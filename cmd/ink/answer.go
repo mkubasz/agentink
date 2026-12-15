@@ -77,6 +77,10 @@ func (c *cli) answer(args []string) error {
 		return perr
 	}
 
+	if q.Status == domain.StatusWithdrawn {
+		return fmt.Errorf("question %s was withdrawn: it will not be answered", id)
+	}
+
 	if !answered(q.Status) {
 		return errPending
 	}
@@ -94,9 +98,12 @@ func formatQuestion(q api.Question) string {
 	fmt.Fprintf(&b, "%s · %s · %s · %s\n", q.QuestionID, q.Project, q.Kind, q.Status)
 	fmt.Fprintf(&b, "%s\n", q.Title)
 
-	if answered(q.Status) {
+	switch {
+	case answered(q.Status):
 		fmt.Fprintf(&b, "answer: %s\n", q.Words)
-	} else {
+	case q.Status == domain.StatusWithdrawn:
+		b.WriteString("withdrawn: the question is no longer relevant; do not wait for an answer\n")
+	default:
 		b.WriteString("no answer yet: end your turn; the orchestrator resumes you when the owner has written\n")
 	}
 

@@ -147,6 +147,13 @@ type ConfirmAnswerRequest struct {
 	Actor       string                 `json:"actor,omitempty"`
 }
 
+// WithdrawQuestionRequest is POST /v1/questions/{id}/withdraw: the owner or an
+// agent takes back a stale question. Both fields are optional.
+type WithdrawQuestionRequest struct {
+	Reason string `json:"reason,omitempty"`
+	Actor  string `json:"actor,omitempty"`
+}
+
 // ConfirmBatchItem is one question's staged answer inside POST /v1/questions/confirm-batch.
 type ConfirmBatchItem struct {
 	QuestionID  string                 `json:"question_id"`

@@ -35,6 +35,7 @@ Commands:
   ask <file|-> [--project SLUG] [--spec-id ID] [--round-id R] [--plan-id P] [--area A] [--tag T] [--wait 5m]
   answer <id> [--wait 5m]                 where a question stands; owner's words once confirmed
   inbox [--project SLUG]                  list the open questions
+  withdraw <id> [<id>…] [--reason "..."]  take back stale questions (drops them from the inbox)
   spec ls [--project P] [--plan PL] [--column C] [--area A] [--all]
   spec show <ID> [--project P] [--full]   compact spec summary (<=40 lines default)
   spec move <ID> <column|step> [--status S] [--note "..."]
@@ -105,6 +106,8 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		return c.exit(c.answer(args))
 	case "inbox":
 		return c.exit(c.inbox(args))
+	case "withdraw":
+		return c.exit(c.withdraw(args))
 	case "spec":
 		return c.exit(c.spec(args))
 	case "plan":

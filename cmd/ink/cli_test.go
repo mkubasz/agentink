@@ -458,3 +458,39 @@ func assertPlanCLI(t *testing.T, socket, repo string) {
 		t.Fatalf("plan next: %+v", nx)
 	}
 }
+
+func TestInk_WithdrawStaleQuestion(t *testing.T) {
+	t.Parallel()
+
+	socket, dataDir := daemon(t)
+	repo := filepath.Join(filepath.Dir(dataDir), "repos", "shop")
+	_ = os.MkdirAll(filepath.Join(repo, "internal"), 0o750)
+
+	questionID := seedShop(t, socket, repo)
+
+	if r := ink(socket, nil, "/", "", "withdraw"); r.code != exitUsage {
+		t.Fatalf("no id: %+v", r)
+	}
+
+	r := ink(socket, nil, "/", "", "withdraw", questionID, "--reason", "spec closed")
+	if r.code != exitOK || !strings.Contains(r.stdout, questionID+" withdrawn") {
+		t.Fatalf("withdraw: %+v", r)
+	}
+
+	if r := ink(socket, nil, "/", "", "inbox"); r.code != exitOK || !strings.Contains(r.stdout, "nothing waits on you") {
+		t.Fatalf("inbox after withdraw: %+v", r)
+	}
+
+	if r := ink(socket, nil, "/", "", "answer", questionID); r.code != exitError || !strings.Contains(r.stdout, "do not wait") || !strings.Contains(r.stderr, "was withdrawn") {
+		t.Fatalf("answer after withdraw: %+v", r)
+	}
+
+	if r := ink(socket, nil, "/", "", "answer", questionID, "--wait", "30s"); r.code != exitError || !strings.Contains(r.stderr, "was withdrawn") {
+		t.Fatalf("answer --wait after withdraw must return at once: %+v", r)
+	}
+
+	r = ink(socket, nil, "/", "", "withdraw", questionID)
+	if r.code != exitError || !strings.Contains(r.stderr, "awaiting an answer") {
+		t.Fatalf("second withdraw: %+v", r)
+	}
+}

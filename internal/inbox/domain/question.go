@@ -378,8 +378,10 @@ func (qs *Questions) applyConfirmed(e eventlog.Envelope, id string) error {
 	return nil
 }
 
+// setStatus moves a known question to status; withdrawn is terminal, so a
+// late page or ink event never revives a question the owner took back.
 func (qs *Questions) setStatus(id, status string) {
-	if q, ok := qs.byID[id]; ok {
+	if q, ok := qs.byID[id]; ok && q.Status != StatusWithdrawn {
 		q.Status = status
 		qs.byID[id] = q
 	}

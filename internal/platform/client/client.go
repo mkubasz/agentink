@@ -139,6 +139,13 @@ func (c *Client) ConfirmAnswer(ctx context.Context, id string, req api.ConfirmAn
 	return out, c.call(ctx, http.MethodPost, "/v1/questions/"+url.PathEscape(id)+"/answer", req, &out)
 }
 
+// WithdrawQuestion takes back a pending question (QuestionWithdrawn).
+func (c *Client) WithdrawQuestion(ctx context.Context, id string, req api.WithdrawQuestionRequest) (api.Question, error) {
+	var out api.Question
+
+	return out, c.call(ctx, http.MethodPost, "/v1/questions/"+url.PathEscape(id)+"/withdraw", req, &out)
+}
+
 // ConfirmBatch atomically confirms a round of staged answers.
 func (c *Client) ConfirmBatch(ctx context.Context, req api.ConfirmBatchRequest) (api.ConfirmBatchResponse, error) {
 	var out api.ConfirmBatchResponse
@@ -146,8 +153,8 @@ func (c *Client) ConfirmBatch(ctx context.Context, req api.ConfirmBatchRequest) 
 	return out, c.call(ctx, http.MethodPost, "/v1/questions/confirm-batch", req, &out)
 }
 
-// WaitQuestion blocks on GET /v1/events until question id is confirmed or ctx
-// expires. Deadline expiry maps to ErrWaitTimeout (never ErrUnreachable).
+// WaitQuestion blocks on GET /v1/events until question id is confirmed or
+// withdrawn, or ctx expires. Deadline expiry maps to ErrWaitTimeout (never ErrUnreachable).
 func (c *Client) WaitQuestion(ctx context.Context, id string) (api.Question, error) {
 	q, err := c.Question(ctx, id)
 	if err != nil {
@@ -158,7 +165,7 @@ func (c *Client) WaitQuestion(ctx context.Context, id string) (api.Question, err
 		return api.Question{}, err
 	}
 
-	if isAnswered(q.Status) {
+	if isSettled(q.Status) {
 		return q, nil
 	}
 
@@ -185,7 +192,7 @@ func (c *Client) WaitQuestion(ctx context.Context, id string) (api.Question, err
 
 	// Re-check once after subscribing so an answer arriving between the initial
 	// GET and SSE connect is never missed.
-	if fresh, checkErr := c.Question(ctx, id); checkErr == nil && isAnswered(fresh.Status) {
+	if fresh, checkErr := c.Question(ctx, id); checkErr == nil && isSettled(fresh.Status) {
 		return fresh, nil
 	}
 
@@ -213,21 +220,23 @@ func (c *Client) readWaitStream(ctx context.Context, body io.Reader, id string) 
 			continue
 		}
 
-		if strings.HasPrefix(trimmed, "data:") && (eventType == "AnswerConfirmed" || eventType == "AnswerDelivered") {
+		if strings.HasPrefix(trimmed, "data:") && (eventType == "AnswerConfirmed" || eventType == "AnswerDelivered" || eventType == "QuestionWithdrawn") {
 			fetchCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			q, qErr := c.Question(fetchCtx, id)
 
 			cancel()
 
-			if qErr == nil && isAnswered(q.Status) {
+			if qErr == nil && isSettled(q.Status) {
 				return q, nil
 			}
 		}
 	}
 }
 
-func isAnswered(status string) bool {
-	return status == "confirmed" || status == "delivered"
+// isSettled reports whether waiting is over: the owner answered, or the
+// question was withdrawn and will never be answered.
+func isSettled(status string) bool {
+	return status == "confirmed" || status == "delivered" || status == "withdrawn"
 }
 
 // Specs lists spec summaries matching optional query filters.

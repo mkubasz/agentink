@@ -22,6 +22,7 @@ import (
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	"github.com/mkubasz/agentink/internal/inbox/getquestion"
 	"github.com/mkubasz/agentink/internal/inbox/listinbox"
+	"github.com/mkubasz/agentink/internal/inbox/withdrawquestion"
 	"github.com/mkubasz/agentink/internal/ink/adddevice"
 	inkdomain "github.com/mkubasz/agentink/internal/ink/domain"
 	"github.com/mkubasz/agentink/internal/ink/ingestink"
@@ -433,6 +434,7 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions, getquestion.WithPlanLookup(a.specstore.PlanIDForSpec)))
 	mux.Handle("POST /v1/questions/{id}/answer", a.confirm)
 	mux.Handle("POST /v1/questions/confirm-batch", http.HandlerFunc(a.confirm.HandleBatch))
+	mux.Handle("POST /v1/questions/{id}/withdraw", withdrawquestion.New(a.bus, a.questions, nil))
 	mux.Handle("GET /v1/events", a.sse)
 	qAdapter := specQuestionsAdapter{qs: a.questions, store: a.specstore}
 	mux.Handle("GET /v1/workflows", http.HandlerFunc(a.scanner.HandleListWorkflows))

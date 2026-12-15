@@ -481,7 +481,7 @@ func (idx *Index) applyAnswerConfirmed(ctx context.Context, e eventlog.Envelope)
 }
 
 func (idx *Index) updateQuestionStatus(ctx context.Context, id, status string) error {
-	_, err := idx.db.ExecContext(ctx, `UPDATE questions SET status = ? WHERE question_id = ?`, status, id)
+	_, err := idx.db.ExecContext(ctx, `UPDATE questions SET status = ? WHERE question_id = ? AND status <> 'withdrawn'`, status, id)
 
 	return err
 }

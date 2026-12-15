@@ -183,3 +183,39 @@ func TestDeriveSpecID_WidenedPrefixPreservesShortAndRejectsPlainWords(t *testing
 		}
 	}
 }
+
+func TestQuestions_WithdrawnIsTerminal(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	qs := domain.NewQuestions()
+	in := domain.NewInbox()
+	late := eventlog.Envelope{ID: eventlog.NewID(at.Add(2 * time.Minute)), Type: domain.EventReceived, At: at.Add(2 * time.Minute), Project: testProject, Subject: "question/" + qID, Rev: 1}
+
+	for _, e := range []eventlog.Envelope{
+		asked(t, at),
+		{ID: eventlog.NewID(at.Add(time.Minute)), Type: domain.EventWithdrawn, At: at.Add(time.Minute), Project: testProject, Subject: "question/" + qID, Rev: 1, Data: json.RawMessage(`{"actor":"owner"}`)},
+		late,
+	} {
+		if err := qs.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := in.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q, ok := qs.Get(qID)
+	if !ok || q.Status != domain.StatusWithdrawn {
+		t.Fatalf("status = %q, want withdrawn (late ink must not revive it)", q.Status)
+	}
+
+	if rows := qs.Rows(domain.InboxFilter{Status: "pending"}, nil); len(rows) != 0 {
+		t.Fatalf("pending rows = %d, want 0", len(rows))
+	}
+
+	if in.Open() != 0 || len(in.Rows("")) != 0 {
+		t.Fatal("inbox must drop a withdrawn question")
+	}
+}
