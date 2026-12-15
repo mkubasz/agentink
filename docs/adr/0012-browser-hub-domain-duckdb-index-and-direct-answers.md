@@ -1,8 +1,8 @@
 # 0012 — Browser-first hub domain, disposable DuckDB index, and direct answers
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-15; verified by INK-3 gates G1–G5)
 - **Date:** 2026-12-15
-- **Spec:** docs/specs/INK-3-browser-dogfooding-hub.md · **Decision points:** D1–D6 (owner answers 2026-12-15)
+- **Spec:** [INK-3](../specs/archive/INK-3-browser-dogfooding-hub.md) · **Decision points:** D1–D6 (owner answers 2026-12-15)
 - **Amends:** [ADR 0001](0001-bounded-contexts-events-and-vertical-slices.md), [ADR 0005](0005-event-log-format-and-identifiers.md)
 
 ## Context
@@ -14,6 +14,19 @@ Two constraints from the owner's workflow shape the browser-first dogfooding sli
 - **Direct browser answers & local queryability (`contracts/answer.schema.json:7-23`, `docs/adr/0005:40-44, 65-75`, `docs/architecture/security.md:7-13, 90-113`):** `answer.schema.json` currently requires e-ink-specific `page_id`, `rev`, and `source.{device,artifact,sha256}` fields, `inkd` serves JSON API only on a `0600` Unix socket (`cmd/inkd/main.go:82-95`), and `ADR 0005` left in-process Go DuckDB (`github.com/duckdb/duckdb-go/v2`, CGO) as a later ADR if the hub needed it.
 
 ## Decision
+
+```mermaid
+flowchart LR
+  Repo["Repo files<br/>docs/plans/*.md & docs/specs/*.md"] -->|"syncworkspace"| Specflow["specflow + DuckDB index<br/>(<data>/hub.duckdb, disposable)"]
+  Specflow -.->|"best-effort async backup"| Obs["Obsidian CLI (optional)"]
+  Agent["Coding agent<br/>ink spec / ink plan / ink ask --wait"] -->|"Unix socket (0600)"| Hub["inkd (events.jsonl + Bus)"]
+  Hub -->|"SSE GET /v1/events"| WebUI["Browser panel (127.0.0.1:8090)<br/>Inbox (Spec/Area/Plan) · Kanban · Plans"]
+  WebUI -->|"POST /v1/projects/{s}/specs/{id}/move (CAS)"| Specflow
+  WebUI -->|"POST /v1/questions/{id}/answer"| Confirm["confirmanswer (mutex)<br/>rev + critical stamp check"]
+  Confirm -->|"AnswerConfirmed"| Hub
+  Hub -->|"SSE wake-up"| AgentWait["ink ask/answer --wait (exit 0)"]
+  Hub -->|"AnswerConfirmed (rex)"| Rex["deliveranswer -> rex send<br/>(question_id + ink answer only)"]
+```
 
 1. **Upgraded domain (`Plans` + `Specs`/Kanban + parented `Inbox` + `Project` metadata):**
    - `projects` adds optional `type` and `tags` (preparing `INK-4`'s `rex` launcher with type/tag-driven skill injection) and enforces relative in-repo `SpecsDir` containment.
@@ -27,7 +40,7 @@ Two constraints from the owner's workflow shape the browser-first dogfooding sli
    - Uses JSON Schema 2020-12 `if/then/else`: when `source` has `required: ["kind"]` and `kind == "browser"`, `page_id`, `rev`, `source.device`, `source.artifact`, and `source.sha256` are omitted; otherwise (omitted `kind` or `"eink"`), the existing e-ink contract remains unchanged. Both Go and Python contract suites (`just contracts`) validate positive and negative fixtures.
    - `confirmanswer` serializes check-and-publish under a mutex, rejects already `confirmed`/`delivered`/`withdrawn` questions (`409`), rejects stale `question_rev` by emitting `AnswerRejected` (`409`), and for `critical: true` requires an explicit boolean `stamp` (`true` approve or `false` deny, `400` otherwise).
 4. **Hardened loopback HTTP listener & embedded zero-build web panel (`internal/web/`):**
-   - `inkd` serves a zero-build Go `embed.FS` web panel („Leśny zielnik”, `DESIGN.md`, sharing `internal/pages/domain/fonts.FS` via `internal/app`) on `127.0.0.1:8090` by default (`--http-listen off` disables; non-loopback refused synchronously unless `--http-allow-any`).
+   - `inkd` serves a zero-build Go `embed.FS` web panel („Leśny zielnik”, `DESIGN.md`, light `#f8f3e6` default with Dark/Light toggle, pure-DOM Markdown prose without `innerHTML`, sharing `internal/pages/domain/fonts.FS` via `internal/app`) on `127.0.0.1:8090` by default (`--http-listen off` disables; non-loopback refused synchronously unless `--http-allow-any`). Also exposes additive `POST /v1/workspace/refresh` behind the panel Refresh button to force an immediate repo rescan.
    - Because loopback TCP does not share a `0600` Unix socket's trust boundary, the TCP listener enforces strict loopback `Host` validation (DNS rebinding protection), cross-origin checks (`Sec-Fetch-Site`/`Origin`), `Content-Type: application/json` on mutations, and excludes `/v1/devices*` (Unix socket only).
 5. **Non-blocking Obsidian CLI backup, compact agent CLI, and `rex` wake-up:**
    - `internal/specflow/obsidianbackup/` reacts asynchronously to live `SpecChanged` (`bus.React`, disabled by default on zero-value test configs, 10 s timeout, `flow.sh` banner/marker/read-back safeguards) so Obsidian serves as an optional best-effort backup without ever blocking `inkd`.
