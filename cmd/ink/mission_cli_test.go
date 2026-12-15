@@ -113,7 +113,7 @@ func setupMissionCLIDaemon(t *testing.T) (string, string) {
 	const script = `#!/bin/sh
 if echo "$*" | grep -q "session.list"; then echo '{"sessions":[]}'; exit 0; fi
 if echo "$*" | grep -q "session.create"; then cat >/dev/null; echo '{"session_id":"session:s1","initial_windows":[{"window_id":"window:w1","block_ids":["block:b1"],"revision":1}]}'; exit 0; fi
-if echo "$*" | grep -q "block.method"; then cat >/dev/null; echo '{"last_exit":null}'; exit 0; fi
+if echo "$*" | grep -q "block.method"; then BODY=$(cat); printf '%s' "$BODY" | grep -q '"method":"process"' || { echo 'status=404 code=method_not_found' >&2; exit 3; }; echo '{"last_exit":null}'; exit 0; fi
 if echo "$*" | grep -q "session.focus_block"; then cat >/dev/null; echo '{"revision":2}'; exit 0; fi
 if echo "$*" | grep -q "client.list"; then cat >/dev/null; echo '{"clients":[]}'; exit 0; fi
 if echo "$*" | grep -q "block.close"; then cat >/dev/null; echo '{"block_id":"block:b1","revision":3}'; exit 0; fi

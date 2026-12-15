@@ -204,7 +204,7 @@ func (r *RexRuntime) Launch(ctx context.Context, req LaunchRequest) (LaunchHandl
 	return LaunchHandle{RuntimeKind: RuntimeKindRex, Data: data}, nil
 }
 
-// Inspect queries `block.method` `com.superlogical.terminal.process` for the mission block.
+// Inspect queries `block.method` with short method name `"process"` for the mission block.
 func (r *RexRuntime) Inspect(ctx context.Context, handle LaunchHandle) (InspectResult, error) {
 	sessionID, blockID, err := extractRexTarget(handle)
 	if err != nil {
@@ -217,7 +217,7 @@ func (r *RexRuntime) Inspect(ctx context.Context, handle LaunchHandle) (InspectR
 	payload := map[string]any{
 		rexKeySessionID: sessionID,
 		"block_id":      blockID,
-		"method":        "com.superlogical.terminal.process",
+		"method":        "process",
 	}
 
 	out, err := r.apiCallServer(callCtx, r.serverFor(handle), sessionID, "block.method", payload)
@@ -567,8 +567,31 @@ func isRexNotFound(err error) bool {
 	}
 
 	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "method_not_found") || strings.Contains(msg, "method not found") {
+		return false
+	}
 
-	return strings.Contains(msg, "not_found") || strings.Contains(msg, "session_not_found") || strings.Contains(msg, "no such session")
+	if strings.Contains(msg, "session target") && strings.Contains(msg, "not found") {
+		return true
+	}
+
+	notFoundSignals := [...]string{
+		"code=not_found",
+		"session_not_found",
+		"block_not_found",
+		"error: not_found",
+		"block not found",
+		"session not found",
+		"no such session",
+	}
+
+	for _, sig := range notFoundSignals {
+		if strings.Contains(msg, sig) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func classifyRexError(err error) error {

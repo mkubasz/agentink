@@ -11,6 +11,12 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/domain"
 )
 
+const (
+	testKeyRexSession = "rex_session"
+	testRexSessionS1  = "session:s1"
+	testRexBlockB1    = "block:b1"
+)
+
 type rexCall struct {
 	args  []string
 	stdin map[string]any
@@ -34,7 +40,7 @@ func (s *stubRexState) run(_ context.Context, stdin []byte, args ...string) ([]b
 
 	s.calls = append(s.calls, rexCall{args: append([]string(nil), args...), stdin: body})
 
-	return s.dispatch(extractRexMethod(args), args)
+	return s.dispatch(extractRexMethod(args), args, body)
 }
 
 func extractRexMethod(args []string) string {
@@ -51,7 +57,7 @@ func extractRexMethod(args []string) string {
 	return ""
 }
 
-func (s *stubRexState) dispatch(method string, args []string) ([]byte, error) {
+func (s *stubRexState) dispatch(method string, args []string, body map[string]any) ([]byte, error) {
 	switch method {
 	case "session.list":
 		if !s.sessionCreated {
@@ -66,6 +72,10 @@ func (s *stubRexState) dispatch(method string, args []string) ([]byte, error) {
 	case "session.new_window":
 		return []byte(`{"window_id":"window:w2","block_ids":["block:b2"],"revision":2}`), nil
 	case "block.method":
+		if got, _ := body["method"].(string); got != "process" {
+			return nil, errors.New(`rex --autostart=false: exit status 3 (Error: stream response "control-3" failed: method not found: "` + got + `" (status=404 code=method_not_found))`)
+		}
+
 		return []byte(`{"last_exit":{"exit_code":0},"foreground":null}`), nil
 	case "session.focus_block":
 		return []byte(`{"revision":3}`), nil
@@ -107,7 +117,7 @@ func TestRexRuntime_LaunchInspectFocusStopAndMissingCwd(t *testing.T) {
 		t.Fatalf("Launch 1: %v", err)
 	}
 
-	if h1.RuntimeKind != domain.RuntimeKindRex || h1.Data["rex_session"] != "session:s1" || h1.Data["rex_block"] != "block:b1" {
+	if h1.RuntimeKind != domain.RuntimeKindRex || h1.Data[testKeyRexSession] != testRexSessionS1 || h1.Data[testKeyRexBlock] != testRexBlockB1 {
 		t.Fatalf("Launch 1 handle = %+v", h1)
 	}
 
@@ -116,7 +126,7 @@ func TestRexRuntime_LaunchInspectFocusStopAndMissingCwd(t *testing.T) {
 		MissionID: "M2", Project: "demo", Cwd: repo, IdempotencyKey: "k2",
 		Command: []string{testProfileAgy, "--prompt-interactive=second"}, Title: "Mission 2",
 	})
-	if err != nil || h2.Data["rex_block"] != "block:b2" {
+	if err != nil || h2.Data[testKeyRexBlock] != "block:b2" {
 		t.Fatalf("Launch 2 = (%+v, %v)", h2, err)
 	}
 
@@ -153,7 +163,7 @@ func assertRexInspectWithServer(t *testing.T, rt *domain.RexRuntime, stub *stubR
 	// Inspect honors persisted handle.Data["rex_server"] when different from daemon default.
 	hServer := domain.LaunchHandle{
 		RuntimeKind: domain.RuntimeKindRex,
-		Data:        map[string]string{"rex_session": "session:s1", "rex_block": "block:b1", "rex_server": "custom-srv"},
+		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1, "rex_server": "custom-srv"},
 	}
 
 	insp, err := rt.Inspect(context.Background(), hServer)
@@ -164,5 +174,147 @@ func assertRexInspectWithServer(t *testing.T, rt *domain.RexRuntime, stub *stubR
 	lastCall := stub.calls[len(stub.calls)-1]
 	if !slices.Contains(lastCall.args, "--server") || !slices.Contains(lastCall.args, "custom-srv") {
 		t.Fatalf("Inspect did not pass persisted rex_server: %v", lastCall.args)
+	}
+
+	if got, _ := lastCall.stdin["method"].(string); got != "process" {
+		t.Fatalf("Inspect block.method payload method = %q, want %q", got, "process")
+	}
+}
+
+func TestRexRuntime_InspectErrorClassification(t *testing.T) {
+	t.Parallel()
+
+	handle := domain.LaunchHandle{
+		RuntimeKind: domain.RuntimeKindRex,
+		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
+	}
+
+	cases := []struct {
+		name           string
+		runnerErr      string
+		wantMissing    bool
+		wantUnavailErr bool
+	}{
+		{
+			name:        "method_not_found is error not missing",
+			runnerErr:   `rex --autostart=false: exit status 3 (Error: stream response "control-3" failed: method not found: "com.superlogical.terminal.process" (status=404 code=method_not_found))`,
+			wantMissing: false,
+		},
+		{
+			name:        "block not found is InspectMissing",
+			runnerErr:   `rex --autostart=false: exit status 3 (Error: stream response "control-3" failed: block not found: block:b1 (status=404 code=not_found))`,
+			wantMissing: true,
+		},
+		{
+			name:        "session_not_found is InspectMissing",
+			runnerErr:   `rex --autostart=false: exit status 3 (Error: stream response "control-1" failed: session session:s1 not found (status=404 code=session_not_found))`,
+			wantMissing: true,
+		},
+		{
+			name:        "session target not found is InspectMissing",
+			runnerErr:   `rex --autostart=false: exit status 3 (Error: session target "session:s1" not found)`,
+			wantMissing: true,
+		},
+		{
+			name:        "legacy error not_found is InspectMissing",
+			runnerErr:   `rex --autostart=false: exit status 1 (error: not_found)`,
+			wantMissing: true,
+		},
+		{
+			name:           "executable file not found is ErrRuntimeUnavailable",
+			runnerErr:      `rex --autostart=false: exec: "rex": executable file not found in $PATH`,
+			wantMissing:    false,
+			wantUnavailErr: true,
+		},
+		{
+			name:        "internal server error is error not missing",
+			runnerErr:   `rex --autostart=false: exit status 1 (status=500 code=internal)`,
+			wantMissing: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			rt := domain.NewRexRuntime(domain.RexRuntimeOptions{
+				Runner: func(context.Context, []byte, ...string) ([]byte, error) {
+					return nil, errors.New(tc.runnerErr)
+				},
+			})
+
+			res, err := rt.Inspect(context.Background(), handle)
+			if tc.wantMissing {
+				if err != nil || res.State != domain.InspectMissing {
+					t.Fatalf("Inspect = (%+v, %v), want InspectMissing with nil err", res, err)
+				}
+
+				return
+			}
+
+			if err == nil {
+				t.Fatalf("Inspect = (%+v, nil), want non-nil error", res)
+			}
+
+			if tc.wantUnavailErr && !errors.Is(err, domain.ErrRuntimeUnavailable) {
+				t.Fatalf("Inspect err = %v, want ErrRuntimeUnavailable", err)
+			}
+		})
+	}
+}
+
+func TestRexRuntime_StopErrorClassification(t *testing.T) {
+	t.Parallel()
+
+	handle := domain.LaunchHandle{
+		RuntimeKind: domain.RuntimeKindRex,
+		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
+	}
+
+	cases := []struct {
+		name      string
+		closeErr  string
+		wantError bool
+	}{
+		{
+			name:      "block not found tolerated as already closed",
+			closeErr:  `rex --autostart=false: exit status 3 (Error: stream response "control-3" failed: block not found: block:b1 (status=404 code=not_found))`,
+			wantError: false,
+		},
+		{
+			name:      "session target not found tolerated as already closed",
+			closeErr:  `rex --autostart=false: exit status 3 (Error: session target "session:s1" not found)`,
+			wantError: false,
+		},
+		{
+			name:      "method_not_found surfaced as error",
+			closeErr:  `rex --autostart=false: exit status 3 (Error: stream response "control-3" failed: method not found (status=404 code=method_not_found))`,
+			wantError: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			rt := domain.NewRexRuntime(domain.RexRuntimeOptions{
+				Runner: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+					if slices.Contains(args, "send-key") {
+						return nil, nil
+					}
+
+					return nil, errors.New(tc.closeErr)
+				},
+			})
+
+			err := rt.Stop(context.Background(), handle)
+			if tc.wantError && err == nil {
+				t.Fatalf("Stop = nil, want non-nil error")
+			}
+
+			if !tc.wantError && err != nil {
+				t.Fatalf("Stop = %v, want nil", err)
+			}
+		})
 	}
 }

@@ -42,10 +42,14 @@ if echo "$*" | grep -q "session.new_window"; then
   exit 0
 fi
 if echo "$*" | grep -q "block.method"; then
-  cat >/dev/null
+  BODY=$(cat)
+  if ! printf '%s' "$BODY" | grep -q '"method":"process"'; then
+    echo 'Error: stream response "control-3" failed: method not found (status=404 code=method_not_found)' >&2
+    exit 3
+  fi
   if [ -f "$STATE/block_missing" ]; then
-    echo "error: not_found" >&2
-    exit 1
+    echo 'Error: stream response "control-3" failed: block not found: block:b1 (status=404 code=not_found)' >&2
+    exit 3
   fi
   echo '{"last_exit":null,"foreground":{"name":"agy"}}'
   exit 0
