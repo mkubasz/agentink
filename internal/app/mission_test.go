@@ -1,0 +1,193 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/mkubasz/agentink/internal/app"
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/client"
+	"github.com/mkubasz/agentink/internal/platform/config"
+)
+
+func writeFakeRexAPI(t *testing.T, stateDir string) string {
+	t.Helper()
+
+	script := `#!/bin/sh
+set -e
+STATE="` + stateDir + `"
+if echo "$*" | grep -q "session.list"; then
+  if [ -f "$STATE/session_created" ]; then
+    echo '{"sessions":[{"session_id":"session:s1","label":"agentink-demo"}]}'
+  else
+    echo '{"sessions":[]}'
+  fi
+  exit 0
+fi
+if echo "$*" | grep -q "session.create"; then
+  cat >/dev/null
+  touch "$STATE/session_created"
+  echo '{"session_id":"session:s1","initial_windows":[{"window_id":"window:w1","block_ids":["block:b1"],"revision":1}]}'
+  exit 0
+fi
+if echo "$*" | grep -q "session.new_window"; then
+  cat >/dev/null
+  echo '{"window_id":"window:w2","block_ids":["block:b2"],"revision":2}'
+  exit 0
+fi
+if echo "$*" | grep -q "block.method"; then
+  cat >/dev/null
+  if [ -f "$STATE/block_missing" ]; then
+    echo "error: not_found" >&2
+    exit 1
+  fi
+  echo '{"last_exit":null,"foreground":{"name":"agy"}}'
+  exit 0
+fi
+if echo "$*" | grep -q "session.focus_block"; then
+  cat >/dev/null
+  echo '{"revision":3}'
+  exit 0
+fi
+if echo "$*" | grep -q "client.list"; then
+  cat >/dev/null
+  echo '{"clients":[]}'
+  exit 0
+fi
+if echo "$*" | grep -q "block.close"; then
+  cat >/dev/null
+  touch "$STATE/block_closed"
+  echo '{"block_id":"block:b1","revision":4}'
+  exit 0
+fi
+if echo "$*" | grep -q "send-key"; then
+  exit 0
+fi
+exit 0
+`
+
+	bin := filepath.Join(t.TempDir(), "fake-rex")
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { //nolint:gosec // test executable stub
+		t.Fatal(err)
+	}
+
+	return bin
+}
+
+func TestApp_MissionLifecycleRestartReconcileAndHTTPAllowAnyRefusal(t *testing.T) {
+	t.Parallel()
+
+	dataDir := t.TempDir()
+	repoDir := t.TempDir()
+	rexState := t.TempDir()
+	fakeRex := writeFakeRexAPI(t, rexState)
+
+	cfg := config.Config{
+		DataDir:           dataDir,
+		RenderOff:         true,
+		RexBin:            fakeRex,
+		EnableAgentLaunch: true,
+		MaxActiveMissions: 4,
+	}
+
+	a, err := app.New(cfg, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+
+	srv := httptest.NewServer(a.Handler())
+	c := client.NewHTTP(srv.URL, srv.Client())
+	ctx := context.Background()
+
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: "demo", Path: repoDir}); err != nil {
+		t.Fatalf("RegisterProject: %v", err)
+	}
+
+	st, err := c.Status(ctx)
+	if err != nil || !st.AgentLaunchEnabled || st.MaxActiveMissions != 4 || len(st.AgentProfiles) != 1 {
+		t.Fatalf("Status = (%+v, %v)", st, err)
+	}
+
+	// Launch and focus mission via Unix-equivalent Handler.
+	assertLaunchAndFocusMission(ctx, t, c)
+
+	// Close hub, delete hub.duckdb, mark Rex block missing, and restart:
+	// post-replay reconciliation MUST mark M1 failed without re-launching.
+	srv.Close()
+
+	if err := a.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	assertRestartReconcileAndAllowAnyRefusal(t, cfg, dataDir, rexState)
+}
+
+func assertLaunchAndFocusMission(ctx context.Context, t *testing.T, c *client.Client) {
+	t.Helper()
+
+	m, err := c.LaunchMission(ctx, "demo", api.LaunchMissionRequest{
+		Prompt:         "work on INK-4",
+		IdempotencyKey: "k1",
+		SpecID:         "INK-4",
+	})
+	if err != nil || m.Status != "running" || m.Handle["rex_block"] != "block:b1" {
+		t.Fatalf("LaunchMission = (%+v, %v)", m, err)
+	}
+
+	// Focus works and returns graceful hint when no Rex.app client is attached.
+	foc, err := c.FocusMission(ctx, m.MissionID)
+	if err != nil || !foc.Focused || foc.AppSwitched || foc.Hint == "" {
+		t.Fatalf("FocusMission = (%+v, %v)", foc, err)
+	}
+}
+
+func assertRestartReconcileAndAllowAnyRefusal(t *testing.T, cfg config.Config, dataDir, rexState string) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	_ = os.Remove(filepath.Join(dataDir, "hub.duckdb"))
+
+	if err := os.WriteFile(filepath.Join(rexState, "block_missing"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgAllowAny := cfg
+	cfgAllowAny.HTTPAllowAny = true
+
+	a2, err := app.New(cfgAllowAny, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("app.New restart: %v", err)
+	}
+	defer func() { _ = a2.Close() }()
+
+	srv2 := httptest.NewServer(a2.Handler())
+	defer srv2.Close()
+
+	c2 := client.NewHTTP(srv2.URL, srv2.Client())
+
+	list, err := c2.Missions(ctx, map[string]string{"project": "demo"})
+	if err != nil || len(list) != 1 || list[0].Status != "failed" {
+		t.Fatalf("Missions after restart reconcile = (%+v, %v)", list, err)
+	}
+
+	// MS-1: TCP WebHandler with HTTPAllowAny=true MUST refuse launch & preview with 403.
+	for _, path := range []string{"/v1/projects/demo/missions", "/v1/projects/demo/missions/preview"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8090"+path, bytes.NewBufferString(`{"prompt":"x"}`))
+		req.Host = "127.0.0.1:8090"
+		req.RemoteAddr = "127.0.0.1:54321"
+		req.Header.Set("Content-Type", "application/json")
+		a2.WebHandler().ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("WebHandler %s with HTTPAllowAny=true got %d, want 403", path, rec.Code)
+		}
+	}
+}

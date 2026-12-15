@@ -273,3 +273,60 @@ func TestDuckIndex_RebuildsOverOlderSchemaFile(t *testing.T) {
 		t.Fatalf("QueryPlans after schema rebuild: err=%v plans=%+v", err, plans)
 	}
 }
+
+func TestDuckIndex_MissionsTableLifecycleAndRebuild(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "hub.duckdb")
+
+	idx, err := duckindex.Open(ctx, dbPath, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	t0 := time.Date(2026, 12, 15, 19, 0, 0, 0, time.UTC)
+
+	apply := func(evType, id string, at time.Time, raw string) {
+		t.Helper()
+
+		if err := idx.ApplyEvent(ctx, eventlog.Envelope{
+			ID: eventlog.NewID(at), Type: evType, At: at, Project: testProject,
+			Subject: "mission/" + id, Rev: 1, Data: json.RawMessage(raw),
+		}); err != nil {
+			t.Fatalf("ApplyEvent %s: %v", evType, err)
+		}
+	}
+
+	apply("MissionQueued", "M1", t0, `{"mission_id":"M1","project":"agentink","profile":"agy","runtime_kind":"rex","prompt":"run"}`)
+	apply("MissionLaunching", "M1", t0.Add(time.Second), `{"mission_id":"M1","runtime_kind":"rex"}`)
+	apply("MissionRunning", "M1", t0.Add(2*time.Second), `{"mission_id":"M1","runtime_kind":"rex","handle":{"rex_session":"s1","rex_block":"b1"}}`)
+	apply("MissionStopped", "M1", t0.Add(3*time.Second), `{"mission_id":"M1","reason":"owner stop"}`)
+	// Sticky terminal: late MissionFinished must not overwrite stopped.
+	apply("MissionFinished", "M1", t0.Add(4*time.Second), `{"mission_id":"M1","exit_code":0}`)
+
+	rows, err := idx.QueryMissions(ctx, duckindex.MissionQuery{Project: testProject})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("QueryMissions = (%+v, %v)", rows, err)
+	}
+
+	if rows[0].Status != "stopped" || rows[0].Handle["rex_block"] != "b1" || rows[0].ExitCode != nil {
+		t.Fatalf("mission row = %+v", rows[0])
+	}
+
+	if err := idx.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reopening drops and recreates missions cleanly.
+	idx2, err := duckindex.Open(ctx, dbPath, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = idx2.Close() }()
+
+	empty, err := idx2.QueryMissions(ctx, duckindex.MissionQuery{})
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("reopened missions = (%+v, %v), want 0", empty, err)
+	}
+}

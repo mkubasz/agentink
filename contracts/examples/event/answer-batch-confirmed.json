@@ -1,0 +1,13 @@
+{
+  "id": "01JBQ4PB2D6G0J3K4M5N6P7Q8R",
+  "type": "AnswerBatchConfirmed",
+  "at": "2026-12-15T19:00:00.000Z",
+  "project": "agentink",
+  "subject": "round/01JBQ4PB2D6G0J3K4M5N6P7Q8R",
+  "rev": 1,
+  "data": {
+    "batch_id": "01JBQ4PB2D6G0J3K4M5N6P7Q8R",
+    "round_id": "ink4-r1",
+    "question_ids": ["01JBQ4P9V7G3ZK8XW2M5N6C7D8"]
+  }
+}

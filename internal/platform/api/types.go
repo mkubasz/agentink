@@ -57,6 +57,7 @@ type InboxRow struct {
 	Critical   bool       `json:"critical"`
 	Status     string     `json:"status"`
 	SpecID     string     `json:"spec_id,omitempty"`
+	RoundID    string     `json:"round_id,omitempty"`
 	PlanID     string     `json:"plan_id,omitempty"`
 	Area       string     `json:"area,omitempty"`
 	Tags       []string   `json:"tags,omitempty"`
@@ -76,6 +77,7 @@ type Question struct {
 	Critical    bool            `json:"critical"`
 	Status      string          `json:"status"`
 	SpecID      string          `json:"spec_id,omitempty"`
+	RoundID     string          `json:"round_id,omitempty"`
 	PlanID      string          `json:"plan_id,omitempty"`
 	Area        string          `json:"area,omitempty"`
 	Tags        []string        `json:"tags,omitempty"`
@@ -111,13 +113,16 @@ type AddDeviceResponse struct {
 
 // Status is GET /v1/status.
 type Status struct {
-	Version       string `json:"version"`
-	DataDir       string `json:"data_dir"`
-	Render        string `json:"render"` // "on", or why rendering is off
-	WebDAV        string `json:"webdav"` // the address the readers use, or why it is off
-	HTTP          string `json:"http,omitempty"`
-	Projects      int    `json:"projects"`
-	OpenQuestions int    `json:"open_questions"`
+	Version            string           `json:"version"`
+	DataDir            string           `json:"data_dir"`
+	Render             string           `json:"render"` // "on", or why rendering is off
+	WebDAV             string           `json:"webdav"` // the address the readers use, or why it is off
+	HTTP               string           `json:"http,omitempty"`
+	Projects           int              `json:"projects"`
+	OpenQuestions      int              `json:"open_questions"`
+	AgentLaunchEnabled bool             `json:"agent_launch_enabled"`
+	MaxActiveMissions  int              `json:"max_active_missions"`
+	AgentProfiles      []ProfileSummary `json:"agent_profiles,omitempty"`
 }
 
 // Error is every non-2xx body.
@@ -140,6 +145,42 @@ type ConfirmAnswerRequest struct {
 	Fields      map[string]AnswerField `json:"fields"`
 	Words       string                 `json:"words"`
 	Actor       string                 `json:"actor,omitempty"`
+}
+
+// ConfirmBatchItem is one question's staged answer inside POST /v1/questions/confirm-batch.
+type ConfirmBatchItem struct {
+	QuestionID  string                 `json:"question_id"`
+	QuestionRev int                    `json:"question_rev"`
+	Fields      map[string]AnswerField `json:"fields"`
+	Words       string                 `json:"words"`
+}
+
+// ConfirmBatchRequest is POST /v1/questions/confirm-batch.
+type ConfirmBatchRequest struct {
+	RoundID string             `json:"round_id,omitempty"`
+	Actor   string             `json:"actor,omitempty"`
+	Answers []ConfirmBatchItem `json:"answers"`
+}
+
+// BatchItemError identifies one failing item in POST /v1/questions/confirm-batch.
+type BatchItemError struct {
+	QuestionID string `json:"question_id,omitempty"`
+	Error      string `json:"error"`
+}
+
+// ConfirmBatchResponse is returned on 200 OK from POST /v1/questions/confirm-batch.
+type ConfirmBatchResponse struct {
+	BatchID   string     `json:"batch_id"`
+	RoundID   string     `json:"round_id,omitempty"`
+	Confirmed []Question `json:"confirmed"`
+}
+
+// ConfirmBatchErrorResponse is returned on 400/404/409/500 from POST /v1/questions/confirm-batch.
+type ConfirmBatchErrorResponse struct {
+	Error          string           `json:"error"`
+	Errors         []BatchItemError `json:"errors,omitempty"`
+	CommittedIDs   []string         `json:"committed_ids,omitempty"`
+	UncommittedIDs []string         `json:"uncommitted_ids,omitempty"`
 }
 
 // EventStreamMessage is one SSE payload pushed on GET /v1/events.
@@ -227,6 +268,7 @@ type PlanItem struct {
 	Status     string `json:"status"`
 	Step       string `json:"step,omitempty"`
 	Column     string `json:"column,omitempty"`
+	Terminal   bool   `json:"terminal,omitempty"`
 	TasksTotal int    `json:"tasks_total,omitempty"`
 	TasksDone  int    `json:"tasks_done,omitempty"`
 }
@@ -240,4 +282,125 @@ type PlanView struct {
 	TotalCount int        `json:"total_count"`
 	DoneCount  int        `json:"done_count"`
 	Items      []PlanItem `json:"items"`
+}
+
+// StageDefinition describes one ordered column/stage in a workflow.
+type StageDefinition struct {
+	ID              string   `json:"id"`
+	Label           string   `json:"label"`
+	AllowedStatuses []string `json:"allowed_statuses,omitempty"`
+	DefaultStatus   string   `json:"default_status,omitempty"`
+	Terminal        bool     `json:"terminal,omitempty"`
+	Role            string   `json:"role,omitempty"`
+}
+
+// TransitionRule declares one allowed stage move and its guards.
+type TransitionRule struct {
+	From   string   `json:"from"`
+	To     string   `json:"to"`
+	Guards []string `json:"guards,omitempty"`
+}
+
+// WorkflowDefinition is a project's declarative workflow (.agentink/workflow.json
+// or the built-in spec-flow default).
+type WorkflowDefinition struct {
+	ID          string            `json:"id"`
+	Label       string            `json:"label,omitempty"`
+	Stages      []StageDefinition `json:"stages"`
+	Transitions []TransitionRule  `json:"transitions,omitempty"`
+}
+
+// ProjectWorkflow pairs a registered project with its active workflow or load error.
+type ProjectWorkflow struct {
+	Project    string             `json:"project"`
+	Definition WorkflowDefinition `json:"definition"`
+	Error      string             `json:"error,omitempty"`
+}
+
+// WorkflowsResponse is GET /v1/workflows.
+type WorkflowsResponse struct {
+	Workflows []ProjectWorkflow `json:"workflows"`
+}
+
+// ProfileSummary describes one operator-allowlisted agent CLI profile exposed to UI/CLI.
+type ProfileSummary struct {
+	ID             string   `json:"id"`
+	Label          string   `json:"label"`
+	DefaultModel   string   `json:"default_model,omitempty"`
+	DefaultEffort  string   `json:"default_effort,omitempty"`
+	AllowedModels  []string `json:"allowed_models,omitempty"`
+	AllowedEfforts []string `json:"allowed_efforts,omitempty"`
+}
+
+// SkillPreviewItem is one resolved skill or repo-doc read-first pointer.
+type SkillPreviewItem struct {
+	Kind   string `json:"kind"`
+	Path   string `json:"path"`
+	Label  string `json:"label,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	RuleID string `json:"rule_id,omitempty"`
+}
+
+// MissionPreviewRequest is POST /v1/projects/{slug}/missions/preview.
+type MissionPreviewRequest struct {
+	Profile  string   `json:"profile,omitempty"`
+	Model    string   `json:"model,omitempty"`
+	Effort   string   `json:"effort,omitempty"`
+	SpecID   string   `json:"spec_id,omitempty"`
+	Workflow string   `json:"workflow,omitempty"`
+	Stage    string   `json:"stage,omitempty"`
+	Prompt   string   `json:"prompt,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
+}
+
+// MissionPreviewResponse is returned by POST /v1/projects/{slug}/missions/preview.
+type MissionPreviewResponse struct {
+	Preamble       string             `json:"preamble"`
+	Items          []SkillPreviewItem `json:"items"`
+	Warnings       []string           `json:"warnings,omitempty"`
+	CommandPreview string             `json:"command_preview"`
+	BriefPreview   string             `json:"brief_preview"`
+}
+
+// LaunchMissionRequest is POST /v1/projects/{slug}/missions.
+type LaunchMissionRequest struct {
+	Profile        string   `json:"profile,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	Effort         string   `json:"effort,omitempty"`
+	SpecID         string   `json:"spec_id,omitempty"`
+	Workflow       string   `json:"workflow,omitempty"`
+	Stage          string   `json:"stage,omitempty"`
+	Prompt         string   `json:"prompt"`
+	Tags           []string `json:"tags,omitempty"`
+	IdempotencyKey string   `json:"idempotency_key,omitempty"`
+}
+
+// MissionView is one tracked agent mission returned by GET/POST /v1/missions*.
+type MissionView struct {
+	MissionID      string             `json:"mission_id"`
+	Project        string             `json:"project"`
+	SpecID         string             `json:"spec_id,omitempty"`
+	Workflow       string             `json:"workflow,omitempty"`
+	Stage          string             `json:"stage,omitempty"`
+	Profile        string             `json:"profile"`
+	Model          string             `json:"model,omitempty"`
+	Effort         string             `json:"effort,omitempty"`
+	Prompt         string             `json:"prompt,omitempty"`
+	RuntimeKind    string             `json:"runtime_kind"`
+	Status         string             `json:"status"`
+	IdempotencyKey string             `json:"idempotency_key,omitempty"`
+	Handle         map[string]string  `json:"handle,omitempty"`
+	ExitCode       *int               `json:"exit_code,omitempty"`
+	Reason         string             `json:"reason,omitempty"`
+	SkillItems     []SkillPreviewItem `json:"skill_items,omitempty"`
+	CreatedAt      time.Time          `json:"created_at"`
+	UpdatedAt      time.Time          `json:"updated_at"`
+	FinishedAt     *time.Time         `json:"finished_at,omitempty"`
+}
+
+// FocusMissionResponse is POST /v1/missions/{id}/focus.
+type FocusMissionResponse struct {
+	Focused     bool   `json:"focused"`
+	AppSwitched bool   `json:"app_switched"`
+	Hint        string `json:"hint,omitempty"`
 }

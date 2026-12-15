@@ -20,16 +20,17 @@ import (
 
 // Event types the inbox folds.
 const (
-	EventAsked      = "QuestionAsked"
-	EventWithdrawn  = "QuestionWithdrawn"
-	EventRendered   = "PageRendered"
-	EventPublished  = "PagePublished"
-	EventReceived   = "InkReceived"
-	EventRecognized = "AnswerRecognized"
-	EventConfirming = "ConfirmationRequested"
-	EventConfirmed  = "AnswerConfirmed"
-	EventRejected   = "AnswerRejected"
-	EventDelivered  = "AnswerDelivered"
+	EventAsked          = "QuestionAsked"
+	EventWithdrawn      = "QuestionWithdrawn"
+	EventRendered       = "PageRendered"
+	EventPublished      = "PagePublished"
+	EventReceived       = "InkReceived"
+	EventRecognized     = "AnswerRecognized"
+	EventConfirming     = "ConfirmationRequested"
+	EventConfirmed      = "AnswerConfirmed"
+	EventBatchConfirmed = "AnswerBatchConfirmed"
+	EventRejected       = "AnswerRejected"
+	EventDelivered      = "AnswerDelivered"
 )
 
 // Statuses a question moves through; the inbox shows every one but the last two.
@@ -57,6 +58,7 @@ type head struct {
 	Title    string   `json:"title"`
 	Critical bool     `json:"critical"`
 	SpecID   string   `json:"spec_id"`
+	RoundID  string   `json:"round_id"`
 	PlanID   string   `json:"plan_id"`
 	Area     string   `json:"area"`
 	Tags     []string `json:"tags"`
@@ -65,7 +67,7 @@ type head struct {
 	} `json:"spec"`
 }
 
-var specIDPrefixRe = regexp.MustCompile(`^([A-Z]{2,5}-[0-9]+)(?:-|\.|$)`)
+var specIDPrefixRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{1,15}-[0-9]+)(?:-|\.|$)`)
 
 // DeriveSpecID returns explicit if set, otherwise extracts a leading spec ID
 // (e.g. INK-3) from specPath's file name.
@@ -105,6 +107,7 @@ type InboxFilter struct {
 	Project string
 	Status  string // "", "pending", "answered", "all"
 	SpecID  string
+	RoundID string
 	PlanID  string
 	Area    string
 	Tag     string
@@ -188,7 +191,7 @@ func (in *Inbox) applyAsked(e eventlog.Envelope) error {
 	in.rows[id] = api.InboxRow{
 		QuestionID: id, Project: e.Project, Rev: rev, Kind: h.Kind, Title: h.Title,
 		Critical: h.Critical, Status: StatusAsked,
-		SpecID: DeriveSpecID(h.SpecID, specPath), PlanID: h.PlanID, Area: h.Area,
+		SpecID: DeriveSpecID(h.SpecID, specPath), RoundID: h.RoundID, PlanID: h.PlanID, Area: h.Area,
 		Tags: append([]string(nil), h.Tags...), AskedAt: e.At,
 	}
 
@@ -340,7 +343,7 @@ func (qs *Questions) applyAsked(e eventlog.Envelope, id string) error {
 	qs.byID[id] = api.Question{
 		QuestionID: id, Project: e.Project, Rev: rev, Kind: h.Kind, Title: h.Title,
 		Critical: h.Critical, Status: StatusAsked,
-		SpecID: DeriveSpecID(h.SpecID, specPath), PlanID: h.PlanID, Area: h.Area,
+		SpecID: DeriveSpecID(h.SpecID, specPath), RoundID: h.RoundID, PlanID: h.PlanID, Area: h.Area,
 		Tags:     append([]string(nil), h.Tags...),
 		Question: append(json.RawMessage(nil), d.Question...),
 		AskedAt:  e.At,
@@ -440,13 +443,17 @@ func matchQuestionRow(q api.Question, f InboxFilter, planLookup PlanLookup) (api
 	return api.InboxRow{
 		QuestionID: q.QuestionID, Project: q.Project, Rev: q.Rev,
 		Kind: q.Kind, Title: q.Title, Critical: q.Critical, Status: q.Status,
-		SpecID: q.SpecID, PlanID: planID, Area: q.Area,
+		SpecID: q.SpecID, RoundID: q.RoundID, PlanID: planID, Area: q.Area,
 		Tags: append([]string(nil), q.Tags...), AskedAt: q.AskedAt, AnsweredAt: q.ConfirmedAt,
 	}, true
 }
 
 func matchesContext(q api.Question, planID string, f InboxFilter) bool {
 	if f.SpecID != "" && q.SpecID != f.SpecID {
+		return false
+	}
+
+	if f.RoundID != "" && q.RoundID != f.RoundID {
 		return false
 	}
 

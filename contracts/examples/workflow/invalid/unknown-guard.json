@@ -1,0 +1,9 @@
+{
+  "id": "bad-guard",
+  "stages": [
+    { "id": "triage", "label": "Triage" }
+  ],
+  "transitions": [
+    { "from": "triage", "to": "triage", "guards": ["shell_exec"] }
+  ]
+}

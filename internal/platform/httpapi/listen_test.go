@@ -87,3 +87,40 @@ func TestLoopbackGuard_EnforcesHostOriginAndJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalLaunchGuard_RefusesAllowAnyAndNonLoopbackPeer(t *testing.T) {
+	t.Parallel()
+
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	cases := []struct {
+		name       string
+		allowAny   bool
+		remoteAddr string
+		want       int
+	}{
+		{"loopback ipv4 allowed", false, "127.0.0.1:54321", http.StatusOK},
+		{"loopback ipv6 allowed", false, "[::1]:54321", http.StatusOK},
+		{"http-allow-any refused even on loopback", true, "127.0.0.1:54321", http.StatusForbidden},
+		{"non-loopback peer refused", false, "192.0.2.1:1234", http.StatusForbidden},
+		{"malformed remote addr refused", false, "not-an-addr", http.StatusForbidden},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "http://127.0.0.1:8090/v1/projects/demo/missions", strings.NewReader(`{}`))
+			req.RemoteAddr = tc.remoteAddr
+
+			rec := httptest.NewRecorder()
+			httpapi.LocalLaunchGuard(tc.allowAny, okHandler).ServeHTTP(rec, req)
+
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d (body=%s)", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}

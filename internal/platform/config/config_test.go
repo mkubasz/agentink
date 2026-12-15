@@ -97,3 +97,43 @@ func TestResolve_ReadsWatchFromEnv(t *testing.T) {
 		t.Fatal("bad $AGENTINK_WATCH accepted")
 	}
 }
+
+func TestConfig_AgentLaunchDefaultsAndEnv(t *testing.T) {
+	t.Parallel()
+
+	// Zero-value Config{} must keep live agent launch strictly OFF.
+	var zero config.Config
+	if zero.EnableAgentLaunch {
+		t.Fatal("zero Config must keep EnableAgentLaunch=false")
+	}
+
+	// Resolve defaults: EnableAgentLaunch=false, MaxActiveMissions=4.
+	cfg, err := config.Resolve("/data", "/s.sock", func(string) string { return "" })
+	if err != nil {
+		t.Fatalf("Resolve default: %v", err)
+	}
+
+	if cfg.EnableAgentLaunch || cfg.MaxActiveMissions != 4 {
+		t.Fatalf("defaults = (%v, %d), want (false, 4)", cfg.EnableAgentLaunch, cfg.MaxActiveMissions)
+	}
+
+	if cfg.ProfilesFile != "/data/profiles.json" || cfg.SkillsFile != "/data/skills.json" {
+		t.Fatalf("default files = (%q, %q)", cfg.ProfilesFile, cfg.SkillsFile)
+	}
+
+	env := map[string]string{
+		config.EnvEnableAgentLaunch: "true",
+		config.EnvMaxActiveMissions: "6",
+		config.EnvSkillDirs:         "/skills/a,/skills/b",
+		config.EnvRexServer:         "studio",
+	}
+
+	cfg2, err := config.Resolve("/data", "/s.sock", func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatalf("Resolve env: %v", err)
+	}
+
+	if !cfg2.EnableAgentLaunch || cfg2.MaxActiveMissions != 6 || len(cfg2.SkillDirs) != 2 || cfg2.RexServer != "studio" {
+		t.Fatalf("env resolved = %+v", cfg2)
+	}
+}

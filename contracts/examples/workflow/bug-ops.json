@@ -1,0 +1,41 @@
+{
+  "id": "bug-ops",
+  "label": "Bug Ops",
+  "stages": [
+    {
+      "id": "triage",
+      "label": "Triage",
+      "allowed_statuses": ["todo", "doing"],
+      "default_status": "todo",
+      "role": "backlog"
+    },
+    {
+      "id": "investigate",
+      "label": "Investigate",
+      "allowed_statuses": ["doing", "blocked"],
+      "default_status": "doing",
+      "role": "research"
+    },
+    {
+      "id": "fix",
+      "label": "Fix",
+      "allowed_statuses": ["doing", "blocked"],
+      "default_status": "doing",
+      "role": "development"
+    },
+    {
+      "id": "verified",
+      "label": "Verified",
+      "allowed_statuses": ["done"],
+      "default_status": "done",
+      "terminal": true,
+      "role": "done"
+    }
+  ],
+  "transitions": [
+    { "from": "triage", "to": "investigate" },
+    { "from": "investigate", "to": "fix", "guards": ["require_no_open_critical_questions"] },
+    { "from": "fix", "to": "verified", "guards": ["require_no_open_critical_questions", "require_note"] },
+    { "from": "fix", "to": "investigate", "guards": ["require_note"] }
+  ]
+}

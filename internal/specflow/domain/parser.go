@@ -19,7 +19,7 @@ const (
 var (
 	taskLineRe   = regexp.MustCompile(`^\s*-\s+\[([ xX])\]\s+(?:([0-9]+)\.\s+)?(.+)$`)
 	queueEntryRe = regexp.MustCompile(`^([0-9]+)\.\s+(.+)$`)
-	queueSpecRe  = regexp.MustCompile(`^([A-Z]{2,5}-[0-9]+)(?:\s*(?:—|--|-|:)\s*(.*))?$`)
+	queueSpecRe  = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{1,15}-[0-9]+)(?:\s*(?:—|--|-|:)\s*(.*))?$`)
 )
 
 // ParsedSpec is the full in-memory view of one parsed repository spec card.
@@ -39,6 +39,12 @@ func SpecHash(data []byte) string {
 // ParseSpecFile parses a markdown file if and only if it carries <!-- spec-card -->.
 // Non-card files (README.md, *.contract.md, *.architecture.md) return ok=false.
 func ParseSpecFile(project, relPath string, data []byte, archived bool) (ParsedSpec, bool) {
+	return ParseSpecFileWithWorkflow(project, relPath, data, archived, DefaultSpecFlowWorkflow())
+}
+
+// ParseSpecFileWithWorkflow parses a markdown spec card and resolves its column
+// using the supplied workflow definition.
+func ParseSpecFileWithWorkflow(project, relPath string, data []byte, archived bool, wf api.WorkflowDefinition) (ParsedSpec, bool) {
 	text := string(data)
 	if !hasMarkerLine(text, specCardMarker) {
 		return ParsedSpec{}, false
@@ -78,7 +84,7 @@ func ParseSpecFile(project, relPath string, data []byte, archived bool) (ParsedS
 	}
 
 	hash := SpecHash(data)
-	col := ColumnOf(step, status)
+	col := ResolveColumn(wf, step, status)
 
 	out := ParsedSpec{
 		Summary: api.SpecSummary{

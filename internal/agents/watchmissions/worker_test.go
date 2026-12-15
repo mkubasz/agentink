@@ -1,0 +1,234 @@
+package watchmissions_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/watchmissions"
+	"github.com/mkubasz/agentink/internal/platform/bus"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+)
+
+type stubRuntime struct {
+	mu      sync.Mutex
+	calls   atomic.Int32
+	results []inspectStep
+}
+
+type inspectStep struct {
+	res domain.InspectResult
+	err error
+}
+
+const (
+	testWatchProject = "agentink"
+	testWatchProfile = "agy"
+)
+
+func (*stubRuntime) Kind() string { return domain.RuntimeKindRex }
+
+func (*stubRuntime) Capabilities() domain.RuntimeCapabilities { return domain.RuntimeCapabilities{} }
+
+func (*stubRuntime) Launch(context.Context, domain.LaunchRequest) (domain.LaunchHandle, error) {
+	return domain.LaunchHandle{}, nil
+}
+
+func (*stubRuntime) Focus(context.Context, domain.LaunchHandle) (domain.FocusResult, error) {
+	return domain.FocusResult{}, nil
+}
+
+func (*stubRuntime) Stop(context.Context, domain.LaunchHandle) error { return nil }
+
+func (s *stubRuntime) Inspect(context.Context, domain.LaunchHandle) (domain.InspectResult, error) {
+	s.calls.Add(1)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.results) == 0 {
+		return domain.InspectResult{State: domain.InspectRunning}, nil
+	}
+
+	step := s.results[0]
+	if len(s.results) > 1 {
+		s.results = s.results[1:]
+	}
+
+	return step.res, step.err
+}
+
+func setupWatch(t *testing.T) (*bus.Bus, *domain.Missions) {
+	t.Helper()
+
+	store, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = store.Close() })
+
+	b := bus.New(store, slog.New(slog.DiscardHandler))
+	m := domain.NewMissions()
+
+	b.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return m.Apply(e) })
+
+	return b, m
+}
+
+func publishMissionEvent(t *testing.T, b *bus.Bus, id, evType string, payload any) {
+	t.Helper()
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC()
+	if err := b.Publish(context.Background(), eventlog.Envelope{
+		ID: eventlog.NewID(now), Type: evType, At: now, Project: testWatchProject,
+		Subject: "mission/" + id, Rev: 1, Data: raw,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWatchMissions_ZeroIdlePollsAndTransientMissThreshold(t *testing.T) {
+	t.Parallel()
+
+	rt := &stubRuntime{}
+	b, m := setupWatch(t)
+
+	w := watchmissions.New(watchmissions.Options{
+		Bus:           b,
+		Missions:      m,
+		Runtime:       rt,
+		PollInterval:  10 * time.Millisecond,
+		MissThreshold: 3,
+	})
+	defer w.Close()
+
+	b.React("agents.watchmissions", w.Handle, domain.EventMissionRunning)
+
+	// Idle period: 0 active missions MUST produce 0 Inspect calls.
+	time.Sleep(45 * time.Millisecond)
+
+	if got := rt.calls.Load(); got != 0 {
+		t.Fatalf("idle Inspect calls = %d, want 0", got)
+	}
+
+	// Queue 2 transient errors then clean exit code 0 -> must survive misses and finish cleanly.
+	zero := 0
+
+	rt.mu.Lock()
+	rt.results = []inspectStep{
+		{err: errors.New("transient 1")},
+		{err: errors.New("transient 2")},
+		{res: domain.InspectResult{State: domain.InspectExited, ExitCode: &zero}},
+	}
+	rt.mu.Unlock()
+
+	publishMissionEvent(t, b, "M1", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
+	publishMissionEvent(t, b, "M1", domain.EventMissionRunning, domain.MissionRunningData{
+		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b1"},
+	})
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if view, ok := m.Get("M1"); ok && view.Status == domain.MissionStatusFinished {
+			return
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	got, _ := m.Get("M1")
+	t.Fatalf("M1 did not reach finished: %+v", got)
+}
+
+func TestWatchMissions_ReconcileOrphansAfterReplay(t *testing.T) {
+	t.Parallel()
+
+	rt := &stubRuntime{
+		results: []inspectStep{{res: domain.InspectResult{State: domain.InspectMissing, Reason: "block gone"}}},
+	}
+	b, m := setupWatch(t)
+
+	// Simulate replayed active missions: M1 stuck in launching, M2 running whose Rex block vanished.
+	publishMissionEvent(t, b, "M1", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
+	publishMissionEvent(t, b, "M1", domain.EventMissionLaunching, domain.MissionLaunchingData{MissionID: "M1", RuntimeKind: domain.RuntimeKindRex})
+	publishMissionEvent(t, b, "M2", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M2", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
+	publishMissionEvent(t, b, "M2", domain.EventMissionRunning, domain.MissionRunningData{
+		MissionID: "M2", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b2"},
+	})
+
+	w := watchmissions.New(watchmissions.Options{
+		Bus:          b,
+		Missions:     m,
+		Runtime:      rt,
+		PollInterval: 50 * time.Millisecond,
+	})
+	defer w.Close()
+
+	w.ReconcileOnce(context.Background())
+
+	m1, _ := m.Get("M1")
+	m2, _ := m.Get("M2")
+
+	if m1.Status != domain.MissionStatusFailed || m2.Status != domain.MissionStatusFailed {
+		t.Fatalf("orphans not failed after reconcile: m1=%+v m2=%+v", m1, m2)
+	}
+}
+
+func TestWatchMissions_ThreeConsecutiveMissesMarksFailed(t *testing.T) {
+	t.Parallel()
+
+	rt := &stubRuntime{
+		results: []inspectStep{
+			{err: errors.New("miss 1")},
+			{err: errors.New("miss 2")},
+			{err: errors.New("miss 3")},
+			{res: domain.InspectResult{State: domain.InspectRunning}},
+		},
+	}
+	b, m := setupWatch(t)
+
+	w := watchmissions.New(watchmissions.Options{
+		Bus:           b,
+		Missions:      m,
+		Runtime:       rt,
+		PollInterval:  10 * time.Millisecond,
+		MissThreshold: 3,
+	})
+	defer w.Close()
+
+	b.React("agents.watchmissions", w.Handle, domain.EventMissionRunning)
+
+	publishMissionEvent(t, b, "M3", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M3", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
+	publishMissionEvent(t, b, "M3", domain.EventMissionRunning, domain.MissionRunningData{
+		MissionID: "M3", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b3"},
+	})
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if view, ok := m.Get("M3"); ok && view.Status == domain.MissionStatusFailed {
+			if rt.calls.Load() != 3 || !strings.Contains(view.Reason, "miss 3") {
+				t.Fatalf("unexpected 3-miss failure: calls=%d reason=%q", rt.calls.Load(), view.Reason)
+			}
+
+			return
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	got, _ := m.Get("M3")
+	t.Fatalf("M3 did not fail after 3 consecutive misses: %+v", got)
+}

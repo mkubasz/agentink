@@ -1,0 +1,27 @@
+{
+  "rules": [
+    {
+      "id": "go-backend-docs",
+      "label": "Go Backend Guidelines",
+      "match": {
+        "project_types": ["go", "backend"],
+        "project_tags": ["cli"],
+        "workflows": ["spec-flow", "bug-ops"],
+        "tags": ["security"]
+      },
+      "items": [
+        {
+          "kind": "doc",
+          "path": "CLAUDE.md",
+          "label": "Repo rules",
+          "reason": "Always read repo conventions before editing"
+        },
+        {
+          "kind": "skill",
+          "path": "golang-testing/SKILL.md",
+          "label": "Go testing skill"
+        }
+      ]
+    }
+  ]
+}

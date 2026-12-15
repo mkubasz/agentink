@@ -18,6 +18,7 @@ import (
 type askOptions struct {
 	project string
 	specID  string
+	roundID string
 	planID  string
 	area    string
 	tags    stringSliceFlag
@@ -34,6 +35,7 @@ func (c *cli) ask(args []string) error {
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&opts.project, "project", "", "project slug (default: the one containing the working directory)")
 	fs.StringVar(&opts.specID, "spec-id", "", "optional spec ID (e.g. INK-3) for inbox grouping")
+	fs.StringVar(&opts.roundID, "round-id", "", "optional Clarify round ID grouping questions answered together")
 	fs.StringVar(&opts.planID, "plan-id", "", "optional base plan ID for inbox grouping")
 	fs.StringVar(&opts.area, "area", "", "optional functional area for inbox grouping")
 	fs.Var(&opts.tags, "tag", "optional tag (repeatable)")
@@ -99,7 +101,7 @@ func enrichQuestion(raw json.RawMessage, opts askOptions, getenv func(string) st
 		return nil, err
 	}
 
-	if opts.specID == "" && opts.planID == "" && opts.area == "" && len(opts.tags) == 0 {
+	if opts.specID == "" && opts.roundID == "" && opts.planID == "" && opts.area == "" && len(opts.tags) == 0 {
 		return raw, nil
 	}
 
@@ -111,6 +113,11 @@ func enrichQuestion(raw json.RawMessage, opts askOptions, getenv func(string) st
 	if opts.specID != "" {
 		b, _ := json.Marshal(opts.specID)
 		q["spec_id"] = b
+	}
+
+	if opts.roundID != "" {
+		b, _ := json.Marshal(opts.roundID)
+		q["round_id"] = b
 	}
 
 	if opts.planID != "" {
@@ -140,7 +147,7 @@ func (c *cli) readQuestion(arg string) (json.RawMessage, error) {
 	if arg == "-" {
 		raw, err = io.ReadAll(io.LimitReader(c.stdin, 1<<20))
 	} else {
-		raw, err = os.ReadFile(filepath.Clean(arg))
+		raw, err = os.ReadFile(filepath.Clean(arg)) //nolint:gosec // user-supplied question JSON file path
 	}
 
 	if err != nil {

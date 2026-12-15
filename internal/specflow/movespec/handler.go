@@ -33,22 +33,44 @@ type IndexUpdater interface {
 	ReplaceProjectPlans(ctx context.Context, project string, plans []duckindex.PlanRecord) error
 }
 
+// CriticalQuestionsReader reports pending critical question counts keyed by "project/specID".
+type CriticalQuestionsReader interface {
+	OpenCriticalCountsBySpec() map[string]int
+}
+
+// Option customizes a movespec Handler.
+type Option func(*Handler)
+
+// WithCriticalQuestions enables the require_no_open_critical_questions guard.
+func WithCriticalQuestions(r CriticalQuestionsReader) Option {
+	return func(h *Handler) { h.critReader = r }
+}
+
 // Handler moves specs across Kanban columns.
 type Handler struct {
-	bus      Publisher
-	projects Projects
-	store    *domain.Store
-	index    IndexUpdater
-	now      func() time.Time
+	bus        Publisher
+	projects   Projects
+	store      *domain.Store
+	index      IndexUpdater
+	critReader CriticalQuestionsReader
+	now        func() time.Time
 }
 
 // New wires the slice. now may be nil for the wall clock.
-func New(bus Publisher, projects Projects, store *domain.Store, index IndexUpdater, now func() time.Time) *Handler {
+func New(bus Publisher, projects Projects, store *domain.Store, index IndexUpdater, now func() time.Time, opts ...Option) *Handler {
 	if now == nil {
 		now = time.Now
 	}
 
-	return &Handler{bus: bus, projects: projects, store: store, index: index, now: now}
+	h := &Handler{bus: bus, projects: projects, store: store, index: index, now: now}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(h)
+		}
+	}
+
+	return h
 }
 
 // Handle validates the move, checks CAS & symlink safety, atomically rewrites
@@ -68,7 +90,19 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Mo
 		return api.SpecDetail{}, err
 	}
 
-	nextStep, nextStatus, nextCol, err := domain.TransitionFor(req.Column, req.Step, req.Status, sp.Summary.Step)
+	wf, err := h.resolveWorkflow(proj)
+	if err != nil {
+		return api.SpecDetail{}, err
+	}
+
+	openCritical := 0
+	if h.critReader != nil {
+		openCritical = h.critReader.OpenCriticalCountsBySpec()[project+"/"+sp.Summary.ID]
+	}
+
+	nextStep, nextStatus, nextCol, terminal, err := domain.ValidateWorkflowTransition(
+		wf, sp.Summary.Step, sp.Summary.Column, req.Column, req.Step, req.Status, req.Note, openCritical,
+	)
 	if err != nil {
 		return api.SpecDetail{}, err
 	}
@@ -93,26 +127,15 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Mo
 		return api.SpecDetail{}, err
 	}
 
-	fresh, ok := domain.ParseSpecFile(project, sp.Summary.Path, updated, sp.Summary.Archived)
+	fresh, ok := domain.ParseSpecFileWithWorkflow(project, sp.Summary.Path, updated, sp.Summary.Archived, wf)
 	if !ok {
 		return api.SpecDetail{}, fmt.Errorf("movespec: reparse failed for %s", specID)
 	}
 
 	fresh = h.store.UpsertSpec(project, fresh)
-	if h.index != nil {
-		_ = h.index.UpsertSpec(ctx, domain.ToDuckSpec(fresh))
+	h.syncIndex(ctx, project, fresh)
 
-		plans := h.store.ListPlans(project)
-		dPlans := make([]duckindex.PlanRecord, 0, len(plans))
-
-		for _, pl := range plans {
-			dPlans = append(dPlans, domain.ToDuckPlan(pl))
-		}
-
-		_ = h.index.ReplaceProjectPlans(ctx, project, dPlans)
-	}
-
-	if err := h.publishMoved(ctx, project, fresh, nextStep, nextStatus, nextCol, today, noteLine, now); err != nil {
+	if err := h.publishMoved(ctx, project, fresh, wf.ID, terminal, nextStep, nextStatus, nextCol, today, noteLine, now); err != nil {
 		return api.SpecDetail{}, err
 	}
 
@@ -125,6 +148,23 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Mo
 	detail.AgentContext.ProjectTags = append([]string(nil), proj.Tags...)
 
 	return detail, nil
+}
+
+func (h *Handler) syncIndex(ctx context.Context, project string, fresh domain.ParsedSpec) {
+	if h.index == nil {
+		return
+	}
+
+	_ = h.index.UpsertSpec(ctx, domain.ToDuckSpec(fresh))
+
+	plans := h.store.ListPlans(project)
+	dPlans := make([]duckindex.PlanRecord, 0, len(plans))
+
+	for _, pl := range plans {
+		dPlans = append(dPlans, domain.ToDuckPlan(pl))
+	}
+
+	_ = h.index.ReplaceProjectPlans(ctx, project, dPlans)
 }
 
 func (h *Handler) loadCheckedSpec(project, specID, wantHash string) (api.Project, domain.ParsedSpec, string, os.FileMode, []byte, error) {
@@ -160,20 +200,52 @@ func (h *Handler) loadCheckedSpec(project, specID, wantHash string) (api.Project
 	return proj, sp, absPath, info.Mode().Perm(), disk, nil
 }
 
-func (h *Handler) publishMoved(ctx context.Context, project string, fresh domain.ParsedSpec, step, status, col, today, noteLine string, now time.Time) error {
+func (h *Handler) resolveWorkflow(proj api.Project) (api.WorkflowDefinition, error) {
+	wf, present, err := domain.LoadProjectWorkflow(proj.Path)
+	if present {
+		if err != nil {
+			h.store.SetWorkflow(proj.Slug, api.ProjectWorkflow{
+				Project:    proj.Slug,
+				Definition: domain.DefaultSpecFlowWorkflow(),
+				Error:      err.Error(),
+			})
+
+			return api.WorkflowDefinition{}, err
+		}
+
+		h.store.SetWorkflow(proj.Slug, api.ProjectWorkflow{
+			Project:    proj.Slug,
+			Definition: wf,
+		})
+
+		return wf, nil
+	}
+
+	def := domain.DefaultSpecFlowWorkflow()
+	h.store.SetWorkflow(proj.Slug, api.ProjectWorkflow{
+		Project:    proj.Slug,
+		Definition: def,
+	})
+
+	return def, nil
+}
+
+func (h *Handler) publishMoved(ctx context.Context, project string, fresh domain.ParsedSpec, workflowID string, terminal bool, step, status, col, today, noteLine string, now time.Time) error {
 	payload, err := json.Marshal(domain.SpecChangedData{
-		SpecID:   fresh.Summary.ID,
-		Title:    fresh.Summary.Title,
-		Path:     fresh.Summary.Path,
-		Vault:    fresh.AgentContext.Vault,
-		Step:     step,
-		Status:   status,
-		Column:   col,
-		Branch:   fresh.Summary.Branch,
-		Updated:  today,
-		SpecHash: fresh.Summary.SpecHash,
-		Note:     noteLine,
-		Action:   "move",
+		SpecID:     fresh.Summary.ID,
+		Title:      fresh.Summary.Title,
+		Path:       fresh.Summary.Path,
+		Vault:      fresh.AgentContext.Vault,
+		Step:       step,
+		Status:     status,
+		Column:     col,
+		WorkflowID: workflowID,
+		Terminal:   terminal,
+		Branch:     fresh.Summary.Branch,
+		Updated:    today,
+		SpecHash:   fresh.Summary.SpecHash,
+		Note:       noteLine,
+		Action:     "move",
 	})
 	if err != nil {
 		return fmt.Errorf("movespec: marshal event: %w", err)

@@ -61,6 +61,35 @@ func LoopbackGuard(next http.Handler) http.Handler {
 	})
 }
 
+// LocalLaunchGuard protects TCP mission dispatch endpoints by hard-refusing
+// requests whenever --http-allow-any is enabled OR the peer IP is not loopback
+// (ADR 0013, security.md #20).
+func LocalLaunchGuard(httpAllowAny bool, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if httpAllowAny {
+			WriteError(w, http.StatusForbidden, errors.New("httpapi: mission dispatch is refused when --http-allow-any is enabled"))
+
+			return
+		}
+
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			WriteError(w, http.StatusForbidden, errors.New("httpapi: non-loopback peer address rejected"))
+
+			return
+		}
+
+		ip := net.ParseIP(strings.Trim(host, "[]"))
+		if ip == nil || !ip.IsLoopback() {
+			WriteError(w, http.StatusForbidden, errors.New("httpapi: mission dispatch requires a loopback peer IP"))
+
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
 func isLoopbackHost(host string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))
 	if h == "localhost" {

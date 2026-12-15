@@ -88,8 +88,13 @@ func (s *Scanner) ScanProject(ctx context.Context, proj api.Project) error {
 		specsDir = "docs/specs"
 	}
 
-	specs := scanSpecsDir(proj.Slug, proj.Path, specsDir, false)
-	archived := scanSpecsDir(proj.Slug, proj.Path, path.Join(specsDir, "archive"), true)
+	wfDef, wfErr := loadAndStoreWorkflow(s.store, proj)
+	if wfErr != nil {
+		s.logger.Warn("syncworkspace: invalid project workflow", "project", proj.Slug, "err", wfErr)
+	}
+
+	specs := scanSpecsDir(proj.Slug, proj.Path, specsDir, false, wfDef)
+	archived := scanSpecsDir(proj.Slug, proj.Path, path.Join(specsDir, "archive"), true, wfDef)
 	specs = append(specs, archived...)
 
 	plans := scanPlansDir(proj.Slug, proj.Path, "docs/plans")
@@ -169,7 +174,9 @@ func (s *Scanner) refreshFromDisk(ctx context.Context, proj api.Project, sp doma
 		return sp, nil
 	}
 
-	fresh, parsed := domain.ParseSpecFile(proj.Slug, sp.Summary.Path, data, sp.Summary.Archived)
+	wfDef, _ := loadAndStoreWorkflow(s.store, proj)
+
+	fresh, parsed := domain.ParseSpecFileWithWorkflow(proj.Slug, sp.Summary.Path, data, sp.Summary.Archived, wfDef)
 	if !parsed {
 		return sp, nil
 	}
@@ -324,6 +331,24 @@ func (s *Scanner) HandleListPlans(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, s.store.ListPlans(project))
 }
 
+// HandleListWorkflows serves GET /v1/workflows (optional ?project=<slug>).
+func (s *Scanner) HandleListWorkflows(w http.ResponseWriter, r *http.Request) {
+	projectFilter := r.URL.Query().Get("project")
+	projects := s.projects.List()
+	out := make([]api.ProjectWorkflow, 0, len(projects))
+
+	for _, proj := range projects {
+		if projectFilter != "" && proj.Slug != projectFilter {
+			continue
+		}
+
+		_, _ = loadAndStoreWorkflow(s.store, proj)
+		out = append(out, s.store.Workflow(proj.Slug))
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, api.WorkflowsResponse{Workflows: out})
+}
+
 // HandleRefresh serves POST /v1/workspace/refresh.
 func (s *Scanner) HandleRefresh(w http.ResponseWriter, r *http.Request) {
 	_ = s.ScanAll(r.Context())
@@ -331,7 +356,38 @@ func (s *Scanner) HandleRefresh(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func scanSpecsDir(project, repoRoot, relDir string, archived bool) []domain.ParsedSpec {
+func loadAndStoreWorkflow(store *domain.Store, proj api.Project) (api.WorkflowDefinition, error) {
+	wf, present, err := domain.LoadProjectWorkflow(proj.Path)
+	if !present {
+		def := domain.DefaultSpecFlowWorkflow()
+		store.SetWorkflow(proj.Slug, api.ProjectWorkflow{
+			Project:    proj.Slug,
+			Definition: def,
+		})
+
+		return def, nil
+	}
+
+	if err != nil {
+		fallback := domain.DefaultSpecFlowWorkflow()
+		store.SetWorkflow(proj.Slug, api.ProjectWorkflow{
+			Project:    proj.Slug,
+			Definition: fallback,
+			Error:      err.Error(),
+		})
+
+		return fallback, err
+	}
+
+	store.SetWorkflow(proj.Slug, api.ProjectWorkflow{
+		Project:    proj.Slug,
+		Definition: wf,
+	})
+
+	return wf, nil
+}
+
+func scanSpecsDir(project, repoRoot, relDir string, archived bool, wf api.WorkflowDefinition) []domain.ParsedSpec {
 	absDir := filepath.Join(repoRoot, filepath.FromSlash(relDir))
 
 	entries, err := os.ReadDir(absDir)
@@ -358,7 +414,7 @@ func scanSpecsDir(project, repoRoot, relDir string, archived bool) []domain.Pars
 			continue
 		}
 
-		if sp, ok := domain.ParseSpecFile(project, relPath, data, archived); ok {
+		if sp, ok := domain.ParseSpecFileWithWorkflow(project, relPath, data, archived, wf); ok {
 			out = append(out, sp)
 		}
 	}

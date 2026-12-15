@@ -1,0 +1,372 @@
+// Package watchmissions observes active launched agent missions on a bounded,
+// active-only polling loop (0 Runtime calls when idle), reconciles orphaned
+// runs after startup replay, and emits MissionFinished / MissionFailed without
+// ever overwriting sticky terminal states (ADR 0013).
+package watchmissions
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+)
+
+const (
+	defaultPollInterval  = 3 * time.Second
+	defaultMissThreshold = 3
+	emitTimeout          = 5 * time.Second
+)
+
+// Publisher emits mission lifecycle events to the event bus.
+type Publisher interface {
+	Publish(context.Context, eventlog.Envelope) error
+}
+
+// Options configures the mission watcher worker.
+type Options struct {
+	Bus           Publisher
+	Missions      *domain.Missions
+	Runtime       domain.Runtime
+	PollInterval  time.Duration
+	MissThreshold int
+	Logger        *slog.Logger
+	Now           func() time.Time
+}
+
+// Worker polls active missions and reconciles startups.
+type Worker struct {
+	bus           Publisher
+	missions      *domain.Missions
+	runtime       domain.Runtime
+	pollInterval  time.Duration
+	missThreshold int
+	logger        *slog.Logger
+	now           func() time.Time
+
+	mu     sync.Mutex
+	closed bool
+	misses map[string]int
+
+	notify chan struct{}
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// New starts the active-only mission watcher goroutine. While ActiveCount == 0
+// it sleeps on its notification channel and makes zero Runtime.Inspect calls.
+func New(opts Options) *Worker {
+	interval := opts.PollInterval
+	if interval <= 0 {
+		interval = defaultPollInterval
+	}
+
+	threshold := opts.MissThreshold
+	if threshold <= 0 {
+		threshold = defaultMissThreshold
+	}
+
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	w := &Worker{
+		bus:           opts.Bus,
+		missions:      opts.Missions,
+		runtime:       opts.Runtime,
+		pollInterval:  interval,
+		missThreshold: threshold,
+		logger:        logger,
+		now:           now,
+		misses:        map[string]int{},
+		notify:        make(chan struct{}, 1),
+		cancel:        cancel,
+	}
+
+	w.wg.Add(1)
+
+	go w.loop(ctx)
+
+	return w
+}
+
+// Handle reacts to live MissionRunning events (via bus.React) to wake the poller.
+func (w *Worker) Handle(_ context.Context, e eventlog.Envelope) error {
+	if e.Type != domain.EventMissionRunning {
+		return nil
+	}
+
+	w.wake()
+
+	return nil
+}
+
+// ReconcileOnce inspects any active missions left over after startup replay:
+// missions stuck in queued/launching fail cleanly, running missions are inspected
+// once (and failed if missing or exited), and still-running ones wake the poller.
+func (w *Worker) ReconcileOnce(ctx context.Context) {
+	if w.missions == nil {
+		return
+	}
+
+	active := w.missions.Active()
+	if len(active) == 0 {
+		return
+	}
+
+	stillActive := false
+
+	for _, m := range active {
+		if m.Status == domain.MissionStatusQueued || m.Status == domain.MissionStatusLaunching || len(m.Handle) == 0 {
+			w.emitFailed(ctx, m, nil, "interrupted during hub restart")
+
+			continue
+		}
+
+		if w.runtime == nil {
+			w.emitFailed(ctx, m, nil, "agent runtime unavailable on restart")
+
+			continue
+		}
+
+		res, err := w.runtime.Inspect(ctx, domain.HandleFromView(m))
+		if err != nil {
+			w.emitFailed(ctx, m, nil, fmt.Sprintf("reconcile failed: %v", err))
+
+			continue
+		}
+
+		if w.applyInspectResult(ctx, m, res) {
+			stillActive = true
+		}
+	}
+
+	if stillActive {
+		w.wake()
+	}
+}
+
+// Close stops the watcher goroutine and waits for it to exit cleanly.
+func (w *Worker) Close() {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+
+		return
+	}
+
+	w.closed = true
+	w.mu.Unlock()
+
+	w.cancel()
+	w.wg.Wait()
+}
+
+func (w *Worker) wake() {
+	select {
+	case w.notify <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Worker) loop(ctx context.Context) {
+	defer w.wg.Done()
+
+	for {
+		if w.activeRunningCount() == 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-w.notify:
+			}
+
+			continue
+		}
+
+		timer := time.NewTimer(w.pollInterval)
+
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+
+			return
+		case <-w.notify:
+			timer.Stop()
+		case <-timer.C:
+			w.pollOnce(ctx)
+		}
+	}
+}
+
+func (w *Worker) activeRunningCount() int {
+	if w.missions == nil {
+		return 0
+	}
+
+	n := 0
+
+	for _, m := range w.missions.Active() {
+		if m.Status == domain.MissionStatusRunning {
+			n++
+		}
+	}
+
+	return n
+}
+
+func (w *Worker) pollOnce(ctx context.Context) {
+	if w.missions == nil || w.runtime == nil {
+		return
+	}
+
+	for _, m := range w.missions.Active() {
+		if ctx.Err() != nil {
+			return
+		}
+
+		if m.Status != domain.MissionStatusRunning || len(m.Handle) == 0 {
+			continue
+		}
+
+		res, err := w.runtime.Inspect(ctx, domain.HandleFromView(m))
+		if err != nil {
+			w.handlePollError(ctx, m, err)
+
+			continue
+		}
+
+		w.resetMisses(m.MissionID)
+		w.applyInspectResult(ctx, m, res)
+	}
+}
+
+func (w *Worker) handlePollError(ctx context.Context, m api.MissionView, err error) {
+	w.mu.Lock()
+	w.misses[m.MissionID]++
+	count := w.misses[m.MissionID]
+	w.mu.Unlock()
+
+	w.logger.Warn("watchmissions: inspect failed", "mission", m.MissionID, "attempt", count, "err", err)
+
+	if count >= w.missThreshold {
+		w.resetMisses(m.MissionID)
+		w.emitFailed(ctx, m, nil, fmt.Sprintf("runtime unreachable (%d consecutive poll misses): %v", count, err))
+	}
+}
+
+func (w *Worker) resetMisses(missionID string) {
+	w.mu.Lock()
+	delete(w.misses, missionID)
+	w.mu.Unlock()
+}
+
+// applyInspectResult emits terminal events when a mission exited or vanished
+// and returns true if the mission is still running.
+func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res domain.InspectResult) bool {
+	switch res.State {
+	case domain.InspectRunning:
+		return true
+	case domain.InspectExited:
+		code := 0
+		if res.ExitCode != nil {
+			code = *res.ExitCode
+		}
+
+		if code == 0 {
+			w.emitFinished(ctx, m, 0)
+		} else {
+			reason := res.Reason
+			if reason == "" {
+				reason = fmt.Sprintf("exited with status %d", code)
+			}
+
+			w.emitFailed(ctx, m, &code, reason)
+		}
+
+		return false
+	case domain.InspectMissing:
+		reason := res.Reason
+		if reason == "" {
+			reason = "mission block closed or missing"
+		}
+
+		w.emitFailed(ctx, m, nil, reason)
+
+		return false
+	default:
+		return true
+	}
+}
+
+func (w *Worker) emitFinished(ctx context.Context, m api.MissionView, exitCode int) {
+	if !w.stillNonTerminal(m.MissionID) {
+		return
+	}
+
+	w.publish(ctx, m.Project, m.MissionID, domain.EventMissionFinished, domain.MissionFinishedData{
+		MissionID: m.MissionID,
+		ExitCode:  exitCode,
+	})
+}
+
+func (w *Worker) emitFailed(ctx context.Context, m api.MissionView, exitCode *int, reason string) {
+	if !w.stillNonTerminal(m.MissionID) {
+		return
+	}
+
+	w.publish(ctx, m.Project, m.MissionID, domain.EventMissionFailed, domain.MissionFailedData{
+		MissionID: m.MissionID,
+		ExitCode:  exitCode,
+		Reason:    reason,
+	})
+}
+
+func (w *Worker) stillNonTerminal(missionID string) bool {
+	cur, ok := w.missions.Get(missionID)
+
+	return ok && !domain.IsTerminalMissionStatus(cur.Status)
+}
+
+func (w *Worker) publish(ctx context.Context, project, missionID, eventType string, payload any) {
+	if w.bus == nil {
+		return
+	}
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+
+	now := w.now().UTC()
+	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), emitTimeout)
+
+	defer cancel()
+
+	env := eventlog.Envelope{
+		ID:            eventlog.NewID(now),
+		Type:          eventType,
+		At:            now,
+		Project:       project,
+		Subject:       "mission/" + missionID,
+		Rev:           1,
+		CorrelationID: missionID,
+		Data:          raw,
+	}
+
+	if err := w.bus.Publish(pubCtx, env); err != nil {
+		w.logger.Warn("watchmissions: failed to publish mission event", "type", eventType, "mission", missionID, "err", err)
+	}
+}

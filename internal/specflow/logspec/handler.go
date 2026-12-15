@@ -74,7 +74,10 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Lo
 		return api.SpecDetail{}, err
 	}
 
-	fresh, ok := domain.ParseSpecFile(project, sp.Summary.Path, updated, sp.Summary.Archived)
+	pw := h.store.Workflow(project)
+	wf := pw.Definition
+
+	fresh, ok := domain.ParseSpecFileWithWorkflow(project, sp.Summary.Path, updated, sp.Summary.Archived, wf)
 	if !ok {
 		return api.SpecDetail{}, fmt.Errorf("logspec: reparse failed for %s", specID)
 	}
@@ -84,7 +87,8 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Lo
 		_ = h.index.UpsertSpec(ctx, domain.ToDuckSpec(fresh))
 	}
 
-	if err := h.publishLogged(ctx, project, fresh, entry, now); err != nil {
+	terminal := domain.IsTerminal(wf, fresh.Summary.Column, fresh.Summary.Status)
+	if err := h.publishLogged(ctx, project, fresh, wf.ID, terminal, entry, now); err != nil {
 		return api.SpecDetail{}, err
 	}
 
@@ -132,20 +136,22 @@ func (h *Handler) loadCheckedSpec(project, specID, wantHash string) (api.Project
 	return proj, sp, absPath, info.Mode().Perm(), disk, nil
 }
 
-func (h *Handler) publishLogged(ctx context.Context, project string, fresh domain.ParsedSpec, entry string, now time.Time) error {
+func (h *Handler) publishLogged(ctx context.Context, project string, fresh domain.ParsedSpec, workflowID string, terminal bool, entry string, now time.Time) error {
 	payload, err := json.Marshal(domain.SpecChangedData{
-		SpecID:   fresh.Summary.ID,
-		Title:    fresh.Summary.Title,
-		Path:     fresh.Summary.Path,
-		Vault:    fresh.AgentContext.Vault,
-		Step:     fresh.Summary.Step,
-		Status:   fresh.Summary.Status,
-		Column:   fresh.Summary.Column,
-		Branch:   fresh.Summary.Branch,
-		Updated:  fresh.Summary.Updated,
-		SpecHash: fresh.Summary.SpecHash,
-		Note:     entry,
-		Action:   "log",
+		SpecID:     fresh.Summary.ID,
+		Title:      fresh.Summary.Title,
+		Path:       fresh.Summary.Path,
+		Vault:      fresh.AgentContext.Vault,
+		Step:       fresh.Summary.Step,
+		Status:     fresh.Summary.Status,
+		Column:     fresh.Summary.Column,
+		WorkflowID: workflowID,
+		Terminal:   terminal,
+		Branch:     fresh.Summary.Branch,
+		Updated:    fresh.Summary.Updated,
+		SpecHash:   fresh.Summary.SpecHash,
+		Note:       entry,
+		Action:     "log",
 	})
 	if err != nil {
 		return fmt.Errorf("logspec: marshal event: %w", err)

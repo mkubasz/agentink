@@ -1,7 +1,7 @@
 {
   "kind": "decision",
   "title": "Invalid spec_id format",
-  "spec_id": "not-a-spec-id",
+  "spec_id": "../escape",
   "options": [
     {"key": "A", "label": "Yes"},
     {"key": "B", "label": "No"}

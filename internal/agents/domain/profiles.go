@@ -1,0 +1,342 @@
+package domain
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/mkubasz/agentink/contracts"
+	"github.com/mkubasz/agentink/internal/platform/api"
+)
+
+const (
+	// DefaultProfileID is the built-in Antigravity CLI profile id.
+	DefaultProfileID = "agy"
+
+	// MaxPromptBytes caps mission prompts at 16 KB.
+	MaxPromptBytes = 16384
+
+	maxConfigBytes = 262144
+	forbiddenFlag  = "--dangerously-skip-permissions"
+)
+
+// ProfileConfig describes one operator-allowlisted agent CLI profile.
+type ProfileConfig struct {
+	ID               string            `json:"id"`
+	Label            string            `json:"label,omitempty"`
+	Binary           string            `json:"binary"`
+	Args             []string          `json:"args,omitempty"`
+	PromptFlag       string            `json:"prompt_flag,omitempty"`
+	PromptFlagEquals bool              `json:"prompt_flag_equals,omitempty"`
+	ModelFlag        string            `json:"model_flag,omitempty"`
+	EffortFlag       string            `json:"effort_flag,omitempty"`
+	DefaultModel     string            `json:"default_model,omitempty"`
+	DefaultEffort    string            `json:"default_effort,omitempty"`
+	AllowedModels    []string          `json:"allowed_models,omitempty"`
+	AllowedEfforts   []string          `json:"allowed_efforts,omitempty"`
+	Env              map[string]string `json:"env,omitempty"`
+}
+
+// ProfilesCatalog holds the operator-allowlisted CLI profiles in deterministic order.
+type ProfilesCatalog struct {
+	order []ProfileConfig
+	byID  map[string]ProfileConfig
+}
+
+// DefaultProfilesCatalog returns the built-in catalog containing the "agy" profile.
+func DefaultProfilesCatalog() *ProfilesCatalog {
+	agy := ProfileConfig{
+		ID:               DefaultProfileID,
+		Label:            "Antigravity CLI",
+		Binary:           "agy",
+		PromptFlag:       "--prompt-interactive",
+		PromptFlagEquals: true,
+		ModelFlag:        "--model",
+		EffortFlag:       "--effort",
+		DefaultModel:     "gemini-3-pro",
+		DefaultEffort:    "high",
+	}
+
+	return &ProfilesCatalog{
+		order: []ProfileConfig{agy},
+		byID:  map[string]ProfileConfig{agy.ID: agy},
+	}
+}
+
+// LoadProfiles loads operator profiles from path validated by contracts/profiles.schema.json.
+// When path is empty or does not exist on disk, DefaultProfilesCatalog() is returned.
+func LoadProfiles(path string) (*ProfilesCatalog, error) {
+	if strings.TrimSpace(path) == "" {
+		return DefaultProfilesCatalog(), nil
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return DefaultProfilesCatalog(), nil
+		}
+
+		return nil, fmt.Errorf("%w: stat: %w", ErrInvalidProfileCfg, err)
+	}
+
+	if info.Size() > maxConfigBytes {
+		return nil, fmt.Errorf("%w: file exceeds %d bytes", ErrInvalidProfileCfg, maxConfigBytes)
+	}
+
+	raw, err := os.ReadFile(path) //nolint:gosec // operator-configured profiles.json path
+	if err != nil {
+		return nil, fmt.Errorf("%w: read: %w", ErrInvalidProfileCfg, err)
+	}
+
+	return ParseProfilesJSON(raw)
+}
+
+// ParseProfilesJSON validates and builds a ProfilesCatalog from raw JSON bytes.
+func ParseProfilesJSON(raw []byte) (*ProfilesCatalog, error) {
+	if err := contracts.Validate(contracts.Profiles, raw); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidProfileCfg, err)
+	}
+
+	var doc struct {
+		Profiles []ProfileConfig `json:"profiles"`
+	}
+
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidProfileCfg, err)
+	}
+
+	cat := &ProfilesCatalog{
+		order: make([]ProfileConfig, 0, len(doc.Profiles)),
+		byID:  make(map[string]ProfileConfig, len(doc.Profiles)),
+	}
+
+	for _, p := range doc.Profiles {
+		if err := validateProfileConfig(&p); err != nil {
+			return nil, err
+		}
+
+		if _, dup := cat.byID[p.ID]; dup {
+			return nil, fmt.Errorf("%w: duplicate profile id %q", ErrInvalidProfileCfg, p.ID)
+		}
+
+		cat.order = append(cat.order, p)
+		cat.byID[p.ID] = p
+	}
+
+	return cat, nil
+}
+
+func validateProfileConfig(p *ProfileConfig) error {
+	if p.Label == "" {
+		p.Label = p.ID
+	}
+
+	if err := checkNoForbiddenFlag(p.Binary); err != nil {
+		return err
+	}
+
+	for _, s := range []string{p.PromptFlag, p.ModelFlag, p.EffortFlag, p.DefaultModel, p.DefaultEffort} {
+		if err := checkNoForbiddenFlag(s); err != nil {
+			return err
+		}
+	}
+
+	for _, a := range p.Args {
+		if err := checkNoForbiddenFlag(a); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func checkNoForbiddenFlag(val string) error {
+	if strings.Contains(strings.ToLower(val), forbiddenFlag) {
+		return fmt.Errorf("%w: %s is forbidden", ErrForbiddenFlag, forbiddenFlag)
+	}
+
+	for _, r := range val {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("%w: control character in %q", ErrForbiddenFlag, val)
+		}
+	}
+
+	return nil
+}
+
+// Get returns a profile by ID (defaulting to the first profile when id is empty).
+func (c *ProfilesCatalog) Get(id string) (ProfileConfig, error) {
+	if c == nil || len(c.order) == 0 {
+		return ProfileConfig{}, ErrUnknownProfile
+	}
+
+	if strings.TrimSpace(id) == "" {
+		return c.order[0], nil
+	}
+
+	p, ok := c.byID[id]
+	if !ok {
+		return ProfileConfig{}, fmt.Errorf("%w: %q", ErrUnknownProfile, id)
+	}
+
+	return p, nil
+}
+
+// Summaries returns UI/CLI profile summaries in declaration order.
+func (c *ProfilesCatalog) Summaries() []api.ProfileSummary {
+	if c == nil {
+		return nil
+	}
+
+	out := make([]api.ProfileSummary, 0, len(c.order))
+	for _, p := range c.order {
+		out = append(out, api.ProfileSummary{
+			ID:             p.ID,
+			Label:          p.Label,
+			DefaultModel:   p.DefaultModel,
+			DefaultEffort:  p.DefaultEffort,
+			AllowedModels:  append([]string(nil), p.AllowedModels...),
+			AllowedEfforts: append([]string(nil), p.AllowedEfforts...),
+		})
+	}
+
+	return out
+}
+
+// BuildCommand validates inputs against the allowlisted profile and constructs
+// the shell-free argv slice and environment map.
+func (c *ProfilesCatalog) BuildCommand(profileID, model, effort, prompt string) (ProfileConfig, []string, map[string]string, error) {
+	p, err := c.Get(profileID)
+	if err != nil {
+		return ProfileConfig{}, nil, nil, err
+	}
+
+	if err := validatePrompt(prompt); err != nil {
+		return ProfileConfig{}, nil, nil, err
+	}
+
+	effModel, err := validateProfileValue(model, p.DefaultModel, p.AllowedModels, "model")
+	if err != nil {
+		return ProfileConfig{}, nil, nil, err
+	}
+
+	effEffort, err := validateProfileValue(effort, p.DefaultEffort, p.AllowedEfforts, "effort")
+	if err != nil {
+		return ProfileConfig{}, nil, nil, err
+	}
+
+	argv := make([]string, 0, 1+len(p.Args)+6)
+	argv = append(argv, p.Binary)
+	argv = append(argv, p.Args...)
+
+	if effModel != "" && p.ModelFlag != "" {
+		argv = append(argv, p.ModelFlag, effModel)
+	}
+
+	if effEffort != "" && p.EffortFlag != "" {
+		argv = append(argv, p.EffortFlag, effEffort)
+	}
+
+	argv = appendPromptArg(argv, p, prompt)
+
+	var env map[string]string
+	if len(p.Env) > 0 {
+		env = make(map[string]string, len(p.Env))
+		maps.Copy(env, p.Env)
+	}
+
+	return p, argv, env, nil
+}
+
+func validatePrompt(prompt string) error {
+	if len(prompt) > MaxPromptBytes {
+		return fmt.Errorf("%w: got %d bytes", ErrPromptTooLarge, len(prompt))
+	}
+
+	if strings.ContainsRune(prompt, 0) {
+		return fmt.Errorf("%w: NUL byte in prompt", ErrForbiddenFlag)
+	}
+
+	return nil
+}
+
+func validateProfileValue(val, def string, allowlist []string, name string) (string, error) {
+	v := strings.TrimSpace(val)
+	if v == "" {
+		v = def
+	}
+
+	if v == "" {
+		return "", nil
+	}
+
+	if err := ValidateTarget(v); err != nil {
+		return "", fmt.Errorf("%w: %s: %w", ErrForbiddenFlag, name, err)
+	}
+
+	if err := checkNoForbiddenFlag(v); err != nil {
+		return "", err
+	}
+
+	if len(allowlist) > 0 && !slices.Contains(allowlist, v) {
+		return "", fmt.Errorf("%w: %s %q not in allowlist %v", ErrForbiddenFlag, name, v, allowlist)
+	}
+
+	return v, nil
+}
+
+func appendPromptArg(argv []string, p ProfileConfig, prompt string) []string {
+	if prompt == "" {
+		return argv
+	}
+
+	switch {
+	case p.PromptFlag != "" && p.PromptFlagEquals:
+		return append(argv, p.PromptFlag+"="+prompt)
+	case p.PromptFlag != "":
+		return append(argv, p.PromptFlag, prompt)
+	default:
+		return append(argv, "--", prompt)
+	}
+}
+
+// FormatCommandPreview renders argv as a POSIX single-quoted shell preview string.
+func FormatCommandPreview(argv []string) string {
+	parts := make([]string, 0, len(argv))
+	for _, a := range argv {
+		parts = append(parts, shellQuote(a))
+	}
+
+	return strings.Join(parts, " ")
+}
+
+func shellQuote(s string) string {
+	if s == "" {
+		return "''"
+	}
+
+	safe := true
+
+	for _, r := range s {
+		if !isSafeShellRune(r) {
+			safe = false
+
+			break
+		}
+	}
+
+	if safe {
+		return s
+	}
+
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func isSafeShellRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+		r == '-' || r == '_' || r == '.' || r == '/' || r == ':' || r == '=' || r == '@'
+}

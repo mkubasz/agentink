@@ -51,11 +51,11 @@ func (c *cli) specList(args []string) error {
 	defer cancel()
 
 	q := map[string]string{
-		"project": *project,
-		"plan_id": *planID,
-		"column":  *column,
-		"area":    *area,
-		"status":  *status,
+		keyProject: *project,
+		"plan_id":  *planID,
+		"column":   *column,
+		"area":     *area,
+		keyStatus:  *status,
 	}
 	if *all {
 		q["include_archived"] = "true"

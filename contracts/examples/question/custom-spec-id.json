@@ -1,0 +1,10 @@
+{
+  "kind": "decision",
+  "title": "Should RESEARCH-1 block release?",
+  "spec_id": "RESEARCH-1",
+  "critical": true,
+  "options": [
+    { "key": "A", "label": "Yes" },
+    { "key": "B", "label": "No" }
+  ]
+}

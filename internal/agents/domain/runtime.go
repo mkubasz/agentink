@@ -1,0 +1,99 @@
+package domain
+
+import (
+	"context"
+	"errors"
+	"maps"
+)
+
+// Mission & runtime validation sentinel errors.
+var (
+	ErrRuntimeUnavailable = errors.New("agents: runtime unavailable")
+	ErrUnsupportedOp      = errors.New("agents: runtime operation not supported")
+	ErrInvalidCwd         = errors.New("agents: project working directory does not exist or is not a directory")
+	ErrUnknownProfile     = errors.New("agents: unknown agent profile")
+	ErrInvalidProfileCfg  = errors.New("agents: invalid profiles configuration")
+	ErrInvalidSkillsCfg   = errors.New("agents: invalid skills configuration")
+	ErrForbiddenFlag      = errors.New("agents: forbidden CLI flag or argument")
+	ErrPromptTooLarge     = errors.New("agents: mission prompt exceeds 16384 bytes")
+	ErrEmptyPrompt        = errors.New("agents: mission prompt must not be empty")
+	ErrBadIdempotencyKey  = errors.New("agents: idempotency_key must be <= 128 bytes without control characters")
+	ErrMissionNotFound    = errors.New("agents: mission not found")
+	ErrMissionNotActive   = errors.New("agents: mission is not active")
+	ErrMissionTerminal    = errors.New("agents: mission already in terminal state")
+	ErrMaxActiveMissions  = errors.New("agents: active mission limit reached")
+	ErrLaunchDisabled     = errors.New("agents: live agent launch is disabled (start inkd with --enable-agent-launch)")
+)
+
+// RuntimeCapabilities reports which optional lifecycle operations a Runtime supports.
+type RuntimeCapabilities struct {
+	SupportsFocus               bool
+	SupportsStop                bool
+	SupportsInteractiveTerminal bool
+}
+
+// LaunchRequest is the runtime-neutral input passed to Runtime.Launch.
+type LaunchRequest struct {
+	MissionID      string
+	Project        string
+	Cwd            string
+	IdempotencyKey string
+	Command        []string
+	Env            map[string]string
+	Title          string
+}
+
+// LaunchHandle is the opaque runtime-neutral identifier returned by Launch and
+// persisted inside MissionRunning events so Inspect/Focus/Stop work across restarts.
+type LaunchHandle struct {
+	RuntimeKind string            `json:"runtime_kind"`
+	Data        map[string]string `json:"data,omitempty"`
+}
+
+// Clone returns a shallow copy of h with an independent Data map.
+func (h LaunchHandle) Clone() LaunchHandle {
+	out := LaunchHandle{RuntimeKind: h.RuntimeKind}
+	if len(h.Data) > 0 {
+		out.Data = make(map[string]string, len(h.Data))
+		maps.Copy(out.Data, h.Data)
+	}
+
+	return out
+}
+
+// InspectState summarizes the current execution state of a launched mission.
+type InspectState string
+
+// InspectState values returned by Runtime.Inspect.
+const (
+	InspectRunning InspectState = "running"
+	InspectExited  InspectState = "exited"
+	InspectMissing InspectState = "missing"
+)
+
+// InspectResult is returned by Runtime.Inspect.
+type InspectResult struct {
+	State      InspectState
+	ExitCode   *int
+	Foreground string
+	Reason     string
+}
+
+// FocusResult is returned by Runtime.Focus.
+type FocusResult struct {
+	Focused     bool
+	AppSwitched bool
+	Hint        string
+}
+
+// Runtime is the runtime-neutral adapter interface for executing and observing
+// missions (ADR 0013). v1 ships RexRuntime ("rex"); future API/MCP runtimes
+// implement the same interface without altering mission events or UI.
+type Runtime interface {
+	Kind() string
+	Capabilities() RuntimeCapabilities
+	Launch(ctx context.Context, req LaunchRequest) (LaunchHandle, error)
+	Inspect(ctx context.Context, handle LaunchHandle) (InspectResult, error)
+	Focus(ctx context.Context, handle LaunchHandle) (FocusResult, error)
+	Stop(ctx context.Context, handle LaunchHandle) error
+}

@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS plan_items (
 	status TEXT NOT NULL,
 	step TEXT NOT NULL,
 	column_name TEXT NOT NULL,
+	terminal BOOLEAN NOT NULL,
 	tasks_total INTEGER NOT NULL,
 	tasks_done INTEGER NOT NULL,
 	PRIMARY KEY (project, plan_id, ord)
@@ -91,11 +92,34 @@ CREATE TABLE IF NOT EXISTS questions (
 	critical BOOLEAN NOT NULL,
 	status TEXT NOT NULL,
 	spec_id TEXT NOT NULL,
+	round_id TEXT NOT NULL,
 	plan_id TEXT NOT NULL,
 	area TEXT NOT NULL,
 	tags_json TEXT NOT NULL,
 	asked_at TEXT NOT NULL,
 	answered_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS missions (
+	mission_id TEXT PRIMARY KEY,
+	project TEXT NOT NULL,
+	spec_id TEXT NOT NULL,
+	workflow TEXT NOT NULL,
+	stage TEXT NOT NULL,
+	profile TEXT NOT NULL,
+	model TEXT NOT NULL,
+	effort TEXT NOT NULL,
+	prompt TEXT NOT NULL,
+	runtime_kind TEXT NOT NULL,
+	status TEXT NOT NULL,
+	idempotency_key TEXT NOT NULL,
+	handle_json TEXT NOT NULL,
+	exit_code INTEGER,
+	reason TEXT NOT NULL,
+	skill_items_json TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	finished_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -114,7 +138,7 @@ var (
 	// ErrClosed is returned when a method is called after Close.
 	ErrClosed = errors.New("duckindex: index closed")
 
-	specIDPrefixRe = regexp.MustCompile(`^([A-Z]{2,5}-[0-9]+)(?:-|\.|$)`)
+	specIDPrefixRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{1,15}-[0-9]+)(?:-|\.|$)`)
 )
 
 // InboxQuery filters rows returned by QueryInbox.
@@ -122,6 +146,7 @@ type InboxQuery struct {
 	Project string
 	Status  string
 	SpecID  string
+	RoundID string
 	PlanID  string
 	Area    string
 	Tag     string
@@ -176,6 +201,7 @@ type PlanItemRecord struct {
 	Status     string
 	Step       string
 	Column     string
+	Terminal   bool
 	TasksTotal int
 	TasksDone  int
 }
@@ -255,6 +281,7 @@ func openAndInit(ctx context.Context, dbPath string) (*sql.DB, error) {
 		"DROP TABLE IF EXISTS specs",
 		"DROP TABLE IF EXISTS questions",
 		"DROP TABLE IF EXISTS projects",
+		"DROP TABLE IF EXISTS missions",
 		"DROP TABLE IF EXISTS events",
 	}
 
@@ -323,6 +350,18 @@ func (idx *Index) ApplyEvent(ctx context.Context, e eventlog.Envelope) error {
 		return idx.applyAnswerConfirmed(ctx, e)
 	case "PageRendered", "PagePublished", "InkReceived", "AnswerRecognized", "ConfirmationRequested", "AnswerDelivered", "QuestionWithdrawn":
 		return idx.updateQuestionStatus(ctx, questionID(e.Subject), statusForEvent(e.Type))
+	case "MissionQueued":
+		return idx.applyMissionQueued(ctx, e)
+	case "MissionLaunching":
+		return idx.applyMissionLaunching(ctx, e)
+	case "MissionRunning":
+		return idx.applyMissionRunning(ctx, e)
+	case "MissionFinished":
+		return idx.applyMissionFinished(ctx, e)
+	case "MissionFailed":
+		return idx.applyMissionFailed(ctx, e)
+	case "MissionStopped":
+		return idx.applyMissionStopped(ctx, e)
 	}
 
 	return nil
@@ -368,6 +407,7 @@ func (idx *Index) applyQuestionAsked(ctx context.Context, e eventlog.Envelope) e
 		Title    string   `json:"title"`
 		Critical bool     `json:"critical"`
 		SpecID   string   `json:"spec_id"`
+		RoundID  string   `json:"round_id"`
 		PlanID   string   `json:"plan_id"`
 		Area     string   `json:"area"`
 		Tags     []string `json:"tags"`
@@ -396,10 +436,10 @@ func (idx *Index) applyQuestionAsked(ctx context.Context, e eventlog.Envelope) e
 
 	_, err := idx.db.ExecContext(ctx,
 		`INSERT OR REPLACE INTO questions
-		 (question_id, project, rev, kind, title, critical, status, spec_id, plan_id, area, tags_json, asked_at, answered_at)
-		 VALUES (?, ?, ?, ?, ?, ?, 'asked', ?, ?, ?, ?, ?, '')`,
+		 (question_id, project, rev, kind, title, critical, status, spec_id, round_id, plan_id, area, tags_json, asked_at, answered_at)
+		 VALUES (?, ?, ?, ?, ?, ?, 'asked', ?, ?, ?, ?, ?, ?, '')`,
 		questionID(e.Subject), e.Project, rev, q.Kind, q.Title, q.Critical,
-		specID, q.PlanID, q.Area, string(tagsJSON), e.At.UTC().Format(fixedRFC3339Nano),
+		specID, q.RoundID, q.PlanID, q.Area, string(tagsJSON), e.At.UTC().Format(fixedRFC3339Nano),
 	)
 
 	return err
@@ -432,6 +472,171 @@ func (idx *Index) updateQuestionStatus(ctx context.Context, id, status string) e
 	_, err := idx.db.ExecContext(ctx, `UPDATE questions SET status = ? WHERE question_id = ?`, status, id)
 
 	return err
+}
+
+func (idx *Index) applyMissionQueued(ctx context.Context, e eventlog.Envelope) error {
+	var d struct {
+		MissionID      string          `json:"mission_id"`
+		Project        string          `json:"project"`
+		SpecID         string          `json:"spec_id"`
+		Workflow       string          `json:"workflow"`
+		Stage          string          `json:"stage"`
+		Profile        string          `json:"profile"`
+		Model          string          `json:"model"`
+		Effort         string          `json:"effort"`
+		Prompt         string          `json:"prompt"`
+		RuntimeKind    string          `json:"runtime_kind"`
+		IdempotencyKey string          `json:"idempotency_key"`
+		SkillItems     json.RawMessage `json:"skill_items"`
+	}
+
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("duckindex: mission queued payload: %w", err)
+	}
+
+	id := d.MissionID
+	if id == "" {
+		id = missionID(e.Subject)
+	}
+
+	proj := d.Project
+	if proj == "" {
+		proj = e.Project
+	}
+
+	skillsJSON := "[]"
+	if len(d.SkillItems) > 0 {
+		skillsJSON = string(d.SkillItems)
+	}
+
+	at := e.At.UTC().Format(fixedRFC3339Nano)
+	_, err := idx.db.ExecContext(ctx,
+		`INSERT OR REPLACE INTO missions
+		 (mission_id, project, spec_id, workflow, stage, profile, model, effort, prompt, runtime_kind, status,
+		  idempotency_key, handle_json, exit_code, reason, skill_items_json, created_at, updated_at, finished_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, '{}', NULL, '', ?, ?, ?, '')`,
+		id, proj, d.SpecID, d.Workflow, d.Stage, d.Profile, d.Model, d.Effort, d.Prompt,
+		d.RuntimeKind, d.IdempotencyKey, skillsJSON, at, at,
+	)
+
+	return err
+}
+
+func (idx *Index) applyMissionLaunching(ctx context.Context, e eventlog.Envelope) error {
+	at := e.At.UTC().Format(fixedRFC3339Nano)
+	_, err := idx.db.ExecContext(ctx,
+		`UPDATE missions SET status = 'launching', updated_at = ?
+		 WHERE mission_id = ? AND status NOT IN ('finished', 'failed', 'stopped')`,
+		at, missionID(e.Subject),
+	)
+
+	return err
+}
+
+func (idx *Index) applyMissionRunning(ctx context.Context, e eventlog.Envelope) error {
+	var d struct {
+		MissionID   string            `json:"mission_id"`
+		RuntimeKind string            `json:"runtime_kind"`
+		Handle      map[string]string `json:"handle"`
+	}
+
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("duckindex: mission running payload: %w", err)
+	}
+
+	id := d.MissionID
+	if id == "" {
+		id = missionID(e.Subject)
+	}
+
+	handleJSON := "{}"
+
+	if len(d.Handle) > 0 {
+		if raw, err := json.Marshal(d.Handle); err == nil {
+			handleJSON = string(raw)
+		}
+	}
+
+	at := e.At.UTC().Format(fixedRFC3339Nano)
+
+	_, err := idx.db.ExecContext(ctx,
+		`UPDATE missions SET status = 'running', runtime_kind = COALESCE(NULLIF(?, ''), runtime_kind), handle_json = ?, updated_at = ?
+		 WHERE mission_id = ? AND status NOT IN ('finished', 'failed', 'stopped')`,
+		d.RuntimeKind, handleJSON, at, id,
+	)
+
+	return err
+}
+
+func (idx *Index) applyMissionFinished(ctx context.Context, e eventlog.Envelope) error {
+	var d struct {
+		MissionID string `json:"mission_id"`
+		ExitCode  int    `json:"exit_code"`
+	}
+
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("duckindex: mission finished payload: %w", err)
+	}
+
+	code := d.ExitCode
+
+	return idx.execMissionTerminal(ctx, e, d.MissionID, "finished", &code, "")
+}
+
+func (idx *Index) applyMissionFailed(ctx context.Context, e eventlog.Envelope) error {
+	var d struct {
+		MissionID string `json:"mission_id"`
+		ExitCode  *int   `json:"exit_code"`
+		Reason    string `json:"reason"`
+	}
+
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("duckindex: mission failed payload: %w", err)
+	}
+
+	return idx.execMissionTerminal(ctx, e, d.MissionID, "failed", d.ExitCode, d.Reason)
+}
+
+func (idx *Index) applyMissionStopped(ctx context.Context, e eventlog.Envelope) error {
+	var d struct {
+		MissionID string `json:"mission_id"`
+		Reason    string `json:"reason"`
+	}
+
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("duckindex: mission stopped payload: %w", err)
+	}
+
+	return idx.execMissionTerminal(ctx, e, d.MissionID, "stopped", nil, d.Reason)
+}
+
+func (idx *Index) execMissionTerminal(ctx context.Context, e eventlog.Envelope, id, status string, exitCode *int, reason string) error {
+	if id == "" {
+		id = missionID(e.Subject)
+	}
+
+	var code any
+	if exitCode != nil {
+		code = *exitCode
+	}
+
+	at := e.At.UTC().Format(fixedRFC3339Nano)
+	_, err := idx.db.ExecContext(ctx,
+		`UPDATE missions SET status = ?, exit_code = ?, reason = ?, updated_at = ?, finished_at = ?
+		 WHERE mission_id = ? AND status NOT IN ('finished', 'failed', 'stopped')`,
+		status, code, reason, at, at, id,
+	)
+
+	return err
+}
+
+func missionID(subject string) string {
+	const prefix = "mission/"
+	if len(subject) > len(prefix) && subject[:len(prefix)] == prefix {
+		return subject[len(prefix):]
+	}
+
+	return subject
 }
 
 // ReplaceWorkspace atomically replaces all indexed specs and plans for project.
@@ -519,10 +724,10 @@ func execReplacePlans(ctx context.Context, ex sqlExecer, project string, plans [
 		for _, item := range p.Items {
 			if _, err := ex.ExecContext(ctx,
 				`INSERT OR REPLACE INTO plan_items
-				 (project, plan_id, ord, spec_id, title, note, status, step, column_name, tasks_total, tasks_done)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				 (project, plan_id, ord, spec_id, title, note, status, step, column_name, terminal, tasks_total, tasks_done)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				item.Project, item.PlanID, item.Ord, item.SpecID, item.Title, item.Note,
-				item.Status, item.Step, item.Column, item.TasksTotal, item.TasksDone,
+				item.Status, item.Step, item.Column, item.Terminal, item.TasksTotal, item.TasksDone,
 			); err != nil {
 				return err
 			}

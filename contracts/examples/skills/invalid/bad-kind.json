@@ -1,0 +1,10 @@
+{
+  "rules": [
+    {
+      "id": "bad-kind",
+      "items": [
+        { "kind": "script", "path": "run.sh" }
+      ]
+    }
+  ]
+}

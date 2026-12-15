@@ -4,6 +4,7 @@ const VILLAGE_LAYOUT_PREFIX = 'agentink-village-layout-v1:';
 const GARRISON_FORMAT_KEY = 'agentink-garrison-format';
 const QUESTION_EXPANDED_KEY = 'agentink-question-expanded';
 const QUESTION_NOTE_PREFIX = 'agentink-question-note:';
+const ROUND_DRAFTS_KEY = 'agentink-round-drafts:v1';
 const GRID_SIZE = 8;
 const MAX_BUILDINGS_PER_VILLAGE = 24;
 
@@ -48,6 +49,7 @@ const BUILDING_CATALOG = [
     sprite: '/assets/sprites/guildboard.png',
     kind: 'stage',
     stages: ['Backlog'],
+    stageRoles: ['backlog'],
     desc: 'Queued specs waiting to enter active workflow stages.',
     smoke: false,
   },
@@ -58,6 +60,7 @@ const BUILDING_CATALOG = [
     sprite: '/assets/sprites/watchtower.png',
     kind: 'stage',
     stages: ['Analyst', 'Researcher'],
+    stageRoles: ['analysis', 'research'],
     desc: 'Problem framing, Clarify rounds, and codebase reconnaissance.',
     smoke: false,
   },
@@ -68,6 +71,7 @@ const BUILDING_CATALOG = [
     sprite: '/assets/sprites/windmill.png',
     kind: 'stage',
     stages: ['Architect'],
+    stageRoles: ['architecture'],
     desc: 'Decision briefs, ADRs, implementation plans, and gates.',
     smoke: false,
   },
@@ -78,6 +82,7 @@ const BUILDING_CATALOG = [
     sprite: '/assets/sprites/forge.png',
     kind: 'stage',
     stages: ['Developer'],
+    stageRoles: ['development'],
     desc: 'Active implementation, task proofs, reviews, and commits.',
     smoke: true,
   },
@@ -88,6 +93,7 @@ const BUILDING_CATALOG = [
     sprite: '/assets/sprites/gate.png',
     kind: 'stage',
     stages: ['QA'],
+    stageRoles: ['qa'],
     desc: 'Live verification gates, browser checks, and release readiness.',
     smoke: false,
   },
@@ -98,6 +104,7 @@ const BUILDING_CATALOG = [
     sprite: '/assets/sprites/oak.png',
     kind: 'archive',
     stages: ['Done'],
+    stageRoles: ['done'],
     desc: 'Completed and archived specs, accepted ADRs, and milestones.',
     smoke: false,
   },
@@ -152,6 +159,11 @@ function defaultVillageLayout() {
 
 const state = {
   workflow: DEFAULT_WORKFLOW,
+  workflowsByProject: new Map(),
+  hubStatus: null,
+  missions: [],
+  missionPreview: null,
+  missionIdempKey: '',
   view: 'world',
   hasRoutedInitial: false,
   project: '',
@@ -180,6 +192,11 @@ const state = {
   plans: [],
   activeQuestion: null,
   activeSpec: null,
+  roundQueue: [],
+  roundIndex: 0,
+  roundSummaryMode: false,
+  roundDrafts: loadAllRoundDrafts(),
+  questionCloseArmed: false,
   bannerKind: '',
   layouts: new Map(),
 };
@@ -261,7 +278,14 @@ function sanitizeVillageLayout(raw) {
 
     const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 48) : bp.name;
     const filterArea = typeof item.filterArea === 'string' ? item.filterArea.trim().slice(0, 64) : '';
-    cleanBuildings.push({ id, type: bp.type, label, gx, gy, filterArea });
+    const stageRole = typeof item.stageRole === 'string' ? item.stageRole.trim().slice(0, 32) : '';
+    const boundStages = Array.isArray(item.boundStages)
+      ? item.boundStages
+          .filter((s) => typeof s === 'string' && s.trim())
+          .map((s) => s.trim().slice(0, 64))
+          .slice(0, 12)
+      : [];
+    cleanBuildings.push({ id, type: bp.type, label, gx, gy, filterArea, stageRole, boundStages });
   }
 
   const cleanRoads = [];
@@ -506,17 +530,57 @@ function normalizeTags(raw) {
     .map((t) => (t.startsWith('#') ? t : `#${t}`));
 }
 
+function normalizeWorkflowDef(pw) {
+  const def = pw?.definition;
+  if (!def || !Array.isArray(def.stages) || def.stages.length === 0) {
+    return { ...DEFAULT_WORKFLOW, error: pw?.error || '' };
+  }
+  return {
+    id: def.id || 'spec-flow',
+    label: def.label || def.id || 'Workflow',
+    stages: def.stages.map((st) => ({
+      id: st.id,
+      label: st.label || st.id,
+      allowedStatuses: Array.isArray(st.allowed_statuses) && st.allowed_statuses.length ? st.allowed_statuses : ['doing'],
+      defaultStatus: st.default_status || (st.allowed_statuses?.[0] ?? 'doing'),
+      terminal: Boolean(st.terminal),
+      role: st.role || '',
+    })),
+    transitions: Array.isArray(def.transitions) ? def.transitions : [],
+    otherStage: DEFAULT_WORKFLOW.otherStage,
+    error: pw?.error || '',
+  };
+}
+
+function workflowForProject(slug) {
+  if (slug && state.workflowsByProject.has(slug)) {
+    return state.workflowsByProject.get(slug);
+  }
+  return DEFAULT_WORKFLOW;
+}
+
+function findWorkflowStage(workflow, colOrStep) {
+  const target = String(colOrStep ?? '').trim().toLowerCase();
+  if (!target) return null;
+  return (
+    workflow.stages.find((s) => s.id.toLowerCase() === target || s.label.toLowerCase() === target) || null
+  );
+}
+
+function isSpecTerminal(sp) {
+  const wf = workflowForProject(sp.project);
+  const st = findWorkflowStage(wf, sp.column) || findWorkflowStage(wf, sp.step);
+  if (st) return Boolean(st.terminal);
+  return sp.status === 'done' || sp.column === 'Done';
+}
+
 function workflowStagesForSpecs(workflow, specs) {
-  const known = new Set(workflow.stages.map((s) => s.id));
-  const hasUnknown = (specs ?? []).some((sp) => {
-    const col = sp.column || 'Backlog';
-    return !known.has(col);
-  });
+  const hasUnknown = (specs ?? []).some((sp) => !findWorkflowStage(workflow, sp.column || 'Backlog'));
   return hasUnknown ? [...workflow.stages, workflow.otherStage] : [...workflow.stages];
 }
 
 function stageAllowedStatuses(workflow, stageId) {
-  const stage = workflow.stages.find((s) => s.id === stageId);
+  const stage = findWorkflowStage(workflow, stageId);
   return stage ? stage.allowedStatuses : workflow.otherStage.allowedStatuses;
 }
 
@@ -525,14 +589,16 @@ async function apiFetch(path, options = {}) {
   const res = await fetch(path, { ...options, signal });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
+    let body = null;
     try {
-      const body = await res.json();
+      body = await res.json();
       if (body?.error) msg = body.error;
     } catch {
       // Keep status text.
     }
     const err = new Error(msg);
     err.status = res.status;
+    err.body = body;
     throw err;
   }
   return res.json();
@@ -774,26 +840,87 @@ function projectTaskTotals(slug) {
   };
 }
 
+function matchStageBuildingSpecs(projectSlug, bp, bld, activeProjSpecs) {
+  const bound = (bld.boundStages ?? []).map((s) => s.toLowerCase());
+  if (bound.length > 0) {
+    return activeProjSpecs.filter(
+      (s) => bound.includes((s.column || '').toLowerCase()) || bound.includes((s.step || '').toLowerCase()),
+    );
+  }
+
+  const wf = workflowForProject(projectSlug);
+  if (wf.id && wf.id !== 'spec-flow') {
+    const roles = new Set((bp.stageRoles ?? []).map((r) => r.toLowerCase()));
+    if (bld.stageRole) roles.add(bld.stageRole.toLowerCase());
+    if (roles.size > 0) {
+      const stageIds = new Set(
+        wf.stages.filter((st) => st.role && roles.has(st.role.toLowerCase())).map((st) => st.id.toLowerCase()),
+      );
+      const stageLabels = new Set(
+        wf.stages.filter((st) => st.role && roles.has(st.role.toLowerCase())).map((st) => st.label.toLowerCase()),
+      );
+      return activeProjSpecs.filter(
+        (s) => stageIds.has((s.step || '').toLowerCase()) || stageLabels.has((s.column || '').toLowerCase()),
+      );
+    }
+  }
+
+  return activeProjSpecs.filter((s) => bp.stages.includes(s.column));
+}
+
+function buildingStageKeys(projectSlug, bp, bld) {
+  const keys = new Set();
+  if (bld.boundStages?.length > 0) {
+    for (const st of bld.boundStages) keys.add(st.toLowerCase());
+    return keys;
+  }
+  for (const st of bp.stages ?? []) keys.add(st.toLowerCase());
+  const wf = workflowForProject(projectSlug);
+  const roles = new Set((bp.stageRoles ?? []).map((r) => r.toLowerCase()));
+  if (bld.stageRole) roles.add(bld.stageRole.toLowerCase());
+  if (roles.size > 0) {
+    for (const st of wf.stages) {
+      if (st.role && roles.has(st.role.toLowerCase())) {
+        keys.add(st.id.toLowerCase());
+        keys.add(st.label.toLowerCase());
+      }
+    }
+  }
+  return keys;
+}
+
+function isActiveMission(m) {
+  return m && (m.status === 'queued' || m.status === 'launching' || m.status === 'running');
+}
+
+function missionsForProject(slug) {
+  return (state.missions ?? []).filter((m) => m.project === slug);
+}
+
 function getBuildingMetrics(project, bld) {
   const bp = getBlueprint(bld.type);
   const allProjSpecs = state.worldSpecs.filter((s) => s.project === project.slug);
   const activeProjSpecs = allProjSpecs.filter((s) => !s.archived);
   const openQs = state.worldPendingInbox.filter((q) => q.project === project.slug);
+  const projMissions = missionsForProject(project.slug);
+  const activeProjMissions = projMissions.filter(isActiveMission);
 
   if (bp.kind === 'garrison') {
     return {
       kind: 'garrison',
-      count: 0,
+      count: activeProjMissions.length,
       done: 0,
       total: 0,
       remaining: 0,
       pct: 0,
-      working: false,
+      working: activeProjMissions.length > 0,
       blocked: false,
       queued: false,
       specs: [],
       questions: [],
-      badgeText: 'Ready',
+      missions: projMissions,
+      activeMissions: activeProjMissions,
+      badgeText: activeProjMissions.length > 0 ? `${activeProjMissions.length} live` : 'Ready',
     };
   }
 
@@ -811,13 +938,15 @@ function getBuildingMetrics(project, bld) {
       queued: false,
       specs: [],
       questions: openQs,
+      missions: [],
+      activeMissions: [],
       badgeText: openQs.length > 0 ? `${openQs.length} Q` : 'clear',
     };
   }
 
   let matchedSpecs = [];
   if (bp.kind === 'archive') {
-    matchedSpecs = allProjSpecs.filter((s) => s.column === 'Done' || Boolean(s.archived));
+    matchedSpecs = allProjSpecs.filter((s) => isSpecTerminal(s) || Boolean(s.archived));
   } else if (bp.kind === 'area') {
     const needle = (bld.filterArea || '').trim().replace(/^#/, '').toLowerCase();
     matchedSpecs = needle
@@ -826,9 +955,9 @@ function getBuildingMetrics(project, bld) {
             (s.area || '').toLowerCase() === needle ||
             visibleSpecTags(s.tags).some((t) => t.toLowerCase() === needle),
         )
-      : activeProjSpecs.filter((s) => s.column !== 'Done');
+      : activeProjSpecs.filter((s) => !isSpecTerminal(s));
   } else {
-    matchedSpecs = activeProjSpecs.filter((s) => bp.stages.includes(s.column));
+    matchedSpecs = matchStageBuildingSpecs(project.slug, bp, bld, activeProjSpecs);
   }
 
   let done = 0;
@@ -841,9 +970,13 @@ function getBuildingMetrics(project, bld) {
   const remaining = Math.max(0, total - done);
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
   const specIds = new Set(matchedSpecs.map((s) => s.id));
+  const stageKeys = buildingStageKeys(project.slug, bp, bld);
+  const stageActiveMissions = activeProjMissions.filter(
+    (m) => (m.spec_id && specIds.has(m.spec_id)) || (m.stage && stageKeys.has(m.stage.toLowerCase())),
+  );
   const hasCriticalQ = openQs.some((q) => q.critical && q.spec_id && specIds.has(q.spec_id));
   const blocked = matchedSpecs.some((s) => s.status === 'blocked') || hasCriticalQ;
-  const working = matchedSpecs.some((s) => s.status === 'doing');
+  const working = matchedSpecs.some((s) => s.status === 'doing') || stageActiveMissions.length > 0;
   const queued = matchedSpecs.length > 0 && matchedSpecs.every((s) => s.status === 'todo');
 
   let badgeText = 'idle';
@@ -862,6 +995,8 @@ function getBuildingMetrics(project, bld) {
     queued,
     specs: matchedSpecs,
     questions: [],
+    missions: stageActiveMissions,
+    activeMissions: stageActiveMissions,
     badgeText,
   };
 }
@@ -958,9 +1093,11 @@ async function refreshAll() {
     const planParams = new URLSearchParams();
     if (state.project) planParams.set('project', state.project);
 
-    const [status, projects, worldSpecs, worldPendingInbox, inbox, specs, plans] = await Promise.all([
+    const [status, projects, workflowsResp, missions, worldSpecs, worldPendingInbox, inbox, specs, plans] = await Promise.all([
       apiFetch('/v1/status'),
       apiFetch('/v1/projects'),
+      apiFetch('/v1/workflows').catch(() => ({ workflows: [] })),
+      apiFetch('/v1/missions?limit=50').catch(() => []),
       apiFetch('/v1/specs?include_archived=true'),
       apiFetch('/v1/inbox?status=pending'),
       apiFetch(`/v1/inbox?${inboxParams}`),
@@ -968,7 +1105,16 @@ async function refreshAll() {
       apiFetch(`/v1/plans?${planParams}`),
     ]);
 
+    state.hubStatus = status ?? null;
     state.projects = projects ?? [];
+    state.workflowsByProject.clear();
+    for (const pw of workflowsResp?.workflows ?? []) {
+      if (pw?.project) {
+        state.workflowsByProject.set(pw.project, normalizeWorkflowDef(pw));
+      }
+    }
+    state.workflow = state.project ? workflowForProject(state.project) : DEFAULT_WORKFLOW;
+    state.missions = missions ?? [];
     state.worldSpecs = worldSpecs ?? [];
     state.worldPendingInbox = worldPendingInbox ?? [];
     state.inbox = inbox ?? [];
@@ -1028,6 +1174,10 @@ function renderAllViews() {
   renderKanban();
   renderInbox();
   renderPlans();
+  if (document.getElementById('mission-dialog')?.open) {
+    syncMissionProfilesAndBanner();
+    renderMissionHistoryInDialog();
+  }
 }
 
 function renderHeaderState() {
@@ -1367,6 +1517,20 @@ function buildBuildingNode(proj, layout, bld, leftPct, topPct, zIndex) {
     ),
     m.working && bp.smoke ? el('span', { class: 'work-smoke', 'aria-hidden': 'true' }) : null,
     m.working && bp.smoke ? el('span', { class: 'work-smoke s2', 'aria-hidden': 'true' }) : null,
+    m.activeMissions?.length
+      ? el(
+          'div',
+          { class: 'village-agent-avatars', 'aria-label': `${m.activeMissions.length} active agent mission(s)` },
+          ...m.activeMissions.slice(0, 3).map((ms) =>
+            el(
+              'span',
+              { class: `agent-avatar-badge is-${ms.status}`, title: `${ms.profile} (${ms.status})${ms.spec_id ? ` · ${ms.spec_id}` : ''}` },
+              el('span', { class: 'agent-avatar-dot', 'aria-hidden': 'true' }),
+              el('span', {}, ms.spec_id ? `${ms.profile}:${ms.spec_id}` : ms.profile),
+            ),
+          ),
+        )
+      : null,
     el('img', { class: 'building-sprite', src: bp.sprite, alt: '' }),
   );
 }
@@ -1597,11 +1761,29 @@ function renderBuildingInspector(proj, layout) {
           maxlength: '64',
         })
       : null;
+  const stagesInput =
+    bp.kind === 'stage'
+      ? el('input', {
+          id: 'inspector-stages-input',
+          type: 'text',
+          class: 'text-input',
+          value: (bld.boundStages ?? []).join(', '),
+          placeholder: 'Optional custom stages (e.g. triage, investigate)',
+          maxlength: '160',
+        })
+      : null;
 
   const saveEdit = () => {
     const val = renameInput.value.trim();
     if (val) bld.label = val;
     if (areaInput) bld.filterArea = areaInput.value.trim();
+    if (stagesInput) {
+      bld.boundStages = stagesInput.value
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 12);
+    }
     saveVillageLayout(proj.slug, layout);
     showBanner(`Updated "${bld.label}" in ${proj.name} Village.`);
     renderVillageView();
@@ -1619,6 +1801,8 @@ function renderBuildingInspector(proj, layout) {
     ),
     areaInput ? el('label', { for: 'inspector-area-input', class: 'field-label' }, 'Bound Area / Tag') : null,
     areaInput ? el('div', { class: 'inspector-edit-row' }, areaInput) : null,
+    stagesInput ? el('label', { for: 'inspector-stages-input', class: 'field-label' }, 'Bound Workflow Stages') : null,
+    stagesInput ? el('div', { class: 'inspector-edit-row' }, stagesInput) : null,
     el('span', { class: 'mono-meta' }, `Tile (${bld.gx}, ${bld.gy}) · ${bp.role}`),
   );
 
@@ -1635,6 +1819,9 @@ function renderBuildingInspector(proj, layout) {
         'Open Garrison Mission Dispatch',
       ),
     );
+    for (const ms of (m.missions ?? []).slice(0, 6)) {
+      items.push(renderMissionRow(ms));
+    }
   } else if (m.kind === 'inbox') {
     if (!m.questions.length) {
       items.push(el('div', { class: 'empty-state' }, 'No open owner questions in this village.'));
@@ -1735,7 +1922,203 @@ function renderBuildingInspector(proj, layout) {
   );
 }
 
-/* ---------- GARRISON MISSION DISPATCH MODAL (Q4, Q7) ---------- */
+/* ---------- GARRISON MISSION DISPATCH MODAL (Q4, Q7, INK-4) ---------- */
+function newMissionKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `ui-${crypto.randomUUID()}`;
+  }
+  return `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function renderMissionRow(ms) {
+  const active = isActiveMission(ms);
+  const launchOn = Boolean(state.hubStatus?.agent_launch_enabled);
+  const statusClass =
+    ms.status === 'running' || ms.status === 'launching' || ms.status === 'queued'
+      ? 'pill pill-rec'
+      : ms.status === 'failed'
+        ? 'pill pill-blocked'
+        : 'pill';
+
+  return el(
+    'div',
+    { class: `mission-card is-${ms.status}`, dataset: { missionId: ms.mission_id } },
+    el(
+      'div',
+      { class: 'mission-card-top' },
+      el('span', { class: statusClass }, ms.status),
+      el('span', { class: 'pill pill-agent' }, ms.profile || 'agy'),
+      ms.spec_id ? el('span', { class: 'spec-card-id' }, ms.spec_id) : null,
+      el('span', { class: 'mono-meta' }, ms.runtime_kind || 'rex'),
+    ),
+    ms.prompt ? el('div', { class: 'mission-card-prompt' }, ms.prompt.slice(0, 120)) : null,
+    ms.reason ? el('div', { class: 'mono-meta mission-card-reason' }, ms.reason) : null,
+    active
+      ? el(
+          'div',
+          { class: 'mission-card-actions' },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-quiet btn-xs',
+              disabled: !launchOn || ms.status !== 'running',
+              onClick: () => void focusMission(ms.mission_id),
+            },
+            'Focus in Rex',
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-quiet btn-xs',
+              disabled: !launchOn,
+              onClick: () => void stopMission(ms.mission_id),
+            },
+            'Stop',
+          ),
+        )
+      : null,
+  );
+}
+
+async function focusMission(missionId) {
+  try {
+    const res = await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/focus`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    showBanner(res.hint || `Focused mission ${missionId} in Rex.`);
+  } catch (err) {
+    showBanner(`Could not focus mission: ${err.message}`, 'error');
+  }
+}
+
+async function stopMission(missionId) {
+  try {
+    await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/stop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    showBanner(`Stopped mission ${missionId}.`);
+    await refreshAll();
+    renderMissionHistoryInDialog();
+  } catch (err) {
+    showBanner(`Could not stop mission: ${err.message}`, 'error');
+  }
+}
+
+function renderMissionHistoryInDialog() {
+  const listEl = document.getElementById('m-missions-list');
+  if (!listEl) return;
+  const proj = getActiveVillageProject();
+  const rows = proj ? missionsForProject(proj.slug) : state.missions;
+  if (!rows.length) {
+    listEl.replaceChildren(el('span', { class: 'mono-meta' }, 'No missions recorded for this project yet.'));
+    return;
+  }
+  listEl.replaceChildren(...rows.slice(0, 8).map(renderMissionRow));
+}
+
+function getAvailableMissionProfiles() {
+  return state.hubStatus?.agent_profiles?.length
+    ? state.hubStatus.agent_profiles
+    : [{ id: 'agy', label: 'Antigravity CLI', default_model: 'gemini-3-pro', default_effort: 'high' }];
+}
+
+function applySelectedMissionProfileDefaults(force = false) {
+  const profiles = getAvailableMissionProfiles();
+  const profSel = document.getElementById('m-profile');
+  const prof = profiles.find((p) => p.id === profSel?.value) || profiles[0];
+  if (!prof) return;
+
+  const modelInput = document.getElementById('m-model');
+  const modelList = document.getElementById('m-model-list');
+  const allowedModels = prof.allowed_models?.length
+    ? prof.allowed_models
+    : [prof.default_model || 'gemini-3-pro', 'opus', 'sonnet', 'gemini-2.5-pro', 'gpt-5'].filter((v, i, a) => v && a.indexOf(v) === i);
+  if (modelList) {
+    modelList.replaceChildren(...allowedModels.map((m) => el('option', { value: m })));
+  }
+  if (modelInput) {
+    const cur = modelInput.value.trim();
+    const disallowed = prof.allowed_models?.length && cur && !prof.allowed_models.includes(cur);
+    if (force || !cur || disallowed) {
+      modelInput.value = prof.default_model || prof.allowed_models?.[0] || '';
+    }
+  }
+
+  const effortSel = document.getElementById('m-effort');
+  if (effortSel) {
+    const allowedEfforts = prof.allowed_efforts?.length
+      ? prof.allowed_efforts
+      : ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+    const curEff = effortSel.value;
+    const fallbackEff = allowedEfforts.includes('high') ? 'high' : allowedEfforts[0];
+    const nextEff = force || !allowedEfforts.includes(curEff)
+      ? (prof.default_effort && allowedEfforts.includes(prof.default_effort) ? prof.default_effort : fallbackEff)
+      : curEff;
+    effortSel.replaceChildren(
+      ...allowedEfforts.map((ef) => el('option', { value: ef, selected: ef === nextEff }, ef)),
+    );
+  }
+}
+
+function syncMissionWorkflowOptions(proj) {
+  const wfSel = document.getElementById('m-workflow');
+  if (!wfSel) return;
+  const wf = proj ? workflowForProject(proj.slug) : DEFAULT_WORKFLOW;
+  const opts = [];
+  if (wf.id && wf.id !== 'spec-flow') {
+    opts.push({ value: wf.id, label: `${wf.label || wf.id} (${wf.id})` });
+  }
+  opts.push(
+    { value: 'Single Mission', label: 'Single Mission (standalone)' },
+    { value: 'spec-flow', label: 'spec-flow (structured spec)' },
+    { value: 'Research Only', label: 'Research Only' },
+    { value: 'Code Review', label: 'Code Review' },
+    { value: 'Bug Investigation', label: 'Bug Investigation' },
+  );
+  const preferred = wf.id && wf.id !== 'spec-flow' ? wf.id : (wfSel.value || 'Single Mission');
+  const selectedVal = opts.some((o) => o.value === preferred) ? preferred : opts[0].value;
+  wfSel.replaceChildren(
+    ...opts.map((o) => el('option', { value: o.value, selected: o.value === selectedVal }, o.label)),
+  );
+}
+
+function syncMissionProfilesAndBanner(forceDefaults = false) {
+  const profSel = document.getElementById('m-profile');
+  const profiles = getAvailableMissionProfiles();
+  if (profSel) {
+    const prev = profSel.value;
+    const chosen = profiles.some((p) => p.id === prev) ? prev : profiles[0].id;
+    profSel.replaceChildren(
+      ...profiles.map((p) =>
+        el('option', { value: p.id, selected: p.id === chosen }, `${p.label || p.id} (${p.id})`),
+      ),
+    );
+  }
+  applySelectedMissionProfileDefaults(forceDefaults);
+
+  const launchOn = Boolean(state.hubStatus?.agent_launch_enabled);
+  const maxActive = state.hubStatus?.max_active_missions || 4;
+  const banner = document.getElementById('m-launch-banner');
+  if (banner) {
+    banner.textContent = launchOn
+      ? `Live Rex dispatch enabled (max ${maxActive} concurrent missions). Copy fallback also available.`
+      : 'Live Rex dispatch is OFF (start inkd with --enable-agent-launch). Copy Command / Copy Brief fallback stays active.';
+    banner.classList.toggle('is-live-on', launchOn);
+  }
+
+  const launchBtn = document.getElementById('m-launch-btn');
+  if (launchBtn) {
+    launchBtn.disabled = !launchOn;
+    launchBtn.title = launchOn ? 'Launch agent directly in Rex' : 'Start inkd with --enable-agent-launch to enable live launch';
+  }
+}
+
 function syncMissionFormatButtons() {
   for (const btn of document.querySelectorAll('[data-mission-format]')) {
     const active = btn.dataset.missionFormat === state.garrisonFormat;
@@ -1748,21 +2131,47 @@ function syncMissionFormatButtons() {
   }
 }
 
-function buildMissionOutput(proj) {
-  const prompt = document.getElementById('m-prompt')?.value.trim() ?? '';
-  const workflow = document.getElementById('m-workflow')?.value || 'Single Mission';
-  const model = document.getElementById('m-model')?.value.trim() || 'opus';
-  const effort = document.getElementById('m-effort')?.value || 'high';
-  const tags = normalizeTags(document.getElementById('m-tags')?.value ?? '');
+function readMissionFormInputs() {
+  return {
+    profile: document.getElementById('m-profile')?.value || 'agy',
+    prompt: document.getElementById('m-prompt')?.value.trim() ?? '',
+    workflow: document.getElementById('m-workflow')?.value || 'Single Mission',
+    model: document.getElementById('m-model')?.value.trim() ?? '',
+    effort: document.getElementById('m-effort')?.value || 'high',
+    tags: normalizeTags(document.getElementById('m-tags')?.value ?? ''),
+  };
+}
 
-  if (!prompt) {
+function missionPreviewSignature(proj, f) {
+  return JSON.stringify({
+    slug: proj?.slug || '',
+    profile: f.profile,
+    model: f.model,
+    effort: f.effort,
+    workflow: f.workflow,
+    prompt: f.prompt,
+    tags: f.tags,
+  });
+}
+
+function buildMissionOutput(proj) {
+  const f = readMissionFormInputs();
+  if (!f.prompt) {
     return { ok: false, error: 'Enter a mission goal / prompt before copying.', text: '' };
   }
 
+  const sig = missionPreviewSignature(proj, f);
+  const preview = state.missionPreview;
+  const freshPreview = preview && state.missionPreviewSig === sig ? preview : null;
+  const preamble = preview?.preamble && state.missionPreviewProj === (proj?.slug || '') ? `${preview.preamble}\n\n` : '';
+
   if (state.garrisonFormat === 'brief') {
-    const headerParts = ['Mission', proj?.slug || 'workspace', workflow, model, effort];
-    if (tags.length) headerParts.push(tags.join(' '));
-    return { ok: true, error: '', text: `[${headerParts.join(' | ')}]\n${prompt}` };
+    if (freshPreview?.brief_preview) {
+      return { ok: true, error: '', text: freshPreview.brief_preview };
+    }
+    const headerParts = ['Mission', proj?.slug || 'workspace', f.workflow, f.model || 'default', f.effort];
+    if (f.tags.length) headerParts.push(f.tags.join(' '));
+    return { ok: true, error: '', text: `${preamble}[${headerParts.join(' | ')}]\n${f.prompt}` };
   }
 
   const projectPath = proj?.path?.trim() ?? '';
@@ -1774,29 +2183,140 @@ function buildMissionOutput(proj) {
     };
   }
 
-  const tagSegment = tags.length ? ` | ${tags.join(' ')}` : '';
-  const fullBrief = `[${workflow}${tagSegment}] ${prompt}`;
-  const cmd = `cd ${shellQuote(projectPath)} && agy --model ${shellQuote(model)} --effort ${shellQuote(effort)} -i ${shellQuote(fullBrief)}`;
+  if (freshPreview?.command_preview) {
+    return { ok: true, error: '', text: `cd ${shellQuote(projectPath)} && ${freshPreview.command_preview}` };
+  }
+
+  const tagSegment = f.tags.length ? ` | ${f.tags.join(' ')}` : '';
+  const fullBrief = `${preamble}[${f.workflow}${tagSegment}] ${f.prompt}`;
+  const modelPart = f.model ? ` --model ${shellQuote(f.model)}` : '';
+  const cmd = `cd ${shellQuote(projectPath)} && ${shellQuote(f.profile)}${modelPart} --effort ${shellQuote(f.effort)} --prompt-interactive=${shellQuote(fullBrief)}`;
   return { ok: true, error: '', text: cmd };
 }
 
-function updateMissionPreview() {
+function renderMissionSkillsPreview(preview) {
+  const box = document.getElementById('m-skills-preview');
+  if (!box) return;
+  const items = preview?.items ?? [];
+  const warnings = preview?.warnings ?? [];
+  if (!items.length && !warnings.length) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+
+  const children = [];
+  if (items.length) {
+    children.push(
+      el('div', { class: 'field-label' }, `Read-first context injected (${items.length})`),
+      el(
+        'ul',
+        { class: 'mission-skills-list' },
+        ...items.map((it) =>
+          el(
+            'li',
+            {},
+            el('span', { class: 'pill pill-agent' }, it.kind),
+            ' ',
+            el('code', { class: 'md-code' }, it.path),
+            it.label ? ` — ${it.label}` : '',
+          ),
+        ),
+      ),
+    );
+  }
+  for (const w of warnings) {
+    children.push(el('div', { class: 'mission-skill-warning', role: 'alert' }, `Warning: ${w}`));
+  }
+
+  box.hidden = false;
+  box.replaceChildren(...children);
+}
+
+let missionPreviewTimer = null;
+let missionPreviewSeq = 0;
+
+function scheduleMissionServerPreview() {
+  state.missionIdempKey = newMissionKey();
+  if (missionPreviewTimer) clearTimeout(missionPreviewTimer);
+  missionPreviewTimer = setTimeout(() => {
+    void fetchMissionServerPreview();
+  }, 220);
+}
+
+async function fetchMissionServerPreview() {
+  const proj = getActiveVillageProject();
+  if (!proj) return;
+  const f = readMissionFormInputs();
+  const sig = missionPreviewSignature(proj, f);
+  const seq = ++missionPreviewSeq;
+
+  try {
+    const resp = await apiFetch(`/v1/projects/${encodeURIComponent(proj.slug)}/missions/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profile: f.profile,
+        model: f.model,
+        effort: f.effort,
+        workflow: f.workflow,
+        prompt: f.prompt,
+        tags: f.tags.map((t) => t.replace(/^#/, '')),
+      }),
+    });
+    if (seq !== missionPreviewSeq) return;
+    state.missionPreview = resp;
+    state.missionPreviewSig = sig;
+    state.missionPreviewProj = proj.slug;
+    state.missionPreviewError = '';
+    state.missionPreviewStatus = 0;
+    renderMissionSkillsPreview(resp);
+    updateMissionPreview(false);
+  } catch (err) {
+    if (seq !== missionPreviewSeq) return;
+    state.missionPreview = null;
+    state.missionPreviewSig = '';
+    state.missionPreviewError = err?.message || 'Preview failed';
+    state.missionPreviewStatus = err?.status || 0;
+    renderMissionSkillsPreview(null);
+    updateMissionPreview(false);
+  }
+}
+
+function updateMissionPreview(triggerServer = true) {
   const proj = getActiveVillageProject();
   const outEl = document.getElementById('m-output');
   const errEl = document.getElementById('m-form-error');
+  if (triggerServer) {
+    state.missionPreviewSig = '';
+    state.missionPreviewError = '';
+    state.missionPreviewStatus = 0;
+  }
   const result = buildMissionOutput(proj);
 
   if (result.ok) {
     outEl.value = result.text;
-    errEl.hidden = true;
+    if (state.missionPreviewError) {
+      errEl.textContent = state.missionPreviewError;
+      errEl.hidden = false;
+    } else {
+      errEl.hidden = true;
+    }
   } else {
     outEl.value = '';
-    if (document.getElementById('m-prompt').value.trim()) {
+    if (state.missionPreviewError) {
+      errEl.textContent = state.missionPreviewError;
+      errEl.hidden = false;
+    } else if (document.getElementById('m-prompt').value.trim()) {
       errEl.textContent = result.error;
       errEl.hidden = false;
     } else {
       errEl.hidden = true;
     }
+  }
+
+  if (triggerServer) {
+    scheduleMissionServerPreview();
   }
   return result;
 }
@@ -1804,6 +2324,12 @@ function updateMissionPreview() {
 function openMissionDialog(proj) {
   const target = proj || getActiveVillageProject();
   if (!target) return;
+
+  state.missionIdempKey = newMissionKey();
+  state.missionPreview = null;
+  state.missionPreviewSig = '';
+  state.missionPreviewProj = target.slug;
+  state.missionPreviewError = '';
 
   const dialog = document.getElementById('mission-dialog');
   document.getElementById('m-dialog-meta').replaceChildren(
@@ -1814,11 +2340,66 @@ function openMissionDialog(proj) {
   document.getElementById('m-form-error').hidden = true;
   document.getElementById('m-copy-status').textContent = '';
 
+  syncMissionWorkflowOptions(target);
+  syncMissionProfilesAndBanner(true);
   syncMissionFormatButtons();
-  updateMissionPreview();
+  renderMissionHistoryInDialog();
+  updateMissionPreview(true);
 
   if (!dialog.open) dialog.showModal();
   document.getElementById('m-prompt')?.focus();
+}
+
+async function submitMissionLaunch() {
+  const proj = getActiveVillageProject();
+  const errEl = document.getElementById('m-form-error');
+  const statusEl = document.getElementById('m-copy-status');
+  const launchBtn = document.getElementById('m-launch-btn');
+  const f = readMissionFormInputs();
+
+  if (!proj) return;
+  if (!f.prompt) {
+    errEl.textContent = 'Enter a mission goal / prompt before launching.';
+    errEl.hidden = false;
+    return;
+  }
+
+  errEl.hidden = true;
+  statusEl.textContent = 'Launching in Rex…';
+  if (launchBtn) launchBtn.disabled = true;
+
+  if (!state.missionIdempKey) {
+    state.missionIdempKey = newMissionKey();
+  }
+
+  try {
+    const m = await apiFetch(`/v1/projects/${encodeURIComponent(proj.slug)}/missions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profile: f.profile,
+        model: f.model,
+        effort: f.effort,
+        workflow: f.workflow,
+        prompt: f.prompt,
+        tags: f.tags.map((t) => t.replace(/^#/, '')),
+        idempotency_key: state.missionIdempKey,
+      }),
+    });
+    state.missionIdempKey = newMissionKey();
+    statusEl.textContent = `Launched ${m.mission_id} (${m.status}).`;
+    showBanner(`Launched ${m.profile} mission in Rex for ${proj.name}.`);
+    await refreshAll();
+    renderMissionHistoryInDialog();
+  } catch (err) {
+    // Reset idempotency_key on failure so retry after starting Rex launches cleanly.
+    state.missionIdempKey = newMissionKey();
+    errEl.textContent = err.message;
+    errEl.hidden = false;
+    statusEl.textContent = '';
+  } finally {
+    syncMissionProfilesAndBanner();
+  }
 }
 
 async function submitMissionCopy(event) {
@@ -1828,7 +2409,22 @@ async function submitMissionCopy(event) {
   const statusEl = document.getElementById('m-copy-status');
   const outEl = document.getElementById('m-output');
 
+  const f = readMissionFormInputs();
+  if (f.prompt && state.missionPreviewSig !== missionPreviewSignature(proj, f)) {
+    if (missionPreviewTimer) {
+      clearTimeout(missionPreviewTimer);
+      missionPreviewTimer = null;
+    }
+    await fetchMissionServerPreview();
+  }
+
   const result = buildMissionOutput(proj);
+  if (state.missionPreviewError && state.missionPreviewStatus >= 400 && state.missionPreviewStatus < 500) {
+    errEl.textContent = state.missionPreviewError;
+    errEl.hidden = false;
+    statusEl.textContent = '';
+    return;
+  }
   if (!result.ok) {
     errEl.textContent = result.error;
     errEl.hidden = false;
@@ -1836,7 +2432,12 @@ async function submitMissionCopy(event) {
     return;
   }
 
-  errEl.hidden = true;
+  if (state.missionPreviewError) {
+    errEl.textContent = state.missionPreviewError;
+    errEl.hidden = false;
+  } else {
+    errEl.hidden = true;
+  }
   outEl.value = result.text;
 
   try {
@@ -1862,21 +2463,14 @@ async function submitMissionCopy(event) {
 }
 
 /* ---------- VIEW 3: WOOD & PARCHMENT QUEST BOARD (Workflow-agnostic) ---------- */
-function renderKanban() {
-  const board = document.getElementById('kanban-board');
-  const sub = document.getElementById('quest-workflow-sub');
-  if (sub) {
-    sub.textContent = `${state.workflow.label} workflow · Drag cards between columns to move specs.`;
-  }
-
-  const stages = workflowStagesForSpecs(state.workflow, state.specs);
-  const knownIds = new Set(state.workflow.stages.map((s) => s.id));
-  const byCol = groupItems(state.specs, (s) => {
-    const col = s.column || 'Backlog';
-    return knownIds.has(col) ? col : state.workflow.otherStage.id;
+function renderWorkflowColumns(workflow, specs) {
+  const stages = workflowStagesForSpecs(workflow, specs);
+  const byCol = groupItems(specs, (s) => {
+    const st = findWorkflowStage(workflow, s.column || 'Backlog');
+    return st ? st.id : workflow.otherStage.id;
   });
 
-  const cols = stages.map((stage) => {
+  return stages.map((stage) => {
     const cards = byCol[stage.id] ?? [];
     const allowDrop = !stage.synthetic;
 
@@ -1884,7 +2478,7 @@ function renderKanban() {
       'section',
       {
         class: 'kanban-col',
-        dataset: { column: stage.id },
+        dataset: { column: stage.label, stageId: stage.id },
         onDragover: allowDrop
           ? (e) => {
               e.preventDefault();
@@ -1900,7 +2494,7 @@ function renderKanban() {
               if (!raw) return;
               try {
                 const payload = JSON.parse(raw);
-                if (payload.column === stage.id) return;
+                if (payload.column === stage.label || payload.column === stage.id) return;
                 await apiFetch(
                   `/v1/projects/${encodeURIComponent(payload.project)}/specs/${encodeURIComponent(payload.id)}/move`,
                   {
@@ -1963,8 +2557,87 @@ function renderKanban() {
     );
     return colNode;
   });
+}
 
-  board.replaceChildren(...cols);
+function renderKanban() {
+  const board = document.getElementById('kanban-board');
+  const sub = document.getElementById('quest-workflow-sub');
+
+  if (state.project) {
+    const wf = workflowForProject(state.project);
+    board.classList.remove('is-grouped-bands');
+    if (sub) {
+      sub.textContent = `${wf.label} workflow (${wf.stages.length} stages) · Drag cards between columns to advance work.`;
+    }
+    const nodes = [];
+    if (wf.error) {
+      nodes.push(el('div', { class: 'workflow-error-strip', role: 'alert' }, `Workflow config error: ${wf.error}`));
+    }
+    board.replaceChildren(...nodes, ...renderWorkflowColumns(wf, state.specs));
+    renderSideQuests();
+    return;
+  }
+
+  // All projects selected: group by distinct workflow so custom boards render with their own columns.
+  const projectSlugs = state.projects.length
+    ? state.projects.map((p) => p.slug)
+    : [...new Set(state.specs.map((s) => s.project))];
+  const groups = new Map();
+  for (const slug of projectSlugs) {
+    const wf = workflowForProject(slug);
+    const key = wf.error ? `${wf.id}::err::${slug}` : wf.id;
+    if (!groups.has(key)) {
+      groups.set(key, { workflow: wf, projects: [], specs: [] });
+    }
+    groups.get(key).projects.push(slug);
+  }
+  for (const sp of state.specs) {
+    const wf = workflowForProject(sp.project);
+    const key = wf.error ? `${wf.id}::err::${sp.project}` : wf.id;
+    if (!groups.has(key)) {
+      groups.set(key, { workflow: wf, projects: [sp.project], specs: [] });
+    }
+    groups.get(key).specs.push(sp);
+  }
+
+  if (groups.size <= 1) {
+    const only = [...groups.values()][0]?.workflow || DEFAULT_WORKFLOW;
+    board.classList.remove('is-grouped-bands');
+    if (sub) {
+      sub.textContent = `${only.label} workflow · Drag cards between columns to move specs.`;
+    }
+    const nodes = [];
+    if (only.error) {
+      nodes.push(el('div', { class: 'workflow-error-strip', role: 'alert' }, `Workflow config error: ${only.error}`));
+    }
+    board.replaceChildren(...nodes, ...renderWorkflowColumns(only, state.specs));
+    renderSideQuests();
+    return;
+  }
+
+  board.classList.add('is-grouped-bands');
+  if (sub) {
+    sub.textContent = `All projects (${groups.size} workflows) · Grouped by project workflow definition.`;
+  }
+
+  const bands = [...groups.values()].map((g) =>
+    el(
+      'section',
+      { class: 'kanban-band', dataset: { workflow: g.workflow.id } },
+      el(
+        'div',
+        { class: 'kanban-band-head' },
+        el('h2', { class: 'section-heading' }, g.workflow.label),
+        el('span', { class: 'mono-meta' }, `${g.projects.join(', ')} · ${g.specs.length} card${g.specs.length === 1 ? '' : 's'}`),
+      ),
+      g.workflow.error
+        ? el('div', { class: 'workflow-error-strip', role: 'alert' }, `Workflow config error: ${g.workflow.error}`)
+        : null,
+      el('div', { class: 'kanban-board' }, ...renderWorkflowColumns(g.workflow, g.specs)),
+    ),
+  );
+
+  board.replaceChildren(...bands);
   renderSideQuests();
 }
 
@@ -2110,7 +2783,7 @@ function renderPlans() {
               : el('span', {}, ...renderInlineMarkdown(`${it.ord}. ${it.spec_id ? `${it.spec_id} — ` : ''}${it.title}`)),
             el(
               'span',
-              { class: `pill${it.status === 'done' ? ' pill-rec' : it.status === 'blocked' ? ' pill-blocked' : ''}` },
+              { class: `pill${it.terminal || it.status === 'done' ? ' pill-rec' : it.status === 'blocked' ? ' pill-blocked' : ''}` },
               it.column || it.status,
             ),
           ),
@@ -2122,21 +2795,389 @@ function renderPlans() {
   root.replaceChildren(...cards);
 }
 
-/* ---------- QUESTION SCROLL DIALOG ---------- */
-async function openQuestionDialog(id) {
+/* ---------- QUESTION SCROLL DIALOG & MULTI-QUESTION ROUNDS (INK-4) ---------- */
+function loadAllRoundDrafts() {
+  try {
+    const raw = sessionStorage.getItem(ROUND_DRAFTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // Ignore sessionStorage read errors.
+  }
+  return {};
+}
+
+function persistRoundDrafts() {
+  try {
+    sessionStorage.setItem(ROUND_DRAFTS_KEY, JSON.stringify(state.roundDrafts));
+  } catch {
+    // Ignore sessionStorage write errors.
+  }
+}
+
+function clearRoundDrafts(qids) {
+  for (const id of qids) {
+    delete state.roundDrafts[id];
+  }
+  persistRoundDrafts();
+}
+
+function hasDirtyRoundDrafts() {
+  if (state.roundQueue.length <= 1) return false;
+  return state.roundQueue.some((row) => Boolean(state.roundDrafts[row.question_id]?.staged));
+}
+
+function syncQuestionDirtyGuard() {
+  const dialog = document.getElementById('question-dialog');
+  if (!dialog) return;
+  const dirty = hasDirtyRoundDrafts();
+  dialog.setAttribute('closedby', dirty ? 'closerequest' : 'any');
+  const warn = document.getElementById('q-dirty-warning');
+  if (warn && (!dirty || !state.questionCloseArmed)) {
+    warn.hidden = true;
+    warn.textContent = '';
+  }
+}
+
+function armDirtyCloseWarning() {
+  state.questionCloseArmed = true;
+  const warn = document.getElementById('q-dirty-warning');
+  if (warn) {
+    warn.textContent =
+      'Masz robocze odpowiedzi zapisane dla tej rundy (zachowane w sessionStorage). Kliknij Zamknij lub naciśnij Esc ponownie, aby zamknąć, albo użyj Podsumowania rundy.';
+    warn.hidden = false;
+  }
+  const closeBtn = document.querySelector('#question-dialog .dialog-close');
+  if (closeBtn) {
+    closeBtn.setAttribute('aria-describedby', 'q-dirty-warning');
+    closeBtn.focus();
+  }
+}
+
+function collectCurrentQuestionDraft() {
+  const q = state.activeQuestion;
+  const form = document.getElementById('q-answer-form');
+  if (!q || !form || form.hidden) return null;
+
+  const fields = {};
+  const wordParts = [];
+
+  const stampInput = form.querySelector('input[name="stamp"]:checked');
+  let stampVal = null;
+  if (stampInput) {
+    stampVal = stampInput.value === 'true';
+    fields.stamp = { kind: 'stamp', value: stampVal, confidence: 1, confirmed: true };
+    wordParts.push(stampVal ? 'Approved' : 'Rejected');
+  }
+
+  const choiceInput = form.querySelector('input[name="choice"]:checked');
+  const choiceVal = choiceInput ? choiceInput.value : '';
+  if (choiceVal) {
+    fields.choice = { kind: 'choice', value: choiceVal, confidence: 1, confirmed: true };
+    wordParts.push(choiceVal);
+  }
+
+  const itemInputs = [...form.querySelectorAll('input[name="item"]')];
+  const itemStates = {};
+  if (itemInputs.length > 0) {
+    const accepted = [];
+    for (const inp of itemInputs) {
+      itemStates[inp.value] = inp.checked;
+      fields[`item_${inp.value}`] = { kind: 'check', value: inp.checked, confidence: 1, confirmed: true };
+      if (inp.checked) accepted.push(inp.value);
+    }
+    wordParts.push(accepted.length ? `Accepted: ${accepted.join(', ')}` : 'None accepted');
+  }
+
+  const note = document.getElementById('q-note-input')?.value.trim() ?? '';
+  if (note) {
+    fields.note = { kind: 'text', value: note, confidence: 1, confirmed: true };
+    wordParts.push(note);
+  }
+
+  const words = wordParts.join(' — ').trim();
+  const hasAny = Boolean(words || stampVal !== null || choiceVal || note);
+
+  return {
+    question_id: q.question_id,
+    question_rev: q.rev || 1,
+    title: q.title,
+    critical: Boolean(q.critical),
+    stamp: stampVal,
+    choice: choiceVal,
+    items: itemStates,
+    note,
+    fields,
+    words,
+    include: true,
+    staged: hasAny,
+  };
+}
+
+function stageActiveQuestionDraft() {
+  if (state.roundQueue.length <= 1 || !state.activeQuestion) return;
+  const draft = collectCurrentQuestionDraft();
+  if (!draft) return;
+  const prev = state.roundDrafts[draft.question_id];
+  if (prev && prev.include === false) {
+    draft.include = false;
+  }
+  state.roundDrafts[draft.question_id] = draft;
+  state.questionCloseArmed = false;
+  persistRoundDrafts();
+  renderRoundNavBar();
+  syncQuestionDirtyGuard();
+}
+
+function buildRoundQueueFor(q) {
+  const isAnswered = q.status === 'confirmed' || q.status === 'delivered';
+  if (isAnswered) return [];
+
+  let peers = [];
+  if (q.round_id) {
+    peers = state.worldPendingInbox.filter((r) => r.project === q.project && r.round_id === q.round_id);
+  } else if (q.spec_id) {
+    peers = state.worldPendingInbox.filter((r) => r.project === q.project && r.spec_id === q.spec_id && !r.round_id);
+  }
+
+  if (!peers.some((r) => r.question_id === q.question_id)) {
+    peers = [q, ...peers];
+  }
+  return peers.length > 1 ? peers : [];
+}
+
+function renderRoundNavBar() {
+  const bar = document.getElementById('q-round-bar');
+  if (!bar) return;
+
+  if (state.roundQueue.length <= 1) {
+    bar.hidden = true;
+    return;
+  }
+
+  bar.hidden = false;
+  const total = state.roundQueue.length;
+  const stagedCount = state.roundQueue.filter((r) => state.roundDrafts[r.question_id]?.staged).length;
+  const roundLabel = state.activeQuestion?.round_id ? `Runda ${state.activeQuestion.round_id}` : `Runda ${state.activeQuestion?.spec_id || ''}`;
+
+  document.getElementById('q-round-progress').textContent = state.roundSummaryMode
+    ? `${roundLabel} · Podsumowanie`
+    : `${roundLabel} · Pytanie ${state.roundIndex + 1} / ${total}`;
+  document.getElementById('q-round-staged').textContent = `Zapisane roboczo: ${stagedCount}/${total}`;
+
+  const prevBtn = document.getElementById('q-round-prev-btn');
+  const nextBtn = document.getElementById('q-round-next-btn');
+  const sumBtn = document.getElementById('q-round-summary-btn');
+  if (prevBtn) prevBtn.disabled = state.roundSummaryMode ? false : state.roundIndex <= 0;
+  if (nextBtn) nextBtn.disabled = state.roundSummaryMode || state.roundIndex >= total - 1;
+  if (sumBtn) {
+    sumBtn.textContent = state.roundSummaryMode ? 'Wróć do pytania' : `Podsumowanie rundy (${stagedCount}/${total})`;
+  }
+}
+
+function renderRoundSummaryPanel() {
+  const panel = document.getElementById('q-round-summary');
+  const form = document.getElementById('q-answer-form');
+  const errBox = document.getElementById('q-form-error');
+  if (!panel) return;
+
+  if (!state.roundSummaryMode || state.roundQueue.length <= 1) {
+    panel.hidden = true;
+    if (form && state.activeQuestion && state.activeQuestion.status !== 'confirmed' && state.activeQuestion.status !== 'delivered') {
+      form.hidden = false;
+    }
+    return;
+  }
+
+  if (form) form.hidden = true;
+  panel.hidden = false;
+
+  const rows = state.roundQueue.map((row, idx) => {
+    const draft = state.roundDrafts[row.question_id];
+    const hasAnswer = Boolean(draft?.words);
+    const missingStamp = Boolean(row.critical && (draft?.stamp === null || draft?.stamp === undefined));
+    const ready = hasAnswer && !missingStamp;
+    const checked = ready && (draft?.include !== false);
+
+    return el(
+      'div',
+      { class: `round-summary-item${missingStamp ? ' is-warn' : ''}` },
+      el(
+        'label',
+        { class: 'round-summary-check' },
+        el('input', {
+          type: 'checkbox',
+          checked,
+          disabled: !ready,
+          onChange: (e) => {
+            if (state.roundDrafts[row.question_id]) {
+              state.roundDrafts[row.question_id].include = e.target.checked;
+              persistRoundDrafts();
+              renderRoundSummaryPanel();
+            }
+          },
+        }),
+        el(
+          'div',
+          { class: 'round-summary-main' },
+          el(
+            'div',
+            { class: 'round-summary-title' },
+            `${idx + 1}. ${row.title}`,
+            row.critical ? el('span', { class: 'pill pill-critical' }, 'CRITICAL') : null,
+          ),
+          el(
+            'div',
+            { class: 'mono-meta' },
+            missingStamp
+              ? 'Brak wymaganego stempla CRITICAL (Approve/Reject) — kliknij Edytuj'
+              : hasAnswer
+                ? `Odpowiedź: ${draft.words}`
+                : 'Brak roboczej odpowiedzi — kliknij Edytuj',
+          ),
+        ),
+      ),
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-quiet btn-xs',
+          onClick: () => {
+            state.roundSummaryMode = false;
+            state.roundIndex = idx;
+            void openQuestionDialog(row.question_id, true);
+          },
+        },
+        'Edytuj',
+      ),
+    );
+  });
+
+  const selectedDrafts = state.roundQueue
+    .map((r) => state.roundDrafts[r.question_id])
+    .filter((d) => d && d.include !== false && d.words && (!d.critical || typeof d.stamp === 'boolean'));
+
+  const submitBtn = el(
+    'button',
+    {
+      type: 'button',
+      id: 'q-round-submit-btn',
+      class: 'btn btn-primary',
+      disabled: selectedDrafts.length === 0,
+      onClick: () => void submitRoundBatch(selectedDrafts),
+    },
+    `Wyślij całą rundę (${selectedDrafts.length})`,
+  );
+
+  panel.replaceChildren(
+    el('div', { class: 'pane-kicker' }, 'Podsumowanie rundy — jedna wysyłka'),
+    el('p', { class: 'mono-meta' }, 'Wszystkie zaznaczone pytania zostaną potwierdzone atomowo, a sesja agenta dostanie jedno powiadomienie z ID pytań.'),
+    el('div', { class: 'round-summary-list' }, ...rows),
+    errBox && !errBox.hidden ? el('div', { class: 'form-error', role: 'alert' }, errBox.textContent) : null,
+    el(
+      'div',
+      { class: 'sheet-footer' },
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-quiet',
+          onClick: () => {
+            state.roundSummaryMode = false;
+            renderRoundNavBar();
+            renderRoundSummaryPanel();
+          },
+        },
+        'Wróć do pytania',
+      ),
+      submitBtn,
+    ),
+  );
+}
+
+async function submitRoundBatch(selectedDrafts) {
+  const errBox = document.getElementById('q-form-error');
+  if (errBox) errBox.hidden = true;
+
+  const roundId = state.activeQuestion?.round_id || '';
+  const payload = {
+    round_id: roundId,
+    actor: 'owner',
+    answers: selectedDrafts.map((d) => ({
+      question_id: d.question_id,
+      question_rev: d.question_rev || 1,
+      fields: d.fields || {},
+      words: d.words,
+    })),
+  };
+
+  try {
+    const res = await apiFetch('/v1/questions/confirm-batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    clearRoundDrafts(selectedDrafts.map((d) => d.question_id));
+    state.roundQueue = [];
+    state.roundSummaryMode = false;
+    state.questionCloseArmed = false;
+    syncQuestionDirtyGuard();
+    document.getElementById('question-dialog').close();
+    showBanner(`Potwierdzono rundę (${res.confirmed?.length ?? selectedDrafts.length} odpowiedzi) w jednej paczce.`);
+    await refreshAll();
+  } catch (err) {
+    // Preserve all staged drafts on conflict/validation error so nothing is lost.
+    if (errBox) {
+      const parts = [err.message];
+      const itemErrs = err.body?.errors;
+      if (Array.isArray(itemErrs) && itemErrs.length > 0) {
+        const byId = new Map(state.roundQueue.map((r, i) => [r.question_id, `#${i + 1} ${r.title}`]));
+        parts.push(
+          ...itemErrs.map((it) => `${byId.get(it.question_id) || it.question_id}: ${it.error}`),
+        );
+      }
+      if (Array.isArray(err.body?.committed_ids) && err.body.committed_ids.length > 0) {
+        parts.push(`Zapisane ID: ${err.body.committed_ids.join(', ')}`);
+      }
+      if (Array.isArray(err.body?.uncommitted_ids) && err.body.uncommitted_ids.length > 0) {
+        parts.push(`Niezapisane ID: ${err.body.uncommitted_ids.join(', ')}`);
+      }
+      errBox.textContent = parts.join(' · ');
+      errBox.hidden = false;
+    }
+    renderRoundSummaryPanel();
+  }
+}
+
+async function openQuestionDialog(id, keepRound = false) {
   const dialog = document.getElementById('question-dialog');
   const errBox = document.getElementById('q-form-error');
   errBox.hidden = true;
+  state.questionCloseArmed = false;
 
   try {
     const q = await apiFetch(`/v1/questions/${encodeURIComponent(id)}`);
     state.activeQuestion = q;
     const raw = q.question ?? {};
 
+    if (!keepRound) {
+      state.roundQueue = buildRoundQueueFor(q);
+      state.roundSummaryMode = false;
+    }
+    if (state.roundQueue.length > 0) {
+      const foundIdx = state.roundQueue.findIndex((r) => r.question_id === q.question_id);
+      state.roundIndex = foundIdx >= 0 ? foundIdx : 0;
+    } else {
+      state.roundIndex = 0;
+    }
+
     document.getElementById('q-dialog-title').replaceChildren(...renderInlineMarkdown(q.title));
     document.getElementById('q-dialog-meta').replaceChildren(
       el('span', { class: 'pill' }, q.kind),
       q.spec_id ? el('span', { class: 'pill pill-agent' }, q.spec_id) : null,
+      q.round_id ? el('span', { class: 'pill pill-agent' }, `round:${q.round_id}`) : null,
       q.plan_id ? el('span', { class: 'pill pill-agent' }, `plan:${q.plan_id}`) : null,
       q.area ? el('span', { class: 'pill' }, q.area) : null,
       ...(q.tags ?? []).map((t) => el('span', { class: 'pill pill-tag' }, `#${t}`)),
@@ -2169,7 +3210,7 @@ async function openQuestionDialog(id) {
       controls.replaceChildren();
     } else {
       form.hidden = false;
-      controls.replaceChildren(...buildQuestionControls(q, raw));
+      controls.replaceChildren(...buildQuestionControls(q, raw, state.roundDrafts[q.question_id]));
     }
 
     const scratchEl = document.getElementById('q-owner-scratch');
@@ -2181,7 +3222,10 @@ async function openQuestionDialog(id) {
       copyScratchBtn.hidden = isAnswered;
     }
     renderQuestionAgentNotes(q, raw);
+    renderRoundNavBar();
+    renderRoundSummaryPanel();
     syncQuestionDialogView();
+    syncQuestionDirtyGuard();
 
     if (!dialog.open) dialog.showModal();
     bodyRoot.scrollTop = 0;
@@ -2194,7 +3238,7 @@ async function openQuestionDialog(id) {
   }
 }
 
-function buildQuestionControls(q, raw) {
+function buildQuestionControls(q, raw, draft = null) {
   const nodes = [];
 
   if (q.critical || q.kind === 'stamp') {
@@ -2206,13 +3250,13 @@ function buildQuestionControls(q, raw) {
         el(
           'label',
           { class: 'stamp-choice' },
-          el('input', { type: 'radio', name: 'stamp', value: 'true', required: q.critical }),
+          el('input', { type: 'radio', name: 'stamp', value: 'true', required: q.critical, checked: draft?.stamp === true }),
           el('span', {}, 'Approve (Yes)'),
         ),
         el(
           'label',
           { class: 'stamp-choice is-deny' },
-          el('input', { type: 'radio', name: 'stamp', value: 'false', required: q.critical }),
+          el('input', { type: 'radio', name: 'stamp', value: 'false', required: q.critical, checked: draft?.stamp === false }),
           el('span', {}, 'Reject (No)'),
         ),
       ),
@@ -2221,11 +3265,12 @@ function buildQuestionControls(q, raw) {
 
   if (Array.isArray(raw.options) && raw.options.length > 0) {
     for (const opt of raw.options) {
+      const checked = draft?.choice ? draft.choice === opt.key : Boolean(opt.recommended);
       nodes.push(
         el(
           'label',
           { class: `option-card${opt.recommended ? ' is-recommended' : ''}` },
-          el('input', { type: 'radio', name: 'choice', value: opt.key, checked: Boolean(opt.recommended) }),
+          el('input', { type: 'radio', name: 'choice', value: opt.key, checked }),
           el(
             'div',
             {},
@@ -2247,11 +3292,12 @@ function buildQuestionControls(q, raw) {
 
   if (Array.isArray(raw.items) && raw.items.length > 0) {
     for (const it of raw.items) {
+      const checked = draft?.items && typeof draft.items[it.id] === 'boolean' ? draft.items[it.id] : true;
       nodes.push(
         el(
           'label',
           { class: 'option-card' },
-          el('input', { type: 'checkbox', name: 'item', value: it.id, checked: true }),
+          el('input', { type: 'checkbox', name: 'item', value: it.id, checked }),
           el(
             'div',
             {},
@@ -2263,14 +3309,17 @@ function buildQuestionControls(q, raw) {
     }
   }
 
+  const noteArea = el('textarea', {
+    id: 'q-note-input',
+    class: 'text-area',
+    placeholder: 'Optional rationale or free-text answer...',
+    maxlength: '3500',
+  });
+  if (draft?.note) noteArea.value = draft.note;
+
   nodes.push(
     el('label', { for: 'q-note-input', class: 'field-label' }, 'Note / owner words'),
-    el('textarea', {
-      id: 'q-note-input',
-      class: 'text-area',
-      placeholder: 'Optional rationale or free-text answer...',
-      maxlength: '3500',
-    }),
+    noteArea,
   );
 
   return nodes;
@@ -2340,6 +3389,8 @@ async function submitQuestionAnswer(event) {
         actor: 'owner',
       }),
     });
+    clearRoundDrafts([q.question_id]);
+    state.questionCloseArmed = false;
     document.getElementById('question-dialog').close();
     await refreshAll();
     const specDialog = document.getElementById('spec-dialog');
@@ -2393,11 +3444,15 @@ function renderSpecDialog(d) {
     summaryRoot.replaceChildren(el('p', { class: 'md-p mono-meta' }, 'No summary written yet.'));
   }
 
+  const wf = workflowForProject(d.project);
+  const currentStage = findWorkflowStage(wf, d.column) || findWorkflowStage(wf, d.step);
   const colSel = document.getElementById('s-move-column');
   colSel.replaceChildren(
-    ...state.workflow.stages.map((st) => el('option', { value: st.id, selected: st.id === d.column }, st.label)),
+    ...wf.stages.map((st) =>
+      el('option', { value: st.id, selected: currentStage ? st.id === currentStage.id : st.label === d.column }, st.label),
+    ),
   );
-  syncStatusOptionsForColumn(colSel.value, d.status || 'doing');
+  syncStatusOptionsForColumn(colSel.value, d.status || 'doing', wf);
   document.getElementById('s-move-note').value = '';
   document.getElementById('s-log-msg').value = '';
 
@@ -2462,13 +3517,15 @@ function renderSpecDialog(d) {
   );
 }
 
-function syncStatusOptionsForColumn(column, preferredStatus) {
+function syncStatusOptionsForColumn(column, preferredStatus, wfOverride) {
   const sel = document.getElementById('s-move-status');
-  const allowed = stageAllowedStatuses(state.workflow, column);
-  for (const opt of sel.options) {
-    opt.disabled = !allowed.includes(opt.value);
-  }
-  sel.value = allowed.includes(preferredStatus) ? preferredStatus : allowed[0];
+  const wf = wfOverride || (state.activeSpec ? workflowForProject(state.activeSpec.project) : state.workflow);
+  const allowed = stageAllowedStatuses(wf, column);
+  const chosen = allowed.includes(preferredStatus) ? preferredStatus : allowed[0] || 'doing';
+  sel.replaceChildren(
+    ...allowed.map((st) => el('option', { value: st, selected: st === chosen }, st)),
+  );
+  sel.value = chosen;
 }
 
 async function submitSpecMove(event) {
@@ -2540,25 +3597,73 @@ function wireDialogFallbacks() {
   for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
     dialog.addEventListener('close', () => {
       dialog.returnValue = '';
+      if (dialog.id === 'question-dialog') {
+        state.questionCloseArmed = false;
+      }
     });
   }
 
-  /* Fallback for browsers without <dialog closedby="any"> (e.g. Safari). */
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+
+  const qDialog = document.getElementById('question-dialog');
+  if (qDialog) {
+    qDialog.addEventListener('cancel', (e) => {
+      if (hasDirtyRoundDrafts() && !state.questionCloseArmed) {
+        e.preventDefault();
+        armDirtyCloseWarning();
+      }
+    });
+
+    // Unconditional backdrop handler for #question-dialog: when dirty (closedby="closerequest"),
+    // first backdrop click warns and second closes across Chromium, Firefox, and Safari.
+    let qPressedOutside = false;
+    qDialog.addEventListener('pointerdown', (e) => {
+      qPressedOutside = outside(e, qDialog);
+    });
+    qDialog.addEventListener('pointerup', (e) => {
+      if (!qPressedOutside || !outside(e, qDialog)) return;
+      if (hasDirtyRoundDrafts()) {
+        if (!state.questionCloseArmed) {
+          armDirtyCloseWarning();
+        } else {
+          state.questionCloseArmed = false;
+          qDialog.close();
+        }
+        return;
+      }
+      if (!('closedBy' in HTMLDialogElement.prototype)) {
+        qDialog.close();
+      }
+    });
+  }
+
+  /* Fallback for other dialogs on browsers without <dialog closedby="any"> (e.g. Safari). */
   if (!('closedBy' in HTMLDialogElement.prototype)) {
-    const outside = (e, dialog) => {
-      const r = dialog.getBoundingClientRect();
-      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    };
     for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+      if (dialog.id === 'question-dialog') continue;
       let pressedOutside = false;
       dialog.addEventListener('pointerdown', (e) => {
         pressedOutside = outside(e, dialog);
       });
       dialog.addEventListener('pointerup', (e) => {
-        if (pressedOutside && outside(e, dialog)) dialog.close();
+        if (pressedOutside && outside(e, dialog)) {
+          dialog.close();
+        }
       });
     }
   }
+}
+
+let sseRefreshTimer = null;
+function scheduleRefresh() {
+  if (sseRefreshTimer) return;
+  sseRefreshTimer = setTimeout(() => {
+    sseRefreshTimer = null;
+    void refreshAll();
+  }, 200);
 }
 
 function wireSSE() {
@@ -2572,10 +3677,22 @@ function wireSSE() {
     badge.textContent = 'reconnecting';
   };
 
-  for (const evt of ['QuestionAsked', 'QuestionWithdrawn', 'AnswerConfirmed', 'AnswerDelivered', 'SpecChanged', 'ProjectRegistered']) {
-    es.addEventListener(evt, () => {
-      void refreshAll();
-    });
+  for (const evt of [
+    'QuestionAsked',
+    'QuestionWithdrawn',
+    'AnswerConfirmed',
+    'AnswerBatchConfirmed',
+    'AnswerDelivered',
+    'SpecChanged',
+    'ProjectRegistered',
+    'MissionQueued',
+    'MissionLaunching',
+    'MissionRunning',
+    'MissionFinished',
+    'MissionFailed',
+    'MissionStopped',
+  ]) {
+    es.addEventListener(evt, scheduleRefresh);
   }
 }
 
@@ -2614,7 +3731,7 @@ function wireThemeAndStorageSync() {
     if (e.key === GARRISON_FORMAT_KEY || e.key === null) {
       state.garrisonFormat = e.newValue === 'brief' ? 'brief' : 'agy';
       syncMissionFormatButtons();
-      if (document.getElementById('mission-dialog')?.open) updateMissionPreview();
+      if (document.getElementById('mission-dialog')?.open) updateMissionPreview(false);
     }
     if (e.key === QUESTION_EXPANDED_KEY || e.key === null) {
       state.questionExpanded = e.newValue === 'true';
@@ -2690,19 +3807,28 @@ function init() {
     btn.addEventListener('click', () => {
       saveGarrisonFormat(btn.dataset.missionFormat);
       syncMissionFormatButtons();
-      updateMissionPreview();
+      updateMissionPreview(false);
+    });
+  }
+
+  const profileField = document.getElementById('m-profile');
+  if (profileField) {
+    profileField.addEventListener('change', () => {
+      applySelectedMissionProfileDefaults(true);
+      updateMissionPreview(true);
     });
   }
 
   for (const id of ['m-prompt', 'm-workflow', 'm-model', 'm-effort', 'm-tags']) {
     const field = document.getElementById(id);
     if (field) {
-      field.addEventListener('input', updateMissionPreview);
-      field.addEventListener('change', updateMissionPreview);
+      field.addEventListener('input', () => updateMissionPreview(true));
+      field.addEventListener('change', () => updateMissionPreview(true));
     }
   }
 
   document.getElementById('m-dispatch-form').addEventListener('submit', submitMissionCopy);
+  document.getElementById('m-launch-btn')?.addEventListener('click', () => void submitMissionLaunch());
 
   for (const btn of document.querySelectorAll('[data-inbox-status]')) {
     btn.addEventListener('click', () => {
@@ -2759,9 +3885,53 @@ function init() {
 
   for (const btn of document.querySelectorAll('[data-close-dialog]')) {
     btn.addEventListener('click', () => {
-      document.getElementById(btn.dataset.closeDialog)?.close();
+      const id = btn.dataset.closeDialog;
+      if (id === 'question-dialog' && hasDirtyRoundDrafts() && !state.questionCloseArmed) {
+        armDirtyCloseWarning();
+        return;
+      }
+      state.questionCloseArmed = false;
+      document.getElementById(id)?.close();
     });
   }
+
+  document.getElementById('q-round-prev-btn')?.addEventListener('click', () => {
+    if (state.roundQueue.length <= 1) return;
+    if (state.roundSummaryMode) {
+      state.roundSummaryMode = false;
+      renderRoundNavBar();
+      renderRoundSummaryPanel();
+      return;
+    }
+    stageActiveQuestionDraft();
+    if (state.roundIndex > 0) {
+      state.roundIndex -= 1;
+      void openQuestionDialog(state.roundQueue[state.roundIndex].question_id, true);
+    }
+  });
+
+  document.getElementById('q-round-next-btn')?.addEventListener('click', () => {
+    if (state.roundQueue.length <= 1 || state.roundSummaryMode) return;
+    stageActiveQuestionDraft();
+    if (state.roundIndex < state.roundQueue.length - 1) {
+      state.roundIndex += 1;
+      void openQuestionDialog(state.roundQueue[state.roundIndex].question_id, true);
+    }
+  });
+
+  document.getElementById('q-round-summary-btn')?.addEventListener('click', () => {
+    if (state.roundQueue.length <= 1) return;
+    if (!state.roundSummaryMode) {
+      stageActiveQuestionDraft();
+    }
+    state.roundSummaryMode = !state.roundSummaryMode;
+    renderRoundNavBar();
+    renderRoundSummaryPanel();
+  });
+
+  const qAnswerForm = document.getElementById('q-answer-form');
+  qAnswerForm?.addEventListener('input', () => stageActiveQuestionDraft());
+  qAnswerForm?.addEventListener('change', () => stageActiveQuestionDraft());
 
   document.getElementById('s-move-column').addEventListener('change', (e) => {
     syncStatusOptionsForColumn(e.target.value, document.getElementById('s-move-status').value);
@@ -2787,6 +3957,7 @@ function init() {
     const noteInput = document.getElementById('q-note-input');
     if (!scratch || !noteInput) return;
     noteInput.value = noteInput.value.trim() ? `${noteInput.value.trim()}\n${scratch}` : scratch;
+    stageActiveQuestionDraft();
     noteInput.focus();
   });
 

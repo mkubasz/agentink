@@ -263,12 +263,25 @@
       <span class="wax-seal-dot" aria-hidden="true">!</span>
       <span>CRITICAL — explicit Approve or Reject stamp required; free text alone is not approval.</span>
     </div>
+    <div id="q-round-bar" class="round-nav-bar" hidden>
+      <div class="round-nav-info">
+        <span id="q-round-progress" class="pill pill-agent"></span>
+        <span id="q-round-staged" class="mono-meta"></span>
+      </div>
+      <div class="round-nav-actions">
+        <button type="button" id="q-round-prev-btn" class="btn btn-quiet btn-xs">← Poprzednie</button>
+        <button type="button" id="q-round-next-btn" class="btn btn-quiet btn-xs">Następne →</button>
+        <button type="button" id="q-round-summary-btn" class="btn btn-quiet btn-xs">Podsumowanie rundy</button>
+      </div>
+    </div>
+    <div id="q-dirty-warning" class="dirty-guard-strip" role="alert" hidden></div>
     <div id="q-workspace" class="question-workspace">
       <div class="question-brief-pane">
         <div class="pane-kicker">Podgląd pytania i kontekstu</div>
         <div id="q-dialog-body" class="sheet-body question-brief-body"></div>
       </div>
       <aside id="q-side-pane" class="question-side-pane" aria-label="Decyzja i notatki">
+        <section id="q-round-summary" class="round-summary-panel" aria-label="Podsumowanie rundy" hidden></section>
         <form id="q-answer-form" class="answer-form question-answer-form">
           <div class="pane-kicker">Twoja decyzja</div>
           <div id="q-form-controls" class="form-controls"></div>
@@ -359,12 +372,21 @@
     </div>
 
     <form id="m-dispatch-form" class="answer-form mission-form">
+      <div id="m-launch-banner" class="mission-launch-banner mono-meta" role="status" aria-live="polite"></div>
+
       <div class="mission-field">
         <label for="m-prompt" class="field-label">Mission goal / prompt</label>
         <textarea id="m-prompt" class="text-area" rows="3" placeholder="e.g. Investigate why SSE reconnect drops after macOS sleep..." maxlength="3500" autofocus required></textarea>
       </div>
 
       <div class="mission-grid">
+        <div class="mission-field">
+          <label for="m-profile" class="field-label">Agent CLI Profile</label>
+          <select id="m-profile" class="select-compact">
+            <option value="agy">Antigravity CLI (agy)</option>
+          </select>
+        </div>
+
         <div class="mission-field">
           <label for="m-workflow" class="field-label">Workflow / Mode</label>
           <select id="m-workflow" class="select-compact">
@@ -378,8 +400,9 @@
 
         <div class="mission-field">
           <label for="m-model" class="field-label">Model</label>
-          <input type="text" id="m-model" class="text-input" list="m-model-list" value="opus" placeholder="e.g. opus, sonnet, gemini-2.5-pro">
+          <input type="text" id="m-model" class="text-input" list="m-model-list" value="gemini-3-pro" placeholder="e.g. gemini-3-pro, opus, sonnet">
           <datalist id="m-model-list">
+            <option value="gemini-3-pro"></option>
             <option value="opus"></option>
             <option value="sonnet"></option>
             <option value="gemini-2.5-pro"></option>
@@ -390,10 +413,12 @@
         <div class="mission-field">
           <label for="m-effort" class="field-label">Effort</label>
           <select id="m-effort" class="select-compact">
+            <option value="none">none</option>
             <option value="low">low</option>
             <option value="medium">medium</option>
             <option value="high" selected>high</option>
             <option value="xhigh">xhigh</option>
+            <option value="max">max</option>
           </select>
         </div>
 
@@ -402,6 +427,8 @@
           <input type="text" id="m-tags" class="text-input" placeholder="#sse #networking" maxlength="200">
         </div>
       </div>
+
+      <div id="m-skills-preview" class="mission-skills-preview" hidden></div>
 
       <div class="mission-format-row">
         <span class="field-label">Clipboard format</span>
@@ -422,9 +449,15 @@
         <span id="m-copy-status" class="mono-meta" role="status" aria-live="polite"></span>
         <div class="mission-footer-actions">
           <button type="button" class="btn btn-quiet" data-close-dialog="mission-dialog">Close</button>
-          <button type="submit" id="m-copy-btn" class="btn btn-primary">Copy Command</button>
+          <button type="submit" id="m-copy-btn" class="btn btn-quiet">Copy Command</button>
+          <button type="button" id="m-launch-btn" class="btn btn-primary">Launch in Rex</button>
         </div>
       </div>
+
+      <section id="m-missions-section" class="mission-history-section" aria-label="Tracked missions">
+        <div class="field-label">Tracked Missions</div>
+        <div id="m-missions-list" class="mission-history-list"></div>
+      </section>
     </form>
   </dialog>
 

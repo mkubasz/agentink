@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/config"
 )
 
 func TestRun_NonLoopbackHTTPListenFailsSynchronouslyWithoutHanging(t *testing.T) {
@@ -38,5 +41,43 @@ func TestRun_NonLoopbackHTTPListenFailsSynchronouslyWithoutHanging(t *testing.T)
 
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("run took %v, want immediate failure", elapsed)
+	}
+}
+
+func TestMain_LaunchFlagsPreserveEnvWhenOmittedViaFsVisit(t *testing.T) {
+	t.Parallel()
+
+	f, err := parseFlags([]string{"--data", "/tmp/d"}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("parseFlags: %v", err)
+	}
+
+	cfg := config.Config{
+		EnableAgentLaunch: true,
+		MaxActiveMissions: 7,
+	}
+
+	applyFlags(&cfg, f)
+
+	if !cfg.EnableAgentLaunch || cfg.MaxActiveMissions != 7 {
+		t.Fatalf("omitted flags clobbered env config: EnableAgentLaunch=%v MaxActiveMissions=%d", cfg.EnableAgentLaunch, cfg.MaxActiveMissions)
+	}
+
+	fOff, err := parseFlags([]string{"--enable-agent-launch=false", "--max-active-missions=2", "--skill-dir", "/s1", "--skill-dir", "/s2"}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("parseFlags explicit: %v", err)
+	}
+
+	applyFlags(&cfg, fOff)
+
+	if cfg.EnableAgentLaunch || cfg.MaxActiveMissions != 2 || len(cfg.SkillDirs) != 2 {
+		t.Fatalf("explicit flags not applied: %+v", cfg)
+	}
+
+	var stderr bytes.Buffer
+
+	code := run(context.Background(), []string{"--max-active-missions=0"}, &bytes.Buffer{}, &stderr)
+	if code != 2 || !strings.Contains(stderr.String(), "--max-active-missions") {
+		t.Fatalf("non-positive --max-active-missions: code=%d stderr=%q", code, stderr.String())
 	}
 }

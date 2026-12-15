@@ -9,7 +9,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-NAMES = ("event", "question", "page", "zones", "ocr", "answer", "decision-pack")
+NAMES = ("event", "question", "page", "zones", "ocr", "answer", "decision-pack", "workflow", "profiles", "skills")
 
 
 def contracts_dir() -> Path:

@@ -139,6 +139,13 @@ func (c *Client) ConfirmAnswer(ctx context.Context, id string, req api.ConfirmAn
 	return out, c.call(ctx, http.MethodPost, "/v1/questions/"+url.PathEscape(id)+"/answer", req, &out)
 }
 
+// ConfirmBatch atomically confirms a round of staged answers.
+func (c *Client) ConfirmBatch(ctx context.Context, req api.ConfirmBatchRequest) (api.ConfirmBatchResponse, error) {
+	var out api.ConfirmBatchResponse
+
+	return out, c.call(ctx, http.MethodPost, "/v1/questions/confirm-batch", req, &out)
+}
+
 // WaitQuestion blocks on GET /v1/events until question id is confirmed or ctx
 // expires. Deadline expiry maps to ErrWaitTimeout (never ErrUnreachable).
 func (c *Client) WaitQuestion(ctx context.Context, id string) (api.Question, error) {
@@ -277,6 +284,69 @@ func (c *Client) Plans(ctx context.Context, project string) ([]api.PlanView, err
 	var out []api.PlanView
 
 	return out, c.call(ctx, http.MethodGet, p, nil, &out)
+}
+
+// Workflows returns workflow definitions for project (or all projects when empty).
+func (c *Client) Workflows(ctx context.Context, project string) (api.WorkflowsResponse, error) {
+	p := "/v1/workflows"
+	if project != "" {
+		p += "?project=" + url.QueryEscape(project)
+	}
+
+	var out api.WorkflowsResponse
+
+	return out, c.call(ctx, http.MethodGet, p, nil, &out)
+}
+
+// PreviewMission resolves skill/doc preamble and CLI command preview for project.
+func (c *Client) PreviewMission(ctx context.Context, project string, req api.MissionPreviewRequest) (api.MissionPreviewResponse, error) {
+	var out api.MissionPreviewResponse
+
+	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/missions/preview", req, &out)
+}
+
+// LaunchMission launches a tracked agent mission for project.
+func (c *Client) LaunchMission(ctx context.Context, project string, req api.LaunchMissionRequest) (api.MissionView, error) {
+	var out api.MissionView
+
+	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/missions", req, &out)
+}
+
+// Missions lists tracked missions matching optional query filters.
+func (c *Client) Missions(ctx context.Context, query map[string]string) ([]api.MissionView, error) {
+	p := "/v1/missions"
+
+	if len(query) > 0 {
+		vals := url.Values{}
+
+		for k, v := range query {
+			if v != "" {
+				vals.Set(k, v)
+			}
+		}
+
+		if enc := vals.Encode(); enc != "" {
+			p += "?" + enc
+		}
+	}
+
+	var out []api.MissionView
+
+	return out, c.call(ctx, http.MethodGet, p, nil, &out)
+}
+
+// FocusMission focuses an active mission in its runtime.
+func (c *Client) FocusMission(ctx context.Context, missionID string) (api.FocusMissionResponse, error) {
+	var out api.FocusMissionResponse
+
+	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/focus", struct{}{}, &out)
+}
+
+// StopMission stops a non-terminal mission cleanly.
+func (c *Client) StopMission(ctx context.Context, missionID string) (api.MissionView, error) {
+	var out api.MissionView
+
+	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/stop", struct{}{}, &out)
 }
 
 func (c *Client) call(ctx context.Context, method, path string, in, out any) error {

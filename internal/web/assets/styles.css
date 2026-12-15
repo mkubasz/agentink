@@ -2418,6 +2418,235 @@ details.agent-context:not([open])::details-content {
   gap: 8px;
 }
 
+/* ---------- INK-4: Grouped Workflow Bands, Live Mission Avatars & Clarify Rounds ---------- */
+.kanban-board.is-grouped-bands {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.kanban-band {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.kanban-band:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.kanban-band-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.workflow-error-strip {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--attention);
+  border: 1px solid var(--attention-border);
+  color: var(--fg);
+  font-size: 13px;
+}
+
+.village-agent-avatars {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.agent-avatar-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #15180f;
+  color: #f8f3e6;
+  border: 1px solid #59854a;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+
+.agent-avatar-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6cc24a;
+}
+
+.mission-launch-banner {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+}
+
+.mission-launch-banner.is-live-on {
+  border-color: var(--primary);
+}
+
+.mission-skills-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px dashed var(--border);
+}
+
+.mission-skills-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.mission-skill-warning {
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--attention);
+  border: 1px solid var(--attention-border);
+  font-size: 12px;
+}
+
+.mission-history-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dotted var(--border);
+}
+
+.mission-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mission-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.mission-card-top,
+.mission-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mission-card-prompt {
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+.mission-card-reason {
+  color: var(--destructive);
+}
+
+.round-nav-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 18px;
+  background: var(--card-rim);
+  border-bottom: 1px solid var(--border);
+}
+
+.round-nav-info,
+.round-nav-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dirty-guard-strip {
+  padding: 8px 18px;
+  background: var(--attention);
+  border-bottom: 1px solid var(--attention-border);
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+.round-summary-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.round-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.round-summary-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.round-summary-item.is-warn {
+  background: var(--attention);
+  border-color: var(--attention-border);
+}
+
+.round-summary-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  flex: 1;
+}
+
+.round-summary-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.round-summary-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
 /* ---------- Responsive & Accessibility Media Queries ---------- */
 @media (max-width: 1240px) {
   .village-workspace {

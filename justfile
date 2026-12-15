@@ -85,3 +85,69 @@ decision-pack yaml out="" device="a4":
 # Remove build output.
 clean:
     rm -rf bin cover.out
+
+# Free macOS Rex Server rehearsal (spends zero model quota; writes .data/qa/INK-4/g10-live-rex.txt).
+smoke-rex-rehearsal: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p .data/qa/INK-4
+    TMP=$(mktemp -d /private/tmp/ink-rex-rehearsal.XXXXXX)
+    trap 'if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi; rm -rf "$TMP"' EXIT
+    cat >"$TMP/profiles.json" <<'EOF'
+    {
+      "profiles": [
+        {
+          "id": "probe",
+          "label": "Harmless Rex Probe",
+          "binary": "/bin/sh",
+          "args": [],
+          "prompt_flag": "-c"
+        }
+      ]
+    }
+    EOF
+    ./bin/inkd --data "$TMP/data" --socket "$TMP/inkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch --profiles-file "$TMP/profiles.json" >"$TMP/inkd.log" 2>&1 &
+    INKD_PID=$!
+    for _ in $(seq 1 40); do
+      [ -S "$TMP/inkd.sock" ] && break
+      sleep 0.1
+    done
+    ./bin/ink --socket "$TMP/inkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
+    LAUNCH=$(./bin/ink --socket "$TMP/inkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-$(date +%s)" "echo agentink-rex-rehearsal-ok && sleep 2" --json)
+    MID=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
+    FOCUS=$(./bin/ink --socket "$TMP/inkd.sock" mission focus "$MID" --json)
+    STOP=$(./bin/ink --socket "$TMP/inkd.sock" mission stop "$MID" --json)
+    {
+      echo "=== smoke-rex-rehearsal ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
+      echo "launch: $LAUNCH"
+      echo "focus:  $FOCUS"
+      echo "stop:   $STOP"
+    } | tee -a .data/qa/INK-4/g10-live-rex.txt
+
+# Owner-approved live macOS Rex + agy smoke (spends model quota; run smoke-rex-rehearsal first).
+smoke-rex-agy: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p .data/qa/INK-4
+    TMP=$(mktemp -d /private/tmp/ink-rex-agy.XXXXXX)
+    trap 'if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi; rm -rf "$TMP"' EXIT
+    ./bin/inkd --data "$TMP/data" --socket "$TMP/inkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/inkd.log" 2>&1 &
+    INKD_PID=$!
+    for _ in $(seq 1 40); do
+      [ -S "$TMP/inkd.sock" ] && break
+      sleep 0.1
+    done
+    ./bin/ink --socket "$TMP/inkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
+    LAUNCH=$(./bin/ink --socket "$TMP/inkd.sock" mission launch --project agentink --profile agy --idempotency-key "agy-smoke-$(date +%s)" "Reply with AGENTINK_REX_AGY_OK and nothing else." --json)
+    MID=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
+    FOCUS=$(./bin/ink --socket "$TMP/inkd.sock" mission focus "$MID" --json)
+    sleep 5
+    STATUS=$(./bin/ink --socket "$TMP/inkd.sock" mission ls --project agentink --json)
+    STOP=$(./bin/ink --socket "$TMP/inkd.sock" mission stop "$MID" --json 2>&1 || true)
+    {
+      echo "=== smoke-rex-agy ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
+      echo "launch: $LAUNCH"
+      echo "focus:  $FOCUS"
+      echo "status: $STATUS"
+      echo "stop:   $STOP"
+    } | tee -a .data/qa/INK-4/g10-live-rex.txt

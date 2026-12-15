@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -33,24 +34,31 @@ func main() {
 }
 
 type daemonFlags struct {
-	dataDir        string
-	socket         string
-	verbose        bool
-	httpListen     string
-	httpAllowAny   bool
-	render         string
-	obsidianBackup string
-	obsidianVault  string
-	obsidianBin    string
-	rexBin         string
-	davListen      string
-	davAny         bool
-	davURL         string
-	watch          watchFlag
+	dataDir           string
+	socket            string
+	verbose           bool
+	httpListen        string
+	httpAllowAny      bool
+	render            string
+	obsidianBackup    string
+	obsidianVault     string
+	obsidianBin       string
+	rexBin            string
+	rexServer         string
+	enableAgentLaunch bool
+	maxActiveMissions int
+	profilesFile      string
+	skillsFile        string
+	skillDirs         stringListFlag
+	davListen         string
+	davAny            bool
+	davURL            string
+	watch             watchFlag
+	set               map[string]bool
 }
 
 func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
-	var f daemonFlags
+	f := daemonFlags{set: map[string]bool{}}
 
 	fs := flag.NewFlagSet("inkd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -63,13 +71,34 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
 	fs.StringVar(&f.obsidianVault, "obsidian-vault", "", "Obsidian vault name for backups (default $"+config.EnvObsidianVault+" or Manager)")
 	fs.StringVar(&f.obsidianBin, "obsidian-bin", "", "override obsidian CLI binary path (default $"+config.EnvObsidianBin+")")
-	fs.StringVar(&f.rexBin, "rex-bin", "", "Rex CLI for answer wake-up: auto, off, or binary path (default $"+config.EnvRex+" or auto)")
+	fs.StringVar(&f.rexBin, "rex-bin", "", "Rex CLI for answer wake-up & mission dispatch: auto, off, or binary path (default $"+config.EnvRex+" or auto)")
+	fs.StringVar(&f.rexServer, "rex-server", "", "optional Rex server label/address (default $"+config.EnvRexServer+")")
+	fs.BoolVar(&f.enableAgentLaunch, "enable-agent-launch", false, "opt in to live agent mission dispatch from Garrison & CLI (default $"+config.EnvEnableAgentLaunch+" or false)")
+	fs.IntVar(&f.maxActiveMissions, "max-active-missions", config.DefaultMaxActiveMissions, "max concurrent active missions (default $"+config.EnvMaxActiveMissions+" or 4)")
+	fs.StringVar(&f.profilesFile, "profiles-file", "", "allowlisted CLI profiles JSON file (default $"+config.EnvProfilesFile+" or <data>/profiles.json)")
+	fs.StringVar(&f.skillsFile, "skills-file", "", "skill/doc rules JSON file (default $"+config.EnvSkillsFile+" or <data>/skills.json)")
+	fs.Var(&f.skillDirs, "skill-dir", "operator-approved external skill root directory (repeatable; also $"+config.EnvSkillDirs+")")
 	fs.StringVar(&f.davListen, "webdav-listen", "", "host:port of the readers' share (default $"+config.EnvWebDAV+" or the Tailscale interface, port 8080; off to disable)")
 	fs.BoolVar(&f.davAny, "webdav-allow-any", false, "let the share bind outside Tailscale and loopback (development only)")
 	fs.StringVar(&f.davURL, "webdav-url", "", "the address readers type in, when a proxy such as `tailscale serve` fronts the share")
 	fs.Var(&f.watch, "watch", "device=path of a synced folder to poll for ink (repeatable; also $"+config.EnvWatch+")")
 
-	return f, fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		return f, err
+	}
+
+	fs.Visit(func(fl *flag.Flag) {
+		f.set[fl.Name] = true
+	})
+
+	if f.set["max-active-missions"] && f.maxActiveMissions <= 0 {
+		err := errors.New("inkd: --max-active-missions must be a positive integer")
+		_, _ = fmt.Fprintln(stderr, err)
+
+		return f, err
+	}
+
+	return f, nil
 }
 
 func applyFlags(cfg *config.Config, f daemonFlags) {
@@ -77,7 +106,9 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 		cfg.HTTPListen = f.httpListen
 	}
 
-	cfg.HTTPAllowAny = f.httpAllowAny
+	if f.set["http-allow-any"] {
+		cfg.HTTPAllowAny = f.httpAllowAny
+	}
 
 	if f.render != "" {
 		cfg.RenderOff = strings.EqualFold(strings.TrimSpace(f.render), config.RenderOff)
@@ -95,16 +126,48 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 		cfg.ObsidianBin = f.obsidianBin
 	}
 
+	applyMissionAndShareFlags(cfg, f)
+}
+
+func applyMissionAndShareFlags(cfg *config.Config, f daemonFlags) {
 	if f.rexBin != "" {
 		cfg.RexBin = strings.TrimSpace(f.rexBin)
 	}
+
+	if f.rexServer != "" {
+		cfg.RexServer = strings.TrimSpace(f.rexServer)
+	}
+
+	if f.set["enable-agent-launch"] {
+		cfg.EnableAgentLaunch = f.enableAgentLaunch
+	}
+
+	if f.set["max-active-missions"] && f.maxActiveMissions > 0 {
+		cfg.MaxActiveMissions = f.maxActiveMissions
+	}
+
+	if f.profilesFile != "" {
+		cfg.ProfilesFile = f.profilesFile
+	}
+
+	if f.skillsFile != "" {
+		cfg.SkillsFile = f.skillsFile
+	}
+
+	cfg.SkillDirs = append(cfg.SkillDirs, f.skillDirs...)
 
 	if f.davListen != "" {
 		cfg.WebDAVListen = f.davListen
 	}
 
-	cfg.WebDAVAllowAny = f.davAny
-	cfg.WebDAVURL = f.davURL
+	if f.set["webdav-allow-any"] {
+		cfg.WebDAVAllowAny = f.davAny
+	}
+
+	if f.davURL != "" {
+		cfg.WebDAVURL = f.davURL
+	}
+
 	cfg.Watch = append(cfg.Watch, f.watch...)
 }
 
@@ -262,6 +325,19 @@ func (f *watchFlag) Set(v string) error {
 	}
 
 	*f = append(*f, folders...)
+
+	return nil
+}
+
+// stringListFlag collects repeatable string flags (e.g. --skill-dir).
+type stringListFlag []string
+
+func (f *stringListFlag) String() string { return strings.Join(*f, ",") }
+
+func (f *stringListFlag) Set(v string) error {
+	for _, p := range config.ParseSkillDirs(v) {
+		*f = append(*f, p)
+	}
 
 	return nil
 }

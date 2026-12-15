@@ -74,7 +74,7 @@ func TestE2E_BrowserLoop(t *testing.T) {
 		DataDir:        dataDir,
 		SocketPath:     socket,
 		RenderOff:      true,
-		ObsidianBackup: "off",
+		ObsidianBackup: e2eModeOff,
 		RexBin:         fakeRex,
 	}, "e2e", slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -251,9 +251,9 @@ func assertWebPanelAndSecurity(t *testing.T, webURL string) {
 
 	// Cross-origin POST rejected with 403.
 	csrfResp := doHTTP(t, http.MethodPost, webURL+"/v1/workspace/refresh", strings.NewReader(`{}`), map[string]string{
-		"Content-Type":   "application/json",
-		"Origin":         "http://evil.example",
-		"Sec-Fetch-Site": "cross-site",
+		e2eHeaderContentType: "application/json",
+		"Origin":             "http://evil.example",
+		"Sec-Fetch-Site":     "cross-site",
 	})
 	if csrfResp.StatusCode != http.StatusForbidden {
 		t.Fatalf("cross-origin POST = %d, want 403", csrfResp.StatusCode)

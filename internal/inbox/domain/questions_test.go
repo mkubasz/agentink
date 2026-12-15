@@ -161,3 +161,25 @@ func TestInbox_OpenCountsOnlyPreConfirmedQuestions(t *testing.T) {
 		t.Fatalf("open after confirm = %d, want 0", in.Open())
 	}
 }
+
+func TestDeriveSpecID_WidenedPrefixPreservesShortAndRejectsPlainWords(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		explicit string
+		specPath string
+		want     string
+	}{
+		{"", "docs/specs/INK-3-browser-hub.md", "INK-3"},
+		{"", "docs/specs/RESEARCH-1-notes.md", "RESEARCH-1"},
+		{"", "docs/specs/bug-12-fix.md", "bug-12"},
+		{"v2.1-ops", "docs/specs/anything.md", "v2.1-ops"},
+		{"", "docs/specs/README.md", ""},
+	}
+
+	for _, tc := range cases {
+		if got := domain.DeriveSpecID(tc.explicit, tc.specPath); got != tc.want {
+			t.Errorf("DeriveSpecID(%q, %q) = %q, want %q", tc.explicit, tc.specPath, got, tc.want)
+		}
+	}
+}

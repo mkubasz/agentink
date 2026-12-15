@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
+	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/watchmissions"
 	"github.com/mkubasz/agentink/internal/inbox/askquestion"
 	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
@@ -47,30 +49,37 @@ import (
 
 // App is a running hub without its listener.
 type App struct {
-	cfg       config.Config
-	version   string
-	store     *eventlog.Store
-	duck      *duckindex.Index
-	bus       *bus.Bus
-	registry  *projdomain.Registry
-	inbox     *inboxdomain.Inbox
-	questions *inboxdomain.Questions
-	devices   *inkdomain.Devices
-	pages     *inkdomain.Pages
-	agentRefs *agentsdomain.Refs
-	specstore *specdomain.Store
-	scanner   *syncworkspace.Scanner
-	obsBackup *obsidianbackup.Worker
-	deliver   *deliveranswer.Worker
-	ingest    *ingestink.Handler
-	share     *webdav.Handler
-	sse       *httpapi.SSEBroker
-	mux       *http.ServeMux
-	webMux    *http.ServeMux
-	logger    *slog.Logger
-	render    string // "on", or why rendering is off
-	webdavURL string // what readers use, or why the share is off
-	httpURL   string // local browser panel URL, or "off"
+	cfg           config.Config
+	version       string
+	store         *eventlog.Store
+	duck          *duckindex.Index
+	bus           *bus.Bus
+	registry      *projdomain.Registry
+	inbox         *inboxdomain.Inbox
+	questions     *inboxdomain.Questions
+	confirm       *confirmanswer.Handler
+	devices       *inkdomain.Devices
+	pages         *inkdomain.Pages
+	agentRefs     *agentsdomain.Refs
+	missions      *agentsdomain.Missions
+	profiles      *agentsdomain.ProfilesCatalog
+	skills        *agentsdomain.SkillsCatalog
+	runtime       agentsdomain.Runtime
+	dispatch      *dispatchmission.Handler
+	watchMissions *watchmissions.Worker
+	specstore     *specdomain.Store
+	scanner       *syncworkspace.Scanner
+	obsBackup     *obsidianbackup.Worker
+	deliver       *deliveranswer.Worker
+	ingest        *ingestink.Handler
+	share         *webdav.Handler
+	sse           *httpapi.SSEBroker
+	mux           *http.ServeMux
+	webMux        *http.ServeMux
+	logger        *slog.Logger
+	render        string // "on", or why rendering is off
+	webdavURL     string // what readers use, or why the share is off
+	httpURL       string // local browser panel URL, or "off"
 }
 
 // New opens the store, replays every project's log into the projections and
@@ -88,11 +97,30 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	profiles, err := agentsdomain.LoadProfiles(cfg.ProfilesFile)
+	if err != nil {
+		_ = duck.Close()
+		_ = store.Close()
+
+		return nil, err
+	}
+
+	skills, err := agentsdomain.LoadSkills(cfg.SkillsFile, cfg.SkillDirs)
+	if err != nil {
+		_ = duck.Close()
+		_ = store.Close()
+
+		return nil, err
+	}
+
 	a := &App{
 		cfg: cfg, version: version, store: store, duck: duck,
 		registry: projdomain.NewRegistry(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
 		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
 		agentRefs: agentsdomain.NewRefs(),
+		missions:  agentsdomain.NewMissions(),
+		profiles:  profiles,
+		skills:    skills,
 		specstore: specdomain.NewStore(),
 		sse:       httpapi.NewSSEBroker(),
 		mux:       http.NewServeMux(),
@@ -100,6 +128,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	}
 	a.bus = bus.New(store, logger)
 	a.logger = logger
+	a.confirm = confirmanswer.New(a.bus, a.questions, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
 	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
 
@@ -115,6 +144,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
 	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
 	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
+	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
 	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
 		if err := a.duck.ApplyEvent(ctx, e); err != nil {
 			a.logger.Warn("duckindex apply failed", "type", e.Type, "id", e.ID, "err", err)
@@ -142,6 +172,10 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		_ = a.Close()
 
 		return nil, err
+	}
+
+	if a.watchMissions != nil {
+		a.watchMissions.ReconcileOnce(context.Background())
 	}
 
 	_ = a.scanner.ScanAll(context.Background())
@@ -229,8 +263,41 @@ func (a *App) wireOptionalWorkers() {
 			RexBin: a.cfg.RexBin,
 			Logger: a.logger,
 		})
-		a.bus.React("agents.deliveranswer", a.deliver.Handle, agentsdomain.EventConfirmed)
+		a.bus.React("agents.deliveranswer", a.deliver.Handle, agentsdomain.EventConfirmed, agentsdomain.EventBatchConfirmed)
+
+		if a.cfg.EnableAgentLaunch {
+			a.runtime = agentsdomain.NewRexRuntime(agentsdomain.RexRuntimeOptions{
+				RexBin:    a.cfg.RexBin,
+				RexServer: a.cfg.RexServer,
+			})
+			a.watchMissions = watchmissions.New(watchmissions.Options{
+				Bus:      a.bus,
+				Missions: a.missions,
+				Runtime:  a.runtime,
+				Logger:   a.logger,
+			})
+			a.bus.React("agents.watchmissions", a.watchMissions.Handle, agentsdomain.EventMissionRunning)
+		}
 	}
+
+	a.dispatch = dispatchmission.New(dispatchmission.Options{
+		Bus:          a.bus,
+		Projects:     a.registry,
+		Missions:     a.missions,
+		Profiles:     a.profiles,
+		Skills:       a.skills,
+		Runtime:      a.runtime,
+		EnableLaunch: a.cfg.EnableAgentLaunch,
+		MaxActive:    a.maxActiveMissions(),
+	})
+}
+
+func (a *App) maxActiveMissions() int {
+	if a.cfg.MaxActiveMissions > 0 {
+		return a.cfg.MaxActiveMissions
+	}
+
+	return config.DefaultMaxActiveMissions
 }
 
 // wireRender subscribes the renderer when typst and the device profile are
@@ -283,9 +350,18 @@ func (a *App) routes() {
 	a.mux.Handle("GET /v1/devices", listdevices.New(a.devices))
 	a.mux.Handle("POST /v1/devices", adddevice.New(a.bus, a.devices, nil, a.ShareURL))
 	a.mux.Handle("DELETE /v1/devices/{name}", revokedevice.New(a.bus, a.devices, nil))
+	a.mux.Handle("POST /v1/projects/{slug}/missions/preview", http.HandlerFunc(a.dispatch.HandlePreview))
+	a.mux.Handle("POST /v1/projects/{slug}/missions", http.HandlerFunc(a.dispatch.HandleLaunch))
+	a.mux.Handle("POST /v1/missions/{id}/focus", http.HandlerFunc(a.dispatch.HandleFocus))
+	a.mux.Handle("POST /v1/missions/{id}/stop", http.HandlerFunc(a.dispatch.HandleStop))
 
-	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20).
+	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
+	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
 	a.registerSharedRoutes(a.webMux)
+	a.webMux.Handle("POST /v1/projects/{slug}/missions/preview", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandlePreview)))
+	a.webMux.Handle("POST /v1/projects/{slug}/missions", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleLaunch)))
+	a.webMux.Handle("POST /v1/missions/{id}/focus", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleFocus)))
+	a.webMux.Handle("POST /v1/missions/{id}/stop", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleStop)))
 	a.webMux.Handle("/", web.New(pagesfonts.FS))
 }
 
@@ -295,7 +371,7 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 		listinbox.WithPlanLookup(a.specstore.PlanIDForSpec),
 		listinbox.WithQuery(func(ctx context.Context, f inboxdomain.InboxFilter) ([]api.InboxRow, error) {
 			rows, err := a.duck.QueryInbox(ctx, duckindex.InboxQuery{
-				Project: f.Project, Status: f.Status, SpecID: f.SpecID,
+				Project: f.Project, Status: f.Status, SpecID: f.SpecID, RoundID: f.RoundID,
 				PlanID: f.PlanID, Area: f.Area, Tag: f.Tag,
 			})
 			if err != nil {
@@ -312,20 +388,27 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/questions", askquestion.New(a.bus, a.registry, nil))
 	mux.Handle("GET /v1/inbox", inboxHandler)
 	mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions, getquestion.WithPlanLookup(a.specstore.PlanIDForSpec)))
-	mux.Handle("POST /v1/questions/{id}/answer", confirmanswer.New(a.bus, a.questions, nil))
+	mux.Handle("POST /v1/questions/{id}/answer", a.confirm)
+	mux.Handle("POST /v1/questions/confirm-batch", http.HandlerFunc(a.confirm.HandleBatch))
 	mux.Handle("GET /v1/events", a.sse)
+	qAdapter := specQuestionsAdapter{qs: a.questions, store: a.specstore}
+	mux.Handle("GET /v1/workflows", http.HandlerFunc(a.scanner.HandleListWorkflows))
 	mux.Handle("GET /v1/specs", http.HandlerFunc(a.scanner.HandleListSpecs))
 	mux.Handle("GET /v1/projects/{slug}/specs/{id}", http.HandlerFunc(a.scanner.HandleGetSpec))
-	mux.Handle("POST /v1/projects/{slug}/specs/{id}/move", movespec.New(a.bus, a.registry, a.specstore, a.duck, nil))
+	mux.Handle("POST /v1/projects/{slug}/specs/{id}/move", movespec.New(a.bus, a.registry, a.specstore, a.duck, nil, movespec.WithCriticalQuestions(qAdapter)))
 	mux.Handle("POST /v1/projects/{slug}/specs/{id}/log", logspec.New(a.bus, a.registry, a.specstore, a.duck, nil))
 	mux.Handle("GET /v1/plans", http.HandlerFunc(a.scanner.HandleListPlans))
 	mux.Handle("POST /v1/workspace/refresh", http.HandlerFunc(a.scanner.HandleRefresh))
+	mux.Handle("GET /v1/missions", http.HandlerFunc(a.dispatch.HandleList))
 }
 
 func (a *App) status(w http.ResponseWriter, _ *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, api.Status{
 		Version: a.version, DataDir: a.cfg.DataDir, Render: a.render, WebDAV: a.webdavURL,
 		HTTP: a.httpURL, Projects: len(a.registry.List()), OpenQuestions: a.inbox.Open(),
+		AgentLaunchEnabled: a.cfg.EnableAgentLaunch,
+		MaxActiveMissions:  a.maxActiveMissions(),
+		AgentProfiles:      a.profiles.Summaries(),
 	})
 }
 
@@ -354,6 +437,10 @@ func (a *App) Close() error {
 
 	if a.deliver != nil {
 		a.deliver.Close()
+	}
+
+	if a.watchMissions != nil {
+		a.watchMissions.Close()
 	}
 
 	var errs []error
@@ -388,6 +475,19 @@ func (a specQuestionsAdapter) OpenCountsBySpec() map[string]int {
 
 	for _, r := range rows {
 		if r.SpecID != "" {
+			counts[r.Project+"/"+r.SpecID]++
+		}
+	}
+
+	return counts
+}
+
+func (a specQuestionsAdapter) OpenCriticalCountsBySpec() map[string]int {
+	rows := a.qs.Rows(inboxdomain.InboxFilter{Status: "pending"}, a.store.PlanIDForSpec)
+	counts := make(map[string]int, len(rows))
+
+	for _, r := range rows {
+		if r.Critical && r.SpecID != "" {
 			counts[r.Project+"/"+r.SpecID]++
 		}
 	}

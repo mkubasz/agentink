@@ -57,14 +57,17 @@ type browserSource struct {
 }
 
 type browserAnswer struct {
-	QuestionID  string                     `json:"question_id"`
-	QuestionRev int                        `json:"question_rev"`
-	Status      string                     `json:"status"`
-	Reason      string                     `json:"reason,omitempty"`
-	Source      browserSource              `json:"source"`
-	Fields      map[string]api.AnswerField `json:"fields"`
-	Words       string                     `json:"words,omitempty"`
-	ConfirmedAt string                     `json:"confirmed_at,omitempty"`
+	QuestionID   string                     `json:"question_id"`
+	QuestionRev  int                        `json:"question_rev"`
+	Status       string                     `json:"status"`
+	Reason       string                     `json:"reason,omitempty"`
+	Source       browserSource              `json:"source"`
+	Fields       map[string]api.AnswerField `json:"fields"`
+	Words        string                     `json:"words,omitempty"`
+	ConfirmedAt  string                     `json:"confirmed_at,omitempty"`
+	RoundID      string                     `json:"round_id,omitempty"`
+	BatchID      string                     `json:"batch_id,omitempty"`
+	DeliveryMode string                     `json:"delivery_mode,omitempty"`
 }
 
 // Handle validates and confirms one question answer, serializing concurrent

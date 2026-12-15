@@ -1,0 +1,123 @@
+package dispatchmission
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/httpapi"
+)
+
+// HandlePreview serves POST /v1/projects/{slug}/missions/preview.
+func (h *Handler) HandlePreview(w http.ResponseWriter, r *http.Request) {
+	var req api.MissionPreviewRequest
+	if err := httpapi.Decode(r, &req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+
+		return
+	}
+
+	resp, err := h.Preview(r.PathValue("slug"), req)
+	if err != nil {
+		writeMissionError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, resp)
+}
+
+// HandleLaunch serves POST /v1/projects/{slug}/missions.
+func (h *Handler) HandleLaunch(w http.ResponseWriter, r *http.Request) {
+	var req api.LaunchMissionRequest
+	if err := httpapi.Decode(r, &req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+
+		return
+	}
+
+	view, created, err := h.Launch(r.Context(), r.PathValue("slug"), req)
+	if err != nil {
+		writeMissionError(w, err)
+
+		return
+	}
+
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+
+	httpapi.WriteJSON(w, status, view)
+}
+
+// HandleList serves GET /v1/missions (?project=&status=&limit=).
+func (h *Handler) HandleList(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit := 0
+
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			httpapi.WriteError(w, http.StatusBadRequest, errors.New("dispatchmission: limit must be a positive integer"))
+
+			return
+		}
+
+		limit = n
+	}
+
+	rows := h.List(domain.MissionFilter{
+		Project: q.Get("project"),
+		Status:  q.Get("status"),
+		Limit:   limit,
+	})
+
+	httpapi.WriteJSON(w, http.StatusOK, rows)
+}
+
+// HandleFocus serves POST /v1/missions/{id}/focus.
+func (h *Handler) HandleFocus(w http.ResponseWriter, r *http.Request) {
+	resp, err := h.Focus(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeMissionError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, resp)
+}
+
+// HandleStop serves POST /v1/missions/{id}/stop.
+func (h *Handler) HandleStop(w http.ResponseWriter, r *http.Request) {
+	view, err := h.Stop(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeMissionError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, view)
+}
+
+func writeMissionError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, domain.ErrLaunchDisabled):
+		httpapi.WriteError(w, http.StatusForbidden, err)
+	case errors.Is(err, ErrProjectNotFound), errors.Is(err, domain.ErrMissionNotFound):
+		httpapi.WriteError(w, http.StatusNotFound, err)
+	case errors.Is(err, domain.ErrMaxActiveMissions), errors.Is(err, domain.ErrMissionNotActive), errors.Is(err, domain.ErrMissionTerminal):
+		httpapi.WriteError(w, http.StatusConflict, err)
+	case errors.Is(err, domain.ErrRuntimeUnavailable):
+		httpapi.WriteError(w, http.StatusServiceUnavailable, err)
+	case errors.Is(err, domain.ErrEmptyPrompt), errors.Is(err, domain.ErrPromptTooLarge),
+		errors.Is(err, domain.ErrBadIdempotencyKey), errors.Is(err, domain.ErrUnknownProfile),
+		errors.Is(err, domain.ErrForbiddenFlag), errors.Is(err, domain.ErrInvalidCwd),
+		errors.Is(err, domain.ErrBadTarget), errors.Is(err, domain.ErrNoTarget):
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+	default:
+		httpapi.WriteError(w, http.StatusInternalServerError, err)
+	}
+}

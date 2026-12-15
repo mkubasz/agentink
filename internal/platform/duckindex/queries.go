@@ -12,7 +12,7 @@ import (
 )
 
 const inboxSelectBase = `SELECT q.question_id, q.project, q.rev, q.kind, q.title, q.critical, q.status,
-	q.spec_id, COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') AS eff_plan, q.area, q.tags_json, q.asked_at, q.answered_at
+	q.spec_id, q.round_id, COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') AS eff_plan, q.area, q.tags_json, q.asked_at, q.answered_at
 FROM questions q
 LEFT JOIN (
 	SELECT project, spec_id, MIN(plan_id) AS derived_plan
@@ -28,6 +28,7 @@ WHERE (
 )
 AND (? = '' OR q.project = ?)
 AND (? = '' OR q.spec_id = ?)
+AND (? = '' OR q.round_id = ?)
 AND (? = '' OR COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') = ?)
 AND (? = '' OR q.area = ?)`
 
@@ -55,6 +56,7 @@ func (idx *Index) QueryInbox(ctx context.Context, q InboxQuery) ([]api.InboxRow,
 		q.Status, q.Status, q.Status, q.Status,
 		q.Project, q.Project,
 		q.SpecID, q.SpecID,
+		q.RoundID, q.RoundID,
 		q.PlanID, q.PlanID,
 		q.Area, q.Area,
 	)
@@ -79,7 +81,7 @@ func scanInboxRows(rows *sql.Rows, tag string) ([]api.InboxRow, error) {
 
 		if err := rows.Scan(
 			&row.QuestionID, &row.Project, &row.Rev, &row.Kind, &row.Title, &row.Critical, &row.Status,
-			&row.SpecID, &row.PlanID, &row.Area, &tagsJSON, &askedStr, &answerStr,
+			&row.SpecID, &row.RoundID, &row.PlanID, &row.Area, &tagsJSON, &askedStr, &answerStr,
 		); err != nil {
 			return nil, fmt.Errorf("duckindex: scan inbox: %w", err)
 		}
@@ -228,7 +230,7 @@ func (idx *Index) QueryPlans(ctx context.Context, project string) ([]PlanRecord,
 	}
 
 	itemRows, err := idx.db.QueryContext(ctx,
-		`SELECT project, plan_id, ord, spec_id, title, note, status, step, column_name, tasks_total, tasks_done
+		`SELECT project, plan_id, ord, spec_id, title, note, status, step, column_name, terminal, tasks_total, tasks_done
 		 FROM plan_items WHERE (? = '' OR project = ?) ORDER BY project ASC, plan_id ASC, ord ASC`,
 		project, project,
 	)
@@ -241,7 +243,7 @@ func (idx *Index) QueryPlans(ctx context.Context, project string) ([]PlanRecord,
 		var it PlanItemRecord
 		if err := itemRows.Scan(
 			&it.Project, &it.PlanID, &it.Ord, &it.SpecID, &it.Title, &it.Note,
-			&it.Status, &it.Step, &it.Column, &it.TasksTotal, &it.TasksDone,
+			&it.Status, &it.Step, &it.Column, &it.Terminal, &it.TasksTotal, &it.TasksDone,
 		); err != nil {
 			return nil, fmt.Errorf("duckindex: scan plan_item: %w", err)
 		}
@@ -256,4 +258,111 @@ func (idx *Index) QueryPlans(ctx context.Context, project string) ([]PlanRecord,
 	}
 
 	return plans, nil
+}
+
+// MissionQuery filters rows returned by QueryMissions.
+type MissionQuery struct {
+	Project string
+	Status  string
+	Limit   int
+}
+
+const missionSelectQuery = `SELECT mission_id, project, spec_id, workflow, stage, profile, model, effort,
+	prompt, runtime_kind, status, idempotency_key, handle_json, exit_code, reason,
+	skill_items_json, created_at, updated_at, finished_at
+FROM missions
+WHERE (? = '' OR project = ?)
+AND (
+	? = ''
+	OR (? = 'active' AND status IN ('queued', 'launching', 'running'))
+	OR status = ?
+)
+ORDER BY created_at DESC, mission_id DESC
+LIMIT ?`
+
+// QueryMissions returns tracked mission rows from DuckDB sorted newest first.
+func (idx *Index) QueryMissions(ctx context.Context, q MissionQuery) ([]api.MissionView, error) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+
+	if idx.closed {
+		return nil, ErrClosed
+	}
+
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+
+	if limit > 200 {
+		limit = 200
+	}
+
+	rows, err := idx.db.QueryContext(ctx, missionSelectQuery,
+		q.Project, q.Project,
+		q.Status, q.Status, q.Status,
+		limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("duckindex: query missions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	return scanMissionRows(rows)
+}
+
+func scanMissionRows(rows *sql.Rows) ([]api.MissionView, error) {
+	out := make([]api.MissionView, 0)
+
+	for rows.Next() {
+		var (
+			m                                   api.MissionView
+			handleJSON, skillsJSON              string
+			exitCode                            sql.NullInt64
+			createdStr, updatedStr, finishedStr string
+		)
+
+		if err := rows.Scan(
+			&m.MissionID, &m.Project, &m.SpecID, &m.Workflow, &m.Stage, &m.Profile, &m.Model, &m.Effort,
+			&m.Prompt, &m.RuntimeKind, &m.Status, &m.IdempotencyKey, &handleJSON, &exitCode, &m.Reason,
+			&skillsJSON, &createdStr, &updatedStr, &finishedStr,
+		); err != nil {
+			return nil, fmt.Errorf("duckindex: scan mission: %w", err)
+		}
+
+		if handleJSON != "" && handleJSON != "{}" {
+			_ = json.Unmarshal([]byte(handleJSON), &m.Handle)
+		}
+
+		if skillsJSON != "" && skillsJSON != "[]" {
+			_ = json.Unmarshal([]byte(skillsJSON), &m.SkillItems)
+		}
+
+		if exitCode.Valid {
+			c := int(exitCode.Int64)
+			m.ExitCode = &c
+		}
+
+		if t, err := time.Parse(time.RFC3339Nano, createdStr); err == nil {
+			m.CreatedAt = t
+		}
+
+		if t, err := time.Parse(time.RFC3339Nano, updatedStr); err == nil {
+			m.UpdatedAt = t
+		}
+
+		if finishedStr != "" {
+			if t, err := time.Parse(time.RFC3339Nano, finishedStr); err == nil {
+				m.FinishedAt = &t
+			}
+		}
+
+		out = append(out, m)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("duckindex: iterate missions: %w", err)
+	}
+
+	return out, nil
 }

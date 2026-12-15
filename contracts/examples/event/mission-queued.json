@@ -1,0 +1,14 @@
+{
+  "id": "01JBQ4PB2D6G0J3K4M5N6P7Q8S",
+  "type": "MissionQueued",
+  "at": "2026-12-15T19:05:00.000Z",
+  "project": "agentink",
+  "subject": "mission/01JBQ4PB2D6G0J3K4M5N6P7Q8S",
+  "rev": 1,
+  "data": {
+    "mission_id": "01JBQ4PB2D6G0J3K4M5N6P7Q8S",
+    "project": "agentink",
+    "profile": "agy",
+    "runtime_kind": "rex"
+  }
+}

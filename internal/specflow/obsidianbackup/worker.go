@@ -33,7 +33,7 @@ const (
 
 var (
 	indexMarkerRe = regexp.MustCompile(`(?m)^(id|ticket): `)
-	stepBadgeRe   = regexp.MustCompile("`#spec/([^`]+)` · `#step/[a-z]*`")
+	stepBadgeRe   = regexp.MustCompile("`#spec/([^`]+)` · `#step/[a-z0-9_-]*`")
 )
 
 // Runner executes one obsidian CLI invocation with args and returns stdout.
@@ -264,6 +264,10 @@ func (w *Worker) process(ctx context.Context, d domain.SpecChangedData) error {
 }
 
 func (w *Worker) updateBoard(ctx context.Context, d domain.SpecChangedData, ticketDir string) error {
+	if d.WorkflowID != "" && d.WorkflowID != domain.DefaultWorkflowID {
+		return nil
+	}
+
 	cur, err := w.vaultRead(ctx, w.boardPath, func(s string) bool {
 		return hasLine(s, "## Backlog") && hasLine(s, "## Done")
 	})
@@ -271,8 +275,12 @@ func (w *Worker) updateBoard(ctx context.Context, d domain.SpecChangedData, tick
 		return fmt.Errorf("read board: %w", err)
 	}
 
+	if !hasLine(cur, "## "+d.Column) {
+		return nil
+	}
+
 	box := " "
-	if d.Status == "done" || d.Column == "Done" {
+	if d.Terminal || d.Status == domain.StatusDone || d.Column == domain.ColDone {
 		box = "x"
 	}
 

@@ -132,7 +132,7 @@ func selectPlan(plans []api.PlanView, planID string) (api.PlanView, error) {
 
 func firstUnclosedItem(items []api.PlanItem) *api.PlanItem {
 	for i := range items {
-		if items[i].Status != "done" {
+		if !items[i].Terminal && items[i].Status != "done" {
 			return &items[i]
 		}
 	}

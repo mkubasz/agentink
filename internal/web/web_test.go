@@ -500,6 +500,60 @@ func TestWebHandler_AppJSSafetyInvariants(t *testing.T) {
 	}
 }
 
+func TestWebHandler_INK4UIInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	getBody := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := getBody("/")
+	for _, want := range []string{
+		`id="m-profile"`,
+		`id="m-launch-banner"`,
+		`id="m-skills-preview"`,
+		`id="m-launch-btn"`,
+		`id="m-missions-list"`,
+		`id="q-round-bar"`,
+		`id="q-round-prev-btn"`,
+		`id="q-round-next-btn"`,
+		`id="q-round-summary-btn"`,
+		`id="q-round-summary"`,
+		`id="q-dirty-warning"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html missing INK-4 element %q", want)
+		}
+	}
+
+	js := getBody("/assets/app.js")
+	for _, want := range []string{
+		"workflowsByProject",
+		"scheduleRefresh",
+		"/missions/preview",
+		"/v1/questions/confirm-batch",
+		"ROUND_DRAFTS_KEY",
+		"village-agent-avatars",
+		"syncQuestionDirtyGuard",
+		"renderRoundSummaryPanel",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js missing INK-4 symbol %q", want)
+		}
+	}
+}
+
 func TestDesignDoc_SplitsEinkAndBrowserPanelRules(t *testing.T) {
 	t.Parallel()
 

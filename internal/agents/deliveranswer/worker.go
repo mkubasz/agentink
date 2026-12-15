@@ -52,6 +52,9 @@ type Options struct {
 
 type job struct {
 	questionID  string
+	questionIDs []string
+	batchID     string
+	roundID     string
 	project     string
 	causationID string
 	ref         domain.AgentRef
@@ -174,10 +177,31 @@ func execRunner(bin string) Runner {
 	}
 }
 
-// Handle enqueues a live AnswerConfirmed event for async rex delivery without
-// blocking the HTTP confirmation handler.
+// Handle enqueues a live AnswerConfirmed or AnswerBatchConfirmed event for
+// async rex delivery without blocking the HTTP confirmation handler.
 func (w *Worker) Handle(ctx context.Context, e eventlog.Envelope) error {
-	if e.Type != domain.EventConfirmed || w.refs == nil {
+	if w.refs == nil {
+		return nil
+	}
+
+	switch e.Type {
+	case domain.EventConfirmed:
+		return w.handleSingleConfirmed(ctx, e)
+	case domain.EventBatchConfirmed:
+		return w.handleBatchConfirmed(ctx, e)
+	default:
+		return nil
+	}
+}
+
+func (w *Worker) handleSingleConfirmed(ctx context.Context, e eventlog.Envelope) error {
+	var meta struct {
+		DeliveryMode string `json:"delivery_mode"`
+	}
+
+	_ = json.Unmarshal(e.Data, &meta)
+	if meta.DeliveryMode == "batch" {
+		// Suppress per-question wake-up; AnswerBatchConfirmed delivers one grouped wake-up.
 		return nil
 	}
 
@@ -188,18 +212,72 @@ func (w *Worker) Handle(ctx context.Context, e eventlog.Envelope) error {
 		return nil
 	}
 
-	j := job{
+	w.enqueueJob(ctx, job{
 		questionID:  qid,
 		project:     e.Project,
 		causationID: e.ID,
 		ref:         ref,
+	})
+
+	return nil
+}
+
+func (w *Worker) handleBatchConfirmed(ctx context.Context, e eventlog.Envelope) error {
+	var d struct {
+		BatchID     string   `json:"batch_id"`
+		RoundID     string   `json:"round_id"`
+		QuestionIDs []string `json:"question_ids"`
 	}
 
+	if err := json.Unmarshal(e.Data, &d); err != nil || len(d.QuestionIDs) == 0 {
+		return nil //nolint:nilerr // ignore malformed batch envelopes without crashing bus
+	}
+
+	type refGroup struct {
+		ref domain.AgentRef
+		ids []string
+	}
+
+	groups := make([]*refGroup, 0)
+	byRef := map[domain.AgentRef]*refGroup{}
+
+	for _, qid := range d.QuestionIDs {
+		ref, ok := w.refs.Get(qid)
+		if !ok || ref.Orchestrator != "rex" {
+			// Skip non-rex questions unchanged.
+			continue
+		}
+
+		g, exists := byRef[ref]
+		if !exists {
+			g = &refGroup{ref: ref}
+			byRef[ref] = g
+			groups = append(groups, g)
+		}
+
+		g.ids = append(g.ids, qid)
+	}
+
+	for _, g := range groups {
+		w.enqueueJob(ctx, job{
+			questionIDs: g.ids,
+			batchID:     d.BatchID,
+			roundID:     d.RoundID,
+			project:     e.Project,
+			causationID: e.ID,
+			ref:         g.ref,
+		})
+	}
+
+	return nil
+}
+
+func (w *Worker) enqueueJob(ctx context.Context, j job) {
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()
 
-		return nil
+		return
 	}
 
 	select {
@@ -207,10 +285,8 @@ func (w *Worker) Handle(ctx context.Context, e eventlog.Envelope) error {
 		w.mu.Unlock()
 	default:
 		w.mu.Unlock()
-		w.emit(ctx, j, domain.EventDeliveryFailed, "delivery queue full")
+		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, "delivery queue full")
 	}
-
-	return nil
 }
 
 // Close closes the queue, waits for queued deliveries to finish (bounded by
@@ -253,9 +329,19 @@ func (w *Worker) loop(ctx context.Context) {
 }
 
 func (w *Worker) deliver(ctx context.Context, j job) {
-	sendArgs, keyArgs, err := buildRexArgs(j.ref, j.questionID)
+	var (
+		sendArgs, keyArgs []string
+		err               error
+	)
+
+	if len(j.questionIDs) > 0 {
+		sendArgs, keyArgs, err = buildRexBatchArgs(j.ref, j.batchID, j.roundID, j.questionIDs)
+	} else {
+		sendArgs, keyArgs, err = buildRexArgs(j.ref, j.questionID)
+	}
+
 	if err != nil {
-		w.emit(ctx, j, domain.EventDeliveryFailed, err.Error())
+		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, err.Error())
 
 		return
 	}
@@ -264,21 +350,60 @@ func (w *Worker) deliver(ctx context.Context, j job) {
 	defer cancel()
 
 	if err := w.runner(cmdCtx, sendArgs...); err != nil {
-		w.emit(ctx, j, domain.EventDeliveryFailed, err.Error())
+		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, err.Error())
 
 		return
 	}
 
 	if err := w.runner(cmdCtx, keyArgs...); err != nil {
-		w.emit(ctx, j, domain.EventDeliveryFailed, err.Error())
+		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, err.Error())
 
 		return
 	}
 
-	w.emit(ctx, j, domain.EventDelivered, "")
+	w.emitJobOutcome(ctx, j, domain.EventDelivered, "")
+}
+
+func (w *Worker) emitJobOutcome(ctx context.Context, j job, eventType, reason string) {
+	if len(j.questionIDs) == 0 {
+		w.emit(ctx, j, j.questionID, eventType, reason)
+
+		return
+	}
+
+	for _, qid := range j.questionIDs {
+		w.emit(ctx, j, qid, eventType, reason)
+	}
+}
+
+func buildRexBatchArgs(ref domain.AgentRef, batchID, roundID string, qids []string) ([]string, []string, error) {
+	// Answer-as-data guardrail (security.md §3 #13): never include owner answer words or notes.
+	cmds := make([]string, 0, len(qids))
+	for _, id := range qids {
+		cmds = append(cmds, fmt.Sprintf("ink answer %s --json", id))
+	}
+
+	header := "batch " + batchID
+	if roundID != "" {
+		header = fmt.Sprintf("round %s (batch %s)", roundID, batchID)
+	}
+
+	prompt := fmt.Sprintf(
+		"AgentInk %s confirmed %d answer(s) [%s]. Retrieve with: %s",
+		header, len(qids), strings.Join(qids, ", "), strings.Join(cmds, " && "),
+	)
+
+	return buildRexPromptArgs(ref, prompt)
 }
 
 func buildRexArgs(ref domain.AgentRef, qid string) ([]string, []string, error) {
+	// Answer-as-data guardrail (security.md §3 #13): never include owner answer words.
+	prompt := fmt.Sprintf("AgentInk answer confirmed for question %s. Retrieve it with: ink answer %s --json", qid, qid)
+
+	return buildRexPromptArgs(ref, prompt)
+}
+
+func buildRexPromptArgs(ref domain.AgentRef, prompt string) ([]string, []string, error) {
 	for _, v := range []string{ref.RexBlock, ref.RexSession, ref.RexServer} {
 		if err := domain.ValidateTarget(v); err != nil {
 			return nil, nil, err
@@ -288,9 +413,6 @@ func buildRexArgs(ref domain.AgentRef, qid string) ([]string, []string, error) {
 	if ref.RexBlock == "" && ref.RexSession == "" {
 		return nil, nil, domain.ErrNoTarget
 	}
-
-	// Answer-as-data guardrail (security.md §3 #13): never include owner answer words.
-	prompt := fmt.Sprintf("AgentInk answer confirmed for question %s. Retrieve it with: ink answer %s --json", qid, qid)
 
 	base := []string{"--autostart=false"}
 	if ref.RexServer != "" {
@@ -316,15 +438,19 @@ func buildRexArgs(ref domain.AgentRef, qid string) ([]string, []string, error) {
 	return sendArgs, keyArgs, nil
 }
 
-func (w *Worker) emit(ctx context.Context, j job, eventType, reason string) {
+func (w *Worker) emit(ctx context.Context, j job, qid, eventType, reason string) {
 	if w.bus == nil {
 		return
 	}
 
 	payload := map[string]string{
 		"orchestrator": "rex",
-		"question_id":  j.questionID,
+		"question_id":  qid,
 	}
+	if j.batchID != "" {
+		payload["batch_id"] = j.batchID
+	}
+
 	if reason != "" {
 		payload["reason"] = reason
 	}
@@ -336,15 +462,15 @@ func (w *Worker) emit(ctx context.Context, j job, eventType, reason string) {
 		Type:          eventType,
 		At:            now,
 		Project:       j.project,
-		Subject:       "question/" + j.questionID,
+		Subject:       "question/" + qid,
 		Rev:           1,
 		CausationID:   j.causationID,
-		CorrelationID: j.questionID,
+		CorrelationID: qid,
 		Data:          data,
 	}
 
 	if err := w.bus.Publish(ctx, env); err != nil {
-		w.logger.Warn("deliveranswer: failed to publish delivery event", "type", eventType, "question", j.questionID, "err", err)
+		w.logger.Warn("deliveranswer: failed to publish delivery event", "type", eventType, "question", qid, "err", err)
 	}
 }
 

@@ -67,11 +67,12 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
   Expose an existing user-installed linter through per-command `PATH` if needed;
   this does not change shell profiles or install software.
 - **Gate places:** *local* (`just test`, `just lint`, `just provenance`,
-  `just e2e`: the fake agent → WebDAV → stub worker → spec → fake herdr round
+  `just e2e`: the fake agent → WebDAV → stub worker → spec → fake herdr / fake Rex round
   trip, no devices — proved first by native CLI/test commands);
+  *live Rex* (`just smoke-rex-rehearsal` free rehearsal against local macOS Rex Server, followed by owner-approved `just smoke-rex-agy`);
   *devices* (a real Boox and a real Supernote on the owner's Tailscale —
   the owner starts these, Phase 3 latency and Phase 4 OCR samples); *paid*
-  (an OCR model behind an API — the owner starts it). A row on a device or a
+  (an OCR model or live agent CLI behind an API — the owner starts it). A row on a device or a
   paid model is never green from a stand-in. Hand a paid or device row to the
   owner as one `just` recipe (with a free rehearsal that spends nothing before
   any paid call) whenever feasible, never a multi-step manual procedure. Store
@@ -83,9 +84,10 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
 - **CI:** none yet; a GitHub Actions workflow running `just test lint
   provenance` is a Phase 1 deliverable once the repository exists. No branch
   deploys.
-- **Contract regeneration:** `just contracts` (Phase 1) regenerates Go types
-  from `contracts/*.schema.json` and checks the worker's models against the
-  same files; a changed schema is committed with its regenerated output.
+- **Contract validation:** `just contracts` validates all shared
+  `contracts/*.schema.json` schemas (`event`, `question`, `page`, `zones`, `ocr`,
+  `answer`, `decision-pack`, `workflow`, `profiles`, `skills`) against their
+  positive and negative fixtures on both Go (`jsonschema/v6`) and Python (`jsonschema`).
 - **Skills:** authored skills live in `.agents/skills/<name>/SKILL.md` with a
   symlink at `.claude/skills/<name>`.
 - **Vault:** `Manager` (the default). In a cloud session without Obsidian the

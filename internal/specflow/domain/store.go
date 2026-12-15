@@ -20,12 +20,13 @@ type SpecFilter struct {
 	IncludeArchived bool
 }
 
-// Store is the thread-safe in-memory projection of scanned specs and plans.
+// Store is the thread-safe in-memory projection of scanned specs, plans and workflows.
 type Store struct {
-	mu      sync.RWMutex
-	writeMu sync.Mutex
-	specs   map[string]map[string]ParsedSpec   // project -> specID -> ParsedSpec
-	plans   map[string]map[string]api.PlanView // project -> planID -> PlanView
+	mu        sync.RWMutex
+	writeMu   sync.Mutex
+	specs     map[string]map[string]ParsedSpec   // project -> specID -> ParsedSpec
+	plans     map[string]map[string]api.PlanView // project -> planID -> PlanView
+	workflows map[string]api.ProjectWorkflow     // project -> active workflow or load error
 }
 
 // LockWrite serializes on-disk spec mutations across movespec and logspec so
@@ -38,9 +39,75 @@ func (s *Store) UnlockWrite() { s.writeMu.Unlock() }
 // NewStore returns an empty specflow projection store.
 func NewStore() *Store {
 	return &Store{
-		specs: map[string]map[string]ParsedSpec{},
-		plans: map[string]map[string]api.PlanView{},
+		specs:     map[string]map[string]ParsedSpec{},
+		plans:     map[string]map[string]api.PlanView{},
+		workflows: map[string]api.ProjectWorkflow{},
 	}
+}
+
+// SetWorkflow stores the resolved workflow (or diagnostic error) for project.
+func (s *Store) SetWorkflow(project string, pw api.ProjectWorkflow) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	pw.Project = project
+	s.workflows[project] = pw
+}
+
+// Workflow returns project's active workflow, defaulting to spec-flow when unset.
+func (s *Store) Workflow(project string) api.ProjectWorkflow {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if pw, ok := s.workflows[project]; ok {
+		return cloneProjectWorkflow(pw)
+	}
+
+	return api.ProjectWorkflow{
+		Project:    project,
+		Definition: DefaultSpecFlowWorkflow(),
+	}
+}
+
+// ListWorkflows returns sorted workflows for project (or all scanned projects when empty).
+func (s *Store) ListWorkflows(project string) []api.ProjectWorkflow {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	out := make([]api.ProjectWorkflow, 0, len(s.workflows))
+
+	for slug, pw := range s.workflows {
+		if project != "" && slug != project {
+			continue
+		}
+
+		out = append(out, cloneProjectWorkflow(pw))
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Project < out[j].Project
+	})
+
+	return out
+}
+
+func cloneProjectWorkflow(pw api.ProjectWorkflow) api.ProjectWorkflow {
+	stages := make([]api.StageDefinition, len(pw.Definition.Stages))
+	for i, st := range pw.Definition.Stages {
+		st.AllowedStatuses = append([]string(nil), st.AllowedStatuses...)
+		stages[i] = st
+	}
+
+	transitions := make([]api.TransitionRule, len(pw.Definition.Transitions))
+	for i, tr := range pw.Definition.Transitions {
+		tr.Guards = append([]string(nil), tr.Guards...)
+		transitions[i] = tr
+	}
+
+	pw.Definition.Stages = stages
+	pw.Definition.Transitions = transitions
+
+	return pw
 }
 
 // ReplaceProject replaces all scanned specs and plans for project and links
@@ -176,6 +243,11 @@ func (s *Store) relinkLocked(project string) {
 	specMap := s.specs[project]
 	planMap := s.plans[project]
 
+	wf := DefaultSpecFlowWorkflow()
+	if pw, ok := s.workflows[project]; ok && pw.Error == "" && len(pw.Definition.Stages) > 0 {
+		wf = pw.Definition
+	}
+
 	// Clear prior plan links before recomputing deterministically by sorted plan ID.
 	for id, sp := range specMap {
 		sp.Summary.PlanID = ""
@@ -216,6 +288,7 @@ func (s *Store) relinkLocked(project string) {
 			it.Status = sp.Summary.Status
 			it.Step = sp.Summary.Step
 			it.Column = sp.Summary.Column
+			it.Terminal = IsTerminal(wf, sp.Summary.Column, sp.Summary.Status)
 			it.TasksTotal = sp.Summary.TasksTotal
 			it.TasksDone = sp.Summary.TasksDone
 
@@ -223,7 +296,7 @@ func (s *Store) relinkLocked(project string) {
 				it.Title = sp.Summary.Title
 			}
 
-			if sp.Summary.Status == StatusDone {
+			if it.Terminal {
 				done++
 			}
 		}

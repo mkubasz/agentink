@@ -1,0 +1,22 @@
+{
+  "question_id": "01JBQ4P9V7G3ZK8XW2M5N6C7D8",
+  "question_rev": 1,
+  "status": "confirmed",
+  "source": {
+    "kind": "browser",
+    "actor": "owner"
+  },
+  "fields": {
+    "choice": {
+      "kind": "choice",
+      "value": "A",
+      "confidence": 1,
+      "confirmed": true
+    }
+  },
+  "words": "A — batch confirmed",
+  "confirmed_at": "2026-12-15T19:00:00.000Z",
+  "round_id": "ink4-architect-r1",
+  "batch_id": "01JBQ4PB2D6G0J3K4M5N6P7Q8R",
+  "delivery_mode": "batch"
+}

@@ -1,0 +1,24 @@
+{
+  "profiles": [
+    {
+      "id": "agy",
+      "label": "Antigravity CLI",
+      "binary": "agy",
+      "args": [],
+      "prompt_flag": "--prompt-interactive",
+      "prompt_flag_equals": true,
+      "model_flag": "--model",
+      "effort_flag": "--effort",
+      "default_model": "gemini-3-pro",
+      "default_effort": "high"
+    },
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "binary": "claude",
+      "args": [],
+      "model_flag": "--model",
+      "allowed_models": ["opus", "sonnet"]
+    }
+  ]
+}

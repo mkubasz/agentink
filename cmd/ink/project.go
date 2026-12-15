@@ -19,6 +19,10 @@ func (c *cli) project(args []string) error {
 	case "add":
 		return c.projectAdd(args[1:])
 	case subcmdList:
+		if len(args) > 1 {
+			return usageError{"project list takes no arguments"}
+		}
+
 		return c.projectList()
 	default:
 		return usageError{fmt.Sprintf("unknown project subcommand %q", args[0])}
@@ -30,6 +34,7 @@ func (c *cli) projectAdd(args []string) error {
 	fs.SetOutput(io.Discard)
 	slug := fs.String("slug", "", "slug (default: the directory name)")
 	name := fs.String("name", "", "display name (default: the slug)")
+	specsDir := fs.String("specs-dir", "", "relative specs directory (default: docs/specs)")
 	orch := fs.String("orchestrator", "", "herdr, rex, headless or none")
 	projType := fs.String("type", "", "project type (e.g. go, python, web)")
 
@@ -57,7 +62,7 @@ func (c *cli) projectAdd(args []string) error {
 	defer cancel()
 
 	p, err := c.client.RegisterProject(ctx, api.RegisterProjectRequest{
-		Slug: *slug, Name: *name, Path: path, Orchestrator: *orch, Type: *projType, Tags: []string(tags),
+		Slug: *slug, Name: *name, Path: path, SpecsDir: *specsDir, Orchestrator: *orch, Type: *projType, Tags: []string(tags),
 	})
 	if err != nil {
 		return err //nolint:wrapcheck // the client's errors are already named

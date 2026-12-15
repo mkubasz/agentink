@@ -26,6 +26,9 @@ const (
 	StatusDoing   = "doing"
 	StatusBlocked = "blocked"
 	StatusDone    = "done"
+
+	stageBacklog = "backlog"
+	stageAnalyst = "analyst"
 )
 
 // Columns are the seven Kanban columns of the spec flow, in pipeline order.
@@ -33,30 +36,36 @@ var Columns = []string{ColBacklog, ColAnalyst, ColResearcher, ColArchitect, ColD
 
 // Validation errors for spec transitions and file operations.
 var (
-	ErrBadColumn       = errors.New("specflow: unknown column or step")
-	ErrBadStatus       = errors.New("specflow: status must be todo, doing, blocked or done")
-	ErrNotFound        = errors.New("specflow: spec not found")
-	ErrConflict        = errors.New("specflow: spec changed on disk (stale spec_hash)")
-	ErrPathEscape      = errors.New("specflow: spec path escapes project root")
-	ErrMultilineLog    = errors.New("specflow: log message must be a single line")
-	ErrEmptyLogMessage = errors.New("specflow: log message must not be empty")
+	ErrBadColumn                  = errors.New("specflow: unknown column or step")
+	ErrBadStatus                  = errors.New("specflow: status not allowed for stage")
+	ErrDisallowedTransition       = errors.New("specflow: transition not allowed by project workflow")
+	ErrGuardOpenCriticalQuestions = errors.New("specflow: blocked by open critical question(s)")
+	ErrGuardNoteRequired          = errors.New("specflow: transition requires a note")
+	ErrInvalidWorkflow            = errors.New("specflow: invalid project workflow configuration")
+	ErrNotFound                   = errors.New("specflow: spec not found")
+	ErrConflict                   = errors.New("specflow: spec changed on disk (stale spec_hash)")
+	ErrPathEscape                 = errors.New("specflow: spec path escapes project root")
+	ErrMultilineLog               = errors.New("specflow: log message must be a single line")
+	ErrEmptyLogMessage            = errors.New("specflow: log message must not be empty")
 )
 
 // SpecChangedData is the structured JSON payload of SpecChanged events emitted
 // by movespec and logspec.
 type SpecChangedData struct {
-	SpecID   string `json:"spec_id"`
-	Title    string `json:"title"`
-	Path     string `json:"path"`
-	Vault    string `json:"vault,omitempty"`
-	Step     string `json:"step"`
-	Status   string `json:"status"`
-	Column   string `json:"column"`
-	Branch   string `json:"branch,omitempty"`
-	Updated  string `json:"updated"`
-	SpecHash string `json:"spec_hash"`
-	Note     string `json:"note,omitempty"`
-	Action   string `json:"action"` // "move" or "log"
+	SpecID     string `json:"spec_id"`
+	Title      string `json:"title"`
+	Path       string `json:"path"`
+	Vault      string `json:"vault,omitempty"`
+	Step       string `json:"step"`
+	Status     string `json:"status"`
+	Column     string `json:"column"`
+	WorkflowID string `json:"workflow_id,omitempty"`
+	Terminal   bool   `json:"terminal,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	Updated    string `json:"updated"`
+	SpecHash   string `json:"spec_hash"`
+	Note       string `json:"note,omitempty"`
+	Action     string `json:"action"` // "move" or "log"
 }
 
 // ColumnOf maps (step, status) to one of the seven Kanban columns, matching
@@ -70,7 +79,7 @@ func ColumnOf(step, status string) string {
 	}
 
 	switch strings.ToLower(strings.TrimSpace(step)) {
-	case "analyst":
+	case stageAnalyst:
 		return ColAnalyst
 	case "researcher", "research", "investigation":
 		return ColResearcher
@@ -104,7 +113,7 @@ func TransitionFor(column, step, status, currentStep string) (string, string, st
 	case ColBacklog:
 		nextStep := strings.ToLower(strings.TrimSpace(currentStep))
 		if nextStep == "" || nextStep == StatusDone {
-			nextStep = "analyst"
+			nextStep = stageAnalyst
 		}
 
 		return nextStep, StatusTodo, ColBacklog, nil
@@ -151,9 +160,9 @@ func normalizeColumn(column, step string) (string, error) {
 	}
 
 	switch strings.ToLower(target) {
-	case "backlog":
+	case stageBacklog:
 		return ColBacklog, nil
-	case "analyst":
+	case stageAnalyst:
 		return ColAnalyst, nil
 	case "researcher":
 		return ColResearcher, nil

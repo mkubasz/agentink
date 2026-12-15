@@ -17,7 +17,8 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0009](0009-just-as-the-task-runner.md) | `just` is the task runner | accepted |
 | [0010](0010-evidence-backed-workflow-controller.md) | A Go controller for evidence-backed development workflow | proposed |
 | [0011](0011-standalone-hub-with-unbrainrot-integration-boundaries.md) | AgentInk stays a standalone hub and integrates with Unbrainrot by contract | proposed |
-| [0012](0012-browser-hub-domain-duckdb-index-and-direct-answers.md) | Browser-first hub domain, disposable DuckDB index, and direct answers | proposed |
+| [0012](0012-browser-hub-domain-duckdb-index-and-direct-answers.md) | Browser-first hub domain, disposable DuckDB index, and direct answers | accepted |
+| [0013](0013-generalized-workflows-agent-runtime-and-batched-rounds.md) | Generalized workflows, runtime-neutral agent dispatch, and batched Clarify rounds | proposed |
 
 ## Template
 

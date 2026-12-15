@@ -45,6 +45,7 @@ func ToDuckPlan(pl api.PlanView) duckindex.PlanRecord {
 			Status:     it.Status,
 			Step:       it.Step,
 			Column:     it.Column,
+			Terminal:   it.Terminal,
 			TasksTotal: it.TasksTotal,
 			TasksDone:  it.TasksDone,
 		})
@@ -73,6 +74,7 @@ func FromDuckPlan(r duckindex.PlanRecord) api.PlanView {
 			Status:     it.Status,
 			Step:       it.Step,
 			Column:     it.Column,
+			Terminal:   it.Terminal,
 			TasksTotal: it.TasksTotal,
 			TasksDone:  it.TasksDone,
 		})

@@ -6,31 +6,39 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
 // Env names the environment variables the hub and the CLI read.
 const (
-	EnvData           = "AGENTINK_DATA"
-	EnvSocket         = "AGENTINK_SOCKET"
-	EnvTypst          = "AGENTINK_TYPST"
-	EnvDevice         = "AGENTINK_DEVICE"
-	EnvWebDAV         = "AGENTINK_WEBDAV"
-	EnvWatch          = "AGENTINK_WATCH"
-	EnvHTTP           = "AGENTINK_HTTP"
-	EnvRender         = "AGENTINK_RENDER"
-	EnvObsidianBackup = "AGENTINK_OBSIDIAN_BACKUP"
-	EnvObsidianVault  = "AGENTINK_OBSIDIAN_VAULT"
-	EnvObsidianBin    = "AGENTINK_OBSIDIAN_BIN"
-	EnvRex            = "AGENTINK_REX"
+	EnvData              = "AGENTINK_DATA"
+	EnvSocket            = "AGENTINK_SOCKET"
+	EnvTypst             = "AGENTINK_TYPST"
+	EnvDevice            = "AGENTINK_DEVICE"
+	EnvWebDAV            = "AGENTINK_WEBDAV"
+	EnvWatch             = "AGENTINK_WATCH"
+	EnvHTTP              = "AGENTINK_HTTP"
+	EnvRender            = "AGENTINK_RENDER"
+	EnvObsidianBackup    = "AGENTINK_OBSIDIAN_BACKUP"
+	EnvObsidianVault     = "AGENTINK_OBSIDIAN_VAULT"
+	EnvObsidianBin       = "AGENTINK_OBSIDIAN_BIN"
+	EnvRex               = "AGENTINK_REX"
+	EnvRexServer         = "AGENTINK_REX_SERVER"
+	EnvEnableAgentLaunch = "AGENTINK_ENABLE_AGENT_LAUNCH"
+	EnvMaxActiveMissions = "AGENTINK_MAX_ACTIVE_MISSIONS"
+	EnvProfilesFile      = "AGENTINK_PROFILES_FILE"
+	EnvSkillsFile        = "AGENTINK_SKILLS_FILE"
+	EnvSkillDirs         = "AGENTINK_SKILL_DIRS"
 )
 
 // Feature toggles and defaults.
 const (
-	WebDAVOff         = "off"
-	HTTPOff           = "off"
-	RenderOff         = "off"
-	DefaultHTTPListen = "127.0.0.1:8090"
+	WebDAVOff                = "off"
+	HTTPOff                  = "off"
+	RenderOff                = "off"
+	DefaultHTTPListen        = "127.0.0.1:8090"
+	DefaultMaxActiveMissions = 4
 )
 
 // Config is what inkd needs to start and what ink needs to find it.
@@ -59,6 +67,18 @@ type Config struct {
 	// RexBin controls Rex wake-up delivery ("auto", "off", or binary path;
 	// empty inside app.New means off so zero-value test configs stay isolated).
 	RexBin string
+	// RexServer optionally targets a named Rex Server (--server).
+	RexServer string
+	// EnableAgentLaunch opts in to live agent mission dispatch (default false).
+	EnableAgentLaunch bool
+	// MaxActiveMissions caps concurrent active missions (default 4).
+	MaxActiveMissions int
+	// ProfilesFile points to <data>/profiles.json (operator-allowlisted CLIs).
+	ProfilesFile string
+	// SkillsFile points to <data>/skills.json (operator skill/doc rules).
+	SkillsFile string
+	// SkillDirs lists operator-approved roots outside repo directories for skills.
+	SkillDirs []string
 	// WebDAVListen is host:port for the readers' share; an empty host means
 	// the Tailscale interface; "off" disables it (brief §6.3).
 	WebDAVListen string
@@ -112,17 +132,32 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 	}
 
 	cfg := Config{
-		DataDir:        first(dataDir, getenv(EnvData)),
-		SocketPath:     first(socketPath, getenv(EnvSocket)),
-		TypstBin:       getenv(EnvTypst),
-		Device:         getenv(EnvDevice),
-		RenderOff:      strings.EqualFold(strings.TrimSpace(getenv(EnvRender)), RenderOff),
-		HTTPListen:     first(getenv(EnvHTTP), DefaultHTTPListen),
-		ObsidianBackup: first(getenv(EnvObsidianBackup), "on"),
-		ObsidianVault:  first(getenv(EnvObsidianVault), "Manager"),
-		ObsidianBin:    getenv(EnvObsidianBin),
-		RexBin:         first(getenv(EnvRex), "auto"),
-		WebDAVListen:   first(getenv(EnvWebDAV), ":8080"),
+		DataDir:           first(dataDir, getenv(EnvData)),
+		SocketPath:        first(socketPath, getenv(EnvSocket)),
+		TypstBin:          getenv(EnvTypst),
+		Device:            getenv(EnvDevice),
+		RenderOff:         strings.EqualFold(strings.TrimSpace(getenv(EnvRender)), RenderOff),
+		HTTPListen:        first(getenv(EnvHTTP), DefaultHTTPListen),
+		ObsidianBackup:    first(getenv(EnvObsidianBackup), "on"),
+		ObsidianVault:     first(getenv(EnvObsidianVault), "Manager"),
+		ObsidianBin:       getenv(EnvObsidianBin),
+		RexBin:            first(getenv(EnvRex), "auto"),
+		RexServer:         strings.TrimSpace(getenv(EnvRexServer)),
+		EnableAgentLaunch: parseBoolToggle(getenv(EnvEnableAgentLaunch)),
+		MaxActiveMissions: DefaultMaxActiveMissions,
+		ProfilesFile:      strings.TrimSpace(getenv(EnvProfilesFile)),
+		SkillsFile:        strings.TrimSpace(getenv(EnvSkillsFile)),
+		SkillDirs:         ParseSkillDirs(getenv(EnvSkillDirs)),
+		WebDAVListen:      first(getenv(EnvWebDAV), ":8080"),
+	}
+
+	if rawMax := strings.TrimSpace(getenv(EnvMaxActiveMissions)); rawMax != "" {
+		n, err := strconv.Atoi(rawMax)
+		if err != nil || n < 1 {
+			return Config{}, fmt.Errorf("config: invalid %s %q: want positive integer", EnvMaxActiveMissions, rawMax)
+		}
+
+		cfg.MaxActiveMissions = n
 	}
 
 	watch, err := ParseWatch(getenv(EnvWatch))
@@ -136,6 +171,14 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		cfg.DataDir = filepath.Join(first(getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")), "agentink")
 	}
 
+	if cfg.ProfilesFile == "" {
+		cfg.ProfilesFile = filepath.Join(cfg.DataDir, "profiles.json")
+	}
+
+	if cfg.SkillsFile == "" {
+		cfg.SkillsFile = filepath.Join(cfg.DataDir, "skills.json")
+	}
+
 	if cfg.SocketPath == "" {
 		runtime := getenv("XDG_RUNTIME_DIR")
 		if runtime == "" {
@@ -146,6 +189,33 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 	}
 
 	return cfg, nil
+}
+
+// ParseSkillDirs splits comma- or path-list-separated skill root directories.
+func ParseSkillDirs(spec string) []string {
+	if strings.TrimSpace(spec) == "" {
+		return nil
+	}
+
+	var out []string
+
+	for part := range strings.SplitSeq(spec, ",") {
+		p := strings.TrimSpace(part)
+		if p != "" {
+			out = append(out, filepath.Clean(p))
+		}
+	}
+
+	return out
+}
+
+func parseBoolToggle(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "on", "true", "1", "yes":
+		return true
+	default:
+		return false
+	}
 }
 
 func first(values ...string) string {
