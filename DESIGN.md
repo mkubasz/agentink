@@ -118,7 +118,7 @@ Kolor niesie znaczenie, nigdy ozdobę — a na czytniku monochromatycznym (Super
 | Neutral | Brąz pióra | `input` | `#7a6640` | Ramki pól odpowiedzi (`choice-*`, `otherwise`, `sketch`) i linia pod tytułem |
 | Neutral | Linia kropkowana | `rule` | `#7a6640` @ 60% | Kropkowane linie dzielące opcje i podsekcje |
 
-### Schemat ciemny (dla przyszłych powierzchni ekranowych, `prefers-color-scheme: dark`)
+### Schemat ciemny (opcjonalny po przełączeniu w panelu, nie auto-switch)
 
 | Token | Ciemny | Token | Ciemny |
 |---|---|---|---|
@@ -150,6 +150,11 @@ Kolor niesie znaczenie, nigdy ozdobę — a na czytniku monochromatycznym (Super
 5. **Zasada Dwóch Krojów:** `Vollkorn` tylko w nagłówkach i kluczach, `Nunito` w tekście ciągłym i etykietach.
 6. **Zasada Jednej Kartki:** wypełnienie i linia 1 px, bez cieni, bez kartki w kartce; podsekcje oddziela linia kropkowana `rule`.
 7. **Zasada Kontrastu i E-ink:** tekst ≥ 4,5:1, znaki niosące znaczenie ≥ 3:1. Na kartkach Typst margines zewnętrzny, `fiducials`, `qr` i wnętrza stref pisma (`option`, `field`, `sketch`, `stamp`) zachowują czystą biel `#ffffff` i czerń/ciemny brąz pióra, aby wyrównanie obrazu i ekstrakcja tuszu działały bez błędów na Boox Tab X C (Kaleido 3) i Supernote Manta (grayscale).
+
+## Browser Panel Rules (`internal/web/`)
+
+- **Domyślnie jasny pergamin:** powierzchnie ekranowe startują jawnie w palecie jasnej (`#f8f3e6`) z opcjonalnym przełącznikiem `Dark` / `Light` zapisywanym przez zewnętrzny skrypt `theme-init.js` (nigdy automatyczne przełączanie przez `@media (prefers-color-scheme: dark)` i nigdy inline `<script>` pod ścisłym CSP `script-src 'self'`).
+- **Tytuł przed tagami i czysty Markdown:** w nagłówku drawera/dialogu tytuł stoi nad pigułkami stanu i tagów (`#tag`), a treść opisowa (podsumowania, checklisty, pytania) renderuje się jako Markdown przez bezpieczne węzły DOM (`zero innerHTML`).
 
 ## Typst Page Implementation (`internal/pages/domain/templates/`)
 

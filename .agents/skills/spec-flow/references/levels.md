@@ -41,6 +41,12 @@ open, so the spec's own ADR amends it. UB-2 opened `medium` on ADR_0002 point 5;
 three actors read "carries it out" as "does not amend", and ADR_0003 changed
 points 2, 4 and 5.
 
+A new network listener/transport or making a required contract field conditional
+fires tripwire 1 (not `medium`'s "added to" an existing surface); answer each
+tripwire yes/no and raise at analyst rather than hedging with "partial" or
+"borderline" to defer to the architect (INK-3 opened `medium` and deferred 4
+firing tripwires from analyst to architect).
+
 ## Who chooses
 
 1. **The owner**, with a bare word in `/spec`'s arguments, at open or at any time
