@@ -29,7 +29,7 @@ into the row in their words. After the feedback — green: `bump done doing "qa 
 gate green"`, then, at `high`, stop: `/compact $ID: close next`, then `/spec $ID`;
 at `light` and `medium` the close follows in this run. Red:
 `move_card Developer`, `bump developer doing "gate red: <rows>"`,
-`reopen developer "gate red: <rows>"`, then stop:
+`reopen developer "gate red: <rows>"`, `reopen qa "gate red: <rows>"`, then stop:
 `/compact $ID: developer next`, then `/spec $ID` (at `light` the fix follows in
 this run, under the cycle's cap of two rounds).
 In `subagents` mode the subagent writes `## Work` and `## Clarify` and returns;

@@ -48,6 +48,12 @@
     `docs/architecture/agent-runtime-and-durable-workflows.md`); keep mission
     execution behind `agents/domain.Runtime` (`RexRuntime` for local CLI, future
     `APIRuntime` for API/MCP agents with `RunBudget`, guardrails, and `RunTrace`).
+  - **Rex API contract & rehearsal:** verify every `rex api call` schema via
+    `rex api describe <method>` (`block.method` uses short names like `"process"`,
+    not `"com.superlogical.terminal.process"`), never classify `method_not_found`
+    as `InspectMissing` in `isRexNotFound`, and run free `just smoke-rex-rehearsal`
+    before committing changes to `internal/agents/domain/rex_runtime.go` or smoke
+    recipes.
 - **Work:** TDD, one slice at a time, Conventional Commits, an ADR and a
   licence entry in `ACKNOWLEDGMENTS.md` for every new dependency, and an ADR
   for every decision that is expensive to reverse.
@@ -59,4 +65,5 @@
   question id and the `ink answer` command only.
 - **The owner decides in clarify only**: questions go under `## Clarify` of
   the open spec, one round, the recommended answer first; never through a
-  blocking dialog.
+  blocking dialog; write `## Clarify` questions and options in Polish unless the
+  owner starts in English.

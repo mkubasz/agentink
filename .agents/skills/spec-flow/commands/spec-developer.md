@@ -26,6 +26,7 @@ it, the reviewer `opus`/`high` at `light` and `opus`/`xhigh` above it, never
 weaker than the builder. At `high`, in `subagents` mode, the fix of an item that
 is red a second time goes to a builder at `xhigh`: the higher effort is spent
 where the first attempt failed, not on every task. After the feedback: `move_card QA`,
+`reopen qa "developer done: <sha>"` (when `05-qa.md` already exists from a prior pass),
 `bump qa doing "developer done: <sha> <subject>"`. Then, at `medium` and `high`,
 stop: `/compact $ID: qa next`, then `/spec $ID`. At `light` the session goes on
 to the gate and the close in this run.
