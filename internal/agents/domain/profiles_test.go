@@ -20,7 +20,7 @@ func TestProfiles_DefaultAgyAndAllowlistGuardrails(t *testing.T) {
 	}
 
 	// Built-in agy profile must pass --prompt-interactive=<prompt> (equals form) so leading '-' is safe.
-	prof, argv, _, err := cat.BuildCommand("", "gemini-3-pro", "high", "-dangerous-looking-prompt")
+	prof, argv, _, err := cat.BuildCommand("", "gemini-4-neon-high", "high", "-dangerous-looking-prompt")
 	if err != nil {
 		t.Fatalf("BuildCommand default agy: %v", err)
 	}
@@ -31,6 +31,11 @@ func TestProfiles_DefaultAgyAndAllowlistGuardrails(t *testing.T) {
 
 	if !slices.Contains(argv, "--prompt-interactive=-dangerous-looking-prompt") {
 		t.Fatalf("expected equals-form --prompt-interactive=<prompt>, got %v", argv)
+	}
+
+	// Stale model names from older agy releases are refused by the allowlist.
+	if _, _, _, err := cat.BuildCommand(testProfileAgy, "gemini-3-pro", "", "hi"); !errors.Is(err, domain.ErrForbiddenFlag) {
+		t.Fatalf("stale agy model err = %v, want ErrForbiddenFlag", err)
 	}
 
 	// Unknown profile refused.
@@ -84,5 +89,30 @@ func TestProfiles_CustomCatalogGuardrails(t *testing.T) {
 	_, argv, _, err := custom.BuildCommand("claude", "opus", "", "work")
 	if err != nil || !slices.Contains(argv, "opus") || !slices.Contains(argv, "--") {
 		t.Fatalf("custom claude argv = %v, err = %v", argv, err)
+	}
+}
+
+func TestProfiles_DefaultClaudeCode(t *testing.T) {
+	t.Parallel()
+
+	cat := domain.DefaultProfilesCatalog()
+
+	// Built-in Claude Code profile: alias model, effort, prompt after "--".
+	_, argv, _, err := cat.BuildCommand("claude", "", "", "-review this")
+	if err != nil {
+		t.Fatalf("BuildCommand claude: %v", err)
+	}
+
+	want := []string{"claude", "--model", "opus", "--effort", "high", "--", "-review this"}
+	if !slices.Equal(argv, want) {
+		t.Fatalf("claude argv = %v, want %v", argv, want)
+	}
+
+	if _, _, _, err := cat.BuildCommand("claude", "gemini-4-neon-high", "", "hi"); !errors.Is(err, domain.ErrForbiddenFlag) {
+		t.Fatalf("agy model on claude err = %v, want ErrForbiddenFlag", err)
+	}
+
+	if _, _, _, err := cat.BuildCommand("claude", "sonnet", "none", "hi"); !errors.Is(err, domain.ErrForbiddenFlag) {
+		t.Fatalf("effort none on claude err = %v, want ErrForbiddenFlag", err)
 	}
 }

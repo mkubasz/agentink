@@ -9,7 +9,7 @@
       "prompt_flag_equals": true,
       "model_flag": "--model",
       "effort_flag": "--effort",
-      "default_model": "gemini-3-pro",
+      "default_model": "gemini-4-neon-high",
       "default_effort": "high"
     },
     {
@@ -18,7 +18,11 @@
       "binary": "claude",
       "args": [],
       "model_flag": "--model",
-      "allowed_models": ["opus", "sonnet"]
+      "effort_flag": "--effort",
+      "default_model": "opus",
+      "default_effort": "high",
+      "allowed_models": ["opus", "fable", "sonnet", "haiku"],
+      "allowed_efforts": ["low", "medium", "high", "xhigh", "max"]
     }
   ]
 }

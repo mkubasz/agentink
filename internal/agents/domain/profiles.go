@@ -20,6 +20,8 @@ const (
 	// MaxPromptBytes caps mission prompts at 16 KB.
 	MaxPromptBytes = 16384
 
+	effortHigh = "high"
+
 	maxConfigBytes = 262144
 	forbiddenFlag  = "--dangerously-skip-permissions"
 )
@@ -47,7 +49,9 @@ type ProfilesCatalog struct {
 	byID  map[string]ProfileConfig
 }
 
-// DefaultProfilesCatalog returns the built-in catalog containing the "agy" profile.
+// DefaultProfilesCatalog returns the built-in catalog: Antigravity CLI ("agy",
+// the default) and Claude Code ("claude"). The agy model ids are what
+// `agy models` lists; Claude Code takes its own model aliases.
 func DefaultProfilesCatalog() *ProfilesCatalog {
 	agy := ProfileConfig{
 		ID:               DefaultProfileID,
@@ -57,13 +61,34 @@ func DefaultProfilesCatalog() *ProfilesCatalog {
 		PromptFlagEquals: true,
 		ModelFlag:        "--model",
 		EffortFlag:       "--effort",
-		DefaultModel:     "gemini-3-pro",
-		DefaultEffort:    "high",
+		DefaultModel:     "gemini-4-neon-high",
+		DefaultEffort:    effortHigh,
+		AllowedModels: []string{
+			"gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
+			"gemini-4-carbon-high", "gemini-4-carbon-medium", "gemini-4-carbon-low",
+			"gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
+			"gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon",
+			"claude-opus-5-5-high", "claude-opus-5-5-medium", "claude-opus-5-5-low",
+			"claude-sonnet-5-5-high", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-low",
+		},
+		AllowedEfforts: []string{"none", "low", "medium", effortHigh, "xhigh", "max"},
+	}
+
+	claude := ProfileConfig{
+		ID:             "claude",
+		Label:          "Claude Code",
+		Binary:         "claude",
+		ModelFlag:      "--model",
+		EffortFlag:     "--effort",
+		DefaultModel:   "opus",
+		DefaultEffort:  effortHigh,
+		AllowedModels:  []string{"opus", "fable", "sonnet", "haiku"},
+		AllowedEfforts: []string{"low", "medium", effortHigh, "xhigh", "max"},
 	}
 
 	return &ProfilesCatalog{
-		order: []ProfileConfig{agy},
-		byID:  map[string]ProfileConfig{agy.ID: agy},
+		order: []ProfileConfig{agy, claude},
+		byID:  map[string]ProfileConfig{agy.ID: agy, claude.ID: claude},
 	}
 }
 
