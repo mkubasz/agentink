@@ -81,15 +81,17 @@ type MissionRunningData struct {
 
 // MissionFinishedData is the payload of MissionFinished.
 type MissionFinishedData struct {
-	MissionID string `json:"mission_id"`
-	ExitCode  int    `json:"exit_code"`
+	MissionID string    `json:"mission_id"`
+	ExitCode  int       `json:"exit_code"`
+	Trace     *RunTrace `json:"trace,omitempty"`
 }
 
 // MissionFailedData is the payload of MissionFailed.
 type MissionFailedData struct {
-	MissionID string `json:"mission_id"`
-	ExitCode  *int   `json:"exit_code,omitempty"`
-	Reason    string `json:"reason"`
+	MissionID string    `json:"mission_id"`
+	ExitCode  *int      `json:"exit_code,omitempty"`
+	Reason    string    `json:"reason"`
+	Trace     *RunTrace `json:"trace,omitempty"`
 }
 
 // MissionStoppedData is the payload of MissionStopped.

@@ -42,6 +42,12 @@
     parallel bounded dependency checks (never blocking liveness on external CLIs);
     run `just race` (`go test -race ./...`) alongside `just gate` when touching
     concurrency, channels, or lifecycle code.
+  - **Decider & Runtime seam:** keep domain state transitions as pure `evolve`
+    (`Apply`) and `decide` (`Decide*`) functions with zero I/O (see
+    `internal/agents/domain/decider.go` and
+    `docs/architecture/agent-runtime-and-durable-workflows.md`); keep mission
+    execution behind `agents/domain.Runtime` (`RexRuntime` for local CLI, future
+    `APIRuntime` for API/MCP agents with `RunBudget`, guardrails, and `RunTrace`).
 - **Work:** TDD, one slice at a time, Conventional Commits, an ADR and a
   licence entry in `ACKNOWLEDGMENTS.md` for every new dependency, and an ADR
   for every decision that is expensive to reverse.

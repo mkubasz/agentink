@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"time"
 )
 
 // Mission & runtime validation sentinel errors.
@@ -30,6 +31,28 @@ type RuntimeCapabilities struct {
 	SupportsFocus               bool
 	SupportsStop                bool
 	SupportsInteractiveTerminal bool
+	SupportsResume              bool
+	SupportsStreaming           bool
+}
+
+// RunBudget bounds autonomous turns, tokens, and wall-clock execution for
+// API/MCP runtimes (inspired by openai-agents-go MaxTurns / RunConfig).
+type RunBudget struct {
+	MaxTurns  int           `json:"max_turns,omitempty"`
+	MaxTokens int           `json:"max_tokens,omitempty"`
+	Timeout   time.Duration `json:"timeout,omitempty"`
+}
+
+// RunTrace records compact execution telemetry for a completed or failed run
+// without requiring an external tracing stack up front.
+type RunTrace struct {
+	TraceID    string   `json:"trace_id,omitempty"`
+	Turns      int      `json:"turns,omitempty"`
+	ToolCalls  int      `json:"tool_calls,omitempty"`
+	TokensIn   int      `json:"tokens_in,omitempty"`
+	TokensOut  int      `json:"tokens_out,omitempty"`
+	Handoffs   []string `json:"handoffs,omitempty"`
+	DurationMS int64    `json:"duration_ms,omitempty"`
 }
 
 // LaunchRequest is the runtime-neutral input passed to Runtime.Launch.
@@ -41,6 +64,7 @@ type LaunchRequest struct {
 	Command        []string
 	Env            map[string]string
 	Title          string
+	Budget         *RunBudget
 }
 
 // LaunchHandle is the opaque runtime-neutral identifier returned by Launch and
@@ -77,6 +101,7 @@ type InspectResult struct {
 	ExitCode   *int
 	Foreground string
 	Reason     string
+	Trace      *RunTrace
 }
 
 // FocusResult is returned by Runtime.Focus.

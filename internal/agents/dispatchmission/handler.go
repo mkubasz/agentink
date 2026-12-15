@@ -207,28 +207,24 @@ func (h *Handler) finalizeLaunch(
 	handle domain.LaunchHandle,
 	launchErr error,
 ) (api.MissionView, bool, error) {
-	if launchErr != nil {
-		_ = h.publish(pubCtx, project, missionID, domain.EventMissionFailed, domain.MissionFailedData{
-			MissionID: missionID,
-			Reason:    launchErr.Error(),
-		})
+	cur, hasCur := h.missions.Get(missionID)
+	outcome := domain.DecideLaunchOutcome(missionID, cur, hasCur, handle, launchErr)
+
+	if outcome.EmitFailed {
+		_ = h.publish(pubCtx, project, missionID, domain.EventMissionFailed, outcome.Failed)
 
 		return api.MissionView{}, false, launchErr
 	}
 
 	// If Stop raced while Launch was in flight, close the newly spawned handle immediately
 	// so no Rex block is orphaned after sticky MissionStopped.
-	if cur, ok := h.missions.Get(missionID); ok && domain.IsTerminalMissionStatus(cur.Status) {
+	if outcome.CloseOrphanHandle {
 		_ = h.runtime.Stop(pubCtx, handle)
 
 		return cur, false, nil
 	}
 
-	if err := h.publish(pubCtx, project, missionID, domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID:   missionID,
-		RuntimeKind: handle.RuntimeKind,
-		Handle:      handle.Data,
-	}); err != nil {
+	if err := h.publish(pubCtx, project, missionID, domain.EventMissionRunning, outcome.Running); err != nil {
 		return api.MissionView{}, false, err
 	}
 
@@ -284,24 +280,14 @@ func (h *Handler) Focus(ctx context.Context, missionID string) (api.FocusMission
 
 // Stop stops a non-terminal mission cleanly via Runtime.Stop and records MissionStopped.
 func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, error) {
-	if !h.enableLaunch {
-		return api.MissionView{}, domain.ErrLaunchDisabled
-	}
-
 	m, ok := h.missions.Get(missionID)
-	if !ok {
-		return api.MissionView{}, domain.ErrMissionNotFound
+
+	dec, err := domain.DecideStop(m, ok, h.enableLaunch, h.runtime != nil, "stopped by owner")
+	if err != nil {
+		return api.MissionView{}, err
 	}
 
-	if domain.IsTerminalMissionStatus(m.Status) {
-		return api.MissionView{}, domain.ErrMissionTerminal
-	}
-
-	if len(m.Handle) > 0 {
-		if h.runtime == nil {
-			return api.MissionView{}, domain.ErrRuntimeUnavailable
-		}
-
+	if dec.CallRuntimeStop {
 		if err := h.runtime.Stop(ctx, domain.HandleFromView(m)); err != nil {
 			return api.MissionView{}, err
 		}
@@ -310,10 +296,7 @@ func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	if err := h.publish(pubCtx, m.Project, m.MissionID, domain.EventMissionStopped, domain.MissionStoppedData{
-		MissionID: m.MissionID,
-		Reason:    "stopped by owner",
-	}); err != nil {
+	if err := h.publish(pubCtx, m.Project, m.MissionID, domain.EventMissionStopped, dec.Stopped); err != nil {
 		return api.MissionView{}, err
 	}
 
@@ -338,45 +321,58 @@ func (h *Handler) reserveSlot(
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	if req.IdempotencyKey != "" {
-		if existing, ok := h.missions.FindByIdempotencyKey(proj.Slug, req.IdempotencyKey); ok {
-			return "", existing, true, nil
-		}
-	}
+	var (
+		dup    api.MissionView
+		hasDup bool
+	)
 
-	if h.missions.ActiveCount() >= h.maxActive {
-		return "", api.MissionView{}, false, fmt.Errorf("%w (max %d)", domain.ErrMaxActiveMissions, h.maxActive)
+	if req.IdempotencyKey != "" {
+		dup, hasDup = h.missions.FindByIdempotencyKey(proj.Slug, req.IdempotencyKey)
 	}
 
 	now := h.now().UTC()
 	id := eventlog.NewID(now)
 
-	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
-	defer cancel()
+	dec, err := domain.DecideLaunch(domain.LaunchDecisionInput{
+		EnableLaunch: h.enableLaunch,
+		HasRuntime:   h.runtime != nil,
+		ActiveCount:  h.missions.ActiveCount(),
+		MaxActive:    h.maxActive,
+		HasDuplicate: hasDup,
+		Duplicate:    dup,
+		MissionID:    id,
+		Project:      proj.Slug,
+		SpecID:       strings.TrimSpace(req.SpecID),
+		Workflow:     strings.TrimSpace(req.Workflow),
+		Stage:        strings.TrimSpace(req.Stage),
+		Profile:      prof.ID,
+		Model:        firstNonEmpty(req.Model, prof.DefaultModel),
+		Effort:       firstNonEmpty(req.Effort, prof.DefaultEffort),
+		Prompt:       req.Prompt,
+		RuntimeKind:  h.runtime.Kind(),
+		IdempKey:     req.IdempotencyKey,
+		SkillItems:   items,
+	})
+	if err != nil {
+		if errors.Is(err, domain.ErrMaxActiveMissions) {
+			return "", api.MissionView{}, false, fmt.Errorf("%w (max %d)", err, h.maxActive)
+		}
 
-	queued := domain.MissionQueuedData{
-		MissionID:      id,
-		Project:        proj.Slug,
-		SpecID:         strings.TrimSpace(req.SpecID),
-		Workflow:       strings.TrimSpace(req.Workflow),
-		Stage:          strings.TrimSpace(req.Stage),
-		Profile:        prof.ID,
-		Model:          firstNonEmpty(req.Model, prof.DefaultModel),
-		Effort:         firstNonEmpty(req.Effort, prof.DefaultEffort),
-		Prompt:         req.Prompt,
-		RuntimeKind:    h.runtime.Kind(),
-		IdempotencyKey: req.IdempotencyKey,
-		SkillItems:     items,
-	}
-
-	if err := h.publish(pubCtx, proj.Slug, id, domain.EventMissionQueued, queued); err != nil {
 		return "", api.MissionView{}, false, err
 	}
 
-	if err := h.publish(pubCtx, proj.Slug, id, domain.EventMissionLaunching, domain.MissionLaunchingData{
-		MissionID:   id,
-		RuntimeKind: h.runtime.Kind(),
-	}); err != nil {
+	if dec.Deduplicated {
+		return "", dec.Existing, true, nil
+	}
+
+	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
+	defer cancel()
+
+	if err := h.publish(pubCtx, proj.Slug, id, domain.EventMissionQueued, dec.Queued); err != nil {
+		return "", api.MissionView{}, false, err
+	}
+
+	if err := h.publish(pubCtx, proj.Slug, id, domain.EventMissionLaunching, dec.Launching); err != nil {
 		return "", api.MissionView{}, false, err
 	}
 
