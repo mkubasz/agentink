@@ -2,7 +2,7 @@
 id: INK-4
 title: Generalized workflow API, Garrison dispatch and Rex launcher
 step: done
-status: doing
+status: done
 mode: session
 level: medium
 branch: main
@@ -10,32 +10,23 @@ repo: agentink
 vault: Tickets/INK-4-generalized-workflow-api-garrison-dispatch-and-rex-launcher
 created: 2026-12-15
 updated: 2026-12-15
-tags: [spec/INK-4, step/done, branch/main, status/doing]
+tags: [spec/INK-4, step/done, branch/main, status/done]
 ---
 <!-- spec-card -->
 
 # INK-4 — Generalized workflow API, Garrison dispatch and Rex launcher
 
 ## Summary
-Extend AgentInk (`docs/plans/dogfooding-hub.md` #2, amending `ADR 0012`) into a general multi-project orchestration hub: declarative per-project custom workflows with enforced transition/guard rules rendered dynamically in Quest Board & Village (`Q1 = A`), opt-in live Rex mission dispatch from Garrison & CLI via allowlisted CLI profiles (`agy` default, `Q2 = A`, `Q3 = A`) with tracked lifecycle, safe Focus/Stop and live Village avatars (`Q4 = A`), rule-based project-type/tag skill & doc preamble injection with Garrison preview (`Q5 = A`), and multi-question Clarify round navigation & single-round wake-up delivery (`Q6 = B` + owner addendum, building on `9be516b`).
+AgentInk previously locked every project to hardcoded 7-column `spec-flow`, left Garrison clipboard-only without live Rex dispatch or agent visibility, ignored `Project.type`/`tags` for skill/doc context, and forced one-by-one modal confirmation and wake-ups on multi-question Clarify rounds.
+`INK-4` (`docs/plans/dogfooding-hub.md` #2, accepting `ADR 0013` amending `ADR 0012`) turns `inkd`, `ink`, and the browser panel into a general multi-project orchestration hub: declarative per-project `.agentink/workflow.json` boards with enforced transition/guard rules, opt-in live Rex mission dispatch via runtime-neutral `AgentRuntime` & allowlisted CLI profiles (`agy` default) with tracked lifecycle, safe Focus/Stop and live Village avatars, rule-based skill/doc preamble injection with Garrison preview, and multi-question Clarify round navigation with atomic batch confirmation and single per-`AgentRef` wake-up delivery.
+Existing `spec-flow` projects, `INK-1` e-ink pipelines, Obsidian cards, answer-as-data (`security.md §3 #13`), critical stamps (`#14`), stale-`rev` rejection (`#16`), and loopback/replay invariants remain intact.
 
-## Plan
-**Delivers:** `docs/plans/dogfooding-hub.md` #2 (`INK-4`) · **Built by:** one implementer sequentially (`mode: session`, Q5 A) · **Extra file:** [INK-4-generalized-workflow-api-garrison-dispatch-and-rex-launcher.contract.md](INK-4-generalized-workflow-api-garrison-dispatch-and-rex-launcher.contract.md) · **ADR:** [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md) proposed
-**Mechanism:** `events.jsonl` stays the sole durable record (`ADR 0001`/`0005`); `bus.Subscribe` rebuilds projections and disposable `hub.duckdb` on startup replay with zero side effects, while `bus.React` runs bounded async workers (`deliveranswer`, `watchmissions`, `obsidianbackup`, `sse`) drained before `duck`/`store` close in `App.Close()` and strictly disabled on zero-value `config.Config{}`. Mission dispatch reserves slots under mutex, deduplicates via `idempotency_key` (`<=128` B), runs `RexRuntime.Launch` (`8 s` timeout), and publishes post-launch events via `context.WithoutCancel`; `watchmissions` runs startup reconciliation after `replay()`, polls every `3 s` only while active > 0 with a 3-miss threshold, and respects sticky terminal states; `confirmanswer` pre-validates batches atomically under `h.mu` before emitting `AnswerConfirmed` + `AnswerBatchConfirmed` so `deliveranswer` wakes each distinct `AgentRef` once and emits per-question `AnswerDelivered`.
-
-- [x] 1. End-to-end custom workflow vertical slice (`contracts` JSON schemas for `workflow`/`profiles`/`skills` + `Q3 A` split `spec_id` validation & prefix extraction + `specflow` loader, guards, `SpecChangedData` `WorkflowID`/`Terminal`, safe `obsidianbackup`, `api.PlanItem.Terminal`, `GET /v1/workflows`, `app.go` & `ink spec`/`plan`) — D1, Q1 A, Q3 A · proved by `go test ./contracts/... ./internal/specflow/... ./internal/inbox/domain/ ./internal/app/ -run '^Test(Contracts_|Workflow|MoveSpec|ObsidianBackup|DeriveSpecID|App_CustomWorkflow)' -count=1 && uv run --project worker pytest worker/tests -k test_contracts`
-- [x] 2. Runtime-neutral `AgentRuntime` seam, allowlisted CLI profiles (`agy` default with `--prompt-interactive=<prompt>`), operator skill/doc catalog (<=16, symlink-contained, warnings) & `RexRuntime` v1 (`rex api call`) — D2, D3, D5, Q1 A, Q2 A · proved by `go test ./internal/agents/domain/ -run '^Test(Missions|Profiles|Skills|RexRuntime)' -count=1`
-- [x] 3. Mission dispatch/preview/Focus/Stop HTTP slice, `LocalLaunchGuard` (TCP refusal on `--http-allow-any` & non-loopback peers) & `config`/`inkd` launch flags (`fs.Visit`) — D2, D3, D4, D5, Q2 A · proved by `go test ./internal/agents/dispatchmission/ ./internal/platform/config/ ./internal/platform/httpapi/ ./cmd/inkd/ -run '^Test(DispatchMission|Resolve|Config|LocalLaunchGuard|Main_LaunchFlags)' -count=1`
-- [x] 4. Active-only `watchmissions` worker (0 idle polls, post-`replay()` reconcile, sticky terminals), DuckDB `missions` table & `app.go` mission wiring — D2, D4, Q2 A · proved by `go test ./internal/agents/watchmissions/ ./internal/platform/duckindex/ ./internal/app/ -run '^Test(WatchMissions|DuckIndex_Missions|App_Mission)' -count=1`
-- [x] 5. Batched Clarify rounds (`question.round_id`, `answer`/`event` schemas, atomic `POST /v1/questions/confirm-batch` with strict 400/404/409 precedence, `app.go:232` `AnswerBatchConfirmed` wiring, single per-`AgentRef` wake-up skipping non-`rex` + per-question `AnswerDelivered`) — D6, Q4 A · proved by `go test ./contracts/... ./internal/inbox/... ./internal/agents/deliveranswer/ ./internal/app/ -run '^Test(Contracts_|ConfirmBatch|DeliverAnswer_Round|App_Round)' -count=1 && uv run --project worker pytest worker/tests -k test_contracts`
-- [x] 6. `ink` CLI client & subcommands (`mission`, `ask --round-id`, `project add --specs-dir`, safe trailing `--json` fix across subcommands, `SKILL.md`, `arch_test.go` isolation) — D1–D6 · proved by `go test ./internal/platform/client/ ./cmd/ink/ ./internal/arch/ -run '^Test(CLI_Mission|CLI_JSONInterspersed|Arch_)' -count=1`
-- [x] 7. Browser UI: dynamic Quest Board workflows, `All projects` grouped bands, dynamic `#s-move-status`, backwards-compatible Village stage binding & 200 ms SSE `refreshAll()` coalescing — D1, D4 · proved by `go test ./internal/web/ -run '^TestWeb' -count=1`
-- [x] 8. Browser UI: live Village mission agent avatars & Garrison profile/skill preview (preamble in both Launch and Copy fallback), live Launch (`idempotency_key` reset on edit/failure) & Focus/Stop controls — D2, D3, D4, D5 · proved by `go test ./internal/web/ -run '^TestWeb' -count=1`
-- [x] 9. Browser UI: `#question-dialog` multi-question round navigation (`Next`/`Prev`), `sessionStorage` staged drafts, dirty backdrop/`Escape` guard & Round Summary single-click batch submit — D6, Q4 A · proved by `go test ./internal/web/ -run '^TestWeb' -count=1`
-- [x] 10. End-to-end integration tests (`e2e/ink4_orchestration_test.go` with fake `rex api call`), `justfile` live macOS Rex rehearsal/smoke recipes & `docs/specs/README.md` sync — D1–D6 · proved by `go test ./e2e/ -tags e2e -run '^TestE2E_' -count=1`
-- [x] fix: G10 — fix `RexRuntime.Inspect` (`internal/agents/domain/rex_runtime.go:220`) to pass short method name `"process"` to `block.method` (or invoke `com.superlogical.terminal.process` directly), exclude `method_not_found` from `isRexNotFound` (`:571`), add regression unit test asserting exact `"process"` payload & non-missing `method_not_found`, and extend `just smoke-rex-rehearsal` to verify natural `last_exit: 0` → `finished` against real Rex Server (`1.0.1`)
-
-**Verification (`aeedaee`):** `just gate` PASS (`go test ./...` 34 pkg ok, 43 pytest, `golangci-lint` `./...` + `./e2e/...` 0 issues, `ruff`, `mypy`, `provenance: clean`), `just race` PASS (0 races), `just contracts` PASS (Go + 42 Python), `just e2e` PASS (3/3), `just smoke-rex-rehearsal` PASS (`finished`, `exit_code: 0`), `just smoke-rex-agy` PASS (owner-approved live `agy`).
+## Shipped
+- `02bc686` feat(ink4): generalized workflows, runtime-neutral Rex mission dispatch and batched rounds
+- `24f08f5` refactor(reliability): adopt Go config validation, structured logging, healthz probes and managed lifecycle
+- `407bc08` refactor(agents): extract pure mission decider, add trace/budget seams and durable workflow RFC
+- `aeedaee` fix(agents): use short process method for Rex block.method and tighten isRexNotFound
+- Local workspace on `main` (not pushed to remote; owner pushes when ready) · `just gate`, `just race`, `just contracts`, `just e2e`, live Chromium (`G8`–`G9`), and live macOS Rex Server `1.0.1` + `agy` (`G10`) all GREEN on `aeedaee`.
 
 | Behaviour | Where | Command | Result |
 |---|---|---|---|
@@ -49,6 +40,24 @@ Extend AgentInk (`docs/plans/dogfooding-hub.md` #2, amending `ADR 0012`) into a 
 | G8. Live browser panel (`inkd --render off --webdav-listen off --obsidian-backup off --rex-bin <fake-rex> --enable-agent-launch`) serving one `spec-flow` project + one custom 4-stage `bug-ops` project + one active fake-Rex mission renders dynamic 4-column Quest Board (and grouped bands under `All projects`), dynamic `#s-move-status` options & guard error banner, custom-stage Village building metrics, and live mission agent avatars updating via SSE with 0 console/page errors | Live browser (`agent-browser` on `http://127.0.0.1:8090`, temp `inkd` + fake Rex) | Scripted `agent-browser` + `ink` run verifying dynamic columns, guard error banner, Village stage metrics & live SSE avatar, saving redacted transcript to `.data/qa/INK-4/g8-browser-board-village.txt` | ✅ `407bc08`: 2 grouped bands (`spec-flow`+`bug-ops`), 4 dynamic columns, dynamic `#s-move-status` (`done` on `verified`), 409 critical guard banner, Village metrics + live SSE `is-running` avatar (`agy:RESEARCH-1`), `/healthz/live` & `/ready` ok, 0 console/page errors (`.data/qa/INK-4/g8-browser-board-village.txt`) |
 | G9. Live browser panel verifies Garrison pre-launch skill/doc preview (with missing-path warning), read-first pointer preamble in BOTH live Launch (`--enable-agent-launch` ON) AND Copy Command / Copy Brief fallback (re-checked with `--enable-agent-launch` OFF), mission Focus/Stop controls, and `#question-dialog` `Next`/`Prev` across a 3-question `round_id` round with draft persistence, dirty backdrop guard, Round Summary, critical stamp enforcement, and single-click batch submit | Live browser (`agent-browser` on `http://127.0.0.1:8090`, temp `inkd` + fake Rex) | Scripted `agent-browser` + `ink` run (launch ON + launch OFF checks), saving redacted transcript to `.data/qa/INK-4/g9-browser-garrison-rounds.txt` | ✅ `407bc08`: Garrison ON+OFF preview (`CLAUDE.md` + `docs/MISSING-QA-DOC.md` warn), preamble in Launch + Copy Cmd/Brief, Focus/Stop (`session.focus_block`+`block.close`), 3-Q round `Next`/`Prev`, `sessionStorage` draft restore, dirty `closedby=closerequest` warning, Round Summary critical stamp guard + atomic batch (`open=0`, 1 grouped Rex wake-up, 0 leaked words), 0 console/page errors (`.data/qa/INK-4/g9-browser-garrison-rounds.txt`) |
 | G10. Real macOS Rex Server smoke: free rehearsal (`just smoke-rex-rehearsal` with harmless probe verifying live `rex api call`, `last_exit`, `Focus`, `block.close`) followed by owner-approved real `agy` launch (`just smoke-rex-agy`) | Local macOS with real Rex & `agy` — **owner-started** (free rehearsal first; live `agy` spends model quota) | `just smoke-rex-rehearsal` (free), then `just smoke-rex-agy` (owner-approved), transcript saved to `.data/qa/INK-4/g10-live-rex.txt` | ✅ `aeedaee`: free `just smoke-rex-rehearsal` PASS (`01M9XT25861CRKGCBTY44451EG` launch/focus/stop + natural-exit `01M9XT25JT84BEHPZ5F948WCHD` → `status: "finished", exit_code: 0` + clean `block.close`); owner-approved `just smoke-rex-agy` PASS (`01M9XT33NCN4KPRH8SBK0QE0W8`, `profile: agy`, `model: gemini-3-pro`, `effort: high`, stayed `running` past 3s `watchmissions` poll, clean `focus` & `stop`, `rex block ls` → `No blocks.`, `.data/qa/INK-4/g10-live-rex.txt`) |
+
+## Decisions
+- D1 Custom workflows & transition rules → declarative `.agentink/workflow.json` with enforced guards, no browser editor · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D2 Live Rex launch trust boundary → opt-in `--enable-agent-launch` + loopback-only `LocalLaunchGuard`, clipboard fallback preserved · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D3 Agent launcher profiles → operator-allowlisted `profiles.json` with `agy` built-in default · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D4 Mission lifecycle & visibility → tracked `Mission*` events + safe Focus/Stop + live Village avatars · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D5 Skill & doc injection → operator `skills.json` rule catalog + read-first pointer preamble + Garrison preview · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D6 Clarify round UX & delivery → multi-question `Next`/`Prev`, Round Summary & atomic single-per-`AgentRef` wake-up · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D7 Config format → strict JSON validated by shared `contracts/*.schema.json` (zero new Go deps) · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D8 Rex v1 transport → `rex api call` behind runtime-neutral `AgentRuntime` + active-only 3 s polling · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D9 Custom `spec_id` format → split relaxed explicit `spec_id` validation from widened `<prefix>-<number>` filename/queue extraction · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D10 Partial batch conflict → atomic all-or-nothing pre-validation under `h.mu` before emitting `AnswerConfirmed` · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+
+## Open
+- Python LightOCR worker, PDF recognition loop, and Supernote/Boox reader sync → `docs/plans/dogfooding-hub.md` #3 (`INK-5`)
+- Durable event-sourced workflow outbox & native Go `APIRuntime` with MCP tools, `RunBudget`/guardrails & `RunTrace` → `docs/plans/dogfooding-hub.md` #4 (`INK-7`)
+
+Working notes: `git show 0e1af42:docs/specs/INK-4-generalized-workflow-api-garrison-dispatch-and-rex-launcher.md` · vault `Tickets/INK-4-generalized-workflow-api-garrison-dispatch-and-rex-launcher/`
 
 ## Log
 - 2026-12-15 17:35 — spec opened on `main`
@@ -70,3 +79,4 @@ Extend AgentInk (`docs/plans/dogfooding-hub.md` #2, amending `ADR 0012`) into a 
 - 2026-12-15 22:32 — developer done: aeedaee fix(agents): use short process method for Rex block.method and tighten isRexNotFound
 - 2026-12-15 22:33 — level medium — owner: high is too much
 - 2026-12-15 22:36 — qa done: gate green
+- 2026-12-15 22:38 — closed
