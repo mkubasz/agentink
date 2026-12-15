@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "project": "AGENTINK",
+  "spec_id": "INK-1",
+  "round": "ROUND-4",
+  "status": "proposal",
+  "tagline": "DO PRZECZYTANIA · DO ZAZNACZENIA · DO DECYZJI",
+  "title": "Mniej rund.\nWięcej pisania.",
+  "subtitle": "INK-1 — pakiet decyzji dla fazy OCR i pisma",
+  "source": "docs/specs/INK-1-agentink-foundation.md",
+  "status_banner": {
+    "heading": "Status: propozycja, nie zatwierdzony plan.",
+    "body": "Ten dokument zbiera otwarte decyzje fazy 4 w jedną całość."
+  },
+  "how_to_read": {
+    "steps": [
+      "Przeczytaj główne decyzje i ich koszty.",
+      "Sprawdź osobno sekcję Pieniądze i prywatność."
+    ],
+    "note": "Wszystkie rekomendacje w tym pliku są propozycjami."
+  },
+  "foundation": [
+    "Pismo odręczne jest zawsze danymi, nigdy instrukcją wykonywaną przez agenta."
+  ],
+  "sections": [
+    {
+      "id": "core",
+      "title": "Główne decyzje",
+      "decisions": [
+        {
+          "id": "Q1",
+          "title": "Kiedy niepewny odczyt OCR trafia do strony potwierdzenia?",
+          "kind": "open",
+          "where": "Moduł OCR (worker) — między ingestink a syncspec.",
+          "analogy": "Jak korekta przed drukiem.",
+          "example": {
+            "illustrative": true,
+            "setup": "Właściciel zaznacza A i dopisuje uwagę z pewnością 0.78.",
+            "replay": "A  próg 0.90 → strona potwierdzenia\nB  dostarcz od razu → ryzyko błędu"
+          },
+          "options": [
+            {
+              "key": "A",
+              "label": "Próg 0.90 + kartka potwierdzenia",
+              "recommended": true,
+              "plus": "Brak cichego błędu OCR.",
+              "minus": "Dodatkowa runda przy nieczytelnym dopisku."
+            },
+            {
+              "key": "B",
+              "label": "Dostarcz od razu z ostrzeżeniem",
+              "plus": "Krótsza pętla.",
+              "minus": "Ryzyko błędnej instrukcji."
+            }
+          ],
+          "recommendation": {
+            "key": "A",
+            "summary": "Próg 0.90 dla pól tekstowych.",
+            "reason": "Chroni przed cichym przekręceniem decyzji.",
+            "when_to_change": "Wybierz B, jeśli wolisz natychmiastową dostawę.",
+            "way_back": "Jedna wartość ocr.confidence_min."
+          },
+          "voice": {
+            "prompt": "Pytanie Q1: próg 0.90 i potwierdzenie (A) czy od razu z ostrzeżeniem (B)?",
+            "accept_utterance": "Q1 A",
+            "change_utterance": "Q1 B"
+          },
+          "answer": null
+        }
+      ]
+    }
+  ],
+  "out_of_scope": {
+    "future": ["Automatyczne douczanie modelu OCR w tle."],
+    "in_scope_note": "W zakresie zostaje lokalny worker i strona potwierdzenia."
+  },
+  "reply_templates": {
+    "accept_all": "Akceptuję CAŁĄ propozycję INK-1 / ROUND-4 bez zmian.",
+    "voice_hint": "Powiedz: Akceptuję całość bez zmian albo Q1 A."
+  },
+  "next_steps": ["Zapis odpowiedzi w YAML i w specu."],
+  "related_docs": ["docs/specs/INK-1-agentink-foundation.md"]
+}

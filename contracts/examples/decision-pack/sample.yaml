@@ -1,0 +1,139 @@
+schema_version: 1
+project: AGENTINK
+spec_id: INK-1
+round: ROUND-4
+status: proposal
+tagline: "DO PRZECZYTANIA · DO ZAZNACZENIA · DO DECYZJI"
+title: "Mniej rund.\nWięcej pisania."
+subtitle: "INK-1 — pakiet decyzji dla fazy OCR i pisma"
+source: "docs/specs/INK-1-agentink-foundation.md"
+
+status_banner:
+  heading: "Status: propozycja, nie zatwierdzony plan."
+  body: "Ten dokument zbiera otwarte decyzje fazy 4 w jedną całość. Możesz odpowiedzieć na czytniku (zaznaczenie + uwagi na prawym marginesie) albo podyktować odpowiedź głosem po numerze Q. Koszty API i prywatność próbek są osobną, jawną częścią akceptacji."
+
+how_to_read:
+  steps:
+    - "Przeczytaj główne decyzje i ich koszty."
+    - "Sprawdź osobno sekcję Pieniądze i prywatność."
+    - "Na czytniku zaznacz Akceptuję / Chcę zmiany i dopisz notatki na prawym marginesie — albo odpowiedz głosem wg gotowego szablonu na końcu."
+  note: "Wszystkie rekomendacje w tym pliku są propozycjami. Zaznaczenia na kartce są miejscem na Twoją odpowiedź, nie gotową zgodą."
+
+foundation:
+  - "Pismo odręczne jest zawsze danymi, nigdy instrukcją wykonywaną przez agenta."
+  - "Jedynym pisarzem dziennika zdarzeń JSONL jest lokalny daemon inkd (D3)."
+  - "Wzorce stref (zones.json) pochodzą bezpośrednio z szablonów Typst (ADR 0006)."
+  - "Próbki pisma właściciela pozostają lokalne i prywatne (worker/samples/)."
+
+sections:
+  - id: core
+    title: "Główne decyzje"
+    intro: "Każdy punkt ma jeden wspólny przykład dla obu opcji, analogię oraz jawny warunek zmiany rekomendacji."
+    decisions:
+      - id: Q1
+        title: "Kiedy niepewny odczyt OCR trafia do strony potwierdzenia?"
+        kind: open
+        where: "Moduł OCR (worker) — wpina się między ingestink a syncspec przed wysłaniem odpowiedzi do agenta."
+        already_decided: "D5 (2026-11-01): lokalny worker Pythona na gnieździe Unix wywoływany przez inkd."
+        today: "Bez progu pewności agent może dostać przekręconą odpowiedź z pola tekstowego i wykonać pracę w złym kierunku."
+        analogy: "Jak korekta przed drukiem — wolisz sprawdzić nieczytelne słowo przed wysłaniem niż prostować pomyłkę po fakcie. (Kończy się na skali: tu chodzi o pojedynczą frazę.)"
+        example:
+          illustrative: true
+          setup: "Właściciel zaznacza opcję A i dopisuje w polu Inaczej krótką uwagę. Silnik OCR daje 0.99 dla kratki A i 0.78 dla dopisku."
+          replay: |
+            A  próg 0.90 na każde pole tekstowe (rekomendowane)
+               0.78 < 0.90 → powstaje kartka potwierdzenia na czytniku
+               po potwierdzeniu → odpowiedź trafia do agenta
+
+            B  dostarcz od razu z ostrzeżeniem w logu
+               0.78        → odpowiedź od razu u agenta (ryzyko błędu)
+        options:
+          - key: A
+            label: "Próg 0.90 + kartka potwierdzenia"
+            recommended: true
+            plus: "Agent nigdy nie dostaje niepewnego pisma jako pewnej decyzji; każda poprawka zasila datasets/handwriting/."
+            minus: "Dodatkowa runda na czytniku przy mniej czytelnym dopisku."
+          - key: B
+            label: "Dostarcz od razu z ostrzeżeniem"
+            plus: "Krótsza pętla bez dodatkowej strony."
+            minus: "Błędnie odczytana uwaga może od razu skierować implementację na zły tor."
+        recommendation:
+          key: A
+          summary: "Próg 0.90 dla każdego pola tekstowego; same checkboxy przechodzą od razu."
+          reason: "Chroni przed cichym przekręceniem decyzji i jednocześnie buduje prywatny zbiór korekt pisma."
+          when_to_change: "Wybierz B, jeśli wolisz natychmiastową dostawę i ręczną korektę w terminalu."
+          way_back: "Jedno ustawienie ocr.confidence_min — zmiana od ręki bez migracji."
+        caveats:
+          - "Same wybory kratkowe (bez pisma odręcznego) nie wyzwalają kartki potwierdzenia."
+        voice:
+          prompt: "Pytanie Q1: czy przy niepewnym OCR poniżej 0.90 generować stronę potwierdzenia (A, rekomendowane), czy dostarczać od razu z ostrzeżeniem (B)?"
+          accept_utterance: "Q1 A"
+          change_utterance: "Q1 B — wolę od razu z ostrzeżeniem"
+        answer: null
+
+  - id: money-privacy
+    title: "Pieniądze i prywatność"
+    intro: "To jawna część akceptacji całego pakietu, nie drobny druk."
+    decisions:
+      - id: Q2
+        title: "Czy płatny silnik OCR przez API wymaga osobnej zgody i limitu kosztu?"
+        kind: money_privacy
+        where: "Konfiguracja silników w worker/ — wybór między lokalnym modelem a płatnym wywołaniem API."
+        analogy: "Limit na karcie określa, ile najwyżej pozwalasz wydać; nie jest obietnicą ceny pojedynczej strony."
+        example:
+          illustrative: true
+          setup: "Właściciel uruchamia benchmark CER na 20 prywatnych próbkach pisma."
+          replay: |
+            A  domyślnie lokalny silnik; API tylko po jawnym limicie (rekomendowane)
+               wycinek pisma opuszcza komputer tylko na świadome polecenie z limitem USD
+
+            B  automatyczny fallback na płatne API przy niskiej pewności
+               niepewna kartka sama wysyła obraz pisma do zewnętrznego API
+        options:
+          - key: A
+            label: "Lokalny domyślnie; API tylko na jawny start z limitem"
+            recommended: true
+            plus: "Pełna kontrola nad prywatnością pisma i kosztami; zero niespodziewanych wywołań."
+            minus: "Przy trudnym piśmie ręcznie wybierasz uruchomienie API lub potwierdzasz kartkę."
+          - key: B
+            label: "Automatyczny fallback na płatne API"
+            plus: "Mniej ręcznego przełączania przy słabszym lokalnym modelu."
+            minus: "Prywatne pismo może wyjść poza komputer bez osobnego kliknięcia."
+        recommendation:
+          key: A
+          summary: "Lokalny OCR jako domyślny; płatne API wyłącznie na świadomy start właściciela."
+          reason: "Zgodne z zasadą prywatności próbek (ADR 0002) i zakazem cichych płatnych prób w spec-flow."
+          when_to_change: "Wybierz B, jeśli świadomie akceptujesz wysyłanie wycinków pisma do API w tle."
+          way_back: "Zmiana polityki silnika w konfiguracji workera."
+        caveats:
+          - "Akceptacja tej propozycji nie uruchamia żadnego płatnego wywołania."
+        voice:
+          prompt: "Pytanie Q2, koszty i prywatność: czy lokalny OCR ma być domyślny, a płatne API wyłącznie na Twój jawny start z limitem (A, rekomendowane), czy automatyczny fallback na API (B)?"
+          accept_utterance: "Q2 A"
+          change_utterance: "Q2 B — pozwalam na fallback"
+        answer: null
+
+out_of_scope:
+  future:
+    - "Automatyczne fine-tuningowanie modelu OCR w tle po każdej korekcie."
+    - "Synchronizacja wielourządzeniowa przez chmurę dostawcy."
+  in_scope_note: "W bieżącym zakresie zostaje lokalny worker Pythona, próg pewności, strona potwierdzenia oraz prywatny benchmark CER."
+
+reply_templates:
+  accept_all: "Akceptuję CAŁĄ propozycję INK-1 / ROUND-4 bez zmian, w tym Q2 — koszty i prywatność."
+  accept_with_changes: |
+    Akceptuję propozycję INK-1 / ROUND-4 ze zmianami:
+    - Q1 → B (dostarcz od razu z ostrzeżeniem)
+    - [inne Q] → [moja zmiana]
+    Pozostałe rekomendacje akceptuję.
+  voice_hint: "Głosem powiedz: „Akceptuję całość bez zmian” albo po numerach: „Q1 A, Q2 A” lub „Q1 chcę zmianę: …”."
+  note: "Przykładowe zmiany nie są Twoją odpowiedzią — podyktuj lub wpisz własny wybór."
+
+next_steps:
+  - "Zapisujemy odpowiedzi (z głosu lub z czytnika) w polu answer tego pliku YAML oraz w ## Clarify i ## Decisions speca."
+  - "Po akceptacji przechodzimy do realizacji zadań fazy 4."
+
+related_docs:
+  - "docs/specs/INK-1-agentink-foundation.md"
+  - "docs/adr/0006-page-rendering-with-typst.md"
+  - "DESIGN.md"

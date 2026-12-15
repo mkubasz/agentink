@@ -16,16 +16,17 @@ import (
 
 // Names of the contracts, each backed by <name>.schema.json.
 const (
-	Event    = "event"
-	Question = "question"
-	Page     = "page"
-	Zones    = "zones"
-	OCR      = "ocr"
-	Answer   = "answer"
+	Event        = "event"
+	Question     = "question"
+	Page         = "page"
+	Zones        = "zones"
+	OCR          = "ocr"
+	Answer       = "answer"
+	DecisionPack = "decision-pack"
 )
 
 // Names lists every contract in a fixed order.
-var Names = []string{Event, Question, Page, Zones, OCR, Answer}
+var Names = []string{Event, Question, Page, Zones, OCR, Answer, DecisionPack}
 
 // ErrInvalid wraps every validation failure.
 var ErrInvalid = errors.New("contracts: document does not match the schema")

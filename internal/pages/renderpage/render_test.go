@@ -143,6 +143,24 @@ func TestQR_PayloadIsAlphanumeric(t *testing.T) {
 	}
 }
 
+func TestRenderDecisionPack_YAML(t *testing.T) {
+	t.Parallel()
+
+	tp := typst(t)
+	packPath := filepath.Join("..", "..", "..", "contracts", "examples", "decision-pack", "sample.yaml")
+	packYAML := mustRead(t, packPath)
+
+	pdfOut := filepath.Join(t.TempDir(), "pack.pdf")
+	if err := tp.CompilePack(context.Background(), packYAML, 210, 297, pdfOut); err != nil {
+		t.Fatalf("CompilePack: %v", err)
+	}
+
+	info, err := os.Stat(pdfOut)
+	if err != nil || info.Size() == 0 {
+		t.Fatalf("pack.pdf missing or empty: %v", err)
+	}
+}
+
 func TestDevices_SizesAndLookup(t *testing.T) {
 	t.Parallel()
 

@@ -50,13 +50,15 @@ linux-musl binary (release 2026-07-17; 0.15.0 is from 2026-06-15):
 - **Golden tests.** Each page type has a golden `zones.json` and a golden PDF
   rasterized to PNG at a fixed DPI, compared with a tolerance; the test is
   skipped with a clear message when `typst` is absent, and CI installs it.
-- **Fonts (Phase 2, 2026-11-02).** Caveat (SIL OFL 1.1, variable weight
-  400–700) is the handwriting-style face: checked with fontTools, it carries
-  every Polish letter (ą ć ę ł ń ó ś ź ż and capitals). It is embedded in the
-  Go binary from `internal/pages/domain/fonts/`, written to the data directory at
-  start and passed with `--font-path`; `--ignore-system-fonts` keeps renders
-  identical across machines. Identifiers use Typst's embedded DejaVu Sans
-  Mono. Stroke synthesis is v2.
+- **Fonts (Phase 2, 2026-11-02; updated 2026-12-15 for `DESIGN.md`).**
+  Vollkorn (headings and option keys) and Nunito (body, descriptions and
+  labels) from the shared "Leśny zielnik" theme (`DESIGN.md`), alongside Caveat
+  (optional handwriting-style accent), all SIL OFL 1.1 variable TTFs with the
+  full Polish alphabet (ą ć ę ł ń ó ś ź ż and capitals). They are embedded in
+  the Go binary from `internal/pages/domain/fonts/`, written to the data
+  directory at start and passed with `--font-path`; `--ignore-system-fonts`
+  keeps renders identical across machines. Identifiers and QR payload use
+  Typst's embedded DejaVu Sans Mono. Stroke synthesis is v2.
 - **QR code.** Drawn by the template from a module matrix that `inkd`
   computes with `github.com/skip2/go-qrcode` (MIT) and passes in
   `sys.inputs`; no Typst package download, no image file, so a render is

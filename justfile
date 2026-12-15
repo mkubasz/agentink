@@ -58,6 +58,30 @@ contracts:
     {{go}} test ./contracts/... -count=1
     {{uv}} run --project worker pytest -q worker/tests/test_contracts.py
 
+# Render a YAML decision pack to an e-ink PDF booklet (device: a4 | boox-tab-x-c | supernote-manta).
+decision-pack yaml out="" device="a4":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    yaml="{{yaml}}"
+    yaml="${yaml#./}"
+    out="{{out}}"
+    if [ -z "$out" ]; then out="${yaml%.yaml}.pdf"; out="${out%.yml}.pdf"; fi
+    case "{{device}}" in
+      a4) w=210; h=297 ;;
+      boox-tab-x-c) w=203.2; h=270.93 ;;
+      supernote-manta) w=162.56; h=216.75 ;;
+      *) echo "unknown device: {{device}} (use a4, boox-tab-x-c, supernote-manta)" >&2; exit 1 ;;
+    esac
+    typst compile \
+      --root . \
+      --font-path internal/pages/domain/fonts \
+      --ignore-system-fonts \
+      --input "pack_path=/$yaml" \
+      --input "page_w=$w" \
+      --input "page_h=$h" \
+      internal/pages/domain/templates/decision-pack.typ "$out"
+    echo "rendered $out ({{device}}, ${w}x${h} mm)"
+
 # Remove build output.
 clean:
     rm -rf bin cover.out

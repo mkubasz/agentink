@@ -128,6 +128,25 @@ func (t *Typst) Compile(ctx context.Context, kind string, in Inputs, out string,
 	return t.run(ctx, args, nil)
 }
 
+// CompilePack renders a YAML decision pack (contracts/decision-pack.schema.json)
+// into a multi-page PDF or PNG sequence using the embedded decision-pack template.
+func (t *Typst) CompilePack(ctx context.Context, packYAML []byte, wMM, hMM float64, out string, extra ...string) error {
+	if !templates.Has("decision-pack") {
+		return fmt.Errorf("%w: no template for decision-pack", ErrTypst)
+	}
+
+	args := append([]string{"compile"}, t.common()...)
+	args = append(args,
+		"--input", "pack="+string(packYAML),
+		"--input", fmt.Sprintf("page_w=%.2f", wMM),
+		"--input", fmt.Sprintf("page_h=%.2f", hMM),
+	)
+	args = append(args, extra...)
+	args = append(args, filepath.Join(t.templateDir, "decision-pack.typ"), out)
+
+	return t.run(ctx, args, nil)
+}
+
 // Zones evaluates the template's metadata: every zone the page declares.
 func (t *Typst) Zones(ctx context.Context, kind string, in Inputs) ([]json.RawMessage, error) {
 	if !templates.Has(kind) {

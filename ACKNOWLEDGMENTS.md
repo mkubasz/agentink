@@ -19,8 +19,16 @@ Third-party software, with licences:
 - `github.com/oklog/ulid/v2` — ULIDs for events, questions and pages — Apache-2.0.
 - `github.com/santhosh-tekuri/jsonschema/v6` — JSON Schema 2020-12 validation in Go — Apache-2.0.
 - `jsonschema` (Python) — the same validation in the worker — MIT.
+- Vollkorn, by Friedrich Althausen and The Vollkorn Project Authors
+  (`internal/pages/domain/fonts/`) — heading and key serif face ("Leśny
+  zielnik" theme, `DESIGN.md`) — SIL Open Font License 1.1
+  (`internal/pages/domain/fonts/OFL-Vollkorn.txt`).
+- Nunito, by Vernon Adams and The Nunito Project Authors
+  (`internal/pages/domain/fonts/`) — body and label sans face ("Leśny zielnik"
+  theme, `DESIGN.md`) — SIL Open Font License 1.1
+  (`internal/pages/domain/fonts/OFL-Nunito.txt`).
 - Caveat, by Pablo Impallari and the Caveat Project Authors
-  (`internal/pages/domain/fonts/`) — the handwriting-style face of every page —
+  (`internal/pages/domain/fonts/`) — optional handwriting-style accent face —
   SIL Open Font License 1.1 (`internal/pages/domain/fonts/OFL-Caveat.txt`).
 - `github.com/skip2/go-qrcode` — the QR module matrix on every page — MIT.
 - `golang.org/x/net/webdav` — the readers' WebDAV share — BSD-3-Clause.

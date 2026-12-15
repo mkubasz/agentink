@@ -58,8 +58,8 @@
       "option": "A",
       "page": 1,
       "w": 8,
-      "x": 14.5,
-      "y": 66.19,
+      "x": 17,
+      "y": 67.96,
       "zone": "choice-A"
     },
     {
@@ -69,28 +69,28 @@
       "option": "B",
       "page": 1,
       "w": 8,
-      "x": 14.5,
-      "y": 82.2,
+      "x": 17,
+      "y": 86.54,
       "zone": "choice-B"
     },
     {
       "field": "otherwise",
-      "h": 28,
+      "h": 30,
       "kind": "field",
       "page": 1,
       "w": 134.56,
       "x": 14,
-      "y": 109.08,
+      "y": 106.12,
       "zone": "otherwise"
     },
     {
       "field": "sketch",
-      "h": 46.75,
+      "h": 31.55,
       "kind": "field",
       "page": 1,
       "w": 134.56,
-      "x": 14,
-      "y": 155.46,
+      "x": 0,
+      "y": 0,
       "zone": "sketch"
     }
   ]

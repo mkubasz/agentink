@@ -2,7 +2,8 @@
 
 - **Read first:** `docs/specs/README.md` (the project hook), `docs/adr/0001`
   (contexts, events, slices and the import rule), `docs/adr/0003`
-  (provenance), the open spec under `docs/specs/`.
+  (provenance), `DESIGN.md` (the "Leśny zielnik" visual theme and e-ink/OCR rules),
+  the open spec under `docs/specs/`.
 - **Provenance (ADR 0003):** never open a dark-factory or AI Workflow Engine
   source file while writing code here; take concepts from
   `docs/architecture/inventory.md` and formats from the spec flow
