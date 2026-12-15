@@ -4,7 +4,7 @@
   "title": "Answer",
   "description": "The hub's view of an answer to one page: recognized, awaiting confirmation, confirmed (then `words` is the owner's text) or rejected (stale page). The `data` of AnswerRecognized, ConfirmationRequested, AnswerConfirmed and AnswerRejected.",
   "type": "object",
-  "required": ["page_id", "rev", "question_id", "question_rev", "status", "source", "fields"],
+  "required": ["question_id", "question_rev", "status", "source", "fields"],
   "additionalProperties": false,
   "properties": {
     "page_id": { "$ref": "#/$defs/ulid" },
@@ -14,8 +14,10 @@
     "status": { "enum": ["recognized", "needs_confirmation", "confirmed", "rejected"] },
     "reason": { "type": "string", "maxLength": 300, "description": "Why it needs confirmation or was rejected." },
     "source": {
-      "type": "object", "required": ["device", "artifact", "sha256"], "additionalProperties": false,
+      "type": "object", "additionalProperties": false,
       "properties": {
+        "kind": { "enum": ["eink", "browser"] },
+        "actor": { "type": "string", "minLength": 1, "maxLength": 64 },
         "device": { "type": "string", "minLength": 1 },
         "artifact": { "type": "string", "minLength": 1, "description": "Path of the uploaded file, relative to the page directory." },
         "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
@@ -40,7 +42,34 @@
     "confirmed_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" }
   },
   "allOf": [
-    { "if": { "properties": { "status": { "const": "confirmed" } } }, "then": { "required": ["words", "confirmed_at"] } }
+    { "if": { "properties": { "status": { "const": "confirmed" } } }, "then": { "required": ["words", "confirmed_at"] } },
+    {
+      "if": {
+        "properties": {
+          "source": {
+            "type": "object",
+            "required": ["kind"],
+            "properties": { "kind": { "const": "browser" } }
+          }
+        },
+        "required": ["source"]
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "required": ["kind"]
+          }
+        }
+      },
+      "else": {
+        "required": ["page_id", "rev"],
+        "properties": {
+          "source": {
+            "required": ["device", "artifact", "sha256"]
+          }
+        }
+      }
+    }
   ],
   "$defs": { "ulid": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" } }
 }

@@ -110,3 +110,54 @@ func TestQuestions_ConfirmedForUnknownQuestionIsAnError(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 }
+
+func TestQuestions_PreservesQuestionRevContextAndDerivedSpecID(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	rawQ := json.RawMessage(`{"kind":"decision","title":"Bind port?","body":"Pick default port","spec":{"path":"docs/specs/INK-3-browser-hub.md","anchor":"Q4"},"area":"security","tags":["browser","loopback"],"options":[{"key":"A","label":"8090"},{"key":"B","label":"8081"}]}`)
+
+	data, err := json.Marshal(domain.Asked{Question: rawQ, ContentHash: "h1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env := eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventAsked, At: at, Project: testProject, Subject: "question/" + qID, Rev: 2, Data: data}
+
+	qs := domain.NewQuestions()
+	if err := qs.Apply(env); err != nil {
+		t.Fatal(err)
+	}
+
+	q, ok := qs.Get(qID)
+	if !ok {
+		t.Fatal("question missing")
+	}
+
+	if q.Rev != 2 || q.SpecID != "INK-3" || q.Area != "security" || len(q.Tags) != 2 || len(q.Question) == 0 {
+		t.Fatalf("question missing rich fields: %+v", q)
+	}
+}
+
+func TestInbox_OpenCountsOnlyPreConfirmedQuestions(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	in := domain.NewInbox()
+
+	if err := in.Apply(asked(t, at)); err != nil {
+		t.Fatal(err)
+	}
+
+	if in.Open() != 1 {
+		t.Fatalf("open before confirm = %d, want 1", in.Open())
+	}
+
+	if err := in.Apply(confirmedExample(t, at.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+
+	if in.Open() != 0 {
+		t.Fatalf("open after confirm = %d, want 0", in.Open())
+	}
+}

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/inbox/domain"
@@ -17,24 +20,57 @@ const exitPending = 4
 // errPending carries the pending status up to exit().
 var errPending = errors.New("no answer yet")
 
-// answer prints where a question stands and, once confirmed, the owner's
-// words. It never waits (brief §6.1).
+// answer prints where a question stands and, once confirmed, the owner's words.
+// With --wait <duration>, it streams GET /v1/events until confirmed or timeout.
 func (c *cli) answer(args []string) error {
-	if len(args) != 1 {
+	fs := flag.NewFlagSet("ink answer", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	wait := fs.Duration("wait", 0, "wait up to this long for a confirmed answer")
+
+	positional, err := parseInterspersed(fs, args)
+	if err != nil || len(positional) != 1 {
 		return usageError{"answer takes one argument: the question id"}
 	}
 
-	ctx, cancel := c.ctx()
-	defer cancel()
+	if *wait < 0 {
+		return usageError{"--wait must be a positive duration"}
+	}
 
-	q, err := c.client.Question(ctx, args[0])
+	id := positional[0]
+
+	var q api.Question
+
+	if *wait > 0 {
+		waitCtx, cancel := context.WithTimeout(context.Background(), *wait)
+		defer cancel()
+
+		q, err = c.client.WaitQuestion(waitCtx, id)
+		if errors.Is(err, client.ErrWaitTimeout) {
+			ctx, fcancel := c.ctx()
+			latest, lerr := c.client.Question(ctx, id)
+
+			fcancel()
+
+			if lerr == nil {
+				_ = c.print(latest, func() string { return formatQuestion(latest) })
+			}
+
+			return errPending
+		}
+	} else {
+		ctx, cancel := c.ctx()
+		defer cancel()
+
+		q, err = c.client.Question(ctx, id)
+	}
+
 	if err != nil {
 		var apiErr *client.APIError
 		if errors.As(err, &apiErr) && apiErr.Status == 404 {
-			return fmt.Errorf("unknown question %s", args[0])
+			return fmt.Errorf("unknown question %s", id)
 		}
 
-		return err //nolint:wrapcheck // the client's errors are already named
+		return err
 	}
 
 	if perr := c.print(q, func() string { return formatQuestion(q) }); perr != nil {

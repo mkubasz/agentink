@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"reflect"
 	"testing"
 	"time"
 
@@ -152,7 +153,7 @@ func TestInbox_RebuiltFromLog(t *testing.T) {
 		t.Fatalf("rebuilt rows = %+v (critical first)", rows)
 	}
 
-	if got, want := rebuilt.Rows(""), f.inbox.Rows(""); len(got) != len(want) || got[0] != want[0] {
+	if got, want := rebuilt.Rows(""), f.inbox.Rows(""); !reflect.DeepEqual(got, want) {
 		t.Fatalf("rebuilt differs from live: %+v vs %+v", got, want)
 	}
 }

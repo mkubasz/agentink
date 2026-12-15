@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/app"
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
@@ -82,8 +84,8 @@ func TestInk_UsageExits2(t *testing.T) {
 		t.Fatalf("ask without a file: %+v", r)
 	}
 
-	if r := ink("/tmp/x.sock", nil, "/", "{}", "ask", "--wait", "5m", "-"); r.code != exitUsage || !strings.Contains(r.stderr, "asynchronous") {
-		t.Fatalf("--wait: %+v", r)
+	if r := ink("/tmp/x.sock", nil, "/", "{}", "ask", "--wait", "-1s", "-"); r.code != exitUsage {
+		t.Fatalf("negative --wait: %+v", r)
 	}
 }
 
@@ -334,5 +336,125 @@ func TestInk_DeviceAddListRevoke(t *testing.T) {
 
 	if r := ink(socket, nil, "/", "", "device", "add", "tablet"); r.code != exitError || !strings.Contains(r.stderr, "project") {
 		t.Fatalf("no project: %+v", r)
+	}
+}
+
+func TestInk_AskAndAnswerWait(t *testing.T) {
+	t.Parallel()
+
+	socket, dataDir := daemon(t)
+	repo := filepath.Join(filepath.Dir(dataDir), "repos", "shop")
+	_ = os.MkdirAll(repo, 0o750)
+
+	if r := ink(socket, nil, repo, "", "project", "add", repo, "--type", "go", "--tag", "hub"); r.code != exitOK {
+		t.Fatalf("project add: %+v", r)
+	}
+
+	// 1. Timeout on ask --wait returns exit 4 (never exit 3) AND prints created question_id.
+	qJSON := `{"kind":"stamp","title":"Deploy?"}`
+	r := ink(socket, nil, repo, qJSON, "--json", "ask", "--spec-id", "INK-3", "--area", "ops", "--tag", "prod", "--wait", "80ms", "-")
+
+	if r.code != exitPending {
+		t.Fatalf("timeout code = %d, want %d (stdout=%q stderr=%q)", r.code, exitPending, r.stdout, r.stderr)
+	}
+
+	var asked api.AskResponse
+	if err := json.Unmarshal([]byte(r.stdout), &asked); err != nil || len(asked.QuestionID) != 26 {
+		t.Fatalf("timeout must print created AskResponse JSON: %q err=%v", r.stdout, err)
+	}
+
+	// 2. Confirm asynchronously while `ink answer --wait` is waiting.
+	c := client.New(socket)
+
+	go func() {
+		time.Sleep(40 * time.Millisecond)
+
+		_, _ = c.ConfirmAnswer(context.Background(), asked.QuestionID, api.ConfirmAnswerRequest{
+			QuestionRev: 1,
+			Fields:      map[string]api.AnswerField{"stamp": {Kind: "stamp", Value: true, Confidence: 1, Confirmed: true}},
+			Words:       "Approved",
+		})
+	}()
+
+	r2 := ink(socket, nil, repo, "", "--json", "answer", asked.QuestionID, "--wait", "2s")
+	if r2.code != exitOK || !strings.Contains(r2.stdout, `"words": "Approved"`) {
+		t.Fatalf("answer --wait: %+v", r2)
+	}
+}
+
+func TestInk_SpecCompactCLIAndPlanCommands(t *testing.T) {
+	t.Parallel()
+
+	socket, dataDir := daemon(t)
+	repo := filepath.Join(filepath.Dir(dataDir), "repos", "hub")
+	specPath := filepath.Join(repo, "docs", "specs", "INK-9-huge.md")
+	planPath := filepath.Join(repo, "docs", "plans", "roadmap.md")
+
+	_ = os.MkdirAll(filepath.Dir(specPath), 0o750)
+	_ = os.MkdirAll(filepath.Dir(planPath), 0o750)
+
+	var specBuf strings.Builder
+	specBuf.WriteString("---\nid: INK-9\ntitle: Big spec\nstep: developer\nstatus: doing\nlevel: medium\nbranch: main\nupdated: 2026-12-10\ntags: [spec/INK-9, step/developer, branch/main, status/doing]\n---\n<!-- spec-card -->\n\n# INK-9 — Big spec\n\n## Summary\nCompact summary line.\n\n## Plan\n")
+
+	for i := 1; i <= 60; i++ {
+		specBuf.WriteString("- [ ] ")
+		specBuf.WriteString(strings.Repeat("task ", 2))
+		specBuf.WriteString("\n")
+	}
+
+	specBuf.WriteString("\n## Log\n- 2026-12-10 10:00 — opened\n")
+
+	if err := os.WriteFile(specPath, []byte(specBuf.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	planDoc := "# Roadmap\n\n<!-- spec-queue -->\n1. INK-9 — Big spec\n2. Future item — later\n"
+	if err := os.WriteFile(planPath, []byte(planDoc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if r := ink(socket, nil, repo, "", "project", "add", repo, "--type", "go", "--tag", "cli"); r.code != exitOK {
+		t.Fatalf("project add: %+v", r)
+	}
+
+	assertSpecCLI(t, socket, repo)
+	assertPlanCLI(t, socket, repo)
+}
+
+func assertSpecCLI(t *testing.T, socket, repo string) {
+	t.Helper()
+
+	if r := ink(socket, nil, repo, "", "spec", "ls"); r.code != exitOK || !strings.Contains(r.stdout, "INK-9") {
+		t.Fatalf("spec ls: %+v", r)
+	}
+
+	show := ink(socket, nil, repo, "", "spec", "show", "INK-9")
+	if show.code != exitOK {
+		t.Fatalf("spec show: %+v", show)
+	}
+
+	lines := strings.Split(strings.TrimSuffix(show.stdout, "\n"), "\n")
+	if len(lines) > maxCompactSpecLines || !strings.Contains(lines[len(lines)-1], "use --full") {
+		t.Fatalf("spec show lines = %d (want <=%d with truncation marker):\n%s", len(lines), maxCompactSpecLines, show.stdout)
+	}
+
+	if mv := ink(socket, nil, repo, "", "spec", "move", "INK-9", "qa", "--note", "ready"); mv.code != exitOK || !strings.Contains(mv.stdout, "-> QA (doing)") {
+		t.Fatalf("spec move: %+v", mv)
+	}
+
+	if lg := ink(socket, nil, repo, "", "spec", "log", "INK-9", "verified"); lg.code != exitOK || !strings.Contains(lg.stdout, "logged INK-9") {
+		t.Fatalf("spec log: %+v", lg)
+	}
+}
+
+func assertPlanCLI(t *testing.T, socket, repo string) {
+	t.Helper()
+
+	if pl := ink(socket, nil, repo, "", "plan", "ls"); pl.code != exitOK || !strings.Contains(pl.stdout, "roadmap") {
+		t.Fatalf("plan ls: %+v", pl)
+	}
+
+	if nx := ink(socket, nil, repo, "", "plan", "next", "roadmap"); nx.code != exitOK || !strings.Contains(nx.stdout, "INK-9") {
+		t.Fatalf("plan next: %+v", nx)
 	}
 }

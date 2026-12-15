@@ -11,16 +11,27 @@ import (
 
 // Env names the environment variables the hub and the CLI read.
 const (
-	EnvData   = "AGENTINK_DATA"
-	EnvSocket = "AGENTINK_SOCKET"
-	EnvTypst  = "AGENTINK_TYPST"
-	EnvDevice = "AGENTINK_DEVICE"
-	EnvWebDAV = "AGENTINK_WEBDAV"
-	EnvWatch  = "AGENTINK_WATCH"
+	EnvData           = "AGENTINK_DATA"
+	EnvSocket         = "AGENTINK_SOCKET"
+	EnvTypst          = "AGENTINK_TYPST"
+	EnvDevice         = "AGENTINK_DEVICE"
+	EnvWebDAV         = "AGENTINK_WEBDAV"
+	EnvWatch          = "AGENTINK_WATCH"
+	EnvHTTP           = "AGENTINK_HTTP"
+	EnvRender         = "AGENTINK_RENDER"
+	EnvObsidianBackup = "AGENTINK_OBSIDIAN_BACKUP"
+	EnvObsidianVault  = "AGENTINK_OBSIDIAN_VAULT"
+	EnvObsidianBin    = "AGENTINK_OBSIDIAN_BIN"
+	EnvRex            = "AGENTINK_REX"
 )
 
-// WebDAVOff disables the readers' share.
-const WebDAVOff = "off"
+// Feature toggles and defaults.
+const (
+	WebDAVOff         = "off"
+	HTTPOff           = "off"
+	RenderOff         = "off"
+	DefaultHTTPListen = "127.0.0.1:8090"
+)
 
 // Config is what inkd needs to start and what ink needs to find it.
 type Config struct {
@@ -32,6 +43,22 @@ type Config struct {
 	TypstBin string
 	// Device is the default device profile pages are rendered for (ADR 0006).
 	Device string
+	// RenderOff disables Typst page rendering (for browser-first dogfooding).
+	RenderOff bool
+	// HTTPListen is host:port for the local browser panel & HTTP API ("off" disables).
+	HTTPListen string
+	// HTTPAllowAny lets the HTTP listener bind outside loopback (development only).
+	HTTPAllowAny bool
+	// ObsidianBackup controls best-effort Obsidian CLI backup ("on" or "off";
+	// empty inside app.New means off so zero-value test configs stay isolated).
+	ObsidianBackup string
+	// ObsidianVault is the Obsidian vault name for backups (default "Manager").
+	ObsidianVault string
+	// ObsidianBin overrides the obsidian CLI binary path.
+	ObsidianBin string
+	// RexBin controls Rex wake-up delivery ("auto", "off", or binary path;
+	// empty inside app.New means off so zero-value test configs stay isolated).
+	RexBin string
 	// WebDAVListen is host:port for the readers' share; an empty host means
 	// the Tailscale interface; "off" disables it (brief §6.3).
 	WebDAVListen string
@@ -85,9 +112,17 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 	}
 
 	cfg := Config{
-		DataDir: first(dataDir, getenv(EnvData)), SocketPath: first(socketPath, getenv(EnvSocket)),
-		TypstBin: getenv(EnvTypst), Device: getenv(EnvDevice),
-		WebDAVListen: first(getenv(EnvWebDAV), ":8080"),
+		DataDir:        first(dataDir, getenv(EnvData)),
+		SocketPath:     first(socketPath, getenv(EnvSocket)),
+		TypstBin:       getenv(EnvTypst),
+		Device:         getenv(EnvDevice),
+		RenderOff:      strings.EqualFold(strings.TrimSpace(getenv(EnvRender)), RenderOff),
+		HTTPListen:     first(getenv(EnvHTTP), DefaultHTTPListen),
+		ObsidianBackup: first(getenv(EnvObsidianBackup), "on"),
+		ObsidianVault:  first(getenv(EnvObsidianVault), "Manager"),
+		ObsidianBin:    getenv(EnvObsidianBin),
+		RexBin:         first(getenv(EnvRex), "auto"),
+		WebDAVListen:   first(getenv(EnvWebDAV), ":8080"),
 	}
 
 	watch, err := ParseWatch(getenv(EnvWatch))

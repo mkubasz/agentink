@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -30,45 +32,108 @@ func main() {
 	os.Exit(code)
 }
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+type daemonFlags struct {
+	dataDir        string
+	socket         string
+	verbose        bool
+	httpListen     string
+	httpAllowAny   bool
+	render         string
+	obsidianBackup string
+	obsidianVault  string
+	obsidianBin    string
+	rexBin         string
+	davListen      string
+	davAny         bool
+	davURL         string
+	watch          watchFlag
+}
+
+func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
+	var f daemonFlags
+
 	fs := flag.NewFlagSet("inkd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	dataDir := fs.String("data", "", "data directory (default $"+config.EnvData+" or $XDG_DATA_HOME/agentink)")
-	socket := fs.String("socket", "", "Unix socket to listen on (default $"+config.EnvSocket+" or $XDG_RUNTIME_DIR/agentink.sock)")
-	verbose := fs.Bool("v", false, "debug logging")
-	davListen := fs.String("webdav-listen", "", "host:port of the readers' share (default $"+config.EnvWebDAV+" or the Tailscale interface, port 8080; off to disable)")
-	davAny := fs.Bool("webdav-allow-any", false, "let the share bind outside Tailscale and loopback (development only)")
-	davURL := fs.String("webdav-url", "", "the address readers type in, when a proxy such as `tailscale serve` fronts the share")
+	fs.StringVar(&f.dataDir, "data", "", "data directory (default $"+config.EnvData+" or $XDG_DATA_HOME/agentink)")
+	fs.StringVar(&f.socket, "socket", "", "Unix socket to listen on (default $"+config.EnvSocket+" or $XDG_RUNTIME_DIR/agentink.sock)")
+	fs.BoolVar(&f.verbose, "v", false, "debug logging")
+	fs.StringVar(&f.httpListen, "http-listen", "", "loopback host:port for the browser panel & API (default $"+config.EnvHTTP+" or "+config.DefaultHTTPListen+"; off to disable)")
+	fs.BoolVar(&f.httpAllowAny, "http-allow-any", false, "let the HTTP listener bind outside loopback (development only)")
+	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
+	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
+	fs.StringVar(&f.obsidianVault, "obsidian-vault", "", "Obsidian vault name for backups (default $"+config.EnvObsidianVault+" or Manager)")
+	fs.StringVar(&f.obsidianBin, "obsidian-bin", "", "override obsidian CLI binary path (default $"+config.EnvObsidianBin+")")
+	fs.StringVar(&f.rexBin, "rex-bin", "", "Rex CLI for answer wake-up: auto, off, or binary path (default $"+config.EnvRex+" or auto)")
+	fs.StringVar(&f.davListen, "webdav-listen", "", "host:port of the readers' share (default $"+config.EnvWebDAV+" or the Tailscale interface, port 8080; off to disable)")
+	fs.BoolVar(&f.davAny, "webdav-allow-any", false, "let the share bind outside Tailscale and loopback (development only)")
+	fs.StringVar(&f.davURL, "webdav-url", "", "the address readers type in, when a proxy such as `tailscale serve` fronts the share")
+	fs.Var(&f.watch, "watch", "device=path of a synced folder to poll for ink (repeatable; also $"+config.EnvWatch+")")
 
-	var watch watchFlag
+	return f, fs.Parse(args)
+}
 
-	fs.Var(&watch, "watch", "device=path of a synced folder to poll for ink (repeatable; also $"+config.EnvWatch+")")
+func applyFlags(cfg *config.Config, f daemonFlags) {
+	if f.httpListen != "" {
+		cfg.HTTPListen = f.httpListen
+	}
 
-	if err := fs.Parse(args); err != nil {
+	cfg.HTTPAllowAny = f.httpAllowAny
+
+	if f.render != "" {
+		cfg.RenderOff = strings.EqualFold(strings.TrimSpace(f.render), config.RenderOff)
+	}
+
+	if f.obsidianBackup != "" {
+		cfg.ObsidianBackup = strings.ToLower(strings.TrimSpace(f.obsidianBackup))
+	}
+
+	if f.obsidianVault != "" {
+		cfg.ObsidianVault = f.obsidianVault
+	}
+
+	if f.obsidianBin != "" {
+		cfg.ObsidianBin = f.obsidianBin
+	}
+
+	if f.rexBin != "" {
+		cfg.RexBin = strings.TrimSpace(f.rexBin)
+	}
+
+	if f.davListen != "" {
+		cfg.WebDAVListen = f.davListen
+	}
+
+	cfg.WebDAVAllowAny = f.davAny
+	cfg.WebDAVURL = f.davURL
+	cfg.Watch = append(cfg.Watch, f.watch...)
+}
+
+type boundListener struct {
+	ln      net.Listener
+	handler http.Handler
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	f, err := parseFlags(args, stderr)
+	if err != nil {
 		return 2
 	}
 
 	level := slog.LevelInfo
-	if *verbose {
+	if f.verbose {
 		level = slog.LevelDebug
 	}
 
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 
-	cfg, err := config.Resolve(*dataDir, *socket, os.Getenv)
+	cfg, err := config.Resolve(f.dataDir, f.socket, os.Getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 
 		return 1
 	}
 
-	if *davListen != "" {
-		cfg.WebDAVListen = *davListen
-	}
-
-	cfg.WebDAVAllowAny = *davAny
-	cfg.WebDAVURL = *davURL
-	cfg.Watch = append(cfg.Watch, watch...)
+	applyFlags(&cfg, f)
 
 	a, err := app.New(cfg, Version, logger)
 	if err != nil {
@@ -79,26 +144,95 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	defer a.Close() //nolint:errcheck // nothing left to do with the error at exit
 
-	ln, err := httpapi.ListenUnix(ctx, cfg.SocketPath)
+	listeners, err := bindListeners(ctx, cfg, a, stdout, logger)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 
 		return 1
 	}
 
+	return serveAll(ctx, listeners, a, stderr)
+}
+
+func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io.Writer, logger *slog.Logger) ([]boundListener, error) {
+	var out []boundListener
+
+	closeAll := func() {
+		for _, b := range out {
+			_ = b.ln.Close()
+		}
+	}
+
+	unixLn, err := httpapi.ListenUnix(ctx, cfg.SocketPath)
+	if err != nil {
+		return nil, err
+	}
+
+	out = append(out, boundListener{ln: unixLn, handler: a.Handler()})
+
 	fmt.Fprintf(stdout, "inkd %s listening on %s, data in %s\n", Version, cfg.SocketPath, cfg.DataDir)
 
-	errc := make(chan error, 2)
+	if strings.EqualFold(strings.TrimSpace(cfg.HTTPListen), config.HTTPOff) {
+		a.SetHTTPURL(config.HTTPOff)
+		logger.Info("http panel off")
+	} else {
+		httpLn, err := httpapi.ListenLoopback(ctx, cfg.HTTPListen, cfg.HTTPAllowAny)
+		if err != nil {
+			closeAll()
 
-	go func() { errc <- httpapi.Serve(ctx, ln, a.Handler()) }()
+			return nil, err
+		}
 
-	go func() { errc <- serveShare(ctx, cfg, a, stdout, logger) }()
+		url := "http://" + httpLn.Addr().String()
+		a.SetHTTPURL(url)
+		out = append(out, boundListener{ln: httpLn, handler: a.WebHandler()})
 
-	go a.Watch(ctx)
+		fmt.Fprintf(stdout, "browser panel at %s\n", url)
+	}
+
+	if cfg.WebDAVListen == config.WebDAVOff {
+		logger.Info("webdav share off")
+	} else {
+		davLn, err := webdav.Listen(ctx, cfg.WebDAVListen, cfg.WebDAVAllowAny)
+		if err != nil {
+			closeAll()
+
+			return nil, err
+		}
+
+		if cfg.WebDAVURL == "" {
+			a.SetShareURL("http://" + davLn.Addr().String() + "/Ink/")
+		}
+
+		out = append(out, boundListener{ln: davLn, handler: a.ShareHandler()})
+		fmt.Fprintf(stdout, "readers' share at %s\n", a.ShareURL())
+	}
+
+	return out, nil
+}
+
+func serveAll(ctx context.Context, listeners []boundListener, a *app.App, stderr io.Writer) int {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	errc := make(chan error, len(listeners))
+
+	for _, b := range listeners {
+		go func(bl boundListener) {
+			err := httpapi.Serve(runCtx, bl.ln, bl.handler)
+			if err != nil {
+				cancel()
+			}
+
+			errc <- err
+		}(b)
+	}
+
+	go a.Watch(runCtx)
 
 	var code int
 
-	for range 2 {
+	for range listeners {
 		if err := <-errc; err != nil {
 			fmt.Fprintln(stderr, err)
 
@@ -107,28 +241,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	return code
-}
-
-// serveShare runs the readers' WebDAV share on its own listener; "off" skips it.
-func serveShare(ctx context.Context, cfg config.Config, a *app.App, stdout io.Writer, logger *slog.Logger) error {
-	if cfg.WebDAVListen == config.WebDAVOff {
-		logger.Info("webdav share off")
-
-		return nil
-	}
-
-	ln, err := webdav.Listen(ctx, cfg.WebDAVListen, cfg.WebDAVAllowAny)
-	if err != nil {
-		return err
-	}
-
-	if cfg.WebDAVURL == "" {
-		a.SetShareURL("http://" + ln.Addr().String() + "/Ink/")
-	}
-
-	fmt.Fprintf(stdout, "readers' share at %s\n", a.ShareURL())
-
-	return httpapi.Serve(ctx, ln, a.ShareHandler())
 }
 
 // watchFlag collects --watch device=path entries.

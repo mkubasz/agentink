@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -38,10 +39,14 @@ func New(bus Publisher, registry *domain.Registry, now func() time.Time) *Handle
 	return &Handler{bus: bus, registry: registry, now: now}
 }
 
-// Handle registers a project. Registering the same slug and path again is a
-// no-op that returns the existing project.
+// Handle registers a project. Registering the same slug and path again with no
+// metadata changes is a no-op that returns the existing project; providing new
+// metadata (name, specs_dir, orchestrator, type or tags) updates it.
 func (h *Handler) Handle(ctx context.Context, req api.RegisterProjectRequest) (api.Project, error) {
-	d := domain.Registered{Slug: req.Slug, Name: req.Name, Path: req.Path, SpecsDir: req.SpecsDir, Orchestrator: req.Orchestrator}
+	d := domain.Registered{
+		Slug: req.Slug, Name: req.Name, Path: req.Path, SpecsDir: req.SpecsDir,
+		Orchestrator: req.Orchestrator, Type: req.Type, Tags: req.Tags,
+	}
 	if err := d.Validate(); err != nil {
 		return api.Project{}, err
 	}
@@ -51,7 +56,12 @@ func (h *Handler) Handle(ctx context.Context, req api.RegisterProjectRequest) (a
 			return api.Project{}, fmt.Errorf("%w: %s is %s", ErrConflict, d.Slug, existing.Path)
 		}
 
-		return existing, nil
+		merged, changed := mergeUpdate(existing, req, d)
+		if !changed {
+			return existing, nil
+		}
+
+		d = merged
 	}
 
 	data, err := json.Marshal(d)
@@ -71,4 +81,44 @@ func (h *Handler) Handle(ctx context.Context, req api.RegisterProjectRequest) (a
 	}
 
 	return h.registry.Get(d.Slug)
+}
+
+func mergeUpdate(existing api.Project, req api.RegisterProjectRequest, normalized domain.Registered) (domain.Registered, bool) {
+	out := domain.Registered{
+		Slug:         existing.Slug,
+		Name:         existing.Name,
+		Path:         existing.Path,
+		SpecsDir:     existing.SpecsDir,
+		Orchestrator: existing.Orchestrator,
+		Type:         existing.Type,
+		Tags:         append([]string(nil), existing.Tags...),
+	}
+	changed := false
+
+	if req.Name != "" && normalized.Name != existing.Name {
+		out.Name = normalized.Name
+		changed = true
+	}
+
+	if req.SpecsDir != "" && normalized.SpecsDir != existing.SpecsDir {
+		out.SpecsDir = normalized.SpecsDir
+		changed = true
+	}
+
+	if req.Orchestrator != "" && normalized.Orchestrator != existing.Orchestrator {
+		out.Orchestrator = normalized.Orchestrator
+		changed = true
+	}
+
+	if req.Type != "" && normalized.Type != existing.Type {
+		out.Type = normalized.Type
+		changed = true
+	}
+
+	if len(req.Tags) > 0 && !slices.Equal(normalized.Tags, existing.Tags) {
+		out.Tags = normalized.Tags
+		changed = true
+	}
+
+	return out, changed
 }

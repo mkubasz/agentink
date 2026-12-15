@@ -7,6 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
+	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -48,11 +51,63 @@ type Asked struct {
 	ContentHash string          `json:"content_hash"`
 }
 
-// head is the part of a question the inbox needs.
+// head is the part of a question the inbox projections index.
 type head struct {
-	Kind     string `json:"kind"`
-	Title    string `json:"title"`
-	Critical bool   `json:"critical"`
+	Kind     string   `json:"kind"`
+	Title    string   `json:"title"`
+	Critical bool     `json:"critical"`
+	SpecID   string   `json:"spec_id"`
+	PlanID   string   `json:"plan_id"`
+	Area     string   `json:"area"`
+	Tags     []string `json:"tags"`
+	Spec     *struct {
+		Path string `json:"path"`
+	} `json:"spec"`
+}
+
+var specIDPrefixRe = regexp.MustCompile(`^([A-Z]{2,5}-[0-9]+)(?:-|\.|$)`)
+
+// DeriveSpecID returns explicit if set, otherwise extracts a leading spec ID
+// (e.g. INK-3) from specPath's file name.
+func DeriveSpecID(explicit, specPath string) string {
+	if explicit != "" {
+		return explicit
+	}
+
+	if specPath == "" {
+		return ""
+	}
+
+	m := specIDPrefixRe.FindStringSubmatch(path.Base(specPath))
+	if len(m) == 2 {
+		return m[1]
+	}
+
+	return ""
+}
+
+// IsPendingStatus reports whether a question still awaits an owner answer
+// (every status strictly before confirmed).
+func IsPendingStatus(status string) bool {
+	switch status {
+	case StatusAsked, StatusRendered, StatusPublished, StatusReceived, StatusConfirming:
+		return true
+	default:
+		return false
+	}
+}
+
+// PlanLookup resolves a base plan id for a (project, specID) pair at query time.
+type PlanLookup func(project, specID string) string
+
+// InboxFilter narrows inbox listings by project, status bucket and context.
+type InboxFilter struct {
+	Project string
+	Status  string // "", "pending", "answered", "all"
+	SpecID  string
+	PlanID  string
+	Area    string
+	Tag     string
 }
 
 // ContentHash is the hash of what the owner sees: kind, title, body, options
@@ -119,9 +174,22 @@ func (in *Inbox) applyAsked(e eventlog.Envelope) error {
 	}
 
 	id := questionID(e.Subject)
+
+	rev := e.Rev
+	if rev <= 0 {
+		rev = 1
+	}
+
+	specPath := ""
+	if h.Spec != nil {
+		specPath = h.Spec.Path
+	}
+
 	in.rows[id] = api.InboxRow{
-		QuestionID: id, Project: e.Project, Kind: h.Kind, Title: h.Title,
-		Critical: h.Critical, Status: StatusAsked, AskedAt: e.At,
+		QuestionID: id, Project: e.Project, Rev: rev, Kind: h.Kind, Title: h.Title,
+		Critical: h.Critical, Status: StatusAsked,
+		SpecID: DeriveSpecID(h.SpecID, specPath), PlanID: h.PlanID, Area: h.Area,
+		Tags: append([]string(nil), h.Tags...), AskedAt: e.At,
 	}
 
 	return nil
@@ -191,12 +259,20 @@ func (in *Inbox) Rows(project string) []api.InboxRow {
 	return out
 }
 
-// Open counts the open questions.
+// Open counts questions awaiting an owner answer (status before confirmed).
 func (in *Inbox) Open() int {
 	in.mu.RLock()
 	defer in.mu.RUnlock()
 
-	return len(in.rows)
+	n := 0
+
+	for _, r := range in.rows {
+		if IsPendingStatus(r.Status) {
+			n++
+		}
+	}
+
+	return n
 }
 
 // Now is the clock the slices use; tests replace it.
@@ -251,9 +327,23 @@ func (qs *Questions) applyAsked(e eventlog.Envelope, id string) error {
 		return fmt.Errorf("inbox: bad question in %s: %w", e.ID, err)
 	}
 
+	rev := e.Rev
+	if rev <= 0 {
+		rev = 1
+	}
+
+	specPath := ""
+	if h.Spec != nil {
+		specPath = h.Spec.Path
+	}
+
 	qs.byID[id] = api.Question{
-		QuestionID: id, Project: e.Project, Kind: h.Kind, Title: h.Title,
-		Critical: h.Critical, Status: StatusAsked, AskedAt: e.At,
+		QuestionID: id, Project: e.Project, Rev: rev, Kind: h.Kind, Title: h.Title,
+		Critical: h.Critical, Status: StatusAsked,
+		SpecID: DeriveSpecID(h.SpecID, specPath), PlanID: h.PlanID, Area: h.Area,
+		Tags:     append([]string(nil), h.Tags...),
+		Question: append(json.RawMessage(nil), d.Question...),
+		AskedAt:  e.At,
 	}
 
 	return nil
@@ -298,6 +388,129 @@ func (qs *Questions) Get(id string) (api.Question, bool) {
 	defer qs.mu.RUnlock()
 
 	q, ok := qs.byID[id]
+	if ok {
+		q.Tags = append([]string(nil), q.Tags...)
+		q.Question = append(json.RawMessage(nil), q.Question...)
+		q.Answer = append(json.RawMessage(nil), q.Answer...)
+	}
 
 	return q, ok
+}
+
+// Rows returns inbox rows matching f, deriving PlanID through planLookup when
+// a question names a spec_id without an explicit plan_id.
+func (qs *Questions) Rows(f InboxFilter, planLookup PlanLookup) []api.InboxRow {
+	qs.mu.RLock()
+	defer qs.mu.RUnlock()
+
+	out := make([]api.InboxRow, 0, len(qs.byID))
+
+	for _, q := range qs.byID {
+		row, ok := matchQuestionRow(q, f, planLookup)
+		if !ok {
+			continue
+		}
+
+		out = append(out, row)
+	}
+
+	sortInboxRows(out, f.Status == "answered")
+
+	return out
+}
+
+func matchQuestionRow(q api.Question, f InboxFilter, planLookup PlanLookup) (api.InboxRow, bool) {
+	if !matchesStatus(q.Status, f.Status) {
+		return api.InboxRow{}, false
+	}
+
+	if f.Project != "" && q.Project != f.Project {
+		return api.InboxRow{}, false
+	}
+
+	planID := q.PlanID
+	if planID == "" && q.SpecID != "" && planLookup != nil {
+		planID = planLookup(q.Project, q.SpecID)
+	}
+
+	if !matchesContext(q, planID, f) {
+		return api.InboxRow{}, false
+	}
+
+	return api.InboxRow{
+		QuestionID: q.QuestionID, Project: q.Project, Rev: q.Rev,
+		Kind: q.Kind, Title: q.Title, Critical: q.Critical, Status: q.Status,
+		SpecID: q.SpecID, PlanID: planID, Area: q.Area,
+		Tags: append([]string(nil), q.Tags...), AskedAt: q.AskedAt, AnsweredAt: q.ConfirmedAt,
+	}, true
+}
+
+func matchesContext(q api.Question, planID string, f InboxFilter) bool {
+	if f.SpecID != "" && q.SpecID != f.SpecID {
+		return false
+	}
+
+	if f.PlanID != "" && planID != f.PlanID {
+		return false
+	}
+
+	if f.Area != "" && q.Area != f.Area {
+		return false
+	}
+
+	if f.Tag != "" && !slices.Contains(q.Tags, f.Tag) {
+		return false
+	}
+
+	return true
+}
+
+func matchesStatus(status, filter string) bool {
+	switch filter {
+	case "":
+		return status != StatusDelivered && status != StatusWithdrawn
+	case "pending":
+		return IsPendingStatus(status)
+	case "answered":
+		return status == StatusConfirmed || status == StatusDelivered
+	case "all":
+		return status != StatusWithdrawn
+	default:
+		return false
+	}
+}
+
+func sortInboxRows(out []api.InboxRow, newestAnsweredFirst bool) {
+	if newestAnsweredFirst {
+		sort.Slice(out, func(i, j int) bool {
+			ti, tj := out[i].AskedAt, out[j].AskedAt
+			if out[i].AnsweredAt != nil {
+				ti = *out[i].AnsweredAt
+			}
+
+			if out[j].AnsweredAt != nil {
+				tj = *out[j].AnsweredAt
+			}
+
+			if !ti.Equal(tj) {
+				return ti.After(tj)
+			}
+
+			return out[i].QuestionID < out[j].QuestionID
+		})
+
+		return
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Critical != out[j].Critical {
+			return out[i].Critical
+		}
+
+		if !out[i].AskedAt.Equal(out[j].AskedAt) {
+			return out[i].AskedAt.Before(out[j].AskedAt)
+		}
+
+		return out[i].QuestionID < out[j].QuestionID
+	})
 }

@@ -3,6 +3,7 @@
 package client
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -19,6 +21,9 @@ import (
 
 // ErrUnreachable means no daemon answered on the socket.
 var ErrUnreachable = errors.New("inkd is not running")
+
+// ErrWaitTimeout means --wait expired before the owner confirmed an answer.
+var ErrWaitTimeout = errors.New("timed out waiting for answer")
 
 // APIError is a non-2xx answer from the daemon.
 type APIError struct {
@@ -30,8 +35,9 @@ func (e *APIError) Error() string { return fmt.Sprintf("inkd: %d: %s", e.Status,
 
 // Client calls the daemon.
 type Client struct {
-	http *http.Client
-	base string
+	http   *http.Client
+	stream *http.Client
+	base   string
 }
 
 // New returns a client for the daemon on socketPath.
@@ -44,12 +50,18 @@ func New(socketPath string) *Client {
 		},
 	}
 
-	return &Client{http: &http.Client{Transport: tr, Timeout: 30 * time.Second}, base: "http://inkd"}
+	return &Client{
+		http:   &http.Client{Transport: tr, Timeout: 30 * time.Second},
+		stream: &http.Client{Transport: tr, Timeout: 0},
+		base:   "http://inkd",
+	}
 }
 
 // NewHTTP returns a client for a daemon reachable over plain HTTP (tests).
 func NewHTTP(base string, hc *http.Client) *Client {
-	return &Client{http: hc, base: base}
+	streamClient := &http.Client{Transport: hc.Transport, Timeout: 0}
+
+	return &Client{http: hc, stream: streamClient, base: base}
 }
 
 // Status asks the daemon how it is.
@@ -118,6 +130,153 @@ func (c *Client) Projects(ctx context.Context) ([]api.Project, error) {
 	var out []api.Project
 
 	return out, c.call(ctx, http.MethodGet, "/v1/projects", nil, &out)
+}
+
+// ConfirmAnswer submits a confirmed answer to a question.
+func (c *Client) ConfirmAnswer(ctx context.Context, id string, req api.ConfirmAnswerRequest) (api.Question, error) {
+	var out api.Question
+
+	return out, c.call(ctx, http.MethodPost, "/v1/questions/"+url.PathEscape(id)+"/answer", req, &out)
+}
+
+// WaitQuestion blocks on GET /v1/events until question id is confirmed or ctx
+// expires. Deadline expiry maps to ErrWaitTimeout (never ErrUnreachable).
+func (c *Client) WaitQuestion(ctx context.Context, id string) (api.Question, error) {
+	q, err := c.Question(ctx, id)
+	if err != nil {
+		if ctx.Err() != nil {
+			return api.Question{}, ErrWaitTimeout
+		}
+
+		return api.Question{}, err
+	}
+
+	if isAnswered(q.Status) {
+		return q, nil
+	}
+
+	target := c.base + "/v1/events?subject=" + url.QueryEscape("question/"+id)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return api.Question{}, fmt.Errorf("client: wait request: %w", err)
+	}
+
+	resp, err := c.stream.Do(req)
+	if err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return api.Question{}, ErrWaitTimeout
+		}
+
+		return api.Question{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return api.Question{}, &APIError{Status: resp.StatusCode, Msg: http.StatusText(resp.StatusCode)}
+	}
+
+	// Re-check once after subscribing so an answer arriving between the initial
+	// GET and SSE connect is never missed.
+	if fresh, checkErr := c.Question(ctx, id); checkErr == nil && isAnswered(fresh.Status) {
+		return fresh, nil
+	}
+
+	return c.readWaitStream(ctx, resp.Body, id)
+}
+
+func (c *Client) readWaitStream(ctx context.Context, body io.Reader, id string) (api.Question, error) {
+	reader := bufio.NewReader(body)
+	eventType := ""
+
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				return api.Question{}, ErrWaitTimeout
+			}
+
+			return api.Question{}, fmt.Errorf("client: wait stream: %w", err)
+		}
+
+		trimmed := strings.TrimSpace(line)
+		if after, ok := strings.CutPrefix(trimmed, "event:"); ok {
+			eventType = strings.TrimSpace(after)
+
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "data:") && (eventType == "AnswerConfirmed" || eventType == "AnswerDelivered") {
+			fetchCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			q, qErr := c.Question(fetchCtx, id)
+
+			cancel()
+
+			if qErr == nil && isAnswered(q.Status) {
+				return q, nil
+			}
+		}
+	}
+}
+
+func isAnswered(status string) bool {
+	return status == "confirmed" || status == "delivered"
+}
+
+// Specs lists spec summaries matching optional query filters.
+func (c *Client) Specs(ctx context.Context, query map[string]string) ([]api.SpecSummary, error) {
+	p := "/v1/specs"
+
+	if len(query) > 0 {
+		vals := url.Values{}
+
+		for k, v := range query {
+			if v != "" {
+				vals.Set(k, v)
+			}
+		}
+
+		if enc := vals.Encode(); enc != "" {
+			p += "?" + enc
+		}
+	}
+
+	var out []api.SpecSummary
+
+	return out, c.call(ctx, http.MethodGet, p, nil, &out)
+}
+
+// SpecDetail returns one spec refreshed from disk.
+func (c *Client) SpecDetail(ctx context.Context, project, id string) (api.SpecDetail, error) {
+	var out api.SpecDetail
+
+	return out, c.call(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(project)+"/specs/"+url.PathEscape(id), nil, &out)
+}
+
+// MoveSpec moves a spec card with spec_hash CAS.
+func (c *Client) MoveSpec(ctx context.Context, project, id string, req api.MoveSpecRequest) (api.SpecDetail, error) {
+	var out api.SpecDetail
+
+	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/specs/"+url.PathEscape(id)+"/move", req, &out)
+}
+
+// LogSpec appends a single-line log note with spec_hash CAS.
+func (c *Client) LogSpec(ctx context.Context, project, id string, req api.LogSpecRequest) (api.SpecDetail, error) {
+	var out api.SpecDetail
+
+	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/specs/"+url.PathEscape(id)+"/log", req, &out)
+}
+
+// Plans lists base plans for project (or all projects when empty).
+func (c *Client) Plans(ctx context.Context, project string) ([]api.PlanView, error) {
+	p := "/v1/plans"
+	if project != "" {
+		p += "?project=" + url.QueryEscape(project)
+	}
+
+	var out []api.PlanView
+
+	return out, c.call(ctx, http.MethodGet, p, nil, &out)
 }
 
 func (c *Client) call(ctx context.Context, method, path string, in, out any) error {

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AgentInk — Decision &amp; Spec Hub</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <header class="top-bar">
+    <div class="brand">
+      <svg class="sprig" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path d="M5 19C9 15 13 10 19 5M11 13C10 9 12 6 16 5M14 10C17 10 19 12 19 15M8 16C7 13 8 11 11 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="brand-name">AgentInk</span>
+      <span class="pill pill-live" id="sse-badge" title="Live SSE stream">connecting</span>
+    </div>
+
+    <nav class="main-nav" aria-label="Primary views">
+      <button type="button" class="nav-tab is-active" data-view="inbox" aria-current="page">
+        Inbox <span class="count-badge" id="nav-open-count">0</span>
+      </button>
+      <button type="button" class="nav-tab" data-view="kanban">Kanban</button>
+      <button type="button" class="nav-tab" data-view="plans">Plans</button>
+    </nav>
+
+    <div class="top-controls">
+      <label class="sr-only" for="project-filter">Project</label>
+      <select id="project-filter" class="select-compact" aria-label="Filter by project">
+        <option value="">All projects</option>
+      </select>
+      <button type="button" id="refresh-btn" class="btn btn-quiet" title="Refresh workspace from disk">Refresh</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div id="status-banner" class="banner" role="status" aria-live="polite" hidden></div>
+
+    <section id="view-inbox" class="view-panel" aria-labelledby="inbox-heading">
+      <div class="view-toolbar">
+        <div class="toolbar-left">
+          <h1 id="inbox-heading" class="view-title">Inbox</h1>
+          <div class="segmented" role="group" aria-label="Inbox status">
+            <button type="button" class="seg-btn is-active" data-inbox-status="pending">Open</button>
+            <button type="button" class="seg-btn" data-inbox-status="answered">Answered</button>
+            <button type="button" class="seg-btn" data-inbox-status="all">All</button>
+          </div>
+        </div>
+
+        <div class="toolbar-right">
+          <span class="toolbar-label">Group:</span>
+          <div class="segmented" role="group" aria-label="Group inbox by">
+            <button type="button" class="seg-btn is-active" data-group-by="spec">Per Spec</button>
+            <button type="button" class="seg-btn" data-group-by="area">Per Area</button>
+            <button type="button" class="seg-btn" data-group-by="plan">Per Plan</button>
+            <button type="button" class="seg-btn" data-group-by="project">Per Project</button>
+            <button type="button" class="seg-btn" data-group-by="flat">Flat</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="inbox-sections" class="inbox-sections"></div>
+    </section>
+
+    <section id="view-kanban" class="view-panel" aria-labelledby="kanban-heading" hidden>
+      <div class="view-toolbar">
+        <div class="toolbar-left">
+          <h1 id="kanban-heading" class="view-title">Specs</h1>
+          <label class="sr-only" for="kanban-plan-filter">Plan</label>
+          <select id="kanban-plan-filter" class="select-compact" aria-label="Filter specs by plan">
+            <option value="">All plans</option>
+          </select>
+          <label class="sr-only" for="kanban-area-filter">Area</label>
+          <select id="kanban-area-filter" class="select-compact" aria-label="Filter specs by area">
+            <option value="">All areas</option>
+          </select>
+        </div>
+        <div class="toolbar-right">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="kanban-archived-toggle">
+            <span>Include archived</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="kanban-board" class="kanban-board" aria-label="Spec pipeline board"></div>
+    </section>
+
+    <section id="view-plans" class="view-panel" aria-labelledby="plans-heading" hidden>
+      <div class="view-toolbar">
+        <div class="toolbar-left">
+          <h1 id="plans-heading" class="view-title">Base Plans</h1>
+        </div>
+      </div>
+      <div id="plans-list" class="plans-list"></div>
+    </section>
+  </main>
+
+  <dialog id="question-dialog" class="sheet-dialog" closedby="any" aria-labelledby="q-dialog-title">
+    <div class="sheet-header">
+      <div>
+        <div class="meta-row" id="q-dialog-meta"></div>
+        <h1 id="q-dialog-title" class="sheet-title"></h1>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="question-dialog" aria-label="Close">Close</button>
+    </div>
+    <div id="q-dialog-critical" class="critical-strip" hidden>
+      CRITICAL — explicit Approve or Reject stamp required; free text alone is not approval.
+    </div>
+    <div id="q-dialog-body" class="sheet-body"></div>
+    <form id="q-answer-form" class="answer-form">
+      <div id="q-form-controls" class="form-controls"></div>
+      <div id="q-form-error" class="form-error" role="alert" hidden></div>
+      <div class="sheet-footer">
+        <button type="button" class="btn btn-quiet" data-close-dialog="question-dialog">Cancel</button>
+        <button type="submit" id="q-submit-btn" class="btn btn-primary">Confirm Answer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="spec-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="s-dialog-title">
+    <div class="sheet-header">
+      <div>
+        <div class="meta-row" id="s-dialog-meta"></div>
+        <h1 id="s-dialog-title" class="sheet-title"></h1>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="spec-dialog" aria-label="Close">Close</button>
+    </div>
+
+    <div class="sheet-body">
+      <p id="s-dialog-summary" class="spec-summary-lead"></p>
+
+      <div class="spec-actions-bar">
+        <form id="s-move-form" class="inline-form">
+          <label for="s-move-column" class="field-label">Stage</label>
+          <select id="s-move-column" class="select-compact"></select>
+          <label for="s-move-status" class="field-label">Status</label>
+          <select id="s-move-status" class="select-compact">
+            <option value="doing">doing</option>
+            <option value="blocked">blocked</option>
+            <option value="todo">todo</option>
+            <option value="done">done</option>
+          </select>
+          <input type="text" id="s-move-note" class="text-input" placeholder="Optional log note..." maxlength="240">
+          <button type="submit" class="btn btn-primary">Move</button>
+        </form>
+        <form id="s-log-form" class="inline-form">
+          <label for="s-log-msg" class="sr-only">Append log entry</label>
+          <input type="text" id="s-log-msg" class="text-input" placeholder="Append single-line log note..." maxlength="240">
+          <button type="submit" class="btn btn-quiet">Log</button>
+        </form>
+        <div id="s-action-error" class="form-error" role="alert" hidden></div>
+      </div>
+
+      <section class="sheet-section" id="s-questions-section">
+        <h2 class="section-heading">Open Questions</h2>
+        <div id="s-dialog-questions" class="linked-questions"></div>
+      </section>
+
+      <section class="sheet-section" id="s-tasks-section">
+        <h2 class="section-heading">Plan Checklist <span id="s-tasks-progress" class="mono-meta"></span></h2>
+        <ul id="s-dialog-tasks" class="task-list"></ul>
+      </section>
+
+      <details id="s-agent-context" class="agent-context">
+        <summary>Agent Context (path, frontmatter, log, raw markdown)</summary>
+        <div id="s-agent-body" class="agent-context-body"></div>
+      </details>
+    </div>
+  </dialog>
+
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>

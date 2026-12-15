@@ -19,7 +19,7 @@ func (c *cli) device(args []string) error {
 		return c.deviceAdd(args[1:])
 	case "revoke":
 		return c.deviceRevoke(args[1:])
-	case "list":
+	case subcmdList:
 		return c.deviceList()
 	default:
 		return usageError{fmt.Sprintf("unknown device subcommand %q", args[0])}

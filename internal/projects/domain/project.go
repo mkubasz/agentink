@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -28,17 +29,20 @@ var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 var (
 	ErrBadSlug         = errors.New("projects: slug must be lowercase letters, digits and hyphens")
 	ErrBadPath         = errors.New("projects: path must be absolute")
+	ErrBadSpecsDir     = errors.New("projects: specs_dir must be a relative path inside the project")
 	ErrBadOrchestrator = errors.New("projects: unknown orchestrator")
 	ErrNotFound        = errors.New("projects: no such project")
 )
 
 // Registered is the payload of ProjectRegistered.
 type Registered struct {
-	Slug         string `json:"slug"`
-	Name         string `json:"name"`
-	Path         string `json:"path"`
-	SpecsDir     string `json:"specs_dir"`
-	Orchestrator string `json:"orchestrator"`
+	Slug         string   `json:"slug"`
+	Name         string   `json:"name"`
+	Path         string   `json:"path"`
+	SpecsDir     string   `json:"specs_dir"`
+	Orchestrator string   `json:"orchestrator"`
+	Type         string   `json:"type,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
 }
 
 // Validate normalises and checks a registration.
@@ -59,7 +63,21 @@ func (r *Registered) Validate() error {
 
 	if r.SpecsDir == "" {
 		r.SpecsDir = "docs/specs"
+	} else {
+		cleanSpecs, err := validateSpecsDir(r.SpecsDir)
+		if err != nil {
+			return err
+		}
+
+		r.SpecsDir = cleanSpecs
 	}
+
+	r.Type = strings.TrimSpace(r.Type)
+	if len(r.Type) > 64 {
+		r.Type = r.Type[:64]
+	}
+
+	r.Tags = normalizeTags(r.Tags)
 
 	if r.Orchestrator == "" {
 		r.Orchestrator = "none"
@@ -72,6 +90,56 @@ func (r *Registered) Validate() error {
 	}
 
 	return fmt.Errorf("%w: %q", ErrBadOrchestrator, r.Orchestrator)
+}
+
+func validateSpecsDir(raw string) (string, error) {
+	if strings.HasPrefix(raw, "/") || strings.Contains(raw, "\\") || strings.Contains(raw, ":") {
+		return "", fmt.Errorf("%w: %q", ErrBadSpecsDir, raw)
+	}
+
+	clean := path.Clean(raw)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", fmt.Errorf("%w: %q", ErrBadSpecsDir, raw)
+	}
+
+	return clean, nil
+}
+
+func normalizeTags(tags []string) []string {
+	if len(tags) == 0 {
+		return nil
+	}
+
+	seen := make(map[string]struct{}, len(tags))
+	out := make([]string, 0, len(tags))
+
+	for _, raw := range tags {
+		tag := strings.TrimSpace(raw)
+		if tag == "" {
+			continue
+		}
+
+		if len(tag) > 64 {
+			tag = tag[:64]
+		}
+
+		if _, dup := seen[tag]; dup {
+			continue
+		}
+
+		seen[tag] = struct{}{}
+		out = append(out, tag)
+
+		if len(out) == 16 {
+			break
+		}
+	}
+
+	if len(out) == 0 {
+		return nil
+	}
+
+	return out
 }
 
 // Registry is the projection of every ProjectRegistered event, rebuilt from
@@ -100,7 +168,8 @@ func (r *Registry) Apply(e eventlog.Envelope) error {
 
 	r.byID[d.Slug] = api.Project{
 		Slug: d.Slug, Name: d.Name, Path: d.Path, SpecsDir: d.SpecsDir,
-		Orchestrator: d.Orchestrator, RegisteredAt: e.At,
+		Orchestrator: d.Orchestrator, Type: d.Type, Tags: append([]string(nil), d.Tags...),
+		RegisteredAt: e.At,
 	}
 
 	return nil

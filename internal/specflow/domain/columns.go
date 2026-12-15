@@ -1,0 +1,171 @@
+// Package domain is the specflow context: parsing and safely mutating
+// repository spec cards (<!-- spec-card -->) and base plan queues
+// (<!-- spec-queue -->) while preserving flow.sh conventions (ADR 0001, ADR 0012).
+package domain
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// EventSpecChanged is emitted when a spec card is moved or appended with a log line.
+const EventSpecChanged = "SpecChanged"
+
+// Canonical column and status names.
+const (
+	ColBacklog    = "Backlog"
+	ColAnalyst    = "Analyst"
+	ColResearcher = "Researcher"
+	ColArchitect  = "Architect"
+	ColDeveloper  = "Developer"
+	ColQA         = "QA"
+	ColDone       = "Done"
+
+	StatusTodo    = "todo"
+	StatusDoing   = "doing"
+	StatusBlocked = "blocked"
+	StatusDone    = "done"
+)
+
+// Columns are the seven Kanban columns of the spec flow, in pipeline order.
+var Columns = []string{ColBacklog, ColAnalyst, ColResearcher, ColArchitect, ColDeveloper, ColQA, ColDone}
+
+// Validation errors for spec transitions and file operations.
+var (
+	ErrBadColumn       = errors.New("specflow: unknown column or step")
+	ErrBadStatus       = errors.New("specflow: status must be todo, doing, blocked or done")
+	ErrNotFound        = errors.New("specflow: spec not found")
+	ErrConflict        = errors.New("specflow: spec changed on disk (stale spec_hash)")
+	ErrPathEscape      = errors.New("specflow: spec path escapes project root")
+	ErrMultilineLog    = errors.New("specflow: log message must be a single line")
+	ErrEmptyLogMessage = errors.New("specflow: log message must not be empty")
+)
+
+// SpecChangedData is the structured JSON payload of SpecChanged events emitted
+// by movespec and logspec.
+type SpecChangedData struct {
+	SpecID   string `json:"spec_id"`
+	Title    string `json:"title"`
+	Path     string `json:"path"`
+	Vault    string `json:"vault,omitempty"`
+	Step     string `json:"step"`
+	Status   string `json:"status"`
+	Column   string `json:"column"`
+	Branch   string `json:"branch,omitempty"`
+	Updated  string `json:"updated"`
+	SpecHash string `json:"spec_hash"`
+	Note     string `json:"note,omitempty"`
+	Action   string `json:"action"` // "move" or "log"
+}
+
+// ColumnOf maps (step, status) to one of the seven Kanban columns, matching
+// .agents/skills/spec-flow/scripts/flow.sh.
+func ColumnOf(step, status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case StatusDone:
+		return ColDone
+	case StatusTodo:
+		return ColBacklog
+	}
+
+	switch strings.ToLower(strings.TrimSpace(step)) {
+	case "analyst":
+		return ColAnalyst
+	case "researcher", "research", "investigation":
+		return ColResearcher
+	case "architect", "spec", "design", "critique", "plan":
+		return ColArchitect
+	case "developer", "job", "build", "review":
+		return ColDeveloper
+	case "qa", "tests", "deploy", "gate":
+		return ColQA
+	case StatusDone:
+		return ColDone
+	default:
+		return ColBacklog
+	}
+}
+
+// TransitionFor resolves a requested column/step/status move into canonical
+// (step, status, column) values matching flow.sh conventions.
+func TransitionFor(column, step, status, currentStep string) (string, string, string, error) {
+	col, err := normalizeColumn(column, step)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	st, err := validateTransitionStatus(col, status)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	switch col {
+	case ColBacklog:
+		nextStep := strings.ToLower(strings.TrimSpace(currentStep))
+		if nextStep == "" || nextStep == StatusDone {
+			nextStep = "analyst"
+		}
+
+		return nextStep, StatusTodo, ColBacklog, nil
+	case ColDone:
+		return StatusDone, StatusDone, ColDone, nil
+	default:
+		return strings.ToLower(col), st, col, nil
+	}
+}
+
+func validateTransitionStatus(col, status string) (string, error) {
+	st := strings.ToLower(strings.TrimSpace(status))
+
+	switch col {
+	case ColBacklog:
+		if st != "" && st != StatusTodo {
+			return "", fmt.Errorf("%w: Backlog only allows status todo (got %q)", ErrBadStatus, status)
+		}
+
+		return StatusTodo, nil
+	case ColDone:
+		if st != "" && st != StatusDone {
+			return "", fmt.Errorf("%w: Done only allows status done (got %q)", ErrBadStatus, status)
+		}
+
+		return StatusDone, nil
+	default:
+		if st == "" {
+			return StatusDoing, nil
+		}
+
+		if st != StatusDoing && st != StatusBlocked {
+			return "", fmt.Errorf("%w: %s only allows status doing or blocked (got %q)", ErrBadStatus, col, status)
+		}
+
+		return st, nil
+	}
+}
+
+func normalizeColumn(column, step string) (string, error) {
+	target := strings.TrimSpace(column)
+	if target == "" {
+		target = strings.TrimSpace(step)
+	}
+
+	switch strings.ToLower(target) {
+	case "backlog":
+		return ColBacklog, nil
+	case "analyst":
+		return ColAnalyst, nil
+	case "researcher":
+		return ColResearcher, nil
+	case "architect":
+		return ColArchitect, nil
+	case "developer":
+		return ColDeveloper, nil
+	case "qa":
+		return ColQA, nil
+	case StatusDone:
+		return ColDone, nil
+	default:
+		return "", fmt.Errorf("%w: %q", ErrBadColumn, target)
+	}
+}

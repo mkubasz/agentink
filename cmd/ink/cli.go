@@ -21,6 +21,7 @@ const (
 	exitError       = 1
 	exitUsage       = 2
 	exitUnreachable = 3
+	subcmdList      = "list"
 )
 
 const usage = `ink — talk to the AgentInk hub (inkd)
@@ -29,11 +30,17 @@ Usage:
   ink [--socket PATH] [--json] <command> [args]
 
 Commands:
-  ask <file|->            ask the owner a question (JSON, contracts/question.schema.json)
-  answer <id>             where a question stands; the owner's words once confirmed
-  inbox [--project SLUG]  list the open questions
-  status                  is inkd up, how many projects and questions
-  project add <path> [--slug S] [--name N] [--orchestrator herdr|rex|headless|none]
+  ask <file|-> [--project SLUG] [--spec-id ID] [--plan-id P] [--area A] [--tag T] [--wait 5m]
+  answer <id> [--wait 5m]                 where a question stands; owner's words once confirmed
+  inbox [--project SLUG]                  list the open questions
+  spec ls [--project P] [--plan PL] [--column C] [--area A] [--all]
+  spec show <ID> [--project P] [--full]   compact spec summary (<=40 lines default)
+  spec move <ID> <column|step> [--status doing|blocked|todo|done] [--note "..."]
+  spec log <ID> "<msg>"                   append a single-line log entry
+  plan ls [--project P]                   list base plans and progress
+  plan next <plan> [--project P]          first unclosed item in a base plan
+  status                                  is inkd up, how many projects and questions
+  project add <path> [--slug S] [--name N] [--orchestrator O] [--type T] [--tag TAG]
   project list
   device add <name> --project SLUG [--project SLUG…] [--profile supernote-manta|boox-tab-x-c|…]
   device revoke <name>
@@ -95,6 +102,10 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		return c.exit(c.answer(args))
 	case "inbox":
 		return c.exit(c.inbox(args))
+	case "spec":
+		return c.exit(c.spec(args))
+	case "plan":
+		return c.exit(c.plan(args))
 	case "status":
 		return c.exit(c.status())
 	case "project":

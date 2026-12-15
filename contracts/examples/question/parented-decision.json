@@ -1,0 +1,14 @@
+{
+  "kind": "decision",
+  "title": "Where should the browser panel listen?",
+  "body": "Choose the default listener for local dogfooding.",
+  "spec": {"path": "docs/specs/INK-3-browser-dogfooding-hub.md", "anchor": "Q4"},
+  "spec_id": "INK-3",
+  "plan_id": "dogfooding-hub",
+  "area": "security",
+  "tags": ["browser", "loopback"],
+  "options": [
+    {"key": "A", "label": "Loopback 127.0.0.1:8090", "recommended": true, "why": "Zero login friction on local Mac"},
+    {"key": "B", "label": "Tailscale + browser token", "cost": "Adds login/session state"}
+  ]
+}

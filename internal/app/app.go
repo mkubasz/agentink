@@ -11,7 +11,10 @@ import (
 	"net/http"
 	"path/filepath"
 
+	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
+	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/inbox/askquestion"
+	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	"github.com/mkubasz/agentink/internal/inbox/getquestion"
 	"github.com/mkubasz/agentink/internal/inbox/listinbox"
@@ -22,16 +25,24 @@ import (
 	"github.com/mkubasz/agentink/internal/ink/publishpage"
 	"github.com/mkubasz/agentink/internal/ink/revokedevice"
 	pagesdomain "github.com/mkubasz/agentink/internal/pages/domain"
+	pagesfonts "github.com/mkubasz/agentink/internal/pages/domain/fonts"
 	"github.com/mkubasz/agentink/internal/pages/renderpage"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/duckindex"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	"github.com/mkubasz/agentink/internal/projects/listprojects"
 	"github.com/mkubasz/agentink/internal/projects/registerproject"
+	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
+	"github.com/mkubasz/agentink/internal/specflow/logspec"
+	"github.com/mkubasz/agentink/internal/specflow/movespec"
+	"github.com/mkubasz/agentink/internal/specflow/obsidianbackup"
+	"github.com/mkubasz/agentink/internal/specflow/syncworkspace"
+	"github.com/mkubasz/agentink/internal/web"
 )
 
 // App is a running hub without its listener.
@@ -39,18 +50,27 @@ type App struct {
 	cfg       config.Config
 	version   string
 	store     *eventlog.Store
+	duck      *duckindex.Index
 	bus       *bus.Bus
 	registry  *projdomain.Registry
 	inbox     *inboxdomain.Inbox
 	questions *inboxdomain.Questions
 	devices   *inkdomain.Devices
 	pages     *inkdomain.Pages
+	agentRefs *agentsdomain.Refs
+	specstore *specdomain.Store
+	scanner   *syncworkspace.Scanner
+	obsBackup *obsidianbackup.Worker
+	deliver   *deliveranswer.Worker
 	ingest    *ingestink.Handler
 	share     *webdav.Handler
+	sse       *httpapi.SSEBroker
 	mux       *http.ServeMux
+	webMux    *http.ServeMux
 	logger    *slog.Logger
 	render    string // "on", or why rendering is off
 	webdavURL string // what readers use, or why the share is off
+	httpURL   string // local browser panel URL, or "off"
 }
 
 // New opens the store, replays every project's log into the projections and
@@ -61,18 +81,30 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	duck, err := duckindex.Open(context.Background(), filepath.Join(cfg.DataDir, "hub.duckdb"), logger)
+	if err != nil {
+		_ = store.Close()
+
+		return nil, err
+	}
+
 	a := &App{
-		cfg: cfg, version: version, store: store,
+		cfg: cfg, version: version, store: store, duck: duck,
 		registry: projdomain.NewRegistry(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
 		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
-		mux: http.NewServeMux(),
+		agentRefs: agentsdomain.NewRefs(),
+		specstore: specdomain.NewStore(),
+		sse:       httpapi.NewSSEBroker(),
+		mux:       http.NewServeMux(),
+		webMux:    http.NewServeMux(),
 	}
 	a.bus = bus.New(store, logger)
 	a.logger = logger
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
+	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
 
 	if err := a.wireShare(); err != nil {
-		_ = store.Close()
+		_ = a.Close()
 
 		return nil, err
 	}
@@ -82,14 +114,37 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.bus.Subscribe("inbox.questions", func(_ context.Context, e eventlog.Envelope) error { return a.questions.Apply(e) })
 	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
 	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
+	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
+	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
+		if err := a.duck.ApplyEvent(ctx, e); err != nil {
+			a.logger.Warn("duckindex apply failed", "type", e.Type, "id", e.ID, "err", err)
+		}
+
+		return nil
+	})
 	a.wireRender()
+	a.wireOptionalWorkers()
 	a.bus.React("ink.publishpage", publishpage.New(a.bus, a.share, nil).Handle, publishpage.EventRendered)
+	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
+		a.sse.Publish(api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At})
+
+		return nil
+	})
+	a.bus.React("specflow.syncworkspace", func(ctx context.Context, e eventlog.Envelope) error {
+		if proj, err := a.registry.Get(e.Project); err == nil {
+			_ = a.scanner.ScanProject(ctx, proj)
+		}
+
+		return nil
+	}, projdomain.EventRegistered)
 
 	if err := a.replay(); err != nil {
-		_ = store.Close()
+		_ = a.Close()
 
 		return nil, err
 	}
+
+	_ = a.scanner.ScanAll(context.Background())
 
 	a.routes()
 
@@ -152,9 +207,42 @@ func (a *App) ShareURL() string { return a.webdavURL }
 // SetShareURL records the address the share ended up on (after binding).
 func (a *App) SetShareURL(url string) { a.webdavURL = url }
 
+// SetHTTPURL records the browser panel URL (after binding, or "off").
+func (a *App) SetHTTPURL(url string) { a.httpURL = url }
+
+// wireOptionalWorkers starts Obsidian backup and Rex delivery only when
+// explicitly enabled; empty config values stay off for isolated tests.
+func (a *App) wireOptionalWorkers() {
+	if a.cfg.ObsidianBackup == "on" {
+		a.obsBackup = obsidianbackup.New(obsidianbackup.Options{
+			Vault:    a.cfg.ObsidianVault,
+			Obsidian: a.cfg.ObsidianBin,
+			Logger:   a.logger,
+		})
+		a.bus.React("specflow.obsidianbackup", a.obsBackup.Handle, specdomain.EventSpecChanged)
+	}
+
+	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
+		a.deliver = deliveranswer.New(deliveranswer.Options{
+			Bus:    a.bus,
+			Refs:   a.agentRefs,
+			RexBin: a.cfg.RexBin,
+			Logger: a.logger,
+		})
+		a.bus.React("agents.deliveranswer", a.deliver.Handle, agentsdomain.EventConfirmed)
+	}
+}
+
 // wireRender subscribes the renderer when typst and the device profile are
 // available; otherwise the daemon runs with rendering off and says so.
 func (a *App) wireRender() {
+	if a.cfg.RenderOff {
+		a.render = config.RenderOff
+		a.logger.Info("rendering off")
+
+		return
+	}
+
 	device, err := pagesdomain.Lookup(a.cfg.Device)
 	if err != nil {
 		a.render = err.Error()
@@ -191,26 +279,62 @@ func (a *App) replay() error {
 }
 
 func (a *App) routes() {
-	a.mux.Handle("GET /v1/status", http.HandlerFunc(a.status))
-	a.mux.Handle("GET /v1/projects", listprojects.New(a.registry))
-	a.mux.Handle("POST /v1/projects", registerproject.New(a.bus, a.registry, nil))
-	a.mux.Handle("POST /v1/questions", askquestion.New(a.bus, a.registry, nil))
-	a.mux.Handle("GET /v1/inbox", listinbox.New(a.inbox))
-	a.mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions))
+	a.registerSharedRoutes(a.mux)
 	a.mux.Handle("GET /v1/devices", listdevices.New(a.devices))
 	a.mux.Handle("POST /v1/devices", adddevice.New(a.bus, a.devices, nil, a.ShareURL))
 	a.mux.Handle("DELETE /v1/devices/{name}", revokedevice.New(a.bus, a.devices, nil))
+
+	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20).
+	a.registerSharedRoutes(a.webMux)
+	a.webMux.Handle("/", web.New(pagesfonts.FS))
+}
+
+func (a *App) registerSharedRoutes(mux *http.ServeMux) {
+	inboxHandler := listinbox.New(a.inbox,
+		listinbox.WithQuestions(a.questions),
+		listinbox.WithPlanLookup(a.specstore.PlanIDForSpec),
+		listinbox.WithQuery(func(ctx context.Context, f inboxdomain.InboxFilter) ([]api.InboxRow, error) {
+			rows, err := a.duck.QueryInbox(ctx, duckindex.InboxQuery{
+				Project: f.Project, Status: f.Status, SpecID: f.SpecID,
+				PlanID: f.PlanID, Area: f.Area, Tag: f.Tag,
+			})
+			if err != nil {
+				a.logger.Warn("duckindex inbox query failed, falling back to memory", "err", err)
+			}
+
+			return rows, err
+		}),
+	)
+
+	mux.Handle("GET /v1/status", http.HandlerFunc(a.status))
+	mux.Handle("GET /v1/projects", listprojects.New(a.registry))
+	mux.Handle("POST /v1/projects", registerproject.New(a.bus, a.registry, nil))
+	mux.Handle("POST /v1/questions", askquestion.New(a.bus, a.registry, nil))
+	mux.Handle("GET /v1/inbox", inboxHandler)
+	mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions, getquestion.WithPlanLookup(a.specstore.PlanIDForSpec)))
+	mux.Handle("POST /v1/questions/{id}/answer", confirmanswer.New(a.bus, a.questions, nil))
+	mux.Handle("GET /v1/events", a.sse)
+	mux.Handle("GET /v1/specs", http.HandlerFunc(a.scanner.HandleListSpecs))
+	mux.Handle("GET /v1/projects/{slug}/specs/{id}", http.HandlerFunc(a.scanner.HandleGetSpec))
+	mux.Handle("POST /v1/projects/{slug}/specs/{id}/move", movespec.New(a.bus, a.registry, a.specstore, a.duck, nil))
+	mux.Handle("POST /v1/projects/{slug}/specs/{id}/log", logspec.New(a.bus, a.registry, a.specstore, a.duck, nil))
+	mux.Handle("GET /v1/plans", http.HandlerFunc(a.scanner.HandleListPlans))
+	mux.Handle("POST /v1/workspace/refresh", http.HandlerFunc(a.scanner.HandleRefresh))
 }
 
 func (a *App) status(w http.ResponseWriter, _ *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, api.Status{
 		Version: a.version, DataDir: a.cfg.DataDir, Render: a.render, WebDAV: a.webdavURL,
-		Projects: len(a.registry.List()), OpenQuestions: a.inbox.Open(),
+		HTTP: a.httpURL, Projects: len(a.registry.List()), OpenQuestions: a.inbox.Open(),
 	})
 }
 
-// Handler is the daemon's HTTP API.
+// Handler is the daemon's Unix-socket HTTP API (includes /v1/devices*).
 func (a *App) Handler() http.Handler { return a.mux }
+
+// WebHandler is the hardened loopback TCP handler (browser panel + shared API,
+// excluding /v1/devices* and guarded against DNS rebinding and CSRF).
+func (a *App) WebHandler() http.Handler { return httpapi.LoopbackGuard(a.webMux) }
 
 // Bus is the daemon's event bus: the seam the end-to-end skeleton uses to
 // stand in for the slices later phases add, and that those slices subscribe
@@ -220,5 +344,53 @@ func (a *App) Bus() *bus.Bus { return a.bus }
 // DataDir is where the daemon keeps its logs and pages.
 func (a *App) DataDir() string { return a.cfg.DataDir }
 
-// Close releases the store.
-func (a *App) Close() error { return a.store.Close() }
+// Close drains background workers, stops live event streams, and releases DuckDB and the store.
+func (a *App) Close() error {
+	a.sse.Close()
+
+	if a.obsBackup != nil {
+		a.obsBackup.Close()
+	}
+
+	if a.deliver != nil {
+		a.deliver.Close()
+	}
+
+	var errs []error
+
+	if a.duck != nil {
+		if err := a.duck.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	if a.store != nil {
+		if err := a.store.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+type specQuestionsAdapter struct {
+	qs    *inboxdomain.Questions
+	store *specdomain.Store
+}
+
+func (a specQuestionsAdapter) RowsBySpec(project, specID string) []api.InboxRow {
+	return a.qs.Rows(inboxdomain.InboxFilter{Project: project, Status: "all", SpecID: specID}, a.store.PlanIDForSpec)
+}
+
+func (a specQuestionsAdapter) OpenCountsBySpec() map[string]int {
+	rows := a.qs.Rows(inboxdomain.InboxFilter{Status: "pending"}, a.store.PlanIDForSpec)
+	counts := make(map[string]int, len(rows))
+
+	for _, r := range rows {
+		if r.SpecID != "" {
+			counts[r.Project+"/"+r.SpecID]++
+		}
+	}
+
+	return counts
+}

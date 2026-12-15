@@ -1,0 +1,278 @@
+package deliveranswer_test
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/contracts"
+	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
+	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/bus"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+)
+
+const (
+	testProject = "agentink"
+	qBlock      = "01JBQ4P9V7G3ZK8XW2M5N6C7D1"
+	qBadTarget  = "01JBQ4P9V7G3ZK8XW2M5N6C7D2"
+	secretWords = "SUPER_SECRET_OWNER_ANSWER_DO_NOT_LEAK"
+)
+
+type callRecorder struct {
+	mu    sync.Mutex
+	calls [][]string
+}
+
+func (c *callRecorder) run(_ context.Context, args ...string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.calls = append(c.calls, append([]string(nil), args...))
+
+	return nil
+}
+
+func (c *callRecorder) snapshot() [][]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	out := make([][]string, len(c.calls))
+	copy(out, c.calls)
+
+	return out
+}
+
+func askedEnvelope(t *testing.T, id, agentJSON string, at time.Time) eventlog.Envelope {
+	t.Helper()
+
+	raw := `{"question":{"kind":"stamp","title":"Deploy?","agent":` + agentJSON + `},"content_hash":"h"}`
+
+	return eventlog.Envelope{
+		ID: eventlog.NewID(at), Type: domain.EventAsked, At: at,
+		Project: testProject, Subject: "question/" + id, Rev: 1, Data: json.RawMessage(raw),
+	}
+}
+
+func confirmedEnvelope(id string, at time.Time) eventlog.Envelope {
+	raw := `{"question_id":"` + id + `","question_rev":1,"status":"confirmed","source":{"kind":"browser"},"fields":{},"words":"` + secretWords + `","confirmed_at":"2026-12-15T12:01:00.000Z"}`
+
+	return eventlog.Envelope{
+		ID: eventlog.NewID(at), Type: domain.EventConfirmed, At: at,
+		Project: testProject, Subject: "question/" + id, Rev: 1, Data: json.RawMessage(raw),
+	}
+}
+
+func TestDeliverAnswer_WakesRexWithoutAnswerTextAndIgnoresReplay(t *testing.T) {
+	t.Parallel()
+
+	store, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+
+	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	b := bus.New(store, slog.New(slog.DiscardHandler))
+	refs := domain.NewRefs()
+	rec := &callRecorder{}
+
+	w := deliveranswer.New(deliveranswer.Options{
+		Bus: b, Refs: refs, CmdTimeout: 2 * time.Second, Runner: rec.run,
+		Now: func() time.Time { return at.Add(2 * time.Minute) },
+	})
+
+	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
+	b.React("agents.deliveranswer", w.Handle, domain.EventConfirmed)
+
+	b.Replay(context.Background(), askedEnvelope(t, qBlock, `{"orchestrator":"rex","rex":{"block":"blk-1","server":"srv-1"}}`, at))
+	b.Replay(context.Background(), confirmedEnvelope(qBlock, at.Add(time.Second)))
+
+	if len(rec.snapshot()) != 0 {
+		t.Fatalf("replay triggered rex calls: %+v", rec.snapshot())
+	}
+
+	confEnv := confirmedEnvelope(qBlock, at.Add(time.Minute))
+	if err := b.Publish(context.Background(), confEnv); err != nil {
+		t.Fatal(err)
+	}
+
+	w.Close()
+	assertRexCalls(t, rec.snapshot())
+	assertDeliveredEvent(t, store, confEnv.ID)
+}
+
+func assertRexCalls(t *testing.T, calls [][]string) {
+	t.Helper()
+
+	if len(calls) != 2 {
+		t.Fatalf("rex calls = %d (%+v), want 2", len(calls), calls)
+	}
+
+	sendArgs := calls[0]
+	for _, want := range []string{"--autostart=false", "--block", "blk-1", "--server", "--"} {
+		if !slices.Contains(sendArgs, want) {
+			t.Fatalf("rex send missing %q: %+v", want, sendArgs)
+		}
+	}
+
+	prompt := sendArgs[len(sendArgs)-1]
+	if !strings.Contains(prompt, qBlock) || !strings.Contains(prompt, "ink answer "+qBlock+" --json") {
+		t.Fatalf("prompt missing question_id / command: %q", prompt)
+	}
+
+	if strings.Contains(prompt, secretWords) {
+		t.Fatalf("SECURITY VIOLATION: owner answer leaked into rex prompt: %q", prompt)
+	}
+
+	keyArgs := calls[1]
+	if keyArgs[0] != "send-key" || keyArgs[len(keyArgs)-1] != "enter" || !slices.Contains(keyArgs, "--autostart=false") {
+		t.Fatalf("unexpected rex send-key args: %+v", keyArgs)
+	}
+}
+
+func assertDeliveredEvent(t *testing.T, store *eventlog.Store, causationID string) {
+	t.Helper()
+
+	var delivered []eventlog.Envelope
+
+	_ = store.ReplayAll(func(e eventlog.Envelope) error {
+		if e.Type == domain.EventDelivered {
+			delivered = append(delivered, e)
+		}
+
+		return nil
+	})
+
+	if len(delivered) != 1 || delivered[0].Subject != "question/"+qBlock || delivered[0].CausationID != causationID {
+		t.Fatalf("AnswerDelivered envelopes = %+v", delivered)
+	}
+
+	raw, _ := json.Marshal(delivered[0])
+	if err := contracts.Validate(contracts.Event, raw); err != nil {
+		t.Fatalf("AnswerDelivered breaks event schema: %v", err)
+	}
+}
+
+func TestDeliverAnswer_RejectsFlagLikeOrMissingTargetWithDeliveryFailed(t *testing.T) {
+	t.Parallel()
+
+	store, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+
+	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	b := bus.New(store, slog.New(slog.DiscardHandler))
+	refs := domain.NewRefs()
+	rec := &callRecorder{}
+
+	w := deliveranswer.New(deliveranswer.Options{
+		Bus: b, Refs: refs, CmdTimeout: time.Second, Runner: rec.run,
+		Now: func() time.Time { return at.Add(time.Minute) },
+	})
+
+	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
+	b.React("agents.deliveranswer", w.Handle, domain.EventConfirmed)
+
+	if err := b.Publish(context.Background(), askedEnvelope(t, qBadTarget, `{"orchestrator":"rex","rex":{"session":"--evil"}}`, at)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.Publish(context.Background(), confirmedEnvelope(qBadTarget, at.Add(time.Second))); err != nil {
+		t.Fatal(err)
+	}
+
+	w.Close()
+
+	if len(rec.snapshot()) != 0 {
+		t.Fatalf("malicious target spawned rex: %+v", rec.snapshot())
+	}
+
+	failed := 0
+
+	_ = store.ReplayAll(func(e eventlog.Envelope) error {
+		if e.Type == domain.EventDeliveryFailed && e.Subject == "question/"+qBadTarget {
+			failed++
+		}
+
+		return nil
+	})
+
+	if failed != 1 {
+		t.Fatalf("DeliveryFailed count = %d, want 1", failed)
+	}
+}
+
+func TestDeliverAnswer_SessionTargetAndMissingRexEmitExpectedEvents(t *testing.T) {
+	t.Parallel()
+
+	const (
+		qSess    = "01JBQ4P9V7G3ZK8XW2M5N6C7D3"
+		qMissing = "01JBQ4P9V7G3ZK8XW2M5N6C7D4"
+	)
+
+	store, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+
+	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	b := bus.New(store, slog.New(slog.DiscardHandler))
+	refs := domain.NewRefs()
+	rec := &callRecorder{}
+
+	wSess := deliveranswer.New(deliveranswer.Options{Bus: b, Refs: refs, CmdTimeout: time.Second, Runner: rec.run})
+
+	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
+	b.React("agents.deliver.sess", wSess.Handle, domain.EventConfirmed)
+
+	if err := b.Publish(context.Background(), askedEnvelope(t, qSess, `{"orchestrator":"rex","rex":{"session":"sess-9"}}`, at)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.Publish(context.Background(), confirmedEnvelope(qSess, at.Add(time.Second))); err != nil {
+		t.Fatal(err)
+	}
+
+	wSess.Close()
+
+	calls := rec.snapshot()
+	if len(calls) != 2 || !slices.Contains(calls[0], "--session") || !slices.Contains(calls[0], "sess-9") {
+		t.Fatalf("session target calls = %+v", calls)
+	}
+
+	// Missing binary emits DeliveryFailed.
+	wMiss := deliveranswer.New(deliveranswer.Options{Bus: b, Refs: refs, RexBin: "/nonexistent/rex-bin", CmdTimeout: time.Second})
+
+	if err := b.Publish(context.Background(), askedEnvelope(t, qMissing, `{"orchestrator":"rex","rex":{"session":"sess-9"}}`, at.Add(2*time.Second))); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := wMiss.Handle(context.Background(), confirmedEnvelope(qMissing, at.Add(3*time.Second))); err != nil {
+		t.Fatal(err)
+	}
+
+	wMiss.Close()
+
+	failed := 0
+
+	_ = store.ReplayAll(func(e eventlog.Envelope) error {
+		if e.Type == domain.EventDeliveryFailed && e.Subject == "question/"+qMissing {
+			failed++
+		}
+
+		return nil
+	})
+
+	if failed != 1 {
+		t.Fatalf("missing rex DeliveryFailed = %d, want 1", failed)
+	}
+}

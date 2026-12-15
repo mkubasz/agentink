@@ -14,7 +14,10 @@ import (
 	"github.com/mkubasz/agentink/internal/projects/registerproject"
 )
 
-const testProject = "shop"
+const (
+	testProject     = "shop"
+	testProjectPath = "/repos/shop"
+)
 
 func setup(t *testing.T) (*registerproject.Handler, *domain.Registry, *eventlog.Store) {
 	t.Helper()
@@ -37,7 +40,7 @@ func TestRegisterProject_EmitsOnceAndResolvesByCwd(t *testing.T) {
 	h, reg, store := setup(t)
 	ctx := context.Background()
 
-	p, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/shop", Orchestrator: "herdr"})
+	p, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: testProjectPath, Orchestrator: "herdr"})
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
@@ -47,7 +50,7 @@ func TestRegisterProject_EmitsOnceAndResolvesByCwd(t *testing.T) {
 	}
 
 	// Same slug and path again: no second event.
-	if _, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/shop"}); err != nil {
+	if _, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: testProjectPath}); err != nil {
 		t.Fatalf("re-register: %v", err)
 	}
 
@@ -74,7 +77,7 @@ func TestRegisterProject_RefusesConflictsAndBadInput(t *testing.T) {
 	h, _, _ := setup(t)
 	ctx := context.Background()
 
-	if _, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/shop"}); err != nil {
+	if _, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: testProjectPath}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,5 +96,48 @@ func TestRegisterProject_RefusesConflictsAndBadInput(t *testing.T) {
 		if _, err := h.Handle(ctx, req); err == nil {
 			t.Errorf("%s: accepted %+v", name, req)
 		}
+	}
+}
+
+func TestRegisterProject_TypeTagsAndSpecsDirValidation(t *testing.T) {
+	t.Parallel()
+
+	h, _, store := setup(t)
+	ctx := context.Background()
+
+	for _, bad := range []string{"/etc", "../outside", "docs/../../x", `docs\specs`, "C:/specs", ".", ".."} {
+		if _, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: "bad", Path: "/repos/bad", SpecsDir: bad}); err == nil {
+			t.Errorf("SpecsDir %q was accepted", bad)
+		}
+	}
+
+	p, err := h.Handle(ctx, api.RegisterProjectRequest{
+		Slug: testProject, Path: testProjectPath, Type: "go", Tags: []string{"backend", "cli", "backend", " "},
+	})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if p.Type != "go" || len(p.Tags) != 2 || p.Tags[0] != "backend" || p.Tags[1] != "cli" {
+		t.Fatalf("metadata not stored/normalized: %+v", p)
+	}
+
+	// Re-registering with updated type/tags emits a second event and updates projection.
+	p2, err := h.Handle(ctx, api.RegisterProjectRequest{
+		Slug: testProject, Path: testProjectPath, Type: "go-web", Tags: []string{"hub"},
+	})
+	if err != nil {
+		t.Fatalf("update Handle: %v", err)
+	}
+
+	if p2.Type != "go-web" || len(p2.Tags) != 1 || p2.Tags[0] != "hub" {
+		t.Fatalf("updated metadata = %+v", p2)
+	}
+
+	count := 0
+	_ = store.ReplayAll(func(eventlog.Envelope) error { count++; return nil })
+
+	if count != 2 {
+		t.Fatalf("events = %d, want 2", count)
 	}
 }

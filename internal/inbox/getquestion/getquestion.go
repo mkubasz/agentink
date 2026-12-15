@@ -17,11 +17,29 @@ var ErrUnknown = errors.New("getquestion: unknown question")
 
 var idRe = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 
+// Option configures a Handler.
+type Option func(*Handler)
+
+// WithPlanLookup resolves plan_id from (project, spec_id) when omitted on the question.
+func WithPlanLookup(fn domain.PlanLookup) Option {
+	return func(h *Handler) { h.planLookup = fn }
+}
+
 // Handler serves GET /v1/questions/{id}.
-type Handler struct{ questions *domain.Questions }
+type Handler struct {
+	questions  *domain.Questions
+	planLookup domain.PlanLookup
+}
 
 // New wires the slice.
-func New(questions *domain.Questions) *Handler { return &Handler{questions: questions} }
+func New(questions *domain.Questions, opts ...Option) *Handler {
+	h := &Handler{questions: questions}
+	for _, opt := range opts {
+		opt(h)
+	}
+
+	return h
+}
 
 // ServeHTTP answers with the question's view, 404 for an unknown id.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -37,6 +55,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, http.StatusNotFound, ErrUnknown)
 
 		return
+	}
+
+	if q.PlanID == "" && q.SpecID != "" && h.planLookup != nil {
+		q.PlanID = h.planLookup(q.Project, q.SpecID)
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, q)

@@ -1,0 +1,35 @@
+package logspec
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/specflow/domain"
+)
+
+// ServeHTTP handles POST /v1/projects/{slug}/specs/{id}/log.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var req api.LogSpecRequest
+	if err := httpapi.Decode(r, &req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+
+		return
+	}
+
+	detail, err := h.Handle(r.Context(), r.PathValue("slug"), r.PathValue("id"), req)
+
+	switch {
+	case err == nil:
+		httpapi.WriteJSON(w, http.StatusOK, detail)
+	case errors.Is(err, domain.ErrNotFound):
+		httpapi.WriteError(w, http.StatusNotFound, err)
+	case errors.Is(err, domain.ErrConflict):
+		httpapi.WriteError(w, http.StatusConflict, err)
+	case errors.Is(err, domain.ErrMultilineLog), errors.Is(err, domain.ErrEmptyLogMessage), errors.Is(err, domain.ErrPathEscape):
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+	default:
+		httpapi.WriteError(w, http.StatusInternalServerError, err)
+	}
+}

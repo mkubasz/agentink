@@ -1,0 +1,130 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// ErrNonLoopback is returned when a non-loopback address is given without allowAny.
+var ErrNonLoopback = errors.New("httpapi: http listener must bind to loopback (127.0.0.1, ::1 or localhost) unless --http-allow-any is set")
+
+// ListenLoopback binds a TCP listener restricted to loopback unless allowAny is true.
+func ListenLoopback(ctx context.Context, addr string, allowAny bool) (net.Listener, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("httpapi: invalid http-listen %q: %w", addr, err)
+	}
+
+	if !allowAny && !isLoopbackHost(host) {
+		return nil, fmt.Errorf("%w: got %q", ErrNonLoopback, addr)
+	}
+
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("httpapi: listen %s: %w", addr, err)
+	}
+
+	return ln, nil
+}
+
+// LoopbackGuard hardens the local TCP HTTP surface against DNS rebinding and
+// cross-origin CSRF mutations (ADR 0012, security.md #20).
+func LoopbackGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !validLoopbackHostHeader(r.Host) {
+			WriteError(w, http.StatusForbidden, errors.New("httpapi: non-loopback Host header rejected"))
+
+			return
+		}
+
+		if isMutationMethod(r.Method) {
+			if err := checkCrossOrigin(r); err != nil {
+				WriteError(w, http.StatusForbidden, err)
+
+				return
+			}
+
+			if err := checkJSONContentType(r); err != nil {
+				WriteError(w, http.StatusUnsupportedMediaType, err)
+
+				return
+			}
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" {
+		return true
+	}
+
+	ip := net.ParseIP(h)
+
+	return ip != nil && ip.IsLoopback()
+}
+
+func validLoopbackHostHeader(hostHeader string) bool {
+	if hostHeader == "" {
+		return false
+	}
+
+	host := hostHeader
+	if h, _, err := net.SplitHostPort(hostHeader); err == nil {
+		host = h
+	}
+
+	return isLoopbackHost(strings.Trim(host, "[]"))
+}
+
+func isMutationMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	default:
+		return true
+	}
+}
+
+func checkCrossOrigin(r *http.Request) error {
+	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" {
+		if sfs != "same-origin" && sfs != "none" {
+			return errors.New("httpapi: cross-site request rejected")
+		}
+	}
+
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return errors.New("httpapi: malformed Origin header")
+		}
+
+		if !isLoopbackHost(u.Hostname()) || !strings.EqualFold(u.Host, r.Host) {
+			return errors.New("httpapi: cross-origin request rejected")
+		}
+	}
+
+	return nil
+}
+
+func checkJSONContentType(r *http.Request) error {
+	ct := strings.TrimSpace(r.Header.Get("Content-Type"))
+	if ct == "" {
+		return errors.New("httpapi: Content-Type application/json required")
+	}
+
+	mediaType, _, err := mime.ParseMediaType(ct)
+	if err != nil || mediaType != "application/json" {
+		return errors.New("httpapi: Content-Type must be application/json")
+	}
+
+	return nil
+}

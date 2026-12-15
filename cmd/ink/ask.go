@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -10,24 +12,40 @@ import (
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/client"
 )
 
-// ask reads a question (a file or stdin), adds the agent's address from the
-// environment when the question has none, and submits it. It returns at
-// once: the answer comes back through the orchestrator (brief §6.1).
+type askOptions struct {
+	project string
+	specID  string
+	planID  string
+	area    string
+	tags    stringSliceFlag
+}
+
+// ask reads a question (a file or stdin), attaches optional context metadata
+// and agent address from the environment, and submits it. When --wait is set,
+// it streams GET /v1/events until confirmed or timeout (printing the created
+// question_id and exiting 4 on timeout).
 func (c *cli) ask(args []string) error {
+	var opts askOptions
+
 	fs := flag.NewFlagSet("ink ask", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	project := fs.String("project", "", "project slug (default: the one containing the working directory)")
-	wait := fs.Duration("wait", 0, "wait up to this long for the answer (not yet implemented; the default is asynchronous)")
+	fs.StringVar(&opts.project, "project", "", "project slug (default: the one containing the working directory)")
+	fs.StringVar(&opts.specID, "spec-id", "", "optional spec ID (e.g. INK-3) for inbox grouping")
+	fs.StringVar(&opts.planID, "plan-id", "", "optional base plan ID for inbox grouping")
+	fs.StringVar(&opts.area, "area", "", "optional functional area for inbox grouping")
+	fs.Var(&opts.tags, "tag", "optional tag (repeatable)")
+	wait := fs.Duration("wait", 0, "wait up to this long for a confirmed answer")
 
 	positional, err := parseInterspersed(fs, args)
 	if err != nil || len(positional) != 1 {
 		return usageError{"ask takes one argument: a JSON file, or - for stdin"}
 	}
 
-	if *wait != 0 {
-		return usageError{"--wait is not implemented yet: ink ask is asynchronous, end your turn and read the answer when it comes"}
+	if *wait < 0 {
+		return usageError{"--wait must be a positive duration"}
 	}
 
 	raw, err := c.readQuestion(positional[0])
@@ -35,7 +53,7 @@ func (c *cli) ask(args []string) error {
 		return err
 	}
 
-	raw, err = withAgent(raw, c.getenv)
+	raw, err = enrichQuestion(raw, opts, c.getenv)
 	if err != nil {
 		return err
 	}
@@ -43,15 +61,74 @@ func (c *cli) ask(args []string) error {
 	ctx, cancel := c.ctx()
 	defer cancel()
 
-	res, err := c.client.Ask(ctx, api.AskRequest{Project: *project, Cwd: c.cwd, Question: raw})
+	res, err := c.client.Ask(ctx, api.AskRequest{Project: opts.project, Cwd: c.cwd, Question: raw})
 	if err != nil {
-		return err //nolint:wrapcheck // the client's errors are already named
+		return err
 	}
 
-	return c.print(res, func() string {
-		return fmt.Sprintf("asked %s in %s (rev %d)\nThe answer arrives through your orchestrator; do not wait or poll. When it comes: ink answer %s --json\n",
-			res.QuestionID, res.Project, res.Rev, res.QuestionID)
-	})
+	if *wait == 0 {
+		return c.print(res, func() string {
+			return fmt.Sprintf("asked %s in %s (rev %d)\nWhen answered: ink answer %s --json\n",
+				res.QuestionID, res.Project, res.Rev, res.QuestionID)
+		})
+	}
+
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), *wait)
+	defer waitCancel()
+
+	q, err := c.client.WaitQuestion(waitCtx, res.QuestionID)
+	if err != nil {
+		if errors.Is(err, client.ErrWaitTimeout) {
+			_ = c.print(res, func() string {
+				return fmt.Sprintf("asked %s in %s (timed out waiting; check later: ink answer %s --json)\n",
+					res.QuestionID, res.Project, res.QuestionID)
+			})
+
+			return errPending
+		}
+
+		return err
+	}
+
+	return c.print(q, func() string { return formatQuestion(q) })
+}
+
+func enrichQuestion(raw json.RawMessage, opts askOptions, getenv func(string) string) (json.RawMessage, error) {
+	raw, err := withAgent(raw, getenv)
+	if err != nil {
+		return nil, err
+	}
+
+	if opts.specID == "" && opts.planID == "" && opts.area == "" && len(opts.tags) == 0 {
+		return raw, nil
+	}
+
+	var q map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &q); err != nil {
+		return nil, fmt.Errorf("ink ask: question must be a JSON object: %w", err)
+	}
+
+	if opts.specID != "" {
+		b, _ := json.Marshal(opts.specID)
+		q["spec_id"] = b
+	}
+
+	if opts.planID != "" {
+		b, _ := json.Marshal(opts.planID)
+		q["plan_id"] = b
+	}
+
+	if opts.area != "" {
+		b, _ := json.Marshal(opts.area)
+		q["area"] = b
+	}
+
+	if len(opts.tags) > 0 {
+		b, _ := json.Marshal([]string(opts.tags))
+		q["tags"] = b
+	}
+
+	return json.Marshal(q)
 }
 
 func (c *cli) readQuestion(arg string) (json.RawMessage, error) {
@@ -135,4 +212,16 @@ func compact(m map[string]string) map[string]string {
 	}
 
 	return m
+}
+
+type stringSliceFlag []string
+
+func (f *stringSliceFlag) String() string { return strings.Join(*f, ",") }
+
+func (f *stringSliceFlag) Set(v string) error {
+	if s := strings.TrimSpace(v); s != "" {
+		*f = append(*f, s)
+	}
+
+	return nil
 }

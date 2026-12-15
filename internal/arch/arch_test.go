@@ -4,9 +4,11 @@
 package arch_test
 
 import (
+	"context"
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -119,6 +121,64 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 	for name, tc := range cases {
 		if got := allowed(tc.pkg, tc.imp); got != tc.ok {
 			t.Errorf("%s: allowed(%s, %s) = %v, want %v", name, tc.pkg, tc.imp, got, tc.ok)
+		}
+	}
+}
+
+func TestArch_CLIDoesNotImportDuckIndex(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join("..", "..")
+	isolatedDirs := []string{
+		"cmd/ink",
+		"internal/platform/api",
+		"internal/platform/client",
+		"internal/platform/config",
+	}
+
+	var violations []string
+
+	for _, dir := range isolatedDirs {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+
+			rel, _ := filepath.Rel(root, path)
+			for _, imp := range imports(t, path) {
+				if strings.Contains(imp, "internal/platform/duckindex") || strings.Contains(imp, "duckdb-go") {
+					violations = append(violations, rel+" imports "+imp)
+				}
+			}
+
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if len(violations) > 0 {
+		t.Fatalf("bin/ink must not link DuckDB (ADR 0012):\n  %s", strings.Join(violations, "\n  "))
+	}
+
+	assertNoTransitiveDuckDB(t, root)
+}
+
+func assertNoTransitiveDuckDB(t *testing.T, root string) {
+	t.Helper()
+
+	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", "./cmd/ink")
+	cmd.Dir = root
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list -deps ./cmd/ink: %v\n%s", err, out)
+	}
+
+	for _, pkg := range strings.Split(string(out), "\n") {
+		if strings.Contains(pkg, "internal/platform/duckindex") || strings.Contains(pkg, "duckdb-go") {
+			t.Fatalf("cmd/ink transitively depends on DuckDB package %q (ADR 0012)", pkg)
 		}
 	}
 }

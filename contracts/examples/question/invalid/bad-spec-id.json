@@ -1,0 +1,9 @@
+{
+  "kind": "decision",
+  "title": "Invalid spec_id format",
+  "spec_id": "not-a-spec-id",
+  "options": [
+    {"key": "A", "label": "Yes"},
+    {"key": "B", "label": "No"}
+  ]
+}

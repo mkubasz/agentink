@@ -1,0 +1,10 @@
+{
+  "question_id": "01JBQ4P9V7G3ZK8XW2M5N6C7D8",
+  "question_rev": 1,
+  "status": "confirmed",
+  "source": {"kind": "browser"},
+  "fields": {
+    "choice": {"kind": "choice", "value": "A", "confidence": 1, "confirmed": true}
+  },
+  "confirmed_at": "2026-12-15T12:00:00.000Z"
+}

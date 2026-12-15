@@ -20,6 +20,14 @@
         "anchor": { "type": "string", "pattern": "^Q[0-9]{1,3}$", "description": "The `### Q<n>.` heading the answer goes to." }
       }
     },
+    "spec_id": { "type": "string", "pattern": "^[A-Z]{2,5}-[0-9]+$", "description": "Optional spec identifier (e.g. INK-3) for inbox grouping." },
+    "plan_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$", "description": "Optional base plan identifier for inbox grouping." },
+    "area": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Optional functional area (e.g. security, ui, cli) for inbox grouping." },
+    "tags": {
+      "type": "array",
+      "maxItems": 16,
+      "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+    },
     "options": {
       "type": "array", "minItems": 2, "maxItems": 4,
       "items": {

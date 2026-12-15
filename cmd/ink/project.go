@@ -18,7 +18,7 @@ func (c *cli) project(args []string) error {
 	switch args[0] {
 	case "add":
 		return c.projectAdd(args[1:])
-	case "list":
+	case subcmdList:
 		return c.projectList()
 	default:
 		return usageError{fmt.Sprintf("unknown project subcommand %q", args[0])}
@@ -31,6 +31,11 @@ func (c *cli) projectAdd(args []string) error {
 	slug := fs.String("slug", "", "slug (default: the directory name)")
 	name := fs.String("name", "", "display name (default: the slug)")
 	orch := fs.String("orchestrator", "", "herdr, rex, headless or none")
+	projType := fs.String("type", "", "project type (e.g. go, python, web)")
+
+	var tags stringSliceFlag
+
+	fs.Var(&tags, "tag", "project tag (repeatable)")
 
 	positional, err := parseInterspersed(fs, args)
 	if err != nil || len(positional) != 1 {
@@ -51,7 +56,9 @@ func (c *cli) projectAdd(args []string) error {
 	ctx, cancel := c.ctx()
 	defer cancel()
 
-	p, err := c.client.RegisterProject(ctx, api.RegisterProjectRequest{Slug: *slug, Name: *name, Path: path, Orchestrator: *orch})
+	p, err := c.client.RegisterProject(ctx, api.RegisterProjectRequest{
+		Slug: *slug, Name: *name, Path: path, Orchestrator: *orch, Type: *projType, Tags: []string(tags),
+	})
 	if err != nil {
 		return err //nolint:wrapcheck // the client's errors are already named
 	}

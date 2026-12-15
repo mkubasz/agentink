@@ -129,3 +129,45 @@ func TestApp_ErrorsCarryStatusCodes(t *testing.T) {
 		t.Fatalf("conflict: %v", err)
 	}
 }
+
+func TestApp_WebHandlerHidesDevicesAndHonorsRenderOff(t *testing.T) {
+	t.Parallel()
+
+	a, err := app.New(config.Config{DataDir: t.TempDir(), RenderOff: true}, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	defer func() { _ = a.Close() }()
+
+	// Unix socket Handler exposes /v1/devices.
+	unixRec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(unixRec, httptest.NewRequestWithContext(context.Background(), "GET", "http://unix/v1/devices", nil))
+
+	if unixRec.Code != 200 {
+		t.Fatalf("unix /v1/devices = %d, want 200", unixRec.Code)
+	}
+
+	// Hardened TCP WebHandler hides /v1/devices (404) and serves /v1/status with render=off.
+	webDevRec := httptest.NewRecorder()
+	devReq := httptest.NewRequestWithContext(context.Background(), "GET", "http://127.0.0.1:8090/v1/devices", nil)
+	devReq.Host = "127.0.0.1:8090"
+	a.WebHandler().ServeHTTP(webDevRec, devReq)
+
+	if webDevRec.Code != 404 {
+		t.Fatalf("web /v1/devices = %d, want 404", webDevRec.Code)
+	}
+
+	statusRec := httptest.NewRecorder()
+	stReq := httptest.NewRequestWithContext(context.Background(), "GET", "http://127.0.0.1:8090/v1/status", nil)
+	stReq.Host = "127.0.0.1:8090"
+	a.WebHandler().ServeHTTP(statusRec, stReq)
+
+	var st api.Status
+	if err := json.Unmarshal(statusRec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+
+	if st.Render != config.RenderOff {
+		t.Fatalf("status.Render = %q, want %q", st.Render, config.RenderOff)
+	}
+}

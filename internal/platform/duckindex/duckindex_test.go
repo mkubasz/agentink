@@ -1,0 +1,275 @@
+package duckindex_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	_ "github.com/duckdb/duckdb-go/v2"
+
+	"github.com/mkubasz/agentink/internal/platform/duckindex"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+)
+
+const (
+	testProject = "agentink"
+	testPlanID  = "dogfooding-hub"
+	testSpecID  = "INK-3"
+	testTitle   = "Browser hub"
+	q1ID        = "01JBQ4P9V7G3ZK8XW2M5N6C7D1"
+	q2ID        = "01JBQ4P9V7G3ZK8XW2M5N6C7D2"
+)
+
+func seedEvents(t *testing.T) []eventlog.Envelope {
+	t.Helper()
+
+	at := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)
+
+	regData := json.RawMessage(`{"slug":"agentink","name":"AgentInk","path":"/repos/agentink","specs_dir":"docs/specs","orchestrator":"rex","type":"go","tags":["hub"]}`)
+	q1Data := json.RawMessage(`{"question":{"kind":"decision","title":"Loopback port?","area":"security","spec":{"path":"docs/specs/INK-3-hub.md"},"tags":["browser"],"options":[{"key":"A","label":"8090"},{"key":"B","label":"8081"}]},"content_hash":"h1"}`)
+	q2Data := json.RawMessage(`{"question":{"kind":"stamp","title":"Ship?","critical":true,"spec_id":"INK-4","area":"release"},"content_hash":"h2"}`)
+	ansData := json.RawMessage(`{"question_id":"` + q2ID + `","question_rev":1,"status":"confirmed","source":{"kind":"browser","actor":"owner"},"fields":{"stamp":{"kind":"stamp","value":true,"confidence":1,"confirmed":true}},"words":"Approved","confirmed_at":"2026-12-15T11:05:00.000Z"}`)
+
+	return []eventlog.Envelope{
+		{ID: eventlog.NewID(at), Type: "ProjectRegistered", At: at, Project: testProject, Subject: "project/" + testProject, Rev: 1, Data: regData},
+		{ID: eventlog.NewID(at.Add(time.Second)), Type: "QuestionAsked", At: at.Add(time.Second), Project: testProject, Subject: "question/" + q1ID, Rev: 1, Data: q1Data},
+		{ID: eventlog.NewID(at.Add(2 * time.Second)), Type: "QuestionAsked", At: at.Add(2 * time.Second), Project: testProject, Subject: "question/" + q2ID, Rev: 1, Data: q2Data},
+		{ID: eventlog.NewID(at.Add(5 * time.Minute)), Type: "AnswerConfirmed", At: at.Add(5 * time.Minute), Project: testProject, Subject: "question/" + q2ID, Rev: 1, Data: ansData},
+	}
+}
+
+func seedWorkspace(t *testing.T, idx *duckindex.Index) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	plans := []duckindex.PlanRecord{{
+		Project: testProject, PlanID: testPlanID, Title: "Dogfooding Hub", Path: "docs/plans/dogfooding-hub.md",
+		TotalCount: 2, DoneCount: 0,
+		Items: []duckindex.PlanItemRecord{
+			{Project: testProject, PlanID: testPlanID, Ord: 1, SpecID: testSpecID, Title: testTitle, Status: "doing"},
+			{Project: testProject, PlanID: testPlanID, Ord: 2, SpecID: "INK-4", Title: "Rex launcher", Status: "todo"},
+		},
+	}}
+	specs := []duckindex.SpecRecord{{
+		Project: testProject, SpecID: testSpecID, Title: testTitle, Path: "docs/specs/INK-3-hub.md",
+		Step: "developer", Status: "doing", Column: "Developer", Level: "high", Mode: "session",
+		Branch: "main", Area: "security", Tags: []string{"spec/INK-3"}, Summary: testTitle,
+		Updated: "2026-12-15", SpecHash: "abc123", TasksTotal: 10, TasksDone: 2,
+	}}
+
+	if err := idx.ReplaceWorkspace(ctx, testProject, specs, plans); err != nil {
+		t.Fatalf("ReplaceWorkspace: %v", err)
+	}
+}
+
+func assertQueries(t *testing.T, idx *duckindex.Index) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	pending, err := idx.QueryInbox(ctx, duckindex.InboxQuery{Status: "pending", PlanID: testPlanID})
+	if err != nil || len(pending) != 1 || pending[0].QuestionID != q1ID {
+		t.Fatalf("QueryInbox pending: err=%v rows=%+v", err, pending)
+	}
+
+	if pending[0].SpecID != testSpecID || pending[0].PlanID != testPlanID {
+		t.Fatalf("derived plan_id missing: %+v", pending[0])
+	}
+
+	answered, err := idx.QueryInbox(ctx, duckindex.InboxQuery{Status: "answered"})
+	if err != nil || len(answered) != 1 || answered[0].QuestionID != q2ID {
+		t.Fatalf("QueryInbox answered: err=%v rows=%+v", err, answered)
+	}
+
+	specRows, err := idx.QuerySpecs(ctx, duckindex.SpecQuery{Project: testProject, PlanID: testPlanID, Column: "Developer"})
+	if err != nil || len(specRows) != 1 || specRows[0].SpecID != testSpecID {
+		t.Fatalf("QuerySpecs: err=%v rows=%+v", err, specRows)
+	}
+}
+
+func assertDirectSQLCounts(t *testing.T, dbPath string, wantEvents int) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	rawDB, err := sql.Open("duckdb", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open direct: %v", err)
+	}
+	defer func() { _ = rawDB.Close() }()
+
+	var eventCount, questionCount, specCount int
+
+	if err := rawDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM events").Scan(&eventCount); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := rawDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM questions").Scan(&questionCount); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := rawDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM specs").Scan(&specCount); err != nil {
+		t.Fatal(err)
+	}
+
+	if eventCount != wantEvents || questionCount != 2 || specCount != 1 {
+		t.Fatalf("direct SQL counts = events:%d questions:%d specs:%d, want %d/2/1", eventCount, questionCount, specCount, wantEvents)
+	}
+}
+
+func TestDuckIndex_RebuildsCleanlyQueriesAndRecoversCorruption(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "hub.duckdb")
+
+	if err := os.WriteFile(dbPath, []byte("not a valid duckdb file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	idx, err := duckindex.Open(ctx, dbPath, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("Open over corrupt db: %v", err)
+	}
+
+	info, err := os.Stat(dbPath)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("hub.duckdb stat err=%v perm=%v, want 0600", err, info.Mode().Perm())
+	}
+
+	events := seedEvents(t)
+	for _, e := range events {
+		if err := idx.ApplyEvent(ctx, e); err != nil {
+			t.Fatalf("ApplyEvent %s: %v", e.Type, err)
+		}
+	}
+
+	seedWorkspace(t, idx)
+	assertQueries(t, idx)
+
+	if err := idx.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	assertDirectSQLCounts(t, dbPath, len(events))
+
+	// Re-open on same file must truncate/reconcile cleanly (no duplicate rows).
+	idx2, err := duckindex.Open(ctx, dbPath, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("second Open: %v", err)
+	}
+	defer func() { _ = idx2.Close() }()
+
+	for _, e := range events {
+		if err := idx2.ApplyEvent(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	allRows, err := idx2.QueryInbox(ctx, duckindex.InboxQuery{Status: "all"})
+	if err != nil || len(allRows) != 2 {
+		t.Fatalf("after reopen replay: err=%v rows=%+v", err, allRows)
+	}
+
+	assertSubSecondOrder(t, idx2)
+	assertPlansUpdateAndClosedError(t, idx2)
+}
+
+func assertSubSecondOrder(t *testing.T, idx *duckindex.Index) {
+	t.Helper()
+
+	ctx := context.Background()
+	exactSec := time.Date(2026, 12, 15, 13, 0, 0, 0, time.UTC)
+	subSec := exactSec.Add(50 * time.Millisecond)
+
+	qA := "01JBQ4P9V7G3ZK8XW2M5N6C7A1"
+	qB := "01JBQ4P9V7G3ZK8XW2M5N6C7B2"
+
+	for _, pair := range []struct {
+		id string
+		at time.Time
+	}{{qA, exactSec}, {qB, subSec}} {
+		d := json.RawMessage(`{"question":{"kind":"stamp","title":"t","area":"subsec"},"content_hash":"x"}`)
+		if err := idx.ApplyEvent(ctx, eventlog.Envelope{
+			ID: eventlog.NewID(pair.at), Type: "QuestionAsked", At: pair.at, Project: testProject, Subject: "question/" + pair.id, Rev: 1, Data: d,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ordered, err := idx.QueryInbox(ctx, duckindex.InboxQuery{Status: "pending", Area: "subsec"})
+	if err != nil || len(ordered) != 2 || ordered[0].QuestionID != qA || ordered[1].QuestionID != qB {
+		t.Fatalf("sub-second order wrong: err=%v rows=%+v", err, ordered)
+	}
+}
+
+func assertPlansUpdateAndClosedError(t *testing.T, idx *duckindex.Index) {
+	t.Helper()
+
+	ctx := context.Background()
+	updatedPlans := []duckindex.PlanRecord{{
+		Project: testProject, PlanID: testPlanID, Title: "Dogfooding Hub", Path: "docs/plans/dogfooding-hub.md",
+		TotalCount: 1, DoneCount: 1,
+		Items: []duckindex.PlanItemRecord{{
+			Project: testProject, PlanID: testPlanID, Ord: 1, SpecID: testSpecID, Title: testTitle,
+			Status: "done", Step: "done", Column: "Done", TasksTotal: 10, TasksDone: 10,
+		}},
+	}}
+
+	if err := idx.ReplaceProjectPlans(ctx, testProject, updatedPlans); err != nil {
+		t.Fatalf("ReplaceProjectPlans: %v", err)
+	}
+
+	plans, err := idx.QueryPlans(ctx, testProject)
+	if err != nil || len(plans) != 1 || plans[0].DoneCount != 1 || plans[0].Items[0].Column != "Done" || plans[0].Items[0].TasksDone != 10 {
+		t.Fatalf("QueryPlans after ReplaceProjectPlans: err=%v plans=%+v", err, plans)
+	}
+
+	if err := idx.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := idx.QueryPlans(ctx, testProject); !errors.Is(err, duckindex.ErrClosed) {
+		t.Fatalf("QueryPlans after Close = %v, want ErrClosed", err)
+	}
+}
+
+func TestDuckIndex_RebuildsOverOlderSchemaFile(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "hub.duckdb")
+
+	// Simulate an older hub.duckdb missing newer plan_items columns.
+	rawDB, err := sql.Open("duckdb", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = rawDB.ExecContext(ctx, `CREATE TABLE plan_items (project TEXT, plan_id TEXT, ord INTEGER, spec_id TEXT, title TEXT, note TEXT, status TEXT)`)
+	_ = rawDB.Close()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	idx, err := duckindex.Open(ctx, dbPath, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("Open over older schema: %v", err)
+	}
+	defer func() { _ = idx.Close() }()
+
+	seedWorkspace(t, idx)
+
+	plans, err := idx.QueryPlans(ctx, testProject)
+	if err != nil || len(plans) != 1 || len(plans[0].Items) != 2 {
+		t.Fatalf("QueryPlans after schema rebuild: err=%v plans=%+v", err, plans)
+	}
+}
