@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="light">
+  <script src="/assets/theme-init.js"></script>
   <title>AgentInk — Decision &amp; Spec Hub</title>
   <link rel="stylesheet" href="/assets/styles.css">
 </head>
@@ -30,6 +31,10 @@
       <select id="project-filter" class="select-compact" aria-label="Filter by project">
         <option value="">All projects</option>
       </select>
+      <button type="button" id="theme-toggle" class="btn btn-quiet" title="Switch light / dark theme">
+        <span class="theme-opt-dark"><span class="sr-only">Switch to </span>Dark<span class="sr-only"> theme</span></span>
+        <span class="theme-opt-light"><span class="sr-only">Switch to </span>Light<span class="sr-only"> theme</span></span>
+      </button>
       <button type="button" id="refresh-btn" class="btn btn-quiet" title="Refresh workspace from disk">Refresh</button>
     </div>
   </header>
@@ -99,9 +104,9 @@
 
   <dialog id="question-dialog" class="sheet-dialog" closedby="any" aria-labelledby="q-dialog-title">
     <div class="sheet-header">
-      <div>
-        <div class="meta-row" id="q-dialog-meta"></div>
+      <div class="sheet-header-main">
         <h1 id="q-dialog-title" class="sheet-title"></h1>
+        <div class="meta-row" id="q-dialog-meta"></div>
       </div>
       <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="question-dialog" aria-label="Close">Close</button>
     </div>
@@ -121,15 +126,15 @@
 
   <dialog id="spec-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="s-dialog-title">
     <div class="sheet-header">
-      <div>
-        <div class="meta-row" id="s-dialog-meta"></div>
+      <div class="sheet-header-main">
         <h1 id="s-dialog-title" class="sheet-title"></h1>
+        <div class="meta-row" id="s-dialog-meta"></div>
       </div>
       <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="spec-dialog" aria-label="Close">Close</button>
     </div>
 
     <div class="sheet-body">
-      <p id="s-dialog-summary" class="spec-summary-lead"></p>
+      <div id="s-dialog-summary" class="spec-summary-lead md-prose"></div>
 
       <div class="spec-actions-bar">
         <form id="s-move-form" class="inline-form">

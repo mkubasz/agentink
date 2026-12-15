@@ -63,6 +63,145 @@ function showBanner(msg) {
   b.hidden = false;
 }
 
+const INLINE_MD_RE = /`([^`\n]+)`|\*\*([^*\n]+(?:\*(?!\*)[^*\n]*)*)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(?<!\w)_([^_\n]+)_(?!\w)|\*([^*\n]+)\*/g;
+
+function renderInlineMarkdown(text, depth = 0) {
+  const input = String(text ?? '');
+  if (depth > 3) return [document.createTextNode(input)];
+  const nodes = [];
+  let lastIndex = 0;
+
+  for (const match of input.matchAll(INLINE_MD_RE)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIndex) {
+      nodes.push(document.createTextNode(input.slice(lastIndex, idx)));
+    }
+
+    if (match[1] !== undefined) {
+      nodes.push(el('code', { class: 'md-code' }, match[1]));
+    } else if (match[2] !== undefined) {
+      nodes.push(el('strong', {}, ...renderInlineMarkdown(match[2], depth + 1)));
+    } else if (match[3] !== undefined && match[4] !== undefined) {
+      nodes.push(
+        el(
+          'a',
+          { class: 'md-link', href: match[4], target: '_blank', rel: 'noopener noreferrer' },
+          ...renderInlineMarkdown(match[3], depth + 1),
+        ),
+      );
+    } else if (match[5] !== undefined) {
+      nodes.push(el('em', {}, ...renderInlineMarkdown(match[5], depth + 1)));
+    } else if (match[6] !== undefined) {
+      nodes.push(el('em', {}, ...renderInlineMarkdown(match[6], depth + 1)));
+    }
+
+    lastIndex = idx + match[0].length;
+  }
+
+  if (lastIndex < input.length) {
+    nodes.push(document.createTextNode(input.slice(lastIndex)));
+  }
+
+  return nodes;
+}
+
+function renderMarkdown(text) {
+  const raw = String(text ?? '').replaceAll('\r\n', '\n').trim();
+  if (!raw) return [];
+
+  const lines = raw.split('\n');
+  const blocks = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+
+    if (line.trimStart().startsWith('```')) {
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trimStart().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      blocks.push(el('pre', { class: 'md-pre' }, el('code', {}, codeLines.join('\n'))));
+      continue;
+    }
+
+    const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
+    if (headingMatch) {
+      blocks.push(el('h3', { class: 'md-h' }, ...renderInlineMarkdown(headingMatch[1].trim())));
+      i += 1;
+      continue;
+    }
+
+    if (line.startsWith('> ')) {
+      const quoteLines = [];
+      while (i < lines.length && lines[i].startsWith('> ')) {
+        quoteLines.push(lines[i].slice(2));
+        i += 1;
+      }
+      blocks.push(el('blockquote', { class: 'md-quote' }, ...renderInlineMarkdown(quoteLines.join(' '))));
+      continue;
+    }
+
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        const itemText = lines[i].replace(/^\s*[-*]\s+/, '');
+        items.push(el('li', {}, ...renderInlineMarkdown(itemText)));
+        i += 1;
+      }
+      blocks.push(el('ul', { class: 'md-list' }, ...items));
+      continue;
+    }
+
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        const itemText = lines[i].replace(/^\s*\d+\.\s+/, '');
+        items.push(el('li', {}, ...renderInlineMarkdown(itemText)));
+        i += 1;
+      }
+      blocks.push(el('ol', { class: 'md-list' }, ...items));
+      continue;
+    }
+
+    const paraLines = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !lines[i].trimStart().startsWith('```') &&
+      !/^#{1,4}\s+/.test(lines[i]) &&
+      !lines[i].startsWith('> ') &&
+      !/^\s*[-*]\s+/.test(lines[i]) &&
+      !/^\s*\d+\.\s+/.test(lines[i])
+    ) {
+      paraLines.push(lines[i].trim());
+      i += 1;
+    }
+    blocks.push(el('p', { class: 'md-p' }, ...renderInlineMarkdown(paraLines.join(' '))));
+  }
+
+  return blocks;
+}
+
+function visibleSpecTags(tags) {
+  return (tags ?? []).filter(
+    (t) =>
+      t &&
+      !t.startsWith('spec/') &&
+      !t.startsWith('step/') &&
+      !t.startsWith('status/') &&
+      !t.startsWith('branch/'),
+  );
+}
+
 function groupItems(items, keyFn) {
   if (typeof Object.groupBy === 'function') {
     return Object.groupBy(items, keyFn);
@@ -182,7 +321,7 @@ function renderInbox() {
           el(
             'div',
             {},
-            el('span', { class: 'inbox-row-title' }, row.title),
+            el('span', { class: 'inbox-row-title' }, ...renderInlineMarkdown(row.title)),
             el(
               'div',
               { class: 'inbox-row-meta' },
@@ -191,6 +330,7 @@ function renderInbox() {
               row.spec_id ? el('span', { class: 'pill pill-agent' }, row.spec_id) : null,
               row.area ? el('span', { class: 'pill' }, row.area) : null,
               row.plan_id ? el('span', { class: 'pill' }, row.plan_id) : null,
+              ...(row.tags ?? []).map((t) => el('span', { class: 'pill pill-tag' }, `#${t}`)),
               el('span', { class: 'mono-meta' }, `${row.project} · ${row.status}`),
             ),
           ),
@@ -266,8 +406,8 @@ function renderKanban() {
             el('span', { class: 'spec-card-id' }, sp.id),
             sp.status === 'blocked' ? el('span', { class: 'pill pill-blocked' }, 'blocked') : null,
           ),
-          el('div', { class: 'spec-card-title' }, sp.title),
-          sp.summary ? el('p', { class: 'spec-card-summary' }, sp.summary) : null,
+          el('div', { class: 'spec-card-title' }, ...renderInlineMarkdown(sp.title)),
+          sp.summary ? el('p', { class: 'spec-card-summary' }, ...renderInlineMarkdown(sp.summary)) : null,
           el(
             'div',
             { class: 'spec-card-foot' },
@@ -275,6 +415,9 @@ function renderKanban() {
             sp.open_questions > 0 ? el('span', { class: 'pill pill-critical' }, `${sp.open_questions} Q`) : null,
             sp.level ? el('span', { class: 'mono-meta' }, sp.level) : null,
             sp.area ? el('span', { class: 'pill' }, sp.area) : null,
+            ...visibleSpecTags(sp.tags)
+              .slice(0, 3)
+              .map((t) => el('span', { class: 'pill pill-tag' }, `#${t}`)),
           ),
         );
         return card;
@@ -319,9 +462,9 @@ function renderPlans() {
                     class: 'plan-item-btn',
                     onClick: () => openSpecDialog(pl.project, it.spec_id),
                   },
-                  `${it.ord}. ${it.spec_id} — ${it.title}`,
+                  ...renderInlineMarkdown(`${it.ord}. ${it.spec_id} — ${it.title}`),
                 )
-              : el('span', {}, `${it.ord}. ${it.spec_id ? `${it.spec_id} — ` : ''}${it.title}`),
+              : el('span', {}, ...renderInlineMarkdown(`${it.ord}. ${it.spec_id ? `${it.spec_id} — ` : ''}${it.title}`)),
             el(
               'span',
               { class: `pill${it.status === 'done' ? ' pill-rec' : it.status === 'blocked' ? ' pill-blocked' : ''}` },
@@ -346,11 +489,13 @@ async function openQuestionDialog(id) {
     state.activeQuestion = q;
     const raw = q.question ?? {};
 
-    document.getElementById('q-dialog-title').textContent = q.title;
+    document.getElementById('q-dialog-title').replaceChildren(...renderInlineMarkdown(q.title));
     document.getElementById('q-dialog-meta').replaceChildren(
       el('span', { class: 'pill' }, q.kind),
       q.spec_id ? el('span', { class: 'pill pill-agent' }, q.spec_id) : null,
+      q.plan_id ? el('span', { class: 'pill pill-agent' }, `plan:${q.plan_id}`) : null,
       q.area ? el('span', { class: 'pill' }, q.area) : null,
+      ...(q.tags ?? []).map((t) => el('span', { class: 'pill pill-tag' }, `#${t}`)),
       el('span', { class: 'mono-meta' }, `${q.project} · rev ${q.rev || 1} · ${q.status}`),
     );
     document.getElementById('q-dialog-critical').hidden = !q.critical;
@@ -358,7 +503,7 @@ async function openQuestionDialog(id) {
     const bodyRoot = document.getElementById('q-dialog-body');
     const bodyNodes = [];
     if (raw.body) {
-      bodyNodes.push(el('pre', { class: 'agent-pre' }, raw.body));
+      bodyNodes.push(el('div', { class: 'md-prose' }, ...renderMarkdown(raw.body)));
     }
     const isAnswered = q.status === 'confirmed' || q.status === 'delivered';
     if (isAnswered) {
@@ -367,7 +512,7 @@ async function openQuestionDialog(id) {
           'div',
           { class: 'confirmed-box' },
           el('div', { class: 'field-label' }, 'Confirmed Answer'),
-          el('p', {}, q.words || '(empty)'),
+          el('div', { class: 'md-prose' }, ...renderMarkdown(q.words || '(empty)')),
         ),
       );
     }
@@ -428,12 +573,12 @@ function buildQuestionControls(q, raw) {
               'div',
               {},
               el('span', { class: 'option-key' }, `${opt.key}. `),
-              el('strong', {}, opt.label),
+              el('strong', {}, ...renderInlineMarkdown(opt.label)),
               ' ',
               opt.recommended ? el('span', { class: 'pill pill-rec' }, 'recommended') : null,
             ),
-            opt.why ? el('div', { class: 'mono-meta' }, opt.why) : null,
-            opt.cost ? el('div', { class: 'mono-meta' }, `Cost: ${opt.cost}`) : null,
+            opt.why ? el('div', { class: 'mono-meta' }, ...renderInlineMarkdown(opt.why)) : null,
+            opt.cost ? el('div', { class: 'mono-meta' }, 'Cost: ', ...renderInlineMarkdown(opt.cost)) : null,
           ),
         ),
       );
@@ -451,7 +596,7 @@ function buildQuestionControls(q, raw) {
             'div',
             {},
             el('strong', {}, `${it.id}${it.severity ? ` [${it.severity}]` : ''}: `),
-            el('span', {}, it.text),
+            el('span', {}, ...renderInlineMarkdown(it.text)),
           ),
         ),
       );
@@ -569,16 +714,24 @@ async function openSpecDialog(project, id) {
 }
 
 function renderSpecDialog(d) {
-  document.getElementById('s-dialog-title').textContent = `${d.id} — ${d.title}`;
+  document.getElementById('s-dialog-title').replaceChildren(...renderInlineMarkdown(`${d.id} — ${d.title}`));
+  const displayTags = [...new Set([...visibleSpecTags(d.tags), ...(d.agent_context?.project_tags ?? [])])];
   document.getElementById('s-dialog-meta').replaceChildren(
     el('span', { class: 'pill pill-rec' }, d.column),
     el('span', { class: `pill${d.status === 'blocked' ? ' pill-blocked' : ''}` }, d.status),
     d.level ? el('span', { class: 'pill' }, d.level) : null,
     d.plan_id ? el('span', { class: 'pill pill-agent' }, `plan:${d.plan_id}`) : null,
+    d.area ? el('span', { class: 'pill' }, d.area) : null,
+    ...displayTags.map((t) => el('span', { class: 'pill pill-tag' }, `#${t}`)),
     el('span', { class: 'mono-meta' }, `${d.project}${d.branch ? ` · ${d.branch}` : ''}`),
   );
 
-  document.getElementById('s-dialog-summary').textContent = d.summary || 'No summary written yet.';
+  const summaryRoot = document.getElementById('s-dialog-summary');
+  if (d.summary) {
+    summaryRoot.replaceChildren(...renderMarkdown(d.summary));
+  } else {
+    summaryRoot.replaceChildren(el('p', { class: 'md-p mono-meta' }, 'No summary written yet.'));
+  }
 
   const colSel = document.getElementById('s-move-column');
   colSel.replaceChildren(...COLUMNS.map((c) => el('option', { value: c, selected: c === d.column }, c)));
@@ -619,7 +772,7 @@ function renderSpecDialog(d) {
           'li',
           { class: `task-row${t.done ? ' is-done' : ''}` },
           el('span', { class: 'mono-meta' }, t.done ? '[x]' : '[ ]'),
-          el('span', {}, `${t.index}. ${t.text}`),
+          el('span', {}, `${t.index}. `, ...renderInlineMarkdown(t.text)),
         ),
       ),
     );
@@ -773,8 +926,46 @@ function switchView(name) {
   }
 }
 
+const THEME_STORAGE_KEY = 'agentink-color-scheme';
+
+function currentTheme() {
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  return meta?.content === 'dark' ? 'dark' : 'light';
+}
+
+function applyTheme(scheme) {
+  const next = scheme === 'dark' ? 'dark' : 'light';
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (meta) meta.content = next;
+  document.documentElement.dataset.theme = next;
+}
+
+function wireThemeToggle() {
+  applyTheme(currentTheme());
+
+  const btn = document.getElementById('theme-toggle');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      const next = currentTheme() === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Theme is still applied for the active session when storage is unavailable.
+      }
+    });
+  }
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === THEME_STORAGE_KEY || e.key === null) {
+      applyTheme(e.newValue === 'dark' ? 'dark' : 'light');
+    }
+  });
+}
+
 function init() {
   wireDialogFallbacks();
+  wireThemeToggle();
 
   for (const btn of document.querySelectorAll('.nav-tab')) {
     btn.addEventListener('click', () => switchView(btn.dataset.view));

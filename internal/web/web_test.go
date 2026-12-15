@@ -29,10 +29,14 @@ func TestWebHandler_ServesPanelAssetsAndInjectedFonts(t *testing.T) {
 	}
 
 	body := rec.Body.String()
-	for _, want := range []string{`name="color-scheme"`, `/assets/styles.css`, `/assets/app.js`, `id="question-dialog"`, `id="spec-dialog"`} {
+	for _, want := range []string{`name="color-scheme" content="light"`, `/assets/theme-init.js`, `/assets/styles.css`, `/assets/app.js`, `id="theme-toggle"`, `id="question-dialog"`, `id="spec-dialog"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("index.html missing %q", want)
 		}
+	}
+
+	if strings.Index(body, `/assets/theme-init.js`) > strings.Index(body, `/assets/styles.css`) {
+		t.Errorf("theme-init.js must load before styles.css to prevent FOUC")
 	}
 
 	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") {
@@ -45,6 +49,7 @@ func TestWebHandler_ServesPanelAssetsAndInjectedFonts(t *testing.T) {
 		mime string
 	}{
 		{"/assets/styles.css", "text/css"},
+		{"/assets/theme-init.js", "javascript"},
 		{"/assets/app.js", "javascript"},
 		{"/fonts/Vollkorn-Variable.ttf", "font/ttf"},
 		{"/fonts/Nunito-Variable.ttf", "font/ttf"},
