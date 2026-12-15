@@ -1,7 +1,7 @@
 # Installing the spec flow on a machine
 
 Everything the flow needs, in the order to do it. Done once per machine; a
-repository that ships the flow in its own `.claude/` needs only steps 1, 2, 5 and 6.
+repository that ships the flow (this one does) needs only steps 1–3 and 6.
 
 ## 1. Claude Code
 
@@ -30,51 +30,56 @@ claude                                             # log in once
    obsidian vaults                                 # lists Manager
    ```
 
-5. Optional, when the vault syncs (iCloud, Syncthing, Obsidian Sync): `export
-   SPEC_VAULT_DIR=<the vault's folder on disk>`. A synced vault sometimes reads as
-   nothing through the CLI; with this set, reads fall back to the file on disk.
-6. Optional, for the drag-and-drop view of the board: *Settings → Community
+5. Optional, for the drag-and-drop view of the board: *Settings → Community
    plugins → Browse → Kanban* (mgmeyers). The board file is Kanban-compatible
    either way.
 
 ## 3. The flow itself
 
-The gist is flat; the skill is not. Clone it and put each file where Claude Code
-loads it from. The blocks on this page are bash and zsh: in fish, start `zsh`
-first, since fish refuses a bare `D=…`.
+In a repository that ships it, nothing: `.claude/skills/spec-flow/` and
+`.claude/commands/spec*.md` arrive with the clone and are the copy that loads.
+
+For every other repository, the same files live under `~/.claude/`. Copy them from
+a checkout of this repository and keep the two identical — `~/.claude` is not a
+git repository, so back up before overwriting. The blocks on this page are bash
+and zsh: in fish, start `zsh` first, since fish refuses a bare `SRC=…`.
 
 ```bash
-git clone https://gist.github.com/1a70b623c89863c8b83e42d99252d33d.git spec-flow-gist
-cd spec-flow-gist
-D=~/.claude/skills/spec-flow                       # or <repo>/.claude/skills/spec-flow for one repository
-C=~/.claude/commands                               # or <repo>/.claude/commands
-mkdir -p "$D/scripts" "$D/references" "$C"
-cp SKILL.md INSTALL.md DESCRIPTION.md "$D/"
-cp flow.sh flow.test.sh "$D/scripts/"
-cp build-cycle.md critic.md formats.md postmortem.md shell.md "$D/references/"
-cp spec.md spec-*.md "$C/"
-bash "$D/scripts/flow.test.sh"                     # flow.sh: all checks passed (no Obsidian needed)
+SRC=/path/to/aiwatcher
+mkdir -p ~/.claude/skills ~/.claude/commands
+[ -d ~/.claude/skills/spec-flow ] && cp -R ~/.claude/skills/spec-flow ~/.claude/spec-flow.bak.$(date +%Y%m%d-%H%M)
+rm -rf ~/.claude/skills/spec-flow && cp -R "$SRC/.claude/skills/spec-flow" ~/.claude/skills/spec-flow
+cp "$SRC"/.claude/commands/spec*.md ~/.claude/commands/
+ls ~/.claude/skills/spec-flow                      # SKILL.md INSTALL.md scripts/ references/
 ```
 
-Every command looks for `flow.sh` in the repository's `.claude/` first, then in
-`~/.claude/`.
+What must **not** be installed beside it: the older `ticket-*` and `manager-vault`
+skills. They move cards under board columns this flow no longer has.
+
+```bash
+ls -d ~/.claude/skills/ticket-* ~/.claude/skills/manager-vault 2>/dev/null && echo "remove these"
+```
 
 ## 4. Tools the commands call
 
 Standard on macOS and Linux: `git`, `perl` (the CLI timeout), `awk`, `sed`,
-`find`, `grep`, `mktemp`. For the build cycle's CI tier: the forge's CLI the
-project hook names (`gh`, `glab`, …), logged in. Everything else — the test
-runner, the dev server, the e2e suite, the UI driver — is whatever the
-repository's hook names.
+`find`, `grep`, `mktemp`. For the build cycle's CI tier: `glab` (GitLab) logged
+in, or the forge's CLI the project hook names. Everything else — the test runner,
+the dev server, the e2e recipes, the panel driver — is whatever the repository's
+hook names; this repository: `just`, Docker (OrbStack), Tilt, and the
+`agent-browser` skill for the panel.
 
 ```bash
-for t in git perl awk sed find grep mktemp; do command -v $t >/dev/null && echo "ok  $t" || echo "MISSING $t"; done
+for t in git perl awk sed find grep mktemp glab; do command -v $t >/dev/null && echo "ok  $t" || echo "MISSING $t"; done
 ```
 
 ## 5. The repository's side (once per repository)
 
-Install the repository's own git hooks if it has any — the flow commits with the
-hooks on — then, inside Claude Code in the repository:
+```bash
+cd /path/to/repo
+just setup-hooks            # this repository: core.hooksPath = .githooks (pre-commit, commit-msg, pre-push)
+claude                      # then, inside Claude Code:
+```
 
 ```
 /spec-board init
@@ -105,11 +110,16 @@ per column. Then the real thing:
 ```
 
 It opens the spec file under `docs/specs/`, the ticket folder with `summary.md` in
-the vault, the card in Backlog, and runs the analyst. In `session` mode, after
-each actor it stops and tells you to `/compact`; `/spec <ID>` continues.
+the vault, the card in Backlog, and runs the analyst (the architect, as planner,
+for a `light` one). In `session` mode it stops where the spec's level ends a run
+— after each actor at `high`, four times at `medium`, not before the close at
+`light` — and tells you to `/compact`; `/spec <ID>` continues.
 `/spec <ID> subagents` persists that mode: the manager delegates each actor to a
 fresh subagent and continues without a compact until a question, required approval
-or owner-started gate, unresolved blocker, or close. The whole process — actors,
+or owner-started gate, unresolved blocker, or close. A bare `light`, `medium` or
+`high` sets how much of the flow the spec gets (`/spec "A small panel fix" light`
+runs planner to close in one run); without it `/spec` classifies the brief and
+says why. The whole process — actors,
 modes, the loop, where you decide — is `SKILL.md`; the formats, the critic, the
 build cycle and the post-mortem are under `references/`.
 
@@ -120,7 +130,17 @@ build cycle and the post-mortem are under `references/`.
 | every `obs` call prints nothing, then the block fails after 15 s | Obsidian is not running, or the CLI is off | open Obsidian; enable the CLI in Settings |
 | `Obsidian is not running, or vault Manager has no board` | no vault of that name, or `init` not run | create the vault, `/spec-board init`; or `export SPEC_VAULT=<name>` |
 | `command not found: obsidian` on Linux | not on `PATH` | the symlink in step 2 |
-| `vault read of … lacks '…' after 5 tries` | a synced vault, or the CLI under load | run it again; set `SPEC_VAULT_DIR` (step 2.5) |
 | `No one spec for 'main': …` | several open specs on the branch | pass the ID |
+| `… is a legacy folder: run /spec <ID> …` | `/spec-critic` or `/spec-postmortem` on an unfolded folder | run `/spec <ID>` once |
+| `fold of … would touch uncommitted work` | dirty files link to the folder | commit or stash them, then again |
 | a note shows a newline where code had `\n` | the CLI's limit | cite `path:line` instead of pasting such code |
 
+## Codex
+
+`npm install -g @openai/codex`, `codex login`. The repository's `.agents/skills/`
+holds this directory and one `$spec*` stub per action; nothing else to install.
+`$spec <ID> subagents` uses the same continuous manager loop, including after an
+owner answers; only `session` mode asks for `/compact` between actors. Direct
+`$spec-<actor>` actions remain single-actor commands in either mode.
+Delegation must be available for a fresh critic and the post-mortem; without it
+the flow stops and asks for an independent session rather than faking a review.

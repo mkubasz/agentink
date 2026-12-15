@@ -1,0 +1,278 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Spec flow — five actors, one loop, where the owner decides",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "lanes": [
+    {
+      "id": "owner",
+      "label": "Owner"
+    },
+    {
+      "id": "actors",
+      "label": "Actors — work → clarify → critique → feedback"
+    },
+    {
+      "id": "cycle",
+      "label": "Build cycle"
+    },
+    {
+      "id": "record",
+      "label": "Memory and record"
+    }
+  ],
+  "phases": [
+    {
+      "id": "think",
+      "label": "Think — hard critic",
+      "fromCol": 0,
+      "toCol": 2
+    },
+    {
+      "id": "build",
+      "label": "Build + prove — the reviewer",
+      "fromCol": 3,
+      "toCol": 4,
+      "variant": "emphasis"
+    },
+    {
+      "id": "close",
+      "label": "Close",
+      "fromCol": 5,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": [
+    "brief",
+    "analyst",
+    "researcher",
+    "architect",
+    "developer",
+    "qa",
+    "close"
+  ],
+  "nodes": [
+    {
+      "id": "brief",
+      "lane": "owner",
+      "col": 0,
+      "type": "frontend",
+      "label": "Brief",
+      "sublabel": "/spec names the kind",
+      "tag": "fix → developer",
+      "width": 132
+    },
+    {
+      "id": "decide",
+      "lane": "owner",
+      "col": 2,
+      "type": "security",
+      "label": "Decides",
+      "sublabel": "decision points",
+      "tag": "answers in your words"
+    },
+    {
+      "id": "paid",
+      "lane": "owner",
+      "col": 4,
+      "type": "security",
+      "label": "Paid steps",
+      "sublabel": "GPU, shared cluster"
+    },
+    {
+      "id": "analyst",
+      "lane": "actors",
+      "col": 0,
+      "type": "backend",
+      "label": "Analyst",
+      "sublabel": "why"
+    },
+    {
+      "id": "researcher",
+      "lane": "actors",
+      "col": 1,
+      "type": "backend",
+      "label": "Researcher",
+      "sublabel": "what is true now"
+    },
+    {
+      "id": "architect",
+      "lane": "actors",
+      "col": 2,
+      "type": "backend",
+      "label": "Architect",
+      "sublabel": "how: plan, ADR"
+    },
+    {
+      "id": "developer",
+      "lane": "actors",
+      "col": 3,
+      "type": "backend",
+      "label": "Developer",
+      "sublabel": "tasks, proofs, commit",
+      "width": 132
+    },
+    {
+      "id": "qa",
+      "lane": "actors",
+      "col": 4,
+      "type": "backend",
+      "label": "QA",
+      "sublabel": "product running"
+    },
+    {
+      "id": "close",
+      "lane": "actors",
+      "col": 5,
+      "type": "cloud",
+      "label": "Close",
+      "sublabel": "ADR accepted, record",
+      "width": 132
+    },
+    {
+      "id": "rounds",
+      "lane": "cycle",
+      "col": 4,
+      "type": "messagebus",
+      "label": "Build cycle",
+      "sublabel": "review·tests·fixes",
+      "tag": "3 red rounds → owner",
+      "width": 132
+    },
+    {
+      "id": "vault",
+      "lane": "record",
+      "col": 1,
+      "type": "database",
+      "label": "Vault",
+      "sublabel": "notes + summary.md",
+      "tag": "memory between actors",
+      "width": 132
+    },
+    {
+      "id": "repo",
+      "lane": "record",
+      "col": 2,
+      "type": "database",
+      "label": "Repository",
+      "sublabel": "spec.md + ADR"
+    },
+    {
+      "id": "postmortem",
+      "lane": "record",
+      "col": 5,
+      "type": "external",
+      "label": "Post-mortem",
+      "sublabel": "proposes, owner says yes",
+      "width": 132
+    }
+  ],
+  "edges": [
+    {
+      "from": "brief",
+      "to": "analyst"
+    },
+    {
+      "from": "analyst",
+      "to": "researcher"
+    },
+    {
+      "from": "researcher",
+      "to": "architect"
+    },
+    {
+      "from": "architect",
+      "to": "developer"
+    },
+    {
+      "from": "developer",
+      "to": "qa"
+    },
+    {
+      "from": "qa",
+      "to": "close"
+    },
+    {
+      "from": "architect",
+      "to": "decide",
+      "label": "questions",
+      "role": "branch"
+    },
+    {
+      "from": "qa",
+      "to": "paid",
+      "label": "command",
+      "role": "branch"
+    },
+    {
+      "from": "developer",
+      "to": "rounds",
+      "label": "until green",
+      "role": "branch"
+    },
+    {
+      "from": "rounds",
+      "to": "qa",
+      "label": "green, committed",
+      "role": "return"
+    },
+    {
+      "from": "analyst",
+      "to": "vault",
+      "label": "feedback → summary",
+      "role": "async"
+    },
+    {
+      "from": "vault",
+      "to": "architect",
+      "label": "reads predecessors",
+      "role": "return",
+      "variant": "dashed"
+    },
+    {
+      "from": "close",
+      "to": "postmortem",
+      "label": "the one post-mortem",
+      "role": "async"
+    },
+    {
+      "from": "architect",
+      "to": "repo",
+      "label": "plan, ADR proposed",
+      "role": "async"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "One run = one actor",
+      "items": [
+        "/spec reads the state from the files, runs one actor to its feedback and stops",
+        "The owner compacts the context; the next /spec resumes from the note's log",
+        "Nothing the next actor needs lives in the conversation"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "The owner decides at clarify",
+      "items": [
+        "Scope at the analyst, decision points and who builds at the architect, paid steps at qa",
+        "An actor with nothing to ask says so and goes on",
+        "A fix that needs a decision goes back to the architect"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Critics are fresh agents",
+      "items": [
+        "Hard for analyst, researcher, architect; the developer's reviewer is balanced; qa has none",
+        "Handed paths, never the author's summary",
+        "The developer's critique is the review inside the build cycle"
+      ]
+    }
+  ]
+}

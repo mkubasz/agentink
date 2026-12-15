@@ -1,0 +1,312 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Spec flow — memory and delegation",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "components": [
+    {
+      "id": "owner",
+      "type": "external",
+      "label": "Owner",
+      "sublabel": "decides at clarify",
+      "pos": [
+        20,
+        300
+      ],
+      "size": [
+        120,
+        64
+      ],
+      "tag": "/compact between actors"
+    },
+    {
+      "id": "session",
+      "type": "backend",
+      "label": "Session",
+      "sublabel": "resolve, ask, bump, stop",
+      "pos": [
+        230,
+        300
+      ],
+      "size": [
+        160,
+        64
+      ],
+      "tag": "the manager"
+    },
+    {
+      "id": "actor",
+      "type": "backend",
+      "label": "Actor",
+      "sublabel": "brief = command file",
+      "pos": [
+        460,
+        120
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "tag": "session or subagent"
+    },
+    {
+      "id": "critic",
+      "type": "security",
+      "label": "Critic",
+      "sublabel": "hard | reviewer",
+      "pos": [
+        460,
+        300
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "tag": "always a fresh agent"
+    },
+    {
+      "id": "postmortem",
+      "type": "external",
+      "label": "Post-mortem",
+      "sublabel": "reads the folder",
+      "pos": [
+        460,
+        480
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "tag": "at close, proposes"
+    },
+    {
+      "id": "notes",
+      "type": "database",
+      "label": "Actor notes",
+      "sublabel": "long form, cited",
+      "pos": [
+        720,
+        100
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "summary",
+      "type": "database",
+      "label": "summary.md",
+      "sublabel": "the owner's page",
+      "pos": [
+        720,
+        210
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "board",
+      "type": "database",
+      "label": "Pipeline.md",
+      "sublabel": "the board",
+      "pos": [
+        720,
+        590
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "spec",
+      "type": "database",
+      "label": "spec.md + ADR",
+      "sublabel": "plan, gate, log, record",
+      "pos": [
+        950,
+        120
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "code",
+      "type": "backend",
+      "label": "Code + tests",
+      "sublabel": "what the cycle builds",
+      "pos": [
+        950,
+        300
+      ],
+      "size": [
+        140,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Agents — a fresh context each",
+      "wraps": [
+        "actor",
+        "critic",
+        "postmortem"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Vault — the workshop (obsidian CLI)",
+      "wraps": [
+        "notes",
+        "summary",
+        "board"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Repository — the record",
+      "wraps": [
+        "spec",
+        "code"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "owner-session",
+      "from": "owner",
+      "to": "session",
+      "label": "brief",
+      "variant": "emphasis"
+    },
+    {
+      "id": "session-actor",
+      "from": "session",
+      "to": "actor",
+      "label": "brief + paths",
+      "fromSide": "top",
+      "toSide": "left"
+    },
+    {
+      "id": "session-critic",
+      "from": "session",
+      "to": "critic",
+      "label": "paths only",
+      "variant": "security"
+    },
+    {
+      "id": "session-postmortem",
+      "from": "session",
+      "to": "postmortem",
+      "label": "at close",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "session-board",
+      "from": "session",
+      "to": "board",
+      "label": "move_card, bump",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "via": [
+        [
+          310,
+          690
+        ],
+        [
+          790,
+          690
+        ]
+      ],
+      "labelSegment": 1
+    },
+    {
+      "id": "actor-notes",
+      "from": "actor",
+      "to": "notes",
+      "label": "writes the note",
+      "labelAt": [
+        660,
+        116
+      ]
+    },
+    {
+      "id": "actor-summary",
+      "from": "actor",
+      "to": "summary",
+      "label": "short form",
+      "labelAt": [
+        660,
+        205
+      ]
+    },
+    {
+      "id": "actor-spec",
+      "from": "actor",
+      "to": "spec",
+      "label": "plan, ticks, results",
+      "fromSide": "top",
+      "toSide": "top",
+      "via": [
+        [
+          530,
+          60
+        ],
+        [
+          1020,
+          60
+        ]
+      ],
+      "labelSegment": 1
+    },
+    {
+      "id": "critic-code",
+      "from": "critic",
+      "to": "code",
+      "label": "reviews the diff",
+      "variant": "security"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Memory is files, not the conversation",
+      "items": [
+        "State = step/status in spec.md + the note's log lines",
+        "The next actor reads predecessors' Feedback and the summary",
+        "After /compact the session knows the ID and reads the rest"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Delegation",
+      "items": [
+        "session mode: the session follows the actor's command file itself",
+        "subagents mode: one subagent per actor; developer and qa two when the work splits",
+        "The critic and the post-mortem never inherit the session's context"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "What outlives a change",
+      "items": [
+        "The ADR, accepted; the plan item, updated; the spec's final record",
+        "summary.md is deleted at close; the ticket folder stays",
+        "A lesson lands in AGENT.md or a skill only on the owner's yes"
+      ]
+    }
+  ]
+}

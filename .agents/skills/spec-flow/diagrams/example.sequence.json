@@ -1,0 +1,269 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Example — the architect's run on AW-26, subagents mode",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "column_fit": "spread",
+    "viewBox": [
+      1040,
+      1090
+    ]
+  },
+  "participants": [
+    {
+      "id": "owner",
+      "type": "external",
+      "label": "Owner",
+      "sublabel": "decides at clarify"
+    },
+    {
+      "id": "session",
+      "type": "backend",
+      "label": "Session",
+      "sublabel": "the manager"
+    },
+    {
+      "id": "architect",
+      "type": "backend",
+      "label": "Architect",
+      "sublabel": "subagent"
+    },
+    {
+      "id": "critic",
+      "type": "security",
+      "label": "Hard critic",
+      "sublabel": "fresh agent"
+    },
+    {
+      "id": "vault",
+      "type": "database",
+      "label": "Vault",
+      "sublabel": "note, summary, board"
+    },
+    {
+      "id": "repo",
+      "type": "database",
+      "label": "Repository",
+      "sublabel": "spec.md, ADR"
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 330,
+      "label": "Start + work"
+    },
+    {
+      "from": 348,
+      "to": 540,
+      "label": "Clarify — the owner decides"
+    },
+    {
+      "from": 558,
+      "to": 750,
+      "label": "Critique"
+    },
+    {
+      "from": 768,
+      "to": 990,
+      "label": "Feedback + stop"
+    }
+  ],
+  "messages": [
+    {
+      "from": "owner",
+      "to": "session",
+      "y": 180,
+      "label": "/spec AW-26",
+      "variant": "emphasis"
+    },
+    {
+      "from": "session",
+      "to": "repo",
+      "y": 222,
+      "label": "resolve_spec: step architect, mode subagents",
+      "variant": "default"
+    },
+    {
+      "from": "session",
+      "to": "vault",
+      "y": 264,
+      "label": "open_note, move_card Architect, bump",
+      "variant": "default"
+    },
+    {
+      "from": "session",
+      "to": "architect",
+      "y": 306,
+      "label": "start: /spec-architect.md + paths, never a summary",
+      "variant": "emphasis"
+    },
+    {
+      "from": "architect",
+      "to": "vault",
+      "y": 378,
+      "label": "reads Feedback of analyst + researcher, writes ## Work",
+      "variant": "default"
+    },
+    {
+      "from": "architect",
+      "to": "session",
+      "y": 420,
+      "label": "returns: ## Clarify holds 3 decision points",
+      "variant": "return"
+    },
+    {
+      "from": "session",
+      "to": "owner",
+      "y": 462,
+      "label": "one round, recommended option first",
+      "variant": "emphasis"
+    },
+    {
+      "from": "owner",
+      "to": "session",
+      "y": 504,
+      "label": "answers, in the owner's words",
+      "variant": "return"
+    },
+    {
+      "from": "session",
+      "to": "vault",
+      "y": 528,
+      "label": "answers into ## Clarify, note_log clarify answered",
+      "variant": "default"
+    },
+    {
+      "from": "session",
+      "to": "critic",
+      "y": 588,
+      "label": "start: note + summary + spec paths",
+      "variant": "security"
+    },
+    {
+      "from": "critic",
+      "to": "vault",
+      "y": 630,
+      "label": "reads; finds what is contested or missing",
+      "variant": "dashed"
+    },
+    {
+      "from": "critic",
+      "to": "session",
+      "y": 672,
+      "label": "findings: blocks / should / note",
+      "variant": "return"
+    },
+    {
+      "from": "session",
+      "to": "architect",
+      "y": 714,
+      "label": "findings, as written — continue the same agent",
+      "variant": "default"
+    },
+    {
+      "from": "architect",
+      "to": "vault",
+      "y": 798,
+      "label": "## Critique settled, ## Feedback, summary How + Decisions",
+      "variant": "default"
+    },
+    {
+      "from": "architect",
+      "to": "repo",
+      "y": 840,
+      "label": "spec ## Plan, ADR as proposed",
+      "variant": "emphasis"
+    },
+    {
+      "from": "architect",
+      "to": "session",
+      "y": 882,
+      "label": "returns: feedback written",
+      "variant": "return"
+    },
+    {
+      "from": "session",
+      "to": "vault",
+      "y": 924,
+      "label": "move_card Developer, bump developer doing",
+      "variant": "default"
+    },
+    {
+      "from": "session",
+      "to": "owner",
+      "y": 966,
+      "label": "stop: /compact AW-26: developer next, then /spec AW-26",
+      "variant": "emphasis"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "session",
+      "from": 174,
+      "to": 312,
+      "type": "backend"
+    },
+    {
+      "participant": "architect",
+      "from": 300,
+      "to": 426,
+      "type": "backend"
+    },
+    {
+      "participant": "session",
+      "from": 456,
+      "to": 534,
+      "type": "backend"
+    },
+    {
+      "participant": "critic",
+      "from": 582,
+      "to": 678,
+      "type": "security"
+    },
+    {
+      "participant": "architect",
+      "from": 708,
+      "to": 888,
+      "type": "backend"
+    },
+    {
+      "participant": "session",
+      "from": 918,
+      "to": 972,
+      "type": "backend"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "What the session never does",
+      "items": [
+        "Write the architect's work or summarise it for the critic",
+        "Answer a decision point itself — an answer taken alone is `assumed`",
+        "Start the next actor in the same context"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Where the owner is asked",
+      "items": [
+        "Once, with every decision point and who builds",
+        "Again only if a critic's finding reopens an answer",
+        "Then to /compact — the files hold everything the developer reads"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "What is left behind",
+      "items": [
+        "03-architect.md: Work, Clarify, Critique, Feedback + a log of each step",
+        "summary.md: How with a flow diagram, Decisions with for and against",
+        "spec.md: Plan with tasks, proofs and gate rows; the ADR as proposed"
+      ]
+    }
+  ]
+}

@@ -10,7 +10,7 @@ owner decided, and what the repository should learn. It appends one entry to
 `postmortem.md` with its actions **proposed, not done**:
 
 ```markdown
-## 2026-10-13 — PRJ-28, analyst → qa
+## 2026-10-13 — AW-28, analyst → qa
 
 ### Steps
 - <what ran, in order, one line each; the rounds of the build cycle>
@@ -23,17 +23,30 @@ owner decided, and what the repository should learn. It appends one entry to
 ### Known
 - Known: <stable-slug> — <what happened this time, what it cost>
 ### Proposed actions
-- [ ] A1 — `src/x/AGENT.md`: "<the line, with its why>" — would have spared <what> — recurring (3) | new
-- [ ] A2 — skill `.claude/skills/<name>/`: <what it holds> — because <what was fumbled>
+- [ ] A1 — `crates/x/AGENT.md`: "<the line, with its why>" — would have spared <what> — recurring (3) | new
+- [ ] A2 — skill `.claude/skills/<name>/` + its `authored` entry in `vendor.json`: <what it holds> — because <what was fumbled>
 - [ ] A3 — `~/.claude/skills/<name>/`: <a procedure other repositories would use>
 - nowhere: <a lesson the files already state, and where>
 ```
 
 Then the session puts the proposed actions to the owner, all in one round, and
-**executes the agreed ones**: into files that are clean in `git status`,
-uncommitted, ticked `[x]` in the entry with the file written; a refused one stays
-`[ ]` with the owner's words; a target another session has dirty stays proposed
-with the reason, because a revert of that file would take the other work with it.
+**executes the agreed ones** in the spec's close worktree, in one commit of their
+own on the branch that the close lands on `main`, each ticked `[x]` in the entry with
+the file written; only a target no branch can carry (`~/.claude/skills`, the memory)
+stays uncommitted, named as such: AW-71's A2–A6 were ticked in a dirty main checkout
+and never reached `origin/main`, so AW-55's builders made the mistake its A5 describes.
+A refused one stays `[ ]` with the owner's words.
+
+**By level.** `medium` and `high`: as above. `light`: no post-mortem when the run
+went straight through. When the owner corrected the run or overruled a
+recommendation, or an item was red twice, the session
+writes the entry itself, three lines and no agent: *Did not work*, *Decisions*,
+and at most one proposed action, put to the owner like any other. Every entry, at
+any level, starts with the level the spec was opened at, the one it closed at and
+who set each (a spec raised on the way closes above `light` and gets the fresh
+agent); a level that had to be raised, or one that never used what it paid
+for (a `high` with no decision point and a green first review), is a finding about
+the rubric in `references/levels.md`, and its action is a line there.
 
 The bar for anything written here: *would a fresh agent do something differently
 next session because of it?* Three clean critic rounds are the flow working, not a
@@ -57,7 +70,7 @@ Where it goes, decided by what it is:
 | The lesson is | It goes to |
 |---|---|
 | a fact or rule about this repository's code | one line with its why in the nearest `AGENT.md` to that code, within that file's own line budget — root `AGENT.md` states its own, so a full file gets the lesson in the area file instead |
-| a procedure with steps, used in this repository | `.claude/skills/<name>/SKILL.md`, listed wherever the repository lists its skills |
+| a procedure with steps, used in this repository | `.claude/skills/<name>/SKILL.md` **and** its `authored` entry in `.claude/skills/vendor.json`, as `.claude/skills/README.md` says; without the entry it is a stray |
 | a procedure other repositories would use | `~/.claude/skills/<name>/SKILL.md` |
 | already said somewhere | nowhere; the entry names the file |
 

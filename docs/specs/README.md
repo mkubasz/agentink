@@ -1,23 +1,30 @@
 # Specs
 
 One change is one spec, carried by the spec flow (analyst → researcher →
-architect → developer → qa → close). The spec file here is the repository's
-record: a line of summary, the plan with its gate while open, the log, and the
-final record after close. The long form (the actors' notes, the owner's
-summary) lives in the owner's vault, not here.
+architect → developer → qa → close) at the level it needs (`light`, `medium` or
+`high`; `.agents/skills/spec-flow/references/levels.md`). The spec file here is
+the repository's record: a line of summary, the plan with its gate while open,
+the log, and the final record after close. Closed specs (`status: done`) move to
+`archive/` (`flow.sh` searches both `docs/specs/` and `docs/specs/archive/`);
+any undone work moves to an open spec whose plan will build it (never to a spec
+already at `qa`, and never left only in the closed record). The long form (the
+actors' notes, the owner's summary) lives in the owner's vault, not here.
 
 AgentInk is also a *consumer* of this folder: the `specflow` context reads
 `## Clarify` sections and writes answers back (docs/adr/0001). The format is
-the spec flow's (`.claude/skills/spec-flow/references/formats.md`);
+the spec flow's (`.agents/skills/spec-flow/references/formats.md`, also linked
+at `.claude/skills/spec-flow/references/formats.md`);
 docs/architecture/inventory.md §7 records how dark-factory's differed, as a
 lesson only (ADR 0003).
 
-The flow ships with the repository: the skill, its references and `flow.sh`
-under `.claude/skills/spec-flow/`, the `/spec*` commands under
-`.claude/commands/`, copied from the owner's gist (revision `a389f4e`). A
-clone needs only Claude Code and the Obsidian `Manager` vault
-(`.claude/skills/spec-flow/INSTALL.md`, steps 1, 2, 5 and 6). `flow.sh`
-checks itself with `bash .claude/skills/spec-flow/scripts/flow.test.sh`.
+The flow ships with the repository: the canonical skill, its references,
+diagrams, commands and `flow.sh` live under `.agents/skills/spec-flow/`, with
+symlinks at `.claude/skills/spec-flow` and `.claude/commands/spec*.md` for
+Claude Code and `$spec*` stubs under `.agents/skills/spec*/` for Codex and other
+agents. A clone needs only an agent CLI and the Obsidian `Manager` vault
+(`.agents/skills/spec-flow/INSTALL.md`). `flow.sh` checks itself in both bash
+and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
+.agents/skills/spec-flow/scripts/flow.test.sh`.
 
 ## Project hook
 
@@ -39,18 +46,37 @@ checks itself with `bash .claude/skills/spec-flow/scripts/flow.test.sh`.
   machine with `/plugin marketplace add samber/cc` then
   `/plugin install cc-skills-golang@samber`; the repository lists them in its
   `CLAUDE.md` once Phase 1 starts.
-- **Verification:** `just test` (Go packages and `worker/`), `just lint`
-  (golangci-lint, `ruff` + `mypy`), `just provenance` (no upstream name in the
-  tree), `just e2e` (the whole loop with fakes). One Go test: `go test
+- **Verification:** `just gate` (`just test`, `just lint`, `just provenance`)
+  runs before every commit; `just e2e` (the whole loop with fakes) runs at the
+  end of every phase / close (and as a checkpoint every three committed tasks
+  when a spec touches the pipeline). Individual commands: `just test` (Go
+  packages and `worker/`), `just lint` (golangci-lint, `ruff` + `mypy`),
+  `just provenance` (no upstream name in the tree). One Go test: `go test
   ./internal/<ctx>/<slice>/ -run '^TestName$' -count=1`. One worker test:
-  `uv run --project worker pytest worker/tests -k <name>`.
+  `uv run --project worker pytest worker/tests -k <name>`. Workflow controller:
+  `go test ./internal/platform/specguard/... -run '^TestName$' -count=1`;
+  CLI: `go test ./cmd/specguard/... -run '^TestName$' -count=1`.
+  A single-test run passes only on an explicit named `PASS` / executed test:
+  exit 0 with zero matched tests or a `SKIP` never turns a row green. A failing
+  test outside the spec's paths blocks only after one check on a clean `HEAD`
+  worktree; if it fails or flakes there too, log it in `## Open` rather than
+  blocking the spec.
+  On macOS use a short, physical temporary directory (for example one created
+  below `/private/tmp`) in `TMPDIR` for local verification: Unix socket paths
+  have an OS length limit and symlinked temporary roots differ from CLI cwd.
+  Expose an existing user-installed linter through per-command `PATH` if needed;
+  this does not change shell profiles or install software.
 - **Gate places:** *local* (`just test`, `just lint`, `just provenance`,
   `just e2e`: the fake agent → WebDAV → stub worker → spec → fake herdr round
-  trip, no devices);
+  trip, no devices — proved first by native CLI/test commands);
   *devices* (a real Boox and a real Supernote on the owner's Tailscale —
   the owner starts these, Phase 3 latency and Phase 4 OCR samples); *paid*
   (an OCR model behind an API — the owner starts it). A row on a device or a
-  paid model is never green from a stand-in.
+  paid model is never green from a stand-in. Hand a paid or device row to the
+  owner as one `just` recipe (with a free rehearsal that spends nothing before
+  any paid call) whenever feasible, never a multi-step manual procedure. Store
+  bounded, redacted QA evidence that needs to survive a reboot under
+  `.data/qa/<spec>/` (gitignored), never only in `/tmp`.
 - **Commit:** Conventional Commits (`feat(inbox): …`, `docs(adr): …`,
   `test(platform): …`), one slice per commit series. No hooks are installed
   yet; `git log` is the audit log.
@@ -60,6 +86,17 @@ checks itself with `bash .claude/skills/spec-flow/scripts/flow.test.sh`.
 - **Contract regeneration:** `just contracts` (Phase 1) regenerates Go types
   from `contracts/*.schema.json` and checks the worker's models against the
   same files; a changed schema is committed with its regenerated output.
+- **Skills:** authored skills live in `.agents/skills/<name>/SKILL.md` with a
+  symlink at `.claude/skills/<name>`.
 - **Vault:** `Manager` (the default). In a cloud session without Obsidian the
   actor notes are written to the session's scratchpad and the summary is
   posted in the reply; the spec file in this folder is the only record.
+
+## Conventions
+
+- The spec is committed with the code it describes, at the developer's commit
+  and at close.
+- `## Log` is appended to, never rewritten, and it stays the last section.
+- A gate row records what a command actually printed and where it ran. A row
+  that cannot pass is a question for the owner, never deleted or softened.
+- A spec on an unmerged branch is kept as an untaken proposal.
