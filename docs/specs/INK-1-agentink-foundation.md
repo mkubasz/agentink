@@ -109,6 +109,7 @@ The architect reads it as "no SQLite index; DuckDB or Qdrant instead" ("chrome" 
 - D5 — How does the hub call the worker? → B, a local API the daemon calls; the CLI knows nothing of it — owner, 2026-11-01 (ADR 0007)
 - D9 — Index? → A, DuckDB over the JSONL for analytics, projections in memory, Qdrant deferred — owner, 2026-11-01 ("1A"; ADR 0005)
 - D11 — How does ink that bypasses WebDAV reach the hub? → `inkd` polls synced folders it is told about (`--watch device=path`, `$AGENTINK_WATCH`), by size and mtime, every 5 s; no inotify dependency until polling proves too slow on the owner's Boox (3.3) — assumed, developer, 2026-11-02
+- D12 — Merge AgentInk into `unbrainrot-app` or keep separate and integrate by contract? → A, standalone AgentInk hub; share "Leśny zielnik" theme (`DESIGN.md`), optional local LightOCR backend behind ADR 0007 worker boundary, and optional future `unbrainrot` HTTP client for BOOX (ADR 0011) — owner, 2026-12-15: "tak zrobmy A"
 
 ## Log
 - 2026-11-01 09:50 — spec opened in the dark-factory clone (Phase 0 research)
@@ -129,3 +130,4 @@ The architect reads it as "no SQLite index; DuckDB or Qdrant instead" ("chrome" 
 - 2026-11-02 — developer: 3.4 written (`docs/architecture/security.md`: 23 controls each with its test, 6 open items with the phase that closes them); `ErrSpecPath` added to `askquestion` on the way (threat model #17); the owner's review of the document is the remaining proof
 - 2026-11-02 — owner: "zamiast make użyjmy just" — the Makefile replaced by a justfile with the same recipes plus `just gate` (ADR 0009); the log above keeps the old command names as history
 - 2026-11-02 — owner: "wyślij spec i wszystko co związane na repo" — the spec flow (skill, references, `flow.sh`, the `/spec*` commands) copied from the owner's gist into `.claude/`; 5.2 now reads the grammar from `.claude/skills/spec-flow/references/formats.md`; `flow.test.sh` green
+- 2026-12-15 — owner: "tak zrobmy A" — D12 recorded (ADR 0011): AgentInk stays a standalone hub, sharing the "Leśny zielnik" theme (`DESIGN.md`), optional local LightOCR backend behind ADR 0007's worker boundary, and optional future HTTP client integration from `unbrainrot-app` for BOOX; `spec-flow` updated from `unbrainrot-app` + `aiwatcher` and YAML `decision-pack` contract/booklet added
