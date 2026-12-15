@@ -308,6 +308,18 @@ func removeDBFiles(dbPath string) {
 	_ = os.Remove(dbPath + ".tmp")
 }
 
+// Ping verifies the DuckDB handle is still open and responsive for readiness probes.
+func (idx *Index) Ping(ctx context.Context) error {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+
+	if idx.closed {
+		return ErrClosed
+	}
+
+	return idx.db.PingContext(ctx)
+}
+
 // Close synchronously closes the DuckDB handle, releasing its file lock.
 func (idx *Index) Close() error {
 	idx.mu.Lock()

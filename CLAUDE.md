@@ -23,6 +23,25 @@
 - **Go style:** the `samber/cc-skills-golang` skills (`golang-project-layout`,
   `golang-lint`, `golang-testing`, `golang-error-handling`, `golang-naming`);
   `.golangci.yml` is the source of truth; `//nolint:<linter> // reason` only.
+- **Go config, logging, channels & reliability:**
+  - **Config:** keep env/flag resolution in `internal/platform/config/` with an
+    explicit boot-time `cfg.Validate()` (loud startup errors, never `panic`),
+    plus `AGENTINK_LOG_LEVEL` (`slog.Level`) and `AGENTINK_LOG_FORMAT` (`text|json`).
+  - **Logging:** structured `log/slog` everywhere; attach
+    `slog.NewLogLogger(logger.Handler(), slog.LevelWarn)` to `http.Server.ErrorLog`;
+    wrap HTTP surfaces with `httpapi.RecoverPanic` and `httpapi.LogAccess` using
+    normalized `r.Pattern` paths (never log request bodies, query strings, or tokens).
+  - **Channels & lifecycle:** never launch unowned fire-and-forget goroutines from
+    `cmd/`; run listeners and background loops as managed `lifecycleUnit`s with a
+    `sync.Once`-closed `requested` channel to distinguish graceful shutdown from
+    unexpected exit, a shared bounded `shutdownCtx` (`context.WithoutCancel(ctx)`),
+    and `errors.Join` aggregation (never discard `Close()` errors). Make `Close()`
+    idempotent via `sync.Once`. Bound concurrent external/health probes with a
+    capacity-1 `inFlight` semaphore channel.
+  - **Health & verification:** expose `/healthz/live` and `/healthz/ready` with
+    parallel bounded dependency checks (never blocking liveness on external CLIs);
+    run `just race` (`go test -race ./...`) alongside `just gate` when touching
+    concurrency, channels, or lifecycle code.
 - **Work:** TDD, one slice at a time, Conventional Commits, an ADR and a
   licence entry in `ACKNOWLEDGMENTS.md` for every new dependency, and an ADR
   for every decision that is expensive to reverse.

@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,6 +31,8 @@ const (
 	EnvProfilesFile      = "AGENTINK_PROFILES_FILE"
 	EnvSkillsFile        = "AGENTINK_SKILLS_FILE"
 	EnvSkillDirs         = "AGENTINK_SKILL_DIRS"
+	EnvLogLevel          = "AGENTINK_LOG_LEVEL"
+	EnvLogFormat         = "AGENTINK_LOG_FORMAT"
 )
 
 // Feature toggles and defaults.
@@ -37,6 +40,8 @@ const (
 	WebDAVOff                = "off"
 	HTTPOff                  = "off"
 	RenderOff                = "off"
+	LogFormatText            = "text"
+	LogFormatJSON            = "json"
 	DefaultHTTPListen        = "127.0.0.1:8090"
 	DefaultMaxActiveMissions = 4
 )
@@ -91,6 +96,10 @@ type Config struct {
 	// Watch lists synced folders the hub polls for ink that did not come over
 	// WebDAV (a Boox returning the annotated PDF through Syncthing, brief §6.3).
 	Watch []WatchFolder
+	// LogLevel controls inkd structured logging verbosity (default slog.LevelInfo).
+	LogLevel slog.Level
+	// LogFormat selects "text" (default) or "json" for structured slog output.
+	LogFormat string
 }
 
 // WatchFolder is one synced folder and the device credited with what
@@ -149,6 +158,17 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		SkillsFile:        strings.TrimSpace(getenv(EnvSkillsFile)),
 		SkillDirs:         ParseSkillDirs(getenv(EnvSkillDirs)),
 		WebDAVListen:      first(getenv(EnvWebDAV), ":8080"),
+		LogLevel:          slog.LevelInfo,
+		LogFormat:         strings.ToLower(strings.TrimSpace(first(getenv(EnvLogFormat), LogFormatText))),
+	}
+
+	if rawLevel := strings.TrimSpace(getenv(EnvLogLevel)); rawLevel != "" {
+		lvl, err := ParseLogLevel(rawLevel)
+		if err != nil {
+			return Config{}, err
+		}
+
+		cfg.LogLevel = lvl
 	}
 
 	if rawMax := strings.TrimSpace(getenv(EnvMaxActiveMissions)); rawMax != "" {
@@ -166,7 +186,16 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 	}
 
 	cfg.Watch = watch
+	applyPathDefaults(&cfg, home, getenv)
 
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+
+	return cfg, nil
+}
+
+func applyPathDefaults(cfg *Config, home string, getenv func(string) string) {
 	if cfg.DataDir == "" {
 		cfg.DataDir = filepath.Join(first(getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")), "agentink")
 	}
@@ -187,8 +216,6 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 
 		cfg.SocketPath = filepath.Join(runtime, "agentink.sock")
 	}
-
-	return cfg, nil
 }
 
 // ParseSkillDirs splits comma- or path-list-separated skill root directories.

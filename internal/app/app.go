@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
@@ -74,17 +76,28 @@ type App struct {
 	ingest        *ingestink.Handler
 	share         *webdav.Handler
 	sse           *httpapi.SSEBroker
+	health        *httpapi.HealthHandler
 	mux           *http.ServeMux
 	webMux        *http.ServeMux
 	logger        *slog.Logger
 	render        string // "on", or why rendering is off
 	webdavURL     string // what readers use, or why the share is off
 	httpURL       string // local browser panel URL, or "off"
+	closeOnce     sync.Once
+	closeErr      error
 }
 
 // New opens the store, replays every project's log into the projections and
 // wires the routes. Close releases the store.
 func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+
 	store, err := eventlog.OpenStore(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -128,6 +141,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	}
 	a.bus = bus.New(store, logger)
 	a.logger = logger
+	a.health = newHealthHandler(cfg.DataDir, duck, logger)
 	a.confirm = confirmanswer.New(a.bus, a.questions, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
 	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
@@ -185,6 +199,30 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	return a, nil
 }
 
+func newHealthHandler(dataDir string, duck *duckindex.Index, logger *slog.Logger) *httpapi.HealthHandler {
+	return httpapi.NewHealthHandler([]httpapi.DependencyCheck{
+		{
+			Name: "eventlog",
+			Check: func(context.Context) error {
+				info, err := os.Stat(dataDir)
+				if err != nil {
+					return err
+				}
+
+				if !info.IsDir() {
+					return fmt.Errorf("app: data dir %q is not a directory", dataDir)
+				}
+
+				return nil
+			},
+		},
+		{
+			Name:  "duckdb",
+			Check: duck.Ping,
+		},
+	}, logger)
+}
+
 // wireShare builds the readers' WebDAV tree under <data>/dav and hands every
 // upload to ingestink; the listener itself is the daemon's (see ShareHandler).
 func (a *App) wireShare() error {
@@ -215,6 +253,9 @@ func (a *App) onPut(p webdav.Put) {
 		a.logger.Error("ingest from share failed", "project", p.Project, "file", p.Rel, "err", err)
 	}
 }
+
+// HasWatchers reports whether any sync folders are configured for Watch.
+func (a *App) HasWatchers() bool { return len(a.cfg.Watch) > 0 }
 
 // Watch polls the configured sync folders until ctx is done (spec 3.2b). It
 // returns at once when none is configured.
@@ -382,6 +423,8 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 		}),
 	)
 
+	mux.Handle("GET /healthz/live", http.HandlerFunc(a.health.HandleLive))
+	mux.Handle("GET /healthz/ready", http.HandlerFunc(a.health.HandleReady))
 	mux.Handle("GET /v1/status", http.HandlerFunc(a.status))
 	mux.Handle("GET /v1/projects", listprojects.New(a.registry))
 	mux.Handle("POST /v1/projects", registerproject.New(a.bus, a.registry, nil))
@@ -413,11 +456,15 @@ func (a *App) status(w http.ResponseWriter, _ *http.Request) {
 }
 
 // Handler is the daemon's Unix-socket HTTP API (includes /v1/devices*).
-func (a *App) Handler() http.Handler { return a.mux }
+func (a *App) Handler() http.Handler {
+	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.mux))
+}
 
 // WebHandler is the hardened loopback TCP handler (browser panel + shared API,
 // excluding /v1/devices* and guarded against DNS rebinding and CSRF).
-func (a *App) WebHandler() http.Handler { return httpapi.LoopbackGuard(a.webMux) }
+func (a *App) WebHandler() http.Handler {
+	return httpapi.LoopbackGuard(httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webMux)))
+}
 
 // Bus is the daemon's event bus: the seam the end-to-end skeleton uses to
 // stand in for the slices later phases add, and that those slices subscribe
@@ -427,37 +474,42 @@ func (a *App) Bus() *bus.Bus { return a.bus }
 // DataDir is where the daemon keeps its logs and pages.
 func (a *App) DataDir() string { return a.cfg.DataDir }
 
-// Close drains background workers, stops live event streams, and releases DuckDB and the store.
+// Close drains background workers, stops live event streams, and releases DuckDB
+// and the store. Close is idempotent via sync.Once and returns all errors joined.
 func (a *App) Close() error {
-	a.sse.Close()
+	a.closeOnce.Do(func() {
+		a.sse.Close()
 
-	if a.obsBackup != nil {
-		a.obsBackup.Close()
-	}
-
-	if a.deliver != nil {
-		a.deliver.Close()
-	}
-
-	if a.watchMissions != nil {
-		a.watchMissions.Close()
-	}
-
-	var errs []error
-
-	if a.duck != nil {
-		if err := a.duck.Close(); err != nil {
-			errs = append(errs, err)
+		if a.obsBackup != nil {
+			a.obsBackup.Close()
 		}
-	}
 
-	if a.store != nil {
-		if err := a.store.Close(); err != nil {
-			errs = append(errs, err)
+		if a.deliver != nil {
+			a.deliver.Close()
 		}
-	}
 
-	return errors.Join(errs...)
+		if a.watchMissions != nil {
+			a.watchMissions.Close()
+		}
+
+		var errs []error
+
+		if a.duck != nil {
+			if err := a.duck.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+
+		if a.store != nil {
+			if err := a.store.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+
+		a.closeErr = errors.Join(errs...)
+	})
+
+	return a.closeErr
 }
 
 type specQuestionsAdapter struct {

@@ -1,0 +1,125 @@
+package httpapi
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+	"strings"
+	"time"
+)
+
+type responseCapture struct {
+	http.ResponseWriter
+	status      int
+	written     int64
+	wroteHeader bool
+}
+
+func (rc *responseCapture) WriteHeader(code int) {
+	if !rc.wroteHeader {
+		rc.status = code
+		rc.wroteHeader = true
+	}
+
+	rc.ResponseWriter.WriteHeader(code)
+}
+
+func (rc *responseCapture) Write(p []byte) (int, error) {
+	if !rc.wroteHeader {
+		rc.status = http.StatusOK
+		rc.wroteHeader = true
+	}
+
+	n, err := rc.ResponseWriter.Write(p)
+	rc.written += int64(n)
+
+	return n, err
+}
+
+// Flush preserves http.Flusher for streaming handlers such as SSEBroker.
+func (rc *responseCapture) Flush() {
+	if fl, ok := rc.ResponseWriter.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the underlying ResponseWriter.
+func (rc *responseCapture) Unwrap() http.ResponseWriter {
+	return rc.ResponseWriter
+}
+
+// RecoverPanic catches panics from next, logs the stack trace with slog, and
+// writes a 500 JSON error if headers have not been written yet.
+func RecoverPanic(logger *slog.Logger, next http.Handler) http.Handler {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capW := &responseCapture{ResponseWriter: w, status: http.StatusOK}
+
+		defer func() {
+			if rec := recover(); rec != nil {
+				logger.Error("http handler panicked",
+					slog.String("method", r.Method),
+					slog.String("path", normalizedPattern(r)),
+					slog.Any("panic", rec),
+					slog.String("stack", string(debug.Stack())),
+				)
+
+				if !capW.wroteHeader {
+					WriteError(capW, http.StatusInternalServerError, errors.New("httpapi: internal server error"))
+				}
+			}
+		}()
+
+		next.ServeHTTP(capW, r)
+	})
+}
+
+// LogAccess logs structured HTTP request/response metadata using the normalized
+// route pattern (r.Pattern) without logging query strings, headers, or bodies.
+func LogAccess(logger *slog.Logger, next http.Handler) http.Handler {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		capW := &responseCapture{ResponseWriter: w, status: http.StatusOK}
+
+		next.ServeHTTP(capW, r)
+
+		path := normalizedPattern(r)
+		reqGroup := slog.Group("request",
+			slog.String("method", r.Method),
+			slog.String("path", path),
+		)
+		respGroup := slog.Group("response",
+			slog.Int("status", capW.status),
+			slog.Int64("size", capW.written),
+			slog.Int64("duration_ms", time.Since(start).Milliseconds()),
+		)
+
+		if strings.HasPrefix(path, "/healthz/") {
+			logger.Debug("access", reqGroup, respGroup)
+
+			return
+		}
+
+		logger.Info("access", reqGroup, respGroup)
+	})
+}
+
+func normalizedPattern(r *http.Request) string {
+	if method, path, ok := strings.Cut(r.Pattern, " "); ok && method == r.Method {
+		return path
+	}
+
+	if r.Pattern != "" {
+		return r.Pattern
+	}
+
+	return r.URL.Path
+}

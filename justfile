@@ -22,6 +22,15 @@ test:
     {{go}} test ./... -count=1
     {{uv}} run --project worker pytest -q worker/tests
 
+# Go race detector across all packages.
+race:
+    {{go}} test -race -count=1 ./...
+
+# Go static vet and vulnerability check (govulncheck when installed).
+audit:
+    {{go}} vet ./...
+    @if command -v govulncheck >/dev/null 2>&1; then govulncheck ./...; else echo "govulncheck not installed (go install golang.org/x/vuln/cmd/govulncheck@latest)"; fi
+
 # golangci-lint, ruff and mypy.
 lint:
     golangci-lint run ./...

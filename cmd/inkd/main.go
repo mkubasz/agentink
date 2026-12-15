@@ -37,6 +37,8 @@ type daemonFlags struct {
 	dataDir           string
 	socket            string
 	verbose           bool
+	logLevel          string
+	logFormat         string
 	httpListen        string
 	httpAllowAny      bool
 	render            string
@@ -64,7 +66,9 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.SetOutput(stderr)
 	fs.StringVar(&f.dataDir, "data", "", "data directory (default $"+config.EnvData+" or $XDG_DATA_HOME/agentink)")
 	fs.StringVar(&f.socket, "socket", "", "Unix socket to listen on (default $"+config.EnvSocket+" or $XDG_RUNTIME_DIR/agentink.sock)")
-	fs.BoolVar(&f.verbose, "v", false, "debug logging")
+	fs.BoolVar(&f.verbose, "v", false, "debug logging (shorthand for --log-level debug)")
+	fs.StringVar(&f.logLevel, "log-level", "", "structured log level: debug, info, warn, error (default $"+config.EnvLogLevel+" or info)")
+	fs.StringVar(&f.logFormat, "log-format", "", "structured log format: text or json (default $"+config.EnvLogFormat+" or text)")
 	fs.StringVar(&f.httpListen, "http-listen", "", "loopback host:port for the browser panel & API (default $"+config.EnvHTTP+" or "+config.DefaultHTTPListen+"; off to disable)")
 	fs.BoolVar(&f.httpAllowAny, "http-allow-any", false, "let the HTTP listener bind outside loopback (development only)")
 	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
@@ -98,6 +102,14 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 		return f, err
 	}
 
+	if f.logLevel != "" {
+		if _, err := config.ParseLogLevel(f.logLevel); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+
+			return f, err
+		}
+	}
+
 	return f, nil
 }
 
@@ -124,6 +136,18 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 
 	if f.obsidianBin != "" {
 		cfg.ObsidianBin = f.obsidianBin
+	}
+
+	if f.logLevel != "" {
+		if lvl, err := config.ParseLogLevel(f.logLevel); err == nil {
+			cfg.LogLevel = lvl
+		}
+	} else if f.verbose {
+		cfg.LogLevel = slog.LevelDebug
+	}
+
+	if f.logFormat != "" {
+		cfg.LogFormat = strings.ToLower(strings.TrimSpace(f.logFormat))
 	}
 
 	applyMissionAndShareFlags(cfg, f)
@@ -172,6 +196,7 @@ func applyMissionAndShareFlags(cfg *config.Config, f daemonFlags) {
 }
 
 type boundListener struct {
+	name    string
 	ln      net.Listener
 	handler http.Handler
 }
@@ -182,13 +207,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	level := slog.LevelInfo
-	if f.verbose {
-		level = slog.LevelDebug
-	}
-
-	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
-
 	cfg, err := config.Resolve(f.dataDir, f.socket, os.Getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -198,6 +216,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	applyFlags(&cfg, f)
 
+	if err := cfg.Validate(); err != nil {
+		fmt.Fprintln(stderr, err)
+
+		return 1
+	}
+
+	logger := config.NewLogger(stderr, cfg.LogLevel, cfg.LogFormat)
+
 	a, err := app.New(cfg, Version, logger)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -205,16 +231,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	defer a.Close() //nolint:errcheck // nothing left to do with the error at exit
-
 	listeners, err := bindListeners(ctx, cfg, a, stdout, logger)
 	if err != nil {
+		if closeErr := a.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+
 		fmt.Fprintln(stderr, err)
 
 		return 1
 	}
 
-	return serveAll(ctx, listeners, a, stderr)
+	return serveAll(ctx, listeners, a, logger, stderr)
 }
 
 func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io.Writer, logger *slog.Logger) ([]boundListener, error) {
@@ -231,7 +259,7 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 		return nil, err
 	}
 
-	out = append(out, boundListener{ln: unixLn, handler: a.Handler()})
+	out = append(out, boundListener{name: "unix", ln: unixLn, handler: a.Handler()})
 
 	fmt.Fprintf(stdout, "inkd %s listening on %s, data in %s\n", Version, cfg.SocketPath, cfg.DataDir)
 
@@ -248,7 +276,7 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 
 		url := "http://" + httpLn.Addr().String()
 		a.SetHTTPURL(url)
-		out = append(out, boundListener{ln: httpLn, handler: a.WebHandler()})
+		out = append(out, boundListener{name: "http-panel", ln: httpLn, handler: a.WebHandler()})
 
 		fmt.Fprintf(stdout, "browser panel at %s\n", url)
 	}
@@ -267,43 +295,34 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 			a.SetShareURL("http://" + davLn.Addr().String() + "/Ink/")
 		}
 
-		out = append(out, boundListener{ln: davLn, handler: a.ShareHandler()})
+		out = append(out, boundListener{name: "webdav-share", ln: davLn, handler: a.ShareHandler()})
 		fmt.Fprintf(stdout, "readers' share at %s\n", a.ShareURL())
 	}
 
 	return out, nil
 }
 
-func serveAll(ctx context.Context, listeners []boundListener, a *app.App, stderr io.Writer) int {
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	errc := make(chan error, len(listeners))
-
-	for _, b := range listeners {
-		go func(bl boundListener) {
-			err := httpapi.Serve(runCtx, bl.ln, bl.handler)
-			if err != nil {
-				cancel()
-			}
-
-			errc <- err
-		}(b)
+func serveAll(ctx context.Context, listeners []boundListener, a *app.App, logger *slog.Logger, stderr io.Writer) int {
+	units := make([]lifecycleUnit, 0, len(listeners)+1)
+	for _, bl := range listeners {
+		units = append(units, httpServerUnit(ctx, bl.name, bl.ln, bl.handler, logger))
 	}
 
-	go a.Watch(runCtx)
-
-	var code int
-
-	for range listeners {
-		if err := <-errc; err != nil {
-			fmt.Fprintln(stderr, err)
-
-			code = 1
-		}
+	if a.HasWatchers() {
+		units = append(units, watchWorkerUnit(ctx, "sync-watch", a.Watch))
 	}
 
-	return code
+	closers := []func(context.Context) error{
+		func(context.Context) error { return a.Close() },
+	}
+
+	if err := runLifecycle(ctx, units, closers, defaultShutdownTimeout); err != nil {
+		fmt.Fprintln(stderr, err)
+
+		return 1
+	}
+
+	return 0
 }
 
 // watchFlag collects --watch device=path entries.

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -46,8 +47,39 @@ func ListenUnix(ctx context.Context, path string) (net.Listener, error) {
 	return ln, nil
 }
 
-// Serve runs h on ln until ctx is done, then shuts down gracefully.
-func Serve(ctx context.Context, ln net.Listener, h http.Handler) error {
+// ServeOption configures httpapi.NewServer and ServeWithOptions.
+type ServeOption func(*serveOptions)
+
+type serveOptions struct {
+	logger          *slog.Logger
+	shutdownTimeout time.Duration
+}
+
+// WithLogger attaches a structured logger to http.Server.ErrorLog.
+func WithLogger(logger *slog.Logger) ServeOption {
+	return func(o *serveOptions) { o.logger = logger }
+}
+
+// WithShutdownTimeout overrides the graceful shutdown timeout (default 10s).
+func WithShutdownTimeout(d time.Duration) ServeOption {
+	return func(o *serveOptions) {
+		if d > 0 {
+			o.shutdownTimeout = d
+		}
+	}
+}
+
+// NewServer constructs an *http.Server with inkd's hardened timeouts and optional
+// structured slog ErrorLog bridge.
+func NewServer(ctx context.Context, h http.Handler, opts ...ServeOption) *http.Server {
+	cfg := serveOptions{shutdownTimeout: 10 * time.Second}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+
 	srv := &http.Server{
 		Handler:           h,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
@@ -56,6 +88,29 @@ func Serve(ctx context.Context, ln net.Listener, h http.Handler) error {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	if cfg.logger != nil {
+		srv.ErrorLog = slog.NewLogLogger(cfg.logger.Handler(), slog.LevelWarn)
+	}
+
+	return srv
+}
+
+// Serve runs h on ln until ctx is done, then shuts down gracefully.
+func Serve(ctx context.Context, ln net.Listener, h http.Handler) error {
+	return ServeWithOptions(ctx, ln, h)
+}
+
+// ServeWithOptions runs h on ln until ctx is done, then shuts down gracefully.
+func ServeWithOptions(ctx context.Context, ln net.Listener, h http.Handler, opts ...ServeOption) error {
+	cfg := serveOptions{shutdownTimeout: 10 * time.Second}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+
+	srv := NewServer(ctx, h, opts...)
 
 	errc := make(chan error, 1)
 
@@ -63,7 +118,7 @@ func Serve(ctx context.Context, ln net.Listener, h http.Handler) error {
 
 	select {
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.shutdownTimeout)
 		defer cancel()
 
 		if err := srv.Shutdown(shutdownCtx); err != nil {
