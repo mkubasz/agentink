@@ -1,7 +1,7 @@
 ---
 id: INK-3
 title: Browser-first dogfooding hub (API + web panel without PDF/OCR)
-step: developer
+step: done
 status: doing
 mode: session
 level: high
@@ -10,7 +10,7 @@ repo: agentink
 vault: Tickets/INK-3-browser-dogfooding-hub
 created: 2026-12-15
 updated: 2026-12-15
-tags: [spec/INK-3, step/developer, branch/main, status/doing]
+tags: [spec/INK-3, step/done, branch/main, status/doing]
 ---
 <!-- spec-card -->
 
@@ -36,11 +36,11 @@ Close the end-to-end AgentInk dogfooding loop in the browser first — HTTP API 
 
 | Behaviour | Where | Command | Result |
 |---|---|---|---|
-| G1. Full Go + Python unit tests, linters (`golangci-lint`, `ruff`, `mypy`) and clean-room provenance pass | Local workspace (`just gate`) | `TMPDIR=/private/tmp PATH="$HOME/go/bin:$PATH" just gate` | — |
-| G2. Dual-language JSON Schema contract validation passes for e-ink, browser, negative answer fixtures, and parented questions | Local workspace (`just contracts`) | `TMPDIR=/private/tmp just contracts` | — |
-| G3. Existing e-ink pipeline and new `TestE2E_BrowserLoop` (DuckDB rebuild, CAS move, security middleware, browser answer, `--wait`, `rex` wake-up without answer text, clean SSE shutdown) pass | Local workspace (`just e2e`) | `TMPDIR=/private/tmp PATH="$HOME/go/bin:$PATH" just e2e` | — |
-| G4. `inkd --http-listen 0.0.0.0:8090` exits 1 immediately without hanging; TCP listener rejects cross-origin/non-JSON mutations and hides `/v1/devices*`; closed Obsidian never blocks `inkd` | Local workspace (`cmd/inkd`, `httpapi`, `obsidianbackup`) | `TMPDIR=/private/tmp go test -v ./cmd/inkd/... ./internal/platform/httpapi/... ./internal/specflow/obsidianbackup/...` | — |
-| G5. Live „Leśny zielnik” browser panel renders grouped Inbox (Spec/Area/Plan), Kanban (7 columns + clean ticket drawer with collapsed agent context), and Plans; submitting an answer unblocks `ink ask --wait`, `critical: true` requires Approve/Reject choice, and compact `ink spec show` stays ≤ 40 lines | Live browser via `agent-browser` on `http://127.0.0.1:8090` + owner check | Scripted `agent-browser` + `ink` verification run against temporary `inkd --render off --webdav-listen off --obsidian-backup off --rex-bin off` | — |
+| G1. Full Go + Python unit tests, linters (`golangci-lint`, `ruff`, `mypy`) and clean-room provenance pass | Local workspace (`just gate`) | `TMPDIR=/private/tmp PATH="$HOME/go/bin:$PATH" just gate` | ✅ `just test`: 26 Go test pkgs `ok` (`-count=1`), `worker/tests` 32 passed (0.08s); `just lint`: `golangci-lint` `./...` & `-tags e2e ./e2e/...` 0 issues, `ruff` passed, `mypy` 0 issues (3 files); `provenance: clean` at `acae619` |
+| G2. Dual-language JSON Schema contract validation passes for e-ink, browser, negative answer fixtures, and parented questions | Local workspace (`just contracts`) | `TMPDIR=/private/tmp just contracts` | ✅ `go test ./contracts/... -count=1` `ok` (0.283s); `pytest worker/tests/test_contracts.py` 31 passed (0.09s) at `acae619` |
+| G3. Existing e-ink pipeline and new `TestE2E_BrowserLoop` (DuckDB rebuild, CAS move, security middleware, browser answer, `--wait`, `rex` wake-up without answer text, clean SSE shutdown) pass | Local workspace (`just e2e`) | `TMPDIR=/private/tmp PATH="$HOME/go/bin:$PATH" just e2e` | ✅ `TestE2E_AskToDelivery` PASS (0.35s) + `TestE2E_BrowserLoop` PASS (0.57s), `ok e2e` (1.179s) at `acae619` |
+| G4. `inkd --http-listen 0.0.0.0:8090` exits 1 immediately without hanging; TCP listener rejects cross-origin/non-JSON mutations and hides `/v1/devices*`; closed Obsidian never blocks `inkd` | Local workspace (`cmd/inkd`, `httpapi`, `obsidianbackup`) | `TMPDIR=/private/tmp go test -v ./cmd/inkd/... ./internal/platform/httpapi/... ./internal/specflow/obsidianbackup/...` | ✅ PASS (`TestRun_NonLoopbackHTTPListenFailsSynchronouslyWithoutHanging`, `TestListenLoopback_RefusesNonLoopbackByDefault`, `TestLoopbackGuard_EnforcesHostOriginAndJSON` 8/8, `TestSSEBroker_*`, `TestServe_CancelsActiveSSEStreamWithoutClosingBroker`, `TestObsidianBackup_*` 3/3; uncached in `just test -count=1`) |
+| G5. Live „Leśny zielnik” browser panel renders grouped Inbox (Spec/Area/Plan), Kanban (7 columns + clean ticket drawer with collapsed agent context), and Plans; submitting an answer unblocks `ink ask --wait`, `critical: true` requires Approve/Reject choice, and compact `ink spec show` stays ≤ 40 lines | Live browser via `agent-browser` on `http://127.0.0.1:8090` + owner check | Scripted `agent-browser` + `ink` verification run against temporary `inkd --render off --webdav-listen off --obsidian-backup off --rex-bin off` | ✅ Verified at `0cd1820` (`agent-browser` + `ink`: light `#f8f3e6` default + Dark/Light toggle, Title+Tags header, pure-DOM Markdown prose with 0 raw `**`/`` ` ``, 0 console/page errors, Inbox Per Spec/Area/Plan, Kanban 7 cols + collapsed Agent Context, Plans 0/3, `ink ask --wait` exit 0, `critical: true` stamp enforced, `ink spec show INK-3` = 15 lines; owner approved G5 OK → close 2026-12-15) |
 
 ## Log
 - 2026-12-15 13:05 — spec opened on `main`
@@ -51,3 +51,7 @@ Close the end-to-end AgentInk dogfooding loop in the browser first — HTTP API 
 - 2026-12-15 13:16 — architect blocked: 5 decisions waiting on the owner (after fresh hard critic pass: 5 blocks, 5 should, 3 notes all settled in 03-architect.md)
 - 2026-12-15 13:34 — clarify Round 1 answered (Q1=A+rex, Q2=A+DuckDB+Obsidian CLI backup+compact agent CLI, Q3=A, Q4=A, Q5=C); Pass 2 fresh hard critic run (14/14 coverage, 6 blocks / 4 should / 1 note all settled)
 - 2026-12-15 13:41 — architect done: owner approved 10-task plan (1 implementer sequentially), ADR 0012 proposed, contract file written (`INK-3-browser-dogfooding-hub.contract.md`); developer next
+- 2026-12-15 14:40 — developer done: acae619 feat(hub): add browser-first dogfooding hub, specflow, DuckDB index and rex wake-up (INK-3)
+- 2026-12-15 14:52 — qa blocked: G1–G4 green + automated G5 (agent-browser + ink) green at acae619; waiting on owner visual check for G5
+- 2026-12-15 15:02 — owner visual feedback fixed in `0cd1820` (light theme default `#f8f3e6` + toggle, Title+Tags header, pure-DOM Markdown prose)
+- 2026-12-15 15:08 — qa done: gate green (G1–G5 ✅ at `0cd1820`, owner confirmed G5 OK → close)
