@@ -35,6 +35,9 @@
         Inbox <span class="count-badge" id="nav-open-count">0</span>
       </button>
       <button type="button" class="nav-tab" data-view="plans">Plans</button>
+      <button type="button" class="nav-tab" data-view="scout">
+        Scout <span class="count-badge" id="nav-scout-count" hidden>0</span>
+      </button>
     </nav>
 
     <div class="top-controls">
@@ -246,6 +249,51 @@
           </div>
         </div>
         <div id="plans-list" class="plans-list"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 6: SCOUT EXPEDITION MAP (Long-running Research Agents + PixiJS) -->
+    <section id="view-scout" class="view-panel" aria-labelledby="scout-heading" hidden>
+      <div class="scout-header">
+        <div>
+          <h1 id="scout-heading" class="view-title">Scout Expedition Map</h1>
+          <p class="view-subtitle">Długie misje researchowe: Uczony układa szlak etapów, a Zwiadowca bada teren z wybranym ekwipunkiem (agent-browser, wyszukiwarki).</p>
+        </div>
+        <div class="scout-header-right">
+          <div id="scout-header-stats" class="scout-header-stats" aria-label="Podsumowanie wypraw"></div>
+          <div class="scout-header-actions">
+            <button type="button" id="scout-equip-btn" class="btn btn-quiet">
+              <span id="scout-equip-btn-label">Ekwipunek</span>
+            </button>
+            <button type="button" id="scout-new-btn" class="btn btn-primary">+ Nowa wyprawa</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="scout-workspace">
+        <div class="scout-main-col">
+          <div class="scout-map-card">
+            <div id="scout-map-toolbar" class="scout-map-toolbar"></div>
+            <div id="scout-pixi-stage" class="scout-pixi-stage"></div>
+            <div id="scout-trail-chips" class="scout-trail-chips" aria-label="Etapy wyprawy na mapie"></div>
+          </div>
+
+          <section id="scout-questions-panel" class="scout-panel-card" aria-label="Pytania i decyzje wyprawy"></section>
+          <section id="scout-scholar-plan" class="scout-panel-card" aria-label="Plan Uczonego"></section>
+          <section id="scout-report-panel" class="scout-panel-card" aria-label="Raport z wyprawy"></section>
+          <section id="scout-sandbox-panel" class="scout-panel-card" aria-label="Kontener badawczy OpenShell i Marimo"></section>
+        </div>
+
+        <aside class="scout-side-col" aria-label="Wyprawy, ekwipunek i dziennik">
+          <section class="scout-panel-card">
+            <h2 class="section-heading">Wyprawy badawcze</h2>
+            <div id="scout-expeditions-list" class="scout-expeditions-list"></div>
+          </section>
+
+          <section id="scout-loadout-summary" class="scout-panel-card" aria-label="Ekwipunek wyprawy"></section>
+
+          <section id="scout-journal-panel" class="scout-panel-card" aria-label="Dziennik wyprawy"></section>
+        </aside>
       </div>
     </section>
   </main>
@@ -471,6 +519,186 @@
         <div id="m-missions-list" class="mission-history-list"></div>
       </section>
     </form>
+  </dialog>
+
+  <!-- SCOUT: NEW EXPEDITION DIALOG -->
+  <dialog id="scout-new-dialog" class="sheet-dialog" closedby="any" aria-labelledby="sc-new-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="sc-new-title" class="sheet-title">Nowa wyprawa Zwiadowcy</h1>
+        <p class="mono-meta">Uczony przygotuje 5-etapowy plan badawczy na mapie. Możesz go edytować lub włączyć Auto-start.</p>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="scout-new-dialog" aria-label="Zamknij">Zamknij</button>
+    </div>
+
+    <form id="scout-new-form" class="answer-form mission-form" method="post" aria-labelledby="sc-new-title">
+      <div class="mission-field">
+        <label for="sc-topic" class="field-label">Temat researchu <span aria-hidden="true">*</span></label>
+        <input type="text" id="sc-topic" name="topic" class="text-input" placeholder="np. tokenizer from scratch" maxlength="200" required aria-describedby="sc-topic-help">
+        <span id="sc-topic-help" class="mono-meta">Główny temat wyprawy — Uczony dobierze na jego podstawie punkty szlaku na mapie.</span>
+      </div>
+
+      <div class="mission-field">
+        <label for="sc-objective" class="field-label">Cel / pytania badawcze (opcjonalnie)</label>
+        <textarea id="sc-objective" name="objective" class="text-area" rows="2" placeholder="np. Porównaj BPE, WordPiece i Unigram pod kątem implementacji w Go z naciskiem na wydajność i UTF-8." maxlength="1200"></textarea>
+      </div>
+
+      <fieldset class="scout-fieldset">
+        <legend class="field-label">Ekwipunek Zwiadowcy</legend>
+        <div id="sc-equipment-checks" class="scout-eq-checks"></div>
+      </fieldset>
+
+      <fieldset class="scout-fieldset">
+        <legend class="field-label">Silnik wykonania</legend>
+        <div class="scout-radio-row">
+          <label class="scout-radio-opt" for="sc-runtime-rex">
+            <input type="radio" id="sc-runtime-rex" name="sc-runtime" value="rex" checked>
+            <span><strong>Rex CLI</strong> (agy / claude — działa od razu z wstrzykniętym ekwipunkiem)</span>
+          </label>
+          <label class="scout-radio-opt" for="sc-runtime-api">
+            <input type="radio" id="sc-runtime-api" name="sc-runtime" value="api">
+            <span><strong>API Runner (INK-7)</strong> (przygotowany interfejs pod przyszły natywny runner)</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="mission-grid">
+        <div class="mission-field">
+          <label for="sc-project" class="field-label">Projekt (opcjonalny)</label>
+          <select id="sc-project" name="project" class="select-compact">
+            <option value="">Globalna wyprawa (bez projektu)</option>
+          </select>
+        </div>
+
+        <div class="mission-field">
+          <label for="sc-profile" class="field-label">Profil CLI</label>
+          <select id="sc-profile" name="profile" class="select-compact">
+            <option value="agy">Antigravity CLI (agy)</option>
+            <option value="claude">Claude Code (claude)</option>
+          </select>
+        </div>
+
+        <div class="mission-field">
+          <label for="sc-model" class="field-label">Model (opcjonalnie)</label>
+          <input type="text" id="sc-model" name="model" class="text-input" placeholder="domyślny z profilu" autocorrect="off" autocapitalize="none" spellcheck="false">
+        </div>
+
+        <div class="mission-field">
+          <label for="sc-effort" class="field-label">Effort</label>
+          <select id="sc-effort" name="effort" class="select-compact">
+            <option value="medium">medium</option>
+            <option value="high" selected>high</option>
+            <option value="xhigh">xhigh</option>
+            <option value="max">max</option>
+          </select>
+        </div>
+
+        <div class="mission-field">
+          <label for="sc-max-turns" class="field-label">Budżet tur (MaxTurns)</label>
+          <input type="text" id="sc-max-turns" name="max_turns" class="text-input" inputmode="numeric" value="40" pattern="[0-9]+">
+        </div>
+
+        <div class="mission-field">
+          <label for="sc-timeout-min" class="field-label">Limit czasu (minuty)</label>
+          <input type="text" id="sc-timeout-min" name="timeout_minutes" class="text-input" inputmode="numeric" value="45" pattern="[0-9]+">
+        </div>
+      </div>
+
+      <fieldset class="scout-fieldset">
+        <legend class="field-label">Kontener implementacji researchu (OpenShell + Marimo)</legend>
+        <div class="scout-sandbox-new-row">
+          <label class="checkbox-inline" for="sc-sandbox-enabled">
+            <input type="checkbox" id="sc-sandbox-enabled" name="sandbox_enabled" checked>
+            <span><strong>Utwórz sandbox Python 3.14 + uv + uv_build + Marimo</strong> (NVIDIA OpenShell z domyślnie zablokowanym egress)</span>
+          </label>
+          <div class="scout-port-inline">
+            <label for="sc-marimo-port" class="mono-meta">Port Marimo:</label>
+            <input type="text" id="sc-marimo-port" name="marimo_port" class="text-input scout-port-input" inputmode="numeric" value="2718" pattern="[0-9]+">
+          </div>
+        </div>
+      </fieldset>
+
+      <label class="checkbox-inline" for="sc-autostart">
+        <input type="checkbox" id="sc-autostart" name="auto_start">
+        <span><strong>Auto-start:</strong> wyślij Zwiadowcę natychmiast bez czekania na ręczną akceptację planu Uczonego</span>
+      </label>
+
+      <div id="sc-new-error" class="form-error" role="alert" hidden></div>
+
+      <div class="sheet-footer">
+        <button type="button" class="btn btn-quiet" data-close-dialog="scout-new-dialog">Anuluj</button>
+        <button type="submit" id="sc-create-submit" class="btn btn-primary">Utwórz plan Uczonego</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- SCOUT: EQUIPMENT VAULT DIALOG (0600 LOCAL SECRETS) -->
+  <dialog id="scout-equipment-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="sc-equip-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="sc-equip-title" class="sheet-title">Ekwipunek Zwiadowcy</h1>
+        <p class="mono-meta">Tokeny zapisywane są wyłącznie lokalnie w &lt;data&gt;/scout-equipment.json (chmod 0600) — nigdy nie trafiają do events.jsonl ani logów.</p>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="scout-equipment-dialog" aria-label="Zamknij">Zamknij</button>
+    </div>
+
+    <div class="sheet-body">
+      <div id="scout-equipment-list" class="scout-equipment-list"></div>
+
+      <form id="scout-add-equip-form" class="scout-add-equip-form" method="post" aria-labelledby="sc-add-equip-heading">
+        <h2 id="sc-add-equip-heading" class="section-heading">Dodaj własne narzędzie lub wyszukiwarkę</h2>
+        <div class="mission-grid">
+          <div class="mission-field">
+            <label for="sc-custom-id" class="field-label">ID (slug)</label>
+            <input type="text" id="sc-custom-id" name="id" class="text-input" placeholder="np. perplexity" autocorrect="off" autocapitalize="none" spellcheck="false" required>
+          </div>
+          <div class="mission-field">
+            <label for="sc-custom-name" class="field-label">Nazwa</label>
+            <input type="text" id="sc-custom-name" name="name" class="text-input" placeholder="np. Perplexity Sonar API" required>
+          </div>
+          <div class="mission-field">
+            <label for="sc-custom-env" class="field-label">Zmienna ENV (opcjonalnie)</label>
+            <input type="text" id="sc-custom-env" name="env_var" class="text-input" placeholder="np. PERPLEXITY_API_KEY" autocorrect="off" autocapitalize="none" spellcheck="false">
+          </div>
+          <div class="mission-field">
+            <label for="sc-custom-token" class="field-label">Token API (opcjonalnie)</label>
+            <input type="password" id="sc-custom-token" name="token" class="text-input" autocomplete="new-password" placeholder="zapisany w sejfie 0600">
+          </div>
+        </div>
+        <div class="mission-field">
+          <label for="sc-custom-desc" class="field-label">Opis dla Zwiadowcy</label>
+          <input type="text" id="sc-custom-desc" name="description" class="text-input" placeholder="Do czego Zwiadowca ma używać tego narzędzia">
+        </div>
+        <div class="sheet-footer">
+          <button type="submit" class="btn btn-primary btn-xs">Dodaj do ekwipunku</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- SCOUT: COMMAND & BRIEF PREVIEW DIALOG -->
+  <dialog id="scout-preview-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="sc-preview-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="sc-preview-title" class="sheet-title">Podgląd briefu Uczonego i komendy CLI</h1>
+        <p id="sc-preview-env" class="mono-meta"></p>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="scout-preview-dialog" aria-label="Zamknij">Zamknij</button>
+    </div>
+    <div class="sheet-body scout-preview-body">
+      <div class="mission-field">
+        <label for="sc-preview-cmd" class="field-label">Komenda CLI (bez wartości sekretów)</label>
+        <textarea id="sc-preview-cmd" class="text-area mission-output" rows="4" readonly></textarea>
+      </div>
+      <div class="mission-field">
+        <label for="sc-preview-brief" class="field-label">Wygenerowany brief dla Zwiadowcy</label>
+        <textarea id="sc-preview-brief" class="text-area mission-output" rows="10" readonly></textarea>
+      </div>
+      <div class="sheet-footer">
+        <button type="button" id="sc-copy-brief-btn" class="btn btn-quiet">Kopiuj brief</button>
+        <button type="button" id="sc-copy-cmd-btn" class="btn btn-primary">Kopiuj komendę</button>
+      </div>
+    </div>
   </dialog>
 
   <script type="module" src="/assets/app.js"></script>

@@ -24,6 +24,7 @@ const (
 	subcmdList      = "list"
 	keyProject      = "project"
 	keyStatus       = "status"
+	keyScout        = "scout"
 )
 
 const usage = `ink — talk to the AgentInk hub (inkd)
@@ -47,6 +48,16 @@ Commands:
   mission launch [--project P] [--profile agy] [--spec-id ID] [--idempotency-key K] "<prompt>"
   mission focus <mission-id>              focus mission pane in Rex
   mission stop <mission-id>               stop mission pane cleanly in Rex
+  scout ls [--project P] [--status S]     list Scout research expeditions
+  scout show <id>                         show expedition waypoints and status
+  scout new "<topic>" [--project P] [--equip ID…] [--auto-start]
+  scout launch <id>                       launch Scout expedition in Rex
+  scout step <id> <wp-id> --status S [--sources N] [--note "..."]
+  scout note <id> "<message>"             append Scholar/Scout field note
+  scout ask <id> --title "..." [--option "A:..."] [--recommend A] [--wait 5m]
+  scout report <id> --file <path|->       save final Markdown report
+  scout stop <id>                         stop a running Scout expedition
+  scout equipment                         list configured search/browser tools
   status                                  is inkd up, how many projects and questions
   project add <path> [--slug S] [--name N] [--specs-dir D] [--orchestrator O] [--type T] [--tag TAG]
   project list
@@ -100,26 +111,6 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 
 func (c *cli) dispatch(cmd string, args []string) int {
 	switch cmd {
-	case "ask":
-		return c.exit(c.ask(args))
-	case "answer":
-		return c.exit(c.answer(args))
-	case "inbox":
-		return c.exit(c.inbox(args))
-	case "withdraw":
-		return c.exit(c.withdraw(args))
-	case "spec":
-		return c.exit(c.spec(args))
-	case "plan":
-		return c.exit(c.plan(args))
-	case "mission":
-		return c.exit(c.mission(args))
-	case keyStatus:
-		return c.exit(c.status(args))
-	case keyProject:
-		return c.exit(c.project(args))
-	case "device":
-		return c.exit(c.device(args))
 	case "version":
 		fmt.Fprintln(c.stdout, "ink", Version)
 
@@ -128,11 +119,29 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		fmt.Fprint(c.stdout, usage)
 
 		return exitOK
-	default:
-		fmt.Fprintf(c.stderr, "ink: unknown command %q\n\n%s", cmd, usage)
-
-		return exitUsage
 	}
+
+	handlers := map[string]func([]string) error{
+		"ask":      c.ask,
+		"answer":   c.answer,
+		"inbox":    c.inbox,
+		"withdraw": c.withdraw,
+		"spec":     c.spec,
+		"plan":     c.plan,
+		"mission":  c.mission,
+		keyScout:   c.scout,
+		keyStatus:  c.status,
+		keyProject: c.project,
+		"device":   c.device,
+	}
+
+	if fn, ok := handlers[cmd]; ok {
+		return c.exit(fn(args))
+	}
+
+	fmt.Fprintf(c.stderr, "ink: unknown command %q\n\n%s", cmd, usage)
+
+	return exitUsage
 }
 
 // usageError is a wrong invocation: exit 2.

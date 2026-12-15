@@ -1,0 +1,73 @@
+[project]
+name = "agentink-scout-lab"
+version = "0.1.0"
+description = "Interactive Marimo & Python 3.14 research implementation sandbox for AgentInk Scout expeditions, isolated with NVIDIA OpenShell."
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MIT"
+dependencies = [
+  "marimo>=0.26.1,<0.27",
+  "orjson>=3.13,<4",
+  "pydantic>=2.14,<3",
+  "structlog>=26.1,<27",
+]
+
+[project.scripts]
+scout-lab = "scout_lab.__main__:main"
+
+[dependency-groups]
+dev = [
+  "mypy>=2.4,<3",
+  "pytest>=9.2,<10",
+  "ruff>=0.17.5,<0.18",
+]
+# Optional scientific & plotting stack for heavy research prototypes;
+# kept out of the base image unless requested with `uv sync --group data`.
+data = [
+  "matplotlib>=3.11,<4",
+  "numpy>=2.5,<3",
+  "polars>=2.1,<2.2",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13.9,<0.14"
+default-groups = ["dev"]
+cache-keys = [{ file = "pyproject.toml" }, { file = "scout_lab/**/*.py" }]
+
+[tool.uv.build-backend]
+module-name = "scout_lab"
+module-root = ""
+
+[tool.marimo.experimental]
+isolate_apps = true
+
+[tool.marimo.runtime]
+auto_instantiate = true
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+# Marimo notebooks use cell-function conventions checked by executing the notebook.
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "C4", "SIM", "RUF", "ASYNC", "PTH", "BLE", "N", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S104", "S105", "S106", "S603"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["scout_lab", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["marimo", "marimo.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

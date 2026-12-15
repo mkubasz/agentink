@@ -581,3 +581,98 @@ func TestDesignDoc_SplitsEinkAndBrowserPanelRules(t *testing.T) {
 		}
 	}
 }
+
+func TestWebHandler_ScoutAndPixiJSInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	getBody := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := getBody("/")
+	for _, want := range []string{
+		`data-view="scout"`,
+		`id="view-scout"`,
+		`id="scout-pixi-stage"`,
+		`id="scout-sandbox-panel"`,
+		`id="scout-new-dialog"`,
+		`id="scout-equipment-dialog"`,
+		`id="scout-preview-dialog"`,
+		`id="sc-topic"`,
+		`id="sc-sandbox-enabled"`,
+		`id="sc-marimo-port"`,
+		`id="sc-autostart"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html missing Scout element %q", want)
+		}
+	}
+
+	for _, asset := range []string{"/assets/scout.js", "/assets/scout-map.js", "/assets/vendor/pixi.min.js"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, asset, nil))
+
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
+			t.Errorf("GET %s = %d CT=%q, want 200 javascript", asset, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+
+	for _, mod := range []string{"/assets/scout.js", "/assets/scout-map.js"} {
+		js := getBody(mod)
+		for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", ".cssText"} {
+			if strings.Contains(js, bad) {
+				t.Errorf("%s contains forbidden DOM/CSP sink %q", mod, bad)
+			}
+		}
+	}
+}
+
+func TestWebHandler_ScoutDisclosuresAndMarkdownTables(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	getBody := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	scoutJS := getBody("/assets/scout.js")
+	for _, want := range []string{
+		"SCOUT_PLAN_COLLAPSED_KEY",
+		"SCOUT_REPORT_COLLAPSED_KEY",
+		"renderSandboxPanel",
+		"scout-wp-details",
+		"until-found",
+	} {
+		if !strings.Contains(scoutJS, want) {
+			t.Errorf("scout.js missing expected Scout feature %q", want)
+		}
+	}
+
+	appJS := getBody("/assets/app.js")
+	for _, want := range []string{"parseMarkdownTableRow", "md-table-wrap", "md-task-item"} {
+		if !strings.Contains(appJS, want) {
+			t.Errorf("app.js missing upgraded Markdown feature %q", want)
+		}
+	}
+}

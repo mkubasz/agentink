@@ -1,3 +1,5 @@
+import { createScoutController } from '/assets/scout.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const THEME_STORAGE_KEY = 'agentink-color-scheme';
 const VILLAGE_LAYOUT_PREFIX = 'agentink-village-layout-v1:';
@@ -686,6 +688,18 @@ function renderInlineMarkdown(text, depth = 0) {
   return nodes;
 }
 
+function parseMarkdownTableRow(line) {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map((cell) => cell.trim());
+}
+
+function isMarkdownTableSeparator(line) {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|') || !trimmed.includes('-')) return false;
+  const cells = parseMarkdownTableRow(trimmed);
+  return cells.length > 0 && cells.every((c) => /^:?-{3,}:?$/.test(c));
+}
+
 function renderMarkdown(text) {
   const raw = String(text ?? '').replaceAll('\r\n', '\n').trim();
   if (!raw) return [];
@@ -703,6 +717,7 @@ function renderMarkdown(text) {
     }
 
     if (line.trimStart().startsWith('```')) {
+      const lang = line.trimStart().slice(3).trim().replace(/[^a-zA-Z0-9_+-]/g, '');
       const codeLines = [];
       i += 1;
       while (i < lines.length && !lines[i].trimStart().startsWith('```')) {
@@ -710,14 +725,61 @@ function renderMarkdown(text) {
         i += 1;
       }
       if (i < lines.length) i += 1;
-      blocks.push(el('pre', { class: 'md-pre' }, el('code', {}, codeLines.join('\n'))));
+      blocks.push(
+        el(
+          'pre',
+          {
+            class: 'md-pre',
+            role: 'region',
+            'aria-label': lang ? `Blok kodu (${lang})` : 'Blok kodu',
+            tabindex: '0',
+          },
+          el('code', lang ? { class: `language-${lang}` } : {}, codeLines.join('\n')),
+        ),
+      );
       continue;
     }
 
-    const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
-    if (headingMatch) {
-      blocks.push(el('h3', { class: 'md-h' }, ...renderInlineMarkdown(headingMatch[1].trim())));
+    if (/^\s*(?:---+|===+|\*\*\*+|___+)\s*$/.test(line)) {
+      blocks.push(el('hr', { class: 'md-hr' }));
       i += 1;
+      continue;
+    }
+
+    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const tag = level <= 2 ? 'h3' : 'h4';
+      blocks.push(el(tag, { class: `md-h md-h${level}` }, ...renderInlineMarkdown(headingMatch[2].trim())));
+      i += 1;
+      continue;
+    }
+
+    if (line.includes('|') && i + 1 < lines.length && isMarkdownTableSeparator(lines[i + 1])) {
+      const headers = parseMarkdownTableRow(line);
+      i += 2;
+      const bodyRows = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        bodyRows.push(parseMarkdownTableRow(lines[i]));
+        i += 1;
+      }
+      const thead = el(
+        'thead',
+        {},
+        el('tr', {}, ...headers.map((h) => el('th', { scope: 'col' }, ...renderInlineMarkdown(h)))),
+      );
+      const tbody = el(
+        'tbody',
+        {},
+        ...bodyRows.map((row) =>
+          el(
+            'tr',
+            {},
+            ...headers.map((_, idx) => el('td', {}, ...renderInlineMarkdown(row[idx] ?? ''))),
+          ),
+        ),
+      );
+      blocks.push(el('div', { class: 'md-table-wrap', tabindex: '0' }, el('table', { class: 'md-table' }, thead, tbody)));
       continue;
     }
 
@@ -735,7 +797,20 @@ function renderMarkdown(text) {
       const items = [];
       while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
         const itemText = lines[i].replace(/^\s*[-*]\s+/, '');
-        items.push(el('li', {}, ...renderInlineMarkdown(itemText)));
+        const taskMatch = itemText.match(/^\[( |x|X)\]\s+(.*)$/);
+        if (taskMatch) {
+          const checked = taskMatch[1].toLowerCase() === 'x';
+          items.push(
+            el(
+              'li',
+              { class: `md-task-item ${checked ? 'is-done' : ''}` },
+              el('span', { class: 'md-task-mark', 'aria-hidden': 'true' }, checked ? '✓' : '○'),
+              el('span', {}, ...renderInlineMarkdown(taskMatch[2])),
+            ),
+          );
+        } else {
+          items.push(el('li', {}, ...renderInlineMarkdown(itemText)));
+        }
         i += 1;
       }
       blocks.push(el('ul', { class: 'md-list' }, ...items));
@@ -758,7 +833,9 @@ function renderMarkdown(text) {
       i < lines.length &&
       lines[i].trim() &&
       !lines[i].trimStart().startsWith('```') &&
+      !/^\s*(?:---+|===+|\*\*\*+|___+)\s*$/.test(lines[i]) &&
       !/^#{1,4}\s+/.test(lines[i]) &&
+      !(lines[i].includes('|') && i + 1 < lines.length && isMarkdownTableSeparator(lines[i + 1])) &&
       !lines[i].startsWith('> ') &&
       !/^\s*[-*]\s+/.test(lines[i]) &&
       !/^\s*\d+\.\s+/.test(lines[i])
@@ -1015,6 +1092,8 @@ function hashToView(hash) {
       return 'inbox';
     case 'plans':
       return 'plans';
+    case 'scout':
+      return 'scout';
     default:
       return null;
   }
@@ -1041,6 +1120,9 @@ function updateDocumentTitle() {
       break;
     case 'plans':
       document.title = 'Base Plans — AgentInk';
+      break;
+    case 'scout':
+      document.title = 'Scout Expedition Map — AgentInk';
       break;
     default:
       document.title = 'AgentInk — Forest Village & Quest Hub';
@@ -1103,6 +1185,7 @@ async function refreshAll() {
       apiFetch(`/v1/inbox?${inboxParams}`),
       apiFetch(`/v1/specs?${specParams}`),
       apiFetch(`/v1/plans?${planParams}`),
+      scoutController.refreshData(),
     ]);
 
     state.hubStatus = status ?? null;
@@ -1174,6 +1257,7 @@ function renderAllViews() {
   renderKanban();
   renderInbox();
   renderPlans();
+  scoutController.render();
   if (document.getElementById('mission-dialog')?.open) {
     syncMissionProfilesAndBanner();
     renderMissionHistoryInDialog();
@@ -3785,6 +3869,7 @@ function applyTheme(scheme) {
   const meta = document.querySelector('meta[name="color-scheme"]');
   if (meta) meta.content = next;
   document.documentElement.dataset.theme = next;
+  scoutController?.refreshTheme();
 }
 
 function wireThemeAndStorageSync() {
@@ -3839,9 +3924,34 @@ function wireThemeAndStorageSync() {
   });
 }
 
+async function copyTextHelper(text, okMsg) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      showBanner(okMsg || 'Skopiowano do schowka.');
+      return;
+    }
+  } catch {
+    // Fallback below.
+  }
+  showBanner('Zaznacz tekst powyżej i naciśnij Cmd/Ctrl+C.');
+}
+
+const scoutController = createScoutController({
+  apiFetch,
+  el,
+  renderMarkdown,
+  showBanner,
+  getProjects: () => state.projects,
+  getHubStatus: () => state.hubStatus,
+  copyText: copyTextHelper,
+  openQuestionDialog,
+});
+
 function init() {
   wireDialogFallbacks();
   wireThemeAndStorageSync();
+  scoutController.bindEvents();
 
   for (const btn of document.querySelectorAll('.nav-tab')) {
     btn.addEventListener('click', () => switchView(btn.dataset.view));

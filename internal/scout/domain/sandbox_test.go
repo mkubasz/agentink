@@ -1,0 +1,112 @@
+package domain_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/scout/domain"
+)
+
+func assertLabFileContains(t *testing.T, labDir, rel string, wants ...string) {
+	t.Helper()
+
+	raw, err := os.ReadFile(filepath.Join(labDir, rel)) //nolint:gosec // test TempDir fixture path
+	if err != nil {
+		t.Fatalf("read %s: %v", rel, err)
+	}
+
+	content := string(raw)
+	for _, want := range wants {
+		if !strings.Contains(content, want) {
+			t.Errorf("%s missing %q", rel, want)
+		}
+	}
+}
+
+func TestScaffoldSandboxWorkspace_ProducesPython314MarimoOpenShellLab(t *testing.T) {
+	t.Parallel()
+
+	labDir := filepath.Join(t.TempDir(), "lab")
+	exp := api.ScoutExpedition{
+		ID:        "01JSANDBOX01",
+		Topic:     "Tokenizer from scratch",
+		Objective: "Implement BPE and Unigram benchmarks",
+		Waypoints: []api.ScoutWaypoint{
+			{ID: "wp-1", Title: "Zakres", Status: "done", Goal: "Ustal pojęcia", Note: "- BPE\n- Unigram", SourcesCount: 3},
+		},
+		ReportMarkdown: "# Raport\n\n| Algo | Speed |\n| --- | --- |\n| BPE | Fast |\n",
+	}
+
+	allowArXiv := true
+
+	cfg, files, err := domain.ScaffoldSandboxWorkspace(labDir, exp, api.InitScoutSandboxRequest{
+		MarimoPort: 2799,
+		AllowArXiv: &allowArXiv,
+	})
+	if err != nil {
+		t.Fatalf("ScaffoldSandboxWorkspace failed: %v", err)
+	}
+
+	if !cfg.Enabled || cfg.Status != domain.SandboxStatusReady || cfg.MarimoPort != 2799 || cfg.MarimoURL != "http://127.0.0.1:2799" {
+		t.Fatalf("unexpected sandbox config: %+v", cfg)
+	}
+
+	if len(cfg.SandboxName) == 0 || len(cfg.SandboxName) > domain.MaxOpenShellSandboxNameLen {
+		t.Fatalf("sandbox name %q exceeds OpenShell 19-char limit (%d)", cfg.SandboxName, len(cfg.SandboxName))
+	}
+
+	if len(files) < 8 {
+		t.Fatalf("expected >= 8 scaffolded files, got %v", files)
+	}
+
+	assertLabFileContains(t, labDir, "pyproject.toml",
+		`requires-python = ">=3.14"`,
+		`build-backend = "uv_build"`,
+		`uv_build>=0.13.9,<0.14`,
+		`marimo>=0.26.1,<0.27`,
+	)
+	assertLabFileContains(t, labDir, "openshell-policy.yaml", "version: 1", "filesystem_policy:", `run_as_user: "1500"`, "pypi_readonly:", "arxiv_readonly:")
+	assertLabFileContains(t, labDir, "Dockerfile", "FROM ghcr.io/astral-sh/uv:0.13.9 AS uv", "FROM python:3.14-slim-bookworm", "EXPOSE 2799")
+	assertLabFileContains(t, labDir, filepath.Join("notebooks", "research_lab.py"), "def _(TOPIC, mo):", "Tokenizer from scratch")
+
+	cmds := domain.BuildOpenShellCommands(cfg)
+	if !strings.Contains(cmds.BuildImageCmd, "docker build -t agentink/") ||
+		!strings.Contains(cmds.CreateCmd, "openshell sandbox create --name ") ||
+		!strings.Contains(cmds.CreateCmd, "--from agentink/") ||
+		!strings.Contains(cmds.CreateCmd, "--forward 2799 -- marimo edit") {
+		t.Errorf("unexpected OpenShell create command: %q", cmds.CreateCmd)
+	}
+}
+
+func TestBuildScoutBrief_IncludesSandboxWhenEnabled(t *testing.T) {
+	t.Parallel()
+
+	exp := api.ScoutExpedition{
+		ID:    "01JBRIEF01",
+		Topic: "Tokenizer from scratch",
+		Sandbox: &api.ScoutSandboxConfig{
+			Enabled:      true,
+			Provider:     domain.SandboxProviderOpenShell,
+			Template:     domain.SandboxTemplatePython314Marimo,
+			SandboxName:  "scout-tokenizer-01",
+			WorkspaceDir: "/tmp/lab",
+			MarimoPort:   2718,
+			MarimoURL:    "http://127.0.0.1:2718",
+		},
+	}
+
+	brief := domain.BuildScoutBrief(exp, nil)
+	for _, want := range []string{
+		"## Research Implementation Sandbox (OpenShell + Python 3.14 + uv + Marimo)",
+		"--note-file",
+		"openshell sandbox create",
+		"http://127.0.0.1:2718",
+	} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("brief missing %q", want)
+		}
+	}
+}

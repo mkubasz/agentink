@@ -12,11 +12,15 @@ cover.out
 
 # python
 /worker/.venv/
+/scout-lab/.venv/
 __pycache__/
 *.pyc
 /worker/.pytest_cache/
 /worker/.ruff_cache/
 /worker/.mypy_cache/
+/scout-lab/.pytest_cache/
+/scout-lab/.ruff_cache/
+/scout-lab/.mypy_cache/
 
 # local data and scratch
 /.data/

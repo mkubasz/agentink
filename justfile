@@ -17,10 +17,18 @@ build:
     {{go}} build -ldflags "{{ldflags}}" -o bin/inkd ./cmd/inkd
     {{go}} build -ldflags "{{ldflags}}" -o bin/ink ./cmd/ink
 
-# Go tests and the worker's pytest.
+# Build and symlink bin/ink and bin/inkd into ~/.local/bin so `ink` is always on PATH.
+install: build
+    mkdir -p "$HOME/.local/bin"
+    ln -sf "$PWD/bin/ink" "$HOME/.local/bin/ink"
+    ln -sf "$PWD/bin/inkd" "$HOME/.local/bin/inkd"
+    @echo "installed $HOME/.local/bin/ink and $HOME/.local/bin/inkd"
+
+# Go tests and the Python test suites (worker + scout-lab).
 test:
     {{go}} test ./... -count=1
     {{uv}} run --project worker pytest -q worker/tests
+    {{uv}} run --project scout-lab pytest -q scout-lab/tests
 
 # Go race detector across all packages.
 race:
@@ -37,6 +45,8 @@ lint:
     golangci-lint run --build-tags e2e ./e2e/...
     {{uv}} run --project worker ruff check worker
     {{uv}} run --project worker mypy worker/inkworker
+    {{uv}} run --project scout-lab ruff check scout-lab
+    {{uv}} run --project scout-lab mypy scout-lab/scout_lab scout-lab/tests
 
 # Allowed to name the upstream: this justfile, CLAUDE.md, ACKNOWLEDGMENTS.md, docs/.
 # No upstream name outside the allowed files (ADR 0003, rule 4).

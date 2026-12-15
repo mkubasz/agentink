@@ -19,6 +19,8 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0011](0011-standalone-hub-with-unbrainrot-integration-boundaries.md) | AgentInk stays a standalone hub and integrates with Unbrainrot by contract | proposed |
 | [0012](0012-browser-hub-domain-duckdb-index-and-direct-answers.md) | Browser-first hub domain, disposable DuckDB index, and direct answers | accepted |
 | [0013](0013-generalized-workflows-agent-runtime-and-batched-rounds.md) | Generalized workflows, runtime-neutral agent dispatch, and batched Clarify rounds | proposed |
+| [0014](0014-scout-research-expeditions-equipment-vault-and-pixijs-map.md) | Scout research expeditions, 0600 equipment vault, and vendored PixiJS v8 map | proposed |
+| [0015](0015-scout-openshell-marimo-python314-sandbox.md) | Scout OpenShell research sandbox with Python 3.14, uv_build, and interactive Marimo | proposed |
 
 ## Template
 

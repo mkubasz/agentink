@@ -162,7 +162,10 @@ func (r *RexRuntime) Launch(ctx context.Context, req LaunchRequest) (LaunchHandl
 	callCtx, cancel := withBoundedTimeout(ctx, r.launchTimeout)
 	defer cancel()
 
-	sessionLabel := "agentink-" + req.Project
+	sessionLabel := "agentink"
+	if proj := strings.TrimSpace(req.Project); proj != "" {
+		sessionLabel = "agentink-" + proj
+	}
 
 	sessionID, err := r.findSessionByLabel(callCtx, sessionLabel)
 	if err != nil {

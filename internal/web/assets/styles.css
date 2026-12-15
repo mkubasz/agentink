@@ -2732,3 +2732,877 @@ details.agent-context:not([open])::details-content {
     outline: 1px solid var(--input);
   }
 }
+
+/* === VIEW 6: SCOUT EXPEDITION MAP (PixiJS + Scholar + Equipment Vault) === */
+
+.scout-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.scout-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.scout-header-stats,
+.scout-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scout-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(280px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.scout-main-col,
+.scout-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.scout-map-card,
+.scout-panel-card {
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.scout-map-card {
+  padding: 12px;
+}
+
+.scout-map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--border);
+  margin-bottom: 10px;
+}
+
+.scout-map-meta,
+.scout-map-actions,
+.scout-progress-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scout-map-topic {
+  font-family: var(--font-heading);
+  font-size: 1.08rem;
+  color: var(--fg);
+}
+
+.scout-pixi-stage {
+  position: relative;
+  width: 100%;
+  height: 410px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--parchment-edge);
+}
+
+.scout-pixi-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.scout-trail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.scout-wp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.scout-wp-chip:hover {
+  border-color: var(--input);
+}
+
+.scout-wp-chip.is-active {
+  background: var(--agent-soft);
+  border-color: var(--agent);
+  color: var(--agent);
+}
+
+.scout-wp-chip.is-done {
+  background: var(--secondary);
+  border-color: var(--primary);
+  color: var(--secondary-fg);
+}
+
+.scout-wp-chip.is-blocked {
+  background: var(--attention);
+  border-color: var(--destructive);
+  color: var(--destructive);
+}
+
+.scout-wp-chip.is-selected {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+
+.scout-wp-idx {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 0.72rem;
+}
+
+.scout-wp-src {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  opacity: 0.85;
+}
+
+.scout-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.scout-scholar-brief {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--agent);
+  background: var(--agent-soft);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.scout-waypoint-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scout-wp-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  background: var(--bg);
+}
+
+.scout-wp-card.is-active {
+  border-color: var(--agent);
+}
+
+.scout-wp-card.is-done {
+  border-color: var(--primary);
+}
+
+.scout-wp-card.is-blocked {
+  border-color: var(--destructive);
+  background: var(--attention);
+}
+
+.scout-wp-card.is-selected {
+  box-shadow: 0 0 0 2px var(--gold);
+}
+
+.scout-wp-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.scout-wp-card-title-row,
+.scout-wp-card-actions,
+.scout-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.scout-wp-goal {
+  margin: 6px 0 0;
+  font-size: 0.88rem;
+  color: var(--muted-fg);
+}
+
+.scout-wp-note {
+  margin: 6px 0 0;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 0.86rem;
+}
+
+.scout-plan-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scout-plan-edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scout-plan-edit-row {
+  display: grid;
+  grid-template-columns: 24px minmax(140px, 0.8fr) minmax(180px, 1.4fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.scout-plan-edit-actions,
+.scout-report-form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.scout-expeditions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scout-exp-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scout-exp-item:hover {
+  border-color: var(--input);
+}
+
+.scout-exp-item.is-active {
+  border-color: var(--primary);
+  background: var(--card);
+}
+
+.scout-exp-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.scout-exp-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scout-loadout-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scout-journal-form {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.scout-journal-form .text-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.scout-journal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.scout-journal-entry {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 0.85rem;
+}
+
+.scout-journal-entry.actor-scholar {
+  border-left: 3px solid var(--agent);
+}
+
+.scout-journal-entry.actor-scout {
+  border-left: 3px solid var(--primary);
+}
+
+.scout-journal-entry.actor-owner {
+  border-left: 3px solid var(--gold);
+}
+
+.scout-journal-entry p {
+  margin: 4px 0 0;
+}
+
+.scout-journal-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scout-fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  margin: 0;
+}
+
+.scout-eq-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.scout-eq-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.scout-eq-check-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+}
+
+.scout-radio-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.scout-radio-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.scout-equipment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.scout-equip-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scout-equip-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.scout-equip-badges,
+.scout-equip-option-row,
+.scout-equip-token-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scout-equip-token-row .text-input {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.scout-add-equip-form {
+  border-top: 1px dashed var(--border);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scout-preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scout-report-prose {
+  max-height: 460px;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.scout-report-editor {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+}
+
+@media (max-width: 980px) {
+  .scout-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .scout-pixi-stage {
+    height: 340px;
+  }
+
+  .scout-plan-edit-row {
+    grid-template-columns: 20px 1fr;
+  }
+}
+
+.scout-q-head-left,
+.scout-q-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scout-questions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scout-q-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.scout-q-card.is-pending {
+  border-color: var(--agent);
+  background: var(--agent-soft);
+}
+
+.scout-q-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scout-q-title {
+  font-family: var(--font-heading);
+  font-size: 0.98rem;
+}
+
+/* === MARKDOWN ENHANCEMENTS (TABLES, HR, HEADING HIERARCHY, TASK LISTS) === */
+
+.md-h1 {
+  font-size: 1.24rem;
+  margin-top: 14px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 4px;
+}
+
+.md-h2 {
+  font-size: 1.1rem;
+  margin-top: 12px;
+}
+
+.md-h3 {
+  font-size: 0.98rem;
+  margin-top: 10px;
+}
+
+.md-h4 {
+  font-size: 0.9rem;
+  margin-top: 8px;
+  color: var(--muted-fg);
+}
+
+.md-hr {
+  border: 0;
+  border-top: 1px dashed var(--border);
+  margin: 12px 0;
+}
+
+.md-table-wrap {
+  overflow-x: auto;
+  margin: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.md-table th,
+.md-table td {
+  text-align: left;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.md-table thead th {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  background: var(--bg);
+  color: var(--fg);
+  border-bottom: 2px solid var(--parchment-edge);
+}
+
+.md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.md-task-item {
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.md-task-mark {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--primary);
+}
+
+/* === SCOUT COLLAPSIBLE PLAN, FORMATTED WAYPOINTS & OPENSHELL SANDBOX === */
+
+.scout-plan-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scout-collapsed-hint {
+  margin: 2px 0 0;
+}
+
+.scout-objective-box {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border);
+  background: var(--bg);
+}
+
+.scout-step-sublabel {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+  margin-bottom: 4px;
+}
+
+.scout-wp-details,
+.scout-sandbox-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.scout-wp-details.is-active {
+  border-color: var(--agent);
+}
+
+.scout-wp-details.is-done {
+  border-color: var(--primary);
+}
+
+.scout-wp-details.is-blocked {
+  border-color: var(--destructive);
+  background: var(--attention);
+}
+
+.scout-wp-details.is-selected {
+  box-shadow: 0 0 0 2px var(--gold);
+}
+
+.scout-wp-summary {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.scout-wp-summary::-webkit-details-marker {
+  display: none;
+}
+
+.scout-wp-summary::before {
+  content: "▾";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.1em;
+  block-size: 1.1em;
+  flex-shrink: 0;
+  color: var(--muted-fg);
+  rotate: -90deg;
+}
+
+.scout-wp-details[open] > .scout-wp-summary::before,
+.scout-sandbox-details[open] > .scout-wp-summary::before {
+  rotate: 0deg;
+}
+
+.scout-wp-summary:hover {
+  background: var(--card);
+}
+
+.scout-wp-summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.scout-wp-summary-idx {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted-fg);
+}
+
+.scout-wp-summary-title {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 0.96rem;
+  color: var(--fg);
+}
+
+.scout-wp-summary-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.scout-wp-details::details-content,
+.scout-sandbox-details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.scout-wp-details:not([open])::details-content,
+.scout-sandbox-details:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scout-wp-summary::before {
+    transition: rotate 0.2s ease;
+  }
+
+  .scout-wp-details::details-content,
+  .scout-sandbox-details::details-content {
+    transition: block-size 0.24s ease-in-out, content-visibility 0.24s ease-in-out, display 0.24s ease-in-out;
+    transition-behavior: allow-discrete;
+  }
+}
+
+.scout-wp-body {
+  padding: 10px 12px 12px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scout-wp-goal-md,
+.scout-wp-note-md {
+  font-size: 0.9rem;
+}
+
+.scout-wp-note-md {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  border-left: 3px solid var(--primary);
+}
+
+.scout-wp-body-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.scout-report-prose.is-expanded {
+  max-height: none;
+}
+
+.scout-journal-body {
+  margin-top: 4px;
+  font-size: 0.85rem;
+}
+
+.scout-journal-body .md-p {
+  margin: 0;
+}
+
+.scout-sandbox-new-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.scout-port-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scout-port-input {
+  width: 84px;
+  font-family: var(--font-mono);
+}
+
+.scout-sandbox-primary {
+  margin-bottom: 10px;
+}
+
+.scout-sandbox-cmd-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scout-sandbox-cmd-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.scout-sandbox-cmd-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--fg);
+}
+
+.scout-sandbox-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scout-sandbox-policy .md-pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+}

@@ -42,6 +42,8 @@ import (
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	"github.com/mkubasz/agentink/internal/projects/listprojects"
 	"github.com/mkubasz/agentink/internal/projects/registerproject"
+	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
+	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 	"github.com/mkubasz/agentink/internal/specflow/logspec"
 	"github.com/mkubasz/agentink/internal/specflow/movespec"
@@ -70,6 +72,9 @@ type App struct {
 	runtime       agentsdomain.Runtime
 	dispatch      *dispatchmission.Handler
 	watchMissions *watchmissions.Worker
+	scoutExps     *scoutdomain.Expeditions
+	scoutVault    *scoutdomain.EquipmentVault
+	scoutHandler  *scoutmanage.Handler
 	specstore     *specdomain.Store
 	scanner       *syncworkspace.Scanner
 	obsBackup     *obsidianbackup.Worker
@@ -127,18 +132,28 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	scoutVault, err := scoutdomain.OpenEquipmentVault(filepath.Join(cfg.DataDir, "scout-equipment.json"))
+	if err != nil {
+		_ = duck.Close()
+		_ = store.Close()
+
+		return nil, err
+	}
+
 	a := &App{
 		cfg: cfg, version: version, store: store, duck: duck,
 		registry: projdomain.NewRegistry(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
 		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
-		agentRefs: agentsdomain.NewRefs(),
-		missions:  agentsdomain.NewMissions(),
-		profiles:  profiles,
-		skills:    skills,
-		specstore: specdomain.NewStore(),
-		sse:       httpapi.NewSSEBroker(),
-		mux:       http.NewServeMux(),
-		webMux:    http.NewServeMux(),
+		agentRefs:  agentsdomain.NewRefs(),
+		missions:   agentsdomain.NewMissions(),
+		profiles:   profiles,
+		skills:     skills,
+		scoutExps:  scoutdomain.NewExpeditions(),
+		scoutVault: scoutVault,
+		specstore:  specdomain.NewStore(),
+		sse:        httpapi.NewSSEBroker(),
+		mux:        http.NewServeMux(),
+		webMux:     http.NewServeMux(),
 	}
 	a.bus = bus.New(store, logger)
 	a.logger = logger
@@ -160,6 +175,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
 	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
 	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
+	a.bus.Subscribe("scout.expeditions", func(_ context.Context, e eventlog.Envelope) error { return a.scoutExps.Apply(e) })
 	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
 		if err := a.duck.ApplyEvent(ctx, e); err != nil {
 			a.logger.Warn("duckindex apply failed", "type", e.Type, "id", e.ID, "err", err)
@@ -332,6 +348,21 @@ func (a *App) wireOptionalWorkers() {
 		EnableLaunch: a.cfg.EnableAgentLaunch,
 		MaxActive:    a.maxActiveMissions(),
 	})
+
+	a.scoutHandler = scoutmanage.New(scoutmanage.Options{
+		Bus:         a.bus,
+		Projects:    a.registry,
+		Expeditions: a.scoutExps,
+		Vault:       a.scoutVault,
+		Reports:     scoutdomain.NewReportStore(a.cfg.DataDir),
+		Launcher: scoutLauncherAdapter{
+			enabled:  a.cfg.EnableAgentLaunch,
+			profiles: a.profiles,
+			runtime:  a.runtime,
+		},
+		DataDir:    a.cfg.DataDir,
+		SocketPath: a.cfg.SocketPath,
+	})
 }
 
 func (a *App) maxActiveMissions() int {
@@ -396,6 +427,7 @@ func (a *App) routes() {
 	a.mux.Handle("POST /v1/projects/{slug}/missions", http.HandlerFunc(a.dispatch.HandleLaunch))
 	a.mux.Handle("POST /v1/missions/{id}/focus", http.HandlerFunc(a.dispatch.HandleFocus))
 	a.mux.Handle("POST /v1/missions/{id}/stop", http.HandlerFunc(a.dispatch.HandleStop))
+	a.registerScoutWriteRoutes(a.mux, false)
 
 	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
 	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
@@ -404,7 +436,31 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/projects/{slug}/missions", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleLaunch)))
 	a.webMux.Handle("POST /v1/missions/{id}/focus", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleFocus)))
 	a.webMux.Handle("POST /v1/missions/{id}/stop", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleStop)))
+	a.registerScoutWriteRoutes(a.webMux, true)
 	a.webMux.Handle("/", web.New(pagesfonts.FS))
+}
+
+func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
+	wrap := func(h http.HandlerFunc) http.Handler {
+		if guard {
+			return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h)
+		}
+
+		return h
+	}
+
+	mux.Handle("PUT /v1/scout/equipment/{id}", wrap(a.scoutHandler.HandleUpsertEquipment))
+	mux.Handle("DELETE /v1/scout/equipment/{id}", wrap(a.scoutHandler.HandleDeleteEquipment))
+	mux.Handle("POST /v1/scout/expeditions", wrap(a.scoutHandler.HandleCreateExpedition))
+	mux.Handle("PUT /v1/scout/expeditions/{id}/plan", wrap(a.scoutHandler.HandleUpdatePlan))
+	mux.Handle("POST /v1/scout/expeditions/{id}/launch", wrap(a.scoutHandler.HandleLaunchExpedition))
+	mux.Handle("POST /v1/scout/expeditions/{id}/waypoints/{wpId}", wrap(a.scoutHandler.HandleUpdateWaypoint))
+	mux.Handle("POST /v1/scout/expeditions/{id}/notes", wrap(a.scoutHandler.HandleAppendNote))
+	mux.Handle("POST /v1/scout/expeditions/{id}/report", wrap(a.scoutHandler.HandleSaveReport))
+	mux.Handle("POST /v1/scout/expeditions/{id}/export", wrap(a.scoutHandler.HandleExportReport))
+	mux.Handle("POST /v1/scout/expeditions/{id}/focus", wrap(a.scoutHandler.HandleFocusExpedition))
+	mux.Handle("POST /v1/scout/expeditions/{id}/stop", wrap(a.scoutHandler.HandleStopExpedition))
+	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/init", wrap(a.scoutHandler.HandleInitSandbox))
 }
 
 func (a *App) registerSharedRoutes(mux *http.ServeMux) {
@@ -445,6 +501,11 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/plans", http.HandlerFunc(a.scanner.HandleListPlans))
 	mux.Handle("POST /v1/workspace/refresh", http.HandlerFunc(a.scanner.HandleRefresh))
 	mux.Handle("GET /v1/missions", http.HandlerFunc(a.dispatch.HandleList))
+	mux.Handle("GET /v1/scout/equipment", http.HandlerFunc(a.scoutHandler.HandleListEquipment))
+	mux.Handle("GET /v1/scout/expeditions", http.HandlerFunc(a.scoutHandler.HandleListExpeditions))
+	mux.Handle("GET /v1/scout/expeditions/{id}", http.HandlerFunc(a.scoutHandler.HandleGetExpedition))
+	mux.Handle("GET /v1/scout/expeditions/{id}/preview", http.HandlerFunc(a.scoutHandler.HandlePreviewExpedition))
+	mux.Handle("GET /v1/scout/expeditions/{id}/sandbox", http.HandlerFunc(a.scoutHandler.HandleGetSandbox))
 }
 
 func (a *App) status(w http.ResponseWriter, _ *http.Request) {

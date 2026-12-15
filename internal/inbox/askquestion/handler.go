@@ -91,7 +91,13 @@ func (h *Handler) Handle(ctx context.Context, req api.AskRequest) (api.AskRespon
 	return api.AskResponse{QuestionID: id, Project: project.Slug, Rev: 1, Status: domain.StatusAsked}, nil
 }
 
+const scoutGlobalProject = "scout-global"
+
 func (h *Handler) resolve(req api.AskRequest) (api.Project, error) {
+	if req.Project == scoutGlobalProject {
+		return api.Project{Slug: scoutGlobalProject, Name: "Scout"}, nil
+	}
+
 	if req.Project != "" {
 		p, err := h.projects.Get(req.Project)
 		if err != nil {

@@ -33,7 +33,10 @@ Third-party software, with licences:
 - `github.com/skip2/go-qrcode` — the QR module matrix on every page — MIT.
 - `golang.org/x/net/webdav` — the readers' WebDAV share — BSD-3-Clause.
 - `github.com/duckdb/duckdb-go/v2` — disposable in-process DuckDB materialized index inside `inkd` (ADR 0012) — MIT.
+- `pixi.js` v8.9.2 (`internal/web/assets/vendor/pixi.min.js`, bundled with `pixi.js/unsafe-eval` for strict CSP) — animated Scout Expedition Map in the browser panel (ADR 0014) — MIT.
+- `marimo` (`scout-lab/pyproject.toml`) — reactive Python notebooks for Scout research implementation labs (ADR 0015) — Apache-2.0.
+- `uv` / `uv_build` (Astral) — Python 3.14 package manager and build backend in `scout-lab/` (ADR 0015) — Apache-2.0 / MIT.
+- `pydantic`, `orjson`, `structlog` (`scout-lab/pyproject.toml`) — typed config, JSON serialization, and structured logging in `scout-lab/` (ADR 0015) — MIT / Apache-2.0.
+- NVIDIA OpenShell (`github.com/ai-openshell/openshell`, CNCF Sandbox) — optional external sandbox CLI integrated via declarative `openshell-policy.yaml` and CLI commands (ADR 0015) — Apache-2.0.
 - `just` (casey/just) — the task runner, a developer tool only (ADR 0009) — CC0-1.0.
-- Go modules and Python packages are listed in `go.mod` and
-  `worker/pyproject.toml`; each new one is recorded here with its licence
-  when it lands.
+- Go modules and Python packages are listed in `go.mod`, `worker/pyproject.toml`, and `scout-lab/pyproject.toml`; each new one is recorded here with its licence when it lands.
