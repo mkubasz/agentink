@@ -1,14 +1,28 @@
 package web_test
 
 import (
+	"bytes"
 	"context"
+	"image"
+	_ "image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/mkubasz/agentink/internal/web"
+)
+
+const (
+	wantAssetCSP    = "default-src 'none'"
+	wantStaticCache = "public, max-age=86400"
 )
 
 func TestWebHandler_ServesPanelAssetsAndInjectedFonts(t *testing.T) {
@@ -47,18 +61,28 @@ func TestWebHandler_ServesPanelAssetsAndInjectedFonts(t *testing.T) {
 	for _, tc := range []struct {
 		path string
 		mime string
+		csp  string
+		cc   string
 	}{
-		{"/assets/styles.css", "text/css"},
-		{"/assets/theme-init.js", "javascript"},
-		{"/assets/app.js", "javascript"},
-		{"/fonts/Vollkorn-Variable.ttf", "font/ttf"},
-		{"/fonts/Nunito-Variable.ttf", "font/ttf"},
+		{"/assets/styles.css", "text/css", wantAssetCSP, "no-cache"},
+		{"/assets/theme-init.js", "javascript", wantAssetCSP, "no-cache"},
+		{"/assets/app.js", "javascript", wantAssetCSP, "no-cache"},
+		{"/fonts/Vollkorn-Variable.ttf", "font/ttf", "", wantStaticCache},
+		{"/fonts/Nunito-Variable.ttf", "font/ttf", "", wantStaticCache},
 	} {
 		r := httptest.NewRecorder()
 		h.ServeHTTP(r, httptest.NewRequestWithContext(context.Background(), http.MethodGet, tc.path, nil))
 
 		if r.Code != http.StatusOK || !strings.Contains(r.Header().Get("Content-Type"), tc.mime) {
 			t.Errorf("GET %s = %d CT=%q, want 200 with %q", tc.path, r.Code, r.Header().Get("Content-Type"), tc.mime)
+		}
+
+		if tc.csp != "" && r.Header().Get("Content-Security-Policy") != tc.csp {
+			t.Errorf("GET %s CSP=%q, want %q", tc.path, r.Header().Get("Content-Security-Policy"), tc.csp)
+		}
+
+		if r.Header().Get("Cache-Control") != tc.cc {
+			t.Errorf("GET %s Cache-Control=%q, want %q", tc.path, r.Header().Get("Cache-Control"), tc.cc)
 		}
 	}
 
@@ -68,5 +92,425 @@ func TestWebHandler_ServesPanelAssetsAndInjectedFonts(t *testing.T) {
 
 	if r404.Code != http.StatusNotFound {
 		t.Fatalf("GET /assets/nope.js = %d, want 404", r404.Code)
+	}
+}
+
+func assertSceneJPEG(t *testing.T, h http.Handler, assetPath string) int {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, assetPath, nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", assetPath, rec.Code)
+	}
+
+	if ct := rec.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Errorf("GET %s Content-Type = %q, want image/jpeg", assetPath, ct)
+	}
+
+	if cc := rec.Header().Get("Cache-Control"); cc != wantStaticCache {
+		t.Errorf("GET %s Cache-Control = %q, want %s", assetPath, cc, wantStaticCache)
+	}
+
+	if csp := rec.Header().Get("Content-Security-Policy"); csp != wantAssetCSP {
+		t.Errorf("GET %s CSP = %q, want %s", assetPath, csp, wantAssetCSP)
+	}
+
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil || format != "jpeg" || cfg.Width < 800 || cfg.Height < 400 {
+		t.Errorf("GET %s invalid JPEG (%dx%d format=%q err=%v)", assetPath, cfg.Width, cfg.Height, format, err)
+	}
+
+	return rec.Body.Len()
+}
+
+func hasOpaqueInteriorPixel(img image.Image) bool {
+	b := img.Bounds()
+	for y := b.Min.Y + b.Dy()/4; y < b.Max.Y-b.Dy()/4; y++ {
+		for x := b.Min.X + b.Dx()/4; x < b.Max.X-b.Dx()/4; x++ {
+			_, _, _, a := img.At(x, y).RGBA()
+			if (a >> 8) > 200 {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func assertSpritePNG(t *testing.T, h http.Handler, assetPath string) int {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, assetPath, nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", assetPath, rec.Code)
+	}
+
+	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+		t.Errorf("GET %s Content-Type = %q, want image/png", assetPath, ct)
+	}
+
+	if cc := rec.Header().Get("Cache-Control"); cc != wantStaticCache {
+		t.Errorf("GET %s Cache-Control = %q, want %s", assetPath, cc, wantStaticCache)
+	}
+
+	if csp := rec.Header().Get("Content-Security-Policy"); csp != wantAssetCSP {
+		t.Errorf("GET %s CSP = %q, want %s", assetPath, csp, wantAssetCSP)
+	}
+
+	img, err := png.Decode(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("GET %s png.Decode failed: %v", assetPath, err)
+	}
+
+	b := img.Bounds()
+	if b.Dx() < 64 || b.Dy() < 64 {
+		t.Errorf("GET %s too small: %dx%d", assetPath, b.Dx(), b.Dy())
+	}
+
+	corners := [][2]int{
+		{b.Min.X, b.Min.Y},
+		{b.Max.X - 1, b.Min.Y},
+		{b.Min.X, b.Max.Y - 1},
+		{b.Max.X - 1, b.Max.Y - 1},
+	}
+	for _, c := range corners {
+		_, _, _, a := img.At(c[0], c[1]).RGBA()
+		if (a >> 8) != 0 {
+			t.Errorf("GET %s corner (%d,%d) alpha = %d, want 0 (transparent background)", assetPath, c[0], c[1], a>>8)
+		}
+	}
+
+	if !hasOpaqueInteriorPixel(img) {
+		t.Errorf("GET %s has no opaque interior pixels (alpha > 200)", assetPath)
+	}
+
+	return rec.Body.Len()
+}
+
+func TestWebHandler_ServesEmbeddedArtworkAndBudget(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	scenes := []string{
+		"/assets/img/world-map.jpg",
+		"/assets/img/pixel-island-empty.jpg",
+		"/assets/img/wood-planks.jpg",
+	}
+	sprites := []string{
+		"/assets/sprites/posthouse.png",
+		"/assets/sprites/watchtower.png",
+		"/assets/sprites/forge.png",
+		"/assets/sprites/windmill.png",
+		"/assets/sprites/guildboard.png",
+		"/assets/sprites/oak.png",
+		"/assets/sprites/gate.png",
+		"/assets/sprites/library.png",
+		"/assets/sprites/garrison.png",
+	}
+
+	var totalBytes int
+
+	for _, p := range scenes {
+		totalBytes += assertSceneJPEG(t, h, p)
+	}
+
+	for _, p := range sprites {
+		totalBytes += assertSpritePNG(t, h, p)
+	}
+
+	const maxArtworkBytes = 2 * 1024 * 1024
+	if totalBytes >= maxArtworkBytes {
+		t.Errorf("combined embedded artwork size = %d bytes, want < %d bytes (2 MB)", totalBytes, maxArtworkBytes)
+	}
+}
+
+func TestWebHandler_RejectsTraversalAndUnknownAssets(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	badPaths := []string{
+		"/assets/index.html",
+		"/assets/img",
+		"/assets/img/",
+		"/assets/sprites",
+		"/assets/sprites/",
+		"/assets/img/%2e%2e/styles.css",
+		"/assets/img/%2e%2e/index.html",
+		"/assets/%2e%2e/web.go",
+		"/assets/./styles.css",
+		"/assets//styles.css",
+		"/assets/nope.svg",
+		"/assets/nope.webp",
+	}
+
+	for _, p := range badPaths {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", p, rec.Code)
+		}
+	}
+}
+
+func TestWebPackage_NotImportedByCLIBinary(t *testing.T) {
+	t.Parallel()
+
+	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", "../../cmd/ink")
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list -deps ../../cmd/ink failed: %v\n%s", err, string(out))
+	}
+
+	deps := strings.Fields(string(out))
+	if slices.Contains(deps, "github.com/mkubasz/agentink/internal/web") {
+		t.Fatalf("cmd/ink must not import internal/web (embedded artwork belongs only in inkd)")
+	}
+}
+
+func TestWebHandler_IndexHTMLInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / = %d, want 200", rec.Code)
+	}
+
+	body := rec.Body.String()
+
+	required := []string{
+		`<html lang="en">`,
+		`name="color-scheme" content="light"`,
+		`<script src="/assets/theme-init.js"></script>`,
+		`<link rel="stylesheet" href="/assets/styles.css">`,
+		`<script type="module" src="/assets/app.js"></script>`,
+		`id="sse-badge"`,
+		`id="nav-open-count"`,
+		`id="project-filter"`,
+		`id="theme-toggle"`,
+		`id="refresh-btn"`,
+		`id="status-banner"`,
+		`id="view-world"`,
+		`id="world-nodes"`,
+		`id="world-directory"`,
+		`id="view-village"`,
+		`id="village-stage"`,
+		`id="building-inspector"`,
+		`id="toggle-build-btn"`,
+		`id="build-palette-bar"`,
+		`id="reset-layout-btn"`,
+		`id="view-kanban"`,
+		`id="kanban-board"`,
+		`id="side-quests-strip"`,
+		`id="view-inbox"`,
+		`id="inbox-sections"`,
+		`id="view-plans"`,
+		`id="plans-list"`,
+		`id="question-dialog"`,
+		`id="spec-dialog"`,
+		`id="mission-dialog"`,
+		`id="m-prompt"`,
+		`id="m-workflow"`,
+		`id="m-model"`,
+		`id="m-effort"`,
+		`id="m-tags"`,
+		`id="m-output"`,
+		`id="m-copy-btn"`,
+		`src="/assets/img/world-map.jpg"`,
+	}
+	for _, want := range required {
+		if !strings.Contains(body, want) {
+			t.Errorf("index.html missing required fragment %q", want)
+		}
+	}
+
+	if strings.Index(body, `/assets/theme-init.js`) > strings.Index(body, `/assets/styles.css`) {
+		t.Errorf("theme-init.js must appear before styles.css")
+	}
+
+	inlineStyleRE := regexp.MustCompile(`(?i)\sstyle\s*=`)
+	if inlineStyleRE.MatchString(body) {
+		t.Errorf("index.html contains forbidden inline style attribute (strict CSP violation)")
+	}
+
+	inlineEventRE := regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
+	if inlineEventRE.MatchString(body) {
+		t.Errorf("index.html contains forbidden inline event handler attribute (strict CSP violation)")
+	}
+
+	scriptTagRE := regexp.MustCompile(`(?is)<script(?:\s[^>]*)?>(.*?)</script>`)
+	for _, m := range scriptTagRE.FindAllStringSubmatch(body, -1) {
+		if strings.TrimSpace(m[1]) != "" {
+			t.Errorf("index.html contains forbidden inline script body (strict CSP violation): %q", m[1])
+		}
+	}
+}
+
+func TestWebHandler_StylesCSPSafeAndTokens(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/styles.css", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /assets/styles.css = %d, want 200", rec.Code)
+	}
+
+	css := rec.Body.String()
+
+	required := []string{
+		`[hidden]`,
+		`display: none !important`,
+		`#f8f3e6`,
+		`#15180f`,
+		`prefers-reduced-motion`,
+		`:focus-visible`,
+		`dialog.sheet-dialog[open]`,
+		`overscroll-behavior: contain`,
+		`.world-settlement`,
+		`.world-directory`,
+		`.iso-board-wrap`,
+		`.settlers-hud`,
+		`.settlers-overhead`,
+		`.quest-board-planks`,
+		`/assets/img/wood-planks.jpg`,
+		`.side-quests-strip`,
+		`.mission-output`,
+	}
+	for _, want := range required {
+		if !strings.Contains(css, want) {
+			t.Errorf("styles.css missing required token/rule %q", want)
+		}
+	}
+
+	extURLRE := regexp.MustCompile(`(?i)https?://`)
+	if extURLRE.MatchString(css) {
+		t.Errorf("styles.css must not reference external http(s):// URLs")
+	}
+
+	assetURLRE := regexp.MustCompile(`url\(["']?(/assets/[^)"']+)["']?\)`)
+
+	matches := assetURLRE.FindAllStringSubmatch(css, -1)
+	if len(matches) == 0 {
+		t.Errorf("styles.css should reference embedded /assets/ artwork")
+	}
+
+	for _, m := range matches {
+		assetPath := m[1]
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, httptest.NewRequestWithContext(context.Background(), http.MethodGet, assetPath, nil))
+
+		if r.Code != http.StatusOK {
+			t.Errorf("styles.css references %s which returned %d, want 200", assetPath, r.Code)
+		}
+	}
+}
+
+func TestWebHandler_AppJSSafetyInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/app.js", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /assets/app.js = %d, want 200", rec.Code)
+	}
+
+	js := rec.Body.String()
+
+	forbidden := []string{
+		"innerHTML",
+		"outerHTML",
+		"insertAdjacentHTML",
+		"document.write",
+		".cssText",
+	}
+	for _, bad := range forbidden {
+		if strings.Contains(js, bad) {
+			t.Errorf("app.js contains forbidden DOM/CSP sink %q", bad)
+		}
+	}
+
+	setAttrStyleRE := regexp.MustCompile(`setAttribute\(\s*['"]style['"]`)
+	if setAttrStyleRE.MatchString(js) {
+		t.Errorf("app.js must not call setAttribute('style', ...) under strict CSP")
+	}
+
+	stringStylePropRE := regexp.MustCompile(`\bstyle\s*:\s*['"` + "`" + `]`)
+	if stringStylePropRE.MatchString(js) {
+		t.Errorf("app.js must not pass string style attributes; use CSSOM style objects only")
+	}
+
+	required := []string{
+		"DEFAULT_WORKFLOW",
+		"worldSpecs",
+		"worldPendingInbox",
+		"shellQuote",
+		"Object.assign(node.style",
+		"VILLAGE_LAYOUT_PREFIX",
+		"/assets/img/pixel-island-empty.jpg",
+		"garrison",
+	}
+	for _, want := range required {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js missing required INK-6 architecture piece %q", want)
+		}
+	}
+
+	// Every static /assets/{img,sprites}/... path referenced in app.js must resolve 200.
+	assetRefRE := regexp.MustCompile(`/assets/(?:img|sprites)/[a-z0-9._-]+\.(?:png|jpg|jpeg)`)
+
+	refs := assetRefRE.FindAllString(js, -1)
+	if len(refs) == 0 {
+		t.Errorf("app.js should reference embedded /assets/img or /assets/sprites paths")
+	}
+
+	for _, assetPath := range refs {
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, httptest.NewRequestWithContext(context.Background(), http.MethodGet, assetPath, nil))
+
+		if r.Code != http.StatusOK {
+			t.Errorf("app.js references %s which returned %d, want 200", assetPath, r.Code)
+		}
+	}
+}
+
+func TestDesignDoc_SplitsEinkAndBrowserPanelRules(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile(filepath.Join("..", "..", "DESIGN.md"))
+	if err != nil {
+		t.Fatalf("read DESIGN.md: %v", err)
+	}
+
+	doc := string(raw)
+
+	for _, want := range []string{
+		"## Browser Panel Rules (`internal/web/`)",
+		"## Typst Page Implementation (`internal/pages/domain/templates/`)",
+		"internal/pages/",
+		"World Map",
+		"Project Village",
+		"Quest Board",
+		"Garrison",
+		"CSSOM",
+		"#f8f3e6",
+		"#15180f",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("DESIGN.md missing required surface-split clause %q", want)
+		}
 	}
 }

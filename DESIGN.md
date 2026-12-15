@@ -91,10 +91,10 @@ AgentInk wygląda jak starannie złożona kartka z notesu z chaty na skraju lasu
 
 Kolor niesie znaczenie, nigdy ozdobę — a na czytniku monochromatycznym (Supernote Manta) tę samą hierarchię zawsze potwierdzają kształt, kontrast, waga kroju i linia kropkowana:
 
-- **Płasko:** kartka to wypełnienie i jedna linia 1 px, zero cieni.
+- **Płasko (kartki e-ink `internal/pages/`):** kartka Typst PDF to wypełnienie i jedna linia 1 px, zero cieni. Panel przeglądarkowy (`internal/web/`) przenosi tę samą paletę i kroje na taktylne powierzchnie ekranowe (patrz `## Browser Panel Rules`).
 - **Dwa kroje:** `Vollkorn` w tytułach, nagłówkach i kluczach opcji; `Nunito` w treści, opisach i etykietach; `DejaVu Sans Mono` w identyfikatorach i payloadzie QR. (`Caveat` pozostaje osadzony wyłącznie jako opcjonalny krój akcentu odręcznego.)
 - **Wiersze dzieli linia kropkowana**, a stronę otwiera gałązka w kolorze mchu (`#3d5c2b`).
-- **Kontrakt e-ink / OCR jest nadrzędny:** cztery znaczniki narożne (`fiducials`), kod QR oraz wnętrza pól do pisania odręcznego zostają na czystej bieli (`#ffffff`) i pełnej czerni (`#000000`) lub wyraźnej ramce `input` (`#7a6640`), bez szumu tła i bez ditheringu.
+- **Kontrakt e-ink / OCR (`internal/pages/`) jest nadrzędny:** cztery znaczniki narożne (`fiducials`), kod QR oraz wnętrza pól do pisania odręcznego zostają na czystej bieli (`#ffffff`) i pełnej czerni (`#000000`) lub wyraźnej ramce `input` (`#7a6640`), bez szumu tła i bez ditheringu.
 
 ## Colors
 
@@ -148,13 +148,21 @@ Kolor niesie znaczenie, nigdy ozdobę — a na czytniku monochromatycznym (Super
 3. **Zasada Kropki i Ramki:** stan/etykieta to zaokrąglona pigułka bez pełnej ramki; strefa odpowiedzi / akcja ma pełną ramkę 1 px i łagodne rogi (`3pt` na papierze, `8px` na ekranie).
 4. **Zasada Lawendy:** lawenda (`#56467f` / `#e4dbee`) oznacza wyłącznie treść lub powierzchnię agenta.
 5. **Zasada Dwóch Krojów:** `Vollkorn` tylko w nagłówkach i kluczach, `Nunito` w tekście ciągłym i etykietach.
-6. **Zasada Jednej Kartki:** wypełnienie i linia 1 px, bez cieni, bez kartki w kartce; podsekcje oddziela linia kropkowana `rule`.
-7. **Zasada Kontrastu i E-ink:** tekst ≥ 4,5:1, znaki niosące znaczenie ≥ 3:1. Na kartkach Typst margines zewnętrzny, `fiducials`, `qr` i wnętrza stref pisma (`option`, `field`, `sketch`, `stamp`) zachowują czystą biel `#ffffff` i czerń/ciemny brąz pióra, aby wyrównanie obrazu i ekstrakcja tuszu działały bez błędów na Boox Tab X C (Kaleido 3) i Supernote Manta (grayscale).
+6. **Zasada Jednej Kartki (e-ink `internal/pages/`):** na kartkach Typst PDF obowiązuje wyłącznie płaskie wypełnienie i linia 1 px, zero cieni i brak kartki w kartce; podsekcje oddziela linia kropkowana `rule`. W panelu przeglądarkowym (`internal/web/`) dopuszcza się subtelną głębię taktylną i tekstury pergaminowo-drewniane bez naruszania kontrastu WCAG AA.
+7. **Zasada Kontrastu i E-ink:** tekst ≥ 4,5:1, znaki niosące znaczenie ≥ 3:1. Na kartkach Typst (`internal/pages/`) margines zewnętrzny, `fiducials`, `qr` i wnętrza stref pisma (`option`, `field`, `sketch`, `stamp`) zachowują czystą biel `#ffffff` i czerń/ciemny brąz pióra, aby wyrównanie obrazu i ekstrakcja tuszu działały bez błędów na Boox Tab X C (Kaleido 3) i Supernote Manta (grayscale).
 
 ## Browser Panel Rules (`internal/web/`)
 
-- **Domyślnie jasny pergamin:** powierzchnie ekranowe startują jawnie w palecie jasnej (`#f8f3e6`) z opcjonalnym przełącznikiem `Dark` / `Light` zapisywanym przez zewnętrzny skrypt `theme-init.js` (nigdy automatyczne przełączanie przez `@media (prefers-color-scheme: dark)` i nigdy inline `<script>` pod ścisłym CSP `script-src 'self'`).
+Reguły poniższe dotyczą **wyłącznie** wbudowanego panelu przeglądarkowego `internal/web/` (zero-build Go `embed.FS`, `ADR 0011`, `ADR 0012`) i **nigdy** nie zmieniają płaskich reguł kartek e-ink w `internal/pages/`:
+
+- **Domyślnie jasny pergamin + tryb wieczorny:** powierzchnie ekranowe startują jawnie w palecie jasnej (`#f8f3e6`) z opcjonalnym przełącznikiem `Dark` (`#15180f`) / `Light` zapisywanym przez zewnętrzny skrypt `theme-init.js` przed `styles.css` (nigdy automatyczne przełączanie przez `@media (prefers-color-scheme: dark)` i nigdy inline `<script>` pod ścisłym CSP `script-src 'self'`).
+- **Taktylne powierzchnie i spójność pięciu widoków:** panel używa oryginalnych osadzonych grafik clean-room (`ADR 0003`, łącznie `< 2 MB` w `internal/web/assets/{img,sprites}/`):
+  - **World Map** — ilustrowana pergaminowa mapa z maks. 6 osadami na polanach i paskiem `All Settlements` dla wszystkich projektów (`1..N`) z paskami zadań Settlers i czerwonymi sygnałami blokad/pytań.
+  - **Project Village** — teksturowana izometryczna wyspa pixel-art z 9 modułowymi przezroczystymi budynkami RGBA (w tym **Garrison** do wysyłania samodzielnych misji agenta z `prompt`, `model`, `effort`, `workflow`, `#tags`), górnym HUD-em postępu, paskami zadań nad budynkami, inspektorem oraz trybem `Build Village` zapisywanym w `localStorage`.
+  - **Quest Board**, **Inbox**, **Base Plans** i scroll-dialogi — dębowe deski z pergaminowym arkuszem i paskiem `Side Quests`, subtelnymi cieniami kart i czytelnym kontrastem w obu motywach.
 - **Tytuł przed tagami i czysty Markdown:** w nagłówku drawera/dialogu tytuł stoi nad pigułkami stanu i tagów (`#tag`), a treść opisowa (podsumowania, checklisty, pytania) renderuje się jako Markdown przez bezpieczne węzły DOM (`zero innerHTML`).
+- **Ścisły CSP bez inline `style=`:** wszystkie dynamiczne współrzędne budynków/osad oraz szerokości pasków postępu ustawia się wyłącznie przez CSSOM (`node.style.*` / `Object.assign(node.style, ...)`), nigdy przez atrybuty HTML `style="..."`, `setAttribute('style', ...)` ani `.cssText`.
+- **Dostępność i ruch:** wyraźne `:focus-visible`, natywne `<dialog closedby="any">` z fallbackiem dla Safari, etykiety `<label for>` na każdym polu formularza oraz respektowanie `@media (prefers-reduced-motion: reduce)`.
 
 ## Typst Page Implementation (`internal/pages/domain/templates/`)
 

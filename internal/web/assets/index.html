@@ -5,24 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <script src="/assets/theme-init.js"></script>
-  <title>AgentInk — Decision &amp; Spec Hub</title>
+  <title>AgentInk — Forest Village &amp; Quest Hub</title>
   <link rel="stylesheet" href="/assets/styles.css">
 </head>
 <body>
+  <a href="#main-content" class="skip-link sr-only">Skip to main content</a>
+
   <header class="top-bar">
     <div class="brand">
-      <svg class="sprig" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-        <path d="M5 19C9 15 13 10 19 5M11 13C10 9 12 6 16 5M14 10C17 10 19 12 19 15M8 16C7 13 8 11 11 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-      <span class="brand-name">AgentInk</span>
+      <span class="brand-emblem" aria-hidden="true">
+        <svg class="sprig" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path d="M5 19C9 15 13 10 19 5M11 13C10 9 12 6 16 5M14 10C17 10 19 12 19 15M8 16C7 13 8 11 11 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </span>
+      <span class="brand-lockup">
+        <span class="brand-name">AgentInk</span>
+        <span class="brand-sub">Forest Village &amp; Quest Hub</span>
+      </span>
       <span class="pill pill-live" id="sse-badge" title="Live SSE stream">connecting</span>
     </div>
 
     <nav class="main-nav" aria-label="Primary views">
-      <button type="button" class="nav-tab is-active" data-view="inbox" aria-current="page">
+      <button type="button" class="nav-tab" data-view="world">World Map</button>
+      <button type="button" class="nav-tab" data-view="village">
+        Village <span class="nav-project-tag" id="nav-project-tag" hidden></span>
+      </button>
+      <button type="button" class="nav-tab" data-view="kanban">Quest Board</button>
+      <button type="button" class="nav-tab" data-view="inbox">
         Inbox <span class="count-badge" id="nav-open-count">0</span>
       </button>
-      <button type="button" class="nav-tab" data-view="kanban">Kanban</button>
       <button type="button" class="nav-tab" data-view="plans">Plans</button>
     </nav>
 
@@ -39,69 +50,192 @@
     </div>
   </header>
 
-  <main class="shell">
+  <main class="shell" id="main-content">
     <div id="status-banner" class="banner" role="status" aria-live="polite" hidden></div>
 
-    <section id="view-inbox" class="view-panel" aria-labelledby="inbox-heading">
-      <div class="view-toolbar">
-        <div class="toolbar-left">
-          <h1 id="inbox-heading" class="view-title">Inbox</h1>
-          <div class="segmented" role="group" aria-label="Inbox status">
-            <button type="button" class="seg-btn is-active" data-inbox-status="pending">Open</button>
-            <button type="button" class="seg-btn" data-inbox-status="answered">Answered</button>
-            <button type="button" class="seg-btn" data-inbox-status="all">All</button>
-          </div>
+    <!-- VIEW 1: WORLD MAP (1 Village = 1 Project) -->
+    <section id="view-world" class="view-panel" aria-labelledby="world-heading" hidden>
+      <div class="world-header">
+        <div>
+          <h1 id="world-heading" class="view-title">World Map</h1>
+          <p class="view-subtitle">Each registered repository is a living forest village. Select a settlement to inspect its buildings and progress.</p>
         </div>
+        <div id="world-stats" class="world-stats" aria-label="Workspace summary"></div>
+      </div>
 
-        <div class="toolbar-right">
-          <span class="toolbar-label">Group:</span>
-          <div class="segmented" role="group" aria-label="Group inbox by">
-            <button type="button" class="seg-btn is-active" data-group-by="spec">Per Spec</button>
-            <button type="button" class="seg-btn" data-group-by="area">Per Area</button>
-            <button type="button" class="seg-btn" data-group-by="plan">Per Plan</button>
-            <button type="button" class="seg-btn" data-group-by="project">Per Project</button>
-            <button type="button" class="seg-btn" data-group-by="flat">Flat</button>
-          </div>
+      <div id="world-empty" class="empty-state world-empty" hidden>
+        <p class="empty-title">No project villages registered yet.</p>
+        <p class="mono-meta">Register your first repository with <code class="md-code">ink project add /path/to/repo</code> and click Refresh.</p>
+      </div>
+
+      <div id="world-map-frame" class="world-map-frame">
+        <div class="world-canvas">
+          <img class="world-map-img" src="/assets/img/world-map.jpg" alt="Illustrated parchment cartographic map showing forest clearings for project villages">
+          <div id="world-nodes" class="world-nodes"></div>
         </div>
       </div>
 
-      <div id="inbox-sections" class="inbox-sections"></div>
+      <section id="world-directory" class="world-directory" aria-labelledby="world-directory-heading" hidden>
+        <div class="world-directory-head">
+          <h2 id="world-directory-heading" class="section-heading">All Settlements</h2>
+          <span id="world-directory-count" class="mono-meta"></span>
+        </div>
+        <div id="world-directory-list" class="world-directory-list"></div>
+      </section>
     </section>
 
+    <!-- VIEW 2: PROJECT VILLAGE (Settlers Pixel-Art Island + Build Mode + Garrison) -->
+    <section id="view-village" class="view-panel" aria-labelledby="village-heading" hidden>
+      <div class="settlers-hud">
+        <div class="hud-left">
+          <button type="button" id="back-to-world-btn" class="btn btn-quiet">← World Map</button>
+          <div>
+            <div class="hud-title-row">
+              <h1 id="village-heading" class="hud-title">Project Village</h1>
+              <span id="hud-project-type" class="pill pill-agent" hidden></span>
+            </div>
+            <div class="hud-progress-wrap">
+              <div class="settlers-bar settlers-bar-lg" aria-hidden="true">
+                <div id="hud-progress-fill" class="settlers-bar-fill"></div>
+              </div>
+              <span id="hud-progress-text" class="mono-meta">0/0 tasks done</span>
+            </div>
+          </div>
+        </div>
+        <div class="hud-right">
+          <button type="button" id="open-garrison-btn" class="btn btn-primary">Dispatch Mission</button>
+          <button type="button" id="toggle-build-btn" class="btn btn-quiet" aria-pressed="false">Build Village</button>
+        </div>
+      </div>
+
+      <div id="village-empty" class="empty-state" hidden>
+        <p class="empty-title">No project village selected.</p>
+        <p class="mono-meta">Register a repository with <code class="md-code">ink project add /path/to/repo</code> or return to the World Map.</p>
+      </div>
+
+      <div id="build-palette-bar" class="build-palette-bar" hidden>
+        <div class="build-tools-row">
+          <div class="toolbar-left">
+            <span class="build-mode-badge">BUILD MODE</span>
+            <div class="segmented" role="group" aria-label="Village build tools">
+              <button type="button" class="seg-btn is-active" data-tool="place" aria-pressed="true">Place</button>
+              <button type="button" class="seg-btn" data-tool="move" aria-pressed="false">Move</button>
+              <button type="button" class="seg-btn" data-tool="road" aria-pressed="false">Paint Road</button>
+              <button type="button" class="seg-btn" data-tool="remove" aria-pressed="false">Demolish</button>
+            </div>
+          </div>
+          <button type="button" id="reset-layout-btn" class="btn btn-quiet btn-xs">Reset Layout</button>
+        </div>
+        <p id="build-instruction" class="mono-meta build-instruction"></p>
+        <div id="blueprint-strip" class="blueprint-strip" aria-label="Building blueprints"></div>
+      </div>
+
+      <div id="village-workspace" class="village-workspace">
+        <div class="village-stage-card">
+          <div id="village-stage" class="village-stage"></div>
+          <div class="stage-legend" aria-label="Village status legend">
+            <span class="legend-item"><span class="legend-swatch sw-work" aria-hidden="true"></span>Active work</span>
+            <span class="legend-item"><span class="legend-swatch sw-block" aria-hidden="true"></span>Blocked / critical question</span>
+            <span class="legend-item"><span class="legend-swatch sw-todo" aria-hidden="true"></span>Queued backlog</span>
+            <span class="legend-item"><span class="legend-swatch sw-done" aria-hidden="true"></span>Archived / done</span>
+          </div>
+        </div>
+        <aside id="building-inspector" class="building-inspector" aria-label="Building inspector"></aside>
+      </div>
+    </section>
+
+    <!-- VIEW 3: WOOD & PARCHMENT QUEST BOARD (Workflow-agnostic Kanban) -->
     <section id="view-kanban" class="view-panel" aria-labelledby="kanban-heading" hidden>
-      <div class="view-toolbar">
-        <div class="toolbar-left">
-          <h1 id="kanban-heading" class="view-title">Specs</h1>
-          <label class="sr-only" for="kanban-plan-filter">Plan</label>
-          <select id="kanban-plan-filter" class="select-compact" aria-label="Filter specs by plan">
-            <option value="">All plans</option>
-          </select>
-          <label class="sr-only" for="kanban-area-filter">Area</label>
-          <select id="kanban-area-filter" class="select-compact" aria-label="Filter specs by area">
-            <option value="">All areas</option>
-          </select>
-        </div>
-        <div class="toolbar-right">
-          <label class="checkbox-inline">
-            <input type="checkbox" id="kanban-archived-toggle">
-            <span>Include archived</span>
-          </label>
+      <div class="quest-board-planks">
+        <div class="quest-parchment-sheet">
+          <div class="quest-board-banner">
+            <div class="quest-banner-left">
+              <span class="compass-slot" aria-hidden="true">
+                <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+                  <circle cx="18" cy="18" r="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 2"/>
+                  <polygon points="18,4 21,15 32,18 21,21 18,32 15,21 4,18 15,15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+                  <circle cx="18" cy="18" r="2.5" fill="currentColor"/>
+                </svg>
+              </span>
+              <div>
+                <h1 id="kanban-heading" class="quest-display-title">Quest Board</h1>
+                <p id="quest-workflow-sub" class="quest-banner-sub">Workflow stages · Drag cards between columns to advance work.</p>
+              </div>
+            </div>
+            <div class="quest-banner-controls">
+              <label class="sr-only" for="kanban-plan-filter">Plan</label>
+              <select id="kanban-plan-filter" class="select-compact" aria-label="Filter specs by plan">
+                <option value="">All plans</option>
+              </select>
+              <label class="sr-only" for="kanban-area-filter">Area</label>
+              <select id="kanban-area-filter" class="select-compact" aria-label="Filter specs by area">
+                <option value="">All areas</option>
+              </select>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="kanban-archived-toggle">
+                <span>Include archived</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="quest-board-grid-wrap">
+            <div id="kanban-board" class="kanban-board" aria-label="Workflow quest board"></div>
+          </div>
+
+          <section id="side-quests-strip" class="side-quests-strip" aria-labelledby="side-quests-heading" hidden>
+            <div class="side-quests-head">
+              <h2 id="side-quests-heading" class="side-quests-title">Side Quests — Waiting Owner Decisions</h2>
+              <span id="side-quests-count" class="mono-meta"></span>
+            </div>
+            <div id="side-quests-row" class="side-quests-row"></div>
+          </section>
         </div>
       </div>
-
-      <div id="kanban-board" class="kanban-board" aria-label="Spec pipeline board"></div>
     </section>
 
-    <section id="view-plans" class="view-panel" aria-labelledby="plans-heading" hidden>
-      <div class="view-toolbar">
-        <div class="toolbar-left">
-          <h1 id="plans-heading" class="view-title">Base Plans</h1>
+    <!-- VIEW 4: INBOX (Sectioned Parchment Scroll) -->
+    <section id="view-inbox" class="view-panel" aria-labelledby="inbox-heading" hidden>
+      <div class="scroll-sheet">
+        <div class="view-toolbar">
+          <div class="toolbar-left">
+            <h1 id="inbox-heading" class="view-title">Inbox</h1>
+            <div class="segmented" role="group" aria-label="Inbox status">
+              <button type="button" class="seg-btn is-active" data-inbox-status="pending">Open</button>
+              <button type="button" class="seg-btn" data-inbox-status="answered">Answered</button>
+              <button type="button" class="seg-btn" data-inbox-status="all">All</button>
+            </div>
+          </div>
+
+          <div class="toolbar-right">
+            <span class="toolbar-label">Group:</span>
+            <div class="segmented" role="group" aria-label="Group inbox by">
+              <button type="button" class="seg-btn is-active" data-group-by="spec">Per Spec</button>
+              <button type="button" class="seg-btn" data-group-by="area">Per Area</button>
+              <button type="button" class="seg-btn" data-group-by="plan">Per Plan</button>
+              <button type="button" class="seg-btn" data-group-by="project">Per Project</button>
+              <button type="button" class="seg-btn" data-group-by="flat">Flat</button>
+            </div>
+          </div>
         </div>
+
+        <div id="inbox-sections" class="inbox-sections"></div>
       </div>
-      <div id="plans-list" class="plans-list"></div>
+    </section>
+
+    <!-- VIEW 5: BASE PLANS (Expedition Maps) -->
+    <section id="view-plans" class="view-panel" aria-labelledby="plans-heading" hidden>
+      <div class="scroll-sheet">
+        <div class="view-toolbar">
+          <div class="toolbar-left">
+            <h1 id="plans-heading" class="view-title">Base Plans</h1>
+          </div>
+        </div>
+        <div id="plans-list" class="plans-list"></div>
+      </div>
     </section>
   </main>
 
+  <!-- QUESTION SCROLL DIALOG -->
   <dialog id="question-dialog" class="sheet-dialog" closedby="any" aria-labelledby="q-dialog-title">
     <div class="sheet-header">
       <div class="sheet-header-main">
@@ -111,7 +245,8 @@
       <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="question-dialog" aria-label="Close">Close</button>
     </div>
     <div id="q-dialog-critical" class="critical-strip" hidden>
-      CRITICAL — explicit Approve or Reject stamp required; free text alone is not approval.
+      <span class="wax-seal-dot" aria-hidden="true">!</span>
+      <span>CRITICAL — explicit Approve or Reject stamp required; free text alone is not approval.</span>
     </div>
     <div id="q-dialog-body" class="sheet-body"></div>
     <form id="q-answer-form" class="answer-form">
@@ -124,6 +259,7 @@
     </form>
   </dialog>
 
+  <!-- SPEC SCROLL DIALOG -->
   <dialog id="spec-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="s-dialog-title">
     <div class="sheet-header">
       <div class="sheet-header-main">
@@ -147,6 +283,7 @@
             <option value="todo">todo</option>
             <option value="done">done</option>
           </select>
+          <label for="s-move-note" class="sr-only">Optional move log note</label>
           <input type="text" id="s-move-note" class="text-input" placeholder="Optional log note..." maxlength="240">
           <button type="submit" class="btn btn-primary">Move</button>
         </form>
@@ -173,6 +310,86 @@
         <div id="s-agent-body" class="agent-context-body"></div>
       </details>
     </div>
+  </dialog>
+
+  <!-- GARRISON MISSION DISPATCH DIALOG -->
+  <dialog id="mission-dialog" class="sheet-dialog" closedby="any" aria-labelledby="m-dialog-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="m-dialog-title" class="sheet-title">Garrison — Dispatch Mission</h1>
+        <div class="meta-row" id="m-dialog-meta"></div>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="mission-dialog" aria-label="Close">Close</button>
+    </div>
+
+    <form id="m-dispatch-form" class="answer-form mission-form">
+      <div class="mission-field">
+        <label for="m-prompt" class="field-label">Mission goal / prompt</label>
+        <textarea id="m-prompt" class="text-area" rows="3" placeholder="e.g. Investigate why SSE reconnect drops after macOS sleep..." maxlength="3500" autofocus required></textarea>
+      </div>
+
+      <div class="mission-grid">
+        <div class="mission-field">
+          <label for="m-workflow" class="field-label">Workflow / Mode</label>
+          <select id="m-workflow" class="select-compact">
+            <option value="Single Mission">Single Mission (standalone)</option>
+            <option value="spec-flow">spec-flow (structured spec)</option>
+            <option value="Research Only">Research Only</option>
+            <option value="Code Review">Code Review</option>
+            <option value="Bug Investigation">Bug Investigation</option>
+          </select>
+        </div>
+
+        <div class="mission-field">
+          <label for="m-model" class="field-label">Model</label>
+          <input type="text" id="m-model" class="text-input" list="m-model-list" value="opus" placeholder="e.g. opus, sonnet, gemini-2.5-pro">
+          <datalist id="m-model-list">
+            <option value="opus"></option>
+            <option value="sonnet"></option>
+            <option value="gemini-2.5-pro"></option>
+            <option value="gpt-5"></option>
+          </datalist>
+        </div>
+
+        <div class="mission-field">
+          <label for="m-effort" class="field-label">Effort</label>
+          <select id="m-effort" class="select-compact">
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high" selected>high</option>
+            <option value="xhigh">xhigh</option>
+          </select>
+        </div>
+
+        <div class="mission-field">
+          <label for="m-tags" class="field-label">Tags</label>
+          <input type="text" id="m-tags" class="text-input" placeholder="#sse #networking" maxlength="200">
+        </div>
+      </div>
+
+      <div class="mission-format-row">
+        <span class="field-label">Clipboard format</span>
+        <div class="segmented" role="group" aria-label="Mission clipboard format">
+          <button type="button" class="seg-btn is-active" data-mission-format="agy" aria-pressed="true">agy CLI</button>
+          <button type="button" class="seg-btn" data-mission-format="brief" aria-pressed="false">Brief only</button>
+        </div>
+      </div>
+
+      <div class="mission-field">
+        <label for="m-output" class="field-label">Generated command / brief (select &amp; copy if clipboard is unavailable)</label>
+        <textarea id="m-output" class="text-area mission-output" rows="4" readonly></textarea>
+      </div>
+
+      <div id="m-form-error" class="form-error" role="alert" hidden></div>
+
+      <div class="sheet-footer mission-footer">
+        <span id="m-copy-status" class="mono-meta" role="status" aria-live="polite"></span>
+        <div class="mission-footer-actions">
+          <button type="button" class="btn btn-quiet" data-close-dialog="mission-dialog">Close</button>
+          <button type="submit" id="m-copy-btn" class="btn btn-primary">Copy Command</button>
+        </div>
+      </div>
+    </form>
   </dialog>
 
   <script type="module" src="/assets/app.js"></script>
