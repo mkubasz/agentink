@@ -103,8 +103,23 @@
           </div>
         </div>
         <div class="hud-right">
-          <button type="button" id="open-garrison-btn" class="btn btn-primary">Dispatch Mission</button>
-          <button type="button" id="toggle-build-btn" class="btn btn-quiet" aria-pressed="false">Build Village</button>
+          <button type="button" id="open-garrison-btn" class="btn btn-primary btn-with-icon">
+            <svg class="ui-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="1.25" y="2.25" width="2.75" height="11.5" rx="1.375"/>
+              <rect x="12" y="2.25" width="2.75" height="11.5" rx="1.375"/>
+              <path d="M4 3.75h8M4 12.25h8M6 6.25h4M6 8h4M6 9.75h2.5"/>
+            </svg>
+            <span>Dispatch Mission</span>
+          </button>
+          <button type="button" id="toggle-build-btn" class="btn btn-quiet btn-with-icon" aria-pressed="false">
+            <svg class="ui-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M.75 7.75 5 4l4.25 3.75"/>
+              <path d="M2.25 6.75v6.75h5.5V6.75M4.25 13.5v-2.5h1.5v2.5"/>
+              <rect x="9.75" y="2" width="5.5" height="2.75" rx="0.6" fill="currentColor" stroke="none"/>
+              <path d="M12.5 4.75v9.5" stroke-width="1.8"/>
+            </svg>
+            <span id="toggle-build-label">Build Village</span>
+          </button>
         </div>
       </div>
 
@@ -384,6 +399,7 @@
           <label for="m-profile" class="field-label">Agent CLI Profile</label>
           <select id="m-profile" class="select-compact">
             <option value="agy">Antigravity CLI (agy)</option>
+            <option value="claude">Claude Code (claude)</option>
           </select>
         </div>
 
@@ -400,13 +416,9 @@
 
         <div class="mission-field">
           <label for="m-model" class="field-label">Model</label>
-          <input type="text" id="m-model" class="text-input" list="m-model-list" value="gemini-3-pro" placeholder="e.g. gemini-3-pro, opus, sonnet">
+          <input type="text" id="m-model" class="text-input" list="m-model-list" value="gemini-4-neon-high" placeholder="e.g. gemini-4-neon-high, opus, sonnet">
           <datalist id="m-model-list">
-            <option value="gemini-3-pro"></option>
-            <option value="opus"></option>
-            <option value="sonnet"></option>
-            <option value="gemini-2.5-pro"></option>
-            <option value="gpt-5"></option>
+            <option value="gemini-4-neon-high"></option>
           </datalist>
         </div>
 
@@ -433,7 +445,7 @@
       <div class="mission-format-row">
         <span class="field-label">Clipboard format</span>
         <div class="segmented" role="group" aria-label="Mission clipboard format">
-          <button type="button" class="seg-btn is-active" data-mission-format="agy" aria-pressed="true">agy CLI</button>
+          <button type="button" class="seg-btn is-active" data-mission-format="agy" aria-pressed="true">CLI command</button>
           <button type="button" class="seg-btn" data-mission-format="brief" aria-pressed="false">Brief only</button>
         </div>
       </div>

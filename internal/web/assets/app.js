@@ -1403,7 +1403,7 @@ function renderVillageView() {
 
   buildBtn.classList.toggle('btn-build-on', state.buildMode);
   buildBtn.setAttribute('aria-pressed', String(state.buildMode));
-  buildBtn.textContent = state.buildMode ? 'Done Building' : 'Build Village';
+  document.getElementById('toggle-build-label').textContent = state.buildMode ? 'Done Building' : 'Build Village';
 
   paletteBar.hidden = !state.buildMode;
   if (state.buildMode) {
@@ -2025,7 +2025,10 @@ function renderMissionHistoryInDialog() {
 function getAvailableMissionProfiles() {
   return state.hubStatus?.agent_profiles?.length
     ? state.hubStatus.agent_profiles
-    : [{ id: 'agy', label: 'Antigravity CLI', default_model: 'gemini-3-pro', default_effort: 'high' }];
+    : [
+        { id: 'agy', label: 'Antigravity CLI', default_model: 'gemini-4-neon-high', default_effort: 'high' },
+        { id: 'claude', label: 'Claude Code', default_model: 'opus', default_effort: 'high', allowed_models: ['opus', 'fable', 'sonnet', 'haiku'], allowed_efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      ];
 }
 
 function applySelectedMissionProfileDefaults(force = false) {
@@ -2038,7 +2041,7 @@ function applySelectedMissionProfileDefaults(force = false) {
   const modelList = document.getElementById('m-model-list');
   const allowedModels = prof.allowed_models?.length
     ? prof.allowed_models
-    : [prof.default_model || 'gemini-3-pro', 'opus', 'sonnet', 'gemini-2.5-pro', 'gpt-5'].filter((v, i, a) => v && a.indexOf(v) === i);
+    : [prof.default_model].filter(Boolean);
   if (modelList) {
     modelList.replaceChildren(...allowedModels.map((m) => el('option', { value: m })));
   }
@@ -2190,7 +2193,10 @@ function buildMissionOutput(proj) {
   const tagSegment = f.tags.length ? ` | ${f.tags.join(' ')}` : '';
   const fullBrief = `${preamble}[${f.workflow}${tagSegment}] ${f.prompt}`;
   const modelPart = f.model ? ` --model ${shellQuote(f.model)}` : '';
-  const cmd = `cd ${shellQuote(projectPath)} && ${shellQuote(f.profile)}${modelPart} --effort ${shellQuote(f.effort)} --prompt-interactive=${shellQuote(fullBrief)}`;
+  const effortPart = f.effort ? ` --effort ${shellQuote(f.effort)}` : '';
+  // agy takes the prompt as --prompt-interactive=<p>; Claude Code and other CLIs take it positionally after "--".
+  const promptPart = f.profile === 'agy' ? ` --prompt-interactive=${shellQuote(fullBrief)}` : ` -- ${shellQuote(fullBrief)}`;
+  const cmd = `cd ${shellQuote(projectPath)} && ${shellQuote(f.profile)}${modelPart}${effortPart}${promptPart}`;
   return { ok: true, error: '', text: cmd };
 }
 
@@ -2701,47 +2707,120 @@ function renderInbox() {
   };
 
   const grouped = groupItems(state.inbox, keyFor);
-  const sections = Object.entries(grouped).map(([heading, rows]) =>
-    el(
+  const sections = Object.entries(grouped).map(([heading, rows]) => {
+    const pendingRows = rows.filter((r) => isPendingQuestionStatus(r.status));
+    return el(
       'section',
       { class: 'inbox-group' },
       el(
         'div',
         { class: 'inbox-group-header' },
         el('h2', { class: 'inbox-group-title' }, heading),
-        el('span', { class: 'pill' }, String(rows.length)),
-      ),
-      ...rows.map((row) =>
         el(
-          'button',
-          {
-            type: 'button',
-            class: `inbox-row${row.critical ? ' is-critical' : ''}`,
-            onClick: () => openQuestionDialog(row.question_id),
-          },
-          el(
-            'div',
-            {},
-            el('span', { class: 'inbox-row-title' }, ...renderInlineMarkdown(row.title)),
-            el(
-              'div',
-              { class: 'inbox-row-meta' },
-              el('span', { class: 'pill' }, row.kind),
-              row.critical ? el('span', { class: 'pill pill-critical' }, 'CRITICAL') : null,
-              row.spec_id ? el('span', { class: 'pill pill-agent' }, row.spec_id) : null,
-              row.area ? el('span', { class: 'pill' }, row.area) : null,
-              row.plan_id ? el('span', { class: 'pill' }, row.plan_id) : null,
-              ...(row.tags ?? []).map((t) => el('span', { class: 'pill pill-tag' }, `#${t}`)),
-              el('span', { class: 'mono-meta' }, `${row.project} · ${row.status}`),
-            ),
-          ),
-          el('span', { class: 'pill' }, row.status === 'confirmed' || row.status === 'delivered' ? 'View' : 'Answer'),
+          'div',
+          { class: 'inbox-group-actions' },
+          pendingRows.length > 1
+            ? el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-quiet btn-xs',
+                  title: `Withdraw all ${pendingRows.length} open questions in ${heading}`,
+                  onClick: () => void withdrawQuestions(pendingRows, heading),
+                },
+                'Withdraw all',
+              )
+            : null,
+          el('span', { class: 'pill' }, String(rows.length)),
         ),
       ),
-    ),
-  );
+      ...rows.map((row) => {
+        const pending = isPendingQuestionStatus(row.status);
+        return el(
+          'div',
+          { class: `inbox-item${row.critical ? ' is-critical' : ''}` },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: `inbox-row${row.critical ? ' is-critical' : ''}`,
+              onClick: () => openQuestionDialog(row.question_id),
+            },
+            el(
+              'div',
+              {},
+              el('span', { class: 'inbox-row-title' }, ...renderInlineMarkdown(row.title)),
+              el(
+                'div',
+                { class: 'inbox-row-meta' },
+                el('span', { class: 'pill' }, row.kind),
+                row.critical ? el('span', { class: 'pill pill-critical' }, 'CRITICAL') : null,
+                row.spec_id ? el('span', { class: 'pill pill-agent' }, row.spec_id) : null,
+                row.area ? el('span', { class: 'pill' }, row.area) : null,
+                row.plan_id ? el('span', { class: 'pill' }, row.plan_id) : null,
+                ...(row.tags ?? []).map((t) => el('span', { class: 'pill pill-tag' }, `#${t}`)),
+                el('span', { class: 'mono-meta' }, `${row.project} · ${row.status}`),
+              ),
+            ),
+            el('span', { class: 'pill' }, pending ? 'Answer' : 'View'),
+          ),
+          pending
+            ? el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-quiet btn-xs inbox-withdraw',
+                  title: 'Withdraw this stale question (removes it from the inbox)',
+                  'aria-label': `Withdraw question: ${row.title}`,
+                  onClick: () => void withdrawQuestions([row], row.spec_id || row.project),
+                },
+                'Withdraw',
+              )
+            : null,
+        );
+      }),
+    );
+  });
 
   root.replaceChildren(...sections);
+}
+
+const PENDING_QUESTION_STATUSES = new Set(['asked', 'rendered', 'published', 'received', 'confirming']);
+
+function isPendingQuestionStatus(status) {
+  return PENDING_QUESTION_STATUSES.has(status);
+}
+
+/* Withdraw = append QuestionWithdrawn; the question leaves every inbox view and
+   an agent polling `ink answer` sees status "withdrawn". */
+async function withdrawQuestions(rows, label) {
+  if (!rows.length) return;
+  const prompt = rows.length === 1
+    ? `Withdraw this question?\n\n${rows[0].title}`
+    : `Withdraw ${rows.length} open questions in ${label}?`;
+  if (!window.confirm(`${prompt}\n\nIt disappears from the inbox; an agent waiting on it sees "withdrawn".`)) return;
+
+  let done = 0;
+  const failed = [];
+  for (const r of rows) {
+    try {
+      await apiFetch(`/v1/questions/${encodeURIComponent(r.question_id)}/withdraw`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'withdrawn from the inbox as stale', actor: 'owner' }),
+      });
+      done += 1;
+    } catch (err) {
+      failed.push(`${r.title}: ${err.message}`);
+    }
+  }
+
+  await refreshAll();
+  if (failed.length) {
+    showBanner(`Withdrew ${done}; ${failed.length} failed — ${failed[0]}`, 'error');
+  } else {
+    showBanner(`Withdrew ${done} question${done === 1 ? '' : 's'}.`);
+  }
 }
 
 /* ---------- VIEW 5: BASE PLANS ---------- */

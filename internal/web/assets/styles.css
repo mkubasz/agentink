@@ -1677,6 +1677,37 @@ body {
   background: var(--attention);
 }
 
+.inbox-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inbox-item {
+  display: flex;
+  align-items: center;
+  border-top: 1px dotted var(--input);
+}
+
+.inbox-group-header + .inbox-item {
+  border-top: 0;
+}
+
+.inbox-item.is-critical {
+  background: var(--attention);
+}
+
+.inbox-item > .inbox-row {
+  flex: 1;
+  min-width: 0;
+  border-top: 0;
+}
+
+.inbox-withdraw {
+  flex: none;
+  margin-inline: 4px 14px;
+}
+
 .inbox-row-title {
   font-family: var(--font-heading);
   font-size: 16px;
@@ -1828,6 +1859,12 @@ dialog.sheet-dialog::backdrop {
   flex-shrink: 1;
   min-inline-size: 0;
   flex-wrap: wrap;
+}
+
+.btn-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
 
 .btn-icon {
