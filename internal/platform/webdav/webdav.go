@@ -217,7 +217,7 @@ func writeCapped(target string, body io.Reader, maxUpload int64) (int64, error) 
 		return 0, errTooLarge
 	}
 
-	if err := os.Rename(tmp.Name(), target); err != nil {
+	if err := os.Rename(tmp.Name(), target); err != nil { //nolint:gosec // G703: scope cleans and authorizes PUT paths; the DAV tree is owner-private, not attacker-writable.
 		return 0, fmt.Errorf("webdav: %w", err)
 	}
 

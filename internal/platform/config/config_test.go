@@ -7,6 +7,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/config"
 )
 
+const envXDGData = "XDG_DATA_HOME"
+
 func TestResolve_PrecedenceAndDefaults(t *testing.T) {
 	t.Parallel()
 
@@ -22,15 +24,15 @@ func TestResolve_PrecedenceAndDefaults(t *testing.T) {
 			wantData: "/d", wantSock: "/s.sock",
 		},
 		"env over xdg": {
-			env:      map[string]string{config.EnvData: "/e", "XDG_DATA_HOME": "/x", "XDG_RUNTIME_DIR": "/run"},
+			env:      map[string]string{config.EnvData: "/e", envXDGData: "/x", "XDG_RUNTIME_DIR": "/run"},
 			wantData: "/e", wantSock: "/run/agentink.sock",
 		},
 		"xdg defaults": {
-			env:      map[string]string{"XDG_DATA_HOME": "/x", "XDG_RUNTIME_DIR": "/run"},
+			env:      map[string]string{envXDGData: "/x", "XDG_RUNTIME_DIR": "/run"},
 			wantData: "/x/agentink", wantSock: "/run/agentink.sock",
 		},
 		"no runtime dir falls back to data dir": {
-			env:      map[string]string{"XDG_DATA_HOME": "/x"},
+			env:      map[string]string{envXDGData: "/x"},
 			wantData: "/x/agentink", wantSock: filepath.Join("/x/agentink", "agentink.sock"),
 		},
 	}
@@ -78,7 +80,7 @@ func TestParseWatch_EntriesAndErrors(t *testing.T) {
 func TestResolve_ReadsWatchFromEnv(t *testing.T) {
 	t.Parallel()
 
-	env := map[string]string{"XDG_DATA_HOME": "/x", config.EnvWatch: "boox=/sync/boox"}
+	env := map[string]string{envXDGData: "/x", config.EnvWatch: "boox=/sync/boox"}
 
 	cfg, err := config.Resolve("", "", func(k string) string { return env[k] })
 	if err != nil {
@@ -90,6 +92,7 @@ func TestResolve_ReadsWatchFromEnv(t *testing.T) {
 	}
 
 	env[config.EnvWatch] = "nonsense"
+
 	if _, err := config.Resolve("", "", func(k string) string { return env[k] }); err == nil {
 		t.Fatal("bad $AGENTINK_WATCH accepted")
 	}

@@ -9,6 +9,8 @@ import (
 	"sort"
 )
 
+const formatPDF = "pdf"
+
 // ErrUnknownDevice is returned for a profile name the hub does not know.
 var ErrUnknownDevice = errors.New("pages: unknown device profile")
 
@@ -33,13 +35,13 @@ const DefaultDevice = "supernote-manta"
 
 // Sizes are portrait, in the panel's grayscale resolution.
 var profiles = map[string]Device{
-	"supernote-a5x":   {Name: "supernote-a5x", WidthPx: 1404, HeightPx: 1872, PPI: 226, Format: "pdf"},
-	"supernote-a6x":   {Name: "supernote-a6x", WidthPx: 1404, HeightPx: 1872, PPI: 300, Format: "pdf"},
-	"supernote-nomad": {Name: "supernote-nomad", WidthPx: 1404, HeightPx: 1872, PPI: 300, Format: "pdf"},
-	"supernote-manta": {Name: "supernote-manta", WidthPx: 1920, HeightPx: 2560, PPI: 300, Format: "pdf"},
-	"boox-note-air":   {Name: "boox-note-air", WidthPx: 1404, HeightPx: 1872, PPI: 227, Format: "pdf"},
+	"supernote-a5x":   {Name: "supernote-a5x", WidthPx: 1404, HeightPx: 1872, PPI: 226, Format: formatPDF},
+	"supernote-a6x":   {Name: "supernote-a6x", WidthPx: 1404, HeightPx: 1872, PPI: 300, Format: formatPDF},
+	"supernote-nomad": {Name: "supernote-nomad", WidthPx: 1404, HeightPx: 1872, PPI: 300, Format: formatPDF},
+	"supernote-manta": {Name: "supernote-manta", WidthPx: 1920, HeightPx: 2560, PPI: 300, Format: formatPDF},
+	"boox-note-air":   {Name: "boox-note-air", WidthPx: 1404, HeightPx: 1872, PPI: 227, Format: formatPDF},
 	// 13.3" Kaleido 3: 3200×2400 grayscale at 300 ppi (1600×1200 in colour); the owner's Boox.
-	"boox-tab-x-c": {Name: "boox-tab-x-c", WidthPx: 2400, HeightPx: 3200, PPI: 300, Format: "pdf"},
+	"boox-tab-x-c": {Name: "boox-tab-x-c", WidthPx: 2400, HeightPx: 3200, PPI: 300, Format: formatPDF},
 }
 
 // Lookup returns a device profile by name.

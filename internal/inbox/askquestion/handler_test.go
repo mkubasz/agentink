@@ -17,6 +17,8 @@ import (
 	projects "github.com/mkubasz/agentink/internal/projects/domain"
 )
 
+const testProject = "shop"
+
 const decision = `{"kind":"decision","title":"Which printer?","options":[{"key":"A","label":"thermal","recommended":true},{"key":"B","label":"laser"}]}`
 
 type fixture struct {
@@ -43,7 +45,7 @@ func setup(t *testing.T) fixture {
 
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	registered := eventlog.Envelope{
-		ID: eventlog.NewID(now), Type: projects.EventRegistered, At: now, Project: "shop", Subject: "project/shop", Rev: 1,
+		ID: eventlog.NewID(now), Type: projects.EventRegistered, At: now, Project: testProject, Subject: "project/shop", Rev: 1,
 		Data: json.RawMessage(`{"slug":"shop","name":"Shop","path":"/repos/shop","specs_dir":"docs/specs","orchestrator":"herdr"}`),
 	}
 
@@ -64,14 +66,14 @@ func TestAskQuestion_AppendsEventAndProjectsInbox(t *testing.T) {
 		t.Fatalf("Handle: %v", err)
 	}
 
-	if res.Project != "shop" || res.Rev != 1 || res.Status != domain.StatusAsked || len(res.QuestionID) != 26 {
+	if res.Project != testProject || res.Rev != 1 || res.Status != domain.StatusAsked || len(res.QuestionID) != 26 {
 		t.Fatalf("response = %+v", res)
 	}
 
 	assertLoggedAsked(t, f.store, res.QuestionID)
 
 	rows := f.inbox.Rows("")
-	if len(rows) != 1 || rows[0].Title != "Which printer?" || rows[0].Kind != "decision" || rows[0].Project != "shop" {
+	if len(rows) != 1 || rows[0].Title != "Which printer?" || rows[0].Kind != "decision" || rows[0].Project != testProject {
 		t.Fatalf("inbox rows = %+v", rows)
 	}
 }
@@ -81,7 +83,7 @@ func TestAskQuestion_RejectsInvalidQuestion(t *testing.T) {
 
 	f := setup(t)
 
-	_, err := f.handler.Handle(context.Background(), api.AskRequest{Project: "shop", Question: json.RawMessage(`{"kind":"decision","title":"no options"}`)})
+	_, err := f.handler.Handle(context.Background(), api.AskRequest{Project: testProject, Question: json.RawMessage(`{"kind":"decision","title":"no options"}`)})
 	if !errors.Is(err, contracts.ErrInvalid) {
 		t.Fatalf("err = %v, want ErrInvalid", err)
 	}
@@ -99,14 +101,14 @@ func TestAskQuestion_RejectsSpecPathOutsideProject(t *testing.T) {
 	for _, bad := range []string{"/etc/passwd", "../other/docs/specs/X.md", "docs/../../X.md", `docs\\specs\\X.md`, "C:/specs/X.md", ".", ".."} {
 		q := `{"kind":"decision","title":"Which printer?","spec":{"path":"` + bad + `"},"options":[{"key":"A","label":"thermal","recommended":true},{"key":"B","label":"laser"}]}`
 
-		_, err := f.handler.Handle(context.Background(), api.AskRequest{Project: "shop", Question: json.RawMessage(q)})
+		_, err := f.handler.Handle(context.Background(), api.AskRequest{Project: testProject, Question: json.RawMessage(q)})
 		if !errors.Is(err, askquestion.ErrSpecPath) {
 			t.Errorf("spec.path %q: err = %v, want ErrSpecPath", bad, err)
 		}
 	}
 
 	ok := `{"kind":"decision","title":"Which printer?","spec":{"path":"docs/specs/SHP-12.md","anchor":"Q1"},"options":[{"key":"A","label":"thermal","recommended":true},{"key":"B","label":"laser"}]}`
-	if _, err := f.handler.Handle(context.Background(), api.AskRequest{Project: "shop", Question: json.RawMessage(ok)}); err != nil {
+	if _, err := f.handler.Handle(context.Background(), api.AskRequest{Project: testProject, Question: json.RawMessage(ok)}); err != nil {
 		t.Fatalf("relative spec path refused: %v", err)
 	}
 }
@@ -135,7 +137,7 @@ func TestInbox_RebuiltFromLog(t *testing.T) {
 
 	critical := `{"kind":"stamp","title":"Deploy?","critical":true}`
 	for _, q := range []string{decision, critical} {
-		if _, err := f.handler.Handle(ctx, api.AskRequest{Project: "shop", Question: json.RawMessage(q)}); err != nil {
+		if _, err := f.handler.Handle(ctx, api.AskRequest{Project: testProject, Question: json.RawMessage(q)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -145,7 +147,7 @@ func TestInbox_RebuiltFromLog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows := rebuilt.Rows("shop")
+	rows := rebuilt.Rows(testProject)
 	if len(rows) != 2 || !rows[0].Critical || rows[1].Critical {
 		t.Fatalf("rebuilt rows = %+v (critical first)", rows)
 	}

@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const noteField = "note"
+
 // Kinds of pages. Every question kind has a page; confirmation and inbox are
 // pages the hub makes on its own.
 const (
@@ -117,7 +119,7 @@ var polishUI = map[string]string{
 	"yes":         "TAK",
 	"no":          "NIE",
 	"signature":   "Podpis",
-	"note":        "Notatka",
+	noteField:     "Notatka",
 	"ok":          "✓",
 	"fail":        "✗",
 	"reason":      "Uzasadnienie",
@@ -166,12 +168,12 @@ func fieldsFor(q question) ([]Field, error) {
 		return []Field{
 			{ID: "stamp", Kind: FieldStamp, Label: q.Title, Options: []Option{{Key: "yes", Label: polishUI["yes"]}, {Key: "no", Label: polishUI["no"]}}, Required: true},
 			{ID: "signature", Kind: FieldText, Label: polishUI["signature"], Required: true},
-			{ID: "note", Kind: FieldText, Label: polishUI["note"]},
+			{ID: noteField, Kind: FieldText, Label: polishUI[noteField]},
 		}, nil
 	case KindEscalation:
 		return []Field{
 			{ID: "choice", Kind: FieldChoice, Label: q.Title, Options: []Option{{Key: "try", Label: polishUI["try"]}, {Key: "skip", Label: polishUI["skip"]}, {Key: "stop", Label: polishUI["stop"]}}, Required: true},
-			{ID: "note", Kind: FieldText, Label: polishUI["note"]},
+			{ID: noteField, Kind: FieldText, Label: polishUI[noteField]},
 		}, nil
 	case KindCritique, KindProposals:
 		fields := make([]Field, 0, len(q.Items)+1)
@@ -189,7 +191,7 @@ func fieldsFor(q question) ([]Field, error) {
 			{ID: "sketch", Kind: FieldSketch, Label: polishUI["sketch"]},
 		}, nil
 	case KindSummary:
-		return []Field{{ID: "note", Kind: FieldSketch, Label: polishUI["note"]}}, nil
+		return []Field{{ID: noteField, Kind: FieldSketch, Label: polishUI[noteField]}}, nil
 	default:
 		return nil, fmt.Errorf("pages: no page for question kind %q", q.Kind)
 	}

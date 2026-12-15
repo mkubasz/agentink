@@ -200,7 +200,7 @@ func uploadInk(t *testing.T, a *app.App, ink string, env []string, repo, dataDir
 
 // inkCmd runs our own ink binary, built by just build.
 func inkCmd(ink string, args ...string) *exec.Cmd {
-	return exec.CommandContext(context.Background(), ink, args...)
+	return exec.CommandContext(context.Background(), ink, args...) //nolint:gosec // G204: ink is our test-built bin/ink, resolved by binary(), never reader input.
 }
 
 // serve runs the app on the socket for the test's life.

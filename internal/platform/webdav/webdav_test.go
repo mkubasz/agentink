@@ -9,11 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 )
+
+const testDevice = "manta"
 
 type auth map[string]api.Device
 
@@ -40,7 +43,7 @@ func newServer(t *testing.T, onPut func(webdav.Put)) (*httptest.Server, string) 
 	t.Helper()
 
 	dir := t.TempDir()
-	devices := auth{"manta": {Name: "manta", Projects: []string{"shop"}}}
+	devices := auth{testDevice: {Name: testDevice, Projects: []string{"shop"}}}
 
 	h, err := webdav.New(dir, devices, allowed, onPut, 1<<20)
 	if err != nil {
@@ -94,10 +97,10 @@ func TestWebDAV_DeviceTokenScopesTree(t *testing.T) {
 		want                           int
 	}{
 		{"no auth", http.MethodGet, "/Ink/shop/page.pdf", "", "", http.StatusUnauthorized},
-		{"bad token", http.MethodGet, "/Ink/shop/page.pdf", "manta", "nope", http.StatusUnauthorized},
-		{"foreign project", http.MethodGet, "/Ink/other/", "manta", "secret-manta", http.StatusForbidden},
-		{"browse root", "PROPFIND", "/Ink/", "manta", "secret-manta", http.StatusMultiStatus},
-		{"delete", http.MethodDelete, "/Ink/shop/page.pdf", "manta", "secret-manta", http.StatusForbidden},
+		{"bad token", http.MethodGet, "/Ink/shop/page.pdf", testDevice, "nope", http.StatusUnauthorized},
+		{"foreign project", http.MethodGet, "/Ink/other/", testDevice, "secret-manta", http.StatusForbidden},
+		{"browse root", "PROPFIND", "/Ink/", testDevice, "secret-manta", http.StatusMultiStatus},
+		{"delete", http.MethodDelete, "/Ink/shop/page.pdf", testDevice, "secret-manta", http.StatusForbidden},
 	}
 
 	for _, tc := range cases {
@@ -106,7 +109,7 @@ func TestWebDAV_DeviceTokenScopesTree(t *testing.T) {
 		}
 	}
 
-	if status, body := do(t, srv, http.MethodGet, "/Ink/shop/page.pdf", "manta", "secret-manta", nil); status != http.StatusOK || body != "%PDF" {
+	if status, body := do(t, srv, http.MethodGet, "/Ink/shop/page.pdf", testDevice, "secret-manta", nil); status != http.StatusOK || body != "%PDF" {
 		t.Fatalf("read own project: %d %q", status, body)
 	}
 
@@ -116,7 +119,7 @@ func TestWebDAV_DeviceTokenScopesTree(t *testing.T) {
 func assertPut(t *testing.T, srv *httptest.Server, dir string, puts *[]webdav.Put) {
 	t.Helper()
 
-	if status, _ := do(t, srv, http.MethodPut, "/Ink/shop/page.mark", "manta", "secret-manta", strings.NewReader("ink!")); status != http.StatusCreated {
+	if status, _ := do(t, srv, http.MethodPut, "/Ink/shop/page.mark", testDevice, "secret-manta", strings.NewReader("ink!")); status != http.StatusCreated {
 		t.Fatalf("put: %d", status)
 	}
 
@@ -126,8 +129,66 @@ func assertPut(t *testing.T, srv *httptest.Server, dir string, puts *[]webdav.Pu
 	}
 
 	p := *puts
-	if len(p) != 1 || p[0].Project != "shop" || p[0].Rel != "page.mark" || p[0].Size != 4 || p[0].Device.Name != "manta" {
+	if len(p) != 1 || p[0].Project != "shop" || p[0].Rel != "page.mark" || p[0].Size != 4 || p[0].Device.Name != testDevice {
 		t.Fatalf("puts = %+v", p)
+	}
+}
+
+// TestWebDAV_PutTraversal exercises the request boundary, not just path helpers.
+func TestWebDAV_PutTraversal(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, path string
+		want       int
+	}{
+		{"foreign project", "/Ink/shop/../other/protected.mark", http.StatusForbidden},
+		{"encoded traversal", "/Ink/shop/%2e%2e/other/protected.mark", http.StatusForbidden},
+		{"outside ink", "/Ink/shop/../../escape/shop/protected.mark", http.StatusForbidden},
+		{"own project after cleaning", "/Ink/shop/sub/../allowed.mark", http.StatusCreated},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var calls atomic.Int64
+
+			srv, dir := newServer(t, func(webdav.Put) { calls.Add(1) })
+
+			protected := filepath.Join(dir, "Ink", "other", "protected.mark")
+			if err := os.MkdirAll(filepath.Dir(protected), 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(protected, []byte("unchanged"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			status, _ := do(t, srv, http.MethodPut, tc.path, testDevice, "secret-manta", strings.NewReader("new ink"))
+			if status != tc.want {
+				t.Fatalf("PUT %s: status %d, want %d", tc.path, status, tc.want)
+			}
+
+			got, err := os.ReadFile(protected) //nolint:gosec // fixed path below the test's own temporary directory
+			if err != nil || string(got) != "unchanged" {
+				t.Fatalf("foreign file changed: %q, %v", got, err)
+			}
+
+			if tc.want == http.StatusForbidden {
+				if calls.Load() != 0 {
+					t.Fatal("rejected PUT called onPut")
+				}
+
+				return
+			}
+
+			own := filepath.Join(dir, "Ink", "shop", "allowed.mark")
+
+			got, err = os.ReadFile(own) //nolint:gosec // fixed path below the test's own temporary directory
+			if err != nil || string(got) != "new ink" || calls.Load() != 1 {
+				t.Fatalf("allowed PUT: %q, %v, calls=%d", got, err, calls.Load())
+			}
+		})
 	}
 }
 
@@ -137,7 +198,7 @@ func TestWebDAV_RejectsOversizedPut(t *testing.T) {
 	srv, _ := newServer(t, nil)
 	big := strings.NewReader(strings.Repeat("x", 1<<20+1))
 
-	if status, _ := do(t, srv, http.MethodPut, "/Ink/shop/big.pdf", "manta", "secret-manta", big); status != http.StatusRequestEntityTooLarge {
+	if status, _ := do(t, srv, http.MethodPut, "/Ink/shop/big.pdf", testDevice, "secret-manta", big); status != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized put: %d", status)
 	}
 }

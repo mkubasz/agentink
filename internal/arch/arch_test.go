@@ -12,6 +12,8 @@ import (
 	"testing"
 )
 
+const sliceAskQuestion = "internal/inbox/askquestion"
+
 const module = "github.com/mkubasz/agentink/"
 
 func TestArch_SlicesImportOnlyDomainAndPlatform(t *testing.T) {
@@ -103,15 +105,15 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		pkg, imp string
 		ok       bool
 	}{
-		"slice to own domain":     {"internal/inbox/askquestion", module + "internal/inbox/domain", true},
-		"slice to other domain":   {"internal/inbox/askquestion", module + "internal/projects/domain", false},
-		"slice to other slice":    {"internal/inbox/askquestion", module + "internal/inbox/listinbox", false},
-		"slice to platform":       {"internal/inbox/askquestion", module + "internal/platform/bus", true},
-		"domain to own context":   {"internal/inbox/domain", module + "internal/inbox/askquestion", false},
+		"slice to own domain":     {sliceAskQuestion, module + "internal/inbox/domain", true},
+		"slice to other domain":   {sliceAskQuestion, module + "internal/projects/domain", false},
+		"slice to other slice":    {sliceAskQuestion, module + "internal/inbox/listinbox", false},
+		"slice to platform":       {sliceAskQuestion, module + "internal/platform/bus", true},
+		"domain to own context":   {"internal/inbox/domain", module + sliceAskQuestion, false},
 		"platform to a context":   {"internal/platform/bus", module + "internal/inbox/domain", false},
 		"platform to contracts":   {"internal/platform/bus", module + "contracts", true},
 		"anything to the std lib": {"internal/inbox/domain", "encoding/json", true},
-		"app to everything":       {"internal/app", module + "internal/inbox/askquestion", true},
+		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
 	}
 
 	for name, tc := range cases {

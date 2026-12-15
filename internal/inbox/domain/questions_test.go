@@ -12,6 +12,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
 
+const testProject = "shop"
+
 const (
 	qID = "01JBQ4P9V7G3ZK8XW2M5N6C7D8"
 	pID = "01JBQ4PB2D6G0J3K4M5N6P7Q8R"
@@ -28,7 +30,7 @@ func asked(t *testing.T, at time.Time) eventlog.Envelope {
 		t.Fatal(err)
 	}
 
-	return eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventAsked, At: at, Project: "shop", Subject: "question/" + qID, Rev: 1, Data: data}
+	return eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventAsked, At: at, Project: testProject, Subject: "question/" + qID, Rev: 1, Data: data}
 }
 
 // confirmedExample is the confirmed answer from the contracts' examples, so
@@ -45,7 +47,7 @@ func confirmedExample(t *testing.T, at time.Time) eventlog.Envelope {
 		t.Fatal(err)
 	}
 
-	return eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventConfirmed, At: at, Project: "shop", Subject: "question/" + qID, Rev: 1, Data: data}
+	return eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventConfirmed, At: at, Project: testProject, Subject: "question/" + qID, Rev: 1, Data: data}
 }
 
 func TestQuestions_PendingThenConfirmed(t *testing.T) {
@@ -67,7 +69,7 @@ func TestQuestions_PendingThenConfirmed(t *testing.T) {
 		t.Fatalf("after asked: %+v", q)
 	}
 
-	if err := qs.Apply(eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventPublished, At: at, Project: "shop", Subject: "page/" + pID, Rev: 1}); err != nil {
+	if err := qs.Apply(eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventPublished, At: at, Project: testProject, Subject: "page/" + pID, Rev: 1}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -91,7 +93,7 @@ func assertConfirmed(t *testing.T, qs *domain.Questions) {
 	}
 
 	at := time.Now()
-	if err := qs.Apply(eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventDelivered, At: at, Project: "shop", Subject: "question/" + qID, Rev: 1}); err != nil {
+	if err := qs.Apply(eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventDelivered, At: at, Project: testProject, Subject: "question/" + qID, Rev: 1}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -22,6 +22,12 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
 
+const (
+	confidenceField = "confidence"
+	kindField       = "kind"
+	valueField      = "value"
+)
+
 // The stand-ins below subscribe to the bus in the order of the brief's event
 // chain. Each one is replaced by a real slice in the phase named in its
 // comment; the event it emits is the contract the slice must honour.
@@ -203,7 +209,7 @@ func answerDoc(pageID string, in received, ocr map[string]any, status string) ma
 	ocrFields, _ := ocr["fields"].(map[string]any)
 	for id, f := range ocrFields {
 		ff, _ := f.(map[string]any)
-		fields[id] = map[string]any{"kind": ff["kind"], "value": ff["value"], "confidence": ff["confidence"]}
+		fields[id] = map[string]any{kindField: ff[kindField], valueField: ff[valueField], confidenceField: ff[confidenceField]}
 	}
 
 	return map[string]any{
@@ -247,9 +253,9 @@ func fakeWorker(t *testing.T) *httptest.Server {
 			"engine":    map[string]any{"name": "stub", "version": "0.0.1"},
 			"alignment": map[string]any{"ok": true, "qr_payload": "INK:" + pageID + ":1", "residual_px": 0.5},
 			"fields": map[string]any{
-				"choice":    map[string]any{"kind": "choice", "value": "A", "confidence": 0.99, "ink_ratio": 0.4},
-				"otherwise": map[string]any{"kind": "text", "value": "tylko przy kasie", "raw": "tylko przy kasie", "confidence": 0.95},
-				"sketch":    map[string]any{"kind": "sketch", "value": nil, "confidence": 1},
+				"choice":    map[string]any{kindField: "choice", valueField: "A", confidenceField: 0.99, "ink_ratio": 0.4},
+				"otherwise": map[string]any{kindField: "text", valueField: "tylko przy kasie", "raw": "tylko przy kasie", confidenceField: 0.95},
+				"sketch":    map[string]any{kindField: "sketch", valueField: nil, confidenceField: 1},
 			},
 		}
 

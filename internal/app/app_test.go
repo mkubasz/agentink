@@ -14,6 +14,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/config"
 )
 
+const testProject = "shop"
+
 func start(t *testing.T, dataDir string) (*client.Client, *app.App) {
 	t.Helper()
 
@@ -36,14 +38,14 @@ func TestApp_RegisterAskInboxAndRestart(t *testing.T) {
 	c, a := start(t, dir)
 	ctx := context.Background()
 
-	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: "shop", Path: "/repos/shop"}); err != nil {
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/shop"}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 
 	q := json.RawMessage(`{"kind":"decision","title":"Which printer?","options":[{"key":"A","label":"thermal"},{"key":"B","label":"laser"}]}`)
 
 	res, err := c.Ask(ctx, api.AskRequest{Cwd: "/repos/shop/x", Question: q})
-	if err != nil || res.Project != "shop" {
+	if err != nil || res.Project != testProject {
 		t.Fatalf("ask: %+v, %v", res, err)
 	}
 
@@ -69,13 +71,13 @@ func assertRebuilt(t *testing.T, dir string) {
 	c, _ := start(t, dir)
 	ctx := context.Background()
 
-	rows, err := c.Inbox(ctx, "shop")
+	rows, err := c.Inbox(ctx, testProject)
 	if err != nil || len(rows) != 1 || rows[0].Title != "Which printer?" {
 		t.Fatalf("inbox after restart: %+v, %v", rows, err)
 	}
 
 	projects, err := c.Projects(ctx)
-	if err != nil || len(projects) != 1 || projects[0].Slug != "shop" {
+	if err != nil || len(projects) != 1 || projects[0].Slug != testProject {
 		t.Fatalf("projects after restart: %+v, %v", projects, err)
 	}
 }
@@ -91,7 +93,7 @@ func TestApp_ErrorsCarryStatusCodes(t *testing.T) {
 		want int
 	}{
 		"invalid question": {func() error {
-			_, err := c.Ask(ctx, api.AskRequest{Project: "shop", Question: json.RawMessage(`{"kind":"decision"}`)})
+			_, err := c.Ask(ctx, api.AskRequest{Project: testProject, Question: json.RawMessage(`{"kind":"decision"}`)})
 
 			return err
 		}, 400},
@@ -116,11 +118,11 @@ func TestApp_ErrorsCarryStatusCodes(t *testing.T) {
 		}
 	}
 
-	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: "shop", Path: "/a"}); err != nil {
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/a"}); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: "shop", Path: "/b"})
+	_, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/b"})
 
 	var apiErr *client.APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != 409 {

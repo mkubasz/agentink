@@ -10,6 +10,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
 
+const testDevice = "manta"
+
 func added(t *testing.T, name, hash string, at time.Time) eventlog.Envelope {
 	t.Helper()
 
@@ -29,18 +31,18 @@ func TestDevices_TokenAuthenticatesUntilRevoked(t *testing.T) {
 	ds := domain.NewDevices()
 	at := time.Now()
 
-	if err := ds.Apply(added(t, "manta", hash, at)); err != nil {
+	if err := ds.Apply(added(t, testDevice, hash, at)); err != nil {
 		t.Fatal(err)
 	}
 
 	assertAuth(t, ds, token)
 
-	revoked, _ := json.Marshal(map[string]string{"name": "manta"})
+	revoked, _ := json.Marshal(map[string]string{"name": testDevice})
 	if err := ds.Apply(eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventDeviceRevoked, At: at, Project: domain.HubProject, Subject: "device/manta", Rev: 1, Data: revoked}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, ok := ds.Authenticate("manta", token); ok {
+	if _, ok := ds.Authenticate(testDevice, token); ok {
 		t.Fatal("revoked device still authenticates")
 	}
 
@@ -52,12 +54,12 @@ func TestDevices_TokenAuthenticatesUntilRevoked(t *testing.T) {
 func assertAuth(t *testing.T, ds *domain.Devices, token string) {
 	t.Helper()
 
-	d, ok := ds.Authenticate("manta", token)
-	if !ok || d.Name != "manta" || !domain.Allowed(d, "shop") || domain.Allowed(d, "other") {
+	d, ok := ds.Authenticate(testDevice, token)
+	if !ok || d.Name != testDevice || !domain.Allowed(d, "shop") || domain.Allowed(d, "other") {
 		t.Fatalf("authenticate: %+v %v", d, ok)
 	}
 
-	if _, ok := ds.Authenticate("manta", "wrong"); ok {
+	if _, ok := ds.Authenticate(testDevice, "wrong"); ok {
 		t.Fatal("wrong token accepted")
 	}
 
@@ -74,12 +76,12 @@ func TestAdded_Validate(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 
-	none := domain.Added{Name: "manta"}
+	none := domain.Added{Name: testDevice}
 	if err := none.Validate(); !errors.Is(err, domain.ErrNoProject) {
 		t.Fatalf("err = %v", err)
 	}
 
-	ok := domain.Added{Name: "manta", Projects: []string{"zeta", "alpha"}}
+	ok := domain.Added{Name: testDevice, Projects: []string{"zeta", "alpha"}}
 	if err := ok.Validate(); err != nil || ok.Profile != "supernote-manta" || ok.Projects[0] != "alpha" {
 		t.Fatalf("defaults: %+v %v", ok, err)
 	}

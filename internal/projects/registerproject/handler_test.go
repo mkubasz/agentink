@@ -14,6 +14,8 @@ import (
 	"github.com/mkubasz/agentink/internal/projects/registerproject"
 )
 
+const testProject = "shop"
+
 func setup(t *testing.T) (*registerproject.Handler, *domain.Registry, *eventlog.Store) {
 	t.Helper()
 
@@ -35,17 +37,17 @@ func TestRegisterProject_EmitsOnceAndResolvesByCwd(t *testing.T) {
 	h, reg, store := setup(t)
 	ctx := context.Background()
 
-	p, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: "shop", Path: "/repos/shop", Orchestrator: "herdr"})
+	p, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/shop", Orchestrator: "herdr"})
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
 
-	if p.Name != "shop" || p.SpecsDir != "docs/specs" || p.Orchestrator != "herdr" {
+	if p.Name != testProject || p.SpecsDir != "docs/specs" || p.Orchestrator != "herdr" {
 		t.Fatalf("defaults not applied: %+v", p)
 	}
 
 	// Same slug and path again: no second event.
-	if _, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: "shop", Path: "/repos/shop"}); err != nil {
+	if _, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/shop"}); err != nil {
 		t.Fatalf("re-register: %v", err)
 	}
 
@@ -57,7 +59,7 @@ func TestRegisterProject_EmitsOnceAndResolvesByCwd(t *testing.T) {
 	}
 
 	got, err := reg.ByCwd("/repos/shop/cmd/x")
-	if err != nil || got.Slug != "shop" {
+	if err != nil || got.Slug != testProject {
 		t.Fatalf("ByCwd = %+v, %v", got, err)
 	}
 
@@ -72,11 +74,11 @@ func TestRegisterProject_RefusesConflictsAndBadInput(t *testing.T) {
 	h, _, _ := setup(t)
 	ctx := context.Background()
 
-	if _, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: "shop", Path: "/repos/shop"}); err != nil {
+	if _, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/shop"}); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: "shop", Path: "/repos/other"})
+	_, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/other"})
 	if !errors.Is(err, registerproject.ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
