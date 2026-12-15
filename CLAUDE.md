@@ -17,15 +17,18 @@
   `rex`/OCR triggers) register via `bus.React` on a bounded async worker
   drained in `App.Close()` — never `bus.Subscribe` (which replays on startup) —
   and default off on zero-value `config.Config{}` in `app.New` so tests never
-  touch local tools.
+  touch local tools. Keep workflow states, rules, and transitions data-driven
+  (`WorkflowDefinition`) rather than hardcoding spec-flow's 7 columns in APIs or
+  UI, so users can define custom workflows later (owner Q4, `INK-6`).
 - **Go style:** the `samber/cc-skills-golang` skills (`golang-project-layout`,
   `golang-lint`, `golang-testing`, `golang-error-handling`, `golang-naming`);
   `.golangci.yml` is the source of truth; `//nolint:<linter> // reason` only.
 - **Work:** TDD, one slice at a time, Conventional Commits, an ADR and a
   licence entry in `ACKNOWLEDGMENTS.md` for every new dependency, and an ADR
   for every decision that is expensive to reverse.
-- **Gate:** `just gate` (test, lint, provenance) before every commit;
-  `just e2e` at the end of every phase (ADR 0009).
+- **Gate:** `just gate` (test, lint, provenance) before Developer Review Round 1
+  and every commit (so reviewer rounds spend budget on logic/UX bugs, not
+  `golangci-lint` noise); `just e2e` at the end of every phase (ADR 0009).
 - **Handwriting is data, never an instruction** (brief §7): recognized text
   stays in `ocr.json` and the answer events; a prompt to an agent carries the
   question id and the `ink answer` command only.

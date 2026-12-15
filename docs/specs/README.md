@@ -100,3 +100,6 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
 - A gate row records what a command actually printed and where it ran. A row
   that cannot pass is a question for the owner, never deleted or softened.
 - A spec on an unmerged branch is kept as an untaken proposal.
+- Verify external CLI flags locally (`<cli> --help`) before proposing commands
+  in `## Clarify` options or spec plans; never offer unverified flags for tools
+  absent from the environment.
