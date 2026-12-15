@@ -317,6 +317,11 @@ func TestWebHandler_IndexHTMLInvariants(t *testing.T) {
 		`id="view-plans"`,
 		`id="plans-list"`,
 		`id="question-dialog"`,
+		`id="q-expand-btn"`,
+		`id="q-notes-toggle-btn"`,
+		`id="q-workspace"`,
+		`id="q-owner-scratch"`,
+		`id="q-agent-notes"`,
 		`id="spec-dialog"`,
 		`id="mission-dialog"`,
 		`id="m-prompt"`,
@@ -387,6 +392,11 @@ func TestWebHandler_StylesCSPSafeAndTokens(t *testing.T) {
 		`/assets/img/wood-planks.jpg`,
 		`.side-quests-strip`,
 		`.mission-output`,
+		`.question-workspace`,
+		`.question-brief-pane`,
+		`.question-side-pane`,
+		`.question-notes-panel`,
+		`.notes-lined`,
 	}
 	for _, want := range required {
 		if !strings.Contains(css, want) {
@@ -460,6 +470,9 @@ func TestWebHandler_AppJSSafetyInvariants(t *testing.T) {
 		"shellQuote",
 		"Object.assign(node.style",
 		"VILLAGE_LAYOUT_PREFIX",
+		"QUESTION_EXPANDED_KEY",
+		"QUESTION_NOTE_PREFIX",
+		"renderQuestionAgentNotes",
 		"/assets/img/pixel-island-empty.jpg",
 		"garrison",
 	}

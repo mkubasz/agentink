@@ -236,27 +236,63 @@
   </main>
 
   <!-- QUESTION SCROLL DIALOG -->
-  <dialog id="question-dialog" class="sheet-dialog" closedby="any" aria-labelledby="q-dialog-title">
+  <dialog id="question-dialog" class="sheet-dialog sheet-question" closedby="any" aria-labelledby="q-dialog-title">
     <div class="sheet-header">
       <div class="sheet-header-main">
         <h1 id="q-dialog-title" class="sheet-title"></h1>
         <div class="meta-row" id="q-dialog-meta"></div>
       </div>
-      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="question-dialog" aria-label="Close">Close</button>
+      <div class="sheet-header-actions">
+        <button type="button" id="q-expand-btn" class="btn btn-quiet btn-icon" aria-pressed="false" title="Przełącz pełny podgląd pytania">
+          <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10"/>
+          </svg>
+          <span id="q-expand-label">Pełny podgląd</span>
+        </button>
+        <button type="button" id="q-notes-toggle-btn" class="btn btn-quiet btn-icon" aria-pressed="true" title="Pokaż lub ukryj panel notatek obok">
+          <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
+            <path d="M9.5 2.5v11M4.5 6h3M4.5 8.5h3"/>
+          </svg>
+          <span>Notatki</span>
+        </button>
+        <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="question-dialog" aria-label="Close">Close</button>
+      </div>
     </div>
     <div id="q-dialog-critical" class="critical-strip" hidden>
       <span class="wax-seal-dot" aria-hidden="true">!</span>
       <span>CRITICAL — explicit Approve or Reject stamp required; free text alone is not approval.</span>
     </div>
-    <div id="q-dialog-body" class="sheet-body"></div>
-    <form id="q-answer-form" class="answer-form">
-      <div id="q-form-controls" class="form-controls"></div>
-      <div id="q-form-error" class="form-error" role="alert" hidden></div>
-      <div class="sheet-footer">
-        <button type="button" class="btn btn-quiet" data-close-dialog="question-dialog">Cancel</button>
-        <button type="submit" id="q-submit-btn" class="btn btn-primary">Confirm Answer</button>
+    <div id="q-workspace" class="question-workspace">
+      <div class="question-brief-pane">
+        <div class="pane-kicker">Podgląd pytania i kontekstu</div>
+        <div id="q-dialog-body" class="sheet-body question-brief-body"></div>
       </div>
-    </form>
+      <aside id="q-side-pane" class="question-side-pane" aria-label="Decyzja i notatki">
+        <form id="q-answer-form" class="answer-form question-answer-form">
+          <div class="pane-kicker">Twoja decyzja</div>
+          <div id="q-form-controls" class="form-controls"></div>
+          <div id="q-form-error" class="form-error" role="alert" hidden></div>
+          <div class="sheet-footer">
+            <button type="button" class="btn btn-quiet" data-close-dialog="question-dialog">Cancel</button>
+            <button type="submit" id="q-submit-btn" class="btn btn-primary">Confirm Answer</button>
+          </div>
+        </form>
+        <section id="q-notes-panel" class="question-notes-panel" aria-label="Notatki właściciela i agenta">
+          <div class="notes-block">
+            <div class="notes-block-head">
+              <label for="q-owner-scratch" class="field-label">Moje notatki (robocze)</label>
+              <button type="button" id="q-copy-scratch-btn" class="btn btn-quiet btn-xs">Wstaw do odpowiedzi</button>
+            </div>
+            <textarea id="q-owner-scratch" class="text-area notes-lined" rows="4" placeholder="Twoje robocze uwagi na marginesie (zapisywane lokalnie dla tego pytania)..." maxlength="3500"></textarea>
+          </div>
+          <div class="notes-block">
+            <div class="field-label">Notatki i kontekst agenta</div>
+            <div id="q-agent-notes" class="agent-notes-body"></div>
+          </div>
+        </section>
+      </aside>
+    </div>
   </dialog>
 
   <!-- SPEC SCROLL DIALOG -->

@@ -2,6 +2,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const THEME_STORAGE_KEY = 'agentink-color-scheme';
 const VILLAGE_LAYOUT_PREFIX = 'agentink-village-layout-v1:';
 const GARRISON_FORMAT_KEY = 'agentink-garrison-format';
+const QUESTION_EXPANDED_KEY = 'agentink-question-expanded';
+const QUESTION_NOTE_PREFIX = 'agentink-question-note:';
 const GRID_SIZE = 8;
 const MAX_BUILDINGS_PER_VILLAGE = 24;
 
@@ -160,6 +162,8 @@ const state = {
   selectedBlueprint: 'library',
   movingBuildingId: null,
   garrisonFormat: loadGarrisonFormat(),
+  questionExpanded: loadQuestionExpanded(),
+  questionNotesOpen: true,
   inboxStatus: 'pending',
   groupBy: 'spec',
   kanbanPlan: '',
@@ -330,6 +334,154 @@ function loadGarrisonFormat() {
     // Default to agy CLI format.
   }
   return 'agy';
+}
+
+function loadQuestionExpanded() {
+  try {
+    return localStorage.getItem(QUESTION_EXPANDED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveQuestionExpanded(expanded) {
+  state.questionExpanded = Boolean(expanded);
+  try {
+    localStorage.setItem(QUESTION_EXPANDED_KEY, state.questionExpanded ? 'true' : 'false');
+  } catch {
+    // Keep preference in memory when storage is unavailable.
+  }
+}
+
+function loadQuestionScratch(qid) {
+  if (!qid) return '';
+  try {
+    return localStorage.getItem(`${QUESTION_NOTE_PREFIX}${qid}`) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function saveQuestionScratch(qid, text) {
+  if (!qid) return;
+  try {
+    if (text) {
+      localStorage.setItem(`${QUESTION_NOTE_PREFIX}${qid}`, text);
+    } else {
+      localStorage.removeItem(`${QUESTION_NOTE_PREFIX}${qid}`);
+    }
+  } catch {
+    // Keep note in textarea when storage is unavailable.
+  }
+}
+
+function syncQuestionDialogView() {
+  const dialog = document.getElementById('question-dialog');
+  const expandBtn = document.getElementById('q-expand-btn');
+  const workspace = document.getElementById('q-workspace');
+  const notesBtn = document.getElementById('q-notes-toggle-btn');
+  const formHidden = Boolean(document.getElementById('q-answer-form')?.hidden);
+  const singlePane = formHidden && !state.questionNotesOpen;
+
+  if (dialog) dialog.classList.toggle('is-expanded', state.questionExpanded);
+  if (expandBtn) expandBtn.setAttribute('aria-pressed', state.questionExpanded ? 'true' : 'false');
+  if (workspace) {
+    workspace.classList.toggle('is-notes-hidden', !state.questionNotesOpen);
+    workspace.classList.toggle('is-single-pane', singlePane);
+  }
+  if (notesBtn) notesBtn.setAttribute('aria-pressed', state.questionNotesOpen ? 'true' : 'false');
+}
+
+function renderQuestionAgentNotes(q, raw) {
+  const root = document.getElementById('q-agent-notes');
+  if (!root) return;
+
+  const rows = [];
+  if (q.spec_id) {
+    rows.push(
+      el(
+        'div',
+        { class: 'agent-note-row' },
+        el('span', { class: 'agent-note-key' }, 'Spec:'),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet btn-xs',
+            onClick: () => {
+              const qDialog = document.getElementById('question-dialog');
+              if (qDialog?.open) qDialog.close();
+              void openSpecDialog(q.project, q.spec_id);
+            },
+          },
+          `Otwórz ${q.spec_id}`,
+        ),
+      ),
+    );
+  }
+  if (raw.spec?.path) {
+    const loc = raw.spec.anchor ? `${raw.spec.path}#${raw.spec.anchor}` : raw.spec.path;
+    rows.push(
+      el(
+        'div',
+        { class: 'agent-note-row' },
+        el('span', { class: 'agent-note-key' }, 'Źródło:'),
+        el('code', { class: 'md-code' }, loc),
+      ),
+    );
+  }
+  if (q.plan_id || q.area) {
+    rows.push(
+      el(
+        'div',
+        { class: 'agent-note-row' },
+        el('span', { class: 'agent-note-key' }, 'Zakres:'),
+        q.plan_id ? el('span', { class: 'pill pill-agent' }, `plan:${q.plan_id}`) : null,
+        q.area ? el('span', { class: 'pill' }, q.area) : null,
+      ),
+    );
+  }
+  if (raw.agent?.orchestrator) {
+    const rexInfo = raw.agent.rex
+      ? [raw.agent.rex.session, raw.agent.rex.block].filter(Boolean).join(' / ')
+      : '';
+    rows.push(
+      el(
+        'div',
+        { class: 'agent-note-row' },
+        el('span', { class: 'agent-note-key' }, 'Agent:'),
+        el('span', {}, rexInfo ? `${raw.agent.orchestrator} (${rexInfo})` : raw.agent.orchestrator),
+      ),
+    );
+  }
+  rows.push(
+    el(
+      'div',
+      { class: 'agent-note-row' },
+      el('span', { class: 'agent-note-key' }, 'ID pytania:'),
+      el('code', { class: 'md-code' }, q.question_id),
+    ),
+  );
+  rows.push(
+    el(
+      'div',
+      { class: 'agent-note-row' },
+      el('span', { class: 'agent-note-key' }, 'Odbiór agenta:'),
+      el('code', { class: 'md-code' }, `ink answer ${q.question_id} --json`),
+    ),
+  );
+  if (q.words) {
+    rows.push(
+      el(
+        'div',
+        { class: 'agent-note-row' },
+        el('span', { class: 'agent-note-key' }, 'Zapisana odpowiedź:'),
+        el('span', {}, q.words),
+      ),
+    );
+  }
+
+  root.replaceChildren(...rows);
 }
 
 function saveGarrisonFormat(fmt) {
@@ -2020,7 +2172,23 @@ async function openQuestionDialog(id) {
       controls.replaceChildren(...buildQuestionControls(q, raw));
     }
 
+    const scratchEl = document.getElementById('q-owner-scratch');
+    if (scratchEl) {
+      scratchEl.value = loadQuestionScratch(q.question_id);
+    }
+    const copyScratchBtn = document.getElementById('q-copy-scratch-btn');
+    if (copyScratchBtn) {
+      copyScratchBtn.hidden = isAnswered;
+    }
+    renderQuestionAgentNotes(q, raw);
+    syncQuestionDialogView();
+
     if (!dialog.open) dialog.showModal();
+    bodyRoot.scrollTop = 0;
+    const sidePane = document.getElementById('q-side-pane');
+    if (sidePane) sidePane.scrollTop = 0;
+    const workspace = document.getElementById('q-workspace');
+    if (workspace) workspace.scrollTop = 0;
   } catch (err) {
     showBanner(`Could not open question: ${err.message}`);
   }
@@ -2448,6 +2616,20 @@ function wireThemeAndStorageSync() {
       syncMissionFormatButtons();
       if (document.getElementById('mission-dialog')?.open) updateMissionPreview();
     }
+    if (e.key === QUESTION_EXPANDED_KEY || e.key === null) {
+      state.questionExpanded = e.newValue === 'true';
+      syncQuestionDialogView();
+    }
+    if (e.key && e.key.startsWith(QUESTION_NOTE_PREFIX)) {
+      const qid = e.key.slice(QUESTION_NOTE_PREFIX.length);
+      if (state.activeQuestion?.question_id === qid) {
+        const scratchEl = document.getElementById('q-owner-scratch');
+        if (scratchEl) scratchEl.value = e.newValue ?? '';
+      }
+    } else if (e.key === null) {
+      const scratchEl = document.getElementById('q-owner-scratch');
+      if (scratchEl) scratchEl.value = '';
+    }
     if (e.key && e.key.startsWith(VILLAGE_LAYOUT_PREFIX)) {
       const slug = e.key.slice(VILLAGE_LAYOUT_PREFIX.length);
       state.layouts.delete(slug);
@@ -2583,6 +2765,29 @@ function init() {
 
   document.getElementById('s-move-column').addEventListener('change', (e) => {
     syncStatusOptionsForColumn(e.target.value, document.getElementById('s-move-status').value);
+  });
+
+  document.getElementById('q-expand-btn')?.addEventListener('click', () => {
+    saveQuestionExpanded(!state.questionExpanded);
+    syncQuestionDialogView();
+  });
+
+  document.getElementById('q-notes-toggle-btn')?.addEventListener('click', () => {
+    state.questionNotesOpen = !state.questionNotesOpen;
+    syncQuestionDialogView();
+  });
+
+  document.getElementById('q-owner-scratch')?.addEventListener('input', (e) => {
+    const qid = state.activeQuestion?.question_id;
+    if (qid) saveQuestionScratch(qid, e.target.value);
+  });
+
+  document.getElementById('q-copy-scratch-btn')?.addEventListener('click', () => {
+    const scratch = document.getElementById('q-owner-scratch')?.value.trim() ?? '';
+    const noteInput = document.getElementById('q-note-input');
+    if (!scratch || !noteInput) return;
+    noteInput.value = noteInput.value.trim() ? `${noteInput.value.trim()}\n${scratch}` : scratch;
+    noteInput.focus();
   });
 
   document.getElementById('q-answer-form').addEventListener('submit', submitQuestionAnswer);
