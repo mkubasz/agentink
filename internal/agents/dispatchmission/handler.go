@@ -126,7 +126,7 @@ func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (ap
 		Preamble:       preamble,
 		Items:          items,
 		Warnings:       warnings,
-		CommandPreview: domain.FormatCommandPreview(argv),
+		CommandPreview: domain.FormatCommandPreview(domain.ObservedArgv(h.runtime, argv)),
 		BriefPreview:   fullPrompt,
 	}, nil
 }

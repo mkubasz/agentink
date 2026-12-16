@@ -1,0 +1,343 @@
+package app
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
+	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/recordactivity"
+	"github.com/mkubasz/agentink/internal/platform/activitylog"
+	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
+)
+
+const claudeSettingsFile = "claude-settings.json"
+
+// wireActivity builds the per-mission activity store and its slice (ADR 0016).
+func (a *App) wireActivity() {
+	a.activity = activitylog.New(a.cfg.DataDir)
+	a.activityLive = httpapi.NewSSEBroker()
+	a.recordActivity = recordactivity.New(a.activity, recordactivity.Options{
+		Bus:      a.bus,
+		Missions: a.missions,
+		Ended:    a.expeditionEnded,
+		Live:     a.activityLive,
+	})
+	a.deleteActivity = deleteactivity.New(a.activity, deleteactivity.Options{Bus: a.bus, Missions: a.missions, Logger: a.logger})
+}
+
+// expeditionEnded reports when a terminal expedition ended: agy sends no
+// session_end, so its timeline shows ended from its status (ADR 0016).
+func (a *App) expeditionEnded(id string) (time.Time, bool) {
+	exp, ok := a.scoutExps.Get(id)
+	if !ok {
+		return time.Time{}, false
+	}
+
+	switch exp.Status {
+	case scoutdomain.StatusDone, scoutdomain.StatusStopped, scoutdomain.StatusFailed:
+		if exp.FinishedAt != nil {
+			return *exp.FinishedAt, true
+		}
+
+		return exp.UpdatedAt, true
+	default:
+		return time.Time{}, false
+	}
+}
+
+// activityRoutes: agents post over the Unix socket only; the timeline is
+// read on the socket and, on TCP, only behind LocalLaunchGuard, because it
+// holds full tool inputs and results.
+func (a *App) activityRoutes() {
+	read := http.HandlerFunc(a.recordActivity.ServeRead)
+	stream := http.HandlerFunc(a.serveActivityStream)
+
+	a.mux.Handle("POST /v1/missions/{id}/activity", a.recordActivity)
+	a.mux.Handle("GET /v1/missions/{id}/activity", read)
+	a.mux.Handle("GET /v1/missions/{id}/activity/stream", stream)
+	a.mux.Handle("DELETE /v1/missions/{id}/activity", a.deleteActivity)
+
+	guard := func(h http.Handler) http.Handler { return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h) }
+	a.webMux.Handle("GET /v1/missions/{id}/activity", guard(read))
+	a.webMux.Handle("GET /v1/missions/{id}/activity/stream", guard(stream))
+	a.webMux.Handle("DELETE /v1/missions/{id}/activity", guard(a.deleteActivity))
+}
+
+// serveActivityStream is GET /v1/missions/{id}/activity/stream: the
+// activity broker, apart from the main stream, narrowed to one run. Each
+// event is a nudge (the record's seq); the timeline reads it through GET.
+func (a *App) serveActivityStream(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !activitylog.ValidID(id) {
+		httpapi.WriteError(w, http.StatusBadRequest, activitylog.ErrBadID)
+
+		return
+	}
+
+	r2 := r.Clone(r.Context())
+	r2.URL.RawQuery = url.Values{"subject": {"mission/" + id}}.Encode()
+	a.activityLive.ServeHTTP(w, r2)
+}
+
+// observe wraps the live runtime so claude and agy missions and expeditions
+// report their activity. Without an `ink` binary to run, or when the hooks
+// file cannot be written, missions launch as before and the log says why.
+func (a *App) observe(rt agentsdomain.Runtime) agentsdomain.Runtime {
+	ink := a.inkBin()
+	if ink == "" {
+		a.logger.Warn("mission activity off: no ink binary (set AGENTINK_BIN)")
+
+		return rt
+	}
+
+	settings, err := writeHooksFile(filepath.Join(a.cfg.DataDir, "hooks", claudeSettingsFile), agentsdomain.ClaudeHookSettings())
+	if err != nil {
+		a.logger.Warn("mission activity off for claude: hooks file", "err", err)
+
+		settings = ""
+	}
+
+	return agentsdomain.NewObservedRuntime(rt, agentsdomain.HookInjection{
+		InkBin:         ink,
+		Socket:         a.cfg.SocketPath,
+		ClaudeSettings: settings,
+		PrepareAgy:     a.prepareAgy,
+	})
+}
+
+// inkBin is AGENTINK_BIN, else the `ink` beside inkd, else `ink` on PATH.
+func (a *App) inkBin() string {
+	if a.cfg.InkBin != "" {
+		return a.cfg.InkBin
+	}
+
+	if exe, err := os.Executable(); err == nil {
+		sibling := filepath.Join(filepath.Dir(exe), "ink")
+		if info, err := os.Stat(sibling); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return sibling
+		}
+	}
+
+	if p, err := exec.LookPath("ink"); err == nil {
+		if abs, err := filepath.Abs(p); err == nil {
+			return abs
+		}
+	}
+
+	return ""
+}
+
+// writeHooksFile writes content at p (0600) unless it is already there byte
+// for byte, and returns p.
+func writeHooksFile(p string, content []byte) (string, error) {
+	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, content) { //nolint:gosec // p is under the hub's data dir
+		return p, nil
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("app: read %s: %w", p, err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return "", fmt.Errorf("app: hooks dir: %w", err)
+	}
+
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, content, 0o600); err != nil {
+		return "", fmt.Errorf("app: write %s: %w", tmp, err)
+	}
+
+	if err := os.Rename(tmp, p); err != nil {
+		return "", fmt.Errorf("app: rename %s: %w", p, err)
+	}
+
+	return p, nil
+}
+
+// markHub writes hub_stopped or hub_started into every live run's timeline
+// (AQ4 A). A failure is logged, not returned: a timeline marker never stops
+// the hub from starting or closing.
+func (a *App) markHub(kind string) {
+	if a.recordActivity == nil {
+		return
+	}
+
+	if err := a.recordActivity.MarkHub(kind, time.Now()); err != nil {
+		a.logger.Warn("activity: hub marker", slog.String("kind", kind), slog.Any("err", err))
+	}
+}
+
+// agyHooksPath is agy's workspace hooks file, relative to the launch's cwd.
+var agyHooksPath = filepath.Join(".agents", "hooks.json")
+
+// errForeignAgyHooks: the workspace already has a hooks.json the hub did not
+// write; it is left alone and the mission runs without a timeline.
+var errForeignAgyHooks = errors.New("agy hooks: .agents/hooks.json exists and is not the hub's; left as it is")
+
+// prepareAgy is HookInjection.PrepareAgy: write the file, log a failure.
+func (a *App) prepareAgy(cwd string) {
+	if err := ensureAgyHooks(cwd); err != nil {
+		a.logger.Warn("mission activity off for this agy run", slog.Any("err", err))
+	}
+}
+
+// ensureAgyHooks writes `<cwd>/.agents/hooks.json` for agy (DP3 A) unless it
+// is there already, never over a file the hub did not write, and lists it in
+// the repository's info/exclude so it stays out of git status. A folder in
+// no repository gets the file alone.
+func ensureAgyHooks(cwd string) error {
+	if cwd == "" || !filepath.IsAbs(cwd) {
+		return fmt.Errorf("agy hooks: cwd %q is not absolute", cwd)
+	}
+
+	want := agentsdomain.AgyHookFile()
+	path := filepath.Join(cwd, agyHooksPath)
+
+	switch have, err := os.ReadFile(path); { //nolint:gosec // the launch's own cwd
+	case err == nil && !bytes.Equal(have, want):
+		return errForeignAgyHooks
+	case errors.Is(err, fs.ErrNotExist):
+		if err := writeNewFile(path, want); err != nil {
+			return err
+		}
+	case err != nil:
+		return fmt.Errorf("agy hooks: %w", err)
+	}
+
+	return excludeFromGit(cwd, agyHooksPath)
+}
+
+// writeNewFile creates path with b; an existing file is never replaced.
+func writeNewFile(path string, b []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // a project folder, read by agy
+		return fmt.Errorf("agy hooks: %w", err)
+	}
+
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // project config agy reads, no secret in it
+	if err != nil {
+		return fmt.Errorf("agy hooks: %w", err)
+	}
+
+	_, werr := f.Write(b)
+
+	if err := errors.Join(werr, f.Close()); err != nil {
+		return fmt.Errorf("agy hooks: %w", err)
+	}
+
+	return nil
+}
+
+// excludeFromGit adds rel (relative to dir) to the info/exclude of the
+// repository dir is in, once. It reads .git itself, so no git binary runs:
+// a .git folder is a checkout; a .git file names a worktree's gitdir, whose
+// commondir holds the shared info/exclude.
+func excludeFromGit(dir, rel string) error {
+	root, gitDir, ok := findGitDir(dir)
+	if !ok {
+		return nil
+	}
+
+	prefix, err := filepath.Rel(root, dir)
+	if err != nil {
+		return fmt.Errorf("agy hooks: %w", err)
+	}
+
+	line := "/" + filepath.ToSlash(filepath.Join(prefix, rel))
+	exclude := filepath.Join(gitDir, "info", "exclude")
+
+	have, err := os.ReadFile(exclude) //nolint:gosec // the repository's own exclude file
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("agy hooks: %w", err)
+	}
+
+	if slices.Contains(strings.Split(string(have), "\n"), line) {
+		return nil
+	}
+
+	if len(have) > 0 && !bytes.HasSuffix(have, []byte("\n")) {
+		line = "\n" + line
+	}
+
+	if err := os.MkdirAll(filepath.Dir(exclude), 0o755); err != nil { //nolint:gosec // git's own folder
+		return fmt.Errorf("agy hooks: %w", err)
+	}
+
+	f, err := os.OpenFile(exclude, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644) //nolint:gosec // git's own exclude file
+	if err != nil {
+		return fmt.Errorf("agy hooks: %w", err)
+	}
+
+	_, werr := f.WriteString(line + "\n")
+
+	if err := errors.Join(werr, f.Close()); err != nil {
+		return fmt.Errorf("agy hooks: %w", err)
+	}
+
+	return nil
+}
+
+// findGitDir walks up from dir to the repository root and returns the
+// folder whose info/exclude git reads.
+func findGitDir(dir string) (root, gitDir string, ok bool) {
+	for d := dir; ; d = filepath.Dir(d) {
+		dotGit := filepath.Join(d, ".git")
+
+		info, err := os.Stat(dotGit)
+		if err == nil && info.IsDir() {
+			return d, dotGit, true
+		}
+
+		if err == nil {
+			if common, ok := worktreeCommonDir(dotGit); ok {
+				return d, common, true
+			}
+
+			return "", "", false
+		}
+
+		if filepath.Dir(d) == d {
+			return "", "", false
+		}
+	}
+}
+
+// worktreeCommonDir reads a worktree's `.git` file (`gitdir: <path>`) and
+// that gitdir's commondir.
+func worktreeCommonDir(dotGit string) (string, bool) {
+	b, err := os.ReadFile(dotGit) //nolint:gosec // the repository's own .git file
+	if err != nil {
+		return "", false
+	}
+
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+	if !ok {
+		return "", false
+	}
+
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(filepath.Dir(dotGit), gitdir)
+	}
+
+	c, err := os.ReadFile(filepath.Join(gitdir, "commondir")) //nolint:gosec // git's own file
+	if err != nil {
+		return gitdir, true
+	}
+
+	common := strings.TrimSpace(string(c))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(gitdir, common)
+	}
+
+	return filepath.Clean(common), true
+}

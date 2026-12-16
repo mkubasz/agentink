@@ -1,4 +1,5 @@
 import { createScoutController } from '/assets/scout.js';
+import { createMissionTimeline } from '/assets/mission-timeline.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const THEME_STORAGE_KEY = 'agentink-color-scheme';
@@ -974,6 +975,85 @@ function missionsForProject(slug) {
   return (state.missions ?? []).filter((m) => m.project === slug);
 }
 
+/* INK-8 R11: the hub says when a waiting mission enters the Inbox (inbox_at:
+   at once for a permission, 60 s after an idle prompt); the panel only
+   compares it with the clock. */
+function isWaitingMission(m, now = Date.now()) {
+  return Boolean(m?.inbox_at) && Date.parse(m.inbox_at) <= now;
+}
+
+function waitingMissions() {
+  const now = Date.now();
+  return (state.missions ?? []).filter((m) => (!state.project || m.project === state.project) && isWaitingMission(m, now));
+}
+
+function missionActivityLabel(ms) {
+  switch (ms.activity_state) {
+    case 'working':
+      return 'working';
+    case 'awaiting_permission':
+      return ms.activity_tool ? `needs permission: ${ms.activity_tool}` : 'needs permission';
+    case 'awaiting_prompt':
+      return 'waiting for you';
+    case 'ended':
+      return 'session ended';
+    default:
+      return '';
+  }
+}
+
+/* One timer, on the nearest inbox_at still ahead; it re-renders what shows
+   waiting missions and arms itself again. */
+let inboxTimer = null;
+
+function scheduleInboxTimer() {
+  if (inboxTimer) clearTimeout(inboxTimer);
+  inboxTimer = null;
+  const now = Date.now();
+  const next = (state.missions ?? [])
+    .map((m) => (m.inbox_at ? Date.parse(m.inbox_at) : NaN))
+    .filter((t) => Number.isFinite(t) && t > now)
+    .sort((a, b) => a - b)[0];
+  if (next === undefined) return;
+  inboxTimer = setTimeout(() => {
+    inboxTimer = null;
+    renderWaitingViews();
+  }, Math.min(next - now + 50, 2 ** 31 - 1));
+}
+
+function renderNavOpenCount() {
+  const navBadge = document.getElementById('nav-open-count');
+  if (!navBadge) return;
+  const openCount = Number(state.hubStatus?.open_questions ?? state.worldPendingInbox.length);
+  navBadge.textContent = String(openCount + waitingMissions().length);
+  navBadge.classList.toggle('has-critical', state.worldPendingInbox.some((q) => q.critical));
+}
+
+function renderWaitingViews() {
+  renderNavOpenCount();
+  renderVillageView();
+  renderInbox();
+  renderMissionHistoryInDialog();
+  scheduleInboxTimer();
+}
+
+/* MissionStateChanged patches the missions alone; the rest of the panel
+   stays as it is (Must not 6). */
+let missionsRefreshTimer = null;
+
+function refreshMissions() {
+  if (missionsRefreshTimer) return;
+  missionsRefreshTimer = setTimeout(async () => {
+    missionsRefreshTimer = null;
+    try {
+      state.missions = (await apiFetch('/v1/missions?limit=50')) ?? [];
+      renderWaitingViews();
+    } catch {
+      /* the next event or full sync tries again */
+    }
+  }, 200);
+}
+
 function getBuildingMetrics(project, bld) {
   const bp = getBlueprint(bld.type);
   const allProjSpecs = state.worldSpecs.filter((s) => s.project === project.slug);
@@ -1218,10 +1298,8 @@ async function refreshAll() {
       state.activeVillageProject = state.projects[0].slug;
     }
 
-    const openCount = Number(status?.open_questions ?? state.worldPendingInbox.length);
-    const navBadge = document.getElementById('nav-open-count');
-    navBadge.textContent = String(openCount);
-    navBadge.classList.toggle('has-critical', state.worldPendingInbox.some((q) => q.critical));
+    renderNavOpenCount();
+    scheduleInboxTimer();
 
     if (!state.hasRoutedInitial) {
       state.hasRoutedInitial = true;
@@ -1608,7 +1686,10 @@ function buildBuildingNode(proj, layout, bld, leftPct, topPct, zIndex) {
           ...m.activeMissions.slice(0, 3).map((ms) =>
             el(
               'span',
-              { class: `agent-avatar-badge is-${ms.status}`, title: `${ms.profile} (${ms.status})${ms.spec_id ? ` · ${ms.spec_id}` : ''}` },
+              {
+                class: `agent-avatar-badge is-${ms.status}${isWaitingMission(ms) ? ' is-waiting' : ''}`,
+                title: `${ms.profile} (${missionActivityLabel(ms) || ms.status})${ms.spec_id ? ` · ${ms.spec_id}` : ''}`,
+              },
               el('span', { class: 'agent-avatar-dot', 'aria-hidden': 'true' }),
               el('span', {}, ms.spec_id ? `${ms.profile}:${ms.spec_id}` : ms.profile),
             ),
@@ -2031,17 +2112,25 @@ function renderMissionRow(ms) {
       'div',
       { class: 'mission-card-top' },
       el('span', { class: statusClass }, ms.status),
+      missionActivityLabel(ms)
+        ? el('span', { class: `pill pill-activity is-${ms.activity_state}${isWaitingMission(ms) ? ' is-waiting' : ''}` }, missionActivityLabel(ms))
+        : null,
       el('span', { class: 'pill pill-agent' }, ms.profile || 'agy'),
       ms.spec_id ? el('span', { class: 'spec-card-id' }, ms.spec_id) : null,
       el('span', { class: 'mono-meta' }, ms.runtime_kind || 'rex'),
     ),
     ms.prompt ? el('div', { class: 'mission-card-prompt' }, ms.prompt.slice(0, 120)) : null,
     ms.reason ? el('div', { class: 'mono-meta mission-card-reason' }, ms.reason) : null,
-    active
-      ? el(
-          'div',
-          { class: 'mission-card-actions' },
-          el(
+    el(
+      'div',
+      { class: 'mission-card-actions' },
+      el(
+        'button',
+        { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => openMissionTimeline(ms) },
+        'Timeline',
+      ),
+      active
+        ? el(
             'button',
             {
               type: 'button',
@@ -2050,8 +2139,10 @@ function renderMissionRow(ms) {
               onClick: () => void focusMission(ms.mission_id),
             },
             'Focus in Rex',
-          ),
-          el(
+          )
+        : null,
+      active
+        ? el(
             'button',
             {
               type: 'button',
@@ -2060,9 +2151,9 @@ function renderMissionRow(ms) {
               onClick: () => void stopMission(ms.mission_id),
             },
             'Stop',
-          ),
-        )
-      : null,
+          )
+        : null,
+    ),
   );
 }
 
@@ -2770,8 +2861,9 @@ function renderSideQuests() {
 /* ---------- VIEW 4: INBOX ---------- */
 function renderInbox() {
   const root = document.getElementById('inbox-sections');
+  const waiting = renderWaitingMissions();
   if (!state.inbox.length) {
-    root.replaceChildren(el('div', { class: 'empty-state' }, 'No questions in this view.'));
+    root.replaceChildren(...(waiting ? [waiting] : []), el('div', { class: 'empty-state' }, 'No questions in this view.'));
     return;
   }
 
@@ -2866,7 +2958,61 @@ function renderInbox() {
     );
   });
 
-  root.replaceChildren(...sections);
+  root.replaceChildren(...(waiting ? [waiting] : []), ...sections);
+}
+
+/* A mission waiting on the owner: not a question (no QuestionAsked, nothing
+   for the e-ink page), so it has Focus and no Withdraw; it leaves when its
+   state changes or it ends. */
+function renderWaitingMissions() {
+  const rows = waitingMissions();
+  if (!rows.length) return null;
+  const launchOn = Boolean(state.hubStatus?.agent_launch_enabled);
+  return el(
+    'section',
+    { class: 'inbox-group inbox-waiting' },
+    el(
+      'div',
+      { class: 'inbox-group-header' },
+      el('h2', { class: 'inbox-group-title' }, 'Agents waiting on you'),
+      el('span', { class: 'pill' }, String(rows.length)),
+    ),
+    ...rows.map((ms) =>
+      el(
+        'div',
+        { class: 'inbox-item is-waiting', dataset: { missionId: ms.mission_id } },
+        el(
+          'div',
+          { class: 'inbox-row' },
+          el(
+            'div',
+            {},
+            el('span', { class: 'inbox-row-title' }, missionActivityLabel(ms)),
+            el(
+              'div',
+              { class: 'inbox-row-meta' },
+              el('span', { class: 'pill pill-agent' }, ms.profile || 'agy'),
+              ms.spec_id ? el('span', { class: 'pill' }, ms.spec_id) : null,
+              ms.prompt ? el('span', { class: 'mono-meta' }, ms.prompt.slice(0, 80)) : null,
+              el('span', { class: 'mono-meta' }, ms.project),
+            ),
+          ),
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet btn-xs',
+            disabled: !launchOn || ms.status !== 'running',
+            title: launchOn ? 'Open this agent in Rex' : 'Live launch is off on this hub',
+            onClick: () => void focusMission(ms.mission_id),
+          },
+          'Focus',
+        ),
+        el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => openMissionTimeline(ms) }, 'Timeline'),
+      ),
+    ),
+  );
 }
 
 const PENDING_QUESTION_STATUSES = new Set(['asked', 'rendered', 'published', 'received', 'confirming']);
@@ -3847,6 +3993,7 @@ function wireSSE() {
     'AnswerBatchConfirmed',
     'AnswerDelivered',
     'SpecChanged',
+    'SpecsRescanned',
     'ProjectRegistered',
     'MissionQueued',
     'MissionLaunching',
@@ -3857,6 +4004,7 @@ function wireSSE() {
   ]) {
     es.addEventListener(evt, scheduleRefresh);
   }
+  es.addEventListener('MissionStateChanged', refreshMissions);
 }
 
 function currentTheme() {
@@ -3937,9 +4085,16 @@ async function copyTextHelper(text, okMsg) {
   showBanner('Zaznacz tekst powyżej i naciśnij Cmd/Ctrl+C.');
 }
 
+const missionTimeline = createMissionTimeline({ el, showBanner });
+
+function openMissionTimeline(ms) {
+  missionTimeline.open(ms.mission_id, `Timeline — ${ms.profile || 'agent'}${ms.spec_id ? ` · ${ms.spec_id}` : ''}`, ms.prompt ? ms.prompt.slice(0, 160) : '');
+}
+
 const scoutController = createScoutController({
   apiFetch,
   el,
+  openTimeline: (id, heading, metaText) => missionTimeline.open(id, heading, metaText),
   renderMarkdown,
   showBanner,
   getProjects: () => state.projects,

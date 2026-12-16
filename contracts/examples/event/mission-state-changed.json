@@ -1,0 +1,15 @@
+{
+  "id": "01JBQ4PB2D6G0J3K4M5N6P7Q8T",
+  "type": "MissionStateChanged",
+  "at": "2026-12-15T19:06:00.000Z",
+  "project": "agentink",
+  "subject": "mission/01JBQ4PB2D6G0J3K4M5N6P7Q8S",
+  "rev": 1,
+  "correlation_id": "01JBQ4PB2D6G0J3K4M5N6P7Q8S",
+  "data": {
+    "mission_id": "01JBQ4PB2D6G0J3K4M5N6P7Q8S",
+    "state": "awaiting_permission",
+    "tool": "Bash",
+    "since": "2026-12-15T19:05:59.512Z"
+  }
+}

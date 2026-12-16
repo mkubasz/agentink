@@ -73,3 +73,99 @@ func TestWaitQuestion_UnblocksOnEventAndMapsDeadlineToWaitTimeout(t *testing.T) 
 		t.Fatalf("got = %+v, want confirmed/Approved", got)
 	}
 }
+
+// A request cut by the client's own per-request limit is ErrRequestTimeout;
+// one cut by the caller's deadline is not (the CLI's advice differs).
+func TestRequestTimeoutTellsWhichLimitHit(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+
+	defer srv.Close()
+	defer close(release)
+
+	c := client.NewHTTP(srv.URL, &http.Client{Timeout: 50 * time.Millisecond})
+	if _, err := c.Status(t.Context()); !errors.Is(err, client.ErrRequestTimeout) {
+		t.Fatalf("request limit: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+
+	slow := client.NewHTTP(srv.URL, &http.Client{Timeout: time.Minute})
+	if _, err := slow.Status(ctx); errors.Is(err, client.ErrRequestTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("caller's deadline: %v", err)
+	}
+}
+
+// A response whose body stalls past the client's limit is a request timeout
+// too, not a read error.
+func TestStalledBodyIsARequestTimeout(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"version":`))
+
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+
+	defer srv.Close()
+	defer close(release)
+
+	c := client.NewHTTP(srv.URL, &http.Client{Timeout: 100 * time.Millisecond})
+	if _, err := c.Status(t.Context()); !errors.Is(err, client.ErrRequestTimeout) {
+		t.Fatalf("stalled body: %v", err)
+	}
+}
+
+// An inkd older than this ink answers a route it does not have with the
+// mux's plain-text 404 or 405; that is ErrUnknownRoute, while the API's own
+// JSON 404 (an unknown spec or question) stays a plain APIError.
+func TestUnknownRouteIsAnOlderInkd(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		h    http.HandlerFunc
+		want bool
+	}{
+		"mux 404": {http.NotFound, true},
+		"mux 405": {func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		}, true},
+		"api 404": {func(w http.ResponseWriter, _ *http.Request) {
+			httpapi.WriteError(w, http.StatusNotFound, errors.New("unknown spec"))
+		}, false},
+		"text 500": {func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "boom", http.StatusInternalServerError) }, false},
+	}
+	for name, c := range cases {
+		srv := httptest.NewServer(c.h)
+		t.Cleanup(srv.Close)
+
+		_, err := client.NewHTTP(srv.URL, srv.Client()).SetSpecLevel(context.Background(), "p", "INK-1", api.SetSpecLevelRequest{Level: "high"})
+
+		var apiErr *client.APIError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("%s: err = %v, want an APIError", name, err)
+		}
+
+		if got := errors.Is(err, client.ErrUnknownRoute); got != c.want {
+			t.Errorf("%s: errors.Is(ErrUnknownRoute) = %v, want %v (%v)", name, got, c.want, err)
+		}
+	}
+}

@@ -22,7 +22,7 @@ func (c *cli) scout(args []string) error {
 	switch args[0] {
 	case "ls", subcmdList:
 		return c.scoutList(args[1:])
-	case "show":
+	case subcmdShow:
 		return c.scoutShow(args[1:])
 	case "new":
 		return c.scoutNew(args[1:])
@@ -506,7 +506,7 @@ func (c *cli) scoutSandbox(args []string) error {
 	}
 
 	switch args[0] {
-	case "show":
+	case subcmdShow:
 		if len(args) != 2 {
 			return usageError{"scout sandbox show requires <expedition-id>"}
 		}

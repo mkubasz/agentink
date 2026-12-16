@@ -199,19 +199,53 @@ move_card() {                                    # $1 = column, $2 = " " or "x"
   vault_write "$BOARD" "$t" '^## Done$'; rc=$?; rm -f "$t"; return $rc
 }
 
+# --- the hub (INK-8 R16) -----------------------------------------------------------
+
+# The spec file is written through ink when this repository is a project inkd knows,
+# so the board moves at once; the vault stays flow.sh's (the hub skips origin flow).
+ink_bin() {
+  if [ -n "$AGENTINK_BIN" ]; then echo "$AGENTINK_BIN"
+  elif [ -x "$REPO/bin/ink" ]; then echo "$REPO/bin/ink"
+  else command -v ink; fi
+}
+
+ink_call() { perl -e 'alarm shift; exec @ARGV' -- "${FLOW_INK_ALARM:-10}" "$(ink_bin)" --timeout 3s "$@"; }
+
+# hub_write <ink args…>: 0 = the hub wrote it; 1 = the hub refused (it said why on
+# stderr: write nothing); 2 = write locally (no ink, no project, or no answer).
+hub_write() {
+  local out slug rc
+  [ -n "$(ink_bin)" ] || return 2
+  out=$(ink_call project list 2>/dev/null); rc=$?
+  [ $rc -eq 0 ] || { echo "spec-flow: inkd did not answer (ink exit $rc): writing locally" >&2; return 2; }
+  slug=$(printf '%s\n' "$out" | awk -v r="$REPO" '{i=index($0, " " r); if (i > 0 && substr($0, i+1) == r) {print $1; exit}}')
+  [ -n "$slug" ] || return 2
+  ink_call "$@" --project "$slug" --origin flow >/dev/null; rc=$?
+  case $rc in
+    0) return 0;;
+    1) return 1;;
+    *) echo "spec-flow: inkd did not answer (ink exit $rc): writing locally" >&2; return 2;;
+  esac
+}
+
+# The spec already says it: the hub wrote it and timed out after (step, status, last line).
+spec_says() {                                    # $1 = step, $2 = status, $3 = log line
+  grep -qx "step: $1" "$SPEC" && grep -qx "status: $2" "$SPEC" \
+    && [ "$(grep '^- [0-9]' "$SPEC" | tail -1 | sed 's/^- [0-9-]* [0-9:]* — //')" = "$3" ]
+}
+
+# register_spec: /spec-new's file, read by the hub at once. Nothing is lost when it
+# cannot: the hub's scan finds the file later.
+register_spec() { hub_write spec new "$SPEC"; [ $? -ne 1 ]; }
+
 bump() {                                         # $1 = step, $2 = status, $3 = log line — the spec, the index, the summary
   local t i s='' rc                              # both reads first: a refused bump leaves the spec as it was
   i=$(vault_read "$IDX" '^(id|ticket): ') || return 1
   obs read path="$TDIR/summary.md" | grep -q '^Error: .*not found' \
     || { s=$(vault_read "$TDIR/summary.md" '^## Where it stands$') || return 1; }   # close deletes the summary
-  awk -v s="$1" -v st="$2" -v d="$TODAY" -v t="[spec/$ID, step/$1, branch/$BTAG, status/$2]" '
-    /^---$/ {fm++}
-    fm==1 && /^step: /    {$0="step: " s}
-    fm==1 && /^status: /  {$0="status: " st}
-    fm==1 && /^updated: / {$0="updated: " d}
-    fm==1 && /^tags: /    {$0="tags: " t}
-    {print}' "$SPEC" > "$SPEC.tmp" && mv "$SPEC.tmp" "$SPEC"
-  printf -- '- %s — %s\n' "$NOW" "$3" >> "$SPEC"
+  rc=2; [ "$1" = done ] || { hub_write spec move "$ID" "$1" --status "$2" --note "$3"; rc=$?; }
+  [ $rc -ne 1 ] || return 1
+  [ $rc -eq 0 ] || spec_says "$1" "$2" "$3" || bump_local "$1" "$2" "$3"
   t=$(mktemp)
   { printf '%s\n' "$i" \
     | sed -E "s/^step: .*/step: $1/; s/^status: .*/status: $2/; s#^updated: .*#updated: $TODAY#; s#^tags: .*#tags: [spec/$ID, step/$1, branch/$BTAG, status/$2]#; s#^\`\#spec/$ID\` · \`\#step/[a-z]*\`#\`\#spec/$ID\` · \`\#step/$1\`#"
@@ -221,6 +255,17 @@ bump() {                                         # $1 = step, $2 = status, $3 = 
       '/^## Where it stands$/{print; print ""; print l; print ""; skip=1; next} /^## /{skip=0} !skip' > "$t"
     vault_write "$TDIR/summary.md" "$t" '^## Where it stands$'; }
   rc=$?; rm -f "$t"; return $rc
+}
+
+bump_local() {                                   # bump's own write of the spec file
+  awk -v s="$1" -v st="$2" -v d="$TODAY" -v t="[spec/$ID, step/$1, branch/$BTAG, status/$2]" '
+    /^---$/ {fm++}
+    fm==1 && /^step: /    {$0="step: " s}
+    fm==1 && /^status: /  {$0="status: " st}
+    fm==1 && /^updated: / {$0="updated: " d}
+    fm==1 && /^tags: /    {$0="tags: " t}
+    {print}' "$SPEC" > "$SPEC.tmp" && mv "$SPEC.tmp" "$SPEC"
+  printf -- '- %s — %s\n' "$NOW" "$3" >> "$SPEC"
 }
 
 set_mode() {                                     # $1 = session|subagents — the spec's frontmatter and the index's
@@ -252,6 +297,14 @@ set_level() {                                    # $1 = light|medium|high, $2 = 
   cur=$(sed -n 's/^level: *//p' "$SPEC" | head -1); step=$(sed -n 's/^step: *//p' "$SPEC" | head -1)
   if [ "$who" != owner ] && [ "$r" -lt "$(level_rank "${cur:-high}")" ]; then   # a check withdrawn from code already written is a check nobody ran
     case $step in developer|qa|done) echo "the build has started ($step): only the owner lowers the level now" >&2; return 1;; esac
+  fi
+  grep -q '^branch: ' "$SPEC" || grep -q '^level: ' "$SPEC" \
+    || { echo "set_level: $SPEC has no branch: line in its frontmatter to put level: before; nothing logged" >&2; return 1; }
+  hub_write spec level "$ID" "$1" --note "$2"
+  case $? in 0) LEVEL=$1; return 0;; 1) return 1;; esac
+  if grep -qx "level: $1" "$SPEC" \
+    && [ "$(grep '^- [0-9]' "$SPEC" | tail -1 | sed 's/^- [0-9-]* [0-9:]* — //')" = "level $1 — $2" ]; then
+    LEVEL=$1; return 0                           # the hub wrote it and timed out after, as spec_says for a bump
   fi
   awk -v l="$1" '/^---$/{fm++} fm==1 && /^level: /{$0="level: " l; seen=1} fm==1 && /^branch: / && !seen {print "level: " l; seen=1} {print}' "$SPEC" > "$SPEC.tmp" && mv "$SPEC.tmp" "$SPEC"
   grep -qx "level: $1" "$SPEC" || { echo "set_level: $SPEC has no branch: line in its frontmatter to put level: before; nothing logged" >&2; return 1; }

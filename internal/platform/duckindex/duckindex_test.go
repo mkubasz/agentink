@@ -13,6 +13,7 @@ import (
 
 	_ "github.com/duckdb/duckdb-go/v2"
 
+	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
@@ -274,6 +275,18 @@ func TestDuckIndex_RebuildsOverOlderSchemaFile(t *testing.T) {
 	}
 }
 
+func assertStoppedMissionRow(t *testing.T, m api.MissionView, since time.Time) {
+	t.Helper()
+
+	if m.Status != "stopped" || m.Handle["rex_block"] != "b1" || m.ExitCode != nil {
+		t.Fatalf("mission row = %+v", m)
+	}
+
+	if m.ActivityState != "awaiting_permission" || m.ActivityTool != "Bash" || m.ActivitySince == nil || !m.ActivitySince.Equal(since) {
+		t.Fatalf("mission activity = %+v", m)
+	}
+}
+
 func TestDuckIndex_MissionsTableLifecycleAndRebuild(t *testing.T) {
 	t.Parallel()
 
@@ -304,15 +317,15 @@ func TestDuckIndex_MissionsTableLifecycleAndRebuild(t *testing.T) {
 	apply("MissionStopped", "M1", t0.Add(3*time.Second), `{"mission_id":"M1","reason":"owner stop"}`)
 	// Sticky terminal: late MissionFinished must not overwrite stopped.
 	apply("MissionFinished", "M1", t0.Add(4*time.Second), `{"mission_id":"M1","exit_code":0}`)
+	// ADR 0016: the activity state follows apart from the sticky status.
+	apply("MissionStateChanged", "M1", t0.Add(5*time.Second), `{"mission_id":"M1","state":"awaiting_permission","tool":"Bash","since":"2026-12-15T19:00:05Z"}`)
 
 	rows, err := idx.QueryMissions(ctx, duckindex.MissionQuery{Project: testProject})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("QueryMissions = (%+v, %v)", rows, err)
 	}
 
-	if rows[0].Status != "stopped" || rows[0].Handle["rex_block"] != "b1" || rows[0].ExitCode != nil {
-		t.Fatalf("mission row = %+v", rows[0])
-	}
+	assertStoppedMissionRow(t, rows[0], t0.Add(5*time.Second))
 
 	if err := idx.Close(); err != nil {
 		t.Fatal(err)

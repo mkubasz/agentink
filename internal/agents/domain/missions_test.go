@@ -12,6 +12,7 @@ import (
 const (
 	testProject    = "agentink"
 	testProfileAgy = "agy"
+	keyMissionID   = "mission_id"
 )
 
 func mustApplyMission(t *testing.T, m *domain.Missions, evType, id string, at time.Time, payload any) {
@@ -94,4 +95,78 @@ func assertFailedMissionAndOrder(t *testing.T, m *domain.Missions, t0 time.Time)
 	if len(list) != 2 || list[0].MissionID != "M2" || list[1].MissionID != "M1" {
 		t.Fatalf("List order = %+v", list)
 	}
+}
+
+// R11 (AQ5 A): a permission waits at once, an idle prompt after 60 s; any
+// other state, and a mission that ended, waits for nothing.
+func TestMissionInboxAt(t *testing.T) {
+	t.Parallel()
+
+	m := domain.NewMissions()
+	t0 := time.Date(2026, 12, 15, 19, 0, 0, 0, time.UTC)
+	id := "01M9Y214G4DYDY9KYJTMN4E51B"
+
+	mustApplyMission(t, m, domain.EventMissionQueued, id, t0, map[string]string{keyMissionID: id, "project": testProject, "profile": testProfileAgy})
+
+	cases := []struct {
+		state string
+		since time.Time
+		want  *time.Time
+	}{
+		{domain.ActivityWorking, t0.Add(time.Second), nil},
+		{domain.ActivityAwaitingPermission, t0.Add(2 * time.Second), at(t0.Add(2 * time.Second))},
+		{domain.ActivityAwaitingPrompt, t0.Add(3 * time.Second), at(t0.Add(63 * time.Second))},
+		{domain.ActivityEnded, t0.Add(4 * time.Second), nil},
+		{domain.ActivityAwaitingPrompt, t0.Add(5 * time.Second), at(t0.Add(65 * time.Second))},
+	}
+
+	for _, c := range cases {
+		mustApplyMission(t, m, domain.EventMissionStateChanged, id, c.since, domain.MissionStateChangedData{MissionID: id, State: c.state, Since: c.since})
+
+		assertInboxAt(t, m, id, c.state, c.want)
+	}
+
+	mustApplyMission(t, m, domain.EventMissionStopped, id, t0.Add(6*time.Second), map[string]string{keyMissionID: id, "reason": "owner"})
+	assertInboxAt(t, m, id, "stopped", nil)
+}
+
+func at(t time.Time) *time.Time { return &t }
+
+func assertInboxAt(t *testing.T, m *domain.Missions, id, label string, want *time.Time) {
+	t.Helper()
+
+	v, _ := m.Get(id)
+	if (want == nil) != (v.InboxAt == nil) || (want != nil && !v.InboxAt.Equal(*want)) {
+		t.Fatalf("%s: inbox_at %v, want %v", label, v.InboxAt, want)
+	}
+
+	if listed := m.List(domain.MissionFilter{}); len(listed) != 1 || (listed[0].InboxAt == nil) != (want == nil) {
+		t.Fatalf("%s: list disagrees with get: %+v", label, listed)
+	}
+}
+
+// G14: a waiting entry leaves when the mission ends, and a replay after a hub
+// restart rebuilds the same entry from the log alone.
+func TestAwaitingClearedOnTerminalAndReplay(t *testing.T) {
+	t.Parallel()
+
+	t0 := time.Date(2026, 12, 15, 19, 0, 0, 0, time.UTC)
+	id := "01M9Y214G4DYDY9KYJTMN4E51C"
+	since := t0.Add(time.Second)
+
+	replay := func(withEnd bool) *domain.Missions {
+		m := domain.NewMissions()
+		mustApplyMission(t, m, domain.EventMissionQueued, id, t0, map[string]string{keyMissionID: id, "project": testProject, "profile": testProfileAgy})
+		mustApplyMission(t, m, domain.EventMissionRunning, id, t0, map[string]any{keyMissionID: id, "handle": map[string]string{"rex_block": "b"}})
+		mustApplyMission(t, m, domain.EventMissionStateChanged, id, since, domain.MissionStateChangedData{MissionID: id, State: domain.ActivityAwaitingPermission, Tool: "Bash", Since: since})
+
+		if withEnd {
+			mustApplyMission(t, m, domain.EventMissionFinished, id, t0.Add(2*time.Second), map[string]any{keyMissionID: id, "exit_code": 0})
+		}
+
+		return m
+	}
+
+	assertInboxAt(t, replay(false), id, "after replay", &since)
+	assertInboxAt(t, replay(true), id, "after finish", nil)
 }

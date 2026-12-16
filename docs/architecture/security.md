@@ -24,6 +24,7 @@ is listed under *Open items* with the phase that adds it.
 | Pages and questions | They carry project details onto readers and sync folders | `<data>/pages/`, `<data>/dav/Ink/`, the readers |
 | Device tokens | One grants a reader its view of the share | shown once by `ink device add`; sha256 at rest |
 | The event logs | The only history; projections are rebuilt from them | `<data>/projects/<slug>/events.jsonl` |
+| Mission activity | Full tool inputs and results of hub-launched agents: commands, file contents, whatever a tool printed | `<data>/activity/<mission-id>/activity.jsonl` (`0600`, dir `0700`), ADR 0016 |
 
 ## 2. Trust boundaries
 
@@ -62,7 +63,14 @@ What crosses each boundary and how much of it is trusted:
   The agent fetches the words itself, through the API, as data.
 - **Hub → spec file.** Only the lines of the spec flow's grammar: the
   `**Answer:**` line of the named question, a `D<n>` decision line, a
-  `clarify answered` log line (Phase 5).
+  `clarify answered` log line (Phase 5); for `ink spec move` and `ink spec
+  level` the frontmatter's `step`, `status`, `updated`, `tags` and `level`
+  lines and one log line, under the spec's `spec_hash` (INK-8). `ink spec new`
+  only makes the hub read a file `/spec-new` wrote; the hub writes no new spec.
+- **Hub → agent workspace.** For an agy mission, `<cwd>/.agents/hooks.json`
+  (the hook command and nothing else), written only when no such file exists,
+  and one `/…/.agents/hooks.json` line in the checkout's `.git/info/exclude`;
+  a file the hub did not write is left alone (ADR 0016).
 
 ## 3. Actors, what they could try, what stops them
 
@@ -91,6 +99,9 @@ What crosses each boundary and how much of it is trusted:
 | 21 | A crash or a full disk mid-write | corrupt the history | one writer, `write` + `fsync` per append; a torn last line is repaired on open; a corrupt middle line refuses to start rather than guess | `TestEventLog_SkipsTruncatedLastLine`, `TestEventLog_CorruptMiddleLineIsAnError`, `TestEventLog_ConcurrentAppendsStayWhole` |
 | 22 | The worker, fed a hostile PDF | hang or crash | a separate process, a request per job, `worker.timeout` after which the daemon emits `RecognitionFailed` and leaves no partial `ocr.json` | `TestWorkerSupervisor_RestartsAndTimesOut`, `TestRecognize_AbandonedRunLeavesNoPartialOutput` (4.1) |
 | 23 | Any slice | reach into another context's state | a slice imports only its context's `domain`, `platform` and the contracts | `TestArch_SlicesImportOnlyDomainAndPlatform`, `TestArch_RejectsACrossContextImport` |
+| 24 | A hub-launched agent's tool (a command that prints a key, a file holding a token) | put a credential in the activity timeline, the event log or the logs | the `ink hook` adapter masks the exact values of every variable the hub handed the agent (`AGENTINK_REDACT_ENV`, values of 8+ bytes, raw and JSON-escaped), the `token:` line of `ink device add`, `Authorization` values, `*KEY`/`*TOKEN`/`*SECRET`/`*PASSWORD` assignments and JSON keys, and the shapes of common keys (`sk-`, `ghp_`, `glpat-`, `xox?-`, `AKIA`, `AIza`, `tvly-`, JWTs, PEM private keys); it decodes JSON and masks each string as plain text (ADR 0016 §1), a field within 16 KB of its budget whole before the cut, a longer one in its head and tail pieces; inkd repeats the same rules, bar the exact values, before it writes; records never enter `events.jsonl` and are never logged | `TestRedactEachSecretClass`; `TestRedactMasksDecodedText`; `TestHookMasksWholeSecretsOnEveryPath`; `TestHookMasksHubEnvValues`; `TestActivitySecretsNeverInEventLogOrSlog` |
+| 25 | Any process that can reach the hub, or a session the hub did not launch | write into a mission's timeline, or make the agent wait | `POST /v1/missions/{id}/activity` is on the Unix socket only (`0600`); the id must be a ULID kept under `<data>/activity/`; a body over 1 MiB is 400; a session without `AGENTINK_MISSION_ID` sends nothing; the hook command always answers `{}` with exit 0 within 1 s, so a hook never blocks a tool | `TestPostValidatesAndGetPages`; `TestPathRefusesNonULIDAndTraversal`; `TestHookWithoutMissionEnvSendsNothing`; `TestHookAlwaysExitsZeroWithinOneSecond`; `TestHookAlwaysExitsZeroWithOldOrMissingBinary` |
+| 26 | A repository or a tool that put its own `.agents/hooks.json` in a mission's folder | have inkd overwrite it, or run a command through the hub's hook file | inkd creates the file with `O_EXCL` only when it is absent, refuses a different one already there (the mission runs without a timeline, a warning is logged), never runs `git`, and adds the path to `info/exclude` so it is never committed | `TestAgyWorkspaceHooksWrittenAndExcluded` |
 
 ## 4. What a stamp gates
 
@@ -126,6 +137,9 @@ page whose one field is the stamp zone with *yes* and *no* boxes.
 - **Pages leave the machine.** A question's text and options sit on the
   reader and in any sync folder. Agents should not put secrets into
   questions; the skill (6.1) says so.
+- **Masking is best effort.** A secret with no known shape, not handed over
+  by the hub, can still reach `activity.jsonl`; the file is the owner's, and
+  "Delete history" removes it (ADR 0016).
 - **The disk holds the history in clear.** Logs, pages and `ocr.json` are
   the owner's files; disk encryption is the owner's.
 

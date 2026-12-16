@@ -35,12 +35,18 @@ Today, async delivery (`deliveranswer`, `obsidianbackup`) uses bounded in-memory
 | Best use cases | Coding, repo edits, interactive terminal sessions | Scouting, research, triage, structured analysis, MCP-backed automation |
 | Budget & safety | Operator profile allowlist, `LocalLaunchGuard`, 16 KB prompt cap | `RunBudget` (`MaxTurns`, `MaxTokens`, `Timeout`), input/output `Guardrails` enforcing `security.md #13` |
 | Pause / Resume | Live terminal waits for `rex send` wake-up carrying IDs only | Durable pause (`waiting_for_owner`) persisted via `Session` + `AnswerBatchConfirmed` resume |
-| Observability | Active-only 3 s `watchmissions` poll + exit code | `RunHooks` streaming turn/tool/handoff events into `events.jsonl` / SSE + `RunTrace` summary |
+| Observability | Agent hooks → `ink hook` → per-mission `activity.jsonl` + SSE (`INK-8`, ADR 0016); 3 s `watchmissions` poll + exit code as fallback | `RunHooks` writing the same `MissionActivity` records + `RunTrace` summary |
 
 ### Already Prepared Seams in `internal/agents/domain/`
 - `RuntimeCapabilities`: includes `SupportsResume` and `SupportsStreaming` alongside `SupportsFocus`, `SupportsStop`, and `SupportsInteractiveTerminal`.
 - `LaunchRequest.Budget`: optional `*RunBudget` (`MaxTurns`, `MaxTokens`, `Timeout`).
 - `InspectResult.Trace`, `MissionFinishedData.Trace`, `MissionFailedData.Trace`: optional `*RunTrace` (`TraceID`, `Turns`, `ToolCalls`, `TokensIn`, `TokensOut`, `Handoffs`, `DurationMS`).
+
+### Observed runtime: activity from hooks (`INK-8`, ADR 0016)
+- `ObservedRuntime` wraps any `Runtime`: before `Launch` it hands the agent `AGENTINK_MISSION_ID`, `AGENTINK_PROJECT`, `AGENTINK_SOCKET`, `AGENTINK_BIN` and `AGENTINK_REDACT_ENV`, and wires the agent's hooks to `"$AGENTINK_BIN" hook <claude|agy>` — for Claude a per-session `--settings` file, for agy `<cwd>/.agents/hooks.json` (written only when absent, kept out of git through `info/exclude`). Missions and Scout expeditions share it.
+- `ink hook` normalizes each payload to a `MissionActivity` (`session_start`, `prompt`, `tool_start`/`tool_end`/`tool_failed`, `notification`, `permission_request`, `turn_end`, `session_end`), masks secrets, clips at 256 KB, and posts it on the Unix socket; it always answers `{}` with exit 0 within 1 s.
+- Records go to `<data>/activity/<mission-id>/activity.jsonl`, never to `events.jsonl`; the pure decider (`activity_decider.go`) turns them into `working` / `awaiting_permission` / `awaiting_prompt` / `ended`, and only that state change (`MissionStateChanged`) and the deletion (`MissionActivityDeleted`) enter the event log. `hub_stopped` / `hub_started` markers show where the timeline may have a gap.
+- A future `APIRuntime` writes the same records from `RunHooks`, so the panel's timeline and `ink mission show` need no second path.
 
 ---
 

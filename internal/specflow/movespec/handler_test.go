@@ -2,6 +2,7 @@ package movespec_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -19,7 +20,10 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/movespec"
 )
 
-const testProject = "agentink"
+const (
+	testProject = "agentink"
+	specsDir    = "docs/specs"
+)
 
 type fakeProjects struct{ p api.Project }
 
@@ -78,7 +82,7 @@ func setupMove(t *testing.T) (*movespec.Handler, *domain.Store, string, string, 
 	t.Cleanup(func() { _ = evStore.Close() })
 
 	b := bus.New(evStore, slog.New(slog.DiscardHandler))
-	proj := api.Project{Slug: testProject, Path: repo, SpecsDir: "docs/specs"}
+	proj := api.Project{Slug: testProject, Path: repo, SpecsDir: specsDir}
 	sfStore := domain.NewStore()
 
 	parsed, ok := domain.ParseSpecFile(testProject, "docs/specs/INK-3-browser-hub.md", []byte(specDoc), false)
@@ -188,7 +192,7 @@ func TestMoveSpec_RejectsIncompatibleStatusAndSerializesWithLogSpec(t *testing.T
 	defer func() { _ = evStore.Close() }()
 
 	b := bus.New(evStore, slog.New(slog.DiscardHandler))
-	proj := api.Project{Slug: testProject, Path: repo, SpecsDir: "docs/specs"}
+	proj := api.Project{Slug: testProject, Path: repo, SpecsDir: specsDir}
 	logH := logspec.New(b, fakeProjects{p: proj}, sfStore, nil, nil)
 
 	// Concurrent move + log with same spec_hash must serialize so exactly one succeeds and one gets ErrConflict.
@@ -234,5 +238,56 @@ func TestMoveSpec_RejectsIncompatibleStatusAndSerializesWithLogSpec(t *testing.T
 
 	if okCount != 1 || conflictCount != 1 {
 		t.Fatalf("concurrent move+log: ok=%d conflict=%d, want 1/1", okCount, conflictCount)
+	}
+}
+
+type pubSpy struct{ got []eventlog.Envelope }
+
+func (p *pubSpy) Publish(_ context.Context, e eventlog.Envelope) error {
+	p.got = append(p.got, e)
+
+	return nil
+}
+
+// R16 (AQ2 A): a move flow.sh makes through ink carries origin flow in its
+// event, so the copier leaves the vault to flow.sh; any other origin is 400.
+func TestMoveFromFlowCarriesOrigin(t *testing.T) {
+	t.Parallel()
+
+	_, sfStore, repo, _, parsed := setupMove(t)
+	spy := &pubSpy{}
+	h := movespec.New(spy, fakeProjects{p: api.Project{Slug: testProject, Path: repo, SpecsDir: specsDir}}, sfStore, nil, nil)
+
+	if _, err := h.Handle(t.Context(), testProject, "INK-3", api.MoveSpecRequest{SpecHash: parsed.Summary.SpecHash, Column: "qa", Origin: "panel?"}); !errors.Is(err, domain.ErrBadOrigin) {
+		t.Fatalf("bad origin err = %v", err)
+	}
+
+	if _, err := h.Handle(t.Context(), testProject, "INK-3", api.MoveSpecRequest{SpecHash: parsed.Summary.SpecHash, Column: "qa", Note: "developer done", Origin: domain.OriginFlow}); err != nil {
+		t.Fatal(err)
+	}
+
+	var data domain.SpecChangedData
+	if len(spy.got) != 1 || json.Unmarshal(spy.got[0].Data, &data) != nil || data.Origin != domain.OriginFlow || data.Action != "move" {
+		t.Fatalf("events = %+v", spy.got)
+	}
+}
+
+// D7 (R15): the log line a person reads is in the hub's local clock, as
+// flow.sh writes its own; the event envelope stays UTC.
+func TestMoveLineUsesLocalClock(t *testing.T) {
+	t.Parallel()
+
+	_, sfStore, repo, specPath, parsed := setupMove(t)
+	spy := &pubSpy{}
+	at := time.Date(2026, 12, 16, 9, 5, 0, 0, time.FixedZone("hub", 5*3600))
+	h := movespec.New(spy, fakeProjects{p: api.Project{Slug: testProject, Path: repo, SpecsDir: specsDir}}, sfStore, nil, func() time.Time { return at })
+
+	if _, err := h.Handle(t.Context(), testProject, "INK-3", api.MoveSpecRequest{SpecHash: parsed.Summary.SpecHash, Column: "qa", Note: "developer done"}); err != nil {
+		t.Fatal(err)
+	}
+
+	b, _ := os.ReadFile(specPath) //nolint:gosec // test temp dir path
+	if !strings.HasSuffix(string(b), "- 2026-12-16 09:05 — developer done\n") || len(spy.got) != 1 || spy.got[0].At.Location() != time.UTC {
+		t.Fatalf("spec tail %q, events %+v", string(b)[len(b)-60:], spy.got)
 	}
 }

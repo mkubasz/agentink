@@ -66,7 +66,7 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Lo
 		return api.SpecDetail{}, err
 	}
 
-	now := h.now().UTC()
+	now := h.now() // the line keeps the hub's clock (D7); the envelope is UTC
 	entry := fmt.Sprintf("%s — %s", now.Format("2006-01-02 15:04"), msg)
 	updated := domain.AppendLogLine(disk, entry)
 
@@ -162,7 +162,7 @@ func (h *Handler) publishLogged(ctx context.Context, project string, fresh domai
 	return h.bus.Publish(ctx, eventlog.Envelope{
 		ID:            id,
 		Type:          domain.EventSpecChanged,
-		At:            now,
+		At:            now.UTC(),
 		Project:       project,
 		Subject:       "spec/" + fresh.Summary.ID,
 		Rev:           1,

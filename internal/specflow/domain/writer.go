@@ -269,3 +269,49 @@ func AtomicWriteFile(absPath string, data []byte, perm os.FileMode) error {
 
 	return nil
 }
+
+// Spec levels (spec-flow): how much of the flow a spec gets.
+var specLevels = map[string]bool{"light": true, "medium": true, "high": true}
+
+// ValidateLevel accepts light, medium or high.
+func ValidateLevel(level string) error {
+	if !specLevels[level] {
+		return ErrBadLevel
+	}
+
+	return nil
+}
+
+// SetLevelField writes `level: <level>` into the frontmatter as flow.sh's
+// set_level does: over the level: line, or before branch: when there is none.
+func SetLevelField(data []byte, level string) ([]byte, error) {
+	lines := strings.Split(string(data), "\n")
+	if len(lines) < 3 || strings.TrimSpace(lines[0]) != fmFence {
+		return nil, errors.New("specflow: missing YAML frontmatter")
+	}
+
+	end := findFrontmatterEnd(lines)
+	if end == -1 {
+		return nil, errors.New("specflow: unterminated YAML frontmatter")
+	}
+
+	line := "level: " + level
+
+	for i := 1; i < end; i++ {
+		if strings.HasPrefix(lines[i], "level:") {
+			lines[i] = line
+
+			return []byte(strings.Join(lines, "\n")), nil
+		}
+	}
+
+	for i := 1; i < end; i++ {
+		if strings.HasPrefix(lines[i], "branch:") {
+			out := append(append(append([]string{}, lines[:i]...), line), lines[i:]...)
+
+			return []byte(strings.Join(out, "\n")), nil
+		}
+	}
+
+	return nil, errors.New("specflow: no branch: line to put level: before")
+}

@@ -1,0 +1,9 @@
+{
+ "session_id": "d46cdbc5-3491-4aa6-bfc4-64a80c822185",
+ "transcript_path": "/Users/owner/.claude/projects/-Users-owner-Projects-agentink/d46cdbc5-3491-4aa6-bfc4-64a80c822185.jsonl",
+ "cwd": "/Users/owner/Projects/agentink",
+ "scratchpad_dir": "/tmp/scratchpad",
+ "prompt_id": "b3475259-1353-4220-932b-e94ce1876834",
+ "hook_event_name": "SessionEnd",
+ "reason": "prompt_input_exit"
+}

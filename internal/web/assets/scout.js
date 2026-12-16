@@ -54,7 +54,7 @@ function fmtTime(iso) {
 }
 
 export function createScoutController(deps) {
-  const { apiFetch, el: rawEl, renderMarkdown, showBanner, getProjects, getHubStatus, copyText, openQuestionDialog } = deps;
+  const { apiFetch, el: rawEl, renderMarkdown, showBanner, getProjects, getHubStatus, copyText, openQuestionDialog, openTimeline } = deps;
   const el = (tag, attrs = {}, ...children) =>
     rawEl(
       tag,
@@ -266,6 +266,20 @@ export function createScoutController(deps) {
           'button',
           { type: 'button', class: 'btn btn-danger btn-xs', onClick: () => void handleStopExpedition(exp.id) },
           'Zatrzymaj',
+        ),
+      );
+    }
+    if (exp.status !== 'planned' && typeof openTimeline === 'function') {
+      actions.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet btn-xs',
+            title: 'Co Zwiadowca robił: prompty, narzędzia z wejściem i wynikiem',
+            onClick: () => openTimeline(exp.id, `Oś czasu — ${exp.topic}`, `${STATUS_LABELS[exp.status] || exp.status} · ${exp.profile || 'agy'}`),
+          },
+          'Oś czasu',
         ),
       );
     }

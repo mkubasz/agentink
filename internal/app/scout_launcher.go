@@ -31,7 +31,7 @@ func (a scoutLauncherAdapter) PreviewCommand(profile, model, effort, prompt stri
 		return "", err
 	}
 
-	return agentsdomain.FormatCommandPreview(argv), nil
+	return agentsdomain.FormatCommandPreview(agentsdomain.ObservedArgv(a.runtime, argv)), nil
 }
 
 func (a scoutLauncherAdapter) Launch(ctx context.Context, in scoutdomain.ScoutLaunchInput) (scoutdomain.ScoutLaunchResult, error) {

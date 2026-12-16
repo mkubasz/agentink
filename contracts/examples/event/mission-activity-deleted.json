@@ -1,0 +1,12 @@
+{
+  "id": "01JBQ4PB2D6G0J3K4M5N6P7Q8V",
+  "type": "MissionActivityDeleted",
+  "at": "2026-12-15T20:00:00.000Z",
+  "project": "agentink",
+  "subject": "mission/01JBQ4PB2D6G0J3K4M5N6P7Q8S",
+  "rev": 1,
+  "correlation_id": "01JBQ4PB2D6G0J3K4M5N6P7Q8S",
+  "data": {
+    "mission_id": "01JBQ4PB2D6G0J3K4M5N6P7Q8S"
+  }
+}

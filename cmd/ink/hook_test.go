@@ -1,0 +1,297 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/redact"
+	"github.com/mkubasz/agentink/internal/platform/textclip"
+)
+
+// fixtures returns the probe payloads of one agent in the order they fired.
+func fixtures(t *testing.T, agent string) []string {
+	t.Helper()
+
+	paths, err := filepath.Glob(filepath.Join("testdata", "hooks", agent, "*.json"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no %s fixtures: %v", agent, err)
+	}
+
+	sort.Strings(paths)
+
+	out := make([]string, 0, len(paths))
+
+	for _, p := range paths {
+		b, err := os.ReadFile(p) //nolint:gosec // fixture path from a glob over testdata
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		out = append(out, string(b))
+	}
+
+	return out
+}
+
+const (
+	envSocketKey = "AGENTINK_SOCKET"
+	hookAnswer   = "{}\n"
+)
+
+func hookEnv(socket, missionID string) map[string]string {
+	return map[string]string{
+		envMissionID:       missionID,
+		"AGENTINK_PROJECT": "agentink",
+		envSocketKey:       socket,
+	}
+}
+
+func showActivity(t *testing.T, socket, missionID string) api.MissionActivityPage {
+	t.Helper()
+
+	r := ink(socket, nil, "/", "", "--json", "mission", "show", missionID)
+	if r.code != exitOK {
+		t.Fatalf("mission show: %+v", r)
+	}
+
+	var page api.MissionActivityPage
+	if err := json.Unmarshal([]byte(r.stdout), &page); err != nil {
+		t.Fatalf("mission show json: %v\n%s", err, r.stdout)
+	}
+
+	return page
+}
+
+// assertTimeline checks the kinds in order, gapless seq from 1 and the
+// identity every record carries.
+func assertTimeline(t *testing.T, page api.MissionActivityPage, missionID, agent string, want []string) {
+	t.Helper()
+
+	if len(page.Records) != len(want) {
+		t.Fatalf("records: got %d, want %d: %+v", len(page.Records), len(want), page.Records)
+	}
+
+	for i, rec := range page.Records {
+		if rec.Kind != want[i] || rec.Seq != int64(i+1) || rec.MissionID != missionID || rec.Agent != agent || rec.Project != "agentink" || rec.At.IsZero() {
+			t.Fatalf("record %d: %+v", i, rec)
+		}
+	}
+}
+
+// D1 (G1): the payloads the live probe captured from Claude Code, fed through
+// `ink hook claude`, become the mission's timeline in order, with the tool's
+// input and result and the turn's last answer.
+func TestHookClaudeProbeFixturesBuildTimeline(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	missionID := eventlog.NewID(time.Now())
+	env := hookEnv(socket, missionID)
+
+	for _, payload := range fixtures(t, "claude") {
+		r := ink(socket, env, "/", payload, "hook", "claude")
+		if r.code != exitOK || r.stdout != hookAnswer {
+			t.Fatalf("hook: %+v", r)
+		}
+	}
+
+	page := showActivity(t, socket, missionID)
+	assertTimeline(t, page, missionID, "claude", []string{
+		api.ActivitySessionStart, api.ActivityPrompt, api.ActivityToolStart, api.ActivityToolEnd,
+		api.ActivityTurnEnd, api.ActivityNotification, api.ActivitySessionEnd,
+	})
+
+	assertClaudeContent(t, page.Records)
+}
+
+// assertClaudeContent checks what the probe's prompt, Bash call and answer put
+// into the records.
+func assertClaudeContent(t *testing.T, recs []api.MissionActivity) {
+	t.Helper()
+
+	prompt, start, end, turn, idle := recs[1], recs[2], recs[3], recs[4], recs[5]
+
+	if prompt.Text == nil || prompt.Text.Text != "Run the shell command: sleep 1 && echo ink-probe. Then reply DONE." {
+		t.Fatalf("prompt text: %+v", prompt.Text)
+	}
+
+	if start.Tool != "Bash" || start.ToolCallID == "" || start.ToolCallID != end.ToolCallID {
+		t.Fatalf("tool pairing: start=%+v end=%+v", start, end)
+	}
+
+	if end.Input == nil || !strings.Contains(end.Input.Text, "sleep 1 && echo ink-probe") ||
+		end.Output == nil || !strings.Contains(end.Output.Text, "ink-probe") {
+		t.Fatalf("tool input/output: %+v / %+v", end.Input, end.Output)
+	}
+
+	if turn.Text == nil || turn.Text.Text != "Wynik: `ink-probe`. DONE" {
+		t.Fatalf("turn end text: %+v", turn.Text)
+	}
+
+	if !idle.Idle {
+		t.Fatalf("idle notification: %+v", idle)
+	}
+}
+
+// G2 for agy (DP3 A, D2): the probe's workspace hooks.json payloads make a
+// timeline: start, the prompt (from the first PreInvocation), the tool with
+// its input and result, and the turn's end; the later invocation adds nothing.
+func TestHookAgyProbeFixturesBuildTimeline(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	missionID := eventlog.NewID(time.Now())
+	env := hookEnv(socket, missionID)
+
+	for _, payload := range fixtures(t, "agy") {
+		r := ink(socket, env, "/", payload, "hook", "agy")
+		if r.code != exitOK || r.stdout != hookAnswer {
+			t.Fatalf("hook: %+v", r)
+		}
+	}
+
+	page := showActivity(t, socket, missionID)
+	assertTimeline(t, page, missionID, "agy", []string{
+		api.ActivitySessionStart, api.ActivityPrompt, api.ActivityToolStart, api.ActivityToolEnd, api.ActivityTurnEnd,
+	})
+
+	assertAgyContent(t, page.Records)
+
+	if page.State != "awaiting_prompt" {
+		t.Fatalf("state after a fully idle stop = %q", page.State)
+	}
+}
+
+// A failed agy tool call is tool_failed with the error as its output; a Stop
+// that is not fully idle is no turn end.
+func TestNormalizeAgyFailureAndBusyStop(t *testing.T) {
+	t.Parallel()
+
+	rec, ok := normalizeHook(agentAgy, []byte(`{"hookEventName":"PostToolUse","toolCall":{"id":"c1","name":"run_command","args":{}},"result":"","error":"exit 2"}`))
+	if !ok || rec.Kind != api.ActivityToolFailed || rec.Output == nil || rec.Output.Text != "exit 2" {
+		t.Fatalf("failed tool: %+v %v", rec, ok)
+	}
+
+	if _, ok := normalizeHook(agentAgy, []byte(`{"hookEventName":"Stop","fullyIdle":false}`)); ok {
+		t.Fatal("a busy Stop became a record")
+	}
+}
+
+// assertAgyContent checks what the agy probe's prompt and run_command call
+// put into the records.
+func assertAgyContent(t *testing.T, recs []api.MissionActivity) {
+	t.Helper()
+
+	prompt, start, end := recs[1], recs[2], recs[3]
+	if prompt.Text == nil || prompt.Text.Text != "Run the shell command: sleep 1 && echo ink-probe. Then reply DONE." {
+		t.Fatalf("prompt text: %+v", prompt.Text)
+	}
+
+	if start.Tool != "run_command" || start.ToolCallID == "" || start.ToolCallID != end.ToolCallID ||
+		end.Input == nil || !strings.Contains(end.Input.Text, "sleep 1 && echo ink-probe") ||
+		end.Output == nil || !strings.Contains(end.Output.Text, "ink-probe") {
+		t.Fatalf("tool: start=%+v end=%+v", start, end)
+	}
+}
+
+// G5b (D0b/D4): `ink mission show` reads the timeline of an id the missions
+// projection never saw, such as a Scout expedition's, in text and JSON; an
+// id with no timeline at all is an error, not an empty success.
+func TestMissionShowUnknownToMissionsReadsActivity(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	expedition := eventlog.NewID(time.Now())
+
+	if r := ink(socket, nil, "/", "", "mission", "show", expedition); r.code == exitOK {
+		t.Fatalf("no timeline yet, yet exit 0: %+v", r)
+	}
+
+	for _, payload := range fixtures(t, "claude")[:2] {
+		if r := ink(socket, hookEnv(socket, expedition), "/", payload, "hook", "claude"); r.stdout != hookAnswer {
+			t.Fatalf("hook: %+v", r)
+		}
+	}
+
+	assertTimeline(t, showActivity(t, socket, expedition), expedition, "claude", []string{api.ActivitySessionStart, api.ActivityPrompt})
+
+	r := ink(socket, nil, "/", "", "mission", "show", expedition)
+	if r.code != exitOK || !strings.Contains(r.stdout, "state: working") || !strings.Contains(r.stdout, "   2  ") || !strings.Contains(r.stdout, api.ActivityPrompt) {
+		t.Fatalf("text: %+v", r)
+	}
+}
+
+// DQ2 A through the adapter's own path: a payload normalized, masked and
+// clipped leaves no part of a secret, whatever the agent and the field, and
+// inkd's second pass changes no text the adapter did not cut.
+func TestHookMasksWholeSecretsOnEveryPath(t *testing.T) {
+	t.Parallel()
+
+	big, err := json.Marshal(strings.Repeat("filler line of build output\n", 12000))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Within one clip margin over the budget: masked whole (JSON decoded),
+	// then cut.
+	near, err := json.Marshal(strings.Repeat("filler line of build output\n", 9400))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := map[string]struct {
+		agent  string
+		in     []byte
+		secret string
+		more   bool // inkd's plain pass masks more of this cut text
+	}{
+		"agy raw result":           {agentAgy, []byte(`{"hookEventName":"PostToolUse","toolCall":{"id":"c1","name":"run_command","args":{"CommandLine":"cat .env"}},"result":"DB_PASSWORD=Xy7\\tq9Lm2Pz"}`), "q9Lm2Pz", false},
+		"claude failure error":     {agentClaude, []byte(`{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_input":{"command":"psql"},"error":"password=Ab3\\nZ9qLm2Q"}`), "Z9qLm2Q", false},
+		"claude prompt":            {agentClaude, []byte(`{"hook_event_name":"UserPromptSubmit","prompt":"API_KEY=k9\\tZZqq77pp"}`), "ZZqq77pp", false},
+		"claude quoted .env":       {agentClaude, []byte(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"cat .env"},"tool_response":{"stdout":"DB_PASSWORD=\"correct horse battery\"\nDB_HOST=localhost\n"}}`), "horse", false},
+		"claude clipped output":    {agentClaude, []byte(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"cat .env; make"},"tool_response":{"stdout":"DB_PASSWORD=\"correct horse battery\"\n` + string(big[1:]) + "}}"), "horse", false},
+		"claude cut command lines": {agentClaude, []byte(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"make"},"tool_response":{"stdout":"export API_TOKEN=abc12345\nnpm run build\n` + string(near[1:]) + "}}"), "abc12345", true},
+	}
+
+	for name, c := range cases {
+		rec, ok := normalizeHook(c.agent, c.in)
+		if !ok {
+			t.Fatalf("%s: not normalized", name)
+		}
+
+		rec = maskRecord(rec, redact.New())
+
+		for _, f := range []*api.ClippedText{rec.Input, rec.Output, rec.Text} {
+			if f != nil {
+				checkMaskedField(t, name, f, c.secret, c.more && f == rec.Output)
+			}
+		}
+	}
+}
+
+// checkMaskedField: no secret in the adapter's text; inkd's pass leaves an
+// uncut text alone, and on a cut one (no longer JSON, so the plain rules)
+// masks more where more is set, never less.
+func checkMaskedField(t *testing.T, name string, f *api.ClippedText, secret string, more bool) {
+	t.Helper()
+
+	if strings.Contains(f.Text, secret) {
+		t.Errorf("%s: leaks in %q", name, textclip.Head(f.Text, 300))
+	}
+
+	again := redact.Patterns(f.Text)
+	if !f.Clipped && again != f.Text {
+		t.Errorf("%s: inkd's pass changed the text", name)
+	}
+
+	if more && (again == f.Text || strings.Count(again, redact.Mask) < strings.Count(f.Text, redact.Mask)) {
+		t.Errorf("%s: inkd's pass on a cut text should mask more, never less: %q", name, textclip.Head(again, 200))
+	}
+}

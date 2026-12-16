@@ -103,3 +103,39 @@ func TestLogSpec_AppendsLineCreatesLogSectionPreservesFrontmatterAndRejectsMulti
 		t.Fatalf("missing created ## Log section:\n%s", string(disk))
 	}
 }
+
+// D7 (R15): the hub's log line is in its local clock, like flow.sh's.
+func TestLogLineUsesLocalClock(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+
+	specPath := filepath.Join(repo, "docs/specs/INK-3-browser-hub.md")
+	if err := os.MkdirAll(filepath.Dir(specPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(specPath, []byte(noLogDoc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	parsed, _ := domain.ParseSpecFile("agentink", "docs/specs/INK-3-browser-hub.md", []byte(noLogDoc), false)
+	sfStore := domain.NewStore()
+	sfStore.UpsertSpec("agentink", parsed)
+
+	at := time.Date(2026, 12, 16, 9, 5, 0, 0, time.FixedZone("hub", 5*3600))
+	h := logspec.New(nopBus{}, fakeProjects{p: api.Project{Slug: "agentink", Path: repo, SpecsDir: "docs/specs"}}, sfStore, nil, func() time.Time { return at })
+
+	if _, err := h.Handle(t.Context(), "agentink", "INK-3", api.LogSpecRequest{SpecHash: parsed.Summary.SpecHash, Message: "checkpoint"}); err != nil {
+		t.Fatal(err)
+	}
+
+	b, _ := os.ReadFile(specPath) //nolint:gosec // test temp dir path
+	if !strings.Contains(string(b), "- 2026-12-16 09:05 — checkpoint") {
+		t.Fatalf("spec:\n%s", b)
+	}
+}
+
+type nopBus struct{}
+
+func (nopBus) Publish(context.Context, eventlog.Envelope) error { return nil }

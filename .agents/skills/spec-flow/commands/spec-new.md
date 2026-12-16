@@ -75,6 +75,11 @@ project hook's prefix.
    EOF
    ```
 
+   Then `register_spec`: when this repository is a project inkd knows, the hub
+   reads the file at once and the card shows on its board (INK-8); with the hub
+   down nothing is lost, its scan finds the file. A refusal (exit 1) names the
+   problem in the file: fix it, then call `register_spec` again.
+
 5. **Open the ticket folder** with `vault_open` from `spec-flow` — it writes the
    index and an empty `summary.md` — then put the user's words under the summary's
    `## Why` with `set_section`, and the card: `move_card Backlog`. Then the level's

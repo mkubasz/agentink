@@ -1,0 +1,10 @@
+{
+ "session_id": "d46cdbc5-3491-4aa6-bfc4-64a80c822185",
+ "transcript_path": "/Users/owner/.claude/projects/-Users-owner-Projects-agentink/d46cdbc5-3491-4aa6-bfc4-64a80c822185.jsonl",
+ "cwd": "/Users/owner/Projects/agentink",
+ "scratchpad_dir": "/tmp/scratchpad",
+ "prompt_id": "02451a0c-8e4b-4588-acd8-eb782f08732d",
+ "hook_event_name": "Notification",
+ "message": "Claude is waiting for your input",
+ "notification_type": "idle_prompt"
+}

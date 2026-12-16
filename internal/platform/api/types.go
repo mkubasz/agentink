@@ -258,6 +258,24 @@ type MoveSpecRequest struct {
 	Step     string `json:"step,omitempty"`
 	Status   string `json:"status,omitempty"`
 	Note     string `json:"note,omitempty"`
+	// Origin is "flow" when flow.sh moves the spec through ink (INK-8).
+	Origin string `json:"origin,omitempty"`
+}
+
+// SetSpecLevelRequest is POST /v1/projects/{slug}/specs/{id}/level (INK-8):
+// the hub writes level: and one log line; flow.sh keeps the floor rules.
+type SetSpecLevelRequest struct {
+	SpecHash string `json:"spec_hash"`
+	Level    string `json:"level"`
+	Note     string `json:"note"`
+	Origin   string `json:"origin,omitempty"`
+}
+
+// RegisterSpecRequest is POST /v1/projects/{slug}/specs (INK-8): the hub
+// reads a spec file /spec-new wrote; it never writes one.
+type RegisterSpecRequest struct {
+	Path   string `json:"path"`
+	Origin string `json:"origin,omitempty"`
 }
 
 // LogSpecRequest is POST /v1/projects/{slug}/specs/{id}/log.
@@ -403,6 +421,14 @@ type MissionView struct {
 	CreatedAt      time.Time          `json:"created_at"`
 	UpdatedAt      time.Time          `json:"updated_at"`
 	FinishedAt     *time.Time         `json:"finished_at,omitempty"`
+	// ActivityState is what the agent is doing now (ADR 0016): working,
+	// awaiting_permission, awaiting_prompt or ended; empty before any hook.
+	ActivityState string     `json:"activity_state,omitempty"`
+	ActivityTool  string     `json:"activity_tool,omitempty"`
+	ActivitySince *time.Time `json:"activity_since,omitempty"`
+	// InboxAt is when a waiting mission shows in the Inbox: at once for a
+	// permission, 60 s after an idle prompt; nil when it waits for nothing.
+	InboxAt *time.Time `json:"inbox_at,omitempty"`
 }
 
 // FocusMissionResponse is POST /v1/missions/{id}/focus.
@@ -410,4 +436,53 @@ type FocusMissionResponse struct {
 	Focused     bool   `json:"focused"`
 	AppSwitched bool   `json:"app_switched"`
 	Hint        string `json:"hint,omitempty"`
+}
+
+// Mission activity kinds (ADR 0016): what an agent hook reported, normalized.
+// hub_stopped and hub_started are written by inkd only.
+const (
+	ActivitySessionStart      = "session_start"
+	ActivityPrompt            = "prompt"
+	ActivityToolStart         = "tool_start"
+	ActivityToolEnd           = "tool_end"
+	ActivityToolFailed        = "tool_failed"
+	ActivityNotification      = "notification"
+	ActivityPermissionRequest = "permission_request"
+	ActivityTurnEnd           = "turn_end"
+	ActivitySessionEnd        = "session_end"
+	ActivityHubStopped        = "hub_stopped"
+	ActivityHubStarted        = "hub_started"
+)
+
+// ClippedText is a masked text field of an activity record; over the clip
+// budget it holds the head and the tail and says how long the original was.
+type ClippedText struct {
+	Text          string `json:"text"`
+	Clipped       bool   `json:"clipped,omitempty"`
+	OriginalBytes int    `json:"original_bytes,omitempty"`
+}
+
+// MissionActivity is one line of <data>/activity/<id>/activity.jsonl and the
+// body of POST /v1/missions/{id}/activity (without seq, which inkd assigns).
+type MissionActivity struct {
+	Seq        int64        `json:"seq,omitempty"`
+	At         time.Time    `json:"at"`
+	MissionID  string       `json:"mission_id"`
+	Project    string       `json:"project,omitempty"`
+	Agent      string       `json:"agent"`
+	Kind       string       `json:"kind"`
+	Tool       string       `json:"tool,omitempty"`
+	ToolCallID string       `json:"tool_call_id,omitempty"`
+	Input      *ClippedText `json:"input,omitempty"`
+	Output     *ClippedText `json:"output,omitempty"`
+	Text       *ClippedText `json:"text,omitempty"`
+	Idle       bool         `json:"idle,omitempty"`
+}
+
+// MissionActivityPage is GET /v1/missions/{id}/activity.
+type MissionActivityPage struct {
+	Records   []MissionActivity `json:"records"`
+	State     string            `json:"state,omitempty"`
+	Since     *time.Time        `json:"since,omitempty"`
+	NextAfter int64             `json:"next_after"`
 }

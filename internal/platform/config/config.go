@@ -33,6 +33,7 @@ const (
 	EnvSkillDirs         = "AGENTINK_SKILL_DIRS"
 	EnvLogLevel          = "AGENTINK_LOG_LEVEL"
 	EnvLogFormat         = "AGENTINK_LOG_FORMAT"
+	EnvInkBin            = "AGENTINK_BIN"
 )
 
 // Feature toggles and defaults.
@@ -76,6 +77,9 @@ type Config struct {
 	RexServer string
 	// EnableAgentLaunch opts in to live agent mission dispatch (default false).
 	EnableAgentLaunch bool
+	// InkBin is the `ink` binary agent hooks run (ADR 0016); empty means the
+	// `ink` beside inkd, then `ink` on PATH.
+	InkBin string
 	// MaxActiveMissions caps concurrent active missions (default 4).
 	MaxActiveMissions int
 	// ProfilesFile points to <data>/profiles.json (operator-allowlisted CLIs).
@@ -153,6 +157,7 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		RexBin:            first(getenv(EnvRex), "auto"),
 		RexServer:         strings.TrimSpace(getenv(EnvRexServer)),
 		EnableAgentLaunch: parseBoolToggle(getenv(EnvEnableAgentLaunch)),
+		InkBin:            strings.TrimSpace(getenv(EnvInkBin)),
 		MaxActiveMissions: DefaultMaxActiveMissions,
 		ProfilesFile:      strings.TrimSpace(getenv(EnvProfilesFile)),
 		SkillsFile:        strings.TrimSpace(getenv(EnvSkillsFile)),

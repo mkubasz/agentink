@@ -19,7 +19,8 @@
         "AnswerDelivered", "DeliveryFailed",
         "SpecChanged", "AgentBlocked",
         "MissionQueued", "MissionLaunching", "MissionRunning",
-        "MissionFinished", "MissionFailed", "MissionStopped"
+        "MissionFinished", "MissionFailed", "MissionStopped",
+        "MissionStateChanged", "MissionActivityDeleted"
       ]
     },
     "at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" },

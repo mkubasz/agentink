@@ -6,13 +6,14 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
 func (c *cli) mission(args []string) error {
 	if len(args) == 0 {
-		return usageError{"mission needs a subcommand: ls, preview, launch, focus or stop"}
+		return usageError{"mission needs a subcommand: ls, show, preview, launch, focus or stop"}
 	}
 
 	switch args[0] {
@@ -22,6 +23,8 @@ func (c *cli) mission(args []string) error {
 		return c.missionPreview(args[1:])
 	case "launch":
 		return c.missionLaunch(args[1:])
+	case subcmdShow:
+		return c.missionShow(args[1:])
 	case "focus":
 		return c.missionFocus(args[1:])
 	case "stop":
@@ -251,4 +254,105 @@ func (c *cli) missionStop(args []string) error {
 	return c.print(m, func() string {
 		return fmt.Sprintf("stopped %s (%s)\n", m.MissionID, m.Status)
 	})
+}
+
+const activityPageLimit = 500
+
+// missionShow prints a mission's (or a Scout expedition's) activity timeline,
+// every page after --after.
+func (c *cli) missionShow(args []string) error {
+	fs := flag.NewFlagSet("ink mission show", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	after := fs.Int64("after", 0, "only records after this seq")
+
+	pos, err := parseInterspersed(fs, args)
+	if err != nil || len(pos) != 1 {
+		return usageError{"mission show takes one mission id"}
+	}
+
+	ctx, cancel := c.ctx()
+	defer cancel()
+
+	page, err := c.client.Activity(ctx, pos[0], *after, activityPageLimit)
+	if err != nil {
+		return err
+	}
+
+	all := page
+
+	for len(page.Records) == activityPageLimit {
+		page, err = c.client.Activity(ctx, pos[0], page.NextAfter, activityPageLimit)
+		if err != nil {
+			return err
+		}
+
+		all.Records = append(all.Records, page.Records...)
+		all.NextAfter, all.State, all.Since = page.NextAfter, page.State, page.Since
+	}
+
+	if all.Records == nil {
+		all.Records = []api.MissionActivity{}
+	}
+
+	return c.print(all, func() string { return formatActivity(all) })
+}
+
+func formatActivity(page api.MissionActivityPage) string {
+	var b strings.Builder
+
+	if page.State != "" {
+		fmt.Fprintf(&b, "state: %s\n", page.State)
+	}
+
+	if len(page.Records) == 0 {
+		b.WriteString("no activity\n")
+
+		return b.String()
+	}
+
+	for _, r := range page.Records {
+		fmt.Fprintf(&b, "%4d  %s  %-18s %-10s %s\n", r.Seq, r.At.Local().Format("15:04:05"), inert(r.Kind), inert(r.Tool), inert(activityLine(r)))
+	}
+
+	return b.String()
+}
+
+// inert makes an agent's text safe for the owner's terminal: a tab is a
+// space, and any other control character (ESC, BEL, C1) is U+FFFD, so no
+// escape sequence reaches the terminal.
+func inert(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t':
+			return ' '
+		case unicode.IsControl(r):
+			return unicode.ReplacementChar
+		default:
+			return r
+		}
+	}, s)
+}
+
+// activityLine is the first line of the record's most telling text, cut to 100 runes.
+func activityLine(r api.MissionActivity) string {
+	var t *api.ClippedText
+
+	for _, f := range []*api.ClippedText{r.Text, r.Output, r.Input} {
+		if f != nil && f.Text != "" {
+			t = f
+
+			break
+		}
+	}
+
+	if t == nil {
+		return ""
+	}
+
+	line, _, _ := strings.Cut(t.Text, "\n")
+	if runes := []rune(line); len(runes) > 100 {
+		line = string(runes[:100]) + "…"
+	}
+
+	return line
 }

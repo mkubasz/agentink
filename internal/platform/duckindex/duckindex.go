@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -119,7 +120,10 @@ CREATE TABLE IF NOT EXISTS missions (
 	skill_items_json TEXT NOT NULL,
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL,
-	finished_at TEXT NOT NULL
+	finished_at TEXT NOT NULL,
+	activity_state TEXT NOT NULL DEFAULT '',
+	activity_tool TEXT NOT NULL DEFAULT '',
+	activity_since TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -353,6 +357,15 @@ func (idx *Index) ApplyEvent(ctx context.Context, e eventlog.Envelope) error {
 		return fmt.Errorf("duckindex: insert event: %w", err)
 	}
 
+	return idx.applyProjection(ctx, e)
+}
+
+// applyProjection updates the domain table the event belongs to.
+func (idx *Index) applyProjection(ctx context.Context, e eventlog.Envelope) error {
+	if strings.HasPrefix(e.Type, "Mission") {
+		return idx.applyMission(ctx, e)
+	}
+
 	switch e.Type {
 	case "ProjectRegistered":
 		return idx.applyProjectRegistered(ctx, e)
@@ -362,6 +375,13 @@ func (idx *Index) ApplyEvent(ctx context.Context, e eventlog.Envelope) error {
 		return idx.applyAnswerConfirmed(ctx, e)
 	case "PageRendered", "PagePublished", "InkReceived", "AnswerRecognized", "ConfirmationRequested", "AnswerDelivered", "QuestionWithdrawn":
 		return idx.updateQuestionStatus(ctx, questionID(e.Subject), statusForEvent(e.Type))
+	}
+
+	return nil
+}
+
+func (idx *Index) applyMission(ctx context.Context, e eventlog.Envelope) error {
+	switch e.Type {
 	case "MissionQueued":
 		return idx.applyMissionQueued(ctx, e)
 	case "MissionLaunching":
@@ -374,6 +394,8 @@ func (idx *Index) ApplyEvent(ctx context.Context, e eventlog.Envelope) error {
 		return idx.applyMissionFailed(ctx, e)
 	case "MissionStopped":
 		return idx.applyMissionStopped(ctx, e)
+	case "MissionStateChanged":
+		return idx.applyMissionStateChanged(ctx, e)
 	}
 
 	return nil
@@ -620,6 +642,35 @@ func (idx *Index) applyMissionStopped(ctx context.Context, e eventlog.Envelope) 
 	}
 
 	return idx.execMissionTerminal(ctx, e, d.MissionID, "stopped", nil, d.Reason)
+}
+
+// applyMissionStateChanged keeps the activity state (ADR 0016); it is apart
+// from the sticky lifecycle status, so terminal rows take it too.
+func (idx *Index) applyMissionStateChanged(ctx context.Context, e eventlog.Envelope) error {
+	var d struct {
+		MissionID string    `json:"mission_id"`
+		State     string    `json:"state"`
+		Tool      string    `json:"tool"`
+		Since     time.Time `json:"since"`
+	}
+
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("duckindex: mission state payload: %w", err)
+	}
+
+	id := d.MissionID
+	if id == "" {
+		id = missionID(e.Subject)
+	}
+
+	_, err := idx.db.ExecContext(ctx,
+		`UPDATE missions SET activity_state = ?, activity_tool = ?, activity_since = ? WHERE mission_id = ?`,
+		d.State, d.Tool, d.Since.UTC().Format(fixedRFC3339Nano), id)
+	if err != nil {
+		return fmt.Errorf("duckindex: mission state: %w", err)
+	}
+
+	return nil
 }
 
 func (idx *Index) execMissionTerminal(ctx context.Context, e eventlog.Envelope, id, status string, exitCode *int, reason string) error {

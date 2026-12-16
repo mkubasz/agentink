@@ -30,7 +30,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, domain.ErrBadColumn), errors.Is(err, domain.ErrBadStatus),
 		errors.Is(err, domain.ErrDisallowedTransition), errors.Is(err, domain.ErrGuardNoteRequired),
 		errors.Is(err, domain.ErrMultilineLog), errors.Is(err, domain.ErrEmptyLogMessage),
-		errors.Is(err, domain.ErrPathEscape):
+		errors.Is(err, domain.ErrPathEscape), errors.Is(err, domain.ErrBadOrigin):
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 	default:
 		httpapi.WriteError(w, http.StatusInternalServerError, err)

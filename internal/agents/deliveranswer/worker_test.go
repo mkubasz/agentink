@@ -276,3 +276,47 @@ func TestDeliverAnswer_SessionTargetAndMissingRexEmitExpectedEvents(t *testing.T
 		t.Fatalf("missing rex DeliveryFailed = %d, want 1", failed)
 	}
 }
+
+// G12 (Must not 5): the wake prompt is the question id and the command, word
+// for word: a live mission's activity (its state, the tool it ran) never
+// rides along, however much of it the log holds.
+func TestWakePromptCarriesNoActivity(t *testing.T) {
+	t.Parallel()
+
+	store, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+
+	at := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	b := bus.New(store, slog.New(slog.DiscardHandler))
+	refs := domain.NewRefs()
+	rec := &callRecorder{}
+	w := deliveranswer.New(deliveranswer.Options{Bus: b, Refs: refs, CmdTimeout: 2 * time.Second, Runner: rec.run, Now: func() time.Time { return at }})
+
+	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
+	b.React("agents.deliveranswer", w.Handle, domain.EventConfirmed)
+	b.Replay(context.Background(), askedEnvelope(t, qBlock, `{"orchestrator":"rex","rex":{"block":"blk-1","server":"srv-1"}}`, at))
+
+	state, _ := json.Marshal(domain.MissionStateChangedData{MissionID: qBadTarget, State: domain.ActivityWorking, Tool: "Bash_ACTIVITY_TOOL"}) //nolint:errchkjson // static shape
+	if err := b.Publish(context.Background(), eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventMissionStateChanged, At: at, Project: testProject, Subject: "mission/" + qBadTarget, Data: state}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.Publish(context.Background(), confirmedEnvelope(qBlock, at.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+
+	w.Close()
+
+	calls := rec.snapshot()
+	if len(calls) == 0 {
+		t.Fatal("no rex call")
+	}
+
+	want := "AgentInk answer confirmed for question " + qBlock + ". Retrieve it with: ink answer " + qBlock + " --json"
+	if got := calls[0][len(calls[0])-1]; got != want {
+		t.Fatalf("wake prompt = %q, want %q", got, want)
+	}
+}

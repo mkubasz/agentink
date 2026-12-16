@@ -139,6 +139,8 @@ func (m *Missions) Apply(e eventlog.Envelope) error {
 		return m.applyFailed(e)
 	case EventMissionStopped:
 		return m.applyStopped(e)
+	case EventMissionStateChanged:
+		return m.applyStateChanged(e)
 	default:
 		return nil
 	}
@@ -335,6 +337,46 @@ func (m *Missions) applyStopped(e eventlog.Envelope) error {
 	return nil
 }
 
+// applyStateChanged folds the activity state; it is apart from the sticky
+// lifecycle status, so a terminal mission still takes its last state.
+func (m *Missions) applyStateChanged(e eventlog.Envelope) error {
+	var d MissionStateChangedData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
+	}
+
+	id := d.MissionID
+	if id == "" {
+		id = missionID(e.Subject)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	view, ok := m.byID[id]
+	if !ok {
+		return nil
+	}
+
+	since := d.Since
+	view.ActivityState = d.State
+	view.ActivityTool = d.Tool
+	view.ActivitySince = &since
+	m.byID[id] = view
+
+	return nil
+}
+
+// ActivityStateOf returns a mission's current activity state.
+func ActivityStateOf(v api.MissionView) ActivityState {
+	st := ActivityState{State: v.ActivityState, Tool: v.ActivityTool}
+	if v.ActivitySince != nil {
+		st.Since = *v.ActivitySince
+	}
+
+	return st
+}
+
 // Get returns one mission by id.
 func (m *Missions) Get(id string) (api.MissionView, bool) {
 	m.mu.RLock()
@@ -474,7 +516,40 @@ func cloneMissionView(v api.MissionView) api.MissionView {
 		v.FinishedAt = &t
 	}
 
+	if v.ActivitySince != nil {
+		t := *v.ActivitySince
+		v.ActivitySince = &t
+	}
+
+	v.InboxAt = InboxAt(v)
+
 	return v
+}
+
+// IdlePromptDelay is how long a turn waits for the owner before the Inbox
+// shows it, as Claude's own idle_prompt reminder does.
+const IdlePromptDelay = 60 * time.Second
+
+// InboxAt is when a mission waiting on the owner enters the Inbox: at once
+// for a permission, after IdlePromptDelay for a prompt; nil for any other
+// state and for a mission that ended (AQ5 A).
+func InboxAt(v api.MissionView) *time.Time {
+	if v.ActivitySince == nil || IsTerminalMissionStatus(v.Status) {
+		return nil
+	}
+
+	var at time.Time
+
+	switch v.ActivityState {
+	case ActivityAwaitingPermission:
+		at = *v.ActivitySince
+	case ActivityAwaitingPrompt:
+		at = v.ActivitySince.Add(IdlePromptDelay)
+	default:
+		return nil
+	}
+
+	return &at
 }
 
 func cloneStringMap(in map[string]string) map[string]string {

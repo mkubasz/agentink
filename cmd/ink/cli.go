@@ -22,6 +22,7 @@ const (
 	exitUsage       = 2
 	exitUnreachable = 3
 	subcmdList      = "list"
+	subcmdShow      = "show"
 	keyProject      = "project"
 	keyStatus       = "status"
 	keyScout        = "scout"
@@ -30,7 +31,7 @@ const (
 const usage = `ink — talk to the AgentInk hub (inkd)
 
 Usage:
-  ink [--socket PATH] [--json] <command> [args]
+  ink [--socket PATH] [--json] [--timeout D] <command> [args]
 
 Commands:
   ask <file|-> [--project SLUG] [--spec-id ID] [--round-id R] [--plan-id P] [--area A] [--tag T] [--wait 5m]
@@ -39,13 +40,16 @@ Commands:
   withdraw <id> [<id>…] [--reason "..."]  take back stale questions (drops them from the inbox)
   spec ls [--project P] [--plan PL] [--column C] [--area A] [--all]
   spec show <ID> [--project P] [--full]   compact spec summary (<=40 lines default)
-  spec move <ID> <column|step> [--status S] [--note "..."]
+  spec new <path> [--project P]           register a spec file /spec-new wrote
+  spec move <ID> <column|step> [--status S] [--note "..."] [--origin flow]
+  spec level <ID> <light|medium|high> --note "<who>: <why>" [--origin flow]
   spec log <ID> "<msg>"                   append a single-line log entry
   plan ls [--project P]                   list base plans and progress
   plan next <plan> [--project P]          first unclosed item in a base plan
   mission ls [--project P] [--status S] [--limit N]
   mission preview [--project P] [--profile agy] [--workflow W] [--tag T] "<prompt>"
   mission launch [--project P] [--profile agy] [--spec-id ID] [--idempotency-key K] "<prompt>"
+  mission show <mission-id> [--after N]   the mission's activity timeline (also a Scout expedition id)
   mission focus <mission-id>              focus mission pane in Rex
   mission stop <mission-id>               stop mission pane cleanly in Rex
   scout ls [--project P] [--status S]     list Scout research expeditions
@@ -64,6 +68,7 @@ Commands:
   device add <name> --project SLUG [--project SLUG…] [--profile supernote-manta|boox-tab-x-c|…]
   device revoke <name>
   device list
+  hook <claude|agy>                       agent hook adapter: payload on stdin, always prints {} and exits 0
   version
 
 Exit codes: 0 ok · 1 error · 2 usage · 3 inkd is not running · 4 no answer yet
@@ -81,7 +86,7 @@ type cli struct {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, cwd string) int {
-	socket, asJSON, rest, err := extractGlobalFlags(args)
+	g, rest, err := extractGlobalFlags(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "ink: %v\n\n%s", err, usage)
 
@@ -94,7 +99,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 		return exitUsage
 	}
 
-	cfg, err := config.Resolve("", socket, getenv)
+	if rest[0] == "hook" {
+		return runHook(rest[1:], g.socket, stdin, stdout, getenv)
+	}
+
+	cfg, err := config.Resolve("", g.socket, getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 
@@ -103,7 +112,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 
 	c := &cli{
 		stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv, cwd: cwd,
-		json: asJSON, client: client.New(cfg.SocketPath), timeout: 30 * time.Second,
+		json: g.asJSON, client: client.New(cfg.SocketPath), timeout: g.timeout,
 	}
 
 	return c.dispatch(rest[0], rest[1:])
@@ -159,6 +168,22 @@ func (c *cli) exit(err error) int {
 		fmt.Fprintf(c.stderr, "ink: %s\n\n%s", ue.msg, usage)
 
 		return exitUsage
+	case errors.Is(err, client.ErrRequestTimeout):
+		fmt.Fprintf(c.stderr, "ink: inkd did not answer one request within %s (the limit of one request)\n", client.RequestTimeout)
+
+		return exitUnreachable
+	case errors.Is(err, context.DeadlineExceeded):
+		fmt.Fprintf(c.stderr, "ink: inkd did not answer within %s (raise --timeout)\n", c.timeout)
+
+		return exitUnreachable
+	case errors.Is(err, client.ErrBadID):
+		fmt.Fprintln(c.stderr, "ink:", err, "(give the id, name or --project)")
+
+		return exitUsage
+	case errors.Is(err, client.ErrUnknownRoute):
+		fmt.Fprintln(c.stderr, "ink: inkd does not know this request: it is older than this ink; restart inkd")
+
+		return exitUnreachable
 	case errors.Is(err, client.ErrUnreachable):
 		fmt.Fprintln(c.stderr, "ink: inkd is not running: start it with 'inkd' (then 'ink status')")
 

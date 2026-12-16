@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,16 +23,33 @@ import (
 // ErrUnreachable means no daemon answered on the socket.
 var ErrUnreachable = errors.New("inkd is not running")
 
+// ErrRequestTimeout means one request ran past the client's own limit
+// (RequestTimeout) while the caller's deadline still allowed more.
+var ErrRequestTimeout = errors.New("inkd did not answer one request in time")
+
 // ErrWaitTimeout means --wait expired before the owner confirmed an answer.
 var ErrWaitTimeout = errors.New("timed out waiting for answer")
 
-// APIError is a non-2xx answer from the daemon.
+// ErrBadID means an id that is no URL path segment (empty, "." or ".."):
+// the request would reach another route or none, so it is not sent.
+var ErrBadID = errors.New("not an id")
+
+// ErrUnknownRoute means the running inkd has no such route: it predates this
+// ink and needs a restart.
+var ErrUnknownRoute = errors.New("inkd does not know this request")
+
+// APIError is a non-2xx answer from the daemon. UnknownRoute marks the mux's
+// own plain-text 404 or 405 (no API JSON body): a route this inkd lacks.
 type APIError struct {
-	Status int
-	Msg    string
+	Status       int
+	Msg          string
+	UnknownRoute bool
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("inkd: %d: %s", e.Status, e.Msg) }
+
+// Is lets errors.Is(err, ErrUnknownRoute) find an unknown route.
+func (e *APIError) Is(target error) bool { return e.UnknownRoute && target == ErrUnknownRoute }
 
 // Client calls the daemon.
 type Client struct {
@@ -39,6 +57,10 @@ type Client struct {
 	stream *http.Client
 	base   string
 }
+
+// RequestTimeout bounds one request (a stream has none), whatever the
+// caller's context allows.
+const RequestTimeout = 30 * time.Second
 
 // New returns a client for the daemon on socketPath.
 func New(socketPath string) *Client {
@@ -51,7 +73,7 @@ func New(socketPath string) *Client {
 	}
 
 	return &Client{
-		http:   &http.Client{Transport: tr, Timeout: 30 * time.Second},
+		http:   &http.Client{Transport: tr, Timeout: RequestTimeout},
 		stream: &http.Client{Transport: tr, Timeout: 0},
 		base:   "http://inkd",
 	}
@@ -283,6 +305,20 @@ func (c *Client) LogSpec(ctx context.Context, project, id string, req api.LogSpe
 	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/specs/"+url.PathEscape(id)+"/log", req, &out)
 }
 
+// SetSpecLevel writes a spec's level: and its log line with spec_hash CAS.
+func (c *Client) SetSpecLevel(ctx context.Context, project, id string, req api.SetSpecLevelRequest) (api.SpecDetail, error) {
+	var out api.SpecDetail
+
+	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/specs/"+url.PathEscape(id)+"/level", req, &out)
+}
+
+// RegisterSpec makes the hub read a spec file written in the project.
+func (c *Client) RegisterSpec(ctx context.Context, project string, req api.RegisterSpecRequest) (api.SpecDetail, error) {
+	var out api.SpecDetail
+
+	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/specs", req, &out)
+}
+
 // Plans lists base plans for project (or all projects when empty).
 func (c *Client) Plans(ctx context.Context, project string) ([]api.PlanView, error) {
 	p := "/v1/plans"
@@ -358,16 +394,55 @@ func (c *Client) StopMission(ctx context.Context, missionID string) (api.Mission
 	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/stop", struct{}{}, &out)
 }
 
+// PostActivity hands one mission activity record to the hub (socket only).
+func (c *Client) PostActivity(ctx context.Context, rec api.MissionActivity) error {
+	var out struct{}
+
+	return c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(rec.MissionID)+"/activity", rec, &out)
+}
+
+// Activity reads one page of a mission's timeline after seq after (0: from the start).
+func (c *Client) Activity(ctx context.Context, missionID string, after int64, limit int) (api.MissionActivityPage, error) {
+	vals := url.Values{}
+	if after > 0 {
+		vals.Set("after", strconv.FormatInt(after, 10))
+	}
+
+	if limit > 0 {
+		vals.Set("limit", strconv.Itoa(limit))
+	}
+
+	p := "/v1/missions/" + url.PathEscape(missionID) + "/activity"
+	if enc := vals.Encode(); enc != "" {
+		p += "?" + enc
+	}
+
+	var out api.MissionActivityPage
+
+	return out, c.call(ctx, http.MethodGet, p, nil, &out)
+}
+
+// errRead marks a response body that could not be read.
+var errRead = errors.New("client: read")
+
+// transportError names a request the client's own limit cut
+// ErrRequestTimeout (the caller's deadline still allowed more), else kind.
+func transportError(ctx context.Context, kind, err error) error {
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return fmt.Errorf("%w: %w", ErrRequestTimeout, err)
+	}
+
+	return fmt.Errorf("%w: %w", kind, err)
+}
+
 func (c *Client) call(ctx context.Context, method, path string, in, out any) error {
-	var body io.Reader
+	if err := checkSegments(path); err != nil {
+		return err
+	}
 
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return fmt.Errorf("client: marshal: %w", err)
-		}
-
-		body = bytes.NewReader(b)
+	body, err := encodeBody(in)
+	if err != nil {
+		return err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
@@ -381,26 +456,27 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return transportError(ctx, ErrUnreachable, err)
 	}
 
 	defer resp.Body.Close() //nolint:errcheck // read-only response body
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return fmt.Errorf("client: read: %w", err)
+		return transportError(ctx, errRead, err)
 	}
 
 	if resp.StatusCode/100 != 2 {
 		var apiErr api.Error
 
-		_ = json.Unmarshal(raw, &apiErr)
-
+		decodeErr := json.Unmarshal(raw, &apiErr)
 		if apiErr.Error == "" {
 			apiErr.Error = http.StatusText(resp.StatusCode)
 		}
 
-		return &APIError{Status: resp.StatusCode, Msg: apiErr.Error}
+		unknown := decodeErr != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed)
+
+		return &APIError{Status: resp.StatusCode, Msg: apiErr.Error, UnknownRoute: unknown}
 	}
 
 	if len(bytes.TrimSpace(raw)) == 0 {
@@ -412,4 +488,42 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	}
 
 	return nil
+}
+
+// checkSegments refuses a path with an empty, "." or ".." segment: an id
+// escaped into it was empty or a dot, and the mux would answer another route
+// or a plain 404 ("restart inkd").
+func checkSegments(path string) error {
+	p, _, _ := strings.Cut(path, "?")
+	for seg := range strings.SplitSeq(strings.TrimPrefix(p, "/"), "/") {
+		if err := CheckID(seg); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// CheckID refuses an id or name that cannot be one path segment (empty, "."
+// or ".."): callers with several ids check them all before the first request.
+func CheckID(id string) error {
+	if id == "" || id == "." || id == ".." {
+		return fmt.Errorf("%w: %q", ErrBadID, id)
+	}
+
+	return nil
+}
+
+// encodeBody marshals a request body; nil sends none.
+func encodeBody(in any) (io.Reader, error) {
+	if in == nil {
+		return nil, nil
+	}
+
+	b, err := json.Marshal(in)
+	if err != nil {
+		return nil, fmt.Errorf("client: marshal: %w", err)
+	}
+
+	return bytes.NewReader(b), nil
 }

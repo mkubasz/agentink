@@ -21,6 +21,7 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0013](0013-generalized-workflows-agent-runtime-and-batched-rounds.md) | Generalized workflows, runtime-neutral agent dispatch, and batched Clarify rounds | proposed |
 | [0014](0014-scout-research-expeditions-equipment-vault-and-pixijs-map.md) | Scout research expeditions, 0600 equipment vault, and vendored PixiJS v8 map | proposed |
 | [0015](0015-scout-openshell-marimo-python314-sandbox.md) | Scout OpenShell research sandbox with Python 3.14, uv_build, and interactive Marimo | proposed |
+| [0016](0016-mission-activity-hooks-and-per-mission-history.md) | Mission activity from agent hooks, kept per mission beside the event log | proposed |
 
 ## Template
 

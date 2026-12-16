@@ -37,6 +37,9 @@ func (c *cli) answer(args []string) error {
 	}
 
 	id := positional[0]
+	if err := client.CheckID(id); err != nil {
+		return err
+	}
 
 	var q api.Question
 
@@ -65,8 +68,7 @@ func (c *cli) answer(args []string) error {
 	}
 
 	if err != nil {
-		var apiErr *client.APIError
-		if errors.As(err, &apiErr) && apiErr.Status == 404 {
+		if isUnknownQuestion(err) {
 			return fmt.Errorf("unknown question %s", id)
 		}
 

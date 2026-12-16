@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // valueTakingFlags lists subcommand flags that consume the following argument,
@@ -34,17 +35,17 @@ var valueTakingFlags = map[string]bool{
 	"prompt":          true,
 	"idempotency-key": true,
 	"limit":           true,
+	"origin":          true,
 }
 
 // extractGlobalFlags pulls --json and --socket from anywhere before `--`,
 // respecting value-taking subcommand flags so `ink answer <id> --json`,
 // `ink --json answer <id>`, `ink status --json`, and `ink spec log ID -- --json`
 // all behave deterministically (ADR 0013).
-func extractGlobalFlags(args []string) (string, bool, []string, error) {
+func extractGlobalFlags(args []string) (globalFlags, []string, error) {
 	var (
-		socket string
-		asJSON bool
-		rest   = make([]string, 0, len(args))
+		g    = globalFlags{timeout: defaultTimeout}
+		rest = make([]string, 0, len(args))
 	)
 
 	for i := 0; i < len(args); i++ {
@@ -55,8 +56,8 @@ func extractGlobalFlags(args []string) (string, bool, []string, error) {
 			break
 		}
 
-		if consumed, ok, err := parseGlobalFlag(args, i, &socket, &asJSON); err != nil {
-			return "", false, nil, err
+		if consumed, ok, err := parseGlobalFlag(args, i, &g); err != nil {
+			return globalFlags{}, nil, err
 		} else if ok {
 			i += consumed
 
@@ -71,11 +72,27 @@ func extractGlobalFlags(args []string) (string, bool, []string, error) {
 		}
 	}
 
-	return socket, asJSON, rest, nil
+	return g, rest, nil
 }
 
-func parseGlobalFlag(args []string, i int, socket *string, asJSON *bool) (int, bool, error) {
+// globalFlags are the flags every command takes.
+type globalFlags struct {
+	socket  string
+	asJSON  bool
+	timeout time.Duration
+}
+
+// defaultTimeout bounds one command's calls to inkd unless --timeout says.
+const defaultTimeout = 30 * time.Second
+
+func parseGlobalFlag(args []string, i int, g *globalFlags) (int, bool, error) {
 	a := args[i]
+
+	if consumed, ok, err := parseTimeoutFlag(args, i, &g.timeout); ok || err != nil {
+		return consumed, ok, err
+	}
+
+	socket, asJSON := &g.socket, &g.asJSON
 
 	if a == "--json" || a == "-json" {
 		*asJSON = true
@@ -182,4 +199,31 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 
 	return positional, nil
+}
+
+// parseTimeoutFlag reads --timeout D (a Go duration above zero).
+func parseTimeoutFlag(args []string, i int, timeout *time.Duration) (int, bool, error) {
+	a, consumed := args[i], 0
+
+	v, ok := cutFlagValue(a, "timeout")
+	if !ok && (a == "--timeout" || a == "-timeout") {
+		if i+1 >= len(args) {
+			return 0, false, fmt.Errorf("flag %s requires a value", a)
+		}
+
+		v, ok, consumed = args[i+1], true, 1
+	}
+
+	if !ok {
+		return 0, false, nil
+	}
+
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, false, fmt.Errorf("invalid --timeout value %q (a duration such as 3s)", v)
+	}
+
+	*timeout = d
+
+	return consumed, true, nil
 }

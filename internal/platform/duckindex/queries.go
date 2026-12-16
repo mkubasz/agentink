@@ -269,7 +269,7 @@ type MissionQuery struct {
 
 const missionSelectQuery = `SELECT mission_id, project, spec_id, workflow, stage, profile, model, effort,
 	prompt, runtime_kind, status, idempotency_key, handle_json, exit_code, reason,
-	skill_items_json, created_at, updated_at, finished_at
+	skill_items_json, created_at, updated_at, finished_at, activity_state, activity_tool, activity_since
 FROM missions
 WHERE (? = '' OR project = ?)
 AND (
@@ -311,6 +311,20 @@ func (idx *Index) QueryMissions(ctx context.Context, q MissionQuery) ([]api.Miss
 	return scanMissionRows(rows)
 }
 
+// parseTimePtr reads a stored RFC 3339 time; empty or bad text is nil.
+func parseTimePtr(s string) *time.Time {
+	if s == "" {
+		return nil
+	}
+
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return nil
+	}
+
+	return &t
+}
+
 func scanMissionRows(rows *sql.Rows) ([]api.MissionView, error) {
 	out := make([]api.MissionView, 0)
 
@@ -320,12 +334,13 @@ func scanMissionRows(rows *sql.Rows) ([]api.MissionView, error) {
 			handleJSON, skillsJSON              string
 			exitCode                            sql.NullInt64
 			createdStr, updatedStr, finishedStr string
+			activitySinceStr                    string
 		)
 
 		if err := rows.Scan(
 			&m.MissionID, &m.Project, &m.SpecID, &m.Workflow, &m.Stage, &m.Profile, &m.Model, &m.Effort,
 			&m.Prompt, &m.RuntimeKind, &m.Status, &m.IdempotencyKey, &handleJSON, &exitCode, &m.Reason,
-			&skillsJSON, &createdStr, &updatedStr, &finishedStr,
+			&skillsJSON, &createdStr, &updatedStr, &finishedStr, &m.ActivityState, &m.ActivityTool, &activitySinceStr,
 		); err != nil {
 			return nil, fmt.Errorf("duckindex: scan mission: %w", err)
 		}
@@ -343,19 +358,16 @@ func scanMissionRows(rows *sql.Rows) ([]api.MissionView, error) {
 			m.ExitCode = &c
 		}
 
-		if t, err := time.Parse(time.RFC3339Nano, createdStr); err == nil {
-			m.CreatedAt = t
+		if t := parseTimePtr(createdStr); t != nil {
+			m.CreatedAt = *t
 		}
 
-		if t, err := time.Parse(time.RFC3339Nano, updatedStr); err == nil {
-			m.UpdatedAt = t
+		if t := parseTimePtr(updatedStr); t != nil {
+			m.UpdatedAt = *t
 		}
 
-		if finishedStr != "" {
-			if t, err := time.Parse(time.RFC3339Nano, finishedStr); err == nil {
-				m.FinishedAt = &t
-			}
-		}
+		m.FinishedAt = parseTimePtr(finishedStr)
+		m.ActivitySince = parseTimePtr(activitySinceStr)
 
 		out = append(out, m)
 	}

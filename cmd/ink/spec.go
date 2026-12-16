@@ -16,18 +16,22 @@ const maxCompactSpecLines = 40
 
 func (c *cli) spec(args []string) error {
 	if len(args) == 0 {
-		return usageError{"spec needs a subcommand: ls, show, move or log"}
+		return usageError{"spec needs a subcommand: ls, show, new, move, level or log"}
 	}
 
 	switch args[0] {
 	case "ls", subcmdList:
 		return c.specList(args[1:])
-	case "show":
+	case subcmdShow:
 		return c.specShow(args[1:])
 	case "move":
 		return c.specMove(args[1:])
 	case "log":
 		return c.specLog(args[1:])
+	case "level":
+		return c.specLevel(args[1:])
+	case "new":
+		return c.specNew(args[1:])
 	default:
 		return usageError{fmt.Sprintf("unknown spec subcommand %q", args[0])}
 	}
@@ -184,6 +188,7 @@ func (c *cli) specMove(args []string) error {
 	project := fs.String("project", "", "project slug")
 	status := fs.String("status", "", "status: todo|doing|blocked|done")
 	note := fs.String("note", "", "optional single-line log note")
+	origin := fs.String("origin", "", "who writes: flow (spec-flow's own vault copy)")
 
 	pos, err := parseInterspersed(fs, args)
 	if err != nil || len(pos) != 2 {
@@ -208,6 +213,7 @@ func (c *cli) specMove(args []string) error {
 		Column:   pos[1],
 		Status:   *status,
 		Note:     *note,
+		Origin:   *origin,
 	})
 	if err != nil {
 		return err
@@ -254,6 +260,104 @@ func (c *cli) specLog(args []string) error {
 	})
 }
 
+func (c *cli) specLevel(args []string) error {
+	fs := flag.NewFlagSet("ink spec level", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	project := fs.String("project", "", "project slug")
+	note := fs.String("note", "", "single-line reason (required)")
+	origin := fs.String("origin", "", "who writes: flow")
+
+	pos, err := parseInterspersed(fs, args)
+	if err != nil || len(pos) != 2 || *note == "" {
+		return usageError{"spec level takes <ID> <light|medium|high> --note \"<who>: <why>\""}
+	}
+
+	ctx, cancel := c.ctx()
+	defer cancel()
+
+	slug, err := c.resolveSpecProject(ctx, *project, pos[0])
+	if err != nil {
+		return err
+	}
+
+	cur, err := c.client.SpecDetail(ctx, slug, pos[0])
+	if err != nil {
+		return err
+	}
+
+	updated, err := c.client.SetSpecLevel(ctx, slug, pos[0], api.SetSpecLevelRequest{
+		SpecHash: cur.SpecHash, Level: pos[1], Note: *note, Origin: *origin,
+	})
+	if err != nil {
+		return err
+	}
+
+	return c.print(updated, func() string {
+		return fmt.Sprintf("level %s (%s): %s\n", updated.ID, updated.Project, pos[1])
+	})
+}
+
+// specNew registers a spec file /spec-new wrote: the path is taken from the
+// working directory and sent relative to the project's root.
+func (c *cli) specNew(args []string) error {
+	fs := flag.NewFlagSet("ink spec new", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	project := fs.String("project", "", "project slug")
+	origin := fs.String("origin", "", "who writes: flow")
+
+	pos, err := parseInterspersed(fs, args)
+	if err != nil || len(pos) != 1 {
+		return usageError{"spec new takes one argument: <path to the spec file>"}
+	}
+
+	ctx, cancel := c.ctx()
+	defer cancel()
+
+	proj, err := c.projectFor(ctx, *project)
+	if err != nil {
+		return err
+	}
+
+	abs := pos[0]
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(c.cwd, abs)
+	}
+
+	rel, err := filepath.Rel(proj.Path, filepath.Clean(abs))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("spec new: %s is outside project %s", pos[0], proj.Slug)
+	}
+
+	d, err := c.client.RegisterSpec(ctx, proj.Slug, api.RegisterSpecRequest{Path: filepath.ToSlash(rel), Origin: *origin})
+	if err != nil {
+		return err
+	}
+
+	return c.print(d, func() string {
+		return fmt.Sprintf("registered %s (%s) in %s\n", d.ID, d.Project, d.Column)
+	})
+}
+
+// projectFor is the project named, or the one the working directory is in.
+func (c *cli) projectFor(ctx context.Context, slug string) (api.Project, error) {
+	projects, err := c.client.Projects(ctx)
+	if err != nil {
+		return api.Project{}, err
+	}
+
+	if slug == "" {
+		slug = bestProject(projects, c.cwd).Slug
+	}
+
+	for _, p := range projects {
+		if slug != "" && p.Slug == slug {
+			return p, nil
+		}
+	}
+
+	return api.Project{}, fmt.Errorf("no registered project %q (pass --project <slug>)", slug)
+}
+
 func (c *cli) resolveSpecProject(ctx context.Context, explicit, specID string) (string, error) {
 	if explicit != "" {
 		return explicit, nil
@@ -298,9 +402,18 @@ func (c *cli) projectFromCwd(ctx context.Context) string {
 		return ""
 	}
 
-	cwd := filepath.Clean(c.cwd)
+	return bestProject(projects, c.cwd).Slug
+}
 
+// bestProject is the deepest project whose path holds dir.
+func bestProject(projects []api.Project, dir string) api.Project {
 	var best api.Project
+
+	if dir == "" {
+		return best
+	}
+
+	cwd := filepath.Clean(dir)
 
 	for _, p := range projects {
 		if (cwd == p.Path || strings.HasPrefix(cwd, p.Path+string(filepath.Separator))) && len(p.Path) > len(best.Path) {
@@ -308,7 +421,7 @@ func (c *cli) projectFromCwd(ctx context.Context) string {
 		}
 	}
 
-	return best.Slug
+	return best
 }
 
 func emptyDash(s string) string {

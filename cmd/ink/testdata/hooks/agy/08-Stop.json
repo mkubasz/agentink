@@ -1,0 +1,18 @@
+{
+ "artifactDirectoryPath": "/Users/owner/.gemini/antigravity-cli/brain/014a70e5-cc90-43ed-a9d9-e98ff7d02b2c",
+ "continuationActive": false,
+ "conversationId": "014a70e5-cc90-43ed-a9d9-e98ff7d02b2c",
+ "cwd": "/Users/owner/Projects/scratch",
+ "error": "",
+ "executionNum": 0,
+ "fullyIdle": true,
+ "hookEventName": "Stop",
+ "lastUserInput": "Run the shell command: sleep 1 && echo ink-probe. Then reply DONE.",
+ "modelName": "gemini-4-neon-high",
+ "rootConversationId": "014a70e5-cc90-43ed-a9d9-e98ff7d02b2c",
+ "terminationReason": "NO_TOOL_CALL",
+ "transcriptPath": "/Users/owner/.gemini/antigravity-cli/brain/014a70e5-cc90-43ed-a9d9-e98ff7d02b2c/.system_generated/logs/transcript_full.jsonl",
+ "workspacePaths": [
+  "/Users/owner/Projects/scratch"
+ ]
+}

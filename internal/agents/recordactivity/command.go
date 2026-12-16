@@ -1,0 +1,28 @@
+// Package recordactivity is the slice behind POST and GET
+// /v1/missions/{id}/activity: it appends what an agent's hook reported to the
+// mission's own activity file and serves the timeline back (ADR 0016). The
+// records never enter the event log; only state changes do.
+package recordactivity
+
+import (
+	"github.com/mkubasz/agentink/internal/platform/api"
+)
+
+// Record is the command: one record an agent hook sent for mission ID.
+type Record struct {
+	ID       string
+	Activity api.MissionActivity
+}
+
+// Read asks for a page of the timeline after seq After.
+type Read struct {
+	ID    string
+	After int64
+	Limit int
+}
+
+// Page limits for GET.
+const (
+	DefaultLimit = 200
+	MaxLimit     = 500
+)

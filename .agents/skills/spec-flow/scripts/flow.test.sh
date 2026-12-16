@@ -4,6 +4,23 @@
 
 here=$(cd "$(dirname "$0")" && pwd); tmp=$(mktemp -d); FAKE="$tmp/vault"
 mkdir -p "$tmp/specs" "$FAKE/Boards"
+# A stand-in for ink (INK-8 R16): $tmp/ink.mode says how the hub answers — none (no
+# project registered here, the default), ok, late (writes the spec, then times out),
+# 1, 2, 3 (exit codes) or hang. Each call's arguments land in $tmp/ink.args.
+cat > "$tmp/ink" <<'INK'
+#!/bin/sh
+d=$(dirname "$0"); m=$(cat "$d/ink.mode" 2>/dev/null || echo none); echo "$*" >> "$d/ink.args"
+case "$*" in *"project list"*) [ "$m" = none ] || printf 'zz               rex        %s\n' "$(cat "$d/ink.repo")"; exit 0;; esac
+case $m in
+  ok) exit 0;;
+  late) f=$(cat "$d/ink.spec"); n=''; for a in "$@"; do [ "$p" = --note ] && n=$a; p=$a; done
+    case "$*" in *"spec level "*) l=$6; awk -v l="$l" '/^level: /{$0="level: " l} {print}' "$f" > "$f.t" && mv "$f.t" "$f"; n="level $l — $n";; esac
+    printf -- '- 2000-01-01 00:00 — %s\n' "$n" >> "$f"; exit 3;;
+  hang) exec sleep 30;;
+  *) [ "$m" = 1 ] && echo "ink: 409 conflict" >&2; exit "$m";;
+esac
+INK
+chmod +x "$tmp/ink"; AGENTINK_BIN="$tmp/ink"; FLOW_INK_ALARM=2
 SPEC_FLOW_ROOT="$tmp/specs"; SPEC_VAULT_DIR="$tmp/no-vault-on-disk"; . "$here/flow.sh"
 
 # read, create and append over $FAKE. A number in $FAKE/.empty is how many of the
@@ -142,6 +159,40 @@ check "reopening an actor with no note writes nothing" '[ $? -eq 0 ] && [ ! -f "
 bump developer doing "architect done"; set_level light "developer: smaller than planned" 2>/dev/null
 check "an actor does not lower the level once the build has started" '[ $? -ne 0 ] && grep -qx "level: medium" "$SPEC"'
 resolve_spec ZZ-1 2>/dev/null
+
+# INK-8 R16: bump and set_level go through ink when this repository is a registered
+# project; a hub that is down or silent leaves the write to flow.sh, one that refuses fails it.
+echo "$REPO" > "$tmp/ink.repo"; echo "$SPEC" > "$tmp/ink.spec"; : > "$tmp/ink.args"
+bump qa doing "no project here"
+check "with no registered project a bump writes locally and asks ink nothing else" \
+  '[ $? -eq 0 ] && grep -q " — no project here\$" "$SPEC" && ! grep -q "spec move" "$tmp/ink.args"'
+echo ok > "$tmp/ink.mode"; cp "$SPEC" "$tmp/spec-before"; bump developer doing "through the hub"
+check "the hub writes a bump: ink spec move with the project and origin flow, and no local spec write" \
+  '[ $? -eq 0 ] && cmp -s "$SPEC" "$tmp/spec-before" && grep -q "spec move ZZ-1 developer --status doing --note through the hub --project zz --origin flow" "$tmp/ink.args" && grep -q " — through the hub\$" "$FAKE/$IDX"'
+for m in 2 3; do echo $m > "$tmp/ink.mode"; bump qa doing "hub exit $m" 2>"$tmp/err"
+  check "ink exit $m writes locally and warns" '[ $? -eq 0 ] && grep -qx "step: qa" "$SPEC" && grep -q " — hub exit $m\$" "$SPEC" && grep -q "writing locally" "$tmp/err"'; done
+echo hang > "$tmp/ink.mode"; bump developer doing "hub hung" 2>"$tmp/err"
+check "a hub that hangs is cut off and the bump writes locally" '[ $? -eq 0 ] && grep -q " — hub hung\$" "$SPEC" && grep -q "writing locally" "$tmp/err"'
+echo late > "$tmp/ink.mode"; bump developer doing "written late" 2>/dev/null
+check "a hub that wrote and then timed out leaves no second log line" '[ $? -eq 0 ] && [ "$(grep -c " — written late\$" "$SPEC")" = 1 ]'
+echo 1 > "$tmp/ink.mode"; cp "$SPEC" "$tmp/spec-before"; cp "$FAKE/$IDX" "$tmp/idx-before"; bump qa doing "refused" 2>"$tmp/err"
+check "a refusal (409) fails the bump and writes nothing" \
+  '[ $? -ne 0 ] && cmp -s "$SPEC" "$tmp/spec-before" && cmp -s "$FAKE/$IDX" "$tmp/idx-before" && grep -q "409" "$tmp/err"'
+echo ok > "$tmp/ink.mode"; : > "$tmp/ink.args"; bump done doing "closing"
+check "bump done stays local" '[ $? -eq 0 ] && grep -qx "step: done" "$SPEC" && ! grep -q "spec move" "$tmp/ink.args"'
+cp "$SPEC" "$tmp/spec-before"; set_level high "architect: through the hub"
+check "the hub writes a level: ink spec level with the note" \
+  '[ $? -eq 0 ] && cmp -s "$SPEC" "$tmp/spec-before" && grep -q "spec level ZZ-1 high --note architect: through the hub --project zz --origin flow" "$tmp/ink.args" && [ "$LEVEL" = high ]'
+echo 3 > "$tmp/ink.mode"; set_level high "architect: hub down" 2>/dev/null
+check "a level with the hub down is written locally" '[ $? -eq 0 ] && grep -q " — level high — architect: hub down\$" "$SPEC"'
+echo late > "$tmp/ink.mode"; set_level high "architect: level written late" 2>/dev/null
+check "a level the hub wrote and then timed out on leaves no second log line" \
+  '[ $? -eq 0 ] && [ "$(grep -c " — level high — architect: level written late\$" "$SPEC")" = 1 ] && grep -q "^- 2000-01-01 00:00 — level high — architect: level written late" "$SPEC" && [ "$LEVEL" = high ]'
+echo 1 > "$tmp/ink.mode"; cp "$SPEC" "$tmp/spec-before"; set_level medium "owner: refused" 2>/dev/null
+check "a level the hub refuses is not written" '[ $? -ne 0 ] && cmp -s "$SPEC" "$tmp/spec-before"'
+echo ok > "$tmp/ink.mode"; : > "$tmp/ink.args"; register_spec
+check "register_spec asks the hub to read the spec file" '[ $? -eq 0 ] && grep -q "spec new $SPEC --project zz --origin flow" "$tmp/ink.args"'
+echo none > "$tmp/ink.mode"
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; had=$REPO; REPO="$tmp/repo"; mkdir -p "$REPO"
 git -C "$REPO" init -q; echo one > "$REPO/a"; echo skip > "$REPO/.gitignore"; git -C "$REPO" add a .gitignore

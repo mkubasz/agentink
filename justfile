@@ -233,3 +233,128 @@ smoke-rex-agy: build
       echo "status: $STATUS"
       echo "stop:   $STOP"
     } | tee -a .data/qa/INK-4/g10-live-rex.txt
+
+# Mission activity timeline (INK-8, G1-G3). `fake` is free: a fake agent replays the
+# recorded Claude Code and agy hook payloads (cmd/ink/testdata/hooks) through the real
+# `ink hook` into a temporary inkd. `claude` and `agy` launch a live mission through Rex
+# and spend model quota: run `just smoke-mission-activity fake` and smoke-rex-rehearsal first.
+smoke-mission-activity agent="fake": build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{agent}}" in fake|claude|agy) ;; *) echo "smoke-mission-activity: agent is fake, claude or agy" >&2; exit 2;; esac
+    mkdir -p .data/qa/INK-8
+    TMP=$(mktemp -d /private/tmp/ink-activity.XXXXXX)
+    trap 'if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi; rm -rf "$TMP"' EXIT
+    SOCK="$TMP/inkd.sock"
+    LIVE=""; [ "{{agent}}" = fake ] || LIVE="--rex-bin auto --enable-agent-launch"
+    # shellcheck disable=SC2086 # LIVE is two flags or none
+    ./bin/inkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off $LIVE >"$TMP/inkd.log" 2>&1 &
+    INKD_PID=$!
+    for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
+    ink() { ./bin/ink --socket "$SOCK" "$@"; }
+    ink project add "$PWD" --slug agentink --orchestrator rex --type go --json >/dev/null
+    # check <agent> <mission id> <kinds…>: every kind is on the timeline, a tool has its
+    # input and output, and no activity record entered the event log.
+    check() {
+      local agent=$1 mid=$2; shift 2
+      ink mission show "$mid" --json >"$TMP/$agent.json"
+      python3 - "$TMP/$agent.json" "$agent" "$@" <<'PY'
+    import json, sys
+    page = json.load(open(sys.argv[1])); agent = sys.argv[2]; want = sys.argv[3:]
+    kinds = [r["kind"] for r in page["records"]]
+    missing = [k for k in want if k not in kinds]
+    if missing:
+        sys.exit(f"smoke-mission-activity {agent}: missing {missing}, timeline {kinds}")
+    ends = [r for r in page["records"] if r["kind"] == "tool_end"]
+    if not any(r.get("tool") and r.get("input") and r.get("output") for r in ends):
+        sys.exit(f"smoke-mission-activity {agent}: no tool_end with its tool, input and output")
+    print(f"{agent}: {len(kinds)} records, state {page.get('state', '-')}: {' '.join(kinds)}")
+    PY
+      if grep -rqs '"tool_start"' "$TMP/data" --include=events.jsonl; then
+        echo "smoke-mission-activity {{agent}}: an activity record is in events.jsonl" >&2; exit 1
+      fi
+    }
+    ulid() { python3 -c 'import os,time;A="0123456789ABCDEFGHJKMNPQRSTVWXYZ";n=(int(time.time()*1000)<<80)|int.from_bytes(os.urandom(10),"big");print("".join(A[(n>>(5*i))&31] for i in range(25,-1,-1)))'; }
+    if [ "{{agent}}" = fake ]; then
+      for a in claude agy; do
+        MID=$(ulid)
+        for f in cmd/ink/testdata/hooks/$a/*.json; do
+          out=$(AGENTINK_MISSION_ID="$MID" AGENTINK_PROJECT=agentink AGENTINK_SOCKET="$SOCK" ./bin/ink hook "$a" <"$f")
+          [ "$out" = "{}" ] || { echo "smoke-mission-activity: ink hook $a answered '$out' for $f" >&2; exit 1; }
+        done
+        if [ "$a" = claude ]; then K="session_start prompt tool_start tool_end turn_end session_end"; else K="session_start prompt tool_start tool_end turn_end"; fi
+        # shellcheck disable=SC2086 # K is a list of kinds
+        check "$a" "$MID" $K | tee -a .data/qa/INK-8/smoke-mission-activity.txt
+      done
+      exit 0
+    fi
+    LAUNCH=$(ink mission launch --project agentink --profile {{agent}} --idempotency-key "activity-smoke-$(date +%s)" "Run the shell command: echo AGENTINK_ACTIVITY_OK. Then reply with its output and nothing else." --json)
+    MID=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
+    for _ in $(seq 1 90); do
+      ink mission show "$MID" --json 2>/dev/null | grep -q '"kind":"turn_end"' && break
+      sleep 2
+    done
+    STATE=$(ink mission show "$MID" --json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("state",""))')
+    ink mission stop "$MID" --json >/dev/null 2>&1 || true
+    K="session_start prompt tool_start tool_end turn_end"
+    if [ "{{agent}}" = claude ]; then
+      for _ in $(seq 1 15); do ink mission show "$MID" --json | grep -q '"kind":"session_end"' && break; sleep 1; done
+      K="$K session_end"
+    fi
+    {
+      echo "=== smoke-mission-activity {{agent}} ($(date -u +%Y-%m-%dT%H:%M:%SZ)) mission $MID, state after the turn: $STATE ==="
+      # shellcheck disable=SC2086 # K is a list of kinds
+      check {{agent}} "$MID" $K
+    } | tee -a .data/qa/INK-8/smoke-mission-activity.txt
+    [ "{{agent}}" != claude ] || [ "$STATE" = awaiting_prompt ] || { echo "smoke-mission-activity claude: state after the turn is '$STATE', not awaiting_prompt" >&2; exit 1; }
+
+# The spec flow through ink (INK-8 G16b): a temporary inkd with the Obsidian copier on
+# (a recording stub), a throwaway repository registered with it, and flow.sh with a stub
+# `obsidian` over a temporary vault. `bump` moves the card at once, the event carries
+# origin flow, the copier writes nothing, and the real vault is never touched.
+flow-ink-e2e: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    TMP=$(mktemp -d /private/tmp/ink-flow.XXXXXX)
+    trap 'if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi; rm -rf "$TMP"' EXIT
+    SOCK="$TMP/inkd.sock"; REPO="$TMP/repo"; VAULT="$TMP/vault"; mkdir -p "$TMP/bin" "$REPO/docs/specs" "$VAULT/Tickets/ZZ-1-e2e"
+    # The copier's obsidian: it only records.
+    printf '#!/bin/sh\necho "$*" >> "%s/copier.log"\n' "$TMP" >"$TMP/inkd-obsidian"
+    # flow.sh's obsidian: read, create and append over $VAULT.
+    cat >"$TMP/bin/obsidian" <<OBS
+    #!/bin/sh
+    d="$VAULT"; cmd=''; p=''; c=''
+    for a in "\$@"; do case \$a in vault=*|overwrite) ;; path=*) p=\${a#path=};; content=*) c=\${a#content=};; *) [ -n "\$cmd" ] || cmd=\$a;; esac; done
+    case \$cmd in
+      read) if [ -f "\$d/\$p" ]; then cat "\$d/\$p"; else echo "Error: File \"\$p\" not found."; fi;;
+      create) mkdir -p "\$(dirname "\$d/\$p")"; printf '%s\n' "\$c" > "\$d/\$p"; echo "Created: \$p";;
+      append) printf '%s\n' "\$c" >> "\$d/\$p";;
+    esac
+    OBS
+    chmod +x "$TMP/inkd-obsidian" "$TMP/bin/obsidian"
+    git -C "$REPO" init -q -b main
+    cp docs/specs/README.md "$REPO/docs/specs/README.md"
+    printf -- '---\nid: ZZ-1\ntitle: E2e\nstep: developer\nstatus: doing\nmode: session\nlevel: light\nbranch: main\nrepo: repo\nvault: Tickets/ZZ-1-e2e\ncreated: 2026-01-01\nupdated: 2026-01-01\ntags: [spec/ZZ-1, step/developer, branch/main, status/doing]\n---\n<!-- spec-card -->\n\n# ZZ-1 — E2e\n\n## Plan\n\n## Log\n- 2026-01-01 00:00 — spec opened\n' >"$REPO/docs/specs/ZZ-1-e2e.md"
+    printf -- '---\nid: ZZ-1\nstep: developer\nstatus: doing\nupdated: 2026-01-01\ntags: []\n---\n\n## Log\n' >"$VAULT/Tickets/ZZ-1-e2e/_index.md"
+    mkdir -p "$VAULT/Boards"; printf -- '---\nkanban-plugin: basic\n---\n\n## Backlog\n\n## Developer\n\n## QA\n\n## Done\n' >"$VAULT/Boards/Pipeline.md"
+    AGENTINK_OBSIDIAN_BIN="$TMP/inkd-obsidian" ./bin/inkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup on >"$TMP/inkd.log" 2>&1 &
+    INKD_PID=$!
+    for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
+    ink() { ./bin/ink --socket "$SOCK" "$@"; }
+    ink project add "$REPO" --slug zz --json >/dev/null
+    sleep 1; touch "$TMP/copier.log"; BEFORE=$(wc -l <"$TMP/copier.log")
+    FLOW="$PWD/.agents/skills/spec-flow/scripts/flow.sh"
+    ROOT=$PWD
+    (cd "$REPO" && PATH="$TMP/bin:$PATH" AGENTINK_BIN="$ROOT/bin/ink" AGENTINK_SOCKET="$SOCK" SPEC_VAULT_DIR="$VAULT" \
+      bash -c '. "$1" >/dev/null 2>&1; resolve_spec ZZ-1 >/dev/null || exit 1; bump qa doing "developer done: e2e"' _ "$FLOW")
+    ink spec ls --project zz --json | python3 -c '
+    import json, sys
+    specs = [s for s in json.load(sys.stdin) if s["id"] == "ZZ-1"]
+    if not specs or specs[0]["step"] != "qa":
+        sys.exit(f"flow-ink-e2e: ink spec ls does not show ZZ-1 in qa: {specs}")'
+    [ "$(grep -c 'developer done: e2e' "$REPO/docs/specs/ZZ-1-e2e.md")" = 1 ] || { echo "flow-ink-e2e: the log line is not in the spec exactly once" >&2; cat "$REPO/docs/specs/ZZ-1-e2e.md" >&2; exit 1; }
+    grep -rqs '"origin":"flow"' "$TMP/data" --include=events.jsonl || { echo "flow-ink-e2e: no event with origin flow" >&2; exit 1; }
+    grep -q 'developer done: e2e' "$VAULT/Tickets/ZZ-1-e2e/_index.md" || { echo "flow-ink-e2e: flow.sh did not write the vault index" >&2; exit 1; }
+    sleep 2; AFTER=$(wc -l <"$TMP/copier.log")
+    [ "$AFTER" = "$BEFORE" ] || { echo "flow-ink-e2e: the copier wrote for an origin-flow event:" >&2; cat "$TMP/copier.log" >&2; exit 1; }
+    echo "flow-ink-e2e: ZZ-1 in qa at once, origin flow in the event log, copier silent, vault written by flow.sh"

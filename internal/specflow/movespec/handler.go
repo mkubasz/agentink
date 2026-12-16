@@ -76,6 +76,10 @@ func New(bus Publisher, projects Projects, store *domain.Store, index IndexUpdat
 // Handle validates the move, checks CAS & symlink safety, atomically rewrites
 // the spec file, updates projections, and emits SpecChanged.
 func (h *Handler) Handle(ctx context.Context, project, specID string, req api.MoveSpecRequest) (api.SpecDetail, error) {
+	if err := domain.ValidateOrigin(req.Origin); err != nil {
+		return api.SpecDetail{}, err
+	}
+
 	if req.Note != "" {
 		if _, err := domain.ValidateSingleLineLog(req.Note); err != nil {
 			return api.SpecDetail{}, err
@@ -107,7 +111,7 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Mo
 		return api.SpecDetail{}, err
 	}
 
-	now := h.now().UTC()
+	now := h.now() // lines a person reads keep the hub's clock (D7); the envelope is UTC
 	today := now.Format("2006-01-02")
 
 	updated, err := domain.RewriteFrontmatter(disk, sp.Summary.ID, nextStep, nextStatus, today)
@@ -135,7 +139,10 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Mo
 	fresh = h.store.UpsertSpec(project, fresh)
 	h.syncIndex(ctx, project, fresh)
 
-	if err := h.publishMoved(ctx, project, fresh, wf.ID, terminal, nextStep, nextStatus, nextCol, today, noteLine, now); err != nil {
+	if err := h.publishMoved(ctx, project, fresh, moved{
+		workflowID: wf.ID, terminal: terminal, step: nextStep, status: nextStatus, col: nextCol,
+		today: today, noteLine: noteLine, origin: req.Origin,
+	}, now); err != nil {
 		return api.SpecDetail{}, err
 	}
 
@@ -230,22 +237,29 @@ func (h *Handler) resolveWorkflow(proj api.Project) (api.WorkflowDefinition, err
 	return def, nil
 }
 
-func (h *Handler) publishMoved(ctx context.Context, project string, fresh domain.ParsedSpec, workflowID string, terminal bool, step, status, col, today, noteLine string, now time.Time) error {
+// moved is what one move changed, for its event.
+type moved struct {
+	workflowID, step, status, col, today, noteLine, origin string
+	terminal                                               bool
+}
+
+func (h *Handler) publishMoved(ctx context.Context, project string, fresh domain.ParsedSpec, m moved, now time.Time) error {
 	payload, err := json.Marshal(domain.SpecChangedData{
 		SpecID:     fresh.Summary.ID,
 		Title:      fresh.Summary.Title,
 		Path:       fresh.Summary.Path,
 		Vault:      fresh.AgentContext.Vault,
-		Step:       step,
-		Status:     status,
-		Column:     col,
-		WorkflowID: workflowID,
-		Terminal:   terminal,
+		Step:       m.step,
+		Status:     m.status,
+		Column:     m.col,
+		WorkflowID: m.workflowID,
+		Terminal:   m.terminal,
 		Branch:     fresh.Summary.Branch,
-		Updated:    today,
+		Updated:    m.today,
 		SpecHash:   fresh.Summary.SpecHash,
-		Note:       noteLine,
+		Note:       m.noteLine,
 		Action:     "move",
+		Origin:     m.origin,
 	})
 	if err != nil {
 		return fmt.Errorf("movespec: marshal event: %w", err)
@@ -256,7 +270,7 @@ func (h *Handler) publishMoved(ctx context.Context, project string, fresh domain
 	return h.bus.Publish(ctx, eventlog.Envelope{
 		ID:            id,
 		Type:          domain.EventSpecChanged,
-		At:            now,
+		At:            now.UTC(),
 		Project:       project,
 		Subject:       "spec/" + fresh.Summary.ID,
 		Rev:           1,

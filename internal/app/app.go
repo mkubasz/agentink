@@ -12,10 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
+	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
 	"github.com/mkubasz/agentink/internal/inbox/askquestion"
 	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
@@ -32,6 +35,7 @@ import (
 	pagesdomain "github.com/mkubasz/agentink/internal/pages/domain"
 	pagesfonts "github.com/mkubasz/agentink/internal/pages/domain/fonts"
 	"github.com/mkubasz/agentink/internal/pages/renderpage"
+	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/config"
@@ -48,49 +52,56 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/logspec"
 	"github.com/mkubasz/agentink/internal/specflow/movespec"
 	"github.com/mkubasz/agentink/internal/specflow/obsidianbackup"
+	"github.com/mkubasz/agentink/internal/specflow/registerspec"
+	"github.com/mkubasz/agentink/internal/specflow/setlevel"
 	"github.com/mkubasz/agentink/internal/specflow/syncworkspace"
+	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
 	"github.com/mkubasz/agentink/internal/web"
 )
 
 // App is a running hub without its listener.
 type App struct {
-	cfg           config.Config
-	version       string
-	store         *eventlog.Store
-	duck          *duckindex.Index
-	bus           *bus.Bus
-	registry      *projdomain.Registry
-	inbox         *inboxdomain.Inbox
-	questions     *inboxdomain.Questions
-	confirm       *confirmanswer.Handler
-	devices       *inkdomain.Devices
-	pages         *inkdomain.Pages
-	agentRefs     *agentsdomain.Refs
-	missions      *agentsdomain.Missions
-	profiles      *agentsdomain.ProfilesCatalog
-	skills        *agentsdomain.SkillsCatalog
-	runtime       agentsdomain.Runtime
-	dispatch      *dispatchmission.Handler
-	watchMissions *watchmissions.Worker
-	scoutExps     *scoutdomain.Expeditions
-	scoutVault    *scoutdomain.EquipmentVault
-	scoutHandler  *scoutmanage.Handler
-	specstore     *specdomain.Store
-	scanner       *syncworkspace.Scanner
-	obsBackup     *obsidianbackup.Worker
-	deliver       *deliveranswer.Worker
-	ingest        *ingestink.Handler
-	share         *webdav.Handler
-	sse           *httpapi.SSEBroker
-	health        *httpapi.HealthHandler
-	mux           *http.ServeMux
-	webMux        *http.ServeMux
-	logger        *slog.Logger
-	render        string // "on", or why rendering is off
-	webdavURL     string // what readers use, or why the share is off
-	httpURL       string // local browser panel URL, or "off"
-	closeOnce     sync.Once
-	closeErr      error
+	cfg            config.Config
+	version        string
+	store          *eventlog.Store
+	duck           *duckindex.Index
+	bus            *bus.Bus
+	registry       *projdomain.Registry
+	inbox          *inboxdomain.Inbox
+	questions      *inboxdomain.Questions
+	confirm        *confirmanswer.Handler
+	devices        *inkdomain.Devices
+	pages          *inkdomain.Pages
+	agentRefs      *agentsdomain.Refs
+	missions       *agentsdomain.Missions
+	profiles       *agentsdomain.ProfilesCatalog
+	skills         *agentsdomain.SkillsCatalog
+	runtime        agentsdomain.Runtime
+	dispatch       *dispatchmission.Handler
+	watchMissions  *watchmissions.Worker
+	scoutExps      *scoutdomain.Expeditions
+	activity       *activitylog.Store
+	recordActivity *recordactivity.Handler
+	deleteActivity *deleteactivity.Handler
+	activityLive   *httpapi.SSEBroker
+	scoutVault     *scoutdomain.EquipmentVault
+	scoutHandler   *scoutmanage.Handler
+	specstore      *specdomain.Store
+	scanner        *syncworkspace.Scanner
+	obsBackup      *obsidianbackup.Worker
+	deliver        *deliveranswer.Worker
+	ingest         *ingestink.Handler
+	share          *webdav.Handler
+	sse            *httpapi.SSEBroker
+	health         *httpapi.HealthHandler
+	mux            *http.ServeMux
+	webMux         *http.ServeMux
+	logger         *slog.Logger
+	render         string // "on", or why rendering is off
+	webdavURL      string // what readers use, or why the share is off
+	httpURL        string // local browser panel URL, or "off"
+	closeOnce      sync.Once
+	closeErr       error
 }
 
 // New opens the store, replays every project's log into the projections and
@@ -184,6 +195,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil
 	})
 	a.wireRender()
+	a.wireActivity()
 	a.wireOptionalWorkers()
 	a.bus.React("ink.publishpage", publishpage.New(a.bus, a.share, nil).Handle, publishpage.EventRendered)
 	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
@@ -211,6 +223,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 	_ = a.scanner.ScanAll(context.Background())
 
+	a.markHub(api.ActivityHubStarted)
 	a.routes()
 
 	return a, nil
@@ -290,6 +303,15 @@ func (a *App) Watch(ctx context.Context) {
 	ingestink.NewWatcher(a.ingest, folders, 0, a.logger).Run(ctx)
 }
 
+// WatchSpecs polls every project's docs/specs and docs/plans and rescans one
+// whose files changed, nudging the panel over SSE (INK-8 R14) until ctx is done.
+func (a *App) WatchSpecs(ctx context.Context) {
+	watchspecs.New(a.registry, a.scanner, a.specstore, func(project string) {
+		now := time.Now()
+		a.sse.Publish(api.EventStreamMessage{ID: eventlog.NewID(now), Type: watchspecs.EventSpecsRescanned, Project: project, At: now.UTC()})
+	}, 0, a.logger).Run(ctx)
+}
+
 // ShareHandler is the readers' WebDAV tree, served by inkd on its own listener.
 func (a *App) ShareHandler() http.Handler { return a.share }
 
@@ -324,10 +346,10 @@ func (a *App) wireOptionalWorkers() {
 		a.bus.React("agents.deliveranswer", a.deliver.Handle, agentsdomain.EventConfirmed, agentsdomain.EventBatchConfirmed)
 
 		if a.cfg.EnableAgentLaunch {
-			a.runtime = agentsdomain.NewRexRuntime(agentsdomain.RexRuntimeOptions{
+			a.runtime = a.observe(agentsdomain.NewRexRuntime(agentsdomain.RexRuntimeOptions{
 				RexBin:    a.cfg.RexBin,
 				RexServer: a.cfg.RexServer,
-			})
+			}))
 			a.watchMissions = watchmissions.New(watchmissions.Options{
 				Bus:      a.bus,
 				Missions: a.missions,
@@ -437,6 +459,7 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/missions/{id}/focus", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleFocus)))
 	a.webMux.Handle("POST /v1/missions/{id}/stop", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleStop)))
 	a.registerScoutWriteRoutes(a.webMux, true)
+	a.activityRoutes()
 	a.webMux.Handle("/", web.New(pagesfonts.FS))
 }
 
@@ -498,6 +521,8 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/projects/{slug}/specs/{id}", http.HandlerFunc(a.scanner.HandleGetSpec))
 	mux.Handle("POST /v1/projects/{slug}/specs/{id}/move", movespec.New(a.bus, a.registry, a.specstore, a.duck, nil, movespec.WithCriticalQuestions(qAdapter)))
 	mux.Handle("POST /v1/projects/{slug}/specs/{id}/log", logspec.New(a.bus, a.registry, a.specstore, a.duck, nil))
+	mux.Handle("POST /v1/projects/{slug}/specs/{id}/level", setlevel.New(a.bus, a.registry, a.specstore, a.duck, nil))
+	mux.Handle("POST /v1/projects/{slug}/specs", registerspec.New(a.bus, a.registry, a.scanner, nil))
 	mux.Handle("GET /v1/plans", http.HandlerFunc(a.scanner.HandleListPlans))
 	mux.Handle("POST /v1/workspace/refresh", http.HandlerFunc(a.scanner.HandleRefresh))
 	mux.Handle("GET /v1/missions", http.HandlerFunc(a.dispatch.HandleList))
@@ -541,7 +566,12 @@ func (a *App) DataDir() string { return a.cfg.DataDir }
 // and the store. Close is idempotent via sync.Once and returns all errors joined.
 func (a *App) Close() error {
 	a.closeOnce.Do(func() {
+		a.markHub(api.ActivityHubStopped)
 		a.sse.Close()
+
+		if a.activityLive != nil {
+			a.activityLive.Close()
+		}
 
 		if a.obsBackup != nil {
 			a.obsBackup.Close()

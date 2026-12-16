@@ -1,0 +1,9 @@
+{
+ "session_id": "d46cdbc5-3491-4aa6-bfc4-64a80c822185",
+ "transcript_path": "/Users/owner/.claude/projects/-Users-owner-Projects-agentink/d46cdbc5-3491-4aa6-bfc4-64a80c822185.jsonl",
+ "cwd": "/Users/owner/Projects/agentink",
+ "scratchpad_dir": "/tmp/scratchpad",
+ "hook_event_name": "SessionStart",
+ "source": "startup",
+ "model": "claude-haiku-5-5"
+}

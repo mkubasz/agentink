@@ -1,0 +1,363 @@
+package recordactivity
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/activitylog"
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+)
+
+const mission = "01M9Y214G4DYDY9KYJTMN4E51B"
+
+func serve(h *Handler) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/missions/{id}/activity", h)
+	mux.HandleFunc("GET /v1/missions/{id}/activity", h.ServeRead)
+
+	return mux
+}
+
+func post(t *testing.T, mux http.Handler, id string, body []byte) int {
+	t.Helper()
+
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/missions/"+id+"/activity", bytes.NewReader(body)))
+
+	return w.Code
+}
+
+const testProject = "agentink"
+
+func valid(kind string) []byte {
+	b, _ := json.Marshal(api.MissionActivity{At: time.Now().UTC(), Agent: "claude", Project: testProject, Kind: kind}) //nolint:errchkjson // static shape
+
+	return b
+}
+
+func TestPostValidatesAndGetPages(t *testing.T) {
+	t.Parallel()
+
+	mux := serve(New(activitylog.New(t.TempDir()), Options{}))
+
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/missions/"+mission+"/activity", nil))
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("no file yet: %d", w.Code)
+	}
+
+	for range 3 {
+		if code := post(t, mux, mission, valid(api.ActivityPrompt)); code != http.StatusAccepted {
+			t.Fatalf("post: %d", code)
+		}
+	}
+
+	bad := map[string]struct {
+		id   string
+		body []byte
+	}{
+		"bad id":        {"not-a-ulid", valid(api.ActivityPrompt)},
+		"lower id":      {strings.ToLower(mission), valid(api.ActivityPrompt)},
+		"hub-only kind": {mission, valid(api.ActivityHubStopped)},
+		"unknown kind":  {mission, valid("rm -rf")},
+		"other mission": {mission, []byte(`{"mission_id":"01M9Y214G4DYDY9KYJTMN4E51C","agent":"claude","kind":"prompt","at":"2026-12-16T00:00:00Z"}`)},
+		"seq set":       {mission, []byte(`{"seq":9,"agent":"claude","kind":"prompt","at":"2026-12-16T00:00:00Z"}`)},
+		"not json":      {mission, []byte(`{`)},
+		"over 1 MiB":    {mission, append(append([]byte(`{"agent":"claude","kind":"prompt","at":"2026-12-16T00:00:00Z","text":{"text":"`), bytes.Repeat([]byte("a"), 1<<20)...), []byte(`"}}`)...)},
+	}
+
+	for name, c := range bad {
+		if code := post(t, mux, c.id, c.body); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", name, code)
+		}
+	}
+
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/missions/"+mission+"/activity?after=1&limit=1", nil))
+
+	var page api.MissionActivityPage
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("get: %d %v", w.Code, err)
+	}
+
+	if len(page.Records) != 1 || page.Records[0].Seq != 2 || page.Records[0].MissionID != mission || page.NextAfter != 2 {
+		t.Fatalf("page: %+v", page)
+	}
+
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/missions/"+mission+"/activity?limit=-1", nil))
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("negative limit: %d", w.Code)
+	}
+}
+
+// fakeBus applies each event to the projection, as the bus does.
+type fakeBus struct {
+	missions *domain.Missions
+	events   []eventlog.Envelope
+}
+
+func (b *fakeBus) Publish(_ context.Context, e eventlog.Envelope) error {
+	b.events = append(b.events, e)
+
+	return b.missions.Apply(e)
+}
+
+func queued(t *testing.T, m *domain.Missions) {
+	t.Helper()
+
+	raw, _ := json.Marshal(domain.MissionQueuedData{MissionID: mission, Project: testProject, Profile: "claude"}) //nolint:errchkjson // static shape
+	if err := m.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: domain.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRecordPublishesStateOnlyOnChange(t *testing.T) {
+	t.Parallel()
+
+	m := domain.NewMissions()
+	queued(t, m)
+
+	bus := &fakeBus{missions: m}
+	h := New(activitylog.New(t.TempDir()), Options{Bus: bus, Missions: m})
+	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+
+	for i, kind := range []string{api.ActivitySessionStart, api.ActivityPrompt, api.ActivityToolStart, api.ActivityTurnEnd, api.ActivityToolEnd} {
+		at := base.Add(time.Duration(i) * time.Second)
+		if kind == api.ActivityToolEnd {
+			at = base // late: older than the turn_end
+		}
+
+		if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{Agent: "claude", Kind: kind, At: at}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if len(bus.events) != 2 {
+		t.Fatalf("events: %d, want working and awaiting_prompt", len(bus.events))
+	}
+
+	var last domain.MissionStateChangedData
+
+	_ = json.Unmarshal(bus.events[1].Data, &last)
+
+	if bus.events[1].Type != domain.EventMissionStateChanged || bus.events[1].Project != testProject || last.State != domain.ActivityAwaitingPrompt {
+		t.Fatalf("last event: %+v %+v", bus.events[1], last)
+	}
+
+	if bytes.Contains(bus.events[1].Data, []byte("text")) {
+		t.Fatalf("content in the event log: %s", bus.events[1].Data)
+	}
+
+	page, err := h.HandleRead(t.Context(), Read{ID: mission})
+	if err != nil || page.State != domain.ActivityAwaitingPrompt || page.Since == nil || !page.Since.Equal(base.Add(3*time.Second)) {
+		t.Fatalf("page state: %+v %v", page, err)
+	}
+}
+
+func TestReadFoldsAnExpeditionAndHonoursItsEnd(t *testing.T) {
+	t.Parallel()
+
+	end := time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)
+	ended := false
+	h := New(activitylog.New(t.TempDir()), Options{Missions: domain.NewMissions(), Ended: func(string) (time.Time, bool) { return end, ended }})
+
+	if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{Agent: "agy", Kind: api.ActivityPrompt, At: end.Add(-time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if page, _ := h.HandleRead(t.Context(), Read{ID: mission}); page.State != domain.ActivityWorking {
+		t.Fatalf("running expedition: %+v", page)
+	}
+
+	ended = true
+
+	if page, _ := h.HandleRead(t.Context(), Read{ID: mission}); page.State != domain.ActivityEnded || !page.Since.Equal(end) {
+		t.Fatalf("ended expedition: %+v", page)
+	}
+}
+
+type liveSpy struct{ got []api.EventStreamMessage }
+
+func (l *liveSpy) Publish(m api.EventStreamMessage) { l.got = append(l.got, m) }
+
+// R12 (Must not 4): an open timeline hears of each record by its seq alone;
+// the content stays behind GET.
+func TestLiveNudgeCarriesNoContent(t *testing.T) {
+	t.Parallel()
+
+	live := &liveSpy{}
+	h := New(activitylog.New(t.TempDir()), Options{Live: live})
+	rec := api.MissionActivity{At: time.Now().UTC(), Agent: domain.AgentClaude, Project: testProject, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: "do the secret thing"}}
+
+	if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: rec}); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, _ := json.Marshal(live.got) //nolint:errchkjson // static shape
+	if len(live.got) != 1 || live.got[0].ID != "1" || live.got[0].Subject != "mission/"+mission || strings.Contains(string(raw), "secret") {
+		t.Fatalf("nudges = %s", raw)
+	}
+}
+
+// G6 (AQ4 A, R18): a hub stop and start mark every live run's timeline, so
+// the gap shows; a run that ended gets no marker, and markers move no state.
+func TestTimelineShowsHubDownGap(t *testing.T) {
+	t.Parallel()
+
+	const ended = "01M9Y214G4DYDY9KYJTMN4E51D"
+
+	dir := t.TempDir()
+	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	h := New(activitylog.New(dir), Options{})
+
+	for _, r := range []Record{
+		{ID: mission, Activity: api.MissionActivity{At: base, Agent: domain.AgentClaude, Kind: api.ActivityPrompt}},
+		{ID: ended, Activity: api.MissionActivity{At: base, Agent: domain.AgentClaude, Kind: api.ActivitySessionEnd}},
+	} {
+		if _, err := h.Handle(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := h.MarkHub(api.ActivityHubStopped, base.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := New(activitylog.New(dir), Options{})
+	if err := restarted.MarkHub(api.ActivityHubStarted, base.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := restarted.HandleRead(t.Context(), Read{ID: mission})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kinds := make([]string, 0, len(page.Records))
+	for _, r := range page.Records {
+		kinds = append(kinds, r.Kind)
+	}
+
+	if strings.Join(kinds, ",") != "prompt,hub_stopped,hub_started" || page.State != domain.ActivityWorking ||
+		!page.Records[2].At.Equal(base.Add(5*time.Minute)) || page.Records[1].Agent != domain.AgentHub {
+		t.Fatalf("timeline = %v state %q: %+v", kinds, page.State, page.Records)
+	}
+
+	if done, _ := restarted.HandleRead(t.Context(), Read{ID: ended}); len(done.Records) != 1 {
+		t.Fatalf("an ended run got markers: %+v", done.Records)
+	}
+}
+
+// G5c (C6): an id with `../`, an encoded slash or outside the ULID shape is
+// 400 on POST and GET, and nothing lands outside <data>/activity.
+func TestActivityIDContainment(t *testing.T) {
+	t.Parallel()
+
+	data := t.TempDir()
+	root := filepath.Join(data, "activity")
+	mux := serve(New(activitylog.New(data), Options{}))
+
+	// A bare `..` never reaches the handler: ServeMux cleans the path and
+	// redirects (307). Everything that does reach it is 400.
+	refused := func(id string, code int) bool {
+		return code == http.StatusBadRequest || (id == ".." && code == http.StatusTemporaryRedirect)
+	}
+
+	for _, id := range []string{"..%2F..%2Fescape", "..", "%2E%2E", mission + "%2F..", "01M9Y214G4DYDY9KYJTMN4E51", "01M9Y214G4DYDY9KYJTMN4E51BX", "01M9Y214G4DYDY9KYJTMN4E5IL"} {
+		if code := post(t, mux, id, valid(api.ActivityPrompt)); !refused(id, code) {
+			t.Fatalf("POST %q: %d", id, code)
+		}
+
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/missions/"+id+"/activity", nil))
+
+		if !refused(id, w.Code) {
+			t.Fatalf("GET %q: %d", id, w.Code)
+		}
+	}
+
+	if code := post(t, mux, mission, valid(api.ActivityPrompt)); code != http.StatusAccepted {
+		t.Fatalf("a good id: %d", code)
+	}
+
+	var files []string
+
+	_ = filepath.WalkDir(data, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, p)
+		}
+
+		return err //nolint:wrapcheck // walking the test's own dir
+	})
+
+	if len(files) != 1 || files[0] != filepath.Join(root, mission, "activity.jsonl") {
+		t.Fatalf("files under the data dir: %v", files)
+	}
+}
+
+// G5b (D0b/D4): an expedition's id, which the missions projection does not
+// know, reads its timeline over GET, folded to ended once the expedition is.
+func TestExpeditionTimelineReadable(t *testing.T) {
+	t.Parallel()
+
+	end := time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)
+	mux := serve(New(activitylog.New(t.TempDir()), Options{Missions: domain.NewMissions(), Ended: func(string) (time.Time, bool) { return end, true }}))
+
+	for _, kind := range []string{api.ActivitySessionStart, api.ActivityPrompt, api.ActivityTurnEnd} {
+		if code := post(t, mux, mission, valid(kind)); code != http.StatusAccepted {
+			t.Fatalf("post %s: %d", kind, code)
+		}
+	}
+
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/missions/"+mission+"/activity", nil))
+
+	var page api.MissionActivityPage
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("get: %d %v", w.Code, err)
+	}
+
+	if len(page.Records) != 3 || page.State != domain.ActivityEnded || page.Since == nil || !page.Since.Equal(end) {
+		t.Fatalf("expedition timeline: %+v", page)
+	}
+}
+
+// G5: a mission known to the projection but with no activity file (launched
+// before INK-8, or no hook yet) reads as an empty timeline with its state,
+// not as a missing one; a run unknown to both stays 404.
+func TestMissionWithoutActivityReadsEmpty(t *testing.T) {
+	t.Parallel()
+
+	m := domain.NewMissions()
+	queued(t, m)
+
+	mux := serve(New(activitylog.New(t.TempDir()), Options{Missions: m}))
+
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/missions/"+mission+"/activity?after=7", nil))
+
+	var page api.MissionActivityPage
+	if err := json.Unmarshal(w.Body.Bytes(), &page); w.Code != http.StatusOK || err != nil || len(page.Records) != 0 || page.NextAfter != 7 {
+		t.Fatalf("known mission without a file: %d %s", w.Code, w.Body)
+	}
+
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/missions/01M9Y214G4DYDY9KYJTMN4E51D/activity", nil))
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("unknown run: %d %s", w.Code, w.Body)
+	}
+}

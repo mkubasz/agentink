@@ -1,0 +1,20 @@
+{
+ "session_id": "d46cdbc5-3491-4aa6-bfc4-64a80c822185",
+ "transcript_path": "/Users/owner/.claude/projects/-Users-owner-Projects-agentink/d46cdbc5-3491-4aa6-bfc4-64a80c822185.jsonl",
+ "cwd": "/Users/owner/Projects/agentink",
+ "scratchpad_dir": "/tmp/scratchpad",
+ "prompt_id": "02451a0c-8e4b-4588-acd8-eb782f08732d",
+ "permission_mode": "auto",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "claude-haiku-5-5",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "Stop",
+ "stop_hook_active": false,
+ "last_assistant_message": "Wynik: `ink-probe`. DONE",
+ "background_tasks": [],
+ "session_crons": []
+}

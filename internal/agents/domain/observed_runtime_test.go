@@ -1,0 +1,209 @@
+package domain
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"testing"
+)
+
+const (
+	flagModel = "--model"
+	modelOpus = "opus"
+)
+
+var testHooks = HookInjection{InkBin: "/opt/ink/bin/ink", Socket: "/run/ink.sock", ClaudeSettings: "/data/hooks/claude-settings.json"}
+
+func TestObserveLaunchClaudeGetsSettingsBeforePromptAndIdentity(t *testing.T) {
+	t.Parallel()
+
+	req := LaunchRequest{
+		MissionID: "01M9Y214G4DYDY9KYJTMN4E51B", Project: "agentink",
+		Command: []string{AgentClaude, flagModel, modelOpus, "--", "do it -- now"},
+		Env:     map[string]string{"TAVILY_API_KEY": "k", "A": "b", EnvSocket: "/s.sock", EnvInkBin: "/bin/ink"},
+	}
+
+	got := ObserveLaunch(req, testHooks)
+
+	want := []string{AgentClaude, flagModel, modelOpus, "--settings", testHooks.ClaudeSettings, "--", "do it -- now"}
+	if !slices.Equal(got.Command, want) {
+		t.Fatalf("argv: %q", got.Command)
+	}
+
+	if got.Env[EnvMissionID] != req.MissionID || got.Env[EnvProject] != "agentink" ||
+		got.Env[EnvSocket] != testHooks.Socket || got.Env[EnvInkBin] != testHooks.InkBin ||
+		got.Env[EnvRedactEnv] != "A,TAVILY_API_KEY" || got.Env["TAVILY_API_KEY"] != "k" {
+		t.Fatalf("env: %v", got.Env)
+	}
+
+	if len(req.Env) != 4 || len(req.Command) != 5 {
+		t.Fatalf("input mutated: %v %q", req.Env, req.Command)
+	}
+}
+
+func TestObserveLaunchLeavesOtherCommandsAndNoBinaryAlone(t *testing.T) {
+	t.Parallel()
+
+	other := LaunchRequest{Command: []string{"sh", "-c", "echo"}, Env: map[string]string{"X": "1"}}
+	if got := ObserveLaunch(other, testHooks); !slices.Equal(got.Command, other.Command) || len(got.Env) != 1 {
+		t.Fatalf("other command changed: %+v", got)
+	}
+
+	claude := LaunchRequest{Command: []string{AgentClaude, "--", "p"}}
+	if got := ObserveLaunch(claude, HookInjection{}); !slices.Equal(got.Command, claude.Command) || got.Env != nil {
+		t.Fatalf("no ink binary still injected: %+v", got)
+	}
+
+	if got := InjectHookFlags([]string{"/usr/local/bin/claude"}, testHooks); !slices.Equal(got, []string{"/usr/local/bin/claude", "--settings", testHooks.ClaudeSettings}) {
+		t.Fatalf("no -- : %q", got)
+	}
+}
+
+func TestClaudeHookSettingsNameEveryEventWithTheSafeCommand(t *testing.T) {
+	t.Parallel()
+
+	var doc struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Command string `json:"command"`
+				Async   bool   `json:"async"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+
+	if err := json.Unmarshal(ClaudeHookSettings(), &doc); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(doc.Hooks) != len(claudeHookEvents) {
+		t.Fatalf("events: %v", doc.Hooks)
+	}
+
+	for ev, groups := range doc.Hooks {
+		h := groups[0].Hooks[0]
+		if h.Command != `"$AGENTINK_BIN" hook claude 2>/dev/null || echo '{}'` || !h.Async {
+			t.Fatalf("%s: %+v", ev, h)
+		}
+	}
+}
+
+type launchSpy struct {
+	Runtime
+	got LaunchRequest
+}
+
+func (s *launchSpy) Launch(_ context.Context, req LaunchRequest) (LaunchHandle, error) {
+	s.got = req
+
+	return LaunchHandle{RuntimeKind: "spy"}, nil
+}
+
+func TestObservedRuntimeLaunchInjects(t *testing.T) {
+	t.Parallel()
+
+	spy := &launchSpy{}
+	rt := NewObservedRuntime(spy, testHooks)
+
+	if _, err := rt.Launch(context.Background(), LaunchRequest{MissionID: "M", Command: []string{AgentClaude, "--", "p"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if spy.got.Env[EnvMissionID] != "M" || !slices.Contains(spy.got.Command, "--settings") {
+		t.Fatalf("not injected: %+v", spy.got)
+	}
+}
+
+// C14: the preview shows the argv Launch runs, with or without a prompt (no
+// `--` is added for an empty one).
+func TestPreviewArgvIsTheLaunchedArgv(t *testing.T) {
+	t.Parallel()
+
+	spy := &launchSpy{}
+	rt := NewObservedRuntime(spy, testHooks)
+
+	for _, argv := range [][]string{{AgentClaude, flagModel, modelOpus, "--", "p"}, {AgentClaude, flagModel, modelOpus}} {
+		if _, err := rt.Launch(context.Background(), LaunchRequest{MissionID: "M", Command: argv}); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := ObservedArgv(rt, argv); !slices.Equal(got, spy.got.Command) {
+			t.Fatalf("preview %q, launched %q", got, spy.got.Command)
+		}
+
+		if slices.Equal(argv, []string{AgentClaude, flagModel, modelOpus}) && slices.Contains(spy.got.Command, "--") {
+			t.Fatalf("empty prompt got a --: %q", spy.got.Command)
+		}
+	}
+
+	if got := ObservedArgv(spy, []string{AgentClaude, "--", "p"}); len(got) != 3 {
+		t.Fatalf("unobserved runtime changed the preview: %q", got)
+	}
+}
+
+// DP3 A: an agy launch gets its workspace hooks file prepared in its cwd
+// first; claude does not, and agy argv is left as it was.
+func TestObservedRuntimePreparesAgyWorkspace(t *testing.T) {
+	t.Parallel()
+
+	var prepared []string
+
+	hooks := testHooks
+	hooks.PrepareAgy = func(cwd string) { prepared = append(prepared, cwd) }
+
+	spy := &launchSpy{}
+	rt := NewObservedRuntime(spy, hooks)
+
+	argv := []string{AgentAgy, "-p", "x"}
+	for _, req := range []LaunchRequest{
+		{MissionID: "A", Cwd: "/w/agy", Command: argv},
+		{MissionID: "C", Cwd: "/w/claude", Command: []string{AgentClaude}},
+	} {
+		if _, err := rt.Launch(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if !slices.Equal(prepared, []string{"/w/agy"}) || !slices.Equal(ObservedArgv(rt, argv), argv) {
+		t.Fatalf("prepared %v", prepared)
+	}
+}
+
+// The agy workspace file: named group, the six events agy's validator knows,
+// tool events with a matcher, the rest as a plain list (research 5a).
+func TestAgyHookFileShape(t *testing.T) {
+	t.Parallel()
+
+	var file map[string]map[string][]map[string]any
+	if err := json.Unmarshal(AgyHookFile(), &file); err != nil {
+		t.Fatal(err)
+	}
+
+	group := file[AgyHookGroup]
+	if len(file) != 1 || len(group) != 6 {
+		t.Fatalf("file = %v", file)
+	}
+
+	for _, ev := range []string{"SessionStart", "PreInvocation", "PostInvocation", "Stop"} {
+		if len(group[ev]) != 1 || group[ev][0]["command"] != HookCommand(AgentAgy) {
+			t.Fatalf("%s = %v", ev, group[ev])
+		}
+	}
+
+	for _, ev := range []string{"PreToolUse", "PostToolUse"} {
+		hs, _ := group[ev][0]["hooks"].([]any)
+		first, _ := firstOf(hs).(map[string]any)
+
+		if group[ev][0]["matcher"] != "*" || len(hs) != 1 || first["command"] != HookCommand(AgentAgy) {
+			t.Fatalf("%s = %v", ev, group[ev])
+		}
+	}
+}
+
+func firstOf(xs []any) any {
+	if len(xs) == 0 {
+		return nil
+	}
+
+	return xs[0]
+}

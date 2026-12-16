@@ -47,6 +47,8 @@ var (
 	ErrPathEscape                 = errors.New("specflow: spec path escapes project root")
 	ErrMultilineLog               = errors.New("specflow: log message must be a single line")
 	ErrEmptyLogMessage            = errors.New("specflow: log message must not be empty")
+	ErrBadOrigin                  = errors.New("specflow: origin must be empty or flow")
+	ErrBadLevel                   = errors.New("specflow: level must be light, medium or high")
 )
 
 // SpecChangedData is the structured JSON payload of SpecChanged events emitted
@@ -65,7 +67,22 @@ type SpecChangedData struct {
 	Updated    string `json:"updated"`
 	SpecHash   string `json:"spec_hash"`
 	Note       string `json:"note,omitempty"`
-	Action     string `json:"action"` // "move" or "log"
+	Action     string `json:"action"` // "move", "log", "created" or "level"
+	// Origin is "flow" when flow.sh made the change through ink: flow.sh
+	// writes the vault itself, so the copier skips it (INK-8 AQ2 A).
+	Origin string `json:"origin,omitempty"`
+}
+
+// OriginFlow marks a change flow.sh made through ink.
+const OriginFlow = "flow"
+
+// ValidateOrigin accepts no origin or flow.
+func ValidateOrigin(o string) error {
+	if o != "" && o != OriginFlow {
+		return ErrBadOrigin
+	}
+
+	return nil
 }
 
 // ColumnOf maps (step, status) to one of the seven Kanban columns, matching

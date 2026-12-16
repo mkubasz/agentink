@@ -183,6 +183,10 @@ func (w *Worker) Handle(_ context.Context, e eventlog.Envelope) error {
 		return nil //nolint:nilerr // ignore non-card SpecChanged envelopes
 	}
 
+	if data.Origin == domain.OriginFlow {
+		return nil // flow.sh wrote the vault itself (INK-8 AQ2 A)
+	}
+
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()

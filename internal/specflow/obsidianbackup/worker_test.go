@@ -341,3 +341,46 @@ func TestObsidianBackup_SkipsCustomWorkflowAndMissingColumnAndUsesTerminal(t *te
 		t.Fatalf("terminal move did not check card:\n%s", finalBoard)
 	}
 }
+
+// G17 (AQ2 A): a change flow.sh made through ink (origin flow) is already in
+// the vault, written by flow.sh itself, so the copier runs nothing for it;
+// the same change from the panel is copied.
+func TestSkipsFlowOriginChanges(t *testing.T) {
+	t.Parallel()
+
+	fv := &fakeVault{files: map[string]string{boardPath: sampleBoard, "Tickets/INK-3-browser-hub/_index.md": sampleIndex}}
+	w := obsidianbackup.New(obsidianbackup.Options{Vault: vaultName, BoardPath: boardPath, CmdTimeout: 2 * time.Second, Runner: fv.run})
+
+	for _, action := range []string{testActionMove, "created", "level"} {
+		_ = w.Handle(context.Background(), makeSpecChanged(t, domain.SpecChangedData{
+			SpecID: testSpecID, Title: testSpecTitle, Path: testSpecPath, Vault: testSpecVault,
+			Step: "qa", Status: domain.StatusDoing, Column: "QA", WorkflowID: domain.DefaultWorkflowID,
+			Updated: testUpdatedDate, Action: action, Origin: domain.OriginFlow,
+		}))
+	}
+
+	w.Close()
+
+	fv.mu.Lock()
+	calls := fv.calls
+	fv.mu.Unlock()
+
+	if calls != 0 {
+		t.Fatalf("copier ran %d vault commands for flow-origin changes", calls)
+	}
+
+	panel := obsidianbackup.New(obsidianbackup.Options{Vault: vaultName, BoardPath: boardPath, CmdTimeout: 2 * time.Second, Runner: fv.run})
+	_ = panel.Handle(context.Background(), makeSpecChanged(t, domain.SpecChangedData{
+		SpecID: testSpecID, Title: testSpecTitle, Path: testSpecPath, Vault: testSpecVault,
+		Step: "qa", Status: domain.StatusDoing, Column: "QA", WorkflowID: domain.DefaultWorkflowID,
+		Updated: testUpdatedDate, Action: testActionMove,
+	}))
+	panel.Close()
+
+	fv.mu.Lock()
+	defer fv.mu.Unlock()
+
+	if !fv.wroteBoard {
+		t.Fatal("a panel move was not copied")
+	}
+}

@@ -303,7 +303,7 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 }
 
 func serveAll(ctx context.Context, listeners []boundListener, a *app.App, logger *slog.Logger, stderr io.Writer) int {
-	units := make([]lifecycleUnit, 0, len(listeners)+1)
+	units := make([]lifecycleUnit, 0, len(listeners)+2)
 	for _, bl := range listeners {
 		units = append(units, httpServerUnit(ctx, bl.name, bl.ln, bl.handler, logger))
 	}
@@ -311,6 +311,8 @@ func serveAll(ctx context.Context, listeners []boundListener, a *app.App, logger
 	if a.HasWatchers() {
 		units = append(units, watchWorkerUnit(ctx, "sync-watch", a.Watch))
 	}
+
+	units = append(units, watchWorkerUnit(ctx, "specs-watch", a.WatchSpecs))
 
 	closers := []func(context.Context) error{
 		func(context.Context) error { return a.Close() },

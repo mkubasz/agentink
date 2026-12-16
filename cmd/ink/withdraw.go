@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -23,6 +24,12 @@ func (c *cli) withdraw(args []string) error {
 		return usageError{"withdraw takes one or more question ids"}
 	}
 
+	for _, id := range ids {
+		if err := client.CheckID(id); err != nil {
+			return err
+		}
+	}
+
 	out := make([]api.Question, 0, len(ids))
 
 	for _, id := range ids {
@@ -32,8 +39,7 @@ func (c *cli) withdraw(args []string) error {
 		cancel()
 
 		if werr != nil {
-			var apiErr *client.APIError
-			if errors.As(werr, &apiErr) && apiErr.Status == 404 {
+			if isUnknownQuestion(werr) {
 				return fmt.Errorf("unknown question %s", id)
 			}
 
@@ -51,4 +57,12 @@ func (c *cli) withdraw(args []string) error {
 
 		return b.String()
 	})
+}
+
+// isUnknownQuestion: the API's own 404 for a question id, never the mux's
+// 404 of a route an older inkd lacks (that one is "restart inkd", exit 3).
+func isUnknownQuestion(err error) bool {
+	var apiErr *client.APIError
+
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && !apiErr.UnknownRoute
 }

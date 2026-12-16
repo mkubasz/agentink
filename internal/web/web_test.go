@@ -676,3 +676,139 @@ func TestWebHandler_ScoutDisclosuresAndMarkdownTables(t *testing.T) {
 		}
 	}
 }
+
+func panelJS(t *testing.T) string {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	web.New(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/app.js", nil))
+
+	return rec.Body.String()
+}
+
+// jsFunc returns the source of one top-level function of app.js.
+func jsFunc(t *testing.T, js, name string) string {
+	t.Helper()
+
+	start := strings.Index(js, "function "+name+"(")
+	if start < 0 {
+		t.Fatalf("app.js has no function %s", name)
+	}
+
+	body := js[start:]
+	if end := strings.Index(body, "\n}\n"); end > 0 {
+		body = body[:end]
+	}
+
+	return body
+}
+
+// G14 (Must not 7, R11): a waiting mission is an Inbox entry with Focus and
+// no Withdraw, shown once inbox_at passes, timed by one timer.
+func TestWaitingInboxRow(t *testing.T) {
+	t.Parallel()
+
+	js := panelJS(t)
+
+	row := jsFunc(t, js, "renderWaitingMissions")
+	if strings.Contains(strings.ToLower(row), "withdraw") || !strings.Contains(row, "focusMission") {
+		t.Error("a waiting mission has Focus and no Withdraw")
+	}
+
+	if !strings.Contains(jsFunc(t, js, "isWaitingMission"), "inbox_at") || !strings.Contains(jsFunc(t, js, "renderInbox"), "renderWaitingMissions()") {
+		t.Error("the Inbox shows missions whose inbox_at has passed")
+	}
+
+	if timer := jsFunc(t, js, "scheduleInboxTimer"); strings.Count(timer, "setTimeout(") != 1 || !strings.Contains(timer, "clearTimeout(") {
+		t.Error("one timer, re-armed on the nearest inbox_at")
+	}
+}
+
+// G13 (Must not 6, R12): MissionStateChanged patches the missions alone and
+// never reloads the whole panel; activity records never reach the main stream.
+func TestActivityDoesNotTriggerRefreshAll(t *testing.T) {
+	t.Parallel()
+
+	js := panelJS(t)
+
+	if !strings.Contains(js, "addEventListener('MissionStateChanged', refreshMissions)") {
+		t.Error("MissionStateChanged is handled by refreshMissions")
+	}
+
+	if fn := jsFunc(t, js, "refreshMissions"); strings.Contains(fn, "refreshAll") || strings.Contains(fn, "scheduleRefresh") {
+		t.Error("refreshMissions must not reload the whole panel")
+	}
+
+	if strings.Contains(jsFunc(t, js, "wireSSE"), "'MissionStateChanged',\n") {
+		t.Error("MissionStateChanged must not be in the full-refresh list")
+	}
+}
+
+// R12 (D4): the timeline module is served and wired: its own stream, opened
+// with the dialog and closed with it, and "Delete history".
+func TestMissionTimelineWired(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	get := func(p string) string {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	tl := get("/assets/mission-timeline.js")
+	for _, want := range []string{"/activity/stream", "new EventSource(", "closeStream()", "method: 'DELETE'", "showModal()", "hub_stopped", "Hub was down for", "Possible gap"} {
+		if !strings.Contains(tl, want) {
+			t.Errorf("mission-timeline.js missing %q", want)
+		}
+	}
+
+	for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"} {
+		if strings.Contains(tl, bad) {
+			t.Errorf("mission-timeline.js uses %s", bad)
+		}
+	}
+
+	if !strings.Contains(get("/assets/app.js"), "from '/assets/mission-timeline.js'") || !strings.Contains(get("/"), `id="timeline-dialog"`) {
+		t.Error("the panel loads the timeline and has its dialog")
+	}
+}
+
+// G6b (DP6 B, D0b): the expedition panel opens the expedition's timeline
+// through the shared timeline module, once the expedition has been launched.
+func TestScoutPanelLoadsMissionTimeline(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/scout.js", nil))
+	scout := rec.Body.String()
+
+	for _, want := range []string{"openTimeline", "openTimeline(exp.id"} {
+		if !strings.Contains(scout, want) {
+			t.Errorf("scout.js missing %q", want)
+		}
+	}
+
+	if !strings.Contains(panelJS(t), "openTimeline: (id, heading, metaText) => missionTimeline.open(") {
+		t.Error("app.js hands the timeline to the scout controller")
+	}
+}
+
+// R14: a rescan the hub's spec poller made refreshes the board.
+func TestBoardRefreshesOnSpecsRescanned(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	web.New(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/app.js", nil))
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "'SpecsRescanned',") {
+		t.Fatalf("app.js does not refresh on SpecsRescanned (%d)", rec.Code)
+	}
+}

@@ -521,6 +521,23 @@
     </form>
   </dialog>
 
+  <!-- MISSION / EXPEDITION ACTIVITY TIMELINE DIALOG (INK-8) -->
+  <dialog id="timeline-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="tl-dialog-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="tl-dialog-title" class="sheet-title">Mission timeline</h1>
+        <div class="meta-row" id="tl-dialog-meta"></div>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="timeline-dialog" aria-label="Close" autofocus>Close</button>
+    </div>
+    <div class="timeline-toolbar">
+      <span id="tl-state" class="pill pill-activity" role="status" aria-live="polite"></span>
+      <span id="tl-live" class="mono-meta"></span>
+      <button type="button" id="tl-delete-btn" class="btn btn-quiet btn-xs">Delete history</button>
+    </div>
+    <ol id="tl-list" class="timeline-list" aria-labelledby="tl-dialog-title"></ol>
+  </dialog>
+
   <!-- SCOUT: NEW EXPEDITION DIALOG -->
   <dialog id="scout-new-dialog" class="sheet-dialog" closedby="any" aria-labelledby="sc-new-title">
     <div class="sheet-header">

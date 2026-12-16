@@ -1,0 +1,20 @@
+package app
+
+import (
+	"log/slog"
+
+	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/config"
+	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
+)
+
+// EnsureAgyHooks exposes the agy workspace writer to the external tests.
+var EnsureAgyHooks = ensureAgyHooks
+
+// ObservedScoutLauncher is the Scout launcher the hub builds, over rt wrapped
+// as app.New wraps the Rex runtime (G8).
+func ObservedScoutLauncher(cfg config.Config, logger *slog.Logger, rt agentsdomain.Runtime) scoutdomain.Launcher {
+	a := &App{cfg: cfg, logger: logger}
+
+	return scoutLauncherAdapter{enabled: true, profiles: agentsdomain.DefaultProfilesCatalog(), runtime: a.observe(rt)}
+}
