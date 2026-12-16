@@ -1,0 +1,13 @@
+{
+  "id": "spec-flow",
+  "label": "Spec Flow",
+  "stages": [
+    { "id": "backlog", "label": "Backlog", "allowed_statuses": ["todo"], "default_status": "todo", "role": "backlog" },
+    { "id": "analyst", "label": "Analyst", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "analysis" },
+    { "id": "researcher", "label": "Researcher", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "research" },
+    { "id": "architect", "label": "Architect", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "architecture" },
+    { "id": "developer", "label": "Developer", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "development" },
+    { "id": "qa", "label": "QA", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "qa" },
+    { "id": "done", "label": "Done", "allowed_statuses": ["done"], "default_status": "done", "terminal": true, "role": "done" }
+  ]
+}

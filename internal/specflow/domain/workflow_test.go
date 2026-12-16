@@ -171,3 +171,28 @@ func writeRepoFile(t *testing.T, root, rel, content string) {
 		t.Fatal(err)
 	}
 }
+
+// TestWorkflow_RepositoryFileLoads keeps this repository's own
+// .agentink/workflow.json loadable: agents change the spec flow by editing it
+// (INK-8 post-mortem), and the hub reads it on every move and sync.
+func TestWorkflow_RepositoryFileLoads(t *testing.T) {
+	t.Parallel()
+
+	wf, present, err := domain.LoadProjectWorkflow(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatalf("LoadProjectWorkflow: %v", err)
+	}
+
+	if !present {
+		t.Fatalf("%s is missing at the repository root", domain.WorkflowConfigRelPath)
+	}
+
+	terminal := false
+	for _, s := range wf.Stages {
+		terminal = terminal || s.Terminal
+	}
+
+	if wf.ID != domain.DefaultWorkflowID || !terminal {
+		t.Fatalf("workflow %q needs id %q and a terminal stage", wf.ID, domain.DefaultWorkflowID)
+	}
+}

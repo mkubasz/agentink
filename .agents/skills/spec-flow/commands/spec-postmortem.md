@@ -55,7 +55,10 @@ proposed first, done only once the owner agrees.
    > its why in the nearest `AGENT.md`, inside that file's line budget; a procedure
    > with steps used here is a skill at `.claude/skills/<name>/SKILL.md` plus its
    > `authored` entry in `vendor.json`; a procedure other repositories would use goes
-   > to `~/.claude/skills/<name>/`. Say for each whether its target is clean in
+   > to `~/.claude/skills/<name>/`; a change to the flow's stages, statuses or
+   > transitions is an edit of the project's `.agentink/workflow.json`, which the hub
+   > reads on every move and sync, never of the Go default, checked by `go test
+   > ./internal/specflow/domain/ -run '^TestWorkflow_RepositoryFileLoads$'`. Say for each whether its target is clean in
    > `git status`. Propose; do not write any target. Do not restate what the files
    > already say.
 
