@@ -332,6 +332,16 @@ function getVillageLayout(slug) {
   return fresh;
 }
 
+function persistVillageLayoutToHub(slug, layout) {
+  void apiFetch(`/v1/projects/${encodeURIComponent(slug)}/village`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(layout),
+  }).catch((err) => {
+    showBanner(`Could not save village layout to hub: ${err.message}`, 'error');
+  });
+}
+
 function saveVillageLayout(slug, layout) {
   if (!slug) return;
   const clean = sanitizeVillageLayout(layout);
@@ -341,6 +351,7 @@ function saveVillageLayout(slug, layout) {
   } catch {
     // Layout remains active in memory when storage is unavailable.
   }
+  persistVillageLayoutToHub(slug, clean);
 }
 
 function resetVillageLayout(slug) {
@@ -352,6 +363,11 @@ function resetVillageLayout(slug) {
   } catch {
     // Ignore storage errors.
   }
+  void apiFetch(`/v1/projects/${encodeURIComponent(slug)}/village`, {
+    method: 'DELETE',
+  }).catch((err) => {
+    showBanner(`Could not reset village layout on hub: ${err.message}`, 'error');
+  });
 }
 
 function loadGarrisonFormat() {
@@ -1263,10 +1279,11 @@ async function refreshAll() {
     const planParams = new URLSearchParams();
     if (state.project) planParams.set('project', state.project);
 
-    const [status, projects, workflowsResp, missions, worldSpecs, worldPendingInbox, inbox, specs, plans] = await Promise.all([
+    const [status, projects, workflowsResp, villagesResp, missions, worldSpecs, worldPendingInbox, inbox, specs, plans] = await Promise.all([
       apiFetch('/v1/status'),
       apiFetch('/v1/projects'),
       apiFetch('/v1/workflows').catch(() => ({ workflows: [] })),
+      apiFetch('/v1/villages').catch(() => ({ villages: [] })),
       apiFetch('/v1/missions?limit=200').catch(() => []),
       apiFetch('/v1/specs?include_archived=true'),
       apiFetch('/v1/inbox?status=pending'),
@@ -1282,6 +1299,18 @@ async function refreshAll() {
     for (const pw of workflowsResp?.workflows ?? []) {
       if (pw?.project) {
         state.workflowsByProject.set(pw.project, normalizeWorkflowDef(pw));
+      }
+    }
+    for (const pv of villagesResp?.villages ?? []) {
+      if (!pv?.project || !pv.layout) continue;
+      if (pv.source === 'file') {
+        const clean = sanitizeVillageLayout(pv.layout);
+        state.layouts.set(pv.project, clean);
+        try {
+          localStorage.setItem(`${VILLAGE_LAYOUT_PREFIX}${pv.project}`, JSON.stringify(clean));
+        } catch {
+          // Ignore storage write errors.
+        }
       }
     }
     state.workflow = state.project ? workflowForProject(state.project) : DEFAULT_WORKFLOW;
@@ -1682,7 +1711,7 @@ function renderVillageView() {
     workspace.hidden = true;
     paletteBar.hidden = true;
     buildBtn.disabled = true;
-    garrisonBtn.disabled = true;
+    garrisonBtn.disabled = false;
     return;
   }
 
@@ -2506,7 +2535,9 @@ function syncMissionProfilesAndBanner(forceDefaults = false) {
 
   const launchBtn = document.getElementById('m-launch-btn');
   if (launchBtn) {
-    launchBtn.disabled = !launchOn;
+    launchBtn.disabled = false;
+    launchBtn.setAttribute('aria-disabled', String(!launchOn));
+    launchBtn.classList.toggle('is-disabled-hint', !launchOn);
     launchBtn.title = launchOn ? 'Launch agent directly in Rex' : 'Start inkd with --enable-agent-launch to enable live launch';
   }
 }
@@ -2745,6 +2776,25 @@ function openMissionDialog(proj, opts = {}) {
   document.getElementById('m-prompt')?.focus();
 }
 
+function showMissionFormError(msg, focusEl = null) {
+  const errEl = document.getElementById('m-form-error');
+  const statusEl = document.getElementById('m-copy-status');
+  if (errEl) {
+    errEl.textContent = msg;
+    errEl.hidden = false;
+    if (typeof errEl.scrollIntoView === 'function') {
+      errEl.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  if (statusEl) {
+    statusEl.textContent = 'Launch failed — see error above.';
+  }
+  showBanner(msg, 'error');
+  if (focusEl && typeof focusEl.focus === 'function') {
+    focusEl.focus();
+  }
+}
+
 async function submitMissionLaunch() {
   const proj = selectedMissionProject();
   const errEl = document.getElementById('m-form-error');
@@ -2752,9 +2802,13 @@ async function submitMissionLaunch() {
   const launchBtn = document.getElementById('m-launch-btn');
   const f = readMissionFormInputs();
 
+  if (!Boolean(state.hubStatus?.agent_launch_enabled)) {
+    showMissionFormError('Live Rex dispatch is disabled. Start inkd with --enable-agent-launch (or use Copy Command / Copy Brief).');
+    return;
+  }
+
   if (!f.prompt) {
-    errEl.textContent = 'Enter a mission goal / prompt before launching.';
-    errEl.hidden = false;
+    showMissionFormError('Enter a mission goal / prompt before launching.', document.getElementById('m-prompt'));
     return;
   }
 
@@ -2796,9 +2850,8 @@ async function submitMissionLaunch() {
   } catch (err) {
     // Reset idempotency_key on failure so retry after starting Rex launches cleanly.
     state.missionIdempKey = newMissionKey();
-    errEl.textContent = err.message;
-    errEl.hidden = false;
-    statusEl.textContent = '';
+    const detail = err?.status ? `${err.message} (HTTP ${err.status})` : (err?.message || 'Mission launch failed.');
+    showMissionFormError(detail);
   } finally {
     syncMissionProfilesAndBanner();
   }
@@ -4358,8 +4411,22 @@ function wireSSE() {
     'ScoutExpeditionLaunched',
     'ScoutExpeditionStopped',
     'ScoutWaypointUpdated',
+    'VillageLayoutUpdated',
   ]) {
-    es.addEventListener(evt, scheduleRefresh);
+    es.addEventListener(evt, (e) => {
+      if (evt === 'VillageLayoutUpdated') {
+        try {
+          const msg = JSON.parse(e.data || '{}');
+          if (msg?.project) {
+            state.layouts.delete(msg.project);
+            localStorage.removeItem(`${VILLAGE_LAYOUT_PREFIX}${msg.project}`);
+          }
+        } catch {
+          // Ignore parse errors.
+        }
+      }
+      scheduleRefresh();
+    });
   }
   es.addEventListener('MissionStateChanged', refreshMissions);
 }
@@ -4527,7 +4594,10 @@ function init() {
 
   document.getElementById('back-to-world-btn').addEventListener('click', () => switchView('world'));
 
-  document.getElementById('open-garrison-btn').addEventListener('click', () => openMissionDialog());
+  document.getElementById('open-garrison-btn').addEventListener('click', () => {
+    const active = getActiveVillageProject();
+    openMissionDialog(active, { allowGlobal: !active });
+  });
 
   document.getElementById('toggle-build-btn').addEventListener('click', () => {
     state.buildMode = !state.buildMode;

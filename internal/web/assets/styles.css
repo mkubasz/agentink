@@ -2595,6 +2595,11 @@ details.agent-context:not([open])::details-content {
   gap: 8px;
 }
 
+.btn.is-disabled-hint {
+  opacity: 0.62;
+  cursor: pointer;
+}
+
 /* ---------- INK-4: Grouped Workflow Bands, Live Mission Avatars & Clarify Rounds ---------- */
 .kanban-board.is-grouped-bands {
   display: flex;

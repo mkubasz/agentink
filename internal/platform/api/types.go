@@ -347,6 +347,38 @@ type WorkflowsResponse struct {
 	Workflows []ProjectWorkflow `json:"workflows"`
 }
 
+// VillageBuilding is one placed building tile on a project's 8x8 village grid.
+type VillageBuilding struct {
+	ID          string   `json:"id"`
+	Type        string   `json:"type"`
+	Label       string   `json:"label"`
+	GX          int      `json:"gx"`
+	GY          int      `json:"gy"`
+	FilterArea  string   `json:"filterArea,omitempty"`
+	StageRole   string   `json:"stageRole,omitempty"`
+	BoundStages []string `json:"boundStages,omitempty"`
+}
+
+// VillageLayout is a project's declarative village map (.agentink/village.json
+// or the built-in default layout).
+type VillageLayout struct {
+	Buildings []VillageBuilding `json:"buildings"`
+	Roads     []string          `json:"roads"`
+}
+
+// ProjectVillage pairs a registered project with its active village layout.
+type ProjectVillage struct {
+	Project string        `json:"project"`
+	Layout  VillageLayout `json:"layout"`
+	Source  string        `json:"source"`
+	Error   string        `json:"error,omitempty"`
+}
+
+// VillagesResponse is GET /v1/villages.
+type VillagesResponse struct {
+	Villages []ProjectVillage `json:"villages"`
+}
+
 // ProfileSummary describes one operator-allowlisted agent CLI profile exposed to UI/CLI.
 type ProfileSummary struct {
 	ID             string   `json:"id"`

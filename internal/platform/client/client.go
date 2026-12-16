@@ -343,6 +343,39 @@ func (c *Client) Workflows(ctx context.Context, project string) (api.WorkflowsRe
 	return out, c.call(ctx, http.MethodGet, p, nil, &out)
 }
 
+// Villages returns active village layouts for all registered projects (or one when project != "").
+func (c *Client) Villages(ctx context.Context, project string) (api.VillagesResponse, error) {
+	p := "/v1/villages"
+	if project != "" {
+		p += "?project=" + url.QueryEscape(project)
+	}
+
+	var out api.VillagesResponse
+
+	return out, c.call(ctx, http.MethodGet, p, nil, &out)
+}
+
+// Village returns the active village layout for project.
+func (c *Client) Village(ctx context.Context, project string) (api.ProjectVillage, error) {
+	var out api.ProjectVillage
+
+	return out, c.call(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(project)+"/village", nil, &out)
+}
+
+// SaveVillage validates and persists a project's village layout (.agentink/village.json).
+func (c *Client) SaveVillage(ctx context.Context, project string, layout api.VillageLayout) (api.ProjectVillage, error) {
+	var out api.ProjectVillage
+
+	return out, c.call(ctx, http.MethodPut, "/v1/projects/"+url.PathEscape(project)+"/village", layout, &out)
+}
+
+// ResetVillage deletes .agentink/village.json and reverts the project to its default village layout.
+func (c *Client) ResetVillage(ctx context.Context, project string) (api.ProjectVillage, error) {
+	var out api.ProjectVillage
+
+	return out, c.call(ctx, http.MethodDelete, "/v1/projects/"+url.PathEscape(project)+"/village", nil, &out)
+}
+
 // PreviewMission resolves skill/doc preamble and CLI command preview for project.
 func (c *Client) PreviewMission(ctx context.Context, project string, req api.MissionPreviewRequest) (api.MissionPreviewResponse, error) {
 	var out api.MissionPreviewResponse

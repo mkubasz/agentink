@@ -46,6 +46,7 @@ import (
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	"github.com/mkubasz/agentink/internal/projects/listprojects"
 	"github.com/mkubasz/agentink/internal/projects/registerproject"
+	"github.com/mkubasz/agentink/internal/projects/village"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
@@ -67,6 +68,7 @@ type App struct {
 	duck           *duckindex.Index
 	bus            *bus.Bus
 	registry       *projdomain.Registry
+	village        *village.Handler
 	inbox          *inboxdomain.Inbox
 	questions      *inboxdomain.Questions
 	confirm        *confirmanswer.Handler
@@ -168,6 +170,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	}
 	a.bus = bus.New(store, logger)
 	a.logger = logger
+	a.village = village.NewHandler(a.registry, a.bus, nil)
 	a.health = newHealthHandler(cfg.DataDir, duck, logger)
 	a.confirm = confirmanswer.New(a.bus, a.questions, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
@@ -453,6 +456,8 @@ func (a *App) routes() {
 	a.mux.Handle("POST /v1/missions/{id}/focus", http.HandlerFunc(a.dispatch.HandleFocus))
 	a.mux.Handle("POST /v1/missions/{id}/input", http.HandlerFunc(a.dispatch.HandleSendInput))
 	a.mux.Handle("POST /v1/missions/{id}/stop", http.HandlerFunc(a.dispatch.HandleStop))
+	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
+	a.mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleDelete))
 	a.registerScoutWriteRoutes(a.mux, false)
 
 	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
@@ -465,6 +470,8 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/missions/{id}/focus", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleFocus)))
 	a.webMux.Handle("POST /v1/missions/{id}/input", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleSendInput)))
 	a.webMux.Handle("POST /v1/missions/{id}/stop", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleStop)))
+	a.webMux.Handle("PUT /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandlePut)))
+	a.webMux.Handle("DELETE /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleDelete)))
 	a.registerScoutWriteRoutes(a.webMux, true)
 	a.activityRoutes()
 	a.webMux.Handle("/", web.New(pagesfonts.FS))
@@ -516,6 +523,8 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/status", http.HandlerFunc(a.status))
 	mux.Handle("GET /v1/projects", listprojects.New(a.registry))
 	mux.Handle("POST /v1/projects", registerproject.New(a.bus, a.registry, nil))
+	mux.Handle("GET /v1/villages", http.HandlerFunc(a.village.HandleList))
+	mux.Handle("GET /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleGet))
 	mux.Handle("POST /v1/questions", askquestion.New(a.bus, a.registry, nil))
 	mux.Handle("GET /v1/inbox", inboxHandler)
 	mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions, getquestion.WithPlanLookup(a.specstore.PlanIDForSpec)))

@@ -43,13 +43,16 @@ func (c *cli) projectAdd(args []string) error {
 	fs.Var(&tags, "tag", "project tag (repeatable)")
 
 	positional, err := parseInterspersed(fs, args)
-	if err != nil || len(positional) != 1 {
-		return usageError{"project add takes one argument: the repository path"}
+	if err != nil || len(positional) > 1 {
+		return usageError{"project add takes at most one positional argument: [path] (default: current directory)"}
 	}
 
-	path := positional[0]
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(c.cwd, path)
+	path := c.cwd
+	if len(positional) == 1 {
+		path = positional[0]
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(c.cwd, path)
+		}
 	}
 
 	path = filepath.Clean(path)

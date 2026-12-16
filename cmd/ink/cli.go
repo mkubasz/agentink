@@ -63,8 +63,15 @@ Commands:
   scout stop <id>                         stop a running Scout expedition
   scout equipment                         list configured search/browser tools
   status                                  is inkd up, how many projects and questions
-  project add <path> [--slug S] [--name N] [--specs-dir D] [--orchestrator O] [--type T] [--tag TAG]
+  project add [path] [--slug S] [--name N] [--specs-dir D] [--orchestrator O] [--type T] [--tag TAG]
   project list
+  village show [--project P]
+  village set <file|-> [--project P]
+  village add-building --type T --x X --y Y [--id ID] [--label L] [--area A] [--stage S…] [--project P]
+  village move-building <id> --x X --y Y [--project P]
+  village remove-building <id> [--project P]
+  village road <add|remove> <x,y> [<x,y>…] [--project P]
+  village reset [--project P]
   device add <name> --project SLUG [--project SLUG…] [--profile supernote-manta|boox-tab-x-c|…]
   device revoke <name>
   device list
@@ -141,6 +148,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		keyScout:   c.scout,
 		keyStatus:  c.status,
 		keyProject: c.project,
+		"village":  c.village,
 		"device":   c.device,
 	}
 
