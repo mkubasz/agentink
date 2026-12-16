@@ -290,15 +290,16 @@ smoke-mission-activity agent="fake": build
     fi
     LAUNCH=$(ink mission launch --project agentink --profile {{agent}} --idempotency-key "activity-smoke-$(date +%s)" "Run the shell command: echo AGENTINK_ACTIVITY_OK. Then reply with its output and nothing else." --json)
     MID=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
+    echo "smoke-mission-activity {{agent}}: mission $MID launched, waiting for turn_end (up to 180 s)"
     for _ in $(seq 1 90); do
-      ink mission show "$MID" --json 2>/dev/null | grep -q '"kind":"turn_end"' && break
+      ink mission show "$MID" --json 2>/dev/null | grep -Eq '"kind": *"turn_end"' && break
       sleep 2
     done
     STATE=$(ink mission show "$MID" --json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("state",""))')
     ink mission stop "$MID" --json >/dev/null 2>&1 || true
     K="session_start prompt tool_start tool_end turn_end"
     if [ "{{agent}}" = claude ]; then
-      for _ in $(seq 1 15); do ink mission show "$MID" --json | grep -q '"kind":"session_end"' && break; sleep 1; done
+      for _ in $(seq 1 15); do ink mission show "$MID" --json | grep -Eq '"kind": *"session_end"' && break; sleep 1; done
       K="$K session_end"
     fi
     {

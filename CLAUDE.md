@@ -66,4 +66,11 @@
 - **The owner decides in clarify only**: questions go under `## Clarify` of
   the open spec, one round, the recommended answer first; never through a
   blocking dialog; write `## Clarify` questions and options in Polish unless the
-  owner starts in English.
+  owner starts in English. Send them to the Inbox with `ink ask`, one
+  `--round-id` a round; if inkd is down, ask the owner to start it (INK-8:
+  "wyslij do inkboxu"). `spec.anchor` takes only `Q<n>`
+  (`contracts/question.schema.json`), so RQ/AQ/DQ questions go without `spec`.
+- **inkd version before qa:** compare `ink status --json`'s `version` with
+  `git rev-parse --short HEAD`; if inkd is older, ask the owner to restart it.
+  An older inkd answers new `ink` routes with exit 3 and writes logs with old
+  code (INK-8's log ran an hour off from 02:04 to 10:40).

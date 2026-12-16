@@ -26,7 +26,7 @@ project hook's prefix.
    `^[A-Z]{2,5}-[0-9]+$`, that is the ID and the rest is the title. Otherwise allocate:
 
    ```bash
-   PREFIX=$(sed -n 's/^- \*\*ID prefix:\*\* *//p' "$SPEC_ROOT/README.md" | head -1)
+   PREFIX=$(sed -n 's/^- \*\*ID prefix:\*\* *//p' "$SPEC_ROOT/README.md" | head -1 | tr -d '`')
    PREFIX=${PREFIX:-$(printf '%s' "$REPO_NAME" | tr -cd '[:alnum:]' | cut -c1-2 | tr '[:lower:]' '[:upper:]')}
    N=$( { find "$SPEC_ROOT" -maxdepth 2 -name "$PREFIX-[0-9]*"; obs folders | grep "^Tickets/$PREFIX-[0-9]"; } \
          | sed -E "s#.*/$PREFIX-([0-9]+).*#\1#" | sort -n | tail -1)   # the vault sees every branch; the checkout sees one

@@ -80,7 +80,8 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
   `.data/qa/<spec>/` (gitignored), never only in `/tmp`.
 - **Commit:** Conventional Commits (`feat(inbox): …`, `docs(adr): …`,
   `test(platform): …`), one slice per commit series. No hooks are installed
-  yet; `git log` is the audit log.
+  yet; `git log` is the audit log. The close fast-forwards local `main` to the
+  spec branch at once (owner, INK-8); a push waits for the owner.
 - **CI:** none yet; a GitHub Actions workflow running `just test lint
   provenance` is a Phase 1 deliverable once the repository exists. No branch
   deploys.
@@ -105,3 +106,6 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
 - Verify external CLI flags locally (`<cli> --help`) before proposing commands
   in `## Clarify` options or spec plans; never offer unverified flags for tools
   absent from the environment.
+- When a plan rests on how an agent CLI behaves at run time (a hook firing, a
+  settings key accepted), the researcher settles it with a minimal live probe
+  before the architect, run by the owner if it spends quota (INK-8 RQ2 B).
