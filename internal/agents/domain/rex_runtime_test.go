@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -370,5 +372,51 @@ func TestRexRuntime_SendInputPasteAndEnter(t *testing.T) {
 	})
 	if err := missingRT.SendInput(context.Background(), handle, "ping"); !errors.Is(err, domain.ErrMissionNotActive) {
 		t.Fatalf("closed block err = %v, want ErrMissionNotActive", err)
+	}
+}
+
+func TestRexRuntime_LaunchResolvesBinaryAndPATH(t *testing.T) {
+	binDir := t.TempDir()
+	fakeBin := filepath.Join(binDir, "my-test-agent")
+	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	stub := &stubRexState{t: t}
+	rt := domain.NewRexRuntime(domain.RexRuntimeOptions{Runner: stub.run})
+	repo := t.TempDir()
+
+	if _, err := rt.Launch(context.Background(), domain.LaunchRequest{
+		MissionID: "M-PATH", Project: "demo", Cwd: repo, IdempotencyKey: "k-path",
+		Command: []string{"my-test-agent", "--model", "opus"}, Title: "Path Test",
+	}); err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+
+	var createCall rexCall
+	for _, c := range stub.calls {
+		if extractRexMethod(c.args) == "session.create" {
+			createCall = c
+			break
+		}
+	}
+
+	iws, _ := createCall.stdin["initial_windows"].([]any)
+	iw, _ := iws[0].(map[string]any)
+	layout, _ := iw["layout"].(map[string]any)
+	block, _ := layout["block"].(map[string]any)
+	opts, _ := block["options"].(map[string]any)
+	cmd, _ := opts["command"].([]any)
+	env, _ := opts["env"].(map[string]any)
+
+	if len(cmd) == 0 || cmd[0] != fakeBin {
+		t.Fatalf("resolved command[0] = %v, want %q", cmd, fakeBin)
+	}
+
+	pathVal, _ := env["PATH"].(string)
+	if !strings.Contains(pathVal, binDir) || !strings.Contains(pathVal, "/opt/homebrew/bin") {
+		t.Fatalf("env.PATH = %q, want %q and /opt/homebrew/bin", pathVal, binDir)
 	}
 }

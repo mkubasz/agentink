@@ -290,7 +290,11 @@ func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res 
 		} else {
 			reason := res.Reason
 			if reason == "" {
-				reason = fmt.Sprintf("exited with status %d", code)
+				if code == 127 {
+					reason = "exited with status 127 (command not found — verify the agent CLI binary is installed and on PATH)"
+				} else {
+					reason = fmt.Sprintf("exited with status %d", code)
+				}
 			}
 
 			w.emitFailed(ctx, m, &code, reason)

@@ -183,7 +183,8 @@ func (r *RexRuntime) Launch(ctx context.Context, req LaunchRequest) (LaunchHandl
 		title = title[:128]
 	}
 
-	layout := buildShellLayout(title, req.Cwd, req.Command, req.Env)
+	cmd, env := resolveLaunchCommandAndEnv(req.Command, req.Env)
+	layout := buildShellLayout(title, req.Cwd, cmd, env)
 
 	var windowID, blockID string
 
@@ -595,6 +596,100 @@ func buildShellLayout(label, cwd string, command []string, env map[string]string
 			"options": opts,
 		},
 	}
+}
+
+// resolveLaunchCommandAndEnv resolves a bare agent binary name (e.g. "agy" or
+// "claude") to an absolute path and ensures PATH includes standard user/Homebrew
+// locations so GUI-launched Rex Server.app does not fail with exit status 127.
+func resolveLaunchCommandAndEnv(command []string, env map[string]string) ([]string, map[string]string) {
+	cmd := append([]string(nil), command...)
+	if len(cmd) > 0 && !strings.ContainsRune(cmd[0], os.PathSeparator) {
+		if resolved := resolveAgentBinary(cmd[0]); resolved != "" {
+			cmd[0] = resolved
+		}
+	}
+
+	outEnv := make(map[string]string, len(env)+1)
+	for k, v := range env {
+		outEnv[k] = v
+	}
+
+	if strings.TrimSpace(outEnv["PATH"]) == "" {
+		var extraDir string
+		if len(cmd) > 0 && filepath.IsAbs(cmd[0]) {
+			extraDir = filepath.Dir(cmd[0])
+		}
+
+		if p := buildLaunchPATH(extraDir); p != "" {
+			outEnv["PATH"] = p
+		}
+	}
+
+	return cmd, outEnv
+}
+
+func resolveAgentBinary(name string) string {
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+
+	var candidates []string
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append(candidates,
+			filepath.Join(home, ".local", "bin", name),
+			filepath.Join(home, ".claude", "local", name),
+		)
+	}
+
+	candidates = append(candidates,
+		filepath.Join("/opt/homebrew/bin", name),
+		filepath.Join("/usr/local/bin", name),
+	)
+
+	for _, c := range candidates {
+		if st, err := os.Stat(c); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return c
+		}
+	}
+
+	return ""
+}
+
+func buildLaunchPATH(extraDir string) string {
+	seen := map[string]struct{}{}
+	parts := make([]string, 0, 12)
+	add := func(dir string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			return
+		}
+
+		if _, ok := seen[dir]; ok {
+			return
+		}
+
+		seen[dir] = struct{}{}
+		parts = append(parts, dir)
+	}
+
+	add(extraDir)
+	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
+		add(p)
+	}
+
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		add(filepath.Join(home, ".local", "bin"))
+		add(filepath.Join(home, ".claude", "local"))
+	}
+
+	add("/opt/homebrew/bin")
+	add("/usr/local/bin")
+	add("/usr/bin")
+	add("/bin")
+	add("/usr/sbin")
+	add("/sbin")
+
+	return strings.Join(parts, string(os.PathListSeparator))
 }
 
 func verifyLaunchDir(cwd string) error {
