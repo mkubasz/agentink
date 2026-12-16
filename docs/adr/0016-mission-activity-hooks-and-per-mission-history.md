@@ -1,6 +1,6 @@
 # 0016 — Mission activity from agent hooks, kept per mission beside the event log
 
-- **Status:** proposed
+- **Status:** accepted 2026-12-16 — on INK-8's green gate (27/27 rows at `769bd05`, the live `claude` and `agy` rows run by the owner)
 - **Date:** 2026-12-16
 - **Spec:** docs/specs/INK-8-real-time-mission-activity-tracking-and-history.md · **Decision point:** DP1–DP6 (AQ1–AQ6)
 
@@ -90,6 +90,38 @@ that outlives the agent's own transcript (INK-8 Q1 B, Q2 B, Q3 A, Q5 A, Q6 A).
    timeout falls back to today's local write; a hub refusal fails the `bump`. inkd rescans registered `docs/specs/` every
    2 s.
 
+## Surfaces
+
+The lasting part of INK-8's working contract; the tests named in the spec's
+gate table check each line.
+
+- **`ink hook <claude|agy>`:** payload on stdin; env `AGENTINK_MISSION_ID`,
+  `AGENTINK_PROJECT`, `AGENTINK_SOCKET`, `AGENTINK_BIN`, `AGENTINK_REDACT_ENV`;
+  always `{}` on stdout and exit 0 within 1 s (own deadline 800 ms); no mission
+  id → nothing sent; a payload over 5 MB or unparseable → dropped.
+- **Record** (one JSON line of `<data>/activity/<id>/activity.jsonl`): `seq`
+  (inkd, from 1), `at` (adapter, RFC 3339 ms UTC), `mission_id`, `project`,
+  `agent`, `kind` (`session_start`, `prompt`, `tool_start`, `tool_end`,
+  `tool_failed`, `notification`, `permission_request`, `turn_end`,
+  `session_end`; `hub_stopped`/`hub_started` from inkd only), `tool`,
+  `tool_call_id`, `input`/`output`/`text` as `{text, clipped, original_bytes}`
+  when cut, `idle`.
+- **Routes:** `POST /v1/missions/{id}/activity` (socket only; 202, 400 on a bad
+  id or a body over 1 MiB); `GET …/activity?after=&limit=≤500` →
+  `{records, state, since, next_after}` (a known mission without a file → 200
+  and no records; neither → 404); `GET …/activity/stream` (SSE, own broker);
+  `DELETE …/activity` (204). Reads go through the socket or `LocalLaunchGuard`
+  on TCP. `GET /v1/missions` adds `activity_state`, `activity_since`, `inbox_at`.
+- **State:** `session_start`, `prompt`, `tool_*` → `working`; a permission
+  request → `awaiting_permission`; `turn_end` → `awaiting_prompt`;
+  `session_end` → `ended`; a record older than `since` changes nothing; an
+  expedition's terminal status overrides to `ended`.
+- **Spec flow:** `ink --timeout D`; `ink spec move|level|new … --origin flow`;
+  `flow.sh` exit 2/3/timeout → local write, exit 1 → `bump` fails. An inkd older
+  than `ink` answers a route it lacks with a plain 404/405, which `ink` reports
+  as exit 3 ("restart inkd"), so the flow writes locally (seen at INK-8's own
+  close).
+
 ## Alternatives
 
 - **Everything in the project event log** (AQ1 B): no exception to ADR 0001,
@@ -118,3 +150,7 @@ that outlives the agent's own transcript (INK-8 Q1 B, Q2 B, Q3 A, Q5 A, Q6 A).
 - Verify: masking per secret class; hook exit 0 within 1 s in every failure;
   no activity in `events.jsonl`, slog or the main SSE; the paid live rows for
   `claude` and `agy` (`just smoke-mission-activity`).
+- Found at the gate: the live smoke's wait for `turn_end` greps compact JSON
+  and never matches the indented `ink mission show --json`, so every live run
+  waits its full 180 s (result still right); on macOS `just e2e` needs a
+  physical `TMPDIR` (`/private/tmp/…`).

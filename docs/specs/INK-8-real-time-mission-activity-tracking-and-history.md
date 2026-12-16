@@ -2,7 +2,7 @@
 id: INK-8
 title: Real-time mission activity tracking and history
 step: done
-status: doing
+status: done
 mode: session
 level: medium
 branch: feat/inbox-withdraw-and-garrison-profiles
@@ -10,39 +10,23 @@ repo: agentink
 vault: Tickets/INK-8-real-time-mission-activity-tracking-and-history
 created: 2026-12-15
 updated: 2026-12-16
-tags: [spec/INK-8, step/done, branch/feat-inbox-withdraw-and-garrison-profiles, status/doing]
+tags: [spec/INK-8, step/done, branch/feat-inbox-withdraw-and-garrison-profiles, status/done]
 ---
 <!-- spec-card -->
 
 # INK-8 — Real-time mission activity tracking and history
 
 ## Summary
-Hub-launched agent missions and scouts get a live, persistent activity timeline (full masked tool I/O ≤ 256 KB, "waiting on you" state with an Inbox entry), and spec-flow keeps the hub in sync through `ink` plus `docs/specs/` polling. Owner answers 2026-12-15: 1B 2B 3A 4C 5A 6A.
+The owner launched agents from the hub and could not see what they were doing or had done: the hub knew only "alive / exited" from Rex every 3 s, and spec-flow wrote specs and Obsidian past the hub, on two clocks.
+Hub-launched `claude`/`agy` missions and Scout expeditions now get a live, persistent activity timeline: masked tool input/output up to 256 KB, a working / waiting-for-permission / waiting-for-prompt / ended state with a "czeka" Inbox row, and "Usuń historię". The panel, the expedition panel and `ink mission show` all show it.
+Spec-flow reports moves, levels and new specs through `ink … --origin flow`, inkd rescans `docs/specs/` every 2 s, and the hub writes local time. Out of scope: Allow/Deny from the hub, steering a running mission, terminal sessions, cost and tokens, and `APIRuntime` (INK-7).
 
-## Plan
-**Delivers:** none (no plan item; owner brief 2026-12-15) · **Built by:** one implementer, tasks in order (AQ7 A) · **Extra file:** contract — [INK-8-…contract.md](INK-8-real-time-mission-activity-tracking-and-history.contract.md) · **ADR:** [0016](../adr/0016-mission-activity-hooks-and-per-mission-history.md) proposed
-**Mechanism:** `ink hook` sends each record once (≤ 800 ms) and never retries; inkd down → the record is lost and `hub_stopped`/`hub_started` markers show the gap (AQ4 A). State that outlives a request: `<data>/activity/<id>/activity.jsonl` (until "Usuń historię") and `MissionStateChanged` in the project log, from which the projection and `inbox_at` rebuild on replay; `watchmissions` stays the only source of the mission lifecycle. `flow.sh` falls back to its local write on exit 2/3/timeout; a hub refusal fails the `bump`.
-**Precondition:** the scout work (ADR 0014/0015, `internal/scout/`, its hunks in `app.go`, `app.js`, `index.html`, `cli.go`, `web_test.go`) is committed by its own session; INK-8 branches from that commit. Without it: start from `main` without 6b, G5b, G6b, G8 and tell the owner.
-
-- [x] 1. **Przebieg Claude end-to-end** (R1–R5, R7, R18, DP2 A) — `create` `cmd/ink/hook.go`, `cmd/ink/hook_test.go`, `cmd/ink/testdata/hooks/claude/*.json` (payloady z 5a po zamaskowaniu), `internal/agents/domain/observed_runtime.go`, `internal/agents/domain/observed_runtime_test.go`, `internal/agents/domain/activity.go`, `internal/agents/recordactivity/{command.go,handler.go,events.go,handler_test.go}`, `internal/platform/activitylog/{store.go,store_test.go}`, `internal/app/hooks.go`; `modify` `cmd/ink/cli.go`, `cmd/ink/mission.go`, `internal/app/app.go`, `internal/platform/api/types.go`, `internal/platform/client/client.go` — proved by `go test ./cmd/ink/ -run '^TestHookClaudeProbeFixturesBuildTimeline$' -count=1`.
-- [x] 2. **Gwarancje adaptera** (R5, R6, R7, R9; Must not 2, D0a) — `modify` `cmd/ink/hook.go`, `cmd/ink/hook_test.go`, `internal/app/hooks.go`; `create` `internal/platform/textclip/{clip.go,clip_test.go}` — proved by `go test ./cmd/ink/ -run '^TestHookAlwaysExitsZeroWithinOneSecond$' -count=1`.
-- [x] 3. **Maskowanie** (R8; Must not 4) — `create` `internal/platform/redact/{redact.go,redact_test.go}`; `modify` `cmd/ink/hook.go`, `internal/agents/recordactivity/handler.go`, `internal/agents/domain/observed_runtime.go`, `docs/architecture/security.md` — proved by `go test ./internal/platform/redact/ -run '^TestRedactEachSecretClass$' -count=1`.
-- [x] 4. **Stan misji** (R10; D3) — `create` `internal/agents/domain/activity_decider.go`, `…_test.go`; `modify` `internal/agents/domain/missions.go`, `internal/agents/domain/observed_runtime.go` (jedna czysta funkcja doklejania flag dla `mission preview` i `Launch`, także bez `--` przy pustym prompcie, `profiles.go:317-329`, C14), `internal/platform/api/types.go`, `internal/platform/duckindex/duckindex.go`, `contracts/event.schema.json`, `contracts/examples/event/` (nowe pliki), `internal/agents/recordactivity/handler.go` — proved by `go test ./internal/agents/domain/ -run '^TestActivityStateDecider' -count=1`.
-- [x] 5. **Wioska, lista, Inbox „czeka"** (R11, DP5; Q3 A, Must not 7) — `modify` `internal/agents/domain/missions.go` (`inbox_at`), `internal/platform/api/types.go`, `internal/web/assets/app.js`, `internal/web/assets/styles.css`, `internal/web/web_test.go` — proved by `go test ./internal/agents/domain/ -run '^TestMissionInboxAt' -count=1`.
-- [x] 6. **Oś czasu w panelu + SSE osi + „Usuń historię"** (R12, R18; D4, Must not 6) — `create` `internal/web/assets/mission-timeline.js`, `internal/agents/deleteactivity/{command.go,handler.go,events.go,handler_test.go}`; `modify` `internal/web/assets/index.html`, `internal/web/assets/app.js`, `internal/app/app.go`, `internal/agents/recordactivity/handler.go` — proved by `go test ./internal/agents/deleteactivity/ -run '^TestDeleteRemovesFileAndLogsMilestone$' -count=1` (i G11b: odczyt za `LocalLaunchGuard`).
-- [x] 6b. **Oś czasu w panelu wyprawy** (DP6 B; D0b) — warunek: scout zacommitowany; `modify` `internal/web/assets/scout.js`, `internal/web/assets/mission-timeline.js`, `internal/web/web_test.go` — proved by `go test ./internal/web/ -run '^TestScoutPanelLoadsMissionTimeline$' -count=1`.
-- [x] 7. **inkd leży — przerwa** (AQ4 A) — `modify` `internal/agents/recordactivity/handler.go`, `internal/agents/domain/activity.go` (znaczniki `hub_stopped`/`hub_started`, R18), `internal/app/app.go` (`Close` i start), `internal/web/assets/mission-timeline.js` — proved by `go test ./internal/agents/recordactivity/ -run '^TestTimelineShowsHubDownGap$' -count=1`.
-- [x] 8. **agy** (DP3; D2) — `modify` `internal/agents/domain/observed_runtime.go`, `internal/app/hooks.go`, `cmd/ink/hook.go`; `create` `cmd/ink/testdata/hooks/agy/*.json` — proved by `go test ./cmd/ink/ -run '^TestHookAgyProbeFixturesBuildTimeline$' -count=1`.
-- [x] 9. **Spec-flow przez `ink`** (R13, R16, DP1; D6, Must not 3) — `create` `internal/specflow/registerspec/…`, `internal/specflow/setlevel/…`; `modify` `cmd/ink/spec.go`, `cmd/ink/cli.go`, `internal/specflow/movespec/handler.go`, `internal/specflow/domain/columns.go`, `internal/specflow/obsidianbackup/worker.go`, `internal/platform/api/types.go`, `internal/platform/client/client.go`, `internal/app/app.go`, `.agents/skills/spec-flow/scripts/flow.sh`, `.agents/skills/spec-flow/scripts/flow.test.sh`, `.agents/skills/spec-flow/commands/spec-new.md`, `.agents/skills/ink/SKILL.md` — proved by `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh .agents/skills/spec-flow/scripts/flow.test.sh`.
-- [x] 10. **Polling `docs/specs/`** (R14; D5) — `create` `internal/specflow/watchspecs/{worker.go,worker_test.go}`; `modify` `internal/app/app.go`, `cmd/inkd/main.go`, `internal/web/assets/app.js` — proved by `go test ./internal/specflow/watchspecs/ -run '^TestNewSpecListedWithinFiveSeconds$' -count=1`.
-- [x] 11. **Jeden zegar** (R15; D7) — `modify` `internal/specflow/movespec/handler.go`, `internal/specflow/logspec/handler.go`, `internal/specflow/obsidianbackup/worker.go` — proved by `go test ./internal/specflow/... -run 'LocalClock' -count=1`.
-- [x] 12. **ADR i dokumenty** — `create` `docs/adr/0016-mission-activity-hooks-and-per-mission-history.md`; `modify` `docs/adr/README.md`, `docs/architecture/security.md`, `docs/architecture/agent-runtime-and-durable-workflows.md`, `.agents/skills/ink/SKILL.md` — proved by `just gate`.
-- [x] 13. **Przepisy bramki** — `modify` `justfile` (`flow-ink-e2e`: tymczasowy inkd + kopia repo, jak `smoke-rex-agy` :207; `smoke-mission-activity <fake|claude|agy>`; `fake` = darmowa próba: fałszywy agent odtwarza payloady z testdata przez prawdziwe `ink hook`) — proved by `just smoke-mission-activity fake`.
-
-**Verification (qa, 2026-12-16, @769bd05):** `just gate` rc=0, `just race` rc=0, `just e2e` 3/3 PASS; wyjścia w `.data/qa/INK-8/`.
+## Shipped
+- `769bd05` feat(agents): real-time mission activity tracking and history (INK-8)
+- Local only: the branch `feat/inbox-withdraw-and-garrison-profiles` is not pushed and nothing deploys.
+- CI: none yet (hook). Gate run locally at `769bd05` by qa on 2026-12-16; the live rows G2/G3 were run by the owner.
 
 | # | Behaviour | Where | Command | Result |
-|---|---|---|---|---|
 | G1 | D1: payload Claude przez `ink hook` → wiersz osi czasu i powiadomienie ≤ 2 s | local | `go test ./cmd/ink/ -run '^TestHookClaudeProbeFixturesBuildTimeline$' -count=1` | ✅ 2026-12-16 @769bd05: PASS TestHookClaudeProbeFixturesBuildTimeline |
 | G2 | D1/D3: misja `claude` z huba: start, prompt, narzędzie z wejściem i wynikiem, koniec tury z odpowiedzią, stan „czeka na prompt", koniec sesji | paid (owner) | `just smoke-mission-activity claude` (najpierw `just smoke-mission-activity fake`) | ✅ owner 10:45Z, misja 01M9Z73V…: state after the turn `awaiting_prompt`; `claude: 7 records, state ended: session_start prompt tool_start tool_end turn_end notification session_end` |
 | G3 | D2: misja `agy`: start, prompt, narzędzie z wejściem i wynikiem, koniec tury (wg DP3) | paid (owner) | `just smoke-mission-activity agy` | ✅ owner 10:46Z, misja 01M9Z76M…: `agy: 5 records, state awaiting_prompt: session_start prompt tool_start tool_end turn_end` |
@@ -70,6 +54,25 @@ Hub-launched agent missions and scouts get a live, persistent activity timeline 
 | G18 | D7: linie logu specu i `_index` z huba w czasie lokalnym | local | `go test ./internal/specflow/... -run 'LocalClock' -count=1` | ✅ 2 PASS: TestLogLineUsesLocalClock, TestMoveLineUsesLocalClock |
 | G19 | całość + schemat zdarzeń | local | `just contracts && just gate && just race && just e2e` | ✅ contracts 44 passed; gate rc=0 („provenance: clean”); race rc=0; e2e 3/3 PASS (z `TMPDIR=/private/tmp/…`; z `TMPDIR=/tmp/…` 2 FAIL także na `fa73390` — symlink `/tmp`, nie INK-8) |
 | G20 | start misji przez Rex po zmianie komendy (darmowa próba) | live Rex | `just smoke-rex-rehearsal` | ✅ rc=0: misja probe `finished`, `exit_code: 0`, blok zamknięty |
+
+## Decisions
+- D1 (Q1) Whose sessions are tracked → B, only those the hub launches · [ADR 0016](../adr/0016-mission-activity-hooks-and-per-mission-history.md)
+- D2 (Q2, Q5) How much tool content → full input and output, masked, 256 KB per field, larger fields cut head+tail · ADR 0016 §1
+- D3 (Q3, AQ5) State and Inbox → a state plus a "czeka" Inbox row: a prompt wait after 60 s, a permission wait at once · ADR 0016 §4–5
+- D4 (Q4, AQ2) Spec-flow and the hub → skills go through `ink` and the hub rescans `docs/specs/`; `flow.sh` still writes the board, and the copier skips `origin: flow` · ADR 0016 §7
+- D5 (Q6, AQ1) Where history lives → one file per mission until deleted by hand; only state changes go into `events.jsonl` · ADR 0016 §3
+- D6 (AQ3) agy hooks → the hub writes `<cwd>/.agents/hooks.json`, excluded from git · ADR 0016 §2
+- D7 (AQ4) inkd down → the record is lost and the timeline shows a gap; no spool (ADR 0005 stands) · ADR 0016 §6
+- D8 (AQ6) Scout → the timeline is in the expedition panel as well, in this spec
+- D9 (DQ2–DQ4) Redaction rules and the older-inkd fallback → ADR 0016 §1 and *Surfaces*
+
+## Open
+- Live smoke `turn_end` wait: it greps compact JSON and always waits 180 s → `docs/plans/dogfooding-hub.md` (INK-8 entry)
+- `just e2e` with `TMPDIR=/tmp/…` on macOS: 2 FAIL (symlink, predates INK-8) → hook *Verification* already says to use `/private/tmp`
+- Scout status does not refresh after a stop through the API until Refresh; timeline state labels are English beside a Polish header; Post House shows "clear" beside a waiting row → plan INK-8 entry
+- Developer follow-ups: activitylog offset index / cached fold, foreign agy hooks-file warning, MarkHub orphans, delete nudge to other tabs, badge limit=50, redaction over-masking cases → plan INK-8 entry
+
+Working notes: `git show 14bd314:docs/specs/INK-8-real-time-mission-activity-tracking-and-history.md` · vault `Tickets/INK-8-real-time-mission-activity-tracking-and-history/`
 
 ## Log
 - 2026-12-15 23:06 — spec opened on `feat/inbox-withdraw-and-garrison-profiles`
@@ -106,3 +109,4 @@ Hub-launched agent missions and scouts get a live, persistent activity timeline 
 - 2026-12-16 10:40 — G2,G3 waiting on the user: just smoke-mission-activity claude / agy
 - 2026-12-16 11:41 — level medium — owner: ustaw teraz na medium level bo za duzo jest
 - 2026-12-16 11:47 — qa done: gate green
+- 2026-12-16 11:48 — closed
