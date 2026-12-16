@@ -295,3 +295,56 @@ func checkMaskedField(t *testing.T, name string, f *api.ClippedText, secret stri
 		t.Errorf("%s: inkd's pass on a cut text should mask more, never less: %q", name, textclip.Head(again, 200))
 	}
 }
+
+func TestNormalizeAgyStopExtractsLastAssistantReply(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	transcript := filepath.Join(dir, "transcript_full.jsonl")
+	lines := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"first question"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","content":"old reply"}`,
+		`{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"second question"}`,
+		`{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","thinking":"hmm","tool_calls":[{"name":"read_file"}]}`,
+		`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","content":"Chcesz opcję A czy B?"}`,
+	}, "\n") + "\n"
+
+	if err := os.WriteFile(transcript, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	payload, err := json.Marshal(map[string]any{
+		"hookEventName":  "Stop",
+		"fullyIdle":      true,
+		"transcriptPath": transcript,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec, ok := normalizeHook(agentAgy, payload)
+	if !ok || rec.Kind != api.ActivityTurnEnd || rec.Text == nil || rec.Text.Text != "Chcesz opcję A czy B?" {
+		t.Fatalf("Stop record = (%+v, %v), want last assistant reply", rec, ok)
+	}
+
+	// When the latest turn had only a USER_INPUT with no assistant reply yet,
+	// Stop must not leak the older turn's reply.
+	onlyUser := filepath.Join(dir, "only_user.jsonl")
+	if err := os.WriteFile(onlyUser, []byte(
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","content":"old reply"}`+"\n"+
+			`{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"new question"}`+"\n",
+	), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	payload2, _ := json.Marshal(map[string]any{
+		"hookEventName":  "Stop",
+		"fullyIdle":      true,
+		"transcriptPath": onlyUser,
+	})
+
+	rec2, ok2 := normalizeHook(agentAgy, payload2)
+	if !ok2 || rec2.Kind != api.ActivityTurnEnd || rec2.Text != nil {
+		t.Fatalf("Stop without reply = (%+v, %v), want nil Text", rec2, ok2)
+	}
+}

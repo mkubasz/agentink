@@ -89,7 +89,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Delete) error {
 		ID:            eventlog.NewID(now),
 		Type:          domain.EventMissionActivityDeleted,
 		At:            now,
-		Project:       view.Project,
+		Project:       domain.StreamProject(view.Project),
 		Subject:       "mission/" + cmd.ID,
 		Rev:           1,
 		CorrelationID: cmd.ID,

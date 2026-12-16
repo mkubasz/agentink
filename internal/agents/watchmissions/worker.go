@@ -316,7 +316,7 @@ func (w *Worker) emitFinished(ctx context.Context, m api.MissionView, exitCode i
 		return
 	}
 
-	w.publish(ctx, m.Project, m.MissionID, domain.EventMissionFinished, domain.MissionFinishedData{
+	w.publish(ctx, domain.StreamProject(m.Project), m.MissionID, domain.EventMissionFinished, domain.MissionFinishedData{
 		MissionID: m.MissionID,
 		ExitCode:  exitCode,
 	})
@@ -327,7 +327,7 @@ func (w *Worker) emitFailed(ctx context.Context, m api.MissionView, exitCode *in
 		return
 	}
 
-	w.publish(ctx, m.Project, m.MissionID, domain.EventMissionFailed, domain.MissionFailedData{
+	w.publish(ctx, domain.StreamProject(m.Project), m.MissionID, domain.EventMissionFailed, domain.MissionFailedData{
 		MissionID: m.MissionID,
 		ExitCode:  exitCode,
 		Reason:    reason,

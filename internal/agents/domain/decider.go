@@ -13,6 +13,7 @@ type LaunchDecisionInput struct {
 	Duplicate    api.MissionView
 	MissionID    string
 	Project      string
+	Cwd          string
 	SpecID       string
 	Workflow     string
 	Stage        string
@@ -56,6 +57,7 @@ func DecideLaunch(in LaunchDecisionInput) (LaunchDecision, error) {
 		Queued: MissionQueuedData{
 			MissionID:      in.MissionID,
 			Project:        in.Project,
+			Cwd:            in.Cwd,
 			SpecID:         in.SpecID,
 			Workflow:       in.Workflow,
 			Stage:          in.Stage,

@@ -25,6 +25,10 @@ const (
 	wantStaticCache = "public, max-age=86400"
 )
 
+func forbiddenDOMSinks() []string {
+	return []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"}
+}
+
 func TestWebHandler_ServesPanelAssetsAndInjectedFonts(t *testing.T) {
 	t.Parallel()
 
@@ -200,6 +204,7 @@ func TestWebHandler_ServesEmbeddedArtworkAndBudget(t *testing.T) {
 		"/assets/img/world-map.jpg",
 		"/assets/img/pixel-island-empty.jpg",
 		"/assets/img/wood-planks.jpg",
+		"/assets/img/scout-terrain.jpg",
 	}
 	sprites := []string{
 		"/assets/sprites/posthouse.png",
@@ -211,6 +216,8 @@ func TestWebHandler_ServesEmbeddedArtworkAndBudget(t *testing.T) {
 		"/assets/sprites/gate.png",
 		"/assets/sprites/library.png",
 		"/assets/sprites/garrison.png",
+		"/assets/sprites/scout-character.png",
+		"/assets/sprites/scout-tent.png",
 	}
 
 	var totalBytes int
@@ -440,13 +447,7 @@ func TestWebHandler_AppJSSafetyInvariants(t *testing.T) {
 
 	js := rec.Body.String()
 
-	forbidden := []string{
-		"innerHTML",
-		"outerHTML",
-		"insertAdjacentHTML",
-		"document.write",
-		".cssText",
-	}
+	forbidden := append(forbiddenDOMSinks(), ".cssText")
 	for _, bad := range forbidden {
 		if strings.Contains(js, bad) {
 			t.Errorf("app.js contains forbidden DOM/CSP sink %q", bad)
@@ -630,7 +631,7 @@ func TestWebHandler_ScoutAndPixiJSInvariants(t *testing.T) {
 
 	for _, mod := range []string{"/assets/scout.js", "/assets/scout-map.js"} {
 		js := getBody(mod)
-		for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", ".cssText"} {
+		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
 			if strings.Contains(js, bad) {
 				t.Errorf("%s contains forbidden DOM/CSP sink %q", mod, bad)
 			}
@@ -769,7 +770,7 @@ func TestMissionTimelineWired(t *testing.T) {
 		}
 	}
 
-	for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"} {
+	for _, bad := range forbiddenDOMSinks() {
 		if strings.Contains(tl, bad) {
 			t.Errorf("mission-timeline.js uses %s", bad)
 		}
@@ -810,5 +811,187 @@ func TestBoardRefreshesOnSpecsRescanned(t *testing.T) {
 
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "'SpecsRescanned',") {
 		t.Fatalf("app.js does not refresh on SpecsRescanned (%d)", rec.Code)
+	}
+}
+
+func TestWebHandler_MissionsViewAndGlobalDispatchInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	getBody := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := getBody("/")
+	for _, want := range []string{
+		`data-view="missions"`,
+		`id="nav-missions-count"`,
+		`id="view-missions"`,
+		`id="missions-feed"`,
+		`id="missions-detail-card"`,
+		`id="mtl-list"`,
+		`id="mtl-state"`,
+		`id="mtl-live"`,
+		`id="mtl-delete-btn"`,
+		`id="m-project"`,
+		`id="m-cwd"`,
+		`data-missions-kind="scout"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html missing Missions view element %q", want)
+		}
+	}
+
+	missionsJS := getBody("/assets/missions.js")
+	for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+		if strings.Contains(missionsJS, bad) {
+			t.Errorf("missions.js contains forbidden DOM/CSP sink %q", bad)
+		}
+	}
+
+	for _, want := range []string{"createTimelineView", "createMissionsController", "normalizeMission", "normalizeExpedition", "setVisible"} {
+		if !strings.Contains(missionsJS, want) {
+			t.Errorf("missions.js missing expected symbol %q", want)
+		}
+	}
+
+	appJS := getBody("/assets/app.js")
+	for _, want := range []string{
+		"from '/assets/missions.js'",
+		"createMissionsController",
+		"'/v1/missions/preview'",
+		"'/v1/missions'",
+		"case 'missions':",
+	} {
+		if !strings.Contains(appJS, want) {
+			t.Errorf("app.js missing Missions integration %q", want)
+		}
+	}
+}
+
+func TestWebHandler_ChatComposersInMissionsInboxAndTimelineModal(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	getBody := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := getBody("/")
+	for _, want := range []string{
+		`id="missions-chat-form"`,
+		`id="missions-chat-input"`,
+		`id="missions-chat-send"`,
+		`id="tl-chat-form"`,
+		`id="tl-chat-input"`,
+		`id="tl-chat-send"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html missing chat element %q", want)
+		}
+	}
+
+	css := getBody("/assets/styles.css")
+	for _, want := range []string{".mission-chat-input", "field-sizing: content", ".inbox-waiting-chat"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("styles.css missing chat style %q", want)
+		}
+	}
+
+	for _, asset := range []string{"/assets/mission-timeline.js", "/assets/missions.js", "/assets/app.js", "/assets/scout.js"} {
+		body := getBody(asset)
+		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s contains forbidden DOM/CSP sink %q", asset, bad)
+			}
+		}
+	}
+
+	tlJS := getBody("/assets/mission-timeline.js")
+	for _, want := range []string{"bindImeSafeEnterSubmit", "event.isComposing", "event.keyCode === 229", "Agent reply"} {
+		if !strings.Contains(tlJS, want) {
+			t.Errorf("mission-timeline.js missing %q", want)
+		}
+	}
+
+	appJS := getBody("/assets/app.js")
+	for _, want := range []string{"/input", "inbox-waiting-chat", "submitInboxMissionReply", "replaceInboxContent", "Open in Missions"} {
+		if !strings.Contains(appJS, want) {
+			t.Errorf("app.js missing Inbox chat symbol %q", want)
+		}
+	}
+}
+
+func TestWebHandler_WorldMapAddCityDialogAndCLIGenerator(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	getBody := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := getBody("/")
+	for _, want := range []string{
+		`id="world-add-city-btn"`,
+		`id="world-empty-add-city-btn"`,
+		`id="add-city-dialog"`,
+		`closedby="any"`,
+		`id="ac-form"`,
+		`id="ac-name"`,
+		`id="ac-path"`,
+		`id="ac-slug"`,
+		`id="ac-type"`,
+		`id="ac-orchestrator"`,
+		`id="ac-specs-dir"`,
+		`id="ac-output"`,
+		`id="ac-copy-btn"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html missing Add City element %q", want)
+		}
+	}
+
+	css := getBody("/assets/styles.css")
+	for _, want := range []string{".world-add-pin", ".world-add-plus", ".world-add-pin.is-corner", ".world-header-right"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("styles.css missing Add City style %q", want)
+		}
+	}
+
+	appJS := getBody("/assets/app.js")
+	for _, want := range []string{"world-map-add-city-pin", "buildAddCityCommand", "openAddCityDialog", "copyAddCityCommand", "slugifyCityName", "'ink', 'project', 'add'"} {
+		if !strings.Contains(appJS, want) {
+			t.Errorf("app.js missing Add City symbol %q", want)
+		}
 	}
 }

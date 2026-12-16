@@ -225,6 +225,11 @@ func (o *ObservedRuntime) Focus(ctx context.Context, h LaunchHandle) (FocusResul
 	return o.inner.Focus(ctx, h) //nolint:wrapcheck // a transparent decorator
 }
 
+// SendInput delegates.
+func (o *ObservedRuntime) SendInput(ctx context.Context, h LaunchHandle, text string) error {
+	return o.inner.SendInput(ctx, h, text) //nolint:wrapcheck // a transparent decorator
+}
+
 // Stop delegates.
 func (o *ObservedRuntime) Stop(ctx context.Context, h LaunchHandle) error {
 	return o.inner.Stop(ctx, h) //nolint:wrapcheck // a transparent decorator

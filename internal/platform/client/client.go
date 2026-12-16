@@ -387,6 +387,13 @@ func (c *Client) FocusMission(ctx context.Context, missionID string) (api.FocusM
 	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/focus", struct{}{}, &out)
 }
 
+// SendMissionInput sends chat text directly to an active mission's terminal.
+func (c *Client) SendMissionInput(ctx context.Context, missionID, text string) (api.SendMissionInputResponse, error) {
+	var out api.SendMissionInputResponse
+
+	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/input", api.SendMissionInputRequest{Text: text}, &out)
+}
+
 // StopMission stops a non-terminal mission cleanly.
 func (c *Client) StopMission(ctx context.Context, missionID string) (api.MissionView, error) {
 	var out api.MissionView

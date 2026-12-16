@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"time"
 
@@ -103,6 +104,31 @@ func (a scoutLauncherAdapter) Focus(ctx context.Context, handle map[string]strin
 		AppSwitched: res.AppSwitched,
 		Hint:        res.Hint,
 	}, nil
+}
+
+func (a scoutLauncherAdapter) SendInput(ctx context.Context, handle map[string]string, text string) error {
+	if a.runtime == nil {
+		return scoutmanage.ErrRuntimeUnavailable
+	}
+
+	err := a.runtime.SendInput(ctx, agentsdomain.LaunchHandle{
+		RuntimeKind: a.runtime.Kind(),
+		Data:        handle,
+	}, text)
+	if err == nil {
+		return nil
+	}
+
+	switch {
+	case errors.Is(err, agentsdomain.ErrEmptyPrompt):
+		return scoutdomain.ErrEmptyMessage
+	case errors.Is(err, agentsdomain.ErrMissionNotActive):
+		return scoutdomain.ErrExpeditionNotRunning
+	case errors.Is(err, agentsdomain.ErrRuntimeUnavailable):
+		return scoutmanage.ErrRuntimeUnavailable
+	default:
+		return err
+	}
 }
 
 func (a scoutLauncherAdapter) Stop(ctx context.Context, handle map[string]string) error {

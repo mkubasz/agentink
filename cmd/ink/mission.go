@@ -13,7 +13,7 @@ import (
 
 func (c *cli) mission(args []string) error {
 	if len(args) == 0 {
-		return usageError{"mission needs a subcommand: ls, show, preview, launch, focus or stop"}
+		return usageError{"mission needs a subcommand: ls, show, preview, launch, focus, send or stop"}
 	}
 
 	switch args[0] {
@@ -27,6 +27,8 @@ func (c *cli) mission(args []string) error {
 		return c.missionShow(args[1:])
 	case "focus":
 		return c.missionFocus(args[1:])
+	case "send":
+		return c.missionSend(args[1:])
 	case "stop":
 		return c.missionStop(args[1:])
 	default:
@@ -235,6 +237,31 @@ func (c *cli) missionFocus(args []string) error {
 		}
 
 		return fmt.Sprintf("focused %s\n", args[0])
+	})
+}
+
+func (c *cli) missionSend(args []string) error {
+	if len(args) < 2 {
+		return usageError{"mission send takes <mission-id> and <message>"}
+	}
+
+	missionID := args[0]
+	text := strings.Join(args[1:], " ")
+
+	if strings.TrimSpace(text) == "" {
+		return usageError{"mission send requires a non-empty message"}
+	}
+
+	ctx, cancel := c.ctx()
+	defer cancel()
+
+	res, err := c.client.SendMissionInput(ctx, missionID, text)
+	if err != nil {
+		return err
+	}
+
+	return c.print(res, func() string {
+		return fmt.Sprintf("sent input to %s\n", res.MissionID)
 	})
 }
 

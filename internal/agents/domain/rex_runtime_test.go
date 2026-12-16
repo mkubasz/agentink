@@ -85,6 +85,8 @@ func (s *stubRexState) dispatch(method string, args []string, body map[string]an
 		return nil, errors.New("refused: remote control off")
 	case "block.close":
 		return []byte(`{"block_id":"block:b1","revision":4}`), nil
+	case "block.event":
+		return []byte(`{}`), nil
 	default:
 		if slices.Contains(args, "send-key") {
 			return nil, nil
@@ -316,5 +318,57 @@ func TestRexRuntime_StopErrorClassification(t *testing.T) {
 				t.Fatalf("Stop = %v, want nil", err)
 			}
 		})
+	}
+}
+
+func TestRexRuntime_SendInputPasteAndEnter(t *testing.T) {
+	t.Parallel()
+
+	stub := &stubRexState{t: t}
+	rt := domain.NewRexRuntime(domain.RexRuntimeOptions{Runner: stub.run})
+	handle := domain.LaunchHandle{
+		RuntimeKind: domain.RuntimeKindRex,
+		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
+	}
+
+	if err := rt.SendInput(context.Background(), handle, "   \n\t "); !errors.Is(err, domain.ErrEmptyPrompt) {
+		t.Fatalf("empty input err = %v, want ErrEmptyPrompt", err)
+	}
+
+	if err := rt.SendInput(context.Background(), handle, strings.Repeat("x", domain.MaxPromptBytes+1)); !errors.Is(err, domain.ErrPromptTooLarge) {
+		t.Fatalf("oversized input err = %v, want ErrPromptTooLarge", err)
+	}
+
+	if err := rt.SendInput(context.Background(), handle, "hello\r\nsecond line"); err != nil {
+		t.Fatalf("SendInput: %v", err)
+	}
+
+	if len(stub.calls) != 2 {
+		t.Fatalf("got %d rex calls, want 2: %+v", len(stub.calls), stub.calls)
+	}
+
+	if got := extractRexMethod(stub.calls[0].args); got != "block.event" {
+		t.Fatalf("first call method = %q, want block.event", got)
+	}
+
+	ev, _ := stub.calls[0].stdin["event"].(map[string]any)
+	payload, _ := ev["payload"].(map[string]any)
+
+	if ev["type"] != "paste" || payload["text"] != "hello\nsecond line" {
+		t.Fatalf("paste payload = %+v, want normalized multiline paste", stub.calls[0].stdin)
+	}
+
+	if !slices.Contains(stub.calls[1].args, "send-key") || !slices.Contains(stub.calls[1].args, "enter") {
+		t.Fatalf("second call args = %v, want send-key enter", stub.calls[1].args)
+	}
+
+	// Closed block maps to ErrMissionNotActive.
+	missingRT := domain.NewRexRuntime(domain.RexRuntimeOptions{
+		Runner: func(context.Context, []byte, ...string) ([]byte, error) {
+			return nil, errors.New(`rex: exit status 3 (Error: block not found: block:b1 (status=404 code=not_found))`)
+		},
+	})
+	if err := missingRT.SendInput(context.Background(), handle, "ping"); !errors.Is(err, domain.ErrMissionNotActive) {
+		t.Fatalf("closed block err = %v, want ErrMissionNotActive", err)
 	}
 }

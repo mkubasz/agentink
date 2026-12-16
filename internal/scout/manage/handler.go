@@ -496,6 +496,35 @@ func (h *Handler) FocusExpedition(ctx context.Context, id string) (api.FocusMiss
 	return h.launcher.Focus(ctx, exp.RuntimeHandle)
 }
 
+// SendInputExpedition sends a chat message directly to the running Scout's Rex terminal.
+func (h *Handler) SendInputExpedition(ctx context.Context, id string, req api.SendMissionInputRequest) (api.SendMissionInputResponse, error) {
+	if h.launcher == nil || !h.launcher.Enabled() {
+		return api.SendMissionInputResponse{}, ErrLaunchDisabled
+	}
+
+	if strings.TrimSpace(req.Text) == "" {
+		return api.SendMissionInputResponse{}, domain.ErrEmptyMessage
+	}
+
+	exp, ok := h.expeditions.Get(id)
+	if !ok {
+		return api.SendMissionInputResponse{}, fmt.Errorf("%w: %s", domain.ErrExpeditionNotFound, id)
+	}
+
+	if exp.Status != domain.StatusRunning || len(exp.RuntimeHandle) == 0 {
+		return api.SendMissionInputResponse{}, domain.ErrExpeditionNotRunning
+	}
+
+	if err := h.launcher.SendInput(ctx, exp.RuntimeHandle, req.Text); err != nil {
+		return api.SendMissionInputResponse{}, err
+	}
+
+	return api.SendMissionInputResponse{
+		MissionID: id,
+		Sent:      true,
+	}, nil
+}
+
 // StopExpedition stops a running Scout and records ScoutExpeditionStopped.
 func (h *Handler) StopExpedition(ctx context.Context, id string) (api.ScoutExpedition, error) {
 	exp, ok := h.expeditions.Get(id)

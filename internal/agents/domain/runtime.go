@@ -30,6 +30,7 @@ var (
 type RuntimeCapabilities struct {
 	SupportsFocus               bool
 	SupportsStop                bool
+	SupportsSendInput           bool
 	SupportsInteractiveTerminal bool
 	SupportsResume              bool
 	SupportsStreaming           bool
@@ -120,5 +121,6 @@ type Runtime interface {
 	Launch(ctx context.Context, req LaunchRequest) (LaunchHandle, error)
 	Inspect(ctx context.Context, handle LaunchHandle) (InspectResult, error)
 	Focus(ctx context.Context, handle LaunchHandle) (FocusResult, error)
+	SendInput(ctx context.Context, handle LaunchHandle, text string) error
 	Stop(ctx context.Context, handle LaunchHandle) error
 }

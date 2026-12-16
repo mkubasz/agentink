@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -26,12 +29,13 @@ const (
 	maxHookBody     = 900 << 10
 	// clipMargin is read past each cut while masking, then dropped: longer
 	// than any secret a pattern matches, PEM keys aside.
-	clipMargin   = 16 << 10
-	envMissionID = "AGENTINK_MISSION_ID"
-	envProject   = "AGENTINK_PROJECT"
-	envRedactEnv = "AGENTINK_REDACT_ENV"
-	agentClaude  = "claude"
-	agentAgy     = "agy"
+	clipMargin             = 16 << 10
+	maxTranscriptTailBytes = 512 << 10
+	envMissionID           = "AGENTINK_MISSION_ID"
+	envProject             = "AGENTINK_PROJECT"
+	envRedactEnv           = "AGENTINK_REDACT_ENV"
+	agentClaude            = "claude"
+	agentAgy               = "agy"
 )
 
 // runHook is `ink hook <claude|agy>`: read the agent's hook payload on stdin,
@@ -149,9 +153,10 @@ type agyHook struct {
 		Name string          `json:"name"`
 		Args json.RawMessage `json:"args"`
 	} `json:"toolCall"`
-	Result    json.RawMessage `json:"result"`
-	Error     string          `json:"error"`
-	FullyIdle bool            `json:"fullyIdle"`
+	Result         json.RawMessage `json:"result"`
+	Error          string          `json:"error"`
+	FullyIdle      bool            `json:"fullyIdle"`
+	TranscriptPath string          `json:"transcriptPath"`
 }
 
 func normalizeAgy(payload []byte) (api.MissionActivity, bool) {
@@ -174,10 +179,102 @@ func normalizeAgy(payload []byte) (api.MissionActivity, bool) {
 	case h.Event == "PostToolUse":
 		return api.MissionActivity{Kind: api.ActivityToolEnd, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args)), Output: field(rawText(h.Result))}, true
 	case h.Event == "Stop" && h.FullyIdle:
-		return api.MissionActivity{Kind: api.ActivityTurnEnd}, true
+		return api.MissionActivity{Kind: api.ActivityTurnEnd, Text: field(readAgyLastReply(h.TranscriptPath))}, true
 	default:
 		return api.MissionActivity{}, false
 	}
+}
+
+// readAgyLastReply extracts the final assistant reply from agy's transcript
+// JSONL tail (fail-open: missing/unreadable files return "").
+func readAgyLastReply(transcriptPath string) string {
+	buf, ok := readFileTail(transcriptPath, maxTranscriptTailBytes)
+	if !ok {
+		return ""
+	}
+
+	return extractLastAgyReply(buf)
+}
+
+func readFileTail(path string, maxBytes int64) ([]byte, bool) {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return nil, false
+	}
+
+	f, err := os.Open(filepath.Clean(p))
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+
+	st, err := f.Stat()
+	if err != nil || st.IsDir() || st.Size() == 0 {
+		return nil, false
+	}
+
+	truncated := false
+
+	if st.Size() > maxBytes {
+		if _, err := f.Seek(st.Size()-maxBytes, io.SeekStart); err != nil {
+			return nil, false
+		}
+
+		truncated = true
+	}
+
+	buf, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil || len(buf) == 0 {
+		return nil, false
+	}
+
+	if truncated {
+		if idx := bytes.IndexByte(buf, '\n'); idx >= 0 && idx+1 < len(buf) {
+			buf = buf[idx+1:]
+		}
+	}
+
+	return buf, true
+}
+
+func extractLastAgyReply(buf []byte) string {
+	type entry struct {
+		Source   string `json:"source"`
+		Type     string `json:"type"`
+		Content  string `json:"content"`
+		Response string `json:"response"`
+	}
+
+	lines := bytes.Split(buf, []byte{'\n'})
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := bytes.TrimSpace(lines[i])
+		if len(line) == 0 {
+			continue
+		}
+
+		var e entry
+		if err := json.Unmarshal(line, &e); err != nil {
+			continue
+		}
+
+		if e.Type == "USER_INPUT" {
+			return ""
+		}
+
+		if e.Source != "MODEL" || e.Type != "PLANNER_RESPONSE" {
+			continue
+		}
+
+		if msg := strings.TrimSpace(e.Content); msg != "" {
+			return msg
+		}
+
+		if msg := strings.TrimSpace(e.Response); msg != "" {
+			return msg
+		}
+	}
+
+	return ""
 }
 
 func normalizeClaude(payload []byte) (api.MissionActivity, bool) {

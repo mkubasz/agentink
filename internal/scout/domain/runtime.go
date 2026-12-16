@@ -35,5 +35,6 @@ type Launcher interface {
 	PreviewCommand(profile, model, effort, prompt string) (string, error)
 	Launch(ctx context.Context, in ScoutLaunchInput) (ScoutLaunchResult, error)
 	Focus(ctx context.Context, handle map[string]string) (api.FocusMissionResponse, error)
+	SendInput(ctx context.Context, handle map[string]string, text string) error
 	Stop(ctx context.Context, handle map[string]string) error
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,7 @@ type Options struct {
 	Runtime      domain.Runtime
 	EnableLaunch bool
 	MaxActive    int
+	DataDir      string
 	Now          func() time.Time
 }
 
@@ -58,6 +60,7 @@ type Handler struct {
 	runtime      domain.Runtime
 	enableLaunch bool
 	maxActive    int
+	dataDir      string
 	now          func() time.Time
 
 	mu sync.Mutex
@@ -94,6 +97,7 @@ func New(opts Options) *Handler {
 		runtime:      opts.Runtime,
 		enableLaunch: opts.EnableLaunch,
 		maxActive:    maxActive,
+		dataDir:      opts.DataDir,
 		now:          now,
 	}
 }
@@ -101,14 +105,16 @@ func New(opts Options) *Handler {
 // Preview resolves matched skills/docs, warnings, read-first preamble, and CLI
 // command preview without launching any subprocess (available even when live
 // launch is disabled so Garrison Copy fallback works identically).
+// When projectSlug is empty, the mission runs standalone (global) using req.Cwd
+// or the default <dataDir>/missions directory.
 func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (api.MissionPreviewResponse, error) {
-	proj, err := h.lookupProject(projectSlug)
+	proj, cwd, err := h.resolveTarget(firstNonEmpty(projectSlug, req.Project), req.Cwd, false)
 	if err != nil {
 		return api.MissionPreviewResponse{}, err
 	}
 
 	items, warnings, preamble := h.skills.Resolve(domain.SkillMatchContext{
-		ProjectPath: proj.Path,
+		ProjectPath: cwd,
 		ProjectType: proj.Type,
 		ProjectTags: proj.Tags,
 		Workflow:    req.Workflow,
@@ -128,18 +134,21 @@ func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (ap
 		Warnings:       warnings,
 		CommandPreview: domain.FormatCommandPreview(domain.ObservedArgv(h.runtime, argv)),
 		BriefPreview:   fullPrompt,
+		Cwd:            cwd,
 	}, nil
 }
 
-// Launch validates opt-in, project cwd, profile, skills, idempotency, and
+// Launch validates opt-in, target cwd, profile, skills, idempotency, and
 // concurrency cap, then launches a mission via the configured Runtime.
+// When projectSlug is empty, the mission launches standalone (global) in req.Cwd
+// or <dataDir>/missions.
 // created is true for a newly spawned mission (201) and false for an idempotency hit (200).
 func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.LaunchMissionRequest) (api.MissionView, bool, error) {
 	if !h.enableLaunch {
 		return api.MissionView{}, false, domain.ErrLaunchDisabled
 	}
 
-	proj, err := h.lookupProject(projectSlug)
+	proj, cwd, err := h.resolveTarget(firstNonEmpty(projectSlug, req.Project), req.Cwd, true)
 	if err != nil {
 		return api.MissionView{}, false, err
 	}
@@ -152,12 +161,12 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		return api.MissionView{}, false, err
 	}
 
-	if err := checkProjectDir(proj.Path); err != nil {
+	if err := checkProjectDir(cwd); err != nil {
 		return api.MissionView{}, false, err
 	}
 
 	items, _, preamble := h.skills.Resolve(domain.SkillMatchContext{
-		ProjectPath: proj.Path,
+		ProjectPath: cwd,
 		ProjectType: proj.Type,
 		ProjectTags: proj.Tags,
 		Workflow:    req.Workflow,
@@ -174,7 +183,7 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		return api.MissionView{}, false, domain.ErrRuntimeUnavailable
 	}
 
-	missionID, existing, dedup, err := h.reserveSlot(ctx, proj, req, prof, items)
+	missionID, existing, dedup, err := h.reserveSlot(ctx, proj, cwd, req, prof, items)
 	if err != nil {
 		return api.MissionView{}, false, err
 	}
@@ -184,11 +193,12 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 	}
 
 	title := missionWindowTitle(proj.Slug, req.SpecID, prof.ID)
+	streamProj := domain.StreamProject(proj.Slug)
 
 	handle, launchErr := h.runtime.Launch(ctx, domain.LaunchRequest{
 		MissionID:      missionID,
-		Project:        proj.Slug,
-		Cwd:            proj.Path,
+		Project:        streamProj,
+		Cwd:            cwd,
 		IdempotencyKey: req.IdempotencyKey,
 		Command:        argv,
 		Env:            env,
@@ -198,7 +208,7 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	return h.finalizeLaunch(pubCtx, proj.Slug, missionID, handle, launchErr)
+	return h.finalizeLaunch(pubCtx, streamProj, missionID, handle, launchErr)
 }
 
 func (h *Handler) finalizeLaunch(
@@ -278,6 +288,55 @@ func (h *Handler) Focus(ctx context.Context, missionID string) (api.FocusMission
 	}, nil
 }
 
+// SendInput sends a chat message directly to an active mission's interactive
+// terminal via its runtime (requiring --enable-agent-launch).
+func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendMissionInputRequest) (api.SendMissionInputResponse, error) {
+	if !h.enableLaunch {
+		return api.SendMissionInputResponse{}, domain.ErrLaunchDisabled
+	}
+
+	normalized, err := domain.NormalizeMissionInput(req.Text)
+	if err != nil {
+		return api.SendMissionInputResponse{}, err
+	}
+
+	m, ok := h.missions.Get(missionID)
+	if !ok {
+		return api.SendMissionInputResponse{}, domain.ErrMissionNotFound
+	}
+
+	if m.Status != domain.MissionStatusRunning {
+		return api.SendMissionInputResponse{}, domain.ErrMissionNotActive
+	}
+
+	if h.runtime == nil {
+		return api.SendMissionInputResponse{}, domain.ErrRuntimeUnavailable
+	}
+
+	if err := h.runtime.SendInput(ctx, domain.HandleFromView(m), normalized); err != nil {
+		return api.SendMissionInputResponse{}, err
+	}
+
+	// If the mission was waiting on the owner, immediately flip its projected
+	// activity state back to working so Inbox & Missions clear the waiting row
+	// without waiting for the next agent hook round-trip.
+	if m.ActivityState == domain.ActivityAwaitingPrompt || m.ActivityState == domain.ActivityAwaitingPermission {
+		pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
+		defer cancel()
+
+		_ = h.publish(pubCtx, domain.StreamProject(m.Project), m.MissionID, domain.EventMissionStateChanged, domain.MissionStateChangedData{
+			MissionID: m.MissionID,
+			State:     domain.ActivityWorking,
+			Since:     h.now().UTC(),
+		})
+	}
+
+	return api.SendMissionInputResponse{
+		MissionID: m.MissionID,
+		Sent:      true,
+	}, nil
+}
+
 // Stop stops a non-terminal mission cleanly via Runtime.Stop and records MissionStopped.
 func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, error) {
 	m, ok := h.missions.Get(missionID)
@@ -296,7 +355,7 @@ func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	if err := h.publish(pubCtx, m.Project, m.MissionID, domain.EventMissionStopped, dec.Stopped); err != nil {
+	if err := h.publish(pubCtx, domain.StreamProject(m.Project), m.MissionID, domain.EventMissionStopped, dec.Stopped); err != nil {
 		return api.MissionView{}, err
 	}
 
@@ -314,6 +373,7 @@ func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, 
 func (h *Handler) reserveSlot(
 	ctx context.Context,
 	proj api.Project,
+	cwd string,
 	req api.LaunchMissionRequest,
 	prof domain.ProfileConfig,
 	items []api.SkillPreviewItem,
@@ -342,6 +402,7 @@ func (h *Handler) reserveSlot(
 		Duplicate:    dup,
 		MissionID:    id,
 		Project:      proj.Slug,
+		Cwd:          cwd,
 		SpecID:       strings.TrimSpace(req.SpecID),
 		Workflow:     strings.TrimSpace(req.Workflow),
 		Stage:        strings.TrimSpace(req.Stage),
@@ -368,11 +429,13 @@ func (h *Handler) reserveSlot(
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	if err := h.publish(pubCtx, proj.Slug, id, domain.EventMissionQueued, dec.Queued); err != nil {
+	streamProj := domain.StreamProject(proj.Slug)
+
+	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionQueued, dec.Queued); err != nil {
 		return "", api.MissionView{}, false, err
 	}
 
-	if err := h.publish(pubCtx, proj.Slug, id, domain.EventMissionLaunching, dec.Launching); err != nil {
+	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionLaunching, dec.Launching); err != nil {
 		return "", api.MissionView{}, false, err
 	}
 
@@ -400,6 +463,75 @@ func (h *Handler) publish(ctx context.Context, project, missionID, eventType str
 	return h.bus.Publish(ctx, env)
 }
 
+func (h *Handler) resolveTarget(projectSlug, requestedCwd string, createDefault bool) (api.Project, string, error) {
+	var proj api.Project
+
+	if slug := strings.TrimSpace(projectSlug); slug != "" {
+		var err error
+
+		proj, err = h.lookupProject(slug)
+		if err != nil {
+			return api.Project{}, "", err
+		}
+	}
+
+	if raw := strings.TrimSpace(requestedCwd); raw != "" {
+		dir, err := expandCustomCwd(raw)
+		if err != nil {
+			return api.Project{}, "", err
+		}
+
+		if err := checkProjectDir(dir); err != nil {
+			return api.Project{}, "", err
+		}
+
+		return proj, dir, nil
+	}
+
+	if proj.Path != "" {
+		return proj, proj.Path, nil
+	}
+
+	if strings.TrimSpace(h.dataDir) != "" {
+		dir := filepath.Join(h.dataDir, "missions")
+		if createDefault {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return api.Project{}, "", fmt.Errorf("%w: %w", domain.ErrInvalidCwd, err)
+			}
+		}
+
+		return proj, dir, nil
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		return api.Project{}, "", fmt.Errorf("%w: %w", domain.ErrInvalidCwd, err)
+	}
+
+	return proj, cwd, nil
+}
+
+func expandCustomCwd(raw string) (string, error) {
+	if raw == "~" || strings.HasPrefix(raw, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return "", fmt.Errorf("%w: cannot expand home directory", domain.ErrInvalidCwd)
+		}
+
+		if raw == "~" {
+			raw = home
+		} else {
+			raw = filepath.Join(home, raw[2:])
+		}
+	}
+
+	if !filepath.IsAbs(raw) {
+		return "", fmt.Errorf("%w: cwd must be an absolute path: %q", domain.ErrInvalidCwd, raw)
+	}
+
+	return filepath.Clean(raw), nil
+}
+
 func (h *Handler) lookupProject(slug string) (api.Project, error) {
 	proj, err := h.projects.Get(slug)
 	if err != nil {
@@ -414,7 +546,7 @@ func checkProjectDir(dir string) error {
 		return domain.ErrInvalidCwd
 	}
 
-	st, err := os.Stat(dir)
+	st, err := os.Stat(dir) //nolint:gosec // dir is a cleaned absolute path on the local-only launch surface
 	if err != nil || !st.IsDir() {
 		return fmt.Errorf("%w: %q", domain.ErrInvalidCwd, dir)
 	}
@@ -423,11 +555,16 @@ func checkProjectDir(dir string) error {
 }
 
 func missionWindowTitle(project, specID, profile string) string {
-	if specID != "" {
-		return fmt.Sprintf("%s · %s (%s)", specID, project, profile)
+	label := strings.TrimSpace(project)
+	if label == "" {
+		label = "Mission"
 	}
 
-	return fmt.Sprintf("%s (%s)", project, profile)
+	if specID != "" {
+		return fmt.Sprintf("%s · %s (%s)", specID, label, profile)
+	}
+
+	return fmt.Sprintf("%s (%s)", label, profile)
 }
 
 func firstNonEmpty(a, b string) string {

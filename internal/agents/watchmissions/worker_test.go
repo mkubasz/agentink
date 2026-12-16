@@ -45,6 +45,8 @@ func (*stubRuntime) Focus(context.Context, domain.LaunchHandle) (domain.FocusRes
 	return domain.FocusResult{}, nil
 }
 
+func (*stubRuntime) SendInput(context.Context, domain.LaunchHandle, string) error { return nil }
+
 func (*stubRuntime) Stop(context.Context, domain.LaunchHandle) error { return nil }
 
 func (s *stubRuntime) Inspect(context.Context, domain.LaunchHandle) (domain.InspectResult, error) {

@@ -369,6 +369,7 @@ func (a *App) wireOptionalWorkers() {
 		Runtime:      a.runtime,
 		EnableLaunch: a.cfg.EnableAgentLaunch,
 		MaxActive:    a.maxActiveMissions(),
+		DataDir:      a.cfg.DataDir,
 	})
 
 	a.scoutHandler = scoutmanage.New(scoutmanage.Options{
@@ -445,18 +446,24 @@ func (a *App) routes() {
 	a.mux.Handle("GET /v1/devices", listdevices.New(a.devices))
 	a.mux.Handle("POST /v1/devices", adddevice.New(a.bus, a.devices, nil, a.ShareURL))
 	a.mux.Handle("DELETE /v1/devices/{name}", revokedevice.New(a.bus, a.devices, nil))
+	a.mux.Handle("POST /v1/missions/preview", http.HandlerFunc(a.dispatch.HandlePreview))
+	a.mux.Handle("POST /v1/missions", http.HandlerFunc(a.dispatch.HandleLaunch))
 	a.mux.Handle("POST /v1/projects/{slug}/missions/preview", http.HandlerFunc(a.dispatch.HandlePreview))
 	a.mux.Handle("POST /v1/projects/{slug}/missions", http.HandlerFunc(a.dispatch.HandleLaunch))
 	a.mux.Handle("POST /v1/missions/{id}/focus", http.HandlerFunc(a.dispatch.HandleFocus))
+	a.mux.Handle("POST /v1/missions/{id}/input", http.HandlerFunc(a.dispatch.HandleSendInput))
 	a.mux.Handle("POST /v1/missions/{id}/stop", http.HandlerFunc(a.dispatch.HandleStop))
 	a.registerScoutWriteRoutes(a.mux, false)
 
 	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
 	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
 	a.registerSharedRoutes(a.webMux)
+	a.webMux.Handle("POST /v1/missions/preview", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandlePreview)))
+	a.webMux.Handle("POST /v1/missions", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleLaunch)))
 	a.webMux.Handle("POST /v1/projects/{slug}/missions/preview", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandlePreview)))
 	a.webMux.Handle("POST /v1/projects/{slug}/missions", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleLaunch)))
 	a.webMux.Handle("POST /v1/missions/{id}/focus", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleFocus)))
+	a.webMux.Handle("POST /v1/missions/{id}/input", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleSendInput)))
 	a.webMux.Handle("POST /v1/missions/{id}/stop", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleStop)))
 	a.registerScoutWriteRoutes(a.webMux, true)
 	a.activityRoutes()
@@ -482,6 +489,7 @@ func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
 	mux.Handle("POST /v1/scout/expeditions/{id}/report", wrap(a.scoutHandler.HandleSaveReport))
 	mux.Handle("POST /v1/scout/expeditions/{id}/export", wrap(a.scoutHandler.HandleExportReport))
 	mux.Handle("POST /v1/scout/expeditions/{id}/focus", wrap(a.scoutHandler.HandleFocusExpedition))
+	mux.Handle("POST /v1/scout/expeditions/{id}/input", wrap(a.scoutHandler.HandleSendInputExpedition))
 	mux.Handle("POST /v1/scout/expeditions/{id}/stop", wrap(a.scoutHandler.HandleStopExpedition))
 	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/init", wrap(a.scoutHandler.HandleInitSandbox))
 }

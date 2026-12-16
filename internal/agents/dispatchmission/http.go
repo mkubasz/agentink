@@ -10,7 +10,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
-// HandlePreview serves POST /v1/projects/{slug}/missions/preview.
+// HandlePreview serves POST /v1/projects/{slug}/missions/preview and POST /v1/missions/preview.
 func (h *Handler) HandlePreview(w http.ResponseWriter, r *http.Request) {
 	var req api.MissionPreviewRequest
 	if err := httpapi.Decode(r, &req); err != nil {
@@ -29,7 +29,7 @@ func (h *Handler) HandlePreview(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
-// HandleLaunch serves POST /v1/projects/{slug}/missions.
+// HandleLaunch serves POST /v1/projects/{slug}/missions and POST /v1/missions.
 func (h *Handler) HandleLaunch(w http.ResponseWriter, r *http.Request) {
 	var req api.LaunchMissionRequest
 	if err := httpapi.Decode(r, &req); err != nil {
@@ -81,6 +81,25 @@ func (h *Handler) HandleList(w http.ResponseWriter, r *http.Request) {
 // HandleFocus serves POST /v1/missions/{id}/focus.
 func (h *Handler) HandleFocus(w http.ResponseWriter, r *http.Request) {
 	resp, err := h.Focus(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeMissionError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, resp)
+}
+
+// HandleSendInput serves POST /v1/missions/{id}/input.
+func (h *Handler) HandleSendInput(w http.ResponseWriter, r *http.Request) {
+	var req api.SendMissionInputRequest
+	if err := httpapi.Decode(r, &req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+
+		return
+	}
+
+	resp, err := h.SendInput(r.Context(), r.PathValue("id"), req)
 	if err != nil {
 		writeMissionError(w, err)
 

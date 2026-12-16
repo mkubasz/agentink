@@ -1271,6 +1271,21 @@ export function createScoutController(deps) {
     }
   }
 
+  async function handleSendExpeditionInput(id, text) {
+    try {
+      await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(id)}/input`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      showBanner('Wysłano wiadomość do Zwiadowcy.');
+      return true;
+    } catch (err) {
+      showBanner(`Nie udało się wysłać wiadomości: ${err.message}`, 'error');
+      return false;
+    }
+  }
+
   async function handleStopExpedition(id) {
     try {
       const updated = await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(id)}/stop`, {
@@ -1644,11 +1659,33 @@ export function createScoutController(deps) {
     });
   }
 
+  async function selectExpeditionById(id) {
+    if (!id) return;
+    scoutState.activeId = id;
+    try {
+      const [detail, sandbox] = await Promise.all([
+        apiFetch(`/v1/scout/expeditions/${encodeURIComponent(id)}`).catch(() => null),
+        apiFetch(`/v1/scout/expeditions/${encodeURIComponent(id)}/sandbox`).catch(() => null),
+      ]);
+      scoutState.activeDetail = detail;
+      scoutState.activeSandbox = sandbox;
+    } catch {
+      // Keep fallback summary from expeditions list.
+    }
+    render();
+  }
+
   return {
     bindEvents,
     refreshData,
     render,
     refreshTheme,
+    getExpeditions: () => scoutState.expeditions,
+    selectExpedition: selectExpeditionById,
+    focusExpedition: handleFocusExpedition,
+    stopExpedition: handleStopExpedition,
+    sendExpeditionInput: handleSendExpeditionInput,
+    openNewDialog: openNewExpeditionDialog,
   };
 }
 

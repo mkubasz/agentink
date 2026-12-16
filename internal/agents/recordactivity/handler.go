@@ -141,7 +141,7 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 		ID:            eventlog.NewID(now),
 		Type:          domain.EventMissionStateChanged,
 		At:            now,
-		Project:       view.Project,
+		Project:       domain.StreamProject(view.Project),
 		Subject:       "mission/" + rec.MissionID,
 		Rev:           1,
 		CorrelationID: rec.MissionID,

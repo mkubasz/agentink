@@ -217,6 +217,25 @@ func (h *Handler) HandleFocusExpedition(w http.ResponseWriter, r *http.Request) 
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
+// HandleSendInputExpedition serves POST /v1/scout/expeditions/{id}/input.
+func (h *Handler) HandleSendInputExpedition(w http.ResponseWriter, r *http.Request) {
+	var req api.SendMissionInputRequest
+	if err := httpapi.Decode(r, &req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+
+		return
+	}
+
+	resp, err := h.SendInputExpedition(r.Context(), r.PathValue("id"), req)
+	if err != nil {
+		writeScoutError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, resp)
+}
+
 // HandleStopExpedition serves POST /v1/scout/expeditions/{id}/stop.
 func (h *Handler) HandleStopExpedition(w http.ResponseWriter, r *http.Request) {
 	exp, err := h.StopExpedition(r.Context(), r.PathValue("id"))
@@ -269,7 +288,8 @@ func writeScoutError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrExpeditionNotFound), errors.Is(err, domain.ErrWaypointNotFound),
 		errors.Is(err, domain.ErrEquipmentUnknown), errors.Is(err, ErrProjectNotFound):
 		httpapi.WriteError(w, http.StatusNotFound, err)
-	case errors.Is(err, domain.ErrBuiltinProtected), errors.Is(err, domain.ErrNoReportToExport):
+	case errors.Is(err, domain.ErrBuiltinProtected), errors.Is(err, domain.ErrNoReportToExport),
+		errors.Is(err, domain.ErrExpeditionNotRunning):
 		httpapi.WriteError(w, http.StatusConflict, err)
 	case errors.Is(err, domain.ErrAPIRuntimePending):
 		httpapi.WriteError(w, http.StatusNotImplemented, err)

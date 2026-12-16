@@ -638,6 +638,13 @@ body {
   margin-bottom: 14px;
 }
 
+.world-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 .world-stats {
   display: flex;
   flex-wrap: wrap;
@@ -771,6 +778,87 @@ body {
   justify-content: space-between;
   gap: 6px;
   font-size: 11.5px;
+}
+
+.world-add-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  appearance: none;
+  border: 2px dashed var(--primary);
+  background: var(--surface-glass);
+  color: var(--fg);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  min-width: 158px;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-body);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 8px 22px rgba(34, 24, 10, 0.24);
+  transition: transform 150ms ease, border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.world-add-pin:hover,
+.world-add-pin:focus-visible {
+  transform: translate(-50%, -54%) scale(1.04);
+  border-style: solid;
+  border-color: var(--primary);
+  box-shadow: 0 12px 26px rgba(34, 24, 10, 0.34);
+  z-index: 12;
+}
+
+.world-add-pin.is-corner {
+  left: auto;
+  top: auto;
+  right: 16px;
+  bottom: 16px;
+  transform: none;
+}
+
+.world-add-pin.is-corner:hover,
+.world-add-pin.is-corner:focus-visible {
+  transform: translateY(-2px) scale(1.03);
+}
+
+:root[data-theme="dark"] .world-add-pin,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .world-add-pin {
+  border-color: var(--gold);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.56), 0 0 16px rgba(234, 185, 84, 0.2);
+}
+
+.world-add-plus {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-fg, #fff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.world-add-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.world-add-title {
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.world-add-sub {
+  font-size: 11px;
+  color: var(--muted-fg);
 }
 
 /* Q6: All Settlements directory strip below the World Map */
@@ -1713,12 +1801,35 @@ body {
 
 /* INK-8: an agent waiting on the owner; not a question, so no Withdraw. */
 .inbox-item.is-waiting {
-  padding-right: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0 12px 10px 0;
   background: var(--agent-soft);
 }
 
-.inbox-item.is-waiting > .inbox-row {
+.inbox-waiting-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inbox-waiting-top > .inbox-row {
+  flex: 1;
+  min-width: 0;
+  border-top: 0;
   cursor: default;
+}
+
+.inbox-waiting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.inbox-waiting-chat {
+  padding: 0 0 2px 16px;
 }
 
 .inbox-item > .inbox-row {
@@ -1874,6 +1985,11 @@ dialog.sheet-dialog::backdrop {
   background: var(--card);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+}
+
+.sheet-header-main {
+  flex: 1 1 260px;
+  min-width: 0;
 }
 
 .sheet-header-actions {
@@ -2848,11 +2964,12 @@ details.agent-context:not([open])::details-content {
 .scout-pixi-stage {
   position: relative;
   width: 100%;
-  height: 410px;
+  height: 440px;
   border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--card);
   border: 1px solid var(--parchment-edge);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 232, 0.35);
 }
 
 .scout-pixi-stage canvas {
@@ -3676,6 +3793,20 @@ details.agent-context:not([open])::details-content {
   border-bottom: 1px dashed var(--attention-border);
 }
 
+.timeline-row.is-chat-turn {
+  margin-block: 4px;
+  padding: 8px 10px;
+  border-top: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.timeline-row.is-prompt.is-chat-turn {
+  background: var(--agent-soft);
+  border-color: var(--input);
+}
+
 .timeline-row.is-tool_failed .timeline-kind,
 .timeline-row.is-permission_request .timeline-kind {
   color: var(--destructive);
@@ -3714,4 +3845,390 @@ details.agent-context:not([open])::details-content {
   background: var(--card-rim);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+}
+
+/* === VIEW 4: MISSIONS (Live Agent Missions & Scout Runs Tracker) === */
+
+.pill-ok {
+  background: var(--secondary);
+  color: var(--secondary-fg);
+}
+
+.pill-warn {
+  background: var(--attention);
+  color: var(--warning, #754a06);
+  border: 1px solid var(--attention-border);
+}
+
+.pill-danger {
+  background: var(--attention);
+  color: var(--destructive);
+  border: 1px solid var(--attention-border);
+}
+
+.pill-muted {
+  background: var(--muted);
+  color: var(--muted-fg);
+}
+
+.btn-danger {
+  background: var(--attention);
+  color: var(--destructive);
+  border-color: var(--attention-border);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--destructive);
+  color: var(--destructive-fg, #fff8f2);
+  border-color: var(--destructive);
+}
+
+.missions-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.missions-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.missions-header-stats,
+.missions-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.missions-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.missions-search-wrap {
+  flex: 1 1 220px;
+  max-width: 340px;
+}
+
+.missions-search-input {
+  width: 100%;
+}
+
+.missions-workspace {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.missions-list-col {
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.missions-list-meta {
+  padding: 2px 4px 6px;
+  border-bottom: 1px dotted var(--input);
+}
+
+.missions-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-block-size: min(72dvh, 760px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.missions-feed-li {
+  margin: 0;
+}
+
+.mission-feed-item {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+  font: inherit;
+}
+
+.mission-feed-item:hover {
+  background: var(--card);
+  border-color: var(--input);
+}
+
+.mission-feed-item.is-selected {
+  background: var(--card);
+  border-color: var(--primary);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.mission-feed-item.is-waiting {
+  border-color: var(--attention-border);
+}
+
+.mission-feed-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mission-feed-time {
+  margin-inline-start: auto;
+}
+
+.mission-feed-title {
+  font-weight: 700;
+  font-size: 13.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.mission-feed-meta {
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.mission-feed-scope {
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.missions-feed-empty {
+  padding: 16px 8px;
+  text-align: center;
+}
+
+.missions-detail-col {
+  min-width: 0;
+}
+
+.missions-detail-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 40px 24px;
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.missions-detail-card {
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.missions-detail-head {
+  padding: 16px 18px 14px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.missions-detail-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.missions-detail-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 19px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.missions-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.missions-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.missions-detail-submeta {
+  overflow-wrap: anywhere;
+}
+
+.missions-detail-reason {
+  margin: 0;
+}
+
+.missions-linked-questions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--attention);
+  border: 1px solid var(--attention-border);
+}
+
+.missions-prompt-details {
+  padding-top: 6px;
+  border-top: 1px dotted var(--input);
+}
+
+.missions-prompt-details summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted-fg);
+}
+
+.missions-prompt-text {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.45;
+  max-block-size: 200px;
+  overflow-y: auto;
+}
+
+.missions-timeline-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.missions-timeline-toolbar {
+  background: var(--bg);
+}
+
+.missions-timeline-toolbar .section-heading {
+  margin: 0;
+  font-size: 14px;
+}
+
+.missions-timeline-list {
+  max-block-size: min(56dvh, 620px);
+}
+
+.mission-chat-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px 14px;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+
+.mission-chat-form.is-modal {
+  padding: 10px 16px 14px;
+}
+
+.mission-chat-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.mission-chat-input {
+  field-sizing: content;
+  width: 100%;
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-block-size: 2.5lh;
+  max-block-size: 8lh;
+  padding: 8px 10px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  resize: none;
+  overflow-y: auto;
+}
+
+.mission-chat-input.is-compact {
+  min-block-size: 2lh;
+  max-block-size: 6lh;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.mission-chat-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.mission-chat-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mission-chat-quick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 960px) {
+  .missions-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .missions-feed {
+    max-block-size: 320px;
+  }
 }

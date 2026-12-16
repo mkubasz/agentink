@@ -31,6 +31,9 @@
         Village <span class="nav-project-tag" id="nav-project-tag" hidden></span>
       </button>
       <button type="button" class="nav-tab" data-view="kanban">Quest Board</button>
+      <button type="button" class="nav-tab" data-view="missions">
+        Missions <span class="count-badge" id="nav-missions-count" hidden>0</span>
+      </button>
       <button type="button" class="nav-tab" data-view="inbox">
         Inbox <span class="count-badge" id="nav-open-count">0</span>
       </button>
@@ -63,12 +66,16 @@
           <h1 id="world-heading" class="view-title">World Map</h1>
           <p class="view-subtitle">Each registered repository is a living forest village. Select a settlement to inspect its buildings and progress.</p>
         </div>
-        <div id="world-stats" class="world-stats" aria-label="Workspace summary"></div>
+        <div class="world-header-right">
+          <div id="world-stats" class="world-stats" aria-label="Workspace summary"></div>
+          <button type="button" id="world-add-city-btn" class="btn btn-primary">+ Add City</button>
+        </div>
       </div>
 
       <div id="world-empty" class="empty-state world-empty" hidden>
         <p class="empty-title">No project villages registered yet.</p>
-        <p class="mono-meta">Register your first repository with <code class="md-code">ink project add /path/to/repo</code> and click Refresh.</p>
+        <p class="mono-meta">Click <strong>+ Add City</strong> on the map to generate your <code class="md-code">ink project add</code> CLI command, then click Refresh.</p>
+        <button type="button" id="world-empty-add-city-btn" class="btn btn-primary">+ Add City</button>
       </div>
 
       <div id="world-map-frame" class="world-map-frame">
@@ -211,7 +218,88 @@
       </div>
     </section>
 
-    <!-- VIEW 4: INBOX (Sectioned Parchment Scroll) -->
+    <!-- VIEW 4: MISSIONS (Live Agent Missions + Scout Runs Tracker) -->
+    <section id="view-missions" class="view-panel" aria-labelledby="missions-heading" hidden>
+      <div class="missions-header">
+        <div>
+          <h1 id="missions-heading" class="view-title">Missions</h1>
+          <p class="view-subtitle">Standalone agents, project missions, and Scout expeditions in one live workspace — watch tool activity, focus or stop runs, and dispatch new agents.</p>
+        </div>
+        <div class="missions-header-right">
+          <div id="missions-header-stats" class="missions-header-stats" aria-label="Missions summary"></div>
+          <div class="missions-header-actions">
+            <button type="button" id="missions-new-scout-btn" class="btn btn-quiet">+ New Scout</button>
+            <button type="button" id="missions-new-btn" class="btn btn-primary">+ New Mission</button>
+          </div>
+        </div>
+      </div>
+
+      <search class="missions-toolbar" aria-label="Filter missions">
+        <div class="toolbar-left">
+          <div class="segmented" role="group" aria-label="Filter by agent type">
+            <button type="button" class="seg-btn is-active" data-missions-kind="all" aria-pressed="true">All</button>
+            <button type="button" class="seg-btn" data-missions-kind="mission" aria-pressed="false">Missions</button>
+            <button type="button" class="seg-btn" data-missions-kind="scout" aria-pressed="false">Scout</button>
+          </div>
+          <div class="segmented" role="group" aria-label="Filter by mission status">
+            <button type="button" class="seg-btn is-active" data-missions-status="all" aria-pressed="true">All</button>
+            <button type="button" class="seg-btn" data-missions-status="active" aria-pressed="false">Active</button>
+            <button type="button" class="seg-btn" data-missions-status="waiting" aria-pressed="false">Waiting</button>
+            <button type="button" class="seg-btn" data-missions-status="ended" aria-pressed="false">Ended</button>
+          </div>
+        </div>
+        <div class="toolbar-right missions-search-wrap">
+          <label for="missions-search" class="sr-only">Search missions</label>
+          <input type="search" id="missions-search" class="text-input missions-search-input" placeholder="Search prompt, project, profile, spec...">
+        </div>
+      </search>
+
+      <div class="missions-workspace">
+        <aside class="missions-list-col" aria-label="Tracked runs">
+          <div id="missions-list-meta" class="missions-list-meta mono-meta"></div>
+          <ul id="missions-feed" class="missions-feed" role="list"></ul>
+        </aside>
+
+        <div id="missions-detail-col" class="missions-detail-col">
+          <div id="missions-detail-empty" class="empty-state missions-detail-empty">
+            <p class="empty-title">No agent missions yet.</p>
+            <p class="mono-meta">Dispatch a standalone agent or a project mission to track its live activity here.</p>
+            <button type="button" id="missions-empty-new-btn" class="btn btn-primary">+ New Mission</button>
+          </div>
+
+          <article id="missions-detail-card" class="missions-detail-card" hidden>
+            <div id="missions-detail-head" class="missions-detail-head"></div>
+
+            <div class="missions-timeline-wrap">
+              <div class="timeline-toolbar missions-timeline-toolbar">
+                <h2 class="section-heading">Live activity</h2>
+                <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
+                <span id="mtl-live" class="mono-meta"></span>
+                <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs">Delete history</button>
+              </div>
+              <ol id="mtl-list" class="timeline-list missions-timeline-list" role="list" aria-label="Live mission activity timeline"></ol>
+            </div>
+
+            <form id="missions-chat-form" class="mission-chat-form" hidden>
+              <label for="missions-chat-input" class="sr-only">Send a message to this agent</label>
+              <div class="mission-chat-input-row">
+                <textarea id="missions-chat-input" class="mission-chat-input" rows="2" placeholder="Reply to agent… (Enter to send, Shift+Enter for new line)"></textarea>
+                <button type="submit" id="missions-chat-send" class="btn btn-primary">Send</button>
+              </div>
+              <div class="mission-chat-footer">
+                <div id="missions-chat-quick" class="mission-chat-quick" hidden>
+                  <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="y">Allow (y)</button>
+                  <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="n">Deny (n)</button>
+                </div>
+                <span id="missions-chat-hint" class="mono-meta">Enter to send · Shift+Enter for newline</span>
+              </div>
+            </form>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: INBOX (Sectioned Parchment Scroll) -->
     <section id="view-inbox" class="view-panel" aria-labelledby="inbox-heading" hidden>
       <div class="scroll-sheet">
         <div class="view-toolbar">
@@ -444,6 +532,19 @@
 
       <div class="mission-grid">
         <div class="mission-field">
+          <label for="m-project" class="field-label">Scope / Project</label>
+          <select id="m-project" class="select-compact">
+            <option value="">Global / standalone (no project)</option>
+          </select>
+        </div>
+
+        <div class="mission-field">
+          <label for="m-cwd" class="field-label">Working directory (optional)</label>
+          <span id="m-cwd-hint" class="mono-meta">Defaults to project path, or &lt;data&gt;/missions for global runs.</span>
+          <input type="text" id="m-cwd" class="text-input" placeholder="/path/to/dir or ~/workspace" aria-describedby="m-cwd-hint" autocorrect="off" autocapitalize="none" spellcheck="false">
+        </div>
+
+        <div class="mission-field">
           <label for="m-profile" class="field-label">Agent CLI Profile</label>
           <select id="m-profile" class="select-compact">
             <option value="agy">Antigravity CLI (agy)</option>
@@ -536,6 +637,20 @@
       <button type="button" id="tl-delete-btn" class="btn btn-quiet btn-xs">Delete history</button>
     </div>
     <ol id="tl-list" class="timeline-list" aria-labelledby="tl-dialog-title"></ol>
+    <form id="tl-chat-form" class="mission-chat-form is-modal" hidden>
+      <label for="tl-chat-input" class="sr-only">Send a message to this agent</label>
+      <div class="mission-chat-input-row">
+        <textarea id="tl-chat-input" class="mission-chat-input" rows="2" placeholder="Reply to agent… (Enter to send, Shift+Enter for new line)"></textarea>
+        <button type="submit" id="tl-chat-send" class="btn btn-primary">Send</button>
+      </div>
+      <div class="mission-chat-footer">
+        <div id="tl-chat-quick" class="mission-chat-quick" hidden>
+          <button type="button" class="btn btn-quiet btn-xs" data-tl-quick-reply="y">Allow (y)</button>
+          <button type="button" class="btn btn-quiet btn-xs" data-tl-quick-reply="n">Deny (n)</button>
+        </div>
+        <span id="tl-chat-hint" class="mono-meta">Enter to send · Shift+Enter for newline</span>
+      </div>
+    </form>
   </dialog>
 
   <!-- SCOUT: NEW EXPEDITION DIALOG -->
@@ -716,6 +831,71 @@
         <button type="button" id="sc-copy-cmd-btn" class="btn btn-primary">Kopiuj komendę</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- WORLD MAP: ADD CITY (PROJECT CLI GENERATOR) DIALOG -->
+  <dialog id="add-city-dialog" class="sheet-dialog" closedby="any" aria-labelledby="ac-dialog-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="ac-dialog-title" class="sheet-title">Found a New City</h1>
+        <p class="mono-meta">Name your settlement and copy the generated <code class="md-code">ink project add</code> CLI command to register it on the World Map.</p>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="add-city-dialog" aria-label="Close">Close</button>
+    </div>
+
+    <form id="ac-form" class="answer-form mission-form">
+      <div class="mission-grid">
+        <div class="mission-field">
+          <label for="ac-name" class="field-label">City / Project Name</label>
+          <input type="text" id="ac-name" class="text-input" placeholder="e.g. Stormhold or AgentInk" maxlength="120" autofocus>
+        </div>
+
+        <div class="mission-field">
+          <label for="ac-path" class="field-label">Repository Path</label>
+          <input type="text" id="ac-path" class="text-input" value="." placeholder=". or /path/to/repo" autocorrect="off" autocapitalize="none" spellcheck="false">
+        </div>
+
+        <div class="mission-field">
+          <label for="ac-slug" class="field-label">Slug (optional)</label>
+          <input type="text" id="ac-slug" class="text-input" placeholder="auto-generated from city name" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="64">
+        </div>
+
+        <div class="mission-field">
+          <label for="ac-type" class="field-label">Project Type (optional)</label>
+          <input type="text" id="ac-type" class="text-input" placeholder="e.g. go, python, web, rust" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="40">
+        </div>
+
+        <div class="mission-field">
+          <label for="ac-orchestrator" class="field-label">Orchestrator (optional)</label>
+          <select id="ac-orchestrator" class="select-compact">
+            <option value="">Default</option>
+            <option value="rex">rex</option>
+            <option value="herdr">herdr</option>
+            <option value="headless">headless</option>
+            <option value="none">none</option>
+          </select>
+        </div>
+
+        <div class="mission-field">
+          <label for="ac-specs-dir" class="field-label">Specs Directory (optional)</label>
+          <input type="text" id="ac-specs-dir" class="text-input" placeholder="docs/specs" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="120">
+        </div>
+      </div>
+
+      <div class="mission-field">
+        <label for="ac-output" class="field-label">Generated CLI command</label>
+        <textarea id="ac-output" class="text-area mission-output" rows="3" readonly></textarea>
+        <span class="mono-meta">Run this in your terminal (inside the repository when path is <code class="md-code">.</code>). The new city appears on the map once registered.</span>
+      </div>
+
+      <div class="sheet-footer mission-footer">
+        <span id="ac-copy-status" class="mono-meta" role="status" aria-live="polite"></span>
+        <div class="mission-footer-actions">
+          <button type="button" class="btn btn-quiet" data-close-dialog="add-city-dialog">Close</button>
+          <button type="submit" id="ac-copy-btn" class="btn btn-primary">Copy CLI Command</button>
+        </div>
+      </div>
+    </form>
   </dialog>
 
   <script type="module" src="/assets/app.js"></script>

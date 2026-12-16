@@ -366,8 +366,10 @@ type SkillPreviewItem struct {
 	RuleID string `json:"rule_id,omitempty"`
 }
 
-// MissionPreviewRequest is POST /v1/projects/{slug}/missions/preview.
+// MissionPreviewRequest is POST /v1/projects/{slug}/missions/preview or POST /v1/missions/preview.
 type MissionPreviewRequest struct {
+	Project  string   `json:"project,omitempty"`
+	Cwd      string   `json:"cwd,omitempty"`
 	Profile  string   `json:"profile,omitempty"`
 	Model    string   `json:"model,omitempty"`
 	Effort   string   `json:"effort,omitempty"`
@@ -378,17 +380,20 @@ type MissionPreviewRequest struct {
 	Tags     []string `json:"tags,omitempty"`
 }
 
-// MissionPreviewResponse is returned by POST /v1/projects/{slug}/missions/preview.
+// MissionPreviewResponse is returned by POST /v1/projects/{slug}/missions/preview or POST /v1/missions/preview.
 type MissionPreviewResponse struct {
 	Preamble       string             `json:"preamble"`
 	Items          []SkillPreviewItem `json:"items"`
 	Warnings       []string           `json:"warnings,omitempty"`
 	CommandPreview string             `json:"command_preview"`
 	BriefPreview   string             `json:"brief_preview"`
+	Cwd            string             `json:"cwd,omitempty"`
 }
 
-// LaunchMissionRequest is POST /v1/projects/{slug}/missions.
+// LaunchMissionRequest is POST /v1/projects/{slug}/missions or POST /v1/missions.
 type LaunchMissionRequest struct {
+	Project        string   `json:"project,omitempty"`
+	Cwd            string   `json:"cwd,omitempty"`
 	Profile        string   `json:"profile,omitempty"`
 	Model          string   `json:"model,omitempty"`
 	Effort         string   `json:"effort,omitempty"`
@@ -404,6 +409,7 @@ type LaunchMissionRequest struct {
 type MissionView struct {
 	MissionID      string             `json:"mission_id"`
 	Project        string             `json:"project"`
+	Cwd            string             `json:"cwd,omitempty"`
 	SpecID         string             `json:"spec_id,omitempty"`
 	Workflow       string             `json:"workflow,omitempty"`
 	Stage          string             `json:"stage,omitempty"`
@@ -436,6 +442,17 @@ type FocusMissionResponse struct {
 	Focused     bool   `json:"focused"`
 	AppSwitched bool   `json:"app_switched"`
 	Hint        string `json:"hint,omitempty"`
+}
+
+// SendMissionInputRequest is POST /v1/missions/{id}/input or POST /v1/scout/expeditions/{id}/input.
+type SendMissionInputRequest struct {
+	Text string `json:"text"`
+}
+
+// SendMissionInputResponse is returned by POST /v1/missions/{id}/input or POST /v1/scout/expeditions/{id}/input.
+type SendMissionInputResponse struct {
+	MissionID string `json:"mission_id"`
+	Sent      bool   `json:"sent"`
 }
 
 // Mission activity kinds (ADR 0016): what an agent hook reported, normalized.

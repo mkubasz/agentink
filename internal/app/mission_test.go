@@ -182,7 +182,7 @@ func assertRestartReconcileAndAllowAnyRefusal(t *testing.T, cfg config.Config, d
 	}
 
 	// MS-1: TCP WebHandler with HTTPAllowAny=true MUST refuse launch & preview with 403.
-	for _, path := range []string{"/v1/projects/demo/missions", "/v1/projects/demo/missions/preview"} {
+	for _, path := range []string{"/v1/missions", "/v1/missions/preview", "/v1/projects/demo/missions", "/v1/projects/demo/missions/preview"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8090"+path, bytes.NewBufferString(`{"prompt":"x"}`))
 		req.Host = "127.0.0.1:8090"

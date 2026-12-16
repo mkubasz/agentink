@@ -60,17 +60,18 @@ const (
 
 // Scout domain sentinel errors.
 var (
-	ErrEmptyTopic         = errors.New("scout: research topic must not be empty")
-	ErrExpeditionNotFound = errors.New("scout: expedition not found")
-	ErrWaypointNotFound   = errors.New("scout: waypoint not found")
-	ErrBadWaypointStatus  = errors.New("scout: invalid waypoint status (use pending, active, done, blocked)")
-	ErrEmptyWaypoints     = errors.New("scout: expedition plan must have at least one waypoint")
-	ErrEmptyMessage       = errors.New("scout: journal note must not be empty")
-	ErrEmptyReport        = errors.New("scout: report markdown must not be empty")
-	ErrNoReportToExport   = errors.New("scout: expedition has no saved report yet")
-	ErrBadRuntimeMode     = errors.New("scout: unsupported runtime_mode (use rex or api)")
-	ErrAPIRuntimePending  = errors.New("scout: native API runtime (INK-7) is not enabled yet — use Rex CLI mode or copy the command preview")
-	ErrBadExportPath      = errors.New("scout: invalid export filename")
+	ErrEmptyTopic           = errors.New("scout: research topic must not be empty")
+	ErrExpeditionNotFound   = errors.New("scout: expedition not found")
+	ErrExpeditionNotRunning = errors.New("scout: expedition is not running")
+	ErrWaypointNotFound     = errors.New("scout: waypoint not found")
+	ErrBadWaypointStatus    = errors.New("scout: invalid waypoint status (use pending, active, done, blocked)")
+	ErrEmptyWaypoints       = errors.New("scout: expedition plan must have at least one waypoint")
+	ErrEmptyMessage         = errors.New("scout: journal note must not be empty")
+	ErrEmptyReport          = errors.New("scout: report markdown must not be empty")
+	ErrNoReportToExport     = errors.New("scout: expedition has no saved report yet")
+	ErrBadRuntimeMode       = errors.New("scout: unsupported runtime_mode (use rex or api)")
+	ErrAPIRuntimePending    = errors.New("scout: native API runtime (INK-7) is not enabled yet — use Rex CLI mode or copy the command preview")
+	ErrBadExportPath        = errors.New("scout: invalid export filename")
 )
 
 // IsValidWaypointStatus reports whether s is a supported waypoint status.

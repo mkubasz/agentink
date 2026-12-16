@@ -38,6 +38,8 @@ func (s *spyRuntime) Focus(context.Context, agentsdomain.LaunchHandle) (agentsdo
 	return agentsdomain.FocusResult{}, nil
 }
 
+func (s *spyRuntime) SendInput(context.Context, agentsdomain.LaunchHandle, string) error { return nil }
+
 func (s *spyRuntime) Stop(context.Context, agentsdomain.LaunchHandle) error { return nil }
 
 // G8 (D0b): an expedition started by the Scout launcher gets the hooks and

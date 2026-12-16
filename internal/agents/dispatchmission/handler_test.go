@@ -38,9 +38,13 @@ type fakeRuntime struct {
 	launchCalls   int
 	stopCalls     int
 	focusCalls    int
+	sendCalls     int
 	launchErr     error
+	sendErr       error
 	lastReq       domain.LaunchRequest
 	lastStopData  map[string]string
+	lastSentText  string
+	lastSentData  map[string]string
 	launchStarted chan string
 	releaseLaunch chan struct{}
 }
@@ -48,7 +52,12 @@ type fakeRuntime struct {
 func (*fakeRuntime) Kind() string { return "rex" }
 
 func (*fakeRuntime) Capabilities() domain.RuntimeCapabilities {
-	return domain.RuntimeCapabilities{SupportsFocus: true, SupportsStop: true, SupportsInteractiveTerminal: true}
+	return domain.RuntimeCapabilities{
+		SupportsFocus:               true,
+		SupportsStop:                true,
+		SupportsSendInput:           true,
+		SupportsInteractiveTerminal: true,
+	}
 }
 
 func (f *fakeRuntime) Launch(_ context.Context, req domain.LaunchRequest) (domain.LaunchHandle, error) {
@@ -92,6 +101,17 @@ func (f *fakeRuntime) Focus(_ context.Context, _ domain.LaunchHandle) (domain.Fo
 	f.mu.Unlock()
 
 	return domain.FocusResult{Focused: true, AppSwitched: false, Hint: "switch manually"}, nil
+}
+
+func (f *fakeRuntime) SendInput(_ context.Context, h domain.LaunchHandle, text string) error {
+	f.mu.Lock()
+	f.sendCalls++
+	f.lastSentText = text
+	f.lastSentData = h.Data
+	err := f.sendErr
+	f.mu.Unlock()
+
+	return err
 }
 
 func (f *fakeRuntime) Stop(_ context.Context, h domain.LaunchHandle) error {
@@ -139,6 +159,7 @@ func setupDispatch(t *testing.T, enableLaunch bool, maxActive int) (*dispatchmis
 		Runtime:      rt,
 		EnableLaunch: enableLaunch,
 		MaxActive:    maxActive,
+		DataDir:      t.TempDir(),
 		Now: func() time.Time {
 			now = now.Add(time.Millisecond)
 
@@ -315,4 +336,185 @@ func TestDispatchMission_ConcurrentStopDuringInFlightLaunchClosesSpawnedBlock(t 
 	if stopCalls != 1 || stoppedBlock != "block:"+missionID {
 		t.Fatalf("expected spawned block %q to be closed once on concurrent stop, got calls=%d block=%q", "block:"+missionID, stopCalls, stoppedBlock)
 	}
+}
+
+func newGlobalMissionMux(h *dispatchmission.Handler) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/missions/preview", h.HandlePreview)
+	mux.HandleFunc("POST /v1/missions", h.HandleLaunch)
+	mux.HandleFunc("GET /v1/missions", h.HandleList)
+	mux.HandleFunc("POST /v1/missions/{id}/input", h.HandleSendInput)
+	mux.HandleFunc("POST /v1/missions/{id}/stop", h.HandleStop)
+
+	return mux
+}
+
+func postMissionJSON(mux *http.ServeMux, path, body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, path, bytes.NewBufferString(body))
+	mux.ServeHTTP(rec, req)
+
+	return rec
+}
+
+func TestDispatchMission_GlobalStandaloneMissionDefaultCwd(t *testing.T) {
+	t.Parallel()
+
+	h, rt, _ := setupDispatch(t, true, 4)
+	mux := newGlobalMissionMux(h)
+
+	// Preview without project resolves default <dataDir>/missions cwd.
+	prevRec := postMissionJSON(mux, "/v1/missions/preview", `{"prompt":"standalone audit"}`)
+	if prevRec.Code != http.StatusOK {
+		t.Fatalf("global preview code=%d body=%s", prevRec.Code, prevRec.Body.String())
+	}
+
+	var prev api.MissionPreviewResponse
+	if err := json.Unmarshal(prevRec.Body.Bytes(), &prev); err != nil || filepath.Base(prev.Cwd) != "missions" {
+		t.Fatalf("global preview = (%+v, %v), want cwd .../missions", prev, err)
+	}
+
+	// Launch with default cwd succeeds with Project="" and valid stream project.
+	r1 := postMissionJSON(mux, "/v1/missions", `{"prompt":"solo task","idempotency_key":"solo-1"}`)
+	if r1.Code != http.StatusCreated {
+		t.Fatalf("global launch code=%d body=%s", r1.Code, r1.Body.String())
+	}
+
+	var m1 api.MissionView
+	if err := json.Unmarshal(r1.Body.Bytes(), &m1); err != nil {
+		t.Fatalf("decode m1: %v", err)
+	}
+
+	if m1.Project != "" || filepath.Base(m1.Cwd) != "missions" || m1.Status != domain.MissionStatusRunning {
+		t.Fatalf("global m1 = %+v", m1)
+	}
+
+	if rt.lastReq.Project != domain.GlobalMissionProject {
+		t.Fatalf("runtime project = %q, want %q", rt.lastReq.Project, domain.GlobalMissionProject)
+	}
+
+	// Dedup by idempotency key works for global missions too.
+	if rDup := postMissionJSON(mux, "/v1/missions", `{"prompt":"solo task","idempotency_key":"solo-1"}`); rDup.Code != http.StatusOK {
+		t.Fatalf("global dedup code=%d, want 200", rDup.Code)
+	}
+
+	// Stopping a global mission succeeds cleanly without empty eventlog project errors.
+	if stopRec := postMissionJSON(mux, "/v1/missions/"+m1.MissionID+"/stop", `{}`); stopRec.Code != http.StatusOK {
+		t.Fatalf("stop global mission code=%d body=%s", stopRec.Code, stopRec.Body.String())
+	}
+}
+
+func TestDispatchMission_GlobalStandaloneMissionCustomCwdAndValidation(t *testing.T) {
+	t.Parallel()
+
+	h, rt, _ := setupDispatch(t, true, 4)
+	mux := newGlobalMissionMux(h)
+
+	// Relative and missing custom cwds are rejected with 400.
+	for _, body := range []string{
+		`{"prompt":"bad cwd","cwd":"relative/dir"}`,
+		`{"prompt":"missing cwd","cwd":"/nonexistent/agentink/dir-xyz"}`,
+	} {
+		if rec := postMissionJSON(mux, "/v1/missions", body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid cwd %s code=%d, want 400", body, rec.Code)
+		}
+	}
+
+	// Launch with explicit custom cwd preserves custom cwd and lists under missions-global filter.
+	customDir := t.TempDir()
+	bodyBytes, _ := json.Marshal(api.LaunchMissionRequest{
+		Prompt:         "work in custom folder",
+		Cwd:            customDir,
+		IdempotencyKey: "solo-2",
+	})
+
+	r2 := postMissionJSON(mux, "/v1/missions", string(bodyBytes))
+	if r2.Code != http.StatusCreated {
+		t.Fatalf("custom cwd launch code=%d body=%s", r2.Code, r2.Body.String())
+	}
+
+	var m2 api.MissionView
+	if err := json.Unmarshal(r2.Body.Bytes(), &m2); err != nil {
+		t.Fatalf("decode m2: %v", err)
+	}
+
+	if m2.Project != "" || m2.Cwd != customDir || rt.lastReq.Cwd != customDir {
+		t.Fatalf("custom cwd m2 = %+v (lastReq.Cwd=%q)", m2, rt.lastReq.Cwd)
+	}
+
+	listRec := httptest.NewRecorder()
+	mux.ServeHTTP(listRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/missions?project="+domain.GlobalMissionProject, nil))
+
+	var listed []api.MissionView
+	if err := json.Unmarshal(listRec.Body.Bytes(), &listed); err != nil || len(listed) != 1 || listed[0].MissionID != m2.MissionID {
+		t.Fatalf("list global missions = (%+v, %v), want 1 (%s)", listed, err, m2.MissionID)
+	}
+}
+
+func TestDispatchMission_SendInputValidationAndStateTransition(t *testing.T) {
+	t.Parallel()
+
+	hOff, _, _ := setupDispatch(t, false, 4)
+	muxOff := newGlobalMissionMux(hOff)
+
+	if rec := postMissionJSON(muxOff, "/v1/missions/M1/input", `{"text":"hello"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("disabled SendInput code=%d, want 403", rec.Code)
+	}
+
+	h, rt, _ := setupDispatch(t, true, 4)
+	mux := newGlobalMissionMux(h)
+
+	m := launchGlobalMissionForTest(t, mux, `{"prompt":"initial task","idempotency_key":"chat-1"}`)
+
+	for _, tc := range []struct {
+		name string
+		path string
+		body string
+		want int
+	}{
+		{"empty input", "/v1/missions/" + m.MissionID + "/input", `{"text":"   "}`, http.StatusBadRequest},
+		{"unknown mission", "/v1/missions/UNKNOWN/input", `{"text":"hi"}`, http.StatusNotFound},
+	} {
+		if rec := postMissionJSON(mux, tc.path, tc.body); rec.Code != tc.want {
+			t.Fatalf("%s code=%d, want %d", tc.name, rec.Code, tc.want)
+		}
+	}
+
+	rec := postMissionJSON(mux, "/v1/missions/"+m.MissionID+"/input", `{"text":"line 1\r\nline 2"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid SendInput code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	var resp api.SendMissionInputResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || !resp.Sent || resp.MissionID != m.MissionID {
+		t.Fatalf("SendInput resp = (%+v, %v)", resp, err)
+	}
+
+	if rt.sendCalls != 1 || rt.lastSentText != "line 1\nline 2" {
+		t.Fatalf("runtime got sendCalls=%d text=%q", rt.sendCalls, rt.lastSentText)
+	}
+
+	if stopRec := postMissionJSON(mux, "/v1/missions/"+m.MissionID+"/stop", `{}`); stopRec.Code != http.StatusOK {
+		t.Fatalf("stop code=%d", stopRec.Code)
+	}
+
+	if afterStop := postMissionJSON(mux, "/v1/missions/"+m.MissionID+"/input", `{"text":"too late"}`); afterStop.Code != http.StatusConflict {
+		t.Fatalf("stopped mission SendInput code=%d, want 409", afterStop.Code)
+	}
+}
+
+func launchGlobalMissionForTest(t *testing.T, mux *http.ServeMux, body string) api.MissionView {
+	t.Helper()
+
+	rec := postMissionJSON(mux, "/v1/missions", body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("launch code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	var m api.MissionView
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+		t.Fatalf("decode mission: %v", err)
+	}
+
+	return m
 }

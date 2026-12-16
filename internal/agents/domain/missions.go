@@ -34,6 +34,19 @@ const (
 	MissionStatusStopped   = "stopped"
 )
 
+// GlobalMissionProject is the valid eventlog project slug used for standalone
+// missions launched without a registered repository.
+const GlobalMissionProject = "missions-global"
+
+// StreamProject returns a non-empty eventlog slug for a mission's project.
+func StreamProject(project string) string {
+	if s := strings.TrimSpace(project); s != "" {
+		return s
+	}
+
+	return GlobalMissionProject
+}
+
 // Default & maximum list limits for missions.
 const (
 	DefaultMissionsLimit = 50
@@ -54,6 +67,7 @@ func IsActiveMissionStatus(status string) bool {
 type MissionQueuedData struct {
 	MissionID      string                 `json:"mission_id"`
 	Project        string                 `json:"project"`
+	Cwd            string                 `json:"cwd,omitempty"`
 	SpecID         string                 `json:"spec_id,omitempty"`
 	Workflow       string                 `json:"workflow,omitempty"`
 	Stage          string                 `json:"stage,omitempty"`
@@ -158,13 +172,14 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 	}
 
 	proj := d.Project
-	if proj == "" {
+	if proj == "" && e.Project != GlobalMissionProject {
 		proj = e.Project
 	}
 
 	view := api.MissionView{
 		MissionID:      id,
 		Project:        proj,
+		Cwd:            d.Cwd,
 		SpecID:         d.SpecID,
 		Workflow:       d.Workflow,
 		Stage:          d.Stage,
@@ -185,7 +200,7 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 
 	m.byID[id] = view
 	if d.IdempotencyKey != "" {
-		m.byKey[idempKey(proj, d.IdempotencyKey)] = id
+		m.byKey[idempKey(StreamProject(proj), d.IdempotencyKey)] = id
 	}
 
 	return nil
@@ -399,7 +414,7 @@ func (m *Missions) FindByIdempotencyKey(project, key string) (api.MissionView, b
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	id, ok := m.byKey[idempKey(project, key)]
+	id, ok := m.byKey[idempKey(StreamProject(project), key)]
 	if !ok {
 		return api.MissionView{}, false
 	}
@@ -464,8 +479,14 @@ func (m *Missions) List(f MissionFilter) []api.MissionView {
 	out := make([]api.MissionView, 0, len(m.byID))
 
 	for _, v := range m.byID {
-		if f.Project != "" && v.Project != f.Project {
-			continue
+		if f.Project != "" {
+			if f.Project == GlobalMissionProject {
+				if v.Project != "" {
+					continue
+				}
+			} else if v.Project != f.Project {
+				continue
+			}
 		}
 
 		if f.Status != "" && !matchMissionStatus(v.Status, f.Status) {

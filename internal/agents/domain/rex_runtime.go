@@ -21,6 +21,7 @@ const (
 	defaultRexOpTimeout     = 5 * time.Second
 	macRexRelPath           = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 	rexKeySessionID         = "session_id"
+	rexKeyBlockID           = "block_id"
 )
 
 // RexRunner executes one rex CLI invocation with optional stdin JSON and returns stdout.
@@ -140,6 +141,7 @@ func (*RexRuntime) Capabilities() RuntimeCapabilities {
 	return RuntimeCapabilities{
 		SupportsFocus:               true,
 		SupportsStop:                true,
+		SupportsSendInput:           true,
 		SupportsInteractiveTerminal: true,
 	}
 }
@@ -219,7 +221,7 @@ func (r *RexRuntime) Inspect(ctx context.Context, handle LaunchHandle) (InspectR
 
 	payload := map[string]any{
 		rexKeySessionID: sessionID,
-		"block_id":      blockID,
+		rexKeyBlockID:   blockID,
 		"method":        "process",
 	}
 
@@ -279,7 +281,7 @@ func (r *RexRuntime) Focus(ctx context.Context, handle LaunchHandle) (FocusResul
 
 	_, err = r.apiCallServer(callCtx, srv, sessionID, "session.focus_block", map[string]any{
 		rexKeySessionID: sessionID,
-		"block_id":      blockID,
+		rexKeyBlockID:   blockID,
 	})
 	if err != nil {
 		return FocusResult{}, classifyRexError(err)
@@ -293,6 +295,75 @@ func (r *RexRuntime) Focus(ctx context.Context, handle LaunchHandle) (FocusResul
 	}
 
 	return res, nil
+}
+
+// SendInput pastes text into the mission's Rex terminal block via `block.event`
+// (preserving multi-line input cleanly for bracketed-paste TUIs) and presses Enter.
+func (r *RexRuntime) SendInput(ctx context.Context, handle LaunchHandle, text string) error {
+	normalized, err := NormalizeMissionInput(text)
+	if err != nil {
+		return err
+	}
+
+	sessionID, blockID, err := extractRexTarget(handle)
+	if err != nil {
+		return err
+	}
+
+	callCtx, cancel := withBoundedTimeout(ctx, r.opTimeout)
+	defer cancel()
+
+	srv := r.serverFor(handle)
+
+	_, err = r.apiCallServer(callCtx, srv, sessionID, "block.event", map[string]any{
+		rexKeySessionID: sessionID,
+		rexKeyBlockID:   blockID,
+		"event": map[string]any{
+			"type": "paste",
+			"payload": map[string]any{
+				"text": normalized,
+			},
+		},
+	})
+	if err != nil {
+		if isRexNotFound(err) {
+			return fmt.Errorf("%w: rex block or session closed", ErrMissionNotActive)
+		}
+
+		return classifyRexError(err)
+	}
+
+	keyArgs := baseArgsForServer(srv, "send-key", "--session", sessionID, "--block", blockID, "enter")
+	if _, err := r.runner(callCtx, nil, keyArgs...); err != nil {
+		if isRexNotFound(err) {
+			return fmt.Errorf("%w: rex block or session closed", ErrMissionNotActive)
+		}
+
+		return classifyRexError(err)
+	}
+
+	return nil
+}
+
+// NormalizeMissionInput normalizes line endings and validates a chat message
+// sent to an active interactive mission.
+func NormalizeMissionInput(text string) (string, error) {
+	normalized := strings.ReplaceAll(text, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+
+	if strings.TrimSpace(normalized) == "" {
+		return "", ErrEmptyPrompt
+	}
+
+	if len(normalized) > MaxPromptBytes {
+		return "", fmt.Errorf("%w: got %d bytes", ErrPromptTooLarge, len(normalized))
+	}
+
+	if strings.ContainsRune(normalized, '\x00') {
+		return "", fmt.Errorf("%w: NUL byte in mission input", ErrForbiddenFlag)
+	}
+
+	return normalized, nil
 }
 
 // Stop interrupts the mission's process with best-effort Ctrl+C and closes ONLY
@@ -314,7 +385,7 @@ func (r *RexRuntime) Stop(ctx context.Context, handle LaunchHandle) error {
 
 	_, err = r.apiCallServer(callCtx, srv, sessionID, "block.close", map[string]any{
 		rexKeySessionID: sessionID,
-		"block_id":      blockID,
+		rexKeyBlockID:   blockID,
 	})
 	if err != nil && !isRexNotFound(err) {
 		return classifyRexError(err)

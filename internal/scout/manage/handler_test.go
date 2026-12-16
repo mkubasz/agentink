@@ -32,6 +32,7 @@ func (s stubProjects) Get(slug string) (api.Project, error) {
 type fakeLauncher struct {
 	enabled  bool
 	launched []domain.ScoutLaunchInput
+	sent     []string
 	stopped  int
 }
 
@@ -56,6 +57,12 @@ func (f *fakeLauncher) Launch(_ context.Context, in domain.ScoutLaunchInput) (do
 
 func (f *fakeLauncher) Focus(_ context.Context, _ map[string]string) (api.FocusMissionResponse, error) {
 	return api.FocusMissionResponse{Focused: true}, nil
+}
+
+func (f *fakeLauncher) SendInput(_ context.Context, _ map[string]string, text string) error {
+	f.sent = append(f.sent, text)
+
+	return nil
 }
 
 func (f *fakeLauncher) Stop(_ context.Context, _ map[string]string) error {
@@ -217,5 +224,44 @@ func TestHandler_InitSandboxAndSyncsReport(t *testing.T) {
 	labReport, err := os.ReadFile(filepath.Join(st.Config.WorkspaceDir, "report.md"))
 	if err != nil || string(labReport) != md {
 		t.Fatalf("expected report.md synced into lab workspace, err=%v got=%q", err, string(labReport))
+	}
+}
+
+func TestHandler_SendInputExpedition(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	projDir := t.TempDir()
+	h, _, launcher := newTestScoutHandler(t, projDir)
+
+	exp, err := h.CreateExpedition(ctx, api.CreateScoutExpeditionRequest{
+		Topic:     "Chat follow-up",
+		Objective: "Verify sending chat messages to a running Scout expedition",
+	})
+	if err != nil {
+		t.Fatalf("CreateExpedition: %v", err)
+	}
+
+	// Planned expedition rejects input with ErrExpeditionNotRunning.
+	if _, err := h.SendInputExpedition(ctx, exp.ID, api.SendMissionInputRequest{Text: "hello"}); !errors.Is(err, domain.ErrExpeditionNotRunning) {
+		t.Fatalf("planned SendInput err = %v, want ErrExpeditionNotRunning", err)
+	}
+
+	if _, err := h.LaunchExpedition(ctx, exp.ID); err != nil {
+		t.Fatalf("LaunchExpedition: %v", err)
+	}
+
+	// Empty message rejected.
+	if _, err := h.SendInputExpedition(ctx, exp.ID, api.SendMissionInputRequest{Text: "  "}); !errors.Is(err, domain.ErrEmptyMessage) {
+		t.Fatalf("empty SendInput err = %v, want ErrEmptyMessage", err)
+	}
+
+	resp, err := h.SendInputExpedition(ctx, exp.ID, api.SendMissionInputRequest{Text: "check benchmarks too"})
+	if err != nil || !resp.Sent || resp.MissionID != exp.ID {
+		t.Fatalf("SendInputExpedition = (%+v, %v)", resp, err)
+	}
+
+	if len(launcher.sent) != 1 || launcher.sent[0] != "check benchmarks too" {
+		t.Fatalf("launcher.sent = %q, want 1 message", launcher.sent)
 	}
 }
