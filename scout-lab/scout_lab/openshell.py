@@ -124,7 +124,7 @@ def build_openshell_commands(
     build_image_cmd = f"docker build -t {q_img} {q_dir}"
     marimo_inner = f"marimo edit --headless --host 0.0.0.0 --port {port} --no-token {q_nb}"
     create_cmd = (
-        f"{build_image_cmd} && openshell sandbox create --name {q_name} --from {q_img} "
+        f"{build_image_cmd} && openshell sandbox create --detach --name {q_name} --from {q_img} "
         f"--policy {q_policy} --forward {port} -- {marimo_inner}"
     )
 

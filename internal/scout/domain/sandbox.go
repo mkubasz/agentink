@@ -507,7 +507,7 @@ func BuildOpenShellCommands(cfg api.ScoutSandboxConfig) api.ScoutSandboxCommands
 	buildCmd := fmt.Sprintf("docker build -t %s %s", shellQuotePOSIX(imageTag), shellQuotePOSIX(workDir))
 	marimoCmd := fmt.Sprintf("marimo edit --headless --host 0.0.0.0 --port %d --no-token /sandbox/notebooks/research_lab.py", port)
 	createCmd := fmt.Sprintf(
-		"%s && openshell sandbox create --name %s --from %s --policy %s --forward %d -- %s",
+		"%s && openshell sandbox create --detach --name %s --from %s --policy %s --forward %d -- %s",
 		buildCmd,
 		shellQuotePOSIX(name),
 		shellQuotePOSIX(imageTag),

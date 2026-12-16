@@ -17,6 +17,7 @@ uv run --project scout-lab mypy
 openshell policy lint scout-lab/openshell-policy.yaml
 docker build -t agentink/scout-lab:latest ./scout-lab
 openshell sandbox create \
+  --detach \
   --name scout-lab \
   --from agentink/scout-lab:latest \
   --policy ./scout-lab/openshell-policy.yaml \

@@ -25,6 +25,8 @@ def test_openshell_policy_default_and_airgapped() -> None:
     assert "filesystem_policy:" in policy
     assert "pypi_readonly:" in policy
     assert "github_readonly:" in policy
+    assert "    - /dev/shm" in policy
+    assert "    - /home/sandbox" in policy
     assert 'run_as_user: "1500"' in policy
 
     airgapped = render_openshell_policy(allow_pypi=False, allow_github=False, allow_arxiv=False)
@@ -43,7 +45,7 @@ def test_openshell_commands_quote_paths_and_forward_marimo(tmp_path: Path) -> No
     assert cmds.image_tag == "agentink/scout-tokenizer-01:latest"
     assert f"docker build -t agentink/scout-tokenizer-01:latest '{lab_dir}'" == cmds.build_image_cmd
     assert (
-        "openshell sandbox create --name scout-tokenizer-01 "
+        "openshell sandbox create --detach --name scout-tokenizer-01 "
         "--from agentink/scout-tokenizer-01:latest" in cmds.create_cmd
     )
     assert "--forward 2718 -- marimo edit --headless --host 0.0.0.0 --port 2718" in cmds.create_cmd
