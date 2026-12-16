@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS questions (
 	rev INTEGER NOT NULL,
 	kind TEXT NOT NULL,
 	title TEXT NOT NULL,
+	body TEXT NOT NULL DEFAULT '',
+	options_json TEXT NOT NULL DEFAULT '[]',
 	critical BOOLEAN NOT NULL,
 	status TEXT NOT NULL,
 	spec_id TEXT NOT NULL,
@@ -97,6 +99,12 @@ CREATE TABLE IF NOT EXISTS questions (
 	plan_id TEXT NOT NULL,
 	area TEXT NOT NULL,
 	tags_json TEXT NOT NULL,
+	answer_choice TEXT NOT NULL DEFAULT '',
+	answer_label TEXT NOT NULL DEFAULT '',
+	answer_recommended BOOLEAN NOT NULL DEFAULT FALSE,
+	answer_words TEXT NOT NULL DEFAULT '',
+	answer_actor TEXT NOT NULL DEFAULT '',
+	search_text TEXT NOT NULL DEFAULT '',
 	asked_at TEXT NOT NULL,
 	answered_at TEXT NOT NULL
 );
@@ -223,11 +231,13 @@ type PlanRecord struct {
 
 // Index wraps inkd's single-writer disposable DuckDB index.
 type Index struct {
-	mu     sync.Mutex
-	db     *sql.DB
-	path   string
-	logger *slog.Logger
-	closed bool
+	mu           sync.Mutex
+	db           *sql.DB
+	path         string
+	logger       *slog.Logger
+	closed       bool
+	ftsAvailable bool
+	ftsDirty     bool
 }
 
 // Open opens or recreates the disposable DuckDB index at dbPath, ensures mode
@@ -259,7 +269,16 @@ func Open(ctx context.Context, dbPath string, logger *slog.Logger) (*Index, erro
 		return nil, fmt.Errorf("duckindex: chmod: %w", err)
 	}
 
-	return &Index{db: db, path: dbPath, logger: logger}, nil
+	ftsOK := probeFTSExtension(ctx, db)
+
+	return &Index{db: db, path: dbPath, logger: logger, ftsAvailable: ftsOK, ftsDirty: ftsOK}, nil
+}
+
+func probeFTSExtension(ctx context.Context, db *sql.DB) bool {
+	// Never call INSTALL fts (requires network); only load if pre-installed locally.
+	_, err := db.ExecContext(ctx, "LOAD fts")
+
+	return err == nil
 }
 
 func openAndInit(ctx context.Context, dbPath string) (*sql.DB, error) {
@@ -427,6 +446,13 @@ func (idx *Index) applyProjectRegistered(ctx context.Context, e eventlog.Envelop
 	return err
 }
 
+type indexedQuestionOption struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Recommended bool   `json:"recommended"`
+	Why         string `json:"why,omitempty"`
+}
+
 func (idx *Index) applyQuestionAsked(ctx context.Context, e eventlog.Envelope) error {
 	var asked struct {
 		Question json.RawMessage `json:"question"`
@@ -437,14 +463,16 @@ func (idx *Index) applyQuestionAsked(ctx context.Context, e eventlog.Envelope) e
 	}
 
 	var q struct {
-		Kind     string   `json:"kind"`
-		Title    string   `json:"title"`
-		Critical bool     `json:"critical"`
-		SpecID   string   `json:"spec_id"`
-		RoundID  string   `json:"round_id"`
-		PlanID   string   `json:"plan_id"`
-		Area     string   `json:"area"`
-		Tags     []string `json:"tags"`
+		Kind     string                  `json:"kind"`
+		Title    string                  `json:"title"`
+		Body     string                  `json:"body"`
+		Options  []indexedQuestionOption `json:"options"`
+		Critical bool                    `json:"critical"`
+		SpecID   string                  `json:"spec_id"`
+		RoundID  string                  `json:"round_id"`
+		PlanID   string                  `json:"plan_id"`
+		Area     string                  `json:"area"`
+		Tags     []string                `json:"tags"`
 		Spec     *struct {
 			Path string `json:"path"`
 		} `json:"spec"`
@@ -454,10 +482,7 @@ func (idx *Index) applyQuestionAsked(ctx context.Context, e eventlog.Envelope) e
 		return fmt.Errorf("duckindex: question payload: %w", err)
 	}
 
-	rev := e.Rev
-	if rev <= 0 {
-		rev = 1
-	}
+	rev := max(e.Rev, 1)
 
 	specID := q.SpecID
 	if specID == "" && q.Spec != nil && q.Spec.Path != "" {
@@ -466,15 +491,22 @@ func (idx *Index) applyQuestionAsked(ctx context.Context, e eventlog.Envelope) e
 		}
 	}
 
-	tagsJSON, _ := json.Marshal(nonNilSlice(q.Tags))
+	tags := nonNilSlice(q.Tags)
+	tagsJSON, _ := json.Marshal(tags)
+	optsJSON, _ := json.Marshal(q.Options)
+	searchText := buildQuestionSearchText(q.Title, q.Body, q.Area, tags, "", "")
 
 	_, err := idx.db.ExecContext(ctx,
 		`INSERT OR REPLACE INTO questions
-		 (question_id, project, rev, kind, title, critical, status, spec_id, round_id, plan_id, area, tags_json, asked_at, answered_at)
-		 VALUES (?, ?, ?, ?, ?, ?, 'asked', ?, ?, ?, ?, ?, ?, '')`,
-		questionID(e.Subject), e.Project, rev, q.Kind, q.Title, q.Critical,
-		specID, q.RoundID, q.PlanID, q.Area, string(tagsJSON), e.At.UTC().Format(fixedRFC3339Nano),
+		 (question_id, project, rev, kind, title, body, options_json, critical, status, spec_id, round_id, plan_id, area, tags_json,
+		  answer_choice, answer_label, answer_recommended, answer_words, answer_actor, search_text, asked_at, answered_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'asked', ?, ?, ?, ?, ?, '', '', FALSE, '', '', ?, ?, '')`,
+		questionID(e.Subject), e.Project, rev, q.Kind, q.Title, q.Body, string(optsJSON), q.Critical,
+		specID, q.RoundID, q.PlanID, q.Area, string(tagsJSON), searchText, e.At.UTC().Format(fixedRFC3339Nano),
 	)
+	if err == nil {
+		idx.ftsDirty = true
+	}
 
 	return err
 }
@@ -482,6 +514,11 @@ func (idx *Index) applyQuestionAsked(ctx context.Context, e eventlog.Envelope) e
 func (idx *Index) applyAnswerConfirmed(ctx context.Context, e eventlog.Envelope) error {
 	var c struct {
 		ConfirmedAt string `json:"confirmed_at"`
+		Words       string `json:"words"`
+		Source      struct {
+			Actor string `json:"actor"`
+		} `json:"source"`
+		Fields map[string]answerFieldPayload `json:"fields"`
 	}
 
 	_ = json.Unmarshal(e.Data, &c)
@@ -494,12 +531,98 @@ func (idx *Index) applyAnswerConfirmed(ctx context.Context, e eventlog.Envelope)
 		}
 	}
 
+	qid := questionID(e.Subject)
+	choice := extractAnswerChoice(c.Fields)
+
+	var title, body, area, tagsJSON, optsJSON string
+
+	_ = idx.db.QueryRowContext(ctx,
+		`SELECT title, body, area, tags_json, options_json FROM questions WHERE question_id = ?`,
+		qid,
+	).Scan(&title, &body, &area, &tagsJSON, &optsJSON)
+
+	label, recommended := matchChosenOption(optsJSON, choice)
+
+	var tags []string
+
+	_ = json.Unmarshal([]byte(tagsJSON), &tags)
+
+	searchText := buildQuestionSearchText(title, body, area, tags, label, c.Words)
+
 	_, err := idx.db.ExecContext(ctx,
-		`UPDATE questions SET status = 'confirmed', answered_at = ? WHERE question_id = ?`,
-		at, questionID(e.Subject),
+		`UPDATE questions
+		 SET status = 'confirmed',
+		     answered_at = ?,
+		     answer_choice = ?,
+		     answer_label = ?,
+		     answer_recommended = ?,
+		     answer_words = ?,
+		     answer_actor = ?,
+		     search_text = ?
+		 WHERE question_id = ?`,
+		at, choice, label, recommended, strings.TrimSpace(c.Words), strings.TrimSpace(c.Source.Actor), searchText, qid,
 	)
+	if err == nil {
+		idx.ftsDirty = true
+	}
 
 	return err
+}
+
+type answerFieldPayload struct {
+	Kind  string `json:"kind"`
+	Value any    `json:"value"`
+}
+
+func extractAnswerChoice(fields map[string]answerFieldPayload) string {
+	if f, ok := fields["choice"]; ok {
+		if s, ok := f.Value.(string); ok {
+			return strings.TrimSpace(strings.ToUpper(s))
+		}
+	}
+
+	if f, ok := fields["stamp"]; ok {
+		if b, ok := f.Value.(bool); ok {
+			if b {
+				return "APPROVE"
+			}
+
+			return "REJECT"
+		}
+	}
+
+	return ""
+}
+
+func matchChosenOption(optsJSON, choice string) (string, bool) {
+	if choice == "" || optsJSON == "" {
+		return "", false
+	}
+
+	var opts []indexedQuestionOption
+	if err := json.Unmarshal([]byte(optsJSON), &opts); err != nil {
+		return "", false
+	}
+
+	for _, opt := range opts {
+		if strings.EqualFold(strings.TrimSpace(opt.Key), choice) {
+			return strings.TrimSpace(opt.Label), opt.Recommended
+		}
+	}
+
+	return "", false
+}
+
+func buildQuestionSearchText(title, body, area string, tags []string, answerLabel, answerWords string) string {
+	parts := make([]string, 0, 6)
+
+	for _, s := range []string{title, body, area, strings.Join(tags, " "), answerLabel, answerWords} {
+		if t := strings.TrimSpace(s); t != "" {
+			parts = append(parts, t)
+		}
+	}
+
+	return strings.Join(parts, "\n")
 }
 
 func (idx *Index) updateQuestionStatus(ctx context.Context, id, status string) error {

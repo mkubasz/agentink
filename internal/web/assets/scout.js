@@ -1,4 +1,5 @@
 import { ScoutPixiMap } from '/assets/scout-map.js';
+import { createScoutMarimoWorkbench } from '/assets/scout-marimo.js';
 
 const STATUS_LABELS = {
   planned: 'Planned',
@@ -54,13 +55,25 @@ function fmtTime(iso) {
 }
 
 export function createScoutController(deps) {
-  const { apiFetch, el: rawEl, renderMarkdown, showBanner, getProjects, getHubStatus, copyText, openQuestionDialog, openTimeline } = deps;
+  const { apiFetch, el: rawEl, renderMarkdown, showBanner, getProjects, getHubStatus, copyText, openQuestionDialog, openTimeline, onOpenFile } = deps;
   const el = (tag, attrs = {}, ...children) =>
     rawEl(
       tag,
       attrs,
       ...children.flat(Infinity).filter((c) => c !== '' && c !== null && c !== undefined && c !== false),
     );
+
+  const marimoWorkbench = createScoutMarimoWorkbench({
+    apiFetch,
+    el,
+    showBanner,
+    copyText,
+    getHubStatus,
+    onOpenFile,
+    onSandboxUpdated: (sb) => {
+      scoutState.activeSandbox = sb;
+    },
+  });
 
   const scoutState = {
     equipment: [],
@@ -173,7 +186,10 @@ export function createScoutController(deps) {
   function render() {
     updateNavBadge();
     const panel = document.getElementById('view-scout');
-    if (!panel || panel.hidden) return;
+    if (!panel || panel.hidden) {
+      marimoWorkbench.pausePolling();
+      return;
+    }
 
     ensurePixiMap();
     const exp = getActiveExpedition();
@@ -965,6 +981,7 @@ export function createScoutController(deps) {
     if (!host) return;
 
     if (!exp) {
+      marimoWorkbench.unmount();
       host.hidden = true;
       host.replaceChildren();
       return;
@@ -992,6 +1009,13 @@ export function createScoutController(deps) {
       }
     };
 
+    if (isReady && cmds && sb) {
+      marimoWorkbench.mount(host, exp, sb, { onRefreshTemplate: initSandbox });
+      return;
+    }
+
+    marimoWorkbench.unmount();
+
     const runtimePills = sb
       ? [
           el('span', { class: `pill ${sb.openshell_installed ? 'pill-ok' : 'pill-warn'}` }, sb.openshell_installed ? 'openshell ✓' : 'openshell: not in PATH'),
@@ -1003,97 +1027,29 @@ export function createScoutController(deps) {
     const head = el('div', { class: 'scout-section-head' }, [
       el('div', { class: 'scout-plan-head-left' }, [
         el('h2', { class: 'section-heading' }, 'Implementation Sandbox (OpenShell + Marimo)'),
-        el('span', { class: `pill ${isReady ? 'pill-ok' : 'pill-muted'}` }, isReady ? 'Ready · Py 3.14 + uv' : 'Not initialized'),
+        el('span', { class: 'pill pill-muted' }, 'Not initialized'),
         ...runtimePills,
       ]),
       el('div', { class: 'scout-wp-card-actions' }, [
-        isReady && cfg?.marimo_url
-          ? el(
-              'a',
-              {
-                class: 'btn btn-quiet btn-xs',
-                href: cfg.marimo_url,
-                target: '_blank',
-                rel: 'noopener noreferrer',
-              },
-              `Open Marimo (${cfg.marimo_port || 2718})`,
-            )
-          : '',
         el(
           'button',
           {
             type: 'button',
-            class: `btn ${isReady ? 'btn-quiet' : 'btn-primary'} btn-xs`,
+            class: 'btn btn-primary btn-xs',
             onClick: () => void initSandbox(),
           },
-          isReady ? 'Refresh template & report.md' : 'Initialize sandbox (Py 3.14 + Marimo)',
+          'Initialize sandbox (Py 3.14 + Marimo)',
         ),
-      ]),
-    ]);
-
-    if (!isReady || !cmds) {
-      host.replaceChildren(
-        head,
-        el(
-          'p',
-          { class: 'mono-meta' },
-          'Generate an isolated Python 3.14 workspace (`uv` + `uv_build`) with an interactive Marimo notebook, `Dockerfile`, and NVIDIA OpenShell policy (`openshell-policy.yaml`) to safely implement and verify research findings.',
-        ),
-      );
-      return;
-    }
-
-    const cmdRow = (label, value, toastMsg) =>
-      el('div', { class: 'scout-sandbox-cmd-row' }, [
-        el('span', { class: 'scout-step-sublabel' }, label),
-        el('div', { class: 'scout-sandbox-cmd-bar' }, [
-          el('code', { class: 'scout-sandbox-cmd-code' }, value),
-          el(
-            'button',
-            {
-              type: 'button',
-              class: 'btn btn-quiet btn-xs',
-              onClick: () => void copyText(value, toastMsg),
-            },
-            'Copy',
-          ),
-        ]),
-      ]);
-
-    const filesList = (sb?.files || []).map((f) => el('code', { class: 'md-code' }, f));
-
-    const details = el('details', { class: 'scout-sandbox-details' }, [
-      el('summary', { class: 'scout-wp-summary' }, [
-        el('span', { class: 'scout-wp-summary-title' }, 'Sandbox details, files, and openshell-policy.yaml'),
-        el('span', { class: 'mono-meta' }, `${filesList.length} files`),
-      ]),
-      el('div', { class: 'scout-wp-body' }, [
-        el('p', { class: 'mono-meta' }, `Workspace: ${cfg.workspace_dir}${cfg.image_tag ? ` · Image: ${cfg.image_tag}` : ''}`),
-        filesList.length > 0 ? el('div', { class: 'scout-sandbox-files' }, filesList) : '',
-        cmds.build_image_cmd ? cmdRow('1. Build local Docker image', cmds.build_image_cmd, 'Copied docker build command.') : '',
-        cmdRow('Forward Marimo port', cmds.forward_cmd, 'Copied openshell forward command.'),
-        cmdRow('Connect sandbox shell', cmds.connect_cmd, 'Copied openshell connect command.'),
-        cmdRow('Validate policy (offline)', cmds.policy_lint_cmd, 'Copied openshell policy lint command.'),
-        cmdRow('Local Marimo preview (uv)', cmds.local_marimo_cmd, 'Copied local uv + marimo command.'),
-        sb?.policy_preview
-          ? el('div', { class: 'scout-sandbox-policy' }, [
-              el('span', { class: 'scout-step-sublabel' }, 'openshell-policy.yaml (Landlock + default-deny egress)'),
-              el(
-                'pre',
-                { class: 'md-pre', role: 'region', 'aria-label': 'OpenShell Policy YAML', tabindex: '0' },
-                el('code', { class: 'language-yaml' }, sb.policy_preview),
-              ),
-            ])
-          : '',
       ]),
     ]);
 
     host.replaceChildren(
       head,
-      el('div', { class: 'scout-sandbox-primary' }, [
-        cmdRow('Run Marimo in NVIDIA OpenShell container', cmds.create_cmd, 'Copied openshell sandbox create command.'),
-      ]),
-      details,
+      el(
+        'p',
+        { class: 'mono-meta' },
+        'Generate an isolated Python 3.14 workspace (`uv` + `uv_build`) with an interactive Marimo notebook (`notebooks/research_lab.py`), CodeMirror 6 editor, `Dockerfile`, and NVIDIA OpenShell policy (`openshell-policy.yaml`).',
+      ),
     );
   }
 

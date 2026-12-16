@@ -4,6 +4,7 @@ import { renderInlineMarkdown as renderInlineMarkdownShared, renderMarkdown as r
 import { createScoutController } from '/assets/scout.js';
 import { bindImeSafeEnterSubmit, createMissionTimeline, isOwnerQuestionTool, permissionQuickActions } from '/assets/mission-timeline.js';
 import { createMissionsController } from '/assets/missions.js';
+import { createStewardController } from '/assets/steward.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const THEME_STORAGE_KEY = 'agentink-color-scheme';
@@ -608,7 +609,7 @@ function stageAllowedStatuses(workflow, stageId) {
 }
 
 async function apiFetch(path, options = {}) {
-  const signal = AbortSignal.timeout(10_000);
+  const signal = options.signal ?? AbortSignal.timeout(10_000);
   const res = await fetch(path, { ...options, signal });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
@@ -669,6 +670,7 @@ function selectProjectFilter(slug) {
 
 let codeReviewModal = null;
 let missionDialogAttachments = null;
+let stewardController = null;
 
 function openFileInCodeMirror(opts) {
   if (!codeReviewModal) return;
@@ -4576,6 +4578,7 @@ const scoutController = createScoutController({
   getHubStatus: () => state.hubStatus,
   copyText: copyTextHelper,
   openQuestionDialog,
+  onOpenFile: openFileInCodeMirror,
 });
 
 const missionsController = createMissionsController({
@@ -4633,6 +4636,36 @@ function init() {
   });
   scoutController.bindEvents();
   missionsController.bindEvents();
+  stewardController = createStewardController({
+    apiFetch,
+    renderMarkdown,
+    refreshAll,
+    refreshMissions,
+    getHubStatus: () => state.status,
+    getEstateSnapshot: () => ({
+      activeView: state.view,
+      projectFilter: state.project,
+      projects: state.projects || [],
+      openQuestions: (state.worldPendingInbox || []).length,
+      specsCount: (state.worldSpecs || []).length,
+      activeMissions: (state.missions || []).filter((m) => m.status === 'running' || m.status === 'queued').length,
+      expeditionsCount: (state.scoutExpeditions || []).length,
+    }),
+    navigate: async ({ view, project, spec_id, question_id }) => {
+      if (project !== undefined && project !== null) {
+        selectProjectFilter(project);
+        const sel = document.getElementById('project-filter');
+        if (sel) sel.value = project;
+      }
+      if (view) switchView(view);
+      if (spec_id && project) {
+        await openSpecDialog(project, spec_id);
+      } else if (question_id) {
+        await openQuestionDialog(question_id);
+      }
+    },
+  });
+  stewardController.bindEvents();
 
   for (const btn of document.querySelectorAll('.nav-tab')) {
     btn.addEventListener('click', () => switchView(btn.dataset.view));

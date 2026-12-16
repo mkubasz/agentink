@@ -83,18 +83,20 @@ type ScoutSandboxConfig struct {
 
 // ScoutSandboxCommands holds copy-ready NVIDIA OpenShell + Marimo CLI commands.
 type ScoutSandboxCommands struct {
-	PolicyLintCmd string `json:"policy_lint_cmd"`
-	BuildImageCmd string `json:"build_image_cmd"`
-	CreateCmd     string `json:"create_cmd"`
-	MarimoCmd     string `json:"marimo_cmd"`
-	ForwardCmd    string `json:"forward_cmd"`
-	ConnectCmd    string `json:"connect_cmd"`
-	LogsCmd       string `json:"logs_cmd"`
-	LocalMarimo   string `json:"local_marimo_cmd"`
+	PolicyLintCmd     string `json:"policy_lint_cmd"`
+	BuildImageCmd     string `json:"build_image_cmd"`
+	CreateCmd         string `json:"create_cmd"`
+	MarimoCmd         string `json:"marimo_cmd"`
+	ForwardCmd        string `json:"forward_cmd"`
+	ConnectCmd        string `json:"connect_cmd"`
+	LogsCmd           string `json:"logs_cmd"`
+	StopCmd           string `json:"stop_cmd,omitempty"`
+	UploadNotebookCmd string `json:"upload_notebook_cmd,omitempty"`
+	LocalMarimo       string `json:"local_marimo_cmd"`
 }
 
 // ScoutSandboxStatus is returned by GET /v1/scout/expeditions/{id}/sandbox and
-// POST /v1/scout/expeditions/{id}/sandbox/init.
+// POST /v1/scout/expeditions/{id}/sandbox/{init,start,stop}.
 type ScoutSandboxStatus struct {
 	ExpeditionID       string               `json:"expedition_id"`
 	Config             ScoutSandboxConfig   `json:"config"`
@@ -104,6 +106,26 @@ type ScoutSandboxStatus struct {
 	OpenShellInstalled bool                 `json:"openshell_installed"`
 	DockerInstalled    bool                 `json:"docker_installed"`
 	UVInstalled        bool                 `json:"uv_installed"`
+	MarimoReachable    bool                 `json:"marimo_reachable"`
+	MarimoProbeError   string               `json:"marimo_probe_error,omitempty"`
+	RunnerState        string               `json:"runner_state,omitempty"`
+	RunnerError        string               `json:"runner_error,omitempty"`
+	RunnerUpdatedAt    *time.Time           `json:"runner_updated_at,omitempty"`
+}
+
+// SaveScoutSandboxFileRequest is PUT /v1/scout/expeditions/{id}/sandbox/file.
+type SaveScoutSandboxFileRequest struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// SaveScoutSandboxFileResponse is returned by PUT /v1/scout/expeditions/{id}/sandbox/file.
+type SaveScoutSandboxFileResponse struct {
+	Path           string `json:"path"`
+	AbsPath        string `json:"abs_path"`
+	Bytes          int    `json:"bytes"`
+	SyncedToRunner bool   `json:"synced_to_runner"`
+	SyncWarning    string `json:"sync_warning,omitempty"`
 }
 
 // InitScoutSandboxRequest is POST /v1/scout/expeditions/{id}/sandbox/init.

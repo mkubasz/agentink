@@ -21,10 +21,13 @@ At the same time, AgentInk's Scout UI needed:
 2. **Per-expedition sandbox scaffolding in `internal/scout/`**:
    - `POST /v1/scout/expeditions/{id}/sandbox/init` and `ink scout sandbox init <id>` materialize `<data>/scouts/<id>/lab/` with `pyproject.toml`, `Dockerfile`, `openshell-policy.yaml`, `experiments/` (`py.typed`), `tests/`, and an interactive `notebooks/research_lab.py` seeded with the expedition's topic, objective, waypoints, and live `report.md` viewer.
    - Saving a report automatically syncs `report.md` into the expedition's lab directory when provisioned.
-   - `GET /v1/scout/expeditions/{id}/sandbox` exposes copy-ready OpenShell commands (`openshell sandbox create --from ... --policy ... --forward 2718 -- marimo edit ...`, `openshell forward start`, `openshell sandbox connect`, `openshell policy lint`) plus local availability probes for `openshell`, `docker`, and `uv`.
-3. **Scout UI disclosures & Markdown formatting (`internal/web/assets/`)**:
+   - `GET /v1/scout/expeditions/{id}/sandbox` exposes copy-ready OpenShell commands (`openshell sandbox create --from ... --policy ... --forward 2718 -- marimo edit ... --watch --skip-update-check ...`, `openshell forward start`, `openshell sandbox connect`, `openshell policy lint`) plus local availability probes for `openshell`, `docker`, and `uv`, live loopback Marimo reachability (`127.0.0.1:<port>`), and managed container runner status.
+   - `POST /v1/scout/expeditions/{id}/sandbox/{start,stop}` (behind `LocalLaunchGuard` and `--enable-agent-launch`) starts and stops the isolated **NVIDIA OpenShell + Docker** container only (never invoking `uv` or `marimo` directly on the host — confirmed by owner round `scout-marimo-r1`, `01M9ZPYZHD42AWN23J121RP00W` choice B).
+   - `PUT /v1/scout/expeditions/{id}/sandbox/file` writes UTF-8 text files strictly within `<data>/scouts/<id>/lab/` (symlink- and traversal-checked) and uploads edits via `openshell sandbox upload` into running containers so `marimo edit --watch` reloads live.
+3. **Scout UI disclosures, CodeMirror 6 workbench & embedded Marimo iframe (`internal/web/assets/`)**:
    - Upgraded strict-CSP-safe `renderMarkdown` to support GFM tables, horizontal rules, heading hierarchy, task lists, and keyboard-scrollable `<pre role="region" tabindex="0"><code>` blocks.
    - Scholar Plan and Report panels collapse with `hidden="until-found"` (preserving Find-in-Page via `beforematch`), while individual waypoints render as native `<details>` disclosures with Markdown-formatted goals and Scout findings.
+   - Hybrid Marimo Research Lab workbench (`internal/web/assets/scout-marimo.js`, confirmed by owner round `scout-marimo-r1`, `01M9ZPY1Z9FP4EM34Q3CTYW0WG` choice A): inline ShadowRoot-mounted CodeMirror 6 editor for viewing/editing/saving `notebooks/research_lab.py` and sandbox files alongside an embedded live Marimo `<iframe>` (loopback-only CSP `frame-src 'self' http://127.0.0.1:* http://localhost:*`) with fullscreen expand/dock via `moveBefore()` so active Marimo sessions never reload.
 
 ## Alternatives
 

@@ -8,7 +8,7 @@
 
 *A local-first hub (`inkd` + `ink`) for orchestrating AI coding agents, tracking specs, launching research Scouts, and signing off decisions on Onyx Boox, Supernote, or the browser panel.*
 
-[🗺️ The World Map](#-i-the-world-map--chart-your-realms) · [🏰 Founding a New City](#-founding-a-new-city-adding-projects) · [⚒️ Village & Quest Board](#-ii-the-project-village--every-repo-a-living-settlement) · [🧭 Scout Expeditions](#-iv-the-scouts-trail--research-expeditions) · [⚔️ Live Missions & CodeMirror Review](#-v-live-missions-rich-timeline--codemirror-6-review) · [🔌 MCP Server](#-model-context-protocol-ink-mcp) · [📜 DM Grimoire (CLI)](#-the-dungeon-masters-grimoire-cli-reference)
+[🗺️ The World Map](#-i-the-world-map--chart-your-realms) · [🏰 Founding a New City](#-founding-a-new-city-adding-projects) · [⚒️ Village & Quest Board](#-ii-the-project-village--every-repo-a-living-settlement) · [🧭 Scout Expeditions](#-iv-the-scouts-trail--research-expeditions) · [⚔️ Live Missions & CodeMirror Review](#-v-live-missions-rich-timeline--codemirror-6-review) · [👑 Estate Steward](#-vi-estate-steward--built-in-ai-assistant--agnostic-providers) · [🔌 MCP Server](#-model-context-protocol-ink-mcp) · [📜 DM Grimoire (CLI)](#-the-dungeon-masters-grimoire-cli-reference)
 
 </div>
 
@@ -25,7 +25,7 @@ Every coding agent in your party is an eager adventurer — fast with a blade, t
 3. **You decree the answer** — by handwriting on e-ink parchment (with OCR & confirmation) or directly in the web panel.
 4. **The hub delivers your decree** straight back into the spec file and wakes the waiting agent in your own words.
 
-Meanwhile, every repository you manage lives as a **settlement on the World Map**, complete with a pixel-art village, a wood-and-parchment **Quest Board**, a **Garrison** for dispatching live agent missions, and a **Scout Expedition Map** for deep research quests.
+Meanwhile, every repository you manage lives as a **settlement on the World Map**, complete with a pixel-art village, a wood-and-parchment **Quest Board**, a **Garrison** for dispatching live agent missions, a **Scout Expedition Map** for deep research quests, and an **Estate Steward** AI assistant right on your desk.
 
 ---
 
@@ -99,6 +99,30 @@ Dispatch **Claude Code** or **Antigravity CLI (`agy`)** missions from the **Garr
 - **CodeMirror 6 + Inline Code Review (`@codemirror/merge`):** Clicking any `file://` link or **CodeMirror** button opens a vendored, offline CodeMirror 6 modal with **File / Unified Diff / Split Diff** modes against `git HEAD`, `+` gutter buttons for inline line comments, and one-click **Insert into chat** to send structured review feedback back to the running agent.
 - **Screenshots, Documents & `@` Project Paths:** Paste screenshots directly (`Cmd+V` / `Ctrl+V`), drag-and-drop images or documents (stored locally under `<data>/attachments/` with `0600` permissions), or type `@` / click **`@ Path`** to attach project file paths in both the mission chat and New Mission dialog.
 - **Optional Auto-Approve Mode:** Toggle **Auto-approve tool permissions (`--dangerously-skip-permissions`)** in the Mission dialog or pass `--skip-permissions` to `ink mission launch` to run Claude Code or Antigravity CLI without confirming every tool call.
+
+---
+
+### VI. Estate Steward — Built-In AI Assistant & Agnostic Providers
+
+Press **`⌘.` / `Ctrl+.`** (or click the floating **Estate Steward** button) from any view to open a non-modal slide-over assistant that inspects and organizes your entire AgentInk workspace over local API tools:
+
+<p align="center">
+  <img src="docs/assets/screenshots/estate-steward.png" alt="AgentInk Estate Steward slide-over assistant alongside the Project Village" width="100%" />
+</p>
+
+- **Provider-Agnostic (Local CLI + HTTP API):** Run lightweight local CLIs (**Claude Code Haiku**, **Antigravity / Google CLI**, **Codex CLI**, **Gemini CLI** — each with its own isolated config directory) or OpenAI-compatible HTTP gateways (**OpenRouter**, **Cloudflare Workers AI**, **Google Gemini API**, **OpenAI Nano**, local **Ollama**, or custom endpoints). All keys stay strictly local in `<data>/steward.json` (`chmod 0600`).
+- **Safe Tool Gating (`Ask` / `Auto`):** Read tools (projects, specs, Inbox, plans, missions, Scout expeditions, repository file search) run automatically; in **Ask** mode every state-mutating tool asks for inline approval (`Approve`, `Allow for chat`, `Deny`), and `critical: true` Inbox questions always require your explicit stamp.
+- **DuckDB Decision Analytics:** Ask about recurring themes, tags, or past rulings — Estate Steward queries the local `hub.duckdb` analytical index (`analyze_decisions` and read-only `query_decisions_sql`).
+- **AgentInk Profile & Language (`English` / `Polski`):** Open **Profile** from the top bar or Steward header to customize the assistant name, switch between **English** and **Polski**, configure providers, and run **Test Connection** or **Live Ping**.
+
+<details>
+<summary><strong>⚙️ AgentInk Profile — Estate Steward Settings &amp; Language Selector</strong></summary>
+
+<p align="center">
+  <img src="docs/assets/screenshots/steward-profile.png" alt="AgentInk Profile dialog showing Estate Steward settings, English/Polski language selector, and provider controls" width="100%" />
+</p>
+
+</details>
 
 ---
 

@@ -69,15 +69,28 @@ func TestScaffoldSandboxWorkspace_ProducesPython314MarimoOpenShellLab(t *testing
 		`marimo>=0.26.1,<0.27`,
 	)
 	assertLabFileContains(t, labDir, "openshell-policy.yaml", "version: 1", "filesystem_policy:", "/dev/shm", "/home/sandbox", `run_as_user: "1500"`, "pypi_readonly:", "arxiv_readonly:")
-	assertLabFileContains(t, labDir, "Dockerfile", "FROM ghcr.io/astral-sh/uv:0.13.9 AS uv", "FROM python:3.14-slim-bookworm", "EXPOSE 2799")
+	assertLabFileContains(t, labDir, "Dockerfile", "FROM ghcr.io/astral-sh/uv:0.13.9 AS uv", "FROM python:3.14-slim-bookworm", "EXPOSE 2799", "--watch", "--skip-update-check")
 	assertLabFileContains(t, labDir, filepath.Join("notebooks", "research_lab.py"), "def _(TOPIC, mo):", "Tokenizer from scratch")
 
 	cmds := domain.BuildOpenShellCommands(cfg)
-	if !strings.Contains(cmds.BuildImageCmd, "docker build -t agentink/") ||
-		!strings.Contains(cmds.CreateCmd, "openshell sandbox create --detach --name ") ||
-		!strings.Contains(cmds.CreateCmd, "--from agentink/") ||
-		!strings.Contains(cmds.CreateCmd, "--forward 2799 -- marimo edit") {
-		t.Errorf("unexpected OpenShell create command: %q", cmds.CreateCmd)
+	assertContainsAll(t, cmds.BuildImageCmd, "docker build -t agentink/")
+	assertContainsAll(t, cmds.CreateCmd,
+		"openshell sandbox create --detach --name ",
+		"--from agentink/",
+		"--forward 2799 -- marimo edit",
+		"--watch",
+	)
+	assertContainsAll(t, cmds.StopCmd, "openshell sandbox stop ")
+	assertContainsAll(t, cmds.UploadNotebookCmd, "openshell sandbox upload ")
+}
+
+func assertContainsAll(t *testing.T, got string, wants ...string) {
+	t.Helper()
+
+	for _, want := range wants {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q missing %q", got, want)
+		}
 	}
 }
 

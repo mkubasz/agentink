@@ -14,7 +14,7 @@ import (
 var assetsFS embed.FS
 
 const (
-	cspHeader      = "default-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+	cspHeader      = "default-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'; base-uri 'self'"
 	assetCSPHeader = "default-src 'none'"
 )
 

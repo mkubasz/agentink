@@ -8,14 +8,14 @@ import { copyWithFeedback } from '/assets/markdown.js';
 
 let cmModulePromise = null;
 
-function loadCM() {
+export function loadCM() {
   if (!cmModulePromise) {
     cmModulePromise = import('/assets/vendor/codemirror.min.js');
   }
   return cmModulePromise;
 }
 
-function languageExtension(cm, lang) {
+export function languageExtension(cm, lang) {
   switch (String(lang || '').toLowerCase()) {
     case 'go':
     case 'golang':
@@ -54,7 +54,7 @@ function languageExtension(cm, lang) {
   }
 }
 
-function buildAgentInkTheme(cm) {
+export function buildAgentInkTheme(cm) {
   const { tags } = cm;
   const highlight = cm.HighlightStyle.define([
     { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.definitionKeyword], color: 'var(--agent)', fontWeight: '600' },
@@ -299,6 +299,7 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
   const prevChunkBtn = document.getElementById('cr-prev-chunk');
   const nextChunkBtn = document.getElementById('cr-next-chunk');
   const searchBtn = document.getElementById('cr-search-btn');
+  const saveFileBtn = document.getElementById('cr-save-file-btn');
   const copyFileBtn = document.getElementById('cr-copy-file-btn');
   const addSelectionCommentBtn = document.getElementById('cr-comment-sel-btn');
   const reviewBar = document.getElementById('cr-review-bar');
@@ -319,6 +320,10 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     startLine: 0,
     endLine: 0,
     mode: 'file', // 'file' | 'unified' | 'split'
+    editable: false,
+    dirty: false,
+    saving: false,
+    onSave: null,
     editingLine: 0, // line number currently showing the new-comment form
     editingEndLine: 0,
     comments: [], // [{ id, path, relPath, title, startLine, endLine, text }]
@@ -377,6 +382,14 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     }
   }
 
+  function syncSaveButton() {
+    if (!saveFileBtn) return;
+    const show = Boolean(state.editable && typeof state.onSave === 'function' && state.mode === 'file');
+    saveFileBtn.hidden = !show;
+    saveFileBtn.disabled = !show || state.saving || !state.dirty;
+    saveFileBtn.textContent = state.saving ? 'Saving…' : state.dirty ? 'Save •' : 'Saved';
+  }
+
   function syncToolbar() {
     if (modeGroup) modeGroup.hidden = !state.hasDiff;
     if (diffNavGroup) diffNavGroup.hidden = !state.hasDiff || state.mode === 'file';
@@ -386,7 +399,28 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     if (addSelectionCommentBtn) {
       addSelectionCommentBtn.hidden = state.mode === 'split';
     }
+    syncSaveButton();
     syncReviewBar();
+  }
+
+  async function triggerSave() {
+    if (!state.editable || typeof state.onSave !== 'function' || state.saving || !state.view) return;
+    const text = state.view.state.doc.toString();
+    state.saving = true;
+    syncSaveButton();
+    if (statusEl) statusEl.textContent = 'Saving…';
+    try {
+      const msg = await state.onSave(text);
+      state.content = text;
+      state.dirty = false;
+      if (statusEl) statusEl.textContent = typeof msg === 'string' && msg ? msg : 'Saved';
+    } catch (err) {
+      if (statusEl) statusEl.textContent = '';
+      showBanner(`Save failed: ${err.message}`, 'error');
+    } finally {
+      state.saving = false;
+      syncSaveButton();
+    }
   }
 
   function createReviewExtensions(cm) {
@@ -646,6 +680,7 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     state.cm = cm;
     if (statusEl) statusEl.textContent = '';
 
+    const canEdit = Boolean(state.editable && typeof state.onSave === 'function' && state.mode === 'file');
     const langExt = languageExtension(cm, state.language);
     const themeExts = buildAgentInkTheme(cm);
     const baseExts = [
@@ -658,9 +693,38 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
       cm.highlightActiveLine(),
       cm.highlightSelectionMatches(),
       cm.search({ top: true }),
-      cm.keymap.of([...cm.defaultKeymap, ...cm.searchKeymap, ...cm.foldKeymap]),
-      cm.EditorState.readOnly.of(true),
-      cm.EditorView.editable.of(false),
+      cm.keymap.of([
+        ...(canEdit
+          ? [
+              {
+                key: 'Mod-s',
+                run: () => {
+                  void triggerSave();
+                  return true;
+                },
+              },
+              cm.indentWithTab,
+              ...cm.historyKeymap,
+            ]
+          : []),
+        ...cm.defaultKeymap,
+        ...cm.searchKeymap,
+        ...cm.foldKeymap,
+      ]),
+      ...(canEdit
+        ? [
+            cm.history(),
+            cm.indentOnInput(),
+            cm.EditorView.updateListener.of((update) => {
+              if (!update.docChanged) return;
+              state.content = update.state.doc.toString();
+              if (!state.dirty) {
+                state.dirty = true;
+                syncSaveButton();
+              }
+            }),
+          ]
+        : [cm.EditorState.readOnly.of(true), cm.EditorView.editable.of(false)]),
       langExt,
       ...themeExts,
     ];
@@ -771,6 +835,10 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     }
   });
 
+  saveFileBtn?.addEventListener('click', () => {
+    void triggerSave();
+  });
+
   copyFileBtn?.addEventListener('click', (e) => {
     copyWithFeedback(e.currentTarget, () => state.content, statusEl);
   });
@@ -812,11 +880,15 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     dialog.returnValue = '';
     state.editingLine = 0;
     state.editingEndLine = 0;
+    state.editable = false;
+    state.dirty = false;
+    state.saving = false;
+    state.onSave = null;
     destroyEditor();
   });
 
   return {
-    async openCode({ title, content, language = 'text', path = '', relPath = '', startLine = 0, endLine = 0, original = '', hasDiff = false }) {
+    async openCode({ title, content, language = 'text', path = '', relPath = '', startLine = 0, endLine = 0, original = '', hasDiff = false, editable = false, onSave = null }) {
       if (!dialog) return;
       state.title = title || relPath || path || 'CodeMirror';
       state.path = path;
@@ -827,7 +899,11 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
       state.hasDiff = Boolean(hasDiff && state.original !== state.content);
       state.startLine = startLine || 0;
       state.endLine = endLine || startLine || 0;
-      state.mode = state.hasDiff ? 'unified' : 'file';
+      state.mode = state.hasDiff && !editable ? 'unified' : 'file';
+      state.editable = Boolean(editable && typeof onSave === 'function');
+      state.dirty = false;
+      state.saving = false;
+      state.onSave = typeof onSave === 'function' ? onSave : null;
       state.editingLine = 0;
       state.editingEndLine = 0;
 
@@ -836,7 +912,7 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
       await renderEditor();
     },
 
-    async openFile({ path, startLine = 0, endLine = 0, label = '', project = '' }) {
+    async openFile({ path, startLine = 0, endLine = 0, label = '', project = '', editable = false, onSave = null }) {
       if (!dialog || !path) return;
       state.title = label || path.split('/').pop() || path;
       state.path = path;
@@ -848,6 +924,10 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
       state.startLine = startLine || 0;
       state.endLine = endLine || startLine || 0;
       state.mode = 'file';
+      state.editable = Boolean(editable && typeof onSave === 'function');
+      state.dirty = false;
+      state.saving = false;
+      state.onSave = typeof onSave === 'function' ? onSave : null;
       state.editingLine = 0;
       state.editingEndLine = 0;
 
@@ -857,7 +937,7 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
       if (statusEl) statusEl.textContent = 'Reading file…';
 
       try {
-        const qs = new URLSearchParams({ path, diff: '1' });
+        const qs = new URLSearchParams({ path, diff: editable ? '0' : '1' });
         if (project) qs.set('project', project);
         const res = await fetch(`/v1/files/content?${qs.toString()}`, { signal: AbortSignal.timeout(10_000) });
         if (!res.ok) {
@@ -878,7 +958,7 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
         state.content = data.content || '';
         state.original = data.original || '';
         state.hasDiff = Boolean(data.has_diff);
-        state.mode = state.hasDiff ? 'unified' : 'file';
+        state.mode = state.hasDiff && !state.editable ? 'unified' : 'file';
         updateHeader();
         await renderEditor();
       } catch (err) {

@@ -57,6 +57,8 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/setlevel"
 	"github.com/mkubasz/agentink/internal/specflow/syncworkspace"
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
+	stewardchat "github.com/mkubasz/agentink/internal/steward/chat"
+	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
 	"github.com/mkubasz/agentink/internal/web"
 )
 
@@ -88,6 +90,8 @@ type App struct {
 	activityLive   *httpapi.SSEBroker
 	scoutVault     *scoutdomain.EquipmentVault
 	scoutHandler   *scoutmanage.Handler
+	stewardVault   *stewarddomain.Vault
+	stewardHandler *stewardchat.Handler
 	specstore      *specdomain.Store
 	scanner        *syncworkspace.Scanner
 	obsBackup      *obsidianbackup.Worker
@@ -145,7 +149,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	scoutVault, err := scoutdomain.OpenEquipmentVault(filepath.Join(cfg.DataDir, "scout-equipment.json"))
+	scoutVault, stewardVault, err := openAuxiliaryVaults(cfg.DataDir)
 	if err != nil {
 		_ = duck.Close()
 		_ = store.Close()
@@ -161,9 +165,10 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		missions:   agentsdomain.NewMissions(),
 		profiles:   profiles,
 		skills:     skills,
-		scoutExps:  scoutdomain.NewExpeditions(),
-		scoutVault: scoutVault,
-		specstore:  specdomain.NewStore(),
+		scoutExps:    scoutdomain.NewExpeditions(),
+		scoutVault:   scoutVault,
+		stewardVault: stewardVault,
+		specstore:    specdomain.NewStore(),
 		sse:        httpapi.NewSSEBroker(),
 		mux:        http.NewServeMux(),
 		webMux:     http.NewServeMux(),
@@ -230,6 +235,20 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.routes()
 
 	return a, nil
+}
+
+func openAuxiliaryVaults(dataDir string) (*scoutdomain.EquipmentVault, *stewarddomain.Vault, error) {
+	scoutVault, err := scoutdomain.OpenEquipmentVault(filepath.Join(dataDir, "scout-equipment.json"))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	stewardVault, err := stewarddomain.OpenVault(filepath.Join(dataDir, "steward.json"), nil)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return scoutVault, stewardVault, nil
 }
 
 func newHealthHandler(dataDir string, duck *duckindex.Index, logger *slog.Logger) *httpapi.HealthHandler {
@@ -375,6 +394,11 @@ func (a *App) wireOptionalWorkers() {
 		DataDir:      a.cfg.DataDir,
 	})
 
+	var sandboxRunner scoutdomain.SandboxRunner
+	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
+		sandboxRunner = scoutmanage.NewOpenShellSandboxRunner(scoutmanage.OpenShellSandboxRunnerOptions{})
+	}
+
 	a.scoutHandler = scoutmanage.New(scoutmanage.Options{
 		Bus:         a.bus,
 		Projects:    a.registry,
@@ -386,8 +410,16 @@ func (a *App) wireOptionalWorkers() {
 			profiles: a.profiles,
 			runtime:  a.runtime,
 		},
-		DataDir:    a.cfg.DataDir,
-		SocketPath: a.cfg.SocketPath,
+		SandboxRunner: sandboxRunner,
+		DataDir:       a.cfg.DataDir,
+		SocketPath:    a.cfg.SocketPath,
+	})
+
+	a.stewardHandler = stewardchat.New(stewardchat.Options{
+		Vault: a.stewardVault,
+		FactoryOpts: stewarddomain.ProviderFactoryOptions{
+			WorkDir: a.cfg.DataDir,
+		},
 	})
 }
 
@@ -459,6 +491,8 @@ func (a *App) routes() {
 	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
 	a.mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleDelete))
 	a.registerScoutWriteRoutes(a.mux, false)
+	a.registerStewardRoutes(a.mux, false)
+	a.registerDecisionAnalyticsRoutes(a.mux, false)
 
 	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
 	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
@@ -473,6 +507,8 @@ func (a *App) routes() {
 	a.webMux.Handle("PUT /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandlePut)))
 	a.webMux.Handle("DELETE /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleDelete)))
 	a.registerScoutWriteRoutes(a.webMux, true)
+	a.registerStewardRoutes(a.webMux, true)
+	a.registerDecisionAnalyticsRoutes(a.webMux, true)
 	a.activityRoutes()
 	a.workspaceFileRoutes()
 	a.webMux.Handle("/", web.New(pagesfonts.FS))
@@ -500,6 +536,26 @@ func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
 	mux.Handle("POST /v1/scout/expeditions/{id}/input", wrap(a.scoutHandler.HandleSendInputExpedition))
 	mux.Handle("POST /v1/scout/expeditions/{id}/stop", wrap(a.scoutHandler.HandleStopExpedition))
 	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/init", wrap(a.scoutHandler.HandleInitSandbox))
+	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/start", wrap(a.scoutHandler.HandleStartSandbox))
+	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/stop", wrap(a.scoutHandler.HandleStopSandbox))
+	mux.Handle("PUT /v1/scout/expeditions/{id}/sandbox/file", wrap(a.scoutHandler.HandleSaveSandboxFile))
+}
+
+func (a *App) registerStewardRoutes(mux *http.ServeMux, guard bool) {
+	wrap := func(h http.HandlerFunc) http.Handler {
+		if guard {
+			return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h)
+		}
+
+		return h
+	}
+
+	mux.Handle("GET /v1/steward/config", http.HandlerFunc(a.stewardHandler.HandleGetConfig))
+	mux.Handle("PUT /v1/steward/config", wrap(a.stewardHandler.HandleUpdateConfig))
+	mux.Handle("PUT /v1/steward/providers/{id}", wrap(a.stewardHandler.HandleUpsertProvider))
+	mux.Handle("DELETE /v1/steward/providers/{id}", wrap(a.stewardHandler.HandleDeleteProvider))
+	mux.Handle("POST /v1/steward/test", wrap(a.stewardHandler.HandleTestProvider))
+	mux.Handle("POST /v1/steward/chat", wrap(a.stewardHandler.HandleChat))
 }
 
 func (a *App) registerSharedRoutes(mux *http.ServeMux) {
@@ -601,6 +657,10 @@ func (a *App) Close() error {
 
 		if a.watchMissions != nil {
 			a.watchMissions.Close()
+		}
+
+		if a.scoutHandler != nil {
+			a.scoutHandler.Close()
 		}
 
 		var errs []error

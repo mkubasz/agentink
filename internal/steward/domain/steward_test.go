@@ -1,0 +1,307 @@
+package domain_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/steward/domain"
+)
+
+func fakeClaudeLookPath(bin string) (string, error) {
+	if bin == "claude" {
+		return "/usr/local/bin/claude", nil
+	}
+
+	return "", errors.New("not found")
+}
+
+func TestVault_PersistenceMaskingAndCustomProviders(t *testing.T) {
+	t.Parallel()
+
+	vaultPath := filepath.Join(t.TempDir(), "steward.json")
+
+	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
+	if err != nil {
+		t.Fatalf("OpenVault: %v", err)
+	}
+
+	if pub := v.Public(); pub.ActiveProvider != "claude-cli" {
+		t.Fatalf("initial active_provider = %q, want claude-cli", pub.ActiveProvider)
+	}
+
+	testKey := "test-token-value-9876"
+	model := "openai/gpt-4.1-nano"
+
+	updated, err := v.UpsertProvider("openrouter", api.UpsertStewardProviderRequest{
+		APIKey: &testKey,
+		Model:  &model,
+	}, time.Now())
+	if err != nil || !updated.HasAPIKey || updated.APIKeyHint != "••••9876" || !updated.Available {
+		t.Fatalf("UpsertProvider openrouter: item=%+v err=%v", updated, err)
+	}
+
+	info, err := os.Stat(vaultPath)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("vault stat perm=%v err=%v, want 0600", info, err)
+	}
+
+	assertVaultCustomLifecycle(t, vaultPath, testKey, model)
+}
+
+func assertVaultCustomLifecycle(t *testing.T, vaultPath, wantKey, wantModel string) {
+	t.Helper()
+
+	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
+	if err != nil {
+		t.Fatalf("reopen OpenVault: %v", err)
+	}
+
+	customURL := "http://127.0.0.1:1234/v1"
+	customModel := "local-tiny"
+
+	if _, err := v.UpsertProvider("my-lmstudio", api.UpsertStewardProviderRequest{
+		Label:   "LM Studio Local",
+		Kind:    api.ProviderKindOpenAI,
+		BaseURL: &customURL,
+		Model:   &customModel,
+	}, time.Now()); err != nil {
+		t.Fatalf("UpsertProvider custom: %v", err)
+	}
+
+	if err := v.DeleteProvider("claude-cli"); !errors.Is(err, domain.ErrBuiltinProtected) {
+		t.Fatalf("DeleteProvider(builtin) = %v, want ErrBuiltinProtected", err)
+	}
+
+	rawOR, _, err := v.ResolveProvider("openrouter")
+	if err != nil || rawOR.APIKey != wantKey || rawOR.Model != wantModel {
+		t.Fatalf("reloaded openrouter mismatch: cfg=%+v err=%v", rawOR, err)
+	}
+
+	if err := v.DeleteProvider("my-lmstudio"); err != nil {
+		t.Fatalf("DeleteProvider(custom): %v", err)
+	}
+}
+
+func TestOpenAICompatProvider_StreamChatAndToolSalvage(t *testing.T) {
+	t.Parallel()
+
+	var gotAuth, gotPath string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"reasoning\":\"checking inbox\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Sprawdzam \"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tc_1\",\"function\":{\"name\":\"list_inbox\",\"arguments\":\"{\\\"status\\\":\\\"pen\"}}]}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"ding\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+
+	prov := domain.NewOpenAICompatProvider(domain.ProviderConfig{
+		ID:        "cloudflare",
+		Kind:      api.ProviderKindOpenAI,
+		BaseURL:   srv.URL + "/accounts/{account_id}/ai/v1",
+		AccountID: "acct-42",
+		APIKey:    "cf-token-1234",
+		Model:     "@cf/google/gemma-4-26b-a4b-it",
+	}, srv.Client())
+
+	var chunks []api.StewardStreamChunk
+
+	err := prov.StreamChat(context.Background(), domain.ChatRequest{
+		SystemPrompt: "Be brief.",
+		Messages:     []api.StewardMessage{{Role: "user", Content: "Co w inboxie?"}},
+		Tools: []api.StewardToolSchema{{
+			Name:        "list_inbox",
+			Description: "List inbox",
+			Parameters:  json.RawMessage(`{"type":"object","properties":{"status":{"type":"string"}}}`),
+		}},
+	}, func(ch api.StewardStreamChunk) error {
+		chunks = append(chunks, ch)
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("StreamChat: %v", err)
+	}
+
+	if gotAuth != "Bearer cf-token-1234" || gotPath != "/accounts/acct-42/ai/v1/chat/completions" {
+		t.Fatalf("unexpected request: auth=%q path=%q", gotAuth, gotPath)
+	}
+
+	assertOpenAIStreamChunks(t, chunks)
+}
+
+func assertOpenAIStreamChunks(t *testing.T, chunks []api.StewardStreamChunk) {
+	t.Helper()
+
+	seen := map[string]bool{}
+	for _, ch := range chunks {
+		seen[ch.Type] = true
+		if ch.Type == "tool_use_end" && ch.ToolCall != nil &&
+			ch.ToolCall.Name == "list_inbox" && string(ch.ToolCall.Arguments) == `{"status":"pending"}` {
+			seen["tool_ok"] = true
+		}
+	}
+
+	for _, key := range []string{"thinking_delta", "text_delta", "tool_ok", "done"} {
+		if !seen[key] {
+			t.Fatalf("missing expected stream chunk %q in %+v", key, chunks)
+		}
+	}
+}
+
+func TestCLIProvider_StreamsClaudeNDJSONAndExtractsStewardTools(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake CLI test is unix-only")
+	}
+
+	dir := t.TempDir()
+	fakeBin := filepath.Join(dir, "fake-claude")
+
+	script := "#!/bin/sh\n" +
+		"cat <<'JSON'\n" +
+		"{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"inspecting...\"}}}\n" +
+		"{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Sprawdzam włości.\\n```steward-tool\\n{\\\"tool_calls\\\":[{\\\"id\\\":\\\"c1\\\",\\\"name\\\":\\\"list_projects\\\",\\\"arguments\\\":{}}]}\\n```\"}}}\n" +
+		"{\"type\":\"result\",\"is_error\":false,\"result\":\"done\"}\n" +
+		"JSON\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0o700); err != nil { //nolint:gosec // test fixture executable
+		t.Fatalf("write fake cli: %v", err)
+	}
+
+	prov := domain.NewCLIProvider(domain.ProviderConfig{
+		ID:         "claude-cli",
+		Kind:       api.ProviderKindCLI,
+		CLIDialect: domain.DialectClaude,
+		Binary:     fakeBin,
+		ConfigDir:  filepath.Join(dir, ".claude"),
+		Model:      "haiku",
+	}, domain.ProviderFactoryOptions{
+		LookPath: func(s string) (string, error) { return s, nil },
+	})
+
+	var (
+		textOut  strings.Builder
+		thinking strings.Builder
+		toolEnds []api.StewardToolCall
+	)
+
+	err := prov.StreamChat(context.Background(), domain.ChatRequest{
+		Messages: []api.StewardMessage{{Role: "user", Content: "Lista projektów"}},
+		Tools:    []api.StewardToolSchema{{Name: "list_projects", Description: "List projects"}},
+	}, func(ch api.StewardStreamChunk) error {
+		switch ch.Type {
+		case "text_delta":
+			textOut.WriteString(ch.Text)
+		case "thinking_delta":
+			thinking.WriteString(ch.Text)
+		case "tool_use_end":
+			if ch.ToolCall != nil {
+				toolEnds = append(toolEnds, *ch.ToolCall)
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("CLI StreamChat: %v", err)
+	}
+
+	if !strings.Contains(thinking.String(), "inspecting") {
+		t.Errorf("expected thinking delta, got %q", thinking.String())
+	}
+
+	if strings.Contains(textOut.String(), "steward-tool") {
+		t.Errorf("fenced steward-tool block leaked into prose text_delta: %q", textOut.String())
+	}
+
+	if len(toolEnds) != 1 || toolEnds[0].Name != "list_projects" {
+		t.Fatalf("expected 1 extracted list_projects tool call, got %+v", toolEnds)
+	}
+}
+
+func TestExtractStewardToolCalls_HandlesNoisyOutput(t *testing.T) {
+	t.Parallel()
+
+	raw := "Sure!\n```steward-tool\n{\"tool_calls\":[{\"id\":\"t1\",\"name\":\"get_spec\",\"arguments\":{\"project\":\"agentink\",\"spec_id\":\"INK-8\"}}]} trailing\n```"
+
+	calls := domain.ExtractStewardToolCalls(raw)
+	if len(calls) != 1 || calls[0].Name != "get_spec" || calls[0].ID != "t1" {
+		t.Fatalf("unexpected extracted calls: %+v", calls)
+	}
+}
+
+func TestVault_DefaultsAndLanguagePersistence(t *testing.T) {
+	t.Parallel()
+
+	vaultPath := filepath.Join(t.TempDir(), "steward.json")
+
+	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
+	if err != nil {
+		t.Fatalf("OpenVault: %v", err)
+	}
+
+	if pub := v.Public(); pub.Name != "Estate Steward" || pub.Language != domain.LanguageEnglish {
+		t.Fatalf("defaults = (%q, %q), want (Estate Steward, en)", pub.Name, pub.Language)
+	}
+
+	badLang := "de"
+	if _, err := v.UpdateConfig(api.UpdateStewardConfigRequest{Language: &badLang}, time.Now()); !errors.Is(err, domain.ErrInvalidLanguage) {
+		t.Fatalf("UpdateConfig invalid language = %v, want ErrInvalidLanguage", err)
+	}
+
+	plLang := domain.LanguagePolish
+	customName := "Forest Steward"
+
+	updated, err := v.UpdateConfig(api.UpdateStewardConfigRequest{
+		Language: &plLang,
+		Name:     &customName,
+	}, time.Now())
+	if err != nil || updated.Language != domain.LanguagePolish || updated.Name != customName {
+		t.Fatalf("UpdateConfig pl: got=(%q,%q) err=%v", updated.Name, updated.Language, err)
+	}
+
+	reopened, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
+	if err != nil {
+		t.Fatalf("reopen OpenVault: %v", err)
+	}
+
+	if reopened.Language() != domain.LanguagePolish || reopened.Public().Name != customName {
+		t.Fatalf("reopened mismatch: lang=%q name=%q", reopened.Language(), reopened.Public().Name)
+	}
+}
+
+func TestVault_LegacyPolishNameMigratesToEnglishDefault(t *testing.T) {
+	t.Parallel()
+
+	legacyPath := filepath.Join(t.TempDir(), "legacy-steward.json")
+	legacyDoc := `{"version":1,"enabled":true,"name":"Zarządca Włości","active_provider":"claude-cli","permission_mode":"ask","max_iterations":15,"temperature":0.2}`
+
+	if err := os.WriteFile(legacyPath, []byte(legacyDoc), 0o600); err != nil {
+		t.Fatalf("write legacy vault: %v", err)
+	}
+
+	migrated, err := domain.OpenVault(legacyPath, fakeClaudeLookPath)
+	if err != nil {
+		t.Fatalf("OpenVault legacy: %v", err)
+	}
+
+	if got := migrated.Public(); got.Name != "Estate Steward" || got.Language != domain.LanguageEnglish {
+		t.Fatalf("legacy migration = (%q, %q), want (Estate Steward, en)", got.Name, got.Language)
+	}
+}

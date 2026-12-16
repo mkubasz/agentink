@@ -343,7 +343,7 @@ RUN groupadd -g 1500 sandbox && \
 EXPOSE %d
 USER 1500:1500
 
-CMD ["marimo", "edit", "--headless", "--host", "0.0.0.0", "--port", "%d", "--no-token", "/sandbox/notebooks/research_lab.py"]
+CMD ["marimo", "edit", "--headless", "--host", "0.0.0.0", "--port", "%d", "--no-token", "--watch", "--skip-update-check", "/sandbox/notebooks/research_lab.py"]
 `, port, port)
 }
 
@@ -505,7 +505,7 @@ func BuildOpenShellCommands(cfg api.ScoutSandboxConfig) api.ScoutSandboxCommands
 	}
 
 	buildCmd := fmt.Sprintf("docker build -t %s %s", shellQuotePOSIX(imageTag), shellQuotePOSIX(workDir))
-	marimoCmd := fmt.Sprintf("marimo edit --headless --host 0.0.0.0 --port %d --no-token /sandbox/notebooks/research_lab.py", port)
+	marimoCmd := fmt.Sprintf("marimo edit --headless --host 0.0.0.0 --port %d --no-token --watch --skip-update-check /sandbox/notebooks/research_lab.py", port)
 	createCmd := fmt.Sprintf(
 		"%s && openshell sandbox create --detach --name %s --from %s --policy %s --forward %d -- %s",
 		buildCmd,
@@ -516,15 +516,19 @@ func BuildOpenShellCommands(cfg api.ScoutSandboxConfig) api.ScoutSandboxCommands
 		marimoCmd,
 	)
 
+	notebookPath := filepath.Join(workDir, "notebooks", "research_lab.py")
+
 	return api.ScoutSandboxCommands{
-		PolicyLintCmd: "openshell policy lint " + shellQuotePOSIX(policyPath),
-		BuildImageCmd: buildCmd,
-		CreateCmd:     createCmd,
-		MarimoCmd:     marimoCmd,
-		ForwardCmd:    fmt.Sprintf("openshell forward start %d %s", port, shellQuotePOSIX(name)),
-		ConnectCmd:    "openshell sandbox connect " + shellQuotePOSIX(name),
-		LogsCmd:       fmt.Sprintf("openshell logs %s --since 5m --source sandbox", shellQuotePOSIX(name)),
-		LocalMarimo:   fmt.Sprintf("uv run --project %s marimo edit --port %d %s", shellQuotePOSIX(workDir), port, shellQuotePOSIX(filepath.Join(workDir, "notebooks", "research_lab.py"))),
+		PolicyLintCmd:     "openshell policy lint " + shellQuotePOSIX(policyPath),
+		BuildImageCmd:     buildCmd,
+		CreateCmd:         createCmd,
+		MarimoCmd:         marimoCmd,
+		ForwardCmd:        fmt.Sprintf("openshell forward start %d %s", port, shellQuotePOSIX(name)),
+		ConnectCmd:        "openshell sandbox connect " + shellQuotePOSIX(name),
+		LogsCmd:           fmt.Sprintf("openshell logs %s --since 5m --source sandbox", shellQuotePOSIX(name)),
+		StopCmd:           fmt.Sprintf("openshell forward stop %d ; openshell sandbox stop %s", port, shellQuotePOSIX(name)),
+		UploadNotebookCmd: fmt.Sprintf("openshell sandbox upload --no-git-ignore %s %s /sandbox/notebooks/research_lab.py", shellQuotePOSIX(name), shellQuotePOSIX(notebookPath)),
+		LocalMarimo:       fmt.Sprintf("uv run --project %s marimo edit --port %d --watch --skip-update-check %s", shellQuotePOSIX(workDir), port, shellQuotePOSIX(notebookPath)),
 	}
 }
 

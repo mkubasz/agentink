@@ -53,4 +53,4 @@ RUN groupadd -g 1500 sandbox && \
 EXPOSE 2718
 USER 1500:1500
 
-CMD ["marimo", "edit", "--headless", "--host", "0.0.0.0", "--port", "2718", "--no-token", "/sandbox/notebooks/research_lab.py"]
+CMD ["marimo", "edit", "--headless", "--host", "0.0.0.0", "--port", "2718", "--no-token", "--watch", "--skip-update-check", "/sandbox/notebooks/research_lab.py"]

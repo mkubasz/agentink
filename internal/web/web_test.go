@@ -1078,3 +1078,189 @@ func TestWebHandler_RichMarkdownJSONViewerCodeMirrorAndAttachments(t *testing.T)
 		}
 	}
 }
+
+func assertContainsEvery(t *testing.T, label, haystack string, wants []string) {
+	t.Helper()
+
+	for _, want := range wants {
+		if !strings.Contains(haystack, want) {
+			t.Errorf("%s missing %q", label, want)
+		}
+	}
+}
+
+func TestWebHandler_ScoutMarimoWorkbenchCodeMirrorAndLoopbackIframe(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	indexRec := httptest.NewRecorder()
+	h.ServeHTTP(indexRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+
+	if indexRec.Code != http.StatusOK {
+		t.Fatalf("GET / = %d, want 200", indexRec.Code)
+	}
+
+	assertContainsEvery(t, "index CSP", indexRec.Header().Get("Content-Security-Policy"), []string{
+		"default-src 'self'",
+		"script-src 'self'",
+		"style-src 'self'",
+		"frame-src 'self' http://127.0.0.1:* http://localhost:*",
+		"frame-ancestors 'none'",
+	})
+	assertContainsEvery(t, "index.html", indexRec.Body.String(), []string{
+		`id="cr-save-file-btn"`,
+		`id="scout-marimo-dialog"`,
+		`id="scout-marimo-dialog-host"`,
+		`id="scout-marimo-dialog-ext"`,
+	})
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/scout-marimo.js", nil))
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
+		t.Fatalf("GET /assets/scout-marimo.js = %d CT=%q, want 200 javascript", rec.Code, rec.Header().Get("Content-Type"))
+	}
+
+	if assetCSP := rec.Header().Get("Content-Security-Policy"); assetCSP != wantAssetCSP {
+		t.Errorf("scout-marimo.js CSP = %q, want %q", assetCSP, wantAssetCSP)
+	}
+
+	modJS := rec.Body.String()
+	for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+		if strings.Contains(modJS, bad) {
+			t.Errorf("scout-marimo.js contains forbidden DOM/CSP sink %q", bad)
+		}
+	}
+
+	setAttrStyleRE := regexp.MustCompile(`setAttribute\(\s*['"]style['"]`)
+	if setAttrStyleRE.MatchString(modJS) {
+		t.Errorf("scout-marimo.js must not call setAttribute('style', ...)")
+	}
+
+	assertContainsEvery(t, "scout-marimo.js", modJS, []string{
+		"createScoutMarimoWorkbench",
+		"moveBefore",
+		"focusgroup",
+		"isLoopbackMarimoURL",
+		"/sandbox/start",
+		"/sandbox/stop",
+		"/sandbox/file",
+		"notebooks/research_lab.py",
+	})
+
+	cssRec := httptest.NewRecorder()
+	h.ServeHTTP(cssRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/styles.css", nil))
+
+	assertContainsEvery(t, "styles.css", cssRec.Body.String(), []string{
+		".scout-marimo-workbench",
+		`.scout-marimo-tab[aria-selected="true"]::after`,
+		".scout-marimo-cm-host",
+		".scout-marimo-iframe",
+		".sheet-marimo-modal",
+	})
+}
+
+func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	indexRec := httptest.NewRecorder()
+	h.ServeHTTP(indexRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+
+	if indexRec.Code != http.StatusOK {
+		t.Fatalf("GET / = %d, want 200", indexRec.Code)
+	}
+
+	assertContainsEvery(t, "index.html", indexRec.Body.String(), []string{
+		`id="profile-btn"`,
+		`id="profile-dialog"`,
+		`id="profile-dialog-desc"`,
+		`id="profile-tabs"`,
+		`id="profile-dialog-body"`,
+		`id="steward-fab"`,
+		`Estate Steward`,
+		`id="steward-sheet"`,
+		`popover="manual"`,
+		`id="steward-messages"`,
+		`id="steward-form"`,
+	})
+
+	if strings.Contains(indexRec.Body.String(), "Zarządca Włości") {
+		t.Errorf("index.html should default to English name Estate Steward instead of Zarządca Włości")
+	}
+
+	modules := []string{
+		"/assets/ui-primitives.js",
+		"/assets/steward-agent.js",
+		"/assets/steward-tools.js",
+		"/assets/steward.js",
+	}
+
+	setAttrStyleRE := regexp.MustCompile(`setAttribute\(\s*['"]style['"]`)
+
+	for _, mod := range modules {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, mod, nil))
+
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
+			t.Fatalf("GET %s = %d CT=%q, want 200 javascript", mod, rec.Code, rec.Header().Get("Content-Type"))
+		}
+
+		if assetCSP := rec.Header().Get("Content-Security-Policy"); assetCSP != wantAssetCSP {
+			t.Errorf("%s CSP = %q, want %q", mod, assetCSP, wantAssetCSP)
+		}
+
+		js := rec.Body.String()
+		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+			if strings.Contains(js, bad) {
+				t.Errorf("%s contains forbidden DOM/CSP sink %q", mod, bad)
+			}
+		}
+
+		if setAttrStyleRE.MatchString(js) {
+			t.Errorf("%s must not call setAttribute('style', ...)", mod)
+		}
+	}
+
+	cssRec := httptest.NewRecorder()
+	h.ServeHTTP(cssRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/styles.css", nil))
+
+	toolsRec := httptest.NewRecorder()
+	h.ServeHTTP(toolsRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/steward-tools.js", nil))
+	assertContainsEvery(t, "steward-tools.js", toolsRec.Body.String(), []string{
+		"analyze_decisions",
+		"query_decisions_sql",
+		"/v1/decisions/analytics",
+		"/v1/decisions/query",
+		"buildStewardSystemPrompt",
+	})
+
+	stewardRec := httptest.NewRecorder()
+	h.ServeHTTP(stewardRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/steward.js", nil))
+	stewardJS := stewardRec.Body.String()
+	assertContainsEvery(t, "steward.js", stewardJS, []string{
+		"appendRenderedMarkdown",
+		"STEWARD_I18N",
+		"prof-st-lang",
+		"buildStewardSystemPrompt",
+		"Estate Steward",
+	})
+
+	if strings.Contains(stewardJS, "appendChild(host.renderMarkdown(") {
+		t.Errorf("steward.js must not pass renderMarkdown() Node[] array directly to appendChild")
+	}
+
+	assertContainsEvery(t, "styles.css", cssRec.Body.String(), []string{
+		".shad-card",
+		".shad-badge",
+		".shad-collapsible",
+		".shad-segmented",
+		".shad-alert",
+		".steward-fab",
+		".steward-sheet",
+		"transition-behavior: allow-discrete",
+		"@starting-style",
+	})
+}

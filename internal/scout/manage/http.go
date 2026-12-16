@@ -250,7 +250,7 @@ func (h *Handler) HandleStopExpedition(w http.ResponseWriter, r *http.Request) {
 
 // HandleGetSandbox serves GET /v1/scout/expeditions/{id}/sandbox.
 func (h *Handler) HandleGetSandbox(w http.ResponseWriter, r *http.Request) {
-	status, err := h.GetSandbox(r.PathValue("id"))
+	status, err := h.GetSandboxContext(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeScoutError(w, err)
 
@@ -281,6 +281,54 @@ func (h *Handler) HandleInitSandbox(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, status)
 }
 
+// HandleStartSandbox serves POST /v1/scout/expeditions/{id}/sandbox/start.
+func (h *Handler) HandleStartSandbox(w http.ResponseWriter, r *http.Request) {
+	status, err := h.StartSandbox(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeScoutError(w, err)
+
+		return
+	}
+
+	code := http.StatusOK
+	if status.RunnerState == domain.SandboxRunnerStarting {
+		code = http.StatusAccepted
+	}
+
+	httpapi.WriteJSON(w, code, status)
+}
+
+// HandleStopSandbox serves POST /v1/scout/expeditions/{id}/sandbox/stop.
+func (h *Handler) HandleStopSandbox(w http.ResponseWriter, r *http.Request) {
+	status, err := h.StopSandbox(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeScoutError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, status)
+}
+
+// HandleSaveSandboxFile serves PUT /v1/scout/expeditions/{id}/sandbox/file.
+func (h *Handler) HandleSaveSandboxFile(w http.ResponseWriter, r *http.Request) {
+	var req api.SaveScoutSandboxFileRequest
+	if err := httpapi.Decode(r, &req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+
+		return
+	}
+
+	resp, err := h.SaveSandboxFile(r.Context(), r.PathValue("id"), req)
+	if err != nil {
+		writeScoutError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, resp)
+}
+
 func writeScoutError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrLaunchDisabled):
@@ -289,17 +337,21 @@ func writeScoutError(w http.ResponseWriter, err error) {
 		errors.Is(err, domain.ErrEquipmentUnknown), errors.Is(err, ErrProjectNotFound):
 		httpapi.WriteError(w, http.StatusNotFound, err)
 	case errors.Is(err, domain.ErrBuiltinProtected), errors.Is(err, domain.ErrNoReportToExport),
-		errors.Is(err, domain.ErrExpeditionNotRunning):
+		errors.Is(err, domain.ErrExpeditionNotRunning), errors.Is(err, domain.ErrSandboxNotInitialized):
 		httpapi.WriteError(w, http.StatusConflict, err)
 	case errors.Is(err, domain.ErrAPIRuntimePending):
 		httpapi.WriteError(w, http.StatusNotImplemented, err)
-	case errors.Is(err, ErrRuntimeUnavailable):
+	case errors.Is(err, ErrRuntimeUnavailable), errors.Is(err, domain.ErrSandboxRuntimeMissing):
 		httpapi.WriteError(w, http.StatusServiceUnavailable, err)
+	case errors.Is(err, domain.ErrSandboxFileTooLarge):
+		httpapi.WriteError(w, http.StatusRequestEntityTooLarge, err)
+	case errors.Is(err, domain.ErrSandboxFileBinary):
+		httpapi.WriteError(w, http.StatusUnsupportedMediaType, err)
 	case errors.Is(err, domain.ErrEmptyTopic), errors.Is(err, domain.ErrBadWaypointStatus),
 		errors.Is(err, domain.ErrEmptyWaypoints), errors.Is(err, domain.ErrEmptyMessage),
 		errors.Is(err, domain.ErrEmptyReport), errors.Is(err, domain.ErrBadRuntimeMode),
 		errors.Is(err, domain.ErrBadEquipmentID), errors.Is(err, domain.ErrBadEnvVarName),
-		errors.Is(err, domain.ErrBadExportPath):
+		errors.Is(err, domain.ErrBadExportPath), errors.Is(err, domain.ErrBadSandboxFilePath):
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 	default:
 		httpapi.WriteError(w, http.StatusInternalServerError, err)
