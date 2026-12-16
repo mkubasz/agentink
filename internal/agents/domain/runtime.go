@@ -124,3 +124,10 @@ type Runtime interface {
 	SendInput(ctx context.Context, handle LaunchHandle, text string) error
 	Stop(ctx context.Context, handle LaunchHandle) error
 }
+
+// KeySender is an optional Runtime extension that sends a single allowlisted
+// terminal key press (e.g. "1", "2", "3", "escape") without bracketed paste or
+// a trailing Enter, for interactive TUI menus such as Claude Code permission prompts.
+type KeySender interface {
+	SendKey(ctx context.Context, handle LaunchHandle, key string) error
+}

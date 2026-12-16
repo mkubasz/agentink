@@ -22,6 +22,7 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0014](0014-scout-research-expeditions-equipment-vault-and-pixijs-map.md) | Scout research expeditions, 0600 equipment vault, and vendored PixiJS v8 map | proposed |
 | [0015](0015-scout-openshell-marimo-python314-sandbox.md) | Scout OpenShell research sandbox with Python 3.14, uv_build, and interactive Marimo | proposed |
 | [0016](0016-mission-activity-hooks-and-per-mission-history.md) | Mission activity from agent hooks, kept per mission beside the event log | accepted |
+| [0017](0017-codemirror6-json-viewer-rich-markdown-and-attachments.md) | Vendored CodeMirror 6 review tool, lazy JSON viewer, rich Markdown, and local attachments | proposed |
 
 ## Template
 

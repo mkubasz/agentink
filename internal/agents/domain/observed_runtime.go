@@ -230,6 +230,15 @@ func (o *ObservedRuntime) SendInput(ctx context.Context, h LaunchHandle, text st
 	return o.inner.SendInput(ctx, h, text) //nolint:wrapcheck // a transparent decorator
 }
 
+// SendKey delegates when the inner runtime supports raw terminal key presses.
+func (o *ObservedRuntime) SendKey(ctx context.Context, h LaunchHandle, key string) error {
+	if ks, ok := o.inner.(KeySender); ok {
+		return ks.SendKey(ctx, h, key) //nolint:wrapcheck // a transparent decorator
+	}
+
+	return ErrRuntimeUnavailable
+}
+
 // Stop delegates.
 func (o *ObservedRuntime) Stop(ctx context.Context, h LaunchHandle) error {
 	return o.inner.Stop(ctx, h) //nolint:wrapcheck // a transparent decorator

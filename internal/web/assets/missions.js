@@ -2,7 +2,9 @@
    project missions, and Scout expeditions, with an inline INK-8 live
    activity timeline. */
 
-import { bindImeSafeEnterSubmit, createTimelineView } from '/assets/mission-timeline.js';
+import { attachComposerEnhancements } from '/assets/attachments.js';
+import { renderMarkdown } from '/assets/markdown.js';
+import { bindImeSafeEnterSubmit, createTimelineView, permissionQuickActions } from '/assets/mission-timeline.js';
 
 function fmtDateTime(iso) {
   if (!iso) return '';
@@ -29,6 +31,9 @@ function missionActivityText(ms) {
     case 'working':
       return ms.activity_tool ? `working: ${ms.activity_tool}` : 'working';
     case 'awaiting_permission':
+      if (ms.activity_tool === 'ask_question' || ms.activity_tool === 'AskUserQuestion') {
+        return `waiting for answer (${ms.activity_tool})`;
+      }
       return ms.activity_tool ? `needs permission: ${ms.activity_tool}` : 'needs permission';
     case 'awaiting_prompt':
       return 'waiting for you';
@@ -72,6 +77,8 @@ export function createMissionsController(deps) {
     openMissionDialog,
     openNewScoutDialog,
     openTimelineModal,
+    onOpenFile,
+    onOpenCode,
   } = deps;
 
   const ui = {
@@ -89,6 +96,7 @@ export function createMissionsController(deps) {
   let currentRun = null;
 
   let timeline = null;
+  let chatAttachments = null;
 
   function ensureTimeline() {
     if (timeline) return timeline;
@@ -99,6 +107,8 @@ export function createMissionsController(deps) {
       stateEl: document.getElementById('mtl-state'),
       liveEl: document.getElementById('mtl-live'),
       deleteBtn: document.getElementById('mtl-delete-btn'),
+      onOpenFile,
+      onOpenCode,
     });
     return timeline;
   }
@@ -396,6 +406,10 @@ export function createMissionsController(deps) {
               openTimelineModal(run.id, `${run.kind === 'scout' ? 'Scout' : 'Mission'} — ${run.title}`, run.prompt.slice(0, 160), {
                 canSend: run.can_send,
                 kind: run.kind,
+                profile: run.profile,
+                project: run.project,
+                cwd: run.cwd,
+                activityTool: run.activity_tool,
                 awaitingPermission: run.needs_permission,
               }),
           },
@@ -431,7 +445,7 @@ export function createMissionsController(deps) {
             },
           },
           el('summary', {}, 'Mission prompt / brief'),
-          el('p', { class: 'missions-prompt-text' }, run.prompt),
+          el('div', { class: 'missions-prompt-text md-prose' }, ...renderMarkdown(el, run.prompt, { onOpenFile, onOpenCode })),
         )
       : null;
 
@@ -514,6 +528,7 @@ export function createMissionsController(deps) {
       if (ui.chatBoundId) drafts.set(ui.chatBoundId, input.value);
       ui.chatBoundId = run.id;
       input.value = drafts.get(run.id) ?? '';
+      chatAttachments?.clear();
     }
 
     const disabled = !run.can_send || isSending;
@@ -521,33 +536,57 @@ export function createMissionsController(deps) {
     sendBtn.disabled = disabled;
     sendBtn.textContent = isSending ? 'Sending…' : 'Send';
 
-    if (run.needs_permission) {
-      input.placeholder = 'Agent needs permission — reply or use Allow / Deny…';
+    const permSpec = run.needs_permission
+      ? permissionQuickActions(run.profile, run.activity_tool)
+      : null;
+
+    if (permSpec) {
+      input.placeholder = permSpec.placeholder;
     } else if (run.is_waiting) {
       input.placeholder = 'Agent is waiting for you — type your reply…';
     } else {
       input.placeholder = 'Send a message to this agent… (Enter to send, Shift+Enter for new line)';
     }
 
-    if (quickEl) quickEl.hidden = !run.needs_permission || disabled;
+    if (quickEl) {
+      quickEl.hidden = !permSpec || disabled;
+      if (permSpec) {
+        quickEl.replaceChildren(
+          ...permSpec.buttons.map((b) =>
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-quiet btn-xs',
+                disabled,
+                onClick: () => void submitChatPayload(b.payload),
+              },
+              b.label,
+            ),
+          ),
+        );
+      }
+    }
     if (hintEl) {
       if (!launchOn) {
         hintEl.textContent = 'Start inkd with --enable-agent-launch to send chat replies.';
       } else if (!isRunning) {
         hintEl.textContent = 'Waiting for agent to start running…';
-      } else if (run.needs_permission) {
-        hintEl.textContent = 'Agent asks permission — reply or use Allow / Deny';
+      } else if (permSpec) {
+        hintEl.textContent = permSpec.hint;
       } else {
         hintEl.textContent = 'Enter to send · Shift+Enter for newline';
       }
     }
   }
 
-  async function submitChatText(rawText) {
+  async function submitChatPayload(payload) {
     const run = currentRun;
     if (!run || !run.can_send || sendingIds.has(run.id)) return;
-    const text = String(rawText ?? '');
-    if (!text.trim()) return;
+    const isKey = Boolean(payload && typeof payload === 'object' && typeof payload.key === 'string' && payload.key.trim());
+    const rawText = payload && typeof payload === 'object' ? String(payload.text ?? '') : String(payload ?? '');
+    const composed = isKey ? '' : (chatAttachments ? chatAttachments.compose(rawText) : rawText.trim());
+    if (!isKey && !composed.trim()) return;
 
     const input = document.getElementById('missions-chat-input');
     const targetId = run.id;
@@ -555,12 +594,15 @@ export function createMissionsController(deps) {
     sendingIds.add(targetId);
     syncChatComposer(run);
 
+    const reqPayload = isKey ? { key: payload.key.trim() } : composed;
+
     try {
       const ok = targetKind === 'scout'
-        ? await sendExpeditionInput(targetId, text)
-        : await sendMissionInput(targetId, text);
-      if (ok) {
+        ? await sendExpeditionInput(targetId, reqPayload)
+        : await sendMissionInput(targetId, reqPayload);
+      if (ok && !isKey) {
         drafts.delete(targetId);
+        chatAttachments?.clear();
         if (input && ui.chatBoundId === targetId) {
           input.value = '';
           input.focus();
@@ -649,19 +691,27 @@ export function createMissionsController(deps) {
 
     const chatForm = document.getElementById('missions-chat-form');
     const chatInput = document.getElementById('missions-chat-input');
+    chatAttachments = attachComposerEnhancements({
+      el,
+      showBanner,
+      dropZoneEl: chatForm,
+      textarea: chatInput,
+      chipsEl: document.getElementById('missions-chat-chips'),
+      fileInputEl: document.getElementById('missions-chat-file-input'),
+      attachFileBtn: document.getElementById('missions-chat-attach-file'),
+      attachPathBtn: document.getElementById('missions-chat-attach-path'),
+      pathPickerEl: document.getElementById('missions-chat-picker'),
+      getScope: () => ({ project: currentRun?.project || '', cwd: currentRun?.cwd || '' }),
+      onOpenFile,
+    });
     chatInput?.addEventListener('input', () => {
       if (ui.chatBoundId) drafts.set(ui.chatBoundId, chatInput.value);
     });
     bindImeSafeEnterSubmit(chatInput, chatForm);
     chatForm?.addEventListener('submit', (e) => {
       e.preventDefault();
-      void submitChatText(chatInput?.value || '');
+      void submitChatPayload(chatInput?.value || '');
     });
-    for (const btn of document.querySelectorAll('[data-quick-reply]')) {
-      btn.addEventListener('click', () => {
-        void submitChatText(btn.dataset.quickReply || '');
-      });
-    }
   }
 
   function setVisible(visible) {
@@ -686,10 +736,22 @@ export function createMissionsController(deps) {
     render();
   }
 
+  function insertIntoChat(text) {
+    const input = document.getElementById('missions-chat-input');
+    const form = document.getElementById('missions-chat-form');
+    if (!input || !form || form.hidden) return false;
+    const cur = input.value.trim();
+    input.value = cur ? `${cur}\n\n${text}` : text;
+    if (ui.chatBoundId) drafts.set(ui.chatBoundId, input.value);
+    input.focus();
+    return true;
+  }
+
   return {
     bindEvents,
     render,
     setVisible,
     selectRun,
+    insertIntoChat,
   };
 }

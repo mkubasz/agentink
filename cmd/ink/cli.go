@@ -44,6 +44,7 @@ Commands:
   spec move <ID> <column|step> [--status S] [--note "..."] [--origin flow]
   spec level <ID> <light|medium|high> --note "<who>: <why>" [--origin flow]
   spec log <ID> "<msg>"                   append a single-line log entry
+  spec sync [--agent A…] [--all] [--project P|--dir D] [--from SRC] [--dry-run]  update agent skills (spec-flow, spec*, ink)
   plan ls [--project P]                   list base plans and progress
   plan next <plan> [--project P]          first unclosed item in a base plan
   mission ls [--project P] [--status S] [--limit N]
@@ -76,6 +77,7 @@ Commands:
   device revoke <name>
   device list
   hook <claude|agy>                       agent hook adapter: payload on stdin, always prints {} and exits 0
+  mcp [config]                            run AgentInk MCP stdio server (or print Claude/Antigravity MCP config)
   version
 
 Exit codes: 0 ok · 1 error · 2 usage · 3 inkd is not running · 4 no answer yet
@@ -150,6 +152,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		keyProject: c.project,
 		"village":  c.village,
 		"device":   c.device,
+		"mcp":      c.mcp,
 	}
 
 	if fn, ok := handlers[cmd]; ok {

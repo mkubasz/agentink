@@ -36,6 +36,9 @@ var valueTakingFlags = map[string]bool{
 	"idempotency-key": true,
 	"limit":           true,
 	"origin":          true,
+	"agent":           true,
+	"dir":             true,
+	"from":            true,
 }
 
 // extractGlobalFlags pulls --json and --socket from anywhere before `--`,

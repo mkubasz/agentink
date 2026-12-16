@@ -1,0 +1,215 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/mkubasz/agentink"
+	"github.com/mkubasz/agentink/internal/specflow/syncskills"
+)
+
+const maxDryRunChangesPerTarget = 20
+
+func (c *cli) specSync(args []string) error {
+	fsFlags := flag.NewFlagSet("ink spec sync", flag.ContinueOnError)
+	fsFlags.SetOutput(io.Discard)
+
+	var agentsFlag stringSliceFlag
+
+	fsFlags.Var(&agentsFlag, "agent", "target agent (claude|agents|agy|codex; repeatable or comma-separated)")
+	all := fsFlags.Bool("all", false, "install/update all supported agents for the target scope")
+	project := fsFlags.String("project", "", "sync into a registered project repository (via inkd)")
+	dir := fsFlags.String("dir", "", "sync into a local repository directory")
+	from := fsFlags.String("from", "", "override source directory (repo root or skills dir) instead of embedded skills")
+	dryRun := fsFlags.Bool("dry-run", false, "preview changes without writing to disk")
+
+	pos, err := parseInterspersed(fsFlags, args)
+	if err != nil || len(pos) != 0 {
+		return usageError{"spec sync takes no positional arguments (flags: --agent, --all, --project, --dir, --from, --dry-run)"}
+	}
+
+	if *project != "" && *dir != "" {
+		return usageError{"spec sync: cannot combine --project and --dir"}
+	}
+
+	if *all && len(agentsFlag) > 0 {
+		return usageError{"spec sync: cannot combine --all and --agent"}
+	}
+
+	parsedAgents, err := syncskills.ParseAgents([]string(agentsFlag))
+	if err != nil {
+		if errors.Is(err, syncskills.ErrUnknownAgent) {
+			return usageError{err.Error()}
+		}
+
+		return err
+	}
+
+	scope, root, err := c.resolveSyncTarget(*project, *dir)
+	if err != nil {
+		return err
+	}
+
+	srcFS, srcLabel, err := c.resolveSyncSource(*from)
+	if err != nil {
+		return err
+	}
+
+	res, err := syncskills.Sync(syncskills.Request{
+		Source:      srcFS,
+		SourceLabel: srcLabel,
+		Scope:       scope,
+		Root:        root,
+		Agents:      parsedAgents,
+		All:         *all,
+		DryRun:      *dryRun,
+	})
+	if err != nil {
+		return err
+	}
+
+	return c.print(res, func() string {
+		return formatSpecSyncResult(res)
+	})
+}
+
+func (c *cli) resolveSyncTarget(project, dir string) (string, string, error) {
+	if project != "" {
+		ctx, cancel := c.ctx()
+		defer cancel()
+
+		proj, err := c.projectFor(ctx, project)
+		if err != nil {
+			return "", "", err
+		}
+
+		return syncskills.ScopeProject, proj.Path, nil
+	}
+
+	if dir != "" {
+		abs := dir
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(c.cwd, abs)
+		}
+
+		abs = filepath.Clean(abs)
+
+		info, err := os.Stat(abs)
+		if err != nil {
+			return "", "", fmt.Errorf("spec sync: --dir %s: %w", dir, err)
+		}
+
+		if !info.IsDir() {
+			return "", "", fmt.Errorf("spec sync: --dir %s is not a directory", dir)
+		}
+
+		return syncskills.ScopeProject, abs, nil
+	}
+
+	home := strings.TrimSpace(c.getenv("HOME"))
+	if home == "" {
+		var err error
+
+		home, err = os.UserHomeDir()
+		if err != nil {
+			return "", "", fmt.Errorf("spec sync: resolve home directory: %w", err)
+		}
+	}
+
+	return syncskills.ScopeGlobal, filepath.Clean(home), nil
+}
+
+func (c *cli) resolveSyncSource(from string) (fs.FS, string, error) {
+	if strings.TrimSpace(from) == "" {
+		sub, err := agentink.EmbeddedSkillsFS()
+		if err != nil {
+			return nil, "", err
+		}
+
+		return sub, "embedded", nil
+	}
+
+	abs := from
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(c.cwd, abs)
+	}
+
+	return syncskills.ResolveSourceDir(filepath.Clean(abs))
+}
+
+func formatSpecSyncResult(res syncskills.Result) string {
+	var b strings.Builder
+
+	if len(res.Targets) == 0 {
+		fmt.Fprintf(&b, "no existing agent directories detected under %s (checked: %s)\n",
+			res.Root, strings.Join(syncskills.ValidAgents(), ", "))
+		fmt.Fprintf(&b, "use --all or --agent <%s> to install\n", strings.Join(syncskills.ValidAgents(), "|"))
+
+		return b.String()
+	}
+
+	verb := "synced"
+	if res.DryRun {
+		verb = "dry-run:"
+	}
+
+	fmt.Fprintf(&b, "%s %d target(s) from %s (scope: %s)\n", verb, len(res.Targets), res.Source, res.Scope)
+
+	for _, t := range res.Targets {
+		dispPaths := make([]string, 0, len(t.Paths))
+		for _, p := range t.Paths {
+			dispPaths = append(dispPaths, shortenSyncPath(res.Scope, res.Root, p))
+		}
+
+		fmt.Fprintf(&b, "  %-7s %-10s (+%d ~%d -%d =%d)  %s\n",
+			t.Agent, strings.ReplaceAll(t.Status, "_", "-"),
+			t.Added, t.Updated, t.Removed, t.Unchanged,
+			strings.Join(dispPaths, ", "))
+
+		if res.DryRun && len(t.Changes) > 0 {
+			writeChangePreview(&b, res.Scope, res.Root, t.Changes)
+		}
+	}
+
+	return b.String()
+}
+
+func writeChangePreview(b *strings.Builder, scope, root string, changes []syncskills.Change) {
+	limit := min(len(changes), maxDryRunChangesPerTarget)
+
+	for _, ch := range changes[:limit] {
+		sym := "~"
+
+		switch ch.Action {
+		case syncskills.ActionAdd:
+			sym = "+"
+		case syncskills.ActionRemove:
+			sym = "-"
+		}
+
+		fmt.Fprintf(b, "    %s %s\n", sym, shortenSyncPath(scope, root, ch.Path))
+	}
+
+	if len(changes) > limit {
+		fmt.Fprintf(b, "    ... (+%d more)\n", len(changes)-limit)
+	}
+}
+
+func shortenSyncPath(scope, root, p string) string {
+	if scope != syncskills.ScopeGlobal || root == "" {
+		return p
+	}
+
+	prefix := root + string(filepath.Separator)
+	if rest, ok := strings.CutPrefix(p, prefix); ok {
+		return "~/" + filepath.ToSlash(rest)
+	}
+
+	return p
+}

@@ -83,3 +83,36 @@ func TestActivityStateDeciderFoldAndTerminalOverride(t *testing.T) {
 		t.Fatalf("override: %+v", got)
 	}
 }
+
+func TestActivityStateDecider_OwnerQuestionToolsEnterWaitingImmediately(t *testing.T) {
+	t.Parallel()
+
+	for _, tool := range []string{"ask_question", "AskUserQuestion"} {
+		start := api.MissionActivity{Kind: api.ActivitySessionStart, At: t0}
+		ask := api.MissionActivity{Kind: api.ActivityToolStart, Tool: tool, At: t0.Add(2 * time.Second)}
+		done := api.MissionActivity{Kind: api.ActivityToolEnd, Tool: tool, At: t0.Add(5 * time.Second)}
+
+		cur, changed := DecideActivityState(ActivityState{}, start)
+		if !changed || cur.State != ActivityWorking {
+			t.Fatalf("%s start: %+v changed=%v", tool, cur, changed)
+		}
+
+		cur, changed = DecideActivityState(cur, ask)
+		if !changed || cur.State != ActivityAwaitingPermission || cur.Tool != tool {
+			t.Fatalf("%s ask: %+v changed=%v, want awaiting_permission with tool=%s", tool, cur, changed, tool)
+		}
+
+		// InboxAt must be immediate (0s delay) while waiting on the TUI question.
+		since := cur.Since
+		view := api.MissionView{Status: MissionStatusRunning, ActivityState: cur.State, ActivityTool: cur.Tool, ActivitySince: &since}
+
+		if inboxAt := InboxAt(view); inboxAt == nil || !inboxAt.Equal(since) {
+			t.Fatalf("%s InboxAt = %v, want immediate %v", tool, inboxAt, since)
+		}
+
+		cur, changed = DecideActivityState(cur, done)
+		if !changed || cur.State != ActivityWorking || cur.Tool != "" {
+			t.Fatalf("%s done: %+v changed=%v, want working", tool, cur, changed)
+		}
+	}
+}

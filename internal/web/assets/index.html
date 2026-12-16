@@ -282,16 +282,23 @@
 
             <form id="missions-chat-form" class="mission-chat-form" hidden>
               <label for="missions-chat-input" class="sr-only">Send a message to this agent</label>
+              <div id="missions-chat-chips" class="attach-chips" aria-label="Attached files and paths" hidden></div>
+              <div id="missions-chat-picker" class="path-picker-panel" hidden></div>
               <div class="mission-chat-input-row">
-                <textarea id="missions-chat-input" class="mission-chat-input" rows="2" placeholder="Reply to agent… (Enter to send, Shift+Enter for new line)"></textarea>
+                <textarea id="missions-chat-input" class="mission-chat-input" rows="2" placeholder="Reply to agent… (Enter to send, Shift+Enter for new line, Cmd+V to paste screenshot, @ for path)"></textarea>
                 <button type="submit" id="missions-chat-send" class="btn btn-primary">Send</button>
               </div>
               <div class="mission-chat-footer">
+                <div class="composer-attach-bar" role="group" aria-label="Attachments">
+                  <input type="file" id="missions-chat-file-input" class="sr-only" multiple accept="image/*,.pdf,.txt,.md,.json,.jsonl,.yaml,.yml,.csv,.log,.go,.js,.ts,.py,.html,.css">
+                  <button type="button" id="missions-chat-attach-file" class="btn btn-quiet btn-xs" title="Attach image or document (or paste screenshot with Cmd+V)">+ File / Image</button>
+                  <button type="button" id="missions-chat-attach-path" class="btn btn-quiet btn-xs" title="Attach project file path (or type @)">@ Path</button>
+                </div>
                 <div id="missions-chat-quick" class="mission-chat-quick" hidden>
                   <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="y">Allow (y)</button>
                   <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="n">Deny (n)</button>
                 </div>
-                <span id="missions-chat-hint" class="mono-meta">Enter to send · Shift+Enter for newline</span>
+                <span id="missions-chat-hint" class="mono-meta">Enter to send · Shift+Enter for newline · Cmd+V screenshot</span>
               </div>
             </form>
           </article>
@@ -345,15 +352,15 @@
       <div class="scout-header">
         <div>
           <h1 id="scout-heading" class="view-title">Scout Expedition Map</h1>
-          <p class="view-subtitle">Długie misje researchowe: Uczony układa szlak etapów, a Zwiadowca bada teren z wybranym ekwipunkiem (agent-browser, wyszukiwarki).</p>
+          <p class="view-subtitle">Long-running research missions: the Scholar charts a multi-stage trail while the Scout investigates the terrain with equipped tools (agent-browser, search engines).</p>
         </div>
         <div class="scout-header-right">
-          <div id="scout-header-stats" class="scout-header-stats" aria-label="Podsumowanie wypraw"></div>
+          <div id="scout-header-stats" class="scout-header-stats" aria-label="Expedition summary"></div>
           <div class="scout-header-actions">
             <button type="button" id="scout-equip-btn" class="btn btn-quiet">
-              <span id="scout-equip-btn-label">Ekwipunek</span>
+              <span id="scout-equip-btn-label">Equipment</span>
             </button>
-            <button type="button" id="scout-new-btn" class="btn btn-primary">+ Nowa wyprawa</button>
+            <button type="button" id="scout-new-btn" class="btn btn-primary">+ New Expedition</button>
           </div>
         </div>
       </div>
@@ -363,24 +370,24 @@
           <div class="scout-map-card">
             <div id="scout-map-toolbar" class="scout-map-toolbar"></div>
             <div id="scout-pixi-stage" class="scout-pixi-stage"></div>
-            <div id="scout-trail-chips" class="scout-trail-chips" aria-label="Etapy wyprawy na mapie"></div>
+            <div id="scout-trail-chips" class="scout-trail-chips" aria-label="Expedition waypoints on map"></div>
           </div>
 
-          <section id="scout-questions-panel" class="scout-panel-card" aria-label="Pytania i decyzje wyprawy"></section>
-          <section id="scout-scholar-plan" class="scout-panel-card" aria-label="Plan Uczonego"></section>
-          <section id="scout-report-panel" class="scout-panel-card" aria-label="Raport z wyprawy"></section>
-          <section id="scout-sandbox-panel" class="scout-panel-card" aria-label="Kontener badawczy OpenShell i Marimo"></section>
+          <section id="scout-questions-panel" class="scout-panel-card" aria-label="Expedition questions and decisions"></section>
+          <section id="scout-scholar-plan" class="scout-panel-card" aria-label="Scholar plan"></section>
+          <section id="scout-report-panel" class="scout-panel-card" aria-label="Expedition report"></section>
+          <section id="scout-sandbox-panel" class="scout-panel-card" aria-label="OpenShell and Marimo research sandbox"></section>
         </div>
 
-        <aside class="scout-side-col" aria-label="Wyprawy, ekwipunek i dziennik">
+        <aside class="scout-side-col" aria-label="Expeditions, equipment, and journal">
           <section class="scout-panel-card">
-            <h2 class="section-heading">Wyprawy badawcze</h2>
+            <h2 class="section-heading">Research Expeditions</h2>
             <div id="scout-expeditions-list" class="scout-expeditions-list"></div>
           </section>
 
-          <section id="scout-loadout-summary" class="scout-panel-card" aria-label="Ekwipunek wyprawy"></section>
+          <section id="scout-loadout-summary" class="scout-panel-card" aria-label="Expedition equipment"></section>
 
-          <section id="scout-journal-panel" class="scout-panel-card" aria-label="Dziennik wyprawy"></section>
+          <section id="scout-journal-panel" class="scout-panel-card" aria-label="Expedition journal"></section>
         </aside>
       </div>
     </section>
@@ -525,9 +532,18 @@
     <form id="m-dispatch-form" class="answer-form mission-form">
       <div id="m-launch-banner" class="mission-launch-banner mono-meta" role="status" aria-live="polite"></div>
 
-      <div class="mission-field">
-        <label for="m-prompt" class="field-label">Mission goal / prompt</label>
-        <textarea id="m-prompt" class="text-area" rows="3" placeholder="e.g. Investigate why SSE reconnect drops after macOS sleep..." maxlength="3500" autofocus required></textarea>
+      <div id="m-prompt-dropzone" class="mission-field mission-attach-dropzone">
+        <div class="mission-prompt-head">
+          <label for="m-prompt" class="field-label">Mission goal / prompt</label>
+          <div class="composer-attach-bar" role="group" aria-label="Mission attachments">
+            <input type="file" id="m-attach-file-input" class="sr-only" multiple accept="image/*,.pdf,.txt,.md,.json,.jsonl,.yaml,.yml,.csv,.log,.go,.js,.ts,.py,.html,.css">
+            <button type="button" id="m-attach-file-btn" class="btn btn-quiet btn-xs" title="Attach image or document (or paste screenshot with Cmd+V)">+ File / Image</button>
+            <button type="button" id="m-attach-path-btn" class="btn btn-quiet btn-xs" title="Attach project file path (or type @)">@ Path</button>
+          </div>
+        </div>
+        <div id="m-attach-chips" class="attach-chips" aria-label="Attached files and paths" hidden></div>
+        <div id="m-attach-picker" class="path-picker-panel" hidden></div>
+        <textarea id="m-prompt" class="text-area" rows="3" placeholder="e.g. Investigate why SSE reconnect drops… (Cmd+V to paste screenshot, drag &amp; drop files, @ for path)" maxlength="3500" autofocus required></textarea>
       </div>
 
       <div class="mission-grid">
@@ -541,7 +557,10 @@
         <div class="mission-field">
           <label for="m-cwd" class="field-label">Working directory (optional)</label>
           <span id="m-cwd-hint" class="mono-meta">Defaults to project path, or &lt;data&gt;/missions for global runs.</span>
-          <input type="text" id="m-cwd" class="text-input" placeholder="/path/to/dir or ~/workspace" aria-describedby="m-cwd-hint" autocorrect="off" autocapitalize="none" spellcheck="false">
+          <div class="path-input-row">
+            <input type="text" id="m-cwd" class="text-input" placeholder="/path/to/dir or ~/workspace" aria-describedby="m-cwd-hint" autocorrect="off" autocapitalize="none" spellcheck="false">
+            <button type="button" id="m-cwd-browse-btn" class="btn btn-quiet btn-xs">Browse…</button>
+          </div>
         </div>
 
         <div class="mission-field">
@@ -587,6 +606,14 @@
           <label for="m-tags" class="field-label">Tags</label>
           <input type="text" id="m-tags" class="text-input" placeholder="#sse #networking" maxlength="200">
         </div>
+      </div>
+
+      <div class="mission-perm-row">
+        <label class="mission-perm-toggle" for="m-skip-permissions">
+          <input type="checkbox" id="m-skip-permissions">
+          <span>Auto-approve tool permissions (<code>--dangerously-skip-permissions</code>)</span>
+        </label>
+        <span class="mono-meta">Skips repetitive confirmation prompts in Claude Code &amp; Antigravity CLI for this mission.</span>
       </div>
 
       <div id="m-skills-preview" class="mission-skills-preview" hidden></div>
@@ -639,16 +666,23 @@
     <ol id="tl-list" class="timeline-list" aria-labelledby="tl-dialog-title"></ol>
     <form id="tl-chat-form" class="mission-chat-form is-modal" hidden>
       <label for="tl-chat-input" class="sr-only">Send a message to this agent</label>
+      <div id="tl-chat-chips" class="attach-chips" aria-label="Attached files and paths" hidden></div>
+      <div id="tl-chat-picker" class="path-picker-panel" hidden></div>
       <div class="mission-chat-input-row">
-        <textarea id="tl-chat-input" class="mission-chat-input" rows="2" placeholder="Reply to agent… (Enter to send, Shift+Enter for new line)"></textarea>
+        <textarea id="tl-chat-input" class="mission-chat-input" rows="2" placeholder="Reply to agent… (Enter to send, Shift+Enter for new line, Cmd+V screenshot, @ path)"></textarea>
         <button type="submit" id="tl-chat-send" class="btn btn-primary">Send</button>
       </div>
       <div class="mission-chat-footer">
+        <div class="composer-attach-bar" role="group" aria-label="Attachments">
+          <input type="file" id="tl-chat-file-input" class="sr-only" multiple accept="image/*,.pdf,.txt,.md,.json,.jsonl,.yaml,.yml,.csv,.log,.go,.js,.ts,.py,.html,.css">
+          <button type="button" id="tl-chat-attach-file" class="btn btn-quiet btn-xs" title="Attach image or document (or paste screenshot with Cmd+V)">+ File / Image</button>
+          <button type="button" id="tl-chat-attach-path" class="btn btn-quiet btn-xs" title="Attach project file path (or type @)">@ Path</button>
+        </div>
         <div id="tl-chat-quick" class="mission-chat-quick" hidden>
           <button type="button" class="btn btn-quiet btn-xs" data-tl-quick-reply="y">Allow (y)</button>
           <button type="button" class="btn btn-quiet btn-xs" data-tl-quick-reply="n">Deny (n)</button>
         </div>
-        <span id="tl-chat-hint" class="mono-meta">Enter to send · Shift+Enter for newline</span>
+        <span id="tl-chat-hint" class="mono-meta">Enter to send · Shift+Enter for newline · Cmd+V screenshot</span>
       </div>
     </form>
   </dialog>
@@ -657,53 +691,53 @@
   <dialog id="scout-new-dialog" class="sheet-dialog" closedby="any" aria-labelledby="sc-new-title">
     <div class="sheet-header">
       <div class="sheet-header-main">
-        <h1 id="sc-new-title" class="sheet-title">Nowa wyprawa Zwiadowcy</h1>
-        <p class="mono-meta">Uczony przygotuje 5-etapowy plan badawczy na mapie. Możesz go edytować lub włączyć Auto-start.</p>
+        <h1 id="sc-new-title" class="sheet-title">New Scout Expedition</h1>
+        <p class="mono-meta">The Scholar will chart a 5-stage research plan on the map. You can edit it before launch or enable Auto-start.</p>
       </div>
-      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="scout-new-dialog" aria-label="Zamknij">Zamknij</button>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="scout-new-dialog" aria-label="Close">Close</button>
     </div>
 
     <form id="scout-new-form" class="answer-form mission-form" method="post" aria-labelledby="sc-new-title">
       <div class="mission-field">
-        <label for="sc-topic" class="field-label">Temat researchu <span aria-hidden="true">*</span></label>
-        <input type="text" id="sc-topic" name="topic" class="text-input" placeholder="np. tokenizer from scratch" maxlength="200" required aria-describedby="sc-topic-help">
-        <span id="sc-topic-help" class="mono-meta">Główny temat wyprawy — Uczony dobierze na jego podstawie punkty szlaku na mapie.</span>
+        <label for="sc-topic" class="field-label">Research topic <span aria-hidden="true">*</span></label>
+        <input type="text" id="sc-topic" name="topic" class="text-input" placeholder="e.g. tokenizer from scratch" maxlength="200" required aria-describedby="sc-topic-help">
+        <span id="sc-topic-help" class="mono-meta">Primary expedition topic — the Scholar uses this to chart waypoints on the map.</span>
       </div>
 
       <div class="mission-field">
-        <label for="sc-objective" class="field-label">Cel / pytania badawcze (opcjonalnie)</label>
-        <textarea id="sc-objective" name="objective" class="text-area" rows="2" placeholder="np. Porównaj BPE, WordPiece i Unigram pod kątem implementacji w Go z naciskiem na wydajność i UTF-8." maxlength="1200"></textarea>
+        <label for="sc-objective" class="field-label">Objective / research questions (optional)</label>
+        <textarea id="sc-objective" name="objective" class="text-area" rows="2" placeholder="e.g. Compare BPE, WordPiece, and Unigram for a Go implementation focusing on throughput and UTF-8." maxlength="1200"></textarea>
       </div>
 
       <fieldset class="scout-fieldset">
-        <legend class="field-label">Ekwipunek Zwiadowcy</legend>
+        <legend class="field-label">Scout Equipment</legend>
         <div id="sc-equipment-checks" class="scout-eq-checks"></div>
       </fieldset>
 
       <fieldset class="scout-fieldset">
-        <legend class="field-label">Silnik wykonania</legend>
+        <legend class="field-label">Execution Runtime</legend>
         <div class="scout-radio-row">
           <label class="scout-radio-opt" for="sc-runtime-rex">
             <input type="radio" id="sc-runtime-rex" name="sc-runtime" value="rex" checked>
-            <span><strong>Rex CLI</strong> (agy / claude — działa od razu z wstrzykniętym ekwipunkiem)</span>
+            <span><strong>Rex CLI</strong> (agy / claude — runs immediately with injected equipment)</span>
           </label>
           <label class="scout-radio-opt" for="sc-runtime-api">
             <input type="radio" id="sc-runtime-api" name="sc-runtime" value="api">
-            <span><strong>API Runner (INK-7)</strong> (przygotowany interfejs pod przyszły natywny runner)</span>
+            <span><strong>API Runner (INK-7)</strong> (prepared interface for future native runner)</span>
           </label>
         </div>
       </fieldset>
 
       <div class="mission-grid">
         <div class="mission-field">
-          <label for="sc-project" class="field-label">Projekt (opcjonalny)</label>
+          <label for="sc-project" class="field-label">Project (optional)</label>
           <select id="sc-project" name="project" class="select-compact">
-            <option value="">Globalna wyprawa (bez projektu)</option>
+            <option value="">Global expedition (no project)</option>
           </select>
         </div>
 
         <div class="mission-field">
-          <label for="sc-profile" class="field-label">Profil CLI</label>
+          <label for="sc-profile" class="field-label">CLI Profile</label>
           <select id="sc-profile" name="profile" class="select-compact">
             <option value="agy">Antigravity CLI (agy)</option>
             <option value="claude">Claude Code (claude)</option>
@@ -711,8 +745,8 @@
         </div>
 
         <div class="mission-field">
-          <label for="sc-model" class="field-label">Model (opcjonalnie)</label>
-          <input type="text" id="sc-model" name="model" class="text-input" placeholder="domyślny z profilu" autocorrect="off" autocapitalize="none" spellcheck="false">
+          <label for="sc-model" class="field-label">Model (optional)</label>
+          <input type="text" id="sc-model" name="model" class="text-input" placeholder="profile default" autocorrect="off" autocapitalize="none" spellcheck="false">
         </div>
 
         <div class="mission-field">
@@ -726,25 +760,25 @@
         </div>
 
         <div class="mission-field">
-          <label for="sc-max-turns" class="field-label">Budżet tur (MaxTurns)</label>
+          <label for="sc-max-turns" class="field-label">Turn budget (MaxTurns)</label>
           <input type="text" id="sc-max-turns" name="max_turns" class="text-input" inputmode="numeric" value="40" pattern="[0-9]+">
         </div>
 
         <div class="mission-field">
-          <label for="sc-timeout-min" class="field-label">Limit czasu (minuty)</label>
+          <label for="sc-timeout-min" class="field-label">Time limit (minutes)</label>
           <input type="text" id="sc-timeout-min" name="timeout_minutes" class="text-input" inputmode="numeric" value="45" pattern="[0-9]+">
         </div>
       </div>
 
       <fieldset class="scout-fieldset">
-        <legend class="field-label">Kontener implementacji researchu (OpenShell + Marimo)</legend>
+        <legend class="field-label">Research Implementation Sandbox (OpenShell + Marimo)</legend>
         <div class="scout-sandbox-new-row">
           <label class="checkbox-inline" for="sc-sandbox-enabled">
             <input type="checkbox" id="sc-sandbox-enabled" name="sandbox_enabled" checked>
-            <span><strong>Utwórz sandbox Python 3.14 + uv + uv_build + Marimo</strong> (NVIDIA OpenShell z domyślnie zablokowanym egress)</span>
+            <span><strong>Create Python 3.14 + uv + uv_build + Marimo sandbox</strong> (NVIDIA OpenShell with default-deny egress)</span>
           </label>
           <div class="scout-port-inline">
-            <label for="sc-marimo-port" class="mono-meta">Port Marimo:</label>
+            <label for="sc-marimo-port" class="mono-meta">Marimo port:</label>
             <input type="text" id="sc-marimo-port" name="marimo_port" class="text-input scout-port-input" inputmode="numeric" value="2718" pattern="[0-9]+">
           </div>
         </div>
@@ -752,14 +786,14 @@
 
       <label class="checkbox-inline" for="sc-autostart">
         <input type="checkbox" id="sc-autostart" name="auto_start">
-        <span><strong>Auto-start:</strong> wyślij Zwiadowcę natychmiast bez czekania na ręczną akceptację planu Uczonego</span>
+        <span><strong>Auto-start:</strong> dispatch the Scout immediately without waiting for manual Scholar plan approval</span>
       </label>
 
       <div id="sc-new-error" class="form-error" role="alert" hidden></div>
 
       <div class="sheet-footer">
-        <button type="button" class="btn btn-quiet" data-close-dialog="scout-new-dialog">Anuluj</button>
-        <button type="submit" id="sc-create-submit" class="btn btn-primary">Utwórz plan Uczonego</button>
+        <button type="button" class="btn btn-quiet" data-close-dialog="scout-new-dialog">Cancel</button>
+        <button type="submit" id="sc-create-submit" class="btn btn-primary">Create Scholar Plan</button>
       </div>
     </form>
   </dialog>
@@ -768,41 +802,41 @@
   <dialog id="scout-equipment-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="sc-equip-title">
     <div class="sheet-header">
       <div class="sheet-header-main">
-        <h1 id="sc-equip-title" class="sheet-title">Ekwipunek Zwiadowcy</h1>
-        <p class="mono-meta">Tokeny zapisywane są wyłącznie lokalnie w &lt;data&gt;/scout-equipment.json (chmod 0600) — nigdy nie trafiają do events.jsonl ani logów.</p>
+        <h1 id="sc-equip-title" class="sheet-title">Scout Equipment</h1>
+        <p class="mono-meta">Tokens are stored strictly locally in &lt;data&gt;/scout-equipment.json (chmod 0600) — never written to events.jsonl or logs.</p>
       </div>
-      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="scout-equipment-dialog" aria-label="Zamknij">Zamknij</button>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="scout-equipment-dialog" aria-label="Close">Close</button>
     </div>
 
     <div class="sheet-body">
       <div id="scout-equipment-list" class="scout-equipment-list"></div>
 
       <form id="scout-add-equip-form" class="scout-add-equip-form" method="post" aria-labelledby="sc-add-equip-heading">
-        <h2 id="sc-add-equip-heading" class="section-heading">Dodaj własne narzędzie lub wyszukiwarkę</h2>
+        <h2 id="sc-add-equip-heading" class="section-heading">Add custom tool or search engine</h2>
         <div class="mission-grid">
           <div class="mission-field">
             <label for="sc-custom-id" class="field-label">ID (slug)</label>
-            <input type="text" id="sc-custom-id" name="id" class="text-input" placeholder="np. perplexity" autocorrect="off" autocapitalize="none" spellcheck="false" required>
+            <input type="text" id="sc-custom-id" name="id" class="text-input" placeholder="e.g. perplexity" autocorrect="off" autocapitalize="none" spellcheck="false" required>
           </div>
           <div class="mission-field">
-            <label for="sc-custom-name" class="field-label">Nazwa</label>
-            <input type="text" id="sc-custom-name" name="name" class="text-input" placeholder="np. Perplexity Sonar API" required>
+            <label for="sc-custom-name" class="field-label">Name</label>
+            <input type="text" id="sc-custom-name" name="name" class="text-input" placeholder="e.g. Perplexity Sonar API" required>
           </div>
           <div class="mission-field">
-            <label for="sc-custom-env" class="field-label">Zmienna ENV (opcjonalnie)</label>
-            <input type="text" id="sc-custom-env" name="env_var" class="text-input" placeholder="np. PERPLEXITY_API_KEY" autocorrect="off" autocapitalize="none" spellcheck="false">
+            <label for="sc-custom-env" class="field-label">ENV variable (optional)</label>
+            <input type="text" id="sc-custom-env" name="env_var" class="text-input" placeholder="e.g. PERPLEXITY_API_KEY" autocorrect="off" autocapitalize="none" spellcheck="false">
           </div>
           <div class="mission-field">
-            <label for="sc-custom-token" class="field-label">Token API (opcjonalnie)</label>
-            <input type="password" id="sc-custom-token" name="token" class="text-input" autocomplete="new-password" placeholder="zapisany w sejfie 0600">
+            <label for="sc-custom-token" class="field-label">API Token (optional)</label>
+            <input type="password" id="sc-custom-token" name="token" class="text-input" autocomplete="new-password" placeholder="saved in 0600 vault">
           </div>
         </div>
         <div class="mission-field">
-          <label for="sc-custom-desc" class="field-label">Opis dla Zwiadowcy</label>
-          <input type="text" id="sc-custom-desc" name="description" class="text-input" placeholder="Do czego Zwiadowca ma używać tego narzędzia">
+          <label for="sc-custom-desc" class="field-label">Description for Scout</label>
+          <input type="text" id="sc-custom-desc" name="description" class="text-input" placeholder="How the Scout should use this tool">
         </div>
         <div class="sheet-footer">
-          <button type="submit" class="btn btn-primary btn-xs">Dodaj do ekwipunku</button>
+          <button type="submit" class="btn btn-primary btn-xs">Add to Equipment</button>
         </div>
       </form>
     </div>
@@ -812,47 +846,51 @@
   <dialog id="scout-preview-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="sc-preview-title">
     <div class="sheet-header">
       <div class="sheet-header-main">
-        <h1 id="sc-preview-title" class="sheet-title">Podgląd briefu Uczonego i komendy CLI</h1>
+        <h1 id="sc-preview-title" class="sheet-title">Scholar Brief &amp; CLI Command Preview</h1>
         <p id="sc-preview-env" class="mono-meta"></p>
       </div>
-      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="scout-preview-dialog" aria-label="Zamknij">Zamknij</button>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="scout-preview-dialog" aria-label="Close">Close</button>
     </div>
     <div class="sheet-body scout-preview-body">
       <div class="mission-field">
-        <label for="sc-preview-cmd" class="field-label">Komenda CLI (bez wartości sekretów)</label>
+        <label for="sc-preview-cmd" class="field-label">CLI Command (secret values redacted)</label>
         <textarea id="sc-preview-cmd" class="text-area mission-output" rows="4" readonly></textarea>
       </div>
       <div class="mission-field">
-        <label for="sc-preview-brief" class="field-label">Wygenerowany brief dla Zwiadowcy</label>
+        <label for="sc-preview-brief" class="field-label">Generated Scout Brief</label>
         <textarea id="sc-preview-brief" class="text-area mission-output" rows="10" readonly></textarea>
       </div>
       <div class="sheet-footer">
-        <button type="button" id="sc-copy-brief-btn" class="btn btn-quiet">Kopiuj brief</button>
-        <button type="button" id="sc-copy-cmd-btn" class="btn btn-primary">Kopiuj komendę</button>
+        <button type="button" id="sc-copy-brief-btn" class="btn btn-quiet">Copy Brief</button>
+        <button type="button" id="sc-copy-cmd-btn" class="btn btn-primary">Copy Command</button>
       </div>
     </div>
   </dialog>
 
-  <!-- WORLD MAP: ADD CITY (PROJECT CLI GENERATOR) DIALOG -->
+  <!-- WORLD MAP: ADD CITY (PROJECT PICKER & 1-CLICK INSTALLER) DIALOG -->
   <dialog id="add-city-dialog" class="sheet-dialog" closedby="any" aria-labelledby="ac-dialog-title">
     <div class="sheet-header">
       <div class="sheet-header-main">
         <h1 id="ac-dialog-title" class="sheet-title">Found a New City</h1>
-        <p class="mono-meta">Name your settlement and copy the generated <code class="md-code">ink project add</code> CLI command to register it on the World Map.</p>
+        <p class="mono-meta">Pick a repository folder to register it on the World Map and optionally run the AgentInk skills installer in one click.</p>
       </div>
       <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="add-city-dialog" aria-label="Close">Close</button>
     </div>
 
     <form id="ac-form" class="answer-form mission-form">
+      <div class="mission-field">
+        <label for="ac-path" class="field-label">Repository Path</label>
+        <div class="path-input-row">
+          <input type="text" id="ac-path" class="text-input" value="" placeholder="Click Browse… or paste /path/to/repo" autocorrect="off" autocapitalize="none" spellcheck="false">
+          <button type="button" id="ac-browse-btn" class="btn btn-primary btn-xs">Browse folder…</button>
+        </div>
+        <div id="ac-detect-meta" class="meta-row" hidden></div>
+      </div>
+
       <div class="mission-grid">
         <div class="mission-field">
           <label for="ac-name" class="field-label">City / Project Name</label>
           <input type="text" id="ac-name" class="text-input" placeholder="e.g. Stormhold or AgentInk" maxlength="120" autofocus>
-        </div>
-
-        <div class="mission-field">
-          <label for="ac-path" class="field-label">Repository Path</label>
-          <input type="text" id="ac-path" class="text-input" value="." placeholder=". or /path/to/repo" autocorrect="off" autocapitalize="none" spellcheck="false">
         </div>
 
         <div class="mission-field">
@@ -882,20 +920,73 @@
         </div>
       </div>
 
-      <div class="mission-field">
-        <label for="ac-output" class="field-label">Generated CLI command</label>
-        <textarea id="ac-output" class="text-area mission-output" rows="3" readonly></textarea>
-        <span class="mono-meta">Run this in your terminal (inside the repository when path is <code class="md-code">.</code>). The new city appears on the map once registered.</span>
+      <div class="mission-perm-row">
+        <label class="mission-perm-toggle" for="ac-install-skills">
+          <input type="checkbox" id="ac-install-skills" checked>
+          <span>Run installer after adding (sync <code class="md-code">ink</code> &amp; <code class="md-code">spec-flow</code> skills + create <code class="md-code">docs/specs/</code>)</span>
+        </label>
       </div>
+
+      <div id="ac-form-error" class="form-error" role="alert" hidden></div>
+
+      <details class="agent-context">
+        <summary>Or run via terminal CLI (<code class="md-code">ink project add</code>)</summary>
+        <div class="mission-field">
+          <label for="ac-output" class="field-label">Generated CLI command</label>
+          <textarea id="ac-output" class="text-area mission-output" rows="2" readonly></textarea>
+        </div>
+      </details>
 
       <div class="sheet-footer mission-footer">
         <span id="ac-copy-status" class="mono-meta" role="status" aria-live="polite"></span>
         <div class="mission-footer-actions">
           <button type="button" class="btn btn-quiet" data-close-dialog="add-city-dialog">Close</button>
-          <button type="submit" id="ac-copy-btn" class="btn btn-primary">Copy CLI Command</button>
+          <button type="button" id="ac-copy-btn" class="btn btn-quiet">Copy CLI Command</button>
+          <button type="submit" id="ac-add-btn" class="btn btn-primary">Add Project &amp; Run Installer</button>
         </div>
       </div>
     </form>
+  </dialog>
+
+  <!-- CODEMIRROR 6 CODE VIEWER & INLINE REVIEW DIALOG -->
+  <dialog id="code-review-dialog" class="sheet-dialog sheet-code-review" closedby="any" aria-labelledby="cr-dialog-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="cr-dialog-title" class="sheet-title">CodeMirror Review</h1>
+        <div class="meta-row" id="cr-dialog-meta"></div>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="code-review-dialog" aria-label="Close" autofocus>Close</button>
+    </div>
+
+    <div class="cr-toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="Code viewer and diff controls">
+      <div id="cr-mode-group" class="segmented" role="group" aria-label="Diff display mode" hidden>
+        <button type="button" id="cr-mode-file" class="seg-btn" aria-pressed="true">File</button>
+        <button type="button" id="cr-mode-unified" class="seg-btn" aria-pressed="false">Unified Diff</button>
+        <button type="button" id="cr-mode-split" class="seg-btn" aria-pressed="false">Split Diff</button>
+      </div>
+      <div id="cr-diff-nav" class="cr-toolbar-group" role="group" aria-label="Navigate diff changes" hidden>
+        <button type="button" id="cr-prev-chunk" class="btn btn-quiet btn-xs">↑ Prev change</button>
+        <button type="button" id="cr-next-chunk" class="btn btn-quiet btn-xs">↓ Next change</button>
+      </div>
+      <div class="cr-toolbar-group" role="group" aria-label="Code actions">
+        <button type="button" id="cr-comment-sel-btn" class="btn btn-quiet btn-xs" title="Add inline review comment for selected lines">+ Comment selection</button>
+        <button type="button" id="cr-search-btn" class="btn btn-quiet btn-xs" title="Find in file (Cmd/Ctrl+F)">Find</button>
+        <button type="button" id="cr-copy-file-btn" class="btn btn-quiet btn-xs" aria-label="Copy full file content">Copy</button>
+      </div>
+      <span id="cr-status" class="mono-meta cr-status" role="status" aria-live="polite"></span>
+    </div>
+
+    <div id="cr-editor-host" class="cr-editor-host" aria-label="CodeMirror 6 editor"></div>
+
+    <div id="cr-review-bar" class="cr-review-bar" hidden>
+      <span id="cr-review-count" class="pill pill-agent"></span>
+      <span class="mono-meta">Click + in the line gutter to add more inline comments.</span>
+      <div class="cr-review-bar-actions">
+        <button type="button" id="cr-clear-review-btn" class="btn btn-quiet btn-xs">Clear</button>
+        <button type="button" id="cr-copy-review-btn" class="btn btn-quiet btn-xs" aria-label="Copy review comments as Markdown">Copy review</button>
+        <button type="button" id="cr-send-review-btn" class="btn btn-primary btn-xs">Insert into chat</button>
+      </div>
+    </div>
   </dialog>
 
   <script type="module" src="/assets/app.js"></script>

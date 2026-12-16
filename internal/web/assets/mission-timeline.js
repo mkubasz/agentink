@@ -4,6 +4,10 @@
    is open only while attached (either in the inline Missions view or in the
    modal dialog). */
 
+import { attachComposerEnhancements } from '/assets/attachments.js';
+import { createJsonViewer, summarizeJSON, tryParseJSON } from '/assets/json-viewer.js';
+import { copyWithFeedback, renderMarkdown } from '/assets/markdown.js';
+
 const KIND_LABELS = {
   session_start: 'Session started',
   prompt: 'Prompt',
@@ -26,8 +30,53 @@ const STATE_LABELS = {
 };
 
 const PAGE = 500;
-const CHAT_INLINE_LIMIT = 2400;
-const DEFAULT_INLINE_LIMIT = 400;
+const CHAT_INLINE_LIMIT = 12000;
+const DEFAULT_INLINE_LIMIT = 600;
+
+export function isOwnerQuestionTool(tool) {
+  return tool === 'ask_question' || tool === 'AskUserQuestion';
+}
+
+/* Permission & interactive TUI choice actions per agent profile:
+   - Claude Code uses a numbered TUI menu (1 Yes / 2 Always allow / 3 No / Esc),
+     driven by raw `key` presses (never bracketed paste + Enter).
+   - Interactive question tools (`ask_question` / `AskUserQuestion`) use numbered choices + Esc.
+   - Other agents fall back to y / n text replies. */
+export function permissionQuickActions(profile, activityTool) {
+  if (isOwnerQuestionTool(activityTool)) {
+    return {
+      placeholder: 'Agent asked a choice question in terminal — pick 1–4 / Esc, Focus pane, or send reply…',
+      hint: 'Choice question in terminal — click 1–4 / Esc or Focus pane',
+      buttons: [
+        { label: '1', payload: { key: '1' } },
+        { label: '2', payload: { key: '2' } },
+        { label: '3', payload: { key: '3' } },
+        { label: '4', payload: { key: '4' } },
+        { label: 'Esc', payload: { key: 'escape' } },
+      ],
+    };
+  }
+  if (String(profile || '').toLowerCase() === 'claude') {
+    return {
+      placeholder: 'Claude permission — pick 1 (Yes), 2 (Always), 3 (No) / Esc, or type feedback…',
+      hint: 'Claude Code permission menu — pick 1 (Yes), 2 (Always allow), 3 (No) or Esc',
+      buttons: [
+        { label: '1 · Yes', payload: { key: '1' } },
+        { label: '2 · Always allow', payload: { key: '2' } },
+        { label: '3 · No', payload: { key: '3' } },
+        { label: 'Esc', payload: { key: 'escape' } },
+      ],
+    };
+  }
+  return {
+    placeholder: 'Agent needs permission — reply or click Allow / Deny…',
+    hint: 'Agent asks permission — reply or use Allow / Deny',
+    buttons: [
+      { label: 'Allow (y)', payload: { text: 'y' } },
+      { label: 'Deny (n)', payload: { text: 'n' } },
+    ],
+  };
+}
 
 /* IME-safe Enter-to-submit: Enter submits unless Shift is held or an IME
    composition is active (checking both isComposing and Safari's keyCode 229). */
@@ -83,20 +132,96 @@ async function getJSON(path) {
   return res.json();
 }
 
-export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, deleteBtn, onStateChange, onDeleted }) {
+export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, deleteBtn, onStateChange, onDeleted, onOpenFile, onOpenCode }) {
   const tl = { id: '', after: 0, prev: null, stream: null, loading: false, again: false, open: false, count: 0 };
 
   const clipped = (c) => (c?.clipped ? el('span', { class: 'mono-meta' }, ` · clipped, ${formatBytes(c.original_bytes || 0)} in all`) : null);
 
-  const block = (label, c) =>
-    c?.text
-      ? el(
-          'details',
-          { class: 'timeline-detail' },
-          el('summary', {}, label, clipped(c)),
-          el('pre', { class: 'timeline-pre', role: 'region', 'aria-label': label, tabindex: '0' }, el('code', {}, c.text)),
-        )
-      : null;
+  const block = (label, c, toolName = '') => {
+    if (!c?.text) return null;
+    const parsedJson = tryParseJSON(c.text);
+    const jsonSummary = parsedJson ? summarizeJSON(parsedJson) : '';
+    const blockTitle = toolName ? `${toolName} · ${label}` : label;
+    const bodySlot = el('div', { class: 'timeline-detail-body' });
+    let mounted = false;
+
+    const mountBody = () => {
+      if (mounted) return;
+      mounted = true;
+      if (parsedJson) {
+        const viewer = createJsonViewer({
+          el,
+          rawText: c.text,
+          parsedValue: parsedJson,
+          title: blockTitle,
+          onOpenCode,
+        });
+        if (viewer) {
+          bodySlot.replaceChildren(viewer);
+          return;
+        }
+      }
+
+      const liveTip = el('span', { class: 'copy-tip', role: 'status' });
+      const copyBtn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-quiet btn-xs',
+          'aria-label': `Copy ${blockTitle}`,
+          onClick: (e) => copyWithFeedback(e.currentTarget, c.text, liveTip),
+        },
+        'Copy',
+      );
+      const cmBtn =
+        typeof onOpenCode === 'function'
+          ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-quiet btn-xs',
+                'aria-label': `Open ${blockTitle} in CodeMirror`,
+                onClick: () =>
+                  onOpenCode({
+                    title: blockTitle,
+                    language: label === 'Full text' ? 'markdown' : 'text',
+                    content: c.text,
+                  }),
+              },
+              'CodeMirror',
+            )
+          : null;
+
+      bodySlot.replaceChildren(
+        el(
+          'div',
+          { class: 'timeline-pre-bar' },
+          el('span', { class: 'mono-meta' }, `${c.text.length} chars`),
+          el('div', { class: 'timeline-pre-actions' }, cmBtn, el('span', { class: 'copy-wrap' }, copyBtn, liveTip)),
+        ),
+        el('pre', { class: 'timeline-pre', role: 'region', 'aria-label': label, tabindex: '0' }, el('code', {}, c.text)),
+      );
+    };
+
+    return el(
+      'details',
+      {
+        class: `timeline-detail${parsedJson ? ' is-json' : ''}`,
+        onToggle: (e) => {
+          if (e.currentTarget.open) mountBody();
+        },
+      },
+      el(
+        'summary',
+        {},
+        el('span', { class: 'timeline-detail-label' }, label),
+        parsedJson ? el('span', { class: 'pill pill-muted timeline-json-pill' }, 'JSON') : null,
+        jsonSummary ? el('span', { class: 'mono-meta timeline-json-summary' }, jsonSummary) : null,
+        clipped(c),
+      ),
+      bodySlot,
+    );
+  };
 
   function renderRecord(r) {
     const hub = r.kind === 'hub_stopped' || r.kind === 'hub_started';
@@ -106,6 +231,14 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
     const isChatTurn = r.kind === 'prompt' || r.kind === 'turn_end';
     const inlineLimit = isChatTurn ? CHAT_INLINE_LIMIT : DEFAULT_INLINE_LIMIT;
     const kindLabel = r.kind === 'turn_end' && text ? 'Agent reply' : (KIND_LABELS[r.kind] ?? r.kind);
+    const mdOpts = { onOpenFile, onOpenCode };
+    const displayText = text.length > inlineLimit ? `${text.slice(0, inlineLimit)}…` : text;
+    const bodyNode =
+      text && !hub
+        ? isChatTurn || r.kind === 'notification'
+          ? el('div', { class: 'timeline-md md-prose' }, ...renderMarkdown(el, displayText, mdOpts))
+          : el('p', { class: 'timeline-text' }, displayText)
+        : null;
     return el(
       'li',
       { class: `timeline-row is-${r.kind}${hub ? ' is-hub' : ''}${isChatTurn && text ? ' is-chat-turn' : ''}`, dataset: { seq: String(r.seq) } },
@@ -118,10 +251,10 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
         r.idle ? el('span', { class: 'mono-meta' }, 'idle') : null,
       ),
       gap ? el('p', { class: 'timeline-text timeline-gap' }, gap) : null,
-      text && !hub ? el('p', { class: 'timeline-text' }, text.length > inlineLimit ? `${text.slice(0, inlineLimit)}…` : text) : null,
-      text.length > inlineLimit ? block('Full text', r.text) : null,
-      block('Input', r.input),
-      block(r.kind === 'tool_failed' ? 'Error' : 'Result', r.output),
+      bodyNode,
+      text.length > inlineLimit ? block('Full text', r.text, r.tool || kindLabel) : null,
+      block('Input', r.input, r.tool),
+      block(r.kind === 'tool_failed' ? 'Error' : 'Result', r.output, r.tool),
     );
   }
 
@@ -255,7 +388,7 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
   };
 }
 
-export function createMissionTimeline({ el, showBanner, sendInput }) {
+export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, onOpenCode }) {
   const dialog = document.getElementById('timeline-dialog');
   const title = document.getElementById('tl-dialog-title');
   const meta = document.getElementById('tl-dialog-meta');
@@ -268,11 +401,29 @@ export function createMissionTimeline({ el, showBanner, sendInput }) {
   const modalState = {
     id: '',
     kind: 'mission',
+    profile: '',
+    project: '',
+    cwd: '',
+    activityTool: '',
     canSend: false,
     sending: false,
     awaitingPermission: false,
   };
   const drafts = new Map();
+
+  const attachments = attachComposerEnhancements({
+    el,
+    showBanner,
+    dropZoneEl: chatForm,
+    textarea: chatInput,
+    chipsEl: document.getElementById('tl-chat-chips'),
+    fileInputEl: document.getElementById('tl-chat-file-input'),
+    attachFileBtn: document.getElementById('tl-chat-attach-file'),
+    attachPathBtn: document.getElementById('tl-chat-attach-path'),
+    pathPickerEl: document.getElementById('tl-chat-picker'),
+    getScope: () => ({ project: modalState.project, cwd: modalState.cwd }),
+    onOpenFile,
+  });
 
   function syncModalChat() {
     if (!chatForm || !chatInput || !chatSend) return;
@@ -282,10 +433,34 @@ export function createMissionTimeline({ el, showBanner, sendInput }) {
     chatInput.disabled = modalState.sending;
     chatSend.disabled = modalState.sending;
     chatSend.textContent = modalState.sending ? 'Sending…' : 'Send';
-    if (chatQuick) chatQuick.hidden = !modalState.awaitingPermission || modalState.sending;
+    const permSpec = modalState.awaitingPermission
+      ? permissionQuickActions(modalState.profile, modalState.activityTool)
+      : null;
+    if (chatQuick) {
+      chatQuick.hidden = !permSpec || modalState.sending;
+      if (permSpec) {
+        chatQuick.replaceChildren(
+          ...permSpec.buttons.map((b) =>
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-quiet btn-xs',
+                disabled: modalState.sending,
+                onClick: () => void submitPayload(b.payload),
+              },
+              b.label,
+            ),
+          ),
+        );
+      }
+    }
+    chatInput.placeholder = permSpec
+      ? permSpec.placeholder
+      : 'Reply to agent… (Enter to send, Shift+Enter for new line)';
     if (chatHint) {
-      chatHint.textContent = modalState.awaitingPermission
-        ? 'Agent asks permission — reply or use Allow / Deny'
+      chatHint.textContent = permSpec
+        ? permSpec.hint
         : 'Enter to send · Shift+Enter for newline';
     }
   }
@@ -297,6 +472,8 @@ export function createMissionTimeline({ el, showBanner, sendInput }) {
     stateEl: document.getElementById('tl-state'),
     liveEl: document.getElementById('tl-live'),
     deleteBtn: document.getElementById('tl-delete-btn'),
+    onOpenFile,
+    onOpenCode,
     onStateChange: (state) => {
       modalState.awaitingPermission = state === 'awaiting_permission';
       if (state === 'ended') modalState.canSend = false;
@@ -304,19 +481,22 @@ export function createMissionTimeline({ el, showBanner, sendInput }) {
     },
   });
 
-  async function submitText(rawText) {
+  async function submitPayload(payload) {
     if (!modalState.id || !modalState.canSend || modalState.sending || typeof sendInput !== 'function') return;
-    const text = String(rawText ?? '');
-    if (!text.trim()) return;
+    const isKey = Boolean(payload && typeof payload === 'object' && typeof payload.key === 'string' && payload.key.trim());
+    const rawText = payload && typeof payload === 'object' ? String(payload.text ?? '') : String(payload ?? '');
+    const composed = isKey ? '' : attachments.compose(rawText);
+    if (!isKey && !composed.trim()) return;
     const targetId = modalState.id;
     const targetKind = modalState.kind;
     modalState.sending = true;
     syncModalChat();
     try {
-      const ok = await sendInput(targetId, text, targetKind);
-      if (ok && modalState.id === targetId && chatInput) {
+      const ok = await sendInput(targetId, isKey ? { key: payload.key.trim() } : composed, targetKind);
+      if (ok && !isKey && modalState.id === targetId && chatInput) {
         drafts.delete(targetId);
         chatInput.value = '';
+        attachments.clear();
         chatInput.focus();
       }
     } finally {
@@ -333,19 +513,19 @@ export function createMissionTimeline({ el, showBanner, sendInput }) {
 
   chatForm?.addEventListener('submit', (e) => {
     e.preventDefault();
-    void submitText(chatInput?.value || '');
+    void submitPayload(chatInput?.value || '');
   });
 
-  for (const btn of document.querySelectorAll('[data-tl-quick-reply]')) {
-    btn.addEventListener('click', () => {
-      void submitText(btn.dataset.tlQuickReply || '');
-    });
-  }
-
   dialog?.addEventListener('close', () => {
+    dialog.returnValue = '';
     if (modalState.id && chatInput) drafts.set(modalState.id, chatInput.value);
     modalState.id = '';
+    modalState.profile = '';
+    modalState.project = '';
+    modalState.cwd = '';
+    modalState.activityTool = '';
     modalState.canSend = false;
+    attachments.closePicker();
     view.detach();
   });
 
@@ -355,9 +535,14 @@ export function createMissionTimeline({ el, showBanner, sendInput }) {
       if (modalState.id && chatInput) drafts.set(modalState.id, chatInput.value);
       modalState.id = id;
       modalState.kind = opts.kind || 'mission';
+      modalState.profile = opts.profile || '';
+      modalState.project = opts.project || '';
+      modalState.cwd = opts.cwd || '';
+      modalState.activityTool = opts.activityTool || '';
       modalState.canSend = Boolean(opts.canSend);
       modalState.awaitingPermission = Boolean(opts.awaitingPermission);
       modalState.sending = false;
+      attachments.clear();
       if (title) title.textContent = heading || 'Mission timeline';
       if (meta) meta.textContent = metaText;
       if (chatInput) chatInput.value = drafts.get(id) ?? '';
@@ -365,6 +550,17 @@ export function createMissionTimeline({ el, showBanner, sendInput }) {
       if (!dialog.open) dialog.showModal();
       view.detach();
       view.attach(id);
+    },
+    isOpen() {
+      return Boolean(dialog?.open);
+    },
+    insertIntoChat(text) {
+      if (!chatInput || !dialog?.open) return false;
+      const cur = chatInput.value.trim();
+      chatInput.value = cur ? `${cur}\n\n${text}` : text;
+      if (modalState.id) drafts.set(modalState.id, chatInput.value);
+      chatInput.focus();
+      return true;
     },
   };
 }

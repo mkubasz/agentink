@@ -56,11 +56,21 @@ var stateOf = map[string]string{
 	api.ActivitySessionEnd:        ActivityEnded,
 }
 
+// IsOwnerQuestionTool reports whether tool is an interactive agent TUI prompt
+// waiting on the owner's answer (agy's ask_question or Claude's AskUserQuestion).
+func IsOwnerQuestionTool(tool string) bool {
+	return tool == "ask_question" || tool == "AskUserQuestion"
+}
+
 // DecideActivityState is the pure decide step: the state after rec, and
 // whether it changed. A record older than the current state's start changes
 // nothing (hooks run async and may land out of order).
 func DecideActivityState(cur ActivityState, rec api.MissionActivity) (ActivityState, bool) {
 	state, ok := stateOf[rec.Kind]
+	if rec.Kind == api.ActivityToolStart && IsOwnerQuestionTool(rec.Tool) {
+		state, ok = ActivityAwaitingPermission, true
+	}
+
 	if !ok || (!cur.Since.IsZero() && rec.At.Before(cur.Since)) || state == cur.State {
 		return cur, false
 	}

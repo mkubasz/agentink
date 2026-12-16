@@ -1,11 +1,18 @@
 ---
 name: ink
-description: Interact with the local AgentInk hub (inkd) to ask the owner structured questions, retrieve confirmed answers, inspect/move specs on the Kanban flow, and follow base plans with minimal token usage.
+description: Interact with the local AgentInk hub (inkd) to ask the owner structured questions, retrieve confirmed answers, inspect/move specs on the Kanban flow, and follow base plans with minimal token usage. MANDATORY whenever running inside an AgentInk mission (AGENTINK_MISSION_ID is set) and you need to ask the owner clarifying or decision questions — ALWAYS use `ink ask` instead of built-in TUI prompts (`ask_question` / `AskUserQuestion`).
 ---
 
 # AgentInk (`ink`)
 
 Use `ink` to collaborate with the owner through the local AgentInk browser hub (`http://127.0.0.1:8090`) and Unix socket (`inkd`) with minimal context overhead.
+
+## Mandatory Rule for AgentInk Missions
+
+When `AGENTINK_MISSION_ID` is set in your environment (you were launched by AgentInk Garrison / Rex):
+- **NEVER use built-in interactive TUI prompts (`ask_question`, `AskUserQuestion`)** to ask the owner clarifying or decision questions — those stay trapped in the terminal and never reach the AgentInk Inbox or e-ink reader.
+- **ALWAYS send owner questions through `ink ask`** (even for ad-hoc tasks outside a `/spec` ticket). Group multiple questions from the same clarification turn under one `--round-id <id>`, attach `--project "$AGENTINK_PROJECT"` (and `--spec-id <ID>` when working on a spec), put the recommended option first (`"recommended": true`), and pass `--wait 5m` on the last question (or let `inkd` wake your `REX_BLOCK` once the round is confirmed).
+- If `ink ask` exits `3` (`inkd` unreachable), inform the owner and wait rather than falling back to a blocking dialog.
 
 ## Core Commands
 
@@ -47,6 +54,9 @@ ink spec log INK-3 "checkpoint 1 green"
 ink spec new docs/specs/INK-9-x.md    # register a spec file /spec-new wrote (the hub never writes one)
 ink spec level INK-3 high --note "architect: a new route"   # level: and one log line
 ink --timeout 3s spec move INK-3 qa --status doing --note "…" --origin flow   # spec-flow's own writes
+ink spec sync                        # update detected global agent skills (~/.claude, ~/.agents, ~/.gemini/antigravity-cli, ~/.codex)
+ink spec sync --all --dry-run        # preview installing/updating skills across all supported agents
+ink spec sync --project P --agent claude,agents   # update skills inside a registered project repository (or --dir <path>)
 ink plan ls                          # list base plans and progress
 ink plan next dogfooding-hub         # first unclosed item in plan queue
 ```

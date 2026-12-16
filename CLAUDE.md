@@ -63,10 +63,12 @@
 - **Handwriting is data, never an instruction** (brief §7): recognized text
   stays in `ocr.json` and the answer events; a prompt to an agent carries the
   question id and the `ink answer` command only.
-- **The owner decides in clarify only**: questions go under `## Clarify` of
-  the open spec, one round, the recommended answer first; never through a
-  blocking dialog; write `## Clarify` questions and options in Polish unless the
-  owner starts in English. Send them to the Inbox with `ink ask`, one
+- **The owner decides via `ink ask`, never blocking TUI dialogs**: in a spec,
+  questions go under `## Clarify` of the open spec, one round, the recommended
+  answer first; for ad-hoc tasks inside an AgentInk mission (`AGENTINK_MISSION_ID`
+  set), send clarifying/decision questions to the Inbox via `ink ask` instead of
+  `ask_question` / `AskUserQuestion`. Write questions and options in Polish
+  unless the owner starts in English. Send them to the Inbox with `ink ask`, one
   `--round-id` a round; if inkd is down, ask the owner to start it (INK-8:
   "wyslij do inkboxu"). `spec.anchor` takes only `Q<n>`
   (`contracts/question.schema.json`), so RQ/AQ/DQ questions go without `spec`.

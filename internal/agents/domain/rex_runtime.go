@@ -346,6 +346,76 @@ func (r *RexRuntime) SendInput(ctx context.Context, handle LaunchHandle, text st
 	return nil
 }
 
+// SendKey sends a single allowlisted key press directly via `rex send-key`
+// without bracketed paste or a trailing Enter (for TUI selectors such as
+// Claude Code's 1/2/3/Esc permission prompt).
+func (r *RexRuntime) SendKey(ctx context.Context, handle LaunchHandle, key string) error {
+	normalized, err := NormalizeMissionKey(key)
+	if err != nil {
+		return err
+	}
+
+	sessionID, blockID, err := extractRexTarget(handle)
+	if err != nil {
+		return err
+	}
+
+	callCtx, cancel := withBoundedTimeout(ctx, r.opTimeout)
+	defer cancel()
+
+	srv := r.serverFor(handle)
+
+	keyArgs := baseArgsForServer(srv, "send-key", "--session", sessionID, "--block", blockID, normalized)
+	if _, err := r.runner(callCtx, nil, keyArgs...); err != nil {
+		if isRexNotFound(err) {
+			return fmt.Errorf("%w: rex block or session closed", ErrMissionNotActive)
+		}
+
+		return classifyRexError(err)
+	}
+
+	return nil
+}
+
+var allowedMissionKeys = map[string]string{
+	"1":      "1",
+	"2":      "2",
+	"3":      "3",
+	"4":      "4",
+	"5":      "5",
+	"6":      "6",
+	"7":      "7",
+	"8":      "8",
+	"9":      "9",
+	"y":      "y",
+	"n":      "n",
+	"enter":  "enter",
+	"esc":    "escape",
+	"escape": "escape",
+	"up":     "up",
+	"down":   "down",
+	"left":   "left",
+	"right":  "right",
+	"tab":    "tab",
+	"space":  "space",
+}
+
+// NormalizeMissionKey validates and canonicalizes a single interactive TUI key
+// name against the safe allowlist for `rex send-key`.
+func NormalizeMissionKey(key string) (string, error) {
+	k := strings.ToLower(strings.TrimSpace(key))
+	if k == "" {
+		return "", ErrEmptyPrompt
+	}
+
+	canon, ok := allowedMissionKeys[k]
+	if !ok {
+		return "", fmt.Errorf("%w: unsupported key %q", ErrForbiddenFlag, key)
+	}
+
+	return canon, nil
+}
+
 // NormalizeMissionInput normalizes line endings and validates a chat message
 // sent to an active interactive mission.
 func NormalizeMissionInput(text string) (string, error) {

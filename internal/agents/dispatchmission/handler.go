@@ -113,6 +113,11 @@ func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (ap
 		return api.MissionPreviewResponse{}, err
 	}
 
+	prof, err := h.profiles.Get(req.Profile)
+	if err != nil {
+		return api.MissionPreviewResponse{}, err
+	}
+
 	items, warnings, preamble := h.skills.Resolve(domain.SkillMatchContext{
 		ProjectPath: cwd,
 		ProjectType: proj.Type,
@@ -120,10 +125,15 @@ func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (ap
 		Workflow:    req.Workflow,
 		Tags:        req.Tags,
 	})
+	if domain.AgentOf([]string{prof.Binary}) != "" {
+		preamble = domain.ComposeMissionPreamble(preamble, proj.Slug, req.SpecID)
+	}
 
 	fullPrompt := domain.InjectPreamble(preamble, req.Prompt)
 
-	_, argv, _, err := h.profiles.BuildCommand(req.Profile, req.Model, req.Effort, fullPrompt)
+	_, argv, _, err := h.profiles.BuildCommandWithOptions(req.Profile, req.Model, req.Effort, fullPrompt, domain.CommandOptions{
+		SkipPermissions: req.SkipPermissions,
+	})
 	if err != nil {
 		return api.MissionPreviewResponse{}, err
 	}
@@ -165,6 +175,11 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		return api.MissionView{}, false, err
 	}
 
+	profCfg, err := h.profiles.Get(req.Profile)
+	if err != nil {
+		return api.MissionView{}, false, err
+	}
+
 	items, _, preamble := h.skills.Resolve(domain.SkillMatchContext{
 		ProjectPath: cwd,
 		ProjectType: proj.Type,
@@ -172,9 +187,15 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		Workflow:    req.Workflow,
 		Tags:        req.Tags,
 	})
+	if domain.AgentOf([]string{profCfg.Binary}) != "" {
+		preamble = domain.ComposeMissionPreamble(preamble, proj.Slug, req.SpecID)
+	}
+
 	fullPrompt := domain.InjectPreamble(preamble, req.Prompt)
 
-	prof, argv, env, err := h.profiles.BuildCommand(req.Profile, req.Model, req.Effort, fullPrompt)
+	prof, argv, env, err := h.profiles.BuildCommandWithOptions(req.Profile, req.Model, req.Effort, fullPrompt, domain.CommandOptions{
+		SkipPermissions: req.SkipPermissions,
+	})
 	if err != nil {
 		return api.MissionView{}, false, err
 	}
@@ -288,14 +309,14 @@ func (h *Handler) Focus(ctx context.Context, missionID string) (api.FocusMission
 	}, nil
 }
 
-// SendInput sends a chat message directly to an active mission's interactive
-// terminal via its runtime (requiring --enable-agent-launch).
+// SendInput sends a chat message or single allowlisted key press directly to an
+// active mission's interactive terminal via its runtime (requiring --enable-agent-launch).
 func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendMissionInputRequest) (api.SendMissionInputResponse, error) {
 	if !h.enableLaunch {
 		return api.SendMissionInputResponse{}, domain.ErrLaunchDisabled
 	}
 
-	normalized, err := domain.NormalizeMissionInput(req.Text)
+	val, isKey, err := normalizeSendInputReq(req)
 	if err != nil {
 		return api.SendMissionInputResponse{}, err
 	}
@@ -313,7 +334,7 @@ func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendM
 		return api.SendMissionInputResponse{}, domain.ErrRuntimeUnavailable
 	}
 
-	if err := h.runtime.SendInput(ctx, domain.HandleFromView(m), normalized); err != nil {
+	if err := h.deliverMissionInput(ctx, domain.HandleFromView(m), val, isKey); err != nil {
 		return api.SendMissionInputResponse{}, err
 	}
 
@@ -335,6 +356,38 @@ func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendM
 		MissionID: m.MissionID,
 		Sent:      true,
 	}, nil
+}
+
+func normalizeSendInputReq(req api.SendMissionInputRequest) (string, bool, error) {
+	hasText := strings.TrimSpace(req.Text) != ""
+	hasKey := strings.TrimSpace(req.Key) != ""
+
+	if hasText && hasKey {
+		return "", false, fmt.Errorf("%w: provide either text or key, not both", domain.ErrForbiddenFlag)
+	}
+
+	if hasKey {
+		key, err := domain.NormalizeMissionKey(req.Key)
+
+		return key, true, err
+	}
+
+	text, err := domain.NormalizeMissionInput(req.Text)
+
+	return text, false, err
+}
+
+func (h *Handler) deliverMissionInput(ctx context.Context, handle domain.LaunchHandle, val string, isKey bool) error {
+	if !isKey {
+		return h.runtime.SendInput(ctx, handle, val) //nolint:wrapcheck // runtime errors are already named
+	}
+
+	ks, ok := h.runtime.(domain.KeySender)
+	if !ok {
+		return domain.ErrRuntimeUnavailable
+	}
+
+	return ks.SendKey(ctx, handle, val) //nolint:wrapcheck // runtime errors are already named
 }
 
 // Stop stops a non-terminal mission cleanly via Runtime.Stop and records MissionStopped.

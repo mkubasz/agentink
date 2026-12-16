@@ -594,7 +594,7 @@ export class ScoutPixiMap {
       node.addChild(fallback);
     }
 
-    const plate = this.makeNameplate(pal, 'Obóz Uczonego', false);
+    const plate = this.makeNameplate(pal, 'Scholar Camp', false);
     plate.y = 14;
     node.addChild(plate);
 
@@ -859,13 +859,13 @@ export class ScoutPixiMap {
     const latestNote = exp.journal?.[exp.journal.length - 1]?.message;
     let msg = '';
     if (exp.status === 'running' && active) {
-      msg = `Badam: ${truncate(active.title, 22)}`;
+      msg = `Exploring: ${truncate(active.title, 22)}`;
     } else if (exp.status === 'done') {
-      msg = 'Raport gotowy!';
+      msg = 'Report ready!';
     } else if (exp.status === 'paused') {
-      msg = 'Potrzebuję decyzji';
+      msg = 'Need decision';
     } else if (exp.status === 'planned') {
-      msg = 'Gotów do wymarszu';
+      msg = 'Ready to depart';
     } else if (latestNote) {
       msg = truncate(latestNote, 26);
     }
@@ -924,10 +924,10 @@ export class ScoutPixiMap {
     this.layers.hud.removeChildren();
 
     // Compact Settlers-style frosted parchment title plaque (top-left)
-    const titleLabel = exp ? truncate(exp.topic, 34) : 'Mapa Zwiadowcy — wybierz lub utwórz wyprawę';
+    const titleLabel = exp ? truncate(exp.topic, 34) : 'Scout Map — select or create an expedition';
     const subLabel = exp
-      ? `Uczony → Zwiadowca · ${exp.runtime_mode === 'api' ? 'API Runner (INK-7)' : `Rex CLI (${exp.profile || 'agy'})`}`
-      : 'Kliknij „Nowa wyprawa”, aby Uczony wytyczył szlak badawczy';
+      ? `Scholar → Scout · ${exp.runtime_mode === 'api' ? 'API Runner (INK-7)' : `Rex CLI (${exp.profile || 'agy'})`}`
+      : 'Click “New Expedition” to have the Scholar chart a research trail';
 
     const titleText = new Text({
       text: titleLabel,

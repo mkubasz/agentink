@@ -348,3 +348,51 @@ func TestNormalizeAgyStopExtractsLastAssistantReply(t *testing.T) {
 		t.Fatalf("Stop without reply = (%+v, %v), want nil Text", rec2, ok2)
 	}
 }
+
+func TestHookAgyAskQuestionEntersAwaitingPermissionAndClears(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	missionID := eventlog.NewID(time.Now())
+	env := hookEnv(socket, missionID)
+
+	preAsk := `{"hookEventName":"PreToolUse","toolCall":{"id":"q1","name":"ask_question","args":{"questions":[{"question":"Scope?"}]}}}`
+	if r := ink(socket, env, "/", preAsk, "hook", "agy"); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("pre ask_question hook: %+v", r)
+	}
+
+	if page := showActivity(t, socket, missionID); page.State != "awaiting_permission" {
+		t.Fatalf("state after ask_question PreToolUse = %q, want awaiting_permission", page.State)
+	}
+
+	postAsk := `{"hookEventName":"PostToolUse","toolCall":{"id":"q1","name":"ask_question","args":{}},"result":"A1: global"}`
+	if r := ink(socket, env, "/", postAsk, "hook", "agy"); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("post ask_question hook: %+v", r)
+	}
+
+	if page := showActivity(t, socket, missionID); page.State != "working" {
+		t.Fatalf("state after ask_question PostToolUse = %q, want working", page.State)
+	}
+}
+
+func TestNormalizeClaudePermissionSuggestions(t *testing.T) {
+	t.Parallel()
+
+	payload := []byte(`{
+		"hook_event_name": "PermissionRequest",
+		"tool_name": "Edit",
+		"tool_input": {"file_path": "main.go"},
+		"permission_suggestions": [
+			{"type": "addRules", "behavior": "allow", "destination": "session", "rules": [{"toolName": "Edit", "ruleContent": "main.go"}]}
+		]
+	}`)
+
+	rec, ok := normalizeHook(agentClaude, payload)
+	if !ok || rec.Kind != api.ActivityPermissionRequest || rec.Tool != "Edit" {
+		t.Fatalf("PermissionRequest = (%+v, %v)", rec, ok)
+	}
+
+	if rec.Text == nil || rec.Text.Text != "Always allow: Edit(main.go)" {
+		t.Fatalf("permission suggestions text = %+v, want Always allow: Edit(main.go)", rec.Text)
+	}
+}

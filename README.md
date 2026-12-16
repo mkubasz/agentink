@@ -8,7 +8,7 @@
 
 *A local-first hub (`inkd` + `ink`) for orchestrating AI coding agents, tracking specs, launching research Scouts, and signing off decisions on Onyx Boox, Supernote, or the browser panel.*
 
-[🗺️ The World Map](#-i-the-world-map--chart-your-realms) · [🏰 Founding a New City](#-founding-a-new-city-adding-projects) · [⚒️ Village & Quest Board](#-ii-the-project-village--every-repo-a-living-settlement) · [🧭 Scout Expeditions](#-iv-the-scouts-trail--research-expeditions) · [📜 DM Grimoire (CLI)](#-the-dungeon-masters-grimoire-cli-reference)
+[🗺️ The World Map](#-i-the-world-map--chart-your-realms) · [🏰 Founding a New City](#-founding-a-new-city-adding-projects) · [⚒️ Village & Quest Board](#-ii-the-project-village--every-repo-a-living-settlement) · [🧭 Scout Expeditions](#-iv-the-scouts-trail--research-expeditions) · [⚔️ Live Missions & CodeMirror Review](#-v-live-missions-rich-timeline--codemirror-6-review) · [🔌 MCP Server](#-model-context-protocol-ink-mcp) · [📜 DM Grimoire (CLI)](#-the-dungeon-masters-grimoire-cli-reference)
 
 </div>
 
@@ -39,7 +39,7 @@ Each registered repository appears as a living forest village pinned to an illus
   <img src="docs/assets/screenshots/world-map.png" alt="AgentInk World Map showing registered project villages and the + Add City clearing pin" width="100%" />
 </p>
 
-> **Empty clearings invite expansion:** click the **`+ Add City`** marker right on the map (or in the top-right bar) to name a new settlement and generate the exact CLI incantation to register it.
+> **Empty clearings invite expansion:** click the **`+ Add City`** marker right on the map (or in the top-right bar) to pick a local repository folder with the native folder picker and register + install AgentInk skills in one click.
 
 ---
 
@@ -90,16 +90,28 @@ For deep, long-running investigations, send a **Scout** onto the PixiJS expediti
 
 ---
 
+### V. Live Missions, Rich Timeline & CodeMirror 6 Review
+
+Dispatch **Claude Code** or **Antigravity CLI (`agy`)** missions from the **Garrison** (or Missions view) and collaborate with them live:
+
+- **Fast JSON Tree Viewer:** Tool `Input`, `Result`, and `Error` payloads auto-detect JSON and open in a lazy-rendered tree viewer with instant key/value search, expand/collapse, JSONPath & value copy, Tree/Raw toggle, and one-click **CodeMirror** handoff.
+- **Rich Markdown & Clickable `file://` Links:** Agent replies and briefs render full Markdown (nested lists, GFM tables, fenced code blocks with Copy/CodeMirror actions) and turn `[file.go](file:///...#L10-L25)` links into interactive buttons that jump straight to those lines.
+- **CodeMirror 6 + Inline Code Review (`@codemirror/merge`):** Clicking any `file://` link or **CodeMirror** button opens a vendored, offline CodeMirror 6 modal with **File / Unified Diff / Split Diff** modes against `git HEAD`, `+` gutter buttons for inline line comments, and one-click **Insert into chat** to send structured review feedback back to the running agent.
+- **Screenshots, Documents & `@` Project Paths:** Paste screenshots directly (`Cmd+V` / `Ctrl+V`), drag-and-drop images or documents (stored locally under `<data>/attachments/` with `0600` permissions), or type `@` / click **`@ Path`** to attach project file paths in both the mission chat and New Mission dialog.
+- **Optional Auto-Approve Mode:** Toggle **Auto-approve tool permissions (`--dangerously-skip-permissions`)** in the Mission dialog or pass `--skip-permissions` to `ink mission launch` to run Claude Code or Antigravity CLI without confirming every tool call.
+
+---
+
 ## 🏰 Founding a New City (Adding Projects)
 
-Every Git repository you want to govern with AgentInk is registered as a **City** (project) in `inkd`. You can found a new city visually from the World Map or directly from your terminal.
+Every Git repository you want to govern with AgentInk is registered as a **City** (project) in `inkd`. You can found a new city in one click from the World Map or directly from your terminal.
 
-### Option A: From the World Map (`+ Add City` Modal)
+### Option A: From the World Map (`+ Add City` Folder Picker & 1-Click Installer)
 
 1. Open the **World Map** in your browser (`http://127.0.0.1:8090`).
 2. Click the **`+ Add City`** pin on an open map clearing (or the **`+ Add City`** button in the header).
-3. Enter your **City / Project Name** (for example `Ironspire Keep`), set the **Repository Path** (leave `.` if you will run the command inside the repo), and optionally pick a slug, project type, orchestrator, or specs directory.
-4. Click **Copy CLI Command** and paste it into your terminal — your new settlement appears on the map automatically via live SSE.
+3. Click **`Browse folder…`** to open the native OS folder picker — AgentInk automatically detects the repository name, slug, stack type (`go`, `python`, `web`, `rust`), git status, and specs directory.
+4. Keep **Run installer after adding** checked and click **`Add Project & Run Installer`** — `inkd` registers the project, creates `docs/specs/`, and syncs the embedded `ink` & `spec-flow` agent skills automatically (the equivalent `ink project add` CLI command is still available under the collapsible terminal section).
 
 <p align="center">
   <img src="docs/assets/screenshots/add-city-dialog.png" alt="Found a New City dialog generating the ink project add CLI command" width="100%" />
@@ -181,6 +193,34 @@ Or watch a Syncthing-synced folder directly via `--watch <device>=<path>` (or `$
 
 ---
 
+## 🔌 Model Context Protocol (`ink mcp`)
+
+AgentInk ships a built-in, zero-dependency **MCP stdio server** (`ink mcp`) designed with a **compact, token-optimal 6-tool surface** (rather than a bloated 1:1 REST mirror) so Claude Code, Antigravity CLI, Claude Desktop, or Cursor can operate the hub directly:
+
+| MCP Tool | Capabilities |
+| :--- | :--- |
+| `agentink_overview` | One-shot workspace snapshot (hub status, projects, open Inbox, active missions, and Scout expeditions) |
+| `agentink_inbox` | `list`, `ask`, `answer`, `withdraw` structured owner decisions |
+| `agentink_spec` | `list`, `show` (compact by default), `move`, `log`, `plans` |
+| `agentink_mission` | `list`, `launch` (with optional `skip_permissions`), `send` (text or raw key), `stop`, `activity` |
+| `agentink_scout` | `list`, `show`, `create`, `launch` research expeditions |
+| `agentink_project` | `list`, `add` local repositories |
+
+Quick setup:
+
+```bash
+# Claude Code
+claude mcp add agentink -- ink mcp
+
+# Antigravity CLI
+agy mcp add agentink -- ink mcp
+
+# Print ready-to-paste JSON for Claude Desktop / Cursor / VS Code
+ink mcp config
+```
+
+---
+
 ## 📜 The Dungeon Master's Grimoire (CLI Reference)
 
 | Command | Effect |
@@ -192,9 +232,11 @@ Or watch a Syncthing-synced folder directly via `--watch <device>=<path>` (or `$
 | `ink inbox [--project <slug>]` | Inspect all open questions awaiting your ruling |
 | `ink answer <id> [--wait 5m]` | Read the owner's confirmed answer in their own words |
 | `ink spec ls` / `ink spec move <ID> <stage>` | Browse specs and move quest cards across workflow columns |
-| `ink mission launch "<prompt>"` | Dispatch a live coding agent mission from the Garrison into Rex |
+| `ink spec sync [--agent A…] [--all] [--dir D]` | Update installed agent skills (`spec-flow`, `spec*`, `ink`) in Claude, `.agents`, Antigravity, and Codex |
+| `ink mission launch [--skip-permissions] "<prompt>"` | Dispatch a live coding agent mission from the Garrison into Rex |
 | `ink mission show <id>` | Stream a mission's real-time tool activity timeline |
 | `ink scout new "<topic>"` | Chart a new multi-stage Scout research expedition |
+| `ink mcp [config]` | Start the compact AgentInk MCP stdio server (or print client setup snippets) |
 | `ink device add <name> --project <slug>` | Pair an e-ink tablet for handwritten answers |
 
 Run `ink --help` for the full spellbook and exit codes.

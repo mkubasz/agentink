@@ -210,6 +210,36 @@ func InjectPreamble(preamble, prompt string) string {
 	return p + "\n\n" + body
 }
 
+// MissionInboxPreamble returns a concise protocol block instructing coding
+// agents launched by AgentInk to route owner questions through `ink ask`
+// rather than terminal-only interactive dialogs (ask_question / AskUserQuestion).
+func MissionInboxPreamble(projectSlug, specID string) string {
+	var flags strings.Builder
+	if slug := strings.TrimSpace(projectSlug); slug != "" {
+		flags.WriteString(" --project ")
+		flags.WriteString(slug)
+	}
+
+	if spec := strings.TrimSpace(specID); spec != "" {
+		flags.WriteString(" --spec-id ")
+		flags.WriteString(spec)
+	}
+
+	return fmt.Sprintf(
+		"AgentInk mission protocol:\n"+
+			"- For any clarifying or decision question for the owner, ALWAYS use `ink ask%s --round-id <id> --wait 5m` "+
+			"(one --round-id per batch, recommended option first) so it appears in the AgentInk Inbox. "+
+			"NEVER use built-in interactive TUI prompts (`ask_question`, `AskUserQuestion`).",
+		flags.String(),
+	)
+}
+
+// ComposeMissionPreamble combines the AgentInk mission Inbox protocol block
+// with an optional resolved skill/doc preamble.
+func ComposeMissionPreamble(skillPreamble, projectSlug, specID string) string {
+	return InjectPreamble(MissionInboxPreamble(projectSlug, specID), skillPreamble)
+}
+
 func (c *SkillsCatalog) resolveEntry(ruleID string, entry SkillRuleItem, projectPath string) (api.SkillPreviewItem, string) {
 	switch entry.Kind {
 	case "doc":

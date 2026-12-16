@@ -420,3 +420,44 @@ func TestRexRuntime_LaunchResolvesBinaryAndPATH(t *testing.T) {
 		t.Fatalf("env.PATH = %q, want %q and /opt/homebrew/bin", pathVal, binDir)
 	}
 }
+
+func TestRexRuntime_SendKeyValidatesAllowlistAndSendsRawKeyOnly(t *testing.T) {
+	t.Parallel()
+
+	stub := &stubRexState{t: t}
+	rt := domain.NewRexRuntime(domain.RexRuntimeOptions{Runner: stub.run})
+	handle := domain.LaunchHandle{
+		RuntimeKind: domain.RuntimeKindRex,
+		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
+	}
+
+	if err := rt.SendKey(context.Background(), handle, "   "); !errors.Is(err, domain.ErrEmptyPrompt) {
+		t.Fatalf("empty key err = %v, want ErrEmptyPrompt", err)
+	}
+
+	for _, bad := range []string{"ctrl+c", "--flag", "12", "rm"} {
+		if err := rt.SendKey(context.Background(), handle, bad); !errors.Is(err, domain.ErrForbiddenFlag) {
+			t.Fatalf("bad key %q err = %v, want ErrForbiddenFlag", bad, err)
+		}
+	}
+
+	if err := rt.SendKey(context.Background(), handle, "2"); err != nil {
+		t.Fatalf("SendKey 2: %v", err)
+	}
+
+	if err := rt.SendKey(context.Background(), handle, "ESC"); err != nil {
+		t.Fatalf("SendKey ESC: %v", err)
+	}
+
+	if len(stub.calls) != 2 {
+		t.Fatalf("got %d rex calls, want 2 (no paste, no extra enter): %+v", len(stub.calls), stub.calls)
+	}
+
+	if !slices.Contains(stub.calls[0].args, "send-key") || !slices.Contains(stub.calls[0].args, "2") || slices.Contains(stub.calls[0].args, "enter") {
+		t.Fatalf("first send-key args = %v, want raw send-key 2 without enter", stub.calls[0].args)
+	}
+
+	if !slices.Contains(stub.calls[1].args, "send-key") || !slices.Contains(stub.calls[1].args, "escape") {
+		t.Fatalf("second send-key args = %v, want raw send-key escape", stub.calls[1].args)
+	}
+}

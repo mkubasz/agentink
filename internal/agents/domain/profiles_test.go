@@ -116,3 +116,28 @@ func TestProfiles_DefaultClaudeCode(t *testing.T) {
 		t.Fatalf("effort none on claude err = %v, want ErrForbiddenFlag", err)
 	}
 }
+
+func TestProfiles_SkipPermissionsOptIn(t *testing.T) {
+	t.Parallel()
+
+	cat := domain.DefaultProfilesCatalog()
+
+	_, agyArgv, _, err := cat.BuildCommandWithOptions(testProfileAgy, "", "", "run checks", domain.CommandOptions{SkipPermissions: true})
+	if err != nil {
+		t.Fatalf("agy BuildCommandWithOptions: %v", err)
+	}
+
+	if !slices.Contains(agyArgv, "--dangerously-skip-permissions") {
+		t.Fatalf("agy argv missing --dangerously-skip-permissions: %v", agyArgv)
+	}
+
+	_, claudeArgv, _, err := cat.BuildCommandWithOptions("claude", "sonnet", "high", "fix bug", domain.CommandOptions{SkipPermissions: true})
+	if err != nil {
+		t.Fatalf("claude BuildCommandWithOptions: %v", err)
+	}
+
+	wantClaude := []string{"claude", "--model", "sonnet", "--effort", "high", "--dangerously-skip-permissions", "--", "fix bug"}
+	if !slices.Equal(claudeArgv, wantClaude) {
+		t.Fatalf("claude argv = %v, want %v", claudeArgv, wantClaude)
+	}
+}

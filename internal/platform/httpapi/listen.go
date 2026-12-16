@@ -151,9 +151,22 @@ func checkJSONContentType(r *http.Request) error {
 	}
 
 	mediaType, _, err := mime.ParseMediaType(ct)
-	if err != nil || mediaType != "application/json" {
+	if err != nil {
 		return errors.New("httpapi: Content-Type must be application/json")
 	}
 
-	return nil
+	if mediaType == "application/json" {
+		return nil
+	}
+
+	// Allow multipart file uploads on /v1/attachments only when guarded by a
+	// non-simple custom header (cannot be forged by a cross-site HTML form).
+	if mediaType == "multipart/form-data" &&
+		r.Method == http.MethodPost &&
+		r.URL.Path == "/v1/attachments" &&
+		r.Header.Get("X-AgentInk-Upload") == "1" {
+		return nil
+	}
+
+	return errors.New("httpapi: Content-Type must be application/json")
 }

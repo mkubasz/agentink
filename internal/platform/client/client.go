@@ -383,11 +383,16 @@ func (c *Client) PreviewMission(ctx context.Context, project string, req api.Mis
 	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/missions/preview", req, &out)
 }
 
-// LaunchMission launches a tracked agent mission for project.
+// LaunchMission launches a tracked agent mission for project (or standalone when project is empty).
 func (c *Client) LaunchMission(ctx context.Context, project string, req api.LaunchMissionRequest) (api.MissionView, error) {
 	var out api.MissionView
 
-	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/missions", req, &out)
+	p := "/v1/missions"
+	if project != "" {
+		p = "/v1/projects/" + url.PathEscape(project) + "/missions"
+	}
+
+	return out, c.call(ctx, http.MethodPost, p, req, &out)
 }
 
 // Missions lists tracked missions matching optional query filters.
@@ -425,6 +430,13 @@ func (c *Client) SendMissionInput(ctx context.Context, missionID, text string) (
 	var out api.SendMissionInputResponse
 
 	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/input", api.SendMissionInputRequest{Text: text}, &out)
+}
+
+// SendMissionKey sends a single raw key press (e.g. "1", "2", "escape") to an active mission's terminal.
+func (c *Client) SendMissionKey(ctx context.Context, missionID, key string) (api.SendMissionInputResponse, error) {
+	var out api.SendMissionInputResponse
+
+	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/input", api.SendMissionInputRequest{Key: key}, &out)
 }
 
 // StopMission stops a non-terminal mission cleanly.

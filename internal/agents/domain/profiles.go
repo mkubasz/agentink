@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -232,9 +233,24 @@ func (c *ProfilesCatalog) Summaries() []api.ProfileSummary {
 	return out
 }
 
+// CommandOptions carries explicit per-mission CLI launch flags opted into by the owner.
+type CommandOptions struct {
+	SkipPermissions bool
+}
+
 // BuildCommand validates inputs against the allowlisted profile and constructs
 // the shell-free argv slice and environment map.
 func (c *ProfilesCatalog) BuildCommand(profileID, model, effort, prompt string) (ProfileConfig, []string, map[string]string, error) {
+	return c.BuildCommandWithOptions(profileID, model, effort, prompt, CommandOptions{})
+}
+
+// BuildCommandWithOptions validates inputs against the allowlisted profile and
+// constructs the shell-free argv slice and environment map, optionally appending
+// the profile's auto-approve permissions flag when explicitly requested.
+func (c *ProfilesCatalog) BuildCommandWithOptions(
+	profileID, model, effort, prompt string,
+	opts CommandOptions,
+) (ProfileConfig, []string, map[string]string, error) {
 	p, err := c.Get(profileID)
 	if err != nil {
 		return ProfileConfig{}, nil, nil, err
@@ -254,7 +270,7 @@ func (c *ProfilesCatalog) BuildCommand(profileID, model, effort, prompt string) 
 		return ProfileConfig{}, nil, nil, err
 	}
 
-	argv := make([]string, 0, 1+len(p.Args)+6)
+	argv := make([]string, 0, 1+len(p.Args)+7)
 	argv = append(argv, p.Binary)
 	argv = append(argv, p.Args...)
 
@@ -266,6 +282,10 @@ func (c *ProfilesCatalog) BuildCommand(profileID, model, effort, prompt string) 
 		argv = append(argv, p.EffortFlag, effEffort)
 	}
 
+	if opts.SkipPermissions && supportsSkipPermissions(p) {
+		argv = append(argv, forbiddenFlag)
+	}
+
 	argv = appendPromptArg(argv, p, prompt)
 
 	var env map[string]string
@@ -275,6 +295,12 @@ func (c *ProfilesCatalog) BuildCommand(profileID, model, effort, prompt string) 
 	}
 
 	return p, argv, env, nil
+}
+
+func supportsSkipPermissions(p ProfileConfig) bool {
+	base := strings.ToLower(filepath.Base(p.Binary))
+
+	return base == "agy" || base == "claude"
 }
 
 func validatePrompt(prompt string) error {

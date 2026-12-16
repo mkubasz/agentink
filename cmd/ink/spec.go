@@ -16,7 +16,7 @@ const maxCompactSpecLines = 40
 
 func (c *cli) spec(args []string) error {
 	if len(args) == 0 {
-		return usageError{"spec needs a subcommand: ls, show, new, move, level or log"}
+		return usageError{"spec needs a subcommand: ls, show, new, move, level, log or sync"}
 	}
 
 	switch args[0] {
@@ -32,6 +32,8 @@ func (c *cli) spec(args []string) error {
 		return c.specLevel(args[1:])
 	case "new":
 		return c.specNew(args[1:])
+	case "sync":
+		return c.specSync(args[1:])
 	default:
 		return usageError{fmt.Sprintf("unknown spec subcommand %q", args[0])}
 	}

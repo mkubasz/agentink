@@ -39,11 +39,13 @@ type fakeRuntime struct {
 	stopCalls     int
 	focusCalls    int
 	sendCalls     int
+	sendKeyCalls  int
 	launchErr     error
 	sendErr       error
 	lastReq       domain.LaunchRequest
 	lastStopData  map[string]string
 	lastSentText  string
+	lastSentKey   string
 	lastSentData  map[string]string
 	launchStarted chan string
 	releaseLaunch chan struct{}
@@ -107,6 +109,17 @@ func (f *fakeRuntime) SendInput(_ context.Context, h domain.LaunchHandle, text s
 	f.mu.Lock()
 	f.sendCalls++
 	f.lastSentText = text
+	f.lastSentData = h.Data
+	err := f.sendErr
+	f.mu.Unlock()
+
+	return err
+}
+
+func (f *fakeRuntime) SendKey(_ context.Context, h domain.LaunchHandle, key string) error {
+	f.mu.Lock()
+	f.sendKeyCalls++
+	f.lastSentKey = key
 	f.lastSentData = h.Data
 	err := f.sendErr
 	f.mu.Unlock()
@@ -517,4 +530,101 @@ func launchGlobalMissionForTest(t *testing.T, mux *http.ServeMux, body string) a
 	}
 
 	return m
+}
+
+const testProjectAgentInk = "agentink"
+
+func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {
+	t.Parallel()
+
+	h, rt, repo := setupDispatch(t, true, 4)
+
+	prev, err := h.Preview(testProjectAgentInk, api.MissionPreviewRequest{
+		Profile: "agy",
+		SpecID:  "INK-9",
+		Prompt:  "implement sync",
+	})
+	if err != nil {
+		t.Fatalf("Preview agy: %v", err)
+	}
+
+	for _, want := range []string{"AgentInk mission protocol:", "ink ask --project agentink --spec-id INK-9", "ask_question", "CLAUDE.md"} {
+		if !strings.Contains(prev.BriefPreview, want) || !strings.Contains(prev.Preamble, want) {
+			t.Errorf("Preview missing %q in preamble/brief:\n%s", want, prev.BriefPreview)
+		}
+	}
+
+	_, _, err = h.Launch(context.Background(), testProjectAgentInk, api.LaunchMissionRequest{
+		Profile:        "agy",
+		SpecID:         "INK-9",
+		IdempotencyKey: "k-inbox-proto",
+		Prompt:         "implement sync",
+	})
+	if err != nil {
+		t.Fatalf("Launch agy: %v", err)
+	}
+
+	joined := strings.Join(rt.lastReq.Command, " ")
+	if !strings.Contains(joined, "ink ask --project agentink --spec-id INK-9") {
+		t.Fatalf("launched command missing inbox protocol: %s", joined)
+	}
+
+	// Non-coding-agent profile (/bin/sh probe) must NOT receive English preamble.
+	probeProfiles, err := domain.ParseProfilesJSON([]byte(`{"profiles":[{"id":"probe","binary":"/bin/sh","prompt_flag":"-c"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	probeHandler := dispatchmission.New(dispatchmission.Options{
+		Projects: fakeProjects{bySlug: map[string]api.Project{testProjectAgentInk: {Slug: testProjectAgentInk, Path: repo}}},
+		Profiles: probeProfiles,
+	})
+
+	probePrev, err := probeHandler.Preview(testProjectAgentInk, api.MissionPreviewRequest{
+		Profile: "probe",
+		Prompt:  "echo ok",
+	})
+	if err != nil {
+		t.Fatalf("Preview probe: %v", err)
+	}
+
+	if probePrev.BriefPreview != "echo ok" || strings.Contains(probePrev.CommandPreview, "AgentInk mission protocol") {
+		t.Fatalf("probe preview unexpectedly injected protocol: %+v", probePrev)
+	}
+}
+
+func TestDispatchMission_SendInputKeyForClaudePermission(t *testing.T) {
+	t.Parallel()
+
+	h, rt, _ := setupDispatch(t, true, 4)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/projects/{slug}/missions", h.HandleLaunch)
+	mux.HandleFunc("POST /v1/missions/{id}/input", h.HandleSendInput)
+
+	launchRec := postMissionJSON(mux, "/v1/projects/agentink/missions", `{"prompt":"check build","profile":"claude","idempotency_key":"k-claude-key"}`)
+	if launchRec.Code != http.StatusCreated {
+		t.Fatalf("launch code=%d body=%s", launchRec.Code, launchRec.Body.String())
+	}
+
+	var m api.MissionView
+	if err := json.Unmarshal(launchRec.Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reject both text and key, or unsafe key.
+	for _, body := range []string{`{"text":"hi","key":"1"}`, `{"key":"ctrl+c"}`} {
+		if rec := postMissionJSON(mux, "/v1/missions/"+m.MissionID+"/input", body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("body %s code=%d, want 400", body, rec.Code)
+		}
+	}
+
+	// Valid numbered choice key "2" sends via KeySender without SendInput paste.
+	if rec := postMissionJSON(mux, "/v1/missions/"+m.MissionID+"/input", `{"key":"2"}`); rec.Code != http.StatusOK {
+		t.Fatalf("send key 2 code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	if rt.sendKeyCalls != 1 || rt.lastSentKey != "2" || rt.sendCalls != 0 {
+		t.Fatalf("runtime keyCalls=%d lastKey=%q textCalls=%d", rt.sendKeyCalls, rt.lastSentKey, rt.sendCalls)
+	}
 }

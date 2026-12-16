@@ -93,6 +93,7 @@ func (c *cli) missionPreview(args []string) error {
 	workflow := fs.String("workflow", "", "workflow id")
 	stage := fs.String("stage", "", "stage id")
 	promptFlag := fs.String("prompt", "", "mission prompt")
+	skipPermissions := fs.Bool("skip-permissions", false, "auto-approve agent tool permissions (--dangerously-skip-permissions)")
 
 	var tags stringSliceFlag
 
@@ -121,14 +122,15 @@ func (c *cli) missionPreview(args []string) error {
 	}
 
 	resp, err := c.client.PreviewMission(ctx, slug, api.MissionPreviewRequest{
-		Profile:  *profile,
-		Model:    *model,
-		Effort:   *effort,
-		SpecID:   *specID,
-		Workflow: *workflow,
-		Stage:    *stage,
-		Prompt:   prompt,
-		Tags:     []string(tags),
+		Profile:         *profile,
+		Model:           *model,
+		Effort:          *effort,
+		SpecID:          *specID,
+		Workflow:        *workflow,
+		Stage:           *stage,
+		Prompt:          prompt,
+		Tags:            []string(tags),
+		SkipPermissions: *skipPermissions,
 	})
 	if err != nil {
 		return err
@@ -167,6 +169,7 @@ func (c *cli) missionLaunch(args []string) error {
 	stage := fs.String("stage", "", "stage id")
 	promptFlag := fs.String("prompt", "", "mission prompt")
 	idempKey := fs.String("idempotency-key", "", "optional dedup key (<=128 B)")
+	skipPermissions := fs.Bool("skip-permissions", false, "auto-approve agent tool permissions (--dangerously-skip-permissions)")
 
 	var tags stringSliceFlag
 
@@ -206,8 +209,9 @@ func (c *cli) missionLaunch(args []string) error {
 		Workflow:       *workflow,
 		Stage:          *stage,
 		Prompt:         prompt,
-		Tags:           []string(tags),
-		IdempotencyKey: *idempKey,
+		Tags:            []string(tags),
+		IdempotencyKey:  *idempKey,
+		SkipPermissions: *skipPermissions,
 	})
 	if err != nil {
 		return err

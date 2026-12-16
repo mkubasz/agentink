@@ -474,6 +474,7 @@ func (a *App) routes() {
 	a.webMux.Handle("DELETE /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleDelete)))
 	a.registerScoutWriteRoutes(a.webMux, true)
 	a.activityRoutes()
+	a.workspaceFileRoutes()
 	a.webMux.Handle("/", web.New(pagesfonts.FS))
 }
 

@@ -670,10 +670,10 @@ func TestWebHandler_ScoutDisclosuresAndMarkdownTables(t *testing.T) {
 		}
 	}
 
-	appJS := getBody("/assets/app.js")
+	mdJS := getBody("/assets/markdown.js")
 	for _, want := range []string{"parseMarkdownTableRow", "md-table-wrap", "md-task-item"} {
-		if !strings.Contains(appJS, want) {
-			t.Errorf("app.js missing upgraded Markdown feature %q", want)
+		if !strings.Contains(mdJS, want) {
+			t.Errorf("markdown.js missing upgraded Markdown feature %q", want)
 		}
 	}
 }
@@ -764,7 +764,7 @@ func TestMissionTimelineWired(t *testing.T) {
 	}
 
 	tl := get("/assets/mission-timeline.js")
-	for _, want := range []string{"/activity/stream", "new EventSource(", "closeStream()", "method: 'DELETE'", "showModal()", "hub_stopped", "Hub was down for", "Possible gap"} {
+	for _, want := range []string{"/activity/stream", "new EventSource(", "closeStream()", "method: 'DELETE'", "showModal()", "hub_stopped", "Hub was down for", "Possible gap", "permissionQuickActions", "1 · Yes", "2 · Always allow", "3 · No", "key: 'escape'"} {
 		if !strings.Contains(tl, want) {
 			t.Errorf("mission-timeline.js missing %q", want)
 		}
@@ -992,6 +992,89 @@ func TestWebHandler_WorldMapAddCityDialogAndCLIGenerator(t *testing.T) {
 	for _, want := range []string{"world-map-add-city-pin", "buildAddCityCommand", "openAddCityDialog", "copyAddCityCommand", "slugifyCityName", "'ink', 'project', 'add'"} {
 		if !strings.Contains(appJS, want) {
 			t.Errorf("app.js missing Add City symbol %q", want)
+		}
+	}
+}
+
+func TestWebHandler_RichMarkdownJSONViewerCodeMirrorAndAttachments(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	getBody := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		if csp := rec.Header().Get("Content-Security-Policy"); strings.HasPrefix(p, "/assets/") && csp != wantAssetCSP {
+			t.Errorf("GET %s CSP = %q, want %q", p, csp, wantAssetCSP)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := getBody("/")
+	for _, want := range []string{
+		`id="code-review-dialog"`,
+		`id="cr-editor-host"`,
+		`id="cr-mode-unified"`,
+		`id="cr-mode-split"`,
+		`id="cr-send-review-btn"`,
+		`id="missions-chat-attach-file"`,
+		`id="missions-chat-attach-path"`,
+		`id="missions-chat-chips"`,
+		`id="missions-chat-picker"`,
+		`id="tl-chat-attach-file"`,
+		`id="tl-chat-attach-path"`,
+		`id="m-attach-file-btn"`,
+		`id="m-attach-path-btn"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html missing rich viewer/attachment element %q", want)
+		}
+	}
+
+	firstPartyModules := []string{
+		"/assets/markdown.js",
+		"/assets/json-viewer.js",
+		"/assets/code-review.js",
+		"/assets/attachments.js",
+	}
+
+	setAttrStyleRE := regexp.MustCompile(`setAttribute\(\s*['"]style['"]`)
+	stringStylePropRE := regexp.MustCompile(`\bstyle\s*:\s*['"` + "`" + `]`)
+
+	for _, mod := range firstPartyModules {
+		body := getBody(mod)
+		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s contains forbidden DOM/CSP sink %q", mod, bad)
+			}
+		}
+
+		if setAttrStyleRE.MatchString(body) {
+			t.Errorf("%s must not call setAttribute('style', ...)", mod)
+		}
+
+		if stringStylePropRE.MatchString(body) {
+			t.Errorf("%s must not pass string style attributes", mod)
+		}
+	}
+
+	cmBundle := getBody("/assets/vendor/codemirror.min.js")
+	if len(cmBundle) < 100_000 {
+		t.Errorf("codemirror.min.js unexpectedly small (%d bytes)", len(cmBundle))
+	}
+
+	css := getBody("/assets/styles.css")
+	for _, want := range []string{".jv-root", ".md-file-link", ".sheet-code-review", ".attach-chips", ".path-picker-panel"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("styles.css missing rich viewer/attachment rule %q", want)
 		}
 	}
 }

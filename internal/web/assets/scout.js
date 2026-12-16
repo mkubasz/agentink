@@ -1,26 +1,26 @@
 import { ScoutPixiMap } from '/assets/scout-map.js';
 
 const STATUS_LABELS = {
-  planned: 'Zaplanowana',
-  running: 'W trasie',
-  paused: 'Wstrzymana',
-  done: 'Ukończona',
-  stopped: 'Zatrzymana',
-  failed: 'Błąd',
+  planned: 'Planned',
+  running: 'Running',
+  paused: 'Paused',
+  done: 'Completed',
+  stopped: 'Stopped',
+  failed: 'Failed',
 };
 
 const WP_STATUS_LABELS = {
-  pending: 'Oczekuje',
-  active: 'W trakcie',
-  done: 'Zbadane',
-  blocked: 'Blokada',
+  pending: 'Pending',
+  active: 'In progress',
+  done: 'Explored',
+  blocked: 'Blocked',
 };
 
 const CATEGORY_LABELS = {
-  browser: 'Przeglądarka',
-  search: 'Wyszukiwarka',
-  academic: 'Źródła / Kod',
-  custom: 'Własne',
+  browser: 'Browser',
+  search: 'Search',
+  academic: 'Papers / Code',
+  custom: 'Custom',
 };
 
 const SCOUT_PLAN_COLLAPSED_KEY = 'agentink-scout-plan-collapsed';
@@ -201,7 +201,7 @@ export function createScoutController(deps) {
     const eqBtnLabel = document.getElementById('scout-equip-btn-label');
     if (eqBtnLabel) {
       const enabledCount = scoutState.equipment.filter((i) => i.enabled).length;
-      eqBtnLabel.textContent = `Ekwipunek (${enabledCount}/${scoutState.equipment.length})`;
+      eqBtnLabel.textContent = `Equipment (${enabledCount}/${scoutState.equipment.length})`;
     }
 
     const stats = document.getElementById('scout-header-stats');
@@ -209,9 +209,9 @@ export function createScoutController(deps) {
     const running = scoutState.expeditions.filter((e) => e.status === 'running').length;
     const done = scoutState.expeditions.filter((e) => e.status === 'done').length;
     stats.replaceChildren(
-      el('span', { class: 'pill pill-agent' }, `Aktywne: ${running}`),
-      el('span', { class: 'pill pill-ok' }, `Ukończone: ${done}`),
-      exp ? el('span', { class: 'pill pill-muted' }, `Wybrana: ${STATUS_LABELS[exp.status] || exp.status}`) : '',
+      el('span', { class: 'pill pill-agent' }, `Active: ${running}`),
+      el('span', { class: 'pill pill-ok' }, `Completed: ${done}`),
+      exp ? el('span', { class: 'pill pill-muted' }, `Selected: ${STATUS_LABELS[exp.status] || exp.status}`) : '',
     );
   }
 
@@ -222,7 +222,7 @@ export function createScoutController(deps) {
     if (!exp) {
       bar.replaceChildren(
         el('div', { class: 'scout-map-meta' }, [
-          el('span', { class: 'mono-meta' }, 'Brak wypraw badawczych. Kliknij „Nowa wyprawa”, aby Uczony ułożył plan.'),
+          el('span', { class: 'mono-meta' }, 'No research expeditions yet. Click “New Expedition” so the Scholar can chart a plan.'),
         ]),
       );
       return;
@@ -248,10 +248,10 @@ export function createScoutController(deps) {
             class: 'btn btn-primary btn-xs',
             onClick: () => void handleLaunchExpedition(exp.id),
             title: canLiveLaunch
-              ? 'Uruchom Zwiadowcę w Rex z wybranym ekwipunkiem'
-              : 'Wymaga uruchomienia inkd z --enable-agent-launch (lub użyj Podglądu komendy)',
+              ? 'Launch Scout in Rex with selected equipment'
+              : 'Requires starting inkd with --enable-agent-launch (or use Brief / CLI Preview)',
           },
-          'Wyślij Zwiadowcę',
+          'Dispatch Scout',
         ),
       );
     }
@@ -260,12 +260,12 @@ export function createScoutController(deps) {
         el(
           'button',
           { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void handleFocusExpedition(exp.id) },
-          'Skup w Rex',
+          'Focus in Rex',
         ),
         el(
           'button',
           { type: 'button', class: 'btn btn-danger btn-xs', onClick: () => void handleStopExpedition(exp.id) },
-          'Zatrzymaj',
+          'Stop',
         ),
       );
     }
@@ -276,10 +276,10 @@ export function createScoutController(deps) {
           {
             type: 'button',
             class: 'btn btn-quiet btn-xs',
-            title: 'Co Zwiadowca robił: prompty, narzędzia z wejściem i wynikiem',
-            onClick: () => openTimeline(exp.id, `Oś czasu — ${exp.topic}`, `${STATUS_LABELS[exp.status] || exp.status} · ${exp.profile || 'agy'}`),
+            title: 'What the Scout did: prompts, tools with inputs and results',
+            onClick: () => openTimeline(exp.id, `Timeline — ${exp.topic}`, `${STATUS_LABELS[exp.status] || exp.status} · ${exp.profile || 'agy'}`),
           },
-          'Oś czasu',
+          'Timeline',
         ),
       );
     }
@@ -287,7 +287,7 @@ export function createScoutController(deps) {
       el(
         'button',
         { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void openPreviewDialog(exp.id) },
-        'Podgląd briefu / CLI',
+        'Brief / CLI Preview',
       ),
     );
 
@@ -298,7 +298,7 @@ export function createScoutController(deps) {
         el('span', { class: 'pill pill-muted' }, exp.runtime_mode === 'api' ? 'API (INK-7)' : `Rex · ${exp.profile || 'agy'}`),
         el('div', { class: 'scout-progress-inline' }, [
           el('div', { class: 'settlers-bar', 'aria-hidden': 'true' }, [fill]),
-          el('span', { class: 'mono-meta' }, `${doneCount}/${totalCount} etapów`),
+          el('span', { class: 'mono-meta' }, `${doneCount}/${totalCount} waypoints`),
         ]),
       ]),
       el('div', { class: 'scout-map-actions' }, actions),
@@ -330,7 +330,7 @@ export function createScoutController(deps) {
           [
             el('span', { class: 'scout-wp-idx' }, String(idx + 1)),
             el('span', {}, wp.title),
-            wp.sources_count > 0 ? el('span', { class: 'scout-wp-src' }, `${wp.sources_count} źr.`) : '',
+            wp.sources_count > 0 ? el('span', { class: 'scout-wp-src' }, `${wp.sources_count} src`) : '',
           ],
         ),
       ),
@@ -365,10 +365,10 @@ export function createScoutController(deps) {
 
     const head = el('div', { class: 'scout-section-head' }, [
       el('div', { class: 'scout-q-head-left' }, [
-        el('h2', { class: 'section-heading' }, 'Pytania i decyzje wyprawy'),
+        el('h2', { class: 'section-heading' }, 'Expedition Questions & Decisions'),
         openCount > 0
-          ? el('span', { class: 'pill pill-danger' }, `Czeka decyzji: ${openCount}`)
-          : el('span', { class: 'pill pill-muted' }, qs.length > 0 ? `Rozstrzygnięte: ${qs.length}` : 'Brak otwartych'),
+          ? el('span', { class: 'pill pill-danger' }, `Awaiting decision: ${openCount}`)
+          : el('span', { class: 'pill pill-muted' }, qs.length > 0 ? `Resolved: ${qs.length}` : 'None open'),
       ]),
     ]);
 
@@ -378,7 +378,7 @@ export function createScoutController(deps) {
         el(
           'p',
           { class: 'mono-meta' },
-          `Pytania decyzyjne wysłane przez Zwiadowcę (\`ink scout ask ${exp.id} --title "..." --option "A:..." --option "B:..."\`) pojawią się tutaj oraz w zakładce Inbox.`,
+          `Decision questions sent by the Scout (\`ink scout ask ${exp.id} --title "..." --option "A:..." --option "B:..."\`) will appear here and in the Inbox tab.`,
         ),
       );
       return;
@@ -392,8 +392,8 @@ export function createScoutController(deps) {
         return el('article', { class: `scout-q-card ${pending ? 'is-pending' : 'is-answered'}` }, [
           el('div', { class: 'scout-q-card-main' }, [
             el('div', { class: 'scout-q-card-meta' }, [
-              el('span', { class: `pill ${pending ? 'pill-agent' : 'pill-ok'}` }, pending ? 'Czeka na decyzję' : 'Odpowiedziano'),
-              q.critical ? el('span', { class: 'pill pill-danger' }, 'KRYTYCZNE') : '',
+              el('span', { class: `pill ${pending ? 'pill-agent' : 'pill-ok'}` }, pending ? 'Needs decision' : 'Answered'),
+              q.critical ? el('span', { class: 'pill pill-danger' }, 'CRITICAL') : '',
               el('span', { class: 'mono-meta' }, q.kind),
             ]),
             el('strong', { class: 'scout-q-title' }, q.title),
@@ -409,7 +409,7 @@ export function createScoutController(deps) {
                 }
               },
             },
-            pending ? 'Podejmij decyzję' : 'Podgląd',
+            pending ? 'Decide' : 'View',
           ),
         ]);
       }),
@@ -425,16 +425,16 @@ export function createScoutController(deps) {
     if (!exp) {
       host.replaceChildren(
         el('div', { class: 'empty-state' }, [
-          el('p', { class: 'empty-title' }, 'Gotowy na długi research?'),
+          el('p', { class: 'empty-title' }, 'Ready for deep research?'),
           el(
             'p',
             { class: 'mono-meta' },
-            'Ustaw temat (np. „tokenizer from scratch”), wyposaż Zwiadowcę w agent-browser i wyszukiwarki, a Uczony rozpisze trasę po mapie.',
+            'Set a topic (e.g. “tokenizer from scratch”), equip the Scout with agent-browser and search tools, and the Scholar will chart a trail on the map.',
           ),
           el(
             'button',
             { type: 'button', class: 'btn btn-primary', onClick: openNewExpeditionDialog },
-            '+ Zaplanuj pierwszą wyprawę',
+            '+ Plan first expedition',
           ),
         ]),
       );
@@ -463,7 +463,7 @@ export function createScoutController(deps) {
           renderScholarPlan(exp);
         },
       },
-      scoutState.planCollapsed ? 'Pokaż plan' : 'Schowaj plan',
+      scoutState.planCollapsed ? 'Show plan' : 'Hide plan',
     );
 
     const toggleAllStepsBtn = !scoutState.planCollapsed && waypoints.length > 0
@@ -484,15 +484,15 @@ export function createScoutController(deps) {
               renderScholarPlan(exp);
             },
           },
-          allStepsOpen ? 'Zwiń kroki' : 'Rozwiń kroki',
+          allStepsOpen ? 'Collapse steps' : 'Expand steps',
         )
       : '';
 
     const head = el('div', { class: 'scout-section-head' }, [
       el('div', { class: 'scout-plan-head-left' }, [
-        el('h2', { class: 'section-heading' }, 'Plan Uczonego (Nadzorcy)'),
-        el('span', { class: 'pill pill-muted' }, `${doneCount}/${waypoints.length} etapów`),
-        activeWp ? el('span', { class: 'pill pill-agent' }, `Aktywny: ${activeWp.title}`) : '',
+        el('h2', { class: 'section-heading' }, 'Scholar Plan (Supervisor)'),
+        el('span', { class: 'pill pill-muted' }, `${doneCount}/${waypoints.length} waypoints`),
+        activeWp ? el('span', { class: 'pill pill-agent' }, `Active: ${activeWp.title}`) : '',
       ]),
       el('div', { class: 'scout-wp-card-actions' }, [
         toggleAllStepsBtn,
@@ -510,7 +510,7 @@ export function createScoutController(deps) {
               renderScholarPlan(exp);
             },
           },
-          'Edytuj plan',
+          'Edit plan',
         ),
         togglePlanBtn,
       ]),
@@ -518,7 +518,7 @@ export function createScoutController(deps) {
 
     const objectiveBlock = exp.objective
       ? el('div', { class: 'scout-objective-box md-prose' }, [
-          el('span', { class: 'scout-step-sublabel' }, 'Cel wyprawy'),
+          el('span', { class: 'scout-step-sublabel' }, 'Expedition objective'),
           ...renderMarkdown(exp.objective),
         ])
       : '';
@@ -545,25 +545,25 @@ export function createScoutController(deps) {
               el('span', { class: 'scout-wp-summary-meta' }, [
                 el('span', { class: `pill ${wpPillClass(wp.status)}` }, WP_STATUS_LABELS[wp.status] || wp.status),
                 el('code', { class: 'md-code' }, wp.id),
-                wp.sources_count > 0 ? el('span', { class: 'mono-meta' }, `${wp.sources_count} źródeł`) : '',
-                wp.note ? el('span', { class: 'pill pill-muted' }, 'notatka') : '',
+                wp.sources_count > 0 ? el('span', { class: 'mono-meta' }, `${wp.sources_count} sources`) : '',
+                wp.note ? el('span', { class: 'pill pill-muted' }, 'note') : '',
               ]),
             ]),
             el('div', { class: 'scout-wp-body' }, [
               wp.goal
                 ? el('div', { class: 'scout-wp-goal-md md-prose' }, [
-                    el('span', { class: 'scout-step-sublabel' }, 'Cel etapu'),
+                    el('span', { class: 'scout-step-sublabel' }, 'Waypoint goal'),
                     ...renderMarkdown(wp.goal),
                   ])
                 : '',
               wp.note
                 ? el('div', { class: 'scout-wp-note-md md-prose' }, [
-                    el('span', { class: 'scout-step-sublabel' }, 'Ustalenia Zwiadowcy'),
+                    el('span', { class: 'scout-step-sublabel' }, 'Scout findings'),
                     ...renderMarkdown(wp.note),
                   ])
-                : el('p', { class: 'mono-meta' }, 'Brak notatek dla tego etapu.'),
+                : el('p', { class: 'mono-meta' }, 'No notes for this waypoint yet.'),
               el('div', { class: 'scout-wp-body-foot' }, [
-                wp.updated_at ? el('span', { class: 'mono-meta' }, `Aktualizacja: ${fmtTime(wp.updated_at)}`) : el('span', {}),
+                wp.updated_at ? el('span', { class: 'mono-meta' }, `Updated: ${fmtTime(wp.updated_at)}`) : el('span', {}),
                 el('div', { class: 'scout-wp-card-actions' }, [
                   wp.status !== 'active'
                     ? el(
@@ -584,7 +584,7 @@ export function createScoutController(deps) {
                           class: 'btn btn-quiet btn-xs',
                           onClick: () => void handleWaypointStatus(exp.id, wp.id, 'done'),
                         },
-                        'Gotowe',
+                        'Done',
                       )
                     : '',
                   wp.status !== 'blocked'
@@ -595,7 +595,7 @@ export function createScoutController(deps) {
                           class: 'btn btn-quiet btn-xs',
                           onClick: () => void handleWaypointStatus(exp.id, wp.id, 'blocked'),
                         },
-                        'Blokada',
+                        'Blocked',
                       )
                     : '',
                 ]),
@@ -614,7 +614,7 @@ export function createScoutController(deps) {
           if (toggleAllStepsBtn) {
             const allNow = waypoints.every((w) => scoutState.openWaypoints.has(w.id));
             toggleAllStepsBtn.setAttribute('aria-expanded', String(allNow));
-            toggleAllStepsBtn.textContent = allNow ? 'Zwiń kroki' : 'Rozwiń kroki';
+            toggleAllStepsBtn.textContent = allNow ? 'Collapse steps' : 'Expand steps';
           }
         });
         return detailsNode;
@@ -635,7 +635,7 @@ export function createScoutController(deps) {
       ? el(
           'p',
           { class: 'mono-meta scout-collapsed-hint' },
-          'Plan Uczonego jest zwinięty — kliknij „Pokaż plan” albo wybierz etap na mapie powyżej, aby go rozwinąć.',
+          'Scholar plan is collapsed — click “Show plan” or select a waypoint on the map above to expand.',
         )
       : '';
 
@@ -658,7 +658,7 @@ export function createScoutController(deps) {
       const titleInput = el('input', {
         type: 'text',
         class: 'text-input',
-        placeholder: 'Nazwa etapu',
+        placeholder: 'Waypoint title',
         value: wp.title,
         onInput: (e) => {
           wp.title = e.target.value;
@@ -667,7 +667,7 @@ export function createScoutController(deps) {
       const goalInput = el('input', {
         type: 'text',
         class: 'text-input',
-        placeholder: 'Cel badawczy etapu',
+        placeholder: 'Waypoint research goal',
         value: wp.goal || '',
         onInput: (e) => {
           wp.goal = e.target.value;
@@ -683,7 +683,7 @@ export function createScoutController(deps) {
           {
             type: 'button',
             class: 'btn btn-quiet btn-xs',
-            'aria-label': `Usuń etap ${idx + 1}`,
+            'aria-label': `Remove waypoint ${idx + 1}`,
             onClick: () => {
               if (scoutState.planDraft.length <= 1) return;
               scoutState.planDraft.splice(idx, 1);
@@ -715,16 +715,16 @@ export function createScoutController(deps) {
             scoutState.activeDetail = updated;
             scoutState.editingPlan = false;
             await refreshData();
-            showBanner('Plan Uczonego zaktualizowany.');
+            showBanner('Scholar plan updated.');
             render();
           } catch (err) {
-            showBanner(`Błąd zapisu planu: ${err.message}`, 'error');
+            showBanner(`Failed to save plan: ${err.message}`, 'error');
           }
         },
       },
       [
         el('div', { class: 'scout-section-head' }, [
-          el('h2', { class: 'section-heading' }, 'Edycja planu Uczonego'),
+          el('h2', { class: 'section-heading' }, 'Edit Scholar Plan'),
           el(
             'button',
             {
@@ -734,17 +734,17 @@ export function createScoutController(deps) {
                 const n = scoutState.planDraft.length + 1;
                 scoutState.planDraft.push({
                   id: `wp-${n}`,
-                  title: `Etap ${n}`,
+                  title: `Stage ${n}`,
                   goal: '',
                   status: 'pending',
                 });
                 renderScholarPlanEditor(host, exp);
               },
             },
-            '+ Dodaj etap',
+            '+ Add waypoint',
           ),
         ]),
-        el('label', { for: 'scout-edit-scholar-note', class: 'field-label' }, 'Wskazówki Uczonego / Nadzorcy'),
+        el('label', { for: 'scout-edit-scholar-note', class: 'field-label' }, 'Scholar / Supervisor Guidance'),
         noteArea,
         el('div', { class: 'scout-plan-edit-list' }, rows),
         el('div', { class: 'scout-plan-edit-actions' }, [
@@ -758,9 +758,9 @@ export function createScoutController(deps) {
                 renderScholarPlan(exp);
               },
             },
-            'Anuluj',
+            'Cancel',
           ),
-          el('button', { type: 'submit', class: 'btn btn-primary btn-xs' }, 'Zapisz plan'),
+          el('button', { type: 'submit', class: 'btn btn-primary btn-xs' }, 'Save plan'),
         ]),
       ],
     );
@@ -782,7 +782,7 @@ export function createScoutController(deps) {
     if (exp.has_report && projects.length > 0) {
       const sel = el(
         'select',
-        { id: 'scout-export-project', class: 'select-compact', 'aria-label': 'Projekt docelowy eksportu' },
+        { id: 'scout-export-project', class: 'select-compact', 'aria-label': 'Target export project' },
         projects.map((p) => el('option', { value: p.slug, selected: p.slug === exp.project }, p.name || p.slug)),
       );
       exportControls.push(
@@ -800,23 +800,23 @@ export function createScoutController(deps) {
                   body: JSON.stringify({ project: sel.value }),
                 });
                 await refreshData();
-                showBanner(`Raport wyeksportowany do ${res.project}/${res.path}`);
+                showBanner(`Report exported to ${res.project}/${res.path}`);
                 render();
               } catch (err) {
-                showBanner(`Błąd eksportu: ${err.message}`, 'error');
+                showBanner(`Export failed: ${err.message}`, 'error');
               }
             },
           },
-          'Eksportuj do projektu',
+          'Export to project',
         ),
       );
     }
 
     const head = el('div', { class: 'scout-section-head' }, [
       el('div', { class: 'scout-plan-head-left' }, [
-        el('h2', { class: 'section-heading' }, 'Raport z wyprawy (Markdown)'),
-        exp.has_report ? el('span', { class: 'pill pill-ok' }, 'Zapisany') : el('span', { class: 'pill pill-muted' }, 'Brak'),
-        exp.exported_path ? el('span', { class: 'mono-meta' }, `Wyeksportowano: ${exp.exported_path}`) : '',
+        el('h2', { class: 'section-heading' }, 'Expedition Report (Markdown)'),
+        exp.has_report ? el('span', { class: 'pill pill-ok' }, 'Saved') : el('span', { class: 'pill pill-muted' }, 'Empty'),
+        exp.exported_path ? el('span', { class: 'mono-meta' }, `Exported: ${exp.exported_path}`) : '',
       ]),
       el('div', { class: 'scout-report-actions' }, [
         ...exportControls,
@@ -826,9 +826,9 @@ export function createScoutController(deps) {
               {
                 type: 'button',
                 class: 'btn btn-quiet btn-xs',
-                onClick: () => void copyText(exp.report_markdown, 'Skopiowano raport Markdown.'),
+                onClick: () => void copyText(exp.report_markdown, 'Copied Markdown report.'),
               },
-              'Kopiuj MD',
+              'Copy MD',
             )
           : '',
         exp.report_markdown && !scoutState.editingReport && !scoutState.reportCollapsed
@@ -843,7 +843,7 @@ export function createScoutController(deps) {
                   renderReportPanel(exp);
                 },
               },
-              scoutState.reportExpanded ? 'Kompaktowy' : 'Pełna wysokość',
+              scoutState.reportExpanded ? 'Compact' : 'Full height',
             )
           : '',
         el(
@@ -858,7 +858,7 @@ export function createScoutController(deps) {
               renderReportPanel(exp);
             },
           },
-          scoutState.editingReport ? 'Podgląd' : exp.has_report ? 'Edytuj raport' : 'Wpisz / wklej raport',
+          scoutState.editingReport ? 'Preview' : exp.has_report ? 'Edit report' : 'Write / paste report',
         ),
         !scoutState.editingReport
           ? el(
@@ -873,7 +873,7 @@ export function createScoutController(deps) {
                   renderReportPanel(exp);
                 },
               },
-              scoutState.reportCollapsed ? 'Pokaż raport' : 'Schowaj raport',
+              scoutState.reportCollapsed ? 'Show report' : 'Hide report',
             )
           : '',
       ]),
@@ -884,7 +884,7 @@ export function createScoutController(deps) {
         id: 'scout-report-input',
         class: 'text-area scout-report-editor',
         rows: '10',
-        placeholder: '# Raport z researchu\n\n## Podsumowanie\n...',
+        placeholder: '# Research Report\n\n## Summary\n...',
       });
       textarea.value = exp.report_markdown || '';
       const completeCb = el('input', { type: 'checkbox', id: 'scout-report-complete', checked: true });
@@ -902,28 +902,28 @@ export function createScoutController(deps) {
                 body: JSON.stringify({
                   markdown: textarea.value,
                   complete: completeCb.checked,
-                  summary: 'Zapisano z panelu Scout',
+                  summary: 'Saved from Scout panel',
                 }),
               });
               scoutState.activeDetail = updated;
               scoutState.editingReport = false;
               await refreshData();
-              showBanner('Raport z wyprawy zapisany.');
+              showBanner('Expedition report saved.');
               render();
             } catch (err) {
-              showBanner(`Błąd zapisu raportu: ${err.message}`, 'error');
+              showBanner(`Failed to save report: ${err.message}`, 'error');
             }
           },
         },
         [
-          el('label', { for: 'scout-report-input', class: 'sr-only' }, 'Treść raportu Markdown'),
+          el('label', { for: 'scout-report-input', class: 'sr-only' }, 'Markdown report content'),
           textarea,
           el('div', { class: 'scout-report-form-foot' }, [
             el('label', { class: 'checkbox-inline', for: 'scout-report-complete' }, [
               completeCb,
-              el('span', {}, 'Oznacz wyprawę jako ukończoną'),
+              el('span', {}, 'Mark expedition as completed'),
             ]),
-            el('button', { type: 'submit', class: 'btn btn-primary btn-xs' }, 'Zapisz raport'),
+            el('button', { type: 'submit', class: 'btn btn-primary btn-xs' }, 'Save report'),
           ]),
         ],
       );
@@ -940,7 +940,7 @@ export function createScoutController(deps) {
       : el(
           'p',
           { class: 'mono-meta' },
-          `Raport pojawi się tutaj automatycznie, gdy Zwiadowca uruchomi \`ink scout report ${exp.id} --file <raport.md>\`, lub możesz wkleić go ręcznie.`,
+          `The report will appear here automatically once the Scout runs \`ink scout report ${exp.id} --file <report.md>\`, or you can paste it manually.`,
         );
 
     const wrap = el('div', { class: 'scout-report-body-wrap' }, [body]);
@@ -954,7 +954,7 @@ export function createScoutController(deps) {
     });
 
     const collapsedHint = scoutState.reportCollapsed
-      ? el('p', { class: 'mono-meta scout-collapsed-hint' }, 'Raport jest zwinięty — kliknij „Pokaż raport”, aby rozwinąć.')
+      ? el('p', { class: 'mono-meta scout-collapsed-hint' }, 'Report is collapsed — click “Show report” to expand.')
       : '';
 
     host.replaceChildren(head, collapsedHint, wrap);
@@ -985,25 +985,25 @@ export function createScoutController(deps) {
         });
         scoutState.activeSandbox = res;
         await refreshData();
-        showBanner('Przygotowano kontener badawczy OpenShell + Python 3.14 + uv_build + Marimo.');
+        showBanner('Prepared OpenShell + Python 3.14 + uv_build + Marimo research sandbox.');
         render();
       } catch (err) {
-        showBanner(`Błąd przygotowania sandboxu: ${err.message}`, 'error');
+        showBanner(`Sandbox setup failed: ${err.message}`, 'error');
       }
     };
 
     const runtimePills = sb
       ? [
-          el('span', { class: `pill ${sb.openshell_installed ? 'pill-ok' : 'pill-warn'}` }, sb.openshell_installed ? 'openshell ✓' : 'openshell: brak w PATH'),
-          el('span', { class: `pill ${sb.docker_installed ? 'pill-ok' : 'pill-muted'}` }, sb.docker_installed ? 'docker ✓' : 'docker: brak'),
-          el('span', { class: `pill ${sb.uv_installed ? 'pill-ok' : 'pill-muted'}` }, sb.uv_installed ? 'uv ✓' : 'uv: brak'),
+          el('span', { class: `pill ${sb.openshell_installed ? 'pill-ok' : 'pill-warn'}` }, sb.openshell_installed ? 'openshell ✓' : 'openshell: not in PATH'),
+          el('span', { class: `pill ${sb.docker_installed ? 'pill-ok' : 'pill-muted'}` }, sb.docker_installed ? 'docker ✓' : 'docker: missing'),
+          el('span', { class: `pill ${sb.uv_installed ? 'pill-ok' : 'pill-muted'}` }, sb.uv_installed ? 'uv ✓' : 'uv: missing'),
         ]
       : [];
 
     const head = el('div', { class: 'scout-section-head' }, [
       el('div', { class: 'scout-plan-head-left' }, [
-        el('h2', { class: 'section-heading' }, 'Kontener implementacji (OpenShell + Marimo)'),
-        el('span', { class: `pill ${isReady ? 'pill-ok' : 'pill-muted'}` }, isReady ? 'Gotowy · Py 3.14 + uv' : 'Nieprzygotowany'),
+        el('h2', { class: 'section-heading' }, 'Implementation Sandbox (OpenShell + Marimo)'),
+        el('span', { class: `pill ${isReady ? 'pill-ok' : 'pill-muted'}` }, isReady ? 'Ready · Py 3.14 + uv' : 'Not initialized'),
         ...runtimePills,
       ]),
       el('div', { class: 'scout-wp-card-actions' }, [
@@ -1016,7 +1016,7 @@ export function createScoutController(deps) {
                 target: '_blank',
                 rel: 'noopener noreferrer',
               },
-              `Otwórz Marimo (${cfg.marimo_port || 2718})`,
+              `Open Marimo (${cfg.marimo_port || 2718})`,
             )
           : '',
         el(
@@ -1026,7 +1026,7 @@ export function createScoutController(deps) {
             class: `btn ${isReady ? 'btn-quiet' : 'btn-primary'} btn-xs`,
             onClick: () => void initSandbox(),
           },
-          isReady ? 'Odśwież szablon i report.md' : 'Przygotuj kontener (Py 3.14 + Marimo)',
+          isReady ? 'Refresh template & report.md' : 'Initialize sandbox (Py 3.14 + Marimo)',
         ),
       ]),
     ]);
@@ -1037,7 +1037,7 @@ export function createScoutController(deps) {
         el(
           'p',
           { class: 'mono-meta' },
-          'Wygeneruj izolowany workspace Python 3.14 (`uv` + `uv_build`, wzorzec z `aiwatcher`) z interaktywnym notebookiem Marimo, `Dockerfile` oraz polityką NVIDIA OpenShell (`openshell-policy.yaml`) do bezpiecznej implementacji i weryfikacji wyników researchu.',
+          'Generate an isolated Python 3.14 workspace (`uv` + `uv_build`) with an interactive Marimo notebook, `Dockerfile`, and NVIDIA OpenShell policy (`openshell-policy.yaml`) to safely implement and verify research findings.',
         ),
       );
       return;
@@ -1055,7 +1055,7 @@ export function createScoutController(deps) {
               class: 'btn btn-quiet btn-xs',
               onClick: () => void copyText(value, toastMsg),
             },
-            'Kopiuj',
+            'Copy',
           ),
         ]),
       ]);
@@ -1064,23 +1064,23 @@ export function createScoutController(deps) {
 
     const details = el('details', { class: 'scout-sandbox-details' }, [
       el('summary', { class: 'scout-wp-summary' }, [
-        el('span', { class: 'scout-wp-summary-title' }, 'Szczegóły sandboxu, pliki i openshell-policy.yaml'),
-        el('span', { class: 'mono-meta' }, `${filesList.length} plików`),
+        el('span', { class: 'scout-wp-summary-title' }, 'Sandbox details, files, and openshell-policy.yaml'),
+        el('span', { class: 'mono-meta' }, `${filesList.length} files`),
       ]),
       el('div', { class: 'scout-wp-body' }, [
-        el('p', { class: 'mono-meta' }, `Katalog roboczy: ${cfg.workspace_dir}${cfg.image_tag ? ` · Obraz: ${cfg.image_tag}` : ''}`),
+        el('p', { class: 'mono-meta' }, `Workspace: ${cfg.workspace_dir}${cfg.image_tag ? ` · Image: ${cfg.image_tag}` : ''}`),
         filesList.length > 0 ? el('div', { class: 'scout-sandbox-files' }, filesList) : '',
-        cmds.build_image_cmd ? cmdRow('1. Zbuduj lokalny obraz (Docker)', cmds.build_image_cmd, 'Skopiowano komendę docker build.') : '',
-        cmdRow('Forward portu Marimo', cmds.forward_cmd, 'Skopiowano komendę openshell forward.'),
-        cmdRow('Połącz shell do sandboxu', cmds.connect_cmd, 'Skopiowano komendę openshell connect.'),
-        cmdRow('Walidacja polityki (offline)', cmds.policy_lint_cmd, 'Skopiowano komendę openshell policy lint.'),
-        cmdRow('Lokalny podgląd Marimo (uv)', cmds.local_marimo_cmd, 'Skopiowano lokalną komendę uv + marimo.'),
+        cmds.build_image_cmd ? cmdRow('1. Build local Docker image', cmds.build_image_cmd, 'Copied docker build command.') : '',
+        cmdRow('Forward Marimo port', cmds.forward_cmd, 'Copied openshell forward command.'),
+        cmdRow('Connect sandbox shell', cmds.connect_cmd, 'Copied openshell connect command.'),
+        cmdRow('Validate policy (offline)', cmds.policy_lint_cmd, 'Copied openshell policy lint command.'),
+        cmdRow('Local Marimo preview (uv)', cmds.local_marimo_cmd, 'Copied local uv + marimo command.'),
         sb?.policy_preview
           ? el('div', { class: 'scout-sandbox-policy' }, [
               el('span', { class: 'scout-step-sublabel' }, 'openshell-policy.yaml (Landlock + default-deny egress)'),
               el(
                 'pre',
-                { class: 'md-pre', role: 'region', 'aria-label': 'Polityka OpenShell YAML', tabindex: '0' },
+                { class: 'md-pre', role: 'region', 'aria-label': 'OpenShell Policy YAML', tabindex: '0' },
                 el('code', { class: 'language-yaml' }, sb.policy_preview),
               ),
             ])
@@ -1091,7 +1091,7 @@ export function createScoutController(deps) {
     host.replaceChildren(
       head,
       el('div', { class: 'scout-sandbox-primary' }, [
-        cmdRow('Uruchom Marimo w kontenerze NVIDIA OpenShell', cmds.create_cmd, 'Skopiowano komendę openshell sandbox create.'),
+        cmdRow('Run Marimo in NVIDIA OpenShell container', cmds.create_cmd, 'Copied openshell sandbox create command.'),
       ]),
       details,
     );
@@ -1101,7 +1101,7 @@ export function createScoutController(deps) {
     const host = document.getElementById('scout-expeditions-list');
     if (!host) return;
     if (scoutState.expeditions.length === 0) {
-      host.replaceChildren(el('p', { class: 'mono-meta' }, 'Brak zapisanych wypraw.'));
+      host.replaceChildren(el('p', { class: 'mono-meta' }, 'No expeditions saved yet.'));
       return;
     }
 
@@ -1132,10 +1132,10 @@ export function createScoutController(deps) {
               el('span', { class: `pill ${statusPillClass(exp.status)}` }, STATUS_LABELS[exp.status] || exp.status),
             ]),
             el('div', { class: 'scout-exp-item-meta mono-meta' }, [
-              el('span', {}, `${done}/${total} etapów`),
-              el('span', {}, exp.project ? `#${exp.project}` : 'globalna'),
+              el('span', {}, `${done}/${total} waypoints`),
+              el('span', {}, exp.project ? `#${exp.project}` : 'global'),
               openQ > 0 ? el('span', { class: 'pill pill-danger' }, `${openQ} dec.`) : '',
-              exp.has_report ? el('span', {}, '• raport') : '',
+              exp.has_report ? el('span', {}, '• report') : '',
             ]),
           ],
         );
@@ -1168,12 +1168,12 @@ export function createScoutController(deps) {
 
     host.replaceChildren(
       el('div', { class: 'scout-section-head' }, [
-        el('h2', { class: 'section-heading' }, 'Ekwipunek wyprawy'),
-        el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: openEquipmentDialog }, 'Konfiguruj'),
+        el('h2', { class: 'section-heading' }, 'Expedition Equipment'),
+        el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: openEquipmentDialog }, 'Configure'),
       ]),
       pills.length > 0
         ? el('div', { class: 'scout-loadout-pills' }, pills)
-        : el('p', { class: 'mono-meta' }, 'Brak przypisanych narzędzi.'),
+        : el('p', { class: 'mono-meta' }, 'No tools equipped.'),
     );
   }
 
@@ -1193,7 +1193,7 @@ export function createScoutController(deps) {
       entries.map((entry) =>
         el('li', { class: `scout-journal-entry actor-${entry.actor || 'scout'}` }, [
           el('div', { class: 'scout-journal-meta mono-meta' }, [
-            el('strong', {}, entry.actor === 'scholar' ? 'Uczony' : entry.actor === 'owner' ? 'Właściciel' : 'Zwiadowca'),
+            el('strong', {}, entry.actor === 'scholar' ? 'Scholar' : entry.actor === 'owner' ? 'Owner' : 'Scout'),
             el('span', {}, fmtTime(entry.at)),
           ]),
           el('div', { class: 'scout-journal-body md-prose' }, renderMarkdown(entry.message)),
@@ -1205,7 +1205,7 @@ export function createScoutController(deps) {
       id: 'scout-note-input',
       type: 'text',
       class: 'text-input',
-      placeholder: 'Dodaj wskazówkę Uczonego lub notatkę...',
+      placeholder: 'Add Scholar guidance or field note…',
       maxlength: '300',
     });
 
@@ -1228,18 +1228,18 @@ export function createScoutController(deps) {
             await refreshData();
             render();
           } catch (err) {
-            showBanner(`Błąd dodawania notatki: ${err.message}`, 'error');
+            showBanner(`Failed to add note: ${err.message}`, 'error');
           }
         },
       },
       [
-        el('label', { for: 'scout-note-input', class: 'sr-only' }, 'Notatka do dziennika wyprawy'),
+        el('label', { for: 'scout-note-input', class: 'sr-only' }, 'Expedition journal note'),
         input,
-        el('button', { type: 'submit', class: 'btn btn-quiet btn-xs' }, 'Dodaj'),
+        el('button', { type: 'submit', class: 'btn btn-quiet btn-xs' }, 'Add'),
       ],
     );
 
-    host.replaceChildren(el('h2', { class: 'section-heading' }, 'Dziennik wyprawy'), form, list);
+    host.replaceChildren(el('h2', { class: 'section-heading' }, 'Expedition Journal'), form, list);
   }
 
   async function handleLaunchExpedition(id) {
@@ -1251,10 +1251,10 @@ export function createScoutController(deps) {
       });
       scoutState.activeDetail = updated;
       await refreshData();
-      showBanner('Zwiadowca wyruszył na wyprawę!');
+      showBanner('Scout dispatched on expedition!');
       render();
     } catch (err) {
-      showBanner(`Nie uruchomiono Zwiadowcy: ${err.message}`, 'error');
+      showBanner(`Could not launch Scout: ${err.message}`, 'error');
     }
   }
 
@@ -1265,23 +1265,27 @@ export function createScoutController(deps) {
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       });
-      showBanner(res.hint || 'Skupiono okno Zwiadowcy w Rex.');
+      showBanner(res.hint || 'Focused Scout pane in Rex.');
     } catch (err) {
-      showBanner(`Focus w Rex: ${err.message}`, 'error');
+      showBanner(`Focus in Rex failed: ${err.message}`, 'error');
     }
   }
 
-  async function handleSendExpeditionInput(id, text) {
+  async function handleSendExpeditionInput(id, payload) {
+    const isKey = Boolean(payload && typeof payload === 'object' && typeof payload.key === 'string' && payload.key.trim());
+    const body = isKey
+      ? { key: payload.key.trim() }
+      : { text: payload && typeof payload === 'object' ? String(payload.text ?? '') : String(payload ?? '') };
     try {
       await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(id)}/input`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(body),
       });
-      showBanner('Wysłano wiadomość do Zwiadowcy.');
+      showBanner(isKey ? `Sent key (${body.key}) to Scout.` : 'Sent message to Scout.');
       return true;
     } catch (err) {
-      showBanner(`Nie udało się wysłać wiadomości: ${err.message}`, 'error');
+      showBanner(`Failed to send message: ${err.message}`, 'error');
       return false;
     }
   }
@@ -1295,10 +1299,10 @@ export function createScoutController(deps) {
       });
       scoutState.activeDetail = updated;
       await refreshData();
-      showBanner('Wyprawa Zwiadowcy zatrzymana.');
+      showBanner('Scout expedition stopped.');
       render();
     } catch (err) {
-      showBanner(`Błąd zatrzymywania: ${err.message}`, 'error');
+      showBanner(`Stop failed: ${err.message}`, 'error');
     }
   }
 
@@ -1317,7 +1321,7 @@ export function createScoutController(deps) {
       await refreshData();
       render();
     } catch (err) {
-      showBanner(`Błąd zmiany etapu: ${err.message}`, 'error');
+      showBanner(`Failed to update waypoint: ${err.message}`, 'error');
     }
   }
 
@@ -1328,7 +1332,7 @@ export function createScoutController(deps) {
     const projSel = document.getElementById('sc-project');
     if (projSel) {
       projSel.replaceChildren(
-        el('option', { value: '' }, 'Globalna wyprawa (bez projektu)'),
+        el('option', { value: '' }, 'Global expedition (no project)'),
         ...getProjects().map((p) => el('option', { value: p.slug }, `${p.name} (${p.slug})`)),
       );
     }
@@ -1350,8 +1354,8 @@ export function createScoutController(deps) {
           const badge = item.has_token
             ? el('span', { class: 'pill pill-ok' }, `token ${item.token_hint}`)
             : item.requires_token
-              ? el('span', { class: 'pill pill-warn' }, 'brak tokenu')
-              : el('span', { class: 'pill pill-muted' }, 'gotowe');
+              ? el('span', { class: 'pill pill-warn' }, 'missing token')
+              : el('span', { class: 'pill pill-muted' }, 'ready');
           return el('label', { class: 'scout-eq-check', for: id }, [
             el('input', {
               type: 'checkbox',
@@ -1408,10 +1412,10 @@ export function createScoutController(deps) {
           autocapitalize: 'none',
           spellcheck: 'false',
           placeholder: item.has_token
-            ? `Zapisany (${item.token_hint}) — wpisz nowy aby zastąpić`
+            ? `Saved (${item.token_hint}) — enter a new one to replace`
             : item.env_var
-              ? `Wpisz token dla ${item.env_var}`
-              : 'Opcjonalny klucz API',
+              ? `Enter token for ${item.env_var}`
+              : 'Optional API key',
         });
 
         const revealBtn = el(
@@ -1420,15 +1424,15 @@ export function createScoutController(deps) {
             type: 'button',
             class: 'btn btn-quiet btn-xs',
             'aria-pressed': 'false',
-            'aria-label': `Pokaż lub ukryj wpisany token dla ${item.name}`,
+            'aria-label': `Show or hide token for ${item.name}`,
             onClick: () => {
               const show = tokInput.type === 'password';
               tokInput.type = show ? 'text' : 'password';
               revealBtn.setAttribute('aria-pressed', String(show));
-              revealBtn.textContent = show ? 'Ukryj' : 'Pokaż';
+              revealBtn.textContent = show ? 'Hide' : 'Show';
             },
           },
-          'Pokaż',
+          'Show',
         );
 
         let engineSelect = null;
@@ -1463,9 +1467,9 @@ export function createScoutController(deps) {
             await refreshData();
             renderEquipmentDialogBody();
             render();
-            showBanner(`Zapisano ekwipunek: ${item.name}`);
+            showBanner(`Saved equipment: ${item.name}`);
           } catch (err) {
-            showBanner(`Błąd zapisu ekwipunku: ${err.message}`, 'error');
+            showBanner(`Failed to save equipment: ${err.message}`, 'error');
           }
         };
 
@@ -1481,24 +1485,24 @@ export function createScoutController(deps) {
               item.has_token
                 ? el('span', { class: 'pill pill-ok' }, `Token ${item.token_hint}`)
                 : item.requires_token
-                  ? el('span', { class: 'pill pill-warn' }, 'Wymaga tokenu')
-                  : el('span', { class: 'pill pill-muted' }, 'Bez tokenu'),
+                  ? el('span', { class: 'pill pill-warn' }, 'Token required')
+                  : el('span', { class: 'pill pill-muted' }, 'No token needed'),
             ]),
           ]),
           item.description ? el('p', { class: 'mono-meta' }, item.description) : '',
           engineSelect
             ? el('div', { class: 'scout-equip-option-row' }, [
-                el('label', { for: engId, class: 'field-label' }, 'Domyślna wyszukiwarka przeglądarki'),
+                el('label', { for: engId, class: 'field-label' }, 'Default browser search engine'),
                 engineSelect,
               ])
             : '',
           el('div', { class: 'scout-equip-token-row' }, [
-            el('label', { for: tokId, class: 'sr-only' }, `Token API dla ${item.name}`),
+            el('label', { for: tokId, class: 'sr-only' }, `API token for ${item.name}`),
             tokInput,
             revealBtn,
-            el('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => void saveItem(false) }, 'Zapisz'),
+            el('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => void saveItem(false) }, 'Save'),
             item.has_token
-              ? el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void saveItem(true) }, 'Wyczyść token')
+              ? el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void saveItem(true) }, 'Clear token')
               : '',
             !item.builtin
               ? el(
@@ -1513,11 +1517,11 @@ export function createScoutController(deps) {
                         renderEquipmentDialogBody();
                         render();
                       } catch (err) {
-                        showBanner(`Błąd usuwania: ${err.message}`, 'error');
+                        showBanner(`Delete failed: ${err.message}`, 'error');
                       }
                     },
                   },
-                  'Usuń',
+                  'Delete',
                 )
               : '',
           ]),
@@ -1534,15 +1538,15 @@ export function createScoutController(deps) {
       const cmdEl = document.getElementById('sc-preview-cmd');
       const briefEl = document.getElementById('sc-preview-brief');
       const envEl = document.getElementById('sc-preview-env');
-      if (cmdEl) cmdEl.value = prev.command_preview || '(brak komendy CLI dla tego trybu)';
+      if (cmdEl) cmdEl.value = prev.command_preview || '(no CLI command for this mode)';
       if (briefEl) briefEl.value = prev.brief_preview || '';
       if (envEl) {
-        const names = prev.env_var_names?.length ? prev.env_var_names.join(', ') : 'brak dodatkowych zmiennych ENV';
-        envEl.textContent = `Wstrzykiwane zmienne ENV (wartości ukryte): ${names}`;
+        const names = prev.env_var_names?.length ? prev.env_var_names.join(', ') : 'no extra ENV variables';
+        envEl.textContent = `Injected ENV variables (values hidden): ${names}`;
       }
       dlg.showModal();
     } catch (err) {
-      showBanner(`Nie udało się pobrać podglądu: ${err.message}`, 'error');
+      showBanner(`Could not load preview: ${err.message}`, 'error');
     }
   }
 
@@ -1561,7 +1565,7 @@ export function createScoutController(deps) {
       const topic = topicEl?.value.trim() || '';
       if (!topic) {
         if (errBox) {
-          errBox.textContent = 'Wpisz temat researchu (np. tokenizer from scratch).';
+          errBox.textContent = 'Enter a research topic (e.g. tokenizer from scratch).';
           errBox.hidden = false;
         }
         topicEl?.focus();
@@ -1602,7 +1606,7 @@ export function createScoutController(deps) {
         newForm.reset();
         document.getElementById('scout-new-dialog')?.close();
         await refreshData();
-        showBanner(`Uczony wytyczył plan wyprawy „${created.topic}” (${created.waypoints.length} etapów).`);
+        showBanner(`Scholar charted expedition “${created.topic}” (${created.waypoints.length} waypoints).`);
         render();
       } catch (err) {
         if (errBox) {
@@ -1621,7 +1625,7 @@ export function createScoutController(deps) {
       const desc = document.getElementById('sc-custom-desc')?.value.trim() || '';
       const token = document.getElementById('sc-custom-token')?.value.trim() || '';
       if (!id || !name) {
-        showBanner('Podaj ID (np. perplexity) oraz nazwę narzędzia.', 'error');
+        showBanner('Enter an ID (e.g. perplexity) and tool name.', 'error');
         return;
       }
       try {
@@ -1642,20 +1646,20 @@ export function createScoutController(deps) {
         await refreshData();
         renderEquipmentDialogBody();
         render();
-        showBanner(`Dodano narzędzie „${name}” do ekwipunku.`);
+        showBanner(`Added tool “${name}” to equipment.`);
       } catch (err) {
-        showBanner(`Błąd dodawania narzędzia: ${err.message}`, 'error');
+        showBanner(`Failed to add tool: ${err.message}`, 'error');
       }
     });
 
     document.getElementById('sc-copy-cmd-btn')?.addEventListener('click', () => {
       const val = document.getElementById('sc-preview-cmd')?.value || '';
-      if (val) void copyText(val, 'Skopiowano komendę CLI Zwiadowcy.');
+      if (val) void copyText(val, 'Copied Scout CLI command.');
     });
 
     document.getElementById('sc-copy-brief-btn')?.addEventListener('click', () => {
       const val = document.getElementById('sc-preview-brief')?.value || '';
-      if (val) void copyText(val, 'Skopiowano brief Uczonego/Zwiadowcy.');
+      if (val) void copyText(val, 'Copied Scholar/Scout brief.');
     });
   }
 

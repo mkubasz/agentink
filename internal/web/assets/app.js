@@ -1,5 +1,8 @@
+import { attachComposerEnhancements } from '/assets/attachments.js';
+import { createCodeReviewModal } from '/assets/code-review.js';
+import { renderInlineMarkdown as renderInlineMarkdownShared, renderMarkdown as renderMarkdownShared } from '/assets/markdown.js';
 import { createScoutController } from '/assets/scout.js';
-import { bindImeSafeEnterSubmit, createMissionTimeline } from '/assets/mission-timeline.js';
+import { bindImeSafeEnterSubmit, createMissionTimeline, isOwnerQuestionTool, permissionQuickActions } from '/assets/mission-timeline.js';
 import { createMissionsController } from '/assets/missions.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -664,207 +667,28 @@ function selectProjectFilter(slug) {
   state.movingBuildingId = null;
 }
 
-const INLINE_MD_RE = /`([^`\n]+)`|\*\*([^*\n]+(?:\*(?!\*)[^*\n]*)*)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(?<!\w)_([^_\n]+)_(?!\w)|\*([^*\n]+)\*/g;
+let codeReviewModal = null;
+let missionDialogAttachments = null;
+
+function openFileInCodeMirror(opts) {
+  if (!codeReviewModal) return;
+  void codeReviewModal.openFile({
+    ...opts,
+    project: opts?.project || state.project || state.activeSpec?.project || '',
+  });
+}
+
+function openCodeInCodeMirror(opts) {
+  if (!codeReviewModal) return;
+  void codeReviewModal.openCode(opts);
+}
 
 function renderInlineMarkdown(text, depth = 0) {
-  const input = String(text ?? '');
-  if (depth > 3) return [document.createTextNode(input)];
-  const nodes = [];
-  let lastIndex = 0;
-
-  for (const match of input.matchAll(INLINE_MD_RE)) {
-    const idx = match.index ?? 0;
-    if (idx > lastIndex) {
-      nodes.push(document.createTextNode(input.slice(lastIndex, idx)));
-    }
-
-    if (match[1] !== undefined) {
-      nodes.push(el('code', { class: 'md-code' }, match[1]));
-    } else if (match[2] !== undefined) {
-      nodes.push(el('strong', {}, ...renderInlineMarkdown(match[2], depth + 1)));
-    } else if (match[3] !== undefined && match[4] !== undefined) {
-      nodes.push(
-        el(
-          'a',
-          { class: 'md-link', href: match[4], target: '_blank', rel: 'noopener noreferrer' },
-          ...renderInlineMarkdown(match[3], depth + 1),
-        ),
-      );
-    } else if (match[5] !== undefined) {
-      nodes.push(el('em', {}, ...renderInlineMarkdown(match[5], depth + 1)));
-    } else if (match[6] !== undefined) {
-      nodes.push(el('em', {}, ...renderInlineMarkdown(match[6], depth + 1)));
-    }
-
-    lastIndex = idx + match[0].length;
-  }
-
-  if (lastIndex < input.length) {
-    nodes.push(document.createTextNode(input.slice(lastIndex)));
-  }
-
-  return nodes;
-}
-
-function parseMarkdownTableRow(line) {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return trimmed.split('|').map((cell) => cell.trim());
-}
-
-function isMarkdownTableSeparator(line) {
-  const trimmed = line.trim();
-  if (!trimmed.includes('|') || !trimmed.includes('-')) return false;
-  const cells = parseMarkdownTableRow(trimmed);
-  return cells.length > 0 && cells.every((c) => /^:?-{3,}:?$/.test(c));
+  return renderInlineMarkdownShared(el, text, { onOpenFile: openFileInCodeMirror, onOpenCode: openCodeInCodeMirror }, depth);
 }
 
 function renderMarkdown(text) {
-  const raw = String(text ?? '').replaceAll('\r\n', '\n').trim();
-  if (!raw) return [];
-
-  const lines = raw.split('\n');
-  const blocks = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    if (!line.trim()) {
-      i += 1;
-      continue;
-    }
-
-    if (line.trimStart().startsWith('```')) {
-      const lang = line.trimStart().slice(3).trim().replace(/[^a-zA-Z0-9_+-]/g, '');
-      const codeLines = [];
-      i += 1;
-      while (i < lines.length && !lines[i].trimStart().startsWith('```')) {
-        codeLines.push(lines[i]);
-        i += 1;
-      }
-      if (i < lines.length) i += 1;
-      blocks.push(
-        el(
-          'pre',
-          {
-            class: 'md-pre',
-            role: 'region',
-            'aria-label': lang ? `Blok kodu (${lang})` : 'Blok kodu',
-            tabindex: '0',
-          },
-          el('code', lang ? { class: `language-${lang}` } : {}, codeLines.join('\n')),
-        ),
-      );
-      continue;
-    }
-
-    if (/^\s*(?:---+|===+|\*\*\*+|___+)\s*$/.test(line)) {
-      blocks.push(el('hr', { class: 'md-hr' }));
-      i += 1;
-      continue;
-    }
-
-    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
-    if (headingMatch) {
-      const level = headingMatch[1].length;
-      const tag = level <= 2 ? 'h3' : 'h4';
-      blocks.push(el(tag, { class: `md-h md-h${level}` }, ...renderInlineMarkdown(headingMatch[2].trim())));
-      i += 1;
-      continue;
-    }
-
-    if (line.includes('|') && i + 1 < lines.length && isMarkdownTableSeparator(lines[i + 1])) {
-      const headers = parseMarkdownTableRow(line);
-      i += 2;
-      const bodyRows = [];
-      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
-        bodyRows.push(parseMarkdownTableRow(lines[i]));
-        i += 1;
-      }
-      const thead = el(
-        'thead',
-        {},
-        el('tr', {}, ...headers.map((h) => el('th', { scope: 'col' }, ...renderInlineMarkdown(h)))),
-      );
-      const tbody = el(
-        'tbody',
-        {},
-        ...bodyRows.map((row) =>
-          el(
-            'tr',
-            {},
-            ...headers.map((_, idx) => el('td', {}, ...renderInlineMarkdown(row[idx] ?? ''))),
-          ),
-        ),
-      );
-      blocks.push(el('div', { class: 'md-table-wrap', tabindex: '0' }, el('table', { class: 'md-table' }, thead, tbody)));
-      continue;
-    }
-
-    if (line.startsWith('> ')) {
-      const quoteLines = [];
-      while (i < lines.length && lines[i].startsWith('> ')) {
-        quoteLines.push(lines[i].slice(2));
-        i += 1;
-      }
-      blocks.push(el('blockquote', { class: 'md-quote' }, ...renderInlineMarkdown(quoteLines.join(' '))));
-      continue;
-    }
-
-    if (/^\s*[-*]\s+/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-        const itemText = lines[i].replace(/^\s*[-*]\s+/, '');
-        const taskMatch = itemText.match(/^\[( |x|X)\]\s+(.*)$/);
-        if (taskMatch) {
-          const checked = taskMatch[1].toLowerCase() === 'x';
-          items.push(
-            el(
-              'li',
-              { class: `md-task-item ${checked ? 'is-done' : ''}` },
-              el('span', { class: 'md-task-mark', 'aria-hidden': 'true' }, checked ? '✓' : '○'),
-              el('span', {}, ...renderInlineMarkdown(taskMatch[2])),
-            ),
-          );
-        } else {
-          items.push(el('li', {}, ...renderInlineMarkdown(itemText)));
-        }
-        i += 1;
-      }
-      blocks.push(el('ul', { class: 'md-list' }, ...items));
-      continue;
-    }
-
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-        const itemText = lines[i].replace(/^\s*\d+\.\s+/, '');
-        items.push(el('li', {}, ...renderInlineMarkdown(itemText)));
-        i += 1;
-      }
-      blocks.push(el('ol', { class: 'md-list' }, ...items));
-      continue;
-    }
-
-    const paraLines = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !lines[i].trimStart().startsWith('```') &&
-      !/^\s*(?:---+|===+|\*\*\*+|___+)\s*$/.test(lines[i]) &&
-      !/^#{1,4}\s+/.test(lines[i]) &&
-      !(lines[i].includes('|') && i + 1 < lines.length && isMarkdownTableSeparator(lines[i + 1])) &&
-      !lines[i].startsWith('> ') &&
-      !/^\s*[-*]\s+/.test(lines[i]) &&
-      !/^\s*\d+\.\s+/.test(lines[i])
-    ) {
-      paraLines.push(lines[i].trim());
-      i += 1;
-    }
-    blocks.push(el('p', { class: 'md-p' }, ...renderInlineMarkdown(paraLines.join(' '))));
-  }
-
-  return blocks;
+  return renderMarkdownShared(el, text, { onOpenFile: openFileInCodeMirror, onOpenCode: openCodeInCodeMirror });
 }
 
 function visibleSpecTags(tags) {
@@ -1009,6 +833,9 @@ function missionActivityLabel(ms) {
     case 'working':
       return 'working';
     case 'awaiting_permission':
+      if (isOwnerQuestionTool(ms.activity_tool)) {
+        return `waiting for answer (${ms.activity_tool})`;
+      }
       return ms.activity_tool ? `needs permission: ${ms.activity_tool}` : 'needs permission';
     case 'awaiting_prompt':
       return 'waiting for you';
@@ -1655,10 +1482,142 @@ function updateAddCityPreview() {
 function openAddCityDialog() {
   const dialog = document.getElementById('add-city-dialog');
   if (!dialog) return;
+  const errEl = document.getElementById('ac-form-error');
+  if (errEl) errEl.hidden = true;
   updateAddCityPreview();
   if (!dialog.open) dialog.showModal();
-  const nameInput = document.getElementById('ac-name');
-  if (nameInput) nameInput.focus();
+  const browseBtn = document.getElementById('ac-browse-btn');
+  if (browseBtn) browseBtn.focus();
+}
+
+async function pickFolderIntoAddCity() {
+  const browseBtn = document.getElementById('ac-browse-btn');
+  const statusEl = document.getElementById('ac-copy-status');
+  const errEl = document.getElementById('ac-form-error');
+  const metaEl = document.getElementById('ac-detect-meta');
+  if (errEl) errEl.hidden = true;
+  if (browseBtn) browseBtn.disabled = true;
+  if (statusEl) statusEl.textContent = 'Opening native folder picker…';
+
+  try {
+    const res = await apiFetch('/v1/system/pick-folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (res.cancelled || !res.path) {
+      if (statusEl) statusEl.textContent = '';
+      return;
+    }
+    const pathEl = document.getElementById('ac-path');
+    const nameEl = document.getElementById('ac-name');
+    const slugEl = document.getElementById('ac-slug');
+    const typeEl = document.getElementById('ac-type');
+    const specsEl = document.getElementById('ac-specs-dir');
+    if (pathEl) pathEl.value = res.path;
+    if (nameEl && res.name) nameEl.value = res.name;
+    if (slugEl && res.slug) slugEl.value = res.slug;
+    if (typeEl && res.type) typeEl.value = res.type;
+    if (specsEl && res.specs_dir) specsEl.value = res.specs_dir;
+    if (metaEl) {
+      const pills = [
+        res.is_git ? el('span', { class: 'pill pill-rec' }, 'git repo') : null,
+        res.type ? el('span', { class: 'pill pill-agent' }, res.type) : null,
+        res.specs_dir ? el('span', { class: 'pill pill-muted' }, res.specs_dir) : null,
+      ].filter(Boolean);
+      metaEl.hidden = pills.length === 0;
+      metaEl.replaceChildren(...pills);
+    }
+    updateAddCityPreview();
+    if (statusEl) statusEl.textContent = `Selected ${res.path}`;
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err?.message || 'Could not open folder picker — paste the path manually.';
+      errEl.hidden = false;
+    }
+    if (statusEl) statusEl.textContent = '';
+  } finally {
+    if (browseBtn) browseBtn.disabled = false;
+  }
+}
+
+async function pickFolderIntoMissionCwd() {
+  const btn = document.getElementById('m-cwd-browse-btn');
+  const cwdEl = document.getElementById('m-cwd');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiFetch('/v1/system/pick-folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!res.cancelled && res.path && cwdEl) {
+      cwdEl.value = res.path;
+      updateMissionPreview(true);
+    }
+  } catch (err) {
+    showBanner(`Folder picker failed: ${err.message}`, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function submitAddCityAndInstall(e) {
+  e.preventDefault();
+  const pathVal = document.getElementById('ac-path')?.value.trim() ?? '';
+  const nameVal = document.getElementById('ac-name')?.value.trim() ?? '';
+  const rawSlug = document.getElementById('ac-slug')?.value.trim() ?? '';
+  const typeVal = document.getElementById('ac-type')?.value.trim() ?? '';
+  const orchVal = document.getElementById('ac-orchestrator')?.value.trim() ?? '';
+  const specsDirVal = document.getElementById('ac-specs-dir')?.value.trim() ?? '';
+  const runInstaller = Boolean(document.getElementById('ac-install-skills')?.checked);
+  const errEl = document.getElementById('ac-form-error');
+  const statusEl = document.getElementById('ac-copy-status');
+  const addBtn = document.getElementById('ac-add-btn');
+
+  if (!pathVal || pathVal === '.') {
+    if (errEl) {
+      errEl.textContent = 'Pick a folder with Browse… or enter the absolute path to your repository.';
+      errEl.hidden = false;
+    }
+    document.getElementById('ac-path')?.focus();
+    return;
+  }
+
+  const slug = rawSlug || slugifyCityName(nameVal || pathVal.split('/').pop() || 'project');
+  if (errEl) errEl.hidden = true;
+  if (addBtn) addBtn.disabled = true;
+  if (statusEl) statusEl.textContent = 'Registering project…';
+
+  try {
+    const proj = await apiFetch('/v1/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        slug,
+        name: nameVal || slug,
+        path: pathVal,
+        specs_dir: specsDirVal || undefined,
+        orchestrator: orchVal || undefined,
+        type: typeVal || undefined,
+      }),
+    });
+
+    let installSummary = '';
+    if (runInstaller) {
+      if (statusEl) statusEl.textContent = 'Installing AgentInk skills…';
+      const inst = await apiFetch(`/v1/projects/${encodeURIComponent(proj.slug)}/install`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sync_skills: true, create_specs_dir: true }),
+      });
+      installSummary = ` · installer synced ${inst.skills_changed} skill files (${(inst.targets ?? []).join(', ') || 'agents'})`;
+    }
+
+    await refreshAll();
+    showBanner(`Added project ${proj.name} (${proj.slug})${installSummary}.`);
+    document.getElementById('add-city-dialog')?.close();
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err?.message || 'Failed to register project.';
+      errEl.hidden = false;
+    }
+    if (statusEl) statusEl.textContent = '';
+  } finally {
+    if (addBtn) addBtn.disabled = false;
+  }
 }
 
 async function copyAddCityCommand(e) {
@@ -2360,14 +2319,18 @@ async function focusMission(missionId) {
   }
 }
 
-async function sendMissionInput(missionId, text) {
+async function sendMissionInput(missionId, payload) {
+  const isKey = Boolean(payload && typeof payload === 'object' && typeof payload.key === 'string' && payload.key.trim());
+  const body = isKey
+    ? { key: payload.key.trim() }
+    : { text: payload && typeof payload === 'object' ? String(payload.text ?? '') : String(payload ?? '') };
   try {
     await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/input`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(body),
     });
-    showBanner('Sent message to agent.');
+    showBanner(isKey ? `Sent key (${body.key}) to agent.` : 'Sent message to agent.');
     await refreshAll();
     return true;
   } catch (err) {
@@ -2555,15 +2518,17 @@ function syncMissionFormatButtons() {
 }
 
 function readMissionFormInputs() {
+  const rawPrompt = document.getElementById('m-prompt')?.value.trim() ?? '';
   return {
     project: document.getElementById('m-project')?.value || '',
     cwd: document.getElementById('m-cwd')?.value.trim() ?? '',
     profile: document.getElementById('m-profile')?.value || 'agy',
-    prompt: document.getElementById('m-prompt')?.value.trim() ?? '',
+    prompt: missionDialogAttachments ? missionDialogAttachments.compose(rawPrompt) : rawPrompt,
     workflow: document.getElementById('m-workflow')?.value || 'Single Mission',
     model: document.getElementById('m-model')?.value.trim() ?? '',
     effort: document.getElementById('m-effort')?.value || 'high',
     tags: normalizeTags(document.getElementById('m-tags')?.value ?? ''),
+    skipPermissions: Boolean(document.getElementById('m-skip-permissions')?.checked),
   };
 }
 
@@ -2577,6 +2542,7 @@ function missionPreviewSignature(proj, f) {
     workflow: f.workflow,
     prompt: f.prompt,
     tags: f.tags,
+    skipPermissions: Boolean(f.skipPermissions),
   });
 }
 
@@ -2610,10 +2576,11 @@ function buildMissionOutput(proj) {
   const fullBrief = `${preamble}[${f.workflow}${tagSegment}] ${f.prompt}`;
   const modelPart = f.model ? ` --model ${shellQuote(f.model)}` : '';
   const effortPart = f.effort ? ` --effort ${shellQuote(f.effort)}` : '';
+  const skipPermPart = f.skipPermissions && (f.profile === 'agy' || f.profile === 'claude') ? ' --dangerously-skip-permissions' : '';
   // agy takes the prompt as --prompt-interactive=<p>; Claude Code and other CLIs take it positionally after "--".
   const promptPart = f.profile === 'agy' ? ` --prompt-interactive=${shellQuote(fullBrief)}` : ` -- ${shellQuote(fullBrief)}`;
   const prefix = targetPath ? `cd ${shellQuote(targetPath)} && ` : '';
-  const cmd = `${prefix}${shellQuote(f.profile)}${modelPart}${effortPart}${promptPart}`;
+  const cmd = `${prefix}${shellQuote(f.profile)}${modelPart}${effortPart}${skipPermPart}${promptPart}`;
   return { ok: true, error: '', text: cmd };
 }
 
@@ -2686,6 +2653,7 @@ async function fetchMissionServerPreview() {
         workflow: f.workflow,
         prompt: f.prompt,
         tags: f.tags.map((t) => t.replace(/^#/, '')),
+        skip_permissions: f.skipPermissions || undefined,
       }),
     });
     if (seq !== missionPreviewSeq) return;
@@ -2763,6 +2731,7 @@ function openMissionDialog(proj, opts = {}) {
     cwdEl.placeholder = target?.path ? `${target.path} (project default)` : '/path/to/dir or leave blank for <data>/missions';
   }
   renderMissionDialogMeta(target);
+  missionDialogAttachments?.clear();
   document.getElementById('m-form-error').hidden = true;
   document.getElementById('m-copy-status').textContent = '';
 
@@ -2835,6 +2804,7 @@ async function submitMissionLaunch() {
         prompt: f.prompt,
         tags: f.tags.map((t) => t.replace(/^#/, '')),
         idempotency_key: state.missionIdempKey,
+        skip_permissions: f.skipPermissions || undefined,
       }),
     });
     state.missionIdempKey = newMissionKey();
@@ -2845,6 +2815,7 @@ async function submitMissionLaunch() {
     renderMissionHistoryInDialog();
     if (state.view === 'missions') {
       document.getElementById('m-prompt').value = '';
+      missionDialogAttachments?.clear();
       document.getElementById('mission-dialog')?.close();
     }
   } catch (err) {
@@ -3262,14 +3233,15 @@ function renderInbox() {
   replaceInboxContent(root, [...(waiting ? [waiting] : []), ...sections]);
 }
 
-async function submitInboxMissionReply(missionId, rawText) {
-  const text = String(rawText ?? '');
-  if (!text.trim() || inboxReplySending.has(missionId)) return;
+async function submitInboxMissionReply(missionId, payload) {
+  const isKey = Boolean(payload && typeof payload === 'object' && typeof payload.key === 'string' && payload.key.trim());
+  const text = payload && typeof payload === 'object' ? String(payload.text ?? '') : String(payload ?? '');
+  if ((!isKey && !text.trim()) || inboxReplySending.has(missionId)) return;
   inboxReplySending.add(missionId);
   renderInbox();
   try {
-    const ok = await sendMissionInput(missionId, text);
-    if (ok) inboxReplyDrafts.delete(missionId);
+    const ok = await sendMissionInput(missionId, isKey ? { key: payload.key.trim() } : text);
+    if (ok && !isKey) inboxReplyDrafts.delete(missionId);
   } finally {
     inboxReplySending.delete(missionId);
     renderInbox();
@@ -3296,6 +3268,7 @@ function renderWaitingMissions() {
       const canSend = launchOn && ms.status === 'running';
       const isSending = inboxReplySending.has(ms.mission_id);
       const needsPerm = ms.activity_state === 'awaiting_permission';
+      const permSpec = needsPerm ? permissionQuickActions(ms.profile, ms.activity_tool) : null;
       const inputId = `inbox-reply-${ms.mission_id}`;
       const textarea = el('textarea', {
         id: inputId,
@@ -3303,14 +3276,29 @@ function renderWaitingMissions() {
         rows: '1',
         disabled: !canSend || isSending,
         dataset: { missionId: ms.mission_id },
-        placeholder: needsPerm
-          ? 'Agent needs permission — reply or click Allow / Deny…'
+        placeholder: permSpec
+          ? permSpec.placeholder
           : 'Reply directly to agent… (Enter to send, Shift+Enter for new line)',
         onInput: (e) => {
           inboxReplyDrafts.set(ms.mission_id, e.currentTarget.value);
         },
       });
       textarea.value = inboxReplyDrafts.get(ms.mission_id) ?? '';
+
+      const quickButtons = permSpec && canSend
+        ? permSpec.buttons.map((b) =>
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-quiet btn-xs',
+                disabled: isSending,
+                onClick: () => void submitInboxMissionReply(ms.mission_id, b.payload),
+              },
+              b.label,
+            ),
+          )
+        : [];
 
       const replyForm = el(
         'form',
@@ -3326,30 +3314,7 @@ function renderWaitingMissions() {
           'div',
           { class: 'mission-chat-input-row' },
           textarea,
-          needsPerm && canSend
-            ? el(
-                'button',
-                {
-                  type: 'button',
-                  class: 'btn btn-quiet btn-xs',
-                  disabled: isSending,
-                  onClick: () => void submitInboxMissionReply(ms.mission_id, 'y'),
-                },
-                'Allow (y)',
-              )
-            : null,
-          needsPerm && canSend
-            ? el(
-                'button',
-                {
-                  type: 'button',
-                  class: 'btn btn-quiet btn-xs',
-                  disabled: isSending,
-                  onClick: () => void submitInboxMissionReply(ms.mission_id, 'n'),
-                },
-                'Deny (n)',
-              )
-            : null,
+          ...quickButtons,
           el(
             'button',
             {
@@ -4228,7 +4193,31 @@ function renderSpecDialog(d) {
       : null,
     fmLines ? el('div', {}, el('div', { class: 'field-label' }, 'Frontmatter'), el('pre', { class: 'agent-pre' }, fmLines)) : null,
     logText ? el('div', {}, el('div', { class: 'field-label' }, 'Recent Log'), el('pre', { class: 'agent-pre' }, logText)) : null,
-    el('div', {}, el('div', { class: 'field-label' }, 'Raw Markdown'), el('pre', { class: 'agent-pre' }, ctx.raw_markdown || '')),
+    el(
+      'div',
+      {},
+      el(
+        'div',
+        { class: 'spec-raw-head' },
+        el('div', { class: 'field-label' }, 'Raw Markdown'),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet btn-xs',
+            onClick: () =>
+              openCodeInCodeMirror({
+                title: `${d.id} — ${d.title}`,
+                language: 'markdown',
+                path: ctx.path || d.path || '',
+                content: ctx.raw_markdown || '',
+              }),
+          },
+          'Open in CodeMirror',
+        ),
+      ),
+      el('pre', { class: 'agent-pre' }, ctx.raw_markdown || ''),
+    ),
   );
 }
 
@@ -4309,6 +4298,29 @@ async function submitSpecLog(event) {
 
 /* ---------- DIALOG LIGHT-DISMISS, SSE, THEME & CROSS-TAB SYNC ---------- */
 function wireDialogFallbacks() {
+  if (!('focusGroup' in HTMLElement.prototype)) {
+    document.addEventListener('keydown', (e) => {
+      const bar = e.target?.closest?.('[role="toolbar"][focusgroup]');
+      if (!bar) return;
+      const items = [...bar.querySelectorAll('button:not([hidden]):not(:disabled), input:not([hidden]):not(:disabled)')].filter(
+        (n) => !n.closest('[hidden]'),
+      );
+      const idx = items.indexOf(e.target);
+      if (idx < 0 || !items.length) return;
+      if (e.target.tagName === 'INPUT' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+      const rtl = getComputedStyle(bar).direction === 'rtl';
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (idx + (rtl ? -1 : 1) + items.length) % items.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx + (rtl ? 1 : -1) + items.length) % items.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = items.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        items[nextIdx].focus();
+      }
+    });
+  }
+
   for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
     dialog.addEventListener('close', () => {
       dialog.returnValue = '';
@@ -4509,10 +4521,28 @@ async function copyTextHelper(text, okMsg) {
   showBanner('Zaznacz tekst powyżej i naciśnij Cmd/Ctrl+C.');
 }
 
+codeReviewModal = createCodeReviewModal({
+  el,
+  showBanner,
+  onInsertReview: (mdText) => {
+    if (missionTimeline.isOpen() && missionTimeline.insertIntoChat(mdText)) {
+      showBanner('Inserted CodeMirror review comments into mission chat.');
+      return;
+    }
+    if (missionsController.insertIntoChat(mdText)) {
+      showBanner('Inserted CodeMirror review comments into mission chat.');
+      return;
+    }
+    void copyTextHelper(mdText, 'No active mission chat open — review comments copied to clipboard.');
+  },
+});
+
 const missionTimeline = createMissionTimeline({
   el,
   showBanner,
   sendInput: (id, text, kind) => (kind === 'scout' ? scoutController.sendExpeditionInput(id, text) : sendMissionInput(id, text)),
+  onOpenFile: openFileInCodeMirror,
+  onOpenCode: openCodeInCodeMirror,
 });
 
 function openMissionTimeline(ms) {
@@ -4523,6 +4553,10 @@ function openMissionTimeline(ms) {
     {
       canSend: ms.status === 'running' && Boolean(state.hubStatus?.agent_launch_enabled),
       kind: 'mission',
+      profile: ms.profile || '',
+      project: ms.project || '',
+      cwd: ms.cwd || '',
+      activityTool: ms.activity_tool || '',
       awaitingPermission: ms.activity_state === 'awaiting_permission',
     },
   );
@@ -4573,11 +4607,30 @@ const missionsController = createMissionsController({
   openMissionDialog,
   openNewScoutDialog: () => scoutController.openNewDialog(),
   openTimelineModal: (id, heading, metaText, opts) => missionTimeline.open(id, heading, metaText, opts),
+  onOpenFile: openFileInCodeMirror,
+  onOpenCode: openCodeInCodeMirror,
 });
 
 function init() {
   wireDialogFallbacks();
   wireThemeAndStorageSync();
+  missionDialogAttachments = attachComposerEnhancements({
+    el,
+    showBanner,
+    dropZoneEl: document.getElementById('m-prompt-dropzone'),
+    textarea: document.getElementById('m-prompt'),
+    chipsEl: document.getElementById('m-attach-chips'),
+    fileInputEl: document.getElementById('m-attach-file-input'),
+    attachFileBtn: document.getElementById('m-attach-file-btn'),
+    attachPathBtn: document.getElementById('m-attach-path-btn'),
+    pathPickerEl: document.getElementById('m-attach-picker'),
+    getScope: () => ({
+      project: document.getElementById('m-project')?.value || '',
+      cwd: document.getElementById('m-cwd')?.value.trim() || '',
+    }),
+    onChange: () => updateMissionPreview(true),
+    onOpenFile: openFileInCodeMirror,
+  });
   scoutController.bindEvents();
   missionsController.bindEvents();
 
@@ -4650,6 +4703,23 @@ function init() {
   if (profileField) {
     profileField.addEventListener('change', () => {
       applySelectedMissionProfileDefaults(true);
+      updateMissionPreview(true);
+    });
+  }
+
+  const skipPermEl = document.getElementById('m-skip-permissions');
+  if (skipPermEl) {
+    try {
+      skipPermEl.checked = window.localStorage.getItem('agentink-skip-permissions') === '1';
+    } catch {
+      // ignore storage errors
+    }
+    skipPermEl.addEventListener('change', () => {
+      try {
+        window.localStorage.setItem('agentink-skip-permissions', skipPermEl.checked ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
       updateMissionPreview(true);
     });
   }
@@ -4798,10 +4868,13 @@ function init() {
 
   document.getElementById('world-add-city-btn')?.addEventListener('click', () => openAddCityDialog());
   document.getElementById('world-empty-add-city-btn')?.addEventListener('click', () => openAddCityDialog());
+  document.getElementById('ac-browse-btn')?.addEventListener('click', () => void pickFolderIntoAddCity());
+  document.getElementById('m-cwd-browse-btn')?.addEventListener('click', () => void pickFolderIntoMissionCwd());
+  document.getElementById('ac-copy-btn')?.addEventListener('click', (e) => void copyAddCityCommand(e));
   const addCityForm = document.getElementById('ac-form');
   addCityForm?.addEventListener('input', () => updateAddCityPreview());
   addCityForm?.addEventListener('change', () => updateAddCityPreview());
-  addCityForm?.addEventListener('submit', copyAddCityCommand);
+  addCityForm?.addEventListener('submit', submitAddCityAndInstall);
 
   document.getElementById('q-answer-form').addEventListener('submit', submitQuestionAnswer);
   document.getElementById('s-move-form').addEventListener('submit', submitSpecMove);

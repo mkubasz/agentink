@@ -408,8 +408,9 @@ type MissionPreviewRequest struct {
 	SpecID   string   `json:"spec_id,omitempty"`
 	Workflow string   `json:"workflow,omitempty"`
 	Stage    string   `json:"stage,omitempty"`
-	Prompt   string   `json:"prompt,omitempty"`
-	Tags     []string `json:"tags,omitempty"`
+	Prompt          string   `json:"prompt,omitempty"`
+	Tags            []string `json:"tags,omitempty"`
+	SkipPermissions bool     `json:"skip_permissions,omitempty"`
 }
 
 // MissionPreviewResponse is returned by POST /v1/projects/{slug}/missions/preview or POST /v1/missions/preview.
@@ -432,9 +433,10 @@ type LaunchMissionRequest struct {
 	SpecID         string   `json:"spec_id,omitempty"`
 	Workflow       string   `json:"workflow,omitempty"`
 	Stage          string   `json:"stage,omitempty"`
-	Prompt         string   `json:"prompt"`
-	Tags           []string `json:"tags,omitempty"`
-	IdempotencyKey string   `json:"idempotency_key,omitempty"`
+	Prompt          string   `json:"prompt"`
+	Tags            []string `json:"tags,omitempty"`
+	IdempotencyKey  string   `json:"idempotency_key,omitempty"`
+	SkipPermissions bool     `json:"skip_permissions,omitempty"`
 }
 
 // MissionView is one tracked agent mission returned by GET/POST /v1/missions*.
@@ -477,8 +479,11 @@ type FocusMissionResponse struct {
 }
 
 // SendMissionInputRequest is POST /v1/missions/{id}/input or POST /v1/scout/expeditions/{id}/input.
+// Supply either Text (bracketed paste + Enter) or Key (single allowlisted terminal key press
+// such as "1", "2", "3", "escape" for interactive TUI selectors like Claude Code permissions).
 type SendMissionInputRequest struct {
-	Text string `json:"text"`
+	Text string `json:"text,omitempty"`
+	Key  string `json:"key,omitempty"`
 }
 
 // SendMissionInputResponse is returned by POST /v1/missions/{id}/input or POST /v1/scout/expeditions/{id}/input.
@@ -534,4 +539,71 @@ type MissionActivityPage struct {
 	State     string            `json:"state,omitempty"`
 	Since     *time.Time        `json:"since,omitempty"`
 	NextAfter int64             `json:"next_after"`
+}
+
+// AttachmentResponse is returned by POST /v1/attachments when uploading an
+// image, screenshot, or document to <data>/attachments/<id>/<name>.
+type AttachmentResponse struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	URL         string `json:"url"`
+	ContentType string `json:"content_type"`
+	Size        int64  `json:"size"`
+	IsImage     bool   `json:"is_image"`
+}
+
+// FileContentResponse is returned by GET /v1/files/content for the embedded
+// CodeMirror 6 viewer and unified diff review modal.
+type FileContentResponse struct {
+	Path        string `json:"path"`
+	RelPath     string `json:"rel_path,omitempty"`
+	Root        string `json:"root,omitempty"`
+	Language    string `json:"language,omitempty"`
+	Content     string `json:"content"`
+	Original    string `json:"original,omitempty"`
+	HasDiff     bool   `json:"has_diff,omitempty"`
+	Size        int64  `json:"size"`
+	LineCount   int    `json:"line_count"`
+}
+
+// FileSearchItem is one entry returned by GET /v1/files/search.
+type FileSearchItem struct {
+	Rel string `json:"rel"`
+	Abs string `json:"abs"`
+	Dir bool   `json:"dir,omitempty"`
+}
+
+// FileSearchResponse is returned by GET /v1/files/search for project path
+// picking and @ autocomplete.
+type FileSearchResponse struct {
+	Root  string           `json:"root"`
+	Files []FileSearchItem `json:"files"`
+}
+
+// PickFolderResponse is returned by POST /v1/system/pick-folder.
+type PickFolderResponse struct {
+	Path      string `json:"path,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Slug      string `json:"slug,omitempty"`
+	Type      string `json:"type,omitempty"`
+	SpecsDir  string `json:"specs_dir,omitempty"`
+	IsGit     bool   `json:"is_git,omitempty"`
+	Cancelled bool   `json:"cancelled,omitempty"`
+}
+
+// InstallProjectRequest is POST /v1/projects/{slug}/install.
+type InstallProjectRequest struct {
+	SyncSkills     bool     `json:"sync_skills"`
+	CreateSpecsDir bool     `json:"create_specs_dir"`
+	Agents         []string `json:"agents,omitempty"`
+}
+
+// InstallProjectResponse is returned by POST /v1/projects/{slug}/install.
+type InstallProjectResponse struct {
+	Project         string   `json:"project"`
+	Path            string   `json:"path"`
+	SpecsDirCreated bool     `json:"specs_dir_created,omitempty"`
+	SkillsChanged   int      `json:"skills_changed"`
+	Targets         []string `json:"targets,omitempty"`
 }

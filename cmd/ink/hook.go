@@ -119,18 +119,19 @@ func readHookPayload(ctx context.Context, stdin io.Reader) ([]byte, bool) {
 
 // claudeHook holds the Claude Code hook fields the timeline uses.
 type claudeHook struct {
-	Event            string          `json:"hook_event_name"`
-	Source           string          `json:"source"`
-	Prompt           string          `json:"prompt"`
-	ToolName         string          `json:"tool_name"`
-	ToolInput        json.RawMessage `json:"tool_input"`
-	ToolResponse     json.RawMessage `json:"tool_response"`
-	ToolUseID        string          `json:"tool_use_id"`
-	Error            json.RawMessage `json:"error"`
-	LastMessage      string          `json:"last_assistant_message"`
-	Message          string          `json:"message"`
-	NotificationType string          `json:"notification_type"`
-	Reason           string          `json:"reason"`
+	Event                 string          `json:"hook_event_name"`
+	Source                string          `json:"source"`
+	Prompt                string          `json:"prompt"`
+	ToolName              string          `json:"tool_name"`
+	ToolInput             json.RawMessage `json:"tool_input"`
+	ToolResponse          json.RawMessage `json:"tool_response"`
+	ToolUseID             string          `json:"tool_use_id"`
+	Error                 json.RawMessage `json:"error"`
+	LastMessage           string          `json:"last_assistant_message"`
+	Message               string          `json:"message"`
+	NotificationType      string          `json:"notification_type"`
+	Reason                string          `json:"reason"`
+	PermissionSuggestions json.RawMessage `json:"permission_suggestions"`
 }
 
 func normalizeHook(agent string, payload []byte) (api.MissionActivity, bool) {
@@ -297,7 +298,12 @@ func normalizeClaude(payload []byte) (api.MissionActivity, bool) {
 	case "PostToolUseFailure":
 		rec = api.MissionActivity{Kind: api.ActivityToolFailed, Tool: h.ToolName, ToolCallID: h.ToolUseID, Input: field(rawText(h.ToolInput)), Output: field(rawText(h.Error))}
 	case "PermissionRequest":
-		rec = api.MissionActivity{Kind: api.ActivityPermissionRequest, Tool: h.ToolName, Input: field(rawText(h.ToolInput))}
+		rec = api.MissionActivity{
+			Kind:  api.ActivityPermissionRequest,
+			Tool:  h.ToolName,
+			Input: field(rawText(h.ToolInput)),
+			Text:  field(formatClaudePermissionSuggestions(h.PermissionSuggestions)),
+		}
 	case "Notification":
 		rec = claudeNotification(h)
 	case "Stop":
@@ -322,6 +328,48 @@ func claudeNotification(h claudeHook) api.MissionActivity {
 	default:
 		return api.MissionActivity{Kind: api.ActivityNotification, Text: field(h.Message)}
 	}
+}
+
+// formatClaudePermissionSuggestions summarizes Claude Code's permission_suggestions
+// array (shown as option 2 "Always allow ..." in the TUI) into one readable line.
+func formatClaudePermissionSuggestions(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+
+	var suggestions []struct {
+		Type        string `json:"type"`
+		Destination string `json:"destination"`
+		Rules       []struct {
+			ToolName    string `json:"toolName"`
+			RuleContent string `json:"ruleContent"`
+		} `json:"rules"`
+	}
+
+	if err := json.Unmarshal(raw, &suggestions); err != nil || len(suggestions) == 0 {
+		return ""
+	}
+
+	var parts []string
+
+	for _, s := range suggestions {
+		for _, r := range s.Rules {
+			label := strings.TrimSpace(r.ToolName)
+			if content := strings.TrimSpace(r.RuleContent); content != "" {
+				label = fmt.Sprintf("%s(%s)", label, content)
+			}
+
+			if label != "" {
+				parts = append(parts, label)
+			}
+		}
+	}
+
+	if len(parts) == 0 {
+		return ""
+	}
+
+	return "Always allow: " + strings.Join(parts, ", ")
 }
 
 // rawText renders a JSON value as text: a JSON string is unquoted, anything

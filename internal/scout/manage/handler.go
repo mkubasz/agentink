@@ -496,14 +496,22 @@ func (h *Handler) FocusExpedition(ctx context.Context, id string) (api.FocusMiss
 	return h.launcher.Focus(ctx, exp.RuntimeHandle)
 }
 
-// SendInputExpedition sends a chat message directly to the running Scout's Rex terminal.
+// SendInputExpedition sends a chat message or single key press directly to the
+// running Scout's Rex terminal.
 func (h *Handler) SendInputExpedition(ctx context.Context, id string, req api.SendMissionInputRequest) (api.SendMissionInputResponse, error) {
 	if h.launcher == nil || !h.launcher.Enabled() {
 		return api.SendMissionInputResponse{}, ErrLaunchDisabled
 	}
 
-	if strings.TrimSpace(req.Text) == "" {
+	hasText := strings.TrimSpace(req.Text) != ""
+	hasKey := strings.TrimSpace(req.Key) != ""
+
+	if !hasText && !hasKey {
 		return api.SendMissionInputResponse{}, domain.ErrEmptyMessage
+	}
+
+	if hasText && hasKey {
+		return api.SendMissionInputResponse{}, fmt.Errorf("%w: provide either text or key, not both", domain.ErrEmptyMessage)
 	}
 
 	exp, ok := h.expeditions.Get(id)
@@ -515,7 +523,7 @@ func (h *Handler) SendInputExpedition(ctx context.Context, id string, req api.Se
 		return api.SendMissionInputResponse{}, domain.ErrExpeditionNotRunning
 	}
 
-	if err := h.launcher.SendInput(ctx, exp.RuntimeHandle, req.Text); err != nil {
+	if err := h.deliverExpeditionInput(ctx, exp.RuntimeHandle, req, hasKey); err != nil {
 		return api.SendMissionInputResponse{}, err
 	}
 
@@ -523,6 +531,23 @@ func (h *Handler) SendInputExpedition(ctx context.Context, id string, req api.Se
 		MissionID: id,
 		Sent:      true,
 	}, nil
+}
+
+type expeditionKeySender interface {
+	SendKey(ctx context.Context, handle map[string]string, key string) error
+}
+
+func (h *Handler) deliverExpeditionInput(ctx context.Context, handle map[string]string, req api.SendMissionInputRequest, isKey bool) error {
+	if !isKey {
+		return h.launcher.SendInput(ctx, handle, req.Text) //nolint:wrapcheck // launcher errors are already named
+	}
+
+	ks, ok := h.launcher.(expeditionKeySender)
+	if !ok {
+		return ErrRuntimeUnavailable
+	}
+
+	return ks.SendKey(ctx, handle, req.Key) //nolint:wrapcheck // launcher errors are already named
 }
 
 // StopExpedition stops a running Scout and records ScoutExpeditionStopped.

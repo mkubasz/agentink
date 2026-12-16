@@ -131,6 +131,36 @@ func (a scoutLauncherAdapter) SendInput(ctx context.Context, handle map[string]s
 	}
 }
 
+func (a scoutLauncherAdapter) SendKey(ctx context.Context, handle map[string]string, key string) error {
+	if a.runtime == nil {
+		return scoutmanage.ErrRuntimeUnavailable
+	}
+
+	ks, ok := a.runtime.(agentsdomain.KeySender)
+	if !ok {
+		return scoutmanage.ErrRuntimeUnavailable
+	}
+
+	err := ks.SendKey(ctx, agentsdomain.LaunchHandle{
+		RuntimeKind: a.runtime.Kind(),
+		Data:        handle,
+	}, key)
+	if err == nil {
+		return nil
+	}
+
+	switch {
+	case errors.Is(err, agentsdomain.ErrEmptyPrompt), errors.Is(err, agentsdomain.ErrForbiddenFlag):
+		return scoutdomain.ErrEmptyMessage
+	case errors.Is(err, agentsdomain.ErrMissionNotActive):
+		return scoutdomain.ErrExpeditionNotRunning
+	case errors.Is(err, agentsdomain.ErrRuntimeUnavailable):
+		return scoutmanage.ErrRuntimeUnavailable
+	default:
+		return err
+	}
+}
+
 func (a scoutLauncherAdapter) Stop(ctx context.Context, handle map[string]string) error {
 	if a.runtime == nil {
 		return scoutmanage.ErrRuntimeUnavailable
