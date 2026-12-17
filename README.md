@@ -8,7 +8,7 @@
 
 *A local-first hub (`inkd` + `ink`) for orchestrating AI coding agents, tracking specs, launching research Scouts, and signing off decisions on Onyx Boox, Supernote, or the browser panel.*
 
-[🗺️ The World Map](#-i-the-world-map--chart-your-realms) · [🏰 Founding a New City](#-founding-a-new-city-adding-projects) · [⚒️ Village & Quest Board](#-ii-the-project-village--every-repo-a-living-settlement) · [🧭 Scout Expeditions](#-iv-the-scouts-trail--research-expeditions) · [⚔️ Live Missions & CodeMirror Review](#-v-live-missions-rich-timeline--codemirror-6-review) · [👑 Estate Steward](#-vi-estate-steward--built-in-ai-assistant--agnostic-providers) · [🔌 MCP Server](#-model-context-protocol-ink-mcp) · [📜 DM Grimoire (CLI)](#-the-dungeon-masters-grimoire-cli-reference)
+[🗺️ The World Map](#-i-the-world-map--chart-your-realms) · [🏰 Founding a New City](#-founding-a-new-city-adding-projects) · [⚒️ Village & Quest Board](#-ii-the-project-village--every-repo-a-living-settlement) · [🧩 Workflow & Spec-Flow Studio](#-custom-workflows-spec-flow-studio--agent-transform) · [🧭 Scout Expeditions](#-iv-the-scouts-trail--research-expeditions) · [⚔️ Live Missions & CodeMirror Review](#-v-live-missions-rich-timeline--codemirror-6-review) · [👑 Estate Steward](#-vi-estate-steward--built-in-ai-assistant--agnostic-providers) · [🔌 MCP Server](#-model-context-protocol-ink-mcp) · [📜 DM Grimoire (CLI)](#-the-dungeon-masters-grimoire-cli-reference)
 
 </div>
 
@@ -45,7 +45,7 @@ Each registered repository appears as a living forest village pinned to an illus
 
 ### II. The Project Village — Every Repo, a Living Settlement
 
-Step inside any city on the map to inspect its **pixel-art island village**. Each building binds to a stage of your workflow (or custom stages in `.agentink/workflow.json`), and **Build Mode** lets you place, move, paint roads, and customize your town layout.
+Step inside any city on the map to inspect its **pixel-art island village**. Each new repository starts with its own deterministic, slug-seeded island layout drawn from **5 architectural styles** (*Crossroads Square*, *Harbor Crescent*, *Hilltop Citadel*, *Forest Clearing*, and *Twin Boulevards*) with automatically carved roads. Each building binds to a stage of your workflow (or custom stages in `.agentink/workflow.json`), and **Build Mode** lets you place, move, paint roads, pick a style, click **Shuffle Layout**, or click **Sync with Workflow** to reshape buildings to match custom workflow stages.
 
 <p align="center">
   <img src="docs/assets/screenshots/village.png" alt="AgentInk Project Village pixel-art island with buildings and inspector" width="100%" />
@@ -72,11 +72,32 @@ Step inside any city on the map to inspect its **pixel-art island village**. Eac
 
 ### III. The Quest Board — Wood & Parchment Workflow
 
-Track every spec across your data-driven workflow columns (`Backlog → Analyst → Researcher → Architect → Developer → QA → Done`, or your own custom stages). Drag cards between columns, inspect checklists, append log notes, and resolve side-quest questions waiting on your approval.
+Track every spec across your data-driven workflow columns (`Backlog → Analyst → Researcher → Architect → Developer → QA → Done`, or your own custom stages). Drag cards between columns, inspect checklists, append log notes, resolve side-quest questions waiting on your approval, or click **Customize Workflow** to tailor stages, levels, models, and actor prompts directly in the browser.
 
 <p align="center">
   <img src="docs/assets/screenshots/quest-board.png" alt="AgentInk Wood and Parchment Quest Board Kanban" width="100%" />
 </p>
+
+#### 🧩 Custom Workflows, Spec-Flow Studio & Agent Transform
+
+AgentInk separates **workflow structure** from **editable prose/prompts** so every team or repository can shape its own spec-flow without fighting hardcoded templates:
+
+- **Hybrid Declarative Format:**
+  - **`.agentink/workflow.json`** (validated by [`contracts/workflow.schema.json`](contracts/workflow.schema.json)) — stages, roles, allowed statuses, transitions, guards, plus per-stage `default_level`, `model`, `effort`, `critic`, and `prompt_hint`.
+  - **`.agentink/spec-flow.yaml`** — human-readable YAML with multi-line `|` blocks holding workflow overview, rules, best practices, and detailed stage prompts, clarify guidance, critic checklists, and deliverables.
+- **4 Curated Built-In Presets (plus Global Custom Presets in `<data>/workflows/`):**
+  1. **`spec-flow`** — Optimized 7-stage Spec Flow where **Analyst** and **Researcher** default to lighter tiers (`sonnet` / `carbon-medium` at `medium` effort) while **Architect**, **Developer**, and **Reviewer** keep high reasoning strength (see [`docs/architecture/spec-flow-practices.md`](docs/architecture/spec-flow-practices.md)).
+  2. **`spec-flow-lean`** — Fast 5-stage flow (`Backlog → Discovery → Plan → Build & Verify → Done`) merging Analyst + Researcher into a single lightweight Discovery stage.
+  3. **`quick-fix`** — 4-stage bug-fix workflow (`Triage → Fix → Verify → Done`) enforcing a failing regression test before patching.
+  4. **`research-first`** — 6-stage discovery/spike workflow (`Question → Explore → Synthesize → Decide → Prototype → Archive`).
+- **Workflow & Spec-Flow Studio (4 Tabs):** Open from **Quest Board → Customize Workflow**, **Garrison → Edit Workflow JSON** (before launching a mission), or **Profile → CLI Profiles & Hub**:
+  1. **Stages & Levels** — visual editor for stages, roles, models, efforts, critics, and prompt hints.
+  2. **Workflow JSON** — live-validated `.agentink/workflow.json` editor with one-click Format.
+  3. **Content YAML** — edit `.agentink/spec-flow.yaml` directly or regenerate a scaffold from your stages.
+  4. **Agent Transform** — choose **Claude Code**, **Antigravity CLI (`agy`)**, or **Codex**, optionally paste notes about your existing workflow/spec rules, and copy (or dispatch via Garrison) a ready-to-run prompt that transforms your existing specs into AgentInk's `.agentink/workflow.json` + `.agentink/spec-flow.yaml`.
+- **Profile Binding & Non-Destructive Sync:**
+  - Assign a default workflow preset per CLI profile (`agy`, `claude`, custom) in **Profile → CLI Profiles & Hub** (persisted in `<data>/steward.json` `profile_workflows`).
+  - **`ink spec sync`** (and the **Sync Skills** button) renders agent skills from your repository's active `.agentink/workflow.json` + `.agentink/spec-flow.yaml` (or `--preset <id>`) instead of overwriting your custom workflow with stock markdown (pass `--stock` only when you explicitly want the built-in stock bundle).
 
 ---
 
@@ -256,7 +277,8 @@ ink mcp config
 | `ink inbox [--project <slug>]` | Inspect all open questions awaiting your ruling |
 | `ink answer <id> [--wait 5m]` | Read the owner's confirmed answer in their own words |
 | `ink spec ls` / `ink spec move <ID> <stage>` | Browse specs and move quest cards across workflow columns |
-| `ink spec sync [--agent A…] [--all] [--dir D]` | Update installed agent skills (`spec-flow`, `spec*`, `ink`) in Claude, `.agents`, Antigravity, and Codex |
+| `ink spec sync [--agent A…] [--preset ID] [--stock] [--dir D]` | Non-destructively render & sync agent skills from the active project workflow/YAML (or preset) into Claude, `.agents`, Antigravity, and Codex |
+| `ink village generate [--style S] [--seed X] [--sync-workflow]` | Generate a procedural 8×8 Village layout (5 island styles) and optionally sync buildings to `.agentink/workflow.json` |
 | `ink mission launch [--skip-permissions] "<prompt>"` | Dispatch a live coding agent mission from the Garrison into Rex |
 | `ink mission show <id>` | Stream a mission's real-time tool activity timeline |
 | `ink scout new "<topic>"` | Chart a new multi-stage Scout research expedition |
@@ -271,6 +293,7 @@ Run `ink --help` for the full spellbook and exit codes.
 
 - **Architecture Decision Records:** [`docs/adr/`](docs/adr/), beginning with [ADR 0001 — Bounded Contexts, Events, and Vertical Slices](docs/adr/0001-bounded-contexts-events-and-vertical-slices.md).
 - **Visual Theme ("Leśny zielnik") & E-Ink Rules:** [`DESIGN.md`](DESIGN.md).
+- **Spec-Flow Audit & Best Practices:** [`docs/architecture/spec-flow-practices.md`](docs/architecture/spec-flow-practices.md) (stage tiers, lighter Analyst/Researcher defaults, built-in presets, and custom workflow transformation).
 - **Provenance & Acknowledgments:** [`ACKNOWLEDGMENTS.md`](ACKNOWLEDGMENTS.md), [ADR 0003](docs/adr/0003-clean-room-rebuild-and-provenance.md), and [`docs/architecture/inventory.md`](docs/architecture/inventory.md).
 - **Specs & Campaign Log:** [`docs/specs/`](docs/specs/) (starting with [`INK-1`](docs/specs/INK-1-agentink-foundation.md)).
 - **License:** All rights reserved — see [`LICENSE`](LICENSE).
