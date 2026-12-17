@@ -532,7 +532,10 @@ func launchGlobalMissionForTest(t *testing.T, mux *http.ServeMux, body string) a
 	return m
 }
 
-const testProjectAgentInk = "agentink"
+const (
+	testProjectAgentInk = "agentink"
+	testProfileClaude   = "claude"
+)
 
 func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {
 	t.Parallel()
@@ -626,5 +629,68 @@ func TestDispatchMission_SendInputKeyForClaudePermission(t *testing.T) {
 
 	if rt.sendKeyCalls != 1 || rt.lastSentKey != "2" || rt.sendCalls != 0 {
 		t.Fatalf("runtime keyCalls=%d lastKey=%q textCalls=%d", rt.sendKeyCalls, rt.lastSentKey, rt.sendCalls)
+	}
+}
+
+func TestDispatchMission_InjectsProjectWorkspaceAndSpecFlowInstructions(t *testing.T) {
+	t.Parallel()
+
+	h, rt, repo := setupDispatch(t, true, 4)
+
+	prev, err := h.Preview(testProjectAgentInk, api.MissionPreviewRequest{
+		Profile:  testProfileClaude,
+		Workflow: "spec-flow",
+		Prompt:   "Add drag and drop production plan",
+	})
+	if err != nil {
+		t.Fatalf("Preview spec-flow: %v", err)
+	}
+
+	for _, want := range []string{
+		"Target workspace: project agentink",
+		repo,
+		"do not guess another project",
+		"Workflow: `spec-flow`",
+		"spec-new",
+		"ink spec new",
+		"ink spec move",
+		"Quest Board",
+	} {
+		if !strings.Contains(prev.BriefPreview, want) {
+			t.Errorf("spec-flow BriefPreview missing %q:\n%s", want, prev.BriefPreview)
+		}
+	}
+
+	_, _, err = h.Launch(context.Background(), testProjectAgentInk, api.LaunchMissionRequest{
+		Profile:        testProfileClaude,
+		Workflow:       "spec-flow",
+		IdempotencyKey: "k-spec-flow",
+		Prompt:         "Add drag and drop production plan",
+	})
+	if err != nil {
+		t.Fatalf("Launch spec-flow: %v", err)
+	}
+
+	joined := strings.Join(rt.lastReq.Command, " ")
+	if !strings.Contains(joined, "Workflow: `spec-flow`") || !strings.Contains(joined, repo) {
+		t.Fatalf("launched spec-flow command missing workflow or cwd context: %s", joined)
+	}
+
+	// Single Mission should still include project workspace without forcing spec-flow instructions.
+	singlePrev, err := h.Preview(testProjectAgentInk, api.MissionPreviewRequest{
+		Profile:  testProfileClaude,
+		Workflow: "Single Mission",
+		Prompt:   "Check production drag and drop view",
+	})
+	if err != nil {
+		t.Fatalf("Preview Single Mission: %v", err)
+	}
+
+	if !strings.Contains(singlePrev.BriefPreview, repo) {
+		t.Errorf("Single Mission missing workspace cwd %q:\n%s", repo, singlePrev.BriefPreview)
+	}
+
+	if strings.Contains(singlePrev.BriefPreview, "ink spec new") {
+		t.Errorf("Single Mission unexpectedly injected spec-flow instructions:\n%s", singlePrev.BriefPreview)
 	}
 }

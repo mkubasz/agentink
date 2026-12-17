@@ -290,7 +290,19 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 
 	prompt := strings.TrimSpace(req.Prompt)
 	if prompt != "" && domain.AgentOf([]string{profCfg.Binary}) != "" {
-		preamble := domain.ComposeMissionPreamble("", proj.Slug, m.SpecID)
+		wfForResume := ""
+		if m.SpecID != "" {
+			wfForResume = m.Workflow
+		}
+
+		preamble := domain.ComposeMissionContextPreamble("", domain.MissionProtocolContext{
+			ProjectName: proj.Name,
+			ProjectSlug: proj.Slug,
+			Cwd:         cwd,
+			SpecsDir:    proj.SpecsDir,
+			SpecID:      m.SpecID,
+			Workflow:    wfForResume,
+		})
 		prompt = domain.InjectPreamble(preamble, prompt)
 	}
 

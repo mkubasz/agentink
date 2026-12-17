@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createSignal, createStore, deferred, groupBy } from '../assets/core/store.js';
 import { ApiError, apiRequest, buildRequestSignal, createTabSync } from '../assets/core/http.js';
 import { formatCompactNumber, formatDuration, formatList, formatRelativeTime } from '../assets/core/format.js';
-import { moveNode, transitionView } from '../assets/core/dom.js';
+import { moveNode, setChildren, transitionView } from '../assets/core/dom.js';
 import { createRealtimeClient } from '../assets/core/realtime.js';
 
 test('core/store: createSignal notifies on change and tears down via AbortSignal', () => {
@@ -143,6 +143,18 @@ test('core/dom: moveNode prefers moveBefore and falls back to insertBefore', () 
   };
   moveNode(parentFallback, 'A', null);
   assert.deepEqual(fallbackCalls, [['insertBefore', 'A', null]]);
+});
+
+test('core/dom: setChildren drops null, undefined, and boolean placeholders', () => {
+  let received = null;
+  const fakeNode = {
+    replaceChildren(...args) {
+      received = args;
+    },
+  };
+  setChildren(fakeNode, 'a', null, undefined, false, true, ['b', null, ['c']]);
+  assert.deepEqual(received, ['a', 'b', 'c']);
+  setChildren(null, 'ignored');
 });
 
 test('core/dom: transitionView runs DOM update and routes focus to target heading', async () => {

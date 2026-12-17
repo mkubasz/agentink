@@ -165,7 +165,14 @@ func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (ap
 		Tags:        req.Tags,
 	})
 	if domain.AgentOf([]string{prof.Binary}) != "" {
-		preamble = domain.ComposeMissionPreamble(preamble, proj.Slug, req.SpecID)
+		preamble = domain.ComposeMissionContextPreamble(preamble, domain.MissionProtocolContext{
+			ProjectName: proj.Name,
+			ProjectSlug: proj.Slug,
+			Cwd:         cwd,
+			SpecsDir:    proj.SpecsDir,
+			SpecID:      req.SpecID,
+			Workflow:    req.Workflow,
+		})
 	}
 
 	fullPrompt := domain.InjectPreamble(preamble, req.Prompt)
@@ -227,7 +234,14 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		Tags:        req.Tags,
 	})
 	if domain.AgentOf([]string{profCfg.Binary}) != "" {
-		preamble = domain.ComposeMissionPreamble(preamble, proj.Slug, req.SpecID)
+		preamble = domain.ComposeMissionContextPreamble(preamble, domain.MissionProtocolContext{
+			ProjectName: proj.Name,
+			ProjectSlug: proj.Slug,
+			Cwd:         cwd,
+			SpecsDir:    proj.SpecsDir,
+			SpecID:      req.SpecID,
+			Workflow:    req.Workflow,
+		})
 	}
 
 	fullPrompt := domain.InjectPreamble(preamble, req.Prompt)

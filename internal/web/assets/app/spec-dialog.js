@@ -1,5 +1,7 @@
 /* Spec Detail modal dialog: summary, tasks, questions, column move & log append. */
 
+import { setChildren } from '/assets/core/dom.js';
+
 export function createSpecDialogController(ctx) {
   const {
     state,
@@ -29,7 +31,8 @@ export function createSpecDialogController(ctx) {
   function renderSpecDialog(d) {
     document.getElementById('s-dialog-title').replaceChildren(...renderInlineMarkdown(`${d.id} — ${d.title}`));
     const displayTags = [...new Set([...visibleSpecTags(d.tags), ...(d.agent_context?.project_tags ?? [])])];
-    document.getElementById('s-dialog-meta').replaceChildren(
+    setChildren(
+      document.getElementById('s-dialog-meta'),
       el('span', { class: 'pill pill-rec' }, d.column),
       el('span', { class: `pill${d.status === 'blocked' ? ' pill-blocked' : ''}` }, d.status),
       d.level ? el('span', { class: 'pill' }, d.level) : null,
@@ -100,7 +103,8 @@ export function createSpecDialogController(ctx) {
       .join('\n');
     const logText = (agentCtx.log_lines ?? []).map((l) => `- ${l}`).join('\n');
 
-    document.getElementById('s-agent-body').replaceChildren(
+    setChildren(
+      document.getElementById('s-agent-body'),
       el('div', { class: 'mono-meta' }, `Path: ${agentCtx.path || d.path}`),
       el('div', { class: 'mono-meta' }, `Hash: ${agentCtx.spec_hash || d.spec_hash}`),
       agentCtx.project_type || agentCtx.project_tags?.length

@@ -103,6 +103,28 @@ export function h(tag, props = null, ...children) {
 }
 
 /**
+ * Safely replace children of a DOM element while flattening nested arrays and
+ * dropping null, undefined, and boolean placeholders (native replaceChildren
+ * coerces null into a literal "null" text node).
+ * @param {Element | null | undefined} node
+ * @param {...unknown} children
+ */
+export function setChildren(node, ...children) {
+  if (!node) return;
+  const flat = [];
+  const collect = (item) => {
+    if (item === null || item === undefined || typeof item === 'boolean') return;
+    if (Array.isArray(item)) {
+      for (const sub of item) collect(sub);
+      return;
+    }
+    flat.push(item);
+  };
+  for (const child of children) collect(child);
+  node.replaceChildren(...flat);
+}
+
+/**
  * Create a DocumentFragment populated with pure-DOM children.
  * @param {...unknown} children
  * @returns {DocumentFragment}

@@ -73,6 +73,7 @@ export function createKnowledgeController(deps) {
     graphData: null,
     providers: [],
     cheapestHint: 'auto',
+    autoEnrich: false,
     savedReports: [],
     reportData: null,
     reportError: '',
@@ -286,9 +287,50 @@ export function createKnowledgeController(deps) {
     }
   }
 
+  function syncAutoEnrichUI() {
+    const toggle = document.getElementById('kb-auto-enrich-toggle');
+    const desc = document.getElementById('kb-mode-desc');
+    if (toggle) toggle.checked = Boolean(ui.autoEnrich);
+    if (desc) {
+      desc.textContent = ui.autoEnrich
+        ? 'Auto-update ON — automatically updates when missions finish or specs move to Done (uses cheapest model). You can also click Update Graph anytime.'
+        : 'On-demand — click Update Graph whenever you want to synthesize new Inbox decisions, missions, and specs (uses cheapest model), or turn on auto-update.';
+    }
+  }
+
+  async function setAutoEnrich(enabled) {
+    const toggle = document.getElementById('kb-auto-enrich-toggle');
+    const prev = ui.autoEnrich;
+    ui.autoEnrich = Boolean(enabled);
+    syncAutoEnrichUI();
+    if (toggle) toggle.disabled = true;
+    try {
+      const updated = await apiFetch('/v1/steward/config', {
+        method: 'PUT',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ knowledge_auto_enrich: ui.autoEnrich }),
+      });
+      ui.autoEnrich = Boolean(updated?.knowledge_auto_enrich);
+      syncAutoEnrichUI();
+      showBanner(
+        ui.autoEnrich
+          ? 'Knowledge auto-update enabled: finished missions and completed specs will enrich the graph automatically.'
+          : 'Knowledge auto-update turned off: graph updates on demand only.',
+      );
+    } catch (err) {
+      ui.autoEnrich = prev;
+      syncAutoEnrichUI();
+      showBanner(`Could not save Knowledge auto-update setting: ${err.message}`, 'error');
+    } finally {
+      if (toggle) toggle.disabled = false;
+    }
+  }
+
   async function loadProviders() {
     try {
       const cfg = await apiFetch('/v1/steward/config');
+      ui.autoEnrich = Boolean(cfg?.knowledge_auto_enrich);
+      syncAutoEnrichUI();
       ui.providers = (cfg?.providers || []).filter((p) => p.enabled);
       const ready = ui.providers.filter((p) => p.available);
       const firstCheap = ready[0] || ui.providers[0];
@@ -612,20 +654,12 @@ export function createKnowledgeController(deps) {
       void loadGraph();
     });
 
+    document.getElementById('kb-auto-enrich-toggle')?.addEventListener('change', (e) => {
+      void setAutoEnrich(e.currentTarget.checked);
+    });
+
     document.getElementById('kb-enrich-btn')?.addEventListener('click', () => void runBatchEnrich());
     document.getElementById('kb-enrich-heuristic-btn')?.addEventListener('click', () => void runBatchEnrich('heuristic'));
-    document.getElementById('kb-open-report-btn')?.addEventListener('click', () => {
-      const scope = buildScopePayload(ui.scopeKind, ui.scopeId, ui.sourceFilter, activeProjectSlug());
-      openReportFor({
-        project: scope.project,
-        scopeKind: scope.scope_kind,
-        planId: scope.plan_id,
-        specId: scope.spec_id,
-        missionId: scope.mission_id,
-        scoutId: scope.scout_id,
-        sourceFilter: scope.source_filter,
-      });
-    });
     document.getElementById('kb-install-pgq-btn')?.addEventListener('click', () => void installDuckPGQ());
     document.getElementById('kb-sql-run-btn')?.addEventListener('click', () => void graphView.runSQLQuery());
 
@@ -691,6 +725,7 @@ export function createKnowledgeController(deps) {
     bindEvents,
     setVisible,
     loadGraph,
+    isVisible: () => ui.visible,
     openGraphFor,
     openReportFor,
   };

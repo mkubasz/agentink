@@ -98,6 +98,7 @@ type App struct {
 	stewardHandler   *stewardchat.Handler
 	knowledgeStore   *knowledgedomain.Store
 	knowledgeHandler *knowledgemanage.Handler
+	knowledgeAuto    *knowledgeAutoWorker
 	specstore        *specdomain.Store
 	workflowLib      *workflowkit.WorkflowLibrary
 	workflowHandler  *manageworkflow.Handler
@@ -241,6 +242,8 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 		return nil, err
 	}
+
+	a.bus.React("knowledge.autoenrich", a.knowledgeAuto.Handle, agentsdomain.EventMissionFinished, specdomain.EventSpecChanged)
 
 	if err := a.replay(); err != nil {
 		_ = a.Close()
@@ -753,6 +756,10 @@ func (a *App) Close() error {
 
 		if a.scoutHandler != nil {
 			a.scoutHandler.Close()
+		}
+
+		if a.knowledgeAuto != nil {
+			a.knowledgeAuto.Close()
 		}
 
 		var errs []error

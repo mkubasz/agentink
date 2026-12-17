@@ -1503,3 +1503,56 @@ func TestWebHandler_ServesCoreModulesAndDiskOverride(t *testing.T) {
 		t.Fatalf("GET /assets/core/live.js = %d %q, want 200", jsRec.Code, jsRec.Body.String())
 	}
 }
+
+func TestWebHandler_UXSimplificationQuickGuideAndStewardEffortInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+	get := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	assertContainsEvery(t, "index.html", get("/"), []string{
+		`id="guide-btn"`,
+		`id="guide-dialog"`,
+		`id="kanban-new-spec-btn"`,
+		`id="kanban-empty-hint"`,
+		`id="m-advanced-details"`,
+		`id="m-cwd-field"`,
+		`id="m-cwd-override"`,
+		`id="m-workflow-hint"`,
+		`id="kb-auto-enrich-toggle"`,
+		`class="kb-options-disclosure"`,
+		`class="kb-sql-disclosure"`,
+	})
+
+	assertContainsEvery(t, "steward/chat-sheet.js", get("/assets/steward/chat-sheet.js"), []string{
+		"steward-quick-effort",
+		"selectedEffort",
+	})
+
+	assertContainsEvery(t, "missions.js", get("/assets/missions.js"), []string{
+		"setChildren",
+	})
+
+	assertContainsEvery(t, "knowledge.js", get("/assets/knowledge.js"), []string{
+		"knowledge_auto_enrich",
+		"kb-auto-enrich-toggle",
+	})
+
+	assertContainsEvery(t, "styles.css", get("/assets/styles.css"), []string{
+		".mission-prompt-textarea",
+		".kb-auto-toggle",
+		".guide-grid",
+		"::details-content",
+	})
+}

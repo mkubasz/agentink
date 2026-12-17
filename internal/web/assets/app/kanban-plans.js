@@ -146,6 +146,10 @@ export function createKanbanPlansViews(ctx) {
   function renderKanban() {
     const board = document.getElementById('kanban-board');
     const sub = document.getElementById('quest-workflow-sub');
+    const emptyHint = document.getElementById('kanban-empty-hint');
+    if (emptyHint) {
+      emptyHint.hidden = state.specs.length > 0;
+    }
 
     if (state.project) {
       const wf = workflowForProject(state.project);

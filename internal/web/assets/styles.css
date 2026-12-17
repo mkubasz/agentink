@@ -2570,6 +2570,212 @@ details.agent-context:not([open])::details-content {
   gap: 10px;
 }
 
+.mission-field-wide {
+  grid-column: 1 / -1;
+}
+
+.mission-field-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.mission-field-hint {
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.mission-prompt-textarea {
+  field-sizing: content;
+  width: 100%;
+  height: auto;
+  min-block-size: 7.5lh;
+  max-block-size: 18lh;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.mission-disclosure,
+.kb-options-disclosure,
+.kb-sql-disclosure {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-rim);
+}
+
+.mission-disclosure > summary,
+.kb-options-disclosure > summary,
+.kb-sql-disclosure > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.55ch;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted-fg);
+  cursor: pointer;
+  user-select: none;
+}
+
+.mission-disclosure > summary::-webkit-details-marker,
+.kb-options-disclosure > summary::-webkit-details-marker,
+.kb-sql-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mission-disclosure > summary::before,
+.kb-options-disclosure > summary::before,
+.kb-sql-disclosure > summary::before {
+  content: "▸";
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  flex-shrink: 0;
+  color: var(--primary);
+  transform: rotate(0deg);
+}
+
+.mission-disclosure[open] > summary::before,
+.kb-options-disclosure[open] > summary::before,
+.kb-sql-disclosure[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mission-disclosure > summary::before,
+  .kb-options-disclosure > summary::before,
+  .kb-sql-disclosure > summary::before {
+    transition: transform 0.18s ease;
+  }
+
+  .mission-disclosure::details-content,
+  .kb-options-disclosure::details-content,
+  .kb-sql-disclosure::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+    transition: block-size 0.22s ease, content-visibility 0.22s ease allow-discrete;
+  }
+
+  .mission-disclosure:not([open])::details-content,
+  .kb-options-disclosure:not([open])::details-content,
+  .kb-sql-disclosure:not([open])::details-content {
+    block-size: 0;
+  }
+}
+
+.mission-disclosure > summary:hover,
+.kb-options-disclosure > summary:hover,
+.kb-sql-disclosure > summary:hover {
+  color: var(--fg);
+}
+
+.mission-disclosure > summary:focus-visible,
+.kb-options-disclosure > summary:focus-visible,
+.kb-sql-disclosure > summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-md);
+}
+
+.mission-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-top: 1px dotted var(--border);
+}
+
+.mission-advanced-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.mission-history-disclosure .mission-history-list {
+  padding: 10px 12px 12px;
+  border-top: 1px dotted var(--border);
+}
+
+.kanban-empty-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border);
+  background: var(--card-rim);
+}
+
+.kanban-empty-hint-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--fg);
+}
+
+.guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--card-rim);
+}
+
+.guide-card-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--primary);
+}
+
+.guide-card-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.guide-card-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--muted-fg);
+}
+
+.guide-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px dotted var(--border);
+}
+
 .mission-format-row {
   display: flex;
   flex-wrap: wrap;
@@ -5662,6 +5868,12 @@ dialog::backdrop {
   font-size: 12px;
 }
 
+.steward-quick-effort {
+  flex: 0 1 auto;
+  min-inline-size: 112px;
+  font-size: 12px;
+}
+
 .steward-messages {
   flex: 1 1 auto;
   min-block-size: 0;
@@ -6031,6 +6243,54 @@ dialog::backdrop {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 14px;
+}
+
+.kb-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.kb-auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card-rim);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--fg);
+  cursor: pointer;
+  user-select: none;
+}
+
+.kb-auto-toggle:has(input:checked) {
+  border-color: var(--primary);
+  background: var(--secondary);
+  color: var(--secondary-fg);
+}
+
+.kb-auto-toggle input {
+  accent-color: var(--primary);
+}
+
+.kb-options-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-top: 1px dotted var(--border);
+}
+
+.kb-sql-disclosure .kb-sql-workbench {
+  border: 0;
+  border-top: 1px dotted var(--border);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 
 .kb-engine-badges {

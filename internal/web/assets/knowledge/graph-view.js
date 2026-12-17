@@ -66,12 +66,10 @@ export function createKnowledgeGraphView(ctx) {
 
   function buildButtonLabel(building) {
     const noun = SCOPE_NOUNS[ui.scopeKind] || 'Graph';
-    const shortId = ui.scopeId ? (ui.scopeId.length > 14 ? `${ui.scopeId.slice(0, 10)}…` : ui.scopeId) : '';
-    const srcTag = ui.sourceFilter === 'missions' && ui.scopeKind !== 'mission' ? ' (Missions only)' : '';
     if (building) {
-      return shortId ? `Building ${noun} ${shortId}…` : `Building ${noun} graph…`;
+      return `Updating ${noun}…`;
     }
-    return shortId ? `Build ${noun} Graph${srcTag}` : `Build ${noun} Graph${srcTag}`;
+    return ui.scopeKind === 'project' ? 'Update Graph' : `Update ${noun} Graph`;
   }
 
   function renderGraphHeader() {
@@ -92,36 +90,14 @@ export function createKnowledgeGraphView(ctx) {
 
     if (!badgesEl) return;
     if (!sum) {
-      setChildren(badgesEl, el('span', { class: 'pill pill-muted' }, ui.loadingGraph ? 'Loading graph…' : 'Ready'));
+      setChildren(badgesEl, el('span', { class: 'pill pill-muted' }, ui.loadingGraph ? 'Loading…' : 'Ready'));
       return;
     }
 
-    const scopeNoun = SCOPE_NOUNS[sum.scope_kind || ui.scopeKind] || 'Project';
-    const scopeChip = sum.scope_id
-      ? `${scopeNoun}: ${clipLabel(sum.scope_id, 18)}`
-      : `${scopeNoun}: All`;
-
-    const isolationPill =
-      (sum.scope_kind || ui.scopeKind) === 'mission'
-        ? el('span', { class: 'pill pill-ok' }, 'Missions only · no specs')
-        : (sum.scope_kind || ui.scopeKind) === 'scout'
-          ? el('span', { class: 'pill pill-ok' }, 'Scout only · no specs')
-          : sum.source_filter
-            ? el('span', { class: 'pill pill-ok' }, SOURCE_LABELS[sum.source_filter] || sum.source_filter)
-            : null;
-
     setChildren(
       badgesEl,
-      el(
-        'span',
-        { class: `pill ${sum.duckpgq_available ? 'pill-ok' : 'pill-agent'}` },
-        sum.duckpgq_available ? 'DuckPGQ SQL/PGQ active' : 'DuckDB SQL CTE fallback',
-      ),
-      el('span', { class: 'pill pill-rec' }, scopeChip),
-      isolationPill,
-      el('span', { class: 'pill pill-muted' }, `${sum.enriched_decisions}/${sum.total_decisions} tagged`),
+      el('span', { class: 'pill pill-muted' }, `${sum.enriched_decisions}/${sum.total_decisions} decisions`),
       sum.cluster_count > 0 ? el('span', { class: 'pill pill-agent' }, `${sum.cluster_count} clusters`) : null,
-      el('span', { class: 'pill pill-muted' }, `${sum.node_count} nodes · ${sum.edge_count} edges`),
       sum.pending_decisions > 0 ? el('span', { class: 'pill pill-warn' }, `${sum.pending_decisions} open`) : null,
     );
   }
@@ -139,7 +115,7 @@ export function createKnowledgeGraphView(ctx) {
           ? `${spec.column || spec.step || ''} (${spec.status || 'active'}) · tasks ${spec.tasks_done || 0}/${spec.tasks_total || 0}`
           : 'Spec scope',
         summary: spec?.summary || '',
-        hint: 'Click "Build Spec Graph" to parse spec decisions + cluster with cheapest LLM.',
+        hint: 'Click "Update Spec Graph" to parse spec decisions and cluster with cheapest LLM.',
       };
     }
 
@@ -151,7 +127,7 @@ export function createKnowledgeGraphView(ctx) {
           ? `${plan.done_count || 0}/${plan.total_count || 0} items done${ui.sourceFilter ? ` · ${SOURCE_LABELS[ui.sourceFilter] || ui.sourceFilter}` : ''}`
           : `Plan scope${ui.sourceFilter ? ` · ${SOURCE_LABELS[ui.sourceFilter] || ui.sourceFilter}` : ''}`,
         summary: ui.sourceFilter === 'missions' ? 'Strictly mission-derived decisions for this plan (spec docs excluded).' : '',
-        hint: 'Click "Build Plan Graph" to cluster decisions across this plan.',
+        hint: 'Click "Update Plan Graph" to cluster decisions across this plan.',
       };
     }
 
@@ -163,7 +139,7 @@ export function createKnowledgeGraphView(ctx) {
           ? `${m.profile || 'agent'} · ${m.status || 'active'} · 100% isolated from spec docs`
           : 'Mission-only graph across project · 100% isolated from spec docs',
         summary: m?.prompt ? clipLabel(m.prompt, 220) : '',
-        hint: 'Click "Build Mission Graph" to extract & cluster decisions from mission questions and activity timeline only (no spec files).',
+        hint: 'Click "Update Mission Graph" to extract & cluster decisions from mission questions and activity timeline only (no spec files).',
       };
     }
 
@@ -175,7 +151,7 @@ export function createKnowledgeGraphView(ctx) {
           ? `${exp.status || 'planned'} · ${(exp.waypoints || []).length} waypoints · ${exp.has_report ? 'report ready' : 'in progress'} · isolated from spec docs`
           : 'Scout-only graph · 100% isolated from spec docs',
         summary: exp?.objective ? clipLabel(exp.objective, 220) : '',
-        hint: 'Click "Build Scout Graph" to cluster research findings, waypoints, report sections, and scout questions.',
+        hint: 'Click "Update Scout Graph" to cluster research findings, waypoints, report sections, and scout questions.',
       };
     }
 
@@ -187,7 +163,7 @@ export function createKnowledgeGraphView(ctx) {
             ? 'Project graph built strictly from missions (spec markdown docs excluded)'
             : `Filtered source: ${SOURCE_LABELS[ui.sourceFilter] || ui.sourceFilter}`,
         summary: '',
-        hint: 'Click "Build Project Graph" to cluster items matching this source filter.',
+        hint: 'Click "Update Graph" to cluster items matching this source filter.',
       };
     }
 
@@ -359,9 +335,9 @@ export function createKnowledgeGraphView(ctx) {
       const noun = SCOPE_NOUNS[ui.scopeKind] || 'Scope';
       const emptyHint =
         ui.scopeKind === 'mission'
-          ? 'Click "Build Mission Graph" to extract decisions from this mission’s questions and activity timeline only (no spec files).'
+          ? 'Click "Update Mission Graph" to extract decisions from this mission’s questions and activity timeline only (no spec files).'
           : ui.scopeKind === 'scout'
-            ? 'Click "Build Scout Graph" to extract findings from this expedition’s waypoints, report, and questions (no spec files).'
+            ? 'Click "Update Scout Graph" to extract findings from this expedition’s waypoints, report, and questions (no spec files).'
             : `Click "${buildButtonLabel(false)}" to cluster items in this ${noun.toLowerCase()} scope and populate DuckPGQ edges.`;
 
       setChildren(

@@ -2,6 +2,7 @@
    project missions, and Scout expeditions, with an inline INK-8 live
    activity timeline. */
 
+import { setChildren } from '/assets/core/dom.js';
 import { attachComposerEnhancements } from '/assets/attachments.js';
 import { renderMarkdown } from '/assets/markdown.js';
 import { bindImeSafeEnterSubmit, createTimelineView, permissionQuickActions } from '/assets/mission-timeline.js';
@@ -262,7 +263,8 @@ export function createMissionsController(deps) {
     const missionsCount = all.filter((r) => r.kind === 'mission').length;
     const scoutsCount = all.filter((r) => r.kind === 'scout').length;
 
-    statsEl.replaceChildren(
+    setChildren(
+      statsEl,
       el('span', { class: `pill ${active > 0 ? 'pill-agent' : 'pill-muted'}` }, `${active} active`),
       waiting > 0 ? el('span', { class: 'pill pill-warn' }, `${waiting} waiting`) : null,
       el('span', { class: 'pill pill-muted' }, `${missionsCount} missions`),
@@ -534,7 +536,8 @@ export function createMissionsController(deps) {
         )
       : null;
 
-    headEl.replaceChildren(
+    setChildren(
+      headEl,
       el(
         'div',
         { class: 'missions-detail-top' },
@@ -652,7 +655,8 @@ export function createMissionsController(deps) {
         : el('p', { class: 'mono-meta resume-q-empty' }, 'Brak rozstrzygniętych pytań w tej sesji.'),
     );
 
-    panel.replaceChildren(
+    setChildren(
+      panel,
       el(
         'div',
         { class: 'resume-card-head' },
@@ -755,7 +759,8 @@ export function createMissionsController(deps) {
     if (quickEl) {
       quickEl.hidden = !permSpec || disabled;
       if (permSpec) {
-        quickEl.replaceChildren(
+        setChildren(
+          quickEl,
           permSpec.detail ? el('code', { class: 'mission-perm-inline-cmd' }, permSpec.detail) : null,
           ...permSpec.buttons.map((b) =>
             el(
@@ -901,9 +906,10 @@ export function createMissionsController(deps) {
     }
 
     const openNewMission = () => {
+      const projects = getProjects() ?? [];
       const slug = getProjectFilter();
-      const proj = slug ? (getProjects() ?? []).find((p) => p.slug === slug) || null : null;
-      openMissionDialog(proj, { allowGlobal: true });
+      const proj = slug ? projects.find((p) => p.slug === slug) || null : null;
+      openMissionDialog(proj, { allowGlobal: projects.length === 0 });
     };
 
     document.getElementById('missions-new-btn')?.addEventListener('click', openNewMission);

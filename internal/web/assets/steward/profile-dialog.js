@@ -320,12 +320,20 @@ export function createStewardProfileDialog(ctx) {
       value: p.model || '',
       placeholder: isCLI ? 'e.g. haiku, gemini-4-carbon-low' : 'e.g. google/gemini-2.5-flash-lite',
     });
-    const effortInput = uiEl('input', {
-      type: 'text',
-      className: 'text-input',
-      value: p.effort || '',
-      placeholder: 'low / medium / high',
-    });
+    const effortLevels = ['', 'none', 'low', 'medium', 'high', 'xhigh', 'max'];
+    const curEffort = p.effort || '';
+    const effortOptions = effortLevels.includes(curEffort) ? effortLevels : [curEffort, ...effortLevels];
+    const effortInput = uiEl(
+      'select',
+      { className: 'select-compact' },
+      ...effortOptions.map((lvl) =>
+        uiEl('option', {
+          value: lvl,
+          textContent: lvl || 'auto (default)',
+          selected: lvl === curEffort,
+        }),
+      ),
+    );
     const binaryInput = isCLI
       ? uiEl('input', { type: 'text', className: 'text-input', value: p.binary || '', placeholder: 'claude / agy / codex / gemini' })
       : null;
@@ -409,7 +417,12 @@ export function createStewardProfileDialog(ctx) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      if (p.id === state.selectedProviderId) {
+        state.selectedModel = payload.model;
+        state.selectedEffort = payload.effort;
+      }
       await loadConfig();
+      renderSheetHeaderControls();
       renderProfileBody();
     };
 
@@ -431,7 +444,7 @@ export function createStewardProfileDialog(ctx) {
               state.config = updated;
               state.selectedProviderId = p.id;
               state.selectedModel = modelInput.value.trim() || p.model || '';
-              state.selectedEffort = effortInput.value.trim() || p.effort || '';
+              state.selectedEffort = effortInput.value.trim();
               renderSheetHeaderControls();
               renderProfileBody();
             },

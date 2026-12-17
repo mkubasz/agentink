@@ -49,6 +49,7 @@
       <select id="project-filter" class="select-compact" aria-label="Filter by project">
         <option value="">All projects</option>
       </select>
+      <button type="button" id="guide-btn" class="btn btn-quiet" title="Quick Guide — what goes where in AgentInk">? Guide</button>
       <button type="button" id="profile-btn" class="btn btn-quiet btn-with-icon" title="AgentInk Profile &amp; Estate Steward settings">
         <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="8" cy="5.25" r="2.75"/>
@@ -222,7 +223,16 @@
                 <span>Include archived</span>
               </label>
               <button type="button" id="open-workflow-studio-btn" class="btn btn-quiet btn-xs">Customize Workflow</button>
+              <button type="button" id="kanban-new-spec-btn" class="btn btn-primary btn-xs">+ New Spec Task</button>
             </div>
+          </div>
+
+          <div id="kanban-empty-hint" class="kanban-empty-hint" hidden>
+            <div class="kanban-empty-hint-text">
+              <strong>No spec tasks on this board yet.</strong>
+              <span>Specs appear here when you launch a mission with a <strong>Spec Flow</strong> workflow (for open-ended research, use <strong>Scout</strong>; for quick one-off runs, use <strong>Missions</strong>).</span>
+            </div>
+            <button type="button" id="kanban-empty-new-spec-btn" class="btn btn-primary btn-xs">+ New Spec Task</button>
           </div>
 
           <div class="quest-board-grid-wrap">
@@ -427,25 +437,31 @@
       </div>
     </section>
 
-    <!-- VIEW 7: KNOWLEDGE BASE (DuckPGQ Decision Graph & Business Reports) -->
+    <!-- VIEW 7: KNOWLEDGE BASE (Decision Graph & Business Reports) -->
     <section id="view-knowledge" class="view-panel" aria-labelledby="kb-heading" hidden>
       <div class="kb-header">
         <div>
-          <h1 id="kb-heading" class="view-title">Knowledge Base &amp; Business Reports</h1>
-          <p class="view-subtitle">Semantic Decision Knowledge Graph in DuckDB / DuckPGQ (4-axis batch tagging with cheapest models) and Business Reports with Mermaid architecture comparisons.</p>
+          <h1 id="kb-heading" class="view-title">Knowledge</h1>
+          <p id="kb-mode-desc" class="view-subtitle">On-demand decision graph &amp; business reports built from your Inbox decisions, missions, and specs (uses cheapest model).</p>
         </div>
-        <div id="kb-engine-badges" class="kb-engine-badges" aria-label="Knowledge graph engine status"></div>
+        <div class="kb-header-right">
+          <label class="kb-auto-toggle" for="kb-auto-enrich-toggle" title="When enabled, automatically updates the Decision Graph in the background after missions finish or specs reach Done.">
+            <input type="checkbox" id="kb-auto-enrich-toggle">
+            <span>Auto-update on task done</span>
+          </label>
+          <div id="kb-engine-badges" class="kb-engine-badges" aria-label="Knowledge graph summary"></div>
+        </div>
       </div>
 
       <div id="kb-tablist" class="kb-tablist" role="tablist" aria-label="Knowledge Base sections">
-        <button type="button" id="kb-tab-graph" class="kb-tab is-selected" role="tab" data-kb-tab="graph" aria-selected="true" tabindex="0">Decision Graph (DuckPGQ)</button>
-        <button type="button" id="kb-tab-report" class="kb-tab" role="tab" data-kb-tab="report" aria-selected="false" tabindex="-1">Business Report (Raport Biznesowy)</button>
+        <button type="button" id="kb-tab-graph" class="kb-tab is-selected" role="tab" data-kb-tab="graph" aria-selected="true" tabindex="0">Decision Graph</button>
+        <button type="button" id="kb-tab-report" class="kb-tab" role="tab" data-kb-tab="report" aria-selected="false" tabindex="-1">Business Report</button>
       </div>
 
       <div id="kb-panel-graph" role="tabpanel" data-kb-panel="graph" aria-labelledby="kb-tab-graph" tabindex="0">
         <div class="kb-panel-body">
           <div class="kb-toolbar" role="toolbar" aria-label="Knowledge Graph controls" aria-controls="kb-graph-stage">
-            <div class="kb-toolbar-group" role="group" aria-label="Graph scope and options">
+            <div class="kb-toolbar-group" role="group" aria-label="Graph scope">
               <label for="kb-graph-scope" class="mono-meta">Scope</label>
               <select id="kb-graph-scope" name="scope_kind" class="select-compact">
                 <option value="project">Project</option>
@@ -460,34 +476,43 @@
                 <label for="kb-graph-source" class="mono-meta">Source</label>
                 <select id="kb-graph-source" name="source_filter" class="select-compact">
                   <option value="">All sources</option>
-                  <option value="missions">Missions only (no specs)</option>
+                  <option value="missions">Missions only</option>
                   <option value="questions">Inbox questions only</option>
                   <option value="spec_docs">Spec docs only</option>
                 </select>
               </span>
-              <label for="kb-enrich-mode" class="mono-meta">Mode</label>
-              <select id="kb-enrich-mode" name="mode" class="select-compact">
-                <option value="auto">Auto (Cheapest LLM + fallback)</option>
-                <option value="llm">Cheapest LLM only</option>
-                <option value="heuristic">Heuristic (Offline)</option>
-              </select>
-              <label for="kb-provider-select" class="mono-meta">Agent</label>
-              <select id="kb-provider-select" name="provider_id" class="select-compact">
-                <option value="">Cheapest available</option>
-              </select>
-              <label class="kb-check-label">
-                <input type="checkbox" id="kb-enrich-force" name="force">
-                <span>Force re-cluster</span>
-              </label>
             </div>
-            <span role="separator" aria-orientation="vertical" class="kb-toolbar-sep"></span>
             <div class="kb-toolbar-actions" role="group" aria-label="Graph actions">
-              <button type="button" id="kb-enrich-btn" class="btn btn-primary btn-xs">Build Graph</button>
-              <button type="button" id="kb-enrich-heuristic-btn" class="btn btn-quiet btn-xs">Offline Cluster</button>
-              <button type="button" id="kb-open-report-btn" class="btn btn-quiet btn-xs">Business Report →</button>
-              <button type="button" id="kb-install-pgq-btn" class="btn btn-quiet btn-xs">Enable DuckPGQ (SQL/PGQ)</button>
+              <button type="button" id="kb-enrich-btn" class="btn btn-primary btn-xs">Update Graph</button>
             </div>
           </div>
+
+          <details class="kb-options-disclosure">
+            <summary>Options &amp; engine</summary>
+            <div class="kb-options-body">
+              <div class="kb-toolbar-group" role="group" aria-label="Clustering model options">
+                <label for="kb-enrich-mode" class="mono-meta">Mode</label>
+                <select id="kb-enrich-mode" name="mode" class="select-compact">
+                  <option value="auto">Auto (Cheapest LLM + fallback)</option>
+                  <option value="llm">Cheapest LLM only</option>
+                  <option value="heuristic">Heuristic (Offline)</option>
+                </select>
+                <label for="kb-provider-select" class="mono-meta">Agent</label>
+                <select id="kb-provider-select" name="provider_id" class="select-compact">
+                  <option value="">Cheapest available</option>
+                </select>
+                <label class="kb-check-label">
+                  <input type="checkbox" id="kb-enrich-force" name="force">
+                  <span>Force re-cluster</span>
+                </label>
+              </div>
+              <div class="kb-toolbar-actions" role="group" aria-label="Advanced graph actions">
+                <button type="button" id="kb-enrich-heuristic-btn" class="btn btn-quiet btn-xs">Offline Cluster</button>
+                <button type="button" id="kb-install-pgq-btn" class="btn btn-quiet btn-xs">Enable DuckPGQ (SQL/PGQ)</button>
+              </div>
+            </div>
+          </details>
+
           <p id="kb-status-live" class="sr-only" role="status"></p>
 
           <div id="kb-spec-strip" class="kb-spec-strip" hidden></div>
@@ -499,25 +524,28 @@
             <aside id="kb-node-inspector" class="kb-node-inspector" aria-label="Selected decision, cluster, or tag inspector"></aside>
           </div>
 
-          <section class="kb-sql-workbench" aria-labelledby="kb-sql-heading">
-            <div class="kb-sql-head">
-              <h2 id="kb-sql-heading" class="section-heading">DuckDB / DuckPGQ Query Workbench</h2>
-              <div id="kb-sql-samples" class="kb-sql-samples"></div>
+          <details class="kb-sql-disclosure">
+            <summary>SQL / DuckPGQ Query Workbench</summary>
+            <div class="kb-sql-workbench">
+              <div class="kb-sql-head">
+                <span class="mono-meta">Read-only DuckDB / DuckPGQ queries over your decisions &amp; clusters</span>
+                <div id="kb-sql-samples" class="kb-sql-samples"></div>
+              </div>
+              <div class="kb-sql-row">
+                <label for="kb-sql-input" class="sr-only">Read-only DuckDB or DuckPGQ SQL query</label>
+                <textarea id="kb-sql-input" class="kb-sql-input" rows="3" placeholder="SELECT * FROM GRAPH_TABLE (decision_graph MATCH (d:Decision)-[:IN_CLUSTER]->(c:Cluster) COLUMNS (d.spec_id, d.title, c.label)) LIMIT 25"></textarea>
+                <button type="button" id="kb-sql-run-btn" class="btn btn-primary btn-xs">Run Query</button>
+              </div>
+              <div id="kb-sql-results" class="kb-sql-results"></div>
             </div>
-            <div class="kb-sql-row">
-              <label for="kb-sql-input" class="sr-only">Read-only DuckDB or DuckPGQ SQL query</label>
-              <textarea id="kb-sql-input" class="kb-sql-input" rows="3" placeholder="SELECT * FROM GRAPH_TABLE (decision_graph MATCH (d:Decision)-[:IN_CLUSTER]->(c:Cluster) COLUMNS (d.spec_id, d.title, c.label)) LIMIT 25"></textarea>
-              <button type="button" id="kb-sql-run-btn" class="btn btn-primary btn-xs">Run Query</button>
-            </div>
-            <div id="kb-sql-results" class="kb-sql-results"></div>
-          </section>
+          </details>
         </div>
       </div>
 
       <div id="kb-panel-report" role="tabpanel" data-kb-panel="report" aria-labelledby="kb-tab-report" hidden="until-found">
         <div class="kb-panel-body">
           <div class="kb-toolbar kb-report-toolbar" role="toolbar" aria-label="Business Report controls" aria-controls="kb-report-output">
-            <div class="kb-toolbar-group" role="group" aria-label="Report scope and options">
+            <div class="kb-toolbar-group" role="group" aria-label="Report scope">
               <label for="kb-rep-scope" class="mono-meta">Scope</label>
               <select id="kb-rep-scope" name="rep_scope_kind" class="select-compact">
                 <option value="project">Project</option>
@@ -528,37 +556,44 @@
               </select>
               <label for="kb-rep-target" id="kb-rep-target-label" class="mono-meta">Project</label>
               <select id="kb-rep-target" name="rep_scope_id" class="select-compact"></select>
-              <span id="kb-rep-source-wrap" class="kb-source-wrap">
-                <label for="kb-rep-source" class="mono-meta">Source</label>
-                <select id="kb-rep-source" name="rep_source_filter" class="select-compact">
-                  <option value="">All sources</option>
-                  <option value="missions">Missions only (no specs)</option>
-                  <option value="questions">Inbox questions only</option>
-                  <option value="spec_docs">Spec docs only</option>
-                </select>
-              </span>
-              <label for="kb-rep-from" class="mono-meta">From Git ref</label>
-              <input type="text" id="kb-rep-from" name="from_ref" class="text-input kb-ref-input" value="HEAD~5" placeholder="HEAD~5 or commit/tag" autocorrect="off" autocapitalize="none" spellcheck="false">
               <label for="kb-rep-lang" class="mono-meta">Lang</label>
               <select id="kb-rep-lang" name="language" class="select-compact">
                 <option value="pl">PL</option>
                 <option value="en">EN</option>
               </select>
-              <label for="kb-rep-provider" class="mono-meta">Agent</label>
-              <select id="kb-rep-provider" name="rep_provider_id" class="select-compact">
-                <option value="">Cheapest available</option>
-              </select>
-              <label class="kb-check-label">
-                <input type="checkbox" id="kb-rep-llm" name="use_llm" checked>
-                <span>Cheapest LLM agent</span>
-              </label>
             </div>
-            <span role="separator" aria-orientation="vertical" class="kb-toolbar-sep"></span>
             <div class="kb-toolbar-actions" role="group" aria-label="Report actions">
               <button type="button" id="kb-rep-generate-btn" class="btn btn-primary btn-xs">Generate Report</button>
-              <button type="button" id="kb-rep-save-btn" class="btn btn-quiet btn-xs">Save to docs/reports/</button>
+              <button type="button" id="kb-rep-save-btn" class="btn btn-quiet btn-xs">Save to docs/</button>
             </div>
           </div>
+
+          <details class="kb-options-disclosure">
+            <summary>Report options (Git range, source &amp; model)</summary>
+            <div class="kb-options-body">
+              <div class="kb-toolbar-group" role="group" aria-label="Advanced report options">
+                <span id="kb-rep-source-wrap" class="kb-source-wrap">
+                  <label for="kb-rep-source" class="mono-meta">Source</label>
+                  <select id="kb-rep-source" name="rep_source_filter" class="select-compact">
+                    <option value="">All sources</option>
+                    <option value="missions">Missions only</option>
+                    <option value="questions">Inbox questions only</option>
+                    <option value="spec_docs">Spec docs only</option>
+                  </select>
+                </span>
+                <label for="kb-rep-from" class="mono-meta">From Git ref</label>
+                <input type="text" id="kb-rep-from" name="from_ref" class="text-input kb-ref-input" value="HEAD~5" placeholder="HEAD~5 or commit/tag" autocorrect="off" autocapitalize="none" spellcheck="false">
+                <label for="kb-rep-provider" class="mono-meta">Agent</label>
+                <select id="kb-rep-provider" name="rep_provider_id" class="select-compact">
+                  <option value="">Cheapest available</option>
+                </select>
+                <label class="kb-check-label">
+                  <input type="checkbox" id="kb-rep-llm" name="use_llm" checked>
+                  <span>Cheapest LLM agent</span>
+                </label>
+              </div>
+            </div>
+          </details>
 
           <div id="kb-saved-reports" class="kb-saved-reports" hidden></div>
           <div id="kb-report-output" class="kb-report-output" aria-live="polite"></div>
@@ -704,7 +739,7 @@
     </div>
 
     <form id="m-dispatch-form" class="answer-form mission-form">
-      <div id="m-launch-banner" class="mission-launch-banner mono-meta" role="status" aria-live="polite"></div>
+      <div id="m-launch-banner" class="mission-launch-banner mono-meta" role="status" aria-live="polite" hidden></div>
 
       <div id="m-prompt-dropzone" class="mission-field mission-attach-dropzone">
         <div class="mission-prompt-head">
@@ -717,7 +752,7 @@
         </div>
         <div id="m-attach-chips" class="attach-chips" aria-label="Attached files and paths" hidden></div>
         <div id="m-attach-picker" class="path-picker-panel" hidden></div>
-        <textarea id="m-prompt" class="text-area" rows="3" placeholder="e.g. Investigate why SSE reconnect drops… (Cmd+V to paste screenshot, drag &amp; drop files, @ for path)" maxlength="3500" autofocus required></textarea>
+        <textarea id="m-prompt" class="text-area mission-prompt-textarea" rows="5" placeholder="Describe what the agent should build, investigate, or fix… (Cmd+V to paste screenshot, drag &amp; drop files, @ for path)" maxlength="3500" autofocus required></textarea>
       </div>
 
       <div class="mission-grid">
@@ -729,84 +764,102 @@
         </div>
 
         <div class="mission-field">
-          <label for="m-cwd" class="field-label">Working directory (optional)</label>
-          <span id="m-cwd-hint" class="mono-meta">Defaults to project path, or &lt;data&gt;/missions for global runs.</span>
-          <div class="path-input-row">
-            <input type="text" id="m-cwd" class="text-input" placeholder="/path/to/dir or ~/workspace" aria-describedby="m-cwd-hint" autocorrect="off" autocapitalize="none" spellcheck="false">
-            <button type="button" id="m-cwd-browse-btn" class="btn btn-quiet btn-xs">Browse…</button>
-          </div>
-        </div>
-
-        <div class="mission-field">
-          <label for="m-profile" class="field-label">Agent CLI Profile</label>
-          <select id="m-profile" class="select-compact">
-            <option value="agy">Antigravity CLI (agy)</option>
-            <option value="claude">Claude Code (claude)</option>
-          </select>
-        </div>
-
-        <div class="mission-field">
-          <div class="wf-field-head">
-            <label for="m-workflow" class="field-label">Workflow / Mode</label>
-            <button type="button" id="m-edit-workflow-btn" class="btn btn-quiet btn-xs">Edit Workflow JSON</button>
-          </div>
-          <select id="m-workflow" class="select-compact">
+          <label for="m-workflow" class="field-label">Workflow / Mode</label>
+          <select id="m-workflow" class="select-compact" aria-describedby="m-workflow-hint">
             <option value="Single Mission">Single Mission (standalone)</option>
             <option value="spec-flow">spec-flow (structured spec)</option>
             <option value="Research Only">Research Only</option>
             <option value="Code Review">Code Review</option>
             <option value="Bug Investigation">Bug Investigation</option>
           </select>
+          <span id="m-workflow-hint" class="mono-meta mission-field-hint"></span>
+        </div>
+
+        <div id="m-cwd-field" class="mission-field mission-field-wide" hidden>
+          <label for="m-cwd" class="field-label">Working directory</label>
+          <div class="path-input-row">
+            <input type="text" id="m-cwd" class="text-input" placeholder="/path/to/dir or leave blank for <data>/missions" aria-describedby="m-cwd-hint" autocorrect="off" autocapitalize="none" spellcheck="false">
+            <button type="button" id="m-cwd-browse-btn" class="btn btn-quiet btn-xs">Browse…</button>
+          </div>
+          <span id="m-cwd-hint" class="mono-meta">Leave blank for &lt;data&gt;/missions, or pick a local folder.</span>
         </div>
 
         <div class="mission-field">
-          <label for="m-model" class="field-label">Model</label>
-          <input type="text" id="m-model" class="text-input" list="m-model-list" value="gemini-4-neon-high" placeholder="e.g. gemini-4-neon-high, opus, sonnet">
-          <datalist id="m-model-list">
-            <option value="gemini-4-neon-high"></option>
-          </datalist>
-        </div>
-
-        <div class="mission-field">
-          <label for="m-effort" class="field-label">Effort</label>
-          <select id="m-effort" class="select-compact">
-            <option value="none">none</option>
-            <option value="low">low</option>
-            <option value="medium">medium</option>
-            <option value="high" selected>high</option>
-            <option value="xhigh">xhigh</option>
-            <option value="max">max</option>
+          <label for="m-profile" class="field-label">Agent CLI</label>
+          <select id="m-profile" class="select-compact">
+            <option value="agy">Antigravity CLI (agy)</option>
+            <option value="claude">Claude Code (claude)</option>
           </select>
         </div>
 
-        <div class="mission-field">
-          <label for="m-tags" class="field-label">Tags</label>
-          <input type="text" id="m-tags" class="text-input" placeholder="#sse #networking" maxlength="200">
+        <div class="mission-field-pair">
+          <div class="mission-field">
+            <label for="m-model" class="field-label">Model</label>
+            <input type="text" id="m-model" class="text-input" list="m-model-list" value="gemini-4-neon-high" placeholder="e.g. opus, sonnet">
+            <datalist id="m-model-list">
+              <option value="gemini-4-neon-high"></option>
+            </datalist>
+          </div>
+
+          <div class="mission-field">
+            <label for="m-effort" class="field-label">Thinking / Effort</label>
+            <select id="m-effort" class="select-compact">
+              <option value="none">none</option>
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high" selected>high</option>
+              <option value="xhigh">xhigh</option>
+              <option value="max">max</option>
+            </select>
+          </div>
         </div>
       </div>
 
-      <div class="mission-perm-row">
-        <label class="mission-perm-toggle" for="m-skip-permissions">
-          <input type="checkbox" id="m-skip-permissions">
-          <span>Auto-approve tool permissions (<code>--dangerously-skip-permissions</code>)</span>
-        </label>
-        <span class="mono-meta">Skips repetitive confirmation prompts in Claude Code &amp; Antigravity CLI for this mission.</span>
-      </div>
+      <details id="m-advanced-details" class="mission-disclosure">
+        <summary>Advanced options &amp; CLI command</summary>
+        <div class="mission-disclosure-body">
+          <div class="mission-perm-row">
+            <label class="mission-perm-toggle" for="m-skip-permissions">
+              <input type="checkbox" id="m-skip-permissions">
+              <span>Auto-approve tool permissions (<code>--dangerously-skip-permissions</code>)</span>
+            </label>
+            <span class="mono-meta">Skips repetitive confirmation prompts in Claude Code &amp; Antigravity CLI for this mission.</span>
+          </div>
 
-      <div id="m-skills-preview" class="mission-skills-preview" hidden></div>
+          <div class="mission-grid">
+            <div class="mission-field">
+              <label for="m-tags" class="field-label">Tags (optional)</label>
+              <input type="text" id="m-tags" class="text-input" placeholder="#sse #networking — optional" maxlength="200">
+            </div>
 
-      <div class="mission-format-row">
-        <span class="field-label">Clipboard format</span>
-        <div class="segmented" role="group" aria-label="Mission clipboard format">
-          <button type="button" class="seg-btn is-active" data-mission-format="agy" aria-pressed="true">CLI command</button>
-          <button type="button" class="seg-btn" data-mission-format="brief" aria-pressed="false">Brief only</button>
+            <div class="mission-field mission-advanced-actions">
+              <span class="field-label">Workflow &amp; directory</span>
+              <div class="mission-advanced-btn-row">
+                <button type="button" id="m-edit-workflow-btn" class="btn btn-quiet btn-xs">Edit Workflow JSON</button>
+                <label id="m-cwd-override-wrap" class="checkbox-inline" for="m-cwd-override" hidden>
+                  <input type="checkbox" id="m-cwd-override">
+                  <span>Custom directory</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div id="m-skills-preview" class="mission-skills-preview" hidden></div>
+
+          <div class="mission-format-row">
+            <span class="field-label">Clipboard format</span>
+            <div class="segmented" role="group" aria-label="Mission clipboard format">
+              <button type="button" class="seg-btn is-active" data-mission-format="agy" aria-pressed="true">CLI command</button>
+              <button type="button" class="seg-btn" data-mission-format="brief" aria-pressed="false">Brief only</button>
+            </div>
+          </div>
+
+          <div class="mission-field">
+            <label for="m-output" class="field-label">Generated command / brief</label>
+            <textarea id="m-output" class="text-area mission-output" rows="4" readonly></textarea>
+          </div>
         </div>
-      </div>
-
-      <div class="mission-field">
-        <label for="m-output" class="field-label">Generated command / brief (select &amp; copy if clipboard is unavailable)</label>
-        <textarea id="m-output" class="text-area mission-output" rows="4" readonly></textarea>
-      </div>
+      </details>
 
       <div id="m-form-error" class="form-error" role="alert" hidden></div>
 
@@ -819,10 +872,10 @@
         </div>
       </div>
 
-      <section id="m-missions-section" class="mission-history-section" aria-label="Tracked missions">
-        <div class="field-label">Tracked Missions</div>
+      <details id="m-missions-section" class="mission-disclosure mission-history-disclosure">
+        <summary>Tracked missions <span id="m-missions-count" class="pill pill-muted">0</span></summary>
         <div id="m-missions-list" class="mission-history-list"></div>
-      </section>
+      </details>
     </form>
   </dialog>
 
@@ -1192,6 +1245,57 @@
       <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="workflow-studio-dialog" aria-label="Close">Close</button>
     </div>
     <div id="workflow-studio-body" class="sheet-body workflow-studio-body"></div>
+  </dialog>
+
+  <!-- QUICK GUIDE DIALOG (WHAT GOES WHERE, WHEN & HOW) -->
+  <dialog id="guide-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="guide-dialog-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="guide-dialog-title" class="sheet-title">AgentInk Quick Guide</h1>
+        <p class="mono-meta">What goes where, when to use each workspace, and how tasks reach the Quest Board.</p>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="guide-dialog" aria-label="Close" autofocus>Close</button>
+    </div>
+    <div class="sheet-body guide-body">
+      <div class="guide-grid">
+        <article class="guide-card">
+          <span class="guide-card-kicker">1 · Projects</span>
+          <h2 class="guide-card-title">World Map &amp; Village</h2>
+          <p class="guide-card-desc">Every registered git repo is a forest village. Start by clicking <strong>+ Add City</strong> to register your repo path and install AgentInk skills.</p>
+        </article>
+        <article class="guide-card">
+          <span class="guide-card-kicker">2 · Structured Specs</span>
+          <h2 class="guide-card-title">Quest Board (Spec Flow)</h2>
+          <p class="guide-card-desc">Multi-stage features tracked in <code>docs/specs/</code>. Click <strong>+ New Spec Task</strong> (or pick <strong>Spec Flow</strong> in Garrison) — the agent creates the spec and moves it across columns.</p>
+        </article>
+        <article class="guide-card">
+          <span class="guide-card-kicker">3 · Ad-hoc Work</span>
+          <h2 class="guide-card-title">Missions</h2>
+          <p class="guide-card-desc">Quick, single-run tasks (<code>Single Mission</code>, <code>Code Review</code>, <code>Bug Investigation</code>). Watch live tool logs, approve permissions, and chat with running agents.</p>
+        </article>
+        <article class="guide-card">
+          <span class="guide-card-kicker">4 · Deep Research</span>
+          <h2 class="guide-card-title">Scout</h2>
+          <p class="guide-card-desc">Use <strong>Scout</strong> for open-ended research: the Scholar maps a multi-stage plan while the Scout investigates with web search, browser tools, and an optional Python/Marimo sandbox.</p>
+        </article>
+        <article class="guide-card">
+          <span class="guide-card-kicker">5 · Decisions &amp; Memory</span>
+          <h2 class="guide-card-title">Inbox &amp; Knowledge</h2>
+          <p class="guide-card-desc">Agents send structured decision questions to <strong>Inbox</strong> via <code>ink ask</code>. <strong>Knowledge</strong> builds a Decision Graph &amp; Business Report on demand, or automatically if you toggle <em>Auto-update on task done</em>.</p>
+        </article>
+        <article class="guide-card">
+          <span class="guide-card-kicker">6 · Assistant</span>
+          <h2 class="guide-card-title">Estate Steward (⌘. / Ctrl+.)</h2>
+          <p class="guide-card-desc">Your lightweight workspace concierge. Switch provider, model, and <strong>Thinking / Effort</strong> right inside the chat sheet to summarize Inbox, inspect specs, or trigger actions.</p>
+        </article>
+      </div>
+      <div class="guide-quick-actions">
+        <button type="button" id="guide-add-city-btn" class="btn btn-quiet btn-xs">+ Add City</button>
+        <button type="button" id="guide-new-spec-btn" class="btn btn-primary btn-xs">+ New Spec Task (Board)</button>
+        <button type="button" id="guide-new-mission-btn" class="btn btn-quiet btn-xs">+ New Mission</button>
+        <button type="button" id="guide-new-scout-btn" class="btn btn-quiet btn-xs">+ New Scout Research</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- AGENTINK PROFILE & AI PROVIDERS DIALOG -->

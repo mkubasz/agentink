@@ -23,6 +23,10 @@ const (
 	openAITypeFunction    = "function"
 	openAIFieldContent    = "content"
 	openAIFieldRole       = "role"
+	effortNone            = "none"
+	effortLow             = "low"
+	effortMedium          = "medium"
+	effortHigh            = "high"
 )
 
 // OpenAICompatProvider talks to any OpenAI-compatible /chat/completions
@@ -97,21 +101,26 @@ func (p *OpenAICompatProvider) StreamChat(
 		model = strings.TrimSpace(p.cfg.Model)
 	}
 
-	rawBody, err := json.Marshal(buildOpenAIPayload(model, req))
+	resp, err := p.postChatCompletions(ctx, baseURL, buildOpenAIPayload(model, req))
 	if err != nil {
-		return fmt.Errorf("steward: marshal openai body: %w", err)
+		return err
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/chat/completions", bytes.NewReader(rawBody))
-	if err != nil {
-		return fmt.Errorf("steward: build openai request: %w", err)
-	}
+	// Some OpenAI-compatible endpoints or non-reasoning models reject
+	// `reasoning_effort` with HTTP 400; retry once without that optional field.
+	if resp.StatusCode == http.StatusBadRequest && normalizeOpenAIReasoningEffort(req.Effort) != "" {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, openAIErrorPreviewCap))
+		_ = resp.Body.Close()
 
-	p.applyHeaders(httpReq)
+		retryReq := req
+		retryReq.Effort = ""
 
-	resp, err := p.client.Do(httpReq)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrUpstreamFailed, err)
+		retryResp, retryErr := p.postChatCompletions(ctx, baseURL, buildOpenAIPayload(model, retryReq))
+		if retryErr != nil {
+			return fmt.Errorf("%w: HTTP 400: %s", ErrUpstreamFailed, strings.TrimSpace(string(errBody)))
+		}
+
+		resp = retryResp
 	}
 
 	defer func() { _ = resp.Body.Close() }()
@@ -123,6 +132,27 @@ func (p *OpenAICompatProvider) StreamChat(
 	}
 
 	return consumeOpenAISSE(resp.Body, emit)
+}
+
+func (p *OpenAICompatProvider) postChatCompletions(ctx context.Context, baseURL string, payload map[string]any) (*http.Response, error) {
+	rawBody, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("steward: marshal openai body: %w", err)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/chat/completions", bytes.NewReader(rawBody))
+	if err != nil {
+		return nil, fmt.Errorf("steward: build openai request: %w", err)
+	}
+
+	p.applyHeaders(httpReq)
+
+	resp, err := p.client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUpstreamFailed, err)
+	}
+
+	return resp, nil
 }
 
 // TestConnection checks endpoint reachability and auth (GET /models or tiny ping).
@@ -240,6 +270,10 @@ func buildOpenAIPayload(model string, req ChatRequest) map[string]any {
 		"max_tokens": openAIMaxOutputTokens,
 	}
 
+	if eff := normalizeOpenAIReasoningEffort(req.Effort); eff != "" {
+		body["reasoning_effort"] = eff
+	}
+
 	if req.Temperature != nil {
 		body["temperature"] = *req.Temperature
 	}
@@ -267,6 +301,21 @@ func buildOpenAIPayload(model string, req ChatRequest) map[string]any {
 	}
 
 	return body
+}
+
+func normalizeOpenAIReasoningEffort(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", effortNone:
+		return ""
+	case effortLow:
+		return effortLow
+	case effortMedium:
+		return effortMedium
+	case effortHigh, "xhigh", "max":
+		return effortHigh
+	default:
+		return ""
+	}
 }
 
 func toOpenAIMessages(messages []api.StewardMessage, systemPrompt string) []map[string]any {

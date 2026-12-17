@@ -64,7 +64,7 @@ export function createStewardController(host) {
     activeProfileTab: 'steward',
     selectedProviderId: '',
     selectedModel: '',
-    selectedEffort: '',
+    selectedEffort: null,
     busy: false,
     abortController: null,
     testResultByProvider: new Map(),
@@ -237,7 +237,7 @@ export function createStewardController(host) {
       }
       const prov = activeProviderObj();
       if (!state.selectedModel && prov) state.selectedModel = prov.model || '';
-      if (!state.selectedEffort && prov) state.selectedEffort = prov.effort || '';
+      if (state.selectedEffort === null && prov) state.selectedEffort = prov.effort || '';
       if (!window.localStorage.getItem(PERM_STORAGE_KEY) && data.permission_mode) {
         permissions.setMode(data.permission_mode);
       }
@@ -335,7 +335,7 @@ export function createStewardController(host) {
         tools,
         providerId: active?.id || '',
         model: state.selectedModel || active?.model || '',
-        effort: state.selectedEffort || active?.effort || '',
+        effort: state.selectedEffort !== null ? state.selectedEffort : (active?.effort || ''),
         temperature: state.config?.temperature ?? 0.2,
         maxIterations: state.config?.max_iterations || 15,
         permissions,

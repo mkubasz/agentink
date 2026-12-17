@@ -28,7 +28,12 @@ func (p *CLIProvider) buildArgs(req ChatRequest, prompt string) []string {
 	case DialectAgy:
 		return p.buildAgyArgs(model, effort, prompt)
 	case DialectCodex:
-		return p.buildSimpleCLIArgs([]string{"exec", "--json"}, model, prompt, false)
+		base := []string{"exec", "--json"}
+		if eff := normalizeCodexEffort(effort); eff != "" {
+			base = append(base, "-c", "model_reasoning_effort="+eff)
+		}
+
+		return p.buildSimpleCLIArgs(base, model, prompt, false)
 	case DialectGemini:
 		return p.buildSimpleCLIArgs([]string{"--output-format", "stream-json"}, model, prompt, true)
 	default:
@@ -47,7 +52,9 @@ func (p *CLIProvider) buildClaudeArgs(model, effort, prompt string) []string {
 		"--tools", "",
 	}
 	args = appendOptionalFlag(args, "--model", model)
-	args = appendOptionalFlag(args, "--effort", effort)
+	if eff := strings.TrimSpace(effort); eff != "" && !strings.EqualFold(eff, effortNone) {
+		args = appendOptionalFlag(args, "--effort", eff)
+	}
 	args = appendOptionalFlag(args, "--settings", expandHomeDir(p.cfg.SettingsFile))
 	args = append(args, p.cfg.ExtraArgs...)
 
@@ -57,7 +64,9 @@ func (p *CLIProvider) buildClaudeArgs(model, effort, prompt string) []string {
 func (p *CLIProvider) buildAgyArgs(model, effort, prompt string) []string {
 	args := []string{"--output-format", "stream-json", "--disable-slash-commands"}
 	args = appendOptionalFlag(args, "--model", model)
-	args = appendOptionalFlag(args, "--effort", effort)
+	if eff := strings.TrimSpace(effort); eff != "" && !strings.EqualFold(eff, effortNone) {
+		args = appendOptionalFlag(args, "--effort", eff)
+	}
 	args = appendOptionalFlag(args, "--settings", expandHomeDir(p.cfg.SettingsFile))
 	args = append(args, p.cfg.ExtraArgs...)
 
@@ -223,6 +232,17 @@ func appendOptionalFlag(args []string, flag, val string) []string {
 	}
 
 	return append(args, flag, val)
+}
+
+func normalizeCodexEffort(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", effortNone:
+		return ""
+	case "max":
+		return "xhigh"
+	default:
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
 }
 
 func firstNonEmpty(a, b string) string {

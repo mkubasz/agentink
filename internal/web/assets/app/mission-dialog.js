@@ -1,5 +1,7 @@
 /* Garrison Mission Dispatch modal, live Rex launch, server preview & mission actions. */
 
+import { setChildren } from '/assets/core/dom.js';
+
 function newMissionKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `ui-${crypto.randomUUID()}`;
@@ -195,13 +197,15 @@ export function createMissionDialogController(ctx) {
     const metaEl = document.getElementById('m-dialog-meta');
     if (!metaEl) return;
     if (proj) {
-      metaEl.replaceChildren(
+      setChildren(
+        metaEl,
         el('span', { class: 'pill pill-rec' }, proj.name),
         proj.type ? el('span', { class: 'pill pill-agent' }, proj.type) : null,
         cwdText || proj.path ? el('span', { class: 'mono-meta' }, cwdText || proj.path) : null,
       );
     } else {
-      metaEl.replaceChildren(
+      setChildren(
+        metaEl,
         el('span', { class: 'pill pill-rec' }, 'Global (standalone)'),
         cwdText ? el('span', { class: 'mono-meta' }, cwdText) : el('span', { class: 'mono-meta' }, '<data>/missions'),
       );
@@ -210,9 +214,11 @@ export function createMissionDialogController(ctx) {
 
   function renderMissionHistoryInDialog() {
     const listEl = document.getElementById('m-missions-list');
+    const countEl = document.getElementById('m-missions-count');
     if (!listEl) return;
     const proj = selectedMissionProject();
     const rows = proj ? missionsForProject(proj.slug) : (state.missions ?? []).filter((m) => !m.project);
+    if (countEl) countEl.textContent = String(rows.length);
     if (!rows.length) {
       listEl.replaceChildren(
         el('span', { class: 'mono-meta' }, proj ? 'No missions recorded for this project yet.' : 'No standalone global missions yet.'),
@@ -220,6 +226,48 @@ export function createMissionDialogController(ctx) {
       return;
     }
     listEl.replaceChildren(...rows.slice(0, 8).map(renderMissionRow));
+  }
+
+  function syncMissionCwdVisibility() {
+    const proj = selectedMissionProject();
+    const cwdField = document.getElementById('m-cwd-field');
+    const overrideWrap = document.getElementById('m-cwd-override-wrap');
+    const overrideCheck = document.getElementById('m-cwd-override');
+    const cwdEl = document.getElementById('m-cwd');
+    const cwdHint = document.getElementById('m-cwd-hint');
+    const isGlobal = !proj;
+    const showCwd = isGlobal || Boolean(overrideCheck?.checked);
+    if (cwdField) cwdField.hidden = !showCwd;
+    if (overrideWrap) overrideWrap.hidden = isGlobal;
+    if (cwdEl) {
+      cwdEl.placeholder = proj?.path
+        ? `${proj.path} (project default)`
+        : '/path/to/dir or leave blank for <data>/missions';
+      if (!showCwd) cwdEl.value = '';
+    }
+    if (cwdHint) {
+      cwdHint.textContent = proj?.path
+        ? `Optional override (blank uses project path: ${proj.path}).`
+        : 'Leave blank for <data>/missions, or pick a local folder.';
+    }
+  }
+
+  function syncMissionWorkflowHint() {
+    const wfVal = document.getElementById('m-workflow')?.value || 'Single Mission';
+    const hintEl = document.getElementById('m-workflow-hint');
+    if (!hintEl) return;
+    const lower = wfVal.toLowerCase();
+    if (lower === 'single mission') {
+      hintEl.textContent = 'One-off agent run (tracked in Missions; does not create a Quest Board card).';
+    } else if (lower === 'research only') {
+      hintEl.textContent = 'Read-only investigation (for deep multi-stage web/sandbox research, use Scout).';
+    } else if (lower === 'code review') {
+      hintEl.textContent = 'Reviews changes for bugs, risks, and missing tests without rewriting.';
+    } else if (lower === 'bug investigation') {
+      hintEl.textContent = 'Reproduces the bug, traces path:line root cause, and verifies a fix.';
+    } else {
+      hintEl.textContent = 'Structured workflow — creates & updates a spec card on the Quest Board.';
+    }
   }
 
   function getAvailableMissionProfiles() {
@@ -278,6 +326,7 @@ export function createMissionDialogController(ctx) {
         wfSel.value = prof.default_workflow;
       }
     }
+    syncMissionWorkflowHint();
   }
 
   function syncMissionWorkflowOptions(proj) {
@@ -326,12 +375,12 @@ export function createMissionDialogController(ctx) {
     applySelectedMissionProfileDefaults(forceDefaults);
 
     const launchOn = Boolean(state.hubStatus?.agent_launch_enabled);
-    const maxActive = state.hubStatus?.max_active_missions || 4;
     const banner = document.getElementById('m-launch-banner');
     if (banner) {
       banner.textContent = launchOn
-        ? `Live Rex dispatch enabled (max ${maxActive} concurrent; extra missions queue automatically). Copy fallback also available.`
+        ? ''
         : 'Live Rex dispatch is OFF (start inkd with --enable-agent-launch). Copy Command / Copy Brief fallback stays active.';
+      banner.hidden = launchOn;
       banner.classList.toggle('is-live-on', launchOn);
     }
 
@@ -554,11 +603,11 @@ export function createMissionDialogController(ctx) {
 
     const dialog = document.getElementById('mission-dialog');
     syncMissionProjectOptions(target?.slug || '');
+    const overrideCheck = document.getElementById('m-cwd-override');
+    if (overrideCheck) overrideCheck.checked = false;
     const cwdEl = document.getElementById('m-cwd');
-    if (cwdEl) {
-      cwdEl.value = '';
-      cwdEl.placeholder = target?.path ? `${target.path} (project default)` : '/path/to/dir or leave blank for <data>/missions';
-    }
+    if (cwdEl) cwdEl.value = '';
+    syncMissionCwdVisibility();
     renderMissionDialogMeta(target);
     getMissionDialogAttachments()?.clear();
     document.getElementById('m-form-error').hidden = true;
@@ -566,6 +615,13 @@ export function createMissionDialogController(ctx) {
 
     syncMissionWorkflowOptions(target);
     syncMissionProfilesAndBanner(true);
+    if (opts.workflow) {
+      const wfSel = document.getElementById('m-workflow');
+      if (wfSel && [...wfSel.options].some((o) => o.value === opts.workflow)) {
+        wfSel.value = opts.workflow;
+      }
+    }
+    syncMissionWorkflowHint();
     syncMissionFormatButtons();
     renderMissionHistoryInDialog();
     updateMissionPreview(true);
@@ -727,6 +783,8 @@ export function createMissionDialogController(ctx) {
     renderMissionHistoryInDialog,
     applySelectedMissionProfileDefaults,
     syncMissionWorkflowOptions,
+    syncMissionCwdVisibility,
+    syncMissionWorkflowHint,
     syncMissionProfilesAndBanner,
     syncMissionFormatButtons,
     updateMissionPreview,

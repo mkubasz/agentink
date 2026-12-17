@@ -2,16 +2,22 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
@@ -103,7 +109,202 @@ func (a *App) initKnowledge() error {
 		},
 	})
 
+	a.knowledgeAuto = newKnowledgeAutoWorker(a.knowledgeHandler, a.stewardVault, a.sse, a.logger, a.knowledgeAutoMode())
+
 	return nil
+}
+
+func (a *App) knowledgeAutoMode() string {
+	if !a.cfg.EnableAgentLaunch && (a.cfg.HTTPListen == "" || a.cfg.HTTPListen == config.HTTPOff) {
+		return "heuristic"
+	}
+
+	return "auto"
+}
+
+const (
+	knowledgeAutoQueueSize  = 16
+	knowledgeAutoJobTimeout = 45 * time.Second
+)
+
+// knowledgeAutoWorker runs bounded, opt-in background Knowledge Graph
+// enrichment when missions finish or specs move to Done.
+type knowledgeAutoWorker struct {
+	handler *knowledgemanage.Handler
+	vault   *stewarddomain.Vault
+	sse     *httpapi.SSEBroker
+	logger  *slog.Logger
+	mode    string
+
+	mu        sync.Mutex
+	closed    bool
+	jobs      chan api.KnowledgeEnrichRequest
+	cancel    context.CancelFunc
+	closeOnce sync.Once
+	wg        sync.WaitGroup
+}
+
+func newKnowledgeAutoWorker(
+	handler *knowledgemanage.Handler,
+	vault *stewarddomain.Vault,
+	sse *httpapi.SSEBroker,
+	logger *slog.Logger,
+	mode string,
+) *knowledgeAutoWorker {
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &knowledgeAutoWorker{
+		handler: handler,
+		vault:   vault,
+		sse:     sse,
+		logger:  logger,
+		mode:    mode,
+		jobs:    make(chan api.KnowledgeEnrichRequest, knowledgeAutoQueueSize),
+		cancel:  cancel,
+	}
+	w.wg.Add(1)
+
+	go w.loop(ctx)
+
+	return w
+}
+
+func (w *knowledgeAutoWorker) Handle(_ context.Context, e eventlog.Envelope) error {
+	if w == nil || w.vault == nil || !w.vault.KnowledgeAutoEnrich() {
+		return nil
+	}
+
+	req, ok := buildAutoEnrichRequest(e, w.mode)
+	if !ok {
+		return nil
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.closed {
+		return nil
+	}
+
+	select {
+	case w.jobs <- req:
+	default:
+		if w.logger != nil {
+			w.logger.Warn("knowledge auto-enrich queue full, dropping event", "type", e.Type, "subject", e.Subject)
+		}
+	}
+
+	return nil
+}
+
+func buildAutoEnrichRequest(e eventlog.Envelope, mode string) (api.KnowledgeEnrichRequest, bool) {
+	switch e.Type {
+	case agentsdomain.EventMissionFinished:
+		var d agentsdomain.MissionFinishedData
+
+		_ = json.Unmarshal(e.Data, &d)
+
+		mid := strings.TrimSpace(d.MissionID)
+		if mid == "" {
+			mid = strings.TrimPrefix(e.Subject, "mission/")
+		}
+
+		if mid == "" {
+			return api.KnowledgeEnrichRequest{}, false
+		}
+
+		proj := e.Project
+		if proj == agentsdomain.GlobalMissionProject {
+			proj = ""
+		}
+
+		return api.KnowledgeEnrichRequest{
+			Project:   proj,
+			ScopeKind: knowledgedomain.ScopeMission,
+			MissionID: mid,
+			Mode:      mode,
+			Limit:     40,
+		}, true
+
+	case specdomain.EventSpecChanged:
+		var d specdomain.SpecChangedData
+		if err := json.Unmarshal(e.Data, &d); err != nil || strings.TrimSpace(d.SpecID) == "" {
+			return api.KnowledgeEnrichRequest{}, false
+		}
+
+		if !d.Terminal && !strings.EqualFold(d.Status, specdomain.StatusDone) && !strings.EqualFold(d.Column, specdomain.ColDone) {
+			return api.KnowledgeEnrichRequest{}, false
+		}
+
+		return api.KnowledgeEnrichRequest{
+			Project:   e.Project,
+			ScopeKind: knowledgedomain.ScopeSpec,
+			SpecID:    strings.TrimSpace(d.SpecID),
+			Mode:      mode,
+			Limit:     40,
+		}, true
+
+	default:
+		return api.KnowledgeEnrichRequest{}, false
+	}
+}
+
+func (w *knowledgeAutoWorker) loop(ctx context.Context) {
+	defer w.wg.Done()
+
+	for req := range w.jobs {
+		if ctx.Err() != nil {
+			return
+		}
+
+		jobCtx, cancel := context.WithTimeout(ctx, knowledgeAutoJobTimeout)
+		res, err := w.handler.Enrich(jobCtx, req)
+
+		cancel()
+
+		if err != nil {
+			if w.logger != nil && ctx.Err() == nil {
+				w.logger.Warn("knowledge auto-enrich failed", "scope", req.ScopeKind, "project", req.Project, "err", err)
+			}
+
+			continue
+		}
+
+		if res.Processed > 0 && w.sse != nil {
+			now := time.Now().UTC()
+			w.sse.Publish(api.EventStreamMessage{
+				ID:      eventlog.NewID(now),
+				Type:    "KnowledgeUpdated",
+				Project: req.Project,
+				Subject: req.ScopeKind + "/" + firstNonEmptyStr(req.MissionID, req.SpecID, req.Project),
+				At:      now,
+			})
+		}
+	}
+}
+
+func (w *knowledgeAutoWorker) Close() {
+	if w == nil {
+		return
+	}
+
+	w.closeOnce.Do(func() {
+		w.mu.Lock()
+		w.closed = true
+		close(w.jobs)
+		w.mu.Unlock()
+		w.cancel()
+		w.wg.Wait()
+	})
+}
+
+func firstNonEmptyStr(vals ...string) string {
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+
+	return ""
 }
 
 func (a *App) registerKnowledgeRoutes(mux *http.ServeMux, guard bool) {

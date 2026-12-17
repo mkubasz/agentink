@@ -42,7 +42,8 @@ export function createStewardChatSheet(ctx) {
       return;
     }
     const modelLabel = state.selectedModel || active.model || 'default';
-    hint.textContent = t.composerHint(active.label, modelLabel);
+    const effortLabel = state.selectedEffort !== null ? state.selectedEffort : (active.effort || '');
+    hint.textContent = t.composerHint(active.label, modelLabel, effortLabel);
   }
 
   function renderSheetHeaderControls() {
@@ -93,6 +94,28 @@ export function createStewardChatSheet(ctx) {
       modelSelect.appendChild(opt);
     }
 
+    const effortLevels = ['', 'none', 'low', 'medium', 'high', 'xhigh', 'max'];
+    const curEffort = state.selectedEffort ?? active?.effort ?? '';
+    const effortSelect = uiEl('select', {
+      id: 'steward-quick-effort',
+      className: 'select-compact steward-quick-effort',
+      'aria-label': t.fieldEffort,
+      title: t.fieldEffort,
+      onChange: (e) => {
+        state.selectedEffort = e.target.value;
+        renderSheetFooterHint();
+      },
+    });
+    const allEfforts = effortLevels.includes(curEffort) ? effortLevels : [curEffort, ...effortLevels];
+    for (const lvl of allEfforts) {
+      const opt = uiEl('option', {
+        value: lvl,
+        textContent: lvl ? t.effortOption(lvl) : t.effortAuto,
+      });
+      if (lvl === curEffort) opt.selected = true;
+      effortSelect.appendChild(opt);
+    }
+
     const permSeg = ShadSegmented({
       ariaLabel: t.defaultPermMode,
       compact: true,
@@ -117,7 +140,7 @@ export function createStewardChatSheet(ctx) {
 
     bar.replaceChildren(
       uiEl('div', { className: 'steward-quick-row' }, providerSelect, modelSelect),
-      uiEl('div', { className: 'steward-quick-row steward-quick-meta' }, permSeg, statusBadge),
+      uiEl('div', { className: 'steward-quick-row steward-quick-meta' }, effortSelect, permSeg, statusBadge),
     );
     renderSheetFooterHint();
   }

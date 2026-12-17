@@ -147,6 +147,24 @@ func (h *Handler) HandleEnrich(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	res, status, err := h.enrichWithStatus(r.Context(), req)
+	if err != nil {
+		httpapi.WriteError(w, status, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, res)
+}
+
+// Enrich runs scoped batch enrichment and syncs updated nodes/edges into DuckDB.
+func (h *Handler) Enrich(ctx context.Context, req api.KnowledgeEnrichRequest) (api.KnowledgeEnrichResponse, error) {
+	res, _, err := h.enrichWithStatus(ctx, req)
+
+	return res, err
+}
+
+func (h *Handler) enrichWithStatus(ctx context.Context, req api.KnowledgeEnrichRequest) (api.KnowledgeEnrichResponse, int, error) {
 	projSlug := strings.TrimSpace(req.Project)
 	planID := strings.TrimSpace(req.PlanID)
 	specID := strings.TrimSpace(req.SpecID)
@@ -176,7 +194,7 @@ func (h *Handler) HandleEnrich(w http.ResponseWriter, r *http.Request) {
 		req.Project = projSlug
 	}
 
-	candidates, err := h.duck.QueryEnrichmentCandidatesFiltered(r.Context(), duckindex.CandidateFilter{
+	candidates, err := h.duck.QueryEnrichmentCandidatesFiltered(ctx, duckindex.CandidateFilter{
 		Project:      projSlug,
 		ScopeKind:    scopeKind,
 		PlanID:       planID,
@@ -188,9 +206,7 @@ func (h *Handler) HandleEnrich(w http.ResponseWriter, r *http.Request) {
 		Limit:        200,
 	})
 	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, err)
-
-		return
+		return api.KnowledgeEnrichResponse{}, http.StatusInternalServerError, err
 	}
 
 	scopeCtx := h.buildScopeContext(scopeKind, projInfo, planID, specID, missionID, scoutID, sourceFilter)
@@ -200,23 +216,19 @@ func (h *Handler) HandleEnrich(w http.ResponseWriter, r *http.Request) {
 
 	knownComps := h.discoverComponents(projSlug)
 
-	res, _, err := h.tagger.EnrichWithScope(r.Context(), candidates, knownComps, req, scopeCtx)
+	res, _, err := h.tagger.EnrichWithScope(ctx, candidates, knownComps, req, scopeCtx)
 	if err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, err)
-
-		return
+		return api.KnowledgeEnrichResponse{}, http.StatusBadRequest, err
 	}
 
-	if err := h.SyncToDuckDB(r.Context()); err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, err)
-
-		return
+	if err := h.SyncToDuckDB(ctx); err != nil {
+		return api.KnowledgeEnrichResponse{}, http.StatusInternalServerError, err
 	}
 
 	pgqOK, _ := h.duck.DuckPGQStatus()
 	res.DuckPGQAvailable = pgqOK
 
-	httpapi.WriteJSON(w, http.StatusOK, res)
+	return res, http.StatusOK, nil
 }
 
 // HandleInstallDuckPGQ serves POST /v1/knowledge/duckpgq/install.

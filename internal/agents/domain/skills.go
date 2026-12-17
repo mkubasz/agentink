@@ -210,10 +210,62 @@ func InjectPreamble(preamble, prompt string) string {
 	return p + "\n\n" + body
 }
 
-// MissionInboxPreamble returns a concise protocol block instructing coding
-// agents launched by AgentInk to route owner questions through `ink ask`
-// rather than terminal-only interactive dialogs (ask_question / AskUserQuestion).
-func MissionInboxPreamble(projectSlug, specID string) string {
+// MissionProtocolContext describes the project, directory, spec, and workflow
+// context injected into the AgentInk mission preamble for coding agents.
+type MissionProtocolContext struct {
+	ProjectName string
+	ProjectSlug string
+	Cwd         string
+	SpecsDir    string
+	SpecID      string
+	Workflow    string
+}
+
+// MissionProtocolPreamble returns a concise protocol block instructing coding
+// agents launched by AgentInk about the target project/working directory,
+// routing owner questions through `ink ask`, and starting the chosen workflow
+// (e.g. `spec-flow` so a spec card appears on the Quest Board).
+func MissionProtocolPreamble(ctx MissionProtocolContext) string {
+	var b strings.Builder
+	b.WriteString("AgentInk mission protocol:\n")
+
+	writeProjectContextLine(&b, ctx)
+	writeInboxProtocolLine(&b, ctx.ProjectSlug, ctx.SpecID)
+	writeWorkflowProtocolLine(&b, ctx)
+
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func writeProjectContextLine(b *strings.Builder, ctx MissionProtocolContext) {
+	slug := strings.TrimSpace(ctx.ProjectSlug)
+	name := strings.TrimSpace(ctx.ProjectName)
+	cwd := strings.TrimSpace(ctx.Cwd)
+
+	if slug == "" && cwd == "" {
+		return
+	}
+
+	b.WriteString("- Target workspace: ")
+
+	switch {
+	case name != "" && slug != "" && !strings.EqualFold(name, slug):
+		fmt.Fprintf(b, "project %s (%s)", name, slug)
+	case slug != "":
+		fmt.Fprintf(b, "project %s", slug)
+	case name != "":
+		fmt.Fprintf(b, "project %s", name)
+	default:
+		b.WriteString("standalone")
+	}
+
+	if cwd != "" {
+		fmt.Fprintf(b, " · working directory `%s`", cwd)
+	}
+
+	b.WriteString(". Work directly in this workspace; do not guess another project.\n")
+}
+
+func writeInboxProtocolLine(b *strings.Builder, projectSlug, specID string) {
 	var flags strings.Builder
 	if slug := strings.TrimSpace(projectSlug); slug != "" {
 		flags.WriteString(" --project ")
@@ -225,19 +277,76 @@ func MissionInboxPreamble(projectSlug, specID string) string {
 		flags.WriteString(spec)
 	}
 
-	return fmt.Sprintf(
-		"AgentInk mission protocol:\n"+
-			"- For any clarifying or decision question for the owner, ALWAYS use `ink ask%s --round-id <id> --wait 5m` "+
+	fmt.Fprintf(
+		b,
+		"- For any clarifying or decision question for the owner, ALWAYS use `ink ask%s --round-id <id> --wait 5m` "+
 			"(one --round-id per batch, recommended option first) so it appears in the AgentInk Inbox. "+
-			"NEVER use built-in interactive TUI prompts (`ask_question`, `AskUserQuestion`).",
+			"NEVER use built-in interactive TUI prompts (`ask_question`, `AskUserQuestion`).\n",
 		flags.String(),
 	)
+}
+
+func writeWorkflowProtocolLine(b *strings.Builder, ctx MissionProtocolContext) {
+	wf := strings.TrimSpace(ctx.Workflow)
+	if wf == "" || strings.EqualFold(wf, "Single Mission") {
+		return
+	}
+
+	switch strings.ToLower(wf) {
+	case "research only":
+		b.WriteString("- Workflow mode: Research Only — investigate and report cited findings without editing production code.\n")
+	case "code review":
+		b.WriteString("- Workflow mode: Code Review — review the relevant diff/files for bugs, risks, and tests without unrequested rewrites.\n")
+	case "bug investigation":
+		b.WriteString("- Workflow mode: Bug Investigation — reproduce the issue, trace the root cause with path:line citations, and propose or implement a verified fix.\n")
+	default:
+		specsDir := strings.TrimSpace(ctx.SpecsDir)
+		if specsDir == "" {
+			specsDir = "docs/specs"
+		}
+
+		specID := strings.TrimSpace(ctx.SpecID)
+		if specID != "" {
+			fmt.Fprintf(
+				b,
+				"- Workflow: `%s` (Spec `%s`). Follow the `spec-flow` workflow skills, update the spec in `%s/`, "+
+					"and record stage transitions with `ink spec move %s <stage>` so the Quest Board stays in sync.\n",
+				wf, specID, specsDir, specID,
+			)
+
+			return
+		}
+
+		fmt.Fprintf(
+			b,
+			"- Workflow: `%s`. Start this structured workflow immediately using the `spec-flow` / `spec-new` skill: "+
+				"create a new spec file under `%s/`, register it with `ink spec new <path>`, "+
+				"and update its stage with `ink spec move <ID> <stage>` so it appears on the AgentInk Quest Board.\n",
+			wf, specsDir,
+		)
+	}
+}
+
+// MissionInboxPreamble returns a concise protocol block instructing coding
+// agents launched by AgentInk to route owner questions through `ink ask`
+// rather than terminal-only interactive dialogs (ask_question / AskUserQuestion).
+func MissionInboxPreamble(projectSlug, specID string) string {
+	return MissionProtocolPreamble(MissionProtocolContext{
+		ProjectSlug: projectSlug,
+		SpecID:      specID,
+	})
 }
 
 // ComposeMissionPreamble combines the AgentInk mission Inbox protocol block
 // with an optional resolved skill/doc preamble.
 func ComposeMissionPreamble(skillPreamble, projectSlug, specID string) string {
 	return InjectPreamble(MissionInboxPreamble(projectSlug, specID), skillPreamble)
+}
+
+// ComposeMissionContextPreamble combines the full AgentInk mission protocol
+// (workspace, Inbox, and workflow instructions) with an optional resolved skill/doc preamble.
+func ComposeMissionContextPreamble(skillPreamble string, ctx MissionProtocolContext) string {
+	return InjectPreamble(MissionProtocolPreamble(ctx), skillPreamble)
 }
 
 func (c *SkillsCatalog) resolveEntry(ruleID string, entry SkillRuleItem, projectPath string) (api.SkillPreviewItem, string) {

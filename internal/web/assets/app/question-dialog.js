@@ -1,5 +1,7 @@
 /* Question Scroll modal dialog & multi-question Round Batch workflow (INK-4). */
 
+import { setChildren } from '/assets/core/dom.js';
+
 export const ROUND_DRAFTS_KEY = 'agentink-round-drafts:v1';
 
 export function loadAllRoundDrafts() {
@@ -377,7 +379,8 @@ export function createQuestionDialogController(ctx) {
       `Wyślij całą rundę (${selectedDrafts.length})`,
     );
 
-    panel.replaceChildren(
+    setChildren(
+      panel,
       el('div', { class: 'pane-kicker' }, 'Podsumowanie rundy — jedna wysyłka'),
       el('p', { class: 'mono-meta' }, 'Wszystkie zaznaczone pytania zostaną potwierdzone atomowo, a sesja agenta dostanie jedno powiadomienie z ID pytań.'),
       el('div', { class: 'round-summary-list' }, ...rows),
@@ -556,7 +559,8 @@ export function createQuestionDialogController(ctx) {
       }
 
       document.getElementById('q-dialog-title').replaceChildren(...renderInlineMarkdown(q.title));
-      document.getElementById('q-dialog-meta').replaceChildren(
+      setChildren(
+        document.getElementById('q-dialog-meta'),
         el('span', { class: 'pill' }, q.kind),
         q.spec_id ? el('span', { class: 'pill pill-agent' }, q.spec_id) : null,
         q.round_id ? el('span', { class: 'pill pill-agent' }, `round:${q.round_id}`) : null,

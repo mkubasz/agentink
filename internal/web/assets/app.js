@@ -970,6 +970,11 @@ function wireSSE() {
     });
   }
   es.addEventListener('MissionStateChanged', refreshMissions);
+  es.addEventListener('KnowledgeUpdated', () => {
+    if (knowledgeController.isVisible()) {
+      void knowledgeController.loadGraph();
+    }
+  });
 }
 
 function currentTheme() {
@@ -1191,6 +1196,8 @@ const {
   renderMissionHistoryInDialog,
   applySelectedMissionProfileDefaults,
   syncMissionWorkflowOptions,
+  syncMissionCwdVisibility,
+  syncMissionWorkflowHint,
   syncMissionProfilesAndBanner,
   syncMissionFormatButtons,
   updateMissionPreview,
@@ -1510,6 +1517,39 @@ function init() {
   document.getElementById('open-workflow-studio-btn')?.addEventListener('click', () => {
     void openWorkflowStudio({ projectSlug: state.project || state.projects?.[0]?.slug || '' });
   });
+  const openNewSpecTask = () => {
+    const proj = state.project
+      ? state.projects.find((p) => p.slug === state.project) || getActiveVillageProject()
+      : getActiveVillageProject();
+    const wf = proj ? workflowForProject(proj.slug) : DEFAULT_WORKFLOW;
+    openMissionDialog(proj, { allowGlobal: !proj, workflow: wf?.id || 'spec-flow' });
+  };
+  document.getElementById('kanban-new-spec-btn')?.addEventListener('click', openNewSpecTask);
+  document.getElementById('kanban-empty-new-spec-btn')?.addEventListener('click', openNewSpecTask);
+
+  const guideDialog = document.getElementById('guide-dialog');
+  document.getElementById('guide-btn')?.addEventListener('click', () => {
+    if (guideDialog && !guideDialog.open) guideDialog.showModal();
+  });
+  document.getElementById('guide-add-city-btn')?.addEventListener('click', () => {
+    guideDialog?.close();
+    openAddCityDialog();
+  });
+  document.getElementById('guide-new-spec-btn')?.addEventListener('click', () => {
+    guideDialog?.close();
+    openNewSpecTask();
+  });
+  document.getElementById('guide-new-mission-btn')?.addEventListener('click', () => {
+    guideDialog?.close();
+    const proj = state.project
+      ? state.projects.find((p) => p.slug === state.project) || getActiveVillageProject()
+      : getActiveVillageProject();
+    openMissionDialog(proj, { allowGlobal: !proj });
+  });
+  document.getElementById('guide-new-scout-btn')?.addEventListener('click', () => {
+    guideDialog?.close();
+    scoutController.openNewDialog();
+  });
   document.getElementById('m-edit-workflow-btn')?.addEventListener('click', () => {
     const proj = selectedMissionProject();
     void openWorkflowStudio({
@@ -1530,21 +1570,36 @@ function init() {
   if (projField) {
     projField.addEventListener('change', () => {
       const proj = selectedMissionProject();
+      const overrideCheck = document.getElementById('m-cwd-override');
+      if (overrideCheck) overrideCheck.checked = false;
       const cwdEl = document.getElementById('m-cwd');
-      if (cwdEl) {
-        cwdEl.placeholder = proj?.path ? `${proj.path} (project default)` : '/path/to/dir or leave blank for <data>/missions';
-      }
+      if (cwdEl) cwdEl.value = '';
+      syncMissionCwdVisibility();
       renderMissionDialogMeta(proj, cwdEl?.value.trim() || '');
       syncMissionWorkflowOptions(proj);
+      syncMissionWorkflowHint();
       renderMissionHistoryInDialog();
       updateMissionPreview(true);
     });
   }
 
+  document.getElementById('m-cwd-override')?.addEventListener('change', () => {
+    syncMissionCwdVisibility();
+    const proj = selectedMissionProject();
+    const cwdEl = document.getElementById('m-cwd');
+    renderMissionDialogMeta(proj, cwdEl?.value.trim() || '');
+    updateMissionPreview(true);
+  });
+
+  document.getElementById('m-workflow')?.addEventListener('change', () => {
+    syncMissionWorkflowHint();
+  });
+
   const profileField = document.getElementById('m-profile');
   if (profileField) {
     profileField.addEventListener('change', () => {
       applySelectedMissionProfileDefaults(true);
+      syncMissionWorkflowHint();
       updateMissionPreview(true);
     });
   }

@@ -383,3 +383,64 @@ func doJSONRequest(t *testing.T, h http.Handler, method, target, body string, wa
 		}
 	}
 }
+
+func TestApp_KnowledgeAutoEnrichOptInOnMissionFinished(t *testing.T) {
+	t.Parallel()
+
+	repoDir := seedScopedKnowledgeRepo(t)
+
+	a, err := app.New(config.Config{
+		DataDir:      t.TempDir(),
+		RenderOff:    true,
+		WebDAVListen: config.WebDAVOff,
+		HTTPListen:   config.HTTPOff,
+	}, "test", nil)
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	defer func() { _ = a.Close() }()
+
+	h := a.Handler()
+
+	// Default must be OFF.
+	var cfg api.StewardConfigPublic
+	doJSONRequest(t, h, http.MethodGet, "/v1/steward/config", "", http.StatusOK, &cfg)
+
+	if cfg.KnowledgeAutoEnrich {
+		t.Fatalf("KnowledgeAutoEnrich defaulted to true, want false")
+	}
+
+	missionID, _ := seedScopedEntities(t, a, h, repoDir)
+
+	// Enable auto-enrich via PUT /v1/steward/config.
+	doJSONRequest(t, h, http.MethodPut, "/v1/steward/config", `{"knowledge_auto_enrich":true}`, http.StatusOK, &cfg)
+
+	if !cfg.KnowledgeAutoEnrich {
+		t.Fatalf("KnowledgeAutoEnrich = false after PUT true")
+	}
+
+	// Publish MissionFinished -> background worker enriches mission scope automatically.
+	now := time.Now().UTC()
+
+	finData, _ := json.Marshal(agentsdomain.MissionFinishedData{MissionID: missionID, ExitCode: 0})
+	if err := a.Bus().Publish(t.Context(), eventlog.Envelope{
+		ID: eventlog.NewID(now), Type: agentsdomain.EventMissionFinished, At: now,
+		Project: "agentink", Subject: "mission/" + missionID, Rev: 1, Data: finData,
+	}); err != nil {
+		t.Fatalf("publish MissionFinished: %v", err)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		var mGraph api.KnowledgeGraphResponse
+		doJSONRequest(t, h, http.MethodGet, "/v1/knowledge/graph?project=agentink&scope_kind=mission&mission_id="+missionID, "", http.StatusOK, &mGraph)
+
+		if mGraph.Summary.EnrichedDecisions >= 1 {
+			return
+		}
+
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	t.Fatalf("timed out waiting for background auto-enrich on MissionFinished")
+}
