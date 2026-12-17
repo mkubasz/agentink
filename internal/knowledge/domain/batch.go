@@ -69,24 +69,34 @@ func (b *BatchTagger) EnrichWithSpec(
 	req api.KnowledgeEnrichRequest,
 	specCtx *SpecContext,
 ) (api.KnowledgeEnrichResponse, []api.DecisionEnrichment, error) {
+	return b.EnrichWithScope(ctx, candidates, knownComponents, req, NewSpecScopeContext(specCtx))
+}
+
+// EnrichWithScope classifies and clusters candidates for any Knowledge Base
+// scope (project, plan, spec, mission, scout), saves them to the durable JSONL
+// store, and returns the updated enrichment records.
+func (b *BatchTagger) EnrichWithScope(
+	ctx context.Context,
+	candidates []duckindex.EnrichmentCandidate,
+	knownComponents []string,
+	req api.KnowledgeEnrichRequest,
+	scopeCtx *ScopeContext,
+) (api.KnowledgeEnrichResponse, []api.DecisionEnrichment, error) {
 	mode := normalizeEnrichMode(req.Mode)
-	batchSize := resolveBatchSize(req.BatchSize, specCtx != nil)
+	focusedScope := scopeCtx != nil && scopeCtx.Kind != "" && scopeCtx.Kind != ScopeProject
+	batchSize := resolveBatchSize(req.BatchSize, focusedScope)
 	limit := resolveEnrichLimit(req.Limit)
 
-	toProcess, skipped := b.selectCandidatesToProcess(candidates, req.Force, specCtx != nil, limit)
+	toProcess, skipped := b.selectCandidatesToProcess(candidates, req.Force, focusedScope, limit)
 	if len(toProcess) == 0 {
-		return api.KnowledgeEnrichResponse{
-			Mode:    mode,
-			SpecID:  strings.TrimSpace(req.SpecID),
-			Skipped: skipped,
-		}, nil, nil
+		return buildEmptyEnrichResponse(req, mode, skipped), nil, nil
 	}
 
 	if mode == "llm" && b.completer == nil {
 		return api.KnowledgeEnrichResponse{}, nil, errors.New("knowledge: no AI provider configured for LLM batch tagging")
 	}
 
-	produced, meta, err := b.classifyBatch(ctx, mode, toProcess, candidates, knownComponents, req, specCtx, batchSize)
+	produced, meta, err := b.classifyBatch(ctx, mode, toProcess, candidates, knownComponents, req, scopeCtx, batchSize)
 	if err != nil {
 		return api.KnowledgeEnrichResponse{}, nil, err
 	}
@@ -95,7 +105,7 @@ func (b *BatchTagger) EnrichWithSpec(
 		return api.KnowledgeEnrichResponse{}, nil, err
 	}
 
-	return buildEnrichResponse(req.SpecID, skipped, meta, produced), produced, nil
+	return buildEnrichResponse(req, skipped, meta, produced), produced, nil
 }
 
 type enrichRunMeta struct {
@@ -113,13 +123,13 @@ func (b *BatchTagger) classifyBatch(
 	allCandidates []duckindex.EnrichmentCandidate,
 	knownComponents []string,
 	req api.KnowledgeEnrichRequest,
-	specCtx *SpecContext,
+	scopeCtx *ScopeContext,
 	batchSize int,
 ) ([]api.DecisionEnrichment, enrichRunMeta, error) {
 	meta := enrichRunMeta{mode: "heuristic"}
 
 	if (mode == "llm" || mode == "auto") && b.completer != nil {
-		llmItems, prov, mod, err := b.enrichWithLLM(ctx, toProcess, allCandidates, knownComponents, req, specCtx, batchSize)
+		llmItems, prov, mod, err := b.enrichWithLLM(ctx, toProcess, allCandidates, knownComponents, req, scopeCtx, batchSize)
 		if err == nil && len(llmItems) > 0 {
 			meta.mode = "llm"
 			meta.providerID = prov
@@ -140,7 +150,7 @@ func (b *BatchTagger) classifyBatch(
 		}
 	}
 
-	return b.enrichHeuristic(toProcess, allCandidates, knownComponents, specCtx), meta, nil
+	return b.enrichHeuristic(toProcess, allCandidates, knownComponents, scopeCtx), meta, nil
 }
 
 func (b *BatchTagger) selectCandidatesToProcess(
@@ -177,7 +187,23 @@ func (b *BatchTagger) isCandidateUpToDate(questionID, hash string, requireCluste
 	return !requireCluster || existing.ClusterID != ""
 }
 
-func buildEnrichResponse(specID string, skipped int, meta enrichRunMeta, produced []api.DecisionEnrichment) api.KnowledgeEnrichResponse {
+func buildEmptyEnrichResponse(req api.KnowledgeEnrichRequest, mode string, skipped int) api.KnowledgeEnrichResponse {
+	kind := NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
+
+	return api.KnowledgeEnrichResponse{
+		Mode:         mode,
+		ScopeKind:    kind,
+		ScopeID:      resolveRequestScopeID(kind, req.Project, req.PlanID, req.SpecID, req.MissionID, req.ScoutID),
+		PlanID:       strings.TrimSpace(req.PlanID),
+		SpecID:       strings.TrimSpace(req.SpecID),
+		MissionID:    strings.TrimSpace(req.MissionID),
+		ScoutID:      strings.TrimSpace(req.ScoutID),
+		SourceFilter: NormalizeSourceFilter(req.SourceFilter),
+		Skipped:      skipped,
+	}
+}
+
+func buildEnrichResponse(req api.KnowledgeEnrichRequest, skipped int, meta enrichRunMeta, produced []api.DecisionEnrichment) api.KnowledgeEnrichResponse {
 	edgesAdded := 0
 	clusterSet := make(map[string]struct{})
 	ids := make([]string, 0, len(produced))
@@ -191,9 +217,17 @@ func buildEnrichResponse(specID string, skipped int, meta enrichRunMeta, produce
 		ids = append(ids, it.QuestionID)
 	}
 
+	kind := NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
+
 	return api.KnowledgeEnrichResponse{
 		Mode:            meta.mode,
-		SpecID:          strings.TrimSpace(specID),
+		ScopeKind:       kind,
+		ScopeID:         resolveRequestScopeID(kind, req.Project, req.PlanID, req.SpecID, req.MissionID, req.ScoutID),
+		PlanID:          strings.TrimSpace(req.PlanID),
+		SpecID:          strings.TrimSpace(req.SpecID),
+		MissionID:       strings.TrimSpace(req.MissionID),
+		ScoutID:         strings.TrimSpace(req.ScoutID),
+		SourceFilter:    NormalizeSourceFilter(req.SourceFilter),
 		ProviderID:      meta.providerID,
 		Model:           meta.model,
 		Processed:       len(produced),
@@ -203,6 +237,21 @@ func buildEnrichResponse(specID string, skipped int, meta enrichRunMeta, produce
 		FallbackUsed:    meta.fallbackUsed,
 		FallbackReason:  meta.fallbackReason,
 		EnrichedIDs:     ids,
+	}
+}
+
+func resolveRequestScopeID(kind, project, planID, specID, missionID, scoutID string) string {
+	switch kind {
+	case ScopePlan:
+		return strings.TrimSpace(planID)
+	case ScopeSpec:
+		return strings.TrimSpace(specID)
+	case ScopeMission:
+		return strings.TrimSpace(missionID)
+	case ScopeScout:
+		return strings.TrimSpace(scoutID)
+	default:
+		return strings.TrimSpace(project)
 	}
 }
 

@@ -70,8 +70,11 @@ type DecisionEdgeInput struct {
 type DecisionEnrichment struct {
 	QuestionID      string              `json:"question_id"`
 	Project         string              `json:"project"`
+	PlanID          string              `json:"plan_id,omitempty"`
 	SpecID          string              `json:"spec_id,omitempty"`
-	SourceKind      string              `json:"source_kind,omitempty"` // "question" | "spec_doc"
+	MissionID       string              `json:"mission_id,omitempty"`
+	ScoutID         string              `json:"scout_id,omitempty"`
+	SourceKind      string              `json:"source_kind,omitempty"` // "question" | "spec_doc" | "mission_log" | "scout_doc"
 	SourceTitle     string              `json:"source_title,omitempty"`
 	AnswerChoice    string              `json:"answer_choice,omitempty"`
 	AnswerLabel     string              `json:"answer_label,omitempty"`
@@ -95,11 +98,13 @@ type DecisionEnrichment struct {
 	EnrichedAt      time.Time           `json:"enriched_at"`
 }
 
-// KnowledgeCluster groups semantically related decisions inside a spec or project.
+// KnowledgeCluster groups semantically related decisions inside a scope.
 type KnowledgeCluster struct {
 	ID          string   `json:"id"`
 	Label       string   `json:"label"`
 	Summary     string   `json:"summary,omitempty"`
+	ScopeKind   string   `json:"scope_kind,omitempty"`
+	ScopeID     string   `json:"scope_id,omitempty"`
 	SpecID      string   `json:"spec_id,omitempty"`
 	DecisionIDs []string `json:"decision_ids"`
 	Count       int      `json:"count"`
@@ -126,10 +131,12 @@ type KnowledgeNode struct {
 	DecisionKind    string   `json:"decision_kind,omitempty"`
 	ClusterID       string   `json:"cluster_id,omitempty"`
 	ClusterLabel    string   `json:"cluster_label,omitempty"`
-	SourceKind      string   `json:"source_kind,omitempty"` // "question" | "spec_doc"
+	SourceKind      string   `json:"source_kind,omitempty"` // "question" | "spec_doc" | "mission_log" | "scout_doc"
 	Status          string   `json:"status,omitempty"`
+	PlanID          string   `json:"plan_id,omitempty"`
 	SpecID          string   `json:"spec_id,omitempty"`
 	MissionID       string   `json:"mission_id,omitempty"`
+	ScoutID         string   `json:"scout_id,omitempty"`
 	AnswerChoice    string   `json:"answer_choice,omitempty"`
 	AnswerLabel     string   `json:"answer_label,omitempty"`
 	AnswerWords     string   `json:"answer_words,omitempty"`
@@ -157,8 +164,15 @@ type KnowledgeGraphSummary struct {
 	Engine            string `json:"engine"` // "duckpgq" | "duckdb-sql-cte"
 	DuckPGQAvailable  bool   `json:"duckpgq_available"`
 	DuckPGQError      string `json:"duckpgq_error,omitempty"`
+	ScopeKind         string `json:"scope_kind,omitempty"` // "project" | "plan" | "spec" | "mission" | "scout"
+	ScopeID           string `json:"scope_id,omitempty"`
+	ScopeLabel        string `json:"scope_label,omitempty"`
+	SourceFilter      string `json:"source_filter,omitempty"` // "" / "all" | "missions" | "questions" | "spec_docs" | "scout"
+	PlanID            string `json:"plan_id,omitempty"`
 	SpecID            string `json:"spec_id,omitempty"`
 	SpecTitle         string `json:"spec_title,omitempty"`
+	MissionID         string `json:"mission_id,omitempty"`
+	ScoutID           string `json:"scout_id,omitempty"`
 	TotalDecisions    int    `json:"total_decisions"`
 	EnrichedDecisions int    `json:"enriched_decisions"`
 	PendingDecisions  int    `json:"pending_decisions"`
@@ -185,20 +199,31 @@ type KnowledgeGraphResponse struct {
 
 // KnowledgeEnrichRequest is POST /v1/knowledge/enrich.
 type KnowledgeEnrichRequest struct {
-	Project    string `json:"project,omitempty"`
-	SpecID     string `json:"spec_id,omitempty"`
-	ProviderID string `json:"provider_id,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Mode       string `json:"mode,omitempty"` // "auto" (default) | "llm" | "heuristic"
-	Force      bool   `json:"force,omitempty"`
-	Limit      int    `json:"limit,omitempty"`
-	BatchSize  int    `json:"batch_size,omitempty"`
+	Project      string `json:"project,omitempty"`
+	ScopeKind    string `json:"scope_kind,omitempty"` // "project" | "plan" | "spec" | "mission" | "scout"
+	PlanID       string `json:"plan_id,omitempty"`
+	SpecID       string `json:"spec_id,omitempty"`
+	MissionID    string `json:"mission_id,omitempty"`
+	ScoutID      string `json:"scout_id,omitempty"`
+	SourceFilter string `json:"source_filter,omitempty"` // "" / "all" | "missions" | "questions" | "spec_docs" | "scout"
+	ProviderID   string `json:"provider_id,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Mode         string `json:"mode,omitempty"` // "auto" (default) | "llm" | "heuristic"
+	Force        bool   `json:"force,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
+	BatchSize    int    `json:"batch_size,omitempty"`
 }
 
 // KnowledgeEnrichResponse is returned by POST /v1/knowledge/enrich.
 type KnowledgeEnrichResponse struct {
 	Mode             string   `json:"mode"`
+	ScopeKind        string   `json:"scope_kind,omitempty"`
+	ScopeID          string   `json:"scope_id,omitempty"`
+	PlanID           string   `json:"plan_id,omitempty"`
 	SpecID           string   `json:"spec_id,omitempty"`
+	MissionID        string   `json:"mission_id,omitempty"`
+	ScoutID          string   `json:"scout_id,omitempty"`
+	SourceFilter     string   `json:"source_filter,omitempty"`
 	ProviderID       string   `json:"provider_id,omitempty"`
 	Model            string   `json:"model,omitempty"`
 	Processed        int      `json:"processed"`
@@ -221,17 +246,21 @@ type DuckPGQStatusResponse struct {
 
 // BusinessReportRequest is POST /v1/knowledge/report.
 type BusinessReportRequest struct {
-	Project    string `json:"project,omitempty"`
-	MissionID  string `json:"mission_id,omitempty"`
-	SpecID     string `json:"spec_id,omitempty"`
-	FromRef    string `json:"from_ref,omitempty"` // e.g. "HEAD~5", commit SHA, or tag
-	ToRef      string `json:"to_ref,omitempty"`   // default "HEAD"
-	Since      string `json:"since,omitempty"`    // optional ISO date (YYYY-MM-DD)
-	UseLLM     bool   `json:"use_llm,omitempty"`
-	ProviderID string `json:"provider_id,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Language   string `json:"language,omitempty"` // "pl" (default) | "en"
-	SaveToDocs bool   `json:"save_to_docs,omitempty"`
+	Project      string `json:"project,omitempty"`
+	ScopeKind    string `json:"scope_kind,omitempty"` // "project" | "plan" | "spec" | "mission" | "scout"
+	PlanID       string `json:"plan_id,omitempty"`
+	MissionID    string `json:"mission_id,omitempty"`
+	SpecID       string `json:"spec_id,omitempty"`
+	ScoutID      string `json:"scout_id,omitempty"`
+	SourceFilter string `json:"source_filter,omitempty"` // "" / "all" | "missions" | "questions" | "spec_docs" | "scout"
+	FromRef      string `json:"from_ref,omitempty"`      // e.g. "HEAD~5", commit SHA, or tag
+	ToRef        string `json:"to_ref,omitempty"`        // default "HEAD"
+	Since        string `json:"since,omitempty"`         // optional ISO date (YYYY-MM-DD)
+	UseLLM       bool   `json:"use_llm,omitempty"`
+	ProviderID   string `json:"provider_id,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Language     string `json:"language,omitempty"` // "pl" (default) | "en"
+	SaveToDocs   bool   `json:"save_to_docs,omitempty"`
 }
 
 // ReportCommit is one git commit included in the Business Report.
@@ -284,8 +313,10 @@ type ReportDecisionItem struct {
 	ChoiceLabel     string   `json:"choice_label,omitempty"`
 	OwnerNote       string   `json:"owner_note,omitempty"`
 	BusinessSummary string   `json:"business_summary,omitempty"`
+	PlanID          string   `json:"plan_id,omitempty"`
 	SpecID          string   `json:"spec_id,omitempty"`
 	MissionID       string   `json:"mission_id,omitempty"`
+	ScoutID         string   `json:"scout_id,omitempty"`
 	AnsweredAt      string   `json:"answered_at,omitempty"`
 	Relations       []string `json:"relations,omitempty"`
 }
@@ -302,7 +333,13 @@ type BusinessReport struct {
 	ReportID         string                  `json:"report_id,omitempty"`
 	Title            string                  `json:"title"`
 	Project          string                  `json:"project"`
+	ScopeKind        string                  `json:"scope_kind,omitempty"`
+	ScopeID          string                  `json:"scope_id,omitempty"`
+	PlanID           string                  `json:"plan_id,omitempty"`
 	SpecID           string                  `json:"spec_id,omitempty"`
+	MissionID        string                  `json:"mission_id,omitempty"`
+	ScoutID          string                  `json:"scout_id,omitempty"`
+	SourceFilter     string                  `json:"source_filter,omitempty"`
 	ScopeLabel       string                  `json:"scope_label"`
 	GeneratedAt      time.Time               `json:"generated_at"`
 	Language         string                  `json:"language"`

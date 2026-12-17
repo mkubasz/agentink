@@ -67,6 +67,7 @@ export function createMissionsController(deps) {
     isWaitingMission,
     focusMission,
     stopMission,
+    reopenMission,
     sendMissionInput,
     focusExpedition,
     stopExpedition,
@@ -78,6 +79,7 @@ export function createMissionsController(deps) {
     openNewScoutDialog,
     openTimelineModal,
     openBusinessReport,
+    openKnowledgeGraph,
     onOpenFile,
     onOpenCode,
   } = deps;
@@ -156,9 +158,11 @@ export function createMissionsController(deps) {
       is_active: active,
       is_waiting: waiting || needsPerm,
       needs_permission: needsPerm,
-      can_focus: m.status === 'running' && Boolean(getHubStatus()?.agent_launch_enabled),
-      can_send: m.status === 'running' && Boolean(getHubStatus()?.agent_launch_enabled),
+      agent_session_id: m.agent_session_id || '',
+      can_focus: m.status === 'running' && Boolean(getHubStatus()?.agent_launch_enabled) && m.runtime_kind !== 'external',
+      can_send: m.status === 'running' && Boolean(getHubStatus()?.agent_launch_enabled) && m.runtime_kind !== 'external',
       can_stop: active && Boolean(getHubStatus()?.agent_launch_enabled),
+      can_reopen: !active && Boolean(getHubStatus()?.agent_launch_enabled),
       has_timeline: true,
       raw: m,
     };
@@ -383,6 +387,19 @@ export function createMissionsController(deps) {
         ),
       );
     }
+    if (run.can_reopen && run.kind === 'mission' && typeof reopenMission === 'function') {
+      actions.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-primary btn-xs',
+            onClick: () => void reopenMission(run.id),
+          },
+          run.agent_session_id ? 'Resume session' : 'Reopen',
+        ),
+      );
+    }
     if (run.kind === 'scout') {
       actions.push(
         el(
@@ -409,14 +426,35 @@ export function createMissionsController(deps) {
         ),
       );
     }
-    if (typeof openBusinessReport === 'function' && run.kind === 'mission') {
+    if (typeof openKnowledgeGraph === 'function') {
+      const scope =
+        run.kind === 'scout'
+          ? { project: run.project, scopeKind: 'scout', scoutId: run.id }
+          : { project: run.project, scopeKind: 'mission', missionId: run.id };
       actions.push(
         el(
           'button',
           {
             type: 'button',
             class: 'btn btn-quiet btn-xs',
-            onClick: () => openBusinessReport({ project: run.project, missionId: run.id, specId: run.spec_id }),
+            onClick: () => openKnowledgeGraph(scope),
+          },
+          run.kind === 'scout' ? 'Scout Graph' : 'Mission Graph',
+        ),
+      );
+    }
+    if (typeof openBusinessReport === 'function') {
+      const scope =
+        run.kind === 'scout'
+          ? { project: run.project, scopeKind: 'scout', scoutId: run.id }
+          : { project: run.project, scopeKind: 'mission', missionId: run.id };
+      actions.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet btn-xs',
+            onClick: () => openBusinessReport(scope),
           },
           'Business Report',
         ),
@@ -432,6 +470,7 @@ export function createMissionsController(deps) {
             onClick: () =>
               openTimelineModal(run.id, `${run.kind === 'scout' ? 'Scout' : 'Mission'} — ${run.title}`, run.prompt.slice(0, 160), {
                 canSend: run.can_send,
+                live: run.is_active,
                 kind: run.kind,
                 profile: run.profile,
                 project: run.project,
@@ -530,7 +569,7 @@ export function createMissionsController(deps) {
     }
 
     if (delBtn) delBtn.hidden = false;
-    tl.attach(run.id);
+    tl.attach(run.id, { live: run.is_active });
     tl.setFilter(ui.logQuery, ui.logKind);
   }
 

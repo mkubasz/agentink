@@ -164,7 +164,10 @@ var indexTables = []tableSpec{
 		ddl: `CREATE TABLE IF NOT EXISTS decision_enrichments (
 	question_id TEXT PRIMARY KEY,
 	project TEXT NOT NULL,
+	plan_id TEXT NOT NULL DEFAULT '',
 	spec_id TEXT NOT NULL DEFAULT '',
+	mission_id TEXT NOT NULL DEFAULT '',
+	scout_id TEXT NOT NULL DEFAULT '',
 	source_kind TEXT NOT NULL DEFAULT 'question',
 	source_title TEXT NOT NULL DEFAULT '',
 	answer_choice TEXT NOT NULL DEFAULT '',
@@ -192,8 +195,10 @@ var indexTables = []tableSpec{
 		ddl: `CREATE TABLE IF NOT EXISTS graph_decisions (
 	question_id TEXT PRIMARY KEY,
 	project TEXT NOT NULL,
+	plan_id TEXT NOT NULL DEFAULT '',
 	spec_id TEXT NOT NULL DEFAULT '',
 	mission_id TEXT NOT NULL DEFAULT '',
+	scout_id TEXT NOT NULL DEFAULT '',
 	source_kind TEXT NOT NULL DEFAULT 'question',
 	title TEXT NOT NULL DEFAULT '',
 	status TEXT NOT NULL DEFAULT '',

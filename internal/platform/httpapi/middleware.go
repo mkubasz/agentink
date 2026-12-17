@@ -14,12 +14,14 @@ type responseCapture struct {
 	status      int
 	written     int64
 	wroteHeader bool
+	firstByteAt time.Time
 }
 
 func (rc *responseCapture) WriteHeader(code int) {
 	if !rc.wroteHeader {
 		rc.status = code
 		rc.wroteHeader = true
+		rc.firstByteAt = time.Now()
 	}
 
 	rc.ResponseWriter.WriteHeader(code)
@@ -29,12 +31,20 @@ func (rc *responseCapture) Write(p []byte) (int, error) {
 	if !rc.wroteHeader {
 		rc.status = http.StatusOK
 		rc.wroteHeader = true
+		rc.firstByteAt = time.Now()
 	}
 
 	n, err := rc.ResponseWriter.Write(p)
 	rc.written += int64(n)
 
 	return n, err
+}
+
+func (rc *responseCapture) isSSE() bool {
+	ct := rc.Header().Get("Content-Type")
+	mediaType, _, _ := strings.Cut(ct, ";")
+
+	return strings.EqualFold(strings.TrimSpace(mediaType), "text/event-stream")
 }
 
 // Flush preserves http.Flusher for streaming handlers such as SSEBroker.
@@ -96,6 +106,24 @@ func LogAccess(logger *slog.Logger, next http.Handler) http.Handler {
 			slog.String("method", r.Method),
 			slog.String("path", path),
 		)
+
+		if capW.isSSE() {
+			ttfb := time.Since(start)
+			if !capW.firstByteAt.IsZero() {
+				ttfb = capW.firstByteAt.Sub(start)
+			}
+
+			respGroup := slog.Group("response",
+				slog.Int("status", capW.status),
+				slog.Int64("size", capW.written),
+				slog.Int64("ttfb_ms", ttfb.Milliseconds()),
+				slog.Int64("stream_duration_ms", time.Since(start).Milliseconds()),
+			)
+			logger.Debug("access_stream", reqGroup, respGroup)
+
+			return
+		}
+
 		respGroup := slog.Group("response",
 			slog.Int("status", capW.status),
 			slog.Int64("size", capW.written),

@@ -23,6 +23,7 @@ export const DEFAULT_HUB_EVENTS = [
   'MissionFinished',
   'MissionFailed',
   'MissionStopped',
+  'MissionReopened',
   'MissionStateChanged',
   'ScoutExpeditionCreated',
   'ScoutExpeditionLaunched',

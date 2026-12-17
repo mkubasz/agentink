@@ -82,7 +82,7 @@ func TestClaudeHookSettingsNameEveryEventWithTheSafeCommand(t *testing.T) {
 
 	for ev, groups := range doc.Hooks {
 		h := groups[0].Hooks[0]
-		if h.Command != `"$AGENTINK_BIN" hook claude 2>/dev/null || echo '{}'` || !h.Async {
+		if h.Command != HookCommand(AgentClaude) || !h.Async {
 			t.Fatalf("%s: %+v", ev, h)
 		}
 	}

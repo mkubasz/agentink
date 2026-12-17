@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -233,4 +234,79 @@ func TestWatchMissions_ThreeConsecutiveMissesMarksFailed(t *testing.T) {
 
 	got, _ := m.Get("M3")
 	t.Fatalf("M3 did not fail after 3 consecutive misses: %+v", got)
+}
+
+type parallelInspectRuntime struct {
+	stubRuntime
+	delay    time.Duration
+	inFlight atomic.Int32
+	peak     atomic.Int32
+}
+
+func (p *parallelInspectRuntime) Inspect(context.Context, domain.LaunchHandle) (domain.InspectResult, error) {
+	cur := p.inFlight.Add(1)
+	for {
+		peak := p.peak.Load()
+		if cur <= peak || p.peak.CompareAndSwap(peak, cur) {
+			break
+		}
+	}
+
+	defer p.inFlight.Add(-1)
+
+	if p.delay > 0 {
+		time.Sleep(p.delay)
+	}
+
+	p.calls.Add(1)
+
+	zero := 0
+
+	return domain.InspectResult{State: domain.InspectExited, ExitCode: &zero}, nil
+}
+
+func TestWatchMissions_BoundedWorkerPoolHandlesManyMissionsConcurrently(t *testing.T) {
+	t.Parallel()
+
+	const (
+		missionCount = 48
+		poolSize     = 8
+	)
+
+	rt := &parallelInspectRuntime{delay: 5 * time.Millisecond}
+	b, m := setupWatch(t)
+
+	for i := range missionCount {
+		id := fmt.Sprintf("MP-%03d", i)
+		publishMissionEvent(t, b, id, domain.EventMissionQueued, domain.MissionQueuedData{
+			MissionID: id, Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex,
+		})
+		publishMissionEvent(t, b, id, domain.EventMissionRunning, domain.MissionRunningData{
+			MissionID: id, RuntimeKind: domain.RuntimeKindRex,
+			Handle: map[string]string{"rex_session": "s1", "rex_block": "b-" + id},
+		})
+	}
+
+	w := watchmissions.New(watchmissions.Options{
+		Bus:          b,
+		Missions:     m,
+		Runtime:      rt,
+		PollInterval: time.Hour,
+		Concurrency:  poolSize,
+	})
+	defer w.Close()
+
+	w.ReconcileOnce(context.Background())
+
+	if got := m.RunningCount(); got != 0 {
+		t.Fatalf("RunningCount after reconcile = %d, want 0", got)
+	}
+
+	if calls := rt.calls.Load(); calls != missionCount {
+		t.Fatalf("Inspect calls = %d, want %d", calls, missionCount)
+	}
+
+	if peak := rt.peak.Load(); peak < 2 || peak > poolSize {
+		t.Fatalf("peak inspect concurrency = %d, want in [2, %d]", peak, poolSize)
+	}
 }

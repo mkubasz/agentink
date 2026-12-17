@@ -52,6 +52,7 @@ Commands:
   mission launch [--project P] [--profile agy] [--spec-id ID] [--idempotency-key K] "<prompt>"
   mission show <mission-id> [--after N]   the mission's activity timeline (also a Scout expedition id)
   mission resume <mission-id>             where a session left off + answered vs pending questions
+  mission reopen <mission-id> [--prompt P]  reopen/resume a closed mission in Rex
   mission focus <mission-id>              focus mission pane in Rex
   mission stop <mission-id>               stop mission pane cleanly in Rex
   graph [status|enrich|install]           inspect, batch-tag, or enable DuckPGQ Decision Knowledge Graph
@@ -80,6 +81,7 @@ Commands:
   device revoke <name>
   device list
   hook <claude|agy>                       agent hook adapter: payload on stdin, always prints {} and exits 0
+  hook install [--claude] [--agy] [--project P|--dir D] [--dry-run]  install/update auto-register hooks for Claude & agy
   mcp [config]                            run AgentInk MCP stdio server (or print Claude/Antigravity MCP config)
   version
 
@@ -111,7 +113,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 		return exitUsage
 	}
 
-	if rest[0] == "hook" {
+	if rest[0] == "hook" && (len(rest) < 2 || rest[1] != "install") {
 		return runHook(rest[1:], g.socket, stdin, stdout, getenv)
 	}
 
@@ -157,6 +159,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		keyProject: c.project,
 		"village":  c.village,
 		"device":   c.device,
+		"hook":     c.hookCmd,
 		"mcp":      c.mcp,
 	}
 

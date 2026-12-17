@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	defaultPollInterval  = 3 * time.Second
-	defaultMissThreshold = 3
-	emitTimeout          = 5 * time.Second
+	defaultPollInterval     = 3 * time.Second
+	defaultMissThreshold    = 3
+	defaultWatchConcurrency = 12
+	emitTimeout             = 5 * time.Second
 )
 
 // Publisher emits mission lifecycle events to the event bus.
@@ -35,6 +36,7 @@ type Options struct {
 	Runtime       domain.Runtime
 	PollInterval  time.Duration
 	MissThreshold int
+	Concurrency   int
 	Logger        *slog.Logger
 	Now           func() time.Time
 }
@@ -46,6 +48,7 @@ type Worker struct {
 	runtime       domain.Runtime
 	pollInterval  time.Duration
 	missThreshold int
+	concurrency   int
 	logger        *slog.Logger
 	now           func() time.Time
 
@@ -71,6 +74,11 @@ func New(opts Options) *Worker {
 		threshold = defaultMissThreshold
 	}
 
+	concurrency := opts.Concurrency
+	if concurrency <= 0 {
+		concurrency = defaultWatchConcurrency
+	}
+
 	logger := opts.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -89,6 +97,7 @@ func New(opts Options) *Worker {
 		runtime:       opts.Runtime,
 		pollInterval:  interval,
 		missThreshold: threshold,
+		concurrency:   concurrency,
 		logger:        logger,
 		now:           now,
 		misses:        map[string]int{},
@@ -103,9 +112,10 @@ func New(opts Options) *Worker {
 	return w
 }
 
-// Handle reacts to live MissionRunning events (via bus.React) to wake the poller.
+// Handle reacts to live MissionRunning and MissionReopened events (via bus.React)
+// to wake the poller.
 func (w *Worker) Handle(_ context.Context, e eventlog.Envelope) error {
-	if e.Type != domain.EventMissionRunning {
+	if e.Type != domain.EventMissionRunning && e.Type != domain.EventMissionReopened {
 		return nil
 	}
 
@@ -116,7 +126,7 @@ func (w *Worker) Handle(_ context.Context, e eventlog.Envelope) error {
 
 // ReconcileOnce inspects any active missions left over after startup replay:
 // missions stuck in queued/launching fail cleanly, running missions are inspected
-// once (and failed if missing or exited), and still-running ones wake the poller.
+// concurrently via a bounded worker pool, and still-running ones wake the poller.
 func (w *Worker) ReconcileOnce(ctx context.Context) {
 	if w.missions == nil {
 		return
@@ -127,9 +137,17 @@ func (w *Worker) ReconcileOnce(ctx context.Context) {
 		return
 	}
 
-	stillActive := false
+	toInspect := make([]api.MissionView, 0, len(active))
 
 	for _, m := range active {
+		if m.Status == domain.MissionStatusRunning && len(m.Handle) == 0 && m.RuntimeKind == domain.RuntimeKindExternal {
+			if m.ActivityState == domain.ActivityEnded {
+				w.emitFinished(ctx, m, 0)
+			}
+
+			continue
+		}
+
 		if m.Status == domain.MissionStatusQueued || m.Status == domain.MissionStatusLaunching || len(m.Handle) == 0 {
 			w.emitFailed(ctx, m, nil, "interrupted during hub restart")
 
@@ -142,17 +160,32 @@ func (w *Worker) ReconcileOnce(ctx context.Context) {
 			continue
 		}
 
+		toInspect = append(toInspect, m)
+	}
+
+	if len(toInspect) == 0 {
+		return
+	}
+
+	var (
+		mu          sync.Mutex
+		stillActive bool
+	)
+
+	w.runPool(ctx, toInspect, func(m api.MissionView) {
 		res, err := w.runtime.Inspect(ctx, domain.HandleFromView(m))
 		if err != nil {
 			w.emitFailed(ctx, m, nil, fmt.Sprintf("reconcile failed: %v", err))
 
-			continue
+			return
 		}
 
 		if w.applyInspectResult(ctx, m, res) {
+			mu.Lock()
 			stillActive = true
+			mu.Unlock()
 		}
-	}
+	})
 
 	if stillActive {
 		w.wake()
@@ -216,15 +249,7 @@ func (w *Worker) activeRunningCount() int {
 		return 0
 	}
 
-	n := 0
-
-	for _, m := range w.missions.Active() {
-		if m.Status == domain.MissionStatusRunning {
-			n++
-		}
-	}
-
-	return n
+	return w.missions.RunningCount()
 }
 
 func (w *Worker) pollOnce(ctx context.Context) {
@@ -232,24 +257,91 @@ func (w *Worker) pollOnce(ctx context.Context) {
 		return
 	}
 
-	for _, m := range w.missions.Active() {
-		if ctx.Err() != nil {
-			return
-		}
+	running := w.missions.Running()
+	if len(running) == 0 {
+		w.pruneMisses(nil)
 
-		if m.Status != domain.MissionStatusRunning || len(m.Handle) == 0 {
-			continue
-		}
+		return
+	}
 
+	liveIDs := make(map[string]struct{}, len(running))
+	targets := make([]api.MissionView, 0, len(running))
+
+	for _, m := range running {
+		liveIDs[m.MissionID] = struct{}{}
+		if len(m.Handle) > 0 {
+			targets = append(targets, m)
+		}
+	}
+
+	w.pruneMisses(liveIDs)
+
+	if len(targets) == 0 {
+		return
+	}
+
+	w.runPool(ctx, targets, func(m api.MissionView) {
 		res, err := w.runtime.Inspect(ctx, domain.HandleFromView(m))
 		if err != nil {
 			w.handlePollError(ctx, m, err)
 
-			continue
+			return
 		}
 
 		w.resetMisses(m.MissionID)
 		w.applyInspectResult(ctx, m, res)
+	})
+}
+
+func (w *Worker) runPool(ctx context.Context, items []api.MissionView, fn func(api.MissionView)) {
+	workers := min(w.concurrency, len(items))
+	if workers <= 1 {
+		for _, m := range items {
+			if ctx.Err() != nil {
+				return
+			}
+
+			fn(m)
+		}
+
+		return
+	}
+
+	jobs := make(chan api.MissionView, len(items))
+	for _, m := range items {
+		jobs <- m
+	}
+
+	close(jobs)
+
+	var wg sync.WaitGroup
+	wg.Add(workers)
+
+	for range workers {
+		go func() {
+			defer wg.Done()
+
+			for m := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+
+				fn(m)
+			}
+		}()
+	}
+
+	wg.Wait()
+}
+
+func (w *Worker) pruneMisses(liveIDs map[string]struct{}) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	for id := range w.misses {
+		if _, ok := liveIDs[id]; !ok {
+			delete(w.misses, id)
+		}
 	}
 }
 

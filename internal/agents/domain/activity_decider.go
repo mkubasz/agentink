@@ -28,11 +28,12 @@ const (
 // the tool a permission waits on, an optional redacted command/target detail
 // for Inbox approval, and when the state began.
 type MissionStateChangedData struct {
-	MissionID string    `json:"mission_id"`
-	State     string    `json:"state"`
-	Tool      string    `json:"tool,omitempty"`
-	Detail    string    `json:"detail,omitempty"`
-	Since     time.Time `json:"since"`
+	MissionID      string    `json:"mission_id"`
+	State          string    `json:"state"`
+	Tool           string    `json:"tool,omitempty"`
+	Detail         string    `json:"detail,omitempty"`
+	AgentSessionID string    `json:"agent_session_id,omitempty"`
+	Since          time.Time `json:"since"`
 }
 
 // MissionActivityDeletedData is the payload of MissionActivityDeleted.

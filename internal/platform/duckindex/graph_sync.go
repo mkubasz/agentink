@@ -88,33 +88,51 @@ func refreshGraphDecisionsTx(ctx context.Context, tx *sql.Tx) error {
 
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO graph_decisions
-	(question_id, project, spec_id, mission_id, source_kind, title, status,
+	(question_id, project, plan_id, spec_id, mission_id, scout_id, source_kind, title, status,
 	 answer_choice, answer_label, answer_words, asked_at, answered_at)
 SELECT
-	question_id, project, spec_id, mission_id, 'question', title, status,
-	answer_choice, answer_label, answer_words, asked_at, answered_at
-FROM questions
-WHERE status <> 'withdrawn'`); err != nil {
+	q.question_id, q.project,
+	COALESCE(NULLIF(q.plan_id, ''), NULLIF(e.plan_id, ''), pi.derived_plan, ''),
+	q.spec_id,
+	COALESCE(NULLIF(q.mission_id, ''), e.mission_id, ''),
+	COALESCE(e.scout_id, ''),
+	'question', q.title, q.status,
+	q.answer_choice, q.answer_label, q.answer_words, q.asked_at, q.answered_at
+FROM questions q
+LEFT JOIN (
+	SELECT project, spec_id, MIN(plan_id) AS derived_plan
+	FROM plan_items
+	GROUP BY project, spec_id
+) pi ON pi.project = q.project AND pi.spec_id = q.spec_id
+LEFT JOIN decision_enrichments e ON e.question_id = q.question_id
+WHERE q.status <> 'withdrawn'`); err != nil {
 		return fmt.Errorf("duckindex: populate graph_decisions from questions: %w", err)
 	}
 
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO graph_decisions
-	(question_id, project, spec_id, mission_id, source_kind, title, status,
+	(question_id, project, plan_id, spec_id, mission_id, scout_id, source_kind, title, status,
 	 answer_choice, answer_label, answer_words, asked_at, answered_at)
 SELECT
-	e.question_id, e.project, e.spec_id, '',
+	e.question_id, e.project,
+	COALESCE(NULLIF(e.plan_id, ''), pi.derived_plan, ''),
+	e.spec_id, e.mission_id, e.scout_id,
 	COALESCE(NULLIF(e.source_kind, ''), 'spec_doc'),
 	COALESCE(NULLIF(e.source_title, ''), e.question_id),
 	COALESCE(NULLIF(e.status, ''), 'confirmed'),
 	e.answer_choice, e.answer_label, e.answer_words,
 	e.enriched_at, e.enriched_at
 FROM decision_enrichments e
-WHERE e.source_kind = 'spec_doc'
+LEFT JOIN (
+	SELECT project, spec_id, MIN(plan_id) AS derived_plan
+	FROM plan_items
+	GROUP BY project, spec_id
+) pi ON pi.project = e.project AND pi.spec_id = e.spec_id
+WHERE e.source_kind IN ('spec_doc', 'mission_log', 'scout_doc')
   AND NOT EXISTS (
     SELECT 1 FROM graph_decisions gd WHERE gd.question_id = e.question_id
   )`); err != nil {
-		return fmt.Errorf("duckindex: populate graph_decisions from spec_doc: %w", err)
+		return fmt.Errorf("duckindex: populate graph_decisions from extracted sources: %w", err)
 	}
 
 	return nil
@@ -145,11 +163,11 @@ func insertEnrichmentsTx(ctx context.Context, tx *sql.Tx, items []api.DecisionEn
 
 		if _, err := tx.ExecContext(ctx,
 			`INSERT OR REPLACE INTO decision_enrichments
-			 (question_id, project, spec_id, source_kind, source_title, answer_choice, answer_label, answer_words, status,
+			 (question_id, project, plan_id, spec_id, mission_id, scout_id, source_kind, source_title, answer_choice, answer_label, answer_words, status,
 			  content_hash, domain, impact, decision_kind, cluster_id, cluster_label, cluster_summary,
 			  topic_tags_json, group_tags_json, business_summary, mode, provider_id, model, enriched_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			it.QuestionID, it.Project, it.SpecID, sourceKind, it.SourceTitle,
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			it.QuestionID, it.Project, it.PlanID, it.SpecID, it.MissionID, it.ScoutID, sourceKind, it.SourceTitle,
 			it.AnswerChoice, it.AnswerLabel, it.AnswerWords, it.Status,
 			it.ContentHash, it.Domain, it.Impact, it.DecisionKind,
 			it.ClusterID, it.ClusterLabel, it.ClusterSummary,

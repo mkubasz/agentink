@@ -16,7 +16,13 @@ type graphAssemblyInput struct {
 	Engine           string
 	DuckPGQAvailable bool
 	DuckPGQError     string
+	ScopeKind        string
+	ScopeID          string
+	SourceFilter     string
+	PlanID           string
 	SpecID           string
+	MissionID        string
+	ScoutID          string
 	Decisions        []api.KnowledgeNode
 	Edges            graphEdgeSet
 	ClusterMeta      map[string]clusterMeta
@@ -70,7 +76,13 @@ func assembleKnowledgeGraph(in graphAssemblyInput) api.KnowledgeGraphResponse {
 			Engine:            in.Engine,
 			DuckPGQAvailable:  in.DuckPGQAvailable,
 			DuckPGQError:      in.DuckPGQError,
+			ScopeKind:         in.ScopeKind,
+			ScopeID:           in.ScopeID,
+			SourceFilter:      in.SourceFilter,
+			PlanID:            in.PlanID,
 			SpecID:            in.SpecID,
+			MissionID:         in.MissionID,
+			ScoutID:           in.ScoutID,
 			TotalDecisions:    total,
 			EnrichedDecisions: stats.enrichedCount,
 			PendingDecisions:  stats.pendingCount,

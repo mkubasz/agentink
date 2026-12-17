@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -186,5 +188,198 @@ func TestApp_SessionResumeKnowledgeGraphAndBusinessReport(t *testing.T) {
 
 	if len(repList.Reports) != 1 || repList.Reports[0].ReportID != report.ReportID {
 		t.Fatalf("expected 1 saved report %q, got %+v", report.ReportID, repList.Reports)
+	}
+}
+
+func TestApp_KnowledgeGraphFiveScopesAndMissionIsolation(t *testing.T) {
+	t.Parallel()
+
+	repoDir := seedScopedKnowledgeRepo(t)
+
+	a, err := app.New(config.Config{
+		DataDir:      t.TempDir(),
+		RenderOff:    true,
+		WebDAVListen: config.WebDAVOff,
+		HTTPListen:   config.HTTPOff,
+	}, "test", nil)
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+
+	defer func() { _ = a.Close() }()
+
+	h := a.Handler()
+
+	missionID, scoutID := seedScopedEntities(t, a, h, repoDir)
+
+	// 1. Enrich Spec INK-99 (creates spec_doc node).
+	doJSONRequest(t, h, http.MethodPost, "/v1/knowledge/enrich",
+		`{"project":"agentink","scope_kind":"spec","spec_id":"INK-99","mode":"heuristic"}`, http.StatusOK, nil)
+
+	// 2. Enrich Mission ONLY: must create mission_log node and NEVER pull spec_doc.
+	var mEnrich api.KnowledgeEnrichResponse
+	doJSONRequest(t, h, http.MethodPost, "/v1/knowledge/enrich",
+		`{"project":"agentink","scope_kind":"mission","mission_id":"`+missionID+`","mode":"heuristic"}`, http.StatusOK, &mEnrich)
+
+	if mEnrich.ScopeKind != "mission" || mEnrich.Processed != 1 {
+		t.Fatalf("mission enrich = %+v, want processed=1", mEnrich)
+	}
+
+	assertMissionGraphIsolated(t, h, missionID)
+	assertScoutGraphIsolated(t, h, scoutID)
+	assertProjectMissionsOnlyAndMissionReport(t, h, missionID)
+}
+
+func seedScopedKnowledgeRepo(t *testing.T) string {
+	t.Helper()
+
+	repoDir := t.TempDir()
+
+	if err := os.MkdirAll(filepath.Join(repoDir, "docs", "specs"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(repoDir, "docs", "plans"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	specMD := "---\nid: INK-99\ntitle: Scoped Knowledge Graph\nstep: developer\nstatus: doing\narea: data\n---\n\n## Summary\nScoped graph spec.\n\n## Decisions\n- D1 — Spec-only choice → A, keep in spec markdown\n"
+	if err := os.WriteFile(filepath.Join(repoDir, "docs", "specs", "INK-99-scoped.md"), []byte(specMD), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	planMD := "# Core Plan\n\n- [ ] `INK-99` — Scoped Knowledge Graph\n"
+	if err := os.WriteFile(filepath.Join(repoDir, "docs", "plans", "core-plan.md"), []byte(planMD), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return repoDir
+}
+
+func seedScopedEntities(t *testing.T, a *app.App, h http.Handler, repoDir string) (missionID, scoutID string) {
+	t.Helper()
+
+	ctx := t.Context()
+
+	regBody, _ := json.Marshal(api.RegisterProjectRequest{
+		Slug:     "agentink",
+		Name:     "AgentInk",
+		Path:     repoDir,
+		SpecsDir: "docs/specs",
+	})
+	doJSONRequest(t, h, http.MethodPost, "/v1/projects", string(regBody), http.StatusCreated, nil)
+
+	now := time.Now().UTC()
+	missionID = eventlog.NewID(now)
+
+	queuedData, _ := json.Marshal(agentsdomain.MissionQueuedData{
+		MissionID:   missionID,
+		Project:     "agentink",
+		SpecID:      "INK-99",
+		Profile:     "agy",
+		Prompt:      "Build isolated mission graph",
+		RuntimeKind: "rex",
+	})
+	if err := a.Bus().Publish(ctx, eventlog.Envelope{
+		ID: eventlog.NewID(now), Type: agentsdomain.EventMissionQueued, At: now,
+		Project: "agentink", Subject: "mission/" + missionID, Rev: 1, Data: queuedData,
+	}); err != nil {
+		t.Fatalf("publish MissionQueued: %v", err)
+	}
+
+	actBody, _ := json.Marshal(api.MissionActivity{
+		At:        now.Add(time.Second),
+		MissionID: missionID,
+		Project:   "agentink",
+		Agent:     "agy",
+		Kind:      api.ActivityTurnEnd,
+		Text:      &api.ClippedText{Text: "Added strict mission-only isolation for DuckPGQ graph builder."},
+	})
+	doJSONRequest(t, h, http.MethodPost, "/v1/missions/"+missionID+"/activity", string(actBody), http.StatusAccepted, nil)
+
+	scoutBody, _ := json.Marshal(api.CreateScoutExpeditionRequest{
+		Topic:     "Graph Scope Benchmark",
+		Objective: "Evaluate scoped knowledge graphs",
+		Project:   "agentink",
+		Waypoints: []api.ScoutWaypoint{{ID: "wp-1", Title: "Measure DuckPGQ", Status: "done", Note: "Sub-5ms query."}},
+	})
+
+	var scoutExp api.ScoutExpedition
+	doJSONRequest(t, h, http.MethodPost, "/v1/scout/expeditions", string(scoutBody), http.StatusCreated, &scoutExp)
+
+	return missionID, scoutExp.ID
+}
+
+func assertMissionGraphIsolated(t *testing.T, h http.Handler, missionID string) {
+	t.Helper()
+
+	var mGraph api.KnowledgeGraphResponse
+	doJSONRequest(t, h, http.MethodGet, "/v1/knowledge/graph?project=agentink&scope_kind=mission&mission_id="+missionID, "", http.StatusOK, &mGraph)
+
+	if mGraph.Summary.TotalDecisions != 1 || mGraph.Summary.ScopeKind != "mission" {
+		t.Fatalf("mission graph summary = %+v, want 1 mission node only", mGraph.Summary)
+	}
+
+	for _, n := range mGraph.Nodes {
+		if n.Kind == "decision" && n.SourceKind != "mission_log" && n.SourceKind != "question" {
+			t.Fatalf("mission graph included non-mission node: %+v", n)
+		}
+	}
+}
+
+func assertScoutGraphIsolated(t *testing.T, h http.Handler, scoutID string) {
+	t.Helper()
+
+	doJSONRequest(t, h, http.MethodPost, "/v1/knowledge/enrich",
+		`{"project":"agentink","scope_kind":"scout","scout_id":"`+scoutID+`","mode":"heuristic"}`, http.StatusOK, nil)
+
+	var sGraph api.KnowledgeGraphResponse
+	doJSONRequest(t, h, http.MethodGet, "/v1/knowledge/graph?project=agentink&scope_kind=scout&scout_id="+scoutID, "", http.StatusOK, &sGraph)
+
+	if sGraph.Summary.TotalDecisions != 1 || sGraph.Summary.ScopeKind != "scout" {
+		t.Fatalf("scout graph summary = %+v, want 1 scout node", sGraph.Summary)
+	}
+}
+
+func assertProjectMissionsOnlyAndMissionReport(t *testing.T, h http.Handler, missionID string) {
+	t.Helper()
+
+	var pmGraph api.KnowledgeGraphResponse
+	doJSONRequest(t, h, http.MethodGet, "/v1/knowledge/graph?project=agentink&scope_kind=project&source_filter=missions", "", http.StatusOK, &pmGraph)
+
+	if pmGraph.Summary.TotalDecisions != 1 || pmGraph.Summary.SourceFilter != "missions" {
+		t.Fatalf("project missions-only graph = %+v, want 1 decision (no spec_doc)", pmGraph.Summary)
+	}
+
+	var mRep api.BusinessReport
+	doJSONRequest(t, h, http.MethodPost, "/v1/knowledge/report",
+		`{"project":"agentink","scope_kind":"mission","mission_id":"`+missionID+`","language":"pl"}`, http.StatusOK, &mRep)
+
+	if mRep.ScopeKind != "mission" || mRep.MissionID != missionID || len(mRep.Changes.Specs) != 0 {
+		t.Fatalf("mission report leaked specs or wrong scope: scope=%q mid=%q specs=%d", mRep.ScopeKind, mRep.MissionID, len(mRep.Changes.Specs))
+	}
+}
+
+func doJSONRequest(t *testing.T, h http.Handler, method, target, body string, wantCode int, out any) {
+	t.Helper()
+
+	var rdr *bytes.Buffer
+	if body != "" {
+		rdr = bytes.NewBufferString(body)
+	} else {
+		rdr = bytes.NewBuffer(nil)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), method, target, rdr))
+
+	if rec.Code != wantCode {
+		t.Fatalf("%s %s = %d (want %d): %s", method, target, rec.Code, wantCode, rec.Body.String())
+	}
+
+	if out != nil {
+		if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+			t.Fatalf("decode %s %s: %v", method, target, err)
+		}
 	}
 }

@@ -38,16 +38,20 @@ type Projects interface {
 
 // Options configures the mission dispatch handler.
 type Options struct {
-	Bus          Publisher
-	Projects     Projects
-	Missions     *domain.Missions
-	Profiles     *domain.ProfilesCatalog
-	Skills       *domain.SkillsCatalog
-	Runtime      domain.Runtime
-	EnableLaunch bool
-	MaxActive    int
-	DataDir      string
-	Now          func() time.Time
+	Bus               Publisher
+	Projects          Projects
+	Missions          *domain.Missions
+	Profiles          *domain.ProfilesCatalog
+	Skills            *domain.SkillsCatalog
+	Runtime           domain.Runtime
+	EnableLaunch      bool
+	MaxActive         int
+	MaxActiveFn       func() int
+	QueueEnabled      bool
+	MaxQueueSize      int
+	LaunchConcurrency int
+	DataDir           string
+	Now               func() time.Time
 }
 
 // Handler serves mission preview, launch, list, focus, and stop operations.
@@ -60,10 +64,20 @@ type Handler struct {
 	runtime      domain.Runtime
 	enableLaunch bool
 	maxActive    int
+	maxActiveFn  func() int
+	queueEnabled bool
+	maxQueueSize int
+	launchSem    chan struct{}
 	dataDir      string
 	now          func() time.Time
 
-	mu sync.Mutex
+	mu             sync.Mutex
+	closed         bool
+	queue          []queuedMission
+	dispatchNotify chan struct{}
+	cancel         context.CancelFunc
+	closeOnce      sync.Once
+	wg             sync.WaitGroup
 }
 
 // New constructs a dispatchmission Handler.
@@ -83,12 +97,22 @@ func New(opts Options) *Handler {
 		maxActive = defaultMaxActive
 	}
 
+	maxQueueSize := opts.MaxQueueSize
+	if maxQueueSize <= 0 {
+		maxQueueSize = defaultMaxQueueSize
+	}
+
+	launchConc := opts.LaunchConcurrency
+	if launchConc <= 0 {
+		launchConc = defaultLaunchConcurrency
+	}
+
 	now := opts.Now
 	if now == nil {
 		now = time.Now
 	}
 
-	return &Handler{
+	h := &Handler{
 		bus:          opts.Bus,
 		projects:     opts.Projects,
 		missions:     opts.Missions,
@@ -97,9 +121,24 @@ func New(opts Options) *Handler {
 		runtime:      opts.Runtime,
 		enableLaunch: opts.EnableLaunch,
 		maxActive:    maxActive,
+		maxActiveFn:  opts.MaxActiveFn,
+		queueEnabled: opts.QueueEnabled,
+		maxQueueSize: maxQueueSize,
+		launchSem:    make(chan struct{}, launchConc),
 		dataDir:      opts.DataDir,
 		now:          now,
 	}
+
+	if opts.QueueEnabled && opts.EnableLaunch && opts.Runtime != nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		h.cancel = cancel
+		h.dispatchNotify = make(chan struct{}, 1)
+		h.wg.Add(1)
+
+		go h.dispatchLoop(ctx)
+	}
+
+	return h
 }
 
 // Preview resolves matched skills/docs, warnings, read-first preamble, and CLI
@@ -204,7 +243,10 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		return api.MissionView{}, false, domain.ErrRuntimeUnavailable
 	}
 
-	missionID, existing, dedup, err := h.reserveSlot(ctx, proj, cwd, req, prof, items)
+	title := missionWindowTitle(proj.Slug, req.SpecID, prof.ID)
+	streamProj := domain.StreamProject(proj.Slug)
+
+	missionID, existing, dedup, queuedOnly, err := h.reserveSlot(ctx, proj, cwd, req, prof, items, argv, env, title, streamProj)
 	if err != nil {
 		return api.MissionView{}, false, err
 	}
@@ -213,10 +255,11 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		return existing, false, nil
 	}
 
-	title := missionWindowTitle(proj.Slug, req.SpecID, prof.ID)
-	streamProj := domain.StreamProject(proj.Slug)
+	if queuedOnly {
+		return existing, true, nil
+	}
 
-	handle, launchErr := h.runtime.Launch(ctx, domain.LaunchRequest{
+	return h.launchImmediate(ctx, streamProj, missionID, domain.LaunchRequest{
 		MissionID:      missionID,
 		Project:        streamProj,
 		Cwd:            cwd,
@@ -225,6 +268,28 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		Env:            env,
 		Title:          title,
 	})
+}
+
+func (h *Handler) launchImmediate(
+	ctx context.Context,
+	streamProj, missionID string,
+	launchReq domain.LaunchRequest,
+) (api.MissionView, bool, error) {
+	select {
+	case h.launchSem <- struct{}{}:
+	case <-ctx.Done():
+		pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
+		defer cancel()
+
+		return h.finalizeLaunch(pubCtx, streamProj, missionID, domain.LaunchHandle{}, ctx.Err())
+	}
+
+	defer func() {
+		<-h.launchSem
+		h.signalDispatch()
+	}()
+
+	handle, launchErr := h.runtime.Launch(ctx, launchReq)
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
@@ -405,6 +470,8 @@ func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, 
 		}
 	}
 
+	h.removeQueued(missionID)
+
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
@@ -430,9 +497,17 @@ func (h *Handler) reserveSlot(
 	req api.LaunchMissionRequest,
 	prof domain.ProfileConfig,
 	items []api.SkillPreviewItem,
-) (string, api.MissionView, bool, error) {
+	argv []string,
+	env map[string]string,
+	title string,
+	streamProj string,
+) (string, api.MissionView, bool, bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+
+	if h.closed {
+		return "", api.MissionView{}, false, false, domain.ErrRuntimeUnavailable
+	}
 
 	var (
 		dup    api.MissionView
@@ -445,54 +520,78 @@ func (h *Handler) reserveSlot(
 
 	now := h.now().UTC()
 	id := eventlog.NewID(now)
+	maxActive := h.effectiveMaxActive()
 
 	dec, err := domain.DecideLaunch(domain.LaunchDecisionInput{
-		EnableLaunch: h.enableLaunch,
-		HasRuntime:   h.runtime != nil,
-		ActiveCount:  h.missions.ActiveCount(),
-		MaxActive:    h.maxActive,
-		HasDuplicate: hasDup,
-		Duplicate:    dup,
-		MissionID:    id,
-		Project:      proj.Slug,
-		Cwd:          cwd,
-		SpecID:       strings.TrimSpace(req.SpecID),
-		Workflow:     strings.TrimSpace(req.Workflow),
-		Stage:        strings.TrimSpace(req.Stage),
-		Profile:      prof.ID,
-		Model:        firstNonEmpty(req.Model, prof.DefaultModel),
-		Effort:       firstNonEmpty(req.Effort, prof.DefaultEffort),
-		Prompt:       req.Prompt,
-		RuntimeKind:  h.runtime.Kind(),
-		IdempKey:     req.IdempotencyKey,
-		SkillItems:   items,
+		EnableLaunch:  h.enableLaunch,
+		HasRuntime:    h.runtime != nil,
+		ActiveCount:   h.missions.ActiveCount(),
+		InFlightCount: h.missions.InFlightCount(),
+		QueuedPending: len(h.queue),
+		MaxActive:     maxActive,
+		QueueOnLimit:  h.queueEnabled,
+		MaxQueueSize:  h.maxQueueSize,
+		HasDuplicate:  hasDup,
+		Duplicate:     dup,
+		MissionID:     id,
+		Project:       proj.Slug,
+		Cwd:           cwd,
+		SpecID:        strings.TrimSpace(req.SpecID),
+		Workflow:      strings.TrimSpace(req.Workflow),
+		Stage:         strings.TrimSpace(req.Stage),
+		Profile:       prof.ID,
+		Model:         firstNonEmpty(req.Model, prof.DefaultModel),
+		Effort:        firstNonEmpty(req.Effort, prof.DefaultEffort),
+		Prompt:        req.Prompt,
+		RuntimeKind:   h.runtime.Kind(),
+		IdempKey:      req.IdempotencyKey,
+		SkillItems:    items,
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrMaxActiveMissions) {
-			return "", api.MissionView{}, false, fmt.Errorf("%w (max %d)", err, h.maxActive)
+			return "", api.MissionView{}, false, false, fmt.Errorf("%w (max %d)", err, maxActive)
 		}
 
-		return "", api.MissionView{}, false, err
+		return "", api.MissionView{}, false, false, err
 	}
 
 	if dec.Deduplicated {
-		return "", dec.Existing, true, nil
+		return "", dec.Existing, true, false, nil
 	}
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	streamProj := domain.StreamProject(proj.Slug)
-
 	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionQueued, dec.Queued); err != nil {
-		return "", api.MissionView{}, false, err
+		return "", api.MissionView{}, false, false, err
+	}
+
+	if dec.QueuedOnly {
+		h.queue = append(h.queue, queuedMission{
+			missionID:  id,
+			streamProj: streamProj,
+			req: domain.LaunchRequest{
+				MissionID:      id,
+				Project:        streamProj,
+				Cwd:            cwd,
+				IdempotencyKey: req.IdempotencyKey,
+				Command:        argv,
+				Env:            env,
+				Title:          title,
+			},
+		})
+		h.signalDispatch()
+
+		view, _ := h.missions.Get(id)
+
+		return id, view, false, true, nil
 	}
 
 	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionLaunching, dec.Launching); err != nil {
-		return "", api.MissionView{}, false, err
+		return "", api.MissionView{}, false, false, err
 	}
 
-	return id, api.MissionView{}, false, nil
+	return id, api.MissionView{}, false, false, nil
 }
 
 func (h *Handler) publish(ctx context.Context, project, missionID, eventType string, payload any) error {

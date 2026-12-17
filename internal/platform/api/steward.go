@@ -39,28 +39,30 @@ type StewardProviderPublic struct {
 
 // StewardConfigPublic is GET /v1/steward/config (all secrets masked).
 type StewardConfigPublic struct {
-	Enabled        bool                    `json:"enabled"`
-	Name           string                  `json:"name"`
-	Language       string                  `json:"language"` // "en" | "pl"
-	ActiveProvider string                  `json:"active_provider"`
-	PermissionMode string                  `json:"permission_mode"` // "ask" | "autonomous"
-	MaxIterations  int                     `json:"max_iterations"`
-	Temperature    float64                 `json:"temperature"`
-	SystemPrompt   string                  `json:"system_prompt,omitempty"`
-	Providers      []StewardProviderPublic `json:"providers"`
-	UpdatedAt      *time.Time              `json:"updated_at,omitempty"`
+	Enabled           bool                    `json:"enabled"`
+	Name              string                  `json:"name"`
+	Language          string                  `json:"language"` // "en" | "pl"
+	ActiveProvider    string                  `json:"active_provider"`
+	PermissionMode    string                  `json:"permission_mode"` // "ask" | "autonomous"
+	MaxIterations     int                     `json:"max_iterations"`
+	MaxActiveMissions int                     `json:"max_active_missions,omitempty"`
+	Temperature       float64                 `json:"temperature"`
+	SystemPrompt      string                  `json:"system_prompt,omitempty"`
+	Providers         []StewardProviderPublic `json:"providers"`
+	UpdatedAt         *time.Time              `json:"updated_at,omitempty"`
 }
 
 // UpdateStewardConfigRequest is PUT /v1/steward/config.
 type UpdateStewardConfigRequest struct {
-	Enabled        *bool    `json:"enabled,omitempty"`
-	Name           *string  `json:"name,omitempty"`
-	Language       *string  `json:"language,omitempty"`
-	ActiveProvider *string  `json:"active_provider,omitempty"`
-	PermissionMode *string  `json:"permission_mode,omitempty"`
-	MaxIterations  *int     `json:"max_iterations,omitempty"`
-	Temperature    *float64 `json:"temperature,omitempty"`
-	SystemPrompt   *string  `json:"system_prompt,omitempty"`
+	Enabled           *bool    `json:"enabled,omitempty"`
+	Name              *string  `json:"name,omitempty"`
+	Language          *string  `json:"language,omitempty"`
+	ActiveProvider    *string  `json:"active_provider,omitempty"`
+	PermissionMode    *string  `json:"permission_mode,omitempty"`
+	MaxIterations     *int     `json:"max_iterations,omitempty"`
+	MaxActiveMissions *int     `json:"max_active_missions,omitempty"`
+	Temperature       *float64 `json:"temperature,omitempty"`
+	SystemPrompt      *string  `json:"system_prompt,omitempty"`
 }
 
 // UpsertStewardProviderRequest is PUT /v1/steward/providers/{id}.

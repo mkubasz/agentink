@@ -456,6 +456,7 @@ type MissionView struct {
 	RuntimeKind    string             `json:"runtime_kind"`
 	Status         string             `json:"status"`
 	IdempotencyKey string             `json:"idempotency_key,omitempty"`
+	AgentSessionID string             `json:"agent_session_id,omitempty"`
 	Handle         map[string]string  `json:"handle,omitempty"`
 	ExitCode       *int               `json:"exit_code,omitempty"`
 	Reason         string             `json:"reason,omitempty"`
@@ -495,6 +496,39 @@ type SendMissionInputResponse struct {
 	Sent      bool   `json:"sent"`
 }
 
+// RegisterMissionRequest is POST /v1/missions/register (Unix socket only),
+// sent by `ink hook` when a coding agent starts or resumes so AgentInk tracks
+// both reopened and manually opened agent sessions.
+type RegisterMissionRequest struct {
+	MissionID      string `json:"mission_id,omitempty"`
+	Project        string `json:"project,omitempty"`
+	Cwd            string `json:"cwd,omitempty"`
+	Agent          string `json:"agent"`
+	AgentSessionID string `json:"agent_session_id,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Prompt         string `json:"prompt,omitempty"`
+	Event          string `json:"event,omitempty"`
+	RexSession     string `json:"rex_session,omitempty"`
+	RexWindow      string `json:"rex_window,omitempty"`
+	RexBlock       string `json:"rex_block,omitempty"`
+	RexServer      string `json:"rex_server,omitempty"`
+}
+
+// RegisterMissionResponse is returned by POST /v1/missions/register.
+type RegisterMissionResponse struct {
+	MissionID string      `json:"mission_id"`
+	Project   string      `json:"project,omitempty"`
+	Reopened  bool        `json:"reopened,omitempty"`
+	Created   bool        `json:"created,omitempty"`
+	Mission   MissionView `json:"mission"`
+}
+
+// ReopenMissionRequest is POST /v1/missions/{id}/reopen.
+type ReopenMissionRequest struct {
+	Prompt          string `json:"prompt,omitempty"`
+	SkipPermissions bool   `json:"skip_permissions,omitempty"`
+}
+
 // Mission activity kinds (ADR 0016): what an agent hook reported, normalized.
 // hub_stopped and hub_started are written by inkd only.
 const (
@@ -522,12 +556,13 @@ type ClippedText struct {
 // MissionActivity is one line of <data>/activity/<id>/activity.jsonl and the
 // body of POST /v1/missions/{id}/activity (without seq, which inkd assigns).
 type MissionActivity struct {
-	Seq        int64        `json:"seq,omitempty"`
-	At         time.Time    `json:"at"`
-	MissionID  string       `json:"mission_id"`
-	Project    string       `json:"project,omitempty"`
-	Agent      string       `json:"agent"`
-	Kind       string       `json:"kind"`
+	Seq            int64        `json:"seq,omitempty"`
+	At             time.Time    `json:"at"`
+	MissionID      string       `json:"mission_id"`
+	Project        string       `json:"project,omitempty"`
+	Agent          string       `json:"agent"`
+	AgentSessionID string       `json:"agent_session_id,omitempty"`
+	Kind           string       `json:"kind"`
 	Tool       string       `json:"tool,omitempty"`
 	ToolCallID string       `json:"tool_call_id,omitempty"`
 	Input      *ClippedText `json:"input,omitempty"`

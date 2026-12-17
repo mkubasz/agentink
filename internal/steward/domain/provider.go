@@ -23,7 +23,8 @@ var (
 	ErrBuiltinProtected  = errors.New("steward: built-in provider cannot be deleted")
 	ErrInvalidKind       = errors.New("steward: provider kind must be cli or openai")
 	ErrInvalidPermMode   = errors.New("steward: permission_mode must be ask or autonomous")
-	ErrInvalidLanguage   = errors.New("steward: language must be en or pl")
+	ErrInvalidLanguage          = errors.New("steward: language must be en or pl")
+	ErrInvalidMaxActiveMissions = errors.New("steward: max_active_missions must be between 1 and 500")
 	ErrBadBaseURL        = errors.New("steward: invalid provider base_url (want http:// or https://)")
 	ErrMissingAPIKey     = errors.New("steward: provider requires an API key")
 	ErrMissingBinary     = errors.New("steward: CLI provider binary is not configured or not found on PATH")
@@ -39,6 +40,11 @@ const (
 	PermissionAsk = "ask"
 	// PermissionAutonomous runs mutating tools without inline approval.
 	PermissionAutonomous = "autonomous"
+
+	// MinMaxActiveMissions is the lowest allowed profile active mission cap.
+	MinMaxActiveMissions = 1
+	// MaxMaxActiveMissions is the highest allowed profile active mission cap.
+	MaxMaxActiveMissions = 500
 
 	// LanguageEnglish configures English UI and preferred Steward replies.
 	LanguageEnglish = "en"

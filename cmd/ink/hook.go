@@ -39,8 +39,9 @@ const (
 )
 
 // runHook is `ink hook <claude|agy>`: read the agent's hook payload on stdin,
-// normalize it to one MissionActivity and send it once to inkd. It always
-// prints `{}` and returns 0, so a hook can never block or fail the agent.
+// normalize it to one MissionActivity, register/re-attach the mission when
+// needed (external session or SessionStart), and send the activity record once
+// to inkd. It always prints `{}` and returns 0, so a hook never blocks the agent.
 func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer, getenv func(string) string) int {
 	defer fmt.Fprintln(stdout, "{}")
 
@@ -51,9 +52,6 @@ func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer
 	}
 
 	missionID := strings.TrimSpace(getenv(envMissionID))
-	if missionID == "" {
-		return exitOK
-	}
 
 	ctx, cancel := context.WithDeadline(context.Background(), start.Add(hookDeadline))
 	defer cancel()
@@ -63,8 +61,12 @@ func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer
 		return exitOK
 	}
 
-	rec, ok := normalizeHook(args[0], payload)
+	rec, meta, ok := normalizeHook(args[0], payload)
 	if !ok {
+		return exitOK
+	}
+
+	if missionID == "" && meta.SessionID == "" {
 		return exitOK
 	}
 
@@ -75,17 +77,51 @@ func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer
 		return exitOK
 	}
 
-	rec.At = start.UTC().Truncate(time.Millisecond)
-	rec.MissionID = missionID
-	rec.Project = strings.TrimSpace(getenv(envProject))
-	rec.Agent = args[0]
-
 	cfg, err := config.Resolve("", socketFlag, getenv)
 	if err != nil {
 		return exitOK
 	}
 
-	_ = client.New(cfg.SocketPath).PostActivity(ctx, rec)
+	cl := client.New(cfg.SocketPath)
+	project := strings.TrimSpace(getenv(envProject))
+
+	if missionID == "" || rec.Kind == api.ActivitySessionStart {
+		regReq := api.RegisterMissionRequest{
+			MissionID:      missionID,
+			Project:        project,
+			Cwd:            meta.Cwd,
+			Agent:          args[0],
+			AgentSessionID: meta.SessionID,
+			Model:          meta.Model,
+			Prompt:         meta.Prompt,
+			Event:          rec.Kind,
+			RexSession:     strings.TrimSpace(getenv("REX_SESSION")),
+			RexWindow:      strings.TrimSpace(getenv("REX_WINDOW")),
+			RexBlock:       strings.TrimSpace(getenv("REX_BLOCK")),
+			RexServer:      strings.TrimSpace(getenv("REX_SERVER")),
+		}
+
+		regResp, regErr := cl.RegisterMission(ctx, regReq)
+		if regErr == nil && regResp.MissionID != "" {
+			if missionID == "" {
+				missionID = regResp.MissionID
+			}
+
+			if project == "" {
+				project = regResp.Project
+			}
+		} else if missionID == "" {
+			return exitOK
+		}
+	}
+
+	rec.At = start.UTC().Truncate(time.Millisecond)
+	rec.MissionID = missionID
+	rec.Project = project
+	rec.Agent = args[0]
+	rec.AgentSessionID = meta.SessionID
+
+	_ = cl.PostActivity(ctx, rec)
 
 	return exitOK
 }
@@ -117,8 +153,20 @@ func readHookPayload(ctx context.Context, stdin io.Reader) ([]byte, bool) {
 	}
 }
 
+// hookMeta carries session identity extracted from the agent's hook payload
+// so inkd can register manually opened sessions and re-attach resumed ones.
+type hookMeta struct {
+	SessionID string
+	Cwd       string
+	Model     string
+	Prompt    string
+}
+
 // claudeHook holds the Claude Code hook fields the timeline uses.
 type claudeHook struct {
+	SessionID             string          `json:"session_id"`
+	Cwd                   string          `json:"cwd"`
+	Model                 string          `json:"model"`
 	Event                 string          `json:"hook_event_name"`
 	Source                string          `json:"source"`
 	Prompt                string          `json:"prompt"`
@@ -134,7 +182,7 @@ type claudeHook struct {
 	PermissionSuggestions json.RawMessage `json:"permission_suggestions"`
 }
 
-func normalizeHook(agent string, payload []byte) (api.MissionActivity, bool) {
+func normalizeHook(agent string, payload []byte) (api.MissionActivity, hookMeta, bool) {
 	if agent == agentClaude {
 		return normalizeClaude(payload)
 	}
@@ -146,10 +194,14 @@ func normalizeHook(agent string, payload []byte) (api.MissionActivity, bool) {
 // 5a): agy has no UserPromptSubmit, Notification, PermissionRequest or
 // SessionEnd, so the prompt comes from a turn's first PreInvocation.
 type agyHook struct {
-	Event         string `json:"hookEventName"`
-	LastUserInput string `json:"lastUserInput"`
-	InvocationNum *int   `json:"invocationNum"`
-	ToolCall      struct {
+	ConversationID     string `json:"conversationId"`
+	RootConversationID string `json:"rootConversationId"`
+	Cwd                string `json:"cwd"`
+	ModelName          string `json:"modelName"`
+	Event              string `json:"hookEventName"`
+	LastUserInput      string `json:"lastUserInput"`
+	InvocationNum      *int   `json:"invocationNum"`
+	ToolCall           struct {
 		ID   string          `json:"id"`
 		Name string          `json:"name"`
 		Args json.RawMessage `json:"args"`
@@ -160,41 +212,53 @@ type agyHook struct {
 	TranscriptPath string          `json:"transcriptPath"`
 }
 
-func normalizeAgy(payload []byte) (api.MissionActivity, bool) {
+func normalizeAgy(payload []byte) (api.MissionActivity, hookMeta, bool) {
 	var h agyHook
 	if err := json.Unmarshal(payload, &h); err != nil {
-		return api.MissionActivity{}, false
+		return api.MissionActivity{}, hookMeta{}, false
+	}
+
+	sessID := strings.TrimSpace(h.ConversationID)
+	if sessID == "" {
+		sessID = strings.TrimSpace(h.RootConversationID)
+	}
+
+	meta := hookMeta{
+		SessionID: sessID,
+		Cwd:       strings.TrimSpace(h.Cwd),
+		Model:     strings.TrimSpace(h.ModelName),
+		Prompt:    strings.TrimSpace(h.LastUserInput),
 	}
 
 	call := h.ToolCall
 
 	switch {
 	case h.Event == "SessionStart":
-		return api.MissionActivity{Kind: api.ActivitySessionStart}, true
+		return api.MissionActivity{Kind: api.ActivitySessionStart}, meta, true
 	case h.Event == "PreInvocation" && h.InvocationNum != nil && *h.InvocationNum == 0:
-		return api.MissionActivity{Kind: api.ActivityPrompt, Text: field(h.LastUserInput)}, true
+		return api.MissionActivity{Kind: api.ActivityPrompt, Text: field(h.LastUserInput)}, meta, true
 	case h.Event == "PreToolUse":
 		rec := api.MissionActivity{Kind: api.ActivityToolStart, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args))}
 		if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
 			rec.Text = field(summary)
 		}
 
-		return rec, true
+		return rec, meta, true
 	case h.Event == "PermissionRequest":
 		rec := api.MissionActivity{Kind: api.ActivityPermissionRequest, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args))}
 		if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
 			rec.Text = field(summary)
 		}
 
-		return rec, true
+		return rec, meta, true
 	case h.Event == "PostToolUse" && h.Error != "":
-		return api.MissionActivity{Kind: api.ActivityToolFailed, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args)), Output: field(h.Error)}, true
+		return api.MissionActivity{Kind: api.ActivityToolFailed, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args)), Output: field(h.Error)}, meta, true
 	case h.Event == "PostToolUse":
-		return api.MissionActivity{Kind: api.ActivityToolEnd, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args)), Output: field(rawText(h.Result))}, true
+		return api.MissionActivity{Kind: api.ActivityToolEnd, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args)), Output: field(rawText(h.Result))}, meta, true
 	case h.Event == "Stop" && h.FullyIdle:
-		return api.MissionActivity{Kind: api.ActivityTurnEnd, Text: field(readAgyLastReply(h.TranscriptPath))}, true
+		return api.MissionActivity{Kind: api.ActivityTurnEnd, Text: field(readAgyLastReply(h.TranscriptPath))}, meta, true
 	default:
-		return api.MissionActivity{}, false
+		return api.MissionActivity{}, hookMeta{}, false
 	}
 }
 
@@ -314,10 +378,17 @@ func extractLastAgyReply(buf []byte) string {
 	return ""
 }
 
-func normalizeClaude(payload []byte) (api.MissionActivity, bool) {
+func normalizeClaude(payload []byte) (api.MissionActivity, hookMeta, bool) {
 	var h claudeHook
 	if err := json.Unmarshal(payload, &h); err != nil {
-		return api.MissionActivity{}, false
+		return api.MissionActivity{}, hookMeta{}, false
+	}
+
+	meta := hookMeta{
+		SessionID: strings.TrimSpace(h.SessionID),
+		Cwd:       strings.TrimSpace(h.Cwd),
+		Model:     strings.TrimSpace(h.Model),
+		Prompt:    strings.TrimSpace(h.Prompt),
 	}
 
 	var rec api.MissionActivity
@@ -347,10 +418,10 @@ func normalizeClaude(payload []byte) (api.MissionActivity, bool) {
 	case "SessionEnd":
 		rec = api.MissionActivity{Kind: api.ActivitySessionEnd, Text: field(h.Reason)}
 	default:
-		return api.MissionActivity{}, false
+		return api.MissionActivity{}, hookMeta{}, false
 	}
 
-	return rec, true
+	return rec, meta, true
 }
 
 // claudeNotification: idle_prompt is the 60 s "waiting for your input"

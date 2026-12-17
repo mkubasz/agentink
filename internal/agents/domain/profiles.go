@@ -236,6 +236,7 @@ func (c *ProfilesCatalog) Summaries() []api.ProfileSummary {
 // CommandOptions carries explicit per-mission CLI launch flags opted into by the owner.
 type CommandOptions struct {
 	SkipPermissions bool
+	ResumeSessionID string
 }
 
 // BuildCommand validates inputs against the allowlisted profile and constructs
@@ -284,6 +285,18 @@ func (c *ProfilesCatalog) BuildCommandWithOptions(
 
 	if opts.SkipPermissions && supportsSkipPermissions(p) {
 		argv = append(argv, forbiddenFlag)
+	}
+
+	if resumeID := strings.TrimSpace(opts.ResumeSessionID); resumeID != "" && supportsSkipPermissions(p) {
+		if len(resumeID) > 128 {
+			return ProfileConfig{}, nil, nil, fmt.Errorf("%w: resume session id exceeds 128 bytes", ErrForbiddenFlag)
+		}
+
+		if err := ValidateTarget(resumeID); err != nil {
+			return ProfileConfig{}, nil, nil, fmt.Errorf("%w: resume session id: %w", ErrForbiddenFlag, err)
+		}
+
+		argv = append(argv, "--resume", resumeID)
 	}
 
 	argv = appendPromptArg(argv, p, prompt)

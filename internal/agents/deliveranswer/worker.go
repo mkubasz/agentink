@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -22,9 +23,11 @@ import (
 )
 
 const (
-	defaultQueueSize  = 32
-	defaultCmdTimeout = 10 * time.Second
-	macRexRelPath     = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+	defaultQueueSize   = 256
+	defaultConcurrency = 8
+	targetLockStripes  = 64
+	defaultCmdTimeout  = 10 * time.Second
+	macRexRelPath      = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 )
 
 // ErrRexMissing is emitted in DeliveryFailed when rex cannot be found on disk.
@@ -40,14 +43,15 @@ type Runner func(ctx context.Context, args ...string) error
 
 // Options configures the delivery worker.
 type Options struct {
-	Bus        Publisher
-	Refs       *domain.Refs
-	RexBin     string
-	CmdTimeout time.Duration
-	QueueSize  int
-	Runner     Runner
-	Logger     *slog.Logger
-	Now        func() time.Time
+	Bus         Publisher
+	Refs        *domain.Refs
+	RexBin      string
+	CmdTimeout  time.Duration
+	QueueSize   int
+	Concurrency int
+	Runner      Runner
+	Logger      *slog.Logger
+	Now         func() time.Time
 }
 
 type job struct {
@@ -69,8 +73,9 @@ type Worker struct {
 	logger     *slog.Logger
 	now        func() time.Time
 
-	mu     sync.Mutex
-	closed bool
+	mu          sync.Mutex
+	closed      bool
+	targetLocks [targetLockStripes]sync.Mutex
 
 	jobs   chan job
 	cancel context.CancelFunc
@@ -121,6 +126,11 @@ func New(opts Options) *Worker {
 		qsize = defaultQueueSize
 	}
 
+	concurrency := opts.Concurrency
+	if concurrency <= 0 {
+		concurrency = defaultConcurrency
+	}
+
 	logger := opts.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -154,9 +164,11 @@ func New(opts Options) *Worker {
 		cancel:     cancel,
 	}
 
-	w.wg.Add(1)
+	w.wg.Add(concurrency)
 
-	go w.loop(ctx)
+	for range concurrency {
+		go w.loop(ctx)
+	}
 
 	return w
 }
@@ -324,8 +336,27 @@ func (w *Worker) loop(ctx context.Context) {
 	defer w.wg.Done()
 
 	for j := range w.jobs {
-		w.deliver(ctx, j)
+		w.deliverSerialized(ctx, j)
 	}
+}
+
+func (w *Worker) deliverSerialized(ctx context.Context, j job) {
+	lock := w.targetLock(j.ref)
+	lock.Lock()
+	defer lock.Unlock()
+
+	w.deliver(ctx, j)
+}
+
+func (w *Worker) targetLock(ref domain.AgentRef) *sync.Mutex {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(ref.RexServer))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(ref.RexSession))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(ref.RexBlock))
+
+	return &w.targetLocks[h.Sum32()%targetLockStripes]
 }
 
 func (w *Worker) deliver(ctx context.Context, j job) {

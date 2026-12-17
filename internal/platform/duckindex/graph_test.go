@@ -169,3 +169,176 @@ func TestIndex_KnowledgeGraphAndMissionQuestions(t *testing.T) {
 		t.Errorf("ValidateReadOnlySQL rejected FROM GRAPH_TABLE: %v", err)
 	}
 }
+
+func TestIndex_KnowledgeGraphScopesAndIsolation(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+
+	idx, err := duckindex.Open(ctx, filepath.Join(t.TempDir(), "hub.duckdb"), nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	defer func() { _ = idx.Close() }()
+
+	seedScopedGraphFixtures(t, idx)
+
+	assertMissionScopeIsolation(t, idx)
+	assertScoutScopeIsolation(t, idx)
+	assertPlanAndProjectMissionsOnly(t, idx)
+}
+
+func seedScopedGraphFixtures(t *testing.T, idx *duckindex.Index) {
+	t.Helper()
+
+	ctx := t.Context()
+
+	const (
+		planSlug = "core-plan"
+		scoutID  = "SC1"
+	)
+
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+
+	if err := idx.ReplaceProjectPlans(ctx, "agentink", []duckindex.PlanRecord{
+		{
+			Project: "agentink", PlanID: planSlug, Title: "Core Plan", Path: "docs/plans/core-plan.md",
+			TotalCount: 1, DoneCount: 0,
+			Items: []duckindex.PlanItemRecord{
+				{Project: "agentink", PlanID: planSlug, Ord: 1, SpecID: "INK-10", Title: "Knowledge Graph", Status: "doing"},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("ReplaceProjectPlans: %v", err)
+	}
+
+	q1, _ := json.Marshal(map[string]any{
+		"question": map[string]any{
+			"kind":       "decision",
+			"title":      "Mission M1 decision",
+			"mission_id": "M1",
+			"spec_id":    "INK-10",
+			"options":    []map[string]any{{"key": "A", "label": "Yes", "recommended": true}},
+		},
+	})
+	q2, _ := json.Marshal(map[string]any{
+		"question": map[string]any{
+			"kind":    "decision",
+			"title":   "Standalone spec question",
+			"spec_id": "INK-10",
+			"options": []map[string]any{{"key": "A", "label": "Yes", "recommended": true}},
+		},
+	})
+
+	for _, env := range []eventlog.Envelope{
+		{ID: "E1", Type: "QuestionAsked", At: now, Project: "agentink", Subject: "question/Q1", Rev: 1, Data: q1},
+		{ID: "E2", Type: "QuestionAsked", At: now.Add(time.Second), Project: "agentink", Subject: "question/Q2", Rev: 1, Data: q2},
+	} {
+		if err := idx.ApplyEvent(ctx, env); err != nil {
+			t.Fatalf("ApplyEvent %s: %v", env.ID, err)
+		}
+	}
+
+	enrichments := []api.DecisionEnrichment{
+		{
+			QuestionID: "Q1", Project: "agentink", PlanID: planSlug, SpecID: "INK-10", MissionID: "M1",
+			SourceKind: "question", Domain: "workflow", Impact: "strategic", DecisionKind: "scope",
+			ClusterID: "m-m1-flow", ClusterLabel: "M1 Flow", Mode: "heuristic", EnrichedAt: now,
+		},
+		{
+			QuestionID: "mission:M1:turn-1", Project: "agentink", PlanID: planSlug, SpecID: "INK-10", MissionID: "M1",
+			SourceKind: "mission_log", SourceTitle: "T1: Implement mission graph", Status: "confirmed",
+			Domain: "data", Impact: "tactical", DecisionKind: "tradeoff",
+			ClusterID: "m-m1-data", ClusterLabel: "M1 Data", Mode: "heuristic", EnrichedAt: now,
+		},
+		{
+			QuestionID: "spec:INK-10:D1", Project: "agentink", PlanID: planSlug, SpecID: "INK-10",
+			SourceKind: "spec_doc", SourceTitle: "D1: Spec markdown decision", Status: "confirmed",
+			Domain: "architecture", Impact: "strategic", DecisionKind: "invariant",
+			ClusterID: "ink-10-arch", ClusterLabel: "INK-10 Arch", Mode: "heuristic", EnrichedAt: now,
+		},
+		{
+			QuestionID: "scout:SC1:wp-1", Project: "agentink", ScoutID: scoutID, MissionID: scoutID,
+			SourceKind: "scout_doc", SourceTitle: "WP: Benchmark DuckPGQ", Status: "confirmed",
+			Domain: "data", Impact: "tactical", DecisionKind: "tradeoff",
+			ClusterID: "s-sc1-bench", ClusterLabel: "SC1 Bench", Mode: "heuristic", EnrichedAt: now,
+		},
+	}
+
+	if err := idx.SyncEnrichments(ctx, enrichments); err != nil {
+		t.Fatalf("SyncEnrichments: %v", err)
+	}
+}
+
+func assertMissionScopeIsolation(t *testing.T, idx *duckindex.Index) {
+	t.Helper()
+
+	mGraph, err := idx.QueryKnowledgeGraph(t.Context(), duckindex.GraphQuery{
+		Project: "agentink", ScopeKind: "mission", MissionID: "M1",
+	})
+	if err != nil {
+		t.Fatalf("QueryKnowledgeGraph(mission M1): %v", err)
+	}
+
+	if mGraph.Summary.TotalDecisions != 2 || mGraph.Summary.ScopeKind != "mission" || mGraph.Summary.MissionID != "M1" {
+		t.Fatalf("mission M1 graph = %+v, want 2 decisions", mGraph.Summary)
+	}
+
+	for _, n := range mGraph.Nodes {
+		if n.Kind == "decision" && (n.SourceKind == "spec_doc" || n.SourceKind == "scout_doc") {
+			t.Fatalf("mission graph leaked forbidden source_kind %q (%s)", n.SourceKind, n.ID)
+		}
+	}
+}
+
+func assertScoutScopeIsolation(t *testing.T, idx *duckindex.Index) {
+	t.Helper()
+
+	const scoutID = "SC1"
+
+	sGraph, err := idx.QueryKnowledgeGraph(t.Context(), duckindex.GraphQuery{
+		Project: "agentink", ScopeKind: "scout", ScoutID: scoutID,
+	})
+	if err != nil {
+		t.Fatalf("QueryKnowledgeGraph(scout SC1): %v", err)
+	}
+
+	if sGraph.Summary.TotalDecisions != 1 || sGraph.Summary.ScopeKind != "scout" || sGraph.Summary.ScoutID != scoutID {
+		t.Fatalf("scout SC1 graph = %+v, want 1 decision", sGraph.Summary)
+	}
+}
+
+func assertPlanAndProjectMissionsOnly(t *testing.T, idx *duckindex.Index) {
+	t.Helper()
+
+	ctx := t.Context()
+
+	pGraph, err := idx.QueryKnowledgeGraph(ctx, duckindex.GraphQuery{
+		Project: "agentink", ScopeKind: "plan", PlanID: "core-plan",
+	})
+	if err != nil {
+		t.Fatalf("QueryKnowledgeGraph(plan): %v", err)
+	}
+
+	if pGraph.Summary.TotalDecisions != 4 {
+		t.Fatalf("plan all graph total = %d, want 4", pGraph.Summary.TotalDecisions)
+	}
+
+	projMissions, err := idx.QueryKnowledgeGraph(ctx, duckindex.GraphQuery{
+		Project: "agentink", ScopeKind: "project", SourceFilter: "missions",
+	})
+	if err != nil {
+		t.Fatalf("QueryKnowledgeGraph(project missions): %v", err)
+	}
+
+	if projMissions.Summary.TotalDecisions != 2 || projMissions.Summary.SourceFilter != "missions" {
+		t.Fatalf("project missions-only graph = %+v, want 2 decisions", projMissions.Summary)
+	}
+
+	for _, n := range projMissions.Nodes {
+		if n.Kind == "decision" && n.SourceKind == "spec_doc" {
+			t.Fatalf("project missions-only graph leaked spec_doc %s", n.ID)
+		}
+	}
+}

@@ -80,6 +80,21 @@ export function createMissionDialogController(ctx) {
     }
   }
 
+  async function reopenMission(missionId) {
+    try {
+      const m = await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/reopen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      showBanner(m.agent_session_id ? `Resumed mission ${missionId} in Rex.` : `Reopened mission ${missionId} in Rex.`);
+      await refreshAll();
+      renderMissionHistoryInDialog();
+    } catch (err) {
+      showBanner(`Could not reopen mission: ${err.message}`, 'error');
+    }
+  }
+
   function renderMissionRow(ms) {
     const active = isActiveMission(ms);
     const launchOn = Boolean(state.hubStatus?.agent_launch_enabled);
@@ -146,7 +161,16 @@ export function createMissionDialogController(ctx) {
               },
               'Stop',
             )
-          : null,
+          : el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-quiet btn-xs',
+                disabled: !launchOn,
+                onClick: () => void reopenMission(ms.mission_id),
+              },
+              ms.agent_session_id ? 'Resume' : 'Reopen',
+            ),
       ),
     );
   }
@@ -284,7 +308,7 @@ export function createMissionDialogController(ctx) {
     const banner = document.getElementById('m-launch-banner');
     if (banner) {
       banner.textContent = launchOn
-        ? `Live Rex dispatch enabled (max ${maxActive} concurrent missions). Copy fallback also available.`
+        ? `Live Rex dispatch enabled (max ${maxActive} concurrent; extra missions queue automatically). Copy fallback also available.`
         : 'Live Rex dispatch is OFF (start inkd with --enable-agent-launch). Copy Command / Copy Brief fallback stays active.';
       banner.classList.toggle('is-live-on', launchOn);
     }
@@ -675,6 +699,7 @@ export function createMissionDialogController(ctx) {
     focusMission,
     sendMissionInput,
     stopMission,
+    reopenMission,
     selectedMissionProject,
     renderMissionDialogMeta,
     renderMissionHistoryInDialog,

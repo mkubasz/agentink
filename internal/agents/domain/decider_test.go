@@ -46,6 +46,20 @@ func TestDecideLaunch_Table(t *testing.T) {
 				MissionID: "M1", Project: testProject, Profile: testProfileAgy, RuntimeKind: domain.RuntimeKindRex,
 			},
 		},
+		{
+			name: "queue on limit emits queued only when at cap",
+			in: domain.LaunchDecisionInput{
+				EnableLaunch: true, HasRuntime: true, InFlightCount: 4, MaxActive: 4, QueueOnLimit: true, MaxQueueSize: 100,
+				MissionID: "M2", Project: testProject, Profile: testProfileAgy, RuntimeKind: domain.RuntimeKindRex,
+			},
+		},
+		{
+			name: "queue full rejects with ErrMaxActiveMissions",
+			in: domain.LaunchDecisionInput{
+				EnableLaunch: true, HasRuntime: true, InFlightCount: 4, QueuedPending: 10, MaxActive: 4, QueueOnLimit: true, MaxQueueSize: 10,
+			},
+			wantErr: domain.ErrMaxActiveMissions,
+		},
 	}
 
 	for _, tt := range tests {
@@ -63,6 +77,14 @@ func TestDecideLaunch_Table(t *testing.T) {
 
 			if dec.Deduplicated != tt.wantDedup {
 				t.Fatalf("Deduplicated = %v, want %v", dec.Deduplicated, tt.wantDedup)
+			}
+
+			if tt.in.QueueOnLimit && tt.in.InFlightCount >= tt.in.MaxActive {
+				if !dec.QueuedOnly || dec.Queued.MissionID != tt.in.MissionID || dec.Launching.MissionID != "" {
+					t.Fatalf("expected queued-only decision, got %+v", dec)
+				}
+
+				return
 			}
 
 			if !tt.wantDedup && (dec.Queued.MissionID != tt.in.MissionID || dec.Launching.MissionID != tt.in.MissionID) {

@@ -19,13 +19,13 @@ func (b *BatchTagger) enrichHeuristic(
 	toProcess []duckindex.EnrichmentCandidate,
 	all []duckindex.EnrichmentCandidate,
 	knownComponents []string,
-	specCtx *SpecContext,
+	scopeCtx *ScopeContext,
 ) []api.DecisionEnrichment {
 	now := b.now().UTC()
 	out := make([]api.DecisionEnrichment, 0, len(toProcess))
 
 	for _, c := range toProcess {
-		out = append(out, b.classifyOneHeuristic(c, all, knownComponents, specCtx, now))
+		out = append(out, b.classifyOneHeuristic(c, all, knownComponents, scopeCtx, now))
 	}
 
 	return out
@@ -35,7 +35,7 @@ func (b *BatchTagger) classifyOneHeuristic(
 	c duckindex.EnrichmentCandidate,
 	all []duckindex.EnrichmentCandidate,
 	knownComponents []string,
-	specCtx *SpecContext,
+	scopeCtx *ScopeContext,
 	now time.Time,
 ) api.DecisionEnrichment {
 	hay := strings.ToLower(strings.Join([]string{
@@ -48,11 +48,29 @@ func (b *BatchTagger) classifyOneHeuristic(
 	comps := inferComponents(hay, knownComponents)
 	topics := inferTopics(c, domain, comps)
 	edges := inferEdges(c, all, comps)
-	clID, clLabel, clSummary := inferHeuristicCluster(c, domain, comps, specCtx)
+	clID, clLabel, clSummary := inferHeuristicCluster(c, domain, comps, scopeCtx)
 
+	planID := c.PlanID
 	specID := c.SpecID
-	if specID == "" && specCtx != nil {
-		specID = specCtx.SpecID
+	missionID := c.MissionID
+	scoutID := c.ScoutID
+
+	if scopeCtx != nil {
+		if planID == "" {
+			planID = scopeCtx.PlanID
+		}
+
+		if specID == "" && scopeCtx.Kind == ScopeSpec {
+			specID = scopeCtx.SpecID
+		}
+
+		if missionID == "" && scopeCtx.Kind == ScopeMission {
+			missionID = scopeCtx.MissionID
+		}
+
+		if scoutID == "" && scopeCtx.Kind == ScopeScout {
+			scoutID = scopeCtx.ScoutID
+		}
 	}
 
 	srcKind := c.SourceKind
@@ -63,7 +81,10 @@ func (b *BatchTagger) classifyOneHeuristic(
 	return NormalizeEnrichment(api.DecisionEnrichment{
 		QuestionID:      c.QuestionID,
 		Project:         c.Project,
+		PlanID:          planID,
 		SpecID:          specID,
+		MissionID:       missionID,
+		ScoutID:         scoutID,
 		SourceKind:      srcKind,
 		SourceTitle:     c.Title,
 		AnswerChoice:    c.AnswerChoice,
@@ -87,7 +108,7 @@ func (b *BatchTagger) classifyOneHeuristic(
 	}, knownComponents)
 }
 
-func inferHeuristicCluster(c duckindex.EnrichmentCandidate, domain string, comps []string, specCtx *SpecContext) (id, label, summary string) {
+func inferHeuristicCluster(c duckindex.EnrichmentCandidate, domain string, comps []string, scopeCtx *ScopeContext) (id, label, summary string) {
 	domainTitles := map[string]struct{ slug, title, summary string }{
 		"architecture": {"core-architecture", "Architecture & Boundaries", "Core structural, module, and contract decisions."},
 		"data":         {"data-and-storage", "Data, Index & Graph", "Storage, event log, DuckDB/DuckPGQ, and indexing choices."},
@@ -103,16 +124,29 @@ func inferHeuristicCluster(c duckindex.EnrichmentCandidate, domain string, comps
 		meta = domainTitles["architecture"]
 	}
 
+	_ = comps
+
+	if scopeCtx != nil {
+		switch scopeCtx.Kind {
+		case ScopeMission:
+			return meta.slug, "Mission: " + meta.title, meta.summary
+		case ScopeScout:
+			return meta.slug, "Scout: " + meta.title, meta.summary
+		case ScopePlan:
+			if scopeCtx.PlanID != "" {
+				return meta.slug, fmt.Sprintf("Plan %s: %s", scopeCtx.PlanID, meta.title), meta.summary
+			}
+		}
+	}
+
 	specPrefix := firstNonEmpty(c.SpecID)
-	if specPrefix == "" && specCtx != nil {
-		specPrefix = specCtx.SpecID
+	if specPrefix == "" && scopeCtx != nil && scopeCtx.Kind == ScopeSpec {
+		specPrefix = scopeCtx.SpecID
 	}
 
 	if specPrefix != "" {
 		return meta.slug, fmt.Sprintf("%s: %s", specPrefix, meta.title), meta.summary
 	}
-
-	_ = comps
 
 	return meta.slug, meta.title, meta.summary
 }
@@ -275,13 +309,31 @@ func scoreCandidateEdge(c, other duckindex.EnrichmentCandidate, selfToks map[str
 		return scoredEdge{}, false
 	}
 
-	// Direct same round / same spec link.
+	// Direct same round / same mission / same scout / same spec link.
 	if c.RoundID != "" && c.RoundID == other.RoundID && c.QuestionID > other.QuestionID {
 		return scoredEdge{
 			id:     other.QuestionID,
 			rel:    "relates_to",
 			weight: 0.9,
 			reason: "same clarify round " + c.RoundID,
+		}, true
+	}
+
+	if c.ScoutID != "" && c.ScoutID == other.ScoutID && c.QuestionID > other.QuestionID {
+		return scoredEdge{
+			id:     other.QuestionID,
+			rel:    "relates_to",
+			weight: 0.88,
+			reason: "same scout expedition " + shortScopeToken(c.ScoutID),
+		}, true
+	}
+
+	if c.MissionID != "" && c.MissionID == other.MissionID && c.QuestionID > other.QuestionID {
+		return scoredEdge{
+			id:     other.QuestionID,
+			rel:    "depends_on",
+			weight: 0.86,
+			reason: "same mission " + shortScopeToken(c.MissionID),
 		}, true
 	}
 

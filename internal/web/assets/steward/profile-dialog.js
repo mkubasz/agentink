@@ -586,25 +586,105 @@ export function createStewardProfileDialog(ctx) {
   function renderHubProfileTab(container) {
     const t = tr();
     const st = host.getHubStatus ? host.getHubStatus() : null;
-    if (!st) {
-      container.replaceChildren(uiEl('p', { className: 'mono-meta', textContent: t.noHubStatus }));
-      return;
-    }
+    const effectiveLimit = state.config?.max_active_missions || st?.max_active_missions || 4;
 
-    const summaryCard = ShadCard({
-      title: t.hubStatusTitle,
-      description: `Data directory: ${st.data_dir || '—'}`,
-      badge: ShadBadge({ label: st.version || 'dev', variant: 'outline' }),
-      body: uiEl(
-        'div',
-        { className: 'steward-hub-kv' },
-        uiEl('span', { className: 'mono-meta', textContent: `HTTP Panel: ${st.http || 'off'}` }),
-        uiEl('span', { className: 'mono-meta', textContent: `Projects: ${st.projects ?? 0} · Open Questions: ${st.open_questions ?? 0}` }),
-        uiEl('span', { className: 'mono-meta', textContent: `Live Agent Launch: ${st.agent_launch_enabled ? 'ON' : 'OFF'} · Max Active Missions: ${st.max_active_missions ?? 4}` }),
-      ),
+    const summaryCard = st
+      ? ShadCard({
+          title: t.hubStatusTitle,
+          description: `Data directory: ${st.data_dir || '—'}`,
+          badge: ShadBadge({ label: st.version || 'dev', variant: 'outline' }),
+          body: uiEl(
+            'div',
+            { className: 'steward-hub-kv' },
+            uiEl('span', { className: 'mono-meta', textContent: `HTTP Panel: ${st.http || 'off'}` }),
+            uiEl('span', { className: 'mono-meta', textContent: `Projects: ${st.projects ?? 0} · Open Questions: ${st.open_questions ?? 0}` }),
+            uiEl('span', { className: 'mono-meta', textContent: `Live Agent Launch: ${st.agent_launch_enabled ? 'ON' : 'OFF'} · Max Active Missions: ${effectiveLimit}` }),
+          ),
+        })
+      : uiEl('p', { className: 'mono-meta', textContent: t.noHubStatus });
+
+    const limitInput = uiEl('input', {
+      type: 'number',
+      id: 'prof-hub-max-missions',
+      className: 'text-input',
+      min: '1',
+      max: '500',
+      step: '1',
+      value: String(effectiveLimit),
     });
 
-    const profileCards = (st.agent_profiles || []).map((prof) =>
+    const limitStatus = uiEl('span', { className: 'mono-meta', textContent: state.profileStatusMessage });
+
+    const presetRow = uiEl(
+      'div',
+      { className: 'steward-preset-row' },
+      uiEl('span', { className: 'mono-meta', textContent: t.presets }),
+      ...[4, 16, 50, 100, 200].map((val) =>
+        uiEl('button', {
+          type: 'button',
+          className: `btn btn-quiet btn-xs${Number(effectiveLimit) === val ? ' is-active' : ''}`,
+          textContent: String(val),
+          onClick: () => {
+            limitInput.value = String(val);
+          },
+        }),
+      ),
+    );
+
+    const limitForm = uiEl(
+      'form',
+      {
+        className: 'profile-form',
+        onSubmit: async (e) => {
+          e.preventDefault();
+          const parsed = Number.parseInt(limitInput.value, 10);
+          if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) {
+            state.profileStatusMessage = t.maxActiveMissionsInvalid;
+            renderProfileBody();
+            return;
+          }
+          try {
+            const updated = await host.apiFetch('/v1/steward/config', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ max_active_missions: parsed }),
+            });
+            state.config = updated;
+            if (host.refreshHubStatus) {
+              await host.refreshHubStatus();
+            }
+            state.profileStatusMessage = tr().maxActiveMissionsSaved(parsed);
+            renderProfileBody();
+          } catch (err) {
+            state.profileStatusMessage = tr().saveError(err.message);
+            renderProfileBody();
+          }
+        },
+      },
+      uiEl(
+        'div',
+        { className: 'mission-field' },
+        uiEl('label', { for: 'prof-hub-max-missions', className: 'field-label', textContent: t.maxActiveMissionsLabel }),
+        uiEl('span', { className: 'mono-meta', textContent: t.maxActiveMissionsHint }),
+        limitInput,
+      ),
+      presetRow,
+      uiEl(
+        'div',
+        { className: 'sheet-footer mission-footer' },
+        limitStatus,
+        uiEl('button', { type: 'submit', className: 'btn btn-primary btn-xs', textContent: t.saveLimitBtn }),
+      ),
+    );
+
+    const limitCard = ShadCard({
+      title: t.maxActiveMissionsTitle,
+      description: t.maxActiveMissionsDesc,
+      badge: ShadBadge({ label: `${effectiveLimit} max`, variant: 'agent' }),
+      body: limitForm,
+    });
+
+    const profileCards = (st?.agent_profiles || []).map((prof) =>
       ShadCard({
         title: prof.label || prof.id,
         description: `Default model: ${prof.default_model || '—'} · Effort: ${prof.default_effort || '—'}`,
@@ -619,6 +699,7 @@ export function createStewardProfileDialog(ctx) {
 
     container.replaceChildren(
       summaryCard,
+      limitCard,
       uiEl('h2', { className: 'section-heading', textContent: t.operatorProfilesHeading }),
       uiEl('div', { className: 'steward-provider-grid' }, ...profileCards),
     );

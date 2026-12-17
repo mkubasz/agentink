@@ -445,3 +445,107 @@ Build AgentInk clean-room hub with DuckDB analytics and Python OCR worker.
 		t.Fatalf("ReportStore.List = %+v, want 1 matching report", listed)
 	}
 }
+
+func TestScopeContextExtractors_MissionScoutPlanProject(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	mCtx := buildTestMissionScopeContext(t, now)
+	sCtx := buildTestScoutScopeContext(t)
+
+	store, err := domain.OpenStore(filepath.Join(t.TempDir(), "decision-graph.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tagger := domain.NewBatchTagger(store, nil, func() time.Time { return now })
+
+	assertScopedEnrichment(t, tagger, &mCtx, api.KnowledgeEnrichRequest{
+		Project: "agentink", ScopeKind: domain.ScopeMission, MissionID: mCtx.MissionID, Mode: "heuristic",
+	}, 1, "m-")
+	assertScopedEnrichment(t, tagger, &sCtx, api.KnowledgeEnrichRequest{
+		Project: "agentink", ScopeKind: domain.ScopeScout, ScoutID: sCtx.ScoutID, Mode: "heuristic",
+	}, 3, "s-")
+}
+
+func buildTestMissionScopeContext(t *testing.T, now time.Time) domain.ScopeContext {
+	t.Helper()
+
+	mission := api.MissionView{
+		MissionID: "01MISSIONABC123",
+		Project:   "agentink",
+		Profile:   "agy",
+		Status:    "running",
+		Prompt:    "Add 5-level scope selector for Knowledge Base graph",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	acts := []api.MissionActivity{
+		{At: now.Add(time.Second), MissionID: mission.MissionID, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: "Isolate mission graph from specs"}},
+		{At: now.Add(2 * time.Second), MissionID: mission.MissionID, Kind: api.ActivityTurnEnd, Text: &api.ClippedText{Text: "Implemented mission_log extractor and strict SQL isolation from spec_doc rows."}},
+	}
+
+	mCtx := domain.ExtractMissionContext(mission, acts, "")
+	if mCtx.Kind != domain.ScopeMission || len(mCtx.ExtraCands) != 1 {
+		t.Fatalf("ExtractMissionContext = kind=%q cands=%d, want mission / 1", mCtx.Kind, len(mCtx.ExtraCands))
+	}
+
+	if mCtx.ExtraCands[0].SourceKind != "mission_log" || mCtx.ExtraCands[0].MissionID != mission.MissionID {
+		t.Fatalf("unexpected mission candidate: %+v", mCtx.ExtraCands[0])
+	}
+
+	return mCtx
+}
+
+func buildTestScoutScopeContext(t *testing.T) domain.ScopeContext {
+	t.Helper()
+
+	exp := api.ScoutExpedition{
+		ID:        "01SCOUTXYZ987",
+		Project:   "agentink",
+		Topic:     "DuckPGQ performance benchmarks",
+		Objective: "Compare DuckPGQ GRAPH_TABLE against SQL CTE fallback",
+		Status:    "completed",
+		Waypoints: []api.ScoutWaypoint{
+			{ID: "wp-1", Title: "SQL/PGQ query latency", Status: "done", Note: "Sub-5ms on 500 nodes."},
+		},
+	}
+	reportMD := "## Findings\nDuckPGQ handles multi-hop traversals cleanly with zero external server.\n\n## Recommendation\nKeep CTE fallback for offline hosts.\n"
+
+	sCtx := domain.ExtractScoutContext(exp, reportMD)
+	if sCtx.Kind != domain.ScopeScout || len(sCtx.ExtraCands) != 3 {
+		t.Fatalf("ExtractScoutContext = kind=%q cands=%d, want scout / 3", sCtx.Kind, len(sCtx.ExtraCands))
+	}
+
+	for _, c := range sCtx.ExtraCands {
+		if c.SourceKind != "scout_doc" || c.ScoutID != exp.ID {
+			t.Fatalf("unexpected scout candidate: %+v", c)
+		}
+	}
+
+	return sCtx
+}
+
+func assertScopedEnrichment(
+	t *testing.T,
+	tagger *domain.BatchTagger,
+	sc *domain.ScopeContext,
+	req api.KnowledgeEnrichRequest,
+	wantCount int,
+	wantClusterPrefix string,
+) {
+	t.Helper()
+
+	res, items, err := tagger.EnrichWithScope(context.Background(), sc.ExtraCands, []string{"knowledge", "duckindex"}, req, sc)
+	if err != nil {
+		t.Fatalf("EnrichWithScope(%s): %v", req.ScopeKind, err)
+	}
+
+	if res.ScopeKind != req.ScopeKind || len(items) != wantCount {
+		t.Fatalf("unexpected %s enrich result: res=%+v items=%d", req.ScopeKind, res, len(items))
+	}
+
+	if !strings.HasPrefix(items[0].ClusterID, wantClusterPrefix) {
+		t.Errorf("expected cluster prefix %q, got %q", wantClusterPrefix, items[0].ClusterID)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -194,4 +195,90 @@ func assertRestartReconcileAndAllowAnyRefusal(t *testing.T, cfg config.Config, d
 			t.Fatalf("WebHandler %s with HTTPAllowAny=true got %d, want 403", path, rec.Code)
 		}
 	}
+}
+
+func waitMissionStatusByAPI(ctx context.Context, t *testing.T, c *client.Client, project, missionID, want string) {
+	t.Helper()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		list, err := c.Missions(ctx, map[string]string{"project": project})
+		if err == nil {
+			for _, mv := range list {
+				if mv.MissionID == missionID && mv.Status == want {
+					return
+				}
+			}
+		}
+
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	list, _ := c.Missions(ctx, map[string]string{"project": project})
+	t.Fatalf("mission %s did not transition to %q: %+v", missionID, want, list)
+}
+
+func TestApp_ProfileMaxActiveMissionsUpdatesLiveAndDispatchesQueued(t *testing.T) {
+	t.Parallel()
+
+	dataDir := t.TempDir()
+	repoDir := t.TempDir()
+	fakeRex := writeFakeRexAPI(t, t.TempDir())
+
+	cfg := config.Config{
+		DataDir:           dataDir,
+		RenderOff:         true,
+		RexBin:            fakeRex,
+		EnableAgentLaunch: true,
+		MaxActiveMissions: 1,
+	}
+
+	a, err := app.New(cfg, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	defer func() { _ = a.Close() }()
+
+	srv := httptest.NewServer(a.Handler())
+	defer srv.Close()
+
+	c := client.NewHTTP(srv.URL, srv.Client())
+	ctx := context.Background()
+
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: "demo", Path: repoDir}); err != nil {
+		t.Fatalf("RegisterProject: %v", err)
+	}
+
+	m1, err := c.LaunchMission(ctx, "demo", api.LaunchMissionRequest{Prompt: "first", IdempotencyKey: "p1"})
+	if err != nil || m1.Status != "running" {
+		t.Fatalf("m1 = (%+v, %v), want running", m1, err)
+	}
+
+	m2, err := c.LaunchMission(ctx, "demo", api.LaunchMissionRequest{Prompt: "second", IdempotencyKey: "p2"})
+	if err != nil || m2.Status != "queued" {
+		t.Fatalf("m2 = (%+v, %v), want queued", m2, err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, srv.URL+"/v1/steward/config", bytes.NewBufferString(`{"max_active_missions":100}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PUT /v1/steward/config: %v", err)
+	}
+
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /v1/steward/config status=%d, want 200", resp.StatusCode)
+	}
+
+	st, err := c.Status(ctx)
+	if err != nil || st.MaxActiveMissions != 100 {
+		t.Fatalf("Status after profile update = (%+v, %v), want max_active_missions=100", st, err)
+	}
+
+	waitMissionStatusByAPI(ctx, t, c, "demo", m2.MissionID, "running")
 }

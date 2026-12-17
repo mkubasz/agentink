@@ -5,37 +5,43 @@ import "github.com/mkubasz/agentink/internal/platform/api"
 // LaunchDecisionInput captures the immutable projection state needed by
 // DecideLaunch without performing any I/O (Decider pattern).
 type LaunchDecisionInput struct {
-	EnableLaunch bool
-	HasRuntime   bool
-	ActiveCount  int
-	MaxActive    int
-	HasDuplicate bool
-	Duplicate    api.MissionView
-	MissionID    string
-	Project      string
-	Cwd          string
-	SpecID       string
-	Workflow     string
-	Stage        string
-	Profile      string
-	Model        string
-	Effort       string
-	Prompt       string
-	RuntimeKind  string
-	IdempKey     string
-	SkillItems   []api.SkillPreviewItem
+	EnableLaunch  bool
+	HasRuntime    bool
+	ActiveCount   int
+	InFlightCount int
+	QueuedPending int
+	MaxActive     int
+	QueueOnLimit  bool
+	MaxQueueSize  int
+	HasDuplicate  bool
+	Duplicate     api.MissionView
+	MissionID     string
+	Project       string
+	Cwd           string
+	SpecID        string
+	Workflow      string
+	Stage         string
+	Profile       string
+	Model         string
+	Effort        string
+	Prompt        string
+	RuntimeKind   string
+	IdempKey      string
+	SkillItems    []api.SkillPreviewItem
 }
 
 // LaunchDecision is the pure output of DecideLaunch.
 type LaunchDecision struct {
 	Deduplicated bool
+	QueuedOnly   bool
 	Existing     api.MissionView
 	Queued       MissionQueuedData
 	Launching    MissionLaunchingData
 }
 
 // DecideLaunch validates mission launch invariants and returns either an
-// existing deduplicated mission or the pure Queued+Launching event payloads.
+// existing deduplicated mission, a queued-only decision when waiting for a slot,
+// or the pure Queued+Launching event payloads for immediate dispatch.
 func DecideLaunch(in LaunchDecisionInput) (LaunchDecision, error) {
 	if !in.EnableLaunch {
 		return LaunchDecision{}, ErrLaunchDisabled
@@ -49,26 +55,39 @@ func DecideLaunch(in LaunchDecisionInput) (LaunchDecision, error) {
 		return LaunchDecision{Deduplicated: true, Existing: in.Duplicate}, nil
 	}
 
-	if in.MaxActive > 0 && in.ActiveCount >= in.MaxActive {
+	queued := MissionQueuedData{
+		MissionID:      in.MissionID,
+		Project:        in.Project,
+		Cwd:            in.Cwd,
+		SpecID:         in.SpecID,
+		Workflow:       in.Workflow,
+		Stage:          in.Stage,
+		Profile:        in.Profile,
+		Model:          in.Model,
+		Effort:         in.Effort,
+		Prompt:         in.Prompt,
+		RuntimeKind:    in.RuntimeKind,
+		IdempotencyKey: in.IdempKey,
+		SkillItems:     append([]api.SkillPreviewItem(nil), in.SkillItems...),
+	}
+
+	if in.QueueOnLimit {
+		if in.MaxActive > 0 && (in.InFlightCount >= in.MaxActive || in.QueuedPending > 0) {
+			if in.MaxQueueSize > 0 && in.QueuedPending >= in.MaxQueueSize {
+				return LaunchDecision{}, ErrMaxActiveMissions
+			}
+
+			return LaunchDecision{
+				QueuedOnly: true,
+				Queued:     queued,
+			}, nil
+		}
+	} else if in.MaxActive > 0 && in.ActiveCount >= in.MaxActive {
 		return LaunchDecision{}, ErrMaxActiveMissions
 	}
 
 	return LaunchDecision{
-		Queued: MissionQueuedData{
-			MissionID:      in.MissionID,
-			Project:        in.Project,
-			Cwd:            in.Cwd,
-			SpecID:         in.SpecID,
-			Workflow:       in.Workflow,
-			Stage:          in.Stage,
-			Profile:        in.Profile,
-			Model:          in.Model,
-			Effort:         in.Effort,
-			Prompt:         in.Prompt,
-			RuntimeKind:    in.RuntimeKind,
-			IdempotencyKey: in.IdempKey,
-			SkillItems:     append([]api.SkillPreviewItem(nil), in.SkillItems...),
-		},
+		Queued: queued,
 		Launching: MissionLaunchingData{
 			MissionID:   in.MissionID,
 			RuntimeKind: in.RuntimeKind,
@@ -150,4 +169,26 @@ func DecideStop(cur api.MissionView, found, enableLaunch, hasRuntime bool, reaso
 			Reason:    reason,
 		},
 	}, nil
+}
+
+// DecideReopen validates reopen invariants against the current mission snapshot
+// without performing any I/O. Only terminal missions can be reopened.
+func DecideReopen(cur api.MissionView, found, enableLaunch, hasRuntime bool) error {
+	if !enableLaunch {
+		return ErrLaunchDisabled
+	}
+
+	if !hasRuntime {
+		return ErrRuntimeUnavailable
+	}
+
+	if !found {
+		return ErrMissionNotFound
+	}
+
+	if !IsTerminalMissionStatus(cur.Status) {
+		return ErrMissionAlreadyActive
+	}
+
+	return nil
 }

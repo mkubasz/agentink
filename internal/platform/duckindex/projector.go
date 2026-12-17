@@ -70,6 +70,8 @@ func (idx *Index) applyMission(ctx context.Context, e eventlog.Envelope) error {
 		return idx.applyMissionFailed(ctx, e)
 	case "MissionStopped":
 		return idx.applyMissionStopped(ctx, e)
+	case "MissionReopened":
+		return idx.applyMissionReopened(ctx, e)
 	case "MissionStateChanged":
 		return idx.applyMissionStateChanged(ctx, e)
 	}
@@ -438,6 +440,52 @@ func (idx *Index) applyMissionStopped(ctx context.Context, e eventlog.Envelope) 
 	}
 
 	return idx.execMissionTerminal(ctx, e, d.MissionID, "stopped", nil, d.Reason)
+}
+
+func (idx *Index) applyMissionReopened(ctx context.Context, e eventlog.Envelope) error {
+	var d struct {
+		MissionID   string            `json:"mission_id"`
+		RuntimeKind string            `json:"runtime_kind"`
+		Handle      map[string]string `json:"handle"`
+		ClearHandle bool              `json:"clear_handle"`
+		Model       string            `json:"model"`
+	}
+
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("duckindex: mission reopened payload: %w", err)
+	}
+
+	id := d.MissionID
+	if id == "" {
+		id = missionID(e.Subject)
+	}
+
+	handleJSON := ""
+	if len(d.Handle) > 0 {
+		if raw, err := json.Marshal(d.Handle); err == nil {
+			handleJSON = string(raw)
+		}
+	} else if d.ClearHandle {
+		handleJSON = "{}"
+	}
+
+	at := e.At.UTC().Format(fixedRFC3339Nano)
+
+	_, err := idx.db.ExecContext(ctx,
+		`UPDATE missions
+		 SET status = 'running',
+		     runtime_kind = COALESCE(NULLIF(?, ''), runtime_kind),
+		     handle_json = CASE WHEN ? != '' THEN ? ELSE handle_json END,
+		     model = COALESCE(NULLIF(?, ''), model),
+		     exit_code = NULL,
+		     reason = '',
+		     finished_at = '',
+		     updated_at = ?
+		 WHERE mission_id = ?`,
+		d.RuntimeKind, handleJSON, handleJSON, d.Model, at, id,
+	)
+
+	return err
 }
 
 // applyMissionStateChanged keeps the activity state (ADR 0016); it is apart

@@ -19,9 +19,10 @@ var (
 	ErrPromptTooLarge     = errors.New("agents: mission prompt exceeds 16384 bytes")
 	ErrEmptyPrompt        = errors.New("agents: mission prompt must not be empty")
 	ErrBadIdempotencyKey  = errors.New("agents: idempotency_key must be <= 128 bytes without control characters")
-	ErrMissionNotFound    = errors.New("agents: mission not found")
-	ErrMissionNotActive   = errors.New("agents: mission is not active")
-	ErrMissionTerminal    = errors.New("agents: mission already in terminal state")
+	ErrMissionNotFound      = errors.New("agents: mission not found")
+	ErrMissionNotActive     = errors.New("agents: mission is not active")
+	ErrMissionAlreadyActive = errors.New("agents: mission is already active")
+	ErrMissionTerminal      = errors.New("agents: mission already in terminal state")
 	ErrMaxActiveMissions  = errors.New("agents: active mission limit reached")
 	ErrLaunchDisabled     = errors.New("agents: live agent launch is disabled (start inkd with --enable-agent-launch)")
 )
@@ -125,9 +126,19 @@ type Runtime interface {
 	Stop(ctx context.Context, handle LaunchHandle) error
 }
 
+// RuntimeKindExternal identifies a coding agent session registered from outside
+// AgentInk's own launcher (e.g. a plain terminal without a Rex handle).
+const RuntimeKindExternal = "external"
+
 // KeySender is an optional Runtime extension that sends a single allowlisted
 // terminal key press (e.g. "1", "2", "3", "escape") without bracketed paste or
 // a trailing Enter, for interactive TUI menus such as Claude Code permission prompts.
 type KeySender interface {
 	SendKey(ctx context.Context, handle LaunchHandle, key string) error
+}
+
+// BlockResolver is an optional Runtime extension that resolves a Rex block ID
+// (e.g. from REX_BLOCK in a manually opened terminal pane) into its full LaunchHandle.
+type BlockResolver interface {
+	ResolveBlock(ctx context.Context, server, sessionID, blockID string) (LaunchHandle, error)
 }

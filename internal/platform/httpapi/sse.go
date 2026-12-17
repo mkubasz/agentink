@@ -12,26 +12,34 @@ import (
 )
 
 const (
-	sseSubBuffer = 64
+	sseSubBuffer = 256
 	sseKeepAlive = 25 * time.Second
 )
 
+type sseSubscriber struct {
+	ch      chan api.EventStreamMessage
+	project string
+	subject string
+}
+
 // SSEBroker fans out live hub events to connected GET /v1/events clients.
-// Publishing never blocks on slow consumers, and Close immediately terminates
-// active streams so inkd shuts down without waiting for HTTP write timeouts.
+// Filtering by project/subject happens before buffering so bursts from other
+// missions never overflow a scoped stream. Publishing never blocks on slow
+// consumers, and Close immediately terminates active streams so inkd shuts
+// down without waiting for HTTP write timeouts.
 type SSEBroker struct {
 	mu     sync.Mutex
 	closed bool
 	nextID uint64
-	subs   map[uint64]chan api.EventStreamMessage
+	subs   map[uint64]sseSubscriber
 }
 
 // NewSSEBroker constructs a live event broker.
 func NewSSEBroker() *SSEBroker {
-	return &SSEBroker{subs: map[uint64]chan api.EventStreamMessage{}}
+	return &SSEBroker{subs: map[uint64]sseSubscriber{}}
 }
 
-// Publish broadcasts msg to every connected subscriber without blocking.
+// Publish broadcasts msg to every matching connected subscriber without blocking.
 func (b *SSEBroker) Publish(msg api.EventStreamMessage) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -40,9 +48,13 @@ func (b *SSEBroker) Publish(msg api.EventStreamMessage) {
 		return
 	}
 
-	for _, ch := range b.subs {
+	for _, sub := range b.subs {
+		if !matchesStreamFilter(msg, sub.project, sub.subject) {
+			continue
+		}
+
 		select {
-		case ch <- msg:
+		case sub.ch <- msg:
 		default:
 		}
 	}
@@ -59,13 +71,13 @@ func (b *SSEBroker) Close() {
 
 	b.closed = true
 
-	for id, ch := range b.subs {
-		close(ch)
+	for id, sub := range b.subs {
+		close(sub.ch)
 		delete(b.subs, id)
 	}
 }
 
-func (b *SSEBroker) subscribe() (uint64, chan api.EventStreamMessage, bool) {
+func (b *SSEBroker) subscribe(project, subject string) (uint64, chan api.EventStreamMessage, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -76,7 +88,7 @@ func (b *SSEBroker) subscribe() (uint64, chan api.EventStreamMessage, bool) {
 	b.nextID++
 	id := b.nextID
 	ch := make(chan api.EventStreamMessage, sseSubBuffer)
-	b.subs[id] = ch
+	b.subs[id] = sseSubscriber{ch: ch, project: project, subject: subject}
 
 	return id, ch, true
 }
@@ -85,9 +97,9 @@ func (b *SSEBroker) unsubscribe(id uint64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	if ch, ok := b.subs[id]; ok {
+	if sub, ok := b.subs[id]; ok {
 		delete(b.subs, id)
-		close(ch)
+		close(sub.ch)
 	}
 }
 
@@ -105,7 +117,10 @@ func (b *SSEBroker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{})
 
-	subID, ch, ok := b.subscribe()
+	project := r.URL.Query().Get("project")
+	subject := r.URL.Query().Get("subject")
+
+	subID, ch, ok := b.subscribe(project, subject)
 	if !ok {
 		WriteError(w, http.StatusServiceUnavailable, errors.New("httpapi: event stream closed"))
 
@@ -127,9 +142,6 @@ func (b *SSEBroker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *SSEBroker) streamLoop(w http.ResponseWriter, r *http.Request, flusher http.Flusher, ch <-chan api.EventStreamMessage) {
-	project := r.URL.Query().Get("project")
-	subject := r.URL.Query().Get("subject")
-
 	ticker := time.NewTicker(sseKeepAlive)
 	defer ticker.Stop()
 
@@ -140,10 +152,6 @@ func (b *SSEBroker) streamLoop(w http.ResponseWriter, r *http.Request, flusher h
 		case msg, open := <-ch:
 			if !open {
 				return
-			}
-
-			if !matchesStreamFilter(msg, project, subject) {
-				continue
 			}
 
 			if !writeSSEEvent(w, flusher, msg) {

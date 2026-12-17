@@ -1,70 +1,67 @@
-/* Business & Architecture Report renderer (Tab 2): selector sync,
-   saved reports bar, loading state, Markdown export, and report sections. */
+/* Business & Architecture Report renderer (Tab 2): unified 5-level scope
+   selector sync, saved reports bar, loading state, Markdown export, and report sections. */
 
 import { copyWithFeedback } from '/assets/markdown.js';
 import { renderMermaidCard } from '/assets/mermaid-svg.js';
+
+function savedReportLabel(rep) {
+  const lang = rep.language?.toUpperCase() || 'PL';
+  const src = rep.source_filter ? `·${rep.source_filter}` : '';
+  if (rep.mission_id) return `mission:${rep.mission_id.slice(0, 8)} (${lang})`;
+  if (rep.scout_id) return `scout:${rep.scout_id.slice(0, 8)} (${lang})`;
+  if (rep.spec_id) return `${rep.spec_id}${src} (${lang})`;
+  if (rep.plan_id) return `plan:${rep.plan_id}${src} (${lang})`;
+  return `${rep.project || 'all'}${src} (${lang})`;
+}
+
+function decisionSourcePill(kind) {
+  if (kind === 'spec_doc') return 'spec doc';
+  if (kind === 'mission_log') return 'mission log';
+  if (kind === 'scout_doc') return 'scout finding';
+  return '';
+}
 
 export function createKnowledgeReportView(ctx) {
   const {
     ui,
     el,
     setChildren,
-    clipLabel,
-    getProjects,
-    getProjectFilter,
-    getMissions,
-    specsForProject,
-    ensureDefaultSpecSelected,
-    syncGraphSpecSelector,
+    activeProjectSlug,
+    populateTargetSelect,
+    scopeAllowsSourceFilter,
     generateReport,
     openQuestionDialog,
   } = ctx;
 
   function syncReportSelectors() {
-    ensureDefaultSpecSelected();
-
-    const projSel = document.getElementById('kb-rep-project');
-    const misSel = document.getElementById('kb-rep-mission');
-    const specSel = document.getElementById('kb-rep-spec');
+    const scopeSel = document.getElementById('kb-rep-scope');
+    const targetSel = document.getElementById('kb-rep-target');
+    const targetLabel = document.getElementById('kb-rep-target-label');
+    const sourceWrap = document.getElementById('kb-rep-source-wrap');
+    const sourceSel = document.getElementById('kb-rep-source');
     const fromEl = document.getElementById('kb-rep-from');
     const langEl = document.getElementById('kb-rep-lang');
     const provEl = document.getElementById('kb-rep-provider');
     const llmEl = document.getElementById('kb-rep-llm');
 
-    const projects = getProjects() || [];
-    const activeProj = ui.reportScope.project || getProjectFilter() || projects[0]?.slug || '';
-    ui.reportScope.project = activeProj;
-
-    if (projSel) {
-      setChildren(
-        projSel,
-        el('option', { value: '' }, 'All / Auto'),
-        ...projects.map((p) => el('option', { value: p.slug }, p.name || p.slug)),
-      );
-      projSel.value = activeProj;
+    const proj = ui.reportScope.project || activeProjectSlug();
+    ui.reportScope.project = proj;
+    if (ui.reportScope.scopeKind === 'project' && !ui.reportScope.scopeId && proj) {
+      ui.reportScope.scopeId = proj;
     }
 
-    if (misSel) {
-      const missions = (getMissions() || []).filter((m) => !activeProj || m.project === activeProj);
-      setChildren(
-        misSel,
-        el('option', { value: '' }, 'All missions'),
-        ...missions.slice(0, 30).map((m) =>
-          el('option', { value: m.mission_id }, `${m.mission_id.slice(0, 10)}… · ${clipLabel(m.prompt || m.spec_id || m.status, 42)}`),
-        ),
-      );
-      misSel.value = ui.reportScope.missionId;
-    }
+    if (scopeSel) scopeSel.value = ui.reportScope.scopeKind;
+    ui.reportScope.scopeId = populateTargetSelect(
+      targetSel,
+      targetLabel,
+      ui.reportScope.scopeKind,
+      ui.reportScope.scopeId,
+      proj,
+    );
 
-    if (specSel) {
-      const specs = specsForProject(activeProj);
-      setChildren(
-        specSel,
-        el('option', { value: '' }, 'All specs'),
-        ...specs.map((s) => el('option', { value: s.id }, `${s.id} · ${clipLabel(s.title, 38)}`)),
-      );
-      specSel.value = ui.reportScope.specId;
-    }
+    const allowSource = scopeAllowsSourceFilter(ui.reportScope.scopeKind);
+    if (sourceWrap) sourceWrap.hidden = !allowSource;
+    if (sourceSel) sourceSel.value = allowSource ? ui.reportScope.sourceFilter : '';
 
     if (fromEl) fromEl.value = ui.reportScope.fromRef;
     if (langEl) langEl.value = ui.reportScope.language;
@@ -88,9 +85,7 @@ export function createKnowledgeReportView(ctx) {
       el('span', { class: 'mono-meta' }, 'Saved reports:'),
       ...ui.savedReports.slice(0, 10).map((rep) => {
         const active = ui.reportData?.report_id && ui.reportData.report_id === rep.report_id;
-        const label = rep.spec_id
-          ? `${rep.spec_id} (${rep.language?.toUpperCase() || 'PL'})`
-          : `${rep.project || 'all'} (${rep.language?.toUpperCase() || 'PL'})`;
+        const label = savedReportLabel(rep);
         const author = rep.author_model ? ` · ${rep.author_model}` : '';
         return el(
           'button',
@@ -101,12 +96,12 @@ export function createKnowledgeReportView(ctx) {
             onClick: () => {
               ui.reportData = rep;
               ui.reportError = '';
-              if (rep.spec_id) {
-                ui.reportScope.specId = rep.spec_id;
-                ui.specId = rep.spec_id;
-                syncReportSelectors();
-                syncGraphSpecSelector();
-              }
+              ui.reportScope.scopeKind = rep.scope_kind || (rep.spec_id ? 'spec' : 'project');
+              ui.reportScope.scopeId =
+                rep.scout_id || rep.mission_id || rep.spec_id || rep.plan_id || rep.project || '';
+              ui.reportScope.sourceFilter = rep.source_filter || '';
+              if (rep.project) ui.reportScope.project = rep.project;
+              syncReportSelectors();
               renderSavedReportsBar();
               renderReport();
             },
@@ -120,7 +115,9 @@ export function createKnowledgeReportView(ctx) {
   function renderReportLoading() {
     const out = document.getElementById('kb-report-output');
     if (!out) return;
-    const scope = ui.reportScope.specId ? `spec ${ui.reportScope.specId}` : ui.reportScope.project || 'workspace';
+    const scope = ui.reportScope.scopeId
+      ? `${ui.reportScope.scopeKind} ${ui.reportScope.scopeId}`
+      : ui.reportScope.project || 'workspace';
     setChildren(
       out,
       el(
@@ -131,7 +128,7 @@ export function createKnowledgeReportView(ctx) {
           'p',
           { class: 'mono-meta' },
           ui.reportScope.useLLM
-            ? `Cheapest agent (${ui.reportScope.providerId || ui.cheapestHint}) is synthesizing spec decisions, clusters, and git architecture changes.`
+            ? `Cheapest agent (${ui.reportScope.providerId || ui.cheapestHint}) is synthesizing scope decisions, clusters, and git architecture changes.`
             : 'Building deterministic Business & Architecture Report from DuckPGQ graph and git history.',
         ),
       ),
@@ -145,7 +142,7 @@ export function createKnowledgeReportView(ctx) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const suffix = r.spec_id ? `-${r.spec_id.toLowerCase()}` : '';
+    const suffix = r.scope_id && r.scope_id !== r.project ? `-${r.scope_id.toLowerCase().slice(0, 20)}` : '';
     a.download = `${r.project || 'agentink'}${suffix}-business-report.md`;
     document.body.append(a);
     a.click();
@@ -189,7 +186,8 @@ export function createKnowledgeReportView(ctx) {
         'div',
         { class: 'kb-kpi-strip' },
         el('span', { class: `pill ${r.author_mode === 'llm' ? 'pill-ok' : 'pill-muted'}` }, authorLabel),
-        r.spec_id ? el('span', { class: 'pill pill-rec' }, `Spec: ${r.spec_id}`) : null,
+        r.scope_kind ? el('span', { class: 'pill pill-rec' }, `Scope: ${r.scope_kind}${r.scope_id ? `:${r.scope_id.slice(0, 12)}` : ''}`) : null,
+        r.source_filter ? el('span', { class: 'pill pill-ok' }, `Source: ${r.source_filter}`) : null,
         el('span', { class: 'pill pill-agent' }, `${ch.commit_count || 0} commits`),
         el('span', { class: 'pill pill-ok' }, `+${ch.added_modules?.length || 0} new modules`),
         el('span', { class: 'pill pill-muted' }, `~${ch.modified_modules?.length || 0} modified modules`),
@@ -213,7 +211,7 @@ export function createKnowledgeReportView(ctx) {
         ? el(
             'div',
             { class: 'kb-report-clusters' },
-            el('h3', { class: 'kb-inspector-sub' }, r.language === 'en' ? 'Per-Spec Decision Clusters' : 'Klastry decyzji (per spec)'),
+            el('h3', { class: 'kb-inspector-sub' }, r.language === 'en' ? 'Decision Clusters' : 'Klastry decyzji'),
             el(
               'div',
               { class: 'kb-cluster-grid' },
@@ -312,8 +310,9 @@ export function createKnowledgeReportView(ctx) {
                 el(
                   'ul',
                   { class: 'kb-decision-list', role: 'list' },
-                  ...g.decisions.map((d) =>
-                    el(
+                  ...g.decisions.map((d) => {
+                    const srcPill = decisionSourcePill(d.source_kind);
+                    return el(
                       'li',
                       { class: 'kb-decision-row' },
                       el(
@@ -323,21 +322,21 @@ export function createKnowledgeReportView(ctx) {
                         el('span', { class: `pill ${d.impact === 'strategic' ? 'pill-rec' : 'pill-muted'}` }, d.impact),
                         el('span', { class: 'pill pill-muted' }, d.decision_kind),
                         d.choice ? el('span', { class: 'pill pill-ok' }, d.choice) : null,
-                        d.source_kind !== 'spec_doc'
+                        !srcPill
                           ? el(
                               'button',
                               { type: 'button', class: 'btn btn-quiet btn-xs kb-decision-open-btn', onClick: () => void openQuestionDialog(d.question_id) },
                               'Inspect',
                             )
-                          : el('span', { class: 'pill pill-muted kb-decision-open-btn' }, 'spec doc'),
+                          : el('span', { class: 'pill pill-muted kb-decision-open-btn' }, srcPill),
                       ),
                       el('div', { class: 'kb-decision-title' }, d.title),
                       el('div', { class: 'kb-decision-answer' }, d.choice_label || d.owner_note || d.business_summary || ''),
                       d.group_tags?.length
                         ? el('div', { class: 'kb-tag-row' }, ...d.group_tags.map((t) => el('span', { class: 'pill pill-muted' }, t)))
                         : null,
-                    ),
-                  ),
+                    );
+                  }),
                 ),
               ),
             ),

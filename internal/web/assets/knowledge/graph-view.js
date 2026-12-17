@@ -1,8 +1,23 @@
-/* Knowledge Graph view renderer (Tab 1): SVG layout, cluster/axis filters,
-   node inspector, and DuckDB SQL/PGQ query workbench. */
+/* Knowledge Graph view renderer (Tab 1): SVG layout, 5-level scope context,
+   cluster/axis filters, node inspector, and DuckDB SQL/PGQ query workbench. */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+const SCOPE_NOUNS = {
+  project: 'Project',
+  plan: 'Plan',
+  spec: 'Spec',
+  mission: 'Mission',
+  scout: 'Scout',
+};
+
+const SOURCE_LABELS = {
+  missions: 'Missions only',
+  questions: 'Questions only',
+  spec_docs: 'Spec docs only',
+  scout: 'Scout only',
+};
 
 function svgEl(tag, attrs = {}, ...children) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -17,6 +32,19 @@ function svgEl(tag, attrs = {}, ...children) {
   return node;
 }
 
+function sourceBadgeLabel(kind) {
+  switch (kind) {
+    case 'spec_doc':
+      return 'spec doc';
+    case 'mission_log':
+      return 'mission log';
+    case 'scout_doc':
+      return 'scout finding';
+    default:
+      return '';
+  }
+}
+
 export function createKnowledgeGraphView(ctx) {
   const {
     ui,
@@ -25,12 +53,26 @@ export function createKnowledgeGraphView(ctx) {
     clipLabel,
     apiFetch,
     activeProjectSlug,
+    plansForProject,
     specsForProject,
+    missionsForProject,
+    expeditionsForProject,
     loadGraph,
     runBatchEnrich,
     openQuestionDialog,
     openMissionRun,
+    openScoutExpedition,
   } = ctx;
+
+  function buildButtonLabel(building) {
+    const noun = SCOPE_NOUNS[ui.scopeKind] || 'Graph';
+    const shortId = ui.scopeId ? (ui.scopeId.length > 14 ? `${ui.scopeId.slice(0, 10)}…` : ui.scopeId) : '';
+    const srcTag = ui.sourceFilter === 'missions' && ui.scopeKind !== 'mission' ? ' (Missions only)' : '';
+    if (building) {
+      return shortId ? `Building ${noun} ${shortId}…` : `Building ${noun} graph…`;
+    }
+    return shortId ? `Build ${noun} Graph${srcTag}` : `Build ${noun} Graph${srcTag}`;
+  }
 
   function renderGraphHeader() {
     const badgesEl = document.getElementById('kb-engine-badges');
@@ -40,13 +82,7 @@ export function createKnowledgeGraphView(ctx) {
 
     if (enrichBtn) {
       enrichBtn.disabled = ui.enriching;
-      enrichBtn.textContent = ui.enriching
-        ? ui.specId
-          ? `Building ${ui.specId} graph…`
-          : 'Building graph…'
-        : ui.specId
-          ? `Build ${ui.specId} Graph`
-          : 'Build Global Graph';
+      enrichBtn.textContent = buildButtonLabel(ui.enriching);
     }
     if (installBtn) {
       installBtn.disabled = ui.installingPGQ;
@@ -60,6 +96,20 @@ export function createKnowledgeGraphView(ctx) {
       return;
     }
 
+    const scopeNoun = SCOPE_NOUNS[sum.scope_kind || ui.scopeKind] || 'Project';
+    const scopeChip = sum.scope_id
+      ? `${scopeNoun}: ${clipLabel(sum.scope_id, 18)}`
+      : `${scopeNoun}: All`;
+
+    const isolationPill =
+      (sum.scope_kind || ui.scopeKind) === 'mission'
+        ? el('span', { class: 'pill pill-ok' }, 'Missions only · no specs')
+        : (sum.scope_kind || ui.scopeKind) === 'scout'
+          ? el('span', { class: 'pill pill-ok' }, 'Scout only · no specs')
+          : sum.source_filter
+            ? el('span', { class: 'pill pill-ok' }, SOURCE_LABELS[sum.source_filter] || sum.source_filter)
+            : null;
+
     setChildren(
       badgesEl,
       el(
@@ -67,7 +117,8 @@ export function createKnowledgeGraphView(ctx) {
         { class: `pill ${sum.duckpgq_available ? 'pill-ok' : 'pill-agent'}` },
         sum.duckpgq_available ? 'DuckPGQ SQL/PGQ active' : 'DuckDB SQL CTE fallback',
       ),
-      sum.spec_id ? el('span', { class: 'pill pill-rec' }, `Spec: ${sum.spec_id}`) : null,
+      el('span', { class: 'pill pill-rec' }, scopeChip),
+      isolationPill,
       el('span', { class: 'pill pill-muted' }, `${sum.enriched_decisions}/${sum.total_decisions} tagged`),
       sum.cluster_count > 0 ? el('span', { class: 'pill pill-agent' }, `${sum.cluster_count} clusters`) : null,
       el('span', { class: 'pill pill-muted' }, `${sum.node_count} nodes · ${sum.edge_count} edges`),
@@ -75,41 +126,100 @@ export function createKnowledgeGraphView(ctx) {
     );
   }
 
-  function renderSpecStrip() {
+  function describeCurrentScopeStrip() {
+    const proj = activeProjectSlug();
+    const kind = ui.scopeKind;
+    const id = ui.scopeId;
+
+    if (kind === 'spec' && id) {
+      const spec = specsForProject(proj).find((s) => s.id === id);
+      return {
+        title: spec ? `${spec.id} — ${spec.title}` : id,
+        meta: spec
+          ? `${spec.column || spec.step || ''} (${spec.status || 'active'}) · tasks ${spec.tasks_done || 0}/${spec.tasks_total || 0}`
+          : 'Spec scope',
+        summary: spec?.summary || '',
+        hint: 'Click "Build Spec Graph" to parse spec decisions + cluster with cheapest LLM.',
+      };
+    }
+
+    if (kind === 'plan') {
+      const plan = id ? plansForProject(proj).find((p) => p.id === id) : null;
+      return {
+        title: plan ? `Plan: ${plan.id} — ${plan.title || plan.id}` : 'All Plans',
+        meta: plan
+          ? `${plan.done_count || 0}/${plan.total_count || 0} items done${ui.sourceFilter ? ` · ${SOURCE_LABELS[ui.sourceFilter] || ui.sourceFilter}` : ''}`
+          : `Plan scope${ui.sourceFilter ? ` · ${SOURCE_LABELS[ui.sourceFilter] || ui.sourceFilter}` : ''}`,
+        summary: ui.sourceFilter === 'missions' ? 'Strictly mission-derived decisions for this plan (spec docs excluded).' : '',
+        hint: 'Click "Build Plan Graph" to cluster decisions across this plan.',
+      };
+    }
+
+    if (kind === 'mission') {
+      const m = id ? missionsForProject(proj).find((item) => item.mission_id === id) : null;
+      return {
+        title: m ? `Mission ${m.mission_id.slice(0, 10)}… — ${clipLabel(m.prompt || m.status, 90)}` : 'All Missions (isolated from specs)',
+        meta: m
+          ? `${m.profile || 'agent'} · ${m.status || 'active'} · 100% isolated from spec docs`
+          : 'Mission-only graph across project · 100% isolated from spec docs',
+        summary: m?.prompt ? clipLabel(m.prompt, 220) : '',
+        hint: 'Click "Build Mission Graph" to extract & cluster decisions from mission questions and activity timeline only (no spec files).',
+      };
+    }
+
+    if (kind === 'scout') {
+      const exp = id ? expeditionsForProject(proj).find((item) => item.id === id) : null;
+      return {
+        title: exp ? `Scout: ${exp.topic || exp.id}` : 'All Scout Expeditions (isolated from specs)',
+        meta: exp
+          ? `${exp.status || 'planned'} · ${(exp.waypoints || []).length} waypoints · ${exp.has_report ? 'report ready' : 'in progress'} · isolated from spec docs`
+          : 'Scout-only graph · 100% isolated from spec docs',
+        summary: exp?.objective ? clipLabel(exp.objective, 220) : '',
+        hint: 'Click "Build Scout Graph" to cluster research findings, waypoints, report sections, and scout questions.',
+      };
+    }
+
+    if (ui.sourceFilter) {
+      return {
+        title: `Project: ${proj || 'Workspace'} · ${SOURCE_LABELS[ui.sourceFilter] || ui.sourceFilter}`,
+        meta:
+          ui.sourceFilter === 'missions'
+            ? 'Project graph built strictly from missions (spec markdown docs excluded)'
+            : `Filtered source: ${SOURCE_LABELS[ui.sourceFilter] || ui.sourceFilter}`,
+        summary: '',
+        hint: 'Click "Build Project Graph" to cluster items matching this source filter.',
+      };
+    }
+
+    return null;
+  }
+
+  function renderScopeStrip() {
     const strip = document.getElementById('kb-spec-strip');
     if (!strip) return;
 
-    if (!ui.specId) {
+    const info = describeCurrentScopeStrip();
+    if (!info) {
       strip.hidden = true;
       setChildren(strip);
       return;
     }
 
-    const spec = specsForProject(activeProjectSlug()).find((s) => s.id === ui.specId);
     const sum = ui.graphData?.summary;
-
     strip.hidden = false;
     setChildren(
       strip,
       el(
         'div',
         { class: 'kb-spec-strip-main' },
-        el('strong', {}, spec ? `${spec.id} — ${spec.title}` : ui.specId),
-        spec
-          ? el(
-              'span',
-              { class: 'mono-meta' },
-              `${spec.column || spec.step || ''} (${spec.status || 'active'}) · tasks ${spec.tasks_done || 0}/${spec.tasks_total || 0}`,
-            )
-          : null,
-        spec?.summary ? el('p', { class: 'kb-spec-strip-summary' }, clipLabel(spec.summary, 220)) : null,
+        el('strong', {}, info.title),
+        info.meta ? el('span', { class: 'mono-meta' }, info.meta) : null,
+        info.summary ? el('p', { class: 'kb-spec-strip-summary' }, clipLabel(info.summary, 220)) : null,
       ),
       el(
         'div',
         { class: 'kb-spec-strip-meta' },
-        sum && sum.total_decisions === 0
-          ? el('span', { class: 'pill pill-warn' }, 'Click "Build Graph" to parse spec decisions + cluster with cheapest LLM')
-          : null,
+        sum && sum.total_decisions === 0 ? el('span', { class: 'pill pill-warn' }, info.hint) : null,
       ),
     );
   }
@@ -246,6 +356,14 @@ export function createKnowledgeGraphView(ctx) {
     const edges = ui.graphData?.edges || [];
 
     if (!nodes.length) {
+      const noun = SCOPE_NOUNS[ui.scopeKind] || 'Scope';
+      const emptyHint =
+        ui.scopeKind === 'mission'
+          ? 'Click "Build Mission Graph" to extract decisions from this mission’s questions and activity timeline only (no spec files).'
+          : ui.scopeKind === 'scout'
+            ? 'Click "Build Scout Graph" to extract findings from this expedition’s waypoints, report, and questions (no spec files).'
+            : `Click "${buildButtonLabel(false)}" to cluster items in this ${noun.toLowerCase()} scope and populate DuckPGQ edges.`;
+
       setChildren(
         stage,
         el(
@@ -254,19 +372,13 @@ export function createKnowledgeGraphView(ctx) {
           el(
             'p',
             { class: 'empty-title' },
-            ui.specId ? `No Decision Graph built for ${ui.specId} yet.` : 'No decisions in the Knowledge Graph yet.',
+            `No Decision Graph nodes for ${noun}${ui.scopeId ? ` ${clipLabel(ui.scopeId, 18)}` : ''} yet.`,
           ),
-          el(
-            'p',
-            { class: 'mono-meta' },
-            ui.specId
-              ? `Click "Build ${ui.specId} Graph" so the cheapest LLM reads ${ui.specId} decisions + spec context, builds thematic clusters, and populates the DuckPGQ graph.`
-              : 'Select a Spec and click "Build Spec Graph" to cluster decisions and populate DuckPGQ edges.',
-          ),
+          el('p', { class: 'mono-meta' }, emptyHint),
           el(
             'button',
             { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => void runBatchEnrich() },
-            ui.specId ? `Build ${ui.specId} Graph (Cheapest LLM)` : 'Build Decision Graph',
+            buildButtonLabel(false),
           ),
         ),
       );
@@ -319,11 +431,12 @@ export function createKnowledgeGraphView(ctx) {
               ? 'is-tag'
               : 'is-component';
 
+      const srcTag = sourceBadgeLabel(node.source_kind);
       const metaLine =
         node.kind === 'cluster'
           ? `${node.degree || 0} decision${node.degree === 1 ? '' : 's'}`
           : node.kind === 'decision'
-            ? `${node.domain || 'untagged'} · ${node.answer_choice || node.status || 'confirmed'}`
+            ? `${node.domain || 'untagged'} · ${srcTag || node.answer_choice || node.status || 'confirmed'}`
             : `${node.degree || 0} link${node.degree === 1 ? '' : 's'}`;
 
       const g = svgEl(
@@ -367,7 +480,7 @@ export function createKnowledgeGraphView(ctx) {
         class: 'kb-graph-svg',
         viewBox: `0 0 ${width} ${height}`,
         role: 'img',
-        'aria-label': ui.specId ? `Decision Knowledge Graph for ${ui.specId}` : 'Decision Knowledge Graph',
+        'aria-label': `Decision Knowledge Graph (${ui.scopeKind})`,
       },
       headGroup,
       edgeGroup,
@@ -397,15 +510,17 @@ export function createKnowledgeGraphView(ctx) {
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
     const actions = [];
-    if (node.kind === 'decision' && node.source_kind !== 'spec_doc') {
-      actions.push(
-        el(
-          'button',
-          { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void openQuestionDialog(node.id) },
-          'Open Question',
-        ),
-      );
-      if (node.mission_id && typeof openMissionRun === 'function') {
+    if (node.kind === 'decision') {
+      if (!node.source_kind || node.source_kind === 'question') {
+        actions.push(
+          el(
+            'button',
+            { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void openQuestionDialog(node.id) },
+            'Open Question',
+          ),
+        );
+      }
+      if (node.mission_id && typeof openMissionRun === 'function' && node.source_kind !== 'scout_doc') {
         actions.push(
           el(
             'button',
@@ -414,7 +529,18 @@ export function createKnowledgeGraphView(ctx) {
           ),
         );
       }
+      if (node.scout_id && typeof openScoutExpedition === 'function') {
+        actions.push(
+          el(
+            'button',
+            { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => openScoutExpedition(node.scout_id) },
+            'Open Scout',
+          ),
+        );
+      }
     }
+
+    const srcBadge = sourceBadgeLabel(node.source_kind);
 
     setChildren(
       panel,
@@ -422,8 +548,11 @@ export function createKnowledgeGraphView(ctx) {
         'div',
         { class: 'kb-inspector-head' },
         el('span', { class: 'pill pill-agent' }, node.kind),
+        node.plan_id ? el('span', { class: 'pill pill-muted' }, `plan:${node.plan_id}`) : null,
         node.spec_id ? el('span', { class: 'pill pill-rec' }, node.spec_id) : null,
-        node.source_kind === 'spec_doc' ? el('span', { class: 'pill pill-muted' }, 'spec doc') : null,
+        node.mission_id ? el('span', { class: 'pill pill-muted' }, `mission:${node.mission_id.slice(0, 8)}`) : null,
+        node.scout_id ? el('span', { class: 'pill pill-ok' }, `scout:${node.scout_id.slice(0, 8)}`) : null,
+        srcBadge ? el('span', { class: 'pill pill-muted' }, srcBadge) : null,
         node.cluster_label && node.kind === 'decision' ? el('span', { class: 'pill pill-agent' }, node.cluster_label) : null,
         node.domain ? el('span', { class: 'pill pill-muted' }, `domain:${node.domain}`) : null,
         node.impact ? el('span', { class: `pill ${node.impact === 'strategic' ? 'pill-rec' : 'pill-muted'}` }, `impact:${node.impact}`) : null,
@@ -456,7 +585,7 @@ export function createKnowledgeGraphView(ctx) {
               );
             }),
           )
-        : el('p', { class: 'mono-meta' }, 'No edges yet — click "Build Spec Graph" to cluster and link decisions.'),
+        : el('p', { class: 'mono-meta' }, `No edges yet — click "${buildButtonLabel(false)}" to cluster and link nodes.`),
     );
   }
 
@@ -465,7 +594,7 @@ export function createKnowledgeGraphView(ctx) {
     const sqlInput = document.getElementById('kb-sql-input');
     if (!bar || !ui.graphData?.sample_pgq) return;
 
-    const labels = ['Decisions + Clusters', 'Spec Clusters', 'Decision Edges', 'DuckPGQ IN_CLUSTER', 'DuckPGQ RELATES'];
+    const labels = ['Decisions + Clusters', 'Scope Clusters', 'Decision Edges', 'DuckPGQ IN_CLUSTER', 'DuckPGQ RELATES'];
     setChildren(
       bar,
       ...ui.graphData.sample_pgq.map((q, i) =>
@@ -529,7 +658,7 @@ export function createKnowledgeGraphView(ctx) {
 
   function renderGraph() {
     renderGraphHeader();
-    renderSpecStrip();
+    renderScopeStrip();
     renderClusterStrip();
     renderGraphFilters();
     renderGraphSVG();

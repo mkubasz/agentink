@@ -18,16 +18,18 @@ import (
 
 // Options configures the Steward HTTP handler slice.
 type Options struct {
-	Vault       *domain.Vault
-	FactoryOpts domain.ProviderFactoryOptions
-	Now         func() time.Time
+	Vault           *domain.Vault
+	FactoryOpts     domain.ProviderFactoryOptions
+	OnConfigUpdated func(api.StewardConfigPublic)
+	Now             func() time.Time
 }
 
 // Handler serves /v1/steward/* routes.
 type Handler struct {
-	vault       *domain.Vault
-	factoryOpts domain.ProviderFactoryOptions
-	now         func() time.Time
+	vault           *domain.Vault
+	factoryOpts     domain.ProviderFactoryOptions
+	onConfigUpdated func(api.StewardConfigPublic)
+	now             func() time.Time
 }
 
 // New constructs a Steward chat & profile HTTP handler.
@@ -38,9 +40,10 @@ func New(opts Options) *Handler {
 	}
 
 	return &Handler{
-		vault:       opts.Vault,
-		factoryOpts: opts.FactoryOpts,
-		now:         now,
+		vault:           opts.Vault,
+		factoryOpts:     opts.FactoryOpts,
+		onConfigUpdated: opts.OnConfigUpdated,
+		now:             now,
 	}
 }
 
@@ -63,6 +66,10 @@ func (h *Handler) HandleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, mapStewardErr(err), err)
 
 		return
+	}
+
+	if h.onConfigUpdated != nil {
+		h.onConfigUpdated(updated)
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, updated)
@@ -251,6 +258,7 @@ func mapStewardErr(err error) int {
 		errors.Is(err, domain.ErrInvalidKind),
 		errors.Is(err, domain.ErrInvalidPermMode),
 		errors.Is(err, domain.ErrInvalidLanguage),
+		errors.Is(err, domain.ErrInvalidMaxActiveMissions),
 		errors.Is(err, domain.ErrBadBaseURL),
 		errors.Is(err, domain.ErrBadArg),
 		errors.Is(err, domain.ErrEmptyMessages),

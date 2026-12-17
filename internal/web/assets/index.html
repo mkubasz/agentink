@@ -430,35 +430,54 @@
 
       <div id="kb-panel-graph" role="tabpanel" data-kb-panel="graph" aria-labelledby="kb-tab-graph" tabindex="0">
         <div class="kb-panel-body">
-          <div class="kb-toolbar">
-            <div class="kb-toolbar-group">
-              <label for="kb-graph-spec" class="mono-meta">Spec</label>
-              <select id="kb-graph-spec" class="select-compact"></select>
+          <div class="kb-toolbar" role="toolbar" aria-label="Knowledge Graph controls" aria-controls="kb-graph-stage">
+            <div class="kb-toolbar-group" role="group" aria-label="Graph scope and options">
+              <label for="kb-graph-scope" class="mono-meta">Scope</label>
+              <select id="kb-graph-scope" name="scope_kind" class="select-compact">
+                <option value="project">Project</option>
+                <option value="plan">Plan</option>
+                <option value="spec">Spec</option>
+                <option value="mission">Mission</option>
+                <option value="scout">Scout</option>
+              </select>
+              <label for="kb-graph-target" id="kb-graph-target-label" class="mono-meta">Project</label>
+              <select id="kb-graph-target" name="scope_id" class="select-compact"></select>
+              <span id="kb-graph-source-wrap" class="kb-source-wrap">
+                <label for="kb-graph-source" class="mono-meta">Source</label>
+                <select id="kb-graph-source" name="source_filter" class="select-compact">
+                  <option value="">All sources</option>
+                  <option value="missions">Missions only (no specs)</option>
+                  <option value="questions">Inbox questions only</option>
+                  <option value="spec_docs">Spec docs only</option>
+                </select>
+              </span>
               <label for="kb-enrich-mode" class="mono-meta">Mode</label>
-              <select id="kb-enrich-mode" class="select-compact">
+              <select id="kb-enrich-mode" name="mode" class="select-compact">
                 <option value="auto">Auto (Cheapest LLM + fallback)</option>
                 <option value="llm">Cheapest LLM only</option>
                 <option value="heuristic">Heuristic (Offline)</option>
               </select>
               <label for="kb-provider-select" class="mono-meta">Agent</label>
-              <select id="kb-provider-select" class="select-compact">
+              <select id="kb-provider-select" name="provider_id" class="select-compact">
                 <option value="">Cheapest available</option>
               </select>
               <label class="kb-check-label">
-                <input type="checkbox" id="kb-enrich-force">
+                <input type="checkbox" id="kb-enrich-force" name="force">
                 <span>Force re-cluster</span>
               </label>
             </div>
-            <div class="kb-toolbar-actions">
-              <button type="button" id="kb-enrich-btn" class="btn btn-primary btn-xs">Build Spec Graph</button>
+            <span role="separator" aria-orientation="vertical" class="kb-toolbar-sep"></span>
+            <div class="kb-toolbar-actions" role="group" aria-label="Graph actions">
+              <button type="button" id="kb-enrich-btn" class="btn btn-primary btn-xs">Build Graph</button>
               <button type="button" id="kb-enrich-heuristic-btn" class="btn btn-quiet btn-xs">Offline Cluster</button>
               <button type="button" id="kb-open-report-btn" class="btn btn-quiet btn-xs">Business Report →</button>
               <button type="button" id="kb-install-pgq-btn" class="btn btn-quiet btn-xs">Enable DuckPGQ (SQL/PGQ)</button>
             </div>
           </div>
+          <p id="kb-status-live" class="sr-only" role="status"></p>
 
           <div id="kb-spec-strip" class="kb-spec-strip" hidden></div>
-          <div id="kb-cluster-strip" class="kb-cluster-strip" aria-label="Per-spec semantic clusters"></div>
+          <div id="kb-cluster-strip" class="kb-cluster-strip" aria-label="Semantic clusters"></div>
           <div id="kb-axis-filters" class="kb-axis-filters" aria-label="Filter graph by 4-axis taxonomy"></div>
 
           <div class="kb-graph-workspace">
@@ -483,31 +502,45 @@
 
       <div id="kb-panel-report" role="tabpanel" data-kb-panel="report" aria-labelledby="kb-tab-report" hidden="until-found">
         <div class="kb-panel-body">
-          <div class="kb-toolbar kb-report-toolbar">
-            <div class="kb-toolbar-group">
-              <label for="kb-rep-project" class="mono-meta">Project</label>
-              <select id="kb-rep-project" class="select-compact"></select>
-              <label for="kb-rep-spec" class="mono-meta">Spec</label>
-              <select id="kb-rep-spec" class="select-compact"></select>
-              <label for="kb-rep-mission" class="mono-meta">Mission</label>
-              <select id="kb-rep-mission" class="select-compact"></select>
+          <div class="kb-toolbar kb-report-toolbar" role="toolbar" aria-label="Business Report controls" aria-controls="kb-report-output">
+            <div class="kb-toolbar-group" role="group" aria-label="Report scope and options">
+              <label for="kb-rep-scope" class="mono-meta">Scope</label>
+              <select id="kb-rep-scope" name="rep_scope_kind" class="select-compact">
+                <option value="project">Project</option>
+                <option value="plan">Plan</option>
+                <option value="spec">Spec</option>
+                <option value="mission">Mission</option>
+                <option value="scout">Scout</option>
+              </select>
+              <label for="kb-rep-target" id="kb-rep-target-label" class="mono-meta">Project</label>
+              <select id="kb-rep-target" name="rep_scope_id" class="select-compact"></select>
+              <span id="kb-rep-source-wrap" class="kb-source-wrap">
+                <label for="kb-rep-source" class="mono-meta">Source</label>
+                <select id="kb-rep-source" name="rep_source_filter" class="select-compact">
+                  <option value="">All sources</option>
+                  <option value="missions">Missions only (no specs)</option>
+                  <option value="questions">Inbox questions only</option>
+                  <option value="spec_docs">Spec docs only</option>
+                </select>
+              </span>
               <label for="kb-rep-from" class="mono-meta">From Git ref</label>
-              <input type="text" id="kb-rep-from" class="text-input kb-ref-input" value="HEAD~5" placeholder="HEAD~5 or commit/tag">
+              <input type="text" id="kb-rep-from" name="from_ref" class="text-input kb-ref-input" value="HEAD~5" placeholder="HEAD~5 or commit/tag" autocorrect="off" autocapitalize="none" spellcheck="false">
               <label for="kb-rep-lang" class="mono-meta">Lang</label>
-              <select id="kb-rep-lang" class="select-compact">
+              <select id="kb-rep-lang" name="language" class="select-compact">
                 <option value="pl">PL</option>
                 <option value="en">EN</option>
               </select>
               <label for="kb-rep-provider" class="mono-meta">Agent</label>
-              <select id="kb-rep-provider" class="select-compact">
+              <select id="kb-rep-provider" name="rep_provider_id" class="select-compact">
                 <option value="">Cheapest available</option>
               </select>
               <label class="kb-check-label">
-                <input type="checkbox" id="kb-rep-llm" checked>
+                <input type="checkbox" id="kb-rep-llm" name="use_llm" checked>
                 <span>Cheapest LLM agent</span>
               </label>
             </div>
-            <div class="kb-toolbar-actions">
+            <span role="separator" aria-orientation="vertical" class="kb-toolbar-sep"></span>
+            <div class="kb-toolbar-actions" role="group" aria-label="Report actions">
               <button type="button" id="kb-rep-generate-btn" class="btn btn-primary btn-xs">Generate Report</button>
               <button type="button" id="kb-rep-save-btn" class="btn btn-quiet btn-xs">Save to docs/reports/</button>
             </div>

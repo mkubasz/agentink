@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"net/http"
 	"strconv"
 	"strings"
@@ -49,6 +50,8 @@ type LivePublisher interface {
 // EventActivity is the type of the nudge on the activity stream.
 const EventActivity = "activity"
 
+const activityLockStripes = 128
+
 // Handler records and reads mission activity.
 type Handler struct {
 	store    *activitylog.Store
@@ -58,9 +61,16 @@ type Handler struct {
 	live     LivePublisher
 	now      func() time.Time
 
-	// mu orders append, decide and publish, so two hooks of one mission
-	// landing at once cannot both decide from the same state.
-	mu sync.Mutex
+	// stripes orders append, decide and publish per mission without blocking
+	// unrelated active missions behind one global mutex.
+	stripes [activityLockStripes]sync.Mutex
+}
+
+func (h *Handler) missionLock(id string) *sync.Mutex {
+	hasher := fnv.New32a()
+	_, _ = hasher.Write([]byte(id))
+
+	return &h.stripes[hasher.Sum32()%activityLockStripes]
 }
 
 // New wires the slice over the activity store.
@@ -94,8 +104,9 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 
 	rec.Input, rec.Output, rec.Text = masked(rec.Input), masked(rec.Output), masked(rec.Text)
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	lock := h.missionLock(cmd.ID)
+	lock.Lock()
+	defer lock.Unlock()
 
 	stored, err := h.store.Append(rec)
 	if err != nil {
@@ -115,8 +126,9 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 }
 
 // publishState emits MissionStateChanged into the mission's project log when
-// the record moves its state. A record is already on disk, so a failed
-// publish costs the live state only, not the timeline.
+// the record moves its state (or binds a previously unknown agent session id).
+// For externally registered sessions, a non-clear SessionEnd also marks the
+// mission finished cleanly.
 func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 	if h.bus == nil || h.missions == nil {
 		return
@@ -127,27 +139,62 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 		return
 	}
 
-	next, changed := domain.DecideActivityState(domain.ActivityStateOf(view), rec)
-	if !changed {
-		return
+	cur := domain.ActivityStateOf(view)
+	next, changed := domain.DecideActivityState(cur, rec)
+	sessionID := strings.TrimSpace(rec.AgentSessionID)
+	bindsSession := sessionID != "" && view.AgentSessionID != sessionID
+
+	if changed || bindsSession {
+		if !changed {
+			next = cur
+			if next.Since.IsZero() {
+				next.Since = rec.At
+			}
+		}
+
+		raw, err := json.Marshal(domain.MissionStateChangedData{
+			MissionID:      rec.MissionID,
+			State:          next.State,
+			Tool:           next.Tool,
+			Detail:         next.Detail,
+			AgentSessionID: sessionID,
+			Since:          next.Since,
+		})
+		if err == nil {
+			now := h.now().UTC()
+			_ = h.bus.Publish(ctx, eventlog.Envelope{
+				ID:            eventlog.NewID(now),
+				Type:          domain.EventMissionStateChanged,
+				At:            now,
+				Project:       domain.StreamProject(view.Project),
+				Subject:       "mission/" + rec.MissionID,
+				Rev:           1,
+				CorrelationID: rec.MissionID,
+				Data:          raw,
+			})
+		}
 	}
 
-	raw, err := json.Marshal(domain.MissionStateChangedData{MissionID: rec.MissionID, State: next.State, Tool: next.Tool, Detail: next.Detail, Since: next.Since})
-	if err != nil {
-		return
+	// Closing a manually opened/external session (e.g. Claude inside a shell Rex pane
+	// or plain terminal) finishes the mission cleanly; ignore `/clear` resets.
+	if rec.Kind == api.ActivitySessionEnd && !domain.IsTerminalMissionStatus(view.Status) &&
+		(view.RuntimeKind == domain.RuntimeKindExternal || view.Workflow == "External Session") &&
+		(rec.Text == nil || !strings.EqualFold(strings.TrimSpace(rec.Text.Text), "clear")) {
+		raw, err := json.Marshal(domain.MissionFinishedData{MissionID: rec.MissionID, ExitCode: 0})
+		if err == nil {
+			now := h.now().UTC()
+			_ = h.bus.Publish(ctx, eventlog.Envelope{
+				ID:            eventlog.NewID(now),
+				Type:          domain.EventMissionFinished,
+				At:            now,
+				Project:       domain.StreamProject(view.Project),
+				Subject:       "mission/" + rec.MissionID,
+				Rev:           1,
+				CorrelationID: rec.MissionID,
+				Data:          raw,
+			})
+		}
 	}
-
-	now := h.now().UTC()
-	_ = h.bus.Publish(ctx, eventlog.Envelope{
-		ID:            eventlog.NewID(now),
-		Type:          domain.EventMissionStateChanged,
-		At:            now,
-		Project:       domain.StreamProject(view.Project),
-		Subject:       "mission/" + rec.MissionID,
-		Rev:           1,
-		CorrelationID: rec.MissionID,
-		Data:          raw,
-	})
 }
 
 // MarkHub adds a hub_stopped or hub_started marker to the timeline of every
@@ -160,19 +207,19 @@ func (h *Handler) MarkHub(kind string, at time.Time) error {
 		return fmt.Errorf("recordactivity: %w", err)
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
 	var errs []error
 
 	for _, id := range ids {
-		if !h.isLive(id) {
-			continue
+		lock := h.missionLock(id)
+		lock.Lock()
+
+		if h.isLive(id) {
+			if _, err := h.store.Append(domain.HubMarker(id, kind, at)); err != nil {
+				errs = append(errs, fmt.Errorf("recordactivity: mark %s: %w", id, err))
+			}
 		}
 
-		if _, err := h.store.Append(domain.HubMarker(id, kind, at)); err != nil {
-			errs = append(errs, fmt.Errorf("recordactivity: mark %s: %w", id, err))
-		}
+		lock.Unlock()
 	}
 
 	return errors.Join(errs...)

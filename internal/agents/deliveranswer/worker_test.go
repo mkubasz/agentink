@@ -3,10 +3,12 @@ package deliveranswer_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -318,5 +320,75 @@ func TestWakePromptCarriesNoActivity(t *testing.T) {
 	want := "AgentInk answer confirmed for question " + qBlock + ". Retrieve it with: ink answer " + qBlock + " --json"
 	if got := calls[0][len(calls[0])-1]; got != want {
 		t.Fatalf("wake prompt = %q, want %q", got, want)
+	}
+}
+
+func TestDeliverAnswer_WorkerPoolRunsDistinctTargetsConcurrently(t *testing.T) {
+	t.Parallel()
+
+	store, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+
+	const (
+		questionCount = 40
+		poolSize      = 6
+	)
+
+	var (
+		inFlight atomic.Int32
+		peak     atomic.Int32
+		calls    atomic.Int32
+	)
+
+	runner := func(_ context.Context, _ ...string) error {
+		cur := inFlight.Add(1)
+
+		for {
+			p := peak.Load()
+			if cur <= p || peak.CompareAndSwap(p, cur) {
+				break
+			}
+		}
+
+		defer inFlight.Add(-1)
+
+		time.Sleep(4 * time.Millisecond)
+		calls.Add(1)
+
+		return nil
+	}
+
+	at := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	b := bus.New(store, slog.New(slog.DiscardHandler))
+	refs := domain.NewRefs()
+
+	w := deliveranswer.New(deliveranswer.Options{
+		Bus: b, Refs: refs, CmdTimeout: 2 * time.Second, Concurrency: poolSize, QueueSize: 128,
+		Runner: runner, Now: func() time.Time { return at },
+	})
+
+	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
+	b.React("agents.deliveranswer", w.Handle, domain.EventConfirmed)
+
+	for i := range questionCount {
+		qid := fmt.Sprintf("01JBQ4P9V7G3ZK8XW2M5N6%04d", i)
+		b.Replay(context.Background(), askedEnvelope(t, qid, fmt.Sprintf(`{"orchestrator":"rex","rex":{"block":"blk-%d","server":"srv-1"}}`, i), at))
+
+		if err := b.Publish(context.Background(), confirmedEnvelope(qid, at.Add(time.Duration(i)*time.Millisecond))); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w.Close()
+
+	if got := calls.Load(); got != questionCount*2 {
+		t.Fatalf("rex calls = %d, want %d", got, questionCount*2)
+	}
+
+	if got := peak.Load(); got < 2 || got > poolSize {
+		t.Fatalf("peak delivery concurrency = %d, want in [2, %d]", got, poolSize)
 	}
 }

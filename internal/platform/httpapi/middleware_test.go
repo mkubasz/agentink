@@ -89,3 +89,51 @@ func TestMiddleware_LogAccessNormalizesPatternHidesQueryAndPreservesFlusher(t *t
 		t.Fatalf("unexpected access log fields: %+v", entry)
 	}
 }
+
+func TestMiddleware_LogAccessClassifiesSSEAsDebugAccessStream(t *testing.T) {
+	t.Parallel()
+
+	var infoBuf, debugBuf bytes.Buffer
+
+	infoLogger := slog.New(slog.NewJSONHandler(&infoBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	debugLogger := slog.New(slog.NewJSONHandler(&debugBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/missions/{id}/activity/stream", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(": connected\n\n"))
+	})
+
+	req1 := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/missions/M1/activity/stream", nil)
+	httpapi.LogAccess(infoLogger, mux).ServeHTTP(httptest.NewRecorder(), req1)
+
+	if infoBuf.Len() != 0 {
+		t.Fatalf("expected SSE stream not to log at INFO, got %s", infoBuf.String())
+	}
+
+	req2 := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/missions/M1/activity/stream", nil)
+	httpapi.LogAccess(debugLogger, mux).ServeHTTP(httptest.NewRecorder(), req2)
+
+	var entry map[string]any
+	if err := json.Unmarshal(debugBuf.Bytes(), &entry); err != nil {
+		t.Fatalf("unmarshal debug access_stream log: %v (%s)", err, debugBuf.String())
+	}
+
+	if entry["msg"] != "access_stream" {
+		t.Fatalf("msg = %v, want access_stream", entry["msg"])
+	}
+
+	respMap, _ := entry["response"].(map[string]any)
+	if _, hasTTFB := respMap["ttfb_ms"]; !hasTTFB {
+		t.Fatalf("missing ttfb_ms in %+v", respMap)
+	}
+
+	if _, hasStreamDur := respMap["stream_duration_ms"]; !hasStreamDur {
+		t.Fatalf("missing stream_duration_ms in %+v", respMap)
+	}
+
+	if _, hasDur := respMap["duration_ms"]; hasDur {
+		t.Fatalf("SSE log should use stream_duration_ms instead of duration_ms: %+v", respMap)
+	}
+}

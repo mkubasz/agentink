@@ -392,7 +392,7 @@ func (a *App) wireOptionalWorkers() {
 				Runtime:  a.runtime,
 				Logger:   a.logger,
 			})
-			a.bus.React("agents.watchmissions", a.watchMissions.Handle, agentsdomain.EventMissionRunning)
+			a.bus.React("agents.watchmissions", a.watchMissions.Handle, agentsdomain.EventMissionRunning, agentsdomain.EventMissionReopened)
 		}
 	}
 
@@ -405,8 +405,14 @@ func (a *App) wireOptionalWorkers() {
 		Runtime:      a.runtime,
 		EnableLaunch: a.cfg.EnableAgentLaunch,
 		MaxActive:    a.maxActiveMissions(),
+		MaxActiveFn:  a.maxActiveMissions,
+		QueueEnabled: a.cfg.EnableAgentLaunch,
 		DataDir:      a.cfg.DataDir,
 	})
+	if a.cfg.EnableAgentLaunch {
+		a.bus.React("agents.dispatchmission", a.dispatch.HandleEvent,
+			agentsdomain.EventMissionFinished, agentsdomain.EventMissionFailed, agentsdomain.EventMissionStopped)
+	}
 
 	var sandboxRunner scoutdomain.SandboxRunner
 	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
@@ -434,10 +440,21 @@ func (a *App) wireOptionalWorkers() {
 		FactoryOpts: stewarddomain.ProviderFactoryOptions{
 			WorkDir: a.cfg.DataDir,
 		},
+		OnConfigUpdated: func(api.StewardConfigPublic) {
+			if a.dispatch != nil {
+				a.dispatch.NotifyCapacityChanged()
+			}
+		},
 	})
 }
 
 func (a *App) maxActiveMissions() int {
+	if a.stewardVault != nil {
+		if n := a.stewardVault.MaxActiveMissions(); n > 0 {
+			return n
+		}
+	}
+
 	if a.cfg.MaxActiveMissions > 0 {
 		return a.cfg.MaxActiveMissions
 	}
@@ -497,11 +514,13 @@ func (a *App) routes() {
 	a.mux.Handle("DELETE /v1/devices/{name}", revokedevice.New(a.bus, a.devices, nil))
 	a.mux.Handle("POST /v1/missions/preview", http.HandlerFunc(a.dispatch.HandlePreview))
 	a.mux.Handle("POST /v1/missions", http.HandlerFunc(a.dispatch.HandleLaunch))
+	a.mux.Handle("POST /v1/missions/register", http.HandlerFunc(a.dispatch.HandleRegister))
 	a.mux.Handle("POST /v1/projects/{slug}/missions/preview", http.HandlerFunc(a.dispatch.HandlePreview))
 	a.mux.Handle("POST /v1/projects/{slug}/missions", http.HandlerFunc(a.dispatch.HandleLaunch))
 	a.mux.Handle("POST /v1/missions/{id}/focus", http.HandlerFunc(a.dispatch.HandleFocus))
 	a.mux.Handle("POST /v1/missions/{id}/input", http.HandlerFunc(a.dispatch.HandleSendInput))
 	a.mux.Handle("POST /v1/missions/{id}/stop", http.HandlerFunc(a.dispatch.HandleStop))
+	a.mux.Handle("POST /v1/missions/{id}/reopen", http.HandlerFunc(a.dispatch.HandleReopen))
 	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
 	a.mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleDelete))
 	a.registerScoutWriteRoutes(a.mux, false)
@@ -519,6 +538,7 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/missions/{id}/focus", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleFocus)))
 	a.webMux.Handle("POST /v1/missions/{id}/input", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleSendInput)))
 	a.webMux.Handle("POST /v1/missions/{id}/stop", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleStop)))
+	a.webMux.Handle("POST /v1/missions/{id}/reopen", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleReopen)))
 	a.webMux.Handle("PUT /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandlePut)))
 	a.webMux.Handle("DELETE /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleDelete)))
 	a.registerScoutWriteRoutes(a.webMux, true)
@@ -678,6 +698,10 @@ func (a *App) Close() error {
 
 		if a.watchMissions != nil {
 			a.watchMissions.Close()
+		}
+
+		if a.dispatch != nil {
+			a.dispatch.Close()
 		}
 
 		if a.scoutHandler != nil {

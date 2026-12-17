@@ -34,36 +34,38 @@ var (
 )
 
 type storedStewardConfig struct {
-	Version        int              `json:"version"`
-	Enabled        bool             `json:"enabled"`
-	Name           string           `json:"name"`
-	Language       string           `json:"language,omitempty"`
-	ActiveProvider string           `json:"active_provider"`
-	PermissionMode string           `json:"permission_mode"`
-	MaxIterations  int              `json:"max_iterations"`
-	Temperature    float64          `json:"temperature"`
-	SystemPrompt   string           `json:"system_prompt,omitempty"`
-	Providers      []ProviderConfig `json:"providers"`
-	UpdatedAt      *time.Time       `json:"updated_at,omitempty"`
+	Version           int              `json:"version"`
+	Enabled           bool             `json:"enabled"`
+	Name              string           `json:"name"`
+	Language          string           `json:"language,omitempty"`
+	ActiveProvider    string           `json:"active_provider"`
+	PermissionMode    string           `json:"permission_mode"`
+	MaxIterations     int              `json:"max_iterations"`
+	MaxActiveMissions int              `json:"max_active_missions,omitempty"`
+	Temperature       float64          `json:"temperature"`
+	SystemPrompt      string           `json:"system_prompt,omitempty"`
+	Providers         []ProviderConfig `json:"providers"`
+	UpdatedAt         *time.Time       `json:"updated_at,omitempty"`
 }
 
 // Vault manages the Steward profile and agnostic AI provider configs in a
 // dedicated 0600 JSON file outside events.jsonl so secrets never hit logs.
 type Vault struct {
-	path           string
-	lookPath       func(string) (string, error)
-	mu             sync.RWMutex
-	enabled        bool
-	name           string
-	language       string
-	activeProvider string
-	permissionMode string
-	maxIterations  int
-	temperature    float64
-	systemPrompt   string
-	updatedAt      *time.Time
-	order          []string
-	providers      map[string]ProviderConfig
+	path              string
+	lookPath          func(string) (string, error)
+	mu                sync.RWMutex
+	enabled           bool
+	name              string
+	language          string
+	activeProvider    string
+	permissionMode    string
+	maxIterations     int
+	maxActiveMissions int
+	temperature       float64
+	systemPrompt      string
+	updatedAt         *time.Time
+	order             []string
+	providers         map[string]ProviderConfig
 }
 
 // OpenVault loads an existing 0600 Steward vault from path or initializes
@@ -145,6 +147,10 @@ func (v *Vault) applyStoredTuning(doc storedStewardConfig) {
 
 	if doc.MaxIterations >= minMaxIterations && doc.MaxIterations <= maxMaxIterations {
 		v.maxIterations = doc.MaxIterations
+	}
+
+	if doc.MaxActiveMissions >= MinMaxActiveMissions && doc.MaxActiveMissions <= MaxMaxActiveMissions {
+		v.maxActiveMissions = doc.MaxActiveMissions
 	}
 
 	if doc.Temperature >= 0 && doc.Temperature <= 2 {
@@ -235,6 +241,15 @@ func (v *Vault) Language() string {
 	return v.language
 }
 
+// MaxActiveMissions returns the profile override for concurrent active missions
+// (0 when unset, meaning the hub startup flag/env default applies).
+func (v *Vault) MaxActiveMissions() int {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+
+	return v.maxActiveMissions
+}
+
 // UpdateConfig updates top-level Steward profile settings and persists atomically.
 func (v *Vault) UpdateConfig(req api.UpdateStewardConfigRequest, now time.Time) (api.StewardConfigPublic, error) {
 	v.mu.Lock()
@@ -279,6 +294,15 @@ func (v *Vault) applyConfigValidatedLocked(req api.UpdateStewardConfigRequest) e
 		}
 
 		v.activeProvider = id
+	}
+
+	if req.MaxActiveMissions != nil {
+		n := *req.MaxActiveMissions
+		if n < MinMaxActiveMissions || n > MaxMaxActiveMissions {
+			return fmt.Errorf("%w (got %d)", ErrInvalidMaxActiveMissions, n)
+		}
+
+		v.maxActiveMissions = n
 	}
 
 	return nil
@@ -406,16 +430,17 @@ func (v *Vault) publicLocked() api.StewardConfigPublic {
 	}
 
 	return api.StewardConfigPublic{
-		Enabled:        v.enabled,
-		Name:           v.name,
-		Language:       v.language,
-		ActiveProvider: v.activeProvider,
-		PermissionMode: v.permissionMode,
-		MaxIterations:  v.maxIterations,
-		Temperature:    v.temperature,
-		SystemPrompt:   v.systemPrompt,
-		Providers:      providers,
-		UpdatedAt:      cloneTime(v.updatedAt),
+		Enabled:           v.enabled,
+		Name:              v.name,
+		Language:          v.language,
+		ActiveProvider:    v.activeProvider,
+		PermissionMode:    v.permissionMode,
+		MaxIterations:     v.maxIterations,
+		MaxActiveMissions: v.maxActiveMissions,
+		Temperature:       v.temperature,
+		SystemPrompt:      v.systemPrompt,
+		Providers:         providers,
+		UpdatedAt:         cloneTime(v.updatedAt),
 	}
 }
 
@@ -429,17 +454,18 @@ func (v *Vault) persistLocked() error {
 	}
 
 	doc := storedStewardConfig{
-		Version:        1,
-		Enabled:        v.enabled,
-		Name:           v.name,
-		Language:       v.language,
-		ActiveProvider: v.activeProvider,
-		PermissionMode: v.permissionMode,
-		MaxIterations:  v.maxIterations,
-		Temperature:    v.temperature,
-		SystemPrompt:   v.systemPrompt,
-		Providers:      make([]ProviderConfig, 0, len(v.order)),
-		UpdatedAt:      cloneTime(v.updatedAt),
+		Version:           1,
+		Enabled:           v.enabled,
+		Name:              v.name,
+		Language:          v.language,
+		ActiveProvider:    v.activeProvider,
+		PermissionMode:    v.permissionMode,
+		MaxIterations:     v.maxIterations,
+		MaxActiveMissions: v.maxActiveMissions,
+		Temperature:       v.temperature,
+		SystemPrompt:      v.systemPrompt,
+		Providers:         make([]ProviderConfig, 0, len(v.order)),
+		UpdatedAt:         cloneTime(v.updatedAt),
 	}
 
 	for _, id := range v.order {

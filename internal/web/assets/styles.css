@@ -6103,6 +6103,50 @@ dialog::backdrop {
   gap: 8px;
 }
 
+.kb-toolbar-sep {
+  align-self: stretch;
+  inline-size: 1px;
+  min-block-size: 20px;
+  border-inline-start: 1px solid var(--border);
+}
+
+.kb-source-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kb-source-wrap[hidden] {
+  display: none;
+}
+
+.kb-toolbar button,
+.kb-toolbar select {
+  min-inline-size: 24px;
+  min-block-size: 28px;
+}
+
+.kb-toolbar :is(button, select, input):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .kb-toolbar button,
+  .kb-toolbar select {
+    min-block-size: 40px;
+  }
+}
+
+@media (forced-colors: active) {
+  .kb-toolbar-sep {
+    border-inline-start-color: ButtonText;
+  }
+  .kb-chip[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+}
+
 .kb-check-label {
   display: inline-flex;
   align-items: center;

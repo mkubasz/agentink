@@ -513,7 +513,7 @@ function refreshMissions() {
   missionsRefreshTimer = setTimeout(async () => {
     missionsRefreshTimer = null;
     try {
-      state.missions = (await apiFetch('/v1/missions?limit=200')) ?? [];
+      state.missions = (await apiFetch('/v1/missions?limit=500')) ?? [];
       renderWaitingViews();
     } catch {
       /* the next event or full sync tries again */
@@ -671,7 +671,7 @@ async function refreshAll() {
       apiFetch('/v1/projects'),
       apiFetch('/v1/workflows').catch(() => ({ workflows: [] })),
       apiFetch('/v1/villages').catch(() => ({ villages: [] })),
-      apiFetch('/v1/missions?limit=200').catch(() => []),
+      apiFetch('/v1/missions?limit=500').catch(() => []),
       apiFetch('/v1/specs?include_archived=true'),
       apiFetch('/v1/inbox?status=pending'),
       apiFetch(`/v1/inbox?${inboxParams}`),
@@ -941,6 +941,7 @@ function wireSSE() {
     'MissionFinished',
     'MissionFailed',
     'MissionStopped',
+    'MissionReopened',
     'ScoutExpeditionCreated',
     'ScoutExpeditionLaunched',
     'ScoutExpeditionStopped',
@@ -1178,6 +1179,7 @@ const {
   focusMission,
   sendMissionInput,
   stopMission,
+  reopenMission,
   selectedMissionProject,
   renderMissionDialogMeta,
   renderMissionHistoryInDialog,
@@ -1254,7 +1256,8 @@ function openMissionTimeline(ms) {
     `Timeline — ${ms.profile || 'agent'}${ms.spec_id ? ` · ${ms.spec_id}` : ''}`,
     ms.prompt ? ms.prompt.slice(0, 160) : '',
     {
-      canSend: ms.status === 'running' && Boolean(state.hubStatus?.agent_launch_enabled),
+      canSend: ms.status === 'running' && Boolean(state.hubStatus?.agent_launch_enabled) && ms.runtime_kind !== 'external',
+      live: isActiveMission(ms),
       kind: 'mission',
       profile: ms.profile || '',
       project: ms.project || '',
@@ -1295,6 +1298,7 @@ const missionsController = createMissionsController({
   isWaitingMission,
   focusMission,
   stopMission,
+  reopenMission,
   sendMissionInput,
   focusExpedition: (id) => scoutController.focusExpedition(id),
   stopExpedition: async (id) => {
@@ -1315,6 +1319,10 @@ const missionsController = createMissionsController({
     switchView('knowledge');
     knowledgeController.openReportFor(scope);
   },
+  openKnowledgeGraph: (scope) => {
+    switchView('knowledge');
+    knowledgeController.openGraphFor(scope);
+  },
   onOpenFile: openFileInCodeMirror,
   onOpenCode: openCodeInCodeMirror,
 });
@@ -1325,12 +1333,18 @@ const knowledgeController = createKnowledgeController({
   showBanner,
   getProjects: () => state.projects,
   getProjectFilter: () => state.project,
+  getPlans: () => state.plans,
   getMissions: () => state.missions,
   getSpecs: () => state.worldSpecs,
+  getExpeditions: () => scoutController.getExpeditions(),
   openQuestionDialog,
   openMissionRun: (missionId) => {
     missionsController.selectRun(missionId);
     switchView('missions');
+  },
+  openScoutExpedition: (scoutId) => {
+    void scoutController.selectExpedition(scoutId);
+    switchView('scout');
   },
 });
 
@@ -1362,7 +1376,15 @@ function init() {
     renderMarkdown,
     refreshAll,
     refreshMissions,
-    getHubStatus: () => state.status,
+    refreshHubStatus: async () => {
+      try {
+        state.hubStatus = await apiFetch('/v1/status');
+        syncMissionProfilesAndBanner(false);
+      } catch {
+        // Ignore transient status refresh error.
+      }
+    },
+    getHubStatus: () => state.hubStatus,
     getEstateSnapshot: () => ({
       activeView: state.view,
       projectFilter: state.project,

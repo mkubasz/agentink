@@ -38,15 +38,20 @@ func (b *BatchTagger) enrichWithLLM(
 	allCandidates []duckindex.EnrichmentCandidate,
 	knownComponents []string,
 	req api.KnowledgeEnrichRequest,
-	specCtx *SpecContext,
+	scopeCtx *ScopeContext,
 	batchSize int,
 ) ([]api.DecisionEnrichment, string, string, error) {
-	systemPrompt := buildBatchTagSystemPrompt(knownComponents, specCtx != nil)
+	scopeKind := NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
+	if scopeCtx != nil && scopeCtx.Kind != "" {
+		scopeKind = scopeCtx.Kind
+	}
+
+	systemPrompt := buildBatchTagSystemPrompt(knownComponents, scopeKind)
 	contextList := buildReferenceContext(allCandidates, 35)
 
-	specBlock := ""
-	if specCtx != nil {
-		specBlock = specCtx.FormatPromptContext()
+	scopeBlock := ""
+	if scopeCtx != nil {
+		scopeBlock = scopeCtx.FormatPromptContext()
 	}
 
 	now := b.now().UTC()
@@ -58,7 +63,7 @@ func (b *BatchTagger) enrichWithLLM(
 		end := min(start+batchSize, len(toProcess))
 		chunk := toProcess[start:end]
 
-		userPrompt := buildBatchTagUserPrompt(chunk, contextList, specBlock)
+		userPrompt := buildBatchTagUserPrompt(chunk, contextList, scopeKind, scopeBlock)
 
 		raw, prov, mod, err := b.completer.Complete(ctx, req.ProviderID, req.Model, systemPrompt, userPrompt)
 		if err != nil {
@@ -80,12 +85,12 @@ func (b *BatchTagger) enrichWithLLM(
 			item, ok := byID[cand.QuestionID]
 			if !ok {
 				// Fill any omitted candidate heuristically so batch never drops records.
-				out = append(out, b.classifyOneHeuristic(cand, allCandidates, knownComponents, specCtx, now))
+				out = append(out, b.classifyOneHeuristic(cand, allCandidates, knownComponents, scopeCtx, now))
 
 				continue
 			}
 
-			enr := buildLLMEnrichmentRecord(cand, item, clusterByID, req.SpecID, specCtx, usedProvider, usedModel, now)
+			enr := buildLLMEnrichmentRecord(cand, item, clusterByID, req, scopeCtx, usedProvider, usedModel, now)
 			out = append(out, NormalizeEnrichment(enr, knownComponents))
 		}
 	}
@@ -122,17 +127,35 @@ func buildLLMEnrichmentRecord(
 	cand duckindex.EnrichmentCandidate,
 	item llmEnrichItem,
 	clusterByID map[string]llmClusterItem,
-	reqSpecID string,
-	specCtx *SpecContext,
+	req api.KnowledgeEnrichRequest,
+	scopeCtx *ScopeContext,
 	usedProvider, usedModel string,
 	now time.Time,
 ) api.DecisionEnrichment {
-	specID := firstNonEmpty(cand.SpecID, reqSpecID)
-	if specCtx != nil && specID == "" {
-		specID = specCtx.SpecID
+	planID := firstNonEmpty(cand.PlanID, req.PlanID)
+	specID := firstNonEmpty(cand.SpecID, req.SpecID)
+	missionID := firstNonEmpty(cand.MissionID, req.MissionID)
+	scoutID := firstNonEmpty(cand.ScoutID, req.ScoutID)
+
+	if scopeCtx != nil {
+		if planID == "" {
+			planID = scopeCtx.PlanID
+		}
+
+		if specID == "" && scopeCtx.Kind == ScopeSpec {
+			specID = scopeCtx.SpecID
+		}
+
+		if missionID == "" && scopeCtx.Kind == ScopeMission {
+			missionID = scopeCtx.MissionID
+		}
+
+		if scoutID == "" && scopeCtx.Kind == ScopeScout {
+			scoutID = scopeCtx.ScoutID
+		}
 	}
 
-	clID, clLabel, clSummary := resolveLLMCluster(cand, item, clusterByID, specCtx)
+	clID, clLabel, clSummary := resolveLLMCluster(cand, item, clusterByID, scopeCtx)
 
 	srcKind := cand.SourceKind
 	if srcKind == "" {
@@ -147,7 +170,10 @@ func buildLLMEnrichmentRecord(
 	return api.DecisionEnrichment{
 		QuestionID:      cand.QuestionID,
 		Project:         cand.Project,
+		PlanID:          planID,
 		SpecID:          specID,
+		MissionID:       missionID,
+		ScoutID:         scoutID,
 		SourceKind:      srcKind,
 		SourceTitle:     cand.Title,
 		AnswerChoice:    cand.AnswerChoice,
@@ -176,7 +202,7 @@ func resolveLLMCluster(
 	cand duckindex.EnrichmentCandidate,
 	item llmEnrichItem,
 	clusterByID map[string]llmClusterItem,
-	specCtx *SpecContext,
+	scopeCtx *ScopeContext,
 ) (id, label, summary string) {
 	id = strings.TrimSpace(item.ClusterID)
 	label = strings.TrimSpace(item.ClusterLabel)
@@ -193,28 +219,38 @@ func resolveLLMCluster(
 	}
 
 	if id == "" && label == "" {
-		return inferHeuristicCluster(cand, item.Domain, item.Components, specCtx)
+		return inferHeuristicCluster(cand, item.Domain, item.Components, scopeCtx)
 	}
 
 	return id, label, summary
 }
 
-func buildBatchTagSystemPrompt(components []string, perSpec bool) string {
+func buildBatchTagSystemPrompt(components []string, scopeKind string) string {
 	compHint := "detect short lowercase module names from the text"
 	if len(components) > 0 {
 		compHint = "prefer these repo components: " + strings.Join(components, ", ")
 	}
 
-	scopeLine := "You cluster and classify engineering & product decisions for a DuckPGQ Decision Knowledge Graph and executive Business Report."
-	if perSpec {
+	var scopeLine string
+
+	switch scopeKind {
+	case ScopeSpec:
 		scopeLine = "You build a per-spec Decision Knowledge Graph in DuckPGQ: using both the spec description/plan and its decisions, group related decisions into 2-6 coherent thematic clusters, classify each decision on 4 axes, and link causal/semantic edges between decisions."
+	case ScopeMission:
+		scopeLine = "You build a mission-only Decision Knowledge Graph in DuckPGQ: using ONLY this agent mission's own decisions and activity timeline (ignoring external specs), group related decisions into 2-6 coherent thematic clusters, classify each item on 4 axes, and link causal/semantic edges."
+	case ScopeScout:
+		scopeLine = "You build a Scout Research Knowledge Graph in DuckPGQ: using this Scout expedition's waypoints, findings, report, and owner decisions, group insights into 2-6 coherent thematic clusters, classify each finding on 4 axes, and link semantic edges."
+	case ScopePlan:
+		scopeLine = "You build a base-plan Decision Knowledge Graph in DuckPGQ: using this plan's queue and decisions across its member items, group related decisions into 2-6 coherent thematic clusters, classify each decision on 4 axes, and link causal/semantic edges."
+	default:
+		scopeLine = "You cluster and classify engineering & product decisions for a DuckPGQ Decision Knowledge Graph and executive Business Report."
 	}
 
 	return fmt.Sprintf(`%s
 Return ONLY valid JSON (no markdown prose outside JSON) with this structure:
 {
   "clusters": [
-    {"id": "kebab-case-slug", "label": "Short Cluster Name", "summary": "1 crisp sentence explaining what this cluster decides for the spec"}
+    {"id": "kebab-case-slug", "label": "Short Cluster Name", "summary": "1 crisp sentence explaining what this cluster decides for this scope"}
   ],
   "decisions": [
     {
@@ -251,11 +287,14 @@ func buildReferenceContext(all []duckindex.EnrichmentCandidate, maxItems int) st
 	return strings.Join(lines, "\n")
 }
 
-func buildBatchTagUserPrompt(chunk []duckindex.EnrichmentCandidate, referenceContext, specContext string) string {
+func buildBatchTagUserPrompt(chunk []duckindex.EnrichmentCandidate, referenceContext, scopeKind, scopeContext string) string {
 	type promptDecision struct {
 		QuestionID  string   `json:"question_id"`
 		Project     string   `json:"project"`
+		PlanID      string   `json:"plan_id,omitempty"`
 		SpecID      string   `json:"spec_id,omitempty"`
+		MissionID   string   `json:"mission_id,omitempty"`
+		ScoutID     string   `json:"scout_id,omitempty"`
 		SourceKind  string   `json:"source_kind,omitempty"`
 		Area        string   `json:"area,omitempty"`
 		Tags        []string `json:"tags,omitempty"`
@@ -273,7 +312,10 @@ func buildBatchTagUserPrompt(chunk []duckindex.EnrichmentCandidate, referenceCon
 		items = append(items, promptDecision{
 			QuestionID:  c.QuestionID,
 			Project:     c.Project,
+			PlanID:      c.PlanID,
 			SpecID:      c.SpecID,
+			MissionID:   c.MissionID,
+			ScoutID:     c.ScoutID,
 			SourceKind:  c.SourceKind,
 			Area:        c.Area,
 			Tags:        c.Tags,
@@ -290,9 +332,23 @@ func buildBatchTagUserPrompt(chunk []duckindex.EnrichmentCandidate, referenceCon
 	rawJSON, _ := json.MarshalIndent(items, "", "  ")
 
 	var sb strings.Builder
-	if strings.TrimSpace(specContext) != "" {
-		sb.WriteString("Spec context:\n")
-		sb.WriteString(specContext)
+
+	if strings.TrimSpace(scopeContext) != "" {
+		header := "Scope context"
+
+		switch scopeKind {
+		case ScopeSpec:
+			header = "Spec context"
+		case ScopeMission:
+			header = "Mission context"
+		case ScopeScout:
+			header = "Scout expedition context"
+		case ScopePlan:
+			header = "Plan context"
+		}
+
+		sb.WriteString(header + ":\n")
+		sb.WriteString(scopeContext)
 		sb.WriteString("\n\n")
 	}
 

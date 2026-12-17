@@ -46,7 +46,7 @@ func ValidID(id string) bool { return idRe.MatchString(id) }
 type Store struct {
 	root string
 
-	mu    sync.Mutex
+	mu    sync.RWMutex
 	files map[string]*file
 }
 
@@ -82,14 +82,23 @@ func (s *Store) path(id string) (string, error) {
 }
 
 func (s *Store) entry(id string) *file {
+	s.mu.RLock()
+	f, ok := s.files[id]
+	s.mu.RUnlock()
+
+	if ok {
+		return f
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	f, ok := s.files[id]
-	if !ok {
-		f = &file{last: -1}
-		s.files[id] = f
+	if f, ok := s.files[id]; ok {
+		return f
 	}
+
+	f = &file{last: -1}
+	s.files[id] = f
 
 	return f
 }

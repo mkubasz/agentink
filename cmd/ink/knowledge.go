@@ -33,7 +33,12 @@ func (c *cli) graphStatus(args []string) error {
 	fs := flag.NewFlagSet("ink graph status", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug")
+	scope := fs.String("scope", "", "graph scope: project|plan|spec|mission|scout")
+	planID := fs.String("plan-id", "", "filter by base plan ID")
 	specID := fs.String("spec-id", "", "filter by spec ID (e.g. INK-1)")
+	missionID := fs.String("mission-id", "", "filter by mission ID (isolated from spec docs)")
+	scoutID := fs.String("scout-id", "", "filter by scout expedition ID (isolated from spec docs)")
+	source := fs.String("source", "", "source filter: all|missions|questions|spec_docs|scout")
 	domain := fs.String("domain", "", "filter by domain axis")
 	impact := fs.String("impact", "", "filter by impact axis")
 	component := fs.String("component", "", "filter by component")
@@ -46,11 +51,16 @@ func (c *cli) graphStatus(args []string) error {
 	defer cancel()
 
 	res, err := c.client.KnowledgeGraph(ctx, map[string]string{
-		keyProject:  *project,
-		"spec_id":   *specID,
-		"domain":    *domain,
-		"impact":    *impact,
-		"component": *component,
+		keyProject:      *project,
+		"scope_kind":    *scope,
+		"plan_id":       *planID,
+		"spec_id":       *specID,
+		"mission_id":    *missionID,
+		"scout_id":      *scoutID,
+		"source_filter": *source,
+		"domain":        *domain,
+		"impact":        *impact,
+		"component":     *component,
 	})
 	if err != nil {
 		return err
@@ -61,8 +71,17 @@ func (c *cli) graphStatus(args []string) error {
 
 		fmt.Fprintf(&b, "Knowledge Graph (%s) · engine: %s · duckpgq: %v",
 			res.Summary.PropertyGraphName, res.Summary.Engine, res.Summary.DuckPGQAvailable)
-		if res.Summary.SpecID != "" {
-			fmt.Fprintf(&b, " · spec: %s", res.Summary.SpecID)
+
+		if res.Summary.ScopeKind != "" {
+			fmt.Fprintf(&b, " · scope: %s", res.Summary.ScopeKind)
+
+			if res.Summary.ScopeID != "" {
+				fmt.Fprintf(&b, ":%s", res.Summary.ScopeID)
+			}
+		}
+
+		if res.Summary.SourceFilter != "" {
+			fmt.Fprintf(&b, " · source: %s", res.Summary.SourceFilter)
 		}
 
 		b.WriteByte('\n')
@@ -96,7 +115,12 @@ func (c *cli) graphEnrich(args []string) error {
 	fs := flag.NewFlagSet("ink graph enrich", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug")
+	scope := fs.String("scope", "", "graph scope: project|plan|spec|mission|scout")
+	planID := fs.String("plan-id", "", "build graph & clusters for one base plan")
 	specID := fs.String("spec-id", "", "build graph & clusters for one spec (e.g. INK-1)")
+	missionID := fs.String("mission-id", "", "build mission-only graph & clusters (no spec docs)")
+	scoutID := fs.String("scout-id", "", "build scout expedition graph & clusters (no spec docs)")
+	source := fs.String("source", "", "source filter: all|missions|questions|spec_docs|scout")
 	mode := fs.String("mode", "auto", "classification mode: auto|llm|heuristic")
 	provider := fs.String("provider", "", "Steward provider id (empty = active cheapest)")
 	model := fs.String("model", "", "optional model override")
@@ -111,13 +135,18 @@ func (c *cli) graphEnrich(args []string) error {
 	defer cancel()
 
 	res, err := c.client.KnowledgeEnrich(ctx, api.KnowledgeEnrichRequest{
-		Project:    *project,
-		SpecID:     *specID,
-		Mode:       *mode,
-		ProviderID: *provider,
-		Model:      *model,
-		Force:      *force,
-		Limit:      *limit,
+		Project:      *project,
+		ScopeKind:    *scope,
+		PlanID:       *planID,
+		SpecID:       *specID,
+		MissionID:    *missionID,
+		ScoutID:      *scoutID,
+		SourceFilter: *source,
+		Mode:         *mode,
+		ProviderID:   *provider,
+		Model:        *model,
+		Force:        *force,
+		Limit:        *limit,
 	})
 	if err != nil {
 		return err
@@ -165,8 +194,12 @@ func (c *cli) report(args []string) error {
 	fs := flag.NewFlagSet("ink report", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug (default: current workspace)")
+	scope := fs.String("scope", "", "report scope: project|plan|spec|mission|scout")
+	planID := fs.String("plan-id", "", "scope report to one base plan")
 	missionID := fs.String("mission-id", "", "scope report to one mission")
 	specID := fs.String("spec-id", "", "scope report to one spec")
+	scoutID := fs.String("scout-id", "", "scope report to one scout expedition")
+	source := fs.String("source", "", "source filter: all|missions|questions|spec_docs|scout")
 	fromRef := fs.String("from-ref", "", "base git ref for Before vs After Mermaid comparison (default HEAD~5)")
 	toRef := fs.String("to-ref", "HEAD", "target git ref (default HEAD)")
 	since := fs.String("since", "", "optional ISO date filter (YYYY-MM-DD)")
@@ -184,22 +217,26 @@ func (c *cli) report(args []string) error {
 	defer cancel()
 
 	slug := *project
-	if slug == "" && *missionID == "" {
+	if slug == "" && *missionID == "" && *scoutID == "" {
 		slug = c.projectFromCwd(ctx)
 	}
 
 	res, err := c.client.GenerateBusinessReport(ctx, api.BusinessReportRequest{
-		Project:    slug,
-		MissionID:  *missionID,
-		SpecID:     *specID,
-		FromRef:    *fromRef,
-		ToRef:      *toRef,
-		Since:      *since,
-		Language:   *lang,
-		UseLLM:     *useLLM,
-		ProviderID: *provider,
-		Model:      *model,
-		SaveToDocs: *save,
+		Project:      slug,
+		ScopeKind:    *scope,
+		PlanID:       *planID,
+		MissionID:    *missionID,
+		SpecID:       *specID,
+		ScoutID:      *scoutID,
+		SourceFilter: *source,
+		FromRef:      *fromRef,
+		ToRef:        *toRef,
+		Since:        *since,
+		Language:     *lang,
+		UseLLM:       *useLLM,
+		ProviderID:   *provider,
+		Model:        *model,
+		SaveToDocs:   *save,
 	})
 	if err != nil {
 		return err

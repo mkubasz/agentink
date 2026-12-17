@@ -9,15 +9,17 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/duckindex"
 )
 
-// ReportInputs supplies repository, spec, mission, and decision graph data to
-// BuildBusinessReport without coupling domain to other contexts.
+// ReportInputs supplies repository, spec, mission, plan, scout, and decision
+// graph data to BuildBusinessReport without coupling domain to other contexts.
 type ReportInputs struct {
 	ProjectSlug   string
 	ProjectName   string
 	RepoPath      string
 	Engine        string
+	ScopeContext  *ScopeContext
 	SpecContext   *SpecContext
 	Clusters      []api.KnowledgeCluster
 	Specs         []api.SpecSummary
@@ -53,8 +55,12 @@ func BuildBusinessReport(
 		return api.BusinessReport{}, err
 	}
 
-	scopedSpecs := filterSpecsForReport(in.Specs, strings.TrimSpace(req.SpecID))
-	decisions := mergeReportSpecDecisions(in.Decisions, in.SpecContext)
+	scopeKind := NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
+	scopeID := resolveRequestScopeID(scopeKind, in.ProjectSlug, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
+	sourceFilter := NormalizeSourceFilter(req.SourceFilter)
+
+	scopedSpecs := filterSpecsForReportScope(in.Specs, scopeKind, strings.TrimSpace(req.PlanID), strings.TrimSpace(req.SpecID), sourceFilter)
+	decisions := mergeReportScopeDecisions(in.Decisions, in.SpecContext, in.ScopeContext, scopeKind, sourceFilter)
 	clusters := resolveReportClusters(in.Clusters, decisions, strings.TrimSpace(req.SpecID))
 
 	changes, beforeMods, afterMods := collectProjectChanges(ctx, in.RepoPath, fromRef, toRef, req.Since, scopedSpecs)
@@ -67,15 +73,21 @@ func BuildBusinessReport(
 
 	scopeLabel := buildScopeLabel(in, req, changes, lang)
 	title := buildReportTitle(in, scopeLabel, lang)
-	execSummary := buildDeterministicSummary(decisions, in.OpenQuestions, in.SpecContext, changes, groups, clusters, lang)
+	execSummary := buildDeterministicSummary(decisions, in.OpenQuestions, in.SpecContext, in.ScopeContext, changes, groups, clusters, lang)
 
-	author := resolveReportAuthorship(ctx, completer, req, title, execSummary, in.SpecContext, changes, clusters, groups, in.OpenQuestions, lang)
+	author := resolveReportAuthorship(ctx, completer, req, title, execSummary, in.SpecContext, in.ScopeContext, changes, clusters, groups, in.OpenQuestions, lang)
 
 	report := api.BusinessReport{
-		ReportID:         buildReportID(in.ProjectSlug, req.SpecID, now),
+		ReportID:         buildReportID(in.ProjectSlug, scopeKind, scopeID, sourceFilter, now),
 		Title:            title,
 		Project:          in.ProjectSlug,
+		ScopeKind:        scopeKind,
+		ScopeID:          scopeID,
+		PlanID:           strings.TrimSpace(req.PlanID),
 		SpecID:           strings.TrimSpace(req.SpecID),
+		MissionID:        strings.TrimSpace(req.MissionID),
+		ScoutID:          strings.TrimSpace(req.ScoutID),
+		SourceFilter:     sourceFilter,
 		ScopeLabel:       scopeLabel,
 		GeneratedAt:      now,
 		Language:         lang,
@@ -125,6 +137,7 @@ func resolveReportAuthorship(
 	req api.BusinessReportRequest,
 	title, baseSummary string,
 	specCtx *SpecContext,
+	scopeCtx *ScopeContext,
 	ch api.ReportChangeSummary,
 	clusters []api.KnowledgeCluster,
 	groups []api.ReportDecisionGroup,
@@ -147,7 +160,7 @@ func resolveReportAuthorship(
 	}
 
 	enhanced, highlights, usedProv, usedMod, llmErr := authorReportWithLLM(
-		ctx, completer, req, title, baseSummary, specCtx, ch, clusters, groups, openQs, lang,
+		ctx, completer, req, title, baseSummary, specCtx, scopeCtx, ch, clusters, groups, openQs, lang,
 	)
 	if llmErr == nil && strings.TrimSpace(enhanced) != "" {
 		out.summary = strings.TrimSpace(enhanced)
@@ -162,15 +175,50 @@ func resolveReportAuthorship(
 	return out
 }
 
-func buildReportID(project, specID string, now time.Time) string {
+func buildReportID(project, scopeKind, scopeID, sourceFilter string, now time.Time) string {
 	p := firstNonEmpty(NormalizeSlug(project), "workspace")
+	parts := []string{p}
 
-	s := NormalizeSlug(specID)
-	if s != "" {
-		return fmt.Sprintf("%s-%s-%s", p, s, now.UTC().Format("20060102T150405Z"))
+	if scopeKind != "" && scopeKind != ScopeProject {
+		parts = append(parts, NormalizeSlug(scopeKind))
 	}
 
-	return fmt.Sprintf("%s-%s", p, now.UTC().Format("20060102T150405Z"))
+	if s := NormalizeSlug(scopeID); s != "" && s != p {
+		parts = append(parts, s)
+	}
+
+	if sf := NormalizeSlug(sourceFilter); sf != "" {
+		parts = append(parts, sf)
+	}
+
+	parts = append(parts, now.UTC().Format("20060102T150405Z"))
+
+	return strings.Join(parts, "-")
+}
+
+func filterSpecsForReportScope(specs []api.SpecSummary, scopeKind, planID, specID, sourceFilter string) []api.SpecSummary {
+	// Mission-only and Scout-only reports stay isolated from unrelated spec cards.
+	if scopeKind == ScopeMission || scopeKind == ScopeScout || sourceFilter == SourceMissions || sourceFilter == SourceScout {
+		return nil
+	}
+
+	if specID != "" {
+		return filterSpecsForReport(specs, specID)
+	}
+
+	if planID != "" {
+		out := make([]api.SpecSummary, 0)
+
+		for _, s := range specs {
+			if strings.EqualFold(s.PlanID, planID) {
+				out = append(out, s)
+			}
+		}
+
+		return out
+	}
+
+	return specs
 }
 
 func filterSpecsForReport(specs []api.SpecSummary, specID string) []api.SpecSummary {
@@ -193,8 +241,14 @@ func filterSpecsForReport(specs []api.SpecSummary, specID string) []api.SpecSumm
 	return specs
 }
 
-func mergeReportSpecDecisions(existing []api.ReportDecisionItem, specCtx *SpecContext) []api.ReportDecisionItem {
-	if specCtx == nil || len(specCtx.SpecDecisions) == 0 {
+func mergeReportScopeDecisions(
+	existing []api.ReportDecisionItem,
+	specCtx *SpecContext,
+	scopeCtx *ScopeContext,
+	scopeKind, sourceFilter string,
+) []api.ReportDecisionItem {
+	extra := selectExtraReportCandidates(specCtx, scopeCtx, scopeKind, sourceFilter)
+	if len(extra) == 0 {
 		return existing
 	}
 
@@ -207,43 +261,72 @@ func mergeReportSpecDecisions(existing []api.ReportDecisionItem, specCtx *SpecCo
 		seenTitle[NormalizeSlug(d.Title)] = struct{}{}
 	}
 
-	for _, sd := range specCtx.SpecDecisions {
-		if _, ok := seenID[sd.QuestionID]; ok {
+	for _, sd := range extra {
+		if isDuplicateReportCandidate(sd, seenID, seenTitle) {
 			continue
 		}
 
-		if sd.RoundID != "" {
-			if _, ok := seenID[sd.RoundID]; ok {
-				continue
-			}
-		}
-
-		if slug := NormalizeSlug(sd.Title); slug != "" {
-			if _, ok := seenTitle[slug]; ok {
-				continue
-			}
-
-			seenTitle[slug] = struct{}{}
-		}
-
-		hay := strings.ToLower(sd.Title + " " + sd.Body + " " + sd.AnswerWords)
-		dom := inferDomain(hay, sd.Area)
-		out = append(out, api.ReportDecisionItem{
-			QuestionID:      sd.QuestionID,
-			Title:           sd.Title,
-			Domain:          dom,
-			Impact:          inferImpact(hay, sd),
-			DecisionKind:    inferDecisionKind(hay, sd.Kind),
-			SourceKind:      "spec_doc",
-			Choice:          sd.AnswerChoice,
-			ChoiceLabel:     sd.AnswerLabel,
-			OwnerNote:       sd.AnswerWords,
-			BusinessSummary: defaultBusinessSummary(sd),
-			SpecID:          sd.SpecID,
-		})
+		out = append(out, reportDecisionFromCandidate(sd))
 	}
 
 	return out
+}
+
+func selectExtraReportCandidates(specCtx *SpecContext, scopeCtx *ScopeContext, scopeKind, sourceFilter string) []duckindex.EnrichmentCandidate {
+	if scopeCtx != nil && len(scopeCtx.ExtraCands) > 0 {
+		return scopeCtx.ExtraCands
+	}
+
+	if specCtx == nil || scopeKind == ScopeMission || scopeKind == ScopeScout || sourceFilter == SourceMissions || sourceFilter == SourceQuestions {
+		return nil
+	}
+
+	return specCtx.SpecDecisions
+}
+
+func isDuplicateReportCandidate(sd duckindex.EnrichmentCandidate, seenID, seenTitle map[string]struct{}) bool {
+	if _, ok := seenID[sd.QuestionID]; ok {
+		return true
+	}
+
+	if sd.RoundID != "" {
+		if _, ok := seenID[sd.RoundID]; ok {
+			return true
+		}
+	}
+
+	if slug := NormalizeSlug(sd.Title); slug != "" {
+		if _, ok := seenTitle[slug]; ok {
+			return true
+		}
+
+		seenTitle[slug] = struct{}{}
+	}
+
+	seenID[sd.QuestionID] = struct{}{}
+
+	return false
+}
+
+func reportDecisionFromCandidate(sd duckindex.EnrichmentCandidate) api.ReportDecisionItem {
+	hay := strings.ToLower(sd.Title + " " + sd.Body + " " + sd.AnswerWords)
+
+	return api.ReportDecisionItem{
+		QuestionID:      sd.QuestionID,
+		Title:           sd.Title,
+		Domain:          inferDomain(hay, sd.Area),
+		Impact:          inferImpact(hay, sd),
+		DecisionKind:    inferDecisionKind(hay, sd.Kind),
+		SourceKind:      firstNonEmpty(sd.SourceKind, sourceKindSpecDoc),
+		Choice:          sd.AnswerChoice,
+		ChoiceLabel:     sd.AnswerLabel,
+		OwnerNote:       sd.AnswerWords,
+		BusinessSummary: defaultBusinessSummary(sd),
+		PlanID:          sd.PlanID,
+		SpecID:          sd.SpecID,
+		MissionID:       sd.MissionID,
+		ScoutID:         sd.ScoutID,
+	}
 }
 
 func resolveReportClusters(provided []api.KnowledgeCluster, decisions []api.ReportDecisionItem, specID string) []api.KnowledgeCluster {
@@ -327,17 +410,29 @@ func groupDecisionsByDomain(decisions []api.ReportDecisionItem) []api.ReportDeci
 }
 
 func buildScopeLabel(in ReportInputs, req api.BusinessReportRequest, ch api.ReportChangeSummary, lang string) string {
-	parts := make([]string, 0, 4)
+	parts := make([]string, 0, 6)
 	if proj := firstNonEmpty(in.ProjectName, in.ProjectSlug); proj != "" {
 		parts = append(parts, proj)
+	}
+
+	if req.PlanID != "" {
+		parts = append(parts, "plan "+req.PlanID)
 	}
 
 	if req.MissionID != "" {
 		parts = append(parts, "mission "+req.MissionID)
 	}
 
+	if req.ScoutID != "" {
+		parts = append(parts, "scout "+req.ScoutID)
+	}
+
 	if req.SpecID != "" {
 		parts = append(parts, "spec "+req.SpecID)
+	}
+
+	if sf := NormalizeSourceFilter(req.SourceFilter); sf != "" {
+		parts = append(parts, "source:"+sf)
 	}
 
 	if ch.FromRef != "" && ch.ToRef != "" {
@@ -364,6 +459,7 @@ func buildDeterministicSummary(
 	decisions []api.ReportDecisionItem,
 	openQs []api.MissionResumeQuestion,
 	specCtx *SpecContext,
+	scopeCtx *ScopeContext,
 	ch api.ReportChangeSummary,
 	groups []api.ReportDecisionGroup,
 	clusters []api.KnowledgeCluster,
@@ -377,20 +473,39 @@ func buildDeterministicSummary(
 		}
 	}
 
-	specLead := ""
+	scopeLead := ""
 
-	if specCtx != nil && specCtx.SpecID != "" {
+	switch {
+	case specCtx != nil && specCtx.SpecID != "":
 		if lang == "en" {
-			specLead = fmt.Sprintf("Spec %s (%s, %d/%d tasks): ", specCtx.SpecID, specCtx.Title, specCtx.TasksDone, specCtx.TasksTotal)
+			scopeLead = fmt.Sprintf("Spec %s (%s, %d/%d tasks): ", specCtx.SpecID, specCtx.Title, specCtx.TasksDone, specCtx.TasksTotal)
 		} else {
-			specLead = fmt.Sprintf("Spec %s (%s, zadania %d/%d): ", specCtx.SpecID, specCtx.Title, specCtx.TasksDone, specCtx.TasksTotal)
+			scopeLead = fmt.Sprintf("Spec %s (%s, zadania %d/%d): ", specCtx.SpecID, specCtx.Title, specCtx.TasksDone, specCtx.TasksTotal)
+		}
+	case scopeCtx != nil && scopeCtx.Kind == ScopeMission && scopeCtx.MissionID != "":
+		if lang == "en" {
+			scopeLead = fmt.Sprintf("Mission %s (%s): ", shortScopeToken(scopeCtx.MissionID), clipStr(scopeCtx.Title, 80))
+		} else {
+			scopeLead = fmt.Sprintf("Misja %s (%s): ", shortScopeToken(scopeCtx.MissionID), clipStr(scopeCtx.Title, 80))
+		}
+	case scopeCtx != nil && scopeCtx.Kind == ScopeScout && scopeCtx.ScoutID != "":
+		if lang == "en" {
+			scopeLead = fmt.Sprintf("Scout expedition %s (%s): ", shortScopeToken(scopeCtx.ScoutID), clipStr(scopeCtx.Title, 80))
+		} else {
+			scopeLead = fmt.Sprintf("Wyprawa Scout %s (%s): ", shortScopeToken(scopeCtx.ScoutID), clipStr(scopeCtx.Title, 80))
+		}
+	case scopeCtx != nil && scopeCtx.Kind == ScopePlan && scopeCtx.PlanID != "":
+		if lang == "en" {
+			scopeLead = fmt.Sprintf("Plan %s (%s): ", scopeCtx.PlanID, clipStr(scopeCtx.Title, 80))
+		} else {
+			scopeLead = fmt.Sprintf("Plan %s (%s): ", scopeCtx.PlanID, clipStr(scopeCtx.Title, 80))
 		}
 	}
 
 	if lang == "en" {
 		return fmt.Sprintf(
 			"%sScope covers %d commits (%d added / %d modified / %d deleted files, %d new modules, %d modified modules), %d confirmed business/architectural decisions (%d strategic across %d domains and %d clusters), and %d open questions awaiting owner input.",
-			specLead, ch.CommitCount, ch.FilesAdded, ch.FilesModified, ch.FilesDeleted,
+			scopeLead, ch.CommitCount, ch.FilesAdded, ch.FilesModified, ch.FilesDeleted,
 			len(ch.AddedModules), len(ch.ModifiedModules),
 			len(decisions), strategic, len(groups), len(clusters), len(openQs),
 		)
@@ -398,7 +513,7 @@ func buildDeterministicSummary(
 
 	return fmt.Sprintf(
 		"%sZakres obejmuje %d commitów (%d dodanych / %d zmodyfikowanych / %d usuniętych plików, %d nowych modułów, %d zmienionych modułów), %d podjętych decyzji biznesowych i architektonicznych (%d strategicznych w %d domenach i %d klastrach) oraz %d otwartych pytań wymagających domknięcia.",
-		specLead, ch.CommitCount, ch.FilesAdded, ch.FilesModified, ch.FilesDeleted,
+		scopeLead, ch.CommitCount, ch.FilesAdded, ch.FilesModified, ch.FilesDeleted,
 		len(ch.AddedModules), len(ch.ModifiedModules),
 		len(decisions), strategic, len(groups), len(clusters), len(openQs),
 	)
@@ -410,6 +525,7 @@ func authorReportWithLLM(
 	req api.BusinessReportRequest,
 	title, baseSummary string,
 	specCtx *SpecContext,
+	scopeCtx *ScopeContext,
 	ch api.ReportChangeSummary,
 	clusters []api.KnowledgeCluster,
 	groups []api.ReportDecisionGroup,
@@ -421,11 +537,11 @@ func authorReportWithLLM(
 	sys := fmt.Sprintf(`You are the cheapest executive reporting agent writing a concise, high-signal Business & Architecture Report in %s.
 Return ONLY valid JSON:
 {
-  "executive_summary": "3-5 crisp sentences summarizing the spec's business goal, key architectural & product decisions, what changed, and current status (no filler).",
+  "executive_summary": "3-5 crisp sentences summarizing the scope's business goal, key architectural & product decisions, what changed, and current status (no filler).",
   "key_highlights": ["3-5 concrete bullet points covering main decision clusters, architecture shifts, and open risks/next steps"]
 }`, langName)
 
-	prompt := buildLLMReportPrompt(title, baseSummary, specCtx, ch, clusters, groups, openQs)
+	prompt := buildLLMReportPrompt(title, baseSummary, specCtx, scopeCtx, ch, clusters, groups, openQs)
 
 	raw, prov, mod, err := completer.Complete(ctx, req.ProviderID, req.Model, sys, prompt)
 	if err != nil {
@@ -440,6 +556,7 @@ Return ONLY valid JSON:
 func buildLLMReportPrompt(
 	title, baseSummary string,
 	specCtx *SpecContext,
+	scopeCtx *ScopeContext,
 	ch api.ReportChangeSummary,
 	clusters []api.KnowledgeCluster,
 	groups []api.ReportDecisionGroup,
@@ -449,7 +566,9 @@ func buildLLMReportPrompt(
 
 	sb.WriteString("Report: " + title + "\n")
 
-	if specCtx != nil {
+	if scopeCtx != nil && strings.TrimSpace(scopeCtx.FormatPromptContext()) != "" {
+		sb.WriteString(scopeCtx.FormatPromptContext() + "\n")
+	} else if specCtx != nil {
 		sb.WriteString(specCtx.FormatPromptContext() + "\n")
 	}
 

@@ -27,16 +27,48 @@ var claudeHookEvents = []string{
 // claudeToolEvents take a matcher.
 var claudeToolEvents = map[string]bool{"PreToolUse": true, "PostToolUse": true, "PostToolUseFailure": true, "PermissionRequest": true}
 
-// HookCommand is the one command every hooks file names. It never carries a
-// path: the binary comes from the agent's environment, and a missing or old
-// binary still answers `{}` with exit 0, so a hook never blocks a tool.
+// HookCommand is the one command every hooks file names. It prefers AGENTINK_BIN
+// when launched by the hub and falls back to `ink` on PATH when opened manually,
+// always answering `{}` with exit 0 so a hook never blocks a tool.
 func HookCommand(agent string) string {
-	return `"$` + EnvInkBin + `" hook ` + agent + ` 2>/dev/null || echo '{}'`
+	return HookCommandWithFallback(agent, "")
+}
+
+// HookCommandWithFallback renders a shell command that invokes $AGENTINK_BIN
+// when set, otherwise falls back to fallbackBin (or `ink` on PATH), always
+// answering `{}` with exit 0.
+func HookCommandWithFallback(agent, fallbackBin string) string {
+	fb := strings.TrimSpace(fallbackBin)
+	if fb == "" {
+		fb = "ink"
+	}
+
+	return `"${` + EnvInkBin + `:-` + escapeShellDoubleQuoted(fb) + `}" hook ` + agent + ` 2>/dev/null || echo '{}'`
+}
+
+func escapeShellDoubleQuoted(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`, "`", "\\`")
+
+	return r.Replace(s)
+}
+
+// IsAgentInkHookCommand reports whether a hook command string belongs to AgentInk
+// for the given agent (matching both legacy "$AGENTINK_BIN" and fallback forms).
+func IsAgentInkHookCommand(cmd, agent string) bool {
+	c := strings.TrimSpace(cmd)
+
+	return strings.Contains(c, EnvInkBin) && strings.Contains(c, " hook "+agent)
 }
 
 // ClaudeHookSettings renders the settings file passed to claude with
 // --settings: every timeline event, async, through HookCommand.
 func ClaudeHookSettings() []byte {
+	return ClaudeHookSettingsWithFallback("")
+}
+
+// ClaudeHookSettingsWithFallback renders Claude Code hooks JSON using
+// HookCommandWithFallback(AgentClaude, fallbackBin).
+func ClaudeHookSettingsWithFallback(fallbackBin string) []byte {
 	type hook struct {
 		Type    string `json:"type"`
 		Command string `json:"command"`
@@ -50,9 +82,10 @@ func ClaudeHookSettings() []byte {
 	}
 
 	hooks := make(map[string][]group, len(claudeHookEvents))
+	cmd := HookCommandWithFallback(AgentClaude, fallbackBin)
 
 	for _, ev := range claudeHookEvents {
-		g := group{Hooks: []hook{{Type: "command", Command: HookCommand(AgentClaude), Timeout: 2, Async: true}}}
+		g := group{Hooks: []hook{{Type: "command", Command: cmd, Timeout: 2, Async: true}}}
 		if claudeToolEvents[ev] {
 			g.Matcher = "*"
 		}
@@ -76,6 +109,12 @@ var agyHookEvents = []string{"SessionStart", "PreInvocation", "PostInvocation", 
 // no hooks through --settings, so the hub writes this file into the
 // workspace before an agy launch.
 func AgyHookFile() []byte {
+	return AgyHookFileWithFallback("")
+}
+
+// AgyHookFileWithFallback renders `<cwd>/.agents/hooks.json` using
+// HookCommandWithFallback(AgentAgy, fallbackBin).
+func AgyHookFileWithFallback(fallbackBin string) []byte {
 	type hook struct {
 		Type    string `json:"type"`
 		Command string `json:"command"`
@@ -87,7 +126,7 @@ func AgyHookFile() []byte {
 		Hooks   []hook `json:"hooks"`
 	}
 
-	h := hook{Type: "command", Command: HookCommand(AgentAgy), Timeout: 2}
+	h := hook{Type: "command", Command: HookCommandWithFallback(AgentAgy, fallbackBin), Timeout: 2}
 	events := make(map[string]any, len(agyHookEvents))
 
 	for _, ev := range agyHookEvents {
@@ -242,6 +281,15 @@ func (o *ObservedRuntime) SendKey(ctx context.Context, h LaunchHandle, key strin
 // Stop delegates.
 func (o *ObservedRuntime) Stop(ctx context.Context, h LaunchHandle) error {
 	return o.inner.Stop(ctx, h) //nolint:wrapcheck // a transparent decorator
+}
+
+// ResolveBlock delegates when the inner runtime can resolve Rex block handles.
+func (o *ObservedRuntime) ResolveBlock(ctx context.Context, server, sessionID, blockID string) (LaunchHandle, error) {
+	if br, ok := o.inner.(BlockResolver); ok {
+		return br.ResolveBlock(ctx, server, sessionID, blockID) //nolint:wrapcheck // a transparent decorator
+	}
+
+	return LaunchHandle{}, ErrRuntimeUnavailable
 }
 
 // Hooks is the injection this runtime applies (for previews).

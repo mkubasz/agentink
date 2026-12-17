@@ -206,7 +206,9 @@ func ensureAgyHooks(cwd string) error {
 
 	switch have, err := os.ReadFile(path); { //nolint:gosec // the launch's own cwd
 	case err == nil && !bytes.Equal(have, want):
-		return errForeignAgyHooks
+		if !agentsdomain.IsHubManagedAgyHooksFile(have) {
+			return errForeignAgyHooks
+		}
 	case errors.Is(err, fs.ErrNotExist):
 		if err := writeNewFile(path, want); err != nil {
 			return err

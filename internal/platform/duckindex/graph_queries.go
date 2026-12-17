@@ -5,24 +5,56 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
+const (
+	graphScopeProject = "project"
+	graphScopePlan    = "plan"
+	graphScopeSpec    = "spec"
+	graphScopeMission = "mission"
+	graphScopeScout   = "scout"
+
+	graphSourceMissions  = "missions"
+	graphSourceQuestions = "questions"
+	graphSourceSpecDocs  = "spec_docs"
+	graphSourceScout     = "scout"
+)
+
 // GraphQuery filters Decision Knowledge Graph and Business Report queries.
 type GraphQuery struct {
-	Project   string
-	Domain    string
-	Impact    string
-	Kind      string
-	Component string
-	Cluster   string
-	Tag       string
-	MissionID string
-	SpecID    string
-	Since     string
-	Limit     int
+	Project      string
+	ScopeKind    string // "project" | "plan" | "spec" | "mission" | "scout"
+	PlanID       string
+	Domain       string
+	Impact       string
+	Kind         string
+	Component    string
+	Cluster      string
+	Tag          string
+	MissionID    string
+	RexBlock     string
+	ScoutID      string
+	SpecID       string
+	SourceFilter string // "" / "all" | "missions" | "questions" | "spec_docs" | "scout"
+	Since        string
+	Limit        int
+}
+
+// CandidateFilter narrows Inbox question candidates loaded for batch tagging.
+type CandidateFilter struct {
+	Project      string
+	ScopeKind    string
+	PlanID       string
+	SpecID       string
+	MissionID    string
+	RexBlock     string
+	ScoutID      string
+	SourceFilter string
+	Limit        int
 }
 
 // EnrichmentCandidate is one question/decision row ready for batch semantic
@@ -30,13 +62,15 @@ type GraphQuery struct {
 type EnrichmentCandidate struct {
 	QuestionID        string
 	Project           string
-	SourceKind        string // "question" (default) | "spec_doc"
+	SourceKind        string // "question" (default) | "spec_doc" | "mission_log" | "scout_doc"
 	Kind              string
 	Title             string
 	Body              string
 	Area              string
+	PlanID            string
 	SpecID            string
 	MissionID         string
+	ScoutID           string
 	RoundID           string
 	Tags              []string
 	Status            string
@@ -143,6 +177,16 @@ func scanMissionResumeQuestions(rows *sql.Rows) ([]api.MissionResumeQuestion, er
 // QueryEnrichmentCandidates returns confirmed (and optionally pending) decisions
 // for batch tagging, optionally scoped to one spec_id.
 func (idx *Index) QueryEnrichmentCandidates(ctx context.Context, project, specID string, limit int) ([]EnrichmentCandidate, error) {
+	return idx.QueryEnrichmentCandidatesFiltered(ctx, CandidateFilter{
+		Project: project,
+		SpecID:  specID,
+		Limit:   limit,
+	})
+}
+
+// QueryEnrichmentCandidatesFiltered returns Inbox question candidates scoped by
+// project, plan, spec, mission, scout, and optional source filter.
+func (idx *Index) QueryEnrichmentCandidatesFiltered(ctx context.Context, f CandidateFilter) ([]EnrichmentCandidate, error) {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 
@@ -150,23 +194,51 @@ func (idx *Index) QueryEnrichmentCandidates(ctx context.Context, project, specID
 		return nil, ErrClosed
 	}
 
+	sourceFilter := normalizeSourceFilter(f.SourceFilter)
+	if sourceFilter == graphSourceSpecDocs {
+		return []EnrichmentCandidate{}, nil
+	}
+
+	limit := f.Limit
 	if limit <= 0 {
 		limit = 200
 	}
 
+	scopeKind := normalizeScopeKind(f.ScopeKind, f.PlanID, f.SpecID, f.MissionID, f.ScoutID)
+	missionOnly := sourceFilter == graphSourceMissions || (scopeKind == graphScopeMission && f.MissionID == "")
+
 	const q = `
 SELECT
-	question_id, project, kind, title, body, area, spec_id, mission_id, round_id,
-	tags_json, status, critical, answer_choice, answer_label, answer_words,
-	answer_recommended, asked_at, answered_at
-FROM questions
-WHERE status <> 'withdrawn'
-  AND (? = '' OR project = ?)
-  AND (? = '' OR spec_id = ?)
-ORDER BY CASE WHEN answered_at <> '' THEN answered_at ELSE asked_at END DESC, question_id DESC
+	q.question_id, q.project, q.kind, q.title, q.body, q.area,
+	COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') AS eff_plan,
+	q.spec_id, q.mission_id, q.round_id,
+	q.tags_json, q.status, q.critical, q.answer_choice, q.answer_label, q.answer_words,
+	q.answer_recommended, q.asked_at, q.answered_at
+FROM questions q
+LEFT JOIN (
+	SELECT project, spec_id, MIN(plan_id) AS derived_plan
+	FROM plan_items
+	GROUP BY project, spec_id
+) pi ON pi.project = q.project AND pi.spec_id = q.spec_id
+WHERE q.status <> 'withdrawn'
+  AND (? = '' OR q.project = ?)
+  AND (? = '' OR COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') = ?)
+  AND (? = '' OR q.spec_id = ?)
+  AND (? = '' OR q.mission_id = ? OR (? <> '' AND q.rex_block = ?))
+  AND (? = '' OR q.mission_id = ? OR (? <> '' AND q.rex_block = ?))
+  AND (? = FALSE OR q.mission_id <> '')
+ORDER BY CASE WHEN q.answered_at <> '' THEN q.answered_at ELSE q.asked_at END DESC, q.question_id DESC
 LIMIT ?`
 
-	rows, err := idx.db.QueryContext(ctx, q, project, project, specID, specID, limit)
+	rows, err := idx.db.QueryContext(ctx, q,
+		f.Project, f.Project,
+		f.PlanID, f.PlanID,
+		f.SpecID, f.SpecID,
+		f.MissionID, f.MissionID, f.RexBlock, f.RexBlock,
+		f.ScoutID, f.ScoutID, f.RexBlock, f.RexBlock,
+		missionOnly,
+		limit,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("duckindex: query enrichment candidates: %w", err)
 	}
@@ -184,11 +256,19 @@ LIMIT ?`
 
 		if err := rows.Scan(
 			&c.QuestionID, &c.Project, &c.Kind, &c.Title, &c.Body, &c.Area,
-			&c.SpecID, &c.MissionID, &c.RoundID, &tagsJSON, &c.Status, &c.Critical,
+			&c.PlanID, &c.SpecID, &c.MissionID, &c.RoundID, &tagsJSON, &c.Status, &c.Critical,
 			&c.AnswerChoice, &c.AnswerLabel, &c.AnswerWords, &c.AnswerRecommended,
 			&c.AskedAt, &c.AnsweredAt,
 		); err != nil {
 			return nil, fmt.Errorf("duckindex: scan candidate: %w", err)
+		}
+
+		if f.ScoutID != "" && c.ScoutID == "" {
+			c.ScoutID = f.ScoutID
+		}
+
+		if f.MissionID != "" && c.MissionID == "" {
+			c.MissionID = f.MissionID
 		}
 
 		_ = json.Unmarshal([]byte(tagsJSON), &c.Tags)
@@ -234,11 +314,21 @@ func (idx *Index) QueryKnowledgeGraph(ctx context.Context, f GraphQuery) (api.Kn
 		return api.KnowledgeGraphResponse{}, err
 	}
 
+	scopeKind := normalizeScopeKind(f.ScopeKind, f.PlanID, f.SpecID, f.MissionID, f.ScoutID)
+	scopeID := resolveScopeID(scopeKind, f.Project, f.PlanID, f.SpecID, f.MissionID, f.ScoutID)
+	sourceFilter := normalizeSourceFilter(f.SourceFilter)
+
 	return assembleKnowledgeGraph(graphAssemblyInput{
 		Engine:           engine,
 		DuckPGQAvailable: pgqReady,
 		DuckPGQError:     idx.duckpgqErr,
+		ScopeKind:        scopeKind,
+		ScopeID:          scopeID,
+		SourceFilter:     sourceFilter,
+		PlanID:           f.PlanID,
 		SpecID:           f.SpecID,
+		MissionID:        f.MissionID,
+		ScoutID:          f.ScoutID,
 		Decisions:        decisions,
 		Edges:            edges,
 		ClusterMeta:      idx.loadClusterMetaLocked(ctx, f.Project),
@@ -270,9 +360,14 @@ func (idx *Index) loadClusterMetaLocked(ctx context.Context, project string) map
 }
 
 func (idx *Index) queryGraphDecisionsLocked(ctx context.Context, f GraphQuery, limit int) ([]api.KnowledgeNode, error) {
+	scopeKind := normalizeScopeKind(f.ScopeKind, f.PlanID, f.SpecID, f.MissionID, f.ScoutID)
+	sourceFilter := normalizeSourceFilter(f.SourceFilter)
+	missionScope := scopeKind == graphScopeMission || f.MissionID != ""
+	scoutScope := scopeKind == graphScopeScout || f.ScoutID != ""
+
 	const q = `
 SELECT
-	q.question_id, q.project, q.title, q.status, q.spec_id, q.mission_id, q.source_kind,
+	q.question_id, q.project, q.title, q.status, q.plan_id, q.spec_id, q.mission_id, q.scout_id, q.source_kind,
 	q.answer_choice, q.answer_label, q.answer_words, q.asked_at, q.answered_at,
 	COALESCE(e.domain, ''), COALESCE(e.impact, ''), COALESCE(e.decision_kind, ''),
 	COALESCE(e.cluster_id, ''), COALESCE(e.cluster_label, ''),
@@ -286,8 +381,30 @@ WHERE q.status <> 'withdrawn'
   AND (? = '' OR COALESCE(e.impact, '') = ?)
   AND (? = '' OR COALESCE(e.decision_kind, '') = ?)
   AND (? = '' OR COALESCE(e.cluster_id, '') = ?)
-  AND (? = '' OR q.mission_id = ?)
+  AND (? = '' OR q.plan_id = ? OR (q.spec_id <> '' AND EXISTS (
+        SELECT 1 FROM plan_items pi
+        WHERE pi.project = q.project AND pi.spec_id = q.spec_id AND pi.plan_id = ?
+      )))
   AND (? = '' OR q.spec_id = ?)
+  AND (? = FALSE OR q.source_kind IN ('question', 'mission_log'))
+  AND (? = '' OR q.mission_id = ? OR (? <> '' AND EXISTS (
+        SELECT 1 FROM questions rq
+        WHERE rq.question_id = q.question_id AND rq.rex_block = ?
+      )))
+  AND (? = FALSE OR ? <> '' OR q.source_kind = 'mission_log' OR (q.source_kind = 'question' AND q.mission_id <> ''))
+  AND (? = FALSE OR q.source_kind IN ('question', 'scout_doc'))
+  AND (? = '' OR q.scout_id = ? OR q.mission_id = ? OR (? <> '' AND EXISTS (
+        SELECT 1 FROM questions rq
+        WHERE rq.question_id = q.question_id AND rq.rex_block = ?
+      )))
+  AND (? = FALSE OR ? <> '' OR q.source_kind = 'scout_doc' OR q.scout_id <> '')
+  AND (
+        ? = ''
+        OR (? = 'missions' AND (q.source_kind = 'mission_log' OR (q.source_kind = 'question' AND q.mission_id <> '')))
+        OR (? = 'questions' AND q.source_kind = 'question')
+        OR (? = 'spec_docs' AND q.source_kind = 'spec_doc')
+        OR (? = 'scout' AND (q.source_kind = 'scout_doc' OR q.scout_id <> ''))
+      )
   AND (? = '' OR COALESCE(NULLIF(q.answered_at, ''), q.asked_at) >= ?)
   AND (? = '' OR EXISTS (
         SELECT 1 FROM decision_components dc
@@ -306,8 +423,15 @@ LIMIT ?`
 		f.Impact, f.Impact,
 		f.Kind, f.Kind,
 		f.Cluster, f.Cluster,
-		f.MissionID, f.MissionID,
+		f.PlanID, f.PlanID, f.PlanID,
 		f.SpecID, f.SpecID,
+		missionScope,
+		f.MissionID, f.MissionID, f.RexBlock, f.RexBlock,
+		missionScope, f.MissionID,
+		scoutScope,
+		f.ScoutID, f.ScoutID, f.ScoutID, f.RexBlock, f.RexBlock,
+		scoutScope, f.ScoutID,
+		sourceFilter, sourceFilter, sourceFilter, sourceFilter, sourceFilter,
 		f.Since, f.Since,
 		f.Component, f.Component,
 		f.Tag, f.Tag,
@@ -329,7 +453,7 @@ LIMIT ?`
 		n.Kind = "decision"
 
 		if err := rows.Scan(
-			&n.ID, &n.Project, &n.Label, &n.Status, &n.SpecID, &n.MissionID, &n.SourceKind,
+			&n.ID, &n.Project, &n.Label, &n.Status, &n.PlanID, &n.SpecID, &n.MissionID, &n.ScoutID, &n.SourceKind,
 			&n.AnswerChoice, &n.AnswerLabel, &n.AnswerWords, &n.AskedAt, &n.AnsweredAt,
 			&n.Domain, &n.Impact, &n.DecisionKind, &n.ClusterID, &n.ClusterLabel,
 			&groupTagsJSON, &n.BusinessSummary,
@@ -373,6 +497,11 @@ func (idx *Index) QueryReportData(ctx context.Context, f GraphQuery) ([]api.Repo
 }
 
 func (idx *Index) queryReportDecisionsLocked(ctx context.Context, f GraphQuery) ([]api.ReportDecisionItem, error) {
+	scopeKind := normalizeScopeKind(f.ScopeKind, f.PlanID, f.SpecID, f.MissionID, f.ScoutID)
+	sourceFilter := normalizeSourceFilter(f.SourceFilter)
+	missionScope := scopeKind == graphScopeMission || f.MissionID != ""
+	scoutScope := scopeKind == graphScopeScout || f.ScoutID != ""
+
 	const decQ = `
 SELECT
 	q.question_id, q.title,
@@ -383,13 +512,35 @@ SELECT
 	COALESCE(e.group_tags_json, '[]'),
 	q.answer_choice, q.answer_label, q.answer_words,
 	COALESCE(e.business_summary, ''),
-	q.spec_id, q.mission_id, q.answered_at
+	q.plan_id, q.spec_id, q.mission_id, q.scout_id, q.answered_at
 FROM graph_decisions q
 LEFT JOIN decision_enrichments e ON e.question_id = q.question_id
 WHERE q.status IN ` + sqlConfirmedStatuses + `
   AND (? = '' OR q.project = ?)
-  AND (? = '' OR q.mission_id = ?)
+  AND (? = '' OR q.plan_id = ? OR (q.spec_id <> '' AND EXISTS (
+        SELECT 1 FROM plan_items pi
+        WHERE pi.project = q.project AND pi.spec_id = q.spec_id AND pi.plan_id = ?
+      )))
   AND (? = '' OR q.spec_id = ?)
+  AND (? = FALSE OR q.source_kind IN ('question', 'mission_log'))
+  AND (? = '' OR q.mission_id = ? OR (? <> '' AND EXISTS (
+        SELECT 1 FROM questions rq
+        WHERE rq.question_id = q.question_id AND rq.rex_block = ?
+      )))
+  AND (? = FALSE OR ? <> '' OR q.source_kind = 'mission_log' OR (q.source_kind = 'question' AND q.mission_id <> ''))
+  AND (? = FALSE OR q.source_kind IN ('question', 'scout_doc'))
+  AND (? = '' OR q.scout_id = ? OR q.mission_id = ? OR (? <> '' AND EXISTS (
+        SELECT 1 FROM questions rq
+        WHERE rq.question_id = q.question_id AND rq.rex_block = ?
+      )))
+  AND (? = FALSE OR ? <> '' OR q.source_kind = 'scout_doc' OR q.scout_id <> '')
+  AND (
+        ? = ''
+        OR (? = 'missions' AND (q.source_kind = 'mission_log' OR (q.source_kind = 'question' AND q.mission_id <> '')))
+        OR (? = 'questions' AND q.source_kind = 'question')
+        OR (? = 'spec_docs' AND q.source_kind = 'spec_doc')
+        OR (? = 'scout' AND (q.source_kind = 'scout_doc' OR q.scout_id <> ''))
+      )
   AND (? = '' OR COALESCE(NULLIF(q.answered_at, ''), q.asked_at) >= ?)
 ORDER BY
 	CASE COALESCE(e.impact, '') WHEN 'strategic' THEN 0 WHEN 'tactical' THEN 1 ELSE 2 END ASC,
@@ -398,8 +549,15 @@ LIMIT 100`
 
 	rows, err := idx.db.QueryContext(ctx, decQ,
 		f.Project, f.Project,
-		f.MissionID, f.MissionID,
+		f.PlanID, f.PlanID, f.PlanID,
 		f.SpecID, f.SpecID,
+		missionScope,
+		f.MissionID, f.MissionID, f.RexBlock, f.RexBlock,
+		missionScope, f.MissionID,
+		scoutScope,
+		f.ScoutID, f.ScoutID, f.ScoutID, f.RexBlock, f.RexBlock,
+		scoutScope, f.ScoutID,
+		sourceFilter, sourceFilter, sourceFilter, sourceFilter, sourceFilter,
 		f.Since, f.Since,
 	)
 	if err != nil {
@@ -419,7 +577,7 @@ LIMIT 100`
 			&item.QuestionID, &item.Title, &item.Domain, &item.Impact, &item.DecisionKind,
 			&item.ClusterID, &item.ClusterLabel, &item.SourceKind,
 			&groupTagsJSON, &item.Choice, &item.ChoiceLabel, &item.OwnerNote,
-			&item.BusinessSummary, &item.SpecID, &item.MissionID, &item.AnsweredAt,
+			&item.BusinessSummary, &item.PlanID, &item.SpecID, &item.MissionID, &item.ScoutID, &item.AnsweredAt,
 		); err != nil {
 			return nil, fmt.Errorf("duckindex: scan report decision: %w", err)
 		}
@@ -444,6 +602,14 @@ LIMIT 100`
 }
 
 func (idx *Index) queryReportOpenQuestionsLocked(ctx context.Context, f GraphQuery) ([]api.MissionResumeQuestion, error) {
+	sourceFilter := normalizeSourceFilter(f.SourceFilter)
+	if sourceFilter == graphSourceSpecDocs {
+		return []api.MissionResumeQuestion{}, nil
+	}
+
+	scopeKind := normalizeScopeKind(f.ScopeKind, f.PlanID, f.SpecID, f.MissionID, f.ScoutID)
+	missionOnly := sourceFilter == graphSourceMissions || (scopeKind == graphScopeMission && f.MissionID == "")
+
 	const openQ = `
 SELECT
 	q.question_id, q.project, q.kind, q.title, q.status, q.critical,
@@ -454,18 +620,29 @@ SELECT
 	COALESCE(e.group_tags_json, '[]'), COALESCE(e.business_summary, ''),
 	'scope' AS match_reason
 FROM questions q
+LEFT JOIN (
+	SELECT project, spec_id, MIN(plan_id) AS derived_plan
+	FROM plan_items
+	GROUP BY project, spec_id
+) pi ON pi.project = q.project AND pi.spec_id = q.spec_id
 LEFT JOIN decision_enrichments e ON e.question_id = q.question_id
 WHERE q.status IN ` + sqlPendingStatuses + `
   AND (? = '' OR q.project = ?)
-  AND (? = '' OR q.mission_id = ?)
+  AND (? = '' OR COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') = ?)
+  AND (? = '' OR q.mission_id = ? OR (? <> '' AND q.rex_block = ?))
+  AND (? = '' OR q.mission_id = ? OR (? <> '' AND q.rex_block = ?))
   AND (? = '' OR q.spec_id = ?)
+  AND (? = FALSE OR q.mission_id <> '')
 ORDER BY q.critical DESC, q.asked_at DESC
 LIMIT 50`
 
 	openRows, err := idx.db.QueryContext(ctx, openQ,
 		f.Project, f.Project,
-		f.MissionID, f.MissionID,
+		f.PlanID, f.PlanID,
+		f.MissionID, f.MissionID, f.RexBlock, f.RexBlock,
+		f.ScoutID, f.ScoutID, f.RexBlock, f.RexBlock,
 		f.SpecID, f.SpecID,
+		missionOnly,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("duckindex: query report open questions: %w", err)
@@ -473,6 +650,56 @@ LIMIT 50`
 	defer func() { _ = openRows.Close() }()
 
 	return scanMissionResumeQuestions(openRows)
+}
+
+func normalizeScopeKind(raw, planID, specID, missionID, scoutID string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case graphScopeProject, graphScopePlan, graphScopeSpec, graphScopeMission, graphScopeScout:
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+
+	switch {
+	case strings.TrimSpace(scoutID) != "":
+		return graphScopeScout
+	case strings.TrimSpace(missionID) != "":
+		return graphScopeMission
+	case strings.TrimSpace(specID) != "":
+		return graphScopeSpec
+	case strings.TrimSpace(planID) != "":
+		return graphScopePlan
+	default:
+		return graphScopeProject
+	}
+}
+
+func resolveScopeID(scopeKind, project, planID, specID, missionID, scoutID string) string {
+	switch scopeKind {
+	case graphScopePlan:
+		return planID
+	case graphScopeSpec:
+		return specID
+	case graphScopeMission:
+		return missionID
+	case graphScopeScout:
+		return scoutID
+	default:
+		return project
+	}
+}
+
+func normalizeSourceFilter(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case graphSourceMissions, graphScopeMission, "missions_only":
+		return graphSourceMissions
+	case graphSourceQuestions, "inbox", "questions_only":
+		return graphSourceQuestions
+	case graphSourceSpecDocs, graphScopeSpec, "specs":
+		return graphSourceSpecDocs
+	case graphSourceScout, "scouts", "scout_docs":
+		return graphSourceScout
+	default:
+		return ""
+	}
 }
 
 func (idx *Index) loadComponentsMapLocked(ctx context.Context, project string) map[string][]string {

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/mkubasz/agentink"
+	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/specflow/syncskills"
 )
 
@@ -74,9 +75,23 @@ func (c *cli) specSync(args []string) error {
 		return err
 	}
 
+	c.syncAgentHooks(scope, root, res.Targets, *dryRun)
+
 	return c.print(res, func() string {
 		return formatSpecSyncResult(res)
 	})
+}
+
+func (c *cli) syncAgentHooks(scope, root string, targets []syncskills.TargetResult, dryRun bool) {
+	inkBin := c.resolveInkBinary()
+	for _, t := range targets {
+		switch {
+		case scope == syncskills.ScopeGlobal && t.Agent == "claude":
+			_, _ = agentsdomain.InstallClaudeGlobalHooks(root, inkBin, dryRun)
+		case scope == syncskills.ScopeProject && (t.Agent == "agents" || t.Agent == "agy"):
+			_, _ = agentsdomain.InstallAgyProjectHooks(root, inkBin, dryRun)
+		}
+	}
 }
 
 func (c *cli) resolveSyncTarget(project, dir string) (string, string, error) {

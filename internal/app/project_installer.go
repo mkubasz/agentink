@@ -13,6 +13,7 @@ import (
 	"time"
 
 	agentink "github.com/mkubasz/agentink"
+	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/specflow/syncskills"
@@ -95,6 +96,14 @@ func (a *App) handleInstallProject(w http.ResponseWriter, r *http.Request) {
 
 		resp.SkillsChanged = changed
 		resp.Targets = targets
+
+		if inkBin := a.inkBin(); inkBin != "" {
+			if _, hookErr := agentsdomain.InstallAgyProjectHooks(proj.Path, inkBin, false); hookErr != nil {
+				a.logger.Warn("install project: agy hooks failed", "project", proj.Slug, "err", hookErr)
+			} else {
+				_ = excludeFromGit(proj.Path, agyHooksPath)
+			}
+		}
 	}
 
 	_ = a.scanner.ScanProject(r.Context(), proj)

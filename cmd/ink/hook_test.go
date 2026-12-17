@@ -174,12 +174,12 @@ func TestHookAgyProbeFixturesBuildTimeline(t *testing.T) {
 func TestNormalizeAgyFailureAndBusyStop(t *testing.T) {
 	t.Parallel()
 
-	rec, ok := normalizeHook(agentAgy, []byte(`{"hookEventName":"PostToolUse","toolCall":{"id":"c1","name":"run_command","args":{}},"result":"","error":"exit 2"}`))
+	rec, _, ok := normalizeHook(agentAgy, []byte(`{"hookEventName":"PostToolUse","toolCall":{"id":"c1","name":"run_command","args":{}},"result":"","error":"exit 2"}`))
 	if !ok || rec.Kind != api.ActivityToolFailed || rec.Output == nil || rec.Output.Text != "exit 2" {
 		t.Fatalf("failed tool: %+v %v", rec, ok)
 	}
 
-	if _, ok := normalizeHook(agentAgy, []byte(`{"hookEventName":"Stop","fullyIdle":false}`)); ok {
+	if _, _, ok := normalizeHook(agentAgy, []byte(`{"hookEventName":"Stop","fullyIdle":false}`)); ok {
 		t.Fatal("a busy Stop became a record")
 	}
 }
@@ -261,7 +261,7 @@ func TestHookMasksWholeSecretsOnEveryPath(t *testing.T) {
 	}
 
 	for name, c := range cases {
-		rec, ok := normalizeHook(c.agent, c.in)
+		rec, _, ok := normalizeHook(c.agent, c.in)
 		if !ok {
 			t.Fatalf("%s: not normalized", name)
 		}
@@ -322,7 +322,7 @@ func TestNormalizeAgyStopExtractsLastAssistantReply(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec, ok := normalizeHook(agentAgy, payload)
+	rec, _, ok := normalizeHook(agentAgy, payload)
 	if !ok || rec.Kind != api.ActivityTurnEnd || rec.Text == nil || rec.Text.Text != "Chcesz opcję A czy B?" {
 		t.Fatalf("Stop record = (%+v, %v), want last assistant reply", rec, ok)
 	}
@@ -343,7 +343,7 @@ func TestNormalizeAgyStopExtractsLastAssistantReply(t *testing.T) {
 		"transcriptPath": onlyUser,
 	})
 
-	rec2, ok2 := normalizeHook(agentAgy, payload2)
+	rec2, _, ok2 := normalizeHook(agentAgy, payload2)
 	if !ok2 || rec2.Kind != api.ActivityTurnEnd || rec2.Text != nil {
 		t.Fatalf("Stop without reply = (%+v, %v), want nil Text", rec2, ok2)
 	}
@@ -387,7 +387,7 @@ func TestNormalizeClaudePermissionSuggestions(t *testing.T) {
 		]
 	}`)
 
-	rec, ok := normalizeHook(agentClaude, payload)
+	rec, _, ok := normalizeHook(agentClaude, payload)
 	if !ok || rec.Kind != api.ActivityPermissionRequest || rec.Tool != "Edit" {
 		t.Fatalf("PermissionRequest = (%+v, %v)", rec, ok)
 	}
@@ -420,5 +420,95 @@ func TestHookAgyBypassSandboxCommandEntersAwaitingPermissionAndClears(t *testing
 
 	if page := showActivity(t, socket, missionID); page.State != "working" {
 		t.Fatalf("state after bypass run_command PostToolUse = %q, want working", page.State)
+	}
+}
+
+func TestHookAutoRegistersAndReattachesExternalClaudeSession(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	env := map[string]string{envSocketKey: socket}
+
+	startPayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionStart","source":"startup","model":"opus"}`
+	if r := ink(socket, env, "/", startPayload, "hook", "claude"); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("external SessionStart: %+v", r)
+	}
+
+	promptPayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"UserPromptSubmit","prompt":"hello external"}`
+	if r := ink(socket, env, "/", promptPayload, "hook", "claude"); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("external UserPromptSubmit: %+v", r)
+	}
+
+	// Verify mission was auto-registered and is running.
+	listRes := ink(socket, nil, "/", "", "--json", "mission", "ls")
+	if listRes.code != exitOK {
+		t.Fatalf("mission ls: %+v", listRes)
+	}
+
+	var missions []api.MissionView
+	if err := json.Unmarshal([]byte(listRes.stdout), &missions); err != nil {
+		t.Fatalf("decode missions: %v (%s)", err, listRes.stdout)
+	}
+
+	if len(missions) != 1 || missions[0].Status != "running" || missions[0].AgentSessionID != "claude-ext-99" {
+		t.Fatalf("missions after external start = %+v", missions)
+	}
+
+	missionID := missions[0].MissionID
+
+	// Close Claude via SessionEnd -> mission transitions to finished.
+	endPayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionEnd","reason":"prompt_input_exit"}`
+	if r := ink(socket, env, "/", endPayload, "hook", "claude"); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("external SessionEnd: %+v", r)
+	}
+
+	listRes2 := ink(socket, nil, "/", "", "--json", "mission", "ls")
+	if err := json.Unmarshal([]byte(listRes2.stdout), &missions); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(missions) != 1 || missions[0].MissionID != missionID || missions[0].Status != "finished" {
+		t.Fatalf("missions after SessionEnd = %+v, want finished", missions)
+	}
+
+	// Reopen Claude with the same session_id -> returns as registered & running with preserved mission ID and timeline.
+	resumePayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionStart","source":"resume","model":"opus"}`
+	if r := ink(socket, env, "/", resumePayload, "hook", "claude"); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("external resume SessionStart: %+v", r)
+	}
+
+	listRes3 := ink(socket, nil, "/", "", "--json", "mission", "ls")
+	if err := json.Unmarshal([]byte(listRes3.stdout), &missions); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(missions) != 1 || missions[0].MissionID != missionID || missions[0].Status != "running" {
+		t.Fatalf("missions after resume = %+v, want same mission running", missions)
+	}
+
+	page := showActivity(t, socket, missionID)
+	if len(page.Records) != 4 {
+		t.Fatalf("timeline records = %d, want 4 (start, prompt, end, resume start): %+v", len(page.Records), page.Records)
+	}
+}
+
+func TestHookInstallCLI(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	proj := t.TempDir()
+	socket := filepath.Join(t.TempDir(), "none.sock")
+
+	r := ink(socket, map[string]string{"HOME": home, "AGENTINK_BIN": "/opt/bin/ink"}, proj, "", "--json", "hook", "install", "--claude", "--agy", "--dir", proj)
+	if r.code != exitOK {
+		t.Fatalf("hook install failed: %+v", r)
+	}
+
+	if _, err := os.Stat(filepath.Join(home, ".claude", "settings.json")); err != nil {
+		t.Fatalf("missing ~/.claude/settings.json: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(proj, ".agents", "hooks.json")); err != nil {
+		t.Fatalf("missing .agents/hooks.json: %v", err)
 	}
 }

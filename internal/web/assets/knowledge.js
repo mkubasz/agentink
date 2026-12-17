@@ -1,13 +1,22 @@
 /* Knowledge Base view controller:
-   Orchestrates state, API actions, tab routing, and event wiring while
-   delegating Tab 1 (DuckPGQ Decision Graph) to knowledge/graph-view.js
-   and Tab 2 (Business & Architecture Report) to knowledge/report-view.js. */
+   Orchestrates state, API actions, tab routing, and event wiring across the
+   5 graph/report scopes (project, plan, spec, mission, scout) and source
+   isolation filters, delegating Tab 1 (DuckPGQ Decision Graph) to
+   knowledge/graph-view.js and Tab 2 (Business Report) to knowledge/report-view.js. */
 
 import { createKnowledgeGraphView } from '/assets/knowledge/graph-view.js';
 import { createKnowledgeReportView } from '/assets/knowledge/report-view.js';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const LLM_TIMEOUT_MS = 120_000;
+
+const SCOPE_LABELS = {
+  project: 'Project',
+  plan: 'Plan',
+  spec: 'Spec',
+  mission: 'Mission',
+  scout: 'Scout',
+};
 
 /**
  * Safely replaces children of a DOM element while dropping null/undefined/false
@@ -24,6 +33,15 @@ function clipLabel(s, max = 30) {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
+function normalizeScopeKind(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  return s in SCOPE_LABELS ? s : 'project';
+}
+
+function scopeAllowsSourceFilter(scopeKind) {
+  return scopeKind !== 'mission' && scopeKind !== 'scout';
+}
+
 export function createKnowledgeController(deps) {
   const {
     el,
@@ -31,17 +49,22 @@ export function createKnowledgeController(deps) {
     showBanner,
     getProjects,
     getProjectFilter,
+    getPlans,
     getMissions,
     getSpecs,
+    getExpeditions,
     openQuestionDialog,
     openMissionRun,
+    openScoutExpedition,
   } = deps;
 
   const ui = {
     visible: false,
     activeTab: 'graph', // 'graph' | 'report'
-    specId: '', // selected spec_id (per-spec default)
-    specUserChoseAll: false,
+    scopeKind: 'project', // 'project' | 'plan' | 'spec' | 'mission' | 'scout'
+    scopeId: '',
+    sourceFilter: '', // '' | 'missions' | 'questions' | 'spec_docs'
+    projectSlug: '',
     clusterFilter: '',
     domainFilter: '',
     impactFilter: '',
@@ -58,9 +81,10 @@ export function createKnowledgeController(deps) {
     installingPGQ: false,
     generatingReport: false,
     reportScope: {
+      scopeKind: 'project',
+      scopeId: '',
+      sourceFilter: '',
       project: '',
-      missionId: '',
-      specId: '',
       fromRef: 'HEAD~5',
       language: 'pl',
       providerId: '',
@@ -68,43 +92,129 @@ export function createKnowledgeController(deps) {
     },
   };
 
+  function announceStatus(msg) {
+    const live = document.getElementById('kb-status-live');
+    if (live) live.textContent = msg;
+  }
+
   function activeProjectSlug() {
     const projects = getProjects() || [];
-    return ui.reportScope.project || getProjectFilter() || projects[0]?.slug || '';
+    if (ui.scopeKind === 'project' && ui.scopeId) return ui.scopeId;
+    return ui.projectSlug || getProjectFilter() || projects[0]?.slug || '';
+  }
+
+  function plansForProject(projSlug) {
+    const all = typeof getPlans === 'function' ? getPlans() || [] : [];
+    if (!projSlug) return all;
+    return all.filter((p) => !p.project || p.project === projSlug);
   }
 
   function specsForProject(projSlug) {
-    const all = getSpecs() || [];
+    const all = typeof getSpecs === 'function' ? getSpecs() || [] : [];
     if (!projSlug) return all;
-    return all.filter((s) => s.project === projSlug);
+    return all.filter((s) => !s.project || s.project === projSlug);
   }
 
-  function ensureDefaultSpecSelected() {
+  function missionsForProject(projSlug) {
+    const all = typeof getMissions === 'function' ? getMissions() || [] : [];
+    if (!projSlug) return all;
+    return all.filter((m) => !m.project || m.project === projSlug);
+  }
+
+  function expeditionsForProject(projSlug) {
+    const all = typeof getExpeditions === 'function' ? getExpeditions() || [] : [];
+    if (!projSlug) return all;
+    return all.filter((e) => !e.project || e.project === projSlug || e.project === 'scout');
+  }
+
+  function buildScopePayload(scopeKind, scopeId, sourceFilter, fallbackProject) {
+    const kind = normalizeScopeKind(scopeKind);
+    const id = String(scopeId || '').trim();
+    const proj = kind === 'project' ? id || fallbackProject : fallbackProject;
+    const sf = scopeAllowsSourceFilter(kind) ? String(sourceFilter || '').trim() : '';
+
+    return {
+      scope_kind: kind,
+      project: proj,
+      plan_id: kind === 'plan' ? id : '',
+      spec_id: kind === 'spec' ? id : '',
+      mission_id: kind === 'mission' ? id : '',
+      scout_id: kind === 'scout' ? id : '',
+      source_filter: sf,
+    };
+  }
+
+  function populateTargetSelect(selEl, labelEl, scopeKind, currentId, projSlug) {
+    if (!selEl) return currentId;
+    const kind = normalizeScopeKind(scopeKind);
+    if (labelEl) labelEl.textContent = SCOPE_LABELS[kind] || 'Target';
+
+    let options = [];
+    if (kind === 'project') {
+      const projects = getProjects() || [];
+      options = [
+        el('option', { value: '' }, 'All projects (workspace)'),
+        ...projects.map((p) => el('option', { value: p.slug }, p.name || p.slug)),
+      ];
+    } else if (kind === 'plan') {
+      const plans = plansForProject(projSlug);
+      options = [
+        el('option', { value: '' }, 'All plans'),
+        ...plans.map((pl) => el('option', { value: pl.id }, `${pl.id} · ${clipLabel(pl.title || pl.id, 38)}`)),
+      ];
+    } else if (kind === 'spec') {
+      const specs = specsForProject(projSlug);
+      options = [
+        el('option', { value: '' }, 'All specs'),
+        ...specs.map((s) => el('option', { value: s.id }, `${s.id} · ${clipLabel(s.title, 40)}`)),
+      ];
+    } else if (kind === 'mission') {
+      const missions = missionsForProject(projSlug);
+      options = [
+        el('option', { value: '' }, 'All missions (missions only)'),
+        ...missions.slice(0, 40).map((m) =>
+          el(
+            'option',
+            { value: m.mission_id },
+            `${m.mission_id.slice(0, 10)}… · ${clipLabel(m.prompt || m.spec_id || m.status, 42)}`,
+          ),
+        ),
+      ];
+    } else if (kind === 'scout') {
+      const scouts = expeditionsForProject(projSlug);
+      options = [
+        el('option', { value: '' }, 'All scouts (scouts only)'),
+        ...scouts.slice(0, 40).map((e) =>
+          el('option', { value: e.id }, `${e.id.slice(0, 10)}… · ${clipLabel(e.topic || e.status, 42)}`),
+        ),
+      ];
+    }
+
+    setChildren(selEl, ...options);
+    const valid = [...selEl.options].some((o) => o.value === currentId);
+    const resolved = valid ? currentId : '';
+    selEl.value = resolved;
+    return resolved;
+  }
+
+  function syncGraphScopeControls() {
+    const scopeSel = document.getElementById('kb-graph-scope');
+    const targetSel = document.getElementById('kb-graph-target');
+    const targetLabel = document.getElementById('kb-graph-target-label');
+    const sourceWrap = document.getElementById('kb-graph-source-wrap');
+    const sourceSel = document.getElementById('kb-graph-source');
+
     const proj = activeProjectSlug();
-    const specs = specsForProject(proj);
-    if (!specs.length) return;
-
-    const exists = (id) => Boolean(id && specs.some((s) => s.id === id));
-    if (!ui.specUserChoseAll && !exists(ui.specId)) {
-      ui.specId = specs[0].id;
+    if (ui.scopeKind === 'project' && !ui.scopeId && proj) {
+      ui.scopeId = proj;
     }
-    if (ui.specId && !ui.reportScope.specId && !ui.specUserChoseAll) {
-      ui.reportScope.specId = ui.specId;
-    }
-  }
 
-  function syncGraphSpecSelector() {
-    ensureDefaultSpecSelected();
-    const sel = document.getElementById('kb-graph-spec');
-    if (!sel) return;
+    if (scopeSel) scopeSel.value = ui.scopeKind;
+    ui.scopeId = populateTargetSelect(targetSel, targetLabel, ui.scopeKind, ui.scopeId, proj);
 
-    const specs = specsForProject(activeProjectSlug());
-    setChildren(
-      sel,
-      el('option', { value: '' }, 'All specs (global)'),
-      ...specs.map((s) => el('option', { value: s.id }, `${s.id} · ${clipLabel(s.title, 40)}`)),
-    );
-    sel.value = ui.specId || '';
+    const allowSource = scopeAllowsSourceFilter(ui.scopeKind);
+    if (sourceWrap) sourceWrap.hidden = !allowSource;
+    if (sourceSel) sourceSel.value = allowSource ? ui.sourceFilter : '';
   }
 
   const graphView = createKnowledgeGraphView({
@@ -114,11 +224,15 @@ export function createKnowledgeController(deps) {
     clipLabel,
     apiFetch,
     activeProjectSlug,
+    plansForProject,
     specsForProject,
+    missionsForProject,
+    expeditionsForProject,
     loadGraph,
     runBatchEnrich,
     openQuestionDialog,
     openMissionRun,
+    openScoutExpedition,
   });
 
   const reportView = createKnowledgeReportView({
@@ -126,12 +240,10 @@ export function createKnowledgeController(deps) {
     el,
     setChildren,
     clipLabel,
-    getProjects,
-    getProjectFilter,
-    getMissions,
-    specsForProject,
-    ensureDefaultSpecSelected,
-    syncGraphSpecSelector,
+    activeProjectSlug,
+    populateTargetSelect,
+    scopeAllowsSourceFilter,
+    syncGraphScopeControls,
     generateReport,
     openQuestionDialog,
   });
@@ -169,9 +281,6 @@ export function createKnowledgeController(deps) {
     }
 
     if (ui.activeTab === 'report') {
-      if (ui.specId && !ui.reportScope.specId && !ui.specUserChoseAll) {
-        ui.reportScope.specId = ui.specId;
-      }
       reportView.syncReportSelectors();
       void ensureReportVisible();
     }
@@ -208,14 +317,19 @@ export function createKnowledgeController(deps) {
 
   async function loadGraph() {
     if (ui.loadingGraph) return;
-    syncGraphSpecSelector();
+    syncGraphScopeControls();
     ui.loadingGraph = true;
     graphView.renderGraphHeader();
     try {
+      const scope = buildScopePayload(ui.scopeKind, ui.scopeId, ui.sourceFilter, activeProjectSlug());
       const params = new URLSearchParams();
-      const proj = activeProjectSlug();
-      if (proj) params.set('project', proj);
-      if (ui.specId) params.set('spec_id', ui.specId);
+      if (scope.project) params.set('project', scope.project);
+      if (scope.scope_kind) params.set('scope_kind', scope.scope_kind);
+      if (scope.plan_id) params.set('plan_id', scope.plan_id);
+      if (scope.spec_id) params.set('spec_id', scope.spec_id);
+      if (scope.mission_id) params.set('mission_id', scope.mission_id);
+      if (scope.scout_id) params.set('scout_id', scope.scout_id);
+      if (scope.source_filter) params.set('source_filter', scope.source_filter);
       if (ui.clusterFilter) params.set('cluster', ui.clusterFilter);
       if (ui.domainFilter) params.set('domain', ui.domainFilter);
       if (ui.impactFilter) params.set('impact', ui.impactFilter);
@@ -243,6 +357,7 @@ export function createKnowledgeController(deps) {
     const mode = modeOverride || modeSel?.value || 'auto';
     const providerId = provSel?.value || '';
     const force = Boolean(forceEl?.checked);
+    const scope = buildScopePayload(ui.scopeKind, ui.scopeId, ui.sourceFilter, activeProjectSlug());
 
     try {
       const res = await apiFetch('/v1/knowledge/enrich', {
@@ -250,8 +365,7 @@ export function createKnowledgeController(deps) {
         headers: JSON_HEADERS,
         timeoutMs: LLM_TIMEOUT_MS,
         body: JSON.stringify({
-          project: activeProjectSlug(),
-          spec_id: ui.specId || '',
+          ...scope,
           mode,
           provider_id: providerId,
           force,
@@ -259,13 +373,14 @@ export function createKnowledgeController(deps) {
         }),
       });
       const note = res.fallback_used ? ` (fallback: ${res.fallback_reason})` : '';
-      const specTag = res.spec_id ? `[${res.spec_id}] ` : '';
-      showBanner(
-        `${specTag}Built graph: ${res.processed} decision(s), ${res.clusters_created || 0} cluster(s), ${res.edges_added} edge(s), skipped ${res.skipped} [${res.mode}${res.model ? ` · ${res.model}` : ''}]${note}.`,
-      );
+      const scopeTag = res.scope_kind ? `[${res.scope_kind}${res.scope_id ? `:${res.scope_id}` : ''}] ` : '';
+      const msg = `${scopeTag}Built graph: ${res.processed} item(s), ${res.clusters_created || 0} cluster(s), ${res.edges_added} edge(s), skipped ${res.skipped} [${res.mode}${res.model ? ` · ${res.model}` : ''}]${note}.`;
+      showBanner(msg);
+      announceStatus(msg);
       await loadGraph();
     } catch (err) {
-      showBanner(`Spec graph build failed: ${err.message}`, 'error');
+      showBanner(`Graph build failed: ${err.message}`, 'error');
+      announceStatus(`Graph build failed: ${err.message}`);
     } finally {
       ui.enriching = false;
       graphView.renderGraphHeader();
@@ -283,7 +398,9 @@ export function createKnowledgeController(deps) {
         timeoutMs: LLM_TIMEOUT_MS,
         body: JSON.stringify({}),
       });
-      showBanner(res.message || `DuckPGQ engine: ${res.engine}`);
+      const msg = res.message || `DuckPGQ engine: ${res.engine}`;
+      showBanner(msg);
+      announceStatus(msg);
       await loadGraph();
     } catch (err) {
       showBanner(`DuckPGQ install failed (SQL CTE fallback remains active): ${err.message}`, 'error');
@@ -309,9 +426,21 @@ export function createKnowledgeController(deps) {
 
   async function ensureReportVisible() {
     await loadSavedReports();
-    const targetSpec = ui.reportScope.specId || '';
+    const scope = buildScopePayload(
+      ui.reportScope.scopeKind,
+      ui.reportScope.scopeId,
+      ui.reportScope.sourceFilter,
+      ui.reportScope.project || activeProjectSlug(),
+    );
     const match = ui.savedReports.find(
-      (r) => (!ui.reportScope.project || r.project === ui.reportScope.project) && (r.spec_id || '') === targetSpec,
+      (r) =>
+        (!scope.project || r.project === scope.project) &&
+        (r.scope_kind || (r.spec_id ? 'spec' : 'project')) === scope.scope_kind &&
+        (r.plan_id || '') === scope.plan_id &&
+        (r.spec_id || '') === scope.spec_id &&
+        (r.mission_id || '') === scope.mission_id &&
+        (r.scout_id || '') === scope.scout_id &&
+        (r.source_filter || '') === scope.source_filter,
     );
     if (match) {
       ui.reportData = match;
@@ -338,23 +467,35 @@ export function createKnowledgeController(deps) {
     }
     if (saveBtn) saveBtn.disabled = true;
 
-    const projSel = document.getElementById('kb-rep-project');
-    const misSel = document.getElementById('kb-rep-mission');
-    const specSel = document.getElementById('kb-rep-spec');
+    const scopeSel = document.getElementById('kb-rep-scope');
+    const targetSel = document.getElementById('kb-rep-target');
+    const sourceSel = document.getElementById('kb-rep-source');
     const fromEl = document.getElementById('kb-rep-from');
     const langEl = document.getElementById('kb-rep-lang');
     const provEl = document.getElementById('kb-rep-provider');
     const llmEl = document.getElementById('kb-rep-llm');
 
+    const scopeKind = normalizeScopeKind(scopeSel?.value ?? ui.reportScope.scopeKind);
+    const scopeId = targetSel?.value ?? ui.reportScope.scopeId;
+    const sourceFilter = scopeAllowsSourceFilter(scopeKind) ? (sourceSel?.value ?? ui.reportScope.sourceFilter) : '';
+
     ui.reportScope = {
-      project: projSel?.value ?? ui.reportScope.project,
-      missionId: misSel?.value ?? ui.reportScope.missionId,
-      specId: specSel?.value ?? ui.reportScope.specId,
+      scopeKind,
+      scopeId,
+      sourceFilter,
+      project: scopeKind === 'project' ? scopeId : ui.reportScope.project || activeProjectSlug(),
       fromRef: fromEl?.value.trim() || 'HEAD~5',
       language: langEl?.value || 'pl',
       providerId: provEl?.value ?? ui.reportScope.providerId,
       useLLM: llmEl ? Boolean(llmEl.checked) : ui.reportScope.useLLM,
     };
+
+    const scopePayload = buildScopePayload(
+      ui.reportScope.scopeKind,
+      ui.reportScope.scopeId,
+      ui.reportScope.sourceFilter,
+      ui.reportScope.project,
+    );
 
     reportView.renderReportLoading();
 
@@ -364,9 +505,7 @@ export function createKnowledgeController(deps) {
         headers: JSON_HEADERS,
         timeoutMs: LLM_TIMEOUT_MS,
         body: JSON.stringify({
-          project: ui.reportScope.project,
-          mission_id: ui.reportScope.missionId,
-          spec_id: ui.reportScope.specId,
+          ...scopePayload,
           from_ref: ui.reportScope.fromRef,
           language: ui.reportScope.language,
           provider_id: ui.reportScope.providerId,
@@ -397,6 +536,29 @@ export function createKnowledgeController(deps) {
     }
   }
 
+  function applyScopeToState(targetObj, { project = '', scopeKind = '', planId = '', specId = '', missionId = '', scoutId = '', sourceFilter = '' } = {}) {
+    let kind = scopeKind ? normalizeScopeKind(scopeKind) : '';
+    let id = '';
+    if (!kind) {
+      if (scoutId) kind = 'scout';
+      else if (missionId) kind = 'mission';
+      else if (specId) kind = 'spec';
+      else if (planId) kind = 'plan';
+      else kind = 'project';
+    }
+
+    if (kind === 'scout') id = scoutId || '';
+    else if (kind === 'mission') id = missionId || '';
+    else if (kind === 'spec') id = specId || '';
+    else if (kind === 'plan') id = planId || '';
+    else id = project || activeProjectSlug();
+
+    targetObj.scopeKind = kind;
+    targetObj.scopeId = id;
+    targetObj.sourceFilter = scopeAllowsSourceFilter(kind) ? String(sourceFilter || '') : '';
+    if (project) targetObj.project = project;
+  }
+
   function bindEvents() {
     const tablist = document.getElementById('kb-tablist');
     const tabs = getTabs();
@@ -419,50 +581,75 @@ export function createKnowledgeController(deps) {
       }
     });
 
-    // Synchronize tab selection if browser Find-in-Page matches inside hidden="until-found" panel.
     for (const panel of getPanels()) {
       panel.addEventListener('beforematch', () => {
         activateTab(panel.dataset.kbPanel || 'graph');
       });
     }
 
-    document.getElementById('kb-graph-spec')?.addEventListener('change', (e) => {
-      const val = e.currentTarget.value;
-      ui.specId = val;
-      ui.specUserChoseAll = val === '';
-      ui.reportScope.specId = val;
+    document.getElementById('kb-graph-scope')?.addEventListener('change', (e) => {
+      ui.scopeKind = normalizeScopeKind(e.currentTarget.value);
+      ui.scopeId = ui.scopeKind === 'project' ? activeProjectSlug() : '';
+      if (!scopeAllowsSourceFilter(ui.scopeKind)) ui.sourceFilter = '';
       ui.clusterFilter = '';
       ui.selectedNodeId = '';
-      reportView.syncReportSelectors();
+      syncGraphScopeControls();
+      void loadGraph();
+    });
+
+    document.getElementById('kb-graph-target')?.addEventListener('change', (e) => {
+      ui.scopeId = e.currentTarget.value;
+      if (ui.scopeKind === 'project') ui.projectSlug = ui.scopeId;
+      ui.clusterFilter = '';
+      ui.selectedNodeId = '';
+      void loadGraph();
+    });
+
+    document.getElementById('kb-graph-source')?.addEventListener('change', (e) => {
+      ui.sourceFilter = e.currentTarget.value;
+      ui.clusterFilter = '';
+      ui.selectedNodeId = '';
       void loadGraph();
     });
 
     document.getElementById('kb-enrich-btn')?.addEventListener('click', () => void runBatchEnrich());
     document.getElementById('kb-enrich-heuristic-btn')?.addEventListener('click', () => void runBatchEnrich('heuristic'));
     document.getElementById('kb-open-report-btn')?.addEventListener('click', () => {
-      openReportFor({ project: activeProjectSlug(), specId: ui.specId });
+      const scope = buildScopePayload(ui.scopeKind, ui.scopeId, ui.sourceFilter, activeProjectSlug());
+      openReportFor({
+        project: scope.project,
+        scopeKind: scope.scope_kind,
+        planId: scope.plan_id,
+        specId: scope.spec_id,
+        missionId: scope.mission_id,
+        scoutId: scope.scout_id,
+        sourceFilter: scope.source_filter,
+      });
     });
     document.getElementById('kb-install-pgq-btn')?.addEventListener('click', () => void installDuckPGQ());
     document.getElementById('kb-sql-run-btn')?.addEventListener('click', () => void graphView.runSQLQuery());
 
-    document.getElementById('kb-rep-project')?.addEventListener('change', (e) => {
-      ui.reportScope.project = e.currentTarget.value;
-      ui.reportScope.missionId = '';
-      ui.reportScope.specId = '';
-      ui.specId = '';
-      ui.specUserChoseAll = false;
+    document.getElementById('kb-rep-scope')?.addEventListener('change', (e) => {
+      ui.reportScope.scopeKind = normalizeScopeKind(e.currentTarget.value);
+      ui.reportScope.scopeId = ui.reportScope.scopeKind === 'project' ? ui.reportScope.project || activeProjectSlug() : '';
+      if (!scopeAllowsSourceFilter(ui.reportScope.scopeKind)) ui.reportScope.sourceFilter = '';
       reportView.syncReportSelectors();
-      syncGraphSpecSelector();
-      void loadSavedReports();
-    });
-    document.getElementById('kb-rep-spec')?.addEventListener('change', (e) => {
-      const val = e.currentTarget.value;
-      ui.reportScope.specId = val;
-      ui.specId = val;
-      ui.specUserChoseAll = val === '';
-      syncGraphSpecSelector();
       void ensureReportVisible();
     });
+
+    document.getElementById('kb-rep-target')?.addEventListener('change', (e) => {
+      ui.reportScope.scopeId = e.currentTarget.value;
+      if (ui.reportScope.scopeKind === 'project') {
+        ui.reportScope.project = ui.reportScope.scopeId;
+      }
+      void ensureReportVisible();
+    });
+
+    document.getElementById('kb-rep-source')?.addEventListener('change', (e) => {
+      ui.reportScope.sourceFilter = e.currentTarget.value;
+      void ensureReportVisible();
+    });
+
     document.getElementById('kb-rep-generate-btn')?.addEventListener('click', () => void generateReport(false));
     document.getElementById('kb-rep-save-btn')?.addEventListener('click', () => void generateReport(true));
   }
@@ -471,7 +658,7 @@ export function createKnowledgeController(deps) {
     ui.visible = Boolean(visible);
     if (ui.visible) {
       void loadProviders();
-      syncGraphSpecSelector();
+      syncGraphScopeControls();
       void loadGraph();
       if (ui.activeTab === 'report') {
         reportView.syncReportSelectors();
@@ -480,14 +667,19 @@ export function createKnowledgeController(deps) {
     }
   }
 
-  function openReportFor({ project = '', missionId = '', specId = '' } = {}) {
-    ui.reportScope.project = project || activeProjectSlug();
-    ui.reportScope.missionId = missionId || '';
-    ui.reportScope.specId = specId || '';
-    if (specId) {
-      ui.specId = specId;
-      ui.specUserChoseAll = false;
-    }
+  function openGraphFor(opts = {}) {
+    applyScopeToState(ui, opts);
+    if (opts.project) ui.projectSlug = opts.project;
+    ui.clusterFilter = '';
+    ui.selectedNodeId = '';
+    activateTab('graph');
+    syncGraphScopeControls();
+    void loadGraph();
+  }
+
+  function openReportFor(opts = {}) {
+    applyScopeToState(ui.reportScope, opts);
+    if (opts.project) ui.reportScope.project = opts.project;
     ui.reportData = null;
     ui.reportError = '';
     activateTab('report');
@@ -499,6 +691,7 @@ export function createKnowledgeController(deps) {
     bindEvents,
     setVisible,
     loadGraph,
+    openGraphFor,
     openReportFor,
   };
 }

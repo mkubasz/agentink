@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -359,5 +361,63 @@ func TestMissionWithoutActivityReadsEmpty(t *testing.T) {
 
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("unknown run: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestRecordActivity_ConcurrentMultiMissionShardedLocks(t *testing.T) {
+	t.Parallel()
+
+	h := New(activitylog.New(t.TempDir()), Options{})
+	base := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+
+	const (
+		missionCount = 40
+		perMission   = 5
+	)
+
+	ids := make([]string, missionCount)
+	for i := range missionCount {
+		ids[i] = fmt.Sprintf("01M9Y214G4DYDY9KYJTMN4%04d", i)
+	}
+
+	var wg sync.WaitGroup
+
+	errCh := make(chan error, missionCount*perMission)
+
+	for mIdx, id := range ids {
+		wg.Add(1)
+
+		go func(idx int, mid string) {
+			defer wg.Done()
+
+			for j := range perMission {
+				_, err := h.Handle(t.Context(), Record{
+					ID: mid,
+					Activity: api.MissionActivity{
+						Agent: domain.AgentClaude,
+						Kind:  api.ActivityToolStart,
+						Tool:  fmt.Sprintf("tool-%d-%d", idx, j),
+						At:    base.Add(time.Duration(j) * time.Millisecond),
+					},
+				})
+				if err != nil {
+					errCh <- err
+				}
+			}
+		}(mIdx, id)
+	}
+
+	wg.Wait()
+	close(errCh)
+
+	for err := range errCh {
+		t.Fatalf("concurrent Handle failed: %v", err)
+	}
+
+	for _, id := range ids {
+		page, err := h.HandleRead(t.Context(), Read{ID: id, Limit: 20})
+		if err != nil || len(page.Records) != perMission || page.NextAfter != perMission {
+			t.Fatalf("mission %s read = (%+v, %v), want %d records", id, page, err, perMission)
+		}
 	}
 }

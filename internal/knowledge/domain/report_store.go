@@ -90,7 +90,7 @@ func (s *ReportStore) Save(report api.BusinessReport) error {
 	filtered = append(filtered, report)
 
 	for _, existing := range s.reports {
-		if existing.Project == report.Project && existing.SpecID == report.SpecID && existing.Language == report.Language {
+		if sameReportScope(existing, report) {
 			continue
 		}
 
@@ -104,6 +104,18 @@ func (s *ReportStore) Save(report api.BusinessReport) error {
 	s.reports = filtered
 
 	return s.persistLocked()
+}
+
+func sameReportScope(a, b api.BusinessReport) bool {
+	return a.Project == b.Project &&
+		a.ScopeKind == b.ScopeKind &&
+		a.ScopeID == b.ScopeID &&
+		a.PlanID == b.PlanID &&
+		a.SpecID == b.SpecID &&
+		a.MissionID == b.MissionID &&
+		a.ScoutID == b.ScoutID &&
+		a.SourceFilter == b.SourceFilter &&
+		a.Language == b.Language
 }
 
 // List returns saved reports matching optional project and specID filters,

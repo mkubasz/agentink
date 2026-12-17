@@ -161,6 +161,7 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
     loading: false,
     again: false,
     open: false,
+    live: true,
     count: 0,
     query: '',
     kind: 'all',
@@ -390,10 +391,12 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
 
   function openStream() {
     closeStream();
+    let openedOnce = false;
     const es = new EventSource(`/v1/missions/${encodeURIComponent(tl.id)}/activity/stream`);
     es.onopen = () => {
       if (liveEl) liveEl.textContent = 'live';
-      void loadMore();
+      if (openedOnce) void loadMore();
+      openedOnce = true;
     };
     es.onerror = () => {
       if (liveEl) liveEl.textContent = 'reconnecting';
@@ -431,19 +434,34 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
   deleteBtn?.addEventListener('click', () => void deleteHistory());
 
   return {
-    attach(id) {
+    attach(id, opts = {}) {
       if (!id || !listEl) return;
-      if (tl.open && tl.id === id) return;
+      const wantLive = opts.live !== false;
+      if (tl.open && tl.id === id) {
+        if (tl.live !== wantLive) {
+          tl.live = wantLive;
+          if (wantLive) {
+            void loadMore();
+            openStream();
+          } else {
+            closeStream();
+            if (liveEl) liveEl.textContent = 'history';
+          }
+        }
+        return;
+      }
       tl.id = id;
       tl.after = 0;
       tl.prev = null;
       tl.count = 0;
       tl.open = true;
+      tl.live = wantLive;
       if (stateEl) stateEl.hidden = true;
-      if (liveEl) liveEl.textContent = '';
+      if (liveEl) liveEl.textContent = wantLive ? '' : 'history';
       listEl.replaceChildren();
       void loadMore();
-      openStream();
+      if (wantLive) openStream();
+      else closeStream();
     },
     setFilter(query, kind) {
       const nextQ = String(query ?? '');
@@ -636,7 +654,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
       syncModalChat();
       if (!dialog.open) dialog.showModal();
       view.detach();
-      view.attach(id);
+      view.attach(id, { live: opts.live !== false });
     },
     isOpen() {
       return Boolean(dialog?.open);

@@ -13,7 +13,7 @@ import (
 
 func (c *cli) mission(args []string) error {
 	if len(args) == 0 {
-		return usageError{"mission needs a subcommand: ls, show, resume, preview, launch, focus, send or stop"}
+		return usageError{"mission needs a subcommand: ls, show, resume, reopen, preview, launch, focus, send or stop"}
 	}
 
 	switch args[0] {
@@ -27,6 +27,8 @@ func (c *cli) mission(args []string) error {
 		return c.missionShow(args[1:])
 	case "resume":
 		return c.missionResume(args[1:])
+	case "reopen":
+		return c.missionReopen(args[1:])
 	case "focus":
 		return c.missionFocus(args[1:])
 	case "send":
@@ -286,6 +288,33 @@ func (c *cli) missionStop(args []string) error {
 
 	return c.print(m, func() string {
 		return fmt.Sprintf("stopped %s (%s)\n", m.MissionID, m.Status)
+	})
+}
+
+func (c *cli) missionReopen(args []string) error {
+	fs := flag.NewFlagSet("ink mission reopen", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	promptFlag := fs.String("prompt", "", "optional follow-up prompt")
+	skipPermissions := fs.Bool("skip-permissions", false, "auto-approve agent tool permissions (--dangerously-skip-permissions)")
+
+	pos, err := parseInterspersed(fs, args)
+	if err != nil || len(pos) != 1 {
+		return usageError{"mission reopen takes one argument: <mission-id> [--prompt P] [--skip-permissions]"}
+	}
+
+	ctx, cancel := c.ctx()
+	defer cancel()
+
+	m, err := c.client.ReopenMission(ctx, pos[0], api.ReopenMissionRequest{
+		Prompt:          *promptFlag,
+		SkipPermissions: *skipPermissions,
+	})
+	if err != nil {
+		return err
+	}
+
+	return c.print(m, func() string {
+		return fmt.Sprintf("reopened %s (%s · %s · %s)\n", m.MissionID, m.Project, m.Profile, m.Status)
 	})
 }
 

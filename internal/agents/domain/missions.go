@@ -22,6 +22,7 @@ const (
 	EventMissionFinished  = "MissionFinished"
 	EventMissionFailed    = "MissionFailed"
 	EventMissionStopped   = "MissionStopped"
+	EventMissionReopened  = "MissionReopened"
 )
 
 // Mission lifecycle states.
@@ -50,7 +51,7 @@ func StreamProject(project string) string {
 // Default & maximum list limits for missions.
 const (
 	DefaultMissionsLimit = 50
-	MaxMissionsLimit     = 200
+	MaxMissionsLimit     = 500
 )
 
 // IsTerminalMissionStatus reports whether status is a sticky terminal mission state.
@@ -77,6 +78,7 @@ type MissionQueuedData struct {
 	Prompt         string                 `json:"prompt,omitempty"`
 	RuntimeKind    string                 `json:"runtime_kind"`
 	IdempotencyKey string                 `json:"idempotency_key,omitempty"`
+	AgentSessionID string                 `json:"agent_session_id,omitempty"`
 	SkillItems     []api.SkillPreviewItem `json:"skill_items,omitempty"`
 }
 
@@ -88,9 +90,22 @@ type MissionLaunchingData struct {
 
 // MissionRunningData is the payload of MissionRunning.
 type MissionRunningData struct {
-	MissionID   string            `json:"mission_id"`
-	RuntimeKind string            `json:"runtime_kind"`
-	Handle      map[string]string `json:"handle,omitempty"`
+	MissionID      string            `json:"mission_id"`
+	RuntimeKind    string            `json:"runtime_kind"`
+	Handle         map[string]string `json:"handle,omitempty"`
+	AgentSessionID string            `json:"agent_session_id,omitempty"`
+}
+
+// MissionReopenedData is the payload of MissionReopened: transitions a terminal
+// mission back to running when the owner reopens or resumes the agent session.
+type MissionReopenedData struct {
+	MissionID      string            `json:"mission_id"`
+	RuntimeKind    string            `json:"runtime_kind,omitempty"`
+	Handle         map[string]string `json:"handle,omitempty"`
+	ClearHandle    bool              `json:"clear_handle,omitempty"`
+	AgentSessionID string            `json:"agent_session_id,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	Reason         string            `json:"reason,omitempty"`
 }
 
 // MissionFinishedData is the payload of MissionFinished.
@@ -125,16 +140,50 @@ type MissionFilter struct {
 // Terminal states (finished, failed, stopped) are sticky and never overwritten
 // by late poll events.
 type Missions struct {
-	mu    sync.RWMutex
-	byID  map[string]api.MissionView
-	byKey map[string]string // project\x00idempotency_key -> mission_id
+	mu          sync.RWMutex
+	byID        map[string]api.MissionView
+	byKey       map[string]string // project\x00idempotency_key -> mission_id
+	bySession   map[string]string // profile\x00agent_session_id -> mission_id
+	activeIDs   map[string]struct{}
+	inFlightIDs map[string]struct{}
+	runningIDs  map[string]struct{}
 }
 
 // NewMissions returns an empty Missions projection.
 func NewMissions() *Missions {
 	return &Missions{
-		byID:  map[string]api.MissionView{},
-		byKey: map[string]string{},
+		byID:        map[string]api.MissionView{},
+		byKey:       map[string]string{},
+		bySession:   map[string]string{},
+		activeIDs:   map[string]struct{}{},
+		inFlightIDs: map[string]struct{}{},
+		runningIDs:  map[string]struct{}{},
+	}
+}
+
+func (m *Missions) indexSessionLocked(profile, sessionID, missionID string) {
+	if s := strings.TrimSpace(sessionID); s != "" && missionID != "" {
+		m.bySession[agentSessionKey(profile, s)] = missionID
+	}
+}
+
+func (m *Missions) syncStatusIndexLocked(id, status string) {
+	if IsActiveMissionStatus(status) {
+		m.activeIDs[id] = struct{}{}
+	} else {
+		delete(m.activeIDs, id)
+	}
+
+	if status == MissionStatusLaunching || status == MissionStatusRunning {
+		m.inFlightIDs[id] = struct{}{}
+	} else {
+		delete(m.inFlightIDs, id)
+	}
+
+	if status == MissionStatusRunning {
+		m.runningIDs[id] = struct{}{}
+	} else {
+		delete(m.runningIDs, id)
 	}
 }
 
@@ -153,6 +202,8 @@ func (m *Missions) Apply(e eventlog.Envelope) error {
 		return m.applyFailed(e)
 	case EventMissionStopped:
 		return m.applyStopped(e)
+	case EventMissionReopened:
+		return m.applyReopened(e)
 	case EventMissionStateChanged:
 		return m.applyStateChanged(e)
 	default:
@@ -190,6 +241,7 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 		RuntimeKind:    d.RuntimeKind,
 		Status:         MissionStatusQueued,
 		IdempotencyKey: d.IdempotencyKey,
+		AgentSessionID: strings.TrimSpace(d.AgentSessionID),
 		SkillItems:     append([]api.SkillPreviewItem(nil), d.SkillItems...),
 		CreatedAt:      e.At,
 		UpdatedAt:      e.At,
@@ -199,6 +251,9 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 	defer m.mu.Unlock()
 
 	m.byID[id] = view
+	m.syncStatusIndexLocked(id, view.Status)
+	m.indexSessionLocked(view.Profile, view.AgentSessionID, id)
+
 	if d.IdempotencyKey != "" {
 		m.byKey[idempKey(StreamProject(proj), d.IdempotencyKey)] = id
 	}
@@ -220,6 +275,7 @@ func (m *Missions) applyLaunching(e eventlog.Envelope) error {
 	view.Status = MissionStatusLaunching
 	view.UpdatedAt = e.At
 	m.byID[id] = view
+	m.syncStatusIndexLocked(id, view.Status)
 
 	return nil
 }
@@ -252,8 +308,65 @@ func (m *Missions) applyRunning(e eventlog.Envelope) error {
 		view.Handle = cloneStringMap(d.Handle)
 	}
 
+	if s := strings.TrimSpace(d.AgentSessionID); s != "" {
+		view.AgentSessionID = s
+	}
+
 	view.UpdatedAt = e.At
 	m.byID[id] = view
+	m.syncStatusIndexLocked(id, view.Status)
+	m.indexSessionLocked(view.Profile, view.AgentSessionID, id)
+
+	return nil
+}
+
+func (m *Missions) applyReopened(e eventlog.Envelope) error {
+	var d MissionReopenedData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
+	}
+
+	id := d.MissionID
+	if id == "" {
+		id = missionID(e.Subject)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	view, ok := m.byID[id]
+	if !ok {
+		return nil
+	}
+
+	view.Status = MissionStatusRunning
+	view.ExitCode = nil
+	view.FinishedAt = nil
+	view.Reason = ""
+
+	if d.RuntimeKind != "" {
+		view.RuntimeKind = d.RuntimeKind
+	}
+
+	switch {
+	case len(d.Handle) > 0:
+		view.Handle = cloneStringMap(d.Handle)
+	case d.ClearHandle:
+		view.Handle = nil
+	}
+
+	if s := strings.TrimSpace(d.AgentSessionID); s != "" {
+		view.AgentSessionID = s
+	}
+
+	if d.Model != "" {
+		view.Model = d.Model
+	}
+
+	view.UpdatedAt = e.At
+	m.byID[id] = view
+	m.syncStatusIndexLocked(id, view.Status)
+	m.indexSessionLocked(view.Profile, view.AgentSessionID, id)
 
 	return nil
 }
@@ -284,6 +397,7 @@ func (m *Missions) applyFinished(e eventlog.Envelope) error {
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
+	m.syncStatusIndexLocked(id, view.Status)
 
 	return nil
 }
@@ -319,6 +433,7 @@ func (m *Missions) applyFailed(e eventlog.Envelope) error {
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
+	m.syncStatusIndexLocked(id, view.Status)
 
 	return nil
 }
@@ -348,6 +463,7 @@ func (m *Missions) applyStopped(e eventlog.Envelope) error {
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
+	m.syncStatusIndexLocked(id, view.Status)
 
 	return nil
 }
@@ -378,6 +494,12 @@ func (m *Missions) applyStateChanged(e eventlog.Envelope) error {
 	view.ActivityTool = d.Tool
 	view.ActivityDetail = d.Detail
 	view.ActivitySince = &since
+
+	if s := strings.TrimSpace(d.AgentSessionID); s != "" {
+		view.AgentSessionID = s
+		m.indexSessionLocked(view.Profile, s, id)
+	}
+
 	m.byID[id] = view
 
 	return nil
@@ -428,15 +550,40 @@ func (m *Missions) FindByIdempotencyKey(project, key string) (api.MissionView, b
 	return cloneMissionView(view), true
 }
 
+// FindByAgentSession returns the mission bound to (profile, agentSessionID),
+// regardless of whether it is currently active or terminal, so resuming the
+// same coding-agent session reattaches to its existing mission record.
+func (m *Missions) FindByAgentSession(profile, sessionID string) (api.MissionView, bool) {
+	s := strings.TrimSpace(sessionID)
+	if s == "" {
+		return api.MissionView{}, false
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	id, ok := m.bySession[agentSessionKey(profile, s)]
+	if !ok {
+		return api.MissionView{}, false
+	}
+
+	view, ok := m.byID[id]
+	if !ok {
+		return api.MissionView{}, false
+	}
+
+	return cloneMissionView(view), true
+}
+
 // Active returns every mission currently in queued, launching, or running state.
 func (m *Missions) Active() []api.MissionView {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]api.MissionView, 0)
+	out := make([]api.MissionView, 0, len(m.activeIDs))
 
-	for _, v := range m.byID {
-		if IsActiveMissionStatus(v.Status) {
+	for id := range m.activeIDs {
+		if v, ok := m.byID[id]; ok {
 			out = append(out, cloneMissionView(v))
 		}
 	}
@@ -446,20 +593,47 @@ func (m *Missions) Active() []api.MissionView {
 	return out
 }
 
-// ActiveCount returns the number of active missions.
+// Running returns every mission currently in running state in O(running) time.
+func (m *Missions) Running() []api.MissionView {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	out := make([]api.MissionView, 0, len(m.runningIDs))
+
+	for id := range m.runningIDs {
+		if v, ok := m.byID[id]; ok {
+			out = append(out, cloneMissionView(v))
+		}
+	}
+
+	sortMissionsDesc(out)
+
+	return out
+}
+
+// ActiveCount returns the number of active missions (queued, launching, running) in O(1) time.
 func (m *Missions) ActiveCount() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	n := 0
+	return len(m.activeIDs)
+}
 
-	for _, v := range m.byID {
-		if IsActiveMissionStatus(v.Status) {
-			n++
-		}
-	}
+// InFlightCount returns the number of missions currently occupying a live runtime
+// slot (launching or running) in O(1) time.
+func (m *Missions) InFlightCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
-	return n
+	return len(m.inFlightIDs)
+}
+
+// RunningCount returns the number of missions currently in running state in O(1) time.
+func (m *Missions) RunningCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return len(m.runningIDs)
 }
 
 // List returns missions matching f sorted newest first, bounded by Limit
@@ -600,6 +774,10 @@ func missionID(subject string) string {
 
 func idempKey(project, key string) string {
 	return project + "\x00" + key
+}
+
+func agentSessionKey(profile, sessionID string) string {
+	return strings.ToLower(strings.TrimSpace(profile)) + "\x00" + strings.TrimSpace(sessionID)
 }
 
 // ValidateIdempotencyKey enforces the Rex 128-byte cap and rejects control characters.

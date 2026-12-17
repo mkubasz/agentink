@@ -446,6 +446,21 @@ func (c *Client) StopMission(ctx context.Context, missionID string) (api.Mission
 	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/stop", struct{}{}, &out)
 }
 
+// RegisterMission registers a manually opened agent session or re-attaches/reopens
+// an existing mission (Unix socket only).
+func (c *Client) RegisterMission(ctx context.Context, req api.RegisterMissionRequest) (api.RegisterMissionResponse, error) {
+	var out api.RegisterMissionResponse
+
+	return out, c.call(ctx, http.MethodPost, "/v1/missions/register", req, &out)
+}
+
+// ReopenMission relaunches a terminal mission (resuming its saved session ID if known).
+func (c *Client) ReopenMission(ctx context.Context, missionID string, req api.ReopenMissionRequest) (api.MissionView, error) {
+	var out api.MissionView
+
+	return out, c.call(ctx, http.MethodPost, "/v1/missions/"+url.PathEscape(missionID)+"/reopen", req, &out)
+}
+
 // PostActivity hands one mission activity record to the hub (socket only).
 func (c *Client) PostActivity(ctx context.Context, rec api.MissionActivity) error {
 	var out struct{}

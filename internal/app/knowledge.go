@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
 )
@@ -26,6 +28,8 @@ func (a *App) initKnowledge() error {
 	if err != nil {
 		return err
 	}
+
+	scoutReports := scoutdomain.NewReportStore(a.cfg.DataDir)
 
 	a.knowledgeStore = store
 	a.knowledgeHandler = knowledgemanage.New(knowledgemanage.Options{
@@ -54,10 +58,49 @@ func (a *App) initKnowledge() error {
 
 			return out
 		},
+		ListPlans: func(project string) []api.PlanView {
+			return a.specstore.ListPlans(project)
+		},
 		ListSpecs: func(project string) []api.SpecSummary {
 			return a.specstore.ListSpecs(specdomain.SpecFilter{Project: project, IncludeArchived: true})
 		},
 		GetMission: a.missions.Get,
+		ListMissions: func(project string) []api.MissionView {
+			return a.missions.List(agentsdomain.MissionFilter{Project: project})
+		},
+		GetMissionActivity: func(missionID string) []api.MissionActivity {
+			if a.activity == nil || strings.TrimSpace(missionID) == "" {
+				return nil
+			}
+
+			recs, err := a.activity.All(missionID)
+			if err != nil {
+				return nil
+			}
+
+			return recs
+		},
+		GetScout: func(id string) (api.ScoutExpedition, string, bool) {
+			if a.scoutExps == nil {
+				return api.ScoutExpedition{}, "", false
+			}
+
+			exp, ok := a.scoutExps.Get(id)
+			if !ok {
+				return api.ScoutExpedition{}, "", false
+			}
+
+			repMD, _, _ := scoutReports.Load(id)
+
+			return exp, repMD, true
+		},
+		ListScouts: func(project string) []api.ScoutExpedition {
+			if a.scoutExps == nil {
+				return nil
+			}
+
+			return a.scoutExps.List(scoutdomain.ExpeditionFilter{Project: project})
+		},
 	})
 
 	return nil

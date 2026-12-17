@@ -170,3 +170,50 @@ func TestAwaitingClearedOnTerminalAndReplay(t *testing.T) {
 	assertInboxAt(t, replay(false), id, "after replay", &since)
 	assertInboxAt(t, replay(true), id, "after finish", nil)
 }
+
+func TestMissions_ReopenTransitionsTerminalBackToRunningAndIndexesSession(t *testing.T) {
+	t.Parallel()
+
+	m := domain.NewMissions()
+	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+
+	mustApplyMission(t, m, domain.EventMissionQueued, "M1", t0, domain.MissionQueuedData{
+		MissionID: "M1", Project: testProject, Profile: domain.AgentClaude, RuntimeKind: domain.RuntimeKindRex,
+	})
+	mustApplyMission(t, m, domain.EventMissionRunning, "M1", t0.Add(time.Second), domain.MissionRunningData{
+		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "session:1", "rex_block": "block:1"},
+	})
+	mustApplyMission(t, m, domain.EventMissionStateChanged, "M1", t0.Add(2*time.Second), domain.MissionStateChangedData{
+		MissionID: "M1", State: domain.ActivityWorking, AgentSessionID: "claude-sess-42", Since: t0.Add(2 * time.Second),
+	})
+	mustApplyMission(t, m, domain.EventMissionFinished, "M1", t0.Add(3*time.Second), domain.MissionFinishedData{
+		MissionID: "M1", ExitCode: 0,
+	})
+
+	if m.ActiveCount() != 0 {
+		t.Fatalf("ActiveCount after finish = %d, want 0", m.ActiveCount())
+	}
+
+	found, ok := m.FindByAgentSession(domain.AgentClaude, "claude-sess-42")
+	if !ok || found.MissionID != "M1" || found.Status != domain.MissionStatusFinished {
+		t.Fatalf("FindByAgentSession = (%+v, %v), want finished M1", found, ok)
+	}
+
+	mustApplyMission(t, m, domain.EventMissionReopened, "M1", t0.Add(4*time.Second), domain.MissionReopenedData{
+		MissionID:      "M1",
+		RuntimeKind:    domain.RuntimeKindRex,
+		Handle:         map[string]string{"rex_session": "session:2", "rex_block": "block:2"},
+		AgentSessionID: "claude-sess-42",
+		Model:          "opus",
+		Reason:         "resumed by owner",
+	})
+
+	got, ok := m.Get("M1")
+	if !ok || got.Status != domain.MissionStatusRunning || got.ExitCode != nil || got.FinishedAt != nil || got.Reason != "" {
+		t.Fatalf("after reopen = (%+v, %v), want running with cleared exit/finished/reason", got, ok)
+	}
+
+	if got.Handle["rex_block"] != "block:2" || got.Model != "opus" || m.ActiveCount() != 1 || m.RunningCount() != 1 {
+		t.Fatalf("reopened handle/model/counts unexpected: %+v active=%d running=%d", got, m.ActiveCount(), m.RunningCount())
+	}
+}

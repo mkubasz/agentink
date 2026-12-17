@@ -305,3 +305,41 @@ func TestVault_LegacyPolishNameMigratesToEnglishDefault(t *testing.T) {
 		t.Fatalf("legacy migration = (%q, %q), want (Estate Steward, en)", got.Name, got.Language)
 	}
 }
+
+func TestVault_MaxActiveMissionsValidationAndPersistence(t *testing.T) {
+	t.Parallel()
+
+	vaultPath := filepath.Join(t.TempDir(), "steward.json")
+
+	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
+	if err != nil {
+		t.Fatalf("OpenVault: %v", err)
+	}
+
+	if got := v.MaxActiveMissions(); got != 0 {
+		t.Fatalf("initial MaxActiveMissions = %d, want 0", got)
+	}
+
+	for _, bad := range []int{0, -5, domain.MaxMaxActiveMissions + 1} {
+		n := bad
+		if _, err := v.UpdateConfig(api.UpdateStewardConfigRequest{MaxActiveMissions: &n}, time.Now()); !errors.Is(err, domain.ErrInvalidMaxActiveMissions) {
+			t.Fatalf("UpdateConfig(%d) = %v, want ErrInvalidMaxActiveMissions", bad, err)
+		}
+	}
+
+	want := 100
+
+	updated, err := v.UpdateConfig(api.UpdateStewardConfigRequest{MaxActiveMissions: &want}, time.Now())
+	if err != nil || updated.MaxActiveMissions != want || v.MaxActiveMissions() != want {
+		t.Fatalf("UpdateConfig(100) = (%+v, %d, %v)", updated, v.MaxActiveMissions(), err)
+	}
+
+	reopened, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
+	if err != nil {
+		t.Fatalf("reopen OpenVault: %v", err)
+	}
+
+	if reopened.MaxActiveMissions() != want || reopened.Public().MaxActiveMissions != want {
+		t.Fatalf("reopened MaxActiveMissions = (%d, %d), want %d", reopened.MaxActiveMissions(), reopened.Public().MaxActiveMissions, want)
+	}
+}

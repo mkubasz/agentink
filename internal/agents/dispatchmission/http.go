@@ -121,13 +121,59 @@ func (h *Handler) HandleStop(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, view)
 }
 
+// HandleRegister serves POST /v1/missions/register (Unix socket only).
+func (h *Handler) HandleRegister(w http.ResponseWriter, r *http.Request) {
+	var req api.RegisterMissionRequest
+	if err := httpapi.Decode(r, &req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+
+		return
+	}
+
+	resp, err := h.Register(r.Context(), req)
+	if err != nil {
+		writeMissionError(w, err)
+
+		return
+	}
+
+	status := http.StatusOK
+	if resp.Created {
+		status = http.StatusCreated
+	}
+
+	httpapi.WriteJSON(w, status, resp)
+}
+
+// HandleReopen serves POST /v1/missions/{id}/reopen.
+func (h *Handler) HandleReopen(w http.ResponseWriter, r *http.Request) {
+	var req api.ReopenMissionRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := httpapi.Decode(r, &req); err != nil {
+			httpapi.WriteError(w, http.StatusBadRequest, err)
+
+			return
+		}
+	}
+
+	view, err := h.Reopen(r.Context(), r.PathValue("id"), req)
+	if err != nil {
+		writeMissionError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, view)
+}
+
 func writeMissionError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrLaunchDisabled):
 		httpapi.WriteError(w, http.StatusForbidden, err)
 	case errors.Is(err, ErrProjectNotFound), errors.Is(err, domain.ErrMissionNotFound):
 		httpapi.WriteError(w, http.StatusNotFound, err)
-	case errors.Is(err, domain.ErrMaxActiveMissions), errors.Is(err, domain.ErrMissionNotActive), errors.Is(err, domain.ErrMissionTerminal):
+	case errors.Is(err, domain.ErrMaxActiveMissions), errors.Is(err, domain.ErrMissionNotActive),
+		errors.Is(err, domain.ErrMissionAlreadyActive), errors.Is(err, domain.ErrMissionTerminal):
 		httpapi.WriteError(w, http.StatusConflict, err)
 	case errors.Is(err, domain.ErrRuntimeUnavailable):
 		httpapi.WriteError(w, http.StatusServiceUnavailable, err)

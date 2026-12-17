@@ -104,12 +104,37 @@ func NormalizeEnrichment(e api.DecisionEnrichment, knownComponents []string) api
 		e.BusinessSummary = strings.TrimSpace(e.BusinessSummary[:397]) + "..."
 	}
 
-	e.ClusterID, e.ClusterLabel, e.ClusterSummary = normalizeCluster(e.SpecID, e.ClusterID, e.ClusterLabel, e.ClusterSummary, e.Domain)
+	clusterPrefix := resolveEnrichmentClusterPrefix(e)
+	e.ClusterID, e.ClusterLabel, e.ClusterSummary = normalizeCluster(clusterPrefix, e.ClusterID, e.ClusterLabel, e.ClusterSummary, e.Domain)
 
 	return e
 }
 
-func normalizeCluster(specID, rawID, rawLabel, rawSummary, domain string) (id, label, summary string) {
+func resolveEnrichmentClusterPrefix(e api.DecisionEnrichment) string {
+	if e.SourceKind == sourceKindScoutDoc || e.ScoutID != "" {
+		if tok := shortScopeToken(e.ScoutID); tok != "" {
+			return "s-" + tok
+		}
+	}
+
+	if e.SourceKind == sourceKindMissionLog || (e.SpecID == "" && e.MissionID != "") {
+		if tok := shortScopeToken(e.MissionID); tok != "" {
+			return "m-" + tok
+		}
+	}
+
+	if specSlug := NormalizeSlug(e.SpecID); specSlug != "" {
+		return specSlug
+	}
+
+	if planSlug := NormalizeSlug(e.PlanID); planSlug != "" {
+		return "p-" + planSlug
+	}
+
+	return ""
+}
+
+func normalizeCluster(scopePrefix, rawID, rawLabel, rawSummary, domain string) (id, label, summary string) {
 	slug := NormalizeSlug(rawID)
 	label = strings.TrimSpace(rawLabel)
 	summary = strings.TrimSpace(rawSummary)
@@ -122,16 +147,16 @@ func normalizeCluster(specID, rawID, rawLabel, rawSummary, domain string) (id, l
 		return "", "", ""
 	}
 
-	specSlug := NormalizeSlug(specID)
-	if specSlug != "" && !strings.HasPrefix(slug, specSlug+"-") {
-		slug = specSlug + "-" + slug
+	prefixSlug := NormalizeSlug(scopePrefix)
+	if prefixSlug != "" && !strings.HasPrefix(slug, prefixSlug+"-") {
+		slug = prefixSlug + "-" + slug
 		if len(slug) > 48 {
 			slug = strings.TrimRight(slug[:48], "-")
 		}
 	}
 
 	if label == "" {
-		label = strings.ReplaceAll(strings.TrimPrefix(slug, specSlug+"-"), "-", " ")
+		label = strings.ReplaceAll(strings.TrimPrefix(slug, prefixSlug+"-"), "-", " ")
 		if label == "" {
 			label = domain
 		}
