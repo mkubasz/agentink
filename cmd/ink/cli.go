@@ -51,8 +51,11 @@ Commands:
   mission preview [--project P] [--profile agy] [--workflow W] [--tag T] "<prompt>"
   mission launch [--project P] [--profile agy] [--spec-id ID] [--idempotency-key K] "<prompt>"
   mission show <mission-id> [--after N]   the mission's activity timeline (also a Scout expedition id)
+  mission resume <mission-id>             where a session left off + answered vs pending questions
   mission focus <mission-id>              focus mission pane in Rex
   mission stop <mission-id>               stop mission pane cleanly in Rex
+  graph [status|enrich|install]           inspect, batch-tag, or enable DuckPGQ Decision Knowledge Graph
+  report [--project P] [--mission-id M] [--from-ref REF] [--save]  generate Business & Architecture Report (Mermaid)
   scout ls [--project P] [--status S]     list Scout research expeditions
   scout show <id>                         show expedition waypoints and status
   scout new "<topic>" [--project P] [--equip ID…] [--auto-start]
@@ -147,6 +150,8 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		"spec":     c.spec,
 		"plan":     c.plan,
 		"mission":  c.mission,
+		"graph":    c.graph,
+		"report":   c.report,
 		keyScout:   c.scout,
 		keyStatus:  c.status,
 		keyProject: c.project,

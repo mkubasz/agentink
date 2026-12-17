@@ -24,11 +24,32 @@ install: build
     ln -sf "$PWD/bin/inkd" "$HOME/.local/bin/inkd"
     @echo "installed $HOME/.local/bin/ink and $HOME/.local/bin/inkd"
 
-# Go tests and the Python test suites (worker + scout-lab).
+# Go tests, Python test suites (worker + scout-lab), and native Node ESM web tests.
 test:
     {{go}} test ./... -count=1
     {{uv}} run --project worker pytest -q worker/tests
     {{uv}} run --project scout-lab pytest -q scout-lab/tests
+    just web-test
+
+# Native Node ESM unit tests for internal/web/assets/core (zero node_modules).
+web-test:
+    @if command -v node >/dev/null 2>&1; then node --test internal/web/tests/*.test.mjs; else echo "node not installed; skipping web-test"; fi
+
+# Syntax check all embedded browser JS modules (and run biome check when installed).
+web-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v node >/dev/null 2>&1; then
+      while IFS= read -r -d '' f; do
+        node --check "$f"
+      done < <(find internal/web/assets -name '*.js' -not -path 'internal/web/assets/vendor/*' -print0)
+      echo "web-check: node --check passed"
+    else
+      echo "node not installed; skipping node --check"
+    fi
+    if command -v biome >/dev/null 2>&1; then
+      biome check internal/web/assets --files-ignore-unknown=true
+    fi
 
 # Go race detector across all packages.
 race:
@@ -47,6 +68,7 @@ lint:
     {{uv}} run --project worker mypy worker/inkworker
     {{uv}} run --project scout-lab ruff check scout-lab
     {{uv}} run --project scout-lab mypy scout-lab/scout_lab scout-lab/tests
+    just web-check
 
 # Allowed to name the upstream: this justfile, CLAUDE.md, ACKNOWLEDGMENTS.md, docs/.
 # No upstream name outside the allowed files (ADR 0003, rule 4).

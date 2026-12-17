@@ -14,11 +14,14 @@ type Record struct {
 	Activity api.MissionActivity
 }
 
-// Read asks for a page of the timeline after seq After.
+// Read asks for a page of the timeline after seq After, with optional
+// case-insensitive text search (Query) and kind filter (Kind).
 type Read struct {
 	ID    string
 	After int64
 	Limit int
+	Query string
+	Kind  string
 }
 
 // Page limits for GET.

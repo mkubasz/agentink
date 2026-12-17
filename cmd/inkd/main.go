@@ -41,6 +41,7 @@ type daemonFlags struct {
 	logFormat         string
 	httpListen        string
 	httpAllowAny      bool
+	webDir            string
 	render            string
 	obsidianBackup    string
 	obsidianVault     string
@@ -71,6 +72,7 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.logFormat, "log-format", "", "structured log format: text or json (default $"+config.EnvLogFormat+" or text)")
 	fs.StringVar(&f.httpListen, "http-listen", "", "loopback host:port for the browser panel & API (default $"+config.EnvHTTP+" or "+config.DefaultHTTPListen+"; off to disable)")
 	fs.BoolVar(&f.httpAllowAny, "http-allow-any", false, "let the HTTP listener bind outside loopback (development only)")
+	fs.StringVar(&f.webDir, "web-dir", "", "serve browser panel assets from disk instead of embed.FS for live dev reload (default $"+config.EnvWebDir+")")
 	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
 	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
 	fs.StringVar(&f.obsidianVault, "obsidian-vault", "", "Obsidian vault name for backups (default $"+config.EnvObsidianVault+" or Manager)")
@@ -120,6 +122,10 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 
 	if f.set["http-allow-any"] {
 		cfg.HTTPAllowAny = f.httpAllowAny
+	}
+
+	if f.webDir != "" {
+		cfg.WebDir = strings.TrimSpace(f.webDir)
 	}
 
 	if f.render != "" {

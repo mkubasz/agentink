@@ -36,6 +36,7 @@ const WRITE_TOOL_NAMES = new Set([
   'create_scout_expedition',
   'launch_scout_expedition',
   'stop_scout_expedition',
+  'enrich_decision_graph',
 ]);
 
 export function isStewardWriteTool(name) {
@@ -55,6 +56,10 @@ export function describeStewardTool(name, args = {}) {
     case 'list_plans': return 'List base plans';
     case 'list_missions': return 'List agent missions';
     case 'get_mission_activity': return `Inspect timeline for mission ${args.mission_id || ''}`;
+    case 'get_mission_resume': return `Summarize session resume for mission ${args.mission_id || ''}`;
+    case 'get_decision_graph': return 'Inspect DuckPGQ Decision Knowledge Graph';
+    case 'enrich_decision_graph': return 'Run batch semantic tagging into Decision Knowledge Graph';
+    case 'generate_business_report': return `Generate Business Report (${args.project || 'workspace'})`;
     case 'list_scout_expeditions': return 'List Scout expeditions';
     case 'get_scout_expedition': return `Read Scout expedition ${args.expedition_id || ''}`;
     case 'list_scout_equipment': return 'List Scout equipment vault';
@@ -713,6 +718,79 @@ export function createStewardTools(host) {
         await refresh('all');
         return { success: true, data: res };
       },
+    },
+    {
+      name: 'get_mission_resume',
+      description: 'Get Session Resume for a mission: where it left off, last reply, linked spec, and answered vs pending questions.',
+      parameters: {
+        type: 'object',
+        properties: { mission_id: { type: 'string', description: 'Mission ULID' } },
+        required: ['mission_id'],
+      },
+      execute: async (a) => ({ success: true, data: clipPayload(await api(`/v1/missions/${encodeURIComponent(a.mission_id)}/resume`)) }),
+    },
+    {
+      name: 'get_decision_graph',
+      description: 'Inspect the DuckDB / DuckPGQ Decision Knowledge Graph per spec (clusters, 4-axis group tags, components, semantic edges).',
+      parameters: {
+        type: 'object',
+        properties: {
+          project: { type: 'string' },
+          spec_id: { type: 'string' },
+          cluster: { type: 'string' },
+          domain: { type: 'string' },
+          impact: { type: 'string' },
+          component: { type: 'string' },
+        },
+      },
+      execute: async (a) => ({ success: true, data: clipPayload(await api(`/v1/knowledge/graph${qs(a)}`)) }),
+    },
+    {
+      name: 'enrich_decision_graph',
+      description: 'Run cheap-LLM per-spec clustering and graph tagging (decisions + spec context -> clusters, 4-axis group tags, semantic edges).',
+      parameters: {
+        type: 'object',
+        properties: {
+          project: { type: 'string' },
+          spec_id: { type: 'string' },
+          mode: { type: 'string', description: 'auto | llm | heuristic' },
+          force: { type: 'boolean' },
+        },
+      },
+      execute: async (a) => ({
+        success: true,
+        data: await api('/v1/knowledge/enrich', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(a || {}),
+          timeoutMs: 120_000,
+        }),
+      }),
+    },
+    {
+      name: 'generate_business_report',
+      description: 'Generate a Business & Architecture Report using the cheapest agent (project changes, Mermaid before vs after, per-spec decision clusters & DuckPGQ graph, open questions).',
+      parameters: {
+        type: 'object',
+        properties: {
+          project: { type: 'string' },
+          mission_id: { type: 'string' },
+          spec_id: { type: 'string' },
+          from_ref: { type: 'string' },
+          language: { type: 'string', description: 'pl | en' },
+          use_llm: { type: 'boolean' },
+          save_to_docs: { type: 'boolean' },
+        },
+      },
+      execute: async (a) => ({
+        success: true,
+        data: clipPayload(await api('/v1/knowledge/report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ use_llm: true, ...(a || {}) }),
+          timeoutMs: 120_000,
+        })),
+      }),
     },
   ];
 }

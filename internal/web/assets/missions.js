@@ -77,6 +77,7 @@ export function createMissionsController(deps) {
     openMissionDialog,
     openNewScoutDialog,
     openTimelineModal,
+    openBusinessReport,
     onOpenFile,
     onOpenCode,
   } = deps;
@@ -85,6 +86,8 @@ export function createMissionsController(deps) {
     kindFilter: 'all',
     statusFilter: 'all',
     search: '',
+    logQuery: '',
+    logKind: 'all',
     selectedId: '',
     chatBoundId: '',
     visible: false,
@@ -93,6 +96,9 @@ export function createMissionsController(deps) {
 
   const drafts = new Map();
   const sendingIds = new Set();
+  const resumeCache = new Map();
+  let resumeFetchSeq = 0;
+  let logSearchTimer = null;
   let currentRun = null;
 
   let timeline = null;
@@ -107,6 +113,7 @@ export function createMissionsController(deps) {
       stateEl: document.getElementById('mtl-state'),
       liveEl: document.getElementById('mtl-live'),
       deleteBtn: document.getElementById('mtl-delete-btn'),
+      matchCountEl: document.getElementById('mtl-match-count'),
       onOpenFile,
       onOpenCode,
     });
@@ -139,6 +146,7 @@ export function createMissionsController(deps) {
       status: m.status || 'unknown',
       activity_state: m.activity_state || '',
       activity_tool: m.activity_tool || '',
+      activity_detail: m.activity_detail || '',
       activity_label: activityText,
       created_at: m.created_at || '',
       updated_at: m.updated_at || m.created_at || '',
@@ -272,8 +280,14 @@ export function createMissionsController(deps) {
           'aria-current': selected ? 'true' : undefined,
           dataset: { runId: run.id },
           onClick: () => {
+            const changed = ui.selectedId !== run.id;
             ui.selectedId = run.id;
+            if (changed) {
+              resetLogSearch();
+              resumeCache.delete(run.id);
+            }
             render();
+            document.getElementById('missions-detail-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           },
         },
         el(
@@ -395,6 +409,19 @@ export function createMissionsController(deps) {
         ),
       );
     }
+    if (typeof openBusinessReport === 'function' && run.kind === 'mission') {
+      actions.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet btn-xs',
+            onClick: () => openBusinessReport({ project: run.project, missionId: run.id, specId: run.spec_id }),
+          },
+          'Business Report',
+        ),
+      );
+    }
     if (run.has_timeline) {
       actions.push(
         el(
@@ -483,6 +510,7 @@ export function createMissionsController(deps) {
     );
 
     syncChatComposer(run);
+    renderSessionResume(run);
 
     const tl = ensureTimeline();
     if (!ui.visible) {
@@ -503,6 +531,143 @@ export function createMissionsController(deps) {
 
     if (delBtn) delBtn.hidden = false;
     tl.attach(run.id);
+    tl.setFilter(ui.logQuery, ui.logKind);
+  }
+
+  function resetLogSearch() {
+    ui.logQuery = '';
+    ui.logKind = 'all';
+    const inp = document.getElementById('mtl-search');
+    if (inp) inp.value = '';
+    syncSegmented('mtl-kind', 'all');
+    timeline?.setFilter('', 'all');
+  }
+
+  function renderResumeQuestionItem(q, isPending) {
+    const choiceText = q.answer_label || q.answer_words || q.answer_choice || '';
+    return el(
+      'li',
+      { class: `resume-q-item ${isPending ? 'is-pending' : 'is-answered'}` },
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'resume-q-btn',
+          onClick: () => void openQuestionDialog(q.question_id),
+        },
+        el(
+          'div',
+          { class: 'resume-q-top' },
+          el('span', { class: `pill ${isPending ? (q.critical ? 'pill-danger' : 'pill-warn') : 'pill-ok'}` }, isPending ? (q.critical ? 'Critical open' : 'Open') : (q.answer_choice || 'Answered')),
+          q.domain ? el('span', { class: 'pill pill-muted' }, `domain:${q.domain}`) : null,
+          q.impact ? el('span', { class: 'pill pill-muted' }, `impact:${q.impact}`) : null,
+          el('span', { class: 'mono-meta resume-q-time' }, fmtShortTime(q.answered_at || q.asked_at)),
+        ),
+        el('div', { class: 'resume-q-title' }, q.title || q.question_id),
+        !isPending && choiceText
+          ? el('div', { class: 'resume-q-answer mono-meta' }, `→ ${choiceText}`)
+          : null,
+      ),
+    );
+  }
+
+  function paintResumeCard(panel, run, data) {
+    const w = data.where_left_off || {};
+    const pending = data.pending_questions || [];
+    const answered = data.answered_questions || [];
+
+    const statsRow = el(
+      'div',
+      { class: 'resume-stats-row' },
+      el('span', { class: `pill ${w.waiting_for_owner ? 'pill-warn' : 'pill-agent'}` }, w.resume_headline || run.status),
+      el('span', { class: 'mono-meta' }, `${w.turns || 0} turns · ${w.tool_calls || 0} tools${w.tool_failures ? ` · ${w.tool_failures} failed` : ''}`),
+      data.spec
+        ? el('span', { class: 'pill pill-rec' }, `${data.spec.id}: ${data.spec.column} (${data.spec.tasks_done}/${data.spec.tasks_total})`)
+        : null,
+    );
+
+    const lastReplyBlock = w.last_agent_reply
+      ? el(
+          'details',
+          { class: 'resume-last-reply', open: w.last_agent_reply.length <= 240 },
+          el('summary', {}, 'Ostatnia odpowiedź agenta / Last agent reply'),
+          el('p', { class: 'resume-reply-text' }, w.last_agent_reply),
+        )
+      : null;
+
+    const pendingCol = el(
+      'div',
+      { class: 'resume-q-col' },
+      el('h3', { class: 'resume-q-heading' }, `Otwarte pytania / Pending (${pending.length})`),
+      pending.length
+        ? el('ul', { class: 'resume-q-list', role: 'list' }, ...pending.map((q) => renderResumeQuestionItem(q, true)))
+        : el('p', { class: 'mono-meta resume-q-empty' }, 'Brak otwartych pytań dla tej sesji.'),
+    );
+
+    const answeredCol = el(
+      'div',
+      { class: 'resume-q-col' },
+      el('h3', { class: 'resume-q-heading' }, `Odpowiedziane / Answered (${answered.length})`),
+      answered.length
+        ? el('ul', { class: 'resume-q-list', role: 'list' }, ...answered.map((q) => renderResumeQuestionItem(q, false)))
+        : el('p', { class: 'mono-meta resume-q-empty' }, 'Brak rozstrzygniętych pytań w tej sesji.'),
+    );
+
+    panel.replaceChildren(
+      el(
+        'div',
+        { class: 'resume-card-head' },
+        el('span', { class: 'section-heading' }, 'Powrót do sesji / Session Resume'),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet btn-xs',
+            onClick: () => {
+              resumeCache.delete(run.id);
+              renderSessionResume(run);
+            },
+          },
+          'Refresh summary',
+        ),
+      ),
+      statsRow,
+      lastReplyBlock,
+      el('div', { class: 'resume-q-grid' }, pendingCol, answeredCol),
+    );
+  }
+
+  function renderSessionResume(run) {
+    const panel = document.getElementById('missions-resume-panel');
+    if (!panel) return;
+    if (!run || run.kind !== 'mission') {
+      panel.hidden = true;
+      panel.replaceChildren();
+      return;
+    }
+
+    panel.hidden = false;
+    const cached = resumeCache.get(run.id);
+    if (cached) {
+      paintResumeCard(panel, run, cached);
+      return;
+    }
+
+    panel.replaceChildren(el('p', { class: 'mono-meta' }, 'Loading session summary & linked decisions…'));
+    const seq = ++resumeFetchSeq;
+    const targetId = run.id;
+
+    void fetch(`/v1/missions/${encodeURIComponent(targetId)}/resume`, { signal: AbortSignal.timeout(8_000) })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data) => {
+        resumeCache.set(targetId, data);
+        if (seq !== resumeFetchSeq || currentRun?.id !== targetId) return;
+        paintResumeCard(panel, run, data);
+      })
+      .catch(() => {
+        if (seq !== resumeFetchSeq || currentRun?.id !== targetId) return;
+        panel.hidden = true;
+      });
   }
 
   function syncChatComposer(run) {
@@ -537,7 +702,7 @@ export function createMissionsController(deps) {
     sendBtn.textContent = isSending ? 'Sending…' : 'Send';
 
     const permSpec = run.needs_permission
-      ? permissionQuickActions(run.profile, run.activity_tool)
+      ? permissionQuickActions(run.profile, run.activity_tool, run.activity_detail)
       : null;
 
     if (permSpec) {
@@ -552,12 +717,13 @@ export function createMissionsController(deps) {
       quickEl.hidden = !permSpec || disabled;
       if (permSpec) {
         quickEl.replaceChildren(
+          permSpec.detail ? el('code', { class: 'mission-perm-inline-cmd' }, permSpec.detail) : null,
           ...permSpec.buttons.map((b) =>
             el(
               'button',
               {
                 type: 'button',
-                class: 'btn btn-quiet btn-xs',
+                class: b.tone === 'primary' ? 'btn btn-primary btn-xs' : b.tone === 'danger' ? 'btn btn-danger btn-xs' : 'btn btn-quiet btn-xs',
                 disabled,
                 onClick: () => void submitChatPayload(b.payload),
               },
@@ -679,6 +845,22 @@ export function createMissionsController(deps) {
       render();
     });
 
+    document.getElementById('mtl-search')?.addEventListener('input', (e) => {
+      ui.logQuery = e.currentTarget.value || '';
+      clearTimeout(logSearchTimer);
+      logSearchTimer = setTimeout(() => {
+        ensureTimeline().setFilter(ui.logQuery, ui.logKind);
+      }, 220);
+    });
+
+    for (const btn of document.querySelectorAll('[data-mtl-kind]')) {
+      btn.addEventListener('click', () => {
+        ui.logKind = btn.dataset.mtlKind || 'all';
+        syncSegmented('mtl-kind', ui.logKind);
+        ensureTimeline().setFilter(ui.logQuery, ui.logKind);
+      });
+    }
+
     const openNewMission = () => {
       const slug = getProjectFilter();
       const proj = slug ? (getProjects() ?? []).find((p) => p.slug === slug) || null : null;
@@ -753,5 +935,9 @@ export function createMissionsController(deps) {
     setVisible,
     selectRun,
     insertIntoChat,
+    invalidateResume() {
+      resumeCache.clear();
+      if (ui.visible && currentRun) renderSessionResume(currentRun);
+    },
   };
 }

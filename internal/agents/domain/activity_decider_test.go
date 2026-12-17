@@ -116,3 +116,48 @@ func TestActivityStateDecider_OwnerQuestionToolsEnterWaitingImmediately(t *testi
 		}
 	}
 }
+
+func TestDecideActivityState_AgyBypassSandboxCommandPermission(t *testing.T) {
+	t.Parallel()
+
+	// Sandboxed run_command stays working.
+	cur := ActivityState{State: ActivityWorking, Since: t0}
+	sandboxed := api.MissionActivity{
+		At:    t0.Add(time.Second),
+		Agent: AgentAgy,
+		Kind:  api.ActivityToolStart,
+		Tool:  "run_command",
+		Input: &api.ClippedText{Text: `{"CommandLine":"git status"}`},
+	}
+
+	if next, changed := DecideActivityState(cur, sandboxed); changed || next.State != ActivityWorking {
+		t.Fatalf("sandboxed run_command = (%+v, %v), want unchanged working", next, changed)
+	}
+
+	// BypassSandbox run_command transitions to awaiting_permission with command detail.
+	bypass := api.MissionActivity{
+		At:    t0.Add(2 * time.Second),
+		Agent: AgentAgy,
+		Kind:  api.ActivityToolStart,
+		Tool:  "run_command",
+		Input: &api.ClippedText{Text: `{"BypassSandbox":true,"CommandLine":"./bin/ink ask --project agentink q4.json"}`},
+	}
+
+	permState, changed := DecideActivityState(cur, bypass)
+	if !changed || permState.State != ActivityAwaitingPermission || permState.Tool != "run_command" || permState.Detail != "./bin/ink ask --project agentink q4.json" {
+		t.Fatalf("bypass run_command = (%+v, %v), want awaiting_permission with command detail", permState, changed)
+	}
+
+	// PostToolUse clears awaiting_permission back to working.
+	done := api.MissionActivity{
+		At:    t0.Add(5 * time.Second),
+		Agent: AgentAgy,
+		Kind:  api.ActivityToolEnd,
+		Tool:  "run_command",
+	}
+
+	after, changed := DecideActivityState(permState, done)
+	if !changed || after.State != ActivityWorking || after.Detail != "" {
+		t.Fatalf("after tool_end = (%+v, %v), want working with empty detail", after, changed)
+	}
+}

@@ -16,12 +16,13 @@ import (
 )
 
 type askOptions struct {
-	project string
-	specID  string
-	roundID string
-	planID  string
-	area    string
-	tags    stringSliceFlag
+	project   string
+	specID    string
+	missionID string
+	roundID   string
+	planID    string
+	area      string
+	tags      stringSliceFlag
 }
 
 // ask reads a question (a file or stdin), attaches optional context metadata
@@ -35,6 +36,7 @@ func (c *cli) ask(args []string) error {
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&opts.project, "project", "", "project slug (default: the one containing the working directory)")
 	fs.StringVar(&opts.specID, "spec-id", "", "optional spec ID (e.g. INK-3) for inbox grouping")
+	fs.StringVar(&opts.missionID, "mission-id", "", "optional mission ID linking this question to the session (default: AGENTINK_MISSION_ID)")
 	fs.StringVar(&opts.roundID, "round-id", "", "optional Clarify round ID grouping questions answered together")
 	fs.StringVar(&opts.planID, "plan-id", "", "optional base plan ID for inbox grouping")
 	fs.StringVar(&opts.area, "area", "", "optional functional area for inbox grouping")
@@ -101,7 +103,12 @@ func enrichQuestion(raw json.RawMessage, opts askOptions, getenv func(string) st
 		return nil, err
 	}
 
-	if opts.specID == "" && opts.roundID == "" && opts.planID == "" && opts.area == "" && len(opts.tags) == 0 {
+	missionID := strings.TrimSpace(opts.missionID)
+	if missionID == "" && getenv != nil {
+		missionID = strings.TrimSpace(getenv("AGENTINK_MISSION_ID"))
+	}
+
+	if opts.specID == "" && missionID == "" && opts.roundID == "" && opts.planID == "" && opts.area == "" && len(opts.tags) == 0 {
 		return raw, nil
 	}
 
@@ -113,6 +120,13 @@ func enrichQuestion(raw json.RawMessage, opts askOptions, getenv func(string) st
 	if opts.specID != "" {
 		b, _ := json.Marshal(opts.specID)
 		q["spec_id"] = b
+	}
+
+	if missionID != "" {
+		if _, exists := q["mission_id"]; !exists || opts.missionID != "" {
+			b, _ := json.Marshal(missionID)
+			q["mission_id"] = b
+		}
 	}
 
 	if opts.roundID != "" {

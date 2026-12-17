@@ -174,7 +174,19 @@ func normalizeAgy(payload []byte) (api.MissionActivity, bool) {
 	case h.Event == "PreInvocation" && h.InvocationNum != nil && *h.InvocationNum == 0:
 		return api.MissionActivity{Kind: api.ActivityPrompt, Text: field(h.LastUserInput)}, true
 	case h.Event == "PreToolUse":
-		return api.MissionActivity{Kind: api.ActivityToolStart, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args))}, true
+		rec := api.MissionActivity{Kind: api.ActivityToolStart, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args))}
+		if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
+			rec.Text = field(summary)
+		}
+
+		return rec, true
+	case h.Event == "PermissionRequest":
+		rec := api.MissionActivity{Kind: api.ActivityPermissionRequest, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args))}
+		if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
+			rec.Text = field(summary)
+		}
+
+		return rec, true
 	case h.Event == "PostToolUse" && h.Error != "":
 		return api.MissionActivity{Kind: api.ActivityToolFailed, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args)), Output: field(h.Error)}, true
 	case h.Event == "PostToolUse":
@@ -184,6 +196,30 @@ func normalizeAgy(payload []byte) (api.MissionActivity, bool) {
 	default:
 		return api.MissionActivity{}, false
 	}
+}
+
+func extractAgyCommandPreview(toolName string, rawArgs json.RawMessage) string {
+	switch strings.ToLower(strings.TrimSpace(toolName)) {
+	case "run_command", "bash", "shell":
+	default:
+		return ""
+	}
+
+	var args struct {
+		BypassSandbox bool   `json:"BypassSandbox"`
+		CommandLine   string `json:"CommandLine"`
+		Command       string `json:"command"`
+	}
+	if json.Unmarshal(rawArgs, &args) != nil || !args.BypassSandbox {
+		return ""
+	}
+
+	cmd := strings.TrimSpace(args.CommandLine)
+	if cmd == "" {
+		cmd = strings.TrimSpace(args.Command)
+	}
+
+	return cmd
 }
 
 // readAgyLastReply extracts the final assistant reply from agy's transcript

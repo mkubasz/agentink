@@ -1,0 +1,690 @@
+/* Garrison Mission Dispatch modal, live Rex launch, server preview & mission actions. */
+
+function newMissionKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `ui-${crypto.randomUUID()}`;
+  }
+  return `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function createMissionDialogController(ctx) {
+  const {
+    state,
+    el,
+    DEFAULT_WORKFLOW,
+    apiFetch,
+    showBanner,
+    shellQuote,
+    normalizeTags,
+    workflowForProject,
+    getActiveVillageProject,
+    isActiveMission,
+    isWaitingMission,
+    missionsForProject,
+    missionActivityLabel,
+    openMissionTimeline,
+    getMissionsController,
+    getMissionDialogAttachments,
+    switchView,
+    refreshAll,
+  } = ctx;
+
+  let missionPreviewTimer = null;
+  let missionPreviewSeq = 0;
+
+  async function focusMission(missionId) {
+    try {
+      const res = await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/focus`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      showBanner(res.hint || `Focused mission ${missionId} in Rex.`);
+    } catch (err) {
+      showBanner(`Could not focus mission: ${err.message}`, 'error');
+    }
+  }
+
+  async function sendMissionInput(missionId, payload) {
+    const isKey = Boolean(payload && typeof payload === 'object' && typeof payload.key === 'string' && payload.key.trim());
+    const body = isKey
+      ? { key: payload.key.trim() }
+      : { text: payload && typeof payload === 'object' ? String(payload.text ?? '') : String(payload ?? '') };
+    try {
+      await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/input`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      showBanner(isKey ? `Sent key (${body.key}) to agent.` : 'Sent message to agent.');
+      await refreshAll();
+      return true;
+    } catch (err) {
+      showBanner(`Could not send message: ${err.message}`, 'error');
+      return false;
+    }
+  }
+
+  async function stopMission(missionId) {
+    try {
+      await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/stop`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      showBanner(`Stopped mission ${missionId}.`);
+      await refreshAll();
+      renderMissionHistoryInDialog();
+    } catch (err) {
+      showBanner(`Could not stop mission: ${err.message}`, 'error');
+    }
+  }
+
+  function renderMissionRow(ms) {
+    const active = isActiveMission(ms);
+    const launchOn = Boolean(state.hubStatus?.agent_launch_enabled);
+    const statusClass =
+      ms.status === 'running' || ms.status === 'launching' || ms.status === 'queued'
+        ? 'pill pill-rec'
+        : ms.status === 'failed'
+          ? 'pill pill-blocked'
+          : 'pill';
+
+    return el(
+      'div',
+      { class: `mission-card is-${ms.status}`, dataset: { missionId: ms.mission_id } },
+      el(
+        'div',
+        { class: 'mission-card-top' },
+        el('span', { class: statusClass }, ms.status),
+        missionActivityLabel(ms)
+          ? el('span', { class: `pill pill-activity is-${ms.activity_state}${isWaitingMission(ms) ? ' is-waiting' : ''}` }, missionActivityLabel(ms))
+          : null,
+        el('span', { class: 'pill pill-agent' }, ms.profile || 'agy'),
+        ms.spec_id ? el('span', { class: 'spec-card-id' }, ms.spec_id) : null,
+        el('span', { class: 'mono-meta' }, ms.runtime_kind || 'rex'),
+      ),
+      ms.prompt ? el('div', { class: 'mission-card-prompt' }, ms.prompt.slice(0, 120)) : null,
+      ms.reason ? el('div', { class: 'mono-meta mission-card-reason' }, ms.reason) : null,
+      el(
+        'div',
+        { class: 'mission-card-actions' },
+        el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => openMissionTimeline(ms) }, 'Timeline'),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet btn-xs',
+            onClick: () => {
+              document.getElementById('mission-dialog')?.close();
+              getMissionsController()?.selectRun(ms.mission_id);
+              switchView('missions');
+            },
+          },
+          'Missions',
+        ),
+        active
+          ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-quiet btn-xs',
+                disabled: !launchOn || ms.status !== 'running',
+                onClick: () => void focusMission(ms.mission_id),
+              },
+              'Focus in Rex',
+            )
+          : null,
+        active
+          ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-quiet btn-xs',
+                disabled: !launchOn,
+                onClick: () => void stopMission(ms.mission_id),
+              },
+              'Stop',
+            )
+          : null,
+      ),
+    );
+  }
+
+  function selectedMissionProject() {
+    const slug = document.getElementById('m-project')?.value || '';
+    if (!slug) return null;
+    return (state.projects ?? []).find((p) => p.slug === slug) || null;
+  }
+
+  function syncMissionProjectOptions(selectedSlug) {
+    const sel = document.getElementById('m-project');
+    if (!sel) return;
+    const chosen = selectedSlug && (state.projects ?? []).some((p) => p.slug === selectedSlug) ? selectedSlug : '';
+    sel.replaceChildren(
+      el('option', { value: '', selected: chosen === '' }, 'Global / standalone (no project)'),
+      ...(state.projects ?? []).map((p) => el('option', { value: p.slug, selected: p.slug === chosen }, p.name)),
+    );
+  }
+
+  function renderMissionDialogMeta(proj, cwdText = '') {
+    const metaEl = document.getElementById('m-dialog-meta');
+    if (!metaEl) return;
+    if (proj) {
+      metaEl.replaceChildren(
+        el('span', { class: 'pill pill-rec' }, proj.name),
+        proj.type ? el('span', { class: 'pill pill-agent' }, proj.type) : null,
+        cwdText || proj.path ? el('span', { class: 'mono-meta' }, cwdText || proj.path) : null,
+      );
+    } else {
+      metaEl.replaceChildren(
+        el('span', { class: 'pill pill-rec' }, 'Global (standalone)'),
+        cwdText ? el('span', { class: 'mono-meta' }, cwdText) : el('span', { class: 'mono-meta' }, '<data>/missions'),
+      );
+    }
+  }
+
+  function renderMissionHistoryInDialog() {
+    const listEl = document.getElementById('m-missions-list');
+    if (!listEl) return;
+    const proj = selectedMissionProject();
+    const rows = proj ? missionsForProject(proj.slug) : (state.missions ?? []).filter((m) => !m.project);
+    if (!rows.length) {
+      listEl.replaceChildren(
+        el('span', { class: 'mono-meta' }, proj ? 'No missions recorded for this project yet.' : 'No standalone global missions yet.'),
+      );
+      return;
+    }
+    listEl.replaceChildren(...rows.slice(0, 8).map(renderMissionRow));
+  }
+
+  function getAvailableMissionProfiles() {
+    return state.hubStatus?.agent_profiles?.length
+      ? state.hubStatus.agent_profiles
+      : [
+          { id: 'agy', label: 'Antigravity CLI', default_model: 'gemini-4-neon-high', default_effort: 'high' },
+          {
+            id: 'claude',
+            label: 'Claude Code',
+            default_model: 'opus',
+            default_effort: 'high',
+            allowed_models: ['opus', 'fable', 'sonnet', 'haiku'],
+            allowed_efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+          },
+        ];
+  }
+
+  function applySelectedMissionProfileDefaults(force = false) {
+    const profiles = getAvailableMissionProfiles();
+    const profSel = document.getElementById('m-profile');
+    const prof = profiles.find((p) => p.id === profSel?.value) || profiles[0];
+    if (!prof) return;
+
+    const modelInput = document.getElementById('m-model');
+    const modelList = document.getElementById('m-model-list');
+    const allowedModels = prof.allowed_models?.length ? prof.allowed_models : [prof.default_model].filter(Boolean);
+    if (modelList) {
+      modelList.replaceChildren(...allowedModels.map((m) => el('option', { value: m })));
+    }
+    if (modelInput) {
+      const cur = modelInput.value.trim();
+      const disallowed = prof.allowed_models?.length && cur && !prof.allowed_models.includes(cur);
+      if (force || !cur || disallowed) {
+        modelInput.value = prof.default_model || prof.allowed_models?.[0] || '';
+      }
+    }
+
+    const effortSel = document.getElementById('m-effort');
+    if (effortSel) {
+      const allowedEfforts = prof.allowed_efforts?.length ? prof.allowed_efforts : ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+      const curEff = effortSel.value;
+      const fallbackEff = allowedEfforts.includes('high') ? 'high' : allowedEfforts[0];
+      const nextEff =
+        force || !allowedEfforts.includes(curEff)
+          ? prof.default_effort && allowedEfforts.includes(prof.default_effort)
+            ? prof.default_effort
+            : fallbackEff
+          : curEff;
+      effortSel.replaceChildren(...allowedEfforts.map((ef) => el('option', { value: ef, selected: ef === nextEff }, ef)));
+    }
+  }
+
+  function syncMissionWorkflowOptions(proj) {
+    const wfSel = document.getElementById('m-workflow');
+    if (!wfSel) return;
+    const wf = proj ? workflowForProject(proj.slug) : DEFAULT_WORKFLOW;
+    const opts = [];
+    if (wf.id && wf.id !== 'spec-flow') {
+      opts.push({ value: wf.id, label: `${wf.label || wf.id} (${wf.id})` });
+    }
+    opts.push(
+      { value: 'Single Mission', label: 'Single Mission (standalone)' },
+      { value: 'spec-flow', label: 'spec-flow (structured spec)' },
+      { value: 'Research Only', label: 'Research Only' },
+      { value: 'Code Review', label: 'Code Review' },
+      { value: 'Bug Investigation', label: 'Bug Investigation' },
+    );
+    const preferred = wf.id && wf.id !== 'spec-flow' ? wf.id : wfSel.value || 'Single Mission';
+    const selectedVal = opts.some((o) => o.value === preferred) ? preferred : opts[0].value;
+    wfSel.replaceChildren(...opts.map((o) => el('option', { value: o.value, selected: o.value === selectedVal }, o.label)));
+  }
+
+  function syncMissionProfilesAndBanner(forceDefaults = false) {
+    const profSel = document.getElementById('m-profile');
+    const profiles = getAvailableMissionProfiles();
+    if (profSel) {
+      const prev = profSel.value;
+      const chosen = profiles.some((p) => p.id === prev) ? prev : profiles[0].id;
+      profSel.replaceChildren(...profiles.map((p) => el('option', { value: p.id, selected: p.id === chosen }, `${p.label || p.id} (${p.id})`)));
+    }
+    applySelectedMissionProfileDefaults(forceDefaults);
+
+    const launchOn = Boolean(state.hubStatus?.agent_launch_enabled);
+    const maxActive = state.hubStatus?.max_active_missions || 4;
+    const banner = document.getElementById('m-launch-banner');
+    if (banner) {
+      banner.textContent = launchOn
+        ? `Live Rex dispatch enabled (max ${maxActive} concurrent missions). Copy fallback also available.`
+        : 'Live Rex dispatch is OFF (start inkd with --enable-agent-launch). Copy Command / Copy Brief fallback stays active.';
+      banner.classList.toggle('is-live-on', launchOn);
+    }
+
+    const launchBtn = document.getElementById('m-launch-btn');
+    if (launchBtn) {
+      launchBtn.disabled = false;
+      launchBtn.setAttribute('aria-disabled', String(!launchOn));
+      launchBtn.classList.toggle('is-disabled-hint', !launchOn);
+      launchBtn.title = launchOn ? 'Launch agent directly in Rex' : 'Start inkd with --enable-agent-launch to enable live launch';
+    }
+  }
+
+  function syncMissionFormatButtons() {
+    for (const btn of document.querySelectorAll('[data-mission-format]')) {
+      const active = btn.dataset.missionFormat === state.garrisonFormat;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    const copyBtn = document.getElementById('m-copy-btn');
+    if (copyBtn) {
+      copyBtn.textContent = state.garrisonFormat === 'agy' ? 'Copy Command' : 'Copy Brief';
+    }
+  }
+
+  function readMissionFormInputs() {
+    const rawPrompt = document.getElementById('m-prompt')?.value.trim() ?? '';
+    const attachments = getMissionDialogAttachments();
+    return {
+      project: document.getElementById('m-project')?.value || '',
+      cwd: document.getElementById('m-cwd')?.value.trim() ?? '',
+      profile: document.getElementById('m-profile')?.value || 'agy',
+      prompt: attachments ? attachments.compose(rawPrompt) : rawPrompt,
+      workflow: document.getElementById('m-workflow')?.value || 'Single Mission',
+      model: document.getElementById('m-model')?.value.trim() ?? '',
+      effort: document.getElementById('m-effort')?.value || 'high',
+      tags: normalizeTags(document.getElementById('m-tags')?.value ?? ''),
+      skipPermissions: Boolean(document.getElementById('m-skip-permissions')?.checked),
+    };
+  }
+
+  function missionPreviewSignature(proj, f) {
+    return JSON.stringify({
+      slug: proj?.slug || '',
+      cwd: f.cwd,
+      profile: f.profile,
+      model: f.model,
+      effort: f.effort,
+      workflow: f.workflow,
+      prompt: f.prompt,
+      tags: f.tags,
+      skipPermissions: Boolean(f.skipPermissions),
+    });
+  }
+
+  function buildMissionOutput(proj) {
+    const f = readMissionFormInputs();
+    if (!f.prompt) {
+      return { ok: false, error: 'Enter a mission goal / prompt before copying.', text: '' };
+    }
+
+    const sig = missionPreviewSignature(proj, f);
+    const preview = state.missionPreview;
+    const freshPreview = preview && state.missionPreviewSig === sig ? preview : null;
+    const preamble = preview?.preamble && state.missionPreviewProj === (proj?.slug || '') ? `${preview.preamble}\n\n` : '';
+
+    if (state.garrisonFormat === 'brief') {
+      if (freshPreview?.brief_preview) {
+        return { ok: true, error: '', text: freshPreview.brief_preview };
+      }
+      const headerParts = ['Mission', proj?.slug || 'global', f.workflow, f.model || 'default', f.effort];
+      if (f.tags.length) headerParts.push(f.tags.join(' '));
+      return { ok: true, error: '', text: `${preamble}[${headerParts.join(' | ')}]\n${f.prompt}` };
+    }
+
+    const targetPath = f.cwd || proj?.path?.trim() || freshPreview?.cwd?.trim() || '';
+    if (freshPreview?.command_preview) {
+      const prefix = targetPath ? `cd ${shellQuote(targetPath)} && ` : '';
+      return { ok: true, error: '', text: `${prefix}${freshPreview.command_preview}` };
+    }
+
+    const tagSegment = f.tags.length ? ` | ${f.tags.join(' ')}` : '';
+    const fullBrief = `${preamble}[${f.workflow}${tagSegment}] ${f.prompt}`;
+    const modelPart = f.model ? ` --model ${shellQuote(f.model)}` : '';
+    const effortPart = f.effort ? ` --effort ${shellQuote(f.effort)}` : '';
+    const skipPermPart = f.skipPermissions && (f.profile === 'agy' || f.profile === 'claude') ? ' --dangerously-skip-permissions' : '';
+    const promptPart = f.profile === 'agy' ? ` --prompt-interactive=${shellQuote(fullBrief)}` : ` -- ${shellQuote(fullBrief)}`;
+    const prefix = targetPath ? `cd ${shellQuote(targetPath)} && ` : '';
+    const cmd = `${prefix}${shellQuote(f.profile)}${modelPart}${effortPart}${skipPermPart}${promptPart}`;
+    return { ok: true, error: '', text: cmd };
+  }
+
+  function renderMissionSkillsPreview(preview) {
+    const box = document.getElementById('m-skills-preview');
+    if (!box) return;
+    const items = preview?.items ?? [];
+    const warnings = preview?.warnings ?? [];
+    if (!items.length && !warnings.length) {
+      box.hidden = true;
+      box.replaceChildren();
+      return;
+    }
+
+    const children = [];
+    if (items.length) {
+      children.push(
+        el('div', { class: 'field-label' }, `Read-first context injected (${items.length})`),
+        el(
+          'ul',
+          { class: 'mission-skills-list' },
+          ...items.map((it) =>
+            el('li', {}, el('span', { class: 'pill pill-agent' }, it.kind), ' ', el('code', { class: 'md-code' }, it.path), it.label ? ` — ${it.label}` : ''),
+          ),
+        ),
+      );
+    }
+    for (const w of warnings) {
+      children.push(el('div', { class: 'mission-skill-warning', role: 'alert' }, `Warning: ${w}`));
+    }
+
+    box.hidden = false;
+    box.replaceChildren(...children);
+  }
+
+  function scheduleMissionServerPreview() {
+    state.missionIdempKey = newMissionKey();
+    if (missionPreviewTimer) clearTimeout(missionPreviewTimer);
+    missionPreviewTimer = setTimeout(() => {
+      void fetchMissionServerPreview();
+    }, 220);
+  }
+
+  async function fetchMissionServerPreview() {
+    const proj = selectedMissionProject();
+    const f = readMissionFormInputs();
+    const sig = missionPreviewSignature(proj, f);
+    const seq = ++missionPreviewSeq;
+    const endpoint = proj ? `/v1/projects/${encodeURIComponent(proj.slug)}/missions/preview` : '/v1/missions/preview';
+
+    try {
+      const resp = await apiFetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cwd: f.cwd || undefined,
+          profile: f.profile,
+          model: f.model,
+          effort: f.effort,
+          workflow: f.workflow,
+          prompt: f.prompt,
+          tags: f.tags.map((t) => t.replace(/^#/, '')),
+          skip_permissions: f.skipPermissions || undefined,
+        }),
+      });
+      if (seq !== missionPreviewSeq) return;
+      state.missionPreview = resp;
+      state.missionPreviewSig = sig;
+      state.missionPreviewProj = proj?.slug || '';
+      state.missionPreviewError = '';
+      state.missionPreviewStatus = 0;
+      renderMissionDialogMeta(proj, f.cwd || resp?.cwd || '');
+      renderMissionSkillsPreview(resp);
+      updateMissionPreview(false);
+    } catch (err) {
+      if (seq !== missionPreviewSeq) return;
+      state.missionPreview = null;
+      state.missionPreviewSig = '';
+      state.missionPreviewError = err?.message || 'Preview failed';
+      state.missionPreviewStatus = err?.status || 0;
+      renderMissionSkillsPreview(null);
+      updateMissionPreview(false);
+    }
+  }
+
+  function updateMissionPreview(triggerServer = true) {
+    const proj = selectedMissionProject();
+    const outEl = document.getElementById('m-output');
+    const errEl = document.getElementById('m-form-error');
+    if (triggerServer) {
+      state.missionPreviewSig = '';
+      state.missionPreviewError = '';
+      state.missionPreviewStatus = 0;
+    }
+    const result = buildMissionOutput(proj);
+
+    if (result.ok) {
+      outEl.value = result.text;
+      if (state.missionPreviewError) {
+        errEl.textContent = state.missionPreviewError;
+        errEl.hidden = false;
+      } else {
+        errEl.hidden = true;
+      }
+    } else {
+      outEl.value = '';
+      if (state.missionPreviewError) {
+        errEl.textContent = state.missionPreviewError;
+        errEl.hidden = false;
+      } else if (document.getElementById('m-prompt').value.trim()) {
+        errEl.textContent = result.error;
+        errEl.hidden = false;
+      } else {
+        errEl.hidden = true;
+      }
+    }
+
+    if (triggerServer) {
+      scheduleMissionServerPreview();
+    }
+    return result;
+  }
+
+  function openMissionDialog(proj, opts = {}) {
+    const target = opts.allowGlobal ? proj || null : proj || getActiveVillageProject() || null;
+
+    state.missionIdempKey = newMissionKey();
+    state.missionPreview = null;
+    state.missionPreviewSig = '';
+    state.missionPreviewProj = target?.slug || '';
+    state.missionPreviewError = '';
+
+    const dialog = document.getElementById('mission-dialog');
+    syncMissionProjectOptions(target?.slug || '');
+    const cwdEl = document.getElementById('m-cwd');
+    if (cwdEl) {
+      cwdEl.value = '';
+      cwdEl.placeholder = target?.path ? `${target.path} (project default)` : '/path/to/dir or leave blank for <data>/missions';
+    }
+    renderMissionDialogMeta(target);
+    getMissionDialogAttachments()?.clear();
+    document.getElementById('m-form-error').hidden = true;
+    document.getElementById('m-copy-status').textContent = '';
+
+    syncMissionWorkflowOptions(target);
+    syncMissionProfilesAndBanner(true);
+    syncMissionFormatButtons();
+    renderMissionHistoryInDialog();
+    updateMissionPreview(true);
+
+    if (!dialog.open) dialog.showModal();
+    document.getElementById('m-prompt')?.focus();
+  }
+
+  function showMissionFormError(msg, focusEl = null) {
+    const errEl = document.getElementById('m-form-error');
+    const statusEl = document.getElementById('m-copy-status');
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.hidden = false;
+      if (typeof errEl.scrollIntoView === 'function') {
+        errEl.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    if (statusEl) {
+      statusEl.textContent = 'Launch failed — see error above.';
+    }
+    showBanner(msg, 'error');
+    if (focusEl && typeof focusEl.focus === 'function') {
+      focusEl.focus();
+    }
+  }
+
+  async function submitMissionLaunch() {
+    const proj = selectedMissionProject();
+    const errEl = document.getElementById('m-form-error');
+    const statusEl = document.getElementById('m-copy-status');
+    const launchBtn = document.getElementById('m-launch-btn');
+    const f = readMissionFormInputs();
+
+    if (!state.hubStatus?.agent_launch_enabled) {
+      showMissionFormError('Live Rex dispatch is disabled. Start inkd with --enable-agent-launch (or use Copy Command / Copy Brief).');
+      return;
+    }
+
+    if (!f.prompt) {
+      showMissionFormError('Enter a mission goal / prompt before launching.', document.getElementById('m-prompt'));
+      return;
+    }
+
+    errEl.hidden = true;
+    statusEl.textContent = 'Launching in Rex…';
+    if (launchBtn) launchBtn.disabled = true;
+
+    if (!state.missionIdempKey) {
+      state.missionIdempKey = newMissionKey();
+    }
+
+    const endpoint = proj ? `/v1/projects/${encodeURIComponent(proj.slug)}/missions` : '/v1/missions';
+
+    try {
+      const m = await apiFetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cwd: f.cwd || undefined,
+          profile: f.profile,
+          model: f.model,
+          effort: f.effort,
+          workflow: f.workflow,
+          prompt: f.prompt,
+          tags: f.tags.map((t) => t.replace(/^#/, '')),
+          idempotency_key: state.missionIdempKey,
+          skip_permissions: f.skipPermissions || undefined,
+        }),
+      });
+      state.missionIdempKey = newMissionKey();
+      statusEl.textContent = `Launched ${m.mission_id} (${m.status}).`;
+      showBanner(`Launched ${m.profile} mission in Rex${proj ? ` for ${proj.name}` : ' (Global)'}.`);
+      getMissionsController()?.selectRun(m.mission_id);
+      await refreshAll();
+      renderMissionHistoryInDialog();
+      if (state.view === 'missions') {
+        document.getElementById('m-prompt').value = '';
+        getMissionDialogAttachments()?.clear();
+        document.getElementById('mission-dialog')?.close();
+      }
+    } catch (err) {
+      state.missionIdempKey = newMissionKey();
+      const detail = err?.status ? `${err.message} (HTTP ${err.status})` : err?.message || 'Mission launch failed.';
+      showMissionFormError(detail);
+    } finally {
+      syncMissionProfilesAndBanner();
+    }
+  }
+
+  async function submitMissionCopy(event) {
+    event.preventDefault();
+    const proj = selectedMissionProject();
+    const errEl = document.getElementById('m-form-error');
+    const statusEl = document.getElementById('m-copy-status');
+    const outEl = document.getElementById('m-output');
+
+    const f = readMissionFormInputs();
+    if (f.prompt && state.missionPreviewSig !== missionPreviewSignature(proj, f)) {
+      if (missionPreviewTimer) {
+        clearTimeout(missionPreviewTimer);
+        missionPreviewTimer = null;
+      }
+      await fetchMissionServerPreview();
+    }
+
+    const result = buildMissionOutput(proj);
+    if (state.missionPreviewError && state.missionPreviewStatus >= 400 && state.missionPreviewStatus < 500) {
+      errEl.textContent = state.missionPreviewError;
+      errEl.hidden = false;
+      statusEl.textContent = '';
+      return;
+    }
+    if (!result.ok) {
+      errEl.textContent = result.error;
+      errEl.hidden = false;
+      statusEl.textContent = '';
+      return;
+    }
+
+    if (state.missionPreviewError) {
+      errEl.textContent = state.missionPreviewError;
+      errEl.hidden = false;
+    } else {
+      errEl.hidden = true;
+    }
+    outEl.value = result.text;
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(result.text);
+        statusEl.textContent = 'Copied to clipboard.';
+        showBanner(`Copied Garrison ${state.garrisonFormat === 'agy' ? 'command' : 'brief'} for ${proj?.name || 'project'}.`);
+        return;
+      }
+    } catch {
+      // Fall through to selectable readonly textarea fallback.
+    }
+
+    outEl.focus();
+    outEl.select();
+    let copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    }
+    statusEl.textContent = copied ? 'Copied to clipboard.' : 'Selected above — press Cmd/Ctrl+C to copy.';
+  }
+
+  return {
+    renderMissionRow,
+    focusMission,
+    sendMissionInput,
+    stopMission,
+    selectedMissionProject,
+    renderMissionDialogMeta,
+    renderMissionHistoryInDialog,
+    applySelectedMissionProfileDefaults,
+    syncMissionWorkflowOptions,
+    syncMissionProfilesAndBanner,
+    syncMissionFormatButtons,
+    updateMissionPreview,
+    openMissionDialog,
+    submitMissionLaunch,
+    submitMissionCopy,
+  };
+}

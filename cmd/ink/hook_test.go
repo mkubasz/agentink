@@ -396,3 +396,29 @@ func TestNormalizeClaudePermissionSuggestions(t *testing.T) {
 		t.Fatalf("permission suggestions text = %+v, want Always allow: Edit(main.go)", rec.Text)
 	}
 }
+
+func TestHookAgyBypassSandboxCommandEntersAwaitingPermissionAndClears(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	missionID := eventlog.NewID(time.Now())
+	env := hookEnv(socket, missionID)
+
+	preCmd := `{"hookEventName":"PreToolUse","toolCall":{"id":"c1","name":"run_command","args":{"BypassSandbox":true,"CommandLine":"./bin/ink status --json"}}}`
+	if r := ink(socket, env, "/", preCmd, "hook", "agy"); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("pre bypass run_command hook: %+v", r)
+	}
+
+	if page := showActivity(t, socket, missionID); page.State != "awaiting_permission" {
+		t.Fatalf("state after bypass run_command PreToolUse = %q, want awaiting_permission", page.State)
+	}
+
+	postCmd := `{"hookEventName":"PostToolUse","toolCall":{"id":"c1","name":"run_command","args":{}},"result":"Command exited with code 0."}`
+	if r := ink(socket, env, "/", postCmd, "hook", "agy"); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("post bypass run_command hook: %+v", r)
+	}
+
+	if page := showActivity(t, socket, missionID); page.State != "working" {
+		t.Fatalf("state after bypass run_command PostToolUse = %q, want working", page.State)
+	}
+}

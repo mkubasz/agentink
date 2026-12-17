@@ -1,0 +1,447 @@
+package domain_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/knowledge/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/duckindex"
+)
+
+type fakeCompleter struct {
+	reply      string
+	err        error
+	calls      int
+	lastSystem string
+	lastUser   string
+}
+
+func (f *fakeCompleter) Complete(_ context.Context, _, _, sys, user string) (string, string, string, error) {
+	f.calls++
+	f.lastSystem = sys
+	f.lastUser = user
+	if f.err != nil {
+		return "", "fake", "cheap-v1", f.err
+	}
+
+	return f.reply, "fake-cheap", "haiku-test", nil
+}
+
+func TestNormalizeEnrichment_EnforcesFourAxisTaxonomy(t *testing.T) {
+	t.Parallel()
+
+	raw := api.DecisionEnrichment{
+		QuestionID:   "Q1",
+		Project:      "agentink",
+		Domain:       "DuckDB",
+		Impact:       "critical",
+		DecisionKind: "flow",
+		Components:   []string{"component:duckindex", "web", "duckindex"},
+		TopicTags:    []string{"topic:DuckPGQ", "Graf Wiedzy", "third-dropped"},
+		Edges: []api.DecisionEdgeInput{
+			{TargetID: "Q1", Relation: "relates_to"}, // self-loop dropped
+			{TargetID: "Q2", Relation: "supersedes", Reason: "replaces old schema"},
+			{TargetID: "Q2", Relation: "supersedes", Reason: "duplicate dropped"},
+		},
+	}
+
+	got := domain.NormalizeEnrichment(raw, []string{"duckindex", "web", "knowledge"})
+
+	if got.Domain != "data" {
+		t.Errorf("Domain = %q, want data", got.Domain)
+	}
+
+	if got.Impact != "strategic" {
+		t.Errorf("Impact = %q, want strategic", got.Impact)
+	}
+
+	if got.DecisionKind != "ux-flow" {
+		t.Errorf("DecisionKind = %q, want ux-flow", got.DecisionKind)
+	}
+
+	if len(got.TopicTags) != 2 {
+		t.Fatalf("TopicTags = %v, want max 2", got.TopicTags)
+	}
+
+	if len(got.Edges) != 1 || got.Edges[0].TargetID != "Q2" || got.Edges[0].Relation != "supersedes" {
+		t.Fatalf("Edges = %+v, want single Q2 supersedes edge", got.Edges)
+	}
+
+	if len(got.GroupTags) < 5 {
+		t.Fatalf("GroupTags = %v, expected canonical 4-axis + topic tags", got.GroupTags)
+	}
+}
+
+func TestStoreAndBatchTagger_LLMAndHeuristicFallback(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	storePath := filepath.Join(dir, "decision-graph.jsonl")
+
+	store, err := domain.OpenStore(storePath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+
+	fixedNow := func() time.Time { return time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC) }
+
+	cands := []duckindex.EnrichmentCandidate{
+		{
+			QuestionID:   "01Q1",
+			Project:      "agentink",
+			Title:        "Taksonomia tagów grupowych dla DuckPGQ",
+			Area:         "data",
+			Status:       "confirmed",
+			AnswerChoice: "A",
+			AnswerLabel:  "4 stałe osie + krawędzie grafowe",
+			AnswerWords:  "A",
+		},
+		{
+			QuestionID:   "01Q2",
+			Project:      "agentink",
+			Title:        "Osobny moduł knowledge base dla grafu wiedzy",
+			Area:         "architecture",
+			Status:       "confirmed",
+			Critical:     true,
+			AnswerChoice: "A",
+			AnswerLabel:  "W inkd przez Steward AIProvider",
+			AnswerWords:  "zrob modul osobny knowledge base",
+		},
+	}
+
+	fc := &fakeCompleter{
+		reply: "```json\n" + `[
+			{
+				"question_id": "01Q1",
+				"domain": "data",
+				"impact": "strategic",
+				"decision_kind": "invariant",
+				"components": ["duckindex", "knowledge"],
+				"topic_tags": ["duckpgq", "taxonomy"],
+				"business_summary": "Ustalono 4-osiową taksonomię tagów grupowych dla grafu DuckPGQ.",
+				"edges": []
+			},
+			{
+				"question_id": "01Q2",
+				"domain": "architecture",
+				"impact": "strategic",
+				"decision_kind": "tradeoff",
+				"components": ["knowledge", "steward"],
+				"topic_tags": ["knowledge-base"],
+				"business_summary": "Wydzielono osobny bounded context internal/knowledge.",
+				"edges": [{"target_id": "01Q1", "relation": "depends_on", "weight": 0.9, "reason": "uses 4-axis taxonomy"}]
+			}
+		]` + "\n```",
+	}
+
+	tagger := domain.NewBatchTagger(store, fc, fixedNow)
+
+	res, items, err := tagger.Enrich(context.Background(), cands, []string{"duckindex", "knowledge", "steward"}, api.KnowledgeEnrichRequest{
+		Project: "agentink",
+		Mode:    "llm",
+	})
+	if err != nil {
+		t.Fatalf("Enrich LLM: %v", err)
+	}
+
+	if res.Mode != "llm" || res.Processed != 2 || res.EdgesAdded != 1 || res.Model != "haiku-test" {
+		t.Fatalf("unexpected enrich result: %+v", res)
+	}
+
+	if len(items) != 2 {
+		t.Fatalf("len(items) = %d, want 2", len(items))
+	}
+
+	// Second run without Force should skip unchanged items.
+	res2, _, err := tagger.Enrich(context.Background(), cands, []string{"duckindex", "knowledge"}, api.KnowledgeEnrichRequest{
+		Project: "agentink",
+		Mode:    "auto",
+	})
+	if err != nil {
+		t.Fatalf("Enrich skip: %v", err)
+	}
+
+	if res2.Processed != 0 || res2.Skipped != 2 {
+		t.Fatalf("expected 0 processed / 2 skipped, got %+v", res2)
+	}
+
+	// Re-open store from disk and verify 0600 mode and persistence.
+	info, err := os.Stat(storePath)
+	if err != nil {
+		t.Fatalf("stat store: %v", err)
+	}
+
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Errorf("store perm = %o, want 0600", perm)
+	}
+
+	reloaded, err := domain.OpenStore(storePath)
+	if err != nil {
+		t.Fatalf("reload store: %v", err)
+	}
+
+	if len(reloaded.All()) != 2 {
+		t.Fatalf("reloaded count = %d, want 2", len(reloaded.All()))
+	}
+
+	// Heuristic mode with Force.
+	resH, _, err := tagger.Enrich(context.Background(), cands, []string{"duckindex", "knowledge"}, api.KnowledgeEnrichRequest{
+		Project: "agentink",
+		Mode:    "heuristic",
+		Force:   true,
+	})
+	if err != nil {
+		t.Fatalf("Enrich heuristic: %v", err)
+	}
+
+	if resH.Mode != "heuristic" || resH.Processed != 2 {
+		t.Fatalf("unexpected heuristic result: %+v", resH)
+	}
+}
+
+func TestBuildBusinessReport_GeneratesMermaidAndSavesToDocs(t *testing.T) {
+	t.Parallel()
+
+	repoDir := t.TempDir()
+	for _, d := range []string{"internal/inbox", "internal/knowledge", "internal/platform/duckindex", "cmd/ink"} {
+		if err := os.MkdirAll(filepath.Join(repoDir, d), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	report, err := domain.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
+		Project:    "agentink",
+		Language:   "pl",
+		SaveToDocs: true,
+	}, domain.ReportInputs{
+		ProjectSlug: "agentink",
+		ProjectName: "AgentInk",
+		RepoPath:    repoDir,
+		Engine:      "duckdb-sql-cte",
+		Decisions: []api.ReportDecisionItem{
+			{
+				QuestionID:      "01Q1",
+				Title:           "Wydzielenie modułu Knowledge Base",
+				Domain:          "architecture",
+				Impact:          "strategic",
+				DecisionKind:    "tradeoff",
+				Components:      []string{"knowledge", "duckindex"},
+				GroupTags:       []string{"domain:architecture", "impact:strategic"},
+				Choice:          "A",
+				ChoiceLabel:     "Osobny moduł internal/knowledge + DuckPGQ",
+				BusinessSummary: "Umożliwia niezależny rozwój grafu wiedzy i raportów biznesowych.",
+			},
+		},
+		OpenQuestions: []api.MissionResumeQuestion{
+			{QuestionID: "01QOPEN", Title: "Czy eksportować PDF raportu?", Status: "asked"},
+		},
+		Now: func() time.Time { return time.Date(2026, 12, 16, 21, 30, 0, 0, time.UTC) },
+	}, nil)
+	if err != nil {
+		t.Fatalf("BuildBusinessReport: %v", err)
+	}
+
+	for name, content := range map[string]string{
+		"MermaidBefore": report.MermaidBefore,
+		"MermaidAfter":  report.MermaidAfter,
+		"MermaidDelta":  report.MermaidDelta,
+		"MermaidGraph":  report.MermaidGraph,
+	} {
+		if !strings.HasPrefix(content, "flowchart LR") {
+			t.Errorf("%s does not start with flowchart LR: %q", name, content)
+		}
+	}
+
+	if !strings.Contains(report.Markdown, "## 3. Architektura — Co było vs Co jest (Mermaid)") {
+		t.Errorf("Markdown missing architecture comparison heading")
+	}
+
+	if !strings.Contains(report.Markdown, "Wydzielenie modułu Knowledge Base") {
+		t.Errorf("Markdown missing business decision title")
+	}
+
+	if report.SavedPath == "" {
+		t.Fatalf("expected SavedPath to be set when SaveToDocs=true")
+	}
+
+	if _, err := os.Stat(filepath.Join(repoDir, report.SavedPath)); err != nil {
+		t.Fatalf("saved report missing at %s: %v", report.SavedPath, err)
+	}
+}
+
+func TestExtractSpecContextAndPerSpecClustering(t *testing.T) {
+	t.Parallel()
+
+	repoDir := t.TempDir()
+	specDir := filepath.Join(repoDir, "docs", "specs")
+	if err := os.MkdirAll(specDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	specMD := `---
+id: INK-1
+title: AgentInk foundation
+step: architect
+status: doing
+---
+<!-- spec-card -->
+
+# INK-1 — AgentInk foundation
+
+## Summary
+Build AgentInk clean-room hub with DuckDB analytics and Python OCR worker.
+
+## Plan
+- [x] 1.1 Event log and DuckDB projection (ADR 0005)
+- [ ] 4.1 Python OCR worker HTTP API (ADR 0007)
+
+## Decisions
+- D0 — Fork or clean room? → A, clean room monorepo with Python OCR — owner, 2026-11-01
+- D5 — How does hub call worker? → B, local Unix socket HTTP API — owner, 2026-11-01
+- D9 — Index engine? → A, DuckDB over JSONL for analytics — owner, 2026-11-01
+`
+	specRel := "docs/specs/INK-1-foundation.md"
+	if err := os.WriteFile(filepath.Join(repoDir, specRel), []byte(specMD), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sc := domain.ExtractSpecContext(repoDir, api.SpecSummary{
+		ID:         "INK-1",
+		Project:    "agentink",
+		Title:      "AgentInk foundation",
+		Path:       specRel,
+		Column:     "Architect",
+		Status:     "doing",
+		TasksDone:  1,
+		TasksTotal: 2,
+	})
+
+	if len(sc.SpecDecisions) != 3 {
+		t.Fatalf("SpecDecisions = %d, want 3: %+v", len(sc.SpecDecisions), sc.SpecDecisions)
+	}
+
+	if len(sc.ADRs) < 2 {
+		t.Fatalf("expected referenced ADRs, got %v", sc.ADRs)
+	}
+
+	store, err := domain.OpenStore(filepath.Join(t.TempDir(), "decision-graph.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fc := &fakeCompleter{
+		reply: `{
+  "clusters": [
+    {"id": "clean-room-foundation", "label": "Clean-Room & Monorepo", "summary": "Establishes clean-room monorepo and worker boundary."},
+    {"id": "analytics-index", "label": "Analytics & Storage", "summary": "Chooses DuckDB over JSONL for analytics."}
+  ],
+  "decisions": [
+    {
+      "question_id": "spec:INK-1:D0",
+      "cluster_id": "clean-room-foundation",
+      "domain": "architecture",
+      "impact": "strategic",
+      "decision_kind": "invariant",
+      "components": ["worker"],
+      "topic_tags": ["clean-room"],
+      "business_summary": "Clean-room monorepo with Python OCR.",
+      "edges": []
+    },
+    {
+      "question_id": "spec:INK-1:D5",
+      "cluster_id": "clean-room-foundation",
+      "domain": "architecture",
+      "impact": "strategic",
+      "decision_kind": "tradeoff",
+      "components": ["worker"],
+      "topic_tags": ["ipc"],
+      "business_summary": "Worker served via local Unix socket.",
+      "edges": [{"target_id": "spec:INK-1:D0", "relation": "depends_on", "weight": 0.9, "reason": "uses python worker from monorepo"}]
+    },
+    {
+      "question_id": "spec:INK-1:D9",
+      "cluster_id": "analytics-index",
+      "domain": "data",
+      "impact": "strategic",
+      "decision_kind": "tradeoff",
+      "components": ["duckindex"],
+      "topic_tags": ["duckdb"],
+      "business_summary": "Uses DuckDB for analytics.",
+      "edges": [{"target_id": "spec:INK-1:D0", "relation": "relates_to", "weight": 0.8, "reason": "analytics over eventlog"}]
+    }
+  ]
+}`,
+	}
+
+	tagger := domain.NewBatchTagger(store, fc, nil)
+	cands := domain.MergeSpecCandidates(nil, &sc)
+
+	res, items, err := tagger.EnrichWithSpec(context.Background(), cands, []string{"worker", "duckindex"}, api.KnowledgeEnrichRequest{
+		Project: "agentink",
+		SpecID:  "INK-1",
+		Mode:    "llm",
+	}, &sc)
+	if err != nil {
+		t.Fatalf("EnrichWithSpec: %v", err)
+	}
+
+	if res.ClustersCreated != 2 || res.Processed != 3 || res.EdgesAdded != 2 || res.SpecID != "INK-1" {
+		t.Fatalf("unexpected enrich result: %+v", res)
+	}
+
+	if !strings.Contains(fc.lastUser, "Spec: INK-1") || !strings.Contains(fc.lastUser, "ADR-0005") {
+		t.Errorf("LLM prompt missing spec context:\n%s", fc.lastUser)
+	}
+
+	if items[0].ClusterID != "ink-1-clean-room-foundation" || items[0].ClusterLabel != "Clean-Room & Monorepo" {
+		t.Errorf("unexpected cluster normalization: %+v", items[0])
+	}
+
+	// Verify cheapest LLM report authoring & ReportStore persistence.
+	repFC := &fakeCompleter{
+		reply: `{"executive_summary":"INK-1 definiuje fundamenty AgentInk w czystym monorepo z DuckDB i lokalnym workerem OCR.","key_highlights":["Clean-room monorepo bez długu licencyjnego","DuckDB do analityki nad JSONL","Lokalny Unix socket do workera OCR"]}`,
+	}
+	report, err := domain.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
+		Project:  "agentink",
+		SpecID:   "INK-1",
+		Language: "pl",
+		UseLLM:   true,
+	}, domain.ReportInputs{
+		ProjectSlug: "agentink",
+		ProjectName: "AgentInk",
+		RepoPath:    repoDir,
+		Engine:      "duckpgq",
+		SpecContext: &sc,
+		Now:         func() time.Time { return time.Date(2026, 12, 16, 22, 0, 0, 0, time.UTC) },
+	}, repFC)
+	if err != nil {
+		t.Fatalf("BuildBusinessReport with LLM: %v", err)
+	}
+
+	if report.AuthorMode != "llm" || report.AuthorProvider != "fake-cheap" || report.AuthorModel != "haiku-test" {
+		t.Fatalf("unexpected report author metadata: mode=%q prov=%q model=%q", report.AuthorMode, report.AuthorProvider, report.AuthorModel)
+	}
+
+	if len(report.KeyHighlights) != 3 || len(report.DecisionGroups) == 0 {
+		t.Fatalf("expected 3 highlights and spec decisions in report, got hl=%d groups=%d", len(report.KeyHighlights), len(report.DecisionGroups))
+	}
+
+	rstore, err := domain.OpenReportStore(filepath.Join(t.TempDir(), "business-reports.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := rstore.Save(report); err != nil {
+		t.Fatalf("ReportStore.Save: %v", err)
+	}
+
+	listed := rstore.List("agentink", "INK-1")
+	if len(listed) != 1 || listed[0].ReportID != report.ReportID {
+		t.Fatalf("ReportStore.List = %+v, want 1 matching report", listed)
+	}
+}

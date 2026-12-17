@@ -12,7 +12,7 @@ import (
 )
 
 const inboxSelectBase = `SELECT q.question_id, q.project, q.rev, q.kind, q.title, q.critical, q.status,
-	q.spec_id, q.round_id, COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') AS eff_plan, q.area, q.tags_json, q.asked_at, q.answered_at
+	q.spec_id, q.mission_id, q.round_id, COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') AS eff_plan, q.area, q.tags_json, q.asked_at, q.answered_at
 FROM questions q
 LEFT JOIN (
 	SELECT project, spec_id, MIN(plan_id) AS derived_plan
@@ -22,12 +22,13 @@ LEFT JOIN (
 ) pi ON pi.project = q.project AND pi.spec_id = q.spec_id
 WHERE (
 	(? = '' AND q.status NOT IN ('delivered', 'withdrawn'))
-	OR (? = 'pending' AND q.status IN ('asked', 'rendered', 'published', 'received', 'confirming'))
-	OR (? = 'answered' AND q.status IN ('confirmed', 'delivered'))
+	OR (? = 'pending' AND q.status IN ` + sqlPendingStatuses + `)
+	OR (? = 'answered' AND q.status IN ` + sqlConfirmedStatuses + `)
 	OR (? = 'all' AND q.status <> 'withdrawn')
 )
 AND (? = '' OR q.project = ?)
 AND (? = '' OR q.spec_id = ?)
+AND (? = '' OR q.mission_id = ?)
 AND (? = '' OR q.round_id = ?)
 AND (? = '' OR COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') = ?)
 AND (? = '' OR q.area = ?)`
@@ -56,6 +57,7 @@ func (idx *Index) QueryInbox(ctx context.Context, q InboxQuery) ([]api.InboxRow,
 		q.Status, q.Status, q.Status, q.Status,
 		q.Project, q.Project,
 		q.SpecID, q.SpecID,
+		q.MissionID, q.MissionID,
 		q.RoundID, q.RoundID,
 		q.PlanID, q.PlanID,
 		q.Area, q.Area,
@@ -81,7 +83,7 @@ func scanInboxRows(rows *sql.Rows, tag string) ([]api.InboxRow, error) {
 
 		if err := rows.Scan(
 			&row.QuestionID, &row.Project, &row.Rev, &row.Kind, &row.Title, &row.Critical, &row.Status,
-			&row.SpecID, &row.RoundID, &row.PlanID, &row.Area, &tagsJSON, &askedStr, &answerStr,
+			&row.SpecID, &row.MissionID, &row.RoundID, &row.PlanID, &row.Area, &tagsJSON, &askedStr, &answerStr,
 		); err != nil {
 			return nil, fmt.Errorf("duckindex: scan inbox: %w", err)
 		}
@@ -274,7 +276,7 @@ FROM missions
 WHERE (? = '' OR project = ?)
 AND (
 	? = ''
-	OR (? = 'active' AND status IN ('queued', 'launching', 'running'))
+	OR (? = 'active' AND status IN ` + sqlActiveMissionStatuses + `)
 	OR status = ?
 )
 ORDER BY created_at DESC, mission_id DESC

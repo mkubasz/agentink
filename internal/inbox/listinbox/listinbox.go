@@ -83,13 +83,14 @@ func parseFilter(r *http.Request) domain.InboxFilter {
 	q := r.URL.Query()
 
 	return domain.InboxFilter{
-		Project: q.Get("project"),
-		Status:  q.Get("status"),
-		SpecID:  q.Get("spec_id"),
-		RoundID: q.Get("round_id"),
-		PlanID:  q.Get("plan_id"),
-		Area:    q.Get("area"),
-		Tag:     q.Get("tag"),
+		Project:   q.Get("project"),
+		Status:    q.Get("status"),
+		SpecID:    q.Get("spec_id"),
+		MissionID: q.Get("mission_id"),
+		RoundID:   q.Get("round_id"),
+		PlanID:    q.Get("plan_id"),
+		Area:      q.Get("area"),
+		Tag:       q.Get("tag"),
 	}
 }
 
@@ -103,7 +104,7 @@ func validStatus(status string) bool {
 }
 
 func hasAdvancedFilter(f domain.InboxFilter) bool {
-	return f.Status != "" || f.SpecID != "" || f.RoundID != "" || f.PlanID != "" || f.Area != "" || f.Tag != ""
+	return f.Status != "" || f.SpecID != "" || f.MissionID != "" || f.RoundID != "" || f.PlanID != "" || f.Area != "" || f.Tag != ""
 }
 
 func (h *Handler) fallbackRows(project string) []api.InboxRow {

@@ -13,7 +13,7 @@ import (
 
 func (c *cli) mission(args []string) error {
 	if len(args) == 0 {
-		return usageError{"mission needs a subcommand: ls, show, preview, launch, focus, send or stop"}
+		return usageError{"mission needs a subcommand: ls, show, resume, preview, launch, focus, send or stop"}
 	}
 
 	switch args[0] {
@@ -25,6 +25,8 @@ func (c *cli) mission(args []string) error {
 		return c.missionLaunch(args[1:])
 	case subcmdShow:
 		return c.missionShow(args[1:])
+	case "resume":
+		return c.missionResume(args[1:])
 	case "focus":
 		return c.missionFocus(args[1:])
 	case "send":
@@ -386,4 +388,50 @@ func activityLine(r api.MissionActivity) string {
 	}
 
 	return line
+}
+
+func (c *cli) missionResume(args []string) error {
+	fs := flag.NewFlagSet("ink mission resume", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+
+	pos, err := parseInterspersed(fs, args)
+	if err != nil || len(pos) != 1 {
+		return usageError{"mission resume takes one argument: <mission-id>"}
+	}
+
+	ctx, cancel := c.ctx()
+	defer cancel()
+
+	res, err := c.client.MissionResume(ctx, pos[0])
+	if err != nil {
+		return err
+	}
+
+	return c.print(res, func() string {
+		var b strings.Builder
+
+		fmt.Fprintf(&b, "Mission %s · %s · %s (%s)\n", res.Mission.MissionID, res.Mission.Status, emptyDash(res.Mission.Project), res.Mission.Profile)
+		fmt.Fprintf(&b, "Where it left off: %s\n", inert(res.WhereLeftOff.ResumeHeadline))
+
+		if res.WhereLeftOff.LastAgentReply != "" {
+			fmt.Fprintf(&b, "Last reply: %s\n", inert(res.WhereLeftOff.LastAgentReply))
+		}
+
+		fmt.Fprintf(&b, "\nPending questions (%d):\n", len(res.PendingQuestions))
+		for _, q := range res.PendingQuestions {
+			fmt.Fprintf(&b, "  [ ] %s — %s (%s)\n", q.QuestionID, inert(q.Title), q.Status)
+		}
+
+		fmt.Fprintf(&b, "\nAnswered questions (%d):\n", len(res.AnsweredQuestions))
+		for _, q := range res.AnsweredQuestions {
+			ans := q.AnswerLabel
+			if ans == "" {
+				ans = q.AnswerWords
+			}
+
+			fmt.Fprintf(&b, "  [x] %s — %s → %s\n", q.QuestionID, inert(q.Title), inert(ans))
+		}
+
+		return b.String()
+	})
 }

@@ -41,6 +41,7 @@
       <button type="button" class="nav-tab" data-view="scout">
         Scout <span class="count-badge" id="nav-scout-count" hidden>0</span>
       </button>
+      <button type="button" class="nav-tab" data-view="knowledge">Knowledge</button>
     </nav>
 
     <div class="top-controls">
@@ -277,13 +278,26 @@
           <article id="missions-detail-card" class="missions-detail-card" hidden>
             <div id="missions-detail-head" class="missions-detail-head"></div>
 
+            <section id="missions-resume-panel" class="missions-resume-panel" aria-label="Session resume and linked questions" hidden></section>
+
             <div class="missions-timeline-wrap">
               <div class="timeline-toolbar missions-timeline-toolbar">
                 <h2 class="section-heading">Live activity</h2>
                 <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
                 <span id="mtl-live" class="mono-meta"></span>
+                <span id="mtl-match-count" class="pill pill-muted" role="status" aria-live="polite" hidden></span>
                 <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs">Delete history</button>
               </div>
+              <search class="mtl-search-bar" aria-label="Search inside mission logs">
+                <label for="mtl-search" class="sr-only">Search mission activity logs</label>
+                <input type="search" id="mtl-search" class="text-input mtl-search-input" placeholder="Search mission logs (tools, replies, JSON, errors)…">
+                <div class="segmented mtl-kind-segmented" role="group" aria-label="Filter mission log record types">
+                  <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true">All</button>
+                  <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false">Chat</button>
+                  <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false">Tools</button>
+                  <button type="button" class="seg-btn" data-mtl-kind="errors" aria-pressed="false">Errors</button>
+                </div>
+              </search>
               <ol id="mtl-list" class="timeline-list missions-timeline-list" role="list" aria-label="Live mission activity timeline"></ol>
             </div>
 
@@ -396,6 +410,112 @@
 
           <section id="scout-journal-panel" class="scout-panel-card" aria-label="Expedition journal"></section>
         </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 7: KNOWLEDGE BASE (DuckPGQ Decision Graph & Business Reports) -->
+    <section id="view-knowledge" class="view-panel" aria-labelledby="kb-heading" hidden>
+      <div class="kb-header">
+        <div>
+          <h1 id="kb-heading" class="view-title">Knowledge Base &amp; Business Reports</h1>
+          <p class="view-subtitle">Semantic Decision Knowledge Graph in DuckDB / DuckPGQ (4-axis batch tagging with cheapest models) and Business Reports with Mermaid architecture comparisons.</p>
+        </div>
+        <div id="kb-engine-badges" class="kb-engine-badges" aria-label="Knowledge graph engine status"></div>
+      </div>
+
+      <div id="kb-tablist" class="kb-tablist" role="tablist" aria-label="Knowledge Base sections">
+        <button type="button" id="kb-tab-graph" class="kb-tab is-selected" role="tab" data-kb-tab="graph" aria-selected="true" tabindex="0">Decision Graph (DuckPGQ)</button>
+        <button type="button" id="kb-tab-report" class="kb-tab" role="tab" data-kb-tab="report" aria-selected="false" tabindex="-1">Business Report (Raport Biznesowy)</button>
+      </div>
+
+      <div id="kb-panel-graph" role="tabpanel" data-kb-panel="graph" aria-labelledby="kb-tab-graph" tabindex="0">
+        <div class="kb-panel-body">
+          <div class="kb-toolbar">
+            <div class="kb-toolbar-group">
+              <label for="kb-graph-spec" class="mono-meta">Spec</label>
+              <select id="kb-graph-spec" class="select-compact"></select>
+              <label for="kb-enrich-mode" class="mono-meta">Mode</label>
+              <select id="kb-enrich-mode" class="select-compact">
+                <option value="auto">Auto (Cheapest LLM + fallback)</option>
+                <option value="llm">Cheapest LLM only</option>
+                <option value="heuristic">Heuristic (Offline)</option>
+              </select>
+              <label for="kb-provider-select" class="mono-meta">Agent</label>
+              <select id="kb-provider-select" class="select-compact">
+                <option value="">Cheapest available</option>
+              </select>
+              <label class="kb-check-label">
+                <input type="checkbox" id="kb-enrich-force">
+                <span>Force re-cluster</span>
+              </label>
+            </div>
+            <div class="kb-toolbar-actions">
+              <button type="button" id="kb-enrich-btn" class="btn btn-primary btn-xs">Build Spec Graph</button>
+              <button type="button" id="kb-enrich-heuristic-btn" class="btn btn-quiet btn-xs">Offline Cluster</button>
+              <button type="button" id="kb-open-report-btn" class="btn btn-quiet btn-xs">Business Report →</button>
+              <button type="button" id="kb-install-pgq-btn" class="btn btn-quiet btn-xs">Enable DuckPGQ (SQL/PGQ)</button>
+            </div>
+          </div>
+
+          <div id="kb-spec-strip" class="kb-spec-strip" hidden></div>
+          <div id="kb-cluster-strip" class="kb-cluster-strip" aria-label="Per-spec semantic clusters"></div>
+          <div id="kb-axis-filters" class="kb-axis-filters" aria-label="Filter graph by 4-axis taxonomy"></div>
+
+          <div class="kb-graph-workspace">
+            <div id="kb-graph-stage" class="kb-graph-stage"></div>
+            <aside id="kb-node-inspector" class="kb-node-inspector" aria-label="Selected decision, cluster, or tag inspector"></aside>
+          </div>
+
+          <section class="kb-sql-workbench" aria-labelledby="kb-sql-heading">
+            <div class="kb-sql-head">
+              <h2 id="kb-sql-heading" class="section-heading">DuckDB / DuckPGQ Query Workbench</h2>
+              <div id="kb-sql-samples" class="kb-sql-samples"></div>
+            </div>
+            <div class="kb-sql-row">
+              <label for="kb-sql-input" class="sr-only">Read-only DuckDB or DuckPGQ SQL query</label>
+              <textarea id="kb-sql-input" class="kb-sql-input" rows="3" placeholder="SELECT * FROM GRAPH_TABLE (decision_graph MATCH (d:Decision)-[:IN_CLUSTER]->(c:Cluster) COLUMNS (d.spec_id, d.title, c.label)) LIMIT 25"></textarea>
+              <button type="button" id="kb-sql-run-btn" class="btn btn-primary btn-xs">Run Query</button>
+            </div>
+            <div id="kb-sql-results" class="kb-sql-results"></div>
+          </section>
+        </div>
+      </div>
+
+      <div id="kb-panel-report" role="tabpanel" data-kb-panel="report" aria-labelledby="kb-tab-report" hidden="until-found">
+        <div class="kb-panel-body">
+          <div class="kb-toolbar kb-report-toolbar">
+            <div class="kb-toolbar-group">
+              <label for="kb-rep-project" class="mono-meta">Project</label>
+              <select id="kb-rep-project" class="select-compact"></select>
+              <label for="kb-rep-spec" class="mono-meta">Spec</label>
+              <select id="kb-rep-spec" class="select-compact"></select>
+              <label for="kb-rep-mission" class="mono-meta">Mission</label>
+              <select id="kb-rep-mission" class="select-compact"></select>
+              <label for="kb-rep-from" class="mono-meta">From Git ref</label>
+              <input type="text" id="kb-rep-from" class="text-input kb-ref-input" value="HEAD~5" placeholder="HEAD~5 or commit/tag">
+              <label for="kb-rep-lang" class="mono-meta">Lang</label>
+              <select id="kb-rep-lang" class="select-compact">
+                <option value="pl">PL</option>
+                <option value="en">EN</option>
+              </select>
+              <label for="kb-rep-provider" class="mono-meta">Agent</label>
+              <select id="kb-rep-provider" class="select-compact">
+                <option value="">Cheapest available</option>
+              </select>
+              <label class="kb-check-label">
+                <input type="checkbox" id="kb-rep-llm" checked>
+                <span>Cheapest LLM agent</span>
+              </label>
+            </div>
+            <div class="kb-toolbar-actions">
+              <button type="button" id="kb-rep-generate-btn" class="btn btn-primary btn-xs">Generate Report</button>
+              <button type="button" id="kb-rep-save-btn" class="btn btn-quiet btn-xs">Save to docs/reports/</button>
+            </div>
+          </div>
+
+          <div id="kb-saved-reports" class="kb-saved-reports" hidden></div>
+          <div id="kb-report-output" class="kb-report-output" aria-live="polite"></div>
+        </div>
       </div>
     </section>
   </main>

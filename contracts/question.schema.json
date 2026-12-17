@@ -21,6 +21,7 @@
       }
     },
     "spec_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "Optional spec or card identifier (e.g. INK-3, RESEARCH-1, bug-12) for inbox grouping." },
+    "mission_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "Optional AgentInk mission identifier linking this question to the session that asked it." },
     "round_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "Optional Clarify round identifier grouping multiple questions answered together." },
     "plan_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$", "description": "Optional base plan identifier for inbox grouping." },
     "area": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Optional functional area (e.g. security, ui, cli) for inbox grouping." },

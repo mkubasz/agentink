@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -131,7 +132,7 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 		return
 	}
 
-	raw, err := json.Marshal(domain.MissionStateChangedData{MissionID: rec.MissionID, State: next.State, Tool: next.Tool, Since: next.Since})
+	raw, err := json.Marshal(domain.MissionStateChangedData{MissionID: rec.MissionID, State: next.State, Tool: next.Tool, Detail: next.Detail, Since: next.Since})
 	if err != nil {
 		return
 	}
@@ -227,7 +228,8 @@ func (h *Handler) stateOf(id string) (domain.ActivityState, error) {
 	return st, nil
 }
 
-// HandleRead returns one page of the timeline.
+// HandleRead returns one page of the timeline, optionally filtered by
+// case-insensitive substring query (q) and/or activity kind bucket.
 func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -236,15 +238,67 @@ func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage
 
 	limit = min(limit, MaxLimit)
 
-	recs, next, err := h.store.Read(q.ID, q.After, limit)
-	if errors.Is(err, activitylog.ErrNotFound) && h.isMission(q.ID) {
-		// A mission from before INK-8, or one no hook has reached yet: its
-		// timeline is its lifecycle alone.
-		recs, next, err = []api.MissionActivity{}, q.After, nil
-	}
+	queryText := strings.TrimSpace(q.Query)
+	kindFilter := strings.TrimSpace(strings.ToLower(q.Kind))
+	filtered := queryText != "" || (kindFilter != "" && kindFilter != "all")
 
-	if err != nil {
-		return api.MissionActivityPage{}, fmt.Errorf("recordactivity: %w", err)
+	var (
+		recs         []api.MissionActivity
+		next         int64
+		totalRecords int
+		totalMatched int
+		err          error
+	)
+
+	if filtered {
+		all, readErr := h.store.All(q.ID)
+		if errors.Is(readErr, activitylog.ErrNotFound) && h.isMission(q.ID) {
+			all, readErr = []api.MissionActivity{}, nil
+		}
+
+		if readErr != nil {
+			return api.MissionActivityPage{}, fmt.Errorf("recordactivity: %w", readErr)
+		}
+
+		totalRecords = len(all)
+		matched := make([]api.MissionActivity, 0, min(len(all), limit))
+		needle := strings.ToLower(queryText)
+
+		for _, rec := range all {
+			if rec.Seq <= q.After {
+				continue
+			}
+
+			if !matchesActivityKind(rec.Kind, kindFilter) {
+				continue
+			}
+
+			if needle != "" && !matchesActivityQuery(rec, needle) {
+				continue
+			}
+
+			totalMatched++
+			if len(matched) < limit {
+				matched = append(matched, rec)
+				next = rec.Seq
+			}
+		}
+
+		recs = matched
+		if next == 0 {
+			next = q.After
+		}
+	} else {
+		recs, next, err = h.store.Read(q.ID, q.After, limit)
+		if errors.Is(err, activitylog.ErrNotFound) && h.isMission(q.ID) {
+			// A mission from before INK-8, or one no hook has reached yet: its
+			// timeline is its lifecycle alone.
+			recs, next, err = []api.MissionActivity{}, q.After, nil
+		}
+
+		if err != nil {
+			return api.MissionActivityPage{}, fmt.Errorf("recordactivity: %w", err)
+		}
 	}
 
 	st, err := h.stateOf(q.ID)
@@ -252,13 +306,51 @@ func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage
 		return api.MissionActivityPage{}, err
 	}
 
-	page := api.MissionActivityPage{Records: recs, NextAfter: next, State: st.State}
+	page := api.MissionActivityPage{
+		Records:      recs,
+		NextAfter:    next,
+		State:        st.State,
+		TotalRecords: totalRecords,
+		TotalMatched: totalMatched,
+		Filtered:     filtered,
+	}
 	if !st.Since.IsZero() {
 		since := st.Since
 		page.Since = &since
 	}
 
 	return page, nil
+}
+
+func matchesActivityKind(kind, filter string) bool {
+	switch filter {
+	case "", "all":
+		return true
+	case "chat", "messages":
+		return kind == api.ActivityPrompt || kind == api.ActivityTurnEnd || kind == api.ActivityNotification
+	case "tools":
+		return kind == api.ActivityToolStart || kind == api.ActivityToolEnd || kind == api.ActivityToolFailed
+	case "errors":
+		return kind == api.ActivityToolFailed || kind == api.ActivityPermissionRequest
+	default:
+		return strings.EqualFold(kind, filter)
+	}
+}
+
+func matchesActivityQuery(rec api.MissionActivity, needle string) bool {
+	if strings.Contains(strings.ToLower(rec.Kind), needle) ||
+		strings.Contains(strings.ToLower(rec.Tool), needle) ||
+		strings.Contains(strings.ToLower(rec.Agent), needle) {
+		return true
+	}
+
+	for _, c := range []*api.ClippedText{rec.Text, rec.Input, rec.Output} {
+		if c != nil && strings.Contains(strings.ToLower(c.Text), needle) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ServeHTTP is POST /v1/missions/{id}/activity (Unix socket only).
@@ -279,7 +371,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusAccepted, struct{}{})
 }
 
-// ServeRead is GET /v1/missions/{id}/activity?after=&limit=.
+// ServeRead is GET /v1/missions/{id}/activity?after=&limit=&q=&kind=.
 func (h *Handler) ServeRead(w http.ResponseWriter, r *http.Request) {
 	after, err1 := parseInt(r.URL.Query().Get("after"))
 	limit, err2 := parseInt(r.URL.Query().Get("limit"))
@@ -290,7 +382,13 @@ func (h *Handler) ServeRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, err := h.HandleRead(r.Context(), Read{ID: r.PathValue("id"), After: after, Limit: int(limit)})
+	page, err := h.HandleRead(r.Context(), Read{
+		ID:    r.PathValue("id"),
+		After: after,
+		Limit: int(limit),
+		Query: r.URL.Query().Get("q"),
+		Kind:  r.URL.Query().Get("kind"),
+	})
 	if err != nil {
 		httpapi.WriteError(w, statusOf(err), err)
 

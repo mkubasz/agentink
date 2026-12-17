@@ -33,8 +33,8 @@ const (
 
 const decisionWhereClause = `
 WHERE (
-	(? = 'confirmed' AND status IN ('confirmed', 'delivered'))
-	OR (? = 'pending' AND status IN ('asked', 'rendered', 'published', 'received', 'confirming'))
+	(? = 'confirmed' AND status IN ` + sqlConfirmedStatuses + `)
+	OR (? = 'pending' AND status IN ` + sqlPendingStatuses + `)
 	OR (? = 'all' AND status <> 'withdrawn')
 )
 AND (? = '' OR project = ?)
@@ -159,8 +159,8 @@ func (idx *Index) queryDecisionTotalsLocked(ctx context.Context, args []any) (ap
 	err := idx.db.QueryRowContext(ctx,
 		`SELECT
 			COUNT(*) AS total,
-			COALESCE(SUM(CASE WHEN status IN ('confirmed', 'delivered') THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status IN ('asked', 'rendered', 'published', 'received', 'confirming') THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status IN `+sqlConfirmedStatuses+` THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status IN `+sqlPendingStatuses+` THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN critical THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN answer_choice <> '' THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN answer_recommended THEN 1 ELSE 0 END), 0),
@@ -587,7 +587,7 @@ func ValidateReadOnlySQL(rawSQL string) (string, error) {
 	}
 
 	upper := strings.ToUpper(trimmed)
-	if !strings.HasPrefix(upper, "SELECT ") && !strings.HasPrefix(upper, "WITH ") {
+	if !strings.HasPrefix(upper, "SELECT ") && !strings.HasPrefix(upper, "WITH ") && !strings.HasPrefix(upper, "FROM GRAPH_TABLE") {
 		return "", ErrReadOnlySQL
 	}
 

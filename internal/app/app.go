@@ -32,6 +32,8 @@ import (
 	"github.com/mkubasz/agentink/internal/ink/listdevices"
 	"github.com/mkubasz/agentink/internal/ink/publishpage"
 	"github.com/mkubasz/agentink/internal/ink/revokedevice"
+	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
+	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	pagesdomain "github.com/mkubasz/agentink/internal/pages/domain"
 	pagesfonts "github.com/mkubasz/agentink/internal/pages/domain/fonts"
 	"github.com/mkubasz/agentink/internal/pages/renderpage"
@@ -64,50 +66,52 @@ import (
 
 // App is a running hub without its listener.
 type App struct {
-	cfg            config.Config
-	version        string
-	store          *eventlog.Store
-	duck           *duckindex.Index
-	bus            *bus.Bus
-	registry       *projdomain.Registry
-	village        *village.Handler
-	inbox          *inboxdomain.Inbox
-	questions      *inboxdomain.Questions
-	confirm        *confirmanswer.Handler
-	devices        *inkdomain.Devices
-	pages          *inkdomain.Pages
-	agentRefs      *agentsdomain.Refs
-	missions       *agentsdomain.Missions
-	profiles       *agentsdomain.ProfilesCatalog
-	skills         *agentsdomain.SkillsCatalog
-	runtime        agentsdomain.Runtime
-	dispatch       *dispatchmission.Handler
-	watchMissions  *watchmissions.Worker
-	scoutExps      *scoutdomain.Expeditions
-	activity       *activitylog.Store
-	recordActivity *recordactivity.Handler
-	deleteActivity *deleteactivity.Handler
-	activityLive   *httpapi.SSEBroker
-	scoutVault     *scoutdomain.EquipmentVault
-	scoutHandler   *scoutmanage.Handler
-	stewardVault   *stewarddomain.Vault
-	stewardHandler *stewardchat.Handler
-	specstore      *specdomain.Store
-	scanner        *syncworkspace.Scanner
-	obsBackup      *obsidianbackup.Worker
-	deliver        *deliveranswer.Worker
-	ingest         *ingestink.Handler
-	share          *webdav.Handler
-	sse            *httpapi.SSEBroker
-	health         *httpapi.HealthHandler
-	mux            *http.ServeMux
-	webMux         *http.ServeMux
-	logger         *slog.Logger
-	render         string // "on", or why rendering is off
-	webdavURL      string // what readers use, or why the share is off
-	httpURL        string // local browser panel URL, or "off"
-	closeOnce      sync.Once
-	closeErr       error
+	cfg              config.Config
+	version          string
+	store            *eventlog.Store
+	duck             *duckindex.Index
+	bus              *bus.Bus
+	registry         *projdomain.Registry
+	village          *village.Handler
+	inbox            *inboxdomain.Inbox
+	questions        *inboxdomain.Questions
+	confirm          *confirmanswer.Handler
+	devices          *inkdomain.Devices
+	pages            *inkdomain.Pages
+	agentRefs        *agentsdomain.Refs
+	missions         *agentsdomain.Missions
+	profiles         *agentsdomain.ProfilesCatalog
+	skills           *agentsdomain.SkillsCatalog
+	runtime          agentsdomain.Runtime
+	dispatch         *dispatchmission.Handler
+	watchMissions    *watchmissions.Worker
+	scoutExps        *scoutdomain.Expeditions
+	activity         *activitylog.Store
+	recordActivity   *recordactivity.Handler
+	deleteActivity   *deleteactivity.Handler
+	activityLive     *httpapi.SSEBroker
+	scoutVault       *scoutdomain.EquipmentVault
+	scoutHandler     *scoutmanage.Handler
+	stewardVault     *stewarddomain.Vault
+	stewardHandler   *stewardchat.Handler
+	knowledgeStore   *knowledgedomain.Store
+	knowledgeHandler *knowledgemanage.Handler
+	specstore        *specdomain.Store
+	scanner          *syncworkspace.Scanner
+	obsBackup        *obsidianbackup.Worker
+	deliver          *deliveranswer.Worker
+	ingest           *ingestink.Handler
+	share            *webdav.Handler
+	sse              *httpapi.SSEBroker
+	health           *httpapi.HealthHandler
+	mux              *http.ServeMux
+	webMux           *http.ServeMux
+	logger           *slog.Logger
+	render           string // "on", or why rendering is off
+	webdavURL        string // what readers use, or why the share is off
+	httpURL          string // local browser panel URL, or "off"
+	closeOnce        sync.Once
+	closeErr         error
 }
 
 // New opens the store, replays every project's log into the projections and
@@ -161,17 +165,17 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		cfg: cfg, version: version, store: store, duck: duck,
 		registry: projdomain.NewRegistry(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
 		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
-		agentRefs:  agentsdomain.NewRefs(),
-		missions:   agentsdomain.NewMissions(),
-		profiles:   profiles,
-		skills:     skills,
+		agentRefs:    agentsdomain.NewRefs(),
+		missions:     agentsdomain.NewMissions(),
+		profiles:     profiles,
+		skills:       skills,
 		scoutExps:    scoutdomain.NewExpeditions(),
 		scoutVault:   scoutVault,
 		stewardVault: stewardVault,
 		specstore:    specdomain.NewStore(),
-		sse:        httpapi.NewSSEBroker(),
-		mux:        http.NewServeMux(),
-		webMux:     http.NewServeMux(),
+		sse:          httpapi.NewSSEBroker(),
+		mux:          http.NewServeMux(),
+		webMux:       http.NewServeMux(),
 	}
 	a.bus = bus.New(store, logger)
 	a.logger = logger
@@ -219,10 +223,20 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil
 	}, projdomain.EventRegistered)
 
+	if err := a.initKnowledge(); err != nil {
+		_ = a.Close()
+
+		return nil, err
+	}
+
 	if err := a.replay(); err != nil {
 		_ = a.Close()
 
 		return nil, err
+	}
+
+	if err := a.knowledgeHandler.SyncToDuckDB(context.Background()); err != nil {
+		a.logger.Warn("knowledge sync to duckdb failed", "err", err)
 	}
 
 	if a.watchMissions != nil {
@@ -493,6 +507,7 @@ func (a *App) routes() {
 	a.registerScoutWriteRoutes(a.mux, false)
 	a.registerStewardRoutes(a.mux, false)
 	a.registerDecisionAnalyticsRoutes(a.mux, false)
+	a.registerKnowledgeRoutes(a.mux, false)
 
 	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
 	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
@@ -509,9 +524,14 @@ func (a *App) routes() {
 	a.registerScoutWriteRoutes(a.webMux, true)
 	a.registerStewardRoutes(a.webMux, true)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
+	a.registerKnowledgeRoutes(a.webMux, true)
 	a.activityRoutes()
 	a.workspaceFileRoutes()
-	a.webMux.Handle("/", web.New(pagesfonts.FS))
+	if a.cfg.WebDir != "" {
+		a.webMux.Handle("/", web.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))
+	} else {
+		a.webMux.Handle("/", web.New(pagesfonts.FS))
+	}
 }
 
 func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
@@ -564,7 +584,7 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 		listinbox.WithPlanLookup(a.specstore.PlanIDForSpec),
 		listinbox.WithQuery(func(ctx context.Context, f inboxdomain.InboxFilter) ([]api.InboxRow, error) {
 			rows, err := a.duck.QueryInbox(ctx, duckindex.InboxQuery{
-				Project: f.Project, Status: f.Status, SpecID: f.SpecID, RoundID: f.RoundID,
+				Project: f.Project, Status: f.Status, SpecID: f.SpecID, MissionID: f.MissionID, RoundID: f.RoundID,
 				PlanID: f.PlanID, Area: f.Area, Tag: f.Tag,
 			})
 			if err != nil {
@@ -600,6 +620,7 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/plans", http.HandlerFunc(a.scanner.HandleListPlans))
 	mux.Handle("POST /v1/workspace/refresh", http.HandlerFunc(a.scanner.HandleRefresh))
 	mux.Handle("GET /v1/missions", http.HandlerFunc(a.dispatch.HandleList))
+	a.registerSessionResumeRoutes(mux)
 	mux.Handle("GET /v1/scout/equipment", http.HandlerFunc(a.scoutHandler.HandleListEquipment))
 	mux.Handle("GET /v1/scout/expeditions", http.HandlerFunc(a.scoutHandler.HandleListExpeditions))
 	mux.Handle("GET /v1/scout/expeditions/{id}", http.HandlerFunc(a.scoutHandler.HandleGetExpedition))

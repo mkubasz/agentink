@@ -7,51 +7,14 @@
      Marimo notebook and WebSocket session never reload. */
 
 import { buildAgentInkTheme, languageExtension, loadCM } from '/assets/code-review.js';
-
-const DEFAULT_NOTEBOOK_REL = 'notebooks/research_lab.py';
-const STARTUP_POLL_MS = 2000;
-
-function reparentPreservingState(targetParent, node) {
-  if (!targetParent || !node) return;
-  if (node.parentNode === targetParent) return;
-  if ('moveBefore' in Element.prototype && node.isConnected && targetParent.isConnected) {
-    targetParent.moveBefore(node, null);
-  } else {
-    targetParent.insertBefore(node, null);
-  }
-}
-
-function joinSandboxPath(workspaceDir, relPath) {
-  const base = String(workspaceDir || '').replace(/\/+$/, '');
-  const rel = String(relPath || '').replace(/^\/+/, '');
-  return base && rel ? `${base}/${rel}` : '';
-}
-
-function isLoopbackMarimoURL(raw) {
-  try {
-    const u = new URL(String(raw || ''));
-    return u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
-  } catch {
-    return false;
-  }
-}
-
-function runnerStateBadge(sb) {
-  if (sb?.marimo_reachable) {
-    const port = sb?.config?.marimo_port || 2718;
-    return { cls: 'pill-ok', label: `Live Marimo :${port}` };
-  }
-  switch (sb?.runner_state) {
-    case 'starting':
-      return { cls: 'pill-agent', label: 'Starting OpenShell…' };
-    case 'stopping':
-      return { cls: 'pill-warn', label: 'Stopping OpenShell…' };
-    case 'error':
-      return { cls: 'pill-danger', label: 'OpenShell error' };
-    default:
-      return { cls: 'pill-muted', label: 'Ready · Py 3.14 + uv' };
-  }
-}
+import {
+  DEFAULT_NOTEBOOK_REL,
+  createMarimoSandboxClient,
+  isLoopbackMarimoURL,
+  joinSandboxPath,
+  reparentPreservingState,
+  runnerStateBadge,
+} from '/assets/scout/marimo-api.js';
 
 export function createScoutMarimoWorkbench(deps) {
   const { apiFetch, el, showBanner, copyText, getHubStatus, onOpenFile, onSandboxUpdated } = deps;
@@ -79,7 +42,6 @@ export function createScoutMarimoWorkbench(deps) {
     cmShadowMount: null,
   };
 
-  // Persistent DOM elements kept alive across SSE / Scout panel re-renders.
   let rootEl = null;
   let headerEl = null;
   let tablistEl = null;
@@ -88,7 +50,6 @@ export function createScoutMarimoWorkbench(deps) {
   let panelLiveEl = null;
   let panelOpsEl = null;
 
-  // Code tab persistent nodes
   let fileSelectEl = null;
   let fileChipsEl = null;
   let saveBtnEl = null;
@@ -97,16 +58,14 @@ export function createScoutMarimoWorkbench(deps) {
   let codeStatusEl = null;
   let cmHostEl = null;
 
-  // Live Marimo iframe persistent nodes
   let liveToolbarEl = null;
   let liveStageEl = null;
   let liveEmptyEl = null;
   let iframeEl = null;
 
-  // Ops / OpenShell tab container
   let opsBodyEl = null;
+  let latestRefreshTemplate = null;
 
-  // Fullscreen dialog refs (index.html)
   const modalDialog = document.getElementById('scout-marimo-dialog');
   const modalTitle = document.getElementById('scout-marimo-dialog-title');
   const modalMeta = document.getElementById('scout-marimo-dialog-meta');
@@ -120,39 +79,24 @@ export function createScoutMarimoWorkbench(deps) {
     });
   }
 
-  function clearPoll() {
-    if (state.pollTimer !== null) {
-      window.clearTimeout(state.pollTimer);
-      state.pollTimer = null;
-    }
-  }
-
-  function scheduleStartupPoll() {
-    clearPoll();
-    const panel = document.getElementById('view-scout');
-    if (!panel || panel.hidden) return;
-    if (!state.expId || state.sandbox?.runner_state !== 'starting') return;
-    const pollExpId = state.expId;
-    state.pollTimer = window.setTimeout(async () => {
-      state.pollTimer = null;
-      if (state.expId !== pollExpId) return;
-      try {
-        const fresh = await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(pollExpId)}/sandbox`);
-        if (state.expId !== pollExpId) return;
-        state.sandbox = fresh;
-        if (typeof onSandboxUpdated === 'function') {
-          onSandboxUpdated(fresh);
-        }
-        syncAll();
-        if (fresh?.marimo_reachable && state.activeTab !== 'live') {
-          showBanner(`OpenShell Marimo is live on port ${fresh?.config?.marimo_port || 2718}.`);
-        }
-      } catch {
-        // Keep polling on transient error while starting.
-        scheduleStartupPoll();
+  const sandboxClient = createMarimoSandboxClient({
+    state,
+    apiFetch,
+    showBanner,
+    onSandboxUpdated,
+    onSelectTab: (key) => selectTab(key),
+    onCloseModal: () => {
+      if (modalDialog?.open) modalDialog.close();
+    },
+    onSynced: ({ headerAndLiveOnly = false } = {}) => {
+      if (headerAndLiveOnly) {
+        syncHeader(latestRefreshTemplate);
+        syncLivePane();
+        return;
       }
-    }, STARTUP_POLL_MS);
-  }
+      syncAll();
+    },
+  });
 
   function destroyInlineCM() {
     if (state.cmView) {
@@ -242,8 +186,6 @@ export function createScoutMarimoWorkbench(deps) {
       [tabButtons.code, tabButtons.live, tabButtons.ops],
     );
 
-    // Keyboard navigation fallback for browsers without native `focusgroup` (Safari/Firefox).
-    // Uses selection-by-activation so arrowing onto the Live Marimo tab does not auto-load the iframe.
     tablistEl.addEventListener('keydown', (e) => {
       const order = [tabButtons.code, tabButtons.live, tabButtons.ops];
       const idx = order.indexOf(document.activeElement);
@@ -259,7 +201,6 @@ export function createScoutMarimoWorkbench(deps) {
       }
     });
 
-    // --- CODE TAB ---
     fileSelectEl = el('select', {
       id: 'scout-marimo-file-select',
       class: 'select-compact scout-marimo-file-select',
@@ -316,53 +257,19 @@ export function createScoutMarimoWorkbench(deps) {
       cmHostEl,
     ]);
 
-    panelCodeEl = el(
-      'div',
-      {
-        id: 'scout-marimo-panel-code',
-        role: 'tabpanel',
-        'aria-labelledby': 'scout-marimo-tab-code',
-      },
-      [codeInner],
-    );
+    panelCodeEl = el('div', { id: 'scout-marimo-panel-code', role: 'tabpanel', 'aria-labelledby': 'scout-marimo-tab-code' }, [codeInner]);
 
-    // --- LIVE MARIMO IFRAME TAB ---
     liveToolbarEl = el('div', { class: 'scout-marimo-toolbar' });
     liveStageEl = el('div', { class: 'scout-marimo-iframe-stage' });
     liveEmptyEl = el('div', { class: 'scout-marimo-live-empty' });
 
     const liveInner = el('div', { class: 'scout-marimo-pane-inner' }, [liveToolbarEl, liveStageEl, liveEmptyEl]);
-    panelLiveEl = el(
-      'div',
-      {
-        id: 'scout-marimo-panel-live',
-        role: 'tabpanel',
-        'aria-labelledby': 'scout-marimo-tab-live',
-        hidden: true,
-      },
-      [liveInner],
-    );
+    panelLiveEl = el('div', { id: 'scout-marimo-panel-live', role: 'tabpanel', 'aria-labelledby': 'scout-marimo-tab-live', hidden: true }, [liveInner]);
 
-    // --- OPENSHELL & POLICY TAB ---
     opsBodyEl = el('div', { class: 'scout-marimo-pane-inner scout-marimo-ops-body' });
-    panelOpsEl = el(
-      'div',
-      {
-        id: 'scout-marimo-panel-ops',
-        role: 'tabpanel',
-        'aria-labelledby': 'scout-marimo-tab-ops',
-        hidden: true,
-      },
-      [opsBodyEl],
-    );
+    panelOpsEl = el('div', { id: 'scout-marimo-panel-ops', role: 'tabpanel', 'aria-labelledby': 'scout-marimo-tab-ops', hidden: true }, [opsBodyEl]);
 
-    rootEl = el('div', { class: 'scout-marimo-workbench' }, [
-      headerEl,
-      tablistEl,
-      panelCodeEl,
-      panelLiveEl,
-      panelOpsEl,
-    ]);
+    rootEl = el('div', { class: 'scout-marimo-workbench' }, [headerEl, tablistEl, panelCodeEl, panelLiveEl, panelOpsEl]);
   }
 
   function selectTab(key) {
@@ -517,11 +424,7 @@ export function createScoutMarimoWorkbench(deps) {
     syncSaveButton();
 
     try {
-      const res = await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(state.expId)}/sandbox/file`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: state.selectedFile, content: text }),
-      });
+      const res = await sandboxClient.saveSandboxFile(state.expId, state.selectedFile, text);
       state.content = text;
       state.dirty = false;
       if (res.synced_to_runner) {
@@ -555,11 +458,7 @@ export function createScoutMarimoWorkbench(deps) {
       label: `${relPath} (Marimo sandbox)`,
       editable: true,
       onSave: async (newContent) => {
-        const res = await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(expId)}/sandbox/file`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: relPath, content: newContent }),
-        });
+        const res = await sandboxClient.saveSandboxFile(expId, relPath, newContent);
         if (state.expId === expId && state.selectedFile === relPath) {
           state.content = newContent;
           state.dirty = false;
@@ -574,73 +473,6 @@ export function createScoutMarimoWorkbench(deps) {
         return 'Saved to sandbox lab';
       },
     });
-  }
-
-  async function handleStartOpenShell() {
-    if (!state.expId || state.actionPending) return;
-    state.actionPending = true;
-    syncHeader();
-    syncLivePane();
-    try {
-      const fresh = await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(state.expId)}/sandbox/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-      });
-      state.sandbox = fresh;
-      if (typeof onSandboxUpdated === 'function') onSandboxUpdated(fresh);
-      selectTab('live');
-      syncAll();
-      showBanner('Building Docker image and starting isolated NVIDIA OpenShell Marimo sandbox…');
-    } catch (err) {
-      showBanner(`OpenShell start failed: ${err.message}`, 'error');
-    } finally {
-      state.actionPending = false;
-      syncHeader();
-      syncLivePane();
-    }
-  }
-
-  async function handleStopOpenShell() {
-    if (!state.expId || state.actionPending) return;
-    state.actionPending = true;
-    syncHeader();
-    syncLivePane();
-    try {
-      const fresh = await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(state.expId)}/sandbox/stop`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-      });
-      state.sandbox = fresh;
-      if (typeof onSandboxUpdated === 'function') onSandboxUpdated(fresh);
-      if (modalDialog?.open) modalDialog.close();
-      syncAll();
-      showBanner('Stopped OpenShell Marimo sandbox.');
-    } catch (err) {
-      showBanner(`OpenShell stop failed: ${err.message}`, 'error');
-    } finally {
-      state.actionPending = false;
-      syncHeader();
-      syncLivePane();
-    }
-  }
-
-  async function handleProbeSandbox() {
-    if (!state.expId) return;
-    try {
-      const fresh = await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(state.expId)}/sandbox`);
-      state.sandbox = fresh;
-      if (typeof onSandboxUpdated === 'function') onSandboxUpdated(fresh);
-      syncAll();
-      if (fresh?.marimo_reachable) {
-        showBanner(`Connected to live Marimo on port ${fresh?.config?.marimo_port || 2718}.`);
-      } else {
-        showBanner(`Marimo is not listening on port ${fresh?.config?.marimo_port || 2718} yet.`);
-      }
-    } catch (err) {
-      showBanner(`Probe failed: ${err.message}`, 'error');
-    }
   }
 
   function syncHeader(onRefreshTemplate) {
@@ -676,7 +508,7 @@ export function createScoutMarimoWorkbench(deps) {
             type: 'button',
             class: 'btn btn-danger btn-xs',
             disabled: state.actionPending || !hub?.agent_launch_enabled,
-            onClick: () => void handleStopOpenShell(),
+            onClick: () => void sandboxClient.stopOpenShell(),
           },
           state.actionPending ? 'Stopping…' : 'Stop OpenShell',
         ),
@@ -692,7 +524,7 @@ export function createScoutMarimoWorkbench(deps) {
             title: canStart
               ? 'Build image and launch Marimo inside an isolated NVIDIA OpenShell container (ADR 0015)'
               : 'Requires --enable-agent-launch plus docker & openshell in PATH',
-            onClick: () => void handleStartOpenShell(),
+            onClick: () => void sandboxClient.startOpenShell(),
           },
           state.actionPending ? 'Starting…' : 'Start OpenShell Marimo',
         ),
@@ -701,31 +533,12 @@ export function createScoutMarimoWorkbench(deps) {
 
     if (isLoopbackMarimoURL(cfg.marimo_url)) {
       actions.push(
-        el(
-          'a',
-          {
-            class: 'btn btn-quiet btn-xs',
-            href: cfg.marimo_url,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-          },
-          `Open :${cfg.marimo_port || 2718} ↗`,
-        ),
+        el('a', { class: 'btn btn-quiet btn-xs', href: cfg.marimo_url, target: '_blank', rel: 'noopener noreferrer' }, `Open :${cfg.marimo_port || 2718} ↗`),
       );
     }
 
     if (typeof onRefreshTemplate === 'function') {
-      actions.push(
-        el(
-          'button',
-          {
-            type: 'button',
-            class: 'btn btn-quiet btn-xs',
-            onClick: () => void onRefreshTemplate(),
-          },
-          'Refresh template',
-        ),
-      );
+      actions.push(el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void onRefreshTemplate() }, 'Refresh template'));
     }
 
     headerEl.replaceChildren(
@@ -743,9 +556,7 @@ export function createScoutMarimoWorkbench(deps) {
   function syncFileControls() {
     const files = state.sandbox?.files || [];
     if (fileSelectEl) {
-      fileSelectEl.replaceChildren(
-        ...files.map((f) => el('option', { value: f, selected: f === state.selectedFile }, f)),
-      );
+      fileSelectEl.replaceChildren(...files.map((f) => el('option', { value: f, selected: f === state.selectedFile }, f)));
       if (files.includes(state.selectedFile)) {
         fileSelectEl.value = state.selectedFile;
       }
@@ -822,32 +633,13 @@ export function createScoutMarimoWorkbench(deps) {
               type: 'button',
               class: 'btn btn-quiet btn-xs',
               onClick: () => {
-                if (iframeEl) {
-                  iframeEl.src = url;
-                }
+                if (iframeEl) iframeEl.src = url;
               },
             },
             'Reload iframe',
           ),
-          el(
-            'button',
-            {
-              type: 'button',
-              class: 'btn btn-primary btn-xs',
-              onClick: () => expandIframeModal(),
-            },
-            state.expanded ? 'Expanded' : 'Expand fullscreen',
-          ),
-          el(
-            'a',
-            {
-              class: 'btn btn-quiet btn-xs',
-              href: url,
-              target: '_blank',
-              rel: 'noopener noreferrer',
-            },
-            'New tab ↗',
-          ),
+          el('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => expandIframeModal() }, state.expanded ? 'Expanded' : 'Expand fullscreen'),
+          el('a', { class: 'btn btn-quiet btn-xs', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'New tab ↗'),
         ]),
       );
 
@@ -859,7 +651,6 @@ export function createScoutMarimoWorkbench(deps) {
       return;
     }
 
-    // Not reachable: detach iframe cleanly so we don't show a broken browser error frame.
     if (iframeEl && iframeEl.parentNode) {
       iframeEl.remove();
     }
@@ -868,11 +659,12 @@ export function createScoutMarimoWorkbench(deps) {
     liveStageEl.hidden = true;
     liveEmptyEl.hidden = false;
 
-    const statusCopy = sb.runner_state === 'starting'
-      ? 'Building Docker image and launching Marimo inside NVIDIA OpenShell… This panel polls automatically every 2 seconds.'
-      : sb.runner_state === 'error'
-        ? `OpenShell launch failed: ${sb.runner_error || 'check Docker / OpenShell gateway logs'}`
-        : `No live Marimo server detected on ${url || '127.0.0.1:2718'}. Per ADR 0015, Marimo runs strictly inside an isolated NVIDIA OpenShell container (never directly on the host).`;
+    const statusCopy =
+      sb.runner_state === 'starting'
+        ? 'Building Docker image and launching Marimo inside NVIDIA OpenShell… This panel polls automatically every 2 seconds.'
+        : sb.runner_state === 'error'
+          ? `OpenShell launch failed: ${sb.runner_error || 'check Docker / OpenShell gateway logs'}`
+          : `No live Marimo server detected on ${url || '127.0.0.1:2718'}. Per ADR 0015, Marimo runs strictly inside an isolated NVIDIA OpenShell container (never directly on the host).`;
 
     liveEmptyEl.replaceChildren(
       el('p', { class: sb.runner_state === 'error' ? 'scout-marimo-err-text' : 'mono-meta' }, statusCopy),
@@ -883,31 +675,13 @@ export function createScoutMarimoWorkbench(deps) {
             type: 'button',
             class: 'btn btn-primary btn-xs',
             disabled: state.actionPending || sb.runner_state === 'starting' || !canStart,
-            title: canStart
-              ? 'Launch Marimo inside isolated NVIDIA OpenShell container'
-              : 'Requires --enable-agent-launch plus docker & openshell in PATH',
-            onClick: () => void handleStartOpenShell(),
+            title: canStart ? 'Launch Marimo inside isolated NVIDIA OpenShell container' : 'Requires --enable-agent-launch plus docker & openshell in PATH',
+            onClick: () => void sandboxClient.startOpenShell(),
           },
           sb.runner_state === 'starting' ? 'Starting OpenShell…' : 'Start OpenShell Marimo',
         ),
-        el(
-          'button',
-          {
-            type: 'button',
-            class: 'btn btn-quiet btn-xs',
-            onClick: () => void handleProbeSandbox(),
-          },
-          'Check port again',
-        ),
-        el(
-          'button',
-          {
-            type: 'button',
-            class: 'btn btn-quiet btn-xs',
-            onClick: () => selectTab('code'),
-          },
-          'Edit in CodeMirror',
-        ),
+        el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void sandboxClient.probeSandbox() }, 'Check port again'),
+        el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => selectTab('code') }, 'Edit in CodeMirror'),
       ]),
       sb.commands?.create_cmd
         ? el('div', { class: 'scout-sandbox-cmd-row' }, [
@@ -941,15 +715,7 @@ export function createScoutMarimoWorkbench(deps) {
             el('span', { class: 'scout-step-sublabel' }, label),
             el('div', { class: 'scout-sandbox-cmd-bar' }, [
               el('code', { class: 'scout-sandbox-cmd-code' }, value),
-              el(
-                'button',
-                {
-                  type: 'button',
-                  class: 'btn btn-quiet btn-xs',
-                  onClick: () => void copyText(value, toastMsg),
-                },
-                'Copy',
-              ),
+              el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void copyText(value, toastMsg) }, 'Copy'),
             ]),
           ])
         : '';
@@ -971,9 +737,7 @@ export function createScoutMarimoWorkbench(deps) {
 
     opsBodyEl.replaceChildren(
       el('p', { class: 'mono-meta' }, `Workspace: ${cfg.workspace_dir || ''}${cfg.image_tag ? ` · Image: ${cfg.image_tag}` : ''}`),
-      clickableFiles.length > 0
-        ? el('div', { class: 'scout-sandbox-files' }, clickableFiles)
-        : '',
+      clickableFiles.length > 0 ? el('div', { class: 'scout-sandbox-files' }, clickableFiles) : '',
       cmdRow('Run Marimo in NVIDIA OpenShell container (isolated)', cmds.create_cmd, 'Copied openshell sandbox create command.'),
       cmdRow('1. Build local Docker image', cmds.build_image_cmd, 'Copied docker build command.'),
       cmdRow('Forward Marimo port', cmds.forward_cmd, 'Copied openshell forward command.'),
@@ -984,17 +748,11 @@ export function createScoutMarimoWorkbench(deps) {
       sb.policy_preview
         ? el('div', { class: 'scout-sandbox-policy' }, [
             el('span', { class: 'scout-step-sublabel' }, 'openshell-policy.yaml (Landlock + default-deny egress)'),
-            el(
-              'pre',
-              { class: 'md-pre', role: 'region', 'aria-label': 'OpenShell Policy YAML', tabindex: '0' },
-              el('code', { class: 'language-yaml' }, sb.policy_preview),
-            ),
+            el('pre', { class: 'md-pre', role: 'region', 'aria-label': 'OpenShell Policy YAML', tabindex: '0' }, el('code', { class: 'language-yaml' }, sb.policy_preview)),
           ])
         : '',
     );
   }
-
-  let latestRefreshTemplate = null;
 
   function syncAll() {
     syncHeader(latestRefreshTemplate);
@@ -1002,7 +760,7 @@ export function createScoutMarimoWorkbench(deps) {
     syncSaveButton();
     syncLivePane();
     syncOpsPane();
-    scheduleStartupPoll();
+    sandboxClient.scheduleStartupPoll();
   }
 
   return {
@@ -1017,7 +775,7 @@ export function createScoutMarimoWorkbench(deps) {
       state.sandbox = sandbox;
 
       if (expChanged) {
-        clearPoll();
+        sandboxClient.clearPoll();
         if (modalDialog?.open) modalDialog.close();
         state.selectedFile = DEFAULT_NOTEBOOK_REL;
         state.loadedFileKey = '';
@@ -1040,12 +798,12 @@ export function createScoutMarimoWorkbench(deps) {
     },
 
     unmount() {
-      clearPoll();
+      sandboxClient.clearPoll();
       if (modalDialog?.open) modalDialog.close();
     },
 
     pausePolling() {
-      clearPoll();
+      sandboxClient.clearPoll();
     },
   };
 }

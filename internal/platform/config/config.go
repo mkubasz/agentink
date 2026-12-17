@@ -34,6 +34,7 @@ const (
 	EnvLogLevel          = "AGENTINK_LOG_LEVEL"
 	EnvLogFormat         = "AGENTINK_LOG_FORMAT"
 	EnvInkBin            = "AGENTINK_BIN"
+	EnvWebDir            = "AGENTINK_WEB_DIR"
 )
 
 // Feature toggles and defaults.
@@ -63,6 +64,9 @@ type Config struct {
 	HTTPListen string
 	// HTTPAllowAny lets the HTTP listener bind outside loopback (development only).
 	HTTPAllowAny bool
+	// WebDir optionally serves browser panel assets directly from disk instead of
+	// the embedded FS (development live-reload without rebuilding inkd).
+	WebDir string
 	// ObsidianBackup controls best-effort Obsidian CLI backup ("on" or "off";
 	// empty inside app.New means off so zero-value test configs stay isolated).
 	ObsidianBackup string
@@ -151,6 +155,7 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		Device:            getenv(EnvDevice),
 		RenderOff:         strings.EqualFold(strings.TrimSpace(getenv(EnvRender)), RenderOff),
 		HTTPListen:        first(getenv(EnvHTTP), DefaultHTTPListen),
+		WebDir:            strings.TrimSpace(getenv(EnvWebDir)),
 		ObsidianBackup:    first(getenv(EnvObsidianBackup), "on"),
 		ObsidianVault:     first(getenv(EnvObsidianVault), "Manager"),
 		ObsidianBin:       getenv(EnvObsidianBin),

@@ -1,0 +1,253 @@
+/**
+ * Resilient, zero-dependency real-time SSE client with:
+ * - SharedWorker multiplexing across tabs (with automatic direct EventSource fallback)
+ * - Automatic resync on reconnect, tab visibility return, and network online
+ * - Emergency fallback polling ONLY while disconnected (zero overhead when live)
+ * @module core/realtime
+ */
+
+export const DEFAULT_HUB_EVENTS = [
+  'QuestionAsked',
+  'QuestionWithdrawn',
+  'AnswerConfirmed',
+  'AnswerBatchConfirmed',
+  'AnswerDelivered',
+  'InkReceived',
+  'PagePublished',
+  'SpecChanged',
+  'SpecsRescanned',
+  'ProjectRegistered',
+  'MissionQueued',
+  'MissionLaunching',
+  'MissionRunning',
+  'MissionFinished',
+  'MissionFailed',
+  'MissionStopped',
+  'MissionStateChanged',
+  'ScoutExpeditionCreated',
+  'ScoutExpeditionLaunched',
+  'ScoutExpeditionStopped',
+  'ScoutWaypointUpdated',
+  'VillageLayoutUpdated',
+];
+
+/**
+ * Create a self-healing real-time hub event client.
+ *
+ * @param {{
+ *   url?: string,
+ *   workerUrl?: string,
+ *   eventTypes?: string[],
+ *   fallbackIntervalMs?: number,
+ *   visibilityResyncCooldownMs?: number,
+ *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting') => void,
+ *   onResync?: (reason: 'reconnect' | 'visibility' | 'online' | 'fallback') => void,
+ *   signal?: AbortSignal,
+ *   SharedWorkerImpl?: typeof SharedWorker | null,
+ *   EventSourceImpl?: typeof EventSource | null,
+ * }} [options]
+ */
+export function createRealtimeClient(options = {}) {
+  const {
+    url = '/v1/events',
+    workerUrl = '/assets/core/sse-worker.js',
+    eventTypes = DEFAULT_HUB_EVENTS,
+    fallbackIntervalMs = 10000,
+    visibilityResyncCooldownMs = 2000,
+    onStatus = () => {},
+    onResync = () => {},
+    signal,
+    SharedWorkerImpl = typeof SharedWorker !== 'undefined' ? SharedWorker : null,
+    EventSourceImpl = typeof EventSource !== 'undefined' ? EventSource : null,
+  } = options;
+
+  const target = new EventTarget();
+  const internalAC = new AbortController();
+  const combinedSignal = signal && typeof AbortSignal.any === 'function'
+    ? AbortSignal.any([signal, internalAC.signal])
+    : (signal || internalAC.signal);
+
+  /** @type {'connecting' | 'live' | 'reconnecting'} */
+  let status = 'connecting';
+  let hasConnectedOnce = false;
+  let lastVisibilityResync = 0;
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let fallbackTimer = null;
+  /** @type {EventSource | null} */
+  let directSource = null;
+  /** @type {MessagePort | null} */
+  let workerPort = null;
+
+  function stopFallbackPolling() {
+    if (fallbackTimer !== null) {
+      clearInterval(fallbackTimer);
+      fallbackTimer = null;
+    }
+  }
+
+  function startFallbackPolling() {
+    if (fallbackTimer !== null || fallbackIntervalMs <= 0 || combinedSignal.aborted) {
+      return;
+    }
+    fallbackTimer = setInterval(() => {
+      if (combinedSignal.aborted) {
+        stopFallbackPolling();
+        return;
+      }
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      onResync('fallback');
+    }, fallbackIntervalMs);
+  }
+
+  /** @param {'connecting' | 'live' | 'reconnecting'} next */
+  function handleStatus(next) {
+    const prev = status;
+    status = next;
+    onStatus(next);
+
+    if (next === 'live') {
+      stopFallbackPolling();
+      if (hasConnectedOnce && prev === 'reconnecting') {
+        onResync('reconnect');
+      }
+      hasConnectedOnce = true;
+    } else if (next === 'reconnecting') {
+      startFallbackPolling();
+    }
+  }
+
+  /**
+   * @param {string} type
+   * @param {string} data
+   */
+  function emitHubEvent(type, data) {
+    const ev = new MessageEvent(type, { data });
+    target.dispatchEvent(ev);
+  }
+
+  function connectDirect() {
+    if (!EventSourceImpl || combinedSignal.aborted) {
+      return;
+    }
+    directSource = new EventSourceImpl(url);
+    directSource.onopen = () => handleStatus('live');
+    directSource.onerror = () => handleStatus('reconnecting');
+    for (const type of eventTypes) {
+      directSource.addEventListener(type, (e) => {
+        emitHubEvent(type, /** @type {MessageEvent} */ (e).data ?? '');
+      });
+    }
+  }
+
+  function connectWorker() {
+    if (!SharedWorkerImpl || !workerUrl) {
+      return false;
+    }
+    try {
+      const worker = new SharedWorkerImpl(workerUrl, { type: 'module', name: 'agentink-sse' });
+      const port = worker.port;
+      workerPort = port;
+      port.onmessage = (event) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.kind === 'status') {
+          handleStatus(msg.status);
+        } else if (msg.kind === 'event' && typeof msg.type === 'string') {
+          emitHubEvent(msg.type, typeof msg.data === 'string' ? msg.data : '');
+        }
+      };
+      worker.onerror = () => {
+        // Fall back transparently to direct EventSource if SharedWorker fails.
+        if (workerPort) {
+          try {
+            workerPort.close();
+          } catch {
+            // ignore
+          }
+          workerPort = null;
+        }
+        if (!directSource && !combinedSignal.aborted) {
+          connectDirect();
+        }
+      };
+      port.start();
+      port.postMessage({ kind: 'init', url });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  if (!connectWorker()) {
+    connectDirect();
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastVisibilityResync < visibilityResyncCooldownMs) return;
+      lastVisibilityResync = now;
+      onResync('visibility');
+    }, { signal: combinedSignal });
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', () => {
+      onResync('online');
+    }, { signal: combinedSignal });
+
+    window.addEventListener('pagehide', () => {
+      close();
+    }, { signal: combinedSignal });
+  }
+
+  function close() {
+    stopFallbackPolling();
+    if (workerPort) {
+      try {
+        workerPort.postMessage({ kind: 'disconnect' });
+        workerPort.close();
+      } catch {
+        // ignore
+      }
+      workerPort = null;
+    }
+    if (directSource) {
+      directSource.close();
+      directSource = null;
+    }
+    if (!internalAC.signal.aborted) {
+      internalAC.abort();
+    }
+  }
+
+  if (signal) {
+    signal.addEventListener('abort', close, { once: true });
+  }
+
+  return {
+    /**
+     * @param {string} type
+     * @param {EventListenerOrEventListenerObject} listener
+     * @param {boolean | AddEventListenerOptions} [opts]
+     */
+    addEventListener(type, listener, opts) {
+      target.addEventListener(type, listener, opts);
+    },
+    /**
+     * @param {string} type
+     * @param {EventListenerOrEventListenerObject} listener
+     * @param {boolean | EventListenerOptions} [opts]
+     */
+    removeEventListener(type, listener, opts) {
+      target.removeEventListener(type, listener, opts);
+    },
+    getStatus() {
+      return status;
+    },
+    close,
+  };
+}

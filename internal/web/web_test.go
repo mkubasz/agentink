@@ -434,34 +434,65 @@ func TestWebHandler_StylesCSPSafeAndTokens(t *testing.T) {
 	}
 }
 
+func appModules() []string {
+	return []string{
+		"/assets/app.js",
+		"/assets/app/workflow-metrics.js",
+		"/assets/app/inbox.js",
+		"/assets/app/world-map.js",
+		"/assets/app/village.js",
+		"/assets/app/mission-dialog.js",
+		"/assets/app/kanban-plans.js",
+		"/assets/app/question-dialog.js",
+		"/assets/app/spec-dialog.js",
+	}
+}
+
+func loadAppBundleJS(t *testing.T, h http.Handler) string {
+	t.Helper()
+
+	var b strings.Builder
+
+	for _, p := range appModules() {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
+			t.Fatalf("GET %s = %d CT=%q, want 200 javascript", p, rec.Code, rec.Header().Get("Content-Type"))
+		}
+
+		if csp := rec.Header().Get("Content-Security-Policy"); csp != wantAssetCSP {
+			t.Errorf("GET %s CSP = %q, want %q", p, csp, wantAssetCSP)
+		}
+
+		b.WriteString(rec.Body.String())
+		b.WriteByte('\n')
+	}
+
+	return b.String()
+}
+
 func TestWebHandler_AppJSSafetyInvariants(t *testing.T) {
 	t.Parallel()
 
 	h := web.New(fstest.MapFS{})
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/app.js", nil))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /assets/app.js = %d, want 200", rec.Code)
-	}
-
-	js := rec.Body.String()
+	js := loadAppBundleJS(t, h)
 
 	forbidden := append(forbiddenDOMSinks(), ".cssText")
 	for _, bad := range forbidden {
 		if strings.Contains(js, bad) {
-			t.Errorf("app.js contains forbidden DOM/CSP sink %q", bad)
+			t.Errorf("app modules contain forbidden DOM/CSP sink %q", bad)
 		}
 	}
 
 	setAttrStyleRE := regexp.MustCompile(`setAttribute\(\s*['"]style['"]`)
 	if setAttrStyleRE.MatchString(js) {
-		t.Errorf("app.js must not call setAttribute('style', ...) under strict CSP")
+		t.Errorf("app modules must not call setAttribute('style', ...) under strict CSP")
 	}
 
 	stringStylePropRE := regexp.MustCompile(`\bstyle\s*:\s*['"` + "`" + `]`)
 	if stringStylePropRE.MatchString(js) {
-		t.Errorf("app.js must not pass string style attributes; use CSSOM style objects only")
+		t.Errorf("app modules must not pass string style attributes; use CSSOM style objects only")
 	}
 
 	required := []string{
@@ -479,16 +510,16 @@ func TestWebHandler_AppJSSafetyInvariants(t *testing.T) {
 	}
 	for _, want := range required {
 		if !strings.Contains(js, want) {
-			t.Errorf("app.js missing required INK-6 architecture piece %q", want)
+			t.Errorf("app modules missing required INK-6 architecture piece %q", want)
 		}
 	}
 
-	// Every static /assets/{img,sprites}/... path referenced in app.js must resolve 200.
+	// Every static /assets/{img,sprites}/... path referenced in app modules must resolve 200.
 	assetRefRE := regexp.MustCompile(`/assets/(?:img|sprites)/[a-z0-9._-]+\.(?:png|jpg|jpeg)`)
 
 	refs := assetRefRE.FindAllString(js, -1)
 	if len(refs) == 0 {
-		t.Errorf("app.js should reference embedded /assets/img or /assets/sprites paths")
+		t.Errorf("app modules should reference embedded /assets/img or /assets/sprites paths")
 	}
 
 	for _, assetPath := range refs {
@@ -496,7 +527,7 @@ func TestWebHandler_AppJSSafetyInvariants(t *testing.T) {
 		h.ServeHTTP(r, httptest.NewRequestWithContext(context.Background(), http.MethodGet, assetPath, nil))
 
 		if r.Code != http.StatusOK {
-			t.Errorf("app.js references %s which returned %d, want 200", assetPath, r.Code)
+			t.Errorf("app modules reference %s which returned %d, want 200", assetPath, r.Code)
 		}
 	}
 }
@@ -538,7 +569,7 @@ func TestWebHandler_INK4UIInvariants(t *testing.T) {
 		}
 	}
 
-	js := getBody("/assets/app.js")
+	js := loadAppBundleJS(t, h)
 	for _, want := range []string{
 		"workflowsByProject",
 		"scheduleRefresh",
@@ -550,7 +581,7 @@ func TestWebHandler_INK4UIInvariants(t *testing.T) {
 		"renderRoundSummaryPanel",
 	} {
 		if !strings.Contains(js, want) {
-			t.Errorf("app.js missing INK-4 symbol %q", want)
+			t.Errorf("app modules missing INK-4 symbol %q", want)
 		}
 	}
 }
@@ -620,7 +651,14 @@ func TestWebHandler_ScoutAndPixiJSInvariants(t *testing.T) {
 		}
 	}
 
-	for _, asset := range []string{"/assets/scout.js", "/assets/scout-map.js", "/assets/vendor/pixi.min.js"} {
+	for _, asset := range []string{
+		"/assets/scout.js",
+		"/assets/scout/plan-report.js",
+		"/assets/scout/dialogs.js",
+		"/assets/scout/sidebar-panels.js",
+		"/assets/scout-map.js",
+		"/assets/vendor/pixi.min.js",
+	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, asset, nil))
 
@@ -629,7 +667,13 @@ func TestWebHandler_ScoutAndPixiJSInvariants(t *testing.T) {
 		}
 	}
 
-	for _, mod := range []string{"/assets/scout.js", "/assets/scout-map.js"} {
+	for _, mod := range []string{
+		"/assets/scout.js",
+		"/assets/scout/plan-report.js",
+		"/assets/scout/dialogs.js",
+		"/assets/scout/sidebar-panels.js",
+		"/assets/scout-map.js",
+	} {
 		js := getBody(mod)
 		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
 			if strings.Contains(js, bad) {
@@ -657,7 +701,7 @@ func TestWebHandler_ScoutDisclosuresAndMarkdownTables(t *testing.T) {
 		return rec.Body.String()
 	}
 
-	scoutJS := getBody("/assets/scout.js")
+	scoutJS := getBody("/assets/scout.js") + "\n" + getBody("/assets/scout/plan-report.js")
 	for _, want := range []string{
 		"SCOUT_PLAN_COLLAPSED_KEY",
 		"SCOUT_REPORT_COLLAPSED_KEY",
@@ -687,17 +731,22 @@ func panelJS(t *testing.T) string {
 	return rec.Body.String()
 }
 
-// jsFunc returns the source of one top-level function of app.js.
+// jsFunc returns the source of one function from a JS module (top-level or 2-space indented).
 func jsFunc(t *testing.T, js, name string) string {
 	t.Helper()
 
 	start := strings.Index(js, "function "+name+"(")
 	if start < 0 {
-		t.Fatalf("app.js has no function %s", name)
+		t.Fatalf("JS bundle has no function %s", name)
+	}
+
+	closeToken := "\n}\n"
+	if start >= 2 && js[start-2:start] == "  " {
+		closeToken = "\n  }\n"
 	}
 
 	body := js[start:]
-	if end := strings.Index(body, "\n}\n"); end > 0 {
+	if end := strings.Index(body, closeToken); end > 0 {
 		body = body[:end]
 	}
 
@@ -709,7 +758,7 @@ func jsFunc(t *testing.T, js, name string) string {
 func TestWaitingInboxRow(t *testing.T) {
 	t.Parallel()
 
-	js := panelJS(t)
+	js := loadAppBundleJS(t, web.New(fstest.MapFS{}))
 
 	row := jsFunc(t, js, "renderWaitingMissions")
 	if strings.Contains(strings.ToLower(row), "withdraw") || !strings.Contains(row, "focusMission") {
@@ -865,7 +914,7 @@ func TestWebHandler_MissionsViewAndGlobalDispatchInvariants(t *testing.T) {
 		}
 	}
 
-	appJS := getBody("/assets/app.js")
+	appJS := loadAppBundleJS(t, h)
 	for _, want := range []string{
 		"from '/assets/missions.js'",
 		"createMissionsController",
@@ -874,7 +923,7 @@ func TestWebHandler_MissionsViewAndGlobalDispatchInvariants(t *testing.T) {
 		"case 'missions':",
 	} {
 		if !strings.Contains(appJS, want) {
-			t.Errorf("app.js missing Missions integration %q", want)
+			t.Errorf("app modules missing Missions integration %q", want)
 		}
 	}
 }
@@ -934,10 +983,10 @@ func TestWebHandler_ChatComposersInMissionsInboxAndTimelineModal(t *testing.T) {
 		}
 	}
 
-	appJS := getBody("/assets/app.js")
+	appJS := loadAppBundleJS(t, h)
 	for _, want := range []string{"/input", "inbox-waiting-chat", "submitInboxMissionReply", "replaceInboxContent", "Open in Missions"} {
 		if !strings.Contains(appJS, want) {
-			t.Errorf("app.js missing Inbox chat symbol %q", want)
+			t.Errorf("app modules missing Inbox chat symbol %q", want)
 		}
 	}
 }
@@ -988,10 +1037,10 @@ func TestWebHandler_WorldMapAddCityDialogAndCLIGenerator(t *testing.T) {
 		}
 	}
 
-	appJS := getBody("/assets/app.js")
+	appJS := loadAppBundleJS(t, h)
 	for _, want := range []string{"world-map-add-city-pin", "buildAddCityCommand", "openAddCityDialog", "copyAddCityCommand", "slugifyCityName", "'ink', 'project', 'add'"} {
 		if !strings.Contains(appJS, want) {
-			t.Errorf("app.js missing Add City symbol %q", want)
+			t.Errorf("app modules missing Add City symbol %q", want)
 		}
 	}
 }
@@ -1115,18 +1164,25 @@ func TestWebHandler_ScoutMarimoWorkbenchCodeMirrorAndLoopbackIframe(t *testing.T
 		`id="scout-marimo-dialog-ext"`,
 	})
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/scout-marimo.js", nil))
+	var modJSBuilder strings.Builder
 
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
-		t.Fatalf("GET /assets/scout-marimo.js = %d CT=%q, want 200 javascript", rec.Code, rec.Header().Get("Content-Type"))
+	for _, p := range []string{"/assets/scout-marimo.js", "/assets/scout/marimo-api.js"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
+			t.Fatalf("GET %s = %d CT=%q, want 200 javascript", p, rec.Code, rec.Header().Get("Content-Type"))
+		}
+
+		if assetCSP := rec.Header().Get("Content-Security-Policy"); assetCSP != wantAssetCSP {
+			t.Errorf("%s CSP = %q, want %q", p, assetCSP, wantAssetCSP)
+		}
+
+		modJSBuilder.WriteString(rec.Body.String())
+		modJSBuilder.WriteByte('\n')
 	}
 
-	if assetCSP := rec.Header().Get("Content-Security-Policy"); assetCSP != wantAssetCSP {
-		t.Errorf("scout-marimo.js CSP = %q, want %q", assetCSP, wantAssetCSP)
-	}
-
-	modJS := rec.Body.String()
+	modJS := modJSBuilder.String()
 	for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
 		if strings.Contains(modJS, bad) {
 			t.Errorf("scout-marimo.js contains forbidden DOM/CSP sink %q", bad)
@@ -1196,6 +1252,9 @@ func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
 		"/assets/steward-agent.js",
 		"/assets/steward-tools.js",
 		"/assets/steward.js",
+		"/assets/steward/i18n.js",
+		"/assets/steward/chat-sheet.js",
+		"/assets/steward/profile-dialog.js",
 	}
 
 	setAttrStyleRE := regexp.MustCompile(`setAttribute\(\s*['"]style['"]`)
@@ -1240,7 +1299,18 @@ func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
 	stewardRec := httptest.NewRecorder()
 	h.ServeHTTP(stewardRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/steward.js", nil))
 	stewardJS := stewardRec.Body.String()
-	assertContainsEvery(t, "steward.js", stewardJS, []string{
+
+	stewardI18nRec := httptest.NewRecorder()
+	h.ServeHTTP(stewardI18nRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/steward/i18n.js", nil))
+
+	stewardProfileRec := httptest.NewRecorder()
+	h.ServeHTTP(stewardProfileRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/steward/profile-dialog.js", nil))
+
+	stewardChatRec := httptest.NewRecorder()
+	h.ServeHTTP(stewardChatRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/steward/chat-sheet.js", nil))
+
+	stewardCombined := stewardJS + "\n" + stewardI18nRec.Body.String() + "\n" + stewardProfileRec.Body.String() + "\n" + stewardChatRec.Body.String()
+	assertContainsEvery(t, "steward modules", stewardCombined, []string{
 		"appendRenderedMarkdown",
 		"STEWARD_I18N",
 		"prof-st-lang",
@@ -1248,8 +1318,8 @@ func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
 		"Estate Steward",
 	})
 
-	if strings.Contains(stewardJS, "appendChild(host.renderMarkdown(") {
-		t.Errorf("steward.js must not pass renderMarkdown() Node[] array directly to appendChild")
+	if strings.Contains(stewardCombined, "appendChild(host.renderMarkdown(") {
+		t.Errorf("steward modules must not pass renderMarkdown() Node[] array directly to appendChild")
 	}
 
 	assertContainsEvery(t, "styles.css", cssRec.Body.String(), []string{
@@ -1263,4 +1333,163 @@ func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
 		"transition-behavior: allow-discrete",
 		"@starting-style",
 	})
+}
+
+func TestWebHandler_INK10KnowledgeAndMissionResumeInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+	get := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := get("/")
+	for _, want := range []string{
+		`data-view="knowledge"`,
+		`id="view-knowledge"`,
+		`id="kb-tablist"`,
+		`id="kb-panel-graph"`,
+		`id="kb-panel-report"`,
+		`id="kb-graph-spec"`,
+		`id="kb-cluster-strip"`,
+		`id="kb-saved-reports"`,
+		`id="kb-rep-provider"`,
+		`id="kb-rep-llm" checked`,
+		`id="missions-resume-panel"`,
+		`id="mtl-search"`,
+		`id="mtl-match-count"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html missing INK-10 element %q", want)
+		}
+	}
+
+	kbJS := get("/assets/knowledge.js")
+	for _, want := range []string{
+		`'Content-Type': 'application/json'`,
+		`function setChildren(`,
+		`/v1/knowledge/reports`,
+		`spec_id:`,
+	} {
+		if !strings.Contains(kbJS, want) {
+			t.Errorf("knowledge.js missing expected guard %q", want)
+		}
+	}
+
+	for _, mod := range []string{"/assets/knowledge.js", "/assets/knowledge/graph-view.js", "/assets/knowledge/report-view.js", "/assets/mermaid-svg.js", "/assets/missions.js", "/assets/mission-timeline.js"} {
+		js := get(mod)
+		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+			if strings.Contains(js, bad) {
+				t.Errorf("%s contains forbidden DOM/CSP sink %q", mod, bad)
+			}
+		}
+	}
+}
+
+func TestWebHandler_AgyPermissionApprovalInInboxInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+	get := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	tl := get("/assets/mission-timeline.js")
+	for _, want := range []string{"1 · Yes, run", "2 · Always (session)", "3 · Always (persist)", "4 · No, cancel"} {
+		if !strings.Contains(tl, want) {
+			t.Errorf("mission-timeline.js missing agy permission button %q", want)
+		}
+	}
+
+	appJS := loadAppBundleJS(t, h)
+	for _, want := range []string{"inbox-perm-box", "inbox-perm-cmd", "inbox-perm-actions", "ms.activity_detail"} {
+		if !strings.Contains(appJS, want) {
+			t.Errorf("app modules missing Inbox permission approval element %q", want)
+		}
+	}
+}
+
+func TestWebHandler_ServesCoreModulesAndDiskOverride(t *testing.T) {
+	t.Parallel()
+
+	// Embedded handler serves nested /assets/core/*.js with strict CSP and zero forbidden DOM sinks.
+	embedded := web.New(fstest.MapFS{})
+	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/format.js", "/assets/core/realtime.js"} {
+		rec := httptest.NewRecorder()
+		embedded.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, asset, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", asset, rec.Code)
+		}
+
+		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+			t.Errorf("GET %s Content-Type = %q, want javascript", asset, ct)
+		}
+
+		if csp := rec.Header().Get("Content-Security-Policy"); csp != wantAssetCSP {
+			t.Errorf("GET %s CSP = %q, want %q", asset, csp, wantAssetCSP)
+		}
+
+		body := rec.Body.String()
+		for _, bad := range forbiddenDOMSinks() {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s uses forbidden DOM sink %s", asset, bad)
+			}
+		}
+	}
+
+	// SharedWorker script gets worker-scoped CSP allowing connect-src 'self' for EventSource('/v1/events').
+	workerRec := httptest.NewRecorder()
+	embedded.ServeHTTP(workerRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/core/sse-worker.js", nil))
+	if workerRec.Code != http.StatusOK {
+		t.Fatalf("GET /assets/core/sse-worker.js = %d, want 200", workerRec.Code)
+	}
+	if csp := workerRec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; connect-src 'self'; script-src 'self'" {
+		t.Errorf("GET /assets/core/sse-worker.js CSP = %q, want worker CSP", csp)
+	}
+
+	// Inbox SSE events use lightweight refreshInbox instead of full panel refreshAll.
+	js := panelJS(t)
+	if fn := jsFunc(t, js, "refreshInbox"); strings.Contains(fn, "refreshAll") || strings.Contains(fn, "scheduleRefresh") {
+		t.Error("refreshInbox must not trigger full-panel refreshAll/scheduleRefresh")
+	}
+
+	// NewWithAssets serves live-updated assets from an injected fs.FS (e.g. os.DirFS for dev mode).
+	customFS := fstest.MapFS{
+		"index.html":   {Data: []byte("<!doctype html><title>Live Dev</title>")},
+		"core/live.js": {Data: []byte("export const live = true;\n")},
+	}
+	diskHandler := web.NewWithAssets(customFS, fstest.MapFS{})
+
+	idxRec := httptest.NewRecorder()
+	diskHandler.ServeHTTP(idxRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+
+	if idxRec.Code != http.StatusOK || !strings.Contains(idxRec.Body.String(), "Live Dev") {
+		t.Fatalf("GET / from custom fs = %d %q, want 200 with Live Dev", idxRec.Code, idxRec.Body.String())
+	}
+
+	jsRec := httptest.NewRecorder()
+	diskHandler.ServeHTTP(jsRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/core/live.js", nil))
+
+	if jsRec.Code != http.StatusOK || !strings.Contains(jsRec.Body.String(), "live = true") {
+		t.Fatalf("GET /assets/core/live.js = %d %q, want 200", jsRec.Code, jsRec.Body.String())
+	}
 }

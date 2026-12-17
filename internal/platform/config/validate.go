@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 )
 
@@ -52,6 +53,15 @@ func (c Config) Validate() error {
 	for i, w := range c.Watch {
 		if strings.TrimSpace(w.Device) == "" || strings.TrimSpace(w.Path) == "" {
 			errs = append(errs, fmt.Errorf("config: watch[%d] requires non-empty device and path", i))
+		}
+	}
+
+	if wd := strings.TrimSpace(c.WebDir); wd != "" {
+		info, err := os.Stat(wd)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("config: web-dir %q: %w", wd, err))
+		} else if !info.IsDir() {
+			errs = append(errs, fmt.Errorf("config: web-dir %q is not a directory", wd))
 		}
 	}
 

@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -22,12 +24,14 @@ const (
 	EventMissionActivityDeleted = "MissionActivityDeleted"
 )
 
-// MissionStateChangedData is the payload of MissionStateChanged: no content,
-// only the state, the tool a permission waits on, and when it began.
+// MissionStateChangedData is the payload of MissionStateChanged: the state,
+// the tool a permission waits on, an optional redacted command/target detail
+// for Inbox approval, and when the state began.
 type MissionStateChangedData struct {
 	MissionID string    `json:"mission_id"`
 	State     string    `json:"state"`
 	Tool      string    `json:"tool,omitempty"`
+	Detail    string    `json:"detail,omitempty"`
 	Since     time.Time `json:"since"`
 }
 
@@ -38,9 +42,10 @@ type MissionActivityDeletedData struct {
 
 // ActivityState is a mission's activity state and the time it began.
 type ActivityState struct {
-	State string
-	Tool  string
-	Since time.Time
+	State  string
+	Tool   string
+	Detail string
+	Since  time.Time
 }
 
 // stateOf names the state a record kind moves to; kinds that say nothing
@@ -62,22 +67,96 @@ func IsOwnerQuestionTool(tool string) bool {
 	return tool == "ask_question" || tool == "AskUserQuestion"
 }
 
+// IsAgyPermissionToolStart reports whether an agy PreToolUse record is expected
+// to display an interactive permission prompt (ask_question or a sandbox-bypass
+// run_command call).
+func IsAgyPermissionToolStart(rec api.MissionActivity) bool {
+	if rec.Kind != api.ActivityToolStart {
+		return false
+	}
+
+	if IsOwnerQuestionTool(rec.Tool) {
+		return true
+	}
+
+	if rec.Agent != AgentAgy || !isCommandTool(rec.Tool) || rec.Input == nil {
+		return false
+	}
+
+	var args struct {
+		BypassSandbox bool `json:"BypassSandbox"`
+	}
+
+	return json.Unmarshal([]byte(rec.Input.Text), &args) == nil && args.BypassSandbox
+}
+
+func isCommandTool(tool string) bool {
+	switch strings.ToLower(strings.TrimSpace(tool)) {
+	case "run_command", "bash", "shell":
+		return true
+	default:
+		return false
+	}
+}
+
+const maxPermissionDetailLen = 260
+
+func extractPermissionDetail(rec api.MissionActivity) string {
+	if rec.Input != nil && strings.TrimSpace(rec.Input.Text) != "" {
+		var args struct {
+			CommandLine string `json:"CommandLine"`
+			Command     string `json:"command"`
+			FilePath    string `json:"file_path"`
+			Path        string `json:"Path"`
+			ToolSummary string `json:"toolSummary"`
+		}
+
+		if json.Unmarshal([]byte(rec.Input.Text), &args) == nil {
+			for _, candidate := range []string{args.CommandLine, args.Command, args.FilePath, args.Path, args.ToolSummary} {
+				if s := clipDetail(candidate); s != "" {
+					return s
+				}
+			}
+		}
+	}
+
+	if rec.Text != nil {
+		return clipDetail(rec.Text.Text)
+	}
+
+	return ""
+}
+
+func clipDetail(raw string) string {
+	s := strings.TrimSpace(strings.ReplaceAll(raw, "\n", " "))
+	if len(s) <= maxPermissionDetailLen {
+		return s
+	}
+
+	return strings.TrimSpace(s[:maxPermissionDetailLen-1]) + "…"
+}
+
 // DecideActivityState is the pure decide step: the state after rec, and
 // whether it changed. A record older than the current state's start changes
 // nothing (hooks run async and may land out of order).
 func DecideActivityState(cur ActivityState, rec api.MissionActivity) (ActivityState, bool) {
 	state, ok := stateOf[rec.Kind]
-	if rec.Kind == api.ActivityToolStart && IsOwnerQuestionTool(rec.Tool) {
+	if IsAgyPermissionToolStart(rec) {
 		state, ok = ActivityAwaitingPermission, true
 	}
 
-	if !ok || (!cur.Since.IsZero() && rec.At.Before(cur.Since)) || state == cur.State {
+	if !ok || (!cur.Since.IsZero() && rec.At.Before(cur.Since)) {
 		return cur, false
 	}
 
 	next := ActivityState{State: state, Since: rec.At}
 	if state == ActivityAwaitingPermission {
 		next.Tool = rec.Tool
+		next.Detail = extractPermissionDetail(rec)
+	}
+
+	if state == cur.State && next.Tool == cur.Tool && next.Detail == cur.Detail {
+		return cur, false
 	}
 
 	return next, true

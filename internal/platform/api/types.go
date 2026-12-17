@@ -57,6 +57,7 @@ type InboxRow struct {
 	Critical   bool       `json:"critical"`
 	Status     string     `json:"status"`
 	SpecID     string     `json:"spec_id,omitempty"`
+	MissionID  string     `json:"mission_id,omitempty"`
 	RoundID    string     `json:"round_id,omitempty"`
 	PlanID     string     `json:"plan_id,omitempty"`
 	Area       string     `json:"area,omitempty"`
@@ -77,6 +78,7 @@ type Question struct {
 	Critical    bool            `json:"critical"`
 	Status      string          `json:"status"`
 	SpecID      string          `json:"spec_id,omitempty"`
+	MissionID   string          `json:"mission_id,omitempty"`
 	RoundID     string          `json:"round_id,omitempty"`
 	PlanID      string          `json:"plan_id,omitempty"`
 	Area        string          `json:"area,omitempty"`
@@ -463,9 +465,10 @@ type MissionView struct {
 	FinishedAt     *time.Time         `json:"finished_at,omitempty"`
 	// ActivityState is what the agent is doing now (ADR 0016): working,
 	// awaiting_permission, awaiting_prompt or ended; empty before any hook.
-	ActivityState string     `json:"activity_state,omitempty"`
-	ActivityTool  string     `json:"activity_tool,omitempty"`
-	ActivitySince *time.Time `json:"activity_since,omitempty"`
+	ActivityState  string     `json:"activity_state,omitempty"`
+	ActivityTool   string     `json:"activity_tool,omitempty"`
+	ActivityDetail string     `json:"activity_detail,omitempty"`
+	ActivitySince  *time.Time `json:"activity_since,omitempty"`
 	// InboxAt is when a waiting mission shows in the Inbox: at once for a
 	// permission, 60 s after an idle prompt; nil when it waits for nothing.
 	InboxAt *time.Time `json:"inbox_at,omitempty"`
@@ -535,10 +538,13 @@ type MissionActivity struct {
 
 // MissionActivityPage is GET /v1/missions/{id}/activity.
 type MissionActivityPage struct {
-	Records   []MissionActivity `json:"records"`
-	State     string            `json:"state,omitempty"`
-	Since     *time.Time        `json:"since,omitempty"`
-	NextAfter int64             `json:"next_after"`
+	Records      []MissionActivity `json:"records"`
+	State        string            `json:"state,omitempty"`
+	Since        *time.Time        `json:"since,omitempty"`
+	NextAfter    int64             `json:"next_after"`
+	TotalRecords int               `json:"total_records,omitempty"`
+	TotalMatched int               `json:"total_matched,omitempty"`
+	Filtered     bool              `json:"filtered,omitempty"`
 }
 
 // AttachmentResponse is returned by POST /v1/attachments when uploading an

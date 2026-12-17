@@ -376,6 +376,7 @@ func (m *Missions) applyStateChanged(e eventlog.Envelope) error {
 	since := d.Since
 	view.ActivityState = d.State
 	view.ActivityTool = d.Tool
+	view.ActivityDetail = d.Detail
 	view.ActivitySince = &since
 	m.byID[id] = view
 
@@ -384,7 +385,7 @@ func (m *Missions) applyStateChanged(e eventlog.Envelope) error {
 
 // ActivityStateOf returns a mission's current activity state.
 func ActivityStateOf(v api.MissionView) ActivityState {
-	st := ActivityState{State: v.ActivityState, Tool: v.ActivityTool}
+	st := ActivityState{State: v.ActivityState, Tool: v.ActivityTool, Detail: v.ActivityDetail}
 	if v.ActivitySince != nil {
 		st.Since = *v.ActivitySince
 	}
@@ -551,9 +552,15 @@ func cloneMissionView(v api.MissionView) api.MissionView {
 // shows it, as Claude's own idle_prompt reminder does.
 const IdlePromptDelay = 60 * time.Second
 
+// AgyCommandPermissionDelay is the brief grace window before an agy
+// BypassSandbox run_command surfaces in the Inbox, so already-allowlisted fast
+// commands finish cleanly without flickering in Inbox.
+const AgyCommandPermissionDelay = 2 * time.Second
+
 // InboxAt is when a mission waiting on the owner enters the Inbox: at once
-// for a permission, after IdlePromptDelay for a prompt; nil for any other
-// state and for a mission that ended (AQ5 A).
+// for an explicit permission (or after a 2s grace for agy run_command), after
+// IdlePromptDelay for a prompt; nil for any other state and for a mission that
+// ended (AQ5 A).
 func InboxAt(v api.MissionView) *time.Time {
 	if v.ActivitySince == nil || IsTerminalMissionStatus(v.Status) {
 		return nil
@@ -564,6 +571,9 @@ func InboxAt(v api.MissionView) *time.Time {
 	switch v.ActivityState {
 	case ActivityAwaitingPermission:
 		at = *v.ActivitySince
+		if strings.EqualFold(v.Profile, AgentAgy) && strings.EqualFold(v.ActivityTool, "run_command") {
+			at = at.Add(AgyCommandPermissionDelay)
+		}
 	case ActivityAwaitingPrompt:
 		at = v.ActivitySince.Add(IdlePromptDelay)
 	default:

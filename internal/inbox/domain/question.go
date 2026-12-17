@@ -54,15 +54,16 @@ type Asked struct {
 
 // head is the part of a question the inbox projections index.
 type head struct {
-	Kind     string   `json:"kind"`
-	Title    string   `json:"title"`
-	Critical bool     `json:"critical"`
-	SpecID   string   `json:"spec_id"`
-	RoundID  string   `json:"round_id"`
-	PlanID   string   `json:"plan_id"`
-	Area     string   `json:"area"`
-	Tags     []string `json:"tags"`
-	Spec     *struct {
+	Kind      string   `json:"kind"`
+	Title     string   `json:"title"`
+	Critical  bool     `json:"critical"`
+	SpecID    string   `json:"spec_id"`
+	MissionID string   `json:"mission_id"`
+	RoundID   string   `json:"round_id"`
+	PlanID    string   `json:"plan_id"`
+	Area      string   `json:"area"`
+	Tags      []string `json:"tags"`
+	Spec      *struct {
 		Path string `json:"path"`
 	} `json:"spec"`
 }
@@ -104,13 +105,14 @@ type PlanLookup func(project, specID string) string
 
 // InboxFilter narrows inbox listings by project, status bucket and context.
 type InboxFilter struct {
-	Project string
-	Status  string // "", "pending", "answered", "all"
-	SpecID  string
-	RoundID string
-	PlanID  string
-	Area    string
-	Tag     string
+	Project   string
+	Status    string // "", "pending", "answered", "all"
+	SpecID    string
+	MissionID string
+	RoundID   string
+	PlanID    string
+	Area      string
+	Tag       string
 }
 
 // ContentHash is the hash of what the owner sees: kind, title, body, options
@@ -191,7 +193,7 @@ func (in *Inbox) applyAsked(e eventlog.Envelope) error {
 	in.rows[id] = api.InboxRow{
 		QuestionID: id, Project: e.Project, Rev: rev, Kind: h.Kind, Title: h.Title,
 		Critical: h.Critical, Status: StatusAsked,
-		SpecID: DeriveSpecID(h.SpecID, specPath), RoundID: h.RoundID, PlanID: h.PlanID, Area: h.Area,
+		SpecID: DeriveSpecID(h.SpecID, specPath), MissionID: h.MissionID, RoundID: h.RoundID, PlanID: h.PlanID, Area: h.Area,
 		Tags: append([]string(nil), h.Tags...), AskedAt: e.At,
 	}
 
@@ -343,7 +345,7 @@ func (qs *Questions) applyAsked(e eventlog.Envelope, id string) error {
 	qs.byID[id] = api.Question{
 		QuestionID: id, Project: e.Project, Rev: rev, Kind: h.Kind, Title: h.Title,
 		Critical: h.Critical, Status: StatusAsked,
-		SpecID: DeriveSpecID(h.SpecID, specPath), RoundID: h.RoundID, PlanID: h.PlanID, Area: h.Area,
+		SpecID: DeriveSpecID(h.SpecID, specPath), MissionID: h.MissionID, RoundID: h.RoundID, PlanID: h.PlanID, Area: h.Area,
 		Tags:     append([]string(nil), h.Tags...),
 		Question: append(json.RawMessage(nil), d.Question...),
 		AskedAt:  e.At,
@@ -445,13 +447,17 @@ func matchQuestionRow(q api.Question, f InboxFilter, planLookup PlanLookup) (api
 	return api.InboxRow{
 		QuestionID: q.QuestionID, Project: q.Project, Rev: q.Rev,
 		Kind: q.Kind, Title: q.Title, Critical: q.Critical, Status: q.Status,
-		SpecID: q.SpecID, RoundID: q.RoundID, PlanID: planID, Area: q.Area,
+		SpecID: q.SpecID, MissionID: q.MissionID, RoundID: q.RoundID, PlanID: planID, Area: q.Area,
 		Tags: append([]string(nil), q.Tags...), AskedAt: q.AskedAt, AnsweredAt: q.ConfirmedAt,
 	}, true
 }
 
 func matchesContext(q api.Question, planID string, f InboxFilter) bool {
 	if f.SpecID != "" && q.SpecID != f.SpecID {
+		return false
+	}
+
+	if f.MissionID != "" && q.MissionID != f.MissionID {
 		return false
 	}
 

@@ -38,42 +38,62 @@ export function isOwnerQuestionTool(tool) {
 }
 
 /* Permission & interactive TUI choice actions per agent profile:
+   - Antigravity CLI (`agy`) uses a 4-option command approval menu:
+     1 Yes, run / 2 Always (session) / 3 Always (persist) / 4 No, cancel / Esc.
    - Claude Code uses a numbered TUI menu (1 Yes / 2 Always allow / 3 No / Esc),
      driven by raw `key` presses (never bracketed paste + Enter).
    - Interactive question tools (`ask_question` / `AskUserQuestion`) use numbered choices + Esc.
    - Other agents fall back to y / n text replies. */
-export function permissionQuickActions(profile, activityTool) {
+export function permissionQuickActions(profile, activityTool, activityDetail = '') {
   if (isOwnerQuestionTool(activityTool)) {
     return {
       placeholder: 'Agent asked a choice question in terminal — pick 1–4 / Esc, Focus pane, or send reply…',
       hint: 'Choice question in terminal — click 1–4 / Esc or Focus pane',
+      detail: activityDetail || '',
       buttons: [
-        { label: '1', payload: { key: '1' } },
-        { label: '2', payload: { key: '2' } },
-        { label: '3', payload: { key: '3' } },
-        { label: '4', payload: { key: '4' } },
-        { label: 'Esc', payload: { key: 'escape' } },
+        { label: '1', payload: { key: '1' }, tone: 'primary' },
+        { label: '2', payload: { key: '2' }, tone: 'quiet' },
+        { label: '3', payload: { key: '3' }, tone: 'quiet' },
+        { label: '4', payload: { key: '4' }, tone: 'quiet' },
+        { label: 'Esc', payload: { key: 'escape' }, tone: 'quiet' },
       ],
     };
   }
-  if (String(profile || '').toLowerCase() === 'claude') {
+  const prof = String(profile || '').toLowerCase();
+  if (prof === 'agy') {
+    return {
+      placeholder: 'Antigravity CLI permission — click 1–4 / Esc above or send custom input…',
+      hint: 'Run this command? 1 Yes, run · 2 Always (session) · 3 Always (persist) · 4 No, cancel · Esc',
+      detail: activityDetail || '',
+      buttons: [
+        { label: '1 · Yes, run', payload: { key: '1' }, tone: 'primary' },
+        { label: '2 · Always (session)', payload: { key: '2' }, tone: 'quiet' },
+        { label: '3 · Always (persist)', payload: { key: '3' }, tone: 'quiet' },
+        { label: '4 · No, cancel', payload: { key: '4' }, tone: 'danger' },
+        { label: 'Esc', payload: { key: 'escape' }, tone: 'quiet' },
+      ],
+    };
+  }
+  if (prof === 'claude') {
     return {
       placeholder: 'Claude permission — pick 1 (Yes), 2 (Always), 3 (No) / Esc, or type feedback…',
       hint: 'Claude Code permission menu — pick 1 (Yes), 2 (Always allow), 3 (No) or Esc',
+      detail: activityDetail || '',
       buttons: [
-        { label: '1 · Yes', payload: { key: '1' } },
-        { label: '2 · Always allow', payload: { key: '2' } },
-        { label: '3 · No', payload: { key: '3' } },
-        { label: 'Esc', payload: { key: 'escape' } },
+        { label: '1 · Yes', payload: { key: '1' }, tone: 'primary' },
+        { label: '2 · Always allow', payload: { key: '2' }, tone: 'quiet' },
+        { label: '3 · No', payload: { key: '3' }, tone: 'danger' },
+        { label: 'Esc', payload: { key: 'escape' }, tone: 'quiet' },
       ],
     };
   }
   return {
     placeholder: 'Agent needs permission — reply or click Allow / Deny…',
     hint: 'Agent asks permission — reply or use Allow / Deny',
+    detail: activityDetail || '',
     buttons: [
-      { label: 'Allow (y)', payload: { text: 'y' } },
-      { label: 'Deny (n)', payload: { text: 'n' } },
+      { label: 'Allow (y)', payload: { text: 'y' }, tone: 'primary' },
+      { label: 'Deny (n)', payload: { text: 'n' }, tone: 'danger' },
     ],
   };
 }
@@ -132,8 +152,19 @@ async function getJSON(path) {
   return res.json();
 }
 
-export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, deleteBtn, onStateChange, onDeleted, onOpenFile, onOpenCode }) {
-  const tl = { id: '', after: 0, prev: null, stream: null, loading: false, again: false, open: false, count: 0 };
+export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, deleteBtn, matchCountEl, onStateChange, onDeleted, onOpenFile, onOpenCode }) {
+  const tl = {
+    id: '',
+    after: 0,
+    prev: null,
+    stream: null,
+    loading: false,
+    again: false,
+    open: false,
+    count: 0,
+    query: '',
+    kind: 'all',
+  };
 
   const clipped = (c) => (c?.clipped ? el('span', { class: 'mono-meta' }, ` · clipped, ${formatBytes(c.original_bytes || 0)} in all`) : null);
 
@@ -275,6 +306,21 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
     );
   }
 
+  function isFiltered() {
+    return Boolean(tl.query.trim()) || (tl.kind && tl.kind !== 'all');
+  }
+
+  function updateMatchBadge(matched, total) {
+    if (!matchCountEl) return;
+    if (!isFiltered()) {
+      matchCountEl.hidden = true;
+      matchCountEl.textContent = '';
+      return;
+    }
+    matchCountEl.hidden = false;
+    matchCountEl.textContent = `${matched} / ${total} matches`;
+  }
+
   async function loadMore() {
     if (!tl.open || !listEl) return;
     if (tl.loading) {
@@ -283,10 +329,36 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
     }
     tl.loading = true;
     const id = tl.id;
+    const activeQuery = tl.query.trim();
+    const activeKind = tl.kind || 'all';
+    const filtered = Boolean(activeQuery) || activeKind !== 'all';
     try {
+      if (filtered) {
+        const params = new URLSearchParams({ limit: String(PAGE) });
+        if (activeQuery) params.set('q', activeQuery);
+        if (activeKind !== 'all') params.set('kind', activeKind);
+        const page = await getJSON(`/v1/missions/${encodeURIComponent(id)}/activity?${params.toString()}`);
+        if (id !== tl.id || !tl.open || activeQuery !== tl.query.trim() || activeKind !== (tl.kind || 'all')) return;
+        renderState(page);
+        tl.prev = null;
+        const recs = page.records ?? [];
+        tl.count = recs.length;
+        updateMatchBadge(page.total_matched ?? recs.length, page.total_records ?? recs.length);
+        if (recs.length) {
+          listEl.replaceChildren(...recs.map(renderRecord));
+        } else {
+          const msg = activeQuery
+            ? `No mission log records match "${activeQuery}".`
+            : `No ${activeKind} log records in this mission.`;
+          listEl.replaceChildren(emptyItem(msg));
+        }
+        return;
+      }
+
+      updateMatchBadge(0, 0);
       for (;;) {
         const page = await getJSON(`/v1/missions/${encodeURIComponent(id)}/activity?after=${tl.after}&limit=${PAGE}`);
-        if (id !== tl.id || !tl.open) return;
+        if (id !== tl.id || !tl.open || isFiltered()) return;
         renderState(page);
         if (page.records?.length) {
           listEl.querySelector('.timeline-empty')?.remove();
@@ -373,12 +445,27 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
       void loadMore();
       openStream();
     },
+    setFilter(query, kind) {
+      const nextQ = String(query ?? '');
+      const nextK = String(kind ?? 'all') || 'all';
+      if (nextQ === tl.query && nextK === tl.kind) return;
+      tl.query = nextQ;
+      tl.kind = nextK;
+      tl.after = 0;
+      tl.prev = null;
+      tl.count = 0;
+      if (tl.open && listEl) {
+        listEl.replaceChildren();
+        void loadMore();
+      }
+    },
     detach() {
       tl.open = false;
       tl.id = '';
       tl.after = 0;
       tl.prev = null;
       tl.count = 0;
+      updateMatchBadge(0, 0);
       closeStream();
     },
     currentId() {
