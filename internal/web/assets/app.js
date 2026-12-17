@@ -23,6 +23,7 @@ import { createMissionDialogController } from '/assets/app/mission-dialog.js';
 import { createKanbanPlansViews } from '/assets/app/kanban-plans.js';
 import { createQuestionDialogController, loadAllRoundDrafts } from '/assets/app/question-dialog.js';
 import { createSpecDialogController } from '/assets/app/spec-dialog.js';
+import { createWorkflowEditorController } from '/assets/app/workflow-editor.js';
 import {
   DEFAULT_WORKFLOW,
   computeBuildingMetrics,
@@ -51,6 +52,7 @@ const QUESTION_NOTE_PREFIX = 'agentink-question-note:';
 const state = {
   workflow: DEFAULT_WORKFLOW,
   workflowsByProject: new Map(),
+  workflowPresets: [],
   hubStatus: null,
   missions: [],
   missionPreview: null,
@@ -666,10 +668,11 @@ async function refreshAll() {
     const planParams = new URLSearchParams();
     if (state.project) planParams.set('project', state.project);
 
-    const [status, projects, workflowsResp, villagesResp, missions, worldSpecs, worldPendingInbox, inbox, specs, plans] = await Promise.all([
+    const [status, projects, workflowsResp, presetsResp, villagesResp, missions, worldSpecs, worldPendingInbox, inbox, specs, plans] = await Promise.all([
       apiFetch('/v1/status'),
       apiFetch('/v1/projects'),
       apiFetch('/v1/workflows').catch(() => ({ workflows: [] })),
+      apiFetch('/v1/workflow-presets').catch(() => ({ presets: [] })),
       apiFetch('/v1/villages').catch(() => ({ villages: [] })),
       apiFetch('/v1/missions?limit=500').catch(() => []),
       apiFetch('/v1/specs?include_archived=true'),
@@ -682,6 +685,7 @@ async function refreshAll() {
 
     state.hubStatus = status ?? null;
     state.projects = projects ?? [];
+    state.workflowPresets = presetsResp?.presets ?? [];
     state.workflowsByProject.clear();
     for (const pw of workflowsResp?.workflows ?? []) {
       if (pw?.project) {
@@ -690,13 +694,15 @@ async function refreshAll() {
     }
     for (const pv of villagesResp?.villages ?? []) {
       if (!pv?.project || !pv.layout) continue;
-      if (pv.source === 'file') {
+      if (pv.source === 'file' || !state.layouts.has(pv.project)) {
         const clean = sanitizeVillageLayout(pv.layout);
         state.layouts.set(pv.project, clean);
-        try {
-          localStorage.setItem(`${VILLAGE_LAYOUT_PREFIX}${pv.project}`, JSON.stringify(clean));
-        } catch {
-          // Ignore storage write errors.
+        if (pv.source === 'file') {
+          try {
+            localStorage.setItem(`${VILLAGE_LAYOUT_PREFIX}${pv.project}`, JSON.stringify(clean));
+          } catch {
+            // Ignore storage write errors.
+          }
         }
       }
     }
@@ -1206,6 +1212,16 @@ const {
 const { renderVillageView } = villageCtrl;
 const { renderKanban, renderPlans } = kanbanPlansViews;
 
+const workflowEditorCtrl = createWorkflowEditorController({
+  state,
+  el,
+  apiFetch,
+  showBanner,
+  refreshAll,
+  openMissionDialog,
+});
+const { openWorkflowStudio } = workflowEditorCtrl;
+
 const inboxView = createInboxView({
   state,
   el,
@@ -1384,6 +1400,8 @@ function init() {
         // Ignore transient status refresh error.
       }
     },
+    getWorkflowPresets: () => state.workflowPresets || [],
+    openWorkflowStudio: (opts) => void openWorkflowStudio(opts),
     getHubStatus: () => state.hubStatus,
     getEstateSnapshot: () => ({
       activeView: state.view,
@@ -1450,6 +1468,54 @@ function init() {
     state.selectedBuildingId = 'b-forge';
     showBanner(`Reset ${proj.name} Village layout to the default 9 buildings.`);
     renderVillageView();
+  });
+
+  async function generateActiveVillage(syncWorkflow) {
+    const proj = getActiveVillageProject();
+    if (!proj) return;
+    const style = document.getElementById('village-style-select')?.value || 'auto';
+    try {
+      const pv = await apiFetch(`/v1/projects/${encodeURIComponent(proj.slug)}/village/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          style,
+          sync_workflow: Boolean(syncWorkflow),
+        }),
+      });
+      if (pv?.layout) {
+        const clean = sanitizeVillageLayout(pv.layout);
+        state.layouts.set(proj.slug, clean);
+        try {
+          localStorage.setItem(`${VILLAGE_LAYOUT_PREFIX}${proj.slug}`, JSON.stringify(clean));
+        } catch {
+          // Ignore storage write errors.
+        }
+        state.selectedBuildingId = clean.buildings[0]?.id || null;
+      }
+      state.movingBuildingId = null;
+      showBanner(
+        syncWorkflow
+          ? `Synced ${proj.name} Village buildings to active workflow (${style}).`
+          : `Generated fresh ${style === 'auto' ? 'procedural' : style} layout for ${proj.name} Village.`,
+      );
+      renderVillageView();
+    } catch (err) {
+      showBanner(`Could not generate village layout: ${err.message}`, 'error');
+    }
+  }
+
+  document.getElementById('shuffle-village-btn')?.addEventListener('click', () => void generateActiveVillage(false));
+  document.getElementById('sync-village-wf-btn')?.addEventListener('click', () => void generateActiveVillage(true));
+  document.getElementById('open-workflow-studio-btn')?.addEventListener('click', () => {
+    void openWorkflowStudio({ projectSlug: state.project || state.projects?.[0]?.slug || '' });
+  });
+  document.getElementById('m-edit-workflow-btn')?.addEventListener('click', () => {
+    const proj = selectedMissionProject();
+    void openWorkflowStudio({
+      projectSlug: proj?.slug || state.project || '',
+      tab: 'json',
+    });
   });
 
   for (const btn of document.querySelectorAll('[data-mission-format]')) {

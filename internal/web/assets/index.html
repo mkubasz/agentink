@@ -157,7 +157,20 @@
               <button type="button" class="seg-btn" data-tool="remove" aria-pressed="false">Demolish</button>
             </div>
           </div>
-          <button type="button" id="reset-layout-btn" class="btn btn-quiet btn-xs">Reset Layout</button>
+          <div class="build-gen-controls">
+            <label class="sr-only" for="village-style-select">Village layout style</label>
+            <select id="village-style-select" class="select-compact" aria-label="Village layout style">
+              <option value="auto">Style: Auto</option>
+              <option value="crossroads">Crossroads Square</option>
+              <option value="crescent">Harbor Crescent</option>
+              <option value="citadel">Hilltop Citadel</option>
+              <option value="clearing">Forest Clearing</option>
+              <option value="twin-lanes">Twin Boulevards</option>
+            </select>
+            <button type="button" id="shuffle-village-btn" class="btn btn-quiet btn-xs">Shuffle Layout</button>
+            <button type="button" id="sync-village-wf-btn" class="btn btn-quiet btn-xs">Sync with Workflow</button>
+            <button type="button" id="reset-layout-btn" class="btn btn-quiet btn-xs">Reset Layout</button>
+          </div>
         </div>
         <p id="build-instruction" class="mono-meta build-instruction"></p>
         <div id="blueprint-strip" class="blueprint-strip" aria-label="Building blueprints"></div>
@@ -208,6 +221,7 @@
                 <input type="checkbox" id="kanban-archived-toggle">
                 <span>Include archived</span>
               </label>
+              <button type="button" id="open-workflow-studio-btn" class="btn btn-quiet btn-xs">Customize Workflow</button>
             </div>
           </div>
 
@@ -732,7 +746,10 @@
         </div>
 
         <div class="mission-field">
-          <label for="m-workflow" class="field-label">Workflow / Mode</label>
+          <div class="wf-field-head">
+            <label for="m-workflow" class="field-label">Workflow / Mode</label>
+            <button type="button" id="m-edit-workflow-btn" class="btn btn-quiet btn-xs">Edit Workflow JSON</button>
+          </div>
           <select id="m-workflow" class="select-compact">
             <option value="Single Mission">Single Mission (standalone)</option>
             <option value="spec-flow">spec-flow (structured spec)</option>
@@ -1163,6 +1180,18 @@
       </div>
     </div>
     <div id="scout-marimo-dialog-host" class="scout-marimo-dialog-host" aria-label="Expanded Marimo notebook frame"></div>
+  </dialog>
+
+  <!-- WORKFLOW & SPEC-FLOW STUDIO DIALOG -->
+  <dialog id="workflow-studio-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="workflow-studio-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="workflow-studio-title" class="sheet-title">Workflow &amp; Spec-Flow Studio</h1>
+        <p class="mono-meta">Define stages, levels, models, YAML content, non-destructive skill sync, and agent transformation prompts.</p>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="workflow-studio-dialog" aria-label="Close">Close</button>
+    </div>
+    <div id="workflow-studio-body" class="sheet-body workflow-studio-body"></div>
   </dialog>
 
   <!-- AGENTINK PROFILE & AI PROVIDERS DIALOG -->

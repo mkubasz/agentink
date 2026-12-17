@@ -16,7 +16,7 @@ import (
 
 func (c *cli) village(args []string) error {
 	if len(args) == 0 {
-		return usageError{"village needs a subcommand: show, set, add-building, move-building, remove-building, road or reset"}
+		return usageError{"village needs a subcommand: show, set, generate, add-building, move-building, remove-building, road or reset"}
 	}
 
 	switch args[0] {
@@ -24,6 +24,8 @@ func (c *cli) village(args []string) error {
 		return c.villageShow(args[1:])
 	case "set":
 		return c.villageSet(args[1:])
+	case "generate":
+		return c.villageGenerate(args[1:])
 	case "add-building":
 		return c.villageAddBuilding(args[1:])
 	case "move-building":
@@ -111,6 +113,38 @@ func (c *cli) villageSet(args []string) error {
 	}
 
 	pv, err := c.client.SaveVillage(ctx, slug, layout)
+	if err != nil {
+		return err //nolint:wrapcheck // client errors are already named
+	}
+
+	return c.print(pv, func() string { return formatVillage(pv) })
+}
+
+func (c *cli) villageGenerate(args []string) error {
+	fs := flag.NewFlagSet("ink village generate", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	project := fs.String("project", "", "project slug (default: infer from cwd)")
+	style := fs.String("style", "", "layout archetype (crossroads|crescent|citadel|clearing|twin-lanes)")
+	seed := fs.String("seed", "", "optional deterministic seed")
+	syncWF := fs.Bool("sync-workflow", false, "adapt buildings to the project's active workflow stages")
+
+	if pos, err := parseInterspersed(fs, args); err != nil || len(pos) != 0 {
+		return usageError{"village generate takes no positional arguments (flags: --project, --style, --seed, --sync-workflow)"}
+	}
+
+	ctx, cancel := c.ctx()
+	defer cancel()
+
+	slug, err := c.resolveVillageProject(ctx, *project)
+	if err != nil {
+		return err
+	}
+
+	pv, err := c.client.GenerateVillage(ctx, slug, api.GenerateVillageRequest{
+		Style:        *style,
+		Seed:         *seed,
+		SyncWorkflow: *syncWF,
+	})
 	if err != nil {
 		return err //nolint:wrapcheck // client errors are already named
 	}

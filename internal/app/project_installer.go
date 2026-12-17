@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	"github.com/mkubasz/agentink/internal/specflow/syncskills"
 )
 
@@ -145,15 +147,137 @@ func ensureProjectSpecsDir(proj api.Project) (bool, error) {
 	return true, nil
 }
 
-func syncEmbeddedProjectSkills(projectPath string, agents []string) (int, []string, error) {
-	srcFS, err := agentink.EmbeddedSkillsFS()
+func (a *App) handleSyncProjectWorkflowSkills(w http.ResponseWriter, r *http.Request) {
+	slug := strings.TrimSpace(r.PathValue("slug"))
+	if slug == "" {
+		httpapi.WriteError(w, http.StatusBadRequest, errors.New("project slug is required"))
+
+		return
+	}
+
+	proj, err := a.registry.Get(slug)
 	if err != nil {
-		return 0, nil, err
+		httpapi.WriteError(w, http.StatusNotFound, errProjectNotFound)
+
+		return
+	}
+
+	if strings.TrimSpace(proj.Path) == "" {
+		httpapi.WriteError(w, http.StatusBadRequest, errors.New("project has no local repository path"))
+
+		return
+	}
+
+	var req api.SyncWorkflowSkillsRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if decErr := httpapi.Decode(r, &req); decErr != nil {
+			httpapi.WriteError(w, http.StatusBadRequest, decErr)
+
+			return
+		}
+	}
+
+	srcFS, sourceLabel, workflowID, statusCode, resolveErr := a.resolveProjectSkillSyncSource(proj.Path, req)
+	if resolveErr != nil {
+		httpapi.WriteError(w, statusCode, resolveErr)
+
+		return
 	}
 
 	res, err := syncskills.Sync(syncskills.Request{
 		Source:      srcFS,
-		SourceLabel: "embedded",
+		SourceLabel: sourceLabel,
+		Scope:       syncskills.ScopeProject,
+		Root:        proj.Path,
+		Agents:      req.Agents,
+		All:         len(req.Agents) == 0,
+		DryRun:      req.DryRun,
+	})
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, err)
+
+		return
+	}
+
+	changed := 0
+	targets := make([]string, 0, len(res.Targets))
+
+	for _, t := range res.Targets {
+		changed += t.Added + t.Updated
+		targets = append(targets, t.Agent)
+	}
+
+	_ = a.scanner.ScanProject(r.Context(), proj)
+
+	httpapi.WriteJSON(w, http.StatusOK, api.SyncWorkflowSkillsResponse{
+		Project:     proj.Slug,
+		WorkflowID:  workflowID,
+		Source:      sourceLabel,
+		FilesSynced: changed,
+		Targets:     targets,
+	})
+}
+
+func (a *App) resolveProjectSkillSyncSource(projectPath string, req api.SyncWorkflowSkillsRequest) (fs.FS, string, string, int, error) {
+	baseFS, err := agentink.EmbeddedSkillsFS()
+	if err != nil {
+		return nil, "", "", http.StatusInternalServerError, err
+	}
+
+	if req.Stock {
+		return baseFS, "embedded-stock", "spec-flow", http.StatusOK, nil
+	}
+
+	if pid := strings.TrimSpace(req.PresetID); pid != "" {
+		preset, pErr := a.workflowLib.Get(pid)
+		if pErr != nil {
+			return nil, "", "", http.StatusNotFound, pErr
+		}
+
+		ov, ovErr := syncskills.BuildCustomSkillFS(baseFS, preset.Definition, preset.Content, preset.ContentYAML)
+		if ovErr != nil {
+			return nil, "", "", http.StatusInternalServerError, ovErr
+		}
+
+		return ov, "preset:" + preset.ID, preset.ID, http.StatusOK, nil
+	}
+
+	wf, src, content, contentYAML, hasCustom, loadErr := workflowkit.LoadProjectWorkflowBundle(projectPath)
+	if loadErr != nil {
+		return nil, "", "", http.StatusBadRequest, loadErr
+	}
+
+	if src == "file" || hasCustom {
+		ov, ovErr := syncskills.BuildCustomSkillFS(baseFS, wf, content, contentYAML)
+		if ovErr != nil {
+			return nil, "", "", http.StatusInternalServerError, ovErr
+		}
+
+		return ov, "project:" + wf.ID, wf.ID, http.StatusOK, nil
+	}
+
+	return baseFS, "embedded", wf.ID, http.StatusOK, nil
+}
+
+func syncEmbeddedProjectSkills(projectPath string, agents []string) (int, []string, error) {
+	baseFS, err := agentink.EmbeddedSkillsFS()
+	if err != nil {
+		return 0, nil, err
+	}
+
+	srcFS := baseFS
+	srcLabel := "embedded"
+
+	if wf, src, content, contentYAML, hasCustom, loadErr := workflowkit.LoadProjectWorkflowBundle(projectPath); loadErr == nil && (src == "file" || hasCustom) {
+		if ov, ovErr := syncskills.BuildCustomSkillFS(baseFS, wf, content, contentYAML); ovErr == nil {
+			srcFS = ov
+			srcLabel = "project:" + wf.ID
+		}
+	}
+
+	res, err := syncskills.Sync(syncskills.Request{
+		Source:      srcFS,
+		SourceLabel: srcLabel,
 		Scope:       syncskills.ScopeProject,
 		Root:        projectPath,
 		Agents:      agents,

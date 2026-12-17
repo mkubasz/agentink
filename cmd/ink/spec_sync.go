@@ -12,6 +12,7 @@ import (
 
 	"github.com/mkubasz/agentink"
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	"github.com/mkubasz/agentink/internal/specflow/syncskills"
 )
 
@@ -28,11 +29,13 @@ func (c *cli) specSync(args []string) error {
 	project := fsFlags.String("project", "", "sync into a registered project repository (via inkd)")
 	dir := fsFlags.String("dir", "", "sync into a local repository directory")
 	from := fsFlags.String("from", "", "override source directory (repo root or skills dir) instead of embedded skills")
+	preset := fsFlags.String("preset", "", "render skills from a workflow preset (e.g. spec-flow, spec-flow-lean, quick-fix, research-first)")
+	stock := fsFlags.Bool("stock", false, "force built-in stock embedded skills, ignoring project .agentink/workflow.json")
 	dryRun := fsFlags.Bool("dry-run", false, "preview changes without writing to disk")
 
 	pos, err := parseInterspersed(fsFlags, args)
 	if err != nil || len(pos) != 0 {
-		return usageError{"spec sync takes no positional arguments (flags: --agent, --all, --project, --dir, --from, --dry-run)"}
+		return usageError{"spec sync takes no positional arguments (flags: --agent, --all, --project, --dir, --from, --preset, --stock, --dry-run)"}
 	}
 
 	if *project != "" && *dir != "" {
@@ -57,7 +60,7 @@ func (c *cli) specSync(args []string) error {
 		return err
 	}
 
-	srcFS, srcLabel, err := c.resolveSyncSource(*from)
+	srcFS, srcLabel, err := c.resolveSyncSource(*from, scope, root, *preset, *stock)
 	if err != nil {
 		return err
 	}
@@ -140,22 +143,89 @@ func (c *cli) resolveSyncTarget(project, dir string) (string, string, error) {
 	return syncskills.ScopeGlobal, filepath.Clean(home), nil
 }
 
-func (c *cli) resolveSyncSource(from string) (fs.FS, string, error) {
-	if strings.TrimSpace(from) == "" {
-		sub, err := agentink.EmbeddedSkillsFS()
-		if err != nil {
-			return nil, "", err
+func (c *cli) resolveSyncSource(from, scope, root, presetID string, stock bool) (fs.FS, string, error) {
+	if strings.TrimSpace(from) != "" {
+		abs := from
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(c.cwd, abs)
 		}
 
-		return sub, "embedded", nil
+		return syncskills.ResolveSourceDir(filepath.Clean(abs))
 	}
 
-	abs := from
-	if !filepath.IsAbs(abs) {
-		abs = filepath.Join(c.cwd, abs)
+	base, err := agentink.EmbeddedSkillsFS()
+	if err != nil {
+		return nil, "", err
 	}
 
-	return syncskills.ResolveSourceDir(filepath.Clean(abs))
+	if stock {
+		return base, "embedded-stock", nil
+	}
+
+	if pid := strings.TrimSpace(presetID); pid != "" {
+		return c.resolvePresetSyncSource(base, pid)
+	}
+
+	// Non-destructive project sync: when a repository has its own .agentink/workflow.json
+	// or .agentink/spec-flow.yaml, render skills from the project's custom workflow instead
+	// of clobbering it with stock spec-flow.
+	if scope == syncskills.ScopeProject && strings.TrimSpace(root) != "" {
+		return resolveProjectSyncSource(base, root)
+	}
+
+	return base, "embedded", nil
+}
+
+func (c *cli) resolvePresetSyncSource(base fs.FS, presetID string) (fs.FS, string, error) {
+	lib := workflowkit.NewWorkflowLibrary(c.workflowLibraryDir())
+
+	preset, err := lib.Get(presetID)
+	if err != nil {
+		return nil, "", err
+	}
+
+	overlay, err := syncskills.BuildCustomSkillFS(base, preset.Definition, preset.Content, preset.ContentYAML)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return overlay, "preset:" + preset.ID, nil
+}
+
+func resolveProjectSyncSource(base fs.FS, root string) (fs.FS, string, error) {
+	wf, source, content, contentYAML, hasCustom, loadErr := workflowkit.LoadProjectWorkflowBundle(root)
+	if loadErr != nil {
+		// Fall back cleanly to embedded skills if project config is absent/unreadable.
+		return base, "embedded", nil //nolint:nilerr // deliberate fallback to embedded skills
+	}
+
+	if source != "file" && !hasCustom {
+		return base, "embedded", nil
+	}
+
+	overlay, err := syncskills.BuildCustomSkillFS(base, wf, content, contentYAML)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return overlay, "project:" + wf.ID, nil
+}
+
+func (c *cli) workflowLibraryDir() string {
+	if dataDir := strings.TrimSpace(c.getenv("AGENTINK_DATA_DIR")); dataDir != "" {
+		return filepath.Join(dataDir, "workflows")
+	}
+
+	home := strings.TrimSpace(c.getenv("HOME"))
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+
+	if home == "" {
+		return ""
+	}
+
+	return filepath.Join(home, ".local", "share", "agentink", "workflows")
 }
 
 func formatSpecSyncResult(res syncskills.Result) string {

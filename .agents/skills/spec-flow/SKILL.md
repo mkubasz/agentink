@@ -95,10 +95,14 @@ model the next actor wants and the owner switches with `/model` before `/spec`
 
 | Agent | `light` | `medium` | `high` |
 |---|---|---|---|
-| analyst, researcher, architect (the planner), the hard critic, the post-mortem | the session's | the session's | the session's |
+| analyst | skipped (planner) | `sonnet` at `medium` (or `carbon-medium`) | `sonnet` at `high` (or session's) |
+| researcher | skipped (planner) | `sonnet` at `medium` (or `carbon-medium`) | `sonnet` at `medium` (or session's) |
+| architect (the planner), the hard critic, the post-mortem | the session's | the session's | the session's |
 | developer and its agents | `sonnet` at `high` | `opus` at `high` | `opus` at `high`; `xhigh` for the fix of an item red a second time |
 | the reviewer | `opus` at `high` | `opus` at `xhigh` | `opus` at `xhigh` |
 | qa and its agents | the session | `opus` at `medium` | `opus` at `high` |
+
+Per-project `.agentink/workflow.json` and `.agentink/spec-flow.yaml` (editable in AgentInk's Workflow Studio) can override these stage models, efforts, levels, and actor prompts; `ink spec sync` renders skills from the active project or preset definition when present.
 
 The numbers behind this table, and when to read them again:
 `references/levels.md`, *Why these models*.

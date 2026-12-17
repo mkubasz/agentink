@@ -39,6 +39,7 @@ type ProfileConfig struct {
 	EffortFlag       string            `json:"effort_flag,omitempty"`
 	DefaultModel     string            `json:"default_model,omitempty"`
 	DefaultEffort    string            `json:"default_effort,omitempty"`
+	DefaultWorkflow  string            `json:"default_workflow,omitempty"`
 	AllowedModels    []string          `json:"allowed_models,omitempty"`
 	AllowedEfforts   []string          `json:"allowed_efforts,omitempty"`
 	Env              map[string]string `json:"env,omitempty"`
@@ -221,12 +222,13 @@ func (c *ProfilesCatalog) Summaries() []api.ProfileSummary {
 	out := make([]api.ProfileSummary, 0, len(c.order))
 	for _, p := range c.order {
 		out = append(out, api.ProfileSummary{
-			ID:             p.ID,
-			Label:          p.Label,
-			DefaultModel:   p.DefaultModel,
-			DefaultEffort:  p.DefaultEffort,
-			AllowedModels:  append([]string(nil), p.AllowedModels...),
-			AllowedEfforts: append([]string(nil), p.AllowedEfforts...),
+			ID:              p.ID,
+			Label:           p.Label,
+			DefaultModel:    p.DefaultModel,
+			DefaultEffort:   p.DefaultEffort,
+			DefaultWorkflow: p.DefaultWorkflow,
+			AllowedModels:   append([]string(nil), p.AllowedModels...),
+			AllowedEfforts:  append([]string(nil), p.AllowedEfforts...),
 		})
 	}
 

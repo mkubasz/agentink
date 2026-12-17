@@ -376,6 +376,13 @@ func (c *Client) ResetVillage(ctx context.Context, project string) (api.ProjectV
 	return out, c.call(ctx, http.MethodDelete, "/v1/projects/"+url.PathEscape(project)+"/village", nil, &out)
 }
 
+// GenerateVillage generates a procedural village layout (optionally workflow-synced) for project.
+func (c *Client) GenerateVillage(ctx context.Context, project string, req api.GenerateVillageRequest) (api.ProjectVillage, error) {
+	var out api.ProjectVillage
+
+	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/village/generate", req, &out)
+}
+
 // PreviewMission resolves skill/doc preamble and CLI command preview for project.
 func (c *Client) PreviewMission(ctx context.Context, project string, req api.MissionPreviewRequest) (api.MissionPreviewResponse, error) {
 	var out api.MissionPreviewResponse

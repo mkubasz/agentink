@@ -17,6 +17,29 @@
       "minLength": 1,
       "maxLength": 120
     },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Human-readable overview of what this workflow is designed for."
+    },
+    "default_level": {
+      "enum": ["light", "medium", "high"],
+      "description": "Default ceremony level when a spec or mission does not specify one."
+    },
+    "content_file": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Optional repo-relative YAML content file (default: .agentink/spec-flow.yaml) holding stage prompts, rules, and descriptions."
+    },
+    "levels": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "light": { "$ref": "#/$defs/levelRule" },
+        "medium": { "$ref": "#/$defs/levelRule" },
+        "high": { "$ref": "#/$defs/levelRule" }
+      }
+    },
     "stages": {
       "type": "array",
       "minItems": 1,
@@ -55,6 +78,38 @@
           },
           "role": {
             "enum": ["backlog", "analysis", "research", "architecture", "development", "qa", "done", "custom"]
+          },
+          "actor": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Optional logical actor identifier (e.g. analyst, researcher, architect, developer, qa, custom)."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Short description of this stage shown on Quest Board and in generated skill briefs."
+          },
+          "default_level": {
+            "enum": ["light", "medium", "high"],
+            "description": "Recommended ceremony/depth tier for this stage (e.g. light or medium for analyst/researcher)."
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Recommended model alias or id for this stage (e.g. sonnet, gemini-4-carbon-medium, opus)."
+          },
+          "effort": {
+            "enum": ["none", "low", "medium", "high", "xhigh", "max"],
+            "description": "Recommended reasoning effort for this stage."
+          },
+          "critic": {
+            "enum": ["none", "balanced", "hard"],
+            "description": "Fresh critic strength applied to this stage's output."
+          },
+          "prompt_hint": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Concise stage instructions injected into Garrison mission prompts and generated skills."
           }
         }
       }
@@ -84,6 +139,20 @@
             }
           }
         }
+      }
+    }
+  },
+  "$defs": {
+    "levelRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "summary": { "type": "string", "maxLength": 300 },
+        "max_tasks": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "max_questions": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "hard_critic_passes": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "require_adr": { "type": "boolean" },
+        "postmortem": { "type": "boolean" }
       }
     }
   }

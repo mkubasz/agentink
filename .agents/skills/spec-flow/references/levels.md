@@ -192,6 +192,7 @@ and the two agree.
 
 What it says, and what the table took from it:
 
+- **Analyst and Researcher default to a lighter tier (`sonnet` at `medium` or `carbon-medium`).** Framing problem/done criteria (`analyst`) and gathering `path:line` codebase citations (`researcher`) are bounded reading/summarizing tasks; burning top-tier coding Opus/Neon High on early discovery adds latency and cost without improving the architect's decision quality (`INK-4` and `INK-8` post-mortems, `docs/architecture/spec-flow-practices.md`). Projects can override any stage's `model`, `effort`, `default_level`, and `critic` declaratively in `.agentink/workflow.json` and `.agentink/spec-flow.yaml`.
 - **The `light` builder is Sonnet at `high`, not `medium`.** `medium` loses 9 to
   14 points for about half the cost; that is a builder that buys review rounds.
   Sonnet at `high` costs 53 to 66% of Opus at `medium` and scores 5 to 15 points

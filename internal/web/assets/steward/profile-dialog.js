@@ -684,18 +684,79 @@ export function createStewardProfileDialog(ctx) {
       body: limitForm,
     });
 
-    const profileCards = (st?.agent_profiles || []).map((prof) =>
-      ShadCard({
+    const workflowPresets = host.getWorkflowPresets ? host.getWorkflowPresets() : [];
+    const savedProfileWorkflows = state.config?.profile_workflows || {};
+
+    const profileCards = (st?.agent_profiles || []).map((prof) => {
+      const currentWF = savedProfileWorkflows[prof.id] ?? prof.default_workflow ?? '';
+      const wfSelect = uiEl(
+        'select',
+        {
+          className: 'select-compact',
+          'aria-label': `${t.profileWorkflowLabel} (${prof.id})`,
+          onChange: async (e) => {
+            const val = e.target.value;
+            try {
+              const updated = await host.apiFetch('/v1/steward/config', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ profile_workflows: { [prof.id]: val } }),
+              });
+              state.config = updated;
+              if (host.refreshHubStatus) {
+                await host.refreshHubStatus();
+              }
+              state.profileStatusMessage = tr().profileWorkflowSaved(prof.id, val);
+              renderProfileBody();
+            } catch (err) {
+              state.profileStatusMessage = tr().saveError(err.message);
+              renderProfileBody();
+            }
+          },
+        },
+        uiEl('option', { value: '', selected: currentWF === '', textContent: t.profileWorkflowAuto }),
+        ...workflowPresets.map((p) =>
+          uiEl('option', {
+            value: p.id,
+            selected: currentWF === p.id,
+            textContent: `${p.label || p.id} (${p.id})`,
+          }),
+        ),
+      );
+
+      const editPresetBtn = host.openWorkflowStudio
+        ? uiEl('button', {
+            type: 'button',
+            className: 'btn btn-quiet btn-xs',
+            textContent: t.openWorkflowStudioBtn,
+            onClick: () => {
+              getProfileDialogEl()?.close();
+              host.openWorkflowStudio({ presetId: wfSelect.value || undefined });
+            },
+          })
+        : null;
+
+      return ShadCard({
         title: prof.label || prof.id,
         description: `Default model: ${prof.default_model || '—'} · Effort: ${prof.default_effort || '—'}`,
         badge: ShadBadge({ label: prof.id, variant: 'agent' }),
         body: uiEl(
           'div',
-          { className: 'steward-preset-row' },
-          ...(prof.allowed_models || []).slice(0, 10).map((m) => ShadBadge({ label: m, variant: 'outline' })),
+          { className: 'profile-wf-card-body' },
+          uiEl(
+            'div',
+            { className: 'mission-field' },
+            uiEl('label', { className: 'field-label', textContent: t.profileWorkflowLabel }),
+            uiEl('div', { className: 'inspector-edit-row' }, wfSelect, editPresetBtn),
+          ),
+          uiEl(
+            'div',
+            { className: 'steward-preset-row' },
+            ...(prof.allowed_models || []).slice(0, 10).map((m) => ShadBadge({ label: m, variant: 'outline' })),
+          ),
         ),
-      }),
-    );
+      });
+    });
 
     container.replaceChildren(
       summaryCard,

@@ -46,6 +46,7 @@ type StewardConfigPublic struct {
 	PermissionMode    string                  `json:"permission_mode"` // "ask" | "autonomous"
 	MaxIterations     int                     `json:"max_iterations"`
 	MaxActiveMissions int                     `json:"max_active_missions,omitempty"`
+	ProfileWorkflows  map[string]string       `json:"profile_workflows,omitempty"`
 	Temperature       float64                 `json:"temperature"`
 	SystemPrompt      string                  `json:"system_prompt,omitempty"`
 	Providers         []StewardProviderPublic `json:"providers"`
@@ -60,8 +61,9 @@ type UpdateStewardConfigRequest struct {
 	ActiveProvider    *string  `json:"active_provider,omitempty"`
 	PermissionMode    *string  `json:"permission_mode,omitempty"`
 	MaxIterations     *int     `json:"max_iterations,omitempty"`
-	MaxActiveMissions *int     `json:"max_active_missions,omitempty"`
-	Temperature       *float64 `json:"temperature,omitempty"`
+	MaxActiveMissions *int              `json:"max_active_missions,omitempty"`
+	ProfileWorkflows  map[string]string `json:"profile_workflows,omitempty"`
+	Temperature       *float64          `json:"temperature,omitempty"`
 	SystemPrompt      *string  `json:"system_prompt,omitempty"`
 }
 

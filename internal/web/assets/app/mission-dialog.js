@@ -271,6 +271,13 @@ export function createMissionDialogController(ctx) {
           : curEff;
       effortSel.replaceChildren(...allowedEfforts.map((ef) => el('option', { value: ef, selected: ef === nextEff }, ef)));
     }
+    const wfSel = document.getElementById('m-workflow');
+    if (wfSel && prof.default_workflow) {
+      const hasOpt = [...wfSel.options].some((o) => o.value === prof.default_workflow);
+      if (hasOpt && (force || !wfSel.value || wfSel.value === 'Single Mission')) {
+        wfSel.value = prof.default_workflow;
+      }
+    }
   }
 
   function syncMissionWorkflowOptions(proj) {
@@ -278,17 +285,32 @@ export function createMissionDialogController(ctx) {
     if (!wfSel) return;
     const wf = proj ? workflowForProject(proj.slug) : DEFAULT_WORKFLOW;
     const opts = [];
+    const seen = new Set();
+    const pushOpt = (value, label) => {
+      if (!value || seen.has(value)) return;
+      seen.add(value);
+      opts.push({ value, label });
+    };
     if (wf.id && wf.id !== 'spec-flow') {
-      opts.push({ value: wf.id, label: `${wf.label || wf.id} (${wf.id})` });
+      pushOpt(wf.id, `${wf.label || wf.id} (${wf.id} · project)`);
     }
-    opts.push(
-      { value: 'Single Mission', label: 'Single Mission (standalone)' },
-      { value: 'spec-flow', label: 'spec-flow (structured spec)' },
-      { value: 'Research Only', label: 'Research Only' },
-      { value: 'Code Review', label: 'Code Review' },
-      { value: 'Bug Investigation', label: 'Bug Investigation' },
-    );
-    const preferred = wf.id && wf.id !== 'spec-flow' ? wf.id : wfSel.value || 'Single Mission';
+    pushOpt('Single Mission', 'Single Mission (standalone)');
+    for (const preset of state.workflowPresets || []) {
+      pushOpt(preset.id, `${preset.label || preset.id} (${preset.id})`);
+    }
+    pushOpt('spec-flow', 'spec-flow (structured spec)');
+    pushOpt('Research Only', 'Research Only');
+    pushOpt('Code Review', 'Code Review');
+    pushOpt('Bug Investigation', 'Bug Investigation');
+
+    const profiles = getAvailableMissionProfiles();
+    const profSel = document.getElementById('m-profile');
+    const activeProf = profiles.find((p) => p.id === profSel?.value);
+    const preferred =
+      (wf.id && wf.id !== 'spec-flow' ? wf.id : '') ||
+      activeProf?.default_workflow ||
+      wfSel.value ||
+      'Single Mission';
     const selectedVal = opts.some((o) => o.value === preferred) ? preferred : opts[0].value;
     wfSel.replaceChildren(...opts.map((o) => el('option', { value: o.value, selected: o.value === selectedVal }, o.label)));
   }

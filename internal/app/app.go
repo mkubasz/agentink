@@ -52,7 +52,9 @@ import (
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	"github.com/mkubasz/agentink/internal/specflow/logspec"
+	"github.com/mkubasz/agentink/internal/specflow/manageworkflow"
 	"github.com/mkubasz/agentink/internal/specflow/movespec"
 	"github.com/mkubasz/agentink/internal/specflow/obsidianbackup"
 	"github.com/mkubasz/agentink/internal/specflow/registerspec"
@@ -97,6 +99,8 @@ type App struct {
 	knowledgeStore   *knowledgedomain.Store
 	knowledgeHandler *knowledgemanage.Handler
 	specstore        *specdomain.Store
+	workflowLib      *workflowkit.WorkflowLibrary
+	workflowHandler  *manageworkflow.Handler
 	scanner          *syncworkspace.Scanner
 	obsBackup        *obsidianbackup.Worker
 	deliver          *deliveranswer.Worker
@@ -173,17 +177,26 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		scoutVault:   scoutVault,
 		stewardVault: stewardVault,
 		specstore:    specdomain.NewStore(),
+		workflowLib:  workflowkit.NewWorkflowLibrary(filepath.Join(cfg.DataDir, "workflows")),
 		sse:          httpapi.NewSSEBroker(),
 		mux:          http.NewServeMux(),
 		webMux:       http.NewServeMux(),
 	}
 	a.bus = bus.New(store, logger)
 	a.logger = logger
-	a.village = village.NewHandler(a.registry, a.bus, nil)
+	a.village = village.NewHandler(a.registry, a.bus, nil).WithWorkflowLookup(func(slug string) (api.WorkflowDefinition, bool) {
+		pw := a.specstore.Workflow(slug)
+		if len(pw.Definition.Stages) == 0 {
+			return api.WorkflowDefinition{}, false
+		}
+
+		return pw.Definition, true
+	})
 	a.health = newHealthHandler(cfg.DataDir, duck, logger)
 	a.confirm = confirmanswer.New(a.bus, a.questions, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
 	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
+	a.workflowHandler = manageworkflow.New(a.registry, a.workflowLib, a.scanner, a.bus, nil)
 
 	if err := a.wireShare(); err != nil {
 		_ = a.Close()
@@ -523,6 +536,8 @@ func (a *App) routes() {
 	a.mux.Handle("POST /v1/missions/{id}/reopen", http.HandlerFunc(a.dispatch.HandleReopen))
 	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
 	a.mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleDelete))
+	a.mux.Handle("POST /v1/projects/{slug}/village/generate", http.HandlerFunc(a.village.HandleGenerate))
+	a.registerWorkflowWriteRoutes(a.mux, false)
 	a.registerScoutWriteRoutes(a.mux, false)
 	a.registerStewardRoutes(a.mux, false)
 	a.registerDecisionAnalyticsRoutes(a.mux, false)
@@ -541,6 +556,8 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/missions/{id}/reopen", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleReopen)))
 	a.webMux.Handle("PUT /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandlePut)))
 	a.webMux.Handle("DELETE /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleDelete)))
+	a.webMux.Handle("POST /v1/projects/{slug}/village/generate", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleGenerate)))
+	a.registerWorkflowWriteRoutes(a.webMux, true)
 	a.registerScoutWriteRoutes(a.webMux, true)
 	a.registerStewardRoutes(a.webMux, true)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
@@ -552,6 +569,21 @@ func (a *App) routes() {
 	} else {
 		a.webMux.Handle("/", web.New(pagesfonts.FS))
 	}
+}
+
+func (a *App) registerWorkflowWriteRoutes(mux *http.ServeMux, guard bool) {
+	wrap := func(h http.HandlerFunc) http.Handler {
+		if guard {
+			return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h)
+		}
+
+		return h
+	}
+
+	mux.Handle("PUT /v1/workflow-presets/{id}", wrap(a.workflowHandler.HandleSavePreset))
+	mux.Handle("DELETE /v1/workflow-presets/{id}", wrap(a.workflowHandler.HandleDeletePreset))
+	mux.Handle("PUT /v1/projects/{slug}/workflow", wrap(a.workflowHandler.HandleSaveProjectWorkflow))
+	mux.Handle("POST /v1/projects/{slug}/workflow/sync-skills", wrap(a.handleSyncProjectWorkflowSkills))
 }
 
 func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
@@ -621,6 +653,7 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/projects", listprojects.New(a.registry))
 	mux.Handle("POST /v1/projects", registerproject.New(a.bus, a.registry, nil))
 	mux.Handle("GET /v1/villages", http.HandlerFunc(a.village.HandleList))
+	mux.Handle("GET /v1/village-styles", http.HandlerFunc(a.village.HandleStyles))
 	mux.Handle("GET /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleGet))
 	mux.Handle("POST /v1/questions", askquestion.New(a.bus, a.registry, nil))
 	mux.Handle("GET /v1/inbox", inboxHandler)
@@ -631,6 +664,9 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/events", a.sse)
 	qAdapter := specQuestionsAdapter{qs: a.questions, store: a.specstore}
 	mux.Handle("GET /v1/workflows", http.HandlerFunc(a.scanner.HandleListWorkflows))
+	mux.Handle("GET /v1/workflow-presets", http.HandlerFunc(a.workflowHandler.HandleListPresets))
+	mux.Handle("GET /v1/projects/{slug}/workflow", http.HandlerFunc(a.workflowHandler.HandleGetProjectWorkflow))
+	mux.Handle("POST /v1/workflows/transform-prompt", http.HandlerFunc(a.workflowHandler.HandleTransformPrompt))
 	mux.Handle("GET /v1/specs", http.HandlerFunc(a.scanner.HandleListSpecs))
 	mux.Handle("GET /v1/projects/{slug}/specs/{id}", http.HandlerFunc(a.scanner.HandleGetSpec))
 	mux.Handle("POST /v1/projects/{slug}/specs/{id}/move", movespec.New(a.bus, a.registry, a.specstore, a.duck, nil, movespec.WithCriticalQuestions(qAdapter)))
@@ -649,12 +685,23 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 }
 
 func (a *App) status(w http.ResponseWriter, _ *http.Request) {
+	summaries := a.profiles.Summaries()
+	if a.stewardVault != nil {
+		if overrides := a.stewardVault.ProfileWorkflows(); len(overrides) > 0 {
+			for i := range summaries {
+				if wfID, ok := overrides[summaries[i].ID]; ok && wfID != "" {
+					summaries[i].DefaultWorkflow = wfID
+				}
+			}
+		}
+	}
+
 	httpapi.WriteJSON(w, http.StatusOK, api.Status{
 		Version: a.version, DataDir: a.cfg.DataDir, Render: a.render, WebDAV: a.webdavURL,
 		HTTP: a.httpURL, Projects: len(a.registry.List()), OpenQuestions: a.inbox.Open(),
 		AgentLaunchEnabled: a.cfg.EnableAgentLaunch,
 		MaxActiveMissions:  a.maxActiveMissions(),
-		AgentProfiles:      a.profiles.Summaries(),
+		AgentProfiles:      summaries,
 	})
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/specflow/domain"
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 )
 
 // Projects resolves registered repositories.
@@ -357,31 +358,33 @@ func (s *Scanner) HandleRefresh(w http.ResponseWriter, r *http.Request) {
 }
 
 func loadAndStoreWorkflow(store *domain.Store, proj api.Project) (api.WorkflowDefinition, error) {
-	wf, present, err := domain.LoadProjectWorkflow(proj.Path)
-	if !present {
-		def := domain.DefaultSpecFlowWorkflow()
-		store.SetWorkflow(proj.Slug, api.ProjectWorkflow{
-			Project:    proj.Slug,
-			Definition: def,
-		})
-
-		return def, nil
-	}
-
+	wf, source, content, contentYAML, hasCustomContent, err := workflowkit.LoadProjectWorkflowBundle(proj.Path)
 	if err != nil {
-		fallback := domain.DefaultSpecFlowWorkflow()
+		fallback := wf
+		if fallback.ID == "" {
+			fallback = domain.DefaultSpecFlowWorkflow()
+		}
+
 		store.SetWorkflow(proj.Slug, api.ProjectWorkflow{
-			Project:    proj.Slug,
-			Definition: fallback,
-			Error:      err.Error(),
+			Project:          proj.Slug,
+			Definition:       fallback,
+			Source:           source,
+			ContentYAML:      contentYAML,
+			Content:          content,
+			HasCustomContent: hasCustomContent,
+			Error:            err.Error(),
 		})
 
 		return fallback, err
 	}
 
 	store.SetWorkflow(proj.Slug, api.ProjectWorkflow{
-		Project:    proj.Slug,
-		Definition: wf,
+		Project:          proj.Slug,
+		Definition:       wf,
+		Source:           source,
+		ContentYAML:      contentYAML,
+		Content:          content,
+		HasCustomContent: hasCustomContent,
 	})
 
 	return wf, nil

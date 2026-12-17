@@ -61,6 +61,11 @@
             "type": "string",
             "maxLength": 64
           },
+          "default_workflow": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Optional default workflow / spec-flow preset id for missions launched with this profile."
+          },
           "allowed_models": {
             "type": "array",
             "maxItems": 32,

@@ -1,0 +1,60 @@
+{
+  "id": "spec-flow-optimized",
+  "label": "Spec Flow (Optimized)",
+  "description": "7-stage workflow with lighter Analyst/Researcher tiers and editable YAML prompts.",
+  "default_level": "medium",
+  "content_file": ".agentink/spec-flow.yaml",
+  "levels": {
+    "light": {
+      "summary": "Single-area bounded change.",
+      "max_tasks": 3,
+      "max_questions": 2,
+      "hard_critic_passes": 0,
+      "require_adr": false,
+      "postmortem": false
+    },
+    "medium": {
+      "summary": "Default for single-owner repos.",
+      "max_tasks": 8,
+      "max_questions": 8,
+      "hard_critic_passes": 1,
+      "require_adr": false,
+      "postmortem": true
+    }
+  },
+  "stages": [
+    {
+      "id": "backlog",
+      "label": "Backlog",
+      "allowed_statuses": ["todo"],
+      "default_status": "todo",
+      "role": "backlog",
+      "description": "Queued specs."
+    },
+    {
+      "id": "analyst",
+      "label": "Analyst",
+      "allowed_statuses": ["doing", "blocked"],
+      "default_status": "doing",
+      "role": "analysis",
+      "actor": "analyst",
+      "default_level": "medium",
+      "model": "sonnet",
+      "effort": "medium",
+      "critic": "none",
+      "prompt_hint": "Keep framing concise and batch scope questions via ink ask."
+    },
+    {
+      "id": "done",
+      "label": "Done",
+      "allowed_statuses": ["done"],
+      "default_status": "done",
+      "terminal": true,
+      "role": "done"
+    }
+  ],
+  "transitions": [
+    { "from": "backlog", "to": "analyst" },
+    { "from": "analyst", "to": "done", "guards": ["require_note"] }
+  ]
+}

@@ -6806,3 +6806,139 @@ dialog::backdrop {
     }
   }
 }
+
+/* Workflow & Spec-Flow Studio + Village layout generator controls */
+.build-gen-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.wf-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.workflow-studio-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.wf-studio-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.wf-studio-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.wf-studio-tabs {
+  align-self: flex-start;
+}
+
+.wf-studio-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.wf-stages-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.wf-stages-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.wf-stage-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt, var(--surface));
+}
+
+.wf-stage-row-head,
+.wf-stage-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.wf-stage-id {
+  max-width: 140px;
+  font-family: var(--font-mono);
+}
+
+.wf-stage-label {
+  flex: 1 1 160px;
+}
+
+.wf-stage-model {
+  flex: 1 1 180px;
+  font-family: var(--font-mono);
+}
+
+.wf-stage-hint {
+  width: 100%;
+}
+
+.wf-stage-move-btns {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.wf-code-editor {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  tab-size: 2;
+  min-height: 280px;
+}
+
+.wf-studio-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.wf-studio-footer-left,
+.wf-studio-footer-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.profile-wf-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}

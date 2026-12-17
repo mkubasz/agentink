@@ -41,8 +41,9 @@ type storedStewardConfig struct {
 	ActiveProvider    string           `json:"active_provider"`
 	PermissionMode    string           `json:"permission_mode"`
 	MaxIterations     int              `json:"max_iterations"`
-	MaxActiveMissions int              `json:"max_active_missions,omitempty"`
-	Temperature       float64          `json:"temperature"`
+	MaxActiveMissions int               `json:"max_active_missions,omitempty"`
+	ProfileWorkflows  map[string]string `json:"profile_workflows,omitempty"`
+	Temperature       float64           `json:"temperature"`
 	SystemPrompt      string           `json:"system_prompt,omitempty"`
 	Providers         []ProviderConfig `json:"providers"`
 	UpdatedAt         *time.Time       `json:"updated_at,omitempty"`
@@ -61,6 +62,7 @@ type Vault struct {
 	permissionMode    string
 	maxIterations     int
 	maxActiveMissions int
+	profileWorkflows  map[string]string
 	temperature       float64
 	systemPrompt      string
 	updatedAt         *time.Time
@@ -81,9 +83,10 @@ func OpenVault(path string, lookPath func(string) (string, error)) (*Vault, erro
 		enabled:        true,
 		name:           defaultStewardName,
 		language:       LanguageEnglish,
-		permissionMode: PermissionAsk,
-		maxIterations:  defaultMaxIterations,
-		temperature:    defaultTemperature,
+		permissionMode:   PermissionAsk,
+		maxIterations:    defaultMaxIterations,
+		profileWorkflows: make(map[string]string),
+		temperature:      defaultTemperature,
 		providers:      make(map[string]ProviderConfig),
 	}
 
@@ -151,6 +154,10 @@ func (v *Vault) applyStoredTuning(doc storedStewardConfig) {
 
 	if doc.MaxActiveMissions >= MinMaxActiveMissions && doc.MaxActiveMissions <= MaxMaxActiveMissions {
 		v.maxActiveMissions = doc.MaxActiveMissions
+	}
+
+	if len(doc.ProfileWorkflows) > 0 {
+		v.profileWorkflows = normalizeProfileWorkflows(doc.ProfileWorkflows)
 	}
 
 	if doc.Temperature >= 0 && doc.Temperature <= 2 {
@@ -250,6 +257,14 @@ func (v *Vault) MaxActiveMissions() int {
 	return v.maxActiveMissions
 }
 
+// ProfileWorkflows returns a copy of per-profile default workflow preset overrides.
+func (v *Vault) ProfileWorkflows() map[string]string {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+
+	return cloneStringMap(v.profileWorkflows)
+}
+
 // UpdateConfig updates top-level Steward profile settings and persists atomically.
 func (v *Vault) UpdateConfig(req api.UpdateStewardConfigRequest, now time.Time) (api.StewardConfigPublic, error) {
 	v.mu.Lock()
@@ -334,6 +349,30 @@ func (v *Vault) applyConfigOptionsLocked(req api.UpdateStewardConfigRequest, now
 		}
 
 		v.systemPrompt = sp
+	}
+
+	if req.ProfileWorkflows != nil {
+		if v.profileWorkflows == nil {
+			v.profileWorkflows = make(map[string]string)
+		}
+
+		for rawProf, rawWF := range req.ProfileWorkflows {
+			prof := strings.TrimSpace(strings.ToLower(rawProf))
+			if !providerIDRe.MatchString(prof) {
+				continue
+			}
+
+			wfID := strings.TrimSpace(strings.ToLower(rawWF))
+			if wfID == "" {
+				delete(v.profileWorkflows, prof)
+
+				continue
+			}
+
+			if providerIDRe.MatchString(wfID) {
+				v.profileWorkflows[prof] = wfID
+			}
+		}
 	}
 
 	ts := now.UTC()
@@ -437,6 +476,7 @@ func (v *Vault) publicLocked() api.StewardConfigPublic {
 		PermissionMode:    v.permissionMode,
 		MaxIterations:     v.maxIterations,
 		MaxActiveMissions: v.maxActiveMissions,
+		ProfileWorkflows:  cloneStringMap(v.profileWorkflows),
 		Temperature:       v.temperature,
 		SystemPrompt:      v.systemPrompt,
 		Providers:         providers,
@@ -462,6 +502,7 @@ func (v *Vault) persistLocked() error {
 		PermissionMode:    v.permissionMode,
 		MaxIterations:     v.maxIterations,
 		MaxActiveMissions: v.maxActiveMissions,
+		ProfileWorkflows:  cloneStringMap(v.profileWorkflows),
 		Temperature:       v.temperature,
 		SystemPrompt:      v.systemPrompt,
 		Providers:         make([]ProviderConfig, 0, len(v.order)),
@@ -497,4 +538,32 @@ func (v *Vault) persistLocked() error {
 	}
 
 	return nil
+}
+
+func normalizeProfileWorkflows(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+
+	for k, val := range in {
+		prof := strings.TrimSpace(strings.ToLower(k))
+		wf := strings.TrimSpace(strings.ToLower(val))
+
+		if providerIDRe.MatchString(prof) && providerIDRe.MatchString(wf) {
+			out[prof] = wf
+		}
+	}
+
+	return out
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+
+	return out
 }

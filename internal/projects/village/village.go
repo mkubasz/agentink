@@ -399,11 +399,13 @@ type Publisher interface {
 	Publish(context.Context, eventlog.Envelope) error
 }
 
-// Handler serves GET /v1/villages and GET/PUT/DELETE /v1/projects/{slug}/village.
+// Handler serves GET /v1/villages, GET /v1/village-styles, and
+// GET/PUT/DELETE/POST generate /v1/projects/{slug}/village.
 type Handler struct {
-	projects Projects
-	bus      Publisher
-	now      func() time.Time
+	projects       Projects
+	bus            Publisher
+	now            func() time.Time
+	workflowLookup func(slug string) (api.WorkflowDefinition, bool)
 }
 
 // NewHandler constructs a village HTTP handler.
@@ -413,6 +415,21 @@ func NewHandler(projects Projects, bus Publisher, now func() time.Time) *Handler
 	}
 
 	return &Handler{projects: projects, bus: bus, now: now}
+}
+
+// WithWorkflowLookup attaches an optional project workflow lookup so generated
+// villages adapt their buildings to each project's custom workflow stages.
+func (h *Handler) WithWorkflowLookup(fn func(slug string) (api.WorkflowDefinition, bool)) *Handler {
+	h.workflowLookup = fn
+
+	return h
+}
+
+// HandleStyles serves GET /v1/village-styles.
+func (h *Handler) HandleStyles(w http.ResponseWriter, _ *http.Request) {
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"styles": LayoutStyles(),
+	})
 }
 
 // HandleList serves GET /v1/villages (optional ?project=<slug>).
@@ -426,7 +443,7 @@ func (h *Handler) HandleList(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		out = append(out, projectVillageView(proj))
+		out = append(out, h.projectVillageView(proj))
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, api.VillagesResponse{Villages: out})
@@ -441,7 +458,7 @@ func (h *Handler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpapi.WriteJSON(w, http.StatusOK, projectVillageView(proj))
+	httpapi.WriteJSON(w, http.StatusOK, h.projectVillageView(proj))
 }
 
 // HandlePut serves PUT /v1/projects/{slug}/village.
@@ -503,6 +520,70 @@ func (h *Handler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// HandleGenerate serves POST /v1/projects/{slug}/village/generate, creating a
+// procedural layout (optionally adapted to the project's workflow stages) and
+// saving it to .agentink/village.json unless save=false.
+func (h *Handler) HandleGenerate(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+
+	proj, err := h.projects.Get(slug)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("%w: %s", ErrProjectNotFound, slug))
+
+		return
+	}
+
+	var req api.GenerateVillageRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if decErr := httpapi.Decode(r, &req); decErr != nil {
+			httpapi.WriteError(w, http.StatusBadRequest, decErr)
+
+			return
+		}
+	}
+
+	seed := strings.TrimSpace(req.Seed)
+	if seed == "" {
+		seed = fmt.Sprintf("%s-%d", proj.Slug, h.now().UTC().UnixNano())
+	}
+
+	var wfPtr *api.WorkflowDefinition
+
+	if req.SyncWorkflow && h.workflowLookup != nil {
+		if wf, ok := h.workflowLookup(proj.Slug); ok {
+			wfPtr = &wf
+		}
+	}
+
+	generated := GenerateLayout(seed, req.Style, wfPtr)
+
+	shouldSave := true
+	if req.Save != nil {
+		shouldSave = *req.Save
+	}
+
+	source := "generated"
+
+	if shouldSave && strings.TrimSpace(proj.Path) != "" {
+		saved, saveErr := Save(proj.Path, generated)
+		if saveErr != nil {
+			writeVillageError(w, saveErr)
+
+			return
+		}
+
+		generated = saved
+		source = "file"
+		h.emitUpdated(r.Context(), proj.Slug, source)
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, api.ProjectVillage{
+		Project: proj.Slug,
+		Layout:  generated,
+		Source:  source,
+	})
+}
+
 func (h *Handler) emitUpdated(ctx context.Context, slug, source string) {
 	if h.bus == nil {
 		return
@@ -528,7 +609,7 @@ func (h *Handler) emitUpdated(ctx context.Context, slug, source string) {
 	})
 }
 
-func projectVillageView(proj api.Project) api.ProjectVillage {
+func (h *Handler) projectVillageView(proj api.Project) api.ProjectVillage {
 	layout, present, err := Load(proj.Path)
 	if err != nil {
 		return api.ProjectVillage{
@@ -539,15 +620,36 @@ func projectVillageView(proj api.Project) api.ProjectVillage {
 		}
 	}
 
-	source := "default"
 	if present {
-		source = "file"
+		return api.ProjectVillage{
+			Project: proj.Slug,
+			Layout:  layout,
+			Source:  "file",
+		}
+	}
+
+	var wfPtr *api.WorkflowDefinition
+
+	if h.workflowLookup != nil {
+		if wf, ok := h.workflowLookup(proj.Slug); ok {
+			wfPtr = &wf
+		}
+	}
+
+	// Projects without an explicit .agentink/village.json receive a deterministic,
+	// slug-seeded layout adapted to their workflow so every village feels distinct.
+	if strings.TrimSpace(proj.Slug) != "" {
+		return api.ProjectVillage{
+			Project: proj.Slug,
+			Layout:  GenerateLayout(proj.Slug, "", wfPtr),
+			Source:  "default",
+		}
 	}
 
 	return api.ProjectVillage{
 		Project: proj.Slug,
 		Layout:  layout,
-		Source:  source,
+		Source:  "default",
 	}
 }
 
