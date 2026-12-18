@@ -236,6 +236,10 @@ ink device add manta --project agentink --profile supernote-manta
 
 Or watch a Syncthing-synced folder directly via `--watch <device>=<path>` (or `$AGENTINK_WATCH`).
 
+### Local feature branches (optional)
+
+If your clone uses Git Flow with `main` and `develop`, run `git flow feature start <name>` to branch from `develop`. After committing your changes, run `git flow feature finish <name>` to merge back into `develop` and remove the local feature branch. Neither command pushes by default.
+
 ---
 
 ## 🔌 Model Context Protocol (`ink mcp`)
