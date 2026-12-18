@@ -17,6 +17,19 @@ build:
     {{go}} build -ldflags "{{ldflags}}" -o bin/inkd ./cmd/inkd
     {{go}} build -ldflags "{{ldflags}}" -o bin/ink ./cmd/ink
 
+# Build the Tauri shell and stage matching Go binaries without replacing bin/inkd.
+tauri-build:
+    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --manifest-path ui/tauri/Cargo.toml
+
+# Open an isolated, disposable AgentInk preview, never the live profile.
+tauri-preview: tauri-build
+    AGENTINK_BUILD_VERSION="{{version}}" cargo run --locked --manifest-path ui/tauri/Cargo.toml -- --preview
+
+# Build bin/debug/{ink,inkd} for Delve without replacing the normal binaries.
+build-debug:
+    {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o bin/debug/inkd ./cmd/inkd
+    {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o bin/debug/ink ./cmd/ink
+
 # Build and symlink bin/ink and bin/inkd into ~/.local/bin so `ink` is always on PATH.
 install: build
     mkdir -p "$HOME/.local/bin"
@@ -60,10 +73,97 @@ audit:
     {{go}} vet ./...
     @if command -v govulncheck >/dev/null 2>&1; then govulncheck ./...; else echo "govulncheck not installed (go install golang.org/x/vuln/cmd/govulncheck@latest)"; fi
 
+# Install pinned developer binaries under bin/go-tools, without changing go.mod or PATH.
+go-tools:
+    GOBIN="$PWD/bin/go-tools" {{go}} install github.com/go-delve/delve/cmd/dlv@v1.28.0
+    GOBIN="$PWD/bin/go-tools" {{go}} install golang.org/x/tools/gopls@v0.25.0
+    GOBIN="$PWD/bin/go-tools" {{go}} install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+    GOBIN="$PWD/bin/go-tools" {{go}} install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+
+# Apply the Go formatters in .golangci.yml to selected files or packages.
+[positional-arguments]
+go-fmt *paths:
+    PATH="$PWD/bin/go-tools:$PATH" golangci-lint fmt "$@"
+
+# Check formatting without editing Go files (all packages when no paths are passed).
+[positional-arguments]
+go-fmt-check *paths:
+    PATH="$PWD/bin/go-tools:$PATH" golangci-lint fmt --diff "$@"
+
+# Run the existing Go lint policy, including the tagged e2e packages.
+go-lint:
+    PATH="$PWD/bin/go-tools:$PATH" golangci-lint run ./...
+    PATH="$PWD/bin/go-tools:$PATH" golangci-lint run --build-tags e2e ./e2e/...
+
+# Run only gosec and save a local SARIF report; default to all Go packages.
+[positional-arguments]
+go-sast *packages:
+    @umask 077; mkdir -p .data/go-quality; \
+      if [ "$#" -eq 0 ]; then set -- ./...; fi; \
+      ./bin/go-tools/golangci-lint run --enable-only gosec \
+        --output.sarif.path .data/go-quality/gosec.sarif -- "$@"
+
+# Run the Go quality checks without Python, JavaScript, or SonarQube.
+go-quality: go-fmt-check go-lint
+    {{go}} test -count=1 ./...
+
+# Ask the Go language server to diagnose specific source files.
+[positional-arguments]
+go-diagnostics file *files:
+    ./bin/go-tools/gopls check "$@"
+
+# Launch a build-debug binary in local Delve; pass program flags after --.
+[positional-arguments]
+go-debug binary *args:
+    @case "$1" in ink|inkd) binary="$1";; *) printf 'Choose ink or inkd.\n' >&2; exit 2;; esac; shift; \
+      if [ ! -x "./bin/debug/$binary" ]; then printf 'Run just build-debug first.\n' >&2; exit 1; fi; \
+      exec ./bin/go-tools/dlv exec "./bin/debug/$binary" "$@"
+
+# Debug package tests interactively with Delve; pass test flags after --.
+[positional-arguments]
+go-debug-test package="./internal/agents/domain" *args:
+    ./bin/go-tools/dlv test "$@"
+
+# Repeat a benchmark without running unit tests. Override package, regex, count, and duration as needed.
+[positional-arguments]
+go-bench package="./internal/agents/domain" pattern="ActivityState" count="6" duration="1s":
+    @{{go}} test -run '^$' -bench "$2" -benchmem -count "$3" -benchtime "$4" "$1"
+
+# Compare raw go-bench captures from the same machine and toolchain.
+[positional-arguments]
+go-benchstat before after:
+    ./bin/go-tools/benchstat "$@"
+
+# Capture CPU and heap samples for one package in .data/go-quality.
+[positional-arguments]
+go-profile package="./internal/agents/domain" pattern="FoldActivityState" duration="3s":
+    umask 077; mkdir -p .data/go-quality; {{go}} test -run '^$' -bench "$2" -benchtime "$3" -outputdir "$PWD/.data/go-quality" -o "$PWD/.data/go-quality/profile.test" -cpuprofile cpu.prof -memprofile heap.prof "$1"
+
+# Read CPU or heap profile without opening a listener.
+[positional-arguments]
+go-profile-top kind="cpu":
+    @case "$1" in cpu|heap) {{go}} tool pprof -top .data/go-quality/profile.test ".data/go-quality/$1.prof";; *) printf 'Use cpu or heap.\n' >&2; exit 2;; esac
+
+# Generate a Go coverage report for local analysis (including optional SonarQube).
+go-coverage:
+    mkdir -p .data/go-quality
+    {{go}} test -coverprofile=.data/go-quality/cover.out ./...
+
+# Start the optional SonarQube Community server on loopback only.
+sonar-up:
+    docker compose -f deploy/compose.sonar.yml up -d sonarqube
+
+# Analyze Go sources with the official CLI; create a project token in the local UI first.
+sonar-scan:
+    @: "${SONAR_TOKEN:?Export a project token for the local SonarQube server}"
+    docker compose -f deploy/compose.sonar.yml run --rm --no-deps scanner
+
+# Stop the optional server without deleting its local data.
+sonar-down:
+    docker compose -f deploy/compose.sonar.yml down
+
 # golangci-lint, ruff and mypy.
-lint:
-    golangci-lint run ./...
-    golangci-lint run --build-tags e2e ./e2e/...
+lint: go-lint
     {{uv}} run --project worker ruff check worker
     {{uv}} run --project worker mypy worker/inkworker
     {{uv}} run --project scout-lab ruff check scout-lab

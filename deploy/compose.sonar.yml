@@ -1,0 +1,22 @@
+name: agentink-sonar
+
+services:
+  sonarqube:
+    image: sonarqube:community@sha256:823d10b1fb7b1524c9abd339f13caefbe52a5d1e26f5b3d436099b0aa7e941dc
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - sonar-data:/opt/sonarqube/data
+
+  scanner:
+    profiles: [scan]
+    image: sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84
+    working_dir: /usr/src
+    environment:
+      - SONAR_HOST_URL=http://sonarqube:9000
+      - SONAR_TOKEN
+    volumes:
+      - ..:/usr/src:ro
+
+volumes:
+  sonar-data:

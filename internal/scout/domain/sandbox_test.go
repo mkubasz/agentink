@@ -65,11 +65,12 @@ func TestScaffoldSandboxWorkspace_ProducesPython314MarimoOpenShellLab(t *testing
 	assertLabFileContains(t, labDir, "pyproject.toml",
 		`requires-python = ">=3.14"`,
 		`build-backend = "uv_build"`,
-		`uv_build>=0.13.9,<0.14`,
+		`requires = ["uv_build>=0.13.9,<0.15.0"]`,
+		`required-version = ">=0.13.9,<0.15.0"`,
 		`marimo>=0.26.1,<0.27`,
 	)
 	assertLabFileContains(t, labDir, "openshell-policy.yaml", "version: 1", "filesystem_policy:", "/dev/shm", "/home/sandbox", `run_as_user: "1500"`, "pypi_readonly:", "arxiv_readonly:")
-	assertLabFileContains(t, labDir, "Dockerfile", "FROM ghcr.io/astral-sh/uv:0.13.9 AS uv", "FROM python:3.14-slim-bookworm", "EXPOSE 2799", "--watch", "--skip-update-check")
+	assertLabFileContains(t, labDir, "Dockerfile", "FROM ghcr.io/astral-sh/uv:0.14.0 AS uv", "FROM python:3.14-slim-bookworm", "EXPOSE 2799", "--watch", "--skip-update-check")
 	assertLabFileContains(t, labDir, filepath.Join("notebooks", "research_lab.py"), "def _(TOPIC, mo):", "Tokenizer from scratch")
 
 	cmds := domain.BuildOpenShellCommands(cfg)

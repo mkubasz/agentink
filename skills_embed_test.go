@@ -16,6 +16,8 @@ func TestEmbeddedSkillsFS(t *testing.T) {
 	}
 
 	required := []string{
+		"go-performance/SKILL.md",
+		"go-quality/SKILL.md",
 		"ink/SKILL.md",
 		"spec/SKILL.md",
 		"spec-flow/SKILL.md",

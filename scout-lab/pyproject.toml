@@ -30,11 +30,11 @@ data = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.13.9,<0.14"]
+requires = ["uv_build>=0.13.9,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.uv]
-required-version = ">=0.13.9,<0.14"
+required-version = ">=0.13.9,<0.15.0"
 default-groups = ["dev"]
 cache-keys = [{ file = "pyproject.toml" }, { file = "scout_lab/**/*.py" }]
 

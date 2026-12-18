@@ -23,6 +23,9 @@
 - **Go style:** the `samber/cc-skills-golang` skills (`golang-project-layout`,
   `golang-lint`, `golang-testing`, `golang-error-handling`, `golang-naming`);
   `.golangci.yml` is the source of truth; `//nolint:<linter> // reason` only.
+- **Go tooling:** use `.agents/skills/go-quality/SKILL.md` for format, lint,
+  diagnostics, and optional SonarQube. Use `.agents/skills/go-performance/SKILL.md`
+  for benchmarks, profiles, and Delve on isolated test data.
 - **Go config, logging, channels & reliability:**
   - **Config:** keep env/flag resolution in `internal/platform/config/` with an
     explicit boot-time `cfg.Validate()` (loud startup errors, never `panic`),

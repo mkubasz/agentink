@@ -102,10 +102,12 @@ def test_scaffold_research_lab_materializes_complete_workspace(tmp_path: Path) -
     pyproject = (tmp_path / "pyproject.toml").read_text(encoding="utf-8")
     assert 'requires-python = ">=3.14"' in pyproject
     assert 'build-backend = "uv_build"' in pyproject
+    assert 'requires = ["uv_build>=0.13.9,<0.15.0"]' in pyproject
+    assert 'required-version = ">=0.13.9,<0.15.0"' in pyproject
     assert "marimo>=0.26.1,<0.27" in pyproject
 
     dockerfile = (tmp_path / "Dockerfile").read_text(encoding="utf-8")
-    assert "FROM ghcr.io/astral-sh/uv:0.13.9 AS uv" in dockerfile
+    assert "FROM ghcr.io/astral-sh/uv:0.14.0 AS uv" in dockerfile
     assert "FROM python:3.14-slim-bookworm" in dockerfile
     assert "MARIMO_CELL_EXECUTOR_ALLOWLIST" in dockerfile
 

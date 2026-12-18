@@ -204,6 +204,10 @@ ink project list
 
 ### 1. Forge the Binaries
 
+With [mise](https://mise.jdx.dev/) installed, run `mise install` at the repository
+root to install the versions of Go, `just`, Python, and `uv` pinned in `mise.toml`.
+If mise is not activated in your shell, use `mise exec -- just build`.
+
 ```bash
 just build
 # Or build & symlink `ink` and `inkd` into ~/.local/bin:
@@ -240,7 +244,28 @@ Or watch a Syncthing-synced folder directly via `--watch <device>=<path>` (or `$
 
 If your clone uses Git Flow with `main` and `develop`, run `git flow feature start <name>` to branch from `develop`. After committing your changes, run `git flow feature finish <name>` to merge back into `develop` and remove the local feature branch. Neither command pushes by default.
 
+See [Local Go quality workflow](docs/development/go-quality.md) for formatting,
+lint and LSP checks, benchmarks, profiling, Delve, and optional SonarQube.
+
 ---
+
+### Tauri 2 preview
+
+From the repository root, run `just tauri-build` to build the native shell
+or `just tauri-preview` to open it. This requires Rust/Cargo, the normal Go
+toolchain with CGO, and [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/)
+(GTK 3 and WebKitGTK 4.1 on Linux). No separate frontend build is required.
+
+**Preview data is deleted on exit.** Use test data only. The `--preview`
+flag starts the bundled `inkd` with a temporary home, data directory, private
+socket and ephemeral loopback port. It does not connect to your usual hub.
+WebDAV, rendering, agent launch, Rex and Obsidian backup are disabled.
+This is profile isolation, not a filesystem sandbox.
+
+The Cargo build script stages `inkd` and `ink` under `ui/tauri/binaries/`
+for Tauri's `externalBin` and copies them next to the executable. Cross-builds
+require a matching CGO toolchain; Windows IPC is not implemented yet.
+Run `cargo test --locked --manifest-path ui/tauri/Cargo.toml` for Rust tests.
 
 ## 🔌 Model Context Protocol (`ink mcp`)
 

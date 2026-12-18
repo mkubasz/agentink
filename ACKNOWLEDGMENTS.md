@@ -14,6 +14,10 @@ code is not used here (docs/adr/0003):
 
 Third-party software, with licences:
 
+- `tauri`, `tauri-build`, `tauri-plugin-shell` — native WebView, build integration and Rust-side process control (ADR 0022) — Apache-2.0 OR MIT.
+- `tempfile` — isolated preview profiles (ADR 0022) — MIT OR Apache-2.0.
+- `tokio` — bounded asynchronous sidecar startup (ADR 0022) — MIT.
+
 - `samber/cc-skills-golang` — the Go style skills and the `.golangci.yml`
   in this repository — MIT, Copyright 2026 Samuel Berthe.
 - `github.com/oklog/ulid/v2` — ULIDs for events, questions and pages — Apache-2.0.
@@ -40,4 +44,13 @@ Third-party software, with licences:
 - `pydantic`, `orjson`, `structlog` (`scout-lab/pyproject.toml`) — typed config, JSON serialization, and structured logging in `scout-lab/` (ADR 0015) — MIT / Apache-2.0.
 - NVIDIA OpenShell (`github.com/ai-openshell/openshell`, CNCF Sandbox) — optional external sandbox CLI integrated via declarative `openshell-policy.yaml` and CLI commands (ADR 0015) — Apache-2.0.
 - `just` (casey/just) — the task runner, a developer tool only (ADR 0009) — CC0-1.0.
+- Delve (`github.com/go-delve/delve`) — optional Go debugger (ADR 0021) — MIT.
+- `golang.org/x/tools/gopls` and `golang.org/x/perf/cmd/benchstat` — Go language
+  server and benchmark statistics, developer tools only (ADR 0021) — BSD-3-Clause.
+- golangci-lint (`github.com/golangci/golangci-lint/v2`) — Go lint and formatting
+  runner, a developer tool only (ADR 0021) — GPL-3.0.
+- SonarQube Community Build and SonarScanner CLI (SonarSource) — optional local
+  analysis in official container images (ADR 0021) — LGPL-3.0 for the server
+  core and scanner; bundled analyzers are under the
+  [Sonar Source-Available License](https://www.sonarsource.com/license/).
 - Go modules and Python packages are listed in `go.mod`, `worker/pyproject.toml`, and `scout-lab/pyproject.toml`; each new one is recorded here with its licence when it lands.

@@ -40,11 +40,11 @@ data = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.13.9,<0.14"]
+requires = ["uv_build>=0.13.9,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.uv]
-required-version = ">=0.13.9,<0.14"
+required-version = ">=0.13.9,<0.15.0"
 default-groups = ["dev"]
 
 [tool.uv.build-backend]
@@ -86,7 +86,7 @@ def render_dockerfile(marimo_port: int = 2718) -> str:
         f'"--port", "{port}", "--no-token", "/sandbox/notebooks/research_lab.py"]'
     )
     return f"""# AgentInk Scout Research Lab — Python 3.14 + uv + uv_build + Marimo + OpenShell
-FROM ghcr.io/astral-sh/uv:0.13.9 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 FROM python:3.14-slim-bookworm
 
 COPY --from=uv /uv /uvx /bin/

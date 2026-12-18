@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AgentInk",
+  "identifier": "com.aispiritlabs.agentink",
+  "mainBinaryName": "agentink-desktop",
+  "app": {
+    "windows": [],
+    "security": { "capabilities": [] }
+  },
+  "bundle": {
+    "externalBin": ["binaries/inkd", "binaries/ink"],
+    "icon": ["icons/icon.png"]
+  }
+}
