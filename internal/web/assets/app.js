@@ -20,6 +20,10 @@ import {
   defaultVillageLayout,
   getBlueprint,
 } from '/assets/app/village.js';
+import {
+  normalizeTheme as normalizeVillageTheme,
+  resolveGridSize as resolveVillageGridSize,
+} from '/assets/app/village-rules.js';
 import { createMissionDialogController } from '/assets/app/mission-dialog.js';
 import { createKanbanPlansViews } from '/assets/app/kanban-plans.js';
 import { createQuestionDialogController, loadAllRoundDrafts } from '/assets/app/question-dialog.js';
@@ -96,6 +100,7 @@ const state = {
   questionCloseArmed: false,
   bannerKind: '',
   layouts: new Map(),
+  villageMutationSeq: 0,
 };
 
 /* Strict-CSP-safe DOM builder: accepts ONLY CSSOM plain objects for style. */
@@ -144,6 +149,11 @@ function sanitizeVillageLayout(raw) {
     return fallback;
   }
 
+  const gridSize = resolveVillageGridSize(raw);
+  const theme = normalizeVillageTheme(raw.theme);
+  const style = typeof raw.style === 'string' ? raw.style.trim().toLowerCase().slice(0, 32) : '';
+  const seed = typeof raw.seed === 'string' ? raw.seed.trim().slice(0, 96) : '';
+
   const seenTiles = new Set();
   const seenIds = new Set();
   const cleanBuildings = [];
@@ -153,8 +163,8 @@ function sanitizeVillageLayout(raw) {
     if (!item || typeof item !== 'object') continue;
     const bp = BUILDING_CATALOG.find((c) => c.type === item.type);
     if (!bp) continue;
-    const gx = clampGridCoord(item.gx);
-    const gy = clampGridCoord(item.gy);
+    const gx = clampGridCoord(item.gx, gridSize);
+    const gy = clampGridCoord(item.gy, gridSize);
     const tileKey = `${gx},${gy}`;
     if (seenTiles.has(tileKey)) continue;
     seenTiles.add(tileKey);
@@ -182,8 +192,8 @@ function sanitizeVillageLayout(raw) {
       if (typeof r !== 'string') continue;
       const parts = r.split(',');
       if (parts.length !== 2) continue;
-      const gx = clampGridCoord(parts[0]);
-      const gy = clampGridCoord(parts[1]);
+      const gx = clampGridCoord(parts[0], gridSize);
+      const gy = clampGridCoord(parts[1], gridSize);
       const key = `${gx},${gy}`;
       if (!roadSeen.has(key)) {
         roadSeen.add(key);
@@ -192,7 +202,32 @@ function sanitizeVillageLayout(raw) {
     }
   }
 
-  return { buildings: cleanBuildings, roads: cleanRoads };
+  const cleanTiles = [];
+  if (Array.isArray(raw.tiles)) {
+    const tileSeen = new Set();
+    for (const t of raw.tiles) {
+      if (!t || typeof t !== 'object') continue;
+      const gx = clampGridCoord(t.gx, gridSize);
+      const gy = clampGridCoord(t.gy, gridSize);
+      const key = `${gx},${gy}`;
+      if (tileSeen.has(key)) continue;
+      tileSeen.add(key);
+      const kind = typeof t.kind === 'string' && t.kind.trim() ? t.kind.trim().toLowerCase() : 'grass';
+      const elevation = Number(t.elevation) > 0 ? 1 : 0;
+      const prop = typeof t.prop === 'string' ? t.prop.trim().toLowerCase() : '';
+      cleanTiles.push({ gx, gy, kind, elevation, prop });
+    }
+  }
+
+  return {
+    gridSize,
+    theme,
+    style,
+    seed,
+    buildings: cleanBuildings,
+    roads: cleanRoads,
+    tiles: cleanTiles,
+  };
 }
 
 function getVillageLayout(slug) {
@@ -227,6 +262,7 @@ function persistVillageLayoutToHub(slug, layout) {
 
 function saveVillageLayout(slug, layout) {
   if (!slug) return;
+  state.villageMutationSeq += 1;
   const clean = sanitizeVillageLayout(layout);
   state.layouts.set(slug, clean);
   try {
@@ -239,6 +275,7 @@ function saveVillageLayout(slug, layout) {
 
 function resetVillageLayout(slug) {
   if (!slug) return;
+  state.villageMutationSeq += 1;
   const fresh = defaultVillageLayout();
   state.layouts.set(slug, fresh);
   try {
@@ -251,6 +288,29 @@ function resetVillageLayout(slug) {
   }).catch((err) => {
     showBanner(`Could not reset village layout on hub: ${err.message}`, 'error');
   });
+}
+
+async function refreshProjectVillage(slug) {
+  if (!slug) return;
+  const seq = state.villageMutationSeq;
+  try {
+    const pv = await apiFetch(`/v1/projects/${encodeURIComponent(slug)}/village`);
+    if (state.villageMutationSeq !== seq || !pv?.layout) return;
+    const clean = sanitizeVillageLayout(pv.layout);
+    state.layouts.set(slug, clean);
+    if (pv.source === 'file') {
+      try {
+        localStorage.setItem(`${VILLAGE_LAYOUT_PREFIX}${slug}`, JSON.stringify(clean));
+      } catch {
+        // Ignore storage write errors.
+      }
+    }
+    if (state.view === 'village' && getActiveVillageProject()?.slug === slug) {
+      renderVillageView();
+    }
+  } catch {
+    // Keep current in-memory layout on transient fetch error.
+  }
 }
 
 function loadGarrisonFormat() {
@@ -683,6 +743,7 @@ function enterProjectVillage(slug) {
 
 async function refreshAll() {
   try {
+    const villageSeqAtStart = state.villageMutationSeq;
     const inboxParams = new URLSearchParams({ status: state.inboxStatus });
     if (state.project) inboxParams.set('project', state.project);
 
@@ -719,16 +780,18 @@ async function refreshAll() {
         state.workflowsByProject.set(pw.project, normalizeWorkflowDef(pw));
       }
     }
-    for (const pv of villagesResp?.villages ?? []) {
-      if (!pv?.project || !pv.layout) continue;
-      if (pv.source === 'file' || !state.layouts.has(pv.project)) {
-        const clean = sanitizeVillageLayout(pv.layout);
-        state.layouts.set(pv.project, clean);
-        if (pv.source === 'file') {
-          try {
-            localStorage.setItem(`${VILLAGE_LAYOUT_PREFIX}${pv.project}`, JSON.stringify(clean));
-          } catch {
-            // Ignore storage write errors.
+    if (state.villageMutationSeq === villageSeqAtStart) {
+      for (const pv of villagesResp?.villages ?? []) {
+        if (!pv?.project || !pv.layout) continue;
+        if (pv.source === 'file' || !state.layouts.has(pv.project)) {
+          const clean = sanitizeVillageLayout(pv.layout);
+          state.layouts.set(pv.project, clean);
+          if (pv.source === 'file') {
+            try {
+              localStorage.setItem(`${VILLAGE_LAYOUT_PREFIX}${pv.project}`, JSON.stringify(clean));
+            } catch {
+              // Ignore storage write errors.
+            }
           }
         }
       }
@@ -1007,12 +1070,13 @@ function wireSSE() {
       if (evt === 'VillageLayoutUpdated') {
         try {
           const msg = JSON.parse(e.data || '{}');
-          if (msg?.project) {
-            state.layouts.delete(msg.project);
-            localStorage.removeItem(`${VILLAGE_LAYOUT_PREFIX}${msg.project}`);
+          const slug = msg?.project || msg?.data?.project;
+          if (slug) {
+            void refreshProjectVillage(slug);
+            return;
           }
         } catch {
-          // Ignore parse errors.
+          // Fall through to scheduled refresh on parse errors.
         }
       }
       scheduleRefresh();
@@ -1039,6 +1103,9 @@ function applyTheme(scheme) {
   if (meta) meta.content = next;
   document.documentElement.dataset.theme = next;
   scoutController?.refreshTheme();
+  if (state.view === 'village' && typeof renderVillageView === 'function') {
+    renderVillageView();
+  }
 }
 
 function wireThemeAndStorageSync() {
@@ -2122,21 +2189,27 @@ function init() {
     renderVillageView();
   });
 
-  async function generateActiveVillage(syncWorkflow) {
+  async function generateActiveVillage(syncWorkflow, overrideTheme = '') {
     const proj = getActiveVillageProject();
     if (!proj) return;
     const style = document.getElementById('village-style-select')?.value || 'auto';
+    const curLayout = getVillageLayout(proj.slug);
+    const theme = overrideTheme || document.getElementById('village-theme-select')?.value || curLayout?.theme || 'forest';
+    state.villageMutationSeq += 1;
+    const mySeq = state.villageMutationSeq;
     try {
       const pv = await apiFetch(`/v1/projects/${encodeURIComponent(proj.slug)}/village/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           style,
+          theme,
           sync_workflow: Boolean(syncWorkflow),
         }),
       });
+      if (state.villageMutationSeq !== mySeq) return;
       if (pv?.layout) {
-        const clean = sanitizeVillageLayout(pv.layout);
+        const clean = sanitizeVillageLayout({ ...pv.layout, theme: pv.layout.theme || theme });
         state.layouts.set(proj.slug, clean);
         try {
           localStorage.setItem(`${VILLAGE_LAYOUT_PREFIX}${proj.slug}`, JSON.stringify(clean));
@@ -2146,10 +2219,11 @@ function init() {
         state.selectedBuildingId = clean.buildings[0]?.id || null;
       }
       state.movingBuildingId = null;
+      const themeLabel = theme === 'edo' ? 'Old Japan (Edo)' : 'Forest Herbarium';
       showBanner(
         syncWorkflow
-          ? `Synced ${proj.name} Village buildings to active workflow (${style}).`
-          : `Generated fresh ${style === 'auto' ? 'procedural' : style} layout for ${proj.name} Village.`,
+          ? `Synced ${proj.name} Village buildings to active workflow (${themeLabel} · ${style}).`
+          : `Generated fresh ${themeLabel} (${style === 'auto' ? 'procedural' : style}) map for ${proj.name} Village.`,
       );
       renderVillageView();
     } catch (err) {
@@ -2159,6 +2233,21 @@ function init() {
 
   document.getElementById('shuffle-village-btn')?.addEventListener('click', () => void generateActiveVillage(false));
   document.getElementById('sync-village-wf-btn')?.addEventListener('click', () => void generateActiveVillage(true));
+  document.getElementById('village-theme-select')?.addEventListener('change', (e) => {
+    void generateActiveVillage(false, e.target.value);
+  });
+  for (const btn of document.querySelectorAll('[data-village-theme-btn]')) {
+    btn.addEventListener('click', () => {
+      const nextTheme = btn.dataset.villageThemeBtn;
+      const proj = getActiveVillageProject();
+      if (!proj) return;
+      const cur = getVillageLayout(proj.slug);
+      if (normalizeVillageTheme(cur?.theme) === nextTheme) return;
+      const sel = document.getElementById('village-theme-select');
+      if (sel) sel.value = nextTheme;
+      void generateActiveVillage(false, nextTheme);
+    });
+  }
   document.getElementById('open-workflow-studio-btn')?.addEventListener('click', () => {
     void openWorkflowStudio({ projectSlug: state.project || state.projects?.[0]?.slug || '' });
   });

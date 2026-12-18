@@ -125,11 +125,12 @@ func (c *cli) villageGenerate(args []string) error {
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug (default: infer from cwd)")
 	style := fs.String("style", "", "layout archetype (crossroads|crescent|citadel|clearing|twin-lanes)")
+	theme := fs.String("theme", "", "visual theme (forest|edo)")
 	seed := fs.String("seed", "", "optional deterministic seed")
 	syncWF := fs.Bool("sync-workflow", false, "adapt buildings to the project's active workflow stages")
 
 	if pos, err := parseInterspersed(fs, args); err != nil || len(pos) != 0 {
-		return usageError{"village generate takes no positional arguments (flags: --project, --style, --seed, --sync-workflow)"}
+		return usageError{"village generate takes no positional arguments (flags: --project, --style, --theme, --seed, --sync-workflow)"}
 	}
 
 	ctx, cancel := c.ctx()
@@ -142,6 +143,7 @@ func (c *cli) villageGenerate(args []string) error {
 
 	pv, err := c.client.GenerateVillage(ctx, slug, api.GenerateVillageRequest{
 		Style:        *style,
+		Theme:        *theme,
 		Seed:         *seed,
 		SyncWorkflow: *syncWF,
 	})
@@ -157,8 +159,8 @@ func (c *cli) villageAddBuilding(args []string) error {
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug (default: infer from cwd)")
 	bType := fs.String("type", "", "building type (posthouse|guildboard|watchtower|windmill|forge|gate|oak|garrison|library)")
-	x := fs.Int("x", -1, "grid x coordinate (0..7)")
-	y := fs.Int("y", -1, "grid y coordinate (0..7)")
+	x := fs.Int("x", -1, "grid x coordinate (0..gridSize-1)")
+	y := fs.Int("y", -1, "grid y coordinate (0..gridSize-1)")
 	id := fs.String("id", "", "optional building id")
 	label := fs.String("label", "", "optional display label")
 	area := fs.String("area", "", "optional area or #tag filter")
@@ -172,7 +174,7 @@ func (c *cli) villageAddBuilding(args []string) error {
 	}
 
 	if strings.TrimSpace(*bType) == "" || *x < 0 || *y < 0 {
-		return usageError{"village add-building requires --type, --x (0..7) and --y (0..7)"}
+		return usageError{"village add-building requires --type, --x and --y"}
 	}
 
 	ctx, cancel := c.ctx()
@@ -211,12 +213,12 @@ func (c *cli) villageMoveBuilding(args []string) error {
 	fs := flag.NewFlagSet("ink village move-building", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug (default: infer from cwd)")
-	x := fs.Int("x", -1, "new grid x coordinate (0..7)")
-	y := fs.Int("y", -1, "new grid y coordinate (0..7)")
+	x := fs.Int("x", -1, "new grid x coordinate (0..gridSize-1)")
+	y := fs.Int("y", -1, "new grid y coordinate (0..gridSize-1)")
 
 	pos, err := parseInterspersed(fs, args)
 	if err != nil || len(pos) != 1 || *x < 0 || *y < 0 {
-		return usageError{"village move-building requires <id> --x (0..7) --y (0..7)"}
+		return usageError{"village move-building requires <id> --x <gx> --y <gy>"}
 	}
 
 	ctx, cancel := c.ctx()
@@ -375,7 +377,18 @@ func (c *cli) villageReset(args []string) error {
 
 func formatVillage(pv api.ProjectVillage) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "village %s (%s) · %d buildings · %d roads\n", pv.Project, pv.Source, len(pv.Layout.Buildings), len(pv.Layout.Roads))
+
+	grid := pv.Layout.GridSize
+	if grid == 0 {
+		grid = 8
+	}
+
+	theme := pv.Layout.Theme
+	if theme == "" {
+		theme = "forest"
+	}
+
+	fmt.Fprintf(&b, "village %s (%s) · %dx%d · %s · %d buildings · %d roads\n", pv.Project, pv.Source, grid, grid, theme, len(pv.Layout.Buildings), len(pv.Layout.Roads))
 	if pv.Error != "" {
 		fmt.Fprintf(&b, "warning: %s\n", pv.Error)
 	}

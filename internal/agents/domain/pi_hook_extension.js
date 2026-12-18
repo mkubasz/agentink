@@ -43,6 +43,23 @@ function extractTextContent(content) {
   return clipText(parts.join("\n").trim());
 }
 
+function extractThinking(content) {
+  if (!Array.isArray(content)) {
+    return "";
+  }
+  const parts = [];
+  for (const block of content) {
+    if (block && block.type === "thinking" && !block.redacted && typeof block.thinking === "string" && block.thinking.trim()) {
+      parts.push(block.thinking.trim());
+    }
+  }
+  return clipText(parts.join("\n\n"));
+}
+
+function hasToolCall(content) {
+  return Array.isArray(content) && content.some((block) => block && block.type === "toolCall");
+}
+
 function sanitizeValue(val, depth = 0) {
   if (val == null || typeof val === "boolean" || typeof val === "number") {
     return val;
@@ -170,18 +187,24 @@ export default function (pi) {
   if (!pi || typeof pi.on !== "function") {
     return;
   }
-  if (pi.events && pi.events[GUARD]) {
+  // pi gives each extension its own `pi.events` wrapper, so the guard sits on
+  // globalThis: the hook installed globally and the one a managed launch
+  // passes with --extension load in one process, and only the first reports
+  // (INK-15: every event reached the hub twice).
+  if (globalThis[GUARD]) {
     return;
   }
-  if (pi.events) {
-    pi.events[GUARD] = true;
-  }
+  globalThis[GUARD] = true;
 
   const queue = [];
   let draining = false;
   let drainPromise = Promise.resolve();
   const toolArgs = new Map();
-  let lastAssistantText = "";
+  // pendingText is the text of the last assistant message without tool
+  // calls, not yet sent: the turn's reply, sent on agent_settled as turn_end.
+  // A message with tool calls is sent at once as assistant_message.
+  let pendingText = "";
+  let lastText = "";
 
   function drain() {
     if (draining) {
@@ -245,7 +268,8 @@ export default function (pi) {
       if (!text) {
         return;
       }
-      lastAssistantText = "";
+      pendingText = "";
+      lastText = "";
       enqueue({
         ...buildMeta(ctx),
         event: "user_prompt",
@@ -298,32 +322,39 @@ export default function (pi) {
     } catch {}
   });
 
-  pi.on("turn_end", (event) => {
+  pi.on("message_end", (event, ctx) => {
     try {
-      if (event?.message?.role === "assistant") {
-        const text = extractTextContent(event.message.content);
-        if (text) {
-          lastAssistantText = text;
-        }
+      const message = event?.message;
+      if (message?.role !== "assistant") {
+        return;
       }
-    } catch {}
-  });
-
-  pi.on("message_end", (event) => {
-    try {
-      if (event?.message?.role === "assistant") {
-        const text = extractTextContent(event.message.content);
-        if (text) {
-          lastAssistantText = text;
-        }
+      const meta = buildMeta(ctx);
+      if (pendingText) {
+        enqueue({ ...meta, event: "assistant_message", text: pendingText });
+        pendingText = "";
+      }
+      const thinking = extractThinking(message.content);
+      if (thinking) {
+        enqueue({ ...meta, event: "thinking", text: thinking });
+      }
+      const text = extractTextContent(message.content);
+      if (!text) {
+        return;
+      }
+      lastText = text;
+      if (hasToolCall(message.content)) {
+        enqueue({ ...meta, event: "assistant_message", text });
+      } else {
+        pendingText = text;
       }
     } catch {}
   });
 
   pi.on("agent_settled", (event, ctx) => {
     try {
-      const reply = lastAssistantText;
-      lastAssistantText = "";
+      const reply = pendingText || lastText;
+      pendingText = "";
+      lastText = "";
       enqueue({
         ...buildMeta(ctx),
         event: "agent_settled",
@@ -358,9 +389,7 @@ export default function (pi) {
   pi.on("session_shutdown", async (event, ctx) => {
     try {
       toolArgs.clear();
-      if (pi.events) {
-        delete pi.events[GUARD];
-      }
+      delete globalThis[GUARD];
       if (event?.reason !== "reload") {
         enqueue({
           ...buildMeta(ctx),

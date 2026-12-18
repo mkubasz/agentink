@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -162,7 +163,7 @@ func postThousand(t *testing.T, c *client.Client, missionID string) int {
 	changes := 0
 
 	for i := range 1000 {
-		rec := api.MissionActivity{MissionID: missionID, Agent: agentsdomain.AgentClaude, Kind: kinds[i%4], At: base.Add(time.Duration(i) * time.Millisecond)}
+		rec := api.MissionActivity{MissionID: missionID, Agent: agentsdomain.AgentClaude, Kind: kinds[i%4], At: base.Add(time.Duration(i) * time.Millisecond), Text: &api.ClippedText{Text: strconv.Itoa(i)}}
 		if rec.Kind == api.ActivityToolStart || rec.Kind == api.ActivityToolEnd {
 			rec.Tool = "Bash"
 		}

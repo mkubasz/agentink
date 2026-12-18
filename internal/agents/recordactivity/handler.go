@@ -68,13 +68,20 @@ type Handler struct {
 	// stripes orders append, decide and publish per mission without blocking
 	// unrelated active missions behind one global mutex.
 	stripes [activityLockStripes]sync.Mutex
+	// recent holds, per stripe and under its lock, the fingerprints of the
+	// last records of each mission, to drop a doubled hook delivery.
+	recent [activityLockStripes]map[string][]recentRecord
 }
 
-func (h *Handler) missionLock(id string) *sync.Mutex {
+func stripeOf(id string) int {
 	hasher := fnv.New32a()
 	_, _ = hasher.Write([]byte(id))
 
-	return &h.stripes[hasher.Sum32()%activityLockStripes]
+	return int(hasher.Sum32() % activityLockStripes)
+}
+
+func (h *Handler) missionLock(id string) *sync.Mutex {
+	return &h.stripes[stripeOf(id)]
 }
 
 // New wires the slice over the activity store.
@@ -116,14 +123,24 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 
 	rec.Input, rec.Output, rec.Text = masked(rec.Input), masked(rec.Output), masked(rec.Text)
 
-	lock := h.missionLock(cmd.ID)
+	stripe := stripeOf(cmd.ID)
+	lock := &h.stripes[stripe]
 	lock.Lock()
 	defer lock.Unlock()
+
+	sum := fingerprint(rec)
+	if seq, dup := h.duplicateOf(stripe, rec, sum); dup {
+		rec.Seq = seq
+
+		return rec, nil
+	}
 
 	stored, err := h.store.Append(rec)
 	if err != nil {
 		return api.MissionActivity{}, fmt.Errorf("recordactivity: %w", err)
 	}
+
+	h.remember(stripe, stored, sum)
 
 	telemetryChanged := false
 	if h.missions != nil {
@@ -396,7 +413,8 @@ func matchesActivityKind(kind, filter string) bool {
 	case "", "all":
 		return true
 	case "chat", "messages":
-		return kind == api.ActivityPrompt || kind == api.ActivityTurnEnd || kind == api.ActivityNotification
+		return kind == api.ActivityPrompt || kind == api.ActivityTurnEnd || kind == api.ActivityNotification ||
+			kind == api.ActivityAssistantMessage || kind == api.ActivityThinking
 	case "tools":
 		return kind == api.ActivityToolStart || kind == api.ActivityToolEnd || kind == api.ActivityToolFailed
 	case "errors":

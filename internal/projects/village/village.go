@@ -26,14 +26,19 @@ const (
 	// EventVillageLayoutUpdated is emitted when a project's village layout changes via API.
 	EventVillageLayoutUpdated = "VillageLayoutUpdated"
 
-	GridSize         = 8
-	MaxBuildings     = 24
+	// GridSize is the legacy/minimum island dimension (8x8); dynamic maps scale up to MaxGridSize (14x14).
+	GridSize = MinGridSize
+	// MaxBuildings is the upper limit of buildings allowed in a single project village.
+	MaxBuildings = 24
+	// MaxFileBytes bounds the size of .agentink/village.json read from disk.
 	MaxFileBytes     = 262144
 	maxLabelLen      = 48
 	maxFilterAreaLen = 64
 	maxStageRoleLen  = 32
 	maxBoundStages   = 12
 	maxStageNameLen  = 64
+	maxSeedLen       = 96
+	maxStyleLen      = 32
 )
 
 var (
@@ -62,100 +67,264 @@ func BuildingTypes() []string {
 	return []string{"posthouse", "guildboard", "watchtower", "windmill", "forge", "gate", "oak", "garrison", "library"}
 }
 
-// DefaultLayout returns the built-in 9-building, 8-road starter village.
+// DefaultLayout returns the built-in 9-building procedural starter village
+// on a spacious 10x10 forest island obeying all spacing and terrain rules.
 func DefaultLayout() api.VillageLayout {
-	return api.VillageLayout{
-		Buildings: []api.VillageBuilding{
-			{ID: "b-watchtower", Type: "watchtower", Label: "Watchtower", GX: 0, GY: 2},
-			{ID: "b-oak", Type: "oak", Label: "Oak Archive", GX: 2, GY: 0},
-			{ID: "b-posthouse", Type: "posthouse", Label: "Post House", GX: 0, GY: 5},
-			{ID: "b-forge", Type: "forge", Label: "Blacksmith Forge", GX: 3, GY: 3},
-			{ID: "b-windmill", Type: "windmill", Label: "Architect Study", GX: 5, GY: 0},
-			{ID: "b-library", Type: "library", Label: "Herbarium Study", GX: 2, GY: 7},
-			{ID: "b-garrison", Type: "garrison", Label: "Garrison", GX: 5, GY: 5},
-			{ID: "b-guildboard", Type: "guildboard", Label: "Guild Board", GX: 7, GY: 2},
-			{ID: "b-gate", Type: "gate", Label: "Stone Gate", GX: 6, GY: 7},
-		},
-		Roads: []string{"1,5", "2,5", "3,5", "4,5", "3,4", "4,4", "5,4", "5,6"},
-	}
+	return GenerateLayoutWithTheme("default-herbarium", StyleCrossroads, ThemeForest, nil)
 }
 
-// ValidateAndNormalize validates layout strictly and returns a clean copy.
+// ValidateAndNormalize validates layout strictly (including spacing and terrain rules)
+// and returns a clean normalized copy.
 func ValidateAndNormalize(in api.VillageLayout) (api.VillageLayout, error) {
+	return validateAndNormalize(in, true)
+}
+
+func validateAndNormalize(in api.VillageLayout, strictRules bool) (api.VillageLayout, error) {
 	if len(in.Buildings) > MaxBuildings {
 		return api.VillageLayout{}, fmt.Errorf("%w: at most %d buildings allowed (got %d)", ErrInvalidVillage, MaxBuildings, len(in.Buildings))
 	}
 
-	seenTiles := make(map[string]struct{}, len(in.Buildings))
-	seenIDs := make(map[string]struct{}, len(in.Buildings))
-	buildings := make([]api.VillageBuilding, 0, len(in.Buildings))
+	gridSize, err := ResolveGridSize(in)
+	if err != nil {
+		return api.VillageLayout{}, err
+	}
 
-	for i, b := range in.Buildings {
-		bType := strings.TrimSpace(strings.ToLower(b.Type))
-		defaultName, ok := buildingDefaultNames[bType]
-		if !ok {
-			return api.VillageLayout{}, fmt.Errorf("%w: building[%d] unknown type %q", ErrInvalidVillage, i, b.Type)
+	theme := NormalizeTheme(in.Theme)
+	if theme == "" {
+		return api.VillageLayout{}, fmt.Errorf("%w: unknown theme %q", ErrInvalidVillage, in.Theme)
+	}
+
+	tileMap, err := normalizeTiles(in.Tiles, gridSize)
+	if err != nil {
+		return api.VillageLayout{}, err
+	}
+
+	buildings, seenTiles, err := normalizeBuildings(in.Buildings, gridSize, tileMap, strictRules)
+	if err != nil {
+		return api.VillageLayout{}, err
+	}
+
+	roads, err := normalizeRoads(in.Roads, gridSize, seenTiles, tileMap)
+	if err != nil {
+		return api.VillageLayout{}, err
+	}
+
+	tiles := compactTileMap(tileMap)
+
+	return api.VillageLayout{
+		GridSize:  gridSize,
+		Theme:     theme,
+		Style:     trimRunes(strings.ToLower(strings.TrimSpace(in.Style)), maxStyleLen),
+		Seed:      trimRunes(strings.TrimSpace(in.Seed), maxSeedLen),
+		Buildings: buildings,
+		Roads:     roads,
+		Tiles:     tiles,
+	}, nil
+}
+
+func normalizeTiles(in []api.VillageTile, gridSize int) (map[gridCoord]api.VillageTile, error) {
+	tileMap := make(map[gridCoord]api.VillageTile, len(in))
+
+	for i, t := range in {
+		if t.GX < 0 || t.GX >= gridSize || t.GY < 0 || t.GY >= gridSize {
+			return nil, fmt.Errorf("%w: tiles[%d] coordinates (%d,%d) out of 0..%d bounds", ErrInvalidVillage, i, t.GX, t.GY, gridSize-1)
 		}
 
-		if b.GX < 0 || b.GX >= GridSize || b.GY < 0 || b.GY >= GridSize {
-			return api.VillageLayout{}, fmt.Errorf("%w: building[%d] coordinates (%d,%d) out of 0..%d bounds", ErrInvalidVillage, i, b.GX, b.GY, GridSize-1)
+		kind := strings.ToLower(strings.TrimSpace(t.Kind))
+		if kind == "" {
+			kind = TileGrass
 		}
 
-		tileKey := fmt.Sprintf("%d,%d", b.GX, b.GY)
-		if _, dup := seenTiles[tileKey]; dup {
-			return api.VillageLayout{}, fmt.Errorf("%w: duplicate building on tile %s", ErrInvalidVillage, tileKey)
+		if !validTileKinds[kind] {
+			return nil, fmt.Errorf("%w: tiles[%d] unknown kind %q", ErrInvalidVillage, i, t.Kind)
+		}
+
+		elev := clampElevation(t.Elevation, kind)
+
+		prop := strings.ToLower(strings.TrimSpace(t.Prop))
+		if !validProps[prop] {
+			return nil, fmt.Errorf("%w: tiles[%d] unknown prop %q", ErrInvalidVillage, i, t.Prop)
+		}
+
+		if kind == TileWater || kind == TileBridge {
+			prop = ""
+		}
+
+		tileMap[gridCoord{t.GX, t.GY}] = api.VillageTile{
+			GX:        t.GX,
+			GY:        t.GY,
+			Kind:      kind,
+			Elevation: elev,
+			Prop:      prop,
+		}
+	}
+
+	return tileMap, nil
+}
+
+func clampElevation(elev int, kind string) int {
+	if kind == TileWater || kind == TileBridge || elev < 0 {
+		return 0
+	}
+
+	if elev > 1 {
+		return 1
+	}
+
+	return elev
+}
+
+func normalizeBuildings(
+	in []api.VillageBuilding,
+	gridSize int,
+	tileMap map[gridCoord]api.VillageTile,
+	strictRules bool,
+) ([]api.VillageBuilding, map[string]struct{}, error) {
+	seenTiles := make(map[string]struct{}, len(in))
+	seenIDs := make(map[string]struct{}, len(in))
+	buildings := make([]api.VillageBuilding, 0, len(in))
+
+	for i, b := range in {
+		clean, tileKey, err := normalizeOneBuilding(i, b, gridSize, tileMap, seenTiles, seenIDs, buildings, strictRules)
+		if err != nil {
+			return nil, nil, err
 		}
 
 		seenTiles[tileKey] = struct{}{}
-
-		id := strings.TrimSpace(b.ID)
-		if id == "" {
-			id = fmt.Sprintf("b-%s-%d-%d", bType, b.GX, b.GY)
-		}
-
-		if _, dup := seenIDs[id]; dup {
-			id = fmt.Sprintf("%s-%d", id, i)
-		}
-
-		seenIDs[id] = struct{}{}
-
-		label := trimRunes(strings.TrimSpace(b.Label), maxLabelLen)
-		if label == "" {
-			label = defaultName
-		}
-
-		var bound []string
-		for _, s := range b.BoundStages {
-			trimmed := trimRunes(strings.TrimSpace(s), maxStageNameLen)
-			if trimmed == "" {
-				continue
-			}
-
-			bound = append(bound, trimmed)
-			if len(bound) >= maxBoundStages {
-				break
-			}
-		}
-
-		buildings = append(buildings, api.VillageBuilding{
-			ID:          id,
-			Type:        bType,
-			Label:       label,
-			GX:          b.GX,
-			GY:          b.GY,
-			FilterArea:  trimRunes(strings.TrimSpace(b.FilterArea), maxFilterAreaLen),
-			StageRole:   trimRunes(strings.TrimSpace(b.StageRole), maxStageRoleLen),
-			BoundStages: bound,
-		})
+		seenIDs[clean.ID] = struct{}{}
+		buildings = append(buildings, clean)
 	}
 
-	roads := make([]string, 0, len(in.Roads))
-	seenRoads := make(map[string]struct{}, len(in.Roads))
+	return buildings, seenTiles, nil
+}
 
-	for i, r := range in.Roads {
-		gx, gy, err := parseCoordPair(r)
+func normalizeOneBuilding(
+	idx int,
+	b api.VillageBuilding,
+	gridSize int,
+	tileMap map[gridCoord]api.VillageTile,
+	seenTiles, seenIDs map[string]struct{},
+	prevBuildings []api.VillageBuilding,
+	strictRules bool,
+) (api.VillageBuilding, string, error) {
+	bType := strings.TrimSpace(strings.ToLower(b.Type))
+
+	defaultName, ok := buildingDefaultNames[bType]
+	if !ok {
+		return api.VillageBuilding{}, "", fmt.Errorf("%w: building[%d] unknown type %q", ErrInvalidVillage, idx, b.Type)
+	}
+
+	if b.GX < 0 || b.GX >= gridSize || b.GY < 0 || b.GY >= gridSize {
+		return api.VillageBuilding{}, "", fmt.Errorf("%w: building[%d] coordinates (%d,%d) out of 0..%d bounds", ErrInvalidVillage, idx, b.GX, b.GY, gridSize-1)
+	}
+
+	tileKey := fmt.Sprintf("%d,%d", b.GX, b.GY)
+	if _, dup := seenTiles[tileKey]; dup {
+		return api.VillageBuilding{}, "", fmt.Errorf("%w: duplicate building on tile %s", ErrInvalidVillage, tileKey)
+	}
+
+	if err := checkBuildingTerrainAndClearProp(idx, b.GX, b.GY, tileMap); err != nil {
+		return api.VillageBuilding{}, "", err
+	}
+
+	if strictRules {
+		if err := checkStrictSpacing(idx, b.GX, b.GY, prevBuildings); err != nil {
+			return api.VillageBuilding{}, "", err
+		}
+	}
+
+	id := uniqueBuildingID(b.ID, bType, b.GX, b.GY, idx, seenIDs)
+
+	label := trimRunes(strings.TrimSpace(b.Label), maxLabelLen)
+	if label == "" {
+		label = defaultName
+	}
+
+	return api.VillageBuilding{
+		ID:          id,
+		Type:        bType,
+		Label:       label,
+		GX:          b.GX,
+		GY:          b.GY,
+		FilterArea:  trimRunes(strings.TrimSpace(b.FilterArea), maxFilterAreaLen),
+		StageRole:   trimRunes(strings.TrimSpace(b.StageRole), maxStageRoleLen),
+		BoundStages: cleanBoundStages(b.BoundStages),
+	}, tileKey, nil
+}
+
+func checkBuildingTerrainAndClearProp(idx, gx, gy int, tileMap map[gridCoord]api.VillageTile) error {
+	coord := gridCoord{gx, gy}
+	t, hasTile := tileMap[coord]
+	if !hasTile {
+		return nil
+	}
+
+	if isUnbuildableTerrain(t.Kind) {
+		return fmt.Errorf("%w: building[%d] at (%d,%d) cannot sit on %s", ErrInvalidVillage, idx, gx, gy, t.Kind)
+	}
+
+	if t.Prop != "" {
+		t.Prop = ""
+		tileMap[coord] = t
+	}
+
+	return nil
+}
+
+func checkStrictSpacing(idx, gx, gy int, prevBuildings []api.VillageBuilding) error {
+	for _, prev := range prevBuildings {
+		if chebyshevDist(gx, gy, prev.GX, prev.GY) < MinBuildingSpacing {
+			return fmt.Errorf("%w: building[%d] (%d,%d) too close to %q (%d,%d); keep at least 1 empty tile between buildings", ErrInvalidVillage, idx, gx, gy, prev.Label, prev.GX, prev.GY)
+		}
+	}
+
+	return nil
+}
+
+func uniqueBuildingID(rawID, bType string, gx, gy, idx int, seenIDs map[string]struct{}) string {
+	id := strings.TrimSpace(rawID)
+	if id == "" {
+		id = fmt.Sprintf("b-%s-%d-%d", bType, gx, gy)
+	}
+
+	if _, dup := seenIDs[id]; dup {
+		id = fmt.Sprintf("%s-%d", id, idx)
+	}
+
+	return id
+}
+
+func cleanBoundStages(stages []string) []string {
+	var bound []string
+
+	for _, s := range stages {
+		trimmed := trimRunes(strings.TrimSpace(s), maxStageNameLen)
+		if trimmed == "" {
+			continue
+		}
+
+		bound = append(bound, trimmed)
+		if len(bound) >= maxBoundStages {
+			break
+		}
+	}
+
+	return bound
+}
+
+func normalizeRoads(
+	in []string,
+	gridSize int,
+	seenTiles map[string]struct{},
+	tileMap map[gridCoord]api.VillageTile,
+) ([]string, error) {
+	roads := make([]string, 0, len(in))
+	seenRoads := make(map[string]struct{}, len(in))
+
+	for i, r := range in {
+		gx, gy, err := parseCoordPairBounds(r, gridSize)
 		if err != nil {
-			return api.VillageLayout{}, fmt.Errorf("%w: roads[%d] %q: %w", ErrInvalidVillage, i, r, err)
+			return nil, fmt.Errorf("%w: roads[%d] %q: %w", ErrInvalidVillage, i, r, err)
 		}
 
 		key := fmt.Sprintf("%d,%d", gx, gy)
@@ -163,14 +332,51 @@ func ValidateAndNormalize(in api.VillageLayout) (api.VillageLayout, error) {
 			continue
 		}
 
+		if _, onBuilding := seenTiles[key]; onBuilding {
+			continue
+		}
+
 		seenRoads[key] = struct{}{}
 		roads = append(roads, key)
+		promoteRoadTile(gridCoord{gx, gy}, tileMap)
 	}
 
-	return api.VillageLayout{
-		Buildings: buildings,
-		Roads:     roads,
-	}, nil
+	return roads, nil
+}
+
+func promoteRoadTile(coord gridCoord, tileMap map[gridCoord]api.VillageTile) {
+	t, hasTile := tileMap[coord]
+	if !hasTile {
+		return
+	}
+
+	if t.Kind == TileWater {
+		t.Kind = TileBridge
+		t.Prop = ""
+		tileMap[coord] = t
+
+		return
+	}
+
+	if t.Prop != "" {
+		t.Prop = ""
+		tileMap[coord] = t
+	}
+}
+
+func compactTileMap(tileMap map[gridCoord]api.VillageTile) []api.VillageTile {
+	tiles := make([]api.VillageTile, 0, len(tileMap))
+	for _, t := range tileMap {
+		if t.Kind == TileGrass && t.Elevation == 0 && t.Prop == "" {
+			continue
+		}
+
+		tiles = append(tiles, t)
+	}
+
+	sortTilesCanonical(tiles)
+
+	return tiles
 }
 
 // Load reads .agentink/village.json inside projectRoot when present.
@@ -212,12 +418,40 @@ func Load(projectRoot string) (api.VillageLayout, bool, error) {
 		return api.VillageLayout{}, true, fmt.Errorf("%w: %w", ErrInvalidVillage, err)
 	}
 
-	clean, err := ValidateAndNormalize(parsed)
+	isLegacy := parsed.GridSize == 0 && len(parsed.Tiles) == 0
+	if isLegacy {
+		parsed.GridSize = inferLegacyGridSize(parsed.Buildings)
+	}
+
+	clean, err := validateAndNormalize(parsed, !isLegacy)
 	if err != nil {
 		return api.VillageLayout{}, true, err
 	}
 
+	if len(clean.Tiles) == 0 {
+		clean = DecorateLegacyTerrain(clean, filepath.Base(projectRoot))
+	}
+
 	return clean, true, nil
+}
+
+func inferLegacyGridSize(buildings []api.VillageBuilding) int {
+	maxCoord := 0
+	for _, b := range buildings {
+		if b.GX > maxCoord {
+			maxCoord = b.GX
+		}
+
+		if b.GY > maxCoord {
+			maxCoord = b.GY
+		}
+	}
+
+	if maxCoord < MinGridSize {
+		return MinGridSize
+	}
+
+	return 0
 }
 
 // Save validates layout and writes it atomically to .agentink/village.json inside projectRoot.
@@ -352,7 +586,7 @@ func isWithin(root, candidate string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-func parseCoordPair(raw string) (int, int, error) {
+func parseCoordPairBounds(raw string, gridSize int) (int, int, error) {
 	parts := strings.Split(strings.TrimSpace(raw), ",")
 	if len(parts) != 2 {
 		return 0, 0, errors.New("expected \"gx,gy\"")
@@ -368,8 +602,8 @@ func parseCoordPair(raw string) (int, int, error) {
 		return 0, 0, errors.New("invalid gy")
 	}
 
-	if gx < 0 || gx >= GridSize || gy < 0 || gy >= GridSize {
-		return 0, 0, fmt.Errorf("coordinates (%d,%d) out of 0..%d bounds", gx, gy, GridSize-1)
+	if gx < 0 || gx >= gridSize || gy < 0 || gy >= gridSize {
+		return 0, 0, fmt.Errorf("coordinates (%d,%d) out of 0..%d bounds", gx, gy, gridSize-1)
 	}
 
 	return gx, gy, nil
@@ -429,6 +663,7 @@ func (h *Handler) WithWorkflowLookup(fn func(slug string) (api.WorkflowDefinitio
 func (h *Handler) HandleStyles(w http.ResponseWriter, _ *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"styles": LayoutStyles(),
+		"themes": Themes(),
 	})
 }
 
@@ -511,12 +746,12 @@ func (h *Handler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.emitUpdated(r.Context(), proj.Slug, "default")
+	h.emitUpdated(r.Context(), proj.Slug, sourceDefault)
 
 	httpapi.WriteJSON(w, http.StatusOK, api.ProjectVillage{
 		Project: proj.Slug,
 		Layout:  def,
-		Source:  "default",
+		Source:  sourceDefault,
 	})
 }
 
@@ -555,7 +790,14 @@ func (h *Handler) HandleGenerate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	generated := GenerateLayout(seed, req.Style, wfPtr)
+	theme := NormalizeTheme(req.Theme)
+	if theme == "" {
+		httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("%w: unknown theme %q", ErrInvalidVillage, req.Theme))
+
+		return
+	}
+
+	generated := GenerateLayoutWithTheme(seed, req.Style, theme, wfPtr)
 
 	shouldSave := true
 	if req.Save != nil {
@@ -615,7 +857,7 @@ func (h *Handler) projectVillageView(proj api.Project) api.ProjectVillage {
 		return api.ProjectVillage{
 			Project: proj.Slug,
 			Layout:  DefaultLayout(),
-			Source:  "default",
+			Source:  sourceDefault,
 			Error:   err.Error(),
 		}
 	}
@@ -642,14 +884,14 @@ func (h *Handler) projectVillageView(proj api.Project) api.ProjectVillage {
 		return api.ProjectVillage{
 			Project: proj.Slug,
 			Layout:  GenerateLayout(proj.Slug, "", wfPtr),
-			Source:  "default",
+			Source:  sourceDefault,
 		}
 	}
 
 	return api.ProjectVillage{
 		Project: proj.Slug,
 		Layout:  layout,
-		Source:  "default",
+		Source:  sourceDefault,
 	}
 }
 

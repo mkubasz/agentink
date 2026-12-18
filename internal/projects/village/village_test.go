@@ -136,9 +136,49 @@ func TestValidateRejectsInvalidLayouts(t *testing.T) {
 			},
 		},
 		{
+			name: "adjacent orthogonal buildings rejected",
+			layout: api.VillageLayout{
+				GridSize: 8,
+				Buildings: []api.VillageBuilding{
+					{Type: "forge", GX: 2, GY: 3},
+					{Type: "oak", GX: 3, GY: 3},
+				},
+			},
+		},
+		{
+			name: "adjacent diagonal buildings rejected",
+			layout: api.VillageLayout{
+				GridSize: 8,
+				Buildings: []api.VillageBuilding{
+					{Type: "forge", GX: 2, GY: 3},
+					{Type: "oak", GX: 3, GY: 4},
+				},
+			},
+		},
+		{
+			name: "building on water rejected",
+			layout: api.VillageLayout{
+				GridSize: 8,
+				Buildings: []api.VillageBuilding{
+					{Type: "forge", GX: 2, GY: 3},
+				},
+				Tiles: []api.VillageTile{
+					{GX: 2, GY: 3, Kind: TileWater},
+				},
+			},
+		},
+		{
+			name: "unknown theme rejected",
+			layout: api.VillageLayout{
+				GridSize: 8,
+				Theme:    "mars",
+			},
+		},
+		{
 			name: "invalid road coordinate",
 			layout: api.VillageLayout{
-				Roads: []string{"9,1"},
+				GridSize: 8,
+				Roads:    []string{"9,1"},
 			},
 		},
 	}
@@ -250,5 +290,66 @@ func TestHTTPHandlerRoundTrip(t *testing.T) {
 
 	if len(bus.events) != 2 {
 		t.Fatalf("expected 2 events after DELETE, got %d", len(bus.events))
+	}
+}
+
+func TestLegacyVillageFileLoadsBackwardsCompatibly(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, ".agentink"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pre-INK-14 layout with adjacent buildings and no gridSize/tiles fields.
+	legacy := `{"buildings":[{"id":"b1","type":"forge","label":"Forge","gx":2,"gy":2},{"id":"b2","type":"oak","label":"Oak","gx":3,"gy":2}],"roads":["2,3","3,3"]}`
+	if err := os.WriteFile(filepath.Join(repo, ".agentink", "village.json"), []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, present, err := Load(repo)
+	if err != nil || !present {
+		t.Fatalf("legacy Load failed: present=%v err=%v", present, err)
+	}
+
+	if loaded.GridSize != 8 || loaded.Theme != ThemeForest || len(loaded.Buildings) != 2 {
+		t.Fatalf("unexpected legacy loaded layout: %+v", loaded)
+	}
+
+	if len(loaded.Tiles) == 0 {
+		t.Fatalf("expected synthesized decorative terrain for legacy layout")
+	}
+}
+
+func TestExpandGridIfNeededCentersExistingVillage(t *testing.T) {
+	t.Parallel()
+
+	layout := api.VillageLayout{
+		GridSize: 8,
+		Theme:    ThemeEdo,
+		Buildings: []api.VillageBuilding{
+			{ID: "b1", Type: "forge", GX: 0, GY: 0},
+			{ID: "b2", Type: "oak", GX: 2, GY: 0},
+			{ID: "b3", Type: "gate", GX: 4, GY: 0},
+			{ID: "b4", Type: "garrison", GX: 6, GY: 0},
+			{ID: "b5", Type: "library", GX: 0, GY: 2},
+			{ID: "b6", Type: "posthouse", GX: 2, GY: 2},
+			{ID: "b7", Type: "watchtower", GX: 4, GY: 2}, // 7th building triggers 8 -> 10
+		},
+		Roads: []string{"1,1"},
+		Tiles: []api.VillageTile{{GX: 5, GY: 5, Kind: TileWater}},
+	}
+
+	expanded := ExpandGridIfNeeded(layout)
+	if expanded.GridSize != 10 {
+		t.Fatalf("expanded GridSize = %d, want 10", expanded.GridSize)
+	}
+
+	if expanded.Buildings[0].GX != 1 || expanded.Buildings[0].GY != 1 {
+		t.Fatalf("expected building shifted by +1,+1, got (%d,%d)", expanded.Buildings[0].GX, expanded.Buildings[0].GY)
+	}
+
+	if expanded.Roads[0] != "2,2" || expanded.Tiles[0].GX != 6 || expanded.Tiles[0].GY != 6 {
+		t.Fatalf("expected roads and tiles shifted by +1,+1, got roads=%v tiles=%+v", expanded.Roads, expanded.Tiles)
 	}
 }

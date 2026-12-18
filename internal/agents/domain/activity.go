@@ -34,6 +34,8 @@ var agentKinds = map[string]bool{
 	api.ActivitySubagentStart:     true,
 	api.ActivitySubagentStop:      true,
 	api.ActivityTurnEnd:           true,
+	api.ActivityAssistantMessage:  true,
+	api.ActivityThinking:          true,
 	api.ActivitySessionEnd:        true,
 }
 

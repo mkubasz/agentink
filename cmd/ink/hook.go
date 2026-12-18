@@ -212,6 +212,7 @@ type piHook struct {
 	ToolOutput       json.RawMessage `json:"tool_output"`
 	IsError          bool            `json:"is_error"`
 	LastMessage      string          `json:"last_assistant_message"`
+	Text             string          `json:"text"`
 	PromptKind       string          `json:"prompt_kind"`
 	Title            string          `json:"title"`
 	Aborted          bool            `json:"aborted"`
@@ -266,6 +267,10 @@ func normalizePi(payload []byte) (api.MissionActivity, hookMeta, bool) {
 			Kind: api.ActivityNotification,
 			Text: field(h.Title),
 		}, meta, true
+	case "assistant_message":
+		return piText(api.ActivityAssistantMessage, h.Text, meta)
+	case "thinking":
+		return piText(api.ActivityThinking, h.Text, meta)
 	case "agent_settled":
 		return api.MissionActivity{Kind: api.ActivityTurnEnd, Text: field(h.LastMessage)}, meta, true
 	case "session_shutdown":
@@ -273,6 +278,15 @@ func normalizePi(payload []byte) (api.MissionActivity, hookMeta, bool) {
 	default:
 		return api.MissionActivity{}, hookMeta{}, false
 	}
+}
+
+// piText is a message or thinking record; an empty one is not sent.
+func piText(kind, text string, meta hookMeta) (api.MissionActivity, hookMeta, bool) {
+	if strings.TrimSpace(text) == "" {
+		return api.MissionActivity{}, hookMeta{}, false
+	}
+
+	return api.MissionActivity{Kind: kind, Text: field(text)}, meta, true
 }
 
 // agyHook holds the agy workspace hook fields the timeline uses (research

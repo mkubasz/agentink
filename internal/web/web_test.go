@@ -2057,3 +2057,129 @@ func TestINK12_PanelParityAndGuardrails(t *testing.T) {
 		t.Errorf("app/orders.js must call /v1/orders backend API")
 	}
 }
+
+func TestWebHandler_INK14VillageProceduralAndEdoInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	fetchText := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	indexHTML := fetchText("/")
+	stylesCSS := fetchText("/assets/styles.css")
+	rulesJS := fetchText("/assets/app/village-rules.js")
+	rendererJS := fetchText("/assets/app/village-renderer.js")
+	edoJS := fetchText("/assets/app/village-edo-sprites.js")
+	villageJS := fetchText("/assets/app/village.js")
+
+	for name, src := range map[string]string{
+		"village-rules.js":       rulesJS,
+		"village-renderer.js":    rendererJS,
+		"village-edo-sprites.js": edoJS,
+		"village.js":             villageJS,
+	} {
+		for _, sink := range forbiddenDOMSinks() {
+			if strings.Contains(src, sink) {
+				t.Errorf("%s contains forbidden DOM sink %q", name, sink)
+			}
+		}
+	}
+
+	assertContainsEvery(t, "index.html", indexHTML, []string{
+		`id="village-theme-select"`,
+		`data-village-theme-btn="forest"`,
+		`data-village-theme-btn="edo"`,
+	})
+
+	assertContainsEvery(t, "styles.css", stylesCSS, []string{
+		".iso-terrain-canvas",
+		".village-zoom-controls",
+		".iso-tile.is-blocked",
+		`data-grid-size="14"`,
+	})
+
+	assertContainsEvery(t, "village-rules.js", rulesJS, []string{
+		"gridSizeForBuildingCount",
+		"validateBuildingPlacement",
+		"expandLayoutIfNeeded",
+		"resolveLabelCollisions",
+	})
+
+	assertContainsEvery(t, "village-edo-sprites.js", edoJS, []string{
+		"Hikyaku Tea House",
+		"Yagura Pagoda",
+		"Katana Forge",
+		"Tenshu Keep",
+		"getEdoBuildingSpriteUrl",
+		"/assets/sprites/edo/garrison.webp",
+	})
+
+	assertContainsEvery(t, "village-renderer.js", rendererJS, []string{
+		"../vendor/pixi.min.js",
+		"createPixiVillageStage",
+		"/assets/tiles/forest/grass.webp",
+		"/assets/tiles/edo/bridge.webp",
+	})
+
+	// Verify all 28 modular isometric tiles & Edo building WebP assets serve 200 image/webp.
+	webpAssets := []string{
+		"/assets/tiles/forest/grass.webp",
+		"/assets/tiles/forest/grass-alt.webp",
+		"/assets/tiles/forest/plaza.webp",
+		"/assets/tiles/forest/dirt.webp",
+		"/assets/tiles/forest/water.webp",
+		"/assets/tiles/forest/bridge.webp",
+		"/assets/tiles/forest/pine.webp",
+		"/assets/tiles/forest/oak.webp",
+		"/assets/tiles/forest/bush.webp",
+		"/assets/tiles/forest/rock.webp",
+		"/assets/tiles/edo/grass.webp",
+		"/assets/tiles/edo/garden.webp",
+		"/assets/tiles/edo/plaza.webp",
+		"/assets/tiles/edo/dirt.webp",
+		"/assets/tiles/edo/water.webp",
+		"/assets/tiles/edo/bridge.webp",
+		"/assets/tiles/edo/sakura.webp",
+		"/assets/tiles/edo/bamboo.webp",
+		"/assets/tiles/edo/torii.webp",
+		"/assets/sprites/edo/posthouse.webp",
+		"/assets/sprites/edo/guildboard.webp",
+		"/assets/sprites/edo/watchtower.webp",
+		"/assets/sprites/edo/windmill.webp",
+		"/assets/sprites/edo/forge.webp",
+		"/assets/sprites/edo/gate.webp",
+		"/assets/sprites/edo/oak.webp",
+		"/assets/sprites/edo/garrison.webp",
+		"/assets/sprites/edo/library.webp",
+	}
+
+	var webpBytes int
+	for _, assetPath := range webpAssets {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, assetPath, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", assetPath, rec.Code)
+		}
+
+		if ct := rec.Header().Get("Content-Type"); ct != "image/webp" {
+			t.Errorf("GET %s Content-Type = %q, want image/webp", assetPath, ct)
+		}
+
+		webpBytes += rec.Body.Len()
+	}
+
+	if webpBytes >= 1024*1024 {
+		t.Errorf("new modular WebP tile + Edo sprite pack = %d bytes, want < 1 MB", webpBytes)
+	}
+}

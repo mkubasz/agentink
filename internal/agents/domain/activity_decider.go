@@ -60,6 +60,8 @@ var stateOf = map[string]string{
 	api.ActivityPermissionRequest: ActivityAwaitingPermission,
 	api.ActivitySubagentStart:     ActivityWorking,
 	api.ActivitySubagentStop:      ActivityWorking,
+	api.ActivityAssistantMessage:  ActivityWorking,
+	api.ActivityThinking:          ActivityWorking,
 	api.ActivityTurnEnd:           ActivityAwaitingPrompt,
 	api.ActivitySessionEnd:        ActivityEnded,
 }
