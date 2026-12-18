@@ -557,6 +557,14 @@
           <article id="missions-detail-card" class="missions-detail-card" hidden>
             <div id="missions-detail-head" class="missions-detail-head"></div>
 
+            <div id="mission-view-tabs" class="segmented mission-view-tabs" role="tablist" aria-label="Mission view">
+              <button type="button" role="tab" id="mission-tab-activity" class="seg-btn is-active" aria-selected="true" aria-controls="mission-activity-pane" data-mission-tab="activity"><span data-i18n="missionTabActivity">Activity</span></button>
+              <button type="button" role="tab" id="mission-tab-changes" class="seg-btn" aria-selected="false" aria-controls="mission-changes-pane" data-mission-tab="changes" tabindex="-1"><span data-i18n="missionTabChanges">Changes</span> <span id="mission-tab-changes-count" class="mission-tab-count mono-meta"></span></button>
+            </div>
+
+            <section id="mission-changes-pane" class="mission-changes" role="tabpanel" aria-labelledby="mission-tab-changes" tabindex="-1" hidden></section>
+
+            <div id="mission-activity-pane" class="mission-activity-pane" role="tabpanel" aria-labelledby="mission-tab-activity">
             <div class="missions-dsl-card">
               <search class="mtl-search-bar" aria-label="Search inside mission logs">
                 <label for="mtl-search" class="sr-only">Search mission activity logs</label>
@@ -593,6 +601,7 @@
                 </div>
               </div>
               <ol id="mtl-list" class="timeline-list missions-timeline-list" role="list" aria-label="Live mission activity timeline"></ol>
+            </div>
             </div>
 
             <section id="missions-resume-panel" class="missions-resume-panel" aria-label="Session resume and linked questions" hidden></section>

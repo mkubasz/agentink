@@ -7,6 +7,8 @@ import {
   groupChanges,
   loadViewed,
   nextFilePath,
+  relativeTo,
+  toolWritePath,
   viewedState,
   writeViewed,
 } from '../assets/mission-changes.js';
@@ -61,4 +63,20 @@ test('changesTabLabel counts files and lines', () => {
   assert.equal(changesTabLabel({ files, additions: 37, deletions: 1 }), '3 · +37 −1');
   assert.equal(changesTabLabel({ files: [] }), '0');
   assert.equal(changesTabLabel(null), '');
+});
+
+test('toolWritePath reads the written path from a clipped Write/Edit input', () => {
+  const rec = (kind, tool, text) => ({ kind, tool, input: { text } });
+  assert.equal(toolWritePath(rec('tool_end', 'Edit', '{"file_path":"/repo/a \\"b\\".go","old_string":"x…[clipped')), '/repo/a "b".go');
+  assert.equal(toolWritePath(rec('tool_end', 'write', '{"path":"cmd/x.go"}')), 'cmd/x.go');
+  assert.equal(toolWritePath(rec('tool_end', 'Read', '{"file_path":"/repo/a.go"}')), '');
+  assert.equal(toolWritePath(rec('tool_failed', 'Write', '{"file_path":"/repo/a.go"}')), '');
+  assert.equal(toolWritePath(null), '');
+});
+
+test('relativeTo keeps paths inside the repository root only', () => {
+  assert.equal(relativeTo('/repo', '/repo/internal/a.go'), 'internal/a.go');
+  assert.equal(relativeTo('/private/tmp/r', '/tmp/r/x.md'), 'x.md');
+  assert.equal(relativeTo('/repo', '/repo2/a.go'), '');
+  assert.equal(relativeTo('/repo', './cmd/x.go'), 'cmd/x.go');
 });

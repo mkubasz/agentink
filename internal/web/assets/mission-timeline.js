@@ -7,6 +7,7 @@
 import { attachComposerEnhancements } from '/assets/attachments.js';
 import { createJsonViewer, summarizeJSON, tryParseJSON } from '/assets/json-viewer.js';
 import { copyWithFeedback, renderMarkdown } from '/assets/markdown.js';
+import { toolWritePath } from '/assets/mission-changes.js';
 
 const KIND_LABELS = {
   session_start: 'Session started',
@@ -154,7 +155,7 @@ async function getJSON(path) {
   return res.json();
 }
 
-export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, deleteBtn, matchCountEl, onStateChange, onDeleted, onOpenFile, onOpenCode }) {
+export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, deleteBtn, matchCountEl, onStateChange, onDeleted, onOpenFile, onOpenCode, onOpenDiff }) {
   const tl = {
     id: '',
     after: 0,
@@ -257,6 +258,26 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
     );
   };
 
+  /* INK-13: a finished Write/Edit row opens the mission's Changes tab at the
+     file it wrote (inline Missions view only). */
+  function diffLink(r) {
+    if (typeof onOpenDiff !== 'function' || r.kind !== 'tool_end') return null;
+    const path = toolWritePath(r);
+    if (!path) return null;
+    const name = path.split('/').pop();
+    return el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-quiet btn-xs timeline-diff-link',
+        title: path,
+        'aria-label': `diff ${name}`,
+        onClick: () => onOpenDiff({ path }),
+      },
+      'diff',
+    );
+  }
+
   function renderRecord(r) {
     const hub = r.kind === 'hub_stopped' || r.kind === 'hub_started';
     const text = r.text?.text ?? '';
@@ -286,6 +307,7 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
           : null,
         r.tool ? el('span', { class: 'pill pill-agent' }, r.tool) : null,
         r.idle ? el('span', { class: 'mono-meta' }, 'idle') : null,
+        diffLink(r),
       ),
       gap ? el('p', { class: 'timeline-text timeline-gap' }, gap) : null,
       bodyNode,

@@ -17,18 +17,19 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
 
-func TestMissionChanges(t *testing.T) {
-	t.Parallel()
+const changesProject = "changes-demo"
 
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not installed")
-	}
+// changesRepo commits a base and leaves runtime.go modified (+2),
+// telemetry.go untracked (+4), README.md modified (+2), old.txt deleted (-2).
+func changesRepo(t *testing.T) string {
+	t.Helper()
 
 	repo := t.TempDir()
+	gitArgs := []string{"-C", repo, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "commit.gpgsign=false"}
 	gitRun := func(args ...string) {
 		t.Helper()
 
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", repo, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd := exec.CommandContext(t.Context(), "git", append(gitArgs, args...)...) //nolint:gosec // test-only git on a temp repo
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
@@ -56,9 +57,50 @@ func TestMissionChanges(t *testing.T) {
 	write("internal/runtime.go", "package internal\n\nfunc A() {}\n\nfunc B() {}\n")
 	write("internal/telemetry.go", "package internal\n\n// T is new.\nfunc T() {}\n")
 	write("README.md", "# repo\n\nowner edit\n")
+
 	if err := os.Remove(filepath.Join(repo, "old.txt")); err != nil {
 		t.Fatal(err)
 	}
+
+	return repo
+}
+
+// seedChangesMission registers the project at repo, queues a mission in cwd
+// and reports a finished Write of each path, as the agent named it.
+func seedChangesMission(t *testing.T, a *app.App, repo, cwd string, writes ...string) string {
+	t.Helper()
+
+	h := a.Handler()
+	regBody, _ := json.Marshal(api.RegisterProjectRequest{Slug: changesProject, Name: "Demo", Path: repo})
+	doJSONRequest(t, h, http.MethodPost, "/v1/projects", string(regBody), http.StatusCreated, nil)
+
+	now := time.Now().UTC()
+	missionID := eventlog.NewID(now)
+	queued, _ := json.Marshal(agentsdomain.MissionQueuedData{
+		MissionID: missionID, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: "rex",
+	})
+
+	if err := a.Bus().Publish(context.Background(), eventlog.Envelope{
+		ID: eventlog.NewID(now), Type: agentsdomain.EventMissionQueued, At: now,
+		Project: changesProject, Subject: "mission/" + missionID, Rev: 1, Data: queued,
+	}); err != nil {
+		t.Fatalf("publish MissionQueued: %v", err)
+	}
+
+	for i, path := range writes {
+		input, _ := json.Marshal(map[string]string{"file_path": path, "content": "x"})
+		body, _ := json.Marshal(api.MissionActivity{
+			At: now.Add(time.Duration(i+1) * time.Second), MissionID: missionID, Project: changesProject,
+			Agent: testCLIClaude, Kind: api.ActivityToolEnd, Tool: "Write", Input: &api.ClippedText{Text: string(input)},
+		})
+		doJSONRequest(t, h, http.MethodPost, "/v1/missions/"+missionID+"/activity", string(body), http.StatusAccepted, nil)
+	}
+
+	return missionID
+}
+
+func newChangesApp(t *testing.T) *app.App {
+	t.Helper()
 
 	a, err := app.New(config.Config{
 		DataDir:      t.TempDir(),
@@ -69,33 +111,49 @@ func TestMissionChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}
-	defer func() { _ = a.Close() }()
 
+	t.Cleanup(func() { _ = a.Close() })
+
+	return a
+}
+
+// A mission in a subfolder sees only that folder's changes, and a relative
+// tool path is read against the mission's folder.
+func TestMissionChangesScopedToSubdirCwd(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+
+	repo := changesRepo(t)
+	a := newChangesApp(t)
+	missionID := seedChangesMission(t, a, repo, filepath.Join(repo, "internal"), "runtime.go")
+
+	var resp api.MissionChangesResponse
+	doJSONRequest(t, a.Handler(), http.MethodGet, "/v1/missions/"+missionID+"/changes", "", http.StatusOK, &resp)
+
+	var got []string
+	for _, f := range resp.Files {
+		got = append(got, f.Path)
+	}
+
+	if len(resp.Files) != 2 || resp.Files[0].Path != "internal/runtime.go" || !resp.Files[0].ByAgent || resp.Files[1].Path != "internal/telemetry.go" {
+		t.Fatalf("files = %v (%+v), want internal/runtime.go by agent, then internal/telemetry.go", got, resp.Files)
+	}
+}
+
+func TestMissionChanges(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+
+	repo := changesRepo(t)
+	a := newChangesApp(t)
+	missionID := seedChangesMission(t, a, repo, repo, filepath.Join(repo, "internal/runtime.go"), filepath.Join(repo, "internal/telemetry.go"))
 	h := a.Handler()
-
-	regBody, _ := json.Marshal(api.RegisterProjectRequest{Slug: "demo", Name: "Demo", Path: repo})
-	doJSONRequest(t, h, http.MethodPost, "/v1/projects", string(regBody), http.StatusCreated, nil)
-
-	now := time.Now().UTC()
-	missionID := eventlog.NewID(now)
-	queued, _ := json.Marshal(agentsdomain.MissionQueuedData{
-		MissionID: missionID, Project: "demo", Cwd: repo, Profile: "claude", RuntimeKind: "rex",
-	})
-	if err := a.Bus().Publish(context.Background(), eventlog.Envelope{
-		ID: eventlog.NewID(now), Type: agentsdomain.EventMissionQueued, At: now,
-		Project: "demo", Subject: "mission/" + missionID, Rev: 1, Data: queued,
-	}); err != nil {
-		t.Fatalf("publish MissionQueued: %v", err)
-	}
-
-	for i, path := range []string{"internal/runtime.go", "internal/telemetry.go"} {
-		input, _ := json.Marshal(map[string]string{"file_path": filepath.Join(repo, path), "content": "x"})
-		body, _ := json.Marshal(api.MissionActivity{
-			At: now.Add(time.Duration(i+1) * time.Second), MissionID: missionID, Project: "demo",
-			Agent: "claude", Kind: api.ActivityToolEnd, Tool: "Write", Input: &api.ClippedText{Text: string(input)},
-		})
-		doJSONRequest(t, h, http.MethodPost, "/v1/missions/"+missionID+"/activity", string(body), http.StatusAccepted, nil)
-	}
 
 	var resp api.MissionChangesResponse
 	doJSONRequest(t, h, http.MethodGet, "/v1/missions/"+missionID+"/changes", "", http.StatusOK, &resp)
@@ -119,7 +177,7 @@ func TestMissionChanges(t *testing.T) {
 
 	for i, w := range want {
 		f := resp.Files[i]
-		if f.Path != w.path || f.Status != w.status || f.Additions != w.add || f.Deletions != w.del || f.ByAgent != w.agent {
+		if got := (row{f.Path, f.Status, f.Additions, f.Deletions, f.ByAgent}); got != w {
 			t.Errorf("file %d = %+v, want %+v", i, f, w)
 		}
 	}

@@ -22,6 +22,8 @@ import (
 const (
 	missionChangesTimeout  = 5 * time.Second
 	maxMissionChangedFiles = 2000
+	// maxUntrackedCountBytes caps what one request reads to count untracked lines.
+	maxUntrackedCountBytes = 32 << 20
 	missionChangesBase     = "HEAD"
 )
 
@@ -76,21 +78,42 @@ func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
 		a.logger.Warn("mission changes: read activity failed", "mission_id", id, "err", err)
 	}
 
-	roots := []string{resp.Root}
-	if workdir != resp.Root {
-		roots = append(roots, workdir)
-	}
-
-	if mission.Cwd != "" {
-		roots = append(roots, filepath.Clean(mission.Cwd))
-	}
-
-	markAgentFiles(&resp, agentsdomain.AgentTouchedPaths(records, roots...))
+	markAgentFiles(&resp, agentsdomain.AgentTouchedPaths(records, workdir, repoRootAliases(resp.Root, workdir, mission.Cwd)...))
 
 	resp.MissionID = mission.MissionID
 	resp.Project = mission.Project
 
 	httpapi.WriteJSON(w, http.StatusOK, resp)
+}
+
+// repoRootAliases is the repository root plus the spellings agents may use for
+// it: the mission's cwd as recorded (e.g. /tmp/x for /private/tmp/x) with its
+// offset inside the repository taken off.
+func repoRootAliases(root, workdir, rawCwd string) []string {
+	roots := []string{root}
+
+	off, err := filepath.Rel(root, workdir)
+	if err != nil || strings.HasPrefix(off, "..") {
+		return roots
+	}
+
+	raw := filepath.Clean(rawCwd)
+	if rawCwd == "" || raw == workdir {
+		return roots
+	}
+
+	alias := raw
+
+	if off != "." {
+		suffix := string(filepath.Separator) + off
+		if !strings.HasSuffix(raw, suffix) {
+			return roots
+		}
+
+		alias = strings.TrimSuffix(raw, suffix)
+	}
+
+	return append(roots, alias)
 }
 
 // missionWorkdir is the mission's cwd, or its project's path, resolved and
@@ -109,13 +132,13 @@ func (a *App) missionWorkdir(mission api.MissionView) (string, bool) {
 			continue
 		}
 
-		real, _, ok := a.verifyAllowedFilePath(c)
+		resolved, _, ok := a.verifyAllowedFilePath(c)
 		if !ok {
 			continue
 		}
 
-		if info, err := os.Stat(real); err == nil && info.IsDir() {
-			return real, true
+		if info, err := os.Stat(resolved); err == nil && info.IsDir() {
+			return resolved, true
 		}
 	}
 
@@ -129,11 +152,18 @@ func collectMissionChanges(ctx context.Context, workdir string) (api.MissionChan
 	}
 
 	root := strings.TrimSpace(string(top))
-	if real, evalErr := filepath.EvalSymlinks(root); evalErr == nil {
-		root = real
+	if resolved, evalErr := filepath.EvalSymlinks(root); evalErr == nil {
+		root = resolved
 	}
 
 	resp := api.MissionChangesResponse{Root: root, Base: missionChangesBase, Files: []api.MissionChangedFile{}}
+
+	// Only the mission's folder: a repository root above it (a monorepo, a
+	// dotfiles repo at $HOME) is outside the roots the file routes serve.
+	scope := []string{"--"}
+	if off, relErr := filepath.Rel(root, workdir); relErr == nil && off != "." && !strings.HasPrefix(off, "..") {
+		scope = append(scope, filepath.ToSlash(off))
+	}
 
 	hasHead := true
 
@@ -143,7 +173,7 @@ func collectMissionChanges(ctx context.Context, workdir string) (api.MissionChan
 		hasHead = false
 	}
 
-	status, err := gitOutput(ctx, root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all")
+	status, err := gitOutput(ctx, root, append([]string{"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=all"}, scope...)...)
 	if err != nil {
 		return resp, fmt.Errorf("git status: %w", err)
 	}
@@ -151,7 +181,7 @@ func collectMissionChanges(ctx context.Context, workdir string) (api.MissionChan
 	stats := map[string]agentsdomain.Numstat{}
 
 	if hasHead {
-		numstat, numErr := gitOutput(ctx, root, "diff", "--numstat", "-z", "--no-renames", "HEAD", "--")
+		numstat, numErr := gitOutput(ctx, root, append([]string{"diff", "--numstat", "-z", "--no-renames", "--ignore-submodules=all", "HEAD"}, scope...)...)
 		if numErr != nil {
 			return resp, fmt.Errorf("git diff --numstat: %w", numErr)
 		}
@@ -159,25 +189,34 @@ func collectMissionChanges(ctx context.Context, workdir string) (api.MissionChan
 		stats = agentsdomain.ParseNumstat(numstat)
 	}
 
-	for _, entry := range agentsdomain.ParseGitStatus(status) {
-		if len(resp.Files) == maxMissionChangedFiles {
-			resp.Truncated = true
+	resp.Files, resp.Truncated = changedFiles(ctx, root, agentsdomain.ParseGitStatus(status), stats)
 
-			break
+	return resp, nil
+}
+
+// changedFiles joins status entries with their line counts, counting an
+// untracked file's lines within a byte budget; true when it stopped at the cap.
+func changedFiles(ctx context.Context, root string, entries []agentsdomain.GitStatusEntry, stats map[string]agentsdomain.Numstat) ([]api.MissionChangedFile, bool) {
+	files := make([]api.MissionChangedFile, 0, min(len(entries), maxMissionChangedFiles))
+	budget := int64(maxUntrackedCountBytes)
+
+	for _, entry := range entries {
+		if len(files) == maxMissionChangedFiles {
+			return files, true
 		}
 
 		f := api.MissionChangedFile{Path: entry.Path, Status: entry.Status, Untracked: entry.Untracked}
 
 		if st, ok := stats[entry.Path]; ok {
 			f.Additions, f.Deletions, f.Binary = st.Additions, st.Deletions, st.Binary
-		} else if entry.Status == agentsdomain.ChangeAdded {
-			f.Additions, f.Binary = countFileLines(filepath.Join(root, filepath.FromSlash(entry.Path)))
+		} else if entry.Status == agentsdomain.ChangeAdded && budget > 0 && ctx.Err() == nil {
+			f.Additions, f.Binary = countFileLines(filepath.Join(root, filepath.FromSlash(entry.Path)), &budget)
 		}
 
-		resp.Files = append(resp.Files, f)
+		files = append(files, f)
 	}
 
-	return resp, nil
+	return files, false
 }
 
 // markAgentFiles flags the agent's paths, totals the counts and sorts this
@@ -206,9 +245,12 @@ func markAgentFiles(resp *api.MissionChangesResponse, touched map[string]agentsd
 }
 
 func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // fixed git executable, fixed subcommands, dir verified inside workspace roots
+	// --no-optional-locks: a read must never take .git/index.lock while the
+	// agent commits in the same repository.
+	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", dir}, args...)...) //nolint:gosec // fixed git executable, fixed subcommands, dir verified inside workspace roots
 
 	var stderr bytes.Buffer
+
 	cmd.Stderr = &stderr
 
 	out, err := cmd.Output()
@@ -220,12 +262,15 @@ func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) 
 }
 
 // countFileLines counts an untracked file's lines as git's numstat would for
-// its "+a"; a binary or over-limit file counts none.
-func countFileLines(path string) (int, bool) {
+// its "+a"; a binary or over-limit file counts none. budget is the bytes left
+// for this request's untracked files.
+func countFileLines(path string, budget *int64) (int, bool) {
 	info, err := os.Stat(path)
-	if err != nil || info.IsDir() || info.Size() > maxFileViewBytes {
+	if err != nil || info.IsDir() || info.Size() > maxFileViewBytes || info.Size() > *budget {
 		return 0, false
 	}
+
+	*budget -= info.Size()
 
 	data, err := os.ReadFile(path) //nolint:gosec // path is a git-listed file under the verified repository root
 	if err != nil {

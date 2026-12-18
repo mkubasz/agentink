@@ -34,30 +34,48 @@ type GitStatusEntry struct {
 func ParseGitStatus(out []byte) []GitStatusEntry {
 	var entries []GitStatusEntry
 
+	seen := map[string]int{}
+
 	for rec := range bytes.SplitSeq(out, []byte{0}) {
 		if len(rec) < 4 || rec[2] != ' ' {
 			continue
 		}
 
-		x, y, path := rec[0], rec[1], string(rec[3:])
-
-		switch {
-		case x == '!' && y == '!':
+		e, ok := statusEntry(rec[0], rec[1], string(rec[3:]))
+		if !ok {
 			continue
-		case x == '?' && y == '?':
-			entries = append(entries, GitStatusEntry{Path: path, Status: ChangeAdded, Untracked: true})
-		case x == 'A' && y == 'D':
-			continue
-		case x == 'A' || x == 'C':
-			entries = append(entries, GitStatusEntry{Path: path, Status: ChangeAdded})
-		case x == 'D' || y == 'D':
-			entries = append(entries, GitStatusEntry{Path: path, Status: ChangeDeleted})
-		default:
-			entries = append(entries, GitStatusEntry{Path: path, Status: ChangeModified})
 		}
+
+		// A path listed twice (`git rm --cached`: "D " and "??") is still
+		// on disk and differs from HEAD in place: one modified row.
+		if i, dup := seen[e.Path]; dup {
+			entries[i] = GitStatusEntry{Path: e.Path, Status: ChangeModified}
+
+			continue
+		}
+
+		seen[e.Path] = len(entries)
+		entries = append(entries, e)
 	}
 
 	return entries
+}
+
+// statusEntry classifies one porcelain XY code; ok is false for entries that
+// differ on neither side (ignored, or added and then removed).
+func statusEntry(x, y byte, path string) (GitStatusEntry, bool) {
+	switch {
+	case x == '!' && y == '!', x == 'A' && y == 'D':
+		return GitStatusEntry{}, false
+	case x == '?' && y == '?':
+		return GitStatusEntry{Path: path, Status: ChangeAdded, Untracked: true}, true
+	case x == 'A' || x == 'C' || y == 'A':
+		return GitStatusEntry{Path: path, Status: ChangeAdded}, true
+	case x == 'D' || y == 'D':
+		return GitStatusEntry{Path: path, Status: ChangeDeleted}, true
+	default:
+		return GitStatusEntry{Path: path, Status: ChangeModified}, true
+	}
 }
 
 // Numstat is the line count of one path from `git diff --numstat`.
@@ -118,10 +136,11 @@ var writeTools = map[string]bool{
 var pathKeyRe = regexp.MustCompile(`"(?:file_path|filePath|notebook_path|path)"\s*:\s*("(?:[^"\\]|\\.)*")`)
 
 // AgentTouchedPaths maps repository-relative paths to the mission's finished
-// or started Write/Edit tool records that named them. roots are the
-// repository root and its aliases (a symlink-resolved form); paths outside
-// every root are dropped, and relative paths are read against the first root.
-func AgentTouchedPaths(records []api.MissionActivity, roots ...string) map[string]AgentTouch {
+// or started Write/Edit tool records that named them. Relative tool paths are
+// read against cwd (the mission's folder, inside the repository); roots are
+// the repository root and its aliases (a symlink-resolved form), and paths
+// outside every root are dropped.
+func AgentTouchedPaths(records []api.MissionActivity, cwd string, roots ...string) map[string]AgentTouch {
 	touched := map[string]AgentTouch{}
 
 	if len(roots) == 0 {
@@ -137,7 +156,7 @@ func AgentTouchedPaths(records []api.MissionActivity, roots ...string) map[strin
 			continue
 		}
 
-		rel, ok := relativeToRoots(toolInputPath(rec.Input.Text), roots)
+		rel, ok := relativeToRoots(toolInputPath(rec.Input.Text), cwd, roots)
 		if !ok {
 			continue
 		}
@@ -172,13 +191,17 @@ func toolInputPath(input string) string {
 	return strings.TrimSpace(path)
 }
 
-func relativeToRoots(path string, roots []string) (string, bool) {
+func relativeToRoots(path, cwd string, roots []string) (string, bool) {
 	if path == "" {
 		return "", false
 	}
 
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(roots[0], path)
+		if cwd == "" {
+			cwd = roots[0]
+		}
+
+		path = filepath.Join(cwd, path)
 	}
 
 	path = filepath.Clean(path)

@@ -11,7 +11,7 @@ import (
 func TestParseGitStatus(t *testing.T) {
 	t.Parallel()
 
-	out := " M internal/app/app.go\x00A  docs/new.md\x00 D gone.txt\x00?? notes/todo.md\x00AM staged-then-edited.go\x00AD added-then-removed.go\x00!! ignored.log\x00MM both.go\x00"
+	out := " M internal/app/app.go\x00A  docs/new.md\x00 D gone.txt\x00?? notes/todo.md\x00AM staged-then-edited.go\x00AD added-then-removed.go\x00!! ignored.log\x00MM both.go\x00 A intent.go\x00D  uncached.go\x00?? uncached.go\x00"
 
 	got := domain.ParseGitStatus([]byte(out))
 
@@ -22,6 +22,9 @@ func TestParseGitStatus(t *testing.T) {
 		{Path: "notes/todo.md", Status: domain.ChangeAdded, Untracked: true},
 		{Path: "staged-then-edited.go", Status: domain.ChangeAdded},
 		{Path: "both.go", Status: domain.ChangeModified},
+		{Path: "intent.go", Status: domain.ChangeAdded},
+		// `git rm --cached`: deleted in the index, still on disk; one row.
+		{Path: "uncached.go", Status: domain.ChangeModified},
 	}
 
 	if len(got) != len(want) {
@@ -79,7 +82,7 @@ func TestAgentTouchedPaths(t *testing.T) {
 		rec(9, api.ActivityToolEnd, "Edit", `{"file_path":"/repo/internal/a.go"}`),
 	}
 
-	got := domain.AgentTouchedPaths(records, "/repo", "/private/repo")
+	got := domain.AgentTouchedPaths(records, "/repo", "/repo", "/private/repo")
 
 	wantSeq := map[string]int64{
 		"internal/a.go":   9,
@@ -107,5 +110,26 @@ func TestAgentTouchedPaths(t *testing.T) {
 
 	if got["internal/a.go"].Writes != 2 {
 		t.Errorf("internal/a.go writes = %d, want 2 (finished tool calls only)", got["internal/a.go"].Writes)
+	}
+}
+
+func TestAgentTouchedPathsFromSubdirCwd(t *testing.T) {
+	t.Parallel()
+
+	rec := func(seq int64, input string) api.MissionActivity {
+		return api.MissionActivity{Seq: seq, Kind: api.ActivityToolEnd, Tool: "Write", Input: &api.ClippedText{Text: input}}
+	}
+
+	records := []api.MissionActivity{
+		rec(1, `{"file_path":"x.go"}`),
+		rec(2, `{"file_path":"/tmp/repo/sub/y.go"}`),
+	}
+
+	got := domain.AgentTouchedPaths(records, "/private/tmp/repo/sub", "/private/tmp/repo", "/tmp/repo")
+
+	for _, path := range []string{"sub/x.go", "sub/y.go"} {
+		if _, ok := got[path]; !ok {
+			t.Errorf("AgentTouchedPaths = %+v, missing %q", got, path)
+		}
 	}
 }

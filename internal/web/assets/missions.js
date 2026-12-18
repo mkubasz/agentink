@@ -5,6 +5,7 @@
 import { setChildren } from '/assets/core/dom.js';
 import { attachComposerEnhancements } from '/assets/attachments.js';
 import { renderMarkdown } from '/assets/markdown.js';
+import { changesTabLabel, createMissionChanges } from '/assets/mission-changes.js';
 import { bindImeSafeEnterSubmit, createTimelineView, permissionQuickActions } from '/assets/mission-timeline.js';
 import { panelText } from '/assets/steward/i18n.js';
 
@@ -186,6 +187,8 @@ export function createMissionsController(deps) {
     runsCollapsed: loadRunsCollapsed(),
     stopConfirmId: '',
     stopConfirmTimer: null,
+    missionTab: 'activity',
+    changesFor: '',
   };
 
   function clearStopConfirm() {
@@ -213,6 +216,8 @@ export function createMissionsController(deps) {
 
   let timeline = null;
   let chatAttachments = null;
+  let changes = null;
+  const changeCounts = new Map();
 
   function ensureTimeline() {
     if (timeline) return timeline;
@@ -226,8 +231,68 @@ export function createMissionsController(deps) {
       matchCountEl: document.getElementById('mtl-match-count'),
       onOpenFile,
       onOpenCode,
+      onOpenDiff: ({ path, line }) => setMissionTab('changes', { path, line }),
     });
     return timeline;
+  }
+
+  /* INK-13: the mission card's Activity | Changes tabs. */
+  function ensureChanges() {
+    if (changes) return changes;
+    const paneEl = document.getElementById('mission-changes-pane');
+    if (!paneEl) return null;
+    changes = createMissionChanges({ el, paneEl, onOpenFile, onCount: setChangesCount });
+    return changes;
+  }
+
+  function setChangesCount(id, data) {
+    changeCounts.set(id, { at: Date.now(), label: changesTabLabel(data) });
+    const countEl = document.getElementById('mission-tab-changes-count');
+    if (countEl && currentRun?.id === id) countEl.textContent = changeCounts.get(id).label;
+  }
+
+  function refreshChangesCount(run) {
+    const countEl = document.getElementById('mission-tab-changes-count');
+    const cached = changeCounts.get(run.id);
+    if (countEl) countEl.textContent = cached?.label ?? '';
+    if (cached && Date.now() - cached.at < 30_000) return;
+    changeCounts.set(run.id, { at: Date.now(), label: cached?.label ?? '' });
+    const ctl = ensureChanges();
+    if (ctl) void ctl.count(run.id).then((data) => setChangesCount(run.id, data));
+  }
+
+  function syncMissionTabs(run, land = null) {
+    const tabsEl = document.getElementById('mission-view-tabs');
+    const activityPane = document.getElementById('mission-activity-pane');
+    const changesPane = document.getElementById('mission-changes-pane');
+    const isMission = run?.kind === 'mission';
+    const tab = isMission ? ui.missionTab : 'activity';
+    if (tabsEl) tabsEl.hidden = !isMission;
+    for (const btn of document.querySelectorAll('[data-mission-tab]')) {
+      const on = btn.dataset.missionTab === tab;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', String(on));
+      btn.tabIndex = on ? 0 : -1;
+    }
+    if (activityPane) activityPane.hidden = tab !== 'activity';
+    if (changesPane) changesPane.hidden = tab !== 'changes';
+    if (isMission) refreshChangesCount(run);
+    if (tab === 'changes' && ui.visible) {
+      if (ui.changesFor !== run.id || land) {
+        ui.changesFor = run.id;
+        void ensureChanges()?.show(run.id, land ?? {});
+      }
+      return;
+    }
+    if (changes?.isVisible()) changes.hide();
+    ui.changesFor = '';
+  }
+
+  function setMissionTab(tab, land = null) {
+    if (currentRun?.kind !== 'mission') return;
+    ui.missionTab = tab === 'changes' ? 'changes' : 'activity';
+    if (currentRun) syncMissionTabs(currentRun, ui.missionTab === 'changes' ? land ?? {} : null);
+    if (ui.missionTab === 'changes') document.getElementById('mission-changes-pane')?.focus?.({ preventScroll: true });
   }
 
   function projectNameFor(slug) {
@@ -587,6 +652,8 @@ export function createMissionsController(deps) {
       }
       syncChatComposer(null);
       ensureTimeline().detach();
+      if (changes?.isVisible()) changes.hide();
+      ui.changesFor = '';
       return;
     }
 
@@ -890,6 +957,7 @@ export function createMissionsController(deps) {
 
     syncChatComposer(run);
     renderSessionResume(run);
+    syncMissionTabs(run);
 
     const tl = ensureTimeline();
     if (!ui.visible) {
@@ -1481,6 +1549,17 @@ export function createMissionsController(deps) {
     });
 
     document.getElementById('mtl-dsl-clear')?.addEventListener('click', clearDslSearch);
+    const tabBtns = [...document.querySelectorAll('[data-mission-tab]')];
+    for (const btn of tabBtns) {
+      btn.addEventListener('click', () => setMissionTab(btn.dataset.missionTab));
+      btn.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const next = tabBtns[(tabBtns.indexOf(btn) + (e.key === 'ArrowRight' ? 1 : tabBtns.length - 1)) % tabBtns.length];
+        setMissionTab(next.dataset.missionTab);
+        next.focus();
+      });
+    }
 
     for (const chip of document.querySelectorAll('#mtl-dsl-chips [data-dsl]')) {
       chip.addEventListener('click', () => {
