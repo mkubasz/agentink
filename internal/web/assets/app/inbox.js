@@ -2,10 +2,10 @@
    chat & permission quick-actions, stale question withdrawal, and inline split
    answer pane sharing question-dialog.js answer guards with distinct IDs. */
 
-import { setChildren } from '/assets/core/dom.js';
-import { renderMarkdown } from '/assets/markdown.js';
-import { bindImeSafeEnterSubmit, permissionQuickActions } from '/assets/mission-timeline.js';
-import { panelText } from '/assets/steward/i18n.js';
+import { setChildren } from '../core/dom.js';
+import { renderMarkdown } from '../markdown.js';
+import { bindImeSafeEnterSubmit, permissionQuickActions } from '../mission-timeline.js';
+import { panelText } from '../steward/i18n.js';
 import {
   buildConfirmAnswerPayload,
   buildQuestionAnswerControls,
@@ -13,7 +13,7 @@ import {
   readAnswerFormFields,
   syncAnswerModeUIForForm,
   validateAnswerSubmission,
-} from '/assets/app/question-dialog.js';
+} from './question-dialog.js';
 
 const PENDING_QUESTION_STATUSES = new Set(['asked', 'rendered', 'published', 'received', 'confirming']);
 
@@ -93,6 +93,11 @@ export function createInboxView(ctx) {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
       btn.setAttribute('aria-selected', String(active));
+    }
+    for (const btn of document.querySelectorAll('[data-inbox-status]')) {
+      const active = btn.dataset.inboxStatus === state.inboxStatus;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
     }
 
     const groupSel = document.getElementById('inbox-group-select');
@@ -1060,6 +1065,57 @@ export function createInboxView(ctx) {
     }
   }
 
+  function cssEscape(value) {
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+      return CSS.escape(String(value));
+    }
+    return String(value).replace(/["\\]/g, '\\$&');
+  }
+
+  function revealItem(target) {
+    const qid =
+      typeof target === 'string'
+        ? target.trim()
+        : String(target?.questionId ?? target?.question_id ?? target?.id ?? '').trim();
+    const mid =
+      typeof target === 'string'
+        ? target.trim()
+        : String(target?.missionId ?? target?.mission_id ?? '').trim();
+    const root = document.getElementById('inbox-sections');
+    if (!root) return null;
+
+    if (qid) {
+      let item = root.querySelector(`.inbox-item[data-question-id="${cssEscape(qid)}"]`);
+      if (!item && Array.isArray(state.inbox) && state.inbox.some((r) => r.question_id === qid)) {
+        renderInbox();
+        item = root.querySelector(`.inbox-item[data-question-id="${cssEscape(qid)}"]`);
+      }
+      if (item) {
+        void openInlineDetail(qid);
+        return item;
+      }
+    }
+
+    if (mid) {
+      let mItem = root.querySelector(`.inbox-item[data-mission-id="${cssEscape(mid)}"]`);
+      if (!mItem) {
+        renderInbox();
+        mItem = root.querySelector(`.inbox-item[data-mission-id="${cssEscape(mid)}"]`);
+      }
+      if (mItem) {
+        return mItem;
+      }
+    }
+
+    return null;
+  }
+
+  function selectQuestion(questionId) {
+    const qid = String(questionId ?? '').trim();
+    if (!qid) return null;
+    return revealItem({ questionId: qid });
+  }
+
   bindInboxControls();
 
   return {
@@ -1067,5 +1123,8 @@ export function createInboxView(ctx) {
     renderWaitingMissions,
     openInlineDetail,
     closeInlineDetail,
+    revealItem,
+    selectQuestion,
+    focusQuestion: selectQuestion,
   };
 }

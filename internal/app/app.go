@@ -34,6 +34,8 @@ import (
 	"github.com/mkubasz/agentink/internal/ink/revokedevice"
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
+	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
+	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
 	pagesdomain "github.com/mkubasz/agentink/internal/pages/domain"
 	pagesfonts "github.com/mkubasz/agentink/internal/pages/domain/fonts"
 	"github.com/mkubasz/agentink/internal/pages/renderpage"
@@ -54,6 +56,7 @@ import (
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	"github.com/mkubasz/agentink/internal/specflow/logspec"
+	"github.com/mkubasz/agentink/internal/specflow/manageplan"
 	"github.com/mkubasz/agentink/internal/specflow/manageworkflow"
 	"github.com/mkubasz/agentink/internal/specflow/movespec"
 	"github.com/mkubasz/agentink/internal/specflow/obsidianbackup"
@@ -99,9 +102,12 @@ type App struct {
 	knowledgeStore   *knowledgedomain.Store
 	knowledgeHandler *knowledgemanage.Handler
 	knowledgeAuto    *knowledgeAutoWorker
+	ordersStore      *ordersdomain.Store
+	ordersHandler    *ordersmanage.Handler
 	specstore        *specdomain.Store
 	workflowLib      *workflowkit.WorkflowLibrary
 	workflowHandler  *manageworkflow.Handler
+	planHandler      *manageplan.Handler
 	scanner          *syncworkspace.Scanner
 	obsBackup        *obsidianbackup.Worker
 	deliver          *deliveranswer.Worker
@@ -115,6 +121,8 @@ type App struct {
 	render           string // "on", or why rendering is off
 	webdavURL        string // what readers use, or why the share is off
 	httpURL          string // local browser panel URL, or "off"
+	runtimeNotifyMu  sync.Mutex
+	runtimeNotified  map[string]time.Time
 	closeOnce        sync.Once
 	closeErr         error
 }
@@ -158,7 +166,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	scoutVault, stewardVault, err := openAuxiliaryVaults(cfg.DataDir)
+	scoutVault, stewardVault, err := openAuxiliaryVaults(cfg.DataDir, cfg.StewardOffline)
 	if err != nil {
 		_ = duck.Close()
 		_ = store.Close()
@@ -198,6 +206,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
 	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
 	a.workflowHandler = manageworkflow.New(a.registry, a.workflowLib, a.scanner, a.bus, nil)
+	a.planHandler = manageplan.New(a.registry, a.specstore, a.duck, manageplan.WithOnChanged(a.notifySpecsRescanned))
 
 	if err := a.wireShare(); err != nil {
 		_ = a.Close()
@@ -243,6 +252,12 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	if err := a.initOrders(); err != nil {
+		_ = a.Close()
+
+		return nil, err
+	}
+
 	a.bus.React("knowledge.autoenrich", a.knowledgeAuto.Handle, agentsdomain.EventMissionFinished, specdomain.EventSpecChanged)
 
 	if err := a.replay(); err != nil {
@@ -259,6 +274,8 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		a.watchMissions.ReconcileOnce(context.Background())
 	}
 
+	a.hydrateRunningMissionTelemetry()
+
 	_ = a.scanner.ScanAll(context.Background())
 
 	a.markHub(api.ActivityHubStarted)
@@ -267,13 +284,18 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	return a, nil
 }
 
-func openAuxiliaryVaults(dataDir string) (*scoutdomain.EquipmentVault, *stewarddomain.Vault, error) {
+func openAuxiliaryVaults(dataDir string, stewardOffline bool) (*scoutdomain.EquipmentVault, *stewarddomain.Vault, error) {
 	scoutVault, err := scoutdomain.OpenEquipmentVault(filepath.Join(dataDir, "scout-equipment.json"))
 	if err != nil {
 		return nil, nil, err
 	}
 
-	stewardVault, err := stewarddomain.OpenVault(filepath.Join(dataDir, "steward.json"), nil)
+	var lookPath func(string) (string, error)
+	if stewardOffline {
+		lookPath = func(string) (string, error) { return "", os.ErrNotExist }
+	}
+
+	stewardVault, err := stewarddomain.OpenVault(filepath.Join(dataDir, "steward.json"), lookPath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -358,10 +380,7 @@ func (a *App) Watch(ctx context.Context) {
 // WatchSpecs polls every project's docs/specs and docs/plans and rescans one
 // whose files changed, nudging the panel over SSE (INK-8 R14) until ctx is done.
 func (a *App) WatchSpecs(ctx context.Context) {
-	watchspecs.New(a.registry, a.scanner, a.specstore, func(project string) {
-		now := time.Now()
-		a.sse.Publish(api.EventStreamMessage{ID: eventlog.NewID(now), Type: watchspecs.EventSpecsRescanned, Project: project, At: now.UTC()})
-	}, 0, a.logger).Run(ctx)
+	watchspecs.New(a.registry, a.scanner, a.specstore, a.notifySpecsRescanned, 0, a.logger).Run(ctx)
 }
 
 // ShareHandler is the readers' WebDAV tree, served by inkd on its own listener.
@@ -403,10 +422,11 @@ func (a *App) wireOptionalWorkers() {
 				RexServer: a.cfg.RexServer,
 			}))
 			a.watchMissions = watchmissions.New(watchmissions.Options{
-				Bus:      a.bus,
-				Missions: a.missions,
-				Runtime:  a.runtime,
-				Logger:   a.logger,
+				Bus:                a.bus,
+				Missions:           a.missions,
+				Runtime:            a.runtime,
+				Logger:             a.logger,
+				OnTelemetryChanged: a.notifyMissionRuntime,
 			})
 			a.bus.React("agents.watchmissions", a.watchMissions.Handle, agentsdomain.EventMissionRunning, agentsdomain.EventMissionReopened)
 		}
@@ -545,6 +565,8 @@ func (a *App) routes() {
 	a.registerStewardRoutes(a.mux, false)
 	a.registerDecisionAnalyticsRoutes(a.mux, false)
 	a.registerKnowledgeRoutes(a.mux, false)
+	a.registerOrdersRoutes(a.mux, false)
+	a.registerPlanWriteRoutes(a.mux, false)
 
 	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
 	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
@@ -565,8 +587,11 @@ func (a *App) routes() {
 	a.registerStewardRoutes(a.webMux, true)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
 	a.registerKnowledgeRoutes(a.webMux, true)
+	a.registerOrdersRoutes(a.webMux, true)
+	a.registerPlanWriteRoutes(a.webMux, true)
 	a.activityRoutes()
 	a.workspaceFileRoutes()
+	a.missionChangesRoutes()
 	if a.cfg.WebDir != "" {
 		a.webMux.Handle("/", web.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))
 	} else {

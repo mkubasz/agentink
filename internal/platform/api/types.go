@@ -306,9 +306,30 @@ type PlanView struct {
 	ID         string     `json:"id"`
 	Title      string     `json:"title"`
 	Path       string     `json:"path"`
+	Health     string     `json:"health,omitempty"`
+	PlanHash   string     `json:"plan_hash,omitempty"`
 	TotalCount int        `json:"total_count"`
 	DoneCount  int        `json:"done_count"`
 	Items      []PlanItem `json:"items"`
+}
+
+// CreatePlanRequest is POST /v1/projects/{slug}/plans (ADR 0020).
+type CreatePlanRequest struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Health  string `json:"health,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
+// UpdatePlanRequest is PATCH /v1/projects/{slug}/plans/{id} (ADR 0020).
+type UpdatePlanRequest struct {
+	PlanHash string  `json:"plan_hash"`
+	Health   *string `json:"health"`
+}
+
+// PlanResponse wraps a single base plan returned by plan write endpoints.
+type PlanResponse struct {
+	Plan PlanView `json:"plan"`
 }
 
 // StageDefinition describes one ordered column/stage in a workflow.
@@ -567,6 +588,26 @@ type LaunchMissionRequest struct {
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
 }
 
+// MissionSubagentView describes one active subagent detected inside a running mission.
+type MissionSubagentView struct {
+	ID        string     `json:"id"`
+	Role      string     `json:"role,omitempty"`
+	AgentType string     `json:"agent_type,omitempty"`
+	Source    string     `json:"source,omitempty"`
+	StartedAt *time.Time `json:"started_at,omitempty"`
+}
+
+// MissionShellView describes one active shell or shell process detected inside a running mission.
+type MissionShellView struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name,omitempty"`
+	Command    string     `json:"command,omitempty"`
+	Background bool       `json:"background,omitempty"`
+	PID        int        `json:"pid,omitempty"`
+	Source     string     `json:"source,omitempty"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+}
+
 // MissionView is one tracked agent mission returned by GET/POST /v1/missions*.
 type MissionView struct {
 	MissionID      string             `json:"mission_id"`
@@ -599,6 +640,13 @@ type MissionView struct {
 	// InboxAt is when a waiting mission shows in the Inbox: at once for a
 	// permission, 60 s after an idle prompt; nil when it waits for nothing.
 	InboxAt *time.Time `json:"inbox_at,omitempty"`
+	// Live subagent and shell process telemetry for active missions.
+	HasSubagents  bool                  `json:"has_subagents,omitempty"`
+	SubagentCount int                   `json:"subagent_count,omitempty"`
+	Subagents     []MissionSubagentView `json:"subagents,omitempty"`
+	HasShells     bool                  `json:"has_shells,omitempty"`
+	ShellCount    int                   `json:"shell_count,omitempty"`
+	Shells        []MissionShellView    `json:"shells,omitempty"`
 }
 
 // FocusMissionResponse is POST /v1/missions/{id}/focus.
@@ -665,6 +713,8 @@ const (
 	ActivityToolFailed        = "tool_failed"
 	ActivityNotification      = "notification"
 	ActivityPermissionRequest = "permission_request"
+	ActivitySubagentStart     = "subagent_start"
+	ActivitySubagentStop      = "subagent_stop"
 	ActivityTurnEnd           = "turn_end"
 	ActivitySessionEnd        = "session_end"
 	ActivityHubStopped        = "hub_stopped"
@@ -689,12 +739,14 @@ type MissionActivity struct {
 	Agent          string       `json:"agent"`
 	AgentSessionID string       `json:"agent_session_id,omitempty"`
 	Kind           string       `json:"kind"`
-	Tool       string       `json:"tool,omitempty"`
-	ToolCallID string       `json:"tool_call_id,omitempty"`
-	Input      *ClippedText `json:"input,omitempty"`
-	Output     *ClippedText `json:"output,omitempty"`
-	Text       *ClippedText `json:"text,omitempty"`
-	Idle       bool         `json:"idle,omitempty"`
+	Tool           string       `json:"tool,omitempty"`
+	ToolCallID     string       `json:"tool_call_id,omitempty"`
+	SubagentID     string       `json:"subagent_id,omitempty"`
+	SubagentType   string       `json:"subagent_type,omitempty"`
+	Input          *ClippedText `json:"input,omitempty"`
+	Output         *ClippedText `json:"output,omitempty"`
+	Text           *ClippedText `json:"text,omitempty"`
+	Idle           bool         `json:"idle,omitempty"`
 }
 
 // MissionActivityPage is GET /v1/missions/{id}/activity.
@@ -706,6 +758,38 @@ type MissionActivityPage struct {
 	TotalRecords int               `json:"total_records,omitempty"`
 	TotalMatched int               `json:"total_matched,omitempty"`
 	Filtered     bool              `json:"filtered,omitempty"`
+}
+
+// MissionChangedFile is one path that differs from the mission's base in
+// GET /v1/missions/{id}/changes (INK-13). ByAgent marks paths the mission's
+// own Write/Edit tool records named; the rest changed beside it.
+type MissionChangedFile struct {
+	Path      string     `json:"path"`
+	Status    string     `json:"status"`
+	Untracked bool       `json:"untracked,omitempty"`
+	Additions int        `json:"additions"`
+	Deletions int        `json:"deletions"`
+	Binary    bool       `json:"binary,omitempty"`
+	ByAgent   bool       `json:"by_agent,omitempty"`
+	Writes    int        `json:"writes,omitempty"`
+	LastSeq   int64      `json:"last_seq,omitempty"`
+	LastAt    *time.Time `json:"last_at,omitempty"`
+}
+
+// MissionChangesResponse is GET /v1/missions/{id}/changes: the working tree of
+// the mission's repository against its base (HEAD until a launch snapshot
+// exists), this agent's files first.
+type MissionChangesResponse struct {
+	MissionID  string               `json:"mission_id"`
+	Project    string               `json:"project,omitempty"`
+	Root       string               `json:"root"`
+	Base       string               `json:"base"`
+	BaseCommit string               `json:"base_commit,omitempty"`
+	Files      []MissionChangedFile `json:"files"`
+	AgentFiles int                  `json:"agent_files"`
+	Additions  int                  `json:"additions"`
+	Deletions  int                  `json:"deletions"`
+	Truncated  bool                 `json:"truncated,omitempty"`
 }
 
 // AttachmentResponse is returned by POST /v1/attachments when uploading an

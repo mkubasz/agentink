@@ -1,0 +1,430 @@
+/* ==========================================================================
+   INK-11 UNIFIED SHELL: .page-header, .area-views, Profile Language Switcher,
+   Responsive Village Layout (Steward-Aware), Build Mode Bar & Inbox Split
+   ========================================================================== */
+
+.view-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page-header.settlers-hud {
+  padding: 0;
+  margin-bottom: 14px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.page-header.settlers-hud .hud-left,
+.page-header.settlers-hud .hud-right {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.page-header.settlers-hud .hud-progress-wrap {
+  margin-top: 0;
+  gap: 8px;
+}
+
+.page-header.world-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+
+.page-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 18px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page-title-row.has-views {
+  padding-bottom: 0;
+}
+
+.page-title-cluster {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding-bottom: 4px;
+  min-width: 0;
+}
+
+.page-h1 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+
+.explain-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-fg);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.explain-btn:hover,
+.explain-btn[aria-expanded="true"] {
+  color: var(--fg);
+  background: var(--surface-soft);
+  border-color: var(--border-soft);
+}
+
+.page-purpose {
+  margin: 0;
+  max-width: 76ch;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--muted-fg);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+}
+
+.area-views {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.area-views::-webkit-scrollbar {
+  display: none;
+}
+
+.area-view-tab {
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2.5px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted-fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.area-view-tab:hover {
+  color: var(--fg);
+}
+
+.area-view-tab.is-active,
+.area-view-tab.is-selected,
+.area-view-tab[aria-selected="true"] {
+  color: var(--fg);
+  border-bottom-color: var(--primary);
+}
+
+.area-tab-count {
+  font-size: 11.5px;
+  opacity: 0.85;
+}
+
+.area-tab-count:empty {
+  display: none;
+}
+
+.area-tab-pill {
+  font-size: 11px;
+  min-height: 20px;
+  padding: 1px 7px;
+}
+
+/* Harmonize Knowledge #kb-tablist directly inside .page-title-row */
+.kb-tablist.area-views {
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+
+.kb-tab.area-view-tab {
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.kb-tab.area-view-tab[aria-selected="true"] {
+  color: var(--fg);
+}
+
+.kb-tab.area-view-tab[aria-selected="true"]::after {
+  display: none;
+}
+
+.page-actions {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+}
+
+.kb-auto-toggle.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.chip-outline {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted-fg);
+}
+
+/* Profile Dialog Segmented Language Switcher */
+.profile-lang-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.profile-lang-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.profile-lang-segmented {
+  flex-shrink: 0;
+  background: var(--bg);
+}
+
+.profile-lang-segmented .seg-btn {
+  padding: 5px 12px;
+  font-size: 12.5px;
+}
+
+.profile-lang-segmented .seg-btn.is-active {
+  background: var(--sage);
+  color: var(--sage-fg);
+}
+
+/* Project Village — Steward-Aware Layout & Redesign Build Mode Bar */
+.village-workspace,
+.village-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(260px, 320px);
+  gap: 16px;
+  align-items: start;
+}
+
+.app-workspace.is-steward-open .village-workspace,
+body.is-steward-open .village-workspace,
+.app-workspace.is-steward-open .village-layout,
+body.is-steward-open .village-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#build-palette-bar,
+#village-build-bar,
+.build-palette-bar,
+.village-build-bar {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#build-palette-bar .build-instruction,
+.village-build-bar .build-instruction {
+  display: none !important;
+}
+
+.village-build-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.village-build-left,
+.village-build-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.build-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: var(--warn-soft);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+}
+
+.build-blueprint-grid,
+.blueprint-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.blueprint-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px 7px 8px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+}
+
+.blueprint-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.blueprint-card.is-picked,
+.blueprint-card.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--sage-fg);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.blueprint-card img,
+.blueprint-thumb {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+.blueprint-name {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: inherit;
+  line-height: 1.2;
+}
+
+.blueprint-role {
+  font-size: 11.5px;
+  color: var(--muted-fg);
+  line-height: 1.25;
+}
+
+.blueprint-card.is-picked .blueprint-role,
+.blueprint-card.is-selected .blueprint-role {
+  color: var(--sage-fg);
+  opacity: 0.85;
+}
+
+/* Inbox Split Pane */
+.inbox-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.inbox-split.has-detail,
+.inbox-split:has(.inbox-detail-pane:not([hidden])) {
+  grid-template-columns: minmax(280px, 400px) minmax(0, 1fr);
+}
+
+.inbox-list-pane {
+  min-width: 0;
+}
+
+.inbox-detail-pane {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 16px 18px;
+  position: sticky;
+  top: calc(var(--topbar-h) + 12px);
+}
+
+/* Base Plans Strip & Detail Shell */
+.plans-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.plans-strip:empty,
+.plan-detail-root:empty {
+  display: none;
+}
+

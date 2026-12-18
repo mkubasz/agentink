@@ -74,6 +74,8 @@ type PlanRecord struct {
 	PlanID     string
 	Title      string
 	Path       string
+	Health     string
+	PlanHash   string
 	TotalCount int
 	DoneCount  int
 	Items      []PlanItemRecord
@@ -154,9 +156,9 @@ func execReplacePlans(ctx context.Context, ex sqlExecer, project string, plans [
 
 	for _, p := range plans {
 		if _, err := ex.ExecContext(ctx,
-			`INSERT OR REPLACE INTO plans (project, plan_id, title, path, total_count, done_count)
-			 VALUES (?, ?, ?, ?, ?, ?)`,
-			p.Project, p.PlanID, p.Title, p.Path, p.TotalCount, p.DoneCount,
+			`INSERT OR REPLACE INTO plans (project, plan_id, title, path, health, plan_hash, total_count, done_count)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.Project, p.PlanID, p.Title, p.Path, p.Health, p.PlanHash, p.TotalCount, p.DoneCount,
 		); err != nil {
 			return err
 		}

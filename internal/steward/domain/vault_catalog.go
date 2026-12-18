@@ -9,9 +9,9 @@ import (
 )
 
 // DefaultProviders returns the built-in agnostic provider catalog covering both
-// cheap local CLI providers (Claude Haiku, Antigravity Carbon Low, Codex, Gemini
-// CLI) and lightweight HTTP API providers (OpenRouter, Cloudflare Workers AI,
-// Gemini OpenAI-compat, OpenAI Nano, local Ollama).
+// cheap local CLI providers (Claude Haiku, Antigravity Carbon Low, Pi, Codex)
+// and lightweight HTTP API providers (OpenRouter, Cloudflare Workers AI,
+// Gemini OpenAI-compat, OpenAI Nano, local LM Studio).
 func DefaultProviders() []ProviderConfig {
 	return append(defaultCLIProviders(), defaultOpenAIProviders()...)
 }
@@ -84,19 +84,6 @@ func defaultCLIProviders() []ProviderConfig {
 			Enabled:     true,
 			Builtin:     true,
 		},
-		{
-			ID:          "gemini-cli",
-			Label:       "Gemini CLI",
-			Kind:        api.ProviderKindCLI,
-			CLIDialect:  DialectGemini,
-			Description: "Local Google Gemini CLI with Flash-Lite and ~/.gemini config folder.",
-			Binary:      "gemini",
-			ConfigDir:   "~/.gemini",
-			Model:       modelGeminiFlashLite,
-			Models:      []string{modelGeminiFlashLite, "gemini-2.5-flash"},
-			Enabled:     true,
-			Builtin:     true,
-		},
 	}
 }
 
@@ -159,13 +146,13 @@ func defaultOpenAIProviders() []ProviderConfig {
 			Builtin:     true,
 		},
 		{
-			ID:          "ollama",
-			Label:       "Ollama (Local)",
+			ID:          "lmstudio",
+			Label:       "LM Studio (Local)",
 			Kind:        api.ProviderKindOpenAI,
-			Description: "Zero-cost local OpenAI-compatible endpoint (Ollama / LM Studio).",
-			BaseURL:     "http://127.0.0.1:11434/v1",
-			Model:       "qwen3:8b",
-			Models:      []string{"qwen3:8b", "gemma3:4b", "llama3.2:3b"},
+			Description: "Zero-cost local OpenAI-compatible endpoint (LM Studio).",
+			BaseURL:     "http://127.0.0.1:1234/v1",
+			Model:       "qwen/qwen3-8b",
+			Models:      []string{"qwen/qwen3-8b", "google/gemma-3-4b"},
 			Enabled:     true,
 			Builtin:     true,
 		},

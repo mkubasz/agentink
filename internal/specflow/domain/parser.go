@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -14,6 +15,13 @@ const (
 	specCardMarker  = "<!-- spec-card -->"
 	specQueueMarker = "<!-- spec-queue -->"
 	fmFence         = "---"
+)
+
+// Canonical base plan health values (ADR 0020).
+const (
+	PlanHealthOnTrack  = "on_track"
+	PlanHealthAtRisk   = "at_risk"
+	PlanHealthOffTrack = "off_track"
 )
 
 var (
@@ -121,27 +129,42 @@ func ParseSpecFileWithWorkflow(project, relPath string, data []byte, archived bo
 	return out, true
 }
 
-// ParsePlanFile parses a markdown plan file carrying <!-- spec-queue -->.
+// ParsePlanFile parses a markdown plan file carrying <!-- spec-queue -->,
+// reading optional YAML frontmatter health/title while preferring the first
+// markdown H1 heading and computing the raw file's SHA-256 plan_hash (ADR 0020).
 func ParsePlanFile(project, relPath string, data []byte) (api.PlanView, bool) {
 	text := string(data)
-	if !hasMarkerLine(text, specQueueMarker) {
+	fm, body := parseFrontmatter(text)
+
+	if !hasMarkerLine(body, specQueueMarker) {
 		return api.PlanView{}, false
 	}
 
 	planID := strings.TrimSuffix(path.Base(relPath), ".md")
 
-	title := firstHeading(text)
+	title := firstHeading(body)
+	if title == "" {
+		title = fm["title"]
+	}
+
 	if title == "" {
 		title = planID
 	}
 
-	items := parseQueueItems(text)
+	health := fm["health"]
+	if ValidatePlanHealth(health) != nil {
+		health = ""
+	}
+
+	items := parseQueueItems(body)
 
 	return api.PlanView{
 		Project:    project,
 		ID:         planID,
 		Title:      title,
 		Path:       relPath,
+		Health:     health,
+		PlanHash:   SpecHash(data),
 		TotalCount: len(items),
 		Items:      items,
 	}, true
@@ -180,8 +203,7 @@ func parseFrontmatter(text string) (map[string]string, string) {
 		}
 
 		key := strings.TrimSpace(k)
-		val := stripInlineComment(strings.TrimSpace(v))
-		val = strings.Trim(val, `"'`)
+		val := parseYAMLScalar(v)
 
 		if key != "" {
 			fm[key] = val
@@ -193,6 +215,51 @@ func parseFrontmatter(text string) (map[string]string, string) {
 	}
 
 	return fm, strings.Join(lines[end+1:], "\n")
+}
+
+func parseYAMLScalar(raw string) string {
+	s := strings.TrimSpace(raw)
+	if strings.HasPrefix(s, `"`) {
+		if end := findQuotedEnd(s, '"'); end > 0 {
+			if unq, err := strconv.Unquote(s[:end+1]); err == nil {
+				return unq
+			}
+
+			return s[1:end]
+		}
+	}
+
+	if strings.HasPrefix(s, "'") {
+		if end := strings.Index(s[1:], "'"); end >= 0 {
+			return s[1 : end+1]
+		}
+	}
+
+	return strings.Trim(stripInlineComment(s), `"'`)
+}
+
+func findQuotedEnd(s string, quote byte) int {
+	escaped := false
+
+	for i := 1; i < len(s); i++ {
+		if escaped {
+			escaped = false
+
+			continue
+		}
+
+		if s[i] == '\\' {
+			escaped = true
+
+			continue
+		}
+
+		if s[i] == quote {
+			return i
+		}
+	}
+
+	return -1
 }
 
 func stripInlineComment(val string) string {

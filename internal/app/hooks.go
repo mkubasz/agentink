@@ -19,23 +19,92 @@ import (
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 )
 
-const claudeSettingsFile = "claude-settings.json"
+const (
+	claudeSettingsFile        = "claude-settings.json"
+	piExtensionFile           = "pi-agentink-hook.js"
+	runtimeNotifyMinInterval  = 400 * time.Millisecond
+	eventMissionRuntimeUpdate = "MissionRuntimeUpdated"
+)
 
 // wireActivity builds the per-mission activity store and its slice (ADR 0016).
 func (a *App) wireActivity() {
 	a.activity = activitylog.New(a.cfg.DataDir)
 	a.activityLive = httpapi.NewSSEBroker()
 	a.recordActivity = recordactivity.New(a.activity, recordactivity.Options{
-		Bus:      a.bus,
-		Missions: a.missions,
-		Ended:    a.expeditionEnded,
-		Live:     a.activityLive,
+		Bus:                a.bus,
+		Missions:           a.missions,
+		Ended:              a.expeditionEnded,
+		Live:               a.activityLive,
+		OnTelemetryChanged: a.notifyMissionRuntime,
 	})
 	a.deleteActivity = deleteactivity.New(a.activity, deleteactivity.Options{Bus: a.bus, Missions: a.missions, Logger: a.logger})
+}
+
+// notifyMissionRuntime publishes a throttled, SSE-only MissionRuntimeUpdated
+// nudge when a running mission's active subagent or shell telemetry changes
+// (never persisted to events.jsonl and bounded so bursts never flood SSE).
+func (a *App) notifyMissionRuntime(missionID, project string, at time.Time) {
+	if a.sse == nil || strings.TrimSpace(missionID) == "" {
+		return
+	}
+
+	now := time.Now().UTC()
+	if at.IsZero() {
+		at = now
+	}
+
+	a.runtimeNotifyMu.Lock()
+	if a.runtimeNotified == nil {
+		a.runtimeNotified = map[string]time.Time{}
+	}
+
+	if last, ok := a.runtimeNotified[missionID]; ok && now.Sub(last) < runtimeNotifyMinInterval {
+		a.runtimeNotifyMu.Unlock()
+
+		return
+	}
+
+	a.runtimeNotified[missionID] = now
+	if len(a.runtimeNotified) > 256 {
+		for id, ts := range a.runtimeNotified {
+			if now.Sub(ts) > time.Minute {
+				delete(a.runtimeNotified, id)
+			}
+		}
+	}
+	a.runtimeNotifyMu.Unlock()
+
+	a.sse.Publish(api.EventStreamMessage{
+		ID:      eventlog.NewID(now),
+		Type:    eventMissionRuntimeUpdate,
+		Project: agentsdomain.StreamProject(project),
+		Subject: "mission/" + missionID,
+		At:      at.UTC(),
+	})
+}
+
+// hydrateRunningMissionTelemetry replays saved activity logs for currently
+// active missions on hub startup so subagent and background shell counts survive
+// restarts.
+func (a *App) hydrateRunningMissionTelemetry() {
+	if a.missions == nil || a.activity == nil {
+		return
+	}
+
+	for _, m := range a.missions.Active() {
+		recs, err := a.activity.All(m.MissionID)
+		if err != nil {
+			continue
+		}
+
+		a.missions.HydrateActivityTelemetry(m.MissionID, recs)
+	}
 }
 
 // expeditionEnded reports when a terminal expedition ended: agy sends no
@@ -92,9 +161,10 @@ func (a *App) serveActivityStream(w http.ResponseWriter, r *http.Request) {
 	a.activityLive.ServeHTTP(w, r2)
 }
 
-// observe wraps the live runtime so claude and agy missions and expeditions
-// report their activity. Without an `ink` binary to run, or when the hooks
-// file cannot be written, missions launch as before and the log says why.
+// observe wraps the live runtime so claude, agy, and pi missions and
+// expeditions report their activity. Without an `ink` binary to run, or when
+// the hooks file cannot be written, missions launch as before and the log says
+// why.
 func (a *App) observe(rt agentsdomain.Runtime) agentsdomain.Runtime {
 	ink := a.inkBin()
 	if ink == "" {
@@ -110,10 +180,18 @@ func (a *App) observe(rt agentsdomain.Runtime) agentsdomain.Runtime {
 		settings = ""
 	}
 
+	piExt, err := writeHooksFile(filepath.Join(a.cfg.DataDir, "hooks", piExtensionFile), agentsdomain.PiHookExtension())
+	if err != nil {
+		a.logger.Warn("mission activity off for pi: hooks extension", "err", err)
+
+		piExt = ""
+	}
+
 	return agentsdomain.NewObservedRuntime(rt, agentsdomain.HookInjection{
 		InkBin:         ink,
 		Socket:         a.cfg.SocketPath,
 		ClaudeSettings: settings,
+		PiExtension:    piExt,
 		PrepareAgy:     a.prepareAgy,
 	})
 }

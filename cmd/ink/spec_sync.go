@@ -91,6 +91,8 @@ func (c *cli) syncAgentHooks(scope, root string, targets []syncskills.TargetResu
 		switch {
 		case scope == syncskills.ScopeGlobal && t.Agent == "claude":
 			_, _ = agentsdomain.InstallClaudeGlobalHooks(root, inkBin, dryRun)
+		case scope == syncskills.ScopeGlobal && t.Agent == "pi":
+			_, _ = agentsdomain.InstallPiGlobalHooks(root, inkBin, dryRun)
 		case scope == syncskills.ScopeProject && (t.Agent == "agents" || t.Agent == "agy"):
 			_, _ = agentsdomain.InstallAgyProjectHooks(root, inkBin, dryRun)
 		}

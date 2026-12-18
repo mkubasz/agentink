@@ -29,8 +29,9 @@ type Store struct {
 	workflows map[string]api.ProjectWorkflow     // project -> active workflow or load error
 }
 
-// LockWrite serializes on-disk spec mutations across movespec and logspec so
-// concurrent CAS writes on the same repository never clobber each other.
+// LockWrite serializes on-disk spec and plan mutations across movespec,
+// logspec, setlevel, and manageplan so concurrent CAS writes never clobber
+// each other.
 func (s *Store) LockWrite() { s.writeMu.Lock() }
 
 // UnlockWrite releases the spec write lock.
@@ -209,6 +210,35 @@ func (s *Store) ListSpecs(f SpecFilter) []api.SpecSummary {
 	})
 
 	return out
+}
+
+// GetPlan returns one base plan view for (project, planID).
+func (s *Store) GetPlan(project, planID string) (api.PlanView, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	pl, ok := s.plans[project][planID]
+	if !ok {
+		return api.PlanView{}, false
+	}
+
+	return clonePlan(pl), true
+}
+
+// UpsertPlan inserts or updates one base plan and relinks it against project specs.
+func (s *Store) UpsertPlan(project string, pl api.PlanView) api.PlanView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.plans[project] == nil {
+		s.plans[project] = map[string]api.PlanView{}
+	}
+
+	pl.Project = project
+	s.plans[project][pl.ID] = clonePlan(pl)
+	s.relinkLocked(project)
+
+	return clonePlan(s.plans[project][pl.ID])
 }
 
 // ListPlans returns base plans for project (or all projects when empty).

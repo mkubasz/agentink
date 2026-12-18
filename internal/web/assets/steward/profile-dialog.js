@@ -307,10 +307,10 @@ export function createStewardProfileDialog(ctx) {
       ),
     );
     const binaryInput = isCLI
-      ? uiEl('input', { type: 'text', className: 'text-input', value: p.binary || '', placeholder: 'claude / agy / pi / codex / gemini' })
+      ? uiEl('input', { type: 'text', className: 'text-input', value: p.binary || '', placeholder: 'claude / agy / pi / codex' })
       : null;
     const configDirInput = isCLI
-      ? uiEl('input', { type: 'text', className: 'text-input', value: p.config_dir || '', placeholder: '~/.claude, ~/.pi/agent, ~/.codex, ~/.gemini' })
+      ? uiEl('input', { type: 'text', className: 'text-input', value: p.config_dir || '', placeholder: '~/.claude, ~/.pi/agent, ~/.codex' })
       : null;
     const settingsFileInput = isCLI
       ? uiEl('input', { type: 'text', className: 'text-input', value: p.settings_file || '', placeholder: 'Optional --settings JSON path' })
@@ -500,7 +500,7 @@ export function createStewardProfileDialog(ctx) {
       'select',
       { className: 'select-compact' },
       uiEl('option', { value: 'openai', textContent: 'HTTP API (OpenAI-compatible)' }),
-      uiEl('option', { value: 'cli', textContent: 'Local CLI (Claude / Agy / Pi / Codex / Gemini / Generic)' }),
+      uiEl('option', { value: 'cli', textContent: 'Local CLI (Claude / Agy / Pi / Codex / Generic)' }),
     );
     const customEndpoint = uiEl('input', { type: 'text', className: 'text-input', placeholder: t.customEndpointPlaceholder });
     const customModel = uiEl('input', { type: 'text', className: 'text-input', placeholder: t.customModelPlaceholder });

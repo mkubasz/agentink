@@ -56,7 +56,14 @@
       </button>
 
       <details id="page-options-menu" class="options-menu">
-        <summary class="btn btn-quiet" data-i18n-title="optionsTitle" title="Display options (theme &amp; density)" aria-label="Options"><span class="top-ctrl-label" data-i18n="options">Options ▾</span></summary>
+        <summary class="btn btn-quiet options-icon-btn" data-i18n-title="optionsTitle" title="Display options (theme &amp; density)" aria-label="Options">
+          <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
+            <circle cx="5.5" cy="4.5" r="1.4" fill="var(--surface)"/>
+            <circle cx="10.5" cy="8" r="1.4" fill="var(--surface)"/>
+            <circle cx="6.5" cy="11.5" r="1.4" fill="var(--surface)"/>
+          </svg>
+        </summary>
         <div class="options-pop">
           <div class="options-section">
             <span class="field-label" data-i18n="optTheme">Theme (Forest Herbarium)</span>
@@ -467,11 +474,12 @@
             <button type="button" id="kanban-empty-new-spec-btn" class="btn btn-primary btn-xs" data-i18n="newSpec">+ New Spec Task</button>
           </div>
 
+          <div id="kanban-collapsed-dock" class="kanban-collapsed-dock" aria-label="Collapsed columns" hidden></div>
+
           <div class="quest-board-workspace">
             <div class="quest-board-grid-wrap">
               <div id="kanban-board" class="kanban-board" aria-label="Workflow quest board"></div>
             </div>
-            <div id="kanban-collapsed-dock" class="kanban-collapsed-dock" aria-label="Collapsed columns" hidden></div>
             <aside id="kanban-peek" class="kanban-peek" aria-label="Spec quick preview" hidden></aside>
           </div>
 
@@ -530,6 +538,9 @@
                   <button type="button" class="seg-btn" data-missions-kind="mission" aria-pressed="false" data-i18n="kindMissions">Missions</button>
                   <button type="button" class="seg-btn" data-missions-kind="scout" aria-pressed="false" data-i18n="kindScout">Scout</button>
                 </div>
+                <select id="missions-profile-filter" class="select-compact missions-profile-filter" aria-label="Filter by profile">
+                  <option value="">Profile: all</option>
+                </select>
               </div>
             </search>
             <ul id="missions-feed" class="missions-feed" role="list"></ul>
@@ -546,38 +557,47 @@
           <article id="missions-detail-card" class="missions-detail-card" hidden>
             <div id="missions-detail-head" class="missions-detail-head"></div>
 
-            <section id="missions-resume-panel" class="missions-resume-panel" aria-label="Session resume and linked questions" hidden></section>
-
-            <div class="missions-timeline-wrap">
-              <div class="timeline-toolbar missions-timeline-toolbar">
-                <h2 class="section-heading" data-i18n="liveActivity">Live activity</h2>
-                <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
-                <span id="mtl-live" class="mono-meta"></span>
-                <span id="mtl-match-count" class="pill pill-muted" role="status" aria-live="polite" hidden></span>
-                <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs" data-i18n="deleteHistory">Delete history</button>
-              </div>
+            <div class="missions-dsl-card">
               <search class="mtl-search-bar" aria-label="Search inside mission logs">
                 <label for="mtl-search" class="sr-only">Search mission activity logs</label>
-                <input type="search" id="mtl-search" class="text-input mtl-search-input" data-i18n-placeholder="dslPlaceholder" placeholder="Search logs or DSL: type:decision status:open type:tool tool:Bash…">
-                <div class="segmented mtl-kind-segmented" role="group" aria-label="Filter mission log record types">
-                  <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true" data-i18n="logAll">All</button>
-                  <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false" data-i18n="logChat">Chat</button>
-                  <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false" data-i18n="logTools">Tools</button>
-                  <button type="button" class="seg-btn" data-mtl-kind="errors" aria-pressed="false" data-i18n="logErrors">Errors</button>
-                </div>
+                <input type="search" id="mtl-search" class="text-input mtl-search-input" data-i18n-placeholder="dslPlaceholder" placeholder="Search in mission or use DSL: type:decision, status:open, type:tool…">
               </search>
               <div id="mtl-dsl-chips" class="dsl-chip-bar" role="group" aria-label="Quick Mission Search DSL tokens">
+                <span class="mono-meta missions-dsl-label">DSL:</span>
                 <button type="button" class="dsl-chip" data-dsl="type:decision">type:decision</button>
                 <button type="button" class="dsl-chip" data-dsl="status:open">status:open</button>
                 <button type="button" class="dsl-chip" data-dsl="status:answered">status:answered</button>
                 <button type="button" class="dsl-chip" data-dsl="type:tool">type:tool</button>
                 <button type="button" class="dsl-chip" data-dsl="type:chat">type:chat</button>
-                <button type="button" class="dsl-chip" data-dsl="type:error">type:error</button>
+                <button type="button" class="dsl-chip" data-dsl="type:prompt">type:prompt</button>
                 <button type="button" id="mtl-dsl-clear" class="btn btn-quiet btn-xs dsl-clear-btn" data-i18n="dslClear" data-i18n-title="dslClearTitle" title="Clear search &amp; DSL filters (Esc)" hidden>Clear</button>
               </div>
               <p id="mtl-dsl-hint" class="dsl-validation-hint" role="status" aria-live="polite" hidden></p>
+            </div>
+
+            <div class="missions-timeline-wrap">
+              <div class="timeline-toolbar missions-timeline-toolbar">
+                <div class="missions-timeline-title-cluster">
+                  <h2 class="section-heading" data-i18n="liveActivity">Activity</h2>
+                  <span id="mtl-match-count" class="mono-meta" role="status" aria-live="polite" hidden></span>
+                  <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
+                  <span id="mtl-live" class="mono-meta"></span>
+                </div>
+                <div class="missions-timeline-controls">
+                  <div class="segmented mtl-kind-segmented" role="group" aria-label="Filter mission log record types">
+                    <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true" data-i18n="logAll">All</button>
+                    <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false" data-i18n="logChat">Chat</button>
+                    <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false" data-i18n="logTools">Tools</button>
+                  </div>
+                  <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs" data-i18n="deleteHistory">Delete history</button>
+                </div>
+              </div>
               <ol id="mtl-list" class="timeline-list missions-timeline-list" role="list" aria-label="Live mission activity timeline"></ol>
             </div>
+
+            <section id="missions-resume-panel" class="missions-resume-panel" aria-label="Session resume and linked questions" hidden></section>
+
+            <div id="missions-prompt-slot" class="missions-prompt-slot" hidden></div>
 
             <form id="missions-chat-form" class="mission-chat-form" hidden>
               <label for="missions-chat-input" class="sr-only">Send a message to this agent</label>
@@ -898,7 +918,6 @@
             <button type="button" class="explain-btn" data-explain="exp-orders" aria-expanded="false" aria-label="About Orders">
               <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.1h.01" stroke-linecap="round"/></svg>
             </button>
-            <span id="orders-local-badge" class="chip-outline" data-i18n="localBadge" data-i18n-title="localBadgeTitle" title="Stored locally in browser localStorage">Local</span>
           </div>
           <nav class="area-views" id="orders-area-views" aria-label="Orders views">
             <button type="button" class="area-view-tab is-active" data-orders-tab="library" aria-pressed="true"><span data-i18n="tabOLibrary">Library</span> <span class="mono-meta area-tab-count" id="orders-cnt-lib"></span></button>
@@ -1057,6 +1076,60 @@
         <div id="s-agent-body" class="agent-context-body"></div>
       </details>
     </div>
+  </dialog>
+
+  <!-- BASE PLANS: CREATE NEW PLAN DIALOG -->
+  <dialog id="plan-create-dialog" class="sheet-dialog plan-create-dialog" closedby="any" aria-labelledby="plan-create-dialog-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="plan-create-dialog-title" class="sheet-title" data-i18n="planCreateTitle">New Base Plan</h1>
+        <p class="mono-meta" data-i18n="planCreateSubtitle">Creates a Markdown base plan under docs/plans/&lt;slug&gt;.md with a spec queue.</p>
+      </div>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="plan-create-dialog" aria-label="Close" data-i18n="close">Close</button>
+    </div>
+
+    <form id="plan-create-form" class="answer-form plan-create-form" novalidate>
+      <div id="plan-create-empty-notice" class="plan-create-notice" role="status" hidden></div>
+
+      <div class="plan-create-grid">
+        <div class="plan-create-field">
+          <label for="plan-create-project" class="field-label" data-i18n="planCreateProjectLabel">Project</label>
+          <select id="plan-create-project" name="project" class="select-compact" required></select>
+        </div>
+
+        <div class="plan-create-field">
+          <label for="plan-create-health" class="field-label" data-i18n="planCreateHealthLabel">Health</label>
+          <select id="plan-create-health" name="health" class="select-compact">
+            <option value="" data-i18n="planHealthAuto">Auto (computed)</option>
+            <option value="on_track" data-i18n="planHealthOnTrack">● On Track</option>
+            <option value="at_risk" data-i18n="planHealthAtRisk">▲ At Risk</option>
+            <option value="off_track" data-i18n="planHealthOffTrack">♦ Off Track</option>
+          </select>
+        </div>
+
+        <div class="plan-create-field plan-create-field-wide">
+          <label for="plan-create-title" class="field-label" data-i18n="planCreateTitleLabel">Title</label>
+          <input type="text" id="plan-create-title" name="title" class="text-input" maxlength="160" data-i18n-placeholder="planCreateTitlePlaceholder" placeholder="e.g. Q2 Release Roadmap" autofocus required>
+        </div>
+
+        <div class="plan-create-field plan-create-field-wide">
+          <label for="plan-create-id" class="field-label" data-i18n="planCreateIdLabel">Slug (docs/plans/&lt;slug&gt;.md)</label>
+          <input type="text" id="plan-create-id" name="id" class="text-input plan-slug-input" maxlength="64" data-i18n-placeholder="planCreateIdPlaceholder" placeholder="q2-release-roadmap" autocorrect="off" autocapitalize="none" spellcheck="false" required>
+        </div>
+
+        <div class="plan-create-field plan-create-field-wide">
+          <label for="plan-create-summary" class="field-label" data-i18n="planCreateSummaryLabel">Summary (optional)</label>
+          <textarea id="plan-create-summary" name="summary" class="text-area" rows="3" maxlength="2000" data-i18n-placeholder="planCreateSummaryPlaceholder" placeholder="Short overview of goals, scope, or milestones…"></textarea>
+        </div>
+      </div>
+
+      <div id="plan-create-error" class="form-error" role="alert" hidden></div>
+
+      <div class="sheet-footer">
+        <button type="button" id="plan-create-cancel-btn" class="btn btn-quiet" data-close-dialog="plan-create-dialog" data-i18n="cancel">Cancel</button>
+        <button type="submit" id="plan-create-submit-btn" class="btn btn-primary" data-i18n="planCreateSubmit">Create Plan</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- GARRISON MISSION DISPATCH DIALOG -->
@@ -1716,11 +1789,23 @@
         <h2 id="steward-sheet-title" class="steward-sheet-title">Estate Steward</h2>
       </div>
       <div class="steward-header-actions">
-        <button type="button" id="steward-viz-open-btn" class="btn btn-quiet btn-xs" data-i18n="stewardVizStudio" title="Open AI Visualization Studio">Viz Studio</button>
-        <button type="button" id="steward-wide-btn" class="btn btn-quiet btn-xs" aria-pressed="false" data-i18n-title="stewardWideTitle" title="Toggle wide dock">⤢</button>
-        <button type="button" id="steward-settings-btn" class="btn btn-quiet btn-xs" title="Estate Steward settings in AgentInk Profile">Profile</button>
-        <button type="button" id="steward-clear-btn" class="btn btn-quiet btn-xs" title="Clear conversation">Clear</button>
-        <button type="button" id="steward-close-btn" class="btn btn-quiet btn-xs" aria-label="Close Estate Steward">Close</button>
+        <button type="button" id="steward-viz-open-btn" class="btn btn-quiet steward-icon-btn" data-i18n-title="stewardVizStudio" title="Viz Studio" aria-label="Open AI Visualization Studio">
+          <svg class="ui-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2.5" width="12" height="11" rx="2"/>
+            <path d="M2 5.75h12"/>
+            <path d="M6 5.75v7.75"/>
+          </svg>
+        </button>
+        <button type="button" id="steward-clear-btn" class="btn btn-quiet steward-icon-btn" title="Clear conversation" aria-label="Clear conversation">
+          <svg class="ui-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 4.5h10"/>
+            <path d="M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5"/>
+            <path d="M4.5 4.5l.6 8.2a1.2 1.2 0 0 0 1.2 1.1h3.4a1.2 1.2 0 0 0 1.2-1.1l.6-8.2"/>
+            <path d="M6.75 7.25v4M9.25 7.25v4"/>
+          </svg>
+        </button>
+        <button type="button" id="steward-wide-btn" class="btn btn-quiet steward-icon-btn" aria-pressed="false" data-i18n-title="stewardWideTitle" title="Toggle wide dock" aria-label="Toggle wide dock">⤢</button>
+        <button type="button" id="steward-close-btn" class="btn btn-quiet steward-icon-btn" title="Hide chat (⌘.)" aria-label="Close Estate Steward">✕</button>
       </div>
     </header>
 
@@ -1732,21 +1817,28 @@
       <div id="steward-context-tray" class="steward-context-tray" aria-label="Attached context and files"></div>
       <div id="steward-decision-prompts" class="steward-decision-prompts" hidden></div>
       <label id="steward-input-label" for="steward-input" class="sr-only">Ask Estate Steward</label>
-      <div class="steward-composer-row">
+      <div class="steward-composer-shell">
         <input type="file" id="steward-file-input" class="sr-only" multiple accept="image/*,.pdf,.txt,.md,.json,.csv,.go,.js,.ts,.py,.yaml,.yml,.html,.css,.sql">
-        <div class="steward-attach-wrap">
-          <button type="button" id="steward-add-context-btn" class="btn btn-quiet btn-xs steward-plus-btn" aria-haspopup="menu" aria-expanded="false" title="Attach files, images, PDFs, or active tab context">+</button>
-          <div id="steward-add-menu" class="steward-add-menu" role="menu" hidden>
-            <button type="button" class="steward-add-item" data-steward-add="file" role="menuitem" data-i18n="stewardAddFile">Attach file / image / PDF…</button>
-            <button type="button" class="steward-add-item" data-steward-add="tab" role="menuitem" data-i18n="stewardAddTab">Include active tab context</button>
-            <button type="button" class="steward-add-item" data-steward-add="viz" role="menuitem" data-i18n="stewardAddViz">Open Visualization Studio</button>
+        <textarea id="steward-input" class="steward-input" rows="2" placeholder="Ask Estate Steward or drop a PDF/image…"></textarea>
+        <div class="steward-composer-toolbar">
+          <div class="steward-composer-toolbar-left">
+            <div class="steward-attach-wrap">
+              <button type="button" id="steward-add-context-btn" class="btn btn-quiet btn-xs steward-add-btn" aria-haspopup="menu" aria-expanded="false" data-i18n="stewardAddBtn" title="Attach files, images, PDFs, or active tab context">+ Add</button>
+              <div id="steward-add-menu" class="steward-add-menu" role="menu" hidden>
+                <button type="button" class="steward-add-item" data-steward-add="file" role="menuitem" data-i18n="stewardAddFile">Attach file / image / PDF…</button>
+                <button type="button" class="steward-add-item" data-steward-add="tab" role="menuitem" data-i18n="stewardAddTab">Include active tab context</button>
+                <button type="button" class="steward-add-item" data-steward-add="viz" role="menuitem" data-i18n="stewardAddViz">Open Visualization Studio</button>
+              </div>
+            </div>
+            <select id="steward-composer-model" class="select-compact steward-composer-model" aria-label="AI Model"></select>
+          </div>
+          <div class="steward-composer-toolbar-right">
+            <button type="submit" id="steward-send-btn" class="btn btn-primary btn-xs steward-send-btn">Send</button>
+            <button type="button" id="steward-stop-btn" class="btn btn-quiet btn-xs steward-stop-btn" hidden>Stop</button>
           </div>
         </div>
-        <textarea id="steward-input" class="steward-input" rows="2" placeholder="Ask Estate Steward or issue a command…"></textarea>
-        <button type="submit" id="steward-send-btn" class="btn btn-primary steward-send-btn">Send</button>
-        <button type="button" id="steward-stop-btn" class="btn btn-quiet steward-stop-btn" hidden>Stop</button>
       </div>
-      <div id="steward-composer-hint" class="mono-meta steward-composer-hint"></div>
+      <div id="steward-composer-hint" class="mono-meta steward-composer-hint" hidden></div>
     </form>
   </dialog>
 

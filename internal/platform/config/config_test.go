@@ -123,6 +123,7 @@ func TestConfig_AgentLaunchDefaultsAndEnv(t *testing.T) {
 
 	env := map[string]string{
 		config.EnvEnableAgentLaunch: "true",
+		config.EnvStewardOffline:    "1",
 		config.EnvMaxActiveMissions: "6",
 		config.EnvSkillDirs:         "/skills/a,/skills/b",
 		config.EnvRexServer:         "studio",
@@ -133,7 +134,7 @@ func TestConfig_AgentLaunchDefaultsAndEnv(t *testing.T) {
 		t.Fatalf("Resolve env: %v", err)
 	}
 
-	if !cfg2.EnableAgentLaunch || cfg2.MaxActiveMissions != 6 || len(cfg2.SkillDirs) != 2 || cfg2.RexServer != "studio" {
+	if !cfg2.EnableAgentLaunch || !cfg2.StewardOffline || cfg2.MaxActiveMissions != 6 || len(cfg2.SkillDirs) != 2 || cfg2.RexServer != "studio" {
 		t.Fatalf("env resolved = %+v", cfg2)
 	}
 }

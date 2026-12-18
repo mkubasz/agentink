@@ -1,0 +1,478 @@
+/* ---------- Responsive & Accessibility Media Queries ---------- */
+@media (max-width: 1240px) {
+  .village-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1120px) {
+  .top-bar {
+    padding: 8px 14px;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .world-settlement {
+    width: 176px;
+    padding: 7px 9px;
+  }
+}
+
+@media (max-width: 720px) {
+  .mission-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .stamp-group {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@supports not (accent-color: auto) {
+  input[type="checkbox"],
+  input[type="radio"] {
+    outline: 1px solid var(--input);
+  }
+}
+
+/* ---------- Modern View Transitions (same-document-transitions) ---------- */
+@layer utilities {
+  .top-bar {
+    view-transition-name: top-bar;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 160ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+      animation: none !important;
+    }
+  }
+}
+
+/* Workflow & Spec-Flow Studio + Village layout generator controls */
+.build-gen-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.wf-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.workflow-studio-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.wf-studio-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.wf-studio-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.wf-studio-tabs {
+  align-self: flex-start;
+}
+
+.wf-studio-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.wf-stages-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.wf-stages-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.wf-stage-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt, var(--surface));
+}
+
+.wf-stage-row-head,
+.wf-stage-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.wf-stage-id {
+  max-width: 140px;
+  font-family: var(--font-mono);
+}
+
+.wf-stage-label {
+  flex: 1 1 160px;
+}
+
+.wf-stage-model {
+  flex: 1 1 180px;
+  font-family: var(--font-mono);
+}
+
+.wf-stage-hint {
+  width: 100%;
+}
+
+.wf-stage-move-btns {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.wf-code-editor {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  tab-size: 2;
+  min-height: 280px;
+}
+
+.wf-studio-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.wf-studio-footer-left,
+.wf-studio-footer-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.profile-wf-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+
+/* ---------- Responsive Adaptations ---------- */
+@media (max-width: 980px) {
+  .app-workspace {
+    flex-direction: column;
+  }
+
+  .app-workspace.is-steward-open {
+    padding-right: 0;
+  }
+
+  .app-workspace > .shell {
+    padding: 12px 12px 36px;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .rpg-rail {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    flex: none;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 6px 8px;
+    gap: 6px;
+    scrollbar-width: thin;
+  }
+
+  .rail-sprig,
+  .rail-divider {
+    display: none;
+  }
+
+  .rail-footer {
+    margin-top: 0;
+    margin-left: auto;
+    padding-top: 0;
+    padding-left: 6px;
+    border-top: 0;
+    border-left: 1px dotted var(--input);
+    flex-direction: row;
+  }
+
+  .rpg-rail .nav-tab {
+    flex: 0 0 auto;
+    min-width: 66px;
+    min-height: 50px;
+  }
+
+  .page-header,
+  .page-title-row,
+  .page-title-cluster {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .area-views {
+    max-width: 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .page-actions {
+    margin-left: 0;
+  }
+
+  /* Docked Estate Steward becomes a full-width overlay sheet on <=980px */
+  .steward-resize-handle {
+    display: none;
+  }
+
+  .steward-sheet {
+    inset: 0;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100vw;
+    inline-size: 100vw;
+    max-width: 100%;
+    max-inline-size: 100%;
+    height: 100dvh;
+    block-size: 100dvh;
+    max-block-size: 100dvh;
+    border: 0;
+    border-radius: 0;
+    z-index: 60;
+  }
+
+  .profile-lang-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .profile-lang-segmented {
+    width: 100%;
+  }
+
+  .profile-lang-segmented .seg-btn {
+    flex: 1 1 0;
+  }
+
+  .village-workspace,
+  .village-layout,
+  .inbox-split,
+  .inbox-split.has-detail,
+  .inbox-split:has(.inbox-detail-pane:not([hidden])),
+  .missions-workspace,
+  .missions-workspace.is-runs-collapsed,
+  .orders-workspace,
+  .orders-workspace.is-runs-collapsed,
+  .viz-graph-layout,
+  .pipeline-diff-grid,
+  .viz-impact-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inbox-detail-pane {
+    position: static;
+  }
+
+  .village-mobile-buildings {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 4px 2px;
+  }
+
+  .quest-board-workspace {
+    flex-direction: column;
+  }
+
+  .quest-board-workspace > .quest-board-grid-wrap {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .kanban-peek {
+    flex: none;
+    width: 100%;
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .top-bar {
+    flex-wrap: nowrap;
+    padding: 6px 10px;
+    gap: 6px;
+    overflow: visible;
+  }
+
+  .brand {
+    min-width: 0;
+    flex: 1 1 auto;
+    gap: 6px;
+  }
+
+  .brand-sub,
+  .brand-slash,
+  .pill-live,
+  .top-ctrl-refresh,
+  .top-ctrl-guide,
+  .top-ctrl-label,
+  .kbd,
+  .kbd-steward {
+    display: none;
+  }
+
+  .brand-name {
+    font-size: 15px;
+  }
+
+  .page-h1 {
+    font-size: 20px;
+  }
+
+  .area-view-tab {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .scope-select {
+    min-width: 96px;
+    max-width: 140px;
+    font-size: 12.5px;
+  }
+
+  .top-controls {
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+
+  .top-controls .btn,
+  .top-controls summary.btn {
+    min-width: 38px;
+    min-height: 38px;
+    padding: 6px 8px;
+    justify-content: center;
+  }
+
+  .iso-board .settlers-overhead,
+  .iso-board .village-agent-avatars {
+    display: none;
+  }
+
+  .village-mobile-buildings {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 4px 2px;
+  }
+
+  .village-mobile-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--card-rim);
+    color: var(--fg);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .village-mobile-chip.is-selected {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--primary-fg);
+  }
+
+  .village-mobile-chip.is-alert {
+    border-color: var(--destructive);
+  }
+
+  .village-mobile-chip-stat {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    opacity: 0.85;
+  }
+
+  .kanban-collapsed-dock {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .kanban-collapsed-dock #kanban-dock-unhide-all {
+    margin-left: 0;
+  }
+
+  .plan-create-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-select-chevron,
+  .is-steward-spotlight {
+    animation: none;
+  }
+}

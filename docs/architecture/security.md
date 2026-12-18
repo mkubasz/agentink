@@ -25,6 +25,8 @@ is listed under *Open items* with the phase that adds it.
 | Device tokens | One grants a reader its view of the share | shown once by `ink device add`; sha256 at rest |
 | The event logs | The only history; projections are rebuilt from them | `<data>/projects/<slug>/events.jsonl` |
 | Mission activity | Full tool inputs and results of hub-launched agents: commands, file contents, whatever a tool printed | `<data>/activity/<mission-id>/activity.jsonl` (`0600`, dir `0700`), ADR 0016 |
+| Orders prompt library | Versioned prompt templates, rubrics, golden tests, and owner pipeline sign-offs | `<data>/orders.json` (`0600`, dir `0700`), ADR 0020 |
+| Base plan files | Repository roadmap files created or updated via the hub | `<project>/docs/plans/*.md` (`0644`, dir `0755`), ADR 0020 |
 
 ## 2. Trust boundaries
 
@@ -71,6 +73,21 @@ What crosses each boundary and how much of it is trusted:
   (the hook command and nothing else), written only when no such file exists,
   and one `/…/.agents/hooks.json` line in the checkout's `.git/info/exclude`;
   a file the hub did not write is left alone (ADR 0016).
+- **Hub → Orders store.** `/v1/orders*` persists `<data>/orders.json`
+  atomically (`0600`, dir `0700`) with strict field/count caps and an explicit
+  `initialized` flag so deleted orders never resurrect. Over TCP, every write,
+  import, run, and decision route passes `LoopbackGuard` (`Content-Type:
+  application/json`) and `LocalLaunchGuard`. Evaluation runs enforce a per-order
+  lock, a global cap-2 semaphore, and a `90s` timeout; zero-value
+  `config.Config{}` defaults to deterministic `"heuristic"` mode so automated
+  tests never invoke host CLIs (ADR 0020).
+- **Hub → base plan file.** `POST /v1/projects/{slug}/plans` creates
+  `<project>/docs/plans/<id>.md` (`0755`/`0644`) only after `SafeNewFilePath`
+  verifies `filepath.EvalSymlinks` containment of every existing ancestor under
+  `Project.Path`. `PATCH /v1/projects/{slug}/plans/{id}` runs under
+  `store.LockWrite()` with SHA-256 `plan_hash` CAS (`409` on drift) and
+  rewrites only YAML frontmatter `health`, preserving body bytes and tracked
+  file mode (ADR 0020).
 
 ## 3. Actors, what they could try, what stops them
 
@@ -102,6 +119,8 @@ What crosses each boundary and how much of it is trusted:
 | 24 | A hub-launched agent's tool (a command that prints a key, a file holding a token) | put a credential in the activity timeline, the event log or the logs | the `ink hook` adapter masks the exact values of every variable the hub handed the agent (`AGENTINK_REDACT_ENV`, values of 8+ bytes, raw and JSON-escaped), the `token:` line of `ink device add`, `Authorization` values, `*KEY`/`*TOKEN`/`*SECRET`/`*PASSWORD` assignments and JSON keys, and the shapes of common keys (`sk-`, `ghp_`, `glpat-`, `xox?-`, `AKIA`, `AIza`, `tvly-`, JWTs, PEM private keys); it decodes JSON and masks each string as plain text (ADR 0016 §1), a field within 16 KB of its budget whole before the cut, a longer one in its head and tail pieces; inkd repeats the same rules, bar the exact values, before it writes; records never enter `events.jsonl` and are never logged | `TestRedactEachSecretClass`; `TestRedactMasksDecodedText`; `TestHookMasksWholeSecretsOnEveryPath`; `TestHookMasksHubEnvValues`; `TestActivitySecretsNeverInEventLogOrSlog` |
 | 25 | Any process that can reach the hub, or a session the hub did not launch | write into a mission's timeline, or make the agent wait | `POST /v1/missions/{id}/activity` is on the Unix socket only (`0600`); the id must be a ULID kept under `<data>/activity/`; a body over 1 MiB is 400; a session without `AGENTINK_MISSION_ID` sends nothing; the hook command always answers `{}` with exit 0 within 1 s, so a hook never blocks a tool | `TestPostValidatesAndGetPages`; `TestPathRefusesNonULIDAndTraversal`; `TestHookWithoutMissionEnvSendsNothing`; `TestHookAlwaysExitsZeroWithinOneSecond`; `TestHookAlwaysExitsZeroWithOldOrMissingBinary` |
 | 26 | A repository or a tool that put its own `.agents/hooks.json` in a mission's folder | have inkd overwrite it, or run a command through the hub's hook file | inkd creates the file with `O_EXCL` only when it is absent, refuses a different one already there (the mission runs without a timeline, a warning is logged), never runs `git`, and adds the path to `info/exclude` so it is never committed | `TestAgyWorkspaceHooksWrittenAndExcluded` |
+| 27 | A remote peer under `--http-allow-any`, another browser tab, or a runaway client calling `/v1/orders*` | mutate or delete Orders, exhaust memory/providers with oversized or concurrent runs, or trigger host CLIs in automated tests | `<data>/orders.json` is written atomically (`0600` under `0700` dir); TCP write/import/run/decision routes enforce `LoopbackGuard` (`Content-Type: application/json`, `415` otherwise) and `LocalLaunchGuard` (`403` when `--http-allow-any` or non-loopback peer); request bodies over 1 MiB return `413` (`*http.MaxBytesError`); `/run` enforces a per-order lock (`409`), global cap-2 semaphore (`429`), and `90s` timeout; zero-value `config.Config{}` defaults to offline `"heuristic"` mode so tests never spawn host CLIs (ADR 0020) | `TestOrdersStore_FreshEmptyAndAtomicPersistence`; `TestOrdersHandler_OversizedBodyReturns413`; `TestOrdersHandler_RunConcurrencyLocksAndGlobalCap`; `TestOrdersAndPlans_LocalLaunchGuardTCP`; `TestOrdersRun_ZeroValueConfigNeverInvokesHostCLI`; `TestE2E_OrdersAndPlans` |
+| 28 | A remote peer under `--http-allow-any`, a crafted plan slug, a symlinked `docs/plans/` directory, or a stale browser tab calling `POST`/`PATCH` `/v1/projects/{slug}/plans` | escape the repository root, overwrite an existing plan, alter markdown body lines, or mutate tracked repo files over an open TCP bind | both TCP routes wrap in `LoopbackGuard` and `LocalLaunchGuard` (`403` when `--http-allow-any` or non-loopback peer); `POST` validates slug grammar, checks every existing ancestor via `SafeNewFilePath` (`filepath.EvalSymlinks`) before creating `docs/plans/` (`0755`) and writing `<id>.md` atomically (`0644`, `409` if target exists); `PATCH` serializes under `store.LockWrite()` with SHA-256 `plan_hash` CAS (`409` on mismatch) and rewrites only YAML frontmatter `health` while leaving body bytes and tracked permissions intact (ADR 0020) | `TestPlanSafeNewFilePath_ContainmentAndSymlinks`; `TestPlanManage_ValidationErrorsSymlinkEscapeAndBodyCap`; `TestPlanManage_PatchFrontmatterlessPreservesBodyVerbatim`; `TestPlanManage_ConcurrentPatchCAS`; `TestOrdersAndPlans_LocalLaunchGuardTCP`; `TestE2E_OrdersAndPlans` |
 
 ## 4. What a stamp gates
 

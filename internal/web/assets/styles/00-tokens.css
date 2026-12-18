@@ -1,0 +1,222 @@
+/* AgentInk — "Leśny zielnik" Browser Panel Visual System (DESIGN.md) */
+@layer tokens, base, components, views, utilities;
+
+@font-face {
+  font-family: "Vollkorn";
+  src: url("/fonts/Vollkorn-Variable.ttf") format("truetype");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Nunito";
+  src: url("/fonts/Nunito-Variable.ttf") format("truetype");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Light parchment palette tokens (default, DESIGN.md) */
+  --primary-l: #3d5c2b;
+  --primary-fg-l: #fbf7ea;
+  --secondary-l: #b3c888;
+  --secondary-fg-l: #1f2713;
+  --agent-l: #56467f;
+  --agent-soft-l: #e4dbee;
+  --attention-l: #f5ddd5;
+  --attention-border-l: #cf9686;
+  --destructive-l: #96311f;
+  --destructive-fg-l: #fff8f2;
+  --warning-l: #754a06;
+  --gold-l: #dba63f;
+  --gold-deep-l: #8b5a08;
+  --bg-l: #f8f3e6;
+  --fg-l: #2c2a1d;
+  --card-l: #ecdfbd;
+  --card-rim-l: #fdf9ec;
+  --muted-l: #dccca0;
+  --muted-fg-l: #4f4932;
+  --border-l: #c4ae7c;
+  --input-l: #7a6640;
+  --wood-tint-l: rgba(68, 42, 18, 0.24);
+  --wood-border-l: #6c4623;
+  --parchment-edge-l: #b49663;
+  --shadow-soft-l: 0 10px 26px rgba(44, 34, 18, 0.14);
+  --shadow-card-l: 0 2px 6px rgba(44, 34, 18, 0.08);
+  --surface-glass-l: rgba(253, 249, 236, 0.94);
+
+  /* Evening Dark palette tokens (DESIGN.md) */
+  --primary-d: #a9d066;
+  --primary-fg-d: #162010;
+  --secondary-d: #829a72;
+  --secondary-fg-d: #10170c;
+  --agent-d: #c3b5ea;
+  --agent-soft-d: #322b45;
+  --attention-d: #36292a;
+  --attention-border-d: #9a5b52;
+  --destructive-d: #f29a88;
+  --destructive-fg-d: #2b0d07;
+  --warning-d: #dba63f;
+  --gold-d: #eab954;
+  --gold-deep-d: #f4cc76;
+  --bg-d: #15180f;
+  --fg-d: #efe6cc;
+  --card-d: #282b1c;
+  --card-rim-d: #1c1f14;
+  --muted-d: #34382a;
+  --muted-fg-d: #b9b093;
+  --border-d: #555a3f;
+  --input-d: #979072;
+  --wood-tint-d: rgba(12, 10, 7, 0.72);
+  --wood-border-d: #493822;
+  --parchment-edge-d: #6b6446;
+  --shadow-soft-d: 0 12px 30px rgba(0, 0, 0, 0.45);
+  --shadow-card-d: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --surface-glass-d: rgba(28, 31, 20, 0.95);
+
+  /* Active tokens (light default) */
+  --primary: var(--primary-l);
+  --primary-fg: var(--primary-fg-l);
+  --secondary: var(--secondary-l);
+  --secondary-fg: var(--secondary-fg-l);
+  --agent: var(--agent-l);
+  --agent-soft: var(--agent-soft-l);
+  --attention: var(--attention-l);
+  --attention-border: var(--attention-border-l);
+  --destructive: var(--destructive-l);
+  --destructive-fg: var(--destructive-fg-l);
+  --warning: var(--warning-l);
+  --gold: var(--gold-l);
+  --gold-deep: var(--gold-deep-l);
+  --bg: var(--bg-l);
+  --fg: var(--fg-l);
+  --card: var(--card-l);
+  --card-rim: var(--card-rim-l);
+  --muted: var(--muted-l);
+  --muted-fg: var(--muted-fg-l);
+  --border: var(--border-l);
+  --input: var(--input-l);
+  --wood-tint: var(--wood-tint-l);
+  --wood-border: var(--wood-border-l);
+  --parchment-edge: var(--parchment-edge-l);
+  --shadow-soft: var(--shadow-soft-l);
+  --shadow-card: var(--shadow-card-l);
+  --surface-glass: var(--surface-glass-l);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --font-heading: "Vollkorn", Georgia, serif;
+  --font-body: "Nunito", system-ui, -apple-system, sans-serif;
+  --font-mono: "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  color-scheme: light;
+  accent-color: var(--primary);
+}
+
+:root[data-theme="dark"],
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --primary: var(--primary-d);
+  --primary-fg: var(--primary-fg-d);
+  --secondary: var(--secondary-d);
+  --secondary-fg: var(--secondary-fg-d);
+  --agent: var(--agent-d);
+  --agent-soft: var(--agent-soft-d);
+  --attention: var(--attention-d);
+  --attention-border: var(--attention-border-d);
+  --destructive: var(--destructive-d);
+  --destructive-fg: var(--destructive-fg-d);
+  --warning: var(--warning-d);
+  --gold: var(--gold-d);
+  --gold-deep: var(--gold-deep-d);
+  --bg: var(--bg-d);
+  --fg: var(--fg-d);
+  --card: var(--card-d);
+  --card-rim: var(--card-rim-d);
+  --muted: var(--muted-d);
+  --muted-fg: var(--muted-fg-d);
+  --border: var(--border-d);
+  --input: var(--input-d);
+  --wood-tint: var(--wood-tint-d);
+  --wood-border: var(--wood-border-d);
+  --parchment-edge: var(--parchment-edge-d);
+  --shadow-soft: var(--shadow-soft-d);
+  --shadow-card: var(--shadow-card-d);
+  --surface-glass: var(--surface-glass-d);
+}
+
+.theme-opt-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-opt-dark,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-opt-dark {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-opt-light,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-opt-light {
+  display: inline;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden]:not([hidden="until-found"]) {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-feature-settings: "lnum" 1;
+  font-size: 15px;
+  line-height: 1.45;
+  accent-color: var(--primary);
+  overflow-x: hidden;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 8px 14px;
+  overflow: visible;
+  clip-path: none;
+  background: var(--primary);
+  color: var(--primary-fg);
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--primary);
+  outline-offset: 2px;
+}
+

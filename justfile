@@ -76,7 +76,7 @@ provenance:
     #!/usr/bin/env bash
     set -euo pipefail
     if grep -rIn -E 'michal-franc|issue-viewer|issue-cli|ai-workflow-engine|dark-factory' \
-        --exclude-dir=.git --exclude-dir=.venv --exclude-dir=.mypy_cache --exclude-dir=docs \
+        --exclude-dir=.git --exclude-dir=.venv --exclude-dir=.mypy_cache --exclude-dir=.data --exclude-dir=docs \
         --exclude=justfile --exclude=CLAUDE.md --exclude=ACKNOWLEDGMENTS.md .; then
       echo "provenance: upstream name found outside the allowed files"
       exit 1
@@ -381,3 +381,36 @@ flow-ink-e2e: build
     sleep 2; AFTER=$(wc -l <"$TMP/copier.log")
     [ "$AFTER" = "$BEFORE" ] || { echo "flow-ink-e2e: the copier wrote for an origin-flow event:" >&2; cat "$TMP/copier.log" >&2; exit 1; }
     echo "flow-ink-e2e: ZZ-1 in qa at once, origin flow in the event log, copier silent, vault written by flow.sh"
+
+# Run free `go test ./internal/app/... -run '^TestOrders'` first; never run in `just gate` or `just e2e`.
+# Optional owner-started live Orders AI smoke (spends model quota via Steward's AIProvider; requires live inkd on 127.0.0.1:8090).
+smoke-orders-live url="http://127.0.0.1:8090" order_id="ord-spec-architect":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! curl -fsS --max-time 3 "{{url}}/healthz/live" >/dev/null 2>&1; then
+      echo "smoke-orders-live: no running inkd reachable at {{url}}" >&2
+      echo "Start inkd first, for example:" >&2
+      echo "  ./bin/inkd --http-listen 127.0.0.1:8090" >&2
+      echo "Ensure starter orders exist (open Orders in the panel or POST {{url}}/v1/orders/import with {\"orders\":[],\"seed_defaults\":true}), then re-run:" >&2
+      echo "  just smoke-orders-live" >&2
+      exit 1
+    fi
+    echo "smoke-orders-live: invoking POST {{url}}/v1/orders/{{order_id}}/run (mode=ai)"
+    curl -fsS --max-time 120 -X POST \
+      -H "Content-Type: application/json" \
+      -d '{"mode":"ai"}' \
+      "{{url}}/v1/orders/{{order_id}}/run" | python3 -m json.tool
+
+# Start an isolated offline inkd for deterministic browser QA (no host CLI probing, no WebDAV/Obsidian/Rex/Typst).
+qa-inkd-offline port="18092" data="/private/tmp/agentink-qa-offline": build
+    mkdir -p "{{data}}"
+    ./bin/inkd \
+      --data "{{data}}" \
+      --socket "{{data}}/inkd.sock" \
+      --http-listen "127.0.0.1:{{port}}" \
+      --webdav-listen off \
+      --render off \
+      --obsidian-backup off \
+      --rex-bin off \
+      --steward-offline
+

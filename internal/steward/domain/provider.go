@@ -59,8 +59,6 @@ const (
 	DialectPi = "pi"
 	// DialectCodex targets OpenAI Codex CLI.
 	DialectCodex = "codex"
-	// DialectGemini targets Google Gemini CLI.
-	DialectGemini = "gemini"
 	// DialectGeneric targets any custom CLI binary.
 	DialectGeneric = "generic"
 
@@ -119,8 +117,8 @@ type TestResult struct {
 }
 
 // AIProvider is the provider-agnostic streaming inference contract implemented
-// by both local CLI adapters (claude, agy, codex, gemini) and OpenAI-compatible
-// HTTP providers (OpenRouter, Cloudflare Workers AI, Gemini API, OpenAI, Ollama).
+// by both local CLI adapters (claude, agy, pi, codex) and OpenAI-compatible
+// HTTP providers (OpenRouter, Cloudflare Workers AI, Gemini API, OpenAI, LM Studio).
 type AIProvider interface {
 	ID() string
 	Kind() string

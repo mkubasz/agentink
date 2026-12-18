@@ -1,0 +1,111 @@
+package domain_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
+)
+
+func TestParseGitStatus(t *testing.T) {
+	t.Parallel()
+
+	out := " M internal/app/app.go\x00A  docs/new.md\x00 D gone.txt\x00?? notes/todo.md\x00AM staged-then-edited.go\x00AD added-then-removed.go\x00!! ignored.log\x00MM both.go\x00"
+
+	got := domain.ParseGitStatus([]byte(out))
+
+	want := []domain.GitStatusEntry{
+		{Path: "internal/app/app.go", Status: domain.ChangeModified},
+		{Path: "docs/new.md", Status: domain.ChangeAdded},
+		{Path: "gone.txt", Status: domain.ChangeDeleted},
+		{Path: "notes/todo.md", Status: domain.ChangeAdded, Untracked: true},
+		{Path: "staged-then-edited.go", Status: domain.ChangeAdded},
+		{Path: "both.go", Status: domain.ChangeModified},
+	}
+
+	if len(got) != len(want) {
+		t.Fatalf("ParseGitStatus = %+v, want %+v", got, want)
+	}
+
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("entry %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestParseNumstat(t *testing.T) {
+	t.Parallel()
+
+	out := "12\t3\tinternal/app/app.go\x00-\t-\tdocs/report.pdf\x000\t7\tgone.txt\x00"
+
+	got := domain.ParseNumstat([]byte(out))
+
+	if n := got["internal/app/app.go"]; n.Additions != 12 || n.Deletions != 3 || n.Binary {
+		t.Errorf("app.go = %+v, want +12 -3", n)
+	}
+
+	if n := got["docs/report.pdf"]; !n.Binary {
+		t.Errorf("report.pdf = %+v, want binary", n)
+	}
+
+	if n := got["gone.txt"]; n.Deletions != 7 {
+		t.Errorf("gone.txt = %+v, want -7", n)
+	}
+}
+
+func TestAgentTouchedPaths(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 12, 18, 11, 0, 0, 0, time.UTC)
+	rec := func(seq int64, kind, tool, input string) api.MissionActivity {
+		return api.MissionActivity{
+			Seq: seq, At: at.Add(time.Duration(seq) * time.Second), Kind: kind, Tool: tool,
+			Input: &api.ClippedText{Text: input},
+		}
+	}
+
+	records := []api.MissionActivity{
+		rec(1, api.ActivityToolStart, "Write", `{"file_path":"/repo/internal/a.go","content":"package a"}`),
+		rec(2, api.ActivityToolEnd, "Write", `{"file_path":"/repo/internal/a.go","content":"package a"}`),
+		// Clipped input: invalid JSON after the head, the path still reads.
+		rec(3, api.ActivityToolEnd, "Edit", `{"file_path":"/repo/docs/x \"q\".md","old_string":"aaa…[clipped 9000 bytes]…`),
+		rec(4, api.ActivityToolEnd, "edit", `{"path":"cmd/ink/main.go","newText":"x"}`),
+		rec(5, api.ActivityToolFailed, "Write", `{"file_path":"/repo/failed.go"}`),
+		rec(6, api.ActivityToolEnd, "Read", `{"file_path":"/repo/read-only.go"}`),
+		rec(7, api.ActivityToolEnd, "Write", `{"file_path":"/elsewhere/outside.go"}`),
+		rec(8, api.ActivityToolEnd, "NotebookEdit", `{"notebook_path":"/private/repo/nb.ipynb"}`),
+		rec(9, api.ActivityToolEnd, "Edit", `{"file_path":"/repo/internal/a.go"}`),
+	}
+
+	got := domain.AgentTouchedPaths(records, "/repo", "/private/repo")
+
+	wantSeq := map[string]int64{
+		"internal/a.go":   9,
+		`docs/x "q".md`:   3,
+		"cmd/ink/main.go": 4,
+		"nb.ipynb":        8,
+	}
+
+	if len(got) != len(wantSeq) {
+		t.Fatalf("AgentTouchedPaths = %+v, want keys %v", got, wantSeq)
+	}
+
+	for path, seq := range wantSeq {
+		touch, ok := got[path]
+		if !ok {
+			t.Errorf("missing %q", path)
+
+			continue
+		}
+
+		if touch.LastSeq != seq {
+			t.Errorf("%q last seq = %d, want %d", path, touch.LastSeq, seq)
+		}
+	}
+
+	if got["internal/a.go"].Writes != 2 {
+		t.Errorf("internal/a.go writes = %d, want 2 (finished tool calls only)", got["internal/a.go"].Writes)
+	}
+}

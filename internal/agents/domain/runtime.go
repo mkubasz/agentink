@@ -5,6 +5,8 @@ import (
 	"errors"
 	"maps"
 	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
 // Mission & runtime validation sentinel errors.
@@ -102,6 +104,9 @@ type InspectResult struct {
 	State      InspectState
 	ExitCode   *int
 	Foreground string
+	RootPID    int
+	Shells     []api.MissionShellView
+	Subagents  []api.MissionSubagentView
 	Reason     string
 	Trace      *RunTrace
 }

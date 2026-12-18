@@ -206,21 +206,16 @@ export function createStewardController(host) {
     const titleEl = document.getElementById('steward-sheet-title');
     if (titleEl) titleEl.textContent = name;
 
-    const settingsBtn = document.getElementById('steward-settings-btn');
-    if (settingsBtn) {
-      settingsBtn.textContent = t.sheetSettingsBtn;
-      settingsBtn.title = t.sheetSettingsTitle;
-    }
-
     const clearBtn = document.getElementById('steward-clear-btn');
     if (clearBtn) {
-      clearBtn.textContent = t.sheetClearBtn;
       clearBtn.title = t.sheetClearTitle;
+      clearBtn.setAttribute('aria-label', t.sheetClearTitle);
     }
 
     const closeBtn = document.getElementById('steward-close-btn');
     if (closeBtn) {
-      closeBtn.textContent = t.sheetCloseBtn;
+      closeBtn.textContent = '✕';
+      closeBtn.title = `${t.sheetCloseBtn} (⌘.)`;
       closeBtn.setAttribute('aria-label', t.sheetCloseAria(name));
     }
 
@@ -710,7 +705,6 @@ export function createStewardController(host) {
     }
     applyPanelI18n(state.language);
     document.getElementById('steward-close-btn')?.addEventListener('click', () => closeSheet());
-    document.getElementById('steward-settings-btn')?.addEventListener('click', () => profileDialog.openProfileDialog('steward'));
     document.getElementById('steward-clear-btn')?.addEventListener('click', () => clearChat());
     document.getElementById('steward-stop-btn')?.addEventListener('click', () => stopRun());
     document.getElementById('steward-viz-open-btn')?.addEventListener('click', () => vizStudio.open({ mode: 'graph' }));

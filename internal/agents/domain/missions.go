@@ -147,6 +147,7 @@ type Missions struct {
 	activeIDs   map[string]struct{}
 	inFlightIDs map[string]struct{}
 	runningIDs  map[string]struct{}
+	telemetry   map[string]*MissionTelemetryState
 }
 
 // NewMissions returns an empty Missions projection.
@@ -158,6 +159,7 @@ func NewMissions() *Missions {
 		activeIDs:   map[string]struct{}{},
 		inFlightIDs: map[string]struct{}{},
 		runningIDs:  map[string]struct{}{},
+		telemetry:   map[string]*MissionTelemetryState{},
 	}
 }
 
@@ -314,6 +316,7 @@ func (m *Missions) applyRunning(e eventlog.Envelope) error {
 
 	view.UpdatedAt = e.At
 	m.byID[id] = view
+	delete(m.telemetry, id)
 	m.syncStatusIndexLocked(id, view.Status)
 	m.indexSessionLocked(view.Profile, view.AgentSessionID, id)
 
@@ -365,6 +368,7 @@ func (m *Missions) applyReopened(e eventlog.Envelope) error {
 
 	view.UpdatedAt = e.At
 	m.byID[id] = view
+	delete(m.telemetry, id)
 	m.syncStatusIndexLocked(id, view.Status)
 	m.indexSessionLocked(view.Profile, view.AgentSessionID, id)
 
@@ -397,6 +401,7 @@ func (m *Missions) applyFinished(e eventlog.Envelope) error {
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
+	delete(m.telemetry, id)
 	m.syncStatusIndexLocked(id, view.Status)
 
 	return nil
@@ -433,6 +438,7 @@ func (m *Missions) applyFailed(e eventlog.Envelope) error {
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
+	delete(m.telemetry, id)
 	m.syncStatusIndexLocked(id, view.Status)
 
 	return nil
@@ -463,6 +469,7 @@ func (m *Missions) applyStopped(e eventlog.Envelope) error {
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
+	delete(m.telemetry, id)
 	m.syncStatusIndexLocked(id, view.Status)
 
 	return nil
@@ -515,6 +522,74 @@ func ActivityStateOf(v api.MissionView) ActivityState {
 	return st
 }
 
+// UpdateActivityTelemetry folds one live activity record into the in-memory
+// subagent & shell telemetry of an active mission and reports whether the
+// visible telemetry snapshot changed.
+func (m *Missions) UpdateActivityTelemetry(missionID string, rec api.MissionActivity) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	view, ok := m.byID[missionID]
+	if !ok || IsTerminalMissionStatus(view.Status) {
+		return false
+	}
+
+	st := m.telemetry[missionID]
+	if st == nil {
+		st = NewMissionTelemetryState()
+		m.telemetry[missionID] = st
+	}
+
+	return st.ApplyActivity(rec)
+}
+
+// UpdateRuntimeTelemetry folds one runtime Inspect result (Rex / OS process
+// tree) into the live shell & nested-agent telemetry of an active mission and
+// reports whether the visible telemetry snapshot changed.
+func (m *Missions) UpdateRuntimeTelemetry(missionID string, res InspectResult) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	view, ok := m.byID[missionID]
+	if !ok || IsTerminalMissionStatus(view.Status) {
+		return false
+	}
+
+	st := m.telemetry[missionID]
+	if st == nil {
+		st = NewMissionTelemetryState()
+		m.telemetry[missionID] = st
+	}
+
+	return st.ApplyRuntimeInspect(res)
+}
+
+// HydrateActivityTelemetry replays a running mission's saved activity records
+// after startup so active subagents and background shells survive hub restarts.
+func (m *Missions) HydrateActivityTelemetry(missionID string, recs []api.MissionActivity) {
+	if len(recs) == 0 {
+		return
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	view, ok := m.byID[missionID]
+	if !ok || IsTerminalMissionStatus(view.Status) {
+		return
+	}
+
+	st := m.telemetry[missionID]
+	if st == nil {
+		st = NewMissionTelemetryState()
+		m.telemetry[missionID] = st
+	}
+
+	for _, rec := range recs {
+		st.ApplyActivity(rec)
+	}
+}
+
 // Get returns one mission by id.
 func (m *Missions) Get(id string) (api.MissionView, bool) {
 	m.mu.RLock()
@@ -525,7 +600,7 @@ func (m *Missions) Get(id string) (api.MissionView, bool) {
 		return api.MissionView{}, false
 	}
 
-	return cloneMissionView(view), true
+	return m.cloneMissionViewLocked(view), true
 }
 
 // FindByIdempotencyKey returns an existing non-failed mission for (project, key).
@@ -547,7 +622,7 @@ func (m *Missions) FindByIdempotencyKey(project, key string) (api.MissionView, b
 		return api.MissionView{}, false
 	}
 
-	return cloneMissionView(view), true
+	return m.cloneMissionViewLocked(view), true
 }
 
 // FindByAgentSession returns the mission bound to (profile, agentSessionID),
@@ -572,7 +647,7 @@ func (m *Missions) FindByAgentSession(profile, sessionID string) (api.MissionVie
 		return api.MissionView{}, false
 	}
 
-	return cloneMissionView(view), true
+	return m.cloneMissionViewLocked(view), true
 }
 
 // Active returns every mission currently in queued, launching, or running state.
@@ -584,7 +659,7 @@ func (m *Missions) Active() []api.MissionView {
 
 	for id := range m.activeIDs {
 		if v, ok := m.byID[id]; ok {
-			out = append(out, cloneMissionView(v))
+			out = append(out, m.cloneMissionViewLocked(v))
 		}
 	}
 
@@ -602,7 +677,7 @@ func (m *Missions) Running() []api.MissionView {
 
 	for id := range m.runningIDs {
 		if v, ok := m.byID[id]; ok {
-			out = append(out, cloneMissionView(v))
+			out = append(out, m.cloneMissionViewLocked(v))
 		}
 	}
 
@@ -668,7 +743,7 @@ func (m *Missions) List(f MissionFilter) []api.MissionView {
 			continue
 		}
 
-		out = append(out, cloneMissionView(v))
+		out = append(out, m.cloneMissionViewLocked(v))
 	}
 
 	sortMissionsDesc(out)
@@ -696,6 +771,23 @@ func sortMissionsDesc(out []api.MissionView) {
 
 		return out[i].MissionID > out[j].MissionID
 	})
+}
+
+func (m *Missions) cloneMissionViewLocked(v api.MissionView) api.MissionView {
+	out := cloneMissionView(v)
+	if !IsTerminalMissionStatus(out.Status) {
+		if st := m.telemetry[out.MissionID]; st != nil {
+			snap := st.Snapshot()
+			out.HasSubagents = snap.HasSubagents
+			out.SubagentCount = snap.SubagentCount
+			out.Subagents = snap.Subagents
+			out.HasShells = snap.HasShells
+			out.ShellCount = snap.ShellCount
+			out.Shells = snap.Shells
+		}
+	}
+
+	return out
 }
 
 func cloneMissionView(v api.MissionView) api.MissionView {

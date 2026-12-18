@@ -39,7 +39,10 @@ type Options struct {
 	// Live hears of each stored record, as a nudge with no content: the open
 	// timeline reads the record through GET (ADR 0016, R12). May be nil.
 	Live LivePublisher
-	Now  func() time.Time
+	// OnTelemetryChanged fires when live subagent or shell telemetry of an
+	// active mission changes. May be nil.
+	OnTelemetryChanged func(missionID, project string, at time.Time)
+	Now                func() time.Time
 }
 
 // LivePublisher fans a nudge out to open timelines.
@@ -54,12 +57,13 @@ const activityLockStripes = 128
 
 // Handler records and reads mission activity.
 type Handler struct {
-	store    *activitylog.Store
-	bus      Publisher
-	missions *domain.Missions
-	ended    func(string) (time.Time, bool)
-	live     LivePublisher
-	now      func() time.Time
+	store              *activitylog.Store
+	bus                Publisher
+	missions           *domain.Missions
+	ended              func(string) (time.Time, bool)
+	live               LivePublisher
+	onTelemetryChanged func(missionID, project string, at time.Time)
+	now                func() time.Time
 
 	// stripes orders append, decide and publish per mission without blocking
 	// unrelated active missions behind one global mutex.
@@ -75,7 +79,15 @@ func (h *Handler) missionLock(id string) *sync.Mutex {
 
 // New wires the slice over the activity store.
 func New(store *activitylog.Store, opts Options) *Handler {
-	h := &Handler{store: store, bus: opts.Bus, missions: opts.Missions, ended: opts.Ended, live: opts.Live, now: opts.Now}
+	h := &Handler{
+		store:              store,
+		bus:                opts.Bus,
+		missions:           opts.Missions,
+		ended:              opts.Ended,
+		live:               opts.Live,
+		onTelemetryChanged: opts.OnTelemetryChanged,
+		now:                opts.Now,
+	}
 	if h.now == nil {
 		h.now = time.Now
 	}
@@ -113,7 +125,16 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 		return api.MissionActivity{}, fmt.Errorf("recordactivity: %w", err)
 	}
 
+	telemetryChanged := false
+	if h.missions != nil {
+		telemetryChanged = h.missions.UpdateActivityTelemetry(stored.MissionID, stored)
+	}
+
 	h.publishState(ctx, stored)
+
+	if telemetryChanged && h.onTelemetryChanged != nil {
+		h.onTelemetryChanged(stored.MissionID, stored.Project, stored.At)
+	}
 
 	if h.live != nil {
 		h.live.Publish(api.EventStreamMessage{
@@ -176,8 +197,9 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 	}
 
 	// Closing a manually opened/external session (e.g. Claude inside a shell Rex pane
-	// or plain terminal) finishes the mission cleanly; ignore `/clear` resets.
-	if rec.Kind == api.ActivitySessionEnd && !domain.IsTerminalMissionStatus(view.Status) &&
+	// or plain terminal) finishes the mission cleanly; ignore `/clear` resets and
+	// subagent session events.
+	if rec.Kind == api.ActivitySessionEnd && strings.TrimSpace(rec.SubagentID) == "" && !domain.IsTerminalMissionStatus(view.Status) &&
 		(view.RuntimeKind == domain.RuntimeKindExternal || view.Workflow == "External Session") &&
 		(rec.Text == nil || !strings.EqualFold(strings.TrimSpace(rec.Text.Text), "clear")) {
 		raw, err := json.Marshal(domain.MissionFinishedData{MissionID: rec.MissionID, ExitCode: 0})

@@ -117,3 +117,44 @@ func TestInstallAgyProjectHooks_MergesForeignGroupSafely(t *testing.T) {
 		t.Fatalf("second install = (%+v, %v), want unchanged", res2, err)
 	}
 }
+
+func TestInstallPiGlobalHooks_InstallsUpdatesAndIsIdempotent(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+
+	assertHookInstall := func(dry bool, bin, wantStatus string, wantChanged bool) HookInstallResult {
+		t.Helper()
+
+		res, err := InstallPiGlobalHooks(home, bin, dry)
+		if err != nil || res.Changed != wantChanged || res.Status != wantStatus || res.Agent != AgentPi {
+			t.Fatalf("InstallPiGlobalHooks(dry=%v, bin=%q) = (%+v, %v), want (%s, changed=%v)", dry, bin, res, err, wantStatus, wantChanged)
+		}
+
+		return res
+	}
+
+	dry := assertHookInstall(true, "/opt/agentink/bin/ink", "would_install", true)
+	if _, err := os.Stat(dry.Path); !os.IsNotExist(err) {
+		t.Fatalf("dry-run wrote file: %v", err)
+	}
+
+	res := assertHookInstall(false, "/opt/agentink/bin/ink", "installed", true)
+
+	wantPath := filepath.Join(home, ".pi", "agent", "extensions", "agentink-hook.js")
+	if res.Path != wantPath {
+		t.Fatalf("path = %q, want %q", res.Path, wantPath)
+	}
+
+	raw, err := os.ReadFile(wantPath) //nolint:gosec // test temp dir path
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(raw), "/opt/agentink/bin/ink") || !strings.Contains(string(raw), "agentink-managed-pi-hook") {
+		t.Fatalf("installed pi hook missing expected content: %s", string(raw))
+	}
+
+	assertHookInstall(false, "/opt/agentink/bin/ink", "unchanged", false)
+	assertHookInstall(false, "/usr/local/bin/ink", "updated", true)
+}

@@ -5,11 +5,35 @@
 
 const MAX_RESULT_CHARS = 12000;
 
+export const SPOTLIGHT_TARGET_TYPES = Object.freeze([
+  'building',
+  'spec',
+  'mission',
+  'question',
+  'decision',
+  'plan',
+  'order',
+  'view',
+]);
+
+export const PANEL_VIEWS = Object.freeze([
+  'world',
+  'village',
+  'kanban',
+  'missions',
+  'inbox',
+  'plans',
+  'orders',
+  'scout',
+  'knowledge',
+]);
+
 export const STEWARD_BASE_SYSTEM_PROMPT = [
   'You are Estate Steward, the built-in AI assistant inside AgentInk.',
-  'AgentInk manages repositories as forest villages, spec-flow Quest Board cards, Inbox owner questions, Base Plans, live Agent Missions, and Scout Research Expeditions.',
+  'AgentInk manages repositories as forest villages, spec-flow Quest Board cards, Inbox owner questions, Base Plans, live Agent Missions, Prompt Orders, and Scout Research Expeditions.',
   'Be concise, grounded in real tool output, and never invent IDs, statuses, or file contents.',
   'Use read tools freely to inspect projects, specs, inbox, missions, plans, or files before answering.',
+  'Use spotlight_in_panel to visually reveal, scroll to, and pulse a specific building, spec card, mission, question/decision, plan, order, or panel view for the owner.',
   'For questions about past owner decisions, recurring themes, decision frequency, or searching decision history (e.g. "Which decisions do I make most often?"), use analyze_decisions first (DuckDB text analytics: BM25/lexical search, top areas/tags/terms/bigrams, Jaccard recurring clusters), and optionally query_decisions_sql for custom read-only DuckDB SQL over questions/specs/plans/missions/events.',
   'Before mutating state (moving specs, answering/withdrawing questions, launching or stopping missions/scouts), call the matching write tool — the UI automatically asks the owner for confirmation when in Ask mode.',
   'Never attempt to confirm a critical:true question on the owner behalf; instead navigate the owner to the Inbox so they can stamp it explicitly.',
@@ -68,6 +92,11 @@ export function describeStewardTool(name, args = {}) {
     case 'analyze_decisions': return args.query ? `Analyze decisions matching "${args.query}" (DuckDB)` : 'Analyze owner decision history (DuckDB text analytics)';
     case 'query_decisions_sql': return 'Run read-only DuckDB analytical SQL query';
     case 'navigate_to_view': return `Open ${args.view || 'view'}${args.project ? ` (${args.project})` : ''}`;
+    case 'spotlight_in_panel': {
+      const targetType = args.target_type || 'item';
+      const ref = args.label || args.id || args.view || '';
+      return `Spotlight ${targetType}${ref ? ` ${ref}` : ''}${args.project ? ` (${args.project})` : ''}`;
+    }
     case 'refresh_workspace': return 'Refresh workspace specs & plans from disk';
     case 'move_spec': return `Move spec ${args.spec_id || ''} (${args.project || ''}) -> ${args.column || args.step || ''} (${args.status || 'default'})`;
     case 'log_spec': return `Append log entry to ${args.spec_id || ''} (${args.project || ''})`;
@@ -412,11 +441,11 @@ export function createStewardTools(host) {
     },
     {
       name: 'navigate_to_view',
-      description: 'Navigate the AgentInk UI to a view (world, village, kanban, missions, inbox, plans, scout) and optionally open a spec or question.',
+      description: 'Navigate the AgentInk UI to a view (world, village, kanban, missions, inbox, plans, orders, scout, knowledge) and optionally open a spec or question.',
       parameters: {
         type: 'object',
         properties: {
-          view: { type: 'string', enum: ['world', 'village', 'kanban', 'missions', 'inbox', 'plans', 'scout'] },
+          view: { type: 'string', enum: [...PANEL_VIEWS] },
           project: { type: 'string' },
           spec_id: { type: 'string' },
           question_id: { type: 'string' },
@@ -428,6 +457,128 @@ export function createStewardTools(host) {
           await host.navigate(a);
         }
         return { success: true, data: { navigated: a.view, project: a.project || '' } };
+      },
+    },
+    {
+      name: 'spotlight_in_panel',
+      description: 'Switch to the relevant panel view, clear blocking filters or collapsed columns if needed, scroll a specific entity (building, spec, mission, question/decision, plan, order) or view into view, and pulse it with the Steward Spotlight ring. Non-mutating UI highlight tool.',
+      parameters: {
+        type: 'object',
+        properties: {
+          target_type: {
+            type: 'string',
+            enum: [...SPOTLIGHT_TARGET_TYPES],
+            description: 'Entity kind to highlight in the panel (or "view" to pulse a view panel)',
+          },
+          id: {
+            type: 'string',
+            description: 'Entity ID (building_id/kind, spec_id, mission_id, question_id, plan_id, order_id, or view name)',
+          },
+          project: {
+            type: 'string',
+            description: 'Optional project slug to select or enter',
+          },
+          view: {
+            type: 'string',
+            enum: [...PANEL_VIEWS],
+            description: 'Optional target view name (required or matched via id when target_type is "view")',
+          },
+          label: {
+            type: 'string',
+            description: 'Optional human-readable label for the spotlighted entity',
+          },
+        },
+        required: ['target_type'],
+      },
+      execute: async (a = {}) => {
+        const targetType = typeof a?.target_type === 'string' ? a.target_type.trim() : '';
+        if (!SPOTLIGHT_TARGET_TYPES.includes(targetType)) {
+          return {
+            success: false,
+            error: `Invalid target_type "${targetType}". Expected one of: ${SPOTLIGHT_TARGET_TYPES.join(', ')}`,
+          };
+        }
+
+        const rawId = typeof a?.id === 'string' ? a.id.trim() : '';
+        const rawView = typeof a?.view === 'string' ? a.view.trim() : '';
+        const project = typeof a?.project === 'string' ? a.project.trim() : '';
+        const label = typeof a?.label === 'string' ? a.label.trim() : '';
+
+        let payload;
+        if (targetType === 'view') {
+          const resolvedView = rawView || rawId;
+          if (!resolvedView || !PANEL_VIEWS.includes(resolvedView)) {
+            return {
+              success: false,
+              error: `Invalid view "${resolvedView}". Expected one of: ${PANEL_VIEWS.join(', ')}`,
+            };
+          }
+          payload = {
+            target_type: 'view',
+            targetType: 'view',
+            id: resolvedView,
+            view: resolvedView,
+            ...(project ? { project } : {}),
+            ...(label ? { label } : {}),
+          };
+        } else {
+          if (!rawId) {
+            return {
+              success: false,
+              error: `Missing required "id" for spotlight target_type "${targetType}"`,
+            };
+          }
+          payload = {
+            target_type: targetType,
+            targetType,
+            id: rawId,
+            ...(project ? { project } : {}),
+            ...(rawView && PANEL_VIEWS.includes(rawView) ? { view: rawView } : {}),
+            ...(label ? { label } : {}),
+          };
+        }
+
+        if (typeof host?.spotlight !== 'function') {
+          return { success: false, error: 'Spotlight host hook is unavailable.' };
+        }
+
+        let res;
+        try {
+          res = await host.spotlight(payload);
+        } catch (err) {
+          return {
+            success: false,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+
+        if (!res || res.success !== true) {
+          return {
+            success: false,
+            error: res?.error || `Spotlight target not found: ${targetType} ${payload.id || payload.view || ''}`.trim(),
+          };
+        }
+
+        const detail = res.data && typeof res.data === 'object' ? res.data : res;
+        const outType = detail.target_type || detail.targetType || targetType;
+        const outId = detail.id || payload.id || payload.view || '';
+        const outView = detail.view || payload.view || '';
+        const outSelector = detail.selector || res.selector || '';
+
+        return {
+          success: true,
+          target_type: outType,
+          id: outId,
+          view: outView,
+          ...(outSelector ? { selector: outSelector } : {}),
+          data: {
+            view: outView,
+            target_type: outType,
+            id: outId,
+            ...(project ? { project } : {}),
+            ...(outSelector ? { selector: outSelector } : {}),
+          },
+        };
       },
     },
     /* --- WRITE / MUTATING TOOLS (gated in Ask mode) --- */

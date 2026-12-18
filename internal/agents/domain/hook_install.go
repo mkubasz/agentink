@@ -203,6 +203,55 @@ func InstallAgyProjectHooks(projectDir, inkBin string, dryRun bool) (HookInstall
 	return res, nil
 }
 
+// InstallPiGlobalHooks installs or updates AgentInk's Pi Coding Agent hook
+// extension at <homeDir>/.pi/agent/extensions/agentink-hook.js.
+func InstallPiGlobalHooks(homeDir, inkBin string, dryRun bool) (HookInstallResult, error) {
+	if strings.TrimSpace(homeDir) == "" {
+		return HookInstallResult{}, errors.New("agents: home directory is required")
+	}
+
+	target := filepath.Join(filepath.Clean(homeDir), ".pi", "agent", "extensions", "agentink-hook.js")
+	res := HookInstallResult{Agent: AgentPi, Path: target}
+
+	raw, err := os.ReadFile(target)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return res, fmt.Errorf("agents: read %s: %w", target, err)
+	}
+
+	existed := err == nil
+
+	want := PiHookExtensionWithFallback(inkBin)
+	if existed && bytes.Equal(raw, want) {
+		res.Status = "unchanged"
+
+		return res, nil
+	}
+
+	res.Changed = true
+
+	if dryRun {
+		if existed {
+			res.Status = "would_update"
+		} else {
+			res.Status = "would_install"
+		}
+
+		return res, nil
+	}
+
+	if err := writeAtomicFile(target, want, 0o700, 0o600); err != nil {
+		return res, err
+	}
+
+	if existed {
+		res.Status = "updated"
+	} else {
+		res.Status = "installed"
+	}
+
+	return res, nil
+}
+
 func stripAgentInkClaudeGroups(groups []any, exactCmd string) ([]any, bool) {
 	cleaned := make([]any, 0, len(groups))
 	hadExact := false

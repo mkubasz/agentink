@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -296,5 +297,136 @@ func TestAgyWorkspaceHooksWrittenAndExcluded(t *testing.T) {
 
 	if err := app.EnsureAgyHooks(bare); err != nil || read(filepath.Join(bare, ".agents", "hooks.json")) == "" {
 		t.Fatalf("no git: %v", err)
+	}
+}
+
+func TestPiHookExtensionExecutesAndDeduplicatesInNode(t *testing.T) {
+	t.Parallel()
+
+	nodeBin, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+
+	dir := t.TempDir()
+
+	extPath := filepath.Join(dir, "pi-agentink-hook.mjs")
+	if err := os.WriteFile(extPath, agentsdomain.PiHookExtension(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	logPath := filepath.Join(dir, "captured.jsonl")
+	fakeInk := filepath.Join(dir, "fake-ink.sh")
+
+	fakeScript := "#!/bin/sh\nif [ \"$1\" = \"hook\" ] && [ \"$2\" = \"pi\" ]; then\n  cat >> " + logPath + "\n  printf '\\n' >> " + logPath + "\nfi\necho '{}'\n"
+	if err := os.WriteFile(fakeInk, []byte(fakeScript), 0o700); err != nil { //nolint:gosec // executable test double
+		t.Fatal(err)
+	}
+
+	driver := filepath.Join(dir, "driver.mjs")
+
+	driverSrc := `import ext from "./pi-agentink-hook.mjs";
+
+const handlers = new Map();
+const eventsBus = {};
+const pi = {
+  events: eventsBus,
+  on(name, fn) {
+    const list = handlers.get(name) || [];
+    list.push(fn);
+    handlers.set(name, list);
+  },
+};
+
+// Load twice on the same event bus (simulates global + --extension): must deduplicate.
+for (let i = 0; i < 2; i++) {
+  ext(pi);
+}
+
+const ctx = {
+  cwd: "/tmp/demo",
+  model: { provider: "google-ai-ultra", id: "gemini-4-neon" },
+  sessionManager: { getSessionId: () => "pi-session-42", getCwd: () => "/tmp/demo" },
+};
+
+async function emit(name, ev) {
+  for (const fn of handlers.get(name) || []) {
+    await fn(ev, ctx);
+  }
+}
+
+await emit("session_start", { type: "session_start", reason: "startup" });
+await emit("input", { type: "input", text: "run tests", source: "interactive" });
+await emit("tool_execution_start", { type: "tool_execution_start", toolCallId: "t1", toolName: "read", args: { path: "img.png" } });
+await emit("tool_execution_end", {
+  type: "tool_execution_end",
+  toolCallId: "t1",
+  toolName: "read",
+  isError: false,
+  result: { content: [{ type: "image", mimeType: "image/png", data: "AAAA_BASE64_BLOB" }] },
+});
+await emit("turn_end", {
+  type: "turn_end",
+  message: { role: "assistant", content: [{ type: "thinking", thinking: "secret" }, { type: "text", text: "All green." }] },
+});
+await emit("agent_settled", { type: "agent_settled", aborted: false });
+// Reload must clear the guard without emitting session_shutdown.
+await emit("session_shutdown", { type: "session_shutdown", reason: "reload" });
+handlers.clear();
+ext(pi);
+await emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+`
+	if err := os.WriteFile(driver, []byte(driverSrc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), nodeBin, driver) //nolint:gosec // controlled test script
+
+	cmd.Env = append(os.Environ(), "AGENTINK_BIN="+fakeInk)
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node driver failed: %v\n%s", err, out)
+	}
+
+	raw, err := os.ReadFile(logPath) //nolint:gosec // test output file
+	if err != nil {
+		t.Fatalf("read captured hooks: %v", err)
+	}
+
+	assertPiCapturedHooks(t, raw)
+}
+
+func assertPiCapturedHooks(t *testing.T, raw []byte) {
+	t.Helper()
+
+	lines := bytes.Split(bytes.TrimSpace(raw), []byte{'\n'})
+
+	wantEvents := []string{"session_start", "user_prompt", "tool_start", "tool_end", "agent_settled", "session_shutdown"}
+	if len(lines) != len(wantEvents) {
+		t.Fatalf("captured %d hook events, want %d:\n%s", len(lines), len(wantEvents), string(raw))
+	}
+
+	for i, wantEv := range wantEvents {
+		var obj map[string]any
+		if err := json.Unmarshal(lines[i], &obj); err != nil {
+			t.Fatalf("line %d invalid json: %v (%s)", i, err, lines[i])
+		}
+
+		if obj["event"] != wantEv || obj["session_id"] != "pi-session-42" || obj["model"] != "google-ai-ultra/gemini-4-neon" {
+			t.Fatalf("line %d = %+v, want event=%s", i, obj, wantEv)
+		}
+	}
+
+	if bytes.Contains(raw, []byte("AAAA_BASE64_BLOB")) {
+		t.Fatalf("image base64 blob leaked into hook payload: %s", string(raw))
+	}
+
+	if !bytes.Contains(raw, []byte("[image: image/png]")) {
+		t.Fatalf("expected image placeholder in tool_end payload: %s", string(raw))
+	}
+
+	if !bytes.Contains(raw, []byte(`"All green."`)) || bytes.Contains(raw, []byte("secret")) {
+		t.Fatalf("assistant reply should include text only, no thinking: %s", string(raw))
 	}
 }

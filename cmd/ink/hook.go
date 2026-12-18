@@ -36,9 +36,10 @@ const (
 	envRedactEnv           = "AGENTINK_REDACT_ENV"
 	agentClaude            = "claude"
 	agentAgy               = "agy"
+	agentPi                = "pi"
 )
 
-// runHook is `ink hook <claude|agy>`: read the agent's hook payload on stdin,
+// runHook is `ink hook <claude|agy|pi>`: read the agent's hook payload on stdin,
 // normalize it to one MissionActivity, register/re-attach the mission when
 // needed (external session or SessionStart), and send the activity record once
 // to inkd. It always prints `{}` and returns 0, so a hook never blocks the agent.
@@ -47,7 +48,7 @@ func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer
 
 	start := time.Now()
 
-	if len(args) != 1 || (args[0] != agentClaude && args[0] != agentAgy) {
+	if len(args) != 1 || (args[0] != agentClaude && args[0] != agentAgy && args[0] != agentPi) {
 		return exitOK
 	}
 
@@ -169,6 +170,8 @@ type claudeHook struct {
 	Model                 string          `json:"model"`
 	Event                 string          `json:"hook_event_name"`
 	Source                string          `json:"source"`
+	AgentID               string          `json:"agent_id"`
+	AgentType             string          `json:"agent_type"`
 	Prompt                string          `json:"prompt"`
 	ToolName              string          `json:"tool_name"`
 	ToolInput             json.RawMessage `json:"tool_input"`
@@ -183,11 +186,93 @@ type claudeHook struct {
 }
 
 func normalizeHook(agent string, payload []byte) (api.MissionActivity, hookMeta, bool) {
-	if agent == agentClaude {
+	switch agent {
+	case agentClaude:
 		return normalizeClaude(payload)
+	case agentPi:
+		return normalizePi(payload)
+	default:
+		return normalizeAgy(payload)
+	}
+}
+
+// piHook holds the Pi Coding Agent extension hook fields forwarded by
+// pi-agentink-hook.js.
+type piHook struct {
+	SessionID        string          `json:"session_id"`
+	Cwd              string          `json:"cwd"`
+	Model            string          `json:"model"`
+	Event            string          `json:"event"`
+	Reason           string          `json:"reason"`
+	Prompt           string          `json:"prompt"`
+	ToolName         string          `json:"tool_name"`
+	ToolCallID       string          `json:"tool_call_id"`
+	ParentToolCallID string          `json:"parent_tool_call_id"`
+	ToolInput        json.RawMessage `json:"tool_input"`
+	ToolOutput       json.RawMessage `json:"tool_output"`
+	IsError          bool            `json:"is_error"`
+	LastMessage      string          `json:"last_assistant_message"`
+	PromptKind       string          `json:"prompt_kind"`
+	Title            string          `json:"title"`
+	Aborted          bool            `json:"aborted"`
+}
+
+func normalizePi(payload []byte) (api.MissionActivity, hookMeta, bool) {
+	var h piHook
+	if err := json.Unmarshal(payload, &h); err != nil {
+		return api.MissionActivity{}, hookMeta{}, false
 	}
 
-	return normalizeAgy(payload)
+	meta := hookMeta{
+		SessionID: strings.TrimSpace(h.SessionID),
+		Cwd:       strings.TrimSpace(h.Cwd),
+		Model:     strings.TrimSpace(h.Model),
+		Prompt:    strings.TrimSpace(h.Prompt),
+	}
+
+	switch h.Event {
+	case "session_start":
+		return api.MissionActivity{Kind: api.ActivitySessionStart, Text: field(h.Reason)}, meta, true
+	case "user_prompt":
+		return api.MissionActivity{Kind: api.ActivityPrompt, Text: field(h.Prompt)}, meta, true
+	case "tool_start":
+		return api.MissionActivity{
+			Kind:       api.ActivityToolStart,
+			Tool:       h.ToolName,
+			ToolCallID: h.ToolCallID,
+			Input:      field(rawText(h.ToolInput)),
+		}, meta, true
+	case "tool_end":
+		kind := api.ActivityToolEnd
+		if h.IsError {
+			kind = api.ActivityToolFailed
+		}
+
+		return api.MissionActivity{
+			Kind:       kind,
+			Tool:       h.ToolName,
+			ToolCallID: h.ToolCallID,
+			Input:      field(rawText(h.ToolInput)),
+			Output:     field(rawText(h.ToolOutput)),
+		}, meta, true
+	case "ui_prompt_start":
+		return api.MissionActivity{
+			Kind: api.ActivityPermissionRequest,
+			Tool: strings.TrimSpace(h.PromptKind),
+			Text: field(h.Title),
+		}, meta, true
+	case "ui_prompt_end":
+		return api.MissionActivity{
+			Kind: api.ActivityNotification,
+			Text: field(h.Title),
+		}, meta, true
+	case "agent_settled":
+		return api.MissionActivity{Kind: api.ActivityTurnEnd, Text: field(h.LastMessage)}, meta, true
+	case "session_shutdown":
+		return api.MissionActivity{Kind: api.ActivitySessionEnd, Text: field(h.Reason)}, meta, true
+	default:
+		return api.MissionActivity{}, hookMeta{}, false
+	}
 }
 
 // agyHook holds the agy workspace hook fields the timeline uses (research
@@ -218,9 +303,13 @@ func normalizeAgy(payload []byte) (api.MissionActivity, hookMeta, bool) {
 		return api.MissionActivity{}, hookMeta{}, false
 	}
 
-	sessID := strings.TrimSpace(h.ConversationID)
+	convID := strings.TrimSpace(h.ConversationID)
+	rootID := strings.TrimSpace(h.RootConversationID)
+	isSubagentConv := convID != "" && rootID != "" && convID != rootID
+
+	sessID := rootID
 	if sessID == "" {
-		sessID = strings.TrimSpace(h.RootConversationID)
+		sessID = convID
 	}
 
 	meta := hookMeta{
@@ -231,6 +320,10 @@ func normalizeAgy(payload []byte) (api.MissionActivity, hookMeta, bool) {
 	}
 
 	call := h.ToolCall
+
+	if isSubagentConv {
+		return normalizeAgySubagent(h, convID, meta)
+	}
 
 	switch {
 	case h.Event == "SessionStart":
@@ -257,6 +350,39 @@ func normalizeAgy(payload []byte) (api.MissionActivity, hookMeta, bool) {
 		return api.MissionActivity{Kind: api.ActivityToolEnd, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args)), Output: field(rawText(h.Result))}, meta, true
 	case h.Event == "Stop" && h.FullyIdle:
 		return api.MissionActivity{Kind: api.ActivityTurnEnd, Text: field(readAgyLastReply(h.TranscriptPath))}, meta, true
+	default:
+		return api.MissionActivity{}, hookMeta{}, false
+	}
+}
+
+func normalizeAgySubagent(h agyHook, subagentID string, meta hookMeta) (api.MissionActivity, hookMeta, bool) {
+	call := h.ToolCall
+
+	switch {
+	case h.Event == "SessionStart":
+		return api.MissionActivity{Kind: api.ActivitySubagentStart, SubagentID: subagentID, SubagentType: "subagent"}, meta, true
+	case h.Event == "PreInvocation" && h.InvocationNum != nil && *h.InvocationNum == 0:
+		return api.MissionActivity{Kind: api.ActivitySubagentStart, SubagentID: subagentID, SubagentType: "subagent", Text: field(h.LastUserInput)}, meta, true
+	case h.Event == "PreToolUse":
+		rec := api.MissionActivity{Kind: api.ActivityToolStart, Tool: call.Name, ToolCallID: call.ID, SubagentID: subagentID, Input: field(rawText(call.Args))}
+		if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
+			rec.Text = field(summary)
+		}
+
+		return rec, meta, true
+	case h.Event == "PermissionRequest":
+		rec := api.MissionActivity{Kind: api.ActivityPermissionRequest, Tool: call.Name, ToolCallID: call.ID, SubagentID: subagentID, Input: field(rawText(call.Args))}
+		if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
+			rec.Text = field(summary)
+		}
+
+		return rec, meta, true
+	case h.Event == "PostToolUse" && h.Error != "":
+		return api.MissionActivity{Kind: api.ActivityToolFailed, Tool: call.Name, ToolCallID: call.ID, SubagentID: subagentID, Input: field(rawText(call.Args)), Output: field(h.Error)}, meta, true
+	case h.Event == "PostToolUse":
+		return api.MissionActivity{Kind: api.ActivityToolEnd, Tool: call.Name, ToolCallID: call.ID, SubagentID: subagentID, Input: field(rawText(call.Args)), Output: field(rawText(h.Result))}, meta, true
+	case h.Event == "Stop" && h.FullyIdle:
+		return api.MissionActivity{Kind: api.ActivitySubagentStop, SubagentID: subagentID, Text: field(readAgyLastReply(h.TranscriptPath))}, meta, true
 	default:
 		return api.MissionActivity{}, hookMeta{}, false
 	}
@@ -413,12 +539,34 @@ func normalizeClaude(payload []byte) (api.MissionActivity, hookMeta, bool) {
 		}
 	case "Notification":
 		rec = claudeNotification(h)
+	case "SubagentStart":
+		rec = api.MissionActivity{
+			Kind:         api.ActivitySubagentStart,
+			SubagentID:   strings.TrimSpace(h.AgentID),
+			SubagentType: strings.TrimSpace(h.AgentType),
+			Text:         field(strings.TrimSpace(h.AgentType)),
+		}
+	case "SubagentStop":
+		rec = api.MissionActivity{
+			Kind:         api.ActivitySubagentStop,
+			SubagentID:   strings.TrimSpace(h.AgentID),
+			SubagentType: strings.TrimSpace(h.AgentType),
+			Text:         field(h.LastMessage),
+		}
 	case "Stop":
 		rec = api.MissionActivity{Kind: api.ActivityTurnEnd, Text: field(h.LastMessage)}
 	case "SessionEnd":
 		rec = api.MissionActivity{Kind: api.ActivitySessionEnd, Text: field(h.Reason)}
 	default:
 		return api.MissionActivity{}, hookMeta{}, false
+	}
+
+	if rec.SubagentID == "" {
+		rec.SubagentID = strings.TrimSpace(h.AgentID)
+	}
+
+	if rec.SubagentType == "" {
+		rec.SubagentType = strings.TrimSpace(h.AgentType)
 	}
 
 	return rec, meta, true

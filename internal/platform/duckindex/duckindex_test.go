@@ -343,3 +343,65 @@ func TestDuckIndex_MissionsTableLifecycleAndRebuild(t *testing.T) {
 		t.Fatalf("reopened missions = (%+v, %v), want 0", empty, err)
 	}
 }
+
+func TestPlanDuckIndex_RoundTripHealthAndHash(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "hub.duckdb")
+
+	// Simulate an older hub.duckdb whose plans table lacks health and plan_hash.
+	rawDB, err := sql.Open("duckdb", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = rawDB.ExecContext(ctx, `CREATE TABLE plans (project TEXT, plan_id TEXT, title TEXT, path TEXT, total_count INTEGER, done_count INTEGER)`)
+	_ = rawDB.Close()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	idx, err := duckindex.Open(ctx, dbPath, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("Open over older plans schema: %v", err)
+	}
+	defer func() { _ = idx.Close() }()
+
+	wantHash := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	plans := []duckindex.PlanRecord{
+		{
+			Project: testProject, PlanID: "alpha", Title: "Alpha Plan", Path: "docs/plans/alpha.md",
+			Health: "at_risk", PlanHash: wantHash, TotalCount: 1, DoneCount: 0,
+			Items: []duckindex.PlanItemRecord{
+				{Project: testProject, PlanID: "alpha", Ord: 1, SpecID: "INK-12", Title: "Orders & Plans", Status: "todo"},
+			},
+		},
+		{
+			Project: testProject, PlanID: "beta", Title: "Beta Plan", Path: "docs/plans/beta.md",
+			Health: "", PlanHash: "abcd", TotalCount: 0, DoneCount: 0,
+		},
+	}
+
+	if err := idx.ReplaceProjectPlans(ctx, testProject, plans); err != nil {
+		t.Fatalf("ReplaceProjectPlans: %v", err)
+	}
+
+	got, err := idx.QueryPlans(ctx, testProject)
+	if err != nil {
+		t.Fatalf("QueryPlans: %v", err)
+	}
+
+	if len(got) != 2 {
+		t.Fatalf("len(QueryPlans) = %d, want 2", len(got))
+	}
+
+	if got[0].PlanID != "alpha" || got[0].Health != "at_risk" || got[0].PlanHash != wantHash {
+		t.Fatalf("plan[0] = %+v, want health=at_risk plan_hash=%s", got[0], wantHash)
+	}
+
+	if got[1].PlanID != "beta" || got[1].Health != "" || got[1].PlanHash != "abcd" {
+		t.Fatalf("plan[1] = %+v, want empty health and plan_hash=abcd", got[1])
+	}
+}

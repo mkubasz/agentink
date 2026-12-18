@@ -2,17 +2,121 @@
    Swimlanes, Auto-collapsed empty column dock with drag-and-drop) and
    Base Plans (4-tab Overview / Specs / Updates / Timeline over real /v1/plans & /v1/specs). */
 
-import { setChildren } from '/assets/core/dom.js';
-import { panelText } from '/assets/steward/i18n.js';
+import { setChildren } from '../core/dom.js';
+import { panelText } from '../steward/i18n.js';
 
 const PLAN_UPDATES_STORAGE_PREFIX = 'agentink-plan-updates-v1:';
+const PLAN_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+export const VALID_PLAN_HEALTH_VALUES = Object.freeze(['', 'on_track', 'at_risk', 'off_track']);
+
+export function normalizeApiPlanHealth(raw) {
+  const s = String(raw ?? '').trim().toLowerCase().replace(/-/g, '_');
+  if (s === 'on_track' || s === 'at_risk' || s === 'off_track') return s;
+  return '';
+}
+
+export function apiHealthToCssClass(health) {
+  const norm = normalizeApiPlanHealth(health);
+  if (norm === 'on_track') return 'on-track';
+  if (norm === 'at_risk') return 'at-risk';
+  if (norm === 'off_track') return 'off-track';
+  return '';
+}
+
+export function cssHealthToApiValue(code) {
+  return normalizeApiPlanHealth(code);
+}
+
+export function computeAutoPlanHealth({ blockedCount = 0, openQuestionsCount = 0, criticalQuestionsCount = 0 } = {}) {
+  if (Number(blockedCount) >= 2 || Number(criticalQuestionsCount) > 0) return 'off_track';
+  if (Number(blockedCount) === 1 || Number(openQuestionsCount) > 0) return 'at_risk';
+  return 'on_track';
+}
+
+export function effectivePlanHealth(planHealth, computedInput = {}) {
+  const explicit = normalizeApiPlanHealth(planHealth);
+  const autoApi =
+    typeof computedInput === 'string'
+      ? normalizeApiPlanHealth(computedInput) || 'on_track'
+      : computeAutoPlanHealth(computedInput);
+  if (explicit) {
+    return {
+      apiHealth: explicit,
+      effectiveApiHealth: explicit,
+      cssClass: apiHealthToCssClass(explicit),
+      isAuto: false,
+    };
+  }
+  return {
+    apiHealth: '',
+    effectiveApiHealth: autoApi,
+    cssClass: apiHealthToCssClass(autoApi),
+    isAuto: true,
+  };
+}
+
+export function slugifyPlanTitle(title) {
+  const ascii = String(title ?? '')
+    .replace(/ł/g, 'l')
+    .replace(/Ł/g, 'L')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return ascii
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+    .replace(/-+$/g, '');
+}
+
+export function isValidPlanSlug(slug) {
+  return PLAN_SLUG_RE.test(String(slug ?? ''));
+}
+
+export function buildCreatePlanPayload({ id = '', title = '', health = '', summary = '' } = {}) {
+  return {
+    id: String(id ?? '').trim(),
+    title: String(title ?? '').trim(),
+    health: normalizeApiPlanHealth(health),
+    summary: String(summary ?? '').trim(),
+  };
+}
+
+export function buildPatchPlanPayload(plan, nextHealth) {
+  return {
+    plan_hash: String(plan?.plan_hash ?? ''),
+    health: normalizeApiPlanHealth(nextHealth),
+  };
+}
+
+async function defaultApiFetch(path, options = {}) {
+  const res = await fetch(path, options);
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    // Non-JSON response body.
+  }
+  if (!res.ok) {
+    const err = new Error(body?.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.body = body;
+    throw err;
+  }
+  return body;
+}
+
+function currentLang() {
+  return typeof document !== 'undefined' && document?.documentElement?.lang ? document.documentElement.lang : 'en';
+}
 
 function isPl() {
-  return document.documentElement.lang === 'pl';
+  return currentLang() === 'pl';
 }
 
 function tr() {
-  return panelText(document.documentElement.lang);
+  return panelText(currentLang());
 }
 
 function tx(en, pl) {
@@ -71,10 +175,6 @@ export function createKanbanPlansViews(ctx) {
     state,
     el,
     DEFAULT_WORKFLOW,
-    apiFetch,
-    showBanner,
-    clearBannerIfKind,
-    refreshAll,
     workflowForProject,
     findWorkflowStage,
     workflowStagesForSpecs,
@@ -85,6 +185,17 @@ export function createKanbanPlansViews(ctx) {
     openQuestionDialog,
     askStewardAboutDecision,
   } = ctx;
+
+  const apiFetch = typeof ctx.apiFetch === 'function' ? ctx.apiFetch : defaultApiFetch;
+  const showBanner = typeof ctx.showBanner === 'function' ? ctx.showBanner : () => {};
+  const clearBannerIfKind = typeof ctx.clearBannerIfKind === 'function' ? ctx.clearBannerIfKind : () => {};
+  const refreshAll = typeof ctx.refreshAll === 'function' ? ctx.refreshAll : async () => {};
+  const selectProjectFilter =
+    typeof ctx.selectProjectFilter === 'function'
+      ? ctx.selectProjectFilter
+      : (slug) => {
+          state.project = slug;
+        };
 
   const boardUi = {
     layout: 'board', // 'board' | 'list'
@@ -111,8 +222,14 @@ export function createKanbanPlansViews(ctx) {
     specSearch: '',
     specStage: '',
     specStatus: '',
-    healthOverrides: new Map(), // planKey -> 'on-track' | 'at-risk' | 'off-track'
+    healthErrors: new Map(), // planKey -> localized error/conflict string
+    savingHealthKeys: new Set(), // planKey while PATCH is in flight
     localUpdates: new Map(), // planKey -> Array<{ id, health, time, author, text }>
+  };
+
+  const planCreateUi = {
+    slugEdited: false,
+    submitting: false,
   };
 
   function specKey(sp) {
@@ -427,7 +544,6 @@ export function createKanbanPlansViews(ctx) {
         type: 'button',
         id: 'kanban-dock-unhide-all',
         class: 'btn btn-quiet btn-xs',
-        style: { marginTop: '2px' },
         onClick: () => {
           boardUi.collapsedCols.clear();
           boardUi.showEmptyCols = true;
@@ -1137,13 +1253,30 @@ export function createKanbanPlansViews(ctx) {
   /* ======================== BASE PLANS (4-TAB PROJECTIONS) ======================== */
 
   function healthMeta(code) {
-    if (code === 'off-track') {
-      return { code: 'off-track', label: '♦ Off Track', pillCls: 'pill pill-danger' };
+    const css = apiHealthToCssClass(code) || 'on-track';
+    const t = tr();
+    if (css === 'off-track') {
+      return {
+        code: 'off-track',
+        apiCode: 'off_track',
+        label: t.planHealthOffTrack || '♦ Off Track',
+        pillCls: 'pill pill-danger plan-health-badge is-health-off-track',
+      };
     }
-    if (code === 'at-risk') {
-      return { code: 'at-risk', label: '▲ At Risk', pillCls: 'pill pill-warn' };
+    if (css === 'at-risk') {
+      return {
+        code: 'at-risk',
+        apiCode: 'at_risk',
+        label: t.planHealthAtRisk || '▲ At Risk',
+        pillCls: 'pill pill-warn plan-health-badge is-health-at-risk',
+      };
     }
-    return { code: 'on-track', label: '● On Track', pillCls: 'pill pill-ok' };
+    return {
+      code: 'on-track',
+      apiCode: 'on_track',
+      label: t.planHealthOnTrack || '● On Track',
+      pillCls: 'pill pill-ok plan-health-badge is-health-on-track',
+    };
   }
 
   function resolvePlanModel(pl) {
@@ -1246,13 +1379,21 @@ export function createKanbanPlansViews(ctx) {
     );
     const criticalQuestions = openQuestions.filter((q) => q.critical);
 
-    let computedHealth = 'on-track';
-    if (blockedCount >= 2 || criticalQuestions.length > 0) computedHealth = 'off-track';
-    else if (blockedCount === 1 || openQuestions.length > 0) computedHealth = 'at-risk';
+    const healthState = effectivePlanHealth(pl.health, {
+      blockedCount,
+      openQuestionsCount: openQuestions.length,
+      criticalQuestionsCount: criticalQuestions.length,
+    });
+    const computedHealth = apiHealthToCssClass(
+      computeAutoPlanHealth({
+        blockedCount,
+        openQuestionsCount: openQuestions.length,
+        criticalQuestionsCount: criticalQuestions.length,
+      }),
+    );
 
     const pKey = planKey(pl);
-    const healthCode = planUi.healthOverrides.get(pKey) || computedHealth;
-    const health = healthMeta(healthCode);
+    const health = healthMeta(healthState.cssClass);
 
     let planStatus = tx('Queued', 'W kolejce');
     if (totalCount > 0 && doneCount >= totalCount) planStatus = tx('Completed', 'Ukończony');
@@ -1278,6 +1419,8 @@ export function createKanbanPlansViews(ctx) {
       openQuestions,
       criticalQuestions,
       computedHealth,
+      explicitHealth: healthState.apiHealth,
+      isAutoHealth: healthState.isAuto,
       health,
       planStatus,
       latestUpdated,
@@ -1377,8 +1520,76 @@ export function createKanbanPlansViews(ctx) {
     );
   }
 
+  async function updatePlanHealth(pl, nextHealth) {
+    const pKey = planKey(pl);
+    if (planUi.savingHealthKeys.has(pKey)) return;
+    planUi.savingHealthKeys.add(pKey);
+    planUi.healthErrors.delete(pKey);
+    renderPlans();
+
+    const payload = buildPatchPlanPayload(pl, nextHealth);
+    try {
+      const res = await apiFetch(
+        `/v1/projects/${encodeURIComponent(pl.project)}/plans/${encodeURIComponent(pl.id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      );
+      const updated = res?.plan;
+      if (updated && Array.isArray(state.plans)) {
+        const idx = state.plans.findIndex((p) => p.project === pl.project && p.id === pl.id);
+        if (idx >= 0) {
+          state.plans[idx] = updated;
+        }
+      }
+      planUi.healthErrors.delete(pKey);
+      clearBannerIfKind('error');
+    } catch (err) {
+      const t = tr();
+      if (err?.status === 409) {
+        const msg =
+          t.planHealthConflict ||
+          tx(
+            'Plan file changed on disk (409 Conflict). Refreshed latest plans — please retry.',
+            'Plik planu został zmieniony na dysku (konflikt 409). Odświeżono plany — spróbuj ponownie.',
+          );
+        planUi.healthErrors.set(pKey, msg);
+        showBanner(msg, 'error');
+        await refreshAll();
+      } else {
+        const msg = tx(
+          `Could not update plan health: ${err?.message || 'request failed'}`,
+          `Nie udało się zapisać kondycji planu: ${err?.message || 'błąd żądania'}`,
+        );
+        planUi.healthErrors.set(pKey, msg);
+        showBanner(msg, 'error');
+      }
+    } finally {
+      planUi.savingHealthKeys.delete(pKey);
+      renderPlans();
+    }
+  }
+
   function renderPlanPropertiesSidebar(model) {
-    const { plan: pl, health, planStatus, doneCount, totalCount, tasksDone, tasksTotal, taskPct, specPct, openQuestions, latestUpdated } = model;
+    const {
+      plan: pl,
+      health,
+      explicitHealth,
+      planStatus,
+      doneCount,
+      totalCount,
+      tasksDone,
+      tasksTotal,
+      taskPct,
+      specPct,
+      openQuestions,
+      latestUpdated,
+    } = model;
+    const t = tr();
+    const isSaving = planUi.savingHealthKeys.has(model.key);
+    const healthErr = planUi.healthErrors.get(model.key) || '';
 
     const propRowStyle = {
       display: 'flex',
@@ -1396,15 +1607,21 @@ export function createKanbanPlansViews(ctx) {
         id: 'plan-health-select',
         class: 'select-compact',
         'aria-label': tx('Plan health', 'Kondycja planu'),
+        disabled: isSaving,
         onChange: (e) => {
-          planUi.healthOverrides.set(model.key, e.currentTarget.value);
-          renderPlans();
+          void updatePlanHealth(pl, e.currentTarget.value);
         },
       },
-      el('option', { value: 'on-track', selected: health.code === 'on-track' }, '● On Track'),
-      el('option', { value: 'at-risk', selected: health.code === 'at-risk' }, '▲ At Risk'),
-      el('option', { value: 'off-track', selected: health.code === 'off-track' }, '♦ Off Track'),
+      el(
+        'option',
+        { value: '', selected: explicitHealth === '' },
+        t.planHealthAuto || tx('Auto (computed)', 'Auto (wyliczana)'),
+      ),
+      el('option', { value: 'on_track', selected: explicitHealth === 'on_track' }, t.planHealthOnTrack || '● On Track'),
+      el('option', { value: 'at_risk', selected: explicitHealth === 'at_risk' }, t.planHealthAtRisk || '▲ At Risk'),
+      el('option', { value: 'off_track', selected: explicitHealth === 'off_track' }, t.planHealthOffTrack || '♦ Off Track'),
     );
+    healthSelect.value = explicitHealth;
 
     return el(
       'aside',
@@ -1423,6 +1640,7 @@ export function createKanbanPlansViews(ctx) {
         'div',
         { style: { display: 'flex', flexDirection: 'column' } },
         el('div', { style: propRowStyle }, el('span', { class: 'mono-meta' }, tx('Health', 'Kondycja')), healthSelect),
+        healthErr ? el('p', { id: 'plan-health-status', class: 'plan-health-status is-error', role: 'alert' }, healthErr) : null,
         el('div', { style: propRowStyle }, el('span', { class: 'mono-meta' }, tx('Status', 'Status')), el('strong', {}, planStatus)),
         el('div', { style: propRowStyle }, el('span', { class: 'mono-meta' }, tx('Project', 'Projekt')), el('span', { class: 'chip-outline' }, pl.project)),
         pl.path
@@ -2195,7 +2413,7 @@ export function createKanbanPlansViews(ctx) {
             {
               type: 'button',
               class: `plan-summary-card${isSelected ? ' is-selected' : ''}`,
-              dataset: { selectPlan: m.plan.id, planKey: m.key },
+              dataset: { selectPlan: m.key, planId: m.plan.id, planKey: m.key },
               'aria-pressed': String(isSelected),
               style: {
                 textAlign: 'left',
@@ -2266,6 +2484,338 @@ export function createKanbanPlansViews(ctx) {
     );
   }
 
+  function showPlanCreateError(msg) {
+    const errEl = document.getElementById('plan-create-error');
+    if (!errEl) {
+      if (msg) showBanner(msg, 'error');
+      return;
+    }
+    errEl.textContent = msg || '';
+    errEl.hidden = !msg;
+  }
+
+  function syncPlanCreateHealthOptions() {
+    const healthSel = document.getElementById('plan-create-health');
+    if (!healthSel) return;
+    const t = tr();
+    const labels = {
+      '': t.planHealthAuto || tx('Auto (computed)', 'Auto (wyliczana)'),
+      on_track: t.planHealthOnTrack || '● On Track',
+      at_risk: t.planHealthAtRisk || '▲ At Risk',
+      off_track: t.planHealthOffTrack || '♦ Off Track',
+    };
+    for (const opt of healthSel.options) {
+      if (opt.value in labels) {
+        opt.textContent = labels[opt.value];
+      }
+    }
+  }
+
+  function openCreatePlanDialog() {
+    const dialog = document.getElementById('plan-create-dialog');
+    if (!dialog) {
+      showBanner(
+        tx(
+          'Create a Markdown plan file in docs/plans/<slug>.md with <!-- spec-queue --> and click Refresh.',
+          'Utwórz plik planu w docs/plans/<slug>.md z <!-- spec-queue --> i kliknij Odśwież.',
+        ),
+      );
+      return;
+    }
+
+    const projectSel = document.getElementById('plan-create-project');
+    const titleInput = document.getElementById('plan-create-title');
+    const idInput = document.getElementById('plan-create-id');
+    const healthSel = document.getElementById('plan-create-health');
+    const summaryInput = document.getElementById('plan-create-summary');
+    const submitBtn = document.getElementById('plan-create-submit-btn');
+    const emptyNotice = document.getElementById('plan-create-empty-notice');
+    const t = tr();
+
+    planCreateUi.slugEdited = false;
+    planCreateUi.submitting = false;
+
+    if (titleInput) titleInput.value = '';
+    if (idInput) idInput.value = '';
+    if (summaryInput) summaryInput.value = '';
+    if (healthSel) {
+      syncPlanCreateHealthOptions();
+      healthSel.value = '';
+    }
+    showPlanCreateError('');
+
+    const projects = state.projects ?? [];
+    if (projects.length === 0) {
+      if (projectSel) {
+        projectSel.replaceChildren(
+          el('option', { value: '' }, tx('No registered projects', 'Brak zarejestrowanych projektów')),
+        );
+        projectSel.value = '';
+        projectSel.disabled = true;
+      }
+      if (submitBtn) submitBtn.disabled = true;
+      const noticeMsg =
+        t.planCreateNoProjects ||
+        tx(
+          'Register a project first (World Map → + Add City) before creating a Base Plan.',
+          'Najpierw zarejestruj projekt (Mapa świata → + Dodaj osadę), aby utworzyć Plan bazowy.',
+        );
+      if (emptyNotice) {
+        emptyNotice.textContent = noticeMsg;
+        emptyNotice.hidden = false;
+      } else {
+        showPlanCreateError(noticeMsg);
+      }
+    } else {
+      if (emptyNotice) {
+        emptyNotice.textContent = '';
+        emptyNotice.hidden = true;
+      }
+      if (projectSel) {
+        projectSel.disabled = false;
+        const defaultSlug = projects.some((p) => p.slug === state.project) ? state.project : projects[0].slug;
+        projectSel.replaceChildren(
+          ...projects.map((p) =>
+            el(
+              'option',
+              { value: p.slug, selected: p.slug === defaultSlug },
+              p.name && p.name !== p.slug ? `${p.name} (${p.slug})` : p.slug,
+            ),
+          ),
+        );
+        projectSel.value = defaultSlug;
+      }
+      if (submitBtn) submitBtn.disabled = false;
+    }
+
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.open = true;
+      dialog.hidden = false;
+    }
+    if (projects.length > 0 && titleInput && typeof titleInput.focus === 'function') {
+      titleInput.focus();
+    }
+  }
+
+  async function handleCreatePlanSubmit(e) {
+    e?.preventDefault?.();
+    if (planCreateUi.submitting) return;
+
+    const dialog = document.getElementById('plan-create-dialog');
+    const projectSel = document.getElementById('plan-create-project');
+    const titleInput = document.getElementById('plan-create-title');
+    const idInput = document.getElementById('plan-create-id');
+    const healthSel = document.getElementById('plan-create-health');
+    const summaryInput = document.getElementById('plan-create-summary');
+    const submitBtn = document.getElementById('plan-create-submit-btn');
+    const t = tr();
+
+    const projects = state.projects ?? [];
+    const project = String(projectSel?.value || '').trim();
+    const title = String(titleInput?.value || '').trim();
+    const rawSlug = String(idInput?.value || '').trim() || slugifyPlanTitle(title);
+    const health = normalizeApiPlanHealth(healthSel?.value || '');
+    const summary = String(summaryInput?.value || '').trim();
+
+    if (!projects.length || !project) {
+      showPlanCreateError(
+        t.planCreateNoProjects ||
+          tx(
+            'Register a project first (World Map → + Add City) before creating a Base Plan.',
+            'Najpierw zarejestruj projekt (Mapa świata → + Dodaj osadę), aby utworzyć Plan bazowy.',
+          ),
+      );
+      return;
+    }
+    if (!title) {
+      showPlanCreateError(tx('Plan title is required.', 'Tytuł planu jest wymagany.'));
+      return;
+    }
+    if (!isValidPlanSlug(rawSlug)) {
+      showPlanCreateError(
+        t.planCreateBadSlug ||
+          tx(
+            'Slug must start with a lowercase letter or digit and use only a-z, 0-9, and hyphens (max 64 chars).',
+            'Slug musi zaczynać się od małej litery lub cyfry i zawierać tylko a-z, 0-9 oraz myślniki (maks. 64 znaki).',
+          ),
+      );
+      return;
+    }
+
+    planCreateUi.submitting = true;
+    if (submitBtn) submitBtn.disabled = true;
+    showPlanCreateError('');
+
+    const payload = buildCreatePlanPayload({ id: rawSlug, title, health, summary });
+    try {
+      const res = await apiFetch(`/v1/projects/${encodeURIComponent(project)}/plans`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const created = res?.plan || {
+        project,
+        id: payload.id,
+        title: payload.title,
+        path: `docs/plans/${payload.id}.md`,
+        health: payload.health,
+        plan_hash: '',
+        total_count: 0,
+        done_count: 0,
+        items: [],
+      };
+      const targetProject = created.project || project;
+      const targetId = created.id || payload.id;
+
+      if (dialog) {
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.open = false;
+      }
+
+      if (state.project && state.project !== targetProject) {
+        selectProjectFilter(targetProject);
+        const pf = document.getElementById('project-filter');
+        if (pf) pf.value = targetProject;
+      }
+
+      planUi.selectedPlanKey = `${targetProject}::${targetId}`;
+      planUi.tab = 'overview';
+      await refreshAll();
+
+      if (
+        Array.isArray(state.plans) &&
+        (!state.project || state.project === targetProject) &&
+        !state.plans.some((p) => p.project === targetProject && p.id === targetId)
+      ) {
+        state.plans = [...state.plans, created];
+      }
+
+      selectPlan(targetProject, targetId);
+      clearBannerIfKind('error');
+      showBanner(
+        tx(
+          `Created base plan "${created.title || targetId}".`,
+          `Utworzono plan bazowy „${created.title || targetId}”.`,
+        ),
+      );
+    } catch (err) {
+      let msg = err?.message || tx('Could not create base plan.', 'Nie udało się utworzyć planu bazowego.');
+      if (err?.status === 409) {
+        msg =
+          t.planCreateExists ||
+          tx(
+            'A plan with this slug already exists in this project. Choose a different slug.',
+            'Plan o tym slugu już istnieje w tym projekcie. Wybierz inny slug.',
+          );
+      } else if (err?.status === 403) {
+        msg =
+          t.planCreateForbidden ||
+          tx(
+            'Plan creation is blocked on non-local listeners (403 Forbidden).',
+            'Tworzenie planów jest zablokowane dla nasłuchu nielokalnego (403 Forbidden).',
+          );
+      }
+      showPlanCreateError(msg);
+    } finally {
+      planCreateUi.submitting = false;
+      if (submitBtn) submitBtn.disabled = !(state.projects ?? []).length;
+    }
+  }
+
+  function selectPlan(projectOrId, maybePlanId) {
+    let project = '';
+    let planId = '';
+    if (maybePlanId !== undefined && maybePlanId !== null && String(maybePlanId).trim() !== '') {
+      project = String(projectOrId || '').trim();
+      planId = String(maybePlanId).trim();
+    } else {
+      const raw = String(projectOrId || '').trim();
+      if (raw.includes('::')) {
+        const idx = raw.indexOf('::');
+        project = raw.slice(0, idx);
+        planId = raw.slice(idx + 2);
+      } else {
+        planId = raw;
+      }
+    }
+    if (!planId) return null;
+
+    const matched = (state.plans ?? []).find(
+      (p) => p.id === planId && (!project || p.project === project),
+    );
+    if (!matched) return null;
+
+    planUi.selectedPlanKey = planKey(matched);
+    renderPlans();
+
+    const cards = document.querySelectorAll('#plans-strip .plan-summary-card');
+    for (const card of cards) {
+      if (card.dataset?.selectPlan === planUi.selectedPlanKey) {
+        return card;
+      }
+    }
+    return document.getElementById('plan-detail-root');
+  }
+
+  function revealSpecCard(projectOrSpecId, maybeSpecId) {
+    let project = '';
+    let specId = '';
+    if (maybeSpecId !== undefined && maybeSpecId !== null && String(maybeSpecId).trim() !== '') {
+      project = String(projectOrSpecId || '').trim();
+      specId = String(maybeSpecId).trim();
+    } else {
+      specId = String(projectOrSpecId || '').trim();
+    }
+    if (!specId) return null;
+
+    const sp = (state.specs ?? []).find(
+      (s) => s.id === specId && (!project || s.project === project),
+    );
+    if (!sp) return null;
+
+    if (boardUi.layout === 'list') {
+      boardUi.layout = 'board';
+      syncLayoutButtons();
+    }
+
+    if (boardUi.groupBy === 'stage') {
+      const wf = workflowForProject(sp.project);
+      const st = findWorkflowStage(wf, sp.column || sp.step || wfFirstStageId(wf));
+      const colId = st ? st.id : wf.otherStage?.id;
+      if (colId) {
+        boardUi.collapsedCols.delete(colId);
+        boardUi.expandedEmptyCols.add(colId);
+      }
+    } else if (boardUi.groupBy === 'plan') {
+      const colId = `plan:${sp.plan_id || 'unplanned'}`;
+      boardUi.collapsedCols.delete(colId);
+      boardUi.expandedEmptyCols.add(colId);
+    } else {
+      const colId = `area:${sp.area || 'general'}`;
+      boardUi.collapsedCols.delete(colId);
+      boardUi.expandedEmptyCols.add(colId);
+    }
+
+    if (boardUi.swimlane !== 'none') {
+      const laneKey = boardUi.swimlane === 'plan' ? sp.plan_id || '' : sp.area || '';
+      boardUi.collapsedLanes.delete(`${boardUi.swimlane}:${laneKey || 'none'}`);
+    }
+
+    renderKanban();
+
+    const targetKey = specKey(sp);
+    const candidates = document.querySelectorAll('#kanban-board .spec-card, #kanban-board .kanban-list-row');
+    for (const node of candidates) {
+      if (node.dataset?.specKey === targetKey) return node;
+    }
+    for (const node of candidates) {
+      if (node.dataset?.specId === sp.id) return node;
+    }
+    return null;
+  }
+
   function bindBoardControls() {
     for (const btn of document.querySelectorAll('[data-kanban-layout]')) {
       btn.addEventListener('click', () => {
@@ -2313,21 +2863,33 @@ export function createKanbanPlansViews(ctx) {
       });
     }
 
-    // Wire "+ New Plan" action button cleanly to Garrison Mission Dispatch
+    // Wire "+ New Plan" action button to native #plan-create-dialog (POST /v1/projects/{slug}/plans)
     document.getElementById('plans-new-btn')?.addEventListener('click', () => {
-      const trigger = document.getElementById('kanban-new-spec-btn') || document.getElementById('open-garrison-btn');
-      if (trigger) {
-        trigger.click();
-        const promptInput = document.getElementById('m-prompt');
-        if (promptInput && !promptInput.value.trim()) {
-          promptInput.value = tx(
-            'Create a new Base Plan file under docs/plans/<plan-slug>.md with a <!-- spec-queue --> ordered checklist of specs.',
-            'Utwórz nowy plik planu bazowego w docs/plans/<plan-slug>.md z uporządkowaną listą speców <!-- spec-queue -->.',
-          );
-          promptInput.dispatchEvent(new Event('input'));
-        }
-      } else {
-        showBanner(tx('Create a Markdown plan file in docs/plans/<slug>.md with <!-- spec-queue --> and click Refresh.', 'Utwórz plik planu w docs/plans/<slug>.md z <!-- spec-queue --> i kliknij Odśwież.'));
+      openCreatePlanDialog();
+    });
+
+    document.getElementById('plan-create-title')?.addEventListener('input', (e) => {
+      if (!planCreateUi.slugEdited) {
+        const idInput = document.getElementById('plan-create-id');
+        if (idInput) idInput.value = slugifyPlanTitle(e.currentTarget.value);
+      }
+      showPlanCreateError('');
+    });
+
+    document.getElementById('plan-create-id')?.addEventListener('input', (e) => {
+      planCreateUi.slugEdited = String(e.currentTarget.value || '').trim().length > 0;
+      showPlanCreateError('');
+    });
+
+    document.getElementById('plan-create-form')?.addEventListener('submit', (e) => {
+      void handleCreatePlanSubmit(e);
+    });
+
+    document.getElementById('plan-create-cancel-btn')?.addEventListener('click', () => {
+      const dialog = document.getElementById('plan-create-dialog');
+      if (dialog?.open) {
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.open = false;
       }
     });
 
@@ -2373,6 +2935,9 @@ export function createKanbanPlansViews(ctx) {
     renderPeekDrawer,
     renderSideQuests,
     renderPlans,
+    selectPlan,
+    revealSpecCard,
+    openCreatePlanDialog,
     closePeek() {
       if (!boardUi.peekSpecKey) return;
       boardUi.peekSpecKey = '';
@@ -2380,3 +2945,5 @@ export function createKanbanPlansViews(ctx) {
     },
   };
 }
+
+export const createKanbanPlansController = createKanbanPlansViews;

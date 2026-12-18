@@ -75,9 +75,9 @@ export const STEWARD_I18N = {
     saveProfile: 'Save Profile',
     savedProfile: 'Saved Estate Steward profile in <data>/steward.json (0600).',
     saveError: (msg) => `Save failed: ${msg}`,
-    providersNote: 'Provider configs and API keys are stored locally only in <data>/steward.json (chmod 0600). Each CLI provider can use its own config directory (~/.claude, ~/.pi/agent, ~/.codex, ~/.gemini).',
+    providersNote: 'Provider configs and API keys are stored locally only in <data>/steward.json (chmod 0600). Each CLI provider can use its own config directory (~/.claude, ~/.pi/agent, ~/.codex).',
     localCliHeading: 'Local CLI Providers (lightweight CLI models)',
-    httpApiHeading: 'HTTP API Providers (OpenRouter, Cloudflare, Gemini, OpenAI, Ollama)',
+    httpApiHeading: 'HTTP API Providers (OpenRouter, Cloudflare, Gemini, OpenAI, LM Studio)',
     addCustomHeading: '+ Add Custom AI Provider (CLI or OpenAI-compat)',
     fieldId: 'ID (slug)',
     fieldName: 'Name',
@@ -211,9 +211,9 @@ export const STEWARD_I18N = {
     saveProfile: 'Zapisz Profil',
     savedProfile: 'Zapisano profil Estate Steward w <data>/steward.json (0600).',
     saveError: (msg) => `Błąd zapisu: ${msg}`,
-    providersNote: 'Konfiguracja providerów i kluczy API zapisuje się wyłącznie lokalnie w <data>/steward.json (chmod 0600). Każdy provider CLI może mieć własny folder ustawień (~/.claude, ~/.pi/agent, ~/.codex, ~/.gemini).',
+    providersNote: 'Konfiguracja providerów i kluczy API zapisuje się wyłącznie lokalnie w <data>/steward.json (chmod 0600). Każdy provider CLI może mieć własny folder ustawień (~/.claude, ~/.pi/agent, ~/.codex).',
     localCliHeading: 'Local CLI Providers (tanie modele CLI)',
-    httpApiHeading: 'HTTP API Providers (OpenRouter, Cloudflare, Gemini, OpenAI, Ollama)',
+    httpApiHeading: 'HTTP API Providers (OpenRouter, Cloudflare, Gemini, OpenAI, LM Studio)',
     addCustomHeading: '+ Dodaj własnego AI Providera (CLI lub OpenAI-compat)',
     fieldId: 'ID (slug)',
     fieldName: 'Nazwa',
@@ -446,6 +446,16 @@ export const PANEL_I18N = {
     resumeSession: 'Resume session',
     decisionsHeading: 'Session Decisions & Questions',
     promptMetaHeading: 'Mission Prompt & Metadata',
+    subagentsLabel: 'Subagents',
+    subagentsYes: (n) => `Yes (${n})`,
+    subagentsNone: 'None (0)',
+    subagentsPill: (n) => (n === 1 ? '1 subagent' : `${n} subagents`),
+    shellsLabel: 'Shell processes',
+    shellsActive: (n) => (n === 1 ? '1 active' : `${n} active`),
+    shellsNone: 'None (0)',
+    shellsPill: (n) => (n === 1 ? '1 shell' : `${n} shells`),
+    shellBgBadge: 'bg',
+    runtimeStripAria: 'Active subagents and shell processes',
 
     /* Inbox (3-tab .area-views, grouping, split pane) */
     hInbox: 'Inbox',
@@ -499,13 +509,11 @@ export const PANEL_I18N = {
     noCards: 'No cards',
     sideQuestsTitle: 'Side Quests — Waiting Owner Decisions',
 
-    /* Orders (3-tab .area-views, Local badge) */
+    /* Orders (3-tab .area-views) */
     hOrders: 'Orders',
     ordersTitle: 'Orders',
     ordersSubtitle: 'Reusable prompt collection, versioned templates, and self-improvement eval pipeline with human-in-the-loop sign-off.',
     expOrders: 'Versioned prompt library for agents with a self-improvement loop: harvest mission failures, mutate candidates, evaluate with rubrics, and require explicit owner sign-off.',
-    localBadge: 'Local',
-    localBadgeTitle: 'Stored locally in browser localStorage',
     tabOLibrary: 'Library',
     tabOPipeline: 'Improvement Pipeline',
     tabOGolden: 'Golden Tests',
@@ -552,6 +560,26 @@ export const PANEL_I18N = {
     tabPUpdates: 'Updates',
     tabPTimeline: 'Timeline',
     newPlan: '+ New Plan',
+    planCreateTitle: 'New Base Plan',
+    planCreateSubtitle: 'Creates a Markdown base plan under docs/plans/<slug>.md with a spec queue.',
+    planCreateProjectLabel: 'Project',
+    planCreateHealthLabel: 'Health',
+    planCreateTitleLabel: 'Title',
+    planCreateTitlePlaceholder: 'e.g. Q2 Release Roadmap',
+    planCreateIdLabel: 'Slug (docs/plans/<slug>.md)',
+    planCreateIdPlaceholder: 'q2-release-roadmap',
+    planCreateSummaryLabel: 'Summary (optional)',
+    planCreateSummaryPlaceholder: 'Short overview of goals, scope, or milestones…',
+    planCreateSubmit: 'Create Plan',
+    planHealthAuto: 'Auto (computed)',
+    planHealthOnTrack: '● On Track',
+    planHealthAtRisk: '▲ At Risk',
+    planHealthOffTrack: '♦ Off Track',
+    planHealthConflict: 'Plan file changed on disk (409 Conflict). Refreshed latest plans — please retry.',
+    planCreateNoProjects: 'Register a project first (World Map → + Add City) before creating a Base Plan.',
+    planCreateBadSlug: 'Slug must start with a lowercase letter or digit and use only a-z, 0-9, and hyphens (max 64 chars).',
+    planCreateExists: 'A plan with this slug already exists in this project. Choose a different slug.',
+    planCreateForbidden: 'Plan creation is blocked on non-local listeners (403 Forbidden).',
   },
   pl: {
     /* Topbar, Shell & Options */
@@ -679,6 +707,28 @@ export const PANEL_I18N = {
     resumeSession: 'Wznów sesję',
     decisionsHeading: 'Decyzje i pytania sesji',
     promptMetaHeading: 'Prompt misji i metadane',
+    subagentsLabel: 'Subagenci',
+    subagentsYes: (n) => `Tak (${n})`,
+    subagentsNone: 'Brak (0)',
+    subagentsPill: (n) => (n === 1 ? '1 subagent' : `${n} subagentów`),
+    shellsLabel: 'Powłoki / shell',
+    shellsActive: (n) => {
+      if (n === 1) return '1 aktywna';
+      const mod10 = n % 10;
+      const mod100 = n % 100;
+      if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return `${n} aktywne`;
+      return `${n} aktywnych`;
+    },
+    shellsNone: 'Brak (0)',
+    shellsPill: (n) => {
+      if (n === 1) return '1 powłoka';
+      const mod10 = n % 10;
+      const mod100 = n % 100;
+      if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return `${n} powłoki`;
+      return `${n} powłok`;
+    },
+    shellBgBadge: 'tło',
+    runtimeStripAria: 'Aktywni subagenci i procesy shellowe',
 
     /* Inbox (3-tab .area-views, grouping, split pane) */
     hInbox: 'Inbox',
@@ -732,13 +782,11 @@ export const PANEL_I18N = {
     noCards: 'Brak kart',
     sideQuestsTitle: 'Zadania poboczne — Oczekujące decyzje',
 
-    /* Orders (3-tab .area-views, Local badge) */
+    /* Orders (3-tab .area-views) */
     hOrders: 'Rozkazy',
     ordersTitle: 'Rozkazy',
     ordersSubtitle: 'Kolekcja wielokrotnego użytku promptów, wersjonowane szablony i pipeline ulepszania z akceptacją właściciela.',
     expOrders: 'Wersjonowana biblioteka rozkazów (promptów) dla agentów z pętlą samodoskonalenia: zbieranie porażek, mutacja kandydata, ewaluacja i jawne zatwierdzanie diffu.',
-    localBadge: 'Lokalnie',
-    localBadgeTitle: 'Przechowywane lokalnie w pamięci przeglądarki (localStorage)',
     tabOLibrary: 'Biblioteka',
     tabOPipeline: 'Pipeline ulepszania',
     tabOGolden: 'Złote testy',
@@ -785,6 +833,26 @@ export const PANEL_I18N = {
     tabPUpdates: 'Aktualizacje',
     tabPTimeline: 'Oś czasu',
     newPlan: '+ Nowy plan',
+    planCreateTitle: 'Nowy plan bazowy',
+    planCreateSubtitle: 'Tworzy plik Markdown planu w docs/plans/<slug>.md z kolejką specyfikacji.',
+    planCreateProjectLabel: 'Projekt',
+    planCreateHealthLabel: 'Kondycja',
+    planCreateTitleLabel: 'Tytuł',
+    planCreateTitlePlaceholder: 'np. Plan wydania Q2',
+    planCreateIdLabel: 'Slug (docs/plans/<slug>.md)',
+    planCreateIdPlaceholder: 'plan-wydania-q2',
+    planCreateSummaryLabel: 'Podsumowanie (opcjonalnie)',
+    planCreateSummaryPlaceholder: 'Krótki opis celów, zakresu lub kamieni milowych…',
+    planCreateSubmit: 'Utwórz plan',
+    planHealthAuto: 'Auto (wyliczana)',
+    planHealthOnTrack: '● On Track',
+    planHealthAtRisk: '▲ At Risk',
+    planHealthOffTrack: '♦ Off Track',
+    planHealthConflict: 'Plik planu został zmieniony na dysku (konflikt 409). Odświeżono plany — spróbuj ponownie.',
+    planCreateNoProjects: 'Najpierw zarejestruj projekt (Mapa świata → + Dodaj osadę), aby utworzyć Plan bazowy.',
+    planCreateBadSlug: 'Slug musi zaczynać się od małej litery lub cyfry i zawierać tylko a-z, 0-9 oraz myślniki (maks. 64 znaki).',
+    planCreateExists: 'Plan o tym slugu już istnieje w tym projekcie. Wybierz inny slug.',
+    planCreateForbidden: 'Tworzenie planów jest zablokowane dla nasłuchu nielokalnego (403 Forbidden).',
   },
 };
 

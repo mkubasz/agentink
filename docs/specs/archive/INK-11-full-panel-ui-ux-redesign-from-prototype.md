@@ -67,3 +67,11 @@ First fix all earlier UX/UI critique findings (F1–F11, responsive mobile, PL/E
 - 2026-12-18 00:44 — developer paused at Q2=A checkpoint — T1 & G1 PASS (`rg -c 'style='` = 0, 9/9 views & 6/6 `.area-views` verified at `1440×900` & `390×844`, zero console errors, zero overflow); awaiting owner visual sign-off before Wave 2 (`T2`) → Wave 3 parallel (`T3–T6b`) → Wave 4 (`T7`)
 - 2026-12-18 00:59 — prototype tweaked per owner sign-off: EN/PL in Profile (default `en`), Village Inspector drops below map when Steward AI chat is open, redesigned Build Mode bar without helper text; owner approved ("lecimy")
 - 2026-12-18 01:33 — developer & qa done — Wave 2 (`T2` + `shell-contract.md`), Wave 3 parallel (`T3 ‖ T4 ‖ T5 ‖ T6a ‖ T6b`), Wave 4 (`T7`), and all gates `G1–G7` PASS (`28/28` `internal/web`, `17/17` `just web-test`, `e2e` PASS, live rebuilt `bin/inkd` verified on `1440×900` & `390×844`)
+- 2026-12-18 11:36 — spec closed & archived — post-QA polish landed (slim Estate Steward header `41px` with window/trash/⤢/✕ icons, collapsible `provider: model` + brain-effort shortcut & unified composer, Missions 1:1 layout with `Profile: all` & DSL card above Activity, monolithic `styles.css` split into `internal/web/assets/styles/00–09*.css` bundled in `internal/web/web.go`)
+
+## Post-mortem (concise)
+- **What worked:** Splitting Phase 1 (prototype polish + visual sign-off) from Phase 2 (`shell-contract.md` + 5 parallel view workers + final integration) delivered all 9 views & 6 `.area-views` bars cleanly with zero CSP violations.
+- **Lessons carried forward:**
+  1. Never append new spec CSS to a single file — add rules directly to the matching module under `internal/web/assets/styles/00–09*.css`.
+  2. Never auto-collapse desktop sidebars (`Runs`, `Collection`) when opening docked Steward on `>= 1280px` viewports.
+  3. On macOS, run `just e2e` with `TMPDIR=/private/tmp` (physical path, short Unix sockets).

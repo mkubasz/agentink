@@ -1,0 +1,770 @@
+/* ---------- VIEW 3: WOOD & PARCHMENT QUEST BOARD ---------- */
+.quest-board-planks {
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  background-image: linear-gradient(var(--wood-tint), var(--wood-tint)), url("/assets/img/wood-planks.jpg");
+  background-size: cover;
+  background-position: center;
+  border: 2px solid var(--wood-border);
+  box-shadow: var(--shadow-soft);
+}
+
+.quest-parchment-sheet {
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1.5px solid var(--parchment-edge);
+  box-shadow: 0 1px 0 var(--card-rim) inset, 0 8px 24px rgba(32, 20, 8, 0.28);
+  padding: 16px;
+}
+
+.quest-board-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1.5px dotted var(--input);
+}
+
+.quest-banner-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.compass-slot {
+  color: var(--input);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.quest-display-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.quest-banner-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--muted-fg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.quest-banner-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.quest-board-grid-wrap {
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.kanban-board {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(168px, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.kanban-col {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  padding: 8px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kanban-col.is-drop-target {
+  border-color: var(--primary);
+  background: var(--muted);
+}
+
+.kanban-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--card-rim);
+  border: 1px solid var(--parchment-edge);
+}
+
+.kanban-col-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.spec-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-rim);
+  padding: 10px 10px 9px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  color: var(--fg);
+  font-family: var(--font-body);
+  box-shadow: var(--shadow-card);
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.spec-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+}
+
+.spec-card.is-blocked {
+  border-color: var(--attention-border);
+  background: linear-gradient(180deg, var(--attention) 0%, var(--card-rim) 34%);
+}
+
+.spec-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.spec-card-id {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.spec-card-title {
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.24;
+}
+
+.spec-card-summary {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted-fg);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.spec-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  padding-top: 5px;
+  border-top: 1px dotted var(--border);
+}
+
+.side-quests-strip {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1.5px dotted var(--input);
+}
+
+.side-quests-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.side-quests-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 17px;
+}
+
+.side-quests-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.side-quest-pill-card {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-rim);
+  color: var(--fg);
+  padding: 9px 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-family: var(--font-body);
+}
+
+.side-quest-pill-card:hover {
+  border-color: var(--primary);
+}
+
+.side-quest-pill-card.is-critical {
+  background: var(--attention);
+  border-color: var(--attention-border);
+}
+
+/* ---------- INK-4: Grouped Workflow Bands, Live Mission Avatars & Clarify Rounds ---------- */
+.kanban-board.is-grouped-bands {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.kanban-band {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.kanban-band:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.kanban-band-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.workflow-error-strip {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--attention);
+  border: 1px solid var(--attention-border);
+  color: var(--fg);
+  font-size: 13px;
+}
+
+.village-agent-avatars {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.agent-avatar-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #15180f;
+  color: #f8f3e6;
+  border: 1px solid #59854a;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+
+.agent-avatar-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6cc24a;
+}
+
+.agent-avatar-badge.is-waiting {
+  border-color: #d9a441;
+}
+
+.agent-avatar-badge.is-waiting .agent-avatar-dot {
+  background: #d9a441;
+}
+
+.mission-launch-banner {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+}
+
+.mission-launch-banner.is-live-on {
+  border-color: var(--primary);
+}
+
+.mission-skills-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px dashed var(--border);
+}
+
+.mission-skills-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.mission-skill-warning {
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--attention);
+  border: 1px solid var(--attention-border);
+  font-size: 12px;
+}
+
+.mission-history-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dotted var(--border);
+}
+
+.mission-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mission-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.mission-card-top,
+.mission-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mission-card-prompt {
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+.mission-card-reason {
+  color: var(--destructive);
+}
+
+.round-nav-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 18px;
+  background: var(--card-rim);
+  border-bottom: 1px solid var(--border);
+}
+
+.round-nav-info,
+.round-nav-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dirty-guard-strip {
+  padding: 8px 18px;
+  background: var(--attention);
+  border-bottom: 1px solid var(--attention-border);
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+.round-summary-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.round-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.round-summary-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.round-summary-item.is-warn {
+  background: var(--attention);
+  border-color: var(--attention-border);
+}
+
+.round-summary-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  flex: 1;
+}
+
+.round-summary-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.round-summary-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+/* ---------- Quest Board Linear UX (Display, List, Swimlanes, Dock, Peek) ---------- */
+.kanban-display-pop {
+  width: 290px;
+}
+
+.prop-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.prop-pill {
+  padding: 3px 9px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted-fg);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.prop-pill.is-on {
+  background: var(--sage);
+  color: var(--sage-fg);
+  border-color: var(--sage-strong);
+}
+
+.quest-board-workspace {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.quest-board-workspace > .quest-board-grid-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kanban-col-head-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.col-collapse-btn {
+  min-width: 24px;
+  padding: 1px 6px;
+}
+
+.spec-card.is-peeked {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 26%, transparent);
+}
+
+.kanban-collapsed-dock {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.kanban-collapsed-dock .dock-kicker {
+  flex: 0 0 auto;
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.kanban-collapsed-dock #kanban-dock-unhide-all {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.dock-col-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 9px;
+  max-width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dock-col-pill:hover,
+.dock-col-pill.is-drop-target {
+  border-color: var(--primary);
+  background: var(--secondary);
+  color: var(--secondary-fg);
+}
+
+.kanban-peek {
+  flex: 0 0 330px;
+  position: sticky;
+  top: 66px;
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.peek-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.peek-title {
+  margin: 2px 0 0;
+  font-family: var(--font-heading);
+  font-size: 17px;
+  line-height: 1.25;
+}
+
+.peek-head-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.peek-summary {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--muted-fg);
+}
+
+.peek-props {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.peek-prop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.peek-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.peek-q-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.peek-q-btn {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+
+.kanban-board.is-list-layout,
+.kanban-board.is-swimlanes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.kanban-list-group {
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.kanban-list-group-head,
+.kanban-swimlane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.kanban-list-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kanban-list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--bg);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kanban-list-row:hover {
+  border-color: var(--border);
+  background: var(--card);
+}
+
+.kanban-list-title {
+  flex: 1 1 auto;
+  font-weight: 700;
+}
+
+.plan-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.plan-health-status {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.plan-health-status.is-error {
+  background: var(--attention);
+  border: 1px solid var(--attention-border);
+  color: var(--fg);
+}
+
+dialog.sheet-dialog.plan-create-dialog {
+  inline-size: min(560px, calc(100dvw - 32px));
+}
+
+.plan-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 20px;
+}
+
+.plan-create-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.plan-create-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.plan-create-field-wide {
+  grid-column: 1 / -1;
+}
+
+.plan-slug-input {
+  font-family: var(--font-mono);
+}
+
+.plan-create-notice {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--attention);
+  border: 1px solid var(--attention-border);
+  color: var(--fg);
+  font-size: 13px;
+}
+

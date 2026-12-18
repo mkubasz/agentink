@@ -58,6 +58,8 @@ var stateOf = map[string]string{
 	api.ActivityToolEnd:           ActivityWorking,
 	api.ActivityToolFailed:        ActivityWorking,
 	api.ActivityPermissionRequest: ActivityAwaitingPermission,
+	api.ActivitySubagentStart:     ActivityWorking,
+	api.ActivitySubagentStop:      ActivityWorking,
 	api.ActivityTurnEnd:           ActivityAwaitingPrompt,
 	api.ActivitySessionEnd:        ActivityEnded,
 }
@@ -144,6 +146,12 @@ func DecideActivityState(cur ActivityState, rec api.MissionActivity) (ActivitySt
 	state, ok := stateOf[rec.Kind]
 	if IsAgyPermissionToolStart(rec) {
 		state, ok = ActivityAwaitingPermission, true
+	}
+
+	// A subagent finishing its turn or session never puts the root mission into
+	// awaiting_prompt or ended.
+	if strings.TrimSpace(rec.SubagentID) != "" && (rec.Kind == api.ActivityTurnEnd || rec.Kind == api.ActivitySessionEnd) {
+		state, ok = ActivityWorking, true
 	}
 
 	if !ok || (!cur.Since.IsZero() && rec.At.Before(cur.Since)) {

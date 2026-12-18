@@ -54,7 +54,7 @@ func TestScoutLaunchGetsActivityHooks(t *testing.T) {
 	launcher := app.ObservedScoutLauncher(cfg, slog.New(slog.DiscardHandler), spy)
 	cwd := t.TempDir()
 
-	for _, profile := range []string{agentsdomain.AgentClaude, agentsdomain.AgentAgy} {
+	for _, profile := range []string{agentsdomain.AgentClaude, agentsdomain.AgentAgy, agentsdomain.AgentPi} {
 		if _, err := launcher.Launch(t.Context(), scoutdomain.ScoutLaunchInput{ExpeditionID: expedition, Cwd: cwd, Profile: profile, Prompt: "map the coast"}); err != nil {
 			t.Fatalf("%s: %v", profile, err)
 		}
@@ -66,12 +66,21 @@ func TestScoutLaunchGetsActivityHooks(t *testing.T) {
 		}
 	}
 
-	if len(spy.got) != 2 || !slices.Contains(spy.got[0].Command, "--settings") {
+	if len(spy.got) != 3 || !slices.Contains(spy.got[0].Command, "--settings") {
 		t.Fatalf("claude argv: %v", spy.got)
+	}
+
+	if !slices.Contains(spy.got[2].Command, "--extension") {
+		t.Fatalf("pi argv missing --extension: %v", spy.got[2].Command)
 	}
 
 	b, err := os.ReadFile(filepath.Join(cwd, ".agents", "hooks.json")) //nolint:gosec // the test's own temp dir
 	if err != nil || !strings.Contains(string(b), " hook agy") {
 		t.Fatalf("agy workspace hooks: %s %v", b, err)
+	}
+
+	piExt, err := os.ReadFile(filepath.Join(cfg.DataDir, "hooks", "pi-agentink-hook.js"))
+	if err != nil || !strings.Contains(string(piExt), "agentink-managed-pi-hook") {
+		t.Fatalf("pi hook extension: %s %v", piExt, err)
 	}
 }

@@ -205,7 +205,7 @@ func (idx *Index) QueryPlans(ctx context.Context, project string) ([]PlanRecord,
 	}
 
 	rows, err := idx.db.QueryContext(ctx,
-		`SELECT project, plan_id, title, path, total_count, done_count
+		`SELECT project, plan_id, title, path, health, plan_hash, total_count, done_count
 		 FROM plans WHERE (? = '' OR project = ?) ORDER BY project ASC, plan_id ASC`,
 		project, project,
 	)
@@ -219,7 +219,7 @@ func (idx *Index) QueryPlans(ctx context.Context, project string) ([]PlanRecord,
 
 	for rows.Next() {
 		var p PlanRecord
-		if err := rows.Scan(&p.Project, &p.PlanID, &p.Title, &p.Path, &p.TotalCount, &p.DoneCount); err != nil {
+		if err := rows.Scan(&p.Project, &p.PlanID, &p.Title, &p.Path, &p.Health, &p.PlanHash, &p.TotalCount, &p.DoneCount); err != nil {
 			return nil, fmt.Errorf("duckindex: scan plan: %w", err)
 		}
 

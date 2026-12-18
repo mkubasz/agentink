@@ -2,12 +2,16 @@ package domain
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 )
+
+//go:embed pi_hook_extension.js
+var piHookExtensionTemplate string
 
 // Environment the hub gives an observed agent; `ink hook` reads it (ADR 0016).
 const (
@@ -21,7 +25,7 @@ const (
 // claudeHookEvents are the Claude Code hook events the timeline listens to.
 var claudeHookEvents = []string{
 	"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
-	"Notification", "PermissionRequest", "Stop", "SessionEnd",
+	"Notification", "PermissionRequest", "SubagentStart", "SubagentStop", "Stop", "SessionEnd",
 }
 
 // claudeToolEvents take a matcher.
@@ -142,6 +146,27 @@ func AgyHookFileWithFallback(fallbackBin string) []byte {
 	return append(b, '\n')
 }
 
+// PiHookExtension renders the self-contained Pi Coding Agent extension module
+// passed via `--extension <file>` (or installed globally at
+// `~/.pi/agent/extensions/agentink-hook.js`). It forwards Pi lifecycle events
+// asynchronously to `ink hook pi` over stdin, never blocking Pi or crashing it.
+func PiHookExtension() []byte {
+	return PiHookExtensionWithFallback("")
+}
+
+// PiHookExtensionWithFallback renders the Pi Coding Agent extension module
+// using fallbackBin when AGENTINK_BIN is not set (defaults to "ink" on PATH).
+func PiHookExtensionWithFallback(fallbackBin string) []byte {
+	fb := strings.TrimSpace(fallbackBin)
+	if fb == "" {
+		fb = "ink"
+	}
+
+	fbJSON, _ := json.Marshal(fb) //nolint:errchkjson // string always marshals cleanly
+
+	return []byte(strings.Replace(piHookExtensionTemplate, `"__AGENTINK_FALLBACK_INK_BIN__"`, string(fbJSON), 1))
+}
+
 // HookInjection is what the hub adds to an observed agent's launch.
 type HookInjection struct {
 	// InkBin is the `ink` binary the hooks run; empty turns injection off.
@@ -151,6 +176,9 @@ type HookInjection struct {
 	// ClaudeSettings is the hooks settings file for claude; empty leaves
 	// claude without hooks.
 	ClaudeSettings string
+	// PiExtension is the hooks extension file for pi; empty leaves pi
+	// without hooks.
+	PiExtension string
 	// PrepareAgy writes agy's workspace hooks file into a launch's cwd; nil
 	// leaves agy without hooks. It reports its own failure: a mission whose
 	// file could not be written still launches, without a timeline.
@@ -168,6 +196,8 @@ func AgentOf(argv []string) string {
 		return AgentClaude
 	case AgentAgy:
 		return AgentAgy
+	case AgentPi:
+		return AgentPi
 	default:
 		return ""
 	}
@@ -177,11 +207,28 @@ func AgentOf(argv []string) string {
 // that ends the flags (or at the end when there is none). It is the one
 // function that shapes the observed command, for the preview and the launch.
 func InjectHookFlags(argv []string, h HookInjection) []string {
-	if h.InkBin == "" || AgentOf(argv) != AgentClaude || h.ClaudeSettings == "" {
+	if h.InkBin == "" {
 		return argv
 	}
 
-	flags := []string{"--settings", h.ClaudeSettings}
+	var flags []string
+
+	switch AgentOf(argv) {
+	case AgentClaude:
+		if h.ClaudeSettings == "" {
+			return argv
+		}
+
+		flags = []string{"--settings", h.ClaudeSettings}
+	case AgentPi:
+		if h.PiExtension == "" {
+			return argv
+		}
+
+		flags = []string{"--extension", h.PiExtension}
+	default:
+		return argv
+	}
 
 	at := slices.Index(argv, "--")
 	if at < 0 {

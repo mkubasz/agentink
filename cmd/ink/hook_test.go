@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -499,7 +500,7 @@ func TestHookInstallCLI(t *testing.T) {
 	proj := t.TempDir()
 	socket := filepath.Join(t.TempDir(), "none.sock")
 
-	r := ink(socket, map[string]string{"HOME": home, "AGENTINK_BIN": "/opt/bin/ink"}, proj, "", "--json", "hook", "install", "--claude", "--agy", "--dir", proj)
+	r := ink(socket, map[string]string{"HOME": home, "AGENTINK_BIN": "/opt/bin/ink"}, proj, "", "--json", "hook", "install", "--claude", "--agy", "--pi", "--dir", proj)
 	if r.code != exitOK {
 		t.Fatalf("hook install failed: %+v", r)
 	}
@@ -508,7 +509,178 @@ func TestHookInstallCLI(t *testing.T) {
 		t.Fatalf("missing ~/.claude/settings.json: %v", err)
 	}
 
+	if _, err := os.Stat(filepath.Join(home, ".pi", "agent", "extensions", "agentink-hook.js")); err != nil {
+		t.Fatalf("missing ~/.pi/agent/extensions/agentink-hook.js: %v", err)
+	}
+
 	if _, err := os.Stat(filepath.Join(proj, ".agents", "hooks.json")); err != nil {
 		t.Fatalf("missing .agents/hooks.json: %v", err)
+	}
+}
+
+func TestHookPiEventsBuildTimelineAndAutoRegister(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	projDir := t.TempDir()
+
+	if r := ink(socket, nil, projDir, "", "project", "add", projDir, "--slug", "pihub", "--json"); r.code != exitOK {
+		t.Fatalf("project add: %+v", r)
+	}
+
+	env := map[string]string{envSocketKey: socket}
+
+	events := []struct {
+		payload string
+	}{
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"model":"google-ai-ultra/gemini-4-neon","event":"session_start","reason":"startup"}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"model":"google-ai-ultra/gemini-4-neon","event":"user_prompt","prompt":"check git status"}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"tool_start","tool_call_id":"tc_1","tool_name":"bash","tool_input":{"command":"git status"}}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"tool_end","tool_call_id":"tc_1","tool_name":"bash","tool_input":{"command":"git status"},"tool_output":"clean","is_error":false}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"tool_start","tool_call_id":"tc_2","tool_name":"bash","tool_input":{"command":"false"}}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"tool_end","tool_call_id":"tc_2","tool_name":"bash","tool_input":{"command":"false"},"tool_output":"exit 1","is_error":true}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"ui_prompt_start","prompt_kind":"confirm","title":"Allow action?"}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"agent_settled","last_assistant_message":"Repo is clean."}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"session_shutdown","reason":"quit"}`, projDir)},
+	}
+
+	for i, ev := range events {
+		r := ink(socket, env, projDir, ev.payload, "hook", "pi")
+		if r.code != exitOK || r.stdout != hookAnswer {
+			t.Fatalf("event %d: %+v", i, r)
+		}
+	}
+
+	listRes := ink(socket, nil, projDir, "", "--json", "mission", "ls", "--project", "pihub")
+	if listRes.code != exitOK {
+		t.Fatalf("mission ls: %+v", listRes)
+	}
+
+	var missions []api.MissionView
+	if err := json.Unmarshal([]byte(listRes.stdout), &missions); err != nil {
+		t.Fatalf("decode missions: %v", err)
+	}
+
+	if len(missions) != 1 {
+		t.Fatalf("want 1 mission, got %+v", missions)
+	}
+
+	m := missions[0]
+	if m.Profile != "pi" || m.AgentSessionID != "pi-sess-99" || m.Project != "pihub" {
+		t.Fatalf("mission metadata mismatch: %+v", m)
+	}
+
+	assertPiTimeline(t, socket, m.MissionID)
+}
+
+func assertPiTimeline(t *testing.T, socket, missionID string) {
+	t.Helper()
+
+	page := showActivity(t, socket, missionID)
+	wantKinds := []string{
+		api.ActivitySessionStart,
+		api.ActivityPrompt,
+		api.ActivityToolStart,
+		api.ActivityToolEnd,
+		api.ActivityToolStart,
+		api.ActivityToolFailed,
+		api.ActivityPermissionRequest,
+		api.ActivityTurnEnd,
+		api.ActivitySessionEnd,
+	}
+
+	if len(page.Records) != len(wantKinds) {
+		t.Fatalf("records = %d, want %d: %+v", len(page.Records), len(wantKinds), page.Records)
+	}
+
+	for i, want := range wantKinds {
+		if page.Records[i].Kind != want || page.Records[i].Agent != agentPi {
+			t.Fatalf("record[%d] = (%s, %s), want (%s, %s)", i, page.Records[i].Agent, page.Records[i].Kind, agentPi, want)
+		}
+	}
+
+	if page.Records[7].Text == nil || page.Records[7].Text.Text != "Repo is clean." {
+		t.Fatalf("turn_end reply = %+v", page.Records[7].Text)
+	}
+
+	if page.State != "ended" {
+		t.Fatalf("final state = %q, want ended", page.State)
+	}
+}
+
+func TestHookSubagentAndShellTelemetryLiveInMissionList(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	env := map[string]string{envSocketKey: socket}
+
+	// Register an external Claude session.
+	if r := ink(socket, env, "/", `{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"SessionStart","source":"startup","model":"opus"}`, "hook", "claude"); r.code != exitOK {
+		t.Fatalf("SessionStart: %+v", r)
+	}
+
+	// Start 2 subagents and 1 foreground Bash shell.
+	for _, payload := range []string{
+		`{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"SubagentStart","agent_id":"sub-1","agent_type":"Explore"}`,
+		`{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"SubagentStart","agent_id":"sub-2","agent_type":"Plan"}`,
+		`{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"tu_bash_1","tool_input":{"command":"sleep 30"}}`,
+	} {
+		if r := ink(socket, env, "/", payload, "hook", "claude"); r.code != exitOK || r.stdout != hookAnswer {
+			t.Fatalf("hook payload failed: %+v", r)
+		}
+	}
+
+	// Verify mission ls --json reports has_subagents=true, subagent_count=2, has_shells=true, shell_count=1.
+	listRes := ink(socket, nil, "/", "", "--json", "mission", "ls")
+	if listRes.code != exitOK {
+		t.Fatalf("mission ls: %+v", listRes)
+	}
+
+	var missions []api.MissionView
+	if err := json.Unmarshal([]byte(listRes.stdout), &missions); err != nil {
+		t.Fatalf("decode missions: %v", err)
+	}
+
+	if len(missions) != 1 {
+		t.Fatalf("want 1 mission, got %+v", missions)
+	}
+
+	m := missions[0]
+	if !m.HasSubagents || m.SubagentCount != 2 || !m.HasShells || m.ShellCount != 1 {
+		t.Fatalf("want subagents=2 shells=1, got has_subagents=%v count=%d has_shells=%v count=%d (%+v)",
+			m.HasSubagents, m.SubagentCount, m.HasShells, m.ShellCount, m)
+	}
+
+	// Stop one subagent and end the Bash call -> subagents=1, shells=0.
+	for _, payload := range []string{
+		`{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"SubagentStop","agent_id":"sub-1","agent_type":"Explore"}`,
+		`{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"tu_bash_1","tool_input":{"command":"sleep 30"},"tool_response":{"stdout":"ok"}}`,
+	} {
+		if r := ink(socket, env, "/", payload, "hook", "claude"); r.code != exitOK {
+			t.Fatalf("hook stop payload failed: %+v", r)
+		}
+	}
+
+	listRes2 := ink(socket, nil, "/", "", "--json", "mission", "ls")
+
+	var missions2 []api.MissionView
+	if err := json.Unmarshal([]byte(listRes2.stdout), &missions2); err != nil {
+		t.Fatal(err)
+	}
+
+	m = missions2[0]
+	if !m.HasSubagents || m.SubagentCount != 1 || m.HasShells || m.ShellCount != 0 {
+		t.Fatalf("after partial stop want subagents=1 shells=0, got %+v", m)
+	}
+
+	// Also verify Agy subagent conversation normalization preserves root session ID and emits subagent_start/stop.
+	recStart, metaStart, ok := normalizeHook(agentAgy, []byte(`{"conversationId":"sub-conv-42","rootConversationId":"root-conv-1","hookEventName":"SessionStart","cwd":"/tmp"}`))
+	if !ok || recStart.Kind != api.ActivitySubagentStart || recStart.SubagentID != "sub-conv-42" || metaStart.SessionID != "root-conv-1" {
+		t.Fatalf("agy subagent start = (%+v, %+v, %v)", recStart, metaStart, ok)
+	}
+
+	recStop, metaStop, ok := normalizeHook(agentAgy, []byte(`{"conversationId":"sub-conv-42","rootConversationId":"root-conv-1","hookEventName":"Stop","fullyIdle":true,"cwd":"/tmp"}`))
+	if !ok || recStop.Kind != api.ActivitySubagentStop || recStop.SubagentID != "sub-conv-42" || metaStop.SessionID != "root-conv-1" {
+		t.Fatalf("agy subagent stop = (%+v, %+v, %v)", recStop, metaStop, ok)
 	}
 }

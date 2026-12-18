@@ -1,0 +1,1015 @@
+/* ---------- VIEW 1: WORLD MAP ---------- */
+.world-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.world-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.world-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stat-badge {
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.stat-badge strong {
+  font-family: var(--font-heading);
+  font-size: 17px;
+}
+
+.stat-badge.is-alert {
+  background: var(--attention);
+  border-color: var(--attention-border);
+  color: var(--destructive);
+}
+
+.world-map-frame {
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-soft);
+}
+
+.world-canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--parchment-edge);
+  background: var(--bg);
+}
+
+.world-map-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: filter 240ms ease;
+}
+
+:root[data-theme="dark"] .world-map-img,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .world-map-img {
+  filter: brightness(0.62) contrast(1.08) saturate(0.84);
+}
+
+.world-nodes {
+  position: absolute;
+  inset: 0;
+}
+
+.world-settlement {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  appearance: none;
+  border: 1.5px solid var(--parchment-edge);
+  background: var(--surface-glass);
+  color: var(--fg);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+  width: min(204px, 19vw);
+  min-width: 160px;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-body);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: 0 8px 22px rgba(34, 24, 10, 0.28);
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+:root[data-theme="dark"] .world-settlement,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .world-settlement {
+  border-color: var(--gold);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 0 16px rgba(234, 185, 84, 0.16);
+}
+
+.world-settlement:hover {
+  transform: translate(-50%, -54%) scale(1.03);
+  border-color: var(--primary);
+  z-index: 10;
+}
+
+.world-settlement.is-alert {
+  border-color: var(--destructive);
+}
+
+.world-settlement-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.world-mini-sprite {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 3px rgba(34, 24, 10, 0.24));
+}
+
+.world-settlement-name {
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.world-settlement-sub {
+  font-size: 11.5px;
+  color: var(--muted-fg);
+}
+
+.world-settlement-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.world-add-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  appearance: none;
+  border: 2px dashed var(--primary);
+  background: var(--surface-glass);
+  color: var(--fg);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  min-width: 158px;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-body);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 8px 22px rgba(34, 24, 10, 0.24);
+  transition: transform 150ms ease, border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.world-add-pin:hover,
+.world-add-pin:focus-visible {
+  transform: translate(-50%, -54%) scale(1.04);
+  border-style: solid;
+  border-color: var(--primary);
+  box-shadow: 0 12px 26px rgba(34, 24, 10, 0.34);
+  z-index: 12;
+}
+
+.world-add-pin.is-corner {
+  left: auto;
+  top: auto;
+  right: 16px;
+  bottom: 16px;
+  transform: none;
+}
+
+.world-add-pin.is-corner:hover,
+.world-add-pin.is-corner:focus-visible {
+  transform: translateY(-2px) scale(1.03);
+}
+
+:root[data-theme="dark"] .world-add-pin,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .world-add-pin {
+  border-color: var(--gold);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.56), 0 0 16px rgba(234, 185, 84, 0.2);
+}
+
+.world-add-plus {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-fg, #fff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.world-add-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.world-add-title {
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.world-add-sub {
+  font-size: 11px;
+  color: var(--muted-fg);
+}
+
+/* Q6: All Settlements directory strip below the World Map */
+.world-directory {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.world-directory-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px dotted var(--input);
+}
+
+.world-directory-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.world-dir-card {
+  position: relative;
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-body);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.world-dir-card:hover {
+  border-color: var(--primary);
+  background: var(--card);
+}
+
+.world-dir-card.is-alert {
+  border-color: var(--destructive);
+}
+
+.world-dir-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.world-dir-name {
+  font-family: var(--font-heading);
+  font-size: 15.5px;
+  font-weight: 700;
+}
+
+/* ---------- VIEW 2: PROJECT VILLAGE + SETTLERS HUD + BUILD MODE ---------- */
+.settlers-hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.hud-left,
+.hud-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.hud-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.hud-progress-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.build-palette-bar {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--card);
+  border: 1.5px solid var(--gold-deep);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.build-tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.build-mode-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  background: var(--gold);
+  color: #221908;
+}
+
+.build-instruction {
+  margin: 0;
+}
+
+.blueprint-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.blueprint-card {
+  appearance: none;
+  border: 1.5px solid var(--border);
+  background: var(--card-rim);
+  color: var(--fg);
+  border-radius: var(--radius-sm);
+  padding: 6px 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-body);
+  text-align: left;
+}
+
+.blueprint-card:hover {
+  border-color: var(--primary);
+}
+
+.blueprint-card.is-picked {
+  border-color: var(--primary);
+  background: var(--secondary);
+  color: var(--secondary-fg);
+}
+
+.blueprint-thumb {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.blueprint-name {
+  font-family: var(--font-heading);
+  font-size: 13px;
+  font-weight: 700;
+  display: block;
+  line-height: 1.1;
+}
+
+.blueprint-role {
+  font-size: 11px;
+  opacity: 0.84;
+  display: block;
+}
+
+.village-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: start;
+}
+
+.village-stage-card {
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-soft);
+}
+
+#view-village {
+  --village-board-max-h: clamp(320px, calc(100dvh - 220px), 78dvh);
+}
+
+#view-village:has(#build-palette-bar:not([hidden])) {
+  --village-board-max-h: clamp(300px, calc(100dvh - 340px), 68dvh);
+}
+
+.village-stage {
+  position: relative;
+  width: min(100%, calc(var(--village-board-max-h, 76dvh) * 16 / 9));
+  max-height: var(--village-board-max-h, 76dvh);
+  margin-inline: auto;
+  border-radius: var(--radius-md);
+  background: radial-gradient(circle at 50% 44%, var(--card-rim) 0%, var(--bg) 75%);
+  border: 1px solid var(--parchment-edge);
+  overflow: hidden;
+}
+
+.stage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 9px 6px 2px;
+  font-size: 12px;
+  color: var(--muted-fg);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  display: inline-block;
+}
+
+.sw-work {
+  background: var(--primary);
+}
+
+.sw-block {
+  background: var(--destructive);
+}
+
+.sw-todo {
+  background: var(--gold);
+}
+
+.sw-done {
+  background: var(--secondary);
+  border: 1px solid var(--primary);
+}
+
+/* Textured Pixel-Art Floating Island + Isometric Placement Grid */
+.iso-board-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  container-type: inline-size;
+}
+
+.iso-island-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: filter 240ms ease;
+}
+
+:root[data-theme="dark"] .iso-island-img,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .iso-island-img {
+  filter: brightness(0.62) contrast(1.06) saturate(0.86);
+}
+
+.iso-board {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.iso-grid-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.iso-tile {
+  fill: transparent;
+  stroke: transparent;
+  cursor: default;
+  transition: fill 120ms ease, stroke 120ms ease;
+}
+
+.iso-tile.is-clickable {
+  cursor: pointer;
+  fill: rgba(255, 248, 214, 0.22);
+  stroke: rgba(255, 240, 165, 0.92);
+  stroke-width: 2.2;
+  stroke-dasharray: 6 4;
+}
+
+.iso-tile.is-clickable:hover {
+  fill: rgba(219, 166, 63, 0.36);
+  stroke: #fff6d6;
+  stroke-width: 2.4;
+  stroke-dasharray: none;
+}
+
+.iso-tile-road-decal {
+  fill: rgba(216, 186, 122, 0.62);
+  stroke: rgba(138, 98, 48, 0.55);
+  stroke-width: 1.2;
+}
+
+.iso-building {
+  position: absolute;
+  transform: translate(-50%, -78%);
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 150ms ease, filter 150ms ease;
+}
+
+.iso-building:hover {
+  transform: translate(-50%, -82%) scale(1.04);
+  z-index: 90 !important;
+}
+
+.iso-building.is-selected .building-sprite {
+  filter: drop-shadow(0 0 8px var(--gold)) drop-shadow(0 6px 10px rgba(30, 20, 10, 0.35));
+}
+
+.iso-building.is-moving {
+  opacity: 0.72;
+  filter: drop-shadow(0 0 12px var(--gold));
+}
+
+.building-sprite {
+  width: clamp(44px, 8.2cqi, 114px);
+  height: clamp(44px, 8.2cqi, 114px);
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 8px rgba(34, 24, 10, 0.28));
+}
+
+:root[data-theme="dark"] .building-sprite,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .building-sprite {
+  filter: brightness(0.86) contrast(1.05) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.65));
+}
+
+/* Settlers Label Plate (anchored cleanly below building sprite) */
+.settlers-overhead {
+  position: relative;
+  margin-top: -10px;
+  z-index: 4;
+  min-width: 92px;
+  padding: 3px 8px;
+  border-radius: var(--radius-md);
+  background: var(--surface-glass);
+  border: 1px solid var(--parchment-edge);
+  box-shadow: 0 2px 6px rgba(28, 20, 8, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+}
+
+:root[data-theme="dark"] .settlers-overhead,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .settlers-overhead {
+  border-color: var(--gold);
+}
+
+.iso-building.is-selected .settlers-overhead {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+
+.iso-building.is-selected .overhead-name {
+  color: var(--primary-fg);
+}
+
+.iso-building.is-alert .settlers-overhead {
+  border-color: var(--destructive);
+}
+
+.overhead-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.overhead-name {
+  font-family: var(--font-heading);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.overhead-stat {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: var(--secondary);
+  color: var(--secondary-fg);
+}
+
+.overhead-stat.is-alert {
+  background: var(--destructive);
+  color: var(--destructive-fg);
+}
+
+.overhead-stat.is-todo {
+  background: var(--gold);
+  color: #241a08;
+}
+
+.overhead-stat.is-empty {
+  background: var(--muted);
+  color: var(--muted-fg);
+}
+
+@container (max-width: 1120px) {
+  .settlers-overhead {
+    margin-top: -6px;
+    min-width: 72px;
+    padding: 2px 6px;
+  }
+
+  .overhead-name {
+    font-size: 10px;
+  }
+
+  .overhead-stat {
+    font-size: 9.5px;
+    padding: 0 4px;
+  }
+}
+
+.work-smoke {
+  position: absolute;
+  top: 18px;
+  left: 56%;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: rgba(250, 245, 232, 0.78);
+  pointer-events: none;
+  animation: smokeRise 2.4s infinite ease-out;
+}
+
+.work-smoke.s2 {
+  animation-delay: 1.1s;
+  width: 8px;
+  height: 8px;
+  left: 60%;
+}
+
+@keyframes smokeRise {
+  0% {
+    transform: translate(0, 0) scale(0.7);
+    opacity: 0.8;
+  }
+  100% {
+    transform: translate(12px, -30px) scale(1.8);
+    opacity: 0;
+  }
+}
+
+.beacon-pip {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--destructive);
+  border: 2px solid var(--card-rim);
+}
+
+.scaffolding-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold-deep);
+  background: rgba(219, 166, 63, 0.22);
+  border-radius: var(--radius-sm);
+  padding: 0 4px;
+}
+
+.inspector-role-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted-fg);
+}
+
+/* ---------- Right-Hand Building Inspector ---------- */
+.building-inspector {
+  border-radius: var(--radius-lg);
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-soft);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dotted var(--input);
+}
+
+.inspector-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.inspector-title {
+  margin: 2px 0 0;
+  font-family: var(--font-heading);
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.inspector-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-fg);
+}
+
+.inspector-sprite-preview {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.inspector-edit-box {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.inspector-edit-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.inspector-edit-row .text-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+}
+
+.inspector-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inspector-item {
+  width: 100%;
+  text-align: left;
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  padding: 9px 11px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-family: var(--font-body);
+}
+
+.inspector-item:hover {
+  border-color: var(--primary);
+}
+
+.inspector-item.is-critical {
+  background: var(--attention);
+  border-color: var(--attention-border);
+}
+
+.inspector-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.inspector-item-title {
+  font-family: var(--font-heading);
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.22;
+}
+
+.inspector-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dotted var(--border);
+}
+
+.inspector-actions .btn {
+  flex: 1;
+}
+
+/* ---------- World Map: Stronghold Chronicle & Larger RPG Map ---------- */
+.stronghold-chronicle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.chronicle-scribe {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.chronicle-text {
+  font-family: var(--font-heading);
+  font-size: 15px;
+  color: var(--fg);
+}
+
+.chronicle-counters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chronicle-counter {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+
+.chronicle-counter:hover {
+  border-color: var(--primary);
+  background: var(--card);
+}
+
+.chronicle-counter.is-sage {
+  background: var(--sage);
+  color: var(--sage-fg);
+  border-color: var(--sage-strong);
+}
+
+.chronicle-counter.is-alert {
+  background: var(--attention);
+  border-color: var(--attention-border);
+}
+
+.chronicle-val {
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+
+.world-map-frame {
+  max-width: none;
+  width: 100%;
+}
+
+.world-canvas {
+  --world-canvas-max-h: clamp(320px, calc(100dvh - 240px), 76dvh);
+  aspect-ratio: 16 / 9;
+  width: min(100%, calc(var(--world-canvas-max-h) * 16 / 9));
+  margin-inline: auto;
+  max-height: var(--world-canvas-max-h);
+}
+
+/* ---------- Village: Game-Style Selection (Chevron + Isometric Ground Ring) ---------- */
+.iso-building.is-selected:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+  border-color: transparent;
+}
+
+.iso-building.is-selected .building-sprite,
+:root[data-theme="dark"] .iso-building.is-selected .building-sprite,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .iso-building.is-selected .building-sprite {
+  filter: drop-shadow(0 6px 10px rgba(44, 34, 18, 0.34)) drop-shadow(0 0 8px color-mix(in srgb, var(--gold) 55%, transparent));
+  transform: translateY(-2px) scale(1.03);
+}
+
+.game-select-chevron {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 2px 4px rgba(44, 34, 18, 0.55);
+  pointer-events: none;
+  z-index: 6;
+  animation: game-chevron-bob 1.2s ease-in-out infinite;
+}
+
+.game-select-ring {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 78%;
+  height: 22px;
+  border-radius: 50%;
+  border: 2.5px solid var(--gold);
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--gold) 24%, transparent), transparent 72%);
+  box-shadow: 0 2px 6px rgba(30, 20, 10, 0.18);
+  pointer-events: none;
+  z-index: 0;
+}
+
+@keyframes game-chevron-bob {
+  0%, 100% { transform: translate(-50%, 0); }
+  50% { transform: translate(-50%, -4px); }
+}
+

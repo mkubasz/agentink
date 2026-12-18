@@ -31,26 +31,28 @@ type Publisher interface {
 
 // Options configures the mission watcher worker.
 type Options struct {
-	Bus           Publisher
-	Missions      *domain.Missions
-	Runtime       domain.Runtime
-	PollInterval  time.Duration
-	MissThreshold int
-	Concurrency   int
-	Logger        *slog.Logger
-	Now           func() time.Time
+	Bus                Publisher
+	Missions           *domain.Missions
+	Runtime            domain.Runtime
+	PollInterval       time.Duration
+	MissThreshold      int
+	Concurrency        int
+	Logger             *slog.Logger
+	OnTelemetryChanged func(missionID, project string, at time.Time)
+	Now                func() time.Time
 }
 
 // Worker polls active missions and reconciles startups.
 type Worker struct {
-	bus           Publisher
-	missions      *domain.Missions
-	runtime       domain.Runtime
-	pollInterval  time.Duration
-	missThreshold int
-	concurrency   int
-	logger        *slog.Logger
-	now           func() time.Time
+	bus                Publisher
+	missions           *domain.Missions
+	runtime            domain.Runtime
+	pollInterval       time.Duration
+	missThreshold      int
+	concurrency        int
+	logger             *slog.Logger
+	onTelemetryChanged func(missionID, project string, at time.Time)
+	now                func() time.Time
 
 	mu     sync.Mutex
 	closed bool
@@ -92,17 +94,18 @@ func New(opts Options) *Worker {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	w := &Worker{
-		bus:           opts.Bus,
-		missions:      opts.Missions,
-		runtime:       opts.Runtime,
-		pollInterval:  interval,
-		missThreshold: threshold,
-		concurrency:   concurrency,
-		logger:        logger,
-		now:           now,
-		misses:        map[string]int{},
-		notify:        make(chan struct{}, 1),
-		cancel:        cancel,
+		bus:                opts.Bus,
+		missions:           opts.Missions,
+		runtime:            opts.Runtime,
+		pollInterval:       interval,
+		missThreshold:      threshold,
+		concurrency:        concurrency,
+		logger:             logger,
+		onTelemetryChanged: opts.OnTelemetryChanged,
+		now:                now,
+		misses:             map[string]int{},
+		notify:             make(chan struct{}, 1),
+		cancel:             cancel,
 	}
 
 	w.wg.Add(1)
@@ -370,6 +373,12 @@ func (w *Worker) resetMisses(missionID string) {
 func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res domain.InspectResult) bool {
 	switch res.State {
 	case domain.InspectRunning:
+		if w.missions != nil && w.missions.UpdateRuntimeTelemetry(m.MissionID, res) {
+			if w.onTelemetryChanged != nil {
+				w.onTelemetryChanged(m.MissionID, m.Project, w.now().UTC())
+			}
+		}
+
 		return true
 	case domain.InspectExited:
 		code := 0

@@ -42,6 +42,8 @@ var indexTables = []tableSpec{
 	plan_id TEXT NOT NULL,
 	title TEXT NOT NULL,
 	path TEXT NOT NULL,
+	health TEXT NOT NULL DEFAULT '',
+	plan_hash TEXT NOT NULL DEFAULT '',
 	total_count INTEGER NOT NULL,
 	done_count INTEGER NOT NULL,
 	PRIMARY KEY (project, plan_id)

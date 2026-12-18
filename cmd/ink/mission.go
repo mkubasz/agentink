@@ -77,9 +77,24 @@ func (c *cli) missionList(args []string) error {
 		}
 
 		var b strings.Builder
+
 		for _, m := range rows {
-			fmt.Fprintf(&b, "%s  %-10s %-12s %-6s %-8s %s\n",
-				m.MissionID, m.Status, m.Project, m.Profile, emptyDash(m.SpecID), m.RuntimeKind)
+			var extras []string
+			if m.HasSubagents {
+				extras = append(extras, fmt.Sprintf("subagents=%d", m.SubagentCount))
+			}
+
+			if m.HasShells {
+				extras = append(extras, fmt.Sprintf("shells=%d", m.ShellCount))
+			}
+
+			suffix := ""
+			if len(extras) > 0 {
+				suffix = "  [" + strings.Join(extras, " ") + "]"
+			}
+
+			fmt.Fprintf(&b, "%s  %-10s %-12s %-6s %-8s %s%s\n",
+				m.MissionID, m.Status, m.Project, m.Profile, emptyDash(m.SpecID), m.RuntimeKind, suffix)
 		}
 
 		return b.String()

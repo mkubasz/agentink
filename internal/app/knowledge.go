@@ -115,6 +115,10 @@ func (a *App) initKnowledge() error {
 }
 
 func (a *App) knowledgeAutoMode() string {
+	if a.cfg.StewardOffline {
+		return "heuristic"
+	}
+
 	if !a.cfg.EnableAgentLaunch && (a.cfg.HTTPListen == "" || a.cfg.HTTPListen == config.HTTPOff) {
 		return "heuristic"
 	}
@@ -414,7 +418,6 @@ func (s stewardCompleterAdapter) resolveCheapestProvider(providerID string) (ste
 		"openrouter",
 		"cloudflare",
 		"openai",
-		"gemini-cli",
 		"pi-cli",
 		"agy-cli",
 		"claude-cli",
@@ -439,7 +442,7 @@ func (s stewardCompleterAdapter) resolveCheapestProvider(providerID string) (ste
 		}
 	}
 
-	// Fall back to the active provider (including local Ollama if active).
+	// Fall back to the active provider (including local LM Studio if active).
 	cfg, _, err := s.vault.ResolveProvider("")
 
 	return cfg, err
@@ -457,8 +460,6 @@ func cheapestModelForProvider(cfg stewarddomain.ProviderConfig) string {
 		}
 
 		return "gemini-3.5-flash-lite"
-	case "gemini-cli":
-		return "gemini-2.5-flash-lite"
 	case "codex-cli":
 		if strings.TrimSpace(cfg.Model) != "" {
 			return cfg.Model

@@ -16,6 +16,7 @@ var ErrBadActivity = errors.New("agents: bad activity record")
 const (
 	AgentClaude = "claude"
 	AgentAgy    = "agy"
+	AgentPi     = "pi"
 	// AgentHub writes the hub_stopped/hub_started markers; no hook sends it.
 	AgentHub = "inkd"
 )
@@ -30,6 +31,8 @@ var agentKinds = map[string]bool{
 	api.ActivityToolFailed:        true,
 	api.ActivityNotification:      true,
 	api.ActivityPermissionRequest: true,
+	api.ActivitySubagentStart:     true,
+	api.ActivitySubagentStop:      true,
 	api.ActivityTurnEnd:           true,
 	api.ActivitySessionEnd:        true,
 }
@@ -39,7 +42,7 @@ const maxActivityLabel = 200
 // ValidateAgentActivity checks a record an agent hook sent: a known agent and
 // kind, a time, and short labels without control characters.
 func ValidateAgentActivity(rec api.MissionActivity) error {
-	if rec.Agent != AgentClaude && rec.Agent != AgentAgy {
+	if rec.Agent != AgentClaude && rec.Agent != AgentAgy && rec.Agent != AgentPi {
 		return fmt.Errorf("%w: agent %q", ErrBadActivity, rec.Agent)
 	}
 
@@ -55,7 +58,13 @@ func ValidateAgentActivity(rec api.MissionActivity) error {
 		return fmt.Errorf("%w: seq is assigned by the hub", ErrBadActivity)
 	}
 
-	for name, v := range map[string]string{"project": rec.Project, "tool": rec.Tool, "tool_call_id": rec.ToolCallID} {
+	for name, v := range map[string]string{
+		"project":       rec.Project,
+		"tool":          rec.Tool,
+		"tool_call_id":  rec.ToolCallID,
+		"subagent_id":   rec.SubagentID,
+		"subagent_type": rec.SubagentType,
+	} {
 		if len(v) > maxActivityLabel || strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 			return fmt.Errorf("%w: %s", ErrBadActivity, name)
 		}

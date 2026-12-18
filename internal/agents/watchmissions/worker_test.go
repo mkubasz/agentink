@@ -14,6 +14,7 @@ import (
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
+	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
@@ -309,4 +310,69 @@ func TestWatchMissions_BoundedWorkerPoolHandlesManyMissionsConcurrently(t *testi
 	if peak := rt.peak.Load(); peak < 2 || peak > poolSize {
 		t.Fatalf("peak inspect concurrency = %d, want in [2, %d]", peak, poolSize)
 	}
+}
+
+func TestWatchMissions_UpdatesLiveShellAndSubagentTelemetry(t *testing.T) {
+	t.Parallel()
+
+	rt := &stubRuntime{
+		results: []inspectStep{
+			{res: domain.InspectResult{
+				State:      domain.InspectRunning,
+				Foreground: "zsh",
+				Shells: []api.MissionShellView{
+					{ID: "pid:9001", Name: "zsh", Command: "/bin/zsh -c go test", PID: 9001, Source: "process"},
+				},
+				Subagents: []api.MissionSubagentView{
+					{ID: "pid:9002", AgentType: "claude", Source: "process"},
+				},
+			}},
+		},
+	}
+
+	b, m := setupWatch(t)
+
+	var notified atomic.Int32
+
+	w := watchmissions.New(watchmissions.Options{
+		Bus:          b,
+		Missions:     m,
+		Runtime:      rt,
+		PollInterval: 10 * time.Millisecond,
+		OnTelemetryChanged: func(missionID, _ string, _ time.Time) {
+			if missionID == "M-TEL" {
+				notified.Add(1)
+			}
+		},
+	})
+	defer w.Close()
+
+	b.React("agents.watchmissions", w.Handle, domain.EventMissionRunning)
+
+	publishMissionEvent(t, b, "M-TEL", domain.EventMissionQueued, domain.MissionQueuedData{
+		MissionID: "M-TEL", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex,
+	})
+	publishMissionEvent(t, b, "M-TEL", domain.EventMissionRunning, domain.MissionRunningData{
+		MissionID: "M-TEL", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b1"},
+	})
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if view, ok := m.Get("M-TEL"); ok && view.HasShells && view.HasSubagents {
+			if view.ShellCount != 1 || view.SubagentCount != 1 || view.Shells[0].PID != 9001 {
+				t.Fatalf("unexpected telemetry view: %+v", view)
+			}
+
+			if notified.Load() < 1 {
+				t.Fatalf("expected OnTelemetryChanged notification, got 0")
+			}
+
+			return
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	got, _ := m.Get("M-TEL")
+	t.Fatalf("M-TEL never populated shell/subagent telemetry: %+v", got)
 }

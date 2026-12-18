@@ -31,7 +31,7 @@ const (
 
 // OpenAICompatProvider talks to any OpenAI-compatible /chat/completions
 // endpoint (OpenRouter, Cloudflare Workers AI, Google Gemini OpenAI-compat,
-// OpenAI, local Ollama/LM Studio, or custom workers).
+// OpenAI, local LM Studio, or custom workers).
 type OpenAICompatProvider struct {
 	cfg    ProviderConfig
 	client *http.Client

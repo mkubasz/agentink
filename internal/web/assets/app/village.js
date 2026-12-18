@@ -1,7 +1,7 @@
 /* Project Village view: 8x8 isometric pixel-art island, Settlers HUD,
    Build Mode palette/tools, building catalog, and Building Inspector. */
 
-import { panelText } from '/assets/steward/i18n.js';
+import { panelText } from '../steward/i18n.js';
 
 export const GRID_SIZE = 8;
 export const MAX_BUILDINGS_PER_VILLAGE = 24;
@@ -131,6 +131,22 @@ export function clampGridCoord(n) {
   const num = Number.parseInt(n, 10);
   if (Number.isNaN(num)) return 0;
   return Math.max(0, Math.min(GRID_SIZE - 1, num));
+}
+
+export function findBuildingInLayout(layout, idOrKind) {
+  const buildings = Array.isArray(layout?.buildings) ? layout.buildings : [];
+  const needle = String(idOrKind ?? '').trim();
+  if (!needle || !buildings.length) return null;
+  const lower = needle.toLowerCase();
+
+  return (
+    buildings.find((b) => b.id === needle) ||
+    buildings.find((b) => String(b.id || '').toLowerCase() === lower) ||
+    buildings.find((b) => String(b.type || '').toLowerCase() === lower) ||
+    buildings.find((b) => String(b.kind || getBlueprint(b.type).kind || '').toLowerCase() === lower) ||
+    buildings.find((b) => String(b.label || '').toLowerCase() === lower) ||
+    null
+  );
 }
 
 export function createVillageController(ctx) {
@@ -323,7 +339,7 @@ export function createVillageController(ctx) {
       {
         type: 'button',
         class: `iso-building${isSelected ? ' is-selected' : ''}${isMoving ? ' is-moving' : ''}${isAlert ? ' is-alert' : ''}`,
-        dataset: { buildingId: bld.id, buildingType: bld.type },
+        dataset: { buildingId: bld.id, buildingType: bld.type, buildingKind: bld.kind || bp.kind || bld.type },
         style: { left: `${leftPct}%`, top: `${topPct}%`, zIndex: String(zIndex) },
         'aria-label': `${bld.label} (${bp.role}) — ${m.badgeText}`,
         onClick: (e) => {
@@ -452,6 +468,7 @@ export function createVillageController(ctx) {
     });
 
     const mobileChips = layout.buildings.map((b) => {
+      const bp = getBlueprint(b.type);
       const bm = getBuildingMetrics(proj, b);
       const active = state.selectedBuildingId === b.id;
       return el(
@@ -459,7 +476,7 @@ export function createVillageController(ctx) {
         {
           type: 'button',
           class: `btn btn-xs ${active ? 'btn-primary ' : 'btn-quiet '}village-mobile-chip${active ? ' is-selected' : ''}${bm.blocked ? ' is-alert' : ''}`,
-          dataset: { buildingId: b.id, buildingType: b.type },
+          dataset: { buildingId: b.id, buildingType: b.type, buildingKind: b.kind || bp.kind || b.type },
           'aria-pressed': active ? 'true' : 'false',
           onClick: () => onBuildingClick(proj, layout, b),
         },
@@ -785,7 +802,31 @@ export function createVillageController(ctx) {
     renderBuildingInspector(proj, layout);
   }
 
+  function focusBuilding(idOrKind) {
+    const proj = getActiveVillageProject();
+    if (!proj) return null;
+    const layout = getVillageLayout(proj.slug);
+    const bld = findBuildingInLayout(layout, idOrKind);
+    if (!bld) return null;
+
+    state.selectedBuildingId = bld.id;
+    renderVillageView();
+
+    const esc =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(bld.id)
+        : String(bld.id).replace(/["\\]/g, '\\$&');
+    const desktopEl = document.querySelector(`.iso-building[data-building-id="${esc}"]`);
+    const mobileEl = document.querySelector(`.village-mobile-chip[data-building-id="${esc}"]`);
+    const hasBox = (node) => Boolean(node && typeof node.getClientRects === 'function' && node.getClientRects().length > 0);
+    if (hasBox(desktopEl)) return desktopEl;
+    if (hasBox(mobileEl)) return mobileEl;
+    return desktopEl || mobileEl || null;
+  }
+
   return {
     renderVillageView,
+    focusBuilding,
+    selectBuilding: focusBuilding,
   };
 }

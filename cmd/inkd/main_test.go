@@ -54,23 +54,24 @@ func TestMain_LaunchFlagsPreserveEnvWhenOmittedViaFsVisit(t *testing.T) {
 
 	cfg := config.Config{
 		EnableAgentLaunch: true,
+		StewardOffline:    true,
 		MaxActiveMissions: 7,
 	}
 
 	applyFlags(&cfg, f)
 
-	if !cfg.EnableAgentLaunch || cfg.MaxActiveMissions != 7 {
-		t.Fatalf("omitted flags clobbered env config: EnableAgentLaunch=%v MaxActiveMissions=%d", cfg.EnableAgentLaunch, cfg.MaxActiveMissions)
+	if !cfg.EnableAgentLaunch || !cfg.StewardOffline || cfg.MaxActiveMissions != 7 {
+		t.Fatalf("omitted flags clobbered env config: EnableAgentLaunch=%v StewardOffline=%v MaxActiveMissions=%d", cfg.EnableAgentLaunch, cfg.StewardOffline, cfg.MaxActiveMissions)
 	}
 
-	fOff, err := parseFlags([]string{"--enable-agent-launch=false", "--max-active-missions=2", "--skill-dir", "/s1", "--skill-dir", "/s2"}, &bytes.Buffer{})
+	fOff, err := parseFlags([]string{"--enable-agent-launch=false", "--steward-offline=false", "--max-active-missions=2", "--skill-dir", "/s1", "--skill-dir", "/s2"}, &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("parseFlags explicit: %v", err)
 	}
 
 	applyFlags(&cfg, fOff)
 
-	if cfg.EnableAgentLaunch || cfg.MaxActiveMissions != 2 || len(cfg.SkillDirs) != 2 {
+	if cfg.EnableAgentLaunch || cfg.StewardOffline || cfg.MaxActiveMissions != 2 || len(cfg.SkillDirs) != 2 {
 		t.Fatalf("explicit flags not applied: %+v", cfg)
 	}
 

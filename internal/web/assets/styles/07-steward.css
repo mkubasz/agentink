@@ -1,0 +1,993 @@
+/* --- AgentInk Profile Dialog --- */
+.profile-tabs-bar {
+  display: flex;
+  align-items: center;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.profile-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.steward-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 12px;
+}
+
+.steward-provider-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.steward-provider-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.steward-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.steward-hub-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* --- Estate Steward FAB (superseded by single topbar dock trigger #steward-topbar-btn) --- */
+.steward-fab {
+  display: none;
+}
+
+.steward-fab:hover {
+  filter: brightness(1.06);
+}
+
+.steward-fab:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+/* --- Estate Steward Non-Modal Slide-Over Sheet (<dialog popover="manual">) --- */
+.steward-sheet {
+  position: fixed;
+  inset-block: 14px;
+  inset-inline-end: 14px;
+  inset-inline-start: auto;
+  margin: 0;
+  inline-size: min(460px, calc(100vw - 28px));
+  block-size: calc(100dvh - 28px);
+  max-block-size: calc(100dvh - 28px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow-soft);
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .steward-sheet {
+    transform: translateX(24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steward-sheet {
+    transition-duration: 0.08s;
+  }
+}
+
+.steward-sheet:is([open], :popover-open, .\:popover-open) {
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+}
+
+@starting-style {
+  .steward-sheet:is([open], :popover-open, .\:popover-open) {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .steward-sheet:is([open], :popover-open, .\:popover-open) {
+    transform: translateX(0);
+  }
+
+  @starting-style {
+    .steward-sheet:is([open], :popover-open, .\:popover-open) {
+      transform: translateX(24px);
+    }
+  }
+}
+
+.steward-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  border-start-start-radius: var(--radius-lg);
+  border-start-end-radius: var(--radius-lg);
+}
+
+.steward-sheet-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.steward-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: var(--primary-fg);
+  flex-shrink: 0;
+}
+
+.steward-sheet-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.steward-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.steward-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.steward-quick-bar {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card-rim);
+}
+
+.steward-config-details {
+  width: 100%;
+}
+
+.steward-config-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--fg);
+  user-select: none;
+}
+
+.steward-config-summary::-webkit-details-marker {
+  display: none;
+}
+
+.steward-config-summary:hover {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+
+.steward-config-summary-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.steward-ready-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.steward-ready-dot.is-ok {
+  background: var(--primary);
+}
+
+.steward-ready-dot.is-warn {
+  background: var(--warn);
+}
+
+.steward-shortcut-model {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.steward-shortcut-effort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-fg);
+  flex-shrink: 0;
+}
+
+.steward-brain-icon {
+  color: var(--agent);
+  flex-shrink: 0;
+}
+
+.steward-config-summary-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.steward-shortcut-perm {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-fg);
+}
+
+.steward-shortcut-caret {
+  font-size: 11px;
+  color: var(--muted-fg);
+  transition: transform 0.15s ease;
+}
+
+.steward-config-details[open] .steward-shortcut-caret {
+  transform: rotate(180deg);
+}
+
+.steward-config-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  margin-top: 6px;
+  border-top: 1px dotted var(--border);
+}
+
+.steward-composer-shell {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: visible;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.steward-composer-shell:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+
+.steward-composer-shell .steward-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 10px 12px 8px;
+  resize: none;
+  box-shadow: none;
+  outline: none;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--fg);
+}
+
+.steward-composer-shell .steward-input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.steward-composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 8px;
+  border-top: 1px dotted var(--border);
+}
+
+.steward-composer-toolbar-left,
+.steward-composer-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.steward-add-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.steward-composer-model {
+  max-width: 150px;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.steward-composer-shell .steward-send-btn {
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--primary) 24%, var(--surface));
+  color: var(--fg);
+  border: 1px solid color-mix(in srgb, var(--primary) 42%, var(--border));
+}
+
+.steward-composer-shell .steward-send-btn:hover {
+  background: var(--primary);
+  color: var(--primary-fg);
+  border-color: var(--primary);
+}
+
+.steward-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.steward-quick-meta {
+  justify-content: space-between;
+}
+
+.steward-quick-select,
+.steward-quick-model {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  font-size: 12px;
+}
+
+.steward-quick-effort {
+  flex: 0 1 auto;
+  min-inline-size: 112px;
+  font-size: 12px;
+}
+
+.steward-messages {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.steward-welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-rim);
+}
+
+.steward-welcome-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.steward-welcome-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-fg);
+  line-height: 1.45;
+}
+
+.steward-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.steward-chip {
+  appearance: none;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.steward-chip-sm {
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.steward-chip:hover {
+  background: var(--card);
+  border-color: var(--input);
+}
+
+.steward-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.steward-msg-user {
+  align-self: flex-end;
+  max-inline-size: 90%;
+  background: color-mix(in srgb, var(--secondary) 32%, var(--card-rim));
+  border-color: var(--primary);
+}
+
+.steward-msg-assistant {
+  align-self: stretch;
+  background: var(--card-rim);
+}
+
+.steward-msg-assistant.is-streaming {
+  border-color: var(--agent);
+}
+
+.steward-msg-role {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--muted-fg);
+}
+
+.steward-msg-body {
+  word-break: break-word;
+}
+
+.steward-tool-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.steward-tool-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.steward-tool-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted-fg);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.steward-tool-pre,
+.steward-thinking-pre {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card-rim);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  max-block-size: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.steward-approval-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.steward-btn-danger {
+  color: var(--destructive);
+}
+
+.steward-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+}
+
+.steward-dot {
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 9999px;
+  background: var(--agent);
+  opacity: 0.7;
+}
+
+.steward-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--card-rim);
+  border-end-start-radius: var(--radius-lg);
+  border-end-end-radius: var(--radius-lg);
+}
+
+.steward-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.steward-input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  resize: vertical;
+  min-block-size: 46px;
+  max-block-size: 140px;
+  padding: 8px 10px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.steward-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.steward-composer-hint {
+  font-size: 11px;
+}
+
+/* ---------- Non-Covering Resizable Docked Estate Steward ---------- */
+@media (min-width: 1080px) {
+  .app-workspace.is-steward-open {
+    padding-right: var(--steward-w);
+  }
+}
+
+.steward-sheet {
+  width: var(--steward-w);
+  max-width: min(680px, 96vw);
+  inset-block: var(--topbar-h) 0;
+  inset-inline-end: 0;
+  top: var(--topbar-h);
+  bottom: 0;
+  height: calc(100dvh - var(--topbar-h));
+  max-block-size: calc(100dvh - var(--topbar-h));
+  border-radius: 0;
+  border-inline-end: 0;
+  border-block-end: 0;
+}
+
+.steward-resize-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 5;
+}
+
+.steward-resize-handle:hover {
+  background: color-mix(in srgb, var(--agent) 35%, transparent);
+}
+
+.steward-context-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.ctx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--fg);
+}
+
+.ctx-chip.is-tab {
+  background: var(--sage);
+  color: var(--sage-fg);
+  border-color: var(--sage-strong);
+}
+
+.ctx-chip.is-decision {
+  background: var(--agent-soft);
+  color: var(--agent);
+  border-color: color-mix(in srgb, var(--agent) 45%, var(--border));
+}
+
+.ctx-chip-x {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.steward-decision-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.steward-attach-wrap {
+  position: relative;
+  align-self: flex-end;
+}
+
+.steward-plus-btn {
+  width: 32px;
+  height: 32px;
+  font-size: 17px;
+  font-weight: 700;
+  padding: 0;
+}
+
+.steward-add-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  min-width: 210px;
+  background: var(--card-rim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.steward-add-item {
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.steward-add-item:hover {
+  background: var(--sage);
+  color: var(--sage-fg);
+}
+
+.steward-composer.is-dragover {
+  outline: 2px dashed var(--agent);
+  outline-offset: -4px;
+}
+
+.steward-msg-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.is-steward-spotlight {
+  animation: steward-spotlight-ring 1.6s ease-out;
+}
+
+@keyframes steward-spotlight-ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent) 65%, transparent); }
+  45% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--agent) 45%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+/* ---------- Large & Fullscreen AI Visualization Studio Modal ---------- */
+dialog.sheet-dialog.sheet-viz-studio {
+  width: min(1260px, 94vw);
+  max-width: none;
+  height: min(860px, 90dvh);
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+dialog.sheet-dialog.sheet-viz-studio[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.sheet-dialog.sheet-viz-studio.is-fullscreen {
+  width: calc(100vw - 20px);
+  height: calc(100dvh - 20px);
+  max-height: none;
+}
+
+.viz-studio-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+
+.viz-studio-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+  background: var(--bg);
+}
+
+.viz-studio-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+
+.viz-refine-input {
+  flex: 1 1 280px;
+}
+
+.viz-graph-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 14px;
+  height: 100%;
+  min-height: 460px;
+}
+
+.viz-graph-canvas {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-rim);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.viz-zoom-bar {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--surface-glass);
+  border: 1px solid var(--border);
+}
+
+.viz-graph-svg {
+  width: 100%;
+  height: 100%;
+  min-height: 460px;
+}
+
+.viz-edge {
+  stroke: var(--border);
+  stroke-width: 1.8;
+  stroke-dasharray: 4 3;
+}
+
+.viz-node {
+  cursor: pointer;
+}
+
+.viz-node-box {
+  fill: var(--bg);
+  stroke: var(--border);
+  stroke-width: 1.6;
+}
+
+.viz-node.is-decision .viz-node-box {
+  fill: var(--agent-soft);
+  stroke: var(--agent);
+}
+
+.viz-node.is-critical .viz-node-box {
+  fill: var(--attention);
+  stroke: var(--attention-border);
+}
+
+.viz-node.is-mission .viz-node-box {
+  fill: var(--sage);
+  stroke: var(--sage-strong);
+}
+
+.viz-node.is-selected .viz-node-box {
+  stroke: var(--primary);
+  stroke-width: 2.8;
+}
+
+.viz-node-label {
+  fill: var(--fg);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.viz-node-meta {
+  fill: var(--muted-fg);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.viz-inspector {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-rim);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.viz-inspector-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 17px;
+}
+
+.viz-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.viz-precedents-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.viz-table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.viz-table-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-rim);
+}
+
+.viz-table-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.viz-impact-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.viz-impact-col {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-rim);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.viz-impact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 13px;
+}
+
+.viz-canvas-doc {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-rim);
+}
+

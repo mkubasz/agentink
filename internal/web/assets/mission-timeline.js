@@ -16,6 +16,8 @@ const KIND_LABELS = {
   tool_failed: 'Tool failed',
   notification: 'Notification',
   permission_request: 'Asks permission',
+  subagent_start: 'Subagent started',
+  subagent_stop: 'Subagent finished',
   turn_end: 'Turn ended',
   session_end: 'Session ended',
   hub_stopped: 'Hub stopped',
@@ -279,6 +281,9 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
         { class: 'timeline-row-head' },
         el('time', { class: 'mono-meta', datetime: r.at }, formatTime(r.at)),
         el('span', { class: 'timeline-kind' }, kindLabel),
+        r.subagent_id
+          ? el('span', { class: 'pill pill-subagent', title: r.subagent_id }, r.subagent_type || `subagent:${String(r.subagent_id).slice(0, 8)}`)
+          : null,
         r.tool ? el('span', { class: 'pill pill-agent' }, r.tool) : null,
         r.idle ? el('span', { class: 'mono-meta' }, 'idle') : null,
       ),

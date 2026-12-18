@@ -3,10 +3,13 @@
 package web
 
 import (
+	"bytes"
 	"embed"
+	"errors"
 	"io/fs"
 	"net/http"
 	"path"
+	"sort"
 	"strings"
 )
 
@@ -112,7 +115,7 @@ func serveAsset(assetsFS fs.FS) http.HandlerFunc {
 			return
 		}
 
-		data, err := fs.ReadFile(assetsFS, raw)
+		data, err := readAsset(assetsFS, raw)
 		if err != nil {
 			http.NotFound(w, r)
 
@@ -131,6 +134,62 @@ func serveAsset(assetsFS fs.FS) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(data) //nolint:gosec // embedded or operator-configured static asset from fs.FS
 	}
+}
+
+func readAsset(assetsFS fs.FS, raw string) ([]byte, error) {
+	if raw == "styles.css" {
+		if bundled, ok, err := bundleStyles(assetsFS); err != nil {
+			return nil, err
+		} else if ok {
+			return bundled, nil
+		}
+	}
+
+	return fs.ReadFile(assetsFS, raw)
+}
+
+func bundleStyles(assetsFS fs.FS) ([]byte, bool, error) {
+	entries, err := fs.ReadDir(assetsFS, "styles")
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, false, nil
+		}
+
+		return nil, false, err
+	}
+
+	var names []string
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".css") {
+			continue
+		}
+
+		names = append(names, entry.Name())
+	}
+
+	if len(names) == 0 {
+		return nil, false, nil
+	}
+
+	sort.Strings(names)
+
+	var buf bytes.Buffer
+
+	for i, name := range names {
+		part, err := fs.ReadFile(assetsFS, path.Join("styles", name))
+		if err != nil {
+			return nil, false, err
+		}
+
+		if i > 0 {
+			buf.WriteByte('\n')
+		}
+
+		buf.Write(part)
+	}
+
+	return buf.Bytes(), true, nil
 }
 
 func serveFont(fontsFS fs.FS) http.HandlerFunc {

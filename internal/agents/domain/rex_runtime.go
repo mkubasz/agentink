@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/redact"
 )
 
 const (
@@ -24,19 +27,21 @@ type RexRunner func(ctx context.Context, stdin []byte, args ...string) ([]byte, 
 
 // RexRuntimeOptions configures RexRuntime v1.
 type RexRuntimeOptions struct {
-	RexBin        string
-	RexServer     string
-	LaunchTimeout time.Duration
-	OpTimeout     time.Duration
-	Runner        RexRunner
+	RexBin           string
+	RexServer        string
+	LaunchTimeout    time.Duration
+	OpTimeout        time.Duration
+	Runner           RexRunner
+	ProcessInspector ProcessInspector
 }
 
 // RexRuntime implements Runtime over `rex api call` (`--autostart=false`, JSON-in/out).
 type RexRuntime struct {
-	server        string
-	launchTimeout time.Duration
-	opTimeout     time.Duration
-	runner        RexRunner
+	server           string
+	launchTimeout    time.Duration
+	opTimeout        time.Duration
+	runner           RexRunner
+	processInspector ProcessInspector
 }
 
 // NewRexRuntime creates a RexRuntime v1 adapter.
@@ -51,11 +56,17 @@ func NewRexRuntime(opts RexRuntimeOptions) *RexRuntime {
 		ot = defaultRexOpTimeout
 	}
 
+	procInspector := opts.ProcessInspector
+
 	runner := opts.Runner
 	if runner == nil {
 		bin := ResolveRexBinary(opts.RexBin)
 		if bin != "" {
 			runner = execRexRunner(bin)
+
+			if procInspector == nil {
+				procInspector = DefaultProcessInspector()
+			}
 		} else {
 			runner = func(context.Context, []byte, ...string) ([]byte, error) {
 				return nil, fmt.Errorf("%w: rex binary not found", ErrRuntimeUnavailable)
@@ -64,10 +75,11 @@ func NewRexRuntime(opts RexRuntimeOptions) *RexRuntime {
 	}
 
 	return &RexRuntime{
-		server:        strings.TrimSpace(opts.RexServer),
-		launchTimeout: lt,
-		opTimeout:     ot,
-		runner:        runner,
+		server:           strings.TrimSpace(opts.RexServer),
+		launchTimeout:    lt,
+		opTimeout:        ot,
+		runner:           runner,
+		processInspector: procInspector,
 	}
 }
 
@@ -173,16 +185,7 @@ func (r *RexRuntime) Inspect(ctx context.Context, handle LaunchHandle) (InspectR
 		return InspectResult{}, classifyRexError(err)
 	}
 
-	var resp struct {
-		LastExit *struct {
-			ExitCode int    `json:"exit_code"`
-			Error    string `json:"error"`
-		} `json:"last_exit"`
-		Foreground *struct {
-			Name string `json:"name"`
-		} `json:"foreground"`
-	}
-
+	var resp rexProcessResponse
 	if err := json.Unmarshal(out, &resp); err != nil {
 		return InspectResult{}, fmt.Errorf("rex: decode process output: %w", err)
 	}
@@ -197,12 +200,168 @@ func (r *RexRuntime) Inspect(ctx context.Context, handle LaunchHandle) (InspectR
 		}, nil
 	}
 
-	fg := ""
-	if resp.Foreground != nil {
-		fg = resp.Foreground.Name
+	return r.buildRunningInspectResult(callCtx, resp), nil
+}
+
+type rexProcessEntry struct {
+	PID     int      `json:"pid"`
+	PPID    int      `json:"ppid"`
+	Name    string   `json:"name"`
+	Command string   `json:"command"`
+	Argv    []string `json:"argv"`
+}
+
+type rexProcessResponse struct {
+	PID      int `json:"pid"`
+	ShellPID int `json:"shell_pid"`
+	LastExit *struct {
+		ExitCode int    `json:"exit_code"`
+		Error    string `json:"error"`
+	} `json:"last_exit"`
+	Foreground *rexProcessEntry  `json:"foreground"`
+	Processes  []rexProcessEntry `json:"processes"`
+}
+
+func (r *RexRuntime) buildRunningInspectResult(ctx context.Context, resp rexProcessResponse) InspectResult {
+	fg, fgPID, fgCmd := extractRexForeground(resp.Foreground)
+
+	rootPID := resp.PID
+	if rootPID <= 0 {
+		rootPID = resp.ShellPID
 	}
 
-	return InspectResult{State: InspectRunning, Foreground: fg}, nil
+	if rootPID <= 0 {
+		rootPID = fgPID
+	}
+
+	now := time.Now().UTC()
+	seenPIDs := map[int]bool{}
+	shells, subagents := collectRexProcesses(resp.Processes, rootPID, now, seenPIDs)
+
+	if rootPID > 0 && r.processInspector != nil {
+		shells, subagents = mergeInspectedDescendants(ctx, r.processInspector, rootPID, shells, subagents, seenPIDs)
+	}
+
+	if fg != "" && IsShellProcessName(fg) && (fgPID == 0 || !seenPIDs[fgPID]) {
+		canon := CanonicalProcessName(fg)
+
+		id := "rex-fg:" + canon
+		if fgPID > 0 {
+			id = fmt.Sprintf("pid:%d", fgPID)
+		}
+
+		shells = append(shells, api.MissionShellView{
+			ID:        id,
+			Name:      canon,
+			Command:   clipShellCommand(redact.Patterns(fgCmd)),
+			PID:       fgPID,
+			Source:    telemetrySourceRuntime,
+			StartedAt: &now,
+		})
+	}
+
+	return InspectResult{
+		State:      InspectRunning,
+		Foreground: fg,
+		RootPID:    rootPID,
+		Shells:     shells,
+		Subagents:  subagents,
+	}
+}
+
+func extractRexForeground(entry *rexProcessEntry) (name string, pid int, cmd string) {
+	if entry == nil {
+		return "", 0, ""
+	}
+
+	cmd = strings.TrimSpace(entry.Command)
+	if cmd == "" && len(entry.Argv) > 0 {
+		cmd = strings.Join(entry.Argv, " ")
+	}
+
+	return strings.TrimSpace(entry.Name), entry.PID, cmd
+}
+
+func collectRexProcesses(entries []rexProcessEntry, rootPID int, now time.Time, seenPIDs map[int]bool) ([]api.MissionShellView, []api.MissionSubagentView) {
+	var (
+		shells    []api.MissionShellView
+		subagents []api.MissionSubagentView
+	)
+
+	for _, p := range entries {
+		cmd := strings.TrimSpace(p.Command)
+		if cmd == "" && len(p.Argv) > 0 {
+			cmd = strings.Join(p.Argv, " ")
+		}
+
+		if isAgentInkHookProcess(cmd) {
+			continue
+		}
+
+		name := CanonicalProcessName(p.Name)
+		if name == "" {
+			if first, _, _ := cutWhitespace(cmd); first != "" {
+				name = CanonicalProcessName(first)
+			}
+		}
+
+		if IsShellProcessName(name) {
+			if p.PID > 0 {
+				seenPIDs[p.PID] = true
+			}
+
+			id := "rex-proc:" + name
+			if p.PID > 0 {
+				id = fmt.Sprintf("pid:%d", p.PID)
+			}
+
+			shells = append(shells, api.MissionShellView{
+				ID:        id,
+				Name:      name,
+				Command:   clipShellCommand(redact.Patterns(cmd)),
+				PID:       p.PID,
+				Source:    telemetrySourceRuntime,
+				StartedAt: &now,
+			})
+		} else if p.PID > 0 && p.PID != rootPID && IsAgentProcessName(name) {
+			subagents = append(subagents, api.MissionSubagentView{
+				ID:        fmt.Sprintf("pid:%d", p.PID),
+				AgentType: name,
+				Source:    telemetrySourceProcess,
+				StartedAt: &now,
+			})
+		}
+	}
+
+	return shells, subagents
+}
+
+func mergeInspectedDescendants(
+	ctx context.Context,
+	inspector ProcessInspector,
+	rootPID int,
+	shells []api.MissionShellView,
+	subagents []api.MissionSubagentView,
+	seenPIDs map[int]bool,
+) ([]api.MissionShellView, []api.MissionSubagentView) {
+	osShells, osSubs := inspector(ctx, rootPID)
+	for _, sh := range osShells {
+		if sh.PID > 0 && seenPIDs[sh.PID] {
+			continue
+		}
+
+		if sh.PID > 0 {
+			seenPIDs[sh.PID] = true
+		}
+
+		shells = append(shells, sh)
+	}
+
+	if len(subagents) == 0 && len(osSubs) > 0 {
+		subagents = append(subagents, osSubs...)
+	}
+
+	return shells, subagents
 }
 
 // Focus activates the mission's block inside Rex and attempts a best-effort

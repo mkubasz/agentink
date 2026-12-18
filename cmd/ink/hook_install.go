@@ -13,7 +13,7 @@ import (
 
 func (c *cli) hookCmd(args []string) error {
 	if len(args) == 0 || args[0] != "install" {
-		return usageError{"hook takes <claude|agy> (stdin adapter) or `hook install [--claude] [--agy] [--project P|--dir D] [--dry-run]`"}
+		return usageError{"hook takes <claude|agy|pi> (stdin adapter) or `hook install [--claude] [--agy] [--pi] [--project P|--dir D] [--dry-run]`"}
 	}
 
 	return c.hookInstall(args[1:])
@@ -25,24 +25,27 @@ func (c *cli) hookInstall(args []string) error {
 
 	onlyClaude := fsFlags.Bool("claude", false, "install/update global Claude Code hooks (~/.claude/settings.json)")
 	onlyAgy := fsFlags.Bool("agy", false, "install/update Antigravity CLI workspace hooks (.agents/hooks.json)")
+	onlyPi := fsFlags.Bool("pi", false, "install/update global Pi Coding Agent hook extension (~/.pi/agent/extensions/agentink-hook.js)")
 	project := fsFlags.String("project", "", "target registered project slug for .agents/hooks.json")
 	dir := fsFlags.String("dir", "", "target local directory for .agents/hooks.json")
 	dryRun := fsFlags.Bool("dry-run", false, "preview changes without writing files")
 
 	pos, err := parseInterspersed(fsFlags, args)
 	if err != nil || len(pos) != 0 {
-		return usageError{"hook install takes no positional arguments (flags: --claude, --agy, --project, --dir, --dry-run)"}
+		return usageError{"hook install takes no positional arguments (flags: --claude, --agy, --pi, --project, --dir, --dry-run)"}
 	}
 
 	if *project != "" && *dir != "" {
 		return usageError{"hook install: cannot combine --project and --dir"}
 	}
 
-	wantClaude := *onlyClaude || (!*onlyClaude && !*onlyAgy && *project == "" && *dir == "")
-	wantAgy := *onlyAgy || (!*onlyClaude && !*onlyAgy) || *project != "" || *dir != ""
+	anyExplicit := *onlyClaude || *onlyAgy || *onlyPi
+	wantClaude := *onlyClaude || (!anyExplicit && *project == "" && *dir == "")
+	wantPi := *onlyPi || (!anyExplicit && *project == "" && *dir == "")
+	wantAgy := *onlyAgy || !anyExplicit || *project != "" || *dir != ""
 
 	inkBin := c.resolveInkBinary()
-	results := make([]agentsdomain.HookInstallResult, 0, 4)
+	results := make([]agentsdomain.HookInstallResult, 0, 5)
 
 	if wantClaude {
 		home, err := c.homeDir()
@@ -51,6 +54,20 @@ func (c *cli) hookInstall(args []string) error {
 		}
 
 		res, err := agentsdomain.InstallClaudeGlobalHooks(home, inkBin, *dryRun)
+		if err != nil {
+			return err
+		}
+
+		results = append(results, res)
+	}
+
+	if wantPi {
+		home, err := c.homeDir()
+		if err != nil {
+			return err
+		}
+
+		res, err := agentsdomain.InstallPiGlobalHooks(home, inkBin, *dryRun)
 		if err != nil {
 			return err
 		}

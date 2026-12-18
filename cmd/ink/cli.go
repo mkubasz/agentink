@@ -80,8 +80,8 @@ Commands:
   device add <name> --project SLUG [--project SLUG…] [--profile supernote-manta|boox-tab-x-c|…]
   device revoke <name>
   device list
-  hook <claude|agy>                       agent hook adapter: payload on stdin, always prints {} and exits 0
-  hook install [--claude] [--agy] [--project P|--dir D] [--dry-run]  install/update auto-register hooks for Claude & agy
+  hook <claude|agy|pi>                    agent hook adapter: payload on stdin, always prints {} and exits 0
+  hook install [--claude] [--agy] [--pi] [--project P|--dir D] [--dry-run]  install/update auto-register hooks for Claude, agy & Pi
   mcp [config]                            run AgentInk MCP stdio server (or print Claude/Antigravity MCP config)
   version
 

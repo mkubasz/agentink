@@ -1817,7 +1817,7 @@ func inspectWalkedAsset(t *testing.T, assetsFS fs.FS, rel string, out *walkedAss
 
 	isJS := strings.HasSuffix(rel, ".js")
 	isIndex := rel == "index.html"
-	isStyles := rel == "styles.css"
+	isStyles := rel == "styles.css" || (strings.HasPrefix(rel, "styles/") && strings.HasSuffix(rel, ".css"))
 
 	if !isJS && !isIndex && !isStyles {
 		return nil
@@ -1836,7 +1836,7 @@ func inspectWalkedAsset(t *testing.T, assetsFS fs.FS, rel string, out *walkedAss
 		out.indexHTML = body
 		assertAssetFileStrictCSP(t, rel, body)
 	case isStyles:
-		out.stylesCSS = body
+		out.stylesCSS += "\n" + body
 	case isJS:
 		out.checkedJS++
 		if rel == "app.js" {
@@ -1884,4 +1884,176 @@ func TestWebHandler_INK11StrictCSPWalkAndAreaViewsInvariants(t *testing.T) {
 	}
 
 	assertINK11ShellAndAreaViews(t, out.indexHTML, out.stylesCSS, out.appJS)
+}
+
+func TestWebHandler_MissionsSubagentAndShellTelemetryInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	getBody := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	missionsJS := getBody("/assets/missions.js")
+	for _, want := range []string{
+		"has_subagents",
+		"subagent_count",
+		"has_shells",
+		"shell_count",
+		"missions-runtime-strip",
+		"mission-feed-runtime",
+		"pill-subagent",
+		"pill-shell",
+	} {
+		if !strings.Contains(missionsJS, want) {
+			t.Errorf("missions.js missing subagent/shell telemetry feature %q", want)
+		}
+	}
+
+	for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+		if strings.Contains(missionsJS, bad) {
+			t.Errorf("missions.js contains forbidden DOM/CSP sink %q", bad)
+		}
+	}
+
+	timelineJS := getBody("/assets/mission-timeline.js")
+	for _, want := range []string{"subagent_start", "subagent_stop", "r.subagent_id"} {
+		if !strings.Contains(timelineJS, want) {
+			t.Errorf("mission-timeline.js missing subagent feature %q", want)
+		}
+	}
+
+	appJS := getBody("/assets/app.js")
+	if !strings.Contains(appJS, "addEventListener('MissionRuntimeUpdated', refreshMissions)") {
+		t.Error("app.js must handle MissionRuntimeUpdated via targeted refreshMissions")
+	}
+
+	css := getBody("/assets/styles.css")
+	for _, want := range []string{".pill-subagent", ".pill-shell", ".missions-runtime-strip", ".mission-feed-runtime"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("styles.css missing subagent/shell telemetry rule %q", want)
+		}
+	}
+}
+
+func TestINK12_PanelParityAndGuardrails(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+	get := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := get("/")
+	css := get("/assets/styles.css")
+	i18nJS := get("/assets/steward/i18n.js")
+	ordersJS := get("/assets/app/orders.js")
+	toolsJS := get("/assets/steward-tools.js")
+	appJS := panelJS(t)
+
+	// 1. Quest Board horizontal collapsed dock sits above .quest-board-workspace and uses flex-direction: row.
+	dockIdx := strings.Index(html, `id="kanban-collapsed-dock"`)
+	if dockIdx < 0 {
+		t.Fatalf("index.html missing #kanban-collapsed-dock")
+	}
+
+	wsIdx := strings.Index(html, `class="quest-board-workspace"`)
+	if wsIdx < 0 {
+		t.Fatalf("index.html missing .quest-board-workspace")
+	}
+
+	if dockIdx >= wsIdx {
+		t.Errorf("#kanban-collapsed-dock (idx=%d) must appear before .quest-board-workspace (idx=%d)", dockIdx, wsIdx)
+	}
+
+	dockRuleRE := regexp.MustCompile(`(?s)\.kanban-collapsed-dock\s*\{[^}]*flex-direction:\s*row\s*;`)
+	if !dockRuleRE.MatchString(css) {
+		t.Errorf("styles.css must define .kanban-collapsed-dock with flex-direction: row")
+	}
+
+	// 2. Orders Local badge and legacy collapse localStorage persistence are completely removed.
+	if strings.Contains(html, `id="orders-local-badge"`) {
+		t.Errorf("index.html must not contain #orders-local-badge")
+	}
+
+	if strings.Contains(i18nJS, "localBadge") {
+		t.Errorf("steward/i18n.js must not contain localBadge / localBadgeTitle keys")
+	}
+
+	if strings.Contains(ordersJS, "agentink-orders-collapsed:v1") {
+		t.Errorf("app/orders.js must not persist collapse state under agentink-orders-collapsed:v1")
+	}
+
+	// 3. Base Plans create dialog and all required form controls exist in index.html.
+	assertContainsEvery(t, "index.html", html, []string{
+		`id="plan-create-dialog"`,
+		`id="plan-create-dialog-title"`,
+		`id="plan-create-form"`,
+		`id="plan-create-empty-notice"`,
+		`id="plan-create-project"`,
+		`id="plan-create-title"`,
+		`id="plan-create-id"`,
+		`id="plan-create-health"`,
+		`id="plan-create-summary"`,
+		`id="plan-create-error"`,
+		`id="plan-create-cancel-btn"`,
+		`id="plan-create-submit-btn"`,
+	})
+
+	assertContainsEvery(t, "steward/i18n.js", i18nJS, []string{
+		"planCreateTitle",
+		"planCreateSubmit",
+		"planHealthAuto",
+		"planHealthOnTrack",
+		"planHealthAtRisk",
+		"planHealthOffTrack",
+		"planHealthConflict",
+		"planCreateNoProjects",
+		"planCreateBadSlug",
+		"planCreateExists",
+		"planCreateForbidden",
+	})
+
+	// 4. Spotlight tool is declared & read-only; app.js wires host.spotlight & OrdersUpdated; orders.js uses /v1/orders.
+	if !strings.Contains(toolsJS, "name: 'spotlight_in_panel'") {
+		t.Errorf("steward-tools.js must declare spotlight_in_panel tool")
+	}
+
+	writeSetRE := regexp.MustCompile(`(?s)const WRITE_TOOL_NAMES = new Set\(\[(.*?)\]\)`)
+	if m := writeSetRE.FindStringSubmatch(toolsJS); len(m) != 2 {
+		t.Errorf("steward-tools.js missing WRITE_TOOL_NAMES set")
+	} else if strings.Contains(m[1], "spotlight_in_panel") {
+		t.Errorf("spotlight_in_panel must NOT be in WRITE_TOOL_NAMES")
+	}
+
+	assertContainsEvery(t, "app.js", appJS, []string{
+		"spotlight:",
+		"'OrdersUpdated'",
+		"ordersController.load()",
+		"selectProjectFilter,",
+		"switchView,",
+	})
+
+	if !strings.Contains(ordersJS, "/v1/orders") {
+		t.Errorf("app/orders.js must call /v1/orders backend API")
+	}
 }

@@ -2,9 +2,112 @@
    Large & fullscreen interactive explorer for Knowledge Graph, Precedents Matrix,
    Impact Map, and AI Canvas — wired to live AgentInk workspace data. */
 
-import { uiEl } from '/assets/ui-primitives.js';
+import { uiEl } from '../ui-primitives.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function cleanStr(val) {
+  return typeof val === 'string' ? val.trim() : '';
+}
+
+function makeSpotlightTarget(targetType, id, project = '') {
+  const target = {
+    targetType,
+    target_type: targetType,
+    id,
+  };
+  if (targetType === 'view') target.view = id;
+  if (project) target.project = project;
+  return target;
+}
+
+/**
+ * Pure helper mapping a selected Viz Studio node/entity + mode to a host.spotlight target.
+ */
+export function resolveVizSpotlightTarget(selectedNode, mode, activeView) {
+  const fallbackView = cleanStr(activeView) || 'village';
+  if (mode === 'canvas' || !selectedNode || typeof selectedNode !== 'object') {
+    return makeSpotlightTarget('view', fallbackView);
+  }
+
+  const raw = selectedNode.raw && typeof selectedNode.raw === 'object' ? selectedNode.raw : selectedNode;
+  const nodeId = cleanStr(selectedNode.id) || cleanStr(raw.id);
+  const rawKind = cleanStr(raw.kind);
+  const project = cleanStr(raw.project) || cleanStr(selectedNode.project);
+
+  // 1. Explicit api.KnowledgeNode mappings
+  if (rawKind === 'decision') {
+    const sourceKind = cleanStr(raw.source_kind);
+    if (!sourceKind || sourceKind === 'question') {
+      const qid = cleanStr(raw.question_id) || cleanStr(raw.id) || (nodeId.startsWith('q:') ? nodeId.slice(2) : '');
+      if (qid) return makeSpotlightTarget('decision', qid, project);
+    } else if (cleanStr(raw.spec_id)) {
+      return makeSpotlightTarget('spec', cleanStr(raw.spec_id), project);
+    } else if (cleanStr(raw.mission_id)) {
+      return makeSpotlightTarget('mission', cleanStr(raw.mission_id), project);
+    } else if (cleanStr(raw.plan_id)) {
+      return makeSpotlightTarget('plan', cleanStr(raw.plan_id), project);
+    }
+  } else if (rawKind === 'cluster' || rawKind === 'spec') {
+    const specId = cleanStr(raw.spec_id) || cleanStr(raw.id);
+    if (specId) return makeSpotlightTarget('spec', specId, project);
+  } else if (rawKind === 'mission') {
+    const missionId = cleanStr(raw.mission_id) || cleanStr(raw.id);
+    if (missionId) return makeSpotlightTarget('mission', missionId, project);
+  } else if (rawKind === 'plan') {
+    const planId = cleanStr(raw.plan_id) || cleanStr(raw.id);
+    if (planId) return makeSpotlightTarget('plan', planId, project);
+  } else if (rawKind === 'building') {
+    const buildingId = cleanStr(raw.building_id) || cleanStr(raw.id);
+    if (buildingId) return makeSpotlightTarget('building', buildingId, project);
+  } else if (rawKind === 'order') {
+    const orderId = cleanStr(raw.order_id) || cleanStr(raw.id);
+    if (orderId) return makeSpotlightTarget('order', orderId);
+  }
+
+  // 2. Fallback topology IDs & explicit entity fields
+  if (nodeId.startsWith('q:') || cleanStr(raw.question_id)) {
+    const qid = cleanStr(raw.question_id) || nodeId.slice(2);
+    if (qid) return makeSpotlightTarget('decision', qid, project);
+  }
+  if (nodeId.startsWith('s:')) {
+    const rest = nodeId.slice(2);
+    const sep = rest.indexOf(':');
+    const parsedProj = sep >= 0 ? rest.slice(0, sep) : '';
+    const parsedSpec = sep >= 0 ? rest.slice(sep + 1) : rest;
+    const specId = cleanStr(raw.spec_id) || cleanStr(parsedSpec);
+    const resolvedProj = project || cleanStr(parsedProj);
+    if (specId) return makeSpotlightTarget('spec', specId, resolvedProj);
+  }
+  if (nodeId.startsWith('m:')) {
+    const mid = cleanStr(raw.mission_id) || nodeId.slice(2);
+    if (mid) return makeSpotlightTarget('mission', mid, project);
+  }
+  if (nodeId.startsWith('p:')) {
+    const rest = nodeId.slice(2);
+    const sep = rest.indexOf(':');
+    const parsedProj = sep >= 0 ? rest.slice(0, sep) : '';
+    const parsedPlan = sep >= 0 ? rest.slice(sep + 1) : rest;
+    const planId = cleanStr(raw.plan_id) || cleanStr(parsedPlan);
+    const resolvedProj = project || cleanStr(parsedProj);
+    if (planId) return makeSpotlightTarget('plan', planId, resolvedProj);
+  }
+  if (nodeId.startsWith('b:') || cleanStr(raw.building_id)) {
+    const bid = cleanStr(raw.building_id) || nodeId.slice(2);
+    if (bid) return makeSpotlightTarget('building', bid, project);
+  }
+  if (nodeId.startsWith('o:') || cleanStr(raw.order_id)) {
+    const oid = cleanStr(raw.order_id) || nodeId.slice(2);
+    if (oid) return makeSpotlightTarget('order', oid);
+  }
+
+  // 3. Remaining linked entity fields (e.g. component/group_tag carrying spec_id/mission_id/plan_id)
+  if (cleanStr(raw.spec_id)) return makeSpotlightTarget('spec', cleanStr(raw.spec_id), project);
+  if (cleanStr(raw.mission_id)) return makeSpotlightTarget('mission', cleanStr(raw.mission_id), project);
+  if (cleanStr(raw.plan_id)) return makeSpotlightTarget('plan', cleanStr(raw.plan_id), project);
+
+  return makeSpotlightTarget('view', fallbackView);
+}
 
 function svgNode(tag, attrs = {}, ...children) {
   const n = document.createElementNS(SVG_NS, tag);
@@ -23,6 +126,7 @@ export function createStewardVizStudio({ host, appendRenderedMarkdown, onRefine,
     fullscreen: false,
     zoom: 1,
     selectedNodeId: '',
+    selectedEntity: null,
     search: '',
     focusTitle: '',
     customMarkdown: '',
@@ -36,6 +140,16 @@ export function createStewardVizStudio({ host, appendRenderedMarkdown, onRefine,
 
   function snapshot() {
     return host.getEstateSnapshot ? host.getEstateSnapshot() : {};
+  }
+
+  function getSelectedSpotlightNode() {
+    if (ui.mode === 'canvas') return null;
+    if (ui.mode === 'graph') {
+      const { nodes } = buildGraphNodesAndEdges();
+      const found = nodes.find((n) => n.id === ui.selectedNodeId) || null;
+      if (found) return found;
+    }
+    return ui.selectedEntity || null;
   }
 
   function buildGraphNodesAndEdges() {
@@ -137,6 +251,7 @@ export function createStewardVizStudio({ host, appendRenderedMarkdown, onRefine,
     }
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const selected = byId.get(ui.selectedNodeId) || null;
+    ui.selectedEntity = selected;
 
     const svg = svgNode('svg', {
       class: 'viz-graph-svg',
@@ -311,10 +426,39 @@ export function createStewardVizStudio({ host, appendRenderedMarkdown, onRefine,
         uiEl(
           'div',
           { className: 'viz-table' },
-          ...rows.map((q) =>
-            uiEl(
+          ...rows.map((q) => {
+            const entityId = `q:${q.question_id}`;
+            const isSelected = ui.selectedNodeId === entityId;
+            const selectRow = () => {
+              ui.selectedNodeId = entityId;
+              ui.selectedEntity = {
+                id: entityId,
+                kind: q.critical ? 'critical' : 'decision',
+                fullTitle: q.title || q.question_id,
+                raw: q,
+              };
+              for (const rowEl of resultsWrap.querySelectorAll('.viz-table-row')) {
+                const active = rowEl.dataset.vizEntityId === entityId;
+                rowEl.classList.toggle('is-selected', active);
+                rowEl.setAttribute('aria-selected', String(active));
+              }
+            };
+            return uiEl(
               'div',
-              { className: 'viz-table-row' },
+              {
+                className: `viz-table-row${isSelected ? ' is-selected' : ''}`,
+                dataset: { vizEntityId: entityId, questionId: q.question_id },
+                tabindex: '0',
+                role: 'option',
+                'aria-selected': String(isSelected),
+                onClick: selectRow,
+                onKeydown: (ev) => {
+                  if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    selectRow();
+                  }
+                },
+              },
               uiEl(
                 'div',
                 { className: 'viz-table-main' },
@@ -326,13 +470,14 @@ export function createStewardVizStudio({ host, appendRenderedMarkdown, onRefine,
                 type: 'button',
                 className: 'btn btn-quiet btn-xs',
                 textContent: 'Open',
-                onClick: () => {
+                onClick: (ev) => {
+                  ev.stopPropagation();
                   getDialog()?.close();
                   void host.navigate?.({ view: 'inbox', question_id: q.question_id });
                 },
               }),
-            ),
-          ),
+            );
+          }),
         ),
       );
     };
@@ -362,17 +507,68 @@ export function createStewardVizStudio({ host, appendRenderedMarkdown, onRefine,
         ...(items.length ? items : [uiEl('p', { className: 'mono-meta', textContent: emptyText })]),
       );
 
+    const makeImpactCard = (entity, titleText, metaText) => {
+      const isSelected = ui.selectedNodeId === entity.id;
+      const selectCard = () => {
+        ui.selectedNodeId = entity.id;
+        ui.selectedEntity = entity;
+        const container = document.getElementById('viz-studio-body');
+        if (container) {
+          for (const cardEl of container.querySelectorAll('.viz-impact-card')) {
+            const active = cardEl.dataset.vizEntityId === entity.id;
+            cardEl.classList.toggle('is-selected', active);
+            cardEl.setAttribute('aria-pressed', String(active));
+          }
+        }
+      };
+      return uiEl(
+        'div',
+        {
+          className: `viz-impact-card${isSelected ? ' is-selected' : ''}`,
+          dataset: { vizEntityId: entity.id },
+          tabindex: '0',
+          role: 'button',
+          'aria-pressed': String(isSelected),
+          onClick: selectCard,
+          onKeydown: (ev) => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+              ev.preventDefault();
+              selectCard();
+            }
+          },
+        },
+        uiEl('strong', { textContent: titleText }),
+        uiEl('span', { className: 'mono-meta', textContent: metaText }),
+      );
+    };
+
     const qCards = (snap.pendingQuestions || []).slice(0, 8).map((q) =>
-      uiEl('div', { className: 'viz-impact-card' }, uiEl('strong', { textContent: q.title || q.question_id }), uiEl('span', { className: 'mono-meta', textContent: q.spec_id || q.project })),
+      makeImpactCard(
+        { id: `q:${q.question_id}`, kind: q.critical ? 'critical' : 'decision', raw: q },
+        q.title || q.question_id,
+        q.spec_id || q.project || '',
+      ),
     );
     const sCards = (snap.specs || []).slice(0, 8).map((s) =>
-      uiEl('div', { className: 'viz-impact-card' }, uiEl('strong', { textContent: `${s.id} · ${s.title}` }), uiEl('span', { className: 'mono-meta', textContent: `${s.column} · ${s.status}` })),
+      makeImpactCard(
+        { id: `s:${s.project || ''}:${s.id}`, kind: 'spec', raw: s },
+        `${s.id} · ${s.title}`,
+        `${s.column} · ${s.status}`,
+      ),
     );
     const mCards = (snap.missions || []).filter((m) => m.status === 'running' || m.status === 'queued').slice(0, 8).map((m) =>
-      uiEl('div', { className: 'viz-impact-card' }, uiEl('strong', { textContent: (m.prompt || m.mission_id).slice(0, 64) }), uiEl('span', { className: 'mono-meta', textContent: `${m.profile} · ${m.status}` })),
+      makeImpactCard(
+        { id: `m:${m.mission_id}`, kind: 'mission', raw: m },
+        (m.prompt || m.mission_id).slice(0, 64),
+        `${m.profile} · ${m.status}`,
+      ),
     );
     const pCards = (snap.plans || []).slice(0, 8).map((p) =>
-      uiEl('div', { className: 'viz-impact-card' }, uiEl('strong', { textContent: p.title || p.id }), uiEl('span', { className: 'mono-meta', textContent: `${p.done_count}/${p.total_count} done` })),
+      makeImpactCard(
+        { id: `p:${p.project || ''}:${p.id}`, kind: 'plan', raw: p },
+        p.title || p.id,
+        `${p.done_count}/${p.total_count} done`,
+      ),
     );
 
     return uiEl(
@@ -458,7 +654,12 @@ export function createStewardVizStudio({ host, appendRenderedMarkdown, onRefine,
   }
 
   function open(opts = {}) {
-    if (opts.mode) ui.mode = opts.mode;
+    if (opts.mode && opts.mode !== ui.mode) {
+      ui.mode = opts.mode;
+      ui.selectedEntity = null;
+    } else if (opts.mode) {
+      ui.mode = opts.mode;
+    }
     if (opts.title) ui.focusTitle = opts.title;
     if (opts.markdown) ui.customMarkdown = opts.markdown;
     const dlg = getDialog();
@@ -471,7 +672,11 @@ export function createStewardVizStudio({ host, appendRenderedMarkdown, onRefine,
   function bindEvents() {
     for (const btn of document.querySelectorAll('[data-viz-mode]')) {
       btn.addEventListener('click', () => {
-        ui.mode = btn.dataset.vizMode || 'graph';
+        const nextMode = btn.dataset.vizMode || 'graph';
+        if (nextMode !== ui.mode) {
+          ui.mode = nextMode;
+          ui.selectedEntity = null;
+        }
         renderBody();
         if (ui.mode === 'graph' && !ui.graphData) void fetchLiveGraph();
       });
@@ -505,16 +710,22 @@ export function createStewardVizStudio({ host, appendRenderedMarkdown, onRefine,
     });
 
     document.getElementById('viz-spotlight-btn')?.addEventListener('click', () => {
-      getDialog()?.close();
       const snap = snapshot();
-      const target =
-        document.getElementById(`view-${snap.activeView || 'village'}`) ||
+      const selected = getSelectedSpotlightNode();
+      const target = resolveVizSpotlightTarget(selected, ui.mode, snap.activeView || 'village');
+      getDialog()?.close();
+      if (typeof host.spotlight === 'function') {
+        void host.spotlight(target);
+        return;
+      }
+      const viewEl =
+        document.getElementById(`view-${target.view || snap.activeView || 'village'}`) ||
         document.getElementById('main-content');
-      if (target) {
-        target.classList.remove('is-steward-spotlight');
-        void target.offsetWidth;
-        target.classList.add('is-steward-spotlight');
-        setTimeout(() => target.classList.remove('is-steward-spotlight'), 1800);
+      if (viewEl) {
+        viewEl.classList.remove('is-steward-spotlight');
+        void viewEl.offsetWidth;
+        viewEl.classList.add('is-steward-spotlight');
+        setTimeout(() => viewEl.classList.remove('is-steward-spotlight'), 1800);
       }
     });
   }

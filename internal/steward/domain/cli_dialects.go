@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -35,9 +36,7 @@ func (p *CLIProvider) buildArgs(req ChatRequest, prompt string) []string {
 			base = append(base, "-c", "model_reasoning_effort="+eff)
 		}
 
-		return p.buildSimpleCLIArgs(base, model, prompt, false)
-	case DialectGemini:
-		return p.buildSimpleCLIArgs([]string{"--output-format", "stream-json"}, model, prompt, true)
+		return p.buildSimpleCLIArgs(base, model, prompt)
 	default:
 		return append(append([]string(nil), p.cfg.ExtraArgs...), prompt)
 	}
@@ -98,14 +97,10 @@ func (p *CLIProvider) buildPiArgs(model, effort, prompt string) []string {
 	return append(args, "--", prompt)
 }
 
-func (p *CLIProvider) buildSimpleCLIArgs(base []string, model, prompt string, promptFlag bool) []string {
+func (p *CLIProvider) buildSimpleCLIArgs(base []string, model, prompt string) []string {
 	args := append([]string(nil), base...)
 	args = appendOptionalFlag(args, "--model", model)
 	args = append(args, p.cfg.ExtraArgs...)
-
-	if promptFlag {
-		return append(args, "-p", prompt)
-	}
 
 	return append(args, prompt)
 }
@@ -116,11 +111,9 @@ func (p *CLIProvider) buildEnv() []string {
 	if dir := expandHomeDir(p.cfg.ConfigDir); dir != "" {
 		switch p.resolveDialect() {
 		case DialectClaude:
-			env = setEnvVar(env, "CLAUDE_CONFIG_DIR", dir)
+			env = setClaudeConfigDir(env, dir)
 		case DialectCodex:
 			env = setEnvVar(env, "CODEX_HOME", dir)
-		case DialectGemini:
-			env = setEnvVar(env, "GEMINI_CLI_HOME", dir)
 		case DialectAgy:
 			env = setEnvVar(env, "ANTIGRAVITY_CONFIG_DIR", dir)
 		case DialectPi:
@@ -135,6 +128,20 @@ func (p *CLIProvider) buildEnv() []string {
 	}
 
 	return env
+}
+
+// setClaudeConfigDir points Claude Code at a non-default config folder. The
+// default ~/.claude must stay unset: Claude Code keys its login (macOS
+// Keychain entry, .claude.json) by the variable's presence, so setting it even
+// to the default yields "Not logged in · Please run /login".
+func setClaudeConfigDir(env []string, dir string) []string {
+	if home, err := os.UserHomeDir(); err == nil && dir == filepath.Join(home, ".claude") {
+		return slices.DeleteFunc(env, func(entry string) bool {
+			return strings.HasPrefix(entry, "CLAUDE_CONFIG_DIR=")
+		})
+	}
+
+	return setEnvVar(env, "CLAUDE_CONFIG_DIR", dir)
 }
 
 // BuildCLIPromptEnvelope formats the system instructions, available AgentInk
@@ -248,8 +255,6 @@ func inferDialect(binary string) string {
 		return DialectPi
 	case strings.Contains(base, "codex"):
 		return DialectCodex
-	case strings.Contains(base, "gemini"):
-		return DialectGemini
 	default:
 		return DialectGeneric
 	}

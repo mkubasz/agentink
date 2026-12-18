@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
 const (
@@ -459,5 +460,50 @@ func TestRexRuntime_SendKeyValidatesAllowlistAndSendsRawKeyOnly(t *testing.T) {
 
 	if !slices.Contains(stub.calls[1].args, "send-key") || !slices.Contains(stub.calls[1].args, "escape") {
 		t.Fatalf("second send-key args = %v, want raw send-key escape", stub.calls[1].args)
+	}
+}
+
+func TestRexRuntime_InspectDetectsForegroundShellAndProcessTree(t *testing.T) {
+	t.Parallel()
+
+	handle := domain.LaunchHandle{
+		RuntimeKind: domain.RuntimeKindRex,
+		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
+	}
+
+	rt := domain.NewRexRuntime(domain.RexRuntimeOptions{
+		Runner: func(context.Context, []byte, ...string) ([]byte, error) {
+			return []byte(`{"pid":4200,"last_exit":null,"foreground":{"pid":4201,"name":"-zsh","command":"/bin/zsh -i"}}`), nil
+		},
+		ProcessInspector: func(_ context.Context, rootPID int) ([]api.MissionShellView, []api.MissionSubagentView) {
+			if rootPID != 4200 {
+				t.Errorf("rootPID = %d, want 4200", rootPID)
+			}
+
+			return []api.MissionShellView{
+					{ID: "pid:4201", Name: "zsh", Command: "/bin/zsh -i", PID: 4201, Source: "process"},
+					{ID: "pid:4202", Name: "bash", Command: "/bin/bash -c npm run dev", PID: 4202, Source: "process"},
+				}, []api.MissionSubagentView{
+					{ID: "pid:4203", AgentType: "claude", Source: "process"},
+				}
+		},
+	})
+
+	res, err := rt.Inspect(context.Background(), handle)
+	if err != nil {
+		t.Fatalf("Inspect: %v", err)
+	}
+
+	if res.State != domain.InspectRunning || res.RootPID != 4200 || res.Foreground != "-zsh" {
+		t.Fatalf("Inspect metadata = %+v", res)
+	}
+
+	// PID 4201 from foreground must be deduplicated with PID 4201 from ProcessInspector -> 2 shells total.
+	if len(res.Shells) != 2 {
+		t.Fatalf("Shells = %d (%+v), want 2", len(res.Shells), res.Shells)
+	}
+
+	if len(res.Subagents) != 1 || res.Subagents[0].AgentType != "claude" {
+		t.Fatalf("Subagents = %+v, want 1 claude process", res.Subagents)
 	}
 }

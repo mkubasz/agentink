@@ -49,6 +49,7 @@ type daemonFlags struct {
 	rexBin            string
 	rexServer         string
 	enableAgentLaunch bool
+	stewardOffline    bool
 	maxActiveMissions int
 	profilesFile      string
 	skillsFile        string
@@ -80,6 +81,7 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.rexBin, "rex-bin", "", "Rex CLI for answer wake-up & mission dispatch: auto, off, or binary path (default $"+config.EnvRex+" or auto)")
 	fs.StringVar(&f.rexServer, "rex-server", "", "optional Rex server label/address (default $"+config.EnvRexServer+")")
 	fs.BoolVar(&f.enableAgentLaunch, "enable-agent-launch", false, "opt in to live agent mission dispatch from Garrison & CLI (default $"+config.EnvEnableAgentLaunch+" or false)")
+	fs.BoolVar(&f.stewardOffline, "steward-offline", false, "skip host CLI probing in Steward vault and run Orders/Knowledge in offline heuristic mode (default $"+config.EnvStewardOffline+" or false)")
 	fs.IntVar(&f.maxActiveMissions, "max-active-missions", config.DefaultMaxActiveMissions, "max concurrent active missions (default $"+config.EnvMaxActiveMissions+" or 4)")
 	fs.StringVar(&f.profilesFile, "profiles-file", "", "allowlisted CLI profiles JSON file (default $"+config.EnvProfilesFile+" or <data>/profiles.json)")
 	fs.StringVar(&f.skillsFile, "skills-file", "", "skill/doc rules JSON file (default $"+config.EnvSkillsFile+" or <data>/skills.json)")
@@ -170,6 +172,10 @@ func applyMissionAndShareFlags(cfg *config.Config, f daemonFlags) {
 
 	if f.set["enable-agent-launch"] {
 		cfg.EnableAgentLaunch = f.enableAgentLaunch
+	}
+
+	if f.set["steward-offline"] {
+		cfg.StewardOffline = f.stewardOffline
 	}
 
 	if f.set["max-active-missions"] && f.maxActiveMissions > 0 {

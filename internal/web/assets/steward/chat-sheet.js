@@ -34,6 +34,57 @@ export function createStewardChatSheet(ctx) {
     renderContextTray,
   } = ctx;
 
+  function shortProviderSlug(active) {
+    if (!active) return 'ai';
+    const id = String(active.id || '').toLowerCase();
+    if (id) return id.replace(/-cli$/, '').replace(/-api$/, '');
+    return String(active.label || 'ai').split(/\s+/)[0].toLowerCase();
+  }
+
+  function buildBrainIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '13');
+    svg.setAttribute('height', '13');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.45');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('class', 'steward-brain-icon');
+    for (const d of [
+      'M8 3.2v9.6',
+      'M8 4.2A2.1 2.1 0 0 0 4.3 5a2 2 0 0 0-.8 3.5 2.1 2.1 0 0 0 1.4 3.5A2.1 2.1 0 0 0 8 12.2',
+      'M8 4.2A2.1 2.1 0 0 1 11.7 5a2 2 0 0 1 .8 3.5 2.1 2.1 0 0 1-1.4 3.5A2.1 2.1 0 0 1 8 12.2',
+    ]) {
+      const p = document.createElementNS(ns, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    }
+    return svg;
+  }
+
+  function syncComposerModelSelect(active, modelList) {
+    const sel = document.getElementById('steward-composer-model');
+    if (!sel) return;
+    sel.replaceChildren();
+    const seen = new Set();
+    for (const m of [state.selectedModel, ...modelList]) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      const opt = uiEl('option', { value: m, textContent: m });
+      if (m === state.selectedModel) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.hidden = sel.options.length === 0;
+    sel.onchange = (e) => {
+      state.selectedModel = e.target.value;
+      renderSheetHeaderControls();
+    };
+  }
+
   function renderSheetFooterHint() {
     const hint = document.getElementById('steward-composer-hint');
     if (!hint) return;
@@ -52,6 +103,7 @@ export function createStewardChatSheet(ctx) {
     const bar = document.getElementById('steward-quick-bar');
     if (!bar) return;
 
+    const wasOpen = Boolean(document.getElementById('steward-config-details')?.open);
     const t = tr();
     const providers = (state.config?.providers || []).filter((p) => p.enabled);
     const active = activeProviderObj();
@@ -84,7 +136,7 @@ export function createStewardChatSheet(ctx) {
       'aria-label': t.fieldModel,
       onChange: (e) => {
         state.selectedModel = e.target.value;
-        renderSheetFooterHint();
+        renderSheetHeaderControls();
       },
     });
     const seenModels = new Set();
@@ -105,7 +157,7 @@ export function createStewardChatSheet(ctx) {
       title: t.fieldEffort,
       onChange: (e) => {
         state.selectedEffort = e.target.value;
-        renderSheetFooterHint();
+        renderSheetHeaderControls();
       },
     });
     const allEfforts = effortLevels.includes(curEffort) ? effortLevels : [curEffort, ...effortLevels];
@@ -129,6 +181,7 @@ export function createStewardChatSheet(ctx) {
       onChange: (mode) => {
         permissions.setMode(mode);
         persistPermissionMode(mode);
+        renderSheetHeaderControls();
       },
     });
 
@@ -140,10 +193,50 @@ export function createStewardChatSheet(ctx) {
         })
       : ShadBadge({ label: t.noProvider, variant: 'warning' });
 
-    bar.replaceChildren(
+    const modelShort = state.selectedModel || active?.model || 'default';
+    const providerTag = shortProviderSlug(active);
+    const effortShort = curEffort || 'auto';
+    const permShort = permissions.mode === 'autonomous' ? t.permAutoShort : t.permAskShort;
+    const readyDotClass = active?.available ? 'steward-ready-dot is-ok' : 'steward-ready-dot is-warn';
+
+    const summary = uiEl(
+      'summary',
+      {
+        className: 'steward-config-summary',
+        title: active?.status_hint || `${providerTag}: ${modelShort} · ${effortShort} · ${permShort}`,
+      },
+      uiEl(
+        'span',
+        { className: 'steward-config-summary-main' },
+        uiEl('span', { className: readyDotClass, 'aria-hidden': 'true' }),
+        uiEl('span', { className: 'steward-shortcut-model' }, `${providerTag}: ${modelShort}`),
+        uiEl(
+          'span',
+          { className: 'steward-shortcut-effort', title: t.fieldEffort },
+          buildBrainIcon(),
+          uiEl('span', {}, effortShort),
+        ),
+      ),
+      uiEl(
+        'span',
+        { className: 'steward-config-summary-right' },
+        uiEl('span', { className: 'steward-shortcut-perm' }, permShort),
+        uiEl('span', { className: 'steward-shortcut-caret', 'aria-hidden': 'true' }, '▾'),
+      ),
+    );
+
+    const drawer = uiEl(
+      'div',
+      { className: 'steward-config-drawer' },
       uiEl('div', { className: 'steward-quick-row' }, providerSelect, modelSelect),
       uiEl('div', { className: 'steward-quick-row steward-quick-meta' }, effortSelect, permSeg, statusBadge),
     );
+
+    const details = uiEl('details', { id: 'steward-config-details', className: 'steward-config-details' }, summary, drawer);
+    if (wasOpen) details.open = true;
+
+    bar.replaceChildren(details);
+    syncComposerModelSelect(active, modelList);
     renderSheetFooterHint();
   }
 

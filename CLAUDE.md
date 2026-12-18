@@ -72,6 +72,9 @@
   `--round-id` a round; if inkd is down, ask the owner to start it (INK-8:
   "wyslij do inkboxu"). `spec.anchor` takes only `Q<n>`
   (`contracts/question.schema.json`), so RQ/AQ/DQ questions go without `spec`.
+- **Spec log single-writer rule:** do not hand-edit `## Log` in `docs/specs/<ID>.md`
+  when running `ink spec move` or `ink spec level` — the CLI already updates
+  frontmatter and appends the dated log line automatically.
 - **inkd version before qa:** compare `ink status --json`'s `version` with
   `git rev-parse --short HEAD`; if inkd is older, ask the owner to restart it.
   An older inkd answers new `ink` routes with exit 3 and writes logs with old

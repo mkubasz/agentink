@@ -520,3 +520,103 @@ func assertPiStreamResult(
 		t.Errorf("PI_CODING_AGENT_DIR = %q, want %q", string(gotEnv), wantAgentDir)
 	}
 }
+
+// Claude Code keys its login by CLAUDE_CONFIG_DIR: setting it, even to the
+// default ~/.claude, hides the credentials of a plain `claude` login.
+func TestCLIProvider_DefaultClaudeConfigDirLeavesEnvUnset(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake CLI test is unix-only")
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("home dir: %v", err)
+	}
+
+	t.Setenv("CLAUDE_CONFIG_DIR", "/inherited/elsewhere")
+
+	custom := filepath.Join(t.TempDir(), ".claude")
+
+	for _, tc := range []struct{ configDir, want string }{
+		{"~/.claude", "unset"},
+		{filepath.Join(home, ".claude") + "/", "unset"},
+		{custom, custom},
+	} {
+		fakeBin := filepath.Join(t.TempDir(), "claude")
+		script := "#!/bin/sh\nprintf '%s\\n' \"${CLAUDE_CONFIG_DIR-unset}\"\n"
+
+		if err := os.WriteFile(fakeBin, []byte(script), 0o700); err != nil { //nolint:gosec // test fixture executable
+			t.Fatalf("write fake cli: %v", err)
+		}
+
+		prov := domain.NewCLIProvider(domain.ProviderConfig{
+			ID:        "claude-cli",
+			Kind:      api.ProviderKindCLI,
+			Binary:    fakeBin,
+			ConfigDir: tc.configDir,
+		}, domain.ProviderFactoryOptions{
+			LookPath: func(s string) (string, error) { return s, nil },
+		})
+
+		var got strings.Builder
+
+		err := prov.StreamChat(context.Background(), domain.ChatRequest{
+			Messages: []api.StewardMessage{{Role: "user", Content: "hi"}},
+		}, func(ch api.StewardStreamChunk) error {
+			got.WriteString(ch.Text)
+
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("StreamChat(%q): %v", tc.configDir, err)
+		}
+
+		if strings.TrimSpace(got.String()) != tc.want {
+			t.Errorf("config dir %q: CLAUDE_CONFIG_DIR = %q, want %q", tc.configDir, got.String(), tc.want)
+		}
+	}
+}
+
+func TestVault_RetiredBuiltinsAreDroppedOnLoad(t *testing.T) {
+	t.Parallel()
+
+	vaultPath := filepath.Join(t.TempDir(), "steward.json")
+	doc := `{"version":1,"enabled":true,"active_provider":"ollama","providers":[
+		{"id":"gemini-cli","kind":"cli","binary":"gemini","builtin":true},
+		{"id":"ollama","kind":"openai","builtin":true},
+		{"id":"mine","kind":"openai","builtin":false}]}`
+
+	if err := os.WriteFile(vaultPath, []byte(doc), 0o600); err != nil {
+		t.Fatalf("write vault: %v", err)
+	}
+
+	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
+	if err != nil {
+		t.Fatalf("OpenVault: %v", err)
+	}
+
+	pub := v.Public()
+	got := make(map[string]string, len(pub.Providers))
+
+	for _, p := range pub.Providers {
+		got[p.ID] = p.BaseURL
+	}
+
+	for _, id := range []string{"gemini-cli", "ollama"} {
+		if _, ok := got[id]; ok {
+			t.Errorf("retired provider %q still listed", id)
+		}
+	}
+
+	if _, ok := got["mine"]; !ok {
+		t.Error("custom provider was dropped")
+	}
+
+	if got["lmstudio"] != "http://127.0.0.1:1234/v1" {
+		t.Errorf("lmstudio base_url = %q", got["lmstudio"])
+	}
+
+	if pub.ActiveProvider != "claude-cli" {
+		t.Errorf("active provider = %q, want claude-cli", pub.ActiveProvider)
+	}
+}

@@ -397,6 +397,12 @@ function selectProjectFilter(slug) {
   state.kanbanPlan = '';
   state.kanbanArea = '';
   state.movingBuildingId = null;
+  const projSel = document.getElementById('project-filter');
+  if (projSel) projSel.value = slug;
+  const planSel = document.getElementById('kanban-plan-filter');
+  if (planSel) planSel.value = '';
+  const areaSel = document.getElementById('kanban-area-filter');
+  if (areaSel) areaSel.value = '';
 }
 
 let codeReviewModal = null;
@@ -622,8 +628,8 @@ function updateDocumentTitle() {
   document.title = total > 0 ? `(${total}) ${baseTitle}` : baseTitle;
 }
 
-function switchView(name, updateHash = true) {
-  if (!RAIL_VIEWS.includes(name)) return;
+function switchView(name, updateHash = true, opts = {}) {
+  if (!RAIL_VIEWS.includes(name)) return Promise.resolve();
   const prevView = state.view;
   const applySwitch = () => {
     state.view = name;
@@ -646,6 +652,9 @@ function switchView(name, updateHash = true) {
     updateDocumentTitle();
     missionsController.setVisible(name === 'missions');
     knowledgeController.setVisible(name === 'knowledge');
+    if (name === 'orders' && !ordersController.isLoaded()) {
+      void ordersController.load();
+    }
     renderAllViews();
     stewardController?.refreshContextTray?.();
   };
@@ -656,9 +665,9 @@ function switchView(name, updateHash = true) {
     ? ((headingId && document.getElementById(headingId)) || panel)
     : null;
 
-  void transitionView(applySwitch, {
+  return transitionView(applySwitch, {
     focusTarget,
-    skipAnimation: !updateHash || !prevView || prevView === name,
+    skipAnimation: Boolean(opts.skipAnimation) || !updateHash || !prevView || prevView === name,
   });
 }
 
@@ -932,6 +941,15 @@ function scheduleRefresh() {
   }, 200);
 }
 
+let ordersRefreshTimer = null;
+function refreshOrders() {
+  if (ordersRefreshTimer) return;
+  ordersRefreshTimer = setTimeout(() => {
+    ordersRefreshTimer = null;
+    void ordersController.load();
+  }, 120);
+}
+
 function wireSSE() {
   const badge = document.getElementById('sse-badge');
   const es = createRealtimeClient({
@@ -948,6 +966,7 @@ function wireSSE() {
     onResync: (reason) => {
       if (reason === 'reconnect' || reason === 'online') {
         scheduleRefresh();
+        refreshOrders();
       } else {
         refreshInbox();
         refreshMissions();
@@ -1000,6 +1019,8 @@ function wireSSE() {
     });
   }
   es.addEventListener('MissionStateChanged', refreshMissions);
+  es.addEventListener('MissionRuntimeUpdated', refreshMissions);
+  es.addEventListener('OrdersUpdated', refreshOrders);
   es.addEventListener('KnowledgeUpdated', () => {
     if (knowledgeController.isVisible()) {
       void knowledgeController.loadGraph();
@@ -1195,6 +1216,8 @@ const kanbanPlansViews = createKanbanPlansViews({
   showBanner,
   clearBannerIfKind,
   refreshAll,
+  selectProjectFilter,
+  switchView,
   workflowForProject,
   findWorkflowStage,
   workflowStagesForSpecs,
@@ -1295,6 +1318,7 @@ const { renderInbox } = inboxView;
 
 const ordersController = createOrdersController({
   el,
+  apiFetch,
   showBanner,
   copyText: copyTextHelper,
   getMissions: () => state.missions,
@@ -1548,6 +1572,289 @@ function init() {
     }
   });
 
+  let spotlightPulseTimer = null;
+  let spotlightPulsedNode = null;
+
+  const cssEscape = (value) => {
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+      return CSS.escape(String(value));
+    }
+    return String(value).replace(/["\\]/g, '\\$&');
+  };
+
+  const pulseSpotlight = (node) => {
+    if (!node) return;
+    if (spotlightPulseTimer) {
+      clearTimeout(spotlightPulseTimer);
+      spotlightPulseTimer = null;
+    }
+    if (spotlightPulsedNode) {
+      spotlightPulsedNode.classList.remove('is-steward-spotlight');
+      spotlightPulsedNode = null;
+    }
+    for (const prev of document.querySelectorAll('.is-steward-spotlight')) {
+      prev.classList.remove('is-steward-spotlight');
+    }
+    node.scrollIntoView?.({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    node.classList.remove('is-steward-spotlight');
+    void node.offsetWidth;
+    node.classList.add('is-steward-spotlight');
+    spotlightPulsedNode = node;
+    spotlightPulseTimer = setTimeout(() => {
+      node.classList.remove('is-steward-spotlight');
+      if (spotlightPulsedNode === node) spotlightPulsedNode = null;
+      spotlightPulseTimer = null;
+    }, 1800);
+  };
+
+  const syncInboxStatusTabs = (status) => {
+    const tabForStatus = status === 'pending' ? 'open' : status === 'answered' ? 'answered' : 'all';
+    for (const b of document.querySelectorAll('[data-inbox-status], [data-inbox-tab]')) {
+      const active = b.dataset.inboxStatus
+        ? b.dataset.inboxStatus === status
+        : b.dataset.inboxTab === tabForStatus;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-pressed', String(active));
+      if (b.hasAttribute('aria-selected')) {
+        b.setAttribute('aria-selected', String(active));
+      }
+    }
+  };
+
+  const spotlightInPanel = async (target = {}) => {
+    const targetType = String(target?.target_type || target?.targetType || '').trim();
+    const rawId = String(target?.id || '').trim();
+    const targetProject = String(target?.project || '').trim();
+    const rawView = String(target?.view || '').trim();
+
+    if (targetType === 'view') {
+      const view = rawView || rawId;
+      if (!RAIL_VIEWS.includes(view)) {
+        return { success: false, error: `Spotlight target not found: view ${view}` };
+      }
+      if (targetProject && state.project !== targetProject) {
+        selectProjectFilter(targetProject);
+        await refreshAll();
+      }
+      await switchView(view, true, { skipAnimation: true });
+      const viewEl = document.getElementById(`view-${view}`);
+      if (!viewEl) {
+        return { success: false, error: `Spotlight target not found: view ${view}` };
+      }
+      pulseSpotlight(viewEl);
+      return {
+        success: true,
+        data: { view, target_type: 'view', id: view, selector: `#view-${view}` },
+      };
+    }
+
+    if (!rawId) {
+      return { success: false, error: `Spotlight target not found: ${targetType || 'unknown'} (missing id)` };
+    }
+
+    if (targetType === 'building') {
+      if (targetProject) {
+        state.activeVillageProject = targetProject;
+        if (state.project && state.project !== targetProject) {
+          selectProjectFilter(targetProject);
+          await refreshAll();
+        }
+      }
+      await switchView('village', true, { skipAnimation: true });
+      const node = villageCtrl.focusBuilding(rawId);
+      if (!node) {
+        return { success: false, error: `Spotlight target not found: building ${rawId}` };
+      }
+      pulseSpotlight(node);
+      const bId = node.dataset?.buildingId || rawId;
+      return {
+        success: true,
+        data: { view: 'village', target_type: 'building', id: bId, selector: `[data-building-id="${bId}"]` },
+      };
+    }
+
+    if (targetType === 'spec') {
+      await switchView('kanban', true, { skipAnimation: true });
+      let node = kanbanPlansViews.revealSpecCard(targetProject, rawId);
+      if (!node) {
+        let filterChanged = false;
+        if (targetProject && state.project !== targetProject) {
+          selectProjectFilter(targetProject);
+          filterChanged = true;
+        } else if (!targetProject && state.project) {
+          selectProjectFilter('');
+          filterChanged = true;
+        }
+        if (state.kanbanPlan) {
+          state.kanbanPlan = '';
+          const planSel = document.getElementById('kanban-plan-filter');
+          if (planSel) planSel.value = '';
+          filterChanged = true;
+        }
+        if (state.kanbanArea) {
+          state.kanbanArea = '';
+          const areaSel = document.getElementById('kanban-area-filter');
+          if (areaSel) areaSel.value = '';
+          filterChanged = true;
+        }
+        if (!state.includeArchived) {
+          state.includeArchived = true;
+          const archEl = document.getElementById('kanban-archived-toggle');
+          if (archEl) archEl.checked = true;
+          filterChanged = true;
+        }
+        if (filterChanged) {
+          await refreshAll();
+          node = kanbanPlansViews.revealSpecCard(targetProject, rawId);
+        }
+      }
+      if (!node) {
+        return { success: false, error: `Spotlight target not found: spec ${rawId}` };
+      }
+      pulseSpotlight(node);
+      return {
+        success: true,
+        data: { view: 'kanban', target_type: 'spec', id: rawId, selector: `[data-spec-id="${rawId}"]` },
+      };
+    }
+
+    if (targetType === 'plan') {
+      if (targetProject && state.project && state.project !== targetProject) {
+        selectProjectFilter(targetProject);
+        await refreshAll();
+      }
+      await switchView('plans', true, { skipAnimation: true });
+      let node = kanbanPlansViews.selectPlan(targetProject, rawId);
+      if (!node) {
+        let filterChanged = false;
+        if (targetProject && state.project !== targetProject) {
+          selectProjectFilter(targetProject);
+          filterChanged = true;
+        } else if (!targetProject && state.project) {
+          selectProjectFilter('');
+          filterChanged = true;
+        }
+        if (filterChanged) {
+          await refreshAll();
+          node = kanbanPlansViews.selectPlan(targetProject, rawId);
+        }
+      }
+      if (!node) {
+        return { success: false, error: `Spotlight target not found: plan ${rawId}` };
+      }
+      pulseSpotlight(node);
+      const sel = node.dataset?.selectPlan
+        ? `.plan-summary-card[data-select-plan="${node.dataset.selectPlan}"]`
+        : '#plan-detail-root';
+      return {
+        success: true,
+        data: { view: 'plans', target_type: 'plan', id: rawId, selector: sel },
+      };
+    }
+
+    if (targetType === 'decision' || targetType === 'question') {
+      await switchView('inbox', true, { skipAnimation: true });
+      let node = inboxView.revealItem({ questionId: rawId, missionId: rawId });
+      if (!node) {
+        let filterChanged = false;
+        if (state.inboxStatus !== 'all') {
+          state.inboxStatus = 'all';
+          syncInboxStatusTabs('all');
+          filterChanged = true;
+        }
+        if (targetProject && state.project !== targetProject) {
+          selectProjectFilter(targetProject);
+          filterChanged = true;
+        } else if (!targetProject && state.project) {
+          selectProjectFilter('');
+          filterChanged = true;
+        }
+        if (filterChanged) {
+          await refreshAll();
+          node = inboxView.revealItem({ questionId: rawId, missionId: rawId });
+        }
+      }
+      if (!node) {
+        return { success: false, error: `Spotlight target not found: ${targetType} ${rawId}` };
+      }
+      pulseSpotlight(node);
+      const selector = !node.dataset?.questionId && node.dataset?.missionId
+        ? `.inbox-item[data-mission-id="${node.dataset.missionId}"]`
+        : `.inbox-item[data-question-id="${node.dataset?.questionId || rawId}"]`;
+      return {
+        success: true,
+        data: { view: 'inbox', target_type: targetType, id: rawId, selector },
+      };
+    }
+
+    if (targetType === 'mission') {
+      const findMissionNode = () =>
+        document.querySelector(`#missions-feed .mission-feed-item[data-run-id="${cssEscape(rawId)}"]`);
+      await switchView('missions', true, { skipAnimation: true });
+      missionsController.setRunsCollapsed(false);
+      missionsController.selectRun(rawId);
+      let node = findMissionNode();
+      if (!node) {
+        let filterChanged = false;
+        if (targetProject && state.project !== targetProject) {
+          selectProjectFilter(targetProject);
+          filterChanged = true;
+        } else if (state.project) {
+          selectProjectFilter('');
+          filterChanged = true;
+        }
+        const profSel = document.getElementById('missions-profile-filter');
+        if (profSel && profSel.value) {
+          profSel.value = '';
+          profSel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (filterChanged) {
+          await refreshAll();
+        }
+        missionsController.setRunsCollapsed(false);
+        missionsController.selectRun(rawId);
+        node = findMissionNode();
+      }
+      if (!node) {
+        return { success: false, error: `Spotlight target not found: mission ${rawId}` };
+      }
+      pulseSpotlight(node);
+      return {
+        success: true,
+        data: { view: 'missions', target_type: 'mission', id: rawId, selector: `.mission-feed-item[data-run-id="${rawId}"]` },
+      };
+    }
+
+    if (targetType === 'order') {
+      await switchView('orders', true, { skipAnimation: true });
+      if (!ordersController.isLoaded()) {
+        await ordersController.load();
+      }
+      let selected = ordersController.selectOrder(rawId);
+      if (!selected) {
+        await ordersController.load();
+        selected = ordersController.selectOrder(rawId);
+      }
+      if (!selected) {
+        return { success: false, error: `Spotlight target not found: order ${rawId}` };
+      }
+      const esc = cssEscape(rawId);
+      const node =
+        document.querySelector(`.order-list-item[data-order-id="${esc}"]`) ||
+        document.querySelector(`.order-detail-card[data-order-id="${esc}"]`);
+      if (!node) {
+        return { success: false, error: `Spotlight target not found: order ${rawId}` };
+      }
+      pulseSpotlight(node);
+      return {
+        success: true,
+        data: { view: 'orders', target_type: 'order', id: rawId, selector: `[data-order-id="${rawId}"]` },
+      };
+    }
+
+    return { success: false, error: `Unsupported spotlight target_type: ${targetType}` };
+  };
+
   stewardController = createStewardController({
     apiFetch,
     renderMarkdown,
@@ -1565,8 +1872,10 @@ function init() {
     openWorkflowStudio: (opts) => void openWorkflowStudio(opts),
     getHubStatus: () => state.hubStatus,
     onDockOpenedNarrow: () => {
-      missionsController.setRunsCollapsed(true);
-      ordersController.setCollapsed(true);
+      if (window.innerWidth < 1280) {
+        missionsController.setRunsCollapsed(true);
+        ordersController.setCollapsed(true);
+      }
       closePeek();
     },
     getEstateSnapshot: () => ({
@@ -1583,6 +1892,7 @@ function init() {
       activeMissions: (state.missions || []).filter((m) => m.status === 'running' || m.status === 'queued').length,
       expeditionsCount: (scoutController.getExpeditions() || []).length,
     }),
+    spotlight: spotlightInPanel,
     navigate: async ({ view, project, spec_id, question_id }) => {
       if (project !== undefined && project !== null) {
         selectProjectFilter(project);
@@ -2039,7 +2349,7 @@ function init() {
     } catch {
       // Refresh UI even if workspace refresh endpoint returns an error.
     }
-    await refreshAll();
+    await Promise.all([refreshAll(), ordersController.load()]);
   });
 
   for (const btn of document.querySelectorAll('[data-close-dialog]')) {
@@ -2137,6 +2447,7 @@ function init() {
 
   wireSSE();
   void refreshAll();
+  void ordersController.load();
 }
 
 init();

@@ -10,14 +10,14 @@ The owner requested an embedded UI agent inside AgentInk — **Zarządca Włośc
 
 Two architectural requirements shaped the design:
 
-1. **Agnostic Agent & AI Providers**: the Steward agent loop must be decoupled from any specific vendor or transport. Out of the box it must support both **cheap local CLI providers** (Claude Code `haiku`, Antigravity/Google CLI `gemini-4-carbon-low`, Codex CLI, Gemini CLI — each with its own isolated settings folder such as `~/.claude`, `~/.codex`, `~/.gemini`) **and** **OpenAI-compatible HTTP API providers** (OpenRouter, Cloudflare Workers AI with `{account_id}` or custom Worker URL, Google Gemini API, OpenAI Nano, local Ollama, and custom endpoints).
+1. **Agnostic Agent & AI Providers**: the Steward agent loop must be decoupled from any specific vendor or transport. Out of the box it must support both **cheap local CLI providers** (Claude Code `haiku`, Antigravity/Google CLI `gemini-4-carbon-low`, Pi CLI, Codex CLI — each with its own isolated settings folder such as `~/.claude`, `~/.codex`) **and** **OpenAI-compatible HTTP API providers** (OpenRouter, Cloudflare Workers AI with `{account_id}` or custom Worker URL, Google Gemini API, OpenAI Nano, local LM Studio, and custom endpoints).
 2. **Strict CSP & Zero-Build Web Panel**: `internal/web/` enforces `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'` with zero npm build step and zero `innerHTML` (`ADR 0011`, `ADR 0012`, `DESIGN.md`). Therefore, LLM requests must be proxied by `inkd` rather than calling third-party hosts from the browser, keeping API keys strictly local on disk (`chmod 0600`).
 
 ## Decision
 
 1. **New bounded context `internal/steward/` (ADR 0001)**:
    - `internal/steward/domain/provider.go`: defines the provider-agnostic `AIProvider` interface (`StreamChat`, `TestConnection`) emitting normalized `api.StewardStreamChunk` events (`text_delta`, `thinking_delta`, `tool_use_start`, `tool_use_end`, `done`, `error`).
-   - `internal/steward/domain/cli_provider.go`: local CLI adapter supporting `claude`, `agy`, `codex`, `gemini`, and generic dialects with per-provider config directories (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `ANTIGRAVITY_CONFIG_DIR`) and `--settings` files. Disables built-in CLI shell tools (`--tools ""` / `--disable-slash-commands`) and parses fenced ```` ```steward-tool ```` JSON blocks into normalized `tool_use_start` / `tool_use_end` events so the agent loop is identical across CLI and HTTP providers.
+   - `internal/steward/domain/cli_provider.go`: local CLI adapter supporting `claude`, `agy`, `pi`, `codex`, and generic dialects with per-provider config directories (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `ANTIGRAVITY_CONFIG_DIR`) and `--settings` files. Disables built-in CLI shell tools (`--tools ""` / `--disable-slash-commands`) and parses fenced ```` ```steward-tool ```` JSON blocks into normalized `tool_use_start` / `tool_use_end` events so the agent loop is identical across CLI and HTTP providers.
    - `internal/steward/domain/openai_provider.go`: zero-dependency `net/http` SSE client for OpenAI-compatible `/chat/completions`, including Cloudflare `{account_id}` URL expansion, OpenRouter headers, streamed `delta.tool_calls` assembly, and balanced-JSON argument salvage.
    - `internal/steward/domain/vault.go`: persists Steward profile and provider settings atomically in `<data>/steward.json` with `chmod 0600` (outside `events.jsonl`), masking API keys on all `GET` responses.
    - `internal/steward/chat/handler.go`: exposes `/v1/steward/config`, `/v1/steward/providers/{id}`, `/v1/steward/test`, and SSE `/v1/steward/chat` (clearing the 60s server write deadline for streaming), wrapped in `httpapi.LocalLaunchGuard` on TCP.
@@ -36,5 +36,5 @@ Two architectural requirements shaped the design:
 ## Consequences
 
 - Zero new Go module dependencies; `bin/ink` stays decoupled from `internal/web` and DuckDB.
-- Both local cheap CLI subscriptions (`claude haiku`, `agy gemini-4-carbon-low`) and cheap HTTP gateways (`OpenRouter`, `Cloudflare Workers AI`, `Gemini Flash-Lite`, `Ollama`) work behind one uniform streaming & tool-calling contract.
+- Both local cheap CLI subscriptions (`claude haiku`, `agy gemini-4-carbon-low`) and cheap HTTP gateways (`OpenRouter`, `Cloudflare Workers AI`, `Gemini Flash-Lite`, `LM Studio`) work behind one uniform streaming & tool-calling contract.
 - Zero-value `config.Config{}` in tests never invokes external CLIs or networks unless a test explicitly calls `/v1/steward/chat` or `/v1/steward/test`.

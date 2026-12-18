@@ -1,0 +1,112 @@
+{
+  "buildings": [
+    {
+      "id": "b-posthouse",
+      "type": "posthouse",
+      "label": "Post House",
+      "gx": 7,
+      "gy": 4
+    },
+    {
+      "id": "b-guildboard",
+      "type": "guildboard",
+      "label": "Guild Board",
+      "gx": 1,
+      "gy": 0,
+      "stageRole": "backlog",
+      "boundStages": [
+        "backlog"
+      ]
+    },
+    {
+      "id": "b-watchtower",
+      "type": "watchtower",
+      "label": "Watchtower",
+      "gx": 5,
+      "gy": 0,
+      "stageRole": "analysis",
+      "boundStages": [
+        "analyst",
+        "researcher"
+      ]
+    },
+    {
+      "id": "b-windmill",
+      "type": "windmill",
+      "label": "Architect Study",
+      "gx": 1,
+      "gy": 5,
+      "stageRole": "architecture",
+      "boundStages": [
+        "architect"
+      ]
+    },
+    {
+      "id": "b-forge",
+      "type": "forge",
+      "label": "Blacksmith Forge",
+      "gx": 5,
+      "gy": 2,
+      "stageRole": "development",
+      "boundStages": [
+        "developer"
+      ]
+    },
+    {
+      "id": "b-gate",
+      "type": "gate",
+      "label": "Stone Gate",
+      "gx": 5,
+      "gy": 6,
+      "stageRole": "qa",
+      "boundStages": [
+        "qa"
+      ]
+    },
+    {
+      "id": "b-oak",
+      "type": "oak",
+      "label": "Oak Archive",
+      "gx": 7,
+      "gy": 1,
+      "stageRole": "done",
+      "boundStages": [
+        "done"
+      ]
+    },
+    {
+      "id": "b-garrison",
+      "type": "garrison",
+      "label": "Garrison",
+      "gx": 3,
+      "gy": 3
+    },
+    {
+      "id": "b-library",
+      "type": "library",
+      "label": "Herbarium Study",
+      "gx": 0,
+      "gy": 2
+    }
+  ],
+  "roads": [
+    "2,0",
+    "3,0",
+    "4,0",
+    "2,1",
+    "2,2",
+    "3,2",
+    "4,2",
+    "2,3",
+    "4,3",
+    "5,3",
+    "2,4",
+    "3,4",
+    "4,4",
+    "5,4",
+    "6,4",
+    "2,5",
+    "3,6",
+    "4,6"
+  ]
+}

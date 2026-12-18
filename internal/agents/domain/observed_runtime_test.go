@@ -12,7 +12,12 @@ const (
 	modelOpus = "opus"
 )
 
-var testHooks = HookInjection{InkBin: "/opt/ink/bin/ink", Socket: "/run/ink.sock", ClaudeSettings: "/data/hooks/claude-settings.json"}
+var testHooks = HookInjection{
+	InkBin:         "/opt/ink/bin/ink",
+	Socket:         "/run/ink.sock",
+	ClaudeSettings: "/data/hooks/claude-settings.json",
+	PiExtension:    "/data/hooks/pi-agentink-hook.js",
+}
 
 func TestObserveLaunchClaudeGetsSettingsBeforePromptAndIdentity(t *testing.T) {
 	t.Parallel()
@@ -206,4 +211,66 @@ func firstOf(xs []any) any {
 	}
 
 	return xs[0]
+}
+
+func TestObserveLaunchPiGetsExtensionBeforePromptAndIdentity(t *testing.T) {
+	t.Parallel()
+
+	req := LaunchRequest{
+		MissionID: "01M9Y214G4DYDY9KYJTMN4E51P", Project: "agentink",
+		Command: []string{AgentPi, flagModel, "gemini-4-neon", "--thinking", "medium", "--", "fix it"},
+		Env:     map[string]string{"GEMINI_API_KEY": "secret-val", EnvSocket: "/old.sock"},
+	}
+
+	got := ObserveLaunch(req, testHooks)
+
+	want := []string{AgentPi, flagModel, "gemini-4-neon", "--thinking", "medium", "--extension", testHooks.PiExtension, "--", "fix it"}
+	if !slices.Equal(got.Command, want) {
+		t.Fatalf("argv: %q, want %q", got.Command, want)
+	}
+
+	if got.Env[EnvMissionID] != req.MissionID || got.Env[EnvProject] != "agentink" ||
+		got.Env[EnvSocket] != testHooks.Socket || got.Env[EnvInkBin] != testHooks.InkBin ||
+		got.Env[EnvRedactEnv] != "GEMINI_API_KEY" {
+		t.Fatalf("env: %v", got.Env)
+	}
+
+	// Without `--` (e.g. reopen without prompt), --extension appends cleanly.
+	noPrompt := InjectHookFlags([]string{"/Users/me/.local/bin/pi", "--session", "abc-123"}, testHooks)
+
+	wantNoPrompt := []string{"/Users/me/.local/bin/pi", "--session", "abc-123", "--extension", testHooks.PiExtension}
+	if !slices.Equal(noPrompt, wantNoPrompt) {
+		t.Fatalf("no -- argv: %q, want %q", noPrompt, wantNoPrompt)
+	}
+
+	// Rendered extension contains the managed marker, hook invocation, and fallback binary.
+	ext := string(PiHookExtensionWithFallback("/opt/agentink/bin/ink"))
+	if !slices.Contains([]bool{
+		len(ext) > 200,
+		containsAll(ext, "// agentink-managed-pi-hook", `"/opt/agentink/bin/ink"`, `"hook", "pi"`, `pi.on("session_start"`, `pi.on("tool_execution_start"`, `pi.on("tool_execution_end"`, `pi.on("agent_settled"`, `pi.on("session_shutdown"`),
+	}, false) {
+		return
+	}
+
+	t.Fatalf("PiHookExtensionWithFallback missing expected content:\n%s", ext)
+}
+
+func containsAll(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if !slices.Contains([]bool{len(sub) == 0 || indexString(s, sub) >= 0}, true) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func indexString(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+
+	return -1
 }

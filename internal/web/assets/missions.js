@@ -174,6 +174,7 @@ export function createMissionsController(deps) {
   const ui = {
     kindFilter: 'all',
     statusFilter: 'active',
+    profileFilter: '',
     search: '',
     logQuery: '',
     logKind: 'all',
@@ -240,6 +241,12 @@ export function createMissionsController(deps) {
     const waiting = isWaitingMission(m);
     const needsPerm = active && m.activity_state === 'awaiting_permission';
     const activityText = missionActivityText(m);
+    const subagents = Array.isArray(m.subagents) ? m.subagents : [];
+    const subagentCount = Number.isFinite(m.subagent_count) ? m.subagent_count : subagents.length;
+    const hasSubagents = Boolean(m.has_subagents) || subagentCount > 0;
+    const shells = Array.isArray(m.shells) ? m.shells : [];
+    const shellCount = Number.isFinite(m.shell_count) ? m.shell_count : shells.length;
+    const hasShells = Boolean(m.has_shells) || shellCount > 0;
     return {
       kind: 'mission',
       id: m.mission_id,
@@ -257,6 +264,12 @@ export function createMissionsController(deps) {
       activity_tool: m.activity_tool || '',
       activity_detail: m.activity_detail || '',
       activity_label: activityText,
+      has_subagents: active && hasSubagents,
+      subagent_count: active ? subagentCount : 0,
+      subagents: active ? subagents : [],
+      has_shells: active && hasShells,
+      shell_count: active ? shellCount : 0,
+      shells: active ? shells : [],
       created_at: m.created_at || '',
       updated_at: m.updated_at || m.created_at || '',
       finished_at: m.finished_at || '',
@@ -297,6 +310,12 @@ export function createMissionsController(deps) {
       activity_state: '',
       activity_tool: '',
       activity_label: wpSummary,
+      has_subagents: false,
+      subagent_count: 0,
+      subagents: [],
+      has_shells: false,
+      shell_count: 0,
+      shells: [],
       created_at: exp.created_at || '',
       updated_at: exp.updated_at || exp.created_at || '',
       finished_at: '',
@@ -343,11 +362,21 @@ export function createMissionsController(deps) {
 
     return scoped.filter((r) => {
       if (ui.kindFilter !== 'all' && r.kind !== ui.kindFilter) return false;
+      if (ui.profileFilter && String(r.profile || '').toLowerCase() !== ui.profileFilter.toLowerCase()) return false;
       if (ui.statusFilter === 'active' && !r.is_active) return false;
       if (ui.statusFilter === 'waiting' && !r.is_waiting) return false;
       if (ui.statusFilter === 'ended' && r.is_active) return false;
       if (tokens.length > 0) {
-        const hay = [r.title, r.prompt, r.id, r.project || 'global', r.cwd, r.profile, r.model, r.workflow, r.spec_id, r.status, r.activity_label, r.activity_detail]
+        const subHay = (r.subagents ?? []).map((s) => `${s.role || ''} ${s.agent_type || ''} ${s.id || ''}`).join(' ');
+        const shellHay = (r.shells ?? []).map((s) => `${s.name || ''} ${s.command || ''} ${s.pid || ''}`).join(' ');
+        const hay = [
+          r.title, r.prompt, r.id, r.project || 'global', r.cwd, r.profile, r.model, r.workflow, r.spec_id,
+          r.status, r.activity_label, r.activity_detail,
+          r.has_subagents ? 'subagent subagents' : '',
+          r.has_shells ? 'shell shells' : '',
+          subHay,
+          shellHay,
+        ]
           .join(' ')
           .toLowerCase();
         for (const tok of tokens) {
@@ -360,6 +389,10 @@ export function createMissionsController(deps) {
             if (sv === 'waiting' && !r.is_waiting) return false;
             if (sv === 'active' && !r.is_active) return false;
             if (sv === 'ended' && r.is_active) return false;
+          } else if (tok.startsWith('has:') && tok.length > 4) {
+            const hv = tok.slice(4);
+            if ((hv === 'subagent' || hv === 'subagents') && !r.has_subagents) return false;
+            if ((hv === 'shell' || hv === 'shells') && !r.has_shells) return false;
           } else if (!hay.includes(tok)) {
             return false;
           }
@@ -412,16 +445,21 @@ export function createMissionsController(deps) {
   function renderHeaderStats(scoped) {
     const statsEl = document.getElementById('missions-header-stats');
     if (!statsEl) return;
+    const t = currentText();
     const pl = isPolish();
     const active = scoped.filter((r) => r.is_active).length;
     const waiting = scoped.filter((r) => r.is_waiting).length;
     const missionsCount = scoped.filter((r) => r.kind === 'mission').length;
     const scoutsCount = scoped.filter((r) => r.kind === 'scout').length;
+    const totalSubagents = scoped.reduce((sum, r) => sum + (r.is_active ? (r.subagent_count || 0) : 0), 0);
+    const totalShells = scoped.reduce((sum, r) => sum + (r.is_active ? (r.shell_count || 0) : 0), 0);
 
     setChildren(
       statsEl,
       el('span', { class: `pill ${active > 0 ? 'pill-agent' : 'pill-muted'}` }, pl ? `${active} aktywne` : `${active} active`),
       waiting > 0 ? el('span', { class: 'pill pill-warn' }, pl ? `${waiting} czeka` : `${waiting} waiting`) : null,
+      totalSubagents > 0 ? el('span', { class: 'pill pill-subagent' }, t.subagentsPill(totalSubagents)) : null,
+      totalShells > 0 ? el('span', { class: 'pill pill-shell' }, t.shellsPill(totalShells)) : null,
       el('span', { class: 'pill pill-muted' }, pl ? `${missionsCount} misje` : `${missionsCount} missions`),
       scoutsCount > 0 ? el('span', { class: 'pill pill-muted' }, `${scoutsCount} scout`) : null,
     );
@@ -430,6 +468,11 @@ export function createMissionsController(deps) {
   function renderFeedItem(run) {
     const selected = run.id === ui.selectedId;
     const statusText = run.activity_label || run.status;
+    const t = currentText();
+    const hasRuntimeBadges = run.is_active && (run.has_subagents || run.has_shells);
+    const shellFeedText = run.shell_count === 1 && run.shells[0]?.name
+      ? `${t.shellsPill(1)} · ${run.shells[0].name}`
+      : t.shellsPill(run.shell_count);
     return el(
       'li',
       { class: 'missions-feed-li' },
@@ -469,6 +512,14 @@ export function createMissionsController(deps) {
           run.model ? ` (${run.model})` : '',
           run.spec_id ? ` · ${run.spec_id}` : '',
         ),
+        hasRuntimeBadges
+          ? el(
+              'div',
+              { class: 'mission-feed-runtime' },
+              run.has_subagents ? el('span', { class: 'pill pill-subagent' }, t.subagentsPill(run.subagent_count)) : null,
+              run.has_shells ? el('span', { class: 'pill pill-shell' }, shellFeedText) : null,
+            )
+          : null,
       ),
     );
   }
@@ -695,9 +746,78 @@ export function createMissionsController(deps) {
       el('span', { class: `pill ${runStatusPillClass(run)}` }, run.status),
       el('span', { class: 'pill pill-muted' }, run.project ? projectNameFor(run.project) : 'Global (no project)'),
       el('span', { class: 'pill pill-agent' }, `${run.profile}${run.model ? ` · ${run.model}` : ''}${run.effort ? ` · ${run.effort}` : ''}`),
+      run.is_active && run.has_subagents ? el('span', { class: 'pill pill-subagent' }, t.subagentsPill(run.subagent_count)) : null,
+      run.is_active && run.has_shells ? el('span', { class: 'pill pill-shell' }, t.shellsPill(run.shell_count)) : null,
       run.spec_id ? el('span', { class: 'pill pill-rec' }, run.spec_id) : null,
       run.exit_code !== null && run.exit_code !== undefined ? el('span', { class: 'mono-meta' }, `exit ${run.exit_code}`) : null,
     ];
+
+    const runtimeStrip = run.is_active && run.kind === 'mission'
+      ? el(
+          'div',
+          { class: 'missions-runtime-strip', role: 'region', 'aria-label': t.runtimeStripAria },
+          el(
+            'div',
+            { class: 'missions-runtime-group' },
+            el(
+              'div',
+              { class: 'missions-runtime-group-head' },
+              el('span', { class: 'field-label' }, t.subagentsLabel),
+              el(
+                'span',
+                { class: `pill ${run.has_subagents ? 'pill-subagent' : 'pill-muted'}` },
+                run.has_subagents ? t.subagentsYes(run.subagent_count) : t.subagentsNone,
+              ),
+            ),
+            run.subagents.length
+              ? el(
+                  'ul',
+                  { class: 'missions-runtime-chips', role: 'list' },
+                  ...run.subagents.map((sub) => {
+                    const primary = sub.role || sub.agent_type || sub.id;
+                    const secondary = sub.role && sub.agent_type && sub.agent_type !== sub.role ? sub.agent_type : '';
+                    return el(
+                      'li',
+                      { class: 'missions-runtime-chip is-subagent', title: `${primary}${sub.id ? ` (${sub.id})` : ''}${sub.source ? ` · ${sub.source}` : ''}` },
+                      el('span', { class: 'missions-runtime-chip-name' }, primary),
+                      secondary ? el('span', { class: 'mono-meta' }, secondary) : null,
+                    );
+                  }),
+                )
+              : null,
+          ),
+          el(
+            'div',
+            { class: 'missions-runtime-group' },
+            el(
+              'div',
+              { class: 'missions-runtime-group-head' },
+              el('span', { class: 'field-label' }, t.shellsLabel),
+              el(
+                'span',
+                { class: `pill ${run.has_shells ? 'pill-shell' : 'pill-muted'}` },
+                run.has_shells ? t.shellsActive(run.shell_count) : t.shellsNone,
+              ),
+            ),
+            run.shells.length
+              ? el(
+                  'ul',
+                  { class: 'missions-runtime-chips', role: 'list' },
+                  ...run.shells.map((sh) =>
+                    el(
+                      'li',
+                      { class: 'missions-runtime-chip is-shell', title: sh.command || sh.name || sh.id },
+                      el('span', { class: 'missions-runtime-chip-name' }, sh.name || 'shell'),
+                      sh.pid ? el('span', { class: 'mono-meta' }, `PID ${sh.pid}`) : null,
+                      sh.background ? el('span', { class: 'missions-runtime-bg-tag' }, t.shellBgBadge) : null,
+                      sh.command ? el('code', { class: 'missions-runtime-chip-cmd' }, sh.command) : null,
+                    ),
+                  ),
+                )
+              : null,
+          ),
+        )
+      : null;
 
     const timeBits = [];
     if (run.created_at) timeBits.push(`Started ${fmtDateTime(run.created_at)}`);
@@ -706,20 +826,33 @@ export function createMissionsController(deps) {
     timeBits.push(`id: ${run.id}`);
 
     const dsl = parseMissionSearchDSL(ui.logQuery);
-    const promptBlock = run.prompt
-      ? el(
+    const promptSlot = document.getElementById('missions-prompt-slot');
+    if (promptSlot) {
+      if (run.prompt) {
+        promptSlot.hidden = false;
+        const promptDetails = el(
           'details',
           {
             class: 'missions-prompt-details',
-            open: ui.promptOpenFor === run.id || dsl.wantsPrompt || run.prompt.length <= 220,
+            open: ui.promptOpenFor === run.id || dsl.wantsPrompt,
             onToggle: (e) => {
               ui.promptOpenFor = e.currentTarget.open ? run.id : '';
             },
           },
-          el('summary', {}, t.promptMetaHeading),
+          el(
+            'summary',
+            { class: 'missions-prompt-summary' },
+            el('strong', {}, t.promptMetaHeading),
+            run.cwd ? el('span', { class: 'mono-meta missions-prompt-cwd' }, run.cwd) : null,
+          ),
           el('div', { class: 'missions-prompt-text md-prose' }, ...renderMarkdown(el, run.prompt, { onOpenFile, onOpenCode })),
-        )
-      : null;
+        );
+        setChildren(promptSlot, promptDetails);
+      } else {
+        promptSlot.hidden = true;
+        promptSlot.replaceChildren();
+      }
+    }
 
     const questionsBlock = questions.length
       ? el(
@@ -750,9 +883,9 @@ export function createMissionsController(deps) {
       ),
       el('div', { class: 'meta-row missions-detail-meta' }, ...metaItems),
       el('div', { class: 'mono-meta missions-detail-submeta' }, timeBits.join(' · ')),
+      runtimeStrip,
       run.reason ? el('div', { class: 'form-error missions-detail-reason', role: 'status' }, run.reason) : null,
       questionsBlock,
-      promptBlock,
     );
 
     syncChatComposer(run);
@@ -826,7 +959,7 @@ export function createMissionsController(deps) {
     syncDslChips();
     syncDslAssist();
     if (dsl.wantsPrompt) {
-      const promptDetails = document.querySelector('#missions-detail-head .missions-prompt-details');
+      const promptDetails = document.querySelector('#missions-prompt-slot .missions-prompt-details');
       if (promptDetails) promptDetails.open = true;
     }
     if (currentRun && currentRun.kind === 'mission') {
@@ -1187,6 +1320,18 @@ export function createMissionsController(deps) {
     renderStatusTabCounters(scoped);
     renderHeaderStats(scoped);
 
+    const profileSel = document.getElementById('missions-profile-filter');
+    if (profileSel) {
+      const plNow = isPolish();
+      const profiles = [...new Set(scoped.map((r) => String(r.profile || '').trim()).filter(Boolean))].sort();
+      const opts = [
+        el('option', { value: '' }, plNow ? 'Profil: wszystkie' : 'Profile: all'),
+        ...profiles.map((p) => el('option', { value: p }, p)),
+      ];
+      setChildren(profileSel, ...opts);
+      profileSel.value = profiles.includes(ui.profileFilter) ? ui.profileFilter : '';
+    }
+
     const filtered = filterRuns(scoped);
     const metaEl = document.getElementById('missions-list-meta');
     if (metaEl) {
@@ -1290,6 +1435,11 @@ export function createMissionsController(deps) {
 
     document.getElementById('missions-search')?.addEventListener('input', (e) => {
       ui.search = e.currentTarget.value || '';
+      render();
+    });
+
+    document.getElementById('missions-profile-filter')?.addEventListener('change', (e) => {
+      ui.profileFilter = e.currentTarget.value || '';
       render();
     });
 

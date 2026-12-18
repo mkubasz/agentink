@@ -183,7 +183,10 @@ func (v *Vault) applyStoredProviders(savedProviders []ProviderConfig, activeProv
 		if existing, ok := v.providers[id]; ok {
 			v.providers[id] = mergeBuiltinProvider(existing, saved)
 		} else {
-			saved.Builtin = false
+			// A stored builtin that is no longer in the catalog was retired.
+			if saved.Builtin {
+				continue
+			}
 
 			v.order = append(v.order, id)
 			v.providers[id] = cloneProvider(saved)
@@ -198,7 +201,7 @@ func (v *Vault) applyStoredProviders(savedProviders []ProviderConfig, activeProv
 }
 
 func (v *Vault) pickInitialProvider() string {
-	for _, id := range []string{"claude-cli", "agy-cli", "pi-cli", "codex-cli", "gemini-cli"} {
+	for _, id := range []string{"claude-cli", "agy-cli", "pi-cli", "codex-cli"} {
 		if p, ok := v.providers[id]; ok && p.Binary != "" {
 			if _, err := v.lookPath(p.Binary); err == nil {
 				return id

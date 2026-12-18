@@ -35,6 +35,7 @@ const (
 	EnvLogFormat         = "AGENTINK_LOG_FORMAT"
 	EnvInkBin            = "AGENTINK_BIN"
 	EnvWebDir            = "AGENTINK_WEB_DIR"
+	EnvStewardOffline    = "AGENTINK_STEWARD_OFFLINE"
 )
 
 // Feature toggles and defaults.
@@ -81,6 +82,9 @@ type Config struct {
 	RexServer string
 	// EnableAgentLaunch opts in to live agent mission dispatch (default false).
 	EnableAgentLaunch bool
+	// StewardOffline disables host CLI probing in Steward's vault and keeps
+	// Orders/Knowledge evaluation in deterministic offline heuristic mode.
+	StewardOffline bool
 	// InkBin is the `ink` binary agent hooks run (ADR 0016); empty means the
 	// `ink` beside inkd, then `ink` on PATH.
 	InkBin string
@@ -162,6 +166,7 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		RexBin:            first(getenv(EnvRex), "auto"),
 		RexServer:         strings.TrimSpace(getenv(EnvRexServer)),
 		EnableAgentLaunch: parseBoolToggle(getenv(EnvEnableAgentLaunch)),
+		StewardOffline:    parseBoolToggle(getenv(EnvStewardOffline)),
 		InkBin:            strings.TrimSpace(getenv(EnvInkBin)),
 		MaxActiveMissions: DefaultMaxActiveMissions,
 		ProfilesFile:      strings.TrimSpace(getenv(EnvProfilesFile)),

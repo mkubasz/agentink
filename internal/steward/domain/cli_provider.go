@@ -21,7 +21,7 @@ const (
 )
 
 // CLIProvider executes inference through a local AI CLI binary (Claude Code,
-// Antigravity CLI, Codex CLI, Gemini CLI, or generic CLI) using its own
+// Antigravity CLI, Pi CLI, Codex CLI, or generic CLI) using its own
 // isolated settings directory and cheap model flags while speaking the exact
 // same StewardStreamChunk protocol as HTTP API providers.
 type CLIProvider struct {
