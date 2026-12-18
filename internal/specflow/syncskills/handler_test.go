@@ -139,12 +139,13 @@ func TestSync_GlobalNoneDetectedAndAllInstallsFromScratch(t *testing.T) {
 		gotAgents = append(gotAgents, tr.Agent)
 	}
 
-	wantAgents := []string{syncskills.AgentAgents, syncskills.AgentClaude, syncskills.AgentAgy, syncskills.AgentCodex}
+	wantAgents := []string{syncskills.AgentAgents, syncskills.AgentClaude, syncskills.AgentAgy, syncskills.AgentPi, syncskills.AgentCodex}
 	if !slices.Equal(gotAgents, wantAgents) {
 		t.Fatalf("agents = %v, want %v", gotAgents, wantAgents)
 	}
 
 	assertFileContent(t, filepath.Join(home, ".agents", "skills", "spec-flow", "SKILL.md"), "# spec-flow v2\n")
+	assertFileContent(t, filepath.Join(home, ".pi", "agent", "skills", "spec-flow", "SKILL.md"), "# spec-flow v2\n")
 	assertFileContent(t, filepath.Join(home, ".codex", "skills", "spec", "SKILL.md"), "# spec stub v2\n")
 }
 

@@ -1,6 +1,8 @@
 /* Project Village view: 8x8 isometric pixel-art island, Settlers HUD,
    Build Mode palette/tools, building catalog, and Building Inspector. */
 
+import { panelText } from '/assets/steward/i18n.js';
+
 export const GRID_SIZE = 8;
 export const MAX_BUILDINGS_PER_VILLAGE = 24;
 
@@ -162,28 +164,25 @@ export function createVillageController(ctx) {
     }
 
     const inst = document.getElementById('build-instruction');
-    if (state.buildTool === 'place') {
-      inst.textContent = 'Pick a building blueprint below, then click any highlighted tile on the island to place it.';
-    } else if (state.buildTool === 'move') {
-      inst.textContent = state.movingBuildingId
-        ? 'Now click any open highlighted tile on the island to relocate the selected building.'
-        : 'Click any existing building to pick it up, then click its destination tile.';
-    } else if (state.buildTool === 'road') {
-      inst.textContent = 'Click any open tile to paint or clear warm ochre village roads.';
-    } else if (state.buildTool === 'remove') {
-      inst.textContent = 'Click any building to demolish it (use Reset Layout anytime to restore defaults).';
+    if (inst) {
+      inst.textContent = '';
+      inst.hidden = true;
     }
 
     const strip = document.getElementById('blueprint-strip');
+    if (!strip) return;
     strip.hidden = state.buildTool !== 'place';
     strip.replaceChildren(
-      ...BUILDING_CATALOG.map((bp) =>
-        el(
+      ...BUILDING_CATALOG.map((bp) => {
+        const picked = state.selectedBlueprint === bp.type;
+        return el(
           'button',
           {
             type: 'button',
-            class: `blueprint-card${state.selectedBlueprint === bp.type ? ' is-picked' : ''}`,
-            'aria-pressed': String(state.selectedBlueprint === bp.type),
+            role: 'option',
+            class: `blueprint-card${picked ? ' is-picked is-selected' : ''}`,
+            dataset: { blueprint: bp.type },
+            'aria-selected': String(picked),
             onClick: () => {
               state.selectedBlueprint = bp.type;
               state.buildTool = 'place';
@@ -191,9 +190,14 @@ export function createVillageController(ctx) {
             },
           },
           el('img', { class: 'blueprint-thumb', src: bp.sprite, alt: '' }),
-          el('span', {}, el('span', { class: 'blueprint-name' }, bp.name), el('span', { class: 'blueprint-role' }, bp.role)),
-        ),
-      ),
+          el(
+            'span',
+            { class: 'blueprint-meta' },
+            el('span', { class: 'blueprint-name' }, bp.name),
+            el('span', { class: 'blueprint-role' }, bp.role),
+          ),
+        );
+      }),
     );
   }
 
@@ -327,17 +331,7 @@ export function createVillageController(ctx) {
           onBuildingClick(proj, layout, bld);
         },
       },
-      el(
-        'div',
-        { class: 'settlers-overhead' },
-        el('div', { class: 'overhead-top' }, el('span', { class: 'overhead-name' }, bld.label), el('span', { class: statClass }, m.badgeText)),
-        m.total > 0 || m.kind === 'inbox'
-          ? el('div', { class: 'settlers-bar', 'aria-hidden': 'true' }, el('div', { class: barFillClass, style: { width: `${m.pct}%` } }))
-          : m.queued
-            ? el('span', { class: 'scaffolding-tag' }, 'Queued')
-            : null,
-        isAlert ? el('span', { class: 'beacon-pip', 'aria-hidden': 'true' }) : null,
-      ),
+      isSelected ? el('span', { class: 'game-select-chevron', 'aria-hidden': 'true' }, '▼') : null,
       m.working && bp.smoke ? el('span', { class: 'work-smoke', 'aria-hidden': 'true' }) : null,
       m.working && bp.smoke ? el('span', { class: 'work-smoke s2', 'aria-hidden': 'true' }) : null,
       m.activeMissions?.length
@@ -357,7 +351,23 @@ export function createVillageController(ctx) {
             ),
           )
         : null,
+      isSelected ? el('span', { class: 'game-select-ring', 'aria-hidden': 'true' }) : null,
       el('img', { class: 'building-sprite', src: bp.sprite, alt: '' }),
+      el(
+        'div',
+        { class: 'settlers-overhead' },
+        el('div', { class: 'overhead-top' }, el('span', { class: 'overhead-name' }, bld.label), el('span', { class: statClass }, m.badgeText)),
+        m.total > 0 || m.kind === 'inbox' || (m.kind === 'garrison' && m.working)
+          ? el(
+              'div',
+              { class: 'settlers-bar', 'aria-hidden': 'true' },
+              el('div', { class: barFillClass, style: { width: `${m.kind === 'garrison' ? 100 : m.pct}%` } }),
+            )
+          : m.queued
+            ? el('span', { class: 'scaffolding-tag' }, 'Queued')
+            : null,
+        isAlert ? el('span', { class: 'beacon-pip', 'aria-hidden': 'true' }) : null,
+      ),
     );
   }
 
@@ -441,22 +451,50 @@ export function createVillageController(ctx) {
       return buildBuildingNode(proj, layout, b, leftPct, topPct, b.gx + b.gy + 12);
     });
 
-    stage.replaceChildren(
-      el(
-        'div',
-        { class: 'iso-board-wrap' },
-        el('img', {
-          class: 'iso-island-img',
-          src: '/assets/img/pixel-island-empty.jpg',
-          alt: `Isometric pixel-art floating island for ${proj.name} Village`,
-        }),
-        el('div', { class: 'iso-board' }, svg, ...buildingNodes),
-      ),
+    const mobileChips = layout.buildings.map((b) => {
+      const bm = getBuildingMetrics(proj, b);
+      const active = state.selectedBuildingId === b.id;
+      return el(
+        'button',
+        {
+          type: 'button',
+          class: `btn btn-xs ${active ? 'btn-primary ' : 'btn-quiet '}village-mobile-chip${active ? ' is-selected' : ''}${bm.blocked ? ' is-alert' : ''}`,
+          dataset: { buildingId: b.id, buildingType: b.type },
+          'aria-pressed': active ? 'true' : 'false',
+          onClick: () => onBuildingClick(proj, layout, b),
+        },
+        el('span', { class: 'village-mobile-chip-name' }, b.label),
+        el('span', { class: 'village-mobile-chip-stat' }, bm.badgeText),
+      );
+    });
+
+    const boardWrap = el(
+      'div',
+      { class: 'iso-board-wrap' },
+      el('img', {
+        class: 'iso-island-img',
+        src: '/assets/img/pixel-island-empty.jpg',
+        alt: `Isometric pixel-art floating island for ${proj.name} Village`,
+      }),
+      el('div', { class: 'iso-board' }, svg, ...buildingNodes),
     );
+
+    const mobileHost = document.getElementById('village-mobile-buildings');
+    if (mobileHost) {
+      if (stage) stage.replaceChildren(boardWrap);
+      mobileHost.replaceChildren(...mobileChips);
+    } else if (stage) {
+      stage.replaceChildren(
+        boardWrap,
+        el('div', { class: 'village-mobile-buildings', role: 'group', 'aria-label': 'Village buildings' }, ...mobileChips),
+      );
+    }
   }
 
   function renderBuildingInspector(proj, layout) {
     const root = document.getElementById('building-inspector');
+    if (!root) return;
+    const tr = panelText(document.documentElement.lang);
     const bld = layout.buildings.find((b) => b.id === state.selectedBuildingId) || layout.buildings[0];
     if (!bld) {
       root.replaceChildren(
@@ -515,21 +553,52 @@ export function createVillageController(ctx) {
     };
 
     const editBox = el(
-      'div',
-      { class: 'inspector-edit-box' },
-      el('label', { for: 'inspector-rename-input', class: 'field-label' }, 'Building Name'),
-      el('div', { class: 'inspector-edit-row' }, renameInput, el('button', { type: 'button', id: 'inspector-save-btn', class: 'btn btn-quiet btn-xs', onClick: saveEdit }, 'Save')),
-      areaInput ? el('label', { for: 'inspector-area-input', class: 'field-label' }, 'Bound Area / Tag') : null,
+      'form',
+      {
+        class: 'inspector-edit-box',
+        onSubmit: (e) => {
+          e.preventDefault();
+          saveEdit();
+        },
+      },
+      el('label', { for: 'inspector-rename-input', class: 'field-label' }, tr.buildingName || 'Building Name'),
+      el(
+        'div',
+        { class: 'inspector-edit-row' },
+        renameInput,
+        el('button', { type: 'submit', id: 'inspector-save-btn', class: 'btn btn-quiet btn-xs' }, tr.save || 'Save'),
+      ),
+      areaInput ? el('label', { for: 'inspector-area-input', class: 'field-label' }, tr.boundArea || 'Bound Area / Tag') : null,
       areaInput ? el('div', { class: 'inspector-edit-row' }, areaInput) : null,
-      stagesInput ? el('label', { for: 'inspector-stages-input', class: 'field-label' }, 'Bound Workflow Stages') : null,
+      stagesInput ? el('label', { for: 'inspector-stages-input', class: 'field-label' }, tr.boundStages || 'Bound Workflow Stages') : null,
       stagesInput ? el('div', { class: 'inspector-edit-row' }, stagesInput) : null,
       el('span', { class: 'mono-meta' }, `Tile (${bld.gx}, ${bld.gy}) · ${bp.role}`),
+    );
+
+    const statusBadgeClass = m.blocked ? 'pill pill-critical' : m.working ? 'pill pill-rec' : 'pill pill-muted';
+    const stageTags =
+      bp.kind === 'stage' || bp.kind === 'archive'
+        ? bld.boundStages?.length
+          ? bld.boundStages
+          : bp.stages
+        : bp.kind === 'area' && bld.filterArea
+          ? [bld.filterArea]
+          : [];
+    const metaChips = el(
+      'div',
+      { class: 'meta-row' },
+      el('span', { class: statusBadgeClass }, m.badgeText),
+      ...stageTags.map((st) => el('span', { class: 'chip-outline' }, st)),
     );
 
     const items = [];
     if (m.kind === 'garrison') {
       items.push(
-        el('button', { type: 'button', class: 'btn btn-primary', onClick: () => openMissionDialog(proj) }, 'Open Garrison Mission Dispatch'),
+        el(
+          'button',
+          { type: 'button', class: 'btn btn-primary', onClick: () => openMissionDialog(proj) },
+          tr.dispatchMission || 'Dispatch Mission',
+        ),
       );
       for (const ms of (m.missions ?? []).slice(0, 6)) {
         items.push(renderMissionRow(ms));
@@ -599,7 +668,7 @@ export function createVillageController(ctx) {
             void refreshAll().then(() => switchView('kanban'));
           },
         },
-        'Open Quest Board',
+        tr.openQuestBoard || 'Open Quest Board',
       ),
       el(
         'button',
@@ -611,75 +680,103 @@ export function createVillageController(ctx) {
             void refreshAll().then(() => switchView('inbox'));
           },
         },
-        'Open Inbox',
+        tr.openInbox || 'Open Inbox',
       ),
     );
 
     root.replaceChildren(
-      el(
-        'div',
-        { class: 'inspector-head' },
-        el('div', {}, el('div', { class: 'inspector-kicker' }, bp.role), el('h2', { class: 'inspector-title' }, bld.label)),
-        el('img', { class: 'inspector-sprite-preview', src: bp.sprite, alt: '' }),
-      ),
-      el('p', { class: 'inspector-desc' }, bp.desc),
-      editBox,
-      el('div', { class: 'inspector-list' }, ...items),
-      actions,
+      ...[
+        el(
+          'div',
+          { class: 'inspector-head' },
+          el('div', {}, el('h2', { class: 'inspector-title' }, bld.label), el('span', { class: 'inspector-role-meta mono-meta' }, bp.role)),
+          el('img', { class: 'inspector-sprite-preview', src: bp.sprite, alt: '' }),
+        ),
+        metaChips,
+        el('p', { class: 'inspector-desc' }, bp.desc),
+        state.buildMode ? editBox : null,
+        el('div', { class: 'inspector-list' }, ...items),
+        actions,
+      ].filter(Boolean),
     );
   }
 
   function renderVillageView() {
+    const tr = panelText(document.documentElement.lang);
+    const pl = document.documentElement.lang === 'pl';
     const proj = getActiveVillageProject();
     const emptyBox = document.getElementById('village-empty');
     const workspace = document.getElementById('village-workspace');
     const paletteBar = document.getElementById('build-palette-bar');
     const buildBtn = document.getElementById('toggle-build-btn');
+    const buildLabel = document.getElementById('toggle-build-label');
     const garrisonBtn = document.getElementById('open-garrison-btn');
+    const heading = document.getElementById('village-heading');
+    const typePill = document.getElementById('hud-project-type');
+    const fill = document.getElementById('hud-progress-fill');
+    const progressText = document.getElementById('hud-progress-text');
 
     if (!proj) {
-      document.getElementById('village-heading').textContent = 'Project Village';
-      document.getElementById('hud-project-type').hidden = true;
-      document.getElementById('hud-progress-fill').style.width = '0%';
-      document.getElementById('hud-progress-text').textContent = '0/0 · No tasks yet';
-      emptyBox.hidden = false;
-      workspace.hidden = true;
-      paletteBar.hidden = true;
-      buildBtn.disabled = true;
-      garrisonBtn.disabled = false;
+      if (heading) heading.textContent = tr.hVillage || 'Project Village';
+      if (typePill) typePill.hidden = true;
+      if (fill) fill.style.width = '0%';
+      if (progressText) progressText.textContent = pl ? '0/0 · Brak zadań' : '0/0 · No tasks yet';
+      if (emptyBox) emptyBox.hidden = false;
+      if (workspace) workspace.hidden = true;
+      if (paletteBar) paletteBar.hidden = true;
+      if (buildBtn) buildBtn.disabled = true;
+      if (garrisonBtn) garrisonBtn.disabled = false;
+      document.getElementById('village-mobile-buildings')?.replaceChildren();
       return;
     }
 
-    emptyBox.hidden = true;
-    workspace.hidden = false;
-    buildBtn.disabled = false;
-    garrisonBtn.disabled = false;
+    if (emptyBox) emptyBox.hidden = true;
+    if (workspace) workspace.hidden = false;
+    if (buildBtn) buildBtn.disabled = false;
+    if (garrisonBtn) garrisonBtn.disabled = false;
 
     const layout = getVillageLayout(proj.slug);
     const totals = projectTaskTotals(proj.slug);
 
-    document.getElementById('village-heading').textContent = `${proj.name} Village`;
-    const typePill = document.getElementById('hud-project-type');
-    if (proj.type) {
-      typePill.textContent = proj.type;
-      typePill.hidden = false;
-    } else {
-      typePill.hidden = true;
+    if (heading) heading.textContent = pl ? `Wioska ${proj.name}` : `${proj.name} Village`;
+    if (typePill) {
+      if (proj.type) {
+        typePill.textContent = proj.type;
+        typePill.hidden = false;
+      } else {
+        typePill.hidden = true;
+      }
     }
 
-    const fill = document.getElementById('hud-progress-fill');
-    fill.style.width = `${totals.pct}%`;
-    fill.className = `settlers-bar-fill${totals.blocked > 0 || totals.critical > 0 ? ' is-blocked' : ''}`;
-    document.getElementById('hud-progress-text').textContent =
-      totals.total > 0
-        ? `${totals.done}/${totals.total} tasks done · ${totals.remaining} remaining (${layout.buildings.length} buildings)`
-        : `0/0 · No tasks yet (${layout.buildings.length} buildings)`;
+    if (fill) {
+      fill.style.width = `${totals.pct}%`;
+      fill.className = `settlers-bar-fill${totals.blocked > 0 || totals.critical > 0 ? ' is-blocked' : ''}`;
+    }
+    if (progressText) {
+      if (pl) {
+        progressText.textContent =
+          totals.total > 0
+            ? `${totals.done}/${totals.total} zadań gotowe · ${totals.remaining} pozostało (${layout.buildings.length} budynków)`
+            : `0/0 · Brak zadań (${layout.buildings.length} budynków)`;
+      } else {
+        progressText.textContent =
+          totals.total > 0
+            ? `${totals.done}/${totals.total} tasks done · ${totals.remaining} remaining (${layout.buildings.length} buildings)`
+            : `0/0 · No tasks yet (${layout.buildings.length} buildings)`;
+      }
+    }
 
-    buildBtn.classList.toggle('btn-build-on', state.buildMode);
-    buildBtn.setAttribute('aria-pressed', String(state.buildMode));
-    document.getElementById('toggle-build-label').textContent = state.buildMode ? 'Done Building' : 'Build Village';
+    if (buildBtn) {
+      buildBtn.classList.toggle('btn-build-on', state.buildMode);
+      buildBtn.setAttribute('aria-pressed', String(state.buildMode));
+    }
+    if (buildLabel) {
+      buildLabel.textContent = state.buildMode
+        ? tr.buildVillageActive || 'Done Building'
+        : tr.buildVillage || 'Build Village';
+    }
 
-    paletteBar.hidden = !state.buildMode;
+    if (paletteBar) paletteBar.hidden = !state.buildMode;
     if (state.buildMode) {
       renderBuildPalette();
     }

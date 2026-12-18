@@ -16,7 +16,7 @@ type StewardProviderPublic struct {
 	ID           string            `json:"id"`
 	Label        string            `json:"label"`
 	Kind         string            `json:"kind"`                  // "cli" | "openai"
-	CLIDialect   string            `json:"cli_dialect,omitempty"` // "claude" | "agy" | "codex" | "gemini" | "generic"
+	CLIDialect   string            `json:"cli_dialect,omitempty"` // "claude" | "agy" | "pi" | "codex" | "gemini" | "generic"
 	Description  string            `json:"description,omitempty"`
 	Binary       string            `json:"binary,omitempty"`
 	ConfigDir    string            `json:"config_dir,omitempty"`

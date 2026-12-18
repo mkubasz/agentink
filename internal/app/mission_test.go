@@ -115,7 +115,7 @@ func TestApp_MissionLifecycleRestartReconcileAndHTTPAllowAnyRefusal(t *testing.T
 	}
 
 	st, err := c.Status(ctx)
-	if err != nil || !st.AgentLaunchEnabled || st.MaxActiveMissions != 4 || len(st.AgentProfiles) != 2 {
+	if err != nil || !st.AgentLaunchEnabled || st.MaxActiveMissions != 4 || len(st.AgentProfiles) != 3 {
 		t.Fatalf("Status = (%+v, %v)", st, err)
 	}
 

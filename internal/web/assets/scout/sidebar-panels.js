@@ -10,12 +10,27 @@ export function createScoutSidebarPanels(ctx) {
     showBanner,
     openQuestionDialog,
     STATUS_LABELS,
+    statusLabel,
     statusPillClass,
     fmtTime,
+    currentLang,
+    panelText,
+    saveBoolPref,
+    SCOUT_PLAN_COLLAPSED_KEY,
     refreshData,
     render,
     openEquipmentDialog,
+    openNewExpeditionDialog,
   } = ctx;
+
+  function isPL() {
+    return typeof currentLang === 'function' ? currentLang() === 'pl' : document.documentElement.lang === 'pl';
+  }
+
+  function formatStatus(status) {
+    if (typeof statusLabel === 'function') return statusLabel(status);
+    return STATUS_LABELS[status] || status;
+  }
 
   function questionsForExpedition(exp) {
     if (!exp) return [];
@@ -31,10 +46,13 @@ export function createScoutSidebarPanels(ctx) {
   }
 
   function renderTopSummary(exp) {
+    const isPl = isPL();
+    const t = typeof panelText === 'function' ? panelText(isPl ? 'pl' : 'en') : { scoutEquipment: 'Equipment' };
+
     const eqBtnLabel = document.getElementById('scout-equip-btn-label');
     if (eqBtnLabel) {
       const enabledCount = scoutState.equipment.filter((i) => i.enabled).length;
-      eqBtnLabel.textContent = `Equipment (${enabledCount}/${scoutState.equipment.length})`;
+      eqBtnLabel.textContent = `${t.scoutEquipment} (${enabledCount}/${scoutState.equipment.length})`;
     }
 
     const stats = document.getElementById('scout-header-stats');
@@ -42,9 +60,9 @@ export function createScoutSidebarPanels(ctx) {
     const running = scoutState.expeditions.filter((e) => e.status === 'running').length;
     const done = scoutState.expeditions.filter((e) => e.status === 'done').length;
     stats.replaceChildren(
-      el('span', { class: 'pill pill-agent' }, `Active: ${running}`),
-      el('span', { class: 'pill pill-ok' }, `Completed: ${done}`),
-      exp ? el('span', { class: 'pill pill-muted' }, `Selected: ${STATUS_LABELS[exp.status] || exp.status}`) : '',
+      el('span', { class: 'pill pill-agent' }, `${isPl ? 'Aktywne' : 'Active'}: ${running}`),
+      el('span', { class: 'pill pill-ok' }, `${isPl ? 'Zakończone' : 'Completed'}: ${done}`),
+      exp ? el('span', { class: 'pill pill-muted' }, `${isPl ? 'Wybrana' : 'Selected'}: ${formatStatus(exp.status)}`) : '',
     );
   }
 
@@ -56,6 +74,7 @@ export function createScoutSidebarPanels(ctx) {
       return;
     }
 
+    const isPl = isPL();
     host.replaceChildren(
       ...exp.waypoints.map((wp, idx) =>
         el(
@@ -67,13 +86,19 @@ export function createScoutSidebarPanels(ctx) {
             onClick: () => {
               scoutState.selectedWaypointId = wp.id;
               scoutState.openWaypoints.add(wp.id);
+              if (scoutState.planCollapsed) {
+                scoutState.planCollapsed = false;
+                if (typeof saveBoolPref === 'function' && SCOUT_PLAN_COLLAPSED_KEY) {
+                  saveBoolPref(SCOUT_PLAN_COLLAPSED_KEY, false);
+                }
+              }
               render();
             },
           },
           [
             el('span', { class: 'scout-wp-idx' }, String(idx + 1)),
             el('span', {}, wp.title),
-            wp.sources_count > 0 ? el('span', { class: 'scout-wp-src' }, `${wp.sources_count} src`) : '',
+            wp.sources_count > 0 ? el('span', { class: 'scout-wp-src' }, `${wp.sources_count} ${isPl ? 'źr.' : 'src'}`) : '',
           ],
         ),
       ),
@@ -83,22 +108,31 @@ export function createScoutSidebarPanels(ctx) {
   function renderScoutQuestions(exp) {
     const host = document.getElementById('scout-questions-panel');
     if (!host) return;
+    if (scoutState.activeTab && scoutState.activeTab !== 'plan') {
+      host.hidden = true;
+      return;
+    }
     if (!exp) {
       host.hidden = true;
       host.replaceChildren();
       return;
     }
 
+    const isPl = isPL();
     const qs = questionsForExpedition(exp);
     const openCount = qs.filter(isPendingQuestion).length;
     host.hidden = false;
 
     const head = el('div', { class: 'scout-section-head' }, [
       el('div', { class: 'scout-q-head-left' }, [
-        el('h2', { class: 'section-heading' }, 'Expedition Questions & Decisions'),
+        el('h2', { class: 'section-heading' }, isPl ? 'Pytania i decyzje ekspedycji' : 'Expedition Questions & Decisions'),
         openCount > 0
-          ? el('span', { class: 'pill pill-danger' }, `Awaiting decision: ${openCount}`)
-          : el('span', { class: 'pill pill-muted' }, qs.length > 0 ? `Resolved: ${qs.length}` : 'None open'),
+          ? el('span', { class: 'pill pill-danger' }, `${isPl ? 'Czeka na decyzję' : 'Awaiting decision'}: ${openCount}`)
+          : el(
+              'span',
+              { class: 'pill pill-muted' },
+              qs.length > 0 ? `${isPl ? 'Rozstrzygnięte' : 'Resolved'}: ${qs.length}` : (isPl ? 'Brak otwartych' : 'None open'),
+            ),
       ]),
     ]);
 
@@ -108,7 +142,9 @@ export function createScoutSidebarPanels(ctx) {
         el(
           'p',
           { class: 'mono-meta' },
-          `Decision questions sent by the Scout (\`ink scout ask ${exp.id} --title "..." --option "A:..." --option "B:..."\`) will appear here and in the Inbox tab.`,
+          isPl
+            ? `Pytania decyzyjne wysłane przez Scouta (\`ink scout ask ${exp.id} --title "..." --option "A:..." --option "B:..."\`) pojawią się tutaj oraz w zakładce Inbox.`
+            : `Decision questions sent by the Scout (\`ink scout ask ${exp.id} --title "..." --option "A:..." --option "B:..."\`) will appear here and in the Inbox tab.`,
         ),
       );
       return;
@@ -122,8 +158,12 @@ export function createScoutSidebarPanels(ctx) {
         return el('article', { class: `scout-q-card ${pending ? 'is-pending' : 'is-answered'}` }, [
           el('div', { class: 'scout-q-card-main' }, [
             el('div', { class: 'scout-q-card-meta' }, [
-              el('span', { class: `pill ${pending ? 'pill-agent' : 'pill-ok'}` }, pending ? 'Needs decision' : 'Answered'),
-              q.critical ? el('span', { class: 'pill pill-danger' }, 'CRITICAL') : '',
+              el(
+                'span',
+                { class: `pill ${pending ? 'pill-agent' : 'pill-ok'}` },
+                pending ? (isPl ? 'Wymaga decyzji' : 'Needs decision') : (isPl ? 'Odpowiedziano' : 'Answered'),
+              ),
+              q.critical ? el('span', { class: 'pill pill-danger' }, isPl ? 'KRYTYCZNE' : 'CRITICAL') : '',
               el('span', { class: 'mono-meta' }, q.kind),
             ]),
             el('strong', { class: 'scout-q-title' }, q.title),
@@ -139,7 +179,7 @@ export function createScoutSidebarPanels(ctx) {
                 }
               },
             },
-            pending ? 'Decide' : 'View',
+            pending ? (isPl ? 'Zdecyduj' : 'Decide') : (isPl ? 'Podgląd' : 'View'),
           ),
         ]);
       }),
@@ -151,8 +191,15 @@ export function createScoutSidebarPanels(ctx) {
   function renderSidebarList(activeExp) {
     const host = document.getElementById('scout-expeditions-list');
     if (!host) return;
+    const isPl = isPL();
+
+    const heading = host.previousElementSibling;
+    if (heading && heading.classList.contains('section-heading')) {
+      heading.textContent = isPl ? 'Ekspedycje badawcze' : 'Research Expeditions';
+    }
+
     if (scoutState.expeditions.length === 0) {
-      host.replaceChildren(el('p', { class: 'mono-meta' }, 'No expeditions saved yet.'));
+      host.replaceChildren(el('p', { class: 'mono-meta' }, isPl ? 'Brak zapisanych ekspedycji.' : 'No expeditions saved yet.'));
       return;
     }
 
@@ -160,8 +207,12 @@ export function createScoutSidebarPanels(ctx) {
       ...scoutState.expeditions.map((exp) => {
         const done = (exp.waypoints || []).filter((w) => w.status === 'done').length;
         const total = (exp.waypoints || []).length;
+        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
         const openQ = questionsForExpedition(exp).filter(isPendingQuestion).length;
         const isCurrent = activeExp && exp.id === activeExp.id;
+        const barFill = el('div', { class: 'settlers-bar-fill' });
+        Object.assign(barFill.style, { width: `${pct}%` });
+
         return el(
           'button',
           {
@@ -170,6 +221,7 @@ export function createScoutSidebarPanels(ctx) {
             'aria-current': isCurrent ? 'true' : undefined,
             onClick: async () => {
               scoutState.activeId = exp.id;
+              scoutState.selectedWaypointId = '';
               scoutState.openWaypoints.clear();
               scoutState.editingPlan = false;
               scoutState.editingReport = false;
@@ -180,13 +232,14 @@ export function createScoutSidebarPanels(ctx) {
           [
             el('div', { class: 'scout-exp-item-top' }, [
               el('strong', {}, exp.topic),
-              el('span', { class: `pill ${statusPillClass(exp.status)}` }, STATUS_LABELS[exp.status] || exp.status),
+              el('span', { class: `pill ${statusPillClass(exp.status)}` }, formatStatus(exp.status)),
             ]),
+            el('div', { class: 'settlers-bar', 'aria-hidden': 'true' }, [barFill]),
             el('div', { class: 'scout-exp-item-meta mono-meta' }, [
-              el('span', {}, `${done}/${total} waypoints`),
-              el('span', {}, exp.project ? `#${exp.project}` : 'global'),
+              el('span', {}, `${done}/${total} ${isPl ? 'etapów' : 'waypoints'}`),
+              el('span', {}, exp.project ? `#${exp.project}` : (isPl ? 'globalna' : 'global')),
               openQ > 0 ? el('span', { class: 'pill pill-danger' }, `${openQ} dec.`) : '',
-              exp.has_report ? el('span', {}, '• report') : '',
+              exp.has_report ? el('span', {}, isPl ? '• raport' : '• report') : '',
             ]),
           ],
         );
@@ -197,6 +250,7 @@ export function createScoutSidebarPanels(ctx) {
   function renderLoadoutSummary(exp) {
     const host = document.getElementById('scout-loadout-summary');
     if (!host) return;
+    const isPl = isPL();
     const eqMap = new Map(scoutState.equipment.map((e) => [e.id, e]));
     const ids = exp?.equipment_ids?.length
       ? exp.equipment_ids
@@ -219,10 +273,12 @@ export function createScoutSidebarPanels(ctx) {
 
     host.replaceChildren(
       el('div', { class: 'scout-section-head' }, [
-        el('h2', { class: 'section-heading' }, 'Expedition Equipment'),
-        el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: openEquipmentDialog }, 'Configure'),
+        el('h2', { class: 'section-heading' }, isPl ? 'Wyposażenie ekspedycji' : 'Expedition Equipment'),
+        el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: openEquipmentDialog }, isPl ? 'Konfiguruj' : 'Configure'),
       ]),
-      pills.length > 0 ? el('div', { class: 'scout-loadout-pills' }, pills) : el('p', { class: 'mono-meta' }, 'No tools equipped.'),
+      pills.length > 0
+        ? el('div', { class: 'scout-loadout-pills' }, pills)
+        : el('p', { class: 'mono-meta' }, isPl ? 'Brak wyposażonych narzędzi.' : 'No tools equipped.'),
     );
   }
 
@@ -230,31 +286,81 @@ export function createScoutSidebarPanels(ctx) {
     const host = document.getElementById('scout-journal-panel');
     if (!host) return;
 
+    if (scoutState.activeTab && scoutState.activeTab !== 'journal') {
+      host.hidden = true;
+      return;
+    }
+
+    host.hidden = false;
+    const isPl = isPL();
+    const t = typeof panelText === 'function' ? panelText(isPl ? 'pl' : 'en') : { newExpedition: '+ New Expedition' };
+
     if (!exp) {
-      host.replaceChildren();
+      host.replaceChildren(
+        el('div', { class: 'empty-state' }, [
+          el('p', { class: 'empty-title' }, isPl ? 'Brak wybranej ekspedycji' : 'No expedition selected'),
+          el(
+            'p',
+            { class: 'mono-meta' },
+            isPl
+              ? 'Utwórz ekspedycję, aby zapisywać notatki terenowe i wskazówki Scholara w dzienniku.'
+              : 'Create a research expedition to record field notes and Scholar guidance in the journal.',
+          ),
+          typeof openNewExpeditionDialog === 'function'
+            ? el('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: openNewExpeditionDialog }, t.newExpedition)
+            : '',
+        ]),
+      );
       return;
     }
 
     const entries = [...(exp.journal || [])].reverse();
-    const list = el(
-      'ul',
-      { class: 'scout-journal-list' },
-      entries.map((entry) =>
-        el('li', { class: `scout-journal-entry actor-${entry.actor || 'scout'}` }, [
-          el('div', { class: 'scout-journal-meta mono-meta' }, [
-            el('strong', {}, entry.actor === 'scholar' ? 'Scholar' : entry.actor === 'owner' ? 'Owner' : 'Scout'),
-            el('span', {}, fmtTime(entry.at)),
-          ]),
-          el('div', { class: 'scout-journal-body md-prose' }, renderMarkdown(entry.message)),
-        ]),
-      ),
-    );
+    const selectedWp = (exp.waypoints || []).find((w) => w.id === scoutState.selectedWaypointId) || null;
+
+    const head = el('div', { class: 'scout-section-head' }, [
+      el('div', { class: 'scout-plan-head-left' }, [
+        el('h2', { class: 'section-heading' }, isPl ? 'Dziennik ekspedycji' : 'Expedition Journal'),
+        el('span', { class: 'pill pill-muted' }, `${entries.length} ${isPl ? 'wpisów' : 'entries'}`),
+        selectedWp ? el('span', { class: 'pill pill-agent' }, `${isPl ? 'Etap' : 'Stage'}: ${selectedWp.title}`) : '',
+      ]),
+    ]);
+
+    const list =
+      entries.length > 0
+        ? el(
+            'ul',
+            { class: 'scout-journal-list' },
+            entries.map((entry) =>
+              el('li', { class: `scout-journal-entry actor-${entry.actor || 'scout'}` }, [
+                el('div', { class: 'scout-journal-meta mono-meta' }, [
+                  el(
+                    'strong',
+                    {},
+                    entry.actor === 'scholar'
+                      ? 'Scholar'
+                      : entry.actor === 'owner'
+                        ? (isPl ? 'Właściciel' : 'Owner')
+                        : 'Scout',
+                  ),
+                  el('span', {}, fmtTime(entry.at)),
+                ]),
+                el('div', { class: 'scout-journal-body md-prose' }, renderMarkdown(entry.message)),
+              ]),
+            ),
+          )
+        : el(
+            'p',
+            { class: 'mono-meta' },
+            isPl
+              ? 'Brak wpisów w dzienniku. Dodaj pierwszą notatkę poniżej — Scout uwzględni ją przy kolejnym kroku.'
+              : 'No journal entries yet. Add your first field note or Scholar guidance below.',
+          );
 
     const input = el('input', {
       id: 'scout-note-input',
       type: 'text',
       class: 'text-input',
-      placeholder: 'Add Scholar guidance or field note…',
+      placeholder: isPl ? 'Dodaj wskazówkę Scholara lub notatkę terenową…' : 'Add Scholar guidance or field note…',
       maxlength: '300',
     });
 
@@ -277,18 +383,18 @@ export function createScoutSidebarPanels(ctx) {
             await refreshData();
             render();
           } catch (err) {
-            showBanner(`Failed to add note: ${err.message}`, 'error');
+            showBanner(`${isPl ? 'Nie udało się dodać notatki' : 'Failed to add note'}: ${err.message}`, 'error');
           }
         },
       },
       [
-        el('label', { for: 'scout-note-input', class: 'sr-only' }, 'Expedition journal note'),
+        el('label', { for: 'scout-note-input', class: 'sr-only' }, isPl ? 'Notatka dziennika ekspedycji' : 'Expedition journal note'),
         input,
-        el('button', { type: 'submit', class: 'btn btn-quiet btn-xs' }, 'Add'),
+        el('button', { type: 'submit', class: 'btn btn-primary btn-xs' }, isPl ? 'Dodaj' : 'Add'),
       ],
     );
 
-    host.replaceChildren(el('h2', { class: 'section-heading' }, 'Expedition Journal'), form, list);
+    host.replaceChildren(head, form, list);
   }
 
   return {

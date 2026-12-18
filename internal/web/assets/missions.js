@@ -6,6 +6,7 @@ import { setChildren } from '/assets/core/dom.js';
 import { attachComposerEnhancements } from '/assets/attachments.js';
 import { renderMarkdown } from '/assets/markdown.js';
 import { bindImeSafeEnterSubmit, createTimelineView, permissionQuickActions } from '/assets/mission-timeline.js';
+import { panelText } from '/assets/steward/i18n.js';
 
 function fmtDateTime(iso) {
   if (!iso) return '';
@@ -54,6 +55,82 @@ function runStatusPillClass(run) {
   return 'pill-muted';
 }
 
+const RUNS_COLLAPSED_KEY = 'agentink-runs-collapsed:v1';
+
+function normalizeDslType(rawVal) {
+  const v = String(rawVal ?? '').toLowerCase();
+  if (/^(decis|decyz|question|q$|pyt)/.test(v)) return 'decision';
+  if (/^(tool|narz)/.test(v)) return 'tool';
+  if (/^(chat|msg|rozm|wiad)/.test(v)) return 'chat';
+  if (/^(prompt|brief)/.test(v)) return 'prompt';
+  if (/^(err|blad|błąd)/.test(v)) return 'error';
+  return '';
+}
+
+function normalizeDslStatus(rawVal) {
+  const v = String(rawVal ?? '').toLowerCase();
+  if (/^(open|pending|otwart|wait|czek)/.test(v)) return 'open';
+  if (/^(answ|confirm|done|gotow|rozstrz)/.test(v)) return 'answered';
+  return '';
+}
+
+/* Parse lightweight Mission Search DSL: e.g. `type:decision status:open tool:Bash auth` */
+export function parseMissionSearchDSL(raw) {
+  const tokens = String(raw ?? '').trim().split(/\s+/).filter(Boolean);
+  const out = {
+    types: [],
+    statuses: [],
+    tools: [],
+    actors: [],
+    specs: [],
+    terms: [],
+    invalidTokens: [],
+    hasQuery: tokens.length > 0,
+  };
+  for (const tok of tokens) {
+    const m = /^([a-zA-Z]{1,16}):(.*)$/.exec(tok);
+    if (m && !tok.includes('//')) {
+      const k = m[1].toLowerCase();
+      const v = m[2].toLowerCase();
+      if (!v) {
+        out.invalidTokens.push(tok);
+        continue;
+      }
+      if (k === 'type' || k === 't' || k === 'is' || k === 'kind') {
+        const nt = normalizeDslType(v);
+        if (nt) out.types.push(nt);
+        else out.invalidTokens.push(tok);
+        continue;
+      }
+      if (k === 'status' || k === 'state' || k === 's') {
+        const ns = normalizeDslStatus(v);
+        if (ns) out.statuses.push(ns);
+        else out.invalidTokens.push(tok);
+        continue;
+      }
+      if (k === 'tool') {
+        out.tools.push(v);
+        continue;
+      }
+      if (k === 'actor' || k === 'by' || k === 'a') {
+        out.actors.push(v);
+        continue;
+      }
+      if (k === 'spec') {
+        out.specs.push(v);
+        continue;
+      }
+      out.invalidTokens.push(tok);
+      continue;
+    }
+    out.terms.push(tok);
+  }
+  out.hasDecisionFilter = out.types.some((t) => t === 'decision') || out.statuses.length > 0;
+  out.wantsPrompt = out.types.includes('prompt');
+  out.textQuery = [...out.tools, ...out.actors, ...out.specs, ...out.terms].join(' ').trim();
+  return out;
+}
+
 export function createMissionsController(deps) {
   const {
     el,
@@ -83,11 +160,20 @@ export function createMissionsController(deps) {
     openKnowledgeGraph,
     onOpenFile,
     onOpenCode,
+    askStewardAboutDecision,
   } = deps;
+
+  const loadRunsCollapsed = () => {
+    try {
+      return localStorage.getItem(RUNS_COLLAPSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  };
 
   const ui = {
     kindFilter: 'all',
-    statusFilter: 'all',
+    statusFilter: 'active',
     search: '',
     logQuery: '',
     logKind: 'all',
@@ -95,7 +181,27 @@ export function createMissionsController(deps) {
     chatBoundId: '',
     visible: false,
     promptOpenFor: '',
+    decisionsOpenFor: '',
+    runsCollapsed: loadRunsCollapsed(),
+    stopConfirmId: '',
+    stopConfirmTimer: null,
   };
+
+  function clearStopConfirm() {
+    if (ui.stopConfirmTimer) {
+      clearTimeout(ui.stopConfirmTimer);
+      ui.stopConfirmTimer = null;
+    }
+    ui.stopConfirmId = '';
+  }
+
+  function currentText() {
+    return panelText(document.documentElement.lang);
+  }
+
+  function isPolish() {
+    return document.documentElement.lang === 'pl';
+  }
 
   const drafts = new Map();
   const sendingIds = new Set();
@@ -225,21 +331,39 @@ export function createMissionsController(deps) {
     return all;
   }
 
-  function filterRuns(all) {
+  function scopeRunsByProject(all) {
     const projFilter = getProjectFilter();
-    const q = ui.search.trim().toLowerCase();
+    if (!projFilter) return all;
+    return all.filter((r) => r.project === projFilter);
+  }
 
-    return all.filter((r) => {
-      if (projFilter && r.project !== projFilter) return false;
+  function filterRuns(scoped) {
+    const q = ui.search.trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+
+    return scoped.filter((r) => {
       if (ui.kindFilter !== 'all' && r.kind !== ui.kindFilter) return false;
       if (ui.statusFilter === 'active' && !r.is_active) return false;
       if (ui.statusFilter === 'waiting' && !r.is_waiting) return false;
       if (ui.statusFilter === 'ended' && r.is_active) return false;
-      if (q) {
-        const hay = [r.title, r.prompt, r.id, r.project || 'global', r.cwd, r.profile, r.model, r.workflow, r.spec_id, r.status]
+      if (tokens.length > 0) {
+        const hay = [r.title, r.prompt, r.id, r.project || 'global', r.cwd, r.profile, r.model, r.workflow, r.spec_id, r.status, r.activity_label, r.activity_detail]
           .join(' ')
           .toLowerCase();
-        if (!hay.includes(q)) return false;
+        for (const tok of tokens) {
+          if (tok.startsWith('profile:') && tok.length > 8) {
+            if (String(r.profile || '').toLowerCase() !== tok.slice(8)) return false;
+          } else if (tok.startsWith('spec:') && tok.length > 5) {
+            if (!String(r.spec_id || '').toLowerCase().includes(tok.slice(5))) return false;
+          } else if (tok.startsWith('status:') && tok.length > 7) {
+            const sv = tok.slice(7);
+            if (sv === 'waiting' && !r.is_waiting) return false;
+            if (sv === 'active' && !r.is_active) return false;
+            if (sv === 'ended' && r.is_active) return false;
+          } else if (!hay.includes(tok)) {
+            return false;
+          }
+        }
       }
       return true;
     });
@@ -255,19 +379,50 @@ export function createMissionsController(deps) {
     badge.classList.toggle('has-critical', hasPerm);
   }
 
-  function renderHeaderStats(all) {
+  function syncStatusTabs(activeVal) {
+    const buttons = new Set([
+      ...document.querySelectorAll('[data-m-status]'),
+      ...document.querySelectorAll('[data-missions-status]'),
+    ]);
+    for (const btn of buttons) {
+      const val = btn.dataset.mStatus || btn.dataset.missionsStatus || '';
+      const active = val === activeVal;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.setAttribute('aria-selected', String(active));
+    }
+  }
+
+  function renderStatusTabCounters(scoped) {
+    const activeCount = scoped.filter((r) => r.is_active).length;
+    const waitingCount = scoped.filter((r) => r.is_waiting).length;
+    const endedCount = scoped.filter((r) => !r.is_active).length;
+
+    const setCnt = (id, count) => {
+      const node = document.getElementById(id);
+      if (node) node.textContent = String(count);
+    };
+    setCnt('missions-cnt-active', activeCount);
+    setCnt('missions-cnt-waiting', waitingCount);
+    setCnt('missions-cnt-all', scoped.length);
+    setCnt('missions-cnt-ended', endedCount);
+    syncStatusTabs(ui.statusFilter);
+  }
+
+  function renderHeaderStats(scoped) {
     const statsEl = document.getElementById('missions-header-stats');
     if (!statsEl) return;
-    const active = all.filter((r) => r.is_active).length;
-    const waiting = all.filter((r) => r.is_waiting).length;
-    const missionsCount = all.filter((r) => r.kind === 'mission').length;
-    const scoutsCount = all.filter((r) => r.kind === 'scout').length;
+    const pl = isPolish();
+    const active = scoped.filter((r) => r.is_active).length;
+    const waiting = scoped.filter((r) => r.is_waiting).length;
+    const missionsCount = scoped.filter((r) => r.kind === 'mission').length;
+    const scoutsCount = scoped.filter((r) => r.kind === 'scout').length;
 
     setChildren(
       statsEl,
-      el('span', { class: `pill ${active > 0 ? 'pill-agent' : 'pill-muted'}` }, `${active} active`),
-      waiting > 0 ? el('span', { class: 'pill pill-warn' }, `${waiting} waiting`) : null,
-      el('span', { class: 'pill pill-muted' }, `${missionsCount} missions`),
+      el('span', { class: `pill ${active > 0 ? 'pill-agent' : 'pill-muted'}` }, pl ? `${active} aktywne` : `${active} active`),
+      waiting > 0 ? el('span', { class: 'pill pill-warn' }, pl ? `${waiting} czeka` : `${waiting} waiting`) : null,
+      el('span', { class: 'pill pill-muted' }, pl ? `${missionsCount} misje` : `${missionsCount} missions`),
       scoutsCount > 0 ? el('span', { class: 'pill pill-muted' }, `${scoutsCount} scout`) : null,
     );
   }
@@ -289,6 +444,7 @@ export function createMissionsController(deps) {
             const changed = ui.selectedId !== run.id;
             ui.selectedId = run.id;
             if (changed) {
+              clearStopConfirm();
               resetLogSearch();
               resumeCache.delete(run.id);
             }
@@ -345,7 +501,38 @@ export function createMissionsController(deps) {
       cardEl.hidden = true;
       const titleNode = emptyEl.querySelector('.empty-title');
       if (titleNode) {
-        titleNode.textContent = allCount === 0 ? 'No agent missions yet.' : 'No missions match the current filters.';
+        if (allCount === 0) {
+          titleNode.textContent = 'No agent missions yet.';
+        } else if (ui.statusFilter === 'active') {
+          titleNode.textContent = `No active missions right now (${allCount} ended/archived available).`;
+        } else {
+          titleNode.textContent = 'No missions match the current filters.';
+        }
+      }
+      let showAllBtn = document.getElementById('missions-show-all-btn');
+      if (allCount > 0 && ui.statusFilter !== 'all') {
+        if (!showAllBtn) {
+          showAllBtn = el(
+            'button',
+            {
+              type: 'button',
+              id: 'missions-show-all-btn',
+              class: 'btn btn-quiet btn-xs',
+              onClick: () => {
+                ui.statusFilter = 'all';
+                syncStatusTabs('all');
+                render();
+              },
+            },
+            `Show all ${allCount} runs`,
+          );
+          emptyEl.append(showAllBtn);
+        } else {
+          showAllBtn.textContent = `Show all ${allCount} runs`;
+          showAllBtn.hidden = false;
+        }
+      } else if (showAllBtn) {
+        showAllBtn.hidden = true;
       }
       syncChatComposer(null);
       ensureTimeline().detach();
@@ -356,6 +543,8 @@ export function createMissionsController(deps) {
     emptyEl.hidden = true;
     cardEl.hidden = false;
 
+    const t = currentText();
+    const pl = isPolish();
     const actions = [];
     if (run.can_focus) {
       actions.push(
@@ -369,23 +558,36 @@ export function createMissionsController(deps) {
               else void focusMission(run.id);
             },
           },
-          'Focus in Rex',
+          t.focusInRex,
         ),
       );
     }
     if (run.can_stop) {
+      const armed = ui.stopConfirmId === run.id;
       actions.push(
         el(
           'button',
           {
             type: 'button',
-            class: 'btn btn-danger btn-xs',
+            class: `btn btn-danger btn-xs btn-stop-separated${armed ? ' is-confirming' : ''}`,
+            'aria-live': 'polite',
             onClick: () => {
+              if (ui.stopConfirmId !== run.id) {
+                clearStopConfirm();
+                ui.stopConfirmId = run.id;
+                ui.stopConfirmTimer = setTimeout(() => {
+                  clearStopConfirm();
+                  if (ui.visible) render();
+                }, 4000);
+                render();
+                return;
+              }
+              clearStopConfirm();
               if (run.kind === 'scout') void stopExpedition(run.id);
               else void stopMission(run.id);
             },
           },
-          'Stop',
+          armed ? t.stopConfirm : t.stopMission,
         ),
       );
     }
@@ -398,7 +600,7 @@ export function createMissionsController(deps) {
             class: 'btn btn-primary btn-xs',
             onClick: () => void reopenMission(run.id),
           },
-          run.agent_session_id ? 'Resume session' : 'Reopen',
+          run.agent_session_id ? t.resumeSession : (pl ? 'Wznów' : 'Reopen'),
         ),
       );
     }
@@ -478,6 +680,7 @@ export function createMissionsController(deps) {
                 project: run.project,
                 cwd: run.cwd,
                 activityTool: run.activity_tool,
+                activityDetail: run.activity_detail,
                 awaitingPermission: run.needs_permission,
               }),
           },
@@ -502,17 +705,18 @@ export function createMissionsController(deps) {
     if (run.cwd) timeBits.push(`cwd: ${run.cwd}`);
     timeBits.push(`id: ${run.id}`);
 
+    const dsl = parseMissionSearchDSL(ui.logQuery);
     const promptBlock = run.prompt
       ? el(
           'details',
           {
             class: 'missions-prompt-details',
-            open: ui.promptOpenFor === run.id || run.prompt.length <= 220,
+            open: ui.promptOpenFor === run.id || dsl.wantsPrompt || run.prompt.length <= 220,
             onToggle: (e) => {
               ui.promptOpenFor = e.currentTarget.open ? run.id : '';
             },
           },
-          el('summary', {}, 'Mission prompt / brief'),
+          el('summary', {}, t.promptMetaHeading),
           el('div', { class: 'missions-prompt-text md-prose' }, ...renderMarkdown(el, run.prompt, { onOpenFile, onOpenCode })),
         )
       : null;
@@ -573,7 +777,72 @@ export function createMissionsController(deps) {
 
     if (delBtn) delBtn.hidden = false;
     tl.attach(run.id, { live: run.is_active });
-    tl.setFilter(ui.logQuery, ui.logKind);
+    applyLogFilter();
+  }
+
+  function syncDslAssist() {
+    const t = currentText();
+    const raw = String(ui.logQuery ?? '').trim();
+    const clearBtn = document.getElementById('mtl-dsl-clear');
+    if (clearBtn) {
+      clearBtn.hidden = !raw;
+      clearBtn.textContent = `× ${t.dslClear}`;
+      clearBtn.title = t.dslClearTitle;
+      clearBtn.setAttribute('aria-label', t.dslClear);
+    }
+    const hintEl = document.getElementById('mtl-dsl-hint');
+    if (!hintEl) return;
+    hintEl.classList.add('dsl-hint');
+    const dsl = parseMissionSearchDSL(raw);
+    const bad = dsl.invalidTokens[0];
+    if (bad) {
+      hintEl.textContent = t.dslUnknownHint(bad);
+      hintEl.hidden = false;
+    } else {
+      hintEl.textContent = '';
+      hintEl.hidden = true;
+    }
+  }
+
+  function clearDslSearch() {
+    ui.logQuery = '';
+    const inp = document.getElementById('mtl-search');
+    if (inp) inp.value = '';
+    syncDslAssist();
+    applyLogFilter();
+    inp?.focus();
+  }
+
+  function applyLogFilter() {
+    const dsl = parseMissionSearchDSL(ui.logQuery);
+    let mappedKind = ui.logKind;
+    if (mappedKind === 'all' && dsl.types.length > 0) {
+      if (dsl.types.includes('tool')) mappedKind = 'tools';
+      else if (dsl.types.includes('chat')) mappedKind = 'chat';
+      else if (dsl.types.includes('error')) mappedKind = 'errors';
+    }
+    const effectiveQuery = dsl.hasDecisionFilter && !dsl.textQuery ? '' : dsl.textQuery;
+    ensureTimeline().setFilter(effectiveQuery, mappedKind);
+    syncDslChips();
+    syncDslAssist();
+    if (dsl.wantsPrompt) {
+      const promptDetails = document.querySelector('#missions-detail-head .missions-prompt-details');
+      if (promptDetails) promptDetails.open = true;
+    }
+    if (currentRun && currentRun.kind === 'mission') {
+      const cached = resumeCache.get(currentRun.id);
+      const panel = document.getElementById('missions-resume-panel');
+      if (cached && panel) paintResumeCard(panel, currentRun, cached);
+    }
+  }
+
+  function syncDslChips() {
+    const tokens = new Set(String(ui.logQuery ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean));
+    for (const chip of document.querySelectorAll('#mtl-dsl-chips [data-dsl]')) {
+      const active = tokens.has(chip.dataset.dsl.toLowerCase());
+      chip.classList.toggle('is-active', active);
+      chip.setAttribute('aria-pressed', String(active));
+    }
   }
 
   function resetLogSearch() {
@@ -582,6 +851,8 @@ export function createMissionsController(deps) {
     const inp = document.getElementById('mtl-search');
     if (inp) inp.value = '';
     syncSegmented('mtl-kind', 'all');
+    syncDslChips();
+    syncDslAssist();
     timeline?.setFilter('', 'all');
   }
 
@@ -610,13 +881,50 @@ export function createMissionsController(deps) {
           ? el('div', { class: 'resume-q-answer mono-meta' }, `→ ${choiceText}`)
           : null,
       ),
+      typeof askStewardAboutDecision === 'function'
+        ? el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-agent btn-xs resume-q-ask',
+              title: isPolish()
+                ? 'Zapytaj Zarządcę Włości o tę decyzję lub wcześniejsze precedensy'
+                : 'Ask Estate Steward about this decision or similar past decisions',
+              onClick: (e) => {
+                e.stopPropagation();
+                askStewardAboutDecision({ ...q, project: currentRun?.project || q.project || '' });
+              },
+            },
+            currentText().askSteward,
+          )
+        : null,
     );
+  }
+
+  function filterResumeQuestions(rows, isPending, dsl) {
+    if (!dsl.hasDecisionFilter && !dsl.terms.length) return rows;
+    if (dsl.statuses.length > 0) {
+      const wantOpen = dsl.statuses.includes('open') || dsl.statuses.includes('pending');
+      const wantAnswered = dsl.statuses.includes('answered') || dsl.statuses.includes('confirmed');
+      if (isPending && !wantOpen && wantAnswered) return [];
+      if (!isPending && !wantAnswered && wantOpen) return [];
+    }
+    if (!dsl.terms.length) return rows;
+    const needles = dsl.terms.map((t) => t.toLowerCase());
+    return rows.filter((q) => {
+      const hay = [q.title, q.question_id, q.domain, q.impact, q.answer_choice, q.answer_label, q.answer_words].join(' ').toLowerCase();
+      return needles.every((n) => hay.includes(n));
+    });
   }
 
   function paintResumeCard(panel, run, data) {
     const w = data.where_left_off || {};
-    const pending = data.pending_questions || [];
-    const answered = data.answered_questions || [];
+    const rawPending = data.pending_questions || [];
+    const rawAnswered = data.answered_questions || [];
+    const dsl = parseMissionSearchDSL(ui.logQuery);
+    const pending = filterResumeQuestions(rawPending, true, dsl);
+    const answered = filterResumeQuestions(rawAnswered, false, dsl);
+    const totalDecisions = rawPending.length + rawAnswered.length;
 
     const statsRow = el(
       'div',
@@ -628,11 +936,13 @@ export function createMissionsController(deps) {
         : null,
     );
 
+    const t = currentText();
+    const pl = isPolish();
     const lastReplyBlock = w.last_agent_reply
       ? el(
           'details',
           { class: 'resume-last-reply', open: w.last_agent_reply.length <= 240 },
-          el('summary', {}, 'Ostatnia odpowiedź agenta / Last agent reply'),
+          el('summary', {}, pl ? 'Ostatnia odpowiedź agenta' : 'Last agent reply'),
           el('p', { class: 'resume-reply-text' }, w.last_agent_reply),
         )
       : null;
@@ -640,19 +950,47 @@ export function createMissionsController(deps) {
     const pendingCol = el(
       'div',
       { class: 'resume-q-col' },
-      el('h3', { class: 'resume-q-heading' }, `Otwarte pytania / Pending (${pending.length})`),
+      el('h3', { class: 'resume-q-heading' }, pl ? `Otwarte pytania (${pending.length})` : `Pending questions (${pending.length})`),
       pending.length
         ? el('ul', { class: 'resume-q-list', role: 'list' }, ...pending.map((q) => renderResumeQuestionItem(q, true)))
-        : el('p', { class: 'mono-meta resume-q-empty' }, 'Brak otwartych pytań dla tej sesji.'),
+        : el('p', { class: 'mono-meta resume-q-empty' }, pl ? 'Brak otwartych pytań dla tej sesji.' : 'No open questions for this session.'),
     );
 
     const answeredCol = el(
       'div',
       { class: 'resume-q-col' },
-      el('h3', { class: 'resume-q-heading' }, `Odpowiedziane / Answered (${answered.length})`),
+      el('h3', { class: 'resume-q-heading' }, pl ? `Rozstrzygnięte (${answered.length})` : `Answered (${answered.length})`),
       answered.length
         ? el('ul', { class: 'resume-q-list', role: 'list' }, ...answered.map((q) => renderResumeQuestionItem(q, false)))
-        : el('p', { class: 'mono-meta resume-q-empty' }, 'Brak rozstrzygniętych pytań w tej sesji.'),
+        : el('p', { class: 'mono-meta resume-q-empty' }, pl ? 'Brak rozstrzygniętych pytań w tej sesji.' : 'No answered questions in this session.'),
+    );
+
+    const decisionsOpen = rawPending.length > 0 || dsl.hasDecisionFilter || ui.decisionsOpenFor === run.id;
+    const decisionsSummary =
+      rawPending.length > 0
+        ? pl
+          ? `${t.decisionsHeading} (${rawPending.length} otwarte · ${rawAnswered.length} rozstrzygnięte)`
+          : `${t.decisionsHeading} (${rawPending.length} open · ${rawAnswered.length} answered)`
+        : pl
+          ? `${t.decisionsHeading} (${totalDecisions})`
+          : `${t.decisionsHeading} (${totalDecisions})`;
+
+    const decisionsBlock = el(
+      'details',
+      {
+        class: `resume-decisions-disclosure${dsl.hasDecisionFilter ? ' is-dsl-highlighted' : ''}`,
+        open: decisionsOpen,
+        onToggle: (e) => {
+          ui.decisionsOpenFor = e.currentTarget.open ? run.id : '';
+        },
+      },
+      el(
+        'summary',
+        {},
+        el('span', {}, decisionsSummary),
+        dsl.hasDecisionFilter ? el('span', { class: 'pill pill-agent' }, `DSL: ${pending.length + answered.length} match`) : null,
+      ),
+      el('div', { class: 'resume-q-grid' }, pendingCol, answeredCol),
     );
 
     setChildren(
@@ -660,27 +998,26 @@ export function createMissionsController(deps) {
       el(
         'div',
         { class: 'resume-card-head' },
-        el('span', { class: 'section-heading' }, 'Powrót do sesji / Session Resume'),
+        el('span', { class: 'section-heading' }, t.resumeSession),
         el(
           'button',
           {
             type: 'button',
             class: 'btn btn-quiet btn-xs',
             onClick: () => {
-              resumeCache.delete(run.id);
-              renderSessionResume(run);
+              renderSessionResume(run, { force: true, silent: true });
             },
           },
-          'Refresh summary',
+          t.refresh,
         ),
       ),
       statsRow,
       lastReplyBlock,
-      el('div', { class: 'resume-q-grid' }, pendingCol, answeredCol),
+      decisionsBlock,
     );
   }
 
-  function renderSessionResume(run) {
+  function renderSessionResume(run, opts = {}) {
     const panel = document.getElementById('missions-resume-panel');
     if (!panel) return;
     if (!run || run.kind !== 'mission') {
@@ -693,10 +1030,11 @@ export function createMissionsController(deps) {
     const cached = resumeCache.get(run.id);
     if (cached) {
       paintResumeCard(panel, run, cached);
-      return;
+      if (!opts.force) return;
+    } else if (!opts.silent) {
+      panel.replaceChildren(el('p', { class: 'mono-meta' }, 'Loading session summary & linked decisions…'));
     }
 
-    panel.replaceChildren(el('p', { class: 'mono-meta' }, 'Loading session summary & linked decisions…'));
     const seq = ++resumeFetchSeq;
     const targetId = run.id;
 
@@ -709,7 +1047,7 @@ export function createMissionsController(deps) {
       })
       .catch(() => {
         if (seq !== resumeFetchSeq || currentRun?.id !== targetId) return;
-        panel.hidden = true;
+        if (!resumeCache.has(targetId)) panel.hidden = true;
       });
   }
 
@@ -824,38 +1162,100 @@ export function createMissionsController(deps) {
     }
   }
 
-  function render() {
-    const all = buildAllRuns();
-    renderNavBadge(all);
-    renderHeaderStats(all);
+  function syncRunsPanelState() {
+    const ws = document.getElementById('missions-workspace');
+    const btn = document.getElementById('missions-panel-toggle');
+    const pl = isPolish();
+    if (ws) ws.classList.toggle('is-runs-collapsed', ui.runsCollapsed);
+    if (btn) {
+      const label = ui.runsCollapsed
+        ? (pl ? 'Rozwiń panel listy misji' : 'Expand Runs panel')
+        : (pl ? 'Zwiń panel listy misji' : 'Collapse Runs panel');
+      btn.setAttribute('aria-expanded', String(!ui.runsCollapsed));
+      btn.textContent = ui.runsCollapsed ? '›' : '‹';
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+    }
+  }
 
-    const filtered = filterRuns(all);
+  function render() {
+    syncRunsPanelState();
+    syncDslAssist();
+    const all = buildAllRuns();
+    const scoped = scopeRunsByProject(all);
+    renderNavBadge(all);
+    renderStatusTabCounters(scoped);
+    renderHeaderStats(scoped);
+
+    const filtered = filterRuns(scoped);
     const metaEl = document.getElementById('missions-list-meta');
     if (metaEl) {
-      metaEl.textContent = `Showing ${filtered.length} of ${all.length} run${all.length === 1 ? '' : 's'}`;
+      metaEl.textContent = `${filtered.length} / ${scoped.length}`;
     }
 
     if (filtered.length > 0 && !filtered.some((r) => r.id === ui.selectedId)) {
       ui.selectedId = filtered[0].id;
     }
     const selected = filtered.find((r) => r.id === ui.selectedId) || null;
+    const pl = isPolish();
 
     const feedEl = document.getElementById('missions-feed');
     if (feedEl) {
       if (!filtered.length) {
-        feedEl.replaceChildren(
+        const emptyNodes = [
           el(
             'li',
             { class: 'missions-feed-empty mono-meta' },
-            all.length === 0 ? 'No missions launched yet.' : 'No runs match the active filters.',
+            scoped.length === 0
+              ? (pl ? 'Nie uruchomiono jeszcze żadnych misji.' : 'No missions launched yet.')
+              : (pl ? 'Brak uruchomień pasujących do filtra.' : `No ${ui.statusFilter === 'all' ? '' : `${ui.statusFilter} `}runs match.`),
+            scoped.length > 0 && ui.statusFilter !== 'all'
+              ? el(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'btn btn-quiet btn-xs missions-feed-reset',
+                    onClick: () => {
+                      ui.statusFilter = 'all';
+                      syncStatusTabs('all');
+                      render();
+                    },
+                  },
+                  pl ? `Pokaż wszystkie (${scoped.length})` : `Show all (${scoped.length})`,
+                )
+              : null,
           ),
-        );
+        ];
+        feedEl.replaceChildren(...emptyNodes);
       } else {
-        feedEl.replaceChildren(...filtered.map(renderFeedItem));
+        const waitingRuns = filtered.filter((r) => r.is_waiting);
+        const activeRuns = filtered.filter((r) => r.is_active && !r.is_waiting);
+        const endedRuns = filtered.filter((r) => !r.is_active && !r.is_waiting);
+        const groups = [
+          { label: pl ? 'Wymaga uwagi' : 'Needs attention', tone: 'warn', rows: waitingRuns },
+          { label: pl ? 'Aktywne' : 'Active', tone: 'sage', rows: activeRuns },
+          { label: pl ? 'Zakończone' : 'Ended', tone: 'muted', rows: endedRuns },
+        ].filter((g) => g.rows.length > 0);
+
+        const nodes = [];
+        for (const g of groups) {
+          if (groups.length > 1 || ui.statusFilter === 'all') {
+            nodes.push(
+              el(
+                'li',
+                { class: `missions-feed-group is-${g.tone}`, role: 'presentation' },
+                el('span', {}, g.label),
+                el('span', { class: 'pill pill-muted' }, String(g.rows.length)),
+              ),
+            );
+          }
+          for (const r of g.rows) nodes.push(renderFeedItem(r));
+        }
+        feedEl.replaceChildren(...nodes);
       }
     }
 
-    renderDetail(selected, all.length);
+    renderDetail(selected, scoped.length);
   }
 
   function syncSegmented(attr, activeVal) {
@@ -876,10 +1276,14 @@ export function createMissionsController(deps) {
       });
     }
 
-    for (const btn of document.querySelectorAll('[data-missions-status]')) {
+    const statusTabs = new Set([
+      ...document.querySelectorAll('[data-m-status]'),
+      ...document.querySelectorAll('[data-missions-status]'),
+    ]);
+    for (const btn of statusTabs) {
       btn.addEventListener('click', () => {
-        ui.statusFilter = btn.dataset.missionsStatus || 'all';
-        syncSegmented('missions-status', ui.statusFilter);
+        ui.statusFilter = btn.dataset.mStatus || btn.dataset.missionsStatus || 'all';
+        syncStatusTabs(ui.statusFilter);
         render();
       });
     }
@@ -889,19 +1293,72 @@ export function createMissionsController(deps) {
       render();
     });
 
+    const toggleRunsCollapsed = (nextState) => {
+      ui.runsCollapsed = typeof nextState === 'boolean' ? nextState : !ui.runsCollapsed;
+      try {
+        localStorage.setItem(RUNS_COLLAPSED_KEY, ui.runsCollapsed ? '1' : '0');
+      } catch {
+        // Ignore storage errors.
+      }
+      syncRunsPanelState();
+    };
+
+    document.getElementById('missions-panel-toggle')?.addEventListener('click', () => {
+      toggleRunsCollapsed();
+    });
+
+    document.querySelector('#missions-list-col .runs-panel-head')?.addEventListener('click', (e) => {
+      if (!ui.runsCollapsed) return;
+      if (e.target.closest('#missions-panel-toggle')) return;
+      toggleRunsCollapsed(false);
+    });
+
     document.getElementById('mtl-search')?.addEventListener('input', (e) => {
       ui.logQuery = e.currentTarget.value || '';
+      syncDslAssist();
       clearTimeout(logSearchTimer);
       logSearchTimer = setTimeout(() => {
-        ensureTimeline().setFilter(ui.logQuery, ui.logKind);
+        applyLogFilter();
       }, 220);
+    });
+
+    document.getElementById('mtl-search')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && ui.logQuery) {
+        e.preventDefault();
+        e.stopPropagation();
+        clearDslSearch();
+      }
+    });
+
+    document.getElementById('mtl-dsl-clear')?.addEventListener('click', clearDslSearch);
+
+    for (const chip of document.querySelectorAll('#mtl-dsl-chips [data-dsl]')) {
+      chip.addEventListener('click', () => {
+        const tok = chip.dataset.dsl || '';
+        const inp = document.getElementById('mtl-search');
+        const parts = String(ui.logQuery ?? '').trim().split(/\s+/).filter(Boolean);
+        const idx = parts.findIndex((p) => p.toLowerCase() === tok.toLowerCase());
+        if (idx >= 0) parts.splice(idx, 1);
+        else parts.push(tok);
+        ui.logQuery = parts.join(' ');
+        if (inp) inp.value = ui.logQuery;
+        syncDslAssist();
+        applyLogFilter();
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && ui.stopConfirmId && ui.visible) {
+        clearStopConfirm();
+        render();
+      }
     });
 
     for (const btn of document.querySelectorAll('[data-mtl-kind]')) {
       btn.addEventListener('click', () => {
         ui.logKind = btn.dataset.mtlKind || 'all';
         syncSegmented('mtl-kind', ui.logKind);
-        ensureTimeline().setFilter(ui.logQuery, ui.logKind);
+        applyLogFilter();
       });
     }
 
@@ -952,12 +1409,13 @@ export function createMissionsController(deps) {
 
   function selectRun(id) {
     if (!id) return;
+    clearStopConfirm();
     ui.selectedId = id;
     ui.kindFilter = 'all';
     ui.statusFilter = 'all';
     ui.search = '';
     syncSegmented('missions-kind', 'all');
-    syncSegmented('missions-status', 'all');
+    syncStatusTabs('all');
     const searchEl = document.getElementById('missions-search');
     if (searchEl) searchEl.value = '';
     render();
@@ -974,15 +1432,81 @@ export function createMissionsController(deps) {
     return true;
   }
 
+  function optimisticMarkAnswered(items) {
+    if (!Array.isArray(items) || !items.length) return;
+    const byId = new Map(items.map((it) => [it.question_id, it]));
+    const nowIso = new Date().toISOString();
+    for (const [runId, data] of resumeCache.entries()) {
+      if (!data) continue;
+      const pending = Array.isArray(data.pending_questions) ? data.pending_questions : [];
+      const answered = Array.isArray(data.answered_questions) ? data.answered_questions : [];
+      let changed = false;
+      const nextPending = [];
+      const moved = [];
+      for (const q of pending) {
+        const match = byId.get(q.question_id);
+        if (match) {
+          changed = true;
+          moved.push({
+            ...q,
+            answer_choice: match.choice || (match.isClarify ? 'Clarify' : 'Answered'),
+            answer_words: match.words || '',
+            answered_at: nowIso,
+          });
+        } else {
+          nextPending.push(q);
+        }
+      }
+      if (changed) {
+        data.pending_questions = nextPending;
+        data.answered_questions = [...moved, ...answered];
+        if (currentRun?.id === runId && ui.visible) {
+          const panel = document.getElementById('missions-resume-panel');
+          if (panel) paintResumeCard(panel, currentRun, data);
+        }
+      }
+    }
+  }
+
+  function optimisticWithdraw(ids) {
+    if (!Array.isArray(ids) || !ids.length) return;
+    const idSet = new Set(ids);
+    for (const [runId, data] of resumeCache.entries()) {
+      if (!data || !Array.isArray(data.pending_questions)) continue;
+      const nextPending = data.pending_questions.filter((q) => !idSet.has(q.question_id));
+      if (nextPending.length !== data.pending_questions.length) {
+        data.pending_questions = nextPending;
+        if (currentRun?.id === runId && ui.visible) {
+          const panel = document.getElementById('missions-resume-panel');
+          if (panel) paintResumeCard(panel, currentRun, data);
+        }
+      }
+    }
+  }
+
   return {
     bindEvents,
     render,
     setVisible,
     selectRun,
     insertIntoChat,
-    invalidateResume() {
+    optimisticMarkAnswered,
+    optimisticWithdraw,
+    setRunsCollapsed(collapsed) {
+      ui.runsCollapsed = Boolean(collapsed);
+      syncRunsPanelState();
+    },
+    invalidateResume(opts = {}) {
+      if (opts.silent && ui.visible && currentRun && currentRun.kind === 'mission') {
+        const curId = currentRun.id;
+        for (const k of [...resumeCache.keys()]) {
+          if (k !== curId) resumeCache.delete(k);
+        }
+        renderSessionResume(currentRun, { force: true, silent: true });
+        return;
+      }
       resumeCache.clear();
-      if (ui.visible && currentRun) renderSessionResume(currentRun);
+      if (ui.visible && currentRun) renderSessionResume(currentRun, { force: true, silent: Boolean(opts.silent) });
     },
   };
 }

@@ -27,6 +27,8 @@ func (p *CLIProvider) buildArgs(req ChatRequest, prompt string) []string {
 		return p.buildClaudeArgs(model, effort, prompt)
 	case DialectAgy:
 		return p.buildAgyArgs(model, effort, prompt)
+	case DialectPi:
+		return p.buildPiArgs(model, effort, prompt)
 	case DialectCodex:
 		base := []string{"exec", "--json"}
 		if eff := normalizeCodexEffort(effort); eff != "" {
@@ -73,6 +75,29 @@ func (p *CLIProvider) buildAgyArgs(model, effort, prompt string) []string {
 	return append(args, "--print="+prompt)
 }
 
+func (p *CLIProvider) buildPiArgs(model, effort, prompt string) []string {
+	args := []string{
+		"-p",
+		"--mode", "json",
+		"--no-session",
+		"--no-tools",
+		"--no-extensions",
+		"--no-mcp",
+		"--no-skills",
+		"--no-prompt-templates",
+		"--no-context-files",
+	}
+	args = appendOptionalFlag(args, "--model", model)
+
+	if eff := normalizePiThinking(effort); eff != "" {
+		args = appendOptionalFlag(args, "--thinking", eff)
+	}
+
+	args = append(args, p.cfg.ExtraArgs...)
+
+	return append(args, "--", prompt)
+}
+
 func (p *CLIProvider) buildSimpleCLIArgs(base []string, model, prompt string, promptFlag bool) []string {
 	args := append([]string(nil), base...)
 	args = appendOptionalFlag(args, "--model", model)
@@ -98,6 +123,8 @@ func (p *CLIProvider) buildEnv() []string {
 			env = setEnvVar(env, "GEMINI_CLI_HOME", dir)
 		case DialectAgy:
 			env = setEnvVar(env, "ANTIGRAVITY_CONFIG_DIR", dir)
+		case DialectPi:
+			env = setEnvVar(env, "PI_CODING_AGENT_DIR", dir)
 		}
 	}
 
@@ -217,6 +244,8 @@ func inferDialect(binary string) string {
 		return DialectClaude
 	case strings.Contains(base, "agy"):
 		return DialectAgy
+	case base == "pi" || base == "pi.exe":
+		return DialectPi
 	case strings.Contains(base, "codex"):
 		return DialectCodex
 	case strings.Contains(base, "gemini"):
@@ -240,6 +269,17 @@ func normalizeCodexEffort(raw string) string {
 		return ""
 	case "max":
 		return "xhigh"
+	default:
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+}
+
+func normalizePiThinking(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return ""
+	case effortNone:
+		return "off"
 	default:
 		return strings.ToLower(strings.TrimSpace(raw))
 	}

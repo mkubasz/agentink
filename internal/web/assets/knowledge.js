@@ -6,6 +6,7 @@
 
 import { createKnowledgeGraphView } from '/assets/knowledge/graph-view.js';
 import { createKnowledgeReportView } from '/assets/knowledge/report-view.js';
+import { panelText } from '/assets/steward/i18n.js';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const LLM_TIMEOUT_MS = 120_000;
@@ -17,6 +18,18 @@ const SCOPE_LABELS = {
   mission: 'Mission',
   scout: 'Scout',
 };
+
+const SCOPE_LABELS_PL = {
+  project: 'Projekt',
+  plan: 'Plan',
+  spec: 'Spec',
+  mission: 'Misja',
+  scout: 'Zwiad',
+};
+
+function isPolish() {
+  return document.documentElement?.lang === 'pl';
+}
 
 /**
  * Safely replaces children of a DOM element while dropping null/undefined/false
@@ -148,31 +161,32 @@ export function createKnowledgeController(deps) {
   function populateTargetSelect(selEl, labelEl, scopeKind, currentId, projSlug) {
     if (!selEl) return currentId;
     const kind = normalizeScopeKind(scopeKind);
-    if (labelEl) labelEl.textContent = SCOPE_LABELS[kind] || 'Target';
+    const pl = isPolish();
+    if (labelEl) labelEl.textContent = (pl ? SCOPE_LABELS_PL[kind] : SCOPE_LABELS[kind]) || (pl ? 'Cel' : 'Target');
 
     let options = [];
     if (kind === 'project') {
       const projects = getProjects() || [];
       options = [
-        el('option', { value: '' }, 'All projects (workspace)'),
+        el('option', { value: '' }, pl ? 'Wszystkie projekty (workspace)' : 'All projects (workspace)'),
         ...projects.map((p) => el('option', { value: p.slug }, p.name || p.slug)),
       ];
     } else if (kind === 'plan') {
       const plans = plansForProject(projSlug);
       options = [
-        el('option', { value: '' }, 'All plans'),
-        ...plans.map((pl) => el('option', { value: pl.id }, `${pl.id} · ${clipLabel(pl.title || pl.id, 38)}`)),
+        el('option', { value: '' }, pl ? 'Wszystkie plany' : 'All plans'),
+        ...plans.map((plItem) => el('option', { value: plItem.id }, `${plItem.id} · ${clipLabel(plItem.title || plItem.id, 38)}`)),
       ];
     } else if (kind === 'spec') {
       const specs = specsForProject(projSlug);
       options = [
-        el('option', { value: '' }, 'All specs'),
+        el('option', { value: '' }, pl ? 'Wszystkie specyfikacje' : 'All specs'),
         ...specs.map((s) => el('option', { value: s.id }, `${s.id} · ${clipLabel(s.title, 40)}`)),
       ];
     } else if (kind === 'mission') {
       const missions = missionsForProject(projSlug);
       options = [
-        el('option', { value: '' }, 'All missions (missions only)'),
+        el('option', { value: '' }, pl ? 'Wszystkie misje (tylko misje)' : 'All missions (missions only)'),
         ...missions.slice(0, 40).map((m) =>
           el(
             'option',
@@ -184,7 +198,7 @@ export function createKnowledgeController(deps) {
     } else if (kind === 'scout') {
       const scouts = expeditionsForProject(projSlug);
       options = [
-        el('option', { value: '' }, 'All scouts (scouts only)'),
+        el('option', { value: '' }, pl ? 'Wszystkie wyprawy (tylko zwiad)' : 'All scouts (scouts only)'),
         ...scouts.slice(0, 40).map((e) =>
           el('option', { value: e.id }, `${e.id.slice(0, 10)}… · ${clipLabel(e.topic || e.status, 42)}`),
         ),
@@ -257,6 +271,21 @@ export function createKnowledgeController(deps) {
     return [...document.querySelectorAll('#view-knowledge [role="tabpanel"]')];
   }
 
+  function syncChromeI18n() {
+    const pl = isPolish();
+    const t = panelText(pl ? 'pl' : 'en');
+    const graphOptSummary = document.querySelector('#kb-panel-graph .kb-options-disclosure > summary');
+    if (graphOptSummary) graphOptSummary.textContent = t.kbOptionsTitle;
+    const sqlSummary = document.querySelector('#kb-panel-graph .kb-sql-disclosure > summary');
+    if (sqlSummary) sqlSummary.textContent = t.kbQueryTitle;
+    const genBtn = document.getElementById('kb-rep-generate-btn');
+    if (genBtn && !ui.generatingReport) genBtn.textContent = t.kbGenReport;
+    const saveBtn = document.getElementById('kb-rep-save-btn');
+    if (saveBtn) saveBtn.textContent = t.kbSaveDocs;
+    syncAutoEnrichUI();
+    graphView.renderGraphHeader();
+  }
+
   function activateTab(tabName, moveFocus = false) {
     ui.activeTab = tabName === 'report' ? 'report' : 'graph';
     const tabs = getTabs();
@@ -267,6 +296,7 @@ export function createKnowledgeController(deps) {
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
       tab.classList.toggle('is-selected', selected);
+      tab.classList.toggle('is-active', selected);
       if (selected && moveFocus) tab.focus();
     }
 
@@ -281,6 +311,8 @@ export function createKnowledgeController(deps) {
       }
     }
 
+    graphView.renderGraphHeader();
+
     if (ui.activeTab === 'report') {
       reportView.syncReportSelectors();
       void ensureReportVisible();
@@ -288,17 +320,23 @@ export function createKnowledgeController(deps) {
   }
 
   function syncAutoEnrichUI() {
+    const pl = isPolish();
     const toggle = document.getElementById('kb-auto-enrich-toggle');
     const desc = document.getElementById('kb-mode-desc');
     if (toggle) toggle.checked = Boolean(ui.autoEnrich);
     if (desc) {
       desc.textContent = ui.autoEnrich
-        ? 'Auto-update ON — automatically updates when missions finish or specs move to Done (uses cheapest model). You can also click Update Graph anytime.'
-        : 'On-demand — click Update Graph whenever you want to synthesize new Inbox decisions, missions, and specs (uses cheapest model), or turn on auto-update.';
+        ? (pl
+            ? 'Auto-aktualizacja WŁĄCZONA — graf aktualizuje się automatycznie po zakończeniu misji lub zamknięciu specyfikacji (używa najtańszego modelu). Możesz też kliknąć Aktualizuj graf ręcznie.'
+            : 'Auto-update ON — automatically updates when missions finish or specs move to Done (uses cheapest model). You can also click Update Graph anytime.')
+        : (pl
+            ? 'Na żądanie — kliknij Aktualizuj graf, aby połączyć nowe decyzje z Inboxu, misje i specyfikacje (najtańszy model), albo włącz Auto-aktualizację.'
+            : 'On-demand — click Update Graph whenever you want to synthesize new Inbox decisions, missions, and specs (uses cheapest model), or turn on auto-update.');
     }
   }
 
   async function setAutoEnrich(enabled) {
+    const pl = isPolish();
     const toggle = document.getElementById('kb-auto-enrich-toggle');
     const prev = ui.autoEnrich;
     ui.autoEnrich = Boolean(enabled);
@@ -314,13 +352,22 @@ export function createKnowledgeController(deps) {
       syncAutoEnrichUI();
       showBanner(
         ui.autoEnrich
-          ? 'Knowledge auto-update enabled: finished missions and completed specs will enrich the graph automatically.'
-          : 'Knowledge auto-update turned off: graph updates on demand only.',
+          ? (pl
+              ? 'Włączono auto-aktualizację Wiedzy: zakończone misje i specyfikacje będą wzbogacać graf automatycznie.'
+              : 'Knowledge auto-update enabled: finished missions and completed specs will enrich the graph automatically.')
+          : (pl
+              ? 'Wyłączono auto-aktualizację Wiedzy: graf aktualizuje się wyłącznie na żądanie.'
+              : 'Knowledge auto-update turned off: graph updates on demand only.'),
       );
     } catch (err) {
       ui.autoEnrich = prev;
       syncAutoEnrichUI();
-      showBanner(`Could not save Knowledge auto-update setting: ${err.message}`, 'error');
+      showBanner(
+        pl
+          ? `Nie udało się zapisać ustawienia auto-aktualizacji Wiedzy: ${err.message}`
+          : `Could not save Knowledge auto-update setting: ${err.message}`,
+        'error',
+      );
     } finally {
       if (toggle) toggle.disabled = false;
     }
@@ -336,15 +383,16 @@ export function createKnowledgeController(deps) {
       const firstCheap = ready[0] || ui.providers[0];
       ui.cheapestHint = firstCheap ? `${firstCheap.id} · ${firstCheap.model}` : cfg?.active_provider || 'auto';
 
+      const pl = isPolish();
       const populate = (selId) => {
         const sel = document.getElementById(selId);
         if (!sel) return;
         const prev = sel.value;
         setChildren(
           sel,
-          el('option', { value: '' }, `Cheapest available (${ui.cheapestHint})`),
+          el('option', { value: '' }, `${pl ? 'Najtańszy dostępny' : 'Cheapest available'} (${ui.cheapestHint})`),
           ...ui.providers.map((p) =>
-            el('option', { value: p.id }, `${p.label} · ${p.model}${p.available ? '' : ' (unavailable)'}`),
+            el('option', { value: p.id }, `${p.label} · ${p.model}${p.available ? '' : (pl ? ' (niedostępny)' : ' (unavailable)')}`),
           ),
         );
         if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
@@ -501,13 +549,16 @@ export function createKnowledgeController(deps) {
     ui.generatingReport = true;
     ui.reportError = '';
 
+    const pl = isPolish();
+    const t = panelText(pl ? 'pl' : 'en');
     const genBtn = document.getElementById('kb-rep-generate-btn');
     const saveBtn = document.getElementById('kb-rep-save-btn');
     if (genBtn) {
       genBtn.disabled = true;
-      genBtn.textContent = 'Generating…';
+      genBtn.textContent = pl ? 'Generowanie…' : 'Generating…';
     }
     if (saveBtn) saveBtn.disabled = true;
+    graphView.renderGraphHeader();
 
     const scopeSel = document.getElementById('kb-rep-scope');
     const targetSel = document.getElementById('kb-rep-target');
@@ -572,9 +623,10 @@ export function createKnowledgeController(deps) {
       ui.generatingReport = false;
       if (genBtn) {
         genBtn.disabled = false;
-        genBtn.textContent = 'Generate Report';
+        genBtn.textContent = t.kbGenReport;
       }
       if (saveBtn) saveBtn.disabled = false;
+      graphView.renderGraphHeader();
     }
   }
 
@@ -658,7 +710,13 @@ export function createKnowledgeController(deps) {
       void setAutoEnrich(e.currentTarget.checked);
     });
 
-    document.getElementById('kb-enrich-btn')?.addEventListener('click', () => void runBatchEnrich());
+    document.getElementById('kb-enrich-btn')?.addEventListener('click', () => {
+      if (ui.activeTab === 'report') {
+        void generateReport(false);
+      } else {
+        void runBatchEnrich();
+      }
+    });
     document.getElementById('kb-enrich-heuristic-btn')?.addEventListener('click', () => void runBatchEnrich('heuristic'));
     document.getElementById('kb-install-pgq-btn')?.addEventListener('click', () => void installDuckPGQ());
     document.getElementById('kb-sql-run-btn')?.addEventListener('click', () => void graphView.runSQLQuery());
@@ -686,11 +744,28 @@ export function createKnowledgeController(deps) {
 
     document.getElementById('kb-rep-generate-btn')?.addEventListener('click', () => void generateReport(false));
     document.getElementById('kb-rep-save-btn')?.addEventListener('click', () => void generateReport(true));
+
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      const langObserver = new MutationObserver(() => {
+        syncChromeI18n();
+        if (ui.visible) {
+          syncGraphScopeControls();
+          if (ui.graphData) graphView.renderGraph();
+          if (ui.activeTab === 'report') {
+            reportView.syncReportSelectors();
+            reportView.renderSavedReportsBar();
+            if (!ui.generatingReport) reportView.renderReport();
+          }
+        }
+      });
+      langObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+    }
   }
 
   function setVisible(visible) {
     ui.visible = Boolean(visible);
     if (ui.visible) {
+      syncChromeI18n();
       void loadProviders();
       syncGraphScopeControls();
       void loadGraph();

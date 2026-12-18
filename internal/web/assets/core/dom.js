@@ -187,6 +187,12 @@ export async function transitionView(updateDOM, options = {}) {
   }
 
   const transition = document.startViewTransition(() => updateDOM());
+  if (transition.ready && typeof transition.ready.catch === 'function') {
+    transition.ready.catch(() => {});
+  }
+  if (transition.updateCallbackDone && typeof transition.updateCallbackDone.catch === 'function') {
+    transition.updateCallbackDone.catch(() => {});
+  }
   try {
     await transition.finished;
   } catch {

@@ -2,10 +2,16 @@
    .agentink/workflow.json editor, .agentink/spec-flow.yaml content editor,
    non-destructive skill sync, and external agent transformation prompt builder. */
 
+import { setChildren } from '/assets/core/dom.js';
+
 const ROLE_OPTIONS = ['backlog', 'analysis', 'research', 'architecture', 'development', 'qa', 'done', 'custom'];
 const LEVEL_OPTIONS = ['', 'light', 'medium', 'high'];
 const EFFORT_OPTIONS = ['', 'none', 'low', 'medium', 'high', 'xhigh', 'max'];
 const CRITIC_OPTIONS = ['', 'none', 'balanced', 'hard'];
+
+function tx(en, pl) {
+  return document.documentElement.lang === 'pl' ? pl : en;
+}
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -431,10 +437,10 @@ export function createWorkflowEditorController(ctx) {
     );
 
     const tabs = [
-      { id: 'stages', label: 'Stages & Levels' },
-      { id: 'json', label: 'Workflow JSON' },
-      { id: 'yaml', label: 'Content YAML' },
-      { id: 'transform', label: 'Agent Transform' },
+      { id: 'stages', label: tx('Stages & Levels', 'Etapy i poziomy') },
+      { id: 'json', label: tx('Workflow JSON', 'JSON Workflow') },
+      { id: 'yaml', label: tx('Content YAML', 'Treść YAML') },
+      { id: 'transform', label: tx('Agent Transform', 'Transformacja agenta') },
     ];
 
     const tabBar = el(
@@ -584,7 +590,16 @@ export function createWorkflowEditorController(ctx) {
               'aria-label': `Stage ${idx + 1} role`,
               onChange: (e) => {
                 st.role = e.target.value;
+                if (st.role === 'done') {
+                  st.terminal = true;
+                  st.allowed_statuses = ['done'];
+                  st.default_status = 'done';
+                } else if (st.role === 'backlog' && !st.terminal) {
+                  st.allowed_statuses = ['todo'];
+                  st.default_status = 'todo';
+                }
                 syncRawFromWorkflow();
+                render();
               },
             },
             ...ROLE_OPTIONS.map((r) => el('option', { value: r, selected: (st.role || 'custom') === r }, r)),
@@ -600,11 +615,18 @@ export function createWorkflowEditorController(ctx) {
                 if (st.terminal) {
                   st.allowed_statuses = ['done'];
                   st.default_status = 'done';
+                } else if (st.role === 'backlog') {
+                  st.allowed_statuses = ['todo'];
+                  st.default_status = 'todo';
+                } else {
+                  st.allowed_statuses = ['doing', 'blocked'];
+                  st.default_status = 'doing';
                 }
                 syncRawFromWorkflow();
+                render();
               },
             }),
-            el('span', {}, 'Terminal'),
+            el('span', {}, tx('Terminal', 'Końcowy')),
           ),
           el(
             'div',
@@ -750,11 +772,47 @@ export function createWorkflowEditorController(ctx) {
       '+ Add Stage',
     );
 
+    const stagePreviewNodes = [];
+    stages.forEach((st, idx) => {
+      if (idx > 0) {
+        stagePreviewNodes.push(el('span', { class: 'mono-meta', 'aria-hidden': 'true' }, '→'));
+      }
+      stagePreviewNodes.push(
+        el(
+          'span',
+          { class: st.terminal ? 'pill pill-ok' : st.role === 'backlog' ? 'pill pill-muted' : 'pill pill-rec' },
+          st.label || st.id || `#${idx + 1}`,
+        ),
+      );
+    });
+
+    const stagePreviewStrip = stages.length
+      ? el(
+          'div',
+          {
+            'aria-label': tx('Board columns preview', 'Podgląd kolumn tablicy'),
+            style: {
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 10px',
+              border: '1px dashed var(--border)',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg)',
+            },
+          },
+          el('span', { class: 'mono-meta' }, tx('Columns:', 'Kolumny:')),
+          ...stagePreviewNodes,
+        )
+      : null;
+
     return el(
       'div',
       { class: 'wf-studio-pane' },
       metaGrid,
-      el('div', { class: 'wf-stages-header' }, el('h2', { class: 'section-heading' }, `Stages (${stages.length})`), addStageBtn),
+      stagePreviewStrip,
+      el('div', { class: 'wf-stages-header' }, el('h2', { class: 'section-heading' }, `${tx('Stages', 'Etapy')} (${stages.length})`), addStageBtn),
       el('div', { class: 'wf-stages-list' }, ...stageRows),
     );
   }
@@ -1022,7 +1080,7 @@ export function createWorkflowEditorController(ctx) {
       ),
     );
 
-    body.replaceChildren(renderTopBar(), pane, statusBar, footer);
+    setChildren(body, renderTopBar(), pane, statusBar, footer);
   }
 
   return {

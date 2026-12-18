@@ -35,6 +35,16 @@ export function createStewardProfileDialog(ctx) {
     return document.getElementById('profile-dialog');
   }
 
+  function syncProfileLangSwitcher() {
+    const group = document.getElementById('prof-st-lang');
+    if (!group) return;
+    for (const btn of group.querySelectorAll('[data-panel-lang]')) {
+      const active = btn.dataset.panelLang === state.language;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+
   function openProfileDialog(tab = 'steward') {
     state.activeProfileTab = tab;
     state.profileStatusMessage = '';
@@ -42,6 +52,7 @@ export function createStewardProfileDialog(ctx) {
     const dlg = getProfileDialogEl();
     if (!dlg) return;
     syncLocalizedChrome();
+    syncProfileLangSwitcher();
     renderProfileTabs();
     renderProfileBody();
     if (!dlg.open) dlg.showModal();
@@ -52,6 +63,7 @@ export function createStewardProfileDialog(ctx) {
     const hostEl = document.getElementById('profile-tabs');
     if (!hostEl) return;
     const t = tr();
+    syncProfileLangSwitcher();
     hostEl.replaceChildren(
       ShadSegmented({
         ariaLabel: 'AgentInk Profile sections',
@@ -102,40 +114,6 @@ export function createStewardProfileDialog(ctx) {
 
     const enabledCheck = uiEl('input', { type: 'checkbox', id: 'prof-st-enabled', checked: curEnabled });
     const nameInput = uiEl('input', { type: 'text', id: 'prof-st-name', className: 'text-input', value: curName, maxlength: '80', autofocus: true });
-
-    const langSelect = uiEl(
-      'select',
-      {
-        id: 'prof-st-lang',
-        className: 'select-compact',
-        'aria-describedby': 'prof-st-lang-hint',
-        onChange: async (e) => {
-          const nextLang = normalizeStewardLanguage(e.target.value);
-          state.profileFormDraft = {
-            enabled: enabledCheck.checked,
-            name: nameInput.value,
-            active_provider: provSelect.value,
-            permission_mode: permSelect.value,
-            max_iterations: maxIterInput.value,
-            temperature: tempInput.value,
-            system_prompt: personaInput.value,
-          };
-          applyLanguage(nextLang);
-          try {
-            const updated = await host.apiFetch('/v1/steward/config', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ language: nextLang }),
-            });
-            state.config = updated;
-          } catch {
-            // Keep localStorage preference if hub is restarting.
-          }
-        },
-      },
-      uiEl('option', { value: 'en', lang: 'en', textContent: 'English', selected: state.language === 'en' }),
-      uiEl('option', { value: 'pl', lang: 'pl', textContent: 'Polski', selected: state.language === 'pl' }),
-    );
 
     const provSelect = uiEl('select', { id: 'prof-st-provider', className: 'select-compact' });
     for (const p of config.providers || []) {
@@ -222,7 +200,7 @@ export function createStewardProfileDialog(ctx) {
         onSubmit: async (e) => {
           e.preventDefault();
           try {
-            const nextLang = normalizeStewardLanguage(langSelect.value);
+            const nextLang = normalizeStewardLanguage(state.language);
             const updated = await host.apiFetch('/v1/steward/config', {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
@@ -241,6 +219,7 @@ export function createStewardProfileDialog(ctx) {
             state.profileFormDraft = null;
             state.language = normalizeStewardLanguage(updated.language || nextLang);
             persistLanguage(state.language);
+            applyLanguage(state.language);
             state.selectedProviderId = updated.active_provider;
             const active = activeProviderObj();
             state.selectedModel = active?.model || '';
@@ -268,13 +247,6 @@ export function createStewardProfileDialog(ctx) {
         'div',
         { className: 'mission-grid' },
         uiEl('div', { className: 'mission-field' }, uiEl('label', { for: 'prof-st-name', className: 'field-label', textContent: t.assistantName }), nameInput),
-        uiEl(
-          'div',
-          { className: 'mission-field' },
-          uiEl('label', { for: 'prof-st-lang', className: 'field-label', textContent: t.languageLabel }),
-          uiEl('span', { id: 'prof-st-lang-hint', className: 'mono-meta', textContent: t.languageHint }),
-          langSelect,
-        ),
         uiEl('div', { className: 'mission-field' }, uiEl('label', { for: 'prof-st-provider', className: 'field-label', textContent: t.activeProvider }), provSelect),
         uiEl('div', { className: 'mission-field' }, uiEl('label', { for: 'prof-st-perm', className: 'field-label', textContent: t.defaultPermMode }), permSelect),
         uiEl('div', { className: 'mission-field' }, uiEl('label', { for: 'prof-st-max-iter', className: 'field-label', textContent: t.maxIterLabel }), maxIterInput),
@@ -335,10 +307,10 @@ export function createStewardProfileDialog(ctx) {
       ),
     );
     const binaryInput = isCLI
-      ? uiEl('input', { type: 'text', className: 'text-input', value: p.binary || '', placeholder: 'claude / agy / codex / gemini' })
+      ? uiEl('input', { type: 'text', className: 'text-input', value: p.binary || '', placeholder: 'claude / agy / pi / codex / gemini' })
       : null;
     const configDirInput = isCLI
-      ? uiEl('input', { type: 'text', className: 'text-input', value: p.config_dir || '', placeholder: '~/.claude, ~/.codex, ~/.gemini' })
+      ? uiEl('input', { type: 'text', className: 'text-input', value: p.config_dir || '', placeholder: '~/.claude, ~/.pi/agent, ~/.codex, ~/.gemini' })
       : null;
     const settingsFileInput = isCLI
       ? uiEl('input', { type: 'text', className: 'text-input', value: p.settings_file || '', placeholder: 'Optional --settings JSON path' })
@@ -528,7 +500,7 @@ export function createStewardProfileDialog(ctx) {
       'select',
       { className: 'select-compact' },
       uiEl('option', { value: 'openai', textContent: 'HTTP API (OpenAI-compatible)' }),
-      uiEl('option', { value: 'cli', textContent: 'Local CLI (Claude / Agy / Codex / Gemini / Generic)' }),
+      uiEl('option', { value: 'cli', textContent: 'Local CLI (Claude / Agy / Pi / Codex / Gemini / Generic)' }),
     );
     const customEndpoint = uiEl('input', { type: 'text', className: 'text-input', placeholder: t.customEndpointPlaceholder });
     const customModel = uiEl('input', { type: 'text', className: 'text-input', placeholder: t.customModelPlaceholder });

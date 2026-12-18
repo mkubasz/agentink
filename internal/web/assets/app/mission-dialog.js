@@ -1,6 +1,7 @@
 /* Garrison Mission Dispatch modal, live Rex launch, server preview & mission actions. */
 
 import { setChildren } from '/assets/core/dom.js';
+import { panelText } from '/assets/steward/i18n.js';
 
 function newMissionKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -98,6 +99,7 @@ export function createMissionDialogController(ctx) {
   }
 
   function renderMissionRow(ms) {
+    const tr = panelText(document.documentElement.lang);
     const active = isActiveMission(ms);
     const launchOn = Boolean(state.hubStatus?.agent_launch_enabled);
     const statusClass =
@@ -119,7 +121,7 @@ export function createMissionDialogController(ctx) {
           : null,
         el('span', { class: 'pill pill-agent' }, ms.profile || 'agy'),
         ms.spec_id ? el('span', { class: 'spec-card-id' }, ms.spec_id) : null,
-        el('span', { class: 'mono-meta' }, ms.runtime_kind || 'rex'),
+        el('span', { class: 'chip-outline' }, ms.runtime_kind || 'rex'),
       ),
       ms.prompt ? el('div', { class: 'mission-card-prompt' }, ms.prompt.slice(0, 120)) : null,
       ms.reason ? el('div', { class: 'mono-meta mission-card-reason' }, ms.reason) : null,
@@ -138,7 +140,7 @@ export function createMissionDialogController(ctx) {
               switchView('missions');
             },
           },
-          'Missions',
+          tr.navMissions || 'Missions',
         ),
         active
           ? el(
@@ -149,7 +151,7 @@ export function createMissionDialogController(ctx) {
                 disabled: !launchOn || ms.status !== 'running',
                 onClick: () => void focusMission(ms.mission_id),
               },
-              'Focus in Rex',
+              tr.focusInRex || 'Focus in Rex',
             )
           : null,
         active
@@ -161,7 +163,7 @@ export function createMissionDialogController(ctx) {
                 disabled: !launchOn,
                 onClick: () => void stopMission(ms.mission_id),
               },
-              'Stop',
+              tr.stopMission || 'Stop',
             )
           : el(
               'button',
@@ -196,17 +198,23 @@ export function createMissionDialogController(ctx) {
   function renderMissionDialogMeta(proj, cwdText = '') {
     const metaEl = document.getElementById('m-dialog-meta');
     if (!metaEl) return;
+    const profileId = document.getElementById('m-profile')?.value || 'agy';
+    const briefPill = state.garrisonFormat === 'brief' ? el('span', { class: 'chip-outline' }, 'Brief only') : null;
     if (proj) {
       setChildren(
         metaEl,
         el('span', { class: 'pill pill-rec' }, proj.name),
-        proj.type ? el('span', { class: 'pill pill-agent' }, proj.type) : null,
+        proj.type ? el('span', { class: 'chip-outline' }, proj.type) : null,
+        el('span', { class: 'pill pill-agent' }, profileId),
+        briefPill,
         cwdText || proj.path ? el('span', { class: 'mono-meta' }, cwdText || proj.path) : null,
       );
     } else {
       setChildren(
         metaEl,
         el('span', { class: 'pill pill-rec' }, 'Global (standalone)'),
+        el('span', { class: 'pill pill-agent' }, profileId),
+        briefPill,
         cwdText ? el('span', { class: 'mono-meta' }, cwdText) : el('span', { class: 'mono-meta' }, '<data>/missions'),
       );
     }
@@ -276,6 +284,23 @@ export function createMissionDialogController(ctx) {
       : [
           { id: 'agy', label: 'Antigravity CLI', default_model: 'gemini-4-neon-high', default_effort: 'high' },
           {
+            id: 'pi',
+            label: 'Pi Coding Agent',
+            default_model: 'gemini-4-neon',
+            default_effort: 'high',
+            allowed_models: [
+              'gemini-4-neon',
+              'gemini-4-carbon',
+              'gemini-4-hydrogen',
+              'gemini-3.5-flash-lite',
+              'google-ai-ultra/gemini-4-neon',
+              'google-ai-ultra/gemini-4-carbon',
+              'google-ai-ultra/gemini-4-hydrogen',
+              'google-ai-ultra/gemini-3.5-flash-lite',
+            ],
+            allowed_efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+          },
+          {
             id: 'claude',
             label: 'Claude Code',
             default_model: 'opus',
@@ -327,6 +352,7 @@ export function createMissionDialogController(ctx) {
       }
     }
     syncMissionWorkflowHint();
+    syncMissionFormatButtons();
   }
 
   function syncMissionWorkflowOptions(proj) {
@@ -394,6 +420,7 @@ export function createMissionDialogController(ctx) {
   }
 
   function syncMissionFormatButtons() {
+    const profileId = document.getElementById('m-profile')?.value || 'agy';
     for (const btn of document.querySelectorAll('[data-mission-format]')) {
       const active = btn.dataset.missionFormat === state.garrisonFormat;
       btn.classList.toggle('is-active', active);
@@ -403,6 +430,14 @@ export function createMissionDialogController(ctx) {
     if (copyBtn) {
       copyBtn.textContent = state.garrisonFormat === 'agy' ? 'Copy Command' : 'Copy Brief';
     }
+    const outEl = document.getElementById('m-output');
+    if (outEl) {
+      outEl.placeholder =
+        state.garrisonFormat === 'brief'
+          ? 'Generated mission brief will appear here…'
+          : `Generated ${profileId} CLI command will appear here…`;
+    }
+    renderMissionDialogMeta(selectedMissionProject(), document.getElementById('m-cwd')?.value.trim() || '');
   }
 
   function readMissionFormInputs() {
@@ -464,7 +499,8 @@ export function createMissionDialogController(ctx) {
     const tagSegment = f.tags.length ? ` | ${f.tags.join(' ')}` : '';
     const fullBrief = `${preamble}[${f.workflow}${tagSegment}] ${f.prompt}`;
     const modelPart = f.model ? ` --model ${shellQuote(f.model)}` : '';
-    const effortPart = f.effort ? ` --effort ${shellQuote(f.effort)}` : '';
+    const effortFlag = f.profile === 'pi' ? '--thinking' : '--effort';
+    const effortPart = f.effort ? ` ${effortFlag} ${shellQuote(f.effort)}` : '';
     const skipPermPart = f.skipPermissions && (f.profile === 'agy' || f.profile === 'claude') ? ' --dangerously-skip-permissions' : '';
     const promptPart = f.profile === 'agy' ? ` --prompt-interactive=${shellQuote(fullBrief)}` : ` -- ${shellQuote(fullBrief)}`;
     const prefix = targetPath ? `cd ${shellQuote(targetPath)} && ` : '';
@@ -566,23 +602,27 @@ export function createMissionDialogController(ctx) {
     const result = buildMissionOutput(proj);
 
     if (result.ok) {
-      outEl.value = result.text;
-      if (state.missionPreviewError) {
-        errEl.textContent = state.missionPreviewError;
-        errEl.hidden = false;
-      } else {
-        errEl.hidden = true;
+      if (outEl) outEl.value = result.text;
+      if (errEl) {
+        if (state.missionPreviewError) {
+          errEl.textContent = state.missionPreviewError;
+          errEl.hidden = false;
+        } else {
+          errEl.hidden = true;
+        }
       }
     } else {
-      outEl.value = '';
-      if (state.missionPreviewError) {
-        errEl.textContent = state.missionPreviewError;
-        errEl.hidden = false;
-      } else if (document.getElementById('m-prompt').value.trim()) {
-        errEl.textContent = result.error;
-        errEl.hidden = false;
-      } else {
-        errEl.hidden = true;
+      if (outEl) outEl.value = '';
+      if (errEl) {
+        if (state.missionPreviewError) {
+          errEl.textContent = state.missionPreviewError;
+          errEl.hidden = false;
+        } else if (document.getElementById('m-prompt')?.value.trim()) {
+          errEl.textContent = result.error;
+          errEl.hidden = false;
+        } else {
+          errEl.hidden = true;
+        }
       }
     }
 
@@ -608,10 +648,11 @@ export function createMissionDialogController(ctx) {
     const cwdEl = document.getElementById('m-cwd');
     if (cwdEl) cwdEl.value = '';
     syncMissionCwdVisibility();
-    renderMissionDialogMeta(target);
     getMissionDialogAttachments()?.clear();
-    document.getElementById('m-form-error').hidden = true;
-    document.getElementById('m-copy-status').textContent = '';
+    const errEl = document.getElementById('m-form-error');
+    if (errEl) errEl.hidden = true;
+    const copyStatusEl = document.getElementById('m-copy-status');
+    if (copyStatusEl) copyStatusEl.textContent = '';
 
     syncMissionWorkflowOptions(target);
     syncMissionProfilesAndBanner(true);
@@ -623,10 +664,11 @@ export function createMissionDialogController(ctx) {
     }
     syncMissionWorkflowHint();
     syncMissionFormatButtons();
+    renderMissionDialogMeta(target);
     renderMissionHistoryInDialog();
     updateMissionPreview(true);
 
-    if (!dialog.open) dialog.showModal();
+    if (dialog && !dialog.open) dialog.showModal();
     document.getElementById('m-prompt')?.focus();
   }
 

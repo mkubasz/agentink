@@ -415,6 +415,7 @@ func (s stewardCompleterAdapter) resolveCheapestProvider(providerID string) (ste
 		"cloudflare",
 		"openai",
 		"gemini-cli",
+		"pi-cli",
 		"agy-cli",
 		"claude-cli",
 		"codex-cli",
@@ -450,6 +451,12 @@ func cheapestModelForProvider(cfg stewarddomain.ProviderConfig) string {
 		return "haiku"
 	case "agy-cli":
 		return "gemini-4-carbon-low"
+	case "pi-cli":
+		if strings.TrimSpace(cfg.Model) != "" {
+			return cfg.Model
+		}
+
+		return "gemini-3.5-flash-lite"
 	case "gemini-cli":
 		return "gemini-2.5-flash-lite"
 	case "codex-cli":

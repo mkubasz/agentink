@@ -265,6 +265,24 @@ func targetForAgent(scope, root, agent string) agentTarget {
 			detectDir: base,
 			skillsDir: filepath.Join(base, "skills"),
 		}
+	case AgentPi:
+		if scope == ScopeProject {
+			base := filepath.Join(root, ".agents")
+
+			return agentTarget{
+				agent:     AgentPi,
+				detectDir: base,
+				skillsDir: filepath.Join(base, "skills"),
+			}
+		}
+
+		base := filepath.Join(root, ".pi", "agent")
+
+		return agentTarget{
+			agent:     AgentPi,
+			detectDir: base,
+			skillsDir: filepath.Join(base, "skills"),
+		}
 	case AgentCodex:
 		base := filepath.Join(root, ".codex")
 

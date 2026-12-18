@@ -3,6 +3,11 @@
 
 import { copyWithFeedback } from '/assets/markdown.js';
 import { renderMermaidCard } from '/assets/mermaid-svg.js';
+import { panelText } from '/assets/steward/i18n.js';
+
+function isPolishUI() {
+  return document.documentElement?.lang === 'pl';
+}
 
 function savedReportLabel(rep) {
   const lang = rep.language?.toUpperCase() || 'PL';
@@ -79,10 +84,11 @@ export function createKnowledgeReportView(ctx) {
       return;
     }
 
+    const pl = isPolishUI();
     bar.hidden = false;
     setChildren(
       bar,
-      el('span', { class: 'mono-meta' }, 'Saved reports:'),
+      el('span', { class: 'mono-meta' }, pl ? 'Zapisane raporty:' : 'Saved reports:'),
       ...ui.savedReports.slice(0, 10).map((rep) => {
         const active = ui.reportData?.report_id && ui.reportData.report_id === rep.report_id;
         const label = savedReportLabel(rep);
@@ -115,6 +121,7 @@ export function createKnowledgeReportView(ctx) {
   function renderReportLoading() {
     const out = document.getElementById('kb-report-output');
     if (!out) return;
+    const pl = isPolishUI();
     const scope = ui.reportScope.scopeId
       ? `${ui.reportScope.scopeKind} ${ui.reportScope.scopeId}`
       : ui.reportScope.project || 'workspace';
@@ -123,13 +130,21 @@ export function createKnowledgeReportView(ctx) {
       el(
         'section',
         { class: 'kb-report-card kb-report-loading' },
-        el('h2', { class: 'kb-report-title' }, `Generating Business Report for ${scope}…`),
+        el(
+          'h2',
+          { class: 'kb-report-title' },
+          pl ? `Generowanie raportu biznesowego dla ${scope}…` : `Generating Business Report for ${scope}…`,
+        ),
         el(
           'p',
           { class: 'mono-meta' },
           ui.reportScope.useLLM
-            ? `Cheapest agent (${ui.reportScope.providerId || ui.cheapestHint}) is synthesizing scope decisions, clusters, and git architecture changes.`
-            : 'Building deterministic Business & Architecture Report from DuckPGQ graph and git history.',
+            ? (pl
+                ? `Najtańszy agent (${ui.reportScope.providerId || ui.cheapestHint}) syntetyzuje decyzje, klastry i zmiany architektury z gita.`
+                : `Cheapest agent (${ui.reportScope.providerId || ui.cheapestHint}) is synthesizing scope decisions, clusters, and git architecture changes.`)
+            : (pl
+                ? 'Budowanie deterministycznego raportu biznesowo-architektonicznego z grafu DuckPGQ i historii git.'
+                : 'Building deterministic Business & Architecture Report from DuckPGQ graph and git history.'),
         ),
       ),
     );
@@ -151,22 +166,23 @@ export function createKnowledgeReportView(ctx) {
   }
 
   function buildExecutiveCard(r, ch) {
+    const pl = isPolishUI();
     const tip = el('span', { class: 'copy-tip', role: 'status' });
     const copyMdBtn = el(
       'button',
       { type: 'button', class: 'btn btn-quiet btn-xs', onClick: (e) => copyWithFeedback(e.currentTarget, r.markdown || '', tip) },
-      'Copy Markdown',
+      pl ? 'Kopiuj Markdown' : 'Copy Markdown',
     );
     const dlBtn = el(
       'button',
       { type: 'button', class: 'btn btn-quiet btn-xs', onClick: downloadReportMarkdown },
-      'Download .md',
+      pl ? 'Pobierz .md' : 'Download .md',
     );
 
     const authorLabel =
       r.author_mode === 'llm'
         ? `Agent: ${r.author_provider || 'llm'}${r.author_model ? ` · ${r.author_model}` : ''}`
-        : 'Author: deterministic (offline)';
+        : (pl ? 'Autor: deterministyczny (offline)' : 'Author: deterministic (offline)');
 
     return el(
       'section',
@@ -235,32 +251,38 @@ export function createKnowledgeReportView(ctx) {
   }
 
   function buildArchitectureSection(r, ch) {
+    const en = r.language === 'en';
     return el(
       'section',
       { class: 'kb-report-card' },
-      el('h3', { class: 'section-heading' }, 'Architektura Mermaid — Co było vs Co jest'),
+      el('h3', { class: 'section-heading' }, en ? 'Architecture (Mermaid) — Before vs After' : 'Architektura Mermaid — Co było vs Co jest'),
       el(
         'div',
         { class: 'kb-mermaid-compare' },
-        renderMermaidCard({ el, title: `Co było (${ch.from_ref || 'base'})`, source: r.mermaid_before }),
-        renderMermaidCard({ el, title: `Co jest (${ch.to_ref || 'HEAD'})`, source: r.mermaid_after }),
+        renderMermaidCard({ el, title: `${en ? 'Before' : 'Co było'} (${ch.from_ref || 'base'})`, source: r.mermaid_before }),
+        renderMermaidCard({ el, title: `${en ? 'After' : 'Co jest'} (${ch.to_ref || 'HEAD'})`, source: r.mermaid_after }),
       ),
-      renderMermaidCard({ el, title: 'Delta zmian architektonicznych (Before → After)', source: r.mermaid_delta }),
+      renderMermaidCard({
+        el,
+        title: en ? 'Architectural Change Delta (Before → After)' : 'Delta zmian architektonicznych (Before → After)',
+        source: r.mermaid_delta,
+      }),
     );
   }
 
-  function buildChangesSection(ch) {
+  function buildChangesSection(r, ch) {
+    const en = r.language === 'en';
     return el(
       'section',
       { class: 'kb-report-card' },
-      el('h3', { class: 'section-heading' }, 'Zmiany projektowe / Project Changes'),
+      el('h3', { class: 'section-heading' }, en ? 'Project Changes' : 'Zmiany projektowe / Project Changes'),
       el(
         'div',
         { class: 'kb-changes-grid' },
         el(
           'div',
           {},
-          el('h4', { class: 'kb-inspector-sub' }, `Commity (${(ch.recent_commits || []).length})`),
+          el('h4', { class: 'kb-inspector-sub' }, `${en ? 'Commits' : 'Commity'} (${(ch.recent_commits || []).length})`),
           (ch.recent_commits || []).length
             ? el(
                 'ul',
@@ -269,15 +291,15 @@ export function createKnowledgeReportView(ctx) {
                   el('li', { class: 'mono-meta' }, el('strong', {}, c.hash), ` (${c.date}) — ${c.subject}`),
                 ),
               )
-            : el('p', { class: 'mono-meta' }, 'No git commits in this range.'),
+            : el('p', { class: 'mono-meta' }, en ? 'No git commits in this range.' : 'Brak commitów git w tym zakresie.'),
         ),
         el(
           'div',
           {},
-          el('h4', { class: 'kb-inspector-sub' }, 'Moduły i ADR'),
-          ch.added_modules?.length ? el('p', { class: 'mono-meta' }, `Dodane: ${ch.added_modules.join(', ')}`) : null,
-          ch.modified_modules?.length ? el('p', { class: 'mono-meta' }, `Zmienione: ${ch.modified_modules.join(', ')}`) : null,
-          ch.added_adrs?.length ? el('p', { class: 'mono-meta' }, `Nowe ADR: ${ch.added_adrs.join(', ')}`) : null,
+          el('h4', { class: 'kb-inspector-sub' }, en ? 'Modules & ADRs' : 'Moduły i ADR'),
+          ch.added_modules?.length ? el('p', { class: 'mono-meta' }, `${en ? 'Added' : 'Dodane'}: ${ch.added_modules.join(', ')}`) : null,
+          ch.modified_modules?.length ? el('p', { class: 'mono-meta' }, `${en ? 'Modified' : 'Zmienione'}: ${ch.modified_modules.join(', ')}`) : null,
+          ch.added_adrs?.length ? el('p', { class: 'mono-meta' }, `${en ? 'New ADRs' : 'Nowe ADR'}: ${ch.added_adrs.join(', ')}`) : null,
           (ch.specs || []).length
             ? el(
                 'ul',
@@ -293,11 +315,12 @@ export function createKnowledgeReportView(ctx) {
   }
 
   function buildDecisionsSection(r) {
+    const en = r.language === 'en';
     return el(
       'section',
       { class: 'kb-report-card' },
-      el('h3', { class: 'section-heading' }, 'Podjęte decyzje biznesowe i graf wiedzy'),
-      renderMermaidCard({ el, title: 'Graf decyzji biznesowych (DuckPGQ)', source: r.mermaid_graph }),
+      el('h3', { class: 'section-heading' }, en ? 'Business Decisions & Knowledge Graph' : 'Podjęte decyzje biznesowe i graf wiedzy'),
+      renderMermaidCard({ el, title: en ? 'Business Decision Graph (DuckPGQ)' : 'Graf decyzji biznesowych (DuckPGQ)', source: r.mermaid_graph }),
       (r.decision_groups || []).length
         ? el(
             'div',
@@ -326,7 +349,7 @@ export function createKnowledgeReportView(ctx) {
                           ? el(
                               'button',
                               { type: 'button', class: 'btn btn-quiet btn-xs kb-decision-open-btn', onClick: () => void openQuestionDialog(d.question_id) },
-                              'Inspect',
+                              en ? 'Inspect' : 'Podgląd',
                             )
                           : el('span', { class: 'pill pill-muted kb-decision-open-btn' }, srcPill),
                       ),
@@ -341,16 +364,17 @@ export function createKnowledgeReportView(ctx) {
               ),
             ),
           )
-        : el('p', { class: 'mono-meta' }, 'Brak potwierdzonych decyzji w tym zakresie.'),
+        : el('p', { class: 'mono-meta' }, en ? 'No confirmed decisions in this scope.' : 'Brak potwierdzonych decyzji w tym zakresie.'),
     );
   }
 
   function buildOpenQuestionsSection(r) {
+    const en = r.language === 'en';
     const openQs = r.open_questions || [];
     return el(
       'section',
       { class: 'kb-report-card' },
-      el('h3', { class: 'section-heading' }, `Otwarte pytania do domknięcia (${openQs.length})`),
+      el('h3', { class: 'section-heading' }, en ? `Open Questions (${openQs.length})` : `Otwarte pytania do domknięcia (${openQs.length})`),
       openQs.length
         ? el(
             'ul',
@@ -373,13 +397,19 @@ export function createKnowledgeReportView(ctx) {
               ),
             ),
           )
-        : el('p', { class: 'mono-meta' }, 'Wszystkie pytania w tym zakresie zostały rozstrzygnięte.'),
+        : el(
+            'p',
+            { class: 'mono-meta' },
+            en ? 'All questions in this scope have been resolved.' : 'Wszystkie pytania w tym zakresie zostały rozstrzygnięte.',
+          ),
     );
   }
 
   function renderReport() {
     const out = document.getElementById('kb-report-output');
     if (!out) return;
+    const pl = isPolishUI();
+    const t = panelText(pl ? 'pl' : 'en');
 
     if (ui.reportError && !ui.reportData) {
       setChildren(
@@ -387,11 +417,15 @@ export function createKnowledgeReportView(ctx) {
         el(
           'section',
           { class: 'kb-report-card' },
-          el('div', { class: 'form-error', role: 'alert' }, `Could not generate Business Report: ${ui.reportError}`),
+          el(
+            'div',
+            { class: 'form-error', role: 'alert' },
+            pl ? `Nie udało się wygenerować raportu biznesowego: ${ui.reportError}` : `Could not generate Business Report: ${ui.reportError}`,
+          ),
           el(
             'div',
             { class: 'kb-inspector-actions' },
-            el('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => void generateReport(false) }, 'Retry'),
+            el('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => void generateReport(false) }, pl ? 'Ponów' : 'Retry'),
           ),
         ),
       );
@@ -400,7 +434,16 @@ export function createKnowledgeReportView(ctx) {
 
     const r = ui.reportData;
     if (!r) {
-      setChildren(out, el('p', { class: 'mono-meta' }, 'Click "Generate Report" to build a Business & Architecture Report.'));
+      setChildren(
+        out,
+        el(
+          'p',
+          { class: 'mono-meta' },
+          pl
+            ? `Kliknij „${t.kbGenReport}”, aby zbudować raport biznesowo-architektoniczny.`
+            : `Click "${t.kbGenReport}" to build a Business & Architecture Report.`,
+        ),
+      );
       return;
     }
 
@@ -408,7 +451,7 @@ export function createKnowledgeReportView(ctx) {
     const rawMd = el(
       'details',
       { class: 'mermaid-source-details kb-raw-md' },
-      el('summary', {}, 'Full Markdown Report'),
+      el('summary', {}, pl ? 'Pełny raport Markdown' : 'Full Markdown Report'),
       el('pre', { class: 'timeline-pre' }, el('code', {}, r.markdown || '')),
     );
 
@@ -416,7 +459,7 @@ export function createKnowledgeReportView(ctx) {
       out,
       buildExecutiveCard(r, ch),
       buildArchitectureSection(r, ch),
-      buildChangesSection(ch),
+      buildChangesSection(r, ch),
       buildDecisionsSection(r),
       buildOpenQuestionsSection(r),
       rawMd,

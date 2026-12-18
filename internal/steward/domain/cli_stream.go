@@ -201,6 +201,12 @@ func parseTypedCLILine(typ string, obj map[string]any) parsedCLILine {
 		return parseClaudeStreamEvent(obj)
 	case "result":
 		return parseClaudeResultEvent(obj)
+	case "message_update":
+		return parsePiMessageUpdate(obj)
+	case "message_end":
+		return parsePiMessageEnd(obj)
+	case "auto_retry_end":
+		return parsePiAutoRetryEnd(obj)
 	case "item.completed", "message":
 		return parseItemMessageEvent(obj)
 	case "error":
@@ -213,6 +219,99 @@ func parseTypedCLILine(typ string, obj map[string]any) parsedCLILine {
 	default:
 		return parsedCLILine{isJSON: true}
 	}
+}
+
+func parsePiMessageUpdate(obj map[string]any) parsedCLILine {
+	ev, ok := obj["assistantMessageEvent"].(map[string]any)
+	if !ok {
+		return parsedCLILine{isJSON: true}
+	}
+
+	dt, _ := ev["type"].(string)
+	switch dt {
+	case chunkTextDelta:
+		delta, _ := ev["delta"].(string)
+
+		return parsedCLILine{textDelta: delta, isJSON: true}
+	case chunkThinkDelta:
+		delta, _ := ev["delta"].(string)
+
+		return parsedCLILine{thinkingDelta: delta, isJSON: true}
+	case "error":
+		msg, _ := ev["reason"].(string)
+		if errObj, ok := ev["error"].(map[string]any); ok {
+			if m, _ := errObj["errorMessage"].(string); m != "" {
+				msg = m
+			} else if m, _ := errObj["message"].(string); m != "" {
+				msg = m
+			}
+		}
+
+		if msg == "" {
+			msg = "pi CLI stream error"
+		}
+
+		return parsedCLILine{errMsg: msg, isJSON: true}
+	default:
+		return parsedCLILine{isJSON: true}
+	}
+}
+
+func parsePiMessageEnd(obj map[string]any) parsedCLILine {
+	msg, ok := obj["message"].(map[string]any)
+	if !ok {
+		return parsedCLILine{isJSON: true}
+	}
+
+	role, _ := msg["role"].(string)
+	if role != roleAssistant {
+		return parsedCLILine{isJSON: true}
+	}
+
+	stopReason, _ := msg["stopReason"].(string)
+	errMsg, _ := msg["errorMessage"].(string)
+
+	if strings.EqualFold(stopReason, "error") || errMsg != "" {
+		if errMsg == "" {
+			errMsg = "pi CLI reported an error"
+		}
+
+		return parsedCLILine{errMsg: errMsg, isJSON: true}
+	}
+
+	blocks, ok := msg["content"].([]any)
+	if !ok {
+		return parsedCLILine{isJSON: true}
+	}
+
+	var sb strings.Builder
+
+	for _, raw := range blocks {
+		b, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		if bt, _ := b["type"].(string); bt == "text" {
+			if txt, _ := b["text"].(string); txt != "" {
+				sb.WriteString(txt)
+			}
+		}
+	}
+
+	return parsedCLILine{resultText: sb.String(), isJSON: true}
+}
+
+func parsePiAutoRetryEnd(obj map[string]any) parsedCLILine {
+	if ok, _ := obj["success"].(bool); ok {
+		return parsedCLILine{isJSON: true}
+	}
+
+	if msg, _ := obj["finalError"].(string); msg != "" {
+		return parsedCLILine{errMsg: msg, isJSON: true}
+	}
+
+	return parsedCLILine{isJSON: true}
 }
 
 func parseClaudeStreamEvent(obj map[string]any) parsedCLILine {

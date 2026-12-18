@@ -305,6 +305,8 @@ export function hashToView(hash) {
       return 'plans';
     case 'scout':
       return 'scout';
+    case 'orders':
+      return 'orders';
     case 'knowledge':
       return 'knowledge';
     default:

@@ -52,8 +52,9 @@ type ProfilesCatalog struct {
 }
 
 // DefaultProfilesCatalog returns the built-in catalog: Antigravity CLI ("agy",
-// the default) and Claude Code ("claude"). The agy model ids are what
-// `agy models` lists; Claude Code takes its own model aliases.
+// the default), Pi Coding Agent ("pi"), and Claude Code ("claude"). The agy
+// model ids are what `agy models` lists; Pi runs Gemini and multi-provider
+// models via --model / --thinking; Claude Code takes its own model aliases.
 func DefaultProfilesCatalog() *ProfilesCatalog {
 	agy := ProfileConfig{
 		ID:               DefaultProfileID,
@@ -76,6 +77,22 @@ func DefaultProfilesCatalog() *ProfilesCatalog {
 		AllowedEfforts: []string{"none", "low", "medium", effortHigh, "xhigh", "max"},
 	}
 
+	pi := ProfileConfig{
+		ID:            "pi",
+		Label:         "Pi Coding Agent",
+		Binary:        "pi",
+		ModelFlag:     "--model",
+		EffortFlag:    "--thinking",
+		DefaultModel:  "gemini-4-neon",
+		DefaultEffort: effortHigh,
+		AllowedModels: []string{
+			"gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-3.5-flash-lite",
+			"google-ai-ultra/gemini-4-neon", "google-ai-ultra/gemini-4-carbon",
+			"google-ai-ultra/gemini-4-hydrogen", "google-ai-ultra/gemini-3.5-flash-lite",
+		},
+		AllowedEfforts: []string{"off", "minimal", "low", "medium", effortHigh, "xhigh", "max"},
+	}
+
 	claude := ProfileConfig{
 		ID:             "claude",
 		Label:          "Claude Code",
@@ -89,8 +106,8 @@ func DefaultProfilesCatalog() *ProfilesCatalog {
 	}
 
 	return &ProfilesCatalog{
-		order: []ProfileConfig{agy, claude},
-		byID:  map[string]ProfileConfig{agy.ID: agy, claude.ID: claude},
+		order: []ProfileConfig{agy, pi, claude},
+		byID:  map[string]ProfileConfig{agy.ID: agy, pi.ID: pi, claude.ID: claude},
 	}
 }
 
@@ -289,7 +306,7 @@ func (c *ProfilesCatalog) BuildCommandWithOptions(
 		argv = append(argv, forbiddenFlag)
 	}
 
-	if resumeID := strings.TrimSpace(opts.ResumeSessionID); resumeID != "" && supportsSkipPermissions(p) {
+	if resumeID, resumeFlag := strings.TrimSpace(opts.ResumeSessionID), resumeSessionFlag(p); resumeID != "" && resumeFlag != "" {
 		if len(resumeID) > 128 {
 			return ProfileConfig{}, nil, nil, fmt.Errorf("%w: resume session id exceeds 128 bytes", ErrForbiddenFlag)
 		}
@@ -298,7 +315,7 @@ func (c *ProfilesCatalog) BuildCommandWithOptions(
 			return ProfileConfig{}, nil, nil, fmt.Errorf("%w: resume session id: %w", ErrForbiddenFlag, err)
 		}
 
-		argv = append(argv, "--resume", resumeID)
+		argv = append(argv, resumeFlag, resumeID)
 	}
 
 	argv = appendPromptArg(argv, p, prompt)
@@ -316,6 +333,17 @@ func supportsSkipPermissions(p ProfileConfig) bool {
 	base := strings.ToLower(filepath.Base(p.Binary))
 
 	return base == "agy" || base == "claude"
+}
+
+func resumeSessionFlag(p ProfileConfig) string {
+	switch strings.ToLower(filepath.Base(p.Binary)) {
+	case "agy", "claude":
+		return "--resume"
+	case "pi":
+		return "--session"
+	default:
+		return ""
+	}
 }
 
 func validatePrompt(prompt string) error {

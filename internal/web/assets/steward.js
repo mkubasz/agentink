@@ -17,8 +17,10 @@ import {
 } from '/assets/steward-tools.js';
 import {
   DEFAULT_STEWARD_NAME,
+  LANG_STORAGE_KEY,
   PERM_STORAGE_KEY,
   STEWARD_I18N,
+  applyPanelI18n,
   hydrateLanguage,
   hydratePermissionMode,
   normalizeStewardLanguage,
@@ -26,6 +28,8 @@ import {
 } from '/assets/steward/i18n.js';
 import { createStewardChatSheet } from '/assets/steward/chat-sheet.js';
 import { createStewardProfileDialog } from '/assets/steward/profile-dialog.js';
+import { createStewardVizStudio } from '/assets/steward/viz-modal.js';
+import { uiEl } from '/assets/ui-primitives.js';
 
 export { normalizeStewardLanguage };
 
@@ -76,10 +80,16 @@ export function createStewardController(host) {
     streamingText: '',
     streamingThinking: '',
     activeToolCards: new Map(),
+    includeActiveTab: true,
+    attachments: [],
+    decisionFocus: null,
+    dockWide: false,
+    dockWidth: 390,
   };
 
   let chatSheet = null;
   let profileDialog = null;
+  let vizStudio = null;
 
   const permissions = new StewardPermissions(hydratePermissionMode('ask'), () => {
     chatSheet?.renderSheetMessages();
@@ -107,15 +117,43 @@ export function createStewardController(host) {
     return hasPopoverSupport() ? sheet.matches(':popover-open') : sheet.open;
   }
 
+  function applyDockWidth(px) {
+    const clamped = Math.max(320, Math.min(680, Math.round(px)));
+    state.dockWidth = clamped;
+    document.documentElement.style.setProperty('--steward-w', `${clamped}px`);
+  }
+
+  function syncDockWorkspaceState() {
+    const open = isSheetOpen();
+    const ws = document.getElementById('app-workspace');
+    if (ws) ws.classList.toggle('is-steward-open', open);
+    document.body.classList.toggle('is-steward-open', open);
+    const topBtn = document.getElementById('steward-topbar-btn');
+    if (topBtn) {
+      topBtn.classList.toggle('is-open', open);
+      topBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (open && window.innerWidth < 1560 && typeof host.onDockOpenedNarrow === 'function') {
+      host.onDockOpenedNarrow();
+    }
+  }
+
   function openSheet() {
     const sheet = getSheetEl();
     if (!sheet) return;
+    /* Close any open modal <dialog> so #steward-sheet is never trapped behind an inert top-layer modal. */
+    for (const dlg of document.querySelectorAll('dialog[open]')) {
+      if (dlg !== sheet) dlg.close();
+    }
+    applyDockWidth(state.dockWidth);
     if (hasPopoverSupport()) {
       if (!sheet.matches(':popover-open')) sheet.showPopover();
     } else if (!sheet.open) {
       sheet.show();
     }
     syncFabState();
+    syncDockWorkspaceState();
+    renderContextTray();
     document.getElementById('steward-input')?.focus();
   }
 
@@ -128,6 +166,7 @@ export function createStewardController(host) {
       sheet.close();
     }
     syncFabState();
+    syncDockWorkspaceState();
   }
 
   function toggleSheet() {
@@ -138,9 +177,9 @@ export function createStewardController(host) {
   function syncFabState() {
     const fab = getFabEl();
     if (!fab) return;
-    const enabled = state.config ? state.config.enabled !== false : true;
     const name = stewardName();
-    fab.hidden = !enabled;
+    // Single entry point lives in topbar (#steward-topbar-btn); keep legacy FAB hidden.
+    fab.hidden = true;
     fab.lang = state.language;
     fab.title = `${name} (⌘. / Ctrl+.)`;
     fab.setAttribute('aria-expanded', isSheetOpen() ? 'true' : 'false');
@@ -206,12 +245,48 @@ export function createStewardController(host) {
   function applyLanguage(nextLang) {
     state.language = normalizeStewardLanguage(nextLang);
     persistLanguage(state.language);
+    applyPanelI18n(state.language);
     syncLocalizedChrome();
     chatSheet.renderSheetHeaderControls();
     chatSheet.renderSheetMessages();
     if (profileDialog.getProfileDialogEl()?.open) {
       profileDialog.renderProfileTabs();
       profileDialog.renderProfileBody();
+    }
+  }
+
+  async function selectPanelLanguage(nextLang) {
+    const normalized = normalizeStewardLanguage(nextLang);
+    if (profileDialog.getProfileDialogEl()?.open && state.activeProfileTab === 'steward') {
+      const enabledEl = document.getElementById('prof-st-enabled');
+      const nameEl = document.getElementById('prof-st-name');
+      const provEl = document.getElementById('prof-st-provider');
+      const permEl = document.getElementById('prof-st-perm');
+      const maxIterEl = document.getElementById('prof-st-max-iter');
+      const tempEl = document.getElementById('prof-st-temp');
+      const promptEl = document.getElementById('prof-st-prompt');
+      if (nameEl) {
+        state.profileFormDraft = {
+          enabled: Boolean(enabledEl?.checked),
+          name: nameEl.value,
+          active_provider: provEl?.value ?? state.config?.active_provider,
+          permission_mode: permEl?.value ?? state.config?.permission_mode,
+          max_iterations: maxIterEl?.value ?? String(state.config?.max_iterations || 15),
+          temperature: tempEl?.value ?? String(state.config?.temperature ?? 0.2),
+          system_prompt: promptEl?.value ?? '',
+        };
+      }
+    }
+    applyLanguage(normalized);
+    try {
+      const updated = await host.apiFetch('/v1/steward/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language: normalized }),
+      });
+      state.config = updated;
+    } catch {
+      // Keep localStorage preference when hub is unavailable.
     }
   }
 
@@ -228,7 +303,15 @@ export function createStewardController(host) {
     try {
       const data = await host.apiFetch('/v1/steward/config');
       state.config = data;
-      if (data.language) {
+      let savedLocalLang = null;
+      try {
+        savedLocalLang = window.localStorage.getItem(LANG_STORAGE_KEY);
+      } catch {
+        savedLocalLang = null;
+      }
+      if (savedLocalLang === 'en' || savedLocalLang === 'pl') {
+        state.language = savedLocalLang;
+      } else if (data.language) {
         state.language = normalizeStewardLanguage(data.language);
         persistLanguage(state.language);
       }
@@ -241,6 +324,7 @@ export function createStewardController(host) {
       if (!window.localStorage.getItem(PERM_STORAGE_KEY) && data.permission_mode) {
         permissions.setMode(data.permission_mode);
       }
+      applyPanelI18n(state.language);
       syncLocalizedChrome();
       chatSheet.renderSheetHeaderControls();
       chatSheet.renderSheetMessages();
@@ -308,9 +392,189 @@ export function createStewardController(host) {
     }
   }
 
+  function activeTabContextChip() {
+    const snap = host.getEstateSnapshot ? host.getEstateSnapshot() : {};
+    const view = snap.activeView || 'village';
+    const proj = snap.projectFilter || (state.language === 'pl' ? 'wszystkie projekty' : 'all projects');
+    const prefix = tr().ctxTabPrefix || 'Tab';
+    return {
+      label: `${prefix}: ${view} (${proj})`,
+      promptNote: `[Active UI Tab Context] View: ${view}, Project filter: ${proj}, Open questions: ${snap.openQuestions ?? 0}, Active missions: ${snap.activeMissions ?? 0}.`,
+    };
+  }
+
+  function renderContextTray() {
+    const tray = document.getElementById('steward-context-tray');
+    const promptsBar = document.getElementById('steward-decision-prompts');
+    if (tray) {
+      const chips = [];
+      if (state.includeActiveTab) {
+        const tab = activeTabContextChip();
+        chips.push(
+          uiEl(
+            'span',
+            { className: 'ctx-chip is-tab' },
+            uiEl('span', { textContent: tab.label }),
+            uiEl('button', {
+              type: 'button',
+              className: 'ctx-chip-x',
+              'aria-label': 'Detach active tab context',
+              textContent: '×',
+              onClick: () => {
+                state.includeActiveTab = false;
+                renderContextTray();
+              },
+            }),
+          ),
+        );
+      }
+
+      for (const att of state.attachments) {
+        chips.push(
+          uiEl(
+            'span',
+            { className: `ctx-chip is-${att.kind || 'file'}` },
+            uiEl('span', { textContent: att.label }),
+            uiEl('button', {
+              type: 'button',
+              className: 'ctx-chip-x',
+              'aria-label': `Remove ${att.label}`,
+              textContent: '×',
+              onClick: () => {
+                state.attachments = state.attachments.filter((x) => x.id !== att.id);
+                if (state.decisionFocus?.id === att.id) state.decisionFocus = null;
+                renderContextTray();
+              },
+            }),
+          ),
+        );
+      }
+
+      tray.hidden = chips.length === 0;
+      tray.replaceChildren(...chips);
+    }
+
+    if (promptsBar) {
+      const df = state.decisionFocus;
+      if (!df) {
+        promptsBar.hidden = true;
+        promptsBar.replaceChildren();
+      } else {
+        promptsBar.hidden = false;
+        const t = tr();
+        const quickQs = [
+          {
+            label: t.quickDecisionSimilar || 'Similar past decisions?',
+            prompt: `Check if we already made similar or conflicting decisions to "${df.title}" (${df.question_id || df.id}) across the project history and ADRs.`,
+          },
+          {
+            label: t.quickDecisionExplain || 'Explain options & risks',
+            prompt: `Explain "${df.title}" in plain language, compare the trade-offs and risks, and tell me what I should verify before choosing an option.`,
+          },
+          {
+            label: t.quickDecisionGraph || 'Open Knowledge Graph',
+            viz: true,
+          },
+        ];
+        promptsBar.replaceChildren(
+          ...quickQs.map((q) =>
+            uiEl('button', {
+              type: 'button',
+              className: 'steward-chip',
+              textContent: q.label,
+              onClick: () => {
+                if (q.viz) {
+                  vizStudio?.open({ mode: 'graph', title: `Graph: ${df.title}` });
+                } else {
+                  void sendMessage(q.prompt);
+                }
+              },
+            }),
+          ),
+        );
+      }
+    }
+  }
+
+  async function addFilesToContext(fileList) {
+    const files = [...(fileList || [])];
+    for (const f of files.slice(0, 8)) {
+      const isText = /^(text\/|application\/(json|xml|yaml|javascript|x-yaml))/.test(f.type) ||
+        /\.(md|txt|json|csv|go|js|ts|py|ya?ml|html|css|sql|log)$/i.test(f.name);
+      let content = '';
+      if (isText && f.size <= 120_000) {
+        try {
+          content = await f.text();
+        } catch {
+          content = '';
+        }
+      }
+      const kind = f.type.startsWith('image/') ? 'image' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : 'file';
+      const kb = Math.max(1, Math.round(f.size / 1024));
+      state.attachments.push({
+        id: `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        kind,
+        label: `${f.name} (${kb} KB)`,
+        content: content
+          ? `[Attached ${kind}: ${f.name} (${kb} KB)]\n\`\`\`\n${content.slice(0, 4500)}\n\`\`\``
+          : `[Attached ${kind}: ${f.name} (${kb} KB, type: ${f.type || 'binary'})]`,
+      });
+    }
+    renderContextTray();
+  }
+
+  function askAboutDecision(q) {
+    if (!q) return;
+    const id = `dec-${q.question_id || q.id || Date.now().toString(36)}`;
+    const title = q.title || q.question_id || 'Decision';
+    const existing = state.attachments.find((a) => a.id === id);
+    if (!existing) {
+      const prefix = tr().ctxDecisionPrefix || 'Decision';
+      state.attachments.push({
+        id,
+        kind: 'decision',
+        label: `${prefix}: ${title.slice(0, 34)}`,
+        content: `[Attached Decision Context]\nID: ${q.question_id || q.id || ''}\nTitle: ${title}\nProject: ${q.project || ''}\nSpec: ${q.spec_id || ''}\nStatus: ${q.status || ''}${q.words ? `\nSaved answer: ${q.words}` : ''}`,
+      });
+    }
+    state.decisionFocus = { id, question_id: q.question_id || q.id, title };
+    openSheet();
+    renderContextTray();
+  }
+
+  function askAboutOrder(ord) {
+    if (!ord) return;
+    const id = `ord-${ord.id}`;
+    if (!state.attachments.some((a) => a.id === id)) {
+      const prefix = tr().ctxOrderPrefix || 'Order';
+      state.attachments.push({
+        id,
+        kind: 'decision',
+        label: `${prefix}: ${ord.name.slice(0, 30)}`,
+        content: `[Attached Prompt Order: ${ord.name} (${ord.version}, score ${ord.score}%)]\n${ord.prompt}`,
+      });
+    }
+    openSheet();
+    renderContextTray();
+    const input = document.getElementById('steward-input');
+    if (input && !input.value.trim()) {
+      input.value = `Critique the "${ord.name}" prompt template and suggest a higher-scoring mutation.`;
+      input.focus();
+    }
+  }
+
   async function sendMessage(rawText) {
     const text = String(rawText ?? '').trim();
     if (!text || state.busy) return;
+
+    const contextBlocks = [];
+    if (state.includeActiveTab) contextBlocks.push(activeTabContextChip().promptNote);
+    for (const att of state.attachments) {
+      if (att.content) contextBlocks.push(att.content);
+    }
+    const taskWithContext = contextBlocks.length
+      ? `${contextBlocks.join('\n\n')}\n\n[Owner Request]\n${text}`
+      : text;
 
     const input = document.getElementById('steward-input');
     if (input) input.value = '';
@@ -328,7 +592,7 @@ export function createStewardController(host) {
 
     try {
       const result = await runStewardTurn({
-        task: text,
+        task: taskWithContext,
         history: historySnapshot,
         systemPrompt: buildStewardSystemPrompt(state.language),
         contextSnapshot: buildEstateContextSnapshot(host),
@@ -354,6 +618,10 @@ export function createStewardController(host) {
         state.chatHistory.push({ role: 'user', content: text });
         if (result.finalText) {
           state.chatHistory.push({ role: 'assistant', content: result.finalText });
+          vizStudio?.setCanvasMarkdown(result.finalText, 'Steward Analysis');
+          if (/(?:^|[^\p{L}\p{N}_])(graf|graph|diagram|wizualiz|visualiz)/iu.test(text)) {
+            vizStudio?.open({ mode: /```mermaid/i.test(result.finalText) ? 'canvas' : 'graph', title: text.slice(0, 60), markdown: result.finalText });
+          }
         }
       }
       if (result.stopped === 'budget') {
@@ -387,6 +655,20 @@ export function createStewardController(host) {
     chatSheet.renderSheetMessages();
   }
 
+  vizStudio = createStewardVizStudio({
+    host,
+    appendRenderedMarkdown,
+    onRefine: (text, mode) => {
+      openSheet();
+      void sendMessage(`[Refine ${mode} visualization] ${text}`);
+    },
+    onAttachToChat: (chip) => {
+      state.attachments.push(chip);
+      openSheet();
+      renderContextTray();
+    },
+  });
+
   chatSheet = createStewardChatSheet({
     state,
     host,
@@ -398,6 +680,8 @@ export function createStewardController(host) {
     appendRenderedMarkdown,
     openProfileDialog: (tab) => profileDialog.openProfileDialog(tab),
     sendMessage,
+    openVizStudio: (opts) => vizStudio.open(opts),
+    renderContextTray,
   });
 
   profileDialog = createStewardProfileDialog({
@@ -416,13 +700,102 @@ export function createStewardController(host) {
   function bindEvents() {
     document.getElementById('profile-btn')?.addEventListener('click', () => profileDialog.openProfileDialog('steward'));
     document.getElementById('steward-fab')?.addEventListener('click', () => toggleSheet());
+    document.getElementById('steward-topbar-btn')?.addEventListener('click', () => toggleSheet());
+    getSheetEl()?.addEventListener('toggle', () => {
+      syncFabState();
+      syncDockWorkspaceState();
+    });
+    for (const btn of document.querySelectorAll('[data-panel-lang]')) {
+      btn.addEventListener('click', () => void selectPanelLanguage(btn.dataset.panelLang || 'en'));
+    }
+    applyPanelI18n(state.language);
     document.getElementById('steward-close-btn')?.addEventListener('click', () => closeSheet());
     document.getElementById('steward-settings-btn')?.addEventListener('click', () => profileDialog.openProfileDialog('steward'));
     document.getElementById('steward-clear-btn')?.addEventListener('click', () => clearChat());
     document.getElementById('steward-stop-btn')?.addEventListener('click', () => stopRun());
+    document.getElementById('steward-viz-open-btn')?.addEventListener('click', () => vizStudio.open({ mode: 'graph' }));
+
+    document.getElementById('steward-wide-btn')?.addEventListener('click', (e) => {
+      state.dockWide = !state.dockWide;
+      applyDockWidth(state.dockWide ? 540 : 390);
+      e.currentTarget.setAttribute('aria-pressed', String(state.dockWide));
+    });
+
+    const resizeHandle = document.getElementById('steward-resize-handle');
+    if (resizeHandle) {
+      let dragging = false;
+      resizeHandle.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        resizeHandle.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      resizeHandle.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        applyDockWidth(window.innerWidth - e.clientX);
+      });
+      const stopDrag = () => { dragging = false; };
+      resizeHandle.addEventListener('pointerup', stopDrag);
+      resizeHandle.addEventListener('pointercancel', stopDrag);
+    }
+
+    const addBtn = document.getElementById('steward-add-context-btn');
+    const addMenu = document.getElementById('steward-add-menu');
+    const fileInput = document.getElementById('steward-file-input');
+    addBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!addMenu) return;
+      addMenu.hidden = !addMenu.hidden;
+      addBtn.setAttribute('aria-expanded', String(!addMenu.hidden));
+    });
+    document.addEventListener('click', (e) => {
+      if (!addMenu || addMenu.hidden) return;
+      if (!addMenu.contains(e.target) && e.target !== addBtn) {
+        addMenu.hidden = true;
+        addBtn?.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && addMenu && !addMenu.hidden) {
+        addMenu.hidden = true;
+        addBtn?.setAttribute('aria-expanded', 'false');
+      }
+    });
+    for (const item of document.querySelectorAll('[data-steward-add]')) {
+      item.addEventListener('click', () => {
+        const act = item.dataset.stewardAdd;
+        if (addMenu) addMenu.hidden = true;
+        addBtn?.setAttribute('aria-expanded', 'false');
+        if (act === 'file') fileInput?.click();
+        else if (act === 'tab') {
+          state.includeActiveTab = true;
+          renderContextTray();
+        } else if (act === 'viz') {
+          vizStudio.open({ mode: 'graph' });
+        }
+      });
+    }
+    fileInput?.addEventListener('change', (e) => {
+      void addFilesToContext(e.currentTarget.files);
+      e.currentTarget.value = '';
+    });
 
     const form = document.getElementById('steward-form');
+    form?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      form.classList.add('is-dragover');
+    });
+    form?.addEventListener('dragleave', () => form.classList.remove('is-dragover'));
+    form?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      form.classList.remove('is-dragover');
+      if (e.dataTransfer?.files?.length) void addFilesToContext(e.dataTransfer.files);
+    });
     const input = document.getElementById('steward-input');
+    input?.addEventListener('paste', (e) => {
+      const files = e.clipboardData?.files;
+      if (files && files.length > 0) void addFilesToContext(files);
+    });
+    vizStudio.bindEvents();
     form?.addEventListener('submit', (e) => {
       e.preventDefault();
       void sendMessage(input?.value || '');
@@ -455,5 +828,10 @@ export function createStewardController(host) {
     openSheet,
     closeSheet,
     toggleSheet,
+    isOpen: isSheetOpen,
+    askAboutDecision,
+    askAboutOrder,
+    refreshContextTray: renderContextTray,
+    openVizStudio: (opts) => vizStudio.open(opts),
   };
 }

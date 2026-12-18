@@ -76,7 +76,7 @@ type Vault struct {
 // defaults in memory until the first save.
 func OpenVault(path string, lookPath func(string) (string, error)) (*Vault, error) {
 	if lookPath == nil {
-		lookPath = exec.LookPath
+		lookPath = defaultLookPath
 	}
 
 	v := &Vault{
@@ -198,7 +198,7 @@ func (v *Vault) applyStoredProviders(savedProviders []ProviderConfig, activeProv
 }
 
 func (v *Vault) pickInitialProvider() string {
-	for _, id := range []string{"claude-cli", "agy-cli", "codex-cli", "gemini-cli"} {
+	for _, id := range []string{"claude-cli", "agy-cli", "pi-cli", "codex-cli", "gemini-cli"} {
 		if p, ok := v.providers[id]; ok && p.Binary != "" {
 			if _, err := v.lookPath(p.Binary); err == nil {
 				return id
@@ -207,6 +207,38 @@ func (v *Vault) pickInitialProvider() string {
 	}
 
 	return "openrouter"
+}
+
+func defaultLookPath(bin string) (string, error) {
+	if resolved, err := exec.LookPath(bin); err == nil {
+		return resolved, nil
+	}
+
+	if strings.ContainsRune(bin, os.PathSeparator) {
+		return "", exec.ErrNotFound
+	}
+
+	var candidates []string
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append(candidates,
+			filepath.Join(home, ".pi", "agent", "bin", bin),
+			filepath.Join(home, ".local", "bin", bin),
+			filepath.Join(home, ".claude", "local", bin),
+		)
+	}
+
+	candidates = append(candidates,
+		filepath.Join("/opt/homebrew/bin", bin),
+		filepath.Join("/usr/local/bin", bin),
+	)
+
+	for _, c := range candidates {
+		if st, err := os.Stat(c); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return c, nil
+		}
+	}
+
+	return "", exec.ErrNotFound
 }
 
 // Public returns the masked public profile configuration and provider catalog.

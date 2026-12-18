@@ -1,6 +1,8 @@
 /* Knowledge Graph view renderer (Tab 1): SVG layout, 5-level scope context,
    cluster/axis filters, node inspector, and DuckDB SQL/PGQ query workbench. */
 
+import { panelText } from '/assets/steward/i18n.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
@@ -12,12 +14,24 @@ const SCOPE_NOUNS = {
   scout: 'Scout',
 };
 
+const SCOPE_NOUNS_PL = {
+  project: 'Projektu',
+  plan: 'Planu',
+  spec: 'Speca',
+  mission: 'Misji',
+  scout: 'Zwiadu',
+};
+
 const SOURCE_LABELS = {
   missions: 'Missions only',
   questions: 'Questions only',
   spec_docs: 'Spec docs only',
   scout: 'Scout only',
 };
+
+function isPolish() {
+  return document.documentElement?.lang === 'pl';
+}
 
 function svgEl(tag, attrs = {}, ...children) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -65,40 +79,66 @@ export function createKnowledgeGraphView(ctx) {
   } = ctx;
 
   function buildButtonLabel(building) {
-    const noun = SCOPE_NOUNS[ui.scopeKind] || 'Graph';
+    const pl = isPolish();
+    const t = panelText(pl ? 'pl' : 'en');
+    const noun = (pl ? SCOPE_NOUNS_PL[ui.scopeKind] : SCOPE_NOUNS[ui.scopeKind]) || (pl ? 'Graf' : 'Graph');
     if (building) {
-      return `Updating ${noun}…`;
+      return pl ? `Aktualizuję ${noun}…` : `Updating ${noun}…`;
     }
-    return ui.scopeKind === 'project' ? 'Update Graph' : `Update ${noun} Graph`;
+    if (ui.scopeKind === 'project') {
+      return t.kbUpdateGraph;
+    }
+    return pl ? `Aktualizuj graf ${noun}` : `Update ${noun} Graph`;
   }
 
   function renderGraphHeader() {
+    const pl = isPolish();
+    const t = panelText(pl ? 'pl' : 'en');
     const badgesEl = document.getElementById('kb-engine-badges');
     const enrichBtn = document.getElementById('kb-enrich-btn');
     const installBtn = document.getElementById('kb-install-pgq-btn');
     const sum = ui.graphData?.summary;
 
     if (enrichBtn) {
-      enrichBtn.disabled = ui.enriching;
-      enrichBtn.textContent = buildButtonLabel(ui.enriching);
+      if (ui.activeTab === 'report') {
+        enrichBtn.disabled = ui.generatingReport;
+        enrichBtn.textContent = ui.generatingReport ? (pl ? 'Generowanie…' : 'Generating…') : t.kbGenReport;
+      } else {
+        enrichBtn.disabled = ui.enriching;
+        enrichBtn.textContent = buildButtonLabel(ui.enriching);
+      }
     }
     if (installBtn) {
       installBtn.disabled = ui.installingPGQ;
       installBtn.hidden = Boolean(sum?.duckpgq_available);
-      installBtn.textContent = ui.installingPGQ ? 'Installing DuckPGQ…' : 'Enable DuckPGQ (SQL/PGQ)';
+      installBtn.textContent = ui.installingPGQ
+        ? (pl ? 'Instaluję DuckPGQ…' : 'Installing DuckPGQ…')
+        : (pl ? 'Włącz DuckPGQ (SQL/PGQ)' : 'Enable DuckPGQ (SQL/PGQ)');
     }
 
     if (!badgesEl) return;
     if (!sum) {
-      setChildren(badgesEl, el('span', { class: 'pill pill-muted' }, ui.loadingGraph ? 'Loading…' : 'Ready'));
+      setChildren(
+        badgesEl,
+        el('span', { class: 'pill pill-muted' }, ui.loadingGraph ? (pl ? 'Ładowanie…' : 'Loading…') : (pl ? 'Gotowy' : 'Ready')),
+      );
       return;
     }
 
     setChildren(
       badgesEl,
-      el('span', { class: 'pill pill-muted' }, `${sum.enriched_decisions}/${sum.total_decisions} decisions`),
-      sum.cluster_count > 0 ? el('span', { class: 'pill pill-agent' }, `${sum.cluster_count} clusters`) : null,
-      sum.pending_decisions > 0 ? el('span', { class: 'pill pill-warn' }, `${sum.pending_decisions} open`) : null,
+      el('span', { class: 'chip-outline' }, sum.duckpgq_available ? 'DuckPGQ · ready' : 'SQL CTE'),
+      el(
+        'span',
+        { class: 'pill pill-muted' },
+        `${sum.enriched_decisions}/${sum.total_decisions} ${pl ? 'decyzji' : 'decisions'}`,
+      ),
+      sum.cluster_count > 0
+        ? el('span', { class: 'pill pill-agent' }, `${sum.cluster_count} ${pl ? 'klastrów' : 'clusters'}`)
+        : null,
+      sum.pending_decisions > 0
+        ? el('span', { class: 'pill pill-warn' }, `${sum.pending_decisions} ${pl ? 'otwartych' : 'open'}`)
+        : null,
     );
   }
 
@@ -204,6 +244,7 @@ export function createKnowledgeGraphView(ctx) {
     const strip = document.getElementById('kb-cluster-strip');
     if (!strip) return;
 
+    const pl = isPolish();
     const clusters = ui.graphData?.clusters || [];
     if (!clusters.length) {
       setChildren(strip);
@@ -212,7 +253,7 @@ export function createKnowledgeGraphView(ctx) {
 
     setChildren(
       strip,
-      el('span', { class: 'mono-meta kb-cluster-strip-label' }, `Clusters (${clusters.length}):`),
+      el('span', { class: 'mono-meta kb-cluster-strip-label' }, `${pl ? 'Klastry' : 'Clusters'} (${clusters.length}):`),
       el(
         'button',
         {
@@ -224,7 +265,7 @@ export function createKnowledgeGraphView(ctx) {
             void loadGraph();
           },
         },
-        'All clusters',
+        pl ? 'Wszystkie klastry' : 'All clusters',
       ),
       ...clusters.map((cl) =>
         el(
@@ -247,6 +288,7 @@ export function createKnowledgeGraphView(ctx) {
 
   function renderAxisFilterGroup(label, items, currentValue, onSelect) {
     if (!items.length) return null;
+    const pl = isPolish();
     const makeChip = (text, active, onClick) =>
       el('button', { type: 'button', class: `kb-chip${active ? ' is-active' : ''}`, 'aria-pressed': String(active), onClick }, text);
 
@@ -254,7 +296,7 @@ export function createKnowledgeGraphView(ctx) {
       'div',
       { class: 'kb-filter-group' },
       el('span', { class: 'mono-meta' }, `${label}:`),
-      makeChip('All', !currentValue, () => onSelect('')),
+      makeChip(pl ? 'Wszystkie' : 'All', !currentValue, () => onSelect('')),
       ...items.map((item) =>
         makeChip(`${item.key} (${item.count})`, currentValue === item.key, () => onSelect(currentValue === item.key ? '' : item.key)),
       ),
@@ -264,18 +306,19 @@ export function createKnowledgeGraphView(ctx) {
   function renderGraphFilters() {
     const wrap = document.getElementById('kb-axis-filters');
     if (!wrap || !ui.graphData) return;
+    const pl = isPolish();
 
     setChildren(
       wrap,
-      renderAxisFilterGroup('Domain', ui.graphData.domain_counts || [], ui.domainFilter, (val) => {
+      renderAxisFilterGroup(pl ? 'Domena' : 'Domain', ui.graphData.domain_counts || [], ui.domainFilter, (val) => {
         ui.domainFilter = val;
         void loadGraph();
       }),
-      renderAxisFilterGroup('Impact', ui.graphData.impact_counts || [], ui.impactFilter, (val) => {
+      renderAxisFilterGroup(pl ? 'Wpływ' : 'Impact', ui.graphData.impact_counts || [], ui.impactFilter, (val) => {
         ui.impactFilter = val;
         void loadGraph();
       }),
-      renderAxisFilterGroup('Component', (ui.graphData.components || []).slice(0, 10), ui.componentFilter, (val) => {
+      renderAxisFilterGroup(pl ? 'Komponent' : 'Component', (ui.graphData.components || []).slice(0, 10), ui.componentFilter, (val) => {
         ui.componentFilter = val;
         void loadGraph();
       }),
@@ -328,17 +371,20 @@ export function createKnowledgeGraphView(ctx) {
     const stage = document.getElementById('kb-graph-stage');
     if (!stage) return;
 
+    const pl = isPolish();
     const nodes = ui.graphData?.nodes || [];
     const edges = ui.graphData?.edges || [];
 
     if (!nodes.length) {
-      const noun = SCOPE_NOUNS[ui.scopeKind] || 'Scope';
+      const noun = (pl ? SCOPE_NOUNS_PL[ui.scopeKind] : SCOPE_NOUNS[ui.scopeKind]) || (pl ? 'Zakresu' : 'Scope');
       const emptyHint =
         ui.scopeKind === 'mission'
           ? 'Click "Update Mission Graph" to extract decisions from this mission’s questions and activity timeline only (no spec files).'
           : ui.scopeKind === 'scout'
             ? 'Click "Update Scout Graph" to extract findings from this expedition’s waypoints, report, and questions (no spec files).'
-            : `Click "${buildButtonLabel(false)}" to cluster items in this ${noun.toLowerCase()} scope and populate DuckPGQ edges.`;
+            : (pl
+                ? `Kliknij „${buildButtonLabel(false)}”, aby zgrupować decyzje w tym zakresie i zbudować krawędzie DuckPGQ.`
+                : `Click "${buildButtonLabel(false)}" to cluster items in this ${noun.toLowerCase()} scope and populate DuckPGQ edges.`);
 
       setChildren(
         stage,
@@ -348,7 +394,9 @@ export function createKnowledgeGraphView(ctx) {
           el(
             'p',
             { class: 'empty-title' },
-            `No Decision Graph nodes for ${noun}${ui.scopeId ? ` ${clipLabel(ui.scopeId, 18)}` : ''} yet.`,
+            pl
+              ? `Brak węzłów grafu decyzji dla ${noun}${ui.scopeId ? ` ${clipLabel(ui.scopeId, 18)}` : ''}.`
+              : `No Decision Graph nodes for ${noun}${ui.scopeId ? ` ${clipLabel(ui.scopeId, 18)}` : ''} yet.`,
           ),
           el('p', { class: 'mono-meta' }, emptyHint),
           el(
@@ -470,6 +518,7 @@ export function createKnowledgeGraphView(ctx) {
     const panel = document.getElementById('kb-node-inspector');
     if (!panel) return;
 
+    const pl = isPolish();
     const nodes = ui.graphData?.nodes || [];
     const edges = ui.graphData?.edges || [];
     const node =
@@ -478,7 +527,16 @@ export function createKnowledgeGraphView(ctx) {
       nodes.find((n) => n.kind === 'decision') ||
       null;
     if (!node) {
-      setChildren(panel, el('p', { class: 'mono-meta' }, 'Select any cluster, decision, or tag node to inspect its details and edges.'));
+      setChildren(
+        panel,
+        el(
+          'p',
+          { class: 'mono-meta' },
+          pl
+            ? 'Wybierz klaster, decyzję lub tag w grafie, aby podejrzeć szczegóły i połączenia.'
+            : 'Select any cluster, decision, or tag node to inspect its details and edges.',
+        ),
+      );
       return;
     }
 
@@ -492,7 +550,7 @@ export function createKnowledgeGraphView(ctx) {
           el(
             'button',
             { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void openQuestionDialog(node.id) },
-            'Open Question',
+            pl ? 'Otwórz pytanie' : 'Open Question',
           ),
         );
       }
@@ -501,7 +559,7 @@ export function createKnowledgeGraphView(ctx) {
           el(
             'button',
             { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => openMissionRun(node.mission_id) },
-            'Open Mission',
+            pl ? 'Otwórz misję' : 'Open Mission',
           ),
         );
       }
@@ -510,13 +568,31 @@ export function createKnowledgeGraphView(ctx) {
           el(
             'button',
             { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => openScoutExpedition(node.scout_id) },
-            'Open Scout',
+            pl ? 'Otwórz zwiad' : 'Open Scout',
           ),
         );
       }
     }
 
     const srcBadge = sourceBadgeLabel(node.source_kind);
+    const copyId = node.spec_id || node.id;
+    const idChip = el(
+      'button',
+      {
+        type: 'button',
+        class: 'chip-outline',
+        title: pl ? 'Kopiuj identyfikator' : 'Copy identifier',
+        onClick: (ev) => {
+          const btn = ev.currentTarget;
+          navigator.clipboard?.writeText(copyId).catch(() => {});
+          btn.textContent = pl ? 'skopiowano' : 'copied';
+          setTimeout(() => {
+            btn.textContent = clipLabel(copyId, 20);
+          }, 1200);
+        },
+      },
+      clipLabel(copyId, 20),
+    );
 
     setChildren(
       panel,
@@ -524,8 +600,9 @@ export function createKnowledgeGraphView(ctx) {
         'div',
         { class: 'kb-inspector-head' },
         el('span', { class: 'pill pill-agent' }, node.kind),
+        idChip,
         node.plan_id ? el('span', { class: 'pill pill-muted' }, `plan:${node.plan_id}`) : null,
-        node.spec_id ? el('span', { class: 'pill pill-rec' }, node.spec_id) : null,
+        node.spec_id && node.spec_id !== copyId ? el('span', { class: 'pill pill-rec' }, node.spec_id) : null,
         node.mission_id ? el('span', { class: 'pill pill-muted' }, `mission:${node.mission_id.slice(0, 8)}`) : null,
         node.scout_id ? el('span', { class: 'pill pill-ok' }, `scout:${node.scout_id.slice(0, 8)}`) : null,
         srcBadge ? el('span', { class: 'pill pill-muted' }, srcBadge) : null,
@@ -536,13 +613,17 @@ export function createKnowledgeGraphView(ctx) {
       el('h3', { class: 'kb-inspector-title' }, node.label),
       node.business_summary ? el('p', { class: 'kb-inspector-summary' }, node.business_summary) : null,
       node.answer_label || node.answer_words
-        ? el('p', { class: 'mono-meta' }, `Decision: ${node.answer_choice ? `[${node.answer_choice}] ` : ''}${node.answer_label || node.answer_words}`)
+        ? el(
+            'p',
+            { class: 'mono-meta' },
+            `${pl ? 'Decyzja' : 'Decision'}: ${node.answer_choice ? `[${node.answer_choice}] ` : ''}${node.answer_label || node.answer_words}`,
+          )
         : null,
       node.group_tags?.length
         ? el('div', { class: 'kb-tag-row' }, ...node.group_tags.map((t) => el('span', { class: 'pill pill-muted' }, t)))
         : null,
       actions.length ? el('div', { class: 'kb-inspector-actions' }, ...actions) : null,
-      el('h4', { class: 'kb-inspector-sub' }, `Connected edges (${connected.length})`),
+      el('h4', { class: 'kb-inspector-sub' }, `${pl ? 'Połączone krawędzie' : 'Connected edges'} (${connected.length})`),
       connected.length
         ? el(
             'ul',
@@ -561,7 +642,13 @@ export function createKnowledgeGraphView(ctx) {
               );
             }),
           )
-        : el('p', { class: 'mono-meta' }, `No edges yet — click "${buildButtonLabel(false)}" to cluster and link nodes.`),
+        : el(
+            'p',
+            { class: 'mono-meta' },
+            pl
+              ? `Brak krawędzi — kliknij „${buildButtonLabel(false)}”, aby zgrupować i połączyć węzły.`
+              : `No edges yet — click "${buildButtonLabel(false)}" to cluster and link nodes.`,
+          ),
     );
   }
 
@@ -595,10 +682,11 @@ export function createKnowledgeGraphView(ctx) {
     const outEl = document.getElementById('kb-sql-results');
     if (!sqlInput || !outEl) return;
 
+    const pl = isPolish();
     const sql = sqlInput.value.trim();
     if (!sql) return;
 
-    setChildren(outEl, el('p', { class: 'mono-meta' }, 'Running DuckDB query…'));
+    setChildren(outEl, el('p', { class: 'mono-meta' }, pl ? 'Wykonywanie zapytania DuckDB…' : 'Running DuckDB query…'));
     try {
       const res = await apiFetch('/v1/decisions/query', {
         method: 'POST',
@@ -606,7 +694,7 @@ export function createKnowledgeGraphView(ctx) {
         body: JSON.stringify({ sql, limit: 50 }),
       });
       if (!res.rows?.length) {
-        setChildren(outEl, el('p', { class: 'mono-meta' }, 'Query returned 0 rows.'));
+        setChildren(outEl, el('p', { class: 'mono-meta' }, pl ? 'Zapytanie zwróciło 0 wierszy.' : 'Query returned 0 rows.'));
         return;
       }
 
@@ -624,7 +712,11 @@ export function createKnowledgeGraphView(ctx) {
       );
       setChildren(
         outEl,
-        el('div', { class: 'mono-meta kb-sql-meta' }, `${res.row_count} row(s)${res.truncated ? ' (truncated)' : ''}`),
+        el(
+          'div',
+          { class: 'mono-meta kb-sql-meta' },
+          `${res.row_count} ${pl ? 'wiersz(y)' : 'row(s)'}${res.truncated ? (pl ? ' (obcięto)' : ' (truncated)') : ''}`,
+        ),
         el('div', { class: 'md-table-wrap' }, table),
       );
     } catch (err) {

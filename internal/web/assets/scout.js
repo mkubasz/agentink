@@ -6,6 +6,9 @@ import { createScoutMarimoWorkbench } from '/assets/scout-marimo.js';
 import { createScoutPlanReportViews } from '/assets/scout/plan-report.js';
 import { createScoutDialogs } from '/assets/scout/dialogs.js';
 import { createScoutSidebarPanels } from '/assets/scout/sidebar-panels.js';
+import { panelText } from '/assets/steward/i18n.js';
+
+const SCOUT_TABS = new Set(['plan', 'report', 'sandbox', 'journal']);
 
 const STATUS_LABELS = {
   planned: 'Planned',
@@ -15,6 +18,24 @@ const STATUS_LABELS = {
   stopped: 'Stopped',
   failed: 'Failed',
 };
+
+const STATUS_LABELS_PL = {
+  planned: 'Zaplanowana',
+  running: 'W trakcie',
+  paused: 'Wstrzymana',
+  done: 'Zakończona',
+  stopped: 'Zatrzymana',
+  failed: 'Błąd',
+};
+
+function currentLang() {
+  return document.documentElement.lang === 'pl' ? 'pl' : 'en';
+}
+
+function statusLabel(status) {
+  const map = currentLang() === 'pl' ? STATUS_LABELS_PL : STATUS_LABELS;
+  return map[status] || status;
+}
 
 const SCOUT_PLAN_COLLAPSED_KEY = 'agentink-scout-plan-collapsed';
 const SCOUT_REPORT_COLLAPSED_KEY = 'agentink-scout-report-collapsed';
@@ -82,6 +103,7 @@ export function createScoutController(deps) {
     );
 
   const scoutState = {
+    activeTab: 'plan',
     equipment: [],
     expeditions: [],
     questions: [],
@@ -99,7 +121,34 @@ export function createScoutController(deps) {
     planNoteDraft: '',
     pixiMap: null,
     initialized: false,
+    langObserver: null,
   };
+
+  function ensureJournalInMainCol() {
+    const view = document.getElementById('view-scout');
+    const mainCol = view?.querySelector('.scout-main-col');
+    const journalPanel = document.getElementById('scout-journal-panel');
+    if (mainCol && journalPanel && journalPanel.parentNode !== mainCol) {
+      mainCol.append(journalPanel);
+    }
+  }
+
+  function syncAreaViewTabs() {
+    const nav = document.getElementById('scout-area-views');
+    if (!nav) return;
+    for (const btn of nav.querySelectorAll('[data-scout-tab]')) {
+      const isActive = btn.dataset.scoutTab === scoutState.activeTab;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    }
+  }
+
+  function setActiveTab(tab) {
+    if (!SCOUT_TABS.has(tab) || scoutState.activeTab === tab) return;
+    scoutState.activeTab = tab;
+    syncAreaViewTabs();
+    render();
+  }
 
   const marimoWorkbench = createScoutMarimoWorkbench({
     apiFetch,
@@ -305,6 +354,8 @@ export function createScoutController(deps) {
     getProjects,
     copyText,
     fmtTime,
+    currentLang,
+    panelText,
     saveBoolPref,
     SCOUT_PLAN_COLLAPSED_KEY,
     SCOUT_REPORT_COLLAPSED_KEY,
@@ -322,21 +373,36 @@ export function createScoutController(deps) {
     showBanner,
     openQuestionDialog,
     STATUS_LABELS,
+    statusLabel,
     statusPillClass,
     fmtTime,
+    currentLang,
+    panelText,
+    saveBoolPref,
+    SCOUT_PLAN_COLLAPSED_KEY,
     refreshData,
     render,
     openEquipmentDialog: () => dialogs.openEquipmentDialog(),
+    openNewExpeditionDialog: () => dialogs.openNewExpeditionDialog(),
   });
 
   function renderMapToolbar(exp) {
     const bar = document.getElementById('scout-map-toolbar');
     if (!bar) return;
 
+    const isPl = currentLang() === 'pl';
+    const t = panelText(currentLang());
+
     if (!exp) {
       bar.replaceChildren(
         el('div', { class: 'scout-map-meta' }, [
-          el('span', { class: 'mono-meta' }, 'No research expeditions yet. Click “New Expedition” so the Scholar can chart a plan.'),
+          el(
+            'span',
+            { class: 'mono-meta' },
+            isPl
+              ? 'Brak ekspedycji badawczych. Kliknij „+ Nowa ekspedycja”, aby Scholar wyznaczył plan szlaku.'
+              : 'No research expeditions yet. Click “+ New Expedition” so the Scholar can chart a plan.',
+          ),
         ]),
       );
       return;
@@ -362,17 +428,19 @@ export function createScoutController(deps) {
             class: 'btn btn-primary btn-xs',
             onClick: () => void handleLaunchExpedition(exp.id),
             title: canLiveLaunch
-              ? 'Launch Scout in Rex with selected equipment'
-              : 'Requires starting inkd with --enable-agent-launch (or use Brief / CLI Preview)',
+              ? (isPl ? 'Uruchom Scouta w Rex z wybranym wyposażeniem' : 'Launch Scout in Rex with selected equipment')
+              : (isPl
+                  ? 'Wymaga uruchomienia inkd z --enable-agent-launch (lub użyj Podglądu Brief / CLI)'
+                  : 'Requires starting inkd with --enable-agent-launch (or use Brief / CLI Preview)'),
           },
-          'Dispatch Scout',
+          isPl ? 'Wyślij Scouta' : 'Dispatch Scout',
         ),
       );
     }
     if (exp.status === 'running') {
       actions.push(
-        el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void handleFocusExpedition(exp.id) }, 'Focus in Rex'),
-        el('button', { type: 'button', class: 'btn btn-danger btn-xs', onClick: () => void handleStopExpedition(exp.id) }, 'Stop'),
+        el('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => void handleFocusExpedition(exp.id) }, t.focusInRex),
+        el('button', { type: 'button', class: 'btn btn-danger btn-xs', onClick: () => void handleStopExpedition(exp.id) }, t.stopMission),
       );
     }
     if (exp.status !== 'planned' && typeof openTimeline === 'function') {
@@ -382,25 +450,29 @@ export function createScoutController(deps) {
           {
             type: 'button',
             class: 'btn btn-quiet btn-xs',
-            title: 'What the Scout did: prompts, tools with inputs and results',
-            onClick: () => openTimeline(exp.id, `Timeline — ${exp.topic}`, `${STATUS_LABELS[exp.status] || exp.status} · ${exp.profile || 'agy'}`),
+            title: isPl ? 'Co robił Scout: prompty, narzędzia z parametrami i wynikami' : 'What the Scout did: prompts, tools with inputs and results',
+            onClick: () => openTimeline(exp.id, `${isPl ? 'Oś czasu' : 'Timeline'} — ${exp.topic}`, `${statusLabel(exp.status)} · ${exp.profile || 'agy'}`),
           },
-          'Timeline',
+          isPl ? 'Oś czasu' : 'Timeline',
         ),
       );
     }
     actions.push(
-      el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void dialogs.openPreviewDialog(exp.id) }, 'Brief / CLI Preview'),
+      el(
+        'button',
+        { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void dialogs.openPreviewDialog(exp.id) },
+        isPl ? 'Brief / CLI' : 'Brief / CLI Preview',
+      ),
     );
 
     bar.replaceChildren(
       el('div', { class: 'scout-map-meta' }, [
         el('strong', { class: 'scout-map-topic' }, exp.topic),
-        el('span', { class: `pill ${statusPillClass(exp.status)}` }, STATUS_LABELS[exp.status] || exp.status),
+        el('span', { class: `pill ${statusPillClass(exp.status)}` }, statusLabel(exp.status)),
         el('span', { class: 'pill pill-muted' }, exp.runtime_mode === 'api' ? 'API (INK-7)' : `Rex · ${exp.profile || 'agy'}`),
         el('div', { class: 'scout-progress-inline' }, [
           el('div', { class: 'settlers-bar', 'aria-hidden': 'true' }, [fill]),
-          el('span', { class: 'mono-meta' }, `${doneCount}/${totalCount} waypoints`),
+          el('span', { class: 'mono-meta' }, `${doneCount}/${totalCount} (${pct}%)`),
         ]),
       ]),
       el('div', { class: 'scout-map-actions' }, actions),
@@ -411,14 +483,37 @@ export function createScoutController(deps) {
     const host = document.getElementById('scout-sandbox-panel');
     if (!host) return;
 
-    if (!exp) {
-      marimoWorkbench.unmount();
+    const isSandboxTab = scoutState.activeTab === 'sandbox';
+    if (!isSandboxTab) {
+      // Non-destructively hide the sandbox panel without removing or recreating
+      // any mounted CodeMirror editor or Marimo iframe managed by scout-marimo.js.
       host.hidden = true;
-      host.replaceChildren();
+      marimoWorkbench.pausePolling();
       return;
     }
 
+    const isPl = currentLang() === 'pl';
+    const t = panelText(currentLang());
     host.hidden = false;
+
+    if (!exp) {
+      marimoWorkbench.unmount();
+      host.replaceChildren(
+        el('div', { class: 'empty-state' }, [
+          el('p', { class: 'empty-title' }, isPl ? 'Brak wybranej ekspedycji' : 'No expedition selected'),
+          el(
+            'p',
+            { class: 'mono-meta' },
+            isPl
+              ? 'Utwórz ekspedycję badawczą, aby uruchomić izolowany sandbox Python 3.14 + Marimo w OpenShell.'
+              : 'Create a research expedition to initialize an isolated Python 3.14 + Marimo OpenShell sandbox.',
+          ),
+          el('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => dialogs.openNewExpeditionDialog() }, t.newExpedition),
+        ]),
+      );
+      return;
+    }
+
     const sb = scoutState.activeSandbox;
     const cfg = sb?.config || exp.sandbox || null;
     const isReady = cfg?.status === 'ready' || cfg?.status === 'running';
@@ -433,10 +528,14 @@ export function createScoutController(deps) {
         });
         scoutState.activeSandbox = res;
         await refreshData();
-        showBanner('Prepared OpenShell + Python 3.14 + uv_build + Marimo research sandbox.');
+        showBanner(
+          isPl
+            ? 'Przygotowano sandbox badawczy OpenShell + Python 3.14 + uv_build + Marimo.'
+            : 'Prepared OpenShell + Python 3.14 + uv_build + Marimo research sandbox.',
+        );
         render();
       } catch (err) {
-        showBanner(`Sandbox setup failed: ${err.message}`, 'error');
+        showBanner(`${isPl ? 'Błąd konfiguracji sandboxu' : 'Sandbox setup failed'}: ${err.message}`, 'error');
       }
     };
 
@@ -449,20 +548,36 @@ export function createScoutController(deps) {
 
     const runtimePills = sb
       ? [
-          el('span', { class: `pill ${sb.openshell_installed ? 'pill-ok' : 'pill-warn'}` }, sb.openshell_installed ? 'openshell ✓' : 'openshell: not in PATH'),
-          el('span', { class: `pill ${sb.docker_installed ? 'pill-ok' : 'pill-muted'}` }, sb.docker_installed ? 'docker ✓' : 'docker: missing'),
-          el('span', { class: `pill ${sb.uv_installed ? 'pill-ok' : 'pill-muted'}` }, sb.uv_installed ? 'uv ✓' : 'uv: missing'),
+          el(
+            'span',
+            { class: `pill ${sb.openshell_installed ? 'pill-ok' : 'pill-warn'}` },
+            sb.openshell_installed ? 'openshell ✓' : (isPl ? 'openshell: brak w PATH' : 'openshell: not in PATH'),
+          ),
+          el(
+            'span',
+            { class: `pill ${sb.docker_installed ? 'pill-ok' : 'pill-muted'}` },
+            sb.docker_installed ? 'docker ✓' : (isPl ? 'docker: brak' : 'docker: missing'),
+          ),
+          el(
+            'span',
+            { class: `pill ${sb.uv_installed ? 'pill-ok' : 'pill-muted'}` },
+            sb.uv_installed ? 'uv ✓' : (isPl ? 'uv: brak' : 'uv: missing'),
+          ),
         ]
       : [];
 
     const head = el('div', { class: 'scout-section-head' }, [
       el('div', { class: 'scout-plan-head-left' }, [
-        el('h2', { class: 'section-heading' }, 'Implementation Sandbox (OpenShell + Marimo)'),
-        el('span', { class: 'pill pill-muted' }, 'Not initialized'),
+        el('h2', { class: 'section-heading' }, isPl ? 'Sandbox wdrożeniowy (OpenShell + Marimo)' : 'Implementation Sandbox (OpenShell + Marimo)'),
+        el('span', { class: 'pill pill-muted' }, isPl ? 'Niezainicjalizowany' : 'Not initialized'),
         ...runtimePills,
       ]),
       el('div', { class: 'scout-wp-card-actions' }, [
-        el('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => void initSandbox() }, 'Initialize sandbox (Py 3.14 + Marimo)'),
+        el(
+          'button',
+          { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => void initSandbox() },
+          isPl ? 'Inicjalizuj sandbox (Py 3.14 + Marimo)' : 'Initialize sandbox (Py 3.14 + Marimo)',
+        ),
       ]),
     ]);
 
@@ -471,7 +586,9 @@ export function createScoutController(deps) {
       el(
         'p',
         { class: 'mono-meta' },
-        'Generate an isolated Python 3.14 workspace (`uv` + `uv_build`) with an interactive Marimo notebook (`notebooks/research_lab.py`), CodeMirror 6 editor, `Dockerfile`, and NVIDIA OpenShell policy (`openshell-policy.yaml`).',
+        isPl
+          ? 'Wygeneruj izolowany obszar roboczy Python 3.14 (`uv` + `uv_build`) z interaktywnym notatnikiem Marimo (`notebooks/research_lab.py`), edytorem CodeMirror 6, plikiem `Dockerfile` i polityką NVIDIA OpenShell (`openshell-policy.yaml`).'
+          : 'Generate an isolated Python 3.14 workspace (`uv` + `uv_build`) with an interactive Marimo notebook (`notebooks/research_lab.py`), CodeMirror 6 editor, `Dockerfile`, and NVIDIA OpenShell policy (`openshell-policy.yaml`).',
       ),
     );
   }
@@ -484,6 +601,8 @@ export function createScoutController(deps) {
       return;
     }
 
+    ensureJournalInMainCol();
+    syncAreaViewTabs();
     ensurePixiMap();
     const exp = getActiveExpedition();
     if (scoutState.pixiMap) {
@@ -510,11 +629,54 @@ export function createScoutController(deps) {
     if (scoutState.initialized) return;
     scoutState.initialized = true;
     dialogs.bindDialogEvents();
+    ensureJournalInMainCol();
+
+    const tabsNav = document.getElementById('scout-area-views');
+    if (tabsNav) {
+      const tabBtns = Array.from(tabsNav.querySelectorAll('[data-scout-tab]'));
+      for (const btn of tabBtns) {
+        btn.addEventListener('click', () => {
+          const next = btn.dataset.scoutTab;
+          if (next) setActiveTab(next);
+        });
+      }
+      tabsNav.addEventListener('keydown', (e) => {
+        const idx = tabBtns.indexOf(document.activeElement);
+        if (idx < 0) return;
+        let nextIdx = -1;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabBtns.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabBtns.length) % tabBtns.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabBtns.length - 1;
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          tabBtns[nextIdx].focus();
+          const next = tabBtns[nextIdx].dataset.scoutTab;
+          if (next) setActiveTab(next);
+        }
+      });
+      syncAreaViewTabs();
+    }
+
+    if (typeof MutationObserver !== 'undefined' && !scoutState.langObserver) {
+      scoutState.langObserver = new MutationObserver(() => {
+        const exp = getActiveExpedition();
+        sidebarPanels.renderTopSummary(exp);
+        const panel = document.getElementById('view-scout');
+        if (panel && !panel.hidden) {
+          render();
+        }
+      });
+      scoutState.langObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+    }
   }
 
   async function selectExpeditionById(id) {
     if (!id) return;
     scoutState.activeId = id;
+    scoutState.openWaypoints.clear();
+    scoutState.editingPlan = false;
+    scoutState.editingReport = false;
     try {
       const [detail, sandbox] = await Promise.all([
         apiFetch(`/v1/scout/expeditions/${encodeURIComponent(id)}`).catch(() => null),
@@ -522,6 +684,14 @@ export function createScoutController(deps) {
       ]);
       scoutState.activeDetail = detail;
       scoutState.activeSandbox = sandbox;
+      const waypoints = detail?.waypoints || [];
+      if (waypoints.length > 0) {
+        const focusWp = waypoints.find((w) => w.status === 'active') || waypoints[0];
+        scoutState.selectedWaypointId = focusWp.id;
+        scoutState.openWaypoints.add(focusWp.id);
+      } else {
+        scoutState.selectedWaypointId = '';
+      }
     } catch {
       // Keep fallback summary from expeditions list.
     }
@@ -533,6 +703,7 @@ export function createScoutController(deps) {
     refreshData,
     render,
     refreshTheme,
+    setActiveTab,
     getExpeditions: () => scoutState.expeditions,
     selectExpedition: selectExpeditionById,
     focusExpedition: handleFocusExpedition,

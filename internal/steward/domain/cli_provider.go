@@ -34,7 +34,7 @@ type CLIProvider struct {
 func NewCLIProvider(cfg ProviderConfig, opts ProviderFactoryOptions) *CLIProvider {
 	lp := opts.LookPath
 	if lp == nil {
-		lp = exec.LookPath
+		lp = defaultLookPath
 	}
 
 	return &CLIProvider{

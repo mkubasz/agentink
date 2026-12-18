@@ -129,6 +129,7 @@ func resolveAgentBinary(name string) string {
 	var candidates []string
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		candidates = append(candidates,
+			filepath.Join(home, ".pi", "agent", "bin", name),
 			filepath.Join(home, ".local", "bin", name),
 			filepath.Join(home, ".claude", "local", name),
 		)
@@ -172,6 +173,7 @@ func buildLaunchPATH(extraDir string) string {
 	}
 
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		add(filepath.Join(home, ".pi", "agent", "bin"))
 		add(filepath.Join(home, ".local", "bin"))
 		add(filepath.Join(home, ".claude", "local"))
 	}

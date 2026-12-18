@@ -407,3 +407,116 @@ func TestOpenAICompatProvider_ReasoningEffortNormalizesAndRetriesOn400(t *testin
 		t.Fatalf("got = %q, want OK", got.String())
 	}
 }
+
+func TestCLIProvider_StreamsPiNDJSONAndSetsAgentDir(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake CLI test is unix-only")
+	}
+
+	dir := t.TempDir()
+	fakeBin := filepath.Join(dir, "pi")
+	argsFile := filepath.Join(dir, "args.txt")
+	envFile := filepath.Join(dir, "env.txt")
+
+	script := "#!/bin/sh\n" +
+		"printf '%s\\n' \"$@\" > " + argsFile + "\n" +
+		"printf '%s' \"$PI_CODING_AGENT_DIR\" > " + envFile + "\n" +
+		"cat <<'JSON'\n" +
+		"{\"type\":\"session\",\"version\":3,\"id\":\"s1\",\"cwd\":\"/tmp\"}\n" +
+		"{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"thinking_delta\",\"contentIndex\":0,\"delta\":\"checking pi...\"}}\n" +
+		"{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"contentIndex\":1,\"delta\":\"Sprawdzam przez Pi.\\n```steward-tool\\n{\\\"tool_calls\\\":[{\\\"id\\\":\\\"p1\\\",\\\"name\\\":\\\"list_projects\\\",\\\"arguments\\\":{}}]}\\n```\"}}\n" +
+		"{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"fallback\"}],\"stopReason\":\"stop\"}}\n" +
+		"JSON\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0o700); err != nil { //nolint:gosec // test fixture executable
+		t.Fatalf("write fake pi cli: %v", err)
+	}
+
+	agentDir := filepath.Join(dir, ".pi", "agent")
+	prov := domain.NewCLIProvider(domain.ProviderConfig{
+		ID:        "pi-cli",
+		Kind:      api.ProviderKindCLI,
+		Binary:    fakeBin,
+		ConfigDir: agentDir,
+		Model:     "gemini-3.5-flash-lite",
+		Effort:    "none",
+	}, domain.ProviderFactoryOptions{
+		LookPath: func(s string) (string, error) { return s, nil },
+	})
+
+	var (
+		textOut  strings.Builder
+		thinking strings.Builder
+		toolEnds []api.StewardToolCall
+	)
+
+	err := prov.StreamChat(context.Background(), domain.ChatRequest{
+		Messages: []api.StewardMessage{{Role: "user", Content: "Lista projektów"}},
+		Tools:    []api.StewardToolSchema{{Name: "list_projects", Description: "List projects"}},
+	}, func(ch api.StewardStreamChunk) error {
+		switch ch.Type {
+		case "text_delta":
+			textOut.WriteString(ch.Text)
+		case "thinking_delta":
+			thinking.WriteString(ch.Text)
+		case "tool_use_end":
+			if ch.ToolCall != nil {
+				toolEnds = append(toolEnds, *ch.ToolCall)
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Pi CLI StreamChat: %v", err)
+	}
+
+	assertPiStreamResult(t, thinking.String(), textOut.String(), toolEnds, argsFile, envFile, agentDir)
+}
+
+func assertPiStreamResult(
+	t *testing.T,
+	thinking, text string,
+	toolEnds []api.StewardToolCall,
+	argsFile, envFile, wantAgentDir string,
+) {
+	t.Helper()
+
+	if !strings.Contains(thinking, "checking pi") {
+		t.Errorf("expected thinking delta, got %q", thinking)
+	}
+
+	if !strings.Contains(text, "Sprawdzam przez Pi.") {
+		t.Errorf("expected prose text_delta, got %q", text)
+	}
+
+	if strings.Contains(text, "steward-tool") {
+		t.Errorf("fenced steward-tool block leaked into prose text_delta: %q", text)
+	}
+
+	if len(toolEnds) != 1 || toolEnds[0].Name != "list_projects" {
+		t.Fatalf("expected 1 extracted list_projects tool call, got %+v", toolEnds)
+	}
+
+	gotArgs, err := os.ReadFile(argsFile) //nolint:gosec // reading temp test fixture output
+	if err != nil {
+		t.Fatalf("read args: %v", err)
+	}
+
+	argsStr := string(gotArgs)
+	for _, want := range []string{"-p\n", "--mode\njson\n", "--no-tools\n", "--no-session\n", "--model\ngemini-3.5-flash-lite\n", "--thinking\noff\n", "--\n"} {
+		if !strings.Contains(argsStr, want) {
+			t.Errorf("pi args missing %q in:\n%s", want, argsStr)
+		}
+	}
+
+	gotEnv, err := os.ReadFile(envFile) //nolint:gosec // reading temp test fixture output
+	if err != nil {
+		t.Fatalf("read env: %v", err)
+	}
+
+	if string(gotEnv) != wantAgentDir {
+		t.Errorf("PI_CODING_AGENT_DIR = %q, want %q", string(gotEnv), wantAgentDir)
+	}
+}

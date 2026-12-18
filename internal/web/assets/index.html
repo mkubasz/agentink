@@ -13,79 +13,257 @@
 
   <header class="top-bar">
     <div class="brand">
-      <span class="brand-emblem" aria-hidden="true">
-        <svg class="sprig" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-          <path d="M5 19C9 15 13 10 19 5M11 13C10 9 12 6 16 5M14 10C17 10 19 12 19 15M8 16C7 13 8 11 11 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </span>
-      <span class="brand-lockup">
-        <span class="brand-name">AgentInk</span>
-        <span class="brand-sub">Forest Village &amp; Quest Hub</span>
-      </span>
-      <span class="pill pill-live" id="sse-badge" title="Live SSE stream">connecting</span>
+      <button type="button" id="brand-home-btn" class="brand-home-btn" title="Open Village / World Map">
+        <span class="brand-emblem" aria-hidden="true">
+          <svg class="sprig" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M5 19C9 15 13 10 19 5M11 13C10 9 12 6 16 5M14 10C17 10 19 12 19 15M8 16C7 13 8 11 11 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="brand-lockup">
+          <span class="brand-name">AgentInk</span>
+          <span class="brand-sub">Forest Village &amp; Quest Hub</span>
+        </span>
+      </button>
+      <span class="brand-slash" aria-hidden="true">/</span>
+      <label class="sr-only" for="project-filter">Project</label>
+      <select id="project-filter" class="select-compact scope-select" aria-label="Filter by project">
+        <option value="" data-i18n="allProjects">All projects</option>
+      </select>
+      <span class="pill pill-live sse-pill" id="sse-badge" data-sse-state="connecting" title="Live SSE stream">connecting</span>
     </div>
 
-    <nav class="main-nav" aria-label="Primary views">
-      <button type="button" class="nav-tab" data-view="world">World Map</button>
-      <button type="button" class="nav-tab" data-view="village">
-        Village <span class="nav-project-tag" id="nav-project-tag" hidden></span>
-      </button>
-      <button type="button" class="nav-tab" data-view="kanban">Quest Board</button>
-      <button type="button" class="nav-tab" data-view="missions">
-        Missions <span class="count-badge" id="nav-missions-count" hidden>0</span>
-      </button>
-      <button type="button" class="nav-tab" data-view="inbox">
-        Inbox <span class="count-badge" id="nav-open-count">0</span>
-      </button>
-      <button type="button" class="nav-tab" data-view="plans">Plans</button>
-      <button type="button" class="nav-tab" data-view="scout">
-        Scout <span class="count-badge" id="nav-scout-count" hidden>0</span>
-      </button>
-      <button type="button" class="nav-tab" data-view="knowledge">Knowledge</button>
-    </nav>
-
     <div class="top-controls">
-      <label class="sr-only" for="project-filter">Project</label>
-      <select id="project-filter" class="select-compact" aria-label="Filter by project">
-        <option value="">All projects</option>
-      </select>
-      <button type="button" id="guide-btn" class="btn btn-quiet" title="Quick Guide — what goes where in AgentInk">? Guide</button>
-      <button type="button" id="profile-btn" class="btn btn-quiet btn-with-icon" title="AgentInk Profile &amp; Estate Steward settings">
-        <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="8" cy="5.25" r="2.75"/>
-          <path d="M2.75 13.5c.8-2.3 2.75-3.5 5.25-3.5s4.45 1.2 5.25 3.5"/>
+      <button type="button" id="cmd-palette-btn" class="btn btn-quiet cmd-trigger" data-i18n-title="jumpTitle" title="Search or jump (⌘K / Ctrl+K)" aria-label="Quick jump">
+        <svg class="ui-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <circle cx="7" cy="7" r="4.5"/>
+          <path d="m10.5 10.5 3 3"/>
         </svg>
-        <span>Profile</span>
+        <span class="top-ctrl-label" data-i18n="jump">Search or jump…</span>
+        <kbd class="kbd">⌘K</kbd>
       </button>
-      <button type="button" id="theme-toggle" class="btn btn-quiet" title="Switch light / dark theme">
-        <span class="theme-opt-dark"><span class="sr-only">Switch to </span>Dark<span class="sr-only"> theme</span></span>
-        <span class="theme-opt-light"><span class="sr-only">Switch to </span>Light<span class="sr-only"> theme</span></span>
+
+      <button type="button" id="refresh-btn" class="btn btn-quiet top-ctrl-refresh" data-i18n-title="refreshTitle" title="Refresh workspace from disk" data-i18n="refresh">Refresh</button>
+
+      <button type="button" id="guide-btn" class="btn btn-quiet top-ctrl-guide" data-i18n-title="guideTitle" title="Quick Guide — what goes where in AgentInk" data-i18n="guide">? Guide</button>
+
+      <button type="button" id="steward-topbar-btn" class="btn btn-agent btn-with-icon" aria-controls="steward-sheet" aria-expanded="false" data-i18n-title="stewardTitle" title="Estate Steward dock (⌘. / Ctrl+.)" aria-label="Estate Steward">
+        <svg class="ui-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 2.5 13.5 6l3.5-1.5-1 5.5H4L3 4.5 6.5 6 10 2.5Z"/>
+          <path d="M4.5 10h11v4.25a2.25 2.25 0 0 1-2.25 2.25h-6.5a2.25 2.25 0 0 1-2.25-2.25V10Z"/>
+        </svg>
+        <span class="top-ctrl-label" data-i18n="steward">Estate Steward</span>
+        <kbd class="kbd kbd-steward">⌘.</kbd>
       </button>
-      <button type="button" id="refresh-btn" class="btn btn-quiet" title="Refresh workspace from disk">Refresh</button>
+
+      <details id="page-options-menu" class="options-menu">
+        <summary class="btn btn-quiet" data-i18n-title="optionsTitle" title="Display options (theme &amp; density)" aria-label="Options"><span class="top-ctrl-label" data-i18n="options">Options ▾</span></summary>
+        <div class="options-pop">
+          <div class="options-section">
+            <span class="field-label" data-i18n="optTheme">Theme (Forest Herbarium)</span>
+            <button type="button" id="theme-toggle" class="btn btn-quiet btn-xs options-theme-btn" title="Switch light / dark theme">
+              <span class="theme-opt-dark"><span class="sr-only">Switch to </span>Evening Dark<span class="sr-only"> theme</span></span>
+              <span class="theme-opt-light"><span class="sr-only">Switch to </span>Light Parchment<span class="sr-only"> theme</span></span>
+            </button>
+          </div>
+          <div class="options-section">
+            <span class="field-label" data-i18n="optDensity">Scale &amp; Density</span>
+            <div class="segmented" role="group" aria-label="Interface density">
+              <button type="button" class="seg-btn" data-density="compact" aria-pressed="false" data-i18n="densityCompact">Compact</button>
+              <button type="button" class="seg-btn is-active" data-density="normal" aria-pressed="true" data-i18n="densityNormal">Normal</button>
+              <button type="button" class="seg-btn" data-density="large" aria-pressed="false" data-i18n="densityLarge">Large</button>
+            </div>
+          </div>
+        </div>
+      </details>
     </div>
   </header>
 
-  <main class="shell" id="main-content">
+  <div id="app-workspace" class="app-workspace">
+    <nav class="main-nav rpg-rail" aria-label="Primary views">
+      <div class="rail-sprig" aria-hidden="true" title="Leśny zielnik · AgentInk">
+        <svg class="ub-sprig" viewBox="0 0 96 24" width="68" height="18">
+          <path class="d" d="M6 12.5C26 9 36 16 50 12.5S78 9 88 12.5"/>
+          <path class="f-leaf" d="M20.0 12.0C21.2 7.8 18.9 4.5 14.8 4.6C13.3 8.4 15.7 11.7 20.0 12.0z M44.0 12.5C48.3 12.2 50.7 8.9 49.2 5.1C45.1 5.0 42.8 8.3 44.0 12.5z M68.0 12.0C69.2 7.8 66.9 4.5 62.8 4.6C61.3 8.4 63.7 11.7 68.0 12.0z"/>
+          <path class="f-forest" d="M32.0 13.0C27.7 13.3 25.3 16.6 26.8 20.4C30.9 20.5 33.2 17.2 32.0 13.0z M56.0 12.5C54.8 16.7 57.1 20.0 61.2 19.9C62.7 16.1 60.3 12.8 56.0 12.5z M80.0 12.5C75.7 12.8 73.3 16.1 74.8 19.9C78.9 20.0 81.2 16.7 80.0 12.5z"/>
+          <circle class="f-bloom" cx="90" cy="12.5" r="3.5"/>
+        </svg>
+      </div>
+
+      <button type="button" class="nav-tab" data-view="village" title="Project Village (1)">
+        <span class="rail-key" aria-hidden="true">1</span>
+        <span class="ub-icon" aria-hidden="true">
+          <svg class="ub-svg" viewBox="0 0 48 48">
+            <circle class="f-sand" cx="35" cy="13" r="5"/>
+            <path class="f-leaf" d="M4 39c6-7 13-9 20-6 7-5 14-4 20 2v7H4z"/>
+            <path class="f-paper" d="M12 24h18v15H12z"/>
+            <path class="f-wood" d="M8 25L21 13l13 12z"/>
+            <path class="f-wood" d="M18 39v-8h6v8"/>
+            <path class="f-forest" d="M4 43c8-5 17-6 25-2 5-2 10-2 15 0v3H4z"/>
+          </svg>
+        </span>
+        <span class="rail-label" data-i18n="navVillage">Village</span>
+        <span class="nav-project-tag" id="nav-project-tag" hidden></span>
+      </button>
+
+      <button type="button" class="nav-tab" data-view="world" title="World Map (2)">
+        <span class="rail-key" aria-hidden="true">2</span>
+        <span class="ub-icon" aria-hidden="true">
+          <svg class="ub-svg" viewBox="0 0 48 48">
+            <path class="f-card" d="M5 12l12-4 14 4 12-4v28l-12 4-14-4-12 4z"/>
+            <path class="d" d="M17 8v28M31 12v28"/>
+            <path class="d" d="M10 31c4-1 5-6 10-6s6 4 10 2" stroke-dasharray="2 3"/>
+            <path class="d-alert" d="M34 18l5 5M39 18l-5 5"/>
+          </svg>
+        </span>
+        <span class="rail-label" data-i18n="navWorld">World Map</span>
+      </button>
+
+      <span class="rail-divider" role="separator" aria-hidden="true"></span>
+
+      <button type="button" class="nav-tab" data-view="missions" title="Missions (3)">
+        <span class="rail-key" aria-hidden="true">3</span>
+        <span class="ub-icon" aria-hidden="true">
+          <svg class="ub-svg" viewBox="0 0 48 48">
+            <path class="f-sand" d="M24 4c4 7 12 11 12 21 0 7-5 12-12 12s-12-5-12-12c0-6 4-9 6-12 1 4 3 5 4 5 0-5 0-9 2-14z"/>
+            <path class="f-bloom" d="M24 18c2 4 6 6 6 11 0 3.5-2.7 6-6 6s-6-2.5-6-6c0-3 2-4.5 3-6 1 2 2 2 2 2 0-3 0-5 1-7z"/>
+            <path class="f-wood" d="M7 37.5 39 33l1.5 5.5L9 44z"/>
+            <path class="f-wood" d="M41 37.5 9 33l-1.5 5.5L39 44z"/>
+          </svg>
+        </span>
+        <span class="rail-label" data-i18n="navMissions">Missions</span>
+        <span class="count-badge" id="nav-missions-count" hidden>0</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-view="inbox" title="Inbox &amp; Decisions (4)">
+        <span class="rail-key" aria-hidden="true">4</span>
+        <span class="ub-icon" aria-hidden="true">
+          <svg class="ub-svg" viewBox="0 0 48 48">
+            <path class="f-paper" d="M12 10h24v28H12z"/>
+            <path class="d" d="M17 17h14M17 22h14M17 27h9"/>
+            <rect class="f-card" x="8" y="5" width="32" height="7" rx="3.5"/>
+            <rect class="f-card" x="8" y="36" width="32" height="7" rx="3.5"/>
+            <circle class="f-bloom" cx="31" cy="31" r="4.5"/>
+          </svg>
+        </span>
+        <span class="rail-label" data-i18n="navInbox">Inbox</span>
+        <span class="count-badge" id="nav-open-count">0</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-view="kanban" title="Quest Board (5)">
+        <span class="rail-key" aria-hidden="true">5</span>
+        <span class="ub-icon" aria-hidden="true">
+          <svg class="ub-svg" viewBox="0 0 48 48">
+            <path class="f-forest" d="M24 5 39 10v12c0 10-6 17-15 21C15 39 9 32 9 22V10z"/>
+            <path class="f-leaf ns" d="M24 5 39 10v12c0 10-6 17-15 21z"/>
+            <path class="d" d="M24 5v38"/>
+            <path d="M24 5 39 10v12c0 10-6 17-15 21C15 39 9 32 9 22V10z"/>
+            <circle class="f-sand" cx="24" cy="21" r="5"/>
+          </svg>
+        </span>
+        <span class="rail-label" data-i18n="navBoard">Board</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-view="orders" title="Orders &amp; Prompt Pipeline (6)">
+        <span class="rail-key" aria-hidden="true">6</span>
+        <span class="ub-icon" aria-hidden="true">
+          <svg class="ub-svg" viewBox="0 0 48 48">
+            <path class="f-paper" d="M9 8h22v32H9z"/>
+            <path class="d" d="M14 16h12M14 22h12M14 28h7"/>
+            <circle class="f-sand" cx="24" cy="33" r="4"/>
+            <path class="f-plum-light" d="M43 7c-10 1-17 8-19 19 0 1 1 2 2 2 11-2 18-9 17-21z"/>
+            <path class="d" d="M22 30 39 11"/>
+          </svg>
+        </span>
+        <span class="rail-label" data-i18n="navOrders">Orders</span>
+        <span class="count-badge" id="nav-orders-count" hidden>0</span>
+      </button>
+
+      <span class="rail-divider" role="separator" aria-hidden="true"></span>
+
+      <button type="button" class="nav-tab" data-view="scout" title="Scout Expeditions (7)">
+        <span class="rail-key" aria-hidden="true">7</span>
+        <span class="ub-icon" aria-hidden="true">
+          <svg class="ub-svg" viewBox="0 0 48 48">
+            <path class="d" d="M24 6v7"/>
+            <path class="f-bloom" d="M24 6l9 3.5L24 13z"/>
+            <path class="f-card" d="M24 13L7 40h34z"/>
+            <path class="f-paper" d="M24 13l-8 27h16z"/>
+            <path class="f-wood" d="M24 27l-5 13h10z"/>
+            <path class="d" d="M4 40h40"/>
+          </svg>
+        </span>
+        <span class="rail-label" data-i18n="navScout">Scout</span>
+        <span class="count-badge" id="nav-scout-count" hidden>0</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-view="knowledge" title="Knowledge Graph (8)">
+        <span class="rail-key" aria-hidden="true">8</span>
+        <span class="ub-icon" aria-hidden="true">
+          <svg class="ub-svg" viewBox="0 0 48 48">
+            <path class="d" d="M24 40V14M24 31c-4-2-8-6-10-11M24 27c4-2 8-6 10-11"/>
+            <circle class="f-leaf" cx="13" cy="18" r="4.5"/>
+            <circle class="f-leaf" cx="35" cy="14" r="4.5"/>
+            <circle class="f-bloom" cx="24" cy="10" r="5"/>
+            <path class="f-wood" d="M15 38h18l-3 6H18z"/>
+          </svg>
+        </span>
+        <span class="rail-label" data-i18n="navKnowledge">Knowledge</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-view="plans" title="Base Plans (9)">
+        <span class="rail-key" aria-hidden="true">9</span>
+        <span class="ub-icon" aria-hidden="true">
+          <svg class="ub-svg" viewBox="0 0 48 48">
+            <path class="f-forest" d="M3 12v29c8-1 15 0 21 4 6-4 13-5 21-4V12z"/>
+            <path class="f-paper" d="M24 13c-5-4-12-5-19-4v28c7-1 14 0 19 4z"/>
+            <path class="f-paper" d="M24 13c5-4 12-5 19-4v28c-7-1-14 0-19 4z"/>
+            <path class="d" d="M10 17c3 0 7 1 10 2M10 23c3 0 7 1 10 2M28 19c3-1 7-2 10-2M28 25c3-1 7-2 10-2"/>
+          </svg>
+        </span>
+        <span class="rail-label" data-i18n="navPlans">Plans</span>
+      </button>
+
+      <div class="rail-footer">
+        <button type="button" id="profile-btn" class="nav-tab rail-profile-btn" title="AgentInk Profile &amp; Estate Steward settings">
+          <span class="ub-icon" aria-hidden="true">
+            <svg class="ub-svg" viewBox="0 0 48 48">
+              <path class="f-card" d="M37.5 20.3 41.8 21.1 41.8 26.9 37.5 27.7 36.2 30.9 38.6 34.5 34.5 38.6 30.9 36.2 27.7 37.5 26.9 41.8 21.1 41.8 20.3 37.5 17.1 36.2 13.5 38.6 9.4 34.5 11.8 30.9 10.5 27.7 6.2 26.9 6.2 21.1 10.5 20.3 11.8 17.1 9.4 13.5 13.5 9.4 17.1 11.8 20.3 10.5 21.1 6.2 26.9 6.2 27.7 10.5 30.9 11.8 34.5 9.4 38.6 13.5 36.2 17.1z"/>
+              <circle class="f-leaf" cx="24" cy="24" r="6"/>
+            </svg>
+          </span>
+          <span class="rail-label" data-i18n="profile">Profile</span>
+        </button>
+      </div>
+    </nav>
+
+    <main class="shell" id="main-content">
     <div id="status-banner" class="banner" role="status" aria-live="polite" hidden></div>
 
     <!-- VIEW 1: WORLD MAP (1 Village = 1 Project) -->
     <section id="view-world" class="view-panel" aria-labelledby="world-heading" hidden>
-      <div class="world-header">
-        <div>
-          <h1 id="world-heading" class="view-title">World Map</h1>
-          <p class="view-subtitle">Each registered repository is a living forest village. Select a settlement to inspect its buildings and progress.</p>
+      <header class="page-header world-header">
+        <div class="page-title-row">
+          <div class="page-title-cluster">
+            <h1 id="world-heading" class="page-h1 view-title" data-i18n="hWorld">World Map</h1>
+            <button type="button" class="explain-btn" data-explain="exp-world" aria-expanded="false" aria-label="About World Map">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.1h.01" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+          <div class="page-actions world-header-right">
+            <div id="world-stats" class="world-stats" aria-label="Workspace summary"></div>
+            <button type="button" id="world-add-city-btn" class="btn btn-primary btn-sm" data-i18n="addCity">+ Add City</button>
+          </div>
         </div>
-        <div class="world-header-right">
-          <div id="world-stats" class="world-stats" aria-label="Workspace summary"></div>
-          <button type="button" id="world-add-city-btn" class="btn btn-primary">+ Add City</button>
-        </div>
-      </div>
+        <p id="exp-world" class="page-purpose" data-i18n="expWorld" hidden>Every registered repository appears as a living forest settlement on the map. Select a settlement to enter its village, buildings, and Garrison.</p>
+      </header>
 
       <div id="world-empty" class="empty-state world-empty" hidden>
         <p class="empty-title">No project villages registered yet.</p>
         <p class="mono-meta">Click <strong>+ Add City</strong> on the map to generate your <code class="md-code">ink project add</code> CLI command, then click Refresh.</p>
-        <button type="button" id="world-empty-add-city-btn" class="btn btn-primary">+ Add City</button>
+        <button type="button" id="world-empty-add-city-btn" class="btn btn-primary" data-i18n="addCity">+ Add City</button>
       </div>
+
+      <div id="world-chronicle" class="stronghold-chronicle" aria-label="Realm chronicle and status"></div>
 
       <div id="world-map-frame" class="world-map-frame">
         <div class="world-canvas">
@@ -96,7 +274,7 @@
 
       <section id="world-directory" class="world-directory" aria-labelledby="world-directory-heading" hidden>
         <div class="world-directory-head">
-          <h2 id="world-directory-heading" class="section-heading">All Settlements</h2>
+          <h2 id="world-directory-heading" class="section-heading" data-i18n="allSettlements">All Settlements</h2>
           <span id="world-directory-count" class="mono-meta"></span>
         </div>
         <div id="world-directory-list" class="world-directory-list"></div>
@@ -105,14 +283,15 @@
 
     <!-- VIEW 2: PROJECT VILLAGE (Settlers Pixel-Art Island + Build Mode + Garrison) -->
     <section id="view-village" class="view-panel" aria-labelledby="village-heading" hidden>
-      <div class="settlers-hud">
-        <div class="hud-left">
-          <button type="button" id="back-to-world-btn" class="btn btn-quiet">← World Map</button>
-          <div>
-            <div class="hud-title-row">
-              <h1 id="village-heading" class="hud-title">Project Village</h1>
-              <span id="hud-project-type" class="pill pill-agent" hidden></span>
-            </div>
+      <header class="page-header settlers-hud">
+        <div class="page-title-row">
+          <div class="page-title-cluster hud-left">
+            <button type="button" id="back-to-world-btn" class="btn btn-quiet btn-sm" data-i18n="backToWorld">← World Map</button>
+            <h1 id="village-heading" class="page-h1 hud-title" data-i18n="hVillage">Project Village</h1>
+            <button type="button" class="explain-btn" data-explain="exp-village" aria-expanded="false" aria-label="About Village">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.1h.01" stroke-linecap="round"/></svg>
+            </button>
+            <span id="hud-project-type" class="chip-outline" hidden></span>
             <div class="hud-progress-wrap">
               <div class="settlers-bar settlers-bar-lg" aria-hidden="true">
                 <div id="hud-progress-fill" class="settlers-bar-fill"></div>
@@ -120,71 +299,73 @@
               <span id="hud-progress-text" class="mono-meta">0/0 tasks done</span>
             </div>
           </div>
+          <div class="page-actions hud-right">
+            <button type="button" id="toggle-build-btn" class="btn btn-quiet btn-sm btn-with-icon" aria-pressed="false">
+              <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M.75 7.75 5 4l4.25 3.75"/>
+                <path d="M2.25 6.75v6.75h5.5V6.75M4.25 13.5v-2.5h1.5v2.5"/>
+                <rect x="9.75" y="2" width="5.5" height="2.75" rx="0.6" fill="currentColor" stroke="none"/>
+                <path d="M12.5 4.75v9.5" stroke-width="1.8"/>
+              </svg>
+              <span id="toggle-build-label" data-i18n="buildVillage">Build Village</span>
+            </button>
+            <button type="button" id="open-garrison-btn" class="btn btn-primary btn-sm btn-with-icon">
+              <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="1.25" y="2.25" width="2.75" height="11.5" rx="1.375"/>
+                <rect x="12" y="2.25" width="2.75" height="11.5" rx="1.375"/>
+                <path d="M4 3.75h8M4 12.25h8M6 6.25h4M6 8h4M6 9.75h2.5"/>
+              </svg>
+              <span data-i18n="dispatchMission">Dispatch Mission</span>
+            </button>
+          </div>
         </div>
-        <div class="hud-right">
-          <button type="button" id="open-garrison-btn" class="btn btn-primary btn-with-icon">
-            <svg class="ui-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="1.25" y="2.25" width="2.75" height="11.5" rx="1.375"/>
-              <rect x="12" y="2.25" width="2.75" height="11.5" rx="1.375"/>
-              <path d="M4 3.75h8M4 12.25h8M6 6.25h4M6 8h4M6 9.75h2.5"/>
-            </svg>
-            <span>Dispatch Mission</span>
-          </button>
-          <button type="button" id="toggle-build-btn" class="btn btn-quiet btn-with-icon" aria-pressed="false">
-            <svg class="ui-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M.75 7.75 5 4l4.25 3.75"/>
-              <path d="M2.25 6.75v6.75h5.5V6.75M4.25 13.5v-2.5h1.5v2.5"/>
-              <rect x="9.75" y="2" width="5.5" height="2.75" rx="0.6" fill="currentColor" stroke="none"/>
-              <path d="M12.5 4.75v9.5" stroke-width="1.8"/>
-            </svg>
-            <span id="toggle-build-label">Build Village</span>
-          </button>
-        </div>
-      </div>
+        <p id="exp-village" class="page-purpose" data-i18n="expVillage" hidden>Living project island: click any building to inspect status, specs, and active missions. Enable Build Village to place, move, paint roads, or bind workflow stages.</p>
+      </header>
 
       <div id="village-empty" class="empty-state" hidden>
         <p class="empty-title">No project village selected.</p>
         <p class="mono-meta">Register a repository with <code class="md-code">ink project add /path/to/repo</code> or return to the World Map.</p>
       </div>
 
-      <div id="build-palette-bar" class="build-palette-bar" hidden>
-        <div class="build-tools-row">
-          <div class="toolbar-left">
-            <span class="build-mode-badge">BUILD MODE</span>
+      <section id="build-palette-bar" class="build-palette-bar village-build-bar" aria-label="Build Mode" hidden>
+        <div class="build-tools-row village-build-top">
+          <div class="toolbar-left village-build-left">
+            <span class="build-mode-badge" data-i18n="buildModeBadge">BUILD MODE</span>
             <div class="segmented" role="group" aria-label="Village build tools">
-              <button type="button" class="seg-btn is-active" data-tool="place" aria-pressed="true">Place</button>
-              <button type="button" class="seg-btn" data-tool="move" aria-pressed="false">Move</button>
-              <button type="button" class="seg-btn" data-tool="road" aria-pressed="false">Paint Road</button>
-              <button type="button" class="seg-btn" data-tool="remove" aria-pressed="false">Demolish</button>
+              <button type="button" class="seg-btn is-active" data-tool="place" aria-pressed="true" data-i18n="buildToolPlace">Place</button>
+              <button type="button" class="seg-btn" data-tool="move" aria-pressed="false" data-i18n="buildToolMove">Move</button>
+              <button type="button" class="seg-btn" data-tool="road" aria-pressed="false" data-i18n="buildToolRoad">Paint Road</button>
+              <button type="button" class="seg-btn" data-tool="remove" aria-pressed="false" data-i18n="buildToolDemolish">Demolish</button>
             </div>
           </div>
-          <div class="build-gen-controls">
+          <div class="build-gen-controls village-build-right">
             <label class="sr-only" for="village-style-select">Village layout style</label>
             <select id="village-style-select" class="select-compact" aria-label="Village layout style">
-              <option value="auto">Style: Auto</option>
+              <option value="auto" data-i18n="buildStyleAuto">Style: Auto</option>
               <option value="crossroads">Crossroads Square</option>
               <option value="crescent">Harbor Crescent</option>
               <option value="citadel">Hilltop Citadel</option>
               <option value="clearing">Forest Clearing</option>
               <option value="twin-lanes">Twin Boulevards</option>
             </select>
-            <button type="button" id="shuffle-village-btn" class="btn btn-quiet btn-xs">Shuffle Layout</button>
-            <button type="button" id="sync-village-wf-btn" class="btn btn-quiet btn-xs">Sync with Workflow</button>
-            <button type="button" id="reset-layout-btn" class="btn btn-quiet btn-xs">Reset Layout</button>
+            <button type="button" id="shuffle-village-btn" class="btn btn-quiet btn-xs" data-i18n="buildShuffle">Shuffle Layout</button>
+            <button type="button" id="sync-village-wf-btn" class="btn btn-quiet btn-xs" data-i18n="buildSyncWorkflow">Sync with Workflow</button>
+            <button type="button" id="reset-layout-btn" class="btn btn-quiet btn-xs" data-i18n="buildResetLayout">Reset Layout</button>
           </div>
         </div>
-        <p id="build-instruction" class="mono-meta build-instruction"></p>
-        <div id="blueprint-strip" class="blueprint-strip" aria-label="Building blueprints"></div>
-      </div>
+        <p id="build-instruction" class="sr-only build-instruction" hidden></p>
+        <div id="blueprint-strip" class="blueprint-strip build-blueprint-grid" role="listbox" aria-label="Building blueprints"></div>
+      </section>
 
-      <div id="village-workspace" class="village-workspace">
+      <div id="village-workspace" class="village-workspace village-layout">
         <div class="village-stage-card">
           <div id="village-stage" class="village-stage"></div>
+          <div id="village-mobile-buildings" class="village-mobile-buildings" role="list" aria-label="Village buildings"></div>
           <div class="stage-legend" aria-label="Village status legend">
-            <span class="legend-item"><span class="legend-swatch sw-work" aria-hidden="true"></span>Active work</span>
-            <span class="legend-item"><span class="legend-swatch sw-block" aria-hidden="true"></span>Blocked / critical question</span>
-            <span class="legend-item"><span class="legend-swatch sw-todo" aria-hidden="true"></span>Queued backlog</span>
-            <span class="legend-item"><span class="legend-swatch sw-done" aria-hidden="true"></span>Archived / done</span>
+            <span class="legend-item"><span class="legend-swatch sw-work" aria-hidden="true"></span><span data-i18n="legendActive">Active work</span></span>
+            <span class="legend-item"><span class="legend-swatch sw-block" aria-hidden="true"></span><span data-i18n="legendBlocked">Blocked / critical question</span></span>
+            <span class="legend-item"><span class="legend-swatch sw-todo" aria-hidden="true"></span><span data-i18n="legendQueued">Queued backlog</span></span>
+            <span class="legend-item"><span class="legend-swatch sw-done" aria-hidden="true"></span><span data-i18n="legendDone">Archived / done</span></span>
           </div>
         </div>
         <aside id="building-inspector" class="building-inspector" aria-label="Building inspector"></aside>
@@ -193,37 +374,88 @@
 
     <!-- VIEW 3: WOOD & PARCHMENT QUEST BOARD (Workflow-agnostic Kanban) -->
     <section id="view-kanban" class="view-panel" aria-labelledby="kanban-heading" hidden>
+      <header class="page-header">
+        <div class="page-title-row">
+          <div class="page-title-cluster">
+            <h1 id="kanban-heading" class="page-h1 quest-display-title" data-i18n="hBoard">Quest Board</h1>
+            <button type="button" class="explain-btn" data-explain="exp-kanban" aria-expanded="false" aria-label="About Quest Board">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.1h.01" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+          <div class="page-actions quest-banner-controls">
+            <div class="segmented" role="group" aria-label="Board layout mode">
+              <button type="button" class="seg-btn is-active" data-kanban-layout="board" aria-pressed="true" title="Kanban columns (⌘B)" data-i18n="viewBoard">Board</button>
+              <button type="button" class="seg-btn" data-kanban-layout="list" aria-pressed="false" title="Compact list (⌘B)" data-i18n="viewList">List</button>
+            </div>
+            <details id="kanban-display-menu" class="options-menu">
+              <summary class="btn btn-quiet btn-xs" title="Display options (Shift+V)" data-i18n="display">Display ▾</summary>
+              <div class="options-pop kanban-display-pop">
+                <div class="options-section">
+                  <label for="kanban-group-by" class="field-label" data-i18n="kbColumnsLabel">Group by</label>
+                  <select id="kanban-group-by" class="select-compact">
+                    <option value="stage" data-i18n="kbGroupStage">Stage (Workflow)</option>
+                    <option value="plan" data-i18n="kbGroupPlan">Plan</option>
+                    <option value="area" data-i18n="kbGroupArea">Area</option>
+                  </select>
+                </div>
+                <div class="options-section">
+                  <label for="kanban-swimlane" class="field-label" data-i18n="kbSwimlaneLabel">Swimlanes</label>
+                  <select id="kanban-swimlane" class="select-compact">
+                    <option value="none" data-i18n="kbSwimNone">None</option>
+                    <option value="plan" data-i18n="kbGroupPlan">Plan</option>
+                    <option value="area" data-i18n="kbGroupArea">Area</option>
+                  </select>
+                </div>
+                <div class="options-section">
+                  <span class="field-label">Board options</span>
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="kanban-empty-cols-toggle">
+                    <span data-i18n="kbShowEmpty">Show empty columns</span>
+                  </label>
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="kanban-archived-toggle">
+                    <span data-i18n="kbShowArchived">Include archived</span>
+                  </label>
+                </div>
+                <div class="options-section">
+                  <span class="field-label" data-i18n="kbCardFields">Card fields</span>
+                  <div id="kanban-prop-toggles" class="prop-pills-row">
+                    <button type="button" class="prop-pill is-on" data-kb-prop="summary" aria-pressed="true" data-i18n="propSummary">Summary</button>
+                    <button type="button" class="prop-pill is-on" data-kb-prop="progress" aria-pressed="true" data-i18n="propProgress">Tasks</button>
+                    <button type="button" class="prop-pill is-on" data-kb-prop="questions" aria-pressed="true" data-i18n="propQuestions">Questions</button>
+                    <button type="button" class="prop-pill is-on" data-kb-prop="tags" aria-pressed="true" data-i18n="propTags">Tags</button>
+                    <button type="button" class="prop-pill is-on" data-kb-prop="area" aria-pressed="true" data-i18n="propArea">Area</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+            <button type="button" id="open-workflow-studio-btn" class="btn btn-quiet btn-xs" data-i18n="customizeWorkflow">Workflow</button>
+            <button type="button" id="kanban-new-spec-btn" class="btn btn-primary btn-sm" data-i18n="newSpec">+ New Spec Task</button>
+          </div>
+        </div>
+        <p id="exp-kanban" class="page-purpose" data-i18n="expKanban" hidden>Oak specification board: empty columns auto-collapse into the Collapsed dock with drag-and-drop support, and clicking any card opens the inline Peek drawer.</p>
+      </header>
+
       <div class="quest-board-planks">
         <div class="quest-parchment-sheet">
           <div class="quest-board-banner">
             <div class="quest-banner-left">
               <span class="compass-slot" aria-hidden="true">
-                <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+                <svg viewBox="0 0 36 36" width="30" height="30" aria-hidden="true">
                   <circle cx="18" cy="18" r="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 2"/>
                   <polygon points="18,4 21,15 32,18 21,21 18,32 15,21 4,18 15,15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
                   <circle cx="18" cy="18" r="2.5" fill="currentColor"/>
                 </svg>
               </span>
-              <div>
-                <h1 id="kanban-heading" class="quest-display-title">Quest Board</h1>
-                <p id="quest-workflow-sub" class="quest-banner-sub">Workflow stages · Drag cards between columns to advance work.</p>
-              </div>
-            </div>
-            <div class="quest-banner-controls">
               <label class="sr-only" for="kanban-plan-filter">Plan</label>
               <select id="kanban-plan-filter" class="select-compact" aria-label="Filter specs by plan">
-                <option value="">All plans</option>
+                <option value="" data-i18n="allPlans">All plans</option>
               </select>
               <label class="sr-only" for="kanban-area-filter">Area</label>
               <select id="kanban-area-filter" class="select-compact" aria-label="Filter specs by area">
-                <option value="">All areas</option>
+                <option value="" data-i18n="allAreas">All areas</option>
               </select>
-              <label class="checkbox-inline">
-                <input type="checkbox" id="kanban-archived-toggle">
-                <span>Include archived</span>
-              </label>
-              <button type="button" id="open-workflow-studio-btn" class="btn btn-quiet btn-xs">Customize Workflow</button>
-              <button type="button" id="kanban-new-spec-btn" class="btn btn-primary btn-xs">+ New Spec Task</button>
+              <p id="quest-workflow-sub" class="quest-banner-sub">Workflow stages · Drag cards between columns to advance work.</p>
             </div>
           </div>
 
@@ -232,16 +464,20 @@
               <strong>No spec tasks on this board yet.</strong>
               <span>Specs appear here when you launch a mission with a <strong>Spec Flow</strong> workflow (for open-ended research, use <strong>Scout</strong>; for quick one-off runs, use <strong>Missions</strong>).</span>
             </div>
-            <button type="button" id="kanban-empty-new-spec-btn" class="btn btn-primary btn-xs">+ New Spec Task</button>
+            <button type="button" id="kanban-empty-new-spec-btn" class="btn btn-primary btn-xs" data-i18n="newSpec">+ New Spec Task</button>
           </div>
 
-          <div class="quest-board-grid-wrap">
-            <div id="kanban-board" class="kanban-board" aria-label="Workflow quest board"></div>
+          <div class="quest-board-workspace">
+            <div class="quest-board-grid-wrap">
+              <div id="kanban-board" class="kanban-board" aria-label="Workflow quest board"></div>
+            </div>
+            <div id="kanban-collapsed-dock" class="kanban-collapsed-dock" aria-label="Collapsed columns" hidden></div>
+            <aside id="kanban-peek" class="kanban-peek" aria-label="Spec quick preview" hidden></aside>
           </div>
 
           <section id="side-quests-strip" class="side-quests-strip" aria-labelledby="side-quests-heading" hidden>
             <div class="side-quests-head">
-              <h2 id="side-quests-heading" class="side-quests-title">Side Quests — Waiting Owner Decisions</h2>
+              <h2 id="side-quests-heading" class="side-quests-title" data-i18n="sideQuestsTitle">Side Quests — Waiting Owner Decisions</h2>
               <span id="side-quests-count" class="mono-meta"></span>
             </div>
             <div id="side-quests-row" class="side-quests-row"></div>
@@ -252,51 +488,59 @@
 
     <!-- VIEW 4: MISSIONS (Live Agent Missions + Scout Runs Tracker) -->
     <section id="view-missions" class="view-panel" aria-labelledby="missions-heading" hidden>
-      <div class="missions-header">
-        <div>
-          <h1 id="missions-heading" class="view-title">Missions</h1>
-          <p class="view-subtitle">Standalone agents, project missions, and Scout expeditions in one live workspace — watch tool activity, focus or stop runs, and dispatch new agents.</p>
-        </div>
-        <div class="missions-header-right">
-          <div id="missions-header-stats" class="missions-header-stats" aria-label="Missions summary"></div>
-          <div class="missions-header-actions">
-            <button type="button" id="missions-new-scout-btn" class="btn btn-quiet">+ New Scout</button>
-            <button type="button" id="missions-new-btn" class="btn btn-primary">+ New Mission</button>
+      <header class="page-header">
+        <div class="page-title-row has-views">
+          <div class="page-title-cluster">
+            <h1 id="missions-heading" class="page-h1 view-title" data-i18n="hMissions">Missions</h1>
+            <button type="button" class="explain-btn" data-explain="exp-missions" aria-expanded="false" aria-label="About Missions">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.1h.01" stroke-linecap="round"/></svg>
+            </button>
+            <div id="missions-header-stats" class="missions-header-stats" aria-label="Missions summary"></div>
+          </div>
+          <nav class="area-views" id="missions-area-views" aria-label="Missions views">
+            <button type="button" class="area-view-tab is-active" data-m-status="active" data-missions-status="active" aria-pressed="true"><span data-i18n="tabMActive">Active</span> <span class="mono-meta area-tab-count" id="missions-cnt-active"></span></button>
+            <button type="button" class="area-view-tab" data-m-status="waiting" data-missions-status="waiting" aria-pressed="false"><span data-i18n="tabMWaiting">Needs Approval</span> <span class="mono-meta area-tab-count" id="missions-cnt-waiting"></span></button>
+            <button type="button" class="area-view-tab" data-m-status="all" data-missions-status="all" aria-pressed="false"><span data-i18n="tabMAll">All</span> <span class="mono-meta area-tab-count" id="missions-cnt-all"></span></button>
+            <button type="button" class="area-view-tab" data-m-status="ended" data-missions-status="ended" aria-pressed="false"><span data-i18n="tabMEnded">Ended</span> <span class="mono-meta area-tab-count" id="missions-cnt-ended"></span></button>
+          </nav>
+          <div class="page-actions missions-header-actions">
+            <button type="button" id="missions-new-scout-btn" class="btn btn-quiet btn-sm" data-i18n="newScout">+ New Scout</button>
+            <button type="button" id="missions-new-btn" class="btn btn-primary btn-sm" data-i18n="newMission">+ New Mission</button>
           </div>
         </div>
-      </div>
+        <p id="exp-missions" class="page-purpose" data-i18n="expMissions" hidden>Collapsible left mission catalog (defaults to Active) paired with a live work pane featuring activities, DSL search (type:decision), and folded decisions.</p>
+      </header>
 
-      <search class="missions-toolbar" aria-label="Filter missions">
-        <div class="toolbar-left">
-          <div class="segmented" role="group" aria-label="Filter by agent type">
-            <button type="button" class="seg-btn is-active" data-missions-kind="all" aria-pressed="true">All</button>
-            <button type="button" class="seg-btn" data-missions-kind="mission" aria-pressed="false">Missions</button>
-            <button type="button" class="seg-btn" data-missions-kind="scout" aria-pressed="false">Scout</button>
+      <div id="missions-workspace" class="missions-workspace">
+        <aside id="missions-list-col" class="missions-list-col" aria-label="Tracked runs">
+          <div class="runs-panel-head">
+            <span class="runs-panel-title" data-i18n="runs">Runs</span>
+            <span id="missions-list-meta" class="missions-list-meta mono-meta"></span>
+            <button type="button" id="missions-panel-toggle" class="btn btn-quiet btn-xs runs-collapse-btn" aria-expanded="true" title="Collapse Runs panel">‹</button>
           </div>
-          <div class="segmented" role="group" aria-label="Filter by mission status">
-            <button type="button" class="seg-btn is-active" data-missions-status="all" aria-pressed="true">All</button>
-            <button type="button" class="seg-btn" data-missions-status="active" aria-pressed="false">Active</button>
-            <button type="button" class="seg-btn" data-missions-status="waiting" aria-pressed="false">Waiting</button>
-            <button type="button" class="seg-btn" data-missions-status="ended" aria-pressed="false">Ended</button>
+          <div class="runs-panel-body">
+            <search class="missions-toolbar" aria-label="Filter missions">
+              <div class="missions-search-wrap">
+                <label for="missions-search" class="sr-only">Search missions</label>
+                <input type="search" id="missions-search" class="text-input missions-search-input" data-i18n-placeholder="filterRunsPlaceholder" placeholder="Filter runs (prompt, project, spec)…">
+              </div>
+              <div class="runs-filter-row">
+                <div class="segmented" role="group" aria-label="Filter by agent type">
+                  <button type="button" class="seg-btn is-active" data-missions-kind="all" aria-pressed="true" data-i18n="kindAll">All</button>
+                  <button type="button" class="seg-btn" data-missions-kind="mission" aria-pressed="false" data-i18n="kindMissions">Missions</button>
+                  <button type="button" class="seg-btn" data-missions-kind="scout" aria-pressed="false" data-i18n="kindScout">Scout</button>
+                </div>
+              </div>
+            </search>
+            <ul id="missions-feed" class="missions-feed" role="list"></ul>
           </div>
-        </div>
-        <div class="toolbar-right missions-search-wrap">
-          <label for="missions-search" class="sr-only">Search missions</label>
-          <input type="search" id="missions-search" class="text-input missions-search-input" placeholder="Search prompt, project, profile, spec...">
-        </div>
-      </search>
-
-      <div class="missions-workspace">
-        <aside class="missions-list-col" aria-label="Tracked runs">
-          <div id="missions-list-meta" class="missions-list-meta mono-meta"></div>
-          <ul id="missions-feed" class="missions-feed" role="list"></ul>
         </aside>
 
         <div id="missions-detail-col" class="missions-detail-col">
           <div id="missions-detail-empty" class="empty-state missions-detail-empty">
             <p class="empty-title">No agent missions yet.</p>
             <p class="mono-meta">Dispatch a standalone agent or a project mission to track its live activity here.</p>
-            <button type="button" id="missions-empty-new-btn" class="btn btn-primary">+ New Mission</button>
+            <button type="button" id="missions-empty-new-btn" class="btn btn-primary" data-i18n="newMission">+ New Mission</button>
           </div>
 
           <article id="missions-detail-card" class="missions-detail-card" hidden>
@@ -306,22 +550,32 @@
 
             <div class="missions-timeline-wrap">
               <div class="timeline-toolbar missions-timeline-toolbar">
-                <h2 class="section-heading">Live activity</h2>
+                <h2 class="section-heading" data-i18n="liveActivity">Live activity</h2>
                 <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
                 <span id="mtl-live" class="mono-meta"></span>
                 <span id="mtl-match-count" class="pill pill-muted" role="status" aria-live="polite" hidden></span>
-                <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs">Delete history</button>
+                <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs" data-i18n="deleteHistory">Delete history</button>
               </div>
               <search class="mtl-search-bar" aria-label="Search inside mission logs">
                 <label for="mtl-search" class="sr-only">Search mission activity logs</label>
-                <input type="search" id="mtl-search" class="text-input mtl-search-input" placeholder="Search mission logs (tools, replies, JSON, errors)…">
+                <input type="search" id="mtl-search" class="text-input mtl-search-input" data-i18n-placeholder="dslPlaceholder" placeholder="Search logs or DSL: type:decision status:open type:tool tool:Bash…">
                 <div class="segmented mtl-kind-segmented" role="group" aria-label="Filter mission log record types">
-                  <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true">All</button>
-                  <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false">Chat</button>
-                  <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false">Tools</button>
-                  <button type="button" class="seg-btn" data-mtl-kind="errors" aria-pressed="false">Errors</button>
+                  <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true" data-i18n="logAll">All</button>
+                  <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false" data-i18n="logChat">Chat</button>
+                  <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false" data-i18n="logTools">Tools</button>
+                  <button type="button" class="seg-btn" data-mtl-kind="errors" aria-pressed="false" data-i18n="logErrors">Errors</button>
                 </div>
               </search>
+              <div id="mtl-dsl-chips" class="dsl-chip-bar" role="group" aria-label="Quick Mission Search DSL tokens">
+                <button type="button" class="dsl-chip" data-dsl="type:decision">type:decision</button>
+                <button type="button" class="dsl-chip" data-dsl="status:open">status:open</button>
+                <button type="button" class="dsl-chip" data-dsl="status:answered">status:answered</button>
+                <button type="button" class="dsl-chip" data-dsl="type:tool">type:tool</button>
+                <button type="button" class="dsl-chip" data-dsl="type:chat">type:chat</button>
+                <button type="button" class="dsl-chip" data-dsl="type:error">type:error</button>
+                <button type="button" id="mtl-dsl-clear" class="btn btn-quiet btn-xs dsl-clear-btn" data-i18n="dslClear" data-i18n-title="dslClearTitle" title="Clear search &amp; DSL filters (Esc)" hidden>Clear</button>
+              </div>
+              <p id="mtl-dsl-hint" class="dsl-validation-hint" role="status" aria-live="polite" hidden></p>
               <ol id="mtl-list" class="timeline-list missions-timeline-list" role="list" aria-label="Live mission activity timeline"></ol>
             </div>
 
@@ -351,64 +605,97 @@
       </div>
     </section>
 
-    <!-- VIEW 5: INBOX (Sectioned Parchment Scroll) -->
+    <!-- VIEW 5: INBOX (Sectioned Parchment Scroll + Inline Split Answer Pane) -->
     <section id="view-inbox" class="view-panel" aria-labelledby="inbox-heading" hidden>
-      <div class="scroll-sheet">
-        <div class="view-toolbar">
-          <div class="toolbar-left">
-            <h1 id="inbox-heading" class="view-title">Inbox</h1>
-            <div class="segmented" role="group" aria-label="Inbox status">
-              <button type="button" class="seg-btn is-active" data-inbox-status="pending">Open</button>
-              <button type="button" class="seg-btn" data-inbox-status="answered">Answered</button>
-              <button type="button" class="seg-btn" data-inbox-status="all">All</button>
-            </div>
-          </div>
-
-          <div class="toolbar-right">
-            <span class="toolbar-label">Group:</span>
-            <div class="segmented" role="group" aria-label="Group inbox by">
-              <button type="button" class="seg-btn is-active" data-group-by="spec">Per Spec</button>
-              <button type="button" class="seg-btn" data-group-by="area">Per Area</button>
-              <button type="button" class="seg-btn" data-group-by="plan">Per Plan</button>
-              <button type="button" class="seg-btn" data-group-by="project">Per Project</button>
-              <button type="button" class="seg-btn" data-group-by="flat">Flat</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="inbox-sections" class="inbox-sections"></div>
-      </div>
-    </section>
-
-    <!-- VIEW 5: BASE PLANS (Expedition Maps) -->
-    <section id="view-plans" class="view-panel" aria-labelledby="plans-heading" hidden>
-      <div class="scroll-sheet">
-        <div class="view-toolbar">
-          <div class="toolbar-left">
-            <h1 id="plans-heading" class="view-title">Base Plans</h1>
-          </div>
-        </div>
-        <div id="plans-list" class="plans-list"></div>
-      </div>
-    </section>
-
-    <!-- VIEW 6: SCOUT EXPEDITION MAP (Long-running Research Agents + PixiJS) -->
-    <section id="view-scout" class="view-panel" aria-labelledby="scout-heading" hidden>
-      <div class="scout-header">
-        <div>
-          <h1 id="scout-heading" class="view-title">Scout Expedition Map</h1>
-          <p class="view-subtitle">Long-running research missions: the Scholar charts a multi-stage trail while the Scout investigates the terrain with equipped tools (agent-browser, search engines).</p>
-        </div>
-        <div class="scout-header-right">
-          <div id="scout-header-stats" class="scout-header-stats" aria-label="Expedition summary"></div>
-          <div class="scout-header-actions">
-            <button type="button" id="scout-equip-btn" class="btn btn-quiet">
-              <span id="scout-equip-btn-label">Equipment</span>
+      <header class="page-header">
+        <div class="page-title-row has-views">
+          <div class="page-title-cluster">
+            <h1 id="inbox-heading" class="page-h1 view-title" data-i18n="hInbox">Inbox</h1>
+            <button type="button" class="explain-btn" data-explain="exp-inbox" aria-expanded="false" aria-label="About Inbox">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.1h.01" stroke-linecap="round"/></svg>
             </button>
-            <button type="button" id="scout-new-btn" class="btn btn-primary">+ New Expedition</button>
+          </div>
+          <nav class="area-views" id="inbox-area-views" aria-label="Inbox views">
+            <button type="button" class="area-view-tab is-active" data-inbox-tab="open" data-inbox-status="pending" aria-pressed="true"><span data-i18n="tabIOpen">Open</span> <span class="mono-meta area-tab-count" id="inbox-cnt-open"></span></button>
+            <button type="button" class="area-view-tab" data-inbox-tab="answered" data-inbox-status="answered" aria-pressed="false"><span data-i18n="tabIAnswered">Answered</span> <span class="mono-meta area-tab-count" id="inbox-cnt-answered"></span></button>
+            <button type="button" class="area-view-tab" data-inbox-tab="all" data-inbox-status="all" aria-pressed="false" data-i18n="tabIAll">All</button>
+          </nav>
+          <div class="page-actions">
+            <label class="sr-only" for="inbox-group-select">Group inbox by</label>
+            <select id="inbox-group-select" class="select-compact" aria-label="Group inbox by">
+              <option value="spec" data-i18n="inboxGroupSpec">Group: Per Spec</option>
+              <option value="area" data-i18n="inboxGroupArea">Group: Per Area</option>
+              <option value="plan" data-i18n="inboxGroupPlan">Group: Per Plan</option>
+              <option value="project" data-i18n="inboxGroupProject">Group: Per Project</option>
+              <option value="flat" data-i18n="inboxGroupFlat">Flat List</option>
+            </select>
           </div>
         </div>
+        <p id="exp-inbox" class="page-purpose" data-i18n="expInbox" hidden>Decision questions sent by agents (ink ask) and agents currently waiting for your approval or reply.</p>
+      </header>
+
+      <div id="inbox-split" class="inbox-split">
+        <div id="inbox-list" class="inbox-list-pane">
+          <div id="inbox-sections" class="inbox-sections"></div>
+        </div>
+        <aside id="inbox-detail-pane" class="inbox-detail-pane" aria-label="Selected decision detail" hidden></aside>
       </div>
+    </section>
+
+    <!-- VIEW 6: BASE PLANS (4-tab Expedition Maps & Milestones) -->
+    <section id="view-plans" class="view-panel" aria-labelledby="plans-heading" hidden>
+      <header class="page-header">
+        <div class="page-title-row has-views">
+          <div class="page-title-cluster">
+            <h1 id="plans-heading" class="page-h1 view-title" data-i18n="hPlans">Base Plans</h1>
+            <button type="button" class="explain-btn" data-explain="exp-plans" aria-expanded="false" aria-label="About Base Plans">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.1h.01" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+          <nav class="area-views" id="plans-area-views" aria-label="Plan views">
+            <button type="button" class="area-view-tab is-active" data-plan-tab="overview" aria-pressed="true" data-i18n="tabPOverview">Overview</button>
+            <button type="button" class="area-view-tab" data-plan-tab="specs" aria-pressed="false" data-i18n="tabPSpecs">Specs</button>
+            <button type="button" class="area-view-tab" data-plan-tab="updates" aria-pressed="false" data-i18n="tabPUpdates">Updates</button>
+            <button type="button" class="area-view-tab" data-plan-tab="timeline" aria-pressed="false" data-i18n="tabPTimeline">Timeline</button>
+          </nav>
+          <div class="page-actions">
+            <button type="button" id="plans-new-btn" class="btn btn-primary btn-sm" data-i18n="newPlan">+ New Plan</button>
+          </div>
+        </div>
+        <p id="exp-plans" class="page-purpose" data-i18n="expPlans" hidden>Plan health, milestones, status chronicle updates, properties sidebar, and milestone timeline.</p>
+      </header>
+
+      <div id="plans-strip" class="plans-strip" aria-label="Base plans"></div>
+      <div id="plans-list" class="plans-list"></div>
+      <div id="plan-detail-root" class="plan-detail-root"></div>
+    </section>
+
+    <!-- VIEW 7: SCOUT EXPEDITION MAP (Long-running Research Agents + PixiJS) -->
+    <section id="view-scout" class="view-panel" aria-labelledby="scout-heading" hidden>
+      <header class="page-header">
+        <div class="page-title-row has-views">
+          <div class="page-title-cluster">
+            <h1 id="scout-heading" class="page-h1 view-title" data-i18n="hScout">Scout Expeditions</h1>
+            <button type="button" class="explain-btn" data-explain="exp-scout" aria-expanded="false" aria-label="About Scout">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.1h.01" stroke-linecap="round"/></svg>
+            </button>
+            <div id="scout-header-stats" class="scout-header-stats" aria-label="Expedition summary"></div>
+          </div>
+          <nav class="area-views" id="scout-area-views" aria-label="Scout views">
+            <button type="button" class="area-view-tab is-active" data-scout-tab="plan" aria-pressed="true" data-i18n="tabSPlan">Plan &amp; Stages</button>
+            <button type="button" class="area-view-tab" data-scout-tab="report" aria-pressed="false" data-i18n="tabSReport">Report</button>
+            <button type="button" class="area-view-tab" data-scout-tab="sandbox" aria-pressed="false" data-i18n="tabSSandbox">Sandbox (Marimo)</button>
+            <button type="button" class="area-view-tab" data-scout-tab="journal" aria-pressed="false" data-i18n="tabSJournal">Journal</button>
+          </nav>
+          <div class="page-actions scout-header-actions">
+            <button type="button" id="scout-equip-btn" class="btn btn-quiet btn-sm">
+              <span id="scout-equip-btn-label" data-i18n="scoutEquipment">Equipment</span>
+            </button>
+            <button type="button" id="scout-new-btn" class="btn btn-primary btn-sm" data-i18n="newExpedition">+ New Expedition</button>
+          </div>
+        </div>
+        <p id="exp-scout" class="page-purpose" data-i18n="expScout" hidden>Long-running research expeditions: Scholar plots terrain stages while Scout investigates sources with equipped tools and an optional Python 3.14 + Marimo sandbox.</p>
+      </header>
 
       <div class="scout-workspace">
         <div class="scout-main-col">
@@ -437,26 +724,31 @@
       </div>
     </section>
 
-    <!-- VIEW 7: KNOWLEDGE BASE (Decision Graph & Business Reports) -->
+    <!-- VIEW 8: KNOWLEDGE BASE (Decision Graph & Business Reports) -->
     <section id="view-knowledge" class="view-panel" aria-labelledby="kb-heading" hidden>
-      <div class="kb-header">
-        <div>
-          <h1 id="kb-heading" class="view-title">Knowledge</h1>
-          <p id="kb-mode-desc" class="view-subtitle">On-demand decision graph &amp; business reports built from your Inbox decisions, missions, and specs (uses cheapest model).</p>
+      <header class="page-header">
+        <div class="page-title-row has-views">
+          <div class="page-title-cluster">
+            <h1 id="kb-heading" class="page-h1 view-title" data-i18n="hKnowledge">Knowledge</h1>
+            <button type="button" class="explain-btn" data-explain="kb-mode-desc" aria-expanded="false" aria-label="About Knowledge">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.1h.01" stroke-linecap="round"/></svg>
+            </button>
+            <div id="kb-engine-badges" class="kb-engine-badges" aria-label="Knowledge graph summary"></div>
+          </div>
+          <div id="kb-tablist" class="kb-tablist area-views" role="tablist" aria-label="Knowledge Base sections">
+            <button type="button" id="kb-tab-graph" class="kb-tab area-view-tab is-selected is-active" role="tab" data-kb-tab="graph" aria-selected="true" tabindex="0" data-i18n="tabKGraph">Decision Graph</button>
+            <button type="button" id="kb-tab-report" class="kb-tab area-view-tab" role="tab" data-kb-tab="report" aria-selected="false" tabindex="-1" data-i18n="tabKReport">Business Report</button>
+          </div>
+          <div class="page-actions">
+            <label class="kb-auto-toggle btn btn-quiet btn-sm" for="kb-auto-enrich-toggle" title="When enabled, automatically updates the Decision Graph in the background after missions finish or specs reach Done.">
+              <input type="checkbox" id="kb-auto-enrich-toggle">
+              <span data-i18n="kbAutoUpdate">Auto-update</span>
+            </label>
+            <button type="button" id="kb-enrich-btn" class="btn btn-primary btn-sm" data-i18n="kbUpdateGraph">Update Graph</button>
+          </div>
         </div>
-        <div class="kb-header-right">
-          <label class="kb-auto-toggle" for="kb-auto-enrich-toggle" title="When enabled, automatically updates the Decision Graph in the background after missions finish or specs reach Done.">
-            <input type="checkbox" id="kb-auto-enrich-toggle">
-            <span>Auto-update on task done</span>
-          </label>
-          <div id="kb-engine-badges" class="kb-engine-badges" aria-label="Knowledge graph summary"></div>
-        </div>
-      </div>
-
-      <div id="kb-tablist" class="kb-tablist" role="tablist" aria-label="Knowledge Base sections">
-        <button type="button" id="kb-tab-graph" class="kb-tab is-selected" role="tab" data-kb-tab="graph" aria-selected="true" tabindex="0">Decision Graph</button>
-        <button type="button" id="kb-tab-report" class="kb-tab" role="tab" data-kb-tab="report" aria-selected="false" tabindex="-1">Business Report</button>
-      </div>
+        <p id="kb-mode-desc" class="page-purpose" data-i18n="expKnowledge" hidden>On-demand decision graph &amp; business reports built from your Inbox decisions, missions, and specs (uses cheapest model).</p>
+      </header>
 
       <div id="kb-panel-graph" role="tabpanel" data-kb-panel="graph" aria-labelledby="kb-tab-graph" tabindex="0">
         <div class="kb-panel-body">
@@ -481,9 +773,6 @@
                   <option value="spec_docs">Spec docs only</option>
                 </select>
               </span>
-            </div>
-            <div class="kb-toolbar-actions" role="group" aria-label="Graph actions">
-              <button type="button" id="kb-enrich-btn" class="btn btn-primary btn-xs">Update Graph</button>
             </div>
           </div>
 
@@ -600,7 +889,48 @@
         </div>
       </div>
     </section>
+    <!-- VIEW 9: ORDERS (Prompt Collection & Self-Improvement Pipeline) -->
+    <section id="view-orders" class="view-panel" aria-labelledby="orders-heading" hidden>
+      <header class="page-header">
+        <div class="page-title-row has-views">
+          <div class="page-title-cluster">
+            <h1 id="orders-heading" class="page-h1 view-title" data-i18n="hOrders">Orders</h1>
+            <button type="button" class="explain-btn" data-explain="exp-orders" aria-expanded="false" aria-label="About Orders">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.1h.01" stroke-linecap="round"/></svg>
+            </button>
+            <span id="orders-local-badge" class="chip-outline" data-i18n="localBadge" data-i18n-title="localBadgeTitle" title="Stored locally in browser localStorage">Local</span>
+          </div>
+          <nav class="area-views" id="orders-area-views" aria-label="Orders views">
+            <button type="button" class="area-view-tab is-active" data-orders-tab="library" aria-pressed="true"><span data-i18n="tabOLibrary">Library</span> <span class="mono-meta area-tab-count" id="orders-cnt-lib"></span></button>
+            <button type="button" class="area-view-tab" data-orders-tab="pipeline" aria-pressed="false"><span data-i18n="tabOPipeline">Improvement Pipeline</span> <span class="pill pill-attention area-tab-pill" id="orders-cnt-cand" hidden></span></button>
+            <button type="button" class="area-view-tab" data-orders-tab="golden" aria-pressed="false"><span data-i18n="tabOGolden">Golden Tests</span> <span class="mono-meta area-tab-count" id="orders-cnt-golden"></span></button>
+          </nav>
+          <div class="page-actions orders-header-actions">
+            <button type="button" id="orders-new-btn" class="btn btn-primary btn-sm" data-i18n="newOrder">+ New Order</button>
+          </div>
+        </div>
+        <p id="exp-orders" class="page-purpose" data-i18n="expOrders" hidden>Versioned prompt library for agents with a self-improvement loop: harvest mission failures, mutate candidates, evaluate with rubrics, and require explicit owner sign-off.</p>
+      </header>
+
+      <div id="orders-workspace" class="orders-workspace">
+        <aside id="orders-list-col" class="orders-list-col" aria-label="Prompt collection">
+          <div class="runs-panel-head">
+            <span class="runs-panel-title" data-i18n="ordersCollection">Collection</span>
+            <span id="orders-list-meta" class="mono-meta"></span>
+            <button type="button" id="orders-panel-toggle" class="btn btn-quiet btn-xs runs-collapse-btn" aria-expanded="true" title="Collapse Collection panel">‹</button>
+          </div>
+          <div class="runs-panel-body">
+            <label for="orders-search" class="sr-only">Search orders</label>
+            <input type="search" id="orders-search" class="text-input" data-i18n-placeholder="ordersSearchPh" placeholder="Search prompts, tags, roles…">
+            <div id="orders-list" class="orders-list" role="list"></div>
+          </div>
+        </aside>
+
+        <div id="orders-detail-col" class="orders-detail-col"></div>
+      </div>
+    </section>
   </main>
+  </div>
 
   <!-- QUESTION SCROLL DIALOG -->
   <dialog id="question-dialog" class="sheet-dialog sheet-question" closedby="any" aria-labelledby="q-dialog-title">
@@ -610,6 +940,7 @@
         <div class="meta-row" id="q-dialog-meta"></div>
       </div>
       <div class="sheet-header-actions">
+        <button type="button" id="q-ask-steward-btn" class="btn btn-agent btn-xs" title="Ask Estate Steward about this question and related past decisions">Ask Steward</button>
         <button type="button" id="q-expand-btn" class="btn btn-quiet btn-icon" aria-pressed="false" title="Przełącz pełny podgląd pytania">
           <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10"/>
@@ -649,7 +980,7 @@
       </div>
       <aside id="q-side-pane" class="question-side-pane" aria-label="Decyzja i notatki">
         <section id="q-round-summary" class="round-summary-panel" aria-label="Podsumowanie rundy" hidden></section>
-        <form id="q-answer-form" class="answer-form question-answer-form">
+        <form id="q-answer-form" class="answer-form question-answer-form" novalidate>
           <div class="pane-kicker">Twoja decyzja</div>
           <div id="q-form-controls" class="form-controls"></div>
           <div id="q-form-error" class="form-error" role="alert" hidden></div>
@@ -788,6 +1119,7 @@
           <label for="m-profile" class="field-label">Agent CLI</label>
           <select id="m-profile" class="select-compact">
             <option value="agy">Antigravity CLI (agy)</option>
+            <option value="pi">Pi Coding Agent (pi)</option>
             <option value="claude">Claude Code (claude)</option>
           </select>
         </div>
@@ -970,6 +1302,7 @@
           <label for="sc-profile" class="field-label">CLI Profile</label>
           <select id="sc-profile" name="profile" class="select-compact">
             <option value="agy">Antigravity CLI (agy)</option>
+            <option value="pi">Pi Coding Agent (pi)</option>
             <option value="claude">Claude Code (claude)</option>
           </select>
         </div>
@@ -1302,17 +1635,65 @@
   <dialog id="profile-dialog" class="sheet-dialog sheet-wide" closedby="any" aria-labelledby="profile-dialog-title">
     <div class="sheet-header">
       <div class="sheet-header-main">
-        <h1 id="profile-dialog-title" class="sheet-title">AgentInk Profile</h1>
+        <h1 id="profile-dialog-title" class="sheet-title" data-i18n="profileDialogTitle">AgentInk Profile</h1>
         <p id="profile-dialog-desc" class="mono-meta">Configure Estate Steward, language, agnostic AI providers (CLI &amp; HTTP API), and agent profiles.</p>
       </div>
-      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="profile-dialog" aria-label="Close">Close</button>
+      <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="profile-dialog" aria-label="Close" data-i18n="close">Close</button>
+    </div>
+    <div id="profile-lang-bar" class="profile-lang-bar">
+      <div class="profile-lang-meta">
+        <span class="field-label" data-i18n="interfaceLanguage">Interface Language</span>
+        <span id="prof-st-lang-hint" class="mono-meta" data-i18n="interfaceLanguageHint">Controls panel, Estate Steward, and Profile UI language.</span>
+      </div>
+      <div id="prof-st-lang" class="segmented profile-lang-segmented" role="group" aria-label="Interface language" aria-describedby="prof-st-lang-hint">
+        <button type="button" class="seg-btn is-active" data-panel-lang="en" aria-pressed="true">English (EN)</button>
+        <button type="button" class="seg-btn" data-panel-lang="pl" aria-pressed="false">Polski (PL)</button>
+      </div>
     </div>
     <div id="profile-tabs" class="profile-tabs-bar"></div>
     <div id="profile-dialog-body" class="sheet-body profile-dialog-body"></div>
   </dialog>
 
-  <!-- ESTATE STEWARD FLOATING TRIGGER + NON-MODAL SLIDE-OVER SHEET -->
-  <button type="button" id="steward-fab" class="steward-fab" aria-controls="steward-sheet" aria-expanded="false" title="Estate Steward (⌘. / Ctrl+.)">
+  <!-- COMMAND PALETTE (⌘K) -->
+  <dialog id="cmd-palette-dialog" class="sheet-dialog cmd-palette-dialog" closedby="any" aria-label="Command palette">
+    <div class="cmd-palette-head">
+      <label for="cmd-palette-input" class="sr-only">Jump to view, mission, spec, or action</label>
+      <input type="search" id="cmd-palette-input" class="cmd-palette-input" placeholder="Jump to view, project, mission, spec, or question…" autocomplete="off">
+      <kbd class="kbd">Esc</kbd>
+    </div>
+    <ul id="cmd-palette-list" class="cmd-palette-list" role="listbox" aria-label="Search results"></ul>
+  </dialog>
+
+  <!-- AI VISUALIZATION STUDIO MODAL (Large / Fullscreen Interactive Explorer) -->
+  <dialog id="steward-viz-dialog" class="sheet-dialog sheet-viz-studio" closedby="any" aria-labelledby="viz-dialog-title">
+    <div class="sheet-header viz-studio-header">
+      <div class="sheet-header-main">
+        <h1 id="viz-dialog-title" class="sheet-title">AI Visualization Studio</h1>
+        <div id="viz-dialog-meta" class="meta-row"></div>
+      </div>
+      <div class="sheet-header-actions">
+        <div class="segmented" role="tablist" aria-label="Visualization mode">
+          <button type="button" class="seg-btn is-active" data-viz-mode="graph" role="tab" aria-selected="true">Knowledge Graph</button>
+          <button type="button" class="seg-btn" data-viz-mode="precedents" role="tab" aria-selected="false">Precedents</button>
+          <button type="button" class="seg-btn" data-viz-mode="impact" role="tab" aria-selected="false">Impact Map</button>
+          <button type="button" class="seg-btn" data-viz-mode="canvas" role="tab" aria-selected="false">AI Canvas</button>
+        </div>
+        <button type="button" id="viz-fullscreen-btn" class="btn btn-quiet btn-xs" aria-pressed="false" title="Toggle fullscreen visualization">⤢ Fullscreen</button>
+        <button type="button" class="btn btn-quiet dialog-close" data-close-dialog="steward-viz-dialog" aria-label="Close">Close</button>
+      </div>
+    </div>
+    <div id="viz-studio-body" class="viz-studio-body"></div>
+    <form id="viz-refine-form" class="viz-studio-footer">
+      <label for="viz-refine-input" class="sr-only">Refine visualization with Estate Steward</label>
+      <input type="text" id="viz-refine-input" class="text-input viz-refine-input" placeholder="Refine visualization (e.g. 'focus on architecture decisions' or 'compare open blockers')…">
+      <button type="submit" class="btn btn-agent btn-xs">Refine with Steward</button>
+      <button type="button" id="viz-attach-chat-btn" class="btn btn-quiet btn-xs">Attach to Chat</button>
+      <button type="button" id="viz-spotlight-btn" class="btn btn-quiet btn-xs">Highlight in Panel</button>
+    </form>
+  </dialog>
+
+  <!-- ESTATE STEWARD FLOATING TRIGGER (hidden: single entry point lives in topbar #steward-topbar-btn) -->
+  <button type="button" id="steward-fab" class="steward-fab" aria-controls="steward-sheet" aria-expanded="false" title="Estate Steward (⌘. / Ctrl+.)" hidden>
     <svg class="ui-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M10 2.5 13.5 6l3.5-1.5-1 5.5H4L3 4.5 6.5 6 10 2.5Z"/>
       <path d="M4.5 10h11v4.25a2.25 2.25 0 0 1-2.25 2.25h-6.5a2.25 2.25 0 0 1-2.25-2.25V10Z"/>
@@ -1323,6 +1704,7 @@
   </button>
 
   <dialog id="steward-sheet" class="steward-sheet" popover="manual" aria-labelledby="steward-sheet-title">
+    <div id="steward-resize-handle" class="steward-resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize Estate Steward panel"></div>
     <header class="steward-sheet-header">
       <div class="steward-sheet-brand">
         <span class="steward-emblem" aria-hidden="true">
@@ -1334,6 +1716,8 @@
         <h2 id="steward-sheet-title" class="steward-sheet-title">Estate Steward</h2>
       </div>
       <div class="steward-header-actions">
+        <button type="button" id="steward-viz-open-btn" class="btn btn-quiet btn-xs" data-i18n="stewardVizStudio" title="Open AI Visualization Studio">Viz Studio</button>
+        <button type="button" id="steward-wide-btn" class="btn btn-quiet btn-xs" aria-pressed="false" data-i18n-title="stewardWideTitle" title="Toggle wide dock">⤢</button>
         <button type="button" id="steward-settings-btn" class="btn btn-quiet btn-xs" title="Estate Steward settings in AgentInk Profile">Profile</button>
         <button type="button" id="steward-clear-btn" class="btn btn-quiet btn-xs" title="Clear conversation">Clear</button>
         <button type="button" id="steward-close-btn" class="btn btn-quiet btn-xs" aria-label="Close Estate Steward">Close</button>
@@ -1345,8 +1729,19 @@
     <div id="steward-messages" class="steward-messages" role="log" aria-live="polite" aria-label="Estate Steward conversation"></div>
 
     <form id="steward-form" class="steward-composer">
+      <div id="steward-context-tray" class="steward-context-tray" aria-label="Attached context and files"></div>
+      <div id="steward-decision-prompts" class="steward-decision-prompts" hidden></div>
       <label id="steward-input-label" for="steward-input" class="sr-only">Ask Estate Steward</label>
       <div class="steward-composer-row">
+        <input type="file" id="steward-file-input" class="sr-only" multiple accept="image/*,.pdf,.txt,.md,.json,.csv,.go,.js,.ts,.py,.yaml,.yml,.html,.css,.sql">
+        <div class="steward-attach-wrap">
+          <button type="button" id="steward-add-context-btn" class="btn btn-quiet btn-xs steward-plus-btn" aria-haspopup="menu" aria-expanded="false" title="Attach files, images, PDFs, or active tab context">+</button>
+          <div id="steward-add-menu" class="steward-add-menu" role="menu" hidden>
+            <button type="button" class="steward-add-item" data-steward-add="file" role="menuitem" data-i18n="stewardAddFile">Attach file / image / PDF…</button>
+            <button type="button" class="steward-add-item" data-steward-add="tab" role="menuitem" data-i18n="stewardAddTab">Include active tab context</button>
+            <button type="button" class="steward-add-item" data-steward-add="viz" role="menuitem" data-i18n="stewardAddViz">Open Visualization Studio</button>
+          </div>
+        </div>
         <textarea id="steward-input" class="steward-input" rows="2" placeholder="Ask Estate Steward or issue a command…"></textarea>
         <button type="submit" id="steward-send-btn" class="btn btn-primary steward-send-btn">Send</button>
         <button type="button" id="steward-stop-btn" class="btn btn-quiet steward-stop-btn" hidden>Stop</button>

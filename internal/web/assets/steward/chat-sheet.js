@@ -30,6 +30,8 @@ export function createStewardChatSheet(ctx) {
     appendRenderedMarkdown,
     openProfileDialog,
     sendMessage,
+    openVizStudio,
+    renderContextTray,
   } = ctx;
 
   function renderSheetFooterHint() {
@@ -283,12 +285,27 @@ export function createStewardChatSheet(ctx) {
       } else if (item.kind === 'assistant') {
         const body = uiEl('div', { className: 'steward-msg-body md-prose' });
         appendRenderedMarkdown(body, host.renderMarkdown(item.text));
+        const hasRichVisual = /```mermaid|\|---|\bgraph\b|\bgraf\b|\bdecyzj|\bdecision/i.test(item.text);
+        const vizAction =
+          typeof openVizStudio === 'function' && (hasRichVisual || item.text.length > 260)
+            ? uiEl(
+                'div',
+                { className: 'steward-msg-actions' },
+                uiEl('button', {
+                  type: 'button',
+                  className: 'btn btn-quiet btn-xs',
+                  textContent: t.openVizBtn || '⤢ Open in Viz Studio',
+                  onClick: () => openVizStudio({ mode: hasRichVisual ? 'canvas' : 'graph', title: 'Steward Visual Analysis', markdown: item.text }),
+                }),
+              )
+            : null;
         nodes.push(
           uiEl(
             'div',
             { className: 'steward-msg steward-msg-assistant' },
             uiEl('div', { className: 'steward-msg-role', textContent: name }),
             body,
+            vizAction,
           ),
         );
       } else if (item.kind === 'tool') {
@@ -336,6 +353,7 @@ export function createStewardChatSheet(ctx) {
 
     list.replaceChildren(...nodes);
     list.scrollTop = list.scrollHeight;
+    if (typeof renderContextTray === 'function') renderContextTray();
   }
 
   function syncComposerBusyState() {

@@ -1,5 +1,7 @@
 /* World Map view & Add City CLI generator / native folder installer dialog. */
 
+import { panelText } from '/assets/steward/i18n.js';
+
 /* Q6: 6 non-overlapping clearings on /assets/img/world-map.jpg (4 primary + 2 open hillside slots). */
 export const WORLD_SLOTS = [
   { x: 50, y: 21, name: 'North Meadow' },
@@ -33,6 +35,8 @@ export function createWorldMapController(ctx) {
     enterProjectVillage,
     updateMissionPreview,
     refreshAll,
+    switchView,
+    isActiveMission,
   } = ctx;
 
   function cliToken(value) {
@@ -83,7 +87,24 @@ export function createWorldMapController(ctx) {
     if (browseBtn) browseBtn.focus();
   }
 
+  function isPolish() {
+    return document.documentElement.lang === 'pl';
+  }
+
+  function formatTaskMeta(t) {
+    if (isPolish()) {
+      if (t.total > 0 && t.remaining === 0) return `✓ ${t.done}/${t.total} gotowe`;
+      if (t.total > 0) return `${t.done}/${t.total} · ${t.remaining} pozostało`;
+      return '0/0 · Brak zadań';
+    }
+    if (t.total > 0 && t.remaining === 0) return `✓ ${t.done}/${t.total} done`;
+    if (t.total > 0) return `${t.done}/${t.total} · ${t.remaining} left`;
+    return '0/0 · No tasks yet';
+  }
+
   function renderWorldMap() {
+    const tr = panelText(document.documentElement.lang);
+    const pl = isPolish();
     const emptyBox = document.getElementById('world-empty');
     const mapFrame = document.getElementById('world-map-frame');
     const directorySec = document.getElementById('world-directory');
@@ -92,76 +113,194 @@ export function createWorldMapController(ctx) {
     const dirList = document.getElementById('world-directory-list');
     const dirCount = document.getElementById('world-directory-count');
 
+    const missionIsActive = (m) =>
+      typeof isActiveMission === 'function' ? isActiveMission(m) : m.status === 'running' || m.status === 'queued';
+
+    let totalDone = 0;
+    let totalTasks = 0;
     let totalRemaining = 0;
     let totalOpenQ = 0;
     let totalCrit = 0;
     const projectSummaries = state.projects.map((p) => {
       const totals = projectTaskTotals(p.slug);
+      const activeMissions = (state.missions ?? []).filter((m) => m.project === p.slug && missionIsActive(m)).length;
+      totalDone += totals.done;
+      totalTasks += totals.total;
       totalRemaining += totals.remaining;
       totalOpenQ += totals.openQCount;
       totalCrit += totals.critical;
-      return { project: p, totals };
+      return { project: p, totals, activeMissions };
     });
 
-    statsRoot.replaceChildren(
-      el('div', { class: 'stat-badge' }, el('strong', {}, String(state.projects.length)), el('span', {}, 'project villages')),
-      el('div', { class: 'stat-badge' }, el('strong', {}, String(totalRemaining)), el('span', {}, 'tasks remaining')),
-      el(
-        'div',
-        { class: `stat-badge${totalCrit > 0 ? ' is-alert' : ''}` },
-        el('strong', {}, String(totalOpenQ)),
-        el('span', {}, totalCrit > 0 ? `waiting (${totalCrit} critical)` : 'waiting questions'),
-      ),
-    );
+    const activeMissionsCount = (state.missions ?? []).filter(missionIsActive).length;
+    const openSpecsCount = (state.worldSpecs ?? []).filter((s) => !s.archived && s.status !== 'done').length;
+    const estatePct = totalTasks > 0 ? Math.min(100, Math.round((totalDone / totalTasks) * 100)) : 0;
+    const scoutBadgeEl = document.getElementById('nav-scout-count');
+    const scoutActiveCount =
+      scoutBadgeEl && !scoutBadgeEl.hidden ? Number.parseInt(scoutBadgeEl.textContent || '0', 10) || 0 : 0;
 
-    if (state.projects.length === 0) {
-      emptyBox.hidden = false;
-      mapFrame.hidden = false;
-      directorySec.hidden = true;
-      const firstSlot = WORLD_SLOTS[0];
-      nodesRoot.replaceChildren(
+    const chronicleRoot = document.getElementById('world-chronicle');
+    if (chronicleRoot) {
+      let headline;
+      if (pl) {
+        headline =
+          totalCrit > 0
+            ? `${totalCrit} krytycznych decyzji czeka na Twój podpis w Inboxie.`
+            : totalOpenQ > 0
+              ? `${totalOpenQ} otwartych pytań czeka w osadach.`
+              : activeMissionsCount > 0
+                ? `${activeMissionsCount} aktywnych misji agentów pracuje we włościach.`
+                : 'Spokój na leśnych polanach — gotowość do kolejnych wypraw.';
+      } else {
+        headline =
+          totalCrit > 0
+            ? `${totalCrit} critical decision${totalCrit === 1 ? '' : 's'} await your seal in Inbox.`
+            : totalOpenQ > 0
+              ? `${totalOpenQ} open question${totalOpenQ === 1 ? '' : 's'} waiting across your settlements.`
+              : activeMissionsCount > 0
+                ? `${activeMissionsCount} agent mission${activeMissionsCount === 1 ? '' : 's'} actively marching across the realm.`
+                : 'All quiet across the forest clearings — ready for new expeditions.';
+      }
+
+      const counterBtn = (val, label, targetView, tone = '') =>
         el(
           'button',
           {
             type: 'button',
-            class: 'world-add-pin',
-            id: 'world-map-add-city-pin',
-            style: { left: `${firstSlot.x}%`, top: `${firstSlot.y}%` },
-            'aria-label': `Add a new city at ${firstSlot.name}`,
-            onClick: () => openAddCityDialog(),
+            class: `chronicle-counter${tone ? ` is-${tone}` : ''}`,
+            onClick: () => {
+              if (typeof switchView === 'function') switchView(targetView);
+            },
           },
-          el('span', { class: 'world-add-plus', 'aria-hidden': 'true' }, '+'),
-          el(
-            'span',
-            { class: 'world-add-label' },
-            el('span', { class: 'world-add-title' }, 'Add City'),
-            el('span', { class: 'world-add-sub' }, firstSlot.name),
+          el('strong', { class: 'chronicle-val' }, String(val)),
+          el('span', { class: 'chronicle-lbl' }, label),
+        );
+
+      const inboxLabel =
+        totalCrit > 0
+          ? `${tr.statInbox || 'Posthouse (Inbox)'} (${totalCrit} ${pl ? 'kryt.' : 'crit'})`
+          : tr.statInbox || 'Posthouse (Inbox)';
+      const progressVal = totalTasks > 0 ? `${totalDone}/${totalTasks} (${estatePct}%)` : String(openSpecsCount);
+      const progressLabel = totalTasks > 0 ? tr.statProgress || 'Estate Progress' : pl ? 'Otwarte spece' : 'Open specs';
+
+      chronicleRoot.replaceChildren(
+        el(
+          'div',
+          { class: 'chronicle-scribe' },
+          el('span', { class: 'pill pill-agent' }, tr.chronicleKicker || 'Estate Chronicle · Now'),
+          el('span', { class: 'chronicle-text' }, headline),
+        ),
+        el(
+          'div',
+          { class: 'chronicle-counters' },
+          counterBtn(
+            activeMissionsCount,
+            tr.statGarrison || 'Garrison (Missions)',
+            'missions',
+            activeMissionsCount > 0 ? 'sage' : '',
           ),
+          counterBtn(totalOpenQ, inboxLabel, 'inbox', totalOpenQ > 0 ? 'alert' : ''),
+          counterBtn(progressVal, progressLabel, 'kanban'),
+          counterBtn(scoutActiveCount, tr.statScout || 'Scout', 'scout', scoutActiveCount > 0 ? 'sage' : ''),
         ),
       );
-      dirList.replaceChildren();
+    }
+
+    if (statsRoot) {
+      const settlementWord = pl
+        ? state.projects.length === 1
+          ? 'osada'
+          : state.projects.length >= 2 && state.projects.length <= 4
+            ? 'osady'
+            : 'osad'
+        : state.projects.length === 1
+          ? 'settlement'
+          : 'settlements';
+      const remainingWord = pl ? 'zadań pozostało' : 'tasks remaining';
+      const waitingWord =
+        totalCrit > 0
+          ? pl
+            ? `czeka (${totalCrit} kryt.)`
+            : `waiting (${totalCrit} critical)`
+          : pl
+            ? 'czeka w Inbox'
+            : 'waiting questions';
+
+      statsRoot.replaceChildren(
+        el('div', { class: 'stat-badge' }, el('strong', {}, String(state.projects.length)), el('span', {}, settlementWord)),
+        el('div', { class: 'stat-badge' }, el('strong', {}, String(totalRemaining)), el('span', {}, remainingWord)),
+        el(
+          'div',
+          { class: `stat-badge${totalCrit > 0 || totalOpenQ > 0 ? ' is-alert' : ''}` },
+          el('strong', {}, String(totalOpenQ)),
+          el('span', {}, waitingWord),
+        ),
+      );
+    }
+
+    const addCityTitle = String(tr.addCity || '+ Add City').replace(/^\+\s*/, '');
+
+    if (state.projects.length === 0) {
+      if (emptyBox) emptyBox.hidden = false;
+      if (mapFrame) mapFrame.hidden = false;
+      if (directorySec) directorySec.hidden = true;
+      const firstSlot = WORLD_SLOTS[0];
+      if (nodesRoot) {
+        nodesRoot.replaceChildren(
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'world-add-pin',
+              id: 'world-map-add-city-pin',
+              style: { left: `${firstSlot.x}%`, top: `${firstSlot.y}%` },
+              'aria-label': `${addCityTitle} at ${firstSlot.name}`,
+              onClick: () => openAddCityDialog(),
+            },
+            el('span', { class: 'world-add-plus', 'aria-hidden': 'true' }, '+'),
+            el(
+              'span',
+              { class: 'world-add-label' },
+              el('span', { class: 'world-add-title' }, addCityTitle),
+              el('span', { class: 'world-add-sub' }, firstSlot.name),
+            ),
+          ),
+        );
+      }
+      if (dirList) dirList.replaceChildren();
       return;
     }
 
-    emptyBox.hidden = true;
-    mapFrame.hidden = false;
-    directorySec.hidden = false;
+    if (emptyBox) emptyBox.hidden = true;
+    if (mapFrame) mapFrame.hidden = false;
+    if (directorySec) directorySec.hidden = false;
 
     const pinned = projectSummaries.slice(0, WORLD_SLOTS.length);
-    const pins = pinned.map(({ project: p, totals: t }, idx) => {
+    const pins = pinned.map(({ project: p, totals: t, activeMissions }, idx) => {
       const slot = WORLD_SLOTS[idx];
       const layout = getVillageLayout(p.slug);
       const isAlert = t.critical > 0 || t.blocked > 0;
       const fillClass = isAlert ? 'settlers-bar-fill is-blocked' : 'settlers-bar-fill';
       const leadType = layout.buildings.find((b) => b.type === 'forge')?.type || layout.buildings[0]?.type || 'posthouse';
       const leadSprite = getBlueprint(leadType).sprite;
-      const taskMeta = t.total > 0 ? `${t.done}/${t.total} · ${t.remaining} left` : '0/0 · No tasks yet';
+      const taskMeta = formatTaskMeta(t);
+      const allDone = t.total > 0 && t.remaining === 0;
+
+      const statusPill =
+        t.openQCount > 0
+          ? el('span', { class: `pill${t.critical > 0 ? ' pill-critical' : ' pill-blocked'}` }, `${t.openQCount} Q`)
+          : activeMissions > 0
+            ? el('span', { class: 'pill pill-rec' }, pl ? `● ${activeMissions} akt.` : `● ${activeMissions} live`)
+            : allDone
+              ? el('span', { class: 'pill pill-rec' }, pl ? '✓ gotowe' : '✓ done')
+              : el('span', { class: 'pill pill-rec' }, pl ? `${t.activeCount} akt.` : `${t.activeCount} active`);
 
       return el(
         'button',
         {
           type: 'button',
           class: `world-settlement${isAlert ? ' is-alert' : ''}`,
+          dataset: { settlement: p.slug },
           style: { left: `${slot.x}%`, top: `${slot.y}%` },
           'aria-label': `Enter ${p.name} Village (${taskMeta})`,
           onClick: () => enterProjectVillage(p.slug),
@@ -173,14 +312,7 @@ export function createWorldMapController(ctx) {
           el('div', {}, el('div', { class: 'world-settlement-name' }, p.name), el('div', { class: 'world-settlement-sub' }, p.type || p.slug)),
         ),
         el('div', { class: 'settlers-bar', 'aria-hidden': 'true' }, el('div', { class: fillClass, style: { width: `${t.pct}%` } })),
-        el(
-          'div',
-          { class: 'world-settlement-meta' },
-          el('span', { class: 'mono-meta' }, taskMeta),
-          t.openQCount > 0
-            ? el('span', { class: `pill${t.critical > 0 ? ' pill-critical' : ''}` }, `${t.openQCount} Q`)
-            : el('span', { class: 'pill pill-rec' }, `${t.activeCount} active`),
-        ),
+        el('div', { class: 'world-settlement-meta' }, el('span', { class: 'mono-meta' }, taskMeta), statusPill),
         isAlert ? el('span', { class: 'beacon-pip', 'aria-hidden': 'true' }) : null,
       );
     });
@@ -193,53 +325,65 @@ export function createWorldMapController(ctx) {
         class: nextSlot ? 'world-add-pin' : 'world-add-pin is-corner',
         id: 'world-map-add-city-pin',
         style: nextSlot ? { left: `${nextSlot.x}%`, top: `${nextSlot.y}%` } : {},
-        'aria-label': nextSlot ? `Add a new city at ${nextSlot.name}` : 'Add a new city',
+        'aria-label': nextSlot ? `${addCityTitle} at ${nextSlot.name}` : addCityTitle,
         onClick: () => openAddCityDialog(),
       },
       el('span', { class: 'world-add-plus', 'aria-hidden': 'true' }, '+'),
       el(
         'span',
         { class: 'world-add-label' },
-        el('span', { class: 'world-add-title' }, 'Add City'),
+        el('span', { class: 'world-add-title' }, addCityTitle),
         el('span', { class: 'world-add-sub' }, nextSlot ? nextSlot.name : 'Generate ink CLI'),
       ),
     );
-    nodesRoot.replaceChildren(...pins, addPin);
+    if (nodesRoot) nodesRoot.replaceChildren(...pins, addPin);
 
-    dirCount.textContent =
-      state.projects.length > WORLD_SLOTS.length
-        ? `${WORLD_SLOTS.length} pinned on map · all ${state.projects.length} listed below`
-        : `${state.projects.length} settlement${state.projects.length === 1 ? '' : 's'}`;
+    if (dirCount) {
+      dirCount.textContent =
+        state.projects.length > WORLD_SLOTS.length
+          ? pl
+            ? `${WORLD_SLOTS.length} / ${state.projects.length} na mapie · wszystkie poniżej`
+            : `${WORLD_SLOTS.length} / ${state.projects.length} pinned on map · all listed below`
+          : `${pinned.length} / ${state.projects.length}`;
+    }
 
-    const dirCards = projectSummaries.map(({ project: p, totals: t }) => {
+    const dirCards = projectSummaries.map(({ project: p, totals: t, activeMissions }) => {
       const isAlert = t.critical > 0 || t.blocked > 0;
       const fillClass = isAlert ? 'settlers-bar-fill is-blocked' : 'settlers-bar-fill';
-      const taskMeta = t.total > 0 ? `${t.done}/${t.total} · ${t.remaining} left` : '0/0 · No tasks yet';
+      const taskMeta = formatTaskMeta(t);
+      const allDone = t.total > 0 && t.remaining === 0;
+
+      const topBadge =
+        t.openQCount > 0
+          ? el('span', { class: `pill${t.critical > 0 ? ' pill-critical' : ' pill-blocked'}` }, `${t.openQCount} Q`)
+          : allDone
+            ? el('span', { class: 'pill pill-rec' }, pl ? '✓ gotowe' : '✓ done')
+            : el('span', { class: 'pill' }, p.slug);
 
       return el(
         'button',
         {
           type: 'button',
           class: `world-dir-card${isAlert ? ' is-alert' : ''}`,
+          dataset: { openSettlement: p.slug },
           onClick: () => enterProjectVillage(p.slug),
         },
-        el(
-          'div',
-          { class: 'world-dir-top' },
-          el('span', { class: 'world-dir-name' }, p.name),
-          t.openQCount > 0 ? el('span', { class: `pill${t.critical > 0 ? ' pill-critical' : ''}` }, `${t.openQCount} Q`) : el('span', { class: 'pill' }, p.slug),
-        ),
+        el('div', { class: 'world-dir-top' }, el('span', { class: 'world-dir-name' }, p.name), topBadge),
         el('div', { class: 'settlers-bar', 'aria-hidden': 'true' }, el('div', { class: fillClass, style: { width: `${t.pct}%` } })),
         el(
           'div',
           { class: 'world-settlement-meta' },
           el('span', { class: 'mono-meta' }, taskMeta),
-          t.blocked > 0 ? el('span', { class: 'pill pill-blocked' }, `${t.blocked} blocked`) : null,
+          t.blocked > 0
+            ? el('span', { class: 'pill pill-blocked' }, `${t.blocked} ${pl ? 'zabl.' : 'blocked'}`)
+            : activeMissions > 0
+              ? el('span', { class: 'pill pill-rec' }, pl ? `● ${activeMissions} akt.` : `● ${activeMissions} live`)
+              : null,
         ),
         isAlert ? el('span', { class: 'beacon-pip', 'aria-hidden': 'true' }) : null,
       );
     });
-    dirList.replaceChildren(...dirCards);
+    if (dirList) dirList.replaceChildren(...dirCards);
   }
 
   async function pickFolderIntoAddCity() {

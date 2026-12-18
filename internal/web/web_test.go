@@ -6,6 +6,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	"image/png"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -445,6 +446,7 @@ func appModules() []string {
 		"/assets/app/kanban-plans.js",
 		"/assets/app/question-dialog.js",
 		"/assets/app/spec-dialog.js",
+		"/assets/app/orders.js",
 	}
 }
 
@@ -1255,6 +1257,7 @@ func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
 		"/assets/steward/i18n.js",
 		"/assets/steward/chat-sheet.js",
 		"/assets/steward/profile-dialog.js",
+		"/assets/steward/viz-modal.js",
 	}
 
 	setAttrStyleRE := regexp.MustCompile(`setAttribute\(\s*['"]style['"]`)
@@ -1555,4 +1558,330 @@ func TestWebHandler_UXSimplificationQuickGuideAndStewardEffortInvariants(t *test
 		".guide-grid",
 		"::details-content",
 	})
+}
+
+func TestWebHandler_PanelRedesignClarifyModeAndLiveResumeInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+	get := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := get("/")
+	assertContainsEvery(t, "index.html", html, []string{
+		`class="main-nav rpg-rail"`,
+		`id="cmd-palette-dialog"`,
+		`id="world-chronicle"`,
+		`id="kanban-display-menu"`,
+		`id="kanban-collapsed-dock"`,
+		`id="kanban-peek"`,
+		`id="missions-panel-toggle"`,
+		`id="mtl-dsl-chips"`,
+		`data-view="orders"`,
+		`id="view-orders"`,
+		`id="q-ask-steward-btn"`,
+		`id="steward-context-tray"`,
+		`id="steward-viz-dialog"`,
+		`id="steward-resize-handle"`,
+	})
+
+	// Bug Fix #1: answered/withdrawn questions invalidate Session Resume live without manual refresh.
+	appJS := get("/assets/app.js")
+	if fn := jsFunc(t, appJS, "refreshInbox"); !strings.Contains(fn, "invalidateResume") {
+		t.Errorf("refreshInbox must invalidate Missions Session Resume so answered questions update live")
+	}
+
+	if fn := jsFunc(t, appJS, "refreshMissions"); !strings.Contains(fn, "invalidateResume") {
+		t.Errorf("refreshMissions must invalidate Missions Session Resume on mission state updates")
+	}
+
+	missionsJS := get("/assets/missions.js")
+	assertContainsEvery(t, "missions.js", missionsJS, []string{
+		"statusFilter: 'active'",
+		"parseMissionSearchDSL",
+		"optimisticMarkAnswered",
+		"optimisticWithdraw",
+	})
+
+	// Bug Fix #2: options are never silently pre-checked; explicit clarification mode never sends fields.choice.
+	qJS := get("/assets/app/question-dialog.js")
+	if strings.Contains(qJS, "Boolean(opt.recommended)") {
+		t.Errorf("question-dialog.js must not auto-check recommended radio option by default")
+	}
+
+	assertContainsEvery(t, "question-dialog.js", qJS, []string{
+		"CLARIFY_CHOICE_VALUE",
+		"q-clear-choice-btn",
+		"q-clarify-hint",
+		"[CLARIFICATION NEEDED",
+		"onQuestionsAnswered",
+	})
+
+	// New modules are served cleanly with strict CSP and zero forbidden sinks.
+	for _, mod := range []string{"/assets/app/orders.js", "/assets/steward/viz-modal.js"} {
+		body := get(mod)
+		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s contains forbidden DOM/CSP sink %q", mod, bad)
+			}
+		}
+	}
+
+	// Regression checks for Reviewer/QA findings: CSS specificity, nowrap rail, docked sheet, focus-visible.
+	css := get("/assets/styles.css")
+	assertContainsEvery(t, "styles.css", css, []string{
+		"dialog.sheet-dialog.sheet-viz-studio",
+		"dialog.sheet-dialog.cmd-palette-dialog",
+		"flex-wrap: nowrap;",
+		"inset-inline-end: 0;",
+		".iso-building.is-selected:not(:focus-visible)",
+		".missions-workspace.is-runs-collapsed,",
+	})
+}
+
+func isAllowedNonCDNURL(relPath, rawURL string) bool {
+	u := strings.ToLower(strings.TrimRight(rawURL, ".,;:)"))
+	if u == "http://www.w3.org/2000/svg" {
+		return true
+	}
+
+	for _, prefix := range []string{"http://127.0.0.1", "http://localhost", "https://agentink.local"} {
+		if strings.HasPrefix(u, prefix) {
+			return true
+		}
+	}
+
+	// BYOK HTTP API provider placeholder example in Profile dialog input.
+	return relPath == "steward/profile-dialog.js" && u == "https://openrouter.ai/api/v1"
+}
+
+func assertAssetFileStrictCSP(t *testing.T, relPath, body string) {
+	t.Helper()
+
+	for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+		if strings.Contains(body, bad) {
+			t.Errorf("assets/%s contains forbidden DOM/CSP sink %q", relPath, bad)
+		}
+	}
+
+	setAttrStyleRE := regexp.MustCompile(`setAttribute\(\s*['"]style['"]`)
+	if setAttrStyleRE.MatchString(body) {
+		t.Errorf("assets/%s must not call setAttribute('style', ...) under strict CSP", relPath)
+	}
+
+	if strings.HasSuffix(relPath, ".js") {
+		stringStylePropRE := regexp.MustCompile(`\bstyle\s*:\s*['"` + "`" + `]`)
+		if stringStylePropRE.MatchString(body) {
+			t.Errorf("assets/%s must not pass string style attributes; use CSSOM style objects only", relPath)
+		}
+	}
+
+	if relPath == "index.html" {
+		inlineStyleRE := regexp.MustCompile(`(?i)\sstyle\s*=`)
+		if inlineStyleRE.MatchString(body) {
+			t.Errorf("assets/index.html contains forbidden inline style= attribute")
+		}
+
+		inlineEventRE := regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
+		if inlineEventRE.MatchString(body) {
+			t.Errorf("assets/index.html contains forbidden inline on*= event handler")
+		}
+	}
+
+	urlRE := regexp.MustCompile(`(?i)https?://[^\s'"<>` + "`" + `)\]}]+`)
+	for _, rawURL := range urlRE.FindAllString(body, -1) {
+		if !isAllowedNonCDNURL(relPath, rawURL) {
+			t.Errorf("assets/%s contains forbidden external URL %q", relPath, rawURL)
+		}
+	}
+}
+
+func extractHTMLBlock(t *testing.T, html, openNeedle, closeTag string) string {
+	t.Helper()
+
+	start := strings.Index(html, openNeedle)
+	if start < 0 {
+		t.Fatalf("index.html missing block starting with %q", openNeedle)
+	}
+
+	rest := html[start:]
+
+	end := strings.Index(rest, closeTag)
+	if end < 0 {
+		t.Fatalf("index.html missing closing tag %q after %q", closeTag, openNeedle)
+	}
+
+	return rest[:end+len(closeTag)]
+}
+
+func assertINK11ShellAndAreaViews(t *testing.T, html, css, appJS string) {
+	t.Helper()
+
+	// All 6 .area-views subview bars and all 9 .explain-btn toggles exist in index.html.
+	assertContainsEvery(t, "index.html", html, []string{
+		`class="area-views" id="missions-area-views"`,
+		`data-m-status="active"`,
+		`data-m-status="waiting"`,
+		`data-m-status="all"`,
+		`data-m-status="ended"`,
+		`class="area-views" id="inbox-area-views"`,
+		`data-inbox-tab="open"`,
+		`data-inbox-tab="answered"`,
+		`data-inbox-tab="all"`,
+		`class="area-views" id="orders-area-views"`,
+		`data-orders-tab="library"`,
+		`data-orders-tab="pipeline"`,
+		`data-orders-tab="golden"`,
+		`class="area-views" id="scout-area-views"`,
+		`data-scout-tab="plan"`,
+		`data-scout-tab="report"`,
+		`data-scout-tab="sandbox"`,
+		`data-scout-tab="journal"`,
+		`id="kb-tablist" class="kb-tablist area-views"`,
+		`data-kb-tab="graph"`,
+		`data-kb-tab="report"`,
+		`class="area-views" id="plans-area-views"`,
+		`data-plan-tab="overview"`,
+		`data-plan-tab="specs"`,
+		`data-plan-tab="updates"`,
+		`data-plan-tab="timeline"`,
+		`data-explain="exp-world"`,
+		`data-explain="exp-village"`,
+		`data-explain="exp-kanban"`,
+		`data-explain="exp-missions"`,
+		`data-explain="exp-inbox"`,
+		`data-explain="exp-plans"`,
+		`data-explain="exp-scout"`,
+		`data-explain="kb-mode-desc"`,
+		`data-explain="exp-orders"`,
+	})
+
+	// #profile-lang-bar lives exclusively inside #profile-dialog (never in .top-bar or #page-options-menu).
+	topBarHTML := extractHTMLBlock(t, html, `<header class="top-bar">`, `</header>`)
+	optionsMenuHTML := extractHTMLBlock(t, html, `<details id="page-options-menu"`, `</details>`)
+	profileDialogHTML := extractHTMLBlock(t, html, `<dialog id="profile-dialog"`, `</dialog>`)
+
+	assertContainsEvery(t, "#profile-dialog", profileDialogHTML, []string{
+		`id="profile-lang-bar"`,
+		`data-panel-lang="en"`,
+		`data-panel-lang="pl"`,
+	})
+
+	for _, forbidden := range []string{"profile-lang-bar", "data-panel-lang"} {
+		if strings.Contains(topBarHTML, forbidden) {
+			t.Errorf(".top-bar must not contain %q (language switcher belongs only in #profile-dialog)", forbidden)
+		}
+
+		if strings.Contains(optionsMenuHTML, forbidden) {
+			t.Errorf("#page-options-menu must not contain %q (language switcher belongs only in #profile-dialog)", forbidden)
+		}
+	}
+
+	// .village-workspace stacks below the map when Estate Steward is open (.is-steward-open).
+	stewardVillageRuleRE := regexp.MustCompile(`(?s)\.app-workspace\.is-steward-open\s+\.village-workspace[^{]*body\.is-steward-open\s+\.village-workspace[^{]*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)`)
+	if !stewardVillageRuleRE.MatchString(css) {
+		t.Errorf("styles.css must stack .village-workspace to 1 column (minmax(0, 1fr)) when .is-steward-open is active")
+	}
+
+	// Routing, .explain-btn toggles, guarded 1-9 shortcuts, and Esc priority in app.js.
+	assertContainsEvery(t, "app.js", appJS, []string{
+		".explain-btn[data-explain]",
+		"[contenteditable], .cm-editor",
+		"dialog[open]",
+		"stewardController?.isOpen?.()",
+		"stewardController.closeSheet()",
+		"addEventListener('hashchange'",
+	})
+}
+
+type walkedAssets struct {
+	checkedJS   int
+	checkedHTML int
+	indexHTML   string
+	stylesCSS   string
+	appJS       string
+}
+
+func inspectWalkedAsset(t *testing.T, assetsFS fs.FS, rel string, out *walkedAssets) error {
+	t.Helper()
+
+	isJS := strings.HasSuffix(rel, ".js")
+	isIndex := rel == "index.html"
+	isStyles := rel == "styles.css"
+
+	if !isJS && !isIndex && !isStyles {
+		return nil
+	}
+
+	raw, err := fs.ReadFile(assetsFS, rel)
+	if err != nil {
+		return err
+	}
+
+	body := string(raw)
+
+	switch {
+	case isIndex:
+		out.checkedHTML++
+		out.indexHTML = body
+		assertAssetFileStrictCSP(t, rel, body)
+	case isStyles:
+		out.stylesCSS = body
+	case isJS:
+		out.checkedJS++
+		if rel == "app.js" {
+			out.appJS = body
+		}
+
+		assertAssetFileStrictCSP(t, rel, body)
+	}
+
+	return nil
+}
+
+func TestWebHandler_INK11StrictCSPWalkAndAreaViewsInvariants(t *testing.T) {
+	t.Parallel()
+
+	assetsFS := os.DirFS("assets")
+
+	var out walkedAssets
+
+	walkErr := fs.WalkDir(assetsFS, ".", func(rel string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() {
+			if d.Name() == "vendor" {
+				return fs.SkipDir
+			}
+
+			return nil
+		}
+
+		return inspectWalkedAsset(t, assetsFS, rel, &out)
+	})
+	if walkErr != nil {
+		t.Fatalf("walk internal/web/assets: %v", walkErr)
+	}
+
+	if out.checkedHTML != 1 {
+		t.Fatalf("checkedHTML = %d, want 1", out.checkedHTML)
+	}
+
+	if out.checkedJS < 20 {
+		t.Fatalf("checkedJS = %d, want >= 20 non-vendor JS files walked", out.checkedJS)
+	}
+
+	assertINK11ShellAndAreaViews(t, out.indexHTML, out.stylesCSS, out.appJS)
 }

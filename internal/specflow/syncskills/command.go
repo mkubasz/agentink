@@ -18,6 +18,7 @@ const (
 	AgentAgents = "agents"
 	AgentClaude = "claude"
 	AgentAgy    = "agy"
+	AgentPi     = "pi"
 	AgentCodex  = "codex"
 )
 
@@ -55,7 +56,7 @@ var ErrInvalidSource = errors.New("syncskills: invalid skill source")
 
 // canonicalOrder puts agents before claude so intra-repo symlinks from
 // .claude to .agents observe updated files first.
-var canonicalOrder = []string{AgentAgents, AgentClaude, AgentAgy, AgentCodex}
+var canonicalOrder = []string{AgentAgents, AgentClaude, AgentAgy, AgentPi, AgentCodex}
 
 // Request describes a single skills synchronization run.
 type Request struct {
@@ -105,7 +106,7 @@ type Result struct {
 
 // ValidAgents returns all supported agent names in display order.
 func ValidAgents() []string {
-	return []string{AgentClaude, AgentAgents, AgentAgy, AgentCodex}
+	return []string{AgentClaude, AgentAgents, AgentAgy, AgentPi, AgentCodex}
 }
 
 // IsManagedSkill reports whether name is one of the skills managed by AgentInk.

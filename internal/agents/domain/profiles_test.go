@@ -141,3 +141,37 @@ func TestProfiles_SkipPermissionsOptIn(t *testing.T) {
 		t.Fatalf("claude argv = %v, want %v", claudeArgv, wantClaude)
 	}
 }
+
+func TestProfiles_DefaultPi(t *testing.T) {
+	t.Parallel()
+
+	cat := domain.DefaultProfilesCatalog()
+
+	_, argv, _, err := cat.BuildCommand("pi", "", "", "-review this")
+	if err != nil {
+		t.Fatalf("BuildCommand pi: %v", err)
+	}
+
+	want := []string{"pi", "--model", "gemini-4-neon", "--thinking", "high", "--", "-review this"}
+	if !slices.Equal(argv, want) {
+		t.Fatalf("pi argv = %v, want %v", argv, want)
+	}
+
+	// Pi uses --session for resume and ignores SkipPermissions (no --dangerously-skip-permissions).
+	_, resumeArgv, _, err := cat.BuildCommandWithOptions("pi", "google-ai-ultra/gemini-4-carbon", "low", "continue", domain.CommandOptions{
+		SkipPermissions: true,
+		ResumeSessionID: "sess-123",
+	})
+	if err != nil {
+		t.Fatalf("BuildCommandWithOptions pi: %v", err)
+	}
+
+	wantResume := []string{"pi", "--model", "google-ai-ultra/gemini-4-carbon", "--thinking", "low", "--session", "sess-123", "--", "continue"}
+	if !slices.Equal(resumeArgv, wantResume) {
+		t.Fatalf("pi resume argv = %v, want %v", resumeArgv, wantResume)
+	}
+
+	if _, _, _, err := cat.BuildCommand("pi", "gemini-4-neon", "none", "hi"); !errors.Is(err, domain.ErrForbiddenFlag) {
+		t.Fatalf("effort none on pi err = %v, want ErrForbiddenFlag", err)
+	}
+}

@@ -55,6 +55,8 @@ const (
 	DialectClaude = "claude"
 	// DialectAgy targets Antigravity CLI.
 	DialectAgy = "agy"
+	// DialectPi targets Pi Coding Agent CLI.
+	DialectPi = "pi"
 	// DialectCodex targets OpenAI Codex CLI.
 	DialectCodex = "codex"
 	// DialectGemini targets Google Gemini CLI.

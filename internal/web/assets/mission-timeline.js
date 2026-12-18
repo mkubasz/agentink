@@ -510,6 +510,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
     project: '',
     cwd: '',
     activityTool: '',
+    activityDetail: '',
     canSend: false,
     sending: false,
     awaitingPermission: false,
@@ -539,25 +540,35 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
     chatSend.disabled = modalState.sending;
     chatSend.textContent = modalState.sending ? 'Sending…' : 'Send';
     const permSpec = modalState.awaitingPermission
-      ? permissionQuickActions(modalState.profile, modalState.activityTool)
+      ? permissionQuickActions(modalState.profile, modalState.activityTool, modalState.activityDetail)
       : null;
     if (chatQuick) {
       chatQuick.hidden = !permSpec || modalState.sending;
       if (permSpec) {
-        chatQuick.replaceChildren(
-          ...permSpec.buttons.map((b) =>
+        const permBtnClass = (tone) => {
+          if (tone === 'primary') return 'btn btn-primary btn-xs';
+          if (tone === 'danger') return 'btn btn-danger btn-xs';
+          return 'btn btn-quiet btn-xs';
+        };
+        const nodes = [];
+        if (permSpec.detail) {
+          nodes.push(el('code', { class: 'mission-perm-inline-cmd' }, permSpec.detail));
+        }
+        for (const b of permSpec.buttons) {
+          nodes.push(
             el(
               'button',
               {
                 type: 'button',
-                class: 'btn btn-quiet btn-xs',
+                class: permBtnClass(b.tone),
                 disabled: modalState.sending,
                 onClick: () => void submitPayload(b.payload),
               },
               b.label,
             ),
-          ),
-        );
+          );
+        }
+        chatQuick.replaceChildren(...nodes);
       }
     }
     chatInput.placeholder = permSpec
@@ -629,6 +640,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
     modalState.project = '';
     modalState.cwd = '';
     modalState.activityTool = '';
+    modalState.activityDetail = '';
     modalState.canSend = false;
     attachments.closePicker();
     view.detach();
@@ -644,6 +656,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
       modalState.project = opts.project || '';
       modalState.cwd = opts.cwd || '';
       modalState.activityTool = opts.activityTool || '';
+      modalState.activityDetail = opts.activityDetail || '';
       modalState.canSend = Boolean(opts.canSend);
       modalState.awaitingPermission = Boolean(opts.awaitingPermission);
       modalState.sending = false;
