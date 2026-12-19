@@ -52,9 +52,9 @@ func (r *reconnectRuntime) Launch(_ context.Context, req domain.LaunchRequest) (
 	return domain.LaunchHandle{
 		RuntimeKind: domain.RuntimeKindRex,
 		Data: map[string]string{
-			"rex_session": "session:reopened",
-			"rex_window":  "window:reopened",
-			"rex_block":   "block:reopened",
+			testKeyRexSession: "session:reopened",
+			"rex_window":      "window:reopened",
+			testKeyRexBlock:   "block:reopened",
 		},
 	}, nil
 }
@@ -68,7 +68,8 @@ func (*reconnectRuntime) Focus(context.Context, domain.LaunchHandle) (domain.Foc
 }
 
 func (*reconnectRuntime) SendInput(context.Context, domain.LaunchHandle, string) error { return nil }
-func (*reconnectRuntime) Stop(context.Context, domain.LaunchHandle) error              { return nil }
+
+func (*reconnectRuntime) Stop(context.Context, domain.LaunchHandle) error { return nil }
 
 func (r *reconnectRuntime) ResolveBlock(_ context.Context, _, _, blockID string) (domain.LaunchHandle, error) {
 	if h, ok := r.resolved[blockID]; ok {
@@ -78,11 +79,23 @@ func (r *reconnectRuntime) ResolveBlock(_ context.Context, _, _, blockID string)
 	return domain.LaunchHandle{}, domain.ErrNoTarget
 }
 
-func TestDispatchMission_RegisterAdoptReattachAndReopen(t *testing.T) {
-	t.Parallel()
+// reconnectFixture wires a dispatch handler and an activity recorder over one
+// bus, mission projection and Rex-like runtime.
+type reconnectFixture struct {
+	h        *dispatchmission.Handler
+	act      *recordactivity.Handler
+	missions *domain.Missions
+	rt       *reconnectRuntime
+	projDir  string
+	now      time.Time
+}
+
+func newReconnectFixture(t *testing.T) *reconnectFixture {
+	t.Helper()
 
 	dataDir := t.TempDir()
-	projDir := filepath.Join(t.TempDir(), "agentink")
+
+	projDir := filepath.Join(t.TempDir(), testProjectAgentInk)
 	if err := os.MkdirAll(projDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -91,21 +104,23 @@ func TestDispatchMission_RegisterAdoptReattachAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	t.Cleanup(func() { _ = store.Close() })
 
 	b := bus.New(store, slog.New(slog.DiscardHandler))
 	missions := domain.NewMissions()
+
 	b.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return missions.Apply(e) })
 
 	rt := &reconnectRuntime{
 		resolved: map[string]domain.LaunchHandle{
 			"block:ext-1": {
 				RuntimeKind: domain.RuntimeKindRex,
-				Data:        map[string]string{"rex_session": "session:ext-1", "rex_block": "block:ext-1"},
+				Data:        map[string]string{testKeyRexSession: "session:ext-1", testKeyRexBlock: "block:ext-1"},
 			},
-			"block:ext-2": {
+			testBlockExt2: {
 				RuntimeKind: domain.RuntimeKindRex,
-				Data:        map[string]string{"rex_session": "session:ext-2", "rex_block": "block:ext-2"},
+				Data:        map[string]string{testKeyRexSession: "session:ext-2", testKeyRexBlock: testBlockExt2},
 			},
 		},
 	}
@@ -113,7 +128,7 @@ func TestDispatchMission_RegisterAdoptReattachAndReopen(t *testing.T) {
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 	h := dispatchmission.New(dispatchmission.Options{
 		Bus:          b,
-		Projects:     stubProjects{items: []api.Project{{Slug: "agentink", Path: projDir}}},
+		Projects:     stubProjects{items: []api.Project{{Slug: testProjectAgentInk, Path: projDir}}},
 		Missions:     missions,
 		Runtime:      rt,
 		EnableLaunch: true,
@@ -127,11 +142,18 @@ func TestDispatchMission_RegisterAdoptReattachAndReopen(t *testing.T) {
 		Now:      func() time.Time { return now },
 	})
 
-	// 1. Manually opened claude in Rex registers automatically with matched project and resolved Rex handle.
-	reg, err := h.Register(t.Context(), api.RegisterMissionRequest{
-		Agent:          "claude",
-		AgentSessionID: "claude-uuid-1",
-		Cwd:            projDir,
+	return &reconnectFixture{h: h, act: act, missions: missions, rt: rt, projDir: projDir, now: now}
+}
+
+// registerExternal covers step 1: a manually opened claude in Rex registers
+// automatically with the matched project and the resolved Rex handle.
+func (f *reconnectFixture) registerExternal(t *testing.T) api.RegisterMissionResponse {
+	t.Helper()
+
+	reg, err := f.h.Register(t.Context(), api.RegisterMissionRequest{
+		Agent:          testProfileClaude,
+		AgentSessionID: testClaudeSessionID,
+		Cwd:            f.projDir,
 		Model:          "opus",
 		Event:          api.ActivitySessionStart,
 		RexBlock:       "block:ext-1",
@@ -140,81 +162,100 @@ func TestDispatchMission_RegisterAdoptReattachAndReopen(t *testing.T) {
 		t.Fatalf("Register new external session: %v", err)
 	}
 
-	if !reg.Created || reg.Project != "agentink" || reg.Mission.Status != domain.MissionStatusRunning || reg.Mission.Handle["rex_session"] != "session:ext-1" {
+	if !reg.Created || reg.Project != testProjectAgentInk || reg.Mission.Status != domain.MissionStatusRunning || reg.Mission.Handle[testKeyRexSession] != "session:ext-1" {
 		t.Fatalf("unexpected register response: %+v", reg)
 	}
 
-	// 2. `/clear` SessionEnd does NOT finish the external mission.
-	if _, err := act.Handle(t.Context(), recordactivity.Record{
+	return reg
+}
+
+// endSession records a SessionEnd with text and checks the mission's status
+// afterwards; kind names the kind of end in the failure messages.
+func (f *reconnectFixture) endSession(t *testing.T, reg api.RegisterMissionResponse, kind string, after time.Duration, text, afterLabel, wantStatus string) {
+	t.Helper()
+
+	if _, err := f.act.Handle(t.Context(), recordactivity.Record{
 		ID: reg.MissionID,
 		Activity: api.MissionActivity{
-			At: now.Add(time.Second), MissionID: reg.MissionID, Project: reg.Project,
-			Agent: "claude", AgentSessionID: "claude-uuid-1", Kind: api.ActivitySessionEnd, Text: &api.ClippedText{Text: "clear"},
+			At: f.now.Add(after), MissionID: reg.MissionID, Project: reg.Project,
+			Agent: testProfileClaude, AgentSessionID: testClaudeSessionID, Kind: api.ActivitySessionEnd, Text: &api.ClippedText{Text: text},
 		},
 	}); err != nil {
-		t.Fatalf("Handle clear session_end: %v", err)
+		t.Fatalf("Handle %s session_end: %v", kind, err)
 	}
 
-	if cur, _ := missions.Get(reg.MissionID); cur.Status != domain.MissionStatusRunning {
-		t.Fatalf("status after /clear = %q, want running", cur.Status)
+	if cur, _ := f.missions.Get(reg.MissionID); cur.Status != wantStatus {
+		t.Fatalf("status after %s = %q, want %s", afterLabel, cur.Status, wantStatus)
 	}
+}
+
+// reattach covers step 5: reopening claude with the same session id on
+// SessionStart reattaches the same mission with its new Rex block.
+func (f *reconnectFixture) reattach(t *testing.T, reg api.RegisterMissionResponse) {
+	t.Helper()
+
+	reattached, err := f.h.Register(t.Context(), api.RegisterMissionRequest{
+		Agent:          testProfileClaude,
+		AgentSessionID: testClaudeSessionID,
+		Cwd:            f.projDir,
+		Event:          api.ActivitySessionStart,
+		RexBlock:       testBlockExt2,
+	})
+	if err != nil {
+		t.Fatalf("Register reattach: %v", err)
+	}
+
+	if !reattached.Reopened || reattached.MissionID != reg.MissionID || reattached.Mission.Status != domain.MissionStatusRunning || reattached.Mission.Handle[testKeyRexBlock] != testBlockExt2 {
+		t.Fatalf("unexpected reattach response: %+v", reattached)
+	}
+}
+
+// stopAndReopen covers step 6: after Stop, Reopen launches with
+// --resume <agent_session_id> and returns the mission to running.
+func (f *reconnectFixture) stopAndReopen(t *testing.T, reg api.RegisterMissionResponse) {
+	t.Helper()
+
+	if _, err := f.h.Stop(t.Context(), reg.MissionID); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	reopened, err := f.h.Reopen(t.Context(), reg.MissionID, api.ReopenMissionRequest{})
+	if err != nil {
+		t.Fatalf("Reopen: %v", err)
+	}
+
+	if reopened.Status != domain.MissionStatusRunning || reopened.Handle[testKeyRexBlock] != "block:reopened" {
+		t.Fatalf("reopened view = %+v", reopened)
+	}
+
+	if len(f.rt.launches) != 1 || !slices.Contains(f.rt.launches[0].Command, "--resume") || !slices.Contains(f.rt.launches[0].Command, testClaudeSessionID) {
+		t.Fatalf("reopen argv = %+v, want --resume claude-uuid-1", f.rt.launches)
+	}
+}
+
+func TestDispatchMission_RegisterAdoptReattachAndReopen(t *testing.T) {
+	t.Parallel()
+
+	f := newReconnectFixture(t)
+
+	reg := f.registerExternal(t)
+
+	// 2. `/clear` SessionEnd does NOT finish the external mission.
+	f.endSession(t, reg, "clear", time.Second, "clear", "/clear", domain.MissionStatusRunning)
 
 	// 3. Real SessionEnd finishes the external mission cleanly.
-	if _, err := act.Handle(t.Context(), recordactivity.Record{
-		ID: reg.MissionID,
-		Activity: api.MissionActivity{
-			At: now.Add(2 * time.Second), MissionID: reg.MissionID, Project: reg.Project,
-			Agent: "claude", AgentSessionID: "claude-uuid-1", Kind: api.ActivitySessionEnd, Text: &api.ClippedText{Text: "prompt_input_exit"},
-		},
-	}); err != nil {
-		t.Fatalf("Handle real session_end: %v", err)
-	}
-
-	if cur, _ := missions.Get(reg.MissionID); cur.Status != domain.MissionStatusFinished {
-		t.Fatalf("status after exit = %q, want finished", cur.Status)
-	}
+	f.endSession(t, reg, "real", 2*time.Second, "prompt_input_exit", "exit", domain.MissionStatusFinished)
 
 	// 4. Stale PostToolUse must NOT resurrect a finished mission.
-	stale, err := h.Register(t.Context(), api.RegisterMissionRequest{
-		Agent:          "claude",
-		AgentSessionID: "claude-uuid-1",
+	stale, err := f.h.Register(t.Context(), api.RegisterMissionRequest{
+		Agent:          testProfileClaude,
+		AgentSessionID: testClaudeSessionID,
 		Event:          api.ActivityToolEnd,
 	})
 	if err != nil || stale.Reopened || stale.Mission.Status != domain.MissionStatusFinished {
 		t.Fatalf("stale hook should not reopen: %+v err=%v", stale, err)
 	}
 
-	// 5. Reopening claude with the same session_id on SessionStart reattaches the same mission with its new Rex block.
-	reattached, err := h.Register(t.Context(), api.RegisterMissionRequest{
-		Agent:          "claude",
-		AgentSessionID: "claude-uuid-1",
-		Cwd:            projDir,
-		Event:          api.ActivitySessionStart,
-		RexBlock:       "block:ext-2",
-	})
-	if err != nil {
-		t.Fatalf("Register reattach: %v", err)
-	}
-
-	if !reattached.Reopened || reattached.MissionID != reg.MissionID || reattached.Mission.Status != domain.MissionStatusRunning || reattached.Mission.Handle["rex_block"] != "block:ext-2" {
-		t.Fatalf("unexpected reattach response: %+v", reattached)
-	}
-
-	// 6. Stop mission, then Reopen from UI/CLI launches with --resume <agent_session_id> and returns it to running.
-	if _, err := h.Stop(t.Context(), reg.MissionID); err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-
-	reopened, err := h.Reopen(t.Context(), reg.MissionID, api.ReopenMissionRequest{})
-	if err != nil {
-		t.Fatalf("Reopen: %v", err)
-	}
-
-	if reopened.Status != domain.MissionStatusRunning || reopened.Handle["rex_block"] != "block:reopened" {
-		t.Fatalf("reopened view = %+v", reopened)
-	}
-
-	if len(rt.launches) != 1 || !slices.Contains(rt.launches[0].Command, "--resume") || !slices.Contains(rt.launches[0].Command, "claude-uuid-1") {
-		t.Fatalf("reopen argv = %+v, want --resume claude-uuid-1", rt.launches)
-	}
+	f.reattach(t, reg)
+	f.stopAndReopen(t, reg)
 }

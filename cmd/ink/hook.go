@@ -37,6 +37,7 @@ const (
 	agentClaude            = "claude"
 	agentAgy               = "agy"
 	agentPi                = "pi"
+	hookPostToolUse        = "PostToolUse"
 )
 
 // runHook is `ink hook <claude|agy|pi>`: read the agent's hook payload on stdin,
@@ -48,7 +49,7 @@ func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer
 
 	start := time.Now()
 
-	if len(args) != 1 || (args[0] != agentClaude && args[0] != agentAgy && args[0] != agentPi) {
+	if len(args) != 1 || !isHookAgent(args[0]) {
 		return exitOK
 	}
 
@@ -87,31 +88,10 @@ func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer
 	project := strings.TrimSpace(getenv(envProject))
 
 	if missionID == "" || rec.Kind == api.ActivitySessionStart {
-		regReq := api.RegisterMissionRequest{
-			MissionID:      missionID,
-			Project:        project,
-			Cwd:            meta.Cwd,
-			Agent:          args[0],
-			AgentSessionID: meta.SessionID,
-			Model:          meta.Model,
-			Prompt:         meta.Prompt,
-			Event:          rec.Kind,
-			RexSession:     strings.TrimSpace(getenv("REX_SESSION")),
-			RexWindow:      strings.TrimSpace(getenv("REX_WINDOW")),
-			RexBlock:       strings.TrimSpace(getenv("REX_BLOCK")),
-			RexServer:      strings.TrimSpace(getenv("REX_SERVER")),
-		}
+		var registered bool
 
-		regResp, regErr := cl.RegisterMission(ctx, regReq)
-		if regErr == nil && regResp.MissionID != "" {
-			if missionID == "" {
-				missionID = regResp.MissionID
-			}
-
-			if project == "" {
-				project = regResp.Project
-			}
-		} else if missionID == "" {
+		missionID, project, registered = registerHookMission(ctx, cl, getenv, args[0], rec, meta, missionID, project)
+		if !registered {
 			return exitOK
 		}
 	}
@@ -125,6 +105,53 @@ func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer
 	_ = cl.PostActivity(ctx, rec)
 
 	return exitOK
+}
+
+func isHookAgent(name string) bool {
+	return name == agentClaude || name == agentAgy || name == agentPi
+}
+
+// registerHookMission registers or re-attaches the mission with inkd and
+// returns the mission id and project to stamp on the activity. ok is false
+// when the hook has no mission to report to.
+func registerHookMission(
+	ctx context.Context,
+	cl *client.Client,
+	getenv func(string) string,
+	agent string,
+	rec api.MissionActivity,
+	meta hookMeta,
+	missionID, project string,
+) (string, string, bool) {
+	regReq := api.RegisterMissionRequest{
+		MissionID:      missionID,
+		Project:        project,
+		Cwd:            meta.Cwd,
+		Agent:          agent,
+		AgentSessionID: meta.SessionID,
+		Model:          meta.Model,
+		Prompt:         meta.Prompt,
+		Event:          rec.Kind,
+		RexSession:     strings.TrimSpace(getenv("REX_SESSION")),
+		RexWindow:      strings.TrimSpace(getenv("REX_WINDOW")),
+		RexBlock:       strings.TrimSpace(getenv("REX_BLOCK")),
+		RexServer:      strings.TrimSpace(getenv("REX_SERVER")),
+	}
+
+	regResp, regErr := cl.RegisterMission(ctx, regReq)
+	if regErr == nil && regResp.MissionID != "" {
+		if missionID == "" {
+			missionID = regResp.MissionID
+		}
+
+		if project == "" {
+			project = regResp.Project
+		}
+	} else if missionID == "" {
+		return missionID, project, false
+	}
+
+	return missionID, project, true
 }
 
 // readHookPayload reads stdin until EOF, the deadline or the size cap; a
@@ -317,51 +344,22 @@ func normalizeAgy(payload []byte) (api.MissionActivity, hookMeta, bool) {
 		return api.MissionActivity{}, hookMeta{}, false
 	}
 
-	convID := strings.TrimSpace(h.ConversationID)
-	rootID := strings.TrimSpace(h.RootConversationID)
-	isSubagentConv := convID != "" && rootID != "" && convID != rootID
-
-	sessID := rootID
-	if sessID == "" {
-		sessID = convID
-	}
-
-	meta := hookMeta{
-		SessionID: sessID,
-		Cwd:       strings.TrimSpace(h.Cwd),
-		Model:     strings.TrimSpace(h.ModelName),
-		Prompt:    strings.TrimSpace(h.LastUserInput),
-	}
-
-	call := h.ToolCall
-
-	if isSubagentConv {
-		return normalizeAgySubagent(h, convID, meta)
+	meta, subagentID := agyIdentity(h)
+	if subagentID != "" {
+		return normalizeAgySubagent(h, subagentID, meta)
 	}
 
 	switch {
 	case h.Event == "SessionStart":
 		return api.MissionActivity{Kind: api.ActivitySessionStart}, meta, true
-	case h.Event == "PreInvocation" && h.InvocationNum != nil && *h.InvocationNum == 0:
+	case isAgyFirstInvocation(h):
 		return api.MissionActivity{Kind: api.ActivityPrompt, Text: field(h.LastUserInput)}, meta, true
 	case h.Event == "PreToolUse":
-		rec := api.MissionActivity{Kind: api.ActivityToolStart, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args))}
-		if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
-			rec.Text = field(summary)
-		}
-
-		return rec, meta, true
+		return agyToolRecord(h, api.ActivityToolStart, ""), meta, true
 	case h.Event == "PermissionRequest":
-		rec := api.MissionActivity{Kind: api.ActivityPermissionRequest, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args))}
-		if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
-			rec.Text = field(summary)
-		}
-
-		return rec, meta, true
-	case h.Event == "PostToolUse" && h.Error != "":
-		return api.MissionActivity{Kind: api.ActivityToolFailed, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args)), Output: field(h.Error)}, meta, true
-	case h.Event == "PostToolUse":
-		return api.MissionActivity{Kind: api.ActivityToolEnd, Tool: call.Name, ToolCallID: call.ID, Input: field(rawText(call.Args)), Output: field(rawText(h.Result))}, meta, true
+		return agyToolRecord(h, api.ActivityPermissionRequest, ""), meta, true
+	case h.Event == hookPostToolUse:
+		return agyToolResultRecord(h, ""), meta, true
 	case h.Event == "Stop" && h.FullyIdle:
 		return api.MissionActivity{Kind: api.ActivityTurnEnd, Text: field(readAgyLastReply(h.TranscriptPath))}, meta, true
 	default:
@@ -369,32 +367,82 @@ func normalizeAgy(payload []byte) (api.MissionActivity, hookMeta, bool) {
 	}
 }
 
-func normalizeAgySubagent(h agyHook, subagentID string, meta hookMeta) (api.MissionActivity, hookMeta, bool) {
-	call := h.ToolCall
+// agyIdentity names the session an agy hook belongs to (the root conversation,
+// else the conversation) and, when the hook comes from a subagent's
+// conversation, that conversation's id; subagentID is empty otherwise.
+func agyIdentity(h agyHook) (meta hookMeta, subagentID string) {
+	convID := strings.TrimSpace(h.ConversationID)
+	rootID := strings.TrimSpace(h.RootConversationID)
 
+	if convID != "" && rootID != "" && convID != rootID {
+		subagentID = convID
+	}
+
+	sessID := rootID
+	if sessID == "" {
+		sessID = convID
+	}
+
+	meta = hookMeta{
+		SessionID: sessID,
+		Cwd:       strings.TrimSpace(h.Cwd),
+		Model:     strings.TrimSpace(h.ModelName),
+		Prompt:    strings.TrimSpace(h.LastUserInput),
+	}
+
+	return meta, subagentID
+}
+
+// isAgyFirstInvocation reports a turn's first PreInvocation, the only place agy
+// carries the user's prompt.
+func isAgyFirstInvocation(h agyHook) bool {
+	return h.Event == "PreInvocation" && h.InvocationNum != nil && *h.InvocationNum == 0
+}
+
+// agyToolRecord is a tool-call activity of the given kind; a bypassed-sandbox
+// shell command also carries its command line as text.
+func agyToolRecord(h agyHook, kind, subagentID string) api.MissionActivity {
+	call := h.ToolCall
+	rec := api.MissionActivity{Kind: kind, Tool: call.Name, ToolCallID: call.ID, SubagentID: subagentID, Input: field(rawText(call.Args))}
+
+	if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
+		rec.Text = field(summary)
+	}
+
+	return rec
+}
+
+// agyToolResultRecord is the PostToolUse activity: tool_failed carrying the
+// error when there is one, tool_end carrying the result otherwise.
+func agyToolResultRecord(h agyHook, subagentID string) api.MissionActivity {
+	call := h.ToolCall
+	rec := api.MissionActivity{Tool: call.Name, ToolCallID: call.ID, SubagentID: subagentID, Input: field(rawText(call.Args))}
+
+	if h.Error != "" {
+		rec.Kind = api.ActivityToolFailed
+		rec.Output = field(h.Error)
+
+		return rec
+	}
+
+	rec.Kind = api.ActivityToolEnd
+	rec.Output = field(rawText(h.Result))
+
+	return rec
+}
+
+func normalizeAgySubagent(h agyHook, subagentID string, meta hookMeta) (api.MissionActivity, hookMeta, bool) {
 	switch {
 	case h.Event == "SessionStart":
 		return api.MissionActivity{Kind: api.ActivitySubagentStart, SubagentID: subagentID, SubagentType: "subagent"}, meta, true
-	case h.Event == "PreInvocation" && h.InvocationNum != nil && *h.InvocationNum == 0:
+	case isAgyFirstInvocation(h):
 		return api.MissionActivity{Kind: api.ActivitySubagentStart, SubagentID: subagentID, SubagentType: "subagent", Text: field(h.LastUserInput)}, meta, true
 	case h.Event == "PreToolUse":
-		rec := api.MissionActivity{Kind: api.ActivityToolStart, Tool: call.Name, ToolCallID: call.ID, SubagentID: subagentID, Input: field(rawText(call.Args))}
-		if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
-			rec.Text = field(summary)
-		}
-
-		return rec, meta, true
+		return agyToolRecord(h, api.ActivityToolStart, subagentID), meta, true
 	case h.Event == "PermissionRequest":
-		rec := api.MissionActivity{Kind: api.ActivityPermissionRequest, Tool: call.Name, ToolCallID: call.ID, SubagentID: subagentID, Input: field(rawText(call.Args))}
-		if summary := extractAgyCommandPreview(call.Name, call.Args); summary != "" {
-			rec.Text = field(summary)
-		}
-
-		return rec, meta, true
-	case h.Event == "PostToolUse" && h.Error != "":
-		return api.MissionActivity{Kind: api.ActivityToolFailed, Tool: call.Name, ToolCallID: call.ID, SubagentID: subagentID, Input: field(rawText(call.Args)), Output: field(h.Error)}, meta, true
-	case h.Event == "PostToolUse":
-		return api.MissionActivity{Kind: api.ActivityToolEnd, Tool: call.Name, ToolCallID: call.ID, SubagentID: subagentID, Input: field(rawText(call.Args)), Output: field(rawText(h.Result))}, meta, true
+		return agyToolRecord(h, api.ActivityPermissionRequest, subagentID), meta, true
+	case h.Event == hookPostToolUse:
+		return agyToolResultRecord(h, subagentID), meta, true
 	case h.Event == "Stop" && h.FullyIdle:
 		return api.MissionActivity{Kind: api.ActivitySubagentStop, SubagentID: subagentID, Text: field(readAgyLastReply(h.TranscriptPath))}, meta, true
 	default:
@@ -531,6 +579,25 @@ func normalizeClaude(payload []byte) (api.MissionActivity, hookMeta, bool) {
 		Prompt:    strings.TrimSpace(h.Prompt),
 	}
 
+	rec, ok := claudeRecord(h)
+	if !ok {
+		return api.MissionActivity{}, hookMeta{}, false
+	}
+
+	if rec.SubagentID == "" {
+		rec.SubagentID = strings.TrimSpace(h.AgentID)
+	}
+
+	if rec.SubagentType == "" {
+		rec.SubagentType = strings.TrimSpace(h.AgentType)
+	}
+
+	return rec, meta, true
+}
+
+// claudeRecord maps a Claude Code hook event to its activity; ok is false for
+// an event the adapter does not report.
+func claudeRecord(h claudeHook) (api.MissionActivity, bool) {
 	var rec api.MissionActivity
 
 	switch h.Event {
@@ -540,7 +607,7 @@ func normalizeClaude(payload []byte) (api.MissionActivity, hookMeta, bool) {
 		rec = api.MissionActivity{Kind: api.ActivityPrompt, Text: field(h.Prompt)}
 	case "PreToolUse":
 		rec = api.MissionActivity{Kind: api.ActivityToolStart, Tool: h.ToolName, ToolCallID: h.ToolUseID, Input: field(rawText(h.ToolInput))}
-	case "PostToolUse":
+	case hookPostToolUse:
 		rec = api.MissionActivity{Kind: api.ActivityToolEnd, Tool: h.ToolName, ToolCallID: h.ToolUseID, Input: field(rawText(h.ToolInput)), Output: field(rawText(h.ToolResponse))}
 	case "PostToolUseFailure":
 		rec = api.MissionActivity{Kind: api.ActivityToolFailed, Tool: h.ToolName, ToolCallID: h.ToolUseID, Input: field(rawText(h.ToolInput)), Output: field(rawText(h.Error))}
@@ -572,18 +639,10 @@ func normalizeClaude(payload []byte) (api.MissionActivity, hookMeta, bool) {
 	case "SessionEnd":
 		rec = api.MissionActivity{Kind: api.ActivitySessionEnd, Text: field(h.Reason)}
 	default:
-		return api.MissionActivity{}, hookMeta{}, false
+		return api.MissionActivity{}, false
 	}
 
-	if rec.SubagentID == "" {
-		rec.SubagentID = strings.TrimSpace(h.AgentID)
-	}
-
-	if rec.SubagentType == "" {
-		rec.SubagentType = strings.TrimSpace(h.AgentType)
-	}
-
-	return rec, meta, true
+	return rec, true
 }
 
 // claudeNotification: idle_prompt is the 60 s "waiting for your input"

@@ -39,8 +39,8 @@ func seedEvents(t *testing.T) []eventlog.Envelope {
 
 	return []eventlog.Envelope{
 		{ID: eventlog.NewID(at), Type: "ProjectRegistered", At: at, Project: testProject, Subject: "project/" + testProject, Rev: 1, Data: regData},
-		{ID: eventlog.NewID(at.Add(time.Second)), Type: "QuestionAsked", At: at.Add(time.Second), Project: testProject, Subject: "question/" + q1ID, Rev: 1, Data: q1Data},
-		{ID: eventlog.NewID(at.Add(2 * time.Second)), Type: "QuestionAsked", At: at.Add(2 * time.Second), Project: testProject, Subject: "question/" + q2ID, Rev: 1, Data: q2Data},
+		{ID: eventlog.NewID(at.Add(time.Second)), Type: eventQuestionAsked, At: at.Add(time.Second), Project: testProject, Subject: "question/" + q1ID, Rev: 1, Data: q1Data},
+		{ID: eventlog.NewID(at.Add(2 * time.Second)), Type: eventQuestionAsked, At: at.Add(2 * time.Second), Project: testProject, Subject: "question/" + q2ID, Rev: 1, Data: q2Data},
 		{ID: eventlog.NewID(at.Add(5 * time.Minute)), Type: "AnswerConfirmed", At: at.Add(5 * time.Minute), Project: testProject, Subject: "question/" + q2ID, Rev: 1, Data: ansData},
 	}
 }
@@ -199,7 +199,7 @@ func assertSubSecondOrder(t *testing.T, idx *duckindex.Index) {
 	}{{qA, exactSec}, {qB, subSec}} {
 		d := json.RawMessage(`{"question":{"kind":"stamp","title":"t","area":"subsec"},"content_hash":"x"}`)
 		if err := idx.ApplyEvent(ctx, eventlog.Envelope{
-			ID: eventlog.NewID(pair.at), Type: "QuestionAsked", At: pair.at, Project: testProject, Subject: "question/" + pair.id, Rev: 1, Data: d,
+			ID: eventlog.NewID(pair.at), Type: eventQuestionAsked, At: pair.at, Project: testProject, Subject: "question/" + pair.id, Rev: 1, Data: d,
 		}); err != nil {
 			t.Fatal(err)
 		}

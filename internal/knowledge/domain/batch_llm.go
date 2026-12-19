@@ -191,7 +191,7 @@ func buildLLMEnrichmentRecord(
 		TopicTags:       item.TopicTags,
 		BusinessSummary: summary,
 		Edges:           item.Edges,
-		Mode:            "llm",
+		Mode:            enrichModeLLM,
 		ProviderID:      usedProvider,
 		Model:           usedModel,
 		EnrichedAt:      now,

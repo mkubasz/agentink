@@ -13,6 +13,16 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 )
 
+const (
+	testProject   = "agentink"
+	testSpecID    = "INK-1"
+	compDuckindex = "duckindex"
+	// compKnowledge is both a component slug and a module name in the fixtures.
+	compKnowledge = "knowledge"
+	modeLLM       = "llm"
+	modeHeuristic = "heuristic"
+)
+
 type fakeCompleter struct {
 	reply      string
 	err        error
@@ -24,6 +34,7 @@ type fakeCompleter struct {
 func (f *fakeCompleter) Complete(_ context.Context, _, _, sys, user string) (string, string, string, error) {
 	f.calls++
 	f.lastSystem = sys
+
 	f.lastUser = user
 	if f.err != nil {
 		return "", "fake", "cheap-v1", f.err
@@ -37,11 +48,11 @@ func TestNormalizeEnrichment_EnforcesFourAxisTaxonomy(t *testing.T) {
 
 	raw := api.DecisionEnrichment{
 		QuestionID:   "Q1",
-		Project:      "agentink",
+		Project:      testProject,
 		Domain:       "DuckDB",
 		Impact:       "critical",
 		DecisionKind: "flow",
-		Components:   []string{"component:duckindex", "web", "duckindex"},
+		Components:   []string{"component:duckindex", "web", compDuckindex},
 		TopicTags:    []string{"topic:DuckPGQ", "Graf Wiedzy", "third-dropped"},
 		Edges: []api.DecisionEdgeInput{
 			{TargetID: "Q1", Relation: "relates_to"}, // self-loop dropped
@@ -50,7 +61,7 @@ func TestNormalizeEnrichment_EnforcesFourAxisTaxonomy(t *testing.T) {
 		},
 	}
 
-	got := domain.NormalizeEnrichment(raw, []string{"duckindex", "web", "knowledge"})
+	got := domain.NormalizeEnrichment(raw, []string{compDuckindex, "web", compKnowledge})
 
 	if got.Domain != "data" {
 		t.Errorf("Domain = %q, want data", got.Domain)
@@ -89,11 +100,20 @@ func TestStoreAndBatchTagger_LLMAndHeuristicFallback(t *testing.T) {
 	}
 
 	fixedNow := func() time.Time { return time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC) }
+	cands := batchTaggerCandidates()
+	tagger := domain.NewBatchTagger(store, &fakeCompleter{reply: batchTaggerLLMReply}, fixedNow)
 
-	cands := []duckindex.EnrichmentCandidate{
+	assertLLMEnrichment(t, tagger, cands)
+	assertSecondRunSkipsUnchanged(t, tagger, cands)
+	assertStorePersisted(t, storePath)
+	assertHeuristicEnrichment(t, tagger, cands)
+}
+
+func batchTaggerCandidates() []duckindex.EnrichmentCandidate {
+	return []duckindex.EnrichmentCandidate{
 		{
 			QuestionID:   "01Q1",
-			Project:      "agentink",
+			Project:      testProject,
 			Title:        "Taksonomia tagów grupowych dla DuckPGQ",
 			Area:         "data",
 			Status:       "confirmed",
@@ -103,7 +123,7 @@ func TestStoreAndBatchTagger_LLMAndHeuristicFallback(t *testing.T) {
 		},
 		{
 			QuestionID:   "01Q2",
-			Project:      "agentink",
+			Project:      testProject,
 			Title:        "Osobny moduł knowledge base dla grafu wiedzy",
 			Area:         "architecture",
 			Status:       "confirmed",
@@ -113,9 +133,9 @@ func TestStoreAndBatchTagger_LLMAndHeuristicFallback(t *testing.T) {
 			AnswerWords:  "zrob modul osobny knowledge base",
 		},
 	}
+}
 
-	fc := &fakeCompleter{
-		reply: "```json\n" + `[
+const batchTaggerLLMReply = "```json\n" + `[
 			{
 				"question_id": "01Q1",
 				"domain": "data",
@@ -136,30 +156,34 @@ func TestStoreAndBatchTagger_LLMAndHeuristicFallback(t *testing.T) {
 				"business_summary": "Wydzielono osobny bounded context internal/knowledge.",
 				"edges": [{"target_id": "01Q1", "relation": "depends_on", "weight": 0.9, "reason": "uses 4-axis taxonomy"}]
 			}
-		]` + "\n```",
-	}
+		]` + "\n```"
 
-	tagger := domain.NewBatchTagger(store, fc, fixedNow)
+func assertLLMEnrichment(t *testing.T, tagger *domain.BatchTagger, cands []duckindex.EnrichmentCandidate) {
+	t.Helper()
 
-	res, items, err := tagger.Enrich(context.Background(), cands, []string{"duckindex", "knowledge", "steward"}, api.KnowledgeEnrichRequest{
-		Project: "agentink",
-		Mode:    "llm",
+	res, items, err := tagger.Enrich(context.Background(), cands, []string{compDuckindex, compKnowledge, "steward"}, api.KnowledgeEnrichRequest{
+		Project: testProject,
+		Mode:    modeLLM,
 	})
 	if err != nil {
 		t.Fatalf("Enrich LLM: %v", err)
 	}
 
-	if res.Mode != "llm" || res.Processed != 2 || res.EdgesAdded != 1 || res.Model != "haiku-test" {
+	if res.Mode != modeLLM || res.Processed != 2 || res.EdgesAdded != 1 || res.Model != "haiku-test" {
 		t.Fatalf("unexpected enrich result: %+v", res)
 	}
 
 	if len(items) != 2 {
 		t.Fatalf("len(items) = %d, want 2", len(items))
 	}
+}
 
-	// Second run without Force should skip unchanged items.
-	res2, _, err := tagger.Enrich(context.Background(), cands, []string{"duckindex", "knowledge"}, api.KnowledgeEnrichRequest{
-		Project: "agentink",
+// assertSecondRunSkipsUnchanged checks that a run without Force skips unchanged items.
+func assertSecondRunSkipsUnchanged(t *testing.T, tagger *domain.BatchTagger, cands []duckindex.EnrichmentCandidate) {
+	t.Helper()
+
+	res2, _, err := tagger.Enrich(context.Background(), cands, []string{compDuckindex, compKnowledge}, api.KnowledgeEnrichRequest{
+		Project: testProject,
 		Mode:    "auto",
 	})
 	if err != nil {
@@ -169,8 +193,12 @@ func TestStoreAndBatchTagger_LLMAndHeuristicFallback(t *testing.T) {
 	if res2.Processed != 0 || res2.Skipped != 2 {
 		t.Fatalf("expected 0 processed / 2 skipped, got %+v", res2)
 	}
+}
 
-	// Re-open store from disk and verify 0600 mode and persistence.
+// assertStorePersisted re-opens the store from disk and verifies 0600 mode and persistence.
+func assertStorePersisted(t *testing.T, storePath string) {
+	t.Helper()
+
 	info, err := os.Stat(storePath)
 	if err != nil {
 		t.Fatalf("stat store: %v", err)
@@ -188,18 +216,21 @@ func TestStoreAndBatchTagger_LLMAndHeuristicFallback(t *testing.T) {
 	if len(reloaded.All()) != 2 {
 		t.Fatalf("reloaded count = %d, want 2", len(reloaded.All()))
 	}
+}
 
-	// Heuristic mode with Force.
-	resH, _, err := tagger.Enrich(context.Background(), cands, []string{"duckindex", "knowledge"}, api.KnowledgeEnrichRequest{
-		Project: "agentink",
-		Mode:    "heuristic",
+func assertHeuristicEnrichment(t *testing.T, tagger *domain.BatchTagger, cands []duckindex.EnrichmentCandidate) {
+	t.Helper()
+
+	resH, _, err := tagger.Enrich(context.Background(), cands, []string{compDuckindex, compKnowledge}, api.KnowledgeEnrichRequest{
+		Project: testProject,
+		Mode:    modeHeuristic,
 		Force:   true,
 	})
 	if err != nil {
 		t.Fatalf("Enrich heuristic: %v", err)
 	}
 
-	if resH.Mode != "heuristic" || resH.Processed != 2 {
+	if resH.Mode != modeHeuristic || resH.Processed != 2 {
 		t.Fatalf("unexpected heuristic result: %+v", resH)
 	}
 }
@@ -215,11 +246,11 @@ func TestBuildBusinessReport_GeneratesMermaidAndSavesToDocs(t *testing.T) {
 	}
 
 	report, err := domain.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
-		Project:    "agentink",
+		Project:    testProject,
 		Language:   "pl",
 		SaveToDocs: true,
 	}, domain.ReportInputs{
-		ProjectSlug: "agentink",
+		ProjectSlug: testProject,
 		ProjectName: "AgentInk",
 		RepoPath:    repoDir,
 		Engine:      "duckdb-sql-cte",
@@ -230,7 +261,7 @@ func TestBuildBusinessReport_GeneratesMermaidAndSavesToDocs(t *testing.T) {
 				Domain:          "architecture",
 				Impact:          "strategic",
 				DecisionKind:    "tradeoff",
-				Components:      []string{"knowledge", "duckindex"},
+				Components:      []string{compKnowledge, compDuckindex},
 				GroupTags:       []string{"domain:architecture", "impact:strategic"},
 				Choice:          "A",
 				ChoiceLabel:     "Osobny moduł internal/knowledge + DuckPGQ",
@@ -274,16 +305,7 @@ func TestBuildBusinessReport_GeneratesMermaidAndSavesToDocs(t *testing.T) {
 	}
 }
 
-func TestExtractSpecContextAndPerSpecClustering(t *testing.T) {
-	t.Parallel()
-
-	repoDir := t.TempDir()
-	specDir := filepath.Join(repoDir, "docs", "specs")
-	if err := os.MkdirAll(specDir, 0o750); err != nil {
-		t.Fatal(err)
-	}
-
-	specMD := `---
+const foundationSpecMarkdown = `---
 id: INK-1
 title: AgentInk foundation
 step: architect
@@ -305,37 +327,10 @@ Build AgentInk clean-room hub with DuckDB analytics and Python OCR worker.
 - D5 — How does hub call worker? → B, local Unix socket HTTP API — owner, 2026-11-01
 - D9 — Index engine? → A, DuckDB over JSONL for analytics — owner, 2026-11-01
 `
-	specRel := "docs/specs/INK-1-foundation.md"
-	if err := os.WriteFile(filepath.Join(repoDir, specRel), []byte(specMD), 0o600); err != nil {
-		t.Fatal(err)
-	}
 
-	sc := domain.ExtractSpecContext(repoDir, api.SpecSummary{
-		ID:         "INK-1",
-		Project:    "agentink",
-		Title:      "AgentInk foundation",
-		Path:       specRel,
-		Column:     "Architect",
-		Status:     "doing",
-		TasksDone:  1,
-		TasksTotal: 2,
-	})
+const foundationSpecRel = "docs/specs/INK-1-foundation.md"
 
-	if len(sc.SpecDecisions) != 3 {
-		t.Fatalf("SpecDecisions = %d, want 3: %+v", len(sc.SpecDecisions), sc.SpecDecisions)
-	}
-
-	if len(sc.ADRs) < 2 {
-		t.Fatalf("expected referenced ADRs, got %v", sc.ADRs)
-	}
-
-	store, err := domain.OpenStore(filepath.Join(t.TempDir(), "decision-graph.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	fc := &fakeCompleter{
-		reply: `{
+const foundationClusterReply = `{
   "clusters": [
     {"id": "clean-room-foundation", "label": "Clean-Room & Monorepo", "summary": "Establishes clean-room monorepo and worker boundary."},
     {"id": "analytics-index", "label": "Analytics & Storage", "summary": "Chooses DuckDB over JSONL for analytics."}
@@ -375,22 +370,79 @@ Build AgentInk clean-room hub with DuckDB analytics and Python OCR worker.
       "edges": [{"target_id": "spec:INK-1:D0", "relation": "relates_to", "weight": 0.8, "reason": "analytics over eventlog"}]
     }
   ]
-}`,
+}`
+
+const foundationReportReply = `{"executive_summary":"INK-1 definiuje fundamenty AgentInk w czystym monorepo z DuckDB i lokalnym workerem OCR.","key_highlights":["Clean-room monorepo bez długu licencyjnego","DuckDB do analityki nad JSONL","Lokalny Unix socket do workera OCR"]}`
+
+func TestExtractSpecContextAndPerSpecClustering(t *testing.T) {
+	t.Parallel()
+
+	repoDir := t.TempDir()
+	sc := extractFoundationSpecContext(t, repoDir)
+
+	assertPerSpecClustering(t, &sc)
+
+	report := buildFoundationLLMReport(t, repoDir, &sc)
+
+	assertReportStorePersists(t, report)
+}
+
+func extractFoundationSpecContext(t *testing.T, repoDir string) domain.SpecContext {
+	t.Helper()
+
+	specDir := filepath.Join(repoDir, "docs", "specs")
+	if err := os.MkdirAll(specDir, 0o750); err != nil {
+		t.Fatal(err)
 	}
 
-	tagger := domain.NewBatchTagger(store, fc, nil)
-	cands := domain.MergeSpecCandidates(nil, &sc)
+	if err := os.WriteFile(filepath.Join(repoDir, foundationSpecRel), []byte(foundationSpecMarkdown), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
-	res, items, err := tagger.EnrichWithSpec(context.Background(), cands, []string{"worker", "duckindex"}, api.KnowledgeEnrichRequest{
-		Project: "agentink",
-		SpecID:  "INK-1",
-		Mode:    "llm",
-	}, &sc)
+	sc := domain.ExtractSpecContext(repoDir, api.SpecSummary{
+		ID:         testSpecID,
+		Project:    testProject,
+		Title:      "AgentInk foundation",
+		Path:       foundationSpecRel,
+		Column:     "Architect",
+		Status:     "doing",
+		TasksDone:  1,
+		TasksTotal: 2,
+	})
+
+	if len(sc.SpecDecisions) != 3 {
+		t.Fatalf("SpecDecisions = %d, want 3: %+v", len(sc.SpecDecisions), sc.SpecDecisions)
+	}
+
+	if len(sc.ADRs) < 2 {
+		t.Fatalf("expected referenced ADRs, got %v", sc.ADRs)
+	}
+
+	return sc
+}
+
+func assertPerSpecClustering(t *testing.T, sc *domain.SpecContext) {
+	t.Helper()
+
+	store, err := domain.OpenStore(filepath.Join(t.TempDir(), "decision-graph.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fc := &fakeCompleter{reply: foundationClusterReply}
+	tagger := domain.NewBatchTagger(store, fc, nil)
+	cands := domain.MergeSpecCandidates(nil, sc)
+
+	res, items, err := tagger.EnrichWithSpec(context.Background(), cands, []string{"worker", compDuckindex}, api.KnowledgeEnrichRequest{
+		Project: testProject,
+		SpecID:  testSpecID,
+		Mode:    modeLLM,
+	}, sc)
 	if err != nil {
 		t.Fatalf("EnrichWithSpec: %v", err)
 	}
 
-	if res.ClustersCreated != 2 || res.Processed != 3 || res.EdgesAdded != 2 || res.SpecID != "INK-1" {
+	if res.ClustersCreated != 2 || res.Processed != 3 || res.EdgesAdded != 2 || res.SpecID != testSpecID {
 		t.Fatalf("unexpected enrich result: %+v", res)
 	}
 
@@ -401,35 +453,45 @@ Build AgentInk clean-room hub with DuckDB analytics and Python OCR worker.
 	if items[0].ClusterID != "ink-1-clean-room-foundation" || items[0].ClusterLabel != "Clean-Room & Monorepo" {
 		t.Errorf("unexpected cluster normalization: %+v", items[0])
 	}
+}
 
-	// Verify cheapest LLM report authoring & ReportStore persistence.
-	repFC := &fakeCompleter{
-		reply: `{"executive_summary":"INK-1 definiuje fundamenty AgentInk w czystym monorepo z DuckDB i lokalnym workerem OCR.","key_highlights":["Clean-room monorepo bez długu licencyjnego","DuckDB do analityki nad JSONL","Lokalny Unix socket do workera OCR"]}`,
-	}
+// buildFoundationLLMReport verifies cheapest LLM report authoring.
+func buildFoundationLLMReport(t *testing.T, repoDir string, sc *domain.SpecContext) api.BusinessReport {
+	t.Helper()
+
+	repFC := &fakeCompleter{reply: foundationReportReply}
+
 	report, err := domain.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
-		Project:  "agentink",
-		SpecID:   "INK-1",
+		Project:  testProject,
+		SpecID:   testSpecID,
 		Language: "pl",
 		UseLLM:   true,
 	}, domain.ReportInputs{
-		ProjectSlug: "agentink",
+		ProjectSlug: testProject,
 		ProjectName: "AgentInk",
 		RepoPath:    repoDir,
 		Engine:      "duckpgq",
-		SpecContext: &sc,
+		SpecContext: sc,
 		Now:         func() time.Time { return time.Date(2026, 12, 16, 22, 0, 0, 0, time.UTC) },
 	}, repFC)
 	if err != nil {
 		t.Fatalf("BuildBusinessReport with LLM: %v", err)
 	}
 
-	if report.AuthorMode != "llm" || report.AuthorProvider != "fake-cheap" || report.AuthorModel != "haiku-test" {
+	if report.AuthorMode != modeLLM || report.AuthorProvider != "fake-cheap" || report.AuthorModel != "haiku-test" {
 		t.Fatalf("unexpected report author metadata: mode=%q prov=%q model=%q", report.AuthorMode, report.AuthorProvider, report.AuthorModel)
 	}
 
 	if len(report.KeyHighlights) != 3 || len(report.DecisionGroups) == 0 {
 		t.Fatalf("expected 3 highlights and spec decisions in report, got hl=%d groups=%d", len(report.KeyHighlights), len(report.DecisionGroups))
 	}
+
+	return report
+}
+
+// assertReportStorePersists verifies ReportStore persistence.
+func assertReportStorePersists(t *testing.T, report api.BusinessReport) {
+	t.Helper()
 
 	rstore, err := domain.OpenReportStore(filepath.Join(t.TempDir(), "business-reports.jsonl"))
 	if err != nil {
@@ -440,7 +502,7 @@ Build AgentInk clean-room hub with DuckDB analytics and Python OCR worker.
 		t.Fatalf("ReportStore.Save: %v", err)
 	}
 
-	listed := rstore.List("agentink", "INK-1")
+	listed := rstore.List(testProject, testSpecID)
 	if len(listed) != 1 || listed[0].ReportID != report.ReportID {
 		t.Fatalf("ReportStore.List = %+v, want 1 matching report", listed)
 	}
@@ -461,10 +523,10 @@ func TestScopeContextExtractors_MissionScoutPlanProject(t *testing.T) {
 	tagger := domain.NewBatchTagger(store, nil, func() time.Time { return now })
 
 	assertScopedEnrichment(t, tagger, &mCtx, api.KnowledgeEnrichRequest{
-		Project: "agentink", ScopeKind: domain.ScopeMission, MissionID: mCtx.MissionID, Mode: "heuristic",
+		Project: testProject, ScopeKind: domain.ScopeMission, MissionID: mCtx.MissionID, Mode: modeHeuristic,
 	}, 1, "m-")
 	assertScopedEnrichment(t, tagger, &sCtx, api.KnowledgeEnrichRequest{
-		Project: "agentink", ScopeKind: domain.ScopeScout, ScoutID: sCtx.ScoutID, Mode: "heuristic",
+		Project: testProject, ScopeKind: domain.ScopeScout, ScoutID: sCtx.ScoutID, Mode: modeHeuristic,
 	}, 3, "s-")
 }
 
@@ -473,7 +535,7 @@ func buildTestMissionScopeContext(t *testing.T, now time.Time) domain.ScopeConte
 
 	mission := api.MissionView{
 		MissionID: "01MISSIONABC123",
-		Project:   "agentink",
+		Project:   testProject,
 		Profile:   "agy",
 		Status:    "running",
 		Prompt:    "Add 5-level scope selector for Knowledge Base graph",
@@ -502,7 +564,7 @@ func buildTestScoutScopeContext(t *testing.T) domain.ScopeContext {
 
 	exp := api.ScoutExpedition{
 		ID:        "01SCOUTXYZ987",
-		Project:   "agentink",
+		Project:   testProject,
 		Topic:     "DuckPGQ performance benchmarks",
 		Objective: "Compare DuckPGQ GRAPH_TABLE against SQL CTE fallback",
 		Status:    "completed",
@@ -536,7 +598,7 @@ func assertScopedEnrichment(
 ) {
 	t.Helper()
 
-	res, items, err := tagger.EnrichWithScope(context.Background(), sc.ExtraCands, []string{"knowledge", "duckindex"}, req, sc)
+	res, items, err := tagger.EnrichWithScope(context.Background(), sc.ExtraCands, []string{compKnowledge, compDuckindex}, req, sc)
 	if err != nil {
 		t.Fatalf("EnrichWithScope(%s): %v", req.ScopeKind, err)
 	}

@@ -23,7 +23,13 @@ const (
 	exitUnreachable = 3
 	subcmdList      = "list"
 	subcmdShow      = "show"
+	subcmdAdd       = "add"
+	subcmdLaunch    = "launch"
 	keyProject      = "project"
+	keyArea         = "area"
+	keyColumn       = "column"
+	keyOrchestrator = "orchestrator"
+	keyType         = "type"
 	keyStatus       = "status"
 	keyScout        = "scout"
 )

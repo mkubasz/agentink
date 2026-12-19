@@ -7,6 +7,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
+const toolRunCommand = "run_command"
+
 var t0 = time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 
 func at(kind string, sec int) api.MissionActivity {
@@ -126,7 +128,7 @@ func TestDecideActivityState_AgyBypassSandboxCommandPermission(t *testing.T) {
 		At:    t0.Add(time.Second),
 		Agent: AgentAgy,
 		Kind:  api.ActivityToolStart,
-		Tool:  "run_command",
+		Tool:  toolRunCommand,
 		Input: &api.ClippedText{Text: `{"CommandLine":"git status"}`},
 	}
 
@@ -139,12 +141,12 @@ func TestDecideActivityState_AgyBypassSandboxCommandPermission(t *testing.T) {
 		At:    t0.Add(2 * time.Second),
 		Agent: AgentAgy,
 		Kind:  api.ActivityToolStart,
-		Tool:  "run_command",
+		Tool:  toolRunCommand,
 		Input: &api.ClippedText{Text: `{"BypassSandbox":true,"CommandLine":"./bin/ink ask --project agentink q4.json"}`},
 	}
 
 	permState, changed := DecideActivityState(cur, bypass)
-	if !changed || permState.State != ActivityAwaitingPermission || permState.Tool != "run_command" || permState.Detail != "./bin/ink ask --project agentink q4.json" {
+	if !changed || permState.State != ActivityAwaitingPermission || permState.Tool != toolRunCommand || permState.Detail != "./bin/ink ask --project agentink q4.json" {
 		t.Fatalf("bypass run_command = (%+v, %v), want awaiting_permission with command detail", permState, changed)
 	}
 
@@ -153,7 +155,7 @@ func TestDecideActivityState_AgyBypassSandboxCommandPermission(t *testing.T) {
 		At:    t0.Add(5 * time.Second),
 		Agent: AgentAgy,
 		Kind:  api.ActivityToolEnd,
-		Tool:  "run_command",
+		Tool:  toolRunCommand,
 	}
 
 	after, changed := DecideActivityState(permState, done)

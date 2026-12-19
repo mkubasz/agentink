@@ -75,7 +75,7 @@ func (s *stubRexState) dispatch(method string, args []string, body map[string]an
 	case "session.new_window":
 		return []byte(`{"window_id":"window:w2","block_ids":["block:b2"],"revision":2}`), nil
 	case "block.method":
-		if got, _ := body["method"].(string); got != "process" {
+		if got, _ := body["method"].(string); got != testRexMethodProcess {
 			return nil, errors.New(`rex --autostart=false: exit status 3 (Error: stream response "control-3" failed: method not found: "` + got + `" (status=404 code=method_not_found))`)
 		}
 
@@ -108,14 +108,14 @@ func TestRexRuntime_LaunchInspectFocusStopAndMissingCwd(t *testing.T) {
 
 	// Missing cwd refused before calling rex.
 	if _, err := rt.Launch(context.Background(), domain.LaunchRequest{
-		MissionID: "M0", Project: "demo", Cwd: repo + "/does-not-exist", Command: []string{testProfileAgy},
+		MissionID: "M0", Project: testProjectDemo, Cwd: repo + "/does-not-exist", Command: []string{testProfileAgy},
 	}); !errors.Is(err, domain.ErrInvalidCwd) {
 		t.Fatalf("missing cwd err = %v, want ErrInvalidCwd", err)
 	}
 
 	// First launch creates session with initial window.
 	h1, err := rt.Launch(context.Background(), domain.LaunchRequest{
-		MissionID: "M1", Project: "demo", Cwd: repo, IdempotencyKey: "k1",
+		MissionID: "M1", Project: testProjectDemo, Cwd: repo, IdempotencyKey: "k1",
 		Command: []string{testProfileAgy, "--prompt-interactive=hello"}, Title: "Mission 1",
 	})
 	if err != nil {
@@ -128,7 +128,7 @@ func TestRexRuntime_LaunchInspectFocusStopAndMissingCwd(t *testing.T) {
 
 	// Second launch reuses session via session.new_window with native idempotency_key.
 	h2, err := rt.Launch(context.Background(), domain.LaunchRequest{
-		MissionID: "M2", Project: "demo", Cwd: repo, IdempotencyKey: "k2",
+		MissionID: "M2", Project: testProjectDemo, Cwd: repo, IdempotencyKey: "k2",
 		Command: []string{testProfileAgy, "--prompt-interactive=second"}, Title: "Mission 2",
 	})
 	if err != nil || h2.Data[testKeyRexBlock] != "block:b2" {
@@ -181,8 +181,8 @@ func assertRexInspectWithServer(t *testing.T, rt *domain.RexRuntime, stub *stubR
 		t.Fatalf("Inspect did not pass persisted rex_server: %v", lastCall.args)
 	}
 
-	if got, _ := lastCall.stdin["method"].(string); got != "process" {
-		t.Fatalf("Inspect block.method payload method = %q, want %q", got, "process")
+	if got, _ := lastCall.stdin["method"].(string); got != testRexMethodProcess {
+		t.Fatalf("Inspect block.method payload method = %q, want %q", got, testRexMethodProcess)
 	}
 }
 
@@ -378,8 +378,9 @@ func TestRexRuntime_SendInputPasteAndEnter(t *testing.T) {
 
 func TestRexRuntime_LaunchResolvesBinaryAndPATH(t *testing.T) {
 	binDir := t.TempDir()
+
 	fakeBin := filepath.Join(binDir, "my-test-agent")
-	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil { //nolint:gosec // the fake agent binary must be executable
 		t.Fatal(err)
 	}
 
@@ -390,13 +391,14 @@ func TestRexRuntime_LaunchResolvesBinaryAndPATH(t *testing.T) {
 	repo := t.TempDir()
 
 	if _, err := rt.Launch(context.Background(), domain.LaunchRequest{
-		MissionID: "M-PATH", Project: "demo", Cwd: repo, IdempotencyKey: "k-path",
-		Command: []string{"my-test-agent", "--model", "opus"}, Title: "Path Test",
+		MissionID: "M-PATH", Project: testProjectDemo, Cwd: repo, IdempotencyKey: "k-path",
+		Command: []string{"my-test-agent", testFlagModel, testModelOpus}, Title: "Path Test",
 	}); err != nil {
 		t.Fatalf("Launch: %v", err)
 	}
 
 	var createCall rexCall
+
 	for _, c := range stub.calls {
 		if extractRexMethod(c.args) == "session.create" {
 			createCall = c
@@ -481,11 +483,11 @@ func TestRexRuntime_InspectDetectsForegroundShellAndProcessTree(t *testing.T) {
 			}
 
 			return []api.MissionShellView{
-					{ID: "pid:4201", Name: "zsh", Command: "/bin/zsh -i", PID: 4201, Source: "process"},
-					{ID: "pid:4202", Name: "bash", Command: "/bin/bash -c npm run dev", PID: 4202, Source: "process"},
-				}, []api.MissionSubagentView{
-					{ID: "pid:4203", AgentType: "claude", Source: "process"},
-				}
+				{ID: "pid:4201", Name: testShellZsh, Command: "/bin/zsh -i", PID: 4201, Source: testSourceProcess},
+				{ID: "pid:4202", Name: testShellBash, Command: "/bin/bash -c npm run dev", PID: 4202, Source: testSourceProcess},
+			}, []api.MissionSubagentView{
+				{ID: "pid:4203", AgentType: domain.AgentClaude, Source: testSourceProcess},
+			}
 		},
 	})
 
@@ -503,7 +505,7 @@ func TestRexRuntime_InspectDetectsForegroundShellAndProcessTree(t *testing.T) {
 		t.Fatalf("Shells = %d (%+v), want 2", len(res.Shells), res.Shells)
 	}
 
-	if len(res.Subagents) != 1 || res.Subagents[0].AgentType != "claude" {
+	if len(res.Subagents) != 1 || res.Subagents[0].AgentType != domain.AgentClaude {
 		t.Fatalf("Subagents = %+v, want 1 claude process", res.Subagents)
 	}
 }

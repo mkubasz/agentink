@@ -138,60 +138,29 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	store, err := eventlog.OpenStore(cfg.DataDir)
+	st, err := openHubStores(cfg, logger)
 	if err != nil {
-		return nil, err
-	}
-
-	duck, err := duckindex.Open(context.Background(), filepath.Join(cfg.DataDir, "hub.duckdb"), logger)
-	if err != nil {
-		_ = store.Close()
-
-		return nil, err
-	}
-
-	profiles, err := agentsdomain.LoadProfiles(cfg.ProfilesFile)
-	if err != nil {
-		_ = duck.Close()
-		_ = store.Close()
-
-		return nil, err
-	}
-
-	skills, err := agentsdomain.LoadSkills(cfg.SkillsFile, cfg.SkillDirs)
-	if err != nil {
-		_ = duck.Close()
-		_ = store.Close()
-
-		return nil, err
-	}
-
-	scoutVault, stewardVault, err := openAuxiliaryVaults(cfg.DataDir, cfg.StewardOffline)
-	if err != nil {
-		_ = duck.Close()
-		_ = store.Close()
-
 		return nil, err
 	}
 
 	a := &App{
-		cfg: cfg, version: version, store: store, duck: duck,
+		cfg: cfg, version: version, store: st.events, duck: st.duck,
 		registry: projdomain.NewRegistry(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
 		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
 		agentRefs:    agentsdomain.NewRefs(),
 		missions:     agentsdomain.NewMissions(),
-		profiles:     profiles,
-		skills:       skills,
+		profiles:     st.profiles,
+		skills:       st.skills,
 		scoutExps:    scoutdomain.NewExpeditions(),
-		scoutVault:   scoutVault,
-		stewardVault: stewardVault,
+		scoutVault:   st.scoutVault,
+		stewardVault: st.stewardVault,
 		specstore:    specdomain.NewStore(),
 		workflowLib:  workflowkit.NewWorkflowLibrary(filepath.Join(cfg.DataDir, "workflows")),
 		sse:          httpapi.NewSSEBroker(),
 		mux:          http.NewServeMux(),
 		webMux:       http.NewServeMux(),
 	}
-	a.bus = bus.New(store, logger)
+	a.bus = bus.New(st.events, logger)
 	a.logger = logger
 	a.village = village.NewHandler(a.registry, a.bus, nil).WithWorkflowLookup(func(slug string) (api.WorkflowDefinition, bool) {
 		pw := a.specstore.Workflow(slug)
@@ -201,66 +170,14 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 		return pw.Definition, true
 	})
-	a.health = newHealthHandler(cfg.DataDir, duck, logger)
+	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
 	a.confirm = confirmanswer.New(a.bus, a.questions, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
 	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
 	a.workflowHandler = manageworkflow.New(a.registry, a.workflowLib, a.scanner, a.bus, nil)
 	a.planHandler = manageplan.New(a.registry, a.specstore, a.duck, manageplan.WithOnChanged(a.notifySpecsRescanned))
 
-	if err := a.wireShare(); err != nil {
-		_ = a.Close()
-
-		return nil, err
-	}
-
-	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
-	a.bus.Subscribe("inbox.projection", func(_ context.Context, e eventlog.Envelope) error { return a.inbox.Apply(e) })
-	a.bus.Subscribe("inbox.questions", func(_ context.Context, e eventlog.Envelope) error { return a.questions.Apply(e) })
-	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
-	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
-	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
-	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
-	a.bus.Subscribe("scout.expeditions", func(_ context.Context, e eventlog.Envelope) error { return a.scoutExps.Apply(e) })
-	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
-		if err := a.duck.ApplyEvent(ctx, e); err != nil {
-			a.logger.Warn("duckindex apply failed", "type", e.Type, "id", e.ID, "err", err)
-		}
-
-		return nil
-	})
-	a.wireRender()
-	a.wireActivity()
-	a.wireOptionalWorkers()
-	a.bus.React("ink.publishpage", publishpage.New(a.bus, a.share, nil).Handle, publishpage.EventRendered)
-	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
-		a.sse.Publish(api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At})
-
-		return nil
-	})
-	a.bus.React("specflow.syncworkspace", func(ctx context.Context, e eventlog.Envelope) error {
-		if proj, err := a.registry.Get(e.Project); err == nil {
-			_ = a.scanner.ScanProject(ctx, proj)
-		}
-
-		return nil
-	}, projdomain.EventRegistered)
-
-	if err := a.initKnowledge(); err != nil {
-		_ = a.Close()
-
-		return nil, err
-	}
-
-	if err := a.initOrders(); err != nil {
-		_ = a.Close()
-
-		return nil, err
-	}
-
-	a.bus.React("knowledge.autoenrich", a.knowledgeAuto.Handle, agentsdomain.EventMissionFinished, specdomain.EventSpecChanged)
-
-	if err := a.replay(); err != nil {
+	if err := a.wire(); err != nil {
 		_ = a.Close()
 
 		return nil, err
@@ -282,6 +199,116 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.routes()
 
 	return a, nil
+}
+
+// wire connects projections, live reactors and workers to the bus, then replays
+// the log. Projections subscribe before the replay so that they see all of it.
+func (a *App) wire() error {
+	if err := a.wireShare(); err != nil {
+		return err
+	}
+
+	a.subscribeProjections()
+	a.wireRender()
+	a.wireActivity()
+	a.wireOptionalWorkers()
+	a.wireReactors()
+
+	if err := a.initKnowledge(); err != nil {
+		return err
+	}
+
+	if err := a.initOrders(); err != nil {
+		return err
+	}
+
+	a.bus.React("knowledge.autoenrich", a.knowledgeAuto.Handle, agentsdomain.EventMissionFinished, specdomain.EventSpecChanged)
+
+	return a.replay()
+}
+
+func (a *App) subscribeProjections() {
+	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
+	a.bus.Subscribe("inbox.projection", func(_ context.Context, e eventlog.Envelope) error { return a.inbox.Apply(e) })
+	a.bus.Subscribe("inbox.questions", func(_ context.Context, e eventlog.Envelope) error { return a.questions.Apply(e) })
+	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
+	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
+	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
+	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
+	a.bus.Subscribe("scout.expeditions", func(_ context.Context, e eventlog.Envelope) error { return a.scoutExps.Apply(e) })
+	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
+		if err := a.duck.ApplyEvent(ctx, e); err != nil {
+			a.logger.Warn("duckindex apply failed", "type", e.Type, "id", e.ID, "err", err)
+		}
+
+		return nil
+	})
+}
+
+func (a *App) wireReactors() {
+	a.bus.React("ink.publishpage", publishpage.New(a.bus, a.share, nil).Handle, publishpage.EventRendered)
+	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
+		a.sse.Publish(api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At})
+
+		return nil
+	})
+	a.bus.React("specflow.syncworkspace", func(ctx context.Context, e eventlog.Envelope) error {
+		if proj, err := a.registry.Get(e.Project); err == nil {
+			_ = a.scanner.ScanProject(ctx, proj)
+		}
+
+		return nil
+	}, projdomain.EventRegistered)
+}
+
+// hubStores is everything New reads from disk before it wires the hub.
+type hubStores struct {
+	events       *eventlog.Store
+	duck         *duckindex.Index
+	profiles     *agentsdomain.ProfilesCatalog
+	skills       *agentsdomain.SkillsCatalog
+	scoutVault   *scoutdomain.EquipmentVault
+	stewardVault *stewarddomain.Vault
+}
+
+func openHubStores(cfg config.Config, logger *slog.Logger) (*hubStores, error) {
+	events, err := eventlog.OpenStore(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+
+	duck, err := duckindex.Open(context.Background(), filepath.Join(cfg.DataDir, "hub.duckdb"), logger)
+	if err != nil {
+		_ = events.Close()
+
+		return nil, err
+	}
+
+	st := &hubStores{events: events, duck: duck}
+	if err := st.loadCatalogs(cfg); err != nil {
+		_ = duck.Close()
+		_ = events.Close()
+
+		return nil, err
+	}
+
+	return st, nil
+}
+
+func (st *hubStores) loadCatalogs(cfg config.Config) error {
+	var err error
+
+	if st.profiles, err = agentsdomain.LoadProfiles(cfg.ProfilesFile); err != nil {
+		return err
+	}
+
+	if st.skills, err = agentsdomain.LoadSkills(cfg.SkillsFile, cfg.SkillDirs); err != nil {
+		return err
+	}
+
+	st.scoutVault, st.stewardVault, err = openAuxiliaryVaults(cfg.DataDir, cfg.StewardOffline)
+
+	return err
 }
 
 func openAuxiliaryVaults(dataDir string, stewardOffline bool) (*scoutdomain.EquipmentVault, *stewarddomain.Vault, error) {
@@ -592,6 +619,7 @@ func (a *App) routes() {
 	a.activityRoutes()
 	a.workspaceFileRoutes()
 	a.missionChangesRoutes()
+
 	if a.cfg.WebDir != "" {
 		a.webMux.Handle("/", web.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))
 	} else {

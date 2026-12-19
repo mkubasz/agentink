@@ -92,7 +92,7 @@ func (b *BatchTagger) EnrichWithScope(
 		return buildEmptyEnrichResponse(req, mode, skipped), nil, nil
 	}
 
-	if mode == "llm" && b.completer == nil {
+	if mode == enrichModeLLM && b.completer == nil {
 		return api.KnowledgeEnrichResponse{}, nil, errors.New("knowledge: no AI provider configured for LLM batch tagging")
 	}
 
@@ -126,19 +126,19 @@ func (b *BatchTagger) classifyBatch(
 	scopeCtx *ScopeContext,
 	batchSize int,
 ) ([]api.DecisionEnrichment, enrichRunMeta, error) {
-	meta := enrichRunMeta{mode: "heuristic"}
+	meta := enrichRunMeta{mode: enrichModeHeuristic}
 
-	if (mode == "llm" || mode == "auto") && b.completer != nil {
+	if (mode == enrichModeLLM || mode == enrichModeAuto) && b.completer != nil {
 		llmItems, prov, mod, err := b.enrichWithLLM(ctx, toProcess, allCandidates, knownComponents, req, scopeCtx, batchSize)
 		if err == nil && len(llmItems) > 0 {
-			meta.mode = "llm"
+			meta.mode = enrichModeLLM
 			meta.providerID = prov
 			meta.model = mod
 
 			return llmItems, meta, nil
 		}
 
-		if mode == "llm" {
+		if mode == enrichModeLLM {
 			return nil, enrichRunMeta{}, fmt.Errorf("knowledge: llm batch tagging failed: %w", err)
 		}
 
@@ -258,7 +258,7 @@ func resolveRequestScopeID(kind, project, planID, specID, missionID, scoutID str
 func normalizeEnrichMode(raw string) string {
 	mode := strings.ToLower(strings.TrimSpace(raw))
 	if mode == "" {
-		return "auto"
+		return enrichModeAuto
 	}
 
 	return mode

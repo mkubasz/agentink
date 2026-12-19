@@ -573,14 +573,14 @@ type SkillPreviewItem struct {
 
 // MissionPreviewRequest is POST /v1/projects/{slug}/missions/preview or POST /v1/missions/preview.
 type MissionPreviewRequest struct {
-	Project  string   `json:"project,omitempty"`
-	Cwd      string   `json:"cwd,omitempty"`
-	Profile  string   `json:"profile,omitempty"`
-	Model    string   `json:"model,omitempty"`
-	Effort   string   `json:"effort,omitempty"`
-	SpecID   string   `json:"spec_id,omitempty"`
-	Workflow string   `json:"workflow,omitempty"`
-	Stage    string   `json:"stage,omitempty"`
+	Project         string   `json:"project,omitempty"`
+	Cwd             string   `json:"cwd,omitempty"`
+	Profile         string   `json:"profile,omitempty"`
+	Model           string   `json:"model,omitempty"`
+	Effort          string   `json:"effort,omitempty"`
+	SpecID          string   `json:"spec_id,omitempty"`
+	Workflow        string   `json:"workflow,omitempty"`
+	Stage           string   `json:"stage,omitempty"`
 	Prompt          string   `json:"prompt,omitempty"`
 	Tags            []string `json:"tags,omitempty"`
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
@@ -598,14 +598,14 @@ type MissionPreviewResponse struct {
 
 // LaunchMissionRequest is POST /v1/projects/{slug}/missions or POST /v1/missions.
 type LaunchMissionRequest struct {
-	Project        string   `json:"project,omitempty"`
-	Cwd            string   `json:"cwd,omitempty"`
-	Profile        string   `json:"profile,omitempty"`
-	Model          string   `json:"model,omitempty"`
-	Effort         string   `json:"effort,omitempty"`
-	SpecID         string   `json:"spec_id,omitempty"`
-	Workflow       string   `json:"workflow,omitempty"`
-	Stage          string   `json:"stage,omitempty"`
+	Project         string   `json:"project,omitempty"`
+	Cwd             string   `json:"cwd,omitempty"`
+	Profile         string   `json:"profile,omitempty"`
+	Model           string   `json:"model,omitempty"`
+	Effort          string   `json:"effort,omitempty"`
+	SpecID          string   `json:"spec_id,omitempty"`
+	Workflow        string   `json:"workflow,omitempty"`
+	Stage           string   `json:"stage,omitempty"`
 	Prompt          string   `json:"prompt"`
 	Tags            []string `json:"tags,omitempty"`
 	IdempotencyKey  string   `json:"idempotency_key,omitempty"`
@@ -744,10 +744,10 @@ const (
 	// tool calls); the turn's last reply stays on turn_end (INK-15).
 	ActivityAssistantMessage = "assistant_message"
 	// ActivityThinking is the visible reasoning of an agent's message.
-	ActivityThinking = "thinking"
-	ActivitySessionEnd        = "session_end"
-	ActivityHubStopped        = "hub_stopped"
-	ActivityHubStarted        = "hub_started"
+	ActivityThinking   = "thinking"
+	ActivitySessionEnd = "session_end"
+	ActivityHubStopped = "hub_stopped"
+	ActivityHubStarted = "hub_started"
 )
 
 // ClippedText is a masked text field of an activity record; over the clip
@@ -836,15 +836,15 @@ type AttachmentResponse struct {
 // FileContentResponse is returned by GET /v1/files/content for the embedded
 // CodeMirror 6 viewer and unified diff review modal.
 type FileContentResponse struct {
-	Path        string `json:"path"`
-	RelPath     string `json:"rel_path,omitempty"`
-	Root        string `json:"root,omitempty"`
-	Language    string `json:"language,omitempty"`
-	Content     string `json:"content"`
-	Original    string `json:"original,omitempty"`
-	HasDiff     bool   `json:"has_diff,omitempty"`
-	Size        int64  `json:"size"`
-	LineCount   int    `json:"line_count"`
+	Path      string `json:"path"`
+	RelPath   string `json:"rel_path,omitempty"`
+	Root      string `json:"root,omitempty"`
+	Language  string `json:"language,omitempty"`
+	Content   string `json:"content"`
+	Original  string `json:"original,omitempty"`
+	HasDiff   bool   `json:"has_diff,omitempty"`
+	Size      int64  `json:"size"`
+	LineCount int    `json:"line_count"`
 }
 
 // FileSearchItem is one entry returned by GET /v1/files/search.

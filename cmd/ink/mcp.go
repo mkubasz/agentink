@@ -16,6 +16,11 @@ import (
 const (
 	mcpProtocolVersion = "2024-11-05"
 	mcpMaxLineBytes    = 4 << 20 // 4 MiB
+	mcpJSONRPCVersion  = "2.0"
+	mcpContentText     = "text"
+	mcpKeyAction       = "action"
+	schemaType         = "type"
+	schemaDescription  = "description"
 )
 
 type mcpRequest struct {
@@ -106,6 +111,7 @@ agy mcp add agentink -- %s mcp
 func (c *cli) serveMCP() error {
 	scanner := bufio.NewScanner(c.stdin)
 	scanner.Buffer(make([]byte, 64*1024), mcpMaxLineBytes)
+
 	enc := json.NewEncoder(c.stdout)
 	enc.SetEscapeHTML(false)
 
@@ -118,7 +124,7 @@ func (c *cli) serveMCP() error {
 		var req mcpRequest
 		if err := json.Unmarshal([]byte(line), &req); err != nil {
 			_ = enc.Encode(mcpResponse{
-				JSONRPC: "2.0",
+				JSONRPC: mcpJSONRPCVersion,
 				Error:   &mcpRPCError{Code: -32700, Message: "parse error: " + err.Error()},
 			})
 
@@ -152,7 +158,7 @@ func (c *cli) handleMCPRequest(req mcpRequest) *mcpResponse {
 	switch req.Method {
 	case "initialize":
 		return &mcpResponse{
-			JSONRPC: "2.0",
+			JSONRPC: mcpJSONRPCVersion,
 			ID:      req.ID,
 			Result: map[string]any{
 				"protocolVersion": mcpProtocolVersion,
@@ -168,18 +174,18 @@ func (c *cli) handleMCPRequest(req mcpRequest) *mcpResponse {
 			},
 		}
 	case "ping":
-		return &mcpResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}
+		return &mcpResponse{JSONRPC: mcpJSONRPCVersion, ID: req.ID, Result: map[string]any{}}
 	case "tools/list":
-		return &mcpResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": mcpTools()}}
+		return &mcpResponse{JSONRPC: mcpJSONRPCVersion, ID: req.ID, Result: map[string]any{"tools": mcpTools()}}
 	case "tools/call":
 		return c.handleMCPToolCall(req)
 	case "resources/list":
-		return &mcpResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"resources": mcpResources()}}
+		return &mcpResponse{JSONRPC: mcpJSONRPCVersion, ID: req.ID, Result: map[string]any{"resources": mcpResources()}}
 	case "resources/read":
 		return c.handleMCPResourceRead(req)
 	default:
 		return &mcpResponse{
-			JSONRPC: "2.0",
+			JSONRPC: mcpJSONRPCVersion,
 			ID:      req.ID,
 			Error:   &mcpRPCError{Code: -32601, Message: "method not found: " + req.Method},
 		}
@@ -194,7 +200,7 @@ func (c *cli) handleMCPToolCall(req mcpRequest) *mcpResponse {
 
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return &mcpResponse{
-			JSONRPC: "2.0",
+			JSONRPC: mcpJSONRPCVersion,
 			ID:      req.ID,
 			Error:   &mcpRPCError{Code: -32602, Message: "invalid params: " + err.Error()},
 		}
@@ -206,10 +212,10 @@ func (c *cli) handleMCPToolCall(req mcpRequest) *mcpResponse {
 	out, err := c.dispatchMCPTool(ctx, params.Name, params.Arguments)
 	if err != nil {
 		return &mcpResponse{
-			JSONRPC: "2.0",
+			JSONRPC: mcpJSONRPCVersion,
 			ID:      req.ID,
 			Result: mcpToolResult{
-				Content: []mcpContentBlock{{Type: "text", Text: err.Error()}},
+				Content: []mcpContentBlock{{Type: mcpContentText, Text: err.Error()}},
 				IsError: true,
 			},
 		}
@@ -218,10 +224,10 @@ func (c *cli) handleMCPToolCall(req mcpRequest) *mcpResponse {
 	b, _ := json.MarshalIndent(out, "", "  ")
 
 	return &mcpResponse{
-		JSONRPC: "2.0",
+		JSONRPC: mcpJSONRPCVersion,
 		ID:      req.ID,
 		Result: mcpToolResult{
-			Content: []mcpContentBlock{{Type: "text", Text: string(b)}},
+			Content: []mcpContentBlock{{Type: mcpContentText, Text: string(b)}},
 		},
 	}
 }
@@ -233,7 +239,7 @@ func (c *cli) handleMCPResourceRead(req mcpRequest) *mcpResponse {
 
 	if err := json.Unmarshal(req.Params, &params); err != nil || params.URI == "" {
 		return &mcpResponse{
-			JSONRPC: "2.0",
+			JSONRPC: mcpJSONRPCVersion,
 			ID:      req.ID,
 			Error:   &mcpRPCError{Code: -32602, Message: "uri is required"},
 		}
@@ -254,7 +260,7 @@ func (c *cli) handleMCPResourceRead(req mcpRequest) *mcpResponse {
 		data, err = c.client.Status(ctx)
 	default:
 		return &mcpResponse{
-			JSONRPC: "2.0",
+			JSONRPC: mcpJSONRPCVersion,
 			ID:      req.ID,
 			Error:   &mcpRPCError{Code: -32602, Message: "unknown resource URI: " + params.URI},
 		}
@@ -262,7 +268,7 @@ func (c *cli) handleMCPResourceRead(req mcpRequest) *mcpResponse {
 
 	if err != nil {
 		return &mcpResponse{
-			JSONRPC: "2.0",
+			JSONRPC: mcpJSONRPCVersion,
 			ID:      req.ID,
 			Error:   &mcpRPCError{Code: -32000, Message: err.Error()},
 		}
@@ -271,7 +277,7 @@ func (c *cli) handleMCPResourceRead(req mcpRequest) *mcpResponse {
 	b, _ := json.MarshalIndent(data, "", "  ")
 
 	return &mcpResponse{
-		JSONRPC: "2.0",
+		JSONRPC: mcpJSONRPCVersion,
 		ID:      req.ID,
 		Result: map[string]any{
 			"contents": []map[string]any{{
@@ -335,22 +341,24 @@ func (c *cli) mcpOverview(ctx context.Context, raw json.RawMessage) (any, error)
 	}, nil
 }
 
+type mcpInboxArgs struct {
+	Action     string           `json:"action"`
+	Project    string           `json:"project"`
+	QuestionID string           `json:"question_id"`
+	Reason     string           `json:"reason"`
+	Kind       string           `json:"kind"`
+	Title      string           `json:"title"`
+	Body       string           `json:"body"`
+	Critical   bool             `json:"critical"`
+	SpecID     string           `json:"spec_id"`
+	RoundID    string           `json:"round_id"`
+	Area       string           `json:"area"`
+	Tags       []string         `json:"tags"`
+	Options    []map[string]any `json:"options"`
+}
+
 func (c *cli) mcpInbox(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		Action     string           `json:"action"`
-		Project    string           `json:"project"`
-		QuestionID string           `json:"question_id"`
-		Reason     string           `json:"reason"`
-		Kind       string           `json:"kind"`
-		Title      string           `json:"title"`
-		Body       string           `json:"body"`
-		Critical   bool             `json:"critical"`
-		SpecID     string           `json:"spec_id"`
-		RoundID    string           `json:"round_id"`
-		Area       string           `json:"area"`
-		Tags       []string         `json:"tags"`
-		Options    []map[string]any `json:"options"`
-	}
+	var args mcpInboxArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, err
 	}
@@ -371,51 +379,67 @@ func (c *cli) mcpInbox(ctx context.Context, raw json.RawMessage) (any, error) {
 
 		return c.client.WithdrawQuestion(ctx, args.QuestionID, api.WithdrawQuestionRequest{Reason: args.Reason})
 	case "ask":
-		if args.Title == "" {
-			return nil, errors.New("title is required for action=ask")
-		}
-
-		kind := args.Kind
-		if kind == "" {
-			if len(args.Options) >= 2 {
-				kind = "decision"
-			} else {
-				kind = "brief"
-			}
-		}
-
-		qDoc := map[string]any{"kind": kind, "title": args.Title}
-		if args.Body != "" {
-			qDoc["body"] = args.Body
-		}
-		if args.Critical {
-			qDoc["critical"] = true
-		}
-		if args.SpecID != "" {
-			qDoc["spec_id"] = args.SpecID
-		}
-		if args.RoundID != "" {
-			qDoc["round_id"] = args.RoundID
-		}
-		if args.Area != "" {
-			qDoc["area"] = args.Area
-		}
-		if len(args.Tags) > 0 {
-			qDoc["tags"] = args.Tags
-		}
-		if len(args.Options) > 0 {
-			qDoc["options"] = args.Options
-		}
-
-		qBytes, err := json.Marshal(qDoc)
-		if err != nil {
-			return nil, err
-		}
-
-		return c.client.Ask(ctx, api.AskRequest{Project: args.Project, Cwd: c.cwd, Question: qBytes})
+		return c.mcpInboxAsk(ctx, args)
 	default:
 		return nil, fmt.Errorf("unknown inbox action %q (expected list|ask|answer|withdraw)", args.Action)
 	}
+}
+
+func (c *cli) mcpInboxAsk(ctx context.Context, args mcpInboxArgs) (any, error) {
+	if args.Title == "" {
+		return nil, errors.New("title is required for action=ask")
+	}
+
+	qBytes, err := json.Marshal(args.questionDoc())
+	if err != nil {
+		return nil, err
+	}
+
+	return c.client.Ask(ctx, api.AskRequest{Project: args.Project, Cwd: c.cwd, Question: qBytes})
+}
+
+// questionDoc is the question JSON for action=ask: a missing kind is a
+// decision when there are at least two options, else a brief.
+func (a mcpInboxArgs) questionDoc() map[string]any {
+	kind := a.Kind
+	if kind == "" {
+		if len(a.Options) >= 2 {
+			kind = "decision"
+		} else {
+			kind = "brief"
+		}
+	}
+
+	qDoc := map[string]any{"kind": kind, "title": a.Title}
+	if a.Body != "" {
+		qDoc["body"] = a.Body
+	}
+
+	if a.Critical {
+		qDoc["critical"] = true
+	}
+
+	if a.SpecID != "" {
+		qDoc["spec_id"] = a.SpecID
+	}
+
+	if a.RoundID != "" {
+		qDoc["round_id"] = a.RoundID
+	}
+
+	if a.Area != "" {
+		qDoc[keyArea] = a.Area
+	}
+
+	if len(a.Tags) > 0 {
+		qDoc["tags"] = a.Tags
+	}
+
+	if len(a.Options) > 0 {
+		qDoc["options"] = a.Options
+	}
+
+	return qDoc
 }
 
 func (c *cli) mcpSpec(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -438,7 +462,7 @@ func (c *cli) mcpSpec(ctx context.Context, raw json.RawMessage) (any, error) {
 
 	switch args.Action {
 	case "", subcmdList:
-		q := map[string]string{keyProject: args.Project, "plan": args.Plan, "column": args.Column, "area": args.Area}
+		q := map[string]string{keyProject: args.Project, "plan": args.Plan, keyColumn: args.Column, keyArea: args.Area}
 		if args.All {
 			q["include_archived"] = "true"
 		}
@@ -508,7 +532,7 @@ func (c *cli) mcpMission(ctx context.Context, raw json.RawMessage) (any, error) 
 		}
 
 		return c.client.Missions(ctx, q)
-	case "launch":
+	case subcmdLaunch:
 		return c.client.LaunchMission(ctx, args.Project, api.LaunchMissionRequest{
 			Project:         args.Project,
 			Cwd:             args.Cwd,
@@ -570,7 +594,7 @@ func (c *cli) mcpScout(ctx context.Context, raw json.RawMessage) (any, error) {
 			Profile:   args.Profile,
 			AutoStart: args.AutoStart,
 		})
-	case "launch":
+	case subcmdLaunch:
 		return c.client.LaunchScoutExpedition(ctx, args.ID)
 	default:
 		return nil, fmt.Errorf("unknown scout action %q (expected list|show|create|launch)", args.Action)
@@ -595,7 +619,7 @@ func (c *cli) mcpProject(ctx context.Context, raw json.RawMessage) (any, error) 
 	switch args.Action {
 	case "", subcmdList:
 		return c.client.Projects(ctx)
-	case "add":
+	case subcmdAdd:
 		return c.client.RegisterProject(ctx, api.RegisterProjectRequest{
 			Path:         args.Path,
 			Slug:         args.Slug,
@@ -619,7 +643,7 @@ func mcpResources() []mcpResource {
 
 func mcpObjSchema(props map[string]any, required ...string) map[string]any {
 	s := map[string]any{
-		"type":       "object",
+		schemaType:   "object",
 		"properties": props,
 	}
 	if len(required) > 0 {
@@ -630,33 +654,37 @@ func mcpObjSchema(props map[string]any, required ...string) map[string]any {
 }
 
 func mcpTools() []mcpTool {
-	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+	str := func(desc string) map[string]any { return map[string]any{schemaType: "string", schemaDescription: desc} }
 	enumStr := func(desc string, vals ...string) map[string]any {
-		return map[string]any{"type": "string", "enum": vals, "description": desc}
+		return map[string]any{schemaType: "string", "enum": vals, schemaDescription: desc}
 	}
-	boolProp := func(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
-	intProp := func(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
+	boolProp := func(desc string) map[string]any {
+		return map[string]any{schemaType: "boolean", schemaDescription: desc}
+	}
+	intProp := func(desc string) map[string]any {
+		return map[string]any{schemaType: "integer", schemaDescription: desc}
+	}
 	strArr := func(desc string) map[string]any {
-		return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": desc}
+		return map[string]any{schemaType: "array", "items": map[string]any{schemaType: "string"}, schemaDescription: desc}
 	}
 
 	return []mcpTool{
 		{
 			Name:        "agentink_overview",
 			Description: "One-shot workspace snapshot: hub status, registered projects, open Inbox questions, recent missions, and Scout expeditions.",
-			InputSchema: mcpObjSchema(map[string]any{"project": str("Optional project slug filter")}),
+			InputSchema: mcpObjSchema(map[string]any{keyProject: str("Optional project slug filter")}),
 		},
 		{
 			Name:        "agentink_inbox",
 			Description: "Owner Inbox collaboration: list open questions, ask a structured decision question, read a confirmed answer, or withdraw a stale question.",
 			InputSchema: mcpObjSchema(map[string]any{
-				"action":      enumStr("Operation", "list", "ask", "answer", "withdraw"),
-				"project":     str("Project slug"),
+				mcpKeyAction:  enumStr("Operation", "list", "ask", "answer", "withdraw"),
+				keyProject:    str("Project slug"),
 				"question_id": str("Question ULID (for answer/withdraw)"),
 				"title":       str("Question title (for ask)"),
 				"body":        str("Markdown context (for ask)"),
 				"kind":        str("decision|brief|critique|proposals|stamp"),
-				"options":     map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "2-4 options for decision questions"},
+				"options":     map[string]any{schemaType: "array", "items": map[string]any{schemaType: "object"}, schemaDescription: "2-4 options for decision questions"},
 				"round_id":    str("Optional Clarify round ID"),
 				"spec_id":     str("Optional spec ID"),
 				"critical":    boolProp("Require explicit Approve/Reject stamp"),
@@ -667,23 +695,23 @@ func mcpTools() []mcpTool {
 			Name:        "agentink_spec",
 			Description: "Kanban specs & base plans: list specs, show a compact spec summary, move a spec across stages, append a log line, or list base plans.",
 			InputSchema: mcpObjSchema(map[string]any{
-				"action":  enumStr("Operation", "list", "show", "move", "log", "plans"),
-				"project": str("Project slug"),
-				"spec_id": str("Spec ID e.g. INK-8"),
-				"column":  str("Target column/stage (for list filter or move)"),
-				"status":  str("todo|doing|blocked|done (for move)"),
-				"note":    str("Log note (for move or log)"),
-				"full":    boolProp("Include raw Markdown (for show; default false to save tokens)"),
-				"all":     boolProp("Include archived specs (for list)"),
+				mcpKeyAction: enumStr("Operation", "list", "show", "move", "log", "plans"),
+				keyProject:   str("Project slug"),
+				"spec_id":    str("Spec ID e.g. INK-8"),
+				"column":     str("Target column/stage (for list filter or move)"),
+				"status":     str("todo|doing|blocked|done (for move)"),
+				"note":       str("Log note (for move or log)"),
+				"full":       boolProp("Include raw Markdown (for show; default false to save tokens)"),
+				"all":        boolProp("Include archived specs (for list)"),
 			}, "action"),
 		},
 		{
 			Name:        "agentink_mission",
 			Description: "Control live agent missions in Rex: list missions, launch a new Claude/Antigravity mission (with optional skip_permissions), send chat text or a raw key, stop, or read activity timeline.",
 			InputSchema: mcpObjSchema(map[string]any{
-				"action":           enumStr("Operation", "list", "launch", "send", "stop", "activity"),
+				mcpKeyAction:       enumStr("Operation", "list", "launch", "send", "stop", "activity"),
 				"mission_id":       str("Mission ULID (for send/stop/activity)"),
-				"project":          str("Project slug (optional for standalone global launch)"),
+				keyProject:         str("Project slug (optional for standalone global launch)"),
 				"cwd":              str("Optional working directory"),
 				"profile":          str("Agent profile: agy or claude"),
 				"model":            str("Optional model override"),
@@ -701,9 +729,9 @@ func mcpTools() []mcpTool {
 			Name:        "agentink_scout",
 			Description: "Manage Scout research expeditions: list, show, create, or launch an expedition.",
 			InputSchema: mcpObjSchema(map[string]any{
-				"action":     enumStr("Operation", "list", "show", "create", "launch"),
+				mcpKeyAction: enumStr("Operation", "list", "show", "create", "launch"),
 				"id":         str("Expedition ID (for show/launch)"),
-				"project":    str("Optional project slug"),
+				keyProject:   str("Optional project slug"),
 				"topic":      str("Research topic (for create)"),
 				"objective":  str("Research objective (for create)"),
 				"profile":    str("agy or claude"),
@@ -714,14 +742,14 @@ func mcpTools() []mcpTool {
 			Name:        "agentink_project",
 			Description: "List or register local repositories on the AgentInk World Map.",
 			InputSchema: mcpObjSchema(map[string]any{
-				"action":       enumStr("Operation", "list", "add"),
-				"path":         str("Absolute path to repository (for add)"),
-				"slug":         str("Short project slug"),
-				"name":         str("Display name"),
-				"specs_dir":    str("Specs directory (default docs/specs)"),
-				"orchestrator": str("rex|herdr|headless|none"),
-				"type":         str("go|python|web|rust"),
-				"tags":         strArr("Optional project tags"),
+				mcpKeyAction:    enumStr("Operation", "list", "add"),
+				"path":          str("Absolute path to repository (for add)"),
+				"slug":          str("Short project slug"),
+				"name":          str("Display name"),
+				"specs_dir":     str("Specs directory (default docs/specs)"),
+				keyOrchestrator: str("rex|herdr|headless|none"),
+				schemaType:      str("go|python|web|rust"),
+				"tags":          strArr("Optional project tags"),
 			}, "action"),
 		},
 	}

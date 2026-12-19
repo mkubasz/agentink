@@ -176,6 +176,7 @@ func (s *ReportStore) persistLocked() error {
 	}
 
 	bw := bufio.NewWriter(tmp)
+
 	for _, r := range s.reports {
 		line, err := json.Marshal(r)
 		if err != nil {

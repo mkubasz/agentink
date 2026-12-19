@@ -32,7 +32,7 @@ var (
 func (a *App) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentUploadBytes+64<<10)
 
-	if err := r.ParseMultipartForm(4 << 20); err != nil {
+	if err := r.ParseMultipartForm(4 << 20); err != nil { //nolint:gosec // MaxBytesReader above caps the body
 		if strings.Contains(err.Error(), "request body too large") {
 			httpapi.WriteError(w, http.StatusRequestEntityTooLarge, errAttachmentTooLarge)
 
@@ -84,7 +84,7 @@ func (a *App) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dstPath := filepath.Join(dir, safeName)
-	if err := os.WriteFile(dstPath, data, 0o600); err != nil {
+	if err := os.WriteFile(dstPath, data, 0o600); err != nil { //nolint:gosec // safeName is a sanitized base name under a server-made id
 		httpapi.WriteError(w, http.StatusInternalServerError, fmt.Errorf("write attachment: %w", err))
 
 		return

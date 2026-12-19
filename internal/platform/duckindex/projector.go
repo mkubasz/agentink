@@ -461,6 +461,7 @@ func (idx *Index) applyMissionReopened(ctx context.Context, e eventlog.Envelope)
 	}
 
 	handleJSON := ""
+
 	if len(d.Handle) > 0 {
 		if raw, err := json.Marshal(d.Handle); err == nil {
 			handleJSON = string(raw)

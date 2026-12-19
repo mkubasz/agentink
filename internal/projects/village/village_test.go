@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -50,7 +51,16 @@ func TestLoadSaveResetVillage(t *testing.T) {
 
 	repo := t.TempDir()
 
-	// Absent file returns default layout.
+	assertAbsentVillageLoadsDefault(t, repo)
+	saveCustomVillage(t, repo)
+	assertSavedVillageReloads(t, repo)
+	assertResetRemovesVillage(t, repo)
+}
+
+// assertAbsentVillageLoadsDefault checks that an absent file returns the default layout.
+func assertAbsentVillageLoadsDefault(t *testing.T, repo string) {
+	t.Helper()
+
 	def, present, err := Load(repo)
 	if err != nil || present {
 		t.Fatalf("Load absent = (%v, %v, %v), want default with present=false", def, present, err)
@@ -59,11 +69,15 @@ func TestLoadSaveResetVillage(t *testing.T) {
 	if len(def.Buildings) != 9 {
 		t.Fatalf("default buildings = %d, want 9", len(def.Buildings))
 	}
+}
 
-	// Save custom layout.
+// saveCustomVillage saves a custom layout and checks its normalized form.
+func saveCustomVillage(t *testing.T, repo string) {
+	t.Helper()
+
 	custom := api.VillageLayout{
 		Buildings: []api.VillageBuilding{
-			{Type: "forge", Label: "API Forge", GX: 1, GY: 2, FilterArea: "api"},
+			{Type: bTypeForge, Label: "API Forge", GX: 1, GY: 2, FilterArea: "api"},
 			{Type: "garrison", GX: 4, GY: 4},
 		},
 		Roads: []string{"2,2", "3,2", "2,2"},
@@ -81,8 +95,12 @@ func TestLoadSaveResetVillage(t *testing.T) {
 	if len(saved.Roads) != 2 {
 		t.Fatalf("expected deduplicated roads len=2, got %+v", saved.Roads)
 	}
+}
 
-	// Reload from disk.
+// assertSavedVillageReloads reloads the saved layout from disk.
+func assertSavedVillageReloads(t *testing.T, repo string) {
+	t.Helper()
+
 	loaded, present, err := Load(repo)
 	if err != nil || !present {
 		t.Fatalf("Load after save = (%v, %v, %v)", loaded, present, err)
@@ -91,8 +109,12 @@ func TestLoadSaveResetVillage(t *testing.T) {
 	if len(loaded.Buildings) != 2 || loaded.Buildings[0].FilterArea != "api" {
 		t.Fatalf("loaded mismatch: %+v", loaded)
 	}
+}
 
-	// Reset deletes .agentink/village.json and returns default.
+// assertResetRemovesVillage checks that Reset deletes .agentink/village.json and returns the default.
+func assertResetRemovesVillage(t *testing.T, repo string) {
+	t.Helper()
+
 	afterReset, err := Reset(repo)
 	if err != nil {
 		t.Fatalf("Reset: %v", err)
@@ -123,15 +145,15 @@ func TestValidateRejectsInvalidLayouts(t *testing.T) {
 		{
 			name: "out of bounds coordinates",
 			layout: api.VillageLayout{
-				Buildings: []api.VillageBuilding{{Type: "forge", GX: 8, GY: 0}},
+				Buildings: []api.VillageBuilding{{Type: bTypeForge, GX: 8, GY: 0}},
 			},
 		},
 		{
 			name: "duplicate tile",
 			layout: api.VillageLayout{
 				Buildings: []api.VillageBuilding{
-					{Type: "forge", GX: 2, GY: 3},
-					{Type: "oak", GX: 2, GY: 3},
+					{Type: bTypeForge, GX: 2, GY: 3},
+					{Type: bTypeOak, GX: 2, GY: 3},
 				},
 			},
 		},
@@ -140,8 +162,8 @@ func TestValidateRejectsInvalidLayouts(t *testing.T) {
 			layout: api.VillageLayout{
 				GridSize: 8,
 				Buildings: []api.VillageBuilding{
-					{Type: "forge", GX: 2, GY: 3},
-					{Type: "oak", GX: 3, GY: 3},
+					{Type: bTypeForge, GX: 2, GY: 3},
+					{Type: bTypeOak, GX: 3, GY: 3},
 				},
 			},
 		},
@@ -150,8 +172,8 @@ func TestValidateRejectsInvalidLayouts(t *testing.T) {
 			layout: api.VillageLayout{
 				GridSize: 8,
 				Buildings: []api.VillageBuilding{
-					{Type: "forge", GX: 2, GY: 3},
-					{Type: "oak", GX: 3, GY: 4},
+					{Type: bTypeForge, GX: 2, GY: 3},
+					{Type: bTypeOak, GX: 3, GY: 4},
 				},
 			},
 		},
@@ -160,7 +182,7 @@ func TestValidateRejectsInvalidLayouts(t *testing.T) {
 			layout: api.VillageLayout{
 				GridSize: 8,
 				Buildings: []api.VillageBuilding{
-					{Type: "forge", GX: 2, GY: 3},
+					{Type: bTypeForge, GX: 2, GY: 3},
 				},
 				Tiles: []api.VillageTile{
 					{GX: 2, GY: 3, Kind: TileWater},
@@ -198,12 +220,13 @@ func TestSymlinkEscapeRejected(t *testing.T) {
 	t.Parallel()
 
 	repo := t.TempDir()
+
 	outside := filepath.Join(t.TempDir(), "village.json")
 	if err := os.WriteFile(outside, []byte(`{"buildings":[],"roads":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := os.MkdirAll(filepath.Join(repo, ".agentink"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, ".agentink"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 
@@ -229,45 +252,72 @@ func TestHTTPHandlerRoundTrip(t *testing.T) {
 	mux.HandleFunc("PUT /v1/projects/{slug}/village", h.HandlePut)
 	mux.HandleFunc("DELETE /v1/projects/{slug}/village", h.HandleDelete)
 
-	// GET default
+	var pv api.ProjectVillage
+
+	assertGetDefaultVillage(t, mux, &pv)
+	assertPutCustomVillage(t, mux, bus, &pv)
+	assertListVillages(t, mux)
+	assertDeleteResetsVillage(t, mux, bus)
+}
+
+func serveVillageRequest(t *testing.T, mux *http.ServeMux, method, target string, body io.Reader) *httptest.ResponseRecorder {
+	t.Helper()
+
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/projects/demo/village", nil))
+	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), method, target, body))
+
+	return rec
+}
+
+// assertGetDefaultVillage checks GET returns the default layout when none is saved.
+func assertGetDefaultVillage(t *testing.T, mux *http.ServeMux, pv *api.ProjectVillage) {
+	t.Helper()
+
+	rec := serveVillageRequest(t, mux, http.MethodGet, "/v1/projects/demo/village", nil)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	var pv api.ProjectVillage
-	if err := json.Unmarshal(rec.Body.Bytes(), &pv); err != nil {
+	if err := json.Unmarshal(rec.Body.Bytes(), pv); err != nil {
 		t.Fatal(err)
 	}
 
 	if pv.Source != "default" || len(pv.Layout.Buildings) != 9 {
-		t.Fatalf("unexpected default response: %+v", pv)
+		t.Fatalf("unexpected default response: %+v", *pv)
 	}
+}
 
-	// PUT custom
+// assertPutCustomVillage checks PUT saves a custom layout and emits one update event.
+func assertPutCustomVillage(t *testing.T, mux *http.ServeMux, bus *fakeBus, pv *api.ProjectVillage) {
+	t.Helper()
+
 	body := `{"buildings":[{"type":"library","label":"Backend Lab","gx":1,"gy":1,"filterArea":"backend"}],"roads":["1,2"]}`
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/v1/projects/demo/village", bytes.NewBufferString(body)))
+	rec := serveVillageRequest(t, mux, http.MethodPut, "/v1/projects/demo/village", bytes.NewBufferString(body))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	if err := json.Unmarshal(rec.Body.Bytes(), &pv); err != nil {
+	if err := json.Unmarshal(rec.Body.Bytes(), pv); err != nil {
 		t.Fatal(err)
 	}
 
 	if pv.Source != "file" || len(pv.Layout.Buildings) != 1 || pv.Layout.Buildings[0].Label != "Backend Lab" {
-		t.Fatalf("unexpected PUT response: %+v", pv)
+		t.Fatalf("unexpected PUT response: %+v", *pv)
 	}
 
 	if len(bus.events) != 1 || bus.events[0].Type != EventVillageLayoutUpdated {
 		t.Fatalf("expected 1 VillageLayoutUpdated event, got %+v", bus.events)
 	}
+}
 
-	// GET /v1/villages
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/villages?project=demo", nil))
+// assertListVillages checks GET /v1/villages lists the saved village.
+func assertListVillages(t *testing.T, mux *http.ServeMux) {
+	t.Helper()
+
+	rec := serveVillageRequest(t, mux, http.MethodGet, "/v1/villages?project=demo", nil)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("LIST status = %d", rec.Code)
 	}
@@ -280,10 +330,14 @@ func TestHTTPHandlerRoundTrip(t *testing.T) {
 	if len(list.Villages) != 1 || list.Villages[0].Source != "file" {
 		t.Fatalf("unexpected list response: %+v", list)
 	}
+}
 
-	// DELETE resets to default
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/v1/projects/demo/village", nil))
+// assertDeleteResetsVillage checks DELETE resets to the default and emits a second event.
+func assertDeleteResetsVillage(t *testing.T, mux *http.ServeMux, bus *fakeBus) {
+	t.Helper()
+
+	rec := serveVillageRequest(t, mux, http.MethodDelete, "/v1/projects/demo/village", nil)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("DELETE status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -297,7 +351,7 @@ func TestLegacyVillageFileLoadsBackwardsCompatibly(t *testing.T) {
 	t.Parallel()
 
 	repo := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repo, ".agentink"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, ".agentink"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 
@@ -328,8 +382,8 @@ func TestExpandGridIfNeededCentersExistingVillage(t *testing.T) {
 		GridSize: 8,
 		Theme:    ThemeEdo,
 		Buildings: []api.VillageBuilding{
-			{ID: "b1", Type: "forge", GX: 0, GY: 0},
-			{ID: "b2", Type: "oak", GX: 2, GY: 0},
+			{ID: "b1", Type: bTypeForge, GX: 0, GY: 0},
+			{ID: "b2", Type: bTypeOak, GX: 2, GY: 0},
 			{ID: "b3", Type: "gate", GX: 4, GY: 0},
 			{ID: "b4", Type: "garrison", GX: 6, GY: 0},
 			{ID: "b5", Type: "library", GX: 0, GY: 2},

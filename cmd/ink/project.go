@@ -16,7 +16,7 @@ func (c *cli) project(args []string) error {
 	}
 
 	switch args[0] {
-	case "add":
+	case subcmdAdd:
 		return c.projectAdd(args[1:])
 	case subcmdList:
 		if len(args) > 1 {

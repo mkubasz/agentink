@@ -190,7 +190,7 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 			}
 		}
 
-		raw, err := json.Marshal(domain.MissionStateChangedData{
+		h.publishMissionEvent(ctx, view.Project, rec.MissionID, domain.EventMissionStateChanged, domain.MissionStateChangedData{
 			MissionID:      rec.MissionID,
 			State:          next.State,
 			Tool:           next.Tool,
@@ -198,42 +198,42 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 			AgentSessionID: sessionID,
 			Since:          next.Since,
 		})
-		if err == nil {
-			now := h.now().UTC()
-			_ = h.bus.Publish(ctx, eventlog.Envelope{
-				ID:            eventlog.NewID(now),
-				Type:          domain.EventMissionStateChanged,
-				At:            now,
-				Project:       domain.StreamProject(view.Project),
-				Subject:       "mission/" + rec.MissionID,
-				Rev:           1,
-				CorrelationID: rec.MissionID,
-				Data:          raw,
-			})
-		}
 	}
 
-	// Closing a manually opened/external session (e.g. Claude inside a shell Rex pane
-	// or plain terminal) finishes the mission cleanly; ignore `/clear` resets and
-	// subagent session events.
-	if rec.Kind == api.ActivitySessionEnd && strings.TrimSpace(rec.SubagentID) == "" && !domain.IsTerminalMissionStatus(view.Status) &&
-		(view.RuntimeKind == domain.RuntimeKindExternal || view.Workflow == "External Session") &&
-		(rec.Text == nil || !strings.EqualFold(strings.TrimSpace(rec.Text.Text), "clear")) {
-		raw, err := json.Marshal(domain.MissionFinishedData{MissionID: rec.MissionID, ExitCode: 0})
-		if err == nil {
-			now := h.now().UTC()
-			_ = h.bus.Publish(ctx, eventlog.Envelope{
-				ID:            eventlog.NewID(now),
-				Type:          domain.EventMissionFinished,
-				At:            now,
-				Project:       domain.StreamProject(view.Project),
-				Subject:       "mission/" + rec.MissionID,
-				Rev:           1,
-				CorrelationID: rec.MissionID,
-				Data:          raw,
-			})
-		}
+	if endsExternalSession(rec, view) {
+		h.publishMissionEvent(ctx, view.Project, rec.MissionID, domain.EventMissionFinished, domain.MissionFinishedData{MissionID: rec.MissionID, ExitCode: 0})
 	}
+}
+
+// endsExternalSession reports whether rec closes a manually opened/external
+// session (e.g. Claude inside a shell Rex pane or plain terminal), which
+// finishes the mission cleanly; `/clear` resets and subagent session events do
+// not count.
+func endsExternalSession(rec api.MissionActivity, view api.MissionView) bool {
+	return rec.Kind == api.ActivitySessionEnd && strings.TrimSpace(rec.SubagentID) == "" && !domain.IsTerminalMissionStatus(view.Status) &&
+		(view.RuntimeKind == domain.RuntimeKindExternal || view.Workflow == "External Session") &&
+		(rec.Text == nil || !strings.EqualFold(strings.TrimSpace(rec.Text.Text), "clear"))
+}
+
+// publishMissionEvent appends one mission-scoped event to the mission's project
+// log; an event that cannot be encoded or published is dropped.
+func (h *Handler) publishMissionEvent(ctx context.Context, project, missionID, eventType string, data any) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return
+	}
+
+	now := h.now().UTC()
+	_ = h.bus.Publish(ctx, eventlog.Envelope{
+		ID:            eventlog.NewID(now),
+		Type:          eventType,
+		At:            now,
+		Project:       domain.StreamProject(project),
+		Subject:       "mission/" + missionID,
+		Rev:           1,
+		CorrelationID: missionID,
+		Data:          raw,
+	})
 }
 
 // MarkHub adds a hub_stopped or hub_started marker to the timeline of every
@@ -329,62 +329,18 @@ func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage
 	filtered := queryText != "" || (kindFilter != "" && kindFilter != "all")
 
 	var (
-		recs         []api.MissionActivity
-		next         int64
-		totalRecords int
-		totalMatched int
-		err          error
+		win activityWindow
+		err error
 	)
 
 	if filtered {
-		all, readErr := h.store.All(q.ID)
-		if errors.Is(readErr, activitylog.ErrNotFound) && h.isMission(q.ID) {
-			all, readErr = []api.MissionActivity{}, nil
-		}
-
-		if readErr != nil {
-			return api.MissionActivityPage{}, fmt.Errorf("recordactivity: %w", readErr)
-		}
-
-		totalRecords = len(all)
-		matched := make([]api.MissionActivity, 0, min(len(all), limit))
-		needle := strings.ToLower(queryText)
-
-		for _, rec := range all {
-			if rec.Seq <= q.After {
-				continue
-			}
-
-			if !matchesActivityKind(rec.Kind, kindFilter) {
-				continue
-			}
-
-			if needle != "" && !matchesActivityQuery(rec, needle) {
-				continue
-			}
-
-			totalMatched++
-			if len(matched) < limit {
-				matched = append(matched, rec)
-				next = rec.Seq
-			}
-		}
-
-		recs = matched
-		if next == 0 {
-			next = q.After
-		}
+		win, err = h.readFiltered(q, limit, queryText, kindFilter)
 	} else {
-		recs, next, err = h.store.Read(q.ID, q.After, limit)
-		if errors.Is(err, activitylog.ErrNotFound) && h.isMission(q.ID) {
-			// A mission from before INK-8, or one no hook has reached yet: its
-			// timeline is its lifecycle alone.
-			recs, next, err = []api.MissionActivity{}, q.After, nil
-		}
+		win, err = h.readUnfiltered(q, limit)
+	}
 
-		if err != nil {
-			return api.MissionActivityPage{}, fmt.Errorf("recordactivity: %w", err)
-		}
+	if err != nil {
+		return api.MissionActivityPage{}, err
 	}
 
 	st, err := h.stateOf(q.ID)
@@ -393,11 +349,11 @@ func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage
 	}
 
 	page := api.MissionActivityPage{
-		Records:      recs,
-		NextAfter:    next,
+		Records:      win.recs,
+		NextAfter:    win.next,
 		State:        st.State,
-		TotalRecords: totalRecords,
-		TotalMatched: totalMatched,
+		TotalRecords: win.totalRecords,
+		TotalMatched: win.totalMatched,
 		Filtered:     filtered,
 	}
 	if !st.Since.IsZero() {
@@ -406,6 +362,76 @@ func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage
 	}
 
 	return page, nil
+}
+
+// activityWindow is one page of records with the counts a filtered read reports.
+type activityWindow struct {
+	recs         []api.MissionActivity
+	next         int64
+	totalRecords int
+	totalMatched int
+}
+
+// readFiltered scans the whole timeline for records after q.After matching the
+// query text and kind bucket, keeping the first limit of them.
+func (h *Handler) readFiltered(q Read, limit int, queryText, kindFilter string) (activityWindow, error) {
+	all, readErr := h.store.All(q.ID)
+	if errors.Is(readErr, activitylog.ErrNotFound) && h.isMission(q.ID) {
+		all, readErr = []api.MissionActivity{}, nil
+	}
+
+	if readErr != nil {
+		return activityWindow{}, fmt.Errorf("recordactivity: %w", readErr)
+	}
+
+	win := activityWindow{totalRecords: len(all)}
+	matched := make([]api.MissionActivity, 0, min(len(all), limit))
+	needle := strings.ToLower(queryText)
+
+	for _, rec := range all {
+		if rec.Seq <= q.After {
+			continue
+		}
+
+		if !matchesActivityKind(rec.Kind, kindFilter) {
+			continue
+		}
+
+		if needle != "" && !matchesActivityQuery(rec, needle) {
+			continue
+		}
+
+		win.totalMatched++
+
+		if len(matched) < limit {
+			matched = append(matched, rec)
+			win.next = rec.Seq
+		}
+	}
+
+	win.recs = matched
+
+	if win.next == 0 {
+		win.next = q.After
+	}
+
+	return win, nil
+}
+
+// readUnfiltered reads one page straight from the store.
+func (h *Handler) readUnfiltered(q Read, limit int) (activityWindow, error) {
+	recs, next, err := h.store.Read(q.ID, q.After, limit)
+	if errors.Is(err, activitylog.ErrNotFound) && h.isMission(q.ID) {
+		// A mission from before INK-8, or one no hook has reached yet: its
+		// timeline is its lifecycle alone.
+		recs, next, err = []api.MissionActivity{}, q.After, nil
+	}
+
+	if err != nil {
+		return activityWindow{}, fmt.Errorf("recordactivity: %w", err)
+	}
+
+	return activityWindow{recs: recs, next: next}, nil
 }
 
 func matchesActivityKind(kind, filter string) bool {

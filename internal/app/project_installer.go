@@ -99,18 +99,29 @@ func (a *App) handleInstallProject(w http.ResponseWriter, r *http.Request) {
 		resp.SkillsChanged = changed
 		resp.Targets = targets
 
-		if inkBin := a.inkBin(); inkBin != "" {
-			if _, hookErr := agentsdomain.InstallAgyProjectHooks(proj.Path, inkBin, false); hookErr != nil {
-				a.logger.Warn("install project: agy hooks failed", "project", proj.Slug, "err", hookErr)
-			} else {
-				_ = excludeFromGit(proj.Path, agyHooksPath)
-			}
-		}
+		a.installAgyProjectHooks(proj)
 	}
 
 	_ = a.scanner.ScanProject(r.Context(), proj)
 
 	httpapi.WriteJSON(w, http.StatusOK, resp)
+}
+
+// installAgyProjectHooks is best effort: without the hooks the project still
+// works and only misses agy's activity timeline.
+func (a *App) installAgyProjectHooks(proj api.Project) {
+	inkBin := a.inkBin()
+	if inkBin == "" {
+		return
+	}
+
+	if _, err := agentsdomain.InstallAgyProjectHooks(proj.Path, inkBin, false); err != nil {
+		a.logger.Warn("install project: agy hooks failed", "project", proj.Slug, "err", err)
+
+		return
+	}
+
+	_ = excludeFromGit(proj.Path, agyHooksPath)
 }
 
 func decodeInstallProjectRequest(r *http.Request) (api.InstallProjectRequest, error) {
@@ -316,31 +327,28 @@ func pickLocalFolder(ctx context.Context) (string, bool, error) {
 		return strings.TrimRight(strings.TrimSpace(string(out)), "/"), false, nil
 	case "linux":
 		if bin, err := exec.LookPath("zenity"); err == nil {
-			cmd := exec.CommandContext(ctx, bin, "--file-selection", "--directory", "--title=Select project repository folder")
-
-			out, err := cmd.Output()
-			if err != nil {
-				return "", true, nil
-			}
-
-			return strings.TrimSpace(string(out)), false, nil
+			return runLinuxFolderPicker(ctx, bin, "--file-selection", "--directory", "--title=Select project repository folder")
 		}
 
 		if bin, err := exec.LookPath("kdialog"); err == nil {
-			cmd := exec.CommandContext(ctx, bin, "--getexistingdirectory")
-
-			out, err := cmd.Output()
-			if err != nil {
-				return "", true, nil
-			}
-
-			return strings.TrimSpace(string(out)), false, nil
+			return runLinuxFolderPicker(ctx, bin, "--getexistingdirectory")
 		}
 
 		return "", false, errors.New("native folder picker unavailable (install zenity or kdialog, or enter path manually)")
 	default:
 		return "", false, fmt.Errorf("native folder picker is not supported on %s", runtime.GOOS)
 	}
+}
+
+func runLinuxFolderPicker(ctx context.Context, bin string, args ...string) (string, bool, error) {
+	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // zenity or kdialog found in PATH, with fixed arguments
+
+	out, err := cmd.Output()
+	if err != nil {
+		return "", true, nil //nolint:nilerr // both pickers exit non-zero when the owner cancels
+	}
+
+	return strings.TrimSpace(string(out)), false, nil
 }
 
 func inspectProjectFolder(dir string) api.PickFolderResponse {

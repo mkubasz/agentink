@@ -254,6 +254,7 @@ func normalizeOneBuilding(
 
 func checkBuildingTerrainAndClearProp(idx, gx, gy int, tileMap map[gridCoord]api.VillageTile) error {
 	coord := gridCoord{gx, gy}
+
 	t, hasTile := tileMap[coord]
 	if !hasTile {
 		return nil
@@ -338,6 +339,7 @@ func normalizeRoads(
 
 		seenRoads[key] = struct{}{}
 		roads = append(roads, key)
+
 		promoteRoadTile(gridCoord{gx, gy}, tileMap)
 	}
 
@@ -478,6 +480,7 @@ func Save(projectRoot string, layout api.VillageLayout) (api.VillageLayout, erro
 	data = append(data, '\n')
 
 	dir := filepath.Dir(filePath)
+
 	tmp, err := os.CreateTemp(dir, ".village-*.json.tmp")
 	if err != nil {
 		return api.VillageLayout{}, fmt.Errorf("village: create temp: %w", err)
@@ -542,39 +545,46 @@ func safeVillagePath(projectRoot string, createDir bool) (string, error) {
 
 	dirPath := filepath.Join(realRoot, ".agentink")
 	if createDir {
+		//nolint:gosec // G301: .agentink lives inside the user's own project repository, where tooling and collaborators must be able to traverse it.
 		if err := os.MkdirAll(dirPath, 0o755); err != nil {
 			return "", fmt.Errorf("mkdir .agentink: %w", err)
 		}
 	}
 
-	if st, err := os.Lstat(dirPath); err == nil {
-		if st.Mode()&os.ModeSymlink != 0 {
-			return "", errors.New(".agentink must not be a symlink")
-		}
-
-		realDir, err := filepath.EvalSymlinks(dirPath)
-		if err != nil || !isWithin(realRoot, realDir) {
-			return "", errors.New(".agentink escapes project root")
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := checkInsideRoot(realRoot, dirPath, ".agentink"); err != nil {
 		return "", err
 	}
 
 	filePath := filepath.Join(dirPath, "village.json")
-	if st, err := os.Lstat(filePath); err == nil {
-		if st.Mode()&os.ModeSymlink != 0 {
-			return "", errors.New("village.json must not be a symlink")
-		}
-
-		realFile, err := filepath.EvalSymlinks(filePath)
-		if err != nil || !isWithin(realRoot, realFile) {
-			return "", errors.New("village.json escapes project root")
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := checkInsideRoot(realRoot, filePath, "village.json"); err != nil {
 		return "", err
 	}
 
 	return filePath, nil
+}
+
+// checkInsideRoot rejects path when it is a symlink or resolves outside
+// realRoot; a path that does not exist yet is accepted.
+func checkInsideRoot(realRoot, path, name string) error {
+	st, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if st.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s must not be a symlink", name)
+	}
+
+	realPath, err := filepath.EvalSymlinks(path)
+	if err != nil || !isWithin(realRoot, realPath) {
+		return fmt.Errorf("%s escapes project root", name)
+	}
+
+	return nil
 }
 
 func isWithin(root, candidate string) bool {
@@ -699,6 +709,7 @@ func (h *Handler) HandleGet(w http.ResponseWriter, r *http.Request) {
 // HandlePut serves PUT /v1/projects/{slug}/village.
 func (h *Handler) HandlePut(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
+
 	proj, err := h.projects.Get(slug)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("%w: %s", ErrProjectNotFound, slug))
@@ -732,6 +743,7 @@ func (h *Handler) HandlePut(w http.ResponseWriter, r *http.Request) {
 // HandleDelete serves DELETE /v1/projects/{slug}/village (resets to default).
 func (h *Handler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
+
 	proj, err := h.projects.Get(slug)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("%w: %s", ErrProjectNotFound, slug))
@@ -777,18 +789,8 @@ func (h *Handler) HandleGenerate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	seed := strings.TrimSpace(req.Seed)
-	if seed == "" {
-		seed = fmt.Sprintf("%s-%d", proj.Slug, h.now().UTC().UnixNano())
-	}
-
-	var wfPtr *api.WorkflowDefinition
-
-	if req.SyncWorkflow && h.workflowLookup != nil {
-		if wf, ok := h.workflowLookup(proj.Slug); ok {
-			wfPtr = &wf
-		}
-	}
+	seed := h.generationSeed(proj.Slug, req)
+	wfPtr := h.syncedWorkflow(proj.Slug, req)
 
 	theme := NormalizeTheme(req.Theme)
 	if theme == "" {
@@ -824,6 +826,31 @@ func (h *Handler) HandleGenerate(w http.ResponseWriter, r *http.Request) {
 		Layout:  generated,
 		Source:  source,
 	})
+}
+
+// generationSeed is the requested seed, or a time-based one when none was given.
+func (h *Handler) generationSeed(slug string, req api.GenerateVillageRequest) string {
+	seed := strings.TrimSpace(req.Seed)
+	if seed == "" {
+		seed = fmt.Sprintf("%s-%d", slug, h.now().UTC().UnixNano())
+	}
+
+	return seed
+}
+
+// syncedWorkflow returns the project's workflow when the request asks to adapt
+// the village to it and a lookup is wired, otherwise nil.
+func (h *Handler) syncedWorkflow(slug string, req api.GenerateVillageRequest) *api.WorkflowDefinition {
+	if !req.SyncWorkflow || h.workflowLookup == nil {
+		return nil
+	}
+
+	wf, ok := h.workflowLookup(slug)
+	if !ok {
+		return nil
+	}
+
+	return &wf
 }
 
 func (h *Handler) emitUpdated(ctx context.Context, slug, source string) {

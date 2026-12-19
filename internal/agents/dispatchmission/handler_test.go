@@ -86,9 +86,9 @@ func (f *fakeRuntime) Launch(_ context.Context, req domain.LaunchRequest) (domai
 	return domain.LaunchHandle{
 		RuntimeKind: "rex",
 		Data: map[string]string{
-			"rex_session": "session:1",
-			"rex_window":  "window:1",
-			"rex_block":   "block:" + req.MissionID,
+			testKeyRexSession: "session:1",
+			"rex_window":      "window:1",
+			testKeyRexBlock:   "block:" + req.MissionID,
 		},
 	}, nil
 }
@@ -166,7 +166,7 @@ func setupDispatch(t *testing.T, enableLaunch bool, maxActive int) (*dispatchmis
 
 	h := dispatchmission.New(dispatchmission.Options{
 		Bus:          b,
-		Projects:     fakeProjects{bySlug: map[string]api.Project{"agentink": {Slug: "agentink", Path: repo, Type: "go"}}},
+		Projects:     fakeProjects{bySlug: map[string]api.Project{testProjectAgentInk: {Slug: testProjectAgentInk, Path: repo, Type: "go"}}},
 		Missions:     missions,
 		Skills:       skills,
 		Runtime:      rt,
@@ -241,7 +241,7 @@ func TestDispatchMission_LaunchDedupConcurrencyCapFocusStopAndFailure(t *testing
 		t.Fatal(err)
 	}
 
-	if m1.Status != domain.MissionStatusRunning || m1.Handle["rex_session"] != "session:1" {
+	if m1.Status != domain.MissionStatusRunning || m1.Handle[testKeyRexSession] != "session:1" {
 		t.Fatalf("m1 = %+v", m1)
 	}
 
@@ -343,7 +343,7 @@ func TestDispatchMission_ConcurrentStopDuringInFlightLaunchClosesSpawnedBlock(t 
 
 	rt.mu.Lock()
 	stopCalls := rt.stopCalls
-	stoppedBlock := rt.lastStopData["rex_block"]
+	stoppedBlock := rt.lastStopData[testKeyRexBlock]
 	rt.mu.Unlock()
 
 	if stopCalls != 1 || stoppedBlock != "block:"+missionID {
@@ -535,6 +535,11 @@ func launchGlobalMissionForTest(t *testing.T, mux *http.ServeMux, body string) a
 const (
 	testProjectAgentInk = "agentink"
 	testProfileClaude   = "claude"
+
+	testKeyRexSession   = "rex_session"
+	testKeyRexBlock     = "rex_block"
+	testBlockExt2       = "block:ext-2"
+	testClaudeSessionID = "claude-uuid-1"
 )
 
 func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {

@@ -2,8 +2,8 @@ package api
 
 // DecisionAnalyticsRequest is POST /v1/decisions/analytics.
 type DecisionAnalyticsRequest struct {
-	Mode    string `json:"mode,omitempty"`   // "overview" (default) | "search" | "terms" | "clusters"
-	Query   string `json:"query,omitempty"`  // Optional search query (BM25 / lexical + similarity)
+	Mode    string `json:"mode,omitempty"`  // "overview" (default) | "search" | "terms" | "clusters"
+	Query   string `json:"query,omitempty"` // Optional search query (BM25 / lexical + similarity)
 	Project string `json:"project,omitempty"`
 	Area    string `json:"area,omitempty"`
 	Status  string `json:"status,omitempty"` // "confirmed" (default) | "all" | "pending"
@@ -31,13 +31,13 @@ type DecisionCountItem struct {
 
 // DecisionCluster groups recurring/similar decisions discovered via DuckDB Jaccard similarity.
 type DecisionCluster struct {
-	Theme          string   `json:"theme"`
-	Area           string   `json:"area,omitempty"`
-	Count          int      `json:"count"`
-	SampleTitles   []string `json:"sample_titles"`
-	CommonChoices  []string `json:"common_choices,omitempty"`
-	AvgSimilarity  float64  `json:"avg_similarity"`
-	QuestionIDs    []string `json:"question_ids"`
+	Theme         string   `json:"theme"`
+	Area          string   `json:"area,omitempty"`
+	Count         int      `json:"count"`
+	SampleTitles  []string `json:"sample_titles"`
+	CommonChoices []string `json:"common_choices,omitempty"`
+	AvgSimilarity float64  `json:"avg_similarity"`
+	QuestionIDs   []string `json:"question_ids"`
 }
 
 // DecisionMatch is one ranked decision record returned by analytics or search.

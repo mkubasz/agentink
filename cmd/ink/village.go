@@ -54,12 +54,22 @@ func (c *cli) resolveVillageProject(ctx context.Context, explicit string) (strin
 }
 
 func (c *cli) villageShow(args []string) error {
-	fs := flag.NewFlagSet("ink village show", flag.ContinueOnError)
+	return c.villageOfProject("show", args, c.client.Village)
+}
+
+// villageOfProject is a village subcommand that takes only --project: it
+// resolves the project, runs fetch against it and prints the village.
+func (c *cli) villageOfProject(
+	name string,
+	args []string,
+	fetch func(ctx context.Context, slug string) (api.ProjectVillage, error),
+) error {
+	fs := flag.NewFlagSet("ink village "+name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug (default: infer from cwd)")
 
 	if pos, err := parseInterspersed(fs, args); err != nil || len(pos) != 0 {
-		return usageError{"village show takes no positional arguments"}
+		return usageError{"village " + name + " takes no positional arguments"}
 	}
 
 	ctx, cancel := c.ctx()
@@ -70,7 +80,7 @@ func (c *cli) villageShow(args []string) error {
 		return err
 	}
 
-	pv, err := c.client.Village(ctx, slug)
+	pv, err := fetch(ctx, slug)
 	if err != nil {
 		return err //nolint:wrapcheck // client errors are already named
 	}
@@ -235,6 +245,7 @@ func (c *cli) villageMoveBuilding(args []string) error {
 	}
 
 	found := false
+
 	for i := range cur.Layout.Buildings {
 		if cur.Layout.Buildings[i].ID == pos[0] {
 			cur.Layout.Buildings[i].GX = *x
@@ -282,6 +293,7 @@ func (c *cli) villageRemoveBuilding(args []string) error {
 
 	next := make([]api.VillageBuilding, 0, len(cur.Layout.Buildings))
 	removed := false
+
 	for _, b := range cur.Layout.Buildings {
 		if b.ID == pos[0] {
 			removed = true
@@ -307,7 +319,7 @@ func (c *cli) villageRemoveBuilding(args []string) error {
 }
 
 func (c *cli) villageRoad(args []string) error {
-	if len(args) < 2 || (args[0] != "add" && args[0] != "remove") {
+	if len(args) < 2 || (args[0] != subcmdAdd && args[0] != "remove") {
 		return usageError{"village road needs: add|remove <x,y> [<x,y>...] [--project P]"}
 	}
 
@@ -334,7 +346,7 @@ func (c *cli) villageRoad(args []string) error {
 		return err //nolint:wrapcheck // client errors are already named
 	}
 
-	if action == "add" {
+	if action == subcmdAdd {
 		cur.Layout.Roads = append(cur.Layout.Roads, pos...)
 	} else {
 		cur.Layout.Roads = slices.DeleteFunc(cur.Layout.Roads, func(r string) bool {
@@ -351,28 +363,7 @@ func (c *cli) villageRoad(args []string) error {
 }
 
 func (c *cli) villageReset(args []string) error {
-	fs := flag.NewFlagSet("ink village reset", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	project := fs.String("project", "", "project slug (default: infer from cwd)")
-
-	if pos, err := parseInterspersed(fs, args); err != nil || len(pos) != 0 {
-		return usageError{"village reset takes no positional arguments"}
-	}
-
-	ctx, cancel := c.ctx()
-	defer cancel()
-
-	slug, err := c.resolveVillageProject(ctx, *project)
-	if err != nil {
-		return err
-	}
-
-	pv, err := c.client.ResetVillage(ctx, slug)
-	if err != nil {
-		return err //nolint:wrapcheck // client errors are already named
-	}
-
-	return c.print(pv, func() string { return formatVillage(pv) })
+	return c.villageOfProject("reset", args, c.client.ResetVillage)
 }
 
 func formatVillage(pv api.ProjectVillage) string {
@@ -389,6 +380,7 @@ func formatVillage(pv api.ProjectVillage) string {
 	}
 
 	fmt.Fprintf(&b, "village %s (%s) · %dx%d · %s · %d buildings · %d roads\n", pv.Project, pv.Source, grid, grid, theme, len(pv.Layout.Buildings), len(pv.Layout.Roads))
+
 	if pv.Error != "" {
 		fmt.Fprintf(&b, "warning: %s\n", pv.Error)
 	}

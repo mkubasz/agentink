@@ -36,14 +36,6 @@ func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
 		rexBlock = strings.TrimSpace(mission.Handle["block"])
 	}
 
-	var specSummary *api.SpecSummary
-	if mission.Project != "" && mission.SpecID != "" {
-		if card, found := a.specstore.GetSpec(mission.Project, mission.SpecID); found {
-			s := card.Summary
-			specSummary = &s
-		}
-	}
-
 	allRecords, err := a.activity.All(id)
 	if err != nil && !errors.Is(err, activitylog.ErrNotFound) {
 		a.logger.Warn("session resume: read activity failed", "mission_id", id, "err", err)
@@ -54,19 +46,11 @@ func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
 	linkedQs, err := a.duck.QueryMissionQuestions(r.Context(), mission.Project, mission.MissionID, rexBlock, mission.SpecID)
 	if err != nil {
 		a.logger.Warn("session resume: query mission questions failed", "mission_id", id, "err", err)
+
 		linkedQs = nil
 	}
 
-	pending := make([]api.MissionResumeQuestion, 0)
-	answered := make([]api.MissionResumeQuestion, 0)
-
-	for _, q := range linkedQs {
-		if inboxdomain.IsPendingStatus(q.Status) {
-			pending = append(pending, q)
-		} else {
-			answered = append(answered, q)
-		}
-	}
+	pending, answered := splitByPending(linkedQs)
 
 	if len(pending) > 0 && !whereLeftOff.WaitingForOwner {
 		whereLeftOff.WaitingForOwner = true
@@ -75,11 +59,40 @@ func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
 
 	httpapi.WriteJSON(w, http.StatusOK, api.MissionResume{
 		Mission:           mission,
-		Spec:              specSummary,
+		Spec:              a.missionSpecSummary(mission),
 		WhereLeftOff:      whereLeftOff,
 		PendingQuestions:  pending,
 		AnsweredQuestions: answered,
 	})
+}
+
+func (a *App) missionSpecSummary(m api.MissionView) *api.SpecSummary {
+	if m.Project == "" || m.SpecID == "" {
+		return nil
+	}
+
+	card, found := a.specstore.GetSpec(m.Project, m.SpecID)
+	if !found {
+		return nil
+	}
+
+	return &card.Summary
+}
+
+// splitByPending never returns nil slices: the panel reads both as JSON arrays.
+func splitByPending(qs []api.MissionResumeQuestion) (pending, answered []api.MissionResumeQuestion) {
+	pending = make([]api.MissionResumeQuestion, 0)
+	answered = make([]api.MissionResumeQuestion, 0)
+
+	for _, q := range qs {
+		if inboxdomain.IsPendingStatus(q.Status) {
+			pending = append(pending, q)
+		} else {
+			answered = append(answered, q)
+		}
+	}
+
+	return pending, answered
 }
 
 func summarizeMissionActivity(m api.MissionView, recs []api.MissionActivity) api.MissionResumeState {
@@ -88,51 +101,61 @@ func summarizeMissionActivity(m api.MissionView, recs []api.MissionActivity) api
 	}
 
 	for _, r := range recs {
-		at := r.At
-		st.LastKind = r.Kind
-		st.LastAt = &at
-
-		if r.Tool != "" {
-			st.LastTool = r.Tool
-		}
-
-		switch r.Kind {
-		case api.ActivityToolStart:
-			st.ToolCalls++
-		case api.ActivityToolFailed:
-			st.ToolFailures++
-		case api.ActivityPrompt:
-			if r.Text != nil && strings.TrimSpace(r.Text.Text) != "" {
-				st.LastPrompt = clipResumeText(r.Text.Text, 240)
-			}
-		case api.ActivityTurnEnd:
-			st.Turns++
-			if r.Text != nil && strings.TrimSpace(r.Text.Text) != "" {
-				st.LastAgentReply = clipResumeText(r.Text.Text, 380)
-			}
-		case api.ActivityNotification:
-			if r.Text != nil && strings.TrimSpace(r.Text.Text) != "" {
-				st.LastNotification = clipResumeText(r.Text.Text, 220)
-			}
-		}
+		addActivityToResume(&st, r)
 	}
 
-	switch m.ActivityState {
-	case "awaiting_permission":
-		st.WaitingForOwner = true
-		if m.ActivityTool != "" {
-			st.WaitingReason = "Needs permission for " + m.ActivityTool
-		} else {
-			st.WaitingReason = "Needs permission in terminal"
-		}
-	case "awaiting_prompt":
-		st.WaitingForOwner = true
-		st.WaitingReason = "Agent is waiting for your next reply"
-	}
-
+	st.WaitingForOwner, st.WaitingReason = waitingForOwner(m)
 	st.ResumeHeadline = buildResumeHeadline(m, st)
 
 	return st
+}
+
+func addActivityToResume(st *api.MissionResumeState, r api.MissionActivity) {
+	at := r.At
+	st.LastKind = r.Kind
+	st.LastAt = &at
+
+	if r.Tool != "" {
+		st.LastTool = r.Tool
+	}
+
+	switch r.Kind {
+	case api.ActivityToolStart:
+		st.ToolCalls++
+	case api.ActivityToolFailed:
+		st.ToolFailures++
+	case api.ActivityPrompt:
+		keepResumeText(&st.LastPrompt, r.Text, 240)
+	case api.ActivityTurnEnd:
+		st.Turns++
+
+		keepResumeText(&st.LastAgentReply, r.Text, 380)
+	case api.ActivityNotification:
+		keepResumeText(&st.LastNotification, r.Text, 220)
+	}
+}
+
+// keepResumeText leaves dst alone when the record carries no words, so a later
+// empty record does not hide the last real one.
+func keepResumeText(dst *string, text *api.ClippedText, maxLen int) {
+	if text != nil && strings.TrimSpace(text.Text) != "" {
+		*dst = clipResumeText(text.Text, maxLen)
+	}
+}
+
+func waitingForOwner(m api.MissionView) (bool, string) {
+	switch m.ActivityState {
+	case "awaiting_permission":
+		if m.ActivityTool != "" {
+			return true, "Needs permission for " + m.ActivityTool
+		}
+
+		return true, "Needs permission in terminal"
+	case "awaiting_prompt":
+		return true, "Agent is waiting for your next reply"
+	default:
+		return false, ""
+	}
 }
 
 func buildResumeHeadline(m api.MissionView, st api.MissionResumeState) string {

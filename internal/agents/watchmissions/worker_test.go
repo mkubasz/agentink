@@ -33,6 +33,9 @@ type inspectStep struct {
 const (
 	testWatchProject = "agentink"
 	testWatchProfile = "agy"
+
+	testKeyRexSession = "rex_session"
+	testKeyRexBlock   = "rex_block"
 )
 
 func (*stubRuntime) Kind() string { return domain.RuntimeKindRex }
@@ -141,7 +144,7 @@ func TestWatchMissions_ZeroIdlePollsAndTransientMissThreshold(t *testing.T) {
 
 	publishMissionEvent(t, b, "M1", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
 	publishMissionEvent(t, b, "M1", domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b1"},
+		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 
 	deadline := time.Now().Add(time.Second)
@@ -170,7 +173,7 @@ func TestWatchMissions_ReconcileOrphansAfterReplay(t *testing.T) {
 	publishMissionEvent(t, b, "M1", domain.EventMissionLaunching, domain.MissionLaunchingData{MissionID: "M1", RuntimeKind: domain.RuntimeKindRex})
 	publishMissionEvent(t, b, "M2", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M2", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
 	publishMissionEvent(t, b, "M2", domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: "M2", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b2"},
+		MissionID: "M2", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b2"},
 	})
 
 	w := watchmissions.New(watchmissions.Options{
@@ -217,7 +220,7 @@ func TestWatchMissions_ThreeConsecutiveMissesMarksFailed(t *testing.T) {
 
 	publishMissionEvent(t, b, "M3", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M3", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
 	publishMissionEvent(t, b, "M3", domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: "M3", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b3"},
+		MissionID: "M3", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b3"},
 	})
 
 	deadline := time.Now().Add(time.Second)
@@ -284,7 +287,7 @@ func TestWatchMissions_BoundedWorkerPoolHandlesManyMissionsConcurrently(t *testi
 		})
 		publishMissionEvent(t, b, id, domain.EventMissionRunning, domain.MissionRunningData{
 			MissionID: id, RuntimeKind: domain.RuntimeKindRex,
-			Handle: map[string]string{"rex_session": "s1", "rex_block": "b-" + id},
+			Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b-" + id},
 		})
 	}
 
@@ -353,7 +356,7 @@ func TestWatchMissions_UpdatesLiveShellAndSubagentTelemetry(t *testing.T) {
 		MissionID: "M-TEL", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex,
 	})
 	publishMissionEvent(t, b, "M-TEL", domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: "M-TEL", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b1"},
+		MissionID: "M-TEL", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 
 	deadline := time.Now().Add(time.Second)

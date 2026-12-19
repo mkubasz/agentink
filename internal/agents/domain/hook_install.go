@@ -11,6 +11,15 @@ import (
 	"strings"
 )
 
+const (
+	// hookTypeCommand is the hook "type" value naming a shell-command hook.
+	hookTypeCommand = "command"
+	// hookKeyCommand is the JSON key holding a hook's shell command.
+	hookKeyCommand = "command"
+
+	hookStatusUnchanged = "unchanged"
+)
+
 // HookInstallResult summarizes one hook installation or update action.
 type HookInstallResult struct {
 	Agent   string `json:"agent"`
@@ -44,17 +53,16 @@ func InstallClaudeGlobalHooks(homeDir, inkBin string, dryRun bool) (HookInstallR
 	target := filepath.Join(filepath.Clean(homeDir), ".claude", "settings.json")
 	res := HookInstallResult{Agent: AgentClaude, Path: target}
 
-	raw, err := os.ReadFile(target) //nolint:gosec // operator-approved user Claude settings file
-	existed := err == nil
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return res, fmt.Errorf("agents: read %s: %w", target, err)
+	raw, readErr := os.ReadFile(target)
+
+	existed, err := hookTargetExists(readErr, target)
+	if err != nil {
+		return res, err
 	}
 
-	doc := map[string]any{}
-	if existed && len(bytes.TrimSpace(raw)) > 0 {
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			return res, fmt.Errorf("agents: parse %s: %w", target, err)
-		}
+	doc, err := parseHookDoc(raw, existed, target)
+	if err != nil {
+		return res, err
 	}
 
 	hooksMap, ok := doc["hooks"].(map[string]any)
@@ -62,37 +70,8 @@ func InstallClaudeGlobalHooks(homeDir, inkBin string, dryRun bool) (HookInstallR
 		hooksMap = map[string]any{}
 	}
 
-	cmd := HookCommandWithFallback(AgentClaude, inkBin)
-	changed := false
-
-	for _, ev := range claudeHookEvents {
-		existingGroups, _ := hooksMap[ev].([]any)
-		cleaned, hadExact := stripAgentInkClaudeGroups(existingGroups, cmd)
-
-		if hadExact && len(cleaned)+1 == len(existingGroups) {
-			continue
-		}
-
-		changed = true
-		entry := map[string]any{
-			"hooks": []any{
-				map[string]any{
-					"type":    "command",
-					"command": cmd,
-					"timeout": 2,
-					"async":   true,
-				},
-			},
-		}
-		if claudeToolEvents[ev] {
-			entry["matcher"] = "*"
-		}
-
-		hooksMap[ev] = append(cleaned, entry)
-	}
-
-	if !changed {
-		res.Status = "unchanged"
+	if !mergeClaudeHookEvents(hooksMap, HookCommandWithFallback(AgentClaude, inkBin)) {
+		res.Status = hookStatusUnchanged
 
 		return res, nil
 	}
@@ -105,29 +84,43 @@ func InstallClaudeGlobalHooks(homeDir, inkBin string, dryRun bool) (HookInstallR
 	}
 
 	encoded = append(encoded, '\n')
-	res.Changed = true
 
-	if dryRun {
-		if existed {
-			res.Status = "would_update"
-		} else {
-			res.Status = "would_install"
+	return commitHookFile(res, encoded, existed, dryRun, 0o700, 0o600)
+}
+
+// mergeClaudeHookEvents rewrites hooksMap so every Claude event carries exactly
+// one AgentInk group with cmd, and reports whether anything had to change.
+func mergeClaudeHookEvents(hooksMap map[string]any, cmd string) bool {
+	changed := false
+
+	for _, ev := range claudeHookEvents {
+		existingGroups, _ := hooksMap[ev].([]any)
+		cleaned, hadExact := stripAgentInkClaudeGroups(existingGroups, cmd)
+
+		if hadExact && len(cleaned)+1 == len(existingGroups) {
+			continue
 		}
 
-		return res, nil
+		changed = true
+
+		entry := map[string]any{
+			"hooks": []any{
+				map[string]any{
+					"type":         hookTypeCommand,
+					hookKeyCommand: cmd,
+					"timeout":      2,
+					"async":        true,
+				},
+			},
+		}
+		if claudeToolEvents[ev] {
+			entry["matcher"] = "*"
+		}
+
+		hooksMap[ev] = append(cleaned, entry)
 	}
 
-	if err := writeAtomicFile(target, encoded, 0o700, 0o600); err != nil {
-		return res, err
-	}
-
-	if existed {
-		res.Status = "updated"
-	} else {
-		res.Status = "installed"
-	}
-
-	return res, nil
+	return changed
 }
 
 // InstallAgyProjectHooks safely merges AgentInk's "agentink" hook group into
@@ -140,10 +133,11 @@ func InstallAgyProjectHooks(projectDir, inkBin string, dryRun bool) (HookInstall
 	target := filepath.Join(filepath.Clean(projectDir), ".agents", "hooks.json")
 	res := HookInstallResult{Agent: AgentAgy, Path: target}
 
-	raw, err := os.ReadFile(target) //nolint:gosec // project workspace hooks file
-	existed := err == nil
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return res, fmt.Errorf("agents: read %s: %w", target, err)
+	raw, readErr := os.ReadFile(target)
+
+	existed, err := hookTargetExists(readErr, target)
+	if err != nil {
+		return res, err
 	}
 
 	wantDocBytes := AgyHookFileWithFallback(inkBin)
@@ -153,21 +147,15 @@ func InstallAgyProjectHooks(projectDir, inkBin string, dryRun bool) (HookInstall
 		return res, fmt.Errorf("agents: decode generated agy hooks: %w", err)
 	}
 
-	doc := map[string]any{}
-	if existed && len(bytes.TrimSpace(raw)) > 0 {
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			return res, fmt.Errorf("agents: parse %s: %w", target, err)
-		}
+	doc, err := parseHookDoc(raw, existed, target)
+	if err != nil {
+		return res, err
 	}
 
-	if curGroup, ok := doc[AgyHookGroup]; ok {
-		curBytes, _ := json.Marshal(curGroup)
-		wantBytes, _ := json.Marshal(wantDoc[AgyHookGroup])
-		if bytes.Equal(curBytes, wantBytes) {
-			res.Status = "unchanged"
+	if agyGroupMatches(doc, wantDoc) {
+		res.Status = hookStatusUnchanged
 
-			return res, nil
-		}
+		return res, nil
 	}
 
 	doc[AgyHookGroup] = wantDoc[AgyHookGroup]
@@ -178,29 +166,21 @@ func InstallAgyProjectHooks(projectDir, inkBin string, dryRun bool) (HookInstall
 	}
 
 	encoded = append(encoded, '\n')
-	res.Changed = true
 
-	if dryRun {
-		if existed {
-			res.Status = "would_update"
-		} else {
-			res.Status = "would_install"
-		}
+	return commitHookFile(res, encoded, existed, dryRun, 0o755, 0o644)
+}
 
-		return res, nil
+// agyGroupMatches reports whether doc already holds the wanted agentink group.
+func agyGroupMatches(doc, wantDoc map[string]any) bool {
+	curGroup, ok := doc[AgyHookGroup]
+	if !ok {
+		return false
 	}
 
-	if err := writeAtomicFile(target, encoded, 0o755, 0o644); err != nil {
-		return res, err
-	}
+	curBytes, _ := json.Marshal(curGroup)
+	wantBytes, _ := json.Marshal(wantDoc[AgyHookGroup])
 
-	if existed {
-		res.Status = "updated"
-	} else {
-		res.Status = "installed"
-	}
-
-	return res, nil
+	return bytes.Equal(curBytes, wantBytes)
 }
 
 // InstallPiGlobalHooks installs or updates AgentInk's Pi Coding Agent hook
@@ -213,20 +193,48 @@ func InstallPiGlobalHooks(homeDir, inkBin string, dryRun bool) (HookInstallResul
 	target := filepath.Join(filepath.Clean(homeDir), ".pi", "agent", "extensions", "agentink-hook.js")
 	res := HookInstallResult{Agent: AgentPi, Path: target}
 
-	raw, err := os.ReadFile(target)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return res, fmt.Errorf("agents: read %s: %w", target, err)
-	}
+	raw, readErr := os.ReadFile(target)
 
-	existed := err == nil
+	existed, err := hookTargetExists(readErr, target)
+	if err != nil {
+		return res, err
+	}
 
 	want := PiHookExtensionWithFallback(inkBin)
 	if existed && bytes.Equal(raw, want) {
-		res.Status = "unchanged"
+		res.Status = hookStatusUnchanged
 
 		return res, nil
 	}
 
+	return commitHookFile(res, want, existed, dryRun, 0o700, 0o600)
+}
+
+// hookTargetExists interprets the error of reading target: a missing file is
+// absent rather than an error.
+func hookTargetExists(readErr error, target string) (bool, error) {
+	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+		return false, fmt.Errorf("agents: read %s: %w", target, readErr)
+	}
+
+	return readErr == nil, nil
+}
+
+// parseHookDoc decodes the existing JSON object, or returns an empty one when
+// the file is absent or blank.
+func parseHookDoc(raw []byte, existed bool, target string) (map[string]any, error) {
+	doc := map[string]any{}
+	if existed && len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return nil, fmt.Errorf("agents: parse %s: %w", target, err)
+		}
+	}
+
+	return doc, nil
+}
+
+// commitHookFile marks res as changed and, unless dryRun, writes content atomically.
+func commitHookFile(res HookInstallResult, content []byte, existed, dryRun bool, dirMode, fileMode fs.FileMode) (HookInstallResult, error) {
 	res.Changed = true
 
 	if dryRun {
@@ -239,7 +247,7 @@ func InstallPiGlobalHooks(homeDir, inkBin string, dryRun bool) (HookInstallResul
 		return res, nil
 	}
 
-	if err := writeAtomicFile(target, want, 0o700, 0o600); err != nil {
+	if err := writeAtomicFile(res.Path, content, dirMode, fileMode); err != nil {
 		return res, err
 	}
 
@@ -282,9 +290,10 @@ func stripAgentInkClaudeGroups(groups []any, exactCmd string) ([]any, bool) {
 				continue
 			}
 
-			cmd, _ := hm["command"].(string)
+			cmd, _ := hm[hookKeyCommand].(string)
 			if IsAgentInkHookCommand(cmd, AgentClaude) {
 				removedAny = true
+
 				if cmd == exactCmd {
 					hadExact = true
 				}
@@ -316,12 +325,12 @@ func stripAgentInkClaudeGroups(groups []any, exactCmd string) ([]any, bool) {
 }
 
 func writeAtomicFile(path string, content []byte, dirMode, fileMode fs.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil { //nolint:gosec // controlled config path
+	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
 		return fmt.Errorf("agents: mkdir %s: %w", filepath.Dir(path), err)
 	}
 
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, content, fileMode); err != nil { //nolint:gosec // controlled config path
+	if err := os.WriteFile(tmp, content, fileMode); err != nil {
 		return fmt.Errorf("agents: write %s: %w", tmp, err)
 	}
 

@@ -311,7 +311,7 @@ func moduleOfPath(p string) string {
 		return "internal/" + parts[1]
 	case "cmd":
 		return "cmd/" + parts[1]
-	case "worker", "scout-lab", "contracts":
+	case "worker", "scout-lab", componentContracts:
 		return parts[0]
 	case "packages", "apps", "services":
 		return parts[0] + "/" + parts[1]

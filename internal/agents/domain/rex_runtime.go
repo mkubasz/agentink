@@ -518,19 +518,7 @@ func (r *RexRuntime) ResolveBlock(ctx context.Context, server, sessionID, blockI
 	}
 
 	if sessionID != "" {
-		if err := ValidateTarget(sessionID); err != nil {
-			return LaunchHandle{}, err
-		}
-
-		data := map[string]string{
-			"rex_session": sessionID,
-			"rex_block":   blockID,
-		}
-		if srv := firstRexServer(server, r.server); srv != "" {
-			data["rex_server"] = srv
-		}
-
-		return LaunchHandle{RuntimeKind: RuntimeKindRex, Data: data}, nil
+		return r.handleForKnownSession(server, sessionID, blockID)
 	}
 
 	callCtx, cancel := withBoundedTimeout(ctx, r.opTimeout)
@@ -538,9 +526,42 @@ func (r *RexRuntime) ResolveBlock(ctx context.Context, server, sessionID, blockI
 
 	srv := firstRexServer(server, r.server)
 
-	out, err := r.apiCallServer(callCtx, srv, "", "session.list", nil)
+	sessionIDs, err := r.listRexSessionIDs(callCtx, srv)
 	if err != nil {
-		return LaunchHandle{}, classifyRexError(err)
+		return LaunchHandle{}, err
+	}
+
+	for _, id := range sessionIDs {
+		if handle, ok := r.findBlockInSession(callCtx, srv, id, blockID); ok {
+			return handle, nil
+		}
+	}
+
+	return LaunchHandle{}, fmt.Errorf("%w: block %s not found in rex", ErrNoTarget, blockID)
+}
+
+// handleForKnownSession builds the handle for a block whose session is already known.
+func (r *RexRuntime) handleForKnownSession(server, sessionID, blockID string) (LaunchHandle, error) {
+	if err := ValidateTarget(sessionID); err != nil {
+		return LaunchHandle{}, err
+	}
+
+	data := map[string]string{
+		"rex_session": sessionID,
+		"rex_block":   blockID,
+	}
+	if srv := firstRexServer(server, r.server); srv != "" {
+		data["rex_server"] = srv
+	}
+
+	return LaunchHandle{RuntimeKind: RuntimeKindRex, Data: data}, nil
+}
+
+// listRexSessionIDs returns the ids of the non-empty sessions `session.list` reports.
+func (r *RexRuntime) listRexSessionIDs(ctx context.Context, srv string) ([]string, error) {
+	out, err := r.apiCallServer(ctx, srv, "", "session.list", nil)
+	if err != nil {
+		return nil, classifyRexError(err)
 	}
 
 	var listResp struct {
@@ -549,53 +570,61 @@ func (r *RexRuntime) ResolveBlock(ctx context.Context, server, sessionID, blockI
 		} `json:"sessions"`
 	}
 	if err := json.Unmarshal(out, &listResp); err != nil {
-		return LaunchHandle{}, fmt.Errorf("rex: decode session.list: %w", err)
+		return nil, fmt.Errorf("rex: decode session.list: %w", err)
 	}
+
+	ids := make([]string, 0, len(listResp.Sessions))
 
 	for _, s := range listResp.Sessions {
-		if s.SessionID == "" {
-			continue
-		}
-
-		blkOut, err := r.apiCallServer(callCtx, srv, s.SessionID, "session.list_blocks", map[string]any{
-			rexKeySessionID: s.SessionID,
-		})
-		if err != nil {
-			continue
-		}
-
-		var blkResp struct {
-			Blocks []struct {
-				BlockID  string `json:"block_id"`
-				WindowID string `json:"window_id"`
-			} `json:"blocks"`
-		}
-		if json.Unmarshal(blkOut, &blkResp) != nil {
-			continue
-		}
-
-		for _, b := range blkResp.Blocks {
-			if b.BlockID != blockID {
-				continue
-			}
-
-			data := map[string]string{
-				"rex_session": s.SessionID,
-				"rex_block":   blockID,
-			}
-			if b.WindowID != "" {
-				data["rex_window"] = b.WindowID
-			}
-
-			if srv != "" {
-				data["rex_server"] = srv
-			}
-
-			return LaunchHandle{RuntimeKind: RuntimeKindRex, Data: data}, nil
+		if s.SessionID != "" {
+			ids = append(ids, s.SessionID)
 		}
 	}
 
-	return LaunchHandle{}, fmt.Errorf("%w: block %s not found in rex", ErrNoTarget, blockID)
+	return ids, nil
+}
+
+// findBlockInSession looks for blockID among the blocks of one session; a session
+// that cannot be listed or decoded is treated as not holding the block.
+func (r *RexRuntime) findBlockInSession(ctx context.Context, srv, sessionID, blockID string) (LaunchHandle, bool) {
+	blkOut, err := r.apiCallServer(ctx, srv, sessionID, "session.list_blocks", map[string]any{
+		rexKeySessionID: sessionID,
+	})
+	if err != nil {
+		return LaunchHandle{}, false
+	}
+
+	var blkResp struct {
+		Blocks []struct {
+			BlockID  string `json:"block_id"`
+			WindowID string `json:"window_id"`
+		} `json:"blocks"`
+	}
+	if json.Unmarshal(blkOut, &blkResp) != nil {
+		return LaunchHandle{}, false
+	}
+
+	for _, b := range blkResp.Blocks {
+		if b.BlockID != blockID {
+			continue
+		}
+
+		data := map[string]string{
+			"rex_session": sessionID,
+			"rex_block":   blockID,
+		}
+		if b.WindowID != "" {
+			data["rex_window"] = b.WindowID
+		}
+
+		if srv != "" {
+			data["rex_server"] = srv
+		}
+
+		return LaunchHandle{RuntimeKind: RuntimeKindRex, Data: data}, true
+	}
+
+	return LaunchHandle{}, false
 }
 
 func firstRexServer(a, b string) string {

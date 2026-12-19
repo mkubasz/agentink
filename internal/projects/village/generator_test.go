@@ -55,47 +55,12 @@ func TestGenerateLayoutAllStylesValidAndDeterministic(t *testing.T) {
 				t.Fatalf("style %s/%s not deterministic for same seed", st.ID, theme)
 			}
 
-			// Strict spacing rule: Chebyshev >= 2 between every pair of buildings.
-			for i := range first.Buildings {
-				for j := i + 1; j < len(first.Buildings); j++ {
-					a, b := first.Buildings[i], first.Buildings[j]
-					if d := chebyshevDist(a.GX, a.GY, b.GX, b.GY); d < MinBuildingSpacing {
-						t.Errorf("style %s/%s buildings %s(%d,%d) and %s(%d,%d) too close: chebyshev=%d", st.ID, theme, a.ID, a.GX, a.GY, b.ID, b.GX, b.GY, d)
-					}
-				}
-			}
+			assertBuildingSpacing(t, st.ID, theme, first)
 
-			// Roads must never overlap building tiles; no building on water/bridge/cliff.
-			occ := make(map[string]bool, len(first.Buildings))
-			for _, b := range first.Buildings {
-				occ[fmt.Sprintf("%d,%d", b.GX, b.GY)] = true
-			}
-
-			for _, r := range first.Roads {
-				if occ[r] {
-					t.Errorf("style %s/%s road %s overlaps a building tile", st.ID, theme, r)
-				}
-			}
-
-			hasBiomeProp := false
-			for _, tile := range first.Tiles {
-				k := fmt.Sprintf("%d,%d", tile.GX, tile.GY)
-				if occ[k] && isUnbuildableTerrain(tile.Kind) {
-					t.Errorf("style %s/%s building on unbuildable %s tile %s", st.ID, theme, tile.Kind, k)
-				}
-
-				if theme == ThemeEdo && (tile.Prop == PropSakura || tile.Prop == PropBamboo || tile.Prop == PropLantern || tile.Prop == PropTorii) {
-					hasBiomeProp = true
-				}
-
-				if theme == ThemeForest && (tile.Prop == PropPine || tile.Prop == PropOak) {
-					hasBiomeProp = true
-				}
-			}
-
-			if !hasBiomeProp {
-				t.Errorf("style %s/%s missing biome props in terrain", st.ID, theme)
-			}
+			occ := buildingTileSet(first)
+			assertRoadsAvoidBuildings(t, st.ID, theme, first, occ)
+			assertBuildingsOnBuildableTerrain(t, st.ID, theme, first, occ)
+			assertHasBiomeProp(t, st.ID, theme, first)
 		}
 	}
 
@@ -105,6 +70,73 @@ func TestGenerateLayoutAllStylesValidAndDeterministic(t *testing.T) {
 	b, _ := json.Marshal(GenerateLayout("zeta-service", "", nil))
 	if bytes.Equal(a, b) {
 		t.Fatal("expected distinct project seeds to produce different village layouts")
+	}
+}
+
+// assertBuildingSpacing checks the strict spacing rule: Chebyshev >= 2 between every pair of buildings.
+func assertBuildingSpacing(t *testing.T, style, theme string, layout api.VillageLayout) {
+	t.Helper()
+
+	for i := range layout.Buildings {
+		for j := i + 1; j < len(layout.Buildings); j++ {
+			a, b := layout.Buildings[i], layout.Buildings[j]
+			if d := chebyshevDist(a.GX, a.GY, b.GX, b.GY); d < MinBuildingSpacing {
+				t.Errorf("style %s/%s buildings %s(%d,%d) and %s(%d,%d) too close: chebyshev=%d", style, theme, a.ID, a.GX, a.GY, b.ID, b.GX, b.GY, d)
+			}
+		}
+	}
+}
+
+func buildingTileSet(layout api.VillageLayout) map[string]bool {
+	occ := make(map[string]bool, len(layout.Buildings))
+	for _, b := range layout.Buildings {
+		occ[fmt.Sprintf("%d,%d", b.GX, b.GY)] = true
+	}
+
+	return occ
+}
+
+// assertRoadsAvoidBuildings checks that roads never overlap building tiles.
+func assertRoadsAvoidBuildings(t *testing.T, style, theme string, layout api.VillageLayout, occ map[string]bool) {
+	t.Helper()
+
+	for _, r := range layout.Roads {
+		if occ[r] {
+			t.Errorf("style %s/%s road %s overlaps a building tile", style, theme, r)
+		}
+	}
+}
+
+// assertBuildingsOnBuildableTerrain checks that no building sits on water, bridge or cliff.
+func assertBuildingsOnBuildableTerrain(t *testing.T, style, theme string, layout api.VillageLayout, occ map[string]bool) {
+	t.Helper()
+
+	for _, tile := range layout.Tiles {
+		k := fmt.Sprintf("%d,%d", tile.GX, tile.GY)
+		if occ[k] && isUnbuildableTerrain(tile.Kind) {
+			t.Errorf("style %s/%s building on unbuildable %s tile %s", style, theme, tile.Kind, k)
+		}
+	}
+}
+
+// assertHasBiomeProp checks that the terrain carries at least one prop of the theme's biome.
+func assertHasBiomeProp(t *testing.T, style, theme string, layout api.VillageLayout) {
+	t.Helper()
+
+	hasBiomeProp := false
+
+	for _, tile := range layout.Tiles {
+		if theme == ThemeEdo && (tile.Prop == PropSakura || tile.Prop == PropBamboo || tile.Prop == PropLantern || tile.Prop == PropTorii) {
+			hasBiomeProp = true
+		}
+
+		if theme == ThemeForest && (tile.Prop == PropPine || tile.Prop == PropOak) {
+			hasBiomeProp = true
+		}
+	}
+
+	if !hasBiomeProp {
+		t.Errorf("style %s/%s missing biome props in terrain", style, theme)
 	}
 }
 
@@ -164,20 +196,7 @@ func TestHTTPGenerateVillagePersistsAndSyncsWorkflow(t *testing.T) {
 	mux.HandleFunc("POST /v1/projects/{slug}/village/generate", h.HandleGenerate)
 	mux.HandleFunc("GET /v1/village-styles", h.HandleStyles)
 
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/projects/demo/village/generate",
-		bytes.NewBufferString(`{"style":"crescent","seed":"s1","sync_workflow":true}`))
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST generate = %d: %s", rec.Code, rec.Body.String())
-	}
-
-	var pv api.ProjectVillage
-	if err := json.Unmarshal(rec.Body.Bytes(), &pv); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-
+	pv := postGenerateVillage(t, mux, "", `{"style":"crescent","seed":"s1","sync_workflow":true}`)
 	if pv.Source != "file" || len(pv.Layout.Buildings) != 6 {
 		t.Fatalf("unexpected generated village: %+v", pv)
 	}
@@ -191,27 +210,43 @@ func TestHTTPGenerateVillagePersistsAndSyncsWorkflow(t *testing.T) {
 	}
 
 	// Verify Edo theme generation over HTTP.
-	reqEdo := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/projects/demo/village/generate",
-		bytes.NewBufferString(`{"style":"citadel","theme":"edo","seed":"kyoto-1"}`))
-	recEdo := httptest.NewRecorder()
-	mux.ServeHTTP(recEdo, reqEdo)
-
-	if recEdo.Code != http.StatusOK {
-		t.Fatalf("POST generate edo = %d: %s", recEdo.Code, recEdo.Body.String())
-	}
-
-	var pvEdo api.ProjectVillage
-	if err := json.Unmarshal(recEdo.Body.Bytes(), &pvEdo); err != nil {
-		t.Fatalf("decode edo response: %v", err)
-	}
-
+	pvEdo := postGenerateVillage(t, mux, " edo", `{"style":"citadel","theme":"edo","seed":"kyoto-1"}`)
 	if pvEdo.Layout.Theme != ThemeEdo || pvEdo.Layout.GridSize != 10 {
 		t.Fatalf("expected edo 10x10 layout, got theme=%q grid=%d", pvEdo.Layout.Theme, pvEdo.Layout.GridSize)
 	}
 
-	// Verify /v1/village-styles returns both styles and themes.
+	assertVillageStylesEndpoint(t, mux)
+}
+
+// postGenerateVillage posts body to the generate route and decodes the village;
+// label only tags failure messages.
+func postGenerateVillage(t *testing.T, mux *http.ServeMux, label, body string) api.ProjectVillage {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/projects/demo/village/generate",
+		bytes.NewBufferString(body))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST generate%s = %d: %s", label, rec.Code, rec.Body.String())
+	}
+
+	var pv api.ProjectVillage
+	if err := json.Unmarshal(rec.Body.Bytes(), &pv); err != nil {
+		t.Fatalf("decode%s response: %v", label, err)
+	}
+
+	return pv
+}
+
+// assertVillageStylesEndpoint verifies /v1/village-styles returns both styles and themes.
+func assertVillageStylesEndpoint(t *testing.T, mux *http.ServeMux) {
+	t.Helper()
+
 	recStyles := httptest.NewRecorder()
 	mux.ServeHTTP(recStyles, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/village-styles", nil))
+
 	if recStyles.Code != http.StatusOK {
 		t.Fatalf("GET styles = %d", recStyles.Code)
 	}

@@ -50,20 +50,43 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("config: max-active-missions must be non-negative (got %d)", c.MaxActiveMissions))
 	}
 
+	errs = append(errs, c.validateWatches()...)
+
+	if err := c.validateWebDir(); err != nil {
+		errs = append(errs, err)
+	}
+
+	return errors.Join(errs...)
+}
+
+// validateWatches reports every watch entry missing its device or path.
+func (c Config) validateWatches() []error {
+	var errs []error
+
 	for i, w := range c.Watch {
 		if strings.TrimSpace(w.Device) == "" || strings.TrimSpace(w.Path) == "" {
 			errs = append(errs, fmt.Errorf("config: watch[%d] requires non-empty device and path", i))
 		}
 	}
 
-	if wd := strings.TrimSpace(c.WebDir); wd != "" {
-		info, err := os.Stat(wd)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("config: web-dir %q: %w", wd, err))
-		} else if !info.IsDir() {
-			errs = append(errs, fmt.Errorf("config: web-dir %q is not a directory", wd))
-		}
+	return errs
+}
+
+// validateWebDir checks that a configured web-dir exists and is a directory.
+func (c Config) validateWebDir() error {
+	wd := strings.TrimSpace(c.WebDir)
+	if wd == "" {
+		return nil
 	}
 
-	return errors.Join(errs...)
+	info, err := os.Stat(wd)
+	if err != nil {
+		return fmt.Errorf("config: web-dir %q: %w", wd, err)
+	}
+
+	if !info.IsDir() {
+		return fmt.Errorf("config: web-dir %q is not a directory", wd)
+	}
+
+	return nil
 }

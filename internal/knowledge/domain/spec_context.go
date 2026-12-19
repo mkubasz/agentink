@@ -33,12 +33,12 @@ type SpecContext struct {
 }
 
 var (
-	adrRefRe          = regexp.MustCompile(`\bADR\s*0*([0-9]{1,4})\b|docs/adr/([0-9]{4}[a-z0-9-]*\.md)`)
-	decisionBulletRe  = regexp.MustCompile(`^\s*-\s+(?:\*\*)?([DQ][0-9A-Za-z_-]+)(?:\*\*)?\s*(?:\(([^)]+)\))?\s*(?:—|--|-|:|→)\s*(.+)$`)
-	clarifyHeadingRe  = regexp.MustCompile(`^###\s+(Q[0-9A-Za-z_-]+)\.\s*(.+)$`)
-	clarifyAnswerRe   = regexp.MustCompile(`^\*\*Answer:\*\*\s*(.+)$`)
-	choiceArrowSplit  = regexp.MustCompile(`\s*→\s*`)
-	choicePrefixRe    = regexp.MustCompile(`^([A-Z])\b(?:\s*[,—–:-]\s*|\s+)?(.*)$`)
+	adrRefRe         = regexp.MustCompile(`\bADR\s*0*([0-9]{1,4})\b|docs/adr/([0-9]{4}[a-z0-9-]*\.md)`)
+	decisionBulletRe = regexp.MustCompile(`^\s*-\s+(?:\*\*)?([DQ][0-9A-Za-z_-]+)(?:\*\*)?\s*(?:\(([^)]+)\))?\s*(?:—|--|-|:|→)\s*(.+)$`)
+	clarifyHeadingRe = regexp.MustCompile(`^###\s+(Q[0-9A-Za-z_-]+)\.\s*(.+)$`)
+	clarifyAnswerRe  = regexp.MustCompile(`^\*\*Answer:\*\*\s*(.+)$`)
+	choiceArrowSplit = regexp.MustCompile(`\s*→\s*`)
+	choicePrefixRe   = regexp.MustCompile(`^([A-Z])\b(?:\s*[,—–:-]\s*|\s+)?(.*)$`)
 )
 
 // ExtractSpecContext reads a spec markdown file from repoPath + spec.Path (if
@@ -65,7 +65,8 @@ func ExtractSpecContext(repoPath string, spec api.SpecSummary) SpecContext {
 	}
 
 	fullPath := filepath.Join(repoPath, filepath.FromSlash(spec.Path))
-	raw, err := os.ReadFile(fullPath)
+
+	raw, err := os.ReadFile(fullPath) //nolint:gosec // spec.Path is the repo-relative path the spec scanner indexed under the project root
 	if err != nil {
 		return sc
 	}
@@ -266,6 +267,7 @@ func extractSpecMarkdownDecisions(project, specID, area string, tags []string, m
 
 		code := strings.TrimSpace(m[1])
 		citedID := strings.Trim(strings.TrimSpace(m[2]), "`")
+
 		rest := strings.TrimSpace(m[3])
 		if code == "" || rest == "" {
 			continue
@@ -301,6 +303,7 @@ func extractSpecMarkdownDecisions(project, specID, area string, tags []string, m
 	// 2. If ## Decisions was empty, also parse answered ### Qn. blocks under ## Clarify.
 	if len(out) == 0 {
 		clarify := extractMarkdownSection(md, "Clarify")
+
 		var curCode, curTitle string
 
 		for _, raw := range strings.Split(clarify, "\n") {
@@ -345,6 +348,7 @@ func splitDecisionTitleAnswer(code, rest string) (string, string) {
 	parts := choiceArrowSplit.Split(rest, 2)
 	if len(parts) == 2 {
 		left := strings.Trim(strings.TrimSpace(parts[0]), "*:")
+
 		right := strings.TrimSpace(parts[1])
 		if left != "" {
 			return fmt.Sprintf("%s: %s", code, left), right
@@ -360,6 +364,7 @@ func splitChoiceAndLabel(answer string) (string, string) {
 	ans := strings.TrimSpace(answer)
 	if m := choicePrefixRe.FindStringSubmatch(ans); len(m) >= 3 {
 		choice := strings.TrimSpace(m[1])
+
 		rest := strings.TrimSpace(m[2])
 		if rest == "" {
 			return choice, ans

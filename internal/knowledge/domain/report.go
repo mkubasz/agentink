@@ -165,7 +165,7 @@ func resolveReportAuthorship(
 	if llmErr == nil && strings.TrimSpace(enhanced) != "" {
 		out.summary = strings.TrimSpace(enhanced)
 		out.highlights = highlights
-		out.mode = "llm"
+		out.mode = enrichModeLLM
 		out.provider = usedProv
 		out.model = usedMod
 	} else if llmErr != nil {
@@ -379,7 +379,7 @@ func groupDecisionsByDomain(decisions []api.ReportDecisionItem) []api.ReportDeci
 		byDom[dom] = append(byDom[dom], d)
 	}
 
-	order := []string{"business", "architecture", "workflow", "data", "ux", "security", "ops", "general"}
+	order := []string{domainBusiness, domainArchitecture, domainWorkflow, domainData, domainUX, domainSecurity, domainOps, "general"}
 	groups := make([]api.ReportDecisionGroup, 0, len(byDom))
 
 	seen := make(map[string]struct{})
@@ -465,42 +465,8 @@ func buildDeterministicSummary(
 	clusters []api.KnowledgeCluster,
 	lang string,
 ) string {
-	strategic := 0
-
-	for _, d := range decisions {
-		if d.Impact == "strategic" {
-			strategic++
-		}
-	}
-
-	scopeLead := ""
-
-	switch {
-	case specCtx != nil && specCtx.SpecID != "":
-		if lang == "en" {
-			scopeLead = fmt.Sprintf("Spec %s (%s, %d/%d tasks): ", specCtx.SpecID, specCtx.Title, specCtx.TasksDone, specCtx.TasksTotal)
-		} else {
-			scopeLead = fmt.Sprintf("Spec %s (%s, zadania %d/%d): ", specCtx.SpecID, specCtx.Title, specCtx.TasksDone, specCtx.TasksTotal)
-		}
-	case scopeCtx != nil && scopeCtx.Kind == ScopeMission && scopeCtx.MissionID != "":
-		if lang == "en" {
-			scopeLead = fmt.Sprintf("Mission %s (%s): ", shortScopeToken(scopeCtx.MissionID), clipStr(scopeCtx.Title, 80))
-		} else {
-			scopeLead = fmt.Sprintf("Misja %s (%s): ", shortScopeToken(scopeCtx.MissionID), clipStr(scopeCtx.Title, 80))
-		}
-	case scopeCtx != nil && scopeCtx.Kind == ScopeScout && scopeCtx.ScoutID != "":
-		if lang == "en" {
-			scopeLead = fmt.Sprintf("Scout expedition %s (%s): ", shortScopeToken(scopeCtx.ScoutID), clipStr(scopeCtx.Title, 80))
-		} else {
-			scopeLead = fmt.Sprintf("Wyprawa Scout %s (%s): ", shortScopeToken(scopeCtx.ScoutID), clipStr(scopeCtx.Title, 80))
-		}
-	case scopeCtx != nil && scopeCtx.Kind == ScopePlan && scopeCtx.PlanID != "":
-		if lang == "en" {
-			scopeLead = fmt.Sprintf("Plan %s (%s): ", scopeCtx.PlanID, clipStr(scopeCtx.Title, 80))
-		} else {
-			scopeLead = fmt.Sprintf("Plan %s (%s): ", scopeCtx.PlanID, clipStr(scopeCtx.Title, 80))
-		}
-	}
+	strategic := countStrategicDecisions(decisions)
+	scopeLead := buildScopeLead(specCtx, scopeCtx, lang)
 
 	if lang == "en" {
 		return fmt.Sprintf(
@@ -517,6 +483,48 @@ func buildDeterministicSummary(
 		len(ch.AddedModules), len(ch.ModifiedModules),
 		len(decisions), strategic, len(groups), len(clusters), len(openQs),
 	)
+}
+
+func countStrategicDecisions(decisions []api.ReportDecisionItem) int {
+	strategic := 0
+
+	for _, d := range decisions {
+		if d.Impact == impactStrategic {
+			strategic++
+		}
+	}
+
+	return strategic
+}
+
+// buildScopeLead names the spec, mission, scout expedition or plan a report
+// covers; a spec takes precedence over the scope context.
+func buildScopeLead(specCtx *SpecContext, scopeCtx *ScopeContext, lang string) string {
+	if specCtx != nil && specCtx.SpecID != "" {
+		if lang == "en" {
+			return fmt.Sprintf("Spec %s (%s, %d/%d tasks): ", specCtx.SpecID, specCtx.Title, specCtx.TasksDone, specCtx.TasksTotal)
+		}
+
+		return fmt.Sprintf("Spec %s (%s, zadania %d/%d): ", specCtx.SpecID, specCtx.Title, specCtx.TasksDone, specCtx.TasksTotal)
+	}
+
+	if scopeCtx == nil {
+		return ""
+	}
+
+	isPL := lang != "en"
+
+	switch {
+	case scopeCtx.Kind == ScopeMission && scopeCtx.MissionID != "":
+		return fmt.Sprintf("%s %s (%s): ", pickLang(isPL, "Misja", "Mission"), shortScopeToken(scopeCtx.MissionID), clipStr(scopeCtx.Title, 80))
+	case scopeCtx.Kind == ScopeScout && scopeCtx.ScoutID != "":
+		return fmt.Sprintf("%s %s (%s): ", pickLang(isPL, "Wyprawa Scout", "Scout expedition"), shortScopeToken(scopeCtx.ScoutID), clipStr(scopeCtx.Title, 80))
+	case scopeCtx.Kind == ScopePlan && scopeCtx.PlanID != "":
+		// "Plan" reads the same in Polish and English.
+		return fmt.Sprintf("Plan %s (%s): ", scopeCtx.PlanID, clipStr(scopeCtx.Title, 80))
+	}
+
+	return ""
 }
 
 func authorReportWithLLM(
@@ -574,15 +582,28 @@ func buildLLMReportPrompt(
 
 	sb.WriteString("Quantitative facts: " + baseSummary + "\n")
 
-	if len(clusters) > 0 {
-		sb.WriteString("Decision clusters:\n")
+	writePromptClusters(&sb, clusters)
+	writePromptChanges(&sb, ch)
+	writePromptDecisions(&sb, groups)
+	writePromptOpenQuestions(&sb, openQs)
 
-		for i := range min(len(clusters), 8) {
-			cl := clusters[i]
-			fmt.Fprintf(&sb, "- %s (%d decisions): %s\n", cl.Label, cl.Count, cl.Summary)
-		}
+	return sb.String()
+}
+
+func writePromptClusters(sb *strings.Builder, clusters []api.KnowledgeCluster) {
+	if len(clusters) == 0 {
+		return
 	}
 
+	sb.WriteString("Decision clusters:\n")
+
+	for i := range min(len(clusters), 8) {
+		cl := clusters[i]
+		fmt.Fprintf(sb, "- %s (%d decisions): %s\n", cl.Label, cl.Count, cl.Summary)
+	}
+}
+
+func writePromptChanges(sb *strings.Builder, ch api.ReportChangeSummary) {
 	if len(ch.AddedModules) > 0 {
 		sb.WriteString("Added modules: " + strings.Join(ch.AddedModules, ", ") + "\n")
 	}
@@ -598,27 +619,33 @@ func buildLLMReportPrompt(
 			sb.WriteString("- " + ch.RecentCommits[i].Subject + "\n")
 		}
 	}
+}
 
-	if len(groups) > 0 {
-		sb.WriteString("Key decisions:\n")
-
-		for _, g := range groups {
-			for i := range min(len(g.Decisions), 5) {
-				d := g.Decisions[i]
-				fmt.Fprintf(&sb, "- [%s/%s] %s → %s\n", g.Domain, d.Impact, d.Title, firstNonEmpty(d.BusinessSummary, d.ChoiceLabel, d.OwnerNote))
-			}
-		}
+func writePromptDecisions(sb *strings.Builder, groups []api.ReportDecisionGroup) {
+	if len(groups) == 0 {
+		return
 	}
 
-	if len(openQs) > 0 {
-		sb.WriteString("Open questions:\n")
+	sb.WriteString("Key decisions:\n")
 
-		for i := range min(len(openQs), 5) {
-			sb.WriteString("- " + openQs[i].Title + "\n")
+	for _, g := range groups {
+		for i := range min(len(g.Decisions), 5) {
+			d := g.Decisions[i]
+			fmt.Fprintf(sb, "- [%s/%s] %s → %s\n", g.Domain, d.Impact, d.Title, firstNonEmpty(d.BusinessSummary, d.ChoiceLabel, d.OwnerNote))
 		}
 	}
+}
 
-	return sb.String()
+func writePromptOpenQuestions(sb *strings.Builder, openQs []api.MissionResumeQuestion) {
+	if len(openQs) == 0 {
+		return
+	}
+
+	sb.WriteString("Open questions:\n")
+
+	for i := range min(len(openQs), 5) {
+		sb.WriteString("- " + openQs[i].Title + "\n")
+	}
 }
 
 func parseLLMReportOutput(raw string) (string, []string) {
@@ -635,6 +662,7 @@ func parseLLMReportOutput(raw string) (string, []string) {
 	}
 
 	start := strings.IndexByte(cleaned, '{')
+
 	end := strings.LastIndexByte(cleaned, '}')
 	if start < 0 || end <= start {
 		return cleaned, nil

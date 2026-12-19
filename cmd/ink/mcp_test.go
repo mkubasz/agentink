@@ -21,6 +21,7 @@ func TestCLI_MCPInitializeListCompactToolsAndOverview(t *testing.T) {
 	}, "\n") + "\n"
 
 	var stdout, stderr bytes.Buffer
+
 	code := run([]string{"--socket", sock, "mcp"}, strings.NewReader(in), &stdout, &stderr, func(string) string { return "" }, t.TempDir())
 	if code != 0 {
 		t.Fatalf("ink mcp exit = %d, stderr = %s", code, stderr.String())
@@ -61,6 +62,7 @@ func TestCLI_MCPConfig(t *testing.T) {
 	t.Parallel()
 
 	var stdout, stderr bytes.Buffer
+
 	code := run([]string{"mcp", "config"}, strings.NewReader(""), &stdout, &stderr, func(string) string { return "" }, t.TempDir())
 	if code != 0 {
 		t.Fatalf("ink mcp config exit = %d, stderr = %s", code, stderr.String())

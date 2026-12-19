@@ -85,40 +85,9 @@ func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := os.Stat(realPath)
+	data, size, status, err := readViewableFile(realPath)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			httpapi.WriteError(w, http.StatusNotFound, err)
-
-			return
-		}
-
-		httpapi.WriteError(w, http.StatusInternalServerError, err)
-
-		return
-	}
-
-	if info.IsDir() {
-		httpapi.WriteError(w, http.StatusBadRequest, errors.New("path refers to a directory"))
-
-		return
-	}
-
-	if info.Size() > maxFileViewBytes {
-		httpapi.WriteError(w, http.StatusRequestEntityTooLarge, errFileTooLarge)
-
-		return
-	}
-
-	data, err := os.ReadFile(realPath) //nolint:gosec // realPath verified within allowed workspace roots
-	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, err)
-
-		return
-	}
-
-	if isLikelyBinary(data) {
-		httpapi.WriteError(w, http.StatusUnsupportedMediaType, errBinaryFile)
+		httpapi.WriteError(w, status, err)
 
 		return
 	}
@@ -138,7 +107,7 @@ func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 		Root:      matchedRoot,
 		Language:  detectCodeLanguage(realPath),
 		Content:   content,
-		Size:      info.Size(),
+		Size:      size,
 		LineCount: countLines(content),
 	}
 
@@ -150,6 +119,38 @@ func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, resp)
+}
+
+// readViewableFile reads a file the code viewer can show. On error the status is
+// the HTTP answer. The size is the one from before the read.
+func readViewableFile(realPath string) (data []byte, size int64, status int, err error) {
+	info, err := os.Stat(realPath) //nolint:gosec // realPath verified within allowed workspace roots
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, 0, http.StatusNotFound, err
+		}
+
+		return nil, 0, http.StatusInternalServerError, err
+	}
+
+	if info.IsDir() {
+		return nil, 0, http.StatusBadRequest, errors.New("path refers to a directory")
+	}
+
+	if info.Size() > maxFileViewBytes {
+		return nil, 0, http.StatusRequestEntityTooLarge, errFileTooLarge
+	}
+
+	data, err = os.ReadFile(realPath) //nolint:gosec // realPath verified within allowed workspace roots
+	if err != nil {
+		return nil, 0, http.StatusInternalServerError, err
+	}
+
+	if isLikelyBinary(data) {
+		return nil, 0, http.StatusUnsupportedMediaType, errBinaryFile
+	}
+
+	return data, info.Size(), http.StatusOK, nil
 }
 
 func (a *App) handleSearchFiles(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +207,7 @@ func (a *App) resolveCandidatePath(rawPath, projectSlug string) (string, error) 
 		}
 
 		joined := filepath.Join(proj.Path, rawPath)
-		if _, err := os.Stat(joined); err == nil {
+		if _, err := os.Stat(joined); err == nil { //nolint:gosec // existence only; verifyAllowedFilePath decides before anything is read
 			return joined, nil
 		}
 	}
@@ -281,7 +282,7 @@ func (a *App) resolveSearchRoot(projectSlug, cwdParam string) (string, bool) {
 
 	if cwdParam != "" {
 		if realCwd, _, ok := a.verifyAllowedFilePath(cwdParam); ok {
-			if info, err := os.Stat(realCwd); err == nil && info.IsDir() {
+			if info, err := os.Stat(realCwd); err == nil && info.IsDir() { //nolint:gosec // realCwd verified within allowed workspace roots
 				return realCwd, true
 			}
 		}
@@ -357,7 +358,7 @@ func readGitHEADVersion(ctx context.Context, absPath, current string) (string, b
 	defer cancel()
 
 	dir := filepath.Dir(absPath)
-	topCmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel")
+	topCmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel") //nolint:gosec // fixed git executable and subcommand, dir verified inside workspace roots
 
 	topOut, err := topCmd.Output()
 	if err != nil {
@@ -379,7 +380,7 @@ func readGitHEADVersion(ctx context.Context, absPath, current string) (string, b
 		return "", false
 	}
 
-	showCmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "show", "HEAD:"+filepath.ToSlash(rel))
+	showCmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "show", "HEAD:"+filepath.ToSlash(rel)) //nolint:gosec // fixed git executable and subcommand, the path cannot become a flag after "HEAD:"
 
 	origBytes, err := showCmd.Output()
 	if err != nil {
@@ -394,97 +395,96 @@ func readGitHEADVersion(ctx context.Context, absPath, current string) (string, b
 	return orig, true
 }
 
+// searchSkipDirs holds folders nobody searches by name: dependencies, caches
+// and build output.
+var searchSkipDirs = map[string]bool{
+	".git":         true,
+	"node_modules": true,
+	"vendor":       true,
+	".venv":        true,
+	"__pycache__":  true,
+	".mypy_cache":  true,
+	".ruff_cache":  true,
+	".data":        true,
+	"dist":         true,
+	"bin":          true,
+	".serena":      true,
+	".next":        true,
+	"target":       true,
+}
+
+// fileSearch collects matches for one walk, the ones that start with the query
+// apart from the ones that only contain it.
+type fileSearch struct {
+	root     string
+	query    string
+	limit    int
+	scanned  int
+	prefixed []api.FileSearchItem
+	contains []api.FileSearchItem
+}
+
 func walkSearchFiles(root, query string, limit int) []api.FileSearchItem {
-	skipDirs := map[string]bool{
-		".git":         true,
-		"node_modules": true,
-		"vendor":       true,
-		".venv":        true,
-		"__pycache__":  true,
-		".mypy_cache":  true,
-		".ruff_cache":  true,
-		".data":        true,
-		"dist":         true,
-		"bin":          true,
-		".serena":      true,
-		".next":        true,
-		"target":       true,
+	search := &fileSearch{root: root, query: query, limit: limit}
+
+	_ = filepath.WalkDir(root, search.visit) //nolint:gosec // root is a registered project or a verified directory
+
+	return search.results()
+}
+
+func (s *fileSearch) visit(p string, d fs.DirEntry, err error) error {
+	if err != nil {
+		return nil //nolint:nilerr // best-effort walk skips unreadable entries
 	}
 
-	var (
-		exactPrefix []api.FileSearchItem
-		contains    []api.FileSearchItem
-	)
+	if p == s.root {
+		return nil
+	}
 
-	scanned := 0
-
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-
-		if p == root {
-			return nil
-		}
-
-		if d.IsDir() {
-			if skipDirs[d.Name()] {
-				return filepath.SkipDir
-			}
-
-			return nil
-		}
-
-		scanned++
-		if scanned > maxFileSearchWalkEntries {
-			return filepath.SkipAll
-		}
-
-		rel, relErr := filepath.Rel(root, p)
-		if relErr != nil {
-			return nil
-		}
-
-		relSlash := filepath.ToSlash(rel)
-		lower := strings.ToLower(relSlash)
-
-		if query != "" && !strings.Contains(lower, query) {
-			return nil
-		}
-
-		item := api.FileSearchItem{Rel: relSlash, Abs: p}
-		baseLower := strings.ToLower(d.Name())
-
-		if query != "" && (strings.HasPrefix(baseLower, query) || strings.HasPrefix(lower, query)) {
-			exactPrefix = append(exactPrefix, item)
-		} else {
-			contains = append(contains, item)
-		}
-
-		if query == "" && len(contains) >= limit {
-			return filepath.SkipAll
+	if d.IsDir() {
+		if searchSkipDirs[d.Name()] {
+			return filepath.SkipDir
 		}
 
 		return nil
-	})
-
-	out := make([]api.FileSearchItem, 0, min(limit, len(exactPrefix)+len(contains)))
-
-	for _, it := range exactPrefix {
-		if len(out) >= limit {
-			break
-		}
-
-		out = append(out, it)
 	}
 
-	for _, it := range contains {
-		if len(out) >= limit {
-			break
-		}
-
-		out = append(out, it)
+	s.scanned++
+	if s.scanned > maxFileSearchWalkEntries {
+		return filepath.SkipAll
 	}
 
-	return out
+	rel, err := filepath.Rel(s.root, p)
+	if err != nil {
+		return nil //nolint:nilerr // skip paths that cannot be made relative
+	}
+
+	s.add(api.FileSearchItem{Rel: filepath.ToSlash(rel), Abs: p}, d.Name())
+
+	if s.query == "" && len(s.contains) >= s.limit {
+		return filepath.SkipAll
+	}
+
+	return nil
+}
+
+func (s *fileSearch) add(item api.FileSearchItem, name string) {
+	rel := strings.ToLower(item.Rel)
+
+	switch {
+	case s.query == "":
+		s.contains = append(s.contains, item)
+	case strings.HasPrefix(strings.ToLower(name), s.query) || strings.HasPrefix(rel, s.query):
+		s.prefixed = append(s.prefixed, item)
+	case strings.Contains(rel, s.query):
+		s.contains = append(s.contains, item)
+	}
+}
+
+func (s *fileSearch) results() []api.FileSearchItem {
+	out := make([]api.FileSearchItem, 0, len(s.prefixed)+len(s.contains))
+	out = append(out, s.prefixed...)
+	out = append(out, s.contains...)
+
+	return out[:min(s.limit, len(out))]
 }

@@ -33,19 +33,19 @@ type MissionResumeQuestion struct {
 // MissionResumeState summarizes where an agent mission left off based on its
 // activity timeline.
 type MissionResumeState struct {
-	TotalRecords      int        `json:"total_records"`
-	ToolCalls         int        `json:"tool_calls"`
-	ToolFailures      int        `json:"tool_failures"`
-	Turns             int        `json:"turns"`
-	LastKind          string     `json:"last_kind,omitempty"`
-	LastTool          string     `json:"last_tool,omitempty"`
-	LastAt            *time.Time `json:"last_at,omitempty"`
-	LastPrompt        string     `json:"last_prompt,omitempty"`
-	LastAgentReply    string     `json:"last_agent_reply,omitempty"`
-	LastNotification  string     `json:"last_notification,omitempty"`
-	WaitingForOwner   bool       `json:"waiting_for_owner,omitempty"`
-	WaitingReason     string     `json:"waiting_reason,omitempty"`
-	ResumeHeadline    string     `json:"resume_headline"`
+	TotalRecords     int        `json:"total_records"`
+	ToolCalls        int        `json:"tool_calls"`
+	ToolFailures     int        `json:"tool_failures"`
+	Turns            int        `json:"turns"`
+	LastKind         string     `json:"last_kind,omitempty"`
+	LastTool         string     `json:"last_tool,omitempty"`
+	LastAt           *time.Time `json:"last_at,omitempty"`
+	LastPrompt       string     `json:"last_prompt,omitempty"`
+	LastAgentReply   string     `json:"last_agent_reply,omitempty"`
+	LastNotification string     `json:"last_notification,omitempty"`
+	WaitingForOwner  bool       `json:"waiting_for_owner,omitempty"`
+	WaitingReason    string     `json:"waiting_reason,omitempty"`
+	ResumeHeadline   string     `json:"resume_headline"`
 }
 
 // MissionResume is returned by GET /v1/missions/{id}/resume.
@@ -59,10 +59,10 @@ type MissionResume struct {
 
 // DecisionEdgeInput is one semantic edge emitted by batch tagging or heuristics.
 type DecisionEdgeInput struct {
-	TargetID   string  `json:"target_id"`
-	Relation   string  `json:"relation"` // supersedes | depends_on | relates_to | conflicts_with
-	Weight     float64 `json:"weight,omitempty"`
-	Reason     string  `json:"reason,omitempty"`
+	TargetID string  `json:"target_id"`
+	Relation string  `json:"relation"` // supersedes | depends_on | relates_to | conflicts_with
+	Weight   float64 `json:"weight,omitempty"`
+	Reason   string  `json:"reason,omitempty"`
 }
 
 // DecisionEnrichment is one durable semantic record stored in
@@ -283,18 +283,18 @@ type ReportSpecChange struct {
 
 // ReportChangeSummary summarizes project/code/spec/ADR changes for the report.
 type ReportChangeSummary struct {
-	FromRef          string             `json:"from_ref,omitempty"`
-	ToRef            string             `json:"to_ref,omitempty"`
-	CommitCount      int                `json:"commit_count"`
-	FilesAdded       int                `json:"files_added"`
-	FilesModified    int                `json:"files_modified"`
-	FilesDeleted     int                `json:"files_deleted"`
-	AddedModules     []string           `json:"added_modules,omitempty"`
-	ModifiedModules  []string           `json:"modified_modules,omitempty"`
-	RemovedModules   []string           `json:"removed_modules,omitempty"`
-	AddedADRs        []string           `json:"added_adrs,omitempty"`
-	RecentCommits    []ReportCommit     `json:"recent_commits,omitempty"`
-	Specs            []ReportSpecChange `json:"specs,omitempty"`
+	FromRef         string             `json:"from_ref,omitempty"`
+	ToRef           string             `json:"to_ref,omitempty"`
+	CommitCount     int                `json:"commit_count"`
+	FilesAdded      int                `json:"files_added"`
+	FilesModified   int                `json:"files_modified"`
+	FilesDeleted    int                `json:"files_deleted"`
+	AddedModules    []string           `json:"added_modules,omitempty"`
+	ModifiedModules []string           `json:"modified_modules,omitempty"`
+	RemovedModules  []string           `json:"removed_modules,omitempty"`
+	AddedADRs       []string           `json:"added_adrs,omitempty"`
+	RecentCommits   []ReportCommit     `json:"recent_commits,omitempty"`
+	Specs           []ReportSpecChange `json:"specs,omitempty"`
 }
 
 // ReportDecisionItem is one business decision rendered in the report.

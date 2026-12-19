@@ -353,26 +353,36 @@ func TestNormalizeAgyStopExtractsLastAssistantReply(t *testing.T) {
 func TestHookAgyAskQuestionEntersAwaitingPermissionAndClears(t *testing.T) {
 	t.Parallel()
 
+	preAsk := `{"hookEventName":"PreToolUse","toolCall":{"id":"q1","name":"ask_question","args":{"questions":[{"question":"Scope?"}]}}}`
+	postAsk := `{"hookEventName":"PostToolUse","toolCall":{"id":"q1","name":"ask_question","args":{}},"result":"A1: global"}`
+
+	requireAgyToolAwaitsPermissionThenClears(t, "ask_question", preAsk, postAsk)
+}
+
+// requireAgyToolAwaitsPermissionThenClears sends an agy PreToolUse hook and
+// expects the mission to wait for permission, then the PostToolUse hook and
+// expects it to be working again.
+func requireAgyToolAwaitsPermissionThenClears(t *testing.T, tool, preHook, postHook string) {
+	t.Helper()
+
 	socket, _ := daemon(t)
 	missionID := eventlog.NewID(time.Now())
 	env := hookEnv(socket, missionID)
 
-	preAsk := `{"hookEventName":"PreToolUse","toolCall":{"id":"q1","name":"ask_question","args":{"questions":[{"question":"Scope?"}]}}}`
-	if r := ink(socket, env, "/", preAsk, "hook", "agy"); r.code != exitOK || r.stdout != hookAnswer {
-		t.Fatalf("pre ask_question hook: %+v", r)
+	if r := ink(socket, env, "/", preHook, "hook", "agy"); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("pre %s hook: %+v", tool, r)
 	}
 
 	if page := showActivity(t, socket, missionID); page.State != "awaiting_permission" {
-		t.Fatalf("state after ask_question PreToolUse = %q, want awaiting_permission", page.State)
+		t.Fatalf("state after %s PreToolUse = %q, want awaiting_permission", tool, page.State)
 	}
 
-	postAsk := `{"hookEventName":"PostToolUse","toolCall":{"id":"q1","name":"ask_question","args":{}},"result":"A1: global"}`
-	if r := ink(socket, env, "/", postAsk, "hook", "agy"); r.code != exitOK || r.stdout != hookAnswer {
-		t.Fatalf("post ask_question hook: %+v", r)
+	if r := ink(socket, env, "/", postHook, "hook", "agy"); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("post %s hook: %+v", tool, r)
 	}
 
 	if page := showActivity(t, socket, missionID); page.State != "working" {
-		t.Fatalf("state after ask_question PostToolUse = %q, want working", page.State)
+		t.Fatalf("state after %s PostToolUse = %q, want working", tool, page.State)
 	}
 }
 
@@ -401,27 +411,10 @@ func TestNormalizeClaudePermissionSuggestions(t *testing.T) {
 func TestHookAgyBypassSandboxCommandEntersAwaitingPermissionAndClears(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
-	missionID := eventlog.NewID(time.Now())
-	env := hookEnv(socket, missionID)
-
 	preCmd := `{"hookEventName":"PreToolUse","toolCall":{"id":"c1","name":"run_command","args":{"BypassSandbox":true,"CommandLine":"./bin/ink status --json"}}}`
-	if r := ink(socket, env, "/", preCmd, "hook", "agy"); r.code != exitOK || r.stdout != hookAnswer {
-		t.Fatalf("pre bypass run_command hook: %+v", r)
-	}
-
-	if page := showActivity(t, socket, missionID); page.State != "awaiting_permission" {
-		t.Fatalf("state after bypass run_command PreToolUse = %q, want awaiting_permission", page.State)
-	}
-
 	postCmd := `{"hookEventName":"PostToolUse","toolCall":{"id":"c1","name":"run_command","args":{}},"result":"Command exited with code 0."}`
-	if r := ink(socket, env, "/", postCmd, "hook", "agy"); r.code != exitOK || r.stdout != hookAnswer {
-		t.Fatalf("post bypass run_command hook: %+v", r)
-	}
 
-	if page := showActivity(t, socket, missionID); page.State != "working" {
-		t.Fatalf("state after bypass run_command PostToolUse = %q, want working", page.State)
-	}
+	requireAgyToolAwaitsPermissionThenClears(t, "bypass run_command", preCmd, postCmd)
 }
 
 func TestHookAutoRegistersAndReattachesExternalClaudeSession(t *testing.T) {
@@ -431,16 +424,57 @@ func TestHookAutoRegistersAndReattachesExternalClaudeSession(t *testing.T) {
 	env := map[string]string{envSocketKey: socket}
 
 	startPayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionStart","source":"startup","model":"opus"}`
-	if r := ink(socket, env, "/", startPayload, "hook", "claude"); r.code != exitOK || r.stdout != hookAnswer {
-		t.Fatalf("external SessionStart: %+v", r)
-	}
+	requireHookAnswered(t, socket, env, "claude", startPayload, "external SessionStart")
 
 	promptPayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"UserPromptSubmit","prompt":"hello external"}`
-	if r := ink(socket, env, "/", promptPayload, "hook", "claude"); r.code != exitOK || r.stdout != hookAnswer {
-		t.Fatalf("external UserPromptSubmit: %+v", r)
-	}
+	requireHookAnswered(t, socket, env, "claude", promptPayload, "external UserPromptSubmit")
 
 	// Verify mission was auto-registered and is running.
+	missions := listMissionsJSON(t, socket)
+	if len(missions) != 1 || missions[0].Status != "running" || missions[0].AgentSessionID != "claude-ext-99" {
+		t.Fatalf("missions after external start = %+v", missions)
+	}
+
+	missionID := missions[0].MissionID
+
+	// Close Claude via SessionEnd -> mission transitions to finished.
+	endPayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionEnd","reason":"prompt_input_exit"}`
+	requireHookAnswered(t, socket, env, "claude", endPayload, "external SessionEnd")
+
+	missions = listMissionsJSON(t, socket)
+	if len(missions) != 1 || missions[0].MissionID != missionID || missions[0].Status != "finished" {
+		t.Fatalf("missions after SessionEnd = %+v, want finished", missions)
+	}
+
+	// Reopen Claude with the same session_id -> returns as registered & running with preserved mission ID and timeline.
+	resumePayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionStart","source":"resume","model":"opus"}`
+	requireHookAnswered(t, socket, env, "claude", resumePayload, "external resume SessionStart")
+
+	missions = listMissionsJSON(t, socket)
+	if len(missions) != 1 || missions[0].MissionID != missionID || missions[0].Status != "running" {
+		t.Fatalf("missions after resume = %+v, want same mission running", missions)
+	}
+
+	page := showActivity(t, socket, missionID)
+	if len(page.Records) != 4 {
+		t.Fatalf("timeline records = %d, want 4 (start, prompt, end, resume start): %+v", len(page.Records), page.Records)
+	}
+}
+
+// requireHookAnswered pipes one payload to `ink hook <agent>` and expects the
+// `{}` answer and exit 0; what names the step in the failure.
+func requireHookAnswered(t *testing.T, socket string, env map[string]string, agent, payload, what string) {
+	t.Helper()
+
+	if r := ink(socket, env, "/", payload, "hook", agent); r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("%s: %+v", what, r)
+	}
+}
+
+// listMissionsJSON runs `ink --json mission ls` and decodes its output.
+func listMissionsJSON(t *testing.T, socket string) []api.MissionView {
+	t.Helper()
+
 	listRes := ink(socket, nil, "/", "", "--json", "mission", "ls")
 	if listRes.code != exitOK {
 		t.Fatalf("mission ls: %+v", listRes)
@@ -451,46 +485,7 @@ func TestHookAutoRegistersAndReattachesExternalClaudeSession(t *testing.T) {
 		t.Fatalf("decode missions: %v (%s)", err, listRes.stdout)
 	}
 
-	if len(missions) != 1 || missions[0].Status != "running" || missions[0].AgentSessionID != "claude-ext-99" {
-		t.Fatalf("missions after external start = %+v", missions)
-	}
-
-	missionID := missions[0].MissionID
-
-	// Close Claude via SessionEnd -> mission transitions to finished.
-	endPayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionEnd","reason":"prompt_input_exit"}`
-	if r := ink(socket, env, "/", endPayload, "hook", "claude"); r.code != exitOK || r.stdout != hookAnswer {
-		t.Fatalf("external SessionEnd: %+v", r)
-	}
-
-	listRes2 := ink(socket, nil, "/", "", "--json", "mission", "ls")
-	if err := json.Unmarshal([]byte(listRes2.stdout), &missions); err != nil {
-		t.Fatal(err)
-	}
-
-	if len(missions) != 1 || missions[0].MissionID != missionID || missions[0].Status != "finished" {
-		t.Fatalf("missions after SessionEnd = %+v, want finished", missions)
-	}
-
-	// Reopen Claude with the same session_id -> returns as registered & running with preserved mission ID and timeline.
-	resumePayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionStart","source":"resume","model":"opus"}`
-	if r := ink(socket, env, "/", resumePayload, "hook", "claude"); r.code != exitOK || r.stdout != hookAnswer {
-		t.Fatalf("external resume SessionStart: %+v", r)
-	}
-
-	listRes3 := ink(socket, nil, "/", "", "--json", "mission", "ls")
-	if err := json.Unmarshal([]byte(listRes3.stdout), &missions); err != nil {
-		t.Fatal(err)
-	}
-
-	if len(missions) != 1 || missions[0].MissionID != missionID || missions[0].Status != "running" {
-		t.Fatalf("missions after resume = %+v, want same mission running", missions)
-	}
-
-	page := showActivity(t, socket, missionID)
-	if len(page.Records) != 4 {
-		t.Fatalf("timeline records = %d, want 4 (start, prompt, end, resume start): %+v", len(page.Records), page.Records)
-	}
+	return missions
 }
 
 func TestHookInstallCLI(t *testing.T) {
@@ -625,9 +620,7 @@ func TestHookSubagentAndShellTelemetryLiveInMissionList(t *testing.T) {
 	env := map[string]string{envSocketKey: socket}
 
 	// Register an external Claude session.
-	if r := ink(socket, env, "/", `{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"SessionStart","source":"startup","model":"opus"}`, "hook", "claude"); r.code != exitOK {
-		t.Fatalf("SessionStart: %+v", r)
-	}
+	requireHookAnswered(t, socket, env, "claude", `{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"SessionStart","source":"startup","model":"opus"}`, "SessionStart")
 
 	// Start 2 subagents and 1 foreground Bash shell.
 	for _, payload := range []string{
@@ -635,22 +628,11 @@ func TestHookSubagentAndShellTelemetryLiveInMissionList(t *testing.T) {
 		`{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"SubagentStart","agent_id":"sub-2","agent_type":"Plan"}`,
 		`{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"tu_bash_1","tool_input":{"command":"sleep 30"}}`,
 	} {
-		if r := ink(socket, env, "/", payload, "hook", "claude"); r.code != exitOK || r.stdout != hookAnswer {
-			t.Fatalf("hook payload failed: %+v", r)
-		}
+		requireHookAnswered(t, socket, env, "claude", payload, "hook payload failed")
 	}
 
 	// Verify mission ls --json reports has_subagents=true, subagent_count=2, has_shells=true, shell_count=1.
-	listRes := ink(socket, nil, "/", "", "--json", "mission", "ls")
-	if listRes.code != exitOK {
-		t.Fatalf("mission ls: %+v", listRes)
-	}
-
-	var missions []api.MissionView
-	if err := json.Unmarshal([]byte(listRes.stdout), &missions); err != nil {
-		t.Fatalf("decode missions: %v", err)
-	}
-
+	missions := listMissionsJSON(t, socket)
 	if len(missions) != 1 {
 		t.Fatalf("want 1 mission, got %+v", missions)
 	}
@@ -666,24 +648,22 @@ func TestHookSubagentAndShellTelemetryLiveInMissionList(t *testing.T) {
 		`{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"SubagentStop","agent_id":"sub-1","agent_type":"Explore"}`,
 		`{"session_id":"claude-sub-1","cwd":"/tmp","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"tu_bash_1","tool_input":{"command":"sleep 30"},"tool_response":{"stdout":"ok"}}`,
 	} {
-		if r := ink(socket, env, "/", payload, "hook", "claude"); r.code != exitOK {
-			t.Fatalf("hook stop payload failed: %+v", r)
-		}
+		requireHookAnswered(t, socket, env, "claude", payload, "hook stop payload failed")
 	}
 
-	listRes2 := ink(socket, nil, "/", "", "--json", "mission", "ls")
-
-	var missions2 []api.MissionView
-	if err := json.Unmarshal([]byte(listRes2.stdout), &missions2); err != nil {
-		t.Fatal(err)
-	}
-
-	m = missions2[0]
+	m = listMissionsJSON(t, socket)[0]
 	if !m.HasSubagents || m.SubagentCount != 1 || m.HasShells || m.ShellCount != 0 {
 		t.Fatalf("after partial stop want subagents=1 shells=0, got %+v", m)
 	}
 
-	// Also verify Agy subagent conversation normalization preserves root session ID and emits subagent_start/stop.
+	requireAgySubagentNormalization(t)
+}
+
+// requireAgySubagentNormalization checks that an agy subagent conversation
+// keeps the root session ID and emits subagent_start/stop.
+func requireAgySubagentNormalization(t *testing.T) {
+	t.Helper()
+
 	recStart, metaStart, ok := normalizeHook(agentAgy, []byte(`{"conversationId":"sub-conv-42","rootConversationId":"root-conv-1","hookEventName":"SessionStart","cwd":"/tmp"}`))
 	if !ok || recStart.Kind != api.ActivitySubagentStart || recStart.SubagentID != "sub-conv-42" || metaStart.SessionID != "root-conv-1" {
 		t.Fatalf("agy subagent start = (%+v, %+v, %v)", recStart, metaStart, ok)

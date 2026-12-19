@@ -21,7 +21,7 @@ func (c *cli) mission(args []string) error {
 		return c.missionList(args[1:])
 	case "preview":
 		return c.missionPreview(args[1:])
-	case "launch":
+	case subcmdLaunch:
 		return c.missionLaunch(args[1:])
 	case subcmdShow:
 		return c.missionShow(args[1:])
@@ -221,13 +221,13 @@ func (c *cli) missionLaunch(args []string) error {
 	}
 
 	m, err := c.client.LaunchMission(ctx, slug, api.LaunchMissionRequest{
-		Profile:        *profile,
-		Model:          *model,
-		Effort:         *effort,
-		SpecID:         *specID,
-		Workflow:       *workflow,
-		Stage:          *stage,
-		Prompt:         prompt,
+		Profile:         *profile,
+		Model:           *model,
+		Effort:          *effort,
+		SpecID:          *specID,
+		Workflow:        *workflow,
+		Stage:           *stage,
+		Prompt:          prompt,
 		Tags:            []string(tags),
 		IdempotencyKey:  *idempKey,
 		SkipPermissions: *skipPermissions,
@@ -462,11 +462,13 @@ func (c *cli) missionResume(args []string) error {
 		}
 
 		fmt.Fprintf(&b, "\nPending questions (%d):\n", len(res.PendingQuestions))
+
 		for _, q := range res.PendingQuestions {
 			fmt.Fprintf(&b, "  [ ] %s — %s (%s)\n", q.QuestionID, inert(q.Title), q.Status)
 		}
 
 		fmt.Fprintf(&b, "\nAnswered questions (%d):\n", len(res.AnsweredQuestions))
+
 		for _, q := range res.AnsweredQuestions {
 			ans := q.AnswerLabel
 			if ans == "" {

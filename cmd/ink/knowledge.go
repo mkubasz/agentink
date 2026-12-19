@@ -11,6 +11,7 @@ import (
 
 func (c *cli) graph(args []string) error {
 	sub := keyStatus
+
 	rest := args
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub = args[0]
@@ -100,7 +101,7 @@ func (c *cli) graphStatus(args []string) error {
 
 		if len(res.Components) > 0 {
 			parts := make([]string, 0, min(len(res.Components), 10))
-			for i := 0; i < min(len(res.Components), 10); i++ {
+			for i := range min(len(res.Components), 10) {
 				parts = append(parts, fmt.Sprintf("%s=%d", res.Components[i].Key, res.Components[i].Count))
 			}
 
@@ -157,6 +158,7 @@ func (c *cli) graphEnrich(args []string) error {
 
 		fmt.Fprintf(&b, "Enriched %d decision(s), skipped %d, clusters %d, added %d edge(s) [mode=%s",
 			res.Processed, res.Skipped, res.ClustersCreated, res.EdgesAdded, res.Mode)
+
 		if res.Model != "" {
 			fmt.Fprintf(&b, ", model=%s", res.Model)
 		}

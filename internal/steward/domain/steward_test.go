@@ -17,6 +17,13 @@ import (
 	"github.com/mkubasz/agentink/internal/steward/domain"
 )
 
+const (
+	testClaudeCLIID      = "claude-cli"
+	testRoleUser         = "user"
+	testChunkTextDelta   = "text_delta"
+	testToolListProjects = "list_projects"
+)
+
 func fakeClaudeLookPath(bin string) (string, error) {
 	if bin == "claude" {
 		return "/usr/local/bin/claude", nil
@@ -35,7 +42,7 @@ func TestVault_PersistenceMaskingAndCustomProviders(t *testing.T) {
 		t.Fatalf("OpenVault: %v", err)
 	}
 
-	if pub := v.Public(); pub.ActiveProvider != "claude-cli" {
+	if pub := v.Public(); pub.ActiveProvider != testClaudeCLIID {
 		t.Fatalf("initial active_provider = %q, want claude-cli", pub.ActiveProvider)
 	}
 
@@ -78,7 +85,7 @@ func assertVaultCustomLifecycle(t *testing.T, vaultPath, wantKey, wantModel stri
 		t.Fatalf("UpsertProvider custom: %v", err)
 	}
 
-	if err := v.DeleteProvider("claude-cli"); !errors.Is(err, domain.ErrBuiltinProtected) {
+	if err := v.DeleteProvider(testClaudeCLIID); !errors.Is(err, domain.ErrBuiltinProtected) {
 		t.Fatalf("DeleteProvider(builtin) = %v, want ErrBuiltinProtected", err)
 	}
 
@@ -123,7 +130,7 @@ func TestOpenAICompatProvider_StreamChatAndToolSalvage(t *testing.T) {
 
 	err := prov.StreamChat(context.Background(), domain.ChatRequest{
 		SystemPrompt: "Be brief.",
-		Messages:     []api.StewardMessage{{Role: "user", Content: "Co w inboxie?"}},
+		Messages:     []api.StewardMessage{{Role: testRoleUser, Content: "Co w inboxie?"}},
 		Tools: []api.StewardToolSchema{{
 			Name:        "list_inbox",
 			Description: "List inbox",
@@ -157,7 +164,7 @@ func assertOpenAIStreamChunks(t *testing.T, chunks []api.StewardStreamChunk) {
 		}
 	}
 
-	for _, key := range []string{"thinking_delta", "text_delta", "tool_ok", "done"} {
+	for _, key := range []string{"thinking_delta", testChunkTextDelta, "tool_ok", "done"} {
 		if !seen[key] {
 			t.Fatalf("missing expected stream chunk %q in %+v", key, chunks)
 		}
@@ -185,7 +192,7 @@ func TestCLIProvider_StreamsClaudeNDJSONAndExtractsStewardTools(t *testing.T) {
 	}
 
 	prov := domain.NewCLIProvider(domain.ProviderConfig{
-		ID:         "claude-cli",
+		ID:         testClaudeCLIID,
 		Kind:       api.ProviderKindCLI,
 		CLIDialect: domain.DialectClaude,
 		Binary:     fakeBin,
@@ -202,11 +209,11 @@ func TestCLIProvider_StreamsClaudeNDJSONAndExtractsStewardTools(t *testing.T) {
 	)
 
 	err := prov.StreamChat(context.Background(), domain.ChatRequest{
-		Messages: []api.StewardMessage{{Role: "user", Content: "Lista projektów"}},
-		Tools:    []api.StewardToolSchema{{Name: "list_projects", Description: "List projects"}},
+		Messages: []api.StewardMessage{{Role: testRoleUser, Content: "Lista projektów"}},
+		Tools:    []api.StewardToolSchema{{Name: testToolListProjects, Description: "List projects"}},
 	}, func(ch api.StewardStreamChunk) error {
 		switch ch.Type {
-		case "text_delta":
+		case testChunkTextDelta:
 			textOut.WriteString(ch.Text)
 		case "thinking_delta":
 			thinking.WriteString(ch.Text)
@@ -230,7 +237,7 @@ func TestCLIProvider_StreamsClaudeNDJSONAndExtractsStewardTools(t *testing.T) {
 		t.Errorf("fenced steward-tool block leaked into prose text_delta: %q", textOut.String())
 	}
 
-	if len(toolEnds) != 1 || toolEnds[0].Name != "list_projects" {
+	if len(toolEnds) != 1 || toolEnds[0].Name != testToolListProjects {
 		t.Fatalf("expected 1 extracted list_projects tool call, got %+v", toolEnds)
 	}
 }
@@ -383,9 +390,9 @@ func TestOpenAICompatProvider_ReasoningEffortNormalizesAndRetriesOn400(t *testin
 
 	err := prov.StreamChat(context.Background(), domain.ChatRequest{
 		Effort:   "max",
-		Messages: []api.StewardMessage{{Role: "user", Content: "hi"}},
+		Messages: []api.StewardMessage{{Role: testRoleUser, Content: "hi"}},
 	}, func(ch api.StewardStreamChunk) error {
-		if ch.Type == "text_delta" {
+		if ch.Type == testChunkTextDelta {
 			got.WriteString(ch.Text)
 		}
 
@@ -452,11 +459,11 @@ func TestCLIProvider_StreamsPiNDJSONAndSetsAgentDir(t *testing.T) {
 	)
 
 	err := prov.StreamChat(context.Background(), domain.ChatRequest{
-		Messages: []api.StewardMessage{{Role: "user", Content: "Lista projektów"}},
-		Tools:    []api.StewardToolSchema{{Name: "list_projects", Description: "List projects"}},
+		Messages: []api.StewardMessage{{Role: testRoleUser, Content: "Lista projektów"}},
+		Tools:    []api.StewardToolSchema{{Name: testToolListProjects, Description: "List projects"}},
 	}, func(ch api.StewardStreamChunk) error {
 		switch ch.Type {
-		case "text_delta":
+		case testChunkTextDelta:
 			textOut.WriteString(ch.Text)
 		case "thinking_delta":
 			thinking.WriteString(ch.Text)
@@ -495,7 +502,7 @@ func assertPiStreamResult(
 		t.Errorf("fenced steward-tool block leaked into prose text_delta: %q", text)
 	}
 
-	if len(toolEnds) != 1 || toolEnds[0].Name != "list_projects" {
+	if len(toolEnds) != 1 || toolEnds[0].Name != testToolListProjects {
 		t.Fatalf("expected 1 extracted list_projects tool call, got %+v", toolEnds)
 	}
 
@@ -550,7 +557,7 @@ func TestCLIProvider_DefaultClaudeConfigDirLeavesEnvUnset(t *testing.T) {
 		}
 
 		prov := domain.NewCLIProvider(domain.ProviderConfig{
-			ID:        "claude-cli",
+			ID:        testClaudeCLIID,
 			Kind:      api.ProviderKindCLI,
 			Binary:    fakeBin,
 			ConfigDir: tc.configDir,
@@ -561,7 +568,7 @@ func TestCLIProvider_DefaultClaudeConfigDirLeavesEnvUnset(t *testing.T) {
 		var got strings.Builder
 
 		err := prov.StreamChat(context.Background(), domain.ChatRequest{
-			Messages: []api.StewardMessage{{Role: "user", Content: "hi"}},
+			Messages: []api.StewardMessage{{Role: testRoleUser, Content: "hi"}},
 		}, func(ch api.StewardStreamChunk) error {
 			got.WriteString(ch.Text)
 
@@ -616,7 +623,7 @@ func TestVault_RetiredBuiltinsAreDroppedOnLoad(t *testing.T) {
 		t.Errorf("lmstudio base_url = %q", got["lmstudio"])
 	}
 
-	if pub.ActiveProvider != "claude-cli" {
+	if pub.ActiveProvider != testClaudeCLIID {
 		t.Errorf("active provider = %q, want claude-cli", pub.ActiveProvider)
 	}
 }

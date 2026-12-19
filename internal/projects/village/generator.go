@@ -129,6 +129,7 @@ func GenerateLayoutWithTheme(seed, style, theme string, wf *api.WorkflowDefiniti
 	}
 
 	roads := buildSmartRoadsAndBridges(buildings, hub, plazaTiles, terrain, size, occupied)
+
 	roadSet := make(map[gridCoord]bool, len(roads))
 	for _, r := range roads {
 		if gx, gy, err := parseCoordPairBounds(r, size); err == nil {
@@ -188,6 +189,7 @@ func DecorateLegacyTerrain(layout api.VillageLayout, seed string) api.VillageLay
 	// Mark an open center tile as plaza if unoccupied.
 	plazaTiles := make(map[gridCoord]bool)
 	cx, cy := size/2, size/2
+
 	for dy := -1; dy <= 0; dy++ {
 		for dx := -1; dx <= 0; dx++ {
 			c := gridCoord{cx + dx, cy + dy}
@@ -256,52 +258,8 @@ func carveElevationTerraces(grid [][]api.VillageTile, size int, style, theme str
 	for y := range size {
 		for x := range size {
 			elev := 0
-
-			switch style {
-			case StyleCitadel:
-				// Fortified northern / northwestern terraced ridge.
-				if y < ridgeDepth || (y == ridgeDepth && x >= 1 && x < size-1 && (x+variant)%3 != 0) {
-					elev = 1
-				}
-			case StyleCrescent:
-				// Curved highland rim around the north-west arc.
-				if x+y <= ridgeDepth+2 && (x < size-2 && y < size-2) {
-					elev = 1
-				}
-			case StyleTwinLanes:
-				// Two elevated flanks separated by a valley boulevard.
-				if variant%2 == 0 {
-					if y <= 1 || y >= size-2 {
-						elev = 1
-					}
-				} else if x <= 1 || x >= size-2 {
-					elev = 1
-				}
-			case StyleClearing:
-				// Subtle wooded corner hillocks ringing the glade.
-				if (x <= 1 && y <= 1) || (x >= size-2 && y <= 1) || (x <= 1 && y >= size-2) {
-					elev = 1
-				}
-			default: // StyleCrossroads
-				// One corner highland plateau rotated by seed.
-				switch variant {
-				case 0:
-					if x < ridgeDepth && y < ridgeDepth {
-						elev = 1
-					}
-				case 1:
-					if x >= size-ridgeDepth && y < ridgeDepth {
-						elev = 1
-					}
-				case 2:
-					if x < ridgeDepth && y >= size-ridgeDepth {
-						elev = 1
-					}
-				default:
-					if x+y < ridgeDepth+1 {
-						elev = 1
-					}
-				}
+			if terraceRaised(style, x, y, size, ridgeDepth, variant) {
+				elev = 1
 			}
 
 			// Edo islands favour crisp terraced stonework plateaus.
@@ -314,6 +272,60 @@ func carveElevationTerraces(grid [][]api.VillageTile, size int, style, theme str
 	}
 }
 
+// terraceRaised reports whether the archetype raises tile (x, y) onto the plateau.
+func terraceRaised(style string, x, y, size, ridgeDepth, variant int) bool {
+	switch style {
+	case StyleCitadel:
+		return citadelRidge(x, y, size, ridgeDepth, variant)
+	case StyleCrescent:
+		return crescentRim(x, y, size, ridgeDepth)
+	case StyleTwinLanes:
+		return twinLaneFlanks(x, y, size, variant)
+	case StyleClearing:
+		return clearingHillocks(x, y, size)
+	default: // StyleCrossroads
+		return crossroadsPlateau(x, y, size, ridgeDepth, variant)
+	}
+}
+
+// citadelRidge is the fortified northern / northwestern terraced ridge.
+func citadelRidge(x, y, size, ridgeDepth, variant int) bool {
+	return y < ridgeDepth || (y == ridgeDepth && x >= 1 && x < size-1 && (x+variant)%3 != 0)
+}
+
+// crescentRim is the curved highland rim around the north-west arc.
+func crescentRim(x, y, size, ridgeDepth int) bool {
+	return x+y <= ridgeDepth+2 && (x < size-2 && y < size-2)
+}
+
+// twinLaneFlanks are two elevated flanks separated by a valley boulevard.
+func twinLaneFlanks(x, y, size, variant int) bool {
+	if variant%2 == 0 {
+		return y <= 1 || y >= size-2
+	}
+
+	return x <= 1 || x >= size-2
+}
+
+// clearingHillocks are subtle wooded corner hillocks ringing the glade.
+func clearingHillocks(x, y, size int) bool {
+	return (x <= 1 && y <= 1) || (x >= size-2 && y <= 1) || (x <= 1 && y >= size-2)
+}
+
+// crossroadsPlateau is the one corner highland plateau, rotated by seed.
+func crossroadsPlateau(x, y, size, ridgeDepth, variant int) bool {
+	switch variant {
+	case 0:
+		return x < ridgeDepth && y < ridgeDepth
+	case 1:
+		return x >= size-ridgeDepth && y < ridgeDepth
+	case 2:
+		return x < ridgeDepth && y >= size-ridgeDepth
+	default:
+		return x+y < ridgeDepth+1
+	}
+}
+
 func carveMeanderingRiver(grid [][]api.VillageTile, size int, style string, rng *splitMix) {
 	// Choose river orientation so it stays scenic without slicing through the central hub.
 	horizontal := rng.intn(2) == 0
@@ -322,34 +334,45 @@ func carveMeanderingRiver(grid [][]api.VillageTile, size int, style string, rng 
 	}
 
 	if horizontal {
-		// Pick band away from center (either southern or northern valley).
-		y := size - 2 - rng.intn(2)
-		if style != StyleCitadel && rng.intn(2) == 0 {
-			y = 1 + rng.intn(2)
-		}
-
-		for x := range size {
-			grid[y][x].Kind = TileWater
-			grid[y][x].Elevation = 0
-
-			if x > 1 && x < size-2 && rng.intn(100) < 38 {
-				step := rng.intn(3) - 1
-				ny := y + step
-				if ny >= 1 && ny <= size-2 {
-					if ny != y {
-						// Fill corner so the river stays 4-connected and continuous.
-						grid[ny][x].Kind = TileWater
-						grid[ny][x].Elevation = 0
-					}
-
-					y = ny
-				}
-			}
-		}
+		carveHorizontalRiver(grid, size, style, rng)
 
 		return
 	}
 
+	carveVerticalRiver(grid, size, rng)
+}
+
+// carveHorizontalRiver runs the river west to east in a band away from the
+// center (either the southern or the northern valley).
+func carveHorizontalRiver(grid [][]api.VillageTile, size int, style string, rng *splitMix) {
+	y := size - 2 - rng.intn(2)
+	if style != StyleCitadel && rng.intn(2) == 0 {
+		y = 1 + rng.intn(2)
+	}
+
+	for x := range size {
+		grid[y][x].Kind = TileWater
+		grid[y][x].Elevation = 0
+
+		if x > 1 && x < size-2 && rng.intn(100) < 38 {
+			step := rng.intn(3) - 1
+
+			ny := y + step
+			if ny >= 1 && ny <= size-2 {
+				if ny != y {
+					// Fill corner so the river stays 4-connected and continuous.
+					grid[ny][x].Kind = TileWater
+					grid[ny][x].Elevation = 0
+				}
+
+				y = ny
+			}
+		}
+	}
+}
+
+// carveVerticalRiver runs the river north to south along a side valley.
+func carveVerticalRiver(grid [][]api.VillageTile, size int, rng *splitMix) {
 	x := 1 + rng.intn(2)
 	if rng.intn(2) == 0 {
 		x = size - 2 - rng.intn(2)
@@ -361,6 +384,7 @@ func carveMeanderingRiver(grid [][]api.VillageTile, size int, style string, rng 
 
 		if y > 1 && y < size-2 && rng.intn(100) < 38 {
 			step := rng.intn(3) - 1
+
 			nx := x + step
 			if nx >= 1 && nx <= size-2 {
 				if nx != x {
@@ -377,6 +401,7 @@ func carveMeanderingRiver(grid [][]api.VillageTile, size int, style string, rng 
 func carveSpringPond(grid [][]api.VillageTile, size int, theme string, rng *splitMix) {
 	// Place a scenic 2x2 or L-shaped koi/woodland pond near a side meadow.
 	px := 1 + rng.intn(max(1, size-4))
+
 	py := 1 + rng.intn(max(1, size-4))
 	if absInt(px-size/2) <= 1 && absInt(py-size/2) <= 1 {
 		px = size - 3
@@ -408,39 +433,7 @@ func clearWaterTiles(grid [][]api.VillageTile, size int) {
 }
 
 func carvePlaza(grid [][]api.VillageTile, size int, style, theme string) (map[gridCoord]bool, gridCoord) {
-	hx := size / 2
-	hy := size / 2
-
-	switch style {
-	case StyleCrescent:
-		hy = min(size-3, size/2+1)
-	case StyleCitadel:
-		hy = min(size-3, size/2+1)
-	case StyleTwinLanes:
-		hx = size / 2
-		hy = size / 2
-	}
-
-	// Nudge hub away from water if needed.
-	hub := gridCoord{hx, hy}
-	if grid[hub.y][hub.x].Kind == TileWater {
-		for r := 1; r < size; r++ {
-			found := false
-			for dy := -r; dy <= r && !found; dy++ {
-				for dx := -r; dx <= r && !found; dx++ {
-					c := gridCoord{hx + dx, hy + dy}
-					if inBounds(c, size) && grid[c.y][c.x].Kind != TileWater {
-						hub = c
-						found = true
-					}
-				}
-			}
-
-			if found {
-				break
-			}
-		}
-	}
+	hub := dryPlazaHub(grid, size, plazaHubFor(style, size))
 
 	plazaSet := make(map[gridCoord]bool)
 	plazaOffsets := []gridCoord{{0, 0}, {-1, 0}, {0, -1}, {-1, -1}}
@@ -462,6 +455,47 @@ func carvePlaza(grid [][]api.VillageTile, size int, style, theme string) (map[gr
 	}
 
 	return plazaSet, hub
+}
+
+// plazaHubFor returns the archetype's preferred plaza hub before any water nudge.
+func plazaHubFor(style string, size int) gridCoord {
+	switch style {
+	case StyleCrescent, StyleCitadel:
+		return gridCoord{size / 2, min(size-3, size/2+1)}
+	default:
+		return gridCoord{size / 2, size / 2}
+	}
+}
+
+// dryPlazaHub nudges the hub off water to the first dry tile of the smallest
+// surrounding square that has one.
+func dryPlazaHub(grid [][]api.VillageTile, size int, hub gridCoord) gridCoord {
+	if grid[hub.y][hub.x].Kind != TileWater {
+		return hub
+	}
+
+	for r := 1; r < size; r++ {
+		if c, found := firstDryTileWithin(grid, size, hub, r); found {
+			return c
+		}
+	}
+
+	return hub
+}
+
+// firstDryTileWithin scans the (2r+1) square around center row by row for a
+// dry in-bounds tile.
+func firstDryTileWithin(grid [][]api.VillageTile, size int, center gridCoord, r int) (gridCoord, bool) {
+	for dy := -r; dy <= r; dy++ {
+		for dx := -r; dx <= r; dx++ {
+			c := gridCoord{center.x + dx, center.y + dy}
+			if inBounds(c, size) && grid[c.y][c.x].Kind != TileWater {
+				return c, true
+			}
+		}
+	}
+
+	return gridCoord{}, false
 }
 
 func placeBuildingsWithRules(
@@ -489,18 +523,21 @@ func placeBuildingsWithRules(
 
 	for _, idx := range order {
 		item := roster[idx]
+
 		bestCoord, found := pickBestBuildingTile(item, grid, size, style, hub, plaza, usedCoords, rng)
 		if !found {
 			return nil, false
 		}
 
 		item.GX = bestCoord.x
+
 		item.GY = bestCoord.y
 		if item.ID == "" {
 			item.ID = fmt.Sprintf("b-%s-%d", item.Type, idx+1)
 		}
 
 		placed[idx] = item
+
 		usedCoords = append(usedCoords, bestCoord)
 	}
 
@@ -537,56 +574,32 @@ func pickBestBuildingTile(
 	rng *splitMix,
 ) (gridCoord, bool) {
 	bestScore := math.Inf(-1)
+
 	var best gridCoord
+
 	found := false
 
 	for y := range size {
 		for x := range size {
 			c := gridCoord{x, y}
+
 			t := grid[y][x]
 			if isUnbuildableTerrain(t.Kind) || plaza[c] {
 				continue
 			}
 
-			// Hard spacing rule: Chebyshev distance >= MinBuildingSpacing (2 = 1 full tile gap in all 8 directions).
-			tooClose := false
-			minDist := 99
-			isoPenalty := 0.0
-
-			for _, u := range used {
-				cd := chebyshevDist(x, y, u.x, u.y)
-				if cd < MinBuildingSpacing {
-					tooClose = true
-
-					break
-				}
-
-				if cd < minDist {
-					minDist = cd
-				}
-
-				// Penalize vertical isometric overlap (same visual X column (x-y), close depth (x+y))
-				// so sprites and floating labels never stack directly on top of each other.
-				screenDX := absInt((x - y) - (u.x - u.y))
-				screenDY := absInt((x + y) - (u.x + u.y))
-				if screenDX == 0 && screenDY <= 4 {
-					isoPenalty += 32.0
-				} else if screenDX <= 1 && screenDY <= 2 {
-					isoPenalty += 18.0
-				}
-			}
-
-			if tooClose {
+			crowding := measureCrowding(c, used)
+			if crowding.tooClose {
 				continue
 			}
 
 			score := 0.0
 			if len(used) > 0 {
 				// Reward generous breathing room while capping extreme corner clinging.
-				score += float64(min(minDist, 5)) * 12.0
+				score += float64(min(crowding.minDist, 5)) * 12.0
 			}
 
-			score -= isoPenalty
+			score -= crowding.isoPenalty
 			score += roleZoningScore(item.Type, c, t, grid, size, hub)
 			score += styleAffinityScore(style, item.Type, c, size, hub)
 			score += float64(rng.intn(11)) // deterministic seed variety
@@ -602,93 +615,169 @@ func pickBestBuildingTile(
 	return best, found
 }
 
-func roleZoningScore(bType string, c gridCoord, t api.VillageTile, grid [][]api.VillageTile, size int, hub gridCoord) float64 {
-	distHub := chebyshevDist(c.x, c.y, hub.x, hub.y)
-	nearEdge := c.x == 0 || c.y == 0 || c.x == size-1 || c.y == size-1
-	nearWater := hasWaterNeighbor(grid, size, c.x, c.y)
+// tileCrowding summarises how a candidate tile sits among the buildings placed so far.
+type tileCrowding struct {
+	tooClose   bool
+	minDist    int
+	isoPenalty float64
+}
 
-	switch bType {
-	case bTypeWatchtower:
-		score := 0.0
-		if t.Elevation > 0 {
-			score += 28
+// measureCrowding applies the hard spacing rule (Chebyshev distance >=
+// MinBuildingSpacing, i.e. one full tile gap in all 8 directions) and totals the
+// isometric overlap penalty against every used tile.
+func measureCrowding(c gridCoord, used []gridCoord) tileCrowding {
+	crowding := tileCrowding{minDist: 99}
+
+	for _, u := range used {
+		cd := chebyshevDist(c.x, c.y, u.x, u.y)
+		if cd < MinBuildingSpacing {
+			crowding.tooClose = true
+
+			break
 		}
 
-		if c.y <= size/3 {
-			score += 10
+		if cd < crowding.minDist {
+			crowding.minDist = cd
 		}
 
-		return score
-	case bTypeGarrison:
-		score := 0.0
-		if t.Elevation > 0 {
-			score += 16
-		}
+		crowding.isoPenalty += isoOverlapPenalty(c, u)
+	}
 
-		if distHub >= 2 && distHub <= 4 {
-			score += 14
-		}
+	return crowding
+}
 
-		return score
-	case bTypePosthouse, bTypeGuildboard:
-		if distHub <= 3 {
-			return 22
-		}
+// isoOverlapPenalty penalizes vertical isometric overlap (same visual X column
+// (x-y), close depth (x+y)) so sprites and floating labels never stack directly
+// on top of each other.
+func isoOverlapPenalty(c, u gridCoord) float64 {
+	screenDX := absInt((c.x - c.y) - (u.x - u.y))
+	screenDY := absInt((c.x + c.y) - (u.x + u.y))
 
-		return -float64(distHub) * 2.5
-	case bTypeGate:
-		score := 0.0
-		if c.y >= size-3 || c.x >= size-3 {
-			score += 16
-		}
-
-		if nearWater {
-			score += 10
-		}
-
-		return score
-	case bTypeOak, bTypeLibrary:
-		score := 0.0
-		if nearWater {
-			score += 14
-		}
-
-		if t.Kind == TileGarden {
-			score += 14
-		}
-
-		if nearEdge {
-			score += 6
-		}
-
-		return score
-	case bTypeForge:
-		if t.Elevation == 0 && distHub >= 2 && distHub <= 4 {
-			return 16
-		}
-
-		return 4
-	case bTypeWindmill:
-		score := 0.0
-		if t.Elevation > 0 {
-			score += 14
-		}
-
-		if !nearEdge {
-			score += 6
-		}
-
-		return score
+	switch {
+	case screenDX == 0 && screenDY <= 4:
+		return 32.0
+	case screenDX <= 1 && screenDY <= 2:
+		return 18.0
 	default:
 		return 0
 	}
 }
 
+func roleZoningScore(bType string, c gridCoord, t api.VillageTile, grid [][]api.VillageTile, size int, hub gridCoord) float64 {
+	distHub := chebyshevDist(c.x, c.y, hub.x, hub.y)
+
+	switch bType {
+	case bTypeWatchtower:
+		return watchtowerZoning(t, c, size)
+	case bTypeGarrison:
+		return garrisonZoning(t, distHub)
+	case bTypePosthouse, bTypeGuildboard:
+		return hubServiceZoning(distHub)
+	case bTypeGate:
+		return gateZoning(c, size, hasWaterNeighbor(grid, size, c.x, c.y))
+	case bTypeOak, bTypeLibrary:
+		return archiveZoning(t, c, size, hasWaterNeighbor(grid, size, c.x, c.y))
+	case bTypeForge:
+		return forgeZoning(t, distHub)
+	case bTypeWindmill:
+		return windmillZoning(t, c, size)
+	default:
+		return 0
+	}
+}
+
+func isEdgeTile(c gridCoord, size int) bool {
+	return c.x == 0 || c.y == 0 || c.x == size-1 || c.y == size-1
+}
+
+func watchtowerZoning(t api.VillageTile, c gridCoord, size int) float64 {
+	score := 0.0
+	if t.Elevation > 0 {
+		score += 28
+	}
+
+	if c.y <= size/3 {
+		score += 10
+	}
+
+	return score
+}
+
+func garrisonZoning(t api.VillageTile, distHub int) float64 {
+	score := 0.0
+	if t.Elevation > 0 {
+		score += 16
+	}
+
+	if distHub >= 2 && distHub <= 4 {
+		score += 14
+	}
+
+	return score
+}
+
+func hubServiceZoning(distHub int) float64 {
+	if distHub <= 3 {
+		return 22
+	}
+
+	return -float64(distHub) * 2.5
+}
+
+func gateZoning(c gridCoord, size int, nearWater bool) float64 {
+	score := 0.0
+	if c.y >= size-3 || c.x >= size-3 {
+		score += 16
+	}
+
+	if nearWater {
+		score += 10
+	}
+
+	return score
+}
+
+func archiveZoning(t api.VillageTile, c gridCoord, size int, nearWater bool) float64 {
+	score := 0.0
+	if nearWater {
+		score += 14
+	}
+
+	if t.Kind == TileGarden {
+		score += 14
+	}
+
+	if isEdgeTile(c, size) {
+		score += 6
+	}
+
+	return score
+}
+
+func forgeZoning(t api.VillageTile, distHub int) float64 {
+	if t.Elevation == 0 && distHub >= 2 && distHub <= 4 {
+		return 16
+	}
+
+	return 4
+}
+
+func windmillZoning(t api.VillageTile, c gridCoord, size int) float64 {
+	score := 0.0
+	if t.Elevation > 0 {
+		score += 14
+	}
+
+	if !isEdgeTile(c, size) {
+		score += 6
+	}
+
+	return score
+}
+
 func styleAffinityScore(style, bType string, c gridCoord, size int, hub gridCoord) float64 {
 	mid := float64(size-1) / 2.0
-	dx := float64(c.x) - mid
-	dy := float64(c.y) - mid
-	radius := math.Hypot(dx, dy)
+	radius := math.Hypot(float64(c.x)-mid, float64(c.y)-mid)
 
 	switch style {
 	case StyleCrossroads:
@@ -706,15 +795,7 @@ func styleAffinityScore(style, bType string, c gridCoord, size int, hub gridCoor
 
 		return 0
 	case StyleCitadel:
-		if (bType == bTypeWatchtower || bType == bTypeWindmill || bType == bTypeGarrison) && c.y <= size/2 {
-			return 16
-		}
-
-		if (bType == bTypePosthouse || bType == bTypeGate) && c.y >= size/2 {
-			return 14
-		}
-
-		return 4
+		return citadelAffinity(bType, c, size)
 	case StyleClearing:
 		// Perimeter ring around the sunlit central glade.
 		if radius >= mid*0.6 {
@@ -734,6 +815,18 @@ func styleAffinityScore(style, bType string, c gridCoord, size int, hub gridCoor
 	}
 }
 
+func citadelAffinity(bType string, c gridCoord, size int) float64 {
+	if (bType == bTypeWatchtower || bType == bTypeWindmill || bType == bTypeGarrison) && c.y <= size/2 {
+		return 16
+	}
+
+	if (bType == bTypePosthouse || bType == bTypeGate) && c.y >= size/2 {
+		return 14
+	}
+
+	return 4
+}
+
 func buildSmartRoadsAndBridges(
 	buildings []api.VillageBuilding,
 	hub gridCoord,
@@ -743,17 +836,7 @@ func buildSmartRoadsAndBridges(
 	occupied map[gridCoord]bool,
 ) []string {
 	roadSet := make(map[gridCoord]bool)
-
-	target := hub
-	if occupied[target] || grid[target.y][target.x].Kind == TileWater {
-		for p := range plaza {
-			if !occupied[p] && grid[p.y][p.x].Kind != TileWater {
-				target = p
-
-				break
-			}
-		}
-	}
+	target := roadTarget(hub, plaza, grid, occupied)
 
 	// Route each building's entry tile to the central plaza using weighted Dijkstra
 	// so roads share clean avenues and cross water via minimal scenic bridges.
@@ -764,22 +847,48 @@ func buildSmartRoadsAndBridges(
 		}
 
 		path := findRoadPath(start, target, grid, size, occupied, roadSet, plaza)
-		for _, c := range path {
-			if occupied[c] {
-				continue
-			}
+		layRoadPath(path, grid, occupied, roadSet, plaza)
+	}
 
-			if grid[c.y][c.x].Kind == TileWater {
-				grid[c.y][c.x].Kind = TileBridge
-				grid[c.y][c.x].Prop = ""
-			}
+	return roadStrings(roadSet)
+}
 
-			if !plaza[c] {
-				roadSet[c] = true
-			}
+// roadTarget is the tile every road leads to: the hub, or a free plaza tile
+// when the hub is built over or underwater.
+func roadTarget(hub gridCoord, plaza map[gridCoord]bool, grid [][]api.VillageTile, occupied map[gridCoord]bool) gridCoord {
+	if !occupied[hub] && grid[hub.y][hub.x].Kind != TileWater {
+		return hub
+	}
+
+	for p := range plaza {
+		if !occupied[p] && grid[p.y][p.x].Kind != TileWater {
+			return p
 		}
 	}
 
+	return hub
+}
+
+// layRoadPath marks a routed path as road, bridging any water tile it crosses.
+func layRoadPath(path []gridCoord, grid [][]api.VillageTile, occupied, roadSet, plaza map[gridCoord]bool) {
+	for _, c := range path {
+		if occupied[c] {
+			continue
+		}
+
+		if grid[c.y][c.x].Kind == TileWater {
+			grid[c.y][c.x].Kind = TileBridge
+			grid[c.y][c.x].Prop = ""
+		}
+
+		if !plaza[c] {
+			roadSet[c] = true
+		}
+	}
+}
+
+// roadStrings renders the road tiles as "x,y" strings in row-major order.
+func roadStrings(roadSet map[gridCoord]bool) []string {
 	coords := make([]gridCoord, 0, len(roadSet))
 	for c := range roadSet {
 		coords = append(coords, c)
@@ -804,7 +913,9 @@ func buildSmartRoadsAndBridges(
 func pickBuildingEntryTile(bPos, target gridCoord, grid [][]api.VillageTile, size int, occupied map[gridCoord]bool) (gridCoord, bool) {
 	dirs := [4]gridCoord{{0, 1}, {1, 0}, {0, -1}, {-1, 0}}
 	bestScore := math.MaxInt
+
 	var best gridCoord
+
 	found := false
 
 	for _, d := range dirs {
@@ -854,15 +965,7 @@ func findRoadPath(
 	dirs := [4]gridCoord{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 
 	for range n {
-		u := -1
-		best := math.MaxInt / 4
-		for i := range n {
-			if !visited[i] && dist[i] < best {
-				best = dist[i]
-				u = i
-			}
-		}
-
+		u := closestUnvisited(dist, visited)
 		if u < 0 || u == goalIdx {
 			break
 		}
@@ -885,18 +988,7 @@ func findRoadPath(
 				continue
 			}
 
-			stepCost := 3
-			switch {
-			case existingRoads[vc] || plaza[vc]:
-				stepCost = 1
-			case grid[vc.y][vc.x].Kind == TileBridge:
-				stepCost = 2
-			case grid[vc.y][vc.x].Kind == TileWater:
-				stepCost = 11
-			case grid[vc.y][vc.x].Elevation != grid[uc.y][uc.x].Elevation:
-				stepCost = 5
-			}
-
+			stepCost := roadStepCost(uc, vc, grid, existingRoads, plaza)
 			if dist[u]+stepCost < dist[v] {
 				dist[v] = dist[u] + stepCost
 				prev[v] = u
@@ -908,6 +1000,12 @@ func findRoadPath(
 		return nil
 	}
 
+	return tracePath(prev, startIdx, goalIdx, coordOf)
+}
+
+// tracePath walks the predecessor chain from goal back to start and returns the
+// path in travel order.
+func tracePath(prev []int, startIdx, goalIdx int, coordOf func(int) gridCoord) []gridCoord {
 	var path []gridCoord
 	for cur := goalIdx; cur >= 0; cur = prev[cur] {
 		path = append(path, coordOf(cur))
@@ -919,6 +1017,39 @@ func findRoadPath(
 	slices.Reverse(path)
 
 	return path
+}
+
+// closestUnvisited returns the lowest-index unvisited node with the smallest
+// finite distance, or -1 when none is reachable.
+func closestUnvisited(dist []int, visited []bool) int {
+	u := -1
+
+	best := math.MaxInt / 4
+	for i := range dist {
+		if !visited[i] && dist[i] < best {
+			best = dist[i]
+			u = i
+		}
+	}
+
+	return u
+}
+
+// roadStepCost weighs stepping from uc onto vc: existing roads and plaza are
+// cheapest, then bridges, flat land, elevation changes and finally open water.
+func roadStepCost(uc, vc gridCoord, grid [][]api.VillageTile, existingRoads, plaza map[gridCoord]bool) int {
+	switch {
+	case existingRoads[vc] || plaza[vc]:
+		return 1
+	case grid[vc.y][vc.x].Kind == TileBridge:
+		return 2
+	case grid[vc.y][vc.x].Kind == TileWater:
+		return 11
+	case grid[vc.y][vc.x].Elevation != grid[uc.y][uc.x].Elevation:
+		return 5
+	default:
+		return 3
+	}
 }
 
 func decorateBiomeProps(
@@ -937,148 +1068,157 @@ func decorateBiomeProps(
 		buildingFronts[gridCoord{b.GX + 1, b.GY + 1}] = true
 	}
 
-	toriiPlaced := 0
+	scatter := &propScatter{rng: rng}
 
 	for y := range size {
 		for x := range size {
 			c := gridCoord{x, y}
+
 			t := &grid[y][x]
-			if occupied[c] || roadSet[c] || plaza[c] || t.Kind == TileWater || t.Kind == TileBridge || t.Kind == TileCliff {
+			if occupied[c] || roadSet[c] || plaza[c] || isPropBlockingKind(t.Kind) {
 				continue
 			}
 
-			nearRoad := hasCoordNeighbor(c, roadSet)
-			nearPlaza := hasCoordNeighbor(c, plaza)
-			nearBridge := hasKindNeighbor(grid, size, x, y, TileBridge)
-			nearWater := hasWaterNeighbor(grid, size, x, y)
-			onEdge := x == 0 || y == 0 || x == size-1 || y == size-1
-			inFront := buildingFronts[c]
+			site := propSite{
+				nearRoad:   hasCoordNeighbor(c, roadSet),
+				nearPlaza:  hasCoordNeighbor(c, plaza),
+				nearBridge: hasKindNeighbor(grid, size, x, y, TileBridge),
+				nearWater:  hasWaterNeighbor(grid, size, x, y),
+				onEdge:     isEdgeTile(c, size),
+				inFront:    buildingFronts[c],
+			}
 
 			if theme == ThemeEdo {
-				// Place 1-2 ceremonial Torii gates next to bridges or plaza approach roads.
-				if !inFront && toriiPlaced < 2 && (nearBridge || (nearPlaza && nearRoad)) && rng.intn(100) < 45 {
-					t.Prop = PropTorii
-					toriiPlaced++
-
-					continue
-				}
-
-				// Stone tōrō lanterns beside plaza corners and road crossings.
-				if (nearPlaza || nearBridge) && rng.intn(100) < 42 {
-					t.Prop = PropLantern
-
-					continue
-				}
-
-				if inFront {
-					if rng.intn(100) < 18 {
-						t.Prop = PropFlowers
-					}
-
-					continue
-				}
-
-				// Perimeter & terrace sakura / bamboo groves.
-				if onEdge || t.Elevation > 0 {
-					roll := rng.intn(100)
-					switch {
-					case roll < 38:
-						t.Prop = PropSakura
-					case roll < 64:
-						t.Prop = PropBamboo
-					case roll < 76:
-						t.Prop = PropRock
-					case roll < 86:
-						t.Prop = PropFlowers
-					}
-
-					continue
-				}
-
-				if nearWater {
-					roll := rng.intn(100)
-					switch {
-					case roll < 34:
-						t.Prop = PropSakura
-					case roll < 52:
-						t.Prop = PropRock
-					case roll < 68:
-						t.Prop = PropFlowers
-					}
-
-					continue
-				}
-
-				roll := rng.intn(100)
-				switch {
-				case roll < 14:
-					t.Prop = PropSakura
-				case roll < 24:
-					t.Prop = PropBamboo
-				case roll < 34:
-					t.Prop = PropRock
-				case roll < 44:
-					t.Prop = PropFlowers
-				}
-
-				continue
-			}
-
-			// Forest Herbarium theme props.
-			if inFront {
-				if rng.intn(100) < 22 {
-					t.Prop = PropFlowers
-				}
-
-				continue
-			}
-
-			if onEdge || t.Elevation > 0 {
-				roll := rng.intn(100)
-				switch {
-				case roll < 46:
-					t.Prop = PropPine
-				case roll < 70:
-					t.Prop = PropOak
-				case roll < 80:
-					t.Prop = PropBush
-				case roll < 88:
-					t.Prop = PropRock
-				}
-
-				continue
-			}
-
-			if nearWater {
-				roll := rng.intn(100)
-				switch {
-				case roll < 26:
-					t.Prop = PropOak
-				case roll < 46:
-					t.Prop = PropFlowers
-				case roll < 60:
-					t.Prop = PropRock
-				case roll < 72:
-					t.Prop = PropBush
-				}
-
-				continue
-			}
-
-			roll := rng.intn(100)
-			switch {
-			case roll < 14:
-				t.Prop = PropPine
-			case roll < 22:
-				t.Prop = PropOak
-			case roll < 34:
-				t.Prop = PropFlowers
-			case roll < 42:
-				t.Prop = PropBush
-			case roll < 48:
-				t.Prop = PropRock
+				scatter.edo(t, site)
+			} else {
+				scatter.forest(t, site)
 			}
 		}
+	}
+}
+
+func isPropBlockingKind(kind string) bool {
+	return kind == TileWater || kind == TileBridge || kind == TileCliff
+}
+
+// propSite describes what surrounds a tile that may receive a decorative prop.
+type propSite struct {
+	nearRoad, nearPlaza, nearBridge, nearWater bool
+	onEdge, inFront                            bool
+}
+
+// propBand assigns prop to rolls below the exclusive upper bound; bands are
+// listed with ascending bounds and the first match wins.
+type propBand struct {
+	below int
+	prop  string
+}
+
+// Forest Herbarium prop distributions.
+var (
+	forestRidgeBands = []propBand{{46, PropPine}, {70, PropOak}, {80, PropBush}, {88, PropRock}}
+	forestShoreBands = []propBand{{26, PropOak}, {46, PropFlowers}, {60, PropRock}, {72, PropBush}}
+	forestLawnBands  = []propBand{{14, PropPine}, {22, PropOak}, {34, PropFlowers}, {42, PropBush}, {48, PropRock}}
+)
+
+// Edo prop distributions.
+var (
+	edoRidgeBands = []propBand{{38, PropSakura}, {64, PropBamboo}, {76, PropRock}, {86, PropFlowers}}
+	edoShoreBands = []propBand{{34, PropSakura}, {52, PropRock}, {68, PropFlowers}}
+	edoLawnBands  = []propBand{{14, PropSakura}, {24, PropBamboo}, {34, PropRock}, {44, PropFlowers}}
+)
+
+const (
+	forestFrontFlowerPct = 22
+	edoFrontFlowerPct    = 18
+	edoToriiLimit        = 2
+)
+
+// propScatter rolls props from the shared random source and counts the Torii
+// gates placed so far.
+type propScatter struct {
+	rng         *splitMix
+	toriiPlaced int
+}
+
+// forest decorates a tile with Forest Herbarium props.
+func (p *propScatter) forest(t *api.VillageTile, s propSite) {
+	if s.inFront {
+		p.frontFlowers(t, forestFrontFlowerPct)
+
+		return
+	}
+
+	p.roll(t, pickBands(t, s, forestRidgeBands, forestShoreBands, forestLawnBands))
+}
+
+// edo decorates a tile with Edo props: Torii gates, lanterns, sakura and bamboo.
+func (p *propScatter) edo(t *api.VillageTile, s propSite) {
+	if p.placeTorii(t, s) || p.placeLantern(t, s) {
+		return
+	}
+
+	if s.inFront {
+		p.frontFlowers(t, edoFrontFlowerPct)
+
+		return
+	}
+
+	p.roll(t, pickBands(t, s, edoRidgeBands, edoShoreBands, edoLawnBands))
+}
+
+// placeTorii places up to two ceremonial gates next to bridges or plaza approach roads.
+func (p *propScatter) placeTorii(t *api.VillageTile, s propSite) bool {
+	eligible := !s.inFront && p.toriiPlaced < edoToriiLimit && (s.nearBridge || (s.nearPlaza && s.nearRoad))
+	if !eligible || p.rng.intn(100) >= 45 {
+		return false
+	}
+
+	t.Prop = PropTorii
+	p.toriiPlaced++
+
+	return true
+}
+
+// placeLantern places stone tōrō lanterns beside plaza corners and road crossings.
+func (p *propScatter) placeLantern(t *api.VillageTile, s propSite) bool {
+	if (!s.nearPlaza && !s.nearBridge) || p.rng.intn(100) >= 42 {
+		return false
+	}
+
+	t.Prop = PropLantern
+
+	return true
+}
+
+func (p *propScatter) frontFlowers(t *api.VillageTile, pct int) {
+	if p.rng.intn(100) < pct {
+		t.Prop = PropFlowers
+	}
+}
+
+// roll draws one die and sets the first band prop it falls under, if any.
+func (p *propScatter) roll(t *api.VillageTile, bands []propBand) {
+	roll := p.rng.intn(100)
+	for _, b := range bands {
+		if roll < b.below {
+			t.Prop = b.prop
+
+			return
+		}
+	}
+}
+
+// pickBands chooses the distribution for perimeter and terrace tiles, shore
+// tiles or open lawn, in that order of precedence.
+func pickBands(t *api.VillageTile, s propSite, ridge, shore, lawn []propBand) []propBand {
+	switch {
+	case s.onEdge || t.Elevation > 0:
+		return ridge
+	case s.nearWater:
+		return shore
+	default:
+		return lawn
 	}
 }
 
@@ -1108,6 +1248,7 @@ func fallbackSafeLayout(roster []api.VillageBuilding, size int, theme, style, se
 		for x := 0; x < size && idx < len(roster); x += 2 {
 			item := roster[idx]
 			item.GX = x
+
 			item.GY = y
 			if item.ID == "" {
 				item.ID = fmt.Sprintf("b-%s-%d", item.Type, idx+1)

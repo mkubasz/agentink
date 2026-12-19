@@ -52,10 +52,12 @@ func (p *CLIProvider) buildClaudeArgs(model, effort, prompt string) []string {
 		"--disable-slash-commands",
 		"--tools", "",
 	}
+
 	args = appendOptionalFlag(args, "--model", model)
 	if eff := strings.TrimSpace(effort); eff != "" && !strings.EqualFold(eff, effortNone) {
 		args = appendOptionalFlag(args, "--effort", eff)
 	}
+
 	args = appendOptionalFlag(args, "--settings", expandHomeDir(p.cfg.SettingsFile))
 	args = append(args, p.cfg.ExtraArgs...)
 
@@ -64,10 +66,12 @@ func (p *CLIProvider) buildClaudeArgs(model, effort, prompt string) []string {
 
 func (p *CLIProvider) buildAgyArgs(model, effort, prompt string) []string {
 	args := []string{"--output-format", "stream-json", "--disable-slash-commands"}
+
 	args = appendOptionalFlag(args, "--model", model)
 	if eff := strings.TrimSpace(effort); eff != "" && !strings.EqualFold(eff, effortNone) {
 		args = appendOptionalFlag(args, "--effort", eff)
 	}
+
 	args = appendOptionalFlag(args, "--settings", expandHomeDir(p.cfg.SettingsFile))
 	args = append(args, p.cfg.ExtraArgs...)
 

@@ -404,31 +404,37 @@ func (v *Vault) applyConfigOptionsLocked(req api.UpdateStewardConfigRequest, now
 	}
 
 	if req.ProfileWorkflows != nil {
-		if v.profileWorkflows == nil {
-			v.profileWorkflows = make(map[string]string)
-		}
-
-		for rawProf, rawWF := range req.ProfileWorkflows {
-			prof := strings.TrimSpace(strings.ToLower(rawProf))
-			if !providerIDRe.MatchString(prof) {
-				continue
-			}
-
-			wfID := strings.TrimSpace(strings.ToLower(rawWF))
-			if wfID == "" {
-				delete(v.profileWorkflows, prof)
-
-				continue
-			}
-
-			if providerIDRe.MatchString(wfID) {
-				v.profileWorkflows[prof] = wfID
-			}
-		}
+		v.mergeProfileWorkflowsLocked(req.ProfileWorkflows)
 	}
 
 	ts := now.UTC()
 	v.updatedAt = &ts
+}
+
+// mergeProfileWorkflowsLocked applies profile-to-workflow bindings: an empty
+// workflow ID unbinds the profile and malformed IDs are ignored.
+func (v *Vault) mergeProfileWorkflowsLocked(bindings map[string]string) {
+	if v.profileWorkflows == nil {
+		v.profileWorkflows = make(map[string]string)
+	}
+
+	for rawProf, rawWF := range bindings {
+		prof := strings.TrimSpace(strings.ToLower(rawProf))
+		if !providerIDRe.MatchString(prof) {
+			continue
+		}
+
+		wfID := strings.TrimSpace(strings.ToLower(rawWF))
+		if wfID == "" {
+			delete(v.profileWorkflows, prof)
+
+			continue
+		}
+
+		if providerIDRe.MatchString(wfID) {
+			v.profileWorkflows[prof] = wfID
+		}
+	}
 }
 
 // UpsertProvider updates a built-in provider or creates/updates a custom provider.

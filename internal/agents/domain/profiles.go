@@ -94,7 +94,7 @@ func DefaultProfilesCatalog() *ProfilesCatalog {
 	}
 
 	claude := ProfileConfig{
-		ID:             "claude",
+		ID:             AgentClaude,
 		Label:          "Claude Code",
 		Binary:         "claude",
 		ModelFlag:      "--model",
@@ -276,16 +276,7 @@ func (c *ProfilesCatalog) BuildCommandWithOptions(
 		return ProfileConfig{}, nil, nil, err
 	}
 
-	if err := validatePrompt(prompt); err != nil {
-		return ProfileConfig{}, nil, nil, err
-	}
-
-	effModel, err := validateProfileValue(model, p.DefaultModel, p.AllowedModels, "model")
-	if err != nil {
-		return ProfileConfig{}, nil, nil, err
-	}
-
-	effEffort, err := validateProfileValue(effort, p.DefaultEffort, p.AllowedEfforts, "effort")
+	effModel, effEffort, err := resolveLaunchValues(p, model, effort, prompt)
 	if err != nil {
 		return ProfileConfig{}, nil, nil, err
 	}
@@ -306,16 +297,9 @@ func (c *ProfilesCatalog) BuildCommandWithOptions(
 		argv = append(argv, forbiddenFlag)
 	}
 
-	if resumeID, resumeFlag := strings.TrimSpace(opts.ResumeSessionID), resumeSessionFlag(p); resumeID != "" && resumeFlag != "" {
-		if len(resumeID) > 128 {
-			return ProfileConfig{}, nil, nil, fmt.Errorf("%w: resume session id exceeds 128 bytes", ErrForbiddenFlag)
-		}
-
-		if err := ValidateTarget(resumeID); err != nil {
-			return ProfileConfig{}, nil, nil, fmt.Errorf("%w: resume session id: %w", ErrForbiddenFlag, err)
-		}
-
-		argv = append(argv, resumeFlag, resumeID)
+	argv, err = appendResumeArgs(argv, p, opts.ResumeSessionID)
+	if err != nil {
+		return ProfileConfig{}, nil, nil, err
 	}
 
 	argv = appendPromptArg(argv, p, prompt)
@@ -327,6 +311,45 @@ func (c *ProfilesCatalog) BuildCommandWithOptions(
 	}
 
 	return p, argv, env, nil
+}
+
+// resolveLaunchValues validates the prompt and resolves the effective model and
+// effort against the profile's defaults and allowlists.
+func resolveLaunchValues(p ProfileConfig, model, effort, prompt string) (effModel, effEffort string, err error) {
+	if err := validatePrompt(prompt); err != nil {
+		return "", "", err
+	}
+
+	effModel, err = validateProfileValue(model, p.DefaultModel, p.AllowedModels, "model")
+	if err != nil {
+		return "", "", err
+	}
+
+	effEffort, err = validateProfileValue(effort, p.DefaultEffort, p.AllowedEfforts, "effort")
+	if err != nil {
+		return "", "", err
+	}
+
+	return effModel, effEffort, nil
+}
+
+// appendResumeArgs adds the profile's resume flag when a session id was given
+// and the profile supports resuming.
+func appendResumeArgs(argv []string, p ProfileConfig, sessionID string) ([]string, error) {
+	resumeID, resumeFlag := strings.TrimSpace(sessionID), resumeSessionFlag(p)
+	if resumeID == "" || resumeFlag == "" {
+		return argv, nil
+	}
+
+	if len(resumeID) > 128 {
+		return nil, fmt.Errorf("%w: resume session id exceeds 128 bytes", ErrForbiddenFlag)
+	}
+
+	if err := ValidateTarget(resumeID); err != nil {
+		return nil, fmt.Errorf("%w: resume session id: %w", ErrForbiddenFlag, err)
+	}
+
+	return append(argv, resumeFlag, resumeID), nil
 }
 
 func supportsSkipPermissions(p ProfileConfig) bool {

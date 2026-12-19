@@ -140,31 +140,7 @@ func (w *Worker) ReconcileOnce(ctx context.Context) {
 		return
 	}
 
-	toInspect := make([]api.MissionView, 0, len(active))
-
-	for _, m := range active {
-		if m.Status == domain.MissionStatusRunning && len(m.Handle) == 0 && m.RuntimeKind == domain.RuntimeKindExternal {
-			if m.ActivityState == domain.ActivityEnded {
-				w.emitFinished(ctx, m, 0)
-			}
-
-			continue
-		}
-
-		if m.Status == domain.MissionStatusQueued || m.Status == domain.MissionStatusLaunching || len(m.Handle) == 0 {
-			w.emitFailed(ctx, m, nil, "interrupted during hub restart")
-
-			continue
-		}
-
-		if w.runtime == nil {
-			w.emitFailed(ctx, m, nil, "agent runtime unavailable on restart")
-
-			continue
-		}
-
-		toInspect = append(toInspect, m)
-	}
+	toInspect := w.settleRestartLeftovers(ctx, active)
 
 	if len(toInspect) == 0 {
 		return
@@ -193,6 +169,38 @@ func (w *Worker) ReconcileOnce(ctx context.Context) {
 	if stillActive {
 		w.wake()
 	}
+}
+
+// settleRestartLeftovers finishes or fails the active missions that cannot be
+// inspected after a restart and returns the ones that can.
+func (w *Worker) settleRestartLeftovers(ctx context.Context, active []api.MissionView) []api.MissionView {
+	toInspect := make([]api.MissionView, 0, len(active))
+
+	for _, m := range active {
+		if m.Status == domain.MissionStatusRunning && len(m.Handle) == 0 && m.RuntimeKind == domain.RuntimeKindExternal {
+			if m.ActivityState == domain.ActivityEnded {
+				w.emitFinished(ctx, m, 0)
+			}
+
+			continue
+		}
+
+		if m.Status == domain.MissionStatusQueued || m.Status == domain.MissionStatusLaunching || len(m.Handle) == 0 {
+			w.emitFailed(ctx, m, nil, "interrupted during hub restart")
+
+			continue
+		}
+
+		if w.runtime == nil {
+			w.emitFailed(ctx, m, nil, "agent runtime unavailable on restart")
+
+			continue
+		}
+
+		toInspect = append(toInspect, m)
+	}
+
+	return toInspect
 }
 
 // Close stops the watcher goroutine and waits for it to exit cleanly.
@@ -381,25 +389,7 @@ func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res 
 
 		return true
 	case domain.InspectExited:
-		code := 0
-		if res.ExitCode != nil {
-			code = *res.ExitCode
-		}
-
-		if code == 0 {
-			w.emitFinished(ctx, m, 0)
-		} else {
-			reason := res.Reason
-			if reason == "" {
-				if code == 127 {
-					reason = "exited with status 127 (command not found — verify the agent CLI binary is installed and on PATH)"
-				} else {
-					reason = fmt.Sprintf("exited with status %d", code)
-				}
-			}
-
-			w.emitFailed(ctx, m, &code, reason)
-		}
+		w.applyExit(ctx, m, res)
 
 		return false
 	case domain.InspectMissing:
@@ -414,6 +404,31 @@ func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res 
 	default:
 		return true
 	}
+}
+
+// applyExit emits MissionFinished for a clean exit and MissionFailed otherwise.
+func (w *Worker) applyExit(ctx context.Context, m api.MissionView, res domain.InspectResult) {
+	code := 0
+	if res.ExitCode != nil {
+		code = *res.ExitCode
+	}
+
+	if code == 0 {
+		w.emitFinished(ctx, m, 0)
+
+		return
+	}
+
+	reason := res.Reason
+	if reason == "" {
+		if code == 127 {
+			reason = "exited with status 127 (command not found — verify the agent CLI binary is installed and on PATH)"
+		} else {
+			reason = fmt.Sprintf("exited with status %d", code)
+		}
+	}
+
+	w.emitFailed(ctx, m, &code, reason)
 }
 
 func (w *Worker) emitFinished(ctx context.Context, m api.MissionView, exitCode int) {
