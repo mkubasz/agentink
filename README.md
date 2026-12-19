@@ -153,7 +153,7 @@ Every Git repository you want to govern with AgentInk is registered as a **City*
 
 ### Option A: From the World Map (`+ Add City` Folder Picker & 1-Click Installer)
 
-1. Open the **World Map** in your browser (`http://127.0.0.1:8090`).
+1. Open the **World Map** in your browser (`http://127.0.0.1:11975`).
 2. Click the **`+ Add City`** pin on an open map clearing (or the **`+ Add City`** button in the header).
 3. Click **`Browse folder…`** to open the native OS folder picker — AgentInk automatically detects the repository name, slug, stack type (`go`, `python`, `web`, `rust`), git status, and specs directory.
 4. Keep **Run installer after adding** checked and click **`Add Project & Run Installer`** — `inkd` registers the project, creates `docs/specs/`, and syncs the embedded `ink` & `spec-flow` agent skills automatically (the equivalent `ink project add` CLI command is still available under the collapsible terminal section).
@@ -216,7 +216,7 @@ just install
 
 ### 2. Light the Hearth (`inkd`)
 
-Start the local daemon (browser tabletop defaults to `http://127.0.0.1:8090`):
+Start the local daemon (browser tabletop defaults to `http://127.0.0.1:11975`):
 
 ```bash
 bin/inkd --webdav-listen :8080 --watch boox=/srv/sync/boox
@@ -228,7 +228,7 @@ For local-only development without WebDAV or e-ink sync:
 bin/inkd --webdav-listen off
 ```
 
-> `inkd` serves the CLI API over a local Unix socket, the interactive tabletop panel on loopback (`--http-listen 127.0.0.1:8090`), and the e-ink readers' WebDAV share on Tailscale only (use `--webdav-allow-any` for local dev).
+> `inkd` serves the CLI API over a local Unix socket, the interactive tabletop panel on loopback (`--http-listen 127.0.0.1:11975`), and the e-ink readers' WebDAV share on Tailscale only (use `--webdav-allow-any` for local dev).
 
 ### 3. Pair an E-Ink Grimoire (Optional)
 
@@ -248,6 +248,66 @@ See [Local Go quality workflow](docs/development/go-quality.md) for formatting,
 lint and LSP checks, benchmarks, profiling, Delve, and optional SonarQube.
 
 ---
+
+### Linux amd64 installers
+
+Run `just packages` with the Go and Tauri build dependencies, `curl`, `dpkg-dev`,
+`desktop-file-utils`, `binutils` and `squashfs-tools`. `installer/build.sh`
+downloads a digest-pinned AppImage runtime or accepts `APPIMAGE_RUNTIME`.
+Distribute `.artifacts/install.sh` beside the two `.tar.gz` files. Use a trusted
+HTTPS base URL or test locally with the following **alternative** methods:
+
+```sh
+base="file://$PWD/.artifacts"
+curl -fsSL "$base/install.sh" | sh -s -- web "$base"
+sudo apt install ./.artifacts/agentink-web_0.1.0_amd64.deb
+./.artifacts/agentink-web-0.1.0-linux-amd64.AppImage
+```
+
+Replace `web` with `tauri` for the native application. Web listens at
+`http://127.0.0.1:11975`; install only one Web service at a time.
+
+- Web via curl or AppImage installs into `~/.local/lib/agentink-web`,
+  enables `systemctl --user` unit `agentink-web.service` at login and
+  starts it immediately. Default paths: `~/.config/agentink-web/agentink.env`,
+  `~/.local/state/agentink-web/`, `$XDG_RUNTIME_DIR/agentink-web/inkd.sock`.
+  Use `agentink-web-cli status` and `systemctl --user disable --now agentink-web`.
+- Web DEB installs a system unit with `/etc/agentink-web/agentink.env`,
+  `/var/lib/agentink-web/` and `/run/agentink-web/inkd.sock`. Use
+  `sudo agentink-web-cli status` and `sudo systemctl restart agentink-web`.
+  This isolated service cannot access private home directories.
+- Tauri runs `agentink-desktop` or the AppImage directly, without systemd.
+  Its private sidecar uses an ephemeral port and persists under
+  `$XDG_DATA_HOME/com.aispiritlabs.agentink/hub/data` (default data root:
+  `~/.local/share`). These installations do not migrate older profiles.
+  AppImage and curl need compatible host libraries (GTK 3 and WebKitGTK 4.1
+  for Tauri only); use `--appimage-extract-and-run` without FUSE.
+
+### Optional GPUI Kit desktop (Linux development build)
+
+Run `just gpui-preview` for an isolated temporary session, `just gpui-test`
+for Rust tests, or `just gpui-build` and `./bin/gpui/agentink-gpui` for
+persistent data in `$XDG_DATA_HOME/com.aispiritlabs.agentink.gpui/hub`
+(default base `~/.local/share`). Keep `inkd` beside the executable.
+
+Use Rust 1.100+, Go with CGO and the [GPUI Kit prerequisites](https://gpui-kit.com/docs/installation/),
+including a working Vulkan driver, GTK 3, WebKitGTK 4.1, X11 and xkbcommon
+development libraries. The [experimental WebView](https://gpui-kit.com/docs/webview/)
+requires X11 or XWayland (`DISPLAY`), even on a Wayland desktop. GPUI manages
+the window; WebKitGTK draws the same panel as Tauri and Wails. The private
+hub disables WebDAV, backups, rendering and agent launch and runs Steward
+offline. This option is independent of `just packages`.
+
+### Optional Wails 3.1 desktop (Linux)
+
+Install `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on Ubuntu 24.04 or
+Pop!_OS 24.04, alongside Go and a C compiler. Run `just wails-build` and
+launch `./bin/wails/agentink-wails` with `inkd` next to it. `just wails-preview`
+uses a temporary hub; `just wails-test` runs the separate module's race tests.
+The regular profile is `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub`
+(default base `~/.local/share`). It does not open the Web or Tauri database.
+The window runs offline with WebDAV, backup, rendering and agent launch disabled.
+This development build does not change `just packages`.
 
 ### Tauri 2 preview
 

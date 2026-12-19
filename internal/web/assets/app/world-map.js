@@ -301,6 +301,7 @@ export function createWorldMapController(ctx) {
           type: 'button',
           class: `world-settlement${isAlert ? ' is-alert' : ''}`,
           dataset: { settlement: p.slug },
+          title: `${p.name} — ${taskMeta}`,
           style: { left: `${slot.x}%`, top: `${slot.y}%` },
           'aria-label': `Enter ${p.name} Village (${taskMeta})`,
           onClick: () => enterProjectVillage(p.slug),

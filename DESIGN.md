@@ -103,7 +103,7 @@ Full: .impeccable/design-full.md (read a section when you need its detail)
 ## Components
 
 - **Topbar (`52px`, `.top-bar`)**: gałązka + nazwa, selektor projektu, status SSE (`live` / `reconnecting` / `offline`), wyszukiwanie `⌘K`, `Options ▾` (`EN | PL`, gęstość, motyw, `? Guide`) oraz pojedynczy przycisk `Estate Steward / Zarządca ⌘.` otwierający dokowany panel boczny (bez zdublowanego FAB).
-- **Lewy rail (`.rpg-rail`)**: pogrupowany kropkowanym separatorem na **Praca** (`Village`, `World Map`, `Missions`, `Inbox`, `Board`), **Zasoby** (`Orders`, `Scout`, `Wiedza`, `Plany`) i przypięty u dołu `Profile`; na mobile (`≤980px`) jednowierszowy pasek poziomy bez zawijania.
+- **Lewy rail (`.rpg-rail`)**: pogrupowany kropkowanym separatorem na **Praca** (`Village`, `World Map`, `Missions`, `Inbox`, `Board`), **Zasoby** (`Orders`, `Scout`, `Wiedza`, `Plany`) i przypięty u dołu `Profile`. W wąskich lub niskich oknach używaj ikon; tylko w zwykłej karcie (`display-mode: browser`) przy szerokości ≤640px przechodź na poziomy pasek bez zawijania. W Tauri i osobnym oknie aplikacji pozostaw nawigację po lewej.
 - **Przyciski i pigułki (`.btn`, `.pill`, `.segmented`)**: pełna ramka 1 px i rogi `8px` dla akcji, zaokrąglone pigułki (`9999px`, tekst `≥11px`) dla stanów; zasada jednego mchu (`#3d5c2b` wyłącznie dla akcji głównej), szałwia (`#b3c888` / `#1f2713`) dla rekomendacji/potwierdzeń, lawenda (`#56467f` / `#e4dbee`) wyłącznie dla powierzchni agenta.
 - **Karty i inspektory (`.spec-card`, `.building-inspector`, `.missions-detail-card`)**: tytuł `<h2>`/`Vollkorn` zawsze przed tagami i metadanymi, treść Markdown przez bezpieczne węzły DOM (`zero innerHTML`), destrukcyjne akcje (`Stop`) odseparowane z potwierdzeniem dwuklikiem.
 

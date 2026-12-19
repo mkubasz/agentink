@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+case "$1" in
+    remove) deb-systemd-helper mask agentink-web.service ;;
+    purge) deb-systemd-helper purge agentink-web.service
+           deb-systemd-helper unmask agentink-web.service ;;
+    *) exit 0 ;;
+esac
+if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi

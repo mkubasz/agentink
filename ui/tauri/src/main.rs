@@ -1,3 +1,7 @@
+#[cfg(target_os = "linux")]
+#[path = "../../webkit_zoom.rs"]
+mod webkit_zoom;
+
 use std::{error::Error, io, sync::Mutex, time::Duration};
 use tauri::{async_runtime, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_shell::{
@@ -6,18 +10,24 @@ use tauri_plugin_shell::{
 };
 use tempfile::TempDir;
 
-struct Preview {
+struct Session {
     child: CommandChild,
-    home: TempDir,
+    _temporary: Option<TempDir>,
+    #[cfg(target_os = "linux")]
+    pidfd: std::os::fd::OwnedFd,
+    exited: std::sync::mpsc::Receiver<()>,
 }
 
-impl Preview {
+impl Session {
     fn stop(self) {
-        if let Err(err) = self.child.kill() {
-            eprintln!("Could not stop preview inkd: {err}");
+        #[cfg(target_os = "linux")]
+        if rustix::process::pidfd_send_signal(&self.pidfd, rustix::process::Signal::TERM).is_ok()
+            && self.exited.recv_timeout(Duration::from_secs(12)).is_ok()
+        {
+            return;
         }
-        if let Err(err) = self.home.close() {
-            eprintln!("Could not remove preview profile: {err}");
+        if let Err(err) = self.child.kill() {
+            eprintln!("Could not stop inkd: {err}");
         }
     }
 }
@@ -33,19 +43,35 @@ fn panel_url(line: &[u8]) -> Option<Url> {
 }
 
 fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
-    let home = tempfile::Builder::new()
-        .prefix("agentink-preview-")
-        .tempdir()?;
+    let preview = std::env::args_os().any(|arg| arg == "--preview");
+    let temporary = preview
+        .then(|| {
+            tempfile::Builder::new()
+                .prefix("agentink-preview-")
+                .tempdir()
+        })
+        .transpose()?;
+    let home = match &temporary {
+        Some(dir) => dir.path().to_owned(),
+        None => app.path().app_data_dir()?.join("hub"),
+    };
+    std::fs::create_dir_all(&home)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700))?;
+    }
     let (mut events, child) = app
         .shell()
         .sidecar("inkd")?
         .env_clear()
-        .env("HOME", home.path())
-        .current_dir(home.path())
+        .env("HOME", &home)
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .current_dir(&home)
         .arg("--data")
-        .arg(home.path().join("data"))
+        .arg(home.join("data"))
         .arg("--socket")
-        .arg(home.path().join("hub.sock"))
+        .arg(home.join("hub.sock"))
         .args([
             "--http-listen",
             "127.0.0.1:0",
@@ -62,7 +88,19 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         ])
         .kill_on_drop(true)
         .spawn()?;
-    let preview = Preview { child, home };
+    #[cfg(target_os = "linux")]
+    let pidfd = rustix::process::pidfd_open(
+        rustix::process::Pid::from_raw(child.pid() as i32).ok_or("invalid inkd pid")?,
+        rustix::process::PidfdFlags::empty(),
+    )?;
+    let (notify, exited) = std::sync::mpsc::channel();
+    let session = Session {
+        child,
+        _temporary: temporary,
+        exited,
+        #[cfg(target_os = "linux")]
+        pidfd,
+    };
     let url = async_runtime::block_on(async {
         tokio::time::timeout(Duration::from_secs(15), async {
             while let Some(event) = events.recv().await {
@@ -82,13 +120,21 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "inkd startup timed out"))?
     })?;
     let origin = url.origin();
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-        .title("AgentInk — Temporary preview (data deleted on exit)")
-        .inner_size(1200.0, 800.0)
+    let _window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+        .maximized(true)
+        .title(if preview {
+            "AgentInk — Temporary preview (data deleted on exit)"
+        } else {
+            "AgentInk"
+        })
+        .resizable(true)
+        .initialization_script("window.agentInkNative = true;")
         .on_navigation(move |next| next.origin() == origin)
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
         .build()?;
-    app.manage(Mutex::new(Some(preview)));
+    #[cfg(target_os = "linux")]
+    _window.with_webview(|view| webkit_zoom::install(&view.inner()))?;
+    app.manage(Mutex::new(Some(session)));
     let handle = app.handle().clone();
     // Drain both pipes even after startup so logging cannot block inkd.
     async_runtime::spawn(async move {
@@ -97,13 +143,14 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
                 break;
             }
         }
+        let _ = notify.send(());
         if handle
-            .state::<Mutex<Option<Preview>>>()
+            .state::<Mutex<Option<Session>>>()
             .lock()
             .unwrap()
             .is_some()
         {
-            eprintln!("Preview inkd stopped unexpectedly");
+            eprintln!("AgentInk hub stopped unexpectedly");
             handle.exit(1);
         }
     });
@@ -111,21 +158,16 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--preview")) {
-        return Err(
-            "Run with --preview for a temporary profile. Changes are deleted on exit.".into(),
-        );
-    }
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .setup(start)
         .build(tauri::generate_context!())?
         .run(|handle, event| {
             if let RunEvent::Exit = event {
-                let state = handle.state::<Mutex<Option<Preview>>>();
-                let preview = state.lock().unwrap().take();
-                if let Some(preview) = preview {
-                    preview.stop();
+                let state = handle.state::<Mutex<Option<Session>>>();
+                let session = state.lock().unwrap().take();
+                if let Some(session) = session {
+                    session.stop();
                 }
             }
         });

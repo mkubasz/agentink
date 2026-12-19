@@ -236,6 +236,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	logger := config.NewLogger(stderr, cfg.LogLevel, cfg.LogFormat)
 
+	lock, err := lockProfile(cfg.DataDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+
+		return 1
+	}
+	defer func() {
+		if err := lock.Close(); err != nil {
+			logger.Error("release profile lock", "error", err)
+		}
+	}()
+
 	a, err := app.New(cfg, Version, logger)
 	if err != nil {
 		fmt.Fprintln(stderr, err)

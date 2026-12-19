@@ -45,7 +45,7 @@ const (
 	RenderOff                = "off"
 	LogFormatText            = "text"
 	LogFormatJSON            = "json"
-	DefaultHTTPListen        = "127.0.0.1:8090"
+	DefaultHTTPListen        = "127.0.0.1:11975"
 	DefaultMaxActiveMissions = 4
 )
 

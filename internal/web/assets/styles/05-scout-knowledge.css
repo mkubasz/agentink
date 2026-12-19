@@ -2149,6 +2149,13 @@ dialog.sheet-code-review[open] {
   gap: 8px;
 }
 
+.kb-toolbar-group select {
+  /* WebKit otherwise includes the longest option in the page's scroll width. */
+  contain: paint;
+  max-inline-size: 100%;
+  text-overflow: ellipsis;
+}
+
 .kb-toolbar-sep {
   align-self: stretch;
   inline-size: 1px;

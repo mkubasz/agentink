@@ -49,6 +49,9 @@ func TestResolve_PrecedenceAndDefaults(t *testing.T) {
 			if cfg.DataDir != tc.wantData || cfg.SocketPath != tc.wantSock {
 				t.Fatalf("got %+v, want data=%s sock=%s", cfg, tc.wantData, tc.wantSock)
 			}
+			if cfg.HTTPListen != "127.0.0.1:11975" {
+				t.Fatalf("unexpected default address: %s", cfg.HTTPListen)
+			}
 		})
 	}
 }

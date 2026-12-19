@@ -26,6 +26,9 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0020](0020-orders-bounded-context-and-writable-base-plans.md) | Orders bounded context (`internal/orders/`) and writable Base Plans (`docs/plans/*.md`) | accepted |
 | [0021](0021-local-go-quality-tools.md) | Repository-local Go quality tools | proposed |
 | [0022](0022-tauri-sidecar.md) | Tauri 2 shell and bundled Go hub | proposed |
+| [0023](0023-linux-installers.md) | Linux packages and service ownership | proposed |
+| [0024](0024-wails-linux.md) | Optional Wails Linux window | proposed |
+| [0025](0025-gpui-kit.md) | Optional GPUI Kit desktop window | proposed |
 
 ## Template
 

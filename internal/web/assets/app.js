@@ -1944,11 +1944,43 @@ function init() {
     switchView(state.projects.length >= 1 ? 'village' : 'world');
   });
 
+  const zoom = window.agentInkNative && window.webkit?.messageHandlers?.agentInkZoom;
+  if (zoom) {
+    const slider = document.getElementById('zoom-slider');
+    const output = document.getElementById('zoom-value');
+    const previewZoom = () => {
+      output.value = `${slider.value}%`;
+      slider.setAttribute('aria-valuetext', output.value);
+    };
+    const applyZoom = () => {
+      previewZoom();
+      zoom.postMessage(slider.valueAsNumber);
+      try {
+        sessionStorage.setItem('agentink-zoom', slider.value);
+      } catch {
+        // Zoom still works in a storage-disabled preview.
+      }
+    };
+    try {
+      slider.value = sessionStorage.getItem('agentink-zoom') || slider.defaultValue;
+    } catch {
+      slider.value = slider.defaultValue;
+    }
+    slider.addEventListener('input', previewZoom);
+    slider.addEventListener('change', applyZoom);
+    document.getElementById('zoom-reset').addEventListener('click', () => {
+      slider.value = slider.defaultValue;
+      applyZoom();
+    });
+    document.getElementById('desktop-zoom').hidden = false;
+    applyZoom();
+  }
+
   /* Density preference (Compact / Normal / Large) in Page Options */
   const applyDensity = (mode) => {
     const clean = mode === 'compact' || mode === 'large' ? mode : 'normal';
     document.documentElement.dataset.density = clean;
-    for (const btn of document.querySelectorAll('[data-density]')) {
+    for (const btn of document.querySelectorAll('button[data-density]')) {
       const active = btn.dataset.density === clean;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
@@ -1964,7 +1996,7 @@ function init() {
   } catch {
     applyDensity('normal');
   }
-  for (const btn of document.querySelectorAll('[data-density]')) {
+  for (const btn of document.querySelectorAll('button[data-density]')) {
     btn.addEventListener('click', () => applyDensity(btn.dataset.density));
   }
 
@@ -2181,6 +2213,25 @@ function init() {
     };
     syncTopbarHeight();
     new ResizeObserver(syncTopbarHeight).observe(topBarEl);
+  }
+
+  // Size the map from its actual position after header wrapping and font changes.
+  const frame = document.getElementById('world-map-frame');
+  const canvas = frame?.querySelector('.world-canvas');
+  if (canvas && typeof ResizeObserver === 'function') {
+    const fitMap = () => {
+      if (!frame.getClientRects().length) return;
+      const top = canvas.getBoundingClientRect().top + window.scrollY;
+      const bottom = frame.getBoundingClientRect().bottom - canvas.getBoundingClientRect().bottom;
+      const height = Math.max(200, Math.floor(window.innerHeight - top - bottom - 12));
+      canvas.style.setProperty('--world-canvas-max-h', `${height}px`);
+    };
+    const observer = new ResizeObserver(fitMap);
+    for (const el of document.querySelectorAll('.top-bar, .world-header, #world-empty, #world-chronicle, .rpg-rail')) {
+      observer.observe(el);
+    }
+    window.addEventListener('resize', fitMap);
+    fitMap();
   }
 
   /* Dismiss <details class="options-menu"> popovers on outside click (Escape is handled in unified priority handler above). */

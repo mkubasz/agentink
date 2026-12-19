@@ -49,9 +49,9 @@ systemctl --user stop agentink-local.service
 sudo bash deploy/install-systemd.sh --enable-now
 ```
 
-The installer refuses to enable the system instance while port `8090` is
+The installer refuses to enable the system instance while port `11975` is
 occupied. No script stops another service or migrates data automatically.
-The unit uses a non-root systemd identity, listens on `127.0.0.1:8090`, and
+The unit uses a non-root systemd identity, listens on `127.0.0.1:11975`, and
 stores its own data in `/var/lib/agentink`.
 The browser panel is available to users on the local machine. The socket at
 `/run/agentink/inkd.sock` is owner-only. For an administrative status check:

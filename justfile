@@ -17,6 +17,33 @@ build:
     {{go}} build -ldflags "{{ldflags}}" -o bin/inkd ./cmd/inkd
     {{go}} build -ldflags "{{ldflags}}" -o bin/ink ./cmd/ink
 
+# Build both Linux editions as curl archives, DEBs and AppImages.
+packages:
+    bash installer/build.sh
+
+# Build the optional GPUI Kit window and its private copy of the hub.
+gpui-build:
+    {{go}} build -ldflags "{{ldflags}}" -o bin/gpui/inkd ./cmd/inkd
+    cargo build --locked --manifest-path ui/gpui/Cargo.toml --target-dir ui/gpui/target
+    install -m755 ui/gpui/target/debug/agentink-gpui bin/gpui/agentink-gpui
+
+gpui-preview: gpui-build
+    ./bin/gpui/agentink-gpui --preview
+
+gpui-test: gpui-build
+    cargo test --locked --manifest-path ui/gpui/Cargo.toml --target-dir ui/gpui/target -- --include-ignored
+
+# Build the optional Linux Wails window and its private copy of the hub.
+wails-build:
+    {{go}} build -ldflags "{{ldflags}}" -o bin/wails/inkd ./cmd/inkd
+    {{go}} -C ui/wails build -tags production -o ../../bin/wails/agentink-wails ./cmd/agentink
+
+wails-preview: wails-build
+    ./bin/wails/agentink-wails --preview
+
+wails-test:
+    {{go}} -C ui/wails test -race -count=1 ./...
+
 # Build the Tauri shell and stage matching Go binaries without replacing bin/inkd.
 tauri-build:
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --manifest-path ui/tauri/Cargo.toml
@@ -483,14 +510,14 @@ flow-ink-e2e: build
     echo "flow-ink-e2e: ZZ-1 in qa at once, origin flow in the event log, copier silent, vault written by flow.sh"
 
 # Run free `go test ./internal/app/... -run '^TestOrders'` first; never run in `just gate` or `just e2e`.
-# Optional owner-started live Orders AI smoke (spends model quota via Steward's AIProvider; requires live inkd on 127.0.0.1:8090).
-smoke-orders-live url="http://127.0.0.1:8090" order_id="ord-spec-architect":
+# Optional owner-started live Orders AI smoke (spends model quota via Steward's AIProvider; requires live inkd on 127.0.0.1:11975).
+smoke-orders-live url="http://127.0.0.1:11975" order_id="ord-spec-architect":
     #!/usr/bin/env bash
     set -euo pipefail
     if ! curl -fsS --max-time 3 "{{url}}/healthz/live" >/dev/null 2>&1; then
       echo "smoke-orders-live: no running inkd reachable at {{url}}" >&2
       echo "Start inkd first, for example:" >&2
-      echo "  ./bin/inkd --http-listen 127.0.0.1:8090" >&2
+      echo "  ./bin/inkd --http-listen 127.0.0.1:11975" >&2
       echo "Ensure starter orders exist (open Orders in the panel or POST {{url}}/v1/orders/import with {\"orders\":[],\"seed_defaults\":true}), then re-run:" >&2
       echo "  just smoke-orders-live" >&2
       exit 1

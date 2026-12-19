@@ -17,6 +17,8 @@
 
 .brand {
   display: flex;
+  flex: 1 1 0;
+  min-width: 0;
   align-items: center;
   gap: 9px;
 }
@@ -831,7 +833,9 @@ dialog::backdrop {
 }
 
 .scope-select {
-  min-width: 148px;
+  min-width: 0;
+  width: clamp(148px, 19vw, 280px);
+  text-overflow: ellipsis;
   font-weight: 700;
 }
 
@@ -887,6 +891,23 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+#page-options-menu .options-pop {
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - var(--topbar-h) - 12px);
+  overflow-y: auto;
+}
+
+#zoom-slider {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+#zoom-value {
+  font-variant-numeric: tabular-nums;
 }
 
 .options-section {
@@ -1083,7 +1104,7 @@ dialog::backdrop {
 
 .rpg-rail .nav-project-tag {
   font-size: 11px;
-  max-width: 82px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1211,10 +1232,6 @@ dialog.sheet-dialog.cmd-palette-dialog {
 
 .btn-stop-separated {
   margin-left: 10px;
-}
-
-.village-mobile-buildings {
-  display: none;
 }
 
 .steward-sheet-header {

@@ -1,3 +1,7 @@
+if (window.agentInkNative) {
+  document.documentElement.dataset.shell = window.agentInkNative === true ? 'tauri' : window.agentInkNative;
+}
+
 try {
   const saved = localStorage.getItem('agentink-color-scheme');
   if (saved === 'light' || saved === 'dark') {

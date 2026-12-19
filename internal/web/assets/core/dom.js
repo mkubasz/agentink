@@ -180,7 +180,9 @@ export async function transitionView(updateDOM, options = {}) {
     && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  if (skipAnimation || reducedMotion || typeof document === 'undefined' || typeof document.startViewTransition !== 'function') {
+  // WebKitGTK can leave snapshot layers blank after navigation or a resize.
+  if (skipAnimation || reducedMotion || typeof document === 'undefined' ||
+      document.documentElement?.dataset?.shell || typeof document.startViewTransition !== 'function') {
     await updateDOM();
     routeFocus(focusTarget);
     return;

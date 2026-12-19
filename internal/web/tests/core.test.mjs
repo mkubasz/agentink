@@ -157,6 +157,28 @@ test('core/dom: setChildren drops null, undefined, and boolean placeholders', ()
   setChildren(null, 'ignored');
 });
 
+test('core/dom: only browsers snapshot view transitions', async (t) => {
+  const previous = globalThis.document;
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  let snapshots = 0;
+  let updates = 0;
+  for (const shell of ['tauri', 'wails', 'gpui', undefined]) {
+    globalThis.document = {
+      documentElement: { dataset: { shell } },
+      startViewTransition(update) {
+        snapshots++;
+        return { finished: Promise.resolve(update()) };
+      },
+    };
+    await transitionView(() => { updates++; });
+    assert.equal(snapshots, shell ? 0 : 1);
+  }
+  assert.equal(updates, 4);
+});
+
 test('core/dom: transitionView runs DOM update and routes focus to target heading', async () => {
   let updated = false;
   let focused = false;

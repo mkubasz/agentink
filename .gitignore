@@ -1,5 +1,6 @@
 # binaries and build output
 /bin/
+/.artifacts/
 /inkd
 /ink
 *.test

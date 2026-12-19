@@ -14,9 +14,19 @@ code is not used here (docs/adr/0003):
 
 Third-party software, with licences:
 
+- `github.com/wailsapp/wails/v3` — optional Linux desktop shell (ADR 0024) — MIT, Copyright 2018-Present Lea Anthony.
+  Indirect modules: `github.com/coder/websocket` (ISC), `github.com/ebitengine/purego` (Apache-2.0),
+  `github.com/go-ole/go-ole` (MIT), `github.com/godbus/dbus/v5` (BSD-2-Clause),
+  `golang.org/x/sys` and `golang.org/x/term` (BSD-3-Clause).
+
+- `gpui-kit`, `gpui-webview` — GPUI window and embedded browser adapter (ADR 0025) — Apache-2.0.
+- `gdk` — GTK display synchronization on Linux (ADR 0025) — MIT.
+- `wry`, `url`, `dirs` — WebView policy, URL parsing and local profile paths (ADR 0025) — MIT OR Apache-2.0.
 - `tauri`, `tauri-build`, `tauri-plugin-shell` — native WebView, build integration and Rust-side process control (ADR 0022) — Apache-2.0 OR MIT.
 - `tempfile` — isolated preview profiles (ADR 0022) — MIT OR Apache-2.0.
 - `tokio` — bounded asynchronous sidecar startup (ADR 0022) — MIT.
+- `rustix` — Linux pidfd-based sidecar shutdown (ADR 0023) — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT.
+- [AppImage Type 2 runtime](https://github.com/AppImage/type2-runtime) — MIT and bundled library notices in `installer/AppImage.LICENSE` (ADR 0023).
 
 - `samber/cc-skills-golang` — the Go style skills and the `.golangci.yml`
   in this repository — MIT, Copyright 2026 Samuel Berthe.

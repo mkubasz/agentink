@@ -6,9 +6,9 @@ if (( EUID != 0 || $# > 1 )) || [[ $# == 1 && "$1" != --enable-now ]]; then
     exit 2
 fi
 if [[ "${1:-}" == --enable-now ]]; then
-    listeners="$(ss -H -ltn 'sport = :8090')"
+    listeners="$(ss -H -ltn 'sport = :11975')"
     if [[ -n "$listeners" ]]; then
-        printf 'Port 8090 is occupied; stop the local hub before switching modes.\n' >&2
+        printf 'Port 11975 is occupied; stop the local hub before switching modes.\n' >&2
         exit 1
     fi
 fi

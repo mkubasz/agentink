@@ -11,9 +11,9 @@ if systemctl --user is-active --quiet agentink-local.service; then
     printf 'agentink-local.service already running.\n'
     exit 0
 fi
-listeners="$(ss -H -ltn 'sport = :8090')"
+listeners="$(ss -H -ltn 'sport = :11975')"
 if [[ -n "$listeners" ]]; then
-    printf 'Port 8090 is occupied; no service was started.\n' >&2
+    printf 'Port 11975 is occupied; no service was started.\n' >&2
     exit 1
 fi
 
@@ -24,6 +24,6 @@ if [[ -x "$HOME/.local/bin/typst" ]]; then
 fi
 systemd-run --user --unit=agentink-local --description='AgentInk local hub' \
     --working-directory="$deploy_dir/.." "${path_option[@]}" \
-    "$inkd" --http-listen 127.0.0.1:8090 --http-allow-any=false \
+    "$inkd" --http-listen 127.0.0.1:11975 --http-allow-any=false \
     --webdav-listen off --obsidian-backup off --rex-bin off \
     --enable-agent-launch=false --steward-offline

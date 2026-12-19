@@ -73,12 +73,20 @@
             </button>
           </div>
           <div class="options-section">
-            <span class="field-label" data-i18n="optDensity">Scale &amp; Density</span>
+            <span class="field-label" data-i18n="optDensity">Density</span>
             <div class="segmented" role="group" aria-label="Interface density">
               <button type="button" class="seg-btn" data-density="compact" aria-pressed="false" data-i18n="densityCompact">Compact</button>
               <button type="button" class="seg-btn is-active" data-density="normal" aria-pressed="true" data-i18n="densityNormal">Normal</button>
               <button type="button" class="seg-btn" data-density="large" aria-pressed="false" data-i18n="densityLarge">Large</button>
             </div>
+          </div>
+          <div id="desktop-zoom" class="options-section" hidden>
+            <div class="options-section options-row">
+              <label class="field-label" for="zoom-slider" data-i18n="optZoom">Zoom</label>
+              <output id="zoom-value" for="zoom-slider">100%</output>
+              <button type="button" id="zoom-reset" class="btn btn-quiet btn-xs" data-i18n="zoomReset">Reset</button>
+            </div>
+            <input id="zoom-slider" type="range" min="70" max="130" step="5" value="100">
           </div>
         </div>
       </details>
@@ -367,7 +375,7 @@
       <div id="village-workspace" class="village-workspace village-layout">
         <div class="village-stage-card">
           <div id="village-stage" class="village-stage"></div>
-          <div id="village-mobile-buildings" class="village-mobile-buildings" role="list" aria-label="Village buildings"></div>
+          <div id="village-mobile-buildings" class="village-mobile-buildings" role="group" aria-label="Village buildings"></div>
           <div class="stage-legend" aria-label="Village status legend">
             <span class="legend-item"><span class="legend-swatch sw-work" aria-hidden="true"></span><span data-i18n="legendActive">Active work</span></span>
             <span class="legend-item"><span class="legend-swatch sw-block" aria-hidden="true"></span><span data-i18n="legendBlocked">Blocked / critical question</span></span>

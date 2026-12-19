@@ -257,7 +257,7 @@ func (p *OpenAICompatProvider) applyHeaders(req *http.Request) {
 	}
 
 	if strings.Contains(strings.ToLower(p.cfg.BaseURL), "openrouter.ai") {
-		req.Header.Set("HTTP-Referer", "http://127.0.0.1:8090")
+		req.Header.Set("HTTP-Referer", "http://127.0.0.1:11975")
 		req.Header.Set("X-Title", "AgentInk Steward")
 	}
 }

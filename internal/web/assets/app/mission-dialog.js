@@ -2,6 +2,7 @@
 
 import { setChildren } from '/assets/core/dom.js';
 import { panelText } from '/assets/steward/i18n.js';
+import { missionInputError } from './mission-validation.js';
 
 function newMissionKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -470,8 +471,11 @@ export function createMissionDialogController(ctx) {
     });
   }
 
-  function buildMissionOutput(proj) {
-    const f = readMissionFormInputs();
+  function validateMissionInputs(f) {
+    return missionInputError(f, getAvailableMissionProfiles().find((p) => p.id === f.profile));
+  }
+
+  function buildMissionOutput(proj, f) {
     if (!f.prompt) {
       return { ok: false, error: 'Enter a mission goal / prompt before copying.', text: '' };
     }
@@ -540,17 +544,13 @@ export function createMissionDialogController(ctx) {
     box.replaceChildren(...children);
   }
 
-  function scheduleMissionServerPreview() {
-    state.missionIdempKey = newMissionKey();
-    if (missionPreviewTimer) clearTimeout(missionPreviewTimer);
-    missionPreviewTimer = setTimeout(() => {
-      void fetchMissionServerPreview();
-    }, 220);
-  }
-
   async function fetchMissionServerPreview() {
     const proj = selectedMissionProject();
     const f = readMissionFormInputs();
+    if (validateMissionInputs(f)) {
+      updateMissionPreview(false);
+      return;
+    }
     const sig = missionPreviewSignature(proj, f);
     const seq = ++missionPreviewSeq;
     const endpoint = proj ? `/v1/projects/${encodeURIComponent(proj.slug)}/missions/preview` : '/v1/missions/preview';
@@ -592,14 +592,22 @@ export function createMissionDialogController(ctx) {
 
   function updateMissionPreview(triggerServer = true) {
     const proj = selectedMissionProject();
+    const f = readMissionFormInputs();
+    const inputError = validateMissionInputs(f);
     const outEl = document.getElementById('m-output');
     const errEl = document.getElementById('m-form-error');
     if (triggerServer) {
+      ++missionPreviewSeq;
+      clearTimeout(missionPreviewTimer);
+      missionPreviewTimer = null;
+      state.missionIdempKey = newMissionKey();
+      state.missionPreview = null;
+      renderMissionSkillsPreview(null);
       state.missionPreviewSig = '';
       state.missionPreviewError = '';
       state.missionPreviewStatus = 0;
     }
-    const result = buildMissionOutput(proj);
+    const result = inputError ? { ok: false, error: inputError, text: '' } : buildMissionOutput(proj, f);
 
     if (result.ok) {
       if (outEl) outEl.value = result.text;
@@ -617,7 +625,7 @@ export function createMissionDialogController(ctx) {
         if (state.missionPreviewError) {
           errEl.textContent = state.missionPreviewError;
           errEl.hidden = false;
-        } else if (document.getElementById('m-prompt')?.value.trim()) {
+        } else if (inputError || f.prompt) {
           errEl.textContent = result.error;
           errEl.hidden = false;
         } else {
@@ -626,8 +634,8 @@ export function createMissionDialogController(ctx) {
       }
     }
 
-    if (triggerServer) {
-      scheduleMissionServerPreview();
+    if (triggerServer && !inputError) {
+      missionPreviewTimer = setTimeout(() => void fetchMissionServerPreview(), 220);
     }
     return result;
   }
@@ -708,6 +716,11 @@ export function createMissionDialogController(ctx) {
       return;
     }
 
+    const inputError = validateMissionInputs(f);
+    if (inputError) {
+      showMissionFormError(inputError);
+      return;
+    }
     errEl.hidden = true;
     statusEl.textContent = 'Launching in Rex…';
     if (launchBtn) launchBtn.disabled = true;
@@ -762,12 +775,19 @@ export function createMissionDialogController(ctx) {
     const outEl = document.getElementById('m-output');
 
     const f = readMissionFormInputs();
-    if (f.prompt && state.missionPreviewSig !== missionPreviewSignature(proj, f)) {
+    const sig = missionPreviewSignature(proj, f);
+    if (validateMissionInputs(f)) {
+      updateMissionPreview(false);
+      statusEl.textContent = '';
+      return;
+    }
+    if (f.prompt && state.missionPreviewSig !== sig) {
       if (missionPreviewTimer) {
         clearTimeout(missionPreviewTimer);
         missionPreviewTimer = null;
       }
       await fetchMissionServerPreview();
+      if (sig !== missionPreviewSignature(selectedMissionProject(), readMissionFormInputs())) return;
     }
 
     const result = buildMissionOutput(proj);
