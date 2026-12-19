@@ -51,3 +51,29 @@ func TestHandleRead_SearchQueryAndKindFilter(t *testing.T) {
 		t.Fatalf("unexpected errors page: %+v", errPage)
 	}
 }
+
+// TestHandleRead_ChatShowsMessagesAndThinking: the Chat filter keeps an
+// agent's mid-turn messages and its thinking (INK-15).
+func TestHandleRead_ChatShowsMessagesAndThinking(t *testing.T) {
+	t.Parallel()
+
+	h := recordactivity.New(activitylog.New(filepath.Join(t.TempDir(), "activity")), recordactivity.Options{})
+	missionID := "01MA5E2KYYVRPZV3YESEFV5AHT"
+	now := time.Date(2026, 12, 18, 20, 39, 0, 0, time.UTC)
+
+	for i, kind := range []string{api.ActivityPrompt, api.ActivityThinking, api.ActivityAssistantMessage, api.ActivityToolStart, api.ActivityTurnEnd} {
+		rec := api.MissionActivity{At: now.Add(time.Duration(i) * time.Second), MissionID: missionID, Agent: "pi", Kind: kind, Text: &api.ClippedText{Text: kind}}
+		if _, err := h.Handle(context.Background(), recordactivity.Record{ID: missionID, Activity: rec}); err != nil {
+			t.Fatalf("Handle %s: %v", kind, err)
+		}
+	}
+
+	page, err := h.HandleRead(context.Background(), recordactivity.Read{ID: missionID, Kind: "chat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if page.TotalMatched != 4 {
+		t.Fatalf("chat matched %d, want 4 (all but the tool): %+v", page.TotalMatched, page.Records)
+	}
+}

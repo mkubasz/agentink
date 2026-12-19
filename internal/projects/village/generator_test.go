@@ -23,34 +23,78 @@ func TestGenerateLayoutAllStylesValidAndDeterministic(t *testing.T) {
 	}
 
 	for _, st := range styles {
-		first := GenerateLayout("project-alpha", st.ID, nil)
-		second := GenerateLayout("project-alpha", st.ID, nil)
+		for _, theme := range []string{ThemeForest, ThemeEdo} {
+			first := GenerateLayoutWithTheme("project-alpha", st.ID, theme, nil)
+			second := GenerateLayoutWithTheme("project-alpha", st.ID, theme, nil)
 
-		if len(first.Buildings) != 9 {
-			t.Fatalf("style %s buildings = %d, want 9", st.ID, len(first.Buildings))
-		}
+			if len(first.Buildings) != 9 {
+				t.Fatalf("style %s/%s buildings = %d, want 9", st.ID, theme, len(first.Buildings))
+			}
 
-		if len(first.Roads) == 0 {
-			t.Fatalf("style %s generated 0 roads", st.ID)
-		}
+			if first.GridSize != 10 {
+				t.Fatalf("style %s/%s gridSize = %d, want 10 for 9 buildings", st.ID, theme, first.GridSize)
+			}
 
-		// Deterministic for identical seed + style.
-		b1, _ := json.Marshal(first)
+			if first.Theme != theme {
+				t.Fatalf("style %s/%s theme = %q, want %q", st.ID, theme, first.Theme, theme)
+			}
 
-		b2, _ := json.Marshal(second)
-		if !bytes.Equal(b1, b2) {
-			t.Fatalf("style %s not deterministic for same seed", st.ID)
-		}
+			if len(first.Roads) == 0 {
+				t.Fatalf("style %s/%s generated 0 roads", st.ID, theme)
+			}
 
-		// Roads must never overlap building tiles.
-		occ := make(map[string]bool, len(first.Buildings))
-		for _, b := range first.Buildings {
-			occ[fmt.Sprintf("%d,%d", b.GX, b.GY)] = true
-		}
+			if len(first.Tiles) == 0 {
+				t.Fatalf("style %s/%s generated 0 procedural terrain tiles", st.ID, theme)
+			}
 
-		for _, r := range first.Roads {
-			if occ[r] {
-				t.Errorf("style %s road %s overlaps a building tile", st.ID, r)
+			// Deterministic for identical seed + style + theme.
+			b1, _ := json.Marshal(first)
+
+			b2, _ := json.Marshal(second)
+			if !bytes.Equal(b1, b2) {
+				t.Fatalf("style %s/%s not deterministic for same seed", st.ID, theme)
+			}
+
+			// Strict spacing rule: Chebyshev >= 2 between every pair of buildings.
+			for i := range first.Buildings {
+				for j := i + 1; j < len(first.Buildings); j++ {
+					a, b := first.Buildings[i], first.Buildings[j]
+					if d := chebyshevDist(a.GX, a.GY, b.GX, b.GY); d < MinBuildingSpacing {
+						t.Errorf("style %s/%s buildings %s(%d,%d) and %s(%d,%d) too close: chebyshev=%d", st.ID, theme, a.ID, a.GX, a.GY, b.ID, b.GX, b.GY, d)
+					}
+				}
+			}
+
+			// Roads must never overlap building tiles; no building on water/bridge/cliff.
+			occ := make(map[string]bool, len(first.Buildings))
+			for _, b := range first.Buildings {
+				occ[fmt.Sprintf("%d,%d", b.GX, b.GY)] = true
+			}
+
+			for _, r := range first.Roads {
+				if occ[r] {
+					t.Errorf("style %s/%s road %s overlaps a building tile", st.ID, theme, r)
+				}
+			}
+
+			hasBiomeProp := false
+			for _, tile := range first.Tiles {
+				k := fmt.Sprintf("%d,%d", tile.GX, tile.GY)
+				if occ[k] && isUnbuildableTerrain(tile.Kind) {
+					t.Errorf("style %s/%s building on unbuildable %s tile %s", st.ID, theme, tile.Kind, k)
+				}
+
+				if theme == ThemeEdo && (tile.Prop == PropSakura || tile.Prop == PropBamboo || tile.Prop == PropLantern || tile.Prop == PropTorii) {
+					hasBiomeProp = true
+				}
+
+				if theme == ThemeForest && (tile.Prop == PropPine || tile.Prop == PropOak) {
+					hasBiomeProp = true
+				}
+			}
+
+			if !hasBiomeProp {
+				t.Errorf("style %s/%s missing biome props in terrain", st.ID, theme)
 			}
 		}
 	}
@@ -144,5 +188,84 @@ func TestHTTPGenerateVillagePersistsAndSyncsWorkflow(t *testing.T) {
 
 	if len(bus.events) != 1 || bus.events[0].Type != EventVillageLayoutUpdated {
 		t.Fatalf("expected 1 VillageLayoutUpdated event, got %+v", bus.events)
+	}
+
+	// Verify Edo theme generation over HTTP.
+	reqEdo := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/projects/demo/village/generate",
+		bytes.NewBufferString(`{"style":"citadel","theme":"edo","seed":"kyoto-1"}`))
+	recEdo := httptest.NewRecorder()
+	mux.ServeHTTP(recEdo, reqEdo)
+
+	if recEdo.Code != http.StatusOK {
+		t.Fatalf("POST generate edo = %d: %s", recEdo.Code, recEdo.Body.String())
+	}
+
+	var pvEdo api.ProjectVillage
+	if err := json.Unmarshal(recEdo.Body.Bytes(), &pvEdo); err != nil {
+		t.Fatalf("decode edo response: %v", err)
+	}
+
+	if pvEdo.Layout.Theme != ThemeEdo || pvEdo.Layout.GridSize != 10 {
+		t.Fatalf("expected edo 10x10 layout, got theme=%q grid=%d", pvEdo.Layout.Theme, pvEdo.Layout.GridSize)
+	}
+
+	// Verify /v1/village-styles returns both styles and themes.
+	recStyles := httptest.NewRecorder()
+	mux.ServeHTTP(recStyles, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/village-styles", nil))
+	if recStyles.Code != http.StatusOK {
+		t.Fatalf("GET styles = %d", recStyles.Code)
+	}
+
+	var styleResp struct {
+		Styles []api.VillageStyleInfo `json:"styles"`
+		Themes []api.VillageThemeInfo `json:"themes"`
+	}
+	if err := json.Unmarshal(recStyles.Body.Bytes(), &styleResp); err != nil {
+		t.Fatalf("decode styles: %v", err)
+	}
+
+	if len(styleResp.Styles) != 5 || len(styleResp.Themes) != 2 {
+		t.Fatalf("expected 5 styles and 2 themes, got %d styles / %d themes", len(styleResp.Styles), len(styleResp.Themes))
+	}
+}
+
+func TestGenerateLayoutDynamicGridScalingByBuildingCount(t *testing.T) {
+	t.Parallel()
+
+	makeStages := func(n int) []api.StageDefinition {
+		out := make([]api.StageDefinition, n)
+		for i := range n {
+			out[i] = api.StageDefinition{ID: fmt.Sprintf("s%d", i+1), Label: fmt.Sprintf("Stage %d", i+1), Role: "development"}
+		}
+
+		return out
+	}
+
+	cases := []struct {
+		stages   int
+		wantBld  int
+		wantGrid int
+	}{
+		{stages: 4, wantBld: 6, wantGrid: 8},
+		{stages: 8, wantBld: 10, wantGrid: 10},
+		{stages: 12, wantBld: 14, wantGrid: 12},
+		{stages: 18, wantBld: 20, wantGrid: 14},
+	}
+
+	for _, tc := range cases {
+		wf := api.WorkflowDefinition{ID: fmt.Sprintf("wf-%d", tc.stages), Stages: makeStages(tc.stages)}
+		layout := GenerateLayoutWithTheme(fmt.Sprintf("scale-%d", tc.stages), StyleCrossroads, ThemeEdo, &wf)
+
+		if len(layout.Buildings) != tc.wantBld {
+			t.Fatalf("stages=%d: got %d buildings, want %d", tc.stages, len(layout.Buildings), tc.wantBld)
+		}
+
+		if layout.GridSize != tc.wantGrid {
+			t.Fatalf("stages=%d: got gridSize=%d, want %d", tc.stages, layout.GridSize, tc.wantGrid)
+		}
+
+		if _, err := ValidateAndNormalize(layout); err != nil {
+			t.Fatalf("stages=%d: generated layout failed strict validation: %v", tc.stages, err)
+		}
 	}
 }

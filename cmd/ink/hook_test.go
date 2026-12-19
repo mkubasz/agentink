@@ -535,6 +535,9 @@ func TestHookPiEventsBuildTimelineAndAutoRegister(t *testing.T) {
 	}{
 		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"model":"google-ai-ultra/gemini-4-neon","event":"session_start","reason":"startup"}`, projDir)},
 		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"model":"google-ai-ultra/gemini-4-neon","event":"user_prompt","prompt":"check git status"}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"thinking","text":"git status shows the tree"}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"assistant_message","text":"Checking the tree."}`, projDir)},
+		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"thinking","text":"  "}`, projDir)},
 		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"tool_start","tool_call_id":"tc_1","tool_name":"bash","tool_input":{"command":"git status"}}`, projDir)},
 		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"tool_end","tool_call_id":"tc_1","tool_name":"bash","tool_input":{"command":"git status"},"tool_output":"clean","is_error":false}`, projDir)},
 		{fmt.Sprintf(`{"session_id":"pi-sess-99","cwd":%q,"event":"tool_start","tool_call_id":"tc_2","tool_name":"bash","tool_input":{"command":"false"}}`, projDir)},
@@ -580,6 +583,8 @@ func assertPiTimeline(t *testing.T, socket, missionID string) {
 	wantKinds := []string{
 		api.ActivitySessionStart,
 		api.ActivityPrompt,
+		api.ActivityThinking,
+		api.ActivityAssistantMessage,
 		api.ActivityToolStart,
 		api.ActivityToolEnd,
 		api.ActivityToolStart,
@@ -599,8 +604,13 @@ func assertPiTimeline(t *testing.T, socket, missionID string) {
 		}
 	}
 
-	if page.Records[7].Text == nil || page.Records[7].Text.Text != "Repo is clean." {
-		t.Fatalf("turn_end reply = %+v", page.Records[7].Text)
+	if page.Records[9].Text == nil || page.Records[9].Text.Text != "Repo is clean." {
+		t.Fatalf("turn_end reply = %+v", page.Records[9].Text)
+	}
+
+	if page.Records[2].Text == nil || page.Records[2].Text.Text != "git status shows the tree" ||
+		page.Records[3].Text == nil || page.Records[3].Text.Text != "Checking the tree." {
+		t.Fatalf("thinking/message = %+v / %+v", page.Records[2].Text, page.Records[3].Text)
 	}
 
 	if page.State != "ended" {

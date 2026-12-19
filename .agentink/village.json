@@ -1,18 +1,22 @@
 {
+  "gridSize": 10,
+  "theme": "edo",
+  "style": "twin-lanes",
+  "seed": "agentink-1797635808929586000",
   "buildings": [
     {
       "id": "b-posthouse",
       "type": "posthouse",
       "label": "Post House",
-      "gx": 7,
-      "gy": 4
+      "gx": 8,
+      "gy": 8
     },
     {
       "id": "b-guildboard",
       "type": "guildboard",
       "label": "Guild Board",
-      "gx": 1,
-      "gy": 0,
+      "gx": 6,
+      "gy": 2,
       "stageRole": "backlog",
       "boundStages": [
         "backlog"
@@ -22,7 +26,7 @@
       "id": "b-watchtower",
       "type": "watchtower",
       "label": "Watchtower",
-      "gx": 5,
+      "gx": 1,
       "gy": 0,
       "stageRole": "analysis",
       "boundStages": [
@@ -34,8 +38,8 @@
       "id": "b-windmill",
       "type": "windmill",
       "label": "Architect Study",
-      "gx": 1,
-      "gy": 5,
+      "gx": 3,
+      "gy": 1,
       "stageRole": "architecture",
       "boundStages": [
         "architect"
@@ -46,7 +50,7 @@
       "type": "forge",
       "label": "Blacksmith Forge",
       "gx": 5,
-      "gy": 2,
+      "gy": 7,
       "stageRole": "development",
       "boundStages": [
         "developer"
@@ -56,8 +60,8 @@
       "id": "b-gate",
       "type": "gate",
       "label": "Stone Gate",
-      "gx": 5,
-      "gy": 6,
+      "gx": 9,
+      "gy": 1,
       "stageRole": "qa",
       "boundStages": [
         "qa"
@@ -67,8 +71,8 @@
       "id": "b-oak",
       "type": "oak",
       "label": "Oak Archive",
-      "gx": 7,
-      "gy": 1,
+      "gx": 5,
+      "gy": 9,
       "stageRole": "done",
       "boundStages": [
         "done"
@@ -78,35 +82,467 @@
       "id": "b-garrison",
       "type": "garrison",
       "label": "Garrison",
-      "gx": 3,
-      "gy": 3
+      "gx": 2,
+      "gy": 8
     },
     {
       "id": "b-library",
       "type": "library",
       "label": "Herbarium Study",
-      "gx": 0,
-      "gy": 2
+      "gx": 9,
+      "gy": 3
     }
   ],
   "roads": [
-    "2,0",
-    "3,0",
-    "4,0",
+    "1,1",
     "2,1",
     "2,2",
     "3,2",
     "4,2",
-    "2,3",
-    "4,3",
+    "5,2",
+    "7,2",
+    "8,2",
+    "9,2",
     "5,3",
-    "2,4",
-    "3,4",
-    "4,4",
-    "5,4",
-    "6,4",
-    "2,5",
-    "3,6",
-    "4,6"
+    "6,3",
+    "7,3",
+    "9,4",
+    "6,5",
+    "7,5",
+    "8,5",
+    "9,5",
+    "4,6",
+    "5,6",
+    "8,6",
+    "4,7",
+    "8,7",
+    "3,8",
+    "4,8",
+    "5,8"
+  ],
+  "tiles": [
+    {
+      "gx": 0,
+      "gy": 0,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "bamboo"
+    },
+    {
+      "gx": 1,
+      "gy": 0,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 2,
+      "gy": 0,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 3,
+      "gy": 0,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 4,
+      "gy": 0,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "rock"
+    },
+    {
+      "gx": 5,
+      "gy": 0,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 6,
+      "gy": 0,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "rock"
+    },
+    {
+      "gx": 7,
+      "gy": 0,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "bamboo"
+    },
+    {
+      "gx": 8,
+      "gy": 0,
+      "kind": "water"
+    },
+    {
+      "gx": 9,
+      "gy": 0,
+      "kind": "garden",
+      "elevation": 1,
+      "prop": "sakura"
+    },
+    {
+      "gx": 0,
+      "gy": 1,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "sakura"
+    },
+    {
+      "gx": 1,
+      "gy": 1,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 2,
+      "gy": 1,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 3,
+      "gy": 1,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 4,
+      "gy": 1,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 5,
+      "gy": 1,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "sakura"
+    },
+    {
+      "gx": 6,
+      "gy": 1,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "sakura"
+    },
+    {
+      "gx": 7,
+      "gy": 1,
+      "kind": "garden",
+      "elevation": 1
+    },
+    {
+      "gx": 8,
+      "gy": 1,
+      "kind": "water"
+    },
+    {
+      "gx": 9,
+      "gy": 1,
+      "kind": "garden",
+      "elevation": 1
+    },
+    {
+      "gx": 8,
+      "gy": 2,
+      "kind": "bridge"
+    },
+    {
+      "gx": 0,
+      "gy": 3,
+      "kind": "grass",
+      "prop": "rock"
+    },
+    {
+      "gx": 2,
+      "gy": 3,
+      "kind": "grass",
+      "prop": "flowers"
+    },
+    {
+      "gx": 3,
+      "gy": 3,
+      "kind": "grass",
+      "prop": "sakura"
+    },
+    {
+      "gx": 4,
+      "gy": 3,
+      "kind": "grass",
+      "prop": "sakura"
+    },
+    {
+      "gx": 8,
+      "gy": 3,
+      "kind": "water"
+    },
+    {
+      "gx": 9,
+      "gy": 3,
+      "kind": "garden"
+    },
+    {
+      "gx": 0,
+      "gy": 4,
+      "kind": "grass",
+      "prop": "flowers"
+    },
+    {
+      "gx": 1,
+      "gy": 4,
+      "kind": "grass",
+      "prop": "rock"
+    },
+    {
+      "gx": 3,
+      "gy": 4,
+      "kind": "grass",
+      "prop": "lantern"
+    },
+    {
+      "gx": 4,
+      "gy": 4,
+      "kind": "plaza"
+    },
+    {
+      "gx": 5,
+      "gy": 4,
+      "kind": "plaza"
+    },
+    {
+      "gx": 7,
+      "gy": 4,
+      "kind": "water"
+    },
+    {
+      "gx": 8,
+      "gy": 4,
+      "kind": "water"
+    },
+    {
+      "gx": 0,
+      "gy": 5,
+      "kind": "grass",
+      "prop": "sakura"
+    },
+    {
+      "gx": 2,
+      "gy": 5,
+      "kind": "grass",
+      "prop": "rock"
+    },
+    {
+      "gx": 3,
+      "gy": 5,
+      "kind": "grass",
+      "prop": "lantern"
+    },
+    {
+      "gx": 4,
+      "gy": 5,
+      "kind": "plaza"
+    },
+    {
+      "gx": 5,
+      "gy": 5,
+      "kind": "plaza"
+    },
+    {
+      "gx": 6,
+      "gy": 5,
+      "kind": "garden"
+    },
+    {
+      "gx": 7,
+      "gy": 5,
+      "kind": "bridge"
+    },
+    {
+      "gx": 0,
+      "gy": 6,
+      "kind": "grass",
+      "prop": "sakura"
+    },
+    {
+      "gx": 3,
+      "gy": 6,
+      "kind": "grass",
+      "prop": "rock"
+    },
+    {
+      "gx": 6,
+      "gy": 6,
+      "kind": "garden",
+      "prop": "flowers"
+    },
+    {
+      "gx": 7,
+      "gy": 6,
+      "kind": "water"
+    },
+    {
+      "gx": 9,
+      "gy": 6,
+      "kind": "grass",
+      "prop": "sakura"
+    },
+    {
+      "gx": 0,
+      "gy": 7,
+      "kind": "grass",
+      "prop": "sakura"
+    },
+    {
+      "gx": 3,
+      "gy": 7,
+      "kind": "grass",
+      "prop": "flowers"
+    },
+    {
+      "gx": 6,
+      "gy": 7,
+      "kind": "water"
+    },
+    {
+      "gx": 7,
+      "gy": 7,
+      "kind": "water"
+    },
+    {
+      "gx": 9,
+      "gy": 7,
+      "kind": "grass",
+      "prop": "bamboo"
+    },
+    {
+      "gx": 0,
+      "gy": 8,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 1,
+      "gy": 8,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "rock"
+    },
+    {
+      "gx": 2,
+      "gy": 8,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 3,
+      "gy": 8,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 4,
+      "gy": 8,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 5,
+      "gy": 8,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 6,
+      "gy": 8,
+      "kind": "water"
+    },
+    {
+      "gx": 7,
+      "gy": 8,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "sakura"
+    },
+    {
+      "gx": 8,
+      "gy": 8,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 9,
+      "gy": 8,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "flowers"
+    },
+    {
+      "gx": 0,
+      "gy": 9,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "bamboo"
+    },
+    {
+      "gx": 1,
+      "gy": 9,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "rock"
+    },
+    {
+      "gx": 2,
+      "gy": 9,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 3,
+      "gy": 9,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 4,
+      "gy": 9,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 5,
+      "gy": 9,
+      "kind": "garden",
+      "elevation": 1
+    },
+    {
+      "gx": 6,
+      "gy": 9,
+      "kind": "water"
+    },
+    {
+      "gx": 7,
+      "gy": 9,
+      "kind": "garden",
+      "elevation": 1,
+      "prop": "sakura"
+    },
+    {
+      "gx": 8,
+      "gy": 9,
+      "kind": "grass",
+      "elevation": 1
+    },
+    {
+      "gx": 9,
+      "gy": 9,
+      "kind": "grass",
+      "elevation": 1,
+      "prop": "flowers"
+    }
   ]
 }

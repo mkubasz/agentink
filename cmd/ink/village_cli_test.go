@@ -4,10 +4,63 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
+
+func findValidSlot(layout api.VillageLayout, skip [][2]int) (int, int) {
+	size := layout.GridSize
+	if size == 0 {
+		size = 8
+	}
+
+	blocked := make(map[[2]int]bool)
+	for _, t := range layout.Tiles {
+		if t.Kind == "water" || t.Kind == "bridge" || t.Kind == "cliff" {
+			blocked[[2]int{t.GX, t.GY}] = true
+		}
+	}
+
+	for _, s := range skip {
+		blocked[s] = true
+	}
+
+	for y := range size {
+		for x := range size {
+			if blocked[[2]int{x, y}] {
+				continue
+			}
+
+			ok := true
+			for _, b := range layout.Buildings {
+				dx := x - b.GX
+				if dx < 0 {
+					dx = -dx
+				}
+
+				dy := y - b.GY
+				if dy < 0 {
+					dy = -dy
+				}
+
+				if max(dx, dy) < 2 {
+					ok = false
+
+					break
+				}
+			}
+
+			if ok {
+				return x, y
+			}
+		}
+	}
+
+	return 0, 0
+}
 
 func TestCLI_VillageOrchestratorRoundTrip(t *testing.T) {
 	t.Parallel()
@@ -30,12 +83,13 @@ func TestCLI_VillageOrchestratorRoundTrip(t *testing.T) {
 		t.Fatalf("decode show: %v", err)
 	}
 
-	if pv.Source != "default" || len(pv.Layout.Buildings) != 9 {
+	if pv.Source != "default" || len(pv.Layout.Buildings) != 9 || pv.Layout.GridSize != 10 {
 		t.Fatalf("unexpected default village: %+v", pv)
 	}
 
-	// Add a custom building on free tile (1, 1).
-	rAdd := ink(sock, nil, repo, "", "village", "add-building", "--type", "library", "--x", "1", "--y", "1", "--id", "b-payments", "--label", "Payments Lab", "--area", "payments", "--json")
+	// Add a custom building on a valid rule-compliant free tile.
+	addX, addY := findValidSlot(pv.Layout, nil)
+	rAdd := ink(sock, nil, repo, "", "village", "add-building", "--type", "library", "--x", strconv.Itoa(addX), "--y", strconv.Itoa(addY), "--id", "b-payments", "--label", "Payments Lab", "--area", "payments", "--json")
 	if rAdd.code != exitOK {
 		t.Fatalf("add-building failed: %+v", rAdd)
 	}
@@ -52,10 +106,37 @@ func TestCLI_VillageOrchestratorRoundTrip(t *testing.T) {
 		t.Fatalf("expected .agentink/village.json on disk: %v", err)
 	}
 
-	// Move building to (2, 2).
-	rMove := ink(sock, nil, repo, "", "village", "move-building", "b-payments", "--x", "2", "--y", "2", "--json")
+	// Verify spacing rule rejects placing a building adjacent to an existing one.
+	firstB := pv.Layout.Buildings[0]
+	adjX := firstB.GX + 1
+	if adjX >= pv.Layout.GridSize {
+		adjX = firstB.GX - 1
+	}
+
+	rTooClose := ink(sock, nil, repo, "", "village", "move-building", "b-payments", "--x", strconv.Itoa(adjX), "--y", strconv.Itoa(firstB.GY), "--json")
+	if rTooClose.code == exitOK || !strings.Contains(rTooClose.stderr, "too close") {
+		t.Fatalf("expected spacing refusal when moving adjacent to %s, got: %+v", firstB.ID, rTooClose)
+	}
+
+	// Move building to another valid rule-compliant tile.
+	moveX, moveY := findValidSlot(pv.Layout, [][2]int{{addX, addY}})
+	rMove := ink(sock, nil, repo, "", "village", "move-building", "b-payments", "--x", strconv.Itoa(moveX), "--y", strconv.Itoa(moveY), "--json")
 	if rMove.code != exitOK {
 		t.Fatalf("move-building failed: %+v", rMove)
+	}
+
+	// Generate an Old Japan (Edo) themed procedural village.
+	rEdo := ink(sock, nil, repo, "", "village", "generate", "--theme", "edo", "--style", "citadel", "--seed", "kyoto-cli", "--json")
+	if rEdo.code != exitOK {
+		t.Fatalf("village generate --theme edo failed: %+v", rEdo)
+	}
+
+	if err := json.Unmarshal([]byte(rEdo.stdout), &pv); err != nil {
+		t.Fatal(err)
+	}
+
+	if pv.Layout.Theme != "edo" || pv.Layout.GridSize != 10 || len(pv.Layout.Tiles) == 0 {
+		t.Fatalf("unexpected edo generated village: theme=%q grid=%d tiles=%d", pv.Layout.Theme, pv.Layout.GridSize, len(pv.Layout.Tiles))
 	}
 
 	// Add and remove road tile.
@@ -69,8 +150,13 @@ func TestCLI_VillageOrchestratorRoundTrip(t *testing.T) {
 		t.Fatalf("road remove failed: %+v", rRoadRm)
 	}
 
-	// Remove building.
-	rRm := ink(sock, nil, repo, "", "village", "remove-building", "b-payments", "--json")
+	// Re-add then remove a building.
+	rmX, rmY := findValidSlot(pv.Layout, nil)
+	if rReAdd := ink(sock, nil, repo, "", "village", "add-building", "--type", "library", "--x", strconv.Itoa(rmX), "--y", strconv.Itoa(rmY), "--id", "b-temp", "--json"); rReAdd.code != exitOK {
+		t.Fatalf("re-add building failed: %+v", rReAdd)
+	}
+
+	rRm := ink(sock, nil, repo, "", "village", "remove-building", "b-temp", "--json")
 	if rRm.code != exitOK {
 		t.Fatalf("remove-building failed: %+v", rRm)
 	}

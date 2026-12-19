@@ -59,8 +59,9 @@ func TestPostValidatesAndGetPages(t *testing.T) {
 		t.Fatalf("no file yet: %d", w.Code)
 	}
 
-	for range 3 {
-		if code := post(t, mux, mission, valid(api.ActivityPrompt)); code != http.StatusAccepted {
+	for i := range 3 {
+		body, _ := json.Marshal(api.MissionActivity{At: time.Now().UTC(), Agent: "claude", Project: testProject, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: fmt.Sprint("prompt ", i)}}) //nolint:errchkjson // static shape
+		if code := post(t, mux, mission, body); code != http.StatusAccepted {
 			t.Fatalf("post: %d", code)
 		}
 	}

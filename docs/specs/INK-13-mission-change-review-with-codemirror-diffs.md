@@ -1,8 +1,8 @@
 ---
 id: INK-13
 title: Mission change review with CodeMirror diffs
-step: qa
-status: doing
+step: done
+status: done
 mode: session
 level: light
 branch: main
@@ -10,60 +10,44 @@ repo: agentink
 vault: Tickets/INK-13-mission-change-review-with-codemirror-diffs
 created: 2026-12-18
 updated: 2026-12-18
-tags: [spec/INK-13, step/qa, branch/main, status/doing]
+tags: [spec/INK-13, step/done, branch/main, status/done]
 ---
 <!-- spec-card -->
 
 # INK-13 — Mission change review with CodeMirror diffs
 
 ## Summary
-Owner: an agent's mission reports "added new files and tests" — I want to see,
-inside the task, which files it changed (worktree or workspace) and browse the
-diffs read-only in CodeMirror. First a simple prototype of navigating the changes.
+Owner: a mission reports "added new files and tests"; they want to see, inside
+the mission, which files it changed and read the diffs in read-only CodeMirror.
+Delivered: an Activity | Changes tab on the mission card, built on a prototype.
 
-## Plan
+## Shipped
+- `be35c24` feat: new pi — the owner's commit carried the first cut of the changes route
+- `298c311` feat: new diff — the owner's commit: review fixes to the route, the Changes tab,
+  the "diff" link, CSS/i18n, tests
+- Live in the panel only from this tree: `GET /v1/missions/{id}/changes`, Activity | Changes · N
+  tab (missions, not scouts), "diff" on finished Write/Edit rows
+- CI: none, local commits on `main`, not pushed
 
-**Delivers:** prototype, then the Zmiany tab · **Built by:** one implementer · **Extra file:** none · **ADR:** none · **Mechanism:** none
+| Behaviour | Where | Command | Result |
+|---|---|---|---|
+| changes route: statuses, counts, untracked, `by_agent` | local | `go test ./internal/agents/domain/ ./internal/app/ -run '^TestParseGitStatus\|^TestAgentTouchedPaths\|^TestMissionChanges' -count=1 -v` | ✅ PASS — 4 domain + 2 app tests (incl. subdir cwd scope) |
+| gate | local | `just gate` | ✅ test PASS (`TMPDIR=/private/tmp`; default TMPDIR breaks unix-socket tests), web 51/51, provenance clean; lint: 0 in INK-13 files, ~300 pre-existing elsewhere |
+| Zmiany tab on a real mission: list, agent-first, diff renders, viewed sticks, "diff" link from the log | local (inkd from this tree on a copy of the data dir, browser) | agent-browser on the panel, mission `01MA4J7127DYH9PYCKZE8P78D3`, screenshots in `.data/qa/INK-13/` | ✅ PASS — 7→11 files, agent group first, unified + split render, j/v keys, "diff" from a Write row lands on the file (g3-1…g3-5) |
 
-- [x] 1. prototype: standalone change navigator (file list + read-only CodeMirror
-  diff, unified/split, next/prev hunk, keyboard) on a fixture built from a real
-  `git diff` — proved by opening it in a browser
-- [x] 1b. prototype: Dokumenty (rendered Markdown preview, changed blocks
-  tinted, previous text folded in place, preview/diff toggle) and Linki (added
-  in the changes + opened by the agent from inkd activity; repo docs preview,
-  live iframe for localhost) — proved by opening it in a browser
-- [x] 1c. prototype: entry points from the mission (`mission.html`): card
-  button "Zmiany · N +a −d", a changes strip above the timeline, a "diff" link
-  on every Write/Edit event (`index.html#<path>@<line>`), changed paths in the
-  agent's summary as links; review lists this agent's files first and folds
-  "Inne zmiany w tym czasie" — proved by opening it in a browser
-- [x] 1d. prototype, owner's answers (round `INK-13-review-r1`, all A): the
-  review ends in "Zakończ przegląd" (accept, or send back with line comments as
-  an Inbox round via `ink`); the agent's summary leads the review, each claim
-  marked checked/unchecked against files and Bash exit codes; a running
-  mission reviews live, "Obejrzany" belongs to a file version and shows
-  "zmienione od obejrzenia"
-- [x] 2. backend: `GET /v1/missions/{id}/changes` — git status + numstat of the
-  mission's cwd (project path fallback) vs HEAD, untracked included, `by_agent`
-  from the mission's Write/Edit activity paths — proved by `go test
-  ./internal/agents/domain/ -run '^TestParseGitStatus|^TestAgentTouchedPaths' -count=1`
-  and `go test ./internal/app/ -run '^TestMissionChanges' -count=1`
-- [x] 3. panel: "Aktywność | Zmiany · N" in the mission card — this agent's files
-  first, "Inne zmiany w tym czasie" folded, read-only unified/split diff
-  (`code-review.js` helpers), chunk/file keys, "Obejrzany" per file version,
-  "Komentuj" opens the existing CodeMirror review dialog — proved by G3
-- [x] 4. entry: a "diff" link on Write/Edit rows of the activity log opens Zmiany
-  at that file — proved by G3
+## Decisions
+- D1 How does a review end? → "Zakończ przegląd": accept, or send back with line comments as an Inbox round (owner, `INK-13-review-r1`, A) · prototype only
+- D2 What leads the review? → the agent's summary, each claim checked against files and Bash exit codes (A) · prototype only
+- D3 A running mission? → live review; "Obejrzany" belongs to a file version (A) · built as per-version Viewed
+- D4 Diff base → HEAD of the mission folder's repo, scoped to that folder (light, no ADR)
 
-**Follow-up (own spec, ADR):** base snapshot recorded on `MissionStarted` and a
-worktree's base branch; Dokumenty/Linki/PDF; claims; "Zakończ przegląd" with
-`ink review show`; live writes over SSE.
+## Open
+- Base snapshot at `MissionStarted` and a worktree's base branch; Dokumenty/Linki/PDF; summary claims;
+  "Zakończ przegląd" with `ink review show`; live writes over SSE → own follow-up spec with an ADR (not opened)
+- Submodules are skipped without a note; tablist `aria-label` untranslated → dropped (minor)
+- `TestPiHookExtensionExecutesAndDeduplicatesInNode` flaky under full-suite load → not this spec's; unowned
 
-| # | Behaviour | Where | Command | Result |
-|---|---|---|---|---|
-| G1 | changes route: statuses, counts, untracked, `by_agent` | local | `go test ./internal/agents/domain/ ./internal/app/ -run '^TestParseGitStatus\|^TestAgentTouchedPaths\|^TestMissionChanges' -count=1 -v` | ✅ PASS — 4 domain + 2 app tests (incl. subdir cwd scope) |
-| G2 | gate | local | `just gate` | ✅ test PASS (`TMPDIR=/private/tmp`; default TMPDIR breaks unix-socket tests), web 51/51, provenance clean; lint: 0 in INK-13 files, ~300 pre-existing elsewhere |
-| G3 | Zmiany tab on a real mission: list, agent-first, diff renders, viewed sticks, "diff" link from the log | local (inkd from this tree on a copy of the data dir, browser) | agent-browser on the panel, mission `01MA4J7127DYH9PYCKZE8P78D3`, screenshots in `.data/qa/INK-13/` | ✅ PASS — 7→11 files, agent group first, unified + split render, j/v keys, "diff" from a Write row lands on the file (g3-1…g3-5) |
+Working notes: vault `Tickets/INK-13-mission-change-review-with-codemirror-diffs/` (the working spec was never committed on its own)
 
 ## Log
 - 2026-12-18 13:33 — spec opened on `main`
@@ -81,3 +65,4 @@ worktree's base branch; Dokumenty/Linki/PDF; claims; "Zakończ przegląd" with
 - 2026-12-18 14:39 — build started
 - 2026-12-18 14:41 — task 2: GET /v1/missions/{id}/changes (git status+numstat vs HEAD, untracked counted, by_agent from Write/Edit activity) — TestParseGitStatus/TestParseNumstat/TestAgentTouchedPaths/TestMissionChanges red→green
 - 2026-12-18 14:56 — developer done: tasks 2–4 built, review fixed, G1–G3 green
+- 2026-12-18 15:58 — closed (owner: close only, no commit)

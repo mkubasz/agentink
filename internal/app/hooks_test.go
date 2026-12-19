@@ -310,9 +310,12 @@ func TestPiHookExtensionExecutesAndDeduplicatesInNode(t *testing.T) {
 
 	dir := t.TempDir()
 
-	extPath := filepath.Join(dir, "pi-agentink-hook.mjs")
-	if err := os.WriteFile(extPath, agentsdomain.PiHookExtension(), 0o600); err != nil {
-		t.Fatal(err)
+	// Two copies at two paths: the global hook and the one a managed launch
+	// passes with --extension (INK-15).
+	for _, name := range []string{"pi-agentink-hook.mjs", "pi-agentink-hook-injected.mjs"} {
+		if err := os.WriteFile(filepath.Join(dir, name), agentsdomain.PiHookExtension(), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	logPath := filepath.Join(dir, "captured.jsonl")
@@ -326,22 +329,22 @@ func TestPiHookExtensionExecutesAndDeduplicatesInNode(t *testing.T) {
 	driver := filepath.Join(dir, "driver.mjs")
 
 	driverSrc := `import ext from "./pi-agentink-hook.mjs";
+import injected from "./pi-agentink-hook-injected.mjs";
 
 const handlers = new Map();
-const eventsBus = {};
-const pi = {
-  events: eventsBus,
+// pi gives each extension its own api object and events wrapper.
+const apiFor = () => ({
+  events: {},
   on(name, fn) {
     const list = handlers.get(name) || [];
     list.push(fn);
     handlers.set(name, list);
   },
-};
+});
 
-// Load twice on the same event bus (simulates global + --extension): must deduplicate.
-for (let i = 0; i < 2; i++) {
-  ext(pi);
-}
+// Global + --extension in one process: only one may report.
+ext(apiFor());
+injected(apiFor());
 
 const ctx = {
   cwd: "/tmp/demo",
@@ -357,6 +360,18 @@ async function emit(name, ev) {
 
 await emit("session_start", { type: "session_start", reason: "startup" });
 await emit("input", { type: "input", text: "run tests", source: "interactive" });
+await emit("message_end", {
+  type: "message_end",
+  message: {
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: "look at the image first" },
+      { type: "thinking", thinking: "", redacted: true, thinkingSignature: "opaque" },
+      { type: "text", text: "Reading the image." },
+      { type: "toolCall", id: "t1", name: "read", arguments: { path: "img.png" } },
+    ],
+  },
+});
 await emit("tool_execution_start", { type: "tool_execution_start", toolCallId: "t1", toolName: "read", args: { path: "img.png" } });
 await emit("tool_execution_end", {
   type: "tool_execution_end",
@@ -365,15 +380,16 @@ await emit("tool_execution_end", {
   isError: false,
   result: { content: [{ type: "image", mimeType: "image/png", data: "AAAA_BASE64_BLOB" }] },
 });
-await emit("turn_end", {
-  type: "turn_end",
-  message: { role: "assistant", content: [{ type: "thinking", thinking: "secret" }, { type: "text", text: "All green." }] },
+await emit("message_end", { type: "message_end", message: { role: "user", content: [{ type: "text", text: "ignored" }] } });
+await emit("message_end", {
+  type: "message_end",
+  message: { role: "assistant", content: [{ type: "thinking", thinking: "all tests pass" }, { type: "text", text: "All green." }] },
 });
 await emit("agent_settled", { type: "agent_settled", aborted: false });
 // Reload must clear the guard without emitting session_shutdown.
 await emit("session_shutdown", { type: "session_shutdown", reason: "reload" });
 handlers.clear();
-ext(pi);
+ext(apiFor());
 await emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
 `
 	if err := os.WriteFile(driver, []byte(driverSrc), 0o600); err != nil {
@@ -402,7 +418,7 @@ func assertPiCapturedHooks(t *testing.T, raw []byte) {
 
 	lines := bytes.Split(bytes.TrimSpace(raw), []byte{'\n'})
 
-	wantEvents := []string{"session_start", "user_prompt", "tool_start", "tool_end", "agent_settled", "session_shutdown"}
+	wantEvents := []string{"session_start", "user_prompt", "thinking", "assistant_message", "tool_start", "tool_end", "thinking", "agent_settled", "session_shutdown"}
 	if len(lines) != len(wantEvents) {
 		t.Fatalf("captured %d hook events, want %d:\n%s", len(lines), len(wantEvents), string(raw))
 	}
@@ -426,7 +442,32 @@ func assertPiCapturedHooks(t *testing.T, raw []byte) {
 		t.Fatalf("expected image placeholder in tool_end payload: %s", string(raw))
 	}
 
-	if !bytes.Contains(raw, []byte(`"All green."`)) || bytes.Contains(raw, []byte("secret")) {
-		t.Fatalf("assistant reply should include text only, no thinking: %s", string(raw))
+	assertPiMessages(t, raw, lines)
+}
+
+// assertPiMessages checks the thinking and message records (INK-15).
+func assertPiMessages(t *testing.T, raw []byte, lines [][]byte) {
+	t.Helper()
+
+	field := func(i int, key string) any {
+		var obj map[string]any
+
+		_ = json.Unmarshal(lines[i], &obj)
+
+		return obj[key]
+	}
+
+	for i, want := range map[int]string{2: "look at the image first", 3: "Reading the image.", 6: "all tests pass"} {
+		if got := field(i, "text"); got != want {
+			t.Fatalf("line %d text = %v, want %q", i, got, want)
+		}
+	}
+
+	if got := field(7, "last_assistant_message"); got != "All green." {
+		t.Fatalf("turn reply = %v, want text only", got)
+	}
+
+	if bytes.Contains(raw, []byte("opaque")) || bytes.Contains(raw, []byte("ignored")) {
+		t.Fatalf("signature or a user message leaked: %s", string(raw))
 	}
 }

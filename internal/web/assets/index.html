@@ -315,6 +315,10 @@
             </div>
           </div>
           <div class="page-actions hud-right">
+            <div class="segmented village-theme-switch" role="group" aria-label="Village biome theme">
+              <button type="button" class="seg-btn is-active" data-village-theme-btn="forest" aria-pressed="true" data-i18n="themeForest">Forest</button>
+              <button type="button" class="seg-btn" data-village-theme-btn="edo" aria-pressed="false" data-i18n="themeEdo">Edo Japan</button>
+            </div>
             <button type="button" id="toggle-build-btn" class="btn btn-quiet btn-sm btn-with-icon" aria-pressed="false">
               <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M.75 7.75 5 4l4.25 3.75"/>
@@ -354,6 +358,11 @@
             </div>
           </div>
           <div class="build-gen-controls village-build-right">
+            <label class="sr-only" for="village-theme-select">Village biome theme</label>
+            <select id="village-theme-select" class="select-compact" aria-label="Village biome theme">
+              <option value="forest" data-i18n="buildThemeForest">Theme: Forest Herbarium</option>
+              <option value="edo" data-i18n="buildThemeEdo">Theme: Old Japan (Edo)</option>
+            </select>
             <label class="sr-only" for="village-style-select">Village layout style</label>
             <select id="village-style-select" class="select-compact" aria-label="Village layout style">
               <option value="auto" data-i18n="buildStyleAuto">Style: Auto</option>

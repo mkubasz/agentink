@@ -20,6 +20,8 @@ const KIND_LABELS = {
   subagent_start: 'Subagent started',
   subagent_stop: 'Subagent finished',
   turn_end: 'Turn ended',
+  assistant_message: 'Agent message',
+  thinking: 'Thinking',
   session_end: 'Session ended',
   hub_stopped: 'Hub stopped',
   hub_started: 'Hub started',
@@ -283,16 +285,26 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
     const text = r.text?.text ?? '';
     const gap = hubGap(r, tl.prev);
     tl.prev = r;
-    const isChatTurn = r.kind === 'prompt' || r.kind === 'turn_end';
+    const isThinking = r.kind === 'thinking';
+    const isChatTurn = r.kind === 'prompt' || r.kind === 'turn_end' || r.kind === 'assistant_message' || isThinking;
     const inlineLimit = isChatTurn ? CHAT_INLINE_LIMIT : DEFAULT_INLINE_LIMIT;
     const kindLabel = r.kind === 'turn_end' && text ? 'Agent reply' : (KIND_LABELS[r.kind] ?? r.kind);
     const mdOpts = { onOpenFile, onOpenCode };
     const displayText = text.length > inlineLimit ? `${text.slice(0, inlineLimit)}…` : text;
+    const md = () => el('div', { class: 'timeline-md md-prose' }, ...renderMarkdown(el, displayText, mdOpts));
+    /* INK-15: an agent's reasoning stays folded under its first line. */
     const bodyNode =
       text && !hub
-        ? isChatTurn || r.kind === 'notification'
-          ? el('div', { class: 'timeline-md md-prose' }, ...renderMarkdown(el, displayText, mdOpts))
-          : el('p', { class: 'timeline-text' }, displayText)
+        ? isThinking
+          ? el(
+              'details',
+              { class: 'timeline-thinking' },
+              el('summary', {}, el('span', { class: 'timeline-thinking-preview' }, text.split('\n', 1)[0].slice(0, 160))),
+              md(),
+            )
+          : isChatTurn || r.kind === 'notification'
+            ? md()
+            : el('p', { class: 'timeline-text' }, displayText)
         : null;
     return el(
       'li',

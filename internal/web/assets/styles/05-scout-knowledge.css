@@ -1104,6 +1104,21 @@ dialog.sheet-marimo-modal[open] {
   border-color: var(--input);
 }
 
+.timeline-row.is-thinking.is-chat-turn {
+  background: transparent;
+  border-style: dashed;
+  color: var(--muted-fg);
+}
+
+.timeline-thinking summary {
+  cursor: pointer;
+  font-style: italic;
+}
+
+.timeline-thinking[open] summary .timeline-thinking-preview {
+  display: none;
+}
+
 .timeline-row.is-tool_failed .timeline-kind,
 .timeline-row.is-permission_request .timeline-kind {
   color: var(--destructive);
