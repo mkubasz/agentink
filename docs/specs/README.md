@@ -109,3 +109,7 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
 - When a plan rests on how an agent CLI behaves at run time (a hook firing, a
   settings key accepted), the researcher settles it with a minimal live probe
   before the architect, run by the owner if it spends quota (INK-8 RQ2 B).
+  The same holds for what the hub recognises in a CLI's events: compare the
+  newest missions of each CLI with what git says changed, never only the events
+  the code already matches (INK-17 read "claude 45/45" over `Write` and `Edit`
+  while new Claude missions wrote through `Bash`).

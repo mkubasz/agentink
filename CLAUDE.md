@@ -53,7 +53,10 @@
     not `"com.superlogical.terminal.process"`), never classify `method_not_found`
     as `InspectMissing` in `isRexNotFound`, and run free `just smoke-rex-rehearsal`
     before committing changes to `internal/agents/domain/rex_runtime.go` or smoke
-    recipes.
+    recipes. From inkd, address a pane with `--session <block id>` beside
+    `--block <block id>`: rex looks for `--block` only in the session of the
+    caller's own `REX_BLOCK`, so all 17 of INK-17's wakes failed with `block
+    target … not found` on a live pane.
 - **Work:** TDD, one slice at a time, Conventional Commits, an ADR and a
   licence entry in `ACKNOWLEDGMENTS.md` for every new dependency, and an ADR
   for every decision that is expensive to reverse.
