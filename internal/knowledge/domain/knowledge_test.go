@@ -374,6 +374,42 @@ const foundationClusterReply = `{
 
 const foundationReportReply = `{"executive_summary":"INK-1 definiuje fundamenty AgentInk w czystym monorepo z DuckDB i lokalnym workerem OCR.","key_highlights":["Clean-room monorepo bez długu licencyjnego","DuckDB do analityki nad JSONL","Lokalny Unix socket do workera OCR"]}`
 
+// A spec path that leaves the repository through a symlink must not be read:
+// its text would reach the report and the prompt sent to the AI provider.
+func TestExtractSpecContext_IgnoresSpecOutsideTheRepository(t *testing.T) {
+	t.Parallel()
+
+	const body = "## Summary\nprivate text\n\n## Plan\n- [ ] 1. private task\n"
+
+	repoDir, outside := t.TempDir(), filepath.Join(t.TempDir(), "private.md")
+	if err := os.WriteFile(outside, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(repoDir, "inside.md"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(outside, filepath.Join(repoDir, "linked.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	if sc := domain.ExtractSpecContext(repoDir, api.SpecSummary{Path: "inside.md"}); sc.Summary != "private text" {
+		t.Fatalf("a spec inside the repository was not read: %+v", sc)
+	}
+
+	escape, err := filepath.Rel(repoDir, outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"linked.md", filepath.ToSlash(escape)} {
+		if sc := domain.ExtractSpecContext(repoDir, api.SpecSummary{Path: path}); sc.Summary != "" || sc.PlanExcerpt != "" {
+			t.Errorf("path %q read a file outside the repository: %+v", path, sc)
+		}
+	}
+}
+
 func TestExtractSpecContextAndPerSpecClustering(t *testing.T) {
 	t.Parallel()
 

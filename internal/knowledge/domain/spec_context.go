@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -64,9 +65,7 @@ func ExtractSpecContext(repoPath string, spec api.SpecSummary) SpecContext {
 		return sc
 	}
 
-	fullPath := filepath.Join(repoPath, filepath.FromSlash(spec.Path))
-
-	raw, err := os.ReadFile(fullPath) //nolint:gosec // spec.Path is the repo-relative path the spec scanner indexed under the project root
+	raw, err := readInRepo(repoPath, spec.Path)
 	if err != nil {
 		return sc
 	}
@@ -82,6 +81,23 @@ func ExtractSpecContext(repoPath string, spec api.SpecSummary) SpecContext {
 	sc.SpecDecisions = extractSpecMarkdownDecisions(spec.Project, spec.ID, spec.Area, spec.Tags, text)
 
 	return sc
+}
+
+// readInRepo reads a repo-relative file and refuses a path or symlink that
+// leaves repoPath: the text ends up in reports and in prompts to AI providers.
+func readInRepo(repoPath, relPath string) ([]byte, error) {
+	f, err := os.OpenInRoot(repoPath, filepath.FromSlash(relPath))
+	if err != nil {
+		return nil, fmt.Errorf("knowledge: open spec: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("knowledge: read spec: %w", err)
+	}
+
+	return raw, nil
 }
 
 // MergeSpecCandidates combines Inbox question candidates with documented spec
