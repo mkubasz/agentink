@@ -2,6 +2,7 @@ package app
 
 import (
 	"log/slog"
+	"time"
 
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/config"
@@ -18,3 +19,7 @@ func ObservedScoutLauncher(cfg config.Config, logger *slog.Logger, rt agentsdoma
 
 	return scoutLauncherAdapter{enabled: true, profiles: agentsdomain.DefaultProfilesCatalog(), runtime: a.observe(rt)}
 }
+
+// SetSupplierClock replaces the clock that ages the cached commits of other
+// projects; call it before the first preview.
+func SetSupplierClock(a *App, now func() time.Time) { a.suppliers.now = now }

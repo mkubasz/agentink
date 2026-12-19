@@ -1,10 +1,12 @@
-/* INK-13: the "Changes" tab of a mission card. Lists what differs in the
-   mission's repository from HEAD (GET /v1/missions/{id}/changes), this
-   agent's files first, and shows one file at a time as a read-only
-   CodeMirror diff mounted in a shadow root (strict CSP). "Viewed" belongs to
-   a file version, so a file the agent rewrites after it was viewed shows as
-   changed again. CodeMirror is imported on first use, which keeps the pure
-   helpers below importable by node --test. */
+/* INK-13: the "Changes" tab of a mission card. Lists what this agent wrote
+   since the mission started, committed or not, then what else in the mission's
+   repository differs from HEAD (GET /v1/missions/{id}/changes), and shows one
+   file at a time as a read-only CodeMirror diff mounted in a shadow root
+   (strict CSP). Files of the modules the owner marked as critical, and those
+   other projects depend on, open the list (INK-17). "Viewed" belongs to a file
+   version, so a file the agent rewrites after it was viewed shows as changed
+   again. CodeMirror is imported on first use, which keeps the pure helpers
+   below importable by node --test. */
 
 const VIEWED_PREFIX = 'agentink-changes-viewed:v1:';
 
@@ -14,12 +16,18 @@ const STR = {
     notGit: 'This mission’s folder is not a git repository, so there is nothing to diff.',
     noWorkdir: 'This mission has no working folder inside a registered project.',
     failed: 'Could not read the changes',
-    empty: 'No changes against HEAD in this mission’s repository.',
+    empty: 'No changes: this agent’s files are as they were when the mission started, and nothing else is uncommitted.',
     files: (n) => `${n} ${n === 1 ? 'file' : 'files'}`,
+    firstGroup: 'Check first',
+    critical: (name) => `Critical module: ${name}`,
+    usedBy: (projects) => `Used by: ${projects.join(', ')}`,
+    byAgent: 'by this agent',
+    byUnknown: 'author unknown',
     agentGroup: 'This agent',
-    otherGroup: 'Other changes in this time',
-    otherHint: 'Changed in the repository while the mission ran, but not by this agent’s Write/Edit.',
-    base: (c) => `against HEAD ${c}`,
+    otherGroup: 'Other uncommitted changes',
+    otherHint: 'Not committed yet, and not written by this agent’s Write/Edit.',
+    base: (c) => `against HEAD ${c}: the branch has no commit from before the mission`,
+    since: (start, c) => `this agent’s files since the mission started (${start}), the rest against HEAD ${c}`,
     viewedOf: (v, n) => `Viewed ${v} of ${n}`,
     refresh: 'Refresh',
     pick: 'Pick a file on the left.',
@@ -44,12 +52,18 @@ const STR = {
     notGit: 'Folder tej misji nie jest repozytorium git, więc nie ma z czym porównać.',
     noWorkdir: 'Ta misja nie ma folderu roboczego w zarejestrowanym projekcie.',
     failed: 'Nie udało się odczytać zmian',
-    empty: 'Brak zmian względem HEAD w repozytorium tej misji.',
+    empty: 'Brak zmian: pliki tego agenta są takie jak na starcie misji i nic innego nie czeka na commit.',
     files: (n) => `${n} ${n === 1 ? 'plik' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'pliki' : 'plików'}`,
+    firstGroup: 'Sprawdź najpierw',
+    critical: (name) => `Kluczowy moduł: ${name}`,
+    usedBy: (projects) => `Korzysta: ${projects.join(', ')}`,
+    byAgent: 'zapisał ten agent',
+    byUnknown: 'autor nieznany',
     agentGroup: 'Ten agent',
-    otherGroup: 'Inne zmiany w tym czasie',
-    otherHint: 'Zmienione w repozytorium podczas misji, ale nie przez Write/Edit tego agenta.',
-    base: (c) => `względem HEAD ${c}`,
+    otherGroup: 'Inne zmiany bez commita',
+    otherHint: 'Jeszcze niezacommitowane i niezapisane przez Write/Edit tego agenta.',
+    base: (c) => `względem HEAD ${c}: na gałęzi nie ma commita sprzed misji`,
+    since: (start, c) => `pliki tego agenta od startu misji (${start}), reszta względem HEAD ${c}`,
     viewedOf: (v, n) => `Obejrzane ${v} z ${n}`,
     refresh: 'Odśwież',
     pick: 'Wybierz plik po lewej.',
@@ -73,17 +87,55 @@ const STR = {
 
 const STATUS_LETTER = { added: 'A', modified: 'M', deleted: 'D' };
 
-function text() {
-  const lang = typeof document !== 'undefined' ? document.documentElement.lang : 'en';
+function text(lang = typeof document !== 'undefined' ? document.documentElement.lang : 'en') {
   return lang === 'pl' ? STR.pl : STR.en;
 }
 
-/** Splits the response's files into this agent's and the rest, in list order. */
+/** What the list is compared with, or '' before the repository's first commit. */
+export function comparedWith(data, lang) {
+  if (!data?.base_commit) return '';
+  const head = data.base_commit.slice(0, 7);
+  return data.start_commit ? text(lang).since(data.start_commit.slice(0, 7), head) : text(lang).base(head);
+}
+
+/** The file's text and its original at the commit the list compares it with. */
+export function contentQuery(path, f) {
+  const qs = new URLSearchParams({ path, diff: '1' });
+  if (f.base) qs.set('base', f.base);
+  return qs;
+}
+
+/** Why a file is to be checked first; [] for any other. */
+function reasons(f, lang) {
+  const t = text(lang);
+  return [f.critical && t.critical(f.module || f.path), f.used_by?.length && t.usedBy(f.used_by)].filter(Boolean);
+}
+
+/** Splits the response's files into those to check first, the rest of this
+    agent's and the others, in list order. */
 export function groupChanges(files) {
+  const first = [];
   const agent = [];
   const other = [];
-  for (const f of files ?? []) (f.by_agent ? agent : other).push(f);
-  return { agent, other, order: [...agent, ...other].map((f) => f.path) };
+  for (const f of files ?? []) (reasons(f).length ? first : f.by_agent ? agent : other).push(f);
+  return { first, agent, other, order: [...first, ...agent, ...other].map((f) => f.path) };
+}
+
+/** The reasons, and who wrote the file; [] for a file with none. */
+export function changeNotes(f, lang) {
+  const why = reasons(f, lang);
+  return why.length ? [...why, f.by_agent ? text(lang).byAgent : text(lang).byUnknown] : [];
+}
+
+/** What the bar over a file says about it: its status, why it is checked
+    first, its line counts and whether it moved since it was viewed. */
+export function fileMeta(f, viewed, lang) {
+  const t = text(lang);
+  const out = [{ class: `pill mc-pill st-${f.status}`, text: t.status[f.status] || f.status }];
+  for (const why of reasons(f, lang)) out.push({ class: 'pill pill-honey mc-pill', text: why });
+  if (!f.binary) out.push({ class: 'mc-add mono-meta', text: `+${f.additions}` }, { class: 'mc-del mono-meta', text: `−${f.deletions}` });
+  if (viewed === 'changed') out.push({ class: 'mc-since-label mono-meta', text: t.changedSince });
+  return out;
 }
 
 /** A file's version: what it looks like in the list now. A rewrite by the
@@ -135,8 +187,8 @@ export function changesTabLabel(data) {
   return `${n} · +${data.additions ?? 0} −${data.deletions ?? 0}`;
 }
 
-const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit']);
-const PATH_KEY_RE = /"(?:file_path|filePath|notebook_path|path)"\s*:\s*("(?:[^"\\]|\\.)*")/;
+const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'edit_file', 'write_file']);
+const PATH_KEY_RE = /"(?:file_path|filePath|notebook_path|path|Path)"\s*:\s*("(?:[^"\\]|\\.)*")/;
 
 /** The path a finished Write/Edit activity record wrote, read from its
     (possibly clipped) JSON input the way inkd reads it; '' otherwise. */
@@ -334,8 +386,8 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     const d = state.data;
     const files = d?.files ?? [];
     const bits = [t.files(files.length), `+${d?.additions ?? 0} −${d?.deletions ?? 0}`];
-    if (d?.base_commit) bits.push(t.base(d.base_commit.slice(0, 7)));
-    refs.summary.textContent = bits.join(' · ');
+    bits.push(comparedWith(d));
+    refs.summary.textContent = bits.filter(Boolean).join(' · ');
     const seen = files.filter((f) => viewedState(state.viewed, f) === 'viewed').length;
     refs.progress.textContent = files.length ? t.viewedOf(seen, files.length) : '';
   }
@@ -345,6 +397,7 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     const [dir, name] = splitPath(f.path);
     const vs = viewedState(state.viewed, f);
     const current = f.path === state.selected;
+    const notes = changeNotes(f);
     return el(
       'li',
       {},
@@ -367,19 +420,23 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
           { class: 'mc-counts mono-meta' },
           f.binary ? 'bin' : [f.additions ? el('span', { class: 'mc-add' }, `+${f.additions}`) : null, f.deletions ? el('span', { class: 'mc-del' }, ` −${f.deletions}`) : null],
         ),
+        notes.length ? el('span', { class: 'mc-why' }, notes.join(' · ')) : null,
       ),
     );
   }
 
   function renderList() {
     const t = text();
-    const { agent, other } = groupChanges(state.data?.files);
+    const { first, agent, other } = groupChanges(state.data?.files);
     const parts = [];
+    if (first.length) {
+      parts.push(el('h4', { class: 'mc-group mc-first' }, `${t.firstGroup} · ${first.length}`), el('ul', { class: 'mc-list' }, ...first.map(fileRow)));
+    }
     if (agent.length) {
       parts.push(el('h4', { class: 'mc-group' }, `${t.agentGroup} · ${agent.length}`), el('ul', { class: 'mc-list' }, ...agent.map(fileRow)));
     }
     if (other.length) {
-      const open = state.otherOpen || !agent.length || other.some((f) => f.path === state.selected);
+      const open = state.otherOpen || !(first.length || agent.length) || other.some((f) => f.path === state.selected);
       parts.push(
         el(
           'details',
@@ -426,17 +483,9 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
   }
 
   function syncBar(f) {
-    const t = text();
     const [dir, name] = splitPath(f.path);
     refs.path.replaceChildren(dir ? el('span', { class: 'mc-dir' }, dir) : '', name);
-    refs.meta.replaceChildren(
-      ...[
-        el('span', { class: `pill mc-pill st-${f.status}` }, t.status[f.status] || f.status),
-        f.binary ? null : el('span', { class: 'mc-add mono-meta' }, `+${f.additions}`),
-        f.binary ? null : el('span', { class: 'mc-del mono-meta' }, `−${f.deletions}`),
-        viewedState(state.viewed, f) === 'changed' ? el('span', { class: 'mc-since-label mono-meta' }, t.changedSince) : null,
-      ].filter(Boolean),
-    );
+    refs.meta.replaceChildren(...fileMeta(f, viewedState(state.viewed, f)).map((m) => el('span', { class: m.class }, m.text)));
     refs.viewedBox.checked = viewedState(state.viewed, f) === 'viewed';
     refs.comment.disabled = f.status === 'deleted' || Boolean(f.binary);
     refs.unified.setAttribute('aria-pressed', String(state.mode === 'unified'));
@@ -473,8 +522,7 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     let content = '';
     let original = '';
     try {
-      const qs = new URLSearchParams({ path: absPath(f), diff: '1' });
-      const res = await fetch(`/v1/files/content?${qs}`, { signal: AbortSignal.timeout(10_000) });
+      const res = await fetch(`/v1/files/content?${contentQuery(absPath(f), f)}`, { signal: AbortSignal.timeout(10_000) });
       const body = await res.json().catch(() => ({}));
       if (seq !== state.fileSeq) return;
       if (!res.ok) {

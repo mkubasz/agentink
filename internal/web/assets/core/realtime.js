@@ -17,6 +17,7 @@ export const DEFAULT_HUB_EVENTS = [
   'SpecChanged',
   'SpecsRescanned',
   'ProjectRegistered',
+  'ProjectModulesSet',
   'MissionQueued',
   'MissionLaunching',
   'MissionRunning',

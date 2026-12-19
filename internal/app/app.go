@@ -77,6 +77,8 @@ type App struct {
 	duck             *duckindex.Index
 	bus              *bus.Bus
 	registry         *projdomain.Registry
+	modules          *projdomain.ModuleMaps
+	suppliers        *supplierLogs
 	village          *village.Handler
 	inbox            *inboxdomain.Inbox
 	questions        *inboxdomain.Questions
@@ -145,7 +147,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 	a := &App{
 		cfg: cfg, version: version, store: st.events, duck: st.duck,
-		registry: projdomain.NewRegistry(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
+		registry: projdomain.NewRegistry(), modules: projdomain.NewModuleMaps(), suppliers: newSupplierLogs(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
 		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
 		agentRefs:    agentsdomain.NewRefs(),
 		missions:     agentsdomain.NewMissions(),
@@ -229,6 +231,7 @@ func (a *App) wire() error {
 
 func (a *App) subscribeProjections() {
 	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
+	a.bus.Subscribe("projects.modules", func(_ context.Context, e eventlog.Envelope) error { return a.modules.Apply(e) })
 	a.bus.Subscribe("inbox.projection", func(_ context.Context, e eventlog.Envelope) error { return a.inbox.Apply(e) })
 	a.bus.Subscribe("inbox.questions", func(_ context.Context, e eventlog.Envelope) error { return a.questions.Apply(e) })
 	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
@@ -471,6 +474,7 @@ func (a *App) wireOptionalWorkers() {
 		MaxActiveFn:  a.maxActiveMissions,
 		QueueEnabled: a.cfg.EnableAgentLaunch,
 		DataDir:      a.cfg.DataDir,
+		Modules:      a.moduleContext,
 	})
 	if a.cfg.EnableAgentLaunch {
 		a.bus.React("agents.dispatchmission", a.dispatch.HandleEvent,
@@ -619,6 +623,7 @@ func (a *App) routes() {
 	a.activityRoutes()
 	a.workspaceFileRoutes()
 	a.missionChangesRoutes()
+	a.moduleRoutes()
 
 	if a.cfg.WebDir != "" {
 		a.webMux.Handle("/", web.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))

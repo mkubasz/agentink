@@ -154,6 +154,13 @@ func (c *Client) Projects(ctx context.Context) ([]api.Project, error) {
 	return out, c.call(ctx, http.MethodGet, "/v1/projects", nil, &out)
 }
 
+// Modules reads a project's module map.
+func (c *Client) Modules(ctx context.Context, project string) (api.ProjectModulesResponse, error) {
+	var out api.ProjectModulesResponse
+
+	return out, c.call(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(project)+"/modules", nil, &out)
+}
+
 // ConfirmAnswer submits a confirmed answer to a question.
 func (c *Client) ConfirmAnswer(ctx context.Context, id string, req api.ConfirmAnswerRequest) (api.Question, error) {
 	var out api.Question

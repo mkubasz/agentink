@@ -320,6 +320,12 @@
               </svg>
               <span id="toggle-build-label" data-i18n="buildVillage">Build Village</span>
             </button>
+            <button type="button" id="open-modules-btn" class="btn btn-quiet btn-sm btn-with-icon">
+              <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 3h4.5v4.5H2zM9.5 3H14v4.5H9.5zM2 10.5h4.5M9.5 10.5H14M2 13h4.5M9.5 13H14"/>
+              </svg>
+              <span data-i18n="modulesOpen">Modules</span>
+            </button>
             <button type="button" id="open-garrison-btn" class="btn btn-primary btn-sm btn-with-icon">
               <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="1.25" y="2.25" width="2.75" height="11.5" rx="1.375"/>
@@ -1094,6 +1100,18 @@
         <div id="s-agent-body" class="agent-context-body"></div>
       </details>
     </div>
+  </dialog>
+
+  <!-- MODULES OF A PROJECT (INK-17); filled by modules.js -->
+  <dialog id="modules-dialog" class="sheet-dialog sheet-wide modules-dialog" closedby="closerequest" aria-labelledby="modules-dialog-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="modules-dialog-title" class="sheet-title">Modules</h1>
+        <p id="modules-dialog-intro" class="modules-intro"></p>
+      </div>
+      <button type="button" id="modules-dialog-close" class="btn btn-quiet dialog-close">Close</button>
+    </div>
+    <div id="modules-dialog-body" class="sheet-body modules-body"></div>
   </dialog>
 
   <!-- BASE PLANS: CREATE NEW PLAN DIALOG -->

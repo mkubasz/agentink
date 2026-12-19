@@ -295,15 +295,14 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 			wfForResume = m.Workflow
 		}
 
-		preamble := domain.ComposeMissionContextPreamble("", domain.MissionProtocolContext{
+		_, prompt, _ = h.composePrompt(ctx, profCfg, "", domain.MissionProtocolContext{
 			ProjectName: proj.Name,
 			ProjectSlug: proj.Slug,
 			Cwd:         cwd,
 			SpecsDir:    proj.SpecsDir,
 			SpecID:      m.SpecID,
 			Workflow:    wfForResume,
-		})
-		prompt = domain.InjectPreamble(preamble, prompt)
+		}, prompt)
 	}
 
 	prof, argv, env, err := h.profiles.BuildCommandWithOptions(m.Profile, m.Model, m.Effort, prompt, domain.CommandOptions{

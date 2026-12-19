@@ -1133,3 +1133,281 @@
   50% { transform: translate(-50%, -4px); }
 }
 
+
+/* ---------- Modules of a project (INK-17) ---------- */
+.modules-intro {
+  margin: 0;
+  max-inline-size: 68ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted-fg);
+}
+
+.modules-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex-shrink: 0;
+  min-block-size: 20px;
+  font-size: 13px;
+  color: var(--muted-fg);
+}
+
+/* Empty, it stays in the page for its live region but leaves no hole. */
+.modules-notice:empty {
+  min-block-size: 0;
+  margin-block-end: -14px;
+}
+
+.modules-notice.form-error {
+  color: var(--destructive);
+}
+
+.modules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.module-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-rim);
+}
+
+.module-row.is-critical {
+  border-color: var(--gold-deep);
+}
+
+.module-main {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.module-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.module-title,
+.module-path,
+.module-note {
+  overflow-wrap: anywhere;
+}
+
+.module-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted-fg);
+}
+
+.module-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.module-dependency {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.module-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.modules-empty {
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--muted-fg);
+}
+
+.modules-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--parchment-edge);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+
+.modules-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modules-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted-fg);
+}
+
+.modules-form-slot:empty {
+  display: none;
+}
+
+.module-path-input,
+#modules-ref {
+  font-family: var(--font-mono);
+}
+
+.modules-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+}
+
+.modules-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.modules-check .modules-hint {
+  display: block;
+}
+
+.modules-deps {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px dotted var(--input);
+  border-radius: var(--radius-sm);
+}
+
+.module-deps-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  inline-size: 100%;
+}
+
+.module-deps-rows:empty {
+  display: none;
+}
+
+.module-dep-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(0, 2fr) minmax(0, 2fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.module-dep-row > * {
+  min-inline-size: 0;
+}
+
+.module-dep-row :is(select, input) {
+  inline-size: 100%;
+  block-size: 34px;
+  min-inline-size: 0;
+}
+
+@media (max-width: 720px) {
+  .module-dep-row {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+  }
+
+  .module-dep-row > .btn {
+    justify-self: start;
+  }
+}
+
+.modules-map,
+.modules-shipped {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+:is(.modules-map, .modules-shipped)[hidden] {
+  display: none;
+}
+
+.modules-body > .segmented {
+  align-self: flex-start;
+}
+
+.modules-shipped > .modules-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modules-shipped > .modules-hint.form-error {
+  color: var(--destructive);
+}
+
+.shipped-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-rim);
+}
+
+.shipped-title {
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.shipped-when {
+  font-size: 12.5px;
+  color: var(--muted-fg);
+  white-space: nowrap;
+}
+
+.shipped-modules {
+  display: flex;
+  grid-column: 2 / -1;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.modules-ref-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.modules-ref-form .modules-hint {
+  flex-basis: 100%;
+}

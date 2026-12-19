@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +32,16 @@ func daemon(t *testing.T) (socket, dataDir string) {
 		t.Fatal(err)
 	}
 
+	t.Cleanup(func() { _ = a.Close() })
+	serveOn(t, socket, a.Handler())
+
+	return socket, dataDir
+}
+
+// serveOn serves the hub's agent side on socket until the test ends.
+func serveOn(t *testing.T, socket string, h http.Handler) {
+	t.Helper()
+
 	ctx, cancel := context.WithCancel(context.Background())
 
 	ln, err := httpapi.ListenUnix(ctx, socket)
@@ -41,11 +52,9 @@ func daemon(t *testing.T) (socket, dataDir string) {
 
 	done := make(chan struct{})
 
-	go func() { _ = httpapi.Serve(ctx, ln, a.Handler()); close(done) }()
+	go func() { _ = httpapi.Serve(ctx, ln, h); close(done) }()
 
-	t.Cleanup(func() { cancel(); <-done; _ = a.Close() })
-
-	return socket, dataDir
+	t.Cleanup(func() { cancel(); <-done })
 }
 
 func shortSocketDir(t *testing.T) string {
@@ -256,19 +265,8 @@ func confirmInLog(t *testing.T, dataDir, questionID string) string {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-
-	ln, err := httpapi.ListenUnix(ctx, socket)
-	if err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-
-	done := make(chan struct{})
-
-	go func() { _ = httpapi.Serve(ctx, ln, a.Handler()); close(done) }()
-
-	t.Cleanup(func() { cancel(); <-done; _ = a.Close() })
+	t.Cleanup(func() { _ = a.Close() })
+	serveOn(t, socket, a.Handler())
 
 	return socket
 }

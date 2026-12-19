@@ -189,7 +189,7 @@ func TestDispatchMission_OptInDisabledAllowsPreviewRefusesLaunch(t *testing.T) {
 	h, rt, _ := setupDispatch(t, false, 4)
 
 	// Preview works when launch is disabled and injects CLAUDE.md while warning about missing.md.
-	prev, err := h.Preview("agentink", api.MissionPreviewRequest{Prompt: "run /spec INK-4"})
+	prev, err := h.Preview(t.Context(), "agentink", api.MissionPreviewRequest{Prompt: "run /spec INK-4"})
 	if err != nil {
 		t.Fatalf("Preview: %v", err)
 	}
@@ -547,7 +547,7 @@ func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {
 
 	h, rt, repo := setupDispatch(t, true, 4)
 
-	prev, err := h.Preview(testProjectAgentInk, api.MissionPreviewRequest{
+	prev, err := h.Preview(t.Context(), testProjectAgentInk, api.MissionPreviewRequest{
 		Profile: "agy",
 		SpecID:  "INK-9",
 		Prompt:  "implement sync",
@@ -588,7 +588,7 @@ func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {
 		Profiles: probeProfiles,
 	})
 
-	probePrev, err := probeHandler.Preview(testProjectAgentInk, api.MissionPreviewRequest{
+	probePrev, err := probeHandler.Preview(t.Context(), testProjectAgentInk, api.MissionPreviewRequest{
 		Profile: "probe",
 		Prompt:  "echo ok",
 	})
@@ -598,6 +598,116 @@ func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {
 
 	if probePrev.BriefPreview != "echo ok" || strings.Contains(probePrev.CommandPreview, "AgentInk mission protocol") {
 		t.Fatalf("probe preview unexpectedly injected protocol: %+v", probePrev)
+	}
+}
+
+// The module block comes from outside the context. It is in the prompt of a
+// launch and of a reopen with a prompt; it shrinks, then goes, before a launch
+// would fail on the prompt limit.
+func TestDispatchMission_ModuleContextGivesWayToThePromptLimit(t *testing.T) {
+	t.Parallel()
+
+	const (
+		fullBlock  = "- modules with the other project's commits"
+		briefBlock = "- modules"
+	)
+
+	repo := t.TempDir()
+	h := dispatchmission.New(dispatchmission.Options{
+		Projects: fakeProjects{bySlug: map[string]api.Project{testProjectAgentInk: {Slug: testProjectAgentInk, Path: repo}}},
+		Modules: func(_ context.Context, project string) domain.ModuleContext {
+			if project != testProjectAgentInk {
+				t.Errorf("modules asked for %q", project)
+			}
+
+			return domain.ModuleContext{Full: fullBlock, Brief: briefBlock, Warnings: []string{"other project is slow"}}
+		},
+	})
+
+	preview := func(prompt string) api.MissionPreviewResponse {
+		t.Helper()
+
+		prev, err := h.Preview(t.Context(), testProjectAgentInk, api.MissionPreviewRequest{Profile: testProfileClaude, Prompt: prompt})
+		if err != nil {
+			t.Fatalf("Preview with %d bytes: %v", len(prompt), err)
+		}
+
+		return prev
+	}
+
+	short := preview("x")
+	if !strings.Contains(short.BriefPreview, "project.\n"+fullBlock+"\n- For any") || len(short.Warnings) != 1 {
+		t.Fatalf("short prompt = %q, warnings %v", short.BriefPreview, short.Warnings)
+	}
+
+	// The longest goal that fits with the full block, then one byte more.
+	room := domain.MaxPromptBytes - len(short.BriefPreview) + 1
+
+	if got := preview(strings.Repeat("x", room)); !strings.Contains(got.BriefPreview, fullBlock) {
+		t.Fatal("the full block was dropped from a prompt that fits")
+	}
+
+	if got := preview(strings.Repeat("x", room+1)); strings.Contains(got.BriefPreview, fullBlock) || !strings.Contains(got.BriefPreview, briefBlock+"\n") || len(got.Warnings) != 2 {
+		t.Fatalf("over the limit by one byte: warnings %v", got.Warnings)
+	}
+
+	room += len(fullBlock) + 1
+	if got := preview(strings.Repeat("x", room)); strings.Contains(got.BriefPreview, briefBlock) || len(got.BriefPreview) != domain.MaxPromptBytes {
+		t.Fatalf("the longest prompt has %d bytes and still holds a block", len(got.BriefPreview))
+	}
+}
+
+func TestDispatchMission_LaunchAndReopenCarryTheModuleContext(t *testing.T) {
+	t.Parallel()
+
+	const block = "- modules of this project"
+
+	store, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = store.Close() })
+
+	b := bus.New(store, slog.New(slog.DiscardHandler))
+	missions := domain.NewMissions()
+
+	b.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return missions.Apply(e) })
+
+	rt := &reconnectRuntime{}
+	h := dispatchmission.New(dispatchmission.Options{
+		Bus:          b,
+		Projects:     stubProjects{items: []api.Project{{Slug: testProjectAgentInk, Path: t.TempDir()}}},
+		Missions:     missions,
+		Runtime:      rt,
+		EnableLaunch: true,
+		DataDir:      t.TempDir(),
+		Modules: func(context.Context, string) domain.ModuleContext {
+			return domain.ModuleContext{Full: block, Brief: block}
+		},
+	})
+
+	m, _, err := h.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Profile: testProfileClaude, IdempotencyKey: "k-modules", Prompt: "go"})
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+
+	if _, err := h.Stop(t.Context(), m.MissionID); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	if _, err := h.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{Prompt: "go on"}); err != nil {
+		t.Fatalf("Reopen: %v", err)
+	}
+
+	if len(rt.launches) != 2 {
+		t.Fatalf("launches = %d, want 2", len(rt.launches))
+	}
+
+	for i, l := range rt.launches {
+		if !strings.Contains(strings.Join(l.Command, " "), "project.\n"+block+"\n- For any") {
+			t.Errorf("launch %d has no module block: %v", i, l.Command)
+		}
 	}
 }
 
@@ -642,7 +752,7 @@ func TestDispatchMission_InjectsProjectWorkspaceAndSpecFlowInstructions(t *testi
 
 	h, rt, repo := setupDispatch(t, true, 4)
 
-	prev, err := h.Preview(testProjectAgentInk, api.MissionPreviewRequest{
+	prev, err := h.Preview(t.Context(), testProjectAgentInk, api.MissionPreviewRequest{
 		Profile:  testProfileClaude,
 		Workflow: "spec-flow",
 		Prompt:   "Add drag and drop production plan",
@@ -682,7 +792,7 @@ func TestDispatchMission_InjectsProjectWorkspaceAndSpecFlowInstructions(t *testi
 	}
 
 	// Single Mission should still include project workspace without forcing spec-flow instructions.
-	singlePrev, err := h.Preview(testProjectAgentInk, api.MissionPreviewRequest{
+	singlePrev, err := h.Preview(t.Context(), testProjectAgentInk, api.MissionPreviewRequest{
 		Profile:  testProfileClaude,
 		Workflow: "Single Mission",
 		Prompt:   "Check production drag and drop view",

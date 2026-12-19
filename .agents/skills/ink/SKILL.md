@@ -61,6 +61,13 @@ ink plan ls                          # list base plans and progress
 ink plan next dogfooding-hub         # first unclosed item in plan queue
 ```
 
+Which parts of a project matter more (the owner's module map, read-only; agents suggest a change through `ink ask`):
+```sh
+ink module ls                        # the map, what it depends on, and uncommitted files of critical modules here
+ink module ls --project P --json     # from a worktree outside the project folder, name the project
+```
+It only informs: a changed critical module is still exit `0`.
+
 ### 4. Register a project with specs dir, type & tags
 ```sh
 ink project add /path/to/repo --specs-dir docs/specs --orchestrator rex --type go --tag hub --tag cli

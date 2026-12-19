@@ -8,6 +8,7 @@ import { createScoutController } from '/assets/scout.js';
 import { createMissionTimeline, isOwnerQuestionTool } from '/assets/mission-timeline.js';
 import { createMissionsController } from '/assets/missions.js';
 import { createKnowledgeController } from '/assets/knowledge.js';
+import { createModulesDialog } from '/assets/modules.js';
 import { createStewardController } from '/assets/steward.js';
 import { panelText } from '/assets/steward/i18n.js';
 import { createWorldMapController } from '/assets/app/world-map.js';
@@ -1082,6 +1083,13 @@ function wireSSE() {
       scheduleRefresh();
     });
   }
+  es.addEventListener('ProjectModulesSet', (e) => {
+    try {
+      modulesDialog.onModulesChanged(JSON.parse(e.data || '{}').project);
+    } catch {
+      // A malformed event changes nothing; the window reads the map when opened.
+    }
+  });
   es.addEventListener('MissionStateChanged', refreshMissions);
   es.addEventListener('MissionRuntimeUpdated', refreshMissions);
   es.addEventListener('OrdersUpdated', refreshOrders);
@@ -1505,6 +1513,8 @@ const missionsController = createMissionsController({
   onOpenCode: openCodeInCodeMirror,
   askStewardAboutDecision: (q) => stewardController?.askAboutDecision?.(q),
 });
+
+const modulesDialog = createModulesDialog({ apiFetch, projects: () => state.projects });
 
 const knowledgeController = createKnowledgeController({
   el,
@@ -2164,6 +2174,11 @@ function init() {
   document.getElementById('open-garrison-btn').addEventListener('click', () => {
     const active = getActiveVillageProject();
     openMissionDialog(active, { allowGlobal: !active });
+  });
+
+  document.getElementById('open-modules-btn').addEventListener('click', () => {
+    const active = getActiveVillageProject();
+    if (active) void modulesDialog.open(active);
   });
 
   document.getElementById('toggle-build-btn').addEventListener('click', () => {

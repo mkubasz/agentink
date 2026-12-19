@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,9 @@ type Options struct {
 	LaunchConcurrency int
 	DataDir           string
 	Now               func() time.Time
+	// Modules describes the project's marked modules for the prompt; nil adds
+	// nothing.
+	Modules func(ctx context.Context, project string) domain.ModuleContext
 }
 
 // Handler serves mission preview, launch, list, focus, and stop operations.
@@ -70,6 +74,7 @@ type Handler struct {
 	launchSem    chan struct{}
 	dataDir      string
 	now          func() time.Time
+	modules      func(ctx context.Context, project string) domain.ModuleContext
 
 	mu             sync.Mutex
 	closed         bool
@@ -127,6 +132,7 @@ func New(opts Options) *Handler {
 		launchSem:    make(chan struct{}, launchConc),
 		dataDir:      opts.DataDir,
 		now:          now,
+		modules:      opts.Modules,
 	}
 
 	if opts.QueueEnabled && opts.EnableLaunch && opts.Runtime != nil {
@@ -146,7 +152,7 @@ func New(opts Options) *Handler {
 // launch is disabled so Garrison Copy fallback works identically).
 // When projectSlug is empty, the mission runs standalone (global) using req.Cwd
 // or the default <dataDir>/missions directory.
-func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (api.MissionPreviewResponse, error) {
+func (h *Handler) Preview(ctx context.Context, projectSlug string, req api.MissionPreviewRequest) (api.MissionPreviewResponse, error) {
 	proj, cwd, err := h.resolveTarget(firstNonEmpty(projectSlug, req.Project), req.Cwd, false)
 	if err != nil {
 		return api.MissionPreviewResponse{}, err
@@ -164,18 +170,15 @@ func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (ap
 		Workflow:    req.Workflow,
 		Tags:        req.Tags,
 	})
-	if domain.AgentOf([]string{prof.Binary}) != "" {
-		preamble = domain.ComposeMissionContextPreamble(preamble, domain.MissionProtocolContext{
-			ProjectName: proj.Name,
-			ProjectSlug: proj.Slug,
-			Cwd:         cwd,
-			SpecsDir:    proj.SpecsDir,
-			SpecID:      req.SpecID,
-			Workflow:    req.Workflow,
-		})
-	}
 
-	fullPrompt := domain.InjectPreamble(preamble, req.Prompt)
+	preamble, fullPrompt, moduleWarnings := h.composePrompt(ctx, prof, preamble, domain.MissionProtocolContext{
+		ProjectName: proj.Name,
+		ProjectSlug: proj.Slug,
+		Cwd:         cwd,
+		SpecsDir:    proj.SpecsDir,
+		SpecID:      req.SpecID,
+		Workflow:    req.Workflow,
+	}, req.Prompt)
 
 	_, argv, _, err := h.profiles.BuildCommandWithOptions(req.Profile, req.Model, req.Effort, fullPrompt, domain.CommandOptions{
 		SkipPermissions: req.SkipPermissions,
@@ -187,7 +190,7 @@ func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (ap
 	return api.MissionPreviewResponse{
 		Preamble:       preamble,
 		Items:          items,
-		Warnings:       warnings,
+		Warnings:       append(warnings, moduleWarnings...),
 		CommandPreview: domain.FormatCommandPreview(domain.ObservedArgv(h.runtime, argv)),
 		BriefPreview:   fullPrompt,
 		Cwd:            cwd,
@@ -233,18 +236,15 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		Workflow:    req.Workflow,
 		Tags:        req.Tags,
 	})
-	if domain.AgentOf([]string{profCfg.Binary}) != "" {
-		preamble = domain.ComposeMissionContextPreamble(preamble, domain.MissionProtocolContext{
-			ProjectName: proj.Name,
-			ProjectSlug: proj.Slug,
-			Cwd:         cwd,
-			SpecsDir:    proj.SpecsDir,
-			SpecID:      req.SpecID,
-			Workflow:    req.Workflow,
-		})
-	}
 
-	fullPrompt := domain.InjectPreamble(preamble, req.Prompt)
+	_, fullPrompt, _ := h.composePrompt(ctx, profCfg, preamble, domain.MissionProtocolContext{
+		ProjectName: proj.Name,
+		ProjectSlug: proj.Slug,
+		Cwd:         cwd,
+		SpecsDir:    proj.SpecsDir,
+		SpecID:      req.SpecID,
+		Workflow:    req.Workflow,
+	}, req.Prompt)
 
 	prof, argv, env, err := h.profiles.BuildCommandWithOptions(req.Profile, req.Model, req.Effort, fullPrompt, domain.CommandOptions{
 		SkipPermissions: req.SkipPermissions,
@@ -282,6 +282,53 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		Env:            env,
 		Title:          title,
 	})
+}
+
+// composePrompt puts the mission protocol and the module block in front of
+// prompt. A block that would push the prompt over its limit loses the other
+// projects' details first and then goes entirely, so the map never costs a
+// launch; the warnings say what was left out.
+func (h *Handler) composePrompt(
+	ctx context.Context,
+	prof domain.ProfileConfig,
+	skillPreamble string,
+	protocol domain.MissionProtocolContext,
+	prompt string,
+) (string, string, []string) {
+	if domain.AgentOf([]string{prof.Binary}) == "" {
+		return skillPreamble, domain.InjectPreamble(skillPreamble, prompt), nil
+	}
+
+	var mods domain.ModuleContext
+	if h.modules != nil && protocol.ProjectSlug != "" {
+		mods = h.modules(ctx, protocol.ProjectSlug)
+	}
+
+	steps := []struct{ block, warning string }{
+		{mods.Full, ""},
+		{mods.Brief, "module map: the prompt is long, so the details of other projects were left out"},
+		{"", "module map: left out, the prompt has no room for it"},
+	}
+
+	var preamble, full string
+
+	warnings := slices.Clone(mods.Warnings)
+
+	for _, step := range steps {
+		protocol.Modules = step.block
+		preamble = domain.ComposeMissionContextPreamble(skillPreamble, protocol)
+		full = domain.InjectPreamble(preamble, prompt)
+
+		if len(full) <= domain.MaxPromptBytes || step.block == "" {
+			if step.warning != "" && mods.Full != "" {
+				warnings = append(warnings, step.warning)
+			}
+
+			break
+		}
+	}
+
+	return preamble, full, warnings
 }
 
 func (h *Handler) launchImmediate(

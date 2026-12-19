@@ -10,7 +10,7 @@
     "id": { "$ref": "#/$defs/ulid" },
     "type": {
       "enum": [
-        "ProjectRegistered", "DeviceAdded", "DeviceRevoked",
+        "ProjectRegistered", "ProjectModulesSet", "DeviceAdded", "DeviceRevoked",
         "QuestionAsked", "QuestionWithdrawn",
         "PageRendered", "RenderFailed", "PagePublished",
         "InkReceived", "IngestRejected",

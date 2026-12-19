@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -131,5 +132,43 @@ func TestAgentTouchedPathsFromSubdirCwd(t *testing.T) {
 		if _, ok := got[path]; !ok {
 			t.Errorf("AgentTouchedPaths = %+v, missing %q", got, path)
 		}
+	}
+}
+
+// agy sends Path after the file's content, so a clipped input keeps it in the
+// tail; a "Path" inside the content is escaped and never read as the key.
+func TestAgentTouchedPathsFromAgy(t *testing.T) {
+	t.Parallel()
+
+	rec := func(seq int64, tool, input string) api.MissionActivity {
+		return api.MissionActivity{Seq: seq, Kind: api.ActivityToolEnd, Tool: tool, Input: &api.ClippedText{Text: input}}
+	}
+
+	records := []api.MissionActivity{
+		rec(1, "write_file", `{"Content":"{\"Path\":\"/repo/not-this.go\"…[clipped 9000 bytes]…}","Overwrite":true,"Path":"/repo/internal/new.go"}`),
+		rec(2, "edit_file", `{"Edits":[{"Target":"a","Replacement":"b"}],"Path":"/repo/internal/a.go"}`),
+		rec(3, "read_file", `{"Path":"/repo/read-only.go"}`),
+	}
+
+	got := domain.AgentTouchedPaths(records, "/repo", "/repo")
+
+	if len(got) != 2 || got["internal/new.go"].LastSeq != 1 || got["internal/a.go"].LastSeq != 2 {
+		t.Fatalf("AgentTouchedPaths = %+v, want internal/new.go and internal/a.go", got)
+	}
+}
+
+func TestParseNameStatus(t *testing.T) {
+	t.Parallel()
+
+	got := domain.ParseNameStatus([]byte("M\x00internal/app/app.go\x00A\x00docs/new file.md\x00D\x00gone.txt\x00T\x00link\x00"))
+	want := map[string]string{
+		"internal/app/app.go": domain.ChangeModified,
+		"docs/new file.md":    domain.ChangeAdded,
+		"gone.txt":            domain.ChangeDeleted,
+		"link":                domain.ChangeModified,
+	}
+
+	if !maps.Equal(got, want) {
+		t.Fatalf("ParseNameStatus = %v, want %v", got, want)
 	}
 }

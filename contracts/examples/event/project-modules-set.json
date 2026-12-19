@@ -1,0 +1,23 @@
+{
+  "id": "01MA7A0B4C6D8E0F2G4H6J8K0M",
+  "type": "ProjectModulesSet",
+  "at": "2026-12-19T15:06:00.000Z",
+  "project": "agentink",
+  "subject": "project/agentink",
+  "rev": 1,
+  "correlation_id": "01MA7A0B4C6D8E0F2G4H6J8K0M",
+  "data": {
+    "revision": 1,
+    "production_ref": "origin/main",
+    "modules": [
+      {
+        "path": "internal/platform/eventlog",
+        "name": "Event log",
+        "importance": "high",
+        "priority": "low",
+        "note": "append only",
+        "dependencies": [{ "project": "ocr", "path": "api", "note": "response shape" }]
+      }
+    ]
+  }
+}

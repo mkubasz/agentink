@@ -16,6 +16,7 @@ const EVENT_TYPES = [
   'SpecChanged',
   'SpecsRescanned',
   'ProjectRegistered',
+  'ProjectModulesSet',
   'MissionQueued',
   'MissionLaunching',
   'MissionRunning',

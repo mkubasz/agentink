@@ -219,6 +219,18 @@ type MissionProtocolContext struct {
 	SpecsDir    string
 	SpecID      string
 	Workflow    string
+	// Modules is the ready block about the project's modules, under the
+	// workspace line; empty for a project with nothing marked.
+	Modules string
+}
+
+// ModuleContext is what the owner's module map adds to a mission prompt
+// (INK-17). Full also describes the paths in other projects, Brief does not;
+// both are empty when there is nothing to say.
+type ModuleContext struct {
+	Full     string
+	Brief    string
+	Warnings []string
 }
 
 // MissionProtocolPreamble returns a concise protocol block instructing coding
@@ -230,6 +242,11 @@ func MissionProtocolPreamble(ctx MissionProtocolContext) string {
 	b.WriteString("AgentInk mission protocol:\n")
 
 	writeProjectContextLine(&b, ctx)
+
+	if modules := strings.TrimRight(ctx.Modules, "\n"); modules != "" {
+		b.WriteString(modules + "\n")
+	}
+
 	writeInboxProtocolLine(&b, ctx.ProjectSlug, ctx.SpecID)
 	writeWorkflowProtocolLine(&b, ctx)
 

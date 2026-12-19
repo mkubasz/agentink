@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,7 +36,12 @@ var (
 	errFileTooLarge         = errors.New("file exceeds 2 MiB preview limit")
 	errBinaryFile           = errors.New("binary file cannot be opened in code editor")
 	errProjectNotFound      = errors.New("project or working directory not found")
+	errBadDiffBase          = errors.New("base must be a full commit hash")
 )
+
+// commitHashRe is a full SHA-1 or SHA-256 commit name, the only base a file can
+// be compared with beside HEAD.
+var commitHashRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 func (a *App) workspaceFileRoutes() {
 	upload := http.HandlerFunc(a.handleUploadAttachment)
@@ -70,6 +77,13 @@ func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 
 	projectSlug := strings.TrimSpace(r.URL.Query().Get("project"))
 	wantDiff := r.URL.Query().Get("diff") != "0"
+
+	base := strings.TrimSpace(r.URL.Query().Get("base"))
+	if base != "" && !commitHashRe.MatchString(base) {
+		httpapi.WriteError(w, http.StatusBadRequest, errBadDiffBase)
+
+		return
+	}
 
 	candidate, err := a.resolveCandidatePath(rawPath, projectSlug)
 	if err != nil {
@@ -112,7 +126,7 @@ func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if wantDiff {
-		if orig, hasDiff := readGitHEADVersion(r.Context(), realPath, content); hasDiff {
+		if orig, hasDiff := readGitVersion(r.Context(), cmp.Or(base, missionChangesBase), realPath, content); hasDiff {
 			resp.Original = orig
 			resp.HasDiff = true
 		}
@@ -353,7 +367,9 @@ func detectCodeLanguage(path string) string {
 	}
 }
 
-func readGitHEADVersion(ctx context.Context, absPath, current string) (string, bool) {
+// readGitVersion is the file at rev (HEAD or a full commit hash), and false when
+// it is not there or is the same as current.
+func readGitVersion(ctx context.Context, rev, absPath, current string) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, gitDiffTimeout)
 	defer cancel()
 
@@ -380,7 +396,7 @@ func readGitHEADVersion(ctx context.Context, absPath, current string) (string, b
 		return "", false
 	}
 
-	showCmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "show", "HEAD:"+filepath.ToSlash(rel)) //nolint:gosec // fixed git executable and subcommand, the path cannot become a flag after "HEAD:"
+	showCmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "show", rev+":"+filepath.ToSlash(rel)) //nolint:gosec // fixed git executable and subcommand; rev is HEAD or a checked hash, so neither it nor the path can become a flag
 
 	origBytes, err := showCmd.Output()
 	if err != nil {

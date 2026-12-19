@@ -19,7 +19,7 @@ func (h *Handler) HandlePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.Preview(r.PathValue("slug"), req)
+	resp, err := h.Preview(r.Context(), r.PathValue("slug"), req)
 	if err != nil {
 		writeMissionError(w, err)
 

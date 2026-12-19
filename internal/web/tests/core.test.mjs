@@ -5,7 +5,7 @@ import { createSignal, createStore, deferred, groupBy } from '../assets/core/sto
 import { ApiError, apiRequest, buildRequestSignal, createTabSync } from '../assets/core/http.js';
 import { formatCompactNumber, formatDuration, formatList, formatRelativeTime } from '../assets/core/format.js';
 import { moveNode, setChildren, transitionView } from '../assets/core/dom.js';
-import { createRealtimeClient } from '../assets/core/realtime.js';
+import { createRealtimeClient, DEFAULT_HUB_EVENTS } from '../assets/core/realtime.js';
 
 test('core/store: createSignal notifies on change and tears down via AbortSignal', () => {
   const count = createSignal(0);
@@ -241,6 +241,25 @@ test('core/realtime: direct EventSource forwards events, resyncs on reconnect, a
 
   client.close();
   assert.equal(lastSource.closed, true);
+});
+
+test('core/sse-worker: the shared connection hears every event the page does, a saved module map too', async (t) => {
+  const heard = [];
+  globalThis.self = globalThis;
+  globalThis.EventSource = class {
+    addEventListener(type) { heard.push(type); }
+  };
+  t.after(() => {
+    delete globalThis.self;
+    delete globalThis.EventSource;
+    delete globalThis.onconnect;
+  });
+
+  await import('../assets/core/sse-worker.js');
+  globalThis.onconnect({ ports: [{ start() {}, postMessage() {} }] });
+
+  assert.ok(DEFAULT_HUB_EVENTS.includes('ProjectModulesSet'));
+  assert.deepEqual(heard.toSorted(), DEFAULT_HUB_EVENTS.toSorted());
 });
 
 test('core/realtime: SharedWorker multiplexes events and disconnects cleanly on close', () => {

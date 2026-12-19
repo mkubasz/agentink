@@ -1912,6 +1912,16 @@ details.agent-context:not([open])::details-content {
   color: var(--agent);
 }
 
+.mc-files > .mc-first:first-child {
+  color: var(--fg);
+}
+
+.mc-files > .mc-first + .mc-list {
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
 .mc-other > summary {
   cursor: pointer;
   list-style-position: inside;
@@ -1976,6 +1986,13 @@ details.agent-context:not([open])::details-content {
 
 .mc-dir {
   color: var(--muted-fg);
+}
+
+.mc-why {
+  grid-column: 2 / -1;
+  color: var(--muted-fg);
+  font-size: 11.5px;
+  line-height: 1.35;
 }
 
 .mc-status {

@@ -2,20 +2,22 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
@@ -25,6 +27,10 @@ const (
 	// maxUntrackedCountBytes caps what one request reads to count untracked lines.
 	maxUntrackedCountBytes = 32 << 20
 	missionChangesBase     = "HEAD"
+	// missionPathsPerGit keeps one git command line under the system's limit.
+	missionPathsPerGit = 500
+	// gitNoRenames lists a moved file under both its paths.
+	gitNoRenames = "--no-renames"
 )
 
 var (
@@ -32,8 +38,9 @@ var (
 	errMissionNotGit    = errors.New("mission working directory is not a git repository")
 )
 
-// missionChangesRoutes registers GET /v1/missions/{id}/changes (INK-13): the
-// mission repository's working tree against HEAD, read-only.
+// missionChangesRoutes registers GET /v1/missions/{id}/changes (INK-13): what
+// the mission's agent wrote since its start and what else is not committed in
+// its repository, read-only.
 func (a *App) missionChangesRoutes() {
 	h := http.HandlerFunc(a.handleMissionChanges)
 	a.mux.Handle("GET /v1/missions/{id}/changes", h)
@@ -60,15 +67,9 @@ func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), missionChangesTimeout)
 	defer cancel()
 
-	resp, err := collectMissionChanges(ctx, workdir)
+	repo, err := openMissionRepo(ctx, workdir)
 	if err != nil {
-		if errors.Is(err, errMissionNotGit) {
-			httpapi.WriteError(w, http.StatusUnprocessableEntity, err)
-
-			return
-		}
-
-		httpapi.WriteError(w, http.StatusInternalServerError, err)
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, err)
 
 		return
 	}
@@ -78,7 +79,14 @@ func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
 		a.logger.Warn("mission changes: read activity failed", "mission_id", id, "err", err)
 	}
 
-	markAgentFiles(&resp, agentsdomain.AgentTouchedPaths(records, workdir, repoRootAliases(resp.Root, workdir, mission.Cwd)...))
+	touched := agentsdomain.AgentTouchedPaths(records, workdir, repoRootAliases(repo.root, workdir, mission.Cwd)...)
+
+	resp, err := collectMissionChanges(ctx, repo, mission.CreatedAt, touched, a.moduleMarks(ctx, repo, mission.Project))
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, err)
+
+		return
+	}
 
 	resp.MissionID = mission.MissionID
 	resp.Project = mission.Project
@@ -145,120 +153,244 @@ func (a *App) missionWorkdir(mission api.MissionView) (string, bool) {
 	return "", false
 }
 
-func collectMissionChanges(ctx context.Context, workdir string) (api.MissionChangesResponse, error) {
-	top, err := gitOutput(ctx, workdir, "rev-parse", "--show-toplevel")
+// missionRepo is the git repository a mission works in.
+type missionRepo struct {
+	root string
+	// scope is the mission's folder relative to root, empty for the root. A
+	// root above that folder (a monorepo, a dotfiles repo at $HOME) is outside
+	// the roots the file routes serve, so only the folder's changes are listed.
+	scope string
+	// head is the commit of HEAD, empty before the first one.
+	head string
+}
+
+func openMissionRepo(ctx context.Context, workdir string) (missionRepo, error) {
+	top, err := gitrepo.Output(ctx, workdir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return api.MissionChangesResponse{}, errMissionNotGit
+		return missionRepo{}, errMissionNotGit
 	}
 
-	root := strings.TrimSpace(string(top))
-	if resolved, evalErr := filepath.EvalSymlinks(root); evalErr == nil {
-		root = resolved
+	repo := missionRepo{root: strings.TrimSpace(string(top))}
+	if resolved, evalErr := filepath.EvalSymlinks(repo.root); evalErr == nil {
+		repo.root = resolved
 	}
 
-	resp := api.MissionChangesResponse{Root: root, Base: missionChangesBase, Files: []api.MissionChangedFile{}}
-
-	// Only the mission's folder: a repository root above it (a monorepo, a
-	// dotfiles repo at $HOME) is outside the roots the file routes serve.
-	scope := []string{"--"}
-	if off, relErr := filepath.Rel(root, workdir); relErr == nil && off != "." && !strings.HasPrefix(off, "..") {
-		scope = append(scope, filepath.ToSlash(off))
+	if off, relErr := filepath.Rel(repo.root, workdir); relErr == nil && off != "." && !strings.HasPrefix(off, "..") {
+		repo.scope = filepath.ToSlash(off)
 	}
 
-	hasHead := true
-
-	if head, headErr := gitOutput(ctx, root, "rev-parse", "--verify", "--quiet", "HEAD"); headErr == nil {
-		resp.BaseCommit = strings.TrimSpace(string(head))
-	} else {
-		hasHead = false
+	if head, headErr := gitrepo.Output(ctx, repo.root, "rev-parse", "--verify", "--quiet", missionChangesBase); headErr == nil {
+		repo.head = strings.TrimSpace(string(head))
 	}
 
-	status, err := gitOutput(ctx, root, append([]string{"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=all"}, scope...)...)
+	return repo, nil
+}
+
+// paths is the pathspec of the mission's folder.
+func (r missionRepo) paths() []string {
+	if r.scope == "" {
+		return nil
+	}
+
+	return []string{r.scope}
+}
+
+func (r missionRepo) contains(path string) bool {
+	return r.scope == "" || strings.HasPrefix(path, r.scope+"/")
+}
+
+// startCommit is the commit the branch stood at when the mission was created,
+// empty when the branch has none that old.
+func (r missionRepo) startCommit(ctx context.Context, created time.Time) (string, error) {
+	if r.head == "" {
+		return "", nil
+	}
+
+	out, err := gitrepo.Output(ctx, r.root, "rev-list", "-1", "--first-parent", fmt.Sprintf("--min-age=%d", created.Unix()), r.head)
 	if err != nil {
-		return resp, fmt.Errorf("git status: %w", err)
+		return "", err
+	}
+
+	return strings.TrimSpace(string(out)), nil
+}
+
+// numstat counts the lines that differ between base and the working tree.
+func (r missionRepo) numstat(ctx context.Context, base string, paths []string) (map[string]agentsdomain.Numstat, error) {
+	out, err := gitrepo.Output(ctx, r.root, append([]string{"diff", "--numstat", "-z", gitNoRenames, "--ignore-submodules=all", base, "--"}, paths...)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return agentsdomain.ParseNumstat(out), nil
+}
+
+// uncommitted lists what differs from HEAD in the mission's folder. Files git
+// does not count yet (untracked, or staged before the first commit) have no
+// line counts: their paths are returned apart.
+func (r missionRepo) uncommitted(ctx context.Context) (map[string]api.MissionChangedFile, map[string]bool, error) {
+	status, err := gitrepo.Output(ctx, r.root, append([]string{"status", "--porcelain=v1", "-z", gitNoRenames, "--untracked-files=all", "--ignore-submodules=all", "--"}, r.paths()...)...)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	stats := map[string]agentsdomain.Numstat{}
 
-	if hasHead {
-		numstat, numErr := gitOutput(ctx, root, append([]string{"diff", "--numstat", "-z", "--no-renames", "--ignore-submodules=all", "HEAD"}, scope...)...)
-		if numErr != nil {
-			return resp, fmt.Errorf("git diff --numstat: %w", numErr)
+	if r.head != "" {
+		if stats, err = r.numstat(ctx, missionChangesBase, r.paths()); err != nil {
+			return nil, nil, err
 		}
-
-		stats = agentsdomain.ParseNumstat(numstat)
 	}
 
-	resp.Files, resp.Truncated = changedFiles(ctx, root, agentsdomain.ParseGitStatus(status), stats)
+	files, uncounted := map[string]api.MissionChangedFile{}, map[string]bool{}
+
+	for _, entry := range agentsdomain.ParseGitStatus(status) {
+		st, ok := stats[entry.Path]
+		uncounted[entry.Path] = !ok && entry.Status == agentsdomain.ChangeAdded
+		files[entry.Path] = api.MissionChangedFile{
+			Path: entry.Path, Status: entry.Status, Untracked: entry.Untracked,
+			Additions: st.Additions, Deletions: st.Deletions, Binary: st.Binary,
+		}
+	}
+
+	return files, uncounted, nil
+}
+
+// writtenSince lists the agent's files that differ from the start commit in
+// the working tree, whoever committed them since.
+func (r missionRepo) writtenSince(ctx context.Context, start string, touched map[string]agentsdomain.AgentTouch) ([]api.MissionChangedFile, error) {
+	if start == "" || start == r.head {
+		return nil, nil
+	}
+
+	paths := make([]string, 0, len(touched))
+
+	for path := range touched {
+		if r.contains(path) {
+			paths = append(paths, path)
+		}
+	}
+
+	var files []api.MissionChangedFile
+
+	for chunk := range slices.Chunk(paths, missionPathsPerGit) {
+		out, err := gitrepo.Output(ctx, r.root, append([]string{"diff", "--name-status", "-z", gitNoRenames, "--ignore-submodules=all", start, "--"}, chunk...)...)
+		if err != nil {
+			return nil, err
+		}
+
+		stats, err := r.numstat(ctx, start, chunk)
+		if err != nil {
+			return nil, err
+		}
+
+		for path, status := range agentsdomain.ParseNameStatus(out) {
+			st := stats[path]
+			files = append(files, api.MissionChangedFile{
+				Path: path, Status: status, Base: start,
+				Additions: st.Additions, Deletions: st.Deletions, Binary: st.Binary,
+			})
+		}
+	}
+
+	return files, nil
+}
+
+// collectMissionChanges joins the agent's files, compared with the commit the
+// mission started from, with the files that differ from HEAD (INK-17, D12).
+func collectMissionChanges(ctx context.Context, repo missionRepo, created time.Time, touched map[string]agentsdomain.AgentTouch, marks moduleMarks) (api.MissionChangesResponse, error) {
+	resp := api.MissionChangesResponse{Root: repo.root, Base: missionChangesBase, BaseCommit: repo.head}
+
+	byPath, uncounted, err := repo.uncommitted(ctx)
+	if err != nil {
+		return resp, err
+	}
+
+	if resp.StartCommit, err = repo.startCommit(ctx, created); err != nil {
+		return resp, err
+	}
+
+	written, err := repo.writtenSince(ctx, resp.StartCommit, touched)
+	if err != nil {
+		return resp, err
+	}
+
+	for _, f := range written {
+		// An untracked file is on disk, though the start commit had it under
+		// git: it stays as git status lists it.
+		if !byPath[f.Path].Untracked {
+			byPath[f.Path] = f
+			uncounted[f.Path] = false
+		}
+	}
+
+	resp.Files = slices.AppendSeq(make([]api.MissionChangedFile, 0, len(byPath)), maps.Values(byPath))
+	markChangedFiles(resp.Files, touched, marks)
+
+	if len(resp.Files) > maxMissionChangedFiles {
+		resp.Files, resp.Truncated = resp.Files[:maxMissionChangedFiles], true
+	}
+
+	countMissionChanges(ctx, &resp, uncounted)
 
 	return resp, nil
 }
 
-// changedFiles joins status entries with their line counts, counting an
-// untracked file's lines within a byte budget; true when it stopped at the cap.
-func changedFiles(ctx context.Context, root string, entries []agentsdomain.GitStatusEntry, stats map[string]agentsdomain.Numstat) ([]api.MissionChangedFile, bool) {
-	files := make([]api.MissionChangedFile, 0, min(len(entries), maxMissionChangedFiles))
-	budget := int64(maxUntrackedCountBytes)
-
-	for _, entry := range entries {
-		if len(files) == maxMissionChangedFiles {
-			return files, true
-		}
-
-		f := api.MissionChangedFile{Path: entry.Path, Status: entry.Status, Untracked: entry.Untracked}
-
-		if st, ok := stats[entry.Path]; ok {
-			f.Additions, f.Deletions, f.Binary = st.Additions, st.Deletions, st.Binary
-		} else if entry.Status == agentsdomain.ChangeAdded && budget > 0 && ctx.Err() == nil {
-			f.Additions, f.Binary = countFileLines(filepath.Join(root, filepath.FromSlash(entry.Path)), &budget)
-		}
-
-		files = append(files, f)
-	}
-
-	return files, false
-}
-
-// markAgentFiles flags the agent's paths, totals the counts and sorts this
-// agent's files first, each group by path.
-func markAgentFiles(resp *api.MissionChangesResponse, touched map[string]agentsdomain.AgentTouch) {
-	for i := range resp.Files {
-		f := &resp.Files[i]
+// markChangedFiles flags the files of critical modules, those other projects
+// use and the agent's own, and sorts them in that order, each group by path.
+func markChangedFiles(files []api.MissionChangedFile, touched map[string]agentsdomain.AgentTouch, marks moduleMarks) {
+	for i := range files {
+		f := &files[i]
 
 		if touch, ok := touched[f.Path]; ok {
 			at := touch.LastAt
 			f.ByAgent, f.Writes, f.LastSeq, f.LastAt = true, touch.Writes, touch.LastSeq, &at
+		}
+
+		f.Module, f.Critical = marks.critical(f.Path)
+		f.UsedBy = marks.usedBy(f.Path)
+	}
+
+	slices.SortFunc(files, func(x, y api.MissionChangedFile) int {
+		return cmp.Or(
+			trueFirst(x.Critical, y.Critical),
+			trueFirst(len(x.UsedBy) > 0, len(y.UsedBy) > 0),
+			trueFirst(x.ByAgent, y.ByAgent),
+			strings.Compare(x.Path, y.Path),
+		)
+	})
+}
+
+// trueFirst compares two flags so that a sort puts the set ones first.
+func trueFirst(x, y bool) int {
+	switch {
+	case x == y:
+		return 0
+	case x:
+		return -1
+	default:
+		return 1
+	}
+}
+
+// countMissionChanges counts the lines of the files git did not, within a byte
+// budget, and totals the list.
+func countMissionChanges(ctx context.Context, resp *api.MissionChangesResponse, uncounted map[string]bool) {
+	budget := int64(maxUntrackedCountBytes)
+
+	for i := range resp.Files {
+		f := &resp.Files[i]
+
+		if uncounted[f.Path] && budget > 0 && ctx.Err() == nil {
+			f.Additions, f.Binary = countFileLines(filepath.Join(resp.Root, filepath.FromSlash(f.Path)), &budget)
+		}
+
+		if f.ByAgent {
 			resp.AgentFiles++
 		}
 
 		resp.Additions += f.Additions
 		resp.Deletions += f.Deletions
 	}
-
-	sort.SliceStable(resp.Files, func(i, j int) bool {
-		if resp.Files[i].ByAgent != resp.Files[j].ByAgent {
-			return resp.Files[i].ByAgent
-		}
-
-		return resp.Files[i].Path < resp.Files[j].Path
-	})
-}
-
-func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	// --no-optional-locks: a read must never take .git/index.lock while the
-	// agent commits in the same repository.
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", dir}, args...)...) //nolint:gosec // fixed git executable, fixed subcommands, dir verified inside workspace roots
-
-	var stderr bytes.Buffer
-
-	cmd.Stderr = &stderr
-
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
-	}
-
-	return out, nil
 }
 
 // countFileLines counts an untracked file's lines as git's numstat would for

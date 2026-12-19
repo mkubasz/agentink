@@ -53,6 +53,7 @@ Commands:
   spec sync [--agent A…] [--all] [--project P|--dir D] [--from SRC] [--dry-run]  update agent skills (spec-flow, spec*, ink)
   plan ls [--project P]                   list base plans and progress
   plan next <plan> [--project P]          first unclosed item in a base plan
+  module ls [--project P]                 the owner's module map + uncommitted files of critical modules here
   mission ls [--project P] [--status S] [--limit N]
   mission preview [--project P] [--profile agy] [--workflow W] [--tag T] "<prompt>"
   mission launch [--project P] [--profile agy] [--spec-id ID] [--idempotency-key K] "<prompt>"
@@ -158,6 +159,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		"spec":     c.spec,
 		"plan":     c.plan,
 		"mission":  c.mission,
+		"module":   c.module,
 		"graph":    c.graph,
 		"report":   c.report,
 		keyScout:   c.scout,

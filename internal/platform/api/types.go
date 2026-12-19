@@ -803,22 +803,34 @@ type MissionChangedFile struct {
 	Writes    int        `json:"writes,omitempty"`
 	LastSeq   int64      `json:"last_seq,omitempty"`
 	LastAt    *time.Time `json:"last_at,omitempty"`
+	// Base is the commit this file is compared with when it is not HEAD: the
+	// mission's start, for a file the agent wrote (INK-17).
+	Base string `json:"base,omitempty"`
+	// Critical marks a file of a module the owner marked as important in the
+	// project's map; Module is that module's name.
+	Critical bool   `json:"critical,omitempty"`
+	Module   string `json:"module,omitempty"`
+	// UsedBy names the projects whose modules depend on this file.
+	UsedBy []string `json:"used_by,omitempty"`
 }
 
-// MissionChangesResponse is GET /v1/missions/{id}/changes: the working tree of
-// the mission's repository against its base (HEAD until a launch snapshot
-// exists), this agent's files first.
+// MissionChangesResponse is GET /v1/missions/{id}/changes: what the mission's
+// agent wrote since StartCommit, committed or not, then the other files that
+// differ from HEAD (Base, BaseCommit) in the working tree; the files of
+// critical modules, then those other projects use, come before both. StartCommit is empty when the branch has
+// no commit from before the mission.
 type MissionChangesResponse struct {
-	MissionID  string               `json:"mission_id"`
-	Project    string               `json:"project,omitempty"`
-	Root       string               `json:"root"`
-	Base       string               `json:"base"`
-	BaseCommit string               `json:"base_commit,omitempty"`
-	Files      []MissionChangedFile `json:"files"`
-	AgentFiles int                  `json:"agent_files"`
-	Additions  int                  `json:"additions"`
-	Deletions  int                  `json:"deletions"`
-	Truncated  bool                 `json:"truncated,omitempty"`
+	MissionID   string               `json:"mission_id"`
+	Project     string               `json:"project,omitempty"`
+	Root        string               `json:"root"`
+	Base        string               `json:"base"`
+	BaseCommit  string               `json:"base_commit,omitempty"`
+	StartCommit string               `json:"start_commit,omitempty"`
+	Files       []MissionChangedFile `json:"files"`
+	AgentFiles  int                  `json:"agent_files"`
+	Additions   int                  `json:"additions"`
+	Deletions   int                  `json:"deletions"`
+	Truncated   bool                 `json:"truncated,omitempty"`
 }
 
 // AttachmentResponse is returned by POST /v1/attachments when uploading an
