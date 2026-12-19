@@ -341,9 +341,13 @@ func TestDeliverAnswer_WorkerPoolRunsDistinctTargetsConcurrently(t *testing.T) {
 		inFlight atomic.Int32
 		peak     atomic.Int32
 		calls    atomic.Int32
+		overlap  = make(chan struct{})
+		once     sync.Once
 	)
 
-	runner := func(_ context.Context, _ ...string) error {
+	// The first delivery waits until a second one runs beside it, so the test
+	// does not depend on how fast the publishing loop feeds the queue.
+	runner := func(ctx context.Context, _ ...string) error {
 		cur := inFlight.Add(1)
 
 		for {
@@ -354,6 +358,16 @@ func TestDeliverAnswer_WorkerPoolRunsDistinctTargetsConcurrently(t *testing.T) {
 		}
 
 		defer inFlight.Add(-1)
+
+		if cur >= 2 {
+			once.Do(func() { close(overlap) })
+		}
+
+		select {
+		case <-overlap:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 
 		time.Sleep(4 * time.Millisecond)
 		calls.Add(1)
@@ -366,7 +380,7 @@ func TestDeliverAnswer_WorkerPoolRunsDistinctTargetsConcurrently(t *testing.T) {
 	refs := domain.NewRefs()
 
 	w := deliveranswer.New(deliveranswer.Options{
-		Bus: b, Refs: refs, CmdTimeout: 2 * time.Second, Concurrency: poolSize, QueueSize: 128,
+		Bus: b, Refs: refs, CmdTimeout: 30 * time.Second, Concurrency: poolSize, QueueSize: 128,
 		Runner: runner, Now: func() time.Time { return at },
 	})
 
@@ -384,11 +398,11 @@ func TestDeliverAnswer_WorkerPoolRunsDistinctTargetsConcurrently(t *testing.T) {
 
 	w.Close()
 
-	if got := calls.Load(); got != questionCount*2 {
-		t.Fatalf("rex calls = %d, want %d", got, questionCount*2)
-	}
-
 	if got := peak.Load(); got < 2 || got > poolSize {
 		t.Fatalf("peak delivery concurrency = %d, want in [2, %d]", got, poolSize)
+	}
+
+	if got := calls.Load(); got != questionCount*2 {
+		t.Fatalf("rex calls = %d, want %d", got, questionCount*2)
 	}
 }

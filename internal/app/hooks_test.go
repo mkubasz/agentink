@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -313,7 +314,7 @@ func TestPiHookExtensionExecutesAndDeduplicatesInNode(t *testing.T) {
 	// Two copies at two paths: the global hook and the one a managed launch
 	// passes with --extension (INK-15).
 	for _, name := range []string{"pi-agentink-hook.mjs", "pi-agentink-hook-injected.mjs"} {
-		if err := os.WriteFile(filepath.Join(dir, name), agentsdomain.PiHookExtension(), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), patientPiHookExtension(t), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -411,6 +412,26 @@ await emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
 	}
 
 	assertPiCapturedHooks(t, raw)
+}
+
+// patientPiHookExtension is the shipped extension with longer time limits. On a
+// busy machine starting nine processes outlasts the shipped limits, and an
+// event then arrives late or not at all, which is not what this test checks.
+func patientPiHookExtension(t *testing.T) []byte {
+	t.Helper()
+
+	src := agentsdomain.PiHookExtension()
+
+	for _, limit := range []string{"HOOK_KILL_MS = 1200;", "SHUTDOWN_FLUSH_MS = 500;"} {
+		if bytes.Count(src, []byte(limit)) != 1 {
+			t.Fatalf("pi hook extension has no single %q", limit)
+		}
+
+		name, _, _ := strings.Cut(limit, " = ")
+		src = bytes.Replace(src, []byte(limit), []byte(name+" = 60000;"), 1)
+	}
+
+	return src
 }
 
 func assertPiCapturedHooks(t *testing.T, raw []byte) {

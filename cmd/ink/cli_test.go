@@ -23,9 +23,8 @@ import (
 func daemon(t *testing.T) (socket, dataDir string) {
 	t.Helper()
 
-	dir := t.TempDir()
-	dataDir = filepath.Join(dir, "data")
-	socket = filepath.Join(dir, "d.sock")
+	dataDir = filepath.Join(t.TempDir(), "data")
+	socket = filepath.Join(shortSocketDir(t), "d.sock")
 
 	a, err := app.New(config.Config{DataDir: dataDir, SocketPath: socket}, "test", slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -47,6 +46,19 @@ func daemon(t *testing.T) (socket, dataDir string) {
 	t.Cleanup(func() { cancel(); <-done; _ = a.Close() })
 
 	return socket, dataDir
+}
+
+func shortSocketDir(t *testing.T) string {
+	t.Helper()
+
+	dir, err := os.MkdirTemp("", "ink") //nolint:usetesting // t.TempDir carries the test name, which can pass the 104-byte limit of a macOS socket path
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	return dir
 }
 
 type result struct {
