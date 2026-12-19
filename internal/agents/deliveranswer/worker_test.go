@@ -24,6 +24,11 @@ const (
 	qBlock      = "01JBQ4P9V7G3ZK8XW2M5N6C7D1"
 	qBadTarget  = "01JBQ4P9V7G3ZK8XW2M5N6C7D2"
 	secretWords = "SUPER_SECRET_OWNER_ANSWER_DO_NOT_LEAK"
+
+	flagNoStart = "--autostart=false"
+	flagServer  = "--server"
+	flagSession = "--session"
+	flagBlock   = "--block"
 )
 
 type callRecorder struct {
@@ -117,7 +122,7 @@ func assertRexCalls(t *testing.T, calls [][]string) {
 	}
 
 	sendArgs := calls[0]
-	for _, want := range []string{"--autostart=false", "--block", "blk-1", "--server", "--"} {
+	for _, want := range []string{flagNoStart, flagBlock, "blk-1", flagServer, "--"} {
 		if !slices.Contains(sendArgs, want) {
 			t.Fatalf("rex send missing %q: %+v", want, sendArgs)
 		}
@@ -133,7 +138,7 @@ func assertRexCalls(t *testing.T, calls [][]string) {
 	}
 
 	keyArgs := calls[1]
-	if keyArgs[0] != "send-key" || keyArgs[len(keyArgs)-1] != "enter" || !slices.Contains(keyArgs, "--autostart=false") {
+	if keyArgs[0] != "send-key" || keyArgs[len(keyArgs)-1] != "enter" || !slices.Contains(keyArgs, flagNoStart) {
 		t.Fatalf("unexpected rex send-key args: %+v", keyArgs)
 	}
 }
@@ -247,7 +252,7 @@ func TestDeliverAnswer_SessionTargetAndMissingRexEmitExpectedEvents(t *testing.T
 	wSess.Close()
 
 	calls := rec.snapshot()
-	if len(calls) != 2 || !slices.Contains(calls[0], "--session") || !slices.Contains(calls[0], "sess-9") {
+	if len(calls) != 2 || !slices.Contains(calls[0], flagSession) || !slices.Contains(calls[0], "sess-9") {
 		t.Fatalf("session target calls = %+v", calls)
 	}
 
@@ -404,5 +409,81 @@ func TestDeliverAnswer_WorkerPoolRunsDistinctTargetsConcurrently(t *testing.T) {
 
 	if got := calls.Load(); got != questionCount*2 {
 		t.Fatalf("rex calls = %d, want %d", got, questionCount*2)
+	}
+}
+
+// While inkd's own REX_BLOCK is a live pane, rex looks for --block only in that
+// pane's session, so a wake that names the block alone misses every other one.
+func TestDeliverAnswer_NamesTheSessionOfTheBlock(t *testing.T) {
+	t.Parallel()
+
+	const blockID = "block:b-1"
+
+	tests := []struct {
+		name string
+		rex  string
+		want []string
+	}{
+		{
+			name: "a full block id stands for its session",
+			rex:  `{"block":"block:b-1"}`,
+			want: []string{flagNoStart, flagSession, blockID, flagBlock, blockID},
+		},
+		{
+			name: "a full block id wins over a session the pane may have left",
+			rex:  `{"block":"block:b-1","session":"session:old","server":"srv-1"}`,
+			want: []string{flagNoStart, flagServer, "srv-1", flagSession, blockID, flagBlock, blockID},
+		},
+		{
+			name: "a block label keeps the session it came with",
+			rex:  `{"block":"logs","session":"session:s-1"}`,
+			want: []string{flagNoStart, flagSession, "session:s-1", flagBlock, "logs"},
+		},
+		{
+			name: "a block label alone",
+			rex:  `{"block":"logs"}`,
+			want: []string{flagNoStart, flagBlock, "logs"},
+		},
+		{
+			name: "a session alone",
+			rex:  `{"session":"session:s-1"}`,
+			want: []string{flagNoStart, flagSession, "session:s-1"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			at := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+			refs := domain.NewRefs()
+			rec := &callRecorder{}
+
+			if err := refs.Apply(askedEnvelope(t, qBlock, `{"orchestrator":"rex","rex":`+tt.rex+`}`, at)); err != nil {
+				t.Fatal(err)
+			}
+
+			w := deliveranswer.New(deliveranswer.Options{Refs: refs, CmdTimeout: 2 * time.Second, Runner: rec.run})
+			if err := w.Handle(context.Background(), confirmedEnvelope(qBlock, at.Add(time.Minute))); err != nil {
+				t.Fatal(err)
+			}
+
+			w.Close()
+
+			calls := rec.snapshot()
+			if len(calls) != 2 {
+				t.Fatalf("rex calls = %+v, want send and send-key", calls)
+			}
+
+			send := calls[0]
+			if got := send[1 : len(send)-2]; send[0] != "send" || !slices.Equal(got, tt.want) {
+				t.Errorf("rex send target = %v, want %v", got, tt.want)
+			}
+
+			key := calls[1]
+			if got := key[1 : len(key)-1]; key[0] != "send-key" || !slices.Equal(got, tt.want) {
+				t.Errorf("rex send-key target = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

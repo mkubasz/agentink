@@ -27,6 +27,7 @@ const (
 	defaultConcurrency = 8
 	targetLockStripes  = 64
 	defaultCmdTimeout  = 10 * time.Second
+	rexBlockIDPrefix   = "block:"
 	macRexRelPath      = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 )
 
@@ -450,10 +451,12 @@ func buildRexPromptArgs(ref domain.AgentRef, prompt string) ([]string, []string,
 		base = append(base, "--server", ref.RexServer)
 	}
 
+	if session := rexSession(ref); session != "" {
+		base = append(base, "--session", session)
+	}
+
 	if ref.RexBlock != "" {
 		base = append(base, "--block", ref.RexBlock)
-	} else {
-		base = append(base, "--session", ref.RexSession)
 	}
 
 	sendArgs := make([]string, 0, len(base)+3)
@@ -467,6 +470,18 @@ func buildRexPromptArgs(ref domain.AgentRef, prompt string) ([]string, []string,
 	keyArgs = append(keyArgs, "enter")
 
 	return sendArgs, keyArgs, nil
+}
+
+// rexSession names the session to look for the pane in. Without it, and while
+// inkd's own REX_BLOCK is a live pane, rex searches only that pane's session.
+// Rex takes a full block id for the session that holds the block now, which
+// stays right when the pane has moved.
+func rexSession(ref domain.AgentRef) string {
+	if strings.HasPrefix(ref.RexBlock, rexBlockIDPrefix) {
+		return ref.RexBlock
+	}
+
+	return ref.RexSession
 }
 
 func (w *Worker) emit(ctx context.Context, j job, qid, eventType, reason string) {
