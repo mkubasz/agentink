@@ -1,7 +1,7 @@
 ---
 id: INK-18
 title: Launching a mission opens it and clears the goal prompt
-step: developer
+step: done
 status: doing
 mode: session
 level: light
@@ -10,7 +10,7 @@ repo: agentink
 vault: Tickets/INK-18-launching-a-mission-opens-it-and-clears-the-goal-prompt
 created: 2026-12-19
 updated: 2026-12-19
-tags: [spec/INK-18, step/developer, branch/main, status/doing]
+tags: [spec/INK-18, step/done, branch/main, status/doing]
 ---
 <!-- spec-card -->
 
@@ -39,3 +39,5 @@ Po "Launch in Rex" panel przenosi właściciela do uruchomionej misji, a pole "M
 - 2026-12-19 14:56 — fix: entered at the developer
 - 2026-12-19 15:11 — 2 questions waiting on the user
 - 2026-12-19 15:20 — answered: Go cleanup first, then one more review
+- 2026-12-19 15:42 — developer done: gate green, committed a020fb3
+- 2026-12-19 15:42 — qa done: gate green
