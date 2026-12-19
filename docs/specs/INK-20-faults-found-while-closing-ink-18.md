@@ -46,3 +46,4 @@ Usterki znalezione w recenzjach INK-18, wszystkie starsze niż INK-18 poza punkt
 - 2026-12-19 15:43 — level medium — spec: several areas, each fault small, some need a decision
 - 2026-12-19 18:30 — from INK-17: the Polish panel shows the hub's refusals in English (internal/web/assets/app.js:260, 290, 851, 2246)
 - 2026-12-19 18:30 — from INK-17: no automatic test for the DOM part of the Modules window's close guard, nor for a dependency read that runs into its 2 s limit
+- 2026-12-19 21:41 — from INK-22: a failed wake (DeliveryFailed) is shown nowhere in the panel; the owner sees a confirmed answer and an agent that does not move
