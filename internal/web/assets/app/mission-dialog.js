@@ -28,6 +28,7 @@ export function createMissionDialogController(ctx) {
     openMissionTimeline,
     getMissionsController,
     getMissionDialogAttachments,
+    selectProjectFilter,
     switchView,
     refreshAll,
   } = ctx;
@@ -718,8 +719,14 @@ export function createMissionDialogController(ctx) {
 
     const endpoint = proj ? `/v1/projects/${encodeURIComponent(proj.slug)}/missions` : '/v1/missions';
 
+    const promptEl = document.getElementById('m-prompt');
+    const launchedText = promptEl.value;
+    const attachments = getMissionDialogAttachments();
+    const launchedItems = attachments?.getItems() ?? [];
+    let m;
+
     try {
-      const m = await apiFetch(endpoint, {
+      m = await apiFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -734,24 +741,39 @@ export function createMissionDialogController(ctx) {
           skip_permissions: f.skipPermissions || undefined,
         }),
       });
-      state.missionIdempKey = newMissionKey();
-      statusEl.textContent = `Launched ${m.mission_id} (${m.status}).`;
-      showBanner(`Launched ${m.profile} mission in Rex${proj ? ` for ${proj.name}` : ' (Global)'}.`);
-      getMissionsController()?.selectRun(m.mission_id);
-      await refreshAll();
-      renderMissionHistoryInDialog();
-      if (state.view === 'missions') {
-        document.getElementById('m-prompt').value = '';
-        getMissionDialogAttachments()?.clear();
-        document.getElementById('mission-dialog')?.close();
-      }
     } catch (err) {
-      state.missionIdempKey = newMissionKey();
       const detail = err?.status ? `${err.message} (HTTP ${err.status})` : err?.message || 'Mission launch failed.';
       showMissionFormError(detail);
+      return;
     } finally {
+      state.missionIdempKey = newMissionKey();
       syncMissionProfilesAndBanner();
     }
+
+    statusEl.textContent = `Launched ${m.mission_id} (${m.status}).`;
+    showBanner(`Launched ${m.profile} mission in Rex${proj ? ` for ${proj.name}` : ' (Global)'}.`);
+
+    if (promptEl.value === launchedText) promptEl.value = '';
+    attachments?.discard(launchedItems);
+    /* A launch takes seconds: what was typed or attached meanwhile is the next draft, so leave its author there. */
+    if (!readMissionFormInputs().prompt && !attachments?.isUploading()) {
+      document.getElementById('mission-dialog')?.close();
+      openLaunchedMission(m);
+    }
+    await refreshAll();
+  }
+
+  function openLaunchedMission(m) {
+    const project = m.project || '';
+    if (state.project && state.project !== project) {
+      selectProjectFilter(project);
+    }
+    /* selectRun falls back to the first run when the list does not hold the id yet. */
+    if (!state.missions.some((x) => x.mission_id === m.mission_id)) {
+      state.missions = [m, ...state.missions];
+    }
+    getMissionsController()?.selectRun(m.mission_id);
+    switchView('missions');
   }
 
   async function submitMissionCopy(event) {

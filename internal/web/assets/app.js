@@ -1233,6 +1233,7 @@ const missionDialogCtrl = createMissionDialogController({
   openMissionTimeline: (ms) => openMissionTimeline(ms),
   getMissionsController: () => missionsController,
   getMissionDialogAttachments: () => missionDialogAttachments,
+  selectProjectFilter,
   switchView,
   refreshAll,
 });

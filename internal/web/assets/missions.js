@@ -1642,6 +1642,7 @@ export function createMissionsController(deps) {
     ui.selectedId = id;
     ui.kindFilter = 'all';
     ui.statusFilter = 'all';
+    ui.profileFilter = '';
     ui.search = '';
     syncSegmented('missions-kind', 'all');
     syncStatusTabs('all');
