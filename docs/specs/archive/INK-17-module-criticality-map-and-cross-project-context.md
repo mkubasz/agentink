@@ -2,7 +2,7 @@
 id: INK-17
 title: Module criticality map and cross-project context
 step: done
-status: doing
+status: done
 mode: session
 level: medium
 branch: main
@@ -10,30 +10,22 @@ repo: agentink
 vault: Tickets/INK-17-module-criticality-map-and-cross-project-context
 created: 2026-12-19
 updated: 2026-12-19
-tags: [spec/INK-17, step/done, branch/main, status/doing]
+tags: [spec/INK-17, step/done, branch/main, status/done]
 ---
 <!-- spec-card -->
 
 # INK-17 — Module criticality map and cross-project context
 
 ## Summary
-The owner marks a project's paths as modules with an importance and a priority. Launched agents are told which modules matter more, the Changes tab lists critical modules first with a "Critical module" note, and the owner sees which critical changes reached `origin/main`. A module can point at a path in another registered project, with basic metadata for the agent and a note on the supplier's side.
+The owner marks a project's paths as modules with an importance and a priority, in the panel's "Modules" window; launched agents are told which modules matter more, and nothing stops them.
+The Changes tab keeps an agent's files after a commit and lists critical modules first with a "Critical module" note; "What shipped" lists the commits on `origin/main` that touched them.
+A module can point at a path in another registered project: the agent gets that path's last commits and open specs, and the supplier's side says who uses it.
 
-## Plan
-**Delivers:** none (no base plan names it) · **Built by:** one implementer · **Extra file:** none · **ADR:** [0021](../adr/0021-module-map-lives-in-the-hub.md) proposed
-**Mechanism:** none. The map is a setting with no lifecycle, and a mission stores nothing new: its start commit is computed from `created_at` on every read.
-
-**Must not:** change the mission prompt of a project without a map (byte for byte); block or delay a launch (module block ≤ 3000 bytes; over the prompt limit the metadata goes first, then the block); stop or message an agent; write to any project's files; change the existing fields of `/changes` and `/v1/files/content`.
-
-The files each task touches are in the architect's note (`03-architect.md`, *Tasks*).
-
-- [x] 1. Map in the hub → mission prompt: `ProjectModulesSet` with a revision, panel-only write route, importance and "in progress now" lines, the propose-in-Inbox line — D5, D6, D10, D11, D14 · proved by `go test ./internal/app/ -run '^TestModuleMap_' -count=1` and `go test ./internal/projects/modulemap/ -run '^TestModuleMap' -count=1`
-- [x] 2. "Modules" window in the panel: add, edit and remove a path, name, importance, priority, note, production ref; stale revision and dead path visible; en and pl — D1, D6, D7, D10 · proved by `node --test internal/web/tests/modules.test.mjs`
-- [x] 3. Changes since the mission started: files the agent wrote compared with the start commit whenever they are committed, others only while uncommitted; agy's `edit_file`/`write_file`/`Path` recognised in Go and in the panel — D12 (replaces INK-13 D4) · proved by `go test ./internal/app/ -run '^TestMissionChanges' -count=1`, `go test ./internal/agents/domain/ -run '^TestAgentTouchedPaths' -count=1` and `node --test internal/web/tests/mission-changes.test.mjs`
-- [x] 4. Critical modules first in Changes, with the note and the author (agent or unknown), marked before the 2000-file cap — D2 · proved by `go test ./internal/app/ -run '^TestMissionChanges_CriticalModulesFirst$' -count=1` and `node --test internal/web/tests/mission-changes.test.mjs`
-- [x] 5. Dependencies between projects: path, note, last 3 commits and open specs naming the path in the prompt (collected in at most 2 s, kept 60 s); "used by: <project>" on the supplier's side — D8, D9, D13 · proved by `go test ./internal/app/ -run '^TestModuleDependencies' -count=1`
-- [x] 6. "What shipped": `GET /v1/projects/{slug}/modules/shipped` and its tab, the last 200 commits on the production ref that touch critical modules, with the ref's date, no network — D7 · proved by `go test ./internal/app/ -run '^TestShippedModules' -count=1`
-- [x] 7. `ink module ls`: the map and the uncommitted files of critical modules, read only; a line in the `ink` skill — D4, D15 · proved by `go test ./cmd/ink/ -run '^TestModuleLs' -count=1`
+## Shipped
+- `b397df3` feat(projects): module map, critical changes and cross-project context
+- `4f56834` docs(spec): INK-17 gate green
+- Live on the owner's `inkd` since 2026-12-19 17:22, with `internal/platform/eventlog` marked critical.
+- CI: not run, `main` not pushed. Local: `just gate`, `race`, `web-test` (97), `web-check`, `contracts`, `e2e` rc 0 on the committed code.
 
 | # | Behaviour | Where | Command | Result |
 |---|---|---|---|---|
@@ -48,6 +40,33 @@ The files each task touches are in the architect's note (`03-architect.md`, *Tas
 | G9 | `ink module ls` prints the map and the changed critical files, exit 0 | local | `go test ./cmd/ink/ -run '^TestModuleLs' -count=1 -v` | ✅ 17:14: 5 of 5 `TestModuleLs` PASS |
 | G10 | a real mission gets the module block, seen in the first `prompt` record of its activity | live Rex (**the owner starts it**) | launch from the panel, then `ink mission show <id> --json` | ✅ 18:19, mission `01MA7N0VVZSR021C83PCPGW7RH` (Claude Code, `sonnet`) launched by the owner: the first `prompt` record (seq 2) holds "Modules the owner marked in this project" with `internal/platform/eventlog`: more important module, and the agent's only answer names that module. The hub calls itself `425ef4e-dirty`: built 17:09 from the tree committed as `b397df3`, no code file changed after the build |
 | G11 | the repository's gate | local | `just gate`, `just race`, `just web-test`, `just e2e` | ✅ 17:08–17:10 on the tree committed as `b397df3` (build cycle, round 2): `just gate`, `race` (57 packages), `web-test` (97 of 97), `web-check`, `contracts` (46), `e2e` all rc=0; no code changed since |
+
+## Decisions
+- D1 scope → all four parts, starting from the map (owner)
+- D2 who is told about a critical change → only the owner, at the end: critical modules on top of the diff with a note (owner)
+- D3 does the agent stop before a critical change → no (owner)
+- D4 extra verification → nothing for now, at most a command that informs (owner)
+- D5 effect on effort → none, only a line in the prompt (owner)
+- D6 scale → two axes, importance and priority (owner) · [ADR 0021](../../adr/0021-module-map-lives-in-the-hub.md)
+- D7 "in production" → the commit is on the production ref, `origin/main` by default (owner)
+- D8 context of another project → a path and basic metadata; semantic search later (owner) · ADR 0021
+- D9 note on the supplier's side → yes (owner) · ADR 0021
+- D10 who edits the map → the owner; an agent proposes in the Inbox (owner) · ADR 0021
+- D11 where the map lives → in the hub, written only by the panel (owner) · ADR 0021
+- D12 Changes after a commit → the agent's files since the mission started, others' only while uncommitted; replaces INK-13 D4 (owner)
+- D13 what an agent may do in the other project → read the named path, ask in the Inbox for a change (owner) · ADR 0021
+- D14 priority in the prompt → yes, as "in progress now" (owner)
+- D15 `ink module ls` → yes, read only (owner)
+- QA 2 files Claude writes by command → close this spec, a separate one for that (owner)
+
+## Open
+- Files an agent changes by command are not recognised, so Claude's leave Changes after a commit → INK-21
+- The Polish panel shows the hub's refusals in English (`internal/web/assets/app.js:260`, `290`, `851`, `2246`) → INK-20
+- No automatic test for the DOM part of the "Modules" close guard, nor for a dependency read that runs into its 2 s limit → INK-20
+- Semantic search and loading of other projects' structure (D8) → no spec yet, the owner's later idea
+- `main` is not pushed; a push waits for the owner
+
+Working notes: `git show 4f56834:docs/specs/INK-17-module-criticality-map-and-cross-project-context.md` · vault `Tickets/INK-17-module-criticality-map-and-cross-project-context/`
 
 ## Log
 - 2026-12-19 14:53 — spec opened on `main`
@@ -68,3 +87,4 @@ The files each task touches are in the architect's note (`03-architect.md`, *Tas
 - 2026-12-19 17:21 — 2 questions waiting on the user: G10 (live mission) and changes Claude makes by command
 - 2026-12-19 18:28 — answered
 - 2026-12-19 18:28 — qa done: gate green
+- 2026-12-19 18:30 — closed

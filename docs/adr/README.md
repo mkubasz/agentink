@@ -24,7 +24,7 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0016](0016-mission-activity-hooks-and-per-mission-history.md) | Mission activity from agent hooks, kept per mission beside the event log | accepted |
 | [0017](0017-codemirror6-json-viewer-rich-markdown-and-attachments.md) | Vendored CodeMirror 6 review tool, lazy JSON viewer, rich Markdown, and local attachments | proposed |
 | [0020](0020-orders-bounded-context-and-writable-base-plans.md) | Orders bounded context (`internal/orders/`) and writable Base Plans (`docs/plans/*.md`) | accepted |
-| [0021](0021-module-map-lives-in-the-hub.md) | The module map lives in the hub and only the panel writes it | proposed |
+| [0021](0021-module-map-lives-in-the-hub.md) | The module map lives in the hub and only the panel writes it | accepted |
 
 ## Template
 

@@ -1,8 +1,8 @@
 # 0021 — The module map lives in the hub and only the panel writes it
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-19 — accepted on `INK-17`'s green gate, `G1`–`G11`)
 - **Date:** 2026-12-19
-- **Spec:** docs/specs/INK-17-module-criticality-map-and-cross-project-context.md · **Decision point:** D11 (with D6, D8, D9, D10, D13)
+- **Spec:** [INK-17](../specs/archive/INK-17-module-criticality-map-and-cross-project-context.md) · **Decision point:** D11 (with D6, D8, D9, D10, D13)
 
 ## Context
 The owner marks paths of a project as modules, each with an importance and a
@@ -18,7 +18,7 @@ them like any other file. The hub's own data, such as the project registry
 (ADR 0001, ADR 0005). Neither place enforces "owner only" by itself.
 
 Projects also know nothing about each other, and the mission block tells the
-agent not to guess another project (`internal/agents/domain/skills.go:265`).
+agent not to guess another project (`internal/agents/domain/skills.go:282`).
 ADR 0011 keeps projects separate and lets them meet by contract.
 
 ## Decision
@@ -31,8 +31,8 @@ ADR 0011 keeps projects separate and lets them meet by contract.
 - The map also holds the production ref (default `origin/main`) and, per module,
   dependencies: a registered project, a path in it and a note.
 - The only write route is on the panel's HTTP listener behind `LocalLaunchGuard`
-  (`internal/platform/httpapi/listen.go:67`). The Unix socket, `ink` and MCP can
-  read the map and cannot write it.
+  (`internal/platform/httpapi/listen.go:67`). The Unix socket has the
+  read alone, which is what `ink module ls` uses; MCP has no tool for the map.
 - The map informs. It never stops, messages or reconfigures an agent. A
   dependency lets the agent read the named path; a change there is asked for in
   the Inbox.
@@ -57,5 +57,13 @@ ADR 0011 keeps projects separate and lets them meet by contract.
 - `ProjectModulesSet` stays readable for as long as the log does; a new shape is
   a new event or an added optional field.
 - Moving to a file later means exporting a handful of paths and a new ADR.
-- To verify: the socket has no write route, a stale revision gives 409, and a
-  project without a map gets the same mission prompt as before, byte for byte.
+- The map reaches only missions that the hub launches. A session opened by hand
+  gets no block and has to run `ink module ls`.
+- The "Critical module" note in the Changes tab is only as good as the hub's
+  knowledge of who wrote a file. Claude Code now writes files by shell command,
+  which the hub does not recognise: such a file is marked "author unknown" while
+  it is uncommitted and leaves the tab after a commit. The map, the prompt and
+  *What shipped* do not depend on it. INK-21 decides how to close this gap.
+- Verified at the gate: the socket has no write route, a stale revision gives
+  409, a project without a map gets the same mission prompt as before, byte for
+  byte, and a live mission had the marked module in its first prompt.
