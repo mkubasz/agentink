@@ -66,3 +66,4 @@ Working notes: vault `Tickets/INK-13-mission-change-review-with-codemirror-diffs
 - 2026-12-18 14:41 — task 2: GET /v1/missions/{id}/changes (git status+numstat vs HEAD, untracked counted, by_agent from Write/Edit activity) — TestParseGitStatus/TestParseNumstat/TestAgentTouchedPaths/TestMissionChanges red→green
 - 2026-12-18 14:56 — developer done: tasks 2–4 built, review fixed, G1–G3 green
 - 2026-12-18 15:58 — closed (owner: close only, no commit)
+- 2026-12-19 18:30 — D4 (diff base HEAD) replaced by INK-17 D12: an agent's files are compared with the mission's start commit
