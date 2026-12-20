@@ -938,6 +938,7 @@ func decorateBiomeProps(
 	}
 
 	toriiPlaced := 0
+	statuesPlaced := 0
 
 	for y := range size {
 		for x := range size {
@@ -1020,6 +1021,13 @@ func decorateBiomeProps(
 				case roll < 44:
 					t.Prop = PropFlowers
 				}
+
+				continue
+			}
+
+			// Ancient Rome theme props: cypress and stone-pine groves, statues at the forum.
+			if theme == ThemeRome {
+				t.Prop = romeProp(rng, inFront, nearPlaza || nearBridge, onEdge || t.Elevation > 0, &statuesPlaced)
 
 				continue
 			}
@@ -1294,4 +1302,40 @@ func (s *splitMix) intn(n int) int {
 	}
 
 	return int(s.next() % uint64(n)) //nolint:gosec // n is small positive slice length
+}
+
+// romeProp picks the prop of one Ancient Rome tile; statues stand only at the forum and bridges, at most three.
+func romeProp(rng *splitMix, inFront, nearForum, outer bool, statues *int) string {
+	switch {
+	case inFront:
+		return pickWeighted(rng, weightedProp{PropFlowers, 18})
+	case nearForum && *statues < 3 && rng.intn(100) < 30:
+		*statues++
+
+		return PropStatue
+	case outer:
+		return pickWeighted(rng, weightedProp{PropCypress, 36}, weightedProp{PropUmbrellaPine, 26},
+			weightedProp{PropOlive, 16}, weightedProp{PropRock, 8})
+	}
+
+	return pickWeighted(rng, weightedProp{PropOlive, 14}, weightedProp{PropColumnRuin, 8}, weightedProp{PropCypress, 8})
+}
+
+type weightedProp struct {
+	prop   string
+	weight int
+}
+
+// pickWeighted rolls once against percent weights summed in order; an empty result means no prop.
+func pickWeighted(rng *splitMix, options ...weightedProp) string {
+	roll, acc := rng.intn(100), 0
+
+	for _, o := range options {
+		acc += o.weight
+		if roll < acc {
+			return o.prop
+		}
+	}
+
+	return ""
 }

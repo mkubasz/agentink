@@ -1,0 +1,50 @@
+{
+  "id": "rome",
+  "note": "Proposal. primary is for primary actions only; agentSurface is distinct from primary.",
+  "tokens": {
+    "light": {
+      "background": "#f3ead7",
+      "surface": "#fbf6ea",
+      "text": "#2a2018",
+      "textMuted": "#5e4e3d",
+      "primary": "#9c2f1b",
+      "onPrimary": "#fff8ee",
+      "accentMarble": "#d8d0bf",
+      "accentBronze": "#7a4f1e",
+      "onAccentBronze": "#fff8ee",
+      "agentSurface": "#dbe8e6",
+      "onAgentSurface": "#14302f"
+    },
+    "dark": {
+      "background": "#1c1713",
+      "surface": "#2a231c",
+      "text": "#f1e8d6",
+      "textMuted": "#c4b69e",
+      "primary": "#d9684c",
+      "onPrimary": "#1c1713",
+      "accentMarble": "#8d8575",
+      "accentBronze": "#d6a35c",
+      "onAccentBronze": "#1c1713",
+      "agentSurface": "#1d3a3a",
+      "onAgentSurface": "#e2f0ee"
+    }
+  },
+  "contrast": {
+    "light:text/background": 13.32,
+    "light:text/surface": 14.77,
+    "light:textMuted/surface": 7.4,
+    "light:onPrimary/primary": 7.02,
+    "light:onAccentBronze/accentBronze": 6.72,
+    "light:onAgentSurface/agentSurface": 11.18,
+    "light:text/agentSurface": 12.67,
+    "light:primary/background": 6.19,
+    "dark:text/background": 14.61,
+    "dark:text/surface": 12.73,
+    "dark:textMuted/surface": 7.77,
+    "dark:onPrimary/primary": 5.11,
+    "dark:onAccentBronze/accentBronze": 7.83,
+    "dark:onAgentSurface/agentSurface": 10.43,
+    "dark:text/agentSurface": 10.04,
+    "dark:primary/background": 5.11
+  }
+}

@@ -1,0 +1,387 @@
+{
+  "id": "rome",
+  "name": {
+    "en": "Ancient Rome",
+    "pl": "Starożytny Rzym"
+  },
+  "era": "Roman Republic and Empire",
+  "version": "1.0.0",
+  "requires": 1,
+  "capabilities": [
+    "expeditions",
+    "sandbox",
+    "conquests"
+  ],
+  "layout": {
+    "defaultView": "village"
+  },
+  "theme": {
+    "stylesheet": "/assets/worlds/rome/theme.css",
+    "ambient": "dust"
+  },
+  "map": {
+    "island": "/assets/worlds/rome/img/island-empty.jpg",
+    "roles": {
+      "posthouse": {
+        "sprite": "/assets/worlds/rome/sprites/posthouse.webp",
+        "name": {
+          "en": "Mansio",
+          "pl": "Mansio (stacja pocztowa)"
+        }
+      },
+      "guildboard": {
+        "sprite": "/assets/worlds/rome/sprites/guildboard.webp",
+        "name": {
+          "en": "Album Board",
+          "pl": "Tablica Album"
+        }
+      },
+      "watchtower": {
+        "sprite": "/assets/worlds/rome/sprites/watchtower.webp",
+        "name": {
+          "en": "Specula Tower",
+          "pl": "Wieża Specula"
+        }
+      },
+      "windmill": {
+        "sprite": "/assets/worlds/rome/sprites/windmill.webp",
+        "name": {
+          "en": "Aqueduct Works",
+          "pl": "Akwedukt"
+        }
+      },
+      "forge": {
+        "sprite": "/assets/worlds/rome/sprites/forge.webp",
+        "name": {
+          "en": "Fabrica",
+          "pl": "Fabrica (zbrojownia)"
+        }
+      },
+      "gate": {
+        "sprite": "/assets/worlds/rome/sprites/gate.webp",
+        "name": {
+          "en": "Triumphal Arch",
+          "pl": "Łuk triumfalny"
+        }
+      },
+      "oak": {
+        "sprite": "/assets/worlds/rome/sprites/oak.webp",
+        "name": {
+          "en": "Sacred Grove",
+          "pl": "Święty gaj (Lucus)"
+        }
+      },
+      "garrison": {
+        "sprite": "/assets/worlds/rome/sprites/garrison.webp",
+        "name": {
+          "en": "Castra",
+          "pl": "Castra (obóz legionu)"
+        }
+      },
+      "library": {
+        "sprite": "/assets/worlds/rome/sprites/library.webp",
+        "name": {
+          "en": "Tabularium",
+          "pl": "Tabularium"
+        }
+      }
+    },
+    "ground": {
+      "grass": "/assets/worlds/rome/tiles/grass.webp",
+      "grassAlt": "/assets/worlds/rome/tiles/grass-alt.webp",
+      "plaza": "/assets/worlds/rome/tiles/plaza.webp",
+      "dirt": "/assets/worlds/rome/tiles/road.webp",
+      "water": "/assets/worlds/rome/tiles/water.webp",
+      "bridge": "/assets/worlds/rome/tiles/bridge.webp"
+    },
+    "props": {
+      "cypress": {
+        "tile": "cypress",
+        "scale": 0.8,
+        "anchor": 0.88
+      },
+      "umbrella-pine": {
+        "tile": "umbrellaPine",
+        "scale": 0.84,
+        "anchor": 0.88
+      },
+      "olive": {
+        "tile": "olive",
+        "scale": 0.8,
+        "anchor": 0.88
+      },
+      "rock": {
+        "tile": "rock",
+        "scale": 0.48,
+        "anchor": 0.82
+      },
+      "statue": {
+        "tile": "statue",
+        "scale": 0.6,
+        "anchor": 0.86
+      },
+      "column-ruin": {
+        "tile": "columnRuin",
+        "scale": 0.6,
+        "anchor": 0.86
+      },
+      "flowers": {
+        "tile": "olive",
+        "scale": 0.4,
+        "anchor": 0.82
+      }
+    },
+    "propTiles": {
+      "cypress": "/assets/worlds/rome/tiles/cypress.webp",
+      "umbrellaPine": "/assets/worlds/rome/tiles/umbrella-pine.webp",
+      "olive": "/assets/worlds/rome/tiles/olive.webp",
+      "rock": "/assets/worlds/rome/tiles/rock.webp",
+      "statue": "/assets/worlds/rome/tiles/statue.webp",
+      "columnRuin": "/assets/worlds/rome/tiles/column-ruin.webp"
+    },
+    "worldMap": "/assets/worlds/rome/img/world-map.jpg",
+    "worldMapSlots": [
+      {
+        "x": 39,
+        "y": 19,
+        "name": {
+          "en": "Northern Garrison",
+          "pl": "Północny garnizon"
+        }
+      },
+      {
+        "x": 17,
+        "y": 28,
+        "name": {
+          "en": "Western Colony",
+          "pl": "Kolonia zachodnia"
+        }
+      },
+      {
+        "x": 61,
+        "y": 31,
+        "name": {
+          "en": "Eastern Praetorium",
+          "pl": "Praetorium wschodnie"
+        }
+      },
+      {
+        "x": 22,
+        "y": 65,
+        "name": {
+          "en": "Southern Camp",
+          "pl": "Obóz południowy"
+        }
+      },
+      {
+        "x": 44,
+        "y": 60,
+        "name": {
+          "en": "Central Forum",
+          "pl": "Forum centralne"
+        }
+      },
+      {
+        "x": 65,
+        "y": 70,
+        "name": {
+          "en": "Southern Harbour",
+          "pl": "Port południowy"
+        }
+      }
+    ]
+  },
+  "story": {
+    "premise": {
+      "en": "Roads, aqueducts and legions: each repository is a province to be surveyed, won and held, and every agent a soldier of the republic.",
+      "pl": "Drogi, akwedukty i legiony: każde repozytorium to prowincja do rozpoznania, podboju i utrzymania, a każdy agent żołnierzem republiki."
+    },
+    "characters": [
+      {
+        "id": "legionary",
+        "name": {
+          "en": "Legionary",
+          "pl": "Legionista"
+        },
+        "class": {
+          "en": "Soldier agent",
+          "pl": "Agent-żołnierz"
+        }
+      },
+      {
+        "id": "centurion",
+        "name": {
+          "en": "Centurion",
+          "pl": "Centurion"
+        },
+        "class": {
+          "en": "Lead agent",
+          "pl": "Agent dowodzący"
+        },
+        "portrait": "/assets/worlds/rome/sprites/character.webp"
+      }
+    ]
+  },
+  "terms": {
+    "en": {
+      "navScout": "Expeditions",
+      "hScout": "Expeditions and Conquests",
+      "scoutTitle": "Expeditions and Conquests",
+      "kindScout": "Expedition",
+      "statScout": "Expeditions",
+      "newScout": "+ New expedition",
+      "brandSub": "Roman Province & Campaign Hub"
+    },
+    "pl": {
+      "navScout": "Wyprawy",
+      "hScout": "Wyprawy i podboje",
+      "scoutTitle": "Wyprawy i podboje",
+      "kindScout": "Wyprawa",
+      "statScout": "Wyprawy",
+      "newScout": "+ Nowa wyprawa",
+      "brandSub": "Prowincja i dowództwo kampanii"
+    }
+  },
+  "assets": [
+    {
+      "path": "/assets/worlds/rome/icons/conquests.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/icons/expeditions.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/icons/forum.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/img/island-empty.jpg",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/img/world-map.jpg",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/character.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/forge.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/garrison.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/gate.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/guildboard.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/library.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/oak.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/posthouse.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/watchtower.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/windmill.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/bridge.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/column-ruin.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/cypress.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/dirt.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/grass-alt.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/grass.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/olive.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/plaza.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/road.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/rock.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/statue.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/umbrella-pine.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/water.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    }
+  ]
+}

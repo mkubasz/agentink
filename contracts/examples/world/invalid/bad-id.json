@@ -1,0 +1,144 @@
+{
+  "id": "Bad Id",
+  "name": {
+    "en": "Old Japan (Edo)",
+    "pl": "Dawna Japonia (Edo)"
+  },
+  "era": "Edo and Sengoku periods",
+  "version": "1.0.0",
+  "requires": 1,
+  "capabilities": [
+    "expeditions",
+    "sandbox"
+  ],
+  "layout": {
+    "defaultView": "village"
+  },
+  "theme": {
+    "stylesheet": null,
+    "ambient": "sakura"
+  },
+  "map": {
+    "island": "/assets/img/pixel-island-empty.jpg",
+    "roles": {
+      "posthouse": {
+        "sprite": "/assets/sprites/edo/posthouse.webp",
+        "name": {
+          "en": "Hikyaku Tea House",
+          "pl": "Herbaciarnia Kurierska"
+        }
+      },
+      "guildboard": {
+        "sprite": "/assets/sprites/edo/guildboard.webp",
+        "name": {
+          "en": "K\u014dsatsu Board",
+          "pl": "Tablica K\u014dsatsu"
+        }
+      },
+      "watchtower": {
+        "sprite": "/assets/sprites/edo/watchtower.webp",
+        "name": {
+          "en": "Yagura Pagoda",
+          "pl": "Pagoda Yagura"
+        }
+      },
+      "windmill": {
+        "sprite": "/assets/sprites/edo/windmill.webp",
+        "name": {
+          "en": "Zen Pavilion",
+          "pl": "Pawilon Architekta"
+        }
+      },
+      "forge": {
+        "sprite": "/assets/sprites/edo/forge.webp",
+        "name": {
+          "en": "Katana Forge",
+          "pl": "Ku\u017ania Katan (Kajiya)"
+        }
+      },
+      "gate": {
+        "sprite": "/assets/sprites/edo/gate.webp",
+        "name": {
+          "en": "Torii Gatehouse",
+          "pl": "Brama Torii"
+        }
+      },
+      "oak": {
+        "sprite": "/assets/sprites/edo/oak.webp",
+        "name": {
+          "en": "Sakura Shrine",
+          "pl": "\u015awi\u0119ta Sakura"
+        }
+      },
+      "garrison": {
+        "sprite": "/assets/sprites/edo/garrison.webp",
+        "name": {
+          "en": "Tenshu Keep",
+          "pl": "Zamek Tenshu"
+        }
+      },
+      "library": {
+        "sprite": "/assets/sprites/edo/library.webp",
+        "name": {
+          "en": "Scroll Pavilion",
+          "pl": "Pawilon Zwoj\u00f3w"
+        }
+      }
+    },
+    "ground": {
+      "grass": "/assets/tiles/edo/grass.webp",
+      "garden": "/assets/tiles/edo/garden.webp",
+      "plaza": "/assets/tiles/edo/plaza.webp",
+      "dirt": "/assets/tiles/edo/dirt.webp",
+      "water": "/assets/tiles/edo/water.webp",
+      "bridge": "/assets/tiles/edo/bridge.webp"
+    },
+    "props": {
+      "sakura": {
+        "tile": "sakura",
+        "scale": 0.86,
+        "anchor": 0.86
+      },
+      "bamboo": {
+        "tile": "bamboo",
+        "scale": 0.78,
+        "anchor": 0.86
+      },
+      "torii": {
+        "tile": "torii",
+        "scale": 0.78,
+        "anchor": 0.86
+      },
+      "lantern": {
+        "tile": "torii",
+        "scale": 0.56,
+        "anchor": 0.86
+      },
+      "rock": {
+        "tile": "rock",
+        "scale": 0.46,
+        "anchor": 0.82
+      }
+    },
+    "propTiles": {
+      "sakura": "/assets/tiles/edo/sakura.webp",
+      "bamboo": "/assets/tiles/edo/bamboo.webp",
+      "torii": "/assets/tiles/edo/torii.webp",
+      "rock": "/assets/tiles/forest/rock.webp"
+    },
+    "worldMap": "/assets/img/world-map.jpg",
+    "darkTint": 10399938
+  },
+  "story": {
+    "premise": {
+      "en": "Castle towns and shrines under falling sakura, where scouts carry letters between domains.",
+      "pl": "Miasta zamkowe i \u015bwi\u0105tynie pod opadaj\u0105c\u0105 sakur\u0105, gdzie zwiadowcy nosz\u0105 listy mi\u0119dzy domenami."
+    },
+    "characters": []
+  },
+  "terms": {
+    "en": {},
+    "pl": {}
+  },
+  "assets": []
+}

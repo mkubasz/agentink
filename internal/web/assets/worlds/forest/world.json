@@ -1,0 +1,194 @@
+{
+  "id": "forest",
+  "name": {
+    "en": "Forest Herbarium",
+    "pl": "Leśny zielnik"
+  },
+  "era": "Timeless woodland",
+  "version": "1.0.0",
+  "requires": 1,
+  "capabilities": [
+    "expeditions",
+    "sandbox"
+  ],
+  "layout": {
+    "defaultView": "village"
+  },
+  "theme": {
+    "stylesheet": null,
+    "ambient": "motes"
+  },
+  "map": {
+    "island": "/assets/img/pixel-island-empty.jpg",
+    "roles": {
+      "posthouse": {
+        "sprite": "/assets/sprites/posthouse.png",
+        "name": {
+          "en": "Post House",
+          "pl": "Poczta"
+        }
+      },
+      "guildboard": {
+        "sprite": "/assets/sprites/guildboard.png",
+        "name": {
+          "en": "Guild Board",
+          "pl": "Tablica Gildii"
+        }
+      },
+      "watchtower": {
+        "sprite": "/assets/sprites/watchtower.png",
+        "name": {
+          "en": "Watchtower",
+          "pl": "Wieża strażnicza"
+        }
+      },
+      "windmill": {
+        "sprite": "/assets/sprites/windmill.png",
+        "name": {
+          "en": "Architect Study",
+          "pl": "Pracownia architekta"
+        }
+      },
+      "forge": {
+        "sprite": "/assets/sprites/forge.png",
+        "name": {
+          "en": "Blacksmith Forge",
+          "pl": "Kuźnia"
+        }
+      },
+      "gate": {
+        "sprite": "/assets/sprites/gate.png",
+        "name": {
+          "en": "Stone Gate",
+          "pl": "Kamienna brama"
+        }
+      },
+      "oak": {
+        "sprite": "/assets/sprites/oak.png",
+        "name": {
+          "en": "Oak Archive",
+          "pl": "Archiwum dębowe"
+        }
+      },
+      "garrison": {
+        "sprite": "/assets/sprites/garrison.png",
+        "name": {
+          "en": "Garrison",
+          "pl": "Garnizon"
+        }
+      },
+      "library": {
+        "sprite": "/assets/sprites/library.png",
+        "name": {
+          "en": "Herbarium Study",
+          "pl": "Zielnik"
+        }
+      }
+    },
+    "ground": {
+      "grass": "/assets/tiles/forest/grass.webp",
+      "grassAlt": "/assets/tiles/forest/grass-alt.webp",
+      "plaza": "/assets/tiles/forest/plaza.webp",
+      "dirt": "/assets/tiles/forest/dirt.webp",
+      "water": "/assets/tiles/forest/water.webp",
+      "bridge": "/assets/tiles/forest/bridge.webp"
+    },
+    "props": {
+      "pine": {
+        "tile": "pine",
+        "scale": 0.82,
+        "anchor": 0.88
+      },
+      "oak": {
+        "tile": "oak",
+        "scale": 0.84,
+        "anchor": 0.88
+      },
+      "bush": {
+        "tile": "bush",
+        "scale": 0.56,
+        "anchor": 0.82
+      },
+      "flowers": {
+        "tile": "bush",
+        "scale": 0.46,
+        "anchor": 0.82
+      },
+      "rock": {
+        "tile": "rock",
+        "scale": 0.48,
+        "anchor": 0.82
+      }
+    },
+    "propTiles": {
+      "pine": "/assets/tiles/forest/pine.webp",
+      "oak": "/assets/tiles/forest/oak.webp",
+      "bush": "/assets/tiles/forest/bush.webp",
+      "rock": "/assets/tiles/forest/rock.webp"
+    },
+    "worldMap": "/assets/img/world-map.jpg",
+    "darkTint": 10728348,
+    "worldMapSlots": [
+      {
+        "x": 50,
+        "y": 21,
+        "name": {
+          "en": "North Meadow",
+          "pl": "Północna Łąka"
+        }
+      },
+      {
+        "x": 23,
+        "y": 51,
+        "name": {
+          "en": "West Forest Glade",
+          "pl": "Zachodnia Leśna Polana"
+        }
+      },
+      {
+        "x": 76,
+        "y": 44,
+        "name": {
+          "en": "East Coastal Peninsula",
+          "pl": "Wschodni Półwysep"
+        }
+      },
+      {
+        "x": 47,
+        "y": 77,
+        "name": {
+          "en": "South River Valley",
+          "pl": "Południowa Dolina Rzeki"
+        }
+      },
+      {
+        "x": 19,
+        "y": 23,
+        "name": {
+          "en": "Northwest Valley",
+          "pl": "Północno-zachodnia Dolina"
+        }
+      },
+      {
+        "x": 74,
+        "y": 74,
+        "name": {
+          "en": "Southeast Bluff",
+          "pl": "Południowo-wschodnia Skarpa"
+        }
+      }
+    ]
+  },
+  "story": {
+    "premise": {
+      "en": "A quiet forest settlement where every repository is a village and every agent an adventurer.",
+      "pl": "Spokojna leśna osada, w której każde repozytorium jest wioską, a każdy agent poszukiwaczem przygód."
+    },
+    "characters": []
+  },
+  "terms": {
+    "en": {},
+    "pl": {}
+  },
+  "assets": []
+}

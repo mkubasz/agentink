@@ -1,0 +1,194 @@
+{
+  "id": "edo",
+  "name": {
+    "en": "Old Japan (Edo)",
+    "pl": "Dawna Japonia (Edo)"
+  },
+  "era": "Edo and Sengoku periods",
+  "version": "1.0.0",
+  "requires": 1,
+  "capabilities": [
+    "expeditions",
+    "sandbox"
+  ],
+  "layout": {
+    "defaultView": "village"
+  },
+  "theme": {
+    "stylesheet": null,
+    "ambient": "sakura"
+  },
+  "map": {
+    "island": "/assets/img/pixel-island-empty.jpg",
+    "roles": {
+      "posthouse": {
+        "sprite": "/assets/sprites/edo/posthouse.webp",
+        "name": {
+          "en": "Hikyaku Tea House",
+          "pl": "Herbaciarnia Kurierska"
+        }
+      },
+      "guildboard": {
+        "sprite": "/assets/sprites/edo/guildboard.webp",
+        "name": {
+          "en": "Kōsatsu Board",
+          "pl": "Tablica Kōsatsu"
+        }
+      },
+      "watchtower": {
+        "sprite": "/assets/sprites/edo/watchtower.webp",
+        "name": {
+          "en": "Yagura Pagoda",
+          "pl": "Pagoda Yagura"
+        }
+      },
+      "windmill": {
+        "sprite": "/assets/sprites/edo/windmill.webp",
+        "name": {
+          "en": "Zen Pavilion",
+          "pl": "Pawilon Architekta"
+        }
+      },
+      "forge": {
+        "sprite": "/assets/sprites/edo/forge.webp",
+        "name": {
+          "en": "Katana Forge",
+          "pl": "Kuźnia Katan (Kajiya)"
+        }
+      },
+      "gate": {
+        "sprite": "/assets/sprites/edo/gate.webp",
+        "name": {
+          "en": "Torii Gatehouse",
+          "pl": "Brama Torii"
+        }
+      },
+      "oak": {
+        "sprite": "/assets/sprites/edo/oak.webp",
+        "name": {
+          "en": "Sakura Shrine",
+          "pl": "Święta Sakura"
+        }
+      },
+      "garrison": {
+        "sprite": "/assets/sprites/edo/garrison.webp",
+        "name": {
+          "en": "Tenshu Keep",
+          "pl": "Zamek Tenshu"
+        }
+      },
+      "library": {
+        "sprite": "/assets/sprites/edo/library.webp",
+        "name": {
+          "en": "Scroll Pavilion",
+          "pl": "Pawilon Zwojów"
+        }
+      }
+    },
+    "ground": {
+      "grass": "/assets/tiles/edo/grass.webp",
+      "garden": "/assets/tiles/edo/garden.webp",
+      "plaza": "/assets/tiles/edo/plaza.webp",
+      "dirt": "/assets/tiles/edo/dirt.webp",
+      "water": "/assets/tiles/edo/water.webp",
+      "bridge": "/assets/tiles/edo/bridge.webp"
+    },
+    "props": {
+      "sakura": {
+        "tile": "sakura",
+        "scale": 0.86,
+        "anchor": 0.86
+      },
+      "bamboo": {
+        "tile": "bamboo",
+        "scale": 0.78,
+        "anchor": 0.86
+      },
+      "torii": {
+        "tile": "torii",
+        "scale": 0.78,
+        "anchor": 0.86
+      },
+      "lantern": {
+        "tile": "torii",
+        "scale": 0.56,
+        "anchor": 0.86
+      },
+      "rock": {
+        "tile": "rock",
+        "scale": 0.46,
+        "anchor": 0.82
+      }
+    },
+    "propTiles": {
+      "sakura": "/assets/tiles/edo/sakura.webp",
+      "bamboo": "/assets/tiles/edo/bamboo.webp",
+      "torii": "/assets/tiles/edo/torii.webp",
+      "rock": "/assets/tiles/forest/rock.webp"
+    },
+    "worldMap": "/assets/img/world-map.jpg",
+    "darkTint": 10399938,
+    "worldMapSlots": [
+      {
+        "x": 50,
+        "y": 21,
+        "name": {
+          "en": "North Meadow",
+          "pl": "Północna Łąka"
+        }
+      },
+      {
+        "x": 23,
+        "y": 51,
+        "name": {
+          "en": "West Forest Glade",
+          "pl": "Zachodnia Leśna Polana"
+        }
+      },
+      {
+        "x": 76,
+        "y": 44,
+        "name": {
+          "en": "East Coastal Peninsula",
+          "pl": "Wschodni Półwysep"
+        }
+      },
+      {
+        "x": 47,
+        "y": 77,
+        "name": {
+          "en": "South River Valley",
+          "pl": "Południowa Dolina Rzeki"
+        }
+      },
+      {
+        "x": 19,
+        "y": 23,
+        "name": {
+          "en": "Northwest Valley",
+          "pl": "Północno-zachodnia Dolina"
+        }
+      },
+      {
+        "x": 74,
+        "y": 74,
+        "name": {
+          "en": "Southeast Bluff",
+          "pl": "Południowo-wschodnia Skarpa"
+        }
+      }
+    ]
+  },
+  "story": {
+    "premise": {
+      "en": "Castle towns and shrines under falling sakura, where scouts carry letters between domains.",
+      "pl": "Miasta zamkowe i świątynie pod opadającą sakurą, gdzie zwiadowcy noszą listy między domenami."
+    },
+    "characters": []
+  },
+  "terms": {
+    "en": {},
+    "pl": {}
+  },
+  "assets": []
+}

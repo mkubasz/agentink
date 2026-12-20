@@ -26,10 +26,11 @@ const (
 	Workflow     = "workflow"
 	Profiles     = "profiles"
 	Skills       = "skills"
+	World        = "world"
 )
 
 // Names lists every contract in a fixed order.
-var Names = []string{Event, Question, Page, Zones, OCR, Answer, DecisionPack, Workflow, Profiles, Skills}
+var Names = []string{Event, Question, Page, Zones, OCR, Answer, DecisionPack, Workflow, Profiles, Skills, World}
 
 // ErrInvalid wraps every validation failure.
 var ErrInvalid = errors.New("contracts: document does not match the schema")
