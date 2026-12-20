@@ -26,6 +26,7 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0020](0020-orders-bounded-context-and-writable-base-plans.md) | Orders bounded context (`internal/orders/`) and writable Base Plans (`docs/plans/*.md`) | accepted |
 | [0021](0021-module-map-lives-in-the-hub.md) | The module map lives in the hub and only the panel writes it | accepted |
 | [0022](0022-host-daemon-dials-the-hub-over-grpc.md) | A daemon on a rented machine dials the hub over gRPC, and the hub keeps the one copy | proposed |
+| [0023](0023-long-lived-steward-sessions-and-mission-delivery-visibility.md) | Long-lived Estate Steward CLI sessions, active/finished mission telemetry, and `DeliveryFailed` visibility with async retry-wake | accepted |
 
 ## Template
 
