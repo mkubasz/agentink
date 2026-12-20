@@ -2,9 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -sm) == "Linux x86_64" ]] || { printf 'Requires Linux amd64\n' >&2; exit 1; }
-out=$PWD/.artifacts
+art=$PWD/.artifacts
+out=$art/packages/linux/ubuntu
 src=$PWD/installer
-mkdir -p "$out"
+mkdir -p "$out" "$art/install/linux/ubuntu" "$art/release/linux/ubuntu"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 version=${VERSION:-$(awk -F'"' '/^version = / {print $2;exit}' ui/tauri/Cargo.toml)}
@@ -116,3 +117,7 @@ sed -e "s/@WEB_FILE@/$web/g" -e "s/@TAURI_FILE@/$tauri/g" \
 chmod 755 install.sh
 sha256sum install.sh "$web" "$tauri" "${web%.tar.gz}.AppImage" "${tauri%.tar.gz}.AppImage" \
     agentink-{web,tauri}_"${version}"_amd64.deb > SHA256SUMS
+
+# Mirror the pieces into the per-purpose layout: installer script and plain binaries.
+install -m 755 install.sh "$art/install/linux/ubuntu/install.sh"
+install -m 755 "$release/ink" "$release/inkd" "$release/agentink-desktop" "$art/release/linux/ubuntu/"
