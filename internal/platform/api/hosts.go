@@ -66,3 +66,44 @@ type AddHostResponse struct {
 	ExpiresAt string `json:"expires_at"`
 	Listen    string `json:"listen,omitempty"` // the hub's port for machines; empty when it is off
 }
+
+// What the machine itself knows of its link, beside HostConnected and
+// HostIncompatible.
+const (
+	LinkConnecting      = "connecting"
+	LinkTokenUnknown    = "token_unknown"
+	LinkInstallMismatch = "install_mismatch"
+)
+
+// HostSelf is GET /v1/host on the machine's own socket.
+type HostSelf struct {
+	Host         string        `json:"host"`
+	Hub          string        `json:"hub"`
+	Link         string        `json:"link"`
+	Problem      string        `json:"problem,omitempty"`
+	LastContact  string        `json:"last_contact,omitempty"`
+	Version      string        `json:"version"`
+	Limit        int           `json:"limit"`
+	WaitingItems int           `json:"waiting_items"`
+	Projects     []string      `json:"projects"`
+	Refused      []HostRefused `json:"refused"`
+}
+
+// HostRefused is an item that the hub did not take; it is kept on the machine.
+type HostRefused struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Reason string `json:"reason"`
+	At     string `json:"at"`
+}
+
+// HostRetryRequest is POST /v1/host/retry: one item, or everything of a project.
+type HostRetryRequest struct {
+	ID      string `json:"id,omitempty"`
+	Project string `json:"project,omitempty"`
+}
+
+// HostRetryResponse says how many items go out again.
+type HostRetryResponse struct {
+	Retried int `json:"retried"`
+}

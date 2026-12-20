@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -15,9 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
 
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/hostd"
@@ -286,8 +285,12 @@ func sameHost(t *testing.T, h *hostHub, want api.Host) {
 func TestHostRoutes_PanelOnlyReads(t *testing.T) {
 	t.Parallel()
 
-	_, a := start(t, t.TempDir())
-	web := httptest.NewServer(a.WebHandler())
+	h := startHostHub(t)
+	if err := h.pushState(t, h.join(t, hostName), &hostpb.HostState{Refused: []*hostpb.Refused{{Id: "01A", Kind: "note"}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	web := httptest.NewServer(h.app.WebHandler())
 	t.Cleanup(web.Close)
 
 	for _, tc := range []struct {
@@ -298,6 +301,8 @@ func TestHostRoutes_PanelOnlyReads(t *testing.T) {
 		{http.MethodPost, "/v1/hosts", http.StatusNotFound},
 		{http.MethodPost, "/v1/hosts/vps-1/projects/agentink", http.StatusNotFound},
 		{http.MethodDelete, "/v1/hosts/vps-1", http.StatusNotFound},
+		{http.MethodDelete, "/v1/hosts/vps-1/attention/01A", http.StatusNoContent},
+		{http.MethodDelete, "/v1/hosts/vps-1/attention/01A", http.StatusNotFound}, // it is gone
 	} {
 		req, err := http.NewRequestWithContext(t.Context(), tc.method, web.URL+tc.path, strings.NewReader("{}"))
 		if err != nil {
@@ -320,32 +325,38 @@ func TestHostRoutes_PanelOnlyReads(t *testing.T) {
 }
 
 // TestHostRoutes_NotForTheNetwork: with --http-allow-any the panel's port answers
-// the network, and the list names SSH addresses and projects.
+// the network: the list names SSH addresses and projects, and nobody from outside
+// takes an entry off the owner's list. A DELETE that is let in finds no machine.
 func TestHostRoutes_NotForTheNetwork(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		open bool
-		peer string
-		want int
+		open         bool
+		peer         string
+		list, remove int
 	}{
-		{false, "127.0.0.1:5000", http.StatusOK},
-		{false, "192.168.1.20:5000", http.StatusForbidden},
-		{true, "192.168.1.20:5000", http.StatusForbidden},
+		{false, "127.0.0.1:5000", http.StatusOK, http.StatusNotFound},
+		{false, "192.168.1.20:5000", http.StatusForbidden, http.StatusForbidden},
+		{true, "192.168.1.20:5000", http.StatusForbidden, http.StatusForbidden},
 	} {
 		a, err := app.New(config.Config{DataDir: t.TempDir(), HTTPAllowAny: tc.open}, "test", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:8090/v1/hosts", nil)
-		req.RemoteAddr = tc.peer
+		ask := func(method, path string) int {
+			req := httptest.NewRequestWithContext(t.Context(), method, "http://127.0.0.1:8090"+path, nil)
+			req.RemoteAddr = tc.peer
+			req.Header.Set("Content-Type", "application/json")
 
-		rec := httptest.NewRecorder()
-		a.WebHandler().ServeHTTP(rec, req)
+			rec := httptest.NewRecorder()
+			a.WebHandler().ServeHTTP(rec, req)
 
-		if rec.Code != tc.want {
-			t.Errorf("%+v: got %d", tc, rec.Code)
+			return rec.Code
+		}
+
+		if list, remove := ask(http.MethodGet, "/v1/hosts"), ask(http.MethodDelete, "/v1/hosts/vps-1/attention/01A"); list != tc.list || remove != tc.remove {
+			t.Errorf("%+v: got %d and %d", tc, list, remove)
 		}
 
 		if err := a.Close(); err != nil {
@@ -394,8 +405,7 @@ func TestHosts_SurviveRestart(t *testing.T) {
 	h.stop()
 	h = startHostHubOn(t, h.dataDir)
 
-	// Push is not built yet: Unimplemented means that the call was let in.
-	if err := push(t, h.addr, tokens[hostName]); status.Code(err) != codes.Unimplemented {
+	if err := push(t, h.addr, tokens[hostName]); err != nil {
 		t.Errorf("the machine's token after a restart: %v", err)
 	}
 
@@ -404,10 +414,92 @@ func TestHosts_SurviveRestart(t *testing.T) {
 	}
 }
 
+// TestHosts_RevokeSurvivesACrash: the hub stopped between the event and the
+// machine's commands; the name's next registration must not get the old ones.
+func TestHosts_RevokeSurvivesACrash(t *testing.T) {
+	t.Parallel()
+
+	h := startHostHub(t)
+	h.join(t, hostName)
+
+	link := filepath.Join(h.dataDir, "hosts", "links", hostName, "link.json")
+	queue := filepath.Join(h.dataDir, "hosts", "links", hostName, "commands")
+
+	if _, err := h.app.HostLink().Enqueue(t.Context(), hostName, &hostpb.Command{Body: &hostpb.Command_Stop{Stop: &hostpb.Stop{MissionId: "m1"}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	waiting := t.TempDir()
+	if err := os.CopyFS(waiting, os.DirFS(filepath.Dir(link))); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.RevokeHost(t.Context(), hostName, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if left, _ := os.ReadDir(queue); len(left) != 0 {
+		t.Fatalf("a revoke left %v", left)
+	}
+
+	h.stop()
+
+	if err := errors.Join(os.RemoveAll(filepath.Dir(link)), os.CopyFS(filepath.Dir(link), os.DirFS(waiting))); err != nil {
+		t.Fatal(err)
+	}
+
+	if left, _ := os.ReadDir(queue); len(left) != 1 {
+		t.Fatalf("the copy holds %v", left)
+	}
+
+	h = startHostHubOn(t, h.dataDir)
+
+	if left, _ := os.ReadDir(queue); len(left) != 0 {
+		t.Fatalf("still waiting: %v", left)
+	}
+
+	// The revoke stays in the log. A later start reads it again, and the commands of
+	// the registration that came after it are not its business.
+	h.join(t, hostName)
+
+	if _, err := h.app.HostLink().Enqueue(t.Context(), hostName, &hostpb.Command{Body: &hostpb.Command_Stop{Stop: &hostpb.Stop{MissionId: "m2"}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	h.stop()
+	startHostHubOn(t, h.dataDir)
+
+	if left, _ := os.ReadDir(queue); len(left) != 1 {
+		t.Fatalf("a replayed revoke left %v", left)
+	}
+}
+
+func (h *hostHub) join(t *testing.T, name string) hostd.Identity {
+	t.Helper()
+
+	added, err := h.AddHost(t.Context(), api.AddHostRequest{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id, err := hostd.Join(t.Context(), t.TempDir(), h.addr, added.Code, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return id
+}
+
 func push(t *testing.T, addr string, id hostd.Identity) error {
 	t.Helper()
 
-	conn, err := grpcapi.Dial(addr)
+	return (&hostHub{addr: addr}).pushState(t, id, nil)
+}
+
+func (h *hostHub) pushState(t *testing.T, id hostd.Identity, state *hostpb.HostState) error {
+	t.Helper()
+
+	conn, err := grpcapi.Dial(h.addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +507,7 @@ func push(t *testing.T, addr string, id hostd.Identity) error {
 
 	ctx := metadata.AppendToOutgoingContext(t.Context(), grpcapi.MetaAuthorization, "Bearer "+id.Token,
 		grpcapi.MetaInstall, id.InstallID, grpcapi.MetaProtocol, "1")
-	_, err = hostpb.NewHostLinkClient(conn).Push(ctx, &hostpb.PushRequest{})
+	_, err = hostpb.NewHostLinkClient(conn).Push(ctx, &hostpb.PushRequest{State: state})
 
 	return err //nolint:wrapcheck // the test reads its code
 }

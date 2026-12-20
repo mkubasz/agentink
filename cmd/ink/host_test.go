@@ -1,11 +1,24 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mkubasz/agentink/internal/app"
+	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/grpcapi"
+	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
+
+const ownProject = "agentink"
 
 func TestHostCLI_AddAllowLsRevoke(t *testing.T) {
 	t.Parallel()
@@ -22,7 +35,7 @@ func TestHostCLI_AddAllowLsRevoke(t *testing.T) {
 		return r
 	}
 
-	for _, slug := range []string{"agentink", "other"} {
+	for _, slug := range []string{ownProject, "other"} {
 		if r := ink(socket, nil, "/", "", "project", "add", t.TempDir(), "--slug", slug); r.code != exitOK {
 			t.Fatalf("project add: %+v", r)
 		}
@@ -32,7 +45,7 @@ func TestHostCLI_AddAllowLsRevoke(t *testing.T) {
 		t.Fatalf("ls on an empty hub: %q", r.stdout)
 	}
 
-	r := run(exitOK, "add", "vps-1", "--project", "agentink", "--ssh", "vps@vps-1.example")
+	r := run(exitOK, "add", "vps-1", "--project", ownProject, "--ssh", "vps@vps-1.example")
 	if !strings.Contains(r.stdout, "code: ") || !strings.Contains(r.stdout, "--host-listen") {
 		t.Fatalf("add: %q", r.stdout)
 	}
@@ -51,7 +64,7 @@ func TestHostCLI_AddAllowLsRevoke(t *testing.T) {
 
 	run(exitOK, "revoke", "vps-1", "--stop")
 
-	if r := run(exitOK, "ls"); !strings.Contains(r.stdout, "revoked") || strings.Contains(r.stdout, "agentink") {
+	if r := run(exitOK, "ls"); !strings.Contains(r.stdout, "revoked") || strings.Contains(r.stdout, ownProject) {
 		t.Fatalf("ls after revoke: %q", r.stdout)
 	}
 
@@ -60,4 +73,184 @@ func TestHostCLI_AddAllowLsRevoke(t *testing.T) {
 	run(exitUsage, "add")
 	run(exitUsage, "join", "--hub", "127.0.0.1:1")
 	run(exitError, "join", "--hub", "0.0.0.0:7443", "--code", "X")
+}
+
+// hubWithPort is inkd with the machines' port open; it returns its socket and port.
+func hubWithPort(t *testing.T) (socket, addr string) {
+	t.Helper()
+
+	// gRPC takes a logger only before its first use, which in this process is the
+	// hub's; `ink host run` alone in its process has no such trouble.
+	grpcLogger.Do(func() {})
+
+	socket = filepath.Join(shortSocketDir(t), "d.sock")
+
+	a, err := app.New(config.Config{DataDir: t.TempDir(), SocketPath: socket}, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = a.Close() })
+
+	ln, err := grpcapi.Listen(t.Context(), "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.SetHostAddr(ln.Addr().String())
+
+	srv, done := a.HostServer(), make(chan error, 1)
+
+	go func() { done <- srv.Serve(ln) }()
+
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		if err := srv.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	serveOn(t, socket, a.Handler())
+
+	return socket, ln.Addr().String()
+}
+
+// terminal runs `ink` of one machine: its socket and its data.
+type terminal struct {
+	t      *testing.T
+	socket string
+	env    map[string]string
+}
+
+func (c terminal) ok(args ...string) string {
+	c.t.Helper()
+
+	r := ink(c.socket, c.env, "/", "", args...)
+	if r.code != exitOK {
+		c.t.Fatalf("ink %v: code=%d\n%s%s", args, r.code, r.stdout, r.stderr)
+	}
+
+	return r.stdout
+}
+
+func (c terminal) fails(code int, text string, args ...string) {
+	c.t.Helper()
+
+	if r := ink(c.socket, c.env, "/", "", args...); r.code != code || !strings.Contains(r.stderr, text) {
+		c.t.Fatalf("ink %v: code=%d\n%s%s", args, r.code, r.stdout, r.stderr)
+	}
+}
+
+// waitStatus waits until `ink host status` shows every one of these texts.
+func (c terminal) waitStatus(want ...string) {
+	c.t.Helper()
+
+	var r result
+
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		r = ink(c.socket, c.env, "/", "", "host", "status")
+
+		if !slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(r.stdout, w) }) {
+			return
+		}
+	}
+
+	c.t.Fatalf("status never had %q:\n%s%s", want, r.stdout, r.stderr)
+}
+
+func (c terminal) json(out any, args ...string) {
+	c.t.Helper()
+
+	if err := json.Unmarshal([]byte(c.ok(append(args, "--json")...)), out); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func machineTerminal(t *testing.T) terminal {
+	t.Helper()
+
+	return terminal{t, filepath.Join(shortSocketDir(t), "h.sock"), map[string]string{config.EnvData: t.TempDir()}}
+}
+
+func TestHostCLI_WrongPlaceOrArguments(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	hub, here := terminal{t, socket, nil}, machineTerminal(t)
+
+	here.fails(exitUnreachable, "ink host run", "host", "status")
+	here.fails(exitError, "ink host join", "host", "run")
+	hub.fails(exitError, "this is the hub", "host", "status")
+	hub.fails(exitError, "this is the hub", "host", "retry", "01A")
+
+	for _, args := range [][]string{
+		{"run", "x"}, {"run", "--limit", "0"}, {"run", "--limit", "101"}, {"status", "x"}, {"retry"}, {"retry", "a", "b"}, {"retry", "a", "--project", "b"},
+	} {
+		here.fails(exitUsage, "host", append([]string{"host"}, args...)...)
+	}
+}
+
+// TestHostCLI_StatusAndRetry follows a machine from its registration to its revoke,
+// with the hub and the machine on sockets of their own.
+func TestHostCLI_StatusAndRetry(t *testing.T) {
+	t.Parallel()
+
+	socket, addr := hubWithPort(t)
+	hub, here := terminal{t, socket, nil}, machineTerminal(t)
+
+	var added api.AddHostResponse
+
+	hub.json(&added, "host", "add", "vps-1")
+	here.ok("host", "join", "--hub", addr, "--code", added.Code)
+
+	spool, err := hostd.OpenSpool(here.env[config.EnvData], time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := spool.Add(&hostpb.Item{Kind: "note", Project: ownProject, Payload: []byte("{}")}, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	ran := make(chan result, 1)
+
+	go func() { ran <- ink(here.socket, here.env, "/", "", "host", "run", "--limit", "4") }()
+
+	here.waitStatus("vps-1", "at most 4 missions", addr+": connected", "projects none", "waiting  0", "note: the machine may not see this project")
+	hub.ok("project", "add", t.TempDir(), "--slug", ownProject)
+	hub.ok("host", "allow", "vps-1", ownProject)
+	here.waitStatus("projects " + ownProject)
+	here.fails(exitError, "no such refused", "host", "retry", "nope")
+
+	if out := here.ok("host", "retry", "--project", ownProject); out != "1 sent again\n" {
+		t.Fatalf("retry: %q", out)
+	}
+
+	// Let through now, and this hub has no use for a note yet.
+	here.waitStatus("note: this hub does not take such items")
+
+	var self api.HostSelf
+
+	here.json(&self, "host", "status")
+
+	if len(self.Refused) != 1 {
+		t.Fatalf("refused: %+v", self.Refused)
+	}
+
+	if out := here.ok("host", "retry", self.Refused[0].ID); out != "1 sent again\n" {
+		t.Fatalf("retry of one: %q", out)
+	}
+
+	hub.ok("host", "revoke", "vps-1")
+
+	if r := <-ran; r.code != exitOK || !strings.Contains(r.stdout, "revoked this machine") {
+		t.Fatalf("run ended with %+v", r)
+	}
+
+	here.fails(exitError, "ink host join", "host", "run")
 }

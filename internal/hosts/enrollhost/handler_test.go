@@ -425,7 +425,7 @@ func TestEnrollHost_RevokeReachesMachineWithOlderToken(t *testing.T) {
 	h.join(t, h.code(t, vps1), installA)
 
 	// Another machine in the same trouble, which nobody revokes.
-	const vps2, installB = "vps-2", "installation-bbbbbbbb"
+	const vps2 = "vps-2"
 
 	other := h.join(t, h.code(t, vps2), installB)
 	h.join(t, h.code(t, vps2), installB)

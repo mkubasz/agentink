@@ -22,6 +22,7 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
+	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/inbox/askquestion"
 	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
@@ -127,6 +128,7 @@ type App struct {
 	httpURL          string // local browser panel URL, or "off"
 	hosts            *hostsdomain.Hosts
 	enroll           *enrollhost.Handler
+	hostLink         *hostlink.Handler
 	hostAddr         string // the machines' port, empty when it is off
 	runtimeNotifyMu  sync.Mutex
 	runtimeNotified  map[string]time.Time
@@ -217,7 +219,11 @@ func (a *App) wire() error {
 	}
 
 	a.subscribeProjections()
-	a.wireHosts()
+
+	if err := a.wireHosts(); err != nil {
+		return err
+	}
+
 	a.wireRender()
 	a.wireActivity()
 	a.wireOptionalWorkers()
@@ -233,7 +239,11 @@ func (a *App) wire() error {
 
 	a.bus.React("knowledge.autoenrich", a.knowledgeAuto.Handle, agentsdomain.EventMissionFinished, specdomain.EventSpecChanged)
 
-	return a.replay()
+	if err := a.replay(); err != nil {
+		return err
+	}
+
+	return a.hostLink.Recover(context.Background())
 }
 
 func (a *App) subscribeProjections() {

@@ -49,7 +49,7 @@ const (
 func hookEnv(socket, missionID string) map[string]string {
 	return map[string]string{
 		envMissionID:       missionID,
-		"AGENTINK_PROJECT": "agentink",
+		"AGENTINK_PROJECT": ownProject,
 		envSocketKey:       socket,
 	}
 }

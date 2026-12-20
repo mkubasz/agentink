@@ -236,7 +236,7 @@ passes an item that was not settled.
 | It leaves the spool by | When | What is left |
 |---|---|---|
 | success | `accepted` or `duplicate` | the hub's cursor for the epoch is `n` |
-| terminal failure | `refused` with a reason | moved to `refused/`, shown beside the host; a waiting `ink ask` ends with the reason, exit 1; the cursor is `n` |
+| terminal failure | `refused` with a reason | moved to `refused/`, shown beside the host; a waiting `ink ask` ends with the reason, exit 1; the cursor is `n`. The hub stores the last 200 refusals with the cursor and answers `refused` again, not `duplicate`, when the number comes again: the reply may have been lost |
 | retryable failure | the call failed, or the reply ends before this item | stays first; retried after 1, 2, 4 … 10 s |
 | set aside | 6 replies in a row ended before this same item; a call that failed does not count | the daemon marks it on disk and from then on sends `skipped` under the same `n`, until a reply has a result for it. `accepted` or `duplicate` → the item goes to `refused/`, reason `hub error`. A reply that ends before `skipped` too → the hub is the one that is ill: the mark goes, the item stays |
 | replaced | a `changes` or `branch` item that was never sent, when a newer one for the mission, or for the branch, is made; `spec` and `note` as section 5 says | the newer one |
@@ -244,7 +244,9 @@ passes an item that was not settled.
 | sweep | the spool is over 256 MB | the oldest `activity` items go and one record stands in their place: kind `gap`, `{from, to, count}`. With none left, new activity is counted in the gap and dropped; every other kind is still accepted |
 | manual retry | `ink host retry <id>` or `--project <slug>` | a refused item goes back as a new item, with a new number |
 
-Numbers in an epoch only grow; they may have holes.
+Numbers in an epoch only grow; they may have holes. The cursor is stored after the
+whole batch: a hub that dies before that takes up to 200 items once more, so a sink
+knows an item it has written.
 
 ### Life of a command
 
@@ -264,7 +266,8 @@ keeps 1000 outcomes.
 
 **Epochs.** Each start of a process makes a new one. An item or command keeps the
 epoch it was made in. Cursors are kept per epoch; the order between epochs is
-their ULID order. An activity record on the hub carries `origin_seq: {epoch, n}`.
+their ULID order: a machine's new epoch, and a new command's id, sort behind what still waits,
+also when the clock was set back. The hub keeps 1000 epochs of a machine. An activity record on the hub carries `origin_seq: {epoch, n}`.
 
 ## 4. Launch and stop
 
@@ -656,7 +659,11 @@ and works as today at `1` and `2` (an older `ink`).
 `ink host notes <ID>` writes fresh notes to `notes_dir/<ID>` and prints `fresh:
 yes|no`, `source: vault|hub|local`, `as_of: <time>`.
 
-**The daemon's socket** serves, with today's bodies and codes: `/v1/status`;
+`join` works beside a running daemon, which takes up the new registration within a
+second or two. A revoke clears only the token it was about.
+
+**The daemon's socket** serves `GET /v1/host` (for `status`) and `POST /v1/host/retry
+{id | project}`, and, with today's bodies and codes: `/v1/status`;
 `GET /v1/projects` (path = the clone); `POST /v1/questions`, `/v1/questions/{id}`
 and its answer and withdraw routes; `/v1/events?subject=question/…` (for `--wait`);
 `POST /v1/missions/{id}/activity`; `GET /v1/missions` and `/{id}` for its own;

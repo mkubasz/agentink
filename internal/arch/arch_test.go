@@ -115,6 +115,9 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"platform to a context":   {"internal/platform/bus", module + "internal/inbox/domain", false},
 		"platform to contracts":   {"internal/platform/bus", module + "contracts", true},
 		"anything to the std lib": {"internal/inbox/domain", "encoding/json", true},
+		"host daemon to platform": {"internal/hostd", module + "internal/platform/hostpb", true},
+		"host daemon to hub":      {"internal/hostd", module + "internal/hosts/domain", false},
+		"hub to host daemon":      {"internal/hosts/hostlink", module + "internal/hostd", false},
 		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
 	}
 

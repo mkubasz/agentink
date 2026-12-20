@@ -12,7 +12,7 @@ import (
 
 func (c *cli) host(args []string) error {
 	if len(args) == 0 {
-		return usageError{"host needs a subcommand: add, ls, allow, revoke or join"}
+		return usageError{"host needs a subcommand: add, ls, allow, revoke, join, run, status or retry"}
 	}
 
 	switch args[0] {
@@ -26,6 +26,12 @@ func (c *cli) host(args []string) error {
 		return c.hostRevoke(args[1:])
 	case "join":
 		return c.hostJoin(args[1:])
+	case "run":
+		return c.hostRun(args[1:])
+	case keyStatus:
+		return c.hostStatus(args[1:])
+	case "retry":
+		return c.hostRetry(args[1:])
 	default:
 		return usageError{fmt.Sprintf("unknown host subcommand %q", args[0])}
 	}
@@ -156,13 +162,13 @@ func (c *cli) hostJoin(args []string) error {
 	ctx, cancel := c.ctx()
 	defer cancel()
 
-	id, err := hostd.Join(ctx, c.dataDir, *hub, *code, Version)
+	id, err := hostd.Join(ctx, c.cfg.DataDir, *hub, *code, Version)
 	if err != nil {
 		return err //nolint:wrapcheck // hostd's errors are already named
 	}
 
 	return c.print(map[string]string{"host": id.Host, "hub": id.Hub}, func() string {
-		return fmt.Sprintf("this machine is %s of the hub at %s\n", id.Host, id.Hub)
+		return fmt.Sprintf("this machine is %s of the hub at %s\na daemon that runs takes this up by itself; else start one: ink host run\n", id.Host, id.Hub)
 	})
 }
 

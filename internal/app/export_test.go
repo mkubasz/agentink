@@ -5,6 +5,7 @@ import (
 	"time"
 
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 )
@@ -23,3 +24,6 @@ func ObservedScoutLauncher(cfg config.Config, logger *slog.Logger, rt agentsdoma
 // SetSupplierClock replaces the clock that ages the cached commits of other
 // projects; call it before the first preview.
 func SetSupplierClock(a *App, now func() time.Time) { a.suppliers.now = now }
+
+// HostLink lets a test queue a command as a launch does.
+func (a *App) HostLink() *hostlink.Handler { return a.hostLink }

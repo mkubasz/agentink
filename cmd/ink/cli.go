@@ -92,6 +92,9 @@ Commands:
   host allow <name> <project>             let a machine see one more project
   host revoke <name> [--stop]             end a machine's access (--stop ends its running missions first)
   host join --hub 127.0.0.1:PORT --code CODE   on the machine: exchange the code for its token
+  host run [--limit N]                    on the machine: keep the link to the hub, at most N missions at once (default 2)
+  host status                             on the machine: the link, what waits for the hub and what it refused
+  host retry <id> | --project SLUG        on the machine: send refused items again
   hook <claude|agy|pi>                    agent hook adapter: payload on stdin, always prints {} and exits 0
   hook install [--claude] [--agy] [--pi] [--project P|--dir D] [--dry-run]  install/update auto-register hooks for Claude, agy & Pi
   mcp [config]                            run AgentInk MCP stdio server (or print Claude/Antigravity MCP config)
@@ -105,7 +108,7 @@ type cli struct {
 	stdout  io.Writer
 	stderr  io.Writer
 	getenv  func(string) string
-	dataDir string // this machine's own data, for `ink host join`
+	cfg     config.Config // where this machine's data and socket are
 	cwd     string
 	json    bool
 	client  *client.Client
@@ -138,7 +141,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 	}
 
 	c := &cli{
-		stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv, cwd: cwd, dataDir: cfg.DataDir,
+		stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv, cwd: cwd, cfg: cfg,
 		json: g.asJSON, client: client.New(cfg.SocketPath), timeout: g.timeout,
 	}
 
@@ -193,11 +196,18 @@ type usageError struct{ msg string }
 func (e usageError) Error() string { return e.msg }
 
 func (c *cli) exit(err error) int {
-	var ue usageError
+	var (
+		ue usageError
+		me machineError
+	)
 
 	switch {
 	case err == nil:
 		return exitOK
+	case errors.As(err, &me):
+		fmt.Fprintln(c.stderr, "ink:", me.msg)
+
+		return me.code
 	case errors.As(err, &ue):
 		fmt.Fprintf(c.stderr, "ink: %s\n\n%s", ue.msg, usage)
 
