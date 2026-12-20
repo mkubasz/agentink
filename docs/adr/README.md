@@ -29,6 +29,9 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0023](0023-linux-installers.md) | Linux packages and service ownership | proposed |
 | [0024](0024-wails-linux.md) | Optional Wails Linux window | proposed |
 | [0025](0025-gpui-kit.md) | Optional GPUI Kit desktop window | proposed |
+| [0026](0026-settings-view-anchor-rail.md) | Settings as a routable view with an anchor rail | proposed |
+| [0028](0028-ai-rules-routers-and-gateway-bindings.md) | AI rules, custom routers and gateway bindings | proposed |
+| [0029](0029-world-packs-and-core-capabilities.md) | World packs and core capabilities | proposed |
 
 ## Template
 
