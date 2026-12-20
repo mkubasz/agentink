@@ -81,3 +81,38 @@ func TestConfig_ValidateAndLoggingOptions(t *testing.T) {
 		t.Fatalf("existing WebDir should be valid, got %v", err)
 	}
 }
+
+func TestConfig_TrustedProxyNeedsHostsAndAllowAny(t *testing.T) {
+	t.Parallel()
+
+	const hostA = "a.example"
+
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+	cases := []struct {
+		name    string
+		env     map[string]string
+		wantErr bool
+		hosts   []string
+	}{
+		{"trust without hosts", map[string]string{config.EnvHTTPTrustProxy: "on"}, true, nil},
+		{"trust with hosts but loopback-only listener", map[string]string{config.EnvHTTPTrustProxy: "on", config.EnvHTTPAllowedHosts: hostA}, true, nil},
+		{"trust with hosts and allow-any", map[string]string{config.EnvHTTPTrustProxy: "on", config.EnvHTTPAllowedHosts: hostA + ", B.example:8443", config.EnvHTTPAllowAny: "on"}, false, []string{hostA, "b.example:8443"}},
+		{"hosts alone are fine", map[string]string{config.EnvHTTPAllowedHosts: hostA}, false, []string{hostA}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := config.Resolve(t.TempDir(), "", env(tc.env))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Resolve error = %v, wantErr %v", err, tc.wantErr)
+			}
+
+			if err == nil && strings.Join(cfg.HTTPAllowedHosts, ",") != strings.Join(tc.hosts, ",") {
+				t.Fatalf("HTTPAllowedHosts = %v, want %v", cfg.HTTPAllowedHosts, tc.hosts)
+			}
+		})
+	}
+}

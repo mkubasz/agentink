@@ -57,3 +57,4 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 
 Status moves from *proposed* to *accepted* at the spec's close, after the gate
 is green (see `docs/specs/README.md`).
+| [0027](0027-kubernetes-deployment.md) | Kubernetes deployment (k3d, k3s, k8s) behind Traefik, with a trusted-proxy mode in inkd | proposed |

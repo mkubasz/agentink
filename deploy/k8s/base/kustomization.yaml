@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: agentink
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - statefulset.yaml
+  - service.yaml
+  - networkpolicy.yaml
+  - ingress.yaml
+configMapGenerator:
+  - name: agentink-config
+    literals:
+      - AGENTINK_HTTP_ALLOW_ANY=on
+      - AGENTINK_HTTP_TRUST_PROXY=on
+      - AGENTINK_HTTP_ALLOWED_HOSTS=agentink.localhost,agentink.localhost:8088
+      - AGENTINK_WEBDAV_URL=http://dav.agentink.localhost:8088
+generatorOptions:
+  disableNameSuffixHash: true
+images:
+  - name: agentink
+    newName: agentink
+    newTag: dev

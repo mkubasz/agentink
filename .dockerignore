@@ -1,0 +1,17 @@
+.git
+.gitignore
+.data
+.agentink
+.zed
+.impeccable
+bin
+**/.venv
+**/.mypy_cache
+**/.pytest_cache
+**/.ruff_cache
+**/__pycache__
+docs
+e2e
+scout-lab
+worker
+deploy

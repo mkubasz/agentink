@@ -36,15 +36,25 @@ func ListenLoopback(ctx context.Context, addr string, allowAny bool) (net.Listen
 // LoopbackGuard hardens the local TCP HTTP surface against DNS rebinding and
 // cross-origin CSRF mutations (ADR 0012, security.md #20).
 func LoopbackGuard(next http.Handler) http.Handler {
+	return HostGuard(nil, next)
+}
+
+// HostGuard is LoopbackGuard that also accepts the operator's allowedHosts
+// (host or host:port, case-insensitive) as the request Host and as the Origin
+// of browser mutations. Loopback names stay allowed. Use it only behind a
+// reverse proxy that authenticates users (ADR 0027).
+func HostGuard(allowedHosts []string, next http.Handler) http.Handler {
+	allowed := newHostSet(allowedHosts)
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !validLoopbackHostHeader(r.Host) {
+		if !allowed.valid(r.Host) {
 			WriteError(w, http.StatusForbidden, errors.New("httpapi: non-loopback Host header rejected"))
 
 			return
 		}
 
 		if isMutationMethod(r.Method) {
-			if err := checkCrossOrigin(r); err != nil {
+			if err := checkCrossOrigin(r, allowed); err != nil {
 				WriteError(w, http.StatusForbidden, err)
 
 				return
@@ -101,6 +111,41 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// hostSet is the operator's extra Host allowlist; entries are lower-case.
+type hostSet map[string]struct{}
+
+func newHostSet(hosts []string) hostSet {
+	set := hostSet{}
+
+	for _, h := range hosts {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			set[h] = struct{}{}
+		}
+	}
+
+	return set
+}
+
+// valid reports whether a Host header is loopback or listed, with or without its port.
+func (s hostSet) valid(hostHeader string) bool {
+	if validLoopbackHostHeader(hostHeader) {
+		return true
+	}
+
+	h := strings.ToLower(strings.TrimSpace(hostHeader))
+	if _, ok := s[h]; ok {
+		return true
+	}
+
+	if name, _, err := net.SplitHostPort(h); err == nil {
+		_, ok := s[name]
+
+		return ok
+	}
+
+	return false
+}
+
 func validLoopbackHostHeader(hostHeader string) bool {
 	if hostHeader == "" {
 		return false
@@ -123,7 +168,7 @@ func isMutationMethod(method string) bool {
 	}
 }
 
-func checkCrossOrigin(r *http.Request) error {
+func checkCrossOrigin(r *http.Request, allowed hostSet) error {
 	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" {
 		if sfs != "same-origin" && sfs != "none" {
 			return errors.New("httpapi: cross-site request rejected")
@@ -136,7 +181,7 @@ func checkCrossOrigin(r *http.Request) error {
 			return errors.New("httpapi: malformed Origin header")
 		}
 
-		if !isLoopbackHost(u.Hostname()) || !strings.EqualFold(u.Host, r.Host) {
+		if !allowed.valid(u.Host) || !strings.EqualFold(u.Host, r.Host) {
 			return errors.New("httpapi: cross-origin request rejected")
 		}
 	}
