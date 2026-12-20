@@ -52,6 +52,77 @@ tauri-build:
 tauri-preview: tauri-build
     AGENTINK_BUILD_VERSION="{{version}}" cargo run --locked --manifest-path ui/tauri/Cargo.toml -- --preview
 
+# Build all three desktop shells: Tauri, GPUI and Wails.
+desktop-build: tauri-build gpui-build wails-build
+
+# Build and open Tauri, GPUI and Wails previews side by side; Ctrl-C closes all three.
+desktop-preview: desktop-build
+    #!/usr/bin/env bash
+    set -u
+    pids=()
+    trap 'kill "${pids[@]}" 2>/dev/null; wait; exit 0' INT TERM
+    AGENTINK_BUILD_VERSION="{{version}}" ./ui/tauri/target/debug/agentink-desktop --preview & pids+=($!)
+    ./bin/gpui/agentink-gpui --preview & pids+=($!)
+    ./bin/wails/agentink-wails --preview & pids+=($!)
+    wait
+
+# ---- Release layout: .artifacts/{packages,install,release}/{linux/{ubuntu,archlinux},mac,windows} ----
+
+# Rebuild every Linux artifact (Ubuntu packages, installer script, binaries) and the Arch package when makepkg exists.
+release-linux: packages
+    @if command -v makepkg >/dev/null; then just package-arch; else echo "makepkg not found: skipping Arch package"; fi
+
+# Arch Linux package from the tarball built by `just packages`.
+package-arch:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out=.artifacts/packages/linux/archlinux
+    mkdir -p "$out" .artifacts/install/linux/archlinux .artifacts/release/linux/archlinux
+    cp .artifacts/packages/linux/ubuntu/agentink-tauri-*-linux-amd64.tar.gz installer/arch/
+    (cd installer/arch && makepkg -f --nodeps && mv ./*.pkg.tar.* "../../$out/")
+    rm -f installer/arch/*.tar.gz
+    install -m755 installer/install-release.sh .artifacts/install/linux/archlinux/
+    cp .artifacts/release/linux/ubuntu/* .artifacts/release/linux/archlinux/
+
+# Native macOS release: run on a Mac (duckdb needs CGO and the Tauri shell needs the macOS toolchain).
+[macos]
+release-mac:
+    mkdir -p .artifacts/release/mac .artifacts/install/mac
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/inkd ./cmd/inkd
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/ink ./cmd/ink
+    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
+    install -m755 ui/tauri/target/release/agentink-desktop .artifacts/release/mac/
+    install -m755 installer/install-release.sh .artifacts/install/mac/
+
+# Native Windows release: run from Git Bash on Windows (needs MinGW-w64 for duckdb CGO).
+[windows]
+release-windows:
+    mkdir -p .artifacts/release/windows .artifacts/install/windows
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/inkd.exe ./cmd/inkd
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/ink.exe ./cmd/ink
+    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
+    install -m755 ui/tauri/target/release/agentink-desktop.exe .artifacts/release/windows/
+    install -m755 installer/install-release.sh .artifacts/install/windows/
+
+# Install the release binaries for this machine's platform into ~/.local/bin.
+[linux]
+install-release:
+    bash installer/install-release.sh .artifacts/release/linux/ubuntu
+[macos]
+install-release:
+    bash installer/install-release.sh .artifacts/release/mac
+[windows]
+install-release:
+    bash installer/install-release.sh .artifacts/release/windows
+
+# Upgrade the OpenShell CLI to the latest stable release (checksum-verified, never a prerelease).
+openshell-upgrade:
+    bash installer/openshell-upgrade.sh
+
+# Show the installed and the latest stable OpenShell version without changing anything.
+openshell-check:
+    bash installer/openshell-upgrade.sh --check
+
 # Build bin/debug/{ink,inkd} for Delve without replacing the normal binaries.
 build-debug:
     {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o bin/debug/inkd ./cmd/inkd
