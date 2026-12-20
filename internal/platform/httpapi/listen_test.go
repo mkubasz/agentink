@@ -124,3 +124,64 @@ func TestLocalLaunchGuard_RefusesAllowAnyAndNonLoopbackPeer(t *testing.T) {
 		})
 	}
 }
+
+func TestHostGuard_AllowsConfiguredHostsOnly(t *testing.T) {
+	t.Parallel()
+
+	const allowedHost = "agentink.example.com"
+
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	guarded := httpapi.HostGuard([]string{allowedHost, "Panel.Example.Com:8443"}, okHandler)
+
+	cases := []struct {
+		name        string
+		method      string
+		host        string
+		origin      string
+		fetchSite   string
+		contentType string
+		want        int
+	}{
+		{"configured host", http.MethodGet, allowedHost, "", "", "", http.StatusOK},
+		{"configured host with port", http.MethodGet, "agentink.example.com:8443", "", "", "", http.StatusOK},
+		{"host entry is case-insensitive", http.MethodGet, "panel.example.com:8443", "", "", "", http.StatusOK},
+		{"loopback still allowed", http.MethodGet, "127.0.0.1:8090", "", "", "", http.StatusOK},
+		{"unlisted host refused", http.MethodGet, "evil.example.com", "", "", "", http.StatusForbidden},
+		{"suffix of a listed host refused", http.MethodGet, "xagentink.example.com", "", "", "", http.StatusForbidden},
+		{"same-origin POST on configured host", http.MethodPost, allowedHost, "https://" + allowedHost, "same-origin", "application/json", http.StatusOK},
+		{"POST from other origin refused", http.MethodPost, allowedHost, "https://evil.example.com", "", "application/json", http.StatusForbidden},
+		{"POST origin must match Host", http.MethodPost, allowedHost, "https://panel.example.com:8443", "", "application/json", http.StatusForbidden},
+		{"cross-site fetch refused", http.MethodPost, allowedHost, "", "cross-site", "application/json", http.StatusForbidden},
+		{"POST without JSON refused", http.MethodPost, allowedHost, "", "", "text/plain", http.StatusUnsupportedMediaType},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(context.Background(), tc.method, "http://"+tc.host+"/v1/x", nil)
+			req.Host = tc.host
+
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+
+			if tc.fetchSite != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.fetchSite)
+			}
+
+			if tc.contentType != "" {
+				req.Header.Set("Content-Type", tc.contentType)
+			}
+
+			rec := httptest.NewRecorder()
+			guarded.ServeHTTP(rec, req)
+
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d (body=%s)", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}

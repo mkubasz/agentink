@@ -65,5 +65,13 @@ func (c Config) Validate() error {
 		}
 	}
 
+	if c.HTTPTrustProxy && len(c.HTTPAllowedHosts) == 0 {
+		errs = append(errs, errors.New("config: http-trust-proxy needs http-allowed-hosts"))
+	}
+
+	if c.HTTPTrustProxy && !c.HTTPAllowAny {
+		errs = append(errs, errors.New("config: http-trust-proxy needs http-allow-any (the proxy reaches the listener from outside loopback)"))
+	}
+
 	return errors.Join(errs...)
 }

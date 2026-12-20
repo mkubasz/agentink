@@ -897,3 +897,44 @@ func waitForSSEEvent(t *testing.T, ch <-chan api.EventStreamMessage, wantType, w
 		}
 	}
 }
+
+func TestWebHandler_TrustedProxyLiftsLaunchGuardOnlyForAllowedHost(t *testing.T) {
+	t.Parallel()
+
+	const host = "agentink.example.com"
+
+	a, err := app.New(config.Config{
+		DataDir:          t.TempDir(),
+		RenderOff:        true,
+		HTTPAllowAny:     true,
+		HTTPTrustProxy:   true,
+		HTTPAllowedHosts: []string{host},
+	}, "test", nil)
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	defer func() { _ = a.Close() }()
+
+	web := a.WebHandler()
+
+	send := func(reqHost string) int {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "http://"+reqHost+"/v1/orders",
+			strings.NewReader(`{"id":"ord-proxy","name":"Proxy Order","prompt":"Hello"}`))
+		req.Host = reqHost
+		req.RemoteAddr = "10.42.0.9:40000" // the proxy, not loopback
+		req.Header.Set("Content-Type", testContentJSON)
+
+		rec := httptest.NewRecorder()
+		web.ServeHTTP(rec, req)
+
+		return rec.Code
+	}
+
+	if got := send(host); got != http.StatusCreated {
+		t.Fatalf("POST /v1/orders via allowed host = %d, want 201", got)
+	}
+
+	if got := send("evil.example.com"); got != http.StatusForbidden {
+		t.Fatalf("POST /v1/orders via unlisted host = %d, want 403", got)
+	}
+}

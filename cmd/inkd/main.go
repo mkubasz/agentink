@@ -41,6 +41,8 @@ type daemonFlags struct {
 	logFormat         string
 	httpListen        string
 	httpAllowAny      bool
+	httpAllowedHosts  string
+	httpTrustProxy    bool
 	webDir            string
 	render            string
 	obsidianBackup    string
@@ -73,6 +75,8 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.logFormat, "log-format", "", "structured log format: text or json (default $"+config.EnvLogFormat+" or text)")
 	fs.StringVar(&f.httpListen, "http-listen", "", "loopback host:port for the browser panel & API (default $"+config.EnvHTTP+" or "+config.DefaultHTTPListen+"; off to disable)")
 	fs.BoolVar(&f.httpAllowAny, "http-allow-any", false, "let the HTTP listener bind outside loopback (development only)")
+	fs.StringVar(&f.httpAllowedHosts, "http-allowed-hosts", "", "comma-separated extra Host names the panel accepts behind a reverse proxy (default $"+config.EnvHTTPAllowedHosts+")")
+	fs.BoolVar(&f.httpTrustProxy, "http-trust-proxy", false, "an authenticating reverse proxy fronts the panel: lift the mission/file endpoint refusal of --http-allow-any (default $"+config.EnvHTTPTrustProxy+" or false; needs --http-allowed-hosts and --http-allow-any)")
 	fs.StringVar(&f.webDir, "web-dir", "", "serve browser panel assets from disk instead of embed.FS for live dev reload (default $"+config.EnvWebDir+")")
 	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
 	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
@@ -124,6 +128,14 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 
 	if f.set["http-allow-any"] {
 		cfg.HTTPAllowAny = f.httpAllowAny
+	}
+
+	if f.httpAllowedHosts != "" {
+		cfg.HTTPAllowedHosts = config.ParseHosts(f.httpAllowedHosts)
+	}
+
+	if f.set["http-trust-proxy"] {
+		cfg.HTTPTrustProxy = f.httpTrustProxy
 	}
 
 	if f.webDir != "" {

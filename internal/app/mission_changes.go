@@ -37,7 +37,7 @@ var (
 func (a *App) missionChangesRoutes() {
 	h := http.HandlerFunc(a.handleMissionChanges)
 	a.mux.Handle("GET /v1/missions/{id}/changes", h)
-	a.webMux.Handle("GET /v1/missions/{id}/changes", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h))
+	a.webMux.Handle("GET /v1/missions/{id}/changes", a.launchGuard(h))
 }
 
 func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
