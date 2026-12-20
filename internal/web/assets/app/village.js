@@ -4,6 +4,7 @@
 
 import { panelText } from '../steward/i18n.js';
 import { EDO_BUILDING_META, getEdoBuildingSpriteUrl } from './village-edo-sprites.js';
+import { roleInfo, worldName, worlds } from './worlds.js';
 import { createPixiVillageStage } from './village-renderer.js';
 import {
   MAX_BUILDINGS_PER_VILLAGE,
@@ -182,6 +183,9 @@ export function getBlueprint(type) {
 
 export function getBlueprintSprite(type, theme = THEME_FOREST) {
   const bp = getBlueprint(type);
+  const world = worlds.size() > 0 ? worlds.get(theme) : null;
+  const fromWorld = world ? roleInfo(world, bp.type, 'en') : null;
+  if (fromWorld) return fromWorld.sprite;
   if (normalizeTheme(theme) === THEME_EDO) {
     const edoUrl = getEdoBuildingSpriteUrl(bp.type);
     if (edoUrl) return edoUrl;
@@ -190,10 +194,27 @@ export function getBlueprintSprite(type, theme = THEME_FOREST) {
 }
 
 export function getBlueprintDisplayName(bp, theme = THEME_FOREST, pl = false) {
+  const world = worlds.size() > 0 ? worlds.get(theme) : null;
+  const fromWorld = world ? roleInfo(world, bp.type, pl ? 'pl' : 'en') : null;
+  if (fromWorld) return fromWorld.name;
   if (normalizeTheme(theme) === THEME_EDO && EDO_BUILDING_META[bp.type]) {
     return pl ? EDO_BUILDING_META[bp.type].namePl : EDO_BUILDING_META[bp.type].name;
   }
   return bp.name;
+}
+
+/** Name shown for a building: an unedited default name follows the active world; a name the owner typed stays. */
+export function buildingDisplayLabel(bld, theme = worlds.getActive(), pl = document.documentElement.lang === 'pl') {
+  const raw = String(bld?.label ?? '');
+  const bp = getBlueprint(bld?.type);
+  const defaults = new Set([bp.name.toLowerCase()]);
+  for (const w of worlds.list()) {
+    for (const lang of ['en', 'pl']) {
+      const n = roleInfo(w, bp.type, lang)?.name;
+      if (n) defaults.add(n.toLowerCase());
+    }
+  }
+  return defaults.has(raw.toLowerCase()) ? getBlueprintDisplayName(bp, theme, pl) : raw;
 }
 
 export function findBuildingInLayout(layout, idOrKind) {
@@ -277,7 +298,7 @@ export function createVillageController(ctx) {
   }
 
   function renderBuildPalette(layout) {
-    const theme = normalizeTheme(layout?.theme);
+    const theme = worlds.getActive();
     const pl = document.documentElement.lang === 'pl';
 
     for (const btn of document.querySelectorAll('[data-tool]')) {
@@ -444,7 +465,7 @@ export function createVillageController(ctx) {
         return;
       }
 
-      const theme = normalizeTheme(layout.theme);
+      const theme = worlds.getActive();
       const bp = getBlueprint(state.selectedBlueprint);
       const pl = document.documentElement.lang === 'pl';
       const newBld = {
@@ -480,7 +501,7 @@ export function createVillageController(ctx) {
   }
 
   function buildBuildingNode(proj, layout, bld, leftPct, topPct, zIndex, labelOffset, compactLabels) {
-    const theme = normalizeTheme(layout?.theme);
+    const theme = worlds.getActive();
     const bp = getBlueprint(bld.type);
     const m = getBuildingMetrics(proj, bld);
     const isSelected = state.selectedBuildingId === bld.id;
@@ -508,7 +529,7 @@ export function createVillageController(ctx) {
         class: `iso-building${isSelected ? ' is-selected' : ''}${isMoving ? ' is-moving' : ''}${isAlert ? ' is-alert' : ''}${compactLabels ? ' is-compact' : ''}`,
         dataset: { buildingId: bld.id, buildingType: bld.type, buildingKind: bld.kind || bp.kind || bld.type },
         style: { left: `${leftPct}%`, top: `${topPct}%`, zIndex: String(zIndex) },
-        'aria-label': `${bld.label} (${bp.role}) — ${m.badgeText}`,
+        'aria-label': `${buildingDisplayLabel(bld)} (${bp.role}) — ${m.badgeText}`,
         onClick: (e) => {
           e.stopPropagation();
           onBuildingClick(proj, layout, bld);
@@ -539,7 +560,7 @@ export function createVillageController(ctx) {
       el(
         'div',
         { class: 'settlers-overhead', style: overheadStyle },
-        el('div', { class: 'overhead-top' }, el('span', { class: 'overhead-name' }, bld.label), el('span', { class: statClass }, m.badgeText)),
+        el('div', { class: 'overhead-top' }, el('span', { class: 'overhead-name' }, buildingDisplayLabel(bld)), el('span', { class: statClass }, m.badgeText)),
         m.total > 0 || m.kind === 'inbox' || (m.kind === 'garrison' && m.working)
           ? el(
               'div',
@@ -561,7 +582,7 @@ export function createVillageController(ctx) {
     }
 
     const size = resolveGridSize(layout);
-    const theme = normalizeTheme(layout?.theme);
+    const theme = worlds.getActive();
     const effectiveTiles =
       Array.isArray(layout?.tiles) && layout.tiles.length > 0
         ? layout.tiles
@@ -658,7 +679,7 @@ export function createVillageController(ctx) {
       const elev = tile?.elevation || 0;
       const pt = toScreen(b.gx, b.gy, elev);
       const m = getBuildingMetrics(proj, b);
-      const approxW = Math.max(108, Math.min(200, (b.label.length * 7.2 + String(m.badgeText || '').length * 7 + 34) * labelScaleFactor));
+      const approxW = Math.max(108, Math.min(200, (buildingDisplayLabel(b).length * 7.2 + String(m.badgeText || '').length * 7 + 34) * labelScaleFactor));
       const approxH = (m.total > 0 || m.queued || m.kind === 'inbox' ? 38 : 26) * labelScaleFactor;
       return { b, pt, approxW, approxH };
     });
@@ -696,7 +717,7 @@ export function createVillageController(ctx) {
           'aria-pressed': active ? 'true' : 'false',
           onClick: () => onBuildingClick(proj, layout, b),
         },
-        el('span', { class: 'village-mobile-chip-name' }, b.label),
+        el('span', { class: 'village-mobile-chip-name' }, buildingDisplayLabel(b)),
         el('span', { class: 'village-mobile-chip-stat' }, bm.badgeText),
       );
     });
@@ -784,7 +805,7 @@ export function createVillageController(ctx) {
     const gridPill = el(
       'div',
       { class: 'village-map-badge mono-meta', 'aria-label': `Island size ${size} by ${size}` },
-      `${size}×${size} · ${theme === THEME_EDO ? 'Edo' : 'Forest'}`,
+      `${size}×${size} · ${worldName(worlds.get(theme), 'en') || (theme === THEME_EDO ? 'Edo' : 'Forest')}`,
     );
 
     const boardWrap = el(
@@ -892,7 +913,7 @@ export function createVillageController(ctx) {
     const root = document.getElementById('building-inspector');
     if (!root) return;
     const tr = panelText(document.documentElement.lang);
-    const theme = normalizeTheme(layout?.theme);
+    const theme = worlds.getActive();
     const bld = layout.buildings.find((b) => b.id === state.selectedBuildingId) || layout.buildings[0];
     if (!bld) {
       root.replaceChildren(
@@ -1087,7 +1108,7 @@ export function createVillageController(ctx) {
         el(
           'div',
           { class: 'inspector-head' },
-          el('div', {}, el('h2', { class: 'inspector-title' }, bld.label), el('span', { class: 'inspector-role-meta mono-meta' }, bp.role)),
+          el('div', {}, el('h2', { class: 'inspector-title' }, buildingDisplayLabel(bld)), el('span', { class: 'inspector-role-meta mono-meta' }, bp.role)),
           el('img', { class: 'inspector-sprite-preview', src: getBlueprintSprite(bld.type, theme), alt: '' }),
         ),
         metaChips,
@@ -1135,7 +1156,7 @@ export function createVillageController(ctx) {
 
     const layout = getVillageLayout(proj.slug);
     const gridSize = resolveGridSize(layout);
-    const theme = normalizeTheme(layout?.theme);
+    const theme = worlds.getActive();
     const totals = projectTaskTotals(proj.slug);
 
     if (heading) heading.textContent = pl ? `Wioska ${proj.name}` : `${proj.name} Village`;

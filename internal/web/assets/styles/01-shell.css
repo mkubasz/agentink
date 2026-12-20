@@ -855,50 +855,6 @@ dialog::backdrop {
   color: var(--muted-fg);
 }
 
-.options-menu {
-  position: relative;
-}
-
-.options-menu > summary {
-  list-style: none;
-  cursor: pointer;
-}
-
-.options-menu > summary.options-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 34px;
-  min-height: 34px;
-  padding: 0 9px;
-}
-
-.options-menu > summary::-webkit-details-marker {
-  display: none;
-}
-
-.options-pop {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 60;
-  width: 268px;
-  background: var(--card-rim);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 12px;
-  box-shadow: var(--shadow-soft);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-#page-options-menu .options-pop {
-  max-width: calc(100vw - 20px);
-  max-height: calc(100dvh - var(--topbar-h) - 12px);
-  overflow-y: auto;
-}
-
 #zoom-slider {
   width: 100%;
   min-width: 0;
@@ -908,18 +864,6 @@ dialog::backdrop {
 
 #zoom-value {
   font-variant-numeric: tabular-nums;
-}
-
-.options-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.options-row {
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
 }
 
 .btn-agent {

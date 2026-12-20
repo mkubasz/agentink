@@ -4,8 +4,8 @@
    across dynamic 8x8..14x14 islands, plus subtle ticker-driven ambient particles. */
 
 import { Application, Container, Graphics, Sprite, Texture } from '../vendor/pixi.min.js';
+import { propSpec, textureUrls, worlds } from './worlds.js';
 import {
-  THEME_EDO,
   computeIsoProjection,
   indexTerrainTiles,
   normalizeTheme,
@@ -18,32 +18,10 @@ const TILE_EQUATOR_Y = 104;
 const TILE_TEX_H = 260;
 const TILE_DIAMOND_W = 232;
 
-const TILE_ASSETS = {
-  forest: {
-    grass: '/assets/tiles/forest/grass.webp',
-    grassAlt: '/assets/tiles/forest/grass-alt.webp',
-    plaza: '/assets/tiles/forest/plaza.webp',
-    dirt: '/assets/tiles/forest/dirt.webp',
-    water: '/assets/tiles/forest/water.webp',
-    bridge: '/assets/tiles/forest/bridge.webp',
-    pine: '/assets/tiles/forest/pine.webp',
-    oak: '/assets/tiles/forest/oak.webp',
-    bush: '/assets/tiles/forest/bush.webp',
-    rock: '/assets/tiles/forest/rock.webp',
-  },
-  edo: {
-    grass: '/assets/tiles/edo/grass.webp',
-    garden: '/assets/tiles/edo/garden.webp',
-    plaza: '/assets/tiles/edo/plaza.webp',
-    dirt: '/assets/tiles/edo/dirt.webp',
-    water: '/assets/tiles/edo/water.webp',
-    bridge: '/assets/tiles/edo/bridge.webp',
-    sakura: '/assets/tiles/edo/sakura.webp',
-    bamboo: '/assets/tiles/edo/bamboo.webp',
-    torii: '/assets/tiles/edo/torii.webp',
-    rock: '/assets/tiles/forest/rock.webp',
-  },
-};
+/* Ground and prop textures come from the active world pack (assets/worlds/<id>/world.json, ADR 0029). */
+function packFor(theme) {
+  return worlds.get(theme) ?? worlds.get('forest');
+}
 
 const TEXTURE_CACHE = new Map();
 let preloadPromises = new Map();
@@ -69,11 +47,12 @@ async function loadImageTexture(url) {
 }
 
 async function loadThemeTextures(theme) {
-  const key = theme === THEME_EDO ? 'edo' : 'forest';
+  const pack = packFor(theme);
+  const key = pack?.id ?? 'forest';
   if (preloadPromises.has(key)) {
     return preloadPromises.get(key);
   }
-  const urls = Object.values(TILE_ASSETS[key]);
+  const urls = textureUrls(pack);
   const p = Promise.all(
     urls.map(async (url) => {
       if (TEXTURE_CACHE.has(url)) return;
@@ -188,12 +167,16 @@ export function createPixiVillageStage() {
     particles = [];
     if (prefersReducedMotion()) return;
 
-    const isEdo = theme === THEME_EDO;
-    const count = isEdo ? 20 : 12;
+    const ambient = packFor(theme)?.theme?.ambient ?? 'motes';
+    const isPetals = ambient === 'sakura';
+    const isDust = ambient === 'dust';
+    const count = isPetals ? 20 : isDust ? 14 : 12;
     for (let i = 0; i < count; i += 1) {
       const g = new Graphics();
-      if (isEdo) {
+      if (isPetals) {
         g.ellipse(0, 0, 4.2, 2.3).fill({ color: i % 3 === 0 ? 0xffeef4 : 0xf9b8ce, alpha: isDark ? 0.72 : 0.82 });
+      } else if (isDust) {
+        g.circle(0, 0, 1.9).fill({ color: isDark ? 0xe3c48a : 0xcaa56a, alpha: isDark ? 0.55 : 0.4 });
       } else {
         g.circle(0, 0, 2.4).fill({ color: isDark ? 0xf7df86 : 0xfff7c8, alpha: isDark ? 0.65 : 0.45 });
       }
@@ -202,10 +185,10 @@ export function createPixiVillageStage() {
       particleLayer.addChild(g);
       particles.push({
         node: g,
-        vx: isEdo ? 0.35 + (i % 4) * 0.12 : 0.12 - (i % 3) * 0.08,
-        vy: isEdo ? 0.42 + (i % 3) * 0.16 : -0.14 - (i % 2) * 0.08,
-        sway: isEdo ? 0.45 : 0.25,
-        spin: isEdo ? 0.025 : 0,
+        vx: isPetals ? 0.35 + (i % 4) * 0.12 : isDust ? 0.22 + (i % 3) * 0.06 : 0.12 - (i % 3) * 0.08,
+        vy: isPetals ? 0.42 + (i % 3) * 0.16 : isDust ? -0.04 - (i % 2) * 0.03 : -0.14 - (i % 2) * 0.08,
+        sway: isPetals ? 0.45 : 0.25,
+        spin: isPetals ? 0.025 : 0,
         t: i * 0.7,
       });
     }
@@ -257,7 +240,7 @@ export function createPixiVillageStage() {
 
     const size = resolveGridSize(layout);
     const theme = normalizeTheme(layout?.theme);
-    const isEdo = theme === THEME_EDO;
+    const pack = packFor(theme);
     const isDark = Boolean(options.isDark);
 
     // Mount persistent Pixi canvas into hostContainer if not already attached
@@ -266,7 +249,7 @@ export function createPixiVillageStage() {
     }
     instance.canvas.setAttribute(
       'aria-label',
-      `PixiJS ${size}×${size} ${isEdo ? 'Old Japan (Edo)' : 'Forest Herbarium'} isometric island for ${options.projectName || 'Project'} Village`,
+      `PixiJS ${size}×${size} ${pack.name.en} isometric island for ${options.projectName || 'Project'} Village`,
     );
 
     await loadThemeTextures(theme);
@@ -293,11 +276,11 @@ export function createPixiVillageStage() {
     const proj = computeIsoProjection(size, 1600, 900);
     const { tw, th, toScreen } = proj;
     const tileScale = (tw * 1.045) / TILE_DIAMOND_W;
-    const assets = TILE_ASSETS[isEdo ? 'edo' : 'forest'];
+    const assets = pack.map.ground;
 
     clearLayers();
 
-    const tint = isDark ? (isEdo ? 0x9eb0c2 : 0xa3b39c) : 0xffffff;
+    const tint = isDark ? (pack.map.darkTint ?? 0xa3b39c) : 0xffffff;
     terrainLayer.tint = tint;
     propLayer.tint = tint;
 
@@ -334,7 +317,7 @@ export function createPixiVillageStage() {
           dirKind = 'dirt';
         } else if (tile.kind === 'garden' && assets.garden) {
           tileUrl = assets.garden;
-        } else if (!isEdo && hVal > 0.52) {
+        } else if (assets.grassAlt && hVal > 0.52) {
           tileUrl = assets.grassAlt;
         }
 
@@ -365,63 +348,10 @@ export function createPixiVillageStage() {
 
         // Real illustrated nature & cultural prop sprites
         if (tile.prop) {
-          let propUrl = null;
-          let propScaleMul = 0.72;
-          let anchorY = 0.88;
-
-          if (isEdo) {
-            switch (tile.prop) {
-              case 'sakura':
-                propUrl = assets.sakura;
-                propScaleMul = 0.86;
-                anchorY = 0.86;
-                break;
-              case 'bamboo':
-                propUrl = assets.bamboo;
-                propScaleMul = 0.78;
-                anchorY = 0.86;
-                break;
-              case 'torii':
-              case 'lantern':
-                propUrl = assets.torii;
-                propScaleMul = tile.prop === 'torii' ? 0.78 : 0.56;
-                anchorY = 0.86;
-                break;
-              case 'rock':
-                propUrl = assets.rock;
-                propScaleMul = 0.46;
-                anchorY = 0.82;
-                break;
-              default:
-                break;
-            }
-          } else {
-            switch (tile.prop) {
-              case 'pine':
-                propUrl = assets.pine;
-                propScaleMul = 0.82;
-                anchorY = 0.88;
-                break;
-              case 'oak':
-                propUrl = assets.oak;
-                propScaleMul = 0.84;
-                anchorY = 0.88;
-                break;
-              case 'bush':
-              case 'flowers':
-                propUrl = assets.bush;
-                propScaleMul = tile.prop === 'flowers' ? 0.46 : 0.56;
-                anchorY = 0.82;
-                break;
-              case 'rock':
-                propUrl = assets.rock;
-                propScaleMul = 0.48;
-                anchorY = 0.82;
-                break;
-              default:
-                break;
-            }
-          }
+          const spec = propSpec(pack, tile.prop, hVal);
+          const propUrl = spec ? spec.url : null;
+          const propScaleMul = spec ? spec.scale : 0.72;
+          const anchorY = spec ? spec.anchor : 0.88;
 
           const propTex = propUrl ? getTex(propUrl) : null;
           if (propTex) {

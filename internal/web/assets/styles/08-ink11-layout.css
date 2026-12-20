@@ -226,24 +226,7 @@
   color: var(--muted-fg);
 }
 
-/* Profile Dialog Segmented Language Switcher */
-.profile-lang-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 18px;
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--border);
-}
-
-.profile-lang-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
+/* Settings › Interface language switcher */
 .profile-lang-segmented {
   flex-shrink: 0;
   background: var(--bg);

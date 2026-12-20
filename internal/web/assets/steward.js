@@ -65,7 +65,7 @@ export function createStewardController(host) {
   const state = {
     config: null,
     language: hydrateLanguage('en'),
-    activeProfileTab: 'steward',
+    configLoadError: '',
     selectedProviderId: '',
     selectedModel: '',
     selectedEffort: null,
@@ -191,15 +191,6 @@ export function createStewardController(host) {
     const t = tr();
     const name = stewardName();
 
-    const profileBtn = document.getElementById('profile-btn');
-    if (profileBtn) profileBtn.title = t.profileBtnTitle;
-
-    const profileDlg = profileDialog?.getProfileDialogEl();
-    if (profileDlg) profileDlg.lang = state.language;
-
-    const profileDesc = document.getElementById('profile-dialog-desc');
-    if (profileDesc) profileDesc.textContent = t.profileSubtitle;
-
     const sheet = getSheetEl();
     if (sheet) sheet.lang = state.language;
 
@@ -244,15 +235,15 @@ export function createStewardController(host) {
     syncLocalizedChrome();
     chatSheet.renderSheetHeaderControls();
     chatSheet.renderSheetMessages();
-    if (profileDialog.getProfileDialogEl()?.open) {
-      profileDialog.renderProfileTabs();
+    if (profileDialog.isMounted()) {
+      profileDialog.syncProfileLangSwitcher();
       profileDialog.renderProfileBody();
     }
   }
 
   async function selectPanelLanguage(nextLang) {
     const normalized = normalizeStewardLanguage(nextLang);
-    if (profileDialog.getProfileDialogEl()?.open && state.activeProfileTab === 'steward') {
+    if (profileDialog.isMounted() && state.config) {
       const enabledEl = document.getElementById('prof-st-enabled');
       const nameEl = document.getElementById('prof-st-name');
       const provEl = document.getElementById('prof-st-provider');
@@ -323,12 +314,12 @@ export function createStewardController(host) {
       syncLocalizedChrome();
       chatSheet.renderSheetHeaderControls();
       chatSheet.renderSheetMessages();
-      if (profileDialog.getProfileDialogEl()?.open) {
-        profileDialog.renderProfileTabs();
-        profileDialog.renderProfileBody();
-      }
-    } catch {
-      // Hub may be restarting; keep UI usable.
+      state.configLoadError = '';
+      if (profileDialog.isMounted()) profileDialog.renderProfileBody();
+    } catch (err) {
+      // Hub may be restarting; keep the panel usable and tell the Settings view.
+      state.configLoadError = err instanceof Error ? err.message : String(err);
+      if (profileDialog.isMounted()) profileDialog.renderProfileBody();
     }
   }
 
@@ -693,7 +684,11 @@ export function createStewardController(host) {
   });
 
   function bindEvents() {
-    document.getElementById('profile-btn')?.addEventListener('click', () => profileDialog.openProfileDialog('steward'));
+    profileDialog.mountSettings({
+      steward: document.getElementById('settings-body-steward'),
+      providers: document.getElementById('settings-body-providers'),
+      hub: document.getElementById('settings-body-hub'),
+    });
     document.getElementById('steward-fab')?.addEventListener('click', () => toggleSheet());
     document.getElementById('steward-topbar-btn')?.addEventListener('click', () => toggleSheet());
     getSheetEl()?.addEventListener('toggle', () => {
@@ -819,6 +814,7 @@ export function createStewardController(host) {
     bindEvents,
     loadConfig,
     openProfileDialog: (tab) => profileDialog.openProfileDialog(tab),
+    refreshSettingsHub: () => profileDialog.refreshHubSection(),
     openSheet,
     closeSheet,
     toggleSheet,
