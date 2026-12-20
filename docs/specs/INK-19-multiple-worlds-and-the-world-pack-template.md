@@ -115,8 +115,9 @@ Rejected: model as race with agent as character (larger data model); agents only
 - [ ] **9. Conquests spec** (separate), then build.
 - [ ] **10. Full `just gate`** on `feature/worlds` (test, lint, provenance) plus `just race`; only the parts were run so far.
 - [ ] **11. Live check of the Edo pack** (light and dark, switch from and to Forest); only Forest and Rome were checked in a browser.
-- [ ] **12. Find the stray 404** seen once on the first light-mode load (suspect: favicon); add a console-clean assertion to the live check.
+- [ ] **12. Console-clean assertion:** the stray 404 is `/favicon.ico` (the hub serves none, pre-existing); add a favicon or whitelist it, then assert a clean console in the live check.
 - [ ] **13. Rome art fixes:** world map, centurion (flat, not isometric), guildboard, gate, garrison, windmill, road, bridge, rock, statue, column ruin. Proof: side-by-side sheet against Edo sprites, light and dark.
+- [x] **15. World map per world:** image and six pin slots come from the manifest (`map.worldMap`, `map.worldMapSlots`); `WorldSelected` was missing from both SSE event lists and is now registered (a change made in another panel did not reach open panels). Proof: live check in headless Chromium, node tests.
 - [ ] **14. Clarify answers:** Q1-Q6 were applied as recommended without a per-question answer; ask the owner to confirm or change them.
 
 **Gate rows:** G1 `just gate`; G2 `node --test internal/web/tests/*.test.mjs`; G3 every pack passes
