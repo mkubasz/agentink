@@ -67,6 +67,8 @@ import (
 	stewardchat "github.com/mkubasz/agentink/internal/steward/chat"
 	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
 	"github.com/mkubasz/agentink/internal/web"
+	worldsdomain "github.com/mkubasz/agentink/internal/worlds/domain"
+	"github.com/mkubasz/agentink/internal/worlds/selectworld"
 )
 
 // App is a running hub without its listener.
@@ -78,6 +80,8 @@ type App struct {
 	bus              *bus.Bus
 	registry         *projdomain.Registry
 	village          *village.Handler
+	worldSel         *worldsdomain.Selection
+	worldHandler     *selectworld.Handler
 	inbox            *inboxdomain.Inbox
 	questions        *inboxdomain.Questions
 	confirm          *confirmanswer.Handler
@@ -214,6 +218,9 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
+	a.worldSel = worldsdomain.NewSelection()
+	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
+	a.bus.Subscribe("worlds.selection", a.worldSel.Apply, worldsdomain.EventWorldSelected)
 	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
 	a.bus.Subscribe("inbox.projection", func(_ context.Context, e eventlog.Envelope) error { return a.inbox.Apply(e) })
 	a.bus.Subscribe("inbox.questions", func(_ context.Context, e eventlog.Envelope) error { return a.questions.Apply(e) })
@@ -557,6 +564,7 @@ func (a *App) routes() {
 	a.mux.Handle("POST /v1/missions/{id}/input", http.HandlerFunc(a.dispatch.HandleSendInput))
 	a.mux.Handle("POST /v1/missions/{id}/stop", http.HandlerFunc(a.dispatch.HandleStop))
 	a.mux.Handle("POST /v1/missions/{id}/reopen", http.HandlerFunc(a.dispatch.HandleReopen))
+	a.mux.Handle("PUT /v1/world", http.HandlerFunc(a.worldHandler.HandlePut))
 	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
 	a.mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleDelete))
 	a.mux.Handle("POST /v1/projects/{slug}/village/generate", http.HandlerFunc(a.village.HandleGenerate))
@@ -579,6 +587,7 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/missions/{id}/input", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleSendInput)))
 	a.webMux.Handle("POST /v1/missions/{id}/stop", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleStop)))
 	a.webMux.Handle("POST /v1/missions/{id}/reopen", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleReopen)))
+	a.webMux.Handle("PUT /v1/world", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.worldHandler.HandlePut)))
 	a.webMux.Handle("PUT /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandlePut)))
 	a.webMux.Handle("DELETE /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleDelete)))
 	a.webMux.Handle("POST /v1/projects/{slug}/village/generate", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleGenerate)))
@@ -681,6 +690,7 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/projects", listprojects.New(a.registry))
 	mux.Handle("POST /v1/projects", registerproject.New(a.bus, a.registry, nil))
 	mux.Handle("GET /v1/villages", http.HandlerFunc(a.village.HandleList))
+	mux.Handle("GET /v1/world", http.HandlerFunc(a.worldHandler.HandleGet))
 	mux.Handle("GET /v1/village-styles", http.HandlerFunc(a.village.HandleStyles))
 	mux.Handle("GET /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleGet))
 	mux.Handle("POST /v1/questions", askquestion.New(a.bus, a.registry, nil))

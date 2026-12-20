@@ -1,0 +1,23 @@
+/* Ancient Rome world tokens (ADR 0029). Generated from palette.json; tokens only, no selectors beyond the world scope. */
+:root[data-world="rome"] {
+  --bg-l: #f3ead7;
+  --fg-l: #2a2018;
+  --card-l: #fbf6ea;
+  --muted-fg-l: #5e4e3d;
+  --primary-l: #9c2f1b;
+  --primary-fg-l: #fff8ee;
+  --gold-l: #7a4f1e;
+  --secondary-l: #d8d0bf;
+  --agent-soft-l: #dbe8e6;
+  --agent-l: #14302f;
+  --bg-d: #1c1713;
+  --fg-d: #f1e8d6;
+  --card-d: #2a231c;
+  --muted-fg-d: #c4b69e;
+  --primary-d: #d9684c;
+  --primary-fg-d: #1c1713;
+  --gold-d: #d6a35c;
+  --secondary-d: #8d8575;
+  --agent-soft-d: #1d3a3a;
+  --agent-d: #e2f0ee;
+}

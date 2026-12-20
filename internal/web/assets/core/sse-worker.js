@@ -29,6 +29,7 @@ const EVENT_TYPES = [
   'ScoutExpeditionStopped',
   'ScoutWaypointUpdated',
   'VillageLayoutUpdated',
+  'WorldSelected',
   'KnowledgeUpdated',
 ];
 

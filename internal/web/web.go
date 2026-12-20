@@ -35,7 +35,7 @@ func New(fontsFS fs.FS) http.Handler {
 
 // NewWithAssets returns an HTTP handler serving browser panel assets from the
 // provided fs.FS (e.g. os.DirFS for live disk development) and fonts from fontsFS.
-func NewWithAssets(assetsFS fs.FS, fontsFS fs.FS) http.Handler {
+func NewWithAssets(assetsFS, fontsFS fs.FS) http.Handler {
 	if assetsFS == nil {
 		sub, err := fs.Sub(embeddedAssetsFS, "assets")
 		if err != nil {
@@ -99,6 +99,10 @@ func serveAsset(assetsFS fs.FS) http.HandlerFunc {
 			cacheControl = "no-cache"
 		case ".js", ".mjs":
 			contentType = "text/javascript; charset=utf-8"
+			cacheControl = "no-cache"
+		case ".json":
+			// World pack manifests (ADR 0029).
+			contentType = "application/json; charset=utf-8"
 			cacheControl = "no-cache"
 		case ".png":
 			contentType = "image/png"

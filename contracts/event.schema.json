@@ -20,7 +20,8 @@
         "SpecChanged", "AgentBlocked",
         "MissionQueued", "MissionLaunching", "MissionRunning",
         "MissionFinished", "MissionFailed", "MissionStopped",
-        "MissionStateChanged", "MissionActivityDeleted"
+        "MissionStateChanged", "MissionActivityDeleted",
+        "WorldSelected"
       ]
     },
     "at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" },

@@ -21,6 +21,8 @@ const (
 	ThemeForest = "forest"
 	// ThemeEdo is the Old Japan (Edo / Sengoku) terraced visual biome.
 	ThemeEdo = "edo"
+	// ThemeRome is the Ancient Rome Mediterranean visual biome.
+	ThemeRome = "rome"
 
 	// TileGrass is default flat or elevated meadow terrain.
 	TileGrass = "grass"
@@ -53,6 +55,16 @@ const (
 	PropTorii = "torii"
 	// PropBush is a woodland shrub prop.
 	PropBush = "bush"
+	// PropCypress is a tall Mediterranean cypress prop.
+	PropCypress = "cypress"
+	// PropUmbrellaPine is a stone (umbrella) pine prop.
+	PropUmbrellaPine = "umbrella-pine"
+	// PropOlive is an olive tree prop.
+	PropOlive = "olive"
+	// PropStatue is a marble statue prop.
+	PropStatue = "statue"
+	// PropColumnRuin is a broken column prop.
+	PropColumnRuin = "column-ruin"
 
 	sourceDefault = "default"
 )
@@ -77,6 +89,12 @@ var validProps = map[string]bool{
 	PropLantern: true,
 	PropTorii:   true,
 	PropBush:    true,
+
+	PropCypress:      true,
+	PropUmbrellaPine: true,
+	PropOlive:        true,
+	PropStatue:       true,
+	PropColumnRuin:   true,
 }
 
 var villageThemes = []api.VillageThemeInfo{
@@ -89,6 +107,11 @@ var villageThemes = []api.VillageThemeInfo{
 		ID:          ThemeEdo,
 		Label:       "Old Japan (Edo)",
 		Description: "Feudal Japanese terraced island with ishigaki stonework, sakura groves, bamboo, koi river, taikobashi bridges, and zen gravel courtyards.",
+	},
+	{
+		ID:          ThemeRome,
+		Label:       "Ancient Rome",
+		Description: "Mediterranean island with cypress and umbrella pine groves, a marble forum, paved roads, stone arch bridges, statues, and column ruins.",
 	},
 }
 
@@ -107,6 +130,8 @@ func NormalizeTheme(raw string) string {
 		return ThemeForest
 	case ThemeEdo, "japan", "feudal-japan", "sengoku", "kyoto":
 		return ThemeEdo
+	case ThemeRome, "roman", "ancient-rome", "rzym":
+		return ThemeRome
 	default:
 		return ""
 	}

@@ -224,8 +224,8 @@ func TestHTTPGenerateVillagePersistsAndSyncsWorkflow(t *testing.T) {
 		t.Fatalf("decode styles: %v", err)
 	}
 
-	if len(styleResp.Styles) != 5 || len(styleResp.Themes) != 2 {
-		t.Fatalf("expected 5 styles and 2 themes, got %d styles / %d themes", len(styleResp.Styles), len(styleResp.Themes))
+	if len(styleResp.Styles) != 5 || len(styleResp.Themes) != 3 {
+		t.Fatalf("expected 5 styles and 3 themes, got %d styles / %d themes", len(styleResp.Styles), len(styleResp.Themes))
 	}
 }
 
@@ -266,6 +266,57 @@ func TestGenerateLayoutDynamicGridScalingByBuildingCount(t *testing.T) {
 
 		if _, err := ValidateAndNormalize(layout); err != nil {
 			t.Fatalf("stages=%d: generated layout failed strict validation: %v", tc.stages, err)
+		}
+	}
+}
+
+func TestGenerateLayout_RomeThemeUsesRomanProps(t *testing.T) {
+	t.Parallel()
+
+	if got := NormalizeTheme("Rzym"); got != ThemeRome {
+		t.Fatalf("NormalizeTheme(Rzym) = %q, want %q", got, ThemeRome)
+	}
+
+	layout := GenerateLayoutWithTheme("rome-seed", StyleCrossroads, ThemeRome, nil)
+
+	if layout.Theme != ThemeRome {
+		t.Fatalf("layout theme = %q, want rome", layout.Theme)
+	}
+
+	roman := map[string]bool{
+		"": true, PropCypress: true, PropUmbrellaPine: true, PropOlive: true, PropRock: true,
+		PropStatue: true, PropColumnRuin: true, PropFlowers: true,
+	}
+	seen := map[string]int{}
+
+	for _, tile := range layout.Tiles {
+		if !roman[tile.Prop] {
+			t.Fatalf("Rome tile (%d,%d) has foreign prop %q", tile.GX, tile.GY, tile.Prop)
+		}
+
+		seen[tile.Prop]++
+	}
+
+	if seen[PropCypress] == 0 || seen[PropUmbrellaPine] == 0 {
+		t.Fatalf("expected cypress and umbrella pine groves, got %v", seen)
+	}
+
+	if _, err := ValidateAndNormalize(layout); err != nil {
+		t.Fatalf("rome layout must pass the village rules: %v", err)
+	}
+}
+
+func TestThemes_ListsRome(t *testing.T) {
+	t.Parallel()
+
+	ids := map[string]bool{}
+	for _, th := range Themes() {
+		ids[th.ID] = true
+	}
+
+	for _, want := range []string{ThemeForest, ThemeEdo, ThemeRome} {
+		if !ids[want] {
+			t.Errorf("Themes() lacks %q", want)
 		}
 	}
 }
