@@ -188,7 +188,7 @@ func (h *Handler) endOverdue(ctx context.Context, host string, l *link, done []*
 	late := l.queue.Overdue(received, h.now())
 	l.mu.Unlock()
 
-	return h.endAll(ctx, host, l, late, "did not reach "+host)
+	return h.endAll(ctx, host, l, idsOf(late), "did not reach "+host)
 }
 
 // zoneName is the name of this computer's time zone, which Go only knows as "Local".

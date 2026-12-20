@@ -20,3 +20,11 @@ func (c *Client) RetryRefused(ctx context.Context, req api.HostRetryRequest) (ap
 
 	return out, c.call(ctx, http.MethodPost, "/v1/host/retry", req, &out)
 }
+
+// AddHostProject gives this machine a project's repository. A clone takes as long as
+// it takes, so ctx is the only limit.
+func (c *Client) AddHostProject(ctx context.Context, req api.HostProjectRequest) (api.HostProjectResponse, error) {
+	var out api.HostProjectResponse
+
+	return out, c.call(ctx, http.MethodPost, "/v1/host/projects", req, &out)
+}

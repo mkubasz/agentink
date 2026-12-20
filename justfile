@@ -261,6 +261,16 @@ smoke-rex-rehearsal: build
 qa-host-probe step="rehearse" *args:
     e2e/hostprobe/probe.sh {{step}} {{args}}
 
+# INK-19: one scenario of a hub and a registered machine on this computer, over real
+# processes, a real port and a stand-in for Rex and GitHub. No model, no network.
+qa-host-local name: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p .data/qa/INK-19
+    OUT=.data/qa/INK-19/host-local-{{name}}.txt
+    {{go}} test ./e2e -tags e2e -count=1 -v -run '^TestE2E_HostLocal$/^{{name}}$' 2>&1 | grep -v '^=== ' | tee "$OUT"
+    grep -q -- '--- PASS: TestE2E_HostLocal/{{name}} ' "$OUT" || { echo "qa-host-local: no passing scenario {{name}}" >&2; exit 1; }
+
 # Owner-approved live macOS Rex + agy smoke (spends model quota; run smoke-rex-rehearsal first).
 smoke-rex-agy: build
     #!/usr/bin/env bash

@@ -500,6 +500,10 @@ func (a *App) wireOptionalWorkers() {
 		QueueEnabled: a.cfg.EnableAgentLaunch,
 		DataDir:      a.cfg.DataDir,
 		Modules:      a.moduleContext,
+		Hosts: &dispatchmission.Hosts{
+			Commander: hostCommander{hosts: a.hosts, link: a.hostLink, missions: a.missions},
+			Grant:     a.enroll.Allow,
+		},
 	})
 	if a.cfg.EnableAgentLaunch {
 		a.bus.React("agents.dispatchmission", a.dispatch.HandleEvent,

@@ -1,0 +1,852 @@
+//go:build e2e
+
+package e2e_test
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
+)
+
+const (
+	hostName    = "vps-1"
+	hostProject = "app"
+	hostOrigin  = "https://github.com/acme/app.git"
+	macSecret   = "mac-only-secret-value"
+	stateKey    = "running"
+	flagProject = "--project"
+	cmdMission  = "mission"
+	verbLaunch  = "launch"
+
+	stateStopped = "stopped"
+)
+
+// hostRex stands in for Rex. It keeps the request of every launch, and a block ends as
+// the test writes it down in <block>.process.
+const hostRex = `#!/bin/sh
+D="$(dirname "$0")/rex"
+mkdir -p "$D"
+case "$*" in
+*session.list*) echo '{"sessions":[]}' ;;
+*session.create*)
+  N=$(ls "$D" | grep -c '^launch')
+  cat >"$D/launch.$N.part" && mv "$D/launch.$N.part" "$D/launch.$N.json"
+  echo "{\"session_id\":\"session:s$N\",\"initial_windows\":[{\"window_id\":\"window:w$N\",\"block_ids\":[\"block:b$N\"],\"revision\":1}]}" ;;
+*block.method*)
+  B=$(sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
+  if [ -f "$D/$B.closed" ]; then echo 'Error: block target "block:'$B'" not found' >&2; exit 3; fi
+  if [ -f "$D/$B.process" ]; then cat "$D/$B.process"; else echo '{"last_exit":null,"foreground":{"name":"claude"}}'; fi ;;
+*block.close*)
+  B=$(sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
+  touch "$D/$B.closed"
+  echo '{"revision":4}' ;;
+esac
+`
+
+// place is one of the two machines: programs that run there see only its own home,
+// data and Rex.
+type place struct {
+	t    *testing.T
+	home string
+	env  []string
+}
+
+func newPlace(t *testing.T, root, name, profiles string, env ...string) *place {
+	t.Helper()
+
+	p := &place{t: t, home: filepath.Join(root, name)}
+	p.write("rex.sh", hostRex, 0o700)
+	p.write("data/profiles.json", profiles, 0o600)
+
+	p.env = append([]string{
+		"HOME=" + p.home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.Getenv("TMPDIR"),
+		"AGENTINK_DATA=" + p.path("data"), "AGENTINK_SOCKET=" + p.path("d.sock"), "AGENTINK_REX=" + p.path("rex.sh"),
+		"AGENTINK_BIN=" + binary(t, "ink"), "GIT_CONFIG_NOSYSTEM=1",
+	}, env...)
+
+	return p
+}
+
+func (p *place) path(name string) string { return filepath.Join(p.home, name) }
+
+func (p *place) write(name, content string, mode os.FileMode) {
+	p.t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(p.path(name)), 0o700); err != nil {
+		p.t.Fatal(err)
+	}
+
+	if err := os.WriteFile(p.path(name), []byte(content), mode); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// start runs a program here until stop, or until the test ends. It has to end in order
+// at the signal.
+func (p *place) start(end syscall.Signal, name, program string, args ...string) (process *os.Process, stop func()) {
+	p.t.Helper()
+
+	log, err := os.Create(p.path(name + ".log"))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+
+	cmd := inkCmd(program, args...)
+	cmd.Env, cmd.Dir, cmd.Stdout, cmd.Stderr = p.env, p.home, log, log
+
+	if err := cmd.Start(); err != nil {
+		p.t.Fatal(err)
+	}
+
+	stopped := false
+	stop = func() {
+		if stopped {
+			return
+		}
+
+		stopped = true
+		_ = cmd.Process.Signal(end)
+
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+
+		select {
+		case err := <-done:
+			if err != nil {
+				p.t.Errorf("%s: %v\n%s", name, err, mustRead(p.t, p.path(name+".log")))
+			}
+		case <-time.After(20 * time.Second):
+			_ = cmd.Process.Kill()
+			err := <-done
+
+			p.t.Errorf("%s did not end at %s (%v)\n%s", name, end, err, mustRead(p.t, p.path(name+".log")))
+		}
+
+		_ = log.Close()
+	}
+	p.t.Cleanup(stop)
+
+	return cmd.Process, stop
+}
+
+func (p *place) ink(args ...string) string {
+	p.t.Helper()
+
+	return string(mustRun(p.t, inkCmd(binary(p.t, "ink"), args...), p.env, p.home))
+}
+
+// refused runs a command that has to fail and gives what it said.
+func (p *place) refused(args ...string) string {
+	p.t.Helper()
+
+	cmd := inkCmd(binary(p.t, "ink"), args...)
+	cmd.Env, cmd.Dir = p.env, p.home
+
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		p.t.Fatalf("ink %v went through:\n%s", args, out)
+	}
+
+	return string(out)
+}
+
+// rexLaunch is one request that the stand-in took.
+type rexLaunch struct {
+	Command []string          `json:"command"`
+	Cwd     string            `json:"cwd"`
+	Env     map[string]string `json:"env"`
+}
+
+func (p *place) launches() []rexLaunch {
+	p.t.Helper()
+
+	files, _ := filepath.Glob(p.path("rex/launch.*.json"))
+	out := make([]rexLaunch, 0, len(files))
+
+	for i := range files {
+		l, ok := findLaunch(mustRead(p.t, p.path(fmt.Sprintf("rex/launch.%d.json", i))))
+		if !ok {
+			p.t.Fatalf("launch %d has no command", i)
+		}
+
+		out = append(out, l)
+	}
+
+	return out
+}
+
+// findLaunch finds the pane's options wherever the request holds them.
+func findLaunch(raw []byte) (rexLaunch, bool) {
+	var l rexLaunch
+	if json.Unmarshal(raw, &l) == nil && len(l.Command) > 0 {
+		return l, true
+	}
+
+	var (
+		object map[string]json.RawMessage
+		list   []json.RawMessage
+	)
+
+	if json.Unmarshal(raw, &object) == nil {
+		for _, v := range object {
+			list = append(list, v)
+		}
+	} else if json.Unmarshal(raw, &list) != nil {
+		return rexLaunch{}, false
+	}
+
+	for _, v := range list {
+		if l, ok := findLaunch(v); ok {
+			return l, true
+		}
+	}
+
+	return rexLaunch{}, false
+}
+
+// hostRig is a hub and one registered machine, each in processes of its own, with a
+// repository in the place of GitHub.
+type hostRig struct {
+	t        *testing.T
+	root     string
+	hub, vps *place
+	repo     string // the project on the hub
+	daemon   *os.Process
+	stopVPS  func()
+}
+
+type rigOptions struct {
+	cloneURL string // what git reads in the place of https://github.com/; empty is a local repository
+	limit    int
+	nohup    bool
+}
+
+const hostProfiles = `{"profiles":[{"id":"claude","label":"Claude","binary":"claude","args":[],"prompt_flag":"-p","env":{"WHERE":%q}}]}`
+
+func newHostRig(t *testing.T, opts rigOptions) *hostRig {
+	t.Helper()
+
+	// A socket's path has to stay short.
+	root, err := os.MkdirTemp("/private/tmp", "ik-e2e-") //nolint:usetesting // t.TempDir is longer than a socket's path may be
+	if err != nil {
+		if root, err = os.MkdirTemp("/tmp", "ik-e2e-"); err != nil { //nolint:usetesting // as above, on Linux
+			t.Fatal(err)
+		}
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+
+	r := &hostRig{t: t, root: root, repo: filepath.Join(root, "hub", "repos", hostProject)}
+	r.hub = newPlace(t, root, "hub", fmt.Sprintf(hostProfiles, macSecret), "MAC_TOKEN="+macSecret)
+	r.vps = newPlace(t, root, "vps", fmt.Sprintf(hostProfiles, hostName))
+	r.seed(opts.cloneURL)
+
+	addr := freeAddr(t)
+	r.hub.start(syscall.SIGTERM, "inkd", binary(t, "inkd"), "--host-listen", addr, "--http-listen", freeAddr(t), "--webdav-listen", "off", "--render", "off",
+		"--obsidian-backup", "off", "--steward-offline", "--enable-agent-launch")
+	waitFor(t, 20*time.Second, func() bool { return exists(r.hub.path("d.sock")) })
+
+	r.hub.ink("project", "add", r.repo, "--slug", hostProject)
+
+	var added api.AddHostResponse
+	if err := json.Unmarshal([]byte(r.hub.ink("host", "add", hostName, "--json")), &added); err != nil {
+		t.Fatal(err)
+	}
+
+	r.vps.ink("host", "join", "--hub", addr, "--code", added.Code)
+
+	limit := opts.limit
+	if limit == 0 {
+		limit = 2
+	}
+
+	run := []string{binary(t, "ink"), "host", "run", "--limit", strconv.Itoa(limit)}
+
+	switch {
+	case opts.nohup:
+		nohup, err := exec.LookPath("nohup")
+		if err != nil {
+			t.Skip("no nohup here")
+		}
+
+		r.daemon, r.stopVPS = r.vps.start(syscall.SIGTERM, "daemon", nohup, run...)
+	case signal.Ignored(syscall.SIGHUP): // the tests run under nohup, and so does the daemon
+		r.daemon, r.stopVPS = r.vps.start(syscall.SIGTERM, "daemon", run[0], run[1:]...)
+	default:
+		r.daemon, r.stopVPS = r.vps.start(syscall.SIGHUP, "daemon", run[0], run[1:]...) // as when ssh goes away
+	}
+
+	waitFor(t, 20*time.Second, func() bool { return strings.Contains(r.hub.ink("host", "ls"), "connected") })
+
+	return r
+}
+
+// seed makes the project: "GitHub", and the hub's clone with one commit that only the
+// hub has.
+func (r *hostRig) seed(cloneURL string) {
+	r.t.Helper()
+
+	gitHub := filepath.Join(r.root, "github", "acme", "app.git")
+	r.vps.write(".gitconfig", fmt.Sprintf("[url %q]\n\tinsteadOf = https://github.com/\n", cmp.Or(cloneURL, filepath.Join(r.root, "github")+"/")), 0o600)
+	r.hub.write("repos/app/README.md", "from GitHub\n", 0o600)
+	r.hub.write("repos/app/docs/specs/S-1-thing.md", "---\nid: S-1\ntitle: Thing\nstep: developer\nstatus: doing\n---\n# S-1 — Thing\n", 0o600)
+
+	r.git("init", "-q", "-b", "main")
+	r.git("config", "user.name", "Owner")
+	r.git("config", "user.email", "owner@example.invalid")
+	r.git("add", ".")
+	r.git("commit", "-q", "-m", "first")
+
+	if err := os.MkdirAll(filepath.Dir(gitHub), 0o700); err != nil {
+		r.t.Fatal(err)
+	}
+
+	r.git("clone", "-q", "--bare", ".", gitHub)
+	r.git("remote", "add", "origin", hostOrigin)
+	r.hub.write("repos/app/README.md", "only on the hub\n", 0o600)
+	r.git("commit", "-q", "-am", "second")
+}
+
+func (r *hostRig) git(args ...string) string {
+	r.t.Helper()
+
+	cmd := exec.CommandContext(r.t.Context(), "git", args...) //nolint:gosec // G204: the test's own arguments
+
+	return strings.TrimSpace(string(mustRun(r.t, cmd, r.hub.env, r.repo)))
+}
+
+func (r *hostRig) launch(args ...string) api.MissionView {
+	r.t.Helper()
+
+	return r.decode(r.hub.ink(append([]string{cmdMission, verbLaunch, flagProject, hostProject, "--json"}, args...)...))
+}
+
+func (r *hostRig) decode(out string) api.MissionView {
+	r.t.Helper()
+
+	var m api.MissionView
+	if err := json.Unmarshal([]byte(out), &m); err != nil {
+		r.t.Fatalf("%v\n%s", err, out)
+	}
+
+	return m
+}
+
+func (r *hostRig) mission(id string) api.MissionView {
+	r.t.Helper()
+
+	list := r.missions()
+
+	i := slices.IndexFunc(list, func(m api.MissionView) bool { return m.MissionID == id })
+	if i < 0 {
+		r.t.Fatalf("the hub does not list %s", id)
+	}
+
+	return list[i]
+}
+
+func (r *hostRig) missions() []api.MissionView {
+	r.t.Helper()
+
+	var list []api.MissionView
+	if err := json.Unmarshal([]byte(r.hub.ink(cmdMission, "ls", flagProject, hostProject, "--json")), &list); err != nil {
+		r.t.Fatal(err)
+	}
+
+	return list
+}
+
+func (r *hostRig) wait(id, status string) api.MissionView {
+	r.t.Helper()
+
+	var m api.MissionView
+
+	waitFor(r.t, 20*time.Second, func() bool {
+		m = r.mission(id)
+
+		return m.Status == status
+	})
+
+	return m
+}
+
+// hook plays an agent on the machine: its account's hook, with the variables that the
+// launch gave it.
+func (r *hostRig) hook(env map[string]string, event string) {
+	r.t.Helper()
+
+	cmd := inkCmd(binary(r.t, "ink"), "hook", "claude")
+	cmd.Stdin = bytes.NewReader(mustRead(r.t, filepath.Join("..", "cmd", "ink", "testdata", "hooks", "claude", event)))
+
+	all := slices.Clone(r.vps.env)
+	for k, v := range env {
+		all = append(all, k+"="+v)
+	}
+
+	mustRun(r.t, cmd, all, r.vps.home)
+}
+
+func (r *hostRig) timeline(id string) []api.MissionActivity {
+	r.t.Helper()
+
+	var page api.MissionActivityPage
+	if err := json.Unmarshal([]byte(r.hub.ink(cmdMission, "show", id, "--json")), &page); err != nil {
+		r.t.Fatal(err)
+	}
+
+	return page.Records
+}
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = ln.Close() }()
+
+	return ln.Addr().String()
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+
+	return err == nil
+}
+
+// grep names the files under a directory that hold a text.
+func grep(t *testing.T, dir, text string) []string {
+	t.Helper()
+
+	var found []string
+
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+
+		if bytes.Contains(mustRead(t, path), []byte(text)) {
+			found = append(found, path)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return found
+}
+
+// TestE2E_HostMissionLaunchToStop: a mission of a spec starts on the machine from
+// GitHub's main, its agent's entries come into the hub's timeline, and it ends by Stop
+// or by itself.
+func TestE2E_HostMissionLaunchToStop(t *testing.T) {
+	t.Parallel()
+
+	r := newHostRig(t, rigOptions{})
+	m := r.launch("--host", hostName, "--profile", "claude", "--spec-id", "S-1", "do the thing")
+
+	if m.Status != stateKey || m.Host != hostName || m.Cwd != "" {
+		t.Fatalf("launched: %+v", m)
+	}
+
+	started := r.vps.launches()
+	if len(started) != 1 || len(r.hub.launches()) != 0 {
+		t.Fatalf("%d agents on the machine, %d on the hub", len(started), len(r.hub.launches()))
+	}
+
+	pane := started[0]
+	r.wantPane(pane, m)
+
+	r.hook(pane.Env, "01-SessionStart.json")
+	r.hook(pane.Env, "03-PreToolUse.json")
+	r.hook(nil, "03-PreToolUse.json") // an agent that nobody launched from the hub
+
+	waitFor(t, 20*time.Second, func() bool { return len(r.timeline(m.MissionID)) >= 2 })
+
+	if len(grep(t, r.hub.path("data/projects"), "PreToolUse")) != 0 {
+		t.Error("an agent's entry is in the event log")
+	}
+
+	if out := r.hub.refused(cmdMission, verbLaunch, flagProject, hostProject, "--host", hostName, "--profile", "claude", "--spec-id", "S-1", "again"); !strings.Contains(out, "S-1") {
+		t.Errorf("a second mission of a busy spec: %s", out)
+	}
+
+	if m := r.decode(r.hub.ink(cmdMission, "stop", m.MissionID, "--json")); m.Status != stateStopped {
+		t.Fatalf("after Stop: %+v", m)
+	}
+
+	if !exists(r.vps.path("rex/b0.closed")) {
+		t.Fatal("the agent's pane is open after Stop")
+	}
+
+	second := r.launch("--host", hostName, "--profile", "claude", "--spec-id", "S-1", "go on")
+	r.vps.write("rex/b1.process", `{"last_exit":{"exit_code":0}}`, 0o600)
+
+	if m := r.wait(second.MissionID, "finished"); m.ExitCode == nil || *m.ExitCode != 0 || m.RemoteDir != pane.Cwd {
+		t.Fatalf("after its end: %+v", m)
+	}
+}
+
+// wantPane wants the agent in the machine's own copy of what GitHub has.
+func (r *hostRig) wantPane(pane rexLaunch, m api.MissionView) {
+	r.t.Helper()
+
+	if m.RemoteDir != pane.Cwd || !strings.HasPrefix(pane.Cwd, r.vps.path("data/projects/app/")) {
+		r.t.Fatalf("the agent is in %s, the hub says %s", pane.Cwd, m.RemoteDir)
+	}
+
+	if got := string(mustRead(r.t, filepath.Join(pane.Cwd, "README.md"))); got != "from GitHub\n" {
+		r.t.Fatalf("the mission works on %q", got)
+	}
+
+	if len(pane.Command) == 0 || !strings.Contains(strings.Join(pane.Command, " "), "do the thing") {
+		r.t.Fatalf("command: %q", pane.Command)
+	}
+}
+
+// TestE2E_HostLocal holds the scenarios that `just qa-host-local <name>` runs one at a time.
+func TestE2E_HostLocal(t *testing.T) {
+	t.Parallel()
+
+	for name, scenario := range map[string]func(*testing.T){
+		"stop-clone":     qaStopClone,
+		"launch-refused": qaLaunchRefused,
+		"mac-paths":      qaMacPaths,
+		"no-secrets":     qaNoSecrets,
+		"mac-unchanged":  qaMacUnchanged,
+		"revoke":         qaRevoke,
+		"nohup":          qaNohup,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			scenario(t)
+		})
+	}
+}
+
+// qaNohup: a daemon under nohup stays when the owner's ssh goes away.
+func qaNohup(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{nohup: true})
+
+	if err := r.daemon.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(500 * time.Millisecond) // it would be gone by then
+
+	m := r.launch("--host", hostName, "--profile", "claude", "do the thing")
+	t.Logf("after SIGHUP: %s", r.wait(m.MissionID, "running").Status)
+}
+
+// slowGitHub takes a clone and answers nothing until the test ends.
+func slowGitHub(t *testing.T) (url string, asked <-chan struct{}) {
+	t.Helper()
+
+	first, end := make(chan struct{}, 16), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		first <- struct{}{}
+
+		select {
+		case <-r.Context().Done():
+		case <-end:
+		}
+	}))
+
+	t.Cleanup(func() { close(end); srv.Close() })
+
+	return srv.URL + "/", first
+}
+
+func qaStopClone(t *testing.T) {
+	t.Helper()
+
+	url, asked := slowGitHub(t)
+	r := newHostRig(t, rigOptions{cloneURL: url})
+
+	var m api.MissionView
+
+	launched := make(chan struct{})
+
+	go func() {
+		defer close(launched)
+
+		// This waits for the clone, which Stop ends.
+		cmd := inkCmd(binary(t, "ink"), cmdMission, verbLaunch, flagProject, hostProject, "--host", hostName, "--profile", "claude", "--json", "wait")
+		cmd.Env, cmd.Dir = r.hub.env, r.hub.home
+		_ = cmd.Run()
+	}()
+
+	select {
+	case <-asked:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the machine never asked for the clone")
+	}
+
+	waitFor(t, 20*time.Second, func() bool {
+		if list := r.missions(); len(list) == 1 {
+			m = list[0]
+		}
+
+		return m.HostNote != ""
+	})
+	t.Logf("during the clone: %s (%s)", m.Status, m.HostNote)
+
+	if m.Status != "launching" {
+		t.Fatalf("during the clone: %+v", m)
+	}
+
+	if m = r.decode(r.hub.ink(cmdMission, "stop", m.MissionID, "--json")); m.Status != stateStopped {
+		t.Fatalf("after Stop: %+v", m)
+	}
+
+	<-launched
+
+	if n := len(r.vps.launches()); n != 0 {
+		t.Fatalf("%d agents started", n)
+	}
+
+	if left, _ := filepath.Glob(r.vps.path("data/projects/*")); len(left) != 0 {
+		t.Fatalf("the cut clone left %v", left)
+	}
+}
+
+func qaLaunchRefused(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{limit: 1})
+	launch := []string{cmdMission, verbLaunch, flagProject, hostProject, "--host", hostName, "--profile", "claude"}
+
+	before := r.vps.homeFiles()
+	for why, args := range map[string][]string{
+		"unknown machine": {cmdMission, verbLaunch, flagProject, hostProject, "--host", "vps-9", "x"},
+		"unknown profile": {cmdMission, verbLaunch, flagProject, hostProject, "--host", hostName, "--profile", "nope", "x"},
+	} {
+		t.Logf("%s: %s", why, strings.TrimSpace(r.hub.refused(args...)))
+	}
+
+	r.git("remote", "set-url", "origin", "https://github.com/acme/gone.git")
+	t.Logf("no repository: %s", strings.TrimSpace(r.hub.refused(append(slices.Clone(launch), "x")...)))
+
+	if list := r.missions(); list[0].Status != "failed" || list[0].Reason == "" {
+		t.Fatalf("a clone that did not come: %+v", list[0])
+	}
+
+	r.git("remote", "set-url", "origin", hostOrigin)
+
+	m := r.launch(append(slices.Clone(launch[4:]), "--json", "one")...)
+
+	if out := r.hub.refused(append(slices.Clone(launch), "two")...); !strings.Contains(out, hostName) {
+		t.Fatalf("over the limit: %s", out)
+	} else {
+		t.Logf("full: %s", strings.TrimSpace(out))
+	}
+
+	r.hub.ink(cmdMission, "stop", m.MissionID)
+	r.stopVPS()
+	waitFor(t, 20*time.Second, func() bool { return strings.Contains(r.hub.ink("host", "ls"), "reconnecting") })
+	t.Logf("offline: %s", strings.TrimSpace(r.hub.refused(append(slices.Clone(launch), "three")...)))
+
+	if len(r.hub.launches()) != 0 || len(r.vps.launches()) != 1 {
+		t.Fatalf("%d agents on the hub, %d on the machine", len(r.hub.launches()), len(r.vps.launches()))
+	}
+
+	if after := r.vps.homeFiles(); !slices.Equal(after, before) {
+		t.Fatalf("the machine's home had %v and has %v", before, after)
+	}
+}
+
+// homeFiles lists the home's own entries; data, logs and Rex are the programs'.
+func (p *place) homeFiles() []string {
+	p.t.Helper()
+
+	entries, err := os.ReadDir(p.home)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+
+	var names []string
+
+	for _, e := range entries {
+		if n := e.Name(); n != "rex" && n != "d.sock" && !strings.HasSuffix(n, ".log") {
+			names = append(names, n)
+		}
+	}
+
+	return names
+}
+
+func (r *hostRig) get(path string) (int, string) {
+	r.t.Helper()
+
+	client := http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", r.hub.path("d.sock"))
+	}}, Timeout: 10 * time.Second}
+
+	req, err := http.NewRequestWithContext(r.t.Context(), http.MethodGet, "http://hub"+path, nil)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	var body bytes.Buffer
+
+	_, _ = body.ReadFrom(resp.Body)
+
+	return resp.StatusCode, body.String()
+}
+
+func qaMacPaths(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{})
+	m := r.launch("--host", hostName, "--profile", "claude", "work")
+
+	// The project here has a change that is not the mission's.
+	r.hub.write("repos/app/README.md", "changed on the hub\n", 0o600)
+
+	status, body := r.get("/v1/missions/" + m.MissionID + "/changes")
+	t.Logf("changes: %d %s", status, strings.TrimSpace(body))
+
+	if status == http.StatusOK || strings.Contains(body, "README") || !strings.Contains(body, hostName) {
+		t.Errorf("the hub's own tree was shown: %d %s", status, body)
+	}
+
+	// The machine says that the mission is in a directory which the hub has too.
+	if status, body := r.get("/v1/files/content?project=" + hostProject + "&path=" + m.RemoteDir + "/README.md"); status == http.StatusOK {
+		t.Errorf("the hub opened the mission's directory: %s", body)
+	}
+
+	r.hub.ink(cmdMission, "stop", m.MissionID)
+
+	out := r.hub.refused(cmdMission, "reopen", m.MissionID)
+	t.Logf("reopen: %s", strings.TrimSpace(out))
+
+	if len(r.hub.launches()) != 0 {
+		t.Fatal("reopening started an agent on the hub")
+	}
+}
+
+func qaNoSecrets(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{})
+	m := r.launch("--host", hostName, "--profile", "claude", "--spec-id", "S-1", "work")
+
+	if got := r.vps.launches()[0].Env["WHERE"]; got != hostName {
+		t.Fatalf("the agent's profile is of %q", got)
+	}
+
+	r.hub.ink(cmdMission, "stop", m.MissionID)
+
+	if found := grep(t, r.vps.home, macSecret); len(found) != 0 {
+		t.Errorf("the hub's variables are on the machine: %v", found)
+	}
+
+	if found := grep(t, filepath.Join(r.hub.home, "data", "hosts"), macSecret); len(found) != 0 {
+		t.Errorf("the hub's variables are in its queue: %v", found)
+	}
+
+	var identity struct {
+		Token string `json:"token"`
+	}
+
+	if err := json.Unmarshal(mustRead(t, r.vps.path("data/host/identity.json")), &identity); err != nil || identity.Token == "" {
+		t.Fatalf("the machine's token: %v", err)
+	}
+
+	if found := grep(t, r.root, identity.Token); len(found) != 1 {
+		t.Errorf("the token is in %v", found)
+	}
+}
+
+func qaMacUnchanged(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{limit: 1})
+	head, status := r.git("rev-parse", "HEAD"), r.git("status", "--porcelain")
+
+	remote := r.launch("--host", hostName, "--profile", "claude", "--spec-id", "S-1", "there")
+	local := r.launch("--profile", "claude", "--spec-id", "S-1", "here")
+
+	if local.Status != stateKey || local.Host != "" || local.Cwd == "" || len(r.hub.launches()) != 1 {
+		t.Fatalf("the hub's own mission: %+v", local)
+	}
+
+	if got := r.hub.launches()[0]; got.Env["WHERE"] != macSecret || got.Cwd != local.Cwd {
+		t.Fatalf("the hub's own agent: %+v", got)
+	}
+
+	r.hub.ink(cmdMission, "stop", local.MissionID)
+
+	if m := r.mission(remote.MissionID); m.Status != stateKey {
+		t.Fatalf("the machine's mission: %+v", m)
+	}
+
+	r.hub.ink(cmdMission, "stop", remote.MissionID)
+
+	if got := r.git("rev-parse", "HEAD"); got != head {
+		t.Fatalf("the hub's branch moved from %s to %s", head, got)
+	}
+
+	if got := r.git("status", "--porcelain"); got != status {
+		t.Fatalf("the hub's tree: %q, was %q", got, status)
+	}
+}
+
+func qaRevoke(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{})
+	m := r.launch("--host", hostName, "--profile", "claude", "work")
+
+	t.Logf("without --stop: %s", strings.TrimSpace(r.hub.refused("host", "revoke", hostName)))
+	r.hub.ink("host", "revoke", hostName, "--stop")
+
+	if m = r.mission(m.MissionID); m.Status != stateStopped || !exists(r.vps.path("rex/b0.closed")) {
+		t.Fatalf("after the revoke: %+v", m)
+	}
+
+	t.Logf("a launch after it: %s", strings.TrimSpace(r.hub.refused(cmdMission, verbLaunch, flagProject, hostProject, "--host", hostName, "--profile", "claude", "x")))
+
+	away := newHostRig(t, rigOptions{})
+	m = away.launch("--host", hostName, "--profile", "claude", "work")
+	away.stopVPS()
+	away.hub.ink("host", "revoke", hostName, "--stop")
+
+	m = away.mission(m.MissionID)
+	t.Logf("a machine that is away: %s, %s", m.Status, m.Reason)
+
+	if m.Status != "failed" || !strings.Contains(m.Reason, "state unknown") {
+		t.Fatalf("a machine that is away: %+v", m)
+	}
+}

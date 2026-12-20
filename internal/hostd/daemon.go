@@ -41,7 +41,8 @@ type Config struct {
 	Socket   string // `ink` on this machine talks to it
 	Version  string
 	Limit    int
-	Executor Executor // nil refuses every command
+	Launcher Launcher
+	Executor Executor // instead of the missions of Launcher
 	Protocol int      // 0 is this build's
 	Now      func() time.Time
 	Pause    func(try int) time.Duration // before try n, from 0; nil is 1 to 10 s
@@ -61,10 +62,12 @@ type Daemon struct {
 	hello    time.Duration
 	logger   *slog.Logger
 
-	spool  *Spool
-	ledger *Ledger
-	runner *runner
-	lock   *os.File
+	spool    *Spool
+	ledger   *Ledger
+	runner   *runner
+	projects *projects
+	missions *missions
+	lock     *os.File
 
 	mu      sync.Mutex
 	id      Identity // a join beside the daemon changes it
@@ -105,7 +108,7 @@ func Open(cfg Config) (*Daemon, error) {
 		return nil, err
 	}
 
-	if err := d.load(cfg.Executor); err != nil {
+	if err := d.load(cfg.Launcher, cfg.Executor); err != nil {
 		return nil, errors.Join(err, d.Close())
 	}
 
@@ -138,7 +141,7 @@ func (d *Daemon) defaults() {
 	}
 }
 
-func (d *Daemon) load(exec Executor) error {
+func (d *Daemon) load(launcher Launcher, exec Executor) error {
 	raw, err := os.ReadFile(hubPath(d.dataDir))
 	if err == nil {
 		err = json.Unmarshal(raw, &d.known)
@@ -156,7 +159,22 @@ func (d *Daemon) load(exec Executor) error {
 		return err
 	}
 
-	if exec == nil {
+	if d.projects, err = openProjects(d.dataDir); err != nil {
+		return err
+	}
+
+	d.missions, err = openMissions(&missions{
+		socket: d.socket, limit: d.limit, launcher: launcher, projects: d.projects, spool: d.spool, now: d.now, logger: d.logger,
+	}, d.dataDir)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case exec != nil:
+	case launcher.Runtime != nil:
+		exec = d.missions
+	default:
 		exec = refuseAll{}
 	}
 
@@ -202,9 +220,14 @@ func (d *Daemon) Run(ctx context.Context) error {
 		served <- httpapi.ServeWithOptions(ctx, ln, d.handler(), httpapi.WithLogger(d.logger))
 	}()
 
+	var watching sync.WaitGroup
+
+	watching.Go(func() { d.missions.watch(ctx) })
+
 	linkErr := d.keepLinked(ctx)
 
 	cancel()
+	watching.Wait()
 
 	stop, done := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
 	defer done()

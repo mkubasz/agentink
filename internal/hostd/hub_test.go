@@ -68,8 +68,9 @@ type hub struct {
 	mute    atomic.Bool            // no Hello
 	revoked atomic.Pointer[func()] // done once, before a revoked token gets its answer
 
-	mu      sync.Mutex
-	applied []string
+	mu       sync.Mutex
+	applied  []string
+	missions []hostlink.Item
 }
 
 func (h *hub) Join(ctx context.Context, req *hostpb.JoinRequest) (*hostpb.JoinReply, error) {
@@ -119,12 +120,16 @@ func (h *hub) Commands(req *hostpb.CommandsRequest, out hostpb.HostLink_Commands
 	return h.link.Commands(req, out)
 }
 
-// Apply is the hub's sink of activity.
+// Apply is the hub's sink of activity and of missions.
 func (h *hub) Apply(_ context.Context, _ string, it hostlink.Item) (hostlink.Outcome, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	h.applied = append(h.applied, string(it.Payload))
+	if it.Kind == "mission" {
+		h.missions = append(h.missions, it)
+	} else {
+		h.applied = append(h.applied, string(it.Payload))
+	}
 
 	return hostlink.Outcome{State: hostlink.Accepted}, nil
 }
@@ -161,7 +166,7 @@ func (h *hub) start() {
 
 	h.enroll = enrollhost.New(b, h.hosts, nil, func(string) bool { return true }, nil, nil)
 
-	link, err := hostlink.New(hostlink.Config{Hosts: h.hosts, Dir: h.dir, Sinks: map[string]hostlink.Sink{activity: h}})
+	link, err := hostlink.New(hostlink.Config{Hosts: h.hosts, Dir: h.dir, Sinks: map[string]hostlink.Sink{activity: h, "mission": h}})
 	must(h.t, err)
 
 	h.link = link
@@ -429,7 +434,15 @@ func run(t *testing.T, dir string, cfg hostd.Config) *machine {
 		cfg.Pause = quick
 	}
 
+	// A git that another test forks holds a copy of the lock's descriptor until its exec,
+	// so a daemon opened again at once may find the lock of the one just stopped.
 	d, err := hostd.Open(cfg)
+	for end := time.Now().Add(2 * time.Second); errors.Is(err, hostd.ErrRunning) && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+
+		d, err = hostd.Open(cfg)
+	}
+
 	must(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())

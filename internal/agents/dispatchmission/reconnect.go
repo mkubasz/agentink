@@ -88,7 +88,7 @@ func (h *Handler) lookupRegisteredMission(missionID, agent, sessionID string) (a
 	}
 
 	if missionID != "" {
-		if v, ok := h.missions.Get(missionID); ok {
+		if v, ok := h.missions.Get(missionID); ok && v.Host == "" {
 			return v, true
 		}
 	}

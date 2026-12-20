@@ -1,10 +1,13 @@
 package recordactivity
 
 import (
+	"errors"
+	"fmt"
 	"hash/fnv"
 	"strconv"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -77,6 +80,59 @@ func (h *Handler) remember(stripe int, stored api.MissionActivity, sum uint64) {
 	if rs := m[stored.MissionID]; len(rs) > dedupeKeep {
 		m[stored.MissionID] = rs[len(rs)-dedupeKeep:]
 	}
+}
+
+// has is true for a record that the timeline holds already: the same delivery of a
+// machine, or the same event from a second hook. The caller holds the stripe lock.
+func (h *Handler) has(stripe int, cmd Record, rec api.MissionActivity, sum uint64) (seq int64, has bool, err error) {
+	again, err := h.cameBefore(stripe, cmd)
+	if err != nil {
+		return 0, false, err
+	}
+
+	if again {
+		// Its twin, which was dropped, may come again too.
+		h.remember(stripe, rec, sum)
+
+		return 0, true, nil
+	}
+
+	seq, has = h.duplicateOf(stripe, rec, sum)
+
+	return seq, has, nil
+}
+
+// cameBefore is true for a record of another machine that is stored already: after a
+// cut the machine sends the last ones again. The numbers are read back from the
+// file once, so a restart of the hub forgets none. The caller holds the stripe lock.
+func (h *Handler) cameBefore(stripe int, cmd Record) (bool, error) {
+	if cmd.Origin == nil {
+		return false, nil
+	}
+
+	last, known := h.origins[stripe][cmd.ID]
+	if !known {
+		stored, err := h.store.All(cmd.ID)
+		if err != nil && !errors.Is(err, activitylog.ErrNotFound) {
+			return false, fmt.Errorf("recordactivity: %w", err)
+		}
+
+		last = map[string]uint64{}
+
+		for _, rec := range stored {
+			if o := rec.OriginSeq; o != nil {
+				last[o.Epoch] = max(last[o.Epoch], o.N)
+			}
+		}
+
+		if h.origins[stripe] == nil {
+			h.origins[stripe] = map[string]map[string]uint64{}
+		}
+
+		h.origins[stripe][cmd.ID] = last
+	}
+
+	return cmd.Origin.N <= last[cmd.Origin.Epoch], nil
 }
 
 func absDuration(d time.Duration) time.Duration {

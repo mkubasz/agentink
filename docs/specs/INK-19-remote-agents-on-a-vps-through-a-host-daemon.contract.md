@@ -127,7 +127,7 @@ message Launch {
   repeated string tags = 12; string idempotency_key = 13;
   string author_name = 14; string author_email = 15;        // from the Mac's git, used only where the clone has none
 }
-message Stop        { string mission_id = 1; }
+message Stop        { string mission_id = 1; string project = 2; }  // the project is named in the answer, also for a mission the host does not know
 message Answers     { string mission_id = 1; string round_id = 2; string batch_id = 3; repeated Answer answers = 4; }
 message Answer      { string question_id = 1; bytes answer_json = 2; }
 message Input       { string mission_id = 1; string text = 2; string key = 3; }
@@ -320,6 +320,11 @@ also when the clock was set back. The hub keeps 1000 epochs of a machine. An act
 - On Linux, without lingering for its account (`loginctl show-user <user> -p Linger`) the daemon
   refuses a launch and names the command: the mission would end about 10 s after the last
   logout.
+- A clone whose `origin` names another `<owner>/<repo>`, or another provider, than the launch
+  is refused: its branch would go to this project's GitHub.
+- A Stop or a crash while files are written leaves no directory that counts as whole: a
+  clone is made beside its place and renamed, and a worktree has a mark beside it until
+  git and its hooks are done; a marked one is made again.
 - Worktrees are in the clone, under `.agentink/worktrees/<spec or mission>`, listed
   in `info/exclude`, so `ink` finds the project by its path as it does today.
 - `modules_block` goes out without the line that points to `ink module ls`: the map is
@@ -631,6 +636,11 @@ prompts, `git push --dry-run` from the clone to the HTTPS and the SSH address of
 | `ls`, `allow <name> <slug>` | `run [--limit n]`, `install [--limit n]`, `uninstall [--discard]`, `status`, `retry <id>\|--project <slug>` |
 | `revoke <name> [--stop]` | `project add <slug> [--dir <path>] [--url <address>]` |
 | `ssh <name> <user@host[:port]>`, `tunnel install <name>`, `tunnel uninstall <name>` | `where [--spec <ID>]`, `notes <ID>`, `merge-main` |
+
+`project add` ends with the one step the owner does by hand per project and host: run `claude`
+once in the clone and trust the folder. AgentInk never writes that consent into Claude's
+settings. A host mission whose agent has sent no hook entry yet says so in the panel, naming the
+step and the directory, since a launch also clones a project nobody added.
 
 `ssh` sets the address that both the tunnel and the branch fetch use; `tunnel install`
 refuses without one. A private project needs a read-only key on the host and `--url`.

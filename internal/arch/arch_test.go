@@ -16,6 +16,8 @@ import (
 
 const sliceAskQuestion = "internal/inbox/askquestion"
 
+const hostDaemon = "internal/hostd"
+
 const module = "github.com/mkubasz/agentink/"
 
 func TestArch_SlicesImportOnlyDomainAndPlatform(t *testing.T) {
@@ -67,6 +69,12 @@ func allowed(pkgDir, imp string) bool {
 		return target == "contracts" || strings.HasPrefix(target, "internal/platform/")
 	}
 
+	// The daemon of a registered machine composes briefs and commands there with the
+	// hub's own functions (ADR 0022).
+	if parts[1] == "hostd" && target == "internal/agents/domain" {
+		return true
+	}
+
 	// A context package: internal/<ctx>/<domain|slice>. The domain and its
 	// sub-packages (assets such as templates and fonts) are shared inside the
 	// context; slices never import each other.
@@ -115,9 +123,11 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"platform to a context":   {"internal/platform/bus", module + "internal/inbox/domain", false},
 		"platform to contracts":   {"internal/platform/bus", module + "contracts", true},
 		"anything to the std lib": {"internal/inbox/domain", "encoding/json", true},
-		"host daemon to platform": {"internal/hostd", module + "internal/platform/hostpb", true},
-		"host daemon to hub":      {"internal/hostd", module + "internal/hosts/domain", false},
-		"hub to host daemon":      {"internal/hosts/hostlink", module + "internal/hostd", false},
+		"host daemon to platform": {hostDaemon, module + "internal/platform/hostpb", true},
+		"host daemon to hub":      {hostDaemon, module + "internal/hosts/domain", false},
+		"host daemon to agents":   {hostDaemon, module + "internal/agents/domain", true},
+		"host daemon to a slice":  {hostDaemon, module + "internal/agents/dispatchmission", false},
+		"hub to host daemon":      {"internal/hosts/hostlink", module + hostDaemon, false},
 		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
 	}
 

@@ -194,6 +194,42 @@ func TestWatchMissions_ReconcileOrphansAfterReplay(t *testing.T) {
 	}
 }
 
+// A Rex that cannot say how a pane is after the restart is asked again.
+func TestWatchMissions_UnknownAfterRestartIsWatched(t *testing.T) {
+	t.Parallel()
+
+	zero := 0
+	rt := &stubRuntime{results: []inspectStep{
+		{res: domain.InspectResult{State: domain.InspectUnknown}},
+		{res: domain.InspectResult{State: domain.InspectExited, ExitCode: &zero}},
+	}}
+	b, m := setupWatch(t)
+
+	w := watchmissions.New(watchmissions.Options{Bus: b, Missions: m, Runtime: rt, PollInterval: 10 * time.Millisecond})
+	defer w.Close()
+
+	time.Sleep(50 * time.Millisecond) // the poller found nothing to do, as before the replay
+
+	publishMissionEvent(t, b, "M1", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
+	publishMissionEvent(t, b, "M1", domain.EventMissionRunning, domain.MissionRunningData{
+		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
+	})
+
+	w.ReconcileOnce(context.Background())
+
+	if got, _ := m.Get("M1"); got.Status != domain.MissionStatusRunning {
+		t.Fatalf("an unknown state ended the mission: %+v", got)
+	}
+
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if got, _ := m.Get("M1"); got.Status == domain.MissionStatusFinished {
+			return
+		}
+	}
+
+	t.Fatal("nobody asked again")
+}
+
 func TestWatchMissions_ThreeConsecutiveMissesMarksFailed(t *testing.T) {
 	t.Parallel()
 

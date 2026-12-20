@@ -124,6 +124,7 @@ message Launch {
 
 message Stop {
   string mission_id = 1;
+  string project = 2;                // the answer names it, also for a mission the machine does not know
 }
 
 // Answers is one confirmed round, so it wakes the session once (ADR 0013).

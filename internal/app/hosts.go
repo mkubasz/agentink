@@ -43,9 +43,11 @@ func (a *App) wireHosts() error {
 
 		return err == nil
 	}
-	a.enroll = enrollhost.New(a.bus, a.hosts, nil, known, nil, a.logger)
+	a.enroll = enrollhost.New(a.bus, a.hosts, nil, known, hostMissions{a}, a.logger)
 
-	link, err := hostlink.New(hostlink.Config{Hosts: a.hosts, Dir: filepath.Join(a.cfg.DataDir, "hosts", "links"), Logger: a.logger})
+	link, err := hostlink.New(hostlink.Config{
+		Hosts: a.hosts, Dir: filepath.Join(a.cfg.DataDir, "hosts", "links"), Sinks: a.hostSinks(), Settled: a.settleHostCommand, Logger: a.logger,
+	})
 	if err != nil {
 		return err
 	}

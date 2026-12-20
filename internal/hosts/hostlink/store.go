@@ -32,6 +32,7 @@ type record struct {
 	Warnings  []string            `json:"warnings,omitempty"`
 	Refused   []api.HostAttention `json:"refused,omitempty"`
 	Dismissed []string            `json:"dismissed,omitempty"` // ids the owner has seen
+	Left      []string            `json:"left,omitempty"`      // commands of a revoked registration that still have to end
 }
 
 // refusal is an item that was refused for good. The machine has to hear it even

@@ -3,6 +3,7 @@ package hostlink
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -57,8 +58,7 @@ type Handler struct {
 
 // link is one machine's. Its locks are taken in the order they stand here.
 type link struct {
-	settling sync.Mutex      // one batch, or one ended command, at a time
-	left     []domain.Queued // of a revoked registration, whose end failed; under settling
+	settling sync.Mutex // one batch, or one ended command, at a time
 
 	mu     sync.Mutex
 	record record
@@ -286,7 +286,7 @@ func (h *Handler) forgetState(host string, l *link) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	l.record = record{Cursors: l.record.Cursors, Refusals: l.record.Refusals, Dismissed: l.record.Dismissed}
+	l.record = record{Cursors: l.record.Cursors, Refusals: l.record.Refusals, Dismissed: l.record.Dismissed, Left: l.record.Left}
 
 	return h.save(host, l)
 }
@@ -317,30 +317,57 @@ func (h *Handler) dropCommands(ctx context.Context, host string, l *link) error 
 	defer l.settling.Unlock()
 
 	l.mu.Lock()
+
 	waiting, _ := l.queue.After(0)
+	l.record.Left = idsOf(waiting)
+
+	var err error
+	if len(waiting) > 0 {
+		err = h.save(host, l)
+	}
+
 	l.mu.Unlock()
 
-	l.left = waiting
+	// They end now also when the disk did not take the list.
+	return errors.Join(err, h.endLeft(ctx, host, l))
+}
 
-	return h.endLeft(ctx, host, l)
+func idsOf(cmds []domain.Queued) []string {
+	ids := make([]string, 0, len(cmds))
+	for _, c := range cmds {
+		ids = append(ids, c.Command.GetId())
+	}
+
+	return ids
 }
 
 // endLeft ends the commands of a revoked registration. When that failed it is done
 // again before a machine gets a stream, since that may be another machine with the
-// same name. The caller holds l.settling.
+// same name, also after a restart of the hub. The caller holds l.settling.
 func (h *Handler) endLeft(ctx context.Context, host string, l *link) error {
-	if err := h.endAll(ctx, host, l, l.left, "host revoked"); err != nil {
+	l.mu.Lock()
+	left := l.record.Left
+	l.mu.Unlock()
+
+	if len(left) == 0 {
+		return nil
+	}
+
+	if err := h.endAll(ctx, host, l, left, "host revoked"); err != nil {
 		return err
 	}
 
-	l.left = nil
+	l.mu.Lock()
+	defer l.mu.Unlock()
 
-	return nil
+	l.record.Left = nil
+
+	return h.save(host, l)
 }
 
-func (h *Handler) endAll(ctx context.Context, host string, l *link, cmds []domain.Queued, reason string) error {
-	for _, c := range cmds {
-		if _, err := h.end(ctx, host, l, c.Command.GetId(), Outcome{State: Refused, Reason: reason}); err != nil {
+func (h *Handler) endAll(ctx context.Context, host string, l *link, ids []string, reason string) error {
+	for _, id := range ids {
+		if _, err := h.end(ctx, host, l, id, Outcome{State: Refused, Reason: reason}); err != nil {
 			return err
 		}
 	}
@@ -414,6 +441,10 @@ const (
 	maxWarnings = 20
 	maxCount    = 1 << 40
 )
+
+// OneLine makes a machine's words fit to be shown: one line of limit runes, without
+// control characters.
+func OneLine(s string, limit int) string { return oneLine(s, limit) }
 
 func oneLine(s string, limit int) string {
 	s = strings.Map(func(r rune) rune {

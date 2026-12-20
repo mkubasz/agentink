@@ -139,6 +139,12 @@ func (f *fakeRuntime) Stop(_ context.Context, h domain.LaunchHandle) error {
 func setupDispatch(t *testing.T, enableLaunch bool, maxActive int) (*dispatchmission.Handler, *fakeRuntime, string) {
 	t.Helper()
 
+	return setupDispatchWith(t, enableLaunch, maxActive, func(*dispatchmission.Options) {})
+}
+
+func setupDispatchWith(t *testing.T, enableLaunch bool, maxActive int, with func(*dispatchmission.Options)) (*dispatchmission.Handler, *fakeRuntime, string) {
+	t.Helper()
+
 	repo := t.TempDir()
 	if err := os.WriteFile(filepath.Join(repo, "CLAUDE.md"), []byte("# rules"), 0o600); err != nil {
 		t.Fatal(err)
@@ -164,7 +170,7 @@ func setupDispatch(t *testing.T, enableLaunch bool, maxActive int) (*dispatchmis
 	rt := &fakeRuntime{}
 	now := time.Date(2026, 12, 15, 19, 0, 0, 0, time.UTC)
 
-	h := dispatchmission.New(dispatchmission.Options{
+	opts := dispatchmission.Options{
 		Bus:          b,
 		Projects:     fakeProjects{bySlug: map[string]api.Project{testProjectAgentInk: {Slug: testProjectAgentInk, Path: repo, Type: "go"}}},
 		Missions:     missions,
@@ -178,9 +184,10 @@ func setupDispatch(t *testing.T, enableLaunch bool, maxActive int) (*dispatchmis
 
 			return now
 		},
-	})
+	}
+	with(&opts)
 
-	return h, rt, repo
+	return dispatchmission.New(opts), rt, repo
 }
 
 func TestDispatchMission_OptInDisabledAllowsPreviewRefusesLaunch(t *testing.T) {
@@ -548,7 +555,7 @@ func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {
 	h, rt, repo := setupDispatch(t, true, 4)
 
 	prev, err := h.Preview(t.Context(), testProjectAgentInk, api.MissionPreviewRequest{
-		Profile: "agy",
+		Profile: profileAgy,
 		SpecID:  "INK-9",
 		Prompt:  "implement sync",
 	})
@@ -563,7 +570,7 @@ func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {
 	}
 
 	_, _, err = h.Launch(context.Background(), testProjectAgentInk, api.LaunchMissionRequest{
-		Profile:        "agy",
+		Profile:        profileAgy,
 		SpecID:         "INK-9",
 		IdempotencyKey: "k-inbox-proto",
 		Prompt:         "implement sync",

@@ -106,6 +106,7 @@ func (c *cli) missionPreview(args []string) error {
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug")
 	profile := fs.String("profile", "", "agent profile id")
+	host := fs.String("host", "", "a registered machine to run on (ink host ls)")
 	model := fs.String("model", "", "model override")
 	effort := fs.String("effort", "", "effort override")
 	specID := fs.String("spec-id", "", "optional spec id")
@@ -141,6 +142,7 @@ func (c *cli) missionPreview(args []string) error {
 	}
 
 	resp, err := c.client.PreviewMission(ctx, slug, api.MissionPreviewRequest{
+		Host:            *host,
 		Profile:         *profile,
 		Model:           *model,
 		Effort:          *effort,
@@ -181,6 +183,7 @@ func (c *cli) missionLaunch(args []string) error {
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug")
 	profile := fs.String("profile", "", "agent profile id")
+	host := fs.String("host", "", "a registered machine to run on (ink host ls)")
 	model := fs.String("model", "", "model override")
 	effort := fs.String("effort", "", "effort override")
 	specID := fs.String("spec-id", "", "optional spec id")
@@ -221,6 +224,7 @@ func (c *cli) missionLaunch(args []string) error {
 	}
 
 	m, err := c.client.LaunchMission(ctx, slug, api.LaunchMissionRequest{
+		Host:            *host,
 		Profile:         *profile,
 		Model:           *model,
 		Effort:          *effort,
@@ -237,7 +241,12 @@ func (c *cli) missionLaunch(args []string) error {
 	}
 
 	return c.print(m, func() string {
-		return fmt.Sprintf("launched %s (%s · %s · %s)\n", m.MissionID, m.Project, m.Profile, m.Status)
+		where := ""
+		if m.Host != "" {
+			where = " · on " + m.Host
+		}
+
+		return fmt.Sprintf("launched %s (%s · %s · %s%s)\n", m.MissionID, m.Project, m.Profile, m.Status, where)
 	})
 }
 

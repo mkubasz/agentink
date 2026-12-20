@@ -1,9 +1,11 @@
 package domain
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -80,12 +82,15 @@ type MissionQueuedData struct {
 	IdempotencyKey string                 `json:"idempotency_key,omitempty"`
 	AgentSessionID string                 `json:"agent_session_id,omitempty"`
 	SkillItems     []api.SkillPreviewItem `json:"skill_items,omitempty"`
+	Host           string                 `json:"host,omitempty"`   // the machine it runs on; empty for this one
+	Origin         string                 `json:"origin,omitempty"` // panel or terminal, for a mission on a machine
 }
 
 // MissionLaunchingData is the payload of MissionLaunching.
 type MissionLaunchingData struct {
 	MissionID   string `json:"mission_id"`
 	RuntimeKind string `json:"runtime_kind"`
+	HostNote    string `json:"host_note,omitempty"` // what the machine is doing, or what it waits for
 }
 
 // MissionRunningData is the payload of MissionRunning.
@@ -94,6 +99,10 @@ type MissionRunningData struct {
 	RuntimeKind    string            `json:"runtime_kind"`
 	Handle         map[string]string `json:"handle,omitempty"`
 	AgentSessionID string            `json:"agent_session_id,omitempty"`
+	HostNote       string            `json:"host_note,omitempty"`
+	RemoteDir      string            `json:"remote_dir,omitempty"`   // on the machine; never a path here
+	StartCommit    string            `json:"start_commit,omitempty"` // what the machine's branch starts from
+	Skipped        []string          `json:"skipped,omitempty"`      // skills and documents the machine does not have
 }
 
 // MissionReopenedData is the payload of MissionReopened: transitions a terminal
@@ -147,6 +156,7 @@ type Missions struct {
 	activeIDs   map[string]struct{}
 	inFlightIDs map[string]struct{}
 	runningIDs  map[string]struct{}
+	onHostIDs   map[string]struct{} // active on another machine: never counted or inspected here
 	telemetry   map[string]*MissionTelemetryState
 }
 
@@ -159,6 +169,7 @@ func NewMissions() *Missions {
 		activeIDs:   map[string]struct{}{},
 		inFlightIDs: map[string]struct{}{},
 		runningIDs:  map[string]struct{}{},
+		onHostIDs:   map[string]struct{}{},
 		telemetry:   map[string]*MissionTelemetryState{},
 	}
 }
@@ -170,19 +181,26 @@ func (m *Missions) indexSessionLocked(profile, sessionID, missionID string) {
 }
 
 func (m *Missions) syncStatusIndexLocked(id, status string) {
+	onHost := m.byID[id].Host != ""
+	if onHost && IsActiveMissionStatus(status) {
+		m.onHostIDs[id] = struct{}{}
+	} else {
+		delete(m.onHostIDs, id)
+	}
+
 	if IsActiveMissionStatus(status) {
 		m.activeIDs[id] = struct{}{}
 	} else {
 		delete(m.activeIDs, id)
 	}
 
-	if status == MissionStatusLaunching || status == MissionStatusRunning {
+	if !onHost && (status == MissionStatusLaunching || status == MissionStatusRunning) {
 		m.inFlightIDs[id] = struct{}{}
 	} else {
 		delete(m.inFlightIDs, id)
 	}
 
-	if status == MissionStatusRunning {
+	if !onHost && status == MissionStatusRunning {
 		m.runningIDs[id] = struct{}{}
 	} else {
 		delete(m.runningIDs, id)
@@ -245,6 +263,8 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 		IdempotencyKey: d.IdempotencyKey,
 		AgentSessionID: strings.TrimSpace(d.AgentSessionID),
 		SkillItems:     append([]api.SkillPreviewItem(nil), d.SkillItems...),
+		Host:           d.Host,
+		Origin:         d.Origin,
 		CreatedAt:      e.At,
 		UpdatedAt:      e.At,
 	}
@@ -264,6 +284,11 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 }
 
 func (m *Missions) applyLaunching(e eventlog.Envelope) error {
+	var d MissionLaunchingData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
+	}
+
 	id := missionID(e.Subject)
 
 	m.mu.Lock()
@@ -275,6 +300,7 @@ func (m *Missions) applyLaunching(e eventlog.Envelope) error {
 	}
 
 	view.Status = MissionStatusLaunching
+	view.HostNote = d.HostNote
 	view.UpdatedAt = e.At
 	m.byID[id] = view
 	m.syncStatusIndexLocked(id, view.Status)
@@ -301,7 +327,19 @@ func (m *Missions) applyRunning(e eventlog.Envelope) error {
 		return nil
 	}
 
+	// On a machine this event also carries a new note of a mission that runs.
+	if view.Host == "" || view.Status != MissionStatusRunning {
+		delete(m.telemetry, id)
+	}
+
 	view.Status = MissionStatusRunning
+	view.HostNote = d.HostNote
+	view.RemoteDir = cmp.Or(d.RemoteDir, view.RemoteDir)
+
+	if len(d.Skipped) > 0 {
+		view.HostSkipped = slices.Clone(d.Skipped)
+	}
+
 	if d.RuntimeKind != "" {
 		view.RuntimeKind = d.RuntimeKind
 	}
@@ -316,7 +354,6 @@ func (m *Missions) applyRunning(e eventlog.Envelope) error {
 
 	view.UpdatedAt = e.At
 	m.byID[id] = view
-	delete(m.telemetry, id)
 	m.syncStatusIndexLocked(id, view.Status)
 	m.indexSessionLocked(view.Profile, view.AgentSessionID, id)
 
@@ -397,6 +434,7 @@ func (m *Missions) applyFinished(e eventlog.Envelope) error {
 	code := d.ExitCode
 	fin := e.At
 	view.Status = MissionStatusFinished
+	view.HostNote = ""
 	view.ExitCode = &code
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
@@ -428,6 +466,7 @@ func (m *Missions) applyFailed(e eventlog.Envelope) error {
 
 	fin := e.At
 	view.Status = MissionStatusFailed
+	view.HostNote = ""
 	view.Reason = d.Reason
 
 	if d.ExitCode != nil {
@@ -465,6 +504,7 @@ func (m *Missions) applyStopped(e eventlog.Envelope) error {
 
 	fin := e.At
 	view.Status = MissionStatusStopped
+	view.HostNote = ""
 	view.Reason = d.Reason
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
@@ -529,6 +569,8 @@ func (m *Missions) UpdateActivityTelemetry(missionID string, rec api.MissionActi
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	m.seenLocked(missionID, rec.At)
+
 	view, ok := m.byID[missionID]
 	if !ok || IsTerminalMissionStatus(view.Status) {
 		return false
@@ -574,6 +616,8 @@ func (m *Missions) HydrateActivityTelemetry(missionID string, recs []api.Mission
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	m.seenLocked(missionID, recs[len(recs)-1].At)
+
 	view, ok := m.byID[missionID]
 	if !ok || IsTerminalMissionStatus(view.Status) {
 		return
@@ -588,6 +632,43 @@ func (m *Missions) HydrateActivityTelemetry(missionID string, recs []api.Mission
 	for _, rec := range recs {
 		st.ApplyActivity(rec)
 	}
+}
+
+// SeenOnHost notes when a machine last reported about a mission there.
+func (m *Missions) SeenOnHost(missionID string, at time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.seenLocked(missionID, at)
+}
+
+func (m *Missions) seenLocked(missionID string, at time.Time) {
+	view, ok := m.byID[missionID]
+	if !ok || view.Host == "" || at.IsZero() || (view.LastItemAt != nil && !at.After(*view.LastItemAt)) {
+		return
+	}
+
+	view.LastItemAt = &at
+	m.byID[missionID] = view
+}
+
+// OnHost returns the active missions of one machine, or of all of them when host
+// is empty.
+func (m *Missions) OnHost(host string) []api.MissionView {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	out := make([]api.MissionView, 0, len(m.onHostIDs))
+
+	for id := range m.onHostIDs {
+		if v := m.byID[id]; host == "" || v.Host == host {
+			out = append(out, m.cloneMissionViewLocked(v))
+		}
+	}
+
+	sortMissionsDesc(out)
+
+	return out
 }
 
 // Get returns one mission by id.
@@ -643,14 +724,15 @@ func (m *Missions) FindByAgentSession(profile, sessionID string) (api.MissionVie
 	}
 
 	view, ok := m.byID[id]
-	if !ok {
+	if !ok || view.Host != "" { // a session here is never one on another machine
 		return api.MissionView{}, false
 	}
 
 	return m.cloneMissionViewLocked(view), true
 }
 
-// Active returns every mission currently in queued, launching, or running state.
+// Active returns every mission currently in queued, launching, or running state,
+// those on other machines too.
 func (m *Missions) Active() []api.MissionView {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -668,7 +750,7 @@ func (m *Missions) Active() []api.MissionView {
 	return out
 }
 
-// Running returns every mission currently in running state in O(running) time.
+// Running returns every mission currently running on this machine in O(running) time.
 func (m *Missions) Running() []api.MissionView {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -686,12 +768,13 @@ func (m *Missions) Running() []api.MissionView {
 	return out
 }
 
-// ActiveCount returns the number of active missions (queued, launching, running) in O(1) time.
+// ActiveCount returns the number of active missions (queued, launching, running) on
+// this machine in O(1) time.
 func (m *Missions) ActiveCount() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return len(m.activeIDs)
+	return len(m.activeIDs) - len(m.onHostIDs)
 }
 
 // InFlightCount returns the number of missions currently occupying a live runtime
@@ -797,6 +880,7 @@ func (m *Missions) cloneMissionViewLocked(v api.MissionView) api.MissionView {
 func cloneMissionView(v api.MissionView) api.MissionView {
 	v.Handle = cloneStringMap(v.Handle)
 	v.SkillItems = append([]api.SkillPreviewItem(nil), v.SkillItems...)
+	v.HostSkipped = slices.Clone(v.HostSkipped)
 
 	if v.ExitCode != nil {
 		c := *v.ExitCode
@@ -811,6 +895,11 @@ func cloneMissionView(v api.MissionView) api.MissionView {
 	if v.ActivitySince != nil {
 		t := *v.ActivitySince
 		v.ActivitySince = &t
+	}
+
+	if v.LastItemAt != nil {
+		t := *v.LastItemAt
+		v.LastItemAt = &t
 	}
 
 	v.InboxAt = InboxAt(v)
@@ -893,6 +982,10 @@ func ValidateIdempotencyKey(key string) error {
 
 // HandleFromView extracts a LaunchHandle from a MissionView.
 func HandleFromView(v api.MissionView) LaunchHandle {
+	if v.Host != "" {
+		return HostHandle(v.Host, v.MissionID)
+	}
+
 	return LaunchHandle{
 		RuntimeKind: v.RuntimeKind,
 		Data:        cloneStringMap(v.Handle),

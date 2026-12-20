@@ -230,6 +230,7 @@ type MissionProtocolContext struct {
 type ModuleContext struct {
 	Full     string
 	Brief    string
+	Remote   string // Full for a registered machine, where the map cannot be printed
 	Warnings []string
 }
 

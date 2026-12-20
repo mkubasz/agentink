@@ -1,6 +1,7 @@
 package recordactivity
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -58,5 +59,61 @@ func TestHandleDropsDuplicateHookDelivery(t *testing.T) {
 
 	if len(page.Records) != 4 {
 		t.Fatalf("stored %d records, want 4", len(page.Records))
+	}
+}
+
+// TestRecordActivity_MachineEntryComesOnce: a registered machine sends its last entries
+// again after a cut. Its numbers tell them, also after a restart of the hub, and
+// another epoch counts from the start.
+func TestRecordActivity_MachineEntryComesOnce(t *testing.T) {
+	t.Parallel()
+
+	store := activitylog.New(t.TempDir())
+	h := New(store, Options{})
+	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+	send := func(epoch string, n uint64, text string) {
+		t.Helper()
+
+		rec := api.MissionActivity{At: at.Add(time.Duration(len(text)) * time.Minute), Agent: "claude", Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: text}}
+		if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: rec, Origin: &api.OriginSeq{Epoch: epoch, N: n}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	wantTexts := func(want ...string) {
+		t.Helper()
+
+		recs, err := store.All(mission)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got := make([]string, 0, len(recs))
+		for _, r := range recs {
+			got = append(got, r.Text.Text)
+		}
+
+		if !slices.Equal(got, want) {
+			t.Fatalf("stored %q, want %q", got, want)
+		}
+	}
+
+	send("a", 1, "one")
+	send("a", 3, "three")
+	send("a", 1, "one")
+	send("a", 3, "three")
+	wantTexts("one", "three")
+
+	h = New(store, Options{})
+
+	send("a", 3, "three")
+	send("a", 4, "four")
+	send("b", 1, "new spool")
+	wantTexts("one", "three", "four", "new spool")
+
+	rec := api.MissionActivity{At: at, Agent: "claude", Kind: api.ActivityPrompt, OriginSeq: &api.OriginSeq{Epoch: "a", N: 9}}
+	if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: rec}); err == nil {
+		t.Fatal("a hook named a number of its own")
 	}
 }

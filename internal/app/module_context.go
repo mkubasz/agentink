@@ -70,6 +70,9 @@ func (a *App) moduleContext(ctx context.Context, project string) agentsdomain.Mo
 	suppliers, warnings := a.readSuppliers(ctx, modules)
 	full, cut := moduleBlock(project, moduleLines(modules, suppliers))
 
+	// A machine has no map to print, and the folders of other projects are here.
+	remote, _ := moduleBlock("", moduleLines(modules, nil))
+
 	if cut > 0 {
 		warnings = append(warnings, fmt.Sprintf("module map: no room for the latest commits and specs of %d paths in other projects", cut))
 	}
@@ -81,7 +84,7 @@ func (a *App) moduleContext(ctx context.Context, project string) agentsdomain.Mo
 
 	brief, _ := moduleBlock(project, moduleLines(modules, suppliers))
 
-	return agentsdomain.ModuleContext{Full: full, Brief: brief, Warnings: warnings}
+	return agentsdomain.ModuleContext{Full: full, Brief: brief, Remote: remote, Warnings: warnings}
 }
 
 // markedModules keeps the modules with something to say, the important ones
@@ -170,13 +173,18 @@ func moduleLines(modules []api.ProjectModule, suppliers map[supplierKey]supplier
 
 // moduleBlock joins the lines that fit under maxModuleBlock and counts the
 // modules and paths left out. The number returned is that of the other
-// projects' paths that are printed without all of their details.
+// projects' paths that are printed without all of their details. Without a project
+// the block does not say where the whole map is.
 func moduleBlock(project string, lines []moduleLine) (string, int) {
 	if len(lines) == 0 {
 		return "", 0
 	}
 
 	more := func(n int) string {
+		if project == "" {
+			return ""
+		}
+
 		return fmt.Sprintf("  - and %d more: `ink module ls --project %s` prints the whole map.\n", n, project)
 	}
 

@@ -915,6 +915,7 @@ func TestHostLink_FailedRevokeIsFinishedFirst(t *testing.T) {
 	}
 
 	h.rejoin()
+	h.restart() // the hub has only its disk to know whose the command was
 
 	fresh := h.enqueue(launch("m2"))
 

@@ -23,6 +23,12 @@ func (d *Daemon) handler() http.Handler {
 		httpapi.WriteJSON(w, http.StatusOK, d.Status())
 	})
 	mux.HandleFunc("POST /v1/host/retry", d.handleRetry)
+	mux.HandleFunc("POST /v1/host/projects", d.handleAddProject)
+	mux.HandleFunc("GET /v1/projects", d.handleProjects)
+	mux.HandleFunc("GET /v1/missions", d.handleMissions)
+	mux.HandleFunc("GET /v1/missions/{id}", d.handleMission)
+	mux.HandleFunc("POST /v1/missions/register", d.handleRegister)
+	mux.HandleFunc("POST /v1/missions/{id}/activity", d.handleActivity)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		httpapi.WriteError(w, http.StatusNotFound, errNotHere)
 	})

@@ -177,6 +177,10 @@ func (w *Worker) settleRestartLeftovers(ctx context.Context, active []api.Missio
 	toInspect := make([]api.MissionView, 0, len(active))
 
 	for _, m := range active {
+		if m.Host != "" {
+			continue // a restart here ends nothing on another machine, which reports for itself
+		}
+
 		if m.Status == domain.MissionStatusRunning && len(m.Handle) == 0 && m.RuntimeKind == domain.RuntimeKindExternal {
 			if m.ActivityState == domain.ActivityEnded {
 				w.emitFinished(ctx, m, 0)
@@ -401,6 +405,8 @@ func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res 
 		w.emitFailed(ctx, m, nil, reason)
 
 		return false
+	case domain.InspectUnknown:
+		return true
 	default:
 		return true
 	}

@@ -71,6 +71,9 @@ type Handler struct {
 	// recent holds, per stripe and under its lock, the fingerprints of the
 	// last records of each mission, to drop a doubled hook delivery.
 	recent [activityLockStripes]map[string][]recentRecord
+	// origins hold, the same way, the last number of each epoch for the missions of
+	// other machines.
+	origins [activityLockStripes]map[string]map[string]uint64
 }
 
 func stripeOf(id string) int {
@@ -129,15 +132,27 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 	defer lock.Unlock()
 
 	sum := fingerprint(rec)
-	if seq, dup := h.duplicateOf(stripe, rec, sum); dup {
+
+	seq, has, err := h.has(stripe, cmd, rec, sum)
+	if err != nil {
+		return api.MissionActivity{}, err
+	}
+
+	if has {
 		rec.Seq = seq
 
 		return rec, nil
 	}
 
+	rec.OriginSeq = cmd.Origin
+
 	stored, err := h.store.Append(rec)
 	if err != nil {
 		return api.MissionActivity{}, fmt.Errorf("recordactivity: %w", err)
+	}
+
+	if o := cmd.Origin; o != nil {
+		h.origins[stripe][rec.MissionID][o.Epoch] = o.N
 	}
 
 	h.remember(stripe, stored, sum)
@@ -239,7 +254,7 @@ func (h *Handler) publishMissionEvent(ctx context.Context, project, missionID, e
 // MarkHub adds a hub_stopped or hub_started marker to the timeline of every
 // run still live (AQ4 A, R18): the timeline then shows when the hub was not
 // listening. A run that ended, by its records, its mission's status or its
-// expedition's, gets none. Errors are joined; one bad file stops no other.
+// expedition's, gets none, nor does one on another machine. Errors are joined; one bad file stops no other.
 func (h *Handler) MarkHub(kind string, at time.Time) error {
 	ids, err := h.store.IDs()
 	if err != nil {
@@ -268,8 +283,8 @@ func (h *Handler) MarkHub(kind string, at time.Time) error {
 // and not terminal by its mission or expedition.
 func (h *Handler) isLive(id string) bool {
 	if h.missions != nil {
-		if view, ok := h.missions.Get(id); ok && domain.IsTerminalMissionStatus(view.Status) {
-			return false
+		if view, ok := h.missions.Get(id); ok && (view.Host != "" || domain.IsTerminalMissionStatus(view.Status)) {
+			return false // a machine keeps the entries while the hub is down
 		}
 	}
 

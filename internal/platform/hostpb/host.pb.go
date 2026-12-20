@@ -966,6 +966,7 @@ func (x *Launch) GetAuthorEmail() string {
 type Stop struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	MissionId     string                 `protobuf:"bytes,1,opt,name=mission_id,json=missionId,proto3" json:"mission_id,omitempty"`
+	Project       string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"` // the answer names it, also for a mission the machine does not know
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1003,6 +1004,13 @@ func (*Stop) Descriptor() ([]byte, []int) {
 func (x *Stop) GetMissionId() string {
 	if x != nil {
 		return x.MissionId
+	}
+	return ""
+}
+
+func (x *Stop) GetProject() string {
+	if x != nil {
+		return x.Project
 	}
 	return ""
 }
@@ -2176,10 +2184,11 @@ const file_host_proto_rawDesc = "" +
 	"\x0fidempotency_key\x18\r \x01(\tR\x0eidempotencyKey\x12\x1f\n" +
 	"\vauthor_name\x18\x0e \x01(\tR\n" +
 	"authorName\x12!\n" +
-	"\fauthor_email\x18\x0f \x01(\tR\vauthorEmail\"%\n" +
+	"\fauthor_email\x18\x0f \x01(\tR\vauthorEmail\"?\n" +
 	"\x04Stop\x12\x1d\n" +
 	"\n" +
-	"mission_id\x18\x01 \x01(\tR\tmissionId\"\x92\x01\n" +
+	"mission_id\x18\x01 \x01(\tR\tmissionId\x12\x18\n" +
+	"\aproject\x18\x02 \x01(\tR\aproject\"\x92\x01\n" +
 	"\aAnswers\x12\x1d\n" +
 	"\n" +
 	"mission_id\x18\x01 \x01(\tR\tmissionId\x12\x19\n" +

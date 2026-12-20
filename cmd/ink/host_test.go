@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -253,4 +254,50 @@ func TestHostCLI_StatusAndRetry(t *testing.T) {
 	}
 
 	here.fails(exitError, "ink host join", "host", "run")
+}
+
+// TestHostCLI_ProjectAdd: a repository that is on the machine already is taken as it
+// is, from a path of the caller's own directory, and the hub's say is shown.
+func TestHostCLI_ProjectAdd(t *testing.T) {
+	t.Parallel()
+
+	socket, addr := hubWithPort(t)
+	hub, here := terminal{t, socket, nil}, machineTerminal(t)
+
+	var added api.AddHostResponse
+
+	hub.json(&added, "host", "add", "vps-1")
+	here.fails(exitUnreachable, "ink host run", "host", "project", "add", ownProject, "--dir", "/tmp")
+	here.ok("host", "join", "--hub", addr, "--code", added.Code)
+
+	ran := make(chan result, 1)
+
+	go func() { ran <- ink(here.socket, here.env, "/", "", "host", "run") }()
+
+	here.waitStatus(addr + ": connected")
+
+	dir := filepath.Join(shortSocketDir(t), "repo")
+	if out, err := exec.CommandContext(t.Context(), "git", "init", "-q", dir).CombinedOutput(); err != nil { //nolint:gosec // G204: the test's own directory
+		t.Fatalf("%v\n%s", err, out)
+	}
+
+	// `ink` runs in "/" here.
+	out := here.ok("host", "project", "add", ownProject, "--dir", strings.TrimPrefix(dir, "/"))
+	if !strings.Contains(out, ownProject+" is in "+dir+"\n") || !strings.Contains(out, "ink host allow <machine> "+ownProject) {
+		t.Fatalf("project add: %q", out)
+	}
+
+	hub.ok("project", "add", t.TempDir(), "--slug", ownProject)
+	hub.ok("host", "allow", "vps-1", ownProject)
+	here.waitStatus("projects " + ownProject)
+
+	if out := here.ok("host", "project", "add", ownProject, "--dir", dir); strings.Contains(out, "host allow") {
+		t.Fatalf("project add after allow: %q", out)
+	}
+
+	here.fails(exitUsage, "host project takes", "host", "project", "add")
+	here.fails(exitError, "--url", "host", "project", "add", "other")
+	hub.fails(exitError, "this is the hub", "host", "project", "add", ownProject, "--dir", dir)
+	hub.ok("host", "revoke", "vps-1")
+	<-ran
 }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -27,3 +28,8 @@ func SetSupplierClock(a *App, now func() time.Time) { a.suppliers.now = now }
 
 // HostLink lets a test queue a command as a launch does.
 func (a *App) HostLink() *hostlink.Handler { return a.hostLink }
+
+// TakeHostItem gives an item to the hub as the link does, past its checks of the host.
+func (a *App) TakeHostItem(ctx context.Context, host string, it hostlink.Item) (hostlink.Outcome, error) {
+	return a.hostSinks()[it.Kind].Apply(ctx, host, it)
+}

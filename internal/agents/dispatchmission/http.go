@@ -170,10 +170,10 @@ func writeMissionError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrLaunchDisabled):
 		httpapi.WriteError(w, http.StatusForbidden, err)
-	case errors.Is(err, ErrProjectNotFound), errors.Is(err, domain.ErrMissionNotFound):
+	case errors.Is(err, ErrProjectNotFound), errors.Is(err, domain.ErrMissionNotFound), errors.Is(err, domain.ErrUnknownHost):
 		httpapi.WriteError(w, http.StatusNotFound, err)
 	case errors.Is(err, domain.ErrMaxActiveMissions), errors.Is(err, domain.ErrMissionNotActive),
-		errors.Is(err, domain.ErrMissionAlreadyActive), errors.Is(err, domain.ErrMissionTerminal):
+		errors.Is(err, domain.ErrMissionAlreadyActive), errors.Is(err, domain.ErrMissionTerminal), hostConflict(err):
 		httpapi.WriteError(w, http.StatusConflict, err)
 	case errors.Is(err, domain.ErrRuntimeUnavailable):
 		httpapi.WriteError(w, http.StatusServiceUnavailable, err)

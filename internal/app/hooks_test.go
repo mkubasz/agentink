@@ -87,7 +87,7 @@ func TestActivitySecretsNeverInEventLogOrSlog(t *testing.T) {
 
 	id := eventlog.NewID(time.Now())
 	rec := api.MissionActivity{
-		MissionID: id, Agent: "claude", Kind: api.ActivityToolEnd, Tool: "Bash", At: time.Now().UTC(),
+		MissionID: id, Agent: testCLIClaude, Kind: api.ActivityToolEnd, Tool: "Bash", At: time.Now().UTC(),
 		Input:  &api.ClippedText{Text: "git push https://x:" + secret + "@github.com/o/r"},
 		Output: &api.ClippedText{Text: "GITHUB_TOKEN=" + secret},
 	}
@@ -158,7 +158,7 @@ func TestActivityReadGuardedOnTCP(t *testing.T) {
 	t.Cleanup(func() { _ = a.Close() })
 
 	id := eventlog.NewID(time.Now())
-	rec := api.MissionActivity{MissionID: id, Agent: "claude", Kind: api.ActivityPrompt, At: time.Now().UTC(), Text: &api.ClippedText{Text: "hi"}}
+	rec := api.MissionActivity{MissionID: id, Agent: testCLIClaude, Kind: api.ActivityPrompt, At: time.Now().UTC(), Text: &api.ClippedText{Text: "hi"}}
 
 	sock := httptest.NewServer(a.Handler())
 	t.Cleanup(sock.Close)
@@ -193,7 +193,7 @@ func TestHubRestartMarksLiveTimeline(t *testing.T) {
 	}
 
 	srv := httptest.NewServer(a.Handler())
-	rec := api.MissionActivity{MissionID: id, Agent: "claude", Kind: api.ActivityPrompt, At: time.Now().UTC(), Text: &api.ClippedText{Text: "go"}}
+	rec := api.MissionActivity{MissionID: id, Agent: testCLIClaude, Kind: api.ActivityPrompt, At: time.Now().UTC(), Text: &api.ClippedText{Text: "go"}}
 
 	if err := client.NewHTTP(srv.URL, srv.Client()).PostActivity(t.Context(), rec); err != nil {
 		t.Fatal(err)

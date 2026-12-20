@@ -35,6 +35,7 @@ const (
 
 var (
 	errMissionNoWorkdir = errors.New("mission has no working directory inside a registered project")
+	errMissionElsewhere = errors.New("the mission's files are on another machine")
 	errMissionNotGit    = errors.New("mission working directory is not a git repository")
 )
 
@@ -53,6 +54,13 @@ func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
 	mission, ok := a.missions.Get(id)
 	if !ok {
 		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("app: unknown mission %q", id))
+
+		return
+	}
+
+	// The directory is on the other machine. The project's own one here is not it.
+	if mission.Host != "" {
+		httpapi.WriteError(w, http.StatusConflict, fmt.Errorf("%w: %s", errMissionElsewhere, mission.Host))
 
 		return
 	}

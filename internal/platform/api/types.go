@@ -597,6 +597,8 @@ type MissionPreviewRequest struct {
 	Prompt          string   `json:"prompt,omitempty"`
 	Tags            []string `json:"tags,omitempty"`
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
+	// Host is the registered machine the mission runs on; empty is this one.
+	Host string `json:"host,omitempty"`
 }
 
 // MissionPreviewResponse is returned by POST /v1/projects/{slug}/missions/preview or POST /v1/missions/preview.
@@ -607,6 +609,8 @@ type MissionPreviewResponse struct {
 	CommandPreview string             `json:"command_preview"`
 	BriefPreview   string             `json:"brief_preview"`
 	Cwd            string             `json:"cwd,omitempty"`
+	// HostPreview is set when the request names a machine.
+	HostPreview *HostPreview `json:"host_preview,omitempty"`
 }
 
 // LaunchMissionRequest is POST /v1/projects/{slug}/missions or POST /v1/missions.
@@ -623,6 +627,8 @@ type LaunchMissionRequest struct {
 	Tags            []string `json:"tags,omitempty"`
 	IdempotencyKey  string   `json:"idempotency_key,omitempty"`
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
+	// Host is the registered machine the mission runs on; empty is this one.
+	Host string `json:"host,omitempty"`
 }
 
 // MissionSubagentView describes one active or finished subagent detected inside a mission.
@@ -690,6 +696,14 @@ type MissionView struct {
 	FinishedSubagents     []MissionSubagentView `json:"finished_subagents,omitempty"`
 	FinishedShellCount    int                   `json:"finished_shell_count,omitempty"`
 	FinishedShells        []MissionShellView    `json:"finished_shells,omitempty"`
+	// A mission on a registered machine (ADR 0022): cwd is empty, and remote_dir
+	// is a path there, never one to open here.
+	Host        string     `json:"host,omitempty"`
+	RemoteDir   string     `json:"remote_dir,omitempty"`
+	HostNote    string     `json:"host_note,omitempty"`
+	HostSkipped []string   `json:"host_skipped,omitempty"`
+	Origin      string     `json:"origin,omitempty"`
+	LastItemAt  *time.Time `json:"last_item_at,omitempty"`
 }
 
 // FocusMissionResponse is POST /v1/missions/{id}/focus.
@@ -781,6 +795,7 @@ type ClippedText struct {
 // body of POST /v1/missions/{id}/activity (without seq, which inkd assigns).
 type MissionActivity struct {
 	Seq            int64        `json:"seq,omitempty"`
+	OriginSeq      *OriginSeq   `json:"origin_seq,omitempty"` // of a record from a registered machine
 	At             time.Time    `json:"at"`
 	MissionID      string       `json:"mission_id"`
 	Project        string       `json:"project,omitempty"`
@@ -795,6 +810,13 @@ type MissionActivity struct {
 	Output         *ClippedText `json:"output,omitempty"`
 	Text           *ClippedText `json:"text,omitempty"`
 	Idle           bool         `json:"idle,omitempty"`
+}
+
+// OriginSeq is the number that a machine gave to a record: it stays the same when
+// the record comes again.
+type OriginSeq struct {
+	Epoch string `json:"epoch"`
+	N     uint64 `json:"n"`
 }
 
 // MissionActivityPage is GET /v1/missions/{id}/activity.

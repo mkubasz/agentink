@@ -32,12 +32,12 @@ Pliki, wszystkie testy i powody są w notatce architekta, `## Work` §2 i §4; s
 **Etap 1: misja od startu do gałęzi**
 - [x] 2. `host.proto`, osobny port gRPC, rejestracja, token, projekty, cofnięcie — D20, Q1 · proved by `TestHostListener_ServesOnlyHostLink`, `TestEnrollHost_SecondJoinKeepsOneHost`, `TestHostListener_ShutdownWithOpenStream`, `just race`
 - [x] 3. Łącze: bufor, `Push`, strumień `Commands`, epoki, pozycje odrzucone — D20 · proved by `TestHostLink_ReplayedBatchAppliesOnce`, `TestHostLink_LostSkippedReplyKeepsItem`, `TestHostLink_RestoredHubStillLaunches`, `TestDaemon_CommandRunsAtMostOnce`, `just race`
-- [ ] 4. Misja na maszynie od startu do Stop, jeden katalog na spec — D14, Q3, Q4 · proved by `TestE2E_HostMissionLaunchToStop`, `TestHostMission_SlowCloneStaysLaunching`, `TestHostMission_StopWhileCloning`, `TestHostMission_ClonesPublicProjectWithoutKey`, `just race`
-- [ ] 5. Przerwy: nieznana zamiast failed, restart huba, demona i maszyny, Stop czekający, luka, zegary, pusta powłoka w odtworzonym panelu — Q1 · proved by `TestHostMission_LaunchCutAfterSend`, `TestHostLink_MissionListsAreCompared`, `TestDaemon_RebootEndsLostMissions`, `TestDaemon_RestoredPaneIsNotTheMission`, `TestDaemon_LaunchCutBeforeIdentityIsChecked`, `TestSpool_OverflowLeavesGapAndKeepsQuestions`, `just race`
+- [x] 4. Misja na maszynie od startu do Stop, jeden katalog na spec — D14, Q3, Q4 · proved by `TestE2E_HostMissionLaunchToStop`, `TestHostMission_SlowCloneStaysLaunching`, `TestHostMission_StopWhileCloning`, `TestHostMission_ClonesPublicProjectWithoutKey`, `just race`
+- [ ] 5. Przerwy: nieznana zamiast failed, restart huba, demona i maszyny, Stop czekający, luka, zegary, pusta powłoka w odtworzonym panelu — Q1 · proved by `TestHostMission_LaunchCutAfterSend`, `TestHostMission_LaunchNeverReceivedEnds`, `TestHostMission_StopOfUnknownMissionEnds`, `TestHostLink_MissionListsAreCompared`, `TestDaemon_RebootEndsLostMissions`, `TestDaemon_RestoredPaneIsNotTheMission`, `TestDaemon_LaunchCutBeforeIdentityIsChecked`, `TestSpool_OverflowLeavesGapAndKeepsQuestions`, `just race`
 - [ ] 6. Pytania i odpowiedzi, także zadane bez połączenia — Q1 · proved by `TestHostQuestion_AskedOfflineArrivesOnce`, `TestDeliverAnswer_HostQuestionGoesToItsMachine`, `TestDeliverAnswer_HostRoundWakesOnce`, `TestHostInput_NeverTypedIntoAnotherProgram`
 - [ ] 7. Gałąź na GitHubie: hub pobiera ją z maszyny, sprawdza i wypycha; klucze, pliki CI, commity z terminala, przepuszczenie — D14, D15, D17, D27, D28 · proved by `TestBranch_PushesOnlyItsOwnBranch`, `TestBranch_HostNeverChoosesTheAddress`, `TestBranch_HoldsPushOnKeyInAnyCommit`, `TestBranch_HoldsPushWithWorkflowFile`, `TestBranch_HoldsWorkflowWithAnyName`, `TestBranch_HubRestartContinuesWaiting`, `TestBranch_RestoredHubLearnsBranches`, `TestBranch_InventedMissionIsHeld`, `TestBranch_TerminalCommitWaitsForOwner`, `TestBranch_ReleaseSurvivesRebase`, `TestBranch_MergedMainIsNotChecked`, `TestBranch_WaitsForSleepingMac`, `just race`
 - [ ] 8. Zmiany od razu, plik na prośbę — Q5 · proved by `TestMissionChanges_HostMissionNeverReadsMacDir`, `TestHostFile_RefusesGitIgnoredAndOutside`
-- [ ] 9. Panel etapu 1: maszyna w oknie misji, stany, wstrzymany push, lista maszyn — Q3 · proved by `node --test internal/web/tests/hosts.test.mjs`
+- [ ] 9. Panel etapu 1: maszyna w oknie misji, stany, wstrzymany push, lista maszyn; krok zaufania w `ink host project add` i "agent się jeszcze nie odezwał" — Q3, DQ4 · proved by `node --test internal/web/tests/hosts.test.mjs`, `TestHostProjectAdd_PrintsTrustStep`
 
 **Etap 2: specy i notatki**
 - [ ] 10. Treść speca na hubie: zapis, łączenie trzech wersji, numer — Q6, Q11 · proved by `TestMergeSpec_KeepsBothLogsAndHubWinsOverlap`, `TestApplySpec_FrontmatterNeverComesAsContent`, `TestApplySpec_ForbiddenMoveKeepsStepAndTakesText`, `TestApplySpec_HubAssignsNumber`
@@ -108,6 +108,7 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 | G51 | Na maszynie, na której sesje giną po wylogowaniu, misja nie startuje, a okno mówi, jakie polecenie to naprawia; brak osłony pamięci jest ostrzeżeniem przy maszynie | local | `just qa-host-local no-linger` | — |
 | G52 | Commity zrobione, gdy hub nie działał, są na GitHubie po jego powrocie; maszyna nie wypchnie ani `main`, ani tagu, ani cudzej gałęzi | local | `just qa-host-local relay` | — |
 | G53 | Push ze zmianą w `.github/` jest wstrzymany, a panel mówi dlaczego; po "wypchnij mimo to" wychodzi | local | `just qa-host-local ci-file` | — |
+| G54 | Po jednym potwierdzeniu zaufania w klonie misja w katalogu speca rusza bez pytania; bez niego panel mówi, że agent się jeszcze nie odezwał | orb | ręcznie na `ink19-vps`: `ink host project add`, krok z wydruku, potem misja | — |
 
 ## Log
 - 2026-12-19 14:55 — spec opened on `main`
@@ -141,3 +142,7 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 - 2026-12-20 00:28 — Q28 answered: A, the hub on the Mac fetches and pushes the VPS branches
 - 2026-12-20 00:41 — architect done: Q28 A, the hub on the Mac fetches, checks and pushes the VPS branches; contract section 8, 34 scenarios, 53 gate rows
 - 2026-12-20 12:04 — build started again after Q28 A
+- 2026-12-20 15:14 — task 3 committed, three review rounds
+- 2026-12-20 17:26 — 2 questions waiting on the user: DQ4 folder trust, DQ5 commit task 4
+- 2026-12-20 21:32 — answered: DQ4 A, DQ5 B; task 4 review round 5
+- 2026-12-20 22:05 — task 4 done: a mission on a machine from launch to Stop; five review rounds (DQ5 B), gate, race and e2e green

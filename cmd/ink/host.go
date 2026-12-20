@@ -12,7 +12,7 @@ import (
 
 func (c *cli) host(args []string) error {
 	if len(args) == 0 {
-		return usageError{"host needs a subcommand: add, ls, allow, revoke, join, run, status or retry"}
+		return usageError{"host needs a subcommand: add, ls, allow, revoke, join, run, project, status or retry"}
 	}
 
 	switch args[0] {
@@ -28,6 +28,8 @@ func (c *cli) host(args []string) error {
 		return c.hostJoin(args[1:])
 	case "run":
 		return c.hostRun(args[1:])
+	case keyProject:
+		return c.hostProject(args[1:])
 	case keyStatus:
 		return c.hostStatus(args[1:])
 	case "retry":

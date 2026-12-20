@@ -97,6 +97,9 @@ const (
 	InspectRunning InspectState = "running"
 	InspectExited  InspectState = "exited"
 	InspectMissing InspectState = "missing"
+	// InspectUnknown is the answer about a mission on another machine: it changes
+	// nothing, since that machine reports the state itself.
+	InspectUnknown InspectState = "unknown"
 )
 
 // InspectResult is returned by Runtime.Inspect.

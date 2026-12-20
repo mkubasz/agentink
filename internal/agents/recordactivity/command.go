@@ -12,6 +12,9 @@ import (
 type Record struct {
 	ID       string
 	Activity api.MissionActivity
+	// Origin is the number that a registered machine gave the record; nil for one
+	// of this computer. The numbers of an epoch only grow.
+	Origin *api.OriginSeq
 }
 
 // Read asks for a page of the timeline after seq After, with optional

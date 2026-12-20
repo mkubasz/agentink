@@ -107,3 +107,39 @@ type HostRetryRequest struct {
 type HostRetryResponse struct {
 	Retried int `json:"retried"`
 }
+
+// HostProjectRequest is POST /v1/host/projects on the machine's own socket. Dir and
+// URL are optional: the daemon has a directory of its own for clones, and needs no
+// address where the repository is there already.
+type HostProjectRequest struct {
+	Slug string `json:"slug"`
+	Dir  string `json:"dir,omitempty"`
+	URL  string `json:"url,omitempty"`
+}
+
+// HostProjectResponse says where the project is now, and if the hub lets this
+// machine work on it.
+type HostProjectResponse struct {
+	Slug    string `json:"slug"`
+	Dir     string `json:"dir"`
+	Allowed bool   `json:"allowed"`
+}
+
+// HostPreview is what the launch dialog says about the chosen machine.
+type HostPreview struct {
+	Reach     string `json:"reach"`
+	SpecBusy  bool   `json:"spec_busy"`
+	LimitFull bool   `json:"limit_full"`
+}
+
+// HostMissionItem is a machine's report about one of its missions: the only thing
+// that moves a mission there from one state to the next.
+type HostMissionItem struct {
+	Status      string   `json:"status"` // launching, running, finished, failed or stopped
+	Note        string   `json:"note,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
+	ExitCode    *int     `json:"exit_code,omitempty"`
+	RemoteDir   string   `json:"remote_dir,omitempty"`
+	StartCommit string   `json:"start_commit,omitempty"`
+	Skipped     []string `json:"skipped,omitempty"`
+}

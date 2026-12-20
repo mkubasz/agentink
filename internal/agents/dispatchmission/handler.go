@@ -56,6 +56,8 @@ type Options struct {
 	// Modules describes the project's marked modules for the prompt; nil adds
 	// nothing.
 	Modules func(ctx context.Context, project string) domain.ModuleContext
+	// Hosts launches missions on registered machines; nil refuses them.
+	Hosts *Hosts
 }
 
 // Handler serves mission preview, launch, list, focus, and stop operations.
@@ -75,7 +77,9 @@ type Handler struct {
 	dataDir      string
 	now          func() time.Time
 	modules      func(ctx context.Context, project string) domain.ModuleContext
+	hosts        *Hosts
 
+	hostMu         sync.Mutex // one decision about a mission on a machine at a time
 	mu             sync.Mutex
 	closed         bool
 	queue          []queuedMission
@@ -133,6 +137,7 @@ func New(opts Options) *Handler {
 		dataDir:      opts.DataDir,
 		now:          now,
 		modules:      opts.Modules,
+		hosts:        opts.Hosts,
 	}
 
 	if opts.QueueEnabled && opts.EnableLaunch && opts.Runtime != nil {
@@ -153,6 +158,10 @@ func New(opts Options) *Handler {
 // When projectSlug is empty, the mission runs standalone (global) using req.Cwd
 // or the default <dataDir>/missions directory.
 func (h *Handler) Preview(ctx context.Context, projectSlug string, req api.MissionPreviewRequest) (api.MissionPreviewResponse, error) {
+	if req.Host != "" {
+		return h.previewOnHost(ctx, firstNonEmpty(projectSlug, req.Project), req)
+	}
+
 	proj, cwd, err := h.resolveTarget(firstNonEmpty(projectSlug, req.Project), req.Cwd, false)
 	if err != nil {
 		return api.MissionPreviewResponse{}, err
@@ -205,6 +214,10 @@ func (h *Handler) Preview(ctx context.Context, projectSlug string, req api.Missi
 func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.LaunchMissionRequest) (api.MissionView, bool, error) {
 	if !h.enableLaunch {
 		return api.MissionView{}, false, domain.ErrLaunchDisabled
+	}
+
+	if req.Host != "" {
+		return h.launchOnHost(ctx, firstNonEmpty(projectSlug, req.Project), req)
 	}
 
 	proj, cwd, err := h.resolveTarget(firstNonEmpty(projectSlug, req.Project), req.Cwd, true)
@@ -419,11 +432,12 @@ func (h *Handler) Focus(ctx context.Context, missionID string) (api.FocusMission
 		return api.FocusMissionResponse{}, domain.ErrMissionNotActive
 	}
 
-	if h.runtime == nil {
+	rt := h.runtimeOf(m)
+	if rt == nil {
 		return api.FocusMissionResponse{}, domain.ErrRuntimeUnavailable
 	}
 
-	res, err := h.runtime.Focus(ctx, domain.HandleFromView(m))
+	res, err := rt.Focus(ctx, domain.HandleFromView(m))
 	if err != nil {
 		return api.FocusMissionResponse{}, err
 	}
@@ -456,11 +470,12 @@ func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendM
 		return api.SendMissionInputResponse{}, domain.ErrMissionNotActive
 	}
 
-	if h.runtime == nil {
+	rt := h.runtimeOf(m)
+	if rt == nil {
 		return api.SendMissionInputResponse{}, domain.ErrRuntimeUnavailable
 	}
 
-	if err := h.deliverMissionInput(ctx, domain.HandleFromView(m), val, isKey); err != nil {
+	if err := deliverMissionInput(ctx, rt, domain.HandleFromView(m), val, isKey); err != nil {
 		return api.SendMissionInputResponse{}, err
 	}
 
@@ -503,12 +518,12 @@ func normalizeSendInputReq(req api.SendMissionInputRequest) (string, bool, error
 	return text, false, err
 }
 
-func (h *Handler) deliverMissionInput(ctx context.Context, handle domain.LaunchHandle, val string, isKey bool) error {
+func deliverMissionInput(ctx context.Context, rt domain.Runtime, handle domain.LaunchHandle, val string, isKey bool) error {
 	if !isKey {
-		return h.runtime.SendInput(ctx, handle, val) //nolint:wrapcheck // runtime errors are already named
+		return rt.SendInput(ctx, handle, val) //nolint:wrapcheck // runtime errors are already named
 	}
 
-	ks, ok := h.runtime.(domain.KeySender)
+	ks, ok := rt.(domain.KeySender)
 	if !ok {
 		return domain.ErrRuntimeUnavailable
 	}
@@ -520,9 +535,13 @@ func (h *Handler) deliverMissionInput(ctx context.Context, handle domain.LaunchH
 func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, error) {
 	m, ok := h.missions.Get(missionID)
 
-	dec, err := domain.DecideStop(m, ok, h.enableLaunch, h.runtime != nil, "stopped by owner")
+	dec, err := domain.DecideStop(m, ok, h.enableLaunch, h.runtimeOf(m) != nil, "stopped by owner")
 	if err != nil {
 		return api.MissionView{}, err
+	}
+
+	if dec.CallRuntimeStop && m.Host != "" {
+		return h.stopOnHost(ctx, m)
 	}
 
 	if dec.CallRuntimeStop {
