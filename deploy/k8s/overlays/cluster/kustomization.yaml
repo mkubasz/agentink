@@ -1,0 +1,28 @@
+# k3s or k8s with Traefik. Set the image your nodes can pull and your own host names:
+#   - the two `host:` values below,
+#   - AGENTINK_HTTP_ALLOWED_HOSTS (the panel host, with :port if not 80/443),
+#   - AGENTINK_WEBDAV_URL (the address readers type).
+# Needs a default StorageClass (k3s: local-path), a NetworkPolicy-enforcing CNI and Traefik v3 CRDs.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: agentink
+    newName: registry.example.com/agentink
+    newTag: "0.1.0"
+configMapGenerator:
+  - name: agentink-config
+    behavior: merge
+    literals:
+      - AGENTINK_HTTP_ALLOWED_HOSTS=agentink.example.com
+      - AGENTINK_WEBDAV_URL=http://dav.agentink.example.com
+generatorOptions:
+  disableNameSuffixHash: true
+patches:
+  - target: {kind: Ingress, name: agentink}
+    patch: |-
+      - {op: replace, path: /spec/rules/0/host, value: agentink.example.com}
+  - target: {kind: Ingress, name: agentink-webdav}
+    patch: |-
+      - {op: replace, path: /spec/rules/0/host, value: dav.agentink.example.com}

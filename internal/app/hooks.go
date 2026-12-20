@@ -139,7 +139,7 @@ func (a *App) activityRoutes() {
 	a.mux.Handle("GET /v1/missions/{id}/activity/stream", stream)
 	a.mux.Handle("DELETE /v1/missions/{id}/activity", a.deleteActivity)
 
-	guard := func(h http.Handler) http.Handler { return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h) }
+	guard := func(h http.Handler) http.Handler { return a.launchGuard(h) }
 	a.webMux.Handle("GET /v1/missions/{id}/activity", guard(read))
 	a.webMux.Handle("GET /v1/missions/{id}/activity/stream", guard(stream))
 	a.webMux.Handle("DELETE /v1/missions/{id}/activity", guard(a.deleteActivity))

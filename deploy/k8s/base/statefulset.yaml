@@ -1,0 +1,96 @@
+# One replica on purpose: inkd is a single writer over events.jsonl and hub.duckdb (ADR 0005, ADR 0012).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: agentink
+  labels:
+    app.kubernetes.io/name: agentink
+spec:
+  replicas: 1
+  serviceName: agentink
+  podManagementPolicy: OrderedReady
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agentink
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agentink
+    spec:
+      serviceAccountName: agentink
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: inkd
+          image: agentink
+          imagePullPolicy: IfNotPresent
+          # Behind Traefik (ingress.yaml): the proxy authenticates users, so inkd trusts it and
+          # accepts only the hosts listed in the `agentink-config` ConfigMap (ADR 0027).
+          # Rex, Obsidian and agent launches are off: those programs are not in the image.
+          args:
+            - --http-listen=0.0.0.0:8090
+            - --webdav-listen=0.0.0.0:8080
+            - --webdav-allow-any
+            - --webdav-url=$(AGENTINK_WEBDAV_URL)
+            - --obsidian-backup=off
+            - --rex-bin=off
+            - --enable-agent-launch=false
+            - --log-format=json
+          envFrom:
+            - configMapRef:
+                name: agentink-config
+          ports:
+            - name: http
+              containerPort: 8090
+            - name: webdav
+              containerPort: 8080
+          # LoopbackGuard rejects non-loopback Host headers (DNS-rebinding defence), and the kubelet
+          # would send the pod IP, so every probe pins `Host: localhost`.
+          startupProbe:
+            httpGet: {path: /healthz/live, port: http, httpHeaders: [{name: Host, value: localhost}]}
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /healthz/live, port: http, httpHeaders: [{name: Host, value: localhost}]}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: {path: /healthz/ready, port: http, httpHeaders: [{name: Host, value: localhost}]}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: run, mountPath: /run/agentink}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: run
+          emptyDir: {medium: Memory, sizeLimit: 16Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 2Gi

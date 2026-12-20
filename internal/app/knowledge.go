@@ -314,7 +314,7 @@ func firstNonEmptyStr(vals ...string) string {
 func (a *App) registerKnowledgeRoutes(mux *http.ServeMux, guard bool) {
 	wrap := func(h http.HandlerFunc) http.Handler {
 		if guard {
-			return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h)
+			return a.launchGuard(h)
 		}
 
 		return h

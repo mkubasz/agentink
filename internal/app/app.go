@@ -571,17 +571,17 @@ func (a *App) routes() {
 	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
 	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
 	a.registerSharedRoutes(a.webMux)
-	a.webMux.Handle("POST /v1/missions/preview", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandlePreview)))
-	a.webMux.Handle("POST /v1/missions", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleLaunch)))
-	a.webMux.Handle("POST /v1/projects/{slug}/missions/preview", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandlePreview)))
-	a.webMux.Handle("POST /v1/projects/{slug}/missions", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleLaunch)))
-	a.webMux.Handle("POST /v1/missions/{id}/focus", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleFocus)))
-	a.webMux.Handle("POST /v1/missions/{id}/input", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleSendInput)))
-	a.webMux.Handle("POST /v1/missions/{id}/stop", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleStop)))
-	a.webMux.Handle("POST /v1/missions/{id}/reopen", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleReopen)))
-	a.webMux.Handle("PUT /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandlePut)))
-	a.webMux.Handle("DELETE /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleDelete)))
-	a.webMux.Handle("POST /v1/projects/{slug}/village/generate", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleGenerate)))
+	a.webMux.Handle("POST /v1/missions/preview", a.launchGuard(http.HandlerFunc(a.dispatch.HandlePreview)))
+	a.webMux.Handle("POST /v1/missions", a.launchGuard(http.HandlerFunc(a.dispatch.HandleLaunch)))
+	a.webMux.Handle("POST /v1/projects/{slug}/missions/preview", a.launchGuard(http.HandlerFunc(a.dispatch.HandlePreview)))
+	a.webMux.Handle("POST /v1/projects/{slug}/missions", a.launchGuard(http.HandlerFunc(a.dispatch.HandleLaunch)))
+	a.webMux.Handle("POST /v1/missions/{id}/focus", a.launchGuard(http.HandlerFunc(a.dispatch.HandleFocus)))
+	a.webMux.Handle("POST /v1/missions/{id}/input", a.launchGuard(http.HandlerFunc(a.dispatch.HandleSendInput)))
+	a.webMux.Handle("POST /v1/missions/{id}/stop", a.launchGuard(http.HandlerFunc(a.dispatch.HandleStop)))
+	a.webMux.Handle("POST /v1/missions/{id}/reopen", a.launchGuard(http.HandlerFunc(a.dispatch.HandleReopen)))
+	a.webMux.Handle("PUT /v1/projects/{slug}/village", a.launchGuard(http.HandlerFunc(a.village.HandlePut)))
+	a.webMux.Handle("DELETE /v1/projects/{slug}/village", a.launchGuard(http.HandlerFunc(a.village.HandleDelete)))
+	a.webMux.Handle("POST /v1/projects/{slug}/village/generate", a.launchGuard(http.HandlerFunc(a.village.HandleGenerate)))
 	a.registerWorkflowWriteRoutes(a.webMux, true)
 	a.registerScoutWriteRoutes(a.webMux, true)
 	a.registerStewardRoutes(a.webMux, true)
@@ -602,7 +602,7 @@ func (a *App) routes() {
 func (a *App) registerWorkflowWriteRoutes(mux *http.ServeMux, guard bool) {
 	wrap := func(h http.HandlerFunc) http.Handler {
 		if guard {
-			return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h)
+			return a.launchGuard(h)
 		}
 
 		return h
@@ -617,7 +617,7 @@ func (a *App) registerWorkflowWriteRoutes(mux *http.ServeMux, guard bool) {
 func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
 	wrap := func(h http.HandlerFunc) http.Handler {
 		if guard {
-			return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h)
+			return a.launchGuard(h)
 		}
 
 		return h
@@ -644,7 +644,7 @@ func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
 func (a *App) registerStewardRoutes(mux *http.ServeMux, guard bool) {
 	wrap := func(h http.HandlerFunc) http.Handler {
 		if guard {
-			return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h)
+			return a.launchGuard(h)
 		}
 
 		return h
@@ -741,7 +741,19 @@ func (a *App) Handler() http.Handler {
 // WebHandler is the hardened loopback TCP handler (browser panel + shared API,
 // excluding /v1/devices* and guarded against DNS rebinding and CSRF).
 func (a *App) WebHandler() http.Handler {
-	return httpapi.LoopbackGuard(httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webMux)))
+	return httpapi.HostGuard(a.cfg.HTTPAllowedHosts, httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webMux)))
+}
+
+// launchGuard protects the TCP endpoints that start missions or read host files
+// (ADR 0013). With HTTPTrustProxy the operator vouches for an authenticating
+// reverse proxy in front of the listener (ADR 0027), so the loopback-only
+// refusals are lifted; Host and Origin checks in WebHandler stay in force.
+func (a *App) launchGuard(next http.Handler) http.Handler {
+	if a.cfg.HTTPTrustProxy {
+		return next
+	}
+
+	return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, next)
 }
 
 // Bus is the daemon's event bus: the seam the end-to-end skeleton uses to
