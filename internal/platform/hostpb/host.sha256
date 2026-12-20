@@ -1,0 +1,3 @@
+1b4b0c65423060904d090b7e379a875d0e1027ac8229d41f1b2ce28ae3dd8ac3  contracts/host.proto
+20b58d21b2eb203517afc7dd298510b1f50211c36312715efe154b0c192a807e  internal/platform/hostpb/host.pb.go
+c1ffc24e656306acb6c33d498c3d22dba8366e09d7dd8665ebd92377f733c5ae  internal/platform/hostpb/host_grpc.pb.go

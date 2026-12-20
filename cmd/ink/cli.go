@@ -87,6 +87,11 @@ Commands:
   device add <name> --project SLUG [--project SLUG…] [--profile supernote-manta|boox-tab-x-c|…]
   device revoke <name>
   device list
+  host add <name> [--project SLUG…] [--ssh user@host[:port]]   register a machine for agents (or renew its one-use code)
+  host ls                                 registered machines and whether they can be reached
+  host allow <name> <project>             let a machine see one more project
+  host revoke <name> [--stop]             end a machine's access (--stop ends its running missions first)
+  host join --hub 127.0.0.1:PORT --code CODE   on the machine: exchange the code for its token
   hook <claude|agy|pi>                    agent hook adapter: payload on stdin, always prints {} and exits 0
   hook install [--claude] [--agy] [--pi] [--project P|--dir D] [--dry-run]  install/update auto-register hooks for Claude, agy & Pi
   mcp [config]                            run AgentInk MCP stdio server (or print Claude/Antigravity MCP config)
@@ -100,6 +105,7 @@ type cli struct {
 	stdout  io.Writer
 	stderr  io.Writer
 	getenv  func(string) string
+	dataDir string // this machine's own data, for `ink host join`
 	cwd     string
 	json    bool
 	client  *client.Client
@@ -132,7 +138,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 	}
 
 	c := &cli{
-		stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv, cwd: cwd,
+		stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv, cwd: cwd, dataDir: cfg.DataDir,
 		json: g.asJSON, client: client.New(cfg.SocketPath), timeout: g.timeout,
 	}
 
@@ -167,6 +173,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		keyProject: c.project,
 		"village":  c.village,
 		"device":   c.device,
+		"host":     c.host,
 		"hook":     c.hookCmd,
 		"mcp":      c.mcp,
 	}

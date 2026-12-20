@@ -20,6 +20,8 @@ import (
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
+	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
+	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/inbox/askquestion"
 	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
@@ -123,6 +125,9 @@ type App struct {
 	render           string // "on", or why rendering is off
 	webdavURL        string // what readers use, or why the share is off
 	httpURL          string // local browser panel URL, or "off"
+	hosts            *hostsdomain.Hosts
+	enroll           *enrollhost.Handler
+	hostAddr         string // the machines' port, empty when it is off
 	runtimeNotifyMu  sync.Mutex
 	runtimeNotified  map[string]time.Time
 	closeOnce        sync.Once
@@ -149,6 +154,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		cfg: cfg, version: version, store: st.events, duck: st.duck,
 		registry: projdomain.NewRegistry(), modules: projdomain.NewModuleMaps(), suppliers: newSupplierLogs(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
 		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
+		hosts:        hostsdomain.NewHosts(),
 		agentRefs:    agentsdomain.NewRefs(),
 		missions:     agentsdomain.NewMissions(),
 		profiles:     st.profiles,
@@ -211,6 +217,7 @@ func (a *App) wire() error {
 	}
 
 	a.subscribeProjections()
+	a.wireHosts()
 	a.wireRender()
 	a.wireActivity()
 	a.wireOptionalWorkers()
@@ -624,6 +631,7 @@ func (a *App) routes() {
 	a.workspaceFileRoutes()
 	a.missionChangesRoutes()
 	a.moduleRoutes()
+	a.hostRoutes()
 
 	if a.cfg.WebDir != "" {
 		a.webMux.Handle("/", web.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))

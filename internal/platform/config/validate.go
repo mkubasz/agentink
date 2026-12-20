@@ -50,6 +50,12 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("config: max-active-missions must be non-negative (got %d)", c.MaxActiveMissions))
 	}
 
+	if c.HostLinkOn() {
+		if _, err := LoopbackAddr(c.HostListen); err != nil {
+			errs = append(errs, fmt.Errorf("config: host-listen: %w", err))
+		}
+	}
+
 	errs = append(errs, c.validateWatches()...)
 
 	if err := c.validateWebDir(); err != nil {
@@ -57,6 +63,11 @@ func (c Config) Validate() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// HostLinkOn says whether inkd opens a port for registered machines.
+func (c Config) HostLinkOn() bool {
+	return c.HostListen != "" && !strings.EqualFold(c.HostListen, HTTPOff)
 }
 
 // validateWatches reports every watch entry missing its device or path.

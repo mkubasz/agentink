@@ -1,0 +1,242 @@
+// The link between inkd and a registered machine (ADR 0022). The machine dials;
+// the hub answers on a port of its own. Messages only: the rules are in
+// internal/hosts and internal/hostd.
+//
+// Fields are only added. A change that an older daemon cannot read raises the
+// protocol number (internal/platform/grpcapi). `just proto` writes the Go code.
+//
+// Times are RFC 3339 in UTC with milliseconds. Hashes are sha256 in hex. A
+// document that has a JSON Schema (question, answer, activity record) travels
+// as bytes and passes the same validation as on the hub's socket.
+syntax = "proto3";
+
+package agentink.host.v1;
+
+option go_package = "github.com/mkubasz/agentink/internal/platform/hostpb";
+
+service HostLink {
+  // Join exchanges a one-use code for a token. The only call without a token.
+  rpc Join(JoinRequest) returns (JoinReply);
+  // Commands is open for as long as the machine is connected.
+  rpc Commands(CommandsRequest) returns (stream Command);
+  // Push settles numbered items, in order, up to the first error.
+  rpc Push(PushRequest) returns (PushReply);
+  rpc Spec(SpecRequest) returns (SpecReply);
+  rpc Notes(NotesRequest) returns (NotesReply);
+}
+
+// Seq numbers items and commands: the ULID of a process start, then 1, 2, 3 …
+// with possible holes.
+message Seq {
+  string epoch = 1;
+  uint64 n = 2;
+}
+
+message JoinRequest {
+  string code = 1;
+  string install_id = 2;
+  string version = 3;
+}
+
+message JoinReply {
+  string host = 1;
+  string token = 2;
+  repeated string projects = 3;
+}
+
+message CommandsRequest {
+  repeated Seq done = 1;             // the highest command number of each epoch in the ledger
+  repeated HostMission missions = 2;
+  HostState state = 3;
+}
+
+// HostMission is a mission that is live, launching or uncertain, whose launch or
+// end is not settled yet, or whose branch is ready to be fetched.
+message HostMission {
+  string mission_id = 1;
+  string project = 2;
+  string spec_id = 3;
+  string workflow = 4;
+  string profile = 5;
+  string model = 6;
+  string remote_dir = 7;
+  string origin = 8;                 // panel | terminal
+  string agent_session_id = 9;
+  string status = 10;                // launching | running | uncertain | finished | failed | stopped
+}
+
+message HostState {
+  string version = 1;
+  uint32 limit = 2;
+  uint64 waiting_items = 3;
+  repeated string warnings = 4;
+  repeated Refused refused = 5;
+}
+
+message Refused {
+  string id = 1;
+  string kind = 2;
+  string reason = 3;
+  string at = 4;
+}
+
+message Command {
+  Seq seq = 1;
+  string id = 2;
+  oneof body {
+    Hello hello = 10;
+    Launch launch = 11;
+    Stop stop = 12;
+    Answers answers = 13;
+    Input input = 14;
+    GetFile get_file = 15;
+    BranchSettled branch_settled = 16;
+    SpecText spec_text = 17;
+    Grants grants = 18;
+  }
+}
+
+// Hello is always the first message of a stream.
+message Hello {
+  string hub_time = 1;
+  string hub_id = 2;
+  repeated string projects = 3;
+  string zone = 4;                   // the owner's time zone, for lines a person reads
+}
+
+message Launch {
+  string mission_id = 1;
+  string project = 2;
+  string origin_url = 3;
+  string spec_id = 4;
+  string workflow = 5;
+  string profile = 6;
+  string model = 7;
+  string effort = 8;
+  bool skip_permissions = 9;
+  string prompt = 10;
+  string modules_block = 11;
+  repeated string tags = 12;
+  string idempotency_key = 13;
+  string author_name = 14;           // used only where the clone has no author
+  string author_email = 15;
+}
+
+message Stop {
+  string mission_id = 1;
+}
+
+// Answers is one confirmed round, so it wakes the session once (ADR 0013).
+message Answers {
+  string mission_id = 1;
+  string round_id = 2;
+  string batch_id = 3;
+  repeated Answer answers = 4;
+}
+
+// Answer is data for `ink answer`, never an instruction (ADR 0005).
+message Answer {
+  string question_id = 1;
+  bytes answer_json = 2;
+}
+
+message Input {
+  string mission_id = 1;
+  string text = 2;
+  string key = 3;
+}
+
+message GetFile {
+  string mission_id = 1;
+  string path = 2;
+}
+
+// BranchSettled: the commit is on GitHub, or the owner gave it up.
+message BranchSettled {
+  string mission_id = 1;
+  string commit = 2;
+  bool dropped = 3;
+}
+
+message SpecText {
+  string project = 1;
+  string spec_id = 2;
+  string file = 3;
+  bytes text = 4;
+  string hash = 5;
+  string replaces = 6;
+  string notice = 7;
+  bool unknown = 8;                  // the hub never had the text that the machine named
+}
+
+message Grants {
+  repeated string projects = 1;
+}
+
+message Item {
+  Seq seq = 1;
+  string kind = 2;
+  string project = 3;
+  string mission_id = 4;
+  string at = 5;
+  bytes payload = 6;                 // JSON
+  bytes text = 7;
+  bytes base = 8;                    // the text that `text` was made from
+}
+
+message PushRequest {
+  repeated Item items = 1;
+  HostState state = 2;
+}
+
+message ItemResult {
+  Seq seq = 1;
+  string state = 2;                  // accepted | duplicate | refused
+  string reason = 3;
+}
+
+// PushReply may hold fewer results than there were items: the rest is sent again.
+message PushReply {
+  repeated ItemResult results = 1;
+}
+
+message SpecRequest {
+  string project = 1;
+  string spec_id = 2;
+  string op = 3;                     // read | move | level | log | new
+  string step = 4;
+  string status = 5;
+  string level = 6;
+  string note = 7;
+  string at = 8;
+  string title = 9;
+  string mode = 10;
+  map<string, string> known = 11;    // read: file -> the hash the machine holds
+}
+
+message SpecReply {
+  repeated SpecText texts = 1;
+  repeated string closed = 2;
+  bool more = 3;
+  string refused = 4;                // a rule said no, and nothing was written
+}
+
+message NotesRequest {
+  string project = 1;
+  string spec_id = 2;
+  map<string, string> known = 3;
+}
+
+message Note {
+  string name = 1;
+  bytes text = 2;
+  string hash = 3;
+  bool unknown = 4;
+}
+
+message NotesReply {
+  repeated Note notes = 1;
+  string source = 2;                 // vault | hub
+  string as_of = 3;
+  bool more = 4;
+}

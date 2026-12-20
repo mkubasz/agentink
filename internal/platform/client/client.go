@@ -119,6 +119,8 @@ func (c *Client) Question(ctx context.Context, id string) (api.Question, error) 
 	return out, c.call(ctx, http.MethodGet, "/v1/questions/"+url.PathEscape(id), nil, &out)
 }
 
+const hostsPath = "/v1/hosts"
+
 // AddDevice registers a reader and returns its token once.
 func (c *Client) AddDevice(ctx context.Context, req api.AddDeviceRequest) (api.AddDeviceResponse, error) {
 	var out api.AddDeviceResponse
@@ -138,6 +140,39 @@ func (c *Client) Devices(ctx context.Context) ([]api.Device, error) {
 	var out []api.Device
 
 	return out, c.call(ctx, http.MethodGet, "/v1/devices", nil, &out)
+}
+
+// AddHost registers a machine, or renews its code, and returns the code once.
+func (c *Client) AddHost(ctx context.Context, req api.AddHostRequest) (api.AddHostResponse, error) {
+	var out api.AddHostResponse
+
+	return out, c.call(ctx, http.MethodPost, hostsPath, req, &out)
+}
+
+// Hosts lists the registered machines.
+func (c *Client) Hosts(ctx context.Context) (api.HostsResponse, error) {
+	var out api.HostsResponse
+
+	return out, c.call(ctx, http.MethodGet, hostsPath, nil, &out)
+}
+
+// AllowHost lets a machine see one more project.
+func (c *Client) AllowHost(ctx context.Context, name, project string) (api.Host, error) {
+	var out api.Host
+
+	return out, c.call(ctx, http.MethodPost, hostsPath+"/"+url.PathEscape(name)+"/projects/"+url.PathEscape(project), nil, &out)
+}
+
+// RevokeHost ends a machine's access; stop ends its running missions first.
+func (c *Client) RevokeHost(ctx context.Context, name string, stop bool) error {
+	path := hostsPath + "/" + url.PathEscape(name)
+	if stop {
+		path += "?stop=true"
+	}
+
+	var out struct{}
+
+	return c.call(ctx, http.MethodDelete, path, nil, &out)
 }
 
 // RegisterProject adds a project.

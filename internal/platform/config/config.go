@@ -20,6 +20,7 @@ const (
 	EnvWebDAV            = "AGENTINK_WEBDAV"
 	EnvWatch             = "AGENTINK_WATCH"
 	EnvHTTP              = "AGENTINK_HTTP"
+	EnvHostListen        = "AGENTINK_HOST_LISTEN"
 	EnvRender            = "AGENTINK_RENDER"
 	EnvObsidianBackup    = "AGENTINK_OBSIDIAN_BACKUP"
 	EnvObsidianVault     = "AGENTINK_OBSIDIAN_VAULT"
@@ -65,6 +66,9 @@ type Config struct {
 	HTTPListen string
 	// HTTPAllowAny lets the HTTP listener bind outside loopback (development only).
 	HTTPAllowAny bool
+	// HostListen is the port for registered machines (ADR 0022), on loopback only;
+	// empty or "off" means no port.
+	HostListen string
 	// WebDir optionally serves browser panel assets directly from disk instead of
 	// the embedded FS (development live-reload without rebuilding inkd).
 	WebDir string
@@ -159,6 +163,7 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		Device:            getenv(EnvDevice),
 		RenderOff:         strings.EqualFold(strings.TrimSpace(getenv(EnvRender)), RenderOff),
 		HTTPListen:        first(getenv(EnvHTTP), DefaultHTTPListen),
+		HostListen:        strings.TrimSpace(getenv(EnvHostListen)),
 		WebDir:            strings.TrimSpace(getenv(EnvWebDir)),
 		ObsidianBackup:    first(getenv(EnvObsidianBackup), "on"),
 		ObsidianVault:     first(getenv(EnvObsidianVault), "Manager"),

@@ -39,5 +39,8 @@ Third-party software, with licences:
 - `uv` / `uv_build` (Astral) — Python 3.14 package manager and build backend in `scout-lab/` (ADR 0015) — Apache-2.0 / MIT.
 - `pydantic`, `orjson`, `structlog` (`scout-lab/pyproject.toml`) — typed config, JSON serialization, and structured logging in `scout-lab/` (ADR 0015) — MIT / Apache-2.0.
 - NVIDIA OpenShell (`github.com/ai-openshell/openshell`, CNCF Sandbox) — optional external sandbox CLI integrated via declarative `openshell-policy.yaml` and CLI commands (ADR 0015) — Apache-2.0.
+- `google.golang.org/grpc` and its generator `google.golang.org/grpc/cmd/protoc-gen-go-grpc` — the link between inkd and a registered machine (ADR 0022) — Apache-2.0.
+- `google.golang.org/protobuf` (with the generator `protoc-gen-go`) — the link's messages (ADR 0022) — BSD-3-Clause.
+- `google.golang.org/genproto/googleapis/rpc` — the reasons that travel with the link's errors (ADR 0022) — Apache-2.0.
 - `just` (casey/just) — the task runner, a developer tool only (ADR 0009) — CC0-1.0.
 - Go modules and Python packages are listed in `go.mod`, `worker/pyproject.toml`, and `scout-lab/pyproject.toml`; each new one is recorded here with its licence when it lands.

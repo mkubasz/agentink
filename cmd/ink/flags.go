@@ -39,6 +39,9 @@ var valueTakingFlags = map[string]bool{
 	"agent":           true,
 	"dir":             true,
 	"from":            true,
+	"ssh":             true,
+	"hub":             true,
+	"code":            true,
 }
 
 // extractGlobalFlags pulls --json and --socket from anywhere before `--`,

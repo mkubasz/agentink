@@ -1,0 +1,40 @@
+{
+  "name": "vps-1",
+  "reach": "connected",
+  "last_seen": "2026-12-20T08:00:00.000Z",
+  "version": "7198e95",
+  "protocol": 1,
+  "projects": [
+    "agentink"
+  ],
+  "limit": 2,
+  "live": 1,
+  "waiting_items": 0,
+  "attention": [
+    {
+      "id": "01MA8A0000000000000000000A",
+      "kind": "refused_item",
+      "name": "question",
+      "reason": "the question has no options",
+      "at": "2026-12-20T07:58:00.000Z"
+    },
+    {
+      "id": "01MA8A0000000000000000000B",
+      "kind": "rejected_text",
+      "spec_id": "INK-30",
+      "name": "INK-30-x.md",
+      "path": "hosts/rejected/INK-30-x.md",
+      "at": "2026-12-20T07:59:00.000Z"
+    },
+    {
+      "id": "01MA8A0000000000000000000C",
+      "kind": "field_kept",
+      "spec_id": "INK-30",
+      "name": "step",
+      "reason": "the hub has a newer step",
+      "at": "2026-12-20T07:59:30.000Z"
+    }
+  ],
+  "ssh": "vps@vps-1.example:22",
+  "warnings": []
+}

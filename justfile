@@ -90,6 +90,29 @@ provenance:
 # Before every commit: test, lint, provenance.
 gate: test lint provenance
 
+# Generate internal/platform/hostpb from contracts/host.proto (ADR 0022). The plugins
+# are pinned by `tool` in go.mod; protoc is not, so any other version is refused.
+proto:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    have=$(protoc --version 2>/dev/null || echo "no protoc")
+    [ "$have" = "libprotoc 37.0" ] || { echo "proto: want libprotoc 37.0, have: $have" >&2; exit 1; }
+    out=internal/platform/hostpb
+    protoc -I contracts \
+      --plugin=protoc-gen-go="$({{go}} tool -n protoc-gen-go)" \
+      --plugin=protoc-gen-go-grpc="$({{go}} tool -n protoc-gen-go-grpc)" \
+      --go_out="$out" --go_opt=paths=source_relative \
+      --go-grpc_out="$out" --go-grpc_opt=paths=source_relative \
+      contracts/host.proto
+    shasum -a 256 contracts/host.proto "$out/host.pb.go" "$out/host_grpc.pb.go" >"$out/host.sha256"
+
+# Run one test by its full name; fails when there is no such test (go test alone would pass).
+test-one package name:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ -n "$({{go}} test {{package}} -list '^{{name}}$' | grep -x '{{name}}')" ] || { echo "test-one: no test {{name}} in {{package}}" >&2; exit 1; }
+    {{go}} test {{package}} -run '^{{name}}$' -count=1 -v
+
 # The whole loop with the real slices so far and stand-ins for the rest (spec 1.7).
 e2e: build
     {{go}} test ./e2e/ -count=1 -tags e2e -v -run TestE2E 2>&1 | tail -20

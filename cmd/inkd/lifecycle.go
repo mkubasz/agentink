@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/platform/grpcapi"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
@@ -39,6 +40,26 @@ func httpServerUnit(ctx context.Context, name string, ln net.Listener, handler h
 				return fmt.Errorf("%s listener stopped unexpectedly", name)
 			default:
 				return fmt.Errorf("%s listener: %w", name, err)
+			}
+		},
+	}
+}
+
+// hostLinkUnit serves the machines' port. Its stop returns when no call runs any
+// more, so the stores close after the last write.
+func hostLinkUnit(name string, ln net.Listener, srv *grpcapi.Server) lifecycleUnit {
+	return lifecycleUnit{
+		name:  name,
+		start: func() error { return srv.Serve(ln) },
+		stop:  srv.Shutdown,
+		classify: func(err error, shutdownRequested bool) error {
+			switch {
+			case err != nil:
+				return fmt.Errorf("%s listener: %w", name, err)
+			case !shutdownRequested:
+				return fmt.Errorf("%s listener stopped unexpectedly", name)
+			default:
+				return nil
 			}
 		},
 	}

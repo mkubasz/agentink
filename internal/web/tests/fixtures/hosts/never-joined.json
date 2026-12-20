@@ -1,0 +1,13 @@
+{
+  "name": "vps-1",
+  "reach": "never_joined",
+  "projects": [
+    "agentink"
+  ],
+  "limit": 0,
+  "live": 0,
+  "waiting_items": 0,
+  "attention": [],
+  "ssh": "vps@vps-1.example:22",
+  "warnings": []
+}

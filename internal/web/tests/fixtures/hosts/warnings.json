@@ -1,0 +1,22 @@
+{
+  "name": "vps-1",
+  "reach": "connected",
+  "last_seen": "2026-12-20T08:00:00.000Z",
+  "version": "7198e95",
+  "protocol": 1,
+  "projects": [
+    "agentink"
+  ],
+  "limit": 2,
+  "live": 1,
+  "waiting_items": 0,
+  "attention": [],
+  "ssh": "vps@vps-1.example:22",
+  "warnings": [
+    "sshd_keepalive",
+    "no_linger",
+    "can_push",
+    "no_oom_guard",
+    "install_mismatch"
+  ]
+}
