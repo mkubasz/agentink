@@ -82,3 +82,15 @@
   `git rev-parse --short HEAD`; if inkd is older, ask the owner to restart it.
   An older inkd answers new `ink` routes with exit 3 and writes logs with old
   code (INK-8's log ran an hour off from 02:04 to 10:40).
+- **Internal CLI subprocess isolation (INK-20):** internal `inkd` CLI
+  subprocesses (Steward, Orders, Knowledge) must set `AGENTINK_HOOK_DISABLE=1`
+  — stripping `AGENTINK_MISSION_ID` alone still triggers `cmd/ink/hook.go`
+  `registerHookMission` whenever `session_id` is set — and pass
+  `--strict-mcp-config --mcp-config '{"mcpServers":{}}'` on `claude` so user
+  external MCP servers do not load behind `--tools ""`.
+- **Browser SSE event registration (INK-20):** every new hub SSE event type
+  consumed by the browser must be registered in both
+  `internal/web/assets/core/sse-worker.js` (`EVENT_TYPES`) and
+  `internal/web/assets/core/realtime.js` (`DEFAULT_HUB_EVENTS`), because the
+  SharedWorker silently drops unlisted event types even when `app.js` attaches
+  a listener.

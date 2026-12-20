@@ -109,7 +109,10 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
 - A spec on an unmerged branch is kept as an untaken proposal.
 - Verify external CLI flags locally (`<cli> --help`) before proposing commands
   in `## Clarify` options or spec plans; never offer unverified flags for tools
-  absent from the environment.
+  absent from the environment. Run isolated local QA hubs with
+  `./bin/inkd --data "$DATA" --socket "$DATA/inkd.sock" --http-listen 127.0.0.1:<port> --render off --rex-bin off --webdav-listen off --obsidian-backup off`,
+  and verify `cmd/inkd/main.go` flags and `internal/steward/domain/vault_catalog.go`
+  provider IDs before writing gate rows (INK-20).
 - When a plan rests on how an agent CLI behaves at run time (a hook firing, a
   settings key accepted), the researcher settles it with a minimal live probe
   before the architect, run by the owner if it spends quota (INK-8 RQ2 B).

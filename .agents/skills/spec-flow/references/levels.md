@@ -47,6 +47,12 @@ tripwire yes/no and raise at analyst rather than hedging with "partial" or
 "borderline" to defer to the architect (INK-3 opened `medium` and deferred 4
 firing tripwires from analyst to architect).
 
+A carry-over or catch-all fix ticket spanning more than two areas still fires
+tripwire 6 even when each fault is small, and appending new scope to an open
+backlog ticket requires re-checking its tripwires before analyst starts (INK-20
+opened `medium` as "several areas, each fault small" and had to be raised to
+`high`).
+
 ## Who chooses
 
 1. **The owner**, with a bare word in `/spec`'s arguments, at open or at any time
