@@ -17,6 +17,10 @@ build:
     {{go}} build -ldflags "{{ldflags}}" -o bin/inkd ./cmd/inkd
     {{go}} build -ldflags "{{ldflags}}" -o bin/ink ./cmd/ink
 
+# Build bin/ink-linux-arm64 and bin/ink-linux-amd64, for a VPS (no cgo, one file).
+build-linux:
+    for a in arm64 amd64; do GOOS=linux GOARCH=$a CGO_ENABLED=0 {{go}} build -ldflags "{{ldflags}}" -o bin/ink-linux-$a ./cmd/ink; done
+
 # Build and symlink bin/ink and bin/inkd into ~/.local/bin so `ink` is always on PATH.
 install: build
     mkdir -p "$HOME/.local/bin"
@@ -227,6 +231,12 @@ smoke-rex-rehearsal: build
     if st != "finished" or ec != 0:
         sys.exit(f"smoke-rex-rehearsal: expected finished exit_code=0, got status={st!r} exit_code={ec!r} reason={rs!r}")
     '
+
+# INK-19 task 1: Rex, Claude Code, the tunnel, gRPC and the gate on an OrbStack machine.
+# `rehearse` is free and stays on the Mac; the owner starts the rest, in this order:
+# create, login, run, delete. Results: .data/qa/INK-19/linux-<date>.txt.
+qa-host-probe step="rehearse" *args:
+    e2e/hostprobe/probe.sh {{step}} {{args}}
 
 # Owner-approved live macOS Rex + agy smoke (spends model quota; run smoke-rex-rehearsal first).
 smoke-rex-agy: build

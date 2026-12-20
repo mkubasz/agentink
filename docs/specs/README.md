@@ -71,7 +71,11 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
   trip, no devices — proved first by native CLI/test commands);
   *live Rex* (`just smoke-rex-rehearsal` free rehearsal against local macOS Rex Server, followed by owner-approved `just smoke-rex-agy`);
   *devices* (a real Boox and a real Supernote on the owner's Tailscale —
-  the owner starts these, Phase 3 latency and Phase 4 OCR samples); *paid*
+  the owner starts these, Phase 3 latency and Phase 4 OCR samples);
+  *orb* (an isolated OrbStack Linux machine with real Rex and Claude Code, standing
+  in for a VPS; it uses the owner's Claude login, so the owner starts it:
+  `just qa-host-probe` is the free rehearsal, then `create`, `login`, `run`, `delete`; it
+  does not show the Mac's sleep or a real network); *paid*
   (an OCR model or live agent CLI behind an API — the owner starts it). A row on a device or a
   paid model is never green from a stand-in. Hand a paid or device row to the
   owner as one `just` recipe (with a free rehearsal that spends nothing before
