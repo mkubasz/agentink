@@ -1,8 +1,8 @@
 # 0023 — Long-lived Estate Steward CLI sessions, active/finished mission telemetry, and `DeliveryFailed` visibility with async retry-wake
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-20, INK-20 gate 16/16 green on `0d07933`)
 - **Date:** 2026-12-20
-- **Spec:** `docs/specs/INK-20-faults-found-while-closing-ink-18.md` · **Decision points:** D1–D5 (plus Analyst Q1–Q4, Researcher RQ1)
+- **Spec:** `docs/specs/archive/INK-20-faults-found-while-closing-ink-18.md` · **Decision points:** D1–D5 (plus Analyst Q1–Q4, Researcher RQ1)
 - **Amends:** [0018](0018-steward-estate-agent-and-agnostic-ai-providers.md) (CLI streaming lifecycle, `/v1/steward/*` routes, and atomic vault persistence)
 
 ## Context
@@ -31,6 +31,25 @@
    - Add `'DeliveryFailed'` and `'MissionRuntimeUpdated'` to `sse-worker.js` and `realtime.js`; show live `#status-banner` alerts ONLY for live SSE `DeliveryFailed` events (never on startup replay of historical failures).
    - Add `POST /v1/questions/{id}/retry-delivery` wrapped in `LocalLaunchGuard` + `LoopbackGuard` that enqueues onto existing `deliveranswer.Worker` (`202 Accepted`), enforcing `security.md` §3 #13, in-flight deduplication (`ErrRetryAlreadyInFlight -> 409`), `ErrQueueFull -> 429`, and `ErrWorkerClosed -> 503`.
 
+```mermaid
+flowchart LR
+  subgraph Steward["Estate Steward per browser tab"]
+    Tab["Browser tab (session_id)"] -->|"POST /v1/steward/chat (delta or full)"| Svc["Steward Handler & SessionManager"]
+    Svc -->|"warm session (same 13-field fingerprint)"| Proc["Resident CLI: claude / agy / pi"]
+    Svc -->|"cold start / HTTP / respawn after Stop"| Proc
+    Tab -->|"Clear / Stop / tab unload / selector change"| CloseEP["POST /v1/steward/sessions/{id}/close"]
+    CloseEP -->|"stdin EOF -> SIGTERM -> SIGKILL (-pgid)"| Proc
+  end
+
+  subgraph Mission["Mission telemetry & delivery recovery"]
+    Hooks["Agent hooks & watchmissions"] -->|"active D1-D4 + bounded history 100"| Tel["MissionTelemetryState & trailing SSE"]
+    Tel -->|"SSE MissionRuntimeUpdated"| UI["Mission Activity 1440x900 + Resume tab"]
+    Del["deliveranswer.Worker (Rex wake, no answer words)"] -->|"DeliveryFailed / AnswerDelivered"| Log["events.jsonl -> Questions + DuckDB + SSE"]
+    Log -->|"live banner + persistent badge"| UI
+    UI -->|"POST /v1/questions/{id}/retry-delivery (LocalLaunchGuard)"| Del
+  end
+```
+
 ## Alternatives
 
 - **In-band mid-turn cancellation inside live Steward CLI processes (`D1` Option B):** Rejected — mid-turn cancel on `claude`/`agy` was unverified live (`Unknown #1`) and risks hung scanners or cross-turn stdout desync; can be added later inside `SessionManager` without changing HTTP contracts.
@@ -43,4 +62,4 @@
 
 - **Easier:** Multi-turn Estate Steward conversations and ReAct tool loops avoid per-turn cold starts and duplicate history while guaranteeing zero orphan processes; mission `Activity` shows truthful active processes, latest messages, and the composer without scrolling at 1440×900; failed Rex wakes are visible persistently and recoverable in one click without violating `security.md` §3 #13.
 - **Harder / Trade-offs:** Up to 4 idle resident CLI processes may occupy local RAM for up to 15 minutes; pressing `Stop` pays one cold restart (~2–4.5 s) on the next turn; Steward's complete architecture spans ADR 0018 and ADR 0023; `agy` emits a `conversation_id` with no `--no-session` flag (`Unknown #3`), so long-term `agy` conversation disk cleanup remains outside `INK-20`.
-- **Must be verified:** All 16 gate rows in `docs/specs/INK-20-faults-found-while-closing-ink-18.md` (`G1–G14` local including `-race`, `just gate`, `just e2e`, and 1440×900 headless browser check; owner-started `G15` live Rex rehearsal + retry-wake; owner-started `G16` live `claude`/`agy` warm-session PID reuse & zero-orphan teardown). Note: adding the `0023` row to `docs/adr/README.md` waits until concurrent `INK-19`'s uncommitted edits to `docs/adr/README.md` are settled.
+- **Build & QA operational lessons:** Selectable `stopRead` sends in `SessionManager.readProcessStdout` prevent `App.Close()` deadlocks when turns abort with >64 buffered NDJSON lines; `applySwarmAdd` clears `stoppedSubagents` tombstones on fresh `ActivityToolStart` while keeping late-`ActivityToolEnd` protection; all 16 gate rows passed on `0d07933` (including `G12` 1440×900 headless browser layout, `G15` live Rex retry-wake with `REX_WAKE_HAS_SECRET_CANARY=0`, and `G16` live `claude-cli`/`agy-cli` warm PID reuse and zero orphans). Adding the `0023` index row to `docs/adr/README.md` waits until concurrent `INK-19`'s uncommitted edits to `docs/adr/README.md` are settled.

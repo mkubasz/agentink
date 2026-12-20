@@ -1,8 +1,8 @@
 ---
 id: INK-20
 title: Faults found while closing INK-18
-step: developer
-status: doing
+step: done
+status: done
 mode: subagents
 level: high
 branch: main
@@ -10,37 +10,23 @@ repo: agentink
 vault: Tickets/INK-20-faults-found-while-closing-ink-18
 created: 2026-12-19
 updated: 2026-12-20
-tags: [spec/INK-20, step/developer, branch/main, status/doing]
+tags: [spec/INK-20, step/done, branch/main, status/done]
 ---
 <!-- spec-card -->
 
 # INK-20 — Faults found while closing INK-18
 
 ## Summary
-Naprawa 15 usterek przeniesionych z zamknięcia INK-18, INK-17 i INK-22 (okno startu misji, rozszerzenie Pi, `hook_install`, `deliveranswer` i widoczność `DeliveryFailed` z ponowieniem, atomowość `vault.go`, izolacja i deterministyczność Knowledge/wioski, polskie odmowy panelu, testy Modułów) oraz 4 poprawek właściciela: aktywni subagenci/procesy shell ze zwiniętą historią, widok `Activity` misji dopasowany do ekranu bez przewijania do ostatnich wiadomości i pola wysyłania, długowieczny Estate Steward zamykany przez Clear/zamknięcie karty/`inkd` oraz ikona zamiast przycisku `Pop-out modal`.
+Naprawiono 15 usterek przeniesionych z zamknięcia `INK-18`, `INK-17` i `INK-22` (okno startu misji i wyścigi odświeżania, rozszerzenie Pi i `hook_install` JSON `null`, atomowość `vault.go`, izolacja i deterministyczność Knowledge/wioski, polskie odmowy i testy Modułów, testy puli `deliveranswer` oraz widoczność `DeliveryFailed` z ponowieniem).
+W widoku misji pasek procesów pokazuje teraz wyłącznie aktualnie aktywnych subagentów i powłoki (naprawione 4 defekty `D1–D4` + zwinięta historia zakończonych i domykające SSE), zakładka `Activity` mieści ostatnie wiadomości i przypięte pole wysyłania na 1440×900 dzięki przeniesieniu Session Resume do zakładki `Resume`, a przycisk `Pop-out modal` jest kompaktową ikoną SVG.
+Estate Steward utrzymuje długowieczny proces CLI na kartę przeglądarki (`claude`, `agy`, `pi`) z izolacją hooków (`AGENTINK_HOOK_DISABLE=1`), selektywnym odciskiem konfiguracji, zachowaniem ciepłego agenta przy chowaniu szuflady i pewnym sprzątaniem grupy procesów (`-pgid`) przy Clear, Stop, zamknięciu karty, limicie 15 min i `App.Close()`.
 
-## Plan
-
-**Delivers:** cross-cutting stabilization & UX spec opened on closing `INK-18` (15 carried-over faults from `INK-18`, `INK-17`, `INK-22` + 4 owner improvements: active/finished mission telemetry, 1440×900 `Activity` layout with `Resume` tab, long-lived Estate Steward sessions, pop-out SVG icon) · **Built by:** orchestrator over 2 (disjoint worktrees: Slice A Backend Go Tasks 1–6, Slice B Frontend Web Tasks 7–11, plus post-merge Integration Task 12) · **Extra file:** [contract](INK-20-faults-found-while-closing-ink-18.contract.md) · **ADR:** [0023](../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md) proposed (amends [0018](../adr/0018-steward-estate-agent-and-agnostic-ai-providers.md))
-**Mechanism:** Four stateful components outlive a single HTTP request: (1) `steward/domain.SessionManager` owns resident CLI subprocesses keyed by browser-tab `session_id` (max 4 sessions with LRU idle eviction, 15 min idle TTL reaper, 13-field `SessionFingerprint` invalidation, `-pgid` process-group kill on Stop/Clear/unload/switch/crash, idempotent `App.Close()` drain; full lifecycle state table in contract §1.3); (2) `agents/domain.MissionTelemetryState` + `App.notifyMissionRuntime` hold active subagents/shells, stopped-subagent tombstones, and bounded FIFO finished history (`100`/kind + exact totals, guarded `ProcessInspected && RootPID > 0` OS reconciliation) with a trailing-flush 400 ms SSE timer stopped in `App.Close()`; (3) `agents/deliveranswer.Worker` owns the bounded async wake queue (256 slots, 8 workers, 64 striped target locks, in-flight `question_id` deduplication) serving both live `AnswerConfirmed` and manual `POST /v1/questions/{id}/retry-delivery`; (4) `inbox/domain.Questions` + `platform/duckindex.Index` project `DeliveryFailed` (`delivery_error`, `delivery_failed_at`) from `events.jsonl` only on `confirmed` questions and clear it on `AnswerDelivered`.
-
-### Slice A — Backend Go (worktree A)
-- [x] 1. Long-lived Estate Steward `SessionManager`, resident dialects (`claude`/`agy`/`pi`), `AGENTINK_HOOK_DISABLE=1` guard (`cmd/ink/hook.go`), one-shot `Setpgid` (`cli_provider.go`), atomic `Vault` rollback & `App.Close()` shutdown — D1, D2, D5; Done #7, #17 · proved by `go test ./cmd/ink/ ./internal/steward/... -race -run '^Test(HookDisable|VaultAtomicity|SessionManager|HandlerWarmSession)' -count=1`
-- [x] 2. Mission active/finished telemetry (`D1–D4`), `ProcessInspected` reconciliation safety (`runtime.go`, `process_tree.go`, `rex_runtime.go`) & trailing-flush `MissionRuntimeUpdated` SSE (`hooks.go`, `app.go`) — A-Q2; Done #15 · proved by `go test ./internal/agents/domain/ ./internal/app/ -race -run '^Test(Telemetry_(D1|D2|D3|D4|FinishedHistory)|RexRuntime.*ProcessInspected|NotifyMissionRuntimeTrailingFlush)' -count=1`
-- [x] 3. `DeliveryFailed` projection (`confirmed`-only), reason redaction/512 B cap, SSE `Reason`, all-3-path `WithRetryCheck`, `session_resume.go` `rex_block`, protected async Retry-wake (`202`/`409`/`429`/`503`) & `deliveranswer` pool saturation/queue-full tests — D3, A-Q4; Done #11a, #14 · proved by `go test ./internal/agents/deliveranswer/ ./internal/inbox/domain/ ./internal/platform/duckindex/ ./internal/app/ -race -run '^Test(DeliverAnswer_(WorkerPool|QueueFull|Retry)|Questions_DeliveryFailed|Index_DeliveryFailed|RetryDelivery|SessionResumeRexBlock)' -count=1`
-- [x] 4. Pi hook extension reload/shutdown serialization at real production limits (removing `60000` test override) & `hook_install.go` JSON `null` handling — Done #5, #6 · proved by `go test ./internal/agents/domain/ ./internal/app/ -run '^(TestInstall.*Null|TestPiHookExtension)' -count=1`
-- [x] 5. Knowledge project isolation (`findSpec`/`findPlan`), deterministic cluster `ID` tie-break & intra-repo absolute symlink containment (`spec_context.go`) — Done #8, #9, #10 · proved by `go test ./internal/knowledge/... -run '^Test(FindSpec|FindPlan|ReportCluster|ExtractSpecContext)' -count=1`
-- [x] 6. Village `roadTarget` determinism, Linux folder picker cancel vs error distinction + tests & 2 s module dependency timeout proof — Done #4, #11b, #13b · proved by `go test ./internal/projects/village/ ./internal/app/ -run '^Test(RoadTarget|FolderPicker|RunLinuxFolderPicker|ModuleDependencies_BrokenSuppliersNeverHoldAMission)' -count=1`
-
-### Slice B — Frontend Web (worktree B)
-- [x] 7. Mission start dialog `#m-form-error` visibility, upload gating, draft/manual-close safety, stale list-refresh selection guard & `apiFetch` JSON `Content-Type` on mutating requests (fixing TCP 415 `DELETE`s) — Done #1, #2a, #2b, #3 · proved by `node --test internal/web/tests/mission-launch.test.mjs`
-- [x] 8. Mission active + collapsed-history telemetry strip, 1440×900 `Activity` viewport layout, 3rd `Resume` tab & CSP-safe Pop-out SVG icon — A-Q2, A-Q3, D4; Done #15, #16, #18 · proved by `node --test internal/web/tests/mission-view.test.mjs`
-- [x] 9. SSE `DeliveryFailed` & `MissionRuntimeUpdated` subscriptions (`sse-worker.js`, `realtime.js`), Inbox/Mission failure badges, live-only banner & one-click Retry-wake UI — A-Q4, D3; Done #14, #15 · proved by `node --test internal/web/tests/delivery-failed.test.mjs`
-- [x] 10. Long-lived Estate Steward browser lifecycle (`session_id` rotation on Stop/Clear/quick-selector, ReAct `delta_messages`, warm drawer hide, `pagehide` JSON `keepalive`/`sendBeacon` close, Profile Test dirty-check & provider `DELETE` JSON header) — A-Q1, D1, D2; Done #17 · proved by `node --test internal/web/tests/steward-session.test.mjs`
-- [x] 11. Polish hub refusal translation (`core/hub-errors.js`), Modules `closeArmed` reset, Modules DOM close-guard tests & strict-CSP verification — Done #12, #13a · proved by `node --test internal/web/tests/modules.test.mjs && go test ./internal/web/ -run '^TestWebHandler' -count=1`
-
-### Integration (post-merge, after Slice A + Slice B)
-- [x] 12. Cross-slice `WebHandler` integration (`LoopbackGuard` + `LocalLaunchGuard` + warm Steward + Retry-wake + `DELETE` JSON + SSE) & full verification — D1–D4, D6; Done #12, #14, #15, #17 · proved by `go test ./internal/app/ -race -run '^TestWebHandler_INK20Integration' -count=1 && just gate && just race && just e2e`
+## Shipped
+- `1db750e` docs(spec): plan INK-20 with ADR 0023 and contract
+- `0d07933` feat(ink-20): long-lived Steward, telemetry D1-D4, DeliveryFailed UI, and INK-18/17/22 fixes
+- `c86ba58` docs(spec): record INK-20 16/16 green QA gate results
+- Branch `feat/ink-20` verified green across all 16 gate rows (`node --test` 117/117 PASS, `just gate`, `just race`, `just e2e`, `G12` 1440×900 `agent-browser`, `G15` live Rex retry-wake, `G16` live `claude-cli`/`agy-cli` warm PID reuse). Local `main` currently holds concurrent uncommitted `INK-19` changes, so fast-forwarding `main` waits for `INK-19` to settle.
+- CI: none configured yet per `docs/specs/README.md`.
 
 | Behaviour | Where | Command | Result |
 |---|---|---|---|
@@ -60,6 +46,27 @@ Naprawa 15 usterek przeniesionych z zamknięcia INK-18, INK-17 i INK-22 (okno st
 | **G14 (Done #1–#18):** Full repository gate, race detector, and end-to-end fake loop stay green with strict CSP and clean provenance | *local* | `just gate && just race && just e2e` | ✅ `just gate` (test+lint+provenance), `just race`, `just e2e` (`4/4` `TestE2E_*`) all PASS on `de5df4e`/`0d07933` |
 | **G15 (Done #14):** Local macOS Rex Server rehearsal + live `DeliveryFailed` -> Retry-wake recovery (confirms `--session` + `--block` wake succeeds without owner answer text in prompt) | *live Rex* (owner-started; free rehearsal first) | `mkdir -p .data/qa/INK-20 && just smoke-rex-rehearsal 2>&1 \| tee .data/qa/INK-20/g15-rex-rehearsal.log` followed by owner-approved local `bin/inkd` live-Rex retry-wake (`POST /v1/questions/{id}/retry-delivery` returning `202` and `AnswerDelivered` logged in `.data/qa/INK-20/g15-retry-wake.log`) | ✅ `just smoke-rex-rehearsal` PASS (`launch`/`focus`/`stop`/`exit_code=0`); live Rex retry-wake on `0d07933`: `DeliveryFailed` -> `POST /v1/questions/01MA9YR5ER742H7JVC1RSBBQHX/retry-delivery` `202` -> `delivered` (cleared `delivery_error`), `REX_WAKE_HAS_INK_ANSWER=1`, `REX_WAKE_HAS_SECRET_CANARY=0` (`.data/qa/INK-20/g15-retry-wake.log`) |
 | **G16 (Done #17):** Live warm multi-turn Estate Steward session on owner's real local CLI (`claude-cli` and `agy-cli`; `pi-cli` optional if funded): Turn 1 + `POST /v1/steward/test` + Turn 2 recall (`ALPHA`) all preserve the exact same child PID (`PID1 == PID2 == PID3`), and `POST /v1/steward/sessions/{id}/close` terminates the child process with zero orphans in `pgrep` (warm drawer hide is proved in `G13`) | *paid* (owner-started — spends small model quota) | `mkdir -p .data/qa/INK-20 && just build && (DATA=$(mktemp -d /private/tmp/ink20-steward.XXXXXX); ./bin/inkd --data "$DATA" --socket "$DATA/inkd.sock" --http-listen 127.0.0.1:18921 --render off --rex-bin off --webdav-listen off --obsidian-backup off >/dev/null 2>&1 & PID=$!; trap 'kill $PID 2>/dev/null \|\| true; rm -rf "$DATA"' EXIT; sleep 1; for PROV in claude-cli agy-cli; do SID="ink20-live-$PROV"; curl -sfN -X POST http://127.0.0.1:18921/v1/steward/chat -H 'Content-Type: application/json' -d "{\"session_id\":\"$SID\",\"provider_id\":\"$PROV\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with one word: ALPHA\"}]}" > ".data/qa/INK-20/g16-$PROV-turn1.sse"; PID1=$(pgrep -P "$PID" \| head -n1); curl -sf -X POST http://127.0.0.1:18921/v1/steward/test -H 'Content-Type: application/json' -d "{\"provider_id\":\"$PROV\",\"ping\":false}" > ".data/qa/INK-20/g16-$PROV-test.json"; PID2=$(pgrep -P "$PID" \| head -n1); curl -sfN -X POST http://127.0.0.1:18921/v1/steward/chat -H 'Content-Type: application/json' -d "{\"session_id\":\"$SID\",\"provider_id\":\"$PROV\",\"messages\":[{\"role\":\"user\",\"content\":\"What word did you reply?\"}],\"delta_messages\":[{\"role\":\"user\",\"content\":\"What word did you reply?\"}]}" > ".data/qa/INK-20/g16-$PROV-turn2.sse"; PID3=$(pgrep -P "$PID" \| head -n1); test -n "$PID1" && test "$PID1" = "$PID2" && test "$PID1" = "$PID3" && grep -qi ALPHA ".data/qa/INK-20/g16-$PROV-turn2.sse"; curl -sf -X POST "http://127.0.0.1:18921/v1/steward/sessions/$SID/close" -H 'Content-Type: application/json' -d '{}' > ".data/qa/INK-20/g16-$PROV-close.json"; sleep 1; test -z "$(pgrep -P "$PID" \|\| true)"; echo "$PROV pid=$PID1/$PID2/$PID3 closed=ok" >> .data/qa/INK-20/g16-summary.log; done)` | ✅ `claude-cli pid=50371/50371/50371 recall=ALPHA closed=ok orphans=0`; `agy-cli pid=50420/50420/50420 recall=ALPHA closed=ok orphans=0` on `0d07933` (`.data/qa/INK-20/g16-summary.log`) |
+
+## Decisions
+- **A-Q1** Zamknięcie długowiecznego Stewarda → Clear, zamknięcie/odświeżenie karty/okna, zmiana konfiguracji/modelu/effortu, 15 min TTL i `App.Close()`; schowanie szuflady trzyma agenta ciepłego · [ADR 0023](../../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md)
+- **A-Q2** Zakończone subagenty/shelle → tylko aktywne na pasku + zwinięty licznik/lista zakończonych (100/kategorię + dokładny licznik) · [ADR 0023](../../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md)
+- **A-Q3** Układ `Activity` 1440×900 → dopasowany do okna bez przewijania, przypięty `#missions-chat-form`, zwinięte filtry DSL, Session Resume przeniesione poza tor czatu · [ADR 0023](../../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md)
+- **A-Q4** Widoczność `DeliveryFailed` → trwała plakietka z powodem w `Answered`/`All` i w misji + baner na żywo dla nowych błędów + chroniony przycisk „Ponów wybudzenie” bez treści odpowiedzi (`security.md` §3 #13) · [ADR 0023](../../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md)
+- **RQ1** Sonda protokołu żywych CLI → minimalna sonda przed Architektem (`claude`, `agy`, `pi` zweryfikowane na żywo) · [ADR 0023](../../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md)
+- **D1** Przycisk `Stop` w ciepłym Stewardzie → zabicie grupy procesów `-pgid` + natychmiastowa rotacja `session_id` i przezroczysty restart z historią przy kolejnym pytaniu · [ADR 0023](../../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md)
+- **D2** Limity sesji Stewarda → max 4 ciepłe sesje z automatycznym usypianiem najstarszej bezczynnej (LRU) i limitem bezczynności 15 min · [ADR 0023](../../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md)
+- **D3** Wykonanie „Ponów wybudzenie” → asynchroniczne kolejkowanie na `deliveranswer.Worker` (`202 Accepted`, wynik przez SSE, `409`/`429`/`503`) · [ADR 0023](../../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md)
+- **D4** Miejsce Session Resume → 3. zakładka `Resume` (`Activity | Changes | Resume`) z plakietką błędu + jednolinijkowy alert w `Activity` · [ADR 0023](../../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md)
+- **D5** Zapis decyzji ADR → nowy `ADR 0023` (zmienia `ADR 0018`, bez kolizji z `ADR 0022` z `INK-19`) · [ADR 0023](../../adr/0023-long-lived-steward-sessions-and-mission-delivery-visibility.md)
+- **D6** Plan i budowa → 12 zadań w 2 rozłącznych równoległych worktree (Backend Go + Frontend Web) + Zadanie 12 integracyjne
+
+## Open
+- Fast-forward / rebase gałęzi `feat/ink-20` na lokalny `main` oraz dopisanie wiersza `0023` do `docs/adr/README.md` po zakończeniu równoległych niezatwierdzonych prac `INK-19` w głównym drzewie roboczym.
+- Przebudowanie i restart lokalnie działającego `inkd` na `:8090` (obecnie pracuje na wersji `7198e95-dirty`), gdy `feat/ink-20` trafi na `main`.
+- Weryfikacja wieloturowej pamięci LLM dla `pi --mode rpc` na finansowanym kluczu modelu (lokalne konto `google-ai-ultra` zwróciło HTTP 429; ramki RPC, `abort`, obsługa błędów i `stdin`-EOF zostały zweryfikowane).
+- Długoterminowe sprzątanie zapisanych `conversation_id` po `agy` (brak flagi `--no-session` w `agy`).
+
+Working notes: `git show c86ba58:docs/specs/INK-20-faults-found-while-closing-ink-18.md` · vault `Tickets/INK-20-faults-found-while-closing-ink-18/`
 
 ## Log
 - 2026-12-19 15:43 — spec opened on `main`, from INK-18
@@ -81,3 +88,8 @@ Naprawa 15 usterek przeniesionych z zamknięcia INK-18, INK-17 i INK-22 (okno st
 - 2026-12-20 12:50 — answered
 - 2026-12-20 13:05 — architect done: ADR 0023, contract, 12 tasks (2 parallel slices + integration), 16 gate rows
 - 2026-12-20 13:05 — build started
+- 2026-12-20 15:07 — developer done: 0d07933 feat(ink-20): 12/12 tasks green, 0 blocks/0 should after R3 delta
+- 2026-12-20 15:07 — gate started
+- 2026-12-20 15:10 — G15 (live Rex) and G16 (paid CLI) waiting on owner approval
+- 2026-12-20 15:55 — qa done: gate green (16/16)
+- 2026-12-20 16:03 — closed
