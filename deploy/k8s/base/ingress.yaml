@@ -1,0 +1,42 @@
+# Traefik is the entry point. The panel sits behind a basic-auth Middleware whose users come
+# from the Secret `agentink-basic-auth` (key `users`, htpasswd lines). The readers' WebDAV share
+# has its own per-device token login (`ink device add`), so it is deliberately not behind it. `just k3d-up` creates it;
+# on k3s/k8s create it yourself (deploy/k8s/README.md). Without that Secret Traefik answers 401/500,
+# never an open panel.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: agentink-auth
+spec:
+  basicAuth:
+    secret: agentink-basic-auth
+    removeHeader: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agentink
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: agentink-agentink-auth@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: agentink.localhost
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: agentink, port: {name: http}}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agentink-webdav
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: dav.agentink.localhost
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: agentink, port: {name: webdav}}}}

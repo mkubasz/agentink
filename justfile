@@ -612,3 +612,66 @@ qa-inkd-offline port="18092" data="/private/tmp/agentink-qa-offline": build
       --rex-bin off \
       --steward-offline
 
+
+# --- Kubernetes: k3d / k3s / k8s (ADR 0027, deploy/k8s/README.md) ---
+
+k8s_cluster := "agentik"
+k8s_image := env("K8S_IMAGE", "agentink:dev")
+
+# Build the hub container image (inkd, ink, Typst 0.15.1).
+k8s-image:
+    docker build -f deploy/container/Dockerfile --build-arg VERSION={{version}} -t {{k8s_image}} .
+
+# Render a kustomize overlay (k3d or cluster) without touching a cluster.
+k8s-render overlay="k3d":
+    kubectl kustomize deploy/k8s/overlays/{{overlay}}
+
+# Create a dedicated k3d cluster with Traefik, import the image and deploy. Never changes your kubectl context.
+# Eviction thresholds are lowered to 5% (the kubelet default imagefs 15% taints a 90%-full workstation disk).
+# Panel: http://agentink.localhost:$K8S_HTTP_PORT, WebDAV: http://dav.agentink.localhost:$K8S_HTTP_PORT.
+k3d-up: k8s-image
+    #!/usr/bin/env bash
+    set -euo pipefail
+    runtime="${XDG_RUNTIME_DIR:-/tmp}"
+    kubeconfig="${K8S_KUBECONFIG:-$runtime/{{k8s_cluster}}.kubeconfig}"
+    port="${K8S_HTTP_PORT:-8088}"
+    if ! k3d cluster list -o json | grep -q '"name": *"{{k8s_cluster}}"'; then
+        k3d cluster create {{k8s_cluster}} --servers 1 --agents 0 --wait \
+            -p "${port}:80@loadbalancer" \
+            --k3s-arg "--kubelet-arg=eviction-hard=imagefs.available<5%,nodefs.available<5%@server:*" \
+            --kubeconfig-update-default=false --kubeconfig-switch-context=false
+    fi
+    k3d kubeconfig get {{k8s_cluster}} > "$kubeconfig"
+    chmod 600 "$kubeconfig"
+    export KUBECONFIG="$kubeconfig"
+    k3d image import {{k8s_image}} -c {{k8s_cluster}}
+    kubectl create namespace agentink --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    if ! kubectl -n agentink get secret agentink-basic-auth >/dev/null 2>&1; then
+        pass="$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)"
+        kubectl -n agentink create secret generic agentink-basic-auth \
+            --from-literal=users="agentink:$(openssl passwd -apr1 "$pass")" >/dev/null
+        creds="$runtime/{{k8s_cluster}}.credentials"
+        (umask 077; printf 'user: agentink\npassword: %s\n' "$pass" > "$creds")
+        echo "created login agentink (password saved to $creds)"
+    fi
+    kubectl apply -k deploy/k8s/overlays/k3d
+    kubectl -n agentink rollout status statefulset/agentink --timeout=180s
+    echo "panel  http://agentink.localhost:${port}"
+    echo "webdav http://dav.agentink.localhost:${port}"
+
+# Delete only the dedicated k3d cluster (and its data volume).
+k3d-down:
+    k3d cluster delete {{k8s_cluster}}
+
+# Install OpenShell (gateway + Agent Sandbox controller) into the dedicated k3d cluster (ADR 0027).
+# Dev-only auth: the gateway accepts unauthenticated users, so keep it reachable from inside the cluster only.
+k8s-openshell:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export KUBECONFIG="${K8S_KUBECONFIG:-${XDG_RUNTIME_DIR:-/tmp}/{{k8s_cluster}}.kubeconfig}"
+    kubectl apply -f https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.15/sandbox.yaml
+    kubectl -n agent-sandbox-system rollout status deploy/agent-sandbox-controller --timeout=120s
+    kubectl create namespace openshell --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    helm upgrade --install openshell oci://quay.io/ai-openshell/charts/openshell --version 0.1.13 \
+        --namespace openshell --set server.auth.allowUnauthenticatedUsers=true --wait --timeout 4m
+    echo "gateway: openshell.openshell.svc:8080 (mTLS client bundle: secret openshell-client-tls)"

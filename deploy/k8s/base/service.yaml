@@ -1,0 +1,18 @@
+# ClusterIP: Traefik (ingress.yaml) is the only way in; it authenticates users first.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentink
+  labels:
+    app.kubernetes.io/name: agentink
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: agentink
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http
+    - name: webdav
+      port: 8080
+      targetPort: webdav

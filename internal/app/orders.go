@@ -14,7 +14,6 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
-	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
 	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
 )
@@ -111,14 +110,14 @@ func (a *App) registerOrdersRoutes(mux *http.ServeMux, guard bool) {
 	}
 
 	a.ordersHandler.RegisterRoutes(mux, func(next http.Handler) http.Handler {
-		return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, next)
+		return a.launchGuard(next)
 	})
 }
 
 func (a *App) registerPlanWriteRoutes(mux *http.ServeMux, guard bool) {
 	wrap := func(h http.HandlerFunc) http.Handler {
 		if guard {
-			return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h)
+			return a.launchGuard(h)
 		}
 
 		return h
