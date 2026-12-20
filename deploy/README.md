@@ -9,6 +9,48 @@
   [`scout-lab/` build context](../scout-lab/README.md). For managed labs, `inkd`
   generates a separate Dockerfile and policy in each expedition workspace.
 
+## Data directories and backups
+
+These are the current Linux defaults. Each row is a separate profile unless
+explicitly noted. An empty workspace after switching editions does not mean
+the previous profile was deleted.
+
+| How AgentInk is started | Hub data (`<data>`) | Local CLI socket |
+| --- | --- | --- |
+| `inkd` directly or `deploy/start-local.sh` | `$XDG_DATA_HOME/agentink`, default `~/.local/share/agentink` | `$XDG_RUNTIME_DIR/agentink.sock`, or `<data>/agentink.sock` if the runtime directory is unset |
+| Tauri desktop (including DEB and AppImage) | `$XDG_DATA_HOME/com.aispiritlabs.agentink/hub/data` | `hub.sock` beside `data/` |
+| Wails / GPUI desktop | `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub/data` or `$XDG_DATA_HOME/com.aispiritlabs.agentink.gpui/hub/data`, respectively | `hub.sock` beside `data/` |
+| Web user service (archive installer or Web AppImage) | `$XDG_STATE_HOME/agentink-web`, default `~/.local/state/agentink-web` | `$XDG_RUNTIME_DIR/agentink-web/inkd.sock` |
+| Web system service (DEB) | `/var/lib/agentink-web` | `/run/agentink-web/inkd.sock` |
+| System service installed by `deploy/install-systemd.sh` | `/var/lib/agentink` | `/run/agentink/inkd.sock` |
+| Desktop preview (`--preview`) | `data/` inside a temporary directory, removed on normal exit | `hub.sock` in the same temporary directory |
+
+On Linux, the listed desktop profiles use `~/.local/share` when
+`XDG_DATA_HOME` is unset. For a directly started `inkd`, `--data` and
+`--socket` override `AGENTINK_DATA` and `AGENTINK_SOCKET`, respectively.
+Desktop launchers and packaged Web services supply their own explicit paths.
+The packaged Web service reads settings from
+`$XDG_CONFIG_HOME/agentink-web/agentink.env` (default `~/.config/agentink-web/agentink.env`)
+or `/etc/agentink-web/agentink.env` for the DEB; neither is a data directory.
+
+| Keep | What it contains |
+| --- | --- |
+| `<data>/projects/<slug>/events.jsonl` | Durable project event history. |
+| Other profile files | Attachments, mission activity, Scout reports and lab files, orders, knowledge data, workflow presets and configuration. Back up the profile as a unit with the hub stopped. Treat provider configuration as sensitive. |
+| Registered project directories | Source code and project documents such as `docs/specs/`, `docs/plans/`, and `.agentink/workflow.json`, if present. These remain in each project, not in the hub profile. |
+| External configuration and imports | Separately configured files, the Web environment file, and any external sync folders with irreplaceable content. |
+
+`<data>/hub.duckdb` is an index rebuilt by `inkd`, not a backup of the workspace.
+Do not carry over sockets or lock files. In the repository, `.data/` and `.e2e/`
+are local scratch locations by convention; `bin/` and `.artifacts/` contain
+build output. These are not default hub profiles, but check for custom paths
+and keep any diagnostic evidence you need before cleaning them up.
+
+**When switching editions:** stop the source and destination hubs, back up both
+profiles and the referenced projects, and verify the new setup before retiring
+the old profile. Installers do not move existing data. Never point two running
+hubs at the same writable profile.
+
 ## User setup
 
 On Linux with systemd and [mise](https://mise.jdx.dev/) installed, run from a

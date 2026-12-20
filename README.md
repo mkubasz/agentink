@@ -266,6 +266,8 @@ sudo apt install ./.artifacts/agentink-web_0.1.0_amd64.deb
 
 Replace `web` with `tauri` for the native application. Web listens at
 `http://127.0.0.1:11975`; install only one Web service at a time.
+See [data directories and backups](deploy/README.md#data-directories-and-backups)
+for the full map of profiles, sockets and backup scope.
 
 - Web via curl or AppImage installs into `~/.local/lib/agentink-web`,
   enables `systemctl --user` unit `agentink-web.service` at login and
@@ -288,7 +290,8 @@ Replace `web` with `tauri` for the native application. Web listens at
 Run `just gpui-preview` for an isolated temporary session, `just gpui-test`
 for Rust tests, or `just gpui-build` and `./bin/gpui/agentink-gpui` for
 persistent data in `$XDG_DATA_HOME/com.aispiritlabs.agentink.gpui/hub`
-(default base `~/.local/share`). Keep `inkd` beside the executable.
+(`data/` inside the profile, default base `~/.local/share`). Keep `inkd` beside
+the executable.
 
 Use Rust 1.100+, Go with CGO and the [GPUI Kit prerequisites](https://gpui-kit.com/docs/installation/),
 including a working Vulkan driver, GTK 3, WebKitGTK 4.1, X11 and xkbcommon
@@ -305,7 +308,8 @@ Pop!_OS 24.04, alongside Go and a C compiler. Run `just wails-build` and
 launch `./bin/wails/agentink-wails` with `inkd` next to it. `just wails-preview`
 uses a temporary hub; `just wails-test` runs the separate module's race tests.
 The regular profile is `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub`
-(default base `~/.local/share`). It does not open the Web or Tauri database.
+(`data/` inside the profile, default base `~/.local/share`). It does not open
+the Web or Tauri database.
 The window runs offline with WebDAV, backup, rendering and agent launch disabled.
 This development build does not change `just packages`.
 

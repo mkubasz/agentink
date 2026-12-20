@@ -217,3 +217,130 @@ Te programy nie są pobierane przez `go build`, `uv` ani `just`. Trzeba je mieć
 3. **W projekcie nie ma Rusta, PostgreSQL ani Redisa.** Słowo „rust" służy tylko do wykrywania typu cudzych projektów (`project_installer.go:367`).
 4. **Największa luka wykonawcza to OCR.** Cały tor rozpoznawania ręcznego pisma (ADR 0007, kryterium CER w INK-1) opiera się na silniku, którego nikt nie wybrał, więc działa tylko z `stub`. Listę 3 warto zacząć czytać od tego wiersza.
 5. `ACKNOWLEDGMENTS.md` nie wymienia `x/net` w wersji, `chromedp` ani narzędzi opcjonalnych (`govulncheck`, Biome), a samo przyznaje, że zależności „lądują z licencją, gdy się pojawią". Warto go zsynchronizować z `go.mod` przy następnej zmianie zależności.
+
+---
+
+## Lista 4 — mapa zależności dla aplikacji desktopowej
+
+Poniższy podział jest kontraktem wdrożeniowym dla docelowej aplikacji desktopowej. Tauri 2 jest wariantem podstawowym (`ui/tauri/`); Wails i GPUI pozostają eksperymentalnymi buildami linuksowymi. Żaden shell desktopowy nie otwiera DuckDB ani nie duplikuje panelu — uruchamia sąsiedni proces `inkd` i ładuje jego zweryfikowany, lokalny origin.
+
+```text
+desktop shell (Tauri 2)
+  ├─ Rust/Tauri + systemowy WebView
+  ├─ sidecar: inkd (Go + CGO + DuckDB)
+  │    ├─ event log: <data>/projects/<slug>/events.jsonl
+  │    ├─ disposable index: <data>/hub.duckdb
+  │    ├─ HTTP/SSE panel: 127.0.0.1:11975 (opcjonalnie)
+  │    ├─ local IPC: Unix socket (Linux/macOS) / named pipe (Windows — TODO)
+  │    ├─ WebDAV + ingestink (opcjonalnie)
+  │    ├─ Typst renderer (opcjonalnie)
+  │    ├─ Python inkworker przez uv (opcjonalnie)
+  │    └─ Rex/CLI agentów/OpenShell (opcjonalnie)
+  └─ on-demand CLI: ink (Go, ten sam revision co inkd)
+```
+
+### Warstwy i zależności
+
+| Warstwa | Komponenty | Zależności bezpośrednie | Zależność od systemu | Status desktop |
+|---|---|---|---|---|
+| Shell | Tauri 2, `tauri-plugin-shell`, Tokio, `tempfile` | Rust/Cargo, `ui/tauri/Cargo.lock` | WebView: WebKitGTK (Linux), WebKit (macOS), WebView2 (Windows) | podstawowy |
+| Hub | `cmd/inkd`, `internal/app`, HTTP/SSE, WebDAV | Go 1.27.5, CGO, `duckdb-go/v2`, `x/net/webdav` | kompilator C/C++, lokalny socket/pipe | podstawowy |
+| CLI | `cmd/ink` | Go, dostęp do socketu/pipe | `git` dla operacji repozytoryjnych | podstawowy |
+| Panel | `internal/web/assets`, PixiJS, CodeMirror, Mermaid SVG | zasoby `//go:embed`, bez `npm install` | systemowy WebView tylko w shellu | podstawowy |
+| Renderowanie | `internal/pages/renderpage` | binarka Typst `0.15.x` | `typst` na `PATH` lub `AGENTINK_TYPST` | opcjonalny |
+| Worker | `inkworker` | Python, `uv`, JSON Schema, Unix socket | Python ≥3.12 (zalecane 3.14), socket plikowy | opcjonalny |
+| Agenci | Rex/headless/CLI provider | `rex`, `claude`, `pi`, `codex`, `agy` | zależy od zainstalowanego dostawcy | opcjonalny |
+| Scout | OpenShell sandbox, Docker, Marimo | `openshell`, Docker, obraz `python:3.14-slim-bookworm` | Linux sandbox/runtime; nie jest wymagany dla panelu | opcjonalny |
+
+Kolejność uruchomienia: shell wybiera profil i startuje `inkd` → `inkd` tworzy/otwiera katalog danych, event log i przebudowuje `hub.duckdb` → shell sprawdza, że endpoint należy do uruchomionego child processu → WebView ładuje panel → `ink` i opcjonalne workery używają tego samego endpointu. Nie uruchamiać drugiego `inkd` na tym samym katalogu danych.
+
+---
+
+## Lista 5 — katalogi, ścieżki i pliki
+
+### 5.1 Repozytorium i artefakty builda
+
+| Ścieżka | Zawartość | Czy dystrybuować |
+|---|---|---|
+| `cmd/inkd/`, `cmd/ink/` | źródła huba i CLI | nie, tylko build |
+| `internal/web/assets/` | jedyny frontend, osadzany w `inkd` | tak, przez embed |
+| `contracts/` | JSON Schema i przykłady kontraktów | tak, jeśli używane przez narzędzia |
+| `worker/` | Python worker, `pyproject.toml`, `uv.lock` | opcjonalnie |
+| `ui/tauri/` | shell Rust, konfiguracja i lockfile | tylko build desktop |
+| `ui/tauri/binaries/` | wygenerowane `inkd-*` i `ink-*` dla target triple | nie commitować |
+| `bin/`, `.artifacts/`, `ui/*/target/` | binarki i artefakty lokalne | nie commitować |
+
+### 5.2 Profil użytkownika i katalog danych
+
+Aktualne ścieżki Linuksa dla poszczególnych wariantów instalacji podaje
+[mapa katalogów danych i kopii zapasowych](../../deploy/README.md#data-directories-and-backups).
+`AGENTINK_DATA` zmienia domyślny katalog danych `inkd`, gdy nie podano `--data`;
+nie zastępuje ścieżek przekazanych przez launcher desktopowy lub jednostkę Web.
+Każda edycja ma osobny profil; nie należy współdzielić go z kontenerem ani drugim procesem.
+
+| Element | Linux (obecna implementacja) | macOS (docelowa konwencja) | Windows (docelowa konwencja) | Tryb |
+|---|---|---|---|---|
+| dane huba | bezpośredni `inkd`: `$XDG_DATA_HOME/agentink` lub `~/.local/share/agentink`; pozostałe warianty w mapie | `~/Library/Application Support/AgentInk` | `%LOCALAPPDATA%\\AgentInk` | 0700 na Unix, prywatne |
+| log zdarzeń | `<data>/projects/<slug>/events.jsonl` | j.w. | j.w. | źródło prawdy, append-only |
+| indeks | `<data>/hub.duckdb` | j.w. | j.w. | 0600, odtwarzalny, nie backup |
+| konfiguracja | `<data>/profiles.json`, `<data>/skills.json`, `steward.json`, `scout-equipment.json` | j.w. | j.w. | sekrety 0600/ACL |
+| strony/załączniki | `<data>/pages/`, `<data>/dav/`, `<data>/render/`, `<data>/attachments/` | j.w. | j.w. | generowane lub importowane |
+| workflow | `<data>/workflows/` | j.w. | j.w. | biblioteka presetów |
+| socket | `$XDG_RUNTIME_DIR/agentink.sock`, fallback `<data>/agentink.sock` | katalog runtime aplikacji, Unix socket | named pipe użytkownika (brak implementacji) | lokalny IPC |
+| konfiguracja i dane Web | user: `~/.config/agentink-web`, `~/.local/state/agentink-web` (domyślne); DEB: `/etc/agentink-web`, `/var/lib/agentink-web` | nie dotyczy pakietów Web dla Linuksa | nie dotyczy pakietów Web dla Linuksa | zależne od pakietu |
+
+Repozytoria użytkownika pozostają poza `<data>` i są rejestrowane przez `ink project add`; ich `docs/specs/`, `docs/plans/` i pliki projektu są źródłem projekcji. Kopię wykonuj po zatrzymaniu huba, zgodnie z mapą powyżej: zachowaj trwałe dane profilu (w tym historię, konfigurację i załączniki) oraz osobno repozytoria i dane używane spoza profilu. `hub.duckdb` jest odtwarzalnym indeksem, nie kopią zapasową.
+
+### 5.3 Pliki konfiguracyjne i zmienne
+
+Opcjonalne nadpisania domyślnej konfiguracji: `AGENTINK_DATA`, `AGENTINK_SOCKET`, `AGENTINK_HTTP`, `AGENTINK_RENDER`, `AGENTINK_TYPST`, `AGENTINK_WEBDAV`. Dla integracji: `AGENTINK_REX`, `AGENTINK_REX_SERVER`, `AGENTINK_ENABLE_AGENT_LAUNCH`, `AGENTINK_PROFILES_FILE`, `AGENTINK_SKILLS_FILE`, `AGENTINK_SKILL_DIRS`, `AGENTINK_OBSIDIAN_*`, `AGENTINK_WATCH`, `AGENTINK_LOG_LEVEL`, `AGENTINK_LOG_FORMAT`.
+
+`steward.json` może zawierać konfigurację dostawców i klucze — nigdy nie umieszczać go w repozytorium, logach ani pakiecie instalacyjnym. `profiles.json` jest allowlistą binarek agenta, a `skills.json` opisuje reguły/skille; oba powinny być tworzone z uprawnieniami użytkownika.
+
+---
+
+## Lista 6 — instalacja zależności na systemach operacyjnych
+
+### Wspólne minimum (build huba i CLI)
+
+1. Git.
+2. Go `1.27.5` (lub wersja zaakceptowana przez `go.mod`), `CGO_ENABLED=1` i działający kompilator C.
+3. `just` `1.59.0`, `mise` (zalecane) oraz `uv` `0.14.x`.
+4. Python ≥3.12 dla workera; Node.js tylko do testów panelu (`node --test`, `node --check`), bez `node_modules`.
+5. Typst `0.15.x` tylko gdy włączone jest renderowanie.
+
+### Linux (Tauri, Web i development)
+
+Pakiety builda (Debian/Ubuntu/Pop!_OS): `build-essential`, `pkg-config`, `curl`, `git`, `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libssl-dev`, `libxdo-dev`. Dla AppImage dodatkowo `desktop-file-utils`, `binutils`, `squashfs-tools`; dla Scout opcjonalnie Docker i OpenShell.
+
+Następnie: Rust toolchain (`rustup`, stable), `mise install`, `just build`, a dla desktopu `just tauri-build`. Host musi mieć WebKitGTK zgodny z targetem; instalacja samego `libwebkitgtk-6.0-dev` dotyczy eksperymentalnego Wails GTK4, nie Tauri GTK3. Wails wymaga dodatkowo `libgtk-4-dev` i `libwebkitgtk-6.0-dev`; uruchamiać tylko przez `just wails-*`.
+
+### macOS
+
+Wymagane: Xcode Command Line Tools (`clang`, SDK), Git, Rust przez `rustup`, Go z CGO i `just`/`mise`. Tauri używa systemowego WebKit i nie wymaga GTK/WebKitGTK ani Homebrew do samego shella. Typst można zainstalować przez release binarny, `mise` albo Homebrew; Rex Server i CLI agentów są osobnymi aplikacjami.
+
+Build: `mise install`, `just build`, `just tauri-build`. Weryfikować architekturę (`aarch64-apple-darwin` albo `x86_64-apple-darwin`) i budować `inkd` dla tej samej architektury co shell. `AGENTINK_DATA` może wskazywać katalog testowy; nie używać profilu produkcyjnego w testach.
+
+### Windows
+
+Dla Go: Go toolchain oraz MSYS2/MinGW-w64 lub Visual Studio Build Tools z workloadem **Desktop development with C++** (DuckDB wymaga CGO). Dla Tauri: Rust MSVC toolchain, Visual Studio C++ Build Tools/Windows SDK oraz WebView2 Runtime (zwykle obecny w Windows 10/11). Git i `just` można instalować przez `winget`, Scoop albo mise; `uv` i Python przez instalator python.org/uv.
+
+Obecne ograniczenie: Go hub ma transport Unix socket, a spec desktopowa wymaga named pipe dla Windows; dopóki warstwa `internal/platform/httpapi`/client nie dostanie pipe, Windows desktop nie jest wydaniem produkcyjnym. Można budować i testować shell/sidecar po dodaniu transportu, ale nie deklarować pełnego wsparcia instalacyjnego.
+
+### Czego nie instalować jako osobnej usługi
+
+Nie instalować PostgreSQL, SQLite, Redis ani Qdrant dla bieżącego AgentInk. DuckDB jest biblioteką osadzoną w `inkd`, a `hub.duckdb` jest indeksem odtwarzanym z event logu. Nie instalować Node bundlera, React/Vite ani Chromium do uruchomienia panelu desktopowego.
+
+---
+
+## Lista 7 — macierz gotowości dystrybucji
+
+| Wariant | Linux | macOS | Windows |
+|---|---:|---:|---:|
+| `inkd` + `ink` (headless) | gotowy | gotowy (CGO) | wymaga transportu pipe |
+| Web/systemd | gotowy, opisany w ADR 0023 | nie dotyczy | nie dotyczy |
+| Tauri desktop | podstawowy preview/build | podstawowy preview/build | shell możliwy, IPC TODO |
+| Wails | eksperymentalny GTK4 | nie zaimplementowano | nie zaimplementowano |
+| GPUI | eksperymentalny Linux | nie zaimplementowano | nie zaimplementowano |
+| Python worker | opcjonalny | opcjonalny | wymaga weryfikacji socketu i launchera |
+| OpenShell Scout | Linux-focused | opcjonalny Docker | nie zakładać |
