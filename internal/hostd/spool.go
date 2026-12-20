@@ -36,6 +36,22 @@ const (
 // setAsideAfter is how many replies in a row may end before one item.
 const setAsideAfter = 6
 
+// KindGap is the record that stands in for activity the full spool let go.
+const KindGap = "gap"
+
+// DefaultSpoolLimit is how much the spool holds before the oldest activity goes.
+const DefaultSpoolLimit = 256 << 20
+
+// Gap says how many activity entries went, and from when to when (ADR 0022: a
+// spool over its size lets the oldest activity go, and nothing else).
+type Gap struct {
+	From  time.Time `json:"from"`
+	To    time.Time `json:"to"`
+	Count int       `json:"count"`
+}
+
+const gapKey = "gap"
+
 const (
 	itemExt    = ".item"
 	noteExt    = ".json"
@@ -68,6 +84,9 @@ type Spool struct {
 	blocked *entry // the item the last replies ended before
 	ended   int    // how many did, in a row
 
+	limit int64 // bytes on the disk before the oldest activity goes
+	size  int64
+
 	wake chan struct{}
 }
 
@@ -78,6 +97,9 @@ type entry struct {
 	key   string // an unsent item with the same key is replaced
 	sent  bool   // it left this machine at least once, or may have
 	aside bool   // `skipped` goes out in its place
+	size  int64
+	kind  string // empty until it is read: an item of an earlier process
+	at    string
 }
 
 func (e *entry) name() string { return fmt.Sprintf("%s-%0*d", e.epoch, seqDigits, e.n) }
@@ -100,7 +122,7 @@ func OpenSpool(dataDir string, now func() time.Time) (*Spool, error) {
 
 	s := &Spool{
 		dir: filepath.Join(dataDir, "host", "spool"), refused: filepath.Join(dataDir, "host", "refused"),
-		now: now, next: 1, wake: make(chan struct{}, 1), notes: map[string]refusedRecord{},
+		now: now, next: 1, wake: make(chan struct{}, 1), notes: map[string]refusedRecord{}, limit: DefaultSpoolLimit,
 	}
 
 	for _, dir := range []string{s.dir, s.refused} {
@@ -133,8 +155,14 @@ func OpenSpool(dataDir string, now func() time.Time) (*Spool, error) {
 			return nil, fmt.Errorf("hostd: spool: %s is not an item", f.Name())
 		}
 
+		var size int64
+		if info, err := f.Info(); err == nil {
+			size = info.Size()
+		}
+
 		// Nobody knows whether the process before this one sent it.
-		s.entries = append(s.entries, &entry{epoch: epoch, n: n, sent: true, aside: aside[name]})
+		s.entries = append(s.entries, &entry{epoch: epoch, n: n, sent: true, aside: aside[name], size: size})
+		s.size += size
 	}
 
 	s.signal()
@@ -209,7 +237,9 @@ func (s *Spool) add(item *hostpb.Item, key string) (*hostpb.Seq, error) {
 		s.epoch = eventlog.NewIDAfter(last, s.now())
 	}
 
-	e := &entry{epoch: s.epoch, n: s.next, key: key}
+	// Taken at once: a sweep below adds its gap record in between. Numbers may have holes.
+	e := &entry{epoch: s.epoch, n: s.next, key: key, kind: item.GetKind()}
+	s.next++
 
 	stored, _ := proto.Clone(item).(*hostpb.Item)
 	stored.Seq = &hostpb.Seq{Epoch: e.epoch, N: e.n}
@@ -223,26 +253,197 @@ func (s *Spool) add(item *hostpb.Item, key string) (*hostpb.Seq, error) {
 		return nil, fmt.Errorf("hostd: spool: %w", err)
 	}
 
+	e.size, e.at = int64(len(raw)), stored.GetAt()
+
+	if dropped, err := s.makeRoom(e); dropped || err != nil {
+		return nil, err
+	}
+
 	if err := atomicfile.Write(s.path(e, itemExt), raw); err != nil {
 		return nil, fmt.Errorf("hostd: spool: %w", err)
 	}
 
-	s.next++
+	replaced := s.replace(key)
 
-	var replaced error
+	s.entries = append(s.entries, e)
+	s.size += e.size
+	s.signal()
 
-	if key != "" {
-		for _, old := range slices.Clone(s.entries) {
-			if old.key == key && !old.sent {
-				replaced = errors.Join(replaced, s.remove(old))
+	if e.kind != KindGap && s.over(0) {
+		replaced = errors.Join(replaced, s.sweep(0))
+	}
+
+	return stored.GetSeq(), replaced
+}
+
+// replace takes away the unsent items of a key: a new one stands in their place.
+func (s *Spool) replace(key string) error {
+	if key == "" {
+		return nil
+	}
+
+	var err error
+
+	for _, old := range slices.Clone(s.entries) {
+		if old.key == key && !old.sent {
+			err = errors.Join(err, s.remove(old))
+		}
+	}
+
+	return err
+}
+
+// makeRoom sweeps old activity for a new activity item over the limit. When no room
+// is left the item is dropped, and only counted in the gap.
+func (s *Spool) makeRoom(e *entry) (dropped bool, err error) {
+	if e.kind != kindActivity || !s.over(e.size) {
+		return false, nil
+	}
+
+	if err := s.sweep(e.size); err != nil {
+		return true, err
+	}
+
+	if !s.over(e.size) {
+		return false, nil
+	}
+
+	return true, s.widenGap(Gap{From: parseAt(e.at), To: parseAt(e.at), Count: 1})
+}
+
+// SetLimit changes how many bytes the spool holds before the oldest activity goes.
+func (s *Spool) SetLimit(bytes int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.limit = bytes
+}
+
+// Size is how many bytes the items take on the disk.
+func (s *Spool) Size() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.size
+}
+
+func (s *Spool) over(more int64) bool { return s.limit > 0 && s.size+more > s.limit }
+
+// sweep lets the oldest activity go until there is room for more and an eighth of
+// the limit besides, so that it does not run at every item. One gap record stands
+// in for what went. Every other kind stays.
+func (s *Spool) sweep(more int64) error {
+	var (
+		gap  Gap
+		errs error
+	)
+
+	for _, e := range slices.Clone(s.entries) {
+		if s.size+more <= s.limit-s.limit/8 {
+			break
+		}
+
+		if s.kindOf(e) != kindActivity || e.aside {
+			continue
+		}
+
+		at := parseAt(e.at)
+		if gap.Count == 0 || at.Before(gap.From) {
+			gap.From = at
+		}
+
+		if at.After(gap.To) {
+			gap.To = at
+		}
+
+		gap.Count++
+
+		errs = errors.Join(errs, s.remove(e))
+	}
+
+	if gap.Count == 0 {
+		return errs
+	}
+
+	return errors.Join(errs, s.widenGap(gap))
+}
+
+// kindOf reads the kind of an item that an earlier process stored.
+func (s *Spool) kindOf(e *entry) string {
+	if e.kind != "" {
+		return e.kind
+	}
+
+	raw, err := os.ReadFile(s.path(e, itemExt))
+	if err != nil {
+		return ""
+	}
+
+	item := &hostpb.Item{}
+	if proto.Unmarshal(raw, item) != nil {
+		return ""
+	}
+
+	e.kind, e.at = item.GetKind(), item.GetAt()
+
+	return e.kind
+}
+
+// widenGap adds to the gap record that was not sent yet, or starts a new one.
+func (s *Spool) widenGap(more Gap) error {
+	gap := more
+
+	for _, e := range s.entries {
+		if e.key != gapKey || e.sent {
+			continue
+		}
+
+		if old, ok := s.readGap(e); ok {
+			gap.Count += old.Count
+
+			if old.From.Before(gap.From) {
+				gap.From = old.From
+			}
+
+			if old.To.After(gap.To) {
+				gap.To = old.To
 			}
 		}
 	}
 
-	s.entries = append(s.entries, e)
-	s.signal()
+	payload, err := json.Marshal(gap)
+	if err != nil {
+		return fmt.Errorf("hostd: spool: %w", err)
+	}
 
-	return stored.GetSeq(), replaced
+	_, err = s.add(&hostpb.Item{Kind: KindGap, Payload: payload}, gapKey)
+
+	return err
+}
+
+func (s *Spool) readGap(e *entry) (Gap, bool) {
+	raw, err := os.ReadFile(s.path(e, itemExt))
+	if err != nil {
+		return Gap{}, false
+	}
+
+	item := &hostpb.Item{}
+	if proto.Unmarshal(raw, item) != nil {
+		return Gap{}, false
+	}
+
+	var g Gap
+
+	return g, json.Unmarshal(item.GetPayload(), &g) == nil
+}
+
+func parseAt(at string) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return time.Time{}
+	}
+
+	return t.UTC()
 }
 
 func checkSize(item *hostpb.Item) error {
@@ -467,6 +668,10 @@ func (s *Spool) remove(e *entry) error {
 }
 
 func (s *Spool) forget(e *entry) error {
+	if slices.Contains(s.entries, e) {
+		s.size -= e.size
+	}
+
 	s.entries = slices.DeleteFunc(s.entries, func(x *entry) bool { return x == e })
 
 	if e.aside {
@@ -610,4 +815,16 @@ func (s *Spool) RetryProject(project string) (int, error) {
 	}
 
 	return n, nil
+}
+
+// Holds is true while the item with this number waits for the hub.
+func (s *Spool) Holds(seq *hostpb.Seq) bool {
+	if seq == nil {
+		return false
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.find(seq) != nil
 }

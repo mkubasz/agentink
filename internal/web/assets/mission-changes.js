@@ -8,6 +8,9 @@
    again. CodeMirror is imported on first use, which keeps the pure helpers
    below importable by node --test. */
 
+// Relative, so node --test imports this module without the /assets/ resolver.
+import { changesHostNotes } from './hosts.js';
+
 const VIEWED_PREFIX = 'agentink-changes-viewed:v1:';
 
 const STR = {
@@ -35,6 +38,10 @@ const STR = {
     binary: 'Binary file — no text diff.',
     tooLarge: 'File is over the 2 MiB preview limit.',
     readFailed: 'Could not read this file',
+    hostTooLarge: 'File too large: the machine sent no diff of it.',
+    hostOffline: (h) => `The machine ${h} is disconnected: its files can be read when it is back.`,
+    hostSlow: (h) => `${h} did not answer within 15 s.`,
+    outside: 'The file is outside the mission folder.',
     chunk: (i, n) => (n === 0 ? 'No changes' : `Change ${i} of ${n}`),
     prevChunk: 'Previous change (p)',
     nextChunk: 'Next change (n)',
@@ -71,6 +78,10 @@ const STR = {
     binary: 'Plik binarny — brak diffu tekstowego.',
     tooLarge: 'Plik przekracza limit podglądu 2 MiB.',
     readFailed: 'Nie udało się odczytać pliku',
+    hostTooLarge: 'Plik za duży: maszyna nie wysłała jego diffu.',
+    hostOffline: (h) => `Maszyna ${h} jest rozłączona: jej pliki da się przeczytać, gdy wróci.`,
+    hostSlow: (h) => `${h} nie odpowiedziała w 15 s.`,
+    outside: 'Plik jest poza katalogiem misji.',
     chunk: (i, n) => (n === 0 ? 'Brak zmian' : `Zmiana ${i} z ${n}`),
     prevChunk: 'Poprzednia zmiana (p)',
     nextChunk: 'Następna zmiana (n)',
@@ -103,6 +114,30 @@ export function contentQuery(path, f) {
   const qs = new URLSearchParams({ path, diff: '1' });
   if (f.base) qs.set('base', f.base);
   return qs;
+}
+
+/** Where a file of the list is read: a machine's mission through the hub
+    (ADR 0022: a machine's folder is not a path on this Mac), any other from disk. */
+export function fileRequest(missionId, data, f) {
+  if (data?.host) return `/v1/missions/${encodeURIComponent(missionId)}/file?path=${encodeURIComponent(f.path)}`;
+  return `/v1/files/content?${contentQuery(`${String(data?.root ?? '').replace(/\/$/, '')}/${f.path}`, f)}`;
+}
+
+/** Why a file is not read at all; '' when it is. */
+export function fileNote(f, data, lang) {
+  return data?.host && f?.too_large ? text(lang).hostTooLarge : '';
+}
+
+/** What the pane says when reading a file failed with this HTTP status. */
+export function readFailedNote(status, data, lang, detail) {
+  const t = text(lang);
+  const host = data?.host;
+  if (status === 413) return host ? t.hostTooLarge : t.tooLarge;
+  if (status === 415) return t.binary;
+  if (host && status === 409) return t.hostOffline(host);
+  if (host && status === 504) return t.hostSlow(host);
+  if (host && status === 403) return t.outside;
+  return `${t.readFailed}: ${detail || status}`;
 }
 
 /** Why a file is to be checked first; [] for any other. */
@@ -386,7 +421,7 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     const d = state.data;
     const files = d?.files ?? [];
     const bits = [t.files(files.length), `+${d?.additions ?? 0} −${d?.deletions ?? 0}`];
-    bits.push(comparedWith(d));
+    bits.push(comparedWith(d), ...changesHostNotes(d));
     refs.summary.textContent = bits.filter(Boolean).join(' · ');
     const seen = files.filter((f) => viewedState(state.viewed, f) === 'viewed').length;
     refs.progress.textContent = files.length ? t.viewedOf(seen, files.length) : '';
@@ -487,7 +522,8 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     refs.path.replaceChildren(dir ? el('span', { class: 'mc-dir' }, dir) : '', name);
     refs.meta.replaceChildren(...fileMeta(f, viewedState(state.viewed, f)).map((m) => el('span', { class: m.class }, m.text)));
     refs.viewedBox.checked = viewedState(state.viewed, f) === 'viewed';
-    refs.comment.disabled = f.status === 'deleted' || Boolean(f.binary);
+    // A comment opens the file by its path on this Mac, which a machine's mission does not have.
+    refs.comment.disabled = f.status === 'deleted' || Boolean(f.binary) || Boolean(state.data?.host);
     refs.unified.setAttribute('aria-pressed', String(state.mode === 'unified'));
     refs.split.setAttribute('aria-pressed', String(state.mode === 'split'));
     refs.unified.classList.toggle('is-active', state.mode === 'unified');
@@ -517,16 +553,24 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
       showNote(t.deleted(f.deletions));
       return;
     }
+    const skip = fileNote(f, state.data);
+    if (skip) {
+      showNote(skip);
+      return;
+    }
 
     showNote('');
     let content = '';
     let original = '';
     try {
-      const res = await fetch(`/v1/files/content?${contentQuery(absPath(f), f)}`, { signal: AbortSignal.timeout(10_000) });
-      const body = await res.json().catch(() => ({}));
+      // A machine answers within 15 s or the hub says 504; give it that long.
+      const res = await fetch(fileRequest(state.missionId, state.data, f), { signal: AbortSignal.timeout(state.data?.host ? 20_000 : 10_000) });
+      // The hub's file route of a machine answers plain text; the Mac's one JSON.
+      const isJSON = (res.headers?.get?.('content-type') ?? 'application/json').includes('json');
+      const body = isJSON ? await res.json().catch(() => ({})) : { content: await res.text().catch(() => '') };
       if (seq !== state.fileSeq) return;
       if (!res.ok) {
-        showNote(res.status === 413 ? t.tooLarge : res.status === 415 ? t.binary : `${t.readFailed}: ${body.error || res.status}`);
+        showNote(readFailedNote(res.status, state.data, undefined, body.error));
         return;
       }
       content = body.content ?? '';

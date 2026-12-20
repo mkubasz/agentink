@@ -2,6 +2,7 @@
 
 import { setChildren } from '/assets/core/dom.js';
 import { panelText } from '/assets/steward/i18n.js';
+import { hostErrorText, hostOptions, hostPreviewNotes } from '/assets/hosts.js';
 
 function newMissionKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -37,6 +38,7 @@ export function createMissionDialogController(ctx) {
   let missionPreviewSeq = 0;
   let pendingLaunchedMission = null;
   const boundCloseDialogs = new WeakSet();
+  const boundHostSelects = new WeakSet();
 
   function cancelPendingPreview() {
     if (missionPreviewTimer) {
@@ -268,9 +270,11 @@ export function createMissionDialogController(ctx) {
     const cwdEl = document.getElementById('m-cwd');
     const cwdHint = document.getElementById('m-cwd-hint');
     const isGlobal = !proj;
-    const showCwd = isGlobal || Boolean(overrideCheck?.checked);
+    // A machine has its own folder for the project (ADR 0022): no Mac path goes with it.
+    const onHost = Boolean(selectedMissionHost());
+    const showCwd = !onHost && (isGlobal || Boolean(overrideCheck?.checked));
     if (cwdField) cwdField.hidden = !showCwd;
-    if (overrideWrap) overrideWrap.hidden = isGlobal;
+    if (overrideWrap) overrideWrap.hidden = isGlobal || onHost;
     if (cwdEl) {
       cwdEl.placeholder = proj?.path
         ? `${proj.path} (project default)`
@@ -282,6 +286,39 @@ export function createMissionDialogController(ctx) {
         ? `Optional override (blank uses project path: ${proj.path}).`
         : 'Leave blank for <data>/missions, or pick a local folder.';
     }
+  }
+
+  function selectedMissionHost() {
+    return document.getElementById('m-host')?.value || '';
+  }
+
+  /* The machines a mission may run on: this Mac first, then each registered
+     one with its reach. The field hides while no machine is registered. */
+  function syncMissionHostOptions() {
+    const sel = document.getElementById('m-host');
+    if (!sel) return;
+    const options = hostOptions(state.hosts);
+    const keep = options.some((o) => o.value === sel.value) ? sel.value : '';
+    sel.replaceChildren(...options.map((o) => el('option', { value: o.value, selected: o.value === keep }, o.label)));
+    sel.value = keep;
+    const field = document.getElementById('m-host-field');
+    if (field) field.hidden = options.length < 2;
+    if (!boundHostSelects.has(sel)) {
+      boundHostSelects.add(sel);
+      sel.addEventListener('change', () => {
+        syncMissionCwdVisibility();
+        renderMissionHostPreview(null, '');
+        updateMissionPreview(true);
+      });
+    }
+  }
+
+  function renderMissionHostPreview(preview, host) {
+    const box = document.getElementById('m-host-preview');
+    if (!box) return;
+    const notes = hostPreviewNotes(preview, host);
+    box.hidden = notes.length === 0;
+    box.replaceChildren(...notes.map((n) => el('p', { class: n.level === 'error' ? 'form-error host-preview-note' : `host-preview-note host-note-${n.level}` }, n.text)));
   }
 
   function syncMissionWorkflowHint() {
@@ -469,7 +506,8 @@ export function createMissionDialogController(ctx) {
     const attachments = getMissionDialogAttachments();
     return {
       project: document.getElementById('m-project')?.value || '',
-      cwd: document.getElementById('m-cwd')?.value.trim() ?? '',
+      host: selectedMissionHost(),
+      cwd: selectedMissionHost() ? '' : (document.getElementById('m-cwd')?.value.trim() ?? ''),
       profile: document.getElementById('m-profile')?.value || 'agy',
       prompt: attachments ? attachments.compose(rawPrompt) : rawPrompt,
       workflow: document.getElementById('m-workflow')?.value || 'Single Mission',
@@ -483,6 +521,7 @@ export function createMissionDialogController(ctx) {
   function missionPreviewSignature(proj, f) {
     return JSON.stringify({
       slug: proj?.slug || '',
+      host: f.host,
       cwd: f.cwd,
       profile: f.profile,
       model: f.model,
@@ -584,6 +623,7 @@ export function createMissionDialogController(ctx) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          host: f.host || undefined,
           cwd: f.cwd || undefined,
           profile: f.profile,
           model: f.model,
@@ -600,15 +640,18 @@ export function createMissionDialogController(ctx) {
       state.missionPreviewProj = proj?.slug || '';
       state.missionPreviewError = '';
       state.missionPreviewStatus = 0;
-      renderMissionDialogMeta(proj, f.cwd || resp?.cwd || '');
+      renderMissionDialogMeta(proj, f.host ? `${f.host}: własny folder projektu` : f.cwd || resp?.cwd || '');
+      renderMissionHostPreview(resp?.host_preview, f.host);
       renderMissionSkillsPreview(resp);
       updateMissionPreview(false);
     } catch (err) {
       if (seq !== missionPreviewSeq) return;
       state.missionPreview = null;
       state.missionPreviewSig = '';
-      state.missionPreviewError = err?.message || 'Preview failed';
+      state.missionPreviewError = f.host ? hostErrorText(err?.message || 'Preview failed', f.host) : err?.message || 'Preview failed';
       state.missionPreviewStatus = err?.status || 0;
+      renderMissionHostPreview(null, '');
+      if (f.host) renderMissionDialogMeta(proj, `${f.host}: własny folder projektu`);
       renderMissionSkillsPreview(null);
       updateMissionPreview(false);
     }
@@ -673,6 +716,8 @@ export function createMissionDialogController(ctx) {
     if (overrideCheck) overrideCheck.checked = false;
     const cwdEl = document.getElementById('m-cwd');
     if (cwdEl) cwdEl.value = '';
+    syncMissionHostOptions();
+    renderMissionHostPreview(null, '');
     syncMissionCwdVisibility();
     getMissionDialogAttachments()?.clear();
     const errEl = document.getElementById('m-form-error');
@@ -751,7 +796,7 @@ export function createMissionDialogController(ctx) {
 
     cancelPendingPreview();
     errEl.hidden = true;
-    statusEl.textContent = 'Launching in Rex…';
+    statusEl.textContent = f.host ? `Wysyłam misję do ${f.host}…` : 'Launching in Rex…';
     if (launchBtn) launchBtn.disabled = true;
 
     if (!state.missionIdempKey) {
@@ -770,6 +815,7 @@ export function createMissionDialogController(ctx) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          host: f.host || undefined,
           cwd: f.cwd || undefined,
           profile: f.profile,
           model: f.model,
@@ -782,7 +828,8 @@ export function createMissionDialogController(ctx) {
         }),
       });
     } catch (err) {
-      const detail = err?.status ? `${err.message} (HTTP ${err.status})` : err?.message || 'Mission launch failed.';
+      const message = f.host ? hostErrorText(err?.message || '', f.host) : err?.message;
+      const detail = err?.status ? `${message} (HTTP ${err.status})` : message || 'Mission launch failed.';
       showMissionFormError(detail);
       return;
     } finally {
@@ -791,7 +838,11 @@ export function createMissionDialogController(ctx) {
     }
 
     statusEl.textContent = `Launched ${m.mission_id} (${m.status}).`;
-    showBanner(`Launched ${m.profile} mission in Rex${proj ? ` for ${proj.name}` : ' (Global)'}.`);
+    showBanner(
+      f.host
+        ? `Misja wysłana do ${f.host}: ${m.status}.`
+        : `Launched ${m.profile} mission in Rex${proj ? ` for ${proj.name}` : ' (Global)'}.`,
+    );
 
     if (promptEl.value === launchedText) promptEl.value = '';
     attachments?.discard(launchedItems);
@@ -897,6 +948,8 @@ export function createMissionDialogController(ctx) {
     applySelectedMissionProfileDefaults,
     syncMissionWorkflowOptions,
     syncMissionCwdVisibility,
+    syncMissionHostOptions,
+    fetchMissionServerPreview,
     syncMissionWorkflowHint,
     syncMissionProfilesAndBanner,
     syncMissionFormatButtons,

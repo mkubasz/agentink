@@ -32,6 +32,7 @@ type Config struct {
 	Dir     string          // holds a directory for each machine
 	Sinks   map[string]Sink // by the kind of item
 	Settled Settled         // optional
+	Listed  Listed          // optional
 	Now     func() time.Time
 	Logger  *slog.Logger
 }
@@ -42,6 +43,7 @@ type Handler struct {
 	store   store
 	sinks   map[string]Sink
 	settled Settled
+	listed  Listed
 	now     func() time.Time
 	logger  *slog.Logger
 
@@ -71,7 +73,7 @@ func newLink() *link { return &link{record: record{Cursors: domain.Cursors{}}} }
 // New reads what earlier starts left in cfg.Dir.
 func New(cfg Config) (*Handler, error) {
 	h := &Handler{
-		hosts: cfg.Hosts, store: store{dir: cfg.Dir}, sinks: cfg.Sinks, settled: cfg.Settled, now: cfg.Now, logger: cfg.Logger,
+		hosts: cfg.Hosts, store: store{dir: cfg.Dir}, sinks: cfg.Sinks, settled: cfg.Settled, listed: cfg.Listed, now: cfg.Now, logger: cfg.Logger,
 		waiters: map[string][]chan Outcome{}, ended: map[string]Outcome{},
 	}
 

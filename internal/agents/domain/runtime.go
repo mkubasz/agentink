@@ -114,6 +114,18 @@ type InspectResult struct {
 	Subagents        []api.MissionSubagentView
 	Reason           string
 	Trace            *RunTrace
+	// Child is the process the pane started, as Rex names it. A pane is not the
+	// program: Rex brings a pane back after a restart with an idle shell in it.
+	Child *InspectChild
+}
+
+// InspectChild is the process a pane started: Rex's `child`.
+type InspectChild struct {
+	PID    int
+	Name   string
+	Path   string
+	Argv0  string
+	Script string
 }
 
 // FocusResult is returned by Runtime.Focus.
@@ -134,6 +146,25 @@ type Runtime interface {
 	Focus(ctx context.Context, handle LaunchHandle) (FocusResult, error)
 	SendInput(ctx context.Context, handle LaunchHandle, text string) error
 	Stop(ctx context.Context, handle LaunchHandle) error
+}
+
+// ErrPaneUnsure is FindPane's answer when a live pane carries the launch's label but
+// Rex names no directory for its program, or one that is not there: it may be the
+// agent, so nothing may call the mission stopped. The error names the pane.
+var ErrPaneUnsure = errors.New("rex has a live pane with the agent's label and cannot say where its program runs")
+
+// PaneFinder is a Runtime that can find the pane of a launch whose answer was
+// lost, so that a Stop can close it rather than guess (ADR 0022).
+type PaneFinder interface {
+	FindPane(ctx context.Context, req LaunchRequest, others OtherPanes) (LaunchHandle, bool, error)
+}
+
+// OtherPanes is what the caller knows of its other missions, live or ended: none of
+// their panes is the one looked for, and a program in one of their directories is
+// theirs.
+type OtherPanes struct {
+	Handles []LaunchHandle
+	Dirs    []string
 }
 
 // RuntimeKindExternal identifies a coding agent session registered from outside

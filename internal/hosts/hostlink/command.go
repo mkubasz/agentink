@@ -25,6 +25,7 @@ const (
 const (
 	kindOutcome = "outcome"
 	kindSkipped = "skipped"
+	kindGap     = "gap"
 )
 
 // Errors of the command queue.
@@ -60,6 +61,10 @@ type Item struct {
 
 // Outcome is an answer with its reason.
 type Outcome struct{ State, Reason string }
+
+// Listed hears what a machine lists when it connects, once the commands it never
+// got have ended; waiting names the missions with a command still on its way there.
+type Listed func(ctx context.Context, host string, missions []*hostpb.HostMission, waiting map[string]bool) error
 
 // Settled is told how a command ended, before the command is forgotten. An error
 // means that it will be told again.

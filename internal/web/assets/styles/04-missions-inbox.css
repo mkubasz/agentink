@@ -2356,3 +2356,128 @@ details.agent-context:not([open])::details-content {
     display: none;
   }
 }
+
+/* INK-19: registered machines (ADR 0022). Notes are text with a left rule,
+   never colour alone, so they read on e-ink and in grayscale. */
+.missions-hosts {
+  margin: 0 0 12px;
+}
+
+.hosts-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  padding: 10px 14px;
+}
+
+.hosts-title {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+
+.hosts-list,
+.host-warnings,
+.host-attention-list,
+.host-findings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.host-item + .host-item {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.host-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.host-pill-incompatible,
+.host-pill-unknown,
+.host-pill-revoked {
+  border-style: dashed;
+  font-weight: 700;
+}
+
+.host-detail {
+  margin: 4px 0 0;
+}
+
+.host-warnings li,
+.host-findings li {
+  margin-top: 4px;
+  padding-left: 8px;
+  border-left: 3px solid var(--warning);
+}
+
+.host-attention {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding-left: 8px;
+  border-left: 3px solid var(--attention-border);
+}
+
+.mission-host {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.host-note {
+  margin: 0;
+  padding-left: 8px;
+  border-left: 3px solid var(--border);
+}
+
+.host-note-warn {
+  border-left-color: var(--warning);
+  font-weight: 600;
+}
+
+.host-branch {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.host-branch-summary,
+.host-branch-error {
+  margin: 0;
+}
+
+.host-branch-failed,
+.host-branch-held {
+  border-color: var(--attention-border);
+}
+
+.host-branch-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.host-branch-actions .btn-danger-quiet {
+  color: var(--destructive);
+}
+
+.host-branch-actions .btn-danger-quiet[data-armed="1"] {
+  border-color: var(--destructive);
+  font-weight: 700;
+}
+
+.mission-host-preview:empty {
+  display: none;
+}
+
+.host-preview-note {
+  margin: 0;
+}

@@ -1,7 +1,10 @@
 package hostlink
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
@@ -15,6 +18,7 @@ var errNotStored = errors.New("hostlink: the list could not be stored")
 
 const (
 	kindRefusedItem = "refused_item"
+	kindActivityGap = "activity_gap"
 
 	maxRefused   = 200
 	maxDismissed = 1000
@@ -41,11 +45,41 @@ func (r *record) sawRefused(list []*hostpb.Refused) {
 	}
 }
 
+// takeGap puts on the owner's list that the machine dropped activity: its spool was
+// full (ADR 0022). Told again, the same gap replaces itself.
+func (h *Handler) takeGap(host string, l *link, it *hostpb.Item) Outcome {
+	var p struct {
+		From  time.Time `json:"from"`
+		To    time.Time `json:"to"`
+		Count int       `json:"count"`
+	}
+
+	_ = json.Unmarshal(it.GetPayload(), &p) // what cannot be read is shown as empty
+
+	count, from, to := max(p.Count, 0), p.From.UTC().Format(api.HostTime), p.To.UTC().Format(api.HostTime)
+	a := api.HostAttention{
+		ID: fmt.Sprintf("gap-%s-%d", oneLine(it.GetSeq().GetEpoch(), maxWord), it.GetSeq().GetN()), Kind: kindActivityGap, Name: "activity",
+		Reason: fmt.Sprintf("the spool was full: %d activity entries from %s to %s were dropped", count, from, to),
+		At:     to, Count: count, From: from, To: to,
+	}
+
+	h.logger.Warn("a machine dropped activity", slog.String("host", host), slog.Int("count", max(p.Count, 0)))
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	gaps := slices.DeleteFunc(slices.Clone(l.record.Gaps), func(g api.HostAttention) bool { return g.ID == a.ID })
+	gaps = append(gaps, a)
+	l.record.Gaps = gaps[max(0, len(gaps)-maxRefused):]
+
+	return Outcome{State: Accepted}
+}
+
 // attention is what the owner has not seen yet.
 func (r *record) attention() []api.HostAttention {
 	out := []api.HostAttention{}
 
-	for _, a := range r.Refused {
+	for _, a := range slices.Concat(r.Refused, r.Gaps) {
 		if !slices.Contains(r.Dismissed, a.ID) {
 			out = append(out, a)
 		}

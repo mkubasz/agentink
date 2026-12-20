@@ -35,25 +35,52 @@ const (
 	flagProject = "--project"
 	cmdMission  = "mission"
 	verbLaunch  = "launch"
+	flagHost    = "--host"
 
 	stateStopped = "stopped"
 )
 
 // hostRex stands in for Rex. It keeps the request of every launch, and a block ends as
-// the test writes it down in <block>.process.
+// the test writes it down in <block>.process. While <rex>/hold is there a launch waits,
+// after it wrote asked.<n>. The agent's program is the process $REX_CHILD, which lives
+// as long as the test, in the launch's directory. Each launch makes its pane in the
+// project's session, as Rex does, so a launch whose answer was lost can be found.
 const hostRex = `#!/bin/sh
 D="$(dirname "$0")/rex"
 mkdir -p "$D"
+field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' "$2" | head -n 1; }
 case "$*" in
-*session.list*) echo '{"sessions":[]}' ;;
-*session.create*)
+*session.list_blocks*)
+  printf '{"blocks":['
+  sep=
+  for f in "$D"/b*.pane; do
+    [ -f "$f" ] || continue
+    B=$(basename "$f" .pane)
+    [ -f "$D/$B.closed" ] && continue
+    printf '%s%s' "$sep" "$(cat "$f")"
+    sep=,
+  done
+  echo ']}' ;;
+*session.list*)
+  if [ -f "$D/session" ]; then echo "{\"sessions\":[{\"session_id\":\"session:s\",\"label\":\"$(cat "$D/session")\"}]}"; else echo '{"sessions":[]}'; fi ;;
+*session.create*|*session.new_window*)
   N=$(ls "$D" | grep -c '^launch')
-  cat >"$D/launch.$N.part" && mv "$D/launch.$N.part" "$D/launch.$N.json"
-  echo "{\"session_id\":\"session:s$N\",\"initial_windows\":[{\"window_id\":\"window:w$N\",\"block_ids\":[\"block:b$N\"],\"revision\":1}]}" ;;
+  cat >"$D/launch.$N.part"
+  touch "$D/asked.$N"
+  while [ -f "$D/hold" ]; do sleep 0.1; done
+  sed -n 's/.*"label":"\(agentink[^"]*\)".*/\1/p' "$D/launch.$N.part" | head -n 1 >"$D/session.new"
+  [ -s "$D/session.new" ] && mv "$D/session.new" "$D/session"
+  field cwd "$D/launch.$N.part" >"$D/b$N.cwd"
+  echo "{\"block_id\":\"block:b$N\",\"label\":\"$(field window_label "$D/launch.$N.part")\",\"window_id\":\"window:w$N\"}" >"$D/b$N.pane"
+  mv "$D/launch.$N.part" "$D/launch.$N.json"
+  case "$*" in
+  *session.create*) echo "{\"session_id\":\"session:s\",\"initial_windows\":[{\"window_id\":\"window:w$N\",\"block_ids\":[\"block:b$N\"],\"revision\":1}]}" ;;
+  *) echo "{\"window_id\":\"window:w$N\",\"block_ids\":[\"block:b$N\"],\"revision\":1}" ;;
+  esac ;;
 *block.method*)
   B=$(sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
   if [ -f "$D/$B.closed" ]; then echo 'Error: block target "block:'$B'" not found' >&2; exit 3; fi
-  if [ -f "$D/$B.process" ]; then cat "$D/$B.process"; else echo '{"last_exit":null,"foreground":{"name":"claude"}}'; fi ;;
+  if [ -f "$D/$B.process" ]; then cat "$D/$B.process"; else echo '{"last_exit":null,"foreground":{"name":"claude"},"child":{"pid":'"${REX_CHILD:-$PPID}"',"name":"claude","cwd":"'"$(cat "$D/$B.cwd" 2>/dev/null)"'"}}'; fi ;;
 *block.close*)
   B=$(sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
   touch "$D/$B.closed"
@@ -79,7 +106,7 @@ func newPlace(t *testing.T, root, name, profiles string, env ...string) *place {
 	p.env = append([]string{
 		"HOME=" + p.home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.Getenv("TMPDIR"),
 		"AGENTINK_DATA=" + p.path("data"), "AGENTINK_SOCKET=" + p.path("d.sock"), "AGENTINK_REX=" + p.path("rex.sh"),
-		"AGENTINK_BIN=" + binary(t, "ink"), "GIT_CONFIG_NOSYSTEM=1",
+		"AGENTINK_BIN=" + binary(t, "ink"), "GIT_CONFIG_NOSYSTEM=1", "REX_CHILD=" + strconv.Itoa(os.Getpid()),
 	}, env...)
 
 	return p
@@ -130,7 +157,7 @@ func (p *place) start(end syscall.Signal, name, program string, args ...string) 
 
 		select {
 		case err := <-done:
-			if err != nil {
+			if err != nil && !killed(cmd) {
 				p.t.Errorf("%s: %v\n%s", name, err, mustRead(p.t, p.path(name+".log")))
 			}
 		case <-time.After(20 * time.Second):
@@ -145,6 +172,13 @@ func (p *place) start(end syscall.Signal, name, program string, args ...string) 
 	p.t.Cleanup(stop)
 
 	return cmd.Process, stop
+}
+
+// killed is true for a process the test killed: nothing else sends SIGKILL.
+func killed(cmd *exec.Cmd) bool {
+	ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
+
+	return ok && ws.Signaled() && ws.Signal() == syscall.SIGKILL
 }
 
 func (p *place) ink(args ...string) string {
@@ -229,14 +263,18 @@ type hostRig struct {
 	root     string
 	hub, vps *place
 	repo     string // the project on the hub
+	addr     string // where the hub takes machines
+	opts     rigOptions
 	daemon   *os.Process
 	stopVPS  func()
+	stopHub  func()
 }
 
 type rigOptions struct {
 	cloneURL string // what git reads in the place of https://github.com/; empty is a local repository
 	limit    int
 	nohup    bool
+	spoolMB  string // --spool-mb of the daemon; empty is its default
 }
 
 const hostProfiles = `{"profiles":[{"id":"claude","label":"Claude","binary":"claude","args":[],"prompt_flag":"-p","env":{"WHERE":%q}}]}`
@@ -259,10 +297,8 @@ func newHostRig(t *testing.T, opts rigOptions) *hostRig {
 	r.vps = newPlace(t, root, "vps", fmt.Sprintf(hostProfiles, hostName))
 	r.seed(opts.cloneURL)
 
-	addr := freeAddr(t)
-	r.hub.start(syscall.SIGTERM, "inkd", binary(t, "inkd"), "--host-listen", addr, "--http-listen", freeAddr(t), "--webdav-listen", "off", "--render", "off",
-		"--obsidian-backup", "off", "--steward-offline", "--enable-agent-launch")
-	waitFor(t, 20*time.Second, func() bool { return exists(r.hub.path("d.sock")) })
+	r.addr, r.opts = freeAddr(t), opts
+	r.startHub()
 
 	r.hub.ink("project", "add", r.repo, "--slug", hostProject)
 
@@ -271,7 +307,26 @@ func newHostRig(t *testing.T, opts rigOptions) *hostRig {
 		t.Fatal(err)
 	}
 
-	r.vps.ink("host", "join", "--hub", addr, "--code", added.Code)
+	r.vps.ink("host", "join", "--hub", r.addr, "--code", added.Code)
+	r.startVPS()
+
+	return r
+}
+
+// startHub starts inkd on the hub's data, also again.
+func (r *hostRig) startHub() {
+	r.t.Helper()
+
+	_ = os.Remove(r.hub.path("d.sock"))
+	_, r.stopHub = r.hub.start(syscall.SIGTERM, "inkd", binary(r.t, "inkd"), "--host-listen", r.addr, "--http-listen", freeAddr(r.t), "--webdav-listen", "off",
+		"--render", "off", "--obsidian-backup", "off", "--steward-offline", "--enable-agent-launch")
+	waitFor(r.t, 20*time.Second, func() bool { return exists(r.hub.path("d.sock")) })
+}
+
+// startVPS starts the daemon, also again, and waits for the hub to see it.
+func (r *hostRig) startVPS() {
+	t, opts := r.t, r.opts
+	t.Helper()
 
 	limit := opts.limit
 	if limit == 0 {
@@ -279,6 +334,9 @@ func newHostRig(t *testing.T, opts rigOptions) *hostRig {
 	}
 
 	run := []string{binary(t, "ink"), "host", "run", "--limit", strconv.Itoa(limit)}
+	if opts.spoolMB != "" {
+		run = append(run, "--spool-mb", opts.spoolMB)
+	}
 
 	switch {
 	case opts.nohup:
@@ -294,9 +352,69 @@ func newHostRig(t *testing.T, opts rigOptions) *hostRig {
 		r.daemon, r.stopVPS = r.vps.start(syscall.SIGHUP, "daemon", run[0], run[1:]...) // as when ssh goes away
 	}
 
-	waitFor(t, 20*time.Second, func() bool { return strings.Contains(r.hub.ink("host", "ls"), "connected") })
+	r.connected()
+}
 
-	return r
+func (r *hostRig) connected() {
+	r.t.Helper()
+
+	waitFor(r.t, 20*time.Second, func() bool { return r.host().Reach == api.HostConnected })
+}
+
+// host is the machine as the panel sees it.
+func (r *hostRig) host() api.Host {
+	r.t.Helper()
+
+	status, body := r.get("/v1/hosts")
+	if status != http.StatusOK {
+		r.t.Fatalf("hosts: %d %s", status, body)
+	}
+
+	var list api.HostsResponse
+	if err := json.Unmarshal([]byte(body), &list); err != nil || len(list.Hosts) != 1 {
+		r.t.Fatalf("hosts: %v %s", err, body)
+	}
+
+	return list.Hosts[0]
+}
+
+// launchAside starts a launch that may wait for long, and gives what it printed.
+func (r *hostRig) launchAside(args ...string) <-chan string {
+	r.t.Helper()
+
+	out := make(chan string, 1)
+	cmd := inkCmd(binary(r.t, "ink"), append([]string{cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--json"}, args...)...)
+	cmd.Env, cmd.Dir = r.hub.env, r.hub.home
+
+	go func() {
+		b, _ := cmd.CombinedOutput()
+		out <- string(b)
+	}()
+
+	return out
+}
+
+// held waits until Rex has the n-th launch and holds it: the mission that is not one
+// of the n before it.
+func (r *hostRig) held(n int, before ...string) api.MissionView {
+	r.t.Helper()
+
+	waitFor(r.t, 20*time.Second, func() bool { return exists(r.vps.path(fmt.Sprintf("rex/asked.%d", n))) })
+
+	var m api.MissionView
+
+	waitFor(r.t, 20*time.Second, func() bool {
+		list := r.missions()
+		for _, v := range list {
+			if !slices.Contains(before, v.MissionID) {
+				m = v
+			}
+		}
+
+		return len(list) == n+1
+	})
+
+	return m
 }
 
 // seed makes the project: "GitHub", and the hub's clone with one commit that only the
@@ -465,7 +583,7 @@ func TestE2E_HostMissionLaunchToStop(t *testing.T) {
 	t.Parallel()
 
 	r := newHostRig(t, rigOptions{})
-	m := r.launch("--host", hostName, "--profile", "claude", "--spec-id", "S-1", "do the thing")
+	m := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "do the thing")
 
 	if m.Status != stateKey || m.Host != hostName || m.Cwd != "" {
 		t.Fatalf("launched: %+v", m)
@@ -489,7 +607,7 @@ func TestE2E_HostMissionLaunchToStop(t *testing.T) {
 		t.Error("an agent's entry is in the event log")
 	}
 
-	if out := r.hub.refused(cmdMission, verbLaunch, flagProject, hostProject, "--host", hostName, "--profile", "claude", "--spec-id", "S-1", "again"); !strings.Contains(out, "S-1") {
+	if out := r.hub.refused(cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "again"); !strings.Contains(out, "S-1") {
 		t.Errorf("a second mission of a busy spec: %s", out)
 	}
 
@@ -501,7 +619,7 @@ func TestE2E_HostMissionLaunchToStop(t *testing.T) {
 		t.Fatal("the agent's pane is open after Stop")
 	}
 
-	second := r.launch("--host", hostName, "--profile", "claude", "--spec-id", "S-1", "go on")
+	second := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "go on")
 	r.vps.write("rex/b1.process", `{"last_exit":{"exit_code":0}}`, 0o600)
 
 	if m := r.wait(second.MissionID, "finished"); m.ExitCode == nil || *m.ExitCode != 0 || m.RemoteDir != pane.Cwd {
@@ -538,6 +656,9 @@ func TestE2E_HostLocal(t *testing.T) {
 		"mac-unchanged":  qaMacUnchanged,
 		"revoke":         qaRevoke,
 		"nohup":          qaNohup,
+		"overflow":       qaOverflow,
+		"launch-cut":     qaLaunchCut,
+		"uncertain":      qaUncertain,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -558,7 +679,7 @@ func qaNohup(t *testing.T) {
 
 	time.Sleep(500 * time.Millisecond) // it would be gone by then
 
-	m := r.launch("--host", hostName, "--profile", "claude", "do the thing")
+	m := r.launch(flagHost, hostName, "--profile", "claude", "do the thing")
 	t.Logf("after SIGHUP: %s", r.wait(m.MissionID, "running").Status)
 }
 
@@ -595,7 +716,7 @@ func qaStopClone(t *testing.T) {
 		defer close(launched)
 
 		// This waits for the clone, which Stop ends.
-		cmd := inkCmd(binary(t, "ink"), cmdMission, verbLaunch, flagProject, hostProject, "--host", hostName, "--profile", "claude", "--json", "wait")
+		cmd := inkCmd(binary(t, "ink"), cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--json", "wait")
 		cmd.Env, cmd.Dir = r.hub.env, r.hub.home
 		_ = cmd.Run()
 	}()
@@ -638,12 +759,12 @@ func qaLaunchRefused(t *testing.T) {
 	t.Helper()
 
 	r := newHostRig(t, rigOptions{limit: 1})
-	launch := []string{cmdMission, verbLaunch, flagProject, hostProject, "--host", hostName, "--profile", "claude"}
+	launch := []string{cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude"}
 
 	before := r.vps.homeFiles()
 	for why, args := range map[string][]string{
-		"unknown machine": {cmdMission, verbLaunch, flagProject, hostProject, "--host", "vps-9", "x"},
-		"unknown profile": {cmdMission, verbLaunch, flagProject, hostProject, "--host", hostName, "--profile", "nope", "x"},
+		"unknown machine": {cmdMission, verbLaunch, flagProject, hostProject, flagHost, "vps-9", "x"},
+		"unknown profile": {cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "nope", "x"},
 	} {
 		t.Logf("%s: %s", why, strings.TrimSpace(r.hub.refused(args...)))
 	}
@@ -729,7 +850,7 @@ func qaMacPaths(t *testing.T) {
 	t.Helper()
 
 	r := newHostRig(t, rigOptions{})
-	m := r.launch("--host", hostName, "--profile", "claude", "work")
+	m := r.launch(flagHost, hostName, "--profile", "claude", "work")
 
 	// The project here has a change that is not the mission's.
 	r.hub.write("repos/app/README.md", "changed on the hub\n", 0o600)
@@ -760,7 +881,7 @@ func qaNoSecrets(t *testing.T) {
 	t.Helper()
 
 	r := newHostRig(t, rigOptions{})
-	m := r.launch("--host", hostName, "--profile", "claude", "--spec-id", "S-1", "work")
+	m := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "work")
 
 	if got := r.vps.launches()[0].Env["WHERE"]; got != hostName {
 		t.Fatalf("the agent's profile is of %q", got)
@@ -795,7 +916,7 @@ func qaMacUnchanged(t *testing.T) {
 	r := newHostRig(t, rigOptions{limit: 1})
 	head, status := r.git("rev-parse", "HEAD"), r.git("status", "--porcelain")
 
-	remote := r.launch("--host", hostName, "--profile", "claude", "--spec-id", "S-1", "there")
+	remote := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "there")
 	local := r.launch("--profile", "claude", "--spec-id", "S-1", "here")
 
 	if local.Status != stateKey || local.Host != "" || local.Cwd == "" || len(r.hub.launches()) != 1 {
@@ -827,7 +948,7 @@ func qaRevoke(t *testing.T) {
 	t.Helper()
 
 	r := newHostRig(t, rigOptions{})
-	m := r.launch("--host", hostName, "--profile", "claude", "work")
+	m := r.launch(flagHost, hostName, "--profile", "claude", "work")
 
 	t.Logf("without --stop: %s", strings.TrimSpace(r.hub.refused("host", "revoke", hostName)))
 	r.hub.ink("host", "revoke", hostName, "--stop")
@@ -836,10 +957,10 @@ func qaRevoke(t *testing.T) {
 		t.Fatalf("after the revoke: %+v", m)
 	}
 
-	t.Logf("a launch after it: %s", strings.TrimSpace(r.hub.refused(cmdMission, verbLaunch, flagProject, hostProject, "--host", hostName, "--profile", "claude", "x")))
+	t.Logf("a launch after it: %s", strings.TrimSpace(r.hub.refused(cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "x")))
 
 	away := newHostRig(t, rigOptions{})
-	m = away.launch("--host", hostName, "--profile", "claude", "work")
+	m = away.launch(flagHost, hostName, "--profile", "claude", "work")
 	away.stopVPS()
 	away.hub.ink("host", "revoke", hostName, "--stop")
 
@@ -849,4 +970,159 @@ func qaRevoke(t *testing.T) {
 	if m.Status != "failed" || !strings.Contains(m.Reason, "state unknown") {
 		t.Fatalf("a machine that is away: %+v", m)
 	}
+}
+
+// qaOverflow (G8): while the hub is away the machine's spool fills. The oldest
+// activity goes, one gap with its count stands in, and the hub shows it; what is not
+// activity, the end of the mission, still comes.
+func qaOverflow(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{spoolMB: "0.02"})
+	m := r.launch(flagHost, hostName, "--profile", "claude", "busy")
+	env := r.vps.launches()[0].Env
+
+	r.hook(env, "01-SessionStart.json")
+	waitFor(t, 20*time.Second, func() bool { return len(r.timeline(m.MissionID)) >= 1 })
+
+	r.stopHub()
+
+	const entries = 60
+	for range entries {
+		r.hook(env, "04-PostToolUse.json")
+	}
+
+	r.vps.write("rex/b0.process", `{"last_exit":{"exit_code":0}}`, 0o600)
+	time.Sleep(2 * time.Second) // the daemon looks at its panes every second
+
+	r.startHub()
+	r.connected()
+
+	got := r.wait(m.MissionID, "finished")
+
+	var gap api.HostAttention
+
+	waitFor(t, 20*time.Second, func() bool {
+		for _, a := range r.host().Attention {
+			if a.Kind == "activity_gap" {
+				gap = a
+			}
+		}
+
+		return gap.Kind != ""
+	})
+
+	t.Logf("the mission: %s; the gap: %s", got.Status, gap.Reason)
+
+	if !strings.Contains(gap.Reason, " activity entries ") || strings.Contains(gap.Reason, " 0 activity") {
+		t.Fatalf("the gap: %+v", gap)
+	}
+}
+
+// qaLaunchCut (G30): the link breaks after the launch went out. The mission is not
+// failed: it waits, and then runs, with one agent.
+func qaLaunchCut(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{})
+	r.vps.write("rex/hold", "", 0o600)
+
+	out := r.launchAside("cut")
+	m := r.held(0)
+
+	r.stopHub()
+	<-out
+	r.startHub()
+
+	m = r.mission(m.MissionID)
+	t.Logf("after the cut: %s (%s)", m.Status, m.HostNote)
+
+	if m.Status != "launching" {
+		t.Fatalf("after the cut: %+v", m)
+	}
+
+	if err := os.Remove(r.vps.path("rex/hold")); err != nil {
+		t.Fatal(err)
+	}
+
+	r.connected()
+	m = r.wait(m.MissionID, stateKey)
+
+	r.stopVPS()
+	r.startVPS()
+	time.Sleep(2 * time.Second) // a launch sent again would have come by now
+
+	if n := len(r.vps.launches()); n != 1 || r.mission(m.MissionID).Status != stateKey {
+		t.Fatalf("%d agents, the mission %+v", n, r.mission(m.MissionID))
+	}
+}
+
+// qaUncertain (G41): the daemon dies while Rex starts the agent. Started again, it
+// does not know whether the agent runs: the mission is uncertain, nothing starts it a
+// second time, and Stop finds the pane Rex made and closes it. A pane the owner closed
+// by hand is nothing to close: that Stop ends the mission at once.
+func qaUncertain(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{})
+	m := r.crashLaunch(0)
+
+	r.stopVPS()
+	r.startVPS()
+	time.Sleep(2 * time.Second) // a launch sent again would have come by now
+
+	if n := len(r.vps.launches()); n != 1 {
+		t.Fatalf("%d agents", n)
+	}
+
+	m = r.decode(r.hub.ink(cmdMission, "stop", m.MissionID, "--json"))
+	t.Logf("after Stop: %s, %q", m.Status, m.Reason)
+
+	if m.Status != stateStopped || m.Reason != "" || !exists(r.vps.path("rex/b0.closed")) {
+		t.Fatalf("after Stop: %+v; the pane closed: %v", m, exists(r.vps.path("rex/b0.closed")))
+	}
+
+	other := r.crashLaunch(1, m.MissionID)
+	r.vps.write("rex/b1.closed", "", 0o600) // the owner closed the pane
+
+	other = r.decode(r.hub.ink(cmdMission, "stop", other.MissionID, "--json"))
+	t.Logf("after Stop of a closed pane: %s, %q", other.Status, other.Reason)
+
+	if other.Status != stateStopped || !strings.Contains(other.Reason, "no pane") {
+		t.Fatalf("after Stop: %+v", other)
+	}
+}
+
+// crashLaunch kills the daemon while Rex holds the n-th launch, and starts it again
+// after Rex made the pane: the mission it returns is uncertain.
+func (r *hostRig) crashLaunch(n int, before ...string) api.MissionView {
+	r.t.Helper()
+
+	r.vps.write("rex/hold", "", 0o600)
+
+	out := r.launchAside("crash")
+	m := r.held(n, before...)
+
+	if err := r.daemon.Kill(); err != nil {
+		r.t.Fatal(err)
+	}
+
+	r.stopVPS()
+
+	if err := os.Remove(r.vps.path("rex/hold")); err != nil {
+		r.t.Fatal(err)
+	}
+
+	waitFor(r.t, 20*time.Second, func() bool { return exists(r.vps.path(fmt.Sprintf("rex/b%d.pane", n))) })
+	r.startVPS()
+	r.t.Logf("the launch said: %s", strings.TrimSpace(<-out))
+
+	waitFor(r.t, 20*time.Second, func() bool {
+		m = r.mission(m.MissionID)
+
+		return m.HostNote == "uncertain"
+	})
+	r.t.Logf("after the crash: %s (%s)", m.Status, m.HostNote)
+
+	return m
 }

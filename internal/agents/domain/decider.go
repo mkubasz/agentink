@@ -347,17 +347,18 @@ func DecideHostLaunchOutcome(cur api.MissionView, out HostOutcome) HostDecision 
 
 // DecideHostStopRefused takes the note of a stop away: the mission goes on. One that
 // did not run yet gets the note that it had before. When that is a stop as well, an
-// earlier one is still on its way.
-func DecideHostStopRefused(cur api.MissionView, before string) HostDecision {
+// earlier one is still on its way. reason, why the machine refused, stays beside the
+// mission until its next news, also when nobody waited for the answer any more.
+func DecideHostStopRefused(cur api.MissionView, before, reason string) HostDecision {
 	if IsTerminalMissionStatus(cur.Status) || cur.HostNote != StopWaitingNote(cur.Host) || before == cur.HostNote {
 		return HostDecision{}
 	}
 
 	if cur.Status == MissionStatusRunning {
-		return HostDecision{EventMissionRunning, MissionRunningData{MissionID: cur.MissionID, RuntimeKind: RuntimeKindHost}}
+		return HostDecision{EventMissionRunning, MissionRunningData{MissionID: cur.MissionID, RuntimeKind: RuntimeKindHost, Reason: reason}}
 	}
 
-	return HostDecision{EventMissionLaunching, MissionLaunchingData{MissionID: cur.MissionID, RuntimeKind: RuntimeKindHost, HostNote: before}}
+	return HostDecision{EventMissionLaunching, MissionLaunchingData{MissionID: cur.MissionID, RuntimeKind: RuntimeKindHost, HostNote: before, Reason: reason}}
 }
 
 // DecideHostStopWaiting writes down that the owner asked for the end.
@@ -372,4 +373,107 @@ func DecideHostStopWaiting(cur api.MissionView) HostDecision {
 	}
 
 	return HostDecision{EventMissionLaunching, MissionLaunchingData{MissionID: cur.MissionID, RuntimeKind: RuntimeKindHost, HostNote: note}}
+}
+
+// HostListed is a mission as a machine lists it when it connects: live, uncertain,
+// or ended with the end not yet at the hub.
+type HostListed struct {
+	MissionID string
+	Status    string // launching, running, uncertain, finished, failed or stopped
+	Granted   bool   // the machine may see the mission's project
+	Queued    MissionQueuedData
+	RemoteDir string
+}
+
+// HostListAction is what the hub does about one mission once it compared its
+// missions on a machine with the machine's list.
+type HostListAction struct {
+	MissionID string
+	Stop      bool                // send a Stop: the hub ended it and the machine still runs it
+	Register  *MissionQueuedData  // the hub lost it (restored from a copy): it is written down again first
+	Report    api.HostMissionItem // what the hub writes down, as if the machine said it
+}
+
+// DecideHostList compares the hub's live missions on a machine with what the
+// machine lists when it connects (ADR 0022). A mission the machine does not know,
+// with no command on its way there, ended there unseen; one the hub ended that the
+// machine still runs gets a Stop; one whose launch nobody can vouch for is
+// uncertain. Missions of a terminal belong to their hooks and are left alone. One
+// the hub does not have at all is written down again, when its project is granted.
+func DecideHostList(host string, live []api.MissionView, known func(string) (api.MissionView, bool), listed []HostListed, waiting map[string]bool) []HostListAction {
+	there := make(map[string]string, len(listed))
+	for _, l := range listed {
+		there[l.MissionID] = l.Status
+	}
+
+	var out []HostListAction
+
+	for _, m := range live {
+		if m.Host != host || m.Origin == OriginTerminal || waiting[m.MissionID] {
+			continue
+		}
+
+		if act, ok := decideHubMission(host, m, there); ok {
+			out = append(out, act)
+		}
+	}
+
+	for _, l := range listed {
+		if act, ok := decideListedMission(host, l, known, waiting); ok {
+			out = append(out, act)
+		}
+	}
+
+	return out
+}
+
+// decideHubMission is what becomes of a mission the hub has as live on the machine.
+func decideHubMission(host string, m api.MissionView, there map[string]string) (HostListAction, bool) {
+	status, ok := there[m.MissionID]
+
+	switch {
+	case !ok:
+		return HostListAction{MissionID: m.MissionID, Report: api.HostMissionItem{
+			Status: MissionStatusFailed, Reason: host + " no longer knows this mission",
+		}}, true
+	case status == HostNoteUncertain && m.HostNote != HostNoteUncertain && m.HostNote != StopWaitingNote(host):
+		return HostListAction{MissionID: m.MissionID, Report: api.HostMissionItem{
+			Status: MissionStatusLaunching, Note: HostNoteUncertain,
+		}}, true
+	default:
+		return HostListAction{}, false
+	}
+}
+
+// decideListedMission is what becomes of a mission the machine lists as live.
+func decideListedMission(host string, l HostListed, known func(string) (api.MissionView, bool), waiting map[string]bool) (HostListAction, bool) {
+	if l.Status != MissionStatusLaunching && l.Status != MissionStatusRunning && l.Status != HostNoteUncertain {
+		return HostListAction{}, false
+	}
+
+	m, ok := known(l.MissionID)
+
+	switch {
+	case !ok && l.Granted && l.Queued.Project != "":
+		return registerListed(host, l), true
+	// A terminal's session belongs to its hooks: the hub marks its end, it sends nothing.
+	case ok && m.Host == host && IsTerminalMissionStatus(m.Status) && !waiting[l.MissionID] &&
+		m.Origin != OriginTerminal && l.Queued.Origin != OriginTerminal:
+		return HostListAction{MissionID: l.MissionID, Stop: true}, true
+	default:
+		return HostListAction{}, false
+	}
+}
+
+// registerListed writes a listed mission down as the machine names it.
+func registerListed(host string, l HostListed) HostListAction {
+	q := l.Queued
+	q.MissionID, q.Host, q.RuntimeKind = l.MissionID, host, RuntimeKindHost
+
+	report := api.HostMissionItem{Status: l.Status, RemoteDir: l.RemoteDir}
+	if l.Status == HostNoteUncertain {
+		report = api.HostMissionItem{Status: MissionStatusLaunching, Note: HostNoteUncertain, RemoteDir: l.RemoteDir}
+	}
+
+	return HostListAction{MissionID: l.MissionID, Register: &q, Report: report}
 }

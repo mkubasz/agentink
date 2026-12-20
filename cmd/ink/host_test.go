@@ -301,3 +301,46 @@ func TestHostCLI_ProjectAdd(t *testing.T) {
 	hub.ok("host", "revoke", "vps-1")
 	<-ran
 }
+
+// ADR 0022: AgentInk never writes Claude's folder trust, so `project add` ends
+// with the one step the owner does by hand, naming the clone.
+func TestHostProjectAdd_PrintsTrustStep(t *testing.T) {
+	t.Parallel()
+
+	socket, addr := hubWithPort(t)
+	hub, here := terminal{t, socket, nil}, machineTerminal(t)
+
+	var added api.AddHostResponse
+
+	hub.json(&added, "host", "add", "vps-1")
+	here.ok("host", "join", "--hub", addr, "--code", added.Code)
+
+	ran := make(chan result, 1)
+
+	go func() { ran <- ink(here.socket, here.env, "/", "", "host", "run") }()
+
+	here.waitStatus(addr + ": connected")
+
+	dir := filepath.Join(shortSocketDir(t), "repo")
+	if out, err := exec.CommandContext(t.Context(), "git", "init", "-q", dir).CombinedOutput(); err != nil { //nolint:gosec // G204: the test's own directory
+		t.Fatalf("%v\n%s", err, out)
+	}
+
+	out := here.ok("host", "project", "add", ownProject, "--dir", dir)
+	want := "last step, by hand, once on this machine: run `claude` in " + dir + " and trust the folder; AgentInk never writes that consent into Claude's settings\n"
+
+	if !strings.HasSuffix(out, want) {
+		t.Fatalf("project add does not end with the trust step:\n%s", out)
+	}
+
+	var res api.HostProjectResponse
+
+	here.json(&res, "host", "project", "add", ownProject, "--dir", dir)
+
+	if res.Dir != dir {
+		t.Fatalf("--json: %+v", res)
+	}
+
+	hub.ok("host", "revoke", "vps-1")
+	<-ran
+}

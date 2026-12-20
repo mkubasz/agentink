@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
@@ -38,7 +39,6 @@ var (
 	errOwnLimit   = errors.New("it runs as many missions as it may")
 	errSpecBusy   = errors.New("the spec has a mission there already")
 	errStopped    = errors.New("the mission was stopped before it started")
-	errNotKnown   = errors.New("nobody knows if its agent started: look in Rex there")
 	errNotRunning = errors.New("the mission does not run there")
 )
 
@@ -50,6 +50,7 @@ type Launcher struct {
 	Skills   *domain.SkillsCatalog
 	InkBin   string        // the `ink` that the account's hooks run
 	Poll     time.Duration // how often Rex is asked about live missions; 0 is 3 s
+	Machine  Machine       // who a process is; nil is this system's own
 }
 
 // missionRecord is what the disk knows of a mission here.
@@ -70,6 +71,8 @@ type missionRecord struct {
 	Skipped     []string             `json:"skipped,omitempty"`
 	Asked       bool                 `json:"asked,omitempty"` // Rex was asked for the agent, so there may be one
 	Handle      *domain.LaunchHandle `json:"handle,omitempty"`
+	Program     *program             `json:"program,omitempty"` // who the agent is: a pane is not the program
+	Report      *hostpb.Seq          `json:"report,omitempty"`  // the spool's last item about it
 	Created     time.Time            `json:"created"`
 	Changed     time.Time            `json:"changed"`
 	Told        bool                 `json:"told,omitempty"` // the spool has this state
@@ -80,12 +83,14 @@ func (r *missionRecord) live() bool {
 }
 
 type mission struct {
-	changing sync.Mutex // held by the one who moves the mission on
+	changing    sync.Mutex  // held by the one who moves the mission on
+	identifying atomic.Bool // its launch still asks Rex for the program: a look leaves it
 
 	// Guarded by missions.mu.
-	rec  missionRecord
-	quit context.CancelFunc // ends the preparing; nil when there is none
-	stop bool               // asked to end while it was being prepared
+	rec      missionRecord
+	quit     context.CancelFunc // ends the preparing; nil when there is none
+	stop     bool               // asked to end while it was being prepared
+	restored bool               // read from the disk and not looked at since
 }
 
 // missions runs the hub's commands about missions (ADR 0022). A mission's record
@@ -125,13 +130,17 @@ func openMissions(m *missions, dataDir string) (*missions, error) {
 			return nil, fmt.Errorf("hostd: %s: %w", name, err)
 		}
 
-		// Rex was never asked, so no agent runs and none will.
-		if rec.Status == domain.MissionStatusLaunching && !rec.Asked {
+		switch {
+		case rec.Status == domain.MissionStatusLaunching && !rec.Asked:
+			// Rex was never asked, so no agent runs and none will.
 			rec.Status, rec.Note, rec.Told = domain.MissionStatusFailed, "", false
 			rec.Reason = "the daemon stopped while it prepared the mission"
+		case rec.Status == domain.MissionStatusLaunching && rec.Handle == nil && rec.Note != domain.HostNoteUncertain:
+			// Rex was asked and never answered: there may be an agent, and nobody can say.
+			rec.Note, rec.Told = domain.HostNoteUncertain, false
 		}
 
-		m.all[rec.ID] = &mission{rec: rec}
+		m.all[rec.ID] = &mission{rec: rec, restored: rec.live()}
 	}
 
 	return m, nil
@@ -174,8 +183,14 @@ func (s *missions) launch(ctx context.Context, l *hostpb.Launch) Outcome {
 	defer m.changing.Unlock()
 
 	req, err := s.prepare(preparing, m, l)
+
+	var boot string
 	if err == nil {
-		err = s.commit(m)
+		boot, err = s.machine().Boot(ctx)
+	}
+
+	if err == nil {
+		err = s.commit(m, boot)
 	}
 
 	if err != nil {
@@ -186,14 +201,19 @@ func (s *missions) launch(ctx context.Context, l *hostpb.Launch) Outcome {
 
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		// Rex may have made the pane: the mission is uncertain until a Stop settles it.
+		s.change(m, func(r *missionRecord) { r.Note = domain.HostNoteUncertain })
+
 		return Outcome{State: StateUncertain, Reason: "Rex did not answer: " + err.Error()}
 	case err != nil:
 		return s.giveUp(ctx, m, err)
 	}
 
-	s.change(m, func(r *missionRecord) { r.Status, r.Note, r.Handle = domain.MissionStatusRunning, "", &handle })
+	if err := s.keep(m, func(r *missionRecord) { r.Handle = &handle }); err != nil {
+		s.logger.Error("the pane of a mission is not stored", slog.String("mission", l.GetMissionId()), slog.Any("error", err))
+	}
 
-	return Outcome{State: StateDone}
+	return s.identify(ctx, m)
 }
 
 // stoppedBefore answers a launch that came after its stop. The stop did what the
@@ -313,7 +333,7 @@ func (s *missions) prepare(ctx context.Context, m *mission, l *hostpb.Launch) (d
 
 // commit is the point of no return: a stop that came before it finds no agent, one
 // that comes after it waits for the agent and ends it.
-func (s *missions) commit(m *mission) error {
+func (s *missions) commit(m *mission, boot string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -321,7 +341,17 @@ func (s *missions) commit(m *mission) error {
 		return errStopped
 	}
 
-	m.quit, m.rec.Asked = nil, true
+	m.quit, m.rec.Asked, m.rec.Program = nil, true, &program{Boot: boot}
+
+	return s.write(&m.rec)
+}
+
+// keep changes the disk only: the hub hears nothing new.
+func (s *missions) keep(m *mission, do func(*missionRecord)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	do(&m.rec)
 
 	return s.write(&m.rec)
 }
@@ -366,18 +396,105 @@ func (s *missions) stopMission(ctx context.Context, c *hostpb.Stop) Outcome {
 	case !rec.live():
 		s.change(m, func(*missionRecord) {}) // said again: the hub asked because it does not know
 	case rec.Handle == nil && rec.Asked:
-		// Rex may have started the agent all the same. Called stopped, the mission would
-		// free its directory for a second agent.
-		return refused(errNotKnown)
+		return s.stopLost(ctx, m, rec)
 	case rec.Handle == nil:
 		s.end(m, domain.MissionStatusStopped, "", nil)
+	case !rec.Program.known():
+		return s.stopUnknown(ctx, m, rec)
 	default:
+		// The pane closes whatever is in it now.
 		if err := s.launcher.Runtime.Stop(ctx, *rec.Handle); err != nil {
 			return refused(err)
 		}
 
 		s.end(m, domain.MissionStatusStopped, "", nil)
 	}
+
+	return Outcome{State: StateDone}
+}
+
+// stopLost ends a mission whose launch Rex never answered: Rex is asked for the
+// pane it may have made all the same, and that pane is closed. Called stopped
+// without asking, the mission would free its directory for a second agent.
+func (s *missions) stopLost(ctx context.Context, m *mission, rec missionRecord) Outcome {
+	if s.restarted(ctx, m, rec) {
+		return Outcome{State: StateDone}
+	}
+
+	finder, ok := s.launcher.Runtime.(domain.PaneFinder)
+	if !ok {
+		return refused(errors.New(reasonNeverHeard))
+	}
+
+	handle, found, err := finder.FindPane(ctx, domain.LaunchRequest{
+		MissionID: rec.ID, Project: rec.Project, Cwd: rec.Dir,
+		Title: windowTitle(&hostpb.Launch{Project: rec.Project, SpecId: rec.SpecID, Profile: rec.Profile}),
+	}, s.others(rec.ID))
+	if err != nil {
+		return refused(err)
+	}
+
+	if !found {
+		s.end(m, domain.MissionStatusStopped, reasonRexForgot, nil)
+
+		return Outcome{State: StateDone}
+	}
+
+	if err := s.launcher.Runtime.Stop(ctx, handle); err != nil {
+		return refused(err)
+	}
+
+	s.end(m, domain.MissionStatusStopped, "", nil)
+
+	return Outcome{State: StateDone}
+}
+
+// others are what is known of the other missions, live or ended: a mission without
+// a spec has the same label as its project's others, yet none of their panes is its
+// own (Rex never gives a block id twice). A program in the directory of one whose
+// pane is not known is that one's; one whose pane is known may have a neighbour's
+// agent in its directory, so its directory says nothing.
+func (s *missions) others(id string) domain.OtherPanes {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var out domain.OtherPanes
+
+	for other, m := range s.all {
+		if other == id {
+			continue
+		}
+
+		switch {
+		case m.rec.Handle != nil:
+			out.Handles = append(out.Handles, *m.rec.Handle)
+		case m.rec.Dir != "":
+			out.Dirs = append(out.Dirs, m.rec.Dir)
+		}
+	}
+
+	return out
+}
+
+// stopUnknown ends a mission whose program was never known: Rex is asked about its
+// pane first, and a pane it does not know is nothing to close.
+func (s *missions) stopUnknown(ctx context.Context, m *mission, rec missionRecord) Outcome {
+	res, err := s.launcher.Runtime.Inspect(ctx, *rec.Handle)
+	if err != nil {
+		return refused(err)
+	}
+
+	if res.State == domain.InspectMissing {
+		s.end(m, domain.MissionStatusStopped, reasonRexForgot, nil)
+
+		return Outcome{State: StateDone}
+	}
+
+	if err := s.launcher.Runtime.Stop(ctx, *rec.Handle); err != nil {
+		return refused(err)
+	}
+
+	s.end(m, domain.MissionStatusStopped, "", nil)
 
 	return Outcome{State: StateDone}
 }
@@ -415,6 +532,14 @@ func (s *missions) input(ctx context.Context, c *hostpb.Input) Outcome {
 	rec := s.record(m)
 	if rec.Status != domain.MissionStatusRunning || rec.Handle == nil {
 		return refused(errNotRunning)
+	}
+
+	// Nothing is typed into a pane whose program is another: a shell would take it
+	// for a command.
+	if why := s.verify(ctx, rec, nil, true); why != "" {
+		s.end(m, domain.MissionStatusFailed, why, nil)
+
+		return refused(errors.New(why))
 	}
 
 	if c.GetKey() == "" {
@@ -466,28 +591,99 @@ func (s *missions) look(ctx context.Context, m *mission) {
 		s.change(m, func(*missionRecord) {})
 	}
 
-	if rec.Status != domain.MissionStatusRunning || rec.Handle == nil || s.launcher.Runtime == nil {
+	if !rec.live() || s.launcher.Runtime == nil {
+		return
+	}
+
+	// Another boot proves the agent is gone without asking Rex, which may be down,
+	// and whether or not Rex ever answered the launch.
+	if s.restarted(ctx, m, rec) {
+		return
+	}
+
+	// A launch cut after Rex answered and before the program was known.
+	cut := rec.Status == domain.MissionStatusLaunching && !rec.Program.known()
+	if rec.Handle == nil || (rec.Status != domain.MissionStatusRunning && !cut) || (cut && m.identifying.Load()) {
 		return
 	}
 
 	res, err := s.launcher.Runtime.Inspect(ctx, *rec.Handle)
+	if err != nil {
+		s.logger.Warn("Rex did not say how a mission is", slog.String("mission", rec.ID), slog.Any("error", err))
+
+		return
+	}
+
+	s.judge(ctx, m, rec, res, cut)
+}
+
+// restarted ends a mission launched before the machine last started: true when it did.
+func (s *missions) restarted(ctx context.Context, m *mission, rec missionRecord) bool {
+	why := reasonOf(rec, s.bootNow(ctx))
+	if why != "" {
+		s.end(m, domain.MissionStatusFailed, why, nil)
+	}
+
+	return why != ""
+}
+
+// bootNow is the machine's boot, or "" when the system does not say.
+func (s *missions) bootNow(ctx context.Context) string {
+	boot, err := s.machine().Boot(ctx)
+	if err != nil {
+		return ""
+	}
+
+	return boot
+}
+
+// judge takes what Rex said of a mission's pane: ended, taken up after a cut launch,
+// or compared with the program that was launched.
+func (s *missions) judge(ctx context.Context, m *mission, rec missionRecord, res domain.InspectResult, cut bool) {
+	deep := s.restored(m)
 
 	switch {
-	case err != nil:
-		s.logger.Warn("Rex did not say how a mission is", slog.String("mission", rec.ID), slog.Any("error", err))
-	case res.State == domain.InspectMissing:
-		s.end(m, domain.MissionStatusFailed, cmp.Or(res.Reason, "its window is gone"), nil)
-	case res.State == domain.InspectExited:
-		code := 0
-		if res.ExitCode != nil {
-			code = *res.ExitCode
+	case res.State != domain.InspectRunning:
+		boot, _ := s.machine().Boot(ctx) // without it the pane is only gone
+		s.ended(m, res, reasonOf(rec, boot))
+	case cut:
+		s.adopt(ctx, m, res)
+	case rec.Program != nil && (deep || res.Child != nil):
+		if why := s.verify(ctx, rec, res.Child, deep); why != "" {
+			s.end(m, domain.MissionStatusFailed, why, nil)
 		}
+	}
+}
 
-		if code == 0 {
-			s.end(m, domain.MissionStatusFinished, "", &code)
-		} else {
-			s.end(m, domain.MissionStatusFailed, cmp.Or(res.Reason, fmt.Sprintf("the agent ended with code %d", code)), &code)
-		}
+// restored is true at the first look after the daemon read the mission from the disk.
+func (s *missions) restored(m *mission) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	was := m.restored
+	m.restored = false
+
+	return was
+}
+
+// ended takes what Rex said of a pane that has no program in it any more. why, when
+// set, is said in the place of what Rex said.
+func (s *missions) ended(m *mission, res domain.InspectResult, why string) {
+	if res.State == domain.InspectMissing {
+		s.end(m, domain.MissionStatusFailed, cmp.Or(why, res.Reason, "its window is gone"), nil)
+
+		return
+	}
+
+	code := 0
+	if res.ExitCode != nil {
+		code = *res.ExitCode
+	}
+
+	if code == 0 {
+		s.end(m, domain.MissionStatusFinished, "", &code)
+	} else {
+		s.end(m, domain.MissionStatusFailed, cmp.Or(res.Reason, fmt.Sprintf("the agent ended with code %d", code)), &code)
 	}
 }
 
@@ -526,18 +722,25 @@ func (s *missions) change(m *mission, do func(*missionRecord)) {
 }
 
 func (s *missions) tell(r *missionRecord) error {
+	seq, err := s.report(r)
+	if err == nil {
+		r.Report = seq
+	}
+
+	return err
+}
+
+func (s *missions) report(r *missionRecord) (*hostpb.Seq, error) {
 	payload, err := json.Marshal(api.HostMissionItem{
 		Status: r.Status, Note: r.Note, Reason: r.Reason, ExitCode: r.ExitCode, RemoteDir: r.Dir, StartCommit: r.StartCommit, Skipped: r.Skipped,
 	})
 	if err != nil {
-		return fmt.Errorf("hostd: mission: %w", err)
+		return nil, fmt.Errorf("hostd: mission: %w", err)
 	}
 
-	_, err = s.spool.Add(&hostpb.Item{
+	return s.spool.Add(&hostpb.Item{
 		Kind: kindMission, Project: r.Project, MissionId: r.ID, At: r.Changed.Format(api.HostTime), Payload: payload,
 	}, "")
-
-	return err
 }
 
 func (s *missions) write(r *missionRecord) error {

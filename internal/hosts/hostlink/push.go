@@ -130,6 +130,8 @@ func (h *Handler) apply(ctx context.Context, host string, l *link, it *hostpb.It
 		return h.takeOutcome(ctx, host, l, it)
 	case it.GetKind() == kindSkipped:
 		return h.takeSkipped(host, it), nil
+	case it.GetKind() == kindGap:
+		return h.takeGap(host, l, it), nil
 	case project == "" && slices.Contains(projectKinds, it.GetKind()):
 		return Outcome{State: Refused, Reason: "the item names no project"}, nil
 	case project != "" && !h.hosts.Granted(host, project):

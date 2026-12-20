@@ -181,3 +181,11 @@ func orNone(list []string) string {
 
 	return strings.Join(list, ", ")
 }
+
+// trustStep is the line `ink host project add` ends with: the one step the owner
+// does by hand per project and machine. AgentInk never writes that consent into
+// Claude's settings (ADR 0022), and an agent in an untrusted folder never speaks.
+func trustStep(dir string) string {
+	return "last step, by hand, once on this machine: run `claude` in " + dir +
+		" and trust the folder; AgentInk never writes that consent into Claude's settings\n"
+}

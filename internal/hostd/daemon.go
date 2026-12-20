@@ -41,6 +41,7 @@ type Config struct {
 	Socket   string // `ink` on this machine talks to it
 	Version  string
 	Limit    int
+	Spool    int64 // bytes the spool may take before activity goes; 0 is DefaultSpoolLimit
 	Launcher Launcher
 	Executor Executor // instead of the missions of Launcher
 	Protocol int      // 0 is this build's
@@ -56,6 +57,7 @@ type Daemon struct {
 	socket   string
 	version  string
 	limit    int
+	spoolCap int64
 	protocol int
 	now      func() time.Time
 	pause    func(int) time.Duration
@@ -75,6 +77,7 @@ type Daemon struct {
 	problem string
 	dialing func() connectivity.State // set while there is no connection
 	known   hubFile
+	skew    time.Duration           // the hub's clock less this one's, when they differ by more than maxSkew
 	end     context.CancelCauseFunc // of the open session
 }
 
@@ -99,7 +102,7 @@ func Open(cfg Config) (*Daemon, error) {
 	}
 
 	d := &Daemon{
-		id: id, dataDir: cfg.DataDir, socket: cfg.Socket, version: cfg.Version, limit: cfg.Limit, protocol: cfg.Protocol,
+		id: id, dataDir: cfg.DataDir, socket: cfg.Socket, version: cfg.Version, limit: cfg.Limit, spoolCap: cfg.Spool, protocol: cfg.Protocol,
 		now: cfg.Now, pause: cfg.Pause, hello: cfg.Hello, logger: cfg.Logger, link: api.LinkConnecting,
 	}
 	d.defaults()
@@ -153,6 +156,10 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 
 	if d.spool, err = OpenSpool(d.dataDir, d.now); err != nil {
 		return err
+	}
+
+	if d.spoolCap > 0 {
+		d.spool.SetLimit(d.spoolCap)
 	}
 
 	if d.ledger, err = OpenLedger(d.dataDir); err != nil {
@@ -305,8 +312,20 @@ func (d *Daemon) contact() {
 }
 
 func (d *Daemon) met(h *hostpb.Hello) {
+	now := d.now()
+
 	d.mu.Lock()
-	d.known = hubFile{Zone: h.GetZone(), Projects: h.GetProjects(), LastContact: d.now().UTC().Round(0)}
+	d.known = hubFile{Zone: h.GetZone(), Projects: h.GetProjects(), LastContact: now.UTC().Round(0)}
+
+	// The hub's time is the one on the timeline (ADR 0022): what this machine says
+	// happened is moved by the difference when the clocks disagree.
+	d.skew = 0
+
+	if hub, err := time.Parse(api.HostTime, h.GetHubTime()); err == nil {
+		if diff := hub.Sub(now); diff > maxSkew || diff < -maxSkew {
+			d.skew = diff
+		}
+	}
 	d.mu.Unlock()
 
 	d.keepKnown()

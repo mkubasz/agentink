@@ -534,6 +534,8 @@
         <p id="exp-missions" class="page-purpose" data-i18n="expMissions" hidden>Collapsible left mission catalog (defaults to Active) paired with a live work pane featuring activities, DSL search (type:decision), and folded decisions.</p>
       </header>
 
+      <div id="missions-hosts" class="missions-hosts" hidden></div>
+
       <div id="missions-workspace" class="missions-workspace">
         <aside id="missions-list-col" class="missions-list-col" aria-label="Tracked runs">
           <div class="runs-panel-head">
@@ -1207,6 +1209,15 @@
             <option value="">Global / standalone (no project)</option>
           </select>
         </div>
+
+        <div id="m-host-field" class="mission-field" hidden>
+          <label for="m-host" class="field-label">Maszyna</label>
+          <select id="m-host" class="select-compact" aria-describedby="m-host-preview">
+            <option value="">Ten Mac</option>
+          </select>
+        </div>
+
+        <div id="m-host-preview" class="mission-field mission-field-wide mission-host-preview" role="status" aria-live="polite" hidden></div>
 
         <div class="mission-field">
           <label for="m-workflow" class="field-label">Workflow / Mode</label>

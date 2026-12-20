@@ -70,7 +70,9 @@ type hub struct {
 
 	mu       sync.Mutex
 	applied  []string
+	times    []time.Time // of each activity applied
 	missions []hostlink.Item
+	lists    [][]*hostpb.HostMission // the machine's missions, at each connect
 }
 
 func (h *hub) Join(ctx context.Context, req *hostpb.JoinRequest) (*hostpb.JoinReply, error) {
@@ -117,6 +119,10 @@ func (h *hub) Commands(req *hostpb.CommandsRequest, out hostpb.HostLink_Commands
 		return nil
 	}
 
+	h.mu.Lock()
+	h.lists = append(h.lists, req.GetMissions())
+	h.mu.Unlock()
+
 	return h.link.Commands(req, out)
 }
 
@@ -129,6 +135,7 @@ func (h *hub) Apply(_ context.Context, _ string, it hostlink.Item) (hostlink.Out
 		h.missions = append(h.missions, it)
 	} else {
 		h.applied = append(h.applied, string(it.Payload))
+		h.times = append(h.times, it.At)
 	}
 
 	return hostlink.Outcome{State: hostlink.Accepted}, nil

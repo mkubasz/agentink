@@ -1009,3 +1009,29 @@ func TestHostLink_RevokeInsideABatch(t *testing.T) {
 		t.Fatalf("after the next join: %s", got)
 	}
 }
+
+// TestHostLink_GapGoesOnTheAttentionList: the activity a full spool dropped is not
+// lost silently. The owner sees how much and when, once, also after a restart.
+func TestHostLink_GapGoesOnTheAttentionList(t *testing.T) {
+	t.Parallel()
+
+	h := startHub(t)
+	it := item(epochA, 3)
+	it.Kind, it.Project, it.Payload = "gap", "", []byte(`{"from":"2026-12-20T08:00:00Z","to":"2026-12-20T09:00:00Z","count":42}`)
+
+	if got := h.push(it); got != hostlink.Accepted {
+		t.Fatalf("results = %s", got)
+	}
+
+	h.restart()
+
+	a := h.view().Attention
+	if len(a) != 1 || a[0].Kind != "activity_gap" || a[0].At != "2026-12-20T09:00:00.000Z" || !strings.Contains(a[0].Reason, "42 activity entries") {
+		t.Fatalf("attention = %+v", a)
+	}
+
+	// The panel says it in its own words: the numbers come apart.
+	if a[0].Count != 42 || a[0].From != "2026-12-20T08:00:00.000Z" || a[0].To != a[0].At {
+		t.Fatalf("count %d, from %q, to %q", a[0].Count, a[0].From, a[0].To)
+	}
+}

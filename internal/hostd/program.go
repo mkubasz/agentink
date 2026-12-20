@@ -1,0 +1,295 @@
+package hostd
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/hostpb"
+)
+
+// Why a mission's agent is not the one that was launched (ADR 0022: a pane is not
+// the program). Rex brings its panes back after a restart, with the same ids and an
+// idle shell in them, so only the program's identity can tell.
+const (
+	reasonRestarted   = "the machine restarted"
+	reasonProgramGone = "the agent's program is gone"
+	reasonNoProgram   = "Rex did not name the agent's program"
+	reasonRexForgot   = "Rex has no pane with its agent"
+	reasonNeverHeard  = "nobody knows if its agent started: this Rex cannot be asked for its pane"
+)
+
+// identifyTries is how many times Rex is asked for the program right after a launch.
+const identifyTries = 5
+
+// Machine tells who a process is. The boot id changes with each start of the
+// machine; a start time with the pid names one process for as long as it runs.
+type Machine interface {
+	Boot(ctx context.Context) (string, error)
+	// Started is when the process started, as the system says it; empty when there
+	// is no such process.
+	Started(ctx context.Context, pid int) (string, error)
+}
+
+// program is who a mission's agent is. The boot id is written with the launch, the
+// rest once Rex has named the process.
+type program struct {
+	Boot  string `json:"boot"`
+	PID   int    `json:"pid,omitempty"`
+	Start string `json:"start,omitempty"`
+	Name  string `json:"name,omitempty"`
+}
+
+func (p *program) known() bool { return p != nil && p.PID > 0 && p.Start != "" }
+
+// OSMachine reads the identity from the system: /proc on Linux, sysctl and ps on
+// macOS.
+type OSMachine struct{}
+
+const procRoot = "/proc"
+
+// Boot returns this start's boot id.
+func (OSMachine) Boot(ctx context.Context) (string, error) {
+	if runtime.GOOS == "linux" {
+		raw, err := os.ReadFile(filepath.Join(procRoot, "sys", "kernel", "random", "boot_id"))
+		if err != nil {
+			return "", fmt.Errorf("hostd: boot id: %w", err)
+		}
+
+		return strings.TrimSpace(string(raw)), nil
+	}
+
+	out, err := exec.CommandContext(ctx, "sysctl", "-n", "kern.boottime").Output()
+	if err != nil {
+		return "", fmt.Errorf("hostd: boot time: %w", err)
+	}
+
+	// "{ sec = 1734567890, usec = 1 } Sat Dec ...": the seconds name the start.
+	text := string(out)
+	if before, _, ok := strings.Cut(text, "}"); ok {
+		text = before
+	}
+
+	return strings.TrimSpace(strings.TrimPrefix(text, "{")), nil
+}
+
+// Started returns the start time of a process.
+func (OSMachine) Started(ctx context.Context, pid int) (string, error) {
+	if pid <= 0 {
+		return "", nil
+	}
+
+	if runtime.GOOS == "linux" {
+		raw, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "stat"))
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+
+		if err != nil {
+			return "", fmt.Errorf("hostd: process %d: %w", pid, err)
+		}
+
+		return statStart(raw), nil
+	}
+
+	cmd := exec.CommandContext(ctx, "ps", "-o", "lstart=", "-p", strconv.Itoa(pid)) //nolint:gosec // G204: a number
+
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+
+	out, err := cmd.Output()
+
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && len(bytes.TrimSpace(out)) == 0 {
+		return "", nil // no such process
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("hostd: process %d: %w", pid, err)
+	}
+
+	return strings.TrimSpace(string(out)), nil
+}
+
+// statStart is field 22 of /proc/<pid>/stat; the name in field 2 may hold spaces
+// and parentheses, so the count starts after the last ')'.
+func statStart(raw []byte) string {
+	i := bytes.LastIndexByte(raw, ')')
+	if i < 0 {
+		return ""
+	}
+
+	fields := strings.Fields(string(raw[i+1:]))
+	if len(fields) < 20 {
+		return ""
+	}
+
+	return fields[19]
+}
+
+func (s *missions) machine() Machine { return cmp.Or[Machine](s.launcher.Machine, OSMachine{}) }
+
+// identify asks Rex for the process the pane started and keeps who it is. Only then
+// is the mission called running. The caller holds m.changing; it is let go between
+// the questions, so a Stop does not wait for them, and what changed meanwhile wins.
+func (s *missions) identify(ctx context.Context, m *mission) Outcome {
+	m.identifying.Store(true)
+	defer m.identifying.Store(false)
+
+	for try := 1; ; try++ {
+		rec := s.record(m)
+		if rec.Status != domain.MissionStatusLaunching || rec.Handle == nil {
+			return Outcome{State: StateDone} // stopped meanwhile
+		}
+
+		res, err := s.launcher.Runtime.Inspect(ctx, *rec.Handle)
+
+		switch {
+		case ctx.Err() != nil:
+			return Outcome{State: StateUncertain, Reason: "the daemon stopped before Rex named the agent's program"}
+		case err == nil && res.State != domain.InspectRunning:
+			s.ended(m, res, reasonOf(rec, rec.Program.Boot))
+
+			return Outcome{State: StateDone}
+		case err == nil && res.Child != nil:
+			if start, err := s.machine().Started(ctx, res.Child.PID); err == nil && start != "" {
+				p := program{Boot: rec.Program.Boot, PID: res.Child.PID, Start: start, Name: res.Child.Name}
+
+				s.change(m, func(r *missionRecord) { r.Status, r.Note, r.Program = domain.MissionStatusRunning, "", &p })
+
+				return Outcome{State: StateDone}
+			}
+		}
+
+		if try >= identifyTries {
+			s.change(m, func(r *missionRecord) { r.Note = domain.HostNoteUncertain })
+
+			return Outcome{State: StateUncertain, Reason: reasonNoProgram}
+		}
+
+		m.changing.Unlock()
+		sleep(ctx, s.poll())
+		m.changing.Lock()
+	}
+}
+
+func (s *missions) poll() time.Duration { return cmp.Or(s.launcher.Poll, defaultPoll) }
+
+// adopt takes up a mission whose launch was cut after Rex answered and before the
+// program was known: the pane's process counts only on the same boot and with the
+// name of the profile's program. Anything else leaves it uncertain.
+func (s *missions) adopt(ctx context.Context, m *mission, res domain.InspectResult) {
+	rec := s.record(m)
+	boot, err := s.machine().Boot(ctx)
+
+	if err == nil && rec.Program != nil && boot == rec.Program.Boot && res.Child != nil && s.isProgramOf(rec.Profile, res.Child) {
+		if start, err := s.machine().Started(ctx, res.Child.PID); err == nil && start != "" {
+			p := program{Boot: boot, PID: res.Child.PID, Start: start, Name: res.Child.Name}
+
+			s.change(m, func(r *missionRecord) { r.Status, r.Note, r.Program = domain.MissionStatusRunning, "", &p })
+
+			return
+		}
+	}
+
+	if rec.Note != domain.HostNoteUncertain {
+		s.change(m, func(r *missionRecord) { r.Note = domain.HostNoteUncertain })
+	}
+}
+
+// isProgramOf is true when the process is the program the profile runs.
+func (s *missions) isProgramOf(profile string, c *domain.InspectChild) bool {
+	if s.launcher.Profiles == nil {
+		return false
+	}
+
+	p, err := s.launcher.Profiles.Get(profile)
+	if err != nil || p.Binary == "" {
+		return false
+	}
+
+	want := filepath.Base(p.Binary)
+
+	for _, name := range []string{c.Script, strings.TrimPrefix(c.Argv0, "-"), c.Path, c.Name} {
+		if name != "" && filepath.Base(name) == want {
+			return true
+		}
+	}
+
+	return false
+}
+
+// verify compares the pane's process with the one launched. It returns why it is
+// another, or "" when it is the same.
+func (s *missions) verify(ctx context.Context, rec missionRecord, child *domain.InspectChild, deep bool) string {
+	if !rec.Program.known() {
+		return reasonProgramGone
+	}
+
+	boot, err := s.machine().Boot(ctx)
+	if err == nil && boot != rec.Program.Boot {
+		return reasonRestarted
+	}
+
+	if child != nil && child.PID != rec.Program.PID {
+		return reasonProgramGone
+	}
+
+	if !deep {
+		return ""
+	}
+
+	start, err := s.machine().Started(ctx, rec.Program.PID)
+	if err != nil {
+		return "" // the system did not answer; nothing says it is another
+	}
+
+	if start != rec.Program.Start {
+		return reasonProgramGone
+	}
+
+	return ""
+}
+
+// reasonOf is why a mission's pane is gone: the machine restarted, or only Rex.
+func reasonOf(rec missionRecord, boot string) string {
+	if rec.Program != nil && boot != "" && rec.Program.Boot != "" && rec.Program.Boot != boot {
+		return reasonRestarted
+	}
+
+	return ""
+}
+
+// listed is what the hub compares with its own list at each connect: the missions
+// that live or may, and those whose end it has not heard yet.
+func (s *missions) listed() []*hostpb.HostMission {
+	var out []*hostpb.HostMission
+
+	for _, m := range s.list() {
+		rec := s.record(m)
+		if !rec.live() && !s.spool.Holds(rec.Report) {
+			continue
+		}
+
+		status := rec.Status
+		if rec.live() && rec.Note == domain.HostNoteUncertain {
+			status = domain.HostNoteUncertain
+		}
+
+		out = append(out, &hostpb.HostMission{
+			MissionId: rec.ID, Project: rec.Project, SpecId: rec.SpecID, Workflow: rec.Workflow, Profile: rec.Profile, Model: rec.Model,
+			RemoteDir: rec.Dir, Origin: domain.OriginPanel, Status: status,
+		})
+	}
+
+	return out
+}

@@ -264,7 +264,16 @@ func (h *Handler) stopOnHost(ctx context.Context, m api.MissionView) (api.Missio
 	err := h.runtimeOf(m).Stop(ctx, domain.HandleFromView(m))
 	if err != nil && !errors.Is(err, domain.ErrHostPending) {
 		// Also when the command was never stored, so that nothing seems to be on its way.
-		return api.MissionView{}, errors.Join(err, h.stopRefused(context.WithoutCancel(ctx), m.MissionID, m.HostNote))
+		// Only the machine's refusal is shown beside the mission; the hub's own trouble
+		// is the caller's error.
+		var refusal *domain.HostRefusalError
+
+		reason := ""
+		if errors.As(err, &refusal) {
+			reason = refusal.Reason
+		}
+
+		return api.MissionView{}, errors.Join(err, h.stopRefused(context.WithoutCancel(ctx), m.MissionID, m.HostNote, reason))
 	}
 
 	view, _ := h.missions.Get(m.MissionID)
@@ -272,8 +281,10 @@ func (h *Handler) stopOnHost(ctx context.Context, m api.MissionView) (api.Missio
 	return view, nil
 }
 
-func (h *Handler) stopRefused(ctx context.Context, missionID, before string) error {
-	return h.decideOnHost(ctx, missionID, func(cur api.MissionView) domain.HostDecision { return domain.DecideHostStopRefused(cur, before) })
+func (h *Handler) stopRefused(ctx context.Context, missionID, before, reason string) error {
+	return h.decideOnHost(ctx, missionID, func(cur api.MissionView) domain.HostDecision {
+		return domain.DecideHostStopRefused(cur, before, reason)
+	})
 }
 
 // LiveOnHost counts the missions that run on a machine, or may.
@@ -304,14 +315,48 @@ func (h *Handler) EndOnHost(ctx context.Context, host string) error {
 	return failed
 }
 
-// SettleHostStop takes the end of a stop command. One that the machine refused
-// leaves the mission running, so nothing waits any more.
+// CompareHost takes what a machine lists when it connects. waiting names the
+// missions with a command still on its way there: the machine cannot know of them yet.
+func (h *Handler) CompareHost(ctx context.Context, host string, listed []domain.HostListed, waiting map[string]bool) error {
+	if h.hosts == nil {
+		return nil
+	}
+
+	var errs error
+
+	for _, act := range domain.DecideHostList(host, h.missions.OnHost(host), h.missions.Get, listed, waiting) {
+		if act.Stop {
+			_, err := h.hosts.Commander.Enqueue(ctx, host, domain.HostCommand{MissionID: act.MissionID, Stop: true})
+			errs = errors.Join(errs, err)
+
+			continue
+		}
+
+		if q := act.Register; q != nil {
+			if err := h.publish(ctx, q.Project, q.MissionID, domain.EventMissionQueued, *q); err != nil {
+				errs = errors.Join(errs, err)
+
+				continue
+			}
+		}
+
+		errs = errors.Join(errs, h.decideOnHost(ctx, act.MissionID, func(cur api.MissionView) domain.HostDecision {
+			return domain.DecideHostReport(cur, act.Report)
+		}))
+	}
+
+	return errs
+}
+
+// SettleHostStop takes the end of a stop command, whether or not anybody still waits
+// for it. One that the machine refused leaves the mission going, with the reason
+// beside it.
 func (h *Handler) SettleHostStop(ctx context.Context, missionID string, out domain.HostOutcome) error {
 	if out.State == domain.HostDone {
 		return nil
 	}
 
-	return h.stopRefused(ctx, missionID, domain.HostNoteUncertain)
+	return h.stopRefused(ctx, missionID, domain.HostNoteUncertain, out.Reason)
 }
 
 // ApplyHostReport takes a machine's report about one of its missions. A mission the

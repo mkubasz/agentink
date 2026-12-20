@@ -5,6 +5,7 @@
 import { setChildren } from '/assets/core/dom.js';
 import { attachComposerEnhancements } from '/assets/attachments.js';
 import { renderMarkdown } from '/assets/markdown.js';
+import { missionHostView, renderHostsPanel, renderMissionHost } from '/assets/hosts.js';
 import { changesTabLabel, createMissionChanges } from '/assets/mission-changes.js';
 import { bindImeSafeEnterSubmit, createTimelineView, permissionQuickActions } from '/assets/mission-timeline.js';
 import { panelText } from '/assets/steward/i18n.js';
@@ -185,7 +186,14 @@ export function createMissionsController(deps) {
     onOpenCode,
     retryQuestionDelivery,
     askStewardAboutDecision,
+    getHosts = () => [],
+    onBranchAction,
+    onDismissAttention,
   } = deps;
+
+  /* ADR 0022: a mission on a registered machine names it; its reach comes
+     from GET /v1/hosts and never changes the mission's own status. */
+  const hostOf = (name) => (name ? (getHosts() ?? []).find((h) => h.name === name) ?? null : null);
 
   const loadRunsCollapsed = () => {
     try {
@@ -385,10 +393,13 @@ export function createMissionsController(deps) {
       is_waiting: waiting || needsPerm,
       needs_permission: needsPerm,
       agent_session_id: m.agent_session_id || '',
-      can_focus: m.status === 'running' && Boolean(getHubStatus()?.agent_launch_enabled) && m.runtime_kind !== 'external',
+      host: m.host || '',
+      remote_dir: m.remote_dir || '',
+      // A machine's window is not on this Mac, and a reopen would launch here.
+      can_focus: m.status === 'running' && Boolean(getHubStatus()?.agent_launch_enabled) && m.runtime_kind !== 'external' && !m.host,
       can_send: m.status === 'running' && Boolean(getHubStatus()?.agent_launch_enabled) && m.runtime_kind !== 'external',
       can_stop: active && Boolean(getHubStatus()?.agent_launch_enabled),
-      can_reopen: !active && Boolean(getHubStatus()?.agent_launch_enabled),
+      can_reopen: !active && Boolean(getHubStatus()?.agent_launch_enabled) && !m.host,
       has_timeline: true,
       raw: m,
     };
@@ -618,6 +629,7 @@ export function createMissionsController(deps) {
           run.profile,
           run.model ? ` (${run.model})` : '',
           run.spec_id ? ` · ${run.spec_id}` : '',
+          run.host ? el('span', { class: 'mission-feed-host' }, ` · ${missionHostView(run.raw, hostOf(run.host))?.badge ?? run.host}`) : '',
         ),
         hasRuntimeBadges
           ? el(
@@ -861,6 +873,7 @@ export function createMissionsController(deps) {
       run.is_active && run.has_subagents ? el('span', { class: 'pill pill-subagent' }, t.subagentsPill(run.subagent_count)) : null,
       run.is_active && run.has_shells ? el('span', { class: 'pill pill-shell' }, t.shellsPill(run.shell_count)) : null,
       run.spec_id ? el('span', { class: 'pill pill-rec' }, run.spec_id) : null,
+      run.host ? el('span', { class: 'pill pill-muted mission-host-pill' }, missionHostView(run.raw, hostOf(run.host))?.badge ?? run.host) : null,
       run.exit_code !== null && run.exit_code !== undefined ? el('span', { class: 'mono-meta' }, `exit ${run.exit_code}`) : null,
     ];
 
@@ -984,6 +997,7 @@ export function createMissionsController(deps) {
     if (run.created_at) timeBits.push(`Started ${fmtDateTime(run.created_at)}`);
     if (run.finished_at) timeBits.push(`Ended ${fmtDateTime(run.finished_at)}`);
     if (run.cwd) timeBits.push(`cwd: ${run.cwd}`);
+    if (run.remote_dir) timeBits.push(`${run.host}: ${run.remote_dir}`);
     timeBits.push(`id: ${run.id}`);
 
     const dsl = parseMissionSearchDSL(ui.logQuery);
@@ -1046,6 +1060,9 @@ export function createMissionsController(deps) {
       el('div', { class: 'mono-meta missions-detail-submeta' }, timeBits.join(' · ')),
       runtimeStrip,
       run.reason ? el('div', { class: 'form-error missions-detail-reason', role: 'status' }, run.reason) : null,
+      run.kind === 'mission' && run.host
+        ? renderMissionHost(el, run.raw, hostOf(run.host), { onBranchAction: (action, btn) => onBranchAction?.(run.id, action, btn) })
+        : null,
       questionsBlock,
     );
 
@@ -1602,9 +1619,20 @@ export function createMissionsController(deps) {
     }
   }
 
+  /* The registered machines above the runs: reach, warnings and what the hub
+     refused from them, each refusal dismissed on its own. */
+  function renderHostsSlot() {
+    const slot = document.getElementById('missions-hosts');
+    if (!slot) return;
+    const panel = renderHostsPanel(el, getHosts() ?? [], { onDismiss: (item, btn) => onDismissAttention?.(item, btn) });
+    slot.hidden = !panel;
+    slot.replaceChildren(...(panel ? [panel] : []));
+  }
+
   function render() {
     syncRunsPanelState();
     syncDslAssist();
+    renderHostsSlot();
     const all = buildAllRuns();
     const scoped = scopeRunsByProject(all);
     renderNavBadge(all);

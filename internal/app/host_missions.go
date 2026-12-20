@@ -99,6 +99,26 @@ func (a *App) settleHostCommand(ctx context.Context, _ string, c *hostpb.Command
 	return nil
 }
 
+// compareHost takes the missions a machine lists when it connects.
+func (a *App) compareHost(ctx context.Context, host string, missions []*hostpb.HostMission, waiting map[string]bool) error {
+	listed := make([]agentsdomain.HostListed, 0, len(missions))
+
+	for _, m := range missions {
+		project := m.GetProject()
+		_, err := a.registry.Get(project)
+
+		listed = append(listed, agentsdomain.HostListed{
+			MissionID: m.GetMissionId(), Status: m.GetStatus(), Granted: err == nil && a.hosts.Granted(host, project), RemoteDir: m.GetRemoteDir(),
+			Queued: agentsdomain.MissionQueuedData{
+				Project: project, SpecID: m.GetSpecId(), Workflow: m.GetWorkflow(), Profile: m.GetProfile(), Model: m.GetModel(),
+				AgentSessionID: m.GetAgentSessionId(), Origin: m.GetOrigin(),
+			},
+		})
+	}
+
+	return a.dispatch.CompareHost(ctx, host, listed, waiting)
+}
+
 // sinkFunc takes items of one kind.
 type sinkFunc func(ctx context.Context, host string, it hostlink.Item) (hostlink.Outcome, error)
 
@@ -185,6 +205,11 @@ func (a *App) takeHostActivity(ctx context.Context, host string, it hostlink.Ite
 	}
 
 	rec.Project = m.Project
+
+	// The item's time is the hub's: the machine moved it by the clocks' difference.
+	if !it.At.IsZero() {
+		rec.At = it.At
+	}
 
 	_, err := a.recordActivity.Handle(ctx, recordactivity.Record{ID: m.MissionID, Activity: rec, Origin: &api.OriginSeq{Epoch: it.Epoch, N: it.N}})
 

@@ -2,6 +2,7 @@ package hostd_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -483,5 +484,117 @@ func TestSpool_RefusedItemTakenAwayByHand(t *testing.T) {
 
 	if n, err := s.RetryProject("agentink"); n != 0 || err != nil || len(s.Refused()) != 0 {
 		t.Fatalf("%d, %v, left %v", n, err, s.Refused())
+	}
+}
+
+// gapOf reads the one gap record among items; ok is false when there is none.
+func gapOf(t *testing.T, items []*hostpb.Item) (g hostd.Gap, ok bool) {
+	t.Helper()
+
+	for _, it := range items {
+		if it.GetKind() != hostd.KindGap {
+			continue
+		}
+
+		if ok {
+			t.Fatal("two gap records")
+		}
+
+		if err := json.Unmarshal(it.GetPayload(), &g); err != nil {
+			t.Fatal(err)
+		}
+
+		ok = true
+	}
+
+	return g, ok
+}
+
+func kinds(items []*hostpb.Item) map[string]int {
+	out := map[string]int{}
+	for _, it := range items {
+		out[it.GetKind()]++
+	}
+
+	return out
+}
+
+// TestSpool_OverflowLeavesGapAndKeepsQuestions: over its size the spool lets the oldest
+// activity go and keeps one gap record with how many went and when. A question stays.
+func TestSpool_OverflowLeavesGapAndKeepsQuestions(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	s := openSpool(t, dir)
+	s.SetLimit(10_000)
+
+	base := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	body := strings.Repeat("a", 900)
+
+	for i := range 30 {
+		at := base.Add(time.Duration(i) * time.Minute).Format(time.RFC3339Nano)
+		if _, err := s.Add(&hostpb.Item{Kind: activity, Project: project, MissionId: "m1", At: at, Payload: []byte(body)}, ""); err != nil {
+			t.Fatal(err)
+		}
+
+		if i%10 == 0 {
+			add(t, s, question, strconv.Itoa(i)+strings.Repeat("q", 900))
+		}
+	}
+
+	for _, sp := range []*hostd.Spool{s, openSpool(t, dir)} {
+		items := batch(t, sp)
+		count := kinds(items)
+
+		g, ok := gapOf(t, items)
+		if !ok || count[question] != 3 || count[activity]+g.Count != 30 || g.Count == 0 {
+			t.Fatalf("after the sweep: %v, gap %+v", count, g)
+		}
+
+		if !g.From.Equal(base) || !g.To.Equal(base.Add(time.Duration(g.Count-1)*time.Minute)) {
+			t.Fatalf("the gap is from %s to %s, %d entries", g.From, g.To, g.Count)
+		}
+
+		if sp.Size() > 10_000 {
+			t.Fatalf("the spool holds %d bytes", sp.Size())
+		}
+	}
+}
+
+// TestSpool_FullWithoutActivityStillTakesQuestions: with no activity left to let go,
+// new activity is only counted in the gap, and every other kind still goes in.
+func TestSpool_FullWithoutActivityStillTakesQuestions(t *testing.T) {
+	t.Parallel()
+
+	s := openSpool(t, t.TempDir())
+	s.SetLimit(3_000)
+
+	for i := range 5 {
+		add(t, s, question, strconv.Itoa(i)+strings.Repeat("q", 900))
+	}
+
+	for range 3 {
+		if seq, err := s.Add(&hostpb.Item{Kind: activity, Project: project, MissionId: "m1", Payload: []byte("x")}, ""); err != nil || seq != nil {
+			t.Fatalf("activity in a full spool: %v, %v", seq, err)
+		}
+	}
+
+	add(t, s, question, "last")
+
+	items := batch(t, s)
+	count := kinds(items)
+
+	if g, ok := gapOf(t, items); !ok || g.Count != 3 || count[question] != 6 || count[activity] != 0 {
+		t.Fatalf("a full spool holds %v, gap %+v", count, g)
+	}
+
+	answer(t, s, items, slices.Repeat([]string{accepted}, len(items))...)
+
+	if _, err := s.Add(&hostpb.Item{Kind: activity, Project: project, MissionId: "m1", Payload: []byte("x")}, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := kinds(batch(t, s)); got[activity] != 1 || got[hostd.KindGap] != 0 {
+		t.Fatalf("with room again: %v", got)
 	}
 }

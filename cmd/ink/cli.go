@@ -93,6 +93,7 @@ Commands:
   host revoke <name> [--stop]             end a machine's access (--stop ends its running missions first)
   host join --hub 127.0.0.1:PORT --code CODE   on the machine: exchange the code for its token
   host run [--limit N]                    on the machine: keep the link to the hub, at most N missions at once (default 2)
+           [--spool-mb MB]                what waits for the hub may take MB before the oldest activity goes (default 256)
   host status                             on the machine: the link, what waits for the hub and what it refused
   host retry <id> | --project SLUG        on the machine: send refused items again
   hook <claude|agy|pi>                    agent hook adapter: payload on stdin, always prints {} and exits 0

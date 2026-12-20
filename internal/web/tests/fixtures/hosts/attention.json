@@ -33,6 +33,16 @@
       "name": "step",
       "reason": "the hub has a newer step",
       "at": "2026-12-20T07:59:30.000Z"
+    },
+    {
+      "id": "01MA8A0000000000000000000D",
+      "kind": "activity_gap",
+      "name": "activity",
+      "reason": "the spool was full: 30 activity entries from 2026-12-20T07:50:00.000Z to 2026-12-20T07:55:00.000Z were dropped",
+      "at": "2026-12-20T07:59:45.000Z",
+      "count": 30,
+      "from": "2026-12-20T07:50:00.000Z",
+      "to": "2026-12-20T07:55:00.000Z"
     }
   ],
   "ssh": "vps@vps-1.example:22",

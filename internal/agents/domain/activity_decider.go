@@ -194,3 +194,16 @@ func EndedAt(cur ActivityState, at time.Time) ActivityState {
 
 	return ActivityState{State: ActivityEnded, Since: at}
 }
+
+// IsLateRecord is true for a record of a session that is not the run's own and
+// cannot be the start of a newer one: the end of an earlier session, or any of its
+// records older than the state. Entries kept on a machine get to the hub late (ADR
+// 0022); such a record ends nothing and binds nothing.
+func IsLateRecord(bound string, cur ActivityState, rec api.MissionActivity) bool {
+	session := strings.TrimSpace(rec.AgentSessionID)
+	if session == "" || bound == "" || session == bound {
+		return false
+	}
+
+	return rec.Kind == api.ActivitySessionEnd || (!cur.Since.IsZero() && rec.At.Before(cur.Since))
+}

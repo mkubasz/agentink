@@ -38,12 +38,17 @@ type Host struct {
 // HostAttention is something of a machine that the owner has to look at.
 type HostAttention struct {
 	ID     string `json:"id"`
-	Kind   string `json:"kind"` // refused_item, rejected_text or field_kept
+	Kind   string `json:"kind"` // refused_item, rejected_text, field_kept or activity_gap
 	SpecID string `json:"spec_id,omitempty"`
 	Name   string `json:"name"`
 	Reason string `json:"reason,omitempty"`
 	Path   string `json:"path,omitempty"`
 	At     string `json:"at"`
+	// Count, From and To are an activity_gap's numbers: how many entries were dropped,
+	// and the times of the first and the last, as At.
+	Count int    `json:"count,omitempty"`
+	From  string `json:"from,omitempty"`
+	To    string `json:"to,omitempty"`
 }
 
 // HostsResponse is GET /v1/hosts.

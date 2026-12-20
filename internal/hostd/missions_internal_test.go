@@ -40,7 +40,7 @@ func TestMissions_StopBeforeCommitStartsNoAgent(t *testing.T) {
 
 	s.askToStop(&hostpb.Stop{MissionId: "m1", Project: "agentink"})
 
-	if err := s.commit(m); !errors.Is(err, errStopped) || !quit || s.record(m).Asked {
+	if err := s.commit(m, "boot-1"); !errors.Is(err, errStopped) || !quit || s.record(m).Asked {
 		t.Fatalf("commit after a stop: %v, cut %v, %+v", err, quit, s.record(m))
 	}
 }
@@ -137,7 +137,10 @@ func gitWithHook(t *testing.T, name, script string) string {
 func TestGit_StopLeavesNoLock(t *testing.T) {
 	t.Parallel()
 
-	dir := gitWithHook(t, "reference-transaction", `[ "$1" = prepared ] && [ ! -e came ] && touch came && sleep 60; exit 0`)
+	// "came" is written only once the hook's program is there: one forked while the
+	// group gets its SIGTERM would miss it and hold git's output until WaitDelay.
+	dir := gitWithHook(t, "reference-transaction",
+		`[ "$1" = prepared ] && [ ! -e came ] || exit 0; sleep 60 & echo $! >came.part && mv came.part came; wait; exit 0`)
 	ctx, cancel := context.WithCancel(t.Context())
 
 	go func() {

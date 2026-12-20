@@ -52,10 +52,11 @@ func (c *cli) hostRun(args []string) error {
 	fs := flag.NewFlagSet("ink host run", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	limit := fs.Int("limit", hostd.DefaultLimit, "how many missions run at once")
+	spoolMB := fs.Float64("spool-mb", hostd.DefaultSpoolLimit>>20, "how many MB the spool takes before the oldest activity goes")
 
 	positional, err := parseInterspersed(fs, args)
-	if err != nil || len(positional) != 0 || *limit < 1 || *limit > maxHostLimit {
-		return usageError{fmt.Sprintf("host run takes only --limit <1-%d>", maxHostLimit)}
+	if err != nil || len(positional) != 0 || *limit < 1 || *limit > maxHostLimit || !(*spoolMB >= minSpoolMB && *spoolMB <= maxSpoolMB) {
+		return usageError{fmt.Sprintf("host run takes only --limit <1-%d> and --spool-mb <%g-%d>", maxHostLimit, minSpoolMB, maxSpoolMB)}
 	}
 
 	// Started by hand, it gets a SIGHUP when ssh goes away. Ended by that it would leave
@@ -69,10 +70,16 @@ func (c *cli) hostRun(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
 
-	return c.runDaemon(ctx, *limit)
+	return c.runDaemon(ctx, *limit, int64(*spoolMB*(1<<20)))
 }
 
-func (c *cli) runDaemon(ctx context.Context, limit int) error {
+// The spool's bounds: a few activity entries, and more than a disk of a small VPS.
+const (
+	minSpoolMB = 0.01
+	maxSpoolMB = 64 << 10
+)
+
+func (c *cli) runDaemon(ctx context.Context, limit int, spool int64) error {
 	logger := config.NewLogger(c.stderr, c.cfg.LogLevel, c.cfg.LogFormat)
 
 	grpcLogger.Do(func() { grpcapi.UseLogger(logger) })
@@ -83,7 +90,7 @@ func (c *cli) runDaemon(ctx context.Context, limit int) error {
 	}
 
 	d, err := hostd.Open(hostd.Config{
-		DataDir: c.cfg.DataDir, Socket: c.cfg.SocketPath, Version: Version, Limit: limit, Launcher: launcher, Logger: logger,
+		DataDir: c.cfg.DataDir, Socket: c.cfg.SocketPath, Version: Version, Limit: limit, Spool: spool, Launcher: launcher, Logger: logger,
 	})
 	if err != nil {
 		return err //nolint:wrapcheck // hostd's errors are already named
@@ -174,6 +181,8 @@ func (c *cli) hostProject(args []string) error {
 		if !res.Allowed {
 			text += fmt.Sprintf("the hub does not let this machine see it yet; type on the hub: ink host allow <machine> %s\n", res.Slug)
 		}
+
+		text += trustStep(res.Dir)
 
 		return text
 	})

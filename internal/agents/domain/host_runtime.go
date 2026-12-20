@@ -184,8 +184,18 @@ func (o HostOutcome) Err(host string) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w: %s: %s", ErrHostRefused, host, o.Reason)
+	return &HostRefusalError{Host: host, Reason: o.Reason}
 }
+
+// HostRefusalError is a machine's answer that it did not carry a command out; it is
+// ErrHostRefused.
+type HostRefusalError struct{ Host, Reason string }
+
+func (e *HostRefusalError) Error() string {
+	return fmt.Sprintf("%v: %s: %s", ErrHostRefused, e.Host, e.Reason)
+}
+
+func (e *HostRefusalError) Unwrap() error { return ErrHostRefused }
 
 // Err says why the machine cannot take a command now; nil when it can.
 func (r HostReach) Err(host string) error {

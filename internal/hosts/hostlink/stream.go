@@ -78,6 +78,8 @@ func (h *Handler) Commands(req *hostpb.CommandsRequest, out hostpb.HostLink_Comm
 		return errRevoked
 	}
 
+	h.compare(ctx, host, l, req.GetMissions())
+
 	hello := &hostpb.Hello{HubTime: h.now().UTC().Format(api.HostTime), Projects: r.Projects, Zone: zoneName()}
 	if err := out.Send(&hostpb.Command{Body: &hostpb.Command_Hello{Hello: hello}}); err != nil {
 		return err //nolint:wrapcheck // a gRPC status
@@ -189,6 +191,39 @@ func (h *Handler) endOverdue(ctx context.Context, host string, l *link, done []*
 	l.mu.Unlock()
 
 	return h.endAll(ctx, host, l, idsOf(late), "did not reach "+host)
+}
+
+// compare hands the machine's list to the hub. A list that cannot be taken now is
+// taken at the next connect; the link goes on meanwhile.
+func (h *Handler) compare(ctx context.Context, host string, l *link, missions []*hostpb.HostMission) {
+	if h.listed == nil {
+		return
+	}
+
+	l.mu.Lock()
+	all, _ := l.queue.After(0)
+	l.mu.Unlock()
+
+	waiting := map[string]bool{}
+
+	for _, c := range all {
+		if id := missionOf(c.Command); id != "" {
+			waiting[id] = true
+		}
+	}
+
+	if err := h.listed(ctx, host, missions, waiting); err != nil {
+		h.logger.Warn("the missions a machine listed were not compared", slog.String("host", host), slog.Any("error", err))
+	}
+}
+
+// missionOf is the mission a launch or a stop is about.
+func missionOf(c *hostpb.Command) string {
+	if l := c.GetLaunch(); l != nil {
+		return l.GetMissionId()
+	}
+
+	return c.GetStop().GetMissionId()
 }
 
 // zoneName is the name of this computer's time zone, which Go only knows as "Local".

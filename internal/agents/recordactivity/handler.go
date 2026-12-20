@@ -193,6 +193,10 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 	}
 
 	cur := domain.ActivityStateOf(view)
+	if domain.IsLateRecord(view.AgentSessionID, cur, rec) {
+		return
+	}
+
 	next, changed := domain.DecideActivityState(cur, rec)
 	sessionID := strings.TrimSpace(rec.AgentSessionID)
 	bindsSession := sessionID != "" && view.AgentSessionID != sessionID

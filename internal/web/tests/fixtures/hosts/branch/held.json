@@ -1,0 +1,6 @@
+{"name": "agentink/INK-30", "state": "held", "commit": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", "commits": 2, "at": "2026-12-20T08:10:00.000Z", "error": "",
+ "held": [{"finding": "f-secret", "kind": "secret", "file": "a.go", "line": 12, "rule": "aws-access-key"},
+          {"finding": "f-terminal", "kind": "terminal_commit", "commit": "1a2b3c4", "subject": "próba"},
+          {"finding": "f-ci", "kind": "ci_file", "file": ".github/workflows/x.yml"},
+          {"finding": "f-remote", "kind": "remote_changed", "commit": "9f8e7d6", "subject": "poprawka"},
+          {"finding": "f-here", "kind": "not_launched_here"}]}

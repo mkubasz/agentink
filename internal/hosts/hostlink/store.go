@@ -31,6 +31,7 @@ type record struct {
 	Waiting   int                 `json:"waiting_items"`
 	Warnings  []string            `json:"warnings,omitempty"`
 	Refused   []api.HostAttention `json:"refused,omitempty"`
+	Gaps      []api.HostAttention `json:"gaps,omitempty"`      // activity the machine dropped when its spool was full
 	Dismissed []string            `json:"dismissed,omitempty"` // ids the owner has seen
 	Left      []string            `json:"left,omitempty"`      // commands of a revoked registration that still have to end
 }

@@ -194,7 +194,9 @@ func (d *Daemon) session(parent context.Context, client hostpb.HostLinkClient) e
 	state := d.state()
 
 	// Waits for as long as there is no hub: gRPC dials again by itself.
-	stream, err := client.Commands(ctx, &hostpb.CommandsRequest{Done: d.ledger.Done(), State: state}, grpc.WaitForReady(true))
+	stream, err := client.Commands(ctx, &hostpb.CommandsRequest{
+		Done: d.ledger.Done(), Missions: d.missions.listed(), State: state,
+	}, grpc.WaitForReady(true))
 	if err != nil {
 		return err //nolint:wrapcheck // the caller reads its status
 	}
@@ -303,11 +305,34 @@ func (d *Daemon) push(ctx, more context.Context, client hostpb.HostLinkClient, t
 
 // pushOnce sends one batch, or waits until there is something to send. ok means
 // that the next one may follow at once.
+// maxSkew is how far the clocks may disagree before the times of items are moved.
+const maxSkew = 2 * time.Second
+
+// correct moves the times of items by the clocks' difference. The spool keeps them
+// as this machine said them: the next hub may be another clock.
+func (d *Daemon) correct(batch []*hostpb.Item) {
+	d.mu.Lock()
+	skew := d.skew
+	d.mu.Unlock()
+
+	if skew == 0 {
+		return
+	}
+
+	for _, it := range batch {
+		if at, err := time.Parse(time.RFC3339Nano, it.GetAt()); err == nil {
+			it.At = at.Add(skew).UTC().Format(api.HostTime)
+		}
+	}
+}
+
 func (d *Daemon) pushOnce(ctx, more context.Context, client hostpb.HostLinkClient, told **hostpb.HostState) (ok bool, err error) {
 	batch, err := d.spool.Batch()
 	if err != nil {
 		return false, err
 	}
+
+	d.correct(batch)
 
 	state := d.state()
 

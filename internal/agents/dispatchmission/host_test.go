@@ -514,16 +514,28 @@ func TestHostMission_EndOnHost(t *testing.T) {
 		t.Fatalf("%d live missions", n)
 	}
 
+	// Nobody waits past both Stops being sent: the second is never answered. The
+	// deadline only bounds a run in which they are not.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	var stops atomic.Int32
+
 	hosts.onSend = func(cmd domain.HostCommand) {
-		if cmd.Stop && cmd.MissionID == ids[0] {
+		if !cmd.Stop {
+			return
+		}
+
+		if cmd.MissionID == ids[0] {
 			if err := h.ApplyHostReport(context.Background(), testHost, ids[0], time.Now(), api.HostMissionItem{Status: "stopped"}); err != nil {
 				t.Error(err)
 			}
 		}
-	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
+		if stops.Add(1) == 2 {
+			cancel()
+		}
+	}
 
 	if err := h.EndOnHost(ctx, testHost); err != nil {
 		t.Fatal(err)
@@ -589,8 +601,8 @@ func TestHostMission_UnsentStopLeavesNoNote(t *testing.T) {
 		t.Fatalf("Stop: %v", err)
 	}
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusLaunching || v.HostNote != noteCloning {
-		t.Fatalf("after it: %s, %q", v.Status, v.HostNote)
+	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusLaunching || v.HostNote != noteCloning || v.Reason != "" {
+		t.Fatalf("after it: %s, %q, %q", v.Status, v.HostNote, v.Reason)
 	}
 
 	// One that was sent is still on its way, also when a second cannot be sent.
@@ -607,8 +619,46 @@ func TestHostMission_UnsentStopLeavesNoNote(t *testing.T) {
 		t.Fatalf("second Stop: %v", err)
 	}
 
-	if v = get(t, h, v.MissionID); v.HostNote != noteStopping {
-		t.Fatalf("after the second: %q", v.HostNote)
+	if v = get(t, h, v.MissionID); v.HostNote != noteStopping || v.Reason != "" {
+		t.Fatalf("after the second: %q, %q", v.HostNote, v.Reason)
+	}
+}
+
+// TestHostMission_OnlyTheMachinesRefusalIsShown: the reason beside a mission that goes
+// on is the machine's, in its words; the hub's own trouble is the caller's error.
+func TestHostMission_OnlyTheMachinesRefusalIsShown(t *testing.T) {
+	t.Parallel()
+
+	const why = "rex has a live pane with the agent's label: pane block:b7"
+
+	h, _, hosts, _ := setupHost(t)
+
+	v, _, err := h.Launch(t.Context(), "", hostLaunchReq(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	report(t, h, v.MissionID, api.HostMissionItem{Status: domain.MissionStatusRunning})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if _, err := h.Stop(ctx, v.MissionID); err == nil {
+		t.Fatal("a Stop nobody waits for was sent")
+	}
+
+	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusRunning || v.Reason != "" {
+		t.Fatalf("after the hub's trouble: %s %q", v.Status, v.Reason)
+	}
+
+	hosts.ended <- domain.HostOutcome{State: domain.HostRefused, Reason: why}
+
+	if _, err := h.Stop(t.Context(), v.MissionID); !errors.Is(err, domain.ErrHostRefused) {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusRunning || v.Reason != why {
+		t.Fatalf("after the machine's refusal: %s %q", v.Status, v.Reason)
 	}
 }
 

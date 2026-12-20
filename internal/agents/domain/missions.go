@@ -91,6 +91,7 @@ type MissionLaunchingData struct {
 	MissionID   string `json:"mission_id"`
 	RuntimeKind string `json:"runtime_kind"`
 	HostNote    string `json:"host_note,omitempty"` // what the machine is doing, or what it waits for
+	Reason      string `json:"reason,omitempty"`    // why a machine refused to stop it
 }
 
 // MissionRunningData is the payload of MissionRunning.
@@ -100,6 +101,7 @@ type MissionRunningData struct {
 	Handle         map[string]string `json:"handle,omitempty"`
 	AgentSessionID string            `json:"agent_session_id,omitempty"`
 	HostNote       string            `json:"host_note,omitempty"`
+	Reason         string            `json:"reason,omitempty"`       // why a machine refused to stop it
 	RemoteDir      string            `json:"remote_dir,omitempty"`   // on the machine; never a path here
 	StartCommit    string            `json:"start_commit,omitempty"` // what the machine's branch starts from
 	Skipped        []string          `json:"skipped,omitempty"`      // skills and documents the machine does not have
@@ -301,6 +303,11 @@ func (m *Missions) applyLaunching(e eventlog.Envelope) error {
 
 	view.Status = MissionStatusLaunching
 	view.HostNote = d.HostNote
+
+	if view.Host != "" {
+		view.Reason = d.Reason // a refused Stop's, until the next news
+	}
+
 	view.UpdatedAt = e.At
 	m.byID[id] = view
 	m.syncStatusIndexLocked(id, view.Status)
@@ -334,6 +341,11 @@ func (m *Missions) applyRunning(e eventlog.Envelope) error {
 
 	view.Status = MissionStatusRunning
 	view.HostNote = d.HostNote
+
+	if view.Host != "" {
+		view.Reason = d.Reason // a refused Stop's, until the next news
+	}
+
 	view.RemoteDir = cmp.Or(d.RemoteDir, view.RemoteDir)
 
 	if len(d.Skipped) > 0 {
@@ -435,6 +447,7 @@ func (m *Missions) applyFinished(e eventlog.Envelope) error {
 	fin := e.At
 	view.Status = MissionStatusFinished
 	view.HostNote = ""
+	view.Reason = "" // a refused Stop's is old news
 	view.ExitCode = &code
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin

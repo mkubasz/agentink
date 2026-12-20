@@ -65,6 +65,7 @@ const state = {
   workflowPresets: [],
   hubStatus: null,
   missions: [],
+  hosts: [],
   missionPreview: null,
   missionIdempKey: '',
   view: 'world',
@@ -577,6 +578,84 @@ function renderNavOpenCount() {
   updateDocumentTitle();
 }
 
+/* INK-19: registered machines (ADR 0022). A machine's reach is live state, not
+   an event, so the Missions view asks again every 30 s while it shows one; a
+   mission's own status never moves because of it. */
+const HOSTS_POLL_MS = 30_000;
+let hostsPolling = false;
+
+async function refreshHosts() {
+  if (hostsPolling) return;
+  hostsPolling = true;
+  try {
+    const resp = await apiFetch('/v1/hosts');
+    state.hosts = resp?.hosts ?? [];
+    if (state.view === 'missions') missionsController.render();
+  } catch {
+    /* the next poll or full sync tries again */
+  } finally {
+    hostsPolling = false;
+  }
+}
+
+setInterval(() => {
+  if (state.view === 'missions' && state.hosts.length && !document.hidden) void refreshHosts();
+}, HOSTS_POLL_MS);
+
+/* The hub answers a dismissal and a branch action with no body (204/202). */
+async function hostRequest(path, method, body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (res.ok) return;
+  let msg = `HTTP ${res.status}`;
+  try {
+    const b = await res.json();
+    if (b?.error) msg = b.error;
+  } catch {
+    // Keep the status.
+  }
+  const err = new Error(msg);
+  err.status = res.status;
+  throw err;
+}
+
+const BRANCH_DONE = {
+  release: 'Wypycham gałąź mimo znalezisk.',
+  retry: 'Ponawiam push gałęzi.',
+  drop: 'Gałąź porzucona.',
+};
+
+async function runBranchAction(missionId, action, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    await hostRequest(action.path, action.method, action.body);
+    showBanner(BRANCH_DONE[action.kind] || action.label);
+  } catch (err) {
+    // 409: the hub's list moved on since it was shown; show the new one.
+    const msg = err.status === 409 ? 'Gałąź zmieniła się od wyświetlenia: sprawdź ją jeszcze raz.' : `${action.label}: ${err.message}`;
+    showBanner(msg, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+    refreshMissions();
+  }
+}
+
+async function dismissHostAttention(item, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    await hostRequest(item.dismiss.path, item.dismiss.method);
+    state.hosts = state.hosts.map((h) => ({ ...h, attention: (h.attention ?? []).filter((a) => a.id !== item.id) }));
+    missionsController.render();
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    showBanner(`Nie udało się odrzucić: ${err.message}`, 'error');
+  }
+}
+
 function renderWaitingViews() {
   renderNavOpenCount();
   renderVillageView();
@@ -596,9 +675,13 @@ function refreshMissions() {
     missionsRefreshTimer = null;
     const seq = ++state.missionsSeq;
     try {
-      const next = (await apiFetch('/v1/missions?limit=500')) ?? [];
+      const [next, hostsResp] = await Promise.all([
+        apiFetch('/v1/missions?limit=500'),
+        apiFetch('/v1/hosts').catch(() => null),
+      ]);
       if (seq !== state.missionsSeq) return;
-      state.missions = next;
+      state.missions = next ?? [];
+      if (hostsResp) state.hosts = hostsResp.hosts ?? [];
       renderWaitingViews();
       missionsController.invalidateResume({ silent: true });
     } catch {
@@ -770,7 +853,7 @@ async function refreshAll() {
     const planParams = new URLSearchParams();
     if (state.project) planParams.set('project', state.project);
 
-    const [status, projects, workflowsResp, presetsResp, villagesResp, missions, worldSpecs, worldPendingInbox, inbox, specs, plans] = await Promise.all([
+    const [status, projects, workflowsResp, presetsResp, villagesResp, missions, worldSpecs, worldPendingInbox, inbox, specs, plans, , hostsResp] = await Promise.all([
       apiFetch('/v1/status'),
       apiFetch('/v1/projects'),
       apiFetch('/v1/workflows').catch(() => ({ workflows: [] })),
@@ -783,6 +866,7 @@ async function refreshAll() {
       apiFetch(`/v1/specs?${specParams}`),
       apiFetch(`/v1/plans?${planParams}`),
       scoutController.refreshData(),
+      apiFetch('/v1/hosts').catch(() => null),
     ]);
 
     state.hubStatus = status ?? null;
@@ -814,6 +898,7 @@ async function refreshAll() {
     if (state.missionsSeq === missionsSeqAtStart) {
       state.missions = missions ?? [];
     }
+    if (hostsResp) state.hosts = hostsResp.hosts ?? [];
     state.worldSpecs = worldSpecs ?? [];
     state.worldPendingInbox = worldPendingInbox ?? [];
     state.inbox = inbox ?? [];
@@ -1544,6 +1629,9 @@ const missionsController = createMissionsController({
   getProjectFilter: () => state.project,
   getPendingInbox: () => state.worldPendingInbox,
   getHubStatus: () => state.hubStatus,
+  getHosts: () => state.hosts,
+  onBranchAction: runBranchAction,
+  onDismissAttention: dismissHostAttention,
   isActiveMission,
   isWaitingMission,
   focusMission,

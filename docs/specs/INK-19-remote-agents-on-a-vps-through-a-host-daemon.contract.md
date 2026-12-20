@@ -513,7 +513,8 @@ so a restart of inkd starts the count again.
  "attention": [
    {"id": "…", "kind": "refused_item", "name": "question", "reason": "…", "at": "…"},
    {"id": "…", "kind": "rejected_text", "spec_id": "INK-30", "name": "INK-30-x.md", "path": "…", "at": "…"},
-   {"id": "…", "kind": "field_kept", "spec_id": "INK-30", "name": "step", "reason": "…", "at": "…"}],
+   {"id": "…", "kind": "field_kept", "spec_id": "INK-30", "name": "step", "reason": "…", "at": "…"},
+   {"id": "…", "kind": "activity_gap", "name": "activity", "count": 30, "from": "…", "to": "…", "reason": "…", "at": "…"}],
  "ssh": "vps@vps-1.example:22",
  "warnings": ["sshd_keepalive", "no_linger", "can_push", "no_oom_guard", "install_mismatch"]}
 ```
@@ -689,7 +690,8 @@ Hub-wide, project `hub`, subject `host/<name>`: `HostAdded {name, code_hash, ssh
 `HostProjectsSet {name, projects}`. On the project's log: `MissionBranchChanged`
 (section 7's `branch`), `SpecChanged` gains `origin: "host"` and `host`,
 `NotesChanged {spec_id, name, hash, host}`. Mission events gain optional `host`,
-`remote_dir`, `origin`. No code, token or note text is ever in an event.
+`remote_dir`, `origin`; `MissionLaunching` and `MissionRunning` of a host mission gain optional
+`reason`, the machine's refusal of a Stop, cleared by its next report or the mission's end. No code, token or note text is ever in an event.
 
 Not in the log, in `<data>/hosts/`: the records and bare repositories of section 8, cursors, the command queue, hashes of exchanged
 texts, notes, V0 and W, rejected texts, the attention list. Lost together with the

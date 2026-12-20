@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ const (
 	testKeyRexSession = "rex_session"
 	testRexSessionS1  = "session:s1"
 	testRexBlockB1    = "block:b1"
+	testProjectInk    = "ink"
 )
 
 type rexCall struct {
@@ -547,4 +549,227 @@ func TestRexRuntime_InspectSetsProcessInspectedFlag(t *testing.T) {
 	if err != nil || resFail.ProcessInspected {
 		t.Fatalf("failed inspect = (%+v, %v), want ProcessInspected=false", resFail, err)
 	}
+}
+
+// TestRexRuntime_InspectNamesTheProgram: a pane is not the program. Inspect names the
+// process the pane started, so that a pane Rex brought back with an idle shell in it is
+// not taken for the agent.
+func TestRexRuntime_InspectNamesTheProgram(t *testing.T) {
+	t.Parallel()
+
+	handle := domain.LaunchHandle{
+		RuntimeKind: domain.RuntimeKindRex,
+		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
+	}
+
+	for answer, want := range map[string]*domain.InspectChild{
+		`{"last_exit":null,"child":{"pid":291,"user_id":501,"name":"claude","argv0":"claude","path":"/usr/bin/claude"}}`: {PID: 291, Name: domain.AgentClaude, Argv0: domain.AgentClaude, Path: "/usr/bin/claude"},
+		`{"last_exit":null,"child":{"pid":380,"user_id":501,"name":"bash","argv0":"-bash"}}`:                             {PID: 380, Name: testShellBash, Argv0: "-bash"},
+		`{"last_exit":null,"child":{"pid":12,"user_id":501,"name":"node","script":"/opt/claude/cli.js"}}`:                {PID: 12, Name: "node", Script: "/opt/claude/cli.js"},
+		`{"last_exit":null}`: nil,
+	} {
+		rt := domain.NewRexRuntime(domain.RexRuntimeOptions{
+			Runner: func(context.Context, []byte, ...string) ([]byte, error) { return []byte(answer), nil },
+		})
+
+		res, err := rt.Inspect(t.Context(), handle)
+		if err != nil || res.State != domain.InspectRunning {
+			t.Fatalf("%s: %+v, %v", answer, res, err)
+		}
+
+		if (res.Child == nil) != (want == nil) || (want != nil && *res.Child != *want) {
+			t.Errorf("%s: child %+v, want %+v", answer, res.Child, want)
+		}
+	}
+}
+
+// TestRexRuntime_FindsTheLostPane: a launch whose answer was lost is found by its
+// pane's label and the directory its program runs in, or one below it. A pane whose
+// program ended, or that runs in another mission's directory, is not it.
+func TestRexRuntime_FindsTheLostPane(t *testing.T) {
+	t.Parallel()
+
+	// Rex names the physical directory; the mission's may go through a link.
+	physical := filepath.Join(t.TempDir(), "m1")
+	elsewhere := t.TempDir() // another mission's directory, with the same label
+
+	if err := os.MkdirAll(filepath.Join(physical, "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(physical, link); err != nil {
+		t.Fatal(err)
+	}
+
+	const label, ended, it = "INK-1 · ink (claude)", "block:ended", "block:it"
+
+	processes := map[string]string{
+		ended:         `{"last_exit":{"exit_code":0},"child":null}`,
+		"block:done":  `{"last_exit":{"exit_code":0},"child":{"pid":6,"name":"claude","cwd":"` + physical + `/"}}`,
+		it:            `{"last_exit":null,"child":{"pid":8,"name":"claude","cwd":"` + physical + `/"}}`,
+		"block:src":   `{"last_exit":null,"child":{"pid":8,"name":"claude","cwd":"` + physical + `/src"}}`,
+		"block:other": `{"last_exit":null,"child":{"pid":7,"name":"claude","cwd":"` + elsewhere + `"}}`,
+	}
+	req := domain.LaunchRequest{MissionID: "m1", Project: testProjectInk, Title: label, Cwd: link}
+	others := domain.OtherPanes{Dirs: []string{elsewhere, link}} // an ended mission of the same spec shares the directory
+
+	for _, mine := range []string{it, "block:src"} {
+		h, ok, err := rexWithPanes(processes, []string{ended, "block:done", "block:other", mine}, label).FindPane(t.Context(), req, others)
+		if err != nil || !ok || h.Data["rex_block"] != mine || h.Data["rex_session"] != "session:s" {
+			t.Fatalf("%s: found %+v, %v, %v", mine, h, ok, err)
+		}
+	}
+
+	// Ended panes, and one whose program runs in another mission's directory: none
+	// holds this agent.
+	if _, ok, err := rexWithPanes(processes, []string{ended, "block:done", "block:other"}, label).FindPane(t.Context(), req, others); ok || err != nil {
+		t.Fatalf("found a pane that is not it: %v, %v", ok, err)
+	}
+}
+
+// TestRexRuntime_LostPaneIsTheDeepestDirectorys: a directory whose name begins like
+// the mission's is not below it, and a program in another mission's directory inside
+// the mission's is that mission's.
+func TestRexRuntime_LostPaneIsTheDeepestDirectorys(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	mine, sibling, inner := filepath.Join(root, "m1"), filepath.Join(root, "m10"), filepath.Join(root, "m1", "inner")
+
+	for _, d := range []string{sibling, inner} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const label = "INK-1 · ink (claude)"
+
+	processes := map[string]string{
+		"block:sibling": `{"last_exit":null,"child":{"pid":8,"name":"claude","cwd":"` + sibling + `"}}`,
+		"block:inner":   `{"last_exit":null,"child":{"pid":9,"name":"claude","cwd":"` + inner + `/src"}}`,
+	}
+	req := domain.LaunchRequest{MissionID: "m1", Project: testProjectInk, Title: label, Cwd: mine}
+
+	for _, c := range []struct {
+		pane   string
+		others []string
+	}{{"block:sibling", nil}, {"block:sibling", []string{sibling}}, {"block:inner", []string{inner}}} {
+		h, ok, err := rexWithPanes(processes, []string{c.pane}, label).FindPane(t.Context(), req, domain.OtherPanes{Dirs: c.others})
+		if ok {
+			t.Fatalf("%s beside %v: took %+v, %v for this mission's", c.pane, c.others, h, err)
+		}
+	}
+}
+
+// TestRexRuntime_LostPaneMayBeAnyLivePane: a live pane with the label whose directory
+// Rex does not name, that is not there, or that is nobody's, may be the agent; so may
+// either of two in its directory. The Stop cannot tell, and says which pane. The
+// pane of another mission, live or ended, is never it.
+func TestRexRuntime_LostPaneMayBeAnyLivePane(t *testing.T) {
+	t.Parallel()
+
+	const label, nocwd, here, alsohere = "ink (claude)", "block:nocwd", "block:here", "block:alsohere"
+
+	dir := t.TempDir()
+	processes := map[string]string{
+		"block:gone":   `{"last_exit":null,"child":{"pid":7,"name":"claude","cwd":"/srv/gone/m9"}}`,
+		nocwd:          `{"last_exit":null,"child":{"pid":9,"name":"claude"}}`,
+		"block:nobody": `{"last_exit":null,"child":{"pid":11,"name":"claude","cwd":"` + t.TempDir() + `"}}`,
+		here:           `{"last_exit":null,"child":{"pid":12,"name":"claude","cwd":"` + dir + `"}}`,
+		alsohere:       `{"last_exit":null,"child":{"pid":13,"name":"claude","cwd":"` + dir + `"}}`,
+	}
+	req := domain.LaunchRequest{MissionID: "m1", Project: testProjectInk, Title: label, Cwd: dir}
+
+	for _, panes := range [][]string{{"block:gone"}, {nocwd}, {"block:nobody"}, {here, alsohere}} {
+		_, ok, err := rexWithPanes(processes, panes, label).FindPane(t.Context(), req, domain.OtherPanes{})
+		if ok || !errors.Is(err, domain.ErrPaneUnsure) || !strings.Contains(err.Error(), panes[len(panes)-1]) || !strings.Contains(err.Error(), label) {
+			t.Fatalf("%v: %v, %v", panes, ok, err)
+		}
+	}
+
+	// A runs in block:nocwd; the mission before ran in block:here, whose agent did not
+	// end with it. B's launch was lost: B's Stop is held up by neither, and B's pane
+	// is the one left.
+	taken := domain.OtherPanes{Handles: []domain.LaunchHandle{
+		{RuntimeKind: domain.RuntimeKindRex, Data: map[string]string{"rex_session": "session:s", "rex_block": nocwd}},
+		{RuntimeKind: domain.RuntimeKindRex, Data: map[string]string{"rex_session": "session:s", "rex_block": here}},
+	}}
+
+	if _, ok, err := rexWithPanes(processes, []string{nocwd}, label).FindPane(t.Context(), req, taken); ok || err != nil {
+		t.Fatalf("another mission's pane: %v, %v", ok, err)
+	}
+
+	h, ok, err := rexWithPanes(processes, []string{here, alsohere}, label).FindPane(t.Context(), req, taken)
+	if err != nil || !ok || h.Data["rex_block"] != alsohere {
+		t.Fatalf("beside an ended mission's pane: %+v, %v, %v", h, ok, err)
+	}
+}
+
+// TestRexRuntime_PanesInDeletedDirectories: Linux names a removed directory with
+// " (deleted)", and a removed one cannot be resolved; its parent can.
+func TestRexRuntime_PanesInDeletedDirectories(t *testing.T) {
+	t.Parallel()
+
+	parent := filepath.Join(t.TempDir(), "work")
+	if err := os.MkdirAll(filepath.Join(parent, "m1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(parent, link); err != nil {
+		t.Fatal(err)
+	}
+
+	resolved, err := filepath.EvalSymlinks(filepath.Join(parent, "m1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Remove(filepath.Join(parent, "m1")); err != nil {
+		t.Fatal(err)
+	}
+
+	const label = "ink (claude)"
+
+	for _, cwd := range []string{resolved, resolved + " (deleted)"} {
+		processes := map[string]string{"block:it": `{"last_exit":null,"child":{"pid":8,"name":"claude","cwd":"` + cwd + `"}}`}
+		req := domain.LaunchRequest{MissionID: "m1", Project: testProjectInk, Title: label, Cwd: filepath.Join(link, "m1")}
+
+		h, ok, err := rexWithPanes(processes, []string{"block:it"}, label).FindPane(t.Context(), req, domain.OtherPanes{})
+		if err != nil || !ok || h.Data["rex_block"] != "block:it" {
+			t.Fatalf("%q: %+v, %v, %v", cwd, h, ok, err)
+		}
+	}
+}
+
+// rexWithPanes is a Rex with one session whose panes, in this order, carry the label.
+func rexWithPanes(processes map[string]string, panes []string, label string) *domain.RexRuntime {
+	var blocks []string
+	for _, p := range panes {
+		blocks = append(blocks, fmt.Sprintf(`{"block_id":%q,"label":%q,"placement":"placed","window_id":"window:w"}`, p, label))
+	}
+
+	blocks = append(blocks, `{"block_id":"block:shell","label":"shell","placement":"placed"}`)
+	list := `{"blocks":[` + strings.Join(blocks, ",") + `]}`
+
+	return domain.NewRexRuntime(domain.RexRuntimeOptions{
+		Runner: func(_ context.Context, stdin []byte, args ...string) ([]byte, error) {
+			switch {
+			case slices.Contains(args, "session.list"):
+				return []byte(`{"sessions":[{"session_id":"session:s","label":"agentink-ink"}]}`), nil
+			case slices.Contains(args, "session.list_blocks"):
+				return []byte(list), nil
+			}
+
+			var in struct {
+				BlockID string `json:"block_id"`
+			}
+			if err := json.Unmarshal(stdin, &in); err != nil || processes[in.BlockID] == "" {
+				return nil, errors.New("unexpected call")
+			}
+
+			return []byte(processes[in.BlockID]), nil
+		},
+	})
 }

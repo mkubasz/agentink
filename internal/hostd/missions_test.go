@@ -48,15 +48,70 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fakeRex keeps what it was asked for. A mission runs until the test says otherwise.
+// fakeRex keeps what it was asked for. A mission runs until the test says otherwise,
+// and the program of its pane is the profile's, with a pid of its own.
 type fakeRex struct {
 	launchErr, stopErr error
+	cut                bool   // the answer to a launch is lost after Rex made the pane
+	hide               bool   // Rex does not name the program of a pane
+	unsure             string // a live pane with the label that Rex names no directory for
 
 	mu       sync.Mutex
 	launched []agents.LaunchRequest
 	stopped  []string
 	typed    []string
 	answer   func(id string) (agents.InspectResult, error)
+	children map[string]int      // pid of each block's program
+	others   []agents.OtherPanes // what each FindPane was told of the other missions
+}
+
+// childPIDs makes the pids of the programs; each test's fakes have their own.
+var childPIDs atomic.Int64
+
+// fakeMachine is the machine's identity of processes: one boot, and processes that
+// run until the test ends them.
+type fakeMachine struct {
+	mu    sync.Mutex
+	boot  string
+	gone  map[int]bool
+	again map[int]bool // the pid was taken by another process
+}
+
+func newMachine() *fakeMachine {
+	return &fakeMachine{boot: "boot-1", gone: map[int]bool{}, again: map[int]bool{}}
+}
+
+func (f *fakeMachine) Boot(context.Context) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.boot, nil
+}
+
+func (f *fakeMachine) Started(_ context.Context, pid int) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	switch {
+	case f.gone[pid]:
+		return "", nil
+	case f.again[pid]:
+		return "later-" + strconv.Itoa(pid), nil
+	default:
+		return "start-" + strconv.Itoa(pid), nil
+	}
+}
+
+// restart is a start of the machine: every process is gone.
+func (f *fakeMachine) restart() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.boot += "+"
+
+	for pid := range int(childPIDs.Load()) + 1 {
+		f.gone[pid] = true
+	}
 }
 
 func (f *fakeRex) Kind() string                             { return agents.RuntimeKindRex }
@@ -72,6 +127,16 @@ func (f *fakeRex) Launch(_ context.Context, req agents.LaunchRequest) (agents.La
 
 	f.launched = append(f.launched, req)
 
+	if f.children == nil {
+		f.children = map[string]int{}
+	}
+
+	f.children["block:"+req.MissionID] = int(childPIDs.Add(1))
+
+	if f.cut {
+		return agents.LaunchHandle{}, context.DeadlineExceeded
+	}
+
 	return agents.LaunchHandle{RuntimeKind: agents.RuntimeKindRex, Data: map[string]string{"rex_block": "block:" + req.MissionID}}, nil
 }
 
@@ -79,11 +144,48 @@ func (f *fakeRex) Inspect(_ context.Context, h agents.LaunchHandle) (agents.Insp
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if f.answer == nil {
-		return agents.InspectResult{State: agents.InspectRunning}, nil
+	res := agents.InspectResult{State: agents.InspectRunning}
+
+	if f.answer != nil {
+		var err error
+		if res, err = f.answer(h.Data["rex_block"]); err != nil {
+			return res, err
+		}
 	}
 
-	return f.answer(h.Data["rex_block"])
+	if pid, ok := f.children[h.Data["rex_block"]]; ok && !f.hide && res.State == agents.InspectRunning && res.Child == nil {
+		res.Child = &agents.InspectChild{PID: pid, Name: "claude"}
+	}
+
+	return res, nil
+}
+
+// FindPane finds the pane of a launch whose answer was lost, while it is open.
+func (f *fakeRex) FindPane(_ context.Context, req agents.LaunchRequest, others agents.OtherPanes) (agents.LaunchHandle, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.others = append(f.others, others)
+
+	other := slices.ContainsFunc(others.Handles, func(h agents.LaunchHandle) bool { return h.Data["rex_block"] == f.unsure })
+	if f.unsure != "" && !other {
+		return agents.LaunchHandle{}, false, agents.ErrPaneUnsure
+	}
+
+	block := "block:" + req.MissionID
+	if _, ok := f.children[block]; !ok || slices.Contains(f.stopped, block) {
+		return agents.LaunchHandle{}, false, nil
+	}
+
+	return agents.LaunchHandle{RuntimeKind: agents.RuntimeKindRex, Data: map[string]string{"rex_block": block}}, true, nil
+}
+
+// child is the pid of a mission's program.
+func (f *fakeRex) child(mission string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.children["block:"+mission]
 }
 
 func (f *fakeRex) Focus(context.Context, agents.LaunchHandle) (agents.FocusResult, error) {
@@ -142,9 +244,13 @@ func (f *fakeRex) ended() []string {
 }
 
 func launcher(rex agents.Runtime) hostd.Launcher {
+	return launcherOn(rex, newMachine())
+}
+
+func launcherOn(rex agents.Runtime, machine hostd.Machine) hostd.Launcher {
 	return hostd.Launcher{
 		Runtime: rex, Profiles: agents.DefaultProfilesCatalog(), Skills: agents.EmptySkillsCatalog(nil),
-		InkBin: "/home/ola/bin/ink", Poll: 20 * time.Millisecond,
+		InkBin: "/home/ola/bin/ink", Poll: 20 * time.Millisecond, Machine: machine,
 	}
 }
 
@@ -842,8 +948,7 @@ func TestHostMission_RexRefusesTheLaunch(t *testing.T) {
 		t.Fatalf("reported %+v", all)
 	}
 
-	// Called stopped, it would leave its directory to a second agent beside the first.
-	h.wantReason(h.end("m2"), "nobody knows if its agent started")
+	// Until it ends, its directory is not left to a second agent beside the first.
 	h.wantReason(h.start1(launchOf("m3", "ink-1", url)), "has a mission there already")
 }
 
