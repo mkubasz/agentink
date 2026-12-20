@@ -9,7 +9,7 @@ import { createMissionTimeline, isOwnerQuestionTool } from '/assets/mission-time
 import { createMissionsController } from '/assets/missions.js';
 import { createKnowledgeController } from '/assets/knowledge.js';
 import { createStewardController } from '/assets/steward.js';
-import { panelText } from '/assets/steward/i18n.js';
+import { applyPanelI18n, panelText } from '/assets/steward/i18n.js';
 import { createWorldMapController } from '/assets/app/world-map.js';
 import {
   BUILDING_CATALOG,
@@ -47,9 +47,14 @@ import {
 } from '/assets/app/workflow-metrics.js';
 import { createInboxView } from '/assets/app/inbox.js';
 import { createOrdersController } from '/assets/app/orders.js';
+import { createSettingsView } from '/assets/app/settings.js';
+import { createWorldController } from '/assets/app/world-controller.js';
+import { worldName, worldPremise, worlds } from '/assets/app/worlds.js';
+import { parseSettingsHash, settingsHash } from '/assets/settings/registry.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const RAIL_VIEWS = ['village', 'world', 'missions', 'inbox', 'kanban', 'orders', 'scout', 'knowledge', 'plans'];
+/* The first nine are the 1-9 shortcuts; settings sits after them and opens with ",". */
+const RAIL_VIEWS = ['village', 'world', 'missions', 'inbox', 'kanban', 'orders', 'scout', 'knowledge', 'plans', 'settings'];
 const THEME_STORAGE_KEY = 'agentink-color-scheme';
 const DENSITY_STORAGE_KEY = 'agentink-ui-density';
 const VILLAGE_LAYOUT_PREFIX = 'agentink-village-layout-v1:';
@@ -469,6 +474,40 @@ let codeReviewModal = null;
 let missionDialogAttachments = null;
 let stewardController = null;
 
+/* The active world is owned by the server; this controller loads the packs and follows it (ADR 0029). */
+const worldController = createWorldController({
+  apiFetch: (path, options) => apiFetch(path, options),
+  onChange: () => {
+    applyPanelI18n(document.documentElement.lang || 'en');
+    renderWorldSetting();
+    renderVillageView();
+    renderWorldMap();
+    scoutController?.render();
+  },
+});
+
+function renderWorldSetting() {
+  const select = document.getElementById('settings-world');
+  if (!select) return;
+  const lang = document.documentElement.lang === 'pl' ? 'pl' : 'en';
+  for (const opt of select.options) {
+    opt.textContent = worldName(worlds.get(opt.value), lang) || opt.textContent;
+  }
+  select.value = worlds.getActive();
+  const premise = document.getElementById('settings-world-premise');
+  if (premise) premise.textContent = worldPremise(worlds.activeWorld(), lang);
+  for (const btn of document.querySelectorAll('[data-village-theme-btn]')) {
+    const on = btn.dataset.villageThemeBtn === worlds.getActive();
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  }
+}
+const settingsView = createSettingsView({
+  getLanguage: () => document.documentElement.lang || 'en',
+  getHubStatus: () => state.hubStatus,
+  onRetry: () => void stewardController?.loadConfig(),
+});
+
 function openFileInCodeMirror(opts) {
   if (!codeReviewModal) return;
   void codeReviewModal.openFile({
@@ -624,6 +663,7 @@ function refreshInbox() {
       if (ac.signal.aborted) return;
 
       state.hubStatus = status;
+      hubStatusChanged();
       state.worldPendingInbox = worldPendingInbox || [];
       state.inbox = sameAsPending ? state.worldPendingInbox : (filteredInbox || []);
 
@@ -688,6 +728,12 @@ function updateDocumentTitle() {
   document.title = total > 0 ? `(${total}) ${baseTitle}` : baseTitle;
 }
 
+/* The Settings view shows live hub facts (About, the Hub card). */
+function hubStatusChanged() {
+  settingsView.renderAbout();
+  stewardController?.refreshSettingsHub?.();
+}
+
 function switchView(name, updateHash = true, opts = {}) {
   if (!RAIL_VIEWS.includes(name)) return Promise.resolve();
   const prevView = state.view;
@@ -704,7 +750,7 @@ function switchView(name, updateHash = true, opts = {}) {
     }
     if (updateHash) {
       try {
-        history.replaceState(null, '', viewToHash(name));
+        history.replaceState(null, '', name === 'settings' ? settingsHash(opts.section || '') : viewToHash(name));
       } catch {
         // Ignore history errors in restricted contexts.
       }
@@ -714,6 +760,9 @@ function switchView(name, updateHash = true, opts = {}) {
     knowledgeController.setVisible(name === 'knowledge');
     if (name === 'orders' && !ordersController.isLoaded()) {
       void ordersController.load();
+    }
+    if (name === 'settings') {
+      settingsView.show(opts.section || parseSettingsHash(window.location.hash) || '');
     }
     renderAllViews();
     stewardController?.refreshContextTray?.();
@@ -772,6 +821,7 @@ async function refreshAll() {
     ]);
 
     state.hubStatus = status ?? null;
+    hubStatusChanged();
     state.projects = projects ?? [];
     state.workflowPresets = presetsResp?.presets ?? [];
     state.workflowsByProject.clear();
@@ -1082,6 +1132,7 @@ function wireSSE() {
       scheduleRefresh();
     });
   }
+  es.addEventListener('WorldSelected', () => void worldController.sync());
   es.addEventListener('MissionStateChanged', refreshMissions);
   es.addEventListener('MissionRuntimeUpdated', refreshMissions);
   es.addEventListener('OrdersUpdated', refreshOrders);
@@ -1636,6 +1687,9 @@ function init() {
       if (isInPermissionPromptContext(digit)) return;
       e.preventDefault();
       switchView(RAIL_VIEWS[digit - 1]);
+    } else if (e.key === ',') {
+      e.preventDefault();
+      switchView('settings');
     }
   });
 
@@ -1930,12 +1984,16 @@ function init() {
     refreshHubStatus: async () => {
       try {
         state.hubStatus = await apiFetch('/v1/status');
+        hubStatusChanged();
         syncMissionProfilesAndBanner(false);
       } catch {
         // Ignore transient status refresh error.
       }
     },
     getWorkflowPresets: () => state.workflowPresets || [],
+    openSettings: (section) => void switchView('settings', true, { section }),
+    setSettingsStatus: (message, isError) => settingsView.setStatus(message, isError),
+    setSettingsLoadError: (message) => settingsView.setLoadError(message),
     openWorkflowStudio: (opts) => void openWorkflowStudio(opts),
     getHubStatus: () => state.hubStatus,
     onDockOpenedNarrow: () => {
@@ -2006,6 +2064,7 @@ function init() {
   for (const btn of document.querySelectorAll('.nav-tab')) {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   }
+  settingsView.bind();
 
   document.getElementById('brand-home-btn')?.addEventListener('click', () => {
     switchView(state.projects.length >= 1 ? 'village' : 'world');
@@ -2086,6 +2145,7 @@ function init() {
       { kind: 'View', label: 'Scout Expeditions', sub: 'Shortcut 7', run: () => switchView('scout') },
       { kind: 'View', label: 'Knowledge Graph', sub: 'Shortcut 8', run: () => switchView('knowledge') },
       { kind: 'View', label: 'Base Plans', sub: 'Shortcut 9', run: () => switchView('plans') },
+      { kind: 'View', label: 'Settings', sub: 'Shortcut ,', run: () => switchView('settings') },
       { kind: 'Action', label: '+ New Mission', sub: 'Open Garrison', run: () => openMissionDialog(getActiveVillageProject(), { allowGlobal: true }) },
       { kind: 'Action', label: 'Toggle Estate Steward', sub: '⌘.', run: () => stewardController?.toggleSheet?.() },
       { kind: 'Action', label: 'Open AI Visualization Studio', sub: 'Graph / Impact / Canvas', run: () => stewardController?.openVizStudio?.({ mode: 'graph' }) },
@@ -2183,6 +2243,8 @@ function init() {
     if (!target) return;
     if (target !== state.view) {
       switchView(target, false);
+    } else if (target === 'settings') {
+      settingsView.show(parseSettingsHash(window.location.hash) || '');
     } else {
       missionsController.setVisible(target === 'missions');
       knowledgeController.setVisible(target === 'knowledge');
@@ -2226,7 +2288,7 @@ function init() {
     if (!proj) return;
     const style = document.getElementById('village-style-select')?.value || 'auto';
     const curLayout = getVillageLayout(proj.slug);
-    const theme = overrideTheme || document.getElementById('village-theme-select')?.value || curLayout?.theme || 'forest';
+    const theme = overrideTheme || worlds.getActive() || curLayout?.theme || 'forest';
     state.villageMutationSeq += 1;
     const mySeq = state.villageMutationSeq;
     try {
@@ -2266,18 +2328,13 @@ function init() {
   document.getElementById('shuffle-village-btn')?.addEventListener('click', () => void generateActiveVillage(false));
   document.getElementById('sync-village-wf-btn')?.addEventListener('click', () => void generateActiveVillage(true));
   document.getElementById('village-theme-select')?.addEventListener('change', (e) => {
-    void generateActiveVillage(false, e.target.value);
+    void worldController.select(e.target.value);
   });
   for (const btn of document.querySelectorAll('[data-village-theme-btn]')) {
     btn.addEventListener('click', () => {
-      const nextTheme = btn.dataset.villageThemeBtn;
-      const proj = getActiveVillageProject();
-      if (!proj) return;
-      const cur = getVillageLayout(proj.slug);
-      if (normalizeVillageTheme(cur?.theme) === nextTheme) return;
-      const sel = document.getElementById('village-theme-select');
-      if (sel) sel.value = nextTheme;
-      void generateActiveVillage(false, nextTheme);
+      const next = btn.dataset.villageThemeBtn;
+      if (worlds.getActive() === next) return;
+      void worldController.select(next);
     });
   }
   document.getElementById('open-workflow-studio-btn')?.addEventListener('click', () => {
@@ -2586,7 +2643,10 @@ function init() {
   document.getElementById('s-log-form').addEventListener('submit', submitSpecLog);
 
   wireSSE();
-  void refreshAll();
+  document.getElementById('settings-world')?.addEventListener('change', (e) => {
+    void worldController.select(e.target.value).catch((err) => showBanner(`Could not change the world: ${err.message}`, 'error'));
+  });
+  void worldController.boot().finally(() => refreshAll());
   void ordersController.load();
 }
 

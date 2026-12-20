@@ -316,11 +316,6 @@
     z-index: 60;
   }
 
-  .profile-lang-bar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .profile-lang-segmented {
     width: 100%;
   }

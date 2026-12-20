@@ -102,9 +102,10 @@ Full: .impeccable/design-full.md (read a section when you need its detail)
 
 ## Components
 
-- **Topbar (`52px`, `.top-bar`)**: gałązka + nazwa, selektor projektu, status SSE (`live` / `reconnecting` / `offline`), wyszukiwanie `⌘K`, `Options ▾` (`EN | PL`, gęstość, motyw, `? Guide`) oraz pojedynczy przycisk `Estate Steward / Zarządca ⌘.` otwierający dokowany panel boczny (bez zdublowanego FAB).
-- **Lewy rail (`.rpg-rail`)**: pogrupowany kropkowanym separatorem na **Praca** (`Village`, `World Map`, `Missions`, `Inbox`, `Board`), **Zasoby** (`Orders`, `Scout`, `Wiedza`, `Plany`) i przypięty u dołu `Profile`. W wąskich lub niskich oknach używaj ikon; tylko w zwykłej karcie (`display-mode: browser`) przy szerokości ≤640px przechodź na poziomy pasek bez zawijania. W Tauri i osobnym oknie aplikacji pozostaw nawigację po lewej.
+- **Topbar (`52px`, `.top-bar`)**: gałązka + nazwa, selektor projektu, status SSE (`live` / `reconnecting` / `offline`), wyszukiwanie `⌘K`, `Refresh`, `? Guide` oraz pojedynczy przycisk `Estate Steward / Zarządca ⌘.` otwierający dokowany panel boczny (bez zdublowanego FAB).
+- **Lewy rail (`.rpg-rail`)**: pogrupowany kropkowanym separatorem na **Praca** (`Village`, `World Map`, `Missions`, `Inbox`, `Board`), **Zasoby** (`Orders`, `Scout`, `Wiedza`, `Plany`) i przypięty u dołu `Settings` (skrót `,`). W wąskich lub niskich oknach używaj ikon; tylko w zwykłej karcie (`display-mode: browser`) przy szerokości ≤640px przechodź na poziomy pasek bez zawijania. W Tauri i osobnym oknie aplikacji pozostaw nawigację po lewej.
 - **Przyciski i pigułki (`.btn`, `.pill`, `.segmented`)**: pełna ramka 1 px i rogi `8px` dla akcji, zaokrąglone pigułki (`9999px`, tekst `≥11px`) dla stanów; zasada jednego mchu (`#3d5c2b` wyłącznie dla akcji głównej), szałwia (`#b3c888` / `#1f2713`) dla rekomendacji/potwierdzeń, lawenda (`#56467f` / `#e4dbee`) wyłącznie dla powierzchni agenta.
+- **Ustawienia (`#view-settings`, INK-17, ADR 0026)**: jeden widok pod `#settings` i `#settings/<sekcja>` zamiast modala `Profile` i popovera `Options`. Układ: nagłówek ekranu (`<h1>`, jedna linia statusu `aria-live` z wynikiem zapisu, pole szukania), szyna kotwic `216px` z grupami i `3px` lewą krawędzią w kolorze mchu przy bieżącej sekcji, panel do `980px` z sekcjami (`<h2>` Vollkorn `19px` + jednowierszowy podtytuł) i wierszami „etykieta `340px` + kontrolki". Wiersze układają się w kolumnę, gdy **panel** (nie okno) ma poniżej `720px`; przy oknie `≤640px` szyna zwija się do poziomego paska. Sekcje opisuje `internal/web/assets/settings/registry.js`; szyna, panel i wyszukiwarka czytają tę samą listę. Proste pola zapisują się po `change`/`blur` i raportują wynik w linii statusu; karty dostawców i prompt systemowy zachowują jawny `Save`. Motyw, gęstość, zoom i język są ustawieniami urządzenia (`localStorage`); reszta jest zapisywana w hubie.
 - **Karty i inspektory (`.spec-card`, `.building-inspector`, `.missions-detail-card`)**: tytuł `<h2>`/`Vollkorn` zawsze przed tagami i metadanymi, treść Markdown przez bezpieczne węzły DOM (`zero innerHTML`), destrukcyjne akcje (`Stop`) odseparowane z potwierdzeniem dwuklikiem.
 
 ## Browser Panel Rules (`internal/web/`)
@@ -118,3 +119,10 @@ Dotyczą wyłącznie wbudowanego panelu `internal/web/` (zero-build `embed.FS`, 
 ## Typst Page Implementation (`internal/pages/domain/templates/`)
 
 - `lib.typ`, `decision.typ`, `decision-pack.typ` zachowują płaskie wypełnienia, linię 1 px, zero cieni oraz czystą biel `#ffffff` w strefach pisma, `fiducials` i `qr` (kontrakt OCR dla Boox Tab X C i Supernote Manta). Pełna dokumentacja tokenów i reguł: `.impeccable/design-full.md`.
+
+### Światy (INK-19, ADR 0029)
+Hub ma zawsze jeden aktywny **świat** (`forest`, `edo`, `rome`), zapisany po stronie serwera i wybierany w
+Ustawienia → Interfejs. Świat zmienia tylko wygląd i nazwy: tokeny kolorów w `worlds/<id>/theme.css`
+(zakres `:root[data-world="<id>"]`, tylko zmienne, bez `url()`), słownik, sprajty i kafelki. Zasada jednego
+koloru dla akcji głównych i odrębnej barwy powierzchni agenta obowiązuje w każdym świecie; kontrast tekstu
+min. WCAG AA w jasnym i ciemnym motywie. Układ nawigacji pozostaje taki sam.

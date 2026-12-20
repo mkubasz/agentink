@@ -289,6 +289,7 @@ export function computeBuildingMetrics({ project, bld, bp, workflow, worldSpecs,
 
 export function hashToView(hash) {
   const clean = String(hash ?? '').replace(/^#/, '').trim().toLowerCase();
+  if (clean === 'settings' || clean.startsWith('settings/')) return 'settings';
   switch (clean) {
     case 'world':
       return 'world';
