@@ -10,13 +10,34 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
-func (p *CLIProvider) resolveDialect() string {
-	d := strings.ToLower(strings.TrimSpace(p.cfg.CLIDialect))
+const emptyMCPConfigJSON = `{"mcpServers":{}}`
+
+// SupportsResidentDialect reports whether cfg uses a CLI dialect with a
+// verified long-lived stdio protocol (ADR 0023).
+func SupportsResidentDialect(cfg ProviderConfig) bool {
+	if !strings.EqualFold(strings.TrimSpace(cfg.Kind), api.ProviderKindCLI) {
+		return false
+	}
+
+	switch resolveProviderDialect(cfg) {
+	case DialectClaude, DialectAgy, DialectPi:
+		return true
+	default:
+		return false
+	}
+}
+
+func resolveProviderDialect(cfg ProviderConfig) string {
+	d := strings.ToLower(strings.TrimSpace(cfg.CLIDialect))
 	if d != "" {
 		return d
 	}
 
-	return inferDialect(p.cfg.Binary)
+	return inferDialect(cfg.Binary)
+}
+
+func (p *CLIProvider) resolveDialect() string {
+	return resolveProviderDialect(p.cfg)
 }
 
 func (p *CLIProvider) buildArgs(req ChatRequest, prompt string) []string {
@@ -43,14 +64,28 @@ func (p *CLIProvider) buildArgs(req ChatRequest, prompt string) []string {
 }
 
 func (p *CLIProvider) buildClaudeArgs(model, effort, prompt string) []string {
-	args := []string{
-		"-p",
+	args := p.buildClaudeBaseArgs(false, model, effort)
+
+	return append(args, prompt)
+}
+
+func (p *CLIProvider) buildClaudeBaseArgs(resident bool, model, effort string) []string {
+	args := []string{"-p"}
+	if resident {
+		args = append(args, "--input-format", "stream-json")
+	}
+
+	args = append(args,
 		"--output-format", "stream-json",
 		"--verbose",
 		"--include-partial-messages",
 		"--no-session-persistence",
 		"--disable-slash-commands",
 		"--tools", "",
+	)
+
+	if !hasExtraArgFlag(p.cfg.ExtraArgs, "--mcp-config") {
+		args = append(args, "--strict-mcp-config", "--mcp-config", emptyMCPConfigJSON)
 	}
 
 	args = appendOptionalFlag(args, "--model", model)
@@ -59,29 +94,62 @@ func (p *CLIProvider) buildClaudeArgs(model, effort, prompt string) []string {
 	}
 
 	args = appendOptionalFlag(args, "--settings", expandHomeDir(p.cfg.SettingsFile))
-	args = append(args, p.cfg.ExtraArgs...)
 
-	return append(args, prompt)
+	return append(args, p.cfg.ExtraArgs...)
+}
+
+func hasExtraArgFlag(extraArgs []string, flag string) bool {
+	prefix := flag + "="
+
+	for _, a := range extraArgs {
+		trimmed := strings.TrimSpace(a)
+		if trimmed == flag || strings.HasPrefix(trimmed, prefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (p *CLIProvider) buildAgyArgs(model, effort, prompt string) []string {
-	args := []string{"--output-format", "stream-json", "--disable-slash-commands"}
-
-	args = appendOptionalFlag(args, "--model", model)
-	if eff := strings.TrimSpace(effort); eff != "" && !strings.EqualFold(eff, effortNone) {
-		args = appendOptionalFlag(args, "--effort", eff)
-	}
-
-	args = appendOptionalFlag(args, "--settings", expandHomeDir(p.cfg.SettingsFile))
-	args = append(args, p.cfg.ExtraArgs...)
+	args := p.buildAgyBaseArgs(false, model, effort)
 
 	return append(args, "--print="+prompt)
 }
 
+func (p *CLIProvider) buildAgyBaseArgs(resident bool, model, effort string) []string {
+	args := make([]string, 0, 12)
+	if resident {
+		args = append(args, "--input-format", "stream-json")
+	}
+
+	args = append(args, "--output-format", "stream-json", "--disable-slash-commands")
+
+	args = appendOptionalFlag(args, "--model", model)
+	if eff := strings.TrimSpace(effort); eff != "" && !strings.EqualFold(eff, effortNone) {
+		args = appendOptionalFlag(args, "--effort", eff)
+	}
+
+	args = appendOptionalFlag(args, "--settings", expandHomeDir(p.cfg.SettingsFile))
+
+	return append(args, p.cfg.ExtraArgs...)
+}
+
 func (p *CLIProvider) buildPiArgs(model, effort, prompt string) []string {
-	args := []string{
-		"-p",
-		"--mode", "json",
+	args := p.buildPiBaseArgs(false, model, effort)
+
+	return append(args, "--", prompt)
+}
+
+func (p *CLIProvider) buildPiBaseArgs(resident bool, model, effort string) []string {
+	var args []string
+	if resident {
+		args = []string{"--mode", "rpc"}
+	} else {
+		args = []string{"-p", "--mode", "json"}
+	}
+
+	args = append(args,
 		"--no-session",
 		"--no-tools",
 		"--no-extensions",
@@ -89,16 +157,27 @@ func (p *CLIProvider) buildPiArgs(model, effort, prompt string) []string {
 		"--no-skills",
 		"--no-prompt-templates",
 		"--no-context-files",
-	}
+	)
 	args = appendOptionalFlag(args, "--model", model)
 
 	if eff := normalizePiThinking(effort); eff != "" {
 		args = appendOptionalFlag(args, "--thinking", eff)
 	}
 
-	args = append(args, p.cfg.ExtraArgs...)
+	return append(args, p.cfg.ExtraArgs...)
+}
 
-	return append(args, "--", prompt)
+func (p *CLIProvider) buildResidentArgs(model, effort string) []string {
+	switch p.resolveDialect() {
+	case DialectClaude:
+		return p.buildClaudeBaseArgs(true, model, effort)
+	case DialectAgy:
+		return p.buildAgyBaseArgs(true, model, effort)
+	case DialectPi:
+		return p.buildPiBaseArgs(true, model, effort)
+	default:
+		return nil
+	}
 }
 
 func (p *CLIProvider) buildSimpleCLIArgs(base []string, model, prompt string) []string {
@@ -110,7 +189,7 @@ func (p *CLIProvider) buildSimpleCLIArgs(base []string, model, prompt string) []
 }
 
 func (p *CLIProvider) buildEnv() []string {
-	env := os.Environ()
+	env := stripStewardChildEnv(os.Environ())
 
 	if dir := expandHomeDir(p.cfg.ConfigDir); dir != "" {
 		switch p.resolveDialect() {
@@ -131,7 +210,86 @@ func (p *CLIProvider) buildEnv() []string {
 		}
 	}
 
+	// Ensure Steward CLI subprocesses never auto-register phantom external
+	// missions through global agent hooks (ADR 0023).
+	env = setEnvVar(env, "AGENTINK_HOOK_DISABLE", "1")
+
 	return env
+}
+
+func stripStewardChildEnv(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, entry := range in {
+		key, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+
+		switch key {
+		case "AGENTINK_MISSION_ID", "REX_SESSION", "REX_WINDOW", "REX_BLOCK", "REX_SERVER":
+			continue
+		}
+
+		out = append(out, entry)
+	}
+
+	return out
+}
+
+// BuildCLIDeltaPrompt formats only the new messages since the previous warm
+// turn (without repeating system instructions, tool protocol, or prior history).
+func BuildCLIDeltaPrompt(delta, full []api.StewardMessage) string {
+	msgs := delta
+	if len(msgs) == 0 {
+		msgs = trailingTurnMessages(full)
+	}
+
+	var b strings.Builder
+
+	for _, m := range msgs {
+		switch m.Role {
+		case roleAssistant:
+			writeAssistantTurn(&b, m)
+		case roleTool:
+			b.WriteString("[Tool Result id=")
+			b.WriteString(m.ToolCallID)
+			b.WriteString("]\n")
+			b.WriteString(m.Content)
+			b.WriteByte('\n')
+		default:
+			b.WriteString("[Owner]\n")
+			b.WriteString(m.Content)
+			b.WriteByte('\n')
+		}
+
+		b.WriteByte('\n')
+	}
+
+	b.WriteString("Respond as the Estate Steward now.")
+
+	return b.String()
+}
+
+func trailingTurnMessages(messages []api.StewardMessage) []api.StewardMessage {
+	if len(messages) == 0 {
+		return nil
+	}
+
+	cut := 0
+
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == roleAssistant {
+			cut = i + 1
+
+			break
+		}
+	}
+
+	if cut >= len(messages) {
+		return messages[len(messages)-1:]
+	}
+
+	return messages[cut:]
 }
 
 // setClaudeConfigDir points Claude Code at a non-default config folder. The
@@ -210,7 +368,7 @@ func writeCLIConversation(b *strings.Builder, messages []api.StewardMessage) {
 		switch m.Role {
 		case roleAssistant:
 			writeAssistantTurn(b, m)
-		case "tool":
+		case roleTool:
 			b.WriteString("[Tool Result id=")
 			b.WriteString(m.ToolCallID)
 			b.WriteString("]\n")

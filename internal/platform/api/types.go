@@ -49,45 +49,51 @@ type AskResponse struct {
 
 // InboxRow is one line of the owner's inbox.
 type InboxRow struct {
-	QuestionID string     `json:"question_id"`
-	Project    string     `json:"project"`
-	Rev        int        `json:"rev,omitempty"`
-	Kind       string     `json:"kind"`
-	Title      string     `json:"title"`
-	Critical   bool       `json:"critical"`
-	Status     string     `json:"status"`
-	SpecID     string     `json:"spec_id,omitempty"`
-	MissionID  string     `json:"mission_id,omitempty"`
-	RoundID    string     `json:"round_id,omitempty"`
-	PlanID     string     `json:"plan_id,omitempty"`
-	Area       string     `json:"area,omitempty"`
-	Tags       []string   `json:"tags,omitempty"`
-	AskedAt    time.Time  `json:"asked_at"`
-	AnsweredAt *time.Time `json:"answered_at,omitempty"`
+	QuestionID       string     `json:"question_id"`
+	Project          string     `json:"project"`
+	Rev              int        `json:"rev,omitempty"`
+	Kind             string     `json:"kind"`
+	Title            string     `json:"title"`
+	Critical         bool       `json:"critical"`
+	Status           string     `json:"status"`
+	SpecID           string     `json:"spec_id,omitempty"`
+	MissionID        string     `json:"mission_id,omitempty"`
+	RoundID          string     `json:"round_id,omitempty"`
+	PlanID           string     `json:"plan_id,omitempty"`
+	Area             string     `json:"area,omitempty"`
+	Tags             []string   `json:"tags,omitempty"`
+	AskedAt          time.Time  `json:"asked_at"`
+	AnsweredAt       *time.Time `json:"answered_at,omitempty"`
+	DeliveryError    string     `json:"delivery_error,omitempty"`
+	DeliveryFailedAt *time.Time `json:"delivery_failed_at,omitempty"`
+	CanRetryDelivery bool       `json:"can_retry_delivery,omitempty"`
 }
 
 // Question is GET /v1/questions/{id}: where one question stands and, once
 // the owner confirmed it, the answer (contracts/answer.schema.json) and the
 // owner's words. Answer is empty while Status is before "confirmed".
 type Question struct {
-	QuestionID  string          `json:"question_id"`
-	Project     string          `json:"project"`
-	Rev         int             `json:"rev,omitempty"`
-	Kind        string          `json:"kind"`
-	Title       string          `json:"title"`
-	Critical    bool            `json:"critical"`
-	Status      string          `json:"status"`
-	SpecID      string          `json:"spec_id,omitempty"`
-	MissionID   string          `json:"mission_id,omitempty"`
-	RoundID     string          `json:"round_id,omitempty"`
-	PlanID      string          `json:"plan_id,omitempty"`
-	Area        string          `json:"area,omitempty"`
-	Tags        []string        `json:"tags,omitempty"`
-	Question    json.RawMessage `json:"question,omitempty"`
-	AskedAt     time.Time       `json:"asked_at"`
-	Answer      json.RawMessage `json:"answer,omitempty"`
-	Words       string          `json:"words,omitempty"`
-	ConfirmedAt *time.Time      `json:"confirmed_at,omitempty"`
+	QuestionID       string          `json:"question_id"`
+	Project          string          `json:"project"`
+	Rev              int             `json:"rev,omitempty"`
+	Kind             string          `json:"kind"`
+	Title            string          `json:"title"`
+	Critical         bool            `json:"critical"`
+	Status           string          `json:"status"`
+	SpecID           string          `json:"spec_id,omitempty"`
+	MissionID        string          `json:"mission_id,omitempty"`
+	RoundID          string          `json:"round_id,omitempty"`
+	PlanID           string          `json:"plan_id,omitempty"`
+	Area             string          `json:"area,omitempty"`
+	Tags             []string        `json:"tags,omitempty"`
+	Question         json.RawMessage `json:"question,omitempty"`
+	AskedAt          time.Time       `json:"asked_at"`
+	Answer           json.RawMessage `json:"answer,omitempty"`
+	Words            string          `json:"words,omitempty"`
+	ConfirmedAt      *time.Time      `json:"confirmed_at,omitempty"`
+	DeliveryError    string          `json:"delivery_error,omitempty"`
+	DeliveryFailedAt *time.Time      `json:"delivery_failed_at,omitempty"`
+	CanRetryDelivery bool            `json:"can_retry_delivery,omitempty"`
 }
 
 // Device is a reader with WebDAV access to some projects (ADR 0001, ink).
@@ -199,6 +205,13 @@ type EventStreamMessage struct {
 	Project string    `json:"project"`
 	Subject string    `json:"subject"`
 	At      time.Time `json:"at"`
+	Reason  string    `json:"reason,omitempty"`
+}
+
+// RetryDeliveryResponse is returned on 202 Accepted by POST /v1/questions/{id}/retry-delivery.
+type RetryDeliveryResponse struct {
+	Queued     bool   `json:"queued"`
+	QuestionID string `json:"question_id"`
 }
 
 // SpecTask is one checklist item parsed from a spec's ## Plan section.
@@ -612,16 +625,17 @@ type LaunchMissionRequest struct {
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
 }
 
-// MissionSubagentView describes one active subagent detected inside a running mission.
+// MissionSubagentView describes one active or finished subagent detected inside a mission.
 type MissionSubagentView struct {
-	ID        string     `json:"id"`
-	Role      string     `json:"role,omitempty"`
-	AgentType string     `json:"agent_type,omitempty"`
-	Source    string     `json:"source,omitempty"`
-	StartedAt *time.Time `json:"started_at,omitempty"`
+	ID         string     `json:"id"`
+	Role       string     `json:"role,omitempty"`
+	AgentType  string     `json:"agent_type,omitempty"`
+	Source     string     `json:"source,omitempty"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
-// MissionShellView describes one active shell or shell process detected inside a running mission.
+// MissionShellView describes one active or finished shell process detected inside a mission.
 type MissionShellView struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name,omitempty"`
@@ -630,6 +644,7 @@ type MissionShellView struct {
 	PID        int        `json:"pid,omitempty"`
 	Source     string     `json:"source,omitempty"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
 // MissionView is one tracked agent mission returned by GET/POST /v1/missions*.
@@ -665,12 +680,16 @@ type MissionView struct {
 	// permission, 60 s after an idle prompt; nil when it waits for nothing.
 	InboxAt *time.Time `json:"inbox_at,omitempty"`
 	// Live subagent and shell process telemetry for active missions.
-	HasSubagents  bool                  `json:"has_subagents,omitempty"`
-	SubagentCount int                   `json:"subagent_count,omitempty"`
-	Subagents     []MissionSubagentView `json:"subagents,omitempty"`
-	HasShells     bool                  `json:"has_shells,omitempty"`
-	ShellCount    int                   `json:"shell_count,omitempty"`
-	Shells        []MissionShellView    `json:"shells,omitempty"`
+	HasSubagents          bool                  `json:"has_subagents,omitempty"`
+	SubagentCount         int                   `json:"subagent_count,omitempty"`
+	Subagents             []MissionSubagentView `json:"subagents,omitempty"`
+	HasShells             bool                  `json:"has_shells,omitempty"`
+	ShellCount            int                   `json:"shell_count,omitempty"`
+	Shells                []MissionShellView    `json:"shells,omitempty"`
+	FinishedSubagentCount int                   `json:"finished_subagent_count,omitempty"`
+	FinishedSubagents     []MissionSubagentView `json:"finished_subagents,omitempty"`
+	FinishedShellCount    int                   `json:"finished_shell_count,omitempty"`
+	FinishedShells        []MissionShellView    `json:"finished_shells,omitempty"`
 }
 
 // FocusMissionResponse is POST /v1/missions/{id}/focus.

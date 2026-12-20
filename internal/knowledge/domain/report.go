@@ -365,7 +365,11 @@ func resolveReportClusters(provided []api.KnowledgeCluster, decisions []api.Repo
 			return out[i].Count > out[j].Count
 		}
 
-		return out[i].Label < out[j].Label
+		if out[i].Label != out[j].Label {
+			return out[i].Label < out[j].Label
+		}
+
+		return out[i].ID < out[j].ID
 	})
 
 	return out

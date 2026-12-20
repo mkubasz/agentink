@@ -2,7 +2,6 @@ package domain
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -84,15 +83,42 @@ func ExtractSpecContext(repoPath string, spec api.SpecSummary) SpecContext {
 }
 
 // readInRepo reads a repo-relative file and refuses a path or symlink that
-// leaves repoPath: the text ends up in reports and in prompts to AI providers.
+// leaves repoPath (while allowing intra-repo absolute symlinks): the text ends
+// up in reports and in prompts to AI providers.
 func readInRepo(repoPath, relPath string) ([]byte, error) {
-	f, err := os.OpenInRoot(repoPath, filepath.FromSlash(relPath))
-	if err != nil {
-		return nil, fmt.Errorf("knowledge: open spec: %w", err)
+	cleanedRel := filepath.FromSlash(strings.TrimSpace(relPath))
+	if cleanedRel == "" || filepath.IsAbs(cleanedRel) {
+		return nil, fmt.Errorf("knowledge: spec path %q must be relative", relPath)
 	}
-	defer func() { _ = f.Close() }()
 
-	raw, err := io.ReadAll(f)
+	rootReal, err := filepath.EvalSymlinks(repoPath)
+	if err != nil {
+		return nil, fmt.Errorf("knowledge: resolve repo root: %w", err)
+	}
+
+	rootAbs, err := filepath.Abs(rootReal)
+	if err != nil {
+		return nil, fmt.Errorf("knowledge: abs repo root: %w", err)
+	}
+
+	candidate := filepath.Join(rootAbs, cleanedRel)
+
+	targetReal, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		return nil, fmt.Errorf("knowledge: resolve spec path: %w", err)
+	}
+
+	targetAbs, err := filepath.Abs(targetReal)
+	if err != nil {
+		return nil, fmt.Errorf("knowledge: abs spec path: %w", err)
+	}
+
+	rel, err := filepath.Rel(rootAbs, targetAbs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return nil, fmt.Errorf("knowledge: spec path %q escapes repository root", relPath)
+	}
+
+	raw, err := os.ReadFile(targetAbs) //nolint:gosec // symlink-resolved path verified inside repo root
 	if err != nil {
 		return nil, fmt.Errorf("knowledge: read spec: %w", err)
 	}

@@ -66,8 +66,16 @@ function createNode(tag = 'div') {
       this.childNodes = this.children;
     },
     listeners: {},
+    _listenersByType: new Map(),
     addEventListener(type, fn) {
       this.listeners[type] = fn;
+      const list = this._listenersByType.get(type) ?? [];
+      list.push(fn);
+      this._listenersByType.set(type, list);
+    },
+    dispatchEvent(evt) {
+      const list = this._listenersByType.get(evt?.type) ?? [];
+      for (const fn of list) fn(evt);
     },
     querySelector: () => null,
     querySelectorAll: () => [],
@@ -78,7 +86,11 @@ function createNode(tag = 'div') {
       this.open = true;
     },
     close() {
+      const wasOpen = this.open;
       this.open = false;
+      if (wasOpen) {
+        this.dispatchEvent({ type: 'close', target: this });
+      }
     },
   };
 }
@@ -387,4 +399,191 @@ test('selecting a run clears a profile filter that would hide it', (t) => {
 
   assert.equal($('missions-list-meta').textContent, '2 / 2');
   assert.equal(profileSel.value, '');
+});
+
+test('INK-20 T7: failed launch error in #m-form-error stays visible even when a scheduled preview resolves afterward', async (t) => {
+  let resolvePreview;
+  const previewPromise = new Promise((resolve) => {
+    resolvePreview = () => resolve({ command_preview: 'claude -- "Build"' });
+  });
+  const $ = installDocument(t, DIALOG_IDS);
+  const state = {
+    view: 'village',
+    project: '',
+    projects: [{ slug: 'agentink', name: 'AgentInk', path: '/repo' }],
+    missions: [],
+    workflowPresets: [],
+    garrisonFormat: 'agy',
+    hubStatus: { agent_launch_enabled: true },
+  };
+  const attachments = attachmentsWith();
+  const ctrl = createMissionDialogController({
+    state,
+    el,
+    DEFAULT_WORKFLOW: { id: 'spec-flow' },
+    apiFetch: async (url) => {
+      if (url.endsWith('/preview')) return previewPromise;
+      throw new Error('rex is unavailable');
+    },
+    showBanner: () => {},
+    shellQuote: (s) => `'${s}'`,
+    normalizeTags: () => [],
+    workflowForProject: () => ({ id: 'spec-flow' }),
+    getActiveVillageProject: () => state.projects[0],
+    isActiveMission: () => true,
+    isWaitingMission: () => false,
+    missionsForProject: () => [],
+    missionActivityLabel: () => '',
+    openMissionTimeline: () => {},
+    getMissionsController: () => ({ selectRun: () => {} }),
+    getMissionDialogAttachments: () => attachments,
+    selectProjectFilter: () => {},
+    switchView: () => {},
+    refreshAll: async () => {},
+  });
+
+  $('m-project').value = 'agentink';
+  $('m-profile').value = 'claude';
+  $('m-prompt').value = 'Build the thing';
+  $('mission-dialog').open = true;
+
+  // Trigger a scheduled preview (220ms timer) right before launching.
+  ctrl.updateMissionPreview(true);
+  await ctrl.submitMissionLaunch();
+
+  assert.equal($('m-form-error').hidden, false);
+  assert.equal($('m-form-error').textContent, 'rex is unavailable');
+
+  // Wait past the 220ms preview debounce and settle any in-flight preview.
+  resolvePreview();
+  await new Promise((r) => setTimeout(r, 260));
+
+  assert.equal($('m-form-error').hidden, false, '#m-form-error must remain visible after preview timer');
+  assert.equal($('m-form-error').textContent, 'rex is unavailable');
+});
+
+test('INK-20 T7: launching is blocked while an attachment is still uploading and prompt is preserved on upload error', async (t) => {
+  const { $, calls, state, ctrl, attachments } = launchHarness(t, {});
+  let rejectUpload;
+  t.mock.method(globalThis, 'fetch', () => new Promise((_resolve, reject) => {
+    rejectUpload = () => reject(new Error('upload failed 500'));
+  }));
+
+  attachments.upload(new File(['x'], 'diagram.png'));
+  assert.equal(attachments.isUploading(), true);
+
+  await ctrl.submitMissionLaunch();
+
+  assert.equal(calls.filter(([name]) => name === 'launch').length, 0, 'must not POST /missions while uploading');
+  assert.equal($('m-form-error').hidden, false, 'must display error when blocked mid-upload');
+  assert.equal($('mission-dialog').open, true);
+  assert.equal($('m-prompt').value, 'Build the thing');
+
+  rejectUpload();
+  while (attachments.isUploading()) await new Promise((r) => setImmediate(r));
+  assert.equal($('m-prompt').value, 'Build the thing', 'prompt must stay intact after failed upload');
+  assert.equal($('mission-dialog').open, true);
+});
+
+test('INK-20 T7: attachments controller reports failed uploads via onUploadError callback', async (t) => {
+  const errors = [];
+  const fileInputEl = createNode('input');
+  const ctrl = attachComposerEnhancements({
+    el,
+    fileInputEl,
+    showBanner: () => {},
+    onUploadError: (err, file) => errors.push({ msg: err.message, name: file.name }),
+  });
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ error: 'too large' }), { status: 413 }));
+
+  fileInputEl.files = [new File(['abc'], 'big.pdf')];
+  fileInputEl.listeners.change();
+  while (ctrl.isUploading()) await new Promise((r) => setImmediate(r));
+
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].msg, 'too large');
+  assert.equal(errors[0].name, 'big.pdf');
+});
+
+test('INK-20 T7: manual dialog close during or after next-draft upload preserves next draft and still opens launched mission', async (t) => {
+  const { $, calls, state, ctrl, attachments, finish } = slowLaunch(t, {});
+  let finishUpload;
+  t.mock.method(globalThis, 'fetch', () => new Promise((resolve) => {
+    finishUpload = () => resolve(Response.json({ name: 'next.png', path: '/a/next.png' }));
+  }));
+
+  const launching = ctrl.submitMissionLaunch();
+  $('m-prompt').value = 'Next mission draft';
+  attachments.upload(new File(['x'], 'next.png'));
+  finish();
+  await launching;
+
+  // Dialog stayed open because of next draft + upload in progress.
+  assert.equal($('mission-dialog').open, true);
+  assert.equal(state.view, 'village');
+  assert.equal(calls.filter(([name]) => name === 'selectRun').length, 0);
+
+  // User manually closes the dialog while upload finishes.
+  $('mission-dialog').close();
+  finishUpload();
+  while (attachments.isUploading()) await new Promise((r) => setImmediate(r));
+
+  assert.equal($('mission-dialog').open, false);
+  assert.equal($('m-prompt').value, 'Next mission draft', 'next draft prompt must be preserved on manual close');
+  assert.deepEqual(attachments.getItems().map((x) => x.name), ['next.png'], 'next draft attachment must be preserved');
+  assert.equal(state.view, 'missions', 'must navigate to launched mission on manual close');
+  assert.deepEqual(calls.filter(([name]) => name === 'selectRun'), [['selectRun', 'mis-new', true]]);
+});
+
+test('INK-20 T7: stale mission list refresh cannot overwrite selection of a newly launched mission', (t) => {
+  const $ = installDocument(t, ['missions-profile-filter', 'missions-feed', 'missions-list-meta']);
+  let missions = [
+    { mission_id: 'mis-new', project: 'agentink', profile: 'claude', status: 'running', created_at: '2026-12-20T10:01:00Z' },
+    { mission_id: 'mis-old', project: 'agentink', profile: 'agy', status: 'running', created_at: '2026-12-20T10:00:00Z' },
+  ];
+  const ctrl = createMissionsController({
+    el,
+    showBanner: () => {},
+    getMissions: () => missions,
+    getExpeditions: () => [],
+    getProjects: () => [],
+    getProjectFilter: () => '',
+    getPendingInbox: () => [],
+    getHubStatus: () => ({}),
+    isActiveMission: () => true,
+    isWaitingMission: () => false,
+  });
+
+  ctrl.selectRun('mis-new');
+  // Simulate an older in-flight list response missing mis-new arriving transiently, followed by fresh list.
+  missions = [
+    { mission_id: 'mis-old', project: 'agentink', profile: 'agy', status: 'running', created_at: '2026-12-20T10:00:00Z' },
+  ];
+  ctrl.render();
+  missions = [
+    { mission_id: 'mis-new', project: 'agentink', profile: 'claude', status: 'running', created_at: '2026-12-20T10:01:00Z' },
+    { mission_id: 'mis-old', project: 'agentink', profile: 'agy', status: 'running', created_at: '2026-12-20T10:00:00Z' },
+  ];
+  ctrl.render();
+
+  const items = [];
+  const collect = (node) => {
+    if (!node) return;
+    if (node.dataset?.runId) items.push(node);
+    for (const c of node.children ?? []) collect(c);
+  };
+  collect($('missions-feed'));
+  const selectedBtn = items.find((n) => n.attributes?.class?.includes('is-selected') || n.classList.contains('is-selected'));
+  assert.equal(selectedBtn?.dataset?.runId, 'mis-new', 'newly launched mission must stay selected after stale refresh');
+
+  // Verify app.js guards refreshMissions and refreshAll with a monotonic missions sequence.
+  const appSrc = fs.readFileSync(path.join(ASSETS_DIR, 'app.js'), 'utf8');
+  assert.match(appSrc, /missionsSeq/, 'app.js must track a monotonic missionsSeq to drop stale mission refreshes');
+});
+
+test('INK-20 T7: apiFetch attaches Content-Type: application/json on bodyless mutating requests (DELETE/POST/PUT/PATCH)', () => {
+  const appSrc = fs.readFileSync(path.join(ASSETS_DIR, 'app.js'), 'utf8');
+  const fnMatch = appSrc.match(/async function apiFetch\([\s\S]*?\n\}/);
+  assert.ok(fnMatch, 'apiFetch function not found in app.js');
+  assert.match(fnMatch[0], /DELETE/, 'apiFetch must attach application/json for DELETE requests to satisfy LoopbackGuard');
 });

@@ -405,3 +405,97 @@ func TestPlanDuckIndex_RoundTripHealthAndHash(t *testing.T) {
 		t.Fatalf("plan[1] = %+v, want empty health and plan_hash=abcd", got[1])
 	}
 }
+
+func TestIndex_DeliveryFailedConfirmedOnlyAndClearedOnDelivered(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+
+	idx, err := duckindex.Open(ctx, filepath.Join(t.TempDir(), "hub.duckdb"), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = idx.Close() }()
+
+	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+	for _, ev := range seedEvents(t) {
+		mustApplyIndexEvent(t, idx, ev)
+	}
+
+	// q1ID is still asked (pending): DeliveryFailed MUST be ignored.
+	mustApplyIndexEvent(t, idx, deliveryFailedEnvelope(at.Add(6*time.Minute), q1ID, "ignore pending"))
+
+	// q2ID is confirmed: DeliveryFailed MUST be recorded.
+	mustApplyIndexEvent(t, idx, deliveryFailedEnvelope(at.Add(7*time.Minute), q2ID, "rex pane closed"))
+
+	assertIndexDeliveryFailureState(t, idx, "rex pane closed")
+
+	// AnswerDelivered clears delivery_error; late DeliveryFailed on delivered is ignored.
+	mustApplyIndexEvent(t, idx, eventlog.Envelope{
+		ID: eventlog.NewID(at.Add(8 * time.Minute)), Type: "AnswerDelivered", At: at.Add(8 * time.Minute),
+		Project: testProject, Subject: "question/" + q2ID, Rev: 1,
+	})
+	mustApplyIndexEvent(t, idx, deliveryFailedEnvelope(at.Add(9*time.Minute), q2ID, "late noise"))
+
+	answered, err := idx.QueryInbox(ctx, duckindex.InboxQuery{Status: "answered"})
+	if err != nil || len(answered) != 1 || answered[0].Status != "delivered" || answered[0].DeliveryError != "" || answered[0].DeliveryFailedAt != nil {
+		t.Fatalf("after delivered rows = (%+v, %v), want cleared delivery_error", answered, err)
+	}
+}
+
+func mustApplyIndexEvent(t *testing.T, idx *duckindex.Index, e eventlog.Envelope) {
+	t.Helper()
+
+	if err := idx.ApplyEvent(context.Background(), e); err != nil {
+		t.Fatalf("ApplyEvent(%s): %v", e.Type, err)
+	}
+}
+
+func deliveryFailedEnvelope(at time.Time, qid, reason string) eventlog.Envelope {
+	return eventlog.Envelope{
+		ID: eventlog.NewID(at), Type: "DeliveryFailed", At: at,
+		Project: testProject, Subject: "question/" + qid, Rev: 1,
+		Data: json.RawMessage(`{"reason":"` + reason + `"}`),
+	}
+}
+
+func assertIndexDeliveryFailureState(t *testing.T, idx *duckindex.Index, wantErr string) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	pending, err := idx.QueryInbox(ctx, duckindex.InboxQuery{Status: "pending"})
+	if err != nil {
+		t.Fatalf("QueryInbox pending: %v", err)
+	}
+
+	if len(pending) != 1 || pending[0].QuestionID != q1ID || pending[0].DeliveryError != "" {
+		t.Fatalf("pending rows = %+v, want q1 without delivery_error", pending)
+	}
+
+	answered, err := idx.QueryInbox(ctx, duckindex.InboxQuery{Status: "answered"})
+	if err != nil {
+		t.Fatalf("QueryInbox answered: %v", err)
+	}
+
+	if len(answered) != 1 || answered[0].QuestionID != q2ID || answered[0].DeliveryError != wantErr || answered[0].DeliveryFailedAt == nil {
+		t.Fatalf("answered rows = %+v, want q2 with delivery_error", answered)
+	}
+
+	assertIndexMissionQuestionsDeliveryError(t, idx, wantErr)
+}
+
+func assertIndexMissionQuestionsDeliveryError(t *testing.T, idx *duckindex.Index, wantErr string) {
+	t.Helper()
+
+	resumeQs, err := idx.QueryMissionQuestions(context.Background(), testProject, "", "", "INK-4")
+	if err != nil {
+		t.Fatalf("QueryMissionQuestions: %v", err)
+	}
+
+	if len(resumeQs) != 1 || resumeQs[0].DeliveryError != wantErr || resumeQs[0].DeliveryFailedAt == nil {
+		t.Fatalf("QueryMissionQuestions = %+v, want q2 with delivery_error", resumeQs)
+	}
+}

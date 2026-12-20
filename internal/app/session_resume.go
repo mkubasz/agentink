@@ -1,16 +1,21 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
+	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
+
+var questionULIDRe = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 
 func (a *App) registerSessionResumeRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/missions/{id}/resume", http.HandlerFunc(a.handleMissionResume))
@@ -34,6 +39,9 @@ func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
 	rexBlock := ""
 	if mission.Handle != nil {
 		rexBlock = strings.TrimSpace(mission.Handle["block"])
+		if rexBlock == "" {
+			rexBlock = strings.TrimSpace(mission.Handle["rex_block"])
+		}
 	}
 
 	allRecords, err := a.activity.All(id)
@@ -51,6 +59,11 @@ func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pending, answered := splitByPending(linkedQs)
+	for i := range answered {
+		if answered[i].Status == inboxdomain.StatusConfirmed && answered[i].DeliveryError != "" {
+			answered[i].CanRetryDelivery = a.canRetryDelivery(answered[i].QuestionID)
+		}
+	}
 
 	if len(pending) > 0 && !whereLeftOff.WaitingForOwner {
 		whereLeftOff.WaitingForOwner = true
@@ -188,4 +201,93 @@ func clipResumeText(raw string, maxLen int) string {
 	}
 
 	return strings.TrimSpace(s[:maxLen-1]) + "…"
+}
+
+// canRetryDelivery reports whether questionID has a live rex delivery worker
+// and a rex target recorded in agentRefs (ADR 0023).
+func (a *App) canRetryDelivery(questionID string) bool {
+	if a.deliver == nil || a.agentRefs == nil {
+		return false
+	}
+
+	ref, ok := a.agentRefs.Get(questionID)
+
+	return ok && ref.Orchestrator == "rex"
+}
+
+// handleRetryDelivery handles POST /v1/questions/{id}/retry-delivery by
+// enqueuing one async rex wake onto deliveranswer.Worker (ADR 0023).
+func (a *App) handleRetryDelivery(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !questionULIDRe.MatchString(id) {
+		httpapi.WriteError(w, http.StatusBadRequest, errors.New("deliveranswer: question id must be a 26-character ULID"))
+
+		return
+	}
+
+	q, ok := a.questions.Get(id)
+	if !ok {
+		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("deliveranswer: unknown question %q", id))
+
+		return
+	}
+
+	if a.deliver == nil {
+		httpapi.WriteError(w, http.StatusConflict, errors.New("deliveranswer: rex delivery is disabled"))
+
+		return
+	}
+
+	if q.Status != inboxdomain.StatusConfirmed {
+		httpapi.WriteError(w, http.StatusConflict, fmt.Errorf("deliveranswer: question %s is in status %q, want confirmed", id, q.Status))
+
+		return
+	}
+
+	if strings.TrimSpace(q.DeliveryError) == "" {
+		httpapi.WriteError(w, http.StatusConflict, fmt.Errorf("deliveranswer: question %s has no delivery failure to retry", id))
+
+		return
+	}
+
+	if !a.canRetryDelivery(id) {
+		httpapi.WriteError(w, http.StatusConflict, deliveranswer.ErrNoRexTarget)
+
+		return
+	}
+
+	if err := a.deliver.RetryQuestion(r.Context(), q.Project, id); err != nil {
+		httpapi.WriteError(w, mapRetryDeliveryErr(err), err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusAccepted, api.RetryDeliveryResponse{
+		Queued:     true,
+		QuestionID: id,
+	})
+}
+
+func mapRetryDeliveryErr(err error) int {
+	switch {
+	case errors.Is(err, deliveranswer.ErrRetryAlreadyInFlight),
+		errors.Is(err, deliveranswer.ErrNoRexTarget):
+		return http.StatusConflict
+	case errors.Is(err, deliveranswer.ErrQueueFull):
+		return http.StatusTooManyRequests
+	case errors.Is(err, deliveranswer.ErrWorkerClosed):
+		return http.StatusServiceUnavailable
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func extractDeliveryFailedReason(raw json.RawMessage) string {
+	var d struct {
+		Reason string `json:"reason"`
+	}
+
+	_ = json.Unmarshal(raw, &d)
+
+	return deliveranswer.SanitizeReason(d.Reason)
 }

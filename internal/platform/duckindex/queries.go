@@ -12,7 +12,8 @@ import (
 )
 
 const inboxSelectBase = `SELECT q.question_id, q.project, q.rev, q.kind, q.title, q.critical, q.status,
-	q.spec_id, q.mission_id, q.round_id, COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') AS eff_plan, q.area, q.tags_json, q.asked_at, q.answered_at
+	q.spec_id, q.mission_id, q.round_id, COALESCE(NULLIF(q.plan_id, ''), pi.derived_plan, '') AS eff_plan, q.area, q.tags_json, q.asked_at, q.answered_at,
+	q.delivery_error, q.delivery_failed_at
 FROM questions q
 LEFT JOIN (
 	SELECT project, spec_id, MIN(plan_id) AS derived_plan
@@ -75,15 +76,17 @@ func scanInboxRows(rows *sql.Rows, tag string) ([]api.InboxRow, error) {
 
 	for rows.Next() {
 		var (
-			row       api.InboxRow
-			tagsJSON  string
-			askedStr  string
-			answerStr string
+			row         api.InboxRow
+			tagsJSON    string
+			askedStr    string
+			answerStr   string
+			delivErrAtS string
 		)
 
 		if err := rows.Scan(
 			&row.QuestionID, &row.Project, &row.Rev, &row.Kind, &row.Title, &row.Critical, &row.Status,
 			&row.SpecID, &row.MissionID, &row.RoundID, &row.PlanID, &row.Area, &tagsJSON, &askedStr, &answerStr,
+			&row.DeliveryError, &delivErrAtS,
 		); err != nil {
 			return nil, fmt.Errorf("duckindex: scan inbox: %w", err)
 		}
@@ -106,6 +109,8 @@ func scanInboxRows(rows *sql.Rows, tag string) ([]api.InboxRow, error) {
 				row.AnsweredAt = &t
 			}
 		}
+
+		row.DeliveryFailedAt = parseTimePtr(delivErrAtS)
 
 		out = append(out, row)
 	}

@@ -98,7 +98,7 @@ SELECT
 	q.question_id, q.project, q.kind, q.title, q.status, q.critical,
 	q.spec_id, q.mission_id, q.round_id, q.area, q.tags_json,
 	q.answer_choice, q.answer_label, q.answer_words, q.answer_recommended,
-	q.asked_at, q.answered_at,
+	q.asked_at, q.answered_at, q.delivery_error, q.delivery_failed_at,
 	COALESCE(e.domain, ''), COALESCE(e.impact, ''), COALESCE(e.decision_kind, ''),
 	COALESCE(e.group_tags_json, '[]'), COALESCE(e.business_summary, ''),
 	CASE
@@ -141,13 +141,14 @@ func scanMissionResumeQuestions(rows *sql.Rows) ([]api.MissionResumeQuestion, er
 			groupTagsJSON string
 			askedStr      string
 			answeredStr   string
+			delivErrAtS   string
 		)
 
 		if err := rows.Scan(
 			&item.QuestionID, &item.Project, &item.Kind, &item.Title, &item.Status, &item.Critical,
 			&item.SpecID, &item.MissionID, &item.RoundID, &item.Area, &tagsJSON,
 			&item.AnswerChoice, &item.AnswerLabel, &item.AnswerWords, &item.AnswerRecommended,
-			&askedStr, &answeredStr,
+			&askedStr, &answeredStr, &item.DeliveryError, &delivErrAtS,
 			&item.Domain, &item.Impact, &item.DecisionKind,
 			&groupTagsJSON, &item.BusinessSummary,
 			&item.MatchReason,
@@ -167,6 +168,8 @@ func scanMissionResumeQuestions(rows *sql.Rows) ([]api.MissionResumeQuestion, er
 				item.AnsweredAt = &t
 			}
 		}
+
+		item.DeliveryFailedAt = parseTimePtr(delivErrAtS)
 
 		out = append(out, item)
 	}
@@ -615,7 +618,7 @@ SELECT
 	q.question_id, q.project, q.kind, q.title, q.status, q.critical,
 	q.spec_id, q.mission_id, q.round_id, q.area, q.tags_json,
 	q.answer_choice, q.answer_label, q.answer_words, q.answer_recommended,
-	q.asked_at, q.answered_at,
+	q.asked_at, q.answered_at, q.delivery_error, q.delivery_failed_at,
 	COALESCE(e.domain, ''), COALESCE(e.impact, ''), COALESCE(e.decision_kind, ''),
 	COALESCE(e.group_tags_json, '[]'), COALESCE(e.business_summary, ''),
 	'scope' AS match_reason

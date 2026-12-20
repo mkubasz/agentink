@@ -29,8 +29,9 @@ type OSProcess struct {
 }
 
 // ProcessInspector inspects descendant shell and agent processes of a live
-// mission root PID. Implementations must be fast and fail-open.
-type ProcessInspector func(ctx context.Context, rootPID int) (shells []api.MissionShellView, subagents []api.MissionSubagentView)
+// mission root PID. Implementations must be fast and fail-open, reporting ok=true
+// only when the OS process table scan completed without error or timeout.
+type ProcessInspector func(ctx context.Context, rootPID int) (shells []api.MissionShellView, subagents []api.MissionSubagentView, ok bool)
 
 var knownShellNames = map[string]bool{
 	"sh":          true,
@@ -90,9 +91,9 @@ func IsAgentProcessName(name string) bool {
 // DefaultProcessInspector returns a bounded fail-open Unix `ps` process tree
 // inspector that discovers descendant shells and nested agent processes.
 func DefaultProcessInspector() ProcessInspector {
-	return func(ctx context.Context, rootPID int) ([]api.MissionShellView, []api.MissionSubagentView) {
+	return func(ctx context.Context, rootPID int) ([]api.MissionShellView, []api.MissionSubagentView, bool) {
 		if rootPID <= 0 {
-			return nil, nil
+			return nil, nil, false
 		}
 
 		scanCtx, cancel := withBoundedTimeout(ctx, processInspectTimeout)
@@ -100,10 +101,12 @@ func DefaultProcessInspector() ProcessInspector {
 
 		out, err := exec.CommandContext(scanCtx, "ps", "-eo", "pid=,ppid=,args=").Output()
 		if err != nil || len(out) == 0 {
-			return nil, nil
+			return nil, nil, false
 		}
 
-		return DetectDescendantProcesses(ParseProcessTable(out), rootPID, time.Now().UTC())
+		shells, subagents := DetectDescendantProcesses(ParseProcessTable(out), rootPID, time.Now().UTC())
+
+		return shells, subagents, true
 	}
 }
 

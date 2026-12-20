@@ -63,15 +63,15 @@ func (s *cliStreamState) pushText(delta string) error {
 	return nil
 }
 
-func (s *cliStreamState) handleLine(line string) error {
+func (s *cliStreamState) handleLine(line string) (bool, error) {
 	parsed := parseCLINDJSONLine(line)
 	if parsed.errMsg != "" {
-		return fmt.Errorf("%w: %s", ErrUpstreamFailed, parsed.errMsg)
+		return parsed.turnEnd, fmt.Errorf("%w: %s", ErrUpstreamFailed, parsed.errMsg)
 	}
 
 	if parsed.thinkingDelta != "" {
 		if err := s.emit(api.StewardStreamChunk{Type: chunkThinkDelta, Text: parsed.thinkingDelta}); err != nil {
-			return err
+			return false, err
 		}
 	}
 
@@ -79,7 +79,7 @@ func (s *cliStreamState) handleLine(line string) error {
 		s.streamedText = true
 
 		if err := s.pushText(parsed.textDelta); err != nil {
-			return err
+			return false, err
 		}
 	}
 
@@ -91,11 +91,11 @@ func (s *cliStreamState) handleLine(line string) error {
 		s.streamedText = true
 
 		if err := s.pushText(line + "\n"); err != nil {
-			return err
+			return false, err
 		}
 	}
 
-	return nil
+	return parsed.turnEnd, nil
 }
 
 func (s *cliStreamState) finish() error {
@@ -150,7 +150,7 @@ func (p *CLIProvider) consumeCLIStream(r io.Reader, emit func(api.StewardStreamC
 			continue
 		}
 
-		if err := st.handleLine(line); err != nil {
+		if _, err := st.handleLine(line); err != nil {
 			return err
 		}
 	}
@@ -168,6 +168,7 @@ type parsedCLILine struct {
 	resultText    string
 	errMsg        string
 	isJSON        bool
+	turnEnd       bool
 }
 
 func parseCLINDJSONLine(line string) parsedCLILine {
@@ -201,13 +202,17 @@ func parseTypedCLILine(typ string, obj map[string]any) parsedCLILine {
 		return parseClaudeStreamEvent(obj)
 	case "result":
 		return parseClaudeResultEvent(obj)
+	case "agent_settled":
+		return parsedCLILine{isJSON: true, turnEnd: true}
+	case "response":
+		return parsePiRPCResponse(obj)
 	case "message_update":
 		return parsePiMessageUpdate(obj)
 	case "message_end":
 		return parsePiMessageEnd(obj)
 	case "auto_retry_end":
 		return parsePiAutoRetryEnd(obj)
-	case "item.completed", "message":
+	case "item.completed", jsonKeyMessage:
 		return parseItemMessageEvent(obj)
 	case "error":
 		msg, _ := obj["message"].(string)
@@ -302,6 +307,19 @@ func parsePiMessageEnd(obj map[string]any) parsedCLILine {
 	return parsedCLILine{resultText: sb.String(), isJSON: true}
 }
 
+func parsePiRPCResponse(obj map[string]any) parsedCLILine {
+	if ok, exists := obj["success"].(bool); exists && !ok {
+		msg, _ := obj["error"].(string)
+		if msg == "" {
+			msg = "pi RPC command failed"
+		}
+
+		return parsedCLILine{errMsg: msg, isJSON: true, turnEnd: true}
+	}
+
+	return parsedCLILine{isJSON: true}
+}
+
 func parsePiAutoRetryEnd(obj map[string]any) parsedCLILine {
 	if ok, _ := obj["success"].(bool); ok {
 		return parsedCLILine{isJSON: true}
@@ -347,10 +365,10 @@ func parseClaudeResultEvent(obj map[string]any) parsedCLILine {
 			res = "CLI reported an error"
 		}
 
-		return parsedCLILine{errMsg: res, isJSON: true}
+		return parsedCLILine{errMsg: res, isJSON: true, turnEnd: true}
 	}
 
-	return parsedCLILine{resultText: res, isJSON: true}
+	return parsedCLILine{resultText: res, isJSON: true, turnEnd: true}
 }
 
 func parseItemMessageEvent(obj map[string]any) parsedCLILine {
@@ -407,22 +425,26 @@ func parseAgyStepUpdate(obj map[string]any) parsedCLILine {
 func parseAgyResult(obj map[string]any) parsedCLILine {
 	resObj, ok := obj["result"].(map[string]any)
 	if !ok {
-		return parsedCLILine{isJSON: true}
+		return parsedCLILine{isJSON: true, turnEnd: true}
 	}
 
 	status, _ := resObj["status"].(string)
-	if strings.EqualFold(status, "ERROR") || strings.EqualFold(status, "FAILED") {
+	if status != "" && !strings.EqualFold(status, "SUCCESS") {
 		errText, _ := resObj["error"].(string)
 		if errText == "" {
 			errText = "agy CLI returned status " + status
 		}
 
-		return parsedCLILine{errMsg: errText, isJSON: true}
+		return parsedCLILine{errMsg: errText, isJSON: true, turnEnd: true}
+	}
+
+	if errText, _ := resObj["error"].(string); errText != "" {
+		return parsedCLILine{errMsg: errText, isJSON: true, turnEnd: true}
 	}
 
 	resp, _ := resObj["response"].(string)
 
-	return parsedCLILine{resultText: resp, isJSON: true}
+	return parsedCLILine{resultText: resp, isJSON: true, turnEnd: true}
 }
 
 // ExtractStewardToolCalls extracts structured tool calls from fenced

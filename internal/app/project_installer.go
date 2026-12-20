@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -343,9 +344,26 @@ func pickLocalFolder(ctx context.Context) (string, bool, error) {
 func runLinuxFolderPicker(ctx context.Context, bin string, args ...string) (string, bool, error) {
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // zenity or kdialog found in PATH, with fixed arguments
 
+	var stderr bytes.Buffer
+
+	cmd.Stderr = &stderr
+
 	out, err := cmd.Output()
 	if err != nil {
-		return "", true, nil //nolint:nilerr // both pickers exit non-zero when the owner cancels
+		if ctx.Err() != nil {
+			return "", false, fmt.Errorf("folder picker failed: %w", ctx.Err())
+		}
+
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			return "", true, nil
+		}
+
+		if errMsg := strings.TrimSpace(stderr.String()); errMsg != "" {
+			return "", false, fmt.Errorf("folder picker failed: %w: %s", err, errMsg)
+		}
+
+		return "", false, fmt.Errorf("folder picker failed: %w", err)
 	}
 
 	return strings.TrimSpace(string(out)), false, nil

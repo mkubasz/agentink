@@ -32,6 +32,7 @@ export function createStewardChatSheet(ctx) {
     sendMessage,
     openVizStudio,
     renderContextTray,
+    onSessionConfigChange,
   } = ctx;
 
   function shortProviderSlug(active) {
@@ -80,7 +81,9 @@ export function createStewardChatSheet(ctx) {
     }
     sel.hidden = sel.options.length === 0;
     sel.onchange = (e) => {
+      if (state.selectedModel === e.target.value) return;
       state.selectedModel = e.target.value;
+      if (typeof onSessionConfigChange === 'function') onSessionConfigChange();
       renderSheetHeaderControls();
     };
   }
@@ -113,10 +116,12 @@ export function createStewardChatSheet(ctx) {
       className: 'select-compact steward-quick-select',
       'aria-label': t.activeProvider,
       onChange: (e) => {
+        if (state.selectedProviderId === e.target.value) return;
         state.selectedProviderId = e.target.value;
         const p = getProvider(state.selectedProviderId);
         state.selectedModel = p?.model || '';
         state.selectedEffort = p?.effort || '';
+        if (typeof onSessionConfigChange === 'function') onSessionConfigChange();
         renderSheetHeaderControls();
       },
     });
@@ -135,7 +140,9 @@ export function createStewardChatSheet(ctx) {
       className: 'select-compact steward-quick-model',
       'aria-label': t.fieldModel,
       onChange: (e) => {
+        if (state.selectedModel === e.target.value) return;
         state.selectedModel = e.target.value;
+        if (typeof onSessionConfigChange === 'function') onSessionConfigChange();
         renderSheetHeaderControls();
       },
     });
@@ -156,7 +163,9 @@ export function createStewardChatSheet(ctx) {
       'aria-label': t.fieldEffort,
       title: t.fieldEffort,
       onChange: (e) => {
+        if (state.selectedEffort === e.target.value) return;
         state.selectedEffort = e.target.value;
+        if (typeof onSessionConfigChange === 'function') onSessionConfigChange();
         renderSheetHeaderControls();
       },
     });

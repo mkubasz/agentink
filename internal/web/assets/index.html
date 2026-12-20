@@ -575,75 +575,80 @@
             <div id="mission-view-tabs" class="segmented mission-view-tabs" role="tablist" aria-label="Mission view">
               <button type="button" role="tab" id="mission-tab-activity" class="seg-btn is-active" aria-selected="true" aria-controls="mission-activity-pane" data-mission-tab="activity"><span data-i18n="missionTabActivity">Activity</span></button>
               <button type="button" role="tab" id="mission-tab-changes" class="seg-btn" aria-selected="false" aria-controls="mission-changes-pane" data-mission-tab="changes" tabindex="-1"><span data-i18n="missionTabChanges">Changes</span> <span id="mission-tab-changes-count" class="mission-tab-count mono-meta"></span></button>
+              <button type="button" role="tab" id="mission-tab-resume" class="seg-btn" aria-selected="false" aria-controls="missions-resume-panel" data-mission-tab="resume" tabindex="-1"><span data-i18n="missionTabResume">Resume</span> <span id="mission-tab-resume-badge" class="mission-tab-badge pill pill-danger" hidden></span></button>
             </div>
 
             <section id="mission-changes-pane" class="mission-changes" role="tabpanel" aria-labelledby="mission-tab-changes" tabindex="-1" hidden></section>
 
+            <section id="missions-resume-panel" class="missions-resume-panel" role="tabpanel" aria-labelledby="mission-tab-resume" tabindex="-1" aria-label="Session resume and linked questions" hidden></section>
+
             <div id="mission-activity-pane" class="mission-activity-pane" role="tabpanel" aria-labelledby="mission-tab-activity">
-            <div class="missions-dsl-card">
-              <search class="mtl-search-bar" aria-label="Search inside mission logs">
-                <label for="mtl-search" class="sr-only">Search mission activity logs</label>
-                <input type="search" id="mtl-search" class="text-input mtl-search-input" data-i18n-placeholder="dslPlaceholder" placeholder="Search in mission or use DSL: type:decision, status:open, type:tool…">
-              </search>
-              <div id="mtl-dsl-chips" class="dsl-chip-bar" role="group" aria-label="Quick Mission Search DSL tokens">
-                <span class="mono-meta missions-dsl-label">DSL:</span>
-                <button type="button" class="dsl-chip" data-dsl="type:decision">type:decision</button>
-                <button type="button" class="dsl-chip" data-dsl="status:open">status:open</button>
-                <button type="button" class="dsl-chip" data-dsl="status:answered">status:answered</button>
-                <button type="button" class="dsl-chip" data-dsl="type:tool">type:tool</button>
-                <button type="button" class="dsl-chip" data-dsl="type:chat">type:chat</button>
-                <button type="button" class="dsl-chip" data-dsl="type:prompt">type:prompt</button>
-                <button type="button" id="mtl-dsl-clear" class="btn btn-quiet btn-xs dsl-clear-btn" data-i18n="dslClear" data-i18n-title="dslClearTitle" title="Clear search &amp; DSL filters (Esc)" hidden>Clear</button>
-              </div>
-              <p id="mtl-dsl-hint" class="dsl-validation-hint" role="status" aria-live="polite" hidden></p>
-            </div>
-
-            <div class="missions-timeline-wrap">
-              <div class="timeline-toolbar missions-timeline-toolbar">
-                <div class="missions-timeline-title-cluster">
-                  <h2 class="section-heading" data-i18n="liveActivity">Activity</h2>
-                  <span id="mtl-match-count" class="mono-meta" role="status" aria-live="polite" hidden></span>
-                  <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
-                  <span id="mtl-live" class="mono-meta"></span>
-                </div>
-                <div class="missions-timeline-controls">
-                  <div class="segmented mtl-kind-segmented" role="group" aria-label="Filter mission log record types">
-                    <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true" data-i18n="logAll">All</button>
-                    <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false" data-i18n="logChat">Chat</button>
-                    <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false" data-i18n="logTools">Tools</button>
+              <div id="missions-delivery-alert" class="missions-delivery-alert" role="alert" hidden></div>
+              <div class="missions-dsl-disclosure">
+                <button type="button" id="missions-dsl-toggle" class="btn btn-quiet btn-xs missions-dsl-toggle" aria-expanded="false" aria-controls="missions-dsl-card" data-i18n="dslFiltersToggle">Search &amp; DSL</button>
+                <div id="missions-dsl-card" class="missions-dsl-card" hidden>
+                  <search class="mtl-search-bar" aria-label="Search inside mission logs">
+                    <label for="mtl-search" class="sr-only">Search mission activity logs</label>
+                    <input type="search" id="mtl-search" class="text-input mtl-search-input" data-i18n-placeholder="dslPlaceholder" placeholder="Search in mission or use DSL: type:decision, status:open, type:tool…">
+                  </search>
+                  <div id="mtl-dsl-chips" class="dsl-chip-bar" role="group" aria-label="Quick Mission Search DSL tokens">
+                    <span class="mono-meta missions-dsl-label">DSL:</span>
+                    <button type="button" class="dsl-chip" data-dsl="type:decision">type:decision</button>
+                    <button type="button" class="dsl-chip" data-dsl="status:open">status:open</button>
+                    <button type="button" class="dsl-chip" data-dsl="status:answered">status:answered</button>
+                    <button type="button" class="dsl-chip" data-dsl="type:tool">type:tool</button>
+                    <button type="button" class="dsl-chip" data-dsl="type:chat">type:chat</button>
+                    <button type="button" class="dsl-chip" data-dsl="type:prompt">type:prompt</button>
+                    <button type="button" id="mtl-dsl-clear" class="btn btn-quiet btn-xs dsl-clear-btn" data-i18n="dslClear" data-i18n-title="dslClearTitle" title="Clear search &amp; DSL filters (Esc)" hidden>Clear</button>
                   </div>
-                  <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs" data-i18n="deleteHistory">Delete history</button>
+                  <p id="mtl-dsl-hint" class="dsl-validation-hint" role="status" aria-live="polite" hidden></p>
                 </div>
               </div>
-              <ol id="mtl-list" class="timeline-list missions-timeline-list" role="list" aria-label="Live mission activity timeline"></ol>
+
+              <div class="missions-timeline-wrap">
+                <div class="timeline-toolbar missions-timeline-toolbar">
+                  <div class="missions-timeline-title-cluster">
+                    <h2 class="section-heading" data-i18n="liveActivity">Activity</h2>
+                    <span id="mtl-match-count" class="mono-meta" role="status" aria-live="polite" hidden></span>
+                    <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
+                    <span id="mtl-live" class="mono-meta"></span>
+                  </div>
+                  <div class="missions-timeline-controls">
+                    <div class="segmented mtl-kind-segmented" role="group" aria-label="Filter mission log record types">
+                      <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true" data-i18n="logAll">All</button>
+                      <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false" data-i18n="logChat">Chat</button>
+                      <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false" data-i18n="logTools">Tools</button>
+                    </div>
+                    <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs" data-i18n="deleteHistory">Delete history</button>
+                  </div>
+                </div>
+                <ol id="mtl-list" class="timeline-list missions-timeline-list" role="list" aria-label="Live mission activity timeline"></ol>
+              </div>
+
+              <div id="missions-prompt-slot" class="missions-prompt-slot" hidden></div>
+
+              <form id="missions-chat-form" class="mission-chat-form" hidden>
+                <label for="missions-chat-input" class="sr-only">Send a message to this agent</label>
+                <div id="missions-chat-chips" class="attach-chips" aria-label="Attached files and paths" hidden></div>
+                <div id="missions-chat-picker" class="path-picker-panel" hidden></div>
+                <div class="mission-chat-input-row">
+                  <textarea id="missions-chat-input" class="mission-chat-input" rows="2" placeholder="Reply to agent… (Enter to send, Shift+Enter for new line, Cmd+V to paste screenshot, @ for path)"></textarea>
+                  <button type="submit" id="missions-chat-send" class="btn btn-primary">Send</button>
+                </div>
+                <div class="mission-chat-footer">
+                  <div class="composer-attach-bar" role="group" aria-label="Attachments">
+                    <input type="file" id="missions-chat-file-input" class="sr-only" multiple accept="image/*,.pdf,.txt,.md,.json,.jsonl,.yaml,.yml,.csv,.log,.go,.js,.ts,.py,.html,.css">
+                    <button type="button" id="missions-chat-attach-file" class="btn btn-quiet btn-xs" title="Attach image or document (or paste screenshot with Cmd+V)">+ File / Image</button>
+                    <button type="button" id="missions-chat-attach-path" class="btn btn-quiet btn-xs" title="Attach project file path (or type @)">@ Path</button>
+                  </div>
+                  <div id="missions-chat-quick" class="mission-chat-quick" hidden>
+                    <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="y">Allow (y)</button>
+                    <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="n">Deny (n)</button>
+                  </div>
+                  <span id="missions-chat-hint" class="mono-meta">Enter to send · Shift+Enter for newline · Cmd+V screenshot</span>
+                </div>
+              </form>
             </div>
-            </div>
-
-            <section id="missions-resume-panel" class="missions-resume-panel" aria-label="Session resume and linked questions" hidden></section>
-
-            <div id="missions-prompt-slot" class="missions-prompt-slot" hidden></div>
-
-            <form id="missions-chat-form" class="mission-chat-form" hidden>
-              <label for="missions-chat-input" class="sr-only">Send a message to this agent</label>
-              <div id="missions-chat-chips" class="attach-chips" aria-label="Attached files and paths" hidden></div>
-              <div id="missions-chat-picker" class="path-picker-panel" hidden></div>
-              <div class="mission-chat-input-row">
-                <textarea id="missions-chat-input" class="mission-chat-input" rows="2" placeholder="Reply to agent… (Enter to send, Shift+Enter for new line, Cmd+V to paste screenshot, @ for path)"></textarea>
-                <button type="submit" id="missions-chat-send" class="btn btn-primary">Send</button>
-              </div>
-              <div class="mission-chat-footer">
-                <div class="composer-attach-bar" role="group" aria-label="Attachments">
-                  <input type="file" id="missions-chat-file-input" class="sr-only" multiple accept="image/*,.pdf,.txt,.md,.json,.jsonl,.yaml,.yml,.csv,.log,.go,.js,.ts,.py,.html,.css">
-                  <button type="button" id="missions-chat-attach-file" class="btn btn-quiet btn-xs" title="Attach image or document (or paste screenshot with Cmd+V)">+ File / Image</button>
-                  <button type="button" id="missions-chat-attach-path" class="btn btn-quiet btn-xs" title="Attach project file path (or type @)">@ Path</button>
-                </div>
-                <div id="missions-chat-quick" class="mission-chat-quick" hidden>
-                  <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="y">Allow (y)</button>
-                  <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="n">Deny (n)</button>
-                </div>
-                <span id="missions-chat-hint" class="mono-meta">Enter to send · Shift+Enter for newline · Cmd+V screenshot</span>
-              </div>
-            </form>
           </article>
         </div>
       </div>

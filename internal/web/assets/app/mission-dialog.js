@@ -35,6 +35,29 @@ export function createMissionDialogController(ctx) {
 
   let missionPreviewTimer = null;
   let missionPreviewSeq = 0;
+  let pendingLaunchedMission = null;
+  const boundCloseDialogs = new WeakSet();
+
+  function cancelPendingPreview() {
+    if (missionPreviewTimer) {
+      clearTimeout(missionPreviewTimer);
+      missionPreviewTimer = null;
+    }
+    missionPreviewSeq += 1;
+  }
+
+  function ensureDialogCloseHook() {
+    const dialog = document.getElementById('mission-dialog');
+    if (!dialog || boundCloseDialogs.has(dialog)) return;
+    boundCloseDialogs.add(dialog);
+    dialog.addEventListener('close', () => {
+      if (!pendingLaunchedMission) return;
+      const launched = pendingLaunchedMission;
+      pendingLaunchedMission = null;
+      openLaunchedMission(launched);
+    });
+  }
+  ensureDialogCloseHook();
 
   async function focusMission(missionId) {
     try {
@@ -636,6 +659,8 @@ export function createMissionDialogController(ctx) {
   function openMissionDialog(proj, opts = {}) {
     const target = opts.allowGlobal ? proj || null : proj || getActiveVillageProject() || null;
 
+    pendingLaunchedMission = null;
+    ensureDialogCloseHook();
     state.missionIdempKey = newMissionKey();
     state.missionPreview = null;
     state.missionPreviewSig = '';
@@ -673,7 +698,8 @@ export function createMissionDialogController(ctx) {
     document.getElementById('m-prompt')?.focus();
   }
 
-  function showMissionFormError(msg, focusEl = null) {
+  function showMissionFormError(msg, focusEl = null, statusText = 'Launch failed — see error above.') {
+    cancelPendingPreview();
     const errEl = document.getElementById('m-form-error');
     const statusEl = document.getElementById('m-copy-status');
     if (errEl) {
@@ -683,8 +709,8 @@ export function createMissionDialogController(ctx) {
         errEl.scrollIntoView({ block: 'nearest' });
       }
     }
-    if (statusEl) {
-      statusEl.textContent = 'Launch failed — see error above.';
+    if (statusEl && statusText !== null) {
+      statusEl.textContent = statusText;
     }
     showBanner(msg, 'error');
     if (focusEl && typeof focusEl.focus === 'function') {
@@ -692,15 +718,29 @@ export function createMissionDialogController(ctx) {
     }
   }
 
+  function handleUploadError(err, file) {
+    const dialog = document.getElementById('mission-dialog');
+    if (!dialog?.open) return;
+    const msg = `Could not attach ${file?.name || 'file'}: ${err?.message || 'upload failed'}`;
+    showMissionFormError(msg, null, null);
+  }
+
   async function submitMissionLaunch() {
+    ensureDialogCloseHook();
     const proj = selectedMissionProject();
     const errEl = document.getElementById('m-form-error');
     const statusEl = document.getElementById('m-copy-status');
     const launchBtn = document.getElementById('m-launch-btn');
+    const attachments = getMissionDialogAttachments();
     const f = readMissionFormInputs();
 
     if (!state.hubStatus?.agent_launch_enabled) {
       showMissionFormError('Live Rex dispatch is disabled. Start inkd with --enable-agent-launch (or use Copy Command / Copy Brief).');
+      return;
+    }
+
+    if (attachments?.isUploading()) {
+      showMissionFormError('Wait for attachments to finish uploading before launching.');
       return;
     }
 
@@ -709,6 +749,7 @@ export function createMissionDialogController(ctx) {
       return;
     }
 
+    cancelPendingPreview();
     errEl.hidden = true;
     statusEl.textContent = 'Launching in Rex…';
     if (launchBtn) launchBtn.disabled = true;
@@ -721,7 +762,6 @@ export function createMissionDialogController(ctx) {
 
     const promptEl = document.getElementById('m-prompt');
     const launchedText = promptEl.value;
-    const attachments = getMissionDialogAttachments();
     const launchedItems = attachments?.getItems() ?? [];
     let m;
 
@@ -755,10 +795,17 @@ export function createMissionDialogController(ctx) {
 
     if (promptEl.value === launchedText) promptEl.value = '';
     attachments?.discard(launchedItems);
+    const dialog = document.getElementById('mission-dialog');
     /* A launch takes seconds: what was typed or attached meanwhile is the next draft, so leave its author there. */
     if (!readMissionFormInputs().prompt && !attachments?.isUploading()) {
-      document.getElementById('mission-dialog')?.close();
+      pendingLaunchedMission = null;
+      dialog?.close();
       openLaunchedMission(m);
+    } else if (!dialog?.open) {
+      pendingLaunchedMission = null;
+      openLaunchedMission(m);
+    } else {
+      pendingLaunchedMission = m;
     }
     await refreshAll();
   }
@@ -768,6 +815,8 @@ export function createMissionDialogController(ctx) {
     if (state.project && state.project !== project) {
       selectProjectFilter(project);
     }
+    /* Bump missions sequence so any older in-flight list refresh cannot overwrite the newly launched mission. */
+    state.missionsSeq = (state.missionsSeq || 0) + 1;
     /* selectRun falls back to the first run when the list does not hold the id yet. */
     if (!state.missions.some((x) => x.mission_id === m.mission_id)) {
       state.missions = [m, ...state.missions];
@@ -853,6 +902,7 @@ export function createMissionDialogController(ctx) {
     syncMissionFormatButtons,
     updateMissionPreview,
     openMissionDialog,
+    handleUploadError,
     submitMissionLaunch,
     submitMissionCopy,
   };

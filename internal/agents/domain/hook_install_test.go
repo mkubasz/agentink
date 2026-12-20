@@ -170,3 +170,43 @@ func TestInstallPiGlobalHooks_InstallsUpdatesAndIsIdempotent(t *testing.T) {
 	assertHookInstall(false, "/opt/agentink/bin/ink", "unchanged", false)
 	assertHookInstall(false, "/usr/local/bin/ink", "updated", true)
 }
+
+func TestInstallHooks_NullJSONSettingsTreatedAsEmptyObject(t *testing.T) {
+	t.Parallel()
+
+	const wantStatus = "updated"
+
+	// Claude settings.json containing JSON `null`.
+	home := t.TempDir()
+	claudeDir := filepath.Join(home, ".claude")
+
+	if err := os.MkdirAll(claudeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte("null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	claudeRes, err := InstallClaudeGlobalHooks(home, "/opt/agentink/bin/ink", false)
+	if err != nil || !claudeRes.Changed || claudeRes.Status != wantStatus {
+		t.Fatalf("InstallClaudeGlobalHooks on null settings = (%+v, %v)", claudeRes, err)
+	}
+
+	// Agy .agents/hooks.json containing JSON `null`.
+	proj := t.TempDir()
+	agyDir := filepath.Join(proj, ".agents")
+
+	if err := os.MkdirAll(agyDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(agyDir, "hooks.json"), []byte("null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	agyRes, err := InstallAgyProjectHooks(proj, "/opt/agentink/bin/ink", false)
+	if err != nil || !agyRes.Changed || agyRes.Status != wantStatus {
+		t.Fatalf("InstallAgyProjectHooks on null hooks = (%+v, %v)", agyRes, err)
+	}
+}

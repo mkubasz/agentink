@@ -357,14 +357,6 @@ func (h *Handler) findSpec(project, specID string) (api.SpecSummary, bool) {
 		}
 	}
 
-	if project != "" {
-		for _, s := range h.listSpecs("") {
-			if strings.EqualFold(s.ID, specID) {
-				return s, true
-			}
-		}
-	}
-
 	return api.SpecSummary{}, false
 }
 
@@ -645,14 +637,6 @@ func (h *Handler) findPlan(project, planID string) (api.PlanView, bool) {
 	for _, p := range h.listPlans(project) {
 		if strings.EqualFold(p.ID, planID) {
 			return p, true
-		}
-	}
-
-	if project != "" {
-		for _, p := range h.listPlans("") {
-			if strings.EqualFold(p.ID, planID) {
-				return p, true
-			}
 		}
 	}
 

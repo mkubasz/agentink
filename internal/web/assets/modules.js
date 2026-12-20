@@ -5,6 +5,7 @@
    model below has no DOM, which keeps it testable by node --test. */
 
 import { h, setChildren } from './core/dom.js';
+import { formatHubError } from './core/hub-errors.js';
 
 const HIGH = 'high';
 const LOW = 'low';
@@ -139,7 +140,7 @@ const STR = {
     shippedMoved: (at) => `przesunięta tutaj ${at}`,
     shippedNone: (ref) => `Żaden commit na ${ref} nie ruszał kluczowego modułu.`,
     shippedCut: 'Widać tylko ostatnie 200 commitów.',
-    shippedFailed: (m) => `Nie udało się odczytać, co wyszło: ${m}`,
+    shippedFailed: (m) => `Nie udało się odczytać, co wyszło: ${formatHubError(m, 'pl')}`,
     problem: {
       no_critical: () => 'Żaden moduł nie jest oznaczony jako kluczowy. Oznacz go w karcie Moduły, a jego wydane commity pokażą się tutaj.',
       not_git: () => 'Folder projektu nie leży w repozytorium git, więc nie ma czego wypisać.',
@@ -155,9 +156,9 @@ const STR = {
       saved: () => 'Zapisane. Nowe misje dostaną tę mapę.',
       removed: () => 'Usunięte.',
       stale: () => 'Mapa zmieniła się w innym oknie. Lista pokazuje nową; sprawdź ją i zapisz jeszcze raz.',
-      refused: (m) => `Hub tego nie przyjął: ${m}`,
+      refused: (m) => `Hub tego nie przyjął: ${formatHubError(m, 'pl')}`,
       refUnsaved: () => 'Gałąź produkcyjna nie jest zapisana. Zamknij jeszcze raz, żeby ją porzucić.',
-      loadFailed: (m) => `Nie udało się odczytać mapy: ${m}`,
+      loadFailed: (m) => `Nie udało się odczytać mapy: ${formatHubError(m, 'pl')}`,
     },
   },
 };
@@ -736,12 +737,14 @@ export function createModulesDialog({ apiFetch, projects }) {
     model = null;
     shownDraft = null;
     removeArmed = '';
+    closeArmed = false;
   });
 
   return {
     async open(proj) {
       project = proj;
       shownDraft = null;
+      closeArmed = false;
       const mine = createModulesModel({ apiFetch, project: proj.slug, onChange: () => { if (model === mine) render(); } });
       model = mine;
       build();

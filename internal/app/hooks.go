@@ -46,9 +46,16 @@ func (a *App) wireActivity() {
 	a.deleteActivity = deleteactivity.New(a.activity, deleteactivity.Options{Bus: a.bus, Missions: a.missions, Logger: a.logger})
 }
 
+type runtimeNotifyPending struct {
+	project string
+	at      time.Time
+}
+
 // notifyMissionRuntime publishes a throttled, SSE-only MissionRuntimeUpdated
 // nudge when a running mission's active subagent or shell telemetry changes
 // (never persisted to events.jsonl and bounded so bursts never flood SSE).
+// Any update suppressed inside the 400ms window schedules a single trailing
+// flush timer so final state transitions are never dropped (ADR 0023).
 func (a *App) notifyMissionRuntime(missionID, project string, at time.Time) {
 	if a.sse == nil || strings.TrimSpace(missionID) == "" {
 		return
@@ -59,26 +66,104 @@ func (a *App) notifyMissionRuntime(missionID, project string, at time.Time) {
 		at = now
 	}
 
+	if !a.tryAcquireRuntimeNotify(missionID, project, now, at) {
+		return
+	}
+
+	a.publishMissionRuntimeSSE(missionID, project, now, at)
+}
+
+func (a *App) tryAcquireRuntimeNotify(missionID, project string, now, at time.Time) bool {
 	a.runtimeNotifyMu.Lock()
+	defer a.runtimeNotifyMu.Unlock()
+
+	if a.runtimeNotifyClosed {
+		return false
+	}
+
 	if a.runtimeNotified == nil {
 		a.runtimeNotified = map[string]time.Time{}
 	}
 
 	if last, ok := a.runtimeNotified[missionID]; ok && now.Sub(last) < runtimeNotifyMinInterval {
+		a.scheduleMissionRuntimeFlushLocked(missionID, project, now, at, last)
+
+		return false
+	}
+
+	if t, ok := a.runtimeNotifyTimers[missionID]; ok {
+		t.Stop()
+		delete(a.runtimeNotifyTimers, missionID)
+	}
+
+	delete(a.runtimeNotifyPending, missionID)
+	a.runtimeNotified[missionID] = now
+	a.pruneRuntimeNotifiedLocked(now)
+
+	return true
+}
+
+func (a *App) scheduleMissionRuntimeFlushLocked(missionID, project string, now, at, last time.Time) {
+	if a.runtimeNotifyPending == nil {
+		a.runtimeNotifyPending = map[string]runtimeNotifyPending{}
+	}
+
+	if a.runtimeNotifyTimers == nil {
+		a.runtimeNotifyTimers = map[string]*time.Timer{}
+	}
+
+	a.runtimeNotifyPending[missionID] = runtimeNotifyPending{project: project, at: at.UTC()}
+
+	if _, scheduled := a.runtimeNotifyTimers[missionID]; !scheduled {
+		wait := max(runtimeNotifyMinInterval-now.Sub(last), time.Millisecond)
+		a.runtimeNotifyTimers[missionID] = time.AfterFunc(wait, func() {
+			a.flushMissionRuntime(missionID)
+		})
+	}
+}
+
+func (a *App) pruneRuntimeNotifiedLocked(now time.Time) {
+	if len(a.runtimeNotified) <= 256 {
+		return
+	}
+
+	for id, ts := range a.runtimeNotified {
+		if now.Sub(ts) > time.Minute {
+			delete(a.runtimeNotified, id)
+		}
+	}
+}
+
+func (a *App) flushMissionRuntime(missionID string) {
+	a.runtimeNotifyMu.Lock()
+	if a.runtimeNotifyClosed {
 		a.runtimeNotifyMu.Unlock()
 
 		return
 	}
 
-	a.runtimeNotified[missionID] = now
-	if len(a.runtimeNotified) > 256 {
-		for id, ts := range a.runtimeNotified {
-			if now.Sub(ts) > time.Minute {
-				delete(a.runtimeNotified, id)
-			}
-		}
+	delete(a.runtimeNotifyTimers, missionID)
+
+	pending, ok := a.runtimeNotifyPending[missionID]
+	delete(a.runtimeNotifyPending, missionID)
+
+	if !ok {
+		a.runtimeNotifyMu.Unlock()
+
+		return
 	}
+
+	now := time.Now().UTC()
+	a.runtimeNotified[missionID] = now
 	a.runtimeNotifyMu.Unlock()
+
+	a.publishMissionRuntimeSSE(missionID, pending.project, now, pending.at)
+}
+
+func (a *App) publishMissionRuntimeSSE(missionID, project string, now, at time.Time) {
+	if a.sse == nil {
+		return
+	}
 
 	a.sse.Publish(api.EventStreamMessage{
 		ID:      eventlog.NewID(now),
@@ -87,6 +172,20 @@ func (a *App) notifyMissionRuntime(missionID, project string, at time.Time) {
 		Subject: "mission/" + missionID,
 		At:      at.UTC(),
 	})
+}
+
+func (a *App) closeRuntimeNotify() {
+	a.runtimeNotifyMu.Lock()
+	defer a.runtimeNotifyMu.Unlock()
+
+	a.runtimeNotifyClosed = true
+
+	for id, t := range a.runtimeNotifyTimers {
+		t.Stop()
+		delete(a.runtimeNotifyTimers, id)
+	}
+
+	clear(a.runtimeNotifyPending)
 }
 
 // hydrateRunningMissionTelemetry replays saved activity logs for currently

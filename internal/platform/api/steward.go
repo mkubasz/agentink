@@ -130,19 +130,28 @@ type StewardToolSchema struct {
 
 // StewardChatRequest is POST /v1/steward/chat (SSE stream).
 type StewardChatRequest struct {
-	ProviderID   string              `json:"provider_id,omitempty"`
-	Model        string              `json:"model,omitempty"`
-	Effort       string              `json:"effort,omitempty"`
-	SystemPrompt string              `json:"system_prompt,omitempty"`
-	Temperature  *float64            `json:"temperature,omitempty"`
-	Messages     []StewardMessage    `json:"messages"`
-	Tools        []StewardToolSchema `json:"tools,omitempty"`
+	SessionID     string              `json:"session_id,omitempty"`
+	ProviderID    string              `json:"provider_id,omitempty"`
+	Model         string              `json:"model,omitempty"`
+	Effort        string              `json:"effort,omitempty"`
+	SystemPrompt  string              `json:"system_prompt,omitempty"`
+	Temperature   *float64            `json:"temperature,omitempty"`
+	Messages      []StewardMessage    `json:"messages"`
+	DeltaMessages []StewardMessage    `json:"delta_messages,omitempty"`
+	Tools         []StewardToolSchema `json:"tools,omitempty"`
 }
 
 // StewardStreamChunk is one normalized SSE event emitted by POST /v1/steward/chat.
 type StewardStreamChunk struct {
-	Type     string           `json:"type"` // "text_delta" | "thinking_delta" | "tool_use_start" | "tool_use_end" | "done" | "error"
-	Text     string           `json:"text,omitempty"`
-	ToolCall *StewardToolCall `json:"tool_call,omitempty"`
-	Error    string           `json:"error,omitempty"`
+	Type        string           `json:"type"` // "text_delta" | "thinking_delta" | "tool_use_start" | "tool_use_end" | "done" | "error"
+	Text        string           `json:"text,omitempty"`
+	ToolCall    *StewardToolCall `json:"tool_call,omitempty"`
+	Error       string           `json:"error,omitempty"`
+	SessionMode string           `json:"session_mode,omitempty"` // "warm" | "oneshot"
+}
+
+// StewardSessionCloseResponse is returned by POST /v1/steward/sessions/{id}/close.
+type StewardSessionCloseResponse struct {
+	Closed    bool   `json:"closed"`
+	SessionID string `json:"session_id"`
 }

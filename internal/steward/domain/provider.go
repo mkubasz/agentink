@@ -33,6 +33,10 @@ var (
 	ErrUpstreamFailed           = errors.New("steward: upstream inference request failed")
 	ErrUnsupportedKind          = errors.New("steward: unsupported provider kind")
 	ErrBadConfigDocument        = errors.New("steward: invalid vault document")
+	ErrBadSessionID             = errors.New("steward: invalid session_id (use 8-128 letters, digits, hyphens, or underscores)")
+	ErrSessionBusy              = errors.New("steward: session is already streaming a turn")
+	ErrSessionLimitReached      = errors.New("steward: maximum concurrent warm sessions reached")
+	ErrSessionManagerClosed     = errors.New("steward: session manager is closed")
 )
 
 const (
@@ -62,8 +66,16 @@ const (
 	// DialectGeneric targets any custom CLI binary.
 	DialectGeneric = "generic"
 
+	// SessionModeWarm indicates a turn served by a resident warm CLI process.
+	SessionModeWarm = "warm"
+	// SessionModeOneshot indicates a turn served by a stateless one-shot call.
+	SessionModeOneshot = "oneshot"
+
 	roleUser        = "user"
 	roleAssistant   = "assistant"
+	roleTool        = "tool"
+	jsonKeyType     = "type"
+	jsonKeyMessage  = "message"
 	chunkTextDelta  = "text_delta"
 	chunkThinkDelta = "thinking_delta"
 	chunkToolStart  = "tool_use_start"
@@ -100,12 +112,13 @@ type ProviderConfig struct {
 
 // ChatRequest is the provider-agnostic inference turn passed to an AIProvider.
 type ChatRequest struct {
-	Model        string
-	Effort       string
-	SystemPrompt string
-	Temperature  *float64
-	Messages     []api.StewardMessage
-	Tools        []api.StewardToolSchema
+	Model         string
+	Effort        string
+	SystemPrompt  string
+	Temperature   *float64
+	Messages      []api.StewardMessage
+	DeltaMessages []api.StewardMessage
+	Tools         []api.StewardToolSchema
 }
 
 // TestResult reports the outcome of testing a provider configuration.

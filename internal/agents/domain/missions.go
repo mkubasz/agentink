@@ -784,6 +784,10 @@ func (m *Missions) cloneMissionViewLocked(v api.MissionView) api.MissionView {
 			out.HasShells = snap.HasShells
 			out.ShellCount = snap.ShellCount
 			out.Shells = snap.Shells
+			out.FinishedSubagentCount = snap.FinishedSubagentCount
+			out.FinishedSubagents = snap.FinishedSubagents
+			out.FinishedShellCount = snap.FinishedShellCount
+			out.FinishedShells = snap.FinishedShells
 		}
 	}
 

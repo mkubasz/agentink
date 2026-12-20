@@ -647,3 +647,100 @@ func assertScopedEnrichment(
 		t.Errorf("expected cluster prefix %q, got %q", wantClusterPrefix, items[0].ClusterID)
 	}
 }
+
+func TestReportCluster_DeterministicTieBreakByID(t *testing.T) {
+	t.Parallel()
+
+	const (
+		sharedLabel = "Shared Label"
+		dom         = "ops"
+	)
+
+	decisions := []api.ReportDecisionItem{
+		{QuestionID: "Q1", Title: "First", Domain: dom, ClusterID: "cl-c", ClusterLabel: sharedLabel},
+		{QuestionID: "Q2", Title: "Second", Domain: dom, ClusterID: "cl-a", ClusterLabel: sharedLabel},
+		{QuestionID: "Q3", Title: "Third", Domain: dom, ClusterID: "cl-b", ClusterLabel: sharedLabel},
+		{QuestionID: "Q4", Title: "Fourth", Domain: dom, ClusterID: "cl-d", ClusterLabel: sharedLabel},
+		{QuestionID: "Q5", Title: "Fifth", Domain: dom, ClusterID: "cl-e", ClusterLabel: sharedLabel},
+	}
+
+	wantOrder := []string{"cl-a", "cl-b", "cl-c", "cl-d", "cl-e"}
+
+	for iter := range 30 {
+		rep, err := domain.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
+			Project:  testProject,
+			Language: "en",
+		}, domain.ReportInputs{
+			ProjectSlug: testProject,
+			Decisions:   decisions,
+			Now:         func() time.Time { return time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC) },
+		}, nil)
+		if err != nil {
+			t.Fatalf("iter %d BuildBusinessReport: %v", iter, err)
+		}
+
+		if len(rep.Clusters) != len(wantOrder) {
+			t.Fatalf("iter %d clusters = %d, want %d", iter, len(rep.Clusters), len(wantOrder))
+		}
+
+		for i, wantID := range wantOrder {
+			if rep.Clusters[i].ID != wantID {
+				t.Fatalf("iter %d cluster[%d] = %q, want %q (full=%+v)", iter, i, rep.Clusters[i].ID, wantID, rep.Clusters)
+			}
+		}
+	}
+}
+
+func TestExtractSpecContext_AllowsIntraRepoAbsoluteSymlinkAndRejectsEscape(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+	outside := t.TempDir()
+
+	archiveDir := filepath.Join(repo, "docs", "specs", "archive")
+	if err := os.MkdirAll(archiveDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	realSpec := filepath.Join(archiveDir, "INK-99-real.md")
+	specContent := "# INK-99\n\n## Summary\nIntra-repo symlink works.\n\n## Decisions\n- D1 — Keep symlink? → A, yes\n"
+
+	if err := os.WriteFile(realSpec, []byte(specContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Intra-repo ABSOLUTE symlink must succeed.
+	intraLink := filepath.Join(repo, "docs", "specs", "INK-99-link.md")
+	if err := os.Symlink(realSpec, intraLink); err != nil {
+		t.Fatal(err)
+	}
+
+	sc := domain.ExtractSpecContext(repo, api.SpecSummary{
+		ID:      "INK-99",
+		Project: testProject,
+		Path:    "docs/specs/INK-99-link.md",
+	})
+	if !strings.Contains(sc.Summary, "Intra-repo symlink works.") || len(sc.SpecDecisions) != 1 {
+		t.Fatalf("intra-repo absolute symlink was not read: %+v", sc)
+	}
+
+	// Escaping absolute symlink must be rejected.
+	secretFile := filepath.Join(outside, "secret.md")
+	if err := os.WriteFile(secretFile, []byte("## Summary\nTOP_SECRET_OUTSIDE\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	escapeLink := filepath.Join(repo, "docs", "specs", "INK-99-escape.md")
+	if err := os.Symlink(secretFile, escapeLink); err != nil {
+		t.Fatal(err)
+	}
+
+	scEsc := domain.ExtractSpecContext(repo, api.SpecSummary{
+		ID:      "INK-99",
+		Project: testProject,
+		Path:    "docs/specs/INK-99-escape.md",
+	})
+	if scEsc.Summary != "" {
+		t.Fatalf("escaping symlink leaked outside content: %+v", scEsc)
+	}
+}

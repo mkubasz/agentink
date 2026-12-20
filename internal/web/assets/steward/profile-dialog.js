@@ -369,6 +369,22 @@ export function createStewardProfileDialog(ctx) {
       : null;
 
     const testNote = state.testResultByProvider.get(p.id);
+    const isProviderDirty = () => {
+      if (modelInput.value.trim() !== String(p.model || '').trim()) return true;
+      if (effortInput.value.trim() !== String(p.effort || '').trim()) return true;
+      if (isCLI) {
+        if (binaryInput.value.trim() !== String(p.binary || '').trim()) return true;
+        if (configDirInput.value.trim() !== String(p.config_dir || '').trim()) return true;
+        if (settingsFileInput.value.trim() !== String(p.settings_file || '').trim()) return true;
+        if (extraArgsInput.value.trim() !== (p.extra_args || []).join(' ').trim()) return true;
+        return false;
+      }
+      if (baseUrlInput.value.trim() !== String(p.base_url || '').trim()) return true;
+      if (accountIdInput.value.trim() !== String(p.account_id || '').trim()) return true;
+      if (apiKeyInput.value.trim()) return true;
+      return false;
+    };
+
     const saveProvider = async () => {
       const payload = {
         model: modelInput.value.trim(),
@@ -430,7 +446,9 @@ export function createStewardProfileDialog(ctx) {
           state.testResultByProvider.set(p.id, { pending: true, message: tr().checking });
           renderProfileBody();
           try {
-            await saveProvider();
+            if (isProviderDirty()) {
+              await saveProvider();
+            }
             const res = await host.apiFetch('/v1/steward/test', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -455,7 +473,10 @@ export function createStewardProfileDialog(ctx) {
             className: 'btn btn-quiet btn-xs steward-btn-danger',
             textContent: t.deleteBtn,
             onClick: async () => {
-              await host.apiFetch(`/v1/steward/providers/${encodeURIComponent(p.id)}`, { method: 'DELETE' });
+              await host.apiFetch(`/v1/steward/providers/${encodeURIComponent(p.id)}`, {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+              });
               await loadConfig();
               renderProfileBody();
             },

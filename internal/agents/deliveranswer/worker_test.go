@@ -3,6 +3,7 @@ package deliveranswer_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -485,5 +486,254 @@ func TestDeliverAnswer_NamesTheSessionOfTheBlock(t *testing.T) {
 				t.Errorf("rex send-key target = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestDeliverAnswer_WorkerPoolSaturatesToPoolSize(t *testing.T) {
+	t.Parallel()
+
+	const poolSize = 4
+
+	var (
+		inFlight  atomic.Int32
+		peak      atomic.Int32
+		saturated = make(chan struct{})
+		once      sync.Once
+	)
+
+	runner := func(ctx context.Context, args ...string) error {
+		if len(args) > 0 && args[0] == "send-key" {
+			return nil
+		}
+
+		cur := inFlight.Add(1)
+
+		for {
+			p := peak.Load()
+			if cur <= p || peak.CompareAndSwap(p, cur) {
+				break
+			}
+		}
+
+		defer inFlight.Add(-1)
+
+		if cur == poolSize {
+			once.Do(func() { close(saturated) })
+		}
+
+		select {
+		case <-saturated:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	refs := domain.NewRefs()
+
+	w := deliveranswer.New(deliveranswer.Options{
+		Refs: refs, CmdTimeout: 5 * time.Second, Concurrency: poolSize, QueueSize: 32,
+		Runner: runner, Now: func() time.Time { return at },
+	})
+
+	// Pick distinct rex targets that hash to distinct lock stripes.
+	for i := range 16 {
+		qid := fmt.Sprintf("01JBQ4P9V7G3ZK8XW2M5N7%04d", i)
+		if err := refs.Apply(askedEnvelope(t, qid, fmt.Sprintf(`{"orchestrator":"rex","rex":{"block":"block:sat-%d","server":"srv-%d"}}`, i, i), at)); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := w.Handle(context.Background(), confirmedEnvelope(qid, at.Add(time.Duration(i)*time.Millisecond))); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w.Close()
+
+	if got := peak.Load(); got != poolSize {
+		t.Fatalf("peak delivery concurrency = %d, want exact poolSize %d", got, poolSize)
+	}
+}
+
+func TestDeliverAnswer_QueueFullEmitsDeliveryFailed(t *testing.T) {
+	t.Parallel()
+
+	store, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+
+	runner := func(ctx context.Context, _ ...string) error {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	b := bus.New(store, slog.New(slog.DiscardHandler))
+	refs := domain.NewRefs()
+
+	w := deliveranswer.New(deliveranswer.Options{
+		Bus: b, Refs: refs, CmdTimeout: 5 * time.Second, Concurrency: 1, QueueSize: 1,
+		Runner: runner, Now: func() time.Time { return at },
+	})
+
+	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
+
+	for i := range 3 {
+		qid := fmt.Sprintf("01JBQ4P9V7G3ZK8XW2M5N8%04d", i)
+		b.Replay(context.Background(), askedEnvelope(t, qid, fmt.Sprintf(`{"orchestrator":"rex","rex":{"block":"block:qf-%d"}}`, i), at))
+	}
+
+	// Job 0 occupies the single worker; wait until it starts.
+	_ = w.Handle(context.Background(), confirmedEnvelope("01JBQ4P9V7G3ZK8XW2M5N80000", at))
+
+	<-started
+
+	// Job 1 fills the 1-slot buffer.
+	_ = w.Handle(context.Background(), confirmedEnvelope("01JBQ4P9V7G3ZK8XW2M5N80001", at.Add(time.Millisecond)))
+
+	// Job 2 overflows -> emits DeliveryFailed("delivery queue full").
+	_ = w.Handle(context.Background(), confirmedEnvelope("01JBQ4P9V7G3ZK8XW2M5N80002", at.Add(2*time.Millisecond)))
+
+	close(release)
+	w.Close()
+
+	var sawQueueFull bool
+
+	_ = store.ReplayAll(func(e eventlog.Envelope) error {
+		if e.Type == domain.EventDeliveryFailed && e.Subject == "question/01JBQ4P9V7G3ZK8XW2M5N80002" && strings.Contains(string(e.Data), "delivery queue full") {
+			sawQueueFull = true
+		}
+
+		return nil
+	})
+
+	if !sawQueueFull {
+		t.Fatal("expected DeliveryFailed with 'delivery queue full' for overflowing job")
+	}
+}
+
+func TestDeliverAnswer_RetryDedupQueueFullClosedAndReasonRedaction(t *testing.T) {
+	t.Parallel()
+
+	store, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+
+	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	b := bus.New(store, slog.New(slog.DiscardHandler))
+	refs := domain.NewRefs()
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	secretErr := "rex send failed: Authorization: Bearer sk-1234567890abcdefghijklmnop " + strings.Repeat("x", 700)
+
+	w := deliveranswer.New(deliveranswer.Options{
+		Bus: b, Refs: refs, CmdTimeout: 5 * time.Second, Concurrency: 1, QueueSize: 1,
+		Runner: func(ctx context.Context, _ ...string) error {
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+
+			select {
+			case <-release:
+				return errors.New(secretErr)
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+		Now: func() time.Time { return at },
+	})
+
+	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
+
+	const (
+		q1 = "01JBQ4P9V7G3ZK8XW2M5N90001"
+		q2 = "01JBQ4P9V7G3ZK8XW2M5N90002"
+		q3 = "01JBQ4P9V7G3ZK8XW2M5N90003"
+	)
+
+	b.Replay(context.Background(), askedEnvelope(t, q1, `{"orchestrator":"rex","rex":{"block":"block:r1"}}`, at))
+	b.Replay(context.Background(), askedEnvelope(t, q2, `{"orchestrator":"rex","rex":{"block":"block:r2"}}`, at))
+	b.Replay(context.Background(), askedEnvelope(t, q3, `{"orchestrator":"rex","rex":{"block":"block:r3"}}`, at))
+
+	if err := w.RetryQuestion(context.Background(), testProject, q1); err != nil {
+		t.Fatalf("RetryQuestion(q1): %v", err)
+	}
+
+	<-started
+
+	// Duplicate retry for in-flight q1 -> ErrRetryAlreadyInFlight.
+	if err := w.RetryQuestion(context.Background(), testProject, q1); !errors.Is(err, deliveranswer.ErrRetryAlreadyInFlight) {
+		t.Fatalf("duplicate RetryQuestion(q1) = %v, want ErrRetryAlreadyInFlight", err)
+	}
+
+	// Fill 1-slot queue with q2, then q3 -> ErrQueueFull.
+	if err := w.RetryQuestion(context.Background(), testProject, q2); err != nil {
+		t.Fatalf("RetryQuestion(q2): %v", err)
+	}
+
+	if err := w.RetryQuestion(context.Background(), testProject, q3); !errors.Is(err, deliveranswer.ErrQueueFull) {
+		t.Fatalf("overflow RetryQuestion(q3) = %v, want ErrQueueFull", err)
+	}
+
+	close(release)
+	w.Close()
+
+	// After Close -> ErrWorkerClosed.
+	if err := w.RetryQuestion(context.Background(), testProject, q1); !errors.Is(err, deliveranswer.ErrWorkerClosed) {
+		t.Fatalf("RetryQuestion after Close = %v, want ErrWorkerClosed", err)
+	}
+
+	assertRedactedDeliveryFailedReasons(t, store)
+}
+
+func assertRedactedDeliveryFailedReasons(t *testing.T, store *eventlog.Store) {
+	t.Helper()
+
+	var checked int
+
+	_ = store.ReplayAll(func(e eventlog.Envelope) error {
+		if e.Type != domain.EventDeliveryFailed {
+			return nil
+		}
+
+		var d struct {
+			Reason string `json:"reason"`
+		}
+
+		_ = json.Unmarshal(e.Data, &d)
+		checked++
+
+		if strings.Contains(d.Reason, "sk-1234567890") {
+			t.Errorf("secret leaked in DeliveryFailed reason: %q", d.Reason)
+		}
+
+		if len(d.Reason) > 512 {
+			t.Errorf("DeliveryFailed reason length = %d, want <= 512", len(d.Reason))
+		}
+
+		return nil
+	})
+
+	if checked < 1 {
+		t.Fatal("expected at least 1 DeliveryFailed event")
 	}
 }

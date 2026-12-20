@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -312,9 +313,9 @@ func TestPiHookExtensionExecutesAndDeduplicatesInNode(t *testing.T) {
 	dir := t.TempDir()
 
 	// Two copies at two paths: the global hook and the one a managed launch
-	// passes with --extension (INK-15).
+	// passes with --extension (INK-15). Uses the real shipped extension limits.
 	for _, name := range []string{"pi-agentink-hook.mjs", "pi-agentink-hook-injected.mjs"} {
-		if err := os.WriteFile(filepath.Join(dir, name), patientPiHookExtension(t), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), agentsdomain.PiHookExtension(), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -322,7 +323,9 @@ func TestPiHookExtensionExecutesAndDeduplicatesInNode(t *testing.T) {
 	logPath := filepath.Join(dir, "captured.jsonl")
 	fakeInk := filepath.Join(dir, "fake-ink.sh")
 
-	fakeScript := "#!/bin/sh\nif [ \"$1\" = \"hook\" ] && [ \"$2\" = \"pi\" ]; then\n  cat >> " + logPath + "\n  printf '\\n' >> " + logPath + "\nfi\necho '{}'\n"
+	// Simulate a slow `ink hook pi` (120ms per event) so reload + shutdown must
+	// serialize on one shared queue and flush all 9/9 events in exact order.
+	fakeScript := "#!/bin/sh\nif [ \"$1\" = \"hook\" ] && [ \"$2\" = \"pi\" ]; then\n  sleep 0.12\n  cat >> " + logPath + "\n  printf '\\n' >> " + logPath + "\nfi\necho '{}'\n"
 	if err := os.WriteFile(fakeInk, []byte(fakeScript), 0o700); err != nil { //nolint:gosec // executable test double
 		t.Fatal(err)
 	}
@@ -414,26 +417,6 @@ await emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
 	assertPiCapturedHooks(t, raw)
 }
 
-// patientPiHookExtension is the shipped extension with longer time limits. On a
-// busy machine starting nine processes outlasts the shipped limits, and an
-// event then arrives late or not at all, which is not what this test checks.
-func patientPiHookExtension(t *testing.T) []byte {
-	t.Helper()
-
-	src := agentsdomain.PiHookExtension()
-
-	for _, limit := range []string{"HOOK_KILL_MS = 1200;", "SHUTDOWN_FLUSH_MS = 500;"} {
-		if bytes.Count(src, []byte(limit)) != 1 {
-			t.Fatalf("pi hook extension has no single %q", limit)
-		}
-
-		name, _, _ := strings.Cut(limit, " = ")
-		src = bytes.Replace(src, []byte(limit), []byte(name+" = 60000;"), 1)
-	}
-
-	return src
-}
-
 func assertPiCapturedHooks(t *testing.T, raw []byte) {
 	t.Helper()
 
@@ -491,4 +474,127 @@ func assertPiMessages(t *testing.T, raw []byte, lines [][]byte) {
 	if bytes.Contains(raw, []byte("opaque")) || bytes.Contains(raw, []byte("ignored")) {
 		t.Fatalf("signature or a user message leaked: %s", string(raw))
 	}
+}
+
+func TestNotifyMissionRuntimeTrailingFlush(t *testing.T) {
+	t.Parallel()
+
+	a, err := app.New(config.Config{DataDir: t.TempDir()}, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = a.Close() })
+
+	srv := httptest.NewServer(a.Handler())
+	t.Cleanup(srv.Close)
+
+	missionID := registerMissionForHooksTest(t, srv, "trail-sess-1")
+
+	gotUpdates, cancelSSE := subscribeMissionRuntimeSSE(t, srv)
+	defer cancelSSE()
+
+	time.Sleep(50 * time.Millisecond)
+
+	postSubagentActivity(t, srv, missionID, api.ActivitySubagentStart)
+	time.Sleep(30 * time.Millisecond)
+	postSubagentActivity(t, srv, missionID, api.ActivitySubagentStop)
+
+	for i := range 2 {
+		select {
+		case <-gotUpdates:
+		case <-time.After(1200 * time.Millisecond):
+			t.Fatalf("received only %d MissionRuntimeUpdated SSE events, want 2 (leading + trailing flush)", i)
+		}
+	}
+}
+
+func registerMissionForHooksTest(t *testing.T, srv *httptest.Server, sessID string) string {
+	t.Helper()
+
+	regBody := `{"agent":"claude","agent_session_id":"` + sessID + `","cwd":"/tmp","event":"session_start"}`
+
+	regReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/v1/missions/register", strings.NewReader(regBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	regResp, err := srv.Client().Do(regReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = regResp.Body.Close() }()
+
+	var reg api.RegisterMissionResponse
+	if err := json.NewDecoder(regResp.Body).Decode(&reg); err != nil {
+		t.Fatal(err)
+	}
+
+	return reg.MissionID
+}
+
+func subscribeMissionRuntimeSSE(t *testing.T, srv *httptest.Server) (<-chan api.EventStreamMessage, context.CancelFunc) {
+	t.Helper()
+
+	sseCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+
+	sseReq, err := http.NewRequestWithContext(sseCtx, http.MethodGet, srv.URL+"/v1/events", nil)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+
+	sseResp, err := srv.Client().Do(sseReq)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = sseResp.Body.Close() })
+
+	ch := make(chan api.EventStreamMessage, 8)
+
+	go func() {
+		sc := bufio.NewScanner(sseResp.Body)
+		for sc.Scan() {
+			line := sc.Text()
+			if !strings.HasPrefix(line, "data: ") {
+				continue
+			}
+
+			var msg api.EventStreamMessage
+			if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &msg) == nil && msg.Type == "MissionRuntimeUpdated" {
+				ch <- msg
+			}
+		}
+	}()
+
+	return ch, cancel
+}
+
+func postSubagentActivity(t *testing.T, srv *httptest.Server, missionID, kind string) {
+	t.Helper()
+
+	rec := api.MissionActivity{
+		At:           time.Now().UTC(),
+		MissionID:    missionID,
+		Agent:        agentsdomain.AgentClaude,
+		Kind:         kind,
+		SubagentID:   "sub-trail-1",
+		SubagentType: "Explore",
+	}
+	raw, _ := json.Marshal(rec)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/v1/missions/"+missionID+"/activity", bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = resp.Body.Close()
 }

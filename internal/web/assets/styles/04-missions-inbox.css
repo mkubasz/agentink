@@ -1392,6 +1392,48 @@ details.agent-context:not([open])::details-content {
   border-radius: var(--radius-lg);
 }
 
+.missions-runtime-finished {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.missions-runtime-finished-toggle {
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px dotted var(--border);
+  background: var(--card);
+  color: var(--muted-fg);
+}
+
+.missions-runtime-finished-toggle:hover {
+  color: var(--fg);
+  border-color: var(--primary);
+}
+
+.missions-runtime-finished-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.missions-runtime-chips.is-finished {
+  max-block-size: 132px;
+  overflow-y: auto;
+}
+
+.missions-runtime-chip.is-finished-chip {
+  opacity: 0.78;
+}
+
+.missions-runtime-cap {
+  font-size: 11px;
+}
+
 .missions-detail-card {
   background: var(--card-rim);
   border: 1px solid var(--border);
@@ -1838,6 +1880,36 @@ details.agent-context:not([open])::details-content {
   flex-shrink: 0;
 }
 
+.inbox-delivery-error,
+.resume-q-delivery-err {
+  margin-top: 4px;
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}
+
+.delivery-failed-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--attention);
+  border: 1px solid var(--attention-border);
+}
+
+.delivery-failed-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.resume-q-retry {
+  flex: 0 0 auto;
+  margin-top: 4px;
+}
+
 
 /* INK-13: Activity | Changes tabs on the mission card */
 .mission-view-tabs {
@@ -1854,9 +1926,124 @@ details.agent-context:not([open])::details-content {
   margin-inline-start: 4px;
 }
 
+.mission-activity-pane {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.missions-dsl-disclosure {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 14px 4px;
+  flex: 0 0 auto;
+}
+
+.missions-dsl-toggle {
+  align-self: flex-start;
+}
+
+.missions-delivery-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 14px 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--attention);
+  border: 1px solid var(--attention-border);
+  color: var(--destructive);
+  font-size: 12.5px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.missions-delivery-alert-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+.missions-delivery-alert-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.mission-tab-badge {
+  margin-inline-start: 4px;
+  font-size: 11px;
+  min-height: 18px;
+  padding: 0 6px;
+}
+
 .mission-activity-pane[hidden],
-.mission-changes[hidden] {
+.mission-changes[hidden],
+.missions-resume-panel[hidden] {
   display: none;
+}
+
+@media (min-width: 961px) {
+  .missions-detail-card.is-tab-activity {
+    block-size: calc(100dvh - var(--topbar-h, 52px) - 96px);
+    max-block-size: calc(100dvh - var(--topbar-h, 52px) - 96px);
+  }
+
+  .missions-detail-card.is-tab-activity .missions-detail-head {
+    flex: 0 0 auto;
+    padding: 10px 16px;
+    gap: 6px;
+  }
+
+  .missions-detail-card.is-tab-activity .missions-runtime-strip {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .missions-detail-card.is-tab-activity .mission-view-tabs {
+    flex: 0 0 auto;
+    margin: 6px 16px 0;
+  }
+
+  .missions-detail-card.is-tab-activity .mission-activity-pane {
+    flex: 1 1 0;
+    min-block-size: 0;
+    overflow: hidden;
+  }
+
+  .missions-detail-card.is-tab-activity .missions-timeline-wrap {
+    flex: 1 1 0;
+    min-block-size: 0;
+    overflow: hidden;
+  }
+
+  .missions-detail-card.is-tab-activity .missions-timeline-toolbar {
+    flex: 0 0 auto;
+  }
+
+  .missions-detail-card.is-tab-activity .missions-timeline-list {
+    flex: 1 1 0;
+    min-block-size: 96px;
+    max-block-size: none;
+    overflow-y: auto;
+  }
+
+  .missions-detail-card.is-tab-activity .missions-prompt-slot {
+    flex: 0 0 auto;
+    padding: 6px 14px;
+    border-radius: 0;
+    border-inline: 0;
+  }
+
+  .missions-detail-card.is-tab-activity .mission-chat-form {
+    flex: 0 0 auto;
+    padding: 8px 14px 10px;
+  }
 }
 
 .mission-changes {

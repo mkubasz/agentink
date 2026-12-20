@@ -1457,7 +1457,7 @@ func TestWebHandler_ServesCoreModulesAndDiskOverride(t *testing.T) {
 	// Embedded handler serves nested /assets/core/*.js with strict CSP and zero forbidden DOM sinks.
 	embedded := web.New(fstest.MapFS{})
 
-	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/format.js", "/assets/core/realtime.js"} {
+	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/hub-errors.js", "/assets/core/format.js", "/assets/core/realtime.js"} {
 		assertCoreModuleServed(t, embedded, asset)
 	}
 

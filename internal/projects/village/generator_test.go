@@ -172,6 +172,44 @@ func TestGenerateLayoutAdaptsToCustomWorkflow(t *testing.T) {
 	}
 }
 
+func TestRoadTarget_DeterministicWhenHubOccupiedOrWater(t *testing.T) {
+	t.Parallel()
+
+	const size = 6
+
+	grid := make([][]api.VillageTile, size)
+	for y := range size {
+		grid[y] = make([]api.VillageTile, size)
+		for x := range size {
+			grid[y][x] = api.VillageTile{GX: x, GY: y, Kind: TileGrass}
+		}
+	}
+
+	hub := gridCoord{x: 3, y: 3}
+	grid[hub.y][hub.x].Kind = TileWater
+
+	plaza := map[gridCoord]bool{
+		{x: 3, y: 3}: true,
+		{x: 4, y: 3}: true,
+		{x: 2, y: 4}: true,
+		{x: 3, y: 2}: true,
+		{x: 1, y: 2}: true,
+		{x: 2, y: 2}: true,
+	}
+	occupied := map[gridCoord]bool{
+		{x: 1, y: 2}: true, // occupied, must be skipped
+	}
+
+	want := gridCoord{x: 2, y: 2}
+
+	for i := range 50 {
+		got := roadTarget(hub, plaza, grid, occupied)
+		if got != want {
+			t.Fatalf("iter %d roadTarget = %+v, want deterministic %+v", i, got, want)
+		}
+	}
+}
+
 func TestHTTPGenerateVillagePersistsAndSyncsWorkflow(t *testing.T) {
 	t.Parallel()
 

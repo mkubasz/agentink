@@ -17,22 +17,53 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/redact"
 )
 
 const (
-	defaultQueueSize   = 256
-	defaultConcurrency = 8
-	targetLockStripes  = 64
-	defaultCmdTimeout  = 10 * time.Second
-	rexBlockIDPrefix   = "block:"
-	macRexRelPath      = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+	defaultQueueSize       = 256
+	defaultConcurrency     = 8
+	targetLockStripes      = 64
+	defaultCmdTimeout      = 10 * time.Second
+	maxDeliveryReasonBytes = 512
+	orchestratorRex        = "rex"
+	rexBlockIDPrefix       = "block:"
+	macRexRelPath          = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 )
 
-// ErrRexMissing is emitted in DeliveryFailed when rex cannot be found on disk.
-var ErrRexMissing = errors.New("deliveranswer: rex binary not found")
+// Delivery worker sentinel errors.
+var (
+	// ErrRexMissing is emitted in DeliveryFailed when rex cannot be found on disk.
+	ErrRexMissing = errors.New("deliveranswer: rex binary not found")
+	// ErrRetryAlreadyInFlight rejects duplicate concurrent retry wakes for one question.
+	ErrRetryAlreadyInFlight = errors.New("deliveranswer: retry already in flight for question")
+	// ErrQueueFull reports that the bounded async wake queue is saturated.
+	ErrQueueFull = errors.New("deliveranswer: delivery queue is full")
+	// ErrWorkerClosed reports that the delivery worker has already shut down.
+	ErrWorkerClosed = errors.New("deliveranswer: worker is closed")
+	// ErrNoRexTarget reports that a question has no rex orchestrator target.
+	ErrNoRexTarget = errors.New("deliveranswer: question has no rex target")
+)
+
+// SanitizeReason masks known secret patterns and caps DeliveryFailed reasons to
+// 512 UTF-8 bytes before writing to events.jsonl or SSE (ADR 0023).
+func SanitizeReason(raw string) string {
+	s := strings.TrimSpace(redact.Patterns(raw))
+	if len(s) <= maxDeliveryReasonBytes {
+		return s
+	}
+
+	cut := maxDeliveryReasonBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+
+	return strings.TrimSpace(s[:cut])
+}
 
 // Publisher appends delivery events to the hub bus.
 type Publisher interface {
@@ -76,6 +107,7 @@ type Worker struct {
 
 	mu          sync.Mutex
 	closed      bool
+	inFlight    map[string]struct{}
 	targetLocks [targetLockStripes]sync.Mutex
 
 	jobs   chan job
@@ -161,6 +193,7 @@ func New(opts Options) *Worker {
 		runner:     runner,
 		logger:     logger,
 		now:        now,
+		inFlight:   map[string]struct{}{},
 		jobs:       make(chan job, qsize),
 		cancel:     cancel,
 	}
@@ -221,7 +254,7 @@ func (w *Worker) handleSingleConfirmed(ctx context.Context, e eventlog.Envelope)
 	qid := questionID(e.Subject)
 
 	ref, ok := w.refs.Get(qid)
-	if !ok || ref.Orchestrator != "rex" {
+	if !ok || ref.Orchestrator != orchestratorRex {
 		return nil
 	}
 
@@ -256,7 +289,7 @@ func (w *Worker) handleBatchConfirmed(ctx context.Context, e eventlog.Envelope) 
 
 	for _, qid := range d.QuestionIDs {
 		ref, ok := w.refs.Get(qid)
-		if !ok || ref.Orchestrator != "rex" {
+		if !ok || ref.Orchestrator != orchestratorRex {
 			// Skip non-rex questions unchanged.
 			continue
 		}
@@ -295,11 +328,80 @@ func (w *Worker) enqueueJob(ctx context.Context, j job) {
 
 	select {
 	case w.jobs <- j:
+		w.markInFlightLocked(j)
 		w.mu.Unlock()
 	default:
 		w.mu.Unlock()
 		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, "delivery queue full")
 	}
+}
+
+// RetryQuestion enqueues a manual wake-up retry for one confirmed question onto
+// the existing bounded async delivery queue without blocking HTTP callers (ADR 0023).
+func (w *Worker) RetryQuestion(_ context.Context, project, qid string) error {
+	if w.refs == nil {
+		return ErrNoRexTarget
+	}
+
+	ref, ok := w.refs.Get(qid)
+	if !ok || ref.Orchestrator != orchestratorRex {
+		return ErrNoRexTarget
+	}
+
+	j := job{
+		questionID: qid,
+		project:    project,
+		ref:        ref,
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.closed {
+		return ErrWorkerClosed
+	}
+
+	if _, busy := w.inFlight[qid]; busy {
+		return ErrRetryAlreadyInFlight
+	}
+
+	select {
+	case w.jobs <- j:
+		w.inFlight[qid] = struct{}{}
+
+		return nil
+	default:
+		return ErrQueueFull
+	}
+}
+
+func (w *Worker) markInFlightLocked(j job) {
+	if len(j.questionIDs) > 0 {
+		for _, id := range j.questionIDs {
+			w.inFlight[id] = struct{}{}
+		}
+
+		return
+	}
+
+	if j.questionID != "" {
+		w.inFlight[j.questionID] = struct{}{}
+	}
+}
+
+func (w *Worker) clearInFlight(j job) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if len(j.questionIDs) > 0 {
+		for _, id := range j.questionIDs {
+			delete(w.inFlight, id)
+		}
+
+		return
+	}
+
+	delete(w.inFlight, j.questionID)
 }
 
 // Close closes the queue, waits for queued deliveries to finish (bounded by
@@ -342,6 +444,8 @@ func (w *Worker) loop(ctx context.Context) {
 }
 
 func (w *Worker) deliverSerialized(ctx context.Context, j job) {
+	defer w.clearInFlight(j)
+
 	lock := w.targetLock(j.ref)
 	lock.Lock()
 	defer lock.Unlock()
@@ -490,7 +594,7 @@ func (w *Worker) emit(ctx context.Context, j job, qid, eventType, reason string)
 	}
 
 	payload := map[string]string{
-		"orchestrator": "rex",
+		"orchestrator": orchestratorRex,
 		"question_id":  qid,
 	}
 	if j.batchID != "" {
@@ -498,7 +602,7 @@ func (w *Worker) emit(ctx context.Context, j job, qid, eventType, reason string)
 	}
 
 	if reason != "" {
-		payload["reason"] = reason
+		payload["reason"] = SanitizeReason(reason)
 	}
 
 	data, _ := json.Marshal(payload)

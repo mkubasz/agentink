@@ -74,66 +74,69 @@ import (
 
 // App is a running hub without its listener.
 type App struct {
-	cfg              config.Config
-	version          string
-	store            *eventlog.Store
-	duck             *duckindex.Index
-	bus              *bus.Bus
-	registry         *projdomain.Registry
-	modules          *projdomain.ModuleMaps
-	suppliers        *supplierLogs
-	village          *village.Handler
-	inbox            *inboxdomain.Inbox
-	questions        *inboxdomain.Questions
-	confirm          *confirmanswer.Handler
-	devices          *inkdomain.Devices
-	pages            *inkdomain.Pages
-	agentRefs        *agentsdomain.Refs
-	missions         *agentsdomain.Missions
-	profiles         *agentsdomain.ProfilesCatalog
-	skills           *agentsdomain.SkillsCatalog
-	runtime          agentsdomain.Runtime
-	dispatch         *dispatchmission.Handler
-	watchMissions    *watchmissions.Worker
-	scoutExps        *scoutdomain.Expeditions
-	activity         *activitylog.Store
-	recordActivity   *recordactivity.Handler
-	deleteActivity   *deleteactivity.Handler
-	activityLive     *httpapi.SSEBroker
-	scoutVault       *scoutdomain.EquipmentVault
-	scoutHandler     *scoutmanage.Handler
-	stewardVault     *stewarddomain.Vault
-	stewardHandler   *stewardchat.Handler
-	knowledgeStore   *knowledgedomain.Store
-	knowledgeHandler *knowledgemanage.Handler
-	knowledgeAuto    *knowledgeAutoWorker
-	ordersStore      *ordersdomain.Store
-	ordersHandler    *ordersmanage.Handler
-	specstore        *specdomain.Store
-	workflowLib      *workflowkit.WorkflowLibrary
-	workflowHandler  *manageworkflow.Handler
-	planHandler      *manageplan.Handler
-	scanner          *syncworkspace.Scanner
-	obsBackup        *obsidianbackup.Worker
-	deliver          *deliveranswer.Worker
-	ingest           *ingestink.Handler
-	share            *webdav.Handler
-	sse              *httpapi.SSEBroker
-	health           *httpapi.HealthHandler
-	mux              *http.ServeMux
-	webMux           *http.ServeMux
-	logger           *slog.Logger
-	render           string // "on", or why rendering is off
-	webdavURL        string // what readers use, or why the share is off
-	httpURL          string // local browser panel URL, or "off"
-	hosts            *hostsdomain.Hosts
-	enroll           *enrollhost.Handler
-	hostLink         *hostlink.Handler
-	hostAddr         string // the machines' port, empty when it is off
-	runtimeNotifyMu  sync.Mutex
-	runtimeNotified  map[string]time.Time
-	closeOnce        sync.Once
-	closeErr         error
+	cfg                  config.Config
+	version              string
+	store                *eventlog.Store
+	duck                 *duckindex.Index
+	bus                  *bus.Bus
+	registry             *projdomain.Registry
+	modules              *projdomain.ModuleMaps
+	suppliers            *supplierLogs
+	village              *village.Handler
+	inbox                *inboxdomain.Inbox
+	questions            *inboxdomain.Questions
+	confirm              *confirmanswer.Handler
+	devices              *inkdomain.Devices
+	pages                *inkdomain.Pages
+	agentRefs            *agentsdomain.Refs
+	missions             *agentsdomain.Missions
+	profiles             *agentsdomain.ProfilesCatalog
+	skills               *agentsdomain.SkillsCatalog
+	runtime              agentsdomain.Runtime
+	dispatch             *dispatchmission.Handler
+	watchMissions        *watchmissions.Worker
+	scoutExps            *scoutdomain.Expeditions
+	activity             *activitylog.Store
+	recordActivity       *recordactivity.Handler
+	deleteActivity       *deleteactivity.Handler
+	activityLive         *httpapi.SSEBroker
+	scoutVault           *scoutdomain.EquipmentVault
+	scoutHandler         *scoutmanage.Handler
+	stewardVault         *stewarddomain.Vault
+	stewardHandler       *stewardchat.Handler
+	knowledgeStore       *knowledgedomain.Store
+	knowledgeHandler     *knowledgemanage.Handler
+	knowledgeAuto        *knowledgeAutoWorker
+	ordersStore          *ordersdomain.Store
+	ordersHandler        *ordersmanage.Handler
+	specstore            *specdomain.Store
+	workflowLib          *workflowkit.WorkflowLibrary
+	workflowHandler      *manageworkflow.Handler
+	planHandler          *manageplan.Handler
+	scanner              *syncworkspace.Scanner
+	obsBackup            *obsidianbackup.Worker
+	deliver              *deliveranswer.Worker
+	ingest               *ingestink.Handler
+	share                *webdav.Handler
+	sse                  *httpapi.SSEBroker
+	health               *httpapi.HealthHandler
+	mux                  *http.ServeMux
+	webMux               *http.ServeMux
+	logger               *slog.Logger
+	render               string // "on", or why rendering is off
+	webdavURL            string // what readers use, or why the share is off
+	httpURL              string // local browser panel URL, or "off"
+	hosts                *hostsdomain.Hosts
+	enroll               *enrollhost.Handler
+	hostLink             *hostlink.Handler
+	hostAddr             string // the machines' port, empty when it is off
+	runtimeNotifyMu      sync.Mutex
+	runtimeNotified      map[string]time.Time
+	runtimeNotifyTimers  map[string]*time.Timer
+	runtimeNotifyPending map[string]runtimeNotifyPending
+	runtimeNotifyClosed  bool
+	closeOnce            sync.Once
+	closeErr             error
 }
 
 // New opens the store, replays every project's log into the projections and
@@ -268,7 +271,12 @@ func (a *App) subscribeProjections() {
 func (a *App) wireReactors() {
 	a.bus.React("ink.publishpage", publishpage.New(a.bus, a.share, nil).Handle, publishpage.EventRendered)
 	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
-		a.sse.Publish(api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At})
+		msg := api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At}
+		if e.Type == agentsdomain.EventDeliveryFailed {
+			msg.Reason = extractDeliveryFailedReason(e.Data)
+		}
+
+		a.sse.Publish(msg)
 
 		return nil
 	})
@@ -608,6 +616,7 @@ func (a *App) routes() {
 	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
 	a.mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleDelete))
 	a.mux.Handle("POST /v1/projects/{slug}/village/generate", http.HandlerFunc(a.village.HandleGenerate))
+	a.mux.Handle("POST /v1/questions/{id}/retry-delivery", http.HandlerFunc(a.handleRetryDelivery))
 	a.registerWorkflowWriteRoutes(a.mux, false)
 	a.registerScoutWriteRoutes(a.mux, false)
 	a.registerStewardRoutes(a.mux, false)
@@ -630,6 +639,7 @@ func (a *App) routes() {
 	a.webMux.Handle("PUT /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandlePut)))
 	a.webMux.Handle("DELETE /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleDelete)))
 	a.webMux.Handle("POST /v1/projects/{slug}/village/generate", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleGenerate)))
+	a.webMux.Handle("POST /v1/questions/{id}/retry-delivery", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.handleRetryDelivery)))
 	a.registerWorkflowWriteRoutes(a.webMux, true)
 	a.registerScoutWriteRoutes(a.webMux, true)
 	a.registerStewardRoutes(a.webMux, true)
@@ -707,12 +717,14 @@ func (a *App) registerStewardRoutes(mux *http.ServeMux, guard bool) {
 	mux.Handle("DELETE /v1/steward/providers/{id}", wrap(a.stewardHandler.HandleDeleteProvider))
 	mux.Handle("POST /v1/steward/test", wrap(a.stewardHandler.HandleTestProvider))
 	mux.Handle("POST /v1/steward/chat", wrap(a.stewardHandler.HandleChat))
+	mux.Handle("POST /v1/steward/sessions/{id}/close", wrap(a.stewardHandler.HandleCloseSession))
 }
 
 func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	inboxHandler := listinbox.New(a.inbox,
 		listinbox.WithQuestions(a.questions),
 		listinbox.WithPlanLookup(a.specstore.PlanIDForSpec),
+		listinbox.WithRetryCheck(a.canRetryDelivery),
 		listinbox.WithQuery(func(ctx context.Context, f inboxdomain.InboxFilter) ([]api.InboxRow, error) {
 			rows, err := a.duck.QueryInbox(ctx, duckindex.InboxQuery{
 				Project: f.Project, Status: f.Status, SpecID: f.SpecID, MissionID: f.MissionID, RoundID: f.RoundID,
@@ -736,7 +748,7 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleGet))
 	mux.Handle("POST /v1/questions", askquestion.New(a.bus, a.registry, nil))
 	mux.Handle("GET /v1/inbox", inboxHandler)
-	mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions, getquestion.WithPlanLookup(a.specstore.PlanIDForSpec)))
+	mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions, getquestion.WithPlanLookup(a.specstore.PlanIDForSpec), getquestion.WithRetryCheck(a.canRetryDelivery)))
 	mux.Handle("POST /v1/questions/{id}/answer", a.confirm)
 	mux.Handle("POST /v1/questions/confirm-batch", http.HandlerFunc(a.confirm.HandleBatch))
 	mux.Handle("POST /v1/questions/{id}/withdraw", withdrawquestion.New(a.bus, a.questions, nil))
@@ -808,37 +820,17 @@ func (a *App) DataDir() string { return a.cfg.DataDir }
 func (a *App) Close() error {
 	a.closeOnce.Do(func() {
 		a.markHub(api.ActivityHubStopped)
+		a.closeRuntimeNotify()
 		a.sse.Close()
-
-		if a.activityLive != nil {
-			a.activityLive.Close()
-		}
-
-		if a.obsBackup != nil {
-			a.obsBackup.Close()
-		}
-
-		if a.deliver != nil {
-			a.deliver.Close()
-		}
-
-		if a.watchMissions != nil {
-			a.watchMissions.Close()
-		}
-
-		if a.dispatch != nil {
-			a.dispatch.Close()
-		}
-
-		if a.scoutHandler != nil {
-			a.scoutHandler.Close()
-		}
-
-		if a.knowledgeAuto != nil {
-			a.knowledgeAuto.Close()
-		}
+		a.closeWorkers()
 
 		var errs []error
+
+		if a.stewardHandler != nil {
+			if err := a.stewardHandler.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
 
 		if a.duck != nil {
 			if err := a.duck.Close(); err != nil {
@@ -856,6 +848,36 @@ func (a *App) Close() error {
 	})
 
 	return a.closeErr
+}
+
+func (a *App) closeWorkers() {
+	if a.activityLive != nil {
+		a.activityLive.Close()
+	}
+
+	if a.obsBackup != nil {
+		a.obsBackup.Close()
+	}
+
+	if a.deliver != nil {
+		a.deliver.Close()
+	}
+
+	if a.watchMissions != nil {
+		a.watchMissions.Close()
+	}
+
+	if a.dispatch != nil {
+		a.dispatch.Close()
+	}
+
+	if a.scoutHandler != nil {
+		a.scoutHandler.Close()
+	}
+
+	if a.knowledgeAuto != nil {
+		a.knowledgeAuto.Close()
+	}
 }
 
 type specQuestionsAdapter struct {

@@ -9,6 +9,28 @@ import { changesTabLabel, createMissionChanges } from '/assets/mission-changes.j
 import { bindImeSafeEnterSubmit, createTimelineView, permissionQuickActions } from '/assets/mission-timeline.js';
 import { panelText } from '/assets/steward/i18n.js';
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function buildPopoutIcon() {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.6');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'ui-icon');
+  const box = document.createElementNS(SVG_NS, 'path');
+  box.setAttribute('d', 'M6.5 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5V9.5');
+  const arrow = document.createElementNS(SVG_NS, 'path');
+  arrow.setAttribute('d', 'M9.5 2H14v4.5M14 2L7.5 8.5');
+  svg.append(box, arrow);
+  return svg;
+}
+
 function fmtDateTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -161,6 +183,7 @@ export function createMissionsController(deps) {
     openKnowledgeGraph,
     onOpenFile,
     onOpenCode,
+    retryQuestionDelivery,
     askStewardAboutDecision,
   } = deps;
 
@@ -180,10 +203,14 @@ export function createMissionsController(deps) {
     logQuery: '',
     logKind: 'all',
     selectedId: '',
+    pinnedSelectedId: '',
     chatBoundId: '',
     visible: false,
     promptOpenFor: '',
     decisionsOpenFor: '',
+    finishedSubOpenFor: '',
+    finishedShellOpenFor: '',
+    dslOpen: false,
     runsCollapsed: loadRunsCollapsed(),
     stopConfirmId: '',
     stopConfirmTimer: null,
@@ -209,6 +236,7 @@ export function createMissionsController(deps) {
 
   const drafts = new Map();
   const sendingIds = new Set();
+  const retryingDeliveryIds = new Set();
   const resumeCache = new Map();
   let resumeFetchSeq = 0;
   let logSearchTimer = null;
@@ -262,12 +290,15 @@ export function createMissionsController(deps) {
   }
 
   function syncMissionTabs(run, land = null) {
+    const cardEl = document.getElementById('missions-detail-card');
     const tabsEl = document.getElementById('mission-view-tabs');
     const activityPane = document.getElementById('mission-activity-pane');
     const changesPane = document.getElementById('mission-changes-pane');
+    const resumePanel = document.getElementById('missions-resume-panel');
     const isMission = run?.kind === 'mission';
     const tab = isMission ? ui.missionTab : 'activity';
     if (tabsEl) tabsEl.hidden = !isMission;
+    if (cardEl) cardEl.classList.toggle('is-tab-activity', tab === 'activity');
     for (const btn of document.querySelectorAll('[data-mission-tab]')) {
       const on = btn.dataset.missionTab === tab;
       btn.classList.toggle('is-active', on);
@@ -276,6 +307,7 @@ export function createMissionsController(deps) {
     }
     if (activityPane) activityPane.hidden = tab !== 'activity';
     if (changesPane) changesPane.hidden = tab !== 'changes';
+    if (resumePanel) resumePanel.hidden = !isMission || tab !== 'resume';
     if (isMission) refreshChangesCount(run);
     if (tab === 'changes' && ui.visible) {
       if (ui.changesFor !== run.id || land) {
@@ -290,9 +322,10 @@ export function createMissionsController(deps) {
 
   function setMissionTab(tab, land = null) {
     if (currentRun?.kind !== 'mission') return;
-    ui.missionTab = tab === 'changes' ? 'changes' : 'activity';
+    ui.missionTab = tab === 'changes' ? 'changes' : tab === 'resume' ? 'resume' : 'activity';
     if (currentRun) syncMissionTabs(currentRun, ui.missionTab === 'changes' ? land ?? {} : null);
     if (ui.missionTab === 'changes') document.getElementById('mission-changes-pane')?.focus?.({ preventScroll: true });
+    if (ui.missionTab === 'resume') document.getElementById('missions-resume-panel')?.focus?.({ preventScroll: true });
   }
 
   function projectNameFor(slug) {
@@ -309,9 +342,13 @@ export function createMissionsController(deps) {
     const subagents = Array.isArray(m.subagents) ? m.subagents : [];
     const subagentCount = Number.isFinite(m.subagent_count) ? m.subagent_count : subagents.length;
     const hasSubagents = Boolean(m.has_subagents) || subagentCount > 0;
+    const finishedSubagents = Array.isArray(m.finished_subagents) ? m.finished_subagents : [];
+    const finishedSubagentCount = Number.isFinite(m.finished_subagent_count) ? m.finished_subagent_count : finishedSubagents.length;
     const shells = Array.isArray(m.shells) ? m.shells : [];
     const shellCount = Number.isFinite(m.shell_count) ? m.shell_count : shells.length;
     const hasShells = Boolean(m.has_shells) || shellCount > 0;
+    const finishedShells = Array.isArray(m.finished_shells) ? m.finished_shells : [];
+    const finishedShellCount = Number.isFinite(m.finished_shell_count) ? m.finished_shell_count : finishedShells.length;
     return {
       kind: 'mission',
       id: m.mission_id,
@@ -332,9 +369,13 @@ export function createMissionsController(deps) {
       has_subagents: active && hasSubagents,
       subagent_count: active ? subagentCount : 0,
       subagents: active ? subagents : [],
+      finished_subagent_count: active ? finishedSubagentCount : 0,
+      finished_subagents: active ? finishedSubagents : [],
       has_shells: active && hasShells,
       shell_count: active ? shellCount : 0,
       shells: active ? shells : [],
+      finished_shell_count: active ? finishedShellCount : 0,
+      finished_shells: active ? finishedShells : [],
       created_at: m.created_at || '',
       updated_at: m.updated_at || m.created_at || '',
       finished_at: m.finished_at || '',
@@ -551,6 +592,7 @@ export function createMissionsController(deps) {
           onClick: () => {
             const changed = ui.selectedId !== run.id;
             ui.selectedId = run.id;
+            ui.pinnedSelectedId = '';
             if (changed) {
               clearStopConfirm();
               resetLogSearch();
@@ -651,6 +693,7 @@ export function createMissionsController(deps) {
         showAllBtn.hidden = true;
       }
       syncChatComposer(null);
+      renderSessionResume(null);
       ensureTimeline().detach();
       if (changes?.isVisible()) changes.hide();
       ui.changesFor = '';
@@ -788,7 +831,9 @@ export function createMissionsController(deps) {
           'button',
           {
             type: 'button',
-            class: 'btn btn-quiet btn-xs',
+            class: 'btn btn-quiet btn-xs btn-icon',
+            'aria-label': t.popoutModal,
+            title: t.popoutModal,
             onClick: () =>
               openTimelineModal(run.id, `${run.kind === 'scout' ? 'Scout' : 'Mission'} — ${run.title}`, run.prompt.slice(0, 160), {
                 canSend: run.can_send,
@@ -802,7 +847,7 @@ export function createMissionsController(deps) {
                 awaitingPermission: run.needs_permission,
               }),
           },
-          'Pop-out modal',
+          buildPopoutIcon(),
         ),
       );
     }
@@ -818,6 +863,35 @@ export function createMissionsController(deps) {
       run.spec_id ? el('span', { class: 'pill pill-rec' }, run.spec_id) : null,
       run.exit_code !== null && run.exit_code !== undefined ? el('span', { class: 'mono-meta' }, `exit ${run.exit_code}`) : null,
     ];
+
+    const renderSubagentChip = (sub, isFinished = false) => {
+      const primary = sub.role || sub.agent_type || sub.id;
+      const secondary = sub.role && sub.agent_type && sub.agent_type !== sub.role ? sub.agent_type : '';
+      return el(
+        'li',
+        {
+          class: `missions-runtime-chip ${isFinished ? 'is-finished-chip' : 'is-subagent'}`,
+          title: `${primary}${sub.id ? ` (${sub.id})` : ''}${sub.source ? ` · ${sub.source}` : ''}`,
+        },
+        el('span', { class: 'missions-runtime-chip-name' }, primary),
+        secondary ? el('span', { class: 'mono-meta' }, secondary) : null,
+        isFinished && sub.finished_at ? el('span', { class: 'mono-meta' }, fmtShortTime(sub.finished_at)) : null,
+      );
+    };
+
+    const renderShellChip = (sh, isFinished = false) =>
+      el(
+        'li',
+        {
+          class: `missions-runtime-chip ${isFinished ? 'is-finished-chip' : 'is-shell'}`,
+          title: sh.command || sh.name || sh.id,
+        },
+        el('span', { class: 'missions-runtime-chip-name' }, sh.name || 'shell'),
+        !isFinished && sh.pid ? el('span', { class: 'mono-meta' }, `PID ${sh.pid}`) : null,
+        !isFinished && sh.background ? el('span', { class: 'missions-runtime-bg-tag' }, t.shellBgBadge) : null,
+        sh.command ? el('code', { class: 'missions-runtime-chip-cmd' }, sh.command) : null,
+        isFinished && sh.finished_at ? el('span', { class: 'mono-meta' }, fmtShortTime(sh.finished_at)) : null,
+      );
 
     const runtimeStrip = run.is_active && run.kind === 'mission'
       ? el(
@@ -835,22 +909,32 @@ export function createMissionsController(deps) {
                 { class: `pill ${run.has_subagents ? 'pill-subagent' : 'pill-muted'}` },
                 run.has_subagents ? t.subagentsYes(run.subagent_count) : t.subagentsNone,
               ),
+              run.finished_subagent_count > 0
+                ? el(
+                    'details',
+                    {
+                      class: 'missions-runtime-finished',
+                      open: ui.finishedSubOpenFor === run.id,
+                      onToggle: (e) => {
+                        ui.finishedSubOpenFor = e.currentTarget.open ? run.id : '';
+                      },
+                    },
+                    el('summary', { class: 'missions-runtime-finished-toggle mono-meta' }, t.finishedCount(run.finished_subagent_count)),
+                    el(
+                      'div',
+                      { class: 'missions-runtime-finished-body' },
+                      run.finished_subagents.length
+                        ? el('ul', { class: 'missions-runtime-chips is-finished', role: 'list' }, ...run.finished_subagents.map((s) => renderSubagentChip(s, true)))
+                        : null,
+                      run.finished_subagent_count > run.finished_subagents.length
+                        ? el('span', { class: 'mono-meta missions-runtime-cap' }, t.finishedShowingCap(run.finished_subagents.length, run.finished_subagent_count))
+                        : null,
+                    ),
+                  )
+                : null,
             ),
             run.subagents.length
-              ? el(
-                  'ul',
-                  { class: 'missions-runtime-chips', role: 'list' },
-                  ...run.subagents.map((sub) => {
-                    const primary = sub.role || sub.agent_type || sub.id;
-                    const secondary = sub.role && sub.agent_type && sub.agent_type !== sub.role ? sub.agent_type : '';
-                    return el(
-                      'li',
-                      { class: 'missions-runtime-chip is-subagent', title: `${primary}${sub.id ? ` (${sub.id})` : ''}${sub.source ? ` · ${sub.source}` : ''}` },
-                      el('span', { class: 'missions-runtime-chip-name' }, primary),
-                      secondary ? el('span', { class: 'mono-meta' }, secondary) : null,
-                    );
-                  }),
-                )
+              ? el('ul', { class: 'missions-runtime-chips', role: 'list' }, ...run.subagents.map((sub) => renderSubagentChip(sub, false)))
               : null,
           ),
           el(
@@ -865,22 +949,32 @@ export function createMissionsController(deps) {
                 { class: `pill ${run.has_shells ? 'pill-shell' : 'pill-muted'}` },
                 run.has_shells ? t.shellsActive(run.shell_count) : t.shellsNone,
               ),
+              run.finished_shell_count > 0
+                ? el(
+                    'details',
+                    {
+                      class: 'missions-runtime-finished',
+                      open: ui.finishedShellOpenFor === run.id,
+                      onToggle: (e) => {
+                        ui.finishedShellOpenFor = e.currentTarget.open ? run.id : '';
+                      },
+                    },
+                    el('summary', { class: 'missions-runtime-finished-toggle mono-meta' }, t.finishedCount(run.finished_shell_count)),
+                    el(
+                      'div',
+                      { class: 'missions-runtime-finished-body' },
+                      run.finished_shells.length
+                        ? el('ul', { class: 'missions-runtime-chips is-finished', role: 'list' }, ...run.finished_shells.map((sh) => renderShellChip(sh, true)))
+                        : null,
+                      run.finished_shell_count > run.finished_shells.length
+                        ? el('span', { class: 'mono-meta missions-runtime-cap' }, t.finishedShowingCap(run.finished_shells.length, run.finished_shell_count))
+                        : null,
+                    ),
+                  )
+                : null,
             ),
             run.shells.length
-              ? el(
-                  'ul',
-                  { class: 'missions-runtime-chips', role: 'list' },
-                  ...run.shells.map((sh) =>
-                    el(
-                      'li',
-                      { class: 'missions-runtime-chip is-shell', title: sh.command || sh.name || sh.id },
-                      el('span', { class: 'missions-runtime-chip-name' }, sh.name || 'shell'),
-                      sh.pid ? el('span', { class: 'mono-meta' }, `PID ${sh.pid}`) : null,
-                      sh.background ? el('span', { class: 'missions-runtime-bg-tag' }, t.shellBgBadge) : null,
-                      sh.command ? el('code', { class: 'missions-runtime-chip-cmd' }, sh.command) : null,
-                    ),
-                  ),
-                )
+              ? el('ul', { class: 'missions-runtime-chips', role: 'list' }, ...run.shells.map((sh) => renderShellChip(sh, false)))
               : null,
           ),
         )
@@ -981,7 +1075,20 @@ export function createMissionsController(deps) {
     applyLogFilter();
   }
 
+  function syncDslPanel() {
+    const toggleBtn = document.getElementById('missions-dsl-toggle');
+    const card = document.getElementById('missions-dsl-card');
+    const hasQuery = Boolean(String(ui.logQuery ?? '').trim());
+    const expanded = ui.dslOpen || hasQuery;
+    if (card) card.hidden = !expanded;
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', String(expanded));
+      toggleBtn.classList.toggle('is-active', expanded);
+    }
+  }
+
   function syncDslAssist() {
+    syncDslPanel();
     const t = currentText();
     const raw = String(ui.logQuery ?? '').trim();
     const clearBtn = document.getElementById('mtl-dsl-clear');
@@ -1057,11 +1164,96 @@ export function createMissionsController(deps) {
     timeline?.setFilter('', 'all');
   }
 
+  async function handleRetryMissionQuestion(questionId) {
+    if (!questionId || retryingDeliveryIds.has(questionId) || typeof retryQuestionDelivery !== 'function') return;
+    retryingDeliveryIds.add(questionId);
+    const cached = currentRun ? resumeCache.get(currentRun.id) : null;
+    const panel = document.getElementById('missions-resume-panel');
+    if (cached && panel && currentRun) paintResumeCard(panel, currentRun, cached);
+    try {
+      await retryQuestionDelivery(questionId);
+    } finally {
+      retryingDeliveryIds.delete(questionId);
+      const latest = currentRun ? resumeCache.get(currentRun.id) : null;
+      if (latest && panel && currentRun) paintResumeCard(panel, currentRun, latest);
+    }
+  }
+
+  function syncMissionDeliveryUI(run, data) {
+    const badgeEl = document.getElementById('mission-tab-resume-badge');
+    const alertEl = document.getElementById('missions-delivery-alert');
+    const t = currentText();
+    const failed = Array.isArray(data?.answered_questions)
+      ? data.answered_questions.filter((q) => Boolean(q?.delivery_error))
+      : [];
+
+    if (badgeEl) {
+      if (failed.length > 0 && run?.kind === 'mission') {
+        badgeEl.textContent = String(failed.length);
+        badgeEl.title = t.deliveryFailedBadge;
+        badgeEl.hidden = false;
+      } else {
+        badgeEl.textContent = '';
+        badgeEl.hidden = true;
+      }
+    }
+
+    if (alertEl) {
+      if (!failed.length || run?.kind !== 'mission') {
+        alertEl.hidden = true;
+        alertEl.replaceChildren();
+        return;
+      }
+      const first = failed[0];
+      const retrying = retryingDeliveryIds.has(first.question_id);
+      const summaryText = failed.length > 1
+        ? `${t.deliveryFailedBadge} (${failed.length}): ${first.delivery_error}`
+        : `${t.deliveryFailedBadge}: ${first.delivery_error}`;
+      alertEl.hidden = false;
+      setChildren(
+        alertEl,
+        el('span', { class: 'missions-delivery-alert-text', title: summaryText }, summaryText),
+        el(
+          'div',
+          { class: 'missions-delivery-alert-actions' },
+          first.can_retry_delivery && typeof retryQuestionDelivery === 'function'
+            ? el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-danger btn-xs delivery-retry-btn',
+                  disabled: retrying,
+                  dataset: { retryQuestionId: first.question_id },
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    return handleRetryMissionQuestion(first.question_id);
+                  },
+                },
+                retrying ? t.retryingWakeBtn : t.retryWakeBtn,
+              )
+            : null,
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-quiet btn-xs',
+              onClick: () => setMissionTab('resume'),
+            },
+            t.viewInResumeBtn,
+          ),
+        ),
+      );
+    }
+  }
+
   function renderResumeQuestionItem(q, isPending) {
+    const t = currentText();
     const choiceText = q.answer_label || q.answer_words || q.answer_choice || '';
+    const hasFailure = !isPending && Boolean(q.delivery_error);
+    const retrying = retryingDeliveryIds.has(q.question_id);
     return el(
       'li',
-      { class: `resume-q-item ${isPending ? 'is-pending' : 'is-answered'}` },
+      { class: `resume-q-item ${isPending ? 'is-pending' : 'is-answered'}${hasFailure ? ' is-delivery-failed' : ''}` },
       el(
         'button',
         {
@@ -1073,6 +1265,7 @@ export function createMissionsController(deps) {
           'div',
           { class: 'resume-q-top' },
           el('span', { class: `pill ${isPending ? (q.critical ? 'pill-danger' : 'pill-warn') : 'pill-ok'}` }, isPending ? (q.critical ? 'Critical open' : 'Open') : (q.answer_choice || 'Answered')),
+          hasFailure ? el('span', { class: 'pill pill-danger delivery-failed-badge' }, t.deliveryFailedBadge) : null,
           q.domain ? el('span', { class: 'pill pill-muted' }, `domain:${q.domain}`) : null,
           q.impact ? el('span', { class: 'pill pill-muted' }, `impact:${q.impact}`) : null,
           el('span', { class: 'mono-meta resume-q-time' }, fmtShortTime(q.answered_at || q.asked_at)),
@@ -1081,7 +1274,26 @@ export function createMissionsController(deps) {
         !isPending && choiceText
           ? el('div', { class: 'resume-q-answer mono-meta' }, `→ ${choiceText}`)
           : null,
+        hasFailure
+          ? el('div', { class: 'resume-q-delivery-err mono-meta' }, q.delivery_error)
+          : null,
       ),
+      hasFailure && q.can_retry_delivery && typeof retryQuestionDelivery === 'function'
+        ? el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-danger btn-xs delivery-retry-btn resume-q-retry',
+              disabled: retrying,
+              dataset: { retryQuestionId: q.question_id },
+              onClick: (e) => {
+                e.stopPropagation();
+                return handleRetryMissionQuestion(q.question_id);
+              },
+            },
+            retrying ? t.retryingWakeBtn : t.retryWakeBtn,
+          )
+        : null,
       typeof askStewardAboutDecision === 'function'
         ? el(
             'button',
@@ -1096,7 +1308,7 @@ export function createMissionsController(deps) {
                 askStewardAboutDecision({ ...q, project: currentRun?.project || q.project || '' });
               },
             },
-            currentText().askSteward,
+            t.askSteward,
           )
         : null,
     );
@@ -1119,6 +1331,7 @@ export function createMissionsController(deps) {
   }
 
   function paintResumeCard(panel, run, data) {
+    syncMissionDeliveryUI(run, data);
     const w = data.where_left_off || {};
     const rawPending = data.pending_questions || [];
     const rawAnswered = data.answered_questions || [];
@@ -1220,20 +1433,25 @@ export function createMissionsController(deps) {
 
   function renderSessionResume(run, opts = {}) {
     const panel = document.getElementById('missions-resume-panel');
-    if (!panel) return;
     if (!run || run.kind !== 'mission') {
-      panel.hidden = true;
-      panel.replaceChildren();
+      syncMissionDeliveryUI(null, null);
+      if (panel) {
+        panel.hidden = true;
+        panel.replaceChildren();
+      }
       return;
     }
+    if (!panel) return;
 
-    panel.hidden = false;
     const cached = resumeCache.get(run.id);
     if (cached) {
       paintResumeCard(panel, run, cached);
       if (!opts.force) return;
-    } else if (!opts.silent) {
-      panel.replaceChildren(el('p', { class: 'mono-meta' }, 'Loading session summary & linked decisions…'));
+    } else {
+      syncMissionDeliveryUI(run, null);
+      if (!opts.silent) {
+        panel.replaceChildren(el('p', { class: 'mono-meta' }, 'Loading session summary & linked decisions…'));
+      }
     }
 
     const seq = ++resumeFetchSeq;
@@ -1248,7 +1466,12 @@ export function createMissionsController(deps) {
       })
       .catch(() => {
         if (seq !== resumeFetchSeq || currentRun?.id !== targetId) return;
-        if (!resumeCache.has(targetId)) panel.hidden = true;
+        if (!resumeCache.has(targetId)) {
+          syncMissionDeliveryUI(run, null);
+          if (ui.missionTab === 'resume') {
+            panel.replaceChildren(el('p', { class: 'mono-meta' }, 'Session summary unavailable.'));
+          }
+        }
       });
   }
 
@@ -1406,7 +1629,9 @@ export function createMissionsController(deps) {
       metaEl.textContent = `${filtered.length} / ${scoped.length}`;
     }
 
-    if (filtered.length > 0 && !filtered.some((r) => r.id === ui.selectedId)) {
+    if (ui.pinnedSelectedId && filtered.some((r) => r.id === ui.pinnedSelectedId)) {
+      ui.selectedId = ui.pinnedSelectedId;
+    } else if (filtered.length > 0 && !filtered.some((r) => r.id === ui.selectedId)) {
       ui.selectedId = filtered[0].id;
     }
     const selected = filtered.find((r) => r.id === ui.selectedId) || null;
@@ -1548,6 +1773,12 @@ export function createMissionsController(deps) {
       }
     });
 
+    document.getElementById('missions-dsl-toggle')?.addEventListener('click', () => {
+      ui.dslOpen = !ui.dslOpen;
+      syncDslPanel();
+      if (ui.dslOpen) document.getElementById('mtl-search')?.focus();
+    });
+
     document.getElementById('mtl-dsl-clear')?.addEventListener('click', clearDslSearch);
     const tabBtns = [...document.querySelectorAll('[data-mission-tab]')];
     for (const btn of tabBtns) {
@@ -1640,6 +1871,7 @@ export function createMissionsController(deps) {
     if (!id) return;
     clearStopConfirm();
     ui.selectedId = id;
+    ui.pinnedSelectedId = id;
     ui.kindFilter = 'all';
     ui.statusFilter = 'all';
     ui.profileFilter = '';

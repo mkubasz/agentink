@@ -1,5 +1,6 @@
 import { transitionView } from '/assets/core/dom.js';
 import { createTabSync } from '/assets/core/http.js';
+import { formatHubError } from '/assets/core/hub-errors.js';
 import { createRealtimeClient } from '/assets/core/realtime.js';
 import { attachComposerEnhancements } from '/assets/attachments.js';
 import { createCodeReviewModal } from '/assets/code-review.js';
@@ -102,6 +103,7 @@ const state = {
   bannerKind: '',
   layouts: new Map(),
   villageMutationSeq: 0,
+  missionsSeq: 0,
 };
 
 /* Strict-CSP-safe DOM builder: accepts ONLY CSSOM plain objects for style. */
@@ -257,7 +259,9 @@ function persistVillageLayoutToHub(slug, layout) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(layout),
   }).catch((err) => {
-    showBanner(`Could not save village layout to hub: ${err.message}`, 'error');
+    const pl = document.documentElement.lang === 'pl';
+    const detail = formatHubError(err, pl ? 'pl' : 'en');
+    showBanner(pl ? `Nie udało się zapisać układu wioski w hubie: ${detail}` : `Could not save village layout to hub: ${detail}`, 'error');
   });
 }
 
@@ -287,7 +291,9 @@ function resetVillageLayout(slug) {
   void apiFetch(`/v1/projects/${encodeURIComponent(slug)}/village`, {
     method: 'DELETE',
   }).catch((err) => {
-    showBanner(`Could not reset village layout on hub: ${err.message}`, 'error');
+    const pl = document.documentElement.lang === 'pl';
+    const detail = formatHubError(err, pl ? 'pl' : 'en');
+    showBanner(pl ? `Nie udało się zresetować układu wioski w hubie: ${detail}` : `Could not reset village layout on hub: ${detail}`, 'error');
   });
 }
 
@@ -398,7 +404,10 @@ function getBuildingMetrics(project, bld) {
 async function apiFetch(path, options = {}) {
   const { timeoutMs, headers: rawHeaders, ...rest } = options;
   const headers = new Headers(rawHeaders || undefined);
-  if (typeof rest.body === 'string' && !headers.has('Content-Type')) {
+  const method = String(rest.method || 'GET').toUpperCase();
+  const isMutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+  const isFormData = typeof FormData !== 'undefined' && rest.body instanceof FormData;
+  if ((typeof rest.body === 'string' || (isMutating && !isFormData)) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   const signal = rest.signal ?? AbortSignal.timeout(timeoutMs ?? 10_000);
@@ -585,8 +594,11 @@ function refreshMissions() {
   if (missionsRefreshTimer) return;
   missionsRefreshTimer = setTimeout(async () => {
     missionsRefreshTimer = null;
+    const seq = ++state.missionsSeq;
     try {
-      state.missions = (await apiFetch('/v1/missions?limit=500')) ?? [];
+      const next = (await apiFetch('/v1/missions?limit=500')) ?? [];
+      if (seq !== state.missionsSeq) return;
+      state.missions = next;
       renderWaitingViews();
       missionsController.invalidateResume({ silent: true });
     } catch {
@@ -745,6 +757,7 @@ function enterProjectVillage(slug) {
 async function refreshAll() {
   try {
     const villageSeqAtStart = state.villageMutationSeq;
+    const missionsSeqAtStart = ++state.missionsSeq;
     const inboxParams = new URLSearchParams({ status: state.inboxStatus });
     if (state.project) inboxParams.set('project', state.project);
 
@@ -798,7 +811,9 @@ async function refreshAll() {
       }
     }
     state.workflow = state.project ? workflowForProject(state.project) : DEFAULT_WORKFLOW;
-    state.missions = missions ?? [];
+    if (state.missionsSeq === missionsSeqAtStart) {
+      state.missions = missions ?? [];
+    }
     state.worldSpecs = worldSpecs ?? [];
     state.worldPendingInbox = worldPendingInbox ?? [];
     state.inbox = inbox ?? [];
@@ -848,7 +863,9 @@ async function refreshAll() {
       state.hasRoutedInitial = true;
       switchView(hashToView(window.location.hash) || 'world', false);
     }
-    showBanner(`Hub sync error: ${err.message}`, 'sync-error');
+    const pl = document.documentElement.lang === 'pl';
+    const detail = formatHubError(err, pl ? 'pl' : 'en');
+    showBanner(pl ? `Błąd synchronizacji z hubem: ${detail}` : `Hub sync error: ${detail}`, 'sync-error');
   }
 }
 
@@ -1050,6 +1067,20 @@ function wireSSE() {
     es.addEventListener(evt, refreshInbox);
   }
 
+  es.addEventListener('DeliveryFailed', (e) => {
+    const t = panelText(document.documentElement.lang);
+    let reason = '';
+    try {
+      const msg = JSON.parse(e.data || '{}');
+      reason = String(msg?.reason || msg?.data?.reason || '').trim();
+    } catch {
+      // Fall back to generic message if payload is unparseable.
+    }
+    showBanner(t.deliveryFailedBanner(reason || 'unknown error'), 'error');
+    refreshInbox();
+    missionsController.invalidateResume({ silent: true });
+  });
+
   for (const evt of [
     'SpecChanged',
     'SpecsRescanned',
@@ -1189,6 +1220,35 @@ async function copyTextHelper(text, okMsg) {
   showBanner(isPl ? 'Zaznacz tekst powyżej i naciśnij Cmd/Ctrl+C.' : 'Select the text above and press Cmd/Ctrl+C.');
 }
 
+async function retryQuestionDelivery(questionId) {
+  if (!questionId) return false;
+  const t = panelText(document.documentElement.lang);
+  try {
+    await apiFetch(`/v1/questions/${encodeURIComponent(questionId)}/retry-delivery`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    showBanner(t.retryWakeQueued, 'info');
+    refreshInbox();
+    missionsController.invalidateResume({ silent: true });
+    return true;
+  } catch (err) {
+    if (err?.status === 429) {
+      showBanner(t.retryWakeQueueFull, 'error');
+    } else if (err?.status === 503) {
+      showBanner(t.retryWakeUnavailable, 'error');
+    } else if (err?.status === 403) {
+      showBanner(t.retryWakeLocalOnly, 'error');
+    } else if (err?.status === 409) {
+      showBanner(t.retryWakeConflict(err.message || 'conflict'), 'error');
+    } else {
+      showBanner(t.deliveryFailedBanner(err?.message || 'retry failed'), 'error');
+    }
+    return false;
+  }
+}
+
 /* ---------- FEATURE CONTROLLERS (MODULAR APP/* VIEWS & DIALOGS) ---------- */
 const questionDialogCtrl = createQuestionDialogController({
   state,
@@ -1201,6 +1261,7 @@ const questionDialogCtrl = createQuestionDialogController({
   loadQuestionScratch,
   openSpecDialog: (...args) => specDialogCtrl.openSpecDialog(...args),
   renderSpecDialog: (...args) => specDialogCtrl.renderSpecDialog(...args),
+  retryQuestionDelivery,
   onQuestionsAnswered: (items) => {
     missionsController.optimisticMarkAnswered(items);
     missionsController.invalidateResume({ silent: true });
@@ -1340,6 +1401,7 @@ const {
   syncMissionFormatButtons,
   updateMissionPreview,
   openMissionDialog,
+  handleUploadError: handleMissionUploadError,
   submitMissionLaunch,
   submitMissionCopy,
 } = missionDialogCtrl;
@@ -1383,6 +1445,7 @@ const inboxView = createInboxView({
   openMissionTimeline: (ms) => openMissionTimeline(ms),
   getMissionsController: () => missionsController,
   switchView,
+  retryQuestionDelivery,
   onQuestionsWithdrawn: (ids) => {
     missionsController.optimisticWithdraw(ids);
     missionsController.invalidateResume({ silent: true });
@@ -1433,6 +1496,7 @@ const missionTimeline = createMissionTimeline({
   sendInput: (id, text, kind) => (kind === 'scout' ? scoutController.sendExpeditionInput(id, text) : sendMissionInput(id, text)),
   onOpenFile: openFileInCodeMirror,
   onOpenCode: openCodeInCodeMirror,
+  retryQuestionDelivery,
   askStewardAboutDecision: (q) => stewardController?.askAboutDecision?.(q),
 });
 
@@ -1511,6 +1575,7 @@ const missionsController = createMissionsController({
   },
   onOpenFile: openFileInCodeMirror,
   onOpenCode: openCodeInCodeMirror,
+  retryQuestionDelivery,
   askStewardAboutDecision: (q) => stewardController?.askAboutDecision?.(q),
 });
 
@@ -1555,6 +1620,7 @@ function init() {
       cwd: document.getElementById('m-cwd')?.value.trim() || '',
     }),
     onChange: () => updateMissionPreview(true),
+    onUploadError: (err, file) => handleMissionUploadError(err, file),
     onOpenFile: openFileInCodeMirror,
   });
   scoutController.bindEvents();
@@ -2243,7 +2309,9 @@ function init() {
       );
       renderVillageView();
     } catch (err) {
-      showBanner(`Could not generate village layout: ${err.message}`, 'error');
+      const pl = document.documentElement.lang === 'pl';
+      const detail = formatHubError(err, pl ? 'pl' : 'en');
+      showBanner(pl ? `Nie udało się wygenerować układu wioski: ${detail}` : `Could not generate village layout: ${detail}`, 'error');
     }
   }
 

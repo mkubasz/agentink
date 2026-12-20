@@ -221,13 +221,17 @@ func hookTargetExists(readErr error, target string) (bool, error) {
 }
 
 // parseHookDoc decodes the existing JSON object, or returns an empty one when
-// the file is absent or blank.
+// the file is absent, blank, or JSON null.
 func parseHookDoc(raw []byte, existed bool, target string) (map[string]any, error) {
 	doc := map[string]any{}
 	if existed && len(bytes.TrimSpace(raw)) > 0 {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			return nil, fmt.Errorf("agents: parse %s: %w", target, err)
 		}
+	}
+
+	if doc == nil {
+		doc = map[string]any{}
 	}
 
 	return doc, nil

@@ -25,28 +25,41 @@ const (
 	toolNameMonitor     = "monitor"
 	shellNameBash       = "bash"
 	shellNameGeneric    = "shell"
+
+	maxFinishedTelemetry         = 100
+	maxStoppedSubagentTombstones = 512
+	shellReconcileGrace          = 5 * time.Second
 )
 
 // TelemetrySnapshot is the merged, sorted live subagent & shell telemetry view
 // attached to active api.MissionView records.
 type TelemetrySnapshot struct {
-	HasSubagents  bool
-	SubagentCount int
-	Subagents     []api.MissionSubagentView
-	HasShells     bool
-	ShellCount    int
-	Shells        []api.MissionShellView
+	HasSubagents          bool
+	SubagentCount         int
+	Subagents             []api.MissionSubagentView
+	HasShells             bool
+	ShellCount            int
+	Shells                []api.MissionShellView
+	FinishedSubagentCount int
+	FinishedSubagents     []api.MissionSubagentView
+	FinishedShellCount    int
+	FinishedShells        []api.MissionShellView
 }
 
 // Equal reports whether two snapshots contain the same visible telemetry
 // (ignoring volatile timestamps on runtime-polled processes).
 func (a TelemetrySnapshot) Equal(b TelemetrySnapshot) bool {
 	if a.HasSubagents != b.HasSubagents || a.SubagentCount != b.SubagentCount ||
-		a.HasShells != b.HasShells || a.ShellCount != b.ShellCount {
+		a.HasShells != b.HasShells || a.ShellCount != b.ShellCount ||
+		a.FinishedSubagentCount != b.FinishedSubagentCount ||
+		a.FinishedShellCount != b.FinishedShellCount {
 		return false
 	}
 
-	return subagentViewsEqual(a.Subagents, b.Subagents) && shellViewsEqual(a.Shells, b.Shells)
+	return subagentViewsEqual(a.Subagents, b.Subagents) &&
+		shellViewsEqual(a.Shells, b.Shells) &&
+		subagentViewsEqual(a.FinishedSubagents, b.FinishedSubagents) &&
+		shellViewsEqual(a.FinishedShells, b.FinishedShells)
 }
 
 func subagentViewsEqual(a, b []api.MissionSubagentView) bool {
@@ -82,21 +95,28 @@ func shellViewsEqual(a, b []api.MissionShellView) bool {
 // MissionTelemetryState folds hook activity records and runtime inspect polls
 // into live subagent and shell process telemetry for one running mission.
 type MissionTelemetryState struct {
-	nativeSubagents    map[string]api.MissionSubagentView
-	toolSubagents      map[string]api.MissionSubagentView
-	hasNativeSubagents bool
-	toolShells         map[string]api.MissionShellView
-	runtimeShells      []api.MissionShellView
-	runtimeSubagents   []api.MissionSubagentView
-	lastSnapshot       TelemetrySnapshot
+	nativeSubagents       map[string]api.MissionSubagentView
+	toolSubagents         map[string]api.MissionSubagentView
+	stoppedSubagents      map[string]struct{}
+	stoppedOrder          []string
+	hasNativeSubagents    bool
+	toolShells            map[string]api.MissionShellView
+	runtimeShells         []api.MissionShellView
+	runtimeSubagents      []api.MissionSubagentView
+	finishedSubagents     []api.MissionSubagentView
+	finishedSubagentCount int
+	finishedShells        []api.MissionShellView
+	finishedShellCount    int
+	lastSnapshot          TelemetrySnapshot
 }
 
 // NewMissionTelemetryState constructs an empty telemetry state.
 func NewMissionTelemetryState() *MissionTelemetryState {
 	return &MissionTelemetryState{
-		nativeSubagents: map[string]api.MissionSubagentView{},
-		toolSubagents:   map[string]api.MissionSubagentView{},
-		toolShells:      map[string]api.MissionShellView{},
+		nativeSubagents:  map[string]api.MissionSubagentView{},
+		toolSubagents:    map[string]api.MissionSubagentView{},
+		stoppedSubagents: map[string]struct{}{},
+		toolShells:       map[string]api.MissionShellView{},
 	}
 }
 
@@ -114,14 +134,21 @@ func (s *MissionTelemetryState) ApplyActivity(rec api.MissionActivity) bool {
 		return s.commitSnapshot()
 	}
 
+	if rec.Kind == api.ActivityPrompt && rec.Text != nil && strings.Contains(rec.Text.Text, "<task-notification>") {
+		s.applyTaskNotifications(rec.Text.Text, rec.At.UTC())
+	}
+
 	s.applySubagentRecord(rec, subID)
 	s.applyToolTelemetry(rec)
 
 	// Root turn_end prunes any non-background shell tool that missed PostToolUse.
 	if rec.Kind == api.ActivityTurnEnd && subID == "" {
+		at := rec.At.UTC()
+
 		for k, sh := range s.toolShells {
 			if !sh.Background {
 				delete(s.toolShells, k)
+				s.recordFinishedShell(sh, at)
 			}
 		}
 	}
@@ -130,10 +157,25 @@ func (s *MissionTelemetryState) ApplyActivity(rec api.MissionActivity) bool {
 }
 
 // ApplyRuntimeInspect replaces runtime-polled shell and nested-agent process
-// telemetry and reports whether the merged visible snapshot changed.
+// telemetry, reconciling stale toolShells only when OS process inspection
+// succeeded with a valid root PID and zero observed shells past the grace window.
 func (s *MissionTelemetryState) ApplyRuntimeInspect(res InspectResult) bool {
 	s.runtimeShells = cloneShellViews(res.Shells)
 	s.runtimeSubagents = cloneSubagentViews(res.Subagents)
+
+	if res.State == InspectRunning && res.ProcessInspected && res.RootPID > 0 && len(res.Shells) == 0 {
+		at := res.At.UTC()
+		if at.IsZero() {
+			at = time.Now().UTC()
+		}
+
+		for id, sh := range s.toolShells {
+			if sh.StartedAt != nil && at.Sub(*sh.StartedAt) >= shellReconcileGrace {
+				delete(s.toolShells, id)
+				s.recordFinishedShell(sh, at)
+			}
+		}
+	}
 
 	return s.commitSnapshot()
 }
@@ -143,6 +185,8 @@ func (s *MissionTelemetryState) Snapshot() TelemetrySnapshot {
 	snap := s.computeSnapshot()
 	snap.Subagents = cloneSubagentViews(snap.Subagents)
 	snap.Shells = cloneShellViews(snap.Shells)
+	snap.FinishedSubagents = cloneSubagentViews(snap.FinishedSubagents)
+	snap.FinishedShells = cloneShellViews(snap.FinishedShells)
 
 	return snap
 }
@@ -179,6 +223,7 @@ func (s *MissionTelemetryState) applySubagentStart(rec api.MissionActivity, subI
 
 	s.hasNativeSubagents = true
 	clear(s.toolSubagents)
+	delete(s.stoppedSubagents, id)
 
 	cur := s.nativeSubagents[id]
 	cur.ID = id
@@ -199,21 +244,47 @@ func (s *MissionTelemetryState) applySubagentStart(rec api.MissionActivity, subI
 }
 
 func (s *MissionTelemetryState) applySubagentStop(rec api.MissionActivity, subID string) {
+	at := rec.At.UTC()
 	id := firstNonEmptyStr(subID, rec.ToolCallID)
+
 	if id != "" {
+		alreadyStopped := s.isSubagentStopped(id)
+
+		cur, had := s.nativeSubagents[id]
+		if !had {
+			cur, had = s.toolSubagents[id]
+		}
+
 		delete(s.nativeSubagents, id)
 		delete(s.toolSubagents, id)
+		s.markSubagentStopped(id)
+
+		if !alreadyStopped {
+			if !had {
+				cur = api.MissionSubagentView{
+					ID:        id,
+					AgentType: firstNonEmptyStr(rec.SubagentType, defaultSubagentType),
+					Source:    telemetrySourceHook,
+				}
+			}
+
+			s.recordFinishedSubagent(cur, at)
+		}
 
 		return
 	}
 
 	if len(s.nativeSubagents) == 1 {
-		clear(s.nativeSubagents)
+		for onlyID, cur := range s.nativeSubagents {
+			delete(s.nativeSubagents, onlyID)
+			s.markSubagentStopped(onlyID)
+			s.recordFinishedSubagent(cur, at)
+		}
 	}
 }
 
 func (s *MissionTelemetryState) touchSubagentIfPresent(rec api.MissionActivity, subID string, at time.Time) {
-	if subID == "" {
+	if subID == "" || s.isSubagentStopped(subID) {
 		return
 	}
 
@@ -231,6 +302,85 @@ func (s *MissionTelemetryState) touchSubagentIfPresent(rec api.MissionActivity, 
 	}
 
 	s.nativeSubagents[subID] = cur
+}
+
+func (s *MissionTelemetryState) markSubagentStopped(id string) {
+	if id == "" {
+		return
+	}
+
+	if _, exists := s.stoppedSubagents[id]; exists {
+		return
+	}
+
+	s.stoppedSubagents[id] = struct{}{}
+	s.stoppedOrder = append(s.stoppedOrder, id)
+
+	if len(s.stoppedOrder) > maxStoppedSubagentTombstones {
+		evict := s.stoppedOrder[0]
+		s.stoppedOrder = s.stoppedOrder[1:]
+		delete(s.stoppedSubagents, evict)
+	}
+}
+
+func (s *MissionTelemetryState) isSubagentStopped(id string) bool {
+	if id == "" {
+		return false
+	}
+
+	_, ok := s.stoppedSubagents[id]
+
+	return ok
+}
+
+func (s *MissionTelemetryState) recordFinishedSubagent(v api.MissionSubagentView, at time.Time) {
+	if !at.IsZero() {
+		fin := at.UTC()
+		v.FinishedAt = &fin
+	}
+
+	s.finishedSubagentCount++
+	s.finishedSubagents = prependCappedSubagent(s.finishedSubagents, v, maxFinishedTelemetry)
+}
+
+func (s *MissionTelemetryState) recordFinishedShell(v api.MissionShellView, at time.Time) {
+	if !at.IsZero() {
+		fin := at.UTC()
+		v.FinishedAt = &fin
+	}
+
+	s.finishedShellCount++
+	s.finishedShells = prependCappedShell(s.finishedShells, v, maxFinishedTelemetry)
+}
+
+func prependCappedSubagent(list []api.MissionSubagentView, item api.MissionSubagentView, limit int) []api.MissionSubagentView {
+	if len(list) >= limit {
+		copy(list[1:], list[:limit-1])
+		list[0] = item
+
+		return list[:limit]
+	}
+
+	list = append(list, api.MissionSubagentView{})
+	copy(list[1:], list[:len(list)-1])
+	list[0] = item
+
+	return list
+}
+
+func prependCappedShell(list []api.MissionShellView, item api.MissionShellView, limit int) []api.MissionShellView {
+	if len(list) >= limit {
+		copy(list[1:], list[:limit-1])
+		list[0] = item
+
+		return list[:limit]
+	}
+
+	list = append(list, api.MissionShellView{})
+	copy(list[1:], list[:len(list)-1])
+	list[0] = item
+
+	return list
 }
 
 func (s *MissionTelemetryState) applyToolTelemetry(rec api.MissionActivity) {
@@ -254,8 +404,15 @@ func (s *MissionTelemetryState) applyToolTelemetry(rec api.MissionActivity) {
 	case api.ActivityToolEnd:
 		s.applyToolEnd(lowerTool, tool, callKey, rec, at)
 	case api.ActivityToolFailed:
-		delete(s.toolSubagents, callKey)
-		delete(s.toolShells, callKey)
+		if sub, ok := s.toolSubagents[callKey]; ok {
+			delete(s.toolSubagents, callKey)
+			s.recordFinishedSubagent(sub, at)
+		}
+
+		if sh, ok := s.toolShells[callKey]; ok {
+			delete(s.toolShells, callKey)
+			s.recordFinishedShell(sh, at)
+		}
 	}
 }
 
@@ -265,6 +422,10 @@ func (s *MissionTelemetryState) applyToolStart(lowerTool, tool, callKey string, 
 	switch {
 	case isSubagentTool(lowerTool):
 		if (lowerTool == "agent" || lowerTool == "task") && s.hasNativeSubagents {
+			return
+		}
+
+		if s.isSubagentStopped(callKey) {
 			return
 		}
 
@@ -282,11 +443,11 @@ func (s *MissionTelemetryState) applyToolStart(lowerTool, tool, callKey string, 
 
 		s.toolSubagents[callKey] = view
 	case lowerTool == "manage_subagents":
-		s.applyManageSubagents(inputText)
+		s.applyManageSubagents(inputText, at)
 	case lowerTool == toolNameSwarm:
-		s.applySwarmTool(inputText, at)
+		s.applySwarmTool(inputText, at, true)
 	case isShellStopTool(lowerTool):
-		s.applyShellStop(lowerTool, inputText, "")
+		s.applyShellStop(lowerTool, inputText, "", at)
 	case isShellTool(lowerTool):
 		cmd, bg := extractShellToolInput(inputText)
 		if lowerTool == toolNameMonitor {
@@ -316,11 +477,11 @@ func (s *MissionTelemetryState) applyToolEnd(lowerTool, tool, callKey string, re
 	case isSubagentTool(lowerTool):
 		s.applySubagentToolEnd(lowerTool, callKey, inputText, outputText, at)
 	case lowerTool == "manage_subagents":
-		s.applyManageSubagents(inputText)
+		s.applyManageSubagents(inputText, at)
 	case lowerTool == toolNameSwarm:
-		s.applySwarmTool(inputText, at)
+		s.applySwarmTool(inputText, at, false)
 	case isShellStopTool(lowerTool):
-		s.applyShellStop(lowerTool, inputText, outputText)
+		s.applyShellStop(lowerTool, inputText, outputText, at)
 	case isShellTool(lowerTool):
 		s.applyShellToolEnd(lowerTool, tool, callKey, inputText, outputText, at)
 	}
@@ -336,11 +497,30 @@ func (s *MissionTelemetryState) applySubagentToolEnd(lowerTool, callKey, inputTe
 		return
 	}
 
-	if (lowerTool != "agent" && lowerTool != "task") || s.hasNativeSubagents || !isBackgroundInput(inputText) {
+	if lowerTool != "agent" && lowerTool != "task" {
+		if hadPending {
+			s.recordFinishedSubagent(pending, at)
+		}
+
 		return
 	}
 
-	bgID := firstNonEmptyStr(extractAgentID(outputText), callKey)
+	agentID := extractAgentID(outputText)
+	if !isBackgroundInput(inputText) {
+		s.finishSubagentByID(agentID, pending, hadPending, at)
+
+		return
+	}
+
+	if s.hasNativeSubagents {
+		return
+	}
+
+	bgID := firstNonEmptyStr(agentID, callKey)
+	if s.isSubagentStopped(bgID) {
+		return
+	}
+
 	role, agentType := extractSubagentMeta(lowerTool, inputText)
 
 	view := pending
@@ -357,9 +537,50 @@ func (s *MissionTelemetryState) applySubagentToolEnd(lowerTool, callKey, inputTe
 	s.toolSubagents[bgID] = view
 }
 
+func (s *MissionTelemetryState) finishSubagentByID(agentID string, pending api.MissionSubagentView, hadPending bool, at time.Time) {
+	if agentID == "" {
+		if hadPending {
+			s.recordFinishedSubagent(pending, at)
+		}
+
+		return
+	}
+
+	alreadyStopped := s.isSubagentStopped(agentID)
+	cur, had := s.popActiveSubagent(agentID)
+	s.markSubagentStopped(agentID)
+
+	if alreadyStopped {
+		return
+	}
+
+	if had {
+		s.recordFinishedSubagent(cur, at)
+
+		return
+	}
+
+	if hadPending {
+		pending.ID = agentID
+		s.recordFinishedSubagent(pending, at)
+	}
+}
+
+func (s *MissionTelemetryState) popActiveSubagent(id string) (api.MissionSubagentView, bool) {
+	cur, had := s.nativeSubagents[id]
+	if !had {
+		cur, had = s.toolSubagents[id]
+	}
+
+	delete(s.nativeSubagents, id)
+	delete(s.toolSubagents, id)
+
+	return cur, had
+}
+
 func (s *MissionTelemetryState) promoteInvokedSubagent(inputText, outputText string, pending api.MissionSubagentView, at time.Time) {
 	convID := extractConversationID(outputText)
-	if convID == "" {
+	if convID == "" || s.isSubagentStopped(convID) {
 		return
 	}
 
@@ -387,6 +608,22 @@ func (s *MissionTelemetryState) applyShellToolEnd(lowerTool, tool, callKey, inpu
 
 	cmd, bgInput := extractShellToolInput(inputText)
 	if !isBackgroundShellEnd(lowerTool, bgInput, outputText) {
+		if existed {
+			s.recordFinishedShell(cur, at)
+		} else if cmd != "" {
+			view := api.MissionShellView{
+				ID:      callKey,
+				Name:    inferShellName(tool, cmd),
+				Command: clipShellCommand(redact.Patterns(cmd)),
+				Source:  telemetrySourceTool,
+			}
+			if !at.IsZero() {
+				view.StartedAt = &at
+			}
+
+			s.recordFinishedShell(view, at)
+		}
+
 		return
 	}
 
@@ -414,7 +651,7 @@ func (s *MissionTelemetryState) applyShellToolEnd(lowerTool, tool, callKey, inpu
 	s.toolShells[bgID] = cur
 }
 
-func (s *MissionTelemetryState) applyManageSubagents(inputText string) {
+func (s *MissionTelemetryState) applyManageSubagents(inputText string, at time.Time) {
 	if inputText == "" {
 		return
 	}
@@ -433,18 +670,29 @@ func (s *MissionTelemetryState) applyManageSubagents(inputText string) {
 	action := strings.ToLower(strings.TrimSpace(firstNonEmptyStr(args.Action, args.ActionLower)))
 	switch action {
 	case "kill_all":
+		for id, cur := range s.nativeSubagents {
+			s.markSubagentStopped(id)
+			s.recordFinishedSubagent(cur, at)
+		}
+
+		for id, cur := range s.toolSubagents {
+			if _, seen := s.nativeSubagents[id]; !seen {
+				s.markSubagentStopped(id)
+				s.recordFinishedSubagent(cur, at)
+			}
+		}
+
 		clear(s.nativeSubagents)
 		clear(s.toolSubagents)
 	case "kill":
 		for _, id := range append(args.ConversationIDs, args.IDs...) {
 			id = strings.TrimSpace(id)
-			delete(s.nativeSubagents, id)
-			delete(s.toolSubagents, id)
+			s.finishSubagentByID(id, api.MissionSubagentView{}, false, at)
 		}
 	}
 }
 
-func (s *MissionTelemetryState) applySwarmTool(inputText string, at time.Time) {
+func (s *MissionTelemetryState) applySwarmTool(inputText string, at time.Time, isStart bool) {
 	if inputText == "" {
 		return
 	}
@@ -466,16 +714,23 @@ func (s *MissionTelemetryState) applySwarmTool(inputText string, at time.Time) {
 
 	switch strings.ToLower(strings.TrimSpace(args.Action)) {
 	case "add":
-		s.applySwarmAdd(name, max(args.N, len(args.Tasks)), at)
+		s.applySwarmAdd(name, max(args.N, len(args.Tasks)), at, isStart)
 	case "kill":
-		s.applySwarmKill(name)
+		s.applySwarmKill(name, at)
 	}
 }
 
-func (s *MissionTelemetryState) applySwarmAdd(name string, count int, at time.Time) {
+func (s *MissionTelemetryState) applySwarmAdd(name string, count int, at time.Time, isStart bool) {
 	addOne := func(worker string) {
+		id := toolNameSwarm + ":" + worker
+		if isStart {
+			delete(s.stoppedSubagents, id)
+		} else if s.isSubagentStopped(id) {
+			return
+		}
+
 		cur := api.MissionSubagentView{
-			ID:        toolNameSwarm + ":" + worker,
+			ID:        id,
 			Role:      worker,
 			AgentType: toolNameSwarm,
 			Source:    telemetrySourceSwarm,
@@ -499,28 +754,34 @@ func (s *MissionTelemetryState) applySwarmAdd(name string, count int, at time.Ti
 	}
 }
 
-func (s *MissionTelemetryState) applySwarmKill(name string) {
+func (s *MissionTelemetryState) applySwarmKill(name string, at time.Time) {
 	if name == "all" {
 		for k, v := range s.nativeSubagents {
 			if v.Source == telemetrySourceSwarm {
 				delete(s.nativeSubagents, k)
+				s.recordFinishedSubagent(v, at)
 			}
 		}
 
 		return
 	}
 
-	delete(s.nativeSubagents, toolNameSwarm+":"+name)
+	if v, ok := s.nativeSubagents[toolNameSwarm+":"+name]; ok {
+		delete(s.nativeSubagents, toolNameSwarm+":"+name)
+		s.recordFinishedSubagent(v, at)
+	}
+
 	prefix := toolNameSwarm + ":" + name + "-"
 
-	for k := range s.nativeSubagents {
+	for k, v := range s.nativeSubagents {
 		if strings.HasPrefix(k, prefix) {
 			delete(s.nativeSubagents, k)
+			s.recordFinishedSubagent(v, at)
 		}
 	}
 }
 
-func (s *MissionTelemetryState) applyShellStop(lowerTool, inputText, outputText string) {
+func (s *MissionTelemetryState) applyShellStop(lowerTool, inputText, outputText string, at time.Time) {
 	if inputText == "" {
 		return
 	}
@@ -544,24 +805,80 @@ func (s *MissionTelemetryState) applyShellStop(lowerTool, inputText, outputText 
 	}
 
 	if lowerTool == "manage_task" {
-		action := strings.ToLower(strings.TrimSpace(firstNonEmptyStr(args.Action, args.ActionLo)))
-		if action == "kill" {
-			delete(s.toolShells, id)
-
-			return
-		}
-
-		if action == "status" && outputIndicatesProcessDone(outputText) {
-			delete(s.toolShells, id)
-		}
+		s.applyManageTaskStop(id, firstNonEmptyStr(args.Action, args.ActionLo), outputText, at)
 
 		return
 	}
 
 	// KillShell / TaskStop removes matching shell or background subagent.
-	delete(s.toolShells, id)
-	delete(s.nativeSubagents, id)
-	delete(s.toolSubagents, id)
+	s.finishActiveShell(id, at)
+	s.finishSubagentByID(id, api.MissionSubagentView{}, false, at)
+}
+
+func (s *MissionTelemetryState) applyManageTaskStop(id, rawAction, outputText string, at time.Time) {
+	action := strings.ToLower(strings.TrimSpace(rawAction))
+	if action == "kill" || (action == "status" && outputIndicatesProcessDone(outputText)) {
+		s.finishActiveShell(id, at)
+	}
+}
+
+func (s *MissionTelemetryState) finishActiveShell(id string, at time.Time) {
+	if sh, ok := s.toolShells[id]; ok {
+		delete(s.toolShells, id)
+		s.recordFinishedShell(sh, at)
+	}
+}
+
+var (
+	taskNotifBlockRe = regexp.MustCompile(`(?s)<task-notification>(.*?)</task-notification>`)
+	taskNotifIDRe    = regexp.MustCompile(`(?s)<task-id>\s*([^<\s]+)\s*</task-id>`)
+	taskNotifToolRe  = regexp.MustCompile(`(?s)<tool-use-id>\s*([^<\s]+)\s*</tool-use-id>`)
+	taskNotifStatRe  = regexp.MustCompile(`(?s)<status>\s*([^<\s]+)\s*</status>`)
+)
+
+func (s *MissionTelemetryState) applyTaskNotifications(text string, at time.Time) {
+	blocks := taskNotifBlockRe.FindAllStringSubmatch(text, -1)
+	for _, block := range blocks {
+		if len(block) < 2 {
+			continue
+		}
+
+		body := block[1]
+		status := strings.ToLower(firstSubmatch(taskNotifStatRe, body))
+
+		if status != "completed" && status != "failed" && status != "killed" {
+			continue
+		}
+
+		ids := []string{
+			firstSubmatch(taskNotifIDRe, body),
+			firstSubmatch(taskNotifToolRe, body),
+		}
+		for _, id := range ids {
+			if id == "" {
+				continue
+			}
+
+			if sh, ok := s.toolShells[id]; ok {
+				delete(s.toolShells, id)
+				s.recordFinishedShell(sh, at)
+			}
+
+			if _, ok := s.nativeSubagents[id]; ok {
+				s.finishSubagentByID(id, api.MissionSubagentView{}, false, at)
+			} else if _, ok := s.toolSubagents[id]; ok {
+				s.finishSubagentByID(id, api.MissionSubagentView{}, false, at)
+			}
+		}
+	}
+}
+
+func firstSubmatch(re *regexp.Regexp, s string) string {
+	if m := re.FindStringSubmatch(s); len(m) == 2 {
+		return strings.TrimSpace(m[1])
+	}
+
+	return ""
 }
 
 func (s *MissionTelemetryState) computeSnapshot() TelemetrySnapshot {
@@ -569,12 +886,16 @@ func (s *MissionTelemetryState) computeSnapshot() TelemetrySnapshot {
 	shells := s.mergeShells()
 
 	return TelemetrySnapshot{
-		HasSubagents:  len(subagents) > 0,
-		SubagentCount: len(subagents),
-		Subagents:     subagents,
-		HasShells:     len(shells) > 0,
-		ShellCount:    len(shells),
-		Shells:        shells,
+		HasSubagents:          len(subagents) > 0,
+		SubagentCount:         len(subagents),
+		Subagents:             subagents,
+		HasShells:             len(shells) > 0,
+		ShellCount:            len(shells),
+		Shells:                shells,
+		FinishedSubagentCount: s.finishedSubagentCount,
+		FinishedSubagents:     s.finishedSubagents,
+		FinishedShellCount:    s.finishedShellCount,
+		FinishedShells:        s.finishedShells,
 	}
 }
 
@@ -809,23 +1130,54 @@ func isBackgroundInput(inputText string) bool {
 }
 
 func isBackgroundShellEnd(lowerTool string, bgInput bool, outputText string) bool {
+	if outputText != "" && structuredShellStatusDone(outputText) {
+		return false
+	}
+
 	if bgInput || lowerTool == toolNameMonitor {
 		return true
 	}
 
-	if outputText == "" || outputIndicatesProcessDone(outputText) {
+	if outputText == "" {
 		return false
 	}
 
-	lower := strings.ToLower(outputText)
+	var obj struct {
+		BackgroundTaskID   string `json:"backgroundTaskId"`
+		BackgroundTaskIDLo string `json:"background_task_id"`
+		Background         bool   `json:"background"`
+		IsBackground       bool   `json:"is_background"`
+		Status             string `json:"status"`
+	}
+	if json.Unmarshal([]byte(outputText), &obj) != nil {
+		return false
+	}
 
-	return strings.Contains(lower, "running in the background") ||
-		strings.Contains(lower, "background task") ||
-		strings.Contains(lower, "background shell") ||
-		strings.Contains(lower, "still running") ||
-		strings.Contains(lower, "daemon started") ||
-		strings.Contains(lower, `"background":true`) ||
-		strings.Contains(lower, `"is_background":true`)
+	if strings.TrimSpace(firstNonEmptyStr(obj.BackgroundTaskID, obj.BackgroundTaskIDLo)) != "" {
+		return true
+	}
+
+	if obj.Background || obj.IsBackground {
+		return true
+	}
+
+	return strings.EqualFold(strings.TrimSpace(obj.Status), "running")
+}
+
+func structuredShellStatusDone(outputText string) bool {
+	var obj struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal([]byte(outputText), &obj) != nil {
+		return false
+	}
+
+	switch strings.ToLower(strings.TrimSpace(obj.Status)) {
+	case "completed", "exited", "failed", "killed", "stopped":
+		return true
+	default:
+		return false
+	}
 }
 
 func outputIndicatesProcessDone(outputText string) bool {
@@ -879,13 +1231,22 @@ func extractTaskOrShellID(text string) string {
 	}
 
 	var obj struct {
-		ShellID  string `json:"shell_id"`
-		BashID   string `json:"bash_id"`
-		TaskID   string `json:"task_id"`
-		TaskIDUp string `json:"TaskId"`
+		BackgroundTaskID   string `json:"backgroundTaskId"`
+		BackgroundTaskIDLo string `json:"background_task_id"`
+		ShellID            string `json:"shell_id"`
+		BashID             string `json:"bash_id"`
+		TaskID             string `json:"task_id"`
+		TaskIDUp           string `json:"TaskId"`
 	}
 	if json.Unmarshal([]byte(text), &obj) == nil {
-		if id := strings.TrimSpace(firstNonEmptyStr(obj.ShellID, obj.BashID, obj.TaskID, obj.TaskIDUp)); id != "" {
+		if id := strings.TrimSpace(firstNonEmptyStr(
+			obj.BackgroundTaskID,
+			obj.BackgroundTaskIDLo,
+			obj.ShellID,
+			obj.BashID,
+			obj.TaskID,
+			obj.TaskIDUp,
+		)); id != "" {
 			return id
 		}
 	}
@@ -976,6 +1337,11 @@ func cloneSubagentViews(in []api.MissionSubagentView) []api.MissionSubagentView 
 			v.StartedAt = &t
 		}
 
+		if v.FinishedAt != nil {
+			t := *v.FinishedAt
+			v.FinishedAt = &t
+		}
+
 		out[i] = v
 	}
 
@@ -992,6 +1358,11 @@ func cloneShellViews(in []api.MissionShellView) []api.MissionShellView {
 		if v.StartedAt != nil {
 			t := *v.StartedAt
 			v.StartedAt = &t
+		}
+
+		if v.FinishedAt != nil {
+			t := *v.FinishedAt
+			v.FinishedAt = &t
 		}
 
 		out[i] = v

@@ -853,20 +853,33 @@ func buildSmartRoadsAndBridges(
 	return roadStrings(roadSet)
 }
 
-// roadTarget is the tile every road leads to: the hub, or a free plaza tile
-// when the hub is built over or underwater.
+// roadTarget is the tile every road leads to: the hub, or the first free
+// plaza tile in row-major (y, x) order when the hub is built over or underwater.
 func roadTarget(hub gridCoord, plaza map[gridCoord]bool, grid [][]api.VillageTile, occupied map[gridCoord]bool) gridCoord {
 	if !occupied[hub] && grid[hub.y][hub.x].Kind != TileWater {
 		return hub
 	}
 
+	candidates := make([]gridCoord, 0, len(plaza))
 	for p := range plaza {
 		if !occupied[p] && grid[p.y][p.x].Kind != TileWater {
-			return p
+			candidates = append(candidates, p)
 		}
 	}
 
-	return hub
+	if len(candidates) == 0 {
+		return hub
+	}
+
+	slices.SortFunc(candidates, func(a, b gridCoord) int {
+		if a.y != b.y {
+			return a.y - b.y
+		}
+
+		return a.x - b.x
+	})
+
+	return candidates[0]
 }
 
 // layRoadPath marks a routed path as road, bridging any water tile it crosses.

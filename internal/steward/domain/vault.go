@@ -279,6 +279,14 @@ func (v *Vault) SystemPrompt() string {
 	return v.systemPrompt
 }
 
+// Temperature returns the configured default sampling temperature.
+func (v *Vault) Temperature() float64 {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+
+	return v.temperature
+}
+
 // Language returns the configured profile UI/Steward language ("en" or "pl").
 func (v *Vault) Language() string {
 	v.mu.RLock()
@@ -318,13 +326,19 @@ func (v *Vault) UpdateConfig(req api.UpdateStewardConfigRequest, now time.Time) 
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
+	snap := v.snapshotLocked()
+
 	if err := v.applyConfigValidatedLocked(req); err != nil {
+		v.restoreLocked(snap)
+
 		return api.StewardConfigPublic{}, err
 	}
 
 	v.applyConfigOptionsLocked(req, now)
 
 	if err := v.persistLocked(); err != nil {
+		v.restoreLocked(snap)
+
 		return api.StewardConfigPublic{}, err
 	}
 
@@ -447,8 +461,12 @@ func (v *Vault) UpsertProvider(id string, req api.UpsertStewardProviderRequest, 
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
+	snap := v.snapshotLocked()
+
 	cur, exists := v.providers[id]
-	if !exists {
+	if exists {
+		cur = cloneProvider(cur)
+	} else {
 		kind := strings.TrimSpace(strings.ToLower(req.Kind))
 		if kind == "" {
 			kind = api.ProviderKindOpenAI
@@ -478,6 +496,8 @@ func (v *Vault) UpsertProvider(id string, req api.UpsertStewardProviderRequest, 
 	v.providers[id] = cur
 
 	if err := v.persistLocked(); err != nil {
+		v.restoreLocked(snap)
+
 		return api.StewardProviderPublic{}, err
 	}
 
@@ -500,6 +520,8 @@ func (v *Vault) DeleteProvider(id string) error {
 		return fmt.Errorf("%w: %q", ErrBuiltinProtected, id)
 	}
 
+	snap := v.snapshotLocked()
+
 	delete(v.providers, id)
 
 	next := make([]string, 0, len(v.order))
@@ -515,7 +537,76 @@ func (v *Vault) DeleteProvider(id string) error {
 		v.activeProvider = v.pickInitialProvider()
 	}
 
-	return v.persistLocked()
+	if err := v.persistLocked(); err != nil {
+		v.restoreLocked(snap)
+
+		return err
+	}
+
+	return nil
+}
+
+type vaultSnapshot struct {
+	enabled             bool
+	name                string
+	language            string
+	activeProvider      string
+	permissionMode      string
+	maxIterations       int
+	maxActiveMissions   int
+	knowledgeAutoEnrich bool
+	profileWorkflows    map[string]string
+	temperature         float64
+	systemPrompt        string
+	updatedAt           *time.Time
+	order               []string
+	providers           map[string]ProviderConfig
+}
+
+func (v *Vault) snapshotLocked() vaultSnapshot {
+	providers := make(map[string]ProviderConfig, len(v.providers))
+	for id, p := range v.providers {
+		providers[id] = cloneProvider(p)
+	}
+
+	workflows := cloneStringMap(v.profileWorkflows)
+	if workflows == nil {
+		workflows = make(map[string]string)
+	}
+
+	return vaultSnapshot{
+		enabled:             v.enabled,
+		name:                v.name,
+		language:            v.language,
+		activeProvider:      v.activeProvider,
+		permissionMode:      v.permissionMode,
+		maxIterations:       v.maxIterations,
+		maxActiveMissions:   v.maxActiveMissions,
+		knowledgeAutoEnrich: v.knowledgeAutoEnrich,
+		profileWorkflows:    workflows,
+		temperature:         v.temperature,
+		systemPrompt:        v.systemPrompt,
+		updatedAt:           cloneTime(v.updatedAt),
+		order:               append([]string(nil), v.order...),
+		providers:           providers,
+	}
+}
+
+func (v *Vault) restoreLocked(s vaultSnapshot) {
+	v.enabled = s.enabled
+	v.name = s.name
+	v.language = s.language
+	v.activeProvider = s.activeProvider
+	v.permissionMode = s.permissionMode
+	v.maxIterations = s.maxIterations
+	v.maxActiveMissions = s.maxActiveMissions
+	v.knowledgeAutoEnrich = s.knowledgeAutoEnrich
+	v.profileWorkflows = s.profileWorkflows
+	v.temperature = s.temperature
+	v.systemPrompt = s.systemPrompt
+	v.updatedAt = s.updatedAt
+	v.order = s.order
+	v.providers = s.providers
 }
 
 func (v *Vault) publicLocked() api.StewardConfigPublic {
@@ -580,22 +671,51 @@ func (v *Vault) persistLocked() error {
 		return fmt.Errorf("steward: marshal vault: %w", err)
 	}
 
-	tmp := v.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, vaultPerm); err != nil {
+	return writeFileAtomic0600(v.path, raw)
+}
+
+func writeFileAtomic0600(path string, raw []byte) error {
+	dir := filepath.Dir(path)
+
+	f, err := os.CreateTemp(dir, ".steward-*.tmp")
+	if err != nil {
+		return fmt.Errorf("steward: create vault tmp: %w", err)
+	}
+
+	tmp := f.Name()
+	cleanup := true
+
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+
+	if _, err := f.Write(raw); err != nil {
+		_ = f.Close()
+
 		return fmt.Errorf("steward: write vault tmp: %w", err)
 	}
 
-	if err := os.Chmod(tmp, vaultPerm); err != nil {
-		_ = os.Remove(tmp)
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
 
+		return fmt.Errorf("steward: sync vault tmp: %w", err)
+	}
+
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("steward: close vault tmp: %w", err)
+	}
+
+	if err := os.Chmod(tmp, vaultPerm); err != nil {
 		return fmt.Errorf("steward: chmod vault: %w", err)
 	}
 
-	if err := os.Rename(tmp, v.path); err != nil {
-		_ = os.Remove(tmp)
-
+	if err := os.Rename(tmp, path); err != nil {
 		return fmt.Errorf("steward: rename vault: %w", err)
 	}
+
+	cleanup = false
 
 	return nil
 }

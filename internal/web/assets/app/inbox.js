@@ -59,12 +59,14 @@ export function createInboxView(ctx) {
     openMissionTimeline,
     getMissionsController,
     switchView,
+    retryQuestionDelivery,
     onQuestionsWithdrawn,
     askStewardAboutDecision,
   } = ctx;
 
   const inboxReplyDrafts = new Map();
   const inboxReplySending = new Set();
+  const retryingDeliveryIds = new Set();
   const answeredCountByProject = new Map();
   const answeredCountProbed = new Set();
 
@@ -84,6 +86,42 @@ export function createInboxView(ctx) {
 
   function isPolish() {
     return document.documentElement.lang === 'pl';
+  }
+
+  async function handleRetryDelivery(questionId) {
+    if (!questionId || retryingDeliveryIds.has(questionId)) return;
+    const t = currentText();
+    retryingDeliveryIds.add(questionId);
+    renderInbox();
+    if (inlineDetail.id === questionId) renderInlineDetailPane();
+    try {
+      if (typeof retryQuestionDelivery === 'function') {
+        await retryQuestionDelivery(questionId);
+      } else {
+        await apiFetch(`/v1/questions/${encodeURIComponent(questionId)}/retry-delivery`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        showBanner(t.retryWakeQueued, 'info');
+      }
+    } catch (err) {
+      if (err?.status === 429) {
+        showBanner(t.retryWakeQueueFull, 'error');
+      } else if (err?.status === 503) {
+        showBanner(t.retryWakeUnavailable, 'error');
+      } else if (err?.status === 403) {
+        showBanner(t.retryWakeLocalOnly, 'error');
+      } else if (err?.status === 409) {
+        showBanner(t.retryWakeConflict(err.message || 'conflict'), 'error');
+      } else {
+        showBanner(t.deliveryFailedBanner(err?.message || 'retry failed'), 'error');
+      }
+    } finally {
+      retryingDeliveryIds.delete(questionId);
+      renderInbox();
+      if (inlineDetail.id === questionId) renderInlineDetailPane();
+    }
   }
 
   function syncInboxControls() {
@@ -514,6 +552,35 @@ export function createInboxView(ctx) {
       ? el('div', { class: 'md-prose', style: { paddingTop: '4px' } }, ...renderMarkdown(el, raw.body))
       : null;
 
+    const deliveryFailedBlock = q.status === 'confirmed' && q.delivery_error
+      ? el(
+          'div',
+          { class: 'delivery-failed-box', role: 'alert' },
+          el(
+            'div',
+            { class: 'delivery-failed-head' },
+            el('span', { class: 'pill pill-danger delivery-failed-badge' }, t.deliveryFailedBadge),
+            q.can_retry_delivery
+              ? el(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'btn btn-danger btn-xs delivery-retry-btn',
+                    disabled: retryingDeliveryIds.has(q.question_id),
+                    dataset: { retryQuestionId: q.question_id },
+                    onClick: (e) => {
+                      e.stopPropagation();
+                      return handleRetryDelivery(q.question_id);
+                    },
+                  },
+                  retryingDeliveryIds.has(q.question_id) ? t.retryingWakeBtn : t.retryWakeBtn,
+                )
+              : null,
+          ),
+          el('div', { class: 'mono-meta inbox-delivery-error' }, q.delivery_error),
+        )
+      : null;
+
     const answeredBlock = isAnswered
       ? el(
           'div',
@@ -591,6 +658,7 @@ export function createInboxView(ctx) {
         criticalBanner,
         roundBanner,
         bodyBlock,
+        deliveryFailedBlock,
         answeredBlock,
         answerForm,
       ),
@@ -982,10 +1050,12 @@ export function createInboxView(ctx) {
         ...rows.map((row) => {
           const pending = isPendingQuestionStatus(row.status);
           const selected = row.question_id === inlineDetail.id;
+          const hasDeliveryFailure = row.status === 'confirmed' && Boolean(row.delivery_error);
+          const retrying = retryingDeliveryIds.has(row.question_id);
           return el(
             'div',
             {
-              class: `inbox-item${row.critical ? ' is-critical' : ''}${selected ? ' is-selected' : ''}`,
+              class: `inbox-item${row.critical ? ' is-critical' : ''}${selected ? ' is-selected' : ''}${hasDeliveryFailure ? ' is-delivery-failed' : ''}`,
               dataset: { questionId: row.question_id },
               style: selected
                 ? { background: 'color-mix(in srgb, var(--sage) 45%, var(--surface))', boxShadow: 'inset 3px 0 0 var(--primary)' }
@@ -1008,18 +1078,38 @@ export function createInboxView(ctx) {
                   { class: 'inbox-row-meta' },
                   el('span', { class: 'pill' }, row.kind),
                   row.critical ? el('span', { class: 'pill pill-critical' }, 'CRITICAL') : null,
+                  hasDeliveryFailure ? el('span', { class: 'pill pill-danger delivery-failed-badge' }, t.deliveryFailedBadge) : null,
                   row.spec_id ? el('span', { class: 'pill pill-agent' }, row.spec_id) : null,
                   row.area ? el('span', { class: 'pill' }, row.area) : null,
                   row.plan_id ? el('span', { class: 'pill' }, row.plan_id) : null,
                   ...(row.tags ?? []).map((tag) => el('span', { class: 'pill pill-tag' }, `#${tag}`)),
                   el('span', { class: 'mono-meta' }, `${row.project} · ${row.status}`),
                 ),
+                hasDeliveryFailure
+                  ? el('div', { class: 'mono-meta inbox-delivery-error' }, row.delivery_error)
+                  : null,
               ),
               el('span', { class: 'pill' }, pending ? (t.decideBtn || 'Answer') : (pl ? 'Podgląd' : 'View')),
             ),
             el(
               'div',
               { class: 'inbox-item-actions' },
+              hasDeliveryFailure && row.can_retry_delivery
+                ? el(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'btn btn-danger btn-xs delivery-retry-btn',
+                      disabled: retrying,
+                      dataset: { retryQuestionId: row.question_id },
+                      onClick: (e) => {
+                        e.stopPropagation();
+                        return handleRetryDelivery(row.question_id);
+                      },
+                    },
+                    retrying ? t.retryingWakeBtn : t.retryWakeBtn,
+                  )
+                : null,
               typeof askStewardAboutDecision === 'function'
                 ? el(
                     'button',
@@ -1059,7 +1149,11 @@ export function createInboxView(ctx) {
       const matchingRow = state.inbox.find((r) => r.question_id === inlineDetail.id);
       if (!matchingRow) {
         closeInlineDetail();
-      } else if (inlineDetail.question && matchingRow.status !== inlineDetail.question.status) {
+      } else if (
+        inlineDetail.question &&
+        (matchingRow.status !== inlineDetail.question.status ||
+          (matchingRow.delivery_error || '') !== (inlineDetail.question.delivery_error || ''))
+      ) {
         void openInlineDetail(inlineDetail.id, { silent: true });
       }
     }

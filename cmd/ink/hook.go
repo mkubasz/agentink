@@ -32,6 +32,7 @@ const (
 	clipMargin             = 16 << 10
 	maxTranscriptTailBytes = 512 << 10
 	envMissionID           = "AGENTINK_MISSION_ID"
+	envHookDisable         = "AGENTINK_HOOK_DISABLE"
 	envProject             = "AGENTINK_PROJECT"
 	envRedactEnv           = "AGENTINK_REDACT_ENV"
 	agentClaude            = "claude"
@@ -50,6 +51,12 @@ func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer
 	start := time.Now()
 
 	if len(args) != 1 || !isHookAgent(args[0]) {
+		return exitOK
+	}
+
+	// Steward resident CLI children set AGENTINK_HOOK_DISABLE=1 so global
+	// hooks exit cleanly without registering phantom external missions (ADR 0023).
+	if strings.TrimSpace(getenv(envHookDisable)) == "1" {
 		return exitOK
 	}
 

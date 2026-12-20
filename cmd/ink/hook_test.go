@@ -674,3 +674,25 @@ func requireAgySubagentNormalization(t *testing.T) {
 		t.Fatalf("agy subagent stop = (%+v, %+v, %v)", recStop, metaStop, ok)
 	}
 }
+
+func TestHookDisable_PreventsMissionRegistration(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	env := map[string]string{
+		envSocketKey:            socket,
+		"AGENTINK_HOOK_DISABLE": "1",
+	}
+
+	payload := `{"session_id":"steward-child-1","cwd":"/tmp","hook_event_name":"SessionStart","source":"startup","model":"haiku"}`
+
+	r := ink(socket, env, "/", payload, "hook", "claude")
+	if r.code != exitOK || r.stdout != hookAnswer {
+		t.Fatalf("hook with AGENTINK_HOOK_DISABLE=1: %+v", r)
+	}
+
+	missions := listMissionsJSON(t, socket)
+	if len(missions) != 0 {
+		t.Fatalf("AGENTINK_HOOK_DISABLE=1 registered %d phantom missions: %+v", len(missions), missions)
+	}
+}

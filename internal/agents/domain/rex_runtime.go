@@ -237,9 +237,10 @@ func (r *RexRuntime) buildRunningInspectResult(ctx context.Context, resp rexProc
 	now := time.Now().UTC()
 	seenPIDs := map[int]bool{}
 	shells, subagents := collectRexProcesses(resp.Processes, rootPID, now, seenPIDs)
+	processInspected := false
 
 	if rootPID > 0 && r.processInspector != nil {
-		shells, subagents = mergeInspectedDescendants(ctx, r.processInspector, rootPID, shells, subagents, seenPIDs)
+		shells, subagents, processInspected = mergeInspectedDescendants(ctx, r.processInspector, rootPID, shells, subagents, seenPIDs)
 	}
 
 	if fg != "" && IsShellProcessName(fg) && (fgPID == 0 || !seenPIDs[fgPID]) {
@@ -261,11 +262,13 @@ func (r *RexRuntime) buildRunningInspectResult(ctx context.Context, resp rexProc
 	}
 
 	return InspectResult{
-		State:      InspectRunning,
-		Foreground: fg,
-		RootPID:    rootPID,
-		Shells:     shells,
-		Subagents:  subagents,
+		State:            InspectRunning,
+		Foreground:       fg,
+		RootPID:          rootPID,
+		ProcessInspected: processInspected,
+		At:               now,
+		Shells:           shells,
+		Subagents:        subagents,
 	}
 }
 
@@ -343,8 +346,12 @@ func mergeInspectedDescendants(
 	shells []api.MissionShellView,
 	subagents []api.MissionSubagentView,
 	seenPIDs map[int]bool,
-) ([]api.MissionShellView, []api.MissionSubagentView) {
-	osShells, osSubs := inspector(ctx, rootPID)
+) ([]api.MissionShellView, []api.MissionSubagentView, bool) {
+	osShells, osSubs, ok := inspector(ctx, rootPID)
+	if !ok {
+		return shells, subagents, false
+	}
+
 	for _, sh := range osShells {
 		if sh.PID > 0 && seenPIDs[sh.PID] {
 			continue
@@ -361,7 +368,7 @@ func mergeInspectedDescendants(
 		subagents = append(subagents, osSubs...)
 	}
 
-	return shells, subagents
+	return shells, subagents, true
 }
 
 // Focus activates the mission's block inside Rex and attempts a best-effort

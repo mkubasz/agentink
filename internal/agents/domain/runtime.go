@@ -101,14 +101,16 @@ const (
 
 // InspectResult is returned by Runtime.Inspect.
 type InspectResult struct {
-	State      InspectState
-	ExitCode   *int
-	Foreground string
-	RootPID    int
-	Shells     []api.MissionShellView
-	Subagents  []api.MissionSubagentView
-	Reason     string
-	Trace      *RunTrace
+	State            InspectState
+	ExitCode         *int
+	Foreground       string
+	RootPID          int
+	ProcessInspected bool
+	At               time.Time
+	Shells           []api.MissionShellView
+	Subagents        []api.MissionSubagentView
+	Reason           string
+	Trace            *RunTrace
 }
 
 // FocusResult is returned by Runtime.Focus.

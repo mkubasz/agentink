@@ -28,6 +28,9 @@ type MissionResumeQuestion struct {
 	MatchReason       string     `json:"match_reason,omitempty"` // "mission_id" | "rex_block" | "spec_id"
 	AskedAt           time.Time  `json:"asked_at"`
 	AnsweredAt        *time.Time `json:"answered_at,omitempty"`
+	DeliveryError     string     `json:"delivery_error,omitempty"`
+	DeliveryFailedAt  *time.Time `json:"delivery_failed_at,omitempty"`
+	CanRetryDelivery  bool       `json:"can_retry_delivery,omitempty"`
 }
 
 // MissionResumeState summarizes where an agent mission left off based on its

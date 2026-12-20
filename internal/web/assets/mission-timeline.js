@@ -404,7 +404,8 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
           listEl.querySelector('.timeline-empty')?.remove();
           tl.count += page.records.length;
         }
-        const stick = listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 16;
+        const wasEmpty = tl.after === 0;
+        const stick = wasEmpty || listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 16;
         listEl.append(...(page.records ?? []).map(renderRecord));
         if (stick) listEl.scrollTop = listEl.scrollHeight;
         const moved = page.next_after > tl.after;

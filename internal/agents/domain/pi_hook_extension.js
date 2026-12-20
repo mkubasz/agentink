@@ -3,9 +3,10 @@ import { spawn } from "node:child_process";
 
 const FALLBACK_INK_BIN = "__AGENTINK_FALLBACK_INK_BIN__";
 const GUARD = Symbol.for("agentink.pi.hook.registered");
+const QUEUE_STATE = Symbol.for("agentink.pi.hook.queue");
 const MAX_QUEUE = 64;
 const HOOK_KILL_MS = 1200;
-const SHUTDOWN_FLUSH_MS = 500;
+const SHUTDOWN_FLUSH_MS = 4000;
 const MAX_TEXT_CHARS = 300000;
 const MAX_TOOL_ARGS = 256;
 
@@ -196,9 +197,16 @@ export default function (pi) {
   }
   globalThis[GUARD] = true;
 
-  const queue = [];
-  let draining = false;
-  let drainPromise = Promise.resolve();
+  // Share one serialized FIFO delivery queue across reloads on globalThis so
+  // a reloaded extension never spawns a parallel drain loop or reorders events.
+  if (!globalThis[QUEUE_STATE]) {
+    globalThis[QUEUE_STATE] = {
+      queue: [],
+      draining: false,
+      drainPromise: Promise.resolve(),
+    };
+  }
+  const qState = globalThis[QUEUE_STATE];
   const toolArgs = new Map();
   // pendingText is the text of the last assistant message without tool
   // calls, not yet sent: the turn's reply, sent on agent_settled as turn_end.
@@ -207,20 +215,23 @@ export default function (pi) {
   let lastText = "";
 
   function drain() {
-    if (draining) {
-      return drainPromise;
+    if (qState.draining) {
+      return qState.drainPromise;
     }
-    draining = true;
-    drainPromise = (async () => {
-      while (queue.length > 0) {
-        const next = queue.shift();
-        try {
-          await runHookOnce(next);
-        } catch {}
+    qState.draining = true;
+    qState.drainPromise = (async () => {
+      try {
+        while (qState.queue.length > 0) {
+          const next = qState.queue.shift();
+          try {
+            await runHookOnce(next);
+          } catch {}
+        }
+      } finally {
+        qState.draining = false;
       }
-      draining = false;
     })();
-    return drainPromise;
+    return qState.drainPromise;
   }
 
   function enqueue(payload) {
@@ -230,10 +241,10 @@ export default function (pi) {
     } catch {
       return;
     }
-    if (queue.length >= MAX_QUEUE) {
-      queue.shift();
+    if (qState.queue.length >= MAX_QUEUE) {
+      qState.queue.shift();
     }
-    queue.push(encoded);
+    qState.queue.push(encoded);
     void drain();
   }
 

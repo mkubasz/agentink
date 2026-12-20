@@ -49,6 +49,8 @@ func (idx *Index) applyProjection(ctx context.Context, e eventlog.Envelope) erro
 		return idx.applyQuestionAsked(ctx, e)
 	case "AnswerConfirmed":
 		return idx.applyAnswerConfirmed(ctx, e)
+	case "DeliveryFailed":
+		return idx.applyDeliveryFailed(ctx, e)
 	case "PageRendered", "PagePublished", "InkReceived", "AnswerRecognized", "ConfirmationRequested", "AnswerDelivered", "QuestionWithdrawn":
 		return idx.updateQuestionStatus(ctx, questionID(e.Subject), statusForEvent(e.Type))
 	}
@@ -229,7 +231,9 @@ func (idx *Index) applyAnswerConfirmed(ctx context.Context, e eventlog.Envelope)
 		     answer_recommended = ?,
 		     answer_words = ?,
 		     answer_actor = ?,
-		     search_text = ?
+		     search_text = ?,
+		     delivery_error = '',
+		     delivery_failed_at = ''
 		 WHERE question_id = ?`,
 		at, choice, label, recommended, strings.TrimSpace(c.Words), strings.TrimSpace(c.Source.Actor), searchText, qid,
 	)
@@ -297,8 +301,44 @@ func buildQuestionSearchText(title, body, area string, tags []string, answerLabe
 	return strings.Join(parts, "\n")
 }
 
+func (idx *Index) applyDeliveryFailed(ctx context.Context, e eventlog.Envelope) error {
+	var d struct {
+		Reason string `json:"reason"`
+	}
+
+	_ = json.Unmarshal(e.Data, &d)
+
+	reason := strings.TrimSpace(d.Reason)
+	if reason == "" {
+		reason = "delivery failed"
+	}
+
+	// Record DeliveryFailed ONLY on confirmed questions so pending/delivered/withdrawn
+	// rows are never polluted (ADR 0023).
+	_, err := idx.db.ExecContext(ctx,
+		`UPDATE questions
+		 SET delivery_error = ?, delivery_failed_at = ?
+		 WHERE question_id = ? AND status = 'confirmed'`,
+		reason, e.At.UTC().Format(fixedRFC3339Nano), questionID(e.Subject),
+	)
+
+	return err
+}
+
 func (idx *Index) updateQuestionStatus(ctx context.Context, id, status string) error {
-	_, err := idx.db.ExecContext(ctx, `UPDATE questions SET status = ? WHERE question_id = ? AND status <> 'withdrawn'`, status, id)
+	var err error
+	if status == "delivered" {
+		_, err = idx.db.ExecContext(ctx,
+			`UPDATE questions SET status = ?, delivery_error = '', delivery_failed_at = '' WHERE question_id = ? AND status <> 'withdrawn'`,
+			status, id,
+		)
+	} else {
+		_, err = idx.db.ExecContext(ctx,
+			`UPDATE questions SET status = ? WHERE question_id = ? AND status <> 'withdrawn'`,
+			status, id,
+		)
+	}
+
 	if err == nil {
 		idx.graphDecisionsDirty = true
 	}

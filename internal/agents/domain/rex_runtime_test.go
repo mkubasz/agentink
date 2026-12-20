@@ -477,7 +477,7 @@ func TestRexRuntime_InspectDetectsForegroundShellAndProcessTree(t *testing.T) {
 		Runner: func(context.Context, []byte, ...string) ([]byte, error) {
 			return []byte(`{"pid":4200,"last_exit":null,"foreground":{"pid":4201,"name":"-zsh","command":"/bin/zsh -i"}}`), nil
 		},
-		ProcessInspector: func(_ context.Context, rootPID int) ([]api.MissionShellView, []api.MissionSubagentView) {
+		ProcessInspector: func(_ context.Context, rootPID int) ([]api.MissionShellView, []api.MissionSubagentView, bool) {
 			if rootPID != 4200 {
 				t.Errorf("rootPID = %d, want 4200", rootPID)
 			}
@@ -487,7 +487,7 @@ func TestRexRuntime_InspectDetectsForegroundShellAndProcessTree(t *testing.T) {
 				{ID: "pid:4202", Name: testShellBash, Command: "/bin/bash -c npm run dev", PID: 4202, Source: testSourceProcess},
 			}, []api.MissionSubagentView{
 				{ID: "pid:4203", AgentType: domain.AgentClaude, Source: testSourceProcess},
-			}
+			}, true
 		},
 	})
 
@@ -507,5 +507,44 @@ func TestRexRuntime_InspectDetectsForegroundShellAndProcessTree(t *testing.T) {
 
 	if len(res.Subagents) != 1 || res.Subagents[0].AgentType != domain.AgentClaude {
 		t.Fatalf("Subagents = %+v, want 1 claude process", res.Subagents)
+	}
+}
+
+func TestRexRuntime_InspectSetsProcessInspectedFlag(t *testing.T) {
+	t.Parallel()
+
+	handle := domain.LaunchHandle{
+		RuntimeKind: domain.RuntimeKindRex,
+		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
+	}
+
+	// Successful OS process inspection sets ProcessInspected=true and non-zero At.
+	rtOK := domain.NewRexRuntime(domain.RexRuntimeOptions{
+		Runner: func(context.Context, []byte, ...string) ([]byte, error) {
+			return []byte(`{"pid":4200,"last_exit":null}`), nil
+		},
+		ProcessInspector: func(context.Context, int) ([]api.MissionShellView, []api.MissionSubagentView, bool) {
+			return nil, nil, true
+		},
+	})
+
+	resOK, err := rtOK.Inspect(context.Background(), handle)
+	if err != nil || !resOK.ProcessInspected || resOK.At.IsZero() || resOK.RootPID != 4200 {
+		t.Fatalf("ok inspect = (%+v, %v), want ProcessInspected=true RootPID=4200 At!=0", resOK, err)
+	}
+
+	// Failed/timed-out OS process inspection sets ProcessInspected=false.
+	rtFail := domain.NewRexRuntime(domain.RexRuntimeOptions{
+		Runner: func(context.Context, []byte, ...string) ([]byte, error) {
+			return []byte(`{"pid":4200,"last_exit":null}`), nil
+		},
+		ProcessInspector: func(context.Context, int) ([]api.MissionShellView, []api.MissionSubagentView, bool) {
+			return nil, nil, false
+		},
+	})
+
+	resFail, err := rtFail.Inspect(context.Background(), handle)
+	if err != nil || resFail.ProcessInspected {
+		t.Fatalf("failed inspect = (%+v, %v), want ProcessInspected=false", resFail, err)
 	}
 }

@@ -1888,7 +1888,7 @@ dialog.sheet-code-review[open] {
    ========================================================================== */
 
 .missions-resume-panel {
-  margin: 0 0 14px;
+  margin: 10px 16px 14px;
   padding: 12px 14px;
   border-radius: 12px;
   background: var(--card-rim);
@@ -1897,6 +1897,7 @@ dialog.sheet-code-review[open] {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  outline: none;
 }
 
 .resume-card-head {

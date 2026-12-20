@@ -190,6 +190,12 @@ func TestModuleDependencies_BrokenSuppliersNeverHoldAMission(t *testing.T) {
 		}
 	}
 
+	if !slices.ContainsFunc(prev.Warnings, func(w string) bool {
+		return strings.Contains(w, "hung") && strings.Contains(w, "did not answer within 2s")
+	}) {
+		t.Errorf("expected explicit 2s timeout warning for hung supplier, got %q", prev.Warnings)
+	}
+
 	if len(prev.Warnings) != 3 {
 		t.Errorf("warnings = %q, want one for each broken project", prev.Warnings)
 	}

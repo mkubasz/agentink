@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +32,7 @@ const (
 	EventBatchConfirmed = "AnswerBatchConfirmed"
 	EventRejected       = "AnswerRejected"
 	EventDelivered      = "AnswerDelivered"
+	EventDeliveryFailed = "DeliveryFailed"
 )
 
 // Statuses a question moves through; the inbox shows every one but the last two.
@@ -160,11 +162,27 @@ func (in *Inbox) Apply(e eventlog.Envelope) error {
 		return in.applyAsked(e)
 	case EventRendered, EventPublished, EventReceived, EventRecognized, EventConfirming, EventConfirmed:
 		in.setStatus(questionID(e.Subject), statusFor(e.Type))
+	case EventDeliveryFailed:
+		in.applyDeliveryFailed(e)
 	case EventDelivered, EventWithdrawn:
 		delete(in.rows, questionID(e.Subject))
 	}
 
 	return nil
+}
+
+func (in *Inbox) applyDeliveryFailed(e eventlog.Envelope) {
+	id := questionID(e.Subject)
+
+	row, ok := in.rows[id]
+	if !ok || row.Status != StatusConfirmed {
+		return
+	}
+
+	row.DeliveryError = extractDeliveryError(e.Data)
+	at := e.At.UTC()
+	row.DeliveryFailedAt = &at
+	in.rows[id] = row
 }
 
 func (in *Inbox) applyAsked(e eventlog.Envelope) error {
@@ -203,6 +221,11 @@ func (in *Inbox) applyAsked(e eventlog.Envelope) error {
 func (in *Inbox) setStatus(id, status string) {
 	if row, ok := in.rows[id]; ok {
 		row.Status = status
+		if status == StatusConfirmed {
+			row.DeliveryError = ""
+			row.DeliveryFailedAt = nil
+		}
+
 		in.rows[id] = row
 	}
 }
@@ -312,6 +335,8 @@ func (qs *Questions) Apply(e eventlog.Envelope) error {
 		return qs.applyAsked(e, id)
 	case EventConfirmed:
 		return qs.applyConfirmed(e, id)
+	case EventDeliveryFailed:
+		qs.applyDeliveryFailed(e, id)
 	case EventRendered, EventPublished, EventReceived, EventRecognized, EventConfirming, EventDelivered:
 		qs.setStatus(id, statusFor(e.Type))
 	case EventWithdrawn:
@@ -319,6 +344,31 @@ func (qs *Questions) Apply(e eventlog.Envelope) error {
 	}
 
 	return nil
+}
+
+func (qs *Questions) applyDeliveryFailed(e eventlog.Envelope, id string) {
+	q, ok := qs.byID[id]
+	if !ok || q.Status != StatusConfirmed {
+		return
+	}
+
+	q.DeliveryError = extractDeliveryError(e.Data)
+	at := e.At.UTC()
+	q.DeliveryFailedAt = &at
+	qs.byID[id] = q
+}
+
+func extractDeliveryError(data json.RawMessage) string {
+	var d struct {
+		Reason string `json:"reason"`
+	}
+
+	_ = json.Unmarshal(data, &d)
+	if reason := strings.TrimSpace(d.Reason); reason != "" {
+		return reason
+	}
+
+	return "delivery failed"
 }
 
 func (qs *Questions) applyAsked(e eventlog.Envelope, id string) error {
@@ -375,6 +425,8 @@ func (qs *Questions) applyConfirmed(e eventlog.Envelope, id string) error {
 	q.Answer = append(json.RawMessage(nil), e.Data...)
 	q.Words = c.Words
 	q.ConfirmedAt = &at
+	q.DeliveryError = ""
+	q.DeliveryFailedAt = nil
 	qs.byID[id] = q
 
 	return nil
@@ -385,6 +437,11 @@ func (qs *Questions) applyConfirmed(e eventlog.Envelope, id string) error {
 func (qs *Questions) setStatus(id, status string) {
 	if q, ok := qs.byID[id]; ok && q.Status != StatusWithdrawn {
 		q.Status = status
+		if status == StatusDelivered {
+			q.DeliveryError = ""
+			q.DeliveryFailedAt = nil
+		}
+
 		qs.byID[id] = q
 	}
 }
@@ -399,6 +456,8 @@ func (qs *Questions) Get(id string) (api.Question, bool) {
 		q.Tags = append([]string(nil), q.Tags...)
 		q.Question = append(json.RawMessage(nil), q.Question...)
 		q.Answer = append(json.RawMessage(nil), q.Answer...)
+		q.ConfirmedAt = cloneTimePtr(q.ConfirmedAt)
+		q.DeliveryFailedAt = cloneTimePtr(q.DeliveryFailedAt)
 	}
 
 	return q, ok
@@ -448,8 +507,19 @@ func matchQuestionRow(q api.Question, f InboxFilter, planLookup PlanLookup) (api
 		QuestionID: q.QuestionID, Project: q.Project, Rev: q.Rev,
 		Kind: q.Kind, Title: q.Title, Critical: q.Critical, Status: q.Status,
 		SpecID: q.SpecID, MissionID: q.MissionID, RoundID: q.RoundID, PlanID: planID, Area: q.Area,
-		Tags: append([]string(nil), q.Tags...), AskedAt: q.AskedAt, AnsweredAt: q.ConfirmedAt,
+		Tags: append([]string(nil), q.Tags...), AskedAt: q.AskedAt, AnsweredAt: cloneTimePtr(q.ConfirmedAt),
+		DeliveryError: q.DeliveryError, DeliveryFailedAt: cloneTimePtr(q.DeliveryFailedAt),
 	}, true
+}
+
+func cloneTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+
+	c := *t
+
+	return &c
 }
 
 func matchesContext(q api.Question, planID string, f InboxFilter) bool {

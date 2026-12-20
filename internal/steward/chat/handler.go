@@ -20,6 +20,7 @@ import (
 type Options struct {
 	Vault           *domain.Vault
 	FactoryOpts     domain.ProviderFactoryOptions
+	SessionManager  *domain.SessionManager
 	OnConfigUpdated func(api.StewardConfigPublic)
 	Now             func() time.Time
 }
@@ -28,6 +29,7 @@ type Options struct {
 type Handler struct {
 	vault           *domain.Vault
 	factoryOpts     domain.ProviderFactoryOptions
+	sessions        *domain.SessionManager
 	onConfigUpdated func(api.StewardConfigPublic)
 	now             func() time.Time
 }
@@ -39,12 +41,30 @@ func New(opts Options) *Handler {
 		now = time.Now
 	}
 
+	sessions := opts.SessionManager
+	if sessions == nil {
+		sessions = domain.NewSessionManager(domain.SessionManagerOptions{
+			FactoryOpts: opts.FactoryOpts,
+			Now:         now,
+		})
+	}
+
 	return &Handler{
 		vault:           opts.Vault,
 		factoryOpts:     opts.FactoryOpts,
+		sessions:        sessions,
 		onConfigUpdated: opts.OnConfigUpdated,
 		now:             now,
 	}
+}
+
+// Close idempotently drains and terminates all resident Steward CLI sessions.
+func (h *Handler) Close() error {
+	if h.sessions == nil {
+		return nil
+	}
+
+	return h.sessions.Close()
 }
 
 // HandleGetConfig handles GET /v1/steward/config (all secrets masked).
@@ -67,6 +87,8 @@ func (h *Handler) HandleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	h.sessions.InvalidateVault(h.vault)
 
 	if h.onConfigUpdated != nil {
 		h.onConfigUpdated(updated)
@@ -93,6 +115,8 @@ func (h *Handler) HandleUpsertProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.sessions.InvalidateVault(h.vault)
+
 	httpapi.WriteJSON(w, http.StatusOK, item)
 }
 
@@ -105,7 +129,25 @@ func (h *Handler) HandleDeleteProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.sessions.InvalidateVault(h.vault)
+
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"deleted": id})
+}
+
+// HandleCloseSession handles POST /v1/steward/sessions/{id}/close.
+func (h *Handler) HandleCloseSession(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !domain.ValidSessionID(id) {
+		httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("%w: %q", domain.ErrBadSessionID, id))
+
+		return
+	}
+
+	closed := h.sessions.CloseSession(id)
+	httpapi.WriteJSON(w, http.StatusOK, api.StewardSessionCloseResponse{
+		Closed:    closed,
+		SessionID: id,
+	})
 }
 
 // HandleTestProvider handles POST /v1/steward/test.
@@ -158,6 +200,13 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sessionID := strings.TrimSpace(req.SessionID)
+	if sessionID != "" && !domain.ValidSessionID(sessionID) {
+		httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("%w: %q", domain.ErrBadSessionID, sessionID))
+
+		return
+	}
+
 	cfg, enabled, err := h.vault.ResolveProvider(req.ProviderID)
 	if err != nil {
 		httpapi.WriteError(w, mapStewardErr(err), err)
@@ -177,6 +226,72 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	chatReq := domain.ChatRequest{
+		Model:         strings.TrimSpace(req.Model),
+		Effort:        strings.TrimSpace(req.Effort),
+		SystemPrompt:  domain.MergeSystemPrompt(req.SystemPrompt, h.vault.SystemPrompt()),
+		Temperature:   req.Temperature,
+		Messages:      req.Messages,
+		DeltaMessages: req.DeltaMessages,
+		Tools:         req.Tools,
+	}
+
+	if sessionID != "" && domain.SupportsResidentDialect(cfg) {
+		h.handleResidentChat(w, r, sessionID, cfg, req, chatReq)
+
+		return
+	}
+
+	if sessionID != "" {
+		// Switching a warm tab to a non-resident provider closes its prior resident CLI process.
+		h.sessions.CloseSession(sessionID)
+	}
+
+	h.handleOneshotChat(w, r, cfg, chatReq)
+}
+
+func (h *Handler) handleResidentChat(
+	w http.ResponseWriter,
+	r *http.Request,
+	sessionID string,
+	cfg domain.ProviderConfig,
+	req api.StewardChatRequest,
+	chatReq domain.ChatRequest,
+) {
+	// Acquire the warm-session slot BEFORE writing SSE headers so 409/429
+	// rejections return clean JSON HTTP errors rather than truncated streams (ADR 0023).
+	lease, err := h.sessions.Acquire(
+		sessionID,
+		cfg,
+		chatReq,
+		h.vault.Temperature(),
+		req.ProviderID,
+		req.SystemPrompt,
+	)
+	if err != nil {
+		httpapi.WriteError(w, mapStewardErr(err), err)
+
+		return
+	}
+
+	writeChunk := startStewardSSE(w)
+
+	if err := h.sessions.RunTurn(r.Context(), lease, chatReq, writeChunk); err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
+
+		_ = writeChunk(api.StewardStreamChunk{Type: "error", Error: err.Error()})
+		_ = writeChunk(api.StewardStreamChunk{Type: "done", SessionMode: domain.SessionModeWarm})
+	}
+}
+
+func (h *Handler) handleOneshotChat(
+	w http.ResponseWriter,
+	r *http.Request,
+	cfg domain.ProviderConfig,
+	chatReq domain.ChatRequest,
+) {
 	provider, err := domain.BuildProvider(cfg, h.factoryOpts)
 	if err != nil {
 		httpapi.WriteError(w, mapStewardErr(err), err)
@@ -184,6 +299,26 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeChunk := startStewardSSE(w)
+	emit := func(ch api.StewardStreamChunk) error {
+		if ch.Type == "done" && ch.SessionMode == "" {
+			ch.SessionMode = domain.SessionModeOneshot
+		}
+
+		return writeChunk(ch)
+	}
+
+	if err := provider.StreamChat(r.Context(), chatReq, emit); err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
+
+		_ = emit(api.StewardStreamChunk{Type: "error", Error: err.Error()})
+		_ = emit(api.StewardStreamChunk{Type: "done", SessionMode: domain.SessionModeOneshot})
+	}
+}
+
+func startStewardSSE(w http.ResponseWriter) func(api.StewardStreamChunk) error {
 	// Clear the server's 60s WriteTimeout so streaming replies stay alive.
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{})
@@ -196,7 +331,7 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 
 	_ = rc.Flush()
 
-	writeChunk := func(ch api.StewardStreamChunk) error {
+	return func(ch api.StewardStreamChunk) error {
 		raw, mErr := json.Marshal(ch)
 		if mErr != nil {
 			return mErr
@@ -210,51 +345,23 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 
 		return nil
 	}
-
-	systemPrompt := mergeSystemPrompt(req.SystemPrompt, h.vault.SystemPrompt())
-
-	chatReq := domain.ChatRequest{
-		Model:        strings.TrimSpace(req.Model),
-		Effort:       strings.TrimSpace(req.Effort),
-		SystemPrompt: systemPrompt,
-		Temperature:  req.Temperature,
-		Messages:     req.Messages,
-		Tools:        req.Tools,
-	}
-
-	if err := provider.StreamChat(r.Context(), chatReq, writeChunk); err != nil {
-		if r.Context().Err() != nil {
-			return
-		}
-
-		_ = writeChunk(api.StewardStreamChunk{Type: "error", Error: err.Error()})
-		_ = writeChunk(api.StewardStreamChunk{Type: "done"})
-	}
-}
-
-func mergeSystemPrompt(base, ownerExtra string) string {
-	b := strings.TrimSpace(base)
-	extra := strings.TrimSpace(ownerExtra)
-
-	switch {
-	case b != "" && extra != "":
-		return b + "\n\nAdditional owner profile instructions:\n" + extra
-	case extra != "":
-		return extra
-	default:
-		return b
-	}
 }
 
 func mapStewardErr(err error) int {
 	switch {
 	case errors.Is(err, domain.ErrProviderUnknown):
 		return http.StatusNotFound
+	case errors.Is(err, domain.ErrSessionLimitReached):
+		return http.StatusTooManyRequests
+	case errors.Is(err, domain.ErrSessionManagerClosed):
+		return http.StatusServiceUnavailable
 	case errors.Is(err, domain.ErrBuiltinProtected),
 		errors.Is(err, domain.ErrStewardDisabled),
-		errors.Is(err, domain.ErrProviderDisabled):
+		errors.Is(err, domain.ErrProviderDisabled),
+		errors.Is(err, domain.ErrSessionBusy):
 		return http.StatusConflict
 	case errors.Is(err, domain.ErrBadProviderID),
+		errors.Is(err, domain.ErrBadSessionID),
 		errors.Is(err, domain.ErrInvalidKind),
 		errors.Is(err, domain.ErrInvalidPermMode),
 		errors.Is(err, domain.ErrInvalidLanguage),

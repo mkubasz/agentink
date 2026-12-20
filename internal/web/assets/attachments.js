@@ -39,6 +39,7 @@ export function attachComposerEnhancements({
   pathPickerEl,
   getScope,
   onChange,
+  onUploadError,
   onOpenFile,
 }) {
   const state = {
@@ -160,6 +161,9 @@ export function attachComposerEnhancements({
       notifyChange();
     } catch (err) {
       showBanner(`Could not attach ${file.name || 'file'}: ${err.message}`, 'error');
+      if (typeof onUploadError === 'function') {
+        onUploadError(err, file);
+      }
     } finally {
       state.uploading = Math.max(0, state.uploading - 1);
       renderChips();
