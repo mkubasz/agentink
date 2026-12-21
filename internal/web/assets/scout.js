@@ -623,6 +623,8 @@ export function createScoutController(deps) {
     if (document.getElementById('scout-equipment-dialog')?.open) {
       dialogs.renderEquipmentDialogBody();
     }
+
+    deps.onRendered?.();
   }
 
   function bindEvents() {
@@ -709,6 +711,6 @@ export function createScoutController(deps) {
     focusExpedition: handleFocusExpedition,
     stopExpedition: handleStopExpedition,
     sendExpeditionInput: handleSendExpeditionInput,
-    openNewDialog: () => dialogs.openNewExpeditionDialog(),
+    openNewDialog: (preset) => dialogs.openNewExpeditionDialog(preset),
   };
 }

@@ -72,6 +72,7 @@ func (e *Expeditions) applyCreated(env eventlog.Envelope) error {
 		ID:           id,
 		Topic:        d.Topic,
 		Objective:    d.Objective,
+		CampaignRef:  d.CampaignRef,
 		Project:      d.Project,
 		Status:       StatusPlanned,
 		RuntimeMode:  d.RuntimeMode,

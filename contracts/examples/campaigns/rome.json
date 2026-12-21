@@ -1,0 +1,512 @@
+{
+  "campaigns": [
+    {
+      "id": "growth-of-rome",
+      "name": {
+        "en": "Growth of Rome",
+        "pl": "Rozwój Rzymu"
+      },
+      "era": {
+        "en": "753–27 BC",
+        "pl": "753–27 p.n.e."
+      },
+      "summary": {
+        "en": "From a hilltop settlement to the master of Italy: walls, roads, aqueducts and the marble city of Augustus.",
+        "pl": "Od osady na wzgórzu do pana Italii: mury, drogi, akwedukty i marmurowe miasto Augusta."
+      },
+      "theatres": [
+        {
+          "id": "founding",
+          "name": {
+            "en": "Founding on the Palatine",
+            "pl": "Założenie na Palatynie"
+          },
+          "year": -753,
+          "summary": {
+            "en": "The traditional date of the city; what legend and archaeology each say.",
+            "pl": "Tradycyjna data miasta; co mówią legenda, a co archeologia."
+          },
+          "topic": {
+            "en": "Founding of Rome: legend versus archaeology",
+            "pl": "Założenie Rzymu: legenda a archeologia"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: founding of rome: legend versus archaeology. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: założenie rzymu: legenda a archeologia. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "gallic-sack",
+          "name": {
+            "en": "The Gallic sack and the Servian Wall",
+            "pl": "Najazd Galów i mur serwiański"
+          },
+          "year": -390,
+          "summary": {
+            "en": "After the Gauls took the city, Rome built a circuit of stone walls.",
+            "pl": "Po zdobyciu miasta przez Galów Rzym zbudował kamienny pierścień murów."
+          },
+          "topic": {
+            "en": "The Gallic sack of Rome and the Servian Wall",
+            "pl": "Najazd Galów na Rzym i mur serwiański"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: the gallic sack of rome and the servian wall. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: najazd galów na rzym i mur serwiański. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "latin-war",
+          "name": {
+            "en": "Conquest of Latium",
+            "pl": "Podbój Lacjum"
+          },
+          "year": -338,
+          "summary": {
+            "en": "The Latin League is dissolved and its cities are bound to Rome.",
+            "pl": "Związek Latyński zostaje rozwiązany, a jego miasta związane z Rzymem."
+          },
+          "topic": {
+            "en": "The Latin War and the settlement of 338 BC",
+            "pl": "Wojna latyńska i porządek z 338 r. p.n.e."
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: the latin war and the settlement of 338 bc. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: wojna latyńska i porządek z 338 r. p.n.e.. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "appian-way",
+          "name": {
+            "en": "Via Appia and Aqua Appia",
+            "pl": "Droga Appijska i Aqua Appia"
+          },
+          "year": -312,
+          "summary": {
+            "en": "The first great road and the first aqueduct, both begun by the censor Appius Claudius.",
+            "pl": "Pierwsza wielka droga i pierwszy akwedukt, oba zaczęte przez cenzora Appiusza Klaudiusza."
+          },
+          "topic": {
+            "en": "Via Appia and Aqua Appia: building Rome's infrastructure",
+            "pl": "Via Appia i Aqua Appia: infrastruktura Rzymu"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: via appia and aqua appia: building rome's infrastructure. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: via appia i aqua appia: infrastruktura rzymu. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "pyrrhus",
+          "name": {
+            "en": "War against Pyrrhus",
+            "pl": "Wojna z Pyrrusem"
+          },
+          "year": -280,
+          "summary": {
+            "en": "A Greek king with elephants fights Rome for southern Italy and loses.",
+            "pl": "Grecki król ze słoniami walczy z Rzymem o południe Italii i przegrywa."
+          },
+          "topic": {
+            "en": "Pyrrhus of Epirus and the Roman conquest of southern Italy",
+            "pl": "Pyrrus z Epiru i rzymski podbój południowej Italii"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: pyrrhus of epirus and the roman conquest of southern italy. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: pyrrus z epiru i rzymski podbój południowej italii. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "augustus",
+          "name": {
+            "en": "The marble city of Augustus",
+            "pl": "Marmurowe miasto Augusta"
+          },
+          "year": -27,
+          "summary": {
+            "en": "The first emperor rebuilds Rome with new fora, temples and a fire brigade.",
+            "pl": "Pierwszy cesarz przebudowuje Rzym: nowe fora, świątynie i straż pożarna."
+          },
+          "topic": {
+            "en": "Augustus and the rebuilding of the city of Rome",
+            "pl": "August i przebudowa miasta Rzymu"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: augustus and the rebuilding of the city of rome. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: august i przebudowa miasta rzymu. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        }
+      ]
+    },
+    {
+      "id": "punic-wars",
+      "name": {
+        "en": "The Punic Wars",
+        "pl": "Wojny punickie"
+      },
+      "era": {
+        "en": "264–146 BC",
+        "pl": "264–146 p.n.e."
+      },
+      "summary": {
+        "en": "Three wars with Carthage decide who rules the western Mediterranean.",
+        "pl": "Trzy wojny z Kartaginą rozstrzygają, kto rządzi zachodnim Morzem Śródziemnym."
+      },
+      "theatres": [
+        {
+          "id": "messina",
+          "name": {
+            "en": "Messina and the First Punic War",
+            "pl": "Mesyna i I wojna punicka"
+          },
+          "year": -264,
+          "summary": {
+            "en": "A quarrel over Sicily draws Rome into its first overseas war.",
+            "pl": "Spór o Sycylię wciąga Rzym w pierwszą wojnę zamorską."
+          },
+          "topic": {
+            "en": "Outbreak of the First Punic War and the struggle for Sicily",
+            "pl": "Początek I wojny punickiej i walka o Sycylię"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: outbreak of the first punic war and the struggle for sicily. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: początek i wojny punickiej i walka o sycylię. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "mylae",
+          "name": {
+            "en": "The fleet at Mylae",
+            "pl": "Flota pod Mylae"
+          },
+          "year": -260,
+          "summary": {
+            "en": "Rome builds a navy from nothing and wins with the boarding bridge called corvus.",
+            "pl": "Rzym buduje flotę od zera i wygrywa dzięki pomostowi abordażowemu zwanemu corvus."
+          },
+          "topic": {
+            "en": "The Roman navy and the battle of Mylae",
+            "pl": "Rzymska flota i bitwa pod Mylae"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: the roman navy and the battle of mylae. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: rzymska flota i bitwa pod mylae. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "alps",
+          "name": {
+            "en": "Hannibal crosses the Alps",
+            "pl": "Hannibal przekracza Alpy"
+          },
+          "year": -218,
+          "summary": {
+            "en": "The Carthaginian general brings an army and elephants into Italy.",
+            "pl": "Kartagiński wódz wprowadza armię i słonie do Italii."
+          },
+          "topic": {
+            "en": "Hannibal's march over the Alps",
+            "pl": "Marsz Hannibala przez Alpy"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: hannibal's march over the alps. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: marsz hannibala przez alpy. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "cannae",
+          "name": {
+            "en": "Cannae",
+            "pl": "Kanny"
+          },
+          "year": -216,
+          "summary": {
+            "en": "Rome's worst defeat: an army is encircled in a single afternoon.",
+            "pl": "Największa klęska Rzymu: armia otoczona w jedno popołudnie."
+          },
+          "topic": {
+            "en": "The battle of Cannae and how Rome recovered",
+            "pl": "Bitwa pod Kannami i odbudowa rzymskich sił"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: the battle of cannae and how rome recovered. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: bitwa pod kannami i odbudowa rzymskich sił. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "zama",
+          "name": {
+            "en": "Zama",
+            "pl": "Zama"
+          },
+          "year": -202,
+          "summary": {
+            "en": "Scipio carries the war to Africa and defeats Hannibal.",
+            "pl": "Scypion przenosi wojnę do Afryki i pokonuje Hannibala."
+          },
+          "topic": {
+            "en": "Scipio Africanus and the battle of Zama",
+            "pl": "Scypion Afrykański i bitwa pod Zamą"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: scipio africanus and the battle of zama. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: scypion afrykański i bitwa pod zamą. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "carthage",
+          "name": {
+            "en": "The fall of Carthage",
+            "pl": "Upadek Kartaginy"
+          },
+          "year": -146,
+          "summary": {
+            "en": "After a three-year siege the city is destroyed.",
+            "pl": "Po trzyletnim oblężeniu miasto zostaje zburzone."
+          },
+          "topic": {
+            "en": "The Third Punic War and the destruction of Carthage",
+            "pl": "III wojna punicka i zburzenie Kartaginy"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: the third punic war and the destruction of carthage. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: iii wojna punicka i zburzenie kartaginy. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        }
+      ]
+    },
+    {
+      "id": "gaul",
+      "name": {
+        "en": "The Conquest of Gaul",
+        "pl": "Podbój Galii"
+      },
+      "era": {
+        "en": "58–50 BC",
+        "pl": "58–50 p.n.e."
+      },
+      "summary": {
+        "en": "Caesar's eight campaigns, from the Helvetii to the siege of Alesia.",
+        "pl": "Osiem kampanii Cezara: od Helwetów do oblężenia Alezji."
+      },
+      "theatres": [
+        {
+          "id": "helvetii",
+          "name": {
+            "en": "The Helvetii and Bibracte",
+            "pl": "Helweci i Bibrakte"
+          },
+          "year": -58,
+          "summary": {
+            "en": "A migrating people is stopped and sent home, and Caesar's war begins.",
+            "pl": "Wędrujący lud zostaje zatrzymany i odesłany, a wojna Cezara się zaczyna."
+          },
+          "topic": {
+            "en": "Caesar and the Helvetii in 58 BC",
+            "pl": "Cezar i Helweci w 58 r. p.n.e."
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: caesar and the helvetii in 58 bc. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: cezar i helweci w 58 r. p.n.e.. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "belgae",
+          "name": {
+            "en": "The Belgae and the Sabis",
+            "pl": "Belgowie i bitwa nad Sabis"
+          },
+          "year": -57,
+          "summary": {
+            "en": "Caesar's army survives a surprise attack by the Nervii.",
+            "pl": "Armia Cezara przetrwa niespodziewany atak Nerwiów."
+          },
+          "topic": {
+            "en": "The Belgic campaign and the battle of the Sabis",
+            "pl": "Kampania belgijska i bitwa nad Sabis"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: the belgic campaign and the battle of the sabis. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: kampania belgijska i bitwa nad sabis. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "veneti",
+          "name": {
+            "en": "The Veneti at sea",
+            "pl": "Wenetowie na morzu"
+          },
+          "year": -56,
+          "summary": {
+            "en": "A sea war against the ships of Brittany.",
+            "pl": "Wojna morska ze statkami z Bretanii."
+          },
+          "topic": {
+            "en": "Caesar's naval war against the Veneti",
+            "pl": "Morska wojna Cezara z Wenetami"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: caesar's naval war against the veneti. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: morska wojna cezara z wenetami. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "rhine-britain",
+          "name": {
+            "en": "The Rhine and Britain",
+            "pl": "Ren i Brytania"
+          },
+          "year": -55,
+          "summary": {
+            "en": "A bridge over the Rhine in ten days and the first landing in Britain.",
+            "pl": "Most na Renie w dziesięć dni i pierwsze lądowanie w Brytanii."
+          },
+          "topic": {
+            "en": "Caesar's Rhine bridge and the invasion of Britain",
+            "pl": "Most Cezara na Renie i wyprawa do Brytanii"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: caesar's rhine bridge and the invasion of britain. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: most cezara na renie i wyprawa do brytanii. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "alesia",
+          "name": {
+            "en": "Alesia",
+            "pl": "Alezja"
+          },
+          "year": -52,
+          "summary": {
+            "en": "Vercingetorix is besieged inside a fortress while a relief army attacks from outside.",
+            "pl": "Wercyngetoryks oblężony w twierdzy, a z zewnątrz atakuje armia odsieczy."
+          },
+          "topic": {
+            "en": "The siege of Alesia and Roman siegeworks",
+            "pl": "Oblężenie Alezji i rzymskie roboty oblężnicze"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: the siege of alesia and roman siegeworks. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: oblężenie alezji i rzymskie roboty oblężnicze. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        }
+      ]
+    },
+    {
+      "id": "near-east",
+      "name": {
+        "en": "The Near East",
+        "pl": "Bliski Wschód"
+      },
+      "era": {
+        "en": "197–53 BC",
+        "pl": "197–53 p.n.e."
+      },
+      "summary": {
+        "en": "Rome moves east: Macedon, the Seleucids, Pontus and the Parthians.",
+        "pl": "Rzym idzie na wschód: Macedonia, Seleucydzi, Pont i Partowie."
+      },
+      "theatres": [
+        {
+          "id": "cynoscephalae",
+          "name": {
+            "en": "Cynoscephalae",
+            "pl": "Kynoskefalaj"
+          },
+          "year": -197,
+          "summary": {
+            "en": "The legion beats the phalanx and Macedon loses its power over Greece.",
+            "pl": "Legion pokonuje falangę, a Macedonia traci władzę nad Grecją."
+          },
+          "topic": {
+            "en": "The battle of Cynoscephalae: legion versus phalanx",
+            "pl": "Bitwa pod Kynoskefalaj: legion przeciw falandze"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: the battle of cynoscephalae: legion versus phalanx. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: bitwa pod kynoskefalaj: legion przeciw falandze. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "magnesia",
+          "name": {
+            "en": "Magnesia",
+            "pl": "Magnezja"
+          },
+          "year": -190,
+          "summary": {
+            "en": "Rome crosses into Asia and defeats Antiochus III.",
+            "pl": "Rzym wkracza do Azji i pokonuje Antiocha III."
+          },
+          "topic": {
+            "en": "The Roman-Seleucid war and the battle of Magnesia",
+            "pl": "Wojna rzymsko-seleucydzka i bitwa pod Magnezją"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: the roman-seleucid war and the battle of magnesia. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: wojna rzymsko-seleucydzka i bitwa pod magnezją. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "mithridates",
+          "name": {
+            "en": "The Mithridatic Wars",
+            "pl": "Wojny mitrydatejskie"
+          },
+          "year": -88,
+          "summary": {
+            "en": "A king of Pontus massacres Romans in Asia and fights Rome for decades.",
+            "pl": "Król Pontu morduje Rzymian w Azji i przez dekady walczy z Rzymem."
+          },
+          "topic": {
+            "en": "Mithridates VI of Pontus and the Mithridatic Wars",
+            "pl": "Mitrydates VI z Pontu i wojny mitrydatejskie"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: mithridates vi of pontus and the mithridatic wars. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: mitrydates vi z pontu i wojny mitrydatejskie. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "pompey",
+          "name": {
+            "en": "Pompey in Syria and Judea",
+            "pl": "Pompejusz w Syrii i Judei"
+          },
+          "year": -63,
+          "summary": {
+            "en": "Syria becomes a province and Jerusalem is taken.",
+            "pl": "Syria staje się prowincją, a Jerozolima zostaje zdobyta."
+          },
+          "topic": {
+            "en": "Pompey's settlement of the East",
+            "pl": "Pompejusz i uporządkowanie Wschodu"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: pompey's settlement of the east. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: pompejusz i uporządkowanie wschodu. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        },
+        {
+          "id": "carrhae",
+          "name": {
+            "en": "Carrhae",
+            "pl": "Karrhai"
+          },
+          "year": -53,
+          "summary": {
+            "en": "Crassus meets the Parthian horse archers and loses an army.",
+            "pl": "Krassus spotyka partyjskich łuczników konnych i traci armię."
+          },
+          "topic": {
+            "en": "The battle of Carrhae against the Parthians",
+            "pl": "Bitwa pod Karrhai z Partami"
+          },
+          "objective": {
+            "en": "Explain what happened and why it mattered: the battle of carrhae against the parthians. Cover causes, key people, the course of events and the consequences, citing sources.",
+            "pl": "Wyjaśnij, co się stało i dlaczego to ważne: bitwa pod karrhai z partami. Omów przyczyny, kluczowe postacie, przebieg i skutki, podając źródła."
+          }
+        }
+      ]
+    }
+  ]
+}
