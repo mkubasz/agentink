@@ -13,6 +13,11 @@ for p in PROPS: exp[f"tiles/{p}.webp"] = ((200, 220), True)
 for i in ("expeditions", "conquests", "forum"): exp[f"icons/{i}.webp"] = ((64, 64), True)
 exp["img/island-empty.jpg"] = ((1344, 756), False)
 exp["img/world-map.jpg"] = ((1344, 756), False)
+CHARS = "caesar cleopatra hannibal marcus-aurelius centurion legionary carthaginian gaul".split()
+for ch in CHARS:
+    exp[f"characters/portrait-{ch}.webp"] = ((256, 256), True)
+    exp[f"characters/figure-{ch}.webp"] = ((210, 210), True)
+exp["characters.json"] = (None, False)
 exp["palette.json"] = (None, False)
 bad = 0; total = 0
 for rel, (size, alpha) in sorted(exp.items()):

@@ -1,0 +1,160 @@
+{
+  "characters": [
+    {
+      "id": "caesar",
+      "name": {
+        "en": "Gaius Julius Caesar",
+        "pl": "Juliusz Cezar"
+      },
+      "kind": "historical",
+      "faction": "rome",
+      "years": "100-44 BC",
+      "role": {
+        "en": "Dictator and conqueror of Gaul",
+        "pl": "Dyktator i zdobywca Galii"
+      },
+      "bio": {
+        "en": "Roman general and statesman who conquered Gaul, won the civil war against Pompey and became dictator. He was assassinated in the Senate on the Ides of March.",
+        "pl": "Rzymski wódz i polityk, który podbił Galię, wygrał wojnę domową z Pompejuszem i został dyktatorem. Zamordowano go w senacie w idy marcowe."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-caesar.webp",
+      "figure": "/assets/worlds/rome/characters/figure-caesar.webp"
+    },
+    {
+      "id": "cleopatra",
+      "name": {
+        "en": "Cleopatra VII",
+        "pl": "Kleopatra VII"
+      },
+      "kind": "historical",
+      "faction": "egypt",
+      "years": "69-30 BC",
+      "role": {
+        "en": "Last queen of Ptolemaic Egypt",
+        "pl": "Ostatnia królowa Egiptu Ptolemeuszy"
+      },
+      "bio": {
+        "en": "Greek-speaking ruler of Egypt who allied herself with Caesar and later with Mark Antony. After their defeat at Actium, Egypt became a Roman province.",
+        "pl": "Władczyni Egiptu mówiąca po grecku, sprzymierzona z Cezarem, a później z Markiem Antoniuszem. Po ich klęsce pod Akcjum Egipt stał się rzymską prowincją."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-cleopatra.webp",
+      "figure": "/assets/worlds/rome/characters/figure-cleopatra.webp"
+    },
+    {
+      "id": "hannibal",
+      "name": {
+        "en": "Hannibal Barca",
+        "pl": "Hannibal"
+      },
+      "kind": "historical",
+      "faction": "carthage",
+      "years": "247-183 BC",
+      "role": {
+        "en": "Carthaginian general of the Second Punic War",
+        "pl": "Kartagiński wódz II wojny punickiej"
+      },
+      "bio": {
+        "en": "Carthaginian commander who led an army across the Alps into Italy and won at Cannae. He was defeated by Scipio at Zama in 202 BC.",
+        "pl": "Kartagiński dowódca, który przeprowadził armię przez Alpy do Italii i zwyciężył pod Kannami. W 202 r. p.n.e. został pokonany przez Scypiona pod Zamą."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-hannibal.webp",
+      "figure": "/assets/worlds/rome/characters/figure-hannibal.webp"
+    },
+    {
+      "id": "marcus-aurelius",
+      "name": {
+        "en": "Marcus Aurelius",
+        "pl": "Marek Aureliusz"
+      },
+      "kind": "historical",
+      "faction": "rome",
+      "years": "121-180 AD",
+      "role": {
+        "en": "Philosopher emperor",
+        "pl": "Cesarz filozof"
+      },
+      "bio": {
+        "en": "Roman emperor from 161 to 180 who spent much of his reign defending the Danube frontier. His private notes became known as the Meditations.",
+        "pl": "Cesarz rzymski w latach 161-180, który większość panowania spędził na obronie granicy dunajskiej. Jego prywatne zapiski znamy jako Rozmyślania."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-marcus-aurelius.webp",
+      "figure": "/assets/worlds/rome/characters/figure-marcus-aurelius.webp"
+    },
+    {
+      "id": "centurion",
+      "name": {
+        "en": "Centurion",
+        "pl": "Centurion"
+      },
+      "kind": "type",
+      "faction": "rome",
+      "role": {
+        "en": "Commander of a century of about eighty men",
+        "pl": "Dowódca centurii liczącej około osiemdziesięciu żołnierzy"
+      },
+      "bio": {
+        "en": "A professional officer of the legion, recognised by a transverse helmet crest and a vine staff. Centurions drilled the soldiers and led them in battle.",
+        "pl": "Zawodowy oficer legionu, rozpoznawalny po poprzecznym grzebieniu hełmu i lasce z winorośli. Centurioni szkolili żołnierzy i prowadzili ich do boju."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-centurion.webp",
+      "figure": "/assets/worlds/rome/characters/figure-centurion.webp"
+    },
+    {
+      "id": "legionary",
+      "name": {
+        "en": "Legionary",
+        "pl": "Legionista"
+      },
+      "kind": "type",
+      "faction": "rome",
+      "role": {
+        "en": "Heavy infantry soldier of the legion",
+        "pl": "Ciężkozbrojny piechur legionu"
+      },
+      "bio": {
+        "en": "A Roman citizen serving for about twenty-five years, armed with a pilum, a short sword and a large shield. He also built roads and camps.",
+        "pl": "Obywatel rzymski służący około dwudziestu pięciu lat, uzbrojony w pilum, krótki miecz i duża tarczę. Budował też drogi i obozy."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-legionary.webp",
+      "figure": "/assets/worlds/rome/characters/figure-legionary.webp"
+    },
+    {
+      "id": "carthaginian",
+      "name": {
+        "en": "Carthaginian warrior",
+        "pl": "Wojownik kartagiński"
+      },
+      "kind": "type",
+      "faction": "carthage",
+      "role": {
+        "en": "Citizen soldier and spearman of Carthage",
+        "pl": "Obywatel-żołnierz i włócznik Kartaginy"
+      },
+      "bio": {
+        "en": "A spearman equipped with a round shield, a bronze helmet and a linen cuirass. Carthage also relied heavily on hired mercenaries.",
+        "pl": "Włócznik z okrągłą tarczą, brązowym hełmem i lnianym pancerzem. Kartagina w dużej mierze polegała też na najemnikach."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-carthaginian.webp",
+      "figure": "/assets/worlds/rome/characters/figure-carthaginian.webp"
+    },
+    {
+      "id": "gaul",
+      "name": {
+        "en": "Gaul",
+        "pl": "Gal"
+      },
+      "kind": "type",
+      "faction": "gaul",
+      "role": {
+        "en": "Celtic warrior of Gaul",
+        "pl": "Celtycki wojownik z Galii"
+      },
+      "bio": {
+        "en": "A warrior of the Celtic tribes of Gaul, known for a long moustache, a gold torc and a long oval shield. Many tribes fought Caesar in 58-50 BC.",
+        "pl": "Wojownik celtyckich plemion Galii, znany z długich wąsów, złotego torkwesu i długiej owalnej tarczy. Wiele plemion walczyło z Cezarem w latach 58-50 p.n.e."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-gaul.webp",
+      "figure": "/assets/worlds/rome/characters/figure-gaul.webp"
+    }
+  ]
+}
