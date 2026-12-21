@@ -1,0 +1,21 @@
+{
+  "explorers": [
+    {
+      "id": "explorer-se",
+      "name": {
+        "en": "Explorer (south-east)",
+        "pl": "Zwiadowca (południowy wschód)"
+      },
+      "role": "pirate",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/explorer-se.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-explorer.webp",
+      "frames": [
+        "/assets/worlds/rome/explorers/explorer-walk-se-1.webp",
+        "/assets/worlds/rome/explorers/explorer-walk-se-2.webp",
+        "/assets/worlds/rome/explorers/explorer-walk-se-3.webp",
+        "/assets/worlds/rome/explorers/explorer-walk-se-4.webp"
+      ]
+    }
+  ]
+}

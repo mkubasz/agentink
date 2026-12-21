@@ -30,10 +30,11 @@ const (
 	Campaigns    = "campaigns"
 	Characters   = "characters"
 	EmpireMap    = "empire-map"
+	Explorers    = "explorers"
 )
 
 // Names lists every contract in a fixed order.
-var Names = []string{Event, Question, Page, Zones, OCR, Answer, DecisionPack, Workflow, Profiles, Skills, World, Campaigns, Characters, EmpireMap}
+var Names = []string{Event, Question, Page, Zones, OCR, Answer, DecisionPack, Workflow, Profiles, Skills, World, Campaigns, Characters, EmpireMap, Explorers}
 
 // ErrInvalid wraps every validation failure.
 var ErrInvalid = errors.New("contracts: document does not match the schema")

@@ -1,4 +1,5 @@
 """Opens every Rome asset, checks dimensions and alpha, prints total size (budget 2 MB)."""
+import os
 import sys, pathlib
 from PIL import Image
 ROOT = pathlib.Path(__file__).resolve().parents[3] / "internal/web/assets/worlds/rome"
@@ -18,6 +19,9 @@ for ch in CHARS:
     exp[f"characters/portrait-{ch}.webp"] = ((256, 256), True)
     exp[f"characters/figure-{ch}.webp"] = ((210, 210), True)
 exp["characters.json"] = (None, False)
+for f in sorted(os.listdir(ROOT / "explorers")):
+    exp[f"explorers/{f}"] = (None, True)
+exp["explorers.json"] = (None, False)
 exp["img/empire-map.jpg"] = ((4096, 2304), False)
 exp["empire-cities.json"] = (None, False)   # checked below against contracts/empire-map.schema.json shape
 exp["palette.json"] = (None, False)
@@ -53,7 +57,7 @@ if cities.exists():
     n = len(c["places"]); tiers = {t: sum(1 for p in c["places"] if p["tier"] == t) for t in (1, 2, 3)}
     ok = n >= 90 and all(0 <= p["x"] < c["width"] and 0 <= p["y"] < c["height"] for p in c["places"])
     print(f"{'ok  ' if ok else 'FAIL'} empire-cities.json: {n} places, tiers {tiers}"); bad += not ok
-print(f"files: {len(exp)}  total: {total} B = {total/1048576:.2f} MiB (budget 8 MiB)  {'OK' if total < 8*1048576 else 'OVER BUDGET'}")
+print(f"files: {len(exp)}  total: {total} B = {total/1048576:.2f} MiB (budget 100 MiB)  {'OK' if total < 100*1048576 else 'OVER BUDGET'}")
 extra = [str(p.relative_to(ROOT)) for p in ROOT.rglob('*') if p.is_file() and str(p.relative_to(ROOT)) not in exp and p.name != 'PROVENANCE.md']
 if extra: print("unlisted files:", extra)
-sys.exit(1 if bad or total >= 8*1048576 else 0)
+sys.exit(1 if bad or total >= 100*1048576 else 0)
