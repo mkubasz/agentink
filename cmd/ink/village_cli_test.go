@@ -18,6 +18,7 @@ func findValidSlot(layout api.VillageLayout, skip [][2]int) (int, int) {
 	}
 
 	blocked := make(map[[2]int]bool)
+
 	for _, t := range layout.Tiles {
 		if t.Kind == "water" || t.Kind == "bridge" || t.Kind == "cliff" {
 			blocked[[2]int{t.GX, t.GY}] = true
@@ -35,6 +36,7 @@ func findValidSlot(layout api.VillageLayout, skip [][2]int) (int, int) {
 			}
 
 			ok := true
+
 			for _, b := range layout.Buildings {
 				dx := x - b.GX
 				if dx < 0 {
@@ -89,6 +91,7 @@ func TestCLI_VillageOrchestratorRoundTrip(t *testing.T) {
 
 	// Add a custom building on a valid rule-compliant free tile.
 	addX, addY := findValidSlot(pv.Layout, nil)
+
 	rAdd := ink(sock, nil, repo, "", "village", "add-building", "--type", "library", "--x", strconv.Itoa(addX), "--y", strconv.Itoa(addY), "--id", "b-payments", "--label", "Payments Lab", "--area", "payments", "--json")
 	if rAdd.code != exitOK {
 		t.Fatalf("add-building failed: %+v", rAdd)
@@ -108,6 +111,7 @@ func TestCLI_VillageOrchestratorRoundTrip(t *testing.T) {
 
 	// Verify spacing rule rejects placing a building adjacent to an existing one.
 	firstB := pv.Layout.Buildings[0]
+
 	adjX := firstB.GX + 1
 	if adjX >= pv.Layout.GridSize {
 		adjX = firstB.GX - 1
@@ -120,6 +124,7 @@ func TestCLI_VillageOrchestratorRoundTrip(t *testing.T) {
 
 	// Move building to another valid rule-compliant tile.
 	moveX, moveY := findValidSlot(pv.Layout, [][2]int{{addX, addY}})
+
 	rMove := ink(sock, nil, repo, "", "village", "move-building", "b-payments", "--x", strconv.Itoa(moveX), "--y", strconv.Itoa(moveY), "--json")
 	if rMove.code != exitOK {
 		t.Fatalf("move-building failed: %+v", rMove)
@@ -163,6 +168,7 @@ func TestCLI_VillageOrchestratorRoundTrip(t *testing.T) {
 
 	// Set full layout via stdin.
 	stdinJSON := `{"buildings":[{"id":"b-solo","type":"forge","label":"Solo Forge","gx":4,"gy":4}],"roads":["4,5"]}`
+
 	rSet := ink(sock, nil, repo, stdinJSON, "village", "set", "-", "--json")
 	if rSet.code != exitOK {
 		t.Fatalf("village set failed: %+v", rSet)

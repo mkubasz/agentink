@@ -129,6 +129,7 @@ func GenerateLayoutWithTheme(seed, style, theme string, wf *api.WorkflowDefiniti
 	}
 
 	roads := buildSmartRoadsAndBridges(buildings, hub, plazaTiles, terrain, size, occupied)
+
 	roadSet := make(map[gridCoord]bool, len(roads))
 	for _, r := range roads {
 		if gx, gy, err := parseCoordPairBounds(r, size); err == nil {
@@ -188,6 +189,7 @@ func DecorateLegacyTerrain(layout api.VillageLayout, seed string) api.VillageLay
 	// Mark an open center tile as plaza if unoccupied.
 	plazaTiles := make(map[gridCoord]bool)
 	cx, cy := size/2, size/2
+
 	for dy := -1; dy <= 0; dy++ {
 		for dx := -1; dx <= 0; dx++ {
 			c := gridCoord{cx + dx, cy + dy}
@@ -334,6 +336,7 @@ func carveMeanderingRiver(grid [][]api.VillageTile, size int, style string, rng 
 
 			if x > 1 && x < size-2 && rng.intn(100) < 38 {
 				step := rng.intn(3) - 1
+
 				ny := y + step
 				if ny >= 1 && ny <= size-2 {
 					if ny != y {
@@ -361,6 +364,7 @@ func carveMeanderingRiver(grid [][]api.VillageTile, size int, style string, rng 
 
 		if y > 1 && y < size-2 && rng.intn(100) < 38 {
 			step := rng.intn(3) - 1
+
 			nx := x + step
 			if nx >= 1 && nx <= size-2 {
 				if nx != x {
@@ -377,6 +381,7 @@ func carveMeanderingRiver(grid [][]api.VillageTile, size int, style string, rng 
 func carveSpringPond(grid [][]api.VillageTile, size int, theme string, rng *splitMix) {
 	// Place a scenic 2x2 or L-shaped koi/woodland pond near a side meadow.
 	px := 1 + rng.intn(max(1, size-4))
+
 	py := 1 + rng.intn(max(1, size-4))
 	if absInt(px-size/2) <= 1 && absInt(py-size/2) <= 1 {
 		px = size - 3
@@ -489,18 +494,21 @@ func placeBuildingsWithRules(
 
 	for _, idx := range order {
 		item := roster[idx]
+
 		bestCoord, found := pickBestBuildingTile(item, grid, size, style, hub, plaza, usedCoords, rng)
 		if !found {
 			return nil, false
 		}
 
 		item.GX = bestCoord.x
+
 		item.GY = bestCoord.y
 		if item.ID == "" {
 			item.ID = fmt.Sprintf("b-%s-%d", item.Type, idx+1)
 		}
 
 		placed[idx] = item
+
 		usedCoords = append(usedCoords, bestCoord)
 	}
 
@@ -537,12 +545,15 @@ func pickBestBuildingTile(
 	rng *splitMix,
 ) (gridCoord, bool) {
 	bestScore := math.Inf(-1)
+
 	var best gridCoord
+
 	found := false
 
 	for y := range size {
 		for x := range size {
 			c := gridCoord{x, y}
+
 			t := grid[y][x]
 			if isUnbuildableTerrain(t.Kind) || plaza[c] {
 				continue
@@ -568,6 +579,7 @@ func pickBestBuildingTile(
 				// Penalize vertical isometric overlap (same visual X column (x-y), close depth (x+y))
 				// so sprites and floating labels never stack directly on top of each other.
 				screenDX := absInt((x - y) - (u.x - u.y))
+
 				screenDY := absInt((x + y) - (u.x + u.y))
 				if screenDX == 0 && screenDY <= 4 {
 					isoPenalty += 32.0
@@ -804,7 +816,9 @@ func buildSmartRoadsAndBridges(
 func pickBuildingEntryTile(bPos, target gridCoord, grid [][]api.VillageTile, size int, occupied map[gridCoord]bool) (gridCoord, bool) {
 	dirs := [4]gridCoord{{0, 1}, {1, 0}, {0, -1}, {-1, 0}}
 	bestScore := math.MaxInt
+
 	var best gridCoord
+
 	found := false
 
 	for _, d := range dirs {
@@ -855,6 +869,7 @@ func findRoadPath(
 
 	for range n {
 		u := -1
+
 		best := math.MaxInt / 4
 		for i := range n {
 			if !visited[i] && dist[i] < best {
@@ -886,6 +901,7 @@ func findRoadPath(
 			}
 
 			stepCost := 3
+
 			switch {
 			case existingRoads[vc] || plaza[vc]:
 				stepCost = 1
@@ -943,6 +959,7 @@ func decorateBiomeProps(
 	for y := range size {
 		for x := range size {
 			c := gridCoord{x, y}
+
 			t := &grid[y][x]
 			if occupied[c] || roadSet[c] || plaza[c] || t.Kind == TileWater || t.Kind == TileBridge || t.Kind == TileCliff {
 				continue
@@ -1116,6 +1133,7 @@ func fallbackSafeLayout(roster []api.VillageBuilding, size int, theme, style, se
 		for x := 0; x < size && idx < len(roster); x += 2 {
 			item := roster[idx]
 			item.GX = x
+
 			item.GY = y
 			if item.ID == "" {
 				item.ID = fmt.Sprintf("b-%s-%d", item.Type, idx+1)

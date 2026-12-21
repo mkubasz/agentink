@@ -235,6 +235,7 @@ func (c *cli) villageMoveBuilding(args []string) error {
 	}
 
 	found := false
+
 	for i := range cur.Layout.Buildings {
 		if cur.Layout.Buildings[i].ID == pos[0] {
 			cur.Layout.Buildings[i].GX = *x
@@ -282,6 +283,7 @@ func (c *cli) villageRemoveBuilding(args []string) error {
 
 	next := make([]api.VillageBuilding, 0, len(cur.Layout.Buildings))
 	removed := false
+
 	for _, b := range cur.Layout.Buildings {
 		if b.ID == pos[0] {
 			removed = true
@@ -389,6 +391,7 @@ func formatVillage(pv api.ProjectVillage) string {
 	}
 
 	fmt.Fprintf(&b, "village %s (%s) · %dx%d · %s · %d buildings · %d roads\n", pv.Project, pv.Source, grid, grid, theme, len(pv.Layout.Buildings), len(pv.Layout.Roads))
+
 	if pv.Error != "" {
 		fmt.Fprintf(&b, "warning: %s\n", pv.Error)
 	}

@@ -1450,6 +1450,7 @@ func TestWebHandler_ServesCoreModulesAndDiskOverride(t *testing.T) {
 
 	// Embedded handler serves nested /assets/core/*.js with strict CSP and zero forbidden DOM sinks.
 	embedded := web.New(fstest.MapFS{})
+
 	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/format.js", "/assets/core/realtime.js"} {
 		rec := httptest.NewRecorder()
 		embedded.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, asset, nil))
@@ -1477,9 +1478,11 @@ func TestWebHandler_ServesCoreModulesAndDiskOverride(t *testing.T) {
 	// SharedWorker script gets worker-scoped CSP allowing connect-src 'self' for EventSource('/v1/events').
 	workerRec := httptest.NewRecorder()
 	embedded.ServeHTTP(workerRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/core/sse-worker.js", nil))
+
 	if workerRec.Code != http.StatusOK {
 		t.Fatalf("GET /assets/core/sse-worker.js = %d, want 200", workerRec.Code)
 	}
+
 	if csp := workerRec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; connect-src 'self'; script-src 'self'" {
 		t.Errorf("GET /assets/core/sse-worker.js CSP = %q, want worker CSP", csp)
 	}
@@ -2185,9 +2188,11 @@ func TestWebHandler_INK14VillageProceduralAndEdoInvariants(t *testing.T) {
 	}
 
 	var webpBytes int
+
 	for _, assetPath := range webpAssets {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, assetPath, nil))
+
 		if rec.Code != http.StatusOK {
 			t.Errorf("GET %s = %d, want 200", assetPath, rec.Code)
 		}
