@@ -94,3 +94,13 @@
   `internal/web/assets/core/realtime.js` (`DEFAULT_HUB_EVENTS`), because the
   SharedWorker silently drops unlisted event types even when `app.js` attaches
   a listener.
+- **Browser JS API contracts & mocks (INK-23):** derive every mocked `/v1/*`
+  payload and response unpacker in `internal/web/` directly from
+  `internal/platform/api/types.go` (or existing callers like
+  `question-dialog.js`) — `GET /v1/questions/{id}` wraps `body`/`options` under
+  `question` (not `raw`), `InboxRow` omits `options`/`body`,
+  `MissionView.wait_keys` is `[{key, label, tone}]` (not strings), and
+  `cloneMissionViewLocked` clears `shells`/`finished_shells`/`subagents`/
+  `wait_keys` on terminal missions (fall back to `/v1/missions/{id}/activity`)
+  — because Node unit tests pass on invented mock shapes and let live `inkd`
+  regressions reach browser QA.

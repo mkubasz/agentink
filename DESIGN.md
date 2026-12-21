@@ -102,7 +102,7 @@ Full: .impeccable/design-full.md (read a section when you need its detail)
 
 ## Components
 
-- **Topbar (`52px`, `.top-bar`)**: gałązka + nazwa, selektor projektu, status SSE (`live` / `reconnecting` / `offline`), wyszukiwanie `⌘K`, `Options ▾` (`EN | PL`, gęstość, motyw, `? Guide`) oraz pojedynczy przycisk `Estate Steward / Zarządca ⌘.` otwierający dokowany panel boczny (bez zdublowanego FAB).
+- **Topbar (`52px`, `.top-bar`)**: gałązka + nazwa, selektor projektu, status SSE (`live` / `reconnecting` / `offline`), wyszukiwanie `⌘K`, przełącznik `Zen Mode` (`⌘\` / `Ctrl+\`), `Options ▾` (gęstość, motyw, `? Guide`) oraz pojedynczy przycisk `Estate Steward / Zarządca ⌘.` otwierający dokowany panel boczny (bez zdublowanego FAB). Przełącznik języka `EN | PL` (`#profile-lang-bar`) nigdy nie pojawia się w `.top-bar` ani w paskach trybów skupienia (np. `.zen-topbar`) — żyje wyłącznie w `#profile-dialog`.
 - **Lewy rail (`.rpg-rail`)**: pogrupowany kropkowanym separatorem na **Praca** (`Village`, `World Map`, `Missions`, `Inbox`, `Board`), **Zasoby** (`Orders`, `Scout`, `Wiedza`, `Plany`) i przypięty u dołu `Profile`; na mobile (`≤980px`) jednowierszowy pasek poziomy bez zawijania.
 - **Przyciski i pigułki (`.btn`, `.pill`, `.segmented`)**: pełna ramka 1 px i rogi `8px` dla akcji, zaokrąglone pigułki (`9999px`, tekst `≥11px`) dla stanów; zasada jednego mchu (`#3d5c2b` wyłącznie dla akcji głównej), szałwia (`#b3c888` / `#1f2713`) dla rekomendacji/potwierdzeń, lawenda (`#56467f` / `#e4dbee`) wyłącznie dla powierzchni agenta.
 - **Karty i inspektory (`.spec-card`, `.building-inspector`, `.missions-detail-card`)**: tytuł `<h2>`/`Vollkorn` zawsze przed tagami i metadanymi, treść Markdown przez bezpieczne węzły DOM (`zero innerHTML`), destrukcyjne akcje (`Stop`) odseparowane z potwierdzeniem dwuklikiem.
@@ -111,7 +111,7 @@ Full: .impeccable/design-full.md (read a section when you need its detail)
 
 Dotyczą wyłącznie wbudowanego panelu `internal/web/` (zero-build `embed.FS`, `ADR 0011`, `ADR 0012`) i nigdy nie zmieniają płaskich reguł kartek e-ink w `internal/pages/`:
 
-- **Motyw i i18n**: start jawnie w jasnym pergaminie (`#f8f3e6`) z opcjonalnym trybem wieczornym (`#15180f`) przez `internal/web/assets/theme-init.js` (nigdy auto-switch `@media (prefers-color-scheme: dark)`) oraz pełnym przełącznikiem `EN | PL` (`internal/web/assets/steward/i18n.js`).
+- **Motyw i i18n**: start jawnie w jasnym pergaminie (`#f8f3e6`) z opcjonalnym trybem wieczornym (`#15180f`) przez `internal/web/assets/theme-init.js` (nigdy auto-switch `@media (prefers-color-scheme: dark)`) oraz pełnym przełącznikiem `EN | PL` (`#profile-lang-bar` wyłącznie w `#profile-dialog`, `internal/web/assets/steward/i18n.js`).
 - **Pięć głównych widoków**: **World Map** (polany projektów + pasek `All Settlements`), **Project Village** (izometryczna wyspa z budynkami w tym **Garrison**, etykiety pod budynkami na desktopie i pigułki `.village-mobile-buildings` na mobile; edycja budynku wyłącznie w trybie `Build Village`), **Quest Board** (auto-zwijanie pustych kolumn do `#kanban-collapsed-dock` z obsługą drag-and-drop), **Missions** (wyszukiwanie DSL z resetem `Esc` i walidacją inline), **Inbox / Orders / Base Plans**.
 - **Ścisły CSP bez inline `style=`**: wszystkie dynamiczne współrzędne i szerokości ustawiane wyłącznie przez CSSOM (`node.style.*`), nigdy `style="..."`, `setAttribute('style', ...)` ani `.cssText`.
 
