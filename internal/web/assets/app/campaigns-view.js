@@ -75,5 +75,28 @@ export function createCampaignsView({ el, getExpeditions, openNewDialog, focusEx
     );
   }
 
-  return { render };
+  /** Theatres anchored at a map place, with their derived status, for the map card. */
+  function theatresAt(placeId) {
+    const expeditions = getExpeditions();
+    const out = [];
+    for (const c of getWorldCampaigns(worlds.getActive())) {
+      for (const th of c.theatres) {
+        if (th.place !== placeId) continue;
+        const ref = campaignRef(c, th);
+        out.push({ campaign: c, theatre: th, status: theatreStatus(expeditions, ref), backing: theatreExpedition(expeditions, ref) });
+      }
+    }
+    return out;
+  }
+
+  function launch(campaign, theatre) {
+    const lang = document.documentElement.lang === 'pl' ? 'pl' : 'en';
+    openNewDialog({
+      topic: localized(theatre.topic, lang),
+      objective: localized(theatre.objective, lang),
+      campaignRef: campaignRef(campaign, theatre),
+    });
+  }
+
+  return { render, theatresAt, launch, openExpedition: (id) => focusExpedition(id) };
 }

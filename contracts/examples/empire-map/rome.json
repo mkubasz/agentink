@@ -1,0 +1,11 @@
+{
+  "image": "/assets/worlds/rome/img/empire-map.jpg",
+  "width": 4096,
+  "height": 2304,
+  "extent": {"west": -12, "east": 48, "south": 27, "north": 60},
+  "places": [
+    {"id": "roma", "name": {"en": "Rome", "pl": "Rzym"}, "lon": 12.5, "lat": 41.89, "kind": "capital", "tier": 1, "x": 1672.5, "y": 1269.6},
+    {"id": "carthago", "name": {"en": "Carthage", "pl": "Kartagina"}, "lon": 10.32, "lat": 36.85, "kind": "city", "tier": 1, "x": 1523.7, "y": 1621.4},
+    {"id": "cannae", "name": {"en": "Cannae", "pl": "Kanny"}, "lon": 16.13, "lat": 41.3, "kind": "battle", "tier": 3, "x": 1920.2, "y": 1310.8}
+  ]
+}

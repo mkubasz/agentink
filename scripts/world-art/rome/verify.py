@@ -18,6 +18,8 @@ for ch in CHARS:
     exp[f"characters/portrait-{ch}.webp"] = ((256, 256), True)
     exp[f"characters/figure-{ch}.webp"] = ((210, 210), True)
 exp["characters.json"] = (None, False)
+exp["img/empire-map.jpg"] = ((4096, 2304), False)
+exp["empire-cities.json"] = (None, False)   # checked below against contracts/empire-map.schema.json shape
 exp["palette.json"] = (None, False)
 bad = 0; total = 0
 for rel, (size, alpha) in sorted(exp.items()):
@@ -41,6 +43,16 @@ for rel, (size, alpha) in sorted(exp.items()):
     elif im.mode != "RGB": msg.append(f"mode {im.mode}")
     print(("FAIL " if msg else "ok   ") + f"{rel:34} {im.size[0]}x{im.size[1]} {im.mode:5} {n:>8} B " + "; ".join(msg))
     bad += bool(msg)
+emap = ROOT / "img/empire-map.jpg"
+if emap.exists() and emap.stat().st_size > 1_400_000:
+    print("FAIL img/empire-map.jpg is over 1.4 MB"); bad += 1
+cities = ROOT / "empire-cities.json"
+if cities.exists():
+    import json
+    c = json.loads(cities.read_text(encoding="utf-8"))
+    n = len(c["places"]); tiers = {t: sum(1 for p in c["places"] if p["tier"] == t) for t in (1, 2, 3)}
+    ok = n >= 90 and all(0 <= p["x"] < c["width"] and 0 <= p["y"] < c["height"] for p in c["places"])
+    print(f"{'ok  ' if ok else 'FAIL'} empire-cities.json: {n} places, tiers {tiers}"); bad += not ok
 print(f"files: {len(exp)}  total: {total} B = {total/1048576:.2f} MiB (budget 2 MiB)  {'OK' if total < 2*1048576 else 'OVER BUDGET'}")
 extra = [str(p.relative_to(ROOT)) for p in ROOT.rglob('*') if p.is_file() and str(p.relative_to(ROOT)) not in exp and p.name != 'PROVENANCE.md']
 if extra: print("unlisted files:", extra)

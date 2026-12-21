@@ -2,6 +2,7 @@
    progress is derived from the expeditions; nothing here touches the DOM. */
 
 const byWorld = new Map();
+const empireByWorld = new Map();
 
 const UNDERWAY = new Set(['planned', 'running', 'paused']);
 
@@ -56,19 +57,34 @@ export function getWorldCampaigns(worldId) {
   return byWorld.get(worldId) ?? [];
 }
 
+export function getEmpireMap(worldId) {
+  return empireByWorld.get(worldId) ?? null;
+}
+
 /** Fetch the campaigns of every pack that declares them. Failures leave that world without any. */
 export async function loadCampaigns(fetchFn, worlds) {
   const errors = [];
   for (const id of worlds.ids()) {
     const world = worlds.get(id);
-    if (!world?.campaigns) continue;
-    try {
-      const res = await fetchFn(world.campaigns);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setWorldCampaigns(id, (await res.json()).campaigns);
-    } catch (err) {
-      setWorldCampaigns(id, []);
-      errors.push(`${id}: ${err.message}`);
+    if (world?.campaigns) {
+      try {
+        const res = await fetchFn(world.campaigns);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setWorldCampaigns(id, (await res.json()).campaigns);
+      } catch (err) {
+        setWorldCampaigns(id, []);
+        errors.push(`${id}: ${err.message}`);
+      }
+    }
+    if (world?.empireMap) {
+      try {
+        const res = await fetchFn(world.empireMap);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        empireByWorld.set(id, await res.json());
+      } catch (err) {
+        empireByWorld.delete(id);
+        errors.push(`${id} map: ${err.message}`);
+      }
     }
   }
   return errors;

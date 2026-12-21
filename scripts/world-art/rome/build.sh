@@ -10,6 +10,7 @@ $PY buildings.py "$A/sprites"
 $PY tiles.py "$A/tiles"
 $PY misc.py "$A/sprites" "$A/icons"
 $PY characters.py "$A/characters"
+$PY empire.py "$A"   # img/empire-map.jpg + empire-cities.json
 $PY island.py "$A/img/island-empty.jpg"
 $PY map.py "$A/img/world-map.jpg"
 $PY verify.py
