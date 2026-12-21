@@ -3,7 +3,7 @@
    Pure DOM through `el`; positions use the CSSOM, never style attributes (strict CSP). */
 
 import { panelText } from '/assets/steward/i18n.js';
-import { formatYear, getEmpireMap, localized } from '/assets/app/campaigns.js';
+import { formatYear, getEmpireMap, getWorldLandmarks, localized } from '/assets/app/campaigns.js';
 import { worlds } from '/assets/app/worlds.js';
 import {
   centerOn, clampState, initialState, panBy, pinch, visibleTier, zoomAt, zoomRatio,
@@ -76,6 +76,7 @@ export function createEmpireMapView({ el, getTheatres, onLaunch, onOpenExpeditio
     const lang = document.documentElement.lang === 'pl' ? 'pl' : 'en';
     const t = panelText(lang);
     const items = getTheatres(place.id);
+    const landmarks = getWorldLandmarks(worlds.getActive()).filter((l) => l.place === place.id);
     const close = el('button', { type: 'button', class: 'btn btn-quiet btn-xs', 'aria-label': t.empireClose, onClick: () => closeCard() }, '×');
     ui.card.hidden = false;
     ui.card.replaceChildren(
@@ -83,6 +84,10 @@ export function createEmpireMapView({ el, getTheatres, onLaunch, onOpenExpeditio
         el('strong', {}, localized(place.name, lang)),
         el('span', { class: 'mono-meta' }, t[`empireKind_${place.kind}`] ?? place.kind),
         close),
+      landmarks.length === 0 ? el('span', { hidden: true }) : el('div', { class: 'empire-card-landmarks' },
+        ...landmarks.map((l) => el('figure', { class: 'empire-card-landmark', title: `${localized(l.name, lang)}${l.built ? ` (${l.built})` : ''}: ${localized(l.description, lang)}` },
+          el('img', { src: l.sprite, alt: localized(l.name, lang), width: 96, height: 96, loading: 'lazy' }),
+          el('figcaption', {}, localized(l.name, lang))))),
       ...(items.length === 0
         ? [el('p', { class: 'mono-meta' }, t.empireNoTheatre)]
         : items.map((it) => el('div', { class: 'empire-card-theatre', 'data-status': it.status },

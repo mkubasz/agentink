@@ -1,0 +1,19 @@
+{
+  "landmarks": [
+    {
+      "id": "forum-romanum",
+      "name": {
+        "en": "Forum Romanum",
+        "pl": "Forum Romanum"
+      },
+      "kind": "martian",
+      "built": "from 7th c. BC",
+      "description": {
+        "en": "The civic centre of Rome with the basilica, temples, rostra and triumphal route.",
+        "pl": "Centrum życia publicznego Rzymu z bazyliką, świątyniami, mównicą i drogą triumfalną."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/forum-romanum.webp"
+    }
+  ]
+}

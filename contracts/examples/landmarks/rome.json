@@ -1,0 +1,49 @@
+{
+  "landmarks": [
+    {
+      "id": "forum-romanum",
+      "name": {
+        "en": "Forum Romanum",
+        "pl": "Forum Romanum"
+      },
+      "kind": "roman",
+      "built": "from 7th c. BC",
+      "description": {
+        "en": "The civic centre of Rome with the basilica, temples, rostra and triumphal route.",
+        "pl": "Centrum życia publicznego Rzymu z bazyliką, świątyniami, mównicą i drogą triumfalną."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/forum-romanum.webp"
+    },
+    {
+      "id": "colosseum",
+      "name": {
+        "en": "Colosseum",
+        "pl": "Koloseum"
+      },
+      "kind": "roman",
+      "built": "70-80 AD",
+      "description": {
+        "en": "Elliptical amphitheatre of four storeys, built for gladiatorial games and public spectacles.",
+        "pl": "Eliptyczny amfiteatr o czterech kondygnacjach, zbudowany na igrzyska gladiatorów i widowiska."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/colosseum.webp"
+    },
+    {
+      "id": "pantheon",
+      "name": {
+        "en": "Pantheon",
+        "pl": "Panteon"
+      },
+      "kind": "roman",
+      "built": "118-128 AD",
+      "description": {
+        "en": "Temple of all the gods with a columned portico and a great concrete dome with an oculus.",
+        "pl": "Świątynia wszystkich bogów z portykiem kolumnowym i wielką betonową kopułą z otworem w szczycie."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/pantheon.webp"
+    }
+  ]
+}

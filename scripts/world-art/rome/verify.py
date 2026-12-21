@@ -22,6 +22,9 @@ exp["characters.json"] = (None, False)
 for f in sorted(os.listdir(ROOT / "explorers")):
     exp[f"explorers/{f}"] = (None, True)
 exp["explorers.json"] = (None, False)
+for f in sorted(os.listdir(ROOT / "landmarks")):
+    exp[f"landmarks/{f}"] = ((384, 384), True)
+exp["landmarks.json"] = (None, False)
 exp["img/empire-map.jpg"] = ((4096, 2304), False)
 exp["empire-cities.json"] = (None, False)   # checked below against contracts/empire-map.schema.json shape
 exp["palette.json"] = (None, False)
