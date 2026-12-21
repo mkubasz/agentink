@@ -16,8 +16,8 @@ exp["img/island-empty.jpg"] = ((1344, 756), False)
 exp["img/world-map.jpg"] = ((1344, 756), False)
 CHARS = "caesar cleopatra hannibal marcus-aurelius centurion legionary carthaginian gaul".split()
 for ch in CHARS:
-    exp[f"characters/portrait-{ch}.webp"] = ((256, 256), True)
-    exp[f"characters/figure-{ch}.webp"] = ((210, 210), True)
+    exp[f"characters/portrait-{ch}.webp"] = ((512, 512), True)
+    exp[f"characters/figure-{ch}.webp"] = ((384, 384), True)
 exp["characters.json"] = (None, False)
 for f in sorted(os.listdir(ROOT / "explorers")):
     exp[f"explorers/{f}"] = (None, True)
