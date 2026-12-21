@@ -156,7 +156,7 @@ export function createWorldMapController(ctx) {
               ? `${totalOpenQ} otwartych pytań czeka w osadach.`
               : activeMissionsCount > 0
                 ? `${activeMissionsCount} aktywnych misji agentów pracuje we włościach.`
-                : 'Spokój na leśnych polanach — gotowość do kolejnych wypraw.';
+                : panelText('pl').worldQuiet;
       } else {
         headline =
           totalCrit > 0
@@ -165,7 +165,7 @@ export function createWorldMapController(ctx) {
               ? `${totalOpenQ} open question${totalOpenQ === 1 ? '' : 's'} waiting across your settlements.`
               : activeMissionsCount > 0
                 ? `${activeMissionsCount} agent mission${activeMissionsCount === 1 ? '' : 's'} actively marching across the realm.`
-                : 'All quiet across the forest clearings — ready for new expeditions.';
+                : panelText('en').worldQuiet;
       }
 
       const counterBtn = (val, label, targetView, tone = '') =>
