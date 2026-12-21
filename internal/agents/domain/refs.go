@@ -27,12 +27,18 @@ var (
 	ErrNoTarget  = errors.New("agents: rex target requires block or session")
 )
 
+// OrchestratorHost marks a question asked on a registered machine: its answer goes
+// back over the link, to the daemon that wakes the agent there (ADR 0022).
+const OrchestratorHost = "host"
+
 // AgentRef records the orchestrator binding attached to one question.
 type AgentRef struct {
 	Orchestrator string
 	RexSession   string
 	RexBlock     string
 	RexServer    string
+	Host         string // the machine, for OrchestratorHost
+	MissionID    string // the mission on that machine; empty for a question outside one
 }
 
 // ValidateTarget checks that an orchestrator argument value cannot be parsed
@@ -71,8 +77,10 @@ func (r *Refs) Apply(e eventlog.Envelope) error {
 	}
 
 	var payload struct {
+		Host     string `json:"host"`
 		Question struct {
-			Agent *struct {
+			MissionID string `json:"mission_id"`
+			Agent     *struct {
 				Orchestrator string `json:"orchestrator"`
 				Rex          *struct {
 					Session string `json:"session"`
@@ -87,6 +95,18 @@ func (r *Refs) Apply(e eventlog.Envelope) error {
 		return fmt.Errorf("agents: bad %s payload in %s: %w", e.Type, e.ID, err)
 	}
 
+	id := questionID(e.Subject)
+
+	// The machine's agent is woken by its daemon; a pane it names is one of its
+	// own Rex, never the Mac's.
+	if payload.Host != "" {
+		r.mu.Lock()
+		r.byID[id] = AgentRef{Orchestrator: OrchestratorHost, Host: payload.Host, MissionID: payload.Question.MissionID}
+		r.mu.Unlock()
+
+		return nil
+	}
+
 	if payload.Question.Agent == nil || payload.Question.Agent.Orchestrator == "" {
 		return nil
 	}
@@ -97,8 +117,6 @@ func (r *Refs) Apply(e eventlog.Envelope) error {
 		ref.RexBlock = payload.Question.Agent.Rex.Block
 		ref.RexServer = payload.Question.Agent.Rex.Server
 	}
-
-	id := questionID(e.Subject)
 
 	r.mu.Lock()
 	r.byID[id] = ref

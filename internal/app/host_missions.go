@@ -96,6 +96,10 @@ func (a *App) settleHostCommand(ctx context.Context, _ string, c *hostpb.Command
 		return a.dispatch.SettleHostStop(ctx, s.GetMissionId(), end)
 	}
 
+	if ans := c.GetAnswers(); ans != nil {
+		a.settleHostAnswers(ctx, ans, out)
+	}
+
 	return nil
 }
 
@@ -127,7 +131,10 @@ func (f sinkFunc) Apply(ctx context.Context, host string, it hostlink.Item) (hos
 }
 
 func (a *App) hostSinks() map[string]hostlink.Sink {
-	return map[string]hostlink.Sink{"mission": sinkFunc(a.takeHostMission), "activity": sinkFunc(a.takeHostActivity)}
+	return map[string]hostlink.Sink{
+		"mission": sinkFunc(a.takeHostMission), "activity": sinkFunc(a.takeHostActivity),
+		"question": sinkFunc(a.takeHostQuestion), "withdraw": sinkFunc(a.takeHostWithdraw),
+	}
 }
 
 func refusedItem(reason string) (hostlink.Outcome, error) {
@@ -176,7 +183,7 @@ func (a *App) takeHostMission(ctx context.Context, host string, it hostlink.Item
 
 	err := a.dispatch.ApplyHostReport(ctx, host, it.MissionID, it.At, r)
 	if errors.Is(err, agentsdomain.ErrMissionNotFound) {
-		return refusedItem("the mission is not of this machine")
+		return refusedItem(notItsMission)
 	}
 
 	return hostlink.Outcome{State: hostlink.Accepted}, err
@@ -191,7 +198,7 @@ func (a *App) takeHostActivity(ctx context.Context, host string, it hostlink.Ite
 	}
 
 	if m.Host != host {
-		return refusedItem("the mission is not of this machine")
+		return refusedItem(notItsMission)
 	}
 
 	var rec api.MissionActivity

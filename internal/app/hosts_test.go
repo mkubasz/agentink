@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,8 +37,28 @@ type hostHub struct {
 	app     *app.App
 	dataDir string
 	addr    string
-	log     *bytes.Buffer
+	log     *lockedBuffer
 	stop    func()
+}
+
+// lockedBuffer is the hub's log output: its gRPC handlers write it while a test reads.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
 }
 
 func startHostHub(t *testing.T) *hostHub {
@@ -49,7 +70,7 @@ func startHostHub(t *testing.T) *hostHub {
 func startHostHubOn(t *testing.T, dataDir string) *hostHub {
 	t.Helper()
 
-	h := &hostHub{dataDir: dataDir, log: &bytes.Buffer{}}
+	h := &hostHub{dataDir: dataDir, log: &lockedBuffer{}}
 	logger := slog.New(slog.NewJSONHandler(h.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	a, err := app.New(config.Config{DataDir: h.dataDir}, "test", logger)

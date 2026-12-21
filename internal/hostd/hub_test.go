@@ -66,6 +66,7 @@ type hub struct {
 	losing  atomic.Int64           // replies to Push that still get lost
 	slow    atomic.Int64           // nanoseconds before a Push is looked at
 	mute    atomic.Bool            // no Hello
+	refuses atomic.Bool            // questions are refused
 	revoked atomic.Pointer[func()] // done once, before a revoked token gets its answer
 
 	mu       sync.Mutex
@@ -128,6 +129,10 @@ func (h *hub) Commands(req *hostpb.CommandsRequest, out hostpb.HostLink_Commands
 
 // Apply is the hub's sink of activity and of missions.
 func (h *hub) Apply(_ context.Context, _ string, it hostlink.Item) (hostlink.Outcome, error) {
+	if it.Kind == "question" && h.refuses.Load() {
+		return hostlink.Outcome{State: hostlink.Refused, Reason: "the mission is not of this machine"}, nil
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -173,7 +178,7 @@ func (h *hub) start() {
 
 	h.enroll = enrollhost.New(b, h.hosts, nil, func(string) bool { return true }, nil, nil)
 
-	link, err := hostlink.New(hostlink.Config{Hosts: h.hosts, Dir: h.dir, Sinks: map[string]hostlink.Sink{activity: h, "mission": h}})
+	link, err := hostlink.New(hostlink.Config{Hosts: h.hosts, Dir: h.dir, Sinks: map[string]hostlink.Sink{activity: h, "mission": h, "question": h, "withdraw": h}})
 	must(h.t, err)
 
 	h.link = link

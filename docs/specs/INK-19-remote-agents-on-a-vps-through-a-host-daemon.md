@@ -9,7 +9,7 @@ branch: main
 repo: agentink
 vault: Tickets/INK-19-remote-agents-on-a-vps-through-a-host-daemon
 created: 2026-12-19
-updated: 2026-12-20
+updated: 2026-12-21
 tags: [spec/INK-19, step/developer, branch/main, status/doing]
 ---
 <!-- spec-card -->
@@ -34,19 +34,19 @@ Pliki, wszystkie testy i powody są w notatce architekta, `## Work` §2 i §4; s
 - [x] 3. Łącze: bufor, `Push`, strumień `Commands`, epoki, pozycje odrzucone — D20 · proved by `TestHostLink_ReplayedBatchAppliesOnce`, `TestHostLink_LostSkippedReplyKeepsItem`, `TestHostLink_RestoredHubStillLaunches`, `TestDaemon_CommandRunsAtMostOnce`, `just race`
 - [x] 4. Misja na maszynie od startu do Stop, jeden katalog na spec — D14, Q3, Q4 · proved by `TestE2E_HostMissionLaunchToStop`, `TestHostMission_SlowCloneStaysLaunching`, `TestHostMission_StopWhileCloning`, `TestHostMission_ClonesPublicProjectWithoutKey`, `just race`
 - [x] 5. Przerwy: nieznana zamiast failed, restart huba, demona i maszyny, Stop czekający, luka, zegary, pusta powłoka w odtworzonym panelu — Q1 · proved by `TestHostMission_LaunchCutAfterSend`, `TestHostMission_LaunchNeverReceivedEnds`, `TestHostMission_StopOfUnknownMissionEnds`, `TestHostLink_MissionListsAreCompared`, `TestDaemon_RebootEndsLostMissions`, `TestDaemon_RestoredPaneIsNotTheMission`, `TestDaemon_LaunchCutBeforeIdentityIsChecked`, `TestSpool_OverflowLeavesGapAndKeepsQuestions`, `just race`
-- [ ] 6. Pytania i odpowiedzi, także zadane bez połączenia — Q1 · proved by `TestHostQuestion_AskedOfflineArrivesOnce`, `TestDeliverAnswer_HostQuestionGoesToItsMachine`, `TestDeliverAnswer_HostRoundWakesOnce`, `TestHostInput_NeverTypedIntoAnotherProgram`
+- [x] 6. Pytania i odpowiedzi, także zadane bez połączenia — Q1 · proved by `TestHostQuestion_AskedOfflineArrivesOnce`, `TestDeliverAnswer_HostQuestionGoesToItsMachine`, `TestDeliverAnswer_HostRoundWakesOnce`, `TestHostInput_NeverTypedIntoAnotherProgram`
 - [ ] 7. Gałąź na GitHubie: hub pobiera ją z maszyny, sprawdza i wypycha; klucze, pliki CI, commity z terminala, przepuszczenie — D14, D15, D17, D27, D28 · proved by `TestBranch_PushesOnlyItsOwnBranch`, `TestBranch_HostNeverChoosesTheAddress`, `TestBranch_HoldsPushOnKeyInAnyCommit`, `TestBranch_HoldsPushWithWorkflowFile`, `TestBranch_HoldsWorkflowWithAnyName`, `TestBranch_HubRestartContinuesWaiting`, `TestBranch_RestoredHubLearnsBranches`, `TestBranch_InventedMissionIsHeld`, `TestBranch_TerminalCommitWaitsForOwner`, `TestBranch_ReleaseSurvivesRebase`, `TestBranch_MergedMainIsNotChecked`, `TestBranch_WaitsForSleepingMac`, `just race`
 - [ ] 8. Zmiany od razu, plik na prośbę — Q5 · proved by `TestMissionChanges_HostMissionNeverReadsMacDir`, `TestHostFile_RefusesGitIgnoredAndOutside`
 - [x] 9. Panel etapu 1: maszyna w oknie misji, stany, wstrzymany push, lista maszyn; krok zaufania w `ink host project add` i "agent się jeszcze nie odezwał" — Q3, DQ4 · proved by `node --test internal/web/tests/hosts.test.mjs`, `TestHostProjectAdd_PrintsTrustStep`
 
 **Etap 2: specy i notatki**
 - [ ] 10. Treść speca na hubie: zapis, łączenie trzech wersji, numer — Q6, Q11 · proved by `TestMergeSpec_KeepsBothLogsAndHubWinsOverlap`, `TestApplySpec_FrontmatterNeverComesAsContent`, `TestApplySpec_ForbiddenMoveKeepsStepAndTakesText`, `TestApplySpec_HubAssignsNumber`
-- [ ] 11. Specy na VPS-ie: poza gałęzią, zmiana bez połączenia, `merge-main` — Q6, Q11 · proved by `TestHostSpecs_StayOutOfTheBranch`, `TestHostSpecs_OfflineMoveIsReplayed`, `TestHostWhere_BringsHubText`, `TestInkSpecNew_ByTitleOnHost`, `TestHostSpecs_MainChangedTheSpec`, `TestHostSpecs_TwoCopiesBothArrive`, `TestHostSpecs_GitVersionGivesWayToHubText`
-- [ ] 12. Spec-flow w trybie folderu, bez Obsidiana — Q9 · proved by `bash .agents/skills/spec-flow/scripts/flow.test.sh`
+- [ ] 11. Specy na VPS-ie: poza gałęzią, zmiana bez połączenia, `merge-main` — Q6, Q11 · proved by `TestHostSpecs_StayOutOfTheBranch`, `TestHostSpecs_OfflineMoveIsReplayed`, `TestHostWhere_BringsHubText`, `TestInkSpecNew_ByTitleOnHost`, `TestHostSpecs_MainChangedTheSpec`, `TestHostSpecs_TwoCopiesBothArrive`, `TestHostSpecs_GitVersionGivesWayToHubText` · follow-up (DQ6 A): `spec_new_title` odrzuca poprawny spec, gdy `SPEC_FLOW_ROOT` kończy się `/` (`flow.sh`, porównanie z `$SPEC_ROOT/${file##*/}`)
+- [x] 12. Spec-flow w trybie folderu, bez Obsidiana — Q9 · proved by `bash .agents/skills/spec-flow/scripts/flow.test.sh`
 - [ ] 13. Notatki na hubie, Obsidian, gdy włączony — D18, D19, D26 · proved by `TestSyncNotes_WorksWithObsidianOff`, `TestSyncNotes_NewerVaultNoteIsKept`, `TestSyncNotes_HubNewerThanVaultIsDelivered`, `TestSyncNotes_CutWriteIsRepeated`, `TestHostNotes_ActorStartsWithVaultEdit`
 
 **Etap 3: sesje z terminala, instalacja, dokumenty**
-- [ ] 14. Sesje otwarte ręcznie na VPS-ie — Q8, Q10 · proved by `TestHostSession_StopOnlyMarks`, `TestHostSession_ConnectNeverStopsIt`, `TestHostSession_ReopenStartsNothingOnMac`, `TestBranch_TerminalSessionInsideTurnHoldsPush`
+- [ ] 14. Sesje otwarte ręcznie na VPS-ie — Q8, Q10 · proved by `TestHostSession_StopOnlyMarks`, `TestHostSession_ConnectNeverStopsIt`, `TestHostSession_ReopenStartsNothingOnMac`, `TestBranch_TerminalSessionInsideTurnHoldsPush` · follow-up (DQ7 A): przekazanie wznowionej sesji gubione, gdy ps lub `Boot` zawiedzie w trakcie hooka (łańcuch przodków ucięty albo nadpisany; `internal/hostd/missions.go` `follow`, `lineageOf`, `newProgram`), wraz z testem „ps milczy w trakcie hooka”
 - [ ] 15. Instalacja, odinstalowanie, tunel pilnowany przez launchd, blok poleceń z `sudo` — D24 · proved by `TestUninstall_LeavesOtherClaudeSettings`, `TestUninstall_RefusesWithUnsentItems`, `TestHostTunnel_WritesLaunchAgent`, `TestInstall_PrintsRootBlock`, `TestHostLaunch_RefusedWithoutLinger`, `TestHostStatus_WarnsWhenMachineCanPush`
 - [ ] 16. Panel etapów 2 i 3: odrzucone wersje, notatki speca, sesje z terminala — D26, Q8 · proved by `node --test internal/web/tests/hosts.test.mjs`
 - [ ] 17. Dokumenty: `security.md`, `remote-host.md`, hook projektu, skill `ink` — D21, D28 · proved by `just gate`
@@ -149,3 +149,5 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 - 2026-12-20 22:08 — checkpoint after tasks 2–4: gate, race, e2e green on c7da7a9
 - 2026-12-20 22:08 — tasks 5 (hub+daemon) and 9 (panel) by two agents in worktrees (Q23 A)
 - 2026-12-21 00:58 — tasks 5 and 9 built by two agents (Q23 A); review 4 rounds to 0/0/0 open; gate, race, qa-host-local x5, rex rehearsal green
+- 2026-12-21 00:59 — tasks 6 and 12 by two agents in worktrees (Q23 A)
+- 2026-12-21 10:24 — answered: DQ6 A, DQ7 A; tasks 6 and 12 delta round 4 on tree 5e551fb

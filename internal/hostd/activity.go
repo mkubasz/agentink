@@ -43,6 +43,8 @@ func (d *Daemon) handleActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	d.missions.follow(r.Context(), r.PathValue("id"), peerOf(r.Context()))
+
 	switch err := d.keepActivity(d.missions.record(m), rec); {
 	case errors.Is(err, ErrTooLarge):
 		httpapi.WriteError(w, http.StatusRequestEntityTooLarge, err)
@@ -85,6 +87,8 @@ func (d *Daemon) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	d.missions.follow(r.Context(), req.MissionID, peerOf(r.Context()))
 
 	v := viewOf(d.missions.record(m))
 	httpapi.WriteJSON(w, http.StatusOK, api.RegisterMissionResponse{MissionID: v.MissionID, Project: v.Project, Mission: v})

@@ -135,6 +135,29 @@ func (h *Handler) Enqueue(_ context.Context, host string, cmd *hostpb.Command) (
 	return cmd.GetId(), nil
 }
 
+// Waiting is the commands to a machine that have not ended yet, oldest first.
+func (h *Handler) Waiting(host string) []*hostpb.Command {
+	h.mu.Lock()
+	l, ok := h.links[host]
+	h.mu.Unlock()
+
+	if !ok {
+		return nil
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	queued, _ := l.queue.After(0)
+	out := make([]*hostpb.Command, 0, len(queued))
+
+	for _, c := range queued {
+		out = append(out, c.Command)
+	}
+
+	return out
+}
+
 // number gives the next number. Numbers of all machines come from one row; each
 // machine sees it with holes.
 func (h *Handler) number(now time.Time) *hostpb.Seq {

@@ -284,7 +284,7 @@ func (c *Client) readWaitStream(ctx context.Context, body io.Reader, id string) 
 			continue
 		}
 
-		if strings.HasPrefix(trimmed, "data:") && (eventType == "AnswerConfirmed" || eventType == "AnswerDelivered" || eventType == "QuestionWithdrawn") {
+		if strings.HasPrefix(trimmed, "data:") && settles(eventType) {
 			fetchCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			q, qErr := c.Question(fetchCtx, id)
 
@@ -298,9 +298,20 @@ func (c *Client) readWaitStream(ctx context.Context, body io.Reader, id string) 
 }
 
 // isSettled reports whether waiting is over: the owner answered, or the
-// question was withdrawn and will never be answered.
+// question was withdrawn or, asked on a registered machine, refused by the hub,
+// and will never be answered.
 func isSettled(status string) bool {
-	return status == "confirmed" || status == "delivered" || status == "withdrawn"
+	return status == "confirmed" || status == "delivered" || status == "withdrawn" || status == "refused"
+}
+
+// settles is true for the events after which a question may be settled.
+func settles(event string) bool {
+	switch event {
+	case "AnswerConfirmed", "AnswerDelivered", "QuestionWithdrawn", "QuestionRefused":
+		return true
+	default:
+		return false
+	}
 }
 
 // Specs lists spec summaries matching optional query filters.

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/client"
 )
 
 const (
@@ -38,6 +39,7 @@ const (
 	flagHost    = "--host"
 
 	stateStopped = "stopped"
+	kindChoice   = "choice"
 )
 
 // hostRex stands in for Rex. It keeps the request of every launch, and a block ends as
@@ -45,6 +47,7 @@ const (
 // after it wrote asked.<n>. The agent's program is the process $REX_CHILD, which lives
 // as long as the test, in the launch's directory. Each launch makes its pane in the
 // project's session, as Rex does, so a launch whose answer was lost can be found.
+// What is typed into a pane is kept in <block>.typed, one line a paste.
 const hostRex = `#!/bin/sh
 D="$(dirname "$0")/rex"
 mkdir -p "$D"
@@ -81,6 +84,10 @@ case "$*" in
   B=$(sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
   if [ -f "$D/$B.closed" ]; then echo 'Error: block target "block:'$B'" not found' >&2; exit 3; fi
   if [ -f "$D/$B.process" ]; then cat "$D/$B.process"; else echo '{"last_exit":null,"foreground":{"name":"claude"},"child":{"pid":'"${REX_CHILD:-$PPID}"',"name":"claude","cwd":"'"$(cat "$D/$B.cwd" 2>/dev/null)"'"}}'; fi ;;
+*block.event*)
+  IN=$(cat)
+  B=$(echo "$IN" | sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
+  echo "$IN" >>"$D/$B.typed" ;;
 *block.close*)
   B=$(sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
   touch "$D/$B.closed"
@@ -659,6 +666,7 @@ func TestE2E_HostLocal(t *testing.T) {
 		"overflow":       qaOverflow,
 		"launch-cut":     qaLaunchCut,
 		"uncertain":      qaUncertain,
+		"question-cut":   qaQuestionCut,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1125,4 +1133,122 @@ func (r *hostRig) crashLaunch(n int, before ...string) api.MissionView {
 	r.t.Logf("after the crash: %s (%s)", m.Status, m.HostNote)
 
 	return m
+}
+
+// qaQuestionCut (the local G6 and G7): the agent on the machine asks while the link is
+// down; the question is there once when it is back. The owner answers in the Inbox
+// while the daemon is away; when it is back, the answer wakes the same pane once, with
+// the question's id and not the owner's words, and a restart wakes it no more.
+func qaQuestionCut(t *testing.T) {
+	t.Helper()
+
+	const words = "port 8090, owner-only-words"
+
+	r := newHostRig(t, rigOptions{})
+	m := r.launch(flagHost, hostName, "--profile", "claude", "work")
+	pane := r.vps.launches()[0].Env
+
+	r.stopHub()
+
+	r.vps.write("q.json", `{"kind":"decision","title":"Which port?","options":[{"key":"A","label":"8090"},{"key":"B","label":"8091"}]}`, 0o600)
+
+	var asked api.AskResponse
+	if out := r.agent(pane, "ask", "q.json", "--json"); json.Unmarshal([]byte(out), &asked) != nil || asked.QuestionID == "" {
+		t.Fatalf("ink ask while the hub is away: %s", out)
+	}
+
+	r.startHub()
+	r.connected()
+
+	hub := client.New(r.hub.path("d.sock"))
+
+	var q api.Question
+
+	waitFor(t, 20*time.Second, func() bool {
+		q, _ = hub.Question(t.Context(), asked.QuestionID)
+
+		return q.Status == "asked"
+	})
+
+	if q.Host != hostName || q.MissionID != m.MissionID {
+		t.Fatalf("on the hub: %+v", q)
+	}
+
+	r.stopHub() // the spool sends again what the hub did not say it took
+	r.startHub()
+	r.connected()
+	time.Sleep(2 * time.Second)
+
+	if n := r.inboxed(hub, asked.QuestionID); n != 1 {
+		t.Fatalf("the question is %d times in the Inbox", n)
+	}
+
+	r.stopVPS()
+
+	choice := map[string]api.AnswerField{kindChoice: {Kind: kindChoice, Value: "A", Confidence: 1, Confirmed: true}}
+	if _, err := hub.ConfirmAnswer(t.Context(), asked.QuestionID, api.ConfirmAnswerRequest{QuestionRev: 1, Words: words, Fields: choice}); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(time.Second)
+
+	if exists(r.vps.path("rex/b0.typed")) {
+		t.Fatal("a pane was typed into while its daemon was away")
+	}
+
+	r.startVPS()
+
+	waitFor(t, 20*time.Second, func() bool {
+		q, _ = hub.Question(t.Context(), asked.QuestionID)
+
+		return q.Status == "delivered"
+	})
+
+	r.stopVPS()
+	r.startVPS()
+	time.Sleep(2 * time.Second) // a wake sent again would have come by now
+
+	typed := strings.Split(strings.TrimSpace(string(mustRead(t, r.vps.path("rex/b0.typed")))), "\n")
+	t.Logf("the pane got %d wake(s): %s", len(typed), typed[0])
+
+	if len(typed) != 1 || !strings.Contains(typed[0], asked.QuestionID) || !strings.Contains(typed[0], "ink answer") || strings.Contains(typed[0], "owner-only-words") {
+		t.Fatalf("typed into the pane: %q", typed)
+	}
+
+	if got := r.mission(m.MissionID); got.Status != stateKey {
+		t.Fatalf("the mission after the answer: %+v", got)
+	}
+}
+
+// agent runs ink on the machine as the agent in a pane: with the variables its launch
+// gave it.
+func (r *hostRig) agent(pane map[string]string, args ...string) string {
+	r.t.Helper()
+
+	all := slices.Clone(r.vps.env)
+	for k, v := range pane {
+		all = append(all, k+"="+v)
+	}
+
+	return string(mustRun(r.t, inkCmd(binary(r.t, "ink"), args...), all, r.vps.home))
+}
+
+// inboxed counts the question's rows in the hub's Inbox.
+func (r *hostRig) inboxed(hub *client.Client, id string) int {
+	r.t.Helper()
+
+	rows, err := hub.Inbox(r.t.Context(), hostProject)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+
+	n := 0
+
+	for _, row := range rows {
+		if row.QuestionID == id {
+			n++
+		}
+	}
+
+	return n
 }

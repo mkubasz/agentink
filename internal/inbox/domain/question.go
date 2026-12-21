@@ -52,6 +52,8 @@ const (
 type Asked struct {
 	Question    json.RawMessage `json:"question"`
 	ContentHash string          `json:"content_hash"`
+	// Host is the registered machine whose agent asked; empty on the Mac (ADR 0022).
+	Host string `json:"host,omitempty"`
 }
 
 // head is the part of a question the inbox projections index.
@@ -212,7 +214,7 @@ func (in *Inbox) applyAsked(e eventlog.Envelope) error {
 		QuestionID: id, Project: e.Project, Rev: rev, Kind: h.Kind, Title: h.Title,
 		Critical: h.Critical, Status: StatusAsked,
 		SpecID: DeriveSpecID(h.SpecID, specPath), MissionID: h.MissionID, RoundID: h.RoundID, PlanID: h.PlanID, Area: h.Area,
-		Tags: append([]string(nil), h.Tags...), AskedAt: e.At,
+		Tags: append([]string(nil), h.Tags...), AskedAt: e.At, Host: d.Host,
 	}
 
 	return nil
@@ -399,6 +401,7 @@ func (qs *Questions) applyAsked(e eventlog.Envelope, id string) error {
 		Tags:     append([]string(nil), h.Tags...),
 		Question: append(json.RawMessage(nil), d.Question...),
 		AskedAt:  e.At,
+		Host:     d.Host,
 	}
 
 	return nil
@@ -463,6 +466,34 @@ func (qs *Questions) Get(id string) (api.Question, bool) {
 	return q, ok
 }
 
+// HostAwaiting returns the questions of registered machines whose confirmed answer
+// was neither delivered nor failed: answers that may not have gone on the link.
+func (qs *Questions) HostAwaiting() []api.Question {
+	qs.mu.RLock()
+
+	ids := make([]string, 0)
+
+	for id, q := range qs.byID {
+		if q.Host != "" && q.Status == StatusConfirmed && q.DeliveryError == "" {
+			ids = append(ids, id)
+		}
+	}
+
+	qs.mu.RUnlock()
+
+	slices.Sort(ids)
+
+	out := make([]api.Question, 0, len(ids))
+
+	for _, id := range ids {
+		if q, ok := qs.Get(id); ok {
+			out = append(out, q)
+		}
+	}
+
+	return out
+}
+
 // Rows returns inbox rows matching f, deriving PlanID through planLookup when
 // a question names a spec_id without an explicit plan_id.
 func (qs *Questions) Rows(f InboxFilter, planLookup PlanLookup) []api.InboxRow {
@@ -508,7 +539,7 @@ func matchQuestionRow(q api.Question, f InboxFilter, planLookup PlanLookup) (api
 		Kind: q.Kind, Title: q.Title, Critical: q.Critical, Status: q.Status,
 		SpecID: q.SpecID, MissionID: q.MissionID, RoundID: q.RoundID, PlanID: planID, Area: q.Area,
 		Tags: append([]string(nil), q.Tags...), AskedAt: q.AskedAt, AnsweredAt: cloneTimePtr(q.ConfirmedAt),
-		DeliveryError: q.DeliveryError, DeliveryFailedAt: cloneTimePtr(q.DeliveryFailedAt),
+		DeliveryError: q.DeliveryError, DeliveryFailedAt: cloneTimePtr(q.DeliveryFailedAt), Host: q.Host,
 	}, true
 }
 

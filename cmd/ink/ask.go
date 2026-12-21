@@ -94,7 +94,21 @@ func (c *cli) ask(args []string) error {
 		return err
 	}
 
-	return c.print(q, func() string { return formatQuestion(q) })
+	if err := c.print(q, func() string { return formatQuestion(q) }); err != nil {
+		return err
+	}
+
+	return refusal(q)
+}
+
+// refusal is the error of a question that the hub refused: asked on a registered
+// machine, it will never be answered.
+func refusal(q api.Question) error {
+	if q.Status != statusRefused {
+		return nil
+	}
+
+	return fmt.Errorf("question %s was refused by the hub: %s", q.QuestionID, q.Refusal)
 }
 
 func enrichQuestion(raw json.RawMessage, opts askOptions, getenv func(string) string) (json.RawMessage, error) {

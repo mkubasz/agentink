@@ -203,16 +203,11 @@ func clipResumeText(raw string, maxLen int) string {
 	return strings.TrimSpace(s[:maxLen-1]) + "…"
 }
 
-// canRetryDelivery reports whether questionID has a live rex delivery worker
-// and a rex target recorded in agentRefs (ADR 0023).
+// canRetryDelivery reports whether questionID has a target that the delivery
+// worker wakes: a rex pane while Rex delivery is on (ADR 0023), or a registered
+// machine (ADR 0022).
 func (a *App) canRetryDelivery(questionID string) bool {
-	if a.deliver == nil || a.agentRefs == nil {
-		return false
-	}
-
-	ref, ok := a.agentRefs.Get(questionID)
-
-	return ok && ref.Orchestrator == "rex"
+	return a.deliver.CanRetry(questionID)
 }
 
 // handleRetryDelivery handles POST /v1/questions/{id}/retry-delivery by
@@ -228,12 +223,6 @@ func (a *App) handleRetryDelivery(w http.ResponseWriter, r *http.Request) {
 	q, ok := a.questions.Get(id)
 	if !ok {
 		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("deliveranswer: unknown question %q", id))
-
-		return
-	}
-
-	if a.deliver == nil {
-		httpapi.WriteError(w, http.StatusConflict, errors.New("deliveranswer: rex delivery is disabled"))
 
 		return
 	}

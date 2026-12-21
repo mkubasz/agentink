@@ -1,6 +1,7 @@
 package hostd
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,6 +89,16 @@ type Spool struct {
 	size  int64
 
 	wake chan struct{}
+	told func(item *hostpb.Item, reason string) // of a refused item, and of one sent again ("")
+}
+
+// onTold is told, under the spool's lock, of each item the hub refused and of
+// each refused item sent again.
+func (s *Spool) onTold(fn func(item *hostpb.Item, reason string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.told = fn
 }
 
 // entry is an item on the disk.
@@ -656,6 +667,10 @@ func (s *Spool) refuse(e *entry, item *hostpb.Item, reason string) error {
 
 	s.notes[e.name()] = note
 
+	if s.told != nil {
+		s.told(item, reason)
+	}
+
 	return s.forget(e)
 }
 
@@ -719,6 +734,78 @@ func (s *Spool) Waiting() int {
 	return len(s.entries)
 }
 
+// each calls fn for every item of the kinds the spool holds, then for every refused
+// one with the hub's reason. Only those items are read, and a kind once read is
+// kept. An item whose file cannot be read is left out. fn runs under the spool's
+// lock.
+func (s *Spool) each(kinds []string, fn func(item *hostpb.Item, refusal string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	read := func(path string) (*hostpb.Item, bool) {
+		raw, err := os.ReadFile(path) //nolint:gosec // in the daemon's own data directory
+		item := &hostpb.Item{}
+
+		return item, err == nil && proto.Unmarshal(raw, item) == nil
+	}
+
+	for _, e := range s.entries {
+		if !slices.Contains(kinds, s.kindOf(e)) {
+			continue
+		}
+
+		if item, ok := read(s.path(e, itemExt)); ok {
+			fn(item, "")
+		}
+	}
+
+	for name, note := range s.notes {
+		if !slices.Contains(kinds, note.Kind) {
+			continue
+		}
+
+		if item, ok := read(filepath.Join(s.refused, name+itemExt)); ok {
+			fn(item, cmp.Or(note.Reason, stateRefused))
+		}
+	}
+}
+
+// dropRefused takes away the refused items of a kind that match: none of them can
+// be sent again. The item goes first: a note without its item is taken away at
+// the next start.
+func (s *Spool) dropRefused(kind string, match func(item *hostpb.Item) bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var failed error
+
+	for _, name := range slices.Sorted(maps.Keys(s.notes)) {
+		if s.notes[name].Kind != kind {
+			continue
+		}
+
+		path := filepath.Join(s.refused, name)
+
+		raw, err := os.ReadFile(path + itemExt) //nolint:gosec // in the daemon's own data directory
+		item := &hostpb.Item{}
+
+		if err != nil || proto.Unmarshal(raw, item) != nil || !match(item) {
+			continue
+		}
+
+		if err := s.drop(path + itemExt); err != nil {
+			failed = errors.Join(failed, err)
+
+			continue
+		}
+
+		delete(s.notes, name)
+		failed = errors.Join(failed, s.drop(path+noteExt))
+	}
+
+	return failed
+}
+
 // Refused lists the refused items, the newest 200, oldest first.
 func (s *Spool) Refused() []*hostpb.Refused {
 	s.mu.Lock()
@@ -767,6 +854,10 @@ func (s *Spool) Retry(id string) error {
 
 	if _, err := s.add(item, ""); err != nil {
 		return err
+	}
+
+	if s.told != nil {
+		s.told(item, "")
 	}
 
 	// The note goes last: without the item it says nothing, and the next start

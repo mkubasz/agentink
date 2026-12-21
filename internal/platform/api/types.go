@@ -67,6 +67,8 @@ type InboxRow struct {
 	DeliveryError    string     `json:"delivery_error,omitempty"`
 	DeliveryFailedAt *time.Time `json:"delivery_failed_at,omitempty"`
 	CanRetryDelivery bool       `json:"can_retry_delivery,omitempty"`
+	// Host is the registered machine whose agent asked; empty on the Mac (ADR 0022).
+	Host string `json:"host,omitempty"`
 }
 
 // Question is GET /v1/questions/{id}: where one question stands and, once
@@ -94,6 +96,11 @@ type Question struct {
 	DeliveryError    string          `json:"delivery_error,omitempty"`
 	DeliveryFailedAt *time.Time      `json:"delivery_failed_at,omitempty"`
 	CanRetryDelivery bool            `json:"can_retry_delivery,omitempty"`
+	// Host is the registered machine whose agent asked; empty on the Mac (ADR 0022).
+	Host string `json:"host,omitempty"`
+	// Refusal is why the hub refused a question asked on a registered machine;
+	// only that machine's socket shows it, with the status "refused".
+	Refusal string `json:"refusal,omitempty"`
 }
 
 // Device is a reader with WebDAV access to some projects (ADR 0001, ink).

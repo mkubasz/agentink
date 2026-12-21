@@ -33,6 +33,9 @@ const (
 	keepMissions = 1000
 
 	defaultPoll = 3 * time.Second
+
+	// defaultAdopt is how long a resumed session may wait for a hook to name it.
+	defaultAdopt = 2 * time.Minute
 )
 
 var (
@@ -40,6 +43,7 @@ var (
 	errSpecBusy   = errors.New("the spec has a mission there already")
 	errStopped    = errors.New("the mission was stopped before it started")
 	errNotRunning = errors.New("the mission does not run there")
+	errNotHeard   = errors.New("the agent's session goes on in a new program that no hook has named yet")
 )
 
 // Launcher is what the daemon runs missions with. All of it is this machine's own:
@@ -50,6 +54,7 @@ type Launcher struct {
 	Skills   *domain.SkillsCatalog
 	InkBin   string        // the `ink` that the account's hooks run
 	Poll     time.Duration // how often Rex is asked about live missions; 0 is 3 s
+	Adopt    time.Duration // how long a resumed session may wait for a hook to name it; 0 is 2 min
 	Machine  Machine       // who a process is; nil is this system's own
 }
 
@@ -83,8 +88,11 @@ func (r *missionRecord) live() bool {
 }
 
 type mission struct {
-	changing    sync.Mutex  // held by the one who moves the mission on
-	identifying atomic.Bool // its launch still asks Rex for the program: a look leaves it
+	changing    sync.Mutex              // held by the one who moves the mission on
+	identifying atomic.Bool             // its launch still asks Rex for the program: a look leaves it
+	heard       atomic.Pointer[lineage] // whom a hook came from, until the mission is free to take it
+
+	unnamed time.Time // since when its pane holds a session no hook named; guarded by changing
 
 	// Guarded by missions.mu.
 	rec      missionRecord
@@ -521,7 +529,34 @@ func (s *missions) askToStop(c *hostpb.Stop) *mission {
 }
 
 func (s *missions) input(ctx context.Context, c *hostpb.Input) Outcome {
-	m := s.find(c.GetMissionId())
+	if c.GetKey() == "" {
+		return s.typeInto(ctx, c.GetMissionId(), func(h domain.LaunchHandle) error {
+			return s.launcher.Runtime.SendInput(ctx, h, c.GetText())
+		})
+	}
+
+	keys, ok := s.launcher.Runtime.(domain.KeySender)
+	if !ok {
+		return refused(domain.ErrUnsupportedOp)
+	}
+
+	return s.typeInto(ctx, c.GetMissionId(), func(h domain.LaunchHandle) error { return keys.SendKey(ctx, h, c.GetKey()) })
+}
+
+// wake types the prompt that tells the mission's agent its answers are there.
+func (s *missions) wake(ctx context.Context, mission, prompt string) Outcome {
+	if s.launcher.Runtime == nil {
+		return refused(errNotRunning)
+	}
+
+	return s.typeInto(ctx, mission, func(h domain.LaunchHandle) error { return s.launcher.Runtime.SendInput(ctx, h, prompt) })
+}
+
+// typeInto types into a running mission's pane, once its program is known to be
+// the one launched: a shell would take the text for a command (ADR 0022: a pane is
+// not the program). Another program ends the mission, and nothing is typed.
+func (s *missions) typeInto(ctx context.Context, mission string, do func(domain.LaunchHandle) error) Outcome {
+	m := s.find(mission)
 	if m == nil {
 		return refused(errNotRunning)
 	}
@@ -534,24 +569,208 @@ func (s *missions) input(ctx context.Context, c *hostpb.Input) Outcome {
 		return refused(errNotRunning)
 	}
 
-	// Nothing is typed into a pane whose program is another: a shell would take it
-	// for a command.
-	if why := s.verify(ctx, rec, nil, true); why != "" {
+	if s.takeHeard(ctx, m, rec) {
+		rec = s.record(m)
+	}
+
+	// Who is in the pane is known before anything is typed: when Rex does not say,
+	// nothing is, and the input stays where it came from.
+	res, err := s.launcher.Runtime.Inspect(ctx, *rec.Handle)
+	if err != nil {
+		return refused(fmt.Errorf("rex did not say what runs in the pane: %w", err))
+	}
+
+	if res.State != domain.InspectRunning {
+		return refused(errNotRunning) // watch ends it, with what Rex said
+	}
+
+	if s.resumed(ctx, rec, res.Child) {
+		return refused(errNotHeard)
+	}
+
+	if why := s.verify(ctx, rec, res.Child, true); why != "" {
 		s.end(m, domain.MissionStatusFailed, why, nil)
 
 		return refused(errors.New(why))
 	}
 
-	if c.GetKey() == "" {
-		return outcomeOf(s.launcher.Runtime.SendInput(ctx, *rec.Handle, c.GetText()))
+	return outcomeOf(do(*rec.Handle))
+}
+
+// resumed is true when the pane holds the profile's program on the same boot, in
+// a process other than the one known, and the one known is gone: the agent's
+// session went on in it. Until a hook from under it names it, nothing is typed
+// into it, and the mission stays.
+func (s *missions) resumed(ctx context.Context, rec missionRecord, child *domain.InspectChild) bool {
+	if child == nil || !rec.Program.known() || child.PID == rec.Program.PID || !s.isProgramOf(rec.Profile, child) {
+		return false
 	}
 
-	keys, ok := s.launcher.Runtime.(domain.KeySender)
-	if !ok {
-		return refused(domain.ErrUnsupportedOp)
+	if boot, err := s.machine().Boot(ctx); err != nil || boot != rec.Program.Boot {
+		return false
 	}
 
-	return outcomeOf(keys.SendKey(ctx, *rec.Handle, c.GetKey()))
+	start, err := s.machine().Started(ctx, rec.Program.PID)
+
+	return err != nil || start != rec.Program.Start // a system that does not say is no proof it runs
+}
+
+// unnamedTooLong is true when the pane has held a session that no hook named for
+// longer than a resume takes. The caller holds m.changing.
+func (s *missions) unnamedTooLong(m *mission) bool {
+	now := s.now()
+	if m.unnamed.IsZero() {
+		m.unnamed = now
+	}
+
+	return now.Sub(m.unnamed) > cmp.Or(s.launcher.Adopt, defaultAdopt)
+}
+
+// follow takes, as the mission's program, the process in its pane that a hook
+// came from under: a resumed session is the new program. peer is the process
+// that sent the hook. The hook's process ends with its call, so whom it came from
+// is read now, while it runs. A busy mission keeps that for whoever holds it next.
+func (s *missions) follow(ctx context.Context, mission string, peer int) {
+	m := s.find(mission)
+	if m == nil || peer <= 0 || s.launcher.Runtime == nil {
+		return
+	}
+
+	rec := s.record(m)
+	if rec.Status != domain.MissionStatusRunning || rec.Handle == nil || !rec.Program.known() {
+		return
+	}
+
+	// Each hook calls: while the program launched runs, nobody took over its pane.
+	if start, err := s.machine().Started(ctx, rec.Program.PID); err == nil && start == rec.Program.Start {
+		return
+	}
+
+	line := s.lineageOf(ctx, peer)
+	m.heard.Store(&line)
+
+	if !m.changing.TryLock() {
+		return // the look or the wake that holds it takes it, or the next look
+	}
+	defer m.changing.Unlock()
+
+	s.takeHeard(ctx, m, s.record(m))
+}
+
+// takeHeard takes, as the mission's program, the process a hook came from under,
+// when it is the resumed session in its pane: true when it did. The caller holds
+// m.changing.
+func (s *missions) takeHeard(ctx context.Context, m *mission, rec missionRecord) bool {
+	line := m.heard.Swap(nil)
+	if line == nil || rec.Status != domain.MissionStatusRunning || rec.Handle == nil || !rec.Program.known() {
+		return false
+	}
+
+	p, found := s.newProgram(ctx, rec, *line)
+	if found == notYet {
+		m.heard.CompareAndSwap(nil, line) // the next look or wake asks again
+
+		return false
+	}
+
+	if found != takenOver {
+		return false
+	}
+
+	if err := s.keep(m, func(r *missionRecord) { r.Program = &p }); err != nil {
+		s.logger.Warn("a mission's new program is not stored", slog.String("mission", rec.ID), slog.Any("error", err))
+		m.heard.CompareAndSwap(nil, line)
+
+		return false
+	}
+
+	m.unnamed = time.Time{}
+
+	s.logger.Info("a mission's session goes on in a new program", slog.String("mission", rec.ID), slog.Int("pid", p.PID))
+
+	return true
+}
+
+// What a hook's process is to a mission's pane.
+type takeover int
+
+const (
+	notIt     takeover = iota // the program launched runs, or the hook is not from under the pane's
+	notYet                    // Rex or the system did not answer: ask again
+	takenOver                 // the session resumed in the pane, and the hook came from under it
+)
+
+// newProgram is the program that took over the mission's pane, when the hook came
+// from under it: a resumed session in the same pane.
+func (s *missions) newProgram(ctx context.Context, rec missionRecord, line lineage) (program, takeover) {
+	start, err := s.machine().Started(ctx, rec.Program.PID)
+	if err != nil {
+		return program{}, notYet
+	}
+
+	if start == rec.Program.Start {
+		return program{}, notIt // the program launched still runs
+	}
+
+	res, err := s.launcher.Runtime.Inspect(ctx, *rec.Handle)
+	if err != nil {
+		return program{}, notYet
+	}
+
+	if res.State != domain.InspectRunning || !s.resumed(ctx, rec, res.Child) {
+		return program{}, notIt
+	}
+
+	start, err = s.machine().Started(ctx, res.Child.PID)
+
+	switch {
+	case err != nil:
+		return program{}, notYet
+	case start == "" || !line.holds(res.Child.PID, start):
+		return program{}, notIt // gone already, or not the one the hook came from under
+	default:
+		return program{Boot: rec.Program.Boot, PID: res.Child.PID, Start: start, Name: res.Child.Name}, takenOver
+	}
+}
+
+// maxDepth is how far up from a hook its agent's program may be.
+const maxDepth = 16
+
+// forebear is a process a hook came from under; its start time names it for as
+// long as it runs.
+type forebear struct {
+	PID   int
+	Start string
+}
+
+// lineage is the parents of a hook's process, the nearest first.
+type lineage []forebear
+
+// lineageOf reads the parents of peer while it runs.
+func (s *missions) lineageOf(ctx context.Context, peer int) lineage {
+	var line lineage
+
+	for pid, depth := peer, 0; pid > 1 && depth < maxDepth; depth++ {
+		parent, err := s.machine().Parent(ctx, pid)
+		if err != nil || parent <= 1 {
+			break
+		}
+
+		start, err := s.machine().Started(ctx, parent)
+		if err != nil || start == "" {
+			break
+		}
+
+		line = append(line, forebear{PID: parent, Start: start})
+		pid = parent
+	}
+
+	return line
+}
+
+// holds is true when the process pid that started at start is among the parents.
+func (l lineage) holds(pid int, start string) bool {
+	return slices.Contains(l, forebear{PID: pid, Start: start})
 }
 
 func outcomeOf(err error) Outcome {
@@ -648,7 +867,15 @@ func (s *missions) judge(ctx context.Context, m *mission, rec missionRecord, res
 		s.ended(m, res, reasonOf(rec, boot))
 	case cut:
 		s.adopt(ctx, m, res)
+	case s.resumed(ctx, rec, res.Child):
+		// The session went on in a new process of the same program: its hook names
+		// it, or, when none does in time, the program is gone.
+		if !s.takeHeard(ctx, m, rec) && s.unnamedTooLong(m) {
+			s.end(m, domain.MissionStatusFailed, reasonProgramGone, nil)
+		}
 	case rec.Program != nil && (deep || res.Child != nil):
+		m.unnamed = time.Time{} // the pane holds no unnamed session now
+
 		if why := s.verify(ctx, rec, res.Child, deep); why != "" {
 			s.end(m, domain.MissionStatusFailed, why, nil)
 		}

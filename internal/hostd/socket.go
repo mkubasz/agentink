@@ -29,6 +29,10 @@ func (d *Daemon) handler() http.Handler {
 	mux.HandleFunc("GET /v1/missions/{id}", d.handleMission)
 	mux.HandleFunc("POST /v1/missions/register", d.handleRegister)
 	mux.HandleFunc("POST /v1/missions/{id}/activity", d.handleActivity)
+	mux.HandleFunc("POST /v1/questions", d.handleAsk)
+	mux.HandleFunc("GET /v1/questions/{id}", d.handleQuestion)
+	mux.HandleFunc("POST /v1/questions/{id}/withdraw", d.handleWithdraw)
+	mux.HandleFunc("GET /v1/events", d.handleEvents)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		httpapi.WriteError(w, http.StatusNotFound, errNotHere)
 	})

@@ -64,12 +64,15 @@ type Daemon struct {
 	hello    time.Duration
 	logger   *slog.Logger
 
-	spool    *Spool
-	ledger   *Ledger
-	runner   *runner
-	projects *projects
-	missions *missions
-	lock     *os.File
+	spool     *Spool
+	ledger    *Ledger
+	runner    *runner
+	projects  *projects
+	missions  *missions
+	questions *questions
+	// withdrawing keeps two withdrawals of a question from both reaching the spool.
+	withdrawing sync.Mutex
+	lock        *os.File
 
 	mu      sync.Mutex
 	id      Identity // a join beside the daemon changes it
@@ -162,6 +165,13 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 		d.spool.SetLimit(d.spoolCap)
 	}
 
+	if d.questions, err = openQuestions(d.dataDir, d.now, d.logger); err != nil {
+		return err
+	}
+
+	d.questions.reconcile(d.spool)
+	d.spool.onTold(d.questions.told)
+
 	if d.ledger, err = OpenLedger(d.dataDir); err != nil {
 		return err
 	}
@@ -184,6 +194,8 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 	default:
 		exec = refuseAll{}
 	}
+
+	exec = answering{Executor: exec, d: d}
 
 	d.runner = &runner{
 		exec: exec, ledger: d.ledger, spool: d.spool, now: d.now, logger: d.logger, failed: d.endSession, pause: d.pause,
@@ -224,7 +236,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	go func() {
 		defer cancel() // without its socket the daemon is of no use to `ink`
 
-		served <- httpapi.ServeWithOptions(ctx, ln, d.handler(), httpapi.WithLogger(d.logger))
+		served <- d.serve(ctx, ln)
 	}()
 
 	var watching sync.WaitGroup

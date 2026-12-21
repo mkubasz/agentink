@@ -19,7 +19,7 @@ import (
 
 // projectKinds are the kinds that mean nothing outside a project. The others may
 // come without one, from a session opened by hand outside any.
-var projectKinds = []string{"mission", "changes", "file", "branch", "spec", "note"}
+var projectKinds = []string{"mission", "changes", "file", "branch", "spec", "note", "question", "withdraw"}
 
 // Push applies a batch in order and stops at the first item that cannot be
 // applied now: the reply then ends before it, and the machine sends the rest

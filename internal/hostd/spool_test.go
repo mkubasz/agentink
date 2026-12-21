@@ -21,6 +21,7 @@ const (
 	activity = "activity"
 	branch   = "branch"
 	question = "question"
+	untaken  = "wish" // a kind that no hub takes
 	accepted = "accepted"
 )
 

@@ -86,6 +86,8 @@ type App struct {
 	inbox                *inboxdomain.Inbox
 	questions            *inboxdomain.Questions
 	confirm              *confirmanswer.Handler
+	ask                  *askquestion.Handler
+	withdraw             *withdrawquestion.Handler
 	devices              *inkdomain.Devices
 	pages                *inkdomain.Pages
 	agentRefs            *agentsdomain.Refs
@@ -185,6 +187,8 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	})
 	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
 	a.confirm = confirmanswer.New(a.bus, a.questions, nil)
+	a.ask = askquestion.New(a.bus, a.registry, nil)
+	a.withdraw = withdrawquestion.New(a.bus, a.questions, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
 	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
 	a.workflowHandler = manageworkflow.New(a.registry, a.workflowLib, a.scanner, a.bus, nil)
@@ -246,7 +250,13 @@ func (a *App) wire() error {
 		return err
 	}
 
-	return a.hostLink.Recover(context.Background())
+	if err := a.hostLink.Recover(context.Background()); err != nil {
+		return err
+	}
+
+	a.resendHostAnswers(context.Background())
+
+	return nil
 }
 
 func (a *App) subscribeProjections() {
@@ -462,15 +472,18 @@ func (a *App) wireOptionalWorkers() {
 		a.bus.React("specflow.obsidianbackup", a.obsBackup.Handle, specdomain.EventSpecChanged)
 	}
 
-	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
-		a.deliver = deliveranswer.New(deliveranswer.Options{
-			Bus:    a.bus,
-			Refs:   a.agentRefs,
-			RexBin: a.cfg.RexBin,
-			Logger: a.logger,
-		})
-		a.bus.React("agents.deliveranswer", a.deliver.Handle, agentsdomain.EventConfirmed, agentsdomain.EventBatchConfirmed)
+	// The answers of a machine's questions go back over the link at any config; a
+	// Rex here is woken only when one is configured.
+	a.deliver = deliveranswer.New(deliveranswer.Options{
+		Bus:    a.bus,
+		Refs:   a.agentRefs,
+		RexBin: a.cfg.RexBin,
+		Hosts:  hostAnswers{a},
+		Logger: a.logger,
+	})
+	a.bus.React("agents.deliveranswer", a.deliver.Handle, agentsdomain.EventConfirmed, agentsdomain.EventBatchConfirmed)
 
+	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
 		if a.cfg.EnableAgentLaunch {
 			a.runtime = a.observe(agentsdomain.NewRexRuntime(agentsdomain.RexRuntimeOptions{
 				RexBin:    a.cfg.RexBin,
@@ -750,12 +763,12 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/villages", http.HandlerFunc(a.village.HandleList))
 	mux.Handle("GET /v1/village-styles", http.HandlerFunc(a.village.HandleStyles))
 	mux.Handle("GET /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleGet))
-	mux.Handle("POST /v1/questions", askquestion.New(a.bus, a.registry, nil))
+	mux.Handle("POST /v1/questions", a.ask)
 	mux.Handle("GET /v1/inbox", inboxHandler)
 	mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions, getquestion.WithPlanLookup(a.specstore.PlanIDForSpec), getquestion.WithRetryCheck(a.canRetryDelivery)))
 	mux.Handle("POST /v1/questions/{id}/answer", a.confirm)
 	mux.Handle("POST /v1/questions/confirm-batch", http.HandlerFunc(a.confirm.HandleBatch))
-	mux.Handle("POST /v1/questions/{id}/withdraw", withdrawquestion.New(a.bus, a.questions, nil))
+	mux.Handle("POST /v1/questions/{id}/withdraw", a.withdraw)
 	mux.Handle("GET /v1/events", a.sse)
 	qAdapter := specQuestionsAdapter{qs: a.questions, store: a.specstore}
 	mux.Handle("GET /v1/workflows", http.HandlerFunc(a.scanner.HandleListWorkflows))

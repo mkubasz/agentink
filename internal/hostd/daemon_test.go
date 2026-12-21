@@ -301,7 +301,7 @@ func TestDaemon_RevokeEndsIt(t *testing.T) {
 
 	h := startHub(t)
 	dir := h.machine()
-	spooled(t, dir, question, 1) // the hub refuses it, so it stays here
+	spooled(t, dir, untaken, 1) // the hub refuses it, so it stays here
 
 	m := run(t, dir, hostd.Config{})
 	eventually(t, "the refusal", func() bool { return len(m.Status().Refused) == 1 })
@@ -389,7 +389,7 @@ func TestDaemon_KnowsItsGrantsWithoutTheHub(t *testing.T) {
 
 	h := startHub(t)
 	dir := h.machine()
-	spooled(t, dir, question, 1)
+	spooled(t, dir, untaken, 1)
 
 	m := run(t, dir, hostd.Config{Limit: 5})
 	eventually(t, "the hub knows the refusal", func() bool {
@@ -419,7 +419,7 @@ func TestHostLink_RefusalSurvivesALostReply(t *testing.T) {
 
 	h := startHub(t)
 	dir := h.machine()
-	spooled(t, dir, question, 1) // this hub takes no questions
+	spooled(t, dir, untaken, 1) // this hub takes no such items
 	h.losing.Store(1)
 
 	m := run(t, dir, hostd.Config{})
@@ -661,7 +661,7 @@ func TestHostLink_HubHearsOfARemovedItem(t *testing.T) {
 
 	h := startHub(t)
 	dir := h.machine()
-	spooled(t, dir, question, 1)
+	spooled(t, dir, untaken, 1)
 
 	m := run(t, dir, hostd.Config{})
 	listed := func() int {

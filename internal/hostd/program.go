@@ -39,6 +39,8 @@ type Machine interface {
 	// Started is when the process started, as the system says it; empty when there
 	// is no such process.
 	Started(ctx context.Context, pid int) (string, error)
+	// Parent is the parent of a process; 0 when there is no such process.
+	Parent(ctx context.Context, pid int) (int, error)
 }
 
 // program is who a mission's agent is. The boot id is written with the launch, the
@@ -118,6 +120,61 @@ func (OSMachine) Started(ctx context.Context, pid int) (string, error) {
 	}
 
 	return strings.TrimSpace(string(out)), nil
+}
+
+// Parent returns the parent of a process.
+func (OSMachine) Parent(ctx context.Context, pid int) (int, error) {
+	if pid <= 0 {
+		return 0, nil
+	}
+
+	if runtime.GOOS == "linux" {
+		raw, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "stat"))
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+
+		if err != nil {
+			return 0, fmt.Errorf("hostd: process %d: %w", pid, err)
+		}
+
+		return statParent(raw), nil
+	}
+
+	out, err := exec.CommandContext(ctx, "ps", "-o", "ppid=", "-p", strconv.Itoa(pid)).Output() //nolint:gosec // G204: a number
+
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && len(bytes.TrimSpace(out)) == 0 {
+		return 0, nil // no such process
+	}
+
+	if err != nil {
+		return 0, fmt.Errorf("hostd: process %d: %w", pid, err)
+	}
+
+	ppid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, fmt.Errorf("hostd: process %d: %w", pid, err)
+	}
+
+	return ppid, nil
+}
+
+// statParent is field 4 of /proc/<pid>/stat.
+func statParent(raw []byte) int {
+	i := bytes.LastIndexByte(raw, ')')
+	if i < 0 {
+		return 0
+	}
+
+	fields := strings.Fields(string(raw[i+1:]))
+	if len(fields) < 2 {
+		return 0
+	}
+
+	ppid, _ := strconv.Atoi(fields[1])
+
+	return ppid
 }
 
 // statStart is field 22 of /proc/<pid>/stat; the name in field 2 may hold spaces

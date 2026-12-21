@@ -71,14 +71,40 @@ var childPIDs atomic.Int64
 // fakeMachine is the machine's identity of processes: one boot, and processes that
 // run until the test ends them.
 type fakeMachine struct {
-	mu    sync.Mutex
-	boot  string
-	gone  map[int]bool
-	again map[int]bool // the pid was taken by another process
+	mu      sync.Mutex
+	boot    string
+	gone    map[int]bool
+	again   map[int]bool // the pid was taken by another process
+	parents map[int]int  // of the processes the test made up
 }
 
 func newMachine() *fakeMachine {
-	return &fakeMachine{boot: "boot-1", gone: map[int]bool{}, again: map[int]bool{}}
+	return &fakeMachine{boot: "boot-1", gone: map[int]bool{}, again: map[int]bool{}, parents: map[int]int{}}
+}
+
+// Parent is the parent the test gave a process, or none.
+func (f *fakeMachine) Parent(_ context.Context, pid int) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.parents[pid], nil
+}
+
+// under makes the test's own process a child of pid: its hooks come from there.
+func (f *fakeMachine) under(pid int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.parents[os.Getpid()] = pid
+}
+
+// hookEnds is the end of the `ink hook` that called: it was a process of its own,
+// which is gone once its call returned, and has no parent any more.
+func (f *fakeMachine) hookEnds() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	delete(f.parents, os.Getpid())
 }
 
 func (f *fakeMachine) Boot(context.Context) (string, error) {
