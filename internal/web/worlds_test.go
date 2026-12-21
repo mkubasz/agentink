@@ -18,8 +18,9 @@ const worldAssetBudget = 2 << 20
 var assetPathRE = regexp.MustCompile(`"(/assets/[^"]+)"`)
 
 type worldManifest struct {
-	ID    string `json:"id"`
-	Theme struct {
+	ID        string `json:"id"`
+	Campaigns string `json:"campaigns"`
+	Theme     struct {
 		Stylesheet *string `json:"stylesheet"`
 	} `json:"theme"`
 }
@@ -94,6 +95,23 @@ func checkThemeStylesheet(t *testing.T, assets fs.FS, id string, sheet *string) 
 	}
 }
 
+func checkCampaigns(t *testing.T, assets fs.FS, ref string) {
+	t.Helper()
+
+	if ref == "" {
+		return
+	}
+
+	raw, err := fs.ReadFile(assets, strings.TrimPrefix(ref, "/assets/"))
+	if err != nil {
+		t.Fatalf("campaigns: %v", err)
+	}
+
+	if err := contracts.Validate(contracts.Campaigns, raw); err != nil {
+		t.Errorf("campaigns do not match the contract: %v", err)
+	}
+}
+
 // TestWorldPacks_Conformance holds every pack to the same template (ADR 0029).
 func TestWorldPacks_Conformance(t *testing.T) {
 	t.Parallel()
@@ -137,6 +155,7 @@ func TestWorldPacks_Conformance(t *testing.T) {
 			}
 
 			checkThemeStylesheet(t, assets, id, m.Theme.Stylesheet)
+			checkCampaigns(t, assets, m.Campaigns)
 		})
 	}
 

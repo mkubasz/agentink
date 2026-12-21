@@ -2,6 +2,7 @@
    world's look and vocabulary. The server is the single source of truth, never the browser. */
 
 import { setWorldTerms } from '/assets/steward/i18n.js';
+import { loadCampaigns } from '/assets/app/campaigns.js';
 import { loadWorldPacks, worldName, worldTerms, worlds } from '/assets/app/worlds.js';
 
 const THEME_LINK_ID = 'world-theme-link';
@@ -58,6 +59,7 @@ export function createWorldController({ apiFetch, onChange }) {
     /** Load all packs, then adopt the server's world. Resolves with the list of load errors. */
     async boot() {
       const errors = await loadWorldPacks((u) => fetch(u, { credentials: 'same-origin' }), worlds);
+      errors.push(...(await loadCampaigns((u) => fetch(u, { credentials: 'same-origin' }), worlds)));
       await sync();
       return errors;
     },

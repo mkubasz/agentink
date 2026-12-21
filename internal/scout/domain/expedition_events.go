@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -61,6 +62,7 @@ var (
 	ErrEmptyMessage         = errors.New("scout: journal note must not be empty")
 	ErrEmptyReport          = errors.New("scout: report markdown must not be empty")
 	ErrNoReportToExport     = errors.New("scout: expedition has no saved report yet")
+	ErrBadCampaignRef       = errors.New("scout: campaign_ref must look like <campaign>/<theatre> in lowercase kebab-case")
 	ErrBadRuntimeMode       = errors.New("scout: unsupported runtime_mode (use rex or api)")
 	ErrAPIRuntimePending    = errors.New("scout: native API runtime (INK-7) is not enabled yet — use Rex CLI mode or copy the command preview")
 	ErrBadExportPath        = errors.New("scout: invalid export filename")
@@ -71,11 +73,15 @@ func IsValidWaypointStatus(s string) bool {
 	return s == WaypointPending || s == WaypointActive || s == WaypointDone || s == WaypointBlocked
 }
 
+// campaignRefPattern is <campaign>/<theatre>, both lowercase kebab-case (ADR 0030).
+var campaignRefPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$`)
+
 // ExpeditionCreatedData is the payload of ScoutExpeditionCreated.
 type ExpeditionCreatedData struct {
 	ID           string                  `json:"id"`
 	Topic        string                  `json:"topic"`
 	Objective    string                  `json:"objective,omitempty"`
+	CampaignRef  string                  `json:"campaign_ref,omitempty"`
 	Project      string                  `json:"project,omitempty"`
 	RuntimeMode  string                  `json:"runtime_mode"`
 	Profile      string                  `json:"profile,omitempty"`
@@ -168,6 +174,11 @@ func DecideCreate(id string, req api.CreateScoutExpeditionRequest, resolvedEquip
 		return ExpeditionCreatedData{}, fmt.Errorf("%w: %q", ErrBadRuntimeMode, runtimeMode)
 	}
 
+	campaignRef := strings.TrimSpace(req.CampaignRef)
+	if campaignRef != "" && !campaignRefPattern.MatchString(campaignRef) {
+		return ExpeditionCreatedData{}, fmt.Errorf("%w: %q", ErrBadCampaignRef, campaignRef)
+	}
+
 	scholarNote, generatedWaypoints := BuildScholarPlan(topic, req.Objective, resolvedEquip)
 	if strings.TrimSpace(req.ScholarNote) != "" {
 		scholarNote = strings.TrimSpace(req.ScholarNote)
@@ -200,6 +211,7 @@ func DecideCreate(id string, req api.CreateScoutExpeditionRequest, resolvedEquip
 		ID:           id,
 		Topic:        topic,
 		Objective:    strings.TrimSpace(req.Objective),
+		CampaignRef:  campaignRef,
 		Project:      strings.TrimSpace(req.Project),
 		RuntimeMode:  runtimeMode,
 		Profile:      strings.TrimSpace(req.Profile),

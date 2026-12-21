@@ -349,7 +349,7 @@ func writeScoutError(w http.ResponseWriter, err error) {
 		httpapi.WriteError(w, http.StatusUnsupportedMediaType, err)
 	case errors.Is(err, domain.ErrEmptyTopic), errors.Is(err, domain.ErrBadWaypointStatus),
 		errors.Is(err, domain.ErrEmptyWaypoints), errors.Is(err, domain.ErrEmptyMessage),
-		errors.Is(err, domain.ErrEmptyReport), errors.Is(err, domain.ErrBadRuntimeMode),
+		errors.Is(err, domain.ErrEmptyReport), errors.Is(err, domain.ErrBadRuntimeMode), errors.Is(err, domain.ErrBadCampaignRef),
 		errors.Is(err, domain.ErrBadEquipmentID), errors.Is(err, domain.ErrBadEnvVarName),
 		errors.Is(err, domain.ErrBadExportPath), errors.Is(err, domain.ErrBadSandboxFilePath):
 		httpapi.WriteError(w, http.StatusBadRequest, err)

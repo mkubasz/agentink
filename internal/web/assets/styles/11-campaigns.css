@@ -1,0 +1,17 @@
+/* Campaigns panel (INK-20). Tokens only; the world re-skins it through its theme. */
+.scout-campaigns-panel { margin: 0 0 1.25rem; }
+.scout-campaigns-panel[hidden] { display: none; }
+.campaigns-title { font-family: var(--font-display, inherit); margin: 0 0 .75rem; }
+.campaigns-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr)); }
+.campaign-card { border: 1px solid var(--border, currentColor); border-radius: .75rem; background: var(--card); padding: 1rem; display: grid; gap: .5rem; align-content: start; }
+.campaign-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+.campaign-name { margin: 0; }
+.campaign-summary { margin: 0; color: var(--muted-fg); }
+.campaign-progress { width: 100%; height: .5rem; accent-color: var(--primary); }
+.theatre-list { list-style: none; margin: .25rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.theatre { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) auto auto; gap: .5rem; align-items: center; padding: .4rem 0; border-top: 1px solid var(--border, transparent); }
+.theatre-body { display: grid; }
+.theatre-summary { color: var(--muted-fg); font-size: .85em; }
+.theatre[data-status="conquered"] .theatre-name { color: var(--gold, var(--primary)); }
+.campaign-status-conquered { background: var(--primary); color: var(--primary-fg); }
+@media (max-width: 600px) { .theatre { grid-template-columns: 1fr auto; } .theatre-year { grid-column: 1 / -1; } }

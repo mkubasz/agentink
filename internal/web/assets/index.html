@@ -854,6 +854,8 @@
         <p id="exp-scout" class="page-purpose" data-i18n="expScout" hidden>Long-running research expeditions: Scholar plots terrain stages while Scout investigates sources with equipped tools and an optional Python 3.14 + Marimo sandbox.</p>
       </header>
 
+      <section id="scout-campaigns-panel" class="scout-campaigns-panel" aria-label="Campaigns" hidden></section>
+
       <div class="scout-workspace">
         <div class="scout-main-col">
           <div class="scout-map-card">
@@ -1470,6 +1472,7 @@
     </div>
 
     <form id="scout-new-form" class="answer-form mission-form" method="post" aria-labelledby="sc-new-title">
+      <input type="hidden" id="sc-campaign-ref" name="campaign_ref" value="">
       <div class="mission-field">
         <label for="sc-topic" class="field-label">Research topic <span aria-hidden="true">*</span></label>
         <input type="text" id="sc-topic" name="topic" class="text-input" placeholder="e.g. tokenizer from scratch" maxlength="200" required aria-describedby="sc-topic-help">

@@ -761,6 +761,11 @@
           }
         }
       }
+    },
+    "campaigns": {
+      "type": "string",
+      "pattern": "^/assets/worlds/[a-z0-9-]+/campaigns\\.json$",
+      "maxLength": 120
     }
   }
 }
