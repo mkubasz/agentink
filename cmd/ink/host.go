@@ -12,7 +12,7 @@ import (
 
 func (c *cli) host(args []string) error {
 	if len(args) == 0 {
-		return usageError{"host needs a subcommand: add, ls, allow, revoke, join, run, project, status or retry"}
+		return usageError{"host needs a subcommand: add, ls, ssh, allow, revoke, join, run, project, status or retry"}
 	}
 
 	switch args[0] {
@@ -20,6 +20,8 @@ func (c *cli) host(args []string) error {
 		return c.hostAdd(args[1:])
 	case "ls", subcmdList:
 		return c.hostList()
+	case "ssh":
+		return c.hostAddress(args[1:])
 	case "allow":
 		return c.hostAllow(args[1:])
 	case "revoke":
@@ -110,6 +112,24 @@ func (c *cli) hostList() error {
 
 		return b.String()
 	})
+}
+
+// hostAddress sets where the Mac reaches a machine over SSH: its tunnel and the
+// fetch of its branches use it (INK-19 contract, section 9).
+func (c *cli) hostAddress(args []string) error {
+	if len(args) != 2 {
+		return usageError{"host ssh takes two arguments: the machine's name and user@host[:port]"}
+	}
+
+	ctx, cancel := c.ctx()
+	defer cancel()
+
+	h, err := c.client.SetHostAddress(ctx, args[0], args[1])
+	if err != nil {
+		return err //nolint:wrapcheck // the client's errors are already named
+	}
+
+	return c.print(h, func() string { return fmt.Sprintf("%s is reached at %s\n", h.Name, h.SSH) })
 }
 
 func (c *cli) hostAllow(args []string) error {

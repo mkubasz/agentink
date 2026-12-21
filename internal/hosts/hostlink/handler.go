@@ -33,8 +33,11 @@ type Config struct {
 	Sinks   map[string]Sink // by the kind of item
 	Settled Settled         // optional
 	Listed  Listed          // optional
-	Now     func() time.Time
-	Logger  *slog.Logger
+	// Connected is told that a machine's stream got its Hello; optional. It
+	// must not block.
+	Connected func(host string)
+	Now       func() time.Time
+	Logger    *slog.Logger
 }
 
 // Handler is the hub's end of every machine's link.
@@ -46,6 +49,8 @@ type Handler struct {
 	listed  Listed
 	now     func() time.Time
 	logger  *slog.Logger
+
+	connected func(host string)
 
 	mu    sync.Mutex
 	links map[string]*link
@@ -74,7 +79,7 @@ func newLink() *link { return &link{record: record{Cursors: domain.Cursors{}}} }
 func New(cfg Config) (*Handler, error) {
 	h := &Handler{
 		hosts: cfg.Hosts, store: store{dir: cfg.Dir}, sinks: cfg.Sinks, settled: cfg.Settled, listed: cfg.Listed, now: cfg.Now, logger: cfg.Logger,
-		waiters: map[string][]chan Outcome{}, ended: map[string]Outcome{},
+		connected: cfg.Connected, waiters: map[string][]chan Outcome{}, ended: map[string]Outcome{},
 	}
 
 	if h.now == nil {

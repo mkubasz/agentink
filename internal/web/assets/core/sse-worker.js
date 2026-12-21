@@ -27,6 +27,7 @@ const EVENT_TYPES = [
   'MissionReopened',
   'MissionStateChanged',
   'MissionRuntimeUpdated',
+  'MissionBranchChanged',
   'ScoutExpeditionCreated',
   'ScoutExpeditionLaunched',
   'ScoutExpeditionStopped',

@@ -134,6 +134,7 @@ func (a *App) hostSinks() map[string]hostlink.Sink {
 	return map[string]hostlink.Sink{
 		"mission": sinkFunc(a.takeHostMission), "activity": sinkFunc(a.takeHostActivity),
 		"question": sinkFunc(a.takeHostQuestion), "withdraw": sinkFunc(a.takeHostWithdraw),
+		"branch": sinkFunc(a.takeHostBranch),
 	}
 }
 

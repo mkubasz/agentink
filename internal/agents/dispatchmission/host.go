@@ -32,12 +32,18 @@ type Hosts struct {
 	Grant func(ctx context.Context, host, project string) error
 	// Wait is how long a launch waits for the mission to run; 0 is 20 s.
 	Wait time.Duration
+	// Branch is the machine whose commits of a branch are neither on GitHub nor
+	// dropped; optional.
+	Branch func(project, branch string) string
+	// BranchView is the branch of a mission on a machine, as the list shows it;
+	// optional.
+	BranchView func(project, specID, missionID string) api.MissionBranch
 }
 
 // hostConflict is true for what the owner can change and then try again.
 func hostConflict(err error) bool {
 	for _, e := range []error{
-		domain.ErrHostPending, domain.ErrHostOffline, domain.ErrHostLimit, domain.ErrHostSpecBusy,
+		domain.ErrHostPending, domain.ErrHostOffline, domain.ErrHostLimit, domain.ErrHostSpecBusy, domain.ErrHostBranch,
 		domain.ErrHostIncompatible, domain.ErrHostRefused, domain.ErrHostMission, ErrNoGitHubOrigin,
 	} {
 		if errors.Is(err, e) {
@@ -68,6 +74,10 @@ func (h *Handler) hostInput(proj api.Project, host, specID string) domain.HostLa
 
 	if h.hosts != nil {
 		in.Reach = h.hosts.Commander.Reach(host)
+
+		if h.hosts.Branch != nil && in.SpecID != "" {
+			in.BranchHost = h.hosts.Branch(proj.Slug, api.HostBranch(in.SpecID, ""))
+		}
 	}
 
 	return in
@@ -96,6 +106,22 @@ func (h *Handler) previewOnHost(ctx context.Context, slug string, req api.Missio
 	if _, err := gitHubOrigin(ctx, proj.Path); err != nil {
 		out.Warnings = append(out.Warnings, err.Error())
 	}
+
+	if in.BranchHost != "" && in.BranchHost != in.Host {
+		out.Warnings = append(out.Warnings, "the commits of "+in.SpecID+" are on "+in.BranchHost+"; push or drop them first")
+	}
+
+	branch := ""
+	if spec := strings.TrimSpace(req.SpecID); spec != "" {
+		branch = api.HostBranch(spec, "")
+	}
+
+	start, missing, err := gitrepo.StartPoint(ctx, proj.Path, branch)
+	if err != nil {
+		out.Warnings = append(out.Warnings, err.Error())
+	}
+
+	out.HostPreview.StartRef, out.HostPreview.MissingCommits = start, missing
 
 	return out, nil
 }

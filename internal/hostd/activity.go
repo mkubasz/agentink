@@ -45,7 +45,18 @@ func (d *Daemon) handleActivity(w http.ResponseWriter, r *http.Request) {
 
 	d.missions.follow(r.Context(), r.PathValue("id"), peerOf(r.Context()))
 
-	switch err := d.keepActivity(d.missions.record(m), rec); {
+	mission := d.missions.record(m)
+
+	switch rec.Kind {
+	case api.ActivityPrompt:
+		d.branches.turnBegins(r.Context(), mission)
+	case api.ActivityTurnEnd:
+		d.branches.turnEnds(r.Context(), mission)
+	case api.ActivityToolEnd, api.ActivityToolFailed:
+		d.branches.toolEnds(r.Context(), mission)
+	}
+
+	switch err := d.keepActivity(mission, rec); {
 	case errors.Is(err, ErrTooLarge):
 		httpapi.WriteError(w, http.StatusRequestEntityTooLarge, err)
 	case err != nil:

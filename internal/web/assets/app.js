@@ -624,8 +624,8 @@ async function hostRequest(path, method, body) {
 }
 
 const BRANCH_DONE = {
-  release: 'Wypycham gałąź mimo znalezisk.',
-  retry: 'Ponawiam push gałęzi.',
+  release: 'Hub sprawdza gałąź jeszcze raz i wypchnie ją, jeśli nic nowego jej nie wstrzyma.',
+  retry: 'Hub sprawdza gałąź ponownie przed wypchnięciem.',
   drop: 'Gałąź porzucona.',
 };
 
@@ -1208,6 +1208,7 @@ function wireSSE() {
   });
   es.addEventListener('MissionStateChanged', refreshMissions);
   es.addEventListener('MissionRuntimeUpdated', refreshMissions);
+  es.addEventListener('MissionBranchChanged', refreshMissions);
   es.addEventListener('OrdersUpdated', refreshOrders);
   es.addEventListener('KnowledgeUpdated', () => {
     if (knowledgeController.isVisible()) {

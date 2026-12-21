@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -706,5 +707,117 @@ func TestHostMission_HookHereDoesNotTakeIt(t *testing.T) {
 
 	if now := get(t, h, v.MissionID); now.RuntimeKind != domain.RuntimeKindHost || now.Status != domain.MissionStatusLaunching || len(now.Handle) != 0 {
 		t.Fatalf("the mission became %+v", now)
+	}
+}
+
+// D14 A: the machine starts from GitHub's main as the Mac knows it, and the dialog
+// says how many of the Mac's commits that leaves out; a spec whose branch is on
+// GitHub goes on from that branch.
+func TestDispatch_HostPreviewCountsMissingCommits(t *testing.T) {
+	t.Parallel()
+
+	h, _, _, repo := setupHost(t)
+	commit := func(msg string) {
+		t.Helper()
+		git(t, repo, "commit", "-q", "--allow-empty", "-m", msg)
+	}
+
+	git(t, repo, "checkout", "-q", "-b", "main")
+	commit("one")
+	git(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	git(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	commit("two")
+	commit("three")
+	git(t, repo, "update-ref", "refs/remotes/origin/agentink/INK-7", "HEAD~1")
+
+	preview := func(spec string) api.HostPreview {
+		t.Helper()
+
+		prev, err := h.Preview(t.Context(), "", api.MissionPreviewRequest{Project: testProjectAgentInk, SpecID: spec, Prompt: "build it", Host: testHost})
+		if err != nil || prev.HostPreview == nil {
+			t.Fatalf("preview = %+v, %v", prev, err)
+		}
+
+		return *prev.HostPreview
+	}
+
+	if got := preview("INK-1"); got.StartRef != "origin/main" || got.MissingCommits != 2 {
+		t.Fatalf("a new spec: %+v", got)
+	}
+
+	if got := preview("INK-7"); got.StartRef != "origin/agentink/INK-7" || got.MissingCommits != 1 {
+		t.Fatalf("a spec whose branch is on GitHub: %+v", got)
+	}
+}
+
+// INK-19 scenario 33: a spec whose commits wait on vps-2 is not launched on vps-1.
+func TestHostMission_BranchOnAnotherHostIsRefused(t *testing.T) {
+	t.Parallel()
+
+	hosts := &fakeHosts{reach: domain.HostReach{State: api.HostConnected, Limit: 2}, ended: make(chan domain.HostOutcome, 1)}
+	h, _, repo := setupDispatchWith(t, true, 1, func(o *dispatchmission.Options) {
+		o.Hosts = &dispatchmission.Hosts{Commander: hosts, Grant: hosts.grant, Wait: 50 * time.Millisecond, Branch: func(project, branch string) string {
+			if project == testProjectAgentInk && branch == "agentink/INK-30" {
+				return "vps-2"
+			}
+
+			return ""
+		}}
+	})
+
+	git(t, repo, "init", "-q")
+	git(t, repo, "remote", "add", "origin", "git@github.com:owner/shop.git")
+
+	if _, _, err := h.Launch(t.Context(), "", hostLaunchReq("INK-30")); !errors.Is(err, domain.ErrHostBranch) || !strings.Contains(err.Error(), "vps-2") {
+		t.Fatalf("launch: %v", err)
+	}
+
+	prev, err := h.Preview(t.Context(), "", api.MissionPreviewRequest{Project: testProjectAgentInk, SpecID: "INK-30", Prompt: "build it", Host: testHost})
+	if err != nil || !slices.ContainsFunc(prev.Warnings, func(w string) bool { return strings.Contains(w, "vps-2") }) {
+		t.Fatalf("preview: %+v, %v", prev.Warnings, err)
+	}
+
+	if _, created, err := h.Launch(t.Context(), "", hostLaunchReq("INK-31")); err != nil || !created {
+		t.Fatalf("another spec: %v", err)
+	}
+}
+
+// INK-19 §8: a mission on a machine shows its branch in the list; one on the Mac
+// has none.
+func TestHostMission_ListShowsTheBranch(t *testing.T) {
+	t.Parallel()
+
+	hosts := &fakeHosts{reach: domain.HostReach{State: api.HostConnected, Limit: 2}, ended: make(chan domain.HostOutcome, 1)}
+	h, _, repo := setupDispatchWith(t, true, 1, func(o *dispatchmission.Options) {
+		o.Hosts = &dispatchmission.Hosts{
+			Commander: hosts, Grant: hosts.grant, Wait: 50 * time.Millisecond,
+			BranchView: func(_, specID, missionID string) api.MissionBranch {
+				return api.MissionBranch{Name: api.HostBranch(specID, missionID), State: api.BranchHeld}
+			},
+		}
+	})
+
+	git(t, repo, "init", "-q")
+	git(t, repo, "remote", "add", "origin", "git@github.com:owner/shop.git")
+
+	v, _, err := h.Launch(t.Context(), "", hostLaunchReq("INK-30"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := get(t, h, v.MissionID).Branch; got == nil || got.Name != "agentink/INK-30" || got.State != api.BranchHeld {
+		t.Fatalf("branch = %+v", got)
+	}
+
+	mac := hostLaunchReq("")
+	mac.Host, mac.Profile = "", profileAgy
+
+	m, _, err := h.Launch(t.Context(), "", mac)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := get(t, h, m.MissionID).Branch; got != nil {
+		t.Fatalf("a mission on the Mac: %+v", got)
 	}
 }

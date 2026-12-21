@@ -221,6 +221,10 @@ func (c *cli) hostStatus(args []string) error {
 			fmt.Fprintf(&b, "refused  %s %s: %s\n", r.ID, r.Kind, r.Reason)
 		}
 
+		for _, k := range st.Kept {
+			fmt.Fprintf(&b, "kept     %s (%s): %s\n", k.Dir, k.Branch, k.Reason)
+		}
+
 		return b.String()
 	})
 }

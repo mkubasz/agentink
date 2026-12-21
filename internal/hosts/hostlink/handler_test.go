@@ -71,10 +71,11 @@ type hub struct {
 	client hostpb.HostLinkClient
 	stop   func()
 
-	mu     sync.Mutex
-	now    time.Time
-	ended  []string
-	broken error // what the end of a command answers
+	mu        sync.Mutex
+	now       time.Time
+	ended     []string
+	broken    error    // what the end of a command answers
+	connected []string // the machines whose stream got its Hello
 }
 
 type service struct {
@@ -115,6 +116,12 @@ func (h *hub) start() {
 
 	l, err := hostlink.New(hostlink.Config{
 		Hosts: h.hosts, Dir: h.dir, Sinks: map[string]hostlink.Sink{kind: h.sink, "changes": h.sink}, Settled: h.settled, Now: h.clock,
+		Connected: func(host string) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+
+			h.connected = append(h.connected, host)
+		},
 		Logger: slog.New(slog.NewTextHandler(h.logs, nil)),
 	})
 	if err != nil {
@@ -699,6 +706,35 @@ func TestHostLink_SecondStreamReplacesFirst(t *testing.T) {
 	id := h.enqueue(launch("m1"))
 	if c := h.recv(second); c.GetId() != id {
 		t.Fatalf("got %v", c)
+	}
+}
+
+func TestHostLink_ConnectedIsToldAfterHello(t *testing.T) {
+	t.Parallel()
+
+	h := startHub(t)
+	s := h.connect()
+
+	if c := h.recv(s); c.GetHello() == nil {
+		t.Fatalf("first: %v", c)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for {
+		h.mu.Lock()
+		got := slices.Clone(h.connected)
+		h.mu.Unlock()
+
+		if slices.Equal(got, []string{vps}) {
+			return
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("told: %v", got)
+		}
+
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 

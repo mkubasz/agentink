@@ -28,6 +28,7 @@ const (
 	EventHostJoined      = "HostJoined"
 	EventHostRevoked     = "HostRevoked"
 	EventHostProjectsSet = "HostProjectsSet"
+	EventHostAddressSet  = "HostAddressSet"
 )
 
 // HubProject is the log of hub-wide events: a machine belongs to no repository.
@@ -74,6 +75,13 @@ type Joined struct {
 // Revoked is the payload of HostRevoked.
 type Revoked struct {
 	Name string `json:"name"`
+}
+
+// AddressSet is the payload of HostAddressSet: where the Mac reaches the machine
+// over SSH, for its tunnel and for the fetch of its branches.
+type AddressSet struct {
+	Name string `json:"name"`
+	SSH  string `json:"ssh"`
 }
 
 // ProjectsSet is the payload of HostProjectsSet: the whole list.
@@ -170,6 +178,13 @@ func (hs *Hosts) Apply(e eventlog.Envelope) error {
 		return fold(hs, e, hs.joined)
 	case EventHostRevoked:
 		return fold(hs, e, hs.revoke)
+	case EventHostAddressSet:
+		return fold(hs, e, func(a AddressSet, _ time.Time) {
+			if r, ok := hs.byName[a.Name]; ok {
+				r.SSH = a.SSH
+				hs.byName[a.Name] = r
+			}
+		})
 	case EventHostProjectsSet:
 		return fold(hs, e, func(p ProjectsSet, _ time.Time) {
 			if r, ok := hs.byName[p.Name]; ok {

@@ -1,2 +1,2 @@
 {"name": "agentink/INK-30", "state": "held", "commit": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", "commits": 1, "at": "2026-12-20T08:10:00.000Z", "error": "",
- "held": [{"finding": "f-spec", "kind": "spec_file", "file": "docs/specs/INK-30-x.md"}]}
+ "held": [{"finding": "f-spec", "kind": "spec_file", "file": "docs/specs/INK-30-x.md", "final": true}]}

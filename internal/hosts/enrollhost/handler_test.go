@@ -503,3 +503,75 @@ func TestEnrollHost_KeepsAddressAndCleansVersion(t *testing.T) {
 		t.Fatalf("host registered again = %+v", got)
 	}
 }
+
+// `ink host ssh` (contract section 9): the address the tunnel and the branch fetch use
+// comes from the owner, is checked like the one of `add`, and is in the log.
+func TestEnrollHost_AddressIsSetByTheOwner(t *testing.T) {
+	t.Parallel()
+
+	h := newHub(t)
+	h.code(t, vps1)
+
+	if err := h.SetAddress(t.Context(), vps1, "vps@vps-1.example:2222"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := h.hosts.View(vps1).SSH; got != "vps@vps-1.example:2222" {
+		t.Fatalf("ssh = %q", got)
+	}
+
+	last := h.log.events[len(h.log.events)-1]
+	if last.Type != domain.EventHostAddressSet || last.Subject != "host/"+vps1 || string(last.Data) != `{"name":"vps-1","ssh":"vps@vps-1.example:2222"}` {
+		t.Fatalf("logged %s %s %s", last.Type, last.Subject, last.Data)
+	}
+
+	if err := h.SetAddress(t.Context(), vps1, "-oProxyCommand=x@y"); !errors.Is(err, domain.ErrBadAddress) {
+		t.Fatalf("an address that is an option: %v", err)
+	}
+
+	if err := h.SetAddress(t.Context(), "vps-9", "vps@vps-9.example"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("an unknown machine: %v", err)
+	}
+}
+
+type fakeBranches struct {
+	notOut  []string
+	revoked []string
+}
+
+func (b *fakeBranches) NotOut(string) []string { return b.notOut }
+
+func (b *fakeBranches) Revoked(_ context.Context, host string) error {
+	b.revoked = append(b.revoked, host)
+
+	return nil
+}
+
+// Contract section 8, Revoke: every branch not out is named, and without --stop
+// the machine stays.
+func TestEnrollHost_RevokeNamesBranchesNotOut(t *testing.T) {
+	t.Parallel()
+
+	h := newHub(t)
+	h.join(t, h.code(t, vps1), installA)
+
+	branches := &fakeBranches{notOut: []string{"agentink/INK-30 (waiting)", "agentink/INK-31 (held)"}}
+	h.SetBranches(branches)
+
+	err := h.Revoke(t.Context(), vps1, false)
+	if !errors.Is(err, domain.ErrLive) || !strings.Contains(err.Error(), "agentink/INK-30 (waiting)") || !strings.Contains(err.Error(), "agentink/INK-31 (held)") {
+		t.Fatalf("revoke with branches not out: %v", err)
+	}
+
+	if h.hosts.View(vps1).Reach == api.HostRevoked || len(branches.revoked) > 0 {
+		t.Fatal("the refused revoke took the machine")
+	}
+
+	if err := h.Revoke(t.Context(), vps1, true); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(branches.revoked, []string{vps1}) || h.hosts.View(vps1).Reach != api.HostRevoked {
+		t.Fatalf("--stop: branches told %v, %+v", branches.revoked, h.hosts.View(vps1))
+	}
+}

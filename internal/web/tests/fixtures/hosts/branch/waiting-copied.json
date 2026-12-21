@@ -1,0 +1,2 @@
+{"name": "agentink/INK-30", "state": "waiting", "commit": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", "commits": 2, "at": "2026-12-20T08:10:00.000Z",
+ "error": "GitHub: ssh: connect to host github.com port 22: Operation timed out", "held": [], "copied": true}

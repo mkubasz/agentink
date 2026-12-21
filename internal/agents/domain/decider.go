@@ -224,6 +224,9 @@ type HostLaunchInput struct {
 	Live         []api.MissionView // active missions on every machine
 	Project      string
 	SpecID       string
+	// BranchHost is the machine whose commits of the spec's branch are neither
+	// on GitHub nor dropped; empty when there is none.
+	BranchHost string
 }
 
 // DecideHostLaunch says why the hub refuses a launch on a machine before it exists
@@ -239,6 +242,10 @@ func DecideHostLaunch(in HostLaunchInput) error {
 
 	if _, busy := HostBusy(in); busy {
 		return fmt.Errorf("%w: %s", ErrHostSpecBusy, in.SpecID)
+	}
+
+	if in.BranchHost != "" && in.BranchHost != in.Host {
+		return fmt.Errorf("%w: the commits of %s are on %s; push or drop them first", ErrHostBranch, in.SpecID, in.BranchHost)
 	}
 
 	if HostFull(in) {
@@ -468,7 +475,7 @@ func decideListedMission(host string, l HostListed, known func(string) (api.Miss
 // registerListed writes a listed mission down as the machine names it.
 func registerListed(host string, l HostListed) HostListAction {
 	q := l.Queued
-	q.MissionID, q.Host, q.RuntimeKind = l.MissionID, host, RuntimeKindHost
+	q.MissionID, q.Host, q.RuntimeKind, q.Listed = l.MissionID, host, RuntimeKindHost, true
 
 	report := api.HostMissionItem{Status: l.Status, RemoteDir: l.RemoteDir}
 	if l.Status == HostNoteUncertain {

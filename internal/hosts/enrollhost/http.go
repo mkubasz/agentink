@@ -46,6 +46,25 @@ func (h *Handler) HandleAllow(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, h.hosts.View(name))
 }
 
+// HandleAddress serves POST /v1/hosts/{name}/ssh.
+func (h *Handler) HandleAddress(w http.ResponseWriter, r *http.Request) {
+	var req api.HostAddressRequest
+	if err := httpapi.Decode(r, &req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+
+		return
+	}
+
+	name := r.PathValue("name")
+	if err := h.SetAddress(r.Context(), name, req.SSH); err != nil {
+		writeError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, h.hosts.View(name))
+}
+
 // HandleRevoke serves DELETE /v1/hosts/{name}; ?stop=true ends its missions first.
 func (h *Handler) HandleRevoke(w http.ResponseWriter, r *http.Request) {
 	if err := h.Revoke(r.Context(), r.PathValue("name"), r.URL.Query().Get("stop") == "true"); err != nil {

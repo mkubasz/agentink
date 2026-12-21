@@ -248,7 +248,10 @@ export function missionHostView(mission, host, opts = {}) {
   };
 }
 
-function findingText(f) {
+const UNCHECKED_WARNING = 'Na pewno? Commity nie zostały sprawdzone';
+
+/** What a finding says; `pushable` when the panel offers to push the branch anyway. */
+function findingText(f, pushable) {
   switch (f.kind) {
     case 'secret':
       return `możliwy sekret w ${f.file}${f.line ? `:${f.line}` : ''}${f.rule ? ` (${f.rule})` : ''}; wartości panel nie pokazuje`;
@@ -262,6 +265,10 @@ function findingText(f) {
       return 'tej misji nie uruchomił ten hub: zna ją tylko z listy maszyny';
     case 'spec_file':
       return `zmiana pliku specy ${f.file}: tego nie da się wypchnąć mimo to`;
+    case 'unchecked':
+      return pushable
+        ? 'commity nie zostały sprawdzone (powód wyżej): „Wypchnij mimo to” wyśle je na GitHub bez sprawdzenia'
+        : 'commity nie zostały sprawdzone (powód wyżej)';
     default:
       return [f.kind, f.file, f.commit].filter(Boolean).join(' ');
   }
@@ -275,9 +282,13 @@ export function branchView(branch, missionId) {
   const id = encodeURIComponent(missionId ?? '');
   const release = (body, kind, label) => ({ kind, label, method: 'POST', path: `/v1/missions/${id}/push/release`, body });
   const drop = branch.commit
-    ? { kind: 'drop', label: 'Porzuć', confirm: true, method: 'POST', path: `/v1/missions/${id}/push/drop`, body: { commit: branch.commit } }
+    ? { kind: 'drop', label: 'Porzuć', confirm: 'Na pewno porzucić?', method: 'POST', path: `/v1/missions/${id}/push/drop`, body: { commit: branch.commit } }
     : null;
-  const findings = (branch.held ?? []).map((f) => ({ id: f.finding, kind: f.kind, text: findingText(f), releasable: f.kind !== 'spec_file' }));
+  // The hub says which findings no release lets out (final); the panel offers no button for them.
+  const held = branch.held ?? [];
+  const pushable = held.length > 0 && held.every((f) => !f.final);
+  const findings = held.map((f) => ({ id: f.finding, kind: f.kind, text: findingText(f, pushable), releasable: !f.final }));
+  const unchecked = findings.some((f) => f.kind === 'unchecked');
   let summary = name;
   const actions = [];
   switch (branch.state) {
@@ -285,14 +296,20 @@ export function branchView(branch, missionId) {
       summary = `${name}: brak commitów`;
       break;
     case 'waiting':
-      summary = `${name}: czeka na Maca, ${commitsText(n)} tylko na maszynie`;
+      // The hub says when it holds the commit (copied); how many commits GitHub lacks it knows after its check.
+      summary = branch.copied
+        ? `${name}: czeka na wypchnięcie; commity są już na Macu`
+        : `${name}: czeka na Maca; commity są tylko na maszynie`;
       if (drop) actions.push(drop);
       break;
     case 'held':
       summary = `${name}: wstrzymana przed GitHubem, ${commitsText(n)}`;
-      // Only exactly the findings shown are released; a spec file never is.
-      if (findings.length && findings.every((f) => f.releasable)) {
-        actions.push(release({ findings: findings.map((f) => f.id) }, 'release', 'Wypchnij mimo to'));
+      // What the hub did not check it checks again on an empty release.
+      if (unchecked) actions.push(release({ findings: [] }, 'retry', 'Spróbuj ponownie'));
+      // Only exactly the findings shown are released; unchecked commits after a warning.
+      if (pushable) {
+        const push = release({ findings: findings.map((f) => f.id) }, 'release', 'Wypchnij mimo to');
+        actions.push(unchecked ? { ...push, confirm: UNCHECKED_WARNING } : push);
       }
       if (drop) actions.push(drop);
       break;
@@ -336,10 +353,10 @@ export function renderMissionHost(el, mission, host, opts = {}) {
     const buttons = branch.actions.map((a) => {
       const btn = el('button', { type: 'button', class: `btn btn-quiet btn-xs${a.kind === 'drop' ? ' btn-danger-quiet' : ''}`, dataset: { action: a.kind } }, a.label);
       btn.addEventListener('click', () => {
-        // Dropping a branch cannot be taken back: the first click only asks.
+        // A drop, or a push of unchecked commits, cannot be taken back: the first click only asks.
         if (a.confirm && btn.dataset.armed !== '1') {
           btn.dataset.armed = '1';
-          btn.textContent = 'Na pewno porzucić?';
+          btn.textContent = a.confirm;
           return;
         }
         opts.onBranchAction?.(a, btn);

@@ -40,6 +40,9 @@ const (
 
 	stateStopped = "stopped"
 	kindChoice   = "choice"
+
+	specBranch = "refs/heads/agentink/S-1"
+	vpsAddress = "owner@vps-1.example:2222" // what the owner types for the machine
 )
 
 // hostRex stands in for Rex. It keeps the request of every launch, and a block ends as
@@ -95,8 +98,35 @@ case "$*" in
 esac
 `
 
+// hubSSH stands in for ssh on the hub, which finds it on its PATH as it finds the
+// owner's. GitHub, git@github.com, is the repository under GITHUB_ROOT. A machine
+// is this computer: it is reached only at the address that the owner typed, and
+// only with the options that the hub has to force. Every call is in <hub>/ssh.log.
+const hubSSH = `#!/bin/sh
+H="$(cd "$(dirname "$0")/.." && pwd)"
+printf '%s\n' "$*" >>"$H/ssh.log"
+for last; do :; done
+case "$last" in "git-upload-pack "*|"git-receive-pack "*) ;; *) echo "ssh: not a git command: $last" >&2; exit 255 ;; esac
+case " $* " in *" git@github.com "*) cd "GITHUB_ROOT" && exec sh -c "$last" ;; esac
+for o in BatchMode=yes ForwardAgent=no ClearAllForwardings=yes ForwardX11=no PermitLocalCommand=no; do
+  case " $* " in *" -o $o "*) ;; *) echo "ssh: the hub did not force -o $o" >&2; exit 255 ;; esac
+done
+case " $* " in *" -p 2222 owner@vps-1.example "*) exec sh -c "$last" ;; esac
+echo "ssh: Could not resolve hostname: $*" >&2
+exit 255
+`
+
+// hubGH stands in for gh on the hub, so that no scenario reaches the owner's
+// real gh and its login: it is never signed in, and every call is in <hub>/gh.log.
+const hubGH = `#!/bin/sh
+H="$(cd "$(dirname "$0")/.." && pwd)"
+printf '%s\n' "$*" >>"$H/gh.log"
+echo "gh: not signed in (the e2e hub's stand-in)" >&2
+exit 1
+`
+
 // place is one of the two machines: programs that run there see only its own home,
-// data and Rex.
+// data and Rex, and find the programs in its bin before the system's.
 type place struct {
 	t    *testing.T
 	home string
@@ -111,7 +141,7 @@ func newPlace(t *testing.T, root, name, profiles string, env ...string) *place {
 	p.write("data/profiles.json", profiles, 0o600)
 
 	p.env = append([]string{
-		"HOME=" + p.home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.Getenv("TMPDIR"),
+		"HOME=" + p.home, "PATH=" + p.path("bin") + string(os.PathListSeparator) + os.Getenv("PATH"), "TMPDIR=" + os.Getenv("TMPDIR"),
 		"AGENTINK_DATA=" + p.path("data"), "AGENTINK_SOCKET=" + p.path("d.sock"), "AGENTINK_REX=" + p.path("rex.sh"),
 		"AGENTINK_BIN=" + binary(t, "ink"), "GIT_CONFIG_NOSYSTEM=1", "REX_CHILD=" + strconv.Itoa(os.Getpid()),
 	}, env...)
@@ -120,6 +150,19 @@ func newPlace(t *testing.T, root, name, profiles string, env ...string) *place {
 }
 
 func (p *place) path(name string) string { return filepath.Join(p.home, name) }
+
+// wantOwn checks that a program found here is the place's own stand-in.
+func (p *place) wantOwn(program string) {
+	p.t.Helper()
+
+	cmd := exec.CommandContext(p.t.Context(), "sh", "-c", `command -v "$1"`, "sh", program) //nolint:gosec // the test's own program name
+	cmd.Env = p.env
+
+	out, err := cmd.Output()
+	if got := strings.TrimSpace(string(out)); err != nil || got != p.path("bin/"+program) {
+		p.t.Fatalf("%s here is %q (%v), want %s", program, got, err, p.path("bin/"+program))
+	}
+}
 
 func (p *place) write(name, content string, mode os.FileMode) {
 	p.t.Helper()
@@ -301,6 +344,9 @@ func newHostRig(t *testing.T, opts rigOptions) *hostRig {
 
 	r := &hostRig{t: t, root: root, repo: filepath.Join(root, "hub", "repos", hostProject)}
 	r.hub = newPlace(t, root, "hub", fmt.Sprintf(hostProfiles, macSecret), "MAC_TOKEN="+macSecret)
+	r.hub.write("bin/ssh", strings.ReplaceAll(hubSSH, "GITHUB_ROOT", filepath.Join(root, "github")), 0o700)
+	r.hub.write("bin/gh", hubGH, 0o700)
+	r.hub.wantOwn("gh")
 	r.vps = newPlace(t, root, "vps", fmt.Sprintf(hostProfiles, hostName))
 	r.seed(opts.cloneURL)
 
@@ -327,7 +373,14 @@ func (r *hostRig) startHub() {
 	_ = os.Remove(r.hub.path("d.sock"))
 	_, r.stopHub = r.hub.start(syscall.SIGTERM, "inkd", binary(r.t, "inkd"), "--host-listen", r.addr, "--http-listen", freeAddr(r.t), "--webdav-listen", "off",
 		"--render", "off", "--obsidian-backup", "off", "--steward-offline", "--enable-agent-launch")
-	waitFor(r.t, 20*time.Second, func() bool { return exists(r.hub.path("d.sock")) })
+	waitFor(r.t, 20*time.Second, func() bool { // the file is there at bind, before listen
+		c, err := (&net.Dialer{}).DialContext(r.t.Context(), "unix", r.hub.path("d.sock"))
+		if err == nil {
+			_ = c.Close()
+		}
+
+		return err == nil
+	})
 }
 
 // startVPS starts the daemon, also again, and waits for the hub to see it.
@@ -425,12 +478,14 @@ func (r *hostRig) held(n int, before ...string) api.MissionView {
 }
 
 // seed makes the project: "GitHub", and the hub's clone with one commit that only the
-// hub has.
+// hub has. The machine reads GitHub's HTTPS addresses as the local repository; the
+// owner's Mac reaches GitHub over SSH, as many do, which hubSSH answers.
 func (r *hostRig) seed(cloneURL string) {
 	r.t.Helper()
 
-	gitHub := filepath.Join(r.root, "github", "acme", "app.git")
+	gitHub := r.gitHub()
 	r.vps.write(".gitconfig", fmt.Sprintf("[url %q]\n\tinsteadOf = https://github.com/\n", cmp.Or(cloneURL, filepath.Join(r.root, "github")+"/")), 0o600)
+	r.hub.write(".gitconfig", "[url \"git@github.com:\"]\n\tinsteadOf = https://github.com/\n", 0o600)
 	r.hub.write("repos/app/README.md", "from GitHub\n", 0o600)
 	r.hub.write("repos/app/docs/specs/S-1-thing.md", "---\nid: S-1\ntitle: Thing\nstep: developer\nstatus: doing\n---\n# S-1 — Thing\n", 0o600)
 
@@ -449,6 +504,9 @@ func (r *hostRig) seed(cloneURL string) {
 	r.hub.write("repos/app/README.md", "only on the hub\n", 0o600)
 	r.git("commit", "-q", "-am", "second")
 }
+
+// gitHub is the repository that stands in for GitHub's.
+func (r *hostRig) gitHub() string { return filepath.Join(r.root, "github", "acme", "app.git") }
 
 func (r *hostRig) git(args ...string) string {
 	r.t.Helper()
@@ -656,17 +714,21 @@ func TestE2E_HostLocal(t *testing.T) {
 	t.Parallel()
 
 	for name, scenario := range map[string]func(*testing.T){
-		"stop-clone":     qaStopClone,
-		"launch-refused": qaLaunchRefused,
-		"mac-paths":      qaMacPaths,
-		"no-secrets":     qaNoSecrets,
-		"mac-unchanged":  qaMacUnchanged,
-		"revoke":         qaRevoke,
-		"nohup":          qaNohup,
-		"overflow":       qaOverflow,
-		"launch-cut":     qaLaunchCut,
-		"uncertain":      qaUncertain,
-		"question-cut":   qaQuestionCut,
+		"stop-clone":      qaStopClone,
+		"launch-refused":  qaLaunchRefused,
+		"mac-paths":       qaMacPaths,
+		"no-secrets":      qaNoSecrets,
+		"mac-unchanged":   qaMacUnchanged,
+		"revoke":          qaRevoke,
+		"nohup":           qaNohup,
+		"overflow":        qaOverflow,
+		"launch-cut":      qaLaunchCut,
+		"uncertain":       qaUncertain,
+		"question-cut":    qaQuestionCut,
+		"push-held":       qaPushHeld,
+		"missing-commits": qaMissingCommits,
+		"relay":           qaRelay,
+		"ci-file":         qaCIFile,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -831,13 +893,24 @@ func (p *place) homeFiles() []string {
 func (r *hostRig) get(path string) (int, string) {
 	r.t.Helper()
 
+	return r.call(http.MethodGet, path, "")
+}
+
+// call asks the hub on its socket, as the panel's server does.
+func (r *hostRig) call(method, path, payload string) (int, string) {
+	r.t.Helper()
+
 	client := http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", r.hub.path("d.sock"))
 	}}, Timeout: 10 * time.Second}
 
-	req, err := http.NewRequestWithContext(r.t.Context(), http.MethodGet, "http://hub"+path, nil)
+	req, err := http.NewRequestWithContext(r.t.Context(), method, "http://hub"+path, strings.NewReader(payload))
 	if err != nil {
 		r.t.Fatal(err)
+	}
+
+	if payload != "" {
+		req.Header.Set("Content-Type", "application/json")
 	}
 
 	resp, err := client.Do(req)
@@ -1251,4 +1324,268 @@ func (r *hostRig) inboxed(hub *client.Client, id string) int {
 	}
 
 	return n
+}
+
+// commitAs commits files in a mission's directory on the machine, as its agent does.
+func (r *hostRig) commitAs(dir, msg string, files map[string]string) string {
+	r.t.Helper()
+
+	for name, text := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			r.t.Fatal(err)
+		}
+
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+
+	r.vpsGit(dir, "add", "-A")
+	r.vpsGit(dir, "-c", "user.name=Agent", "-c", "user.email=agent@example.invalid", "commit", "-q", "-m", msg)
+
+	return r.vpsGit(dir, "rev-parse", "HEAD")
+}
+
+func (r *hostRig) vpsGit(dir string, args ...string) string {
+	r.t.Helper()
+
+	cmd := exec.CommandContext(r.t.Context(), "git", args...) //nolint:gosec // G204: the test's own arguments
+
+	return strings.TrimSpace(string(mustRun(r.t, cmd, r.vps.env, dir)))
+}
+
+// turn is one turn of the agent in pane: its prompt, its work, its Stop.
+func (r *hostRig) turn(pane rexLaunch, work func()) {
+	r.t.Helper()
+
+	r.hook(pane.Env, "02-UserPromptSubmit.json")
+	work()
+	r.hook(pane.Env, "05-Stop.json")
+}
+
+// branch waits until the panel shows the mission's branch in state.
+func (r *hostRig) branch(id, state string) api.MissionBranch {
+	r.t.Helper()
+
+	var b api.MissionBranch
+
+	for end := time.Now().Add(90 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		if m := r.mission(id); m.Branch != nil {
+			b = *m.Branch
+		}
+
+		if b.State == state {
+			return b
+		}
+
+		if time.Now().After(end) {
+			r.t.Fatalf("the branch is not %s: %+v\n%s", state, b, mustRead(r.t, r.hub.path("inkd.log")))
+		}
+	}
+}
+
+// release is the owner's button: exactly the findings shown.
+func (r *hostRig) release(id string, b api.MissionBranch) {
+	r.t.Helper()
+
+	ids := make([]string, 0, len(b.Held))
+	for _, f := range b.Held {
+		ids = append(ids, f.Finding)
+	}
+
+	body, _ := json.Marshal(api.PushReleaseRequest{Findings: ids})
+	if status, out := r.call(http.MethodPost, "/v1/missions/"+id+"/push/release", string(body)); status/100 != 2 {
+		r.t.Fatalf("release: %d %s", status, out)
+	}
+}
+
+// onGitHub is the commit of ref on "GitHub"; empty when there is none.
+func (r *hostRig) onGitHub(ref string) string {
+	r.t.Helper()
+
+	out, err := exec.CommandContext(r.t.Context(), "git", "-C", r.gitHub(), "rev-parse", "--verify", "--quiet", ref+"^{commit}").Output() //nolint:gosec // G204: the test's own arguments
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(string(out))
+}
+
+// specMission launches a mission of S-1 on the machine, whose address the owner gave.
+func (r *hostRig) specMission() (api.MissionView, rexLaunch) {
+	r.t.Helper()
+
+	r.hub.ink("host", "ssh", hostName, vpsAddress)
+	m := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "work")
+
+	return m, r.vps.launches()[0]
+}
+
+// qaPushHeld (G12): of a turn's two commits one holds a key. The push is held, and
+// the panel names the file and the rule, never the key; released, it goes out.
+func qaPushHeld(t *testing.T) {
+	t.Helper()
+
+	const key = "AKIAABCDEFGHIJKLMNOP"
+
+	r := newHostRig(t, rigOptions{})
+	m, pane := r.specMission()
+
+	var tip string
+
+	r.turn(pane, func() {
+		r.commitAs(pane.Cwd, "code", map[string]string{"a.go": "package a\n"})
+		tip = r.commitAs(pane.Cwd, "config", map[string]string{"k.go": "package a\n\nconst k = \"" + key + "\"\n"})
+	})
+
+	b := r.branch(m.MissionID, api.BranchHeld)
+	t.Logf("held: %+v", b.Held)
+
+	if f := b.Held; len(f) != 1 || f[0].Kind != api.FindingSecret || f[0].File != "k.go" || f[0].Rule == "" || b.Commit != tip || b.Commits != 2 {
+		t.Fatalf("held: %+v", b)
+	}
+
+	if _, body := r.get("/v1/missions"); strings.Contains(body, key) || !strings.Contains(body, "k.go") {
+		t.Fatalf("the panel's missions: %s", body)
+	}
+
+	for _, dir := range []string{r.hub.path("data/projects"), r.hub.path("data/hosts/branches")} {
+		if found := grep(t, dir, key); len(found) != 0 {
+			t.Fatalf("the key is in %v", found)
+		}
+	}
+
+	if r.onGitHub(specBranch) != "" {
+		t.Fatal("the branch went out before the release")
+	}
+
+	r.release(m.MissionID, b)
+	r.branch(m.MissionID, api.BranchPushed)
+
+	if r.onGitHub(specBranch) != tip {
+		t.Fatal("the released branch is not on GitHub")
+	}
+}
+
+// qaMissingCommits (G14): the window of a mission on a machine says how many
+// commits of the Mac's main GitHub lacks at the start point; the agent works
+// without them, and once they are pushed none are missing.
+func qaMissingCommits(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{})
+	r.git("fetch", "-q", "origin")
+
+	preview := func() api.HostPreview {
+		var p api.MissionPreviewResponse
+
+		out := r.hub.ink(cmdMission, "preview", flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "work", "--json")
+		if err := json.Unmarshal([]byte(out), &p); err != nil || p.HostPreview == nil {
+			t.Fatalf("preview: %v %s", err, out)
+		}
+
+		return *p.HostPreview
+	}
+
+	p := preview()
+	t.Logf("preview: %d commit(s) missing at %s", p.MissingCommits, p.StartRef)
+
+	if p.MissingCommits != 1 || p.StartRef != "origin/main" {
+		t.Fatalf("preview: %+v", p)
+	}
+
+	m := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "do the thing")
+	r.wantPane(r.vps.launches()[0], m)
+	r.hub.ink(cmdMission, "stop", m.MissionID)
+
+	r.git("push", "-q", "origin", "main")
+	r.git("fetch", "-q", "origin")
+
+	if p := preview(); p.MissingCommits != 0 {
+		t.Fatalf("after the push: %+v", p)
+	}
+}
+
+// qaRelay (G52): what the agent committed while the hub was away is on GitHub when
+// it is back, through the hub; the machine's main, tag and other branches are not.
+func qaRelay(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{})
+	m, pane := r.specMission()
+	before := r.onGitHub("refs/heads/main")
+
+	r.stopHub()
+
+	var tip string
+
+	r.turn(pane, func() {
+		r.commitAs(pane.Cwd, "one", map[string]string{"a.go": "package a\n"})
+		tip = r.commitAs(pane.Cwd, "two", map[string]string{"b.go": "package a\n"})
+
+		// What the machine would like out besides: its main, a tag, a branch, and a
+		// ready ref of a branch of no mission.
+		r.vpsGit(pane.Cwd, "update-ref", "refs/heads/main", tip)
+		r.vpsGit(pane.Cwd, "tag", "v9", tip)
+		r.vpsGit(pane.Cwd, "branch", "other", tip)
+		r.vpsGit(pane.Cwd, "update-ref", "refs/agentink/ready/agentink/other", tip)
+	})
+
+	time.Sleep(time.Second) // the item waits in the machine's spool
+
+	r.startHub()
+	r.connected()
+
+	b := r.branch(m.MissionID, api.BranchPushed)
+	t.Logf("after the hub came back: %s %s, %d commit(s)", b.State, b.Commit, b.Commits)
+
+	if b.Commit != tip || r.onGitHub(specBranch) != tip {
+		t.Fatalf("on GitHub %q, the branch %+v", r.onGitHub(specBranch), b)
+	}
+
+	list := exec.CommandContext(t.Context(), "git", "-C", r.gitHub(), "for-each-ref", "--format=%(refname)") //nolint:gosec // G204: the test's own arguments
+	refs := strings.Fields(strings.TrimSpace(string(mustRun(t, list, r.hub.env, r.root))))
+
+	if !slices.Equal(refs, []string{specBranch, "refs/heads/main"}) || r.onGitHub("refs/heads/main") != before {
+		t.Fatalf("GitHub has %v, main %s (was %s)", refs, r.onGitHub("refs/heads/main"), before)
+	}
+
+	calls := string(mustRead(t, r.hub.path("ssh.log")))
+	if !strings.Contains(calls, "-p 2222 owner@vps-1.example git-upload-pack '"+r.vps.path("data/projects/")) {
+		t.Fatalf("the hub's ssh calls:\n%s", calls)
+	}
+}
+
+// qaCIFile (G53): a commit that changes .github/ is held, and the panel says why;
+// released, it goes out.
+func qaCIFile(t *testing.T) {
+	t.Helper()
+
+	r := newHostRig(t, rigOptions{})
+	m, pane := r.specMission()
+
+	var tip string
+
+	r.turn(pane, func() {
+		tip = r.commitAs(pane.Cwd, "ci", map[string]string{".github/workflows/ci.yml": "on: push\njobs: {}\n"})
+	})
+
+	b := r.branch(m.MissionID, api.BranchHeld)
+	t.Logf("held: %+v", b.Held)
+
+	if f := b.Held; len(f) != 1 || f[0].Kind != api.FindingCIFile || f[0].File != ".github/workflows/ci.yml" {
+		t.Fatalf("held: %+v", b)
+	}
+
+	if r.onGitHub(specBranch) != "" {
+		t.Fatal("the workflow went out before the release")
+	}
+
+	r.release(m.MissionID, b)
+	r.branch(m.MissionID, api.BranchPushed)
+
+	if r.onGitHub(specBranch) != tip {
+		t.Fatal("the released workflow is not on GitHub")
+	}
 }

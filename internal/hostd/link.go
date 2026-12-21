@@ -195,7 +195,7 @@ func (d *Daemon) session(parent context.Context, client hostpb.HostLinkClient) e
 
 	// Waits for as long as there is no hub: gRPC dials again by itself.
 	stream, err := client.Commands(ctx, &hostpb.CommandsRequest{
-		Done: d.ledger.Done(), Missions: d.missions.listed(), State: state,
+		Done: d.ledger.Done(), Missions: d.missions.listed(d.branches.waits), State: state,
 	}, grpc.WaitForReady(true))
 	if err != nil {
 		return err //nolint:wrapcheck // the caller reads its status
@@ -216,6 +216,7 @@ func (d *Daemon) session(parent context.Context, client hostpb.HostLinkClient) e
 	}
 
 	d.met(hello)
+	d.branches.again(ctx) // before the push: an item that did not leave is replaced
 
 	d.setSession(cancel)
 	defer d.setSession(nil)

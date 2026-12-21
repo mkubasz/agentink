@@ -27,6 +27,15 @@ type Missions interface {
 	End(ctx context.Context, host string) error
 }
 
+// Branches is what revoking needs to know about a machine's branches (INK-19
+// contract, section 8).
+type Branches interface {
+	// NotOut names the machine's branches that are neither pushed nor dropped.
+	NotOut(host string) []string
+	// Revoked lets them go: a waiting one fails, every one belongs to no machine.
+	Revoked(ctx context.Context, host string) error
+}
+
 // Handler registers machines and checks their calls.
 type Handler struct {
 	bus      Publisher
@@ -35,6 +44,7 @@ type Handler struct {
 	logger   *slog.Logger
 	project  func(slug string) bool
 	missions Missions
+	branches Branches
 
 	mu    sync.Mutex     // one change at a time: a code is used once
 	tries map[string]int // wrong codes since a machine's code was made
@@ -53,6 +63,9 @@ func New(bus Publisher, hosts *domain.Hosts, now func() time.Time, project func(
 
 	return &Handler{bus: bus, hosts: hosts, now: now, project: project, missions: missions, logger: logger, tries: map[string]int{}}
 }
+
+// SetBranches wires the branches a revoke names; call it before the first call.
+func (h *Handler) SetBranches(b Branches) { h.branches = b }
 
 // Add registers a machine and returns its code. For one that is registered
 // already it makes a new code and leaves its token working until the next join.
@@ -137,21 +150,62 @@ func (h *Handler) Revoke(ctx context.Context, name string, stop bool) error {
 		return err
 	}
 
-	return h.publish(ctx, domain.EventHostRevoked, name, domain.Revoked{Name: name})
-}
+	if err := h.publish(ctx, domain.EventHostRevoked, name, domain.Revoked{Name: name}); err != nil {
+		return err
+	}
 
-func (h *Handler) endMissions(ctx context.Context, name string, stop bool) error {
-	if h.missions == nil {
+	if h.branches == nil {
 		return nil
 	}
 
-	live := h.missions.Live(name)
-	if live == 0 {
+	if err := h.branches.Revoked(ctx, name); err != nil {
+		return fmt.Errorf("enrollhost: the branches of %s: %w", name, err)
+	}
+
+	return nil
+}
+
+// SetAddress sets where the Mac reaches a machine over SSH: its tunnel and the
+// fetch of its branches use it.
+func (h *Handler) SetAddress(ctx context.Context, name, ssh string) error {
+	if ssh == "" {
+		return domain.ErrBadAddress
+	}
+
+	if err := domain.CheckSSH(ssh); err != nil {
+		return err
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if r, ok := h.hosts.Get(name); !ok || r.Revoked {
+		return fmt.Errorf("%w: %q", domain.ErrNotFound, name)
+	}
+
+	return h.publish(ctx, domain.EventHostAddressSet, name, domain.AddressSet{Name: name, SSH: ssh})
+}
+
+func (h *Handler) endMissions(ctx context.Context, name string, stop bool) error {
+	live, branches := 0, []string(nil)
+	if h.missions != nil {
+		live = h.missions.Live(name)
+	}
+
+	if h.branches != nil {
+		branches = h.branches.NotOut(name)
+	}
+
+	if live == 0 && len(branches) == 0 {
 		return nil
 	}
 
 	if !stop {
-		return fmt.Errorf("%w: %d on %s (--stop ends them)", domain.ErrLive, live, name)
+		return fmt.Errorf("%w: %s (--stop ends them)", domain.ErrLive, stays(name, live, branches))
+	}
+
+	if live == 0 {
+		return nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, stopDeadline)
@@ -162,6 +216,20 @@ func (h *Handler) endMissions(ctx context.Context, name string, stop bool) error
 	}
 
 	return nil
+}
+
+// stays says what a revoke would end and leave behind.
+func stays(name string, live int, branches []string) string {
+	var parts []string
+	if live > 0 {
+		parts = append(parts, fmt.Sprintf("%d on %s", live, name))
+	}
+
+	if len(branches) > 0 {
+		parts = append(parts, fmt.Sprintf("branches not on GitHub, whose commits stay on %s: %s", name, strings.Join(branches, ", ")))
+	}
+
+	return strings.Join(parts, "; ")
 }
 
 // Join exchanges a code for a token. The same installation may join again with a

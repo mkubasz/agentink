@@ -56,19 +56,71 @@ var (
 // shape may follow an escaped line break or tab (a cut piece). It is kept.
 const edge = `(^|[^A-Za-z0-9_]|\\[nrt])`
 
-// shapes are credentials recognisable by themselves; a shape that starts at
+// The shapes of credentials recognisable by themselves; a shape that starts at
 // a word boundary keeps that boundary (group 1).
+var (
+	privateKey   = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`)
+	apiKey       = regexp.MustCompile(edge + `sk-(?:ant-)?[A-Za-z0-9_-]{16,}`)
+	githubToken  = regexp.MustCompile(`(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,}`)
+	githubPAT    = regexp.MustCompile(`github_pat_[A-Za-z0-9_]{20,}`)
+	gitlabToken  = regexp.MustCompile(`glpat-[A-Za-z0-9_-]{16,}`)
+	slackToken   = regexp.MustCompile(`xox[abprs]-[A-Za-z0-9-]{10,}`)
+	awsKey       = regexp.MustCompile(edge + `(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
+	googleKey    = regexp.MustCompile(`AIza[0-9A-Za-z_-]{30,}`)
+	tavilyKey    = regexp.MustCompile(`tvly-[A-Za-z0-9_-]{12,}`)
+	jsonWebToken = regexp.MustCompile(edge + `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`)
+)
+
+// shapes are what masking replaces.
 var shapes = []*regexp.Regexp{
-	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`),
-	regexp.MustCompile(edge + `sk-(?:ant-)?[A-Za-z0-9_-]{16,}`),
-	regexp.MustCompile(`(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,}`),
-	regexp.MustCompile(`github_pat_[A-Za-z0-9_]{20,}`),
-	regexp.MustCompile(`glpat-[A-Za-z0-9_-]{16,}`),
-	regexp.MustCompile(`xox[abprs]-[A-Za-z0-9-]{10,}`),
-	regexp.MustCompile(edge + `(?:AKIA|ASIA)[0-9A-Z]{16}\b`),
-	regexp.MustCompile(`AIza[0-9A-Za-z_-]{30,}`),
-	regexp.MustCompile(`tvly-[A-Za-z0-9_-]{12,}`),
-	regexp.MustCompile(edge + `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
+	privateKey, apiKey, githubToken, githubPAT, gitlabToken, slackToken, awsKey, googleKey, tavilyKey, jsonWebToken,
+}
+
+// KeyShape is a shape of a key that holds a push (INK-19, D17 A): the shapes
+// masking knows, and the header of a private key alone, since its end may be in
+// a later commit. A shape says which rule it is, never the value it found.
+type KeyShape struct {
+	Rule string
+	re   *regexp.Regexp
+}
+
+var keyShapes = []KeyShape{
+	{Rule: "private-key", re: regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----)?`)},
+	{Rule: "api-key", re: apiKey},
+	{Rule: "github-token", re: githubToken},
+	{Rule: "github-pat", re: githubPAT},
+	{Rule: "gitlab-token", re: gitlabToken},
+	{Rule: "slack-token", re: slackToken},
+	{Rule: "aws-access-key", re: awsKey},
+	{Rule: "google-api-key", re: googleKey},
+	{Rule: "tavily-key", re: tavilyKey},
+	{Rule: "json-web-token", re: jsonWebToken},
+}
+
+// KeyShapes returns the shapes a push is held on.
+func KeyShapes() []KeyShape { return slices.Clone(keyShapes) }
+
+// KeyMatch is one key found in a text: where it starts and its text, which
+// only ever goes into a hash.
+type KeyMatch struct {
+	At   int
+	Text string
+}
+
+// Find returns every key of this shape in s, without the boundary before it.
+func (k KeyShape) Find(s string) []KeyMatch {
+	var out []KeyMatch
+
+	for _, loc := range k.re.FindAllStringSubmatchIndex(s, -1) {
+		start := loc[0]
+		if len(loc) > 2 && loc[3] >= 0 {
+			start = loc[3]
+		}
+
+		out = append(out, KeyMatch{At: start, Text: s[start:loc[1]]})
+	}
+
+	return out
 }
 
 // Redactor masks known values and the shapes of common secrets.

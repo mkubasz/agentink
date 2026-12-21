@@ -211,6 +211,6 @@ func (r *runner) wait(ctx context.Context) error {
 	case <-done:
 		return nil
 	case <-ctx.Done():
-		return fmt.Errorf("hostd: commands still running: %w", ctx.Err())
+		return fmt.Errorf("hostd: commands still running: %w", context.Cause(ctx))
 	}
 }

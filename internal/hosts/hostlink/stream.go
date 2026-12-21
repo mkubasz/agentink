@@ -85,6 +85,10 @@ func (h *Handler) Commands(req *hostpb.CommandsRequest, out hostpb.HostLink_Comm
 		return err //nolint:wrapcheck // a gRPC status
 	}
 
+	if h.connected != nil {
+		h.connected(host)
+	}
+
 	return h.sendAll(ctx, host, l, s, r.Projects, out)
 }
 

@@ -5,6 +5,7 @@ package arch_test
 
 import (
 	"context"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -17,6 +18,8 @@ import (
 const sliceAskQuestion = "internal/inbox/askquestion"
 
 const hostDaemon = "internal/hostd"
+
+const sliceRelayBranch = "internal/hosts/relaybranch"
 
 const module = "github.com/mkubasz/agentink/"
 
@@ -128,6 +131,9 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"host daemon to agents":   {hostDaemon, module + "internal/agents/domain", true},
 		"host daemon to a slice":  {hostDaemon, module + "internal/agents/dispatchmission", false},
 		"hub to host daemon":      {"internal/hosts/hostlink", module + hostDaemon, false},
+		"branch to hosts domain":  {sliceRelayBranch, module + "internal/hosts/domain", true},
+		"branch to agents domain": {sliceRelayBranch, module + "internal/agents/domain", false},
+		"branch to dispatch":      {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
 		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
 	}
 
@@ -136,6 +142,69 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 			t.Errorf("%s: allowed(%s, %s) = %v, want %v", name, tc.pkg, tc.imp, got, tc.ok)
 		}
 	}
+}
+
+// TestArch_OnlyRelayBranchWritesToGitHub: on the hub one file runs git fetch and
+// git push, with the limits of section 8; the host daemon fetches its own clone.
+func TestArch_OnlyRelayBranchWritesToGitHub(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join("..", "..")
+	only := sliceRelayBranch + "/git.go"
+
+	var found []string
+
+	for _, dir := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+
+			rel, _ := filepath.Rel(root, path)
+			if rel = filepath.ToSlash(rel); strings.HasPrefix(rel, hostDaemon+"/") {
+				return nil
+			}
+
+			if gitVerbs(t, path) && rel != only {
+				found = append(found, rel)
+			}
+
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if len(found) > 0 {
+		t.Fatalf("only %s may run git fetch or git push on the hub:\n  %s", only, strings.Join(found, "\n  "))
+	}
+
+	if !gitVerbs(t, filepath.Join(root, only)) {
+		t.Fatalf("%s runs neither git fetch nor git push: the test looks for the wrong words", only)
+	}
+}
+
+// gitVerbs is true when the file has "fetch" or "push" as a string of its own.
+func gitVerbs(t *testing.T, path string) bool {
+	t.Helper()
+
+	f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	has := false
+
+	ast.Inspect(f, func(n ast.Node) bool {
+		if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING && (lit.Value == `"fetch"` || lit.Value == `"push"`) {
+			has = true
+		}
+
+		return !has
+	})
+
+	return has
 }
 
 func TestArch_CLIDoesNotImportDuckIndex(t *testing.T) {

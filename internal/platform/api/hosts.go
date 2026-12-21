@@ -92,6 +92,14 @@ type HostSelf struct {
 	WaitingItems int           `json:"waiting_items"`
 	Projects     []string      `json:"projects"`
 	Refused      []HostRefused `json:"refused"`
+	Kept         []HostKept    `json:"kept,omitempty"`
+}
+
+// HostKept is a mission's directory that could go and stays, and why.
+type HostKept struct {
+	Dir    string `json:"dir"`
+	Branch string `json:"branch"`
+	Reason string `json:"reason"`
 }
 
 // HostRefused is an item that the hub did not take; it is kept on the machine.
@@ -132,9 +140,107 @@ type HostProjectResponse struct {
 
 // HostPreview is what the launch dialog says about the chosen machine.
 type HostPreview struct {
-	Reach     string `json:"reach"`
-	SpecBusy  bool   `json:"spec_busy"`
-	LimitFull bool   `json:"limit_full"`
+	Reach string `json:"reach"`
+	// MissingCommits counts the commits of the Mac's main that GitHub's has not:
+	// the machine starts from StartRef, without them (INK-19, D14 A).
+	MissingCommits int    `json:"missing_commits"`
+	StartRef       string `json:"start_ref"`
+	SpecBusy       bool   `json:"spec_busy"`
+	LimitFull      bool   `json:"limit_full"`
+}
+
+// HostBranchPrefix starts the name of every branch a machine's mission works on;
+// the hub pushes no other.
+const HostBranchPrefix = "agentink/"
+
+// HostBranch is the branch of a mission on a machine: its spec's, or its own.
+func HostBranch(spec, mission string) string {
+	if spec != "" {
+		return HostBranchPrefix + spec
+	}
+
+	return HostBranchPrefix + mission
+}
+
+// The states of a mission's branch on its way to GitHub (INK-19 contract, section 8).
+const (
+	BranchNone    = "none"
+	BranchWaiting = "waiting"
+	BranchHeld    = "held"
+	BranchFailed  = "failed"
+	BranchPushed  = "pushed"
+	BranchDropped = "dropped"
+)
+
+// The kinds of finding that hold a push until the owner releases it.
+const (
+	FindingSecret      = "secret"
+	FindingSpecFile    = "spec_file"
+	FindingCIFile      = "ci_file"
+	FindingTerminal    = "terminal_commit"
+	FindingRemote      = "remote_changed"
+	FindingNotLaunched = "not_launched_here"
+	// FindingUnchecked: the hub did not check every commit (too many, or the
+	// check ran out of time). Its release pushes those commits unchecked (DQ8);
+	// an empty release checks again.
+	FindingUnchecked = "unchecked"
+)
+
+// MissionBranch is the branch of a mission on a machine, as the hub moves it to
+// GitHub; every mission of the branch shows the same.
+type MissionBranch struct {
+	Name    string          `json:"name"`
+	State   string          `json:"state"`
+	Commit  string          `json:"commit"`
+	Commits int             `json:"commits"`
+	At      string          `json:"at"`
+	Error   string          `json:"error"`
+	Held    []BranchFinding `json:"held"`
+	Copied  bool            `json:"copied,omitempty"` // the hub holds Commit: it is no longer on the machine only
+}
+
+// BranchFinding is one reason a push waits. A secret never carries its value.
+type BranchFinding struct {
+	Finding string `json:"finding"`
+	Kind    string `json:"kind"`
+	File    string `json:"file,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Rule    string `json:"rule,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+	Subject string `json:"subject,omitempty"`
+	Final   bool   `json:"final,omitempty"` // no release lets it out: the hub says, the panel shows no button
+}
+
+// BranchItem is a machine's word that a branch is ready: the clone it is in, its
+// last commit, and the unpushed commits that did not appear in a mission's turn.
+type BranchItem struct {
+	RepoDir    string          `json:"repo_dir"`
+	Commit     string          `json:"commit"`
+	Outside    []OutsideCommit `json:"outside,omitempty"`
+	OutsideAll bool            `json:"outside_all,omitempty"`
+}
+
+// OutsideCommit is a commit made outside a mission's turn; Patch is empty for a merge.
+type OutsideCommit struct {
+	Commit  string `json:"commit"`
+	Patch   string `json:"patch"`
+	Subject string `json:"subject"`
+}
+
+// PushReleaseRequest is POST /v1/missions/{id}/push/release: exactly the findings
+// shown, or none to try a failed push again.
+type PushReleaseRequest struct {
+	Findings []string `json:"findings"`
+}
+
+// PushDropRequest is POST /v1/missions/{id}/push/drop: the commit shown.
+type PushDropRequest struct {
+	Commit string `json:"commit"`
+}
+
+// HostAddressRequest is POST /v1/hosts/{name}/ssh.
+type HostAddressRequest struct {
+	SSH string `json:"ssh"`
 }
 
 // HostMissionItem is a machine's report about one of its missions: the only thing

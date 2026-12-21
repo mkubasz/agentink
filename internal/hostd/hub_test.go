@@ -73,6 +73,7 @@ type hub struct {
 	applied  []string
 	times    []time.Time // of each activity applied
 	missions []hostlink.Item
+	branches []hostlink.Item
 	lists    [][]*hostpb.HostMission // the machine's missions, at each connect
 }
 
@@ -136,9 +137,12 @@ func (h *hub) Apply(_ context.Context, _ string, it hostlink.Item) (hostlink.Out
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	if it.Kind == "mission" {
+	switch it.Kind {
+	case "mission":
 		h.missions = append(h.missions, it)
-	} else {
+	case "branch":
+		h.branches = append(h.branches, it)
+	default:
 		h.applied = append(h.applied, string(it.Payload))
 		h.times = append(h.times, it.At)
 	}
@@ -178,7 +182,7 @@ func (h *hub) start() {
 
 	h.enroll = enrollhost.New(b, h.hosts, nil, func(string) bool { return true }, nil, nil)
 
-	link, err := hostlink.New(hostlink.Config{Hosts: h.hosts, Dir: h.dir, Sinks: map[string]hostlink.Sink{activity: h, "mission": h, "question": h, "withdraw": h}})
+	link, err := hostlink.New(hostlink.Config{Hosts: h.hosts, Dir: h.dir, Sinks: map[string]hostlink.Sink{activity: h, "mission": h, "question": h, "withdraw": h, "branch": h}})
 	must(h.t, err)
 
 	h.link = link

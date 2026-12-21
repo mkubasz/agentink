@@ -70,6 +70,7 @@ type Daemon struct {
 	projects  *projects
 	missions  *missions
 	questions *questions
+	branches  *branches
 	// withdrawing keeps two withdrawals of a question from both reaching the spool.
 	withdrawing sync.Mutex
 	lock        *os.File
@@ -187,6 +188,15 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 		return err
 	}
 
+	d.branches, err = openBranches(&branches{
+		projects: d.projects, missions: d.missions, spool: d.spool, now: d.now, logger: d.logger,
+	}, d.dataDir)
+	if err != nil {
+		return err
+	}
+
+	d.missions.onEnd = func(r missionRecord) { d.branches.missionEnds(context.Background(), r) }
+
 	switch {
 	case exec != nil:
 	case launcher.Runtime != nil:
@@ -230,7 +240,15 @@ func (d *Daemon) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	// stop bounds what still runs when ctx ends, the branches' queue and the
+	// commands: stopWait after it, it ends too.
+	stop, cut := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer cut(nil)
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(stopWait, func() { cut(context.DeadlineExceeded) }) })()
+
 	d.runner.ctx = ctx
+	d.branches.restart(ctx)
+
 	served := make(chan error, 1)
 
 	go func() {
@@ -242,16 +260,20 @@ func (d *Daemon) Run(ctx context.Context) error {
 	var watching sync.WaitGroup
 
 	watching.Go(func() { d.missions.watch(ctx) })
+	watching.Go(func() { d.branches.keep(ctx) })
+	watching.Go(func() { d.branches.follow(ctx, stop) })
 
 	linkErr := d.keepLinked(ctx)
 
 	cancel()
+
+	// The commands end beside the branches' queue, within the same bound.
+	ran := make(chan error, 1)
+	go func() { ran <- d.runner.wait(stop) }()
+
 	watching.Wait()
 
-	stop, done := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
-	defer done()
-
-	if err := errors.Join(<-served, d.runner.wait(stop), d.saveKnown()); err != nil {
+	if err := errors.Join(<-served, <-ran, d.saveKnown()); err != nil {
 		return err
 	}
 

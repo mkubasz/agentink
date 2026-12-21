@@ -328,12 +328,12 @@ func reasonOf(rec missionRecord, boot string) string {
 
 // listed is what the hub compares with its own list at each connect: the missions
 // that live or may, and those whose end it has not heard yet.
-func (s *missions) listed() []*hostpb.HostMission {
+func (s *missions) listed(waits func(id string) bool) []*hostpb.HostMission {
 	var out []*hostpb.HostMission
 
 	for _, m := range s.list() {
 		rec := s.record(m)
-		if !rec.live() && !s.spool.Holds(rec.Report) {
+		if !rec.live() && !s.spool.Holds(rec.Report) && !waits(rec.ID) {
 			continue
 		}
 

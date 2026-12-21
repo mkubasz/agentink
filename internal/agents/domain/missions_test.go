@@ -225,3 +225,44 @@ func assertReopenedMission(t *testing.T, m *domain.Missions) {
 		t.Fatalf("reopened handle/model/counts unexpected: %+v active=%d running=%d", got, m.ActiveCount(), m.RunningCount())
 	}
 }
+
+// INK-19 §8 step 1: a branch belongs to the machine of the hub's last launch on
+// it; a mission the hub only knows from a machine's list was not launched here.
+func TestMissions_RemembersTheHubsLaunches(t *testing.T) {
+	t.Parallel()
+
+	m := domain.NewMissions()
+	t0 := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
+
+	queued := func(id, host, spec string, _ time.Time) domain.MissionQueuedData {
+		return domain.MissionQueuedData{MissionID: id, Project: testProject, SpecID: spec, Host: host, Origin: "panel", RuntimeKind: domain.RuntimeKindHost}
+	}
+
+	mustApplyMission(t, m, domain.EventMissionQueued, "M1", t0, queued("M1", "vps-1", "INK-30", t0))
+	mustApplyMission(t, m, domain.EventMissionQueued, "M2", t0.Add(time.Second), queued("M2", "vps-2", "INK-30", t0))
+	mustApplyMission(t, m, domain.EventMissionQueued, "M3", t0.Add(2*time.Second), queued("M3", "vps-1", "", t0))
+
+	// Listed by vps-1 after a restore: not a launch of the hub.
+	listed := domain.DecideHostList("vps-1", nil, m.Get, []domain.HostListed{{MissionID: "M4", Status: domain.MissionStatusRunning, Granted: true, Queued: queued("M4", "", "INK-30", t0)}}, nil)
+	if len(listed) != 1 || listed[0].Register == nil || !listed[0].Register.Listed {
+		t.Fatalf("listed: %+v", listed)
+	}
+
+	mustApplyMission(t, m, domain.EventMissionQueued, "M4", t0.Add(3*time.Second), *listed[0].Register)
+
+	if got := m.LastLaunch(testProject, "agentink/INK-30"); got != "vps-2" {
+		t.Fatalf("INK-30 is on %q", got)
+	}
+
+	if got := m.LastLaunch(testProject, "agentink/M3"); got != "vps-1" {
+		t.Fatalf("M3 is on %q", got)
+	}
+
+	if got := m.LastLaunch(testProject, "agentink/INK-31"); got != "" {
+		t.Fatalf("INK-31 is on %q", got)
+	}
+
+	if !m.LaunchedHere("M1") || m.LaunchedHere("M4") || m.LaunchedHere("M9") {
+		t.Fatal("launched here")
+	}
+}

@@ -208,6 +208,9 @@ func TestDecideHostLaunch_Table(t *testing.T) {
 		"a terminal is no place": {domain.HostLaunchInput{EnableLaunch: true, Reach: ready, Live: []api.MissionView{on(testHost, "A-1", "panel"), on(testHost, "A-2", "terminal")}}, nil},
 		"another machine's":      {domain.HostLaunchInput{EnableLaunch: true, Reach: ready, Live: []api.MissionView{on("b", "A-1", "panel"), on("b", "A-2", "panel")}}, nil},
 		"the spec is busy":       {domain.HostLaunchInput{EnableLaunch: true, Reach: ready, SpecID: "a-1", Live: []api.MissionView{on("b", "A-1", "panel")}}, domain.ErrHostSpecBusy},
+		// INK-19 scenario 33: its commits would go nowhere.
+		"its branch is on another machine": {domain.HostLaunchInput{EnableLaunch: true, Reach: ready, SpecID: "A-1", BranchHost: "b"}, domain.ErrHostBranch},
+		"its branch is on this machine":    {domain.HostLaunchInput{EnableLaunch: true, Reach: ready, SpecID: "A-1", BranchHost: testHost}, nil},
 	}
 
 	for name, tc := range tests {

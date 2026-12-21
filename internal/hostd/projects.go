@@ -114,6 +114,27 @@ func (p *projects) take(ctx context.Context, project string) (free func(), err e
 	}
 }
 
+// tryTake is take for one that does not wait: ok is false while another works on
+// the repository.
+func (p *projects) tryTake(project string) (free func(), ok bool) {
+	p.mu.Lock()
+
+	place, ok := p.busy[project]
+	if !ok {
+		place = make(chan struct{}, 1)
+		p.busy[project] = place
+	}
+
+	p.mu.Unlock()
+
+	select {
+	case place <- struct{}{}:
+		return func() { <-place }, true
+	default:
+		return nil, false
+	}
+}
+
 func (p *projects) store(project, dir string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()

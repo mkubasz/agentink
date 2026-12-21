@@ -113,6 +113,7 @@ type missions struct {
 	spool    *Spool
 	now      func() time.Time
 	logger   *slog.Logger
+	onEnd    func(missionRecord) // after a mission's end is stored; nil is nothing
 
 	mu  sync.Mutex
 	all map[string]*mission
@@ -916,6 +917,35 @@ func (s *missions) ended(m *mission, res domain.InspectResult, why string) {
 
 func (s *missions) end(m *mission, status, reason string, code *int) {
 	s.change(m, func(r *missionRecord) { r.Status, r.Reason, r.ExitCode, r.Note = status, reason, code, "" })
+
+	if s.onEnd != nil {
+		s.onEnd(s.record(m))
+	}
+}
+
+// lives is true while the mission is launching or running.
+func (s *missions) lives(id string) bool {
+	m := s.find(id)
+	if m == nil {
+		return false
+	}
+
+	r := s.record(m)
+
+	return r.live()
+}
+
+// busy is true while a mission works in the directory of a spec, or of a mission
+// without one.
+func (s *missions) busy(project, name string) bool {
+	for _, m := range s.list() {
+		r := s.record(m)
+		if r.live() && r.Project == project && cmp.Or(r.SpecID, r.ID) == name {
+			return true
+		}
+	}
+
+	return false
 }
 
 // change moves a mission on and reports it. What fails here is tried again by

@@ -76,6 +76,37 @@ func TestHostCLI_AddAllowLsRevoke(t *testing.T) {
 	run(exitError, "join", "--hub", "0.0.0.0:7443", "--code", "X")
 }
 
+// TestHostCLI_SSHAddress: the owner, not the machine, says where the hub reaches
+// a machine over SSH.
+func TestHostCLI_SSHAddress(t *testing.T) {
+	t.Parallel()
+
+	const name = "vps-1"
+
+	socket, _ := daemon(t)
+	env := map[string]string{config.EnvData: t.TempDir()}
+
+	if r := ink(socket, nil, "/", "", "project", "add", t.TempDir(), "--slug", ownProject); r.code != exitOK {
+		t.Fatalf("project add: %+v", r)
+	}
+
+	for _, c := range []struct {
+		want int
+		args []string
+		out  string
+	}{
+		{exitOK, []string{"add", name, "--project", ownProject}, "code: "},
+		{exitOK, []string{"ssh", name, "deploy@vps-1.example:2222"}, "deploy@vps-1.example:2222"},
+		{exitError, []string{"ssh", name, "-oProxyCommand=x@y"}, ""},
+		{exitUsage, []string{"ssh", name}, ""},
+	} {
+		r := ink(socket, env, "/", "", append([]string{"host"}, c.args...)...)
+		if r.code != c.want || !strings.Contains(r.stdout, c.out) {
+			t.Fatalf("ink host %v: code=%d\n%s%s", c.args, r.code, r.stdout, r.stderr)
+		}
+	}
+}
+
 // hubWithPort is inkd with the machines' port open; it returns its socket and port.
 func hubWithPort(t *testing.T) (socket, addr string) {
 	t.Helper()

@@ -174,3 +174,31 @@ func TestRedactKeepsBytesAndDecodesThreeDeep(t *testing.T) {
 		t.Fatalf("three deep: %q", got)
 	}
 }
+
+// D17 A: a push is held on the shape of a key; the header of a private key is
+// enough, and the boundary before a key is not part of it.
+func TestKeyShapes_FindKeysByRule(t *testing.T) {
+	t.Parallel()
+
+	const awsID = "AKIAABCDEFGHIJKLMNOP"
+
+	found := map[string]string{}
+
+	for _, k := range KeyShapes() {
+		for _, m := range k.Find("id = \"" + awsID + "\"\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA") {
+			found[k.Rule] = m.Text
+		}
+	}
+
+	if found["aws-access-key"] != awsID {
+		t.Errorf("aws key: %q", found["aws-access-key"])
+	}
+
+	if found["private-key"] != "-----BEGIN OPENSSH PRIVATE KEY-----" {
+		t.Errorf("a header alone is a key: %q", found["private-key"])
+	}
+
+	if len(found) != 2 {
+		t.Errorf("found %v", found)
+	}
+}

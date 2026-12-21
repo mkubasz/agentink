@@ -705,12 +705,13 @@ type MissionView struct {
 	FinishedShells        []MissionShellView    `json:"finished_shells,omitempty"`
 	// A mission on a registered machine (ADR 0022): cwd is empty, and remote_dir
 	// is a path there, never one to open here.
-	Host        string     `json:"host,omitempty"`
-	RemoteDir   string     `json:"remote_dir,omitempty"`
-	HostNote    string     `json:"host_note,omitempty"`
-	HostSkipped []string   `json:"host_skipped,omitempty"`
-	Origin      string     `json:"origin,omitempty"`
-	LastItemAt  *time.Time `json:"last_item_at,omitempty"`
+	Host        string         `json:"host,omitempty"`
+	RemoteDir   string         `json:"remote_dir,omitempty"`
+	HostNote    string         `json:"host_note,omitempty"`
+	HostSkipped []string       `json:"host_skipped,omitempty"`
+	Origin      string         `json:"origin,omitempty"`
+	LastItemAt  *time.Time     `json:"last_item_at,omitempty"`
+	Branch      *MissionBranch `json:"branch,omitempty"`
 }
 
 // FocusMissionResponse is POST /v1/missions/{id}/focus.

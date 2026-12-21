@@ -163,6 +163,13 @@ func (c *Client) AllowHost(ctx context.Context, name, project string) (api.Host,
 	return out, c.call(ctx, http.MethodPost, hostsPath+"/"+url.PathEscape(name)+"/projects/"+url.PathEscape(project), nil, &out)
 }
 
+// SetHostAddress sets where the Mac reaches a machine over SSH.
+func (c *Client) SetHostAddress(ctx context.Context, name, ssh string) (api.Host, error) {
+	var out api.Host
+
+	return out, c.call(ctx, http.MethodPost, hostsPath+"/"+url.PathEscape(name)+"/ssh", api.HostAddressRequest{SSH: ssh}, &out)
+}
+
 // RevokeHost ends a machine's access; stop ends its running missions first.
 func (c *Client) RevokeHost(ctx context.Context, name string, stop bool) error {
 	path := hostsPath + "/" + url.PathEscape(name)

@@ -41,6 +41,7 @@ var (
 	ErrHostOffline      = errors.New("agents: the machine is not connected")
 	ErrHostLimit        = errors.New("agents: the machine runs as many missions as it may")
 	ErrHostSpecBusy     = errors.New("agents: the spec has a live mission on a machine already")
+	ErrHostBranch       = errors.New("agents: the spec's branch is on another machine and not on GitHub")
 	ErrHostIncompatible = errors.New("agents: the machine has another version of ink than the hub")
 	ErrHostRefused      = errors.New("agents: the machine refused")
 	ErrHostMission      = errors.New("agents: the mission is on another machine")

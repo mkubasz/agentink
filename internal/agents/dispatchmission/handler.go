@@ -414,7 +414,19 @@ func (h *Handler) List(f domain.MissionFilter) []api.MissionView {
 		return []api.MissionView{}
 	}
 
-	return h.missions.List(f)
+	rows := h.missions.List(f)
+	if h.hosts == nil || h.hosts.BranchView == nil {
+		return rows
+	}
+
+	for i, m := range rows {
+		if m.Host != "" && m.Origin != domain.OriginTerminal {
+			b := h.hosts.BranchView(m.Project, m.SpecID, m.MissionID)
+			rows[i].Branch = &b
+		}
+	}
+
+	return rows
 }
 
 // Focus focuses an active mission in its runtime (requiring --enable-agent-launch).

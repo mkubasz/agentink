@@ -45,8 +45,18 @@ func (a *App) wireHosts() error {
 	}
 	a.enroll = enrollhost.New(a.bus, a.hosts, nil, known, hostMissions{a}, a.logger)
 
+	if err := a.wireBranches(); err != nil {
+		return err
+	}
+
+	var connected func(string)
+	if a.branches != nil {
+		connected = a.branches.Connected
+	}
+
 	link, err := hostlink.New(hostlink.Config{
-		Hosts: a.hosts, Dir: filepath.Join(a.cfg.DataDir, "hosts", "links"), Sinks: a.hostSinks(), Settled: a.settleHostCommand, Listed: a.compareHost, Logger: a.logger,
+		Hosts: a.hosts, Dir: filepath.Join(a.cfg.DataDir, "hosts", "links"), Sinks: a.hostSinks(), Settled: a.settleHostCommand, Listed: a.compareHost,
+		Connected: connected, Logger: a.logger,
 	})
 	if err != nil {
 		return err
@@ -66,6 +76,7 @@ func (a *App) hostRoutes() {
 	a.mux.Handle("GET /v1/hosts", list)
 	a.mux.Handle("POST /v1/hosts", a.enroll.HandleAdd(func() string { return a.hostAddr }))
 	a.mux.HandleFunc("POST /v1/hosts/{name}/projects/{slug}", a.enroll.HandleAllow)
+	a.mux.HandleFunc("POST /v1/hosts/{name}/ssh", a.enroll.HandleAddress)
 	a.mux.HandleFunc("DELETE /v1/hosts/{name}", a.enroll.HandleRevoke)
 	a.mux.HandleFunc("DELETE /v1/hosts/{name}/attention/{id}", a.hostLink.HandleDismiss)
 	a.webMux.Handle("DELETE /v1/hosts/{name}/attention/{id}", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.hostLink.HandleDismiss)))

@@ -381,6 +381,14 @@ test('branch waiting: the commits are on the machine only until the Mac fetches 
   assert.match(view.summary, /tylko na maszynie/);
   assert.match(view.error, /Operation timed out/);
   assert.deepEqual(view.actions.map((a) => a.kind), ['drop']);
+
+  // Once the hub holds the commit (copied), they are on the Mac as well, whatever it waits for.
+  const copied = hosts.branchView(fixture('branch/waiting-copied.json'), 'mis-host-1');
+  assert.doesNotMatch(copied.summary, /tylko na maszynie/);
+  assert.match(copied.summary, /czeka na wypchnięcie/);
+  assert.match(copied.summary, /już na Macu/);
+  assert.match(copied.error, /^GitHub: /);
+  assert.deepEqual(copied.actions.map((a) => a.kind), ['drop']);
 });
 
 test('branch failed: try again sends an empty release, drop names the commit shown', () => {
@@ -393,7 +401,7 @@ test('branch failed: try again sends an empty release, drop names the commit sho
   assert.deepEqual([retry.method, retry.path, retry.body], ['POST', '/v1/missions/mis-host-1/push/release', { findings: [] }]);
   const drop = view.actions.find((a) => a.kind === 'drop');
   assert.equal(drop.label, 'Porzuć');
-  assert.equal(drop.confirm, true);
+  assert.equal(drop.confirm, 'Na pewno porzucić?');
   assert.deepEqual([drop.path, drop.body], ['/v1/missions/mis-host-1/push/drop', { commit: '5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f' }]);
 });
 
@@ -417,11 +425,52 @@ test('held push: each finding says why without a secret value, and "wypchnij mim
   assert.equal(release.path, '/v1/missions/mis-host-1/push/release');
   assert.ok(view.actions.some((a) => a.kind === 'drop'));
 
-  // A spec file cannot be released: the button is not offered for it.
+  // A spec file cannot be released, as the hub says (final): the button is not offered for it.
   const spec = hosts.branchView(fixture('branch/held-spec-file.json'), 'mis-host-1');
   assert.match(spec.findings[0].text, /docs\/specs\/INK-30-x\.md/);
   assert.equal(spec.findings[0].releasable, false);
   assert.equal(spec.actions.find((a) => a.kind === 'release'), undefined);
+  assert.equal(spec.actions.find((a) => a.kind === 'retry'), undefined);
+
+  // Commits the hub did not check (DQ8): checked again, or pushed after a warning that says so.
+  const unchecked = hosts.branchView(fixture('branch/held-unchecked.json'), 'mis-host-1');
+  assert.match(unchecked.findings[0].text, /commity nie zostały sprawdzone/);
+  assert.match(unchecked.findings[0].text, /powód wyżej/);
+  assert.equal(unchecked.findings[0].releasable, true);
+  assert.match(unchecked.error, /more than the 500/);
+  const again = unchecked.actions.find((a) => a.kind === 'retry');
+  assert.deepEqual([again.label, again.path, again.body], ['Spróbuj ponownie', '/v1/missions/mis-host-1/push/release', { findings: [] }]);
+  const anyway = unchecked.actions.find((a) => a.kind === 'release');
+  assert.deepEqual([anyway.label, anyway.body], ['Wypchnij mimo to', { findings: ['f-unchecked'] }]);
+  assert.match(anyway.confirm, /commity nie zostały sprawdzone/i);
+  assert.match(unchecked.findings[0].text, /Wypchnij mimo to/);
+  assert.ok(unchecked.actions.some((a) => a.kind === 'drop'));
+  // The commit cap says what lowers the count: a retry alone holds it again.
+  assert.match(unchecked.error, /push some of them from the Mac yourself/);
+
+  // Beside a spec file there is no such button, and the text names none.
+  const both = fixture('branch/held-unchecked.json');
+  both.held.push({ finding: 'f-spec', kind: 'spec_file', file: 'docs/specs/INK-30-x.md', final: true });
+  const mixed = hosts.branchView(both, 'mis-host-1');
+  assert.doesNotMatch(mixed.findings[0].text, /Wypchnij/);
+  assert.match(mixed.findings[0].text, /commity nie zostały sprawdzone/);
+  assert.equal(mixed.actions.find((a) => a.kind === 'release'), undefined);
+  assert.ok(mixed.actions.some((a) => a.kind === 'retry'));
+
+  // The reason stands above the findings, and the push asks once more.
+  const pressed = [];
+  const block = hosts.renderMissionHost(el, { ...fixture('missions/running.json'), branch: fixture('branch/held-unchecked.json') }, fixture('connected.json'), {
+    ...OPTS,
+    onBranchAction: (a) => pressed.push(a.kind),
+  });
+  const shown = textOf(block);
+  assert.ok(shown.indexOf('more than the 500') < shown.indexOf('commity nie zostały sprawdzone'), shown);
+  const push = findAll(block, (n) => n.tagName === 'BUTTON' && n.dataset.action === 'release')[0];
+  push.listeners.click();
+  assert.deepEqual(pressed, []);
+  assert.match(push.textContent, /commity nie zostały sprawdzone/i);
+  push.listeners.click();
+  assert.deepEqual(pressed, ['release']);
 
   // The rendered block calls back with the action the owner clicked.
   const clicked = [];
@@ -517,4 +566,21 @@ test('hosts list: refused items show their reason and are dismissed with DELETE'
   const btn = findAll(node, (n) => n.tagName === 'BUTTON' && n.dataset.attention === '01MA8A0000000000000000000A')[0];
   btn.listeners.click();
   assert.deepEqual(dismissed, ['/v1/hosts/vps-1/attention/01MA8A0000000000000000000A']);
+});
+
+test('gałąź: the banners after a retry or a release promise a check, not a push', () => {
+  const app = fs.readFileSync(path.join(ASSETS_DIR, 'app.js'), 'utf8');
+  const done = app.slice(app.indexOf('const BRANCH_DONE'), app.indexOf('};', app.indexOf('const BRANCH_DONE')));
+  assert.match(done, /release: '[^']*sprawdz/i);
+  assert.match(done, /retry: '[^']*sprawdz/i);
+  assert.doesNotMatch(done, /Ponawiam push|Wypycham gałąź/);
+});
+
+test('gałąź: MissionBranchChanged reaches the panel and refreshes the missions', async () => {
+  const { DEFAULT_HUB_EVENTS } = await import('../assets/core/realtime.js');
+  assert.ok(DEFAULT_HUB_EVENTS.includes('MissionBranchChanged'), 'realtime.js must subscribe to MissionBranchChanged');
+  const worker = fs.readFileSync(path.join(ASSETS_DIR, 'core/sse-worker.js'), 'utf8');
+  assert.ok(worker.includes("'MissionBranchChanged'"), 'sse-worker.js must subscribe to MissionBranchChanged');
+  const app = fs.readFileSync(path.join(ASSETS_DIR, 'app.js'), 'utf8');
+  assert.match(app, /addEventListener\('MissionBranchChanged', refreshMissions\)/);
 });

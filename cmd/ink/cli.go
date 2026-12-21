@@ -89,8 +89,9 @@ Commands:
   device list
   host add <name> [--project SLUG…] [--ssh user@host[:port]]   register a machine for agents (or renew its one-use code)
   host ls                                 registered machines and whether they can be reached
+  host ssh <name> <user@host[:port]>      where the Mac reaches a machine: its tunnel and the fetch of its branches
   host allow <name> <project>             let a machine see one more project
-  host revoke <name> [--stop]             end a machine's access (--stop ends its running missions first)
+  host revoke <name> [--stop]             end a machine's access (--stop ends its running missions and lets its unpushed branches go)
   host join --hub 127.0.0.1:PORT --code CODE   on the machine: exchange the code for its token
   host run [--limit N]                    on the machine: keep the link to the hub, at most N missions at once (default 2)
            [--spool-mb MB]                what waits for the hub may take MB before the oldest activity goes (default 256)

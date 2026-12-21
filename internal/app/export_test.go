@@ -9,6 +9,7 @@ import (
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
+	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 )
 
 // EnsureAgyHooks exposes the agy workspace writer to the external tests.
@@ -25,6 +26,15 @@ func ObservedScoutLauncher(cfg config.Config, logger *slog.Logger, rt agentsdoma
 // SetSupplierClock replaces the clock that ages the cached commits of other
 // projects; call it before the first preview.
 func SetSupplierClock(a *App, now func() time.Time) { a.suppliers.now = now }
+
+// BranchesOn says whether the hub runs the worker that takes machines' branches
+// to GitHub.
+func BranchesOn(a *App) bool { return a.branches != nil }
+
+// SpecClosedIn is what the branch worker hears of a spec of store: closed or not.
+func SpecClosedIn(store *specdomain.Store, slug, spec string) bool {
+	return branchProjects{&App{specstore: store}}.SpecClosed(slug, spec)
+}
 
 // HostLink lets a test queue a command as a launch does.
 func (a *App) HostLink() *hostlink.Handler { return a.hostLink }

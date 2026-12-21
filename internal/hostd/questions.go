@@ -715,6 +715,10 @@ func (a answering) Execute(ctx context.Context, c *hostpb.Command) Outcome {
 		return a.d.answer(ctx, ans)
 	}
 
+	if s := c.GetBranchSettled(); s != nil {
+		return a.d.branches.settle(ctx, s)
+	}
+
 	return a.Executor.Execute(ctx, c)
 }
 

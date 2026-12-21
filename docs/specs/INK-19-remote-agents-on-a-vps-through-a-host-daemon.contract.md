@@ -495,7 +495,7 @@ On the TCP listener behind `LocalLaunchGuard`, and on the socket.
 | `GET /v1/missions` | a host mission gains `host`, `remote_dir`, `host_note`, `host_skipped`, `origin` (`panel\|terminal`), `last_item_at`, `branch`; `cwd` is empty |
 | `GET /v1/missions/{id}/changes` | as today, plus `"as_of"`, `"host"`, and per file `"too_large"`; `"spec_files": n` |
 | `GET /v1/missions/{id}/file?path=` | 200 text; 409 `host_offline`; 413 `too_large`; 415 `binary`; 403 `outside`; 504 after 15 s |
-| `POST /v1/missions/{id}/push/release` | body `{"findings":["…"]}`, exactly those shown, and an empty list to try a `failed` one again; 202; 409 when the list changed |
+| `POST /v1/missions/{id}/push/release` | body `{"findings":["…"]}`, exactly those shown, and an empty list to try a `failed` one, or one `held` with `unchecked`, again; 202; 409 when the list changed or names a `final` finding |
 | `POST /v1/missions/{id}/push/drop` | body `{"commit":"…"}`, the one shown: the owner does not want it out; 202; 409 when it changed |
 | `GET /v1/projects/{slug}/specs/{id}/notes` | `{"source":"hub\|vault","as_of","notes":[{"name","text"}]}`; 404 when there are none |
 
@@ -520,16 +520,24 @@ so a restart of inkd starts the count again.
  "warnings": ["sshd_keepalive", "no_linger", "can_push", "no_oom_guard", "install_mismatch"]}
 ```
 ```json
-{"name": "agentink/INK-30", "state": "held", "commit": "…", "commits": 2, "at": "…", "error": "",
+{"name": "agentink/INK-30", "state": "held", "commit": "…", "commits": 2, "at": "…", "error": "", "copied": true,
  "held": [{"finding": "…", "kind": "secret", "file": "a.go", "line": 12, "rule": "aws-access-key"},
           {"finding": "…", "kind": "terminal_commit", "commit": "1a2b3c4", "subject": "próba"},
           {"finding": "…", "kind": "ci_file", "file": ".github/workflows/x.yml"},
           {"finding": "…", "kind": "remote_changed", "commit": "9f8e7d6", "subject": "poprawka"},
           {"finding": "…", "kind": "not_launched_here"},
-          {"finding": "…", "kind": "spec_file", "file": "docs/specs/INK-30-x.md"}]}
+          {"finding": "…", "kind": "unchecked"},
+          {"finding": "…", "kind": "spec_file", "file": "docs/specs/INK-30-x.md", "final": true}]}
 ```
-`branch.state` is one of section 8's. A `secret` never carries the value. `spec_file` cannot
-be released: the agent, or the next mission of the spec, takes the file out of the commit.
+`branch.state` is one of section 8's. `copied`: the hub holds `commit` in its own repository,
+so a `waiting` branch says whether its commits are on the Mac too. A `secret` never carries the value. `spec_file` cannot
+be released (`"final": true`, and the panel shows no button): the agent, or the next mission of the spec, takes the file out of the commit.
+`unchecked` (DQ8 A): the hub did not check every commit (section 8, step 4). Its release checks
+the branch once more and pushes that commit unless the check finds something new; the panel
+says so ("commity nie zostały sprawdzone") and names "Wypchnij mimo to" only when that button is
+there. A release of `unchecked` with more than 500 commits, or after a check that ran out of
+time again, pushes commits nobody looked at: a spec file or a key among them goes out too.
+An empty release checks it again.
 
 `internal/web/tests/fixtures/hosts/*.json` has one file for each state named in
 sections 4 and 7. `TestHostsAPI_MatchesPanelFixtures` reads the same files.
@@ -557,9 +565,9 @@ nothing. Every mission of the branch shows its state. A later item replaces `rep
 | State | The commits are | Leaves to |
 |---|---|---|
 | `none`: no commit reported | — | `waiting` |
-| `waiting`: not fetched yet, `error` says why | on the host only, lost with it | any below; `failed` when the host is revoked |
-| `held`: findings | on the Mac too | `pushed` by a release or a new commit without them; `dropped` |
-| `failed`: refused by GitHub or by `fsck`, too big, or the host revoked | on the Mac too, if they were fetched | any, by a new item, *try again* or `dropped` |
+| `waiting`: not fetched or not checked yet, `error` says why | on the host only, lost with it; on the Mac too once fetched | any below; `failed` when the host is revoked |
+| `held`: findings | on the Mac too | `pushed` by a release or a new commit without them; checked again when `unchecked`, by *try again* or, when the check ran out of time, on step 8's schedule; a scheduled check that step 8 retries stays `held` with its findings; `failed` or `waiting` by a check that ends there; `dropped` |
+| `failed`: refused by GitHub or by `fsck`, too big, a git error the hub cannot read past, no `origin`, or the host revoked | on the Mac too, if they were fetched | any, by a new item, *try again* (a check from the start) or `dropped` |
 | `pushed` | on GitHub | `waiting` by a new commit |
 | `dropped`: the owner gave it up | on the Mac until the sweep | `waiting` by a new commit |
 
@@ -595,14 +603,25 @@ due. A release and a push need only the Mac's copy, not the host.
      an older file back. The hub pushes with the owner's access, and a workflow on a pushed
      branch runs there and can give itself write access;
    - `terminal_commit`, from the item's `outside`. This one rests on the host's word: it guards
-     against a slip, not against a captured host.
+     against a slip, not against a captured host;
+   - `unchecked`: more than 500 unpushed commits (the reason says to push some from the Mac
+     first), or this step, commits and `terminal_commit` together, took over 10 minutes. What
+     was found before the time ran out stays. Not checking is a finding, never a pass. Only a
+     confirmed absence (git's exit 1) counts as no `.github`, no merge base or no `origin`; any
+     other git error is `failed`.
+
+   Bounds: the fetch from the host as in step 2; the fetch from GitHub and `ls-remote` 15
+   minutes each, and the push 15 minutes in all, `gh`'s second try and `gh auth status`
+   included; every other git call of the hub outside this step 2 minutes; this step as a
+   whole 10 minutes, any one call in it up to what is left of them.
 5. *GitHub's own commit* of the branch, as just fetched, must be absent, an ancestor of the
    commit, or the one last pushed. Otherwise `remote_changed`, naming it; its release
    overwrites that commit and no other.
 6. Any finding not released before → `held`, nothing is pushed. A finding is
    `sha256(kind, file, rule, matched text)`; for `ci_file` the id of the `.github` tree, or
    `none`; for `terminal_commit` the patch and the subject; for `remote_changed` GitHub's
-   commit; for `not_launched_here` the mission. So a rebase keeps a release.
+   commit; for `not_launched_here` the mission; for `unchecked` the commit, so its release lets
+   out that commit and no later one. So a rebase keeps a release.
 7. *Push* one refspec, `<commit>:refs/heads/<branch>`, never a tag, always with
    `--force-with-lease=<branch>:<the commit of step 5, or empty>`. Git gets no prompt
    (`GIT_TERMINAL_PROMPT=0`, `BatchMode=yes` added to the ssh command) and no global file, but the
@@ -613,9 +632,14 @@ due. A release and a push need only the Mac's copy, not the host.
    `gh auth git-credential`. Both refused → `failed`, saying what is missing (for a workflow
    file through `gh`: its `workflow` scope).
 8. `pushed` and `dropped` go to the host as `branch_settled`. A fetch from the host that failed in
-   any way but `fsck` or size, and a push that failed on the network, are tried again after 1, 5
-   and 15 minutes, then every hour. Any other failure waits for the owner or for a new item.
-   `error` holds at most 300 characters of what git or ssh said, masked like an activity record.
+   any way but `fsck` or size, a fetch or push at GitHub that failed on the network or ran out
+   of time, any other git call of the hub that ran out of time, a lease lost twice in one run,
+   and a check that ran out of time are tried again after 1, 5 and 15 minutes, then every hour:
+   as `waiting`, a held branch being checked again staying `held` with its findings, and a
+   check that ran out of time as `held` with `unchecked`. More than 500 commits is not tried
+   again by itself. Any other failure is `failed` and waits for the owner or for a new item.
+   `error` holds at most 300 characters of what git or ssh said, or of the hub's own reason,
+   masked like an activity record.
 
 **Revoke.** The hub opens no SSH connection to a revoked host. `ink host revoke` names every
 branch that is not `pushed` or `dropped`, and refuses without `--stop`. With it a `waiting`

@@ -23,6 +23,7 @@ import (
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
+	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
 	"github.com/mkubasz/agentink/internal/inbox/askquestion"
 	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
@@ -131,7 +132,8 @@ type App struct {
 	hosts                *hostsdomain.Hosts
 	enroll               *enrollhost.Handler
 	hostLink             *hostlink.Handler
-	hostAddr             string // the machines' port, empty when it is off
+	branches             *relaybranch.Handler // nil when the machines' port is off
+	hostAddr             string               // the machines' port, empty when it is off
 	runtimeNotifyMu      sync.Mutex
 	runtimeNotified      map[string]time.Time
 	runtimeNotifyTimers  map[string]*time.Timer
@@ -255,6 +257,10 @@ func (a *App) wire() error {
 	}
 
 	a.resendHostAnswers(context.Background())
+
+	if a.branches != nil {
+		a.branches.Start()
+	}
 
 	return nil
 }
@@ -514,8 +520,10 @@ func (a *App) wireOptionalWorkers() {
 		DataDir:      a.cfg.DataDir,
 		Modules:      a.moduleContext,
 		Hosts: &dispatchmission.Hosts{
-			Commander: hostCommander{hosts: a.hosts, link: a.hostLink, missions: a.missions},
-			Grant:     a.enroll.Allow,
+			Commander:  hostCommander{hosts: a.hosts, link: a.hostLink, missions: a.missions},
+			Grant:      a.enroll.Allow,
+			Branch:     a.branchHolder(),
+			BranchView: a.branchView(),
 		},
 	})
 	if a.cfg.EnableAgentLaunch {
@@ -669,6 +677,7 @@ func (a *App) routes() {
 	a.missionChangesRoutes()
 	a.moduleRoutes()
 	a.hostRoutes()
+	a.branchRoutes()
 
 	if a.cfg.WebDir != "" {
 		a.webMux.Handle("/", web.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))
@@ -886,6 +895,10 @@ func (a *App) closeWorkers() {
 
 	if a.dispatch != nil {
 		a.dispatch.Close()
+	}
+
+	if a.branches != nil {
+		a.branches.Close()
 	}
 
 	if a.scoutHandler != nil {

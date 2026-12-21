@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -91,4 +92,43 @@ func (p Place) InFolder(file string) (string, bool) {
 	rel, inside := strings.CutPrefix(file, p.Strip)
 
 	return p.Add + rel, inside
+}
+
+// StartPoint is where a machine starts a mission's branch, as this checkout knows
+// GitHub (INK-19, D14 A): the branch itself when it is there, else GitHub's
+// default branch; Missing counts the commits of the local default branch that it
+// lacks. It reads only what the last fetch left; it fetches nothing.
+func StartPoint(ctx context.Context, dir, branch string) (ref string, missing int, err error) {
+	main := "refs/remotes/origin/main"
+	if head, err := Output(ctx, dir, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
+		main = strings.TrimSpace(string(head))
+	}
+
+	start := main
+	if branch != "" && hasRef(ctx, dir, "refs/remotes/origin/"+branch) {
+		start = "refs/remotes/origin/" + branch
+	}
+
+	ref = strings.TrimPrefix(start, "refs/remotes/")
+
+	local := "refs/heads/" + strings.TrimPrefix(main, "refs/remotes/origin/")
+	if !hasRef(ctx, dir, local) || !hasRef(ctx, dir, start) {
+		return ref, 0, nil
+	}
+
+	out, err := Output(ctx, dir, "rev-list", "--count", start+".."+local, "--")
+	if err != nil {
+		return ref, 0, err
+	}
+
+	missing, err = strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return ref, 0, fmt.Errorf("gitrepo: rev-list --count: %w", err)
+	}
+
+	return ref, missing, nil
+}
+
+func hasRef(ctx context.Context, dir, ref string) bool {
+	return Command(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}").Run() == nil
 }

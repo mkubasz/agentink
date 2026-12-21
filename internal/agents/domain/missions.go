@@ -84,6 +84,9 @@ type MissionQueuedData struct {
 	SkillItems     []api.SkillPreviewItem `json:"skill_items,omitempty"`
 	Host           string                 `json:"host,omitempty"`   // the machine it runs on; empty for this one
 	Origin         string                 `json:"origin,omitempty"` // panel or terminal, for a mission on a machine
+	// Listed: the hub wrote it down from a machine's list and never launched it
+	// (it was restored from a copy, or the machine made it up).
+	Listed bool `json:"listed,omitempty"`
 }
 
 // MissionLaunchingData is the payload of MissionLaunching.
@@ -160,6 +163,8 @@ type Missions struct {
 	runningIDs  map[string]struct{}
 	onHostIDs   map[string]struct{} // active on another machine: never counted or inspected here
 	telemetry   map[string]*MissionTelemetryState
+	launches    map[string]string   // project\x00branch -> the machine of the hub's last launch on it
+	listedIDs   map[string]struct{} // written down from a machine's list, never launched here
 }
 
 // NewMissions returns an empty Missions projection.
@@ -173,6 +178,8 @@ func NewMissions() *Missions {
 		runningIDs:  map[string]struct{}{},
 		onHostIDs:   map[string]struct{}{},
 		telemetry:   map[string]*MissionTelemetryState{},
+		launches:    map[string]string{},
+		listedIDs:   map[string]struct{}{},
 	}
 }
 
@@ -282,7 +289,35 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 		m.byKey[idempKey(StreamProject(proj), d.IdempotencyKey)] = id
 	}
 
+	switch {
+	case d.Listed:
+		m.listedIDs[id] = struct{}{}
+	case d.Host != "" && d.Origin != OriginTerminal:
+		m.launches[proj+"\x00"+api.HostBranch(d.SpecID, id)] = d.Host
+	}
+
 	return nil
+}
+
+// LastLaunch is the machine of the hub's last launch on a branch of a project;
+// empty when it made none.
+func (m *Missions) LastLaunch(project, branch string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.launches[project+"\x00"+branch]
+}
+
+// LaunchedHere says whether the hub launched a mission, rather than writing it
+// down from a machine's list.
+func (m *Missions) LaunchedHere(id string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	_, known := m.byID[id]
+	_, listed := m.listedIDs[id]
+
+	return known && !listed
 }
 
 func (m *Missions) applyLaunching(e eventlog.Envelope) error {
