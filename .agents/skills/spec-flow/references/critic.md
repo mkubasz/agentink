@@ -71,6 +71,13 @@ and that a file list is not presented as the product's scope. Review cannot prov
 the owner's understanding; their report of confusion reopens the explanation,
 not an assumed answer.
 
+Price every option, not only the recommended one: open the code each option
+changes (the decider, `evolve` of the events it emits, the projections and
+readers of what it keeps), and an option whose stated size the code does not
+bear is a `blocks`. UB-37's hard pass sharpened C's plus into "the whole fix"
+while its "one function" was five tasks; the owner chose C on it and was asked
+again (Q4).
+
 **balanced** — the developer's **reviewer**, on the model and effort the level
 gives, new each round. Round 1 is the **full review**:
 
@@ -106,7 +113,11 @@ At `high` one more **full review** reads the final tree when the fixes reached a
 file round 1's findings did not name (`references/build-cycle.md`).
 
 qa has no critic: a gate row is what a command printed, and the reviewer already
-read the code. The hard critic runs on the session's model.
+read the code. The hard critic runs on the session's model, except at `high`
+for its pass after an answer that went against the recommendation: that one runs
+on `fable` at `high`, given only the notes, the summary, the spec and the
+records they name. The owner ordered that review by hand in UB-46 and UB-37, and
+both times it found what the session's passes had not.
 
 The reviewer is the developer's critic and the build cycle's review step; at `high`, where the session offers `/code-review`,
 run it too on round 1 and fold in what it finds. `/spec-critic [ID] [hard|balanced]` runs the

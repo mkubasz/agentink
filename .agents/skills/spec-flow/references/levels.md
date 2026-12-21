@@ -41,6 +41,13 @@ open, so the spec's own ADR amends it. UB-2 opened `medium` on ADR_0002 point 5;
 three actors read "carries it out" as "does not amend", and ADR_0003 changed
 points 2, 4 and 5.
 
+A `fix` whose cause is behaviour a decision record or an owner's answer chose
+fires tripwire 8 at open, even when a later record calls it a bug: before
+`set_level light`, grep `docs/ADR` and the specs' contracts for the behaviour
+the brief names as the cause. UB-37 opened `light` as "one function" on
+ADR_0017's word "Błąd"; the behaviour was UB-20 Q91 A, and amending it took five
+tasks.
+
 A new network listener/transport or making a required contract field conditional
 fires tripwire 1 (not `medium`'s "added to" an existing surface); answer each
 tripwire yes/no and raise at analyst rather than hedging with "partial" or

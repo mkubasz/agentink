@@ -80,7 +80,12 @@ Feedback stayed empty, and the spec sat `qa / blocked` until a plans review on 1
 
 ### Feedback
 Write *Result* into each gate row of the spec — `✅ <what it showed>` or
-`❌ <what it showed>` — and the verification line above the table. Red: add
+`❌ <what it showed>` — and the verification line above the table. A Result cell
+holds no `|`: a reading that has one (vitest's `1 passed | 18 skipped`) is
+written with `,`. After writing the Results and before the commit, `grep '^| G'
+"$SPEC" | awk -F'|' '{print NF}' | sort -u` prints one number, the header's.
+UB-37's G1–G4 split and stayed in `open_rows`, and a stray `||` in every row
+went into qa's commit until the close. Red: add
 `- [ ] fix: <row>` under the spec's tasks for each red row, and say in
 `## Feedback` what is red and why; the fix is the developer's, and then the red rows
 and anything the fix could have moved run again. Green: `## Feedback` with what was
