@@ -20,9 +20,9 @@ then upscaled 2x with nearest-neighbour for the pixel-art look. All randomness i
 | tiles/{grass,grass-alt,dirt,plaza,road,water,bridge}.webp | tiles.py | per-pixel surface function over a floating-island block, noise rock skirt, waterfall; bridge adds a 3D box deck |
 | tiles/{cypress,umbrella-pine,olive,rock,statue,column-ruin}.webp | tiles.py | blobs, polygons and boxes |
 | img/island-empty.jpg | island.py | same renderer at island scale, props from tiles.py shrunk and placed |
-| img/world-map.jpg | map.py | numpy noise coastline, Voronoi province borders, glyph trees/hills, parchment edge |
+| img/world-map.jpg | map.py | original work, fully procedural: numpy-noise Mediterranean-style coast with bay, paved roads with milestones, river with arched bridges, aqueduct, walled towns, castra, cypress/umbrella pines/olive groves/vineyards, lighthouse, triremes, compass rose, SPQR cartouche (letters drawn as strokes, no font); six flat empty site patches at 39/19, 17/28, 61/31, 22/65, 44/60, 65/70 percent |
 
-No text is baked into any image.
+No text is baked into any image except the stroke-drawn SPQR on the world-map cartouche (letters drawn by map.py, no font file).
 
 ## Verification output (scripts/world-art/rome/verify.py)
 
@@ -31,7 +31,7 @@ ok   icons/conquests.webp               64x64 RGBA      1586 B
 ok   icons/expeditions.webp             64x64 RGBA      1712 B 
 ok   icons/forum.webp                   64x64 RGBA       992 B 
 ok   img/island-empty.jpg               1344x756 RGB     109818 B 
-ok   img/world-map.jpg                  1344x756 RGB     192820 B 
+ok   img/world-map.jpg                  1344x756 RGB     215398 B 
 ok   palette.json                           1498 B
 ok   sprites/character.webp             210x210 RGBA      4876 B 
 ok   sprites/forge.webp                 210x210 RGBA      4476 B 
@@ -56,5 +56,5 @@ ok   tiles/rock.webp                    200x220 RGBA      2374 B
 ok   tiles/statue.webp                  200x220 RGBA      2468 B 
 ok   tiles/umbrella-pine.webp           200x220 RGBA      2498 B 
 ok   tiles/water.webp                   240x260 RGBA      7336 B 
-files: 29  total: 414782 B = 0.40 MiB (budget 2 MiB)  OK
+files: 29  total: 437360 B = 0.42 MiB (budget 2 MiB)  OK
 ```

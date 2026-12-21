@@ -230,7 +230,9 @@
       "kindScout": "Expedition",
       "statScout": "Expeditions",
       "newScout": "+ New expedition",
-      "brandSub": "Roman Province & Campaign Hub"
+      "brandSub": "Roman Province & Campaign Hub",
+      "worldQuiet": "All quiet along the frontier roads — the legions await new campaigns.",
+      "expWorld": "Every registered repository is a province of the republic. Select a province to enter its town, buildings and Castra."
     },
     "pl": {
       "navScout": "Wyprawy",
@@ -239,7 +241,9 @@
       "kindScout": "Wyprawa",
       "statScout": "Wyprawy",
       "newScout": "+ Nowa wyprawa",
-      "brandSub": "Prowincja i dowództwo kampanii"
+      "brandSub": "Prowincja i dowództwo kampanii",
+      "worldQuiet": "Spokój na szlakach granicy — legiony czekają na nowe kampanie.",
+      "expWorld": "Każde zarejestrowane repozytorium to prowincja republiki. Wybierz prowincję, by wejść do jej miasta, budynków i Castra."
     }
   },
   "assets": [
