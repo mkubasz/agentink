@@ -70,3 +70,27 @@ export function project(lon, lat, extent, img) {
 export function pinch(a, b) {
   return { dist: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
 }
+
+/**
+ * Greedy label declutter in screen space. `items` carry the map-pixel position, the label length and a
+ * priority (lower wins). Regions centre their label on the point, other places put it to the right of the dot.
+ * Returns the set of ids that may be shown; `pinned` ids always win and are placed first.
+ */
+export function declutter(items, state, { pinned = [], charPx = 6.8, padX = 16, height = 18 } = {}) {
+  const order = [...items].sort((a, b) => (pinned.includes(b.id) - pinned.includes(a.id)) || a.priority - b.priority);
+  const placed = [];
+  const shown = new Set();
+  for (const it of order) {
+    const sx = it.x * state.scale + state.x;
+    const sy = it.y * state.scale + state.y;
+    const w = it.labelLength * charPx + padX;
+    const box = it.region
+      ? { l: sx - w / 2, r: sx + w / 2, t: sy - height / 2, b: sy + height / 2 }
+      : { l: sx - 8, r: sx + w, t: sy - height / 2, b: sy + height / 2 };
+    const clash = placed.some((p) => box.l < p.r && box.r > p.l && box.t < p.b && box.b > p.t);
+    if (clash && !pinned.includes(it.id)) continue;
+    placed.push(box);
+    shown.add(it.id);
+  }
+  return shown;
+}

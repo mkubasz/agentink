@@ -30,7 +30,7 @@ characters of the era: Julius Caesar, Cleopatra, Hannibal, Marcus Aurelius, a ce
 a Carthaginian and a Gaul.
 
 ## What
-- **Map art (second agent):** a label-free 4096x2304 image, extent 12 W to 48 E and 27 N to 60 N,
+- **Map art (second agent):** a label-free 3652x2319 image, extent 12 W to 41.5 E and 24.8 N to 58 N (cropped at the owner's request: no campaigns toward Babylon),
   with the empire at its greatest extent tinted. Text is drawn by the panel, so it can be translated.
 - **Marker data:** `empire-cities.json` (id, name en/pl, lon/lat, pixel position, kind, tier 1-3).
   Tier 1 shows always, tier 2 from 1.6x zoom, tier 3 from 3x.
@@ -55,3 +55,8 @@ Using characters in the UI (character library is INK-19 step 6b), animation of a
 ## Log
 - 2026-12-21 — opened; viewport maths and viewer written while the art agents work.
 - 2026-12-21 — map (213 places: 23/87/103 by tier) and eight characters integrated. Live check found the viewer never initialised because the image size was passed as width/height instead of w/h; fixed and covered by the pure module. Known art issues: hill glyphs read as pyramids, Aegean coast crude, Egyptian Thebes is off the map (27N edge). Reference note: the owner pointed out Rome was already in the first Age of Empires (Rise of Rome), so the style direction is isometric sprites, not AoE IV painting.
+- 2026-12-21 — map cropped to 12W-41E, 29N-56N (no Babylon, Mesopotamia, Caledonia; Egypt kept to Memphis) and extended to 306 places (23/93/190 by tier); improved coasts, ridges and delta from the second pass.
+- 2026-12-21 — crop widened after review to 12W-46E, 26N-59N (base map regenerated over 26N-60N); 317 places (23/98/196).
+- 2026-12-21 — map framed as the owner marked on a screenshot: 12W-41.5E, 24.8N-58N (3652x2319); all provinces/regions and about 35 key cities are tier 1 so they show at fit (311 places: 81/48/182).
+- 2026-12-21 — south edge moved to 20N at the owner's request (Upper Egypt: Thebes, Syene, Coptos, Berenice; Nubia and Thebaid regions); map is 3652x2319, 321 places.
+- 2026-12-21 — south edge settled at 24.8N (owner: "this far south, last time"); map 3652x2319, 316 places. Added scripts/world-art/rome/empire_label.py to draw cities, countries and provinces onto a labelled copy for sharing.

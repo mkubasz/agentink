@@ -19,7 +19,7 @@
 /* Empire map (INK-21): full-width, zoomable. */
 .scout-empire-map { margin: 0 0 1.25rem; }
 .scout-empire-map[hidden] { display: none; }
-.empire-viewport { position: relative; overflow: hidden; width: 100%; aspect-ratio: 16 / 9; min-height: 22rem; max-height: 88vh; border: 1px solid var(--border, currentColor); border-radius: .75rem; background: var(--card); touch-action: none; cursor: grab; user-select: none; }
+.empire-viewport { position: relative; overflow: hidden; width: 100%; aspect-ratio: 3652 / 2319; min-height: 22rem; max-height: 88vh; border: 1px solid var(--border, currentColor); border-radius: .75rem; background: var(--card); touch-action: none; cursor: grab; user-select: none; }
 .empire-viewport.is-dragging { cursor: grabbing; }
 .empire-viewport:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .empire-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }

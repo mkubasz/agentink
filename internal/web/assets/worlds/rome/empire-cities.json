@@ -1,12 +1,12 @@
 {
  "image": "/assets/worlds/rome/img/empire-map.jpg",
- "width": 4096,
- "height": 2304,
+ "width": 3652,
+ "height": 2319,
  "extent": {
   "west": -12,
-  "east": 48,
-  "south": 27,
-  "north": 60
+  "east": 41.5,
+  "south": 24.8,
+  "north": 58
  },
  "places": [
   {
@@ -20,7 +20,7 @@
    "kind": "capital",
    "tier": 1,
    "x": 1672.5,
-   "y": 1264.4
+   "y": 1124.9
   },
   {
    "id": "carthago",
@@ -33,7 +33,7 @@
    "kind": "city",
    "tier": 1,
    "x": 1523.7,
-   "y": 1616.3
+   "y": 1477.0
   },
   {
    "id": "carthago-nova",
@@ -46,7 +46,7 @@
    "kind": "port",
    "tier": 1,
    "x": 752.3,
-   "y": 1563.9
+   "y": 1424.6
   },
   {
    "id": "alexandria",
@@ -59,7 +59,7 @@
    "kind": "port",
    "tier": 1,
    "x": 2861.7,
-   "y": 2010.8
+   "y": 1871.6
   },
   {
    "id": "athenae",
@@ -72,7 +72,7 @@
    "kind": "city",
    "tier": 1,
    "x": 2439.2,
-   "y": 1538.1
+   "y": 1398.7
   },
   {
    "id": "hierosolyma",
@@ -85,7 +85,7 @@
    "kind": "city",
    "tier": 1,
    "x": 3224.2,
-   "y": 1970.3
+   "y": 1831.1
   },
   {
    "id": "byzantium",
@@ -98,7 +98,7 @@
    "kind": "city",
    "tier": 1,
    "x": 2797.6,
-   "y": 1325.8
+   "y": 1186.4
   },
   {
    "id": "antiochia",
@@ -111,7 +111,7 @@
    "kind": "city",
    "tier": 1,
    "x": 3287.7,
-   "y": 1661.7
+   "y": 1522.4
   },
   {
    "id": "massalia",
@@ -124,7 +124,7 @@
    "kind": "port",
    "tier": 1,
    "x": 1185.8,
-   "y": 1166.0
+   "y": 1026.4
   },
   {
    "id": "lugdunum",
@@ -137,7 +137,7 @@
    "kind": "city",
    "tier": 1,
    "x": 1148.9,
-   "y": 994.2
+   "y": 854.6
   },
   {
    "id": "londinium",
@@ -150,7 +150,7 @@
    "kind": "city",
    "tier": 1,
    "x": 813.1,
-   "y": 592.8
+   "y": 452.9
   },
   {
    "id": "mediolanum",
@@ -163,7 +163,7 @@
    "kind": "city",
    "tier": 1,
    "x": 1446.6,
-   "y": 1015.2
+   "y": 875.5
   },
   {
    "id": "gallia",
@@ -176,7 +176,7 @@
    "kind": "region",
    "tier": 1,
    "x": 983.0,
-   "y": 907.6
+   "y": 768.0
   },
   {
    "id": "hispania",
@@ -189,7 +189,7 @@
    "kind": "region",
    "tier": 1,
    "x": 573.4,
-   "y": 1382.4
+   "y": 1243.0
   },
   {
    "id": "germania",
@@ -202,7 +202,7 @@
    "kind": "region",
    "tier": 1,
    "x": 1536.0,
-   "y": 586.5
+   "y": 446.6
   },
   {
    "id": "britannia",
@@ -215,7 +215,7 @@
    "kind": "region",
    "tier": 1,
    "x": 710.0,
-   "y": 516.7
+   "y": 376.8
   },
   {
    "id": "aegyptus",
@@ -223,12 +223,12 @@
     "en": "Egypt",
     "pl": "Egipt"
    },
-   "lon": 29.0,
-   "lat": 27.9,
+   "lon": 30.6,
+   "lat": 30.3,
    "kind": "region",
    "tier": 1,
-   "x": 2798.9,
-   "y": 2241.2
+   "x": 2908.2,
+   "y": 1934.5
   },
   {
    "id": "asia",
@@ -241,7 +241,7 @@
    "kind": "region",
    "tier": 1,
    "x": 2819.4,
-   "y": 1473.2
+   "y": 1333.8
   },
   {
    "id": "syria",
@@ -254,7 +254,7 @@
    "kind": "region",
    "tier": 1,
    "x": 3413.3,
-   "y": 1843.2
+   "y": 1704.0
   },
   {
    "id": "africa",
@@ -267,7 +267,7 @@
    "kind": "region",
    "tier": 1,
    "x": 1447.3,
-   "y": 1752.4
+   "y": 1613.2
   },
   {
    "id": "dacia",
@@ -280,7 +280,7 @@
    "kind": "region",
    "tier": 1,
    "x": 2471.3,
-   "y": 977.5
+   "y": 837.8
   },
   {
    "id": "italia",
@@ -293,7 +293,7 @@
    "kind": "region",
    "tier": 1,
    "x": 1699.8,
-   "y": 1159.0
+   "y": 1019.4
   },
   {
    "id": "mare-nostrum",
@@ -306,7 +306,7 @@
    "kind": "region",
    "tier": 1,
    "x": 2013.9,
-   "y": 1773.4
+   "y": 1634.1
   },
   {
    "id": "corinthus",
@@ -317,9 +317,9 @@
    "lon": 22.88,
    "lat": 37.91,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 2381.1,
-   "y": 1542.3
+   "y": 1402.9
   },
   {
    "id": "syracusae",
@@ -330,9 +330,9 @@
    "lon": 15.29,
    "lat": 37.07,
    "kind": "port",
-   "tier": 2,
+   "tier": 1,
    "x": 1863.0,
-   "y": 1600.9
+   "y": 1461.6
   },
   {
    "id": "capua",
@@ -343,9 +343,9 @@
    "lon": 14.25,
    "lat": 41.11,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 1792.0,
-   "y": 1318.9
+   "y": 1179.4
   },
   {
    "id": "tarentum",
@@ -358,7 +358,7 @@
    "kind": "port",
    "tier": 2,
    "x": 1996.1,
-   "y": 1363.5
+   "y": 1224.1
   },
   {
    "id": "ravenna",
@@ -369,9 +369,9 @@
    "lon": 12.2,
    "lat": 44.42,
    "kind": "port",
-   "tier": 2,
+   "tier": 1,
    "x": 1652.1,
-   "y": 1087.8
+   "y": 948.2
   },
   {
    "id": "aquileia",
@@ -382,9 +382,9 @@
    "lon": 13.37,
    "lat": 45.77,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 1731.9,
-   "y": 993.5
+   "y": 853.9
   },
   {
    "id": "tarraco",
@@ -395,9 +395,9 @@
    "lon": 1.25,
    "lat": 41.12,
    "kind": "port",
-   "tier": 2,
+   "tier": 1,
    "x": 904.5,
-   "y": 1318.2
+   "y": 1178.7
   },
   {
    "id": "gades",
@@ -408,9 +408,9 @@
    "lon": -6.29,
    "lat": 36.53,
    "kind": "port",
-   "tier": 2,
+   "tier": 1,
    "x": 389.8,
-   "y": 1638.6
+   "y": 1499.3
   },
   {
    "id": "numantia",
@@ -423,7 +423,7 @@
    "kind": "city",
    "tier": 2,
    "x": 652.6,
-   "y": 1272.1
+   "y": 1132.6
   },
   {
    "id": "tingis",
@@ -434,9 +434,9 @@
    "lon": -5.81,
    "lat": 35.77,
    "kind": "port",
-   "tier": 2,
+   "tier": 1,
    "x": 422.6,
-   "y": 1691.7
+   "y": 1552.4
   },
   {
    "id": "leptis-magna",
@@ -447,9 +447,9 @@
    "lon": 14.29,
    "lat": 32.64,
    "kind": "port",
-   "tier": 2,
+   "tier": 1,
    "x": 1794.7,
-   "y": 1910.2
+   "y": 1771.0
   },
   {
    "id": "cyrene",
@@ -460,9 +460,9 @@
    "lon": 21.86,
    "lat": 32.82,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 2311.5,
-   "y": 1897.7
+   "y": 1758.5
   },
   {
    "id": "ephesus",
@@ -473,9 +473,9 @@
    "lon": 27.34,
    "lat": 37.94,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 2685.6,
-   "y": 1540.2
+   "y": 1400.8
   },
   {
    "id": "pergamum",
@@ -486,9 +486,9 @@
    "lon": 27.18,
    "lat": 39.13,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 2674.7,
-   "y": 1457.1
+   "y": 1317.7
   },
   {
    "id": "rhodus",
@@ -501,7 +501,7 @@
    "kind": "port",
    "tier": 2,
    "x": 2746.4,
-   "y": 1644.9
+   "y": 1505.6
   },
   {
    "id": "tyrus",
@@ -512,9 +512,9 @@
    "lon": 35.2,
    "lat": 33.27,
    "kind": "port",
-   "tier": 2,
+   "tier": 1,
    "x": 3222.2,
-   "y": 1866.2
+   "y": 1727.0
   },
   {
    "id": "damascus",
@@ -525,9 +525,9 @@
    "lon": 36.29,
    "lat": 33.51,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 3296.6,
-   "y": 1849.5
+   "y": 1710.3
   },
   {
    "id": "palmyra",
@@ -538,9 +538,9 @@
    "lon": 38.27,
    "lat": 34.55,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 3431.8,
-   "y": 1776.9
+   "y": 1637.6
   },
   {
    "id": "petra",
@@ -551,22 +551,9 @@
    "lon": 35.44,
    "lat": 30.33,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 3238.6,
-   "y": 2071.5
-  },
-  {
-   "id": "ctesiphon",
-   "name": {
-    "en": "Ctesiphon",
-    "pl": "Ktezyfon"
-   },
-   "lon": 44.58,
-   "lat": 33.09,
-   "kind": "city",
-   "tier": 2,
-   "x": 3862.5,
-   "y": 1878.8
+   "y": 1932.4
   },
   {
    "id": "thessalonica",
@@ -577,9 +564,9 @@
    "lon": 22.94,
    "lat": 40.64,
    "kind": "port",
-   "tier": 2,
+   "tier": 1,
    "x": 2385.2,
-   "y": 1351.7
+   "y": 1212.2
   },
   {
    "id": "dyrrachium",
@@ -592,7 +579,7 @@
    "kind": "port",
    "tier": 2,
    "x": 2147.0,
-   "y": 1304.2
+   "y": 1164.7
   },
   {
    "id": "sirmium",
@@ -603,9 +590,9 @@
    "lon": 19.61,
    "lat": 44.97,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 2157.9,
-   "y": 1049.4
+   "y": 909.8
   },
   {
    "id": "carnuntum",
@@ -618,7 +605,7 @@
    "kind": "city",
    "tier": 2,
    "x": 1970.2,
-   "y": 830.1
+   "y": 690.4
   },
   {
    "id": "augusta-treverorum",
@@ -629,9 +616,9 @@
    "lon": 6.64,
    "lat": 49.76,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 1272.5,
-   "y": 714.9
+   "y": 575.2
   },
   {
    "id": "colonia-agrippina",
@@ -642,9 +629,9 @@
    "lon": 6.96,
    "lat": 50.94,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 1294.3,
-   "y": 632.6
+   "y": 492.7
   },
   {
    "id": "bibracte",
@@ -657,7 +644,7 @@
    "kind": "city",
    "tier": 2,
    "x": 1095.0,
-   "y": 912.5
+   "y": 772.8
   },
   {
    "id": "lutetia",
@@ -670,7 +657,7 @@
    "kind": "city",
    "tier": 2,
    "x": 979.6,
-   "y": 778.5
+   "y": 638.7
   },
   {
    "id": "eboracum",
@@ -681,9 +668,9 @@
    "lon": -1.08,
    "lat": 53.96,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 745.5,
-   "y": 421.7
+   "y": 281.8
   },
   {
    "id": "memphis",
@@ -694,9 +681,9 @@
    "lon": 31.25,
    "lat": 29.85,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 2952.5,
-   "y": 2105.0
+   "y": 1965.9
   },
   {
    "id": "thebae",
@@ -709,7 +696,7 @@
    "kind": "city",
    "tier": 2,
    "x": 2411.2,
-   "y": 1513.7
+   "y": 1374.3
   },
   {
    "id": "brundisium",
@@ -722,7 +709,7 @@
    "kind": "port",
    "tier": 2,
    "x": 2043.9,
-   "y": 1351.7
+   "y": 1212.2
   },
   {
    "id": "neapolis",
@@ -735,7 +722,7 @@
    "kind": "port",
    "tier": 2,
    "x": 1793.4,
-   "y": 1337.0
+   "y": 1197.6
   },
   {
    "id": "genua",
@@ -748,7 +735,7 @@
    "kind": "port",
    "tier": 2,
    "x": 1428.8,
-   "y": 1088.5
+   "y": 948.9
   },
   {
    "id": "panormus",
@@ -761,7 +748,7 @@
    "kind": "port",
    "tier": 2,
    "x": 1731.2,
-   "y": 1527.6
+   "y": 1388.3
   },
   {
    "id": "caralis",
@@ -774,7 +761,7 @@
    "kind": "port",
    "tier": 2,
    "x": 1441.8,
-   "y": 1450.8
+   "y": 1311.4
   },
   {
    "id": "narbo",
@@ -785,9 +772,9 @@
    "lon": 3.0,
    "lat": 43.18,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 1024.0,
-   "y": 1174.3
+   "y": 1034.8
   },
   {
    "id": "burdigala",
@@ -798,9 +785,9 @@
    "lon": -0.58,
    "lat": 44.84,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 779.6,
-   "y": 1058.4
+   "y": 918.8
   },
   {
    "id": "corduba",
@@ -811,9 +798,9 @@
    "lon": -4.78,
    "lat": 37.88,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 492.9,
-   "y": 1544.4
+   "y": 1405.0
   },
   {
    "id": "hispalis",
@@ -824,9 +811,9 @@
    "lon": -5.98,
    "lat": 37.39,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 411.0,
-   "y": 1578.6
+   "y": 1439.2
   },
   {
    "id": "olisipo",
@@ -839,7 +826,7 @@
    "kind": "port",
    "tier": 2,
    "x": 195.2,
-   "y": 1485.7
+   "y": 1346.3
   },
   {
    "id": "smyrna",
@@ -852,7 +839,7 @@
    "kind": "port",
    "tier": 2,
    "x": 2672.0,
-   "y": 1506.7
+   "y": 1367.3
   },
   {
    "id": "nicomedia",
@@ -863,9 +850,9 @@
    "lon": 29.92,
    "lat": 40.77,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 2861.7,
-   "y": 1342.6
+   "y": 1203.1
   },
   {
    "id": "ancyra",
@@ -878,7 +865,7 @@
    "kind": "city",
    "tier": 2,
    "x": 3062.4,
-   "y": 1401.3
+   "y": 1261.8
   },
   {
    "id": "tarsus",
@@ -889,9 +876,9 @@
    "lon": 34.89,
    "lat": 36.92,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 3201.0,
-   "y": 1611.4
+   "y": 1472.1
   },
   {
    "id": "caesarea-maritima",
@@ -902,9 +889,9 @@
    "lon": 34.89,
    "lat": 32.5,
    "kind": "port",
-   "tier": 2,
+   "tier": 1,
    "x": 3201.0,
-   "y": 1920.0
+   "y": 1780.8
   },
   {
    "id": "trapezus",
@@ -917,7 +904,7 @@
    "kind": "port",
    "tier": 2,
    "x": 3530.8,
-   "y": 1326.5
+   "y": 1187.1
   },
   {
    "id": "edessa",
@@ -930,7 +917,7 @@
    "kind": "city",
    "tier": 2,
    "x": 3467.3,
-   "y": 1594.6
+   "y": 1455.3
   },
   {
    "id": "hippo-regius",
@@ -941,9 +928,9 @@
    "lon": 7.76,
    "lat": 36.89,
    "kind": "port",
-   "tier": 2,
+   "tier": 1,
    "x": 1348.9,
-   "y": 1613.5
+   "y": 1474.2
   },
   {
    "id": "cirta",
@@ -956,7 +943,7 @@
    "kind": "city",
    "tier": 2,
    "x": 1270.4,
-   "y": 1649.8
+   "y": 1510.5
   },
   {
    "id": "caesarea-mauretaniae",
@@ -969,7 +956,7 @@
    "kind": "port",
    "tier": 2,
    "x": 968.7,
-   "y": 1633.0
+   "y": 1493.7
   },
   {
    "id": "volubilis",
@@ -982,7 +969,7 @@
    "kind": "city",
    "tier": 2,
    "x": 440.3,
-   "y": 1810.4
+   "y": 1671.2
   },
   {
    "id": "singidunum",
@@ -995,7 +982,7 @@
    "kind": "city",
    "tier": 2,
    "x": 2215.9,
-   "y": 1059.8
+   "y": 920.2
   },
   {
    "id": "serdica",
@@ -1008,7 +995,7 @@
    "kind": "city",
    "tier": 2,
    "x": 2411.2,
-   "y": 1207.9
+   "y": 1068.3
   },
   {
    "id": "vindobona",
@@ -1019,9 +1006,9 @@
    "lon": 16.37,
    "lat": 48.21,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 1936.7,
-   "y": 823.2
+   "y": 683.4
   },
   {
    "id": "aquincum",
@@ -1034,7 +1021,7 @@
    "kind": "city",
    "tier": 2,
    "x": 2119.7,
-   "y": 869.2
+   "y": 729.5
   },
   {
    "id": "moguntiacum",
@@ -1047,7 +1034,7 @@
    "kind": "city",
    "tier": 2,
    "x": 1383.8,
-   "y": 698.2
+   "y": 558.4
   },
   {
    "id": "camulodunum",
@@ -1060,7 +1047,7 @@
    "kind": "city",
    "tier": 2,
    "x": 880.6,
-   "y": 566.2
+   "y": 426.4
   },
   {
    "id": "sarmizegetusa",
@@ -1071,9 +1058,9 @@
    "lon": 22.78,
    "lat": 45.52,
    "kind": "city",
-   "tier": 2,
+   "tier": 1,
    "x": 2374.3,
-   "y": 1011.0
+   "y": 871.3
   },
   {
    "id": "achaea",
@@ -1084,9 +1071,9 @@
    "lon": 22.1,
    "lat": 38.6,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 2327.9,
-   "y": 1494.1
+   "y": 1354.7
   },
   {
    "id": "macedonia",
@@ -1097,9 +1084,9 @@
    "lon": 22.0,
    "lat": 41.2,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 2321.1,
-   "y": 1312.6
+   "y": 1173.1
   },
   {
    "id": "thracia",
@@ -1110,9 +1097,9 @@
    "lon": 26.0,
    "lat": 42.2,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 2594.1,
-   "y": 1242.8
+   "y": 1103.2
   },
   {
    "id": "pannonia",
@@ -1123,9 +1110,9 @@
    "lon": 17.6,
    "lat": 46.7,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 2020.7,
-   "y": 928.6
+   "y": 788.9
   },
   {
    "id": "moesia",
@@ -1136,9 +1123,9 @@
    "lon": 24.5,
    "lat": 43.6,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 2491.7,
-   "y": 1145.0
+   "y": 1005.5
   },
   {
    "id": "pontus",
@@ -1149,9 +1136,9 @@
    "lon": 36.5,
    "lat": 40.6,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 3310.9,
-   "y": 1354.5
+   "y": 1215.0
   },
   {
    "id": "cappadocia",
@@ -1162,9 +1149,9 @@
    "lon": 35.5,
    "lat": 38.7,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 3242.7,
-   "y": 1487.1
+   "y": 1347.7
   },
   {
    "id": "arabia-petraea",
@@ -1175,35 +1162,9 @@
    "lon": 36.5,
    "lat": 29.3,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 3310.9,
-   "y": 2143.4
-  },
-  {
-   "id": "mesopotamia",
-   "name": {
-    "en": "Mesopotamia",
-    "pl": "Mezopotamia"
-   },
-   "lon": 42.2,
-   "lat": 35.8,
-   "kind": "region",
-   "tier": 2,
-   "x": 3700.1,
-   "y": 1689.6
-  },
-  {
-   "id": "armenia",
-   "name": {
-    "en": "Armenia",
-    "pl": "Armenia"
-   },
-   "lon": 43.3,
-   "lat": 40.0,
-   "kind": "region",
-   "tier": 2,
-   "x": 3775.1,
-   "y": 1396.4
+   "y": 2004.4
   },
   {
    "id": "cyrenaica",
@@ -1214,9 +1175,9 @@
    "lon": 22.5,
    "lat": 31.6,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 2355.2,
-   "y": 1982.8
+   "y": 1843.7
   },
   {
    "id": "mauretania",
@@ -1227,9 +1188,9 @@
    "lon": -2.0,
    "lat": 34.5,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 682.7,
-   "y": 1780.4
+   "y": 1641.1
   },
   {
    "id": "lusitania",
@@ -1240,9 +1201,9 @@
    "lon": -7.6,
    "lat": 39.6,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 300.4,
-   "y": 1424.3
+   "y": 1284.9
   },
   {
    "id": "baetica",
@@ -1253,9 +1214,9 @@
    "lon": -4.8,
    "lat": 37.7,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 491.5,
-   "y": 1556.9
+   "y": 1417.6
   },
   {
    "id": "aquitania",
@@ -1266,9 +1227,9 @@
    "lon": -0.4,
    "lat": 44.0,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 791.9,
-   "y": 1117.1
+   "y": 977.5
   },
   {
    "id": "belgica",
@@ -1279,9 +1240,9 @@
    "lon": 4.2,
    "lat": 49.6,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 1105.9,
-   "y": 726.1
+   "y": 586.3
   },
   {
    "id": "caledonia",
@@ -1294,7 +1255,7 @@
    "kind": "region",
    "tier": 2,
    "x": 525.7,
-   "y": 216.4
+   "y": 76.4
   },
   {
    "id": "hibernia",
@@ -1305,9 +1266,9 @@
    "lon": -8.0,
    "lat": 53.2,
    "kind": "region",
-   "tier": 2,
+   "tier": 1,
    "x": 273.1,
-   "y": 474.8
+   "y": 334.9
   },
   {
    "id": "sicilia",
@@ -1320,7 +1281,7 @@
    "kind": "region",
    "tier": 2,
    "x": 1788.6,
-   "y": 1567.4
+   "y": 1428.1
   },
   {
    "id": "sardinia",
@@ -1333,7 +1294,7 @@
    "kind": "region",
    "tier": 2,
    "x": 1433.6,
-   "y": 1389.4
+   "y": 1249.9
   },
   {
    "id": "corsica",
@@ -1346,7 +1307,7 @@
    "kind": "region",
    "tier": 2,
    "x": 1440.4,
-   "y": 1242.8
+   "y": 1103.2
   },
   {
    "id": "creta",
@@ -1359,7 +1320,7 @@
    "kind": "region",
    "tier": 2,
    "x": 2519.0,
-   "y": 1728.0
+   "y": 1588.7
   },
   {
    "id": "cyprus",
@@ -1372,7 +1333,7 @@
    "kind": "region",
    "tier": 2,
    "x": 3085.7,
-   "y": 1745.5
+   "y": 1606.2
   },
   {
    "id": "pontus-euxinus",
@@ -1385,7 +1346,7 @@
    "kind": "region",
    "tier": 2,
    "x": 3140.3,
-   "y": 1172.9
+   "y": 1033.4
   },
   {
    "id": "mare-aegaeum",
@@ -1398,7 +1359,7 @@
    "kind": "region",
    "tier": 2,
    "x": 2525.9,
-   "y": 1536.0
+   "y": 1396.6
   },
   {
    "id": "mare-adriaticum",
@@ -1411,7 +1372,7 @@
    "kind": "region",
    "tier": 2,
    "x": 1884.2,
-   "y": 1159.0
+   "y": 1019.4
   },
   {
    "id": "oceanus-atlanticus",
@@ -1424,7 +1385,7 @@
    "kind": "region",
    "tier": 2,
    "x": 238.9,
-   "y": 1047.3
+   "y": 907.7
   },
   {
    "id": "mare-germanicum",
@@ -1437,7 +1398,7 @@
    "kind": "region",
    "tier": 2,
    "x": 1078.6,
-   "y": 404.9
+   "y": 265.0
   },
   {
    "id": "cannae",
@@ -1450,7 +1411,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 1920.3,
-   "y": 1305.6
+   "y": 1166.1
   },
   {
    "id": "zama",
@@ -1463,7 +1424,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 1460.9,
-   "y": 1682.6
+   "y": 1543.3
   },
   {
    "id": "trebia",
@@ -1476,7 +1437,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 1474.6,
-   "y": 1047.3
+   "y": 907.7
   },
   {
    "id": "cynoscephalae",
@@ -1489,7 +1450,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 2365.4,
-   "y": 1436.2
+   "y": 1296.7
   },
   {
    "id": "magnesia",
@@ -1502,7 +1463,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 2696.5,
-   "y": 1492.7
+   "y": 1353.3
   },
   {
    "id": "pydna",
@@ -1515,7 +1476,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 2362.0,
-   "y": 1368.4
+   "y": 1229.0
   },
   {
    "id": "alesia",
@@ -1528,7 +1489,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 1126.4,
-   "y": 869.9
+   "y": 730.2
   },
   {
    "id": "gergovia",
@@ -1541,7 +1502,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 1032.2,
-   "y": 998.4
+   "y": 858.8
   },
   {
    "id": "carrhae",
@@ -1554,7 +1515,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 3483.6,
-   "y": 1614.9
+   "y": 1475.6
   },
   {
    "id": "actium",
@@ -1567,7 +1528,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 2236.4,
-   "y": 1469.7
+   "y": 1330.3
   },
   {
    "id": "pharsalus",
@@ -1580,7 +1541,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 2347.0,
-   "y": 1445.9
+   "y": 1306.5
   },
   {
    "id": "teutoburg",
@@ -1593,7 +1554,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 1374.2,
-   "y": 529.9
+   "y": 390.0
   },
   {
    "id": "thermopylae",
@@ -1606,7 +1567,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 2357.9,
-   "y": 1480.1
+   "y": 1340.8
   },
   {
    "id": "marathon",
@@ -1619,7 +1580,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 2454.9,
-   "y": 1525.5
+   "y": 1386.2
   },
   {
    "id": "trasimene",
@@ -1632,7 +1593,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 1645.2,
-   "y": 1175.0
+   "y": 1035.5
   },
   {
    "id": "metaurus",
@@ -1645,7 +1606,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 1703.3,
-   "y": 1134.5
+   "y": 995.0
   },
   {
    "id": "aquae-sextiae",
@@ -1658,7 +1619,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 1191.3,
-   "y": 1149.9
+   "y": 1010.3
   },
   {
    "id": "munda",
@@ -1671,7 +1632,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 494.9,
-   "y": 1584.9
+   "y": 1445.5
   },
   {
    "id": "zela",
@@ -1684,7 +1645,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 3283.6,
-   "y": 1375.4
+   "y": 1236.0
   },
   {
    "id": "ilipa",
@@ -1697,7 +1658,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 406.2,
-   "y": 1574.4
+   "y": 1435.1
   },
   {
    "id": "philippi",
@@ -1710,33 +1671,7 @@
    "kind": "battle",
    "tier": 3,
    "x": 2477.4,
-   "y": 1325.8
-  },
-  {
-   "id": "tigranocerta",
-   "name": {
-    "en": "Tigranocerta",
-    "pl": "Tigranocerta"
-   },
-   "lon": 41.0,
-   "lat": 38.15,
-   "kind": "battle",
-   "tier": 3,
-   "x": 3618.1,
-   "y": 1525.5
-  },
-  {
-   "id": "mons-graupius",
-   "name": {
-    "en": "Mons Graupius",
-    "pl": "Mons Graupius"
-   },
-   "lon": -3.4,
-   "lat": 57.35,
-   "kind": "battle",
-   "tier": 3,
-   "x": 587.1,
-   "y": 185.0
+   "y": 1186.4
   },
   {
    "id": "rubicon",
@@ -1749,7 +1684,7 @@
    "kind": "region",
    "tier": 3,
    "x": 1666.4,
-   "y": 1111.5
+   "y": 971.9
   },
   {
    "id": "hadrians-wall",
@@ -1762,7 +1697,7 @@
    "kind": "region",
    "tier": 3,
    "x": 648.5,
-   "y": 349.1
+   "y": 209.1
   },
   {
    "id": "saguntum",
@@ -1775,7 +1710,7 @@
    "kind": "city",
    "tier": 3,
    "x": 800.1,
-   "y": 1418.7
+   "y": 1279.3
   },
   {
    "id": "numidia",
@@ -1786,9 +1721,9 @@
    "lon": 6.6,
    "lat": 35.6,
    "kind": "region",
-   "tier": 3,
+   "tier": 1,
    "x": 1269.8,
-   "y": 1703.6
+   "y": 1564.3
   },
   {
    "id": "raetia",
@@ -1799,9 +1734,9 @@
    "lon": 10.6,
    "lat": 47.3,
    "kind": "region",
-   "tier": 3,
+   "tier": 1,
    "x": 1542.8,
-   "y": 886.7
+   "y": 747.0
   },
   {
    "id": "noricum",
@@ -1812,9 +1747,9 @@
    "lon": 14.0,
    "lat": 47.3,
    "kind": "region",
-   "tier": 3,
+   "tier": 1,
    "x": 1774.9,
-   "y": 886.7
+   "y": 747.0
   },
   {
    "id": "dalmatia",
@@ -1825,9 +1760,9 @@
    "lon": 16.8,
    "lat": 43.9,
    "kind": "region",
-   "tier": 3,
+   "tier": 1,
    "x": 1966.1,
-   "y": 1124.1
+   "y": 984.5
   },
   {
    "id": "judaea",
@@ -1838,9 +1773,9 @@
    "lon": 35.1,
    "lat": 31.9,
    "kind": "region",
-   "tier": 3,
+   "tier": 1,
    "x": 3215.4,
-   "y": 1961.9
+   "y": 1822.7
   },
   {
    "id": "phoenicia",
@@ -1851,9 +1786,9 @@
    "lon": 35.8,
    "lat": 34.0,
    "kind": "region",
-   "tier": 3,
+   "tier": 1,
    "x": 3263.1,
-   "y": 1815.3
+   "y": 1676.0
   },
   {
    "id": "galatia",
@@ -1864,9 +1799,9 @@
    "lon": 32.5,
    "lat": 39.5,
    "kind": "region",
-   "tier": 3,
+   "tier": 1,
    "x": 3037.9,
-   "y": 1431.3
+   "y": 1291.9
   },
   {
    "id": "bithynia",
@@ -1877,9 +1812,9 @@
    "lon": 30.5,
    "lat": 40.5,
    "kind": "region",
-   "tier": 3,
+   "tier": 1,
    "x": 2901.3,
-   "y": 1361.5
+   "y": 1222.0
   },
   {
    "id": "ostia",
@@ -1890,9 +1825,9 @@
    "lon": 12.29,
    "lat": 41.76,
    "kind": "port",
-   "tier": 3,
+   "tier": 1,
    "x": 1658.2,
-   "y": 1273.5
+   "y": 1134.0
   },
   {
    "id": "pompeii",
@@ -1903,9 +1838,9 @@
    "lon": 14.49,
    "lat": 40.75,
    "kind": "city",
-   "tier": 3,
+   "tier": 1,
    "x": 1808.4,
-   "y": 1344.0
+   "y": 1204.5
   },
   {
    "id": "pisae",
@@ -1918,7 +1853,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1529.2,
-   "y": 1136.6
+   "y": 997.1
   },
   {
    "id": "ariminum",
@@ -1931,7 +1866,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1677.3,
-   "y": 1112.9
+   "y": 973.3
   },
   {
    "id": "verona",
@@ -1944,7 +1879,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1569.5,
-   "y": 1016.6
+   "y": 876.9
   },
   {
    "id": "beneventum",
@@ -1957,7 +1892,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1828.2,
-   "y": 1317.5
+   "y": 1178.0
   },
   {
    "id": "messana",
@@ -1970,7 +1905,7 @@
    "kind": "port",
    "tier": 3,
    "x": 1880.7,
-   "y": 1522.7
+   "y": 1383.4
   },
   {
    "id": "aleria",
@@ -1983,7 +1918,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1468.4,
-   "y": 1249.0
+   "y": 1109.5
   },
   {
    "id": "melita",
@@ -1996,7 +1931,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1809.1,
-   "y": 1682.6
+   "y": 1543.3
   },
   {
    "id": "emona",
@@ -2009,7 +1944,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1809.7,
-   "y": 974.0
+   "y": 834.3
   },
   {
    "id": "siscia",
@@ -2022,7 +1957,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1936.7,
-   "y": 1013.1
+   "y": 873.4
   },
   {
    "id": "salona",
@@ -2033,9 +1968,9 @@
    "lon": 16.48,
    "lat": 43.54,
    "kind": "port",
-   "tier": 3,
+   "tier": 1,
    "x": 1944.2,
-   "y": 1149.2
+   "y": 1009.6
   },
   {
    "id": "naissus",
@@ -2048,7 +1983,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2314.2,
-   "y": 1164.6
+   "y": 1025.0
   },
   {
    "id": "viminacium",
@@ -2061,7 +1996,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2267.8,
-   "y": 1065.4
+   "y": 925.8
   },
   {
    "id": "apulum",
@@ -2074,7 +2009,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2428.2,
-   "y": 972.6
+   "y": 832.9
   },
   {
    "id": "tomis",
@@ -2087,7 +2022,7 @@
    "kind": "port",
    "tier": 3,
    "x": 2775.0,
-   "y": 1105.2
+   "y": 965.6
   },
   {
    "id": "philippopolis",
@@ -2100,7 +2035,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2508.8,
-   "y": 1246.3
+   "y": 1106.7
   },
   {
    "id": "pella",
@@ -2113,7 +2048,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2356.6,
-   "y": 1343.3
+   "y": 1203.8
   },
   {
    "id": "nicopolis",
@@ -2126,7 +2061,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2234.4,
-   "y": 1466.2
+   "y": 1326.8
   },
   {
    "id": "sparta",
@@ -2139,7 +2074,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2350.4,
-   "y": 1600.9
+   "y": 1461.6
   },
   {
    "id": "olympia",
@@ -2152,7 +2087,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2295.8,
-   "y": 1561.1
+   "y": 1421.8
   },
   {
    "id": "delphi",
@@ -2165,7 +2100,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2355.2,
-   "y": 1502.5
+   "y": 1363.1
   },
   {
    "id": "larisa",
@@ -2178,7 +2113,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2349.1,
-   "y": 1421.5
+   "y": 1282.1
   },
   {
    "id": "knossos",
@@ -2191,7 +2126,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2536.8,
-   "y": 1724.5
+   "y": 1585.2
   },
   {
    "id": "gortyn",
@@ -2204,7 +2139,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2522.5,
-   "y": 1741.3
+   "y": 1602.0
   },
   {
    "id": "salamis",
@@ -2217,7 +2152,7 @@
    "kind": "city",
    "tier": 3,
    "x": 3133.4,
-   "y": 1732.9
+   "y": 1593.6
   },
   {
    "id": "paphos",
@@ -2230,7 +2165,7 @@
    "kind": "port",
    "tier": 3,
    "x": 3032.4,
-   "y": 1762.2
+   "y": 1623.0
   },
   {
    "id": "halicarnassus",
@@ -2243,7 +2178,7 @@
    "kind": "port",
    "tier": 3,
    "x": 2691.1,
-   "y": 1603.0
+   "y": 1463.7
   },
   {
    "id": "sardis",
@@ -2256,7 +2191,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2733.4,
-   "y": 1501.8
+   "y": 1362.4
   },
   {
    "id": "nicaea",
@@ -2269,7 +2204,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2848.1,
-   "y": 1366.3
+   "y": 1226.9
   },
   {
    "id": "caesarea-cappadociae",
@@ -2282,20 +2217,7 @@
    "kind": "city",
    "tier": 3,
    "x": 3242.0,
-   "y": 1485.7
-  },
-  {
-   "id": "nisibis",
-   "name": {
-    "en": "Nisibis",
-    "pl": "Nizibis"
-   },
-   "lon": 41.22,
-   "lat": 37.07,
-   "kind": "city",
-   "tier": 3,
-   "x": 3633.2,
-   "y": 1600.9
+   "y": 1346.3
   },
   {
    "id": "seleucia-pieria",
@@ -2308,7 +2230,7 @@
    "kind": "port",
    "tier": 3,
    "x": 3272.0,
-   "y": 1667.3
+   "y": 1528.0
   },
   {
    "id": "apamea",
@@ -2321,7 +2243,7 @@
    "kind": "city",
    "tier": 3,
    "x": 3304.1,
-   "y": 1716.1
+   "y": 1576.9
   },
   {
    "id": "emesa",
@@ -2334,7 +2256,7 @@
    "kind": "city",
    "tier": 3,
    "x": 3326.0,
-   "y": 1764.3
+   "y": 1625.1
   },
   {
    "id": "berytus",
@@ -2347,7 +2269,7 @@
    "kind": "port",
    "tier": 3,
    "x": 3242.7,
-   "y": 1823.0
+   "y": 1683.7
   },
   {
    "id": "sidon",
@@ -2360,7 +2282,7 @@
    "kind": "port",
    "tier": 3,
    "x": 3233.8,
-   "y": 1846.0
+   "y": 1706.8
   },
   {
    "id": "bostra",
@@ -2373,7 +2295,7 @@
    "kind": "city",
    "tier": 3,
    "x": 3309.6,
-   "y": 1918.6
+   "y": 1779.4
   },
   {
    "id": "gerasa",
@@ -2386,7 +2308,7 @@
    "kind": "city",
    "tier": 3,
    "x": 3269.3,
-   "y": 1935.4
+   "y": 1796.2
   },
   {
    "id": "philadelphia",
@@ -2399,7 +2321,7 @@
    "kind": "city",
    "tier": 3,
    "x": 3272.0,
-   "y": 1958.4
+   "y": 1819.2
   },
   {
    "id": "masada",
@@ -2412,7 +2334,7 @@
    "kind": "city",
    "tier": 3,
    "x": 3232.4,
-   "y": 2002.4
+   "y": 1863.3
   },
   {
    "id": "pelusium",
@@ -2425,7 +2347,7 @@
    "kind": "port",
    "tier": 3,
    "x": 3041.3,
-   "y": 2022.6
+   "y": 1883.5
   },
   {
    "id": "oxyrhynchus",
@@ -2438,7 +2360,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2911.6,
-   "y": 2197.2
+   "y": 2058.1
   },
   {
    "id": "arsinoe",
@@ -2451,7 +2373,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2925.2,
-   "y": 2143.4
+   "y": 2004.4
   },
   {
    "id": "siwa",
@@ -2464,7 +2386,7 @@
    "kind": "city",
    "tier": 3,
    "x": 2561.4,
-   "y": 2150.4
+   "y": 2011.3
   },
   {
    "id": "berenice",
@@ -2477,7 +2399,7 @@
    "kind": "port",
    "tier": 3,
    "x": 2189.3,
-   "y": 1946.5
+   "y": 1807.4
   },
   {
    "id": "oea",
@@ -2490,7 +2412,7 @@
    "kind": "port",
    "tier": 3,
    "x": 1719.0,
-   "y": 1892.8
+   "y": 1753.6
   },
   {
    "id": "sabratha",
@@ -2503,7 +2425,7 @@
    "kind": "port",
    "tier": 3,
    "x": 1671.2,
-   "y": 1899.1
+   "y": 1759.9
   },
   {
    "id": "hadrumetum",
@@ -2516,7 +2438,7 @@
    "kind": "port",
    "tier": 3,
    "x": 1542.8,
-   "y": 1687.5
+   "y": 1548.2
   },
   {
    "id": "utica",
@@ -2529,7 +2451,7 @@
    "kind": "port",
    "tier": 3,
    "x": 1506.0,
-   "y": 1601.6
+   "y": 1462.3
   },
   {
    "id": "lambaesis",
@@ -2542,7 +2464,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1246.5,
-   "y": 1711.2
+   "y": 1572.0
   },
   {
    "id": "tolosa",
@@ -2555,7 +2477,7 @@
    "kind": "city",
    "tier": 3,
    "x": 917.5,
-   "y": 1145.0
+   "y": 1005.5
   },
   {
    "id": "nemausus",
@@ -2568,7 +2490,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1116.8,
-   "y": 1128.3
+   "y": 988.7
   },
   {
    "id": "arelate",
@@ -2581,7 +2503,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1135.3,
-   "y": 1139.4
+   "y": 999.9
   },
   {
    "id": "vesontio",
@@ -2594,7 +2516,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1230.2,
-   "y": 890.9
+   "y": 751.2
   },
   {
    "id": "argentoratum",
@@ -2607,7 +2529,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1348.3,
-   "y": 797.3
+   "y": 657.6
   },
   {
    "id": "noviomagus",
@@ -2620,7 +2542,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1219.2,
-   "y": 569.7
+   "y": 429.9
   },
   {
    "id": "samarobriva",
@@ -2633,7 +2555,7 @@
    "kind": "city",
    "tier": 3,
    "x": 976.2,
-   "y": 705.9
+   "y": 566.1
   },
   {
    "id": "aventicum",
@@ -2646,7 +2568,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1299.8,
-   "y": 916.0
+   "y": 776.3
   },
   {
    "id": "castra-regina",
@@ -2659,7 +2581,7 @@
    "kind": "city",
    "tier": 3,
    "x": 1645.2,
-   "y": 766.6
+   "y": 626.8
   },
   {
    "id": "aquae-sulis",
@@ -2672,7 +2594,7 @@
    "kind": "city",
    "tier": 3,
    "x": 658.1,
-   "y": 601.8
+   "y": 462.0
   },
   {
    "id": "verulamium",
@@ -2685,7 +2607,7 @@
    "kind": "city",
    "tier": 3,
    "x": 795.3,
-   "y": 576.0
+   "y": 436.1
   },
   {
    "id": "lindum",
@@ -2698,7 +2620,7 @@
    "kind": "city",
    "tier": 3,
    "x": 782.3,
-   "y": 472.7
+   "y": 332.8
   },
   {
    "id": "deva",
@@ -2711,7 +2633,7 @@
    "kind": "city",
    "tier": 3,
    "x": 621.9,
-   "y": 475.5
+   "y": 335.6
   },
   {
    "id": "emerita-augusta",
@@ -2724,7 +2646,7 @@
    "kind": "city",
    "tier": 3,
    "x": 386.4,
-   "y": 1471.8
+   "y": 1332.4
   },
   {
    "id": "asturica-augusta",
@@ -2737,7 +2659,7 @@
    "kind": "city",
    "tier": 3,
    "x": 406.2,
-   "y": 1224.6
+   "y": 1085.1
   },
   {
    "id": "caesaraugusta",
@@ -2750,7 +2672,7 @@
    "kind": "city",
    "tier": 3,
    "x": 759.1,
-   "y": 1281.2
+   "y": 1141.7
   },
   {
    "id": "bracara-augusta",
@@ -2763,7 +2685,7 @@
    "kind": "city",
    "tier": 3,
    "x": 244.4,
-   "y": 1288.1
+   "y": 1148.7
   },
   {
    "id": "valentia",
@@ -2776,7 +2698,1424 @@
    "kind": "city",
    "tier": 3,
    "x": 793.3,
-   "y": 1433.4
+   "y": 1293.9
+  },
+  {
+   "id": "patrae",
+   "name": {
+    "en": "Patrae",
+    "pl": "Patry"
+   },
+   "lon": 21.73,
+   "lat": 38.25,
+   "kind": "port",
+   "tier": 2,
+   "x": 2302.6,
+   "y": 1379.2
+  },
+  {
+   "id": "ancona",
+   "name": {
+    "en": "Ancona",
+    "pl": "Ankona"
+   },
+   "lon": 13.51,
+   "lat": 43.62,
+   "kind": "port",
+   "tier": 2,
+   "x": 1741.5,
+   "y": 1004.1
+  },
+  {
+   "id": "puteoli",
+   "name": {
+    "en": "Puteoli",
+    "pl": "Puteoli"
+   },
+   "lon": 14.12,
+   "lat": 40.82,
+   "kind": "port",
+   "tier": 2,
+   "x": 1783.1,
+   "y": 1199.6
+  },
+  {
+   "id": "florentia",
+   "name": {
+    "en": "Florentia",
+    "pl": "Florencja"
+   },
+   "lon": 11.25,
+   "lat": 43.77,
+   "kind": "city",
+   "tier": 3,
+   "x": 1587.2,
+   "y": 993.6
+  },
+  {
+   "id": "bononia",
+   "name": {
+    "en": "Bononia",
+    "pl": "Bolonia"
+   },
+   "lon": 11.34,
+   "lat": 44.49,
+   "kind": "city",
+   "tier": 3,
+   "x": 1593.3,
+   "y": 943.3
+  },
+  {
+   "id": "patavium",
+   "name": {
+    "en": "Patavium",
+    "pl": "Padwa"
+   },
+   "lon": 11.88,
+   "lat": 45.41,
+   "kind": "city",
+   "tier": 3,
+   "x": 1630.2,
+   "y": 879.0
+  },
+  {
+   "id": "mutina",
+   "name": {
+    "en": "Mutina",
+    "pl": "Modena"
+   },
+   "lon": 10.93,
+   "lat": 44.65,
+   "kind": "city",
+   "tier": 3,
+   "x": 1565.4,
+   "y": 932.1
+  },
+  {
+   "id": "placentia",
+   "name": {
+    "en": "Placentia",
+    "pl": "Piacenza"
+   },
+   "lon": 9.69,
+   "lat": 45.05,
+   "kind": "city",
+   "tier": 3,
+   "x": 1480.7,
+   "y": 904.2
+  },
+  {
+   "id": "augusta-taurinorum",
+   "name": {
+    "en": "Augusta Taurinorum",
+    "pl": "Turyn"
+   },
+   "lon": 7.69,
+   "lat": 45.07,
+   "kind": "city",
+   "tier": 3,
+   "x": 1344.2,
+   "y": 902.8
+  },
+  {
+   "id": "augusta-praetoria",
+   "name": {
+    "en": "Augusta Praetoria",
+    "pl": "Aosta"
+   },
+   "lon": 7.32,
+   "lat": 45.74,
+   "kind": "city",
+   "tier": 3,
+   "x": 1318.9,
+   "y": 856.0
+  },
+  {
+   "id": "agrigentum",
+   "name": {
+    "en": "Agrigentum",
+    "pl": "Agrygent"
+   },
+   "lon": 13.58,
+   "lat": 37.31,
+   "kind": "city",
+   "tier": 3,
+   "x": 1746.3,
+   "y": 1444.8
+  },
+  {
+   "id": "catana",
+   "name": {
+    "en": "Catana",
+    "pl": "Katania"
+   },
+   "lon": 15.09,
+   "lat": 37.5,
+   "kind": "port",
+   "tier": 3,
+   "x": 1849.3,
+   "y": 1431.6
+  },
+  {
+   "id": "lilybaeum",
+   "name": {
+    "en": "Lilybaeum",
+    "pl": "Lilybaion"
+   },
+   "lon": 12.44,
+   "lat": 37.8,
+   "kind": "port",
+   "tier": 3,
+   "x": 1668.4,
+   "y": 1410.6
+  },
+  {
+   "id": "rhegium",
+   "name": {
+    "en": "Rhegium",
+    "pl": "Reggio"
+   },
+   "lon": 15.65,
+   "lat": 38.11,
+   "kind": "port",
+   "tier": 3,
+   "x": 1887.6,
+   "y": 1389.0
+  },
+  {
+   "id": "croton",
+   "name": {
+    "en": "Croton",
+    "pl": "Kroton"
+   },
+   "lon": 17.13,
+   "lat": 39.08,
+   "kind": "port",
+   "tier": 3,
+   "x": 1988.6,
+   "y": 1321.2
+  },
+  {
+   "id": "emporiae",
+   "name": {
+    "en": "Emporiae",
+    "pl": "Ampurias"
+   },
+   "lon": 3.12,
+   "lat": 42.13,
+   "kind": "port",
+   "tier": 3,
+   "x": 1032.2,
+   "y": 1108.1
+  },
+  {
+   "id": "barcino",
+   "name": {
+    "en": "Barcino",
+    "pl": "Barcelona"
+   },
+   "lon": 2.17,
+   "lat": 41.39,
+   "kind": "port",
+   "tier": 2,
+   "x": 967.3,
+   "y": 1159.8
+  },
+  {
+   "id": "malaca",
+   "name": {
+    "en": "Malaca",
+    "pl": "Malaga"
+   },
+   "lon": -4.42,
+   "lat": 36.72,
+   "kind": "port",
+   "tier": 2,
+   "x": 517.5,
+   "y": 1486.0
+  },
+  {
+   "id": "italica",
+   "name": {
+    "en": "Italica",
+    "pl": "Italica"
+   },
+   "lon": -6.05,
+   "lat": 37.44,
+   "kind": "city",
+   "tier": 3,
+   "x": 406.2,
+   "y": 1435.8
+  },
+  {
+   "id": "rusicade",
+   "name": {
+    "en": "Rusicade",
+    "pl": "Rusicade"
+   },
+   "lon": 6.9,
+   "lat": 36.88,
+   "kind": "port",
+   "tier": 3,
+   "x": 1290.2,
+   "y": 1474.9
+  },
+  {
+   "id": "thapsus",
+   "name": {
+    "en": "Thapsus",
+    "pl": "Tapsus"
+   },
+   "lon": 11.07,
+   "lat": 35.62,
+   "kind": "battle",
+   "tier": 3,
+   "x": 1574.9,
+   "y": 1562.9
+  },
+  {
+   "id": "thugga",
+   "name": {
+    "en": "Thugga",
+    "pl": "Dugga"
+   },
+   "lon": 9.22,
+   "lat": 36.42,
+   "kind": "city",
+   "tier": 3,
+   "x": 1448.6,
+   "y": 1507.0
+  },
+  {
+   "id": "sufetula",
+   "name": {
+    "en": "Sufetula",
+    "pl": "Sufetula"
+   },
+   "lon": 9.12,
+   "lat": 35.24,
+   "kind": "city",
+   "tier": 3,
+   "x": 1441.8,
+   "y": 1589.4
+  },
+  {
+   "id": "thamugadi",
+   "name": {
+    "en": "Thamugadi",
+    "pl": "Timgad"
+   },
+   "lon": 6.47,
+   "lat": 35.48,
+   "kind": "city",
+   "tier": 3,
+   "x": 1260.9,
+   "y": 1572.7
+  },
+  {
+   "id": "cuicul",
+   "name": {
+    "en": "Cuicul",
+    "pl": "Djemila"
+   },
+   "lon": 5.74,
+   "lat": 36.32,
+   "kind": "city",
+   "tier": 3,
+   "x": 1211.1,
+   "y": 1514.0
+  },
+  {
+   "id": "tipasa",
+   "name": {
+    "en": "Tipasa",
+    "pl": "Tipasa"
+   },
+   "lon": 2.44,
+   "lat": 36.59,
+   "kind": "port",
+   "tier": 3,
+   "x": 985.8,
+   "y": 1495.1
+  },
+  {
+   "id": "lixus",
+   "name": {
+    "en": "Lixus",
+    "pl": "Lixus"
+   },
+   "lon": -6.11,
+   "lat": 35.2,
+   "kind": "port",
+   "tier": 3,
+   "x": 402.1,
+   "y": 1592.2
+  },
+  {
+   "id": "argos",
+   "name": {
+    "en": "Argos",
+    "pl": "Argos"
+   },
+   "lon": 22.72,
+   "lat": 37.63,
+   "kind": "city",
+   "tier": 3,
+   "x": 2370.2,
+   "y": 1422.5
+  },
+  {
+   "id": "epidaurus",
+   "name": {
+    "en": "Epidaurus",
+    "pl": "Epidauros"
+   },
+   "lon": 23.15,
+   "lat": 37.6,
+   "kind": "city",
+   "tier": 3,
+   "x": 2399.6,
+   "y": 1424.6
+  },
+  {
+   "id": "chalcis",
+   "name": {
+    "en": "Chalcis",
+    "pl": "Chalkis"
+   },
+   "lon": 23.6,
+   "lat": 38.46,
+   "kind": "port",
+   "tier": 3,
+   "x": 2430.3,
+   "y": 1364.5
+  },
+  {
+   "id": "plataea",
+   "name": {
+    "en": "Plataea",
+    "pl": "Platejas"
+   },
+   "lon": 23.27,
+   "lat": 38.22,
+   "kind": "battle",
+   "tier": 3,
+   "x": 2407.8,
+   "y": 1381.3
+  },
+  {
+   "id": "corcyra",
+   "name": {
+    "en": "Corcyra",
+    "pl": "Korkyra"
+   },
+   "lon": 19.92,
+   "lat": 39.62,
+   "kind": "port",
+   "tier": 3,
+   "x": 2179.1,
+   "y": 1283.5
+  },
+  {
+   "id": "apollonia-illyrica",
+   "name": {
+    "en": "Apollonia",
+    "pl": "Apollonia (Iliria)"
+   },
+   "lon": 19.47,
+   "lat": 40.72,
+   "kind": "port",
+   "tier": 3,
+   "x": 2148.4,
+   "y": 1206.6
+  },
+  {
+   "id": "odessos",
+   "name": {
+    "en": "Odessos",
+    "pl": "Odessos (Warna)"
+   },
+   "lon": 27.92,
+   "lat": 43.2,
+   "kind": "port",
+   "tier": 3,
+   "x": 2725.2,
+   "y": 1033.4
+  },
+  {
+   "id": "callatis",
+   "name": {
+    "en": "Callatis",
+    "pl": "Kallatis"
+   },
+   "lon": 28.61,
+   "lat": 43.82,
+   "kind": "port",
+   "tier": 3,
+   "x": 2772.3,
+   "y": 990.1
+  },
+  {
+   "id": "chersonesus",
+   "name": {
+    "en": "Chersonesus",
+    "pl": "Chersonez"
+   },
+   "lon": 33.49,
+   "lat": 44.61,
+   "kind": "port",
+   "tier": 2,
+   "x": 3105.5,
+   "y": 934.9
+  },
+  {
+   "id": "olbia",
+   "name": {
+    "en": "Olbia",
+    "pl": "Olbia"
+   },
+   "lon": 31.91,
+   "lat": 46.68,
+   "kind": "port",
+   "tier": 3,
+   "x": 2997.6,
+   "y": 790.3
+  },
+  {
+   "id": "panticapaeum",
+   "name": {
+    "en": "Panticapaeum",
+    "pl": "Pantikapajon"
+   },
+   "lon": 36.47,
+   "lat": 45.35,
+   "kind": "port",
+   "tier": 3,
+   "x": 3308.9,
+   "y": 883.2
+  },
+  {
+   "id": "sinope",
+   "name": {
+    "en": "Sinope",
+    "pl": "Synopa"
+   },
+   "lon": 35.15,
+   "lat": 42.03,
+   "kind": "port",
+   "tier": 2,
+   "x": 3218.8,
+   "y": 1115.1
+  },
+  {
+   "id": "amisus",
+   "name": {
+    "en": "Amisus",
+    "pl": "Amisos"
+   },
+   "lon": 36.33,
+   "lat": 41.29,
+   "kind": "port",
+   "tier": 3,
+   "x": 3299.3,
+   "y": 1166.8
+  },
+  {
+   "id": "heraclea-pontica",
+   "name": {
+    "en": "Heraclea Pontica",
+    "pl": "Heraklea Pontyjska"
+   },
+   "lon": 31.41,
+   "lat": 41.28,
+   "kind": "port",
+   "tier": 3,
+   "x": 2963.5,
+   "y": 1167.5
+  },
+  {
+   "id": "miletus",
+   "name": {
+    "en": "Miletus",
+    "pl": "Milet"
+   },
+   "lon": 27.28,
+   "lat": 37.53,
+   "kind": "port",
+   "tier": 2,
+   "x": 2681.5,
+   "y": 1429.5
+  },
+  {
+   "id": "troia",
+   "name": {
+    "en": "Troy",
+    "pl": "Troja"
+   },
+   "lon": 26.24,
+   "lat": 39.96,
+   "kind": "city",
+   "tier": 2,
+   "x": 2610.5,
+   "y": 1259.7
+  },
+  {
+   "id": "aphrodisias",
+   "name": {
+    "en": "Aphrodisias",
+    "pl": "Afrodyzja"
+   },
+   "lon": 28.72,
+   "lat": 37.71,
+   "kind": "city",
+   "tier": 3,
+   "x": 2779.8,
+   "y": 1416.9
+  },
+  {
+   "id": "laodicea-lycus",
+   "name": {
+    "en": "Laodicea",
+    "pl": "Laodycea"
+   },
+   "lon": 29.11,
+   "lat": 37.84,
+   "kind": "city",
+   "tier": 3,
+   "x": 2806.4,
+   "y": 1407.8
+  },
+  {
+   "id": "antiochia-pisidiae",
+   "name": {
+    "en": "Antioch in Pisidia",
+    "pl": "Antiochia Pizydyjska"
+   },
+   "lon": 31.18,
+   "lat": 38.3,
+   "kind": "city",
+   "tier": 3,
+   "x": 2947.8,
+   "y": 1375.7
+  },
+  {
+   "id": "iconium",
+   "name": {
+    "en": "Iconium",
+    "pl": "Ikonion"
+   },
+   "lon": 32.49,
+   "lat": 37.87,
+   "kind": "city",
+   "tier": 3,
+   "x": 3037.2,
+   "y": 1405.7
+  },
+  {
+   "id": "perge",
+   "name": {
+    "en": "Perge",
+    "pl": "Perge"
+   },
+   "lon": 30.85,
+   "lat": 36.96,
+   "kind": "city",
+   "tier": 3,
+   "x": 2925.2,
+   "y": 1469.3
+  },
+  {
+   "id": "side",
+   "name": {
+    "en": "Side",
+    "pl": "Side"
+   },
+   "lon": 31.39,
+   "lat": 36.77,
+   "kind": "port",
+   "tier": 3,
+   "x": 2962.1,
+   "y": 1482.6
+  },
+  {
+   "id": "myra",
+   "name": {
+    "en": "Myra",
+    "pl": "Myra"
+   },
+   "lon": 29.98,
+   "lat": 36.26,
+   "kind": "port",
+   "tier": 3,
+   "x": 2865.8,
+   "y": 1518.2
+  },
+  {
+   "id": "cyzicus",
+   "name": {
+    "en": "Cyzicus",
+    "pl": "Kyzykos"
+   },
+   "lon": 27.88,
+   "lat": 40.38,
+   "kind": "port",
+   "tier": 2,
+   "x": 2722.5,
+   "y": 1230.4
+  },
+  {
+   "id": "issus",
+   "name": {
+    "en": "Issus",
+    "pl": "Issos"
+   },
+   "lon": 36.18,
+   "lat": 36.85,
+   "kind": "battle",
+   "tier": 3,
+   "x": 3289.1,
+   "y": 1477.0
+  },
+  {
+   "id": "zeugma",
+   "name": {
+    "en": "Zeugma",
+    "pl": "Zeugma"
+   },
+   "lon": 37.87,
+   "lat": 37.05,
+   "kind": "city",
+   "tier": 3,
+   "x": 3404.5,
+   "y": 1463.0
+  },
+  {
+   "id": "samosata",
+   "name": {
+    "en": "Samosata",
+    "pl": "Samosata"
+   },
+   "lon": 38.5,
+   "lat": 37.51,
+   "kind": "city",
+   "tier": 3,
+   "x": 3447.5,
+   "y": 1430.9
+  },
+  {
+   "id": "ascalon",
+   "name": {
+    "en": "Ascalon",
+    "pl": "Aszkelon"
+   },
+   "lon": 34.55,
+   "lat": 31.66,
+   "kind": "port",
+   "tier": 3,
+   "x": 3177.8,
+   "y": 1839.5
+  },
+  {
+   "id": "gaza",
+   "name": {
+    "en": "Gaza",
+    "pl": "Gaza"
+   },
+   "lon": 34.47,
+   "lat": 31.52,
+   "kind": "port",
+   "tier": 2,
+   "x": 3172.4,
+   "y": 1849.3
+  },
+  {
+   "id": "joppa",
+   "name": {
+    "en": "Joppa",
+    "pl": "Jafa"
+   },
+   "lon": 34.75,
+   "lat": 32.05,
+   "kind": "port",
+   "tier": 3,
+   "x": 3191.5,
+   "y": 1812.3
+  },
+  {
+   "id": "ptolemais-acco",
+   "name": {
+    "en": "Ptolemais",
+    "pl": "Akka (Ptolemais)"
+   },
+   "lon": 35.07,
+   "lat": 32.92,
+   "kind": "port",
+   "tier": 3,
+   "x": 3213.3,
+   "y": 1751.5
+  },
+  {
+   "id": "sebaste",
+   "name": {
+    "en": "Sebaste",
+    "pl": "Sebastia"
+   },
+   "lon": 35.19,
+   "lat": 32.28,
+   "kind": "city",
+   "tier": 3,
+   "x": 3221.5,
+   "y": 1796.2
+  },
+  {
+   "id": "jericho",
+   "name": {
+    "en": "Jericho",
+    "pl": "Jerycho"
+   },
+   "lon": 35.46,
+   "lat": 31.86,
+   "kind": "city",
+   "tier": 3,
+   "x": 3239.9,
+   "y": 1825.5
+  },
+  {
+   "id": "tiberias",
+   "name": {
+    "en": "Tiberias",
+    "pl": "Tyberiada"
+   },
+   "lon": 35.53,
+   "lat": 32.79,
+   "kind": "city",
+   "tier": 3,
+   "x": 3244.7,
+   "y": 1760.6
+  },
+  {
+   "id": "laodicea-ad-mare",
+   "name": {
+    "en": "Laodicea ad Mare",
+    "pl": "Laodycea nad Morzem"
+   },
+   "lon": 35.78,
+   "lat": 35.52,
+   "kind": "port",
+   "tier": 3,
+   "x": 3261.8,
+   "y": 1569.9
+  },
+  {
+   "id": "heliopolis-syriae",
+   "name": {
+    "en": "Heliopolis",
+    "pl": "Heliopolis (Baalbek)"
+   },
+   "lon": 36.2,
+   "lat": 34.01,
+   "kind": "city",
+   "tier": 3,
+   "x": 3290.5,
+   "y": 1675.4
+  },
+  {
+   "id": "canopus",
+   "name": {
+    "en": "Canopus",
+    "pl": "Kanopus"
+   },
+   "lon": 30.07,
+   "lat": 31.31,
+   "kind": "port",
+   "tier": 3,
+   "x": 2872.0,
+   "y": 1864.0
+  },
+  {
+   "id": "heliopolis-aegypti",
+   "name": {
+    "en": "Heliopolis (Egypt)",
+    "pl": "Heliopolis (Egipt)"
+   },
+   "lon": 31.31,
+   "lat": 30.13,
+   "kind": "city",
+   "tier": 3,
+   "x": 2956.6,
+   "y": 1946.4
+  },
+  {
+   "id": "naucratis",
+   "name": {
+    "en": "Naucratis",
+    "pl": "Naukratis"
+   },
+   "lon": 30.59,
+   "lat": 30.9,
+   "kind": "city",
+   "tier": 3,
+   "x": 2907.5,
+   "y": 1892.6
+  },
+  {
+   "id": "tanis",
+   "name": {
+    "en": "Tanis",
+    "pl": "Tanis"
+   },
+   "lon": 31.88,
+   "lat": 30.98,
+   "kind": "city",
+   "tier": 3,
+   "x": 2995.5,
+   "y": 1887.0
+  },
+  {
+   "id": "paraetonium",
+   "name": {
+    "en": "Paraetonium",
+    "pl": "Parajtonion"
+   },
+   "lon": 27.23,
+   "lat": 31.35,
+   "kind": "port",
+   "tier": 3,
+   "x": 2678.1,
+   "y": 1861.2
+  },
+  {
+   "id": "apollonia-cyrenaica",
+   "name": {
+    "en": "Apollonia",
+    "pl": "Apollonia (Cyrenajka)"
+   },
+   "lon": 21.97,
+   "lat": 32.9,
+   "kind": "port",
+   "tier": 3,
+   "x": 2319.0,
+   "y": 1752.9
+  },
+  {
+   "id": "ptolemais-cyrenaica",
+   "name": {
+    "en": "Ptolemais",
+    "pl": "Ptolemais (Cyrenajka)"
+   },
+   "lon": 20.95,
+   "lat": 32.7,
+   "kind": "port",
+   "tier": 3,
+   "x": 2249.4,
+   "y": 1766.9
+  },
+  {
+   "id": "vienna-gallica",
+   "name": {
+    "en": "Vienna",
+    "pl": "Vienne"
+   },
+   "lon": 4.87,
+   "lat": 45.52,
+   "kind": "city",
+   "tier": 3,
+   "x": 1151.7,
+   "y": 871.3
+  },
+  {
+   "id": "augustodunum",
+   "name": {
+    "en": "Augustodunum",
+    "pl": "Autun"
+   },
+   "lon": 4.3,
+   "lat": 46.95,
+   "kind": "city",
+   "tier": 3,
+   "x": 1112.7,
+   "y": 771.4
+  },
+  {
+   "id": "durocortorum",
+   "name": {
+    "en": "Durocortorum",
+    "pl": "Reims"
+   },
+   "lon": 4.03,
+   "lat": 49.25,
+   "kind": "city",
+   "tier": 3,
+   "x": 1094.3,
+   "y": 610.8
+  },
+  {
+   "id": "rotomagus",
+   "name": {
+    "en": "Rotomagus",
+    "pl": "Rouen"
+   },
+   "lon": 1.09,
+   "lat": 49.44,
+   "kind": "city",
+   "tier": 3,
+   "x": 893.6,
+   "y": 597.5
+  },
+  {
+   "id": "avaricum",
+   "name": {
+    "en": "Avaricum",
+    "pl": "Awarikon (Bourges)"
+   },
+   "lon": 2.4,
+   "lat": 47.08,
+   "kind": "city",
+   "tier": 3,
+   "x": 983.0,
+   "y": 762.4
+  },
+  {
+   "id": "genava",
+   "name": {
+    "en": "Genava",
+    "pl": "Genewa"
+   },
+   "lon": 6.14,
+   "lat": 46.2,
+   "kind": "city",
+   "tier": 3,
+   "x": 1238.4,
+   "y": 823.8
+  },
+  {
+   "id": "cenabum",
+   "name": {
+    "en": "Cenabum",
+    "pl": "Cenabum (Orlean)"
+   },
+   "lon": 1.91,
+   "lat": 47.9,
+   "kind": "city",
+   "tier": 3,
+   "x": 949.6,
+   "y": 705.1
+  },
+  {
+   "id": "condate-redonum",
+   "name": {
+    "en": "Condate",
+    "pl": "Rennes"
+   },
+   "lon": -1.68,
+   "lat": 48.11,
+   "kind": "city",
+   "tier": 3,
+   "x": 704.5,
+   "y": 690.4
+  },
+  {
+   "id": "portus-namnetum",
+   "name": {
+    "en": "Portus Namnetum",
+    "pl": "Nantes"
+   },
+   "lon": -1.55,
+   "lat": 47.22,
+   "kind": "port",
+   "tier": 3,
+   "x": 713.4,
+   "y": 752.6
+  },
+  {
+   "id": "divodurum",
+   "name": {
+    "en": "Divodurum",
+    "pl": "Metz"
+   },
+   "lon": 6.18,
+   "lat": 49.12,
+   "kind": "city",
+   "tier": 3,
+   "x": 1241.1,
+   "y": 619.9
+  },
+  {
+   "id": "vetera",
+   "name": {
+    "en": "Vetera",
+    "pl": "Xanten"
+   },
+   "lon": 6.45,
+   "lat": 51.66,
+   "kind": "city",
+   "tier": 3,
+   "x": 1259.5,
+   "y": 442.4
+  },
+  {
+   "id": "atuatuca",
+   "name": {
+    "en": "Atuatuca Tungrorum",
+    "pl": "Tongeren"
+   },
+   "lon": 5.46,
+   "lat": 50.78,
+   "kind": "city",
+   "tier": 3,
+   "x": 1191.9,
+   "y": 503.9
+  },
+  {
+   "id": "lugdunum-batavorum",
+   "name": {
+    "en": "Lugdunum Batavorum",
+    "pl": "Katwijk"
+   },
+   "lon": 4.4,
+   "lat": 52.16,
+   "kind": "city",
+   "tier": 3,
+   "x": 1119.6,
+   "y": 407.5
+  },
+  {
+   "id": "isca-dumnoniorum",
+   "name": {
+    "en": "Isca Dumnoniorum",
+    "pl": "Exeter"
+   },
+   "lon": -3.53,
+   "lat": 50.72,
+   "kind": "city",
+   "tier": 3,
+   "x": 578.2,
+   "y": 508.1
+  },
+  {
+   "id": "glevum",
+   "name": {
+    "en": "Glevum",
+    "pl": "Gloucester"
+   },
+   "lon": -2.24,
+   "lat": 51.86,
+   "kind": "city",
+   "tier": 3,
+   "x": 666.3,
+   "y": 428.5
+  },
+  {
+   "id": "venta-belgarum",
+   "name": {
+    "en": "Venta Belgarum",
+    "pl": "Winchester"
+   },
+   "lon": -1.31,
+   "lat": 51.06,
+   "kind": "city",
+   "tier": 3,
+   "x": 729.8,
+   "y": 484.3
+  },
+  {
+   "id": "durovernum",
+   "name": {
+    "en": "Durovernum",
+    "pl": "Canterbury"
+   },
+   "lon": 1.08,
+   "lat": 51.28,
+   "kind": "city",
+   "tier": 3,
+   "x": 892.9,
+   "y": 469.0
+  },
+  {
+   "id": "isca-silurum",
+   "name": {
+    "en": "Isca Silurum",
+    "pl": "Caerleon"
+   },
+   "lon": -2.96,
+   "lat": 51.61,
+   "kind": "city",
+   "tier": 3,
+   "x": 617.1,
+   "y": 445.9
+  },
+  {
+   "id": "vindolanda",
+   "name": {
+    "en": "Vindolanda",
+    "pl": "Vindolanda"
+   },
+   "lon": -2.36,
+   "lat": 54.99,
+   "kind": "city",
+   "tier": 3,
+   "x": 658.1,
+   "y": 209.8
+  },
+  {
+   "id": "poetovio",
+   "name": {
+    "en": "Poetovio",
+    "pl": "Ptuj"
+   },
+   "lon": 15.87,
+   "lat": 46.42,
+   "kind": "city",
+   "tier": 3,
+   "x": 1902.6,
+   "y": 808.5
+  },
+  {
+   "id": "brigetio",
+   "name": {
+    "en": "Brigetio",
+    "pl": "Brigetio"
+   },
+   "lon": 18.2,
+   "lat": 47.74,
+   "kind": "city",
+   "tier": 3,
+   "x": 2061.7,
+   "y": 716.3
+  },
+  {
+   "id": "mursa",
+   "name": {
+    "en": "Mursa",
+    "pl": "Osijek"
+   },
+   "lon": 18.69,
+   "lat": 45.55,
+   "kind": "city",
+   "tier": 3,
+   "x": 2095.1,
+   "y": 869.2
+  },
+  {
+   "id": "ratiaria",
+   "name": {
+    "en": "Ratiaria",
+    "pl": "Ratiaria"
+   },
+   "lon": 22.93,
+   "lat": 43.82,
+   "kind": "city",
+   "tier": 3,
+   "x": 2384.6,
+   "y": 990.1
+  },
+  {
+   "id": "oescus",
+   "name": {
+    "en": "Oescus",
+    "pl": "Oescus"
+   },
+   "lon": 24.47,
+   "lat": 43.7,
+   "kind": "city",
+   "tier": 3,
+   "x": 2489.7,
+   "y": 998.5
+  },
+  {
+   "id": "nicopolis-ad-istrum",
+   "name": {
+    "en": "Nicopolis ad Istrum",
+    "pl": "Nikopolis nad Istrem"
+   },
+   "lon": 25.95,
+   "lat": 43.21,
+   "kind": "city",
+   "tier": 3,
+   "x": 2590.7,
+   "y": 1032.7
+  },
+  {
+   "id": "durostorum",
+   "name": {
+    "en": "Durostorum",
+    "pl": "Silistra"
+   },
+   "lon": 27.27,
+   "lat": 44.12,
+   "kind": "city",
+   "tier": 3,
+   "x": 2680.8,
+   "y": 969.1
+  },
+  {
+   "id": "stobi",
+   "name": {
+    "en": "Stobi",
+    "pl": "Stobi"
+   },
+   "lon": 21.97,
+   "lat": 41.55,
+   "kind": "city",
+   "tier": 3,
+   "x": 2319.0,
+   "y": 1148.7
+  },
+  {
+   "id": "scupi",
+   "name": {
+    "en": "Scupi",
+    "pl": "Skopje"
+   },
+   "lon": 21.43,
+   "lat": 42.0,
+   "kind": "city",
+   "tier": 3,
+   "x": 2282.2,
+   "y": 1117.2
+  },
+  {
+   "id": "lissus",
+   "name": {
+    "en": "Lissus",
+    "pl": "Lezhë"
+   },
+   "lon": 19.64,
+   "lat": 41.78,
+   "kind": "port",
+   "tier": 3,
+   "x": 2160.0,
+   "y": 1132.6
+  },
+  {
+   "id": "hadrianopolis",
+   "name": {
+    "en": "Hadrianopolis",
+    "pl": "Adrianopol"
+   },
+   "lon": 26.56,
+   "lat": 41.68,
+   "kind": "city",
+   "tier": 3,
+   "x": 2632.4,
+   "y": 1139.6
+  },
+  {
+   "id": "perinthus",
+   "name": {
+    "en": "Perinthus",
+    "pl": "Perynt"
+   },
+   "lon": 27.96,
+   "lat": 40.97,
+   "kind": "port",
+   "tier": 3,
+   "x": 2727.9,
+   "y": 1189.2
+  },
+  {
+   "id": "augusta-traiana",
+   "name": {
+    "en": "Augusta Traiana",
+    "pl": "Stara Zagora"
+   },
+   "lon": 25.63,
+   "lat": 42.43,
+   "kind": "city",
+   "tier": 3,
+   "x": 2568.9,
+   "y": 1087.2
+  },
+  {
+   "id": "napoca",
+   "name": {
+    "en": "Napoca",
+    "pl": "Kluż"
+   },
+   "lon": 23.59,
+   "lat": 46.77,
+   "kind": "city",
+   "tier": 3,
+   "x": 2429.6,
+   "y": 784.0
+  },
+  {
+   "id": "drobeta",
+   "name": {
+    "en": "Drobeta",
+    "pl": "Drobeta"
+   },
+   "lon": 22.66,
+   "lat": 44.63,
+   "kind": "city",
+   "tier": 3,
+   "x": 2366.1,
+   "y": 933.5
+  },
+  {
+   "id": "thebae-aegypti",
+   "name": {
+    "en": "Thebes (Egypt)",
+    "pl": "Teby (Egipt)"
+   },
+   "lon": 32.64,
+   "lat": 25.72,
+   "kind": "city",
+   "tier": 2,
+   "x": 3047.4,
+   "y": 2254.4
+  },
+  {
+   "id": "coptos",
+   "name": {
+    "en": "Coptos",
+    "pl": "Koptos"
+   },
+   "lon": 32.82,
+   "lat": 26.0,
+   "kind": "city",
+   "tier": 3,
+   "x": 3059.7,
+   "y": 2234.9
+  },
+  {
+   "id": "myos-hormos",
+   "name": {
+    "en": "Myos Hormos",
+    "pl": "Myos Hormos"
+   },
+   "lon": 33.8,
+   "lat": 27.2,
+   "kind": "port",
+   "tier": 3,
+   "x": 3126.6,
+   "y": 2151.1
+  },
+  {
+   "id": "hermopolis",
+   "name": {
+    "en": "Hermopolis",
+    "pl": "Hermopolis"
+   },
+   "lon": 30.8,
+   "lat": 27.78,
+   "kind": "city",
+   "tier": 3,
+   "x": 2921.8,
+   "y": 2110.5
+  },
+  {
+   "id": "antinoopolis",
+   "name": {
+    "en": "Antinoopolis",
+    "pl": "Antinoopolis"
+   },
+   "lon": 30.88,
+   "lat": 27.81,
+   "kind": "city",
+   "tier": 3,
+   "x": 2927.3,
+   "y": 2108.4
   }
  ]
 }

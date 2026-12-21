@@ -72,3 +72,15 @@ test('projection maps the extent corners to the image corners', () => {
 test('pinch reports distance and midpoint', () => {
   assert.deepEqual(pinch({ x: 0, y: 0 }, { x: 6, y: 8 }), { dist: 10, cx: 3, cy: 4 });
 });
+
+test('declutter keeps the higher priority label and drops the overlapping one', async () => {
+  const { declutter } = await import('../assets/app/map-viewport.js');
+  const st = { x: 0, y: 0, scale: 1 };
+  const items = [
+    { id: 'rome', x: 100, y: 100, region: false, labelLength: 4, priority: 0 },
+    { id: 'ostia', x: 104, y: 104, region: false, labelLength: 5, priority: 30 },
+    { id: 'far', x: 400, y: 400, region: false, labelLength: 5, priority: 30 },
+  ];
+  assert.deepEqual([...declutter(items, st)].sort(), ['far', 'rome']);
+  assert.deepEqual([...declutter(items, st, { pinned: ['ostia'] })].sort(), ['far', 'ostia']);
+});
