@@ -40,7 +40,7 @@ func do(h http.Handler, method, body string) *httptest.ResponseRecorder {
 	return rec
 }
 
-func TestGet_ReportsForestAndTheDefinedWorlds(t *testing.T) {
+func TestGet_ReportsRomeAndTheDefinedWorlds(t *testing.T) {
 	t.Parallel()
 
 	h, _ := setup(t)
@@ -51,7 +51,7 @@ func TestGet_ReportsForestAndTheDefinedWorlds(t *testing.T) {
 	}
 
 	body := rec.Body.String()
-	for _, want := range []string{`"world":"forest"`, `"forest"`, `"edo"`, `"rome"`} {
+	for _, want := range []string{`"world":"rome"`, `"forest"`, `"edo"`, `"rome"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("response lacks %s: %s", want, body)
 		}
@@ -63,13 +63,13 @@ func TestPut_SelectsOnceAndPersistsAsAnEvent(t *testing.T) {
 
 	h, store := setup(t)
 
-	if rec := do(http.HandlerFunc(h.HandlePut), http.MethodPut, `{"world":"rome"}`); rec.Code != http.StatusOK ||
-		!strings.Contains(rec.Body.String(), `"world":"rome"`) {
+	if rec := do(http.HandlerFunc(h.HandlePut), http.MethodPut, `{"world":"forest"}`); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), `"world":"forest"`) {
 		t.Fatalf("PUT rome: %d %s", rec.Code, rec.Body)
 	}
 
 	// Choosing the same world again emits nothing new.
-	do(http.HandlerFunc(h.HandlePut), http.MethodPut, `{"world":"rome"}`)
+	do(http.HandlerFunc(h.HandlePut), http.MethodPut, `{"world":"forest"}`)
 
 	count := 0
 	_ = store.ReplayAll(func(e eventlog.Envelope) error {
@@ -84,7 +84,7 @@ func TestPut_SelectsOnceAndPersistsAsAnEvent(t *testing.T) {
 		t.Fatalf("WorldSelected events = %d, want 1", count)
 	}
 
-	if rec := do(http.HandlerFunc(h.HandleGet), http.MethodGet, ""); !strings.Contains(rec.Body.String(), `"world":"rome"`) {
+	if rec := do(http.HandlerFunc(h.HandleGet), http.MethodGet, ""); !strings.Contains(rec.Body.String(), `"world":"forest"`) {
 		t.Fatalf("GET after PUT: %s", rec.Body)
 	}
 }

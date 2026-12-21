@@ -3,7 +3,7 @@
 
 export const WORLD_ROLES = ['forge', 'garrison', 'gate', 'guildboard', 'library', 'oak', 'posthouse', 'watchtower', 'windmill'];
 export const GROUND_KEYS = ['grass', 'plaza', 'dirt', 'water', 'bridge'];
-export const DEFAULT_WORLD_ID = 'forest';
+export const DEFAULT_WORLD_ID = 'rome';
 export const KNOWN_WORLD_IDS = ['forest', 'edo', 'rome'];
 
 const ALIASES = new Map([

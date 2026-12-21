@@ -30,7 +30,7 @@ trapped in that context.
 5. **A world may own one module** for a function the core lacks (Rome: *Conquests*), designed in
    its own spec after the template exists.
 6. **The server holds the active world.** `GET/PUT /v1/world`, event `WorldSelected`, SSE push;
-   default `forest`; the old `theme` values migrate to world ids. The code name is `realm`, the UI
+   default `rome` (changed from `forest` at the owner's request on 2026-12-21; an existing selection is kept); the old `theme` values migrate to world ids. The code name is `realm`, the UI
    word is "World"; the existing **World Map** view keeps its name.
 7. **Assets are original.** The Age of Empires inspiration is stylistic only. Each asset records its
    source and licence in the manifest.
