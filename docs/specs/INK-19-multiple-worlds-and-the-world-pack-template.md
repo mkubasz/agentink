@@ -47,7 +47,7 @@ module, the owner switches worlds in Settings, exactly one is active, and adding
 name, map or sound from Age of Empires or other commercial games, new sandbox runtimes.
 
 **Constraints (researcher):** panel is zero-build with a strict CSP (INK-17); the active world must
-come from the server (INK-16 snap-back race); `forest` stays the default and existing data keeps
+come from the server (INK-16 snap-back race); `rome` is now the default (owner decision 2026-12-21; `forest` was the original default) and existing data keeps
 working; the existing World Map view keeps its name; every new dependency needs an ADR and an
 `ACKNOWLEDGMENTS.md` entry; art budget per world below 2 MB, matching INK-14.
 
@@ -137,3 +137,4 @@ conformance; G4 no inline style or HTML-string sink in any pack; G5 switching wo
   unedited default building names follow the world (this also renames them in Edo).
   Not built here: 6b characters and skills, 7 expeditions rename, 8 sandbox extraction,
   9 Conquests (the Rome pack only relabels the Scout views and lists the `conquests` capability).
+- 2026-12-21 — default world changed from forest to rome (owner request); fresh hubs start in Rome, saved selections are unchanged.

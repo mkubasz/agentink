@@ -61,16 +61,17 @@ test('registry normalizes legacy theme names and unknown values', () => {
   assert.equal(r.normalizeId('japan'), 'edo');
   assert.equal(r.normalizeId('Rzym'), 'rome');
   assert.equal(r.normalizeId('herbarium'), 'forest');
-  assert.equal(r.normalizeId('atlantis'), 'forest');
+  // Unknown values fall back to the default world (Rome); the empty legacy value still means the old forest theme.
+  assert.equal(r.normalizeId('atlantis'), 'rome');
   assert.equal(r.normalizeId(undefined), 'forest');
 });
 
-test('exactly one world is active and it defaults to forest', () => {
+test('exactly one world is active and it defaults to rome', () => {
   const r = reg();
-  assert.equal(r.getActive(), 'forest');
-  assert.equal(r.setActive('rome'), 'rome');
-  assert.equal(r.activeWorld().id, 'rome');
-  assert.equal(r.setActive('nope'), 'forest');
+  assert.equal(r.getActive(), 'rome');
+  assert.equal(r.setActive('forest'), 'forest');
+  assert.equal(r.activeWorld().id, 'forest');
+  assert.equal(r.setActive('nope'), 'rome');
 });
 
 test('props resolve to a texture, scale and anchor', () => {

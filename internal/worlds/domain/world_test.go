@@ -51,34 +51,34 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
-func TestSelection_DefaultsToForestAndFollowsEvents(t *testing.T) {
+func TestSelection_DefaultsToRomeAndFollowsEvents(t *testing.T) {
 	t.Parallel()
 
 	sel := domain.NewSelection()
-	if sel.Current().World != "forest" {
-		t.Fatalf("default = %q, want forest", sel.Current().World)
+	if sel.Current().World != "rome" {
+		t.Fatalf("default = %q, want rome", sel.Current().World)
 	}
 
 	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	ev := eventlog.Envelope{ID: "e1", Type: domain.EventWorldSelected, At: at, Data: []byte(`{"world":"rome"}`)}
+	ev := eventlog.Envelope{ID: "e1", Type: domain.EventWorldSelected, At: at, Data: []byte(`{"world":"edo"}`)}
 
 	if err := sel.Apply(context.Background(), ev); err != nil {
 		t.Fatal(err)
 	}
 
 	cur := sel.Current()
-	if cur.World != domain.WorldRome || !cur.SelectedAt.Equal(at) {
+	if cur.World != domain.WorldEdo || !cur.SelectedAt.Equal(at) {
 		t.Fatalf("after event: %+v", cur)
 	}
 
 	// Replaying the same event is idempotent.
-	if err := sel.Apply(context.Background(), ev); err != nil || sel.Current().World != domain.WorldRome {
+	if err := sel.Apply(context.Background(), ev); err != nil || sel.Current().World != domain.WorldEdo {
 		t.Fatalf("replay: %v %+v", err, sel.Current())
 	}
 
 	// A corrupt or unknown event never changes the active world.
 	bad := eventlog.Envelope{ID: "e2", Type: domain.EventWorldSelected, At: at, Data: []byte(`{"world":"atlantis"}`)}
-	if err := sel.Apply(context.Background(), bad); err == nil || sel.Current().World != domain.WorldRome {
+	if err := sel.Apply(context.Background(), bad); err == nil || sel.Current().World != domain.WorldEdo {
 		t.Fatalf("unknown world accepted: err=%v cur=%+v", err, sel.Current())
 	}
 }

@@ -27,7 +27,7 @@ const (
 )
 
 // DefaultWorld is active until the owner picks another.
-const DefaultWorld = WorldForest
+const DefaultWorld = WorldRome
 
 var known = []string{WorldForest, WorldEdo, WorldRome}
 

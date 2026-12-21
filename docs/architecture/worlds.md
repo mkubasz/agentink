@@ -57,7 +57,7 @@ every required token, and no pack uses an inline style or HTML-string sink.
 - Server is the source of truth: `GET /v1/world` and `PUT /v1/world`, event `WorldSelected`
   appended to the event log (ADR 0005), pushed over SSE. The browser never decides on its own
   (the INK-16 theme snap-back race came from exactly that).
-- Always exactly one world; default `forest`. Existing `theme: forest|edo` values in
+- Always exactly one world; default `rome` (was `forest`; changed 2026-12-21, existing selections are kept). Existing `theme: forest|edo` values in
   `.agentink/village.json` migrate to the world id on first read.
 - Switching re-renders in place: `data-world` on `<html>`, theme stylesheet swapped, pack module
   imported dynamically, views re-render from the new vocabulary.
