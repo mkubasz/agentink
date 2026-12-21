@@ -54,3 +54,6 @@
 .character-body { display: grid; gap: .25rem; align-content: start; }
 .character-bio { margin: 0; color: var(--muted-fg); font-size: .9em; }
 .character-faction { justify-self: start; }
+
+.theatre-year { display: grid; justify-items: start; gap: .15rem; }
+.theatre-banner { width: 2rem; height: 2rem; image-rendering: pixelated; }

@@ -12,8 +12,8 @@ import (
 	worldsdomain "github.com/mkubasz/agentink/internal/worlds/domain"
 )
 
-// worldAssetBudget is the per-world artwork limit (INK-14 set 2 MB; INK-21 raised it to 8 MiB for painted maps, characters and landmarks).
-const worldAssetBudget = 8 << 20
+// worldAssetBudget is the per-world artwork limit (INK-14 set 2 MB; INK-21 raised it to 100 MiB at the owner's request).
+const worldAssetBudget = 100 << 20
 
 var assetPathRE = regexp.MustCompile(`"(/assets/[^"]+)"`)
 
@@ -22,6 +22,7 @@ type worldManifest struct {
 	Campaigns  string `json:"campaigns"`
 	Characters string `json:"characters"`
 	EmpireMap  string `json:"empireMap"`
+	Explorers  string `json:"explorers"`
 	Theme      struct {
 		Stylesheet *string `json:"stylesheet"`
 	} `json:"theme"`
@@ -160,6 +161,7 @@ func TestWorldPacks_Conformance(t *testing.T) {
 			checkCampaigns(t, assets, m.Campaigns)
 			checkPackFile(t, assets, contracts.Characters, m.Characters)
 			checkPackFile(t, assets, contracts.EmpireMap, m.EmpireMap)
+			checkPackFile(t, assets, contracts.Explorers, m.Explorers)
 		})
 	}
 

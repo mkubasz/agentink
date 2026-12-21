@@ -2,7 +2,7 @@
 
 import { panelText } from '/assets/steward/i18n.js';
 import {
-  campaignProgress, campaignRef, formatYear, getWorldCampaigns, getWorldCharacters, localized, theatreExpedition, theatreStatus,
+  campaignProgress, campaignRef, formatYear, getWorldCampaigns, getWorldCharacters, getWorldExplorers, localized, theatreExpedition, theatreStatus,
 } from '/assets/app/campaigns.js';
 import { worlds } from '/assets/app/worlds.js';
 
@@ -85,8 +85,11 @@ export function createCampaignsView({ el, getExpeditions, openNewDialog, focusEx
         class: 'btn btn-quiet btn-xs',
         onClick: () => backing && focusExpedition(backing.id),
       }, t.campOpenExpedition);
+    const banner = getWorldExplorers(worlds.getActive()).find((x) => x.role === 'marker' && x.state === status && x.icon && x.id.startsWith('banner'));
     return el('li', { class: 'theatre', 'data-status': status },
-      el('span', { class: 'theatre-year mono-meta' }, formatYear(th.year, lang)),
+      el('span', { class: 'theatre-year mono-meta' },
+        banner ? el('img', { class: 'theatre-banner', src: banner.icon, alt: '', width: 40, height: 40, loading: 'lazy' }) : el('span', { hidden: true }),
+        formatYear(th.year, lang)),
       el('div', { class: 'theatre-body' },
         el('strong', { class: 'theatre-name' }, localized(th.name, lang)),
         el('span', { class: 'theatre-summary' }, localized(th.summary, lang)),

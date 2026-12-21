@@ -776,6 +776,11 @@
       "type": "string",
       "pattern": "^/assets/worlds/[a-z0-9-]+/characters\\.json$",
       "maxLength": 120
+    },
+    "explorers": {
+      "type": "string",
+      "pattern": "^/assets/worlds/[a-z0-9-]+/explorers\\.json$",
+      "maxLength": 120
     }
   }
 }

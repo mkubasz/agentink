@@ -1,0 +1,178 @@
+{
+  "explorers": [
+    {
+      "id": "explorer-se",
+      "name": {
+        "en": "Explorer (south-east)",
+        "pl": "Zwiadowca (południowy wschód)"
+      },
+      "role": "unit",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/explorer-se.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-explorer.webp",
+      "frames": [
+        "/assets/worlds/rome/explorers/explorer-walk-se-1.webp",
+        "/assets/worlds/rome/explorers/explorer-walk-se-2.webp",
+        "/assets/worlds/rome/explorers/explorer-walk-se-3.webp",
+        "/assets/worlds/rome/explorers/explorer-walk-se-4.webp"
+      ]
+    },
+    {
+      "id": "explorer-sw",
+      "name": {
+        "en": "Explorer (south-west)",
+        "pl": "Zwiadowca (południowy zachód)"
+      },
+      "role": "unit",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/explorer-sw.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-explorer.webp",
+      "frames": [
+        "/assets/worlds/rome/explorers/explorer-walk-sw-1.webp",
+        "/assets/worlds/rome/explorers/explorer-walk-sw-2.webp",
+        "/assets/worlds/rome/explorers/explorer-walk-sw-3.webp",
+        "/assets/worlds/rome/explorers/explorer-walk-sw-4.webp"
+      ]
+    },
+    {
+      "id": "explorer-ne",
+      "name": {
+        "en": "Explorer (north-east)",
+        "pl": "Zwiadowca (północny wschód)"
+      },
+      "role": "unit",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/explorer-ne.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-explorer.webp"
+    },
+    {
+      "id": "explorer-nw",
+      "name": {
+        "en": "Explorer (north-west)",
+        "pl": "Zwiadowca (północny zachód)"
+      },
+      "role": "unit",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/explorer-nw.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-explorer.webp"
+    },
+    {
+      "id": "explorer-horse-se",
+      "name": {
+        "en": "Mounted explorer (south-east)",
+        "pl": "Zwiadowca konny (południowy wschód)"
+      },
+      "role": "unit",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/explorer-horse-se.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-explorer.webp"
+    },
+    {
+      "id": "explorer-horse-sw",
+      "name": {
+        "en": "Mounted explorer (south-west)",
+        "pl": "Zwiadowca konny (południowy zachód)"
+      },
+      "role": "unit",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/explorer-horse-sw.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-explorer.webp"
+    },
+    {
+      "id": "trireme-se",
+      "name": {
+        "en": "Trireme (south-east)",
+        "pl": "Trirema (południowy wschód)"
+      },
+      "role": "vessel",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/trireme-se.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-trireme.webp"
+    },
+    {
+      "id": "trireme-sw",
+      "name": {
+        "en": "Trireme (south-west)",
+        "pl": "Trirema (południowy zachód)"
+      },
+      "role": "vessel",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/trireme-sw.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-trireme.webp"
+    },
+    {
+      "id": "camp",
+      "name": {
+        "en": "Camp",
+        "pl": "Obóz"
+      },
+      "role": "marker",
+      "state": "underway",
+      "sprite": "/assets/worlds/rome/explorers/camp.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-camp.webp"
+    },
+    {
+      "id": "banner-open",
+      "name": {
+        "en": "Banner: open",
+        "pl": "Sztandar: otwarta"
+      },
+      "role": "marker",
+      "state": "open",
+      "sprite": "/assets/worlds/rome/explorers/banner-open.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-banner-open.webp"
+    },
+    {
+      "id": "banner-underway",
+      "name": {
+        "en": "Banner: underway",
+        "pl": "Sztandar: w toku"
+      },
+      "role": "marker",
+      "state": "underway",
+      "sprite": "/assets/worlds/rome/explorers/banner-underway.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-banner-underway.webp"
+    },
+    {
+      "id": "banner-conquered",
+      "name": {
+        "en": "Banner: conquered",
+        "pl": "Sztandar: zdobyta"
+      },
+      "role": "marker",
+      "state": "conquered",
+      "sprite": "/assets/worlds/rome/explorers/banner-conquered.webp",
+      "icon": "/assets/worlds/rome/explorers/icon-banner-conquered.webp"
+    },
+    {
+      "id": "signal-fire",
+      "name": {
+        "en": "Signal fire",
+        "pl": "Ognisko sygnałowe"
+      },
+      "role": "marker",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/signal-fire.webp"
+    },
+    {
+      "id": "supply-cart",
+      "name": {
+        "en": "Supply cart",
+        "pl": "Wóz z zaopatrzeniem"
+      },
+      "role": "prop",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/supply-cart.webp"
+    },
+    {
+      "id": "map-scroll",
+      "name": {
+        "en": "Map scroll",
+        "pl": "Zwój mapy"
+      },
+      "role": "prop",
+      "state": "none",
+      "sprite": "/assets/worlds/rome/explorers/map-scroll.webp"
+    }
+  ]
+}

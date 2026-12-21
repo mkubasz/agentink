@@ -8,7 +8,7 @@ campaigns.json theatre.place ------------------------> place id
 expeditions (campaign_ref) --derived status--> marker colour + card
 ```
 
-- **Assets:** one image and one JSON per world; the pack budget is 8 MiB (raised from 2 MiB in INK-21 for painted art), enforced by `TestWorldPacks`.
+- **Assets:** one image and one JSON per world; the pack budget is 100 MiB (raised from 2 MiB in INK-21 at the owner's request; packs are embedded in the binary, so keep real packs far below it), enforced by `TestWorldPacks`.
 - **Projection:** equirectangular over `extent`; places carry baked pixel positions plus lon/lat.
 - **Viewport:** state `{ scale, x, y }`, stage drawn with `translate(x, y) scale(scale)`; minimum scale makes the
   image cover the viewport (full width), maximum is 6x the fitted scale. See `app/map-viewport.js`.
