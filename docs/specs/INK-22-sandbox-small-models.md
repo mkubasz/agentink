@@ -116,3 +116,4 @@ its source URL and date.
 - 2026-12-21 — opened from the owner's request: run bi-encoders, cross-encoders and small learning
   models in the sandbox; at this stage only choose encoder models, Polish support mandatory. Research
   note and first recommendation written; no code changed.
+- 2026-12-21 — owner asked for a more English-leaning pair; added the Qwen3-Embedding/Reranker 0.6B (and 4B) family to the research note as an evaluation candidate (Apache-2.0; Polish quality weaker, PIRB 50.71). The default pair stays PolDense-150M plus the Polish reranker until the owner's PL/EN mix is measured.

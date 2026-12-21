@@ -125,3 +125,22 @@ Uwaga o licencji `gemma`: pozwala na lokalne użycie, ale nie jest licencją OSI
 
 - **Solidne:** parametry, rozmiary plików, licencje i formaty (API huba, karty); liczby kart `sdadas` (mmlw 56.38, rerankery 60.32/65.30/66.21, wyniki urzędowe v3); relacje w tabeli PIRB dla bi-encoderów (jedna tabela, jedno źródło, ta sama metodologia).
 - **Słabe / do weryfikacji:** (1) tabela PIRB z artykułu z września 2026 jest dziełem autorów PolDense, a leaderboard na HF (Space `sdadas/pirb`) nie dał się odczytać automatycznie, więc nie sprawdzono krzyżowo; (2) angielska jakość PolDense — brak liczb; (3) brak PIRB dla `bge-reranker-v2-m3` jako całości i dla Qwen3-Reranker; (4) opóźnienia na CPU i zużycie pamięci **niezmierzone** (w środowisku nie ma `torch`, a instalacja stosu byłaby ciężka; szacunki wynikają z liczby parametrów); (5) szczegóły PEFT/`add_adapter`, minimalne wersje biblioteki i kompatybilność ModernBERT na CPU bez flash-attention niesprawdzone; (6) PL-MTEB nie został przejrzany; (7) niektóre pola (dim, seq PolDense, Matryoshka Arctic) nie podane w kartach.
+
+## Dodatek: para „bardziej angielska” (rodzina Qwen3), sprawdzono 2026-12-21
+
+Dodane na prośbę właściciela: zestaw nastawiony na angielski i wielojęzyczność ogólną, a nie na polski. Metadane sprawdzone na kartach modeli w Hugging Face Hub; wyników benchmarków dla angielskiego w tym kroku **nie** weryfikowano (karty nie były czytane w całości), więc to propozycja do zmierzenia, nie ranking.
+
+| Rola | Model | Parametry | Licencja | Uwagi |
+|---|---|---|---|---|
+| bi-encoder (lekki) | `Qwen/Qwen3-Embedding-0.6B` | 595,8 M | Apache-2.0 | sentence-transformers, baza `Qwen3-0.6B-Base`, arXiv 2506.05176 |
+| cross-encoder (lekki) | `Qwen/Qwen3-Reranker-0.6B` | 595,8 M | Apache-2.0 | `transformers`, architektura `qwen3` (model przyczynowy używany jako reranker) |
+| bi-encoder (większy) | `Qwen/Qwen3-Embedding-4B` | 4021,8 M | Apache-2.0 | wymaga ok. 8 GB w fp16 (szacunek z liczby parametrów) |
+| cross-encoder (większy) | `Qwen/Qwen3-Reranker-4B` | 4021,8 M | Apache-2.0 | j.w. |
+
+Co z tego wynika:
+
+- **Licencja czysta** (Apache-2.0), bez ograniczeń Gemma i bez `trust_remote_code` w metadanych.
+- **Polski:** wcześniejsza analiza w tym dokumencie podaje dla `Qwen3-Embedding-0.6B` PIRB nDCG@10 = 50,71, czyli poniżej PolDense-150M (61,07). Dlatego ta para jest **dodatkiem do angielskiego i kodu, nie domyślnym wyborem** przy polskich dokumentach.
+- **Koszt:** 0,6B to ok. 1,2 GB w fp16, czyli około 4x więcej niż PolDense-150M, a 4B nie nadaje się do sandboxa bez GPU.
+- **Douczanie:** modele są oparte na dekoderze, więc wchodzi LoRA, a nie pełny fine-tuning w małym sandboxie; szczegóły do sprawdzenia razem z planem oceny.
+- **Decyzja:** dodać ten zestaw do planu oceny na własnych danych (PL i EN) jako kandydata „angielskiego”; wybór pary domyślnej zależy od proporcji PL/EN w danych właściciela (pytanie nr 2 dodane do INK-22).
