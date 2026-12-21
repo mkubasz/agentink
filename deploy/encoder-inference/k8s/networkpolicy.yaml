@@ -1,0 +1,48 @@
+# Server pods: ingress only from the AgentInk namespace; egress only DNS (models are read from the volume).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: encoder-inference
+  namespace: agentink-inference
+spec:
+  podSelector:
+    matchLabels: {encoder.agentink.io/role: server}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: agentink}
+      ports:
+        - {port: 8080, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+# Download Job pods: no ingress; egress DNS and HTTPS to public addresses only (the Hub and its CDN
+# change IPs, so this is an ipBlock, not an FQDN rule; the sandbox policy is the FQDN-level control).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: encoder-download
+  namespace: agentink-inference
+spec:
+  podSelector:
+    matchLabels: {encoder.agentink.io/role: download}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10]
+      ports:
+        - {port: 443, protocol: TCP}

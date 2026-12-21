@@ -1,0 +1,14 @@
+[project]
+name = "encoder-server"
+version = "0.1.0"
+description = "Small CPU inference service for pinned encoders (AgentInk ADR 0031)"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"

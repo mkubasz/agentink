@@ -1,0 +1,7 @@
+tests
+scripts
+__pycache__
+*.pyc
+.venv
+.pytest_cache
+requirements-test.txt

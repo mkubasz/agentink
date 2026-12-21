@@ -1,0 +1,6 @@
+# Tests need no torch and no model: the ML stack is imported only by encoder_server.backends.
+fastapi==0.168.3
+pydantic==2.14.4
+httpx==0.29.0
+pytest==9.2.0
+jsonschema==4.26.0

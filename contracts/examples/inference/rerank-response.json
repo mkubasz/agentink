@@ -1,0 +1,1 @@
+{"model": "Qwen/Qwen3-Reranker-0.6B", "results": [{"index": 0, "relevance_score": 0.9995, "document": "The capital of China is Beijing."}], "usage": {"prompt_tokens": 40, "total_tokens": 40}}

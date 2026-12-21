@@ -9,6 +9,9 @@
   [`scout-lab/` build context](../scout-lab/README.md). For managed labs, `inkd`
   generates a separate Dockerfile and policy in each expedition workspace.
 
+- [`encoder-inference/`](encoder-inference/server/models.lock.json) is the CPU encoder service (bi- and cross-encoders), its OpenShell policy
+  and its Kubernetes manifests; run it with the [runbook](../docs/development/openshell-encoder-sandbox.md) (INK-23, ADR 0031).
+
 ## Data directories and backups
 
 These are the current Linux defaults. Each row is a separate profile unless

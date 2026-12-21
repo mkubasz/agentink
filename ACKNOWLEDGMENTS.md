@@ -64,3 +64,6 @@ Third-party software, with licences:
   core and scanner; bundled analyzers are under the
   [Sonar Source-Available License](https://www.sonarsource.com/license/).
 - Go modules and Python packages are listed in `go.mod`, `worker/pyproject.toml`, and `scout-lab/pyproject.toml`; each new one is recorded here with its licence when it lands.
+- Encoder inference service (ADR 0031, INK-23), runtime only in `deploy/encoder-inference/`: `sentence-transformers` 6.3.0 (Apache-2.0), `transformers` 5.27.1 (Apache-2.0), `torch` 2.16.0 CPU (BSD-3-Clause), `huggingface_hub` 2.8.0 (Apache-2.0), `fastapi` 0.168.3 (MIT), `uvicorn` 0.58.0 (BSD-3-Clause), `pydantic` 2.14.4 (MIT), `numpy` 2.5.5 (BSD-3-Clause); tests only: `httpx` 0.29.0 (BSD-3-Clause), `pytest` 9.2.0 (MIT), `jsonschema` 4.26.0 (MIT).
+- NVIDIA OpenShell CLI and gateway chart v0.1.13 (stable, 2026-12-16; ADR 0031) — Apache-2.0.
+- Model weights served by the encoder service (downloaded by the owner, not distributed with the repository or the image; pinned in `deploy/encoder-inference/server/models.lock.json`): `OPI-PIB/PolDense-150M` under the Gemma terms of use (not an OSI licence; local use only until INK-22 question 2 is settled), `sdadas/polish-reranker-base-ranknet`, `Qwen/Qwen3-Embedding-0.6B` and `Qwen/Qwen3-Reranker-0.6B` — Apache-2.0.

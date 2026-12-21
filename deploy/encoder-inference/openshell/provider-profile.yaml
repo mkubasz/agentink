@@ -1,0 +1,34 @@
+# Optional OpenShell provider profile for sandboxes that CALL the in-cluster encoder service
+# (for example a Scout Lab notebook). It injects the bearer token at the proxy, so the sandbox only
+# ever sees a placeholder. It does not expose the server and does not replace the server's own token check.
+# Lint:   openshell profile lint -f deploy/encoder-inference/openshell/provider-profile.yaml
+# Import: openshell profile import -f deploy/encoder-inference/openshell/provider-profile.yaml --global
+# Create: openshell provider create --name agentink-encoder --type agentink-encoder --credential ENCODER_API_TOKEN
+# Attach: openshell sandbox provider attach <sandbox> agentink-encoder --wait
+id: agentink-encoder
+display_name: AgentInk encoder inference
+description: Embeddings and rerank over the in-cluster encoder service, bearer token injected by the proxy.
+category: inference
+inference_capable: true
+
+credentials:
+  - name: encoder_token
+    description: Bearer token of the encoder service (Secret encoder-token in agentink-inference).
+    env_vars: [ENCODER_API_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: Authorization
+
+endpoints:
+  - host: encoder-inference.agentink-inference.svc.cluster.local
+    port: 8080
+    path: /v1/**
+    protocol: rest
+    enforcement: enforce
+    access: read-write          # POST /v1/embeddings and /v1/rerank
+    allowed_ips:
+      - 10.43.0.0/16            # EDIT: your Service CIDR (k3s default); private addresses need an explicit allowlist
+
+binaries:
+  - /usr/bin/curl
+  - /usr/local/bin/python3.12
