@@ -1,0 +1,23 @@
+{
+  "characters": [
+    {
+      "id": "centurion",
+      "name": {
+        "en": "Centurion",
+        "pl": "Centurion"
+      },
+      "kind": "type",
+      "faction": "persia",
+      "role": {
+        "en": "Commander of a century of about eighty men",
+        "pl": "Dowódca centurii liczącej około osiemdziesięciu żołnierzy"
+      },
+      "bio": {
+        "en": "A professional officer of the legion, recognised by a transverse helmet crest and a vine staff. Centurions drilled the soldiers and led them in battle.",
+        "pl": "Zawodowy oficer legionu, rozpoznawalny po poprzecznym grzebieniu hełmu i lasce z winorośli. Centurioni szkolili żołnierzy i prowadzili ich do boju."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-centurion.webp",
+      "figure": "/assets/worlds/rome/characters/figure-centurion.webp"
+    }
+  ]
+}

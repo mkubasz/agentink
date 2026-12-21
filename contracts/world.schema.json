@@ -766,6 +766,16 @@
       "type": "string",
       "pattern": "^/assets/worlds/[a-z0-9-]+/campaigns\\.json$",
       "maxLength": 120
+    },
+    "empireMap": {
+      "type": "string",
+      "pattern": "^/assets/worlds/[a-z0-9-]+/empire-cities\\.json$",
+      "maxLength": 120
+    },
+    "characters": {
+      "type": "string",
+      "pattern": "^/assets/worlds/[a-z0-9-]+/characters\\.json$",
+      "maxLength": 120
     }
   }
 }
