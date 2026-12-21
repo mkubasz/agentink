@@ -413,7 +413,8 @@ clean and its last commit is on a branch of GitHub or was named by `branch_settl
 **New spec.** `ink spec new --title "<title>" [--mode <m>] [--level <l>]` →
 `POST /v1/projects/{slug}/specs/new` on the daemon's socket, body
 `{"title","mode","level","origin"}` → 201 `{"id","path"}`, printed as two lines
-`id: …` and `path: …` with the path on the host. The hub takes the next number
+`id: …` and `path: …`. Before it answers, the daemon writes the hub's file into the
+specs directory of the caller's worktree (the mission's, else the clone) and `path` is that file. The hub takes the next number
 after the largest of: the specs directory and its archive, the names on every
 local branch, its own `SpecChanged` history, the vault's folders when Obsidian
 answers. It writes the file with today's headings, step `analyst`, status `todo`
@@ -435,7 +436,7 @@ the conflict. The base of the copy does not change.
 
 - The hub holds the main copy of a spec's notes written on a host:
   `<data>/hosts/notes/<project>/<ID>/<name>`. `name` MUST match
-  `^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.md$`: no folder in it.
+  `^[A-Za-z0-9_][A-Za-z0-9._-]{0,100}\.md$` (so `_index.md` too): no folder in it.
 - The vault folder is made by the hub from the spec's own record
   (`Tickets/<ID>-<slug>`). A `vault` field from a host is ignored.
 - **From and to the host** the rules of section 5 hold for each note: its base, one
@@ -664,7 +665,8 @@ is a warning of the host until it is there.
 empty outside a registered project. `--spec <ID>` makes the spec's worktree when
 there is none: from its branch on GitHub, else from `main`. Exit: `0` this machine
 is a host · `1` it is not, decided from the local file without calling anyone ·
-`3` the daemon does not answer. `flow.sh` takes folder mode at `0`, stops at `3`,
+`3` the daemon does not answer; at `3` it still prints `host:` from the local file.
+`flow.sh` takes folder mode at `0`, stops at `3` only with a `host:` line,
 and works as today at `1` and `2` (an older `ink`).
 
 `ink host notes <ID>` writes fresh notes to `notes_dir/<ID>` and prints `fresh:

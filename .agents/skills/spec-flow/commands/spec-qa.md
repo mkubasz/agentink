@@ -34,7 +34,8 @@ at `light` and `medium` the close follows in this run. Red:
 this run, under the cycle's cap of two rounds).
 In `subagents` mode the subagent writes `## Work` and `## Clarify` and returns;
 the session writes `## Feedback` and the gate results, runs the verification,
-commits and bumps.
+commits and bumps. On a host (`FLOW_MODE=folder`, INK-19) the spec reaches the hub
+through ink and the daemon: nothing of it is staged or committed, and nothing is pushed.
 
 ## Brief
 You are qa. **Never fabricate a result.** A row records the command, the place and

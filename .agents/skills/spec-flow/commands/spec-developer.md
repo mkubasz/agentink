@@ -104,7 +104,14 @@ which is the user's push.
 1. **Commit**, once the local tier is green. Stage by path — the files this spec
    changed, the spec, the extra file, the ADR — never the whole tree. Hooks on; the
    hook names the message rule; a failing hook is fixed and the commit made again,
-   never bypassed. Then the CI tier, as the cycle says.
+   never bypassed. Then the CI tier, as the cycle says; on a host there is none.
+   **On a host** (`FLOW_MODE=folder`, INK-19) the spec and the extra file are
+   never staged: they travel through the hub, and git skips them in a mission's
+   worktree. Stage the files the change made and the ADR. Take `main` only with
+   `ink host merge-main`, never `git merge`, `rebase` or `pull`: git refuses those
+   when `main` changed the spec too. A conflict it leaves elsewhere is yours to
+   resolve and commit. Do not push: the host cannot write to GitHub, and the hub
+   takes the branch after the turn and pushes it; the panel says where it stands.
 2. `## Feedback` in the note: what shipped, the commit sha, the pipeline's result,
    what the critic found and what became of it, what qa should look at first. Log
    in the note. The spec's line is the session's `bump qa doing "developer done: …"`,

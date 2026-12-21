@@ -7,21 +7,29 @@ mkdir -p "$tmp/specs" "$FAKE/Boards"
 # A stand-in for ink (INK-8 R16): $tmp/ink.mode says how the hub answers — none (no
 # project registered here, the default), ok, late (writes the spec, then times out),
 # 1, 2, 3 (exit codes) or hang. Each call's arguments land in $tmp/ink.args.
+# On a host (INK-19): `host where` prints $tmp/where.out and exits with $tmp/where.rc (1, not
+# a host, by default); `host notes` and `spec new --title` run $tmp/notes.sh and $tmp/new.sh,
+# which answer as the contract's §5, §6 and §9 say, and are exit 3 (no daemon) without them.
 cat > "$tmp/ink" <<'INK'
 #!/bin/sh
 d=$(dirname "$0"); m=$(cat "$d/ink.mode" 2>/dev/null || echo none); echo "$*" >> "$d/ink.args"
+case "$*" in *"host where"*) [ ! -f "$d/where.out" ] || cat "$d/where.out"; exit "$(cat "$d/where.rc" 2>/dev/null || echo 1)";; esac
+case "$*" in *"host notes"*) [ ! -f "$d/notes.sh" ] || . "$d/notes.sh"; exit 3;; esac
+case "$*" in *"spec new --title"*) [ ! -f "$d/new.sh" ] || . "$d/new.sh"; exit 3;; esac
 case "$*" in *"project list"*) [ "$m" = none ] || printf 'zz               rex        %s\n' "$(cat "$d/ink.repo")"; exit 0;; esac
 case $m in
   ok) exit 0;;
   late) f=$(cat "$d/ink.spec"); n=''; for a in "$@"; do [ "$p" = --note ] && n=$a; p=$a; done
-    case "$*" in *"spec level "*) l=$6; awk -v l="$l" '/^level: /{$0="level: " l} {print}' "$f" > "$f.t" && mv "$f.t" "$f"; n="level $l — $n";; esac
+    case "$*" in *"spec level "*) l=$6; awk -v l="$l" '/^level: /{$0="level: " l} {print}' "$f" > "$f.t" && mv "$f.t" "$f"; n="level $l — $n";;
+      *"spec move "*) awk -v s="$6" -v st="$8" '/^step: /{$0="step: " s} /^status: /{$0="status: " st} {print}' "$f" > "$f.t" && mv "$f.t" "$f";; esac
     printf -- '- 2000-01-01 00:00 — %s\n' "$n" >> "$f"; exit 3;;
   hang) exec sleep 30;;
   *) [ "$m" = 1 ] && echo "ink: 409 conflict" >&2; exit "$m";;
 esac
 INK
 chmod +x "$tmp/ink"; AGENTINK_BIN="$tmp/ink"; FLOW_INK_ALARM=2
-SPEC_FLOW_ROOT="$tmp/specs"; SPEC_VAULT_DIR="$tmp/no-vault-on-disk"; . "$here/flow.sh"
+FLOW="${FLOW_UNDER_TEST:-$here/flow.sh}"        # a mutated copy, to see a check go red
+SPEC_FLOW_ROOT="$tmp/specs"; SPEC_VAULT_DIR="$tmp/no-vault-on-disk"; . "$FLOW"
 
 # read, create and append over $FAKE. A number in $FAKE/.empty is how many of the
 # next reads come back empty, as the CLI's do under load; a number in $FAKE/.mangle is
@@ -29,7 +37,7 @@ SPEC_FLOW_ROOT="$tmp/specs"; SPEC_VAULT_DIR="$tmp/no-vault-on-disk"; . "$here/fl
 # some byte offsets (TE-1, AW-29, AW-33, TE-2). A create or append over the bytes in
 # $FAKE/.limit (9932 unless a check sets it) is always damaged so, as the CLI's were on
 # UB-1's 218 KB architect note at every offset and on UB-2's analyst note at 9932.
-obs() {
+vault_fake() {
   local cmd=$1 p='' content='' a n long=0; shift
   for a in "$@"; do case $a in path=*) p=${a#path=};; content=*) content=${a#content=};; esac; done
   [ "$(( $(printf '%s' "$content" | LC_ALL=C wc -c) ))" -gt "$(cat "$FAKE/.limit" 2>/dev/null || echo 9932)" ] && long=1
@@ -47,6 +55,7 @@ obs() {
       else printf '%s\n' "$content" >> "$FAKE/$p"; fi ;;
   esac
 }
+obs_cli() { vault_fake "$@"; }                    # flow.sh's obs dispatches here in the vault mode
 empty_reads() { echo "$1" > "$FAKE/.empty"; }
 fails=0; check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
 
@@ -270,5 +279,164 @@ check "a mode lands in the spec and in the index" \
 
 printf '| Behaviour | Where | Command | Result |\n|---|---|---|---|\n| G1. Seen | qa | `x` | ✅ shown |\n| G2. Unrun | qa | `x` |  |\n| G3 | vps | `x` | ⏭ not run — owner, 2000-01-01 |\n| G14. Red | qa | `x` | ❌ red |\n' > "$tmp/gate.md"
 check "open rows are the gate rows neither green nor skipped" '[ "$(open_rows "$tmp/gate.md" | tr "\n" " ")" = "G2 G14 " ]'
+
+# INK-19, folder mode: in a host mission's directory `ink host where` says host, and the
+# notes are files the daemon carries to the hub. The fake ink answers as the contract does.
+vault_sum() { find "$FAKE" -type f ! -name '.*' -exec cksum {} + | sort; }
+in_zone() { [ "$1" = "$Z1" ] || [ "$1" = "$Z2" ]; }   # the minute may turn between two reads of the clock
+HN="$tmp/hostnotes"; MIS="$tmp/mission"; ZONE=Pacific/Kiritimati; mkdir -p "$HN" "$MIS"; git -C "$MIS" init -q
+printf 'host: vps-1\nproject: vpsproj\nrepo: owner/x\ndir: %s\nspec: ZZ-20\nnotes_dir: %s\nzone: %s\nconnected: yes\nlast_contact: 2026-12-21T10:00:00Z\n' "$MIS" "$HN" "$ZONE" > "$tmp/where.out"
+F="$tmp/specs/ZZ-20-on-a-host.md"
+printf -- '---\nid: ZZ-20\ntitle: On a host\nstep: analyst\nstatus: doing\nlevel: medium\nbranch: main\nrepo: x\nvault: Tickets/ZZ-20-on-a-host\nupdated: 2000-01-01\ntags: []\n---\n<!-- spec-card -->\n\n## Log\n' > "$F"
+V0=$(vault_sum); here_was=$(pwd); cd "$MIS" || exit 1
+echo 0 > "$tmp/where.rc"; echo ok > "$tmp/ink.mode"; echo "$F" > "$tmp/ink.spec"; : > "$tmp/ink.args"
+Z1=$(TZ=$ZONE date '+%Y-%m-%d %H:%M'); . "$FLOW"; Z2=$(TZ=$ZONE date '+%Y-%m-%d %H:%M'); obs_cli() { vault_fake "$@"; }
+check "in a host mission's directory flow.sh takes folder mode, its clock in the hub's zone" \
+  '[ "$FLOW_MODE" = folder ] && [ "$HOST_PROJECT" = vpsproj ] && in_zone "$NOW" && [ "$(date +%H)" != "$(TZ=$ZONE date +%H)" ]'
+resolve_spec "" 2>/dev/null
+check "/spec with no number on a host takes this directory's spec, its folder under notes_dir" \
+  '[ "$ID" = ZZ-20 ] && [ "$SPEC" = "$F" ] && [ "$TDIR" = "$HN/ZZ-20" ] && grep -qx "id: ZZ-20" "$HN/ZZ-20/_index.md" && [ -f "$HN/ZZ-20/summary.md" ] && grep -qx "vault: Tickets/ZZ-20-on-a-host" "$F" && [ "$(vault_sum)" = "$V0" ]'
+bad=0; for p in "$HN/../x.md" "$HN/ZZ-20/../x.md" "$HN/./x.md" "$HN/ZZ-20/a b.md" "$HN/ZZ-20/-x.md" "$HN/ZZ-20/x.txt" "$HN/ZZ-20/sub/x.md" "$HN/x.md" "$MIS/x.md" "$HN/ZZ-20/.x.md" "$HN/ZZ-20/../../x.md
+ok.md" "$HN/ZZ-20/../../x.md$(printf '\r')ok.md"; do
+  obs create path="$p" content=x 2>/dev/null && bad=$((bad+1)); done
+obs create path="$HN/ZZ-20/_ok-1.2.md" content=fine >/dev/null; okw=$?
+check "a host writes a note only as notes_dir/<ID>/<name> with a name the hub takes (§6)" \
+  '[ $bad -eq 0 ] && [ $okw -eq 0 ] && grep -qx fine "$HN/ZZ-20/_ok-1.2.md" && [ -z "$(find "$tmp" -name x.md -o -name "a b.md" -o -name -x.md -o -name x.txt -o -name .x.md -o -name "x.md*")" ]'
+rm "$HN/ZZ-20/_ok-1.2.md"
+printf -- '---\nid: ZZ-21\ntitle: Hub notes\nstep: architect\nstatus: doing\nlevel: medium\nbranch: main\nrepo: x\nupdated: 2000-01-01\ntags: []\n---\n<!-- spec-card -->\n\n## Log\n' > "$tmp/specs/ZZ-21-hub-notes.md"
+printf 'mkdir -p "%s/ZZ-21"; printf -- "---\\nid: ZZ-21\\nfrom: hub\\n---\\n" > "%s/ZZ-21/_index.md"; printf "fresh: yes\\n"; exit 0\n' "$HN" "$HN" > "$tmp/notes.sh"
+resolve_spec ZZ-21 2>/dev/null
+check "a spec whose folder is not here yet takes the hub's notes, never a second index" \
+  '[ "$TDIR" = "$HN/ZZ-21" ] && grep -qx "from: hub" "$HN/ZZ-21/_index.md" && [ ! -f "$HN/ZZ-21/summary.md" ]'
+rm "$tmp/notes.sh"; resolve_spec ZZ-20 2>/dev/null
+cat > "$tmp/notes.sh" <<'NOTES'
+mkdir -p "$(cat "$d/hn")/ZZ-20"; printf -- '---\nticket: ZZ-20\nactor: analyst\n---\n## Work\n\nfrom the hub\n\n## Log\n- 2026-12-21 10:00 — feedback written\n' > "$(cat "$d/hn")/ZZ-20/01-analyst.md"
+printf 'fresh: no\nsource: hub\nas_of: 2026-12-21T10:00:00Z\n'; exit 0
+NOTES
+echo "$HN" > "$tmp/hn"; open_note researcher hard "Researcher"; R=$(note researcher)
+check "an actor on a host starts from the hub's notes, and its log says they are not fresh" \
+  'grep -qx "from the hub" "$HN/ZZ-20/01-analyst.md" && grep -qx "actor: researcher" "$R" && grep -q " — notes not fresh: source hub, as of 2026-12-21T10:00:00Z\$" "$R" && ! grep -q "no note of" "$R"'
+open_note researcher hard "Researcher"; open_note researcher hard "Researcher"
+check "an actor opened again on the same stale notes adds no second line" '[ "$(grep -c " — notes not fresh" "$R")" = 1 ] && ! grep -q " — notes fresh" "$R"'
+printf 'printf "fresh: yes\\nsource: hub\\nas_of: x\\n"; exit 0\n' > "$tmp/notes.sh"; open_note qa none "QA"
+check "an actor whose predecessors left no note on the hub says so in its log" \
+  'grep -q " — no note of architect, developer here: none came from the hub" "$(note qa)" && ! grep -q "not fresh" "$(note qa)"'
+cp "$F" "$tmp/spec-before"; : > "$tmp/ink.args"; bump researcher doing "on the host"
+check "a bump from a mission directory reaches the hub by the host's project, with 8 s to answer" \
+  '[ $? -eq 0 ] && grep -qx -- "--timeout 8s spec move ZZ-20 researcher --status doing --note on the host --project vpsproj --origin flow" "$tmp/ink.args" && ! grep -q "project list" "$tmp/ink.args" && cmp -s "$F" "$tmp/spec-before" && grep -qx "step: researcher" "$IDX" && grep -q "^researcher · doing — on the host" "$TDIR/summary.md" && [ "$(vault_sum)" = "$V0" ]'
+echo late > "$tmp/ink.mode"; bump researcher doing "written late on the host" 2>/dev/null
+check "a move the hub answered too late leaves one log line" '[ $? -eq 0 ] && [ "$(grep -c " — written late on the host\$" "$F")" = 1 ]'
+echo 3 > "$tmp/ink.mode"; Z1=$(TZ=$ZONE date '+%Y-%m-%d %H:%M'); bump architect doing "no answer on the host" 2>"$tmp/err"; Z2=$(TZ=$ZONE date '+%Y-%m-%d %H:%M')
+line=$(grep " — no answer on the host\$" "$F" | sed -E 's/^- ([0-9-]+ [0-9:]+) — .*/\1/')
+check "a move with no answer is written here, its log line at the hub's zone time" \
+  '[ $? -eq 0 ] && grep -qx "step: architect" "$F" && in_zone "$line" && grep -q "the daemon sends it later" "$tmp/err"'
+echo 1 > "$tmp/ink.mode"; cp "$F" "$tmp/spec-before"; cp "$IDX" "$tmp/idx-before"; cp "$TDIR/summary.md" "$tmp/sum-before"; bump qa doing "refused on the host" 2>/dev/null
+check "a move the hub refuses on a host fails and writes nothing here" \
+  '[ $? -ne 0 ] && cmp -s "$F" "$tmp/spec-before" && cmp -s "$IDX" "$tmp/idx-before" && cmp -s "$TDIR/summary.md" "$tmp/sum-before"'
+echo ok > "$tmp/ink.mode"; cp "$F" "$tmp/spec-before"; cp "$IDX" "$tmp/idx-before"; : > "$tmp/ink.args"; bump done done "closed" 2>"$tmp/err"
+check "step done from a host is refused, writes nothing and asks the hub nothing" \
+  '[ $? -ne 0 ] && cmp -s "$F" "$tmp/spec-before" && cmp -s "$IDX" "$tmp/idx-before" && [ ! -s "$tmp/ink.args" ] && grep -q "closes on the Mac" "$tmp/err"'
+move_card Developer; mc=$?; obs create path="$BOARD" content="x" overwrite 2>/dev/null; oc=$?; board_sync >/dev/null
+check "a host has no board: move_card does nothing, and a write outside the notes folder is refused" \
+  '[ $? -ne 0 ] && [ $mc -eq 0 ] && [ $oc -ne 0 ] && [ ! -e "$MIS/$BOARD" ] && [ "$(vault_sum)" = "$V0" ]'
+: > "$tmp/ink.args"; set_level high "architect: on the host"
+check "a level on a host goes to the hub by the host's project" \
+  '[ $? -eq 0 ] && grep -qx -- "--timeout 8s spec level ZZ-20 high --note architect: on the host --project vpsproj --origin flow" "$tmp/ink.args"'
+# A caller under `set -eu`, ink found on PATH: the hub's notes not coming (exit 3) must not end it.
+rm -f "$tmp/notes.sh"; echo 3 > "$tmp/ink.mode"; mkdir -p "$tmp/bin"; printf '#!/bin/sh\nexec "%s" "$@"\n' "$tmp/ink" > "$tmp/bin/ink"; chmod +x "$tmp/bin/ink"; seu=''
+for sh in bash zsh; do
+  seu="$seu$(env -u AGENTINK_BIN PATH="$tmp/bin:$PATH" FLOW="$FLOW" SPEC_FLOW_ROOT="$tmp/specs" SPEC_VAULT_DIR="$tmp/none" FLOW_INK_ALARM=2 \
+    "$sh" -c 'set -eu; . "$FLOW"; resolve_spec ZZ-20; open_note developer balanced "Developer"; bump developer doing "no answer under set -eu"; set_level high "architect: no answer under set -eu"; echo "$FLOW_MODE"' 2>/dev/null | tail -1) "; done
+check "a caller under set -e and set -u in bash and zsh sources flow.sh on a host and opens a note" \
+  '[ "$seu" = "folder folder " ] && grep -q " — notes not brought from the hub (ink host notes exit 3)" "$(note developer)" && [ "$(grep -c " — no answer under set -eu\$" "$F")" = 2 ] && [ "$(grep -c " — level high — architect: no answer under set -eu\$" "$F")" = 2 ] && grep -qx "level: high" "$F"'
+echo ok > "$tmp/ink.mode"
+cat > "$tmp/new.sh" <<'NEW'
+f="$PWD/docs/specs/ZZ-30-a-new-one.md"; mkdir -p "$PWD/docs/specs"
+printf -- '---\nid: ZZ-30\ntitle: A new one\nstep: analyst\nstatus: todo\nlevel: light\nbranch: main\nrepo: x\nupdated: 2000-01-01\ntags: []\n---\n<!-- spec-card -->\n\n## Log\n' > "$f"; printf 'id: ZZ-30\npath: %s\n' "$f"; exit 0
+NEW
+: > "$tmp/ink.args"; SPEC_ROOT="$MIS/docs/specs"; spec_new_title "A new one" session light; register_spec
+check "a new spec on a host is opened by ink spec new --title in this worktree, resolved there, and register_spec asks nothing more" \
+  '[ "$ID" = ZZ-30 ] && [ "$SPEC" = "$MIS/docs/specs/ZZ-30-a-new-one.md" ] && [ "$TDIR" = "$HN/ZZ-30" ] && [ "$LEVEL" = light ] && grep -qx -- "--timeout 8s spec new --title A new one --mode session --level light --project vpsproj --origin flow" "$tmp/ink.args" && [ "$(grep -c "spec new" "$tmp/ink.args")" = 1 ]'
+printf 'printf "id: ZZ-31\\npath: %s/docs/specs/ZZ-31-gone.md\\n"; exit 0\n' "$MIS" > "$tmp/new.sh"; ID=''; SPEC=''; spec_new_title "Gone" 2>"$tmp/err"
+check "a new spec whose file is not where the hub says stops, and says so" '[ $? -ne 0 ] && [ -z "$ID" ] && grep -q "ZZ-31-gone.md is not here" "$tmp/err"'
+printf 'printf "id: ZZ-32\\npath: %s\\n"; exit 0\n' "$MIS/docs/specs/ZZ-30-a-new-one.md" > "$tmp/new.sh"; ID=''; SPEC=''; spec_new_title "Other" 2>"$tmp/err"
+check "a new spec whose file holds another id stops" '[ $? -ne 0 ] && [ -z "$ID" ] && grep -q "is not here with that id" "$tmp/err"'
+mkdir -p "$tmp/clone/docs/specs"; git -C "$tmp/clone" init -q; printf -- '---\nid: ZZ-33\n---\n' > "$tmp/clone/docs/specs/ZZ-33-in-the-clone.md"
+printf 'printf "id: ZZ-33\\npath: %s\\n"; exit 0\n' "$tmp/clone/docs/specs/ZZ-33-in-the-clone.md" > "$tmp/new.sh"; ID=''; SPEC=''; spec_new_title "Clone" 2>"$tmp/err"
+check "a new spec the hub wrote into another worktree is refused, naming it, and the specs root stays" \
+  '[ $? -ne 0 ] && [ -z "$ID$SPEC" ] && [ "$SPEC_ROOT" = "$MIS/docs/specs" ] && grep -q "ZZ-33-in-the-clone.md, in .*clone, not in this worktree" "$tmp/err"'
+vars() { printf '%s|' "$ID" "$TITLE" "$NAME" "$SPEC" "$EXTRA" "$TDIR" "$IDX" "$MODE" "$LEVEL"; }
+sed 's/ZZ-30/ZZ-34/' "$MIS/docs/specs/ZZ-30-a-new-one.md" > "$MIS/docs/specs/ZZ-34-real.md"; ln -s ZZ-34-real.md "$MIS/docs/specs/ZZ-34-link.md"
+printf 'printf "id: ZZ-34\\npath: %s\\n"; exit 0\n' "$MIS/docs/specs/ZZ-34-link.md" > "$tmp/new.sh"; resolve_spec ZZ-30 >/dev/null 2>&1; v0=$(vars); spec_new_title "Two files" 2>"$tmp/err"
+check "a new spec that resolves to another file than the hub's stops, changes no variable and opens no folder" \
+  '[ $? -ne 0 ] && [ "$(vars)" = "$v0" ] && [ "$ID" = ZZ-30 ] && [ ! -e "$HN/ZZ-34" ] && grep -q "resolves here to .*ZZ-34-real.md, not to the hub" "$tmp/err"'
+sed 's/ZZ-30/ZZ-35/' "$MIS/docs/specs/ZZ-30-a-new-one.md" > "$MIS/docs/specs/ZZ-35-through-a-link.md"; ln -s "$MIS/docs/specs" "$tmp/logi"
+printf 'printf "id: ZZ-35\\npath: %s\\n"; exit 0\n' "$tmp/logi/ZZ-35-through-a-link.md" > "$tmp/new.sh"; spec_new_title "Through a link" 2>"$tmp/err"
+check "a new spec the hub names through a symlinked directory is this worktree's, and opens" \
+  '[ $? -eq 0 ] && [ "$ID" = ZZ-35 ] && [ "$SPEC" = "$MIS/docs/specs/ZZ-35-through-a-link.md" ] && [ -f "$HN/ZZ-35/_index.md" ]'
+printf 'f="$PWD/docs/specs/ZZ-30-a-new-one.md"; printf "id: ZZ-30\\npath: %%s\\n" "$f"; exit 0\n' > "$tmp/new.sh"; nr=''
+for sh in bash zsh; do
+  nr="$nr$(env FLOW="$FLOW" AGENTINK_BIN="$tmp/ink" SPEC_FLOW_ROOT="$tmp/no-specs-here" SPEC_VAULT_DIR="$tmp/none" FLOW_INK_ALARM=2 \
+    "$sh" -c 'set -eu; . "$FLOW"; spec_new_title "No specs dir"; echo opened' 2>&1 \
+    | awk '/not in this worktree.s .*no-specs-here: work on ZZ-30 there/ {m++} /^opened$/ {o++} END {printf "%d-%d", m, o}') "; done
+check "a worktree with no specs directory refuses with its message under set -e and set -u in bash and zsh, and goes no further" '[ "$nr" = "1-0 1-0 " ]'
+rm "$tmp/new.sh"; ID=''; SPEC=''; spec_new_title "Offline one" 2>"$tmp/err"
+check "a new spec with no connection opens nothing, and a retry is safe" '[ $? -ne 0 ] && [ -z "$ID" ] && grep -q "no spec opened" "$tmp/err" && grep -q "the same title returns the same spec" "$tmp/err"'
+SPEC_ROOT="$tmp/specs"
+echo 3 > "$tmp/where.rc"; cp "$F" "$tmp/spec-before"; : > "$tmp/ink.args"
+. "$FLOW" 2>"$tmp/err"; src=$?; obs_cli() { vault_fake "$@"; }
+out=$(resolve_spec ZZ-20); rr=$?; bump qa doing "stopped" 2>/dev/null; br=$?; set_level high "owner: stopped" 2>/dev/null; sl=$?
+check "on a host whose daemon does not answer, flow.sh stops, says what to start and writes nothing" \
+  '[ $src -eq 3 ] && [ $rr -ne 0 ] && [ $br -ne 0 ] && [ $sl -ne 0 ] && grep -q "ink host run" "$tmp/err" && printf "%s" "$out" | grep -q "ink host run" && cmp -s "$F" "$tmp/spec-before" && [ "$(grep -c "spec \(move\|level\)" "$tmp/ink.args")" = 0 ] && [ "$(vault_sum)" = "$V0" ]'
+cp "$tmp/where.out" "$tmp/where.host"; grep -v '^host:' "$tmp/where.host" > "$tmp/where.out"; . "$FLOW" 2>/dev/null; src=$?
+check "exit 3 with no host: line is no host: the vault, as before (§9)" '[ $src -eq 0 ] && [ "$FLOW_MODE" = vault ]'
+cp "$tmp/where.host" "$tmp/where.out"; echo 142 > "$tmp/where.rc"; . "$FLOW" 2>/dev/null; src=$?
+check "a where the alarm cut after its host: line stops, never the vault" '[ $src -eq 3 ] && [ "$FLOW_MODE" = stopped ]'
+grep -v '^host:' "$tmp/where.host" > "$tmp/where.out"; . "$FLOW" 2>/dev/null; src=$?
+check "a where the alarm cut before any host: line is the vault" '[ $src -eq 0 ] && [ "$FLOW_MODE" = vault ]'
+grep -v '^notes_dir:' "$tmp/where.host" > "$tmp/where.out"; echo 0 > "$tmp/where.rc"; . "$FLOW" 2>"$tmp/err"; src=$?
+check "a where that names no notes_dir stops (an ink older than the daemon)" '[ $src -eq 3 ] && [ "$FLOW_MODE" = stopped ] && grep -q "no notes_dir" "$tmp/err"'
+cp "$tmp/where.host" "$tmp/where.out"; obs_cli() { vault_fake "$@"; }
+cd "$here_was" || exit 1; echo 1 > "$tmp/where.rc"; echo none > "$tmp/ink.mode"; rm -f "$tmp/notes.sh"
+
+# The Mac path: one run of the vault's writers over today's flow.sh (FLOW_BASELINE, the
+# commit before folder mode) and over this one, `ink host where` answering 1 (not a host)
+# or 2 (an ink without `host`): the vault, the spec, what was printed and what ink was
+# asked must be the same bytes, but for the one `host where` call. The baseline moves when
+# the vault path changes on purpose: FLOW_BASELINE=<that commit> bash flow.test.sh, then
+# the default below to it in the same commit.
+mac_run() {                                      # $1 = flow.sh, $2 = where.rc, $3 = where the result goes
+  rm -rf "$tmp/mac"; mkdir -p "$tmp/mac/vault/Boards" "$tmp/mac/specs" "$3"
+  ( o="$tmp/mac"; cd "$o" || exit 1; cp "$tmp/ink" "$o/ink"; echo "$2" > "$o/where.rc"
+    AGENTINK_BIN="$o/ink"; FLOW_INK_ALARM=2; SPEC_FLOW_ROOT="$o/specs"; SPEC_VAULT_DIR="$o/none"; FAKE="$o/vault"
+    printf -- '---\nkanban-plugin: basic\n---\n\n## Backlog\n\n## Analyst\n\n## Researcher\n\n## Architect\n\n## Developer\n\n## QA\n\n## Done\n' > "$FAKE/Boards/Pipeline.md"
+    S="$o/specs/ZZ-1-mac.md"; echo "$S" > "$o/ink.spec"; echo "$o" > "$o/ink.repo"
+    printf -- '---\nid: ZZ-1\ntitle: Mac\nstep: analyst\nstatus: todo\nlevel: medium\nbranch: main\nrepo: x\nupdated: 2000-01-01\ntags: []\n---\n<!-- spec-card -->\n\n## Log\n' > "$S"
+    { . "$1"; echo "sourced $?"
+      if grep -q '^obs_cli()' "$1"; then obs_cli() { vault_fake "$@"; }; else obs() { vault_fake "$@"; }; fi
+      NOW='2001-02-03 04:05'; TODAY=2001-02-03; echo "the work" > "$o/body"
+      spec_check; echo "check $?"; resolve_spec ZZ-1; echo "resolve $? $ID $TDIR $IDX"
+      open_note analyst hard "Analyst"; echo "open $?"; set_section "$(note analyst)" Work "$o/body"; echo "section $?"
+      note_log "$(note analyst)" "work written"; note_log "$(note analyst)" "feedback written"; finished analyst; echo "finished $?"
+      bump researcher doing "no project"; echo "bump $?"
+      echo ok > "$o/ink.mode"; bump architect doing "through the hub"; echo "bump $?"
+      echo 3 > "$o/ink.mode"; bump architect doing "hub down"; echo "bump $?"
+      echo late > "$o/ink.mode"; bump developer doing "late"; echo "bump $?"
+      echo 1 > "$o/ink.mode"; bump qa doing "refused"; echo "bump $?"
+      echo ok > "$o/ink.mode"; set_level high "owner: up"; echo "level $? $LEVEL"; set_mode subagents; echo "mode $? $MODE"
+      register_spec; echo "register $?"; move_card Developer; echo "card $?"; next_actor; board_sync; echo "sync $?"
+      rm "$FAKE/$TDIR/summary.md"; bump done done "closed"; echo "done $?"; move_card Done x; echo "card $?"
+    } > "$o/out" 2>&1 )
+  grep -c ' host where$' "$tmp/mac/ink.args" > "$3.where"; grep -v ' host where$' "$tmp/mac/ink.args" > "$tmp/mac/asked"
+  rm -f "$tmp/mac/ink.args" "$tmp/mac/ink" "$tmp/mac/where.rc"
+  cp -R "$tmp/mac/." "$3"
+}
+if git -C "$here" show "${FLOW_BASELINE:-28bedd4}:./flow.sh" > "$tmp/flow.baseline.sh" 2>/dev/null; then
+  mac_run "$tmp/flow.baseline.sh" 1 "$tmp/mac-today"; mac_run "$FLOW" 1 "$tmp/mac-1"; mac_run "$FLOW" 2 "$tmp/mac-2"
+  check "the Mac path, not a host or an ink without host, is byte for byte today's" \
+    'grep -q "^bump 0" "$tmp/mac-today/out" && diff -r "$tmp/mac-today" "$tmp/mac-1" >&2 && diff -r "$tmp/mac-today" "$tmp/mac-2" >&2 && [ "$(cat "$tmp/mac-today.where")" = 0 ] && [ "$(cat "$tmp/mac-1.where")" = 1 ] && [ "$(cat "$tmp/mac-2.where")" = 1 ]'
+else
+  echo "skip the Mac path against today's flow.sh: no commit ${FLOW_BASELINE:-28bedd4} here (an installed copy)"
+fi
 
 rm -rf "$tmp"; [ "$fails" = 0 ] && echo "flow.sh: all checks passed" || { echo "flow.sh: $fails failed"; exit 1; }

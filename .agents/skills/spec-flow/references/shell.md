@@ -12,23 +12,30 @@ When the spec's branch is checked out in another worktree, source `flow.sh` in t
 
 Sourcing runs the preamble: `REPO`, `REPO_NAME`, `SPEC_ROOT` (`SPEC_FLOW_ROOT`
 overrides), `VAULT` (`SPEC_VAULT` overrides, default `Manager`), `BOARD`,
-`BRANCH`, `BTAG`, `NOW`, `TODAY`, `FOLD`, `VAULT_DIR` (`SPEC_VAULT_DIR` overrides; the vault's folder on disk). Then the functions:
+`BRANCH`, `BTAG`, `NOW`, `TODAY`, `FOLD`, `VAULT_DIR` (`SPEC_VAULT_DIR` overrides; the vault's folder on disk),
+and last the mode from `host_where`: `FLOW_MODE` (`vault`, `folder` or `stopped`) and, on a
+host, `HOST_PROJECT`, `HOST_SPEC`, `HOST_NOTES`, `HOST_ZONE`, `HOST_DIR` (see *On a host*
+below). Then the functions:
 
 | Function | Does | Sets |
 |---|---|---|
-| `obs <cli args>` | the Obsidian CLI with the banner stripped and a 15 s alarm | — |
-| `vault_read <path> <marker>` | a note's content, read up to five times, 1.5 s apart, until it holds the marker (an ERE); then the file in `VAULT_DIR` if it holds the marker; else names the path and returns 1 | — |
+| `obs <cli args>` | the Obsidian CLI (`obs_cli`) with the banner stripped and a 15 s alarm; in folder mode `folder_obs`, the same words over the files under `notes_dir`; stopped, it refuses | — |
+| `vault_read <path> <marker>` | a note's content, read up to five times (once in folder mode), 1.5 s apart, until it holds the marker (an ERE); then the file in `VAULT_DIR` if it holds the marker; else names the path and returns 1 | — |
 | `vault_write <path> <file> <marker>` | overwrites a note with the file's content; refuses content without the marker, and reads it back | — |
-| `spec_check` | Obsidian open, the vault there, the board scaffolded; else says what to do | — |
+| `spec_check` | Obsidian open, the vault there, the board scaffolded; else says what to do. In folder mode nothing to check; stopped, it says to start the daemon | — |
 | `hook` | prints the project hook from `docs/specs/README.md` | — |
-| `resolve_spec [ID]` | the spec by ID, or the open one on this branch; folds a legacy folder when `FOLD=1`; opens the ticket folder for a spec that names none (no `vault:` line) and whose index does not read | `ID TITLE NAME SPEC EXTRA TDIR IDX MODE LEVEL` (`high` for a spec with no `level:` line) |
-| `note <actor>` | the actor's note path in the vault | — |
-| `open_note <actor> <hard\|balanced\|none> <title>` | the note, if it does not exist | — |
+| `resolve_spec [ID]` | the spec by ID, or the open one on this branch (on a host, the `spec` of `ink host where`); folds a legacy folder when `FOLD=1`; opens the ticket folder for a spec that names none (no `vault:` line) and whose index does not read | `ID TITLE NAME SPEC EXTRA TDIR IDX MODE LEVEL` (`high` for a spec with no `level:` line) |
+| `note <actor>` | the actor's note path in the vault (on a host, `$HOST_NOTES/<ID>/…`) | — |
+| `open_note <actor> <hard\|balanced\|none> <title>` | the note, if it does not exist. On a host it first brings the hub's notes (`host_notes`) and logs in the note when they are not fresh or not brought (once a change of state, not once a call), and which earlier actors left no note | — |
 | `set_section <note> <Section> <file>` | replaces one section of a note with the file's body; refuses a body with nothing but blanks | — |
 | `section_line <note> <Section> <text>` | appends `- <date> — <text>` at the end of one section, the date from the clock when it is written | — |
 | `note_log <note> <line>` | appends a dated line to the note's `## Log` | — |
-| `move_card <Column> [x]` | the card under that column, blank runs squeezed | — |
-| `bump <step> <status> <line>` | the spec's and the index's frontmatter, a log line in both, *Where it stands* in the summary | — |
+| `move_card <Column> [x]` | the card under that column, blank runs squeezed; nothing on a host | — |
+| `bump <step> <status> <line>` | the spec's and the index's frontmatter, a log line in both, *Where it stands* in the summary; through `ink spec move` when the hub knows the project. On a host step `done` is refused | — |
+| `register_spec` | `ink spec new <spec file>`, so the hub reads a new spec at once; nothing on a host | — |
+| `spec_new_title <title> [mode] [level]` | on a host only: `ink spec new --title`, the hub numbers the spec and the daemon writes it into this worktree's specs directory; the printed `path` must be there with the printed id, and in this worktree's `SPEC_ROOT` (compared with `pwd -P`; the clone's is refused, naming it), and the file `resolve_spec` would take (`spec_find`), then `resolve_spec` on it; a refusal sets no variable and opens no folder; exit 3 opens nothing, and a retry with the same title returns the same spec | `ID SPEC` and `resolve_spec`'s |
+| `host_where` | runs at sourcing: `ink host where` → `folder` at 0 (its clock, `NOW` and `TODAY`, in the hub's `zone`), `stopped` at any other exit (3, or 142 when the alarm cut it) that printed a `host:` line, or at 0 with no `notes_dir`; `vault` otherwise; returns 3 when stopped | `FLOW_MODE HOST_*` |
+| `host_notes <ID>` | `ink host notes <ID>`: the hub's notes into `notes_dir/<ID>`, never over one changed here | `NOTES_FRESH NOTES_SOURCE NOTES_AS_OF` |
 | `reopen <actor> <why>` | appends *work started: <why>* to a note that ends in *feedback written*, so `next_actor` runs that actor again; does nothing for a note that is open or does not exist. Every send-back is `bump` and then this | — |
 | `set_mode <session\|subagents>` | the spec's `mode:` and the index's, the index read first so a refused one leaves the spec as it was | `MODE` |
 | `set_level <light\|medium\|high> "<who>: <why>"` | the spec's `level:` and a log line `level <level> — <who>: <why>`; refuses an unknown level, a missing who or spec file, anyone but `owner` going below the last level the owner set, and anyone but `owner` lowering it once the step is developer, qa or done | `LEVEL` |
@@ -40,8 +47,8 @@ overrides), `VAULT` (`SPEC_VAULT` overrides, default `Manager`), `BOARD`,
 | `queue_next <plan file>` | the first entry of the file's `<!-- spec-queue -->` list whose spec is not closed; returns 1 when every entry is closed, 2 for a file with no queue or an entry naming a spec with no file | `QN`, and `QID` (a spec) or `QTITLE` (a brief nobody opened) |
 | `queue_claim <plan file> <n> <ID>` | writes the ID at the front of entry `n`, keeping its title and note; refuses an entry that names a spec already | — |
 | `fold_legacy` | a six-note folder into one spec file; refuses dirty files | `SPEC` |
-| `board_init` | the seven columns, never over cards | — |
-| `board_sync` | this repository's cards rebuilt from its spec files | — |
+| `board_init` | the seven columns, never over cards; refused on a host | — |
+| `board_sync` | this repository's cards rebuilt from its spec files; refused on a host | — |
 | `vault_open` | the index and an empty summary for a spec without a folder | — |
 
 ## What to know
@@ -84,6 +91,33 @@ overrides), `VAULT` (`SPEC_VAULT` overrides, default `Manager`), `BOARD`,
   file and `mv`.
 - `bump` rewrites the spec's frontmatter with `awk` and only there: a spec quotes
   YAML often enough that a `sed` over the whole file would rewrite an example.
+
+## On a host (folder mode, INK-19)
+
+A host mission's directory has no Obsidian. At sourcing `host_where` asks `ink host where`:
+
+- **0** — this directory is on a host: `FLOW_MODE=folder`. The notes, the index and the
+  summary are files under `$HOST_NOTES/<ID>/`, written through a file beside them and a
+  rename. A path is `$HOST_NOTES/<ID>/<name>`, the ID with no dot and the name matching
+  `^[A-Za-z0-9_][A-Za-z0-9._-]{0,100}\.md$` (contract §6); the daemon carries them to the hub, which keeps the main copy and mirrors them to
+  the vault only when Obsidian is on. A path outside that folder is refused, so there is
+  no board: `move_card` does nothing and the panel's board shows the step. `bump` and
+  `set_level` go to the hub by `HOST_PROJECT` with `--timeout 8s` (the daemon waits 7);
+  no answer in time writes the spec here, and the daemon sends it later. Log times are in
+  the hub's zone. `bump done` is refused: a spec closes on the Mac. A new spec is
+  `spec_new_title`; the spec file and the extra file never enter a commit, and `main`
+  comes in by `ink host merge-main`.
+- **3** with a `host:` line (read from the local file even with the daemon down), or an
+  alarm-cut call that printed one — a host whose daemon does not answer:
+  `FLOW_MODE=stopped`, sourcing returns 3, and every writer refuses, naming `ink host run`.
+  Exit 3 with no `host:` line is not a host: the vault. Exit 0 with no `notes_dir` stops
+  too (an `ink` older than the daemon).
+- **1** (not a host, from a local file) and **2** (an `ink` without `host`), or no `ink`:
+  the vault, byte for byte as before; `flow.test.sh` compares a run against the
+  `flow.sh` of `FLOW_BASELINE` (default `28bedd4`, the commit before folder mode).
+
+On a host, sourcing, `open_note`, `bump`, `set_level` and `register_spec` survive a caller's `set -e` and `set -u` in bash and zsh: an `ink` exit is caught
+as `rc=0; out=$(…) || rc=$?`, never as `out=$(…); rc=$?`.
 
 ## Legacy folders
 

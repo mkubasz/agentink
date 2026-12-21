@@ -12,6 +12,11 @@ Three things that last, and nothing else: the **ADR**, accepted; the **plan item
 saying where the work now stands; and the spec cut to its **final record**. The
 summary in the vault is deleted; the actor notes and the post-mortem stay.
 
+**On a host** (`FLOW_MODE=folder`: `ink host where` said this directory is a host
+mission's, INK-19) the close does not run: a spec closes on the Mac, where the vault,
+the plan and the commit by path are; on the host `bump done` is refused. Say so, name
+`/spec-close $ID` on the Mac, and stop.
+
 ## Steps
 1. Source the script → `hook` → `resolve_spec $ID`. **Refuse** unless every row of the
    spec's gate table is ✅ or ⏭. ⏭ is a row whose place the owner starts (`vps`,
