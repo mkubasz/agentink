@@ -1,0 +1,12 @@
+# Hugging Face cache for the four pinned models (about 3.5 GB). ReadWriteOnce: the download Job
+# must finish (or run on the same node) before the Deployment mounts it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: encoder-models
+  namespace: agentink-inference
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 8Gi

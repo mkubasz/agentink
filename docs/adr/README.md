@@ -59,3 +59,4 @@ Status moves from *proposed* to *accepted* at the spec's close, after the gate
 is green (see `docs/specs/README.md`).
 | [0027](0027-kubernetes-deployment.md) | Kubernetes deployment (k3d, k3s, k8s) behind Traefik, with a trusted-proxy mode in inkd | proposed |
 | [0030](0030-campaigns-as-a-world-owned-module.md) | Campaigns as a world-owned module on top of Scout expeditions | proposed |
+| [0031](0031-encoder-inference-server-and-openshell-exposure.md) | Encoder inference server, OpenShell sandbox and in-cluster exposure | proposed |

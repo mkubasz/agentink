@@ -1,0 +1,1 @@
+{"model": "Qwen/Qwen3-Reranker-0.6B", "query": "What is the capital of China?", "documents": ["The capital of China is Beijing.", "Gravity is a force."], "top_n": 1, "return_documents": true}

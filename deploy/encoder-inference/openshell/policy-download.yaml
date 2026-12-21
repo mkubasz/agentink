@@ -1,0 +1,48 @@
+# OpenShell sandbox policy, phase 1: one-time model download (INK-23, ADR 0031).
+# Egress is allowed only to the Hugging Face Hub and only for the Python binary; apply
+# policy-runtime.yaml afterwards (network rules are live, `openshell policy set --wait`).
+# Lint offline: openshell policy lint deploy/encoder-inference/openshell/policy-download.yaml
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only:
+    - /usr
+    - /lib
+    - /lib64
+    - /etc
+    - /app
+  read_write:
+    - /sandbox   # persistent volume on Kubernetes: the model cache lives in /sandbox/models
+    - /tmp
+
+process:
+  run_as_user: "10001"
+  run_as_group: "10001"
+
+landlock:
+  compatibility: best_effort
+
+network_policies:
+  model_hub:
+    name: model_hub
+    endpoints:
+      # file downloads are redirected to *.hf.co CDN hosts (seen 2026-12-21); check the denial log
+      # (`openshell logs encoder`) and widen only as far as it shows.
+      - host: huggingface.co
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+      - host: "*.huggingface.co"
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+      - host: "*.hf.co"
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+    binaries:
+      - path: /usr/local/bin/python3.12   # the real binary, not a symlink
