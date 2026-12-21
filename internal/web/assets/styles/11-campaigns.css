@@ -62,3 +62,7 @@
 .empire-card-landmark { margin: 0; display: grid; justify-items: center; text-align: center; font-size: .75rem; }
 .empire-card-landmark img { width: 4.5rem; height: 4.5rem; object-fit: contain; }
 .empire-card { max-height: calc(100% - 1rem); overflow-y: auto; }
+
+.world-mode { display: flex; gap: .35rem; margin: 0 0 .75rem; }
+.world-mode .btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-fg, #fff); }
+.world-map-frame.is-covered { display: none !important; }

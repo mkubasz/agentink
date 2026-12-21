@@ -242,10 +242,9 @@ export function createEmpireMapView({ el, getTheatres, onLaunch, onOpenExpeditio
   }
 
   function render() {
-    const host = document.getElementById('scout-empire-map');
+    const host = document.getElementById('world-empire-map');
     if (!host) return;
     const data = getEmpireMap(worlds.getActive());
-    host.hidden = !data;
     if (!data) {
       host.replaceChildren();
       ui = null;

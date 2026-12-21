@@ -244,6 +244,12 @@
 
       <div id="world-chronicle" class="stronghold-chronicle" aria-label="Realm chronicle and status"></div>
 
+      <div id="world-mode" class="world-mode" role="group" data-i18n-title="worldModeLabel" aria-label="Map mode" hidden>
+        <button type="button" id="world-mode-imperium" class="btn btn-quiet btn-xs" data-i18n="worldModeImperium" aria-pressed="true">Empire map</button>
+        <button type="button" id="world-mode-settlements" class="btn btn-quiet btn-xs" data-i18n="worldModeSettlements" aria-pressed="false">Settlements</button>
+      </div>
+      <section id="world-empire-map" class="scout-empire-map" aria-label="Map" hidden></section>
+
       <div id="world-map-frame" class="world-map-frame">
         <div class="world-canvas">
           <img id="world-map-img" class="world-map-img" src="/assets/img/world-map.jpg" alt="Illustrated parchment cartographic map showing forest clearings for project villages">
@@ -854,7 +860,6 @@
         <p id="exp-scout" class="page-purpose" data-i18n="expScout" hidden>Long-running research expeditions: Scholar plots terrain stages while Scout investigates sources with equipped tools and an optional Python 3.14 + Marimo sandbox.</p>
       </header>
 
-      <section id="scout-empire-map" class="scout-empire-map" aria-label="Map" hidden></section>
 
       <section id="scout-campaigns-panel" class="scout-campaigns-panel" aria-label="Campaigns" hidden></section>
 

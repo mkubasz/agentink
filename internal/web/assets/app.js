@@ -49,6 +49,7 @@ import { createInboxView } from '/assets/app/inbox.js';
 import { createOrdersController } from '/assets/app/orders.js';
 import { createSettingsView } from '/assets/app/settings.js';
 import { createEmpireMapView } from '/assets/app/empire-map-view.js';
+import { getEmpireMap } from '/assets/app/campaigns.js';
 import { createCampaignsView } from '/assets/app/campaigns-view.js';
 import { createWorldController } from '/assets/app/world-controller.js';
 import { worldName, worldPremise, worlds } from '/assets/app/worlds.js';
@@ -486,9 +487,27 @@ const worldController = createWorldController({
     renderWorldSetting();
     renderVillageView();
     renderWorldMap();
+    renderWorldMode();
     scoutController?.render();
   },
 });
+
+/* The big Imperium map lives in the World Map view; the Expeditions view keeps the concrete expeditions. */
+let worldMode = 'imperium';
+function renderWorldMode() {
+  const toggle = document.getElementById('world-mode');
+  const host = document.getElementById('world-empire-map');
+  const frame = document.getElementById('world-map-frame');
+  if (!toggle || !host || !frame) return;
+  const has = Boolean(getEmpireMap(worlds.getActive()));
+  const imperium = has && worldMode === 'imperium';
+  toggle.hidden = !has;
+  host.hidden = !imperium;
+  frame.classList.toggle('is-covered', imperium);
+  document.getElementById('world-mode-imperium')?.setAttribute('aria-pressed', String(imperium));
+  document.getElementById('world-mode-settlements')?.setAttribute('aria-pressed', String(has && !imperium));
+  if (imperium) empireMapView?.render();
+}
 
 function renderWorldSetting() {
   const select = document.getElementById('settings-world');
@@ -673,7 +692,10 @@ function refreshInbox() {
 
       renderNavOpenCount();
       renderInbox();
-      if (state.view === 'world') renderWorldMap();
+      if (state.view === 'world') {
+        renderWorldMap();
+        renderWorldMode();
+      }
       if (state.view === 'village') renderVillageView();
       if (state.view === 'kanban') {
         renderSideQuests();
@@ -1503,7 +1525,7 @@ function openMissionTimeline(ms) {
 const scoutController = createScoutController({
   onRendered: () => {
     campaignsView.render();
-    empireMapView.render();
+    renderWorldMode();
   },
   apiFetch,
   el,
@@ -2275,6 +2297,8 @@ function init() {
   });
 
   document.getElementById('back-to-world-btn').addEventListener('click', () => switchView('world'));
+  document.getElementById('world-mode-imperium')?.addEventListener('click', () => { worldMode = 'imperium'; renderWorldMode(); });
+  document.getElementById('world-mode-settlements')?.addEventListener('click', () => { worldMode = 'settlements'; renderWorldMode(); renderWorldMap(); });
 
   document.getElementById('open-garrison-btn').addEventListener('click', () => {
     const active = getActiveVillageProject();
