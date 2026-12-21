@@ -16,3 +16,10 @@ expeditions (campaign_ref) --derived status--> marker colour + card
 - **CSP:** positions are set through the CSSOM, never `style` attributes.
 - **Why DOM and not PixiJS:** a hundred markers and one image need no GPU scene graph, and DOM gives focus,
   labels and translation for free. Revisit if markers pass a few hundred.
+
+## Cities and tabs (INK-24)
+
+- The World Map view shows only this map; the settlements mode is gone for worlds with an empire map.
+- A city is a project with an optional `place` (place id, ADR 0032); the Add City dialog picks it from a list or the map.
+- Campaigns, characters and theatre launching live in the Campaigns tab; Expeditions keeps real expeditions and the own-mission form.
+- The initial zoom is 20% below the fitted scale so the territory is visible with margin; the minimum zoom still covers the viewport.
