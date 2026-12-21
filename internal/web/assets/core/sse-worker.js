@@ -34,6 +34,7 @@ const EVENT_TYPES = [
   'ScoutWaypointUpdated',
   'VillageLayoutUpdated',
   'KnowledgeUpdated',
+  'OrdersUpdated',
 ];
 
 /** @type {Set<MessagePort>} */

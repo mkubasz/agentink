@@ -309,6 +309,8 @@ export function hashToView(hash) {
       return 'orders';
     case 'knowledge':
       return 'knowledge';
+    case 'zen':
+      return 'zen';
     default:
       return null;
   }

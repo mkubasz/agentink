@@ -49,6 +49,8 @@ import {
 } from '/assets/app/workflow-metrics.js';
 import { createInboxView } from '/assets/app/inbox.js';
 import { createOrdersController } from '/assets/app/orders.js';
+import { createZenController } from '/assets/app/zen-controller.js';
+import { ZEN_MODE_STORAGE_KEY, loadZenPreference, saveZenPreference } from '/assets/app/zen-state.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const RAIL_VIEWS = ['village', 'world', 'missions', 'inbox', 'kanban', 'orders', 'scout', 'knowledge', 'plans'];
@@ -65,10 +67,12 @@ const state = {
   workflowPresets: [],
   hubStatus: null,
   missions: [],
+  missionsLoaded: false,
   hosts: [],
   missionPreview: null,
   missionIdempKey: '',
   view: 'world',
+  zenMode: false,
   hasRoutedInitial: false,
   project: '',
   activeVillageProject: '',
@@ -661,6 +665,7 @@ function renderWaitingViews() {
   renderVillageView();
   renderInbox();
   missionsController.render();
+  if (state.zenMode) zenController.render();
   renderMissionHistoryInDialog();
   scheduleInboxTimer();
 }
@@ -680,7 +685,10 @@ function refreshMissions() {
         apiFetch('/v1/hosts').catch(() => null),
       ]);
       if (seq !== state.missionsSeq) return;
-      state.missions = next ?? [];
+      if (Array.isArray(next)) {
+        state.missions = next;
+        state.missionsLoaded = true;
+      }
       if (hostsResp) state.hosts = hostsResp.hosts ?? [];
       renderWaitingViews();
       missionsController.invalidateResume({ silent: true });
@@ -733,6 +741,7 @@ function refreshInbox() {
       }
       if (state.view === 'plans') renderPlans();
       if (state.view === 'missions') missionsController.render();
+      if (state.zenMode) zenController.render();
       missionsController.invalidateResume({ silent: true });
       stewardController?.refreshContextTray?.();
     } catch {
@@ -748,7 +757,9 @@ function refreshInbox() {
 function updateDocumentTitle() {
   const proj = getActiveVillageProject();
   let baseTitle = 'AgentInk — Forest Village & Quest Hub';
-  switch (state.view) {
+  if (state.zenMode) {
+    baseTitle = 'Zen Mode — AgentInk';
+  } else switch (state.view) {
     case 'world':
       baseTitle = 'World Map — AgentInk';
       break;
@@ -786,6 +797,9 @@ function updateDocumentTitle() {
 
 function switchView(name, updateHash = true, opts = {}) {
   if (!RAIL_VIEWS.includes(name)) return Promise.resolve();
+  if (state.zenMode && updateHash) {
+    exitZenMode({ skipHash: true });
+  }
   const prevView = state.view;
   const applySwitch = () => {
     state.view = name;
@@ -806,8 +820,8 @@ function switchView(name, updateHash = true, opts = {}) {
       }
     }
     updateDocumentTitle();
-    missionsController.setVisible(name === 'missions');
-    knowledgeController.setVisible(name === 'knowledge');
+    missionsController.setVisible(!state.zenMode && name === 'missions');
+    knowledgeController.setVisible(!state.zenMode && name === 'knowledge');
     if (name === 'orders' && !ordersController.isLoaded()) {
       void ordersController.load();
     }
@@ -825,6 +839,97 @@ function switchView(name, updateHash = true, opts = {}) {
     focusTarget,
     skipAnimation: Boolean(opts.skipAnimation) || !updateHash || !prevView || prevView === name,
   });
+}
+
+let topbarResizeObserver = null;
+let observedZenTopbar = null;
+
+function syncTopbarHeight() {
+  const target = state.zenMode
+    ? document.querySelector('.zen-topbar')
+    : document.querySelector('.top-bar');
+  const rectH = target ? Math.round(target.getBoundingClientRect().height) : 0;
+  const fallback = state.zenMode ? 44 : 48;
+  const h = Math.max(40, rectH || fallback);
+  document.documentElement.style.setProperty('--topbar-h', `${h}px`);
+}
+
+function observeZenTopbar() {
+  if (!topbarResizeObserver) return;
+  const zenBar = document.querySelector('.zen-topbar');
+  if (zenBar && zenBar !== observedZenTopbar) {
+    observedZenTopbar = zenBar;
+    topbarResizeObserver.observe(zenBar);
+  }
+}
+
+function enterZenMode({ updateHash = true, persist = true } = {}) {
+  state.zenMode = true;
+  document.body.classList.add('is-zen-mode');
+  document.getElementById('app-workspace')?.classList.add('is-zen-mode');
+  const viewZen = document.getElementById('view-zen');
+  if (viewZen) viewZen.hidden = false;
+  const toggleBtn = document.getElementById('zen-toggle-btn');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-pressed', 'true');
+    toggleBtn.classList.add('is-active');
+  }
+  if (persist) {
+    saveZenPreference(ZEN_MODE_STORAGE_KEY, '1');
+  }
+  if (updateHash) {
+    try {
+      history.replaceState(null, '', viewToHash('zen'));
+    } catch {
+      // Ignore history errors in restricted contexts.
+    }
+  }
+  missionsController.setVisible(false);
+  knowledgeController.setVisible(false);
+  zenController.setVisible(true);
+  if (!ordersController.isLoaded()) {
+    void ordersController.load();
+  }
+  observeZenTopbar();
+  syncTopbarHeight();
+  updateDocumentTitle();
+  stewardController?.refreshContextTray?.();
+}
+
+function exitZenMode({ updateHash = true, persist = true, skipHash = false } = {}) {
+  const shouldUpdateHash = updateHash && !skipHash;
+  state.zenMode = false;
+  document.body.classList.remove('is-zen-mode');
+  document.getElementById('app-workspace')?.classList.remove('is-zen-mode');
+  const viewZen = document.getElementById('view-zen');
+  if (viewZen) viewZen.hidden = true;
+  const toggleBtn = document.getElementById('zen-toggle-btn');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-pressed', 'false');
+    toggleBtn.classList.remove('is-active');
+  }
+  if (persist) {
+    saveZenPreference(ZEN_MODE_STORAGE_KEY, '0');
+  }
+  zenController.setVisible(false);
+  missionsController.setVisible(state.view === 'missions');
+  knowledgeController.setVisible(state.view === 'knowledge');
+  if (shouldUpdateHash) {
+    try {
+      history.replaceState(null, '', viewToHash(state.view));
+    } catch {
+      // Ignore history errors in restricted contexts.
+    }
+  }
+  syncTopbarHeight();
+  updateDocumentTitle();
+  renderAllViews();
+  stewardController?.refreshContextTray?.();
+}
+
+function toggleZenMode() {
+  if (state.zenMode) exitZenMode();
+  else enterZenMode();
 }
 
 function enterProjectVillage(slug) {
@@ -859,7 +964,7 @@ async function refreshAll() {
       apiFetch('/v1/workflows').catch(() => ({ workflows: [] })),
       apiFetch('/v1/workflow-presets').catch(() => ({ presets: [] })),
       apiFetch('/v1/villages').catch(() => ({ villages: [] })),
-      apiFetch('/v1/missions?limit=500').catch(() => []),
+      apiFetch('/v1/missions?limit=500').catch(() => null),
       apiFetch('/v1/specs?include_archived=true'),
       apiFetch('/v1/inbox?status=pending'),
       apiFetch(`/v1/inbox?${inboxParams}`),
@@ -895,8 +1000,9 @@ async function refreshAll() {
       }
     }
     state.workflow = state.project ? workflowForProject(state.project) : DEFAULT_WORKFLOW;
-    if (state.missionsSeq === missionsSeqAtStart) {
-      state.missions = missions ?? [];
+    if (state.missionsSeq === missionsSeqAtStart && Array.isArray(missions)) {
+      state.missions = missions;
+      state.missionsLoaded = true;
     }
     if (hostsResp) state.hosts = hostsResp.hosts ?? [];
     state.worldSpecs = worldSpecs ?? [];
@@ -925,18 +1031,25 @@ async function refreshAll() {
     if (!state.hasRoutedInitial) {
       state.hasRoutedInitial = true;
       const hashed = hashToView(window.location.hash);
-      if (hashed) {
-        switchView(hashed, false);
-      } else if (state.projects.length >= 1) {
-        /* Village opens first by default whenever at least 1 settlement exists. */
+      const savedZen = loadZenPreference(ZEN_MODE_STORAGE_KEY, '0') === '1';
+      const defaultFullView = state.projects.length >= 1 ? 'village' : 'world';
+      if (state.projects.length >= 1) {
         state.activeVillageProject = state.activeVillageProject || state.projects[0].slug;
-        switchView('village', false);
+      }
+      if (hashed === 'zen') {
+        switchView(defaultFullView, false);
+        enterZenMode({ updateHash: false, persist: true });
+      } else if (hashed) {
+        switchView(hashed, false);
       } else {
-        switchView('world', false);
+        switchView(defaultFullView, false);
+        if (savedZen) {
+          enterZenMode({ updateHash: true, persist: false });
+        }
       }
     } else {
       renderAllViews();
-      if (state.view === 'knowledge') {
+      if (!state.zenMode && state.view === 'knowledge') {
         knowledgeController.setVisible(true);
       }
       missionsController.invalidateResume({ silent: true });
@@ -946,7 +1059,19 @@ async function refreshAll() {
   } catch (err) {
     if (!state.hasRoutedInitial) {
       state.hasRoutedInitial = true;
-      switchView(hashToView(window.location.hash) || 'world', false);
+      const hashed = hashToView(window.location.hash);
+      const savedZen = loadZenPreference(ZEN_MODE_STORAGE_KEY, '0') === '1';
+      if (hashed === 'zen') {
+        switchView('world', false);
+        enterZenMode({ updateHash: false, persist: true });
+      } else if (hashed) {
+        switchView(hashed, false);
+      } else {
+        switchView('world', false);
+        if (savedZen) {
+          enterZenMode({ updateHash: true, persist: false });
+        }
+      }
     }
     const pl = document.documentElement.lang === 'pl';
     const detail = formatHubError(err, pl ? 'pl' : 'en');
@@ -965,6 +1090,7 @@ function renderAllViews() {
   renderPlans();
   ordersController.render();
   scoutController.render();
+  if (state.zenMode) zenController.render();
   if (document.getElementById('mission-dialog')?.open) {
     syncMissionProfilesAndBanner();
     renderMissionHistoryInDialog();
@@ -1149,7 +1275,17 @@ function wireSSE() {
     'InkReceived',
     'PagePublished',
   ]) {
-    es.addEventListener(evt, refreshInbox);
+    es.addEventListener(evt, () => {
+      if (
+        evt === 'QuestionAsked' ||
+        evt === 'QuestionWithdrawn' ||
+        evt === 'AnswerConfirmed' ||
+        evt === 'AnswerBatchConfirmed'
+      ) {
+        zenController.invalidateDecisions();
+      }
+      refreshInbox();
+    });
   }
 
   es.addEventListener('DeliveryFailed', (e) => {
@@ -1388,6 +1524,11 @@ const missionDialogCtrl = createMissionDialogController({
   openMissionTimeline: (ms) => openMissionTimeline(ms),
   getMissionsController: () => missionsController,
   getMissionDialogAttachments: () => missionDialogAttachments,
+  onMissionLaunched: (m) => {
+    if (!state.zenMode) return false;
+    zenController.selectMission(m.mission_id, { ensureVisible: true });
+    return true;
+  },
   selectProjectFilter,
   switchView,
   refreshAll,
@@ -1558,12 +1699,17 @@ const ordersController = createOrdersController({
     }
   },
   askStewardAboutOrder: (ord) => stewardController?.askAboutOrder?.(ord),
+  onOrdersChanged: () => zenController.refreshOrders(),
 });
 
 codeReviewModal = createCodeReviewModal({
   el,
   showBanner,
   onInsertReview: (mdText) => {
+    if (state.zenMode && zenController.insertIntoChat(mdText)) {
+      showBanner('Inserted CodeMirror review comments into Zen chat.');
+      return;
+    }
     if (missionTimeline.isOpen() && missionTimeline.insertIntoChat(mdText)) {
       showBanner('Inserted CodeMirror review comments into mission chat.');
       return;
@@ -1599,6 +1745,8 @@ function openMissionTimeline(ms) {
       project: ms.project || '',
       cwd: ms.cwd || '',
       activityTool: ms.activity_tool || '',
+      activityDetail: ms.activity_detail || '',
+      waitKeys: ms.wait_keys || [],
       awaitingPermission: ms.activity_state === 'awaiting_permission',
     },
   );
@@ -1691,6 +1839,38 @@ const knowledgeController = createKnowledgeController({
   },
 });
 
+const zenController = createZenController({
+  el,
+  apiFetch,
+  showBanner,
+  refreshAll,
+  getMissions: () => state.missions,
+  getProjects: () => state.projects,
+  getProjectFilter: () => state.project,
+  getPendingInbox: () => state.worldPendingInbox,
+  getHubStatus: () => state.hubStatus,
+  getOrders: () => ordersController.getOrders(),
+  getHosts: () => state.hosts,
+  getSpecs: () => (state.worldSpecs.length ? state.worldSpecs : state.specs),
+  isMissionsLoaded: () => Boolean(state.missionsLoaded),
+  sendMissionInput,
+  focusMission,
+  stopMission,
+  reopenMission,
+  openMissionDialog: () => openMissionDialog(getActiveVillageProject(), { allowGlobal: true }),
+  openQuestionDialog: (qid) => openQuestionDialog(qid),
+  onOpenFile: openFileInCodeMirror,
+  onOpenCode: openCodeInCodeMirror,
+  askStewardAboutDecision: (q) => stewardController?.askAboutDecision?.(q),
+  onExitZen: () => exitZenMode(),
+  onToggleSteward: () => stewardController?.toggleSheet?.(),
+  onActiveMissionChange: () => stewardController?.refreshContextChip?.(),
+  onQuestionsAnswered: (items) => {
+    missionsController.optimisticMarkAnswered(items);
+    missionsController.invalidateResume({ silent: true });
+  },
+});
+
 function init() {
   wireDialogFallbacks();
   wireThemeAndStorageSync();
@@ -1716,7 +1896,9 @@ function init() {
   missionsController.bindEvents();
   knowledgeController.bindEvents();
   ordersController.bindEvents();
+  zenController.bindEvents();
   bindBoardControls();
+  document.getElementById('zen-toggle-btn')?.addEventListener('click', () => toggleZenMode());
   /* Wire global shortcuts & Esc priority BEFORE stewardController.bindEvents()
      so #steward-add-menu state can be inspected before steward.js closes it. */
   const isEditableNode = (node) => {
@@ -1728,9 +1910,11 @@ function init() {
   };
 
   const hasOpenModalDialog = () => Boolean(document.querySelector('dialog[open]'));
+  const hasOpenNonStewardDialog = () => [...document.querySelectorAll('dialog[open]')].some((d) => d.id !== 'steward-sheet');
 
   const isInPermissionPromptContext = (digit) => {
     if (digit < 1 || digit > 4) return false;
+    if (state.zenMode) return zenController.isInPermissionContext(digit);
     if (missionTimeline.isOpen()) return true;
     const active = document.activeElement;
     if (active?.closest?.('#missions-chat-quick, #tl-chat-quick, .inbox-perm-actions, .mission-chat-quick')) {
@@ -1743,6 +1927,12 @@ function init() {
   let openCmdPalette = () => {};
 
   document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === '\\' || e.code === 'Backslash')) {
+      e.preventDefault();
+      toggleZenMode();
+      return;
+    }
+
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       openCmdPalette();
@@ -1751,6 +1941,19 @@ function init() {
 
     if (e.key === 'Escape') {
       if (e.defaultPrevented) return;
+
+      /* Let Steward's "+" context popover close on first Esc before anything underneath. */
+      const stewardAddMenu = document.getElementById('steward-add-menu');
+      if (stewardAddMenu && !stewardAddMenu.hidden) return;
+
+      /* Let open modal <dialog> (#question-dialog, #code-review-dialog, #mission-dialog, #cmd-palette-dialog) handle Escape before Zen or Steward. */
+      if (hasOpenNonStewardDialog()) return;
+
+      /* Zen Mode popovers / subview / decision collapse take precedence over docked Steward; Esc never exits Zen Mode. */
+      if (state.zenMode && zenController.handleEscape()) {
+        e.preventDefault();
+        return;
+      }
 
       /* Esc priority 1: active DSL input clear (#mtl-search / DSL bar). */
       const mtlSearch = document.getElementById('mtl-search');
@@ -1779,11 +1982,7 @@ function init() {
         return;
       }
 
-      /* Let Steward's "+" context popover close on first Esc before closing the dock itself. */
-      const stewardAddMenu = document.getElementById('steward-add-menu');
-      if (stewardAddMenu && !stewardAddMenu.hidden) return;
-
-      /* Esc priority 2: let open modal <dialog> handle Escape (never close Steward underneath). */
+      /* Esc priority 2: let any remaining open modal <dialog> handle Escape (never close Steward underneath). */
       if (hasOpenModalDialog()) return;
 
       /* Esc priority 3: close docked Estate Steward (#steward-sheet). */
@@ -1800,6 +1999,7 @@ function init() {
     if (/^[1-9]$/.test(e.key)) {
       const digit = Number.parseInt(e.key, 10);
       if (isInPermissionPromptContext(digit)) return;
+      if (state.zenMode) return;
       e.preventDefault();
       switchView(RAIL_VIEWS[digit - 1]);
     }
@@ -1859,6 +2059,10 @@ function init() {
     const rawId = String(target?.id || '').trim();
     const targetProject = String(target?.project || '').trim();
     const rawView = String(target?.view || '').trim();
+
+    if (state.zenMode) {
+      exitZenMode({ skipHash: true });
+    }
 
     if (targetType === 'view') {
       const view = rawView || rawId;
@@ -2124,6 +2328,8 @@ function init() {
       plans: state.plans || [],
       activeMissions: (state.missions || []).filter((m) => m.status === 'running' || m.status === 'queued').length,
       expeditionsCount: (scoutController.getExpeditions() || []).length,
+      zenMode: state.zenMode,
+      activeZenMission: state.zenMode ? zenController.getActiveMissionSnapshot() : null,
     }),
     spotlight: spotlightInPanel,
     navigate: async ({ view, project, spec_id, question_id }) => {
@@ -2132,7 +2338,12 @@ function init() {
         const sel = document.getElementById('project-filter');
         if (sel) sel.value = project;
       }
-      if (view) switchView(view);
+      if (view === 'zen') {
+        enterZenMode();
+      } else if (view) {
+        if (state.zenMode) exitZenMode({ skipHash: true });
+        switchView(view);
+      }
       if (spec_id && project) {
         await openSpecDialog(project, spec_id);
       } else if (question_id) {
@@ -2220,6 +2431,7 @@ function init() {
       { kind: 'View', label: 'Scout Expeditions', sub: 'Shortcut 7', run: () => switchView('scout') },
       { kind: 'View', label: 'Knowledge Graph', sub: 'Shortcut 8', run: () => switchView('knowledge') },
       { kind: 'View', label: 'Base Plans', sub: 'Shortcut 9', run: () => switchView('plans') },
+      { kind: 'View', label: 'Zen Mode', sub: 'Shortcut ⌘\\', run: () => toggleZenMode() },
       { kind: 'Action', label: '+ New Mission', sub: 'Open Garrison', run: () => openMissionDialog(getActiveVillageProject(), { allowGlobal: true }) },
       { kind: 'Action', label: 'Toggle Estate Steward', sub: '⌘.', run: () => stewardController?.toggleSheet?.() },
       { kind: 'Action', label: 'Open AI Visualization Studio', sub: 'Graph / Impact / Canvas', run: () => stewardController?.openVizStudio?.({ mode: 'graph' }) },
@@ -2315,6 +2527,13 @@ function init() {
   window.addEventListener('hashchange', () => {
     const target = hashToView(window.location.hash);
     if (!target) return;
+    if (target === 'zen') {
+      if (!state.zenMode) enterZenMode({ updateHash: false, persist: true });
+      return;
+    }
+    if (state.zenMode) {
+      exitZenMode({ skipHash: true, persist: true });
+    }
     if (target !== state.view) {
       switchView(target, false);
     } else {
@@ -2434,16 +2653,14 @@ function init() {
   document.getElementById('kanban-new-spec-btn')?.addEventListener('click', openNewSpecTask);
   document.getElementById('kanban-empty-new-spec-btn')?.addEventListener('click', openNewSpecTask);
 
-  /* Keep --topbar-h synced with actual header height (handles wrap / large density) */
+  /* Keep --topbar-h synced with actual header height (.zen-topbar in Zen Mode, .top-bar in Full Mode) */
   const topBarEl = document.querySelector('.top-bar');
-  if (topBarEl && typeof ResizeObserver === 'function') {
-    const syncTopbarHeight = () => {
-      const h = Math.max(48, Math.round(topBarEl.getBoundingClientRect().height));
-      document.documentElement.style.setProperty('--topbar-h', `${h}px`);
-    };
-    syncTopbarHeight();
-    new ResizeObserver(syncTopbarHeight).observe(topBarEl);
+  if (typeof ResizeObserver === 'function') {
+    topbarResizeObserver = new ResizeObserver(syncTopbarHeight);
+    if (topBarEl) topbarResizeObserver.observe(topBarEl);
+    observeZenTopbar();
   }
+  syncTopbarHeight();
 
   /* Dismiss <details class="options-menu"> popovers on outside click (Escape is handled in unified priority handler above). */
   document.addEventListener('click', (e) => {

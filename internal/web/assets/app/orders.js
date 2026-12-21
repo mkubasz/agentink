@@ -220,6 +220,7 @@ export function createOrdersController(ctx = {}) {
     getPendingInbox,
     openMissionWithPrompt,
     askStewardAboutOrder,
+    onOrdersChanged,
     storage = typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null,
     debounceMs = 600,
   } = ctx;
@@ -297,6 +298,10 @@ export function createOrdersController(ctx = {}) {
     return orders.find((o) => o.id === ui.selectedId) || orders[0] || null;
   }
 
+  function notifyOrdersChanged() {
+    onOrdersChanged?.([...orders]);
+  }
+
   function replaceOrderInMemory(normalized) {
     const idx = orders.findIndex((o) => o.id === normalized.id);
     if (idx >= 0) {
@@ -304,6 +309,7 @@ export function createOrdersController(ctx = {}) {
     } else {
       orders.unshift(normalized);
     }
+    notifyOrdersChanged();
   }
 
   function mergeOrdersFromBackend(rawList) {
@@ -319,6 +325,7 @@ export function createOrdersController(ctx = {}) {
     if (!orders.some((o) => o.id === ui.selectedId)) {
       ui.selectedId = orders[0]?.id || '';
     }
+    notifyOrdersChanged();
   }
 
   function updateSaveStatusUI(id) {
@@ -975,6 +982,7 @@ export function createOrdersController(ctx = {}) {
       promptSaves.delete(ord.id);
       runErrors.delete(ord.id);
       orders = orders.filter((o) => o.id !== ord.id);
+      notifyOrdersChanged();
       ui.selectedId = orders[0]?.id || '';
       ui.confirmDeleteOrderId = '';
       ui.editingMeta = false;
@@ -1069,6 +1077,7 @@ export function createOrdersController(ctx = {}) {
       if (res?.order) {
         const fresh = normalizeOrder(res.order);
         orders.unshift(fresh);
+        notifyOrdersChanged();
         ui.selectedId = fresh.id;
         ui.tab = 'library';
         ui.rejectOpen = false;
@@ -2487,6 +2496,7 @@ export function createOrdersController(ctx = {}) {
       syncCollapsed();
     },
     load,
+    getOrders: () => [...orders],
     selectOrder,
     isDirty,
     isLoaded() {

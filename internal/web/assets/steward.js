@@ -189,6 +189,11 @@ export function createStewardController(host) {
       topBtn.classList.toggle('is-open', open);
       topBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
+    const zenBtn = document.getElementById('zen-steward-btn');
+    if (zenBtn) {
+      zenBtn.classList.toggle('is-active', open);
+      zenBtn.setAttribute('aria-pressed', open ? 'true' : 'false');
+    }
     if (open && window.innerWidth < 1560 && typeof host.onDockOpenedNarrow === 'function') {
       host.onDockOpenedNarrow();
     }
@@ -449,6 +454,27 @@ export function createStewardController(host) {
 
   function activeTabContextChip() {
     const snap = host.getEstateSnapshot ? host.getEstateSnapshot() : {};
+    if (snap.zenMode && snap.activeZenMission) {
+      const zm = snap.activeZenMission;
+      const profile = zm.profile || 'agent';
+      const project = zm.project || (state.language === 'pl' ? 'globalna' : 'global');
+      const st = zm.state || zm.status || 'active';
+      const pending = Array.isArray(zm.pending_decisions) ? zm.pending_decisions : [];
+      const pendingSummary = pending.length
+        ? `${pending.length} (${pending.map((d) => d.question_id || d.title).filter(Boolean).join(', ')})`
+        : '0';
+      return {
+        label: `Zen: ${profile} · ${project} (${st})`,
+        promptNote: `[Active UI Tab Context] Zen Mode — mission_id: ${zm.mission_id}, profile: ${profile}, project: ${project}, state: ${st}${zm.latest_command ? `, latest_command: ${zm.latest_command}` : ''}, pending_decisions: ${pendingSummary}.`,
+      };
+    }
+    if (snap.zenMode) {
+      const proj = snap.projectFilter || (state.language === 'pl' ? 'wszystkie projekty' : 'all projects');
+      return {
+        label: `Zen: ${proj}`,
+        promptNote: `[Active UI Tab Context] Zen Mode (no active agent tab), Project filter: ${proj}, Open questions: ${snap.openQuestions ?? 0}, Active missions: ${snap.activeMissions ?? 0}.`,
+      };
+    }
     const view = snap.activeView || 'village';
     const proj = snap.projectFilter || (state.language === 'pl' ? 'wszystkie projekty' : 'all projects');
     const prefix = tr().ctxTabPrefix || 'Tab';
@@ -909,6 +935,7 @@ export function createStewardController(host) {
     askAboutDecision,
     askAboutOrder,
     refreshContextTray: renderContextTray,
+    refreshContextChip: renderContextTray,
     openVizStudio: (opts) => vizStudio.open(opts),
     getSessionId: () => state.sessionId,
     isSessionBootstrapped: () => state.sessionBootstrapped,

@@ -29,6 +29,7 @@ export function createMissionDialogController(ctx) {
     openMissionTimeline,
     getMissionsController,
     getMissionDialogAttachments,
+    onMissionLaunched,
     selectProjectFilter,
     switchView,
     refreshAll,
@@ -863,7 +864,7 @@ export function createMissionDialogController(ctx) {
 
   function openLaunchedMission(m) {
     const project = m.project || '';
-    if (state.project && state.project !== project) {
+    if (state.project && state.project !== project && !state.zenMode) {
       selectProjectFilter(project);
     }
     /* Bump missions sequence so any older in-flight list refresh cannot overwrite the newly launched mission. */
@@ -871,6 +872,9 @@ export function createMissionDialogController(ctx) {
     /* selectRun falls back to the first run when the list does not hold the id yet. */
     if (!state.missions.some((x) => x.mission_id === m.mission_id)) {
       state.missions = [m, ...state.missions];
+    }
+    if (typeof onMissionLaunched === 'function' && onMissionLaunched(m) === true) {
+      return;
     }
     getMissionsController()?.selectRun(m.mission_id);
     switchView('missions');

@@ -2220,3 +2220,106 @@ func assertVillageWebPAssetsServed(t *testing.T, h http.Handler) {
 	}
 }
 
+func TestWebHandler_INK23ZenModeInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	get := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := get("/")
+	css := get("/assets/styles.css")
+	zenStateJS := get("/assets/app/zen-state.js")
+	zenControllerJS := get("/assets/app/zen-controller.js")
+	sseWorkerJS := get("/assets/core/sse-worker.js")
+	realtimeJS := get("/assets/core/realtime.js")
+	appJS := panelJS(t)
+
+	// 1. Entry toggle in .top-bar and Zen workspace container inside #main-content.
+	topBarHTML := extractHTMLBlock(t, html, `<header class="top-bar">`, `</header>`)
+	assertContainsEvery(t, ".top-bar", topBarHTML, []string{
+		`id="zen-toggle-btn"`,
+		`data-i18n="zenMode"`,
+	})
+
+	viewZenHTML := extractHTMLBlock(t, html, `<section id="view-zen"`, `</section>`)
+	assertContainsEvery(t, "#view-zen", viewZenHTML, []string{
+		`id="view-zen"`,
+		`class="zen-shell"`,
+		`hidden`,
+	})
+
+	// Zero PL/EN language switcher inside #view-zen or zen-controller.js (belongs only in #profile-dialog).
+	for _, forbidden := range []string{"profile-lang-bar", "data-panel-lang"} {
+		if strings.Contains(viewZenHTML, forbidden) {
+			t.Errorf("#view-zen must not contain %q (language switcher belongs only in #profile-dialog)", forbidden)
+		}
+
+		if strings.Contains(zenControllerJS, forbidden) {
+			t.Errorf("app/zen-controller.js must not render %q (language switcher belongs only in #profile-dialog)", forbidden)
+		}
+	}
+
+	// 2. Merged /assets/styles.css includes 10-zen.css rules and selectors.
+	assertContainsEvery(t, "styles.css", css, []string{
+		".zen-topbar",
+		".zen-timeline-list",
+		".zen-stage-strip",
+		"body.is-zen-mode",
+	})
+
+	// 3. Zen modules serve 200 and expose required exports & DOM IDs with zero CSP sinks.
+	assertContainsEvery(t, "app/zen-state.js", zenStateJS, []string{
+		"ZEN_MODE_STORAGE_KEY",
+		"classifyZenTabState",
+		"extractCapturedCommands",
+		"syncPinnedFinishedTabs",
+		"stepNeovimChord",
+	})
+
+	assertContainsEvery(t, "app/zen-controller.js", zenControllerJS, []string{
+		"createZenController",
+		"zen-timeline-list",
+		"zen-stage-strip",
+		"zen-topbar",
+		"ZEN_DECISION_IDS",
+	})
+
+	for name, src := range map[string]string{
+		"app/zen-state.js":      zenStateJS,
+		"app/zen-controller.js": zenControllerJS,
+	} {
+		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+			if strings.Contains(src, bad) {
+				t.Errorf("%s contains forbidden DOM/CSP sink %q", name, bad)
+			}
+		}
+	}
+
+	// 4. OrdersUpdated is registered in both SharedWorker and direct realtime SSE clients.
+	assertContainsEvery(t, "core/sse-worker.js", sseWorkerJS, []string{"'OrdersUpdated'"})
+	assertContainsEvery(t, "core/realtime.js", realtimeJS, []string{"'OrdersUpdated'"})
+
+	// 5. Shell wiring in app.js connects Zen Mode without breaking Steward or duplicating streams.
+	assertContainsEvery(t, "app.js", appJS, []string{
+		"createZenController",
+		"enterZenMode",
+		"exitZenMode",
+		"ZEN_MODE_STORAGE_KEY",
+		"zenController.insertIntoChat",
+		"zenController.handleEscape",
+		"zenController.isInPermissionContext",
+		"activeZenMission",
+	})
+}

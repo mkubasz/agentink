@@ -1,0 +1,1907 @@
+/* ==========================================================================
+   AgentInk — INK-23 Zen Mode ("Leśny zielnik" · Operate)
+   1:1 port of approved Phase 1 v3 prototype using 00-tokens.css palette.
+   Strict CSP: zero external URLs, explicit data-theme="dark" overrides only.
+   ========================================================================== */
+
+:root {
+  --zen-topbar-h: 44px;
+  --zen-elevated: #f1e9d6;
+  --zen-surface: #fdf9ec;
+  --zen-surface-hover: #eae0c8;
+  --zen-rule: rgba(122, 102, 64, 0.52);
+  --zen-primary-soft: #e3ecd8;
+  --zen-secondary-soft: #e8f0d8;
+  --zen-warning-soft: #f5e9cc;
+  --zen-warning-border: #cfb176;
+  --zen-destructive-soft: #f7e1db;
+  --zen-agent-border: #c6b8dc;
+  --zen-agent-surface: #f4f0f8;
+  --zen-shadow-popover: 0 12px 28px rgba(28, 33, 21, 0.16);
+  --zen-shadow-pill: 0 6px 16px rgba(28, 33, 21, 0.16);
+}
+
+:root[data-theme="dark"],
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  --zen-elevated: #1c2114;
+  --zen-surface: #23281a;
+  --zen-surface-hover: #2c3221;
+  --zen-rule: rgba(151, 144, 114, 0.45);
+  --zen-primary-soft: #26331b;
+  --zen-secondary-soft: #24301f;
+  --zen-warning-soft: #352d1a;
+  --zen-warning-border: #7a6330;
+  --zen-destructive-soft: #3b221e;
+  --zen-agent-border: #524670;
+  --zen-agent-surface: #1d1a26;
+  --zen-shadow-popover: 0 14px 34px rgba(0, 0, 0, 0.52);
+  --zen-shadow-pill: 0 8px 20px rgba(0, 0, 0, 0.48);
+}
+
+/* ---------- Full Panel <-> Zen Mode Shell Switch ---------- */
+body.is-zen-mode {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body.is-zen-mode .top-bar,
+body.is-zen-mode .rpg-rail,
+body.is-zen-mode .view-panel {
+  display: none !important;
+}
+
+body.is-zen-mode .app-workspace {
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
+body.is-zen-mode .app-workspace > .shell {
+  padding: 0;
+  margin: 0;
+  max-width: none;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Float status banner inside Zen Mode so it never pushes the layout or causes double scroll */
+body.is-zen-mode #status-banner {
+  position: fixed;
+  top: calc(var(--topbar-h, 44px) + 10px);
+  right: 16px;
+  z-index: 120;
+  margin: 0;
+  max-width: min(480px, calc(100vw - 32px));
+  border-radius: var(--radius-pill);
+  padding: 7px 14px;
+  font-size: 12.5px;
+  box-shadow: var(--zen-shadow-pill);
+}
+
+@media (min-width: 1080px) {
+  body.is-zen-mode .app-workspace.is-steward-open #status-banner {
+    right: calc(var(--steward-w) + 16px);
+  }
+}
+
+/* Top-bar Zen entry button in Full Panel */
+.zen-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- Zen Shell Container ---------- */
+.zen-shell {
+  flex: 1 1 auto;
+  height: 100dvh;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding-top: var(--topbar-h, var(--zen-topbar-h));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.zen-shell[hidden] {
+  display: none !important;
+}
+
+/* ---------- 44px Zen Topbar (0px flush above docked #steward-sheet) ---------- */
+.zen-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--zen-topbar-h);
+  min-height: var(--zen-topbar-h);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+  background: var(--zen-elevated);
+  border-bottom: 1px solid var(--border);
+}
+
+.zen-topbar-left,
+.zen-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.zen-bar-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.zen-kbd-hint {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted-fg);
+  line-height: 1.3;
+}
+
+.zen-bar-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.zen-bar-btn:hover {
+  background: var(--zen-surface);
+  border-color: var(--border);
+}
+
+.zen-exit-btn {
+  border-color: var(--border);
+  background: var(--zen-surface);
+}
+
+.zen-exit-arrow {
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.zen-scope-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  border: 1px solid var(--border-soft);
+  max-width: 340px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.zen-scope-group::-webkit-scrollbar {
+  display: none;
+}
+
+.zen-scope-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted-fg);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.zen-scope-pill:hover {
+  color: var(--fg);
+}
+
+.zen-scope-pill.is-active {
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+
+.zen-dismiss-finished-btn {
+  font-size: 12px;
+  color: var(--muted-fg);
+}
+
+.zen-dismiss-finished-btn:hover {
+  color: var(--fg);
+}
+
+.zen-new-mission-btn {
+  border-color: var(--border-soft);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.zen-inbox-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--attention-border);
+  background: var(--attention);
+  color: var(--warning);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 150ms ease;
+}
+
+.zen-inbox-pill:hover {
+  filter: brightness(0.97);
+}
+
+.zen-steward-toggle {
+  border-color: var(--zen-agent-border);
+  background: var(--agent-soft);
+  color: var(--agent);
+}
+
+.zen-steward-toggle:hover {
+  background: var(--zen-agent-surface);
+  border-color: var(--agent);
+}
+
+.zen-steward-toggle.is-active {
+  border-color: var(--agent);
+}
+
+/* ---------- Status Dots ---------- */
+.zen-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.zen-status-dot.is-decision,
+.zen-status-dot.is-attention {
+  background: var(--destructive);
+}
+
+.zen-status-dot.is-working {
+  background: var(--primary);
+}
+
+.zen-status-dot.is-waiting {
+  background: var(--warning);
+}
+
+.zen-status-dot.is-finished {
+  background: var(--secondary);
+  border: 1px solid var(--secondary-fg);
+}
+
+.zen-status-dot.is-stopped {
+  background: var(--destructive);
+}
+
+/* ---------- Workspace Column ---------- */
+.zen-workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.zen-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- Horizontal Draggable Tab Strip ---------- */
+.zen-tabbar-wrap {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.zen-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.zen-tabbar::-webkit-scrollbar {
+  display: none;
+}
+
+.zen-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-soft);
+  background: var(--zen-elevated);
+  color: var(--muted-fg);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: grab;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
+}
+
+.zen-tab:active {
+  cursor: grabbing;
+}
+
+.zen-tab.is-dragging {
+  opacity: 0.44;
+}
+
+.zen-tab.is-drag-before::before,
+.zen-tab.is-drag-after::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  pointer-events: none;
+}
+
+.zen-tab.is-drag-before::before {
+  left: -5px;
+}
+
+.zen-tab.is-drag-after::after {
+  right: -5px;
+}
+
+.zen-tab:hover {
+  background: var(--zen-surface);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.zen-tab.is-active {
+  background: var(--zen-surface);
+  border-color: var(--primary);
+  color: var(--fg);
+}
+
+.zen-tab.state-decision {
+  background: var(--attention);
+  border-color: var(--attention-border);
+  color: var(--fg);
+}
+
+.zen-tab.state-decision.is-active {
+  border-color: var(--destructive);
+}
+
+.zen-tab.state-stopped {
+  border-color: var(--attention-border);
+}
+
+.zen-tab.state-stopped.is-active {
+  border-color: var(--destructive);
+}
+
+.zen-tab.is-idle-stale,
+.zen-tab.is-spec-done-open {
+  border-style: dashed;
+}
+
+.zen-tab-main {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.zen-tab-profile {
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.zen-tab-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-fg);
+}
+
+.zen-tab-state-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  line-height: 1.4;
+}
+
+.zen-tab-state-pill.is-decision {
+  background: var(--destructive);
+  color: var(--destructive-fg);
+}
+
+.zen-tab-state-pill.is-working {
+  background: var(--zen-primary-soft);
+  color: var(--primary);
+}
+
+.zen-tab-state-pill.is-waiting {
+  background: var(--zen-warning-soft);
+  color: var(--warning);
+}
+
+.zen-tab-state-pill.is-finished {
+  background: var(--secondary);
+  color: var(--secondary-fg);
+}
+
+.zen-tab-state-pill.is-stopped {
+  background: var(--zen-destructive-soft);
+  color: var(--destructive);
+}
+
+.zen-tab-subcue {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-fg);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.zen-tab-close {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 2px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background: transparent;
+  color: var(--muted-fg);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.zen-tab-close:hover {
+  background: var(--zen-surface-hover);
+  color: var(--fg);
+}
+
+.zen-tab-right-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.zen-chord-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--primary);
+  background: var(--zen-primary-soft);
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.zen-tab-shortcuts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  color: var(--muted-fg);
+  font-size: 11px;
+}
+
+.zen-shortcut-hint-text {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-fg);
+  white-space: nowrap;
+}
+
+.zen-shortcuts-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--zen-surface);
+  color: var(--muted-fg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.zen-shortcuts-btn:hover,
+.zen-shortcuts-btn[aria-expanded="true"] {
+  background: var(--zen-primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* ---------- Active Agent Context Header ---------- */
+.zen-agent-header {
+  flex: 0 0 auto;
+  border-bottom: 1px dotted var(--zen-rule);
+  background: var(--bg);
+}
+
+.zen-agent-header-inner {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 8px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.zen-agent-ident {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.zen-agent-name {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.zen-agent-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--agent-soft);
+  color: var(--agent);
+}
+
+.zen-reason-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--zen-warning-border);
+  background: var(--zen-warning-soft);
+  color: var(--warning);
+}
+
+.zen-agent-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.zen-agent-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.zen-live-cmd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--zen-surface);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--fg);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zen-silence-chip {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--zen-warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--zen-warning-border);
+}
+
+.zen-critical-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--attention);
+  color: var(--destructive);
+  border: 1px solid var(--attention-border);
+}
+
+/* Per-Tab Sub-View Segmented Switch (Chat | Stream | Diff) */
+.zen-subview-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--zen-elevated);
+}
+
+.zen-subview-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-fg);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.zen-subview-btn:hover {
+  color: var(--fg);
+}
+
+.zen-subview-btn.is-active {
+  background: var(--zen-surface);
+  color: var(--fg);
+  border-color: var(--primary);
+}
+
+.zen-subview-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--muted-fg);
+}
+
+.zen-subview-btn.is-active .zen-subview-count {
+  background: var(--zen-primary-soft);
+  color: var(--primary);
+}
+
+/* ---------- Inline Decision Card & Terminal Permission Banner ---------- */
+.zen-decision-slot {
+  flex: 0 0 auto;
+  padding: 10px 20px 2px;
+  max-height: min(48dvh, 430px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.zen-decision-card {
+  max-width: 78ch;
+  margin: 0 auto;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--attention-border);
+  background: var(--zen-surface);
+  padding: 12px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.zen-round-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--zen-elevated);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.zen-decision-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.zen-decision-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.zen-decision-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.24;
+  color: var(--fg);
+}
+
+.zen-decision-context {
+  font-size: 13px;
+  color: var(--muted-fg);
+  line-height: 1.45;
+}
+
+.zen-decision-context p:first-child {
+  margin-top: 0;
+}
+
+.zen-decision-context p:last-child {
+  margin-bottom: 0;
+}
+
+.zen-critical-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--attention-border);
+  background: var(--attention);
+  color: var(--destructive);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.zen-decision-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zen-decision-form .stamp-group {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--attention-border);
+  background: var(--zen-destructive-soft);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.zen-decision-form .option-card {
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.zen-decision-form .option-card:has(input:checked) {
+  background: var(--zen-primary-soft);
+  border-color: var(--primary);
+}
+
+.zen-decision-form .text-area {
+  min-height: 44px;
+  background: var(--bg);
+}
+
+.zen-decision-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dotted var(--zen-rule);
+}
+
+.zen-decision-footer-left,
+.zen-decision-footer-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.zen-decision-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--muted-fg);
+}
+
+/* Terminal Permission Quick Banner */
+.zen-perm-slot {
+  flex: 0 0 auto;
+  padding: 8px 20px 0;
+}
+
+.zen-perm-banner {
+  max-width: 78ch;
+  margin: 0 auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--zen-warning-border);
+  background: var(--zen-warning-soft);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zen-perm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.zen-perm-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--warning);
+}
+
+.zen-perm-cmd {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--zen-surface);
+  color: var(--fg);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.zen-perm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- Timeline Wrap — #zen-timeline-list is the SOLE vertical scroll container ---------- */
+.zen-timeline-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.zen-timeline-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  list-style: none;
+  margin: 0;
+  padding: 12px max(20px, calc((100% - 78ch) / 2)) 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zen-timeline-list.is-stream-mode {
+  padding: 12px max(20px, calc((100% - 960px) / 2)) 24px;
+  gap: 6px;
+}
+
+/* Chat-axis message cards inside #zen-timeline-list */
+.zen-timeline-list .timeline-row {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-soft);
+  background: var(--zen-surface);
+  padding: 10px 14px;
+}
+
+.zen-timeline-list .timeline-row.is-prompt {
+  align-self: flex-end;
+  max-width: 86%;
+  background: var(--zen-primary-soft);
+  border-color: var(--secondary);
+}
+
+.zen-timeline-list .timeline-row.is-tool_failed {
+  background: var(--zen-destructive-soft);
+  border-color: var(--attention-border);
+}
+
+.zen-timeline-list.is-stream-mode .timeline-row {
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  max-width: none;
+  align-self: stretch;
+  font-size: 12.5px;
+}
+
+/* Collapsible consecutive tool-call group (<details class="timeline-tool-group">) */
+.zen-timeline-list .timeline-tool-group,
+.timeline-tool-group {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-soft);
+  background: var(--zen-elevated);
+  overflow: hidden;
+  list-style: none;
+}
+
+.timeline-tool-group > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted-fg);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.timeline-tool-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.timeline-tool-group > summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 6px;
+  font-size: 11px;
+  transition: transform 150ms ease;
+}
+
+.timeline-tool-group[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.timeline-tool-group > summary:hover {
+  background: var(--zen-surface);
+  color: var(--fg);
+}
+
+.timeline-tool-group-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border-top: 1px dotted var(--zen-rule);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.timeline-tool-group-list .timeline-row {
+  padding: 6px 9px;
+  background: var(--zen-surface);
+  border-color: var(--border-soft);
+  font-size: 12px;
+}
+
+/* Empty State inside Zen Mode */
+.zen-empty-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.zen-empty-card {
+  max-width: 52ch;
+  padding: 22px 24px;
+  border-radius: var(--radius-lg);
+  border: 1px dashed var(--border);
+  background: var(--zen-surface);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.zen-empty-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.zen-empty-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-fg);
+}
+
+.zen-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* Floating Unread Jump Pill */
+.zen-jump-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 15;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: var(--primary-fg);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--zen-shadow-pill);
+  cursor: pointer;
+  transition: transform 160ms ease, filter 150ms ease;
+}
+
+.zen-jump-pill:hover {
+  filter: brightness(1.07);
+}
+
+/* ---------- Scalable In-Tab Diff Workspace (beside docked Steward) ---------- */
+.zen-diff-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  padding: 12px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zen-diff-pane-inner {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zen-diff-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.zen-diff-filter-input {
+  width: min(320px, 100%);
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--zen-surface);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+}
+
+.zen-diff-filter-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.zen-diff-changes-host {
+  padding: 0;
+}
+
+.zen-diff-changes-host .mc-files {
+  max-height: clamp(240px, 52vh, 620px);
+}
+
+.zen-diff-changes-host .mc-editor {
+  height: clamp(260px, 52vh, 640px);
+}
+
+/* Collapsible Captured Commands Panel in Diff Workspace */
+.zen-diff-cmds-panel {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--zen-elevated);
+  overflow: hidden;
+}
+
+.zen-diff-cmds-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--fg);
+  cursor: pointer;
+  user-select: none;
+}
+
+.zen-diff-cmds-summary::-webkit-details-marker {
+  display: none;
+}
+
+.zen-diff-cmds-summary:hover {
+  background: var(--zen-surface);
+}
+
+.zen-diff-cmds-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border-top: 1px dotted var(--zen-rule);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.zen-diff-cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--zen-surface);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.zen-diff-cmd-item.is-failed {
+  border-color: var(--attention-border);
+  background: var(--zen-destructive-soft);
+  color: var(--destructive);
+}
+
+.zen-diff-cmd-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.zen-diff-cmd-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zen-diff-cmd-status {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted-fg);
+  flex-shrink: 0;
+}
+
+/* ---------- Bounded Work Stage & Live Telemetry Strip ---------- */
+.zen-stage-strip {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 2;
+  border-top: 1px solid var(--border-soft);
+  background: var(--zen-elevated);
+  padding: 7px 14px;
+}
+
+.zen-stage-inner {
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.zen-stage-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.zen-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--zen-surface);
+  color: var(--fg);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.zen-stage-pill.is-stopped {
+  border-color: var(--attention-border);
+  background: var(--zen-destructive-soft);
+  color: var(--destructive);
+}
+
+.zen-stage-pill.is-finished {
+  border-color: var(--secondary);
+  background: var(--zen-secondary-soft);
+  color: var(--secondary-fg);
+}
+
+.zen-stage-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-fg);
+}
+
+.zen-stage-step {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.zen-stage-step.is-done {
+  color: var(--primary);
+}
+
+.zen-stage-step.is-current {
+  background: var(--zen-primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.zen-stage-mid {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.zen-stage-cmd-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: 100%;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--zen-surface);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.zen-stage-cmd-btn:hover {
+  background: var(--zen-surface-hover);
+  border-color: var(--input);
+}
+
+.zen-stage-cmd-btn.is-failed {
+  border-color: var(--attention-border);
+  background: var(--zen-destructive-soft);
+  color: var(--destructive);
+}
+
+.zen-stage-cmd-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zen-stage-cmd-count {
+  font-size: 10.5px;
+  color: var(--muted-fg);
+  flex-shrink: 0;
+}
+
+.zen-stage-changes-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--zen-surface);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.zen-stage-changes-btn:hover {
+  background: var(--zen-primary-soft);
+  border-color: var(--primary);
+}
+
+.zen-stage-changes-btn.has-critical {
+  border-color: var(--attention-border);
+}
+
+.zen-file-stat-add {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.zen-file-stat-del {
+  color: var(--destructive);
+  font-weight: 700;
+}
+
+.zen-stage-crit-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--attention);
+  color: var(--destructive);
+}
+
+.zen-stage-diff-arrow {
+  color: var(--primary);
+  font-weight: 800;
+}
+
+/* ---------- Bottom Composer & Read-only Banner ---------- */
+.zen-composer-dock {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--border);
+  background: var(--zen-elevated);
+  padding: 10px 16px 12px;
+}
+
+.zen-composer-form,
+.zen-readonly-banner {
+  max-width: 78ch;
+  margin: 0 auto;
+  position: relative;
+}
+
+.zen-readonly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--attention-border);
+  background: var(--zen-destructive-soft);
+  color: var(--destructive);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.zen-readonly-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.zen-attachments-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.zen-path-picker {
+  margin-bottom: 6px;
+}
+
+.zen-composer-box {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--input);
+  background: var(--zen-surface);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.zen-composer-box:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--zen-primary-soft);
+}
+
+.zen-composer-box.is-disabled {
+  opacity: 0.65;
+  background: var(--bg);
+}
+
+.zen-composer-box.is-dragover {
+  border-color: var(--primary);
+  outline: 2px dashed var(--primary);
+  outline-offset: -3px;
+}
+
+.zen-chat-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 9px 12px 6px;
+  resize: none;
+  min-height: 48px;
+  max-height: 140px;
+}
+
+.zen-chat-input:focus {
+  outline: none;
+}
+
+.zen-composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-top: 1px dotted var(--zen-rule);
+}
+
+.zen-composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.zen-tool-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.zen-tool-btn:hover:not(:disabled) {
+  background: var(--zen-surface-hover);
+  border-color: var(--input);
+}
+
+.zen-tool-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.zen-tool-mono {
+  font-family: var(--font-mono);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.zen-composer-hint {
+  font-size: 11.5px;
+  color: var(--muted-fg);
+  margin-left: 4px;
+}
+
+.zen-send-btn {
+  min-height: 29px;
+  padding: 5px 14px;
+}
+
+/* ---------- Fixed Floating Popovers (escaped from overflow containers) ---------- */
+.zen-cmd-popover {
+  position: fixed;
+  z-index: 95;
+  width: min(440px, calc(100vw - 24px));
+  max-height: 340px;
+  overflow-y: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--zen-surface);
+  box-shadow: var(--zen-shadow-popover);
+  padding: 6px;
+}
+
+.zen-cmd-group-title {
+  padding: 6px 8px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+}
+
+.zen-cmd-item {
+  width: 100%;
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  padding: 7px 9px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  font-family: var(--font-body);
+}
+
+.zen-cmd-item:hover,
+.zen-cmd-item.is-active {
+  background: var(--zen-primary-soft);
+  border-color: var(--secondary);
+}
+
+.zen-cmd-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.zen-cmd-label {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.zen-cmd-desc {
+  font-size: 12px;
+  color: var(--muted-fg);
+}
+
+.zen-cmd-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--zen-elevated);
+  border: 1px solid var(--border-soft);
+  color: var(--muted-fg);
+  flex-shrink: 0;
+}
+
+.zen-cmd-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted-fg);
+}
+
+/* Neovim Keyboard Shortcuts Cheat-Sheet Popover */
+.zen-shortcuts-popover {
+  position: fixed;
+  z-index: 95;
+  width: min(360px, calc(100vw - 24px));
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--zen-surface);
+  box-shadow: var(--zen-shadow-popover);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zen-shortcuts-pop-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.zen-shortcuts-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.zen-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+  border-top: 1px dotted var(--zen-rule);
+  font-size: 12px;
+}
+
+.zen-shortcut-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.zen-shortcut-keys {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+.zen-shortcut-desc {
+  color: var(--muted-fg);
+  text-align: right;
+}
+
+/* ---------- Responsive Breakpoints (390x844 mobile — zero overflowX) ---------- */
+@media (max-width: 1200px) {
+  .zen-stage-track {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .zen-kbd-desktop,
+  .zen-bar-sep,
+  .zen-dismiss-finished-btn,
+  .zen-steward-label,
+  .zen-exit-label,
+  .zen-new-mission-btn {
+    display: none;
+  }
+
+  .zen-topbar {
+    padding: 0 8px;
+    gap: 4px;
+  }
+
+  .zen-topbar-left,
+  .zen-topbar-right {
+    gap: 4px;
+  }
+
+  .zen-bar-btn {
+    padding: 0 7px;
+    height: 27px;
+  }
+
+  .zen-scope-group {
+    max-width: 152px;
+  }
+
+  .zen-scope-pill {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .zen-inbox-pill {
+    padding: 0 8px;
+    height: 27px;
+    font-size: 11px;
+  }
+
+  .zen-tabbar-wrap {
+    padding: 6px 8px;
+  }
+
+  .zen-agent-header-inner {
+    padding: 8px 12px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .zen-agent-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .zen-live-cmd-chip {
+    max-width: 100%;
+  }
+
+  .zen-decision-slot,
+  .zen-perm-slot {
+    padding: 8px 10px 0;
+  }
+
+  .zen-decision-card {
+    padding: 11px 12px;
+  }
+
+  .zen-timeline-list,
+  .zen-timeline-list.is-stream-mode {
+    padding: 10px 10px 20px;
+  }
+
+  .zen-diff-pane {
+    padding: 10px 10px 16px;
+  }
+
+  .zen-stage-strip {
+    padding: 6px 10px;
+  }
+
+  .zen-stage-inner {
+    gap: 6px;
+  }
+
+  .zen-stage-mid {
+    display: none;
+  }
+
+  .zen-stage-pill {
+    font-size: 11px;
+    padding: 0 7px;
+  }
+
+  .zen-stage-changes-btn {
+    font-size: 11px;
+    padding: 0 8px;
+  }
+
+  .zen-stage-crit-badge {
+    display: none;
+  }
+
+  .zen-composer-dock {
+    padding: 8px 10px 10px;
+  }
+
+  .zen-composer-hint {
+    display: none;
+  }
+}
+
+/* ---------- Reduced Motion Respect ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .zen-shell,
+  .zen-shell *,
+  .zen-shell *::before,
+  .zen-shell *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -93,8 +93,10 @@ test('app/workflow-metrics: hashToView and viewToHash round-trip', () => {
   assert.equal(hashToView('#board'), 'kanban');
   assert.equal(hashToView('#orders'), 'orders');
   assert.equal(hashToView('#knowledge'), 'knowledge');
+  assert.equal(hashToView('#zen'), 'zen');
   assert.equal(hashToView('#unknown'), null);
   assert.equal(viewToHash('kanban'), '#board');
   assert.equal(viewToHash('orders'), '#orders');
   assert.equal(viewToHash('missions'), '#missions');
+  assert.equal(viewToHash('zen'), '#zen');
 });

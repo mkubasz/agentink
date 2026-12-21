@@ -35,6 +35,7 @@ export const DEFAULT_HUB_EVENTS = [
   'ScoutWaypointUpdated',
   'VillageLayoutUpdated',
   'KnowledgeUpdated',
+  'OrdersUpdated',
 ];
 
 /**
