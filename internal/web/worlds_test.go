@@ -12,8 +12,8 @@ import (
 	worldsdomain "github.com/mkubasz/agentink/internal/worlds/domain"
 )
 
-// worldAssetBudget is the per-world artwork limit (INK-14 set 2 MB; INK-19 keeps it).
-const worldAssetBudget = 2 << 20
+// worldAssetBudget is the per-world artwork limit (INK-14 set 2 MB; INK-21 raised it to 8 MiB for painted maps, characters and landmarks).
+const worldAssetBudget = 8 << 20
 
 var assetPathRE = regexp.MustCompile(`"(/assets/[^"]+)"`)
 
