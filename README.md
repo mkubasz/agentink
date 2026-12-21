@@ -205,7 +205,9 @@ ink project list
 ### 1. Forge the Binaries
 
 With [mise](https://mise.jdx.dev/) installed, run `mise install` at the repository
-root to install the versions of Go, `just`, Python, and `uv` pinned in `mise.toml`.
+root to install the tools configured in [`mise.toml`](mise.toml), including Go,
+`just`, Python, and `uv`. The setup also installs `terraform-lsp` for editor
+support when editing Terraform files. It is not needed to build or run AgentInk.
 If mise is not activated in your shell, use `mise exec -- just build`.
 
 ```bash

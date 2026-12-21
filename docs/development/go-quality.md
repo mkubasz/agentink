@@ -96,7 +96,7 @@ in `just audit` is a separate dependency vulnerability check when installed.
 
 ## Optional SonarQube Community
 
-The Compose manifest is [`deploy/compose.sonar.yml`](../../deploy/compose.sonar.yml).
+The Compose manifest is [`infrastructure/compose.sonar.yml`](../../infrastructure/compose.sonar.yml).
 It mounts the repository root read-only so the scanner can find
 [`sonar-project.properties`](../../sonar-project.properties) and the coverage report.
 

@@ -7,7 +7,7 @@ Autor: Claude (Sonnet 5.5).
 
 | Lista | Pytanie | Źródło |
 |---|---|---|
-| **1. Projekt** | Czego używa się, żeby AgentInk budować, testować, lintować i rozwijać? | `justfile`, `mise.toml`, `go.mod`, `*/pyproject.toml`, `.golangci.yml`, `sonar-project.properties`, `compose.sonar.yml`, `ACKNOWLEDGMENTS.md`, ADR 0009 i 0021 |
+| **1. Projekt** | Czego używa się, żeby AgentInk budować, testować, lintować i rozwijać? | `justfile`, `mise.toml`, `go.mod`, `*/pyproject.toml`, `.golangci.yml`, `sonar-project.properties`, `infrastructure/compose.sonar.yml`, `ACKNOWLEDGMENTS.md`, ADR 0009 i 0021 |
 | **2. Runtime** | Z czego korzysta działająca aplikacja (`inkd`, `ink`, `inkworker`, panel WWW)? | `exec.Command` i `exec.LookPath` w kodzie Go (poza testami), importy Go i Python, zasoby wbudowane w `internal/web/assets`, ADR 0005–0020 |
 | **3. Wspomniane, nie wdrożone** | Co pada w specyfikacjach i ADR-ach, ale nie ma śladu w kodzie, albo zostało odrzucone? | `docs/specs/`, `docs/adr/`, `docs/architecture/inventory.md`, `README.md` |
 
@@ -28,6 +28,10 @@ Czego nie sprawdzałem: czy narzędzia z listy 2 faktycznie się uruchamiają (n
 | mise | brak pinu | nie sprawdzałem | przypina Go, just, Python, uv | `mise.toml` |
 | Node.js | nie wymagany | `26.15.0` | tylko `node --test` i `node --check` dla JS panelu (zero `node_modules`) | `justfile` (`web-test`, `web-check`) |
 
+Aktualizacja z 20.12.2026: `mise.toml` obejmuje też `terraform-lsp` (`latest`;
+lokalna instalacja rozwiązała tę wersję do `0.0.12`). To serwer językowy
+dla edytorów plików Terraform, niewymagany do budowania ani uruchamiania AgentInk.
+
 ### 1.2. Runner, kompilacja, testy
 
 | Narzędzie | Wersja | Rola | Gdzie |
@@ -47,7 +51,7 @@ Czego nie sprawdzałem: czy narzędzia z listy 2 faktycznie się uruchamiają (n
 | Delve (`dlv`) | `v1.28.0` | debugowanie `ink` i `inkd` oraz testów |
 | benchstat | `golang.org/x/perf@…20261209` | porównanie benchmarków |
 | govulncheck | opcjonalny, bez pinu | audyt podatności (`just audit`) |
-| SonarQube Community + SonarScanner CLI | obrazy kontenerów z digestami | opcjonalna analiza lokalna (`compose.sonar.yml`) |
+| SonarQube Community + SonarScanner CLI | obrazy kontenerów z digestami | opcjonalna analiza lokalna (`infrastructure/compose.sonar.yml`) |
 | Biome | opcjonalny | `just web-check`, jeśli zainstalowany |
 
 ### 1.4. Python: lint i typy
