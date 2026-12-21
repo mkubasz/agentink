@@ -46,13 +46,14 @@ func ValidID(id string) bool { return idRe.MatchString(id) }
 type Store struct {
 	root string
 
-	mu    sync.RWMutex
+	mu    sync.Mutex
 	files map[string]*file
 }
 
 type file struct {
-	mu   sync.Mutex
-	last int64 // last seq written; -1 until read from disk
+	users int // holders and waiters, protected by Store.mu
+	mu    sync.Mutex
+	last  int64 // last seq written; -1 until read from disk
 }
 
 // New returns a store rooted at <dataDir>/activity. Nothing is created until
@@ -81,26 +82,33 @@ func (s *Store) path(id string) (string, error) {
 	return p, nil
 }
 
-func (s *Store) entry(id string) *file {
-	s.mu.RLock()
-	f, ok := s.files[id]
-	s.mu.RUnlock()
-
-	if ok {
-		return f
-	}
-
+func (s *Store) acquire(id string) *file {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
-	if f, ok := s.files[id]; ok {
-		return f
+	f := s.files[id]
+	if f == nil {
+		f = &file{last: -1}
+		s.files[id] = f
 	}
 
-	f = &file{last: -1}
-	s.files[id] = f
+	f.users++
+	s.mu.Unlock()
+	f.mu.Lock()
 
 	return f
+}
+
+func (s *Store) release(id string, f *file) {
+	s.mu.Lock()
+	f.users--
+
+	// A waiting append must reuse this lock even if Delete removed the file.
+	if f.users == 0 && f.last <= 0 {
+		delete(s.files, id)
+	}
+
+	f.mu.Unlock()
+	s.mu.Unlock()
 }
 
 // Append assigns the next seq to rec, writes it as one line and syncs the
@@ -111,10 +119,8 @@ func (s *Store) Append(rec api.MissionActivity) (api.MissionActivity, error) {
 		return api.MissionActivity{}, err
 	}
 
-	f := s.entry(rec.MissionID)
-
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f := s.acquire(rec.MissionID)
+	defer s.release(rec.MissionID, f)
 
 	if f.last < 0 {
 		last, err := lastSeq(p)
@@ -333,12 +339,12 @@ func (s *Store) Delete(id string) error {
 		return err
 	}
 
-	f := s.entry(id)
-
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f := s.acquire(id)
+	defer s.release(id, f)
 
 	if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
+		f.last = -1
+
 		return ErrNotFound
 	}
 

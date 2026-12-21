@@ -364,6 +364,7 @@ func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage
 			}
 
 			totalMatched++
+
 			if len(matched) < limit {
 				matched = append(matched, rec)
 				next = rec.Seq
@@ -371,6 +372,7 @@ func (h *Handler) HandleRead(_ context.Context, q Read) (api.MissionActivityPage
 		}
 
 		recs = matched
+
 		if next == 0 {
 			next = q.After
 		}

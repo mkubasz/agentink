@@ -2,8 +2,10 @@ package activitylog
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -118,6 +120,77 @@ func TestDeleteRemovesFolderAndRestartsSeq(t *testing.T) {
 	}
 }
 
+func TestDeleteReleasesIdleEntries(t *testing.T) {
+	t.Parallel()
+
+	s := New(t.TempDir())
+	appendN(t, s, 1)
+
+	for i := range 32 {
+		r := rec(api.ActivityPrompt)
+		r.MissionID = fmt.Sprintf("%026d", i)
+
+		if _, err := s.Append(r); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := s.Delete(r.MissionID); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(s.files) != 1 || s.files[id] == nil {
+			t.Fatal("delete must retain only the live mission")
+		}
+
+		if err := s.Delete(r.MissionID); !errors.Is(err, ErrNotFound) || len(s.files) != 1 {
+			t.Fatalf("missing history: %v, entries=%d", err, len(s.files))
+		}
+	}
+}
+
+func TestConcurrentDeleteAndAppend(t *testing.T) {
+	t.Parallel()
+
+	s := New(t.TempDir())
+	start := make(chan struct{})
+
+	var wg sync.WaitGroup
+
+	for i := range 16 {
+		wg.Go(func() {
+			<-start
+
+			if i%4 == 0 {
+				if err := s.Delete(id); err != nil && !errors.Is(err, ErrNotFound) {
+					t.Error(err)
+				}
+			}
+
+			if _, err := s.Append(rec(api.ActivityPrompt)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+
+	close(start)
+	wg.Wait()
+
+	all, err := s.All(id)
+	if err != nil || len(all) == 0 {
+		t.Fatalf("missing final append: %v", err)
+	}
+
+	for i, r := range all {
+		if r.Seq != int64(i+1) {
+			t.Fatalf("record %d: seq=%d", i, r.Seq)
+		}
+	}
+
+	if err := s.Delete(id); err != nil || len(s.files) != 0 {
+		t.Fatalf("final delete: %v, entries=%d", err, len(s.files))
+	}
+}
+
 // A read takes no lock an append holds: a long read of one timeline never
 // holds back a hook's append (the file is append-only and a torn last line
 // is skipped).
@@ -129,9 +202,8 @@ func TestReadDoesNotWaitOnAnAppend(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f := s.entry(id)
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f := s.acquire(id)
+	defer s.release(id, f)
 
 	done := make(chan int, 1)
 
