@@ -1,0 +1,17 @@
+# OPTIONAL: also let OpenShell sandboxes (namespace openshell by default) call the service, for the
+# `agentink-encoder` provider. Apply only when Scout or another sandbox needs the encoders.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: encoder-inference-from-sandboxes
+  namespace: agentink-inference
+spec:
+  podSelector:
+    matchLabels: {encoder.agentink.io/role: server}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: openshell}
+      ports:
+        - {port: 8080, protocol: TCP}

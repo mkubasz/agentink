@@ -1,0 +1,25 @@
+# OpenShell sandbox policy, phase 2: serving. No network rule at all: default deny for every
+# outbound connection; the server listens on loopback and is published with `openshell service expose`.
+# Filesystem, Landlock and process settings are identical to policy-download.yaml (they are static).
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only:
+    - /usr
+    - /lib
+    - /lib64
+    - /etc
+    - /app
+  read_write:
+    - /sandbox
+    - /tmp
+
+process:
+  run_as_user: "10001"
+  run_as_group: "10001"
+
+landlock:
+  compatibility: best_effort
+
+network_policies: {}

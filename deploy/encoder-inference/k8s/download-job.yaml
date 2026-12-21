@@ -1,0 +1,44 @@
+# One-time download of the four pinned revisions into the cache volume. Apply after the namespace,
+# PVC and NetworkPolicy exist and before (or without) the Deployment; delete it afterwards.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: encoder-download
+  namespace: agentink-inference
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {encoder.agentink.io/role: download}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: download
+          image: agentink-encoder:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: [python, -m, encoder_server.main, download]
+          env:
+            - {name: ENCODER_ALLOW_NO_AUTH, value: "1"}   # the download never serves HTTP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 2Gi}
+          volumeMounts:
+            - {name: models, mountPath: /models}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: encoder-models}
+        - name: tmp
+          emptyDir: {sizeLimit: 512Mi}

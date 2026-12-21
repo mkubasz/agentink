@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "generated": "2026-12-21",
+  "note": "Revisions are full commit SHAs read from https://huggingface.co/api/models/<id> on 2026-12-21. Never use a branch or tag here. trust_remote_code is not supported and a lock entry containing it is rejected.",
+  "models": [
+    {
+      "id": "OPI-PIB/PolDense-150M",
+      "revision": "9539d6511f45f72ec900552b8a6a419814228e51",
+      "kind": "embedding",
+      "license": "gemma",
+      "license_note": "Gemma terms of use apply; weights stay in the cache volume and are never baked into the image (ADR 0031).",
+      "language": "pl",
+      "max_seq_length": 512,
+      "query_prefix": "[query]: ",
+      "source": "https://huggingface.co/OPI-PIB/PolDense-150M"
+    },
+    {
+      "id": "sdadas/polish-reranker-base-ranknet",
+      "revision": "026118bf46c13bba7e735eef4f533f98e9d044f1",
+      "kind": "rerank",
+      "license": "apache-2.0",
+      "language": "pl",
+      "max_seq_length": 512,
+      "score_activation": "identity",
+      "source": "https://huggingface.co/sdadas/polish-reranker-base-ranknet"
+    },
+    {
+      "id": "Qwen/Qwen3-Embedding-0.6B",
+      "revision": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+      "kind": "embedding",
+      "license": "apache-2.0",
+      "language": "multilingual",
+      "max_seq_length": 2048,
+      "query_prompt_name": "query",
+      "source": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B"
+    },
+    {
+      "id": "Qwen/Qwen3-Reranker-0.6B",
+      "revision": "e61197ed45024b0ed8a2d74b80b4d909f1255473",
+      "kind": "rerank",
+      "license": "apache-2.0",
+      "language": "multilingual",
+      "max_seq_length": 2048,
+      "score_activation": "sigmoid",
+      "note": "Causal-LM yes/no scoring. The model card's sentence-transformers CrossEncoder path (1_LogitScore module) returns the logit difference of 'yes' and 'no'; sigmoid of it equals the card's transformers formulation exp(log_softmax([no, yes]))[yes].",
+      "source": "https://huggingface.co/Qwen/Qwen3-Reranker-0.6B"
+    }
+  ]
+}
