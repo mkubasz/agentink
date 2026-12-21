@@ -6,6 +6,8 @@ import { panelText } from '../steward/i18n.js';
 
 export const ORDERS_STORAGE_KEY = 'agentink-orders:v1';
 export const ORDERS_MIGRATED_KEY = 'agentink-orders-migrated:v1';
+// Owner's AI agent/model choice for improvement cycles; '' means the server picks (cheapest ready).
+export const ORDERS_AI_SETTINGS_KEY = 'agentink-orders-ai:v1';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const RUN_TIMEOUT_MS = 120_000;
@@ -233,6 +235,11 @@ export function createOrdersController(ctx = {}) {
   const decisionBusyOrderIds = new Set();
   const runErrors = new Map();
   let creatingOrder = false;
+
+  const aiSettings = readAISettings();
+  let aiProviders = [];
+  let aiProvidersLoaded = false;
+  let aiProvidersPromise = null;
 
   const ui = {
     selectedId: '',
@@ -554,7 +561,109 @@ export function createOrdersController(ctx = {}) {
     return orders;
   }
 
+  function readAISettings() {
+    try {
+      const parsed = JSON.parse(storage?.getItem(ORDERS_AI_SETTINGS_KEY) || '{}');
+      return { provider_id: String(parsed?.provider_id || ''), model: String(parsed?.model || '') };
+    } catch {
+      return { provider_id: '', model: '' };
+    }
+  }
+
+  function writeAISettings() {
+    try {
+      storage?.setItem(ORDERS_AI_SETTINGS_KEY, JSON.stringify(aiSettings));
+    } catch {
+      // Storage full or blocked: the choice stays for this session only.
+    }
+  }
+
+  function loadAIProviders() {
+    if (aiProvidersLoaded || aiProvidersPromise || typeof apiFetch !== 'function') return aiProvidersPromise;
+    if (!document.getElementById('orders-ai-settings')) return null;
+    aiProvidersPromise = (async () => {
+      try {
+        const cfg = await apiFetch('/v1/steward/config');
+        aiProviders = (cfg?.providers || []).filter((p) => p?.enabled && p?.id);
+        aiProvidersLoaded = true;
+        if (aiSettings.provider_id && !aiProviders.some((p) => p.id === aiSettings.provider_id)) {
+          aiSettings.provider_id = '';
+          aiSettings.model = '';
+          writeAISettings();
+        }
+      } catch {
+        // Optional: the server still picks the cheapest ready agent; retry on the next load().
+      } finally {
+        aiProvidersPromise = null;
+      }
+      renderAISettings();
+    })();
+    return aiProvidersPromise;
+  }
+
+  function aiRunOverrides() {
+    const out = {};
+    if (aiSettings.provider_id) out.provider_id = aiSettings.provider_id;
+    if (aiSettings.provider_id && aiSettings.model) out.model = aiSettings.model;
+    return out;
+  }
+
+  function renderAISettings({ force = false } = {}) {
+    const host = document.getElementById('orders-ai-settings');
+    if (!host) return;
+    // Do not rebuild a select the owner has open (SSE-driven re-renders would close it).
+    const activeId = document.activeElement?.id;
+    if (!force && (activeId === 'orders-ai-provider' || activeId === 'orders-ai-model')) return;
+    const pl = isPolish();
+    const running = runningOrderIds.size > 0;
+
+    const providerSel = el(
+      'select',
+      {
+        id: 'orders-ai-provider',
+        class: 'select-compact',
+        'aria-label': pl ? 'Agent AI cyklu ulepszania' : 'AI agent for improvement cycles',
+        disabled: running,
+      },
+      el('option', { value: '' }, pl ? 'Najtańszy dostępny' : 'Cheapest available'),
+      ...aiProviders.map((p) =>
+        el('option', { value: p.id }, `${p.label || p.id}${p.available ? '' : pl ? ' (niedostępny)' : ' (unavailable)'}`),
+      ),
+    );
+    providerSel.value = aiSettings.provider_id;
+    providerSel.addEventListener('change', () => {
+      aiSettings.provider_id = providerSel.value;
+      aiSettings.model = '';
+      writeAISettings();
+      renderAISettings({ force: true });
+    });
+
+    const prov = aiProviders.find((p) => p.id === aiSettings.provider_id);
+    const models = [...new Set([prov?.model, ...(prov?.models || []), aiSettings.model].map((m) => String(m || '').trim()).filter(Boolean))];
+    const modelSel = el(
+      'select',
+      {
+        id: 'orders-ai-model',
+        class: 'select-compact',
+        'aria-label': pl ? 'Model AI' : 'AI model',
+        disabled: running || !prov,
+        title: prov ? '' : pl ? 'Wybierz agenta, aby wybrać model' : 'Pick an agent to choose its model',
+      },
+      el('option', { value: '' }, pl ? 'Model domyślny' : 'Default model'),
+      ...models.map((m) => el('option', { value: m }, m)),
+    );
+    modelSel.value = prov ? aiSettings.model : '';
+    modelSel.addEventListener('change', () => {
+      aiSettings.model = modelSel.value;
+      writeAISettings();
+    });
+
+    host.replaceChildren(el('span', { class: 'field-label orders-ai-label' }, 'AI'), providerSel, modelSel);
+    host.hidden = false;
+  }
+
   function load() {
+    void loadAIProviders();
     if (loadPromise) return loadPromise;
     loadPromise = performLoad().finally(() => {
       loadPromise = null;
@@ -654,7 +763,7 @@ export function createOrdersController(ctx = {}) {
       const res = await apiFetch(`/v1/orders/${encodeURIComponent(ord.id)}/run`, {
         method: 'POST',
         headers: JSON_HEADERS,
-        body: JSON.stringify({ mode: 'auto' }),
+        body: JSON.stringify({ mode: 'auto', ...aiRunOverrides() }),
         timeoutMs: RUN_TIMEOUT_MS,
       });
 
@@ -2278,6 +2387,7 @@ export function createOrdersController(ctx = {}) {
   function render(opts = {}) {
     syncCollapsed();
     syncHeaderChrome();
+    renderAISettings();
     renderList();
 
     // During background SSE load(), avoid replacing the Library detail view if the

@@ -2557,6 +2557,13 @@ function init() {
 
   document.getElementById('m-dispatch-form').addEventListener('submit', submitMissionCopy);
   document.getElementById('m-launch-btn')?.addEventListener('click', () => void submitMissionLaunch());
+  // ⌘↵ / Ctrl+↵ anywhere in the mission dialog launches in Rex (plain Enter keeps the form's Copy submit).
+  document.getElementById('mission-dialog')?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    if (document.getElementById('m-launch-btn')?.disabled) return;
+    void submitMissionLaunch();
+  });
 
   for (const btn of document.querySelectorAll('[data-inbox-status]')) {
     btn.addEventListener('click', () => {

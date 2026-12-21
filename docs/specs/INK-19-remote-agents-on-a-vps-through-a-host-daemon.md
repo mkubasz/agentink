@@ -151,3 +151,5 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 - 2026-12-21 00:58 — tasks 5 and 9 built by two agents (Q23 A); review 4 rounds to 0/0/0 open; gate, race, qa-host-local x5, rex rehearsal green
 - 2026-12-21 00:59 — tasks 6 and 12 by two agents in worktrees (Q23 A)
 - 2026-12-21 10:24 — answered: DQ6 A, DQ7 A; tasks 6 and 12 delta round 4 on tree 5e551fb
+- 2026-12-21 10:55 — tasks 6 and 12 committed dfb4a07, dc6998c; round 4 0 blocks, should to tasks 11 and 14 (DQ6 A, DQ7 A)
+- 2026-12-21 10:55 — checkpoint after tasks 5, 9, 6, 12: gate, race, e2e green on dc6998c

@@ -431,3 +431,22 @@
 }
 
 
+
+/* AI agent/model picker for improvement cycles (header, beside the primary action). */
+.orders-ai-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.orders-ai-settings[hidden] {
+  display: none;
+}
+
+.orders-ai-settings .select-compact {
+  max-width: 180px;
+}
+
+.orders-ai-label {
+  margin: 0;
+}

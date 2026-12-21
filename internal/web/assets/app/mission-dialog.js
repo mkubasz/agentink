@@ -476,7 +476,7 @@ export function createMissionDialogController(ctx) {
       launchBtn.disabled = false;
       launchBtn.setAttribute('aria-disabled', String(!launchOn));
       launchBtn.classList.toggle('is-disabled-hint', !launchOn);
-      launchBtn.title = launchOn ? 'Launch agent directly in Rex' : 'Start inkd with --enable-agent-launch to enable live launch';
+      launchBtn.title = launchOn ? 'Launch agent directly in Rex (⌘↵ / Ctrl+↵)' : 'Start inkd with --enable-agent-launch to enable live launch';
     }
   }
 

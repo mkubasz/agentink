@@ -79,9 +79,9 @@ func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer
 		return exitOK
 	}
 
-	rec = maskRecord(rec, hubValues(getenv))
+	redactor := hubValues(getenv)
 
-	rec, ok = fitBody(rec)
+	rec, ok = fitBody(maskRecord(rec, redactor))
 	if !ok {
 		return exitOK
 	}
@@ -103,15 +103,45 @@ func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer
 		}
 	}
 
-	rec.At = start.UTC().Truncate(time.Millisecond)
-	rec.MissionID = missionID
-	rec.Project = project
-	rec.Agent = args[0]
-	rec.AgentSessionID = meta.SessionID
-
-	_ = cl.PostActivity(ctx, rec)
+	prelude := hookPrelude(args[0], payload, cfg.DataDir, meta.SessionID, redactor)
+	id := api.MissionActivity{
+		At: start.UTC().Truncate(time.Millisecond), MissionID: missionID, Project: project,
+		Agent: args[0], AgentSessionID: meta.SessionID,
+	}
+	postHookRecords(ctx, cl, id, append(prelude, rec))
 
 	return exitOK
+}
+
+// postHookRecords sends recs in order, each with the identity of id and its
+// own time if it has one.
+func postHookRecords(ctx context.Context, cl *client.Client, id api.MissionActivity, recs []api.MissionActivity) {
+	for _, r := range recs {
+		if r.At.IsZero() {
+			r.At = id.At
+		}
+
+		r.MissionID, r.Project, r.Agent, r.AgentSessionID = id.MissionID, id.Project, id.Agent, id.AgentSessionID
+		_ = cl.PostActivity(ctx, r)
+	}
+}
+
+// hookPrelude returns the masked records to post before the hook's own: for
+// Claude Code, the agent's words since its last hook (claudePrelude).
+func hookPrelude(agent string, payload []byte, dataDir, sessionID string, r *redact.Redactor) []api.MissionActivity {
+	if agent != agentClaude {
+		return nil
+	}
+
+	var out []api.MissionActivity
+
+	for _, p := range claudePrelude(payload, dataDir, sessionID) {
+		if p, ok := fitBody(maskRecord(p, r)); ok {
+			out = append(out, p)
+		}
+	}
+
+	return out
 }
 
 func isHookAgent(name string) bool {

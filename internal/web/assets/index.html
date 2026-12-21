@@ -956,6 +956,7 @@
             <button type="button" class="area-view-tab" data-orders-tab="golden" aria-pressed="false"><span data-i18n="tabOGolden">Golden Tests</span> <span class="mono-meta area-tab-count" id="orders-cnt-golden"></span></button>
           </nav>
           <div class="page-actions orders-header-actions">
+            <div id="orders-ai-settings" class="orders-ai-settings" role="group" aria-label="AI settings for improvement cycles" hidden></div>
             <button type="button" id="orders-new-btn" class="btn btn-primary btn-sm" data-i18n="newOrder">+ New Order</button>
           </div>
         </div>
@@ -1325,7 +1326,7 @@
         <div class="mission-footer-actions">
           <button type="button" class="btn btn-quiet" data-close-dialog="mission-dialog">Close</button>
           <button type="submit" id="m-copy-btn" class="btn btn-quiet">Copy Command</button>
-          <button type="button" id="m-launch-btn" class="btn btn-primary">Launch in Rex</button>
+          <button type="button" id="m-launch-btn" class="btn btn-primary" aria-keyshortcuts="Meta+Enter Control+Enter">Launch in Rex <kbd class="kbd kbd-inline">⌘↵</kbd></button>
         </div>
       </div>
 
