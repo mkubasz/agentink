@@ -5,6 +5,7 @@ const byWorld = new Map();
 const empireByWorld = new Map();
 const charactersByWorld = new Map();
 const explorersByWorld = new Map();
+const landmarksByWorld = new Map();
 
 const UNDERWAY = new Set(['planned', 'running', 'paused']);
 
@@ -59,6 +60,10 @@ export function getWorldCampaigns(worldId) {
   return byWorld.get(worldId) ?? [];
 }
 
+export function getWorldLandmarks(worldId) {
+  return landmarksByWorld.get(worldId) ?? [];
+}
+
 export function getWorldExplorers(worldId) {
   return explorersByWorld.get(worldId) ?? [];
 }
@@ -84,6 +89,16 @@ export async function loadCampaigns(fetchFn, worlds) {
       } catch (err) {
         setWorldCampaigns(id, []);
         errors.push(`${id}: ${err.message}`);
+      }
+    }
+    if (world?.landmarks) {
+      try {
+        const res = await fetchFn(world.landmarks);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        landmarksByWorld.set(id, (await res.json()).landmarks);
+      } catch (err) {
+        landmarksByWorld.delete(id);
+        errors.push(`${id} landmarks: ${err.message}`);
       }
     }
     if (world?.explorers) {

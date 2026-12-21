@@ -781,6 +781,11 @@
       "type": "string",
       "pattern": "^/assets/worlds/[a-z0-9-]+/explorers\\.json$",
       "maxLength": 120
+    },
+    "landmarks": {
+      "type": "string",
+      "pattern": "^/assets/worlds/[a-z0-9-]+/landmarks\\.json$",
+      "maxLength": 120
     }
   }
 }

@@ -1,0 +1,330 @@
+{
+  "landmarks": [
+    {
+      "id": "forum-romanum",
+      "name": {
+        "en": "Forum Romanum",
+        "pl": "Forum Romanum"
+      },
+      "kind": "roman",
+      "built": "from 7th c. BC",
+      "description": {
+        "en": "The civic centre of Rome with the basilica, temples, rostra and triumphal route.",
+        "pl": "Centrum życia publicznego Rzymu z bazyliką, świątyniami, mównicą i drogą triumfalną."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/forum-romanum.webp"
+    },
+    {
+      "id": "colosseum",
+      "name": {
+        "en": "Colosseum",
+        "pl": "Koloseum"
+      },
+      "kind": "roman",
+      "built": "70-80 AD",
+      "description": {
+        "en": "Elliptical amphitheatre of four storeys, built for gladiatorial games and public spectacles.",
+        "pl": "Eliptyczny amfiteatr o czterech kondygnacjach, zbudowany na igrzyska gladiatorów i widowiska."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/colosseum.webp"
+    },
+    {
+      "id": "pantheon",
+      "name": {
+        "en": "Pantheon",
+        "pl": "Panteon"
+      },
+      "kind": "roman",
+      "built": "118-128 AD",
+      "description": {
+        "en": "Temple of all the gods with a columned portico and a great concrete dome with an oculus.",
+        "pl": "Świątynia wszystkich bogów z portykiem kolumnowym i wielką betonową kopułą z otworem w szczycie."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/pantheon.webp"
+    },
+    {
+      "id": "circus-maximus",
+      "name": {
+        "en": "Circus Maximus",
+        "pl": "Circus Maximus"
+      },
+      "kind": "roman",
+      "built": "from 6th c. BC",
+      "description": {
+        "en": "The largest chariot-racing stadium of Rome, with a central barrier (spina) and tiered stands.",
+        "pl": "Największy rzymski stadion wyścigów rydwanów, z centralną spiną i trybunami."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/circus-maximus.webp"
+    },
+    {
+      "id": "triumphal-arch",
+      "name": {
+        "en": "Triumphal arch",
+        "pl": "Łuk triumfalny"
+      },
+      "kind": "roman",
+      "description": {
+        "en": "A freestanding monumental arch with three passages, an inscribed attic and a bronze chariot group.",
+        "pl": "Wolnostojący monumentalny łuk z trzema przejściami, attyką z inskrypcją i brązową kwadrygą."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/triumphal-arch.webp"
+    },
+    {
+      "id": "aqueduct",
+      "name": {
+        "en": "Aqueduct",
+        "pl": "Akwedukt"
+      },
+      "kind": "roman",
+      "built": "1st c. AD",
+      "description": {
+        "en": "A two-tier arcaded bridge carrying a water channel across a valley to a city.",
+        "pl": "Dwupoziomowy most arkadowy prowadzący kanał z wodą przez dolinę do miasta."
+      },
+      "place": "nemausus",
+      "sprite": "/assets/worlds/rome/landmarks/aqueduct.webp"
+    },
+    {
+      "id": "thermae",
+      "name": {
+        "en": "Thermae",
+        "pl": "Termy"
+      },
+      "kind": "roman",
+      "built": "1st-4th c. AD",
+      "description": {
+        "en": "Public baths with vaulted halls, a domed hot room and an exercise court with a pool.",
+        "pl": "Łaźnie publiczne ze sklepionymi halami, kopułową caldarium i dziedzińcem ćwiczeń z basenem."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/thermae.webp"
+    },
+    {
+      "id": "insula",
+      "name": {
+        "en": "Insula",
+        "pl": "Insula"
+      },
+      "kind": "roman",
+      "built": "1st-2nd c. AD",
+      "description": {
+        "en": "A multi-storey apartment block with shops at street level and wooden balconies above.",
+        "pl": "Wielokondygnacyjna kamienica czynszowa ze sklepami na parterze i drewnianymi balkonami."
+      },
+      "place": "ostia",
+      "sprite": "/assets/worlds/rome/landmarks/insula.webp"
+    },
+    {
+      "id": "domus-villa",
+      "name": {
+        "en": "Domus",
+        "pl": "Domus"
+      },
+      "kind": "roman",
+      "description": {
+        "en": "A courtyard town house of a wealthy family with an atrium, impluvium and peristyle.",
+        "pl": "Miejski dom zamożnej rodziny z atrium, impluwium i perystylem wokół dziedzińca."
+      },
+      "place": "pompeii",
+      "sprite": "/assets/worlds/rome/landmarks/domus-villa.webp"
+    },
+    {
+      "id": "theatre",
+      "name": {
+        "en": "Theatre",
+        "pl": "Teatr"
+      },
+      "kind": "roman",
+      "built": "1st c. BC",
+      "description": {
+        "en": "A semicircular theatre with tiered seating and a tall decorated stage building.",
+        "pl": "Półkolisty teatr z rzędami siedzeń i wysokim, zdobionym budynkiem sceny."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/theatre.webp"
+    },
+    {
+      "id": "capitoline-temple",
+      "name": {
+        "en": "Temple of Jupiter Optimus Maximus",
+        "pl": "Świątynia Jowisza Kapitolińskiego"
+      },
+      "kind": "roman",
+      "built": "509 BC",
+      "description": {
+        "en": "The main temple of Rome on the Capitoline Hill, raised on a high podium with a deep portico.",
+        "pl": "Główna świątynia Rzymu na Kapitolu, wzniesiona na wysokim podium z głębokim portykiem."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/capitoline-temple.webp"
+    },
+    {
+      "id": "ostia-harbour",
+      "name": {
+        "en": "Port of Ostia",
+        "pl": "Port w Ostii"
+      },
+      "kind": "roman",
+      "built": "1st-2nd c. AD",
+      "description": {
+        "en": "The harbour of Rome at the Tiber mouth with quays, warehouses, a crane and grain ships.",
+        "pl": "Port Rzymu u ujścia Tybru z nabrzeżami, magazynami, żurawiem i statkami zbożowymi."
+      },
+      "place": "ostia",
+      "sprite": "/assets/worlds/rome/landmarks/ostia-harbour.webp"
+    },
+    {
+      "id": "city-gate-walls",
+      "name": {
+        "en": "City gate and walls",
+        "pl": "Brama miejska z murami"
+      },
+      "kind": "roman",
+      "description": {
+        "en": "A fortified city gate with two round towers set in a crenellated stone wall.",
+        "pl": "Warowna brama miejska z dwiema okrągłymi wieżami we wzniesionym z kamienia murze z blankami."
+      },
+      "place": "augusta-treverorum",
+      "sprite": "/assets/worlds/rome/landmarks/city-gate-walls.webp"
+    },
+    {
+      "id": "castra",
+      "name": {
+        "en": "Castra",
+        "pl": "Castra"
+      },
+      "kind": "roman",
+      "description": {
+        "en": "A legionary fort with a timber palisade, corner towers, a gate, barracks and a headquarters.",
+        "pl": "Obóz legionowy z drewnianą palisadą, wieżami narożnymi, bramą, koszarami i kwaterą dowództwa."
+      },
+      "place": "lambaesis",
+      "sprite": "/assets/worlds/rome/landmarks/castra.webp"
+    },
+    {
+      "id": "mausoleum",
+      "name": {
+        "en": "Mausoleum",
+        "pl": "Mauzoleum"
+      },
+      "kind": "roman",
+      "built": "28 BC",
+      "description": {
+        "en": "A round tomb of stacked drums crowned with an earth mound, cypress trees and a statue.",
+        "pl": "Okrągły grobowiec z nałożonych walców, zwieńczony kopcem ziemnym, cyprysami i posągiem."
+      },
+      "place": "roma",
+      "sprite": "/assets/worlds/rome/landmarks/mausoleum.webp"
+    },
+    {
+      "id": "carthage-cothon",
+      "name": {
+        "en": "Cothon of Carthage",
+        "pl": "Kothon w Kartaginie"
+      },
+      "kind": "carthage",
+      "built": "3rd c. BC",
+      "description": {
+        "en": "The circular naval harbour of Carthage with a central island, ship sheds and a command tower.",
+        "pl": "Okrągły port wojenny Kartaginy z centralną wyspą, szopami na okręty i wieżą dowodzenia."
+      },
+      "place": "carthago",
+      "sprite": "/assets/worlds/rome/landmarks/carthage-cothon.webp"
+    },
+    {
+      "id": "parthenon",
+      "name": {
+        "en": "Parthenon",
+        "pl": "Partenon"
+      },
+      "kind": "greek",
+      "built": "447-432 BC",
+      "description": {
+        "en": "The Doric marble temple of Athena on the Athenian Acropolis.",
+        "pl": "Dorycka marmurowa świątynia Ateny na Akropolu w Atenach."
+      },
+      "place": "athenae",
+      "sprite": "/assets/worlds/rome/landmarks/parthenon.webp"
+    },
+    {
+      "id": "pharos-alexandria",
+      "name": {
+        "en": "Pharos of Alexandria",
+        "pl": "Faros w Aleksandrii"
+      },
+      "kind": "egypt",
+      "built": "3rd c. BC",
+      "description": {
+        "en": "A tall three-stage lighthouse of square, octagonal and round sections topped by a fire.",
+        "pl": "Wysoka trójkondygnacyjna latarnia morska o przekrojach kwadratowym, ośmiokątnym i okrągłym, ze zwieńczającym ogniem."
+      },
+      "place": "alexandria",
+      "sprite": "/assets/worlds/rome/landmarks/pharos-alexandria.webp"
+    },
+    {
+      "id": "library-alexandria",
+      "name": {
+        "en": "Library of Alexandria",
+        "pl": "Biblioteka Aleksandryjska"
+      },
+      "kind": "egypt",
+      "built": "3rd c. BC",
+      "description": {
+        "en": "The great scholarly library and museum of Ptolemaic Alexandria, shown as a columned hall.",
+        "pl": "Wielka biblioteka i muzeum uczonych w Aleksandrii Ptolemeuszy, przedstawione jako hala kolumnowa."
+      },
+      "place": "alexandria",
+      "sprite": "/assets/worlds/rome/landmarks/library-alexandria.webp"
+    },
+    {
+      "id": "jerusalem-temple",
+      "name": {
+        "en": "Jerusalem Temple",
+        "pl": "Świątynia Jerozolimska"
+      },
+      "kind": "near-east",
+      "built": "20 BC-63 AD",
+      "description": {
+        "en": "The Herodian Temple on a vast terraced platform with colonnades and a gold-fronted sanctuary.",
+        "pl": "Świątynia herodiańska na ogromnej tarasowej platformie, z kolumnadami i sanktuarium o złoconej fasadzie."
+      },
+      "place": "hierosolyma",
+      "sprite": "/assets/worlds/rome/landmarks/jerusalem-temple.webp"
+    },
+    {
+      "id": "gallic-oppidum",
+      "name": {
+        "en": "Gallic oppidum",
+        "pl": "Oppidum galijskie"
+      },
+      "kind": "gaul",
+      "built": "2nd-1st c. BC",
+      "description": {
+        "en": "A fortified Gallic settlement with a timber palisade, round thatched huts and a gate tower.",
+        "pl": "Obronna osada galijska z drewnianą palisadą, okrągłymi chatami krytymi strzechą i wieżą bramną."
+      },
+      "place": "bibracte",
+      "sprite": "/assets/worlds/rome/landmarks/gallic-oppidum.webp"
+    },
+    {
+      "id": "egyptian-pyramids",
+      "name": {
+        "en": "Pyramids of Giza",
+        "pl": "Piramidy w Gizie"
+      },
+      "kind": "egypt",
+      "built": "c. 2600-2500 BC",
+      "description": {
+        "en": "The three great pyramids of the Giza plateau with the Sphinx.",
+        "pl": "Trzy wielkie piramidy płaskowyżu Gizy ze Sfinksem."
+      },
+      "place": "memphis",
+      "sprite": "/assets/worlds/rome/landmarks/egyptian-pyramids.webp"
+    }
+  ]
+}

@@ -57,3 +57,8 @@
 
 .theatre-year { display: grid; justify-items: start; gap: .15rem; }
 .theatre-banner { width: 2rem; height: 2rem; image-rendering: pixelated; }
+
+.empire-card-landmarks { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: .25rem; margin-bottom: .5rem; }
+.empire-card-landmark { margin: 0; display: grid; justify-items: center; text-align: center; font-size: .75rem; }
+.empire-card-landmark img { width: 4.5rem; height: 4.5rem; object-fit: contain; }
+.empire-card { max-height: calc(100% - 1rem); overflow-y: auto; }
