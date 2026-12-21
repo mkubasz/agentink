@@ -48,6 +48,7 @@ import {
 import { createInboxView } from '/assets/app/inbox.js';
 import { createOrdersController } from '/assets/app/orders.js';
 import { createSettingsView } from '/assets/app/settings.js';
+import { createEmpireMapView } from '/assets/app/empire-map-view.js';
 import { createCampaignsView } from '/assets/app/campaigns-view.js';
 import { createWorldController } from '/assets/app/world-controller.js';
 import { worldName, worldPremise, worlds } from '/assets/app/worlds.js';
@@ -477,6 +478,7 @@ let stewardController = null;
 
 /* The active world is owned by the server; this controller loads the packs and follows it (ADR 0029). */
 let campaignsView = null;
+let empireMapView = null;
 const worldController = createWorldController({
   apiFetch: (path, options) => apiFetch(path, options),
   onChange: () => {
@@ -1499,7 +1501,10 @@ function openMissionTimeline(ms) {
 }
 
 const scoutController = createScoutController({
-  onRendered: () => campaignsView.render(),
+  onRendered: () => {
+    campaignsView.render();
+    empireMapView.render();
+  },
   apiFetch,
   el,
   openTimeline: (id, heading, metaText) => missionTimeline.open(id, heading, metaText, {
@@ -1521,6 +1526,13 @@ campaignsView = createCampaignsView({
   getExpeditions: () => scoutController.getExpeditions(),
   openNewDialog: (preset) => scoutController.openNewDialog(preset),
   focusExpedition: (id) => scoutController.selectExpedition(id),
+});
+
+empireMapView = createEmpireMapView({
+  el,
+  getTheatres: (placeId) => campaignsView.theatresAt(placeId),
+  onLaunch: (campaign, theatre) => campaignsView.launch(campaign, theatre),
+  onOpenExpedition: (id) => campaignsView.openExpedition(id),
 });
 
 const missionsController = createMissionsController({

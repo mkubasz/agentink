@@ -53,3 +53,13 @@ test('every campaign string the view needs exists in both languages', () => {
     }
   }
 });
+
+test('every theatre place exists on the empire map, and the mapped theatres are placed', () => {
+  const map = JSON.parse(readFileSync(join(here, '../assets/worlds/rome/empire-cities.json'), 'utf8'));
+  const ids = new Set(map.places.map((p) => p.id));
+  const theatres = rome.flatMap((c) => c.theatres);
+  const missing = theatres.filter((t) => t.place && !ids.has(t.place)).map((t) => `${t.id} -> ${t.place}`);
+  assert.deepEqual(missing, []);
+  assert.ok(theatres.filter((t) => t.place).length >= 18);
+  for (const p of map.places) assert.ok(p.x >= 0 && p.x < map.width && p.y >= 0 && p.y < map.height, p.id);
+});

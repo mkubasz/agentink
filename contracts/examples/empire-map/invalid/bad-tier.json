@@ -1,0 +1,9 @@
+{
+  "image": "/assets/worlds/rome/img/empire-map.jpg",
+  "width": 4096,
+  "height": 2304,
+  "extent": {"west": -12, "east": 48, "south": 27, "north": 60},
+  "places": [
+    {"id": "roma", "name": {"en": "Rome", "pl": "Rzym"}, "lon": 12.5, "lat": 41.89, "kind": "capital", "tier": 4, "x": 1672.5, "y": 1269.6}
+  ]
+}
