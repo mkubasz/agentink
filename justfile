@@ -249,16 +249,16 @@ go-coverage:
 
 # Start the optional SonarQube Community server on loopback only.
 sonar-up:
-    docker compose -f deploy/compose.sonar.yml up -d sonarqube
+    docker compose -f infrastructure/compose.sonar.yml up -d sonarqube
 
 # Analyze Go sources with the official CLI; create a project token in the local UI first.
 sonar-scan:
     @: "${SONAR_TOKEN:?Export a project token for the local SonarQube server}"
-    docker compose -f deploy/compose.sonar.yml run --rm --no-deps scanner
+    docker compose -f infrastructure/compose.sonar.yml run --rm --no-deps scanner
 
 # Stop the optional server without deleting its local data.
 sonar-down:
-    docker compose -f deploy/compose.sonar.yml down
+    docker compose -f infrastructure/compose.sonar.yml down
 
 # golangci-lint, ruff and mypy.
 lint: go-lint

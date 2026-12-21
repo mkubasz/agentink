@@ -35,7 +35,7 @@ if [[ ! -d /usr/local/bin ]]; then
     install -d -m 0755 /usr/local/bin
 fi
 install -o root -g root -m 0755 "$repo_dir/bin/ink" "$repo_dir/bin/inkd" /usr/local/bin/
-install -o root -g root -m 0644 "$deploy_dir/agentink.service" /etc/systemd/system/agentink.service
+install -o root -g root -m 0644 "$repo_dir/infrastructure/agentink.service" /etc/systemd/system/agentink.service
 systemctl daemon-reload
 if [[ "${1:-}" == --enable-now ]]; then
     systemctl enable --now agentink.service

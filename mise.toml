@@ -4,5 +4,6 @@ go = "1.27.5"
 just = "1.59.0"
 # Scout Lab targets Python 3.14; it also satisfies worker's >=3.12.
 python = "3.14.11"
+terraform-lsp = "latest"
 # Keep within the required-version range in scout-lab/pyproject.toml.
 uv = "0.14.0"

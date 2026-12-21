@@ -1,9 +1,7 @@
-# Deployment configuration
+# Deployment scripts
 
-- [`compose.sonar.yml`](compose.sonar.yml) starts the optional local
-  SonarQube server and scanner. Run `just sonar-up`, `just sonar-scan`, and
-  `just sonar-down` from the repository root. See the
-  [Go quality guide](../docs/development/go-quality.md#optional-sonarqube-community).
+- Service definitions and the optional SonarQube stack live in
+  [`infrastructure/`](../infrastructure/README.md).
 - The standalone OpenShell [Dockerfile](../scout-lab/Dockerfile) and
   [policy](../scout-lab/openshell-policy.yaml) stay with their
   [`scout-lab/` build context](../scout-lab/README.md). For managed labs, `inkd`
@@ -80,7 +78,8 @@ branches or repository configuration.
 ## AgentInk as a system service
 
 Use this mode **instead of** the user service. The installer copies `ink`
-and `inkd` to `/usr/local/bin` and [`agentink.service`](agentink.service)
+and `inkd` to `/usr/local/bin` and
+[`agentink.service`](../infrastructure/agentink.service)
 to `/etc/systemd/system/`. Without `--enable-now`, it only installs the
 files and reloads systemd. Run the Typst script as your normal user; only its
 system-wide copy needs sudo. If you have not used the user bootstrap, run
