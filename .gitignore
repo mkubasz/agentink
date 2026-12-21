@@ -32,3 +32,9 @@ __pycache__/
 /worker/.mypy_cache/
 .DS_Store
 .serena/
+
+# logs, scratch output and agent worktrees: never commit
+*.log
+*.out
+*.pid
+/.claude/worktrees/
