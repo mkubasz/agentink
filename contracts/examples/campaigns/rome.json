@@ -141,6 +141,11 @@
           },
           "place": "roma"
         }
+      ],
+      "characters": [
+        "marcus-aurelius",
+        "centurion",
+        "legionary"
       ]
     },
     {
@@ -284,6 +289,11 @@
           },
           "place": "carthago"
         }
+      ],
+      "characters": [
+        "hannibal",
+        "carthaginian",
+        "legionary"
       ]
     },
     {
@@ -405,6 +415,12 @@
           },
           "place": "alesia"
         }
+      ],
+      "characters": [
+        "caesar",
+        "gaul",
+        "centurion",
+        "legionary"
       ]
     },
     {
@@ -527,6 +543,11 @@
           },
           "place": "carrhae"
         }
+      ],
+      "characters": [
+        "cleopatra",
+        "legionary",
+        "centurion"
       ]
     }
   ]

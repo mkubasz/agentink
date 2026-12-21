@@ -63,3 +63,10 @@ test('every theatre place exists on the empire map, and the mapped theatres are 
   assert.ok(theatres.filter((t) => t.place).length >= 18);
   for (const p of map.places) assert.ok(p.x >= 0 && p.x < map.width && p.y >= 0 && p.y < map.height, p.id);
 });
+
+test('campaign casts name characters that exist, and every faction has a label', () => {
+  const chars = JSON.parse(readFileSync(join(here, '../assets/worlds/rome/characters.json'), 'utf8')).characters;
+  const ids = new Set(chars.map((c) => c.id));
+  for (const c of rome) for (const id of c.characters ?? []) assert.ok(ids.has(id), `${c.id}: ${id}`);
+  for (const lang of ['en', 'pl']) for (const f of new Set(chars.map((c) => c.faction))) assert.ok(PANEL_I18N[lang][`charFaction_${f}`], `${lang} ${f}`);
+});

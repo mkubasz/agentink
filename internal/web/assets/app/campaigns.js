@@ -3,6 +3,7 @@
 
 const byWorld = new Map();
 const empireByWorld = new Map();
+const charactersByWorld = new Map();
 
 const UNDERWAY = new Set(['planned', 'running', 'paused']);
 
@@ -57,6 +58,10 @@ export function getWorldCampaigns(worldId) {
   return byWorld.get(worldId) ?? [];
 }
 
+export function getWorldCharacters(worldId) {
+  return charactersByWorld.get(worldId) ?? [];
+}
+
 export function getEmpireMap(worldId) {
   return empireByWorld.get(worldId) ?? null;
 }
@@ -74,6 +79,16 @@ export async function loadCampaigns(fetchFn, worlds) {
       } catch (err) {
         setWorldCampaigns(id, []);
         errors.push(`${id}: ${err.message}`);
+      }
+    }
+    if (world?.characters) {
+      try {
+        const res = await fetchFn(world.characters);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        charactersByWorld.set(id, (await res.json()).characters);
+      } catch (err) {
+        charactersByWorld.delete(id);
+        errors.push(`${id} characters: ${err.message}`);
       }
     }
     if (world?.empireMap) {

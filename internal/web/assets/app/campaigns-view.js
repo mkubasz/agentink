@@ -2,7 +2,7 @@
 
 import { panelText } from '/assets/steward/i18n.js';
 import {
-  campaignProgress, campaignRef, formatYear, getWorldCampaigns, localized, theatreExpedition, theatreStatus,
+  campaignProgress, campaignRef, formatYear, getWorldCampaigns, getWorldCharacters, localized, theatreExpedition, theatreStatus,
 } from '/assets/app/campaigns.js';
 import { worlds } from '/assets/app/worlds.js';
 
@@ -25,7 +25,27 @@ export function createCampaignsView({ el, getExpeditions, openNewDialog, focusEx
     host.replaceChildren(
       el('h2', { class: 'campaigns-title' }, t.campHeading),
       el('div', { class: 'campaigns-grid' }, ...campaigns.map((c) => renderCampaign(c, lang, t, expeditions))),
+      renderGallery(lang, t),
     );
+  }
+
+  function charactersOf(c) {
+    const all = getWorldCharacters(worlds.getActive());
+    return (c.characters ?? []).map((id) => all.find((x) => x.id === id)).filter(Boolean);
+  }
+
+  function renderGallery(lang, t) {
+    const all = getWorldCharacters(worlds.getActive());
+    if (all.length === 0) return el('span', { hidden: true });
+    return el('section', { class: 'characters-gallery', 'aria-label': t.charHeading },
+      el('h2', { class: 'campaigns-title' }, t.charHeading),
+      el('div', { class: 'characters-grid' }, ...all.map((ch) => el('article', { class: 'character-card', 'data-faction': ch.faction, 'data-kind': ch.kind },
+        el('img', { class: 'character-portrait', src: ch.portrait, alt: localized(ch.name, lang), loading: 'lazy', width: 128, height: 128 }),
+        el('div', { class: 'character-body' },
+          el('strong', { class: 'character-name' }, localized(ch.name, lang)),
+          el('span', { class: 'mono-meta' }, [localized(ch.role, lang), ch.years].filter(Boolean).join(' · ')),
+          el('p', { class: 'character-bio' }, localized(ch.bio, lang)),
+          el('span', { class: 'pill character-faction' }, t[`charFaction_${ch.faction}`] ?? ch.faction))))));
   }
 
   function renderCampaign(c, lang, t, expeditions) {
@@ -36,6 +56,7 @@ export function createCampaignsView({ el, getExpeditions, openNewDialog, focusEx
         el('span', { class: 'mono-meta campaign-era' }, localized(c.era, lang)),
       ),
       el('p', { class: 'campaign-summary' }, localized(c.summary, lang)),
+      el('div', { class: 'campaign-cast' }, ...charactersOf(c).map((ch) => el('img', { class: 'campaign-cast-face', src: ch.portrait, alt: localized(ch.name, lang), title: localized(ch.name, lang), loading: 'lazy', width: 40, height: 40 }))),
       el('progress', {
         class: 'campaign-progress', max: p.total, value: p.conquered,
         'aria-label': t.campProgress.replace('{done}', p.conquered).replace('{total}', p.total),
