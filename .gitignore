@@ -31,3 +31,6 @@ __pycache__/
 /worker/.mypy_cache/
 .DS_Store
 .serena/
+
+# Agent worktrees (Claude Code isolation)
+.claude/worktrees/
