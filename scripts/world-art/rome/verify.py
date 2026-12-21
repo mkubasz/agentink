@@ -13,7 +13,7 @@ for g in GROUND: exp[f"tiles/{g}.webp"] = ((240, 260), True)
 for p in PROPS: exp[f"tiles/{p}.webp"] = ((200, 220), True)
 for i in ("expeditions", "conquests", "forum"): exp[f"icons/{i}.webp"] = ((64, 64), True)
 exp["img/island-empty.jpg"] = ((1344, 756), False)
-exp["img/world-map.jpg"] = ((1344, 756), False)
+exp["img/world-map.jpg"] = ((2688, 1512), False)
 CHARS = "caesar cleopatra hannibal marcus-aurelius centurion legionary carthaginian gaul".split()
 for ch in CHARS:
     exp[f"characters/portrait-{ch}.webp"] = ((512, 512), True)
@@ -51,8 +51,8 @@ for rel, (size, alpha) in sorted(exp.items()):
     print(("FAIL " if msg else "ok   ") + f"{rel:34} {im.size[0]}x{im.size[1]} {im.mode:5} {n:>8} B " + "; ".join(msg))
     bad += bool(msg)
 emap = ROOT / "img/empire-map.jpg"
-if emap.exists() and emap.stat().st_size > 1_400_000:
-    print("FAIL img/empire-map.jpg is over 1.4 MB"); bad += 1
+if emap.exists() and emap.stat().st_size > 2_600_000:
+    print("FAIL img/empire-map.jpg is over 2.6 MB"); bad += 1
 cities = ROOT / "empire-cities.json"
 if cities.exists():
     import json

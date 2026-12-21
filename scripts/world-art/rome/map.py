@@ -1,4 +1,4 @@
-"""img/world-map.jpg (1344x756): parchment map of a Roman province. Original, fully procedural (Pillow + numpy).
+"""img/world-map.jpg (2688x1512, drawn at 2x): painterly parchment map of a Roman province. Original, fully procedural (Pillow + numpy).
 Peninsula with a harbour, paved roads with milestones, river + arched bridges, aqueduct, walled towns, castra,
 cypress / umbrella pines / olive groves / vineyards, lighthouse, triremes, compass rose, SPQR cartouche.
 Six clear site patches (the app pins its project cards there). Run: python map.py <out.jpg>"""
@@ -7,6 +7,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from lib import hx
+import map_paint as P_
 
 W, H, S = 1344, 756, 2
 R = random.Random(19)
@@ -42,32 +43,45 @@ land = (land_f > 0) & (bay > 1)
 for (ix, iy, rx, ry) in ((1230, 575, 52, 34), (1215, 135, 40, 28)):
     land |= (((xx - ix)/rx)**2 + ((yy - iy)/ry)**2 + 0.12*fbm(4) < 1)
 
-# ---------------------------------------------------------------- terrain colours
-ochre = np.array(hx('d3b979'), np.float32); olive = np.array(hx('aeab6c'), np.float32)
-terra = np.array(hx('cc9a62'), np.float32); sand = np.array(hx('e8d6a3'), np.float32)
+# ---------------------------------------------------------------- terrain: painterly layered colour, relief, brush strokes
+ochre = np.array(hx('d6bc78'), np.float32); olive = np.array(hx('a3ad62'), np.float32)
+terra = np.array(hx('cc9a5c'), np.float32); sand = np.array(hx('ecdba8'), np.float32)
+lush = np.array(hx('8fae5a'), np.float32)
 n2, n3 = fbm(21), fbm(44)
 a = np.clip((n2 - .1)*1.6, 0, 1)[..., None]*.65
 b = np.clip((n3 - .3)*1.8, 0, 1)[..., None]*.55
+lushm = np.clip((fbm(61) - .2)*1.3, 0, 1)[..., None]*.5 * np.clip((1085 - xx)/500, 0, 1)[..., None]
 landcol = ochre*(1 - a - b) + olive*a + terra*b
-landcol *= 1 + .035*smooth_noise(3, 5)[..., None]
+landcol = landcol*(1 - lushm) + lush*lushm
+st = P_.brush(W, H, 7, 25, 40, 4)*.55 + P_.brush(W, H, 8, -30, 24, 3)*.45
+landcol *= (1 + .03*smooth_noise(3, 5) + .035*st + .03*smooth_noise(24, 9))[..., None]
+relief = 0.6*smooth_noise(120, 41) + 0.35*smooth_noise(46, 42) + 0.12*smooth_noise(16, 43)
+shade = P_.hillshade(relief*0.35, z=3.0)
+landcol *= (1 + .55*np.clip(shade - 1, -.5, .5))[..., None]
 lb5 = blur(land.astype(np.float32), 5)
 landcol = landcol*(1 - np.clip((0.9 - lb5)*3, 0, 1)[..., None]*.8*land[..., None]) + sand*(np.clip((0.9 - lb5)*3, 0, 1)[..., None]*.8*land[..., None])
-lb16 = blur(land.astype(np.float32), 16)
-deep = np.array(hx('6fa3ae'), np.float32); shal = np.array(hx('b3d6d2'), np.float32)
-t = np.clip(lb16*2.4, 0, 1)[..., None]
-seacol = deep*(1 - t) + shal*t
-seacol *= 1 + .03*smooth_noise(30, 7)[..., None]
+lb16 = blur(land.astype(np.float32), 16); lb40 = blur(land.astype(np.float32), 40)
+deep = np.array(hx('3f84a6'), np.float32); mid = np.array(hx('5fa7bb'), np.float32); shal = np.array(hx('a9d9d0'), np.float32)
+t = np.clip(lb16*2.2 + lb40*.6, 0, 1)[..., None]
+seacol = deep*(1 - np.clip(t*2, 0, 1)) + mid*np.clip(t*2, 0, 1)
+seacol = seacol*(1 - np.clip(t*2 - 1, 0, 1)*.8) + shal*np.clip(t*2 - 1, 0, 1)*.8
+seacol *= 1 + .05*smooth_noise(40, 7)[..., None] + .03*smooth_noise(12, 17)[..., None]
+swl = P_.brush(W, H, 19, 8, 34, 4)
+seacol += (np.clip(swl - 1.1, 0, 2)*7*(1 - t[..., 0]))[..., None]
 img_np = np.where(land[..., None], landcol, seacol)
-# wave contour rings parallel to the coast
-lb9 = blur(land.astype(np.float32), 9); lb26 = blur(land.astype(np.float32), 26)
-for lbx, lv, k in ((lb9, .22, .28), (lb26, .22, .18)):
-    ring = (np.abs(lbx - lv) < .022) & ~land
-    img_np[ring] = img_np[ring]*(1 - k) + np.array(hx('e9f3ee'), np.float32)*k
-# coast line
+# wave contour rings and foam parallel to the coast
+lb9 = blur(land.astype(np.float32), 9); lb26 = blur(land.astype(np.float32), 26); lb3 = blur(land.astype(np.float32), 3)
+fnz = np.clip(.6 + .5*smooth_noise(6, 23), 0, 1)
+for lbx, lv, k in ((lb9, .22, .30), (lb26, .22, .18)):
+    ring = np.exp(-((lbx - lv)/.03)**2)*(~land)
+    img_np = img_np*(1 - (ring*k*fnz)[..., None]) + np.array(hx('eef6f2'), np.float32)*(ring*k*fnz)[..., None]
+foam = np.clip((lb3 - .04)*3, 0, 1)*(~land)*np.clip(.5 + .7*smooth_noise(4, 29), 0, 1)
+img_np = img_np*(1 - (foam*.7)[..., None]) + np.array(hx('f6fbf8'), np.float32)*(foam*.7)[..., None]
+# coast line, soft
 lm = Image.fromarray((land*255).astype(np.uint8))
 er = np.asarray(lm.filter(ImageFilter.MinFilter(3))) > 0
 edge = land & ~er
-img_np[edge] = np.array(INK2, np.float32)
+img_np[edge] = img_np[edge]*.35 + np.array(INK2, np.float32)*.65
 # parchment frame with torn edge
 fr = np.minimum(np.minimum(xx, W - 1 - xx), np.minimum(yy, H - 1 - yy))
 tear = 11 + 5*smooth_noise(9, 31) + 3*smooth_noise(3, 32)
@@ -532,17 +546,15 @@ def cartouche():
             ell(cx + sgn*(total/2 + 14 + k*0), cy - 10 + k*10, 2.4, 2.4, hx('e8be4a'), INK, .5)
 cartouche()
 
-# ---------------------------------------------------------------- finish: downsample, light grain, save under 260 KB
-out = base.resize((W, H), Image.LANCZOS)
-arr = np.asarray(out).astype(np.float32)
-# keep grain off the site patches so they stay flat
-gm = np.ones((H, W), np.float32)
-pmask = np.asarray(pm.resize((W, H), Image.BILINEAR)).astype(np.float32)/255
-grain = np.random.default_rng(3).standard_normal((H, W)).astype(np.float32)*1.6
-arr += (grain*(1 - pmask))[..., None]
+# ---------------------------------------------------------------- finish: keep the 2x canvas, light grain, save under 1.2 MB
+arr = np.asarray(base).astype(np.float32)
+pmask = np.asarray(pm).astype(np.float32)/255          # keep grain and the painted strokes off the site patches
+grain = np.random.default_rng(3).standard_normal((H*S, W*S)).astype(np.float32)*1.5
+fine = P_.fbm(W*S, H*S, 5, [3.0, 1.6], [1, .8])
+arr += (grain*.6 + fine*1.4)[..., None]*(1 - pmask)[..., None]
 final = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
 dst = pathlib.Path(sys.argv[1])
-for q in (84, 80, 76, 72, 68, 64, 60):
-    final.save(dst, quality=q, optimize=True, subsampling=2)
-    if dst.stat().st_size <= 255_000: break
-print('ok', dst.stat().st_size, 'B q', q)
+for q in range(90, 40, -2):
+    final.save(dst, quality=q, optimize=True, progressive=True, subsampling=2)
+    if dst.stat().st_size <= 1_180_000: break
+print('ok', final.size, dst.stat().st_size, 'B q', q)
