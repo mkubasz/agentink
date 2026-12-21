@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,12 +27,15 @@ const (
 
 // MissionStateChangedData is the payload of MissionStateChanged: the state,
 // the tool a permission waits on, an optional redacted command/target detail
-// for Inbox approval, and when the state began.
+// for Inbox approval, the subagent whose tool waits (agy approves it with
+// ctrl+k, not the numbered menu), and when the state began.
 type MissionStateChangedData struct {
 	MissionID      string    `json:"mission_id"`
 	State          string    `json:"state"`
 	Tool           string    `json:"tool,omitempty"`
 	Detail         string    `json:"detail,omitempty"`
+	SubagentID     string    `json:"subagent_id,omitempty"`
+	ToolCallID     string    `json:"tool_call_id,omitempty"`
 	AgentSessionID string    `json:"agent_session_id,omitempty"`
 	Since          time.Time `json:"since"`
 }
@@ -43,10 +47,14 @@ type MissionActivityDeletedData struct {
 
 // ActivityState is a mission's activity state and the time it began.
 type ActivityState struct {
-	State  string
-	Tool   string
-	Detail string
-	Since  time.Time
+	State      string
+	Tool       string
+	Detail     string
+	SubagentID string
+	// ToolCallID is the call a permission waits on; records of other calls
+	// leave the wait standing.
+	ToolCallID string
+	Since      time.Time
 }
 
 // stateOf names the state a record kind moves to; kinds that say nothing
@@ -88,11 +96,49 @@ func IsAgyPermissionToolStart(rec api.MissionActivity) bool {
 		return false
 	}
 
-	var args struct {
-		BypassSandbox bool `json:"BypassSandbox"`
+	bypass, _ := inputArgs(rec.Input.Text)["BypassSandbox"].(bool)
+
+	return bypass
+}
+
+// inputArgs reads a tool call's top-level scalar arguments. A long input
+// reaches the hub clipped in the middle, its JSON broken: the arguments
+// before the cut still count (agy puts BypassSandbox first).
+func inputArgs(text string) map[string]any {
+	out := map[string]any{}
+	if json.Unmarshal([]byte(text), &out) == nil {
+		return out
 	}
 
-	return json.Unmarshal([]byte(rec.Input.Text), &args) == nil && args.BypassSandbox
+	dec := json.NewDecoder(strings.NewReader(text))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return out
+	}
+
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return out
+		}
+
+		val, err := dec.Token()
+		if err != nil {
+			return out
+		}
+
+		name, ok := key.(string)
+		if !ok {
+			return out
+		}
+
+		if _, isDelim := val.(json.Delim); isDelim {
+			return out // a nested value: what follows cannot be read token by token
+		}
+
+		out[name] = val
+	}
+
+	return out
 }
 
 func isCommandTool(tool string) bool {
@@ -108,17 +154,10 @@ const maxPermissionDetailLen = 260
 
 func extractPermissionDetail(rec api.MissionActivity) string {
 	if rec.Input != nil && strings.TrimSpace(rec.Input.Text) != "" {
-		var args struct {
-			CommandLine string `json:"CommandLine"`
-			Command     string `json:"command"`
-			FilePath    string `json:"file_path"`
-			Path        string `json:"Path"`
-			ToolSummary string `json:"toolSummary"`
-		}
-
-		if json.Unmarshal([]byte(rec.Input.Text), &args) == nil {
-			for _, candidate := range []string{args.CommandLine, args.Command, args.FilePath, args.Path, args.ToolSummary} {
-				if s := clipDetail(candidate); s != "" {
+		args := inputArgs(rec.Input.Text)
+		for _, key := range []string{"CommandLine", "command", "file_path", "Path", "toolSummary"} {
+			if v, ok := args[key].(string); ok {
+				if s := clipDetail(v); s != "" {
 					return s
 				}
 			}
@@ -145,18 +184,8 @@ func clipDetail(raw string) string {
 // whether it changed. A record older than the current state's start changes
 // nothing (hooks run async and may land out of order).
 func DecideActivityState(cur ActivityState, rec api.MissionActivity) (ActivityState, bool) {
-	state, ok := stateOf[rec.Kind]
-	if IsAgyPermissionToolStart(rec) {
-		state, ok = ActivityAwaitingPermission, true
-	}
-
-	// A subagent finishing its turn or session never puts the root mission into
-	// awaiting_prompt or ended.
-	if strings.TrimSpace(rec.SubagentID) != "" && (rec.Kind == api.ActivityTurnEnd || rec.Kind == api.ActivitySessionEnd) {
-		state, ok = ActivityWorking, true
-	}
-
-	if !ok || (!cur.Since.IsZero() && rec.At.Before(cur.Since)) {
+	state, ok := recordState(rec)
+	if !ok || (!cur.Since.IsZero() && rec.At.Before(cur.Since)) || holdsPermission(cur, rec, state) {
 		return cur, false
 	}
 
@@ -164,13 +193,53 @@ func DecideActivityState(cur ActivityState, rec api.MissionActivity) (ActivitySt
 	if state == ActivityAwaitingPermission {
 		next.Tool = rec.Tool
 		next.Detail = extractPermissionDetail(rec)
+		next.SubagentID = strings.TrimSpace(rec.SubagentID)
+		next.ToolCallID = strings.TrimSpace(rec.ToolCallID)
 	}
 
-	if state == cur.State && next.Tool == cur.Tool && next.Detail == cur.Detail {
+	if state == cur.State && next.Tool == cur.Tool && next.Detail == cur.Detail && next.SubagentID == cur.SubagentID && next.ToolCallID == cur.ToolCallID {
 		return cur, false
 	}
 
 	return next, true
+}
+
+// recordState is the state rec alone points to, if any.
+func recordState(rec api.MissionActivity) (string, bool) {
+	if IsAgyPermissionToolStart(rec) {
+		return ActivityAwaitingPermission, true
+	}
+
+	// A subagent finishing its turn or session never puts the root mission into
+	// awaiting_prompt or ended.
+	if strings.TrimSpace(rec.SubagentID) != "" && (rec.Kind == api.ActivityTurnEnd || rec.Kind == api.ActivitySessionEnd) {
+		return ActivityWorking, true
+	}
+
+	state, ok := stateOf[rec.Kind]
+
+	return state, ok
+}
+
+// holdsPermission is true while a permission waits on one tool call and rec
+// is about something else: a parallel call, another subagent, a subagent's
+// turn. Its own call ending, the root turn ending, an owner prompt or a new
+// permission end the wait.
+func holdsPermission(cur ActivityState, rec api.MissionActivity, next string) bool {
+	if cur.State != ActivityAwaitingPermission || cur.ToolCallID == "" || next == ActivityAwaitingPermission {
+		return false
+	}
+
+	if strings.TrimSpace(rec.ToolCallID) == cur.ToolCallID {
+		return false
+	}
+
+	switch rec.Kind {
+	case api.ActivityPrompt, api.ActivityTurnEnd, api.ActivitySessionEnd:
+		return strings.TrimSpace(rec.SubagentID) != ""
+	default:
+		return true
+	}
 }
 
 // FoldActivityState replays records into their state (the evolve step), for
@@ -206,4 +275,23 @@ func IsLateRecord(bound string, cur ActivityState, rec api.MissionActivity) bool
 	}
 
 	return rec.Kind == api.ActivitySessionEnd || (!cur.Since.IsZero() && rec.At.Before(cur.Since))
+}
+
+// InputAnswersWait reports whether owner input sent to the pane answers what
+// the mission waits on, so the hub may show it working before the next hook.
+// When the profile offers keys for the wait, only a key it marks as answering
+// does: other keys and text land elsewhere (agy's prompt box) and it still waits.
+func InputAnswersWait(st ActivityState, keys []api.KeyAction, val string, isKey bool) bool {
+	switch st.State {
+	case ActivityAwaitingPrompt:
+		return true
+	case ActivityAwaitingPermission:
+		if len(keys) == 0 {
+			return true
+		}
+
+		return isKey && slices.ContainsFunc(keys, func(k api.KeyAction) bool { return k.Key == val && k.Answers })
+	default:
+		return false
+	}
 }

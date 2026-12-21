@@ -163,8 +163,17 @@ type Missions struct {
 	runningIDs  map[string]struct{}
 	onHostIDs   map[string]struct{} // active on another machine: never counted or inspected here
 	telemetry   map[string]*MissionTelemetryState
+	profiles    *ProfilesCatalog    // names each view's WaitKeys
 	launches    map[string]string   // project\x00branch -> the machine of the hub's last launch on it
 	listedIDs   map[string]struct{} // written down from a machine's list, never launched here
+}
+
+// UseProfiles sets the catalog whose keys a waiting mission's view offers.
+func (m *Missions) UseProfiles(c *ProfilesCatalog) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.profiles = c
 }
 
 // NewMissions returns an empty Missions projection.
@@ -588,6 +597,8 @@ func (m *Missions) applyStateChanged(e eventlog.Envelope) error {
 	view.ActivityState = d.State
 	view.ActivityTool = d.Tool
 	view.ActivityDetail = d.Detail
+	view.ActivitySubagentID = d.SubagentID
+	view.ActivityToolCallID = d.ToolCallID
 	view.ActivitySince = &since
 
 	if s := strings.TrimSpace(d.AgentSessionID); s != "" {
@@ -602,7 +613,7 @@ func (m *Missions) applyStateChanged(e eventlog.Envelope) error {
 
 // ActivityStateOf returns a mission's current activity state.
 func ActivityStateOf(v api.MissionView) ActivityState {
-	st := ActivityState{State: v.ActivityState, Tool: v.ActivityTool, Detail: v.ActivityDetail}
+	st := ActivityState{State: v.ActivityState, Tool: v.ActivityTool, Detail: v.ActivityDetail, SubagentID: v.ActivitySubagentID, ToolCallID: v.ActivityToolCallID}
 	if v.ActivitySince != nil {
 		st.Since = *v.ActivitySince
 	}
@@ -906,6 +917,11 @@ func sortMissionsDesc(out []api.MissionView) {
 
 func (m *Missions) cloneMissionViewLocked(v api.MissionView) api.MissionView {
 	out := cloneMissionView(v)
+
+	if p, err := m.profiles.Get(out.Profile); err == nil && out.Profile != "" && !IsTerminalMissionStatus(out.Status) {
+		out.WaitKeys = p.WaitKeys(ActivityStateOf(out))
+	}
+
 	if !IsTerminalMissionStatus(out.Status) {
 		if st := m.telemetry[out.MissionID]; st != nil {
 			snap := st.Snapshot()

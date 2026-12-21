@@ -373,6 +373,7 @@ export function createMissionsController(deps) {
       activity_state: m.activity_state || '',
       activity_tool: m.activity_tool || '',
       activity_detail: m.activity_detail || '',
+      wait_keys: Array.isArray(m.wait_keys) ? m.wait_keys : [],
       activity_label: activityText,
       has_subagents: active && hasSubagents,
       subagent_count: active ? subagentCount : 0,
@@ -856,6 +857,7 @@ export function createMissionsController(deps) {
                 cwd: run.cwd,
                 activityTool: run.activity_tool,
                 activityDetail: run.activity_detail,
+                waitKeys: run.wait_keys,
                 awaitingPermission: run.needs_permission,
               }),
           },
@@ -1524,7 +1526,7 @@ export function createMissionsController(deps) {
     sendBtn.textContent = isSending ? 'Sending…' : 'Send';
 
     const permSpec = run.needs_permission
-      ? permissionQuickActions(run.profile, run.activity_tool, run.activity_detail)
+      ? permissionQuickActions(run.wait_keys, run.activity_tool, run.activity_detail)
       : null;
 
     if (permSpec) {

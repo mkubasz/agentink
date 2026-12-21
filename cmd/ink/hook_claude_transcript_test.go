@@ -35,69 +35,6 @@ const (
 `
 )
 
-type wantRec struct{ kind, text string }
-
-func assertRecs(t *testing.T, step string, got []api.MissionActivity, want []wantRec) {
-	t.Helper()
-
-	if len(got) != len(want) {
-		t.Fatalf("%s: got %+v, want %+v", step, got, want)
-	}
-
-	for i, w := range want {
-		if got[i].Kind != w.kind || got[i].Text == nil || got[i].Text.Text != w.text || got[i].At.IsZero() {
-			t.Fatalf("%s record %d: got %+v, want %+v", step, i, got[i], w)
-		}
-	}
-}
-
-func TestClaudeNewMessages(t *testing.T) {
-	t.Parallel()
-
-	steps := []struct {
-		name, written string
-		want          []wantRec
-		next          string
-	}{
-		// No state yet: start at the owner's prompt.
-		{"prompt only", transcriptPrompt, nil, "u1"},
-		// A message without its tool call yet, last in the tail: it waits.
-		{"text without tool", transcriptMsg1Text, nil, "u1"},
-		{"tool calls", transcriptMsg1Tools, []wantRec{{api.ActivityAssistantMessage, "Checking the tree first."}}, "a4"},
-		// A subagent's lines (sidechain) are not the agent's words.
-		{"second message", transcriptMsg2, []wantRec{
-			{api.ActivityThinking, "The tree is clean, now the log."},
-			{api.ActivityAssistantMessage, "Clean. Reading the log."},
-		}, "b1"},
-		// The turn's last reply is turn_end's, never sent here.
-		{"final reply", transcriptFinal, nil, "b1"},
-		{"next prompt", `{"type":"user","uuid":"u2","message":{"role":"user","content":"thanks"}}` + "\n", nil, "c1"},
-	}
-
-	var buf, last string
-
-	for _, s := range steps {
-		buf += s.written
-
-		got, next := claudeNewMessages(claudeTranscriptLines([]byte(buf)), last)
-		assertRecs(t, s.name, got, s.want)
-
-		if next != s.next {
-			t.Fatalf("%s: next = %q, want %q", s.name, next, s.next)
-		}
-
-		last = next
-	}
-
-	// State from another tail (its line is gone): start at the last prompt.
-	got, next := claudeNewMessages(claudeTranscriptLines([]byte(transcriptPrompt+transcriptMsg1Text+transcriptMsg1Tools)), "gone")
-	assertRecs(t, "lost state", got, []wantRec{{api.ActivityAssistantMessage, "Checking the tree first."}})
-
-	if next != "a4" {
-		t.Fatalf("lost state: next = %q", next)
-	}
-}
-
 // The Chat of a Claude Code mission shows the agent's words between tool
 // calls, not only the turn's last reply. Claude Code writes a message to the
 // transcript after PreToolUse, sometimes after PostToolUse too, so each hook

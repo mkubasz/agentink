@@ -571,6 +571,19 @@ type VillagesResponse struct {
 	Villages []ProjectVillage `json:"villages"`
 }
 
+// KeyAction is one key the owner may press in an agent's terminal from the
+// hub while the agent waits; its profile declares it.
+type KeyAction struct {
+	// Key is a rex send-key name, such as "1", "escape" or "ctrl+k".
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	// Tone is how the button looks: primary, quiet or danger.
+	Tone string `json:"tone,omitempty"`
+	// Answers is true when the press answers the wait, so the hub shows the
+	// agent working before its next hook; false for one that only opens a view.
+	Answers bool `json:"answers,omitempty"`
+}
+
 // ProfileSummary describes one operator-allowlisted agent CLI profile exposed to UI/CLI.
 type ProfileSummary struct {
 	ID              string   `json:"id"`
@@ -685,10 +698,17 @@ type MissionView struct {
 	FinishedAt     *time.Time         `json:"finished_at,omitempty"`
 	// ActivityState is what the agent is doing now (ADR 0016): working,
 	// awaiting_permission, awaiting_prompt or ended; empty before any hook.
-	ActivityState  string     `json:"activity_state,omitempty"`
-	ActivityTool   string     `json:"activity_tool,omitempty"`
-	ActivityDetail string     `json:"activity_detail,omitempty"`
-	ActivitySince  *time.Time `json:"activity_since,omitempty"`
+	ActivityState  string `json:"activity_state,omitempty"`
+	ActivityTool   string `json:"activity_tool,omitempty"`
+	ActivityDetail string `json:"activity_detail,omitempty"`
+	// ActivitySubagentID names the subagent whose tool call waits on a
+	// permission; empty when the root agent's does.
+	ActivitySubagentID string     `json:"activity_subagent_id,omitempty"`
+	ActivityToolCallID string     `json:"activity_tool_call_id,omitempty"`
+	ActivitySince      *time.Time `json:"activity_since,omitempty"`
+	// WaitKeys are the keys the mission's profile offers for what it waits
+	// on now; empty when it waits for nothing or the profile names none.
+	WaitKeys []KeyAction `json:"wait_keys,omitempty"`
 	// InboxAt is when a waiting mission shows in the Inbox: at once for a
 	// permission, 60 s after an idle prompt; nil when it waits for nothing.
 	InboxAt *time.Time `json:"inbox_at,omitempty"`

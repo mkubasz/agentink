@@ -468,14 +468,20 @@ func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendM
 		return api.SendMissionInputResponse{}, domain.ErrLaunchDisabled
 	}
 
-	val, isKey, err := normalizeSendInputReq(req)
-	if err != nil {
-		return api.SendMissionInputResponse{}, err
-	}
-
 	m, ok := h.missions.Get(missionID)
 	if !ok {
+		if _, _, err := normalizeSendInputReq(req, domain.ProfileConfig{}); err != nil {
+			return api.SendMissionInputResponse{}, err
+		}
+
 		return api.SendMissionInputResponse{}, domain.ErrMissionNotFound
+	}
+
+	profile, _ := h.profiles.Get(m.Profile)
+
+	val, isKey, err := normalizeSendInputReq(req, profile)
+	if err != nil {
+		return api.SendMissionInputResponse{}, err
 	}
 
 	if m.Status != domain.MissionStatusRunning {
@@ -491,10 +497,10 @@ func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendM
 		return api.SendMissionInputResponse{}, err
 	}
 
-	// If the mission was waiting on the owner, immediately flip its projected
-	// activity state back to working so Inbox & Missions clear the waiting row
-	// without waiting for the next agent hook round-trip.
-	if m.ActivityState == domain.ActivityAwaitingPrompt || m.ActivityState == domain.ActivityAwaitingPermission {
+	// If the input answers what the mission waits on, flip its projected
+	// activity state back to working at once so Inbox & Missions clear the
+	// waiting row without waiting for the next agent hook round-trip.
+	if domain.InputAnswersWait(domain.ActivityStateOf(m), m.WaitKeys, val, isKey) {
 		pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 		defer cancel()
 
@@ -511,7 +517,9 @@ func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendM
 	}, nil
 }
 
-func normalizeSendInputReq(req api.SendMissionInputRequest) (string, bool, error) {
+// normalizeSendInputReq takes a key from the safe allowlist or one the
+// mission's profile declares (e.g. agy's ctrl+k for a subagent's command).
+func normalizeSendInputReq(req api.SendMissionInputRequest, profile domain.ProfileConfig) (string, bool, error) {
 	hasText := strings.TrimSpace(req.Text) != ""
 	hasKey := strings.TrimSpace(req.Key) != ""
 
@@ -520,6 +528,10 @@ func normalizeSendInputReq(req api.SendMissionInputRequest) (string, bool, error
 	}
 
 	if hasKey {
+		if k := strings.ToLower(strings.TrimSpace(req.Key)); profile.HasKey(k) {
+			return k, true, nil
+		}
+
 		key, err := domain.NormalizeMissionKey(req.Key)
 
 		return key, true, err

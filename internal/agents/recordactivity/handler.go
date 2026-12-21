@@ -214,6 +214,8 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 			State:          next.State,
 			Tool:           next.Tool,
 			Detail:         next.Detail,
+			SubagentID:     next.SubagentID,
+			ToolCallID:     next.ToolCallID,
 			AgentSessionID: sessionID,
 			Since:          next.Since,
 		})

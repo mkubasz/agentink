@@ -90,6 +90,99 @@
               "type": "string",
               "maxLength": 1024
             }
+          },
+          "permission_keys": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "required": ["key", "label"],
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "description": "A rex send-key name, such as 1, escape or ctrl+k."
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "tone": {
+                  "type": "string",
+                  "enum": ["primary", "quiet", "danger"]
+                },
+                "answers": {
+                  "type": "boolean",
+                  "description": "The press answers the wait, so the hub shows the agent working at once."
+                }
+              }
+            },
+            "description": "Keys that answer the agent's own permission menu."
+          },
+          "question_keys": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "required": ["key", "label"],
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "description": "A rex send-key name, such as 1, escape or ctrl+k."
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "tone": {
+                  "type": "string",
+                  "enum": ["primary", "quiet", "danger"]
+                },
+                "answers": {
+                  "type": "boolean",
+                  "description": "The press answers the wait, so the hub shows the agent working at once."
+                }
+              }
+            },
+            "description": "Keys that answer an owner question in the agent's TUI."
+          },
+          "subagent_permission_keys": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "required": ["key", "label"],
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "description": "A rex send-key name, such as 1, escape or ctrl+k."
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "tone": {
+                  "type": "string",
+                  "enum": ["primary", "quiet", "danger"]
+                },
+                "answers": {
+                  "type": "boolean",
+                  "description": "The press answers the wait, so the hub shows the agent working at once."
+                }
+              }
+            },
+            "description": "Keys for a subagent's tool call waiting in the root pane."
           }
         }
       }

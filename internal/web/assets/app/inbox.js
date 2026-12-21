@@ -813,7 +813,7 @@ export function createInboxView(ctx) {
         const canSend = launchOn && ms.status === 'running';
         const isSending = inboxReplySending.has(ms.mission_id);
         const needsPerm = ms.activity_state === 'awaiting_permission';
-        const permSpec = needsPerm ? permissionQuickActions(ms.profile, ms.activity_tool, ms.activity_detail) : null;
+        const permSpec = needsPerm ? permissionQuickActions(ms.wait_keys, ms.activity_tool, ms.activity_detail) : null;
         const inputId = `inbox-reply-${ms.mission_id}`;
         const textarea = el('textarea', {
           id: inputId,

@@ -825,7 +825,7 @@ func TestMissionTimelineWired(t *testing.T) {
 	}
 
 	tl := get("/assets/mission-timeline.js")
-	for _, want := range []string{"/activity/stream", "new EventSource(", "closeStream()", "method: 'DELETE'", "showModal()", "hub_stopped", "Hub was down for", "Possible gap", "permissionQuickActions", "1 · Yes", "2 · Always allow", "3 · No", "key: 'escape'"} {
+	for _, want := range []string{"/activity/stream", "new EventSource(", "closeStream()", "method: 'DELETE'", "showModal()", "hub_stopped", "Hub was down for", "Possible gap", "permissionQuickActions", "waitKeys", "payload: { key: k.key }"} {
 		if !strings.Contains(tl, want) {
 			t.Errorf("mission-timeline.js missing %q", want)
 		}
@@ -1436,15 +1436,15 @@ func TestWebHandler_AgyPermissionApprovalInInboxInvariants(t *testing.T) {
 		return rec.Body.String()
 	}
 
+	// The agy menu labels live in its profile (domain.DefaultProfilesCatalog);
+	// the timeline renders whatever keys the mission view carries.
 	tl := get("/assets/mission-timeline.js")
-	for _, want := range []string{"1 · Yes, run", "2 · Always (session)", "3 · Always (persist)", "4 · No, cancel"} {
-		if !strings.Contains(tl, want) {
-			t.Errorf("mission-timeline.js missing agy permission button %q", want)
-		}
+	if !strings.Contains(tl, "k.label || k.key") {
+		t.Error("mission-timeline.js does not render the profile's wait keys")
 	}
 
 	appJS := loadAppBundleJS(t, h)
-	for _, want := range []string{"inbox-perm-box", "inbox-perm-cmd", "inbox-perm-actions", "ms.activity_detail"} {
+	for _, want := range []string{"inbox-perm-box", "inbox-perm-cmd", "inbox-perm-actions", "ms.activity_detail", "ms.wait_keys"} {
 		if !strings.Contains(appJS, want) {
 			t.Errorf("app modules missing Inbox permission approval element %q", want)
 		}
@@ -2219,3 +2219,4 @@ func assertVillageWebPAssetsServed(t *testing.T, h http.Handler) {
 		t.Errorf("new modular WebP tile + Edo sprite pack = %d bytes, want < 1 MB", webpBytes)
 	}
 }
+

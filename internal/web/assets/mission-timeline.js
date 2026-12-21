@@ -42,54 +42,27 @@ export function isOwnerQuestionTool(tool) {
   return tool === 'ask_question' || tool === 'AskUserQuestion';
 }
 
-/* Permission & interactive TUI choice actions per agent profile:
-   - Antigravity CLI (`agy`) uses a 4-option command approval menu:
-     1 Yes, run / 2 Always (session) / 3 Always (persist) / 4 No, cancel / Esc.
-   - Claude Code uses a numbered TUI menu (1 Yes / 2 Always allow / 3 No / Esc),
-     driven by raw `key` presses (never bracketed paste + Enter).
-   - Interactive question tools (`ask_question` / `AskUserQuestion`) use numbered choices + Esc.
-   - Other agents fall back to y / n text replies. */
-export function permissionQuickActions(profile, activityTool, activityDetail = '') {
-  if (isOwnerQuestionTool(activityTool)) {
+/* Permission & interactive TUI choice actions. The keys come from the
+   mission's profile (`wait_keys` on the mission view, resolved by the hub
+   for what it waits on now: a command menu, an owner question, or an agy
+   subagent's command behind the root-pane banner). A profile that names no
+   keys falls back to y / n text replies. */
+export function permissionQuickActions(waitKeys, activityTool, activityDetail = '') {
+  const keys = Array.isArray(waitKeys) ? waitKeys.filter((k) => k && k.key) : [];
+  const question = isOwnerQuestionTool(activityTool);
+  if (keys.length) {
+    const labels = keys.map((k) => k.label || k.key).join(' · ');
     return {
-      placeholder: 'Agent asked a choice question in terminal — pick 1–4 / Esc, Focus pane, or send reply…',
-      hint: 'Choice question in terminal — click 1–4 / Esc or Focus pane',
+      placeholder: question
+        ? 'Agent asked a choice question in terminal — pick above, Focus pane, or send reply…'
+        : 'Agent needs permission — pick above or send custom input…',
+      hint: question ? `Choice question in terminal — ${labels}` : `Permission — ${labels}`,
       detail: activityDetail || '',
-      buttons: [
-        { label: '1', payload: { key: '1' }, tone: 'primary' },
-        { label: '2', payload: { key: '2' }, tone: 'quiet' },
-        { label: '3', payload: { key: '3' }, tone: 'quiet' },
-        { label: '4', payload: { key: '4' }, tone: 'quiet' },
-        { label: 'Esc', payload: { key: 'escape' }, tone: 'quiet' },
-      ],
-    };
-  }
-  const prof = String(profile || '').toLowerCase();
-  if (prof === 'agy') {
-    return {
-      placeholder: 'Antigravity CLI permission — click 1–4 / Esc above or send custom input…',
-      hint: 'Run this command? 1 Yes, run · 2 Always (session) · 3 Always (persist) · 4 No, cancel · Esc',
-      detail: activityDetail || '',
-      buttons: [
-        { label: '1 · Yes, run', payload: { key: '1' }, tone: 'primary' },
-        { label: '2 · Always (session)', payload: { key: '2' }, tone: 'quiet' },
-        { label: '3 · Always (persist)', payload: { key: '3' }, tone: 'quiet' },
-        { label: '4 · No, cancel', payload: { key: '4' }, tone: 'danger' },
-        { label: 'Esc', payload: { key: 'escape' }, tone: 'quiet' },
-      ],
-    };
-  }
-  if (prof === 'claude') {
-    return {
-      placeholder: 'Claude permission — pick 1 (Yes), 2 (Always), 3 (No) / Esc, or type feedback…',
-      hint: 'Claude Code permission menu — pick 1 (Yes), 2 (Always allow), 3 (No) or Esc',
-      detail: activityDetail || '',
-      buttons: [
-        { label: '1 · Yes', payload: { key: '1' }, tone: 'primary' },
-        { label: '2 · Always allow', payload: { key: '2' }, tone: 'quiet' },
-        { label: '3 · No', payload: { key: '3' }, tone: 'danger' },
-        { label: 'Esc', payload: { key: 'escape' }, tone: 'quiet' },
-      ],
+      buttons: keys.map((k) => ({
+        label: k.label || k.key,
+        payload: { key: k.key },
+        tone: k.tone || 'quiet',
+      })),
     };
   }
   return {

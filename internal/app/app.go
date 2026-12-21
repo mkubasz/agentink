@@ -177,6 +177,8 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		mux:          http.NewServeMux(),
 		webMux:       http.NewServeMux(),
 	}
+
+	a.missions.UseProfiles(st.profiles)
 	a.bus = bus.New(st.events, logger)
 	a.logger = logger
 	a.village = village.NewHandler(a.registry, a.bus, nil).WithWorkflowLookup(func(slug string) (api.WorkflowDefinition, bool) {
