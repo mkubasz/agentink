@@ -254,6 +254,7 @@ func normalizeOneBuilding(
 
 func checkBuildingTerrainAndClearProp(idx, gx, gy int, tileMap map[gridCoord]api.VillageTile) error {
 	coord := gridCoord{gx, gy}
+
 	t, hasTile := tileMap[coord]
 	if !hasTile {
 		return nil
@@ -338,6 +339,7 @@ func normalizeRoads(
 
 		seenRoads[key] = struct{}{}
 		roads = append(roads, key)
+
 		promoteRoadTile(gridCoord{gx, gy}, tileMap)
 	}
 
@@ -478,6 +480,7 @@ func Save(projectRoot string, layout api.VillageLayout) (api.VillageLayout, erro
 	data = append(data, '\n')
 
 	dir := filepath.Dir(filePath)
+
 	tmp, err := os.CreateTemp(dir, ".village-*.json.tmp")
 	if err != nil {
 		return api.VillageLayout{}, fmt.Errorf("village: create temp: %w", err)
@@ -699,6 +702,7 @@ func (h *Handler) HandleGet(w http.ResponseWriter, r *http.Request) {
 // HandlePut serves PUT /v1/projects/{slug}/village.
 func (h *Handler) HandlePut(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
+
 	proj, err := h.projects.Get(slug)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("%w: %s", ErrProjectNotFound, slug))
@@ -732,6 +736,7 @@ func (h *Handler) HandlePut(w http.ResponseWriter, r *http.Request) {
 // HandleDelete serves DELETE /v1/projects/{slug}/village (resets to default).
 func (h *Handler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
+
 	proj, err := h.projects.Get(slug)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("%w: %s", ErrProjectNotFound, slug))

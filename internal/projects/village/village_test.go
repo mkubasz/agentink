@@ -198,6 +198,7 @@ func TestSymlinkEscapeRejected(t *testing.T) {
 	t.Parallel()
 
 	repo := t.TempDir()
+
 	outside := filepath.Join(t.TempDir(), "village.json")
 	if err := os.WriteFile(outside, []byte(`{"buildings":[],"roads":[]}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -231,7 +232,8 @@ func TestHTTPHandlerRoundTrip(t *testing.T) {
 
 	// GET default
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/projects/demo/village", nil))
+	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/projects/demo/village", nil))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -248,7 +250,8 @@ func TestHTTPHandlerRoundTrip(t *testing.T) {
 	// PUT custom
 	body := `{"buildings":[{"type":"library","label":"Backend Lab","gx":1,"gy":1,"filterArea":"backend"}],"roads":["1,2"]}`
 	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/v1/projects/demo/village", bytes.NewBufferString(body)))
+	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/v1/projects/demo/village", bytes.NewBufferString(body)))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -267,7 +270,8 @@ func TestHTTPHandlerRoundTrip(t *testing.T) {
 
 	// GET /v1/villages
 	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/villages?project=demo", nil))
+	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/villages?project=demo", nil))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("LIST status = %d", rec.Code)
 	}
@@ -283,7 +287,8 @@ func TestHTTPHandlerRoundTrip(t *testing.T) {
 
 	// DELETE resets to default
 	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/v1/projects/demo/village", nil))
+	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/v1/projects/demo/village", nil))
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("DELETE status = %d, body = %s", rec.Code, rec.Body.String())
 	}

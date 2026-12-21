@@ -78,6 +78,7 @@ func TestGenerateLayoutAllStylesValidAndDeterministic(t *testing.T) {
 			}
 
 			hasBiomeProp := false
+
 			for _, tile := range first.Tiles {
 				k := fmt.Sprintf("%d,%d", tile.GX, tile.GY)
 				if occ[k] && isUnbuildableTerrain(tile.Kind) {
@@ -212,6 +213,7 @@ func TestHTTPGenerateVillagePersistsAndSyncsWorkflow(t *testing.T) {
 	// Verify /v1/village-styles returns both styles and themes.
 	recStyles := httptest.NewRecorder()
 	mux.ServeHTTP(recStyles, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/village-styles", nil))
+
 	if recStyles.Code != http.StatusOK {
 		t.Fatalf("GET styles = %d", recStyles.Code)
 	}
