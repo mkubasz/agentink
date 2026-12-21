@@ -72,22 +72,6 @@ Descriptions live in `characters.json` (6515 B, validated by `contracts/characte
 
 | File | Bytes |
 |---|---|
-| characters/figure-caesar.webp | 3576 B |
-| characters/figure-carthaginian.webp | 4402 B |
-| characters/figure-centurion.webp | 4796 B |
-| characters/figure-cleopatra.webp | 3830 B |
-| characters/figure-gaul.webp | 4530 B |
-| characters/figure-hannibal.webp | 4122 B |
-| characters/figure-legionary.webp | 4646 B |
-| characters/figure-marcus-aurelius.webp | 3190 B |
-| characters/portrait-caesar.webp | 5658 B |
-| characters/portrait-carthaginian.webp | 7532 B |
-| characters/portrait-centurion.webp | 10274 B |
-| characters/portrait-cleopatra.webp | 8092 B |
-| characters/portrait-gaul.webp | 8422 B |
-| characters/portrait-hannibal.webp | 7948 B |
-| characters/portrait-legionary.webp | 8118 B |
-| characters/portrait-marcus-aurelius.webp | 6822 B |
 | characters/ total | 95958 B |
 
 ## Explorers (1998-style sprites)
@@ -113,3 +97,24 @@ artwork, no image-generation model, no text in images. Building shapes follow ge
 (Colosseum, Pantheon, Pharos, Cothon, Giza and so on); no game or third-party asset was copied or traced.
 Age of Empires IV was used only as a mood and quality target. Projection: 2:1 isometric, light from the top left.
 Licence: same as the repository.
+
+Characters redrawn at higher quality (INK-21): portraits 512x512, figures 384x384, three-quarter view; `characters.py` now also needs scipy.
+
+| file | size |
+|---|---|
+| characters/figure-caesar.webp | 9698 B |
+| characters/figure-carthaginian.webp | 10252 B |
+| characters/figure-centurion.webp | 10870 B |
+| characters/figure-cleopatra.webp | 8618 B |
+| characters/figure-gaul.webp | 10162 B |
+| characters/figure-hannibal.webp | 9838 B |
+| characters/figure-legionary.webp | 10724 B |
+| characters/figure-marcus-aurelius.webp | 9196 B |
+| characters/portrait-caesar.webp | 16418 B |
+| characters/portrait-carthaginian.webp | 12846 B |
+| characters/portrait-centurion.webp | 19904 B |
+| characters/portrait-cleopatra.webp | 14412 B |
+| characters/portrait-gaul.webp | 17290 B |
+| characters/portrait-hannibal.webp | 15834 B |
+| characters/portrait-legionary.webp | 14434 B |
+| characters/portrait-marcus-aurelius.webp | 14710 B |

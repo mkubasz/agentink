@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebuilds every Rome world-pack asset. Needs: python3 with Pillow and numpy (e.g. a venv: pip install Pillow numpy).
+# Rebuilds every Rome world-pack asset. Needs: python3 with Pillow, numpy and scipy (e.g. a venv: pip install Pillow numpy scipy).
 set -euo pipefail
 cd "$(dirname "$0")"
 PY="${PYTHON:-python3}"
