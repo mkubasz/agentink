@@ -1,4 +1,4 @@
-"""img/empire-map.jpg (4096x2304) + empire-cities.json: the big Imperium map of Europe, North Africa and the
+"""img/empire-map.jpg (cropped to 12W-41.5E, 24.8N-58N) + empire-cities.json: the big Imperium map of Europe, North Africa and the
 Near East under Rome (about 117 AD). Original, fully procedural (Pillow + numpy); no text in the image.
 Painterly rendering: layered multi-octave terrain, brush-stroke texture, noise-driven relief and canopy,
 dunes and steppe, patchwork fields, river deltas, foam and shallow-water gradients (see map_paint.py).
@@ -17,14 +17,16 @@ import map_paint as P_
 from map_paint import smoothstep, gblur, fbm, brush, warp, hillshade, up, mix
 from empire_places import PLACES
 
-W, H = 4096, 2304
+LATSPAN = 41.0   # generated 20N..61N; the delivered map is cropped from this (east only)
+LATTOP = 61.0
+W, H = 4096, 2864
 HW, HH = W // 2, H // 2
-EXT = {"west": -12, "east": 48, "south": 27, "north": 60}
+EXT = {"west": -12, "east": 48, "south": 22, "north": 61}
 RNG = np.random.default_rng(117)
 
 
 def proj(lon, lat):
-    return ((lon + 12.0) * W / 60.0, (60.0 - lat) * H / 33.0)
+    return ((lon + 12.0) * W / 60.0, (LATTOP - lat) * H / LATSPAN)
 
 
 def lerp(a, b, t):
@@ -140,8 +142,10 @@ for k, (nm, pts) in enumerate([("bs", G.BLACK_SEA), ("mar", G.MARMARA), ("cor", 
 def exaggerate(pts, k=1.5):
     """Small islands are enlarged around their centre so the Cyclades and friends stay readable at map scale."""
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    if max(xs) - min(xs) > 0.7 or max(ys) - min(ys) > 0.7:
+    span = max(max(xs) - min(xs), max(ys) - min(ys))
+    if span > 0.7:
         return pts
+    k = 1.5 if span < 0.3 else 1.3 if span < 0.5 else 1.1
     cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
     return [(cx + (x - cx) * k, cy + (y - cy) * k) for x, y in pts]
 
@@ -159,10 +163,24 @@ for k, (nm, pts) in enumerate(DELTA_LOBES.items()):
 # richer coast: the whole mask is domain-warped by fine multi-octave noise (a few pixels), then re-thresholded
 LAND0 = np.asarray(land, np.float32) / 255
 m = gblur(LAND0, 1.0)
-wdx = 2.2 * fbm(W, H, 61, [30, 13, 6, 3], [.6, .8, .7, .5])
-wdy = 2.2 * fbm(W, H, 62, [30, 13, 6, 3], [.6, .8, .7, .5])
+wdx = 2.4 * fbm(W, H, 61, [44, 18, 8, 4], [.7, .8, .55, .28])
+wdy = 2.4 * fbm(W, H, 62, [44, 18, 8, 4], [.7, .8, .55, .28])
 mw = warp(m, wdx, wdy)
 mw = gblur(mw, 0.7)
+# harbours: a place the hand-drawn coast leaves more than ~2 px out at sea gets a small headland under it, so a
+# port always sits on the shore (the places themselves never move)
+n_anchor = 0
+for _p in PLACES:
+    if _p[5] == "region":
+        continue
+    _x, _y = proj(_p[3], _p[4])
+    _xi, _yi = int(_x), int(_y)
+    if not (mw[_yi - 2:_yi + 3, _xi - 2:_xi + 3] > 0.5).any():
+        _yy, _xx = np.mgrid[_yi - 12:_yi + 13, _xi - 12:_xi + 13].astype(np.float32)
+        _d = np.hypot((_xx - _x) / 8.0, (_yy - _y) / 6.0)
+        mw[_yi - 12:_yi + 13, _xi - 12:_xi + 13] = np.maximum(mw[_yi - 12:_yi + 13, _xi - 12:_xi + 13], smoothstep(1.0 - _d, 0.0, 0.25))
+        n_anchor += 1
+print(f"  {n_anchor} harbour headlands", flush=True)
 LAND = mw > 0.5
 land_a = smoothstep(mw, 0.42, 0.58)                  # anti-aliased land alpha
 land_bin = Image.fromarray((LAND * 255).astype(np.uint8))
@@ -172,7 +190,7 @@ del m, wdx, wdy
 # ------------------------------------------------------------------ terrain fields (half resolution)
 print("terrain ...", flush=True)
 lon = (-12 + (np.arange(HW)[None, :] + 0.5) / HW * 60).astype(np.float32) * np.ones((HH, 1), np.float32)
-lat = (60 - (np.arange(HH)[:, None] + 0.5) / HH * 33).astype(np.float32) * np.ones((1, HW), np.float32)
+lat = (LATTOP - (np.arange(HH)[:, None] + 0.5) / HH * LATSPAN).astype(np.float32) * np.ones((1, HW), np.float32)
 
 
 def hnoise(scale, seed):
@@ -181,14 +199,74 @@ def hnoise(scale, seed):
 
 height = np.zeros((HH, HW), np.float32)
 snow_h = np.zeros((HH, HW), np.float32)
-for nm, hgt, hw, snow, pts in G.RANGES:
-    sm = catmull([proj(*p) for p in pts], False, 10.0)
-    im = line_mask((HW, HH), sm, hw * 0.8, 0.5)
-    a = gblur(np.asarray(im, np.float32) / 255, hw * 0.45)
-    a /= max(float(a.max()), 1e-6)
-    height = np.maximum(height, a * hgt)
+SNOWC = np.zeros((H, W), np.float32)
+CREST = np.zeros((H, W), np.float32)      # full-resolution painted crest lines (deliberate ridges, spurs, passes)
+
+
+def ridge_system(pts, hw, seed):
+    """A range as a painter would draw it: a meandering spine plus tapering spurs that fan out on both flanks.
+    Returns a uint8 raster (spine 255, spurs fading) cropped to its bounding box: (array, x0, y0)."""
+    hw = hw * 2.0
+    r = np.random.default_rng(seed)
+    sm = wobble(catmull([proj(*p) for p in pts], False, 5.0), hw * 0.16, seed)
+    A = np.array(sm)
+    pad = int(hw * 3.2) + 24
+    x0, y0 = int(max(0, A[:, 0].min() - pad)), int(max(0, A[:, 1].min() - pad))
+    x1, y1 = int(min(W, A[:, 0].max() + pad)), int(min(H, A[:, 1].max() + pad))
+    im = Image.new("L", (x1 - x0, y1 - y0), 0)
+    d = ImageDraw.Draw(im)
+    tan = np.gradient(A, axis=0)
+    tan /= (np.linalg.norm(tan, axis=1, keepdims=True) + 1e-9)
+    step = max(8, int(hw * 0.42))
+    i = 3
+    side = 1
+    while i < len(A) - 3:
+        t = tan[i]
+        nrm = np.array((-t[1], t[0])) * side
+        L = hw * r.uniform(0.9, 2.1) * (1.15 if side > 0 else 1.0)
+        ang = math.radians(r.uniform(28, 62))
+        dirv = nrm * math.sin(ang) + t * math.cos(ang) * r.choice((-1, 1)) * 0.6
+        dirv /= np.linalg.norm(dirv)
+        p = A[i].copy() - (x0, y0)
+        nseg = 6
+        for k in range(nseg):
+            dirv = dirv + np.array((-dirv[1], dirv[0])) * r.normal(0, 0.16)
+            dirv /= np.linalg.norm(dirv)
+            q = p + dirv * (L / nseg)
+            f = 1 - k / nseg
+            d.line([tuple(p), tuple(q)], fill=int(250 * (0.30 + 0.62 * f * f)), width=max(4, int(hw * 0.17 * (0.45 + f))))
+            p = q
+        side = -side
+        i += max(2, int(step * r.uniform(0.6, 1.25)))
+    # parallel sub-chains on either flank (broken, fainter): the massif reads as several ridges, not one worm
+    if hw > 24:
+        nrmA = np.stack([-tan[:, 1], tan[:, 0]], 1)
+        for off, inten in ((-0.62, 0.78), (0.58, 0.72)):
+            B = A + nrmA * hw * off
+            B = np.array(wobble([tuple(p) for p in B], hw * 0.14, seed + int(off * 10)))
+            j = 0
+            while j < len(B) - 6:
+                n_ = int(r.integers(int(hw * 0.5 / 5), int(hw * 1.8 / 5) + 2))
+                seg = [(x - x0, y - y0) for x, y in B[j:j + n_]]
+                if len(seg) > 2:
+                    d.line(seg, fill=int(255 * inten * r.uniform(0.75, 1.0)), width=max(4, int(hw * 0.13)), joint="curve")
+                j += n_ + int(r.integers(1, 7))
+    d.line([(x - x0, y - y0) for x, y in sm], fill=255, width=max(4, int(hw * 0.12)), joint="curve")
+    return np.asarray(im, np.float32) / 255, x0, y0
+
+
+for ri, (nm, hgt, hw, snow, pts) in enumerate(G.RANGES):
+    raster, x0, y0 = ridge_system(pts, hw, 900 + ri)
+    hw = hw * 2.0
+    hh_, ww_ = raster.shape
+    def lvl(sig):
+        g = np.clip(gblur(raster, max(1.5, sig)), 0, None)
+        return g / max(float(g.max()), 1e-6)
+    prof = np.clip(0.40 * lvl(hw * 0.6) ** 0.8 + 0.55 * lvl(hw * 0.17) + 0.22 * lvl(hw * 0.06), 0, 1) * hgt
+    CREST[y0:y0 + hh_, x0:x0 + ww_] = np.maximum(CREST[y0:y0 + hh_, x0:x0 + ww_], prof)
     if snow:
-        snow_h = np.maximum(snow_h, a * hgt)
+        SNOWC[y0:y0 + hh_, x0:x0 + ww_] = np.maximum(SNOWC[y0:y0 + hh_, x0:x0 + ww_], prof)
+height = np.zeros((HH, HW), np.float32)
 for pts, hgt in G.PLATEAUS:
     if hgt > 0:
         height = np.maximum(height, half_mask(pts, 14) * hgt)
@@ -216,24 +294,24 @@ for pts, s in G.FORESTS:
 forest = np.clip(forest * (0.8 + 0.25 * noise(30, 10)) * (1 - desert), 0, 1)
 
 # ---- full-resolution fields
-hgt0 = up(height, W, H)
+hgt0 = np.maximum(up(height, W, H), CREST)
 veg_f = np.clip(up(veg, W, H), 0, 1)
 desert_f = np.clip(up(desert, W, H), 0, 1)
 valley_f = np.clip(up(valley, W, H), 0, 1)
 forest_f = np.clip(up(forest, W, H), 0, 1)
-snow_f = up(snow_h, W, H)
-LATF = (60 - (np.arange(H, dtype=np.float32)[:, None] + 0.5) / H * 33) * np.ones((1, W), np.float32)
+snow_f = SNOWC
+LATF = (LATTOP - (np.arange(H, dtype=np.float32)[:, None] + 0.5) / H * LATSPAN) * np.ones((1, W), np.float32)
 LONF = (-12 + (np.arange(W, dtype=np.float32)[None, :] + 0.5) / W * 60) * np.ones((H, 1), np.float32)
 
 print("relief ...", flush=True)
-rid = np.abs(fbm(W, H, 71, [150, 66, 30, 14, 7], [1, .8, .6, .4, .25]))
-ridge = np.clip(1.0 - rid * 1.15, 0, 1) ** 1.7                      # sharp branching crests
 roll = fbm(W, H, 72, [180, 80, 36, 16], [1, .7, .5, .3])
 mt = np.clip(hgt0 * 2.4, 0, 1)
-relief = hgt0 * (0.50 + 0.85 * ridge * mt + 0.25 * roll * mt) + 0.030 * roll * (1 - mt * 0.6) + 0.012 * fbm(W, H, 73, [22, 9])
+crumb = fbm(W, H, 74, [20, 9, 4], [1, .6, .35])
+ridge = np.clip(CREST * 1.4, 0, 1)                       # 1 along the painted crest lines, soft toward the foot
+relief = hgt0 * (1.0 + 0.10 * crumb * mt) + 0.030 * roll * (1 - mt * 0.6) + 0.012 * fbm(W, H, 73, [22, 9])
 relief = np.clip(relief, -0.05, 1.4)
-shade = hillshade(relief, z=22.0)
-slope = np.hypot(*np.gradient(relief)) * 22.0
+shade = hillshade(gblur(relief, 1.8), z=30.0)
+slope = np.hypot(*np.gradient(relief)) * 30.0
 
 # ------------------------------------------------------------------ colour of the land
 print("colour ...", flush=True)
@@ -293,11 +371,11 @@ col = mix(col, dfull, dmask)
 # ---- rock and snow on the heights
 ROCK_L, ROCK_D, SNOW = C(176, 160, 132), C(128, 112, 92), C(240, 240, 238)
 rockn = smoothstep(fbm(W, H, 101, [12, 5], [1, .7]), -0.6, 1.2)
-rk = smoothstep(relief * 1.0 + 0.04 * rockn, 0.22, 0.55) * 0.75 + smoothstep(slope, 0.25, 0.8) * 0.5 * smoothstep(hgt0, 0.1, 0.35)
+rk = smoothstep(relief * 1.0 + 0.04 * rockn, 0.22, 0.55) * 0.75 + smoothstep(slope, 0.25, 0.8) * 0.32 * smoothstep(hgt0, 0.2, 0.6)
 rk = np.clip(rk, 0, 1)
-rockc = mix(np.broadcast_to(ROCK_L, (H, W, 3)).copy(), np.broadcast_to(ROCK_D, (H, W, 3)), smoothstep(ridge, 0.3, 1.0) * 0.5 + 0.25 * rockn)
+rockc = mix(np.broadcast_to(ROCK_L, (H, W, 3)).copy(), np.broadcast_to(ROCK_D, (H, W, 3)), smoothstep(ridge, 0.3, 1.0) * 0.30 + 0.25 * rockn)
 col = mix(col, rockc, rk * (1 - 0.35 * dmask))
-snow_a = smoothstep(relief * (0.7 + 0.5 * (snow_f > 0.75)) + 0.05 * rockn + 0.12 * (snow_f - 0.8), 0.70, 0.86) * (snow_f > 0.6)
+snow_a = smoothstep(relief + 0.10 * rockn + 0.05 * crumb + 0.15 * (snow_f - 0.9), 0.60, 0.80) * (snow_f > 0.6)
 snow_a = np.clip(snow_a, 0, 1) * (0.55 + 0.45 * ridge)
 col = mix(col, np.broadcast_to(SNOW, (H, W, 3)), snow_a * 0.92)
 
@@ -332,7 +410,7 @@ col = mix(col, np.broadcast_to(C(88, 128, 66), (H, W, 3)), np.clip(forest_f * 0.
 # ---- marsh, deltas and the green river valleys
 marsh_n = fbm(W, H, 121, [30, 12, 5], [1, .8, .5])
 DELTAS = {   # name: (apex lon/lat, [mouth lon/lat ...], marsh polygon)
-    "nile": ((31.2, 30.25), [(30.35, 31.47), (30.75, 31.5), (31.15, 31.57), (31.5, 31.55), (31.85, 31.45), (32.2, 31.28)],
+    "nile": ((31.2, 30.25), [(30.2, 31.4), (30.4, 31.5), (30.72, 31.52), (31.0, 31.57), (31.3, 31.58), (31.55, 31.55), (31.85, 31.45), (32.1, 31.33), (32.25, 31.25)],
              G.P("29.9,30.7 30.2,31.35 30.8,31.55 31.6,31.55 32.2,31.35 32.3,31.0 31.8,30.6 31.2,30.3 30.5,30.4")),
     "rhone": ((4.63, 43.68), [(4.58, 43.45), (4.75, 43.38), (4.92, 43.4)],
               G.P("4.3,43.7 4.45,43.55 4.7,43.35 5.0,43.45 4.95,43.65 4.75,43.8 4.5,43.78")),
@@ -370,35 +448,49 @@ OLIVE_C, VINE_C = C(124, 140, 84), C(150, 150, 84)
 
 
 def field_patch(cx, cy, w, h, angd, kind, k):
+    """One plot: wavy hedged edges, rounded corners, a brightness gradient, grain and curved furrows, blended into the
+    land colour so no plot reads as a flat tile."""
     a = math.radians(angd)
     ca, sa = math.cos(a), math.sin(a)
-    r = int(math.hypot(w, h) / 2) + 3
+    r = int(math.hypot(w, h) / 2) + 6
     x0, y0 = int(cx) - r, int(cy) - r
     if x0 < 8 or y0 < 8 or x0 + 2 * r > W - 8 or y0 + 2 * r > H - 8:
         return
     yy_, xx_ = np.mgrid[y0:y0 + 2 * r, x0:x0 + 2 * r].astype(np.float32)
-    u = (xx_ - cx) * ca + (yy_ - cy) * sa
-    v = -(xx_ - cx) * sa + (yy_ - cy) * ca
-    inside = smoothstep(-(np.abs(u) - w / 2), 0, 1.4) * smoothstep(-(np.abs(v) - h / 2), 0, 1.4)
+    u0 = (xx_ - cx) * ca + (yy_ - cy) * sa
+    v0 = -(xx_ - cx) * sa + (yy_ - cy) * ca
+    ph1, ph2 = rf.uniform(0, 6.28), rf.uniform(0, 6.28)
+    wv = 0.05 + 0.04 * rf.random()
+    u = u0 + 2.6 * np.sin(v0 * wv * 2 + ph1) + 0.10 * v0 * rf.normal(0, 0.4)          # wavy, slightly skewed hedges
+    v = v0 + 2.2 * np.sin(u0 * wv * 2 + ph2)
+    pw = 3.0 + 2.0 * rf.random()                                                        # rounded or squarish corners
+    dist = (np.abs(u) / (w / 2)) ** pw + (np.abs(v) / (h / 2)) ** pw
+    inside = smoothstep(1.0 - dist, 0.0, 0.10)
     inside = inside * (arable[y0:y0 + 2 * r, x0:x0 + 2 * r] > 0.2) * LAND[y0:y0 + 2 * r, x0:x0 + 2 * r]
     if inside.max() <= 0:
         return
     sub = col[y0:y0 + 2 * r, x0:x0 + 2 * r]
-    if kind == 0:     # ploughed or ripening field with furrows
-        base = FIELD_COLS[k % len(FIELD_COLS)] * (0.94 + 0.12 * rf.random())
-        fur = 0.5 + 0.5 * np.sin(v / (2.6 + 1.2 * (k % 3)) * 6.2832)
-        pc = base[None, None, :] * (0.93 + 0.12 * fur[..., None])
+    gr = n_c[y0:y0 + 2 * r, x0:x0 + 2 * r]
+    gb = n_b[y0:y0 + 2 * r, x0:x0 + 2 * r]
+    if kind == 0:     # ploughed or ripening field with furrows (they bend a little)
+        base = FIELD_COLS[k % len(FIELD_COLS)] * (0.92 + 0.14 * rf.random())
+        base = base * 0.62 + sub.mean(axis=(0, 1)) * 0.38                                # echo the surrounding land
+        per = 2.6 + 1.2 * (k % 3)
+        fur = 0.5 + 0.5 * np.sin((v + 0.5 * np.sin(u / 23.0 + ph1)) / per * 6.2832)
+        grad = 0.5 + 0.5 * np.tanh((u * math.cos(ph2) + v * math.sin(ph2)) / max(w, h) * 2.6)
+        pc = base[None, None, :] * ((0.90 + 0.16 * fur) * (0.90 + 0.20 * grad) * (1 + 0.05 * gr + 0.04 * gb))[..., None]
+        pc[..., 1] *= (1 + 0.05 * gb)
     elif kind == 1:   # vineyard rows
-        row = 0.5 + 0.5 * np.sin(v / 5.0 * 6.2832)
-        pc = np.broadcast_to(VINE_C, sub.shape).copy() * (0.80 + 0.30 * smoothstep(row, 0.4, 0.9))[..., None]
+        row = 0.5 + 0.5 * np.sin((v + 1.2 * np.sin(u / 13.0 + ph1)) / 5.0 * 6.2832)
+        pc = np.broadcast_to(VINE_C, sub.shape).copy() * (0.80 + 0.30 * smoothstep(row, 0.4, 0.9) + 0.06 * gr)[..., None]
         pc += np.array((14, -4, -2), np.float32) * (row[..., None] > 0.85)
     else:             # olive grove, dotted
         gx = np.sin(u / 7.0 * 6.2832) * np.sin(v / 7.0 * 6.2832)
         dots = smoothstep(gx, 0.45, 0.8)
-        pc = mix(np.broadcast_to(C(188, 176, 112), sub.shape).copy(), np.broadcast_to(OLIVE_C * 0.88, sub.shape), dots * 0.9)
-    edge = smoothstep(-(np.abs(u) - w / 2), 0, 2.4) * smoothstep(-(np.abs(v) - h / 2), 0, 2.4)
-    pc = pc * (0.85 + 0.15 * edge[..., None])                 # darker hedgerow rim
-    col[y0:y0 + 2 * r, x0:x0 + 2 * r] = sub + (pc - sub) * (inside * 0.82)[..., None]
+        pc = mix(np.broadcast_to(C(188, 176, 112), sub.shape).copy() * (1 + 0.05 * gr)[..., None], np.broadcast_to(OLIVE_C * 0.88, sub.shape), dots * 0.9)
+    edge = smoothstep(1.0 - dist, 0.0, 0.22)
+    pc = pc * (0.84 + 0.16 * edge[..., None])                 # darker hedgerow rim
+    col[y0:y0 + 2 * r, x0:x0 + 2 * r] = sub + (pc - sub) * (inside * 0.74)[..., None]
 
 
 nfield = 0
@@ -416,14 +508,14 @@ for p, (px_, py_) in POS_ALL:
         kind = rf.choice([0, 0, 0, 1, 2], p=None) if LATF[int(cy), int(cx)] < 44 else 0
         if rr_ < 30:
             continue
-        field_patch(cx, cy, rf.uniform(16, 44), rf.uniform(10, 28), base_ang + rf.choice([0, 0, 90, 20, -25]) + rf.normal(0, 6), int(kind), int(rf.integers(0, 99)))
+        field_patch(cx, cy, rf.uniform(14, 52), rf.uniform(9, 34), base_ang + rf.choice([0, 0, 90, 20, -25]) + rf.normal(0, 6), int(kind), int(rf.integers(0, 99)))
         nfield += 1
 # the broad valleys (Po, Nile, Rhone, Guadalquivir ...) get a faint patchwork of their own
 for _ in range(1500):
     cx, cy = rf.uniform(30, W - 30), rf.uniform(30, H - 30)
     if arable[int(cy), int(cx)] < 0.55:
         continue
-    field_patch(cx, cy, rf.uniform(14, 40), rf.uniform(10, 26), rf.uniform(-40, 40), int(rf.choice([0, 0, 0, 1, 2])), int(rf.integers(0, 99)))
+    field_patch(cx, cy, rf.uniform(12, 54), rf.uniform(9, 36), rf.uniform(-55, 55), int(rf.choice([0, 0, 0, 1, 2])), int(rf.integers(0, 99)))
     nfield += 1
 print(f"  {nfield} field patches", flush=True)
 
@@ -431,6 +523,9 @@ print(f"  {nfield} field patches", flush=True)
 sh = np.clip(shade - 1.0, -0.6, 0.55)
 col = col * (1 + 0.95 * sh)[..., None]
 col += 5.0 * (sh * (sh > 0))[..., None] * np.array((1.0, 0.85, 0.5), np.float32)         # warm sunlit slopes
+mtw = smoothstep(relief, 0.10, 0.38)
+col = mix(col, np.broadcast_to(C(236, 218, 176), col.shape), np.clip(sh * 2.2, 0, 1) * mtw * 0.45)       # sunlit flank
+col = mix(col, np.broadcast_to(C(86, 74, 88), col.shape), np.clip(-sh * 1.5, 0, 1) * mtw * (0.14 + 0.18 * smoothstep(hgt0, 0.3, 0.8)))           # shaded flank
 col = np.clip(col, 0, 255)
 
 # ---- the empire: a clear but painterly tint, a soft glow along the frontier, a cooler dimmer outside
@@ -440,7 +535,7 @@ et = up(half_mask(G.EMPIRE_TRAJAN, 1.3), W, H)
 inside = np.clip(em + 0.55 * et * (1 - em), 0, 1)
 lum = (0.3 * col[..., 0] + 0.59 * col[..., 1] + 0.11 * col[..., 2])[..., None]
 col = col + (lerp_ := (col * 0 + lum - col)) * (0.30 * inside)[..., None]             # slight desaturation inside
-keep = 1 - 0.75 * valley_f - 0.35 * dmask
+keep = (1 - 0.75 * valley_f - 0.35 * dmask) * (1 - 0.65 * smoothstep(relief, 0.15, 0.5))
 tintn = 0.8 + 0.2 * smoothstep(fbm(W, H, 131, [140, 60], [1, .6]), -1, 1)
 RED = C(206, 84, 62)
 a = np.clip(0.30 * inside * keep * tintn, 0, 1)
@@ -477,12 +572,40 @@ def river_line(sm, w, taper=True):
 for nm, w, pts in G.RIVERS:
     sm = catmull([proj(*p) for p in pts], False, 6.0)
     river_line(wobble(sm, 1.4, zlib.crc32(nm.encode()) % 1000), w)
+def bez(a0, a1, bow, n=24, wob=0.0):
+    """Quadratic bezier from a0 to a1 bowed sideways by `bow` pixels (a meandering channel)."""
+    a0, a1 = np.array(a0), np.array(a1)
+    mid = (a0 + a1) / 2
+    dv = a1 - a0
+    nrm = np.array((-dv[1], dv[0])) / (np.linalg.norm(dv) + 1e-9)
+    c = mid + nrm * bow
+    return [tuple((1 - t) ** 2 * a0 + 2 * (1 - t) * t * c + t * t * a1) for t in np.linspace(0, 1, n)]
+
+
 for nm, (apex, mouths, mpoly) in DELTAS.items():
-    for k, mo in enumerate(mouths):
-        a0, a1 = proj(*apex), proj(*mo)
-        mid = ((a0[0] + a1[0]) / 2 + (k % 2 * 2 - 1) * 5, (a0[1] + a1[1]) / 2)
-        sm = catmull([a0, mid, a1], False, 5.0)
-        river_line(wobble(sm, 1.3, 500 + k), 2.6, taper=False)
+    rr = np.random.default_rng(500 + len(mouths))
+    a0 = proj(*apex)
+    mpx = [proj(*mo) for mo in mouths]
+    for k, mo in enumerate(mpx):
+        main = k in (1, len(mpx) - 2) if nm == "nile" else True
+        # the trunk leaves the apex, bows, then fans: S-shaped channels instead of straight rays
+        dd_ = math.dist(a0, mo)
+        bow = (-1) ** k * rr.uniform(0.10, 0.22) * dd_
+        pts = bez(a0, mo, bow)
+        river_line(wobble(pts, 2.2, 500 + k), 4.2 if main else 2.2, taper=False)
+        if nm == "nile":                                  # each channel splits again just before the sea
+            t = int(rr.integers(17, 20))
+            river_line(wobble(bez(pts[t], (mo[0] + rr.uniform(-12, 12), mo[1] - 1), rr.uniform(-4, 4), 8), 0.8, 800 + k), 1.3, taper=False)
+        # a fork part-way down feeds the neighbouring mouth, and a thin canal runs off the side
+        if k + 1 < len(mpx) and rr.random() < 0.85 and dd_ > 60:
+            t = int(rr.integers(9, 15))
+            fk = bez(pts[t], mpx[k + 1], -bow * 0.5, 14)
+            river_line(wobble(fk, 1.2, 600 + k), 2.0, taper=False)
+        if nm == "nile":
+            for q in range(2):
+                t = int(rr.integers(8, 18))
+                tgt = (pts[t][0] + rr.uniform(-34, 34), min(pts[t][1] + rr.uniform(14, 34), mo[1] - 2))
+                river_line(wobble(bez(pts[t], tgt, rr.uniform(-6, 6), 10), 1.0, 700 + k * 3 + q), 1.4, taper=False)
 rm = np.asarray(river_mask.filter(ImageFilter.GaussianBlur(0.7)), np.float32) / 255
 ro = np.asarray(river_ol.filter(ImageFilter.GaussianBlur(1.6)), np.float32) / 255
 RIV_BANK, RIV_BODY, RIV_HI = C(70, 118, 86), C(74, 142, 184), C(142, 200, 222)
@@ -587,23 +710,39 @@ SS = 3
 
 
 def ship_tile(s, flip, sail_col, seed):
-    """A small trading ship / trireme with a wake, drawn at 3x and shrunk (RGBA tile)."""
-    w_, h_ = int(120 * s), int(80 * s)
-    t = Image.new("RGBA", (w_ * SS, h_ * SS), (0, 0, 0, 0))
+    """A Roman merchantman / bireme with oars, a striped square sail, a curved hull with an up-swept stern, a ram,
+    a shadow and a foamy wake, drawn at 4x and shrunk (RGBA tile)."""
+    SSx = 4
+    w_, h_ = int(190 * s), int(130 * s)
+    t = Image.new("RGBA", (w_ * SSx, h_ * SSx), (0, 0, 0, 0))
     d = ImageDraw.Draw(t)
-    k = SS * s
-    cx, cy = w_ * SS * 0.5, h_ * SS * 0.62
+    k = SSx * s * 1.6
+    cx, cy = w_ * SSx * 0.5, h_ * SSx * 0.64
     P2 = lambda u, v: (cx + u * k, cy + v * k)
-    d.polygon([P2(-30, 6), P2(8, 9), P2(36, 4), P2(14, 12), P2(-22, 12)], fill=(48, 110, 142, 110))
-    for q in range(-3, 4):
-        d.line([P2(q * 6.5, 2), P2(q * 6.5 - 4, 9)], fill=(92, 62, 40, 255), width=max(1, int(k * 0.9)))
-    d.polygon([P2(-24, -2), P2(24, -2), P2(30, -9), P2(26, -1), P2(18, 5), P2(-18, 5), P2(-26, 0)], fill=(104, 64, 38, 255), outline=(60, 38, 24, 255))
-    d.line([P2(-22, -0.5), P2(25, -0.5)], fill=(214, 172, 96, 255), width=max(1, int(k * 1.2)))
-    d.line([P2(0, -2), P2(0, -30)], fill=(70, 46, 28, 255), width=max(1, int(k * 1.4)))
-    d.polygon([P2(-13, -28), P2(13, -28), P2(15, -9), P2(-15, -9)], fill=sail_col + (255,), outline=(86, 40, 34, 255))
-    d.line([P2(-14, -19), P2(14, -19)], fill=(238, 222, 176, 255), width=max(1, int(k * 1.5)))
-    for u in (-34, -44, -54):
-        d.arc([cx + (u - 10) * k, cy + 1 * k, cx + (u + 10) * k, cy + 9 * k], 200, 340, fill=(236, 248, 248, 150), width=max(1, int(k * 0.9)))
+    L = lambda pts: [P2(*p) for p in pts]
+    d.polygon(L([(-34, 6), (-6, 10), (30, 6), (40, 3), (22, 12), (-20, 13)]), fill=(24, 70, 104, 95))          # shadow on the water
+    hull = [(-27, -5.5), (-30, -9), (-29, -13), (-26, -9), (-20, -1.5), (-8, 2.8), (10, 2.8), (22, -0.5), (29, -3), (33, -2.4), (30, -5), (27, -5.5)]
+    d.polygon(L(hull), fill=(116, 70, 40, 255), outline=(52, 32, 20, 255))
+    d.polygon(L([(-26, -5.5), (27, -5.5), (22, -0.5), (10, 2.8), (-8, 2.8), (-20, -1.5)]), fill=(84, 50, 30, 255))     # lower hull in shade
+    d.line(L([(-27, -5.2), (28, -5.2)]), fill=(222, 178, 100, 255), width=max(1, int(k * 0.9)))                  # gunwale
+    d.line(L([(-24, -3.4), (22, -3.4)]), fill=(168, 38, 36, 255), width=max(1, int(k * 0.7)))                    # painted band
+    d.line(L([(-30, -9), (-31, -15)]), fill=(70, 44, 26, 255), width=max(1, int(k * 1.1)))                         # up-swept stern post
+    d.ellipse([cx + (-33 * k), cy + (-17.5 * k), cx + (-29 * k), cy + (-13.5 * k)], fill=(226, 190, 96, 255))   # stern ornament
+    d.polygon(L([(29, -3), (35, -1.4), (29, -1.2)]), fill=(200, 168, 96, 255))                                  # ram
+    for q in range(-4, 4):                                                                                       # oars
+        x = q * 6.0 - 2
+        d.line(L([(x, -2.5), (x - 4.5, 8.5)]), fill=(214, 184, 128, 255), width=max(1, int(k * 0.55)))
+    d.line(L([(-1, -5.5), (-1, -36)]), fill=(76, 50, 30, 255), width=max(1, int(k * 1.2)))                         # mast
+    d.line(L([(-15, -33), (13, -33)]), fill=(76, 50, 30, 255), width=max(1, int(k * 1.0)))                         # yard
+    sail = [(-14, -32.5), (12.5, -32.5), (14.5, -11), (-16, -11)]
+    d.polygon(L(sail), fill=sail_col + (255,), outline=(96, 50, 40, 255))
+    for yy in (-26, -19):                                                                                         # reef bands / stripes
+        d.line(L([(-15, yy), (13.5, yy)]), fill=(240, 226, 184, 255), width=max(1, int(k * 1.3)))
+    d.line(L([(-1, -32), (-1, -11.5)]), fill=(120, 70, 56, 200), width=max(1, int(k * 0.5)))
+    d.line(L([(13, -32.5), (24, -6)]), fill=(70, 46, 28, 255), width=max(1, int(k * 0.4)))                          # forestay
+    for u in (-38, -50, -62):                                                                                    # wake
+        d.arc([cx + (u - 11) * k, cy + 1 * k, cx + (u + 11) * k, cy + 9 * k], 200, 340, fill=(240, 250, 250, 190), width=max(1, int(k * 0.8)))
+    d.arc([cx + 30 * k, cy + 0 * k, cx + 44 * k, cy + 9 * k], 200, 330, fill=(240, 250, 250, 190), width=max(1, int(k * 0.8)))
     t = t.resize((w_, h_), Image.LANCZOS)
     return t.transpose(Image.FLIP_LEFT_RIGHT) if flip else t
 
@@ -615,24 +754,46 @@ sail_cols = [(176, 44, 44), (214, 200, 160), (176, 44, 44), (196, 150, 70)]
 for i, (lo, la, s, fl) in enumerate(SHIPS):
     x, y = proj(lo, la)
     xi, yi = int(x), int(y)
-    if LAND[yi - 40:yi + 14:6, xi - 40:xi + 40:6].any():
+    if LAND[yi - 60:yi + 20:6, xi - 70:xi + 70:6].any():
         continue
     tile = ship_tile(s, fl, sail_cols[i % len(sail_cols)], i)
-    img.paste(tile, (int(x - tile.width / 2), int(y - tile.height * 0.62)), tile)
+    img.paste(tile, (int(x - tile.width / 2), int(y - tile.height * 0.64)), tile)
 
-CAMEL = (96, 66, 40)
+def camel_tile(s, flip, load, k0):
+    """A dromedary in profile (hump, curved neck, jointed legs, tail, optional pack), drawn at 4x and shrunk."""
+    SSx = 4
+    w_, h_ = int(40 * s), int(34 * s)
+    t = Image.new("RGBA", (w_ * SSx, h_ * SSx), (0, 0, 0, 0))
+    d = ImageDraw.Draw(t)
+    k = SSx * s * 1.55
+    cx, cy = w_ * SSx * 0.46, h_ * SSx * 0.80
+    P2 = lambda u, v: (cx + u * k, cy + v * k)
+    L = lambda pts: [P2(*p) for p in pts]
+    fur, dark, light = (150, 104, 62, 255), (104, 70, 40, 255), (190, 144, 92, 255)
+    d.ellipse([*P2(-11, 3.2), *P2(10, 6.2)], fill=(150, 118, 76, 150))                                            # ground shadow
+    for (hx, kx, fx, ph) in ((-6.5, -7.2, -8.2, 0), (-4.4, -4.6, -5.0, 1), (3.4, 3.8, 3.2, 1), (5.6, 6.4, 6.9, 0)):
+        col_ = dark if ph else fur
+        d.line(L([(hx, -1.5), (kx, 2.2), (fx, 5.0)]), fill=col_, width=max(1, int(k * 1.25)), joint="curve")
+        d.ellipse([*P2(fx - 0.9, 4.3), *P2(fx + 1.0, 5.4)], fill=dark)
+    body = [(-9.2, -2.6), (-8.6, -5.4), (-6.6, -6.7), (-4.6, -9.0), (-3.0, -10.3), (-1.8, -8.6), (-0.4, -6.9), (2.6, -6.6), (4.6, -7.4),
+            (5.6, -9.6), (6.8, -12.4), (7.6, -14.2), (8.6, -14.6), (11.4, -13.4), (11.9, -12.3), (10.6, -11.6), (8.8, -11.3), (7.6, -9.4),
+            (6.6, -6.8), (6.4, -3.8), (4.8, -1.3), (-2.0, -1.0), (-7.4, -1.2)]
+    d.polygon(L(body), fill=fur, outline=(80, 52, 30, 255))
+    d.polygon(L([(-8.6, -5.4), (-6.6, -6.7), (-4.6, -9.0), (-3.0, -10.3), (-2.4, -8.0), (-5.0, -5.4)]), fill=light)    # sunlit hump
+    d.polygon(L([(-7.4, -1.2), (-2.0, -1.0), (4.8, -1.3), (6.4, -3.8), (-1, -3.2), (-8.4, -2.8)]), fill=dark)           # belly in shade
+    d.line(L([(-9.0, -3.0), (-10.4, -0.4), (-10.0, 1.8)]), fill=dark, width=max(1, int(k * 0.8)), joint="curve")           # tail
+    d.ellipse([*P2(10.0, -13.9), *P2(10.9, -13.0)], fill=(30, 20, 14, 255))                                              # eye
+    if load:
+        d.polygon(L([(-5.6, -9.6), (-0.6, -9.2), (-0.6, -5.6), (-5.8, -6.0)]), fill=(168, 52, 44, 255), outline=(80, 30, 26, 255))
+        d.line(L([(-5.6, -8.0), (-0.6, -7.6)]), fill=(232, 214, 168, 255), width=max(1, int(k * 0.8)))
+    t = t.resize((w_, h_), Image.LANCZOS)
+    return t.transpose(Image.FLIP_LEFT_RIGHT) if flip else t
 
 
 def caravan(img, pts, s=1.0):
-    d = ImageDraw.Draw(img)
-    for (x, y) in pts:
-        u = s
-        d.ellipse([x - 7 * u, y + 1.5 * u, x + 8 * u, y + 5 * u], fill=(170, 134, 88))
-        d.rectangle([x - 4 * u, y - 1 * u, x - 3 * u, y + 4 * u], fill=CAMEL)
-        d.rectangle([x + 3 * u, y - 1 * u, x + 4 * u, y + 4 * u], fill=CAMEL)
-        d.ellipse([x - 6 * u, y - 5 * u, x + 5 * u, y + 1 * u], fill=CAMEL)
-        d.line([(x + 4 * u, y - 3 * u), (x + 7 * u, y - 7 * u)], fill=CAMEL, width=max(1, int(1.6 * u)))
-        d.ellipse([x + 6 * u, y - 8.5 * u, x + 9 * u, y - 6 * u], fill=CAMEL)
+    for i, (x, y) in enumerate(pts):
+        tile = camel_tile(s, False, i % 2 == 0, i)
+        img.paste(tile, (int(x - tile.width * 0.46), int(y - tile.height * 0.80)), tile)
 
 
 for lo, la, lo2, la2, n in [(14.0, 29.4, 18.5, 29.0, 6), (-1.0, 29.0, 2.5, 29.8, 5), (36.8, 30.4, 40.5, 29.4, 6), (22.0, 28.0, 26.0, 28.8, 5)]:
@@ -640,7 +801,7 @@ for lo, la, lo2, la2, n in [(14.0, 29.4, 18.5, 29.0, 6), (-1.0, 29.0, 2.5, 29.8,
     pts = [(x0 + (x1 - x0) * i / (n - 1) + 4 * math.sin(i * 1.7), y0 + (y1 - y0) * i / (n - 1) + 3 * math.cos(i * 1.3)) for i in range(n)]
     pts = [p for p in pts if LAND[int(p[1]), int(p[0])] and desert_f[int(p[1]), int(p[0])] > 0.5]
     if pts:
-        caravan(img, pts, 1.15)
+        caravan(img, pts, 1.2)
 
 # ------------------------------------------------------------------ light grading, vignette and thin frame (no text)
 print("finish ...", flush=True)
@@ -653,6 +814,19 @@ arr += ((bl - bl.mean()) * 0.10)[..., None]
 arr = (arr - 128) * 1.06 + 128
 grain = fbm(W, H, 151, [2.0, 1.1], [1, .8])
 arr *= (1 + 0.010 * grain)[..., None]
+# Crop to the campaign area (the owner does not want campaigns beyond ~41.5E, south of ~24.8N or north of 58N).
+W0, H0 = W, H
+CROP_X0, CROP_Y0 = 0, int(round((LATTOP - 58.0) * H0 / LATSPAN))
+CROP_X1, CROP_Y1 = int(round((41.5 + 12.0) * W0 / 60.0)), int(round((LATTOP - 24.8) * H0 / LATSPAN))
+arr = arr[CROP_Y0:CROP_Y1, CROP_X0:CROP_X1]
+W, H = arr.shape[1], arr.shape[0]
+EXT = {"west": -12, "east": 41.5, "south": 24.8, "north": 58}
+
+
+def proj(lon, lat):
+    return ((lon + 12.0) * W0 / 60.0 - CROP_X0, (LATTOP - lat) * H0 / LATSPAN - CROP_Y0)
+
+
 xs = np.minimum(np.arange(W), W - 1 - np.arange(W))[None, :]
 ys = np.minimum(np.arange(H), H - 1 - np.arange(H))[:, None]
 dist = np.minimum(xs, ys).astype(np.float32)
@@ -689,7 +863,9 @@ print(f"jpeg quality {q}: {jpg.stat().st_size} B", flush=True)
 places = []
 for pid, en, pl, lo, la, kind, tier in PLACES:
     x, y = proj(lo, la)
-    assert 0 <= x < W and 0 <= y < H, pid
+    if not (50 <= x < W - 50 and 50 <= y < H - 50):
+        print(f"  dropped (outside the cropped map): {pid}", flush=True)
+        continue
     places.append({"id": pid, "name": {"en": en, "pl": pl}, "lon": lo, "lat": la, "kind": kind, "tier": tier,
                    "x": round(x, 1), "y": round(y, 1)})
 doc = {"image": "/assets/worlds/rome/img/empire-map.jpg", "width": W, "height": H, "extent": EXT, "places": places}

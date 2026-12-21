@@ -6,7 +6,7 @@ import { panelText } from '/assets/steward/i18n.js';
 import { formatYear, getEmpireMap, getWorldLandmarks, localized } from '/assets/app/campaigns.js';
 import { worlds } from '/assets/app/worlds.js';
 import {
-  centerOn, clampState, initialState, panBy, pinch, visibleTier, zoomAt, zoomRatio,
+  centerOn, clampState, declutter, initialState, panBy, pinch, visibleTier, zoomAt, zoomRatio,
 } from '/assets/app/map-viewport.js';
 
 const STATUS_RANK = { open: 0, underway: 1, conquered: 2 };
@@ -30,8 +30,17 @@ export function createEmpireMapView({ el, getTheatres, onLaunch, onOpenExpeditio
     const ratio = zoomRatio(state, viewSize(), ui.img);
     const tier = visibleTier(ratio);
     const inv = `translate(-50%, -50%) scale(${(1 / state.scale).toFixed(4)})`;
+    const candidates = markers.filter((m) => m.tier <= tier || m.id === selectedId);
+    const keep = declutter(candidates.map((m) => ({
+      id: m.id,
+      x: m.place.x,
+      y: m.place.y,
+      region: m.place.kind === 'region',
+      labelLength: m.label.textContent.length,
+      priority: (m.place.kind === 'capital' ? 0 : m.tier * 10) + (m.place.kind === 'region' ? 4 : 0) + (m.place.kind === 'battle' ? 6 : 0),
+    })), state, { pinned: selectedId ? [selectedId] : [] });
     for (const m of markers) {
-      const show = m.tier <= tier || m.id === selectedId;
+      const show = keep.has(m.id);
       m.node.hidden = !show;
       if (show) m.node.style.transform = inv;
     }
