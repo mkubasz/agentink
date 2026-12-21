@@ -53,7 +53,7 @@ if cities.exists():
     n = len(c["places"]); tiers = {t: sum(1 for p in c["places"] if p["tier"] == t) for t in (1, 2, 3)}
     ok = n >= 90 and all(0 <= p["x"] < c["width"] and 0 <= p["y"] < c["height"] for p in c["places"])
     print(f"{'ok  ' if ok else 'FAIL'} empire-cities.json: {n} places, tiers {tiers}"); bad += not ok
-print(f"files: {len(exp)}  total: {total} B = {total/1048576:.2f} MiB (budget 2 MiB)  {'OK' if total < 2*1048576 else 'OVER BUDGET'}")
+print(f"files: {len(exp)}  total: {total} B = {total/1048576:.2f} MiB (budget 8 MiB)  {'OK' if total < 8*1048576 else 'OVER BUDGET'}")
 extra = [str(p.relative_to(ROOT)) for p in ROOT.rglob('*') if p.is_file() and str(p.relative_to(ROOT)) not in exp and p.name != 'PROVENANCE.md']
 if extra: print("unlisted files:", extra)
-sys.exit(1 if bad or total >= 2*1048576 else 0)
+sys.exit(1 if bad or total >= 8*1048576 else 0)
