@@ -655,11 +655,11 @@
       "locked": false,
       "fontSize": 28,
       "fontFamily": 2,
-      "text": "02    USŁUGA   /   inkd",
+      "text": "02    USŁUGA   /   agentink-service",
       "textAlign": "left",
       "verticalAlign": "top",
       "containerId": null,
-      "originalText": "02    USŁUGA   /   inkd",
+      "originalText": "02    USŁUGA   /   agentink-service",
       "lineHeight": 1.15,
       "baseline": 25
     },
