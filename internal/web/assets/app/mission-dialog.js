@@ -367,7 +367,7 @@ export function createMissionDialogController(ctx) {
             label: 'Claude Code',
             default_model: 'opus',
             default_effort: 'high',
-            allowed_models: ['opus', 'fable', 'sonnet', 'haiku'],
+            allowed_models: ['opus', 'claude-opus-5-6', 'fable', 'sonnet', 'claude-sonnet-5-6', 'haiku'],
             allowed_efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
           },
         ];

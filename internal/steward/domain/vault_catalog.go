@@ -28,7 +28,7 @@ func defaultCLIProviders() []ProviderConfig {
 			ConfigDir:   "~/.claude",
 			Model:       "haiku",
 			Effort:      "low",
-			Models:      []string{"haiku", "sonnet", "opus"},
+			Models:      []string{"haiku", "sonnet", "claude-sonnet-5-6", "opus", "claude-opus-5-6"},
 			Enabled:     true,
 			Builtin:     true,
 		},
