@@ -8,6 +8,7 @@ import { attachComposerEnhancements } from '/assets/attachments.js';
 import { createJsonViewer, summarizeJSON, tryParseJSON } from '/assets/json-viewer.js';
 import { copyWithFeedback, renderMarkdown } from '/assets/markdown.js';
 import { toolWritePath } from '/assets/mission-changes.js';
+import { isToolGroupKind, summarizeToolGroup } from '/assets/app/zen-state.js';
 
 const KIND_LABELS = {
   session_start: 'Session started',
@@ -37,59 +38,70 @@ const STATE_LABELS = {
 const PAGE = 500;
 const CHAT_INLINE_LIMIT = 12000;
 const DEFAULT_INLINE_LIMIT = 600;
+const SCROLL_BOTTOM_THRESHOLD_PX = 24;
+
+function plPlural(n, one, few, many) {
+  if (n === 1) return one;
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+  return many;
+}
+
+function formatToolGroupSummary(records) {
+  const pl = typeof document !== 'undefined' && document.documentElement?.lang === 'pl';
+  const { toolCount, commandCount, fileCount } = summarizeToolGroup(records);
+  if (toolCount > 0) {
+    const parts = [
+      pl
+        ? `${toolCount} ${plPlural(toolCount, 'narzędzie', 'narzędzia', 'narzędzi')}`
+        : `${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}`,
+    ];
+    if (commandCount > 0) {
+      parts.push(
+        pl
+          ? `${commandCount} ${plPlural(commandCount, 'komenda', 'komendy', 'komend')}`
+          : `${commandCount} ${commandCount === 1 ? 'command' : 'commands'}`,
+      );
+    }
+    if (fileCount > 0) {
+      parts.push(
+        pl
+          ? `${fileCount} ${plPlural(fileCount, 'plik', 'pliki', 'plików')}`
+          : `${fileCount} ${fileCount === 1 ? 'file' : 'files'}`,
+      );
+    }
+    return parts.join(' · ');
+  }
+  const n = records.length;
+  return pl ? `Rozumowanie (${n})` : `Thinking (${n})`;
+}
 
 export function isOwnerQuestionTool(tool) {
   return tool === 'ask_question' || tool === 'AskUserQuestion';
 }
 
-/* Permission & interactive TUI choice actions per agent profile:
-   - Antigravity CLI (`agy`) uses a 4-option command approval menu:
-     1 Yes, run / 2 Always (session) / 3 Always (persist) / 4 No, cancel / Esc.
-   - Claude Code uses a numbered TUI menu (1 Yes / 2 Always allow / 3 No / Esc),
-     driven by raw `key` presses (never bracketed paste + Enter).
-   - Interactive question tools (`ask_question` / `AskUserQuestion`) use numbered choices + Esc.
-   - Other agents fall back to y / n text replies. */
-export function permissionQuickActions(profile, activityTool, activityDetail = '') {
-  if (isOwnerQuestionTool(activityTool)) {
+/* Permission & interactive TUI choice actions. The keys come from the
+   mission's profile (`wait_keys` on the mission view, resolved by the hub
+   for what it waits on now: a command menu, an owner question, or an agy
+   subagent's command behind the root-pane banner). A profile that names no
+   keys falls back to y / n text replies. */
+export function permissionQuickActions(waitKeys, activityTool, activityDetail = '') {
+  const keys = Array.isArray(waitKeys) ? waitKeys.filter((k) => k && k.key) : [];
+  const question = isOwnerQuestionTool(activityTool);
+  if (keys.length) {
+    const labels = keys.map((k) => k.label || k.key).join(' · ');
     return {
-      placeholder: 'Agent asked a choice question in terminal — pick 1–4 / Esc, Focus pane, or send reply…',
-      hint: 'Choice question in terminal — click 1–4 / Esc or Focus pane',
+      placeholder: question
+        ? 'Agent asked a choice question in terminal — pick above, Focus pane, or send reply…'
+        : 'Agent needs permission — pick above or send custom input…',
+      hint: question ? `Choice question in terminal — ${labels}` : `Permission — ${labels}`,
       detail: activityDetail || '',
-      buttons: [
-        { label: '1', payload: { key: '1' }, tone: 'primary' },
-        { label: '2', payload: { key: '2' }, tone: 'quiet' },
-        { label: '3', payload: { key: '3' }, tone: 'quiet' },
-        { label: '4', payload: { key: '4' }, tone: 'quiet' },
-        { label: 'Esc', payload: { key: 'escape' }, tone: 'quiet' },
-      ],
-    };
-  }
-  const prof = String(profile || '').toLowerCase();
-  if (prof === 'agy') {
-    return {
-      placeholder: 'Antigravity CLI permission — click 1–4 / Esc above or send custom input…',
-      hint: 'Run this command? 1 Yes, run · 2 Always (session) · 3 Always (persist) · 4 No, cancel · Esc',
-      detail: activityDetail || '',
-      buttons: [
-        { label: '1 · Yes, run', payload: { key: '1' }, tone: 'primary' },
-        { label: '2 · Always (session)', payload: { key: '2' }, tone: 'quiet' },
-        { label: '3 · Always (persist)', payload: { key: '3' }, tone: 'quiet' },
-        { label: '4 · No, cancel', payload: { key: '4' }, tone: 'danger' },
-        { label: 'Esc', payload: { key: 'escape' }, tone: 'quiet' },
-      ],
-    };
-  }
-  if (prof === 'claude') {
-    return {
-      placeholder: 'Claude permission — pick 1 (Yes), 2 (Always), 3 (No) / Esc, or type feedback…',
-      hint: 'Claude Code permission menu — pick 1 (Yes), 2 (Always allow), 3 (No) or Esc',
-      detail: activityDetail || '',
-      buttons: [
-        { label: '1 · Yes', payload: { key: '1' }, tone: 'primary' },
-        { label: '2 · Always allow', payload: { key: '2' }, tone: 'quiet' },
-        { label: '3 · No', payload: { key: '3' }, tone: 'danger' },
-        { label: 'Esc', payload: { key: 'escape' }, tone: 'quiet' },
-      ],
+      buttons: keys.map((k) => ({
+        label: k.label || k.key,
+        payload: { key: k.key },
+        tone: k.tone || 'quiet',
+      })),
     };
   }
   return {
@@ -157,7 +169,23 @@ async function getJSON(path) {
   return res.json();
 }
 
-export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, deleteBtn, matchCountEl, onStateChange, onDeleted, onOpenFile, onOpenCode, onOpenDiff }) {
+export function createTimelineView({
+  el,
+  showBanner,
+  listEl,
+  stateEl,
+  liveEl,
+  deleteBtn,
+  matchCountEl,
+  onStateChange,
+  onDeleted,
+  onOpenFile,
+  onOpenCode,
+  onOpenDiff,
+  groupTools = false,
+  onUnreadChange = null,
+  onRecordsChange = null,
+}) {
   const tl = {
     id: '',
     after: 0,
@@ -170,7 +198,70 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
     count: 0,
     query: '',
     kind: 'all',
+    groupTools: Boolean(groupTools),
+    records: [],
+    unreadCount: 0,
   };
+  const groupRecordsMap = new WeakMap();
+
+  function isNearBottom() {
+    if (!listEl) return true;
+    const scrollHeight = Number(listEl.scrollHeight || 0);
+    const clientHeight = Number(listEl.clientHeight || 0);
+    const scrollTop = Number(listEl.scrollTop || 0);
+    return scrollTop + clientHeight >= scrollHeight - SCROLL_BOTTOM_THRESHOLD_PX;
+  }
+
+  function setUnread(next, force = false) {
+    const val = Math.max(0, next);
+    if (!force && val === tl.unreadCount) return;
+    tl.unreadCount = val;
+    if (typeof onUnreadChange === 'function') onUnreadChange(val);
+  }
+
+  function appendRecordsToList(recs) {
+    if (!listEl || !recs.length) return;
+    if (!tl.groupTools) {
+      listEl.append(...recs.map(renderRecord));
+      return;
+    }
+    for (const r of recs) {
+      if (isToolGroupKind(r.kind)) {
+        const lastEl = listEl.children?.[listEl.children.length - 1] ?? null;
+        if (lastEl && lastEl.classList?.contains('timeline-tool-group')) {
+          const groupRecs = groupRecordsMap.get(lastEl) ?? [];
+          groupRecs.push(r);
+          groupRecordsMap.set(lastEl, groupRecs);
+          const innerList = lastEl.querySelector('.timeline-tool-group-list');
+          if (innerList) innerList.append(renderRecord(r));
+          const summaryEl = lastEl.querySelector('summary');
+          if (summaryEl) summaryEl.textContent = formatToolGroupSummary(groupRecs);
+        } else {
+          const groupRecs = [r];
+          const summaryEl = el('summary', {});
+          summaryEl.textContent = formatToolGroupSummary(groupRecs);
+          const innerList = el('ul', { class: 'timeline-tool-group-list' }, renderRecord(r));
+          const detailsEl = el('details', { class: 'timeline-tool-group' }, summaryEl, innerList);
+          groupRecordsMap.set(detailsEl, groupRecs);
+          listEl.append(detailsEl);
+        }
+      } else {
+        listEl.append(renderRecord(r));
+      }
+    }
+  }
+
+  if (listEl && typeof listEl.addEventListener === 'function') {
+    listEl.addEventListener(
+      'scroll',
+      () => {
+        if (tl.unreadCount > 0 && isNearBottom()) {
+          setUnread(0);
+        }
+      },
+      { passive: true },
+    );
+  }
 
   const clipped = (c) => (c?.clipped ? el('span', { class: 'mono-meta' }, ` · clipped, ${formatBytes(c.original_bytes || 0)} in all`) : null);
 
@@ -396,22 +487,43 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
       }
 
       updateMatchBadge(0, 0);
+      const initialLoad = tl.after === 0;
+      const stick = initialLoad || isNearBottom();
+      const savedScrollTop = listEl.scrollTop;
+      let addedCount = 0;
+
       for (;;) {
         const page = await getJSON(`/v1/missions/${encodeURIComponent(id)}/activity?after=${tl.after}&limit=${PAGE}`);
         if (id !== tl.id || !tl.open || isFiltered()) return;
         renderState(page);
-        if (page.records?.length) {
+        const pageRecs = page.records ?? [];
+        if (pageRecs.length) {
           listEl.querySelector('.timeline-empty')?.remove();
-          tl.count += page.records.length;
+          tl.count += pageRecs.length;
+          tl.records.push(...pageRecs);
+          addedCount += pageRecs.length;
+          appendRecordsToList(pageRecs);
         }
-        const stick = listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 16;
-        listEl.append(...(page.records ?? []).map(renderRecord));
-        if (stick) listEl.scrollTop = listEl.scrollHeight;
+        if (initialLoad || stick) {
+          listEl.scrollTop = listEl.scrollHeight;
+        } else if (pageRecs.length) {
+          listEl.scrollTop = savedScrollTop;
+        }
         const moved = page.next_after > tl.after;
         tl.after = Math.max(tl.after, page.next_after);
-        if (!moved || (page.records ?? []).length < PAGE) break;
+        if (!moved || pageRecs.length < PAGE) break;
       }
       if (!listEl.children.length) listEl.replaceChildren(emptyItem());
+      if (addedCount > 0) {
+        if (!initialLoad && !stick) {
+          setUnread(tl.unreadCount + addedCount);
+        } else if (initialLoad) {
+          setUnread(0);
+        }
+        if (typeof onRecordsChange === 'function') onRecordsChange([...tl.records]);
+      } else if (initialLoad && typeof onRecordsChange === 'function') {
+        onRecordsChange([...tl.records]);
+      }
     } catch (err) {
       if (id !== tl.id || !tl.open) return;
       if (err.status === 404) {
@@ -462,7 +574,10 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
       tl.after = 0;
       tl.prev = null;
       tl.count = 0;
+      tl.records = [];
+      setUnread(0);
       listEl?.replaceChildren(emptyItem('History deleted.'));
+      if (typeof onRecordsChange === 'function') onRecordsChange([]);
       showBanner('Timeline deleted.');
       if (typeof onDeleted === 'function') onDeleted(tl.id);
     } catch (err) {
@@ -493,6 +608,8 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
       tl.after = 0;
       tl.prev = null;
       tl.count = 0;
+      tl.records = [];
+      setUnread(0);
       tl.open = true;
       tl.live = wantLive;
       if (stateEl) stateEl.hidden = true;
@@ -511,10 +628,37 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
       tl.after = 0;
       tl.prev = null;
       tl.count = 0;
+      tl.records = [];
+      setUnread(0);
       if (tl.open && listEl) {
         listEl.replaceChildren();
         void loadMore();
       }
+    },
+    setGroupTools(enabled) {
+      const next = Boolean(enabled);
+      if (next === tl.groupTools) return;
+      tl.groupTools = next;
+      if (!tl.open || !listEl || isFiltered()) return;
+      const stick = isNearBottom();
+      tl.prev = null;
+      listEl.replaceChildren();
+      if (tl.records.length) {
+        appendRecordsToList(tl.records);
+      } else {
+        listEl.replaceChildren(emptyItem());
+      }
+      if (stick) {
+        listEl.scrollTop = listEl.scrollHeight;
+        setUnread(0);
+      }
+    },
+    scrollToBottom() {
+      if (listEl) listEl.scrollTop = listEl.scrollHeight;
+      setUnread(0, true);
+    },
+    getRecords() {
+      return [...tl.records];
     },
     detach() {
       tl.open = false;
@@ -522,6 +666,8 @@ export function createTimelineView({ el, showBanner, listEl, stateEl, liveEl, de
       tl.after = 0;
       tl.prev = null;
       tl.count = 0;
+      tl.records = [];
+      setUnread(0);
       updateMatchBadge(0, 0);
       closeStream();
     },
@@ -550,6 +696,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
     cwd: '',
     activityTool: '',
     activityDetail: '',
+    waitKeys: [],
     canSend: false,
     sending: false,
     awaitingPermission: false,
@@ -579,7 +726,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
     chatSend.disabled = modalState.sending;
     chatSend.textContent = modalState.sending ? 'Sending…' : 'Send';
     const permSpec = modalState.awaitingPermission
-      ? permissionQuickActions(modalState.profile, modalState.activityTool, modalState.activityDetail)
+      ? permissionQuickActions(modalState.waitKeys, modalState.activityTool, modalState.activityDetail)
       : null;
     if (chatQuick) {
       chatQuick.hidden = !permSpec || modalState.sending;
@@ -680,6 +827,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
     modalState.cwd = '';
     modalState.activityTool = '';
     modalState.activityDetail = '';
+    modalState.waitKeys = [];
     modalState.canSend = false;
     attachments.closePicker();
     view.detach();
@@ -696,6 +844,7 @@ export function createMissionTimeline({ el, showBanner, sendInput, onOpenFile, o
       modalState.cwd = opts.cwd || '';
       modalState.activityTool = opts.activityTool || '';
       modalState.activityDetail = opts.activityDetail || '';
+      modalState.waitKeys = Array.isArray(opts.waitKeys) ? opts.waitKeys : [];
       modalState.canSend = Boolean(opts.canSend);
       modalState.awaitingPermission = Boolean(opts.awaitingPermission);
       modalState.sending = false;

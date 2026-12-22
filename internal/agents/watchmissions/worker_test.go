@@ -33,6 +33,9 @@ type inspectStep struct {
 const (
 	testWatchProject = "agentink"
 	testWatchProfile = "agy"
+
+	testKeyRexSession = "rex_session"
+	testKeyRexBlock   = "rex_block"
 )
 
 func (*stubRuntime) Kind() string { return domain.RuntimeKindRex }
@@ -141,7 +144,7 @@ func TestWatchMissions_ZeroIdlePollsAndTransientMissThreshold(t *testing.T) {
 
 	publishMissionEvent(t, b, "M1", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
 	publishMissionEvent(t, b, "M1", domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b1"},
+		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 
 	deadline := time.Now().Add(time.Second)
@@ -170,7 +173,7 @@ func TestWatchMissions_ReconcileOrphansAfterReplay(t *testing.T) {
 	publishMissionEvent(t, b, "M1", domain.EventMissionLaunching, domain.MissionLaunchingData{MissionID: "M1", RuntimeKind: domain.RuntimeKindRex})
 	publishMissionEvent(t, b, "M2", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M2", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
 	publishMissionEvent(t, b, "M2", domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: "M2", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b2"},
+		MissionID: "M2", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b2"},
 	})
 
 	w := watchmissions.New(watchmissions.Options{
@@ -189,6 +192,42 @@ func TestWatchMissions_ReconcileOrphansAfterReplay(t *testing.T) {
 	if m1.Status != domain.MissionStatusFailed || m2.Status != domain.MissionStatusFailed {
 		t.Fatalf("orphans not failed after reconcile: m1=%+v m2=%+v", m1, m2)
 	}
+}
+
+// A Rex that cannot say how a pane is after the restart is asked again.
+func TestWatchMissions_UnknownAfterRestartIsWatched(t *testing.T) {
+	t.Parallel()
+
+	zero := 0
+	rt := &stubRuntime{results: []inspectStep{
+		{res: domain.InspectResult{State: domain.InspectUnknown}},
+		{res: domain.InspectResult{State: domain.InspectExited, ExitCode: &zero}},
+	}}
+	b, m := setupWatch(t)
+
+	w := watchmissions.New(watchmissions.Options{Bus: b, Missions: m, Runtime: rt, PollInterval: 10 * time.Millisecond})
+	defer w.Close()
+
+	time.Sleep(50 * time.Millisecond) // the poller found nothing to do, as before the replay
+
+	publishMissionEvent(t, b, "M1", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
+	publishMissionEvent(t, b, "M1", domain.EventMissionRunning, domain.MissionRunningData{
+		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
+	})
+
+	w.ReconcileOnce(context.Background())
+
+	if got, _ := m.Get("M1"); got.Status != domain.MissionStatusRunning {
+		t.Fatalf("an unknown state ended the mission: %+v", got)
+	}
+
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if got, _ := m.Get("M1"); got.Status == domain.MissionStatusFinished {
+			return
+		}
+	}
+
+	t.Fatal("nobody asked again")
 }
 
 func TestWatchMissions_ThreeConsecutiveMissesMarksFailed(t *testing.T) {
@@ -217,7 +256,7 @@ func TestWatchMissions_ThreeConsecutiveMissesMarksFailed(t *testing.T) {
 
 	publishMissionEvent(t, b, "M3", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "M3", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
 	publishMissionEvent(t, b, "M3", domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: "M3", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b3"},
+		MissionID: "M3", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b3"},
 	})
 
 	deadline := time.Now().Add(time.Second)
@@ -284,7 +323,7 @@ func TestWatchMissions_BoundedWorkerPoolHandlesManyMissionsConcurrently(t *testi
 		})
 		publishMissionEvent(t, b, id, domain.EventMissionRunning, domain.MissionRunningData{
 			MissionID: id, RuntimeKind: domain.RuntimeKindRex,
-			Handle: map[string]string{"rex_session": "s1", "rex_block": "b-" + id},
+			Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b-" + id},
 		})
 	}
 
@@ -353,7 +392,7 @@ func TestWatchMissions_UpdatesLiveShellAndSubagentTelemetry(t *testing.T) {
 		MissionID: "M-TEL", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex,
 	})
 	publishMissionEvent(t, b, "M-TEL", domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: "M-TEL", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s1", "rex_block": "b1"},
+		MissionID: "M-TEL", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 
 	deadline := time.Now().Add(time.Second)

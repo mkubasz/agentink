@@ -12,11 +12,13 @@ export const DEFAULT_HUB_EVENTS = [
   'AnswerConfirmed',
   'AnswerBatchConfirmed',
   'AnswerDelivered',
+  'DeliveryFailed',
   'InkReceived',
   'PagePublished',
   'SpecChanged',
   'SpecsRescanned',
   'ProjectRegistered',
+  'ProjectModulesSet',
   'MissionQueued',
   'MissionLaunching',
   'MissionRunning',
@@ -25,6 +27,8 @@ export const DEFAULT_HUB_EVENTS = [
   'MissionStopped',
   'MissionReopened',
   'MissionStateChanged',
+  'MissionRuntimeUpdated',
+  'MissionBranchChanged',
   'ScoutExpeditionCreated',
   'ScoutExpeditionLaunched',
   'ScoutExpeditionStopped',
@@ -32,6 +36,7 @@ export const DEFAULT_HUB_EVENTS = [
   'VillageLayoutUpdated',
   'WorldSelected',
   'KnowledgeUpdated',
+  'OrdersUpdated',
 ];
 
 /**

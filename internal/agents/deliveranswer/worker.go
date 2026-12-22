@@ -1,10 +1,14 @@
 // Package deliveranswer reacts asynchronously to live AnswerConfirmed events
 // and wakes active Rex agent sessions carrying ONLY question_id and
 // `ink answer <id> --json` (never owner answer words; security.md §3 #13).
+// A question asked on a registered machine goes back to that machine instead,
+// as one command for each confirmed round, whose daemon wakes the agent there
+// (ADR 0022).
 package deliveranswer
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,21 +21,68 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/redact"
 )
 
 const (
-	defaultQueueSize   = 256
-	defaultConcurrency = 8
-	targetLockStripes  = 64
-	defaultCmdTimeout  = 10 * time.Second
-	macRexRelPath      = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+	defaultQueueSize       = 256
+	defaultConcurrency     = 8
+	targetLockStripes      = 64
+	defaultCmdTimeout      = 10 * time.Second
+	maxDeliveryReasonBytes = 512
+	orchestratorRex        = "rex"
+	rexBlockIDPrefix       = "block:"
+	macRexRelPath          = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 )
 
-// ErrRexMissing is emitted in DeliveryFailed when rex cannot be found on disk.
-var ErrRexMissing = errors.New("deliveranswer: rex binary not found")
+// Delivery worker sentinel errors.
+var (
+	// ErrRexMissing is emitted in DeliveryFailed when rex cannot be found on disk.
+	ErrRexMissing = errors.New("deliveranswer: rex binary not found")
+	// ErrRetryAlreadyInFlight rejects duplicate concurrent retry wakes for one question.
+	ErrRetryAlreadyInFlight = errors.New("deliveranswer: retry already in flight for question")
+	// ErrQueueFull reports that the bounded async wake queue is saturated.
+	ErrQueueFull = errors.New("deliveranswer: delivery queue is full")
+	// ErrWorkerClosed reports that the delivery worker has already shut down.
+	ErrWorkerClosed = errors.New("deliveranswer: worker is closed")
+	// ErrNoRexTarget reports that a question has no rex orchestrator target.
+	ErrNoRexTarget = errors.New("deliveranswer: question has no rex target")
+)
+
+// HostAnswers is one confirmed round of a machine's questions, or one answer: it
+// wakes the mission's agent once (ADR 0013, decision 4).
+type HostAnswers struct {
+	MissionID   string
+	RoundID     string
+	BatchID     string
+	QuestionIDs []string
+}
+
+// Hosts puts answers on the link to a registered machine. The machine says later
+// how it went, and SettleHost writes that down.
+type Hosts interface {
+	SendAnswers(ctx context.Context, host string, a HostAnswers) error
+}
+
+// SanitizeReason masks known secret patterns and caps DeliveryFailed reasons to
+// 512 UTF-8 bytes before writing to events.jsonl or SSE (ADR 0023).
+func SanitizeReason(raw string) string {
+	s := strings.TrimSpace(redact.Patterns(raw))
+	if len(s) <= maxDeliveryReasonBytes {
+		return s
+	}
+
+	cut := maxDeliveryReasonBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+
+	return strings.TrimSpace(s[:cut])
+}
 
 // Publisher appends delivery events to the hub bus.
 type Publisher interface {
@@ -50,6 +101,7 @@ type Options struct {
 	QueueSize   int
 	Concurrency int
 	Runner      Runner
+	Hosts       Hosts // nil: the answers of a machine's questions stay where they are
 	Logger      *slog.Logger
 	Now         func() time.Time
 }
@@ -70,11 +122,14 @@ type Worker struct {
 	refs       *domain.Refs
 	cmdTimeout time.Duration
 	runner     Runner
+	rex        bool // a Rex here is to be woken: a binary or a runner was given
+	hosts      Hosts
 	logger     *slog.Logger
 	now        func() time.Time
 
 	mu          sync.Mutex
 	closed      bool
+	inFlight    map[string]struct{}
 	targetLocks [targetLockStripes]sync.Mutex
 
 	jobs   chan job
@@ -142,6 +197,8 @@ func New(opts Options) *Worker {
 	}
 
 	runner := opts.Runner
+	rex := runner != nil || !isOff(opts.RexBin)
+
 	if runner == nil {
 		bin := ResolveBinary(opts.RexBin)
 		if bin != "" {
@@ -158,8 +215,11 @@ func New(opts Options) *Worker {
 		refs:       opts.Refs,
 		cmdTimeout: timeout,
 		runner:     runner,
+		rex:        rex,
+		hosts:      opts.Hosts,
 		logger:     logger,
 		now:        now,
+		inFlight:   map[string]struct{}{},
 		jobs:       make(chan job, qsize),
 		cancel:     cancel,
 	}
@@ -171,6 +231,35 @@ func New(opts Options) *Worker {
 	}
 
 	return w
+}
+
+func isOff(spec string) bool {
+	spec = strings.TrimSpace(spec)
+
+	return spec == "" || spec == "off"
+}
+
+// takes says whether this worker delivers to ref.
+func (w *Worker) takes(ref domain.AgentRef) bool {
+	switch ref.Orchestrator {
+	case orchestratorRex:
+		return w.rex
+	case domain.OrchestratorHost:
+		return w.hosts != nil && ref.Host != ""
+	default:
+		return false
+	}
+}
+
+// CanRetry says whether a confirmed question can be delivered once more.
+func (w *Worker) CanRetry(qid string) bool {
+	if w == nil || w.refs == nil {
+		return false
+	}
+
+	ref, ok := w.refs.Get(qid)
+
+	return ok && w.takes(ref)
 }
 
 func execRunner(bin string) Runner {
@@ -220,7 +309,7 @@ func (w *Worker) handleSingleConfirmed(ctx context.Context, e eventlog.Envelope)
 	qid := questionID(e.Subject)
 
 	ref, ok := w.refs.Get(qid)
-	if !ok || ref.Orchestrator != "rex" {
+	if !ok || !w.takes(ref) {
 		return nil
 	}
 
@@ -255,8 +344,8 @@ func (w *Worker) handleBatchConfirmed(ctx context.Context, e eventlog.Envelope) 
 
 	for _, qid := range d.QuestionIDs {
 		ref, ok := w.refs.Get(qid)
-		if !ok || ref.Orchestrator != "rex" {
-			// Skip non-rex questions unchanged.
+		if !ok || !w.takes(ref) {
+			// Skip questions nobody here wakes for, unchanged.
 			continue
 		}
 
@@ -294,11 +383,80 @@ func (w *Worker) enqueueJob(ctx context.Context, j job) {
 
 	select {
 	case w.jobs <- j:
+		w.markInFlightLocked(j)
 		w.mu.Unlock()
 	default:
 		w.mu.Unlock()
 		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, "delivery queue full")
 	}
+}
+
+// RetryQuestion enqueues a manual wake-up retry for one confirmed question onto
+// the existing bounded async delivery queue without blocking HTTP callers (ADR 0023).
+func (w *Worker) RetryQuestion(_ context.Context, project, qid string) error {
+	if w.refs == nil {
+		return ErrNoRexTarget
+	}
+
+	ref, ok := w.refs.Get(qid)
+	if !ok || !w.takes(ref) {
+		return ErrNoRexTarget
+	}
+
+	j := job{
+		questionID: qid,
+		project:    project,
+		ref:        ref,
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.closed {
+		return ErrWorkerClosed
+	}
+
+	if _, busy := w.inFlight[qid]; busy {
+		return ErrRetryAlreadyInFlight
+	}
+
+	select {
+	case w.jobs <- j:
+		w.inFlight[qid] = struct{}{}
+
+		return nil
+	default:
+		return ErrQueueFull
+	}
+}
+
+func (w *Worker) markInFlightLocked(j job) {
+	if len(j.questionIDs) > 0 {
+		for _, id := range j.questionIDs {
+			w.inFlight[id] = struct{}{}
+		}
+
+		return
+	}
+
+	if j.questionID != "" {
+		w.inFlight[j.questionID] = struct{}{}
+	}
+}
+
+func (w *Worker) clearInFlight(j job) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if len(j.questionIDs) > 0 {
+		for _, id := range j.questionIDs {
+			delete(w.inFlight, id)
+		}
+
+		return
+	}
+
+	delete(w.inFlight, j.questionID)
 }
 
 // Close closes the queue, waits for queued deliveries to finish (bounded by
@@ -341,6 +499,8 @@ func (w *Worker) loop(ctx context.Context) {
 }
 
 func (w *Worker) deliverSerialized(ctx context.Context, j job) {
+	defer w.clearInFlight(j)
+
 	lock := w.targetLock(j.ref)
 	lock.Lock()
 	defer lock.Unlock()
@@ -355,11 +515,21 @@ func (w *Worker) targetLock(ref domain.AgentRef) *sync.Mutex {
 	_, _ = h.Write([]byte(ref.RexSession))
 	_, _ = h.Write([]byte{0})
 	_, _ = h.Write([]byte(ref.RexBlock))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(ref.Host))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(ref.MissionID))
 
 	return &w.targetLocks[h.Sum32()%targetLockStripes]
 }
 
 func (w *Worker) deliver(ctx context.Context, j job) {
+	if j.ref.Orchestrator == domain.OrchestratorHost {
+		w.deliverToHost(ctx, j)
+
+		return
+	}
+
 	var (
 		sendArgs, keyArgs []string
 		err               error
@@ -395,6 +565,35 @@ func (w *Worker) deliver(ctx context.Context, j job) {
 	w.emitJobOutcome(ctx, j, domain.EventDelivered, "")
 }
 
+// deliverToHost puts the answers on the link. Only the machine knows whether its
+// agent was woken: SettleHost hears it when the command ends.
+func (w *Worker) deliverToHost(ctx context.Context, j job) {
+	ids := j.questionIDs
+	if len(ids) == 0 {
+		ids = []string{j.questionID}
+	}
+
+	a := HostAnswers{MissionID: j.ref.MissionID, RoundID: j.roundID, BatchID: j.batchID, QuestionIDs: ids}
+	if err := w.hosts.SendAnswers(ctx, j.ref.Host, a); err != nil {
+		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, err.Error())
+	}
+}
+
+// SettleHost writes down how a machine's answers command ended for one of its
+// questions: delivered, or why not. An answer that was not delivered stays with
+// its question, and the owner can send it again.
+func (w *Worker) SettleHost(ctx context.Context, project, qid, batchID, reason string, delivered bool) {
+	j := job{questionID: qid, batchID: batchID, project: project, ref: domain.AgentRef{Orchestrator: domain.OrchestratorHost}}
+
+	if delivered {
+		w.emit(ctx, j, qid, domain.EventDelivered, "")
+
+		return
+	}
+
+	w.emit(ctx, j, qid, domain.EventDeliveryFailed, cmp.Or(reason, "the machine did not wake the agent"))
+}
+
 func (w *Worker) emitJobOutcome(ctx context.Context, j job, eventType, reason string) {
 	if len(j.questionIDs) == 0 {
 		w.emit(ctx, j, j.questionID, eventType, reason)
@@ -409,29 +608,12 @@ func (w *Worker) emitJobOutcome(ctx context.Context, j job, eventType, reason st
 
 func buildRexBatchArgs(ref domain.AgentRef, batchID, roundID string, qids []string) ([]string, []string, error) {
 	// Answer-as-data guardrail (security.md §3 #13): never include owner answer words or notes.
-	cmds := make([]string, 0, len(qids))
-	for _, id := range qids {
-		cmds = append(cmds, fmt.Sprintf("ink answer %s --json", id))
-	}
-
-	header := "batch " + batchID
-	if roundID != "" {
-		header = fmt.Sprintf("round %s (batch %s)", roundID, batchID)
-	}
-
-	prompt := fmt.Sprintf(
-		"AgentInk %s confirmed %d answer(s) [%s]. Retrieve with: %s",
-		header, len(qids), strings.Join(qids, ", "), strings.Join(cmds, " && "),
-	)
-
-	return buildRexPromptArgs(ref, prompt)
+	return buildRexPromptArgs(ref, domain.WakePrompt(batchID, roundID, qids))
 }
 
 func buildRexArgs(ref domain.AgentRef, qid string) ([]string, []string, error) {
 	// Answer-as-data guardrail (security.md §3 #13): never include owner answer words.
-	prompt := fmt.Sprintf("AgentInk answer confirmed for question %s. Retrieve it with: ink answer %s --json", qid, qid)
-
-	return buildRexPromptArgs(ref, prompt)
+	return buildRexPromptArgs(ref, domain.WakePrompt("", "", []string{qid}))
 }
 
 func buildRexPromptArgs(ref domain.AgentRef, prompt string) ([]string, []string, error) {
@@ -450,10 +632,12 @@ func buildRexPromptArgs(ref domain.AgentRef, prompt string) ([]string, []string,
 		base = append(base, "--server", ref.RexServer)
 	}
 
+	if session := rexSession(ref); session != "" {
+		base = append(base, "--session", session)
+	}
+
 	if ref.RexBlock != "" {
 		base = append(base, "--block", ref.RexBlock)
-	} else {
-		base = append(base, "--session", ref.RexSession)
 	}
 
 	sendArgs := make([]string, 0, len(base)+3)
@@ -469,13 +653,25 @@ func buildRexPromptArgs(ref domain.AgentRef, prompt string) ([]string, []string,
 	return sendArgs, keyArgs, nil
 }
 
+// rexSession names the session to look for the pane in. Without it, and while
+// inkd's own REX_BLOCK is a live pane, rex searches only that pane's session.
+// Rex takes a full block id for the session that holds the block now, which
+// stays right when the pane has moved.
+func rexSession(ref domain.AgentRef) string {
+	if strings.HasPrefix(ref.RexBlock, rexBlockIDPrefix) {
+		return ref.RexBlock
+	}
+
+	return ref.RexSession
+}
+
 func (w *Worker) emit(ctx context.Context, j job, qid, eventType, reason string) {
 	if w.bus == nil {
 		return
 	}
 
 	payload := map[string]string{
-		"orchestrator": "rex",
+		"orchestrator": cmp.Or(j.ref.Orchestrator, orchestratorRex),
 		"question_id":  qid,
 	}
 	if j.batchID != "" {
@@ -483,7 +679,7 @@ func (w *Worker) emit(ctx context.Context, j job, qid, eventType, reason string)
 	}
 
 	if reason != "" {
-		payload["reason"] = reason
+		payload["reason"] = SanitizeReason(reason)
 	}
 
 	data, _ := json.Marshal(payload)

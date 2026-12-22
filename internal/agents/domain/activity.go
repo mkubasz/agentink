@@ -56,6 +56,10 @@ func ValidateAgentActivity(rec api.MissionActivity) error {
 		return fmt.Errorf("%w: no time", ErrBadActivity)
 	}
 
+	if rec.OriginSeq != nil {
+		return fmt.Errorf("%w: origin_seq is of the link between machines", ErrBadActivity)
+	}
+
 	if rec.Seq != 0 {
 		return fmt.Errorf("%w: seq is assigned by the hub", ErrBadActivity)
 	}

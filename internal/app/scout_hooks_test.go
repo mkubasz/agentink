@@ -60,27 +60,34 @@ func TestScoutLaunchGetsActivityHooks(t *testing.T) {
 		}
 	}
 
-	for i, req := range spy.got {
+	assertScoutLaunchCommands(t, spy.got, cfg, expedition)
+	assertHookFileContains(t, filepath.Join(cwd, ".agents", "hooks.json"), " hook agy")
+	assertHookFileContains(t, filepath.Join(cfg.DataDir, "hooks", "pi-agentink-hook.js"), "agentink-managed-pi-hook")
+}
+
+func assertScoutLaunchCommands(t *testing.T, got []agentsdomain.LaunchRequest, cfg config.Config, expedition string) {
+	t.Helper()
+
+	for i, req := range got {
 		if req.MissionID != expedition || req.Env["AGENTINK_MISSION_ID"] != expedition || req.Env["AGENTINK_BIN"] != cfg.InkBin || req.Env["AGENTINK_SOCKET"] != cfg.SocketPath {
 			t.Fatalf("launch %d: mission %q env %v", i, req.MissionID, req.Env)
 		}
 	}
 
-	if len(spy.got) != 3 || !slices.Contains(spy.got[0].Command, "--settings") {
-		t.Fatalf("claude argv: %v", spy.got)
+	if len(got) != 3 || !slices.Contains(got[0].Command, "--settings") {
+		t.Fatalf("claude argv: %v", got)
 	}
 
-	if !slices.Contains(spy.got[2].Command, "--extension") {
-		t.Fatalf("pi argv missing --extension: %v", spy.got[2].Command)
+	if !slices.Contains(got[2].Command, "--extension") {
+		t.Fatalf("pi argv missing --extension: %v", got[2].Command)
 	}
+}
 
-	b, err := os.ReadFile(filepath.Join(cwd, ".agents", "hooks.json")) //nolint:gosec // the test's own temp dir
-	if err != nil || !strings.Contains(string(b), " hook agy") {
-		t.Fatalf("agy workspace hooks: %s %v", b, err)
-	}
+func assertHookFileContains(t *testing.T, path, want string) {
+	t.Helper()
 
-	piExt, err := os.ReadFile(filepath.Join(cfg.DataDir, "hooks", "pi-agentink-hook.js"))
-	if err != nil || !strings.Contains(string(piExt), "agentink-managed-pi-hook") {
-		t.Fatalf("pi hook extension: %s %v", piExt, err)
+	b, err := os.ReadFile(path) //nolint:gosec // the test's own temp dir
+	if err != nil || !strings.Contains(string(b), want) {
+		t.Fatalf("hook file %s: %s %v, want %q in it", path, b, err, want)
 	}
 }

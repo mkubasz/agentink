@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -21,10 +22,10 @@ func TestHandleRead_SearchQueryAndKindFilter(t *testing.T) {
 	missionID := "01MA079MQF2W5R2XHS7C312XC8"
 
 	records := []api.MissionActivity{
-		{At: now, MissionID: missionID, Agent: "agy", Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: "Build DuckPGQ decision graph"}},
-		{At: now.Add(time.Second), MissionID: missionID, Agent: "agy", Kind: api.ActivityToolStart, Tool: "read_file", Input: &api.ClippedText{Text: `{"path":"internal/platform/duckindex/graph.go"}`}},
-		{At: now.Add(2 * time.Second), MissionID: missionID, Agent: "agy", Kind: api.ActivityToolFailed, Tool: "run_command", Output: &api.ClippedText{Text: "exit status 1: duckpgq missing"}},
-		{At: now.Add(3 * time.Second), MissionID: missionID, Agent: "agy", Kind: api.ActivityTurnEnd, Text: &api.ClippedText{Text: "Done implementing knowledge module"}},
+		{At: now, MissionID: missionID, Agent: domain.AgentAgy, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: "Build DuckPGQ decision graph"}},
+		{At: now.Add(time.Second), MissionID: missionID, Agent: domain.AgentAgy, Kind: api.ActivityToolStart, Tool: "read_file", Input: &api.ClippedText{Text: `{"path":"internal/platform/duckindex/graph.go"}`}},
+		{At: now.Add(2 * time.Second), MissionID: missionID, Agent: domain.AgentAgy, Kind: api.ActivityToolFailed, Tool: "run_command", Output: &api.ClippedText{Text: "exit status 1: duckpgq missing"}},
+		{At: now.Add(3 * time.Second), MissionID: missionID, Agent: domain.AgentAgy, Kind: api.ActivityTurnEnd, Text: &api.ClippedText{Text: "Done implementing knowledge module"}},
 	}
 
 	for _, rec := range records {

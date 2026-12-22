@@ -21,12 +21,9 @@ import (
 func TestApp_SessionResumeKnowledgeGraphAndBusinessReport(t *testing.T) {
 	t.Parallel()
 
-	dataDir := t.TempDir()
-	repoDir := t.TempDir()
-
 	a, err := app.New(config.Config{
-		DataDir:    dataDir,
-		RenderOff:  true,
+		DataDir:      t.TempDir(),
+		RenderOff:    true,
 		WebDAVListen: config.WebDAVOff,
 		HTTPListen:   config.HTTPOff,
 	}, "test", nil)
@@ -37,65 +34,70 @@ func TestApp_SessionResumeKnowledgeGraphAndBusinessReport(t *testing.T) {
 
 	h := a.Handler()
 
-	// 1. Register project.
 	regBody, _ := json.Marshal(api.RegisterProjectRequest{
-		Slug: "agentink",
+		Slug: testProjectAgentInk,
 		Name: "AgentInk",
-		Path: repoDir,
+		Path: t.TempDir(),
 	})
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/projects", bytes.NewReader(regBody)))
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST /v1/projects = %d: %s", rec.Code, rec.Body.String())
-	}
+	doJSONRequest(t, h, http.MethodPost, "/v1/projects", string(regBody), http.StatusCreated, nil)
 
-	// 2. Seed a mission with a Rex block handle.
+	missionID := seedRexMissionWithTurn(t, a, h)
+	askOneAnsweredOnePending(t, h, missionID)
+
+	assertMissionResume(t, h, missionID)
+	assertHeuristicGraph(t, h)
+	assertSavedBusinessReport(t, h)
+}
+
+func seedRexMissionWithTurn(t *testing.T, a *app.App, h http.Handler) string {
+	t.Helper()
+
 	now := time.Now().UTC()
 	missionID := eventlog.NewID(now)
 	queuedData, _ := json.Marshal(agentsdomain.MissionQueuedData{
 		MissionID:   missionID,
-		Project:     "agentink",
-		Profile:     "agy",
+		Project:     testProjectAgentInk,
+		Profile:     testProfileAgy,
 		Prompt:      "Build DuckPGQ decision graph",
 		RuntimeKind: "rex",
 	})
+
 	runningData, _ := json.Marshal(agentsdomain.MissionRunningData{
 		MissionID: missionID,
 		Handle:    map[string]string{"block": "block:test-resume-1"},
 	})
 	for _, env := range []eventlog.Envelope{
-		{ID: eventlog.NewID(now), Type: agentsdomain.EventMissionQueued, At: now, Project: "agentink", Subject: "mission/" + missionID, Rev: 1, Data: queuedData},
-		{ID: eventlog.NewID(now.Add(time.Second)), Type: agentsdomain.EventMissionRunning, At: now.Add(time.Second), Project: "agentink", Subject: "mission/" + missionID, Rev: 1, Data: runningData},
+		{ID: eventlog.NewID(now), Type: agentsdomain.EventMissionQueued, At: now, Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: queuedData},
+		{ID: eventlog.NewID(now.Add(time.Second)), Type: agentsdomain.EventMissionRunning, At: now.Add(time.Second), Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: runningData},
 	} {
 		if err := a.Bus().Publish(context.Background(), env); err != nil {
 			t.Fatalf("publish %s: %v", env.Type, err)
 		}
 	}
 
-	// 3. Record one activity turn + ask two questions (one linked by mission_id & answered, one linked by rex block & pending).
 	actBody, _ := json.Marshal(api.MissionActivity{
 		At:        now.Add(2 * time.Second),
 		MissionID: missionID,
-		Project:   "agentink",
-		Agent:     "agy",
+		Project:   testProjectAgentInk,
+		Agent:     testProfileAgy,
 		Kind:      api.ActivityTurnEnd,
 		Text:      &api.ClippedText{Text: "Sent decision-graph-r1 questions to Inbox."},
 	})
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/missions/"+missionID+"/activity", bytes.NewReader(actBody)))
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("POST activity = %d: %s", rec.Code, rec.Body.String())
-	}
+	doJSONRequest(t, h, http.MethodPost, "/v1/missions/"+missionID+"/activity", string(actBody), http.StatusAccepted, nil)
 
-	ask1 := `{"project":"agentink","question":{"kind":"decision","title":"Use dedicated knowledge module?","mission_id":"` + missionID + `","area":"architecture","options":[{"key":"A","label":"Dedicated internal/knowledge","recommended":true},{"key":"B","label":"Inline in app"}]}}`
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/questions", bytes.NewBufferString(ask1)))
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST q1 = %d: %s", rec.Code, rec.Body.String())
-	}
+	return missionID
+}
 
-	var q1Res api.AskResponse
-	_ = json.Unmarshal(rec.Body.Bytes(), &q1Res)
+// askOneAnsweredOnePending links the answered question by mission_id and the
+// pending one by the mission's rex block.
+func askOneAnsweredOnePending(t *testing.T, h http.Handler, missionID string) {
+	t.Helper()
+
+	var asked api.AskResponse
+
+	doJSONRequest(t, h, http.MethodPost, "/v1/questions",
+		`{"project":"agentink","question":{"kind":"decision","title":"Use dedicated knowledge module?","mission_id":"`+missionID+`","area":"architecture","options":[{"key":"A","label":"Dedicated internal/knowledge","recommended":true},{"key":"B","label":"Inline in app"}]}}`,
+		http.StatusCreated, &asked)
 
 	ansBody, _ := json.Marshal(api.ConfirmAnswerRequest{
 		QuestionRev: 1,
@@ -103,30 +105,19 @@ func TestApp_SessionResumeKnowledgeGraphAndBusinessReport(t *testing.T) {
 		Words:       "A — yes, separate knowledge module",
 		Actor:       "owner",
 	})
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/questions/"+q1Res.QuestionID+"/answer", bytes.NewReader(ansBody)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST answer q1 = %d: %s", rec.Code, rec.Body.String())
-	}
+	doJSONRequest(t, h, http.MethodPost, "/v1/questions/"+asked.QuestionID+"/answer", string(ansBody), http.StatusOK, nil)
 
-	ask2 := `{"project":"agentink","question":{"kind":"decision","title":"Enable DuckPGQ SQL/PGQ?","agent":{"orchestrator":"rex","rex":{"block":"block:test-resume-1"}},"options":[{"key":"A","label":"Yes with CTE fallback","recommended":true},{"key":"B","label":"SQL only"}]}}`
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/questions", bytes.NewBufferString(ask2)))
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST q2 = %d: %s", rec.Code, rec.Body.String())
-	}
+	doJSONRequest(t, h, http.MethodPost, "/v1/questions",
+		`{"project":"agentink","question":{"kind":"decision","title":"Enable DuckPGQ SQL/PGQ?","agent":{"orchestrator":"rex","rex":{"block":"block:test-resume-1"}},"options":[{"key":"A","label":"Yes with CTE fallback","recommended":true},{"key":"B","label":"SQL only"}]}}`,
+		http.StatusCreated, nil)
+}
 
-	// 4. Test GET /v1/missions/{id}/resume.
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/missions/"+missionID+"/resume", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET resume = %d: %s", rec.Code, rec.Body.String())
-	}
+func assertMissionResume(t *testing.T, h http.Handler, missionID string) {
+	t.Helper()
 
 	var resume api.MissionResume
-	if err := json.Unmarshal(rec.Body.Bytes(), &resume); err != nil {
-		t.Fatalf("decode resume: %v", err)
-	}
+
+	doJSONRequest(t, h, http.MethodGet, "/v1/missions/"+missionID+"/resume", "", http.StatusOK, &resume)
 
 	if len(resume.AnsweredQuestions) != 1 || len(resume.PendingQuestions) != 1 {
 		t.Fatalf("expected 1 answered and 1 pending question, got answered=%d pending=%d", len(resume.AnsweredQuestions), len(resume.PendingQuestions))
@@ -135,56 +126,37 @@ func TestApp_SessionResumeKnowledgeGraphAndBusinessReport(t *testing.T) {
 	if resume.WhereLeftOff.LastAgentReply == "" {
 		t.Errorf("expected LastAgentReply in WhereLeftOff, got %+v", resume.WhereLeftOff)
 	}
+}
 
-	// 5. Enrich heuristically, fetch Knowledge Graph, and generate Business Report.
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/knowledge/enrich", bytes.NewBufferString(`{"project":"agentink","mode":"heuristic"}`)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST /v1/knowledge/enrich = %d: %s", rec.Code, rec.Body.String())
-	}
+func assertHeuristicGraph(t *testing.T, h http.Handler) {
+	t.Helper()
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/knowledge/graph?project=agentink", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /v1/knowledge/graph = %d: %s", rec.Code, rec.Body.String())
-	}
+	doJSONRequest(t, h, http.MethodPost, "/v1/knowledge/enrich", `{"project":"agentink","mode":"heuristic"}`, http.StatusOK, nil)
 
 	var graph api.KnowledgeGraphResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &graph); err != nil {
-		t.Fatalf("decode graph: %v", err)
-	}
+
+	doJSONRequest(t, h, http.MethodGet, "/v1/knowledge/graph?project=agentink", "", http.StatusOK, &graph)
 
 	if graph.Summary.EnrichedDecisions != 2 {
 		t.Errorf("EnrichedDecisions = %d, want 2", graph.Summary.EnrichedDecisions)
 	}
+}
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/knowledge/report", bytes.NewBufferString(`{"project":"agentink","language":"pl"}`)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST /v1/knowledge/report = %d: %s", rec.Code, rec.Body.String())
-	}
+func assertSavedBusinessReport(t *testing.T, h http.Handler) {
+	t.Helper()
 
 	var report api.BusinessReport
-	if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil {
-		t.Fatalf("decode report: %v", err)
-	}
+
+	doJSONRequest(t, h, http.MethodPost, "/v1/knowledge/report", `{"project":"agentink","language":"pl"}`, http.StatusOK, &report)
 
 	if report.MermaidBefore == "" || report.MermaidAfter == "" || report.Markdown == "" || len(report.DecisionGroups) == 0 {
 		t.Fatalf("incomplete business report: groups=%d beforeLen=%d afterLen=%d mdLen=%d",
 			len(report.DecisionGroups), len(report.MermaidBefore), len(report.MermaidAfter), len(report.Markdown))
 	}
 
-	// 6. Verify saved report is immediately retrievable via GET /v1/knowledge/reports.
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/knowledge/reports?project=agentink", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /v1/knowledge/reports = %d: %s", rec.Code, rec.Body.String())
-	}
-
 	var repList api.BusinessReportListResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &repList); err != nil {
-		t.Fatalf("decode report list: %v", err)
-	}
+
+	doJSONRequest(t, h, http.MethodGet, "/v1/knowledge/reports?project=agentink", "", http.StatusOK, &repList)
 
 	if len(repList.Reports) != 1 || repList.Reports[0].ReportID != report.ReportID {
 		t.Fatalf("expected 1 saved report %q, got %+v", report.ReportID, repList.Reports)
@@ -262,7 +234,7 @@ func seedScopedEntities(t *testing.T, a *app.App, h http.Handler, repoDir string
 	ctx := t.Context()
 
 	regBody, _ := json.Marshal(api.RegisterProjectRequest{
-		Slug:     "agentink",
+		Slug:     testProjectAgentInk,
 		Name:     "AgentInk",
 		Path:     repoDir,
 		SpecsDir: "docs/specs",
@@ -274,15 +246,15 @@ func seedScopedEntities(t *testing.T, a *app.App, h http.Handler, repoDir string
 
 	queuedData, _ := json.Marshal(agentsdomain.MissionQueuedData{
 		MissionID:   missionID,
-		Project:     "agentink",
+		Project:     testProjectAgentInk,
 		SpecID:      "INK-99",
-		Profile:     "agy",
+		Profile:     testProfileAgy,
 		Prompt:      "Build isolated mission graph",
 		RuntimeKind: "rex",
 	})
 	if err := a.Bus().Publish(ctx, eventlog.Envelope{
 		ID: eventlog.NewID(now), Type: agentsdomain.EventMissionQueued, At: now,
-		Project: "agentink", Subject: "mission/" + missionID, Rev: 1, Data: queuedData,
+		Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: queuedData,
 	}); err != nil {
 		t.Fatalf("publish MissionQueued: %v", err)
 	}
@@ -290,8 +262,8 @@ func seedScopedEntities(t *testing.T, a *app.App, h http.Handler, repoDir string
 	actBody, _ := json.Marshal(api.MissionActivity{
 		At:        now.Add(time.Second),
 		MissionID: missionID,
-		Project:   "agentink",
-		Agent:     "agy",
+		Project:   testProjectAgentInk,
+		Agent:     testProfileAgy,
 		Kind:      api.ActivityTurnEnd,
 		Text:      &api.ClippedText{Text: "Added strict mission-only isolation for DuckPGQ graph builder."},
 	})
@@ -300,7 +272,7 @@ func seedScopedEntities(t *testing.T, a *app.App, h http.Handler, repoDir string
 	scoutBody, _ := json.Marshal(api.CreateScoutExpeditionRequest{
 		Topic:     "Graph Scope Benchmark",
 		Objective: "Evaluate scoped knowledge graphs",
-		Project:   "agentink",
+		Project:   testProjectAgentInk,
 		Waypoints: []api.ScoutWaypoint{{ID: "wp-1", Title: "Measure DuckPGQ", Status: "done", Note: "Sub-5ms query."}},
 	})
 
@@ -425,7 +397,7 @@ func TestApp_KnowledgeAutoEnrichOptInOnMissionFinished(t *testing.T) {
 	finData, _ := json.Marshal(agentsdomain.MissionFinishedData{MissionID: missionID, ExitCode: 0})
 	if err := a.Bus().Publish(t.Context(), eventlog.Envelope{
 		ID: eventlog.NewID(now), Type: agentsdomain.EventMissionFinished, At: now,
-		Project: "agentink", Subject: "mission/" + missionID, Rev: 1, Data: finData,
+		Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: finData,
 	}); err != nil {
 		t.Fatalf("publish MissionFinished: %v", err)
 	}

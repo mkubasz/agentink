@@ -1,0 +1,14 @@
+{
+  "mission_id": "mis-host-5",
+  "project": "agentink",
+  "spec_id": "INK-32",
+  "profile": "claude",
+  "runtime_kind": "host",
+  "status": "launching",
+  "created_at": "2026-12-20T07:40:00.000Z",
+  "updated_at": "2026-12-20T07:45:00.000Z",
+  "host": "vps-1",
+  "host_note": "uncertain",
+  "origin": "panel",
+  "last_item_at": "2026-12-20T07:45:00.000Z"
+}

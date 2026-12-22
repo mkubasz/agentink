@@ -17,6 +17,10 @@ build:
     {{go}} build -ldflags "{{ldflags}}" -o .bin/inkd ./cmd/inkd
     {{go}} build -ldflags "{{ldflags}}" -o .bin/ink ./cmd/ink
 
+# Build .bin/ink-linux-arm64 and .bin/ink-linux-amd64, for a VPS (no cgo, one file).
+build-linux:
+    for a in arm64 amd64; do GOOS=linux GOARCH=$a CGO_ENABLED=0 {{go}} build -ldflags "{{ldflags}}" -o .bin/ink-linux-$a ./cmd/ink; done
+
 # Build both Linux editions as curl archives, DEBs and AppImages.
 packages:
     bash installer/linux/build.sh
@@ -276,6 +280,29 @@ provenance:
 # Before every commit: test, lint, provenance.
 gate: test lint provenance
 
+# Generate internal/platform/hostpb from contracts/host.proto (ADR 0022). The plugins
+# are pinned by `tool` in go.mod; protoc is not, so any other version is refused.
+proto:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    have=$(protoc --version 2>/dev/null || echo "no protoc")
+    [ "$have" = "libprotoc 37.0" ] || { echo "proto: want libprotoc 37.0, have: $have" >&2; exit 1; }
+    out=internal/platform/hostpb
+    protoc -I contracts \
+      --plugin=protoc-gen-go="$({{go}} tool -n protoc-gen-go)" \
+      --plugin=protoc-gen-go-grpc="$({{go}} tool -n protoc-gen-go-grpc)" \
+      --go_out="$out" --go_opt=paths=source_relative \
+      --go-grpc_out="$out" --go-grpc_opt=paths=source_relative \
+      contracts/host.proto
+    shasum -a 256 contracts/host.proto "$out/host.pb.go" "$out/host_grpc.pb.go" >"$out/host.sha256"
+
+# Run one test by its full name; fails when there is no such test (go test alone would pass).
+test-one package name:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ -n "$({{go}} test {{package}} -list '^{{name}}$' | grep -x '{{name}}')" ] || { echo "test-one: no test {{name}} in {{package}}" >&2; exit 1; }
+    {{go}} test {{package}} -run '^{{name}}$' -count=1 -v
+
 # The whole loop with the real slices so far and stand-ins for the rest (spec 1.7).
 e2e: build
     {{go}} test ./e2e/ -count=1 -tags e2e -v -run TestE2E 2>&1 | tail -20
@@ -417,6 +444,22 @@ smoke-rex-rehearsal: build
     if st != "finished" or ec != 0:
         sys.exit(f"smoke-rex-rehearsal: expected finished exit_code=0, got status={st!r} exit_code={ec!r} reason={rs!r}")
     '
+
+# INK-19 task 1: Rex, Claude Code, the tunnel, gRPC and the gate on an OrbStack machine.
+# `rehearse` is free and stays on the Mac; the owner starts the rest, in this order:
+# create, login, run, delete. Results: .data/qa/INK-19/linux-<date>.txt.
+qa-host-probe step="rehearse" *args:
+    e2e/hostprobe/probe.sh {{step}} {{args}}
+
+# INK-19: one scenario of a hub and a registered machine on this computer, over real
+# processes, a real port and a stand-in for Rex and GitHub. No model, no network.
+qa-host-local name: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p .data/qa/INK-19
+    OUT=.data/qa/INK-19/host-local-{{name}}.txt
+    {{go}} test ./e2e -tags e2e -count=1 -v -run '^TestE2E_HostLocal$/^{{name}}$' 2>&1 | grep -v '^=== ' | tee "$OUT"
+    grep -q -- '--- PASS: TestE2E_HostLocal/{{name}} ' "$OUT" || { echo "qa-host-local: no passing scenario {{name}}" >&2; exit 1; }
 
 # Owner-approved live macOS Rex + agy smoke (spends model quota; run smoke-rex-rehearsal first).
 smoke-rex-agy: build

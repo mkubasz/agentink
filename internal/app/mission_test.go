@@ -110,7 +110,7 @@ func TestApp_MissionLifecycleRestartReconcileAndHTTPAllowAnyRefusal(t *testing.T
 	c := client.NewHTTP(srv.URL, srv.Client())
 	ctx := context.Background()
 
-	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: "demo", Path: repoDir}); err != nil {
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProjectDemo, Path: repoDir}); err != nil {
 		t.Fatalf("RegisterProject: %v", err)
 	}
 
@@ -136,7 +136,7 @@ func TestApp_MissionLifecycleRestartReconcileAndHTTPAllowAnyRefusal(t *testing.T
 func assertLaunchAndFocusMission(ctx context.Context, t *testing.T, c *client.Client) {
 	t.Helper()
 
-	m, err := c.LaunchMission(ctx, "demo", api.LaunchMissionRequest{
+	m, err := c.LaunchMission(ctx, testProjectDemo, api.LaunchMissionRequest{
 		Prompt:         "work on INK-4",
 		IdempotencyKey: "k1",
 		SpecID:         "INK-4",
@@ -177,7 +177,7 @@ func assertRestartReconcileAndAllowAnyRefusal(t *testing.T, cfg config.Config, d
 
 	c2 := client.NewHTTP(srv2.URL, srv2.Client())
 
-	list, err := c2.Missions(ctx, map[string]string{"project": "demo"})
+	list, err := c2.Missions(ctx, map[string]string{"project": testProjectDemo})
 	if err != nil || len(list) != 1 || list[0].Status != "failed" {
 		t.Fatalf("Missions after restart reconcile = (%+v, %v)", list, err)
 	}
@@ -245,16 +245,16 @@ func TestApp_ProfileMaxActiveMissionsUpdatesLiveAndDispatchesQueued(t *testing.T
 	c := client.NewHTTP(srv.URL, srv.Client())
 	ctx := context.Background()
 
-	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: "demo", Path: repoDir}); err != nil {
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProjectDemo, Path: repoDir}); err != nil {
 		t.Fatalf("RegisterProject: %v", err)
 	}
 
-	m1, err := c.LaunchMission(ctx, "demo", api.LaunchMissionRequest{Prompt: "first", IdempotencyKey: "p1"})
+	m1, err := c.LaunchMission(ctx, testProjectDemo, api.LaunchMissionRequest{Prompt: "first", IdempotencyKey: "p1"})
 	if err != nil || m1.Status != "running" {
 		t.Fatalf("m1 = (%+v, %v), want running", m1, err)
 	}
 
-	m2, err := c.LaunchMission(ctx, "demo", api.LaunchMissionRequest{Prompt: "second", IdempotencyKey: "p2"})
+	m2, err := c.LaunchMission(ctx, testProjectDemo, api.LaunchMissionRequest{Prompt: "second", IdempotencyKey: "p2"})
 	if err != nil || m2.Status != "queued" {
 		t.Fatalf("m2 = (%+v, %v), want queued", m2, err)
 	}
@@ -280,5 +280,5 @@ func TestApp_ProfileMaxActiveMissionsUpdatesLiveAndDispatchesQueued(t *testing.T
 		t.Fatalf("Status after profile update = (%+v, %v), want max_active_missions=100", st, err)
 	}
 
-	waitMissionStatusByAPI(ctx, t, c, "demo", m2.MissionID, "running")
+	waitMissionStatusByAPI(ctx, t, c, testProjectDemo, m2.MissionID, "running")
 }

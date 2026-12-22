@@ -51,45 +51,58 @@ type AskResponse struct {
 
 // InboxRow is one line of the owner's inbox.
 type InboxRow struct {
-	QuestionID string     `json:"question_id"`
-	Project    string     `json:"project"`
-	Rev        int        `json:"rev,omitempty"`
-	Kind       string     `json:"kind"`
-	Title      string     `json:"title"`
-	Critical   bool       `json:"critical"`
-	Status     string     `json:"status"`
-	SpecID     string     `json:"spec_id,omitempty"`
-	MissionID  string     `json:"mission_id,omitempty"`
-	RoundID    string     `json:"round_id,omitempty"`
-	PlanID     string     `json:"plan_id,omitempty"`
-	Area       string     `json:"area,omitempty"`
-	Tags       []string   `json:"tags,omitempty"`
-	AskedAt    time.Time  `json:"asked_at"`
-	AnsweredAt *time.Time `json:"answered_at,omitempty"`
+	QuestionID       string     `json:"question_id"`
+	Project          string     `json:"project"`
+	Rev              int        `json:"rev,omitempty"`
+	Kind             string     `json:"kind"`
+	Title            string     `json:"title"`
+	Critical         bool       `json:"critical"`
+	Status           string     `json:"status"`
+	SpecID           string     `json:"spec_id,omitempty"`
+	MissionID        string     `json:"mission_id,omitempty"`
+	RoundID          string     `json:"round_id,omitempty"`
+	PlanID           string     `json:"plan_id,omitempty"`
+	Area             string     `json:"area,omitempty"`
+	Tags             []string   `json:"tags,omitempty"`
+	AskedAt          time.Time  `json:"asked_at"`
+	AnsweredAt       *time.Time `json:"answered_at,omitempty"`
+	DeliveryError    string     `json:"delivery_error,omitempty"`
+	DeliveryFailedAt *time.Time `json:"delivery_failed_at,omitempty"`
+	CanRetryDelivery bool       `json:"can_retry_delivery,omitempty"`
+	// Host is the registered machine whose agent asked; empty on the Mac (ADR 0022).
+	Host string `json:"host,omitempty"`
 }
 
 // Question is GET /v1/questions/{id}: where one question stands and, once
 // the owner confirmed it, the answer (contracts/answer.schema.json) and the
 // owner's words. Answer is empty while Status is before "confirmed".
 type Question struct {
-	QuestionID  string          `json:"question_id"`
-	Project     string          `json:"project"`
-	Rev         int             `json:"rev,omitempty"`
-	Kind        string          `json:"kind"`
-	Title       string          `json:"title"`
-	Critical    bool            `json:"critical"`
-	Status      string          `json:"status"`
-	SpecID      string          `json:"spec_id,omitempty"`
-	MissionID   string          `json:"mission_id,omitempty"`
-	RoundID     string          `json:"round_id,omitempty"`
-	PlanID      string          `json:"plan_id,omitempty"`
-	Area        string          `json:"area,omitempty"`
-	Tags        []string        `json:"tags,omitempty"`
-	Question    json.RawMessage `json:"question,omitempty"`
-	AskedAt     time.Time       `json:"asked_at"`
-	Answer      json.RawMessage `json:"answer,omitempty"`
-	Words       string          `json:"words,omitempty"`
-	ConfirmedAt *time.Time      `json:"confirmed_at,omitempty"`
+	QuestionID       string          `json:"question_id"`
+	Project          string          `json:"project"`
+	Rev              int             `json:"rev,omitempty"`
+	Kind             string          `json:"kind"`
+	Title            string          `json:"title"`
+	Critical         bool            `json:"critical"`
+	Status           string          `json:"status"`
+	SpecID           string          `json:"spec_id,omitempty"`
+	MissionID        string          `json:"mission_id,omitempty"`
+	RoundID          string          `json:"round_id,omitempty"`
+	PlanID           string          `json:"plan_id,omitempty"`
+	Area             string          `json:"area,omitempty"`
+	Tags             []string        `json:"tags,omitempty"`
+	Question         json.RawMessage `json:"question,omitempty"`
+	AskedAt          time.Time       `json:"asked_at"`
+	Answer           json.RawMessage `json:"answer,omitempty"`
+	Words            string          `json:"words,omitempty"`
+	ConfirmedAt      *time.Time      `json:"confirmed_at,omitempty"`
+	DeliveryError    string          `json:"delivery_error,omitempty"`
+	DeliveryFailedAt *time.Time      `json:"delivery_failed_at,omitempty"`
+	CanRetryDelivery bool            `json:"can_retry_delivery,omitempty"`
+	// Host is the registered machine whose agent asked; empty on the Mac (ADR 0022).
+	Host string `json:"host,omitempty"`
+	// Refusal is why the hub refused a question asked on a registered machine;
+	// only that machine's socket shows it, with the status "refused".
+	Refusal string `json:"refusal,omitempty"`
 }
 
 // Device is a reader with WebDAV access to some projects (ADR 0001, ink).
@@ -201,6 +214,13 @@ type EventStreamMessage struct {
 	Project string    `json:"project"`
 	Subject string    `json:"subject"`
 	At      time.Time `json:"at"`
+	Reason  string    `json:"reason,omitempty"`
+}
+
+// RetryDeliveryResponse is returned on 202 Accepted by POST /v1/questions/{id}/retry-delivery.
+type RetryDeliveryResponse struct {
+	Queued     bool   `json:"queued"`
+	QuestionID string `json:"question_id"`
 }
 
 // SpecTask is one checklist item parsed from a spec's ## Plan section.
@@ -553,6 +573,19 @@ type VillagesResponse struct {
 	Villages []ProjectVillage `json:"villages"`
 }
 
+// KeyAction is one key the owner may press in an agent's terminal from the
+// hub while the agent waits; its profile declares it.
+type KeyAction struct {
+	// Key is a rex send-key name, such as "1", "escape" or "ctrl+k".
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	// Tone is how the button looks: primary, quiet or danger.
+	Tone string `json:"tone,omitempty"`
+	// Answers is true when the press answers the wait, so the hub shows the
+	// agent working before its next hook; false for one that only opens a view.
+	Answers bool `json:"answers,omitempty"`
+}
+
 // ProfileSummary describes one operator-allowlisted agent CLI profile exposed to UI/CLI.
 type ProfileSummary struct {
 	ID              string   `json:"id"`
@@ -575,17 +608,19 @@ type SkillPreviewItem struct {
 
 // MissionPreviewRequest is POST /v1/projects/{slug}/missions/preview or POST /v1/missions/preview.
 type MissionPreviewRequest struct {
-	Project  string   `json:"project,omitempty"`
-	Cwd      string   `json:"cwd,omitempty"`
-	Profile  string   `json:"profile,omitempty"`
-	Model    string   `json:"model,omitempty"`
-	Effort   string   `json:"effort,omitempty"`
-	SpecID   string   `json:"spec_id,omitempty"`
-	Workflow string   `json:"workflow,omitempty"`
-	Stage    string   `json:"stage,omitempty"`
+	Project         string   `json:"project,omitempty"`
+	Cwd             string   `json:"cwd,omitempty"`
+	Profile         string   `json:"profile,omitempty"`
+	Model           string   `json:"model,omitempty"`
+	Effort          string   `json:"effort,omitempty"`
+	SpecID          string   `json:"spec_id,omitempty"`
+	Workflow        string   `json:"workflow,omitempty"`
+	Stage           string   `json:"stage,omitempty"`
 	Prompt          string   `json:"prompt,omitempty"`
 	Tags            []string `json:"tags,omitempty"`
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
+	// Host is the registered machine the mission runs on; empty is this one.
+	Host string `json:"host,omitempty"`
 }
 
 // MissionPreviewResponse is returned by POST /v1/projects/{slug}/missions/preview or POST /v1/missions/preview.
@@ -596,34 +631,39 @@ type MissionPreviewResponse struct {
 	CommandPreview string             `json:"command_preview"`
 	BriefPreview   string             `json:"brief_preview"`
 	Cwd            string             `json:"cwd,omitempty"`
+	// HostPreview is set when the request names a machine.
+	HostPreview *HostPreview `json:"host_preview,omitempty"`
 }
 
 // LaunchMissionRequest is POST /v1/projects/{slug}/missions or POST /v1/missions.
 type LaunchMissionRequest struct {
-	Project        string   `json:"project,omitempty"`
-	Cwd            string   `json:"cwd,omitempty"`
-	Profile        string   `json:"profile,omitempty"`
-	Model          string   `json:"model,omitempty"`
-	Effort         string   `json:"effort,omitempty"`
-	SpecID         string   `json:"spec_id,omitempty"`
-	Workflow       string   `json:"workflow,omitempty"`
-	Stage          string   `json:"stage,omitempty"`
+	Project         string   `json:"project,omitempty"`
+	Cwd             string   `json:"cwd,omitempty"`
+	Profile         string   `json:"profile,omitempty"`
+	Model           string   `json:"model,omitempty"`
+	Effort          string   `json:"effort,omitempty"`
+	SpecID          string   `json:"spec_id,omitempty"`
+	Workflow        string   `json:"workflow,omitempty"`
+	Stage           string   `json:"stage,omitempty"`
 	Prompt          string   `json:"prompt"`
 	Tags            []string `json:"tags,omitempty"`
 	IdempotencyKey  string   `json:"idempotency_key,omitempty"`
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
+	// Host is the registered machine the mission runs on; empty is this one.
+	Host string `json:"host,omitempty"`
 }
 
-// MissionSubagentView describes one active subagent detected inside a running mission.
+// MissionSubagentView describes one active or finished subagent detected inside a mission.
 type MissionSubagentView struct {
-	ID        string     `json:"id"`
-	Role      string     `json:"role,omitempty"`
-	AgentType string     `json:"agent_type,omitempty"`
-	Source    string     `json:"source,omitempty"`
-	StartedAt *time.Time `json:"started_at,omitempty"`
+	ID         string     `json:"id"`
+	Role       string     `json:"role,omitempty"`
+	AgentType  string     `json:"agent_type,omitempty"`
+	Source     string     `json:"source,omitempty"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
-// MissionShellView describes one active shell or shell process detected inside a running mission.
+// MissionShellView describes one active or finished shell process detected inside a mission.
 type MissionShellView struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name,omitempty"`
@@ -632,6 +672,7 @@ type MissionShellView struct {
 	PID        int        `json:"pid,omitempty"`
 	Source     string     `json:"source,omitempty"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
 // MissionView is one tracked agent mission returned by GET/POST /v1/missions*.
@@ -659,20 +700,40 @@ type MissionView struct {
 	FinishedAt     *time.Time         `json:"finished_at,omitempty"`
 	// ActivityState is what the agent is doing now (ADR 0016): working,
 	// awaiting_permission, awaiting_prompt or ended; empty before any hook.
-	ActivityState  string     `json:"activity_state,omitempty"`
-	ActivityTool   string     `json:"activity_tool,omitempty"`
-	ActivityDetail string     `json:"activity_detail,omitempty"`
-	ActivitySince  *time.Time `json:"activity_since,omitempty"`
+	ActivityState  string `json:"activity_state,omitempty"`
+	ActivityTool   string `json:"activity_tool,omitempty"`
+	ActivityDetail string `json:"activity_detail,omitempty"`
+	// ActivitySubagentID names the subagent whose tool call waits on a
+	// permission; empty when the root agent's does.
+	ActivitySubagentID string     `json:"activity_subagent_id,omitempty"`
+	ActivityToolCallID string     `json:"activity_tool_call_id,omitempty"`
+	ActivitySince      *time.Time `json:"activity_since,omitempty"`
+	// WaitKeys are the keys the mission's profile offers for what it waits
+	// on now; empty when it waits for nothing or the profile names none.
+	WaitKeys []KeyAction `json:"wait_keys,omitempty"`
 	// InboxAt is when a waiting mission shows in the Inbox: at once for a
 	// permission, 60 s after an idle prompt; nil when it waits for nothing.
 	InboxAt *time.Time `json:"inbox_at,omitempty"`
 	// Live subagent and shell process telemetry for active missions.
-	HasSubagents  bool                  `json:"has_subagents,omitempty"`
-	SubagentCount int                   `json:"subagent_count,omitempty"`
-	Subagents     []MissionSubagentView `json:"subagents,omitempty"`
-	HasShells     bool                  `json:"has_shells,omitempty"`
-	ShellCount    int                   `json:"shell_count,omitempty"`
-	Shells        []MissionShellView    `json:"shells,omitempty"`
+	HasSubagents          bool                  `json:"has_subagents,omitempty"`
+	SubagentCount         int                   `json:"subagent_count,omitempty"`
+	Subagents             []MissionSubagentView `json:"subagents,omitempty"`
+	HasShells             bool                  `json:"has_shells,omitempty"`
+	ShellCount            int                   `json:"shell_count,omitempty"`
+	Shells                []MissionShellView    `json:"shells,omitempty"`
+	FinishedSubagentCount int                   `json:"finished_subagent_count,omitempty"`
+	FinishedSubagents     []MissionSubagentView `json:"finished_subagents,omitempty"`
+	FinishedShellCount    int                   `json:"finished_shell_count,omitempty"`
+	FinishedShells        []MissionShellView    `json:"finished_shells,omitempty"`
+	// A mission on a registered machine (ADR 0022): cwd is empty, and remote_dir
+	// is a path there, never one to open here.
+	Host        string         `json:"host,omitempty"`
+	RemoteDir   string         `json:"remote_dir,omitempty"`
+	HostNote    string         `json:"host_note,omitempty"`
+	HostSkipped []string       `json:"host_skipped,omitempty"`
+	Origin      string         `json:"origin,omitempty"`
+	LastItemAt  *time.Time     `json:"last_item_at,omitempty"`
+	Branch      *MissionBranch `json:"branch,omitempty"`
 }
 
 // FocusMissionResponse is POST /v1/missions/{id}/focus.
@@ -746,10 +807,10 @@ const (
 	// tool calls); the turn's last reply stays on turn_end (INK-15).
 	ActivityAssistantMessage = "assistant_message"
 	// ActivityThinking is the visible reasoning of an agent's message.
-	ActivityThinking = "thinking"
-	ActivitySessionEnd        = "session_end"
-	ActivityHubStopped        = "hub_stopped"
-	ActivityHubStarted        = "hub_started"
+	ActivityThinking   = "thinking"
+	ActivitySessionEnd = "session_end"
+	ActivityHubStopped = "hub_stopped"
+	ActivityHubStarted = "hub_started"
 )
 
 // ClippedText is a masked text field of an activity record; over the clip
@@ -764,6 +825,7 @@ type ClippedText struct {
 // body of POST /v1/missions/{id}/activity (without seq, which inkd assigns).
 type MissionActivity struct {
 	Seq            int64        `json:"seq,omitempty"`
+	OriginSeq      *OriginSeq   `json:"origin_seq,omitempty"` // of a record from a registered machine
 	At             time.Time    `json:"at"`
 	MissionID      string       `json:"mission_id"`
 	Project        string       `json:"project,omitempty"`
@@ -778,6 +840,13 @@ type MissionActivity struct {
 	Output         *ClippedText `json:"output,omitempty"`
 	Text           *ClippedText `json:"text,omitempty"`
 	Idle           bool         `json:"idle,omitempty"`
+}
+
+// OriginSeq is the number that a machine gave to a record: it stays the same when
+// the record comes again.
+type OriginSeq struct {
+	Epoch string `json:"epoch"`
+	N     uint64 `json:"n"`
 }
 
 // MissionActivityPage is GET /v1/missions/{id}/activity.
@@ -805,22 +874,34 @@ type MissionChangedFile struct {
 	Writes    int        `json:"writes,omitempty"`
 	LastSeq   int64      `json:"last_seq,omitempty"`
 	LastAt    *time.Time `json:"last_at,omitempty"`
+	// Base is the commit this file is compared with when it is not HEAD: the
+	// mission's start, for a file the agent wrote (INK-17).
+	Base string `json:"base,omitempty"`
+	// Critical marks a file of a module the owner marked as important in the
+	// project's map; Module is that module's name.
+	Critical bool   `json:"critical,omitempty"`
+	Module   string `json:"module,omitempty"`
+	// UsedBy names the projects whose modules depend on this file.
+	UsedBy []string `json:"used_by,omitempty"`
 }
 
-// MissionChangesResponse is GET /v1/missions/{id}/changes: the working tree of
-// the mission's repository against its base (HEAD until a launch snapshot
-// exists), this agent's files first.
+// MissionChangesResponse is GET /v1/missions/{id}/changes: what the mission's
+// agent wrote since StartCommit, committed or not, then the other files that
+// differ from HEAD (Base, BaseCommit) in the working tree; the files of
+// critical modules, then those other projects use, come before both. StartCommit is empty when the branch has
+// no commit from before the mission.
 type MissionChangesResponse struct {
-	MissionID  string               `json:"mission_id"`
-	Project    string               `json:"project,omitempty"`
-	Root       string               `json:"root"`
-	Base       string               `json:"base"`
-	BaseCommit string               `json:"base_commit,omitempty"`
-	Files      []MissionChangedFile `json:"files"`
-	AgentFiles int                  `json:"agent_files"`
-	Additions  int                  `json:"additions"`
-	Deletions  int                  `json:"deletions"`
-	Truncated  bool                 `json:"truncated,omitempty"`
+	MissionID   string               `json:"mission_id"`
+	Project     string               `json:"project,omitempty"`
+	Root        string               `json:"root"`
+	Base        string               `json:"base"`
+	BaseCommit  string               `json:"base_commit,omitempty"`
+	StartCommit string               `json:"start_commit,omitempty"`
+	Files       []MissionChangedFile `json:"files"`
+	AgentFiles  int                  `json:"agent_files"`
+	Additions   int                  `json:"additions"`
+	Deletions   int                  `json:"deletions"`
+	Truncated   bool                 `json:"truncated,omitempty"`
 }
 
 // AttachmentResponse is returned by POST /v1/attachments when uploading an
@@ -838,15 +919,15 @@ type AttachmentResponse struct {
 // FileContentResponse is returned by GET /v1/files/content for the embedded
 // CodeMirror 6 viewer and unified diff review modal.
 type FileContentResponse struct {
-	Path        string `json:"path"`
-	RelPath     string `json:"rel_path,omitempty"`
-	Root        string `json:"root,omitempty"`
-	Language    string `json:"language,omitempty"`
-	Content     string `json:"content"`
-	Original    string `json:"original,omitempty"`
-	HasDiff     bool   `json:"has_diff,omitempty"`
-	Size        int64  `json:"size"`
-	LineCount   int    `json:"line_count"`
+	Path      string `json:"path"`
+	RelPath   string `json:"rel_path,omitempty"`
+	Root      string `json:"root,omitempty"`
+	Language  string `json:"language,omitempty"`
+	Content   string `json:"content"`
+	Original  string `json:"original,omitempty"`
+	HasDiff   bool   `json:"has_diff,omitempty"`
+	Size      int64  `json:"size"`
+	LineCount int    `json:"line_count"`
 }
 
 // FileSearchItem is one entry returned by GET /v1/files/search.

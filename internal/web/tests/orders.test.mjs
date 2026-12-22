@@ -1275,3 +1275,66 @@ test('orders concurrency: typing in #order-prompt-editor while /run or reject is
   }
 });
 
+
+test('orders AI settings: owner picks agent + model, run sends them, choice persists', async () => {
+  let ord = makeOrder();
+  const runBodies = [];
+  const env = setupEnv({
+    storageInitial: { [ORDERS_MIGRATED_KEY]: '1' },
+    apiFetch: async (path, opts = {}) => {
+      if (path === '/v1/orders') return { initialized: true, orders: [ord] };
+      if (path === '/v1/steward/config') {
+        return {
+          active_provider: 'agy-cli',
+          providers: [
+            { id: 'claude-cli', label: 'Claude Code CLI', model: 'sonnet', models: ['opus', 'sonnet', 'haiku'], enabled: true, available: true },
+            { id: 'agy-cli', label: 'Antigravity CLI', model: 'gemini-4-neon-high', enabled: true, available: true },
+            { id: 'off', label: 'Disabled', model: 'x', enabled: false, available: true },
+          ],
+        };
+      }
+      if (path === `/v1/orders/${ord.id}/run` && opts.method === 'POST') {
+        runBodies.push(JSON.parse(opts.body));
+        return { order: ord, run: { mode: 'ai', provider_id: 'claude-cli', model: 'opus', duration_ms: 5 } };
+      }
+      throw new Error(`unexpected ${opts.method || 'GET'} ${path}`);
+    },
+  });
+  env.doc.root.append(env.el('div', { id: 'orders-ai-settings', hidden: true }));
+  try {
+    await env.ctrl.load();
+    await new Promise((r) => setTimeout(r, 5));
+
+    const host = env.doc.getElementById('orders-ai-settings');
+    assert.equal(host.hidden, false);
+    let providerSel = env.doc.getElementById('orders-ai-provider');
+    const optionValues = providerSel.children.map((o) => o.value);
+    assert.deepEqual(optionValues, ['', 'claude-cli', 'agy-cli'], 'only enabled providers, server default first');
+    assert.equal(env.doc.getElementById('orders-ai-model').disabled, true, 'model needs an explicit agent');
+
+    providerSel.value = 'claude-cli';
+    providerSel.dispatchEvent({ type: 'change' });
+    const modelSel = env.doc.getElementById('orders-ai-model');
+    assert.equal(modelSel.disabled, false);
+    assert.deepEqual(modelSel.children.map((o) => o.value), ['', 'sonnet', 'opus', 'haiku']);
+    modelSel.value = 'opus';
+    modelSel.dispatchEvent({ type: 'change' });
+
+    assert.deepEqual(JSON.parse(env.storage.getItem('agentink-orders-ai:v1')), { provider_id: 'claude-cli', model: 'opus' });
+
+    env.doc.querySelector('[data-orders-tab="pipeline"]').click();
+    env.doc.getElementById('order-run-cycle-btn').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(runBodies, [{ mode: 'auto', provider_id: 'claude-cli', model: 'opus' }]);
+
+    // Back to the server default: no overrides are sent.
+    providerSel = env.doc.getElementById('orders-ai-provider');
+    providerSel.value = '';
+    providerSel.dispatchEvent({ type: 'change' });
+    env.doc.getElementById('order-run-cycle-btn').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(runBodies[1], { mode: 'auto' });
+  } finally {
+    env.cleanup();
+  }
+});

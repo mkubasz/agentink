@@ -1,0 +1,14 @@
+{
+  "id": "01MA8A0000000000000000000D",
+  "type": "HostJoined",
+  "at": "2026-12-20T08:00:00.000Z",
+  "project": "hub",
+  "subject": "host/vps-1",
+  "rev": 1,
+  "data": {
+    "name": "vps-1",
+    "install_id": "A7K2M4N6P8Q3R5S7T9V2W4X6Y8",
+    "token_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "version": "7198e95"
+  }
+}

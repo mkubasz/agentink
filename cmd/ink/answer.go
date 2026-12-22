@@ -17,6 +17,20 @@ import (
 // the agent ends its turn and comes back when its orchestrator says so.
 const exitPending = 4
 
+// unanswerable is the error of a question that will never be answered: withdrawn, or
+// refused by the hub.
+func unanswerable(id string, q api.Question) error {
+	if q.Status == domain.StatusWithdrawn {
+		return fmt.Errorf("question %s was withdrawn: it will not be answered", id)
+	}
+
+	return refusal(q)
+}
+
+// statusRefused is a question that the hub refused: asked on a registered machine,
+// only that machine shows it (ADR 0022).
+const statusRefused = "refused"
+
 // errPending carries the pending status up to exit().
 var errPending = errors.New("no answer yet")
 
@@ -79,8 +93,8 @@ func (c *cli) answer(args []string) error {
 		return perr
 	}
 
-	if q.Status == domain.StatusWithdrawn {
-		return fmt.Errorf("question %s was withdrawn: it will not be answered", id)
+	if err := unanswerable(id, q); err != nil {
+		return err
 	}
 
 	if !answered(q.Status) {
@@ -105,6 +119,8 @@ func formatQuestion(q api.Question) string {
 		fmt.Fprintf(&b, "answer: %s\n", q.Words)
 	case q.Status == domain.StatusWithdrawn:
 		b.WriteString("withdrawn: the question is no longer relevant; do not wait for an answer\n")
+	case q.Status == statusRefused:
+		fmt.Fprintf(&b, "refused by the hub: %s; it will not be answered\n", q.Refusal)
 	default:
 		b.WriteString("no answer yet: end your turn; the orchestrator resumes you when the owner has written\n")
 	}

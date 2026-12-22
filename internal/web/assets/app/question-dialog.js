@@ -1,6 +1,7 @@
 /* Question Scroll modal dialog & multi-question Round Batch workflow (INK-4). */
 
 import { setChildren } from '/assets/core/dom.js';
+import { panelText } from '/assets/steward/i18n.js';
 
 export const ROUND_DRAFTS_KEY = 'agentink-round-drafts:v1';
 export const CLARIFY_CHOICE_VALUE = '__clarify__';
@@ -399,6 +400,7 @@ export function createQuestionDialogController(ctx) {
     loadQuestionScratch,
     openSpecDialog,
     renderSpecDialog,
+    retryQuestionDelivery,
     onQuestionsAnswered,
     askStewardAboutDecision,
   } = ctx;
@@ -865,6 +867,43 @@ export function createQuestionDialogController(ctx) {
         bodyNodes.push(el('div', { class: 'md-prose' }, ...renderMarkdown(raw.body)));
       }
       const isAnswered = isClosedQuestionStatus(q.status);
+      if (q.status === 'confirmed' && q.delivery_error) {
+        const tr = panelText(document.documentElement.lang);
+        const retryBtn = q.can_retry_delivery && typeof retryQuestionDelivery === 'function'
+          ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-danger btn-xs delivery-retry-btn',
+                onClick: async (e) => {
+                  const btn = e.currentTarget;
+                  btn.disabled = true;
+                  btn.textContent = tr.retryingWakeBtn;
+                  try {
+                    await retryQuestionDelivery(q.question_id);
+                  } finally {
+                    btn.disabled = false;
+                    btn.textContent = tr.retryWakeBtn;
+                  }
+                },
+              },
+              tr.retryWakeBtn,
+            )
+          : null;
+        bodyNodes.push(
+          el(
+            'div',
+            { class: 'delivery-failed-box', role: 'alert' },
+            el(
+              'div',
+              { class: 'delivery-failed-head' },
+              el('span', { class: 'pill pill-danger delivery-failed-badge' }, tr.deliveryFailedBadge),
+              retryBtn,
+            ),
+            el('div', { class: 'mono-meta inbox-delivery-error' }, q.delivery_error),
+          ),
+        );
+      }
       if (isAnswered) {
         bodyNodes.push(
           el(

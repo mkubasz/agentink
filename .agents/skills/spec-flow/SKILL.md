@@ -102,6 +102,10 @@ model the next actor wants and the owner switches with `/model` before `/spec`
 | the reviewer | `opus` at `high` | `opus` at `xhigh` | `opus` at `xhigh` |
 | qa and its agents | the session | `opus` at `medium` | `opus` at `high` |
 
+At `high`, the hard critic's pass after an answer that went against the
+recommendation runs on `fable` at `high`, fresh, given only the notes, the
+summary, the spec and the records they name (`references/critic.md`).
+
 Per-project `.agentink/workflow.json` and `.agentink/spec-flow.yaml` (editable in AgentInk's Workflow Studio) can override these stage models, efforts, levels, and actor prompts; `ink spec sync` renders skills from the active project or preset definition when present.
 
 The numbers behind this table, and when to read them again:

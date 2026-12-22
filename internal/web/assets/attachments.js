@@ -39,6 +39,7 @@ export function attachComposerEnhancements({
   pathPickerEl,
   getScope,
   onChange,
+  onUploadError,
   onOpenFile,
 }) {
   const state = {
@@ -160,6 +161,9 @@ export function attachComposerEnhancements({
       notifyChange();
     } catch (err) {
       showBanner(`Could not attach ${file.name || 'file'}: ${err.message}`, 'error');
+      if (typeof onUploadError === 'function') {
+        onUploadError(err, file);
+      }
     } finally {
       state.uploading = Math.max(0, state.uploading - 1);
       renderChips();
@@ -447,12 +451,20 @@ export function attachComposerEnhancements({
     hasItems() {
       return state.items.length > 0;
     },
+    isUploading() {
+      return state.uploading > 0;
+    },
     compose(rawText) {
       return composeTextWithAttachments(rawText, state.items);
     },
     clear() {
       state.items = [];
       closePathPicker();
+      notifyChange();
+    },
+    /* Drops the given getItems() entries and keeps whatever was added since. */
+    discard(items) {
+      state.items = state.items.filter((x) => !items.includes(x));
       notifyChange();
     },
     closePicker: closePathPicker,

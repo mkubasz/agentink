@@ -155,3 +155,9 @@ that changes an answer is *reopened* for the user.
    and the ADR link. Then the spec's `## Plan` — delivers, built by, extra file,
    the ADR, the mechanism, the task list, the gate table with empty results. Log
    in the note and the spec.
+3. **On a host** (`FLOW_MODE=folder`, INK-19) the spec and the extra file never
+   enter a commit: the hub keeps them, and the daemon carries every change. The
+   ADR does, at once: commit it by path on the mission's branch when it is
+   written, as *proposed* (`docs(adr): propose <n> <title>`), so the developer's
+   branch holds it. The notes and the summary are files under `notes_dir`, carried
+   to the hub; the vault gets them only when Obsidian is on.

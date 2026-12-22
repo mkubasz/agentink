@@ -3,6 +3,7 @@
 import { setChildren } from '/assets/core/dom.js';
 import { panelText } from '/assets/steward/i18n.js';
 import { missionInputError } from './mission-validation.js';
+import { hostErrorText, hostOptions, hostPreviewNotes } from '/assets/hosts.js';
 
 function newMissionKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -29,12 +30,38 @@ export function createMissionDialogController(ctx) {
     openMissionTimeline,
     getMissionsController,
     getMissionDialogAttachments,
+    onMissionLaunched,
+    selectProjectFilter,
     switchView,
     refreshAll,
   } = ctx;
 
   let missionPreviewTimer = null;
   let missionPreviewSeq = 0;
+  let pendingLaunchedMission = null;
+  const boundCloseDialogs = new WeakSet();
+  const boundHostSelects = new WeakSet();
+
+  function cancelPendingPreview() {
+    if (missionPreviewTimer) {
+      clearTimeout(missionPreviewTimer);
+      missionPreviewTimer = null;
+    }
+    missionPreviewSeq += 1;
+  }
+
+  function ensureDialogCloseHook() {
+    const dialog = document.getElementById('mission-dialog');
+    if (!dialog || boundCloseDialogs.has(dialog)) return;
+    boundCloseDialogs.add(dialog);
+    dialog.addEventListener('close', () => {
+      if (!pendingLaunchedMission) return;
+      const launched = pendingLaunchedMission;
+      pendingLaunchedMission = null;
+      openLaunchedMission(launched);
+    });
+  }
+  ensureDialogCloseHook();
 
   async function focusMission(missionId) {
     try {
@@ -245,9 +272,11 @@ export function createMissionDialogController(ctx) {
     const cwdEl = document.getElementById('m-cwd');
     const cwdHint = document.getElementById('m-cwd-hint');
     const isGlobal = !proj;
-    const showCwd = isGlobal || Boolean(overrideCheck?.checked);
+    // A machine has its own folder for the project (ADR 0022): no Mac path goes with it.
+    const onHost = Boolean(selectedMissionHost());
+    const showCwd = !onHost && (isGlobal || Boolean(overrideCheck?.checked));
     if (cwdField) cwdField.hidden = !showCwd;
-    if (overrideWrap) overrideWrap.hidden = isGlobal;
+    if (overrideWrap) overrideWrap.hidden = isGlobal || onHost;
     if (cwdEl) {
       cwdEl.placeholder = proj?.path
         ? `${proj.path} (project default)`
@@ -259,6 +288,39 @@ export function createMissionDialogController(ctx) {
         ? `Optional override (blank uses project path: ${proj.path}).`
         : 'Leave blank for <data>/missions, or pick a local folder.';
     }
+  }
+
+  function selectedMissionHost() {
+    return document.getElementById('m-host')?.value || '';
+  }
+
+  /* The machines a mission may run on: this Mac first, then each registered
+     one with its reach. The field hides while no machine is registered. */
+  function syncMissionHostOptions() {
+    const sel = document.getElementById('m-host');
+    if (!sel) return;
+    const options = hostOptions(state.hosts);
+    const keep = options.some((o) => o.value === sel.value) ? sel.value : '';
+    sel.replaceChildren(...options.map((o) => el('option', { value: o.value, selected: o.value === keep }, o.label)));
+    sel.value = keep;
+    const field = document.getElementById('m-host-field');
+    if (field) field.hidden = options.length < 2;
+    if (!boundHostSelects.has(sel)) {
+      boundHostSelects.add(sel);
+      sel.addEventListener('change', () => {
+        syncMissionCwdVisibility();
+        renderMissionHostPreview(null, '');
+        updateMissionPreview(true);
+      });
+    }
+  }
+
+  function renderMissionHostPreview(preview, host) {
+    const box = document.getElementById('m-host-preview');
+    if (!box) return;
+    const notes = hostPreviewNotes(preview, host);
+    box.hidden = notes.length === 0;
+    box.replaceChildren(...notes.map((n) => el('p', { class: n.level === 'error' ? 'form-error host-preview-note' : `host-preview-note host-note-${n.level}` }, n.text)));
   }
 
   function syncMissionWorkflowHint() {
@@ -416,7 +478,7 @@ export function createMissionDialogController(ctx) {
       launchBtn.disabled = false;
       launchBtn.setAttribute('aria-disabled', String(!launchOn));
       launchBtn.classList.toggle('is-disabled-hint', !launchOn);
-      launchBtn.title = launchOn ? 'Launch agent directly in Rex' : 'Start inkd with --enable-agent-launch to enable live launch';
+      launchBtn.title = launchOn ? 'Launch agent directly in Rex (⌘↵ / Ctrl+↵)' : 'Start inkd with --enable-agent-launch to enable live launch';
     }
   }
 
@@ -446,7 +508,8 @@ export function createMissionDialogController(ctx) {
     const attachments = getMissionDialogAttachments();
     return {
       project: document.getElementById('m-project')?.value || '',
-      cwd: document.getElementById('m-cwd')?.value.trim() ?? '',
+      host: selectedMissionHost(),
+      cwd: selectedMissionHost() ? '' : (document.getElementById('m-cwd')?.value.trim() ?? ''),
       profile: document.getElementById('m-profile')?.value || 'agy',
       prompt: attachments ? attachments.compose(rawPrompt) : rawPrompt,
       workflow: document.getElementById('m-workflow')?.value || 'Single Mission',
@@ -460,6 +523,7 @@ export function createMissionDialogController(ctx) {
   function missionPreviewSignature(proj, f) {
     return JSON.stringify({
       slug: proj?.slug || '',
+      host: f.host,
       cwd: f.cwd,
       profile: f.profile,
       model: f.model,
@@ -560,6 +624,7 @@ export function createMissionDialogController(ctx) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          host: f.host || undefined,
           cwd: f.cwd || undefined,
           profile: f.profile,
           model: f.model,
@@ -576,15 +641,18 @@ export function createMissionDialogController(ctx) {
       state.missionPreviewProj = proj?.slug || '';
       state.missionPreviewError = '';
       state.missionPreviewStatus = 0;
-      renderMissionDialogMeta(proj, f.cwd || resp?.cwd || '');
+      renderMissionDialogMeta(proj, f.host ? `${f.host}: własny folder projektu` : f.cwd || resp?.cwd || '');
+      renderMissionHostPreview(resp?.host_preview, f.host);
       renderMissionSkillsPreview(resp);
       updateMissionPreview(false);
     } catch (err) {
       if (seq !== missionPreviewSeq) return;
       state.missionPreview = null;
       state.missionPreviewSig = '';
-      state.missionPreviewError = err?.message || 'Preview failed';
+      state.missionPreviewError = f.host ? hostErrorText(err?.message || 'Preview failed', f.host) : err?.message || 'Preview failed';
       state.missionPreviewStatus = err?.status || 0;
+      renderMissionHostPreview(null, '');
+      if (f.host) renderMissionDialogMeta(proj, `${f.host}: własny folder projektu`);
       renderMissionSkillsPreview(null);
       updateMissionPreview(false);
     }
@@ -643,6 +711,8 @@ export function createMissionDialogController(ctx) {
   function openMissionDialog(proj, opts = {}) {
     const target = opts.allowGlobal ? proj || null : proj || getActiveVillageProject() || null;
 
+    pendingLaunchedMission = null;
+    ensureDialogCloseHook();
     state.missionIdempKey = newMissionKey();
     state.missionPreview = null;
     state.missionPreviewSig = '';
@@ -655,6 +725,8 @@ export function createMissionDialogController(ctx) {
     if (overrideCheck) overrideCheck.checked = false;
     const cwdEl = document.getElementById('m-cwd');
     if (cwdEl) cwdEl.value = '';
+    syncMissionHostOptions();
+    renderMissionHostPreview(null, '');
     syncMissionCwdVisibility();
     getMissionDialogAttachments()?.clear();
     const errEl = document.getElementById('m-form-error');
@@ -680,7 +752,8 @@ export function createMissionDialogController(ctx) {
     document.getElementById('m-prompt')?.focus();
   }
 
-  function showMissionFormError(msg, focusEl = null) {
+  function showMissionFormError(msg, focusEl = null, statusText = 'Launch failed — see error above.') {
+    cancelPendingPreview();
     const errEl = document.getElementById('m-form-error');
     const statusEl = document.getElementById('m-copy-status');
     if (errEl) {
@@ -690,8 +763,8 @@ export function createMissionDialogController(ctx) {
         errEl.scrollIntoView({ block: 'nearest' });
       }
     }
-    if (statusEl) {
-      statusEl.textContent = 'Launch failed — see error above.';
+    if (statusEl && statusText !== null) {
+      statusEl.textContent = statusText;
     }
     showBanner(msg, 'error');
     if (focusEl && typeof focusEl.focus === 'function') {
@@ -699,15 +772,29 @@ export function createMissionDialogController(ctx) {
     }
   }
 
+  function handleUploadError(err, file) {
+    const dialog = document.getElementById('mission-dialog');
+    if (!dialog?.open) return;
+    const msg = `Could not attach ${file?.name || 'file'}: ${err?.message || 'upload failed'}`;
+    showMissionFormError(msg, null, null);
+  }
+
   async function submitMissionLaunch() {
+    ensureDialogCloseHook();
     const proj = selectedMissionProject();
     const errEl = document.getElementById('m-form-error');
     const statusEl = document.getElementById('m-copy-status');
     const launchBtn = document.getElementById('m-launch-btn');
+    const attachments = getMissionDialogAttachments();
     const f = readMissionFormInputs();
 
     if (!state.hubStatus?.agent_launch_enabled) {
       showMissionFormError('Live Rex dispatch is disabled. Start inkd with --enable-agent-launch (or use Copy Command / Copy Brief).');
+      return;
+    }
+
+    if (attachments?.isUploading()) {
+      showMissionFormError('Wait for attachments to finish uploading before launching.');
       return;
     }
 
@@ -716,13 +803,14 @@ export function createMissionDialogController(ctx) {
       return;
     }
 
+    cancelPendingPreview();
     const inputError = validateMissionInputs(f);
     if (inputError) {
       showMissionFormError(inputError);
       return;
     }
     errEl.hidden = true;
-    statusEl.textContent = 'Launching in Rex…';
+    statusEl.textContent = f.host ? `Wysyłam misję do ${f.host}…` : 'Launching in Rex…';
     if (launchBtn) launchBtn.disabled = true;
 
     if (!state.missionIdempKey) {
@@ -731,11 +819,17 @@ export function createMissionDialogController(ctx) {
 
     const endpoint = proj ? `/v1/projects/${encodeURIComponent(proj.slug)}/missions` : '/v1/missions';
 
+    const promptEl = document.getElementById('m-prompt');
+    const launchedText = promptEl.value;
+    const launchedItems = attachments?.getItems() ?? [];
+    let m;
+
     try {
-      const m = await apiFetch(endpoint, {
+      m = await apiFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          host: f.host || undefined,
           cwd: f.cwd || undefined,
           profile: f.profile,
           model: f.model,
@@ -747,24 +841,56 @@ export function createMissionDialogController(ctx) {
           skip_permissions: f.skipPermissions || undefined,
         }),
       });
-      state.missionIdempKey = newMissionKey();
-      statusEl.textContent = `Launched ${m.mission_id} (${m.status}).`;
-      showBanner(`Launched ${m.profile} mission in Rex${proj ? ` for ${proj.name}` : ' (Global)'}.`);
-      getMissionsController()?.selectRun(m.mission_id);
-      await refreshAll();
-      renderMissionHistoryInDialog();
-      if (state.view === 'missions') {
-        document.getElementById('m-prompt').value = '';
-        getMissionDialogAttachments()?.clear();
-        document.getElementById('mission-dialog')?.close();
-      }
     } catch (err) {
-      state.missionIdempKey = newMissionKey();
-      const detail = err?.status ? `${err.message} (HTTP ${err.status})` : err?.message || 'Mission launch failed.';
+      const message = f.host ? hostErrorText(err?.message || '', f.host) : err?.message;
+      const detail = err?.status ? `${message} (HTTP ${err.status})` : message || 'Mission launch failed.';
       showMissionFormError(detail);
+      return;
     } finally {
+      state.missionIdempKey = newMissionKey();
       syncMissionProfilesAndBanner();
     }
+
+    statusEl.textContent = `Launched ${m.mission_id} (${m.status}).`;
+    showBanner(
+      f.host
+        ? `Misja wysłana do ${f.host}: ${m.status}.`
+        : `Launched ${m.profile} mission in Rex${proj ? ` for ${proj.name}` : ' (Global)'}.`,
+    );
+
+    if (promptEl.value === launchedText) promptEl.value = '';
+    attachments?.discard(launchedItems);
+    const dialog = document.getElementById('mission-dialog');
+    /* A launch takes seconds: what was typed or attached meanwhile is the next draft, so leave its author there. */
+    if (!readMissionFormInputs().prompt && !attachments?.isUploading()) {
+      pendingLaunchedMission = null;
+      dialog?.close();
+      openLaunchedMission(m);
+    } else if (!dialog?.open) {
+      pendingLaunchedMission = null;
+      openLaunchedMission(m);
+    } else {
+      pendingLaunchedMission = m;
+    }
+    await refreshAll();
+  }
+
+  function openLaunchedMission(m) {
+    const project = m.project || '';
+    if (state.project && state.project !== project && !state.zenMode) {
+      selectProjectFilter(project);
+    }
+    /* Bump missions sequence so any older in-flight list refresh cannot overwrite the newly launched mission. */
+    state.missionsSeq = (state.missionsSeq || 0) + 1;
+    /* selectRun falls back to the first run when the list does not hold the id yet. */
+    if (!state.missions.some((x) => x.mission_id === m.mission_id)) {
+      state.missions = [m, ...state.missions];
+    }
+    if (typeof onMissionLaunched === 'function' && onMissionLaunched(m) === true) {
+      return;
+    }
+    getMissionsController()?.selectRun(m.mission_id);
+    switchView('missions');
   }
 
   async function submitMissionCopy(event) {
@@ -790,7 +916,7 @@ export function createMissionDialogController(ctx) {
       if (sig !== missionPreviewSignature(selectedMissionProject(), readMissionFormInputs())) return;
     }
 
-    const result = buildMissionOutput(proj);
+    const result = buildMissionOutput(proj, f);
     if (state.missionPreviewError && state.missionPreviewStatus >= 400 && state.missionPreviewStatus < 500) {
       errEl.textContent = state.missionPreviewError;
       errEl.hidden = false;
@@ -846,11 +972,14 @@ export function createMissionDialogController(ctx) {
     applySelectedMissionProfileDefaults,
     syncMissionWorkflowOptions,
     syncMissionCwdVisibility,
+    syncMissionHostOptions,
+    fetchMissionServerPreview,
     syncMissionWorkflowHint,
     syncMissionProfilesAndBanner,
     syncMissionFormatButtons,
     updateMissionPreview,
     openMissionDialog,
+    handleUploadError,
     submitMissionLaunch,
     submitMissionCopy,
   };

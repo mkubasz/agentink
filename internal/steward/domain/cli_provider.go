@@ -73,28 +73,79 @@ func (p *CLIProvider) StreamChat(
 	runCtx, cancel := context.WithTimeout(ctx, defaultRequestTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(runCtx, binPath, args...) //nolint:gosec // operator-configured local CLI binary
+	cmd := exec.CommandContext(context.Background(), binPath, args...) //nolint:gosec // operator-configured local CLI binary; lifecycle managed via -pgid teardown
+	prepareProcessGroup(cmd)
+
 	if p.workDir != "" {
 		cmd.Dir = p.workDir
 	}
 
 	cmd.Env = p.buildEnv()
 
-	stdout, err := cmd.StdoutPipe()
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return fmt.Errorf("steward: cli stdout pipe: %w", err)
 	}
+
+	cmd.Stdout = stdoutW
 
 	var stderr bytes.Buffer
 
 	cmd.Stderr = &limitedWriter{w: &stderr, limit: cliStderrCap}
 
 	if err := cmd.Start(); err != nil {
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
+
 		return fmt.Errorf("%w: start %s: %w", ErrUpstreamFailed, p.cfg.Binary, err)
 	}
 
-	parseErr := p.consumeCLIStream(stdout, emit)
-	waitErr := cmd.Wait()
+	_ = stdoutW.Close()
+
+	defer func() { _ = stdoutR.Close() }()
+
+	pid := cmd.Process.Pid
+	waitDone := make(chan error, 1)
+	exited := make(chan struct{})
+
+	go func() {
+		waitDone <- cmd.Wait()
+
+		close(exited)
+	}()
+
+	stopWatch := make(chan struct{})
+	watchDone := make(chan struct{})
+
+	go func() {
+		defer close(watchDone)
+
+		select {
+		case <-runCtx.Done():
+			terminateProcessGroup(pid, nil, exited, defaultProcessTeardownGrace)
+		case <-stopWatch:
+		}
+	}()
+
+	parseErr := p.consumeCLIStream(stdoutR, emit)
+
+	close(stopWatch)
+	<-watchDone
+
+	var waitErr error
+
+	select {
+	case <-exited:
+		waitErr = <-waitDone
+	default:
+		terminateProcessGroup(pid, nil, exited, defaultProcessTeardownGrace)
+
+		waitErr = <-waitDone
+	}
+
+	if runCtx.Err() != nil {
+		return runCtx.Err()
+	}
 
 	if parseErr != nil {
 		return parseErr
@@ -109,7 +160,7 @@ func (p *CLIProvider) StreamChat(
 		return fmt.Errorf("%w: %s exited: %s", ErrUpstreamFailed, p.cfg.Binary, errText)
 	}
 
-	return emit(api.StewardStreamChunk{Type: chunkDone})
+	return emit(api.StewardStreamChunk{Type: chunkDone, SessionMode: SessionModeOneshot})
 }
 
 // TestConnection verifies the CLI binary (and optional live ping).

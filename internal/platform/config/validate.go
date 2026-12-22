@@ -50,19 +50,16 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("config: max-active-missions must be non-negative (got %d)", c.MaxActiveMissions))
 	}
 
-	for i, w := range c.Watch {
-		if strings.TrimSpace(w.Device) == "" || strings.TrimSpace(w.Path) == "" {
-			errs = append(errs, fmt.Errorf("config: watch[%d] requires non-empty device and path", i))
+	if c.HostLinkOn() {
+		if _, err := LoopbackAddr(c.HostListen); err != nil {
+			errs = append(errs, fmt.Errorf("config: host-listen: %w", err))
 		}
 	}
 
-	if wd := strings.TrimSpace(c.WebDir); wd != "" {
-		info, err := os.Stat(wd)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("config: web-dir %q: %w", wd, err))
-		} else if !info.IsDir() {
-			errs = append(errs, fmt.Errorf("config: web-dir %q is not a directory", wd))
-		}
+	errs = append(errs, c.validateWatches()...)
+
+	if err := c.validateWebDir(); err != nil {
+		errs = append(errs, err)
 	}
 
 	if c.HTTPTrustProxy && len(c.HTTPAllowedHosts) == 0 {
@@ -74,4 +71,41 @@ func (c Config) Validate() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// HostLinkOn says whether inkd opens a port for registered machines.
+func (c Config) HostLinkOn() bool {
+	return c.HostListen != "" && !strings.EqualFold(c.HostListen, HTTPOff)
+}
+
+// validateWatches reports every watch entry missing its device or path.
+func (c Config) validateWatches() []error {
+	var errs []error
+
+	for i, w := range c.Watch {
+		if strings.TrimSpace(w.Device) == "" || strings.TrimSpace(w.Path) == "" {
+			errs = append(errs, fmt.Errorf("config: watch[%d] requires non-empty device and path", i))
+		}
+	}
+
+	return errs
+}
+
+// validateWebDir checks that a configured web-dir exists and is a directory.
+func (c Config) validateWebDir() error {
+	wd := strings.TrimSpace(c.WebDir)
+	if wd == "" {
+		return nil
+	}
+
+	info, err := os.Stat(wd)
+	if err != nil {
+		return fmt.Errorf("config: web-dir %q: %w", wd, err)
+	}
+
+	if !info.IsDir() {
+		return fmt.Errorf("config: web-dir %q is not a directory", wd)
+	}
+
+	return nil
 }

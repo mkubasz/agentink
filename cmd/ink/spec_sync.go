@@ -87,6 +87,7 @@ func (c *cli) specSync(args []string) error {
 
 func (c *cli) syncAgentHooks(scope, root string, targets []syncskills.TargetResult, dryRun bool) {
 	inkBin := c.resolveInkBinary()
+
 	for _, t := range targets {
 		switch {
 		case scope == syncskills.ScopeGlobal && t.Agent == "claude":

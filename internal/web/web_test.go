@@ -24,6 +24,7 @@ import (
 const (
 	wantAssetCSP    = "default-src 'none'"
 	wantStaticCache = "public, max-age=86400"
+	appJSPath       = "/assets/app.js"
 )
 
 func forbiddenDOMSinks() []string {
@@ -71,7 +72,7 @@ func TestWebHandler_ServesPanelAssetsAndInjectedFonts(t *testing.T) {
 	}{
 		{"/assets/styles.css", "text/css", wantAssetCSP, "no-cache"},
 		{"/assets/theme-init.js", "javascript", wantAssetCSP, "no-cache"},
-		{"/assets/app.js", "javascript", wantAssetCSP, "no-cache"},
+		{appJSPath, "javascript", wantAssetCSP, "no-cache"},
 		{"/fonts/Vollkorn-Variable.ttf", "font/ttf", "", wantStaticCache},
 		{"/fonts/Nunito-Variable.ttf", "font/ttf", "", wantStaticCache},
 	} {
@@ -437,7 +438,7 @@ func TestWebHandler_StylesCSPSafeAndTokens(t *testing.T) {
 
 func appModules() []string {
 	return []string{
-		"/assets/app.js",
+		appJSPath,
 		"/assets/app/workflow-metrics.js",
 		"/assets/app/inbox.js",
 		"/assets/app/world-map.js",
@@ -450,18 +451,27 @@ func appModules() []string {
 	}
 }
 
+// getJavaScriptAsset fetches p and fails the test unless it is served as JavaScript with status 200.
+func getJavaScriptAsset(t *testing.T, h http.Handler, p string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
+		t.Fatalf("GET %s = %d CT=%q, want 200 javascript", p, rec.Code, rec.Header().Get("Content-Type"))
+	}
+
+	return rec
+}
+
 func loadAppBundleJS(t *testing.T, h http.Handler) string {
 	t.Helper()
 
 	var b strings.Builder
 
 	for _, p := range appModules() {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
-
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
-			t.Fatalf("GET %s = %d CT=%q, want 200 javascript", p, rec.Code, rec.Header().Get("Content-Type"))
-		}
+		rec := getJavaScriptAsset(t, h, p)
 
 		if csp := rec.Header().Get("Content-Security-Policy"); csp != wantAssetCSP {
 			t.Errorf("GET %s CSP = %q, want %q", p, csp, wantAssetCSP)
@@ -728,7 +738,7 @@ func panelJS(t *testing.T) string {
 	t.Helper()
 
 	rec := httptest.NewRecorder()
-	web.New(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/app.js", nil))
+	web.New(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, appJSPath, nil))
 
 	return rec.Body.String()
 }
@@ -815,7 +825,7 @@ func TestMissionTimelineWired(t *testing.T) {
 	}
 
 	tl := get("/assets/mission-timeline.js")
-	for _, want := range []string{"/activity/stream", "new EventSource(", "closeStream()", "method: 'DELETE'", "showModal()", "hub_stopped", "Hub was down for", "Possible gap", "permissionQuickActions", "1 · Yes", "2 · Always allow", "3 · No", "key: 'escape'"} {
+	for _, want := range []string{"/activity/stream", "new EventSource(", "closeStream()", "method: 'DELETE'", "showModal()", "hub_stopped", "Hub was down for", "Possible gap", "permissionQuickActions", "waitKeys", "payload: { key: k.key }"} {
 		if !strings.Contains(tl, want) {
 			t.Errorf("mission-timeline.js missing %q", want)
 		}
@@ -827,7 +837,7 @@ func TestMissionTimelineWired(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(get("/assets/app.js"), "from '/assets/mission-timeline.js'") || !strings.Contains(get("/"), `id="timeline-dialog"`) {
+	if !strings.Contains(get(appJSPath), "from '/assets/mission-timeline.js'") || !strings.Contains(get("/"), `id="timeline-dialog"`) {
 		t.Error("the panel loads the timeline and has its dialog")
 	}
 }
@@ -858,7 +868,7 @@ func TestBoardRefreshesOnSpecsRescanned(t *testing.T) {
 	t.Parallel()
 
 	rec := httptest.NewRecorder()
-	web.New(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/app.js", nil))
+	web.New(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, appJSPath, nil))
 
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "'SpecsRescanned',") {
 		t.Fatalf("app.js does not refresh on SpecsRescanned (%d)", rec.Code)
@@ -969,7 +979,7 @@ func TestWebHandler_ChatComposersInMissionsInboxAndTimelineModal(t *testing.T) {
 		}
 	}
 
-	for _, asset := range []string{"/assets/mission-timeline.js", "/assets/missions.js", "/assets/app.js", "/assets/scout.js"} {
+	for _, asset := range []string{"/assets/mission-timeline.js", "/assets/missions.js", appJSPath, "/assets/scout.js"} {
 		body := getBody(asset)
 		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
 			if strings.Contains(body, bad) {
@@ -1097,10 +1107,28 @@ func TestWebHandler_RichMarkdownJSONViewerCodeMirrorAndAttachments(t *testing.T)
 		"/assets/attachments.js",
 	}
 
+	assertFirstPartyModulesCSPSafe(t, getBody, firstPartyModules)
+
+	cmBundle := getBody("/assets/vendor/codemirror.min.js")
+	if len(cmBundle) < 100_000 {
+		t.Errorf("codemirror.min.js unexpectedly small (%d bytes)", len(cmBundle))
+	}
+
+	css := getBody("/assets/styles.css")
+	for _, want := range []string{".jv-root", ".md-file-link", ".sheet-code-review", ".attach-chips", ".path-picker-panel"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("styles.css missing rich viewer/attachment rule %q", want)
+		}
+	}
+}
+
+func assertFirstPartyModulesCSPSafe(t *testing.T, getBody func(string) string, modules []string) {
+	t.Helper()
+
 	setAttrStyleRE := regexp.MustCompile(`setAttribute\(\s*['"]style['"]`)
 	stringStylePropRE := regexp.MustCompile(`\bstyle\s*:\s*['"` + "`" + `]`)
 
-	for _, mod := range firstPartyModules {
+	for _, mod := range modules {
 		body := getBody(mod)
 		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
 			if strings.Contains(body, bad) {
@@ -1114,18 +1142,6 @@ func TestWebHandler_RichMarkdownJSONViewerCodeMirrorAndAttachments(t *testing.T)
 
 		if stringStylePropRE.MatchString(body) {
 			t.Errorf("%s must not pass string style attributes", mod)
-		}
-	}
-
-	cmBundle := getBody("/assets/vendor/codemirror.min.js")
-	if len(cmBundle) < 100_000 {
-		t.Errorf("codemirror.min.js unexpectedly small (%d bytes)", len(cmBundle))
-	}
-
-	css := getBody("/assets/styles.css")
-	for _, want := range []string{".jv-root", ".md-file-link", ".sheet-code-review", ".attach-chips", ".path-picker-panel"} {
-		if !strings.Contains(css, want) {
-			t.Errorf("styles.css missing rich viewer/attachment rule %q", want)
 		}
 	}
 }
@@ -1169,12 +1185,7 @@ func TestWebHandler_ScoutMarimoWorkbenchCodeMirrorAndLoopbackIframe(t *testing.T
 	var modJSBuilder strings.Builder
 
 	for _, p := range []string{"/assets/scout-marimo.js", "/assets/scout/marimo-api.js"} {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
-
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
-			t.Fatalf("GET %s = %d CT=%q, want 200 javascript", p, rec.Code, rec.Header().Get("Content-Type"))
-		}
+		rec := getJavaScriptAsset(t, h, p)
 
 		if assetCSP := rec.Header().Get("Content-Security-Policy"); assetCSP != wantAssetCSP {
 			t.Errorf("%s CSP = %q, want %q", p, assetCSP, wantAssetCSP)
@@ -1430,15 +1441,15 @@ func TestWebHandler_AgyPermissionApprovalInInboxInvariants(t *testing.T) {
 		return rec.Body.String()
 	}
 
+	// The agy menu labels live in its profile (domain.DefaultProfilesCatalog);
+	// the timeline renders whatever keys the mission view carries.
 	tl := get("/assets/mission-timeline.js")
-	for _, want := range []string{"1 · Yes, run", "2 · Always (session)", "3 · Always (persist)", "4 · No, cancel"} {
-		if !strings.Contains(tl, want) {
-			t.Errorf("mission-timeline.js missing agy permission button %q", want)
-		}
+	if !strings.Contains(tl, "k.label || k.key") {
+		t.Error("mission-timeline.js does not render the profile's wait keys")
 	}
 
 	appJS := loadAppBundleJS(t, h)
-	for _, want := range []string{"inbox-perm-box", "inbox-perm-cmd", "inbox-perm-actions", "ms.activity_detail"} {
+	for _, want := range []string{"inbox-perm-box", "inbox-perm-cmd", "inbox-perm-actions", "ms.activity_detail", "ms.wait_keys"} {
 		if !strings.Contains(appJS, want) {
 			t.Errorf("app modules missing Inbox permission approval element %q", want)
 		}
@@ -1451,28 +1462,8 @@ func TestWebHandler_ServesCoreModulesAndDiskOverride(t *testing.T) {
 	// Embedded handler serves nested /assets/core/*.js with strict CSP and zero forbidden DOM sinks.
 	embedded := web.New(fstest.MapFS{})
 
-	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/format.js", "/assets/core/realtime.js"} {
-		rec := httptest.NewRecorder()
-		embedded.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, asset, nil))
-
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET %s = %d, want 200", asset, rec.Code)
-		}
-
-		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
-			t.Errorf("GET %s Content-Type = %q, want javascript", asset, ct)
-		}
-
-		if csp := rec.Header().Get("Content-Security-Policy"); csp != wantAssetCSP {
-			t.Errorf("GET %s CSP = %q, want %q", asset, csp, wantAssetCSP)
-		}
-
-		body := rec.Body.String()
-		for _, bad := range forbiddenDOMSinks() {
-			if strings.Contains(body, bad) {
-				t.Errorf("%s uses forbidden DOM sink %s", asset, bad)
-			}
-		}
+	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/hub-errors.js", "/assets/core/format.js", "/assets/core/realtime.js"} {
+		assertCoreModuleServed(t, embedded, asset)
 	}
 
 	// SharedWorker script gets worker-scoped CSP allowing connect-src 'self' for EventSource('/v1/events').
@@ -1493,7 +1484,40 @@ func TestWebHandler_ServesCoreModulesAndDiskOverride(t *testing.T) {
 		t.Error("refreshInbox must not trigger full-panel refreshAll/scheduleRefresh")
 	}
 
-	// NewWithAssets serves live-updated assets from an injected fs.FS (e.g. os.DirFS for dev mode).
+	assertDiskOverrideServesLiveAssets(t)
+}
+
+func assertCoreModuleServed(t *testing.T, embedded http.Handler, asset string) {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	embedded.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, asset, nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", asset, rec.Code)
+	}
+
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+		t.Errorf("GET %s Content-Type = %q, want javascript", asset, ct)
+	}
+
+	if csp := rec.Header().Get("Content-Security-Policy"); csp != wantAssetCSP {
+		t.Errorf("GET %s CSP = %q, want %q", asset, csp, wantAssetCSP)
+	}
+
+	body := rec.Body.String()
+	for _, bad := range forbiddenDOMSinks() {
+		if strings.Contains(body, bad) {
+			t.Errorf("%s uses forbidden DOM sink %s", asset, bad)
+		}
+	}
+}
+
+// assertDiskOverrideServesLiveAssets checks that NewWithAssets serves live-updated
+// assets from an injected fs.FS (e.g. os.DirFS for dev mode).
+func assertDiskOverrideServesLiveAssets(t *testing.T) {
+	t.Helper()
+
 	customFS := fstest.MapFS{
 		"index.html":   {Data: []byte("<!doctype html><title>Live Dev</title>")},
 		"core/live.js": {Data: []byte("export const live = true;\n")},
@@ -1604,7 +1628,7 @@ func TestWebHandler_PanelRedesignClarifyModeAndLiveResumeInvariants(t *testing.T
 	})
 
 	// Bug Fix #1: answered/withdrawn questions invalidate Session Resume live without manual refresh.
-	appJS := get("/assets/app.js")
+	appJS := get(appJSPath)
 	if fn := jsFunc(t, appJS, "refreshInbox"); !strings.Contains(fn, "invalidateResume") {
 		t.Errorf("refreshInbox must invalidate Missions Session Resume so answered questions update live")
 	}
@@ -1948,7 +1972,7 @@ func TestWebHandler_MissionsSubagentAndShellTelemetryInvariants(t *testing.T) {
 		}
 	}
 
-	appJS := getBody("/assets/app.js")
+	appJS := getBody(appJSPath)
 	if !strings.Contains(appJS, "addEventListener('MissionRuntimeUpdated', refreshMissions)") {
 		t.Error("app.js must handle MissionRuntimeUpdated via targeted refreshMissions")
 	}
@@ -2155,7 +2179,14 @@ func TestWebHandler_INK14VillageProceduralAndEdoInvariants(t *testing.T) {
 		"/assets/worlds/rome/tiles/plaza.webp",
 	})
 
-	// Verify all 28 modular isometric tiles & Edo building WebP assets serve 200 image/webp.
+	assertVillageWebPAssetsServed(t, h)
+}
+
+// assertVillageWebPAssetsServed verifies all 28 modular isometric tiles & Edo building
+// WebP assets serve 200 image/webp within the size budget.
+func assertVillageWebPAssetsServed(t *testing.T, h http.Handler) {
+	t.Helper()
+
 	webpAssets := []string{
 		"/assets/tiles/forest/grass.webp",
 		"/assets/tiles/forest/grass-alt.webp",
@@ -2207,6 +2238,110 @@ func TestWebHandler_INK14VillageProceduralAndEdoInvariants(t *testing.T) {
 	if webpBytes >= 1024*1024 {
 		t.Errorf("new modular WebP tile + Edo sprite pack = %d bytes, want < 1 MB", webpBytes)
 	}
+}
+
+func TestWebHandler_INK23ZenModeInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+
+	get := func(p string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, p, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", p, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	html := get("/")
+	css := get("/assets/styles.css")
+	zenStateJS := get("/assets/app/zen-state.js")
+	zenControllerJS := get("/assets/app/zen-controller.js")
+	sseWorkerJS := get("/assets/core/sse-worker.js")
+	realtimeJS := get("/assets/core/realtime.js")
+	appJS := panelJS(t)
+
+	// 1. Entry toggle in .top-bar and Zen workspace container inside #main-content.
+	topBarHTML := extractHTMLBlock(t, html, `<header class="top-bar">`, `</header>`)
+	assertContainsEvery(t, ".top-bar", topBarHTML, []string{
+		`id="zen-toggle-btn"`,
+		`data-i18n="zenMode"`,
+	})
+
+	viewZenHTML := extractHTMLBlock(t, html, `<section id="view-zen"`, `</section>`)
+	assertContainsEvery(t, "#view-zen", viewZenHTML, []string{
+		`id="view-zen"`,
+		`class="zen-shell"`,
+		`hidden`,
+	})
+
+	// Zero PL/EN language switcher inside #view-zen or zen-controller.js (belongs only in #profile-dialog).
+	for _, forbidden := range []string{"profile-lang-bar", "data-panel-lang"} {
+		if strings.Contains(viewZenHTML, forbidden) {
+			t.Errorf("#view-zen must not contain %q (language switcher belongs only in #profile-dialog)", forbidden)
+		}
+
+		if strings.Contains(zenControllerJS, forbidden) {
+			t.Errorf("app/zen-controller.js must not render %q (language switcher belongs only in #profile-dialog)", forbidden)
+		}
+	}
+
+	// 2. Merged /assets/styles.css includes 10-zen.css rules and selectors.
+	assertContainsEvery(t, "styles.css", css, []string{
+		".zen-topbar",
+		".zen-timeline-list",
+		".zen-stage-strip",
+		"body.is-zen-mode",
+	})
+
+	// 3. Zen modules serve 200 and expose required exports & DOM IDs with zero CSP sinks.
+	assertContainsEvery(t, "app/zen-state.js", zenStateJS, []string{
+		"ZEN_MODE_STORAGE_KEY",
+		"classifyZenTabState",
+		"extractCapturedCommands",
+		"syncPinnedFinishedTabs",
+		"stepNeovimChord",
+	})
+
+	assertContainsEvery(t, "app/zen-controller.js", zenControllerJS, []string{
+		"createZenController",
+		"zen-timeline-list",
+		"zen-stage-strip",
+		"zen-topbar",
+		"ZEN_DECISION_IDS",
+	})
+
+	for name, src := range map[string]string{
+		"app/zen-state.js":      zenStateJS,
+		"app/zen-controller.js": zenControllerJS,
+	} {
+		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+			if strings.Contains(src, bad) {
+				t.Errorf("%s contains forbidden DOM/CSP sink %q", name, bad)
+			}
+		}
+	}
+
+	// 4. OrdersUpdated is registered in both SharedWorker and direct realtime SSE clients.
+	assertContainsEvery(t, "core/sse-worker.js", sseWorkerJS, []string{"'OrdersUpdated'"})
+	assertContainsEvery(t, "core/realtime.js", realtimeJS, []string{"'OrdersUpdated'"})
+
+	// 5. Shell wiring in app.js connects Zen Mode without breaking Steward or duplicating streams.
+	assertContainsEvery(t, "app.js", appJS, []string{
+		"createZenController",
+		"enterZenMode",
+		"exitZenMode",
+		"ZEN_MODE_STORAGE_KEY",
+		"zenController.insertIntoChat",
+		"zenController.handleEscape",
+		"zenController.isInPermissionContext",
+		"activeZenMission",
+	})
 }
 
 func TestWebHandler_INK17SettingsViewInvariants(t *testing.T) {

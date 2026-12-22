@@ -14,12 +14,43 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
+// Canonical domain, impact and relation values that the code branches on.
+const (
+	domainArchitecture = "architecture"
+	domainUX           = "ux"
+	domainData         = "data"
+	domainSecurity     = "security"
+	domainOps          = "ops"
+	domainWorkflow     = "workflow"
+	domainBusiness     = "business"
+
+	impactStrategic = "strategic"
+	impactTactical  = "tactical"
+	impactLocal     = "local"
+
+	kindTradeoff = "tradeoff"
+	kindUXFlow   = "ux-flow"
+
+	relationDependsOn = "depends_on"
+	relationRelatesTo = "relates_to"
+)
+
+// Enrichment modes recorded on a run and accepted in a request.
+const (
+	enrichModeAuto      = "auto"
+	enrichModeHeuristic = "heuristic"
+	enrichModeLLM       = "llm"
+)
+
+// componentContracts is the top-level contracts module of the repository.
+const componentContracts = "contracts"
+
 // Canonical 4-axis group tag taxonomy (owner decision Q2 in decision-graph-r1).
 var (
-	CanonicalDomains   = []string{"architecture", "ux", "data", "security", "ops", "workflow", "business"}
-	CanonicalImpacts   = []string{"strategic", "tactical", "local"}
-	CanonicalKinds     = []string{"tradeoff", "scope", "invariant", "ux-flow", "cost"}
-	CanonicalRelations = []string{"supersedes", "depends_on", "relates_to", "conflicts_with"}
+	CanonicalDomains   = []string{domainArchitecture, domainUX, domainData, domainSecurity, domainOps, domainWorkflow, domainBusiness}
+	CanonicalImpacts   = []string{impactStrategic, impactTactical, impactLocal}
+	CanonicalKinds     = []string{kindTradeoff, "scope", "invariant", kindUXFlow, "cost"}
+	CanonicalRelations = []string{"supersedes", relationDependsOn, relationRelatesTo, "conflicts_with"}
 )
 
 const maxTopicTags = 2
@@ -83,9 +114,9 @@ func NormalizeSlug(raw string) string {
 // NormalizeEnrichment coerces any model or heuristic enrichment into the
 // canonical 4-axis taxonomy and generates canonical GroupTags.
 func NormalizeEnrichment(e api.DecisionEnrichment, knownComponents []string) api.DecisionEnrichment {
-	e.Domain = normalizeEnum(e.Domain, CanonicalDomains, "architecture")
-	e.Impact = normalizeEnum(e.Impact, CanonicalImpacts, "tactical")
-	e.DecisionKind = normalizeEnum(e.DecisionKind, CanonicalKinds, "tradeoff")
+	e.Domain = normalizeEnum(e.Domain, CanonicalDomains, domainArchitecture)
+	e.Impact = normalizeEnum(e.Impact, CanonicalImpacts, impactTactical)
+	e.DecisionKind = normalizeEnum(e.DecisionKind, CanonicalKinds, kindTradeoff)
 
 	knownSet := make(map[string]struct{}, len(knownComponents))
 	for _, c := range knownComponents {
@@ -173,57 +204,30 @@ func normalizeCluster(scopePrefix, rawID, rawLabel, rawSummary, domain string) (
 	return slug, label, summary
 }
 
+// enumAliases maps loose model vocabulary to the canonical value it stands for.
+// An alias only applies when its canonical value is in the allowed set.
+var enumAliases = map[string]string{
+	"ui": domainUX, "frontend": domainUX, "design": domainUX, "interface": domainUX,
+	"db": domainData, "duckdb": domainData, "graph": domainData, "storage": domainData, "analytics": domainData, "reporting": domainData,
+	"auth": domainSecurity, "privacy": domainSecurity, "csp": domainSecurity, "sandbox": domainSecurity,
+	"ci": domainOps, "deploy": domainOps, "infra": domainOps, "cli": domainOps, "build": domainOps,
+	"product": domainBusiness, "strategy": domainBusiness, "pricing": domainBusiness, "report": domainBusiness,
+	"process": domainWorkflow, "spec": domainWorkflow, "kanban": domainWorkflow, "session": domainWorkflow,
+	"high": impactStrategic, "critical": impactStrategic, "major": impactStrategic,
+	"medium": impactTactical, "normal": impactTactical,
+	"low": impactLocal, "minor": impactLocal, "cosmetic": impactLocal,
+	"decision": kindTradeoff, "architecture": kindTradeoff,
+	domainUX: kindUXFlow, "flow": kindUXFlow,
+}
+
 func normalizeEnum(raw string, allowed []string, fallback string) string {
 	s := NormalizeSlug(raw)
 	if slices.Contains(allowed, s) {
 		return s
 	}
 
-	switch s {
-	case "ui", "frontend", "design", "interface":
-		if slices.Contains(allowed, "ux") {
-			return "ux"
-		}
-	case "db", "duckdb", "graph", "storage", "analytics", "reporting":
-		if slices.Contains(allowed, "data") {
-			return "data"
-		}
-	case "auth", "privacy", "csp", "sandbox":
-		if slices.Contains(allowed, "security") {
-			return "security"
-		}
-	case "ci", "deploy", "infra", "cli", "build":
-		if slices.Contains(allowed, "ops") {
-			return "ops"
-		}
-	case "product", "strategy", "pricing", "report":
-		if slices.Contains(allowed, "business") {
-			return "business"
-		}
-	case "process", "spec", "kanban", "session":
-		if slices.Contains(allowed, "workflow") {
-			return "workflow"
-		}
-	case "high", "critical", "major":
-		if slices.Contains(allowed, "strategic") {
-			return "strategic"
-		}
-	case "medium", "normal":
-		if slices.Contains(allowed, "tactical") {
-			return "tactical"
-		}
-	case "low", "minor", "cosmetic":
-		if slices.Contains(allowed, "local") {
-			return "local"
-		}
-	case "decision", "architecture":
-		if slices.Contains(allowed, "tradeoff") {
-			return "tradeoff"
-		}
-	case "ux", "flow":
-		if slices.Contains(allowed, "ux-flow") {
-			return "ux-flow"
-		}
+	if target, ok := enumAliases[s]; ok && slices.Contains(allowed, target) {
+		return target
 	}
 
 	return fallback
@@ -235,6 +239,7 @@ func sanitizeComponents(raw []string, known map[string]struct{}) []string {
 
 	for _, c := range raw {
 		s := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(c)), "component:")
+
 		s = NormalizeSlug(s)
 		if s == "" {
 			continue
@@ -280,6 +285,7 @@ func sanitizeTopics(raw []string, domain string, components []string) []string {
 
 	for _, t := range raw {
 		s := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(t)), "topic:")
+
 		s = NormalizeSlug(s)
 		if s == "" || len(s) < 2 {
 			continue
@@ -329,7 +335,8 @@ func sanitizeEdges(selfID string, edges []api.DecisionEdgeInput) []api.DecisionE
 			continue
 		}
 
-		rel := normalizeEnum(e.Relation, CanonicalRelations, "relates_to")
+		rel := normalizeEnum(e.Relation, CanonicalRelations, relationRelatesTo)
+
 		key := rel + ":" + dst
 		if _, dup := seen[key]; dup {
 			continue
@@ -378,27 +385,11 @@ func DiscoverRepoComponents(repoPath string) []string {
 
 	// Go bounded contexts under internal/* and platform/*
 	for _, parent := range []string{"internal", filepath.Join("internal", "platform"), "cmd", "packages", "apps", "services"} {
-		entries, err := os.ReadDir(filepath.Join(repoPath, parent))
-		if err != nil {
-			continue
-		}
-
-		for _, ent := range entries {
-			if !ent.IsDir() {
-				continue
-			}
-
-			name := ent.Name()
-			if name == "platform" || name == "arch" || strings.HasPrefix(name, ".") {
-				continue
-			}
-
-			add(name)
-		}
+		addChildDirComponents(filepath.Join(repoPath, parent), add)
 	}
 
 	// Selected top-level modules
-	for _, top := range []string{"contracts", "worker", "scout-lab", "e2e", "docs"} {
+	for _, top := range []string{componentContracts, "worker", "scout-lab", "e2e", "docs"} {
 		if info, err := os.Stat(filepath.Join(repoPath, top)); err == nil && info.IsDir() {
 			add(top)
 		}
@@ -412,4 +403,26 @@ func DiscoverRepoComponents(repoPath string) []string {
 	sort.Strings(out)
 
 	return out
+}
+
+// addChildDirComponents registers every sub-directory of dir as a component,
+// except the grouping directories and hidden ones.
+func addChildDirComponents(dir string, add func(string)) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+
+	for _, ent := range entries {
+		if !ent.IsDir() {
+			continue
+		}
+
+		name := ent.Name()
+		if name == "platform" || name == "arch" || strings.HasPrefix(name, ".") {
+			continue
+		}
+
+		add(name)
+	}
 }

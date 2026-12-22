@@ -23,7 +23,13 @@ const (
 	exitUnreachable = 3
 	subcmdList      = "list"
 	subcmdShow      = "show"
+	subcmdAdd       = "add"
+	subcmdLaunch    = "launch"
 	keyProject      = "project"
+	keyArea         = "area"
+	keyColumn       = "column"
+	keyOrchestrator = "orchestrator"
+	keyType         = "type"
 	keyStatus       = "status"
 	keyScout        = "scout"
 )
@@ -47,6 +53,7 @@ Commands:
   spec sync [--agent A…] [--all] [--project P|--dir D] [--from SRC] [--dry-run]  update agent skills (spec-flow, spec*, ink)
   plan ls [--project P]                   list base plans and progress
   plan next <plan> [--project P]          first unclosed item in a base plan
+  module ls [--project P]                 the owner's module map + uncommitted files of critical modules here
   mission ls [--project P] [--status S] [--limit N]
   mission preview [--project P] [--profile agy] [--workflow W] [--tag T] "<prompt>"
   mission launch [--project P] [--profile agy] [--spec-id ID] [--idempotency-key K] "<prompt>"
@@ -80,6 +87,16 @@ Commands:
   device add <name> --project SLUG [--project SLUG…] [--profile supernote-manta|boox-tab-x-c|…]
   device revoke <name>
   device list
+  host add <name> [--project SLUG…] [--ssh user@host[:port]]   register a machine for agents (or renew its one-use code)
+  host ls                                 registered machines and whether they can be reached
+  host ssh <name> <user@host[:port]>      where the Mac reaches a machine: its tunnel and the fetch of its branches
+  host allow <name> <project>             let a machine see one more project
+  host revoke <name> [--stop]             end a machine's access (--stop ends its running missions and lets its unpushed branches go)
+  host join --hub 127.0.0.1:PORT --code CODE   on the machine: exchange the code for its token
+  host run [--limit N]                    on the machine: keep the link to the hub, at most N missions at once (default 2)
+           [--spool-mb MB]                what waits for the hub may take MB before the oldest activity goes (default 256)
+  host status                             on the machine: the link, what waits for the hub and what it refused
+  host retry <id> | --project SLUG        on the machine: send refused items again
   hook <claude|agy|pi>                    agent hook adapter: payload on stdin, always prints {} and exits 0
   hook install [--claude] [--agy] [--pi] [--project P|--dir D] [--dry-run]  install/update auto-register hooks for Claude, agy & Pi
   mcp [config]                            run AgentInk MCP stdio server (or print Claude/Antigravity MCP config)
@@ -93,6 +110,7 @@ type cli struct {
 	stdout  io.Writer
 	stderr  io.Writer
 	getenv  func(string) string
+	cfg     config.Config // where this machine's data and socket are
 	cwd     string
 	json    bool
 	client  *client.Client
@@ -125,7 +143,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 	}
 
 	c := &cli{
-		stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv, cwd: cwd,
+		stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv, cwd: cwd, cfg: cfg,
 		json: g.asJSON, client: client.New(cfg.SocketPath), timeout: g.timeout,
 	}
 
@@ -152,6 +170,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		"spec":     c.spec,
 		"plan":     c.plan,
 		"mission":  c.mission,
+		"module":   c.module,
 		"graph":    c.graph,
 		"report":   c.report,
 		keyScout:   c.scout,
@@ -159,6 +178,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		keyProject: c.project,
 		"village":  c.village,
 		"device":   c.device,
+		"host":     c.host,
 		"hook":     c.hookCmd,
 		"mcp":      c.mcp,
 	}
@@ -178,11 +198,18 @@ type usageError struct{ msg string }
 func (e usageError) Error() string { return e.msg }
 
 func (c *cli) exit(err error) int {
-	var ue usageError
+	var (
+		ue usageError
+		me machineError
+	)
 
 	switch {
 	case err == nil:
 		return exitOK
+	case errors.As(err, &me):
+		fmt.Fprintln(c.stderr, "ink:", me.msg)
+
+		return me.code
 	case errors.As(err, &ue):
 		fmt.Fprintf(c.stderr, "ink: %s\n\n%s", ue.msg, usage)
 

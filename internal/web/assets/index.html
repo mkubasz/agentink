@@ -46,6 +46,11 @@
 
       <button type="button" id="guide-btn" class="btn btn-quiet top-ctrl-guide" data-i18n-title="guideTitle" title="Quick Guide — what goes where in AgentInk" data-i18n="guide">? Guide</button>
 
+      <button type="button" id="zen-toggle-btn" class="btn btn-quiet zen-toggle-btn" aria-pressed="false" data-i18n-title="zenModeTitle" title="Zen Mode (⌘\ / Ctrl+\)" aria-label="Zen Mode">
+        <span class="top-ctrl-label" data-i18n="zenMode">Zen</span>
+        <kbd class="kbd">⌘\</kbd>
+      </button>
+
       <button type="button" id="steward-topbar-btn" class="btn btn-agent btn-with-icon" aria-controls="steward-sheet" aria-expanded="false" data-i18n-title="stewardTitle" title="Estate Steward dock (⌘. / Ctrl+.)" aria-label="Estate Steward">
         <svg class="ui-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
           <path d="M10 2.5 13.5 6l3.5-1.5-1 5.5H4L3 4.5 6.5 6 10 2.5Z"/>
@@ -306,6 +311,12 @@
               </svg>
               <span id="toggle-build-label" data-i18n="buildVillage">Build Village</span>
             </button>
+            <button type="button" id="open-modules-btn" class="btn btn-quiet btn-sm btn-with-icon">
+              <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 3h4.5v4.5H2zM9.5 3H14v4.5H9.5zM2 10.5h4.5M9.5 10.5H14M2 13h4.5M9.5 13H14"/>
+              </svg>
+              <span data-i18n="modulesOpen">Modules</span>
+            </button>
             <button type="button" id="open-garrison-btn" class="btn btn-primary btn-sm btn-with-icon">
               <svg class="ui-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="1.25" y="2.25" width="2.75" height="11.5" rx="1.375"/>
@@ -515,6 +526,8 @@
         <p id="exp-missions" class="page-purpose" data-i18n="expMissions" hidden>Collapsible left mission catalog (defaults to Active) paired with a live work pane featuring activities, DSL search (type:decision), and folded decisions.</p>
       </header>
 
+      <div id="missions-hosts" class="missions-hosts" hidden></div>
+
       <div id="missions-workspace" class="missions-workspace">
         <aside id="missions-list-col" class="missions-list-col" aria-label="Tracked runs">
           <div class="runs-panel-head">
@@ -556,75 +569,80 @@
             <div id="mission-view-tabs" class="segmented mission-view-tabs" role="tablist" aria-label="Mission view">
               <button type="button" role="tab" id="mission-tab-activity" class="seg-btn is-active" aria-selected="true" aria-controls="mission-activity-pane" data-mission-tab="activity"><span data-i18n="missionTabActivity">Activity</span></button>
               <button type="button" role="tab" id="mission-tab-changes" class="seg-btn" aria-selected="false" aria-controls="mission-changes-pane" data-mission-tab="changes" tabindex="-1"><span data-i18n="missionTabChanges">Changes</span> <span id="mission-tab-changes-count" class="mission-tab-count mono-meta"></span></button>
+              <button type="button" role="tab" id="mission-tab-resume" class="seg-btn" aria-selected="false" aria-controls="missions-resume-panel" data-mission-tab="resume" tabindex="-1"><span data-i18n="missionTabResume">Resume</span> <span id="mission-tab-resume-badge" class="mission-tab-badge pill pill-danger" hidden></span></button>
             </div>
 
             <section id="mission-changes-pane" class="mission-changes" role="tabpanel" aria-labelledby="mission-tab-changes" tabindex="-1" hidden></section>
 
+            <section id="missions-resume-panel" class="missions-resume-panel" role="tabpanel" aria-labelledby="mission-tab-resume" tabindex="-1" aria-label="Session resume and linked questions" hidden></section>
+
             <div id="mission-activity-pane" class="mission-activity-pane" role="tabpanel" aria-labelledby="mission-tab-activity">
-            <div class="missions-dsl-card">
-              <search class="mtl-search-bar" aria-label="Search inside mission logs">
-                <label for="mtl-search" class="sr-only">Search mission activity logs</label>
-                <input type="search" id="mtl-search" class="text-input mtl-search-input" data-i18n-placeholder="dslPlaceholder" placeholder="Search in mission or use DSL: type:decision, status:open, type:tool…">
-              </search>
-              <div id="mtl-dsl-chips" class="dsl-chip-bar" role="group" aria-label="Quick Mission Search DSL tokens">
-                <span class="mono-meta missions-dsl-label">DSL:</span>
-                <button type="button" class="dsl-chip" data-dsl="type:decision">type:decision</button>
-                <button type="button" class="dsl-chip" data-dsl="status:open">status:open</button>
-                <button type="button" class="dsl-chip" data-dsl="status:answered">status:answered</button>
-                <button type="button" class="dsl-chip" data-dsl="type:tool">type:tool</button>
-                <button type="button" class="dsl-chip" data-dsl="type:chat">type:chat</button>
-                <button type="button" class="dsl-chip" data-dsl="type:prompt">type:prompt</button>
-                <button type="button" id="mtl-dsl-clear" class="btn btn-quiet btn-xs dsl-clear-btn" data-i18n="dslClear" data-i18n-title="dslClearTitle" title="Clear search &amp; DSL filters (Esc)" hidden>Clear</button>
-              </div>
-              <p id="mtl-dsl-hint" class="dsl-validation-hint" role="status" aria-live="polite" hidden></p>
-            </div>
-
-            <div class="missions-timeline-wrap">
-              <div class="timeline-toolbar missions-timeline-toolbar">
-                <div class="missions-timeline-title-cluster">
-                  <h2 class="section-heading" data-i18n="liveActivity">Activity</h2>
-                  <span id="mtl-match-count" class="mono-meta" role="status" aria-live="polite" hidden></span>
-                  <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
-                  <span id="mtl-live" class="mono-meta"></span>
-                </div>
-                <div class="missions-timeline-controls">
-                  <div class="segmented mtl-kind-segmented" role="group" aria-label="Filter mission log record types">
-                    <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true" data-i18n="logAll">All</button>
-                    <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false" data-i18n="logChat">Chat</button>
-                    <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false" data-i18n="logTools">Tools</button>
+              <div id="missions-delivery-alert" class="missions-delivery-alert" role="alert" hidden></div>
+              <div class="missions-dsl-disclosure">
+                <button type="button" id="missions-dsl-toggle" class="btn btn-quiet btn-xs missions-dsl-toggle" aria-expanded="false" aria-controls="missions-dsl-card" data-i18n="dslFiltersToggle">Search &amp; DSL</button>
+                <div id="missions-dsl-card" class="missions-dsl-card" hidden>
+                  <search class="mtl-search-bar" aria-label="Search inside mission logs">
+                    <label for="mtl-search" class="sr-only">Search mission activity logs</label>
+                    <input type="search" id="mtl-search" class="text-input mtl-search-input" data-i18n-placeholder="dslPlaceholder" placeholder="Search in mission or use DSL: type:decision, status:open, type:tool…">
+                  </search>
+                  <div id="mtl-dsl-chips" class="dsl-chip-bar" role="group" aria-label="Quick Mission Search DSL tokens">
+                    <span class="mono-meta missions-dsl-label">DSL:</span>
+                    <button type="button" class="dsl-chip" data-dsl="type:decision">type:decision</button>
+                    <button type="button" class="dsl-chip" data-dsl="status:open">status:open</button>
+                    <button type="button" class="dsl-chip" data-dsl="status:answered">status:answered</button>
+                    <button type="button" class="dsl-chip" data-dsl="type:tool">type:tool</button>
+                    <button type="button" class="dsl-chip" data-dsl="type:chat">type:chat</button>
+                    <button type="button" class="dsl-chip" data-dsl="type:prompt">type:prompt</button>
+                    <button type="button" id="mtl-dsl-clear" class="btn btn-quiet btn-xs dsl-clear-btn" data-i18n="dslClear" data-i18n-title="dslClearTitle" title="Clear search &amp; DSL filters (Esc)" hidden>Clear</button>
                   </div>
-                  <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs" data-i18n="deleteHistory">Delete history</button>
+                  <p id="mtl-dsl-hint" class="dsl-validation-hint" role="status" aria-live="polite" hidden></p>
                 </div>
               </div>
-              <ol id="mtl-list" class="timeline-list missions-timeline-list" role="list" aria-label="Live mission activity timeline"></ol>
+
+              <div class="missions-timeline-wrap">
+                <div class="timeline-toolbar missions-timeline-toolbar">
+                  <div class="missions-timeline-title-cluster">
+                    <h2 class="section-heading" data-i18n="liveActivity">Activity</h2>
+                    <span id="mtl-match-count" class="mono-meta" role="status" aria-live="polite" hidden></span>
+                    <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
+                    <span id="mtl-live" class="mono-meta"></span>
+                  </div>
+                  <div class="missions-timeline-controls">
+                    <div class="segmented mtl-kind-segmented" role="group" aria-label="Filter mission log record types">
+                      <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true" data-i18n="logAll">All</button>
+                      <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false" data-i18n="logChat">Chat</button>
+                      <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false" data-i18n="logTools">Tools</button>
+                    </div>
+                    <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs" data-i18n="deleteHistory">Delete history</button>
+                  </div>
+                </div>
+                <ol id="mtl-list" class="timeline-list missions-timeline-list" role="list" aria-label="Live mission activity timeline"></ol>
+              </div>
+
+              <div id="missions-prompt-slot" class="missions-prompt-slot" hidden></div>
+
+              <form id="missions-chat-form" class="mission-chat-form" hidden>
+                <label for="missions-chat-input" class="sr-only">Send a message to this agent</label>
+                <div id="missions-chat-chips" class="attach-chips" aria-label="Attached files and paths" hidden></div>
+                <div id="missions-chat-picker" class="path-picker-panel" hidden></div>
+                <div class="mission-chat-input-row">
+                  <textarea id="missions-chat-input" class="mission-chat-input" rows="2" placeholder="Reply to agent… (Enter to send, Shift+Enter for new line, Cmd+V to paste screenshot, @ for path)"></textarea>
+                  <button type="submit" id="missions-chat-send" class="btn btn-primary">Send</button>
+                </div>
+                <div class="mission-chat-footer">
+                  <div class="composer-attach-bar" role="group" aria-label="Attachments">
+                    <input type="file" id="missions-chat-file-input" class="sr-only" multiple accept="image/*,.pdf,.txt,.md,.json,.jsonl,.yaml,.yml,.csv,.log,.go,.js,.ts,.py,.html,.css">
+                    <button type="button" id="missions-chat-attach-file" class="btn btn-quiet btn-xs" title="Attach image or document (or paste screenshot with Cmd+V)">+ File / Image</button>
+                    <button type="button" id="missions-chat-attach-path" class="btn btn-quiet btn-xs" title="Attach project file path (or type @)">@ Path</button>
+                  </div>
+                  <div id="missions-chat-quick" class="mission-chat-quick" hidden>
+                    <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="y">Allow (y)</button>
+                    <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="n">Deny (n)</button>
+                  </div>
+                  <span id="missions-chat-hint" class="mono-meta">Enter to send · Shift+Enter for newline · Cmd+V screenshot</span>
+                </div>
+              </form>
             </div>
-            </div>
-
-            <section id="missions-resume-panel" class="missions-resume-panel" aria-label="Session resume and linked questions" hidden></section>
-
-            <div id="missions-prompt-slot" class="missions-prompt-slot" hidden></div>
-
-            <form id="missions-chat-form" class="mission-chat-form" hidden>
-              <label for="missions-chat-input" class="sr-only">Send a message to this agent</label>
-              <div id="missions-chat-chips" class="attach-chips" aria-label="Attached files and paths" hidden></div>
-              <div id="missions-chat-picker" class="path-picker-panel" hidden></div>
-              <div class="mission-chat-input-row">
-                <textarea id="missions-chat-input" class="mission-chat-input" rows="2" placeholder="Reply to agent… (Enter to send, Shift+Enter for new line, Cmd+V to paste screenshot, @ for path)"></textarea>
-                <button type="submit" id="missions-chat-send" class="btn btn-primary">Send</button>
-              </div>
-              <div class="mission-chat-footer">
-                <div class="composer-attach-bar" role="group" aria-label="Attachments">
-                  <input type="file" id="missions-chat-file-input" class="sr-only" multiple accept="image/*,.pdf,.txt,.md,.json,.jsonl,.yaml,.yml,.csv,.log,.go,.js,.ts,.py,.html,.css">
-                  <button type="button" id="missions-chat-attach-file" class="btn btn-quiet btn-xs" title="Attach image or document (or paste screenshot with Cmd+V)">+ File / Image</button>
-                  <button type="button" id="missions-chat-attach-path" class="btn btn-quiet btn-xs" title="Attach project file path (or type @)">@ Path</button>
-                </div>
-                <div id="missions-chat-quick" class="mission-chat-quick" hidden>
-                  <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="y">Allow (y)</button>
-                  <button type="button" class="btn btn-quiet btn-xs" data-quick-reply="n">Deny (n)</button>
-                </div>
-                <span id="missions-chat-hint" class="mono-meta">Enter to send · Shift+Enter for newline · Cmd+V screenshot</span>
-              </div>
-            </form>
           </article>
         </div>
       </div>
@@ -1089,6 +1107,7 @@
             <button type="button" class="area-view-tab" data-orders-tab="golden" aria-pressed="false"><span data-i18n="tabOGolden">Golden Tests</span> <span class="mono-meta area-tab-count" id="orders-cnt-golden"></span></button>
           </nav>
           <div class="page-actions orders-header-actions">
+            <div id="orders-ai-settings" class="orders-ai-settings" role="group" aria-label="AI settings for improvement cycles" hidden></div>
             <button type="button" id="orders-new-btn" class="btn btn-primary btn-sm" data-i18n="newOrder">+ New Order</button>
           </div>
         </div>
@@ -1112,6 +1131,8 @@
         <div id="orders-detail-col" class="orders-detail-col"></div>
       </div>
     </section>
+
+    <section id="view-zen" class="zen-shell" aria-label="Zen Mode" hidden></section>
   </main>
   </div>
 
@@ -1242,6 +1263,18 @@
     </div>
   </dialog>
 
+  <!-- MODULES OF A PROJECT (INK-17); filled by modules.js -->
+  <dialog id="modules-dialog" class="sheet-dialog sheet-wide modules-dialog" closedby="closerequest" aria-labelledby="modules-dialog-title">
+    <div class="sheet-header">
+      <div class="sheet-header-main">
+        <h1 id="modules-dialog-title" class="sheet-title">Modules</h1>
+        <p id="modules-dialog-intro" class="modules-intro"></p>
+      </div>
+      <button type="button" id="modules-dialog-close" class="btn btn-quiet dialog-close">Close</button>
+    </div>
+    <div id="modules-dialog-body" class="sheet-body modules-body"></div>
+  </dialog>
+
   <!-- BASE PLANS: CREATE NEW PLAN DIALOG -->
   <dialog id="plan-create-dialog" class="sheet-dialog plan-create-dialog" closedby="any" aria-labelledby="plan-create-dialog-title">
     <div class="sheet-header">
@@ -1330,6 +1363,15 @@
             <option value="">Global / standalone (no project)</option>
           </select>
         </div>
+
+        <div id="m-host-field" class="mission-field" hidden>
+          <label for="m-host" class="field-label">Maszyna</label>
+          <select id="m-host" class="select-compact" aria-describedby="m-host-preview">
+            <option value="">Ten Mac</option>
+          </select>
+        </div>
+
+        <div id="m-host-preview" class="mission-field mission-field-wide mission-host-preview" role="status" aria-live="polite" hidden></div>
 
         <div class="mission-field">
           <label for="m-workflow" class="field-label">Workflow / Mode</label>
@@ -1437,7 +1479,7 @@
         <div class="mission-footer-actions">
           <button type="button" class="btn btn-quiet" data-close-dialog="mission-dialog">Close</button>
           <button type="submit" id="m-copy-btn" class="btn btn-quiet">Copy Command</button>
-          <button type="button" id="m-launch-btn" class="btn btn-primary">Launch in Rex</button>
+          <button type="button" id="m-launch-btn" class="btn btn-primary" aria-keyshortcuts="Meta+Enter Control+Enter">Launch in Rex <kbd class="kbd kbd-inline">⌘↵</kbd></button>
         </div>
       </div>
 

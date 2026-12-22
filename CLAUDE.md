@@ -62,7 +62,10 @@
     not `"com.superlogical.terminal.process"`), never classify `method_not_found`
     as `InspectMissing` in `isRexNotFound`, and run free `just smoke-rex-rehearsal`
     before committing changes to `internal/agents/domain/rex_runtime.go` or smoke
-    recipes.
+    recipes. From inkd, address a pane with `--session <block id>` beside
+    `--block <block id>`: rex looks for `--block` only in the session of the
+    caller's own `REX_BLOCK`, so all 17 of INK-17's wakes failed with `block
+    target … not found` on a live pane.
 - **Work:** TDD, one slice at a time, Conventional Commits, an ADR and a
   licence entry in `ACKNOWLEDGMENTS.md` for every new dependency, and an ADR
   for every decision that is expensive to reverse.
@@ -88,3 +91,25 @@
   `git rev-parse --short HEAD`; if inkd is older, ask the owner to restart it.
   An older inkd answers new `ink` routes with exit 3 and writes logs with old
   code (INK-8's log ran an hour off from 02:04 to 10:40).
+- **Internal CLI subprocess isolation (INK-20):** internal `inkd` CLI
+  subprocesses (Steward, Orders, Knowledge) must set `AGENTINK_HOOK_DISABLE=1`
+  — stripping `AGENTINK_MISSION_ID` alone still triggers `cmd/ink/hook.go`
+  `registerHookMission` whenever `session_id` is set — and pass
+  `--strict-mcp-config --mcp-config '{"mcpServers":{}}'` on `claude` so user
+  external MCP servers do not load behind `--tools ""`.
+- **Browser SSE event registration (INK-20):** every new hub SSE event type
+  consumed by the browser must be registered in both
+  `internal/web/assets/core/sse-worker.js` (`EVENT_TYPES`) and
+  `internal/web/assets/core/realtime.js` (`DEFAULT_HUB_EVENTS`), because the
+  SharedWorker silently drops unlisted event types even when `app.js` attaches
+  a listener.
+- **Browser JS API contracts & mocks (INK-23):** derive every mocked `/v1/*`
+  payload and response unpacker in `internal/web/` directly from
+  `internal/platform/api/types.go` (or existing callers like
+  `question-dialog.js`) — `GET /v1/questions/{id}` wraps `body`/`options` under
+  `question` (not `raw`), `InboxRow` omits `options`/`body`,
+  `MissionView.wait_keys` is `[{key, label, tone}]` (not strings), and
+  `cloneMissionViewLocked` clears `shells`/`finished_shells`/`subagents`/
+  `wait_keys` on terminal missions (fall back to `/v1/missions/{id}/activity`)
+  — because Node unit tests pass on invented mock shapes and let live `inkd`
+  regressions reach browser QA.

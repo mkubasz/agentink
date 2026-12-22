@@ -62,6 +62,11 @@ func execRexRunner(bin string) RexRunner {
 				msg = strings.TrimSpace(stdout.String())
 			}
 
+			// Of a call that ran out of time Run says only that it was killed.
+			if ctx.Err() != nil {
+				err = errors.Join(err, ctx.Err())
+			}
+
 			return nil, fmt.Errorf("rex %s: %w (%s)", firstArg(args), err, msg)
 		}
 

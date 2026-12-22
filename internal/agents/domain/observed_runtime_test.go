@@ -10,6 +10,8 @@ import (
 const (
 	flagModel = "--model"
 	modelOpus = "opus"
+
+	testProjectSlug = "agentink"
 )
 
 var testHooks = HookInjection{
@@ -23,7 +25,7 @@ func TestObserveLaunchClaudeGetsSettingsBeforePromptAndIdentity(t *testing.T) {
 	t.Parallel()
 
 	req := LaunchRequest{
-		MissionID: "01M9Y214G4DYDY9KYJTMN4E51B", Project: "agentink",
+		MissionID: "01M9Y214G4DYDY9KYJTMN4E51B", Project: testProjectSlug,
 		Command: []string{AgentClaude, flagModel, modelOpus, "--", "do it -- now"},
 		Env:     map[string]string{"TAVILY_API_KEY": "k", "A": "b", EnvSocket: "/s.sock", EnvInkBin: "/bin/ink"},
 	}
@@ -35,7 +37,7 @@ func TestObserveLaunchClaudeGetsSettingsBeforePromptAndIdentity(t *testing.T) {
 		t.Fatalf("argv: %q", got.Command)
 	}
 
-	if got.Env[EnvMissionID] != req.MissionID || got.Env[EnvProject] != "agentink" ||
+	if got.Env[EnvMissionID] != req.MissionID || got.Env[EnvProject] != testProjectSlug ||
 		got.Env[EnvSocket] != testHooks.Socket || got.Env[EnvInkBin] != testHooks.InkBin ||
 		got.Env[EnvRedactEnv] != "A,TAVILY_API_KEY" || got.Env["TAVILY_API_KEY"] != "k" {
 		t.Fatalf("env: %v", got.Env)
@@ -217,7 +219,7 @@ func TestObserveLaunchPiGetsExtensionBeforePromptAndIdentity(t *testing.T) {
 	t.Parallel()
 
 	req := LaunchRequest{
-		MissionID: "01M9Y214G4DYDY9KYJTMN4E51P", Project: "agentink",
+		MissionID: "01M9Y214G4DYDY9KYJTMN4E51P", Project: testProjectSlug,
 		Command: []string{AgentPi, flagModel, "gemini-4-neon", "--thinking", "medium", "--", "fix it"},
 		Env:     map[string]string{"GEMINI_API_KEY": "secret-val", EnvSocket: "/old.sock"},
 	}
@@ -229,7 +231,7 @@ func TestObserveLaunchPiGetsExtensionBeforePromptAndIdentity(t *testing.T) {
 		t.Fatalf("argv: %q, want %q", got.Command, want)
 	}
 
-	if got.Env[EnvMissionID] != req.MissionID || got.Env[EnvProject] != "agentink" ||
+	if got.Env[EnvMissionID] != req.MissionID || got.Env[EnvProject] != testProjectSlug ||
 		got.Env[EnvSocket] != testHooks.Socket || got.Env[EnvInkBin] != testHooks.InkBin ||
 		got.Env[EnvRedactEnv] != "GEMINI_API_KEY" {
 		t.Fatalf("env: %v", got.Env)

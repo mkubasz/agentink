@@ -48,7 +48,7 @@ func TestMissions_LifecycleStickyTerminalAndIdempotency(t *testing.T) {
 	})
 	mustApplyMission(t, m, domain.EventMissionLaunching, "M1", t0.Add(time.Second), domain.MissionLaunchingData{MissionID: "M1", RuntimeKind: domain.RuntimeKindRex})
 	mustApplyMission(t, m, domain.EventMissionRunning, "M1", t0.Add(2*time.Second), domain.MissionRunningData{
-		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "session:1", "rex_block": "block:1"},
+		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "session:1", testKeyRexBlock: "block:1"},
 	})
 
 	if m.ActiveCount() != 1 {
@@ -157,7 +157,7 @@ func TestAwaitingClearedOnTerminalAndReplay(t *testing.T) {
 	replay := func(withEnd bool) *domain.Missions {
 		m := domain.NewMissions()
 		mustApplyMission(t, m, domain.EventMissionQueued, id, t0, map[string]string{keyMissionID: id, "project": testProject, "profile": testProfileAgy})
-		mustApplyMission(t, m, domain.EventMissionRunning, id, t0, map[string]any{keyMissionID: id, "handle": map[string]string{"rex_block": "b"}})
+		mustApplyMission(t, m, domain.EventMissionRunning, id, t0, map[string]any{keyMissionID: id, "handle": map[string]string{testKeyRexBlock: "b"}})
 		mustApplyMission(t, m, domain.EventMissionStateChanged, id, since, domain.MissionStateChangedData{MissionID: id, State: domain.ActivityAwaitingPermission, Tool: "Bash", Since: since})
 
 		if withEnd {
@@ -181,7 +181,7 @@ func TestMissions_ReopenTransitionsTerminalBackToRunningAndIndexesSession(t *tes
 		MissionID: "M1", Project: testProject, Profile: domain.AgentClaude, RuntimeKind: domain.RuntimeKindRex,
 	})
 	mustApplyMission(t, m, domain.EventMissionRunning, "M1", t0.Add(time.Second), domain.MissionRunningData{
-		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "session:1", "rex_block": "block:1"},
+		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "session:1", testKeyRexBlock: "block:1"},
 	})
 	mustApplyMission(t, m, domain.EventMissionStateChanged, "M1", t0.Add(2*time.Second), domain.MissionStateChangedData{
 		MissionID: "M1", State: domain.ActivityWorking, AgentSessionID: "claude-sess-42", Since: t0.Add(2 * time.Second),
@@ -202,18 +202,67 @@ func TestMissions_ReopenTransitionsTerminalBackToRunningAndIndexesSession(t *tes
 	mustApplyMission(t, m, domain.EventMissionReopened, "M1", t0.Add(4*time.Second), domain.MissionReopenedData{
 		MissionID:      "M1",
 		RuntimeKind:    domain.RuntimeKindRex,
-		Handle:         map[string]string{"rex_session": "session:2", "rex_block": "block:2"},
+		Handle:         map[string]string{testKeyRexSession: "session:2", testKeyRexBlock: "block:2"},
 		AgentSessionID: "claude-sess-42",
-		Model:          "opus",
+		Model:          testModelOpus,
 		Reason:         "resumed by owner",
 	})
+
+	assertReopenedMission(t, m)
+}
+
+// assertReopenedMission checks that M1 is running again with its exit, finish
+// time and reason cleared and the new handle and model in place.
+func assertReopenedMission(t *testing.T, m *domain.Missions) {
+	t.Helper()
 
 	got, ok := m.Get("M1")
 	if !ok || got.Status != domain.MissionStatusRunning || got.ExitCode != nil || got.FinishedAt != nil || got.Reason != "" {
 		t.Fatalf("after reopen = (%+v, %v), want running with cleared exit/finished/reason", got, ok)
 	}
 
-	if got.Handle["rex_block"] != "block:2" || got.Model != "opus" || m.ActiveCount() != 1 || m.RunningCount() != 1 {
+	if got.Handle[testKeyRexBlock] != "block:2" || got.Model != testModelOpus || m.ActiveCount() != 1 || m.RunningCount() != 1 {
 		t.Fatalf("reopened handle/model/counts unexpected: %+v active=%d running=%d", got, m.ActiveCount(), m.RunningCount())
+	}
+}
+
+// INK-19 §8 step 1: a branch belongs to the machine of the hub's last launch on
+// it; a mission the hub only knows from a machine's list was not launched here.
+func TestMissions_RemembersTheHubsLaunches(t *testing.T) {
+	t.Parallel()
+
+	m := domain.NewMissions()
+	t0 := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
+
+	queued := func(id, host, spec string, _ time.Time) domain.MissionQueuedData {
+		return domain.MissionQueuedData{MissionID: id, Project: testProject, SpecID: spec, Host: host, Origin: "panel", RuntimeKind: domain.RuntimeKindHost}
+	}
+
+	mustApplyMission(t, m, domain.EventMissionQueued, "M1", t0, queued("M1", "vps-1", "INK-30", t0))
+	mustApplyMission(t, m, domain.EventMissionQueued, "M2", t0.Add(time.Second), queued("M2", "vps-2", "INK-30", t0))
+	mustApplyMission(t, m, domain.EventMissionQueued, "M3", t0.Add(2*time.Second), queued("M3", "vps-1", "", t0))
+
+	// Listed by vps-1 after a restore: not a launch of the hub.
+	listed := domain.DecideHostList("vps-1", nil, m.Get, []domain.HostListed{{MissionID: "M4", Status: domain.MissionStatusRunning, Granted: true, Queued: queued("M4", "", "INK-30", t0)}}, nil)
+	if len(listed) != 1 || listed[0].Register == nil || !listed[0].Register.Listed {
+		t.Fatalf("listed: %+v", listed)
+	}
+
+	mustApplyMission(t, m, domain.EventMissionQueued, "M4", t0.Add(3*time.Second), *listed[0].Register)
+
+	if got := m.LastLaunch(testProject, "agentink/INK-30"); got != "vps-2" {
+		t.Fatalf("INK-30 is on %q", got)
+	}
+
+	if got := m.LastLaunch(testProject, "agentink/M3"); got != "vps-1" {
+		t.Fatalf("M3 is on %q", got)
+	}
+
+	if got := m.LastLaunch(testProject, "agentink/INK-31"); got != "" {
+		t.Fatalf("INK-31 is on %q", got)
+	}
+
+	if !m.LaunchedHere("M1") || m.LaunchedHere("M4") || m.LaunchedHere("M9") {
+		t.Fatal("launched here")
 	}
 }

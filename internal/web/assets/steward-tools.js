@@ -140,10 +140,21 @@ export function buildEstateContextSnapshot(host) {
   const snap = host.getEstateSnapshot ? host.getEstateSnapshot() : {};
   const lines = [
     '[Estate Context Snapshot]',
-    `Current UI view: ${snap.activeView || 'unknown'} | Selected project filter: ${snap.projectFilter || 'all'}`,
+    `Current UI view: ${snap.zenMode ? 'zen' : (snap.activeView || 'unknown')} | Selected project filter: ${snap.projectFilter || 'all'}`,
     `Projects (${(snap.projects || []).length}): ${(snap.projects || []).map((p) => p.slug).join(', ') || 'none'}`,
     `Open inbox questions: ${snap.openQuestions ?? 0} | Active specs: ${snap.specsCount ?? 0} | Active missions: ${snap.activeMissions ?? 0} | Scout expeditions: ${snap.expeditionsCount ?? 0}`,
   ];
+  if (snap.zenMode) {
+    const zm = snap.activeZenMission;
+    if (zm) {
+      const pendingCount = Array.isArray(zm.pending_decisions) ? zm.pending_decisions.length : 0;
+      lines.push(
+        `Zen Mode: active | Focused mission: ${zm.mission_id} (${zm.profile || 'agent'} · ${zm.project || 'global'}) | State: ${zm.state || zm.status || 'active'}${zm.latest_command ? ` | Latest command: ${zm.latest_command}` : ''} | Pending decisions: ${pendingCount}`,
+      );
+    } else {
+      lines.push('Zen Mode: active | Focused mission: none');
+    }
+  }
   return lines.join('\n');
 }
 

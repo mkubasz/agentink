@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,11 @@ type Options struct {
 	LaunchConcurrency int
 	DataDir           string
 	Now               func() time.Time
+	// Modules describes the project's marked modules for the prompt; nil adds
+	// nothing.
+	Modules func(ctx context.Context, project string) domain.ModuleContext
+	// Hosts launches missions on registered machines; nil refuses them.
+	Hosts *Hosts
 }
 
 // Handler serves mission preview, launch, list, focus, and stop operations.
@@ -70,7 +76,10 @@ type Handler struct {
 	launchSem    chan struct{}
 	dataDir      string
 	now          func() time.Time
+	modules      func(ctx context.Context, project string) domain.ModuleContext
+	hosts        *Hosts
 
+	hostMu         sync.Mutex // one decision about a mission on a machine at a time
 	mu             sync.Mutex
 	closed         bool
 	queue          []queuedMission
@@ -127,6 +136,8 @@ func New(opts Options) *Handler {
 		launchSem:    make(chan struct{}, launchConc),
 		dataDir:      opts.DataDir,
 		now:          now,
+		modules:      opts.Modules,
+		hosts:        opts.Hosts,
 	}
 
 	if opts.QueueEnabled && opts.EnableLaunch && opts.Runtime != nil {
@@ -146,7 +157,11 @@ func New(opts Options) *Handler {
 // launch is disabled so Garrison Copy fallback works identically).
 // When projectSlug is empty, the mission runs standalone (global) using req.Cwd
 // or the default <dataDir>/missions directory.
-func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (api.MissionPreviewResponse, error) {
+func (h *Handler) Preview(ctx context.Context, projectSlug string, req api.MissionPreviewRequest) (api.MissionPreviewResponse, error) {
+	if req.Host != "" {
+		return h.previewOnHost(ctx, firstNonEmpty(projectSlug, req.Project), req)
+	}
+
 	proj, cwd, err := h.resolveTarget(firstNonEmpty(projectSlug, req.Project), req.Cwd, false)
 	if err != nil {
 		return api.MissionPreviewResponse{}, err
@@ -164,18 +179,15 @@ func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (ap
 		Workflow:    req.Workflow,
 		Tags:        req.Tags,
 	})
-	if domain.AgentOf([]string{prof.Binary}) != "" {
-		preamble = domain.ComposeMissionContextPreamble(preamble, domain.MissionProtocolContext{
-			ProjectName: proj.Name,
-			ProjectSlug: proj.Slug,
-			Cwd:         cwd,
-			SpecsDir:    proj.SpecsDir,
-			SpecID:      req.SpecID,
-			Workflow:    req.Workflow,
-		})
-	}
 
-	fullPrompt := domain.InjectPreamble(preamble, req.Prompt)
+	preamble, fullPrompt, moduleWarnings := h.composePrompt(ctx, prof, preamble, domain.MissionProtocolContext{
+		ProjectName: proj.Name,
+		ProjectSlug: proj.Slug,
+		Cwd:         cwd,
+		SpecsDir:    proj.SpecsDir,
+		SpecID:      req.SpecID,
+		Workflow:    req.Workflow,
+	}, req.Prompt)
 
 	_, argv, _, err := h.profiles.BuildCommandWithOptions(req.Profile, req.Model, req.Effort, fullPrompt, domain.CommandOptions{
 		SkipPermissions: req.SkipPermissions,
@@ -187,7 +199,7 @@ func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (ap
 	return api.MissionPreviewResponse{
 		Preamble:       preamble,
 		Items:          items,
-		Warnings:       warnings,
+		Warnings:       append(warnings, moduleWarnings...),
 		CommandPreview: domain.FormatCommandPreview(domain.ObservedArgv(h.runtime, argv)),
 		BriefPreview:   fullPrompt,
 		Cwd:            cwd,
@@ -202,6 +214,10 @@ func (h *Handler) Preview(projectSlug string, req api.MissionPreviewRequest) (ap
 func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.LaunchMissionRequest) (api.MissionView, bool, error) {
 	if !h.enableLaunch {
 		return api.MissionView{}, false, domain.ErrLaunchDisabled
+	}
+
+	if req.Host != "" {
+		return h.launchOnHost(ctx, firstNonEmpty(projectSlug, req.Project), req)
 	}
 
 	proj, cwd, err := h.resolveTarget(firstNonEmpty(projectSlug, req.Project), req.Cwd, true)
@@ -233,18 +249,15 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		Workflow:    req.Workflow,
 		Tags:        req.Tags,
 	})
-	if domain.AgentOf([]string{profCfg.Binary}) != "" {
-		preamble = domain.ComposeMissionContextPreamble(preamble, domain.MissionProtocolContext{
-			ProjectName: proj.Name,
-			ProjectSlug: proj.Slug,
-			Cwd:         cwd,
-			SpecsDir:    proj.SpecsDir,
-			SpecID:      req.SpecID,
-			Workflow:    req.Workflow,
-		})
-	}
 
-	fullPrompt := domain.InjectPreamble(preamble, req.Prompt)
+	_, fullPrompt, _ := h.composePrompt(ctx, profCfg, preamble, domain.MissionProtocolContext{
+		ProjectName: proj.Name,
+		ProjectSlug: proj.Slug,
+		Cwd:         cwd,
+		SpecsDir:    proj.SpecsDir,
+		SpecID:      req.SpecID,
+		Workflow:    req.Workflow,
+	}, req.Prompt)
 
 	prof, argv, env, err := h.profiles.BuildCommandWithOptions(req.Profile, req.Model, req.Effort, fullPrompt, domain.CommandOptions{
 		SkipPermissions: req.SkipPermissions,
@@ -282,6 +295,53 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		Env:            env,
 		Title:          title,
 	})
+}
+
+// composePrompt puts the mission protocol and the module block in front of
+// prompt. A block that would push the prompt over its limit loses the other
+// projects' details first and then goes entirely, so the map never costs a
+// launch; the warnings say what was left out.
+func (h *Handler) composePrompt(
+	ctx context.Context,
+	prof domain.ProfileConfig,
+	skillPreamble string,
+	protocol domain.MissionProtocolContext,
+	prompt string,
+) (string, string, []string) {
+	if domain.AgentOf([]string{prof.Binary}) == "" {
+		return skillPreamble, domain.InjectPreamble(skillPreamble, prompt), nil
+	}
+
+	var mods domain.ModuleContext
+	if h.modules != nil && protocol.ProjectSlug != "" {
+		mods = h.modules(ctx, protocol.ProjectSlug)
+	}
+
+	steps := []struct{ block, warning string }{
+		{mods.Full, ""},
+		{mods.Brief, "module map: the prompt is long, so the details of other projects were left out"},
+		{"", "module map: left out, the prompt has no room for it"},
+	}
+
+	var preamble, full string
+
+	warnings := slices.Clone(mods.Warnings)
+
+	for _, step := range steps {
+		protocol.Modules = step.block
+		preamble = domain.ComposeMissionContextPreamble(skillPreamble, protocol)
+		full = domain.InjectPreamble(preamble, prompt)
+
+		if len(full) <= domain.MaxPromptBytes || step.block == "" {
+			if step.warning != "" && mods.Full != "" {
+				warnings = append(warnings, step.warning)
+			}
+
+			break
+		}
+	}
+
+	return preamble, full, warnings
 }
 
 func (h *Handler) launchImmediate(
@@ -354,7 +414,19 @@ func (h *Handler) List(f domain.MissionFilter) []api.MissionView {
 		return []api.MissionView{}
 	}
 
-	return h.missions.List(f)
+	rows := h.missions.List(f)
+	if h.hosts == nil || h.hosts.BranchView == nil {
+		return rows
+	}
+
+	for i, m := range rows {
+		if m.Host != "" && m.Origin != domain.OriginTerminal {
+			b := h.hosts.BranchView(m.Project, m.SpecID, m.MissionID)
+			rows[i].Branch = &b
+		}
+	}
+
+	return rows
 }
 
 // Focus focuses an active mission in its runtime (requiring --enable-agent-launch).
@@ -372,11 +444,12 @@ func (h *Handler) Focus(ctx context.Context, missionID string) (api.FocusMission
 		return api.FocusMissionResponse{}, domain.ErrMissionNotActive
 	}
 
-	if h.runtime == nil {
+	rt := h.runtimeOf(m)
+	if rt == nil {
 		return api.FocusMissionResponse{}, domain.ErrRuntimeUnavailable
 	}
 
-	res, err := h.runtime.Focus(ctx, domain.HandleFromView(m))
+	res, err := rt.Focus(ctx, domain.HandleFromView(m))
 	if err != nil {
 		return api.FocusMissionResponse{}, err
 	}
@@ -395,32 +468,39 @@ func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendM
 		return api.SendMissionInputResponse{}, domain.ErrLaunchDisabled
 	}
 
-	val, isKey, err := normalizeSendInputReq(req)
-	if err != nil {
-		return api.SendMissionInputResponse{}, err
-	}
-
 	m, ok := h.missions.Get(missionID)
 	if !ok {
+		if _, _, err := normalizeSendInputReq(req, domain.ProfileConfig{}); err != nil {
+			return api.SendMissionInputResponse{}, err
+		}
+
 		return api.SendMissionInputResponse{}, domain.ErrMissionNotFound
+	}
+
+	profile, _ := h.profiles.Get(m.Profile)
+
+	val, isKey, err := normalizeSendInputReq(req, profile)
+	if err != nil {
+		return api.SendMissionInputResponse{}, err
 	}
 
 	if m.Status != domain.MissionStatusRunning {
 		return api.SendMissionInputResponse{}, domain.ErrMissionNotActive
 	}
 
-	if h.runtime == nil {
+	rt := h.runtimeOf(m)
+	if rt == nil {
 		return api.SendMissionInputResponse{}, domain.ErrRuntimeUnavailable
 	}
 
-	if err := h.deliverMissionInput(ctx, domain.HandleFromView(m), val, isKey); err != nil {
+	if err := deliverMissionInput(ctx, rt, domain.HandleFromView(m), val, isKey); err != nil {
 		return api.SendMissionInputResponse{}, err
 	}
 
-	// If the mission was waiting on the owner, immediately flip its projected
-	// activity state back to working so Inbox & Missions clear the waiting row
-	// without waiting for the next agent hook round-trip.
-	if m.ActivityState == domain.ActivityAwaitingPrompt || m.ActivityState == domain.ActivityAwaitingPermission {
+	// If the input answers what the mission waits on, flip its projected
+	// activity state back to working at once so Inbox & Missions clear the
+	// waiting row without waiting for the next agent hook round-trip.
+	if domain.InputAnswersWait(domain.ActivityStateOf(m), m.WaitKeys, val, isKey) {
 		pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 		defer cancel()
 
@@ -437,7 +517,9 @@ func (h *Handler) SendInput(ctx context.Context, missionID string, req api.SendM
 	}, nil
 }
 
-func normalizeSendInputReq(req api.SendMissionInputRequest) (string, bool, error) {
+// normalizeSendInputReq takes a key from the safe allowlist or one the
+// mission's profile declares (e.g. agy's ctrl+k for a subagent's command).
+func normalizeSendInputReq(req api.SendMissionInputRequest, profile domain.ProfileConfig) (string, bool, error) {
 	hasText := strings.TrimSpace(req.Text) != ""
 	hasKey := strings.TrimSpace(req.Key) != ""
 
@@ -446,6 +528,10 @@ func normalizeSendInputReq(req api.SendMissionInputRequest) (string, bool, error
 	}
 
 	if hasKey {
+		if k := strings.ToLower(strings.TrimSpace(req.Key)); profile.HasKey(k) {
+			return k, true, nil
+		}
+
 		key, err := domain.NormalizeMissionKey(req.Key)
 
 		return key, true, err
@@ -456,12 +542,12 @@ func normalizeSendInputReq(req api.SendMissionInputRequest) (string, bool, error
 	return text, false, err
 }
 
-func (h *Handler) deliverMissionInput(ctx context.Context, handle domain.LaunchHandle, val string, isKey bool) error {
+func deliverMissionInput(ctx context.Context, rt domain.Runtime, handle domain.LaunchHandle, val string, isKey bool) error {
 	if !isKey {
-		return h.runtime.SendInput(ctx, handle, val) //nolint:wrapcheck // runtime errors are already named
+		return rt.SendInput(ctx, handle, val) //nolint:wrapcheck // runtime errors are already named
 	}
 
-	ks, ok := h.runtime.(domain.KeySender)
+	ks, ok := rt.(domain.KeySender)
 	if !ok {
 		return domain.ErrRuntimeUnavailable
 	}
@@ -473,9 +559,13 @@ func (h *Handler) deliverMissionInput(ctx context.Context, handle domain.LaunchH
 func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, error) {
 	m, ok := h.missions.Get(missionID)
 
-	dec, err := domain.DecideStop(m, ok, h.enableLaunch, h.runtime != nil, "stopped by owner")
+	dec, err := domain.DecideStop(m, ok, h.enableLaunch, h.runtimeOf(m) != nil, "stopped by owner")
 	if err != nil {
 		return api.MissionView{}, err
+	}
+
+	if dec.CallRuntimeStop && m.Host != "" {
+		return h.stopOnHost(ctx, m)
 	}
 
 	if dec.CallRuntimeStop {

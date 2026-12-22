@@ -25,10 +25,17 @@ func WithPlanLookup(fn domain.PlanLookup) Option {
 	return func(h *Handler) { h.planLookup = fn }
 }
 
+// WithRetryCheck injects an eligibility predicate for manual wake delivery
+// retries so internal/inbox never imports internal/agents (ADR 0001).
+func WithRetryCheck(fn func(questionID string) bool) Option {
+	return func(h *Handler) { h.canRetry = fn }
+}
+
 // Handler serves GET /v1/questions/{id}.
 type Handler struct {
 	questions  *domain.Questions
 	planLookup domain.PlanLookup
+	canRetry   func(questionID string) bool
 }
 
 // New wires the slice.
@@ -59,6 +66,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if q.PlanID == "" && q.SpecID != "" && h.planLookup != nil {
 		q.PlanID = h.planLookup(q.Project, q.SpecID)
+	}
+
+	if h.canRetry != nil && q.Status == domain.StatusConfirmed && q.DeliveryError != "" {
+		q.CanRetryDelivery = h.canRetry(q.QuestionID)
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, q)

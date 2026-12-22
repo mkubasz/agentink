@@ -15,7 +15,7 @@ func (c *cli) device(args []string) error {
 	}
 
 	switch args[0] {
-	case "add":
+	case subcmdAdd:
 		return c.deviceAdd(args[1:])
 	case "revoke":
 		return c.deviceRevoke(args[1:])

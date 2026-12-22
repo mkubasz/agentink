@@ -276,3 +276,20 @@ func TestNewID_IsSortableUppercaseULID(t *testing.T) {
 		t.Fatalf("ids not monotonic: %s %s %s", a, b, c)
 	}
 }
+
+func TestNewIDAfter_SortsBehindAlsoWhenTheClockGoesBack(t *testing.T) {
+	t.Parallel()
+
+	now, prev := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), ""
+
+	for _, step := range []time.Duration{0, 0, -time.Hour, time.Minute, 2 * time.Hour} {
+		now = now.Add(step)
+
+		id := eventlog.NewIDAfter(prev, now)
+		if id <= prev || !eventlog.ValidID(id) {
+			t.Fatalf("%s after %s at %s", id, prev, now)
+		}
+
+		prev = id
+	}
+}

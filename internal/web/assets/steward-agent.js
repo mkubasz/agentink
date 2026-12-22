@@ -224,29 +224,39 @@ export class StewardPermissions {
  * Calls POST /v1/steward/chat and streams normalized StewardStreamChunk events.
  */
 export async function streamStewardInference({
+  sessionId,
   providerId,
   model,
   effort,
   temperature,
   systemPrompt,
   messages,
+  deltaMessages,
   tools,
   signal,
   onChunk,
 }) {
+  const payload = {
+    provider_id: providerId || '',
+    model: model || '',
+    effort: effort || '',
+    temperature,
+    system_prompt: systemPrompt || '',
+    messages,
+    tools,
+  };
+  if (sessionId) {
+    payload.session_id = sessionId;
+  }
+  if (Array.isArray(deltaMessages) && deltaMessages.length > 0) {
+    payload.delta_messages = deltaMessages;
+  }
+
   const res = await fetch('/v1/steward/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal,
-    body: JSON.stringify({
-      provider_id: providerId || '',
-      model: model || '',
-      effort: effort || '',
-      temperature,
-      system_prompt: systemPrompt || '',
-      messages,
-      tools,
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
@@ -258,7 +268,9 @@ export async function streamStewardInference({
       const raw = await res.text().catch(() => '');
       if (raw) errText = raw.slice(0, 300);
     }
-    throw new Error(errText);
+    const err = new Error(errText);
+    err.status = res.status;
+    throw err;
   }
 
   if (!res.body) {
@@ -314,6 +326,9 @@ export async function streamStewardInference({
  * gating, write-failure halt, attempt ledger, and no-progress stopping.
  */
 export async function runStewardTurn({
+  sessionId = '',
+  bootstrapped = false,
+  onBootstrapped = null,
   task,
   history,
   systemPrompt,
@@ -343,6 +358,8 @@ export async function runStewardTurn({
   const turnMessages = [];
   let finalText = '';
   let stopped = 'done';
+  let isWarmBootstrapped = Boolean(bootstrapped);
+  let pendingDelta = isWarmBootstrapped ? [{ role: 'user', content: task }] : null;
 
   for (let iteration = 0; iteration < maxIterations; iteration += 1) {
     if (signal?.aborted) {
@@ -358,15 +375,18 @@ export async function runStewardTurn({
     ];
 
     let text = '';
+    let sessionMode = '';
     const calls = [];
     try {
       await streamStewardInference({
+        sessionId,
         providerId,
         model,
         effort,
         temperature,
         systemPrompt,
         messages: requestMessages,
+        deltaMessages: sessionId && isWarmBootstrapped ? pendingDelta : undefined,
         tools: toolSchemas,
         signal,
         onChunk: (chunk) => {
@@ -379,6 +399,8 @@ export async function runStewardTurn({
             onEvent({ type: 'tool_use_start', call: chunk.tool_call });
           } else if (chunk.type === 'tool_use_end' && chunk.tool_call) {
             calls.push(chunk.tool_call);
+          } else if (chunk.type === 'done' && typeof chunk.session_mode === 'string') {
+            sessionMode = chunk.session_mode;
           }
         },
       });
@@ -388,8 +410,13 @@ export async function runStewardTurn({
         break;
       }
       const message = err instanceof Error ? err.message : String(err);
-      onEvent({ type: 'error', error: message });
-      return { finalText: text || `Inference failed: ${message}`, stopped: 'error', turnMessages };
+      onEvent({ type: 'error', error: message, status: err?.status || 0 });
+      return { finalText: text || `Inference failed: ${message}`, stopped: 'error', turnMessages, bootstrapped: isWarmBootstrapped };
+    }
+
+    if (sessionId) {
+      isWarmBootstrapped = sessionMode !== 'oneshot';
+      if (typeof onBootstrapped === 'function') onBootstrapped(isWarmBootstrapped);
     }
 
     onEvent({ type: 'assistant_message', text, toolCalls: calls });
@@ -405,6 +432,7 @@ export async function runStewardTurn({
       break;
     }
 
+    const toolDeltaStart = turnMessages.length;
     let batchHalted = false;
     for (const rawCall of calls) {
       if (signal?.aborted) {
@@ -479,6 +507,8 @@ export async function runStewardTurn({
 
     if (stopped === 'aborted') break;
 
+    pendingDelta = turnMessages.slice(toolDeltaStart);
+
     if (ledger.iterationsWithoutProgress(iteration + 1) >= NO_PROGRESS_LIMIT) {
       finalText = text;
       stopped = 'no-progress';
@@ -491,5 +521,5 @@ export async function runStewardTurn({
     }
   }
 
-  return { finalText, stopped, turnMessages };
+  return { finalText, stopped, turnMessages, bootstrapped: isWarmBootstrapped };
 }

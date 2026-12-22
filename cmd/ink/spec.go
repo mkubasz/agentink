@@ -59,8 +59,8 @@ func (c *cli) specList(args []string) error {
 	q := map[string]string{
 		keyProject: *project,
 		"plan_id":  *planID,
-		"column":   *column,
-		"area":     *area,
+		keyColumn:  *column,
+		keyArea:    *area,
 		keyStatus:  *status,
 	}
 	if *all {

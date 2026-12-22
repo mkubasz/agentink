@@ -21,7 +21,7 @@ func (c *cli) mission(args []string) error {
 		return c.missionList(args[1:])
 	case "preview":
 		return c.missionPreview(args[1:])
-	case "launch":
+	case subcmdLaunch:
 		return c.missionLaunch(args[1:])
 	case subcmdShow:
 		return c.missionShow(args[1:])
@@ -106,6 +106,7 @@ func (c *cli) missionPreview(args []string) error {
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug")
 	profile := fs.String("profile", "", "agent profile id")
+	host := fs.String("host", "", "a registered machine to run on (ink host ls)")
 	model := fs.String("model", "", "model override")
 	effort := fs.String("effort", "", "effort override")
 	specID := fs.String("spec-id", "", "optional spec id")
@@ -141,6 +142,7 @@ func (c *cli) missionPreview(args []string) error {
 	}
 
 	resp, err := c.client.PreviewMission(ctx, slug, api.MissionPreviewRequest{
+		Host:            *host,
 		Profile:         *profile,
 		Model:           *model,
 		Effort:          *effort,
@@ -181,6 +183,7 @@ func (c *cli) missionLaunch(args []string) error {
 	fs.SetOutput(io.Discard)
 	project := fs.String("project", "", "project slug")
 	profile := fs.String("profile", "", "agent profile id")
+	host := fs.String("host", "", "a registered machine to run on (ink host ls)")
 	model := fs.String("model", "", "model override")
 	effort := fs.String("effort", "", "effort override")
 	specID := fs.String("spec-id", "", "optional spec id")
@@ -221,13 +224,14 @@ func (c *cli) missionLaunch(args []string) error {
 	}
 
 	m, err := c.client.LaunchMission(ctx, slug, api.LaunchMissionRequest{
-		Profile:        *profile,
-		Model:          *model,
-		Effort:         *effort,
-		SpecID:         *specID,
-		Workflow:       *workflow,
-		Stage:          *stage,
-		Prompt:         prompt,
+		Host:            *host,
+		Profile:         *profile,
+		Model:           *model,
+		Effort:          *effort,
+		SpecID:          *specID,
+		Workflow:        *workflow,
+		Stage:           *stage,
+		Prompt:          prompt,
 		Tags:            []string(tags),
 		IdempotencyKey:  *idempKey,
 		SkipPermissions: *skipPermissions,
@@ -237,7 +241,12 @@ func (c *cli) missionLaunch(args []string) error {
 	}
 
 	return c.print(m, func() string {
-		return fmt.Sprintf("launched %s (%s · %s · %s)\n", m.MissionID, m.Project, m.Profile, m.Status)
+		where := ""
+		if m.Host != "" {
+			where = " · on " + m.Host
+		}
+
+		return fmt.Sprintf("launched %s (%s · %s · %s%s)\n", m.MissionID, m.Project, m.Profile, m.Status, where)
 	})
 }
 
@@ -462,11 +471,13 @@ func (c *cli) missionResume(args []string) error {
 		}
 
 		fmt.Fprintf(&b, "\nPending questions (%d):\n", len(res.PendingQuestions))
+
 		for _, q := range res.PendingQuestions {
 			fmt.Fprintf(&b, "  [ ] %s — %s (%s)\n", q.QuestionID, inert(q.Title), q.Status)
 		}
 
 		fmt.Fprintf(&b, "\nAnswered questions (%d):\n", len(res.AnsweredQuestions))
+
 		for _, q := range res.AnsweredQuestions {
 			ans := q.AnswerLabel
 			if ans == "" {

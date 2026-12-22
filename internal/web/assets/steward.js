@@ -61,6 +61,13 @@ function hasPopoverSupport() {
   return Object.hasOwn(HTMLElement.prototype, 'popover');
 }
 
+export function newStewardSessionId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `tab-${crypto.randomUUID()}`;
+  }
+  return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 export function createStewardController(host) {
   const state = {
     config: null,
@@ -69,6 +76,8 @@ export function createStewardController(host) {
     selectedProviderId: '',
     selectedModel: '',
     selectedEffort: null,
+    sessionId: newStewardSessionId(),
+    sessionBootstrapped: false,
     busy: false,
     abortController: null,
     testResultByProvider: new Map(),
@@ -98,6 +107,53 @@ export function createStewardController(host) {
 
   const tools = createStewardTools(host);
   const toolsByName = new Map(tools.map((t) => [t.name, t]));
+
+  const closedSessionIds = new Set();
+
+  function closeSessionOnHub(oldId, { keepalive = false } = {}) {
+    if (!oldId || closedSessionIds.has(oldId)) return;
+    closedSessionIds.add(oldId);
+    const url = `/v1/steward/sessions/${encodeURIComponent(oldId)}/close`;
+    if (keepalive) {
+      try {
+        if (typeof fetch === 'function') {
+          void fetch(url, {
+            method: 'POST',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+          }).catch(() => {});
+          return;
+        }
+      } catch {
+        // Fall through to sendBeacon JSON Blob fallback below.
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function' && typeof Blob !== 'undefined') {
+        try {
+          navigator.sendBeacon(url, new Blob(['{}'], { type: 'application/json' }));
+        } catch {
+          // Best-effort tab unload close.
+        }
+      }
+      return;
+    }
+    if (typeof fetch === 'function') {
+      void fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }).catch(() => {});
+    }
+  }
+
+  function rotateSession({ closeOld = true } = {}) {
+    const oldId = state.sessionId;
+    state.sessionId = newStewardSessionId();
+    state.sessionBootstrapped = false;
+    if (closeOld && oldId) {
+      closeSessionOnHub(oldId, { keepalive: false });
+    }
+  }
 
   function tr() {
     return STEWARD_I18N[state.language] || STEWARD_I18N.en;
@@ -132,6 +188,11 @@ export function createStewardController(host) {
     if (topBtn) {
       topBtn.classList.toggle('is-open', open);
       topBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    const zenBtn = document.getElementById('zen-steward-btn');
+    if (zenBtn) {
+      zenBtn.classList.toggle('is-active', open);
+      zenBtn.setAttribute('aria-pressed', open ? 'true' : 'false');
     }
     if (open && window.innerWidth < 1560 && typeof host.onDockOpenedNarrow === 'function') {
       host.onDockOpenedNarrow();
@@ -373,13 +434,38 @@ export function createStewardController(host) {
     } else if (ev.type === 'error') {
       state.streamingText = '';
       state.streamingThinking = '';
-      state.items.push({ kind: 'error', id: `e_${Date.now()}`, text: ev.error });
+      const t = tr();
+      let msg = ev.error;
+      if (ev.status === 429) msg = t.sessionLimitErr || ev.error;
+      else if (ev.status === 409 && !msg) msg = t.sessionBusyErr || ev.error;
+      state.items.push({ kind: 'error', id: `e_${Date.now()}`, text: msg });
       chatSheet.renderSheetMessages();
     }
   }
 
   function activeTabContextChip() {
     const snap = host.getEstateSnapshot ? host.getEstateSnapshot() : {};
+    if (snap.zenMode && snap.activeZenMission) {
+      const zm = snap.activeZenMission;
+      const profile = zm.profile || 'agent';
+      const project = zm.project || (state.language === 'pl' ? 'globalna' : 'global');
+      const st = zm.state || zm.status || 'active';
+      const pending = Array.isArray(zm.pending_decisions) ? zm.pending_decisions : [];
+      const pendingSummary = pending.length
+        ? `${pending.length} (${pending.map((d) => d.question_id || d.title).filter(Boolean).join(', ')})`
+        : '0';
+      return {
+        label: `Zen: ${profile} · ${project} (${st})`,
+        promptNote: `[Active UI Tab Context] Zen Mode — mission_id: ${zm.mission_id}, profile: ${profile}, project: ${project}, state: ${st}${zm.latest_command ? `, latest_command: ${zm.latest_command}` : ''}, pending_decisions: ${pendingSummary}.`,
+      };
+    }
+    if (snap.zenMode) {
+      const proj = snap.projectFilter || (state.language === 'pl' ? 'wszystkie projekty' : 'all projects');
+      return {
+        label: `Zen: ${proj}`,
+        promptNote: `[Active UI Tab Context] Zen Mode (no active agent tab), Project filter: ${proj}, Open questions: ${snap.openQuestions ?? 0}, Active missions: ${snap.activeMissions ?? 0}.`,
+      };
+    }
     const view = snap.activeView || 'village';
     const proj = snap.projectFilter || (state.language === 'pl' ? 'wszystkie projekty' : 'all projects');
     const prefix = tr().ctxTabPrefix || 'Tab';
@@ -575,9 +661,18 @@ export function createStewardController(host) {
 
     const active = activeProviderObj();
     const historySnapshot = state.chatHistory.slice(-16);
+    const turnSessionId = state.sessionId;
+    const turnBootstrapped = state.sessionBootstrapped;
 
     try {
       const result = await runStewardTurn({
+        sessionId: turnSessionId,
+        bootstrapped: turnBootstrapped,
+        onBootstrapped: (val) => {
+          if (state.sessionId === turnSessionId) {
+            state.sessionBootstrapped = Boolean(val);
+          }
+        },
         task: taskWithContext,
         history: historySnapshot,
         systemPrompt: buildStewardSystemPrompt(state.language),
@@ -625,13 +720,19 @@ export function createStewardController(host) {
     }
   }
 
-  function stopRun() {
+  function abortActiveTurn() {
     permissions.cancelPending();
     if (state.abortController) state.abortController.abort();
   }
 
+  function stopRun() {
+    abortActiveTurn();
+    rotateSession({ closeOld: true });
+  }
+
   function clearChat() {
-    stopRun();
+    abortActiveTurn();
+    rotateSession({ closeOld: true });
     permissions.resetConversation();
     state.items = [];
     state.chatHistory = [];
@@ -668,6 +769,7 @@ export function createStewardController(host) {
     sendMessage,
     openVizStudio: (opts) => vizStudio.open(opts),
     renderContextTray,
+    onSessionConfigChange: () => rotateSession({ closeOld: true }),
   });
 
   profileDialog = createStewardProfileDialog({
@@ -805,6 +907,13 @@ export function createStewardController(host) {
       }
     });
 
+    // Close warm CLI session when the browser tab unloads or reloads (keeping drawer hide warm).
+    const handleTabUnload = () => {
+      closeSessionOnHub(state.sessionId, { keepalive: true });
+    };
+    window.addEventListener('pagehide', handleTabUnload);
+    window.addEventListener('beforeunload', handleTabUnload);
+
     syncLocalizedChrome();
     chatSheet.renderSheetMessages();
     void loadConfig();
@@ -822,6 +931,12 @@ export function createStewardController(host) {
     askAboutDecision,
     askAboutOrder,
     refreshContextTray: renderContextTray,
+    refreshContextChip: renderContextTray,
     openVizStudio: (opts) => vizStudio.open(opts),
+    getSessionId: () => state.sessionId,
+    isSessionBootstrapped: () => state.sessionBootstrapped,
+    stopRun,
+    clearChat,
+    sendMessage,
   };
 }

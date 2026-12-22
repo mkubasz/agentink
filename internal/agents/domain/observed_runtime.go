@@ -89,7 +89,7 @@ func ClaudeHookSettingsWithFallback(fallbackBin string) []byte {
 	cmd := HookCommandWithFallback(AgentClaude, fallbackBin)
 
 	for _, ev := range claudeHookEvents {
-		g := group{Hooks: []hook{{Type: "command", Command: cmd, Timeout: 2, Async: true}}}
+		g := group{Hooks: []hook{{Type: hookTypeCommand, Command: cmd, Timeout: 2, Async: true}}}
 		if claudeToolEvents[ev] {
 			g.Matcher = "*"
 		}
@@ -130,7 +130,7 @@ func AgyHookFileWithFallback(fallbackBin string) []byte {
 		Hooks   []hook `json:"hooks"`
 	}
 
-	h := hook{Type: "command", Command: HookCommandWithFallback(AgentAgy, fallbackBin), Timeout: 2}
+	h := hook{Type: hookTypeCommand, Command: HookCommandWithFallback(AgentAgy, fallbackBin), Timeout: 2}
 	events := make(map[string]any, len(agyHookEvents))
 
 	for _, ev := range agyHookEvents {

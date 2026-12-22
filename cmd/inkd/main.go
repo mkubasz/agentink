@@ -14,10 +14,12 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/grpcapi"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 )
@@ -43,6 +45,7 @@ type daemonFlags struct {
 	httpAllowAny      bool
 	httpAllowedHosts  string
 	httpTrustProxy    bool
+	hostListen        string
 	webDir            string
 	render            string
 	obsidianBackup    string
@@ -77,6 +80,7 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.BoolVar(&f.httpAllowAny, "http-allow-any", false, "let the HTTP listener bind outside loopback (development only)")
 	fs.StringVar(&f.httpAllowedHosts, "http-allowed-hosts", "", "comma-separated extra Host names the panel accepts behind a reverse proxy (default $"+config.EnvHTTPAllowedHosts+")")
 	fs.BoolVar(&f.httpTrustProxy, "http-trust-proxy", false, "an authenticating reverse proxy fronts the panel: lift the mission/file endpoint refusal of --http-allow-any (default $"+config.EnvHTTPTrustProxy+" or false; needs --http-allowed-hosts and --http-allow-any)")
+	fs.StringVar(&f.hostListen, "host-listen", "", "loopback host:port for registered machines, reached through an SSH tunnel (default $"+config.EnvHostListen+" or off)")
 	fs.StringVar(&f.webDir, "web-dir", "", "serve browser panel assets from disk instead of embed.FS for live dev reload (default $"+config.EnvWebDir+")")
 	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
 	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
@@ -136,6 +140,10 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 
 	if f.set["http-trust-proxy"] {
 		cfg.HTTPTrustProxy = f.httpTrustProxy
+	}
+
+	if f.hostListen != "" {
+		cfg.HostListen = strings.TrimSpace(f.hostListen)
 	}
 
 	if f.webDir != "" {
@@ -223,6 +231,7 @@ type boundListener struct {
 	name    string
 	ln      net.Listener
 	handler http.Handler
+	host    *grpcapi.Server // set instead of handler on the machines' port
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -281,6 +290,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return serveAll(ctx, listeners, a, logger, stderr)
 }
 
+// grpcLogger guards gRPC's one logger of the process.
+var grpcLogger sync.Once
+
 func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io.Writer, logger *slog.Logger) ([]boundListener, error) {
 	var out []boundListener
 
@@ -335,12 +347,32 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 		fmt.Fprintf(stdout, "readers' share at %s\n", a.ShareURL())
 	}
 
+	if cfg.HostLinkOn() {
+		hostLn, err := grpcapi.Listen(ctx, cfg.HostListen)
+		if err != nil {
+			closeAll()
+
+			return nil, err
+		}
+
+		grpcLogger.Do(func() { grpcapi.UseLogger(logger) })
+		a.SetHostAddr(hostLn.Addr().String())
+		out = append(out, boundListener{name: "host-link", ln: hostLn, host: a.HostServer()})
+		fmt.Fprintf(stdout, "machines' port at %s\n", hostLn.Addr())
+	}
+
 	return out, nil
 }
 
 func serveAll(ctx context.Context, listeners []boundListener, a *app.App, logger *slog.Logger, stderr io.Writer) int {
 	units := make([]lifecycleUnit, 0, len(listeners)+2)
 	for _, bl := range listeners {
+		if bl.host != nil {
+			units = append(units, hostLinkUnit(bl.name, bl.ln, bl.host))
+
+			continue
+		}
+
 		units = append(units, httpServerUnit(ctx, bl.name, bl.ln, bl.handler, logger))
 	}
 

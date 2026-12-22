@@ -35,12 +35,19 @@ func WithQuery(fn QueryFunc) Option {
 	return func(h *Handler) { h.query = fn }
 }
 
+// WithRetryCheck injects an eligibility predicate for manual wake delivery
+// retries so internal/inbox never imports internal/agents (ADR 0001).
+func WithRetryCheck(fn func(questionID string) bool) Option {
+	return func(h *Handler) { h.canRetry = fn }
+}
+
 // Handler serves GET /v1/inbox[?project=&status=&spec_id=&plan_id=&area=&tag=].
 type Handler struct {
 	inbox      *domain.Inbox
 	questions  *domain.Questions
 	planLookup domain.PlanLookup
 	query      QueryFunc
+	canRetry   func(questionID string) bool
 }
 
 // New wires the slice.
@@ -64,19 +71,33 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if h.query != nil && hasAdvancedFilter(filter) {
 		if rows, err := h.query(r.Context(), filter); err == nil {
-			httpapi.WriteJSON(w, http.StatusOK, rows)
+			httpapi.WriteJSON(w, http.StatusOK, h.applyRetryCheck(rows))
 
 			return
 		}
 	}
 
 	if h.questions != nil {
-		httpapi.WriteJSON(w, http.StatusOK, h.questions.Rows(filter, h.planLookup))
+		httpapi.WriteJSON(w, http.StatusOK, h.applyRetryCheck(h.questions.Rows(filter, h.planLookup)))
 
 		return
 	}
 
-	httpapi.WriteJSON(w, http.StatusOK, h.fallbackRows(filter.Project))
+	httpapi.WriteJSON(w, http.StatusOK, h.applyRetryCheck(h.fallbackRows(filter.Project)))
+}
+
+func (h *Handler) applyRetryCheck(rows []api.InboxRow) []api.InboxRow {
+	if h.canRetry == nil {
+		return rows
+	}
+
+	for i := range rows {
+		if rows[i].Status == domain.StatusConfirmed && rows[i].DeliveryError != "" {
+			rows[i].CanRetryDelivery = h.canRetry(rows[i].QuestionID)
+		}
+	}
+
+	return rows
 }
 
 func parseFilter(r *http.Request) domain.InboxFilter {

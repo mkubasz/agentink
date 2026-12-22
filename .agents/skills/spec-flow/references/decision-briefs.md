@@ -73,7 +73,7 @@ It is its own closing paragraph, not a tag on option A.
 
 1. **The letter**, and how firmly: _A_, or _A, narrowly_ when it is close. No recommendation is allowed only for a pure preference, and then the paragraph says so and why.
 2. **The reason in the owner's terms**: what it keeps of what they already decided or asked for, and what it removes. Cite the finding in Work it rests on.
-3. **What would change it**: the one condition under which the actor would recommend another letter. This is what the owner checks against what only they know.
+3. **What would change it**: the one condition under which the actor would recommend another letter. This is what the owner checks against what only they know. When the records can answer that condition, measure it before the question is sent and write the number here; leave to the owner only what they alone know. INK-17's AQ2 said "C, if agents often change files by command" while the hub's log already held a finished Claude mission with 187 `Bash` calls and 0 recognised writes.
 4. **The way back**: what it costs to change this answer later — a line switched, a migration, a name other code depends on.
 
 When the previous round was taken whole as recommended, the highest-stakes question also carries the strongest honest case for the option not recommended.

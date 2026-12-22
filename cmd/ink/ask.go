@@ -94,7 +94,21 @@ func (c *cli) ask(args []string) error {
 		return err
 	}
 
-	return c.print(q, func() string { return formatQuestion(q) })
+	if err := c.print(q, func() string { return formatQuestion(q) }); err != nil {
+		return err
+	}
+
+	return refusal(q)
+}
+
+// refusal is the error of a question that the hub refused: asked on a registered
+// machine, it will never be answered.
+func refusal(q api.Question) error {
+	if q.Status != statusRefused {
+		return nil
+	}
+
+	return fmt.Errorf("question %s was refused by the hub: %s", q.QuestionID, q.Refusal)
 }
 
 func enrichQuestion(raw json.RawMessage, opts askOptions, getenv func(string) string) (json.RawMessage, error) {
@@ -108,7 +122,7 @@ func enrichQuestion(raw json.RawMessage, opts askOptions, getenv func(string) st
 		missionID = strings.TrimSpace(getenv("AGENTINK_MISSION_ID"))
 	}
 
-	if opts.specID == "" && missionID == "" && opts.roundID == "" && opts.planID == "" && opts.area == "" && len(opts.tags) == 0 {
+	if !opts.overridesQuestion(missionID) {
 		return raw, nil
 	}
 
@@ -117,39 +131,50 @@ func enrichQuestion(raw json.RawMessage, opts askOptions, getenv func(string) st
 		return nil, fmt.Errorf("ink ask: question must be a JSON object: %w", err)
 	}
 
+	applyAskOverrides(q, opts, missionID)
+
+	return json.Marshal(q)
+}
+
+// overridesQuestion reports whether any option, or the resolved mission id,
+// sets a field on the question.
+func (o askOptions) overridesQuestion(missionID string) bool {
+	return o.specID != "" || missionID != "" || o.roundID != "" || o.planID != "" || o.area != "" || len(o.tags) > 0
+}
+
+// applyAskOverrides writes the options' fields into the question. A mission id
+// from the environment never replaces one the question already carries.
+func applyAskOverrides(q map[string]json.RawMessage, opts askOptions, missionID string) {
 	if opts.specID != "" {
-		b, _ := json.Marshal(opts.specID)
-		q["spec_id"] = b
+		setQuestionField(q, "spec_id", opts.specID)
 	}
 
 	if missionID != "" {
 		if _, exists := q["mission_id"]; !exists || opts.missionID != "" {
-			b, _ := json.Marshal(missionID)
-			q["mission_id"] = b
+			setQuestionField(q, "mission_id", missionID)
 		}
 	}
 
 	if opts.roundID != "" {
-		b, _ := json.Marshal(opts.roundID)
-		q["round_id"] = b
+		setQuestionField(q, "round_id", opts.roundID)
 	}
 
 	if opts.planID != "" {
-		b, _ := json.Marshal(opts.planID)
-		q["plan_id"] = b
+		setQuestionField(q, "plan_id", opts.planID)
 	}
 
 	if opts.area != "" {
-		b, _ := json.Marshal(opts.area)
-		q["area"] = b
+		setQuestionField(q, keyArea, opts.area)
 	}
 
 	if len(opts.tags) > 0 {
-		b, _ := json.Marshal([]string(opts.tags))
-		q["tags"] = b
+		setQuestionField(q, "tags", []string(opts.tags))
 	}
+}
 
-	return json.Marshal(q)
+func setQuestionField(q map[string]json.RawMessage, key string, value any) {
+	b, _ := json.Marshal(value)
+	q[key] = b
 }
 
 func (c *cli) readQuestion(arg string) (json.RawMessage, error) {
@@ -210,15 +235,15 @@ func withAgent(raw json.RawMessage, getenv func(string) string) (json.RawMessage
 func agentFromEnv(getenv func(string) string) map[string]any {
 	if pane := getenv("HERDR_PANE_ID"); pane != "" {
 		return map[string]any{
-			"orchestrator": "herdr",
-			"herdr":        compact(map[string]string{"pane_id": pane, "workspace_id": getenv("HERDR_WORKSPACE_ID"), "tab_id": getenv("HERDR_TAB_ID")}),
+			keyOrchestrator: "herdr",
+			"herdr":         compact(map[string]string{"pane_id": pane, "workspace_id": getenv("HERDR_WORKSPACE_ID"), "tab_id": getenv("HERDR_TAB_ID")}),
 		}
 	}
 
 	if block, session := getenv("REX_BLOCK"), getenv("REX_SESSION"); block != "" || session != "" {
 		return map[string]any{
-			"orchestrator": "rex",
-			"rex":          compact(map[string]string{"session": session, "block": block, "server": getenv("REX_SERVER")}),
+			keyOrchestrator: "rex",
+			"rex":           compact(map[string]string{"session": session, "block": block, "server": getenv("REX_SERVER")}),
 		}
 	}
 

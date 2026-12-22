@@ -11,11 +11,13 @@ const EVENT_TYPES = [
   'AnswerConfirmed',
   'AnswerBatchConfirmed',
   'AnswerDelivered',
+  'DeliveryFailed',
   'InkReceived',
   'PagePublished',
   'SpecChanged',
   'SpecsRescanned',
   'ProjectRegistered',
+  'ProjectModulesSet',
   'MissionQueued',
   'MissionLaunching',
   'MissionRunning',
@@ -24,6 +26,8 @@ const EVENT_TYPES = [
   'MissionStopped',
   'MissionReopened',
   'MissionStateChanged',
+  'MissionRuntimeUpdated',
+  'MissionBranchChanged',
   'ScoutExpeditionCreated',
   'ScoutExpeditionLaunched',
   'ScoutExpeditionStopped',
@@ -31,6 +35,7 @@ const EVENT_TYPES = [
   'VillageLayoutUpdated',
   'WorldSelected',
   'KnowledgeUpdated',
+  'OrdersUpdated',
 ];
 
 /** @type {Set<MessagePort>} */

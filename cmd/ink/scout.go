@@ -26,7 +26,7 @@ func (c *cli) scout(args []string) error {
 		return c.scoutShow(args[1:])
 	case "new":
 		return c.scoutNew(args[1:])
-	case "launch":
+	case subcmdLaunch:
 		return c.scoutLaunch(args[1:])
 	case "step":
 		return c.scoutStep(args[1:])
@@ -379,7 +379,7 @@ func buildScoutQuestionJSON(
 		"title":    strings.TrimSpace(title),
 		"critical": critical,
 		"round_id": "scout-" + exp.ID,
-		"area":     keyScout,
+		keyArea:    keyScout,
 		"tags":     []string{keyScout, "scout/" + exp.ID},
 	}
 

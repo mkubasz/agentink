@@ -34,7 +34,8 @@ at `light` and `medium` the close follows in this run. Red:
 this run, under the cycle's cap of two rounds).
 In `subagents` mode the subagent writes `## Work` and `## Clarify` and returns;
 the session writes `## Feedback` and the gate results, runs the verification,
-commits and bumps.
+commits and bumps. On a host (`FLOW_MODE=folder`, INK-19) the spec reaches the hub
+through ink and the daemon: nothing of it is staged or committed, and nothing is pushed.
 
 ## Brief
 You are qa. **Never fabricate a result.** A row records the command, the place and
@@ -80,7 +81,12 @@ Feedback stayed empty, and the spec sat `qa / blocked` until a plans review on 1
 
 ### Feedback
 Write *Result* into each gate row of the spec — `✅ <what it showed>` or
-`❌ <what it showed>` — and the verification line above the table. Red: add
+`❌ <what it showed>` — and the verification line above the table. A Result cell
+holds no `|`: a reading that has one (vitest's `1 passed | 18 skipped`) is
+written with `,`. After writing the Results and before the commit, `grep '^| G'
+"$SPEC" | awk -F'|' '{print NF}' | sort -u` prints one number, the header's.
+UB-37's G1–G4 split and stayed in `open_rows`, and a stray `||` in every row
+went into qa's commit until the close. Red: add
 `- [ ] fix: <row>` under the spec's tasks for each red row, and say in
 `## Feedback` what is red and why; the fix is the developer's, and then the red rows
 and anything the fix could have moved run again. Green: `## Feedback` with what was

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,14 +24,23 @@ import (
 func daemon(t *testing.T) (socket, dataDir string) {
 	t.Helper()
 
-	dir := t.TempDir()
-	dataDir = filepath.Join(dir, "data")
-	socket = filepath.Join(dir, "d.sock")
+	dataDir = filepath.Join(t.TempDir(), "data")
+	socket = filepath.Join(shortSocketDir(t), "d.sock")
 
 	a, err := app.New(config.Config{DataDir: dataDir, SocketPath: socket}, "test", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	t.Cleanup(func() { _ = a.Close() })
+	serveOn(t, socket, a.Handler())
+
+	return socket, dataDir
+}
+
+// serveOn serves the hub's agent side on socket until the test ends.
+func serveOn(t *testing.T, socket string, h http.Handler) {
+	t.Helper()
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -42,11 +52,22 @@ func daemon(t *testing.T) (socket, dataDir string) {
 
 	done := make(chan struct{})
 
-	go func() { _ = httpapi.Serve(ctx, ln, a.Handler()); close(done) }()
+	go func() { _ = httpapi.Serve(ctx, ln, h); close(done) }()
 
-	t.Cleanup(func() { cancel(); <-done; _ = a.Close() })
+	t.Cleanup(func() { cancel(); <-done })
+}
 
-	return socket, dataDir
+func shortSocketDir(t *testing.T) string {
+	t.Helper()
+
+	dir, err := os.MkdirTemp("", "ink") //nolint:usetesting // t.TempDir carries the test name, which can pass the 104-byte limit of a macOS socket path
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	return dir
 }
 
 type result struct {
@@ -244,19 +265,8 @@ func confirmInLog(t *testing.T, dataDir, questionID string) string {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-
-	ln, err := httpapi.ListenUnix(ctx, socket)
-	if err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-
-	done := make(chan struct{})
-
-	go func() { _ = httpapi.Serve(ctx, ln, a.Handler()); close(done) }()
-
-	t.Cleanup(func() { cancel(); <-done; _ = a.Close() })
+	t.Cleanup(func() { _ = a.Close() })
+	serveOn(t, socket, a.Handler())
 
 	return socket
 }

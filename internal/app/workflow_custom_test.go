@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	testStageDone  = "done"
-	testProfileAgy = "agy"
+	testStageDone       = "done"
+	testProfileAgy      = "agy"
+	testProjectAgentInk = "agentink"
+	testProjectDemo     = "demo"
 )
 
 func TestApp_WorkflowStudioPresetsSyncAndTransform(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -124,14 +125,7 @@ func (s *Store) persistLocked() error {
 		return fmt.Errorf("knowledge: mkdir: %w", err)
 	}
 
-	ordered := make([]api.DecisionEnrichment, 0, len(s.items))
-	for _, it := range s.items {
-		ordered = append(ordered, it)
-	}
-
-	sort.Slice(ordered, func(i, j int) bool {
-		return ordered[i].QuestionID < ordered[j].QuestionID
-	})
+	ordered := s.orderedItemsLocked()
 
 	tmp, err := os.CreateTemp(dir, "decision-graph-*.tmp")
 	if err != nil {
@@ -152,7 +146,45 @@ func (s *Store) persistLocked() error {
 		return fmt.Errorf("knowledge: chmod temp: %w", err)
 	}
 
-	bw := bufio.NewWriter(tmp)
+	if err := writeEnrichmentLines(tmp, ordered); err != nil {
+		return err
+	}
+
+	if err := tmp.Sync(); err != nil {
+		return fmt.Errorf("knowledge: sync temp: %w", err)
+	}
+
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("knowledge: close temp: %w", err)
+	}
+
+	if err := os.Rename(tmpPath, s.path); err != nil {
+		return fmt.Errorf("knowledge: rename store: %w", err)
+	}
+
+	ok = true
+
+	return nil
+}
+
+// orderedItemsLocked returns the stored enrichments sorted by question ID.
+func (s *Store) orderedItemsLocked() []api.DecisionEnrichment {
+	ordered := make([]api.DecisionEnrichment, 0, len(s.items))
+	for _, it := range s.items {
+		ordered = append(ordered, it)
+	}
+
+	sort.Slice(ordered, func(i, j int) bool {
+		return ordered[i].QuestionID < ordered[j].QuestionID
+	})
+
+	return ordered
+}
+
+// writeEnrichmentLines writes one JSON line per enrichment and flushes them.
+func writeEnrichmentLines(w io.Writer, ordered []api.DecisionEnrichment) error {
+	bw := bufio.NewWriter(w)
+
 	for _, it := range ordered {
 		line, err := json.Marshal(it)
 		if err != nil {
@@ -171,20 +203,6 @@ func (s *Store) persistLocked() error {
 	if err := bw.Flush(); err != nil {
 		return fmt.Errorf("knowledge: flush temp: %w", err)
 	}
-
-	if err := tmp.Sync(); err != nil {
-		return fmt.Errorf("knowledge: sync temp: %w", err)
-	}
-
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("knowledge: close temp: %w", err)
-	}
-
-	if err := os.Rename(tmpPath, s.path); err != nil {
-		return fmt.Errorf("knowledge: rename store: %w", err)
-	}
-
-	ok = true
 
 	return nil
 }

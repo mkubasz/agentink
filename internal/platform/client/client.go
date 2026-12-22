@@ -119,6 +119,8 @@ func (c *Client) Question(ctx context.Context, id string) (api.Question, error) 
 	return out, c.call(ctx, http.MethodGet, "/v1/questions/"+url.PathEscape(id), nil, &out)
 }
 
+const hostsPath = "/v1/hosts"
+
 // AddDevice registers a reader and returns its token once.
 func (c *Client) AddDevice(ctx context.Context, req api.AddDeviceRequest) (api.AddDeviceResponse, error) {
 	var out api.AddDeviceResponse
@@ -140,6 +142,46 @@ func (c *Client) Devices(ctx context.Context) ([]api.Device, error) {
 	return out, c.call(ctx, http.MethodGet, "/v1/devices", nil, &out)
 }
 
+// AddHost registers a machine, or renews its code, and returns the code once.
+func (c *Client) AddHost(ctx context.Context, req api.AddHostRequest) (api.AddHostResponse, error) {
+	var out api.AddHostResponse
+
+	return out, c.call(ctx, http.MethodPost, hostsPath, req, &out)
+}
+
+// Hosts lists the registered machines.
+func (c *Client) Hosts(ctx context.Context) (api.HostsResponse, error) {
+	var out api.HostsResponse
+
+	return out, c.call(ctx, http.MethodGet, hostsPath, nil, &out)
+}
+
+// AllowHost lets a machine see one more project.
+func (c *Client) AllowHost(ctx context.Context, name, project string) (api.Host, error) {
+	var out api.Host
+
+	return out, c.call(ctx, http.MethodPost, hostsPath+"/"+url.PathEscape(name)+"/projects/"+url.PathEscape(project), nil, &out)
+}
+
+// SetHostAddress sets where the Mac reaches a machine over SSH.
+func (c *Client) SetHostAddress(ctx context.Context, name, ssh string) (api.Host, error) {
+	var out api.Host
+
+	return out, c.call(ctx, http.MethodPost, hostsPath+"/"+url.PathEscape(name)+"/ssh", api.HostAddressRequest{SSH: ssh}, &out)
+}
+
+// RevokeHost ends a machine's access; stop ends its running missions first.
+func (c *Client) RevokeHost(ctx context.Context, name string, stop bool) error {
+	path := hostsPath + "/" + url.PathEscape(name)
+	if stop {
+		path += "?stop=true"
+	}
+
+	var out struct{}
+
+	return c.call(ctx, http.MethodDelete, path, nil, &out)
+}
+
 // RegisterProject adds a project.
 func (c *Client) RegisterProject(ctx context.Context, req api.RegisterProjectRequest) (api.Project, error) {
 	var out api.Project
@@ -152,6 +194,13 @@ func (c *Client) Projects(ctx context.Context) ([]api.Project, error) {
 	var out []api.Project
 
 	return out, c.call(ctx, http.MethodGet, "/v1/projects", nil, &out)
+}
+
+// Modules reads a project's module map.
+func (c *Client) Modules(ctx context.Context, project string) (api.ProjectModulesResponse, error) {
+	var out api.ProjectModulesResponse
+
+	return out, c.call(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(project)+"/modules", nil, &out)
 }
 
 // ConfirmAnswer submits a confirmed answer to a question.
@@ -242,7 +291,7 @@ func (c *Client) readWaitStream(ctx context.Context, body io.Reader, id string) 
 			continue
 		}
 
-		if strings.HasPrefix(trimmed, "data:") && (eventType == "AnswerConfirmed" || eventType == "AnswerDelivered" || eventType == "QuestionWithdrawn") {
+		if strings.HasPrefix(trimmed, "data:") && settles(eventType) {
 			fetchCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			q, qErr := c.Question(fetchCtx, id)
 
@@ -256,9 +305,20 @@ func (c *Client) readWaitStream(ctx context.Context, body io.Reader, id string) 
 }
 
 // isSettled reports whether waiting is over: the owner answered, or the
-// question was withdrawn and will never be answered.
+// question was withdrawn or, asked on a registered machine, refused by the hub,
+// and will never be answered.
 func isSettled(status string) bool {
-	return status == "confirmed" || status == "delivered" || status == "withdrawn"
+	return status == "confirmed" || status == "delivered" || status == "withdrawn" || status == "refused"
+}
+
+// settles is true for the events after which a question may be settled.
+func settles(event string) bool {
+	switch event {
+	case "AnswerConfirmed", "AnswerDelivered", "QuestionWithdrawn", "QuestionRefused":
+		return true
+	default:
+		return false
+	}
 }
 
 // Specs lists spec summaries matching optional query filters.

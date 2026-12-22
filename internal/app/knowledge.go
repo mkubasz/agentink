@@ -405,6 +405,7 @@ func (s stewardCompleterAdapter) resolveCheapestProvider(providerID string) (ste
 	}
 
 	pub := s.vault.Public()
+
 	avail := make(map[string]api.StewardProviderPublic, len(pub.Providers))
 	for _, p := range pub.Providers {
 		if p.Enabled && p.Available {

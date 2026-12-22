@@ -12,6 +12,7 @@ func TestInstallClaudeGlobalHooks_MergesPreservesExistingAndIsIdempotent(t *test
 	t.Parallel()
 
 	home := t.TempDir()
+
 	claudeDir := filepath.Join(home, ".claude")
 	if err := os.MkdirAll(claudeDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -31,6 +32,7 @@ func TestInstallClaudeGlobalHooks_MergesPreservesExistingAndIsIdempotent(t *test
   }
 }
 `
+
 	settingsPath := filepath.Join(claudeDir, "settings.json")
 	if err := os.WriteFile(settingsPath, []byte(existing), 0o600); err != nil {
 		t.Fatal(err)
@@ -45,7 +47,25 @@ func TestInstallClaudeGlobalHooks_MergesPreservesExistingAndIsIdempotent(t *test
 		t.Fatalf("first install = %+v, want changed/updated", res)
 	}
 
-	raw, err := os.ReadFile(settingsPath)
+	assertClaudeSettingsMerged(t, settingsPath)
+
+	// Second call is idempotent.
+	res2, err := InstallClaudeGlobalHooks(home, "/opt/agentink/bin/ink", false)
+	if err != nil {
+		t.Fatalf("second InstallClaudeGlobalHooks: %v", err)
+	}
+
+	if res2.Changed || res2.Status != "unchanged" {
+		t.Fatalf("second install = %+v, want unchanged", res2)
+	}
+}
+
+// assertClaudeSettingsMerged checks that the installed settings keep the user's
+// own model and hook next to the AgentInk hook.
+func assertClaudeSettingsMerged(t *testing.T, settingsPath string) {
+	t.Helper()
+
+	raw, err := os.ReadFile(settingsPath) //nolint:gosec // test temp dir path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +80,7 @@ func TestInstallClaudeGlobalHooks_MergesPreservesExistingAndIsIdempotent(t *test
 	}
 
 	hooks, _ := doc["hooks"].(map[string]any)
+
 	preTool, _ := hooks["PreToolUse"].([]any)
 	if len(preTool) != 2 {
 		t.Fatalf("PreToolUse groups = %d, want 2 (user + agentink): %+v", len(preTool), preTool)
@@ -68,29 +89,20 @@ func TestInstallClaudeGlobalHooks_MergesPreservesExistingAndIsIdempotent(t *test
 	if !strings.Contains(string(raw), "/usr/local/bin/my-other-hook") || !strings.Contains(string(raw), "/opt/agentink/bin/ink") {
 		t.Fatalf("missing user or agentink hook in %s", string(raw))
 	}
-
-	// Second call is idempotent.
-	res2, err := InstallClaudeGlobalHooks(home, "/opt/agentink/bin/ink", false)
-	if err != nil {
-		t.Fatalf("second InstallClaudeGlobalHooks: %v", err)
-	}
-
-	if res2.Changed || res2.Status != "unchanged" {
-		t.Fatalf("second install = %+v, want unchanged", res2)
-	}
 }
 
 func TestInstallAgyProjectHooks_MergesForeignGroupSafely(t *testing.T) {
 	t.Parallel()
 
 	proj := t.TempDir()
+
 	hooksDir := filepath.Join(proj, ".agents")
-	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
+	if err := os.MkdirAll(hooksDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 
 	hooksPath := filepath.Join(hooksDir, "hooks.json")
-	if err := os.WriteFile(hooksPath, []byte(`{"custom":{"Stop":[{"type":"command","command":"echo custom"}]}}`+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(hooksPath, []byte(`{"custom":{"Stop":[{"type":"command","command":"echo custom"}]}}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -103,7 +115,7 @@ func TestInstallAgyProjectHooks_MergesForeignGroupSafely(t *testing.T) {
 		t.Fatalf("first install = %+v, want changed/updated", res)
 	}
 
-	raw, err := os.ReadFile(hooksPath)
+	raw, err := os.ReadFile(hooksPath) //nolint:gosec // test temp dir path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,4 +169,44 @@ func TestInstallPiGlobalHooks_InstallsUpdatesAndIsIdempotent(t *testing.T) {
 
 	assertHookInstall(false, "/opt/agentink/bin/ink", "unchanged", false)
 	assertHookInstall(false, "/usr/local/bin/ink", "updated", true)
+}
+
+func TestInstallHooks_NullJSONSettingsTreatedAsEmptyObject(t *testing.T) {
+	t.Parallel()
+
+	const wantStatus = "updated"
+
+	// Claude settings.json containing JSON `null`.
+	home := t.TempDir()
+	claudeDir := filepath.Join(home, ".claude")
+
+	if err := os.MkdirAll(claudeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte("null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	claudeRes, err := InstallClaudeGlobalHooks(home, "/opt/agentink/bin/ink", false)
+	if err != nil || !claudeRes.Changed || claudeRes.Status != wantStatus {
+		t.Fatalf("InstallClaudeGlobalHooks on null settings = (%+v, %v)", claudeRes, err)
+	}
+
+	// Agy .agents/hooks.json containing JSON `null`.
+	proj := t.TempDir()
+	agyDir := filepath.Join(proj, ".agents")
+
+	if err := os.MkdirAll(agyDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(agyDir, "hooks.json"), []byte("null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	agyRes, err := InstallAgyProjectHooks(proj, "/opt/agentink/bin/ink", false)
+	if err != nil || !agyRes.Changed || agyRes.Status != wantStatus {
+		t.Fatalf("InstallAgyProjectHooks on null hooks = (%+v, %v)", agyRes, err)
+	}
 }

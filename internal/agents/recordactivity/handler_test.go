@@ -42,7 +42,7 @@ func post(t *testing.T, mux http.Handler, id string, body []byte) int {
 const testProject = "agentink"
 
 func valid(kind string) []byte {
-	b, _ := json.Marshal(api.MissionActivity{At: time.Now().UTC(), Agent: "claude", Project: testProject, Kind: kind}) //nolint:errchkjson // static shape
+	b, _ := json.Marshal(api.MissionActivity{At: time.Now().UTC(), Agent: domain.AgentClaude, Project: testProject, Kind: kind}) //nolint:errchkjson // static shape
 
 	return b
 }
@@ -60,7 +60,7 @@ func TestPostValidatesAndGetPages(t *testing.T) {
 	}
 
 	for i := range 3 {
-		body, _ := json.Marshal(api.MissionActivity{At: time.Now().UTC(), Agent: "claude", Project: testProject, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: fmt.Sprint("prompt ", i)}}) //nolint:errchkjson // static shape
+		body, _ := json.Marshal(api.MissionActivity{At: time.Now().UTC(), Agent: domain.AgentClaude, Project: testProject, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: fmt.Sprint("prompt ", i)}}) //nolint:errchkjson // static shape
 		if code := post(t, mux, mission, body); code != http.StatusAccepted {
 			t.Fatalf("post: %d", code)
 		}
@@ -121,7 +121,7 @@ func (b *fakeBus) Publish(_ context.Context, e eventlog.Envelope) error {
 func queued(t *testing.T, m *domain.Missions) {
 	t.Helper()
 
-	raw, _ := json.Marshal(domain.MissionQueuedData{MissionID: mission, Project: testProject, Profile: "claude"}) //nolint:errchkjson // static shape
+	raw, _ := json.Marshal(domain.MissionQueuedData{MissionID: mission, Project: testProject, Profile: domain.AgentClaude}) //nolint:errchkjson // static shape
 	if err := m.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: domain.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestRecordPublishesStateOnlyOnChange(t *testing.T) {
 			at = base // late: older than the turn_end
 		}
 
-		if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{Agent: "claude", Kind: kind, At: at}}); err != nil {
+		if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{Agent: domain.AgentClaude, Kind: kind, At: at}}); err != nil {
 			t.Fatal(err)
 		}
 	}

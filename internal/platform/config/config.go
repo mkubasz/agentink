@@ -23,6 +23,7 @@ const (
 	EnvHTTPAllowAny      = "AGENTINK_HTTP_ALLOW_ANY"
 	EnvHTTPAllowedHosts  = "AGENTINK_HTTP_ALLOWED_HOSTS"
 	EnvHTTPTrustProxy    = "AGENTINK_HTTP_TRUST_PROXY"
+	EnvHostListen        = "AGENTINK_HOST_LISTEN"
 	EnvRender            = "AGENTINK_RENDER"
 	EnvObsidianBackup    = "AGENTINK_OBSIDIAN_BACKUP"
 	EnvObsidianVault     = "AGENTINK_OBSIDIAN_VAULT"
@@ -75,6 +76,9 @@ type Config struct {
 	// the loopback-peer and allow-any refusals of LocalLaunchGuard no longer apply
 	// (ADR 0027). Requires HTTPAllowedHosts and HTTPAllowAny.
 	HTTPTrustProxy bool
+	// HostListen is the port for registered machines (ADR 0022), on loopback only;
+	// empty or "off" means no port.
+	HostListen string
 	// WebDir optionally serves browser panel assets directly from disk instead of
 	// the embedded FS (development live-reload without rebuilding inkd).
 	WebDir string
@@ -172,6 +176,7 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		HTTPAllowAny:      parseBoolToggle(getenv(EnvHTTPAllowAny)),
 		HTTPAllowedHosts:  ParseHosts(getenv(EnvHTTPAllowedHosts)),
 		HTTPTrustProxy:    parseBoolToggle(getenv(EnvHTTPTrustProxy)),
+		HostListen:        strings.TrimSpace(getenv(EnvHostListen)),
 		WebDir:            strings.TrimSpace(getenv(EnvWebDir)),
 		ObsidianBackup:    first(getenv(EnvObsidianBackup), "on"),
 		ObsidianVault:     first(getenv(EnvObsidianVault), "Manager"),

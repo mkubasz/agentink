@@ -862,6 +862,24 @@ dialog::backdrop {
   cursor: pointer;
 }
 
+.btn .kbd-inline {
+  margin-left: 6px;
+  font-size: 10px;
+  border-color: currentColor;
+  background: transparent;
+  color: inherit;
+  opacity: 0.75;
+}
+
+.options-menu {
+  position: relative;
+}
+
+.options-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
 #zoom-value {
   font-variant-numeric: tabular-nums;
 }

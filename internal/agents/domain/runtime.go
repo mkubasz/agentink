@@ -11,22 +11,22 @@ import (
 
 // Mission & runtime validation sentinel errors.
 var (
-	ErrRuntimeUnavailable = errors.New("agents: runtime unavailable")
-	ErrUnsupportedOp      = errors.New("agents: runtime operation not supported")
-	ErrInvalidCwd         = errors.New("agents: project working directory does not exist or is not a directory")
-	ErrUnknownProfile     = errors.New("agents: unknown agent profile")
-	ErrInvalidProfileCfg  = errors.New("agents: invalid profiles configuration")
-	ErrInvalidSkillsCfg   = errors.New("agents: invalid skills configuration")
-	ErrForbiddenFlag      = errors.New("agents: forbidden CLI flag or argument")
-	ErrPromptTooLarge     = errors.New("agents: mission prompt exceeds 16384 bytes")
-	ErrEmptyPrompt        = errors.New("agents: mission prompt must not be empty")
-	ErrBadIdempotencyKey  = errors.New("agents: idempotency_key must be <= 128 bytes without control characters")
+	ErrRuntimeUnavailable   = errors.New("agents: runtime unavailable")
+	ErrUnsupportedOp        = errors.New("agents: runtime operation not supported")
+	ErrInvalidCwd           = errors.New("agents: project working directory does not exist or is not a directory")
+	ErrUnknownProfile       = errors.New("agents: unknown agent profile")
+	ErrInvalidProfileCfg    = errors.New("agents: invalid profiles configuration")
+	ErrInvalidSkillsCfg     = errors.New("agents: invalid skills configuration")
+	ErrForbiddenFlag        = errors.New("agents: forbidden CLI flag or argument")
+	ErrPromptTooLarge       = errors.New("agents: mission prompt exceeds 16384 bytes")
+	ErrEmptyPrompt          = errors.New("agents: mission prompt must not be empty")
+	ErrBadIdempotencyKey    = errors.New("agents: idempotency_key must be <= 128 bytes without control characters")
 	ErrMissionNotFound      = errors.New("agents: mission not found")
 	ErrMissionNotActive     = errors.New("agents: mission is not active")
 	ErrMissionAlreadyActive = errors.New("agents: mission is already active")
 	ErrMissionTerminal      = errors.New("agents: mission already in terminal state")
-	ErrMaxActiveMissions  = errors.New("agents: active mission limit reached")
-	ErrLaunchDisabled     = errors.New("agents: live agent launch is disabled (start inkd with --enable-agent-launch)")
+	ErrMaxActiveMissions    = errors.New("agents: active mission limit reached")
+	ErrLaunchDisabled       = errors.New("agents: live agent launch is disabled (start inkd with --enable-agent-launch)")
 )
 
 // RuntimeCapabilities reports which optional lifecycle operations a Runtime supports.
@@ -97,18 +97,35 @@ const (
 	InspectRunning InspectState = "running"
 	InspectExited  InspectState = "exited"
 	InspectMissing InspectState = "missing"
+	// InspectUnknown is the answer about a mission on another machine: it changes
+	// nothing, since that machine reports the state itself.
+	InspectUnknown InspectState = "unknown"
 )
 
 // InspectResult is returned by Runtime.Inspect.
 type InspectResult struct {
-	State      InspectState
-	ExitCode   *int
-	Foreground string
-	RootPID    int
-	Shells     []api.MissionShellView
-	Subagents  []api.MissionSubagentView
-	Reason     string
-	Trace      *RunTrace
+	State            InspectState
+	ExitCode         *int
+	Foreground       string
+	RootPID          int
+	ProcessInspected bool
+	At               time.Time
+	Shells           []api.MissionShellView
+	Subagents        []api.MissionSubagentView
+	Reason           string
+	Trace            *RunTrace
+	// Child is the process the pane started, as Rex names it. A pane is not the
+	// program: Rex brings a pane back after a restart with an idle shell in it.
+	Child *InspectChild
+}
+
+// InspectChild is the process a pane started: Rex's `child`.
+type InspectChild struct {
+	PID    int
+	Name   string
+	Path   string
+	Argv0  string
+	Script string
 }
 
 // FocusResult is returned by Runtime.Focus.
@@ -129,6 +146,25 @@ type Runtime interface {
 	Focus(ctx context.Context, handle LaunchHandle) (FocusResult, error)
 	SendInput(ctx context.Context, handle LaunchHandle, text string) error
 	Stop(ctx context.Context, handle LaunchHandle) error
+}
+
+// ErrPaneUnsure is FindPane's answer when a live pane carries the launch's label but
+// Rex names no directory for its program, or one that is not there: it may be the
+// agent, so nothing may call the mission stopped. The error names the pane.
+var ErrPaneUnsure = errors.New("rex has a live pane with the agent's label and cannot say where its program runs")
+
+// PaneFinder is a Runtime that can find the pane of a launch whose answer was
+// lost, so that a Stop can close it rather than guess (ADR 0022).
+type PaneFinder interface {
+	FindPane(ctx context.Context, req LaunchRequest, others OtherPanes) (LaunchHandle, bool, error)
+}
+
+// OtherPanes is what the caller knows of its other missions, live or ended: none of
+// their panes is the one looked for, and a program in one of their directories is
+// theirs.
+type OtherPanes struct {
+	Handles []LaunchHandle
+	Dirs    []string
 }
 
 // RuntimeKindExternal identifies a coding agent session registered from outside

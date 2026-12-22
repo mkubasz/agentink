@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -36,29 +37,69 @@ func makeTinyPNG(t *testing.T) []byte {
 func TestApp_AttachmentsUploadAndServe(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	_, a := start(t, dir)
+	_, a := start(t, t.TempDir())
 	srv := httptest.NewServer(a.Handler())
 	t.Cleanup(srv.Close)
 
-	pngBytes := makeTinyPNG(t)
+	shot := uploadAttachment(t, srv, "Screen Shot 2026.png", makeTinyPNG(t))
 
-	// 1. Upload PNG screenshot
+	if !shot.IsImage || shot.ContentType != "image/png" || !strings.HasPrefix(shot.URL, "/v1/attachments/") {
+		t.Fatalf("unexpected attachment response: %+v", shot)
+	}
+
+	if _, err := os.Stat(shot.Path); err != nil {
+		t.Fatalf("uploaded file missing on disk at %q: %v", shot.Path, err)
+	}
+
+	served := getFromServer(t, srv, shot.URL)
+	if served.StatusCode != http.StatusOK || served.Header.Get("Content-Type") != "image/png" {
+		t.Fatalf("GET attachment = %d CT=%q, want 200 image/png", served.StatusCode, served.Header.Get("Content-Type"))
+	}
+
+	if !strings.Contains(served.Header.Get("Content-Security-Policy"), "script-src 'none'") {
+		t.Fatalf("missing strict CSP on attachment: %q", served.Header.Get("Content-Security-Policy"))
+	}
+
+	assertHTMLServedAsDownload(t, srv)
+}
+
+func assertHTMLServedAsDownload(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+
+	att := uploadAttachment(t, srv, "evil.html", []byte("<html><script>alert(1)</script></html>"))
+	if att.IsImage {
+		t.Fatalf("html must not be flagged as image: %+v", att)
+	}
+
+	served := getFromServer(t, srv, att.URL)
+	if served.Header.Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("HTML attachment CT = %q, want application/octet-stream", served.Header.Get("Content-Type"))
+	}
+
+	if !strings.HasPrefix(served.Header.Get("Content-Disposition"), "attachment;") {
+		t.Fatalf("HTML attachment Content-Disposition = %q, want attachment", served.Header.Get("Content-Disposition"))
+	}
+}
+
+func uploadAttachment(t *testing.T, srv *httptest.Server, name string, content []byte) api.AttachmentResponse {
+	t.Helper()
+
 	var body bytes.Buffer
+
 	mw := multipart.NewWriter(&body)
 
-	fw, err := mw.CreateFormFile("file", "Screen Shot 2026.png")
+	fw, err := mw.CreateFormFile("file", name)
 	if err != nil {
 		t.Fatalf("CreateFormFile: %v", err)
 	}
 
-	if _, err := fw.Write(pngBytes); err != nil {
-		t.Fatalf("write png: %v", err)
+	if _, err := fw.Write(content); err != nil {
+		t.Fatalf("write %s: %v", name, err)
 	}
 
 	_ = mw.Close()
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/v1/attachments", &body)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/v1/attachments", &body)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
@@ -73,175 +114,123 @@ func TestApp_AttachmentsUploadAndServe(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("POST /v1/attachments status = %d, want 201", resp.StatusCode)
+		t.Fatalf("POST /v1/attachments %s status = %d, want 201", name, resp.StatusCode)
 	}
 
 	var att api.AttachmentResponse
 	if err := json.NewDecoder(resp.Body).Decode(&att); err != nil {
-		t.Fatalf("decode attachment: %v", err)
+		t.Fatalf("decode attachment %s: %v", name, err)
 	}
 
-	if !att.IsImage || att.ContentType != "image/png" || !strings.HasPrefix(att.URL, "/v1/attachments/") {
-		t.Fatalf("unexpected attachment response: %+v", att)
-	}
+	return att
+}
 
-	if _, err := os.Stat(att.Path); err != nil {
-		t.Fatalf("uploaded file missing on disk at %q: %v", att.Path, err)
-	}
+type servedResponse struct {
+	StatusCode int
+	Header     http.Header
+	Body       []byte
+}
 
-	// 2. Serve PNG inline with strict CSP
-	getReq, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL+att.URL, nil)
-	getResp, err := srv.Client().Do(getReq)
+func getFromServer(t *testing.T, srv *httptest.Server, path string) servedResponse {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
 	if err != nil {
-		t.Fatalf("GET attachment: %v", err)
+		t.Fatalf("NewRequest %s: %v", path, err)
 	}
 
-	defer func() { _ = getResp.Body.Close() }()
-
-	if getResp.StatusCode != http.StatusOK || getResp.Header.Get("Content-Type") != "image/png" {
-		t.Fatalf("GET attachment = %d CT=%q, want 200 image/png", getResp.StatusCode, getResp.Header.Get("Content-Type"))
-	}
-
-	if !strings.Contains(getResp.Header.Get("Content-Security-Policy"), "script-src 'none'") {
-		t.Fatalf("missing strict CSP on attachment: %q", getResp.Header.Get("Content-Security-Policy"))
-	}
-
-	// 3. Upload HTML document — must be served as attachment, never text/html
-	var htmlBody bytes.Buffer
-	mw2 := multipart.NewWriter(&htmlBody)
-	fw2, _ := mw2.CreateFormFile("file", "evil.html")
-	_, _ = fw2.Write([]byte("<html><script>alert(1)</script></html>"))
-	_ = mw2.Close()
-
-	req2, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/v1/attachments", &htmlBody)
-	req2.Header.Set("Content-Type", mw2.FormDataContentType())
-
-	resp2, err := srv.Client().Do(req2)
+	resp, err := srv.Client().Do(req)
 	if err != nil {
-		t.Fatalf("POST html: %v", err)
+		t.Fatalf("GET %s: %v", path, err)
 	}
 
-	defer func() { _ = resp2.Body.Close() }()
+	defer func() { _ = resp.Body.Close() }()
 
-	var att2 api.AttachmentResponse
-	if err := json.NewDecoder(resp2.Body).Decode(&att2); err != nil {
-		t.Fatalf("decode html attachment: %v", err)
-	}
-
-	if att2.IsImage {
-		t.Fatalf("html must not be flagged as image: %+v", att2)
-	}
-
-	getReq2, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL+att2.URL, nil)
-	getResp2, err := srv.Client().Do(getReq2)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		t.Fatalf("GET html attachment: %v", err)
+		t.Fatalf("read %s: %v", path, err)
 	}
 
-	defer func() { _ = getResp2.Body.Close() }()
-
-	if getResp2.Header.Get("Content-Type") != "application/octet-stream" {
-		t.Fatalf("HTML attachment CT = %q, want application/octet-stream", getResp2.Header.Get("Content-Type"))
-	}
-
-	if !strings.HasPrefix(getResp2.Header.Get("Content-Disposition"), "attachment;") {
-		t.Fatalf("HTML attachment Content-Disposition = %q, want attachment", getResp2.Header.Get("Content-Disposition"))
-	}
+	return servedResponse{StatusCode: resp.StatusCode, Header: resp.Header, Body: body}
 }
 
 func TestApp_FileContentAndSearchBoundary(t *testing.T) {
 	t.Parallel()
 
-	dataDir := t.TempDir()
 	projDir := t.TempDir()
-	outsideDir := t.TempDir()
 
 	goFile := filepath.Join(projDir, "internal", "demo.go")
-	if err := os.MkdirAll(filepath.Dir(goFile), 0o750); err != nil {
-		t.Fatal(err)
-	}
+	writeFileWithDirs(t, goFile, "package demo\n\nfunc Hello() string { return \"hi\" }\n")
+	writeFileWithDirs(t, filepath.Join(projDir, ".git", "HEAD"), "ref: refs/heads/main\n")
 
-	if err := os.WriteFile(goFile, []byte("package demo\n\nfunc Hello() string { return \"hi\" }\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	secretFile := filepath.Join(t.TempDir(), "secret.txt")
+	writeFileWithDirs(t, secretFile, "top secret")
 
-	if err := os.MkdirAll(filepath.Join(projDir, ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(filepath.Join(projDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	secretFile := filepath.Join(outsideDir, "secret.txt")
-	if err := os.WriteFile(secretFile, []byte("top secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	c, a := start(t, dataDir)
-	if _, err := c.RegisterProject(context.Background(), api.RegisterProjectRequest{Slug: "demo", Path: projDir}); err != nil {
+	c, a := start(t, t.TempDir())
+	if _, err := c.RegisterProject(t.Context(), api.RegisterProjectRequest{Slug: testProjectDemo, Path: projDir}); err != nil {
 		t.Fatalf("register project: %v", err)
 	}
 
 	srv := httptest.NewServer(a.Handler())
 	t.Cleanup(srv.Close)
 
-	// 1. Read registered file via file:// URI
-	fileURI := "file://" + filepath.ToSlash(goFile)
-	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL+"/v1/files/content?path="+url.QueryEscape(fileURI), nil)
-	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("GET /v1/files/content: %v", err)
+	assertReadsProjectFile(t, srv, goFile)
+
+	outside := getFromServer(t, srv, "/v1/files/content?path="+url.QueryEscape(secretFile))
+	if outside.StatusCode != http.StatusForbidden {
+		t.Fatalf("outside file status = %d, want 403", outside.StatusCode)
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	assertSearchSkipsGitDir(t, srv)
+}
 
+func assertReadsProjectFile(t *testing.T, srv *httptest.Server, goFile string) {
+	t.Helper()
+
+	fileURI := "file://" + filepath.ToSlash(goFile)
+
+	resp := getFromServer(t, srv, "/v1/files/content?path="+url.QueryEscape(fileURI))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /v1/files/content status = %d, want 200", resp.StatusCode)
 	}
 
 	var fc api.FileContentResponse
-	if err := json.NewDecoder(resp.Body).Decode(&fc); err != nil {
+	if err := json.Unmarshal(resp.Body, &fc); err != nil {
 		t.Fatalf("decode FileContentResponse: %v", err)
 	}
 
 	if fc.Language != "go" || fc.RelPath != "internal/demo.go" || fc.LineCount != 4 {
 		t.Fatalf("unexpected FileContentResponse: %+v", fc)
 	}
+}
 
-	// 2. Reject file outside registered workspace
-	reqOut, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL+"/v1/files/content?path="+url.QueryEscape(secretFile), nil)
-	respOut, err := srv.Client().Do(reqOut)
-	if err != nil {
-		t.Fatalf("GET outside file: %v", err)
+func assertSearchSkipsGitDir(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+
+	resp := getFromServer(t, srv, "/v1/files/search?project=demo&q=demo")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("search status = %d, want 200", resp.StatusCode)
 	}
 
-	defer func() { _ = respOut.Body.Close() }()
-
-	if respOut.StatusCode != http.StatusForbidden {
-		t.Fatalf("outside file status = %d, want 403", respOut.StatusCode)
-	}
-
-	// 3. Search project files skips .git and finds demo.go
-	reqSearch, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL+"/v1/files/search?project=demo&q=demo", nil)
-	respSearch, err := srv.Client().Do(reqSearch)
-	if err != nil {
-		t.Fatalf("GET /v1/files/search: %v", err)
-	}
-
-	defer func() { _ = respSearch.Body.Close() }()
-
-	if respSearch.StatusCode != http.StatusOK {
-		t.Fatalf("search status = %d, want 200", respSearch.StatusCode)
-	}
-
-	var fsResp api.FileSearchResponse
-	if err := json.NewDecoder(respSearch.Body).Decode(&fsResp); err != nil {
+	var found api.FileSearchResponse
+	if err := json.Unmarshal(resp.Body, &found); err != nil {
 		t.Fatalf("decode FileSearchResponse: %v", err)
 	}
 
-	if len(fsResp.Files) != 1 || fsResp.Files[0].Rel != "internal/demo.go" {
-		t.Fatalf("unexpected search results: %+v", fsResp.Files)
+	if len(found.Files) != 1 || found.Files[0].Rel != "internal/demo.go" {
+		t.Fatalf("unexpected search results: %+v", found.Files)
+	}
+}
+
+func writeFileWithDirs(t *testing.T, path, content string) {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

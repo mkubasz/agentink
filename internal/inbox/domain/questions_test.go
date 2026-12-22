@@ -219,3 +219,87 @@ func TestQuestions_WithdrawnIsTerminal(t *testing.T) {
 		t.Fatal("inbox must drop a withdrawn question")
 	}
 }
+
+func TestQuestions_DeliveryFailedOnlyOnConfirmedAndClearedOnDelivered(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	qs := domain.NewQuestions()
+	in := domain.NewInbox()
+
+	applyBoth := func(e eventlog.Envelope) {
+		t.Helper()
+
+		if err := qs.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := in.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	failEnv := func(ts time.Time, reason string) eventlog.Envelope {
+		return eventlog.Envelope{
+			ID: eventlog.NewID(ts), Type: domain.EventDeliveryFailed, At: ts,
+			Project: testProject, Subject: "question/" + qID, Rev: 1,
+			Data: json.RawMessage(`{"orchestrator":"rex","question_id":"` + qID + `","reason":"` + reason + `"}`),
+		}
+	}
+
+	// 1. Pending question must IGNORE DeliveryFailed.
+	applyBoth(asked(t, at))
+	applyBoth(failEnv(at.Add(time.Second), "premature"))
+
+	if q, _ := qs.Get(qID); q.DeliveryError != "" || q.DeliveryFailedAt != nil || q.Status != domain.StatusAsked {
+		t.Fatalf("pending question polluted by DeliveryFailed: %+v", q)
+	}
+
+	// 2. Confirmed question records DeliveryError + DeliveryFailedAt without entering Open/pending.
+	applyBoth(confirmedExample(t, at.Add(time.Minute)))
+	applyBoth(failEnv(at.Add(2*time.Minute), "rex block not found"))
+
+	assertConfirmedDeliveryFailure(t, qs, in, "rex block not found")
+
+	// 3. AnswerDelivered clears DeliveryError and DeliveryFailedAt.
+	applyBoth(eventlog.Envelope{
+		ID: eventlog.NewID(at.Add(3 * time.Minute)), Type: domain.EventDelivered, At: at.Add(3 * time.Minute),
+		Project: testProject, Subject: "question/" + qID, Rev: 1,
+	})
+	assertDeliveredClearedError(t, qs, "after AnswerDelivered")
+
+	// 4. Late DeliveryFailed after delivered MUST be ignored.
+	applyBoth(failEnv(at.Add(4*time.Minute), "late failure"))
+	assertDeliveredClearedError(t, qs, "after late DeliveryFailed")
+}
+
+func assertConfirmedDeliveryFailure(t *testing.T, qs *domain.Questions, in *domain.Inbox, wantErr string) {
+	t.Helper()
+
+	q, _ := qs.Get(qID)
+	if q.Status != domain.StatusConfirmed || q.DeliveryError != wantErr || q.DeliveryFailedAt == nil {
+		t.Fatalf("confirmed question missing DeliveryFailed fields: %+v", q)
+	}
+
+	if in.Open() != 0 {
+		t.Fatalf("DeliveryFailed inflated Inbox.Open() to %d, want 0", in.Open())
+	}
+
+	if pending := qs.Rows(domain.InboxFilter{Status: "pending"}, nil); len(pending) != 0 {
+		t.Fatalf("DeliveryFailed moved question into pending: %+v", pending)
+	}
+
+	answered := qs.Rows(domain.InboxFilter{Status: "answered"}, nil)
+	if len(answered) != 1 || answered[0].DeliveryError != wantErr || answered[0].DeliveryFailedAt == nil {
+		t.Fatalf("answered row missing DeliveryError: %+v", answered)
+	}
+}
+
+func assertDeliveredClearedError(t *testing.T, qs *domain.Questions, label string) {
+	t.Helper()
+
+	q, _ := qs.Get(qID)
+	if q.Status != domain.StatusDelivered || q.DeliveryError != "" || q.DeliveryFailedAt != nil {
+		t.Fatalf("%s: unexpected delivery error state: %+v", label, q)
+	}
+}

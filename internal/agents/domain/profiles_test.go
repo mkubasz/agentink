@@ -86,7 +86,7 @@ func TestProfiles_CustomCatalogGuardrails(t *testing.T) {
 		t.Fatalf("disallowed model err = %v, want ErrForbiddenFlag", err)
 	}
 
-	_, argv, _, err := custom.BuildCommand("claude", "opus", "", "work")
+	_, argv, _, err := custom.BuildCommand("claude", testModelOpus, "", "work")
 	if err != nil || !slices.Contains(argv, "opus") || !slices.Contains(argv, "--") {
 		t.Fatalf("custom claude argv = %v, err = %v", argv, err)
 	}
@@ -103,7 +103,7 @@ func TestProfiles_DefaultClaudeCode(t *testing.T) {
 		t.Fatalf("BuildCommand claude: %v", err)
 	}
 
-	want := []string{"claude", "--model", "opus", "--effort", "high", "--", "-review this"}
+	want := []string{"claude", testFlagModel, testModelOpus, "--effort", "high", "--", "-review this"}
 	if !slices.Equal(argv, want) {
 		t.Fatalf("claude argv = %v, want %v", argv, want)
 	}
@@ -136,7 +136,7 @@ func TestProfiles_SkipPermissionsOptIn(t *testing.T) {
 		t.Fatalf("claude BuildCommandWithOptions: %v", err)
 	}
 
-	wantClaude := []string{"claude", "--model", "sonnet", "--effort", "high", "--dangerously-skip-permissions", "--", "fix bug"}
+	wantClaude := []string{"claude", testFlagModel, "sonnet", "--effort", "high", "--dangerously-skip-permissions", "--", "fix bug"}
 	if !slices.Equal(claudeArgv, wantClaude) {
 		t.Fatalf("claude argv = %v, want %v", claudeArgv, wantClaude)
 	}
@@ -152,7 +152,7 @@ func TestProfiles_DefaultPi(t *testing.T) {
 		t.Fatalf("BuildCommand pi: %v", err)
 	}
 
-	want := []string{"pi", "--model", "gemini-4-neon", "--thinking", "high", "--", "-review this"}
+	want := []string{"pi", testFlagModel, "gemini-4-neon", "--thinking", "high", "--", "-review this"}
 	if !slices.Equal(argv, want) {
 		t.Fatalf("pi argv = %v, want %v", argv, want)
 	}
@@ -166,7 +166,7 @@ func TestProfiles_DefaultPi(t *testing.T) {
 		t.Fatalf("BuildCommandWithOptions pi: %v", err)
 	}
 
-	wantResume := []string{"pi", "--model", "google-ai-ultra/gemini-4-carbon", "--thinking", "low", "--session", "sess-123", "--", "continue"}
+	wantResume := []string{"pi", testFlagModel, "google-ai-ultra/gemini-4-carbon", "--thinking", "low", "--session", "sess-123", "--", "continue"}
 	if !slices.Equal(resumeArgv, wantResume) {
 		t.Fatalf("pi resume argv = %v, want %v", resumeArgv, wantResume)
 	}

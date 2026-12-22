@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
 func TestParseProcessTableAndDetectDescendants(t *testing.T) {
@@ -33,26 +34,39 @@ func TestParseProcessTableAndDetectDescendants(t *testing.T) {
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	shells, subagents := domain.DetectDescendantProcesses(procs, 200, now)
 
+	assertDescendantShells(t, shells)
+	assertDescendantSubagents(t, subagents)
+}
+
+// assertDescendantShells checks the shells found under the agent process.
+func assertDescendantShells(t *testing.T, shells []api.MissionShellView) {
+	t.Helper()
+
 	// Expect PIDs 201 (zsh), 204 (bash), 206 (-zsh -> zsh).
 	// Excluded: 200 (root itself), 203 (AgentInk hook), 999 (unrelated tree), 202 (node, non-shell).
 	if len(shells) != 3 {
 		t.Fatalf("shells = %d (%+v), want 3", len(shells), shells)
 	}
 
-	if shells[0].PID != 201 || shells[0].Name != "zsh" || !strings.Contains(shells[0].Command, "npm run dev") {
+	if shells[0].PID != 201 || shells[0].Name != testShellZsh || !strings.Contains(shells[0].Command, "npm run dev") {
 		t.Fatalf("shells[0] = %+v", shells[0])
 	}
 
-	if shells[1].PID != 204 || shells[1].Name != "bash" || strings.Contains(shells[1].Command, "sk-1234567890abcdef") {
+	if shells[1].PID != 204 || shells[1].Name != testShellBash || strings.Contains(shells[1].Command, "sk-1234567890abcdef") {
 		t.Fatalf("shells[1] should redact secrets: %+v", shells[1])
 	}
 
-	if shells[2].PID != 206 || shells[2].Name != "zsh" {
+	if shells[2].PID != 206 || shells[2].Name != testShellZsh {
 		t.Fatalf("shells[2] = %+v", shells[2])
 	}
+}
+
+// assertDescendantSubagents checks the nested agents found under the agent process.
+func assertDescendantSubagents(t *testing.T, subagents []api.MissionSubagentView) {
+	t.Helper()
 
 	// Expect PID 205 (nested claude) and PID 208 (nested pi); PID 207 (ink hook pi) is ignored.
-	if len(subagents) != 2 || subagents[0].ID != "pid:205" || subagents[0].AgentType != "claude" ||
+	if len(subagents) != 2 || subagents[0].ID != "pid:205" || subagents[0].AgentType != domain.AgentClaude ||
 		subagents[1].ID != "pid:208" || subagents[1].AgentType != "pi" {
 		t.Fatalf("subagents = %+v, want claude pid:205 and pi pid:208", subagents)
 	}

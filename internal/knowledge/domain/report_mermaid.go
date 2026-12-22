@@ -9,6 +9,9 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
+// appModule is the composition root every architecture flow passes through.
+const appModule = "internal/app"
+
 var mermaidIDBadRe = regexp.MustCompile(`[^a-zA-Z0-9_]+`)
 
 func buildArchitectureMermaid(stageTitle string, modules, added, modified []string) string {
@@ -64,14 +67,14 @@ func buildArchitectureMermaid(stageTitle string, modules, added, modified []stri
 
 func writeArchitectureFlows(sb *strings.Builder, allSet map[string]struct{}) {
 	flows := [][3]string{
-		{"cmd/ink", "internal/app", "Unix API"},
-		{"internal/web", "internal/app", "HTTP + SSE"},
-		{"internal/app", "internal/inbox", "questions"},
-		{"internal/app", "internal/agents", "missions"},
-		{"internal/app", "internal/specflow", "specs"},
-		{"internal/app", "internal/steward", "AI chat"},
-		{"internal/app", "internal/knowledge", "graph & report"},
-		{"internal/app", "internal/scout", "research"},
+		{"cmd/ink", appModule, "Unix API"},
+		{"internal/web", appModule, "HTTP + SSE"},
+		{appModule, "internal/inbox", "questions"},
+		{appModule, "internal/agents", "missions"},
+		{appModule, "internal/specflow", "specs"},
+		{appModule, "internal/steward", "AI chat"},
+		{appModule, "internal/knowledge", "graph & report"},
+		{appModule, "internal/scout", "research"},
 		{"internal/knowledge", "platform/duckindex", "DuckPGQ"},
 		{"internal/inbox", "platform/eventlog", "events.jsonl"},
 		{"internal/agents", "platform/activitylog", "activity.jsonl"},
@@ -153,7 +156,7 @@ func buildDecisionGraphMermaid(decisions []api.ReportDecisionItem) string {
 		}
 
 		cls := ":::decision"
-		if d.Impact == "strategic" {
+		if d.Impact == impactStrategic {
 			cls = ":::strategic"
 		}
 
@@ -203,7 +206,7 @@ func partitionArchitectureLayers(modules []string) (surfaces, contexts, platform
 		switch {
 		case strings.HasPrefix(m, "cmd/") || m == "internal/web" || m == "worker" || m == "scout-lab":
 			surfaces = append(surfaces, m)
-		case strings.HasPrefix(m, "platform/") || m == "contracts":
+		case strings.HasPrefix(m, "platform/") || m == componentContracts:
 			platform = append(platform, m)
 		default:
 			contexts = append(contexts, m)
@@ -212,7 +215,7 @@ func partitionArchitectureLayers(modules []string) (surfaces, contexts, platform
 
 	// Keep diagrams crisp: show most relevant platform nodes if very many.
 	if len(platform) > 8 {
-		preferred := []string{"platform/duckindex", "platform/eventlog", "platform/activitylog", "platform/api", "platform/bus", "platform/httpapi", "contracts"}
+		preferred := []string{"platform/duckindex", "platform/eventlog", "platform/activitylog", "platform/api", "platform/bus", "platform/httpapi", componentContracts}
 		trimmed := make([]string, 0, 8)
 
 		for _, p := range preferred {

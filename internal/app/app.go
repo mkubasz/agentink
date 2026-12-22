@@ -20,6 +20,10 @@ import (
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
+	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
+	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
+	"github.com/mkubasz/agentink/internal/hosts/hostlink"
+	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
 	"github.com/mkubasz/agentink/internal/inbox/askquestion"
 	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
@@ -73,62 +77,74 @@ import (
 
 // App is a running hub without its listener.
 type App struct {
-	cfg              config.Config
-	version          string
-	store            *eventlog.Store
-	duck             *duckindex.Index
-	bus              *bus.Bus
-	registry         *projdomain.Registry
-	village          *village.Handler
-	worldSel         *worldsdomain.Selection
-	worldHandler     *selectworld.Handler
-	inbox            *inboxdomain.Inbox
-	questions        *inboxdomain.Questions
-	confirm          *confirmanswer.Handler
-	devices          *inkdomain.Devices
-	pages            *inkdomain.Pages
-	agentRefs        *agentsdomain.Refs
-	missions         *agentsdomain.Missions
-	profiles         *agentsdomain.ProfilesCatalog
-	skills           *agentsdomain.SkillsCatalog
-	runtime          agentsdomain.Runtime
-	dispatch         *dispatchmission.Handler
-	watchMissions    *watchmissions.Worker
-	scoutExps        *scoutdomain.Expeditions
-	activity         *activitylog.Store
-	recordActivity   *recordactivity.Handler
-	deleteActivity   *deleteactivity.Handler
-	activityLive     *httpapi.SSEBroker
-	scoutVault       *scoutdomain.EquipmentVault
-	scoutHandler     *scoutmanage.Handler
-	stewardVault     *stewarddomain.Vault
-	stewardHandler   *stewardchat.Handler
-	knowledgeStore   *knowledgedomain.Store
-	knowledgeHandler *knowledgemanage.Handler
-	knowledgeAuto    *knowledgeAutoWorker
-	ordersStore      *ordersdomain.Store
-	ordersHandler    *ordersmanage.Handler
-	specstore        *specdomain.Store
-	workflowLib      *workflowkit.WorkflowLibrary
-	workflowHandler  *manageworkflow.Handler
-	planHandler      *manageplan.Handler
-	scanner          *syncworkspace.Scanner
-	obsBackup        *obsidianbackup.Worker
-	deliver          *deliveranswer.Worker
-	ingest           *ingestink.Handler
-	share            *webdav.Handler
-	sse              *httpapi.SSEBroker
-	health           *httpapi.HealthHandler
-	mux              *http.ServeMux
-	webMux           *http.ServeMux
-	logger           *slog.Logger
-	render           string // "on", or why rendering is off
-	webdavURL        string // what readers use, or why the share is off
-	httpURL          string // local browser panel URL, or "off"
-	runtimeNotifyMu  sync.Mutex
-	runtimeNotified  map[string]time.Time
-	closeOnce        sync.Once
-	closeErr         error
+	cfg                  config.Config
+	version              string
+	store                *eventlog.Store
+	duck                 *duckindex.Index
+	bus                  *bus.Bus
+	registry             *projdomain.Registry
+	modules              *projdomain.ModuleMaps
+	suppliers            *supplierLogs
+	village              *village.Handler
+	inbox                *inboxdomain.Inbox
+	questions            *inboxdomain.Questions
+	confirm              *confirmanswer.Handler
+	ask                  *askquestion.Handler
+	withdraw             *withdrawquestion.Handler
+	devices              *inkdomain.Devices
+	pages                *inkdomain.Pages
+	agentRefs            *agentsdomain.Refs
+	missions             *agentsdomain.Missions
+	profiles             *agentsdomain.ProfilesCatalog
+	skills               *agentsdomain.SkillsCatalog
+	runtime              agentsdomain.Runtime
+	dispatch             *dispatchmission.Handler
+	watchMissions        *watchmissions.Worker
+	scoutExps            *scoutdomain.Expeditions
+	activity             *activitylog.Store
+	recordActivity       *recordactivity.Handler
+	deleteActivity       *deleteactivity.Handler
+	activityLive         *httpapi.SSEBroker
+	scoutVault           *scoutdomain.EquipmentVault
+	scoutHandler         *scoutmanage.Handler
+	stewardVault         *stewarddomain.Vault
+	stewardHandler       *stewardchat.Handler
+	knowledgeStore       *knowledgedomain.Store
+	knowledgeHandler     *knowledgemanage.Handler
+	knowledgeAuto        *knowledgeAutoWorker
+	ordersStore          *ordersdomain.Store
+	ordersHandler        *ordersmanage.Handler
+	specstore            *specdomain.Store
+	workflowLib          *workflowkit.WorkflowLibrary
+	workflowHandler      *manageworkflow.Handler
+	planHandler          *manageplan.Handler
+	scanner              *syncworkspace.Scanner
+	obsBackup            *obsidianbackup.Worker
+	deliver              *deliveranswer.Worker
+	ingest               *ingestink.Handler
+	share                *webdav.Handler
+	sse                  *httpapi.SSEBroker
+	health               *httpapi.HealthHandler
+	mux                  *http.ServeMux
+	webMux               *http.ServeMux
+	logger               *slog.Logger
+	render               string // "on", or why rendering is off
+	webdavURL            string // what readers use, or why the share is off
+	httpURL              string // local browser panel URL, or "off"
+	hosts                *hostsdomain.Hosts
+	enroll               *enrollhost.Handler
+	hostLink             *hostlink.Handler
+	branches             *relaybranch.Handler // nil when the machines' port is off
+	hostAddr             string               // the machines' port, empty when it is off
+	runtimeNotifyMu      sync.Mutex
+	runtimeNotified      map[string]time.Time
+	runtimeNotifyTimers  map[string]*time.Timer
+	runtimeNotifyPending map[string]runtimeNotifyPending
+	runtimeNotifyClosed  bool
+	closeOnce            sync.Once
+	closeErr             error
+	worldSel             *worldsdomain.Selection
+	worldHandler         *selectworld.Handler
 }
 
 // New opens the store, replays every project's log into the projections and
@@ -142,60 +158,32 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	store, err := eventlog.OpenStore(cfg.DataDir)
+	st, err := openHubStores(cfg, logger)
 	if err != nil {
-		return nil, err
-	}
-
-	duck, err := duckindex.Open(context.Background(), filepath.Join(cfg.DataDir, "hub.duckdb"), logger)
-	if err != nil {
-		_ = store.Close()
-
-		return nil, err
-	}
-
-	profiles, err := agentsdomain.LoadProfiles(cfg.ProfilesFile)
-	if err != nil {
-		_ = duck.Close()
-		_ = store.Close()
-
-		return nil, err
-	}
-
-	skills, err := agentsdomain.LoadSkills(cfg.SkillsFile, cfg.SkillDirs)
-	if err != nil {
-		_ = duck.Close()
-		_ = store.Close()
-
-		return nil, err
-	}
-
-	scoutVault, stewardVault, err := openAuxiliaryVaults(cfg.DataDir, cfg.StewardOffline)
-	if err != nil {
-		_ = duck.Close()
-		_ = store.Close()
-
 		return nil, err
 	}
 
 	a := &App{
-		cfg: cfg, version: version, store: store, duck: duck,
-		registry: projdomain.NewRegistry(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
+		cfg: cfg, version: version, store: st.events, duck: st.duck,
+		registry: projdomain.NewRegistry(), modules: projdomain.NewModuleMaps(), suppliers: newSupplierLogs(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
 		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
+		hosts:        hostsdomain.NewHosts(),
 		agentRefs:    agentsdomain.NewRefs(),
 		missions:     agentsdomain.NewMissions(),
-		profiles:     profiles,
-		skills:       skills,
+		profiles:     st.profiles,
+		skills:       st.skills,
 		scoutExps:    scoutdomain.NewExpeditions(),
-		scoutVault:   scoutVault,
-		stewardVault: stewardVault,
+		scoutVault:   st.scoutVault,
+		stewardVault: st.stewardVault,
 		specstore:    specdomain.NewStore(),
 		workflowLib:  workflowkit.NewWorkflowLibrary(filepath.Join(cfg.DataDir, "workflows")),
 		sse:          httpapi.NewSSEBroker(),
 		mux:          http.NewServeMux(),
 		webMux:       http.NewServeMux(),
 	}
-	a.bus = bus.New(store, logger)
+
+	a.missions.UseProfiles(st.profiles)
+	a.bus = bus.New(st.events, logger)
 	a.logger = logger
 	a.village = village.NewHandler(a.registry, a.bus, nil).WithWorkflowLookup(func(slug string) (api.WorkflowDefinition, bool) {
 		pw := a.specstore.Workflow(slug)
@@ -205,69 +193,16 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 		return pw.Definition, true
 	})
-	a.health = newHealthHandler(cfg.DataDir, duck, logger)
+	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
 	a.confirm = confirmanswer.New(a.bus, a.questions, nil)
+	a.ask = askquestion.New(a.bus, a.registry, nil)
+	a.withdraw = withdrawquestion.New(a.bus, a.questions, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
 	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
 	a.workflowHandler = manageworkflow.New(a.registry, a.workflowLib, a.scanner, a.bus, nil)
 	a.planHandler = manageplan.New(a.registry, a.specstore, a.duck, manageplan.WithOnChanged(a.notifySpecsRescanned))
 
-	if err := a.wireShare(); err != nil {
-		_ = a.Close()
-
-		return nil, err
-	}
-
-	a.worldSel = worldsdomain.NewSelection()
-	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
-	a.bus.Subscribe("worlds.selection", a.worldSel.Apply, worldsdomain.EventWorldSelected)
-	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
-	a.bus.Subscribe("inbox.projection", func(_ context.Context, e eventlog.Envelope) error { return a.inbox.Apply(e) })
-	a.bus.Subscribe("inbox.questions", func(_ context.Context, e eventlog.Envelope) error { return a.questions.Apply(e) })
-	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
-	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
-	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
-	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
-	a.bus.Subscribe("scout.expeditions", func(_ context.Context, e eventlog.Envelope) error { return a.scoutExps.Apply(e) })
-	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
-		if err := a.duck.ApplyEvent(ctx, e); err != nil {
-			a.logger.Warn("duckindex apply failed", "type", e.Type, "id", e.ID, "err", err)
-		}
-
-		return nil
-	})
-	a.wireRender()
-	a.wireActivity()
-	a.wireOptionalWorkers()
-	a.bus.React("ink.publishpage", publishpage.New(a.bus, a.share, nil).Handle, publishpage.EventRendered)
-	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
-		a.sse.Publish(api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At})
-
-		return nil
-	})
-	a.bus.React("specflow.syncworkspace", func(ctx context.Context, e eventlog.Envelope) error {
-		if proj, err := a.registry.Get(e.Project); err == nil {
-			_ = a.scanner.ScanProject(ctx, proj)
-		}
-
-		return nil
-	}, projdomain.EventRegistered)
-
-	if err := a.initKnowledge(); err != nil {
-		_ = a.Close()
-
-		return nil, err
-	}
-
-	if err := a.initOrders(); err != nil {
-		_ = a.Close()
-
-		return nil, err
-	}
-
-	a.bus.React("knowledge.autoenrich", a.knowledgeAuto.Handle, agentsdomain.EventMissionFinished, specdomain.EventSpecChanged)
-
-	if err := a.replay(); err != nil {
+	if err := a.wire(); err != nil {
 		_ = a.Close()
 
 		return nil, err
@@ -289,6 +224,144 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.routes()
 
 	return a, nil
+}
+
+// wire connects projections, live reactors and workers to the bus, then replays
+// the log. Projections subscribe before the replay so that they see all of it.
+func (a *App) wire() error {
+	if err := a.wireShare(); err != nil {
+		return err
+	}
+
+	a.subscribeProjections()
+
+	if err := a.wireHosts(); err != nil {
+		return err
+	}
+
+	a.wireRender()
+	a.wireActivity()
+	a.wireOptionalWorkers()
+	a.wireReactors()
+
+	if err := a.initKnowledge(); err != nil {
+		return err
+	}
+
+	if err := a.initOrders(); err != nil {
+		return err
+	}
+
+	a.bus.React("knowledge.autoenrich", a.knowledgeAuto.Handle, agentsdomain.EventMissionFinished, specdomain.EventSpecChanged)
+
+	if err := a.replay(); err != nil {
+		return err
+	}
+
+	if err := a.hostLink.Recover(context.Background()); err != nil {
+		return err
+	}
+
+	a.resendHostAnswers(context.Background())
+
+	if a.branches != nil {
+		a.branches.Start()
+	}
+
+	return nil
+}
+
+func (a *App) subscribeProjections() {
+	a.worldSel = worldsdomain.NewSelection()
+	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
+	a.bus.Subscribe("worlds.selection", a.worldSel.Apply, worldsdomain.EventWorldSelected)
+	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
+	a.bus.Subscribe("projects.modules", func(_ context.Context, e eventlog.Envelope) error { return a.modules.Apply(e) })
+	a.bus.Subscribe("inbox.projection", func(_ context.Context, e eventlog.Envelope) error { return a.inbox.Apply(e) })
+	a.bus.Subscribe("inbox.questions", func(_ context.Context, e eventlog.Envelope) error { return a.questions.Apply(e) })
+	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
+	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
+	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
+	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
+	a.bus.Subscribe("scout.expeditions", func(_ context.Context, e eventlog.Envelope) error { return a.scoutExps.Apply(e) })
+	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
+		if err := a.duck.ApplyEvent(ctx, e); err != nil {
+			a.logger.Warn("duckindex apply failed", "type", e.Type, "id", e.ID, "err", err)
+		}
+
+		return nil
+	})
+}
+
+func (a *App) wireReactors() {
+	a.bus.React("ink.publishpage", publishpage.New(a.bus, a.share, nil).Handle, publishpage.EventRendered)
+	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
+		msg := api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At}
+		if e.Type == agentsdomain.EventDeliveryFailed {
+			msg.Reason = extractDeliveryFailedReason(e.Data)
+		}
+
+		a.sse.Publish(msg)
+
+		return nil
+	})
+	a.bus.React("specflow.syncworkspace", func(ctx context.Context, e eventlog.Envelope) error {
+		if proj, err := a.registry.Get(e.Project); err == nil {
+			_ = a.scanner.ScanProject(ctx, proj)
+		}
+
+		return nil
+	}, projdomain.EventRegistered)
+}
+
+// hubStores is everything New reads from disk before it wires the hub.
+type hubStores struct {
+	events       *eventlog.Store
+	duck         *duckindex.Index
+	profiles     *agentsdomain.ProfilesCatalog
+	skills       *agentsdomain.SkillsCatalog
+	scoutVault   *scoutdomain.EquipmentVault
+	stewardVault *stewarddomain.Vault
+}
+
+func openHubStores(cfg config.Config, logger *slog.Logger) (*hubStores, error) {
+	events, err := eventlog.OpenStore(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+
+	duck, err := duckindex.Open(context.Background(), filepath.Join(cfg.DataDir, "hub.duckdb"), logger)
+	if err != nil {
+		_ = events.Close()
+
+		return nil, err
+	}
+
+	st := &hubStores{events: events, duck: duck}
+	if err := st.loadCatalogs(cfg); err != nil {
+		_ = duck.Close()
+		_ = events.Close()
+
+		return nil, err
+	}
+
+	return st, nil
+}
+
+func (st *hubStores) loadCatalogs(cfg config.Config) error {
+	var err error
+
+	if st.profiles, err = agentsdomain.LoadProfiles(cfg.ProfilesFile); err != nil {
+		return err
+	}
+
+	if st.skills, err = agentsdomain.LoadSkills(cfg.SkillsFile, cfg.SkillDirs); err != nil {
+		return err
+	}
+
+	st.scoutVault, st.stewardVault, err = openAuxiliaryVaults(cfg.DataDir, cfg.StewardOffline)
+
+	return err
 }
 
 func openAuxiliaryVaults(dataDir string, stewardOffline bool) (*scoutdomain.EquipmentVault, *stewarddomain.Vault, error) {
@@ -414,15 +487,18 @@ func (a *App) wireOptionalWorkers() {
 		a.bus.React("specflow.obsidianbackup", a.obsBackup.Handle, specdomain.EventSpecChanged)
 	}
 
-	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
-		a.deliver = deliveranswer.New(deliveranswer.Options{
-			Bus:    a.bus,
-			Refs:   a.agentRefs,
-			RexBin: a.cfg.RexBin,
-			Logger: a.logger,
-		})
-		a.bus.React("agents.deliveranswer", a.deliver.Handle, agentsdomain.EventConfirmed, agentsdomain.EventBatchConfirmed)
+	// The answers of a machine's questions go back over the link at any config; a
+	// Rex here is woken only when one is configured.
+	a.deliver = deliveranswer.New(deliveranswer.Options{
+		Bus:    a.bus,
+		Refs:   a.agentRefs,
+		RexBin: a.cfg.RexBin,
+		Hosts:  hostAnswers{a},
+		Logger: a.logger,
+	})
+	a.bus.React("agents.deliveranswer", a.deliver.Handle, agentsdomain.EventConfirmed, agentsdomain.EventBatchConfirmed)
 
+	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
 		if a.cfg.EnableAgentLaunch {
 			a.runtime = a.observe(agentsdomain.NewRexRuntime(agentsdomain.RexRuntimeOptions{
 				RexBin:    a.cfg.RexBin,
@@ -451,6 +527,13 @@ func (a *App) wireOptionalWorkers() {
 		MaxActiveFn:  a.maxActiveMissions,
 		QueueEnabled: a.cfg.EnableAgentLaunch,
 		DataDir:      a.cfg.DataDir,
+		Modules:      a.moduleContext,
+		Hosts: &dispatchmission.Hosts{
+			Commander:  hostCommander{hosts: a.hosts, link: a.hostLink, missions: a.missions},
+			Grant:      a.enroll.Allow,
+			Branch:     a.branchHolder(),
+			BranchView: a.branchView(),
+		},
 	})
 	if a.cfg.EnableAgentLaunch {
 		a.bus.React("agents.dispatchmission", a.dispatch.HandleEvent,
@@ -568,6 +651,7 @@ func (a *App) routes() {
 	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
 	a.mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleDelete))
 	a.mux.Handle("POST /v1/projects/{slug}/village/generate", http.HandlerFunc(a.village.HandleGenerate))
+	a.mux.Handle("POST /v1/questions/{id}/retry-delivery", http.HandlerFunc(a.handleRetryDelivery))
 	a.registerWorkflowWriteRoutes(a.mux, false)
 	a.registerScoutWriteRoutes(a.mux, false)
 	a.registerStewardRoutes(a.mux, false)
@@ -591,6 +675,7 @@ func (a *App) routes() {
 	a.webMux.Handle("PUT /v1/projects/{slug}/village", a.launchGuard(http.HandlerFunc(a.village.HandlePut)))
 	a.webMux.Handle("DELETE /v1/projects/{slug}/village", a.launchGuard(http.HandlerFunc(a.village.HandleDelete)))
 	a.webMux.Handle("POST /v1/projects/{slug}/village/generate", a.launchGuard(http.HandlerFunc(a.village.HandleGenerate)))
+	a.webMux.Handle("POST /v1/questions/{id}/retry-delivery", a.launchGuard(http.HandlerFunc(a.handleRetryDelivery)))
 	a.registerWorkflowWriteRoutes(a.webMux, true)
 	a.registerScoutWriteRoutes(a.webMux, true)
 	a.registerStewardRoutes(a.webMux, true)
@@ -601,6 +686,10 @@ func (a *App) routes() {
 	a.activityRoutes()
 	a.workspaceFileRoutes()
 	a.missionChangesRoutes()
+	a.moduleRoutes()
+	a.hostRoutes()
+	a.branchRoutes()
+
 	if a.cfg.WebDir != "" {
 		a.webMux.Handle("/", web.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))
 	} else {
@@ -665,12 +754,14 @@ func (a *App) registerStewardRoutes(mux *http.ServeMux, guard bool) {
 	mux.Handle("DELETE /v1/steward/providers/{id}", wrap(a.stewardHandler.HandleDeleteProvider))
 	mux.Handle("POST /v1/steward/test", wrap(a.stewardHandler.HandleTestProvider))
 	mux.Handle("POST /v1/steward/chat", wrap(a.stewardHandler.HandleChat))
+	mux.Handle("POST /v1/steward/sessions/{id}/close", wrap(a.stewardHandler.HandleCloseSession))
 }
 
 func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	inboxHandler := listinbox.New(a.inbox,
 		listinbox.WithQuestions(a.questions),
 		listinbox.WithPlanLookup(a.specstore.PlanIDForSpec),
+		listinbox.WithRetryCheck(a.canRetryDelivery),
 		listinbox.WithQuery(func(ctx context.Context, f inboxdomain.InboxFilter) ([]api.InboxRow, error) {
 			rows, err := a.duck.QueryInbox(ctx, duckindex.InboxQuery{
 				Project: f.Project, Status: f.Status, SpecID: f.SpecID, MissionID: f.MissionID, RoundID: f.RoundID,
@@ -693,12 +784,12 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/world", http.HandlerFunc(a.worldHandler.HandleGet))
 	mux.Handle("GET /v1/village-styles", http.HandlerFunc(a.village.HandleStyles))
 	mux.Handle("GET /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleGet))
-	mux.Handle("POST /v1/questions", askquestion.New(a.bus, a.registry, nil))
+	mux.Handle("POST /v1/questions", a.ask)
 	mux.Handle("GET /v1/inbox", inboxHandler)
-	mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions, getquestion.WithPlanLookup(a.specstore.PlanIDForSpec)))
+	mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions, getquestion.WithPlanLookup(a.specstore.PlanIDForSpec), getquestion.WithRetryCheck(a.canRetryDelivery)))
 	mux.Handle("POST /v1/questions/{id}/answer", a.confirm)
 	mux.Handle("POST /v1/questions/confirm-batch", http.HandlerFunc(a.confirm.HandleBatch))
-	mux.Handle("POST /v1/questions/{id}/withdraw", withdrawquestion.New(a.bus, a.questions, nil))
+	mux.Handle("POST /v1/questions/{id}/withdraw", a.withdraw)
 	mux.Handle("GET /v1/events", a.sse)
 	qAdapter := specQuestionsAdapter{qs: a.questions, store: a.specstore}
 	mux.Handle("GET /v1/workflows", http.HandlerFunc(a.scanner.HandleListWorkflows))
@@ -779,37 +870,17 @@ func (a *App) DataDir() string { return a.cfg.DataDir }
 func (a *App) Close() error {
 	a.closeOnce.Do(func() {
 		a.markHub(api.ActivityHubStopped)
+		a.closeRuntimeNotify()
 		a.sse.Close()
-
-		if a.activityLive != nil {
-			a.activityLive.Close()
-		}
-
-		if a.obsBackup != nil {
-			a.obsBackup.Close()
-		}
-
-		if a.deliver != nil {
-			a.deliver.Close()
-		}
-
-		if a.watchMissions != nil {
-			a.watchMissions.Close()
-		}
-
-		if a.dispatch != nil {
-			a.dispatch.Close()
-		}
-
-		if a.scoutHandler != nil {
-			a.scoutHandler.Close()
-		}
-
-		if a.knowledgeAuto != nil {
-			a.knowledgeAuto.Close()
-		}
+		a.closeWorkers()
 
 		var errs []error
+
+		if a.stewardHandler != nil {
+			if err := a.stewardHandler.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
 
 		if a.duck != nil {
 			if err := a.duck.Close(); err != nil {
@@ -827,6 +898,40 @@ func (a *App) Close() error {
 	})
 
 	return a.closeErr
+}
+
+func (a *App) closeWorkers() {
+	if a.activityLive != nil {
+		a.activityLive.Close()
+	}
+
+	if a.obsBackup != nil {
+		a.obsBackup.Close()
+	}
+
+	if a.deliver != nil {
+		a.deliver.Close()
+	}
+
+	if a.watchMissions != nil {
+		a.watchMissions.Close()
+	}
+
+	if a.dispatch != nil {
+		a.dispatch.Close()
+	}
+
+	if a.branches != nil {
+		a.branches.Close()
+	}
+
+	if a.scoutHandler != nil {
+		a.scoutHandler.Close()
+	}
+
+	if a.knowledgeAuto != nil {
+		a.knowledgeAuto.Close()
+	}
 }
 
 type specQuestionsAdapter struct {

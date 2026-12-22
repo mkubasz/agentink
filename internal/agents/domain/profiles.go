@@ -7,7 +7,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mkubasz/agentink/contracts"
@@ -43,6 +45,64 @@ type ProfileConfig struct {
 	AllowedModels    []string          `json:"allowed_models,omitempty"`
 	AllowedEfforts   []string          `json:"allowed_efforts,omitempty"`
 	Env              map[string]string `json:"env,omitempty"`
+	// PermissionKeys answer the agent's own permission menu, QuestionKeys an
+	// owner question in its TUI, and SubagentPermissionKeys a subagent's tool
+	// call waiting in the root pane. Empty: the hub offers text replies only.
+	PermissionKeys         []api.KeyAction `json:"permission_keys,omitempty"`
+	QuestionKeys           []api.KeyAction `json:"question_keys,omitempty"`
+	SubagentPermissionKeys []api.KeyAction `json:"subagent_permission_keys,omitempty"`
+}
+
+// WaitKeys returns the keys the profile offers for a mission in state st.
+func (p ProfileConfig) WaitKeys(st ActivityState) []api.KeyAction {
+	if st.State != ActivityAwaitingPermission {
+		return nil
+	}
+
+	switch {
+	case st.SubagentID != "":
+		return slices.Clone(p.SubagentPermissionKeys)
+	case IsOwnerQuestionTool(st.Tool):
+		return slices.Clone(p.QuestionKeys)
+	default:
+		return slices.Clone(p.PermissionKeys)
+	}
+}
+
+// HasKey reports whether any of the profile's keys is key.
+func (p ProfileConfig) HasKey(key string) bool {
+	for _, set := range [][]api.KeyAction{p.PermissionKeys, p.QuestionKeys, p.SubagentPermissionKeys} {
+		if slices.ContainsFunc(set, func(k api.KeyAction) bool { return k.Key == key }) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// numberedKeys is a numbered TUI menu: each label answers it, Esc too.
+func numberedKeys(labels ...string) []api.KeyAction {
+	out := make([]api.KeyAction, 0, len(labels)+1)
+	for i, l := range labels {
+		tone := "quiet"
+		if i == 0 {
+			tone = "primary"
+		}
+
+		out = append(out, api.KeyAction{Key: strconv.Itoa(i + 1), Label: l, Tone: tone, Answers: true})
+	}
+
+	return append(out, api.KeyAction{Key: keyEscape, Label: "Esc", Tone: "quiet", Answers: true})
+}
+
+func withTone(keys []api.KeyAction, key, tone string) []api.KeyAction {
+	for i := range keys {
+		if keys[i].Key == key {
+			keys[i].Tone = tone
+		}
+	}
+
+	return keys
 }
 
 // ProfilesCatalog holds the operator-allowlisted CLI profiles in deterministic order.
@@ -75,6 +135,14 @@ func DefaultProfilesCatalog() *ProfilesCatalog {
 			"claude-sonnet-5-5-high", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-low",
 		},
 		AllowedEfforts: []string{"none", "low", "medium", effortHigh, "xhigh", "max"},
+		PermissionKeys: withTone(numberedKeys("1 · Yes, run", "2 · Always (session)", "3 · Always (persist)", "4 · No, cancel"), "4", "danger"),
+		QuestionKeys:   numberedKeys("1", "2", "3", "4"),
+		// A subagent's tool call waits behind a banner in the root pane: a
+		// digit would land in the prompt box.
+		SubagentPermissionKeys: []api.KeyAction{
+			{Key: "ctrl+k", Label: "ctrl+k · Approve", Tone: "primary", Answers: true},
+			{Key: "alt+j", Label: "alt+j · Manage", Tone: "quiet"},
+		},
 	}
 
 	pi := ProfileConfig{
@@ -94,7 +162,7 @@ func DefaultProfilesCatalog() *ProfilesCatalog {
 	}
 
 	claude := ProfileConfig{
-		ID:             "claude",
+		ID:             AgentClaude,
 		Label:          "Claude Code",
 		Binary:         "claude",
 		ModelFlag:      "--model",
@@ -103,6 +171,8 @@ func DefaultProfilesCatalog() *ProfilesCatalog {
 		DefaultEffort:  effortHigh,
 		AllowedModels:  []string{"opus", "fable", "sonnet", "haiku"},
 		AllowedEfforts: []string{"low", "medium", effortHigh, "xhigh", "max"},
+		PermissionKeys: withTone(numberedKeys("1 · Yes", "2 · Always allow", "3 · No"), "3", "danger"),
+		QuestionKeys:   numberedKeys("1", "2", "3", "4"),
 	}
 
 	return &ProfilesCatalog{
@@ -195,8 +265,19 @@ func validateProfileConfig(p *ProfileConfig) error {
 		}
 	}
 
+	for _, set := range [][]api.KeyAction{p.PermissionKeys, p.QuestionKeys, p.SubagentPermissionKeys} {
+		for _, k := range set {
+			if !profileKeyRE.MatchString(k.Key) {
+				return fmt.Errorf("%w: profile %q key %q is not a rex key name", ErrInvalidProfileCfg, p.ID, k.Key)
+			}
+		}
+	}
+
 	return nil
 }
+
+// profileKeyRE is one rex send-key name, optionally with modifiers.
+var profileKeyRE = regexp.MustCompile(`^((ctrl|alt|shift)\+)*([a-z0-9]|enter|escape|tab|space|up|down|left|right)$`)
 
 func checkNoForbiddenFlag(val string) error {
 	if strings.Contains(strings.ToLower(val), forbiddenFlag) {
@@ -276,16 +357,7 @@ func (c *ProfilesCatalog) BuildCommandWithOptions(
 		return ProfileConfig{}, nil, nil, err
 	}
 
-	if err := validatePrompt(prompt); err != nil {
-		return ProfileConfig{}, nil, nil, err
-	}
-
-	effModel, err := validateProfileValue(model, p.DefaultModel, p.AllowedModels, "model")
-	if err != nil {
-		return ProfileConfig{}, nil, nil, err
-	}
-
-	effEffort, err := validateProfileValue(effort, p.DefaultEffort, p.AllowedEfforts, "effort")
+	effModel, effEffort, err := resolveLaunchValues(p, model, effort, prompt)
 	if err != nil {
 		return ProfileConfig{}, nil, nil, err
 	}
@@ -306,16 +378,9 @@ func (c *ProfilesCatalog) BuildCommandWithOptions(
 		argv = append(argv, forbiddenFlag)
 	}
 
-	if resumeID, resumeFlag := strings.TrimSpace(opts.ResumeSessionID), resumeSessionFlag(p); resumeID != "" && resumeFlag != "" {
-		if len(resumeID) > 128 {
-			return ProfileConfig{}, nil, nil, fmt.Errorf("%w: resume session id exceeds 128 bytes", ErrForbiddenFlag)
-		}
-
-		if err := ValidateTarget(resumeID); err != nil {
-			return ProfileConfig{}, nil, nil, fmt.Errorf("%w: resume session id: %w", ErrForbiddenFlag, err)
-		}
-
-		argv = append(argv, resumeFlag, resumeID)
+	argv, err = appendResumeArgs(argv, p, opts.ResumeSessionID)
+	if err != nil {
+		return ProfileConfig{}, nil, nil, err
 	}
 
 	argv = appendPromptArg(argv, p, prompt)
@@ -327,6 +392,45 @@ func (c *ProfilesCatalog) BuildCommandWithOptions(
 	}
 
 	return p, argv, env, nil
+}
+
+// resolveLaunchValues validates the prompt and resolves the effective model and
+// effort against the profile's defaults and allowlists.
+func resolveLaunchValues(p ProfileConfig, model, effort, prompt string) (effModel, effEffort string, err error) {
+	if err := validatePrompt(prompt); err != nil {
+		return "", "", err
+	}
+
+	effModel, err = validateProfileValue(model, p.DefaultModel, p.AllowedModels, "model")
+	if err != nil {
+		return "", "", err
+	}
+
+	effEffort, err = validateProfileValue(effort, p.DefaultEffort, p.AllowedEfforts, "effort")
+	if err != nil {
+		return "", "", err
+	}
+
+	return effModel, effEffort, nil
+}
+
+// appendResumeArgs adds the profile's resume flag when a session id was given
+// and the profile supports resuming.
+func appendResumeArgs(argv []string, p ProfileConfig, sessionID string) ([]string, error) {
+	resumeID, resumeFlag := strings.TrimSpace(sessionID), resumeSessionFlag(p)
+	if resumeID == "" || resumeFlag == "" {
+		return argv, nil
+	}
+
+	if len(resumeID) > 128 {
+		return nil, fmt.Errorf("%w: resume session id exceeds 128 bytes", ErrForbiddenFlag)
+	}
+
+	if err := ValidateTarget(resumeID); err != nil {
+		return nil, fmt.Errorf("%w: resume session id: %w", ErrForbiddenFlag, err)
+	}
+
+	return append(argv, resumeFlag, resumeID), nil
 }
 
 func supportsSkipPermissions(p ProfileConfig) bool {

@@ -16,6 +16,22 @@ project hook's prefix.
    `spec_check` and `hook`. If `$SPEC_ROOT/README.md` is missing or there is no
    board, run `/spec-board init` first.
 
+   **On a host** (`FLOW_MODE=folder`: `ink host where` said this directory is a
+   host mission's, INK-19) the hub numbers and writes the spec, so steps 3 to 5
+   are not run here: nothing is allocated, guarded or written by hand, and there
+   is no `vault_open`. Take only the kind, the mode and the level from step 2, then
+   `spec_new_title "$TITLE" "$MODE" "$LEVEL"`: the daemon writes the hub's file
+   into this worktree's `docs/specs/`, and the call resolves it (`ID`, `SPEC`) and
+   opens its folder under `notes_dir`. In a worktree the daemon does not know (one
+   an agent made itself) the file lands in the clone's `docs/specs/` instead, and
+   the call refuses, naming it: go on in the clone. No connection is a refusal that wrote
+   nothing: say so and stop; a retry with the same title returns the same spec.
+   Then fill `## Summary` in that file (`$SPEC`) with the user's words, the
+   summary's `## Why` with `set_section`, and the level's line with `set_level`
+   as in step 5; the `light` and `fix` paragraphs of step 5 hold as written.
+   `register_spec` and `move_card` do nothing there: the panel's board shows the
+   card. The spec file never enters a commit on a host: the hub keeps it.
+
 2. **Resolve the kind, the ID, the mode and the level.** A leading `fix` before
    the title, never the title's first word, is the kind (`KIND`, default `change`); the word `subagents` or `session` is the mode
    (`MODE`), default `session`; a bare `light`, `medium` or `high` outside the

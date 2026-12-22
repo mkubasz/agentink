@@ -115,6 +115,26 @@ func ParseNumstat(out []byte) map[string]Numstat {
 	return stats
 }
 
+// ParseNameStatus reads `git diff --name-status -z --no-renames` output: the
+// change status of each repository-relative path.
+func ParseNameStatus(out []byte) map[string]string {
+	statuses := map[string]string{}
+	fields := strings.Split(string(out), "\x00")
+
+	for i := 0; i+1 < len(fields); i += 2 {
+		switch fields[i] {
+		case "A":
+			statuses[fields[i+1]] = ChangeAdded
+		case "D":
+			statuses[fields[i+1]] = ChangeDeleted
+		default:
+			statuses[fields[i+1]] = ChangeModified
+		}
+	}
+
+	return statuses
+}
+
 // AgentTouch says when the mission's agent last wrote one path.
 type AgentTouch struct {
 	LastSeq int64
@@ -123,17 +143,19 @@ type AgentTouch struct {
 }
 
 // writeTools are the file-writing tools whose input names the path written,
-// compared in lower case (Claude Code, pi and similar hooks).
+// compared in lower case (Claude Code, pi, agy and similar hooks).
 var writeTools = map[string]bool{
 	"write":        true,
 	"edit":         true,
 	"multiedit":    true,
 	"notebookedit": true,
+	"edit_file":    true,
+	"write_file":   true,
 }
 
 // pathKeyRe finds the first path-naming key in a (possibly clipped) JSON tool
-// input: clipping keeps the head, where these keys come first.
-var pathKeyRe = regexp.MustCompile(`"(?:file_path|filePath|notebook_path|path)"\s*:\s*("(?:[^"\\]|\\.)*")`)
+// input: clipping keeps the head and the tail, where these keys are.
+var pathKeyRe = regexp.MustCompile(`"(?:file_path|filePath|notebook_path|path|Path)"\s*:\s*("(?:[^"\\]|\\.)*")`)
 
 // AgentTouchedPaths maps repository-relative paths to the mission's finished
 // or started Write/Edit tool records that named them. Relative tool paths are

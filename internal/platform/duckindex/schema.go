@@ -117,7 +117,9 @@ var indexTables = []tableSpec{
 	answer_actor TEXT NOT NULL DEFAULT '',
 	search_text TEXT NOT NULL DEFAULT '',
 	asked_at TEXT NOT NULL,
-	answered_at TEXT NOT NULL
+	answered_at TEXT NOT NULL,
+	delivery_error TEXT NOT NULL DEFAULT '',
+	delivery_failed_at TEXT NOT NULL DEFAULT ''
 );`,
 	},
 	{

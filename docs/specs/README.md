@@ -71,7 +71,11 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
   trip, no devices — proved first by native CLI/test commands);
   *live Rex* (`just smoke-rex-rehearsal` free rehearsal against local macOS Rex Server, followed by owner-approved `just smoke-rex-agy`);
   *devices* (a real Boox and a real Supernote on the owner's Tailscale —
-  the owner starts these, Phase 3 latency and Phase 4 OCR samples); *paid*
+  the owner starts these, Phase 3 latency and Phase 4 OCR samples);
+  *orb* (an isolated OrbStack Linux machine with real Rex and Claude Code, standing
+  in for a VPS; it uses the owner's Claude login, so the owner starts it:
+  `just qa-host-probe` is the free rehearsal, then `create`, `login`, `run`, `delete`; it
+  does not show the Mac's sleep or a real network); *paid*
   (an OCR model or live agent CLI behind an API — the owner starts it). A row on a device or a
   paid model is never green from a stand-in. Hand a paid or device row to the
   owner as one `just` recipe (with a free rehearsal that spends nothing before
@@ -105,7 +109,14 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
 - A spec on an unmerged branch is kept as an untaken proposal.
 - Verify external CLI flags locally (`<cli> --help`) before proposing commands
   in `## Clarify` options or spec plans; never offer unverified flags for tools
-  absent from the environment.
+  absent from the environment. Run isolated local QA hubs with
+  `./bin/inkd --data "$DATA" --socket "$DATA/inkd.sock" --http-listen 127.0.0.1:<port> --render off --rex-bin off --webdav-listen off --obsidian-backup off`,
+  and verify `cmd/inkd/main.go` flags and `internal/steward/domain/vault_catalog.go`
+  provider IDs before writing gate rows (INK-20).
 - When a plan rests on how an agent CLI behaves at run time (a hook firing, a
   settings key accepted), the researcher settles it with a minimal live probe
   before the architect, run by the owner if it spends quota (INK-8 RQ2 B).
+  The same holds for what the hub recognises in a CLI's events: compare the
+  newest missions of each CLI with what git says changed, never only the events
+  the code already matches (INK-17 read "claude 45/45" over `Write` and `Edit`
+  while new Claude missions wrote through `Bash`).

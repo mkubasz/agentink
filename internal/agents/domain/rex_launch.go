@@ -10,27 +10,31 @@ import (
 	"time"
 )
 
+const keyEscape = "escape"
+
 var allowedMissionKeys = map[string]string{
-	"1":      "1",
-	"2":      "2",
-	"3":      "3",
-	"4":      "4",
-	"5":      "5",
-	"6":      "6",
-	"7":      "7",
-	"8":      "8",
-	"9":      "9",
-	"y":      "y",
-	"n":      "n",
-	"enter":  "enter",
-	"esc":    "escape",
-	"escape": "escape",
-	"up":     "up",
-	"down":   "down",
-	"left":   "left",
-	"right":  "right",
-	"tab":    "tab",
-	"space":  "space",
+	"1":       "1",
+	"2":       "2",
+	"3":       "3",
+	"4":       "4",
+	"5":       "5",
+	"6":       "6",
+	"7":       "7",
+	"8":       "8",
+	"9":       "9",
+	"y":       "y",
+	"n":       "n",
+	"enter":   "enter",
+	"esc":     keyEscape,
+	keyEscape: keyEscape,
+	"up":      "up",
+	"down":    "down",
+	"left":    "left",
+	"right":   "right",
+	"tab":     "tab",
+	"space":   "space",
+	// agy approves (ctrl+k) or opens (alt+j) a subagent's pending tool call
+	// from the root pane.
 }
 
 // NormalizeMissionKey validates and canonicalizes a single interactive TUI key

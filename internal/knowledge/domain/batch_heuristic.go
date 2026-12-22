@@ -102,7 +102,7 @@ func (b *BatchTagger) classifyOneHeuristic(
 		TopicTags:       topics,
 		BusinessSummary: defaultBusinessSummary(c),
 		Edges:           edges,
-		Mode:            "heuristic",
+		Mode:            enrichModeHeuristic,
 		Model:           "deterministic-v1",
 		EnrichedAt:      now,
 	}, knownComponents)
@@ -110,18 +110,18 @@ func (b *BatchTagger) classifyOneHeuristic(
 
 func inferHeuristicCluster(c duckindex.EnrichmentCandidate, domain string, comps []string, scopeCtx *ScopeContext) (id, label, summary string) {
 	domainTitles := map[string]struct{ slug, title, summary string }{
-		"architecture": {"core-architecture", "Architecture & Boundaries", "Core structural, module, and contract decisions."},
-		"data":         {"data-and-storage", "Data, Index & Graph", "Storage, event log, DuckDB/DuckPGQ, and indexing choices."},
-		"ux":           {"ux-and-interface", "UX & Interface Flow", "User-facing panel, visualization, and interaction choices."},
-		"security":     {"security-and-trust", "Security & Trust Model", "Authentication, sandboxing, licensing, and safety guardrails."},
-		"workflow":     {"workflow-and-specs", "Spec & Agent Workflow", "Spec lifecycle, clarify loops, and mission orchestration."},
-		"ops":          {"ops-and-tooling", "CLI, Build & Runtime", "Daemon operations, CLI ergonomics, testing, and delivery gates."},
-		"business":     {"business-and-scope", "Business Scope & Reporting", "Product scope, priorities, cost, and reporting decisions."},
+		domainArchitecture: {"core-architecture", "Architecture & Boundaries", "Core structural, module, and contract decisions."},
+		domainData:         {"data-and-storage", "Data, Index & Graph", "Storage, event log, DuckDB/DuckPGQ, and indexing choices."},
+		domainUX:           {"ux-and-interface", "UX & Interface Flow", "User-facing panel, visualization, and interaction choices."},
+		domainSecurity:     {"security-and-trust", "Security & Trust Model", "Authentication, sandboxing, licensing, and safety guardrails."},
+		domainWorkflow:     {"workflow-and-specs", "Spec & Agent Workflow", "Spec lifecycle, clarify loops, and mission orchestration."},
+		domainOps:          {"ops-and-tooling", "CLI, Build & Runtime", "Daemon operations, CLI ergonomics, testing, and delivery gates."},
+		domainBusiness:     {"business-and-scope", "Business Scope & Reporting", "Product scope, priorities, cost, and reporting decisions."},
 	}
 
 	meta, ok := domainTitles[domain]
 	if !ok {
-		meta = domainTitles["architecture"]
+		meta = domainTitles[domainArchitecture]
 	}
 
 	_ = comps
@@ -153,33 +153,33 @@ func inferHeuristicCluster(c duckindex.EnrichmentCandidate, domain string, comps
 
 func inferDomain(hay, area string) string {
 	switch NormalizeSlug(area) {
-	case "security":
-		return "security"
-	case "ux", "ui", "design", "frontend":
-		return "ux"
-	case "data", "db", "duckdb", "analytics":
-		return "data"
-	case "ops", "infra", "cli":
-		return "ops"
-	case "workflow", "spec", "kanban":
-		return "workflow"
-	case "business", "reporting", "product":
-		return "business"
-	case "architecture":
-		return "architecture"
+	case domainSecurity:
+		return domainSecurity
+	case domainUX, "ui", "design", "frontend":
+		return domainUX
+	case domainData, "db", "duckdb", "analytics":
+		return domainData
+	case domainOps, "infra", "cli":
+		return domainOps
+	case domainWorkflow, "spec", "kanban":
+		return domainWorkflow
+	case domainBusiness, "reporting", "product":
+		return domainBusiness
+	case domainArchitecture:
+		return domainArchitecture
 	}
 
 	scores := map[string]int{
-		"security":     countHits(hay, "security", "csp", "auth", "token", "sandbox", "permission", "secret", "redact", "loopback"),
-		"data":         countHits(hay, "duckdb", "duckpgq", "graph", "sql", "schema", "index", "jsonl", "eventlog", "analytics", "query", "graf", "baza"),
-		"ux":           countHits(hay, "ui", "ux", "panel", "dialog", "button", "tab", "theme", "css", "widok", "ekran", "klik", "szukania", "markdown", "mermaid"),
-		"business":     countHits(hay, "raport", "report", "biznes", "business", "cost", "koszt", "scope", "zakres", "priorytet", "roadmap", "kpi", "executive"),
-		"workflow":     countHits(hay, "spec", "kanban", "mission", "misje", "sesji", "session", "round", "clarify", "inbox", "workflow", "qa", "gate"),
-		"ops":          countHits(hay, "cli", "build", "deploy", "docker", "just", "lint", "test", "ci", "daemon", "inkd", "rex"),
-		"architecture": countHits(hay, "architecture", "architekt", "module", "modul", "context", "adr", "slice", "interface", "provider", "api", "bounded"),
+		domainSecurity:     countHits(hay, "security", "csp", "auth", "token", "sandbox", "permission", "secret", "redact", "loopback"),
+		domainData:         countHits(hay, "duckdb", "duckpgq", "graph", "sql", "schema", "index", "jsonl", "eventlog", "analytics", "query", "graf", "baza"),
+		domainUX:           countHits(hay, "ui", "ux", "panel", "dialog", "button", "tab", "theme", "css", "widok", "ekran", "klik", "szukania", "markdown", "mermaid"),
+		domainBusiness:     countHits(hay, "raport", "report", "biznes", "business", "cost", "koszt", "scope", "zakres", "priorytet", "roadmap", "kpi", "executive"),
+		domainWorkflow:     countHits(hay, "spec", "kanban", "mission", "misje", "sesji", "session", "round", "clarify", "inbox", "workflow", "qa", "gate"),
+		domainOps:          countHits(hay, "cli", "build", "deploy", "docker", "just", "lint", "test", "ci", "daemon", "inkd", "rex"),
+		domainArchitecture: countHits(hay, "architecture", "architekt", "module", "modul", "context", "adr", "slice", "interface", "provider", "api", "bounded"),
 	}
 
-	best := "architecture"
+	best := domainArchitecture
 	bestScore := 0
 
 	for _, d := range CanonicalDomains {
@@ -194,14 +194,14 @@ func inferDomain(hay, area string) string {
 
 func inferImpact(hay string, c duckindex.EnrichmentCandidate) string {
 	if c.Critical || countHits(hay, "adr", "architecture", "architekt", "modul", "module", "taxonomy", "taksonomia", "duckpgq", "raport biznesowy", "schema", "contract", "security") >= 2 {
-		return "strategic"
+		return impactStrategic
 	}
 
 	if countHits(hay, "cosmetic", "typo", "color", "label", "spacing", "padding") >= 2 {
-		return "local"
+		return impactLocal
 	}
 
-	return "tactical"
+	return impactTactical
 }
 
 func inferDecisionKind(hay, rawKind string) string {
@@ -218,14 +218,14 @@ func inferDecisionKind(hay, rawKind string) string {
 	}
 
 	if countHits(hay, "widok", "ekran", "dialog", "ui", "ux", "wchodze", "klik", "szukania", "panel") >= 2 {
-		return "ux-flow"
+		return kindUXFlow
 	}
 
 	if rawKind == "stamp" {
 		return "invariant"
 	}
 
-	return "tradeoff"
+	return kindTradeoff
 }
 
 func inferComponents(hay string, known []string) []string {
@@ -304,46 +304,57 @@ type scoredEdge struct {
 	reason string
 }
 
+// scopeLink is one shared-scope relation between two candidates that makes
+// them related; the first link both candidates share wins.
+type scopeLink struct {
+	selfID, otherID string
+	rel             string
+	weight          float64
+	reasonPrefix    string
+	shortenInReason bool
+}
+
+func directScopeEdge(c, other duckindex.EnrichmentCandidate) (scoredEdge, bool) {
+	if c.QuestionID <= other.QuestionID {
+		return scoredEdge{}, false
+	}
+
+	links := [...]scopeLink{
+		{c.RoundID, other.RoundID, relationRelatesTo, 0.9, "same clarify round ", false},
+		{c.ScoutID, other.ScoutID, relationRelatesTo, 0.88, "same scout expedition ", true},
+		{c.MissionID, other.MissionID, relationDependsOn, 0.86, "same mission ", true},
+		{c.SpecID, other.SpecID, relationDependsOn, 0.85, "same spec ", false},
+	}
+
+	for _, l := range links {
+		if l.selfID == "" || l.selfID != l.otherID {
+			continue
+		}
+
+		reasonID := l.selfID
+		if l.shortenInReason {
+			reasonID = shortScopeToken(reasonID)
+		}
+
+		return scoredEdge{
+			id:     other.QuestionID,
+			rel:    l.rel,
+			weight: l.weight,
+			reason: l.reasonPrefix + reasonID,
+		}, true
+	}
+
+	return scoredEdge{}, false
+}
+
 func scoreCandidateEdge(c, other duckindex.EnrichmentCandidate, selfToks map[string]struct{}) (scoredEdge, bool) {
 	if other.QuestionID == c.QuestionID || other.Project != c.Project {
 		return scoredEdge{}, false
 	}
 
 	// Direct same round / same mission / same scout / same spec link.
-	if c.RoundID != "" && c.RoundID == other.RoundID && c.QuestionID > other.QuestionID {
-		return scoredEdge{
-			id:     other.QuestionID,
-			rel:    "relates_to",
-			weight: 0.9,
-			reason: "same clarify round " + c.RoundID,
-		}, true
-	}
-
-	if c.ScoutID != "" && c.ScoutID == other.ScoutID && c.QuestionID > other.QuestionID {
-		return scoredEdge{
-			id:     other.QuestionID,
-			rel:    "relates_to",
-			weight: 0.88,
-			reason: "same scout expedition " + shortScopeToken(c.ScoutID),
-		}, true
-	}
-
-	if c.MissionID != "" && c.MissionID == other.MissionID && c.QuestionID > other.QuestionID {
-		return scoredEdge{
-			id:     other.QuestionID,
-			rel:    "depends_on",
-			weight: 0.86,
-			reason: "same mission " + shortScopeToken(c.MissionID),
-		}, true
-	}
-
-	if c.SpecID != "" && c.SpecID == other.SpecID && c.QuestionID > other.QuestionID {
-		return scoredEdge{
-			id:     other.QuestionID,
-			rel:    "depends_on",
-			weight: 0.85,
-			reason: "same spec " + c.SpecID,
-		}, true
+	if edge, ok := directScopeEdge(c, other); ok {
+		return edge, true
 	}
 
 	otherToks := tokenSet(other.Title + " " + other.Area + " " + strings.Join(other.Tags, " "))
@@ -352,7 +363,7 @@ func scoreCandidateEdge(c, other duckindex.EnrichmentCandidate, selfToks map[str
 	if sim >= 0.25 {
 		return scoredEdge{
 			id:     other.QuestionID,
-			rel:    "relates_to",
+			rel:    relationRelatesTo,
 			weight: sim,
 			reason: fmt.Sprintf("lexical overlap %.0f%%", sim*100),
 		}, true

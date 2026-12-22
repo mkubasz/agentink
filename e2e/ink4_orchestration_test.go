@@ -427,7 +427,7 @@ func assertINK4DuckDBRebuild(t *testing.T, dataDir, missionID string) {
 		t.Fatalf("rebuilt missions row missing: %v", err)
 	}
 
-	if status != "stopped" {
+	if status != stateStopped {
 		t.Fatalf("rebuilt mission status = %q, want stopped", status)
 	}
 }

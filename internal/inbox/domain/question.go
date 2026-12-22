@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +32,7 @@ const (
 	EventBatchConfirmed = "AnswerBatchConfirmed"
 	EventRejected       = "AnswerRejected"
 	EventDelivered      = "AnswerDelivered"
+	EventDeliveryFailed = "DeliveryFailed"
 )
 
 // Statuses a question moves through; the inbox shows every one but the last two.
@@ -50,6 +52,8 @@ const (
 type Asked struct {
 	Question    json.RawMessage `json:"question"`
 	ContentHash string          `json:"content_hash"`
+	// Host is the registered machine whose agent asked; empty on the Mac (ADR 0022).
+	Host string `json:"host,omitempty"`
 }
 
 // head is the part of a question the inbox projections index.
@@ -160,11 +164,27 @@ func (in *Inbox) Apply(e eventlog.Envelope) error {
 		return in.applyAsked(e)
 	case EventRendered, EventPublished, EventReceived, EventRecognized, EventConfirming, EventConfirmed:
 		in.setStatus(questionID(e.Subject), statusFor(e.Type))
+	case EventDeliveryFailed:
+		in.applyDeliveryFailed(e)
 	case EventDelivered, EventWithdrawn:
 		delete(in.rows, questionID(e.Subject))
 	}
 
 	return nil
+}
+
+func (in *Inbox) applyDeliveryFailed(e eventlog.Envelope) {
+	id := questionID(e.Subject)
+
+	row, ok := in.rows[id]
+	if !ok || row.Status != StatusConfirmed {
+		return
+	}
+
+	row.DeliveryError = extractDeliveryError(e.Data)
+	at := e.At.UTC()
+	row.DeliveryFailedAt = &at
+	in.rows[id] = row
 }
 
 func (in *Inbox) applyAsked(e eventlog.Envelope) error {
@@ -194,7 +214,7 @@ func (in *Inbox) applyAsked(e eventlog.Envelope) error {
 		QuestionID: id, Project: e.Project, Rev: rev, Kind: h.Kind, Title: h.Title,
 		Critical: h.Critical, Status: StatusAsked,
 		SpecID: DeriveSpecID(h.SpecID, specPath), MissionID: h.MissionID, RoundID: h.RoundID, PlanID: h.PlanID, Area: h.Area,
-		Tags: append([]string(nil), h.Tags...), AskedAt: e.At,
+		Tags: append([]string(nil), h.Tags...), AskedAt: e.At, Host: d.Host,
 	}
 
 	return nil
@@ -203,6 +223,11 @@ func (in *Inbox) applyAsked(e eventlog.Envelope) error {
 func (in *Inbox) setStatus(id, status string) {
 	if row, ok := in.rows[id]; ok {
 		row.Status = status
+		if status == StatusConfirmed {
+			row.DeliveryError = ""
+			row.DeliveryFailedAt = nil
+		}
+
 		in.rows[id] = row
 	}
 }
@@ -312,6 +337,8 @@ func (qs *Questions) Apply(e eventlog.Envelope) error {
 		return qs.applyAsked(e, id)
 	case EventConfirmed:
 		return qs.applyConfirmed(e, id)
+	case EventDeliveryFailed:
+		qs.applyDeliveryFailed(e, id)
 	case EventRendered, EventPublished, EventReceived, EventRecognized, EventConfirming, EventDelivered:
 		qs.setStatus(id, statusFor(e.Type))
 	case EventWithdrawn:
@@ -319,6 +346,31 @@ func (qs *Questions) Apply(e eventlog.Envelope) error {
 	}
 
 	return nil
+}
+
+func (qs *Questions) applyDeliveryFailed(e eventlog.Envelope, id string) {
+	q, ok := qs.byID[id]
+	if !ok || q.Status != StatusConfirmed {
+		return
+	}
+
+	q.DeliveryError = extractDeliveryError(e.Data)
+	at := e.At.UTC()
+	q.DeliveryFailedAt = &at
+	qs.byID[id] = q
+}
+
+func extractDeliveryError(data json.RawMessage) string {
+	var d struct {
+		Reason string `json:"reason"`
+	}
+
+	_ = json.Unmarshal(data, &d)
+	if reason := strings.TrimSpace(d.Reason); reason != "" {
+		return reason
+	}
+
+	return "delivery failed"
 }
 
 func (qs *Questions) applyAsked(e eventlog.Envelope, id string) error {
@@ -349,6 +401,7 @@ func (qs *Questions) applyAsked(e eventlog.Envelope, id string) error {
 		Tags:     append([]string(nil), h.Tags...),
 		Question: append(json.RawMessage(nil), d.Question...),
 		AskedAt:  e.At,
+		Host:     d.Host,
 	}
 
 	return nil
@@ -375,6 +428,8 @@ func (qs *Questions) applyConfirmed(e eventlog.Envelope, id string) error {
 	q.Answer = append(json.RawMessage(nil), e.Data...)
 	q.Words = c.Words
 	q.ConfirmedAt = &at
+	q.DeliveryError = ""
+	q.DeliveryFailedAt = nil
 	qs.byID[id] = q
 
 	return nil
@@ -385,6 +440,11 @@ func (qs *Questions) applyConfirmed(e eventlog.Envelope, id string) error {
 func (qs *Questions) setStatus(id, status string) {
 	if q, ok := qs.byID[id]; ok && q.Status != StatusWithdrawn {
 		q.Status = status
+		if status == StatusDelivered {
+			q.DeliveryError = ""
+			q.DeliveryFailedAt = nil
+		}
+
 		qs.byID[id] = q
 	}
 }
@@ -399,9 +459,39 @@ func (qs *Questions) Get(id string) (api.Question, bool) {
 		q.Tags = append([]string(nil), q.Tags...)
 		q.Question = append(json.RawMessage(nil), q.Question...)
 		q.Answer = append(json.RawMessage(nil), q.Answer...)
+		q.ConfirmedAt = cloneTimePtr(q.ConfirmedAt)
+		q.DeliveryFailedAt = cloneTimePtr(q.DeliveryFailedAt)
 	}
 
 	return q, ok
+}
+
+// HostAwaiting returns the questions of registered machines whose confirmed answer
+// was neither delivered nor failed: answers that may not have gone on the link.
+func (qs *Questions) HostAwaiting() []api.Question {
+	qs.mu.RLock()
+
+	ids := make([]string, 0)
+
+	for id, q := range qs.byID {
+		if q.Host != "" && q.Status == StatusConfirmed && q.DeliveryError == "" {
+			ids = append(ids, id)
+		}
+	}
+
+	qs.mu.RUnlock()
+
+	slices.Sort(ids)
+
+	out := make([]api.Question, 0, len(ids))
+
+	for _, id := range ids {
+		if q, ok := qs.Get(id); ok {
+			out = append(out, q)
+		}
+	}
+
+	return out
 }
 
 // Rows returns inbox rows matching f, deriving PlanID through planLookup when
@@ -448,8 +538,19 @@ func matchQuestionRow(q api.Question, f InboxFilter, planLookup PlanLookup) (api
 		QuestionID: q.QuestionID, Project: q.Project, Rev: q.Rev,
 		Kind: q.Kind, Title: q.Title, Critical: q.Critical, Status: q.Status,
 		SpecID: q.SpecID, MissionID: q.MissionID, RoundID: q.RoundID, PlanID: planID, Area: q.Area,
-		Tags: append([]string(nil), q.Tags...), AskedAt: q.AskedAt, AnsweredAt: q.ConfirmedAt,
+		Tags: append([]string(nil), q.Tags...), AskedAt: q.AskedAt, AnsweredAt: cloneTimePtr(q.ConfirmedAt),
+		DeliveryError: q.DeliveryError, DeliveryFailedAt: cloneTimePtr(q.DeliveryFailedAt), Host: q.Host,
 	}, true
+}
+
+func cloneTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+
+	c := *t
+
+	return &c
 }
 
 func matchesContext(q api.Question, planID string, f InboxFilter) bool {

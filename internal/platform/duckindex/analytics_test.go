@@ -119,7 +119,7 @@ func TestIndex_AnalyzeDecisionsTextAnalyticsAndSearch(t *testing.T) {
 	idx := seedDecisionAnalyticsIndex(t)
 
 	res, err := idx.AnalyzeDecisions(ctx, api.DecisionAnalyticsRequest{
-		Status: "confirmed",
+		Status: statusConfirmed,
 		Limit:  10,
 	})
 	if err != nil {
@@ -130,7 +130,7 @@ func TestIndex_AnalyzeDecisionsTextAnalyticsAndSearch(t *testing.T) {
 
 	searchRes, err := idx.AnalyzeDecisions(ctx, api.DecisionAnalyticsRequest{
 		Query:  "shadcn panel",
-		Status: "confirmed",
+		Status: statusConfirmed,
 		Limit:  5,
 	})
 	if err != nil {
