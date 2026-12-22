@@ -374,7 +374,7 @@ func TestBranch_HookDoesNotWaitForGit(t *testing.T) {
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 	hook := func(kind string) {
-		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 
 		if err := c.PostActivity(ctx, api.MissionActivity{

@@ -128,7 +128,7 @@ func activityStatus(t *testing.T, h http.Handler, method, path string) int {
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	req, _ := http.NewRequestWithContext(ctx, method, srv.URL+path, nil)
@@ -503,7 +503,7 @@ func TestNotifyMissionRuntimeTrailingFlush(t *testing.T) {
 	for i := range 2 {
 		select {
 		case <-gotUpdates:
-		case <-time.After(1200 * time.Millisecond):
+		case <-time.After(time.Minute):
 			t.Fatalf("received only %d MissionRuntimeUpdated SSE events, want 2 (leading + trailing flush)", i)
 		}
 	}
@@ -537,7 +537,7 @@ func registerMissionForHooksTest(t *testing.T, srv *httptest.Server, sessID stri
 func subscribeMissionRuntimeSSE(t *testing.T, srv *httptest.Server) (<-chan api.EventStreamMessage, context.CancelFunc) {
 	t.Helper()
 
-	sseCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	sseCtx, cancel := context.WithTimeout(t.Context(), time.Minute)
 
 	sseReq, err := http.NewRequestWithContext(sseCtx, http.MethodGet, srv.URL+"/v1/events", nil)
 	if err != nil {

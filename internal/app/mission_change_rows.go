@@ -9,16 +9,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
-
-// recordTimeout leaves time to show the list when the look at the folder is slow.
-const recordTimeout = 3 * time.Second
 
 // What a list of changes says about itself.
 const (

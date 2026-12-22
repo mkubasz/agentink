@@ -15,8 +15,17 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
+// What a request of the panel waits for git at most. Only tests change it, before
+// they start: a busy machine must not fail them.
+var (
+	missionChangesTimeout = 5 * time.Second
+	recordTimeout         = 3 * time.Second // leaves time to show the list when the look at the folder is slow
+	gitDiffTimeout        = 3 * time.Second
+	shippedTimeout        = 5 * time.Second
+	supplierReadTimeout   = 2 * time.Second
+)
+
 const (
-	missionChangesTimeout  = 5 * time.Second
 	maxMissionChangedFiles = 2000
 	// maxUntrackedCountBytes caps what one request reads to count untracked lines.
 	maxUntrackedCountBytes = 32 << 20

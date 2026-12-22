@@ -536,7 +536,7 @@ func TestHostMission_EndOnHost(t *testing.T) {
 
 	// Nobody waits past both Stops being sent: the second is never answered. The
 	// deadline only bounds a run in which they are not.
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	var stops atomic.Int32

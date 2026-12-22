@@ -661,7 +661,7 @@ func TestPlanCreate_SSEAndPersistence(t *testing.T) {
 
 	registerTestProject(t, a.Handler(), testPlansProject, repoDir)
 
-	sseCtx, cancelSSE := context.WithTimeout(context.Background(), 5*time.Second)
+	sseCtx, cancelSSE := context.WithTimeout(context.Background(), time.Minute)
 	defer cancelSSE()
 
 	eventsCh := subscribeSSE(sseCtx, t, srv.URL+"/v1/events")
@@ -880,7 +880,7 @@ func parseSSEDataLine(line string) (api.EventStreamMessage, bool) {
 func waitForSSEEvent(t *testing.T, ch <-chan api.EventStreamMessage, wantType, wantProject string) {
 	t.Helper()
 
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(time.Minute)
 
 	for {
 		select {

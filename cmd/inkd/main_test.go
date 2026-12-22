@@ -18,7 +18,7 @@ func TestRun_NonLoopbackHTTPListenFailsSynchronouslyWithoutHanging(t *testing.T)
 	tmp := t.TempDir()
 	sock := filepath.Join(tmp, "inkd.sock")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
 	var stdout, stderr bytes.Buffer
@@ -53,7 +53,7 @@ func TestRun_OneHubOnADataDirectory(t *testing.T) {
 	}
 	defer lock.Close() //nolint:errcheck // only a lock
 
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	var stderr bytes.Buffer

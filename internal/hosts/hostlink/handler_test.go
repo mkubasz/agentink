@@ -145,7 +145,7 @@ func (h *hub) start() {
 	h.Handler, h.client = l, hostpb.NewHostLinkClient(conn)
 
 	h.stop = sync.OnceFunc(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 
 		if err := errors.Join(srv.Shutdown(ctx), <-done, conn.Close()); err != nil {
@@ -286,7 +286,7 @@ func (h *hub) view() api.Host {
 func (h *hub) waitReach(want string) {
 	h.t.Helper()
 
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
 		got := h.view().Reach
 		if got == want {
 			return
@@ -719,7 +719,7 @@ func TestHostLink_ConnectedIsToldAfterHello(t *testing.T) {
 		t.Fatalf("first: %v", c)
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 
 	for {
 		h.mu.Lock()

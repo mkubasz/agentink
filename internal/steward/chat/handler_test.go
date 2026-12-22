@@ -295,7 +295,7 @@ func assertPreHeaderBusyAndCapErrors(t *testing.T, mux *http.ServeMux, mgr *doma
 		}(sid)
 	}
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for mgr.ActiveCount() < 4 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}

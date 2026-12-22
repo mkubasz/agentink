@@ -20,10 +20,12 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 )
 
+// LookTimeout bounds one look of the worker: the next mission waits for it. Only
+// tests change it, before they start: a busy machine must not fail them.
+var LookTimeout = 2 * time.Second
+
 const (
 	fileName = "changes.json"
-	// lookTimeout bounds one look of the worker: the next mission waits for it.
-	lookTimeout = 2 * time.Second
 	// closeTimeout bounds what the hub's stop waits for the looks still queued.
 	closeTimeout = 3 * time.Second
 )
@@ -207,7 +209,7 @@ func (h *Handler) record(ctx context.Context, missionID string, starts bool) {
 
 	defer release()
 
-	ctx, cancel := context.WithTimeout(ctx, lookTimeout)
+	ctx, cancel := context.WithTimeout(ctx, LookTimeout)
 	defer cancel()
 
 	view, ok := h.missions.Get(missionID)

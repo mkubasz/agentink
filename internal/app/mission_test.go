@@ -201,7 +201,7 @@ func assertRestartReconcileAndAllowAnyRefusal(t *testing.T, cfg config.Config, d
 func waitMissionStatusByAPI(ctx context.Context, t *testing.T, c *client.Client, project, missionID, want string) {
 	t.Helper()
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		list, err := c.Missions(ctx, map[string]string{"project": project})
 		if err == nil {

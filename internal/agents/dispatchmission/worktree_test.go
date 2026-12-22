@@ -214,7 +214,7 @@ func TestWorktree_CannotBeMade(t *testing.T) {
 func awaitView(t *testing.T, f *folderHub, id, what string, ok func(api.MissionView) bool) {
 	t.Helper()
 
-	for deadline := time.Now().Add(10 * time.Second); !ok(f.view(t, id)); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); !ok(f.view(t, id)); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the mission is not %s: %+v", what, f.view(t, id))
 		}

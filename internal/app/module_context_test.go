@@ -135,6 +135,7 @@ func TestModuleDependencies_BrokenSuppliersNeverHoldAMission(t *testing.T) {
 	t.Parallel()
 
 	a := newModulesApp(t, t.TempDir())
+	app.SetSupplierLimit(a, 10*time.Second) // the hung one takes all of it
 	newSupplier(t, a)
 
 	hung := newSinceRepo(t)
@@ -186,9 +187,9 @@ func TestModuleDependencies_BrokenSuppliersNeverHoldAMission(t *testing.T) {
 	}
 
 	if !slices.ContainsFunc(prev.Warnings, func(w string) bool {
-		return strings.Contains(w, "hung") && strings.Contains(w, "did not answer within 2s")
+		return strings.Contains(w, "hung") && strings.Contains(w, "did not answer within 10s")
 	}) {
-		t.Errorf("expected explicit 2s timeout warning for hung supplier, got %q", prev.Warnings)
+		t.Errorf("want the limit in the warning about the hung supplier, got %q", prev.Warnings)
 	}
 
 	if len(prev.Warnings) != 3 {

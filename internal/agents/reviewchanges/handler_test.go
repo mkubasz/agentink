@@ -314,7 +314,7 @@ func (f *fixture) settled(rid, want string) api.MissionReview {
 
 	var got api.MissionReview
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		got = api.MissionReview{}
 		f.do(http.MethodGet, "/v1/reviews/"+rid, nil, http.StatusOK, &got)

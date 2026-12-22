@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -26,7 +25,6 @@ const (
 	maxFileViewBytes         = 2 << 20 // 2 MiB
 	maxFileSearchResults     = 60
 	maxFileSearchWalkEntries = 6000
-	gitDiffTimeout           = 3 * time.Second
 )
 
 var (

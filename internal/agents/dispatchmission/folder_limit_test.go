@@ -799,7 +799,7 @@ func TestFolderLimit_CloseWhileRexOpensAPane(t *testing.T) {
 
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		close(f.rt.releaseLaunch)
 		t.Fatal("the hub waits for Rex")
 	}
@@ -887,7 +887,7 @@ func TestFolderLimit_ManyAtOnceRunOneByOne(t *testing.T) {
 	wg.Wait()
 
 	for ended := range count {
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(time.Minute)
 		for f.missions.RunningCount() == 0 && time.Now().Before(deadline) {
 			time.Sleep(time.Millisecond)
 		}

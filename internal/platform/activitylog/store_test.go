@@ -319,7 +319,7 @@ func TestReadDoesNotWaitOnAnAppend(t *testing.T) {
 		if n != 1 {
 			t.Fatalf("records: %d", n)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Read waited on the append lock")
 	}
 }

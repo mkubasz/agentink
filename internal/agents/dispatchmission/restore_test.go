@@ -45,7 +45,7 @@ func waitForLife(t *testing.T, rt *fakeRuntime, more int) {
 	t.Helper()
 
 	want := rt.asked() + more
-	for deadline := time.Now().Add(5 * time.Second); rt.asked() < want; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); rt.asked() < want; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("Rex was asked for life %d times, want %d", rt.asked(), want)
 		}

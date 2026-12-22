@@ -19,7 +19,6 @@ import (
 const (
 	maxShippedCommits = 200
 	maxShippedTitle   = 200
-	shippedTimeout    = 5 * time.Second
 )
 
 // handleShippedModules serves GET /v1/projects/{slug}/modules/shipped.

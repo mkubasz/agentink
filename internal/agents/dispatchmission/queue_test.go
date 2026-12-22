@@ -81,7 +81,7 @@ func setupQueuedDispatch(t *testing.T, maxActive *atomic.Int32, launchConc int, 
 func waitForStatus(t *testing.T, missions *domain.Missions, id, want string) {
 	t.Helper()
 
-	deadline := time.Now().Add(10 * time.Second) // git is slow on a busy computer
+	deadline := time.Now().Add(time.Minute) // git is slow on a busy computer
 	for time.Now().Before(deadline) {
 		if v, ok := missions.Get(id); ok && v.Status == want {
 			return
@@ -214,7 +214,7 @@ func TestDispatchMission_Scale100MissionsBoundedLaunchWorkers(t *testing.T) {
 		t.Fatalf("concurrent launch failed: %v", err)
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) && missions.RunningCount() < totalMissions {
 		time.Sleep(10 * time.Millisecond)
 	}

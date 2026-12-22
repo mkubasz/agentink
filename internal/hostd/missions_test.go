@@ -403,7 +403,7 @@ func (h *hub) waitState(mission, status string) api.HostMissionItem {
 func (h *hub) wantReason(id, part string) {
 	h.t.Helper()
 
-	ctx, cancel := context.WithTimeout(h.t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(h.t.Context(), time.Minute)
 	defer cancel()
 
 	out, err := h.link.Wait(ctx, vps, id)

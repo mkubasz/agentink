@@ -8,12 +8,24 @@ import (
 	"time"
 
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 )
+
+// The limits of git are for a person who waits. A test waits for the answer.
+func init() {
+	for _, limit := range []*time.Duration{
+		&missionChangesTimeout, &recordTimeout, &gitDiffTimeout, &shippedTimeout, &supplierReadTimeout,
+		&gitrepo.StateTimeout, &recordchanges.LookTimeout,
+	} {
+		*limit = time.Minute
+	}
+}
 
 // EnsureAgyHooks exposes the agy workspace writer to the external tests.
 var EnsureAgyHooks = ensureAgyHooks
@@ -29,6 +41,10 @@ func ObservedScoutLauncher(cfg config.Config, logger *slog.Logger, rt agentsdoma
 // SetSupplierClock replaces the clock that ages the cached commits of other
 // projects; call it before the first preview.
 func SetSupplierClock(a *App, now func() time.Time) { a.suppliers.now = now }
+
+// SetSupplierLimit replaces the time that a reading of other projects' commits may
+// take; call it before the first preview.
+func SetSupplierLimit(a *App, d time.Duration) { a.suppliers.limit = d }
 
 // BranchesOn says whether the hub runs the worker that takes machines' branches
 // to GitHub.

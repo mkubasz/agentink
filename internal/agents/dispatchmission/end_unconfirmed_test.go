@@ -180,7 +180,7 @@ func waitForAsks(t *testing.T, rt *fakeRuntime, more int) {
 func waitUntilAsked(t *testing.T, rt *fakeRuntime, want int) {
 	t.Helper()
 
-	for deadline := time.Now().Add(5 * time.Second); rt.inspected() < want; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); rt.inspected() < want; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("Rex was asked %d times, want %d", rt.inspected(), want)
 		}

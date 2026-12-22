@@ -14,8 +14,9 @@ import (
 	"time"
 )
 
-// stateTimeout bounds ReadState: a launch and an end wait for it.
-const stateTimeout = 2 * time.Second
+// StateTimeout bounds ReadState: a launch and an end wait for it. Only tests change
+// it, before they start: a busy machine must not fail them.
+var StateTimeout = 2 * time.Second
 
 // Command is one read-only git command in dir.
 func Command(ctx context.Context, dir string, args ...string) *exec.Cmd {
@@ -44,14 +45,14 @@ type State struct {
 }
 
 // ReadState reads the state of dir's repository. It is empty outside one, before
-// the first commit, and when git does not answer in two seconds: nothing that
+// the first commit, and when git does not answer in StateTimeout: nothing that
 // asks may fail or wait longer for it.
 func ReadState(ctx context.Context, dir string) State {
 	if dir == "" {
 		return State{}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, stateTimeout)
+	ctx, cancel := context.WithTimeout(ctx, StateTimeout)
 	defer cancel()
 
 	head, err := Output(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")

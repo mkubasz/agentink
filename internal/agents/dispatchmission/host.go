@@ -18,9 +18,12 @@ import (
 
 const (
 	defaultHostWait = 20 * time.Second
-	gitReadTimeout  = 5 * time.Second
 	gitHubHost      = "github.com"
 )
+
+// gitReadTimeout bounds one question to a repository's settings. Only tests change it,
+// before they start: a busy machine must not fail them.
+var gitReadTimeout = 5 * time.Second
 
 // ErrNoGitHubOrigin means that a machine would have nowhere to clone from.
 var ErrNoGitHubOrigin = errors.New("dispatchmission: the project has no origin on GitHub, so a machine cannot clone it")

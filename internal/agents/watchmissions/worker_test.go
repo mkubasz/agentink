@@ -147,7 +147,7 @@ func TestWatchMissions_ZeroIdlePollsAndTransientMissThreshold(t *testing.T) {
 		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		if view, ok := m.Get("M1"); ok && view.Status == domain.MissionStatusFinished {
 			return
@@ -223,7 +223,7 @@ func TestWatchMissions_UnknownAfterRestartIsWatched(t *testing.T) {
 		t.Fatalf("an unknown state ended the mission: %+v", got)
 	}
 
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if got, _ := m.Get("M1"); got.Status == domain.MissionStatusFinished {
 			return
 		}
@@ -261,7 +261,7 @@ func TestWatchMissions_ThreeConsecutiveMissesMarksFailed(t *testing.T) {
 		MissionID: "M3", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b3"},
 	})
 
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		if view, ok := m.Get("M3"); ok && view.Status == domain.MissionStatusFailed {
 			if rt.calls.Load() != 3 || !strings.Contains(view.Reason, "miss 3") {
@@ -397,7 +397,7 @@ func TestWatchMissions_UpdatesLiveShellAndSubagentTelemetry(t *testing.T) {
 		MissionID: "M-TEL", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		// The notice follows the view: a loaded machine shows the gap between them.
 		if view, ok := m.Get("M-TEL"); ok && view.HasShells && view.HasSubagents && notified.Load() > 0 {

@@ -53,7 +53,7 @@ func TestEndUnconfirmed_WhatThePollSaw(t *testing.T) {
 				MissionID: "m1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexBlock: "b1"},
 			})
 
-			for deadline := time.Now().Add(5 * time.Second); m.RunningCount() > 0 && time.Now().Before(deadline); {
+			for deadline := time.Now().Add(time.Minute); m.RunningCount() > 0 && time.Now().Before(deadline); {
 				time.Sleep(time.Millisecond)
 			}
 

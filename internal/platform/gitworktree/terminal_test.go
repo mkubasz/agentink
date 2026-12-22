@@ -42,7 +42,7 @@ func TestCreate_GitHasNoTerminal(t *testing.T) {
 
 	var filter int
 
-	for deadline := time.Now().Add(20 * time.Second); filter == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); filter == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		text, _ := os.ReadFile(pid) //nolint:gosec // the test's own file
 		filter, _ = strconv.Atoi(strings.TrimSpace(string(text)))
 	}

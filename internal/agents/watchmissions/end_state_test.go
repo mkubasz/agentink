@@ -46,7 +46,7 @@ func TestWatchMissions_EndRecordsWhereTheFolderStood(t *testing.T) {
 		publishMissionEvent(t, b, id, domain.EventMissionQueued, domain.MissionQueuedData{MissionID: id, Project: testWatchProject, Cwd: dir, Profile: testWatchProfile, RuntimeKind: domain.RuntimeKindRex})
 		publishMissionEvent(t, b, id, domain.EventMissionRunning, domain.MissionRunningData{MissionID: id, RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s", testKeyRexBlock: "b"}})
 
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(time.Minute)
 		for time.Now().Before(deadline) {
 			if got, _ := m.Get(id); domain.IsTerminalMissionStatus(got.Status) {
 				break
@@ -99,7 +99,7 @@ func TestWatchMissions_LeavesAnEndUnderWayAlone(t *testing.T) {
 
 // waitUntil waits a bounded time; the caller then asserts what it waited for.
 func waitUntil(done func() bool) {
-	for deadline := time.Now().Add(5 * time.Second); !done() && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(time.Minute); !done() && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond)
 	}
 }

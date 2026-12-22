@@ -188,7 +188,7 @@ func plainHTTP(t *testing.T, addr, path string) string {
 	}
 	defer conn.Close() //nolint:errcheck // the test is over
 
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(time.Minute))
 	_, _ = fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\n\r\n", path, addr)
 
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
@@ -230,7 +230,7 @@ func TestHostListener_ShutdownWithOpenStream(t *testing.T) {
 
 	<-l.opened
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
 	if err := r.srv.Shutdown(ctx); err != nil {
@@ -298,7 +298,7 @@ func TestHostListener_ShutdownWaitsForPush(t *testing.T) {
 	down := make(chan error, 1)
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 
 		down <- r.srv.Shutdown(ctx)

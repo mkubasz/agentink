@@ -74,7 +74,7 @@ func TestRun_ServesMachinesPortAndStops(t *testing.T) {
 
 	var addr string
 
-	for deadline := time.Now().Add(10 * time.Second); addr == ""; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); addr == ""; time.Sleep(10 * time.Millisecond) {
 		if m := port.FindStringSubmatch(stdout.String()); m != nil {
 			addr = m[1]
 		} else if time.Now().After(deadline) {
@@ -100,7 +100,7 @@ func TestRun_ServesMachinesPortAndStops(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d: %s", code, stderr.String())
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("inkd did not stop")
 	}
 }

@@ -100,7 +100,7 @@ func assertPromptShutdown(t *testing.T, cancel context.CancelFunc, broker *httpa
 		if err != nil {
 			t.Fatalf("Serve returned err: %v", err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Serve hung on shutdown with active SSE stream")
 	}
 }
@@ -151,7 +151,7 @@ func TestServe_CancelsActiveSSEStreamWithoutClosingBroker(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Serve err = %v", err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Serve hung waiting for active SSE stream (BaseContext missing?)")
 	}
 }

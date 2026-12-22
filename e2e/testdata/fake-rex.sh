@@ -32,7 +32,7 @@ case "$*" in
   esac ;;
 *block.method*)
   B=$(sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
-  if [ -f "$D/$B.closed" ]; then echo 'Error: block target "block:'$B'" not found' >&2; exit 3; fi
+  if [ -f "$D/$B.closed" ]; then echo 'Error: stream response "control-2" failed: block not found: block:'$B' (status=404 code=not_found)' >&2; exit 3; fi
   if [ -f "$D/$B.process" ]; then cat "$D/$B.process"; else echo '{"last_exit":null,"foreground":{"name":"claude"},"child":{"pid":'"${REX_CHILD:-$PPID}"',"name":"claude","cwd":"'"$(cat "$D/$B.cwd" 2>/dev/null)"'"}}'; fi ;;
 *block.event*)
   IN=$(cat)

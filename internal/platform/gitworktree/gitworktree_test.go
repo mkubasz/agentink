@@ -322,7 +322,7 @@ func TestCreate_StoppedLeavesNothing(t *testing.T) {
 
 	go func() { done <- gitworktree.Create(ctx, repo, w, head) }()
 
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
 		if _, err := os.Stat(started); err == nil {
 			break
 		}

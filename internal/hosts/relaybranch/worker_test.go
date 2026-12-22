@@ -201,7 +201,7 @@ func TestBranch_HubRestartContinuesWaiting(t *testing.T) {
 	w.h.Start()
 	defer w.h.Close()
 
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for w.view().State != api.BranchPushed {
 		if time.Now().After(deadline) {
 			t.Fatalf("after a restart: %+v", w.view())
@@ -536,7 +536,7 @@ func (w *world) pushOvertaken(meanwhile func(commit string)) string {
 
 	go func() { defer close(done); w.h.Drain(w.t.Context()) }()
 
-	for end := time.Now().Add(30 * time.Second); !fileIn(w.logs, "pushing"); {
+	for end := time.Now().Add(time.Minute); !fileIn(w.logs, "pushing"); {
 		if time.Now().After(end) {
 			w.t.Fatal("the hub did not push")
 		}

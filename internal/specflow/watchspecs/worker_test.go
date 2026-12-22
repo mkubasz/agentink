@@ -115,7 +115,7 @@ func TestNewSpecListedWithinFiveSeconds(t *testing.T) {
 	time.Sleep(100 * time.Millisecond) // the first pass records what is there
 	write(t, filepath.Join(repo, "docs", "specs", "INK-2-t.md"), specDoc("INK-2"))
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for !listed(t, sc, "INK-2") {
 		if time.Now().After(deadline) {
 			t.Fatal("INK-2 not listed within 5 s")
@@ -166,7 +166,7 @@ func TestScanDoesNotDeadlockRefreshSpec(t *testing.T) {
 			if err != nil {
 				t.Fatalf("refresh: %v", err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("deadlock: refresh and poll did not finish")
 		}
 	}

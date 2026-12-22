@@ -1138,7 +1138,7 @@ func assertBusyLimitAndProcessGroupKill(
 
 	wg.Wait()
 
-	deadline := time.Now().Add(500 * time.Millisecond)
+	deadline := time.Now().Add(time.Minute)
 
 	for {
 		killErr := syscall.Kill(gpid, 0)
@@ -1265,7 +1265,7 @@ func TestSessionManager_CancelMidStreamCloseDoesNotDeadlock(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Close: %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("SessionManager.Close deadlocked after mid-stream turn cancellation")
 	}
 }

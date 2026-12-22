@@ -345,7 +345,7 @@ func TestDaemon_OnlyOneRuns(t *testing.T) {
 
 	defer other.Close() //nolint:errcheck // the end of the test
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	if err := other.Run(ctx); err == nil || !strings.Contains(err.Error(), "already answers") {

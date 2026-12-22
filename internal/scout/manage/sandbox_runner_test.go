@@ -114,7 +114,7 @@ func startProbeHTTPServer(t *testing.T) int {
 func waitForRunnerState(t *testing.T, r *manage.OpenShellSandboxRunner, expID, want string) {
 	t.Helper()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		if r.State(expID).State == want {
 			return

@@ -19,10 +19,12 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/textclip"
 )
 
-// The hook adapter's limits (ADR 0016): the agent waits on it, so it answers
-// `{}` and exits 0 within its own deadline whatever happens to the record.
+// hookDeadline bounds the hook adapter (ADR 0016): the agent waits on it, so it answers
+// `{}` and exits 0 in this time whatever happens to the record. Only tests change it,
+// before they start: a busy machine must not lose their events.
+var hookDeadline = 800 * time.Millisecond
+
 const (
-	hookDeadline    = 800 * time.Millisecond
 	maxHookPayload  = 5 << 20
 	toolStartBudget = 512
 	clipBudget      = 256 << 10

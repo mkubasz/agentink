@@ -107,7 +107,7 @@ func (ml *machineLink) next(t *testing.T) *hostpb.Answers {
 	select {
 	case a := <-ml.answers:
 		return a
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("no answers came to the machine")
 
 		return nil
@@ -129,7 +129,7 @@ func (h *hostHub) waitStatus(t *testing.T, id, status string) api.Question {
 
 	var q api.Question
 
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		got, err := h.Question(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)
@@ -213,7 +213,7 @@ func (h *hostHub) waitDeliveryError(t *testing.T, id string) api.Question {
 
 	var got api.Question
 
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && got.DeliveryError == ""; time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end) && got.DeliveryError == ""; time.Sleep(10 * time.Millisecond) {
 		got, _ = h.Question(t.Context(), id)
 	}
 

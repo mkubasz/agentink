@@ -75,7 +75,7 @@ func TestApp_RoundBatchConfirmTriggersSingleWakeUpAndNeverLeaksWords(t *testing.
 	}
 
 	// Wait briefly for async deliveranswer worker, then close cleanly so all deliveries flush.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		got1, _ := c.Question(ctx, q1)
 		got2, _ := c.Question(ctx, q2)

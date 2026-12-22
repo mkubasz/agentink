@@ -169,7 +169,7 @@ func (p *place) start(end syscall.Signal, name, program string, args ...string) 
 			if err != nil && !killed(cmd) {
 				p.t.Errorf("%s: %v\n%s", name, err, mustRead(p.t, p.path(name+".log")))
 			}
-		case <-time.After(20 * time.Second):
+		case <-time.After(time.Minute):
 			_ = cmd.Process.Kill()
 			err := <-done
 
@@ -750,7 +750,7 @@ func qaStopClone(t *testing.T) {
 
 	select {
 	case <-asked:
-	case <-time.After(20 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the machine never asked for the clone")
 	}
 
@@ -859,7 +859,7 @@ func (r *hostRig) call(method, path, payload string) (int, string) {
 
 	client := http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", r.hub.path("d.sock"))
-	}}, Timeout: 10 * time.Second}
+	}}, Timeout: time.Minute}
 
 	req, err := http.NewRequestWithContext(r.t.Context(), method, "http://hub"+path, strings.NewReader(payload))
 	if err != nil {
