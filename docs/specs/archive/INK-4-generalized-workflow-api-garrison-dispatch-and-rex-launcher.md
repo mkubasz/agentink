@@ -42,16 +42,16 @@ Existing `spec-flow` projects, `INK-1` e-ink pipelines, Obsidian cards, answer-a
 | G10. Real macOS Rex Server smoke: free rehearsal (`just smoke-rex-rehearsal` with harmless probe verifying live `rex api call`, `last_exit`, `Focus`, `block.close`) followed by owner-approved real `agy` launch (`just smoke-rex-agy`) | Local macOS with real Rex & `agy` — **owner-started** (free rehearsal first; live `agy` spends model quota) | `just smoke-rex-rehearsal` (free), then `just smoke-rex-agy` (owner-approved), transcript saved to `.data/qa/INK-4/g10-live-rex.txt` | ✅ `aeedaee`: free `just smoke-rex-rehearsal` PASS (`01M9XT25861CRKGCBTY44451EG` launch/focus/stop + natural-exit `01M9XT25JT84BEHPZ5F948WCHD` → `status: "finished", exit_code: 0` + clean `block.close`); owner-approved `just smoke-rex-agy` PASS (`01M9XT33NCN4KPRH8SBK0QE0W8`, `profile: agy`, `model: gemini-3-pro`, `effort: high`, stayed `running` past 3s `watchmissions` poll, clean `focus` & `stop`, `rex block ls` → `No blocks.`, `.data/qa/INK-4/g10-live-rex.txt`) |
 
 ## Decisions
-- D1 Custom workflows & transition rules → declarative `.agentink/workflow.json` with enforced guards, no browser editor · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
-- D2 Live Rex launch trust boundary → opt-in `--enable-agent-launch` + loopback-only `LocalLaunchGuard`, clipboard fallback preserved · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
-- D3 Agent launcher profiles → operator-allowlisted `profiles.json` with `agy` built-in default · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
-- D4 Mission lifecycle & visibility → tracked `Mission*` events + safe Focus/Stop + live Village avatars · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
-- D5 Skill & doc injection → operator `skills.json` rule catalog + read-first pointer preamble + Garrison preview · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
-- D6 Clarify round UX & delivery → multi-question `Next`/`Prev`, Round Summary & atomic single-per-`AgentRef` wake-up · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
-- D7 Config format → strict JSON validated by shared `contracts/*.schema.json` (zero new Go deps) · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
-- D8 Rex v1 transport → `rex api call` behind runtime-neutral `AgentRuntime` + active-only 3 s polling · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
-- D9 Custom `spec_id` format → split relaxed explicit `spec_id` validation from widened `<prefix>-<number>` filename/queue extraction · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
-- D10 Partial batch conflict → atomic all-or-nothing pre-validation under `h.mu` before emitting `AnswerConfirmed` · [ADR 0013](../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D1 Custom workflows & transition rules → declarative `.agentink/workflow.json` with enforced guards, no browser editor · [ADR 0013](../../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D2 Live Rex launch trust boundary → opt-in `--enable-agent-launch` + loopback-only `LocalLaunchGuard`, clipboard fallback preserved · [ADR 0013](../../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D3 Agent launcher profiles → operator-allowlisted `profiles.json` with `agy` built-in default · [ADR 0013](../../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D4 Mission lifecycle & visibility → tracked `Mission*` events + safe Focus/Stop + live Village avatars · [ADR 0013](../../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D5 Skill & doc injection → operator `skills.json` rule catalog + read-first pointer preamble + Garrison preview · [ADR 0013](../../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D6 Clarify round UX & delivery → multi-question `Next`/`Prev`, Round Summary & atomic single-per-`AgentRef` wake-up · [ADR 0013](../../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D7 Config format → strict JSON validated by shared `contracts/*.schema.json` (zero new Go deps) · [ADR 0013](../../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D8 Rex v1 transport → `rex api call` behind runtime-neutral `AgentRuntime` + active-only 3 s polling · [ADR 0013](../../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D9 Custom `spec_id` format → split relaxed explicit `spec_id` validation from widened `<prefix>-<number>` filename/queue extraction · [ADR 0013](../../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
+- D10 Partial batch conflict → atomic all-or-nothing pre-validation under `h.mu` before emitting `AnswerConfirmed` · [ADR 0013](../../adr/0013-generalized-workflows-agent-runtime-and-batched-rounds.md)
 
 ## Open
 - Python LightOCR worker, PDF recognition loop, and Supernote/Boox reader sync → `docs/plans/dogfooding-hub.md` #3 (`INK-5`)

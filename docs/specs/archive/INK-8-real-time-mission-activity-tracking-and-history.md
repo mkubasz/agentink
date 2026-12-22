@@ -56,7 +56,7 @@ Spec-flow reports moves, levels and new specs through `ink … --origin flow`, i
 | G20 | start misji przez Rex po zmianie komendy (darmowa próba) | live Rex | `just smoke-rex-rehearsal` | ✅ rc=0: misja probe `finished`, `exit_code: 0`, blok zamknięty |
 
 ## Decisions
-- D1 (Q1) Whose sessions are tracked → B, only those the hub launches · [ADR 0016](../adr/0016-mission-activity-hooks-and-per-mission-history.md)
+- D1 (Q1) Whose sessions are tracked → B, only those the hub launches · [ADR 0016](../../adr/0016-mission-activity-hooks-and-per-mission-history.md)
 - D2 (Q2, Q5) How much tool content → full input and output, masked, 256 KB per field, larger fields cut head+tail · ADR 0016 §1
 - D3 (Q3, AQ5) State and Inbox → a state plus a "czeka" Inbox row: a prompt wait after 60 s, a permission wait at once · ADR 0016 §4–5
 - D4 (Q4, AQ2) Spec-flow and the hub → skills go through `ink` and the hub rescans `docs/specs/`; `flow.sh` still writes the board, and the copier skips `origin: flow` · ADR 0016 §7
