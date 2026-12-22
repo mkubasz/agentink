@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
@@ -183,7 +184,7 @@ func assertRestartReconcileAndAllowAnyRefusal(t *testing.T, cfg config.Config, d
 	}
 
 	// MS-1: TCP WebHandler with HTTPAllowAny=true MUST refuse launch & preview with 403.
-	for _, path := range []string{"/v1/missions", "/v1/missions/preview", "/v1/projects/demo/missions", "/v1/projects/demo/missions/preview"} {
+	for _, path := range []string{"/v1/missions", "/v1/missions/preview", "/v1/projects/demo/missions", "/v1/projects/demo/missions/preview", "/v1/missions/m1/requeue", "/v1/missions/m1/release"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8090"+path, bytes.NewBufferString(`{"prompt":"x"}`))
 		req.Host = "127.0.0.1:8090"
@@ -254,7 +255,7 @@ func TestApp_ProfileMaxActiveMissionsUpdatesLiveAndDispatchesQueued(t *testing.T
 		t.Fatalf("m1 = (%+v, %v), want running", m1, err)
 	}
 
-	m2, err := c.LaunchMission(ctx, testProjectDemo, api.LaunchMissionRequest{Prompt: "second", IdempotencyKey: "p2"})
+	m2, err := c.LaunchMission(ctx, testProjectDemo, api.LaunchMissionRequest{Prompt: "second", IdempotencyKey: "p2", ShareFolder: true})
 	if err != nil || m2.Status != "queued" {
 		t.Fatalf("m2 = (%+v, %v), want queued", m2, err)
 	}
@@ -281,4 +282,59 @@ func TestApp_ProfileMaxActiveMissionsUpdatesLiveAndDispatchesQueued(t *testing.T
 	}
 
 	waitMissionStatusByAPI(ctx, t, c, testProjectDemo, m2.MissionID, "running")
+}
+
+// TestApp_SecondMissionOfAFolderWaitsForTheOwner: the panel sees what a mission waits
+// for, and starts it anyway from the same computer.
+func TestApp_SecondMissionOfAFolderWaitsForTheOwner(t *testing.T) {
+	t.Parallel()
+
+	a, err := app.New(config.Config{
+		DataDir:           t.TempDir(),
+		RenderOff:         true,
+		RexBin:            writeFakeRexAPI(t, t.TempDir()),
+		EnableAgentLaunch: true,
+		MaxActiveMissions: 4,
+	}, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	defer func() { _ = a.Close() }()
+
+	srv := httptest.NewServer(a.Handler())
+	defer srv.Close()
+
+	c := client.NewHTTP(srv.URL, srv.Client())
+	ctx := t.Context()
+
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProjectDemo, Path: t.TempDir()}); err != nil {
+		t.Fatalf("RegisterProject: %v", err)
+	}
+
+	first, err := c.LaunchMission(ctx, testProjectDemo, api.LaunchMissionRequest{Prompt: "first"})
+	if err != nil || first.Status != agentsdomain.MissionStatusRunning {
+		t.Fatalf("first = (%+v, %v), want running", first, err)
+	}
+
+	second, err := c.LaunchMission(ctx, testProjectDemo, api.LaunchMissionRequest{Prompt: "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := api.MissionWait{Reason: "folder", MissionID: first.MissionID}
+	if second.Status != agentsdomain.MissionStatusQueued || second.WaitsFor == nil || *second.WaitsFor != want {
+		t.Fatalf("second = %+v, want queued behind %s", second, first.MissionID)
+	}
+
+	rec := doTCPRequest(t, a.WebHandler(), http.MethodPost, "/v1/missions/"+second.MissionID+"/requeue", []byte(`{"share_folder":true}`), testContentJSON)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("requeue from the panel = %d: %s", rec.Code, rec.Body)
+	}
+
+	waitMissionStatusByAPI(ctx, t, c, testProjectDemo, second.MissionID, agentsdomain.MissionStatusRunning)
+
+	rec = doTCPRequest(t, a.Handler(), http.MethodPost, "/v1/missions/"+second.MissionID+"/requeue", []byte(`{"share_folder":true}`), testContentJSON)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("requeue of a running mission on the socket = %d: %s, want 409", rec.Code, rec.Body)
+	}
 }

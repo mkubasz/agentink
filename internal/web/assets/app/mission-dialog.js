@@ -3,6 +3,7 @@
 import { setChildren } from '/assets/core/dom.js';
 import { panelText } from '/assets/steward/i18n.js';
 import { hostErrorText, hostOptions, hostPreviewNotes } from '/assets/hosts.js';
+import { canFocus, canStop, heldText, waitText, waitView } from '/assets/app/mission-waiting.js';
 
 function newMissionKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -38,6 +39,7 @@ export function createMissionDialogController(ctx) {
   let missionPreviewTimer = null;
   let missionPreviewSeq = 0;
   let pendingLaunchedMission = null;
+  const asking = new Set();
   const boundCloseDialogs = new WeakSet();
   const boundHostSelects = new WeakSet();
 
@@ -97,12 +99,13 @@ export function createMissionDialogController(ctx) {
 
   async function stopMission(missionId) {
     try {
-      await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/stop`, {
+      const m = await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/stop`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       });
-      showBanner(`Stopped mission ${missionId}.`);
+      if (m?.end_unconfirmed) showBanner(waitView(m, state.missions).text, 'error');
+      else showBanner(`Stopped mission ${missionId}.`);
       await refreshAll();
       renderMissionHistoryInDialog();
     } catch (err) {
@@ -110,25 +113,56 @@ export function createMissionDialogController(ctx) {
     }
   }
 
-  async function reopenMission(missionId) {
+  async function reopenMission(missionId, body = {}) {
     try {
       const m = await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/reopen`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: '{}',
+        body: JSON.stringify(body),
       });
       showBanner(m.agent_session_id ? `Resumed mission ${missionId} in Rex.` : `Reopened mission ${missionId} in Rex.`);
       await refreshAll();
       renderMissionHistoryInDialog();
     } catch (err) {
-      showBanner(`Could not reopen mission: ${err.message}`, 'error');
+      const holder = err.status === 409 && err.body?.mission_id;
+      if (!holder) {
+        showBanner(`Could not reopen mission: ${err.message}`, 'error');
+        return;
+      }
+      showBanner(heldText(holder, state.missions), 'error', {
+        label: waitText().reopen,
+        title: waitText().shareTitle,
+        onClick: () => reopenMission(missionId, { ...body, share_folder: true }),
+      });
     }
   }
+
+  /** Asks the hub for one thing about a mission, once however often it is pressed. */
+  async function askOnce(missionId, action, body, failed) {
+    if (asking.has(missionId)) return;
+    asking.add(missionId);
+    try {
+      await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/${action}`, { method: 'POST', body: JSON.stringify(body) });
+    } catch (err) {
+      showBanner(failed(err.message), 'error');
+    } finally {
+      asking.delete(missionId);
+    }
+    await refreshAll();
+    renderMissionHistoryInDialog();
+  }
+
+  /** Changes what a waiting mission waits for. */
+  const requeueMission = (missionId, body) => askOnce(missionId, 'requeue', body, (why) => waitText().failed(why));
+
+  /** The owner's word that the agent of an ended mission is gone. */
+  const releaseMission = (missionId) => askOnce(missionId, 'release', {}, (why) => waitText().notReleased(why));
 
   function renderMissionRow(ms) {
     const tr = panelText(document.documentElement.lang);
     const active = isActiveMission(ms);
     const launchOn = Boolean(state.hubStatus?.agent_launch_enabled);
+    const wait = waitView(ms, state.missions, undefined, launchOn);
     const statusClass =
       ms.status === 'running' || ms.status === 'launching' || ms.status === 'queued'
         ? 'pill pill-rec'
@@ -152,6 +186,7 @@ export function createMissionDialogController(ctx) {
       ),
       ms.prompt ? el('div', { class: 'mission-card-prompt' }, ms.prompt.slice(0, 120)) : null,
       ms.reason ? el('div', { class: 'mono-meta mission-card-reason' }, ms.reason) : null,
+      wait ? el('div', { class: 'mono-meta' }, wait.text) : null,
       el(
         'div',
         { class: 'mission-card-actions' },
@@ -169,13 +204,13 @@ export function createMissionDialogController(ctx) {
           },
           tr.navMissions || 'Missions',
         ),
-        active
+        active || canFocus(ms, launchOn)
           ? el(
               'button',
               {
                 type: 'button',
                 class: 'btn btn-quiet btn-xs',
-                disabled: !launchOn || ms.status !== 'running',
+                disabled: !canFocus(ms, launchOn),
                 onClick: () => void focusMission(ms.mission_id),
               },
               tr.focusInRex || 'Focus in Rex',
@@ -187,7 +222,7 @@ export function createMissionDialogController(ctx) {
               {
                 type: 'button',
                 class: 'btn btn-quiet btn-xs',
-                disabled: !launchOn,
+                disabled: !canStop(ms, launchOn),
                 onClick: () => void stopMission(ms.mission_id),
               },
               tr.stopMission || 'Stop',
@@ -197,10 +232,11 @@ export function createMissionDialogController(ctx) {
               {
                 type: 'button',
                 class: 'btn btn-quiet btn-xs',
+                title: wait?.release ? waitText().releaseTitle : undefined,
                 disabled: !launchOn,
-                onClick: () => void reopenMission(ms.mission_id),
+                onClick: () => void (wait?.release ? releaseMission : reopenMission)(ms.mission_id),
               },
-              ms.agent_session_id ? 'Resume' : 'Reopen',
+              wait?.release ? waitText().release : ms.agent_session_id ? 'Resume' : 'Reopen',
             ),
       ),
     );
@@ -863,10 +899,13 @@ export function createMissionDialogController(ctx) {
     }
 
     statusEl.textContent = `Launched ${m.mission_id} (${m.status}).`;
+    const wait = waitView(m, state.missions);
     showBanner(
       f.host
         ? `Misja wysłana do ${f.host}: ${m.status}.`
-        : `Launched ${m.profile} mission in Rex${proj ? ` for ${proj.name}` : ' (Global)'}.`,
+        : wait
+          ? wait.text
+          : `Launched ${m.profile} mission in Rex${proj ? ` for ${proj.name}` : ' (Global)'}.`,
     );
 
     if (promptEl.value === launchedText) promptEl.value = '';
@@ -970,6 +1009,8 @@ export function createMissionDialogController(ctx) {
     sendMissionInput,
     stopMission,
     reopenMission,
+    requeueMission,
+    releaseMission,
     selectedMissionProject,
     renderMissionDialogMeta,
     renderMissionHistoryInDialog,

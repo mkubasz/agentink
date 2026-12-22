@@ -140,9 +140,11 @@ type Status struct {
 	AgentProfiles      []ProfileSummary `json:"agent_profiles,omitempty"`
 }
 
-// Error is every non-2xx body.
+// Error is every non-2xx body. MissionID names the mission that is in the way,
+// when one is.
 type Error struct {
-	Error string `json:"error"`
+	Error     string `json:"error"`
+	MissionID string `json:"mission_id,omitempty"`
 }
 
 // AnswerField is one structured field of an answer (contracts/answer.schema.json).
@@ -649,6 +651,16 @@ type LaunchMissionRequest struct {
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
 	// Host is the registered machine the mission runs on; empty is this one.
 	Host string `json:"host,omitempty"`
+	// ShareFolder starts the mission also where another one works.
+	ShareFolder bool `json:"share_folder,omitempty"`
+}
+
+// MissionWait is why a mission is still in the queue. Reason is folder, with the
+// mission that works there or is before it; folder_unsure, with an ended mission
+// whose agent may still work there; or slots.
+type MissionWait struct {
+	Reason    string `json:"reason"`
+	MissionID string `json:"mission_id,omitempty"`
 }
 
 // MissionSubagentView describes one active or finished subagent detected inside a mission.
@@ -704,8 +716,14 @@ type MissionView struct {
 	StartDirty  int    `json:"start_dirty,omitempty"`
 	EndCommit   string `json:"end_commit,omitempty"`
 	EndDirty    int    `json:"end_dirty,omitempty"`
-	// StartedAt is when the mission left the queue; a reopened one keeps it.
+	// EndUnconfirmed is set for an ended mission whose agent may still run: it holds
+	// its folder until Rex or the owner says that the agent is gone.
+	EndUnconfirmed bool `json:"end_unconfirmed,omitempty"`
+	// StartedAt is when the mission left the queue, or was reopened after a stop in
+	// it; a later reopen keeps it.
 	StartedAt *time.Time `json:"started_at,omitempty"`
+	// WaitsFor is set for a queued mission only, as the queue is now.
+	WaitsFor *MissionWait `json:"waits_for,omitempty"`
 	// ActivityState is what the agent is doing now (ADR 0016): working,
 	// awaiting_permission, awaiting_prompt or ended; empty before any hook.
 	ActivityState  string `json:"activity_state,omitempty"`
@@ -796,6 +814,14 @@ type RegisterMissionResponse struct {
 type ReopenMissionRequest struct {
 	Prompt          string `json:"prompt,omitempty"`
 	SkipPermissions bool   `json:"skip_permissions,omitempty"`
+	// ShareFolder starts it also where another mission works.
+	ShareFolder bool `json:"share_folder,omitempty"`
+}
+
+// RequeueMissionRequest is POST /v1/missions/{id}/requeue: what a waiting mission
+// should not wait for any more.
+type RequeueMissionRequest struct {
+	ShareFolder bool `json:"share_folder,omitempty"`
 }
 
 // Mission activity kinds (ADR 0016): what an agent hook reported, normalized.
@@ -964,6 +990,15 @@ type MissionReview struct {
 	DeliveredBy    string          `json:"delivered_by,omitempty"` // input or reopen
 	DeliveredAt    *time.Time      `json:"delivered_at,omitempty"`
 	DeliveryReason string          `json:"delivery_reason,omitempty"`
+	// DeliveryHeldBy is the mission that works in the folder of an ended one, whose
+	// agent was therefore not started for the review.
+	DeliveryHeldBy string `json:"delivery_held_by,omitempty"`
+}
+
+// DeliverReviewRequest is POST /v1/reviews/{rid}/deliver; the body is optional.
+type DeliverReviewRequest struct {
+	// ShareFolder starts the agent of an ended mission also where another one works.
+	ShareFolder bool `json:"share_folder,omitempty"`
 }
 
 // MissionReviewsResponse is GET /v1/missions/{id}/reviews. A write names the

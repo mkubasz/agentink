@@ -315,13 +315,15 @@ test('a write that the hub took is done, though a newer read overtook the one th
 });
 
 test('a failed read says why, and a failed delivery still reads the review again', async () => {
-  const { asked, request } = hub(new Error('offline'), new ApiError('no pane', { status: 409 }), reviews(3));
+  const { asked, request } = hub(new Error('offline'), new ApiError('no pane', { status: 409 }), reviews(3), {}, reviews(4));
   const store = createReviewStore('M1', { request });
   await store.load();
   assert.equal(store.error(), 'offline');
   await assert.rejects(store.deliver('R0'), /no pane/);
   assert.deepEqual(asked.slice(1).map((a) => a.url), ['/v1/reviews/R0/deliver', '/v1/missions/M1/reviews']);
   assert.equal(store.error(), '');
+  await store.deliver('R0', { share_folder: true });
+  assert.deepEqual(asked[3], { url: '/v1/reviews/R0/deliver', method: 'POST', body: { share_folder: true } });
 });
 
 test('all that show a mission share one store until the last of them stops', async () => {
@@ -475,7 +477,7 @@ function barStore(calls, data, answer = {}) {
     error: () => '',
     finish: async (f) => { calls.push(f); return answer; },
     remove: async (id) => calls.push(id),
-    deliver: async (id) => { calls.push(id); if (answer instanceof Error) throw answer; },
+    deliver: async (id, body) => { calls.push(body ? [id, body] : id); if (answer instanceof Error) throw answer; },
   };
 }
 
@@ -652,7 +654,7 @@ test('an answer is told to the page that shows the mission by then', async (t) =
   const failed = reviews(2, [], [sentBack({ delivery: 'failed' })]);
   for (const [ask, end, says] of [
     [(a) => a.button('Send again').listeners.click(), (d) => d.reject(new Error('too many wait')), /too many wait/],
-    [(a) => { a.bar.open(); void a.send(); }, (d) => d.resolve({ close_error: 'rex is not running' }), /still runs: rex is not running/],
+    [(a) => { a.bar.open(); void a.send(); }, (d) => d.resolve({ close_error: 'rex is not running' }), /may still run: rex is not running/],
   ]) {
     const a = openBar(t, failed);
     const answer = Promise.withResolvers();
@@ -783,11 +785,24 @@ test('the bar says when nobody knows whether the accepted mission was closed', a
   assert.match(words(one), /did not say whether the mission was closed/);
 });
 
-test('the bar says why an accepted mission still runs', async (t) => {
+test('a review that another mission\u2019s folder stopped can be sent anyway', async (t) => {
+  const { bar, store, calls, button } = openBar(t, reviews(1, [], [sentBack({ delivery: 'failed', delivery_reason: 'the pane is gone' })]));
+  assert.equal(button('Send anyway').hidden, true, 'nobody holds the folder');
+  store.data = () => reviews(2, [], [sentBack({ delivery: 'failed', delivery_reason: 'mission M7 works in this folder', delivery_held_by: 'M7' })]);
+  bar.update(store);
+  assert.deepEqual([button('Send anyway').hidden, button('Send again').hidden], [false, false], 'the other one may have ended');
+  button('Send anyway').listeners.click();
+  assert.equal(button('Send anyway').disabled, true);
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, [['R0', { share_folder: true }]]);
+  assert.equal(lastReview(reviews(3, [], [sentBack({ delivery: 'sent', delivered_by: 'reopen', delivery_held_by: 'M7' })]), 'en').held, false);
+});
+
+test('the bar says why an accepted mission may still run', async (t) => {
   const { bar, one, send } = openBar(t, reviews(1), {}, { answer: { review: sentBack({ verdict: 'accept' }), close_error: 'rex is not running' } });
   bar.open();
   await send();
-  assert.match(one((n) => String(n.className).startsWith('mr-last')).textContent, /still runs: rex is not running/);
+  assert.match(one((n) => String(n.className).startsWith('mr-last')).textContent, /may still run: rex is not running/);
 });
 
 test('lastReview offers to send again only a review that the agent has not heard of', () => {

@@ -13,12 +13,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
 
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/filelock"
 	"github.com/mkubasz/agentink/internal/platform/grpcapi"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
@@ -243,6 +245,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	lock, err := lockData(cfg.DataDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+
+		return 1
+	}
+	defer lock.Close() //nolint:errcheck // only a lock
+
 	logger := config.NewLogger(stderr, cfg.LogLevel, cfg.LogFormat)
 
 	a, err := app.New(cfg, Version, logger)
@@ -263,7 +273,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	a.RestoreMissions()
+
 	return serveAll(ctx, listeners, a, logger, stderr)
+}
+
+// lockData makes sure that one hub works on a data directory: two would each start the
+// missions that wait there and write the same log.
+func lockData(dir string) (*os.File, error) {
+	f, err := filelock.Try(filepath.Join(dir, "inkd.lock"))
+	if errors.Is(err, filelock.ErrHeld) {
+		return nil, fmt.Errorf("inkd: another inkd works on the data in %s, stop it first: %w", dir, err)
+	}
+
+	return f, err //nolint:wrapcheck // the error names the lock
 }
 
 // grpcLogger guards gRPC's one logger of the process.

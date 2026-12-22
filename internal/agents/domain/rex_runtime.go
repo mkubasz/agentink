@@ -152,7 +152,6 @@ func (r *RexRuntime) Launch(ctx context.Context, req LaunchRequest) (LaunchHandl
 	return LaunchHandle{RuntimeKind: RuntimeKindRex, Data: data}, nil
 }
 
-// Inspect queries `block.method` with short method name `"process"` for the mission block.
 // rexLabels are the labels a launch gives its session and its pane.
 func rexLabels(req LaunchRequest) (session, pane string) {
 	session = "agentink"
@@ -792,6 +791,16 @@ func (r *RexRuntime) handleForKnownSession(server, sessionID, blockID string) (L
 	}
 
 	return LaunchHandle{RuntimeKind: RuntimeKindRex, Data: data}, nil
+}
+
+// Answers asks Rex for its sessions: the first thing that a launch asks for too.
+func (r *RexRuntime) Answers(ctx context.Context) error {
+	callCtx, cancel := withBoundedTimeout(ctx, r.opTimeout)
+	defer cancel()
+
+	_, err := r.listRexSessionIDs(callCtx, r.server)
+
+	return err
 }
 
 // listRexSessionIDs returns the ids of the non-empty sessions `session.list` reports.

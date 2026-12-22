@@ -12,6 +12,7 @@ func TestDecideLaunch_Table(t *testing.T) {
 	t.Parallel()
 
 	dup := api.MissionView{MissionID: "M-existing", Status: domain.MissionStatusRunning}
+	slots := api.MissionWait{Reason: domain.WaitsForSlots}
 
 	tests := []struct {
 		name      string
@@ -43,20 +44,20 @@ func TestDecideLaunch_Table(t *testing.T) {
 			name: "fresh mission emits queued and launching",
 			in: domain.LaunchDecisionInput{
 				EnableLaunch: true, HasRuntime: true, ActiveCount: 1, MaxActive: 4,
-				MissionID: "M1", Project: testProject, Profile: testProfileAgy, RuntimeKind: domain.RuntimeKindRex,
+				Order: domain.MissionQueuedData{MissionID: "M1", Project: testProject, Profile: testProfileAgy, RuntimeKind: domain.RuntimeKindRex},
 			},
 		},
 		{
-			name: "queue on limit emits queued only when at cap",
+			name: "one that has to wait emits queued only",
 			in: domain.LaunchDecisionInput{
-				EnableLaunch: true, HasRuntime: true, InFlightCount: 4, MaxActive: 4, QueueOnLimit: true, MaxQueueSize: 100,
-				MissionID: "M2", Project: testProject, Profile: testProfileAgy, RuntimeKind: domain.RuntimeKindRex,
+				EnableLaunch: true, HasRuntime: true, WaitsFor: &slots, MaxActive: 4, QueueOnLimit: true, MaxQueueSize: 100,
+				Order: domain.MissionQueuedData{MissionID: "M2", Project: testProject, Profile: testProfileAgy, RuntimeKind: domain.RuntimeKindRex},
 			},
 		},
 		{
 			name: "queue full rejects with ErrMaxActiveMissions",
 			in: domain.LaunchDecisionInput{
-				EnableLaunch: true, HasRuntime: true, InFlightCount: 4, QueuedPending: 10, MaxActive: 4, QueueOnLimit: true, MaxQueueSize: 10,
+				EnableLaunch: true, HasRuntime: true, WaitsFor: &slots, QueuedPending: 10, MaxActive: 4, QueueOnLimit: true, MaxQueueSize: 10,
 			},
 			wantErr: domain.ErrMaxActiveMissions,
 		},
@@ -79,15 +80,15 @@ func TestDecideLaunch_Table(t *testing.T) {
 				t.Fatalf("Deduplicated = %v, want %v", dec.Deduplicated, tt.wantDedup)
 			}
 
-			if tt.in.QueueOnLimit && tt.in.InFlightCount >= tt.in.MaxActive {
-				if !dec.QueuedOnly || dec.Queued.MissionID != tt.in.MissionID || dec.Launching.MissionID != "" {
+			if tt.in.WaitsFor != nil {
+				if !dec.QueuedOnly || dec.Queued.MissionID != tt.in.Order.MissionID || dec.Launching.MissionID != "" {
 					t.Fatalf("expected queued-only decision, got %+v", dec)
 				}
 
 				return
 			}
 
-			if !tt.wantDedup && (dec.Queued.MissionID != tt.in.MissionID || dec.Launching.MissionID != tt.in.MissionID) {
+			if !tt.wantDedup && (dec.Queued.MissionID != tt.in.Order.MissionID || dec.Launching.MissionID != tt.in.Order.MissionID) {
 				t.Fatalf("unexpected queued/launching payloads: %+v", dec)
 			}
 		})
@@ -128,6 +129,20 @@ func TestDecideStop(t *testing.T) {
 	// Stop on terminal mission -> ErrMissionTerminal.
 	if _, err := domain.DecideStop(api.MissionView{MissionID: "M1", Status: domain.MissionStatusStopped}, true, true, true, ""); !errors.Is(err, domain.ErrMissionTerminal) {
 		t.Fatalf("stop terminal err = %v, want ErrMissionTerminal", err)
+	}
+
+	// With launching off only a mission that waits here can be stopped.
+	for _, tt := range []struct {
+		m    api.MissionView
+		want error
+	}{
+		{api.MissionView{MissionID: "M1", Status: domain.MissionStatusQueued}, nil},
+		{api.MissionView{MissionID: "M1", Status: domain.MissionStatusQueued, Host: testHost}, domain.ErrLaunchDisabled},
+		{api.MissionView{MissionID: "M1", Status: domain.MissionStatusRunning, Handle: handle}, domain.ErrLaunchDisabled},
+	} {
+		if dec, err := domain.DecideStop(tt.m, true, false, false, ""); !errors.Is(err, tt.want) || dec.CallRuntimeStop {
+			t.Fatalf("stop of a %s one on %q with launching off = (%+v, %v), want %v", tt.m.Status, tt.m.Host, dec, err, tt.want)
+		}
 	}
 
 	// Stop on launching mission without handle -> CallRuntimeStop == false, still emits MissionStopped.

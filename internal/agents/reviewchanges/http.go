@@ -64,7 +64,16 @@ func (h *Handler) HandleFinish(w http.ResponseWriter, r *http.Request) {
 
 // HandleDeliver is POST /v1/reviews/{rid}/deliver.
 func (h *Handler) HandleDeliver(w http.ResponseWriter, r *http.Request) {
-	rev, err := h.Deliver(r.PathValue("rid"))
+	var req api.DeliverReviewRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := httpapi.Decode(r, &req); err != nil {
+			httpapi.WriteError(w, http.StatusBadRequest, err)
+
+			return
+		}
+	}
+
+	rev, err := h.Deliver(r.PathValue("rid"), req)
 	answer(w, http.StatusAccepted, rev, err)
 }
 

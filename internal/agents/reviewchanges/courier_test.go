@@ -27,20 +27,20 @@ func TestCourier_DropsWhatWaitsWhenItStops(t *testing.T) {
 			hold   = make(chan struct{})
 		)
 
-		c = newCourier(func(_ context.Context, id string) {
+		c = newCourier(func(_ context.Context, d delivery) {
 			<-hold
 			mu.Lock()
 			defer mu.Unlock()
 
-			sent = append(sent, id)
-			c.done(id)
+			sent = append(sent, d.review)
+			c.done(d.review)
 		})
 
 		for i := range deliveryWorkers + 2 {
 			id := "R" + strconv.Itoa(i)
 			queued = append(queued, id)
 
-			if err := c.send(id); err != nil {
+			if err := c.send(delivery{review: id}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -52,7 +52,7 @@ func TestCourier_DropsWhatWaitsWhenItStops(t *testing.T) {
 		stop.Go(c.close)
 		synctest.Wait()
 
-		if err := c.send("late"); !errors.Is(err, ErrDeliveryBusy) {
+		if err := c.send(delivery{review: "late"}); !errors.Is(err, ErrDeliveryBusy) {
 			t.Errorf("a stopping hub takes a review: %v", err)
 		}
 
@@ -67,7 +67,7 @@ func TestCourier_DropsWhatWaitsWhenItStops(t *testing.T) {
 }
 
 // The event of a review that was sent meanwhile may still wait for its turn.
-func TestMarkSending_LeavesASentReview(t *testing.T) {
+func TestAsOfNow_LeavesASentReview(t *testing.T) {
 	t.Parallel()
 
 	h := &Handler{courier: &courier{inFlight: map[string]struct{}{"R1": {}}}}
@@ -75,9 +75,9 @@ func TestMarkSending_LeavesASentReview(t *testing.T) {
 	for was, want := range map[string]string{
 		domain.ReviewNotSent: domain.ReviewSending, domain.ReviewSent: domain.ReviewSent, "": "",
 	} {
-		rev := api.MissionReview{ID: "R1", Delivery: was}
-		if h.markSending(&rev); rev.Delivery != want {
-			t.Errorf("%q is shown as %q, want %q", was, rev.Delivery, want)
+		rev := api.MissionReview{ID: "R1", Delivery: was, DeliveryHeldBy: "HOLDER"}
+		if h.asOfNow(&rev); rev.Delivery != want || (want == domain.ReviewSending) != (rev.DeliveryHeldBy == "") {
+			t.Errorf("%q is shown as %q, held by %q, want %q", was, rev.Delivery, rev.DeliveryHeldBy, want)
 		}
 	}
 }

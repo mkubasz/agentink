@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,26 +15,14 @@ type LaunchDecisionInput struct {
 	EnableLaunch  bool
 	HasRuntime    bool
 	ActiveCount   int
-	InFlightCount int
+	WaitsFor      *api.MissionWait // nil when it may start now
 	QueuedPending int
 	MaxActive     int
 	QueueOnLimit  bool
 	MaxQueueSize  int
 	HasDuplicate  bool
 	Duplicate     api.MissionView
-	MissionID     string
-	Project       string
-	Cwd           string
-	SpecID        string
-	Workflow      string
-	Stage         string
-	Profile       string
-	Model         string
-	Effort        string
-	Prompt        string
-	RuntimeKind   string
-	IdempKey      string
-	SkillItems    []api.SkillPreviewItem
+	Order         MissionQueuedData // what was asked for
 	StartCommit   string
 	StartDirty    int
 }
@@ -48,7 +37,7 @@ type LaunchDecision struct {
 }
 
 // DecideLaunch validates mission launch invariants and returns either an
-// existing deduplicated mission, a queued-only decision when waiting for a slot,
+// existing deduplicated mission, a queued-only decision when it has to wait,
 // or the pure Queued+Launching event payloads for immediate dispatch.
 func DecideLaunch(in LaunchDecisionInput) (LaunchDecision, error) {
 	if !in.EnableLaunch {
@@ -63,42 +52,29 @@ func DecideLaunch(in LaunchDecisionInput) (LaunchDecision, error) {
 		return LaunchDecision{Deduplicated: true, Existing: in.Duplicate}, nil
 	}
 
-	queued := MissionQueuedData{
-		MissionID:      in.MissionID,
-		Project:        in.Project,
-		Cwd:            in.Cwd,
-		SpecID:         in.SpecID,
-		Workflow:       in.Workflow,
-		Stage:          in.Stage,
-		Profile:        in.Profile,
-		Model:          in.Model,
-		Effort:         in.Effort,
-		Prompt:         in.Prompt,
-		RuntimeKind:    in.RuntimeKind,
-		IdempotencyKey: in.IdempKey,
-		SkillItems:     append([]api.SkillPreviewItem(nil), in.SkillItems...),
-	}
+	queued := in.Order
+	queued.Restorable = true // a hub that is restarted goes on with it
 
-	if in.QueueOnLimit {
-		if in.MaxActive > 0 && (in.InFlightCount >= in.MaxActive || in.QueuedPending > 0) {
-			if in.MaxQueueSize > 0 && in.QueuedPending >= in.MaxQueueSize {
-				return LaunchDecision{}, ErrMaxActiveMissions
-			}
-
-			return LaunchDecision{
-				QueuedOnly: true,
-				Queued:     queued,
-			}, nil
+	switch {
+	case in.QueueOnLimit && in.WaitsFor != nil:
+		if in.MaxQueueSize > 0 && in.QueuedPending >= in.MaxQueueSize {
+			return LaunchDecision{}, ErrMaxActiveMissions
 		}
-	} else if in.MaxActive > 0 && in.ActiveCount >= in.MaxActive {
+
+		return LaunchDecision{QueuedOnly: true, Queued: queued}, nil
+	case !in.QueueOnLimit && in.MaxActive > 0 && in.ActiveCount >= in.MaxActive:
 		return LaunchDecision{}, ErrMaxActiveMissions
+	case in.WaitsFor != nil && in.WaitsFor.MissionID != "":
+		return LaunchDecision{}, &FolderHeldError{Holder{
+			MissionID: in.WaitsFor.MissionID, Unsure: in.WaitsFor.Reason == WaitsForUnsureFolder,
+		}}
 	}
 
 	return LaunchDecision{
 		Queued: queued,
 		Launching: MissionLaunchingData{
-			MissionID:   in.MissionID,
-			RuntimeKind: in.RuntimeKind,
+			MissionID:   queued.MissionID,
+			RuntimeKind: queued.RuntimeKind,
 			StartCommit: in.StartCommit,
 			StartDirty:  in.StartDirty,
 		},
@@ -113,27 +89,36 @@ type LaunchOutcomeDecision struct {
 	EmitRunning       bool
 	Running           MissionRunningData
 	CloseOrphanHandle bool
+	ConfirmEnd        bool // no agent was started, also when it ended meanwhile
 }
 
 // DecideLaunchOutcome decides which event (or orphan handle cleanup) follows
-// Runtime.Launch without doing any I/O.
+// Runtime.Launch without doing any I/O. A mission that ended while Rex opened its
+// pane stays ended; the answer only says whether its agent runs.
 func DecideLaunchOutcome(missionID string, current api.MissionView, hasCurrent bool, handle LaunchHandle, launchErr error) LaunchOutcomeDecision {
-	if launchErr != nil {
+	var cut *LaunchCutError
+
+	ended := hasCurrent && IsTerminalMissionStatus(current.Status)
+	unsure := errors.As(launchErr, &cut)
+
+	switch {
+	case launchErr != nil && ended:
+		return LaunchOutcomeDecision{ConfirmEnd: !unsure}
+	case launchErr != nil:
 		return LaunchOutcomeDecision{
 			EmitFailed: true,
+			ConfirmEnd: !unsure,
 			Failed: MissionFailedData{
-				MissionID: missionID,
-				Reason:    launchErr.Error(),
+				MissionID:      missionID,
+				Reason:         launchErr.Error(),
+				EndUnconfirmed: unsure,
 			},
 		}
 	}
 
-	if hasCurrent && IsTerminalMissionStatus(current.Status) {
-		return LaunchOutcomeDecision{CloseOrphanHandle: true}
-	}
-
 	return LaunchOutcomeDecision{
-		EmitRunning: true,
+		CloseOrphanHandle: ended,
+		EmitRunning:       !ended,
 		Running: MissionRunningData{
 			MissionID:   missionID,
 			RuntimeKind: handle.RuntimeKind,
@@ -149,9 +134,10 @@ type StopDecision struct {
 }
 
 // DecideStop validates stop invariants against the current mission snapshot
-// and returns whether Runtime.Stop must run plus the MissionStopped payload.
+// and returns whether Runtime.Stop must run plus the MissionStopped payload. One that
+// waits has no agent, so it can be stopped while launching is off too.
 func DecideStop(cur api.MissionView, found, enableLaunch, hasRuntime bool, reason string) (StopDecision, error) {
-	if !enableLaunch {
+	if waits := found && cur.Status == MissionStatusQueued && cur.Host == ""; !enableLaunch && !waits {
 		return StopDecision{}, ErrLaunchDisabled
 	}
 
@@ -183,6 +169,12 @@ func DecideStop(cur api.MissionView, found, enableLaunch, hasRuntime bool, reaso
 	}, nil
 }
 
+// StopLeavesUnsure reports whether the agent of a mission of this machine may run on
+// after its stop: the mission as it was then, and Rex's answer to closing its pane.
+func StopLeavesUnsure(was api.MissionView, stopErr error) bool {
+	return stopErr != nil || (was.Host == "" && was.Status == MissionStatusLaunching)
+}
+
 // DecideReopen validates reopen invariants against the current mission snapshot
 // without performing any I/O. Only terminal missions can be reopened.
 func DecideReopen(cur api.MissionView, found, enableLaunch, hasRuntime bool) error {
@@ -204,6 +196,25 @@ func DecideReopen(cur api.MissionView, found, enableLaunch, hasRuntime bool) err
 
 	if !IsTerminalMissionStatus(cur.Status) {
 		return ErrMissionAlreadyActive
+	}
+
+	if cur.EndUnconfirmed {
+		return ErrEndUnconfirmed
+	}
+
+	return nil
+}
+
+// DecideRelease validates that the owner may free the folder of a mission whose
+// agent may still run.
+func DecideRelease(cur api.MissionView, found, enableLaunch bool) error {
+	switch {
+	case !enableLaunch:
+		return ErrLaunchDisabled
+	case !found:
+		return ErrMissionNotFound
+	case !cur.EndUnconfirmed:
+		return ErrEndConfirmed
 	}
 
 	return nil

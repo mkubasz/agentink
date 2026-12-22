@@ -25,6 +25,11 @@ var (
 	ErrMissionNotActive     = errors.New("agents: mission is not active")
 	ErrMissionAlreadyActive = errors.New("agents: mission is already active")
 	ErrMissionTerminal      = errors.New("agents: mission already in terminal state")
+	ErrMissionNotWaiting    = errors.New("agents: the mission does not wait in the queue any more")
+	ErrEmptyRequeue         = errors.New("agents: say what the mission should not wait for: share_folder")
+	ErrEndUnconfirmed       = errors.New("agents: the mission's agent may still run: close its window and free the folder first")
+	ErrLaunchUnanswered     = errors.New("agents: Rex has not answered the mission's launch yet: try again in a moment")
+	ErrEndConfirmed         = errors.New("agents: the mission does not hold its folder: its agent's end is known, or it has not ended")
 	ErrMaxActiveMissions    = errors.New("agents: active mission limit reached")
 	ErrLaunchDisabled       = errors.New("agents: live agent launch is disabled (start inkd with --enable-agent-launch)")
 )
@@ -89,6 +94,14 @@ func (h LaunchHandle) Clone() LaunchHandle {
 	return out
 }
 
+// LaunchCutError is a launch whose answer was lost: the runtime was asked for the
+// pane, and nobody knows whether the agent runs in it.
+type LaunchCutError struct{ Err error }
+
+func (e *LaunchCutError) Error() string { return e.Err.Error() }
+
+func (e *LaunchCutError) Unwrap() error { return e.Err }
+
 // InspectState summarizes the current execution state of a launched mission.
 type InspectState string
 
@@ -119,6 +132,12 @@ type InspectResult struct {
 	Child *InspectChild
 }
 
+// InspectSaysOver reports whether an answer is the word that no agent runs in the
+// pane any more.
+func InspectSaysOver(res InspectResult) bool {
+	return res.State == InspectMissing || res.State == InspectExited
+}
+
 // InspectChild is the process a pane started: Rex's `child`.
 type InspectChild struct {
 	PID    int
@@ -141,6 +160,8 @@ type FocusResult struct {
 type Runtime interface {
 	Kind() string
 	Capabilities() RuntimeCapabilities
+	// Launch answers with a LaunchCutError when the agent may run all the same. Any
+	// other error says that none was started.
 	Launch(ctx context.Context, req LaunchRequest) (LaunchHandle, error)
 	Inspect(ctx context.Context, handle LaunchHandle) (InspectResult, error)
 	Focus(ctx context.Context, handle LaunchHandle) (FocusResult, error)
@@ -170,6 +191,12 @@ type OtherPanes struct {
 // RuntimeKindExternal identifies a coding agent session registered from outside
 // AgentInk's own launcher (e.g. a plain terminal without a Rex handle).
 const RuntimeKindExternal = "external"
+
+// Answerer is an optional Runtime extension that asks the runtime for a sign of life.
+// One without it is there whenever the hub is.
+type Answerer interface {
+	Answers(ctx context.Context) error
+}
 
 // KeySender is an optional Runtime extension that sends a single allowlisted
 // terminal key press (e.g. "1", "2", "3", "escape") without bracketed paste or

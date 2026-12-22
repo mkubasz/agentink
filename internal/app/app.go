@@ -438,6 +438,10 @@ func (a *App) onPut(p webdav.Put) {
 	}
 }
 
+// RestoreMissions goes on with the missions that waited when the hub went down. Call it
+// once the listeners are bound: only then is this the one hub of its data folder.
+func (a *App) RestoreMissions() { a.dispatch.Restore() }
+
 // HasWatchers reports whether any sync folders are configured for Watch.
 func (a *App) HasWatchers() bool { return len(a.cfg.Watch) > 0 }
 
@@ -536,8 +540,7 @@ func (a *App) wireOptionalWorkers() {
 		},
 	})
 	if a.cfg.EnableAgentLaunch {
-		a.bus.React("agents.dispatchmission", a.dispatch.HandleEvent,
-			agentsdomain.EventMissionFinished, agentsdomain.EventMissionFailed, agentsdomain.EventMissionStopped)
+		a.bus.React("agents.dispatchmission", a.dispatch.HandleEvent, dispatchmission.WakeEvents()...)
 	}
 
 	a.reviewChanges = reviewchanges.New(reviewchanges.Options{
@@ -545,7 +548,7 @@ func (a *App) wireOptionalWorkers() {
 	})
 	a.bus.React("agents.reviewchanges", a.reviewChanges.HandleEvent, agentsdomain.EventReviewFinished)
 	a.bus.React("agents.recordchanges", a.recordChanges.HandleEvent, agentsdomain.EventMissionLaunching, agentsdomain.EventMissionRunning,
-		agentsdomain.EventMissionFinished, agentsdomain.EventMissionFailed, agentsdomain.EventMissionStopped)
+		agentsdomain.EventMissionReopened, agentsdomain.EventMissionFinished, agentsdomain.EventMissionFailed, agentsdomain.EventMissionStopped)
 
 	var sandboxRunner scoutdomain.SandboxRunner
 	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
@@ -654,6 +657,8 @@ func (a *App) routes() {
 	a.mux.Handle("POST /v1/missions/{id}/input", http.HandlerFunc(a.dispatch.HandleSendInput))
 	a.mux.Handle("POST /v1/missions/{id}/stop", http.HandlerFunc(a.dispatch.HandleStop))
 	a.mux.Handle("POST /v1/missions/{id}/reopen", http.HandlerFunc(a.dispatch.HandleReopen))
+	a.mux.Handle("POST /v1/missions/{id}/requeue", http.HandlerFunc(a.dispatch.HandleRequeue))
+	a.mux.Handle("POST /v1/missions/{id}/release", http.HandlerFunc(a.dispatch.HandleRelease))
 	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
 	a.mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleDelete))
 	a.mux.Handle("POST /v1/projects/{slug}/village/generate", http.HandlerFunc(a.village.HandleGenerate))
@@ -677,6 +682,8 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/missions/{id}/input", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleSendInput)))
 	a.webMux.Handle("POST /v1/missions/{id}/stop", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleStop)))
 	a.webMux.Handle("POST /v1/missions/{id}/reopen", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleReopen)))
+	a.webMux.Handle("POST /v1/missions/{id}/requeue", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleRequeue)))
+	a.webMux.Handle("POST /v1/missions/{id}/release", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.dispatch.HandleRelease)))
 	a.webMux.Handle("PUT /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandlePut)))
 	a.webMux.Handle("DELETE /v1/projects/{slug}/village", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleDelete)))
 	a.webMux.Handle("POST /v1/projects/{slug}/village/generate", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.village.HandleGenerate)))

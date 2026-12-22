@@ -667,11 +667,9 @@ export function selectVisibleZenTabs({
     const linkedSpec = findLinkedSpec(mission, specs);
     const desc = describeZenTabState(mission, questions, linkedSpec, nowMs);
     const terminal = isTerminalStatus(mission.status);
-    const active = isActiveStatus(mission.status);
     const isRunning = String(mission.status || '').toLowerCase() === 'running';
     const actEnded = String(mission.activity_state || '').toLowerCase() === 'ended';
     const isExternal = mission.runtime_kind === 'external';
-    const hasHost = Boolean(mission.host);
 
     const silenceRef = mission.activity_since || mission.last_item_at || mission.updated_at || '';
     const silenceLabel = terminal ? '' : formatSilenceDuration(silenceRef, nowMs, lang);
@@ -691,9 +689,7 @@ export function selectVisibleZenTabs({
       latestCommand,
       isTerminal: terminal,
       canSend: isRunning && !actEnded && !isExternal && launchEnabled,
-      canFocus: isRunning && !isExternal && !hasHost && launchEnabled,
-      canStop: active && launchEnabled,
-      canReopen: terminal && !hasHost && launchEnabled,
+      canReopen: terminal && !mission.host && launchEnabled && !mission.end_unconfirmed,
     };
   });
 

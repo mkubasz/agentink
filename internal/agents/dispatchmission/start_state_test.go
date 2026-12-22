@@ -89,11 +89,23 @@ func TestLaunch_RecordsWhereTheFolderStood(t *testing.T) {
 func TestLaunch_OutsideARepositoryHasNoStart(t *testing.T) {
 	t.Parallel()
 
-	h, _, _ := setupDispatch(t, true, 1)
+	h, _, repo := setupDispatch(t, true, 1)
 
 	m, _, err := h.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Prompt: "go"})
 	if err != nil || m.Status != domain.MissionStatusRunning || m.StartCommit != "" {
-		t.Errorf("launched = %+v, %v, want it running with no start", m, err)
+		t.Fatalf("launched = %+v, %v, want it running with no start", m, err)
+	}
+
+	// A commit of later is not its start.
+	git(t, repo, "init", "-q")
+	commitAll(t, repo, "the mission's")
+
+	if _, err := h.Stop(t.Context(), m.MissionID); err != nil {
+		t.Fatal(err)
+	}
+
+	if m, err = h.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{}); err != nil || m.StartCommit != "" {
+		t.Errorf("reopened = %+v, %v, want it with no start", m, err)
 	}
 }
 
@@ -134,6 +146,42 @@ func TestQueue_StartIsReadWhenTheTurnComes(t *testing.T) {
 
 	if _, err := h.Stop(t.Context(), second.MissionID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// One that was stopped in the queue starts when it is reopened, also when Rex did not
+// say whether it opened the pane. What its agent commits at once comes after it.
+func TestReopen_IsTheStartOfOneStoppedInTheQueue(t *testing.T) {
+	t.Parallel()
+
+	for name, launchErr := range map[string]error{"opened": nil, "cut": errCut} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFolderHub(t, nil)
+			git(t, f.here, "init", "-q")
+			commitAll(t, f.here, "before it was asked for")
+
+			f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
+			waits := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
+			f.stop(t, waits.MissionID)
+
+			start := commitAll(t, f.here, "while nobody ran it")
+			writeFile(t, f.here, "a.txt")
+			f.rt.says(func(rt *fakeRuntime) {
+				rt.launchErr = launchErr
+				rt.onLaunch = func() { commitAll(t, f.here, "the agent's") }
+			})
+
+			if _, err := f.Reopen(t.Context(), waits.MissionID, api.ReopenMissionRequest{ShareFolder: true}); (err != nil) != (launchErr != nil) {
+				t.Fatalf("reopen = %v, want %v", err, launchErr)
+			}
+
+			got := f.view(t, waits.MissionID)
+			if got.StartCommit != start || got.StartDirty != 1 || got.StartedAt == nil || !got.StartedAt.After(waits.CreatedAt) {
+				t.Errorf("start = %q with %d at %v, want %q with 1, after %v", got.StartCommit, got.StartDirty, got.StartedAt, start, waits.CreatedAt)
+			}
+		})
 	}
 }
 

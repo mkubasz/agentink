@@ -3,6 +3,7 @@ package reviewchanges
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -25,7 +26,12 @@ type Agent interface {
 	SendInput(ctx context.Context, missionID string, req api.SendMissionInputRequest) (api.SendMissionInputResponse, error)
 	Reopen(ctx context.Context, missionID string, req api.ReopenMissionRequest) (api.MissionView, error)
 	Stop(ctx context.Context, missionID string) (api.MissionView, error)
+	// FolderHolder is who keeps the agent of an ended mission from starting.
+	FolderHolder(missionID string) (domain.Holder, bool)
 }
+
+// errMayStillRun is why an accepted mission is not said to be closed.
+var errMayStillRun = errors.New("Rex did not confirm that its agent is gone") //nolint:staticcheck // Rex is a name
 
 // Options wires the slice.
 type Options struct {
@@ -47,8 +53,9 @@ type Handler struct {
 	now      func() time.Time
 
 	// writes makes a decision and its event one step, so that of two writes
-	// against one revision the second is refused.
-	writes sync.Mutex
+	// against one revision the second is refused. Who only reads waits for an event
+	// that is being written.
+	writes sync.RWMutex
 
 	courier *courier
 }
@@ -75,13 +82,20 @@ func (h *Handler) Close() { h.courier.close() }
 
 // List returns a mission's reviews.
 func (h *Handler) List(missionID string) (api.MissionReviewsResponse, error) {
+	h.writes.RLock()
+	defer h.writes.RUnlock()
+
+	return h.listLocked(missionID)
+}
+
+func (h *Handler) listLocked(missionID string) (api.MissionReviewsResponse, error) {
 	if _, ok := h.missions.Get(missionID); !ok {
 		return api.MissionReviewsResponse{}, domain.ErrMissionNotFound
 	}
 
 	resp := h.reviews.Of(missionID)
 	for i := range resp.Finished {
-		h.markSending(&resp.Finished[i])
+		h.asOfNow(&resp.Finished[i])
 	}
 
 	return resp, nil
@@ -89,19 +103,44 @@ func (h *Handler) List(missionID string) (api.MissionReviewsResponse, error) {
 
 // Show returns one review.
 func (h *Handler) Show(reviewID string) (api.MissionReview, error) {
+	h.writes.RLock()
+	defer h.writes.RUnlock()
+
+	return h.showLocked(reviewID)
+}
+
+func (h *Handler) showLocked(reviewID string) (api.MissionReview, error) {
 	rev, ok := h.reviews.Get(reviewID)
 	if !ok {
 		return api.MissionReview{}, domain.ErrReviewNotFound
 	}
 
-	h.markSending(&rev)
+	h.asOfNow(&rev)
 
 	return rev, nil
 }
 
-func (h *Handler) markSending(rev *api.MissionReview) {
-	if rev.Delivery != "" && rev.Delivery != domain.ReviewSent && h.courier.has(rev.ID) {
-		rev.Delivery, rev.DeliveryReason = domain.ReviewSending, ""
+// asOfNow says of an undelivered review what the log cannot: that it is being sent,
+// and who works in the folder of its mission by now.
+func (h *Handler) asOfNow(rev *api.MissionReview) {
+	if rev.Delivery == "" || rev.Delivery == domain.ReviewSent {
+		return
+	}
+
+	if h.courier.has(rev.ID) {
+		rev.Delivery, rev.DeliveryReason, rev.DeliveryHeldBy = domain.ReviewSending, "", ""
+
+		return
+	}
+
+	if rev.DeliveryHeldBy == "" {
+		return
+	}
+
+	rev.DeliveryReason, rev.DeliveryHeldBy = "", ""
+
+	if holder, held := h.agent.FolderHolder(rev.MissionID); held {
+		rev.DeliveryReason, rev.DeliveryHeldBy = (&domain.FolderHeldError{Holder: holder}).Error(), holder.MissionID
 	}
 }
 
@@ -146,12 +185,7 @@ func (h *Handler) Finish(ctx context.Context, cmd Finish) (api.FinishReviewRespo
 		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 		defer cancel()
 
-		stopped, err := h.agent.Stop(stopCtx, cmd.MissionID)
-		if err == nil && !domain.IsTerminalMissionStatus(stopped.Status) {
-			err = domain.ErrHostPending
-		}
-
-		if err != nil {
+		if err := h.stop(stopCtx, cmd.MissionID); err != nil {
 			h.logger.WarnContext(ctx, "accepted mission was not stopped", "mission_id", cmd.MissionID, "err", err)
 			resp.CloseError = redact.Reason(err.Error())
 		} else {
@@ -160,6 +194,22 @@ func (h *Handler) Finish(ctx context.Context, cmd Finish) (api.FinishReviewRespo
 	}
 
 	return resp, nil
+}
+
+// stop is an error also when nobody knows yet whether the agent is gone.
+func (h *Handler) stop(ctx context.Context, missionID string) error {
+	stopped, err := h.agent.Stop(ctx, missionID)
+
+	switch {
+	case err != nil:
+		return err
+	case !domain.IsTerminalMissionStatus(stopped.Status):
+		return domain.ErrHostPending
+	case stopped.EndUnconfirmed:
+		return errMayStillRun
+	}
+
+	return nil
 }
 
 // write takes one decision on the mission's reviews and publishes its event.
@@ -188,7 +238,7 @@ func (h *Handler) write(ctx context.Context, missionID, eventType string, decide
 		return api.MissionReviewsResponse{}, err
 	}
 
-	return h.List(missionID)
+	return h.listLocked(missionID)
 }
 
 func (h *Handler) publish(ctx context.Context, project, reviewID, missionID, eventType string, data any) error {

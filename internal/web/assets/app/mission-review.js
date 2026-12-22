@@ -55,10 +55,12 @@ const STR = {
     sentBack: (at) => `Sent back ${at}`,
     delivery: { not_sent: 'the agent has not heard of it', sending: 'telling the agent…', input: 'the agent has it', reopen: 'the agent was started again with it', failed: 'not delivered' },
     resend: 'Send again',
+    resendAnyway: 'Send anyway',
+    resendAnywayTitle: 'Starts the agent, though another mission holds the folder.',
     copy: 'Copy the command',
     copied: 'Copied',
     closedToo: 'Accepted, and the mission is closed.',
-    notClosed: (why) => `Accepted, but the mission still runs: ${why}`,
+    notClosed: (why) => `Accepted, but the mission may still run: ${why}`,
     closeUnknown: 'Accepted. The hub did not say whether the mission was closed: see its state.',
   },
   pl: {
@@ -95,10 +97,12 @@ const STR = {
     sentBack: (at) => `Odesłane ${at}`,
     delivery: { not_sent: 'agent jeszcze o tym nie wie', sending: 'przekazuję agentowi…', input: 'agent to dostał', reopen: 'agent ruszył z tym ponownie', failed: 'nie dostarczone' },
     resend: 'Wyślij ponownie',
+    resendAnyway: 'Wyślij mimo to',
+    resendAnywayTitle: 'Uruchomi agenta, choć ten folder zajmuje inna misja.',
     copy: 'Kopiuj polecenie',
     copied: 'Skopiowane',
     closedToo: 'Przyjęte, misja zamknięta.',
-    notClosed: (why) => `Przyjęte, ale misja nadal działa: ${why}`,
+    notClosed: (why) => `Przyjęte, ale misja może nadal działać: ${why}`,
     closeUnknown: 'Przyjęte. Hub nie odpowiedział, czy misja została zamknięta: sprawdź jej stan.',
   },
 };
@@ -134,13 +138,14 @@ export function lastReview(data, lang) {
   if (!rev) return null;
   const t = reviewText(lang);
   const at = when(rev.finished_at, lang);
-  if (rev.verdict === 'accept') return { id: rev.review_id, text: t.accepted(at), resend: false, command: '' };
+  if (rev.verdict === 'accept') return { id: rev.review_id, text: t.accepted(at), resend: false, held: false, command: '' };
   const how = rev.delivery === 'sent' ? rev.delivered_by || 'input' : rev.delivery || 'not_sent';
   const waits = how === 'failed' || how === 'not_sent';
   return {
     id: rev.review_id,
     text: [t.sentBack(at), t.delivery[how] ?? how, waits && line(rev.delivery_reason)].filter(Boolean).join(' · '),
     resend: waits,
+    held: waits && Boolean(rev.delivery_held_by),
     command: waits ? `ink review show ${rev.review_id}` : '',
   };
 }
@@ -255,9 +260,9 @@ export function createReviewStore(missionId, { request = apiRequest, onChange = 
         },
       );
     },
-    async deliver(reviewId) {
+    async deliver(reviewId, body = {}) {
       try {
-        await request(`/v1/reviews/${encodeURIComponent(reviewId)}/deliver`, { method: 'POST' });
+        await request(`/v1/reviews/${encodeURIComponent(reviewId)}/deliver`, { method: 'POST', body });
       } finally {
         await load();
       }
@@ -756,6 +761,7 @@ export function createReviewBar({ onShow = () => {} } = {}) {
   const count = h('p', { class: 'mr-count', role: 'status' });
   const last = h('p', { class: 'mr-last mono-meta', role: 'status' });
   const resend = h('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void sendAgain() }, t0.resend);
+  const anyway = h('button', { type: 'button', class: 'btn btn-quiet btn-xs', title: t0.resendAnywayTitle, onClick: () => void sendAgain({ share_folder: true }) }, t0.resendAnyway);
   const copy = h('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => void copyCommand() }, t0.copy);
   const finish = h('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: open }, t0.finish);
 
@@ -791,15 +797,15 @@ export function createReviewBar({ onShow = () => {} } = {}) {
   );
   // Closing it loses nothing: the note stays for the next time.
   const dialog = h('dialog', { class: 'sheet-dialog mr-dialog', 'aria-labelledby': `${id}-title`, onKeydown: (e) => e.stopPropagation() }, form);
-  const node = h('section', { class: 'mr-bar', 'aria-label': t0.region }, h('div', { class: 'mr-words' }, count, last), h('div', { class: 'mr-tools' }, resend, copy, finish), dialog);
+  const node = h('section', { class: 'mr-bar', 'aria-label': t0.region }, h('div', { class: 'mr-words' }, count, last), h('div', { class: 'mr-tools' }, resend, anyway, copy, finish), dialog);
 
-  async function sendAgain() {
+  async function sendAgain(body) {
     const mine = page;
     const from = store; // drawing again can give this bar another one
     Object.assign(mine, { busy: true, notice: '' });
     redraw(from.missionId);
     try {
-      await from.deliver(lastReview(from.data())?.id);
+      await from.deliver(lastReview(from.data())?.id, body);
     } catch (err) {
       mine.notice = errorText(err);
     } finally {
@@ -855,7 +861,7 @@ export function createReviewBar({ onShow = () => {} } = {}) {
       {},
       h('span', { class: 'mono-meta' }, where),
       h('span', { class: 'mr-words-of' }, clean(c.text)),
-      // A file that left the list has no other place to delete its comment.
+      // A comment on a file that does not open can be deleted only here.
       context.paths.has(c.path)
         ? h('button', { type: 'button', class: 'btn btn-quiet btn-xs', 'aria-label': `${t.show} ${where}`, onClick: () => { dialog.close(); onShow(c); } }, t.show)
         : removeButton(async () => {
@@ -916,6 +922,8 @@ export function createReviewBar({ onShow = () => {} } = {}) {
     last.hidden = !last.textContent;
     resend.hidden = !done?.resend;
     resend.disabled = page.busy;
+    anyway.hidden = !done?.held;
+    anyway.disabled = page.busy;
     copy.hidden = !done?.command;
     finish.disabled = !data;
     if (dialog.open) syncForm();

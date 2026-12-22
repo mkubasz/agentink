@@ -221,6 +221,31 @@ func (s *stage) current(id string) domain.ChangeLog {
 	return log
 }
 
+// readsMeanwhile has somebody read the record of a mission, and lets them be done when
+// the test says so.
+func (s *stage) readsMeanwhile(id string) (done func()) {
+	s.t.Helper()
+
+	reading, gate := make(chan struct{}), make(chan struct{})
+	first := sync.OnceFunc(func() {
+		close(reading)
+		<-gate
+	})
+	s.asked = func(api.MissionView) { first() }
+
+	var read sync.WaitGroup
+
+	view, _ := s.missions.Get(id)
+
+	read.Go(func() { _, _ = s.h.Current(context.Background(), view) })
+	<-reading
+
+	return func() {
+		close(gate)
+		read.Wait()
+	}
+}
+
 // kept is the record as it lies on disk.
 func (s *stage) kept(id string) string {
 	s.t.Helper()
@@ -658,6 +683,57 @@ func TestRecord_WaitsForAReader(t *testing.T) {
 			t.Errorf("record = %s, want the look that waited for the reader", got)
 		}
 	})
+}
+
+// A reader whose turn does not come gets the record as the last look left it.
+func TestRecord_ReaderWithoutItsTurn(t *testing.T) {
+	t.Parallel()
+
+	s := newStage(t)
+	s.launch(mine, s.repo, 0)
+	s.launch(theirs, s.repo, 1)
+	s.shell(mine, "make", 10, func(sec float64) { s.write("a.go", "x\n", sec) })
+	s.h.TurnEnded(mine)
+	s.settle()
+
+	view, _ := s.missions.Get(mine)
+	defer s.readsMeanwhile(theirs)()
+
+	soon, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+
+	log, err := s.h.Current(soon, view)
+	if _, listed := log.Paths["a.go"]; err == nil || !listed {
+		t.Errorf("while another one reads = %+v, %v, want the last look and an error", log.Paths, err)
+	}
+
+	if _, err := s.h.Current(soon, api.MissionView{MissionID: "01MAEXPWCW68ACJNPWZXA2CWA6"}); !errors.Is(err, recordchanges.ErrNoRecord) {
+		t.Errorf("a mission without a record = %v, want %v", err, recordchanges.ErrNoRecord)
+	}
+}
+
+// Nothing more comes into the record of an ended mission: it is whole also for a
+// reader whose turn did not come.
+func TestRecord_ReaderOfAnEndedMission(t *testing.T) {
+	t.Parallel()
+
+	s := newStage(t)
+	s.launch(mine, s.repo, 0)
+	s.launch(theirs, s.repo, 1)
+	s.shell(mine, "make", 10, func(sec float64) { s.write("a.go", "x\n", sec) })
+	s.finish(mine, 20)
+	s.settle()
+
+	view, _ := s.missions.Get(mine)
+	defer s.readsMeanwhile(theirs)()
+
+	over, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	log, err := s.h.Current(over, view)
+	if _, listed := log.Paths["a.go"]; err != nil || !listed {
+		t.Errorf("record = %+v, %v, want it whole", log.Paths, err)
+	}
 }
 
 // A look that fails neither stops the hub nor passes for a whole record.

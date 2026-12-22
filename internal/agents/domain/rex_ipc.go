@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -116,7 +117,7 @@ func (r *RexRuntime) createSessionWithWindow(ctx context.Context, label, windowL
 
 	out, err := r.apiCall(ctx, "", "session.create", body)
 	if err != nil {
-		return "", "", "", classifyRexError(err)
+		return "", "", "", launchError(err)
 	}
 
 	var resp struct {
@@ -128,11 +129,11 @@ func (r *RexRuntime) createSessionWithWindow(ctx context.Context, label, windowL
 	}
 
 	if err := json.Unmarshal(out, &resp); err != nil {
-		return "", "", "", fmt.Errorf("rex: decode session.create: %w", err)
+		return "", "", "", &LaunchCutError{fmt.Errorf("rex: decode session.create: %w", err)}
 	}
 
 	if resp.SessionID == "" || len(resp.InitialWindows) == 0 || len(resp.InitialWindows[0].BlockIDs) == 0 {
-		return "", "", "", errors.New("rex: session.create returned no block_id")
+		return "", "", "", &LaunchCutError{errors.New("rex: session.create returned no block_id")}
 	}
 
 	return resp.SessionID, resp.InitialWindows[0].WindowID, resp.InitialWindows[0].BlockIDs[0], nil
@@ -151,7 +152,7 @@ func (r *RexRuntime) createWindow(ctx context.Context, sessionID, windowLabel, i
 
 	out, err := r.apiCall(ctx, sessionID, "session.new_window", body)
 	if err != nil {
-		return "", "", classifyRexError(err)
+		return "", "", launchError(err)
 	}
 
 	var resp struct {
@@ -160,11 +161,11 @@ func (r *RexRuntime) createWindow(ctx context.Context, sessionID, windowLabel, i
 	}
 
 	if err := json.Unmarshal(out, &resp); err != nil {
-		return "", "", fmt.Errorf("rex: decode session.new_window: %w", err)
+		return "", "", &LaunchCutError{fmt.Errorf("rex: decode session.new_window: %w", err)}
 	}
 
 	if len(resp.BlockIDs) == 0 || resp.BlockIDs[0] == "" {
-		return "", "", errors.New("rex: session.new_window returned no block_id")
+		return "", "", &LaunchCutError{errors.New("rex: session.new_window returned no block_id")}
 	}
 
 	return resp.WindowID, resp.BlockIDs[0], nil
@@ -304,6 +305,20 @@ func isRexNotFound(err error) bool {
 	}
 
 	return false
+}
+
+// rexRefusal is Rex's own answer that it did not do what it was asked: a client
+// error, but not one that says that the caller went away or ran out of time.
+var rexRefusal = regexp.MustCompile(`\(status=4(?:[1-8]\d|0[0-79]|9[0-8]) code=`)
+
+// launchError is the failure of the call that opens the agent's pane. Only Rex's own
+// refusal says that there is none.
+func launchError(err error) error {
+	if err = classifyRexError(err); !rexRefusal.MatchString(err.Error()) {
+		return &LaunchCutError{err}
+	}
+
+	return err
 }
 
 func classifyRexError(err error) error {

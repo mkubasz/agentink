@@ -105,6 +105,8 @@ type ReviewDeliveredData struct {
 type ReviewDeliveryFailedData struct {
 	How    string `json:"how,omitempty"`
 	Reason string `json:"reason"`
+	// HeldBy is the mission that works in the folder of the ended one.
+	HeldBy string `json:"held_by,omitempty"`
 }
 
 // ReviewPrompt is what an agent is told of a review that asks for changes: ids
@@ -143,9 +145,11 @@ func (r *Reviews) Apply(e eventlog.Envelope) error {
 	case EventReviewFinished:
 		return applyReview(r, e, func(d ReviewFinishedData) { r.finishLocked(id, e, d) })
 	case EventReviewDelivered:
-		return applyReview(r, e, func(d ReviewDeliveredData) { r.deliveredLocked(id, e, ReviewSent, d.How, "") })
+		return applyReview(r, e, func(d ReviewDeliveredData) {
+			r.deliveredLocked(id, e, ReviewSent, ReviewDeliveryFailedData{How: d.How})
+		})
 	case EventReviewDeliveryFailed:
-		return applyReview(r, e, func(d ReviewDeliveryFailedData) { r.deliveredLocked(id, e, ReviewFailed, d.How, d.Reason) })
+		return applyReview(r, e, func(d ReviewDeliveryFailedData) { r.deliveredLocked(id, e, ReviewFailed, d) })
 	default:
 		return nil
 	}
@@ -231,13 +235,13 @@ func (r *Reviews) finishLocked(id string, e eventlog.Envelope, d ReviewFinishedD
 	r.revisions[rev.MissionID]++
 }
 
-func (r *Reviews) deliveredLocked(id string, e eventlog.Envelope, state, how, reason string) {
+func (r *Reviews) deliveredLocked(id string, e eventlog.Envelope, state string, d ReviewDeliveryFailedData) {
 	rev, ok := r.byID[id]
 	if !ok || rev.Delivery == "" || rev.Delivery == ReviewSent {
 		return
 	}
 
-	rev.Delivery, rev.DeliveredBy, rev.DeliveryReason = state, how, reason
+	rev.Delivery, rev.DeliveredBy, rev.DeliveryReason, rev.DeliveryHeldBy = state, d.How, d.Reason, d.HeldBy
 
 	if state == ReviewSent {
 		at := e.At

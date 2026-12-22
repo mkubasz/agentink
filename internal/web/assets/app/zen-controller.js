@@ -8,6 +8,7 @@ import { renderInlineMarkdown, renderMarkdown } from '../markdown.js';
 import { createMissionChanges } from '../mission-changes.js';
 import { bindImeSafeEnterSubmit, createTimelineView, permissionQuickActions } from '../mission-timeline.js';
 import { normalizeStewardLanguage, panelText } from '../steward/i18n.js';
+import { canFocus, canStop, changesKey, waitView } from './mission-waiting.js';
 import {
   buildConfirmAnswerPayload,
   buildQuestionAnswerControls,
@@ -293,8 +294,8 @@ export function createZenController(deps = {}) {
     const active = m.status === 'running' || m.status === 'launching' || m.status === 'queued';
     return {
       canSend: Boolean(tab.canSend) && launchOn && !external && m.status === 'running',
-      canFocus: Boolean(tab.canFocus) && launchOn && !external && !remote && m.status === 'running',
-      canStop: Boolean(tab.canStop) && launchOn && active,
+      canFocus: canFocus(m, launchOn),
+      canStop: canStop(m, launchOn),
       canReopen: Boolean(tab.canReopen) && launchOn && !active && !remote,
     };
   }
@@ -1027,8 +1028,9 @@ export function createZenController(deps = {}) {
       refs.stageStrip.hidden = true;
       refs.jumpPill.hidden = true;
       renderDiffCommands(tab);
-      if (ui.visible && changes && (ui.diffShownFor !== tab.id || diffLand)) {
-        ui.diffShownFor = tab.id;
+      const shown = changesKey(tab.mission);
+      if (ui.visible && changes && (ui.diffShownFor !== shown || diffLand)) {
+        ui.diffShownFor = shown;
         void changes.show(tab.id, diffLand || {}).then(() => {
           applyDiffFileFilter();
         });
@@ -2034,10 +2036,13 @@ export function createZenController(deps = {}) {
   function readonlyReasonText(tab, t) {
     if (!tab) return '';
     const m = tab.mission || {};
+    if (m.end_unconfirmed) return waitView(m, getMissions(), undefined, isLaunchEnabled()).text;
     if (m.status === 'finished') return t.zenReadonlyFinished;
     if (m.status === 'stopped' || m.status === 'failed') return t.zenReadonlyStopped;
     if (m.activity_state === 'ended') return t.zenReasonSessionEnded;
     if (m.runtime_kind === 'external') return t.zenReadonlyExternal;
+    const wait = waitView(m, getMissions());
+    if (wait) return wait.text;
     if (!isLaunchEnabled()) return t.zenReadonlyLaunchDisabled;
     if (m.status === 'queued' || m.status === 'launching') return t.zenReadonlyQueued;
     return t.zenComposerReadonlyPlaceholder;
