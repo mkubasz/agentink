@@ -1,7 +1,7 @@
 //go:build e2e
 
 // Package e2e runs the whole loop of the brief with stand-ins for the slices
-// later phases add (spec task 1.7). A fake agent runs bin/ink against an
+// later phases add (spec task 1.7). A fake agent runs .bin/ink against an
 // in-process inkd and a reader uploads to the real share; the stubs in
 // stubs_test.go play the worker, confirmation, syncspec and the adapter. Each
 // phase replaces one stub with the real slice and this test keeps passing.
@@ -200,7 +200,7 @@ func uploadInk(t *testing.T, a *app.App, ink string, env []string, repo, dataDir
 
 // inkCmd runs our own ink binary, built by just build.
 func inkCmd(ink string, args ...string) *exec.Cmd {
-	return exec.CommandContext(context.Background(), ink, args...) //nolint:gosec // G204: ink is our test-built bin/ink, resolved by binary(), never reader input.
+	return exec.CommandContext(context.Background(), ink, args...) //nolint:gosec // G204: ink is our test-built .bin/ink, resolved by binary(), never reader input.
 }
 
 // serve runs the app on the socket for the test's life.
@@ -226,7 +226,7 @@ func serve(t *testing.T, a *app.App, socket string) {
 func binary(t *testing.T, name string) string {
 	t.Helper()
 
-	path, err := filepath.Abs(filepath.Join("..", "bin", name))
+	path, err := filepath.Abs(filepath.Join("..", ".bin", name))
 	if err != nil {
 		t.Fatal(err)
 	}

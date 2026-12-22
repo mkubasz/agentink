@@ -59,3 +59,4 @@ sandbox). Edo and Forest worlds. Server-side validation of the place id against 
 
 ## Log
 - 2026-12-21 — opened from the owner's request; Q&A: city = project, tab name Campaigns, Scout removal limited to the Rome pack files.
+- 2026-12-21 — implemented: World Map empire-only, initial zoom 0.8x, Campaigns tab, Rome explorers removed, Project.place + Add City place picker + city card (uncommitted, awaiting owner review).

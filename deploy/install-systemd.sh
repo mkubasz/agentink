@@ -16,8 +16,8 @@ fi
 deploy_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_dir="$(dirname -- "$deploy_dir")"
 for binary in ink inkd; do
-    if [[ ! -f "$repo_dir/bin/$binary" || ! -x "$repo_dir/bin/$binary" ]]; then
-        printf 'Missing executable bin/%s; run just build without sudo first.\n' "$binary" >&2
+    if [[ ! -f "$repo_dir/.bin/$binary" || ! -x "$repo_dir/.bin/$binary" ]]; then
+        printf 'Missing executable .bin/%s; run just build without sudo first.\n' "$binary" >&2
         exit 1
     fi
 done
@@ -34,7 +34,7 @@ fi
 if [[ ! -d /usr/local/bin ]]; then
     install -d -m 0755 /usr/local/bin
 fi
-install -o root -g root -m 0755 "$repo_dir/bin/ink" "$repo_dir/bin/inkd" /usr/local/bin/
+install -o root -g root -m 0755 "$repo_dir/.bin/ink" "$repo_dir/.bin/inkd" /usr/local/bin/
 install -o root -g root -m 0644 "$repo_dir/infrastructure/agentink.service" /etc/systemd/system/agentink.service
 systemctl daemon-reload
 if [[ "${1:-}" == --enable-now ]]; then

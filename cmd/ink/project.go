@@ -37,6 +37,7 @@ func (c *cli) projectAdd(args []string) error {
 	specsDir := fs.String("specs-dir", "", "relative specs directory (default: docs/specs)")
 	orch := fs.String("orchestrator", "", "herdr, rex, headless or none")
 	projType := fs.String("type", "", "project type (e.g. go, python, web)")
+	place := fs.String("place", "", "map place id of the city (e.g. roma, carthago)")
 
 	var tags stringSliceFlag
 
@@ -65,7 +66,7 @@ func (c *cli) projectAdd(args []string) error {
 	defer cancel()
 
 	p, err := c.client.RegisterProject(ctx, api.RegisterProjectRequest{
-		Slug: *slug, Name: *name, Path: path, SpecsDir: *specsDir, Orchestrator: *orch, Type: *projType, Tags: []string(tags),
+		Slug: *slug, Name: *name, Path: path, SpecsDir: *specsDir, Orchestrator: *orch, Type: *projType, Tags: []string(tags), Place: *place,
 	})
 	if err != nil {
 		return err //nolint:wrapcheck // the client's errors are already named

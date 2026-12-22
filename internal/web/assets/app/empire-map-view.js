@@ -6,12 +6,14 @@ import { panelText } from '/assets/steward/i18n.js';
 import { formatYear, getEmpireMap, getWorldLandmarks, localized } from '/assets/app/campaigns.js';
 import { worlds } from '/assets/app/worlds.js';
 import {
-  centerOn, clampState, declutter, initialState, panBy, pinch, visibleTier, zoomAt, zoomRatio,
+  centerOn, clampState, declutter, fitScale, initialState, panBy, pinch, visibleTier, zoomAt, zoomRatio,
 } from '/assets/app/map-viewport.js';
 
 const STATUS_RANK = { open: 0, underway: 1, conquered: 2 };
 
-export function createEmpireMapView({ el, getTheatres, onLaunch, onOpenExpedition }) {
+export function createEmpireMapView({
+  el, getTheatres, onLaunch, onOpenExpedition, getProjects = () => [], onAddCity = () => {}, onOpenCity = () => {}, onCityMission = () => {},
+}) {
   let ui = null; // built once per data set
   let builtFor = '';
   let state = null;
@@ -24,20 +26,22 @@ export function createEmpireMapView({ el, getTheatres, onLaunch, onOpenExpeditio
     return { w: Math.max(1, r.width), h: Math.max(1, r.height) };
   };
 
+  const cityAt = (placeId) => getProjects().find((p) => p.place === placeId) ?? null;
+
   function apply() {
     const { data, stage, markers } = ui;
     stage.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale})`;
     const ratio = zoomRatio(state, viewSize(), ui.img);
     const tier = visibleTier(ratio);
     const inv = `translate(-50%, -50%) scale(${(1 / state.scale).toFixed(4)})`;
-    const candidates = markers.filter((m) => m.tier <= tier || m.id === selectedId);
+    const candidates = markers.filter((m) => m.tier <= tier || m.id === selectedId || m.node.classList.contains('has-city'));
     const keep = declutter(candidates.map((m) => ({
       id: m.id,
       x: m.place.x,
       y: m.place.y,
       region: m.place.kind === 'region',
       labelLength: m.label.textContent.length,
-      priority: (m.place.kind === 'capital' ? 0 : m.tier * 10) + (m.place.kind === 'region' ? 4 : 0) + (m.place.kind === 'battle' ? 6 : 0),
+      priority: (m.node.classList.contains('has-city') ? -1 : 0) + (m.place.kind === 'capital' ? 0 : m.tier * 10) + (m.place.kind === 'region' ? 4 : 0) + (m.place.kind === 'battle' ? 6 : 0),
     })), state, { pinned: selectedId ? [selectedId] : [] });
     for (const m of markers) {
       const show = keep.has(m.id);
@@ -77,7 +81,7 @@ export function createEmpireMapView({ el, getTheatres, onLaunch, onOpenExpeditio
     for (const m of ui.markers) m.node.classList.toggle('is-selected', m.id === place.id);
     const view = viewSize();
     const ratio = Math.max(zoomRatio(target, view, ui.img), 3);
-    goTo(centerOn({ x: place.x, y: place.y }, initialState(view, ui.img).scale * ratio, view, ui.img));
+    goTo(centerOn({ x: place.x, y: place.y }, fitScale(view, ui.img) * ratio, view, ui.img));
     renderCard(place);
   }
 
@@ -87,12 +91,23 @@ export function createEmpireMapView({ el, getTheatres, onLaunch, onOpenExpeditio
     const items = getTheatres(place.id);
     const landmarks = getWorldLandmarks(worlds.getActive()).filter((l) => l.place === place.id);
     const close = el('button', { type: 'button', class: 'btn btn-quiet btn-xs', 'aria-label': t.empireClose, onClick: () => closeCard() }, '×');
+    const city = cityAt(place.id);
+    const cityBlock = city
+      ? el('div', { class: 'empire-card-city', 'data-project': city.slug },
+        el('strong', {}, city.name || city.slug),
+        el('span', { class: 'mono-meta' }, city.path),
+        el('div', { class: 'empire-card-actions' },
+          el('button', { type: 'button', class: 'btn btn-primary btn-xs', onClick: () => onOpenCity(city.slug) }, t.cityOpen),
+          el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => onCityMission(city.slug) }, t.cityMission)))
+      : el('div', { class: 'empire-card-city' },
+        el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => onAddCity(place.id) }, t.cityAddHere));
     ui.card.hidden = false;
     ui.card.replaceChildren(
       el('header', { class: 'empire-card-head' },
         el('strong', {}, localized(place.name, lang)),
         el('span', { class: 'mono-meta' }, t[`empireKind_${place.kind}`] ?? place.kind),
         close),
+      cityBlock,
       landmarks.length === 0 ? el('span', { hidden: true }) : el('div', { class: 'empire-card-landmarks' },
         ...landmarks.map((l) => el('figure', { class: 'empire-card-landmark', title: `${localized(l.name, lang)}${l.built ? ` (${l.built})` : ''}: ${localized(l.description, lang)}` },
           el('img', { src: l.sprite, alt: localized(l.name, lang), width: 96, height: 96, loading: 'lazy' }),
@@ -238,6 +253,7 @@ export function createEmpireMapView({ el, getTheatres, onLaunch, onOpenExpeditio
       const best = items.reduce((acc, it) => (STATUS_RANK[it.status] > STATUS_RANK[acc] ? it.status : acc), 'none');
       m.node.dataset.status = items.length === 0 ? 'none' : best;
       m.node.setAttribute('aria-label', localized(m.place.name, lang));
+      m.node.classList.toggle('has-city', Boolean(cityAt(m.id)));
     }
   }
 

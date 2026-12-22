@@ -45,7 +45,7 @@ func New(bus Publisher, registry *domain.Registry, now func() time.Time) *Handle
 func (h *Handler) Handle(ctx context.Context, req api.RegisterProjectRequest) (api.Project, error) {
 	d := domain.Registered{
 		Slug: req.Slug, Name: req.Name, Path: req.Path, SpecsDir: req.SpecsDir,
-		Orchestrator: req.Orchestrator, Type: req.Type, Tags: req.Tags,
+		Orchestrator: req.Orchestrator, Type: req.Type, Tags: req.Tags, Place: req.Place,
 	}
 	if err := d.Validate(); err != nil {
 		return api.Project{}, err
@@ -92,6 +92,7 @@ func mergeUpdate(existing api.Project, req api.RegisterProjectRequest, normalize
 		Orchestrator: existing.Orchestrator,
 		Type:         existing.Type,
 		Tags:         append([]string(nil), existing.Tags...),
+		Place:        existing.Place,
 	}
 	changed := false
 
@@ -117,6 +118,11 @@ func mergeUpdate(existing api.Project, req api.RegisterProjectRequest, normalize
 
 	if len(req.Tags) > 0 && !slices.Equal(normalized.Tags, existing.Tags) {
 		out.Tags = normalized.Tags
+		changed = true
+	}
+
+	if req.Place != "" && normalized.Place != existing.Place {
+		out.Place = normalized.Place
 		changed = true
 	}
 

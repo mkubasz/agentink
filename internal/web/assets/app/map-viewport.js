@@ -3,36 +3,39 @@
    translate(x, y) scale(scale), so a stage point p appears at x + p * scale. */
 
 export const MAX_ZOOM_RATIO = 6;
+/** The map may be shown a little smaller than covering the window (INK-24): 0.8 leaves a margin around it. */
+export const MIN_ZOOM_RATIO = 0.8;
 
 /** Smallest scale that covers the viewport, i.e. the image fills the window width (and height). */
 export function fitScale(view, img) {
   return Math.max(view.w / img.w, view.h / img.h);
 }
 
+/** Lowest scale allowed and the one the map starts at. */
+export function minScale(view, img) {
+  return fitScale(view, img) * MIN_ZOOM_RATIO;
+}
+
 export function maxScale(view, img) {
   return Math.max(fitScale(view, img) * MAX_ZOOM_RATIO, 1);
 }
 
-/** Keeps the image covering the viewport: no empty margin on any side. */
+/** Keeps the image inside the viewport; an axis the image does not fill is centred. */
 export function clampState(state, view, img) {
-  const lo = fitScale(view, img);
-  const scale = Math.min(maxScale(view, img), Math.max(lo, state.scale));
+  const scale = Math.min(maxScale(view, img), Math.max(minScale(view, img), state.scale));
   const w = img.w * scale;
   const h = img.h * scale;
-  return {
-    scale,
-    x: Math.min(0, Math.max(view.w - w, state.x)),
-    y: Math.min(0, Math.max(view.h - h, state.y)),
-  };
+  const axis = (pos, size, room) => (size <= room ? (room - size) / 2 : Math.min(0, Math.max(room - size, pos)));
+  return { scale, x: axis(state.x, w, view.w), y: axis(state.y, h, view.h) };
 }
 
 export function initialState(view, img) {
-  return clampState({ scale: fitScale(view, img), x: 0, y: 0 }, view, img);
+  return clampState({ scale: minScale(view, img), x: 0, y: 0 }, view, img);
 }
 
 /** Zooms by `factor` around a viewport point, keeping the stage point under it fixed. */
 export function zoomAt(state, factor, cx, cy, view, img) {
-  const scale = Math.min(maxScale(view, img), Math.max(fitScale(view, img), state.scale * factor));
+  const scale = Math.min(maxScale(view, img), Math.max(minScale(view, img), state.scale * factor));
   const k = scale / state.scale;
   return clampState({ scale, x: cx - (cx - state.x) * k, y: cy - (cy - state.y) * k }, view, img);
 }

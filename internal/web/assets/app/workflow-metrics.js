@@ -293,6 +293,8 @@ export function hashToView(hash) {
   switch (clean) {
     case 'world':
       return 'world';
+    case 'campaigns':
+      return 'campaigns';
     case 'village':
       return 'village';
     case 'board':

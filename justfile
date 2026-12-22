@@ -12,39 +12,39 @@ ldflags := "-X main.Version=" + version
 default:
     @just --list
 
-# Build bin/inkd and bin/ink.
+# Build .bin/inkd and .bin/ink.
 build:
-    {{go}} build -ldflags "{{ldflags}}" -o bin/inkd ./cmd/inkd
-    {{go}} build -ldflags "{{ldflags}}" -o bin/ink ./cmd/ink
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/inkd ./cmd/inkd
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/ink ./cmd/ink
 
 # Build both Linux editions as curl archives, DEBs and AppImages.
 packages:
-    bash installer/build.sh
+    bash installer/linux/build.sh
 
 # Build the optional GPUI Kit window and its private copy of the hub.
 gpui-build:
-    {{go}} build -ldflags "{{ldflags}}" -o bin/gpui/inkd ./cmd/inkd
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/gpui/inkd ./cmd/inkd
     cargo build --locked --manifest-path ui/gpui/Cargo.toml --target-dir ui/gpui/target
-    install -m755 ui/gpui/target/debug/agentink-gpui bin/gpui/agentink-gpui
+    install -m755 ui/gpui/target/debug/agentink-gpui .bin/gpui/agentink-gpui
 
 gpui-preview: gpui-build
-    ./bin/gpui/agentink-gpui --preview
+    ./.bin/gpui/agentink-gpui --preview
 
 gpui-test: gpui-build
     cargo test --locked --manifest-path ui/gpui/Cargo.toml --target-dir ui/gpui/target -- --include-ignored
 
 # Build the optional Linux Wails window and its private copy of the hub.
 wails-build:
-    {{go}} build -ldflags "{{ldflags}}" -o bin/wails/inkd ./cmd/inkd
-    {{go}} -C ui/wails build -tags production -o ../../bin/wails/agentink-wails ./cmd/agentink
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/inkd ./cmd/inkd
+    {{go}} -C ui/wails build -tags production -o ../../.bin/wails/agentink-wails ./cmd/agentink
 
 wails-preview: wails-build
-    ./bin/wails/agentink-wails --preview
+    ./.bin/wails/agentink-wails --preview
 
 wails-test:
     {{go}} -C ui/wails test -race -count=1 ./...
 
-# Build the Tauri shell and stage matching Go binaries without replacing bin/inkd.
+# Build the Tauri shell and stage matching Go binaries without replacing .bin/inkd.
 tauri-build:
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --manifest-path ui/tauri/Cargo.toml
 
@@ -62,8 +62,8 @@ desktop-preview: desktop-build
     pids=()
     trap 'kill "${pids[@]}" 2>/dev/null; wait; exit 0' INT TERM
     AGENTINK_BUILD_VERSION="{{version}}" ./ui/tauri/target/debug/agentink-desktop --preview & pids+=($!)
-    ./bin/gpui/agentink-gpui --preview & pids+=($!)
-    ./bin/wails/agentink-wails --preview & pids+=($!)
+    ./.bin/gpui/agentink-gpui --preview & pids+=($!)
+    ./.bin/wails/agentink-wails --preview & pids+=($!)
     wait
 
 # ---- Release layout: .artifacts/{packages,install,release}/{linux/{ubuntu,archlinux},mac,windows} ----
@@ -74,15 +74,7 @@ release-linux: packages
 
 # Arch Linux package from the tarball built by `just packages`.
 package-arch:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    out=.artifacts/packages/linux/archlinux
-    mkdir -p "$out" .artifacts/install/linux/archlinux .artifacts/release/linux/archlinux
-    cp .artifacts/packages/linux/ubuntu/agentink-tauri-*-linux-amd64.tar.gz installer/arch/
-    (cd installer/arch && makepkg -f --nodeps && mv ./*.pkg.tar.* "../../$out/")
-    rm -f installer/arch/*.tar.gz
-    install -m755 installer/install-release.sh .artifacts/install/linux/archlinux/
-    cp .artifacts/release/linux/ubuntu/* .artifacts/release/linux/archlinux/
+    bash installer/linux/archlinux/build.sh
 
 # Native macOS release: run on a Mac (duckdb needs CGO and the Tauri shell needs the macOS toolchain).
 [macos]
@@ -92,7 +84,7 @@ release-mac:
     {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/ink ./cmd/ink
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
     install -m755 ui/tauri/target/release/agentink-desktop .artifacts/release/mac/
-    install -m755 installer/install-release.sh .artifacts/install/mac/
+    install -m755 installer/common/install-release.sh .artifacts/install/mac/
 
 # Native Windows release: run from Git Bash on Windows (needs MinGW-w64 for duckdb CGO).
 [windows]
@@ -102,37 +94,37 @@ release-windows:
     {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/ink.exe ./cmd/ink
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
     install -m755 ui/tauri/target/release/agentink-desktop.exe .artifacts/release/windows/
-    install -m755 installer/install-release.sh .artifacts/install/windows/
+    install -m755 installer/common/install-release.sh .artifacts/install/windows/
 
 # Install the release binaries for this machine's platform into ~/.local/bin.
 [linux]
 install-release:
-    bash installer/install-release.sh .artifacts/release/linux/ubuntu
+    bash installer/common/install-release.sh .artifacts/release/linux/ubuntu
 [macos]
 install-release:
-    bash installer/install-release.sh .artifacts/release/mac
+    bash installer/common/install-release.sh .artifacts/release/mac
 [windows]
 install-release:
-    bash installer/install-release.sh .artifacts/release/windows
+    bash installer/common/install-release.sh .artifacts/release/windows
 
 # Upgrade the OpenShell CLI to the latest stable release (checksum-verified, never a prerelease).
 openshell-upgrade:
-    bash installer/openshell-upgrade.sh
+    bash installer/common/openshell-upgrade.sh
 
 # Show the installed and the latest stable OpenShell version without changing anything.
 openshell-check:
-    bash installer/openshell-upgrade.sh --check
+    bash installer/common/openshell-upgrade.sh --check
 
-# Build bin/debug/{ink,inkd} for Delve without replacing the normal binaries.
+# Build .bin/debug/{ink,inkd} for Delve without replacing the normal binaries.
 build-debug:
-    {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o bin/debug/inkd ./cmd/inkd
-    {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o bin/debug/ink ./cmd/ink
+    {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o .bin/debug/inkd ./cmd/inkd
+    {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o .bin/debug/ink ./cmd/ink
 
-# Build and symlink bin/ink and bin/inkd into ~/.local/bin so `ink` is always on PATH.
+# Build and symlink .bin/ink and .bin/inkd into ~/.local/bin so `ink` is always on PATH.
 install: build
     mkdir -p "$HOME/.local/bin"
-    ln -sf "$PWD/bin/ink" "$HOME/.local/bin/ink"
-    ln -sf "$PWD/bin/inkd" "$HOME/.local/bin/inkd"
+    ln -sf "$PWD/.bin/ink" "$HOME/.local/bin/ink"
+    ln -sf "$PWD/.bin/inkd" "$HOME/.local/bin/inkd"
     @echo "installed $HOME/.local/bin/ink and $HOME/.local/bin/inkd"
 
 # Go tests, Python test suites (worker + scout-lab), and native Node ESM web tests.
@@ -171,34 +163,34 @@ audit:
     {{go}} vet ./...
     @if command -v govulncheck >/dev/null 2>&1; then govulncheck ./...; else echo "govulncheck not installed (go install golang.org/x/vuln/cmd/govulncheck@latest)"; fi
 
-# Install pinned developer binaries under bin/go-tools, without changing go.mod or PATH.
+# Install pinned developer binaries under .bin/go-tools, without changing go.mod or PATH.
 go-tools:
-    GOBIN="$PWD/bin/go-tools" {{go}} install github.com/go-delve/delve/cmd/dlv@v1.28.0
-    GOBIN="$PWD/bin/go-tools" {{go}} install golang.org/x/tools/gopls@v0.25.0
-    GOBIN="$PWD/bin/go-tools" {{go}} install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
-    GOBIN="$PWD/bin/go-tools" {{go}} install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+    GOBIN="$PWD/.bin/go-tools" {{go}} install github.com/go-delve/delve/cmd/dlv@v1.28.0
+    GOBIN="$PWD/.bin/go-tools" {{go}} install golang.org/x/tools/gopls@v0.25.0
+    GOBIN="$PWD/.bin/go-tools" {{go}} install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+    GOBIN="$PWD/.bin/go-tools" {{go}} install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 # Apply the Go formatters in .golangci.yml to selected files or packages.
 [positional-arguments]
 go-fmt *paths:
-    PATH="$PWD/bin/go-tools:$PATH" golangci-lint fmt "$@"
+    PATH="$PWD/.bin/go-tools:$PATH" golangci-lint fmt "$@"
 
 # Check formatting without editing Go files (all packages when no paths are passed).
 [positional-arguments]
 go-fmt-check *paths:
-    PATH="$PWD/bin/go-tools:$PATH" golangci-lint fmt --diff "$@"
+    PATH="$PWD/.bin/go-tools:$PATH" golangci-lint fmt --diff "$@"
 
 # Run the existing Go lint policy, including the tagged e2e packages.
 go-lint:
-    PATH="$PWD/bin/go-tools:$PATH" golangci-lint run ./...
-    PATH="$PWD/bin/go-tools:$PATH" golangci-lint run --build-tags e2e ./e2e/...
+    PATH="$PWD/.bin/go-tools:$PATH" golangci-lint run ./...
+    PATH="$PWD/.bin/go-tools:$PATH" golangci-lint run --build-tags e2e ./e2e/...
 
 # Run only gosec and save a local SARIF report; default to all Go packages.
 [positional-arguments]
 go-sast *packages:
     @umask 077; mkdir -p .data/go-quality; \
       if [ "$#" -eq 0 ]; then set -- ./...; fi; \
-      ./bin/go-tools/golangci-lint run --enable-only gosec \
+      ./.bin/go-tools/golangci-lint run --enable-only gosec \
         --output.sarif.path .data/go-quality/gosec.sarif -- "$@"
 
 # Run the Go quality checks without Python, JavaScript, or SonarQube.
@@ -208,19 +200,19 @@ go-quality: go-fmt-check go-lint
 # Ask the Go language server to diagnose specific source files.
 [positional-arguments]
 go-diagnostics file *files:
-    ./bin/go-tools/gopls check "$@"
+    ./.bin/go-tools/gopls check "$@"
 
 # Launch a build-debug binary in local Delve; pass program flags after --.
 [positional-arguments]
 go-debug binary *args:
     @case "$1" in ink|inkd) binary="$1";; *) printf 'Choose ink or inkd.\n' >&2; exit 2;; esac; shift; \
-      if [ ! -x "./bin/debug/$binary" ]; then printf 'Run just build-debug first.\n' >&2; exit 1; fi; \
-      exec ./bin/go-tools/dlv exec "./bin/debug/$binary" "$@"
+      if [ ! -x "./.bin/debug/$binary" ]; then printf 'Run just build-debug first.\n' >&2; exit 1; fi; \
+      exec ./.bin/go-tools/dlv exec "./.bin/debug/$binary" "$@"
 
 # Debug package tests interactively with Delve; pass test flags after --.
 [positional-arguments]
 go-debug-test package="./internal/agents/domain" *args:
-    ./bin/go-tools/dlv test "$@"
+    ./.bin/go-tools/dlv test "$@"
 
 # Repeat a benchmark without running unit tests. Override package, regex, count, and duration as needed.
 [positional-arguments]
@@ -230,7 +222,7 @@ go-bench package="./internal/agents/domain" pattern="ActivityState" count="6" du
 # Compare raw go-bench captures from the same machine and toolchain.
 [positional-arguments]
 go-benchstat before after:
-    ./bin/go-tools/benchstat "$@"
+    ./.bin/go-tools/benchstat "$@"
 
 # Capture CPU and heap samples for one package in .data/go-quality.
 [positional-arguments]
@@ -366,22 +358,22 @@ smoke-rex-rehearsal: build
       ]
     }
     EOF
-    ./bin/inkd --data "$TMP/data" --socket "$TMP/inkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch --profiles-file "$TMP/profiles.json" >"$TMP/inkd.log" 2>&1 &
+    ./.bin/inkd --data "$TMP/data" --socket "$TMP/inkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch --profiles-file "$TMP/profiles.json" >"$TMP/inkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do
       [ -S "$TMP/inkd.sock" ] && break
       sleep 0.1
     done
-    ./bin/ink --socket "$TMP/inkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
-    LAUNCH=$(./bin/ink --socket "$TMP/inkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-$(date +%s)" "echo agentink-rex-rehearsal-ok && sleep 5" --json)
+    ./.bin/ink --socket "$TMP/inkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
+    LAUNCH=$(./.bin/ink --socket "$TMP/inkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-$(date +%s)" "echo agentink-rex-rehearsal-ok && sleep 5" --json)
     MID=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
     FIRST_SESS=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_session",""))')
     FIRST_BLOCK=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_block",""))')
-    FOCUS=$(./bin/ink --socket "$TMP/inkd.sock" mission focus "$MID" --json)
-    STOP=$(./bin/ink --socket "$TMP/inkd.sock" mission stop "$MID" --json)
+    FOCUS=$(./.bin/ink --socket "$TMP/inkd.sock" mission focus "$MID" --json)
+    STOP=$(./.bin/ink --socket "$TMP/inkd.sock" mission stop "$MID" --json)
     FIRST_SESS=""
     FIRST_BLOCK=""
-    LAUNCH_EXIT=$(./bin/ink --socket "$TMP/inkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-exit0-$(date +%s)" "echo agentink-rex-exit0-ok" --json)
+    LAUNCH_EXIT=$(./.bin/ink --socket "$TMP/inkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-exit0-$(date +%s)" "echo agentink-rex-exit0-ok" --json)
     MID_EXIT=$(printf '%s' "$LAUNCH_EXIT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
     EXIT_SESS=$(printf '%s' "$LAUNCH_EXIT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_session",""))')
     EXIT_BLOCK=$(printf '%s' "$LAUNCH_EXIT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_block",""))')
@@ -391,7 +383,7 @@ smoke-rex-rehearsal: build
     fi
     EXIT_ROW=""
     for _ in $(seq 1 24); do
-      LS_JSON=$(./bin/ink --socket "$TMP/inkd.sock" mission ls --project agentink --json)
+      LS_JSON=$(./.bin/ink --socket "$TMP/inkd.sock" mission ls --project agentink --json)
       EXIT_ROW=$(printf '%s' "$LS_JSON" | python3 -c 'import json,sys; mid=sys.argv[1]; data=json.load(sys.stdin); items=data if isinstance(data, list) else data.get("missions", []); rows=[m for m in items if m.get("mission_id")==mid]; print(json.dumps(rows[0]) if rows else "")' "$MID_EXIT")
       EXIT_STATUS=$(printf '%s' "$EXIT_ROW" | python3 -c 'import json,sys; s=sys.stdin.read().strip(); print(json.loads(s).get("status","") if s else "")')
       if [ "$EXIT_STATUS" = "finished" ] || [ "$EXIT_STATUS" = "failed" ] || [ "$EXIT_STATUS" = "stopped" ]; then
@@ -433,19 +425,19 @@ smoke-rex-agy: build
     mkdir -p .data/qa/INK-4
     TMP=$(mktemp -d /private/tmp/ink-rex-agy.XXXXXX)
     trap 'if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi; rm -rf "$TMP"' EXIT
-    ./bin/inkd --data "$TMP/data" --socket "$TMP/inkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/inkd.log" 2>&1 &
+    ./.bin/inkd --data "$TMP/data" --socket "$TMP/inkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/inkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do
       [ -S "$TMP/inkd.sock" ] && break
       sleep 0.1
     done
-    ./bin/ink --socket "$TMP/inkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
-    LAUNCH=$(./bin/ink --socket "$TMP/inkd.sock" mission launch --project agentink --profile agy --idempotency-key "agy-smoke-$(date +%s)" "Reply with AGENTINK_REX_AGY_OK and nothing else." --json)
+    ./.bin/ink --socket "$TMP/inkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
+    LAUNCH=$(./.bin/ink --socket "$TMP/inkd.sock" mission launch --project agentink --profile agy --idempotency-key "agy-smoke-$(date +%s)" "Reply with AGENTINK_REX_AGY_OK and nothing else." --json)
     MID=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
-    FOCUS=$(./bin/ink --socket "$TMP/inkd.sock" mission focus "$MID" --json)
+    FOCUS=$(./.bin/ink --socket "$TMP/inkd.sock" mission focus "$MID" --json)
     sleep 5
-    STATUS=$(./bin/ink --socket "$TMP/inkd.sock" mission ls --project agentink --json)
-    STOP=$(./bin/ink --socket "$TMP/inkd.sock" mission stop "$MID" --json 2>&1 || true)
+    STATUS=$(./.bin/ink --socket "$TMP/inkd.sock" mission ls --project agentink --json)
+    STOP=$(./.bin/ink --socket "$TMP/inkd.sock" mission stop "$MID" --json 2>&1 || true)
     {
       echo "=== smoke-rex-agy ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
       echo "launch: $LAUNCH"
@@ -468,10 +460,10 @@ smoke-mission-activity agent="fake": build
     SOCK="$TMP/inkd.sock"
     LIVE=""; [ "{{agent}}" = fake ] || LIVE="--rex-bin auto --enable-agent-launch"
     # shellcheck disable=SC2086 # LIVE is two flags or none
-    ./bin/inkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off $LIVE >"$TMP/inkd.log" 2>&1 &
+    ./.bin/inkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off $LIVE >"$TMP/inkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
-    ink() { ./bin/ink --socket "$SOCK" "$@"; }
+    ink() { ./.bin/ink --socket "$SOCK" "$@"; }
     ink project add "$PWD" --slug agentink --orchestrator rex --type go --json >/dev/null
     # check <agent> <mission id> <kinds…>: every kind is on the timeline, a tool has its
     # input and output, and no activity record entered the event log.
@@ -499,7 +491,7 @@ smoke-mission-activity agent="fake": build
       for a in claude agy; do
         MID=$(ulid)
         for f in cmd/ink/testdata/hooks/$a/*.json; do
-          out=$(AGENTINK_MISSION_ID="$MID" AGENTINK_PROJECT=agentink AGENTINK_SOCKET="$SOCK" ./bin/ink hook "$a" <"$f")
+          out=$(AGENTINK_MISSION_ID="$MID" AGENTINK_PROJECT=agentink AGENTINK_SOCKET="$SOCK" ./.bin/ink hook "$a" <"$f")
           [ "$out" = "{}" ] || { echo "smoke-mission-activity: ink hook $a answered '$out' for $f" >&2; exit 1; }
         done
         if [ "$a" = claude ]; then K="session_start prompt tool_start tool_end turn_end session_end"; else K="session_start prompt tool_start tool_end turn_end"; fi
@@ -558,15 +550,15 @@ flow-ink-e2e: build
     printf -- '---\nid: ZZ-1\ntitle: E2e\nstep: developer\nstatus: doing\nmode: session\nlevel: light\nbranch: main\nrepo: repo\nvault: Tickets/ZZ-1-e2e\ncreated: 2026-01-01\nupdated: 2026-01-01\ntags: [spec/ZZ-1, step/developer, branch/main, status/doing]\n---\n<!-- spec-card -->\n\n# ZZ-1 — E2e\n\n## Plan\n\n## Log\n- 2026-01-01 00:00 — spec opened\n' >"$REPO/docs/specs/ZZ-1-e2e.md"
     printf -- '---\nid: ZZ-1\nstep: developer\nstatus: doing\nupdated: 2026-01-01\ntags: []\n---\n\n## Log\n' >"$VAULT/Tickets/ZZ-1-e2e/_index.md"
     mkdir -p "$VAULT/Boards"; printf -- '---\nkanban-plugin: basic\n---\n\n## Backlog\n\n## Developer\n\n## QA\n\n## Done\n' >"$VAULT/Boards/Pipeline.md"
-    AGENTINK_OBSIDIAN_BIN="$TMP/inkd-obsidian" ./bin/inkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup on >"$TMP/inkd.log" 2>&1 &
+    AGENTINK_OBSIDIAN_BIN="$TMP/inkd-obsidian" ./.bin/inkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup on >"$TMP/inkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
-    ink() { ./bin/ink --socket "$SOCK" "$@"; }
+    ink() { ./.bin/ink --socket "$SOCK" "$@"; }
     ink project add "$REPO" --slug zz --json >/dev/null
     sleep 1; touch "$TMP/copier.log"; BEFORE=$(wc -l <"$TMP/copier.log")
     FLOW="$PWD/.agents/skills/spec-flow/scripts/flow.sh"
     ROOT=$PWD
-    (cd "$REPO" && PATH="$TMP/bin:$PATH" AGENTINK_BIN="$ROOT/bin/ink" AGENTINK_SOCKET="$SOCK" SPEC_VAULT_DIR="$VAULT" \
+    (cd "$REPO" && PATH="$TMP/bin:$PATH" AGENTINK_BIN="$ROOT/.bin/ink" AGENTINK_SOCKET="$SOCK" SPEC_VAULT_DIR="$VAULT" \
       bash -c '. "$1" >/dev/null 2>&1; resolve_spec ZZ-1 >/dev/null || exit 1; bump qa doing "developer done: e2e"' _ "$FLOW")
     ink spec ls --project zz --json | python3 -c '
     import json, sys
@@ -588,7 +580,7 @@ smoke-orders-live url="http://127.0.0.1:11975" order_id="ord-spec-architect":
     if ! curl -fsS --max-time 3 "{{url}}/healthz/live" >/dev/null 2>&1; then
       echo "smoke-orders-live: no running inkd reachable at {{url}}" >&2
       echo "Start inkd first, for example:" >&2
-      echo "  ./bin/inkd --http-listen 127.0.0.1:11975" >&2
+      echo "  ./.bin/inkd --http-listen 127.0.0.1:11975" >&2
       echo "Ensure starter orders exist (open Orders in the panel or POST {{url}}/v1/orders/import with {\"orders\":[],\"seed_defaults\":true}), then re-run:" >&2
       echo "  just smoke-orders-live" >&2
       exit 1
@@ -602,7 +594,7 @@ smoke-orders-live url="http://127.0.0.1:11975" order_id="ord-spec-architect":
 # Start an isolated offline inkd for deterministic browser QA (no host CLI probing, no WebDAV/Obsidian/Rex/Typst).
 qa-inkd-offline port="18092" data="/private/tmp/agentink-qa-offline": build
     mkdir -p "{{data}}"
-    ./bin/inkd \
+    ./.bin/inkd \
       --data "{{data}}" \
       --socket "{{data}}/inkd.sock" \
       --http-listen "127.0.0.1:{{port}}" \

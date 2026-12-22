@@ -141,3 +141,34 @@ func TestRegisterProject_TypeTagsAndSpecsDirValidation(t *testing.T) {
 		t.Fatalf("events = %d, want 2", count)
 	}
 }
+
+func TestRegisterProject_PlaceIsStoredNormalisedAndUpdatable(t *testing.T) {
+	t.Parallel()
+
+	h, _, _ := setup(t)
+	ctx := context.Background()
+
+	p, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: testProjectPath, Place: "  Roma "})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if p.Place != "roma" {
+		t.Fatalf("place = %q, want roma", p.Place)
+	}
+
+	// Re-registering without a place keeps it; a new place moves the city.
+	if p, err = h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: testProjectPath}); err != nil || p.Place != "roma" {
+		t.Fatalf("place lost on re-register: %+v %v", p, err)
+	}
+
+	if p, err = h.Handle(ctx, api.RegisterProjectRequest{Slug: testProject, Path: testProjectPath, Place: "carthago"}); err != nil || p.Place != "carthago" {
+		t.Fatalf("place not updated: %+v %v", p, err)
+	}
+
+	for _, bad := range []string{"has space", "Ünicode", "a/b", "x" + string(make([]byte, 70))} {
+		if _, err := h.Handle(ctx, api.RegisterProjectRequest{Slug: "other", Path: "/repos/other", Place: bad}); err == nil {
+			t.Errorf("place %q must be refused", bad)
+		}
+	}
+}

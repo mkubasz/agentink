@@ -1,5 +1,5 @@
 # binaries and build output
-/bin/
+/.bin/
 /.artifacts/
 /inkd
 /ink

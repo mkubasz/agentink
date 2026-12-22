@@ -4,7 +4,7 @@
 .agentink
 .zed
 .impeccable
-bin
+.bin
 **/.venv
 **/.mypy_cache
 **/.pytest_cache

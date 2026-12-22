@@ -4,13 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PY="${PYTHON:-python3}"
 A="$(cd ../../.. && pwd)/internal/web/assets/worlds/rome"
-mkdir -p "$A"/{sprites,tiles,icons,img,characters,explorers,landmarks}
+mkdir -p "$A"/{sprites,tiles,icons,img,characters,landmarks}
 $PY palette.py
 $PY buildings.py "$A/sprites"
 $PY tiles.py "$A/tiles"
 $PY misc.py "$A/sprites" "$A/icons"
 $PY characters.py "$A/characters"
-$PY explorers.py "$A/explorers"
 $PY landmarks.py "$A/landmarks"
 $PY empire.py "$A"   # img/empire-map.jpg + empire-cities.json
 $PY island.py "$A/img/island-empty.jpg"

@@ -205,7 +205,7 @@ move_card() {                                    # $1 = column, $2 = " " or "x"
 # so the board moves at once; the vault stays flow.sh's (the hub skips origin flow).
 ink_bin() {
   if [ -n "$AGENTINK_BIN" ]; then echo "$AGENTINK_BIN"
-  elif [ -x "$REPO/bin/ink" ]; then echo "$REPO/bin/ink"
+  elif [ -x "$REPO/.bin/ink" ]; then echo "$REPO/.bin/ink"
   else command -v ink; fi
 }
 

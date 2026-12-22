@@ -2,6 +2,8 @@
 
 import { panelText } from '/assets/steward/i18n.js';
 import { worldMapSlots, worlds } from '/assets/app/worlds.js';
+import { getEmpireMap, localized } from '/assets/app/campaigns.js';
+import { placeOptionValue, resolvePlaceId } from '/assets/app/place-picker.js';
 
 /* Q6: 6 non-overlapping clearings on the world map image (the active world's `worldMapSlots` win; these are the fallback);
    original: /assets/img/world-map.jpg (4 primary + 2 open hillside slots). */
@@ -56,6 +58,32 @@ export function createWorldMapController(ctx) {
     return shellQuote(str);
   }
 
+  function mapPlaces() {
+    return getEmpireMap(worlds.getActive())?.places ?? [];
+  }
+
+  function chosenPlaceId() {
+    return resolvePlaceId(document.getElementById('ac-place')?.value, mapPlaces(), isPolish() ? 'pl' : 'en');
+  }
+
+  /** Fills the place list for the active world and shows the field only when the world has an empire map. */
+  function syncPlaceField(presetId) {
+    const field = document.getElementById('ac-place-field');
+    const input = document.getElementById('ac-place');
+    const list = document.getElementById('ac-place-list');
+    if (!field || !input || !list) return;
+    const places = mapPlaces();
+    field.hidden = places.length === 0;
+    const lang = isPolish() ? 'pl' : 'en';
+    const taken = new Set((state.projects ?? []).map((p) => p.place).filter(Boolean));
+    list.replaceChildren(...places
+      .slice()
+      .sort((a, b) => localized(a.name, lang).localeCompare(localized(b.name, lang), lang))
+      .map((p) => el('option', { value: placeOptionValue(p, lang), label: taken.has(p.id) ? '●' : '' })));
+    const preset = places.find((p) => p.id === presetId);
+    input.value = preset ? placeOptionValue(preset, lang) : '';
+  }
+
   function buildAddCityCommand() {
     const name = document.getElementById('ac-name')?.value.trim() ?? '';
     const pathVal = document.getElementById('ac-path')?.value.trim() || '.';
@@ -63,6 +91,7 @@ export function createWorldMapController(ctx) {
     const typeVal = document.getElementById('ac-type')?.value.trim() ?? '';
     const orchVal = document.getElementById('ac-orchestrator')?.value.trim() ?? '';
     const specsDirVal = document.getElementById('ac-specs-dir')?.value.trim() ?? '';
+    const placeVal = chosenPlaceId();
 
     const derivedSlug = rawSlug || slugifyCityName(name);
     const parts = ['ink', 'project', 'add', cliToken(pathVal)];
@@ -72,6 +101,7 @@ export function createWorldMapController(ctx) {
     if (typeVal) parts.push('--type', cliToken(typeVal));
     if (orchVal) parts.push('--orchestrator', cliToken(orchVal));
     if (specsDirVal) parts.push('--specs-dir', cliToken(specsDirVal));
+    if (placeVal) parts.push('--place', cliToken(placeVal));
     return parts.join(' ');
   }
 
@@ -82,9 +112,10 @@ export function createWorldMapController(ctx) {
     if (statusEl) statusEl.textContent = '';
   }
 
-  function openAddCityDialog() {
+  function openAddCityDialog(presetPlaceId = '') {
     const dialog = document.getElementById('add-city-dialog');
     if (!dialog) return;
+    syncPlaceField(typeof presetPlaceId === 'string' ? presetPlaceId : '');
     const errEl = document.getElementById('ac-form-error');
     if (errEl) errEl.hidden = true;
     updateAddCityPreview();
@@ -467,6 +498,8 @@ export function createWorldMapController(ctx) {
     const orchVal = document.getElementById('ac-orchestrator')?.value.trim() ?? '';
     const specsDirVal = document.getElementById('ac-specs-dir')?.value.trim() ?? '';
     const runInstaller = Boolean(document.getElementById('ac-install-skills')?.checked);
+    const placeId = chosenPlaceId();
+    const placeRaw = document.getElementById('ac-place')?.value.trim() ?? '';
     const errEl = document.getElementById('ac-form-error');
     const statusEl = document.getElementById('ac-copy-status');
     const addBtn = document.getElementById('ac-add-btn');
@@ -477,6 +510,15 @@ export function createWorldMapController(ctx) {
         errEl.hidden = false;
       }
       document.getElementById('ac-path')?.focus();
+      return;
+    }
+
+    if (placeRaw && !placeId) {
+      if (errEl) {
+        errEl.textContent = 'Pick a place from the list, or clear the field.';
+        errEl.hidden = false;
+      }
+      document.getElementById('ac-place')?.focus();
       return;
     }
 
@@ -496,6 +538,7 @@ export function createWorldMapController(ctx) {
           specs_dir: specsDirVal || undefined,
           orchestrator: orchVal || undefined,
           type: typeVal || undefined,
+          place: placeId || undefined,
         }),
       });
 

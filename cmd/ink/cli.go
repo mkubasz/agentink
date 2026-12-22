@@ -68,7 +68,7 @@ Commands:
   scout stop <id>                         stop a running Scout expedition
   scout equipment                         list configured search/browser tools
   status                                  is inkd up, how many projects and questions
-  project add [path] [--slug S] [--name N] [--specs-dir D] [--orchestrator O] [--type T] [--tag TAG]
+  project add [path] [--slug S] [--name N] [--specs-dir D] [--orchestrator O] [--type T] [--place ID] [--tag TAG]
   project list
   village show [--project P]
   village set <file|-> [--project P]

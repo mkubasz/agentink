@@ -57,7 +57,7 @@ import { parseSettingsHash, settingsHash } from '/assets/settings/registry.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /* The first nine are the 1-9 shortcuts; settings sits after them and opens with ",". */
-const RAIL_VIEWS = ['village', 'world', 'missions', 'inbox', 'kanban', 'orders', 'scout', 'knowledge', 'plans', 'settings'];
+const RAIL_VIEWS = ['village', 'world', 'missions', 'inbox', 'kanban', 'orders', 'scout', 'knowledge', 'plans', 'campaigns', 'settings'];
 const THEME_STORAGE_KEY = 'agentink-color-scheme';
 const DENSITY_STORAGE_KEY = 'agentink-ui-density';
 const VILLAGE_LAYOUT_PREFIX = 'agentink-village-layout-v1:';
@@ -488,25 +488,20 @@ const worldController = createWorldController({
     renderVillageView();
     renderWorldMap();
     renderWorldMode();
+    campaignsView?.render();
     scoutController?.render();
   },
 });
 
 /* The big Imperium map lives in the World Map view; the Expeditions view keeps the concrete expeditions. */
-let worldMode = 'imperium';
+/** Worlds with an empire map show only that map on World Map (INK-24); others keep the settlement map. */
 function renderWorldMode() {
-  const toggle = document.getElementById('world-mode');
-  const host = document.getElementById('world-empire-map');
-  const frame = document.getElementById('world-map-frame');
-  if (!toggle || !host || !frame) return;
+  const host = document.getElementById('world-empire-map'); const frame = document.getElementById('world-map-frame');
+  if (!host || !frame) return;
   const has = Boolean(getEmpireMap(worlds.getActive()));
-  const imperium = has && worldMode === 'imperium';
-  toggle.hidden = !has;
-  host.hidden = !imperium;
-  frame.classList.toggle('is-covered', imperium);
-  document.getElementById('world-mode-imperium')?.setAttribute('aria-pressed', String(imperium));
-  document.getElementById('world-mode-settlements')?.setAttribute('aria-pressed', String(has && !imperium));
-  if (imperium) empireMapView?.render();
+  host.hidden = !has;
+  frame.classList.toggle('is-covered', has);
+  if (has) empireMapView?.render();
 }
 
 function renderWorldSetting() {
@@ -740,6 +735,9 @@ function updateDocumentTitle() {
     case 'scout':
       baseTitle = 'Scout Expedition Map — AgentInk';
       break;
+    case 'campaigns':
+      baseTitle = 'Campaigns — AgentInk';
+      break;
     case 'orders':
       baseTitle = 'Orders & Prompt Pipeline — AgentInk';
       break;
@@ -931,6 +929,8 @@ function renderAllViews() {
   renderHeaderState();
   renderFilterOptions();
   renderWorldMap();
+  if (state.view === 'world') renderWorldMode();
+  if (state.view === 'campaigns') campaignsView?.render();
   renderVillageView();
   renderKanban();
   missionsController.render();
@@ -1555,6 +1555,10 @@ empireMapView = createEmpireMapView({
   getTheatres: (placeId) => campaignsView.theatresAt(placeId),
   onLaunch: (campaign, theatre) => campaignsView.launch(campaign, theatre),
   onOpenExpedition: (id) => campaignsView.openExpedition(id),
+  getProjects: () => state.projects,
+  onAddCity: (placeId) => openAddCityDialog(placeId),
+  onOpenCity: (slug) => enterProjectVillage(slug),
+  onCityMission: (slug) => openMissionDialog(state.projects.find((p) => p.slug === slug) ?? null, { allowGlobal: false }),
 });
 
 const missionsController = createMissionsController({
@@ -2187,6 +2191,7 @@ function init() {
       { kind: 'View', label: 'Quest Board', sub: 'Shortcut 5', run: () => switchView('kanban') },
       { kind: 'View', label: 'Orders (Prompt Pipeline)', sub: 'Shortcut 6', run: () => switchView('orders') },
       { kind: 'View', label: 'Scout Expeditions', sub: 'Shortcut 7', run: () => switchView('scout') },
+      { kind: 'View', label: 'Campaigns', sub: 'Rail', run: () => switchView('campaigns') },
       { kind: 'View', label: 'Knowledge Graph', sub: 'Shortcut 8', run: () => switchView('knowledge') },
       { kind: 'View', label: 'Base Plans', sub: 'Shortcut 9', run: () => switchView('plans') },
       { kind: 'View', label: 'Settings', sub: 'Shortcut ,', run: () => switchView('settings') },
@@ -2297,8 +2302,6 @@ function init() {
   });
 
   document.getElementById('back-to-world-btn').addEventListener('click', () => switchView('world'));
-  document.getElementById('world-mode-imperium')?.addEventListener('click', () => { worldMode = 'imperium'; renderWorldMode(); });
-  document.getElementById('world-mode-settlements')?.addEventListener('click', () => { worldMode = 'settlements'; renderWorldMode(); renderWorldMap(); });
 
   document.getElementById('open-garrison-btn').addEventListener('click', () => {
     const active = getActiveVillageProject();

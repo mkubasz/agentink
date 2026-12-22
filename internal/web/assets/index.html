@@ -175,6 +175,17 @@
         <span class="count-badge" id="nav-scout-count" hidden>0</span>
       </button>
 
+      <button type="button" class="nav-tab" data-view="campaigns" title="Campaigns">
+        <span class="ub-icon" aria-hidden="true">
+          <svg class="ub-svg" viewBox="0 0 48 48">
+            <path class="d" d="M12 6v36"/>
+            <path class="f-bloom" d="M12 8h26l-6 8 6 8H12z"/>
+            <path class="d" d="M8 42h16"/>
+          </svg>
+        </span>
+        <span class="rail-label" data-i18n="navCampaigns">Campaigns</span>
+      </button>
+
       <button type="button" class="nav-tab" data-view="knowledge" title="Knowledge Graph (8)">
         <span class="rail-key" aria-hidden="true">8</span>
         <span class="ub-icon" aria-hidden="true">
@@ -244,10 +255,6 @@
 
       <div id="world-chronicle" class="stronghold-chronicle" aria-label="Realm chronicle and status"></div>
 
-      <div id="world-mode" class="world-mode" role="group" data-i18n-title="worldModeLabel" aria-label="Map mode" hidden>
-        <button type="button" id="world-mode-imperium" class="btn btn-quiet btn-xs" data-i18n="worldModeImperium" aria-pressed="true">Empire map</button>
-        <button type="button" id="world-mode-settlements" class="btn btn-quiet btn-xs" data-i18n="worldModeSettlements" aria-pressed="false">Settlements</button>
-      </div>
       <section id="world-empire-map" class="scout-empire-map" aria-label="Map" hidden></section>
 
       <div id="world-map-frame" class="world-map-frame">
@@ -834,6 +841,18 @@
     </section>
 
     <!-- VIEW 7: SCOUT EXPEDITION MAP (Long-running Research Agents + PixiJS) -->
+    <section id="view-campaigns" class="view-panel" aria-labelledby="campaigns-heading" hidden>
+      <header class="page-header">
+        <div class="page-title-row">
+          <div class="page-title-cluster">
+            <h1 id="campaigns-heading" class="page-h1 view-title" data-i18n="hCampaigns">Campaigns</h1>
+          </div>
+        </div>
+        <p class="page-purpose" data-i18n="expCampaigns">Historical campaigns and characters of the active world: a game-like layer on top of expeditions. Launching a theatre opens a regular expedition.</p>
+      </header>
+      <section id="campaigns-panel" class="scout-campaigns-panel" aria-label="Campaigns"></section>
+    </section>
+
     <section id="view-scout" class="view-panel" aria-labelledby="scout-heading" hidden>
       <header class="page-header">
         <div class="page-title-row has-views">
@@ -861,7 +880,6 @@
       </header>
 
 
-      <section id="scout-campaigns-panel" class="scout-campaigns-panel" aria-label="Campaigns" hidden></section>
 
       <div class="scout-workspace">
         <div class="scout-main-col">
@@ -1695,6 +1713,12 @@
             <option value="headless">headless</option>
             <option value="none">none</option>
           </select>
+        </div>
+
+        <div class="mission-field" id="ac-place-field" hidden>
+          <label for="ac-place" class="field-label">Place on the map (optional)</label>
+          <input type="text" id="ac-place" class="text-input" list="ac-place-list" placeholder="Start typing a city or province…" autocomplete="off" autocorrect="off" spellcheck="false">
+          <datalist id="ac-place-list"></datalist>
         </div>
 
         <div class="mission-field">

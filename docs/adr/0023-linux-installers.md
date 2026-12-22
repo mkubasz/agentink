@@ -10,7 +10,8 @@ the Web edition must not rely on a mounted image or a graphical session.
 
 ## Decision
 Build Linux amd64 archives, Debian packages and Type 2 AppImages under
-`installer/`. Pin the runtime digest and include its license. Install Web as
+`installer/` (grouped by OS and distribution, shared files in
+`installer/common/`, see `docs/architecture/installers.md`). Pin the runtime digest and include its license. Install Web as
 a systemd service, with user scope for non-root installs and a dynamic
 identity for DEB. Use separate profiles and sockets. The Tauri sidecar
 uses rustix on Linux to signal its own child via a pidfd before forced exit.

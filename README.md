@@ -221,13 +221,13 @@ just install
 Start the local daemon (browser tabletop defaults to `http://127.0.0.1:11975`):
 
 ```bash
-bin/inkd --webdav-listen :8080 --watch boox=/srv/sync/boox
+.bin/inkd --webdav-listen :8080 --watch boox=/srv/sync/boox
 ```
 
 For local-only development without WebDAV or e-ink sync:
 
 ```bash
-bin/inkd --webdav-listen off
+.bin/inkd --webdav-listen off
 ```
 
 > `inkd` serves the CLI API over a local Unix socket, the interactive tabletop panel on loopback (`--http-listen 127.0.0.1:11975`), and the e-ink readers' WebDAV share on Tailscale only (use `--webdav-allow-any` for local dev).
@@ -254,7 +254,7 @@ lint and LSP checks, benchmarks, profiling, Delve, and optional SonarQube.
 ### Linux amd64 installers
 
 Run `just packages` with the Go and Tauri build dependencies, `curl`, `dpkg-dev`,
-`desktop-file-utils`, `binutils` and `squashfs-tools`. `installer/build.sh`
+`desktop-file-utils`, `binutils` and `squashfs-tools`. `installer/linux/build.sh`
 downloads a digest-pinned AppImage runtime or accepts `APPIMAGE_RUNTIME`.
 Distribute `.artifacts/install.sh` beside the two `.tar.gz` files. Use a trusted
 HTTPS base URL or test locally with the following **alternative** methods:
@@ -290,7 +290,7 @@ for the full map of profiles, sockets and backup scope.
 ### Optional GPUI Kit desktop (Linux development build)
 
 Run `just gpui-preview` for an isolated temporary session, `just gpui-test`
-for Rust tests, or `just gpui-build` and `./bin/gpui/agentink-gpui` for
+for Rust tests, or `just gpui-build` and `./.bin/gpui/agentink-gpui` for
 persistent data in `$XDG_DATA_HOME/com.aispiritlabs.agentink.gpui/hub`
 (`data/` inside the profile, default base `~/.local/share`). Keep `inkd` beside
 the executable.
@@ -307,7 +307,7 @@ offline. This option is independent of `just packages`.
 
 Install `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on Ubuntu 24.04 or
 Pop!_OS 24.04, alongside Go and a C compiler. Run `just wails-build` and
-launch `./bin/wails/agentink-wails` with `inkd` next to it. `just wails-preview`
+launch `./.bin/wails/agentink-wails` with `inkd` next to it. `just wails-preview`
 uses a temporary hub; `just wails-test` runs the separate module's race tests.
 The regular profile is `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub`
 (`data/` inside the profile, default base `~/.local/share`). It does not open

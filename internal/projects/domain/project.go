@@ -25,12 +25,16 @@ var Orchestrators = []string{"herdr", "rex", "headless", "none"}
 
 var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
+// placeRe is an id of a place in a world's empire map, e.g. "roma" or "carthago-nova".
+var placeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
 // Validation errors.
 var (
 	ErrBadSlug         = errors.New("projects: slug must be lowercase letters, digits and hyphens")
 	ErrBadPath         = errors.New("projects: path must be absolute")
 	ErrBadSpecsDir     = errors.New("projects: specs_dir must be a relative path inside the project")
 	ErrBadOrchestrator = errors.New("projects: unknown orchestrator")
+	ErrBadPlace        = errors.New("projects: place must be a map place id (lowercase letters, digits, hyphens)")
 	ErrNotFound        = errors.New("projects: no such project")
 )
 
@@ -43,6 +47,7 @@ type Registered struct {
 	Orchestrator string   `json:"orchestrator"`
 	Type         string   `json:"type,omitempty"`
 	Tags         []string `json:"tags,omitempty"`
+	Place        string   `json:"place,omitempty"`
 }
 
 // Validate normalises and checks a registration.
@@ -78,6 +83,11 @@ func (r *Registered) Validate() error {
 	}
 
 	r.Tags = normalizeTags(r.Tags)
+
+	r.Place = strings.ToLower(strings.TrimSpace(r.Place))
+	if r.Place != "" && !placeRe.MatchString(r.Place) {
+		return fmt.Errorf("%w: %q", ErrBadPlace, r.Place)
+	}
 
 	if r.Orchestrator == "" {
 		r.Orchestrator = "none"
@@ -168,7 +178,7 @@ func (r *Registry) Apply(e eventlog.Envelope) error {
 
 	r.byID[d.Slug] = api.Project{
 		Slug: d.Slug, Name: d.Name, Path: d.Path, SpecsDir: d.SpecsDir,
-		Orchestrator: d.Orchestrator, Type: d.Type, Tags: append([]string(nil), d.Tags...),
+		Orchestrator: d.Orchestrator, Type: d.Type, Tags: append([]string(nil), d.Tags...), Place: d.Place,
 		RegisteredAt: e.At,
 	}
 

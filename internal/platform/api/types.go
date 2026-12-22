@@ -17,6 +17,7 @@ type Project struct {
 	Orchestrator string    `json:"orchestrator"`
 	Type         string    `json:"type,omitempty"`
 	Tags         []string  `json:"tags,omitempty"`
+	Place        string    `json:"place,omitempty"`
 	RegisteredAt time.Time `json:"registered_at"`
 }
 
@@ -29,6 +30,7 @@ type RegisterProjectRequest struct {
 	Orchestrator string   `json:"orchestrator,omitempty"`
 	Type         string   `json:"type,omitempty"`
 	Tags         []string `json:"tags,omitempty"`
+	Place        string   `json:"place,omitempty"`
 }
 
 // AskRequest is POST /v1/questions: a question (contracts/question.schema.json)

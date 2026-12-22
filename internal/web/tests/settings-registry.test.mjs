@@ -95,6 +95,8 @@ test('steward field validation covers the edges', () => {
 });
 
 test('the settings hash is a view and no existing view hash changes', () => {
+  assert.equal(hashToView('#campaigns'), 'campaigns');
+  assert.equal(viewToHash('campaigns'), '#campaigns');
   assert.equal(hashToView('#settings'), 'settings');
   assert.equal(hashToView('#settings/providers'), 'settings');
   assert.equal(hashToView('#settingsx'), null);

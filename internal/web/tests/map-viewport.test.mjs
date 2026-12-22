@@ -7,18 +7,19 @@ import {
 const img = { w: 4096, h: 2304 };
 const view = { w: 1280, h: 720 };
 
-test('the fitted map fills the window width and starts at the top-left', () => {
+test('the map starts 20% below the fitted scale and is centred with a margin', () => {
   const s = initialState(view, img);
-  assert.equal(s.scale, 1280 / 4096);
-  assert.deepEqual([s.x, s.y], [0, 0]);
-  assert.equal(zoomRatio(s, view, img), 1);
+  assert.ok(Math.abs(s.scale - (1280 / 4096) * 0.8) < 1e-12);
+  assert.ok(Math.abs(s.x - (view.w - img.w * s.scale) / 2) < 1e-9);
+  assert.ok(Math.abs(s.y - (view.h - img.h * s.scale) / 2) < 1e-9);
+  assert.ok(Math.abs(zoomRatio(s, view, img) - 0.8) < 1e-12);
 });
 
-test('a tall viewport is covered by height, never left with an empty margin', () => {
+test('a tall viewport is fitted by height', () => {
   const tall = { w: 800, h: 900 };
   assert.equal(fitScale(tall, img), 900 / 2304);
   const s = clampState({ scale: 0.1, x: 50, y: 50 }, tall, img);
-  assert.ok(s.x <= 0 && s.x >= tall.w - img.w * s.scale - 1e-9);
+  assert.ok(Math.abs(s.scale - (900 / 2304) * 0.8) < 1e-12);
 });
 
 test('zooming keeps the point under the cursor fixed', () => {
@@ -31,7 +32,7 @@ test('zooming keeps the point under the cursor fixed', () => {
   assert.ok(Math.abs(s1.y + p.y * s1.scale - cy) < 1e-6 || s1.y === 0);
 });
 
-test('zoom is limited between the fitted view and the maximum', () => {
+test('zoom is limited between the initial view and the maximum', () => {
   const s0 = initialState(view, img);
   assert.equal(zoomAt(s0, 0.1, 10, 10, view, img).scale, s0.scale);
   let s = s0;

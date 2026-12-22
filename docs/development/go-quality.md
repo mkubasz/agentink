@@ -3,8 +3,8 @@
 Run `mise install` to install the pinned Go, `just`, Python, and `uv` versions
 from `mise.toml`. Then run `just go-tools` (or `mise exec -- just go-tools`
 without shell activation). It installs pinned Delve, gopls, benchstat, and
-golangci-lint binaries into `bin/go-tools/` without modifying the application
-module. Point an editor that needs a fixed language server at `bin/go-tools/gopls`.
+golangci-lint binaries into `.bin/go-tools/` without modifying the application
+module. Point an editor that needs a fixed language server at `.bin/go-tools/gopls`.
 
 - `just go-fmt internal/agents/domain/activity_bench_test.go` formats selected
   files using the repository's gofumpt and goimports rules.
@@ -49,7 +49,7 @@ hub is required.
 
 For CLI or daemon behavior, build the executables with optimizations and
 inlining disabled (`-gcflags "all=-N -l"`). They retain debug symbols in
-`bin/debug/` without replacing `bin/ink` or `bin/inkd`. Rebuild after editing
+`.bin/debug/` without replacing `.bin/ink` or `.bin/inkd`. Rebuild after editing
 source before launching another session.
 
 ```sh
@@ -74,7 +74,7 @@ scratch=$(mktemp -d) &&
 Set `break main.run` before `continue`; then inspect with `args`, `locals`,
 and `stack`. Use `next` or `step` to follow the code, and `quit` to end the
 session. If you need a CLI request against this daemon, continue until it is
-listening and run `./bin/debug/ink --socket /path/to/scratch/inkd.sock status`
+listening and run `./.bin/debug/ink --socket /path/to/scratch/inkd.sock status`
 in another terminal using the exact scratch socket. Do not attach to a live
 hub or open a Delve network listener for this workflow. After quitting Delve,
 remove the session's temporary directory if you no longer need its data.

@@ -22,7 +22,6 @@ type worldManifest struct {
 	Campaigns  string `json:"campaigns"`
 	Characters string `json:"characters"`
 	EmpireMap  string `json:"empireMap"`
-	Explorers  string `json:"explorers"`
 	Landmarks  string `json:"landmarks"`
 	Theme      struct {
 		Stylesheet *string `json:"stylesheet"`
@@ -162,7 +161,6 @@ func TestWorldPacks_Conformance(t *testing.T) {
 			checkCampaigns(t, assets, m.Campaigns)
 			checkPackFile(t, assets, contracts.Characters, m.Characters)
 			checkPackFile(t, assets, contracts.EmpireMap, m.EmpireMap)
-			checkPackFile(t, assets, contracts.Explorers, m.Explorers)
 			checkPackFile(t, assets, contracts.Landmarks, m.Landmarks)
 		})
 	}

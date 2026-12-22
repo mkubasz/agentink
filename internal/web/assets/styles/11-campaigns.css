@@ -56,13 +56,15 @@
 .character-faction { justify-self: start; }
 
 .theatre-year { display: grid; justify-items: start; gap: .15rem; }
-.theatre-banner { width: 2rem; height: 2rem; image-rendering: pixelated; }
 
 .empire-card-landmarks { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: .25rem; margin-bottom: .5rem; }
 .empire-card-landmark { margin: 0; display: grid; justify-items: center; text-align: center; font-size: .75rem; }
 .empire-card-landmark img { width: 4.5rem; height: 4.5rem; object-fit: contain; }
 .empire-card { max-height: calc(100% - 1rem); overflow-y: auto; }
 
-.world-mode { display: flex; gap: .35rem; margin: 0 0 .75rem; }
-.world-mode .btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-fg, #fff); }
 .world-map-frame.is-covered { display: none !important; }
+
+/* Cities = projects anchored to a map place (INK-24). */
+.empire-card-city { display: grid; gap: .35rem; margin: .5rem 0; }
+.empire-card-actions { display: flex; gap: .35rem; flex-wrap: wrap; }
+.empire-marker.has-city .empire-dot { background: var(--primary); box-shadow: 0 0 0 3px var(--primary-fg, #fff), 0 0 0 5px var(--primary); }

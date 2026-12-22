@@ -43,7 +43,7 @@ or `/etc/agentink-web/agentink.env` for the DEB; neither is a data directory.
 
 `<data>/hub.duckdb` is an index rebuilt by `inkd`, not a backup of the workspace.
 Do not carry over sockets or lock files. In the repository, `.data/` and `.e2e/`
-are local scratch locations by convention; `bin/` and `.artifacts/` contain
+are local scratch locations by convention; `.bin/` and `.artifacts/` contain
 build output. These are not default hub profiles, but check for custom paths
 and keep any diagnostic evidence you need before cleaning them up.
 
