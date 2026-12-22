@@ -17,7 +17,7 @@ AgentInk needed a dedicated surface for long-running research agents ("Scout" ex
 1. **New bounded context `internal/scout/`** (`domain` + `manage` slice):
    - Event-sourced `Expeditions` projection replayed from `events.jsonl` (using project slug or `scout-global` for global expeditions) and Markdown reports stored at `<data>/scouts/<id>/report.md` with safe symlink-checked export to `<project>/docs/research/<slug>.md`.
    - Hybrid runtime seam (`domain.Launcher`): works immediately over `RexRuntime` (`agy` / `claude`) bridged by `internal/app/scout_launcher.go`, with `runtime_mode: "rex" | "api"` and `ScoutBudget` (`MaxTurns`, `TimeoutMinutes`) ready for `INK-7`'s native `APIRuntime`.
-   - Live CLI reporting protocol (`ink scout step`, `ink scout note`, `ink scout report`) so CLI agents stream real-time waypoint transitions and findings over SSE.
+   - Live CLI reporting protocol (`agentink-cli scout step`, `agentink-cli scout note`, `agentink-cli scout report`) so CLI agents stream real-time waypoint transitions and findings over SSE.
 2. **Local `0600` Equipment Vault (`<data>/scout-equipment.json`)**:
    - Secrets live strictly outside `events.jsonl` and HTTP logs, persisted atomically with mode `0600`.
    - HTTP GET responses expose only `has_token` and a masked `token_hint`; raw secrets are resolved exclusively into the launched process's environment map (`LaunchRequest.Env`) and never interpolated into prompts or events.
@@ -33,6 +33,6 @@ AgentInk needed a dedicated surface for long-running research agents ("Scout" ex
 
 ## Consequences
 
-- `bin/inkd` embeds an extra ~524 KB for `pixi.min.js`; `bin/ink` stays unaffected (`TestWebPackage_NotImportedByCLIBinary`).
+- `bin/agentink-service` embeds an extra ~524 KB for `pixi.min.js`; `bin/agentink-cli` stays unaffected (`TestWebPackage_NotImportedByCLIBinary`).
 - Adding future `APIRuntime` execution in `INK-7` plugs directly into `scout/domain.Launcher` without changing the UI, CLI, or event schema.
 - `just gate` and `just race` verify domain purity, `0600` vault isolation, import boundaries, and CSP/DOM safety invariants.

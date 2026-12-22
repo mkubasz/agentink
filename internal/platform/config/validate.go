@@ -73,7 +73,7 @@ func (c Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// HostLinkOn says whether inkd opens a port for registered machines.
+// HostLinkOn says whether agentink-service opens a port for registered machines.
 func (c Config) HostLinkOn() bool {
 	return c.HostListen != "" && !strings.EqualFold(c.HostListen, HTTPOff)
 }

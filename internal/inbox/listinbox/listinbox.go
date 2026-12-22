@@ -1,4 +1,4 @@
-// Package listinbox is the query slice behind `ink inbox` and the browser
+// Package listinbox is the query slice behind `agentink-cli inbox` and the browser
 // Inbox view: pending, answered or filtered questions as JSON (ADR 0001).
 package listinbox
 

@@ -21,3 +21,5 @@ For Go benchmarking, profiling, and debugging, use
 `.agents/skills/go-performance/SKILL.md`. Compare equivalent workloads and
 report what was measured. Do not use live missions, production data, or paid
 model calls for local diagnostics. Never commit debug artifacts or tokens.
+
+Push only to the `origin` remote, never to `public` or `upstream` (see `CLAUDE.md`, "Git remotes").

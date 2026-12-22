@@ -75,7 +75,7 @@ func TestAgentTouchedPaths(t *testing.T) {
 		rec(2, api.ActivityToolEnd, "Write", `{"file_path":"/repo/internal/a.go","content":"package a"}`),
 		// Clipped input: invalid JSON after the head, the path still reads.
 		rec(3, api.ActivityToolEnd, "Edit", `{"file_path":"/repo/docs/x \"q\".md","old_string":"aaa…[clipped 9000 bytes]…`),
-		rec(4, api.ActivityToolEnd, "edit", `{"path":"cmd/ink/main.go","newText":"x"}`),
+		rec(4, api.ActivityToolEnd, "edit", `{"path":"cmd/agentink-cli/main.go","newText":"x"}`),
 		rec(5, api.ActivityToolFailed, "Write", `{"file_path":"/repo/failed.go"}`),
 		rec(6, api.ActivityToolEnd, "Read", `{"file_path":"/repo/read-only.go"}`),
 		rec(7, api.ActivityToolEnd, "Write", `{"file_path":"/elsewhere/outside.go"}`),
@@ -88,7 +88,7 @@ func TestAgentTouchedPaths(t *testing.T) {
 	wantSeq := map[string]int64{
 		"internal/a.go":   9,
 		`docs/x "q".md`:   3,
-		"cmd/ink/main.go": 4,
+		"cmd/agentink-cli/main.go": 4,
 		"nb.ipynb":        8,
 	}
 

@@ -38,7 +38,7 @@ func TestInstallClaudeGlobalHooks_MergesPreservesExistingAndIsIdempotent(t *test
 		t.Fatal(err)
 	}
 
-	res, err := InstallClaudeGlobalHooks(home, "/opt/agentink/bin/ink", false)
+	res, err := InstallClaudeGlobalHooks(home, "/opt/agentink/bin/agentink-cli", false)
 	if err != nil {
 		t.Fatalf("InstallClaudeGlobalHooks: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestInstallClaudeGlobalHooks_MergesPreservesExistingAndIsIdempotent(t *test
 	assertClaudeSettingsMerged(t, settingsPath)
 
 	// Second call is idempotent.
-	res2, err := InstallClaudeGlobalHooks(home, "/opt/agentink/bin/ink", false)
+	res2, err := InstallClaudeGlobalHooks(home, "/opt/agentink/bin/agentink-cli", false)
 	if err != nil {
 		t.Fatalf("second InstallClaudeGlobalHooks: %v", err)
 	}
@@ -86,7 +86,7 @@ func assertClaudeSettingsMerged(t *testing.T, settingsPath string) {
 		t.Fatalf("PreToolUse groups = %d, want 2 (user + agentink): %+v", len(preTool), preTool)
 	}
 
-	if !strings.Contains(string(raw), "/usr/local/bin/my-other-hook") || !strings.Contains(string(raw), "/opt/agentink/bin/ink") {
+	if !strings.Contains(string(raw), "/usr/local/bin/my-other-hook") || !strings.Contains(string(raw), "/opt/agentink/bin/agentink-cli") {
 		t.Fatalf("missing user or agentink hook in %s", string(raw))
 	}
 }
@@ -106,7 +106,7 @@ func TestInstallAgyProjectHooks_MergesForeignGroupSafely(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := InstallAgyProjectHooks(proj, "/opt/agentink/bin/ink", false)
+	res, err := InstallAgyProjectHooks(proj, "/opt/agentink/bin/agentink-cli", false)
 	if err != nil {
 		t.Fatalf("InstallAgyProjectHooks: %v", err)
 	}
@@ -120,11 +120,11 @@ func TestInstallAgyProjectHooks_MergesForeignGroupSafely(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(string(raw), `"custom"`) || !strings.Contains(string(raw), `"agentink"`) || !strings.Contains(string(raw), "/opt/agentink/bin/ink") {
+	if !strings.Contains(string(raw), `"custom"`) || !strings.Contains(string(raw), `"agentink"`) || !strings.Contains(string(raw), "/opt/agentink/bin/agentink-cli") {
 		t.Fatalf("merged hooks.json missing expected content: %s", string(raw))
 	}
 
-	res2, err := InstallAgyProjectHooks(proj, "/opt/agentink/bin/ink", false)
+	res2, err := InstallAgyProjectHooks(proj, "/opt/agentink/bin/agentink-cli", false)
 	if err != nil || res2.Changed || res2.Status != "unchanged" {
 		t.Fatalf("second install = (%+v, %v), want unchanged", res2, err)
 	}
@@ -146,12 +146,12 @@ func TestInstallPiGlobalHooks_InstallsUpdatesAndIsIdempotent(t *testing.T) {
 		return res
 	}
 
-	dry := assertHookInstall(true, "/opt/agentink/bin/ink", "would_install", true)
+	dry := assertHookInstall(true, "/opt/agentink/bin/agentink-cli", "would_install", true)
 	if _, err := os.Stat(dry.Path); !os.IsNotExist(err) {
 		t.Fatalf("dry-run wrote file: %v", err)
 	}
 
-	res := assertHookInstall(false, "/opt/agentink/bin/ink", "installed", true)
+	res := assertHookInstall(false, "/opt/agentink/bin/agentink-cli", "installed", true)
 
 	wantPath := filepath.Join(home, ".pi", "agent", "extensions", "agentink-hook.js")
 	if res.Path != wantPath {
@@ -163,12 +163,12 @@ func TestInstallPiGlobalHooks_InstallsUpdatesAndIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(string(raw), "/opt/agentink/bin/ink") || !strings.Contains(string(raw), "agentink-managed-pi-hook") {
+	if !strings.Contains(string(raw), "/opt/agentink/bin/agentink-cli") || !strings.Contains(string(raw), "agentink-managed-pi-hook") {
 		t.Fatalf("installed pi hook missing expected content: %s", string(raw))
 	}
 
-	assertHookInstall(false, "/opt/agentink/bin/ink", "unchanged", false)
-	assertHookInstall(false, "/usr/local/bin/ink", "updated", true)
+	assertHookInstall(false, "/opt/agentink/bin/agentink-cli", "unchanged", false)
+	assertHookInstall(false, "/usr/local/bin/agentink-cli", "updated", true)
 }
 
 func TestInstallHooks_NullJSONSettingsTreatedAsEmptyObject(t *testing.T) {
@@ -188,7 +188,7 @@ func TestInstallHooks_NullJSONSettingsTreatedAsEmptyObject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	claudeRes, err := InstallClaudeGlobalHooks(home, "/opt/agentink/bin/ink", false)
+	claudeRes, err := InstallClaudeGlobalHooks(home, "/opt/agentink/bin/agentink-cli", false)
 	if err != nil || !claudeRes.Changed || claudeRes.Status != wantStatus {
 		t.Fatalf("InstallClaudeGlobalHooks on null settings = (%+v, %v)", claudeRes, err)
 	}
@@ -205,7 +205,7 @@ func TestInstallHooks_NullJSONSettingsTreatedAsEmptyObject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	agyRes, err := InstallAgyProjectHooks(proj, "/opt/agentink/bin/ink", false)
+	agyRes, err := InstallAgyProjectHooks(proj, "/opt/agentink/bin/agentink-cli", false)
 	if err != nil || !agyRes.Changed || agyRes.Status != wantStatus {
 		t.Fatalf("InstallAgyProjectHooks on null hooks = (%+v, %v)", agyRes, err)
 	}

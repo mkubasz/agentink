@@ -308,7 +308,7 @@ func (in *Inbox) Open() int {
 // Now is the clock the slices use; tests replace it.
 var Now = time.Now
 
-// Questions is the projection behind `ink answer`: every question the hub
+// Questions is the projection behind `agentink-cli answer`: every question the hub
 // has seen, its status, and the confirmed answer with the owner's words.
 // Unlike the Inbox it keeps delivered and withdrawn questions.
 type Questions struct {

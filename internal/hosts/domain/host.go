@@ -51,7 +51,7 @@ var (
 	ErrNotFound     = errors.New("hosts: no such machine")
 	ErrNoProject    = errors.New("hosts: no such project")
 	ErrLive         = errors.New("hosts: the machine has running missions")
-	ErrCode         = errors.New("hosts: the code is wrong, used or older than 10 minutes, or dead after 5 wrong tries; `ink host add` gives a new one")
+	ErrCode         = errors.New("hosts: the code is wrong, used or older than 10 minutes, or dead after 5 wrong tries; `agentink-cli host add` gives a new one")
 	ErrBadInstall   = errors.New("hosts: bad installation id")
 	ErrOtherInstall = errors.New("hosts: another installation holds this name")
 	ErrOtherName    = errors.New("hosts: this installation is registered under another name")

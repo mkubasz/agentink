@@ -430,8 +430,8 @@ export function createScoutController(deps) {
             title: canLiveLaunch
               ? (isPl ? 'Uruchom Scouta w Rex z wybranym wyposażeniem' : 'Launch Scout in Rex with selected equipment')
               : (isPl
-                  ? 'Wymaga uruchomienia inkd z --enable-agent-launch (lub użyj Podglądu Brief / CLI)'
-                  : 'Requires starting inkd with --enable-agent-launch (or use Brief / CLI Preview)'),
+                  ? 'Wymaga uruchomienia agentink-service z --enable-agent-launch (lub użyj Podglądu Brief / CLI)'
+                  : 'Requires starting agentink-service with --enable-agent-launch (or use Brief / CLI Preview)'),
           },
           isPl ? 'Wyślij Scouta' : 'Dispatch Scout',
         ),

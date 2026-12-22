@@ -85,9 +85,9 @@ func presetSpecFlowStandard() api.WorkflowPreset {
 		},
 		Stages: []api.StageDefinition{
 			{ID: stageBacklog, Label: "Backlog", AllowedStatuses: []string{statusTodo}, DefaultStatus: statusTodo, Role: stageBacklog, Description: "Queued specs and plan items waiting to enter discovery."},
-			{ID: stageAnalyst, Label: "Analyst", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: "analysis", Actor: stageAnalyst, DefaultLevel: levelMedium, Model: modelSonnet, Effort: levelMedium, Critic: criticNone, Description: "Frames problem, observable Done criteria, Must-Not invariants, and tripwires.", PromptHint: "Keep framing crisp; run tripwires yes/no; ask only scope gaps in one ink ask round."},
+			{ID: stageAnalyst, Label: "Analyst", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: "analysis", Actor: stageAnalyst, DefaultLevel: levelMedium, Model: modelSonnet, Effort: levelMedium, Critic: criticNone, Description: "Frames problem, observable Done criteria, Must-Not invariants, and tripwires.", PromptHint: "Keep framing crisp; run tripwires yes/no; ask only scope gaps in one agentink-cli ask round."},
 			{ID: stageResearcher, Label: "Researcher", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleResearch, Actor: stageResearcher, DefaultLevel: levelMedium, Model: modelSonnet, Effort: levelMedium, Critic: criticNone, Description: "Gathers path:line facts about plans, ADRs, structure, and existing helpers; no opinions.", PromptHint: "Cite path:line for every fact; verify external CLI flags with a minimal probe before Architect."},
-			{ID: stageArchitect, Label: "Architect", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleArch, Actor: stageArchitect, DefaultLevel: levelHigh, Model: modelOpus, Effort: levelHigh, Critic: criticHard, Description: "Prepares decision briefs, ADR, task proofs, and concrete QA gate rows.", PromptHint: "Batch all decision points into one ink ask --round-id with recommended option first."},
+			{ID: stageArchitect, Label: "Architect", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleArch, Actor: stageArchitect, DefaultLevel: levelHigh, Model: modelOpus, Effort: levelHigh, Critic: criticHard, Description: "Prepares decision briefs, ADR, task proofs, and concrete QA gate rows.", PromptHint: "Batch all decision points into one agentink-cli ask --round-id with recommended option first."},
 			{ID: stageDeveloper, Label: "Developer", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleDev, Actor: stageDeveloper, DefaultLevel: levelHigh, Model: modelOpus, Effort: levelHigh, Critic: criticBalanced, Description: "Builds tasks TDD-first with red->green proofs, fresh review rounds, and clean commits.", PromptHint: "Run just gate before review round 1; fix findings cleanly; never leave assumed decisions unasked."},
 			{ID: stageQA, Label: "QA", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: stageQA, Actor: stageQA, DefaultLevel: levelMedium, Model: modelOpus, Effort: levelMedium, Critic: criticNone, Description: "Executes every gate row where the product runs and records real command output.", PromptHint: "Never fabricate results; wrap live/paid steps with a free rehearsal first."},
 			{ID: stageDone, Label: labelDone, AllowedStatuses: []string{statusDone}, DefaultStatus: statusDone, Terminal: true, Role: stageDone, Description: "Accepted ADR, green gate, archived record, and optional post-mortem."},
@@ -102,7 +102,7 @@ func presetSpecFlowStandard() api.WorkflowPreset {
 		Overview: "Evidence-backed 7-stage workflow tuned from AgentInk's INK-3/4/8/10 runs.\n" +
 			"Analyst and Researcher run on a lighter model/effort tier (sonnet/carbon at medium) while Architect, Developer, and Reviewer keep high reasoning strength.",
 		Rules: []string{
-			"Route every owner clarifying/decision question through `ink ask --round-id <id>` (recommended option first).",
+			"Route every owner clarifying/decision question through `agentink-cli ask --round-id <id>` (recommended option first).",
 			"Never fabricate QA results: every gate row records raw command output where it ran.",
 			"Check existing ADRs and ## Decisions before asking the owner so settled choices are quoted, not re-asked.",
 			"Prefer medium level on single-owner local repos unless a tripwire truly requires high ceremony.",
@@ -140,8 +140,8 @@ func presetSpecFlowLean() api.WorkflowPreset {
 		},
 		Stages: []api.StageDefinition{
 			{ID: stageBacklog, Label: "Backlog", AllowedStatuses: []string{statusTodo}, DefaultStatus: statusTodo, Role: stageBacklog, Description: "Queued ideas and tasks."},
-			{ID: "discovery", Label: "Discovery", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleResearch, Actor: stageResearcher, DefaultLevel: levelLight, Model: modelSonnet, Effort: levelMedium, Critic: criticNone, Description: "Combined problem framing + path:line codebase scan in one lightweight pass.", PromptHint: "Produce 5-line problem/done brief + cited touchpoints; raise only real blocking questions via ink ask."},
-			{ID: stagePlan, Label: "Plan", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleArch, Actor: stageArchitect, DefaultLevel: levelMedium, Model: modelOpus, Effort: levelHigh, Critic: criticHard, Description: "Decision brief, concise implementation plan, and concrete verification checklist.", PromptHint: "Batch all decisions into one ink ask round; write crisp TDD tasks + verification commands."},
+			{ID: "discovery", Label: "Discovery", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleResearch, Actor: stageResearcher, DefaultLevel: levelLight, Model: modelSonnet, Effort: levelMedium, Critic: criticNone, Description: "Combined problem framing + path:line codebase scan in one lightweight pass.", PromptHint: "Produce 5-line problem/done brief + cited touchpoints; raise only real blocking questions via agentink-cli ask."},
+			{ID: stagePlan, Label: "Plan", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleArch, Actor: stageArchitect, DefaultLevel: levelMedium, Model: modelOpus, Effort: levelHigh, Critic: criticHard, Description: "Decision brief, concise implementation plan, and concrete verification checklist.", PromptHint: "Batch all decisions into one agentink-cli ask round; write crisp TDD tasks + verification commands."},
 			{ID: stageBuild, Label: "Build & Verify", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleDev, Actor: stageDeveloper, DefaultLevel: levelHigh, Model: modelOpus, Effort: levelHigh, Critic: criticBalanced, Description: "Implement, test, lint, review diff, and run verification gate.", PromptHint: "Run full gate + targeted proofs before moving to Done."},
 			{ID: stageDone, Label: labelDone, AllowedStatuses: []string{statusDone}, DefaultStatus: statusDone, Terminal: true, Role: stageDone, Description: "Verified and shipped."},
 		},
@@ -163,7 +163,7 @@ func presetSpecFlowLean() api.WorkflowPreset {
 		Overview:    "Streamlined 5-stage workflow merging Analyst and Researcher into Discovery on a lighter model tier while preserving decision rounds, TDD proofs, and fresh diff review.",
 		Rules: []string{
 			"Combine scope framing and codebase citations in Discovery without burning Opus/Neon High.",
-			"Every decision point goes to the owner in one batched `ink ask --round-id` round.",
+			"Every decision point goes to the owner in one batched `agentink-cli ask --round-id` round.",
 			"Require green tests/lint and a closing note before moving to Done.",
 		},
 		Practices: []string{
@@ -193,7 +193,7 @@ func presetQuickFix() api.WorkflowPreset {
 		ContentFile:  ContentConfigRelPath,
 		Stages: []api.StageDefinition{
 			{ID: "triage", Label: "Triage", AllowedStatuses: []string{statusTodo, statusDoing}, DefaultStatus: statusTodo, Role: stageBacklog, Actor: stageResearcher, DefaultLevel: levelLight, Model: modelSonnet, Effort: "low", Critic: criticNone, Description: "Reproduce bug, capture failing test/log, confirm root cause.", PromptHint: "Find root cause with path:line and write a failing regression test before touching production code."},
-			{ID: stageFix, Label: "Fix", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleDev, Actor: stageDeveloper, DefaultLevel: levelLight, Model: modelSonnet, Effort: levelHigh, Critic: criticBalanced, Description: "Minimal root-cause fix turning the failing test green.", PromptHint: "Fix the root cause cleanly; avoid unrelated refactors; escalate via ink ask if a design decision is needed."},
+			{ID: stageFix, Label: "Fix", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: roleDev, Actor: stageDeveloper, DefaultLevel: levelLight, Model: modelSonnet, Effort: levelHigh, Critic: criticBalanced, Description: "Minimal root-cause fix turning the failing test green.", PromptHint: "Fix the root cause cleanly; avoid unrelated refactors; escalate via agentink-cli ask if a design decision is needed."},
 			{ID: stageVerify, Label: "Verify", AllowedStatuses: []string{statusDoing, statusBlocked}, DefaultStatus: statusDoing, Role: stageQA, Actor: stageQA, DefaultLevel: levelLight, Model: modelSonnet, Effort: levelMedium, Critic: criticNone, Description: "Run regression test, full test suite, and live repro check.", PromptHint: "Record exact command output proving the bug is gone and no regressions appeared."},
 			{ID: stageDone, Label: labelDone, AllowedStatuses: []string{statusDone}, DefaultStatus: statusDone, Terminal: true, Role: stageDone, Description: "Bug verified fixed and committed."},
 		},
@@ -213,7 +213,7 @@ func presetQuickFix() api.WorkflowPreset {
 		Overview:    "Fast 4-stage incident and bug-fix workflow enforcing a red reproduction test before patching.",
 		Rules: []string{
 			"Never patch without reproducing the failure first (red test or captured command failure).",
-			"If fixing reveals a product/architecture decision, stop and ask via `ink ask`.",
+			"If fixing reveals a product/architecture decision, stop and ask via `agentink-cli ask`.",
 		},
 		Practices: []string{
 			"Use lightweight models for triage and verification; keep a fresh balanced review on non-trivial diffs.",
@@ -257,7 +257,7 @@ func presetResearchFirst() api.WorkflowPreset {
 		Overview:    "Discovery-first workflow separating evidence gathering from architectural commitment.",
 		Rules: []string{
 			"Cite every benchmark, file, and external doc; separate observed facts from hypotheses.",
-			"Present options with explicit trade-offs via `ink ask` in the Decide stage.",
+			"Present options with explicit trade-offs via `agentink-cli ask` in the Decide stage.",
 		},
 		Practices: []string{
 			"Run Explore on fast/medium models and reserve deep reasoning for Synthesize and Decide.",
@@ -282,7 +282,7 @@ func stageContentsFromWorkflow(wf api.WorkflowDefinition) []api.WorkflowStageCon
 	for _, st := range wf.Stages {
 		prompt := st.PromptHint
 		if prompt == "" {
-			prompt = fmt.Sprintf("Execute stage %s (%s). Keep findings cited and route owner decisions via `ink ask`.", st.Label, st.ID)
+			prompt = fmt.Sprintf("Execute stage %s (%s). Keep findings cited and route owner decisions via `agentink-cli ask`.", st.Label, st.ID)
 		}
 
 		out = append(out, api.WorkflowStageContent{
@@ -311,7 +311,7 @@ func DefaultContentForWorkflow(wf api.WorkflowDefinition) api.WorkflowContent {
 		Description: wf.Description,
 		Overview:    fmt.Sprintf("Custom workflow %q managed by AgentInk.", wf.Label),
 		Rules: []string{
-			"Route owner clarifying and decision questions through `ink ask --round-id <id>`.",
+			"Route owner clarifying and decision questions through `agentink-cli ask --round-id <id>`.",
 			"Record concrete verification evidence before moving cards to terminal stages.",
 		},
 		Stages: stageContentsFromWorkflow(wf),
@@ -975,7 +975,7 @@ func BuildTransformPrompt(req api.TransformPromptRequest) api.TransformPromptRes
 	b.WriteString("   - Optional per stage: `allowed_statuses`, `default_status`, `terminal`, `role` (`backlog|analysis|research|architecture|development|qa|done|custom`), `actor`, `description`, `default_level`, `model`, `effort` (`none|low|medium|high|xhigh|max`), `critic` (`none|balanced|hard`), `prompt_hint`.\n")
 	b.WriteString("   - Optimization best practice: assign lighter tiers (`default_level: \"medium\"` or `\"light\"`, `model: \"sonnet\"` / `\"gemini-4-carbon-medium\"`, `effort: \"medium\"`) to early discovery/research stages and reserve high-reasoning models for architecture, implementation, and review.\n")
 	b.WriteString("2. `.agentink/spec-flow.yaml` must use this schema:\n")
-	b.WriteString("```yaml\nversion: 1\nid: <workflow-id>\nname: <Workflow Name>\ndescription: <one-line summary>\noverview: |\n  Multi-line overview of how this team works.\nrules:\n  - Route owner questions via ink ask --round-id <id>\npractices:\n  - Cite path:line facts before proposing changes\nstages:\n  - id: <stage-id>\n    title: <Stage Title>\n    description: <short summary>\n    prompt: |\n      Detailed instructions for the agent running this stage.\n    clarify_guidance: |\n      What to ask the owner via ink ask.\n    critic_guidance: |\n      What a fresh reviewer should check.\n    deliverables:\n      - Concrete artifact or check\n```\n\n")
+	b.WriteString("```yaml\nversion: 1\nid: <workflow-id>\nname: <Workflow Name>\ndescription: <one-line summary>\noverview: |\n  Multi-line overview of how this team works.\nrules:\n  - Route owner questions via agentink-cli ask --round-id <id>\npractices:\n  - Cite path:line facts before proposing changes\nstages:\n  - id: <stage-id>\n    title: <Stage Title>\n    description: <short summary>\n    prompt: |\n      Detailed instructions for the agent running this stage.\n    clarify_guidance: |\n      What to ask the owner via agentink-cli ask.\n    critic_guidance: |\n      What a fresh reviewer should check.\n    deliverables:\n      - Concrete artifact or check\n```\n\n")
 
 	if req.Workflow != nil && len(req.Workflow.Stages) > 0 {
 		if raw, err := json.MarshalIndent(req.Workflow, "", "  "); err == nil {
@@ -989,8 +989,8 @@ func BuildTransformPrompt(req api.TransformPromptRequest) api.TransformPromptRes
 	b.WriteString("1. Read any existing workflow docs, `docs/specs/README.md`, or `CLAUDE.md` in this repo.\n")
 	b.WriteString("2. Write `.agentink/workflow.json` and `.agentink/spec-flow.yaml` preserving all team invariants.\n")
 	b.WriteString("3. Refresh AgentInk and sync non-destructively so skills reflect the custom workflow:\n")
-	b.WriteString("   - `ink spec sync --dir .` (renders skills from `.agentink/workflow.json` + `.agentink/spec-flow.yaml` without overwriting with stock)\n")
-	b.WriteString("   - Optionally sync the Village buildings to the new stages: `ink village generate --sync-workflow`\n")
+	b.WriteString("   - `agentink-cli spec sync --dir .` (renders skills from `.agentink/workflow.json` + `.agentink/spec-flow.yaml` without overwriting with stock)\n")
+	b.WriteString("   - Optionally sync the Village buildings to the new stages: `agentink-cli village generate --sync-workflow`\n")
 
 	return api.TransformPromptResponse{
 		TargetAgent: target,

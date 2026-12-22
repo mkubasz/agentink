@@ -42,7 +42,7 @@
       "model": "sonnet",
       "effort": "medium",
       "critic": "none",
-      "prompt_hint": "Keep framing concise and batch scope questions via ink ask."
+      "prompt_hint": "Keep framing concise and batch scope questions via agentink-cli ask."
     },
     {
       "id": "done",

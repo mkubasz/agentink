@@ -212,7 +212,7 @@ func TestArch_CLIDoesNotImportDuckIndex(t *testing.T) {
 
 	root := filepath.Join("..", "..")
 	isolatedDirs := []string{
-		"cmd/ink",
+		"cmd/agentink-cli",
 		"internal/platform/api",
 		"internal/platform/client",
 		"internal/platform/config",
@@ -241,7 +241,7 @@ func TestArch_CLIDoesNotImportDuckIndex(t *testing.T) {
 	}
 
 	if len(violations) > 0 {
-		t.Fatalf("bin/ink must not link DuckDB (ADR 0012):\n  %s", strings.Join(violations, "\n  "))
+		t.Fatalf("bin/agentink-cli must not link DuckDB (ADR 0012):\n  %s", strings.Join(violations, "\n  "))
 	}
 
 	assertNoTransitiveDuckDB(t, root)
@@ -250,17 +250,17 @@ func TestArch_CLIDoesNotImportDuckIndex(t *testing.T) {
 func assertNoTransitiveDuckDB(t *testing.T, root string) {
 	t.Helper()
 
-	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", "./cmd/ink")
+	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", "./cmd/agentink-cli")
 	cmd.Dir = root
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("go list -deps ./cmd/ink: %v\n%s", err, out)
+		t.Fatalf("go list -deps ./cmd/agentink-cli: %v\n%s", err, out)
 	}
 
 	for _, pkg := range strings.Split(string(out), "\n") {
 		if strings.Contains(pkg, "internal/platform/duckindex") || strings.Contains(pkg, "duckdb-go") {
-			t.Fatalf("cmd/ink transitively depends on DuckDB package %q (ADR 0012)", pkg)
+			t.Fatalf("cmd/agentink-cli transitively depends on DuckDB package %q (ADR 0012)", pkg)
 		}
 	}
 }

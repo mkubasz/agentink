@@ -200,7 +200,7 @@ func TestE2E_INK4_Orchestration(t *testing.T) {
 	}
 
 	webURL, stopServers := serveUnixAndWeb(t, a, socket)
-	ink := binary(t, "ink")
+	ink := binary(t, "agentink-cli")
 
 	env := append(os.Environ(), "AGENTINK_SOCKET="+socket, "REX_BLOCK=blk-e2e")
 
@@ -290,7 +290,7 @@ func assertINK4WorkflowsAndGuards(t *testing.T, ink string, env []string, bugRep
 		t.Fatalf("confirm-batch status = %d, want 200", batchResp.StatusCode)
 	}
 
-	// Trailing --json AND leading --json both exit 0 on `ink answer`.
+	// Trailing --json AND leading --json both exit 0 on `agentink-cli answer`.
 	ans1 := string(mustRun(t, inkCmd(ink, "answer", q1, "--json"), env, bugRepo))
 	ans2 := string(mustRun(t, inkCmd(ink, "--json", "answer", q2), env, bugRepo))
 

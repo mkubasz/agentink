@@ -2,7 +2,7 @@
 
 Python **3.14** + **uv** + **uv_build** + interactive **marimo** research sandbox template isolated with **NVIDIA OpenShell** (`https://github.com/ai-openshell/openshell`).
 
-For the `inkd`-managed, per-expedition workflow, see the [Scout Lab sandbox lifecycle](../docs/research/scout-sandbox-lifecycle.md).
+For the `agentink-service`-managed, per-expedition workflow, see the [Scout Lab sandbox lifecycle](../docs/research/scout-sandbox-lifecycle.md).
 
 ## Local development
 

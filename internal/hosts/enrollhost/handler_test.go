@@ -504,7 +504,7 @@ func TestEnrollHost_KeepsAddressAndCleansVersion(t *testing.T) {
 	}
 }
 
-// `ink host ssh` (contract section 9): the address the tunnel and the branch fetch use
+// `agentink-cli host ssh` (contract section 9): the address the tunnel and the branch fetch use
 // comes from the owner, is checked like the one of `add`, and is in the log.
 func TestEnrollHost_AddressIsSetByTheOwner(t *testing.T) {
 	t.Parallel()

@@ -5,7 +5,7 @@
 - **Spec:** [INK-14](../specs/INK-14-agentink-desktop-and-kubernetes-distribution.md)
 
 ## Context
-`cmd/inkd/main.go:238` initializes the hub before binding its listeners. Starting
+`cmd/agentink-service/main.go:238` initializes the hub before binding its listeners. Starting
 another daemon with default settings is not a safe way to discover a live hub.
 The daemon already serves the shared panel and announces its bound address.
 
@@ -13,9 +13,9 @@ The daemon already serves the shared panel and announces its bound address.
 Use Cargo and its lockfile under `ui/tauri/` for Rust dependencies, extending
 ADR 0003's manifest-only provenance rule. `tauri-build` stages target-specific
 external binaries. Tauri 2 and `tauri-plugin-shell` let Rust start the adjacent
-`inkd` without giving the WebView shell permissions. Use `tempfile` for a
+`agentink-service` without giving the WebView shell permissions. Use `tempfile` for a
 private disposable profile and Tokio to bound the wait for the child's address.
-Restrict navigation to that origin. Do not launch `ink` as a daemon.
+Restrict navigation to that origin. Do not launch `agentink-cli` as a daemon.
 
 ## Alternatives
 Wails remains optional. A hardcoded localhost URL does not establish ownership.

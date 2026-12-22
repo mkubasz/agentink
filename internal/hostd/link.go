@@ -56,7 +56,7 @@ func sleep(ctx context.Context, d time.Duration) {
 }
 
 // keepLinked holds the link until ctx ends or the hub revokes the machine. No
-// other answer ends it: the missions here go on without the hub. A new `ink host
+// other answer ends it: the missions here go on without the hub. A new `agentink-cli host
 // join` is taken up as it comes.
 func (d *Daemon) keepLinked(ctx context.Context) error {
 	for {
@@ -176,7 +176,7 @@ func (d *Daemon) linkAs(ctx context.Context, id Identity) error {
 func explain(err error) (link, problem string) {
 	switch grpcapi.Reason(err) {
 	case grpcapi.ReasonTokenUnknown:
-		return api.LinkTokenUnknown, "the hub does not know this machine's token: `ink host add` on the Mac gives a code for `ink host join`"
+		return api.LinkTokenUnknown, "the hub does not know this machine's token: `agentink-cli host add` on the Mac gives a code for `agentink-cli host join`"
 	case grpcapi.ReasonInstallMismatch:
 		return api.LinkInstallMismatch, "the hub knows another installation under this machine's token"
 	case grpcapi.ReasonProtocolMismatch:
@@ -385,5 +385,5 @@ func noHub(hub string, state connectivity.State) string {
 		return ""
 	}
 
-	return fmt.Sprintf("no hub answers at %s: is the tunnel up, and does inkd run with --host-listen?", hub)
+	return fmt.Sprintf("no hub answers at %s: is the tunnel up, and does agentink-service run with --host-listen?", hub)
 }

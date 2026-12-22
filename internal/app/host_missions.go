@@ -207,7 +207,7 @@ func (a *App) takeHostActivity(ctx context.Context, host string, it hostlink.Ite
 		return refusedItem("not an entry of activity")
 	}
 
-	// `ink` tells the owner to type it after `claude --resume`.
+	// `agentink-cli` tells the owner to type it after `claude --resume`.
 	if !sessionIDRe.MatchString(rec.AgentSessionID) {
 		return refusedItem("not the id of a session")
 	}

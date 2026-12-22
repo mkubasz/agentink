@@ -98,7 +98,7 @@ func (f *fakeMachine) under(pid int) {
 	f.parents[os.Getpid()] = pid
 }
 
-// hookEnds is the end of the `ink hook` that called: it was a process of its own,
+// hookEnds is the end of the `agentink-cli hook` that called: it was a process of its own,
 // which is gone once its call returned, and has no parent any more.
 func (f *fakeMachine) hookEnds() {
 	f.mu.Lock()
@@ -276,7 +276,7 @@ func launcher(rex agents.Runtime) hostd.Launcher {
 func launcherOn(rex agents.Runtime, machine hostd.Machine) hostd.Launcher {
 	return hostd.Launcher{
 		Runtime: rex, Profiles: agents.DefaultProfilesCatalog(), Skills: agents.EmptySkillsCatalog(nil),
-		InkBin: "/home/ola/bin/ink", Poll: 20 * time.Millisecond, Machine: machine,
+		InkBin: "/home/ola/bin/agentink-cli", Poll: 20 * time.Millisecond, Machine: machine,
 	}
 }
 

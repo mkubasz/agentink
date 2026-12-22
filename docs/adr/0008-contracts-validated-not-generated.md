@@ -6,9 +6,9 @@
 
 ## Context
 
-Go (`inkd`, `ink`) and Python (`inkworker`) exchange files and HTTP bodies:
+Go (`agentink-service`, `agentink-cli`) and Python (`inkworker`) exchange files and HTTP bodies:
 the event envelope, `page.json`, `zones.json`, the answer, `ocr.json`, and
-the question an agent hands to `ink ask`. The brief wants them as JSON Schema
+the question an agent hands to `agentink-cli ask`. The brief wants them as JSON Schema
 in `contracts/`. The open question was whether to generate the Go and Python
 types from the schemas or to write them by hand.
 

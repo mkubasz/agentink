@@ -6,7 +6,7 @@
 
 **Command your party of coding agents across every repository from a living fantasy tabletop — and answer their questions by hand on e-ink parchment.**
 
-*A local-first hub (`inkd` + `ink`) for orchestrating AI coding agents, tracking specs, launching research Scouts, and signing off decisions on Onyx Boox, Supernote, or the browser panel.*
+*A local-first hub (`agentink-service` + `agentink-cli`) for orchestrating AI coding agents, tracking specs, launching research Scouts, and signing off decisions on Onyx Boox, Supernote, or the browser panel.*
 
 [🗺️ The World Map](#-i-the-world-map--chart-your-realms) · [🏰 Founding a New City](#-founding-a-new-city-adding-projects) · [⚒️ Village & Quest Board](#-ii-the-project-village--every-repo-a-living-settlement) · [🧩 Workflow & Spec-Flow Studio](#-custom-workflows-spec-flow-studio--agent-transform) · [🧭 Scout Expeditions](#-iv-the-scouts-trail--research-expeditions) · [⚔️ Live Missions & CodeMirror Review](#-v-live-missions-rich-timeline--codemirror-6-review) · [👑 Estate Steward](#-vi-estate-steward--built-in-ai-assistant--agnostic-providers) · [🔌 MCP Server](#-model-context-protocol-ink-mcp) · [📜 DM Grimoire (CLI)](#-the-dungeon-masters-grimoire-cli-reference)
 
@@ -20,7 +20,7 @@ Every coding agent in your party is an eager adventurer — fast with a blade, t
 
 **AgentInk** is your campaign desk:
 
-1. **An agent asks a question** (`ink ask`) from any repository or mission.
+1. **An agent asks a question** (`agentink-cli ask`) from any repository or mission.
 2. **The hub inscribes the scroll** — rendering it for your **e-ink reader** (Onyx Boox / Supernote over WebDAV or Syncthing) *and* placing it in the live **Inbox**.
 3. **You decree the answer** — by handwriting on e-ink parchment (with OCR & confirmation) or directly in the web panel.
 4. **The hub delivers your decree** straight back into the spec file and wakes the waiting agent in your own words.
@@ -97,7 +97,7 @@ AgentInk separates **workflow structure** from **editable prose/prompts** so eve
   4. **Agent Transform** — choose **Claude Code**, **Antigravity CLI (`agy`)**, or **Codex**, optionally paste notes about your existing workflow/spec rules, and copy (or dispatch via Garrison) a ready-to-run prompt that transforms your existing specs into AgentInk's `.agentink/workflow.json` + `.agentink/spec-flow.yaml`.
 - **Profile Binding & Non-Destructive Sync:**
   - Assign a default workflow preset per CLI profile (`agy`, `claude`, custom) in **Profile → CLI Profiles & Hub** (persisted in `<data>/steward.json` `profile_workflows`).
-  - **`ink spec sync`** (and the **Sync Skills** button) renders agent skills from your repository's active `.agentink/workflow.json` + `.agentink/spec-flow.yaml` (or `--preset <id>`) instead of overwriting your custom workflow with stock markdown (pass `--stock` only when you explicitly want the built-in stock bundle).
+  - **`agentink-cli spec sync`** (and the **Sync Skills** button) renders agent skills from your repository's active `.agentink/workflow.json` + `.agentink/spec-flow.yaml` (or `--preset <id>`) instead of overwriting your custom workflow with stock markdown (pass `--stock` only when you explicitly want the built-in stock bundle).
 
 ---
 
@@ -119,7 +119,7 @@ Dispatch **Claude Code** or **Antigravity CLI (`agy`)** missions from the **Garr
 - **Rich Markdown & Clickable `file://` Links:** Agent replies and briefs render full Markdown (nested lists, GFM tables, fenced code blocks with Copy/CodeMirror actions) and turn `[file.go](file:///...#L10-L25)` links into interactive buttons that jump straight to those lines.
 - **CodeMirror 6 + Inline Code Review (`@codemirror/merge`):** Clicking any `file://` link or **CodeMirror** button opens a vendored, offline CodeMirror 6 modal with **File / Unified Diff / Split Diff** modes against `git HEAD`, `+` gutter buttons for inline line comments, and one-click **Insert into chat** to send structured review feedback back to the running agent.
 - **Screenshots, Documents & `@` Project Paths:** Paste screenshots directly (`Cmd+V` / `Ctrl+V`), drag-and-drop images or documents (stored locally under `<data>/attachments/` with `0600` permissions), or type `@` / click **`@ Path`** to attach project file paths in both the mission chat and New Mission dialog.
-- **Optional Auto-Approve Mode:** Toggle **Auto-approve tool permissions (`--dangerously-skip-permissions`)** in the Mission dialog or pass `--skip-permissions` to `ink mission launch` to run Claude Code or Antigravity CLI without confirming every tool call.
+- **Optional Auto-Approve Mode:** Toggle **Auto-approve tool permissions (`--dangerously-skip-permissions`)** in the Mission dialog or pass `--skip-permissions` to `agentink-cli mission launch` to run Claude Code or Antigravity CLI without confirming every tool call.
 
 ---
 
@@ -149,17 +149,17 @@ Press **`⌘.` / `Ctrl+.`** (or click the floating **Estate Steward** button) fr
 
 ## 🏰 Founding a New City (Adding Projects)
 
-Every Git repository you want to govern with AgentInk is registered as a **City** (project) in `inkd`. You can found a new city in one click from the World Map or directly from your terminal.
+Every Git repository you want to govern with AgentInk is registered as a **City** (project) in `agentink-service`. You can found a new city in one click from the World Map or directly from your terminal.
 
 ### Option A: From the World Map (`+ Add City` Folder Picker & 1-Click Installer)
 
 1. Open the **World Map** in your browser (`http://127.0.0.1:11975`).
 2. Click the **`+ Add City`** pin on an open map clearing (or the **`+ Add City`** button in the header).
 3. Click **`Browse folder…`** to open the native OS folder picker — AgentInk automatically detects the repository name, slug, stack type (`go`, `python`, `web`, `rust`), git status, and specs directory.
-4. Keep **Run installer after adding** checked and click **`Add Project & Run Installer`** — `inkd` registers the project, creates `docs/specs/`, and syncs the embedded `ink` & `spec-flow` agent skills automatically (the equivalent `ink project add` CLI command is still available under the collapsible terminal section).
+4. Keep **Run installer after adding** checked and click **`Add Project & Run Installer`** — `agentink-service` registers the project, creates `docs/specs/`, and syncs the embedded `agentink-cli` & `spec-flow` agent skills automatically (the equivalent `agentink-cli project add` CLI command is still available under the collapsible terminal section).
 
 <p align="center">
-  <img src="docs/assets/screenshots/add-city-dialog.png" alt="Found a New City dialog generating the ink project add CLI command" width="100%" />
+  <img src="docs/assets/screenshots/add-city-dialog.png" alt="Found a New City dialog generating the agentink-cli project add CLI command" width="100%" />
 </p>
 
 ### Option B: Cast the Incantation Directly in Your Terminal
@@ -167,13 +167,13 @@ Every Git repository you want to govern with AgentInk is registered as a **City*
 From inside any repository directory:
 
 ```bash
-ink project add . --name "Ironspire Keep" --type go
+agentink-cli project add . --name "Ironspire Keep" --type go
 ```
 
 Or point to a repository path anywhere on disk with full options:
 
 ```bash
-ink project add ~/projects/ironspire \
+agentink-cli project add ~/projects/ironspire \
   --name "Ironspire Keep" \
   --slug ironspire-keep \
   --type go \
@@ -185,14 +185,14 @@ ink project add ~/projects/ironspire \
 List all settlements currently charted in your realm:
 
 ```bash
-ink project list
+agentink-cli project list
 ```
 
 | Flag | Purpose | Default |
 | :--- | :--- | :--- |
 | `<path>` | Positional path to the repository (`.` or absolute/relative path) | *(required)* |
 | `--name` | Display name shown on the World Map & Village HUD | Derived from slug |
-| `--slug` | Short unique identifier used by `ink` CLI commands | Lowercased directory name |
+| `--slug` | Short unique identifier used by `agentink-cli` CLI commands | Lowercased directory name |
 | `--type` | Language or stack badge (e.g. `go`, `python`, `web`, `rust`) | *(optional)* |
 | `--orchestrator` | Agent runtime integration: `rex`, `herdr`, `headless`, or `none` | `none` |
 | `--specs-dir` | Relative path inside the repo where spec markdown files live | `docs/specs` |
@@ -212,32 +212,32 @@ If mise is not activated in your shell, use `mise exec -- just build`.
 
 ```bash
 just build
-# Or build & symlink `ink` and `inkd` into ~/.local/bin:
+# Or build & symlink `agentink-cli` and `agentink-service` into ~/.local/bin:
 just install
 ```
 
-### 2. Light the Hearth (`inkd`)
+### 2. Light the Hearth (`agentink-service`)
 
 Start the local daemon (browser tabletop defaults to `http://127.0.0.1:11975`):
 
 ```bash
-.bin/inkd --webdav-listen :8080 --watch boox=/srv/sync/boox
+.bin/agentink-service --webdav-listen :8080 --watch boox=/srv/sync/boox
 ```
 
 For local-only development without WebDAV or e-ink sync:
 
 ```bash
-.bin/inkd --webdav-listen off
+.bin/agentink-service --webdav-listen off
 ```
 
-> `inkd` serves the CLI API over a local Unix socket, the interactive tabletop panel on loopback (`--http-listen 127.0.0.1:11975`), and the e-ink readers' WebDAV share on Tailscale only (use `--webdav-allow-any` for local dev).
+> `agentink-service` serves the CLI API over a local Unix socket, the interactive tabletop panel on loopback (`--http-listen 127.0.0.1:11975`), and the e-ink readers' WebDAV share on Tailscale only (use `--webdav-allow-any` for local dev).
 
 ### 3. Pair an E-Ink Grimoire (Optional)
 
 Pair a WebDAV-enabled reader (Supernote, Boox):
 
 ```bash
-ink device add manta --project agentink --profile supernote-manta
+agentink-cli device add manta --project agentink --profile supernote-manta
 ```
 
 Or watch a Syncthing-synced folder directly via `--watch <device>=<path>` (or `$AGENTINK_WATCH`).
@@ -272,13 +272,13 @@ See [data directories and backups](deploy/README.md#data-directories-and-backups
 for the full map of profiles, sockets and backup scope.
 
 - Web via curl or AppImage installs into `~/.local/lib/agentink-web`,
-  enables `systemctl --user` unit `agentink-web.service` at login and
+  enables `systemctl --user` unit `agentinkd.service` at login and
   starts it immediately. Default paths: `~/.config/agentink-web/agentink.env`,
-  `~/.local/state/agentink-web/`, `$XDG_RUNTIME_DIR/agentink-web/inkd.sock`.
-  Use `agentink-web-cli status` and `systemctl --user disable --now agentink-web`.
+  `~/.local/state/agentink-web/`, `$XDG_RUNTIME_DIR/agentink-web/agentink-service.sock`.
+  Use `agentink-web-cli status` and `systemctl --user disable --now agentinkd`.
 - Web DEB installs a system unit with `/etc/agentink-web/agentink.env`,
-  `/var/lib/agentink-web/` and `/run/agentink-web/inkd.sock`. Use
-  `sudo agentink-web-cli status` and `sudo systemctl restart agentink-web`.
+  `/var/lib/agentink-web/` and `/run/agentink-web/agentink-service.sock`. Use
+  `sudo agentink-web-cli status` and `sudo systemctl restart agentinkd`.
   This isolated service cannot access private home directories.
 - Tauri runs `agentink-desktop` or the AppImage directly, without systemd.
   Its private sidecar uses an ephemeral port and persists under
@@ -292,7 +292,7 @@ for the full map of profiles, sockets and backup scope.
 Run `just gpui-preview` for an isolated temporary session, `just gpui-test`
 for Rust tests, or `just gpui-build` and `./.bin/gpui/agentink-gpui` for
 persistent data in `$XDG_DATA_HOME/com.aispiritlabs.agentink.gpui/hub`
-(`data/` inside the profile, default base `~/.local/share`). Keep `inkd` beside
+(`data/` inside the profile, default base `~/.local/share`). Keep `agentink-service` beside
 the executable.
 
 Use Rust 1.100+, Go with CGO and the [GPUI Kit prerequisites](https://gpui-kit.com/docs/installation/),
@@ -307,7 +307,7 @@ offline. This option is independent of `just packages`.
 
 Install `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on Ubuntu 24.04 or
 Pop!_OS 24.04, alongside Go and a C compiler. Run `just wails-build` and
-launch `./.bin/wails/agentink-wails` with `inkd` next to it. `just wails-preview`
+launch `./.bin/wails/agentink-wails` with `agentink-service` next to it. `just wails-preview`
 uses a temporary hub; `just wails-test` runs the separate module's race tests.
 The regular profile is `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub`
 (`data/` inside the profile, default base `~/.local/share`). It does not open
@@ -323,19 +323,19 @@ toolchain with CGO, and [Tauri system dependencies](https://v2.tauri.app/start/p
 (GTK 3 and WebKitGTK 4.1 on Linux). No separate frontend build is required.
 
 **Preview data is deleted on exit.** Use test data only. The `--preview`
-flag starts the bundled `inkd` with a temporary home, data directory, private
+flag starts the bundled `agentink-service` with a temporary home, data directory, private
 socket and ephemeral loopback port. It does not connect to your usual hub.
 WebDAV, rendering, agent launch, Rex and Obsidian backup are disabled.
 This is profile isolation, not a filesystem sandbox.
 
-The Cargo build script stages `inkd` and `ink` under `ui/tauri/binaries/`
+The Cargo build script stages `agentink-service` and `agentink-cli` under `ui/tauri/binaries/`
 for Tauri's `externalBin` and copies them next to the executable. Cross-builds
 require a matching CGO toolchain; Windows IPC is not implemented yet.
 Run `cargo test --locked --manifest-path ui/tauri/Cargo.toml` for Rust tests.
 
-## 🔌 Model Context Protocol (`ink mcp`)
+## 🔌 Model Context Protocol (`agentink-cli mcp`)
 
-AgentInk ships a built-in, zero-dependency **MCP stdio server** (`ink mcp`) designed with a **compact, token-optimal 6-tool surface** (rather than a bloated 1:1 REST mirror) so Claude Code, Antigravity CLI, Claude Desktop, or Cursor can operate the hub directly:
+AgentInk ships a built-in, zero-dependency **MCP stdio server** (`agentink-cli mcp`) designed with a **compact, token-optimal 6-tool surface** (rather than a bloated 1:1 REST mirror) so Claude Code, Antigravity CLI, Claude Desktop, or Cursor can operate the hub directly:
 
 | MCP Tool | Capabilities |
 | :--- | :--- |
@@ -350,13 +350,13 @@ Quick setup:
 
 ```bash
 # Claude Code
-claude mcp add agentink -- ink mcp
+claude mcp add agentink -- agentink-cli mcp
 
 # Antigravity CLI
-agy mcp add agentink -- ink mcp
+agy mcp add agentink -- agentink-cli mcp
 
 # Print ready-to-paste JSON for Claude Desktop / Cursor / VS Code
-ink mcp config
+agentink-cli mcp config
 ```
 
 ---
@@ -365,22 +365,22 @@ ink mcp config
 
 | Command | Effect |
 | :--- | :--- |
-| `ink status` | Check if `inkd` is awake, how many cities are charted, and open questions |
-| `ink project add <path> [...]` | Found a new city (register a repository on the World Map) |
-| `ink project list` | List all registered project villages |
-| `ink ask <file\|-> --project <slug>` | Send a structured question scroll to the Inbox & e-ink reader |
-| `ink inbox [--project <slug>]` | Inspect all open questions awaiting your ruling |
-| `ink answer <id> [--wait 5m]` | Read the owner's confirmed answer in their own words |
-| `ink spec ls` / `ink spec move <ID> <stage>` | Browse specs and move quest cards across workflow columns |
-| `ink spec sync [--agent A…] [--preset ID] [--stock] [--dir D]` | Non-destructively render & sync agent skills from the active project workflow/YAML (or preset) into Claude, `.agents`, Antigravity, and Codex |
-| `ink village generate [--style S] [--seed X] [--sync-workflow]` | Generate a procedural 8×8 Village layout (5 island styles) and optionally sync buildings to `.agentink/workflow.json` |
-| `ink mission launch [--skip-permissions] "<prompt>"` | Dispatch a live coding agent mission from the Garrison into Rex |
-| `ink mission show <id>` | Stream a mission's real-time tool activity timeline |
-| `ink scout new "<topic>"` | Chart a new multi-stage Scout research expedition |
-| `ink mcp [config]` | Start the compact AgentInk MCP stdio server (or print client setup snippets) |
-| `ink device add <name> --project <slug>` | Pair an e-ink tablet for handwritten answers |
+| `agentink-cli status` | Check if `agentink-service` is awake, how many cities are charted, and open questions |
+| `agentink-cli project add <path> [...]` | Found a new city (register a repository on the World Map) |
+| `agentink-cli project list` | List all registered project villages |
+| `agentink-cli ask <file\|-> --project <slug>` | Send a structured question scroll to the Inbox & e-ink reader |
+| `agentink-cli inbox [--project <slug>]` | Inspect all open questions awaiting your ruling |
+| `agentink-cli answer <id> [--wait 5m]` | Read the owner's confirmed answer in their own words |
+| `agentink-cli spec ls` / `agentink-cli spec move <ID> <stage>` | Browse specs and move quest cards across workflow columns |
+| `agentink-cli spec sync [--agent A…] [--preset ID] [--stock] [--dir D]` | Non-destructively render & sync agent skills from the active project workflow/YAML (or preset) into Claude, `.agents`, Antigravity, and Codex |
+| `agentink-cli village generate [--style S] [--seed X] [--sync-workflow]` | Generate a procedural 8×8 Village layout (5 island styles) and optionally sync buildings to `.agentink/workflow.json` |
+| `agentink-cli mission launch [--skip-permissions] "<prompt>"` | Dispatch a live coding agent mission from the Garrison into Rex |
+| `agentink-cli mission show <id>` | Stream a mission's real-time tool activity timeline |
+| `agentink-cli scout new "<topic>"` | Chart a new multi-stage Scout research expedition |
+| `agentink-cli mcp [config]` | Start the compact AgentInk MCP stdio server (or print client setup snippets) |
+| `agentink-cli device add <name> --project <slug>` | Pair an e-ink tablet for handwritten answers |
 
-Run `ink --help` for the full spellbook and exit codes.
+Run `agentink-cli --help` for the full spellbook and exit codes.
 
 ---
 

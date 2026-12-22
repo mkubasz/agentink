@@ -6,7 +6,7 @@ date: 2026-12-21
 # 0033 — Named profiles per OS user
 
 ## Context
-Each way of launching AgentInk keeps its own data directory (bare `inkd`, Tauri, Wails, GPUI, the Web
+Each way of launching AgentInk keeps its own data directory (bare `agentink-service`, Tauri, Wails, GPUI, the Web
 service), so the same user sees different projects depending on the shell. The owner also wants several
 separate bodies of work on one account. The personal-profiles plan fixes the first problem with one
 profile per account but leaves the second open.
@@ -18,7 +18,7 @@ user's XDG directories, `…/agentink/profiles/<name>/`, with a `default` profil
 per profile; several may run at once. All clients resolve the profile through one function in
 `internal/platform/config`: `--profile`, then `AGENTINK_PROFILE`, then the stored `active-profile`, then
 `default`; an explicit `--data` stays a custom unnamed profile. Profiles share nothing: no index, no
-credentials, no endpoint. Migration is an explicit copy (`ink profile import`), never a merge. Preview
+credentials, no endpoint. Migration is an explicit copy (`agentink-cli profile import`), never a merge. Preview
 uses a throw-away profile. The Server variant is out of scope and unchanged.
 
 Alternatives considered: system users per profile (heavy, breaks desktop sessions); one directory per

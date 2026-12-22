@@ -13,7 +13,7 @@ import (
 //go:embed pi_hook_extension.js
 var piHookExtensionTemplate string
 
-// Environment the hub gives an observed agent; `ink hook` reads it (ADR 0016).
+// Environment the hub gives an observed agent; `agentink-cli hook` reads it (ADR 0016).
 const (
 	EnvMissionID = "AGENTINK_MISSION_ID"
 	EnvProject   = "AGENTINK_PROJECT"
@@ -32,19 +32,19 @@ var claudeHookEvents = []string{
 var claudeToolEvents = map[string]bool{"PreToolUse": true, "PostToolUse": true, "PostToolUseFailure": true, "PermissionRequest": true}
 
 // HookCommand is the one command every hooks file names. It prefers AGENTINK_BIN
-// when launched by the hub and falls back to `ink` on PATH when opened manually,
+// when launched by the hub and falls back to `agentink-cli` on PATH when opened manually,
 // always answering `{}` with exit 0 so a hook never blocks a tool.
 func HookCommand(agent string) string {
 	return HookCommandWithFallback(agent, "")
 }
 
 // HookCommandWithFallback renders a shell command that invokes $AGENTINK_BIN
-// when set, otherwise falls back to fallbackBin (or `ink` on PATH), always
+// when set, otherwise falls back to fallbackBin (or `agentink-cli` on PATH), always
 // answering `{}` with exit 0.
 func HookCommandWithFallback(agent, fallbackBin string) string {
 	fb := strings.TrimSpace(fallbackBin)
 	if fb == "" {
-		fb = "ink"
+		fb = "agentink-cli"
 	}
 
 	return `"${` + EnvInkBin + `:-` + escapeShellDoubleQuoted(fb) + `}" hook ` + agent + ` 2>/dev/null || echo '{}'`
@@ -149,17 +149,17 @@ func AgyHookFileWithFallback(fallbackBin string) []byte {
 // PiHookExtension renders the self-contained Pi Coding Agent extension module
 // passed via `--extension <file>` (or installed globally at
 // `~/.pi/agent/extensions/agentink-hook.js`). It forwards Pi lifecycle events
-// asynchronously to `ink hook pi` over stdin, never blocking Pi or crashing it.
+// asynchronously to `agentink-cli hook pi` over stdin, never blocking Pi or crashing it.
 func PiHookExtension() []byte {
 	return PiHookExtensionWithFallback("")
 }
 
 // PiHookExtensionWithFallback renders the Pi Coding Agent extension module
-// using fallbackBin when AGENTINK_BIN is not set (defaults to "ink" on PATH).
+// using fallbackBin when AGENTINK_BIN is not set (defaults to "agentink-cli" on PATH).
 func PiHookExtensionWithFallback(fallbackBin string) []byte {
 	fb := strings.TrimSpace(fallbackBin)
 	if fb == "" {
-		fb = "ink"
+		fb = "agentink-cli"
 	}
 
 	fbJSON, _ := json.Marshal(fb) //nolint:errchkjson // string always marshals cleanly
@@ -169,9 +169,9 @@ func PiHookExtensionWithFallback(fallbackBin string) []byte {
 
 // HookInjection is what the hub adds to an observed agent's launch.
 type HookInjection struct {
-	// InkBin is the `ink` binary the hooks run; empty turns injection off.
+	// InkBin is the `agentink-cli` binary the hooks run; empty turns injection off.
 	InkBin string
-	// Socket is inkd's Unix socket.
+	// Socket is agentink-service's Unix socket.
 	Socket string
 	// ClaudeSettings is the hooks settings file for claude; empty leaves
 	// claude without hooks.
@@ -243,7 +243,7 @@ func InjectHookFlags(argv []string, h HookInjection) []string {
 }
 
 // ObserveLaunch returns req with the hooks and the mission's identity added,
-// for claude and agy; any other command, or no ink binary, is unchanged.
+// for claude and agy; any other command, or no agentink-cli binary, is unchanged.
 func ObserveLaunch(req LaunchRequest, h HookInjection) LaunchRequest {
 	if h.InkBin == "" || AgentOf(req.Command) == "" {
 		return req

@@ -11,7 +11,7 @@ The owner requested an embedded UI agent inside AgentInk — **Zarządca Włośc
 Two architectural requirements shaped the design:
 
 1. **Agnostic Agent & AI Providers**: the Steward agent loop must be decoupled from any specific vendor or transport. Out of the box it must support both **cheap local CLI providers** (Claude Code `haiku`, Antigravity/Google CLI `gemini-4-carbon-low`, Pi CLI, Codex CLI — each with its own isolated settings folder such as `~/.claude`, `~/.codex`) **and** **OpenAI-compatible HTTP API providers** (OpenRouter, Cloudflare Workers AI with `{account_id}` or custom Worker URL, Google Gemini API, OpenAI Nano, local LM Studio, and custom endpoints).
-2. **Strict CSP & Zero-Build Web Panel**: `internal/web/` enforces `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'` with zero npm build step and zero `innerHTML` (`ADR 0011`, `ADR 0012`, `DESIGN.md`). Therefore, LLM requests must be proxied by `inkd` rather than calling third-party hosts from the browser, keeping API keys strictly local on disk (`chmod 0600`).
+2. **Strict CSP & Zero-Build Web Panel**: `internal/web/` enforces `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'` with zero npm build step and zero `innerHTML` (`ADR 0011`, `ADR 0012`, `DESIGN.md`). Therefore, LLM requests must be proxied by `agentink-service` rather than calling third-party hosts from the browser, keeping API keys strictly local on disk (`chmod 0600`).
 
 ## Decision
 
@@ -35,6 +35,6 @@ Two architectural requirements shaped the design:
 
 ## Consequences
 
-- Zero new Go module dependencies; `bin/ink` stays decoupled from `internal/web` and DuckDB.
+- Zero new Go module dependencies; `bin/agentink-cli` stays decoupled from `internal/web` and DuckDB.
 - Both local cheap CLI subscriptions (`claude haiku`, `agy gemini-4-carbon-low`) and cheap HTTP gateways (`OpenRouter`, `Cloudflare Workers AI`, `Gemini Flash-Lite`, `LM Studio`) work behind one uniform streaming & tool-calling contract.
 - Zero-value `config.Config{}` in tests never invokes external CLIs or networks unless a test explicitly calls `/v1/steward/chat` or `/v1/steward/test`.

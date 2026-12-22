@@ -35,7 +35,7 @@ linux-musl binary (release 2026-07-17; 0.15.0 is from 2026-06-15):
 
 ## Decision
 
-- **Typst 0.15.x, pinned.** `inkd` runs the `typst` binary found on `PATH`
+- **Typst 0.15.x, pinned.** `agentink-service` runs the `typst` binary found on `PATH`
   or at `render.typst_bin`; at start-up it runs `typst --version` and refuses
   a major.minor other than the pinned one (configurable `render.typst_version`,
   default `0.15`). The binary is not vendored into the repository.
@@ -59,7 +59,7 @@ linux-musl binary (release 2026-07-17; 0.15.0 is from 2026-06-15):
   directory at start and passed with `--font-path`; `--ignore-system-fonts`
   keeps renders identical across machines. Identifiers and QR payload use
   Typst's embedded DejaVu Sans Mono. Stroke synthesis is v2.
-- **QR code.** Drawn by the template from a module matrix that `inkd`
+- **QR code.** Drawn by the template from a module matrix that `agentink-service`
   computes with `github.com/skip2/go-qrcode` (MIT) and passes in
   `sys.inputs`; no Typst package download, no image file, so a render is
   deterministic and works offline. The payload is `INK:<page-ulid>:<rev>`

@@ -56,7 +56,7 @@ func (ps *Pages) Apply(e eventlog.Envelope) error {
 		}
 
 		if err := json.Unmarshal(e.Data, &d); err != nil {
-			return fmt.Errorf("ink: bad %s in %s: %w", e.Type, e.ID, err)
+			return fmt.Errorf("agentink-cli: bad %s in %s: %w", e.Type, e.ID, err)
 		}
 
 		p := ps.byID[d.PageID]
@@ -70,7 +70,7 @@ func (ps *Pages) Apply(e eventlog.Envelope) error {
 		}
 
 		if err := json.Unmarshal(e.Data, &d); err != nil {
-			return fmt.Errorf("ink: bad %s in %s: %w", e.Type, e.ID, err)
+			return fmt.Errorf("agentink-cli: bad %s in %s: %w", e.Type, e.ID, err)
 		}
 
 		p := ps.byID[d.PageID]
@@ -84,7 +84,7 @@ func (ps *Pages) Apply(e eventlog.Envelope) error {
 		}
 
 		if err := json.Unmarshal(e.Data, &d); err != nil {
-			return fmt.Errorf("ink: bad %s in %s: %w", e.Type, e.ID, err)
+			return fmt.Errorf("agentink-cli: bad %s in %s: %w", e.Type, e.ID, err)
 		}
 
 		ps.received[receivedKey(d.PageID, d.Rev, d.SHA256)] = true

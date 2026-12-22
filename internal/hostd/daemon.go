@@ -31,14 +31,14 @@ const stopWait = 10 * time.Second
 
 // Errors of the start.
 var (
-	ErrNotJoined = errors.New("hostd: this machine belongs to no hub: run `ink host join` first")
+	ErrNotJoined = errors.New("hostd: this machine belongs to no hub: run `agentink-cli host join` first")
 	ErrRunning   = errors.New("hostd: a daemon already runs on this data directory")
 )
 
 // Config wires the daemon.
 type Config struct {
 	DataDir  string
-	Socket   string // `ink` on this machine talks to it
+	Socket   string // `agentink-cli` on this machine talks to it
 	Version  string
 	Limit    int
 	Spool    int64 // bytes the spool may take before activity goes; 0 is DefaultSpoolLimit
@@ -252,7 +252,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	served := make(chan error, 1)
 
 	go func() {
-		defer cancel() // without its socket the daemon is of no use to `ink`
+		defer cancel() // without its socket the daemon is of no use to `agentink-cli`
 
 		served <- d.serve(ctx, ln)
 	}()
@@ -280,8 +280,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	return linkErr
 }
 
-// listen takes the socket of `ink`, unless somebody answers on it: on a machine
-// with a hub of its own that is inkd.
+// listen takes the socket of `agentink-cli`, unless somebody answers on it: on a machine
+// with a hub of its own that is agentink-service.
 func (d *Daemon) listen(ctx context.Context) (net.Listener, error) {
 	if conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", d.socket); err == nil {
 		_ = conn.Close()

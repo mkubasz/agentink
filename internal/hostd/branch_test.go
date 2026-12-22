@@ -464,10 +464,10 @@ func TestWorktree_RemovedWithoutCommits(t *testing.T) {
 		t.Fatalf("%s with a commit not on GitHub is gone", kept)
 	}
 
-	eventually(t, "ink host status names what stays", func() bool { return len(m.Status().Kept) > 0 })
+	eventually(t, "agentink-cli host status names what stays", func() bool { return len(m.Status().Kept) > 0 })
 
 	if st := m.Status().Kept; len(st) != 1 || st[0].Dir != kept || st[0].Branch != "agentink/m2" || st[0].Reason != "1 commit is not on GitHub" {
-		t.Fatalf("ink host status names %+v", st)
+		t.Fatalf("agentink-cli host status names %+v", st)
 	}
 
 	if all := gitIn(t, cloneOf(empty), "worktree", "list"); strings.Contains(all, empty) || strings.Contains(all, spec) {
@@ -504,7 +504,7 @@ func TestWorktree_RemovedOnlyWhenPushed(t *testing.T) {
 	}
 
 	if st := m.Status().Kept; len(st) != 1 || st[0].Reason != "a file is not committed" {
-		t.Fatalf("ink host status names %+v", st)
+		t.Fatalf("agentink-cli host status names %+v", st)
 	}
 
 	must(t, os.Remove(filepath.Join(dir, noteFile)))
@@ -519,7 +519,7 @@ func TestWorktree_RemovedOnlyWhenPushed(t *testing.T) {
 	}
 
 	if st := m.Status().Kept; len(st) != 0 {
-		t.Fatalf("ink host status still names %+v", st)
+		t.Fatalf("agentink-cli host status still names %+v", st)
 	}
 }
 

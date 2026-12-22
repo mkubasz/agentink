@@ -18,7 +18,7 @@ only a name to choose, and the repository does not exist yet.
   gist lives under. If the repository ends up elsewhere, the change is one
   `go mod edit -module` plus a `sed` over the module's own imports, made
   before the first push; no third party imports the module yet.
-- Binaries are `inkd` and `ink`; `go install <path>/cmd/ink@latest` is the
+- Binaries are `agentink-service` and `agentink-cli`; `go install <path>/cmd/agentink-cli@latest` is the
   install line in the README.
 
 ## Alternatives
@@ -31,5 +31,5 @@ only a name to choose, and the repository does not exist yet.
 
 - The first push waits for the URL (also the one thing the push of this
   history needs).
-- Every other name in the repository (`inkd`, `ink`, `inkworker`, `AGENTINK_*`
+- Every other name in the repository (`agentink-service`, `agentink-cli`, `inkworker`, `AGENTINK_*`
   environment variables, the `agentink` data directory) is ours from the start.

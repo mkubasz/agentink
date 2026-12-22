@@ -12,7 +12,7 @@ import (
 
 type peerKey struct{}
 
-// withPeer keeps, with a connection of `ink`, which process opened it: a hook
+// withPeer keeps, with a connection of `agentink-cli`, which process opened it: a hook
 // from under a resumed session names its new program by it.
 func withPeer(ctx context.Context, c net.Conn) context.Context {
 	uc, ok := c.(*net.UnixConn)

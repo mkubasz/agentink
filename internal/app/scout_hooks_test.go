@@ -50,7 +50,7 @@ func TestScoutLaunchGetsActivityHooks(t *testing.T) {
 	const expedition = "01M9Y214G4DYDY9KYJTMN4E51E"
 
 	spy := &spyRuntime{}
-	cfg := config.Config{DataDir: t.TempDir(), InkBin: "/opt/ink/bin/ink", SocketPath: "/tmp/inkd-test.sock"}
+	cfg := config.Config{DataDir: t.TempDir(), InkBin: "/opt/agentink-cli/bin/agentink-cli", SocketPath: "/tmp/agentink-service-test.sock"}
 	launcher := app.ObservedScoutLauncher(cfg, slog.New(slog.DiscardHandler), spy)
 	cwd := t.TempDir()
 

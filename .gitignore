@@ -1,8 +1,8 @@
 # binaries and build output
 /.bin/
 /.artifacts/
-/inkd
-/ink
+/agentink-service
+/agentink-cli
 *.test
 *.prof
 cover.out

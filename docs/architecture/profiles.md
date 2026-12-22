@@ -7,7 +7,7 @@ flag --profile > env AGENTINK_PROFILE > <config>/active-profile > "default"     
                          |
           internal/platform/config.Profile  --->  data / config / state / cache / runtime roots
                          |
-   inkd (one writer, lock, socket, dynamic loopback port) <--- ink, Tauri, Wails, GPUI, Web
+   agentink-service (one writer, lock, socket, dynamic loopback port) <--- agentink-cli, Tauri, Wails, GPUI, Web
 ```
 
 - **Roots:** `$XDG_{DATA,CONFIG,STATE,CACHE}_HOME/agentink/profiles/<name>/` and

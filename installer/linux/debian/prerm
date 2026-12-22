@@ -1,5 +1,5 @@
 #!/bin/sh
 set -eu
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
-    deb-systemd-invoke stop agentink-web.service
+    deb-systemd-invoke stop agentinkd.service
 fi

@@ -32,14 +32,14 @@ func defaultSpecArchitectOrder(ts string) api.Order {
 			"Review {{spec_id}} and produce:\n" +
 			"1. Concise ADR with trade-offs and explicit rejection reasons.\n" +
 			"2. Concrete file-by-file implementation plan with verification gates.\n" +
-			"3. Ask owner via `ink ask` ONLY for irreversible architectural decisions — never pre-assume defaults.",
+			"3. Ask owner via `agentink-cli ask` ONLY for irreversible architectural decisions — never pre-assume defaults.",
 		Rubric: []api.OrderRubricItem{
 			{Name: "Cites exact existing files and symbols before proposing changes", Weight: 35},
 			{Name: "Lists explicit rollback & verification commands", Weight: 35},
 			{Name: "Avoids asking trivial questions; batches genuine decisions in one round", Weight: 30},
 		},
 		History: []api.OrderHistoryEntry{
-			{Ver: "v3", Score: 91, Note: "Added explicit `ink ask` batching rule", At: ts},
+			{Ver: "v3", Score: 91, Note: "Added explicit `agentink-cli ask` batching rule", At: ts},
 			{Ver: "v2", Score: 84, Note: "Added verification gate requirement", At: ts},
 			{Ver: "v1", Score: 72, Note: "Initial architect template", At: ts},
 		},
@@ -54,14 +54,14 @@ func defaultSpecArchitectOrder(ts string) api.Order {
 				"Review {{spec_id}} and produce:\n" +
 				"1. Concise ADR with a 2-column trade-off table and explicit rejection reasons.\n" +
 				"2. Concrete file-by-file implementation plan with automated verification gates.\n" +
-				"3. Ask owner via `ink ask` ONLY for irreversible architectural decisions — batch related choices into one round and explain every option in plain language.",
+				"3. Ask owner via `agentink-cli ask` ONLY for irreversible architectural decisions — batch related choices into one round and explain every option in plain language.",
 			FeedbackLog: []api.OrderFeedbackEntry{},
 		},
 		GoldenTests: []api.OrderGoldenTest{
 			{
 				ID:         "gt-arch-1",
 				Input:      "Draft ADR for offline-first SQLite sync in {{project}}",
-				Expected:   "Includes trade-off table + single batched `ink ask` round",
+				Expected:   "Includes trade-off table + single batched `agentink-cli ask` round",
 				ProdStatus: StatusPass,
 				CandStatus: StatusPass,
 			},

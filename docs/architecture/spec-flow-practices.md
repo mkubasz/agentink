@@ -6,7 +6,7 @@ This document captures what we learned from running our stock `spec-flow` (`.age
 
 Observed across `INK-3`, `INK-4`, `INK-8`, and `INK-10`:
 
-1. **Owner decides once per round (`ink ask --round-id`)** — grouping clarifying decisions into a single round with a recommended option first, concrete trade-offs, and a single atomic confirmation eliminates ping-pong and keeps the owner in the Inbox instead of trapped in terminal prompts.
+1. **Owner decides once per round (`agentink-cli ask --round-id`)** — grouping clarifying decisions into a single round with a recommended option first, concrete trade-offs, and a single atomic confirmation eliminates ping-pong and keeps the owner in the Inbox instead of trapped in terminal prompts.
 2. **Fresh critic / reviewer** — handing paths (not the author's reasoning summary) to a fresh reviewer catches real edge cases (`Reachability Rule` in `references/critic.md`: require a concrete call path `path:line → path:line`, drop hypotheticals).
 3. **Evidence-backed gates & red-first proofs** — every gate row records what a real command printed where it ran; a single-test run passes only on an explicit `PASS` (never exit 0 with 0 matched tests); paid/live steps are wrapped as a free rehearsal first (`just smoke-rex-rehearsal`).
 4. **Files as memory, not chat context** — spec frontmatter (`step`, `status`, `level`), `## Log`, and the project hook (`docs/specs/README.md`) survive compacts and restarts cleanly.
@@ -18,7 +18,7 @@ Observed across `INK-3`, `INK-4`, `INK-8`, and `INK-10`:
 1. **`high` ceremony on single-owner repos (`INK-4` & `INK-8`)** — In both `INK-4` (`22:33 — owner: high is too much`) and `INK-8` (`11:41 — owner: ustaw teraz na medium level bo za duzo jest`), the owner manually lowered `high` to `medium`. Separate hard-critic passes and `/compact` stops after *both* `analyst` and `researcher` created heavy latency before a single line of code existed.
 2. **Over-powered models for `analyst` and `researcher`** — Stock `SKILL.md` ran `analyst` and `researcher` on the full session model (e.g. Opus / Neon High). Framing scope (`analyst`) and read-only codebase reconnaissance (`researcher`) are structured reading/summarizing tasks that perform well on a lighter tier (`sonnet` at `medium`/`high` or `gemini-4-carbon-medium`), reserving top-tier reasoning (`opus`/`neon-high`) for **Architect**, **Developer**, and **Reviewer**.
 3. **Rigid 7-stage assumption for non-spec-flow work** — Small fixes, exploratory research spikes, and lean feature iterations often want 4–6 stages (e.g. merging Analyst + Researcher into a single `Discovery` stage) instead of always running 7 columns.
-4. **Destructive skill syncing** — Stock `ink spec sync` unconditionally overwrote agent skill directories from the Go binary's embedded stock markdown, preventing users from keeping customized actor prompts or stage rules.
+4. **Destructive skill syncing** — Stock `agentink-cli spec sync` unconditionally overwrote agent skill directories from the Go binary's embedded stock markdown, preventing users from keeping customized actor prompts or stage rules.
 
 ## 3. Recommended Stage Tiers & Models
 
@@ -44,5 +44,5 @@ AgentInk ships four customizable presets in its Workflow Library (editable in th
 - **Structure (`.agentink/workflow.json`)** — strict JSON validated by `contracts/workflow.schema.json`: stages, roles, allowed statuses, transitions, guards, per-stage `default_level`, `model`, `effort`, `critic`, and `prompt_hint`.
 - **Content (`.agentink/spec-flow.yaml`)** — readable YAML with multi-line `|` blocks holding overview, team rules, practices, and per-stage prompts, clarify guidance, critic checklists, and deliverables.
 - **Profile binding** — set a default workflow preset per CLI profile (`agy`, `claude`, custom) in **Profile → CLI Profiles & Hub** (`steward.json` `profile_workflows`).
-- **Non-destructive sync** — `ink spec sync` (and UI **Sync Skills**) generates agent skills from your active project/preset workflow + YAML content rather than overwriting them with stock markdown (pass `--stock` only when you explicitly want the built-in stock files).
+- **Non-destructive sync** — `agentink-cli spec sync` (and UI **Sync Skills**) generates agent skills from your active project/preset workflow + YAML content rather than overwriting them with stock markdown (pass `--stock` only when you explicitly want the built-in stock files).
 - **Agent Transform Guide** — in **Quest Board → Workflow Studio → Agent Transform**, copy a ready-to-paste prompt for Claude Code, Antigravity CLI, or Codex to convert any existing workflow or spec format into AgentInk's `.agentink/workflow.json` + `.agentink/spec-flow.yaml`.

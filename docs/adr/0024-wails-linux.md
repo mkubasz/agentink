@@ -10,7 +10,7 @@ changing the renderer family, duplicating the panel or replacing Tauri.
 ## Decision
 Isolate Wails 3.1 in `ui/wails/go.mod`. Use the same embedded panel and
 offline sidecar flags, with a separate profile and an ephemeral loopback
-port announced by the adjacent `inkd`. Register no Go services. Install
+port announced by the adjacent `agentink-service`. Register no Go services. Install
 WebKitGTK navigation policy and the desktop marker before loading the panel.
 
 ## Alternatives and consequences

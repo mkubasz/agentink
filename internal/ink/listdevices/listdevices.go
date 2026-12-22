@@ -1,4 +1,4 @@
-// Package listdevices is the query slice behind `ink device list`.
+// Package listdevices is the query slice behind `agentink-cli device list`.
 package listdevices
 
 import (

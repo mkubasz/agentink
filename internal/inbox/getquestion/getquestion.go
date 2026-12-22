@@ -1,4 +1,4 @@
-// Package getquestion is the query slice behind `ink answer <id>`: where a
+// Package getquestion is the query slice behind `agentink-cli answer <id>`: where a
 // question stands and, once confirmed, its answer (ADR 0001). An agent calls
 // it when its orchestrator tells it the answer is in; it never has to poll.
 package getquestion

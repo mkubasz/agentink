@@ -26,7 +26,7 @@ const (
 // module map, as it was before module maps existed.
 const plainPrompt = "AgentInk mission protocol:\n" +
 	"- Target workspace: project Demo Project (modules-demo) · working directory `%s`. Work directly in this workspace; do not guess another project.\n" +
-	"- For any clarifying or decision question for the owner, ALWAYS use `ink ask --project modules-demo --round-id <id> --wait 5m` " +
+	"- For any clarifying or decision question for the owner, ALWAYS use `agentink-cli ask --project modules-demo --round-id <id> --wait 5m` " +
 	"(one --round-id per batch, recommended option first) so it appears in the AgentInk Inbox. " +
 	"NEVER use built-in interactive TUI prompts (`ask_question`, `AskUserQuestion`).\n\n" +
 	goalText
@@ -111,7 +111,7 @@ func TestModuleMap_ReachesThePromptAndSurvivesARestart(t *testing.T) {
 		"- Modules the owner marked in this project (for information; paths are relative to the project folder):\n" +
 		"  - `internal/store` (Event log): more important module. Owner's note: append only\n" +
 		"  - `web/assets`: in progress now.\n" +
-		"  Only the owner edits this map. To suggest a change to it, ask through `ink ask`.\n" +
+		"  Only the owner edits this map. To suggest a change to it, ask through `agentink-cli ask`.\n" +
 		"- For any clarifying"
 
 	if prev := previewMission(t, a, goalText); !strings.Contains(prev.BriefPreview, want) || len(prev.Warnings) != 0 {
@@ -181,7 +181,7 @@ func TestModuleMap_BlockIsCappedAndGivesWayToThePrompt(t *testing.T) {
 		t.Fatalf("the module block has %d bytes, want 1..3000", grew)
 	}
 
-	if !strings.Contains(prev.BriefPreview, "`zz/core`: more important module") || !strings.Contains(prev.BriefPreview, "more: `ink module ls --project "+modulesProject+"`") {
+	if !strings.Contains(prev.BriefPreview, "`zz/core`: more important module") || !strings.Contains(prev.BriefPreview, "more: `agentink-cli module ls --project "+modulesProject+"`") {
 		t.Fatalf("capped block = %s", prev.BriefPreview)
 	}
 

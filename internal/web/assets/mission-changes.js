@@ -226,7 +226,7 @@ const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'edit
 const PATH_KEY_RE = /"(?:file_path|filePath|notebook_path|path|Path)"\s*:\s*("(?:[^"\\]|\\.)*")/;
 
 /** The path a finished Write/Edit activity record wrote, read from its
-    (possibly clipped) JSON input the way inkd reads it; '' otherwise. */
+    (possibly clipped) JSON input the way agentink-service reads it; '' otherwise. */
 export function toolWritePath(record) {
   if (!record || (record.kind !== 'tool_end' && record.kind !== 'tool_start')) return '';
   if (!WRITE_TOOLS.has(String(record.tool || '').toLowerCase())) return '';

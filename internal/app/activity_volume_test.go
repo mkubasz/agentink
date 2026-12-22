@@ -96,7 +96,7 @@ func TestActivityStaysOutOfEventLogAndMainSSE(t *testing.T) {
 	t.Parallel()
 
 	dataDir := t.TempDir()
-	cfg := config.Config{DataDir: dataDir, RenderOff: true, RexBin: writeFakeRexAPI(t, t.TempDir()), EnableAgentLaunch: true, InkBin: "/opt/ink/bin/ink"}
+	cfg := config.Config{DataDir: dataDir, RenderOff: true, RexBin: writeFakeRexAPI(t, t.TempDir()), EnableAgentLaunch: true, InkBin: "/opt/agentink-cli/bin/agentink-cli"}
 
 	a, err := app.New(cfg, "test", slog.New(slog.DiscardHandler))
 	if err != nil {

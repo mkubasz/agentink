@@ -132,7 +132,7 @@ func (d *Daemon) handleMission(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, viewOf(d.missions.record(m)))
 }
 
-// viewOf shows a mission to `ink` on this machine, where its directory is.
+// viewOf shows a mission to `agentink-cli` on this machine, where its directory is.
 func viewOf(r missionRecord) api.MissionView {
 	v := api.MissionView{
 		MissionID: r.ID, Project: r.Project, Cwd: r.Dir, SpecID: r.SpecID, Workflow: r.Workflow, Profile: r.Profile, Model: r.Model,
@@ -160,7 +160,7 @@ func (d *Daemon) handleProjects(w http.ResponseWriter, _ *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, out)
 }
 
-// handleAddProject answers when the repository is there. When `ink` goes away
+// handleAddProject answers when the repository is there. When `agentink-cli` goes away
 // before, the clone ends with it.
 func (d *Daemon) handleAddProject(w http.ResponseWriter, r *http.Request) {
 	var req api.HostProjectRequest

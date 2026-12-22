@@ -18,8 +18,8 @@ path equal to the repository URL.
 
 ```
 go.mod  go.sum  justfile  .golangci.yml  .gitignore  README.md  CLAUDE.md  LICENSE
-cmd/inkd/              # the hub daemon: flags, wiring, Run()
-cmd/ink/               # the CLI for agents and the owner
+cmd/agentink-service/              # the hub daemon: flags, wiring, Run()
+cmd/agentink-cli/               # the CLI for agents and the owner
 internal/platform/     # eventlog, bus, lock, config, webdav, auth, mdfile, cli
 internal/projects/     # each context: domain/ + one folder per slice
 internal/inbox/
@@ -70,7 +70,7 @@ docs/adr/  docs/architecture/  docs/specs/
 
 ## Consequences
 
-- `just build` builds `inkd` and `ink`; `just worker` syncs the Python
+- `just build` builds `agentink-service` and `agentink-cli`; `just worker` syncs the Python
   environment; `just contracts` runs the Go and Python contract tests over
   the shared examples (ADR 0008).
 - The repository root is AgentInk's shape from the first commit; nothing from

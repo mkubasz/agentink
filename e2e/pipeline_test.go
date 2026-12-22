@@ -1,8 +1,8 @@
 //go:build e2e
 
 // Package e2e runs the whole loop of the brief with stand-ins for the slices
-// later phases add (spec task 1.7). A fake agent runs .bin/ink against an
-// in-process inkd and a reader uploads to the real share; the stubs in
+// later phases add (spec task 1.7). A fake agent runs .bin/agentink-cli against an
+// in-process agentink-service and a reader uploads to the real share; the stubs in
 // stubs_test.go play the worker, confirmation, syncspec and the adapter. Each
 // phase replaces one stub with the real slice and this test keeps passing.
 package e2e_test
@@ -51,7 +51,7 @@ func TestE2E_AskToDelivery(t *testing.T) {
 	installStubs(t, a, worker.URL, adapter)
 	serve(t, a, socket)
 
-	ink := binary(t, "ink")
+	ink := binary(t, "agentink-cli")
 
 	env := append(os.Environ(), "AGENTINK_SOCKET="+socket, "HERDR_PANE_ID=w1:p3", "HERDR_WORKSPACE_ID=w1")
 
@@ -114,7 +114,7 @@ func assertSpecAnswered(t *testing.T, specPath string) {
 func assertPromptCarriesNoAnswer(t *testing.T, prompt, questionID string) {
 	t.Helper()
 
-	if !strings.Contains(prompt, questionID) || !strings.Contains(prompt, "ink answer "+questionID) {
+	if !strings.Contains(prompt, questionID) || !strings.Contains(prompt, "agentink-cli answer "+questionID) {
 		t.Errorf("prompt does not point at the answer: %q", prompt)
 	}
 
@@ -123,7 +123,7 @@ func assertPromptCarriesNoAnswer(t *testing.T, prompt, questionID string) {
 	}
 }
 
-// 3. The agent reads the answer with ink answer (exit 0, the words, status
+// 3. The agent reads the answer with agentink-cli answer (exit 0, the words, status
 // delivered) and the inbox is empty again.
 func assertAgentReadsAnswer(t *testing.T, ink string, env []string, repo, questionID string) {
 	t.Helper()
@@ -136,7 +136,7 @@ func assertAgentReadsAnswer(t *testing.T, ink string, env []string, repo, questi
 	}
 
 	if err := json.Unmarshal(out, &answer); err != nil || answer.Status != "delivered" || !strings.Contains(answer.Words, "tylko przy kasie") {
-		t.Fatalf("ink answer: %s (%v)", out, err)
+		t.Fatalf("agentink-cli answer: %s (%v)", out, err)
 	}
 
 	if inbox := string(mustRun(t, inkCmd(ink, "inbox"), env, repo)); !strings.Contains(inbox, "nothing waits on you") {
@@ -154,7 +154,7 @@ func assertChain(t *testing.T, logPath string) {
 	}
 }
 
-// uploadInk plays the reader: the owner pairs it with ink device add, it
+// uploadInk plays the reader: the owner pairs it with agentink-cli device add, it
 // authenticates to the share with the token and PUTs the annotated PDF over
 // the one it downloaded (what a Supernote does on sync).
 func uploadInk(t *testing.T, a *app.App, ink string, env []string, repo, dataDir string) {
@@ -198,9 +198,9 @@ func uploadInk(t *testing.T, a *app.App, ink string, env []string, repo, dataDir
 	}
 }
 
-// inkCmd runs our own ink binary, built by just build.
+// inkCmd runs our own agentink-cli binary, built by just build.
 func inkCmd(ink string, args ...string) *exec.Cmd {
-	return exec.CommandContext(context.Background(), ink, args...) //nolint:gosec // G204: ink is our test-built .bin/ink, resolved by binary(), never reader input.
+	return exec.CommandContext(context.Background(), ink, args...) //nolint:gosec // G204: ink is our test-built .bin/agentink-cli, resolved by binary(), never reader input.
 }
 
 // serve runs the app on the socket for the test's life.

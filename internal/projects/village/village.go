@@ -1,6 +1,6 @@
 // Package village manages per-project village layouts stored in
 // .agentink/village.json so both the browser Build Mode and orchestrators/agents
-// (via ink village or direct file edits) share one source of truth.
+// (via agentink-cli village or direct file edits) share one source of truth.
 package village
 
 import (

@@ -220,7 +220,7 @@ func TestHostLink_UnknownTokenStopsNothing(t *testing.T) {
 	h.log = &memLog{}
 	h.start()
 
-	if st := m.waitLink(api.LinkTokenUnknown); !strings.Contains(st.Problem, "ink host add") {
+	if st := m.waitLink(api.LinkTokenUnknown); !strings.Contains(st.Problem, "agentink-cli host add") {
 		t.Fatalf("status = %+v", st)
 	}
 
@@ -357,7 +357,7 @@ func TestDaemon_OnlyOneRuns(t *testing.T) {
 	}
 }
 
-// TestDaemon_AnswersOnItsSocket: what `ink` gets on a machine.
+// TestDaemon_AnswersOnItsSocket: what `agentink-cli` gets on a machine.
 func TestDaemon_AnswersOnItsSocket(t *testing.T) {
 	t.Parallel()
 

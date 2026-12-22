@@ -143,8 +143,8 @@ export function createScoutSidebarPanels(ctx) {
           'p',
           { class: 'mono-meta' },
           isPl
-            ? `Pytania decyzyjne wysłane przez Scouta (\`ink scout ask ${exp.id} --title "..." --option "A:..." --option "B:..."\`) pojawią się tutaj oraz w zakładce Inbox.`
-            : `Decision questions sent by the Scout (\`ink scout ask ${exp.id} --title "..." --option "A:..." --option "B:..."\`) will appear here and in the Inbox tab.`,
+            ? `Pytania decyzyjne wysłane przez Scouta (\`agentink-cli scout ask ${exp.id} --title "..." --option "A:..." --option "B:..."\`) pojawią się tutaj oraz w zakładce Inbox.`
+            : `Decision questions sent by the Scout (\`agentink-cli scout ask ${exp.id} --title "..." --option "A:..." --option "B:..."\`) will appear here and in the Inbox tab.`,
         ),
       );
       return;

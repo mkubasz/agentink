@@ -106,7 +106,7 @@ At `high`, the hard critic's pass after an answer that went against the
 recommendation runs on `fable` at `high`, fresh, given only the notes, the
 summary, the spec and the records they name (`references/critic.md`).
 
-Per-project `.agentink/workflow.json` and `.agentink/spec-flow.yaml` (editable in AgentInk's Workflow Studio) can override these stage models, efforts, levels, and actor prompts; `ink spec sync` renders skills from the active project or preset definition when present.
+Per-project `.agentink/workflow.json` and `.agentink/spec-flow.yaml` (editable in AgentInk's Workflow Studio) can override these stage models, efforts, levels, and actor prompts; `agentink-cli spec sync` renders skills from the active project or preset definition when present.
 
 The numbers behind this table, and when to read them again:
 `references/levels.md`, *Why these models*.

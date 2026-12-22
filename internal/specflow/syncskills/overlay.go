@@ -14,7 +14,7 @@ import (
 // BuildCustomSkillFS builds an in-memory fs.FS overlaid on top of base embedded
 // skills, embedding the user's active WorkflowDefinition and WorkflowContent YAML
 // plus rendered per-stage command briefs and a customized spec-flow/SKILL.md so
-// `ink spec sync` refreshes agent skills from the user's own workflow rather than
+// `agentink-cli spec sync` refreshes agent skills from the user's own workflow rather than
 // clobbering them with stock markdown.
 func BuildCustomSkillFS(base fs.FS, wf api.WorkflowDefinition, content *api.WorkflowContent, contentYAML string) (fs.FS, error) {
 	if base == nil {
@@ -303,7 +303,7 @@ func writeOneStageBriefMarkdown(b *strings.Builder, sc api.WorkflowStageContent)
 	}
 
 	if sc.ClarifyGuidance != "" {
-		b.WriteString("**Clarify (`ink ask`):** " + strings.TrimSpace(sc.ClarifyGuidance) + "\n\n")
+		b.WriteString("**Clarify (`agentink-cli ask`):** " + strings.TrimSpace(sc.ClarifyGuidance) + "\n\n")
 	}
 
 	if sc.CriticGuidance != "" {
@@ -359,7 +359,7 @@ func renderStageCommandMarkdown(wf api.WorkflowDefinition, st api.StageDefinitio
 	case strings.TrimSpace(st.PromptHint) != "":
 		b.WriteString(strings.TrimSpace(st.PromptHint) + "\n\n")
 	default:
-		fmt.Fprintf(&b, "Execute the **%s** stage with cited evidence (`path:line`). Route any owner clarifying or decision questions through `ink ask --round-id <id> --wait 5m`.\n\n", st.Label)
+		fmt.Fprintf(&b, "Execute the **%s** stage with cited evidence (`path:line`). Route any owner clarifying or decision questions through `agentink-cli ask --round-id <id> --wait 5m`.\n\n", st.Label)
 	}
 
 	if strings.TrimSpace(sc.ClarifyGuidance) != "" {
@@ -380,7 +380,7 @@ func renderStageCommandMarkdown(wf api.WorkflowDefinition, st api.StageDefinitio
 		b.WriteByte('\n')
 	}
 
-	fmt.Fprintf(&b, "## Status Update\n\nMove card via `ink spec move <ID> %s --note \"...\"` when entering or advancing this stage.\n", st.ID)
+	fmt.Fprintf(&b, "## Status Update\n\nMove card via `agentink-cli spec move <ID> %s --note \"...\"` when entering or advancing this stage.\n", st.ID)
 
 	return b.String()
 }

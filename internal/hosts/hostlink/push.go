@@ -135,7 +135,7 @@ func (h *Handler) apply(ctx context.Context, host string, l *link, it *hostpb.It
 	case project == "" && slices.Contains(projectKinds, it.GetKind()):
 		return Outcome{State: Refused, Reason: "the item names no project"}, nil
 	case project != "" && !h.hosts.Granted(host, project):
-		return Outcome{State: Refused, Reason: "the machine may not see this project: ink host allow"}, nil
+		return Outcome{State: Refused, Reason: "the machine may not see this project: agentink-cli host allow"}, nil
 	}
 
 	sink, ok := h.sinks[it.GetKind()]

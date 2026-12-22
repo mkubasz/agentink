@@ -130,7 +130,7 @@ func assertRexCalls(t *testing.T, calls [][]string) {
 	}
 
 	prompt := sendArgs[len(sendArgs)-1]
-	if !strings.Contains(prompt, qBlock) || !strings.Contains(prompt, "ink answer "+qBlock+" --json") {
+	if !strings.Contains(prompt, qBlock) || !strings.Contains(prompt, "agentink-cli answer "+qBlock+" --json") {
 		t.Fatalf("prompt missing question_id / command: %q", prompt)
 	}
 
@@ -323,7 +323,7 @@ func TestWakePromptCarriesNoActivity(t *testing.T) {
 		t.Fatal("no rex call")
 	}
 
-	want := "AgentInk answer confirmed for question " + qBlock + ". Retrieve it with: ink answer " + qBlock + " --json"
+	want := "AgentInk answer confirmed for question " + qBlock + ". Retrieve it with: agentink-cli answer " + qBlock + " --json"
 	if got := calls[0][len(calls[0])-1]; got != want {
 		t.Fatalf("wake prompt = %q, want %q", got, want)
 	}
@@ -413,7 +413,7 @@ func TestDeliverAnswer_WorkerPoolRunsDistinctTargetsConcurrently(t *testing.T) {
 	}
 }
 
-// While inkd's own REX_BLOCK is a live pane, rex looks for --block only in that
+// While agentink-service's own REX_BLOCK is a live pane, rex looks for --block only in that
 // pane's session, so a wake that names the block alone misses every other one.
 func TestDeliverAnswer_NamesTheSessionOfTheBlock(t *testing.T) {
 	t.Parallel()

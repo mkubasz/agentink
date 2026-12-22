@@ -124,7 +124,7 @@ func setupHost(t *testing.T) (*dispatchmission.Handler, *fakeRuntime, *fakeHosts
 	h, rt, repo := setupDispatchWith(t, true, 1, func(o *dispatchmission.Options) {
 		o.Hosts = &dispatchmission.Hosts{Commander: hosts, Grant: hosts.grant, Wait: 50 * time.Millisecond}
 		o.Modules = func(context.Context, string) domain.ModuleContext {
-			return domain.ModuleContext{Full: "map with `ink module ls`", Brief: "map with `ink module ls`", Remote: "map of modules"}
+			return domain.ModuleContext{Full: "map with `agentink-cli module ls`", Brief: "map with `agentink-cli module ls`", Remote: "map of modules"}
 		}
 	})
 

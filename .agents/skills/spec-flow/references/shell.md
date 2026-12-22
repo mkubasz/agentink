@@ -24,18 +24,18 @@ below). Then the functions:
 | `vault_write <path> <file> <marker>` | overwrites a note with the file's content; refuses content without the marker, and reads it back | — |
 | `spec_check` | Obsidian open, the vault there, the board scaffolded; else says what to do. In folder mode nothing to check; stopped, it says to start the daemon | — |
 | `hook` | prints the project hook from `docs/specs/README.md` | — |
-| `resolve_spec [ID]` | the spec by ID, or the open one on this branch (on a host, the `spec` of `ink host where`); folds a legacy folder when `FOLD=1`; opens the ticket folder for a spec that names none (no `vault:` line) and whose index does not read | `ID TITLE NAME SPEC EXTRA TDIR IDX MODE LEVEL` (`high` for a spec with no `level:` line) |
+| `resolve_spec [ID]` | the spec by ID, or the open one on this branch (on a host, the `spec` of `agentink-cli host where`); folds a legacy folder when `FOLD=1`; opens the ticket folder for a spec that names none (no `vault:` line) and whose index does not read | `ID TITLE NAME SPEC EXTRA TDIR IDX MODE LEVEL` (`high` for a spec with no `level:` line) |
 | `note <actor>` | the actor's note path in the vault (on a host, `$HOST_NOTES/<ID>/…`) | — |
 | `open_note <actor> <hard\|balanced\|none> <title>` | the note, if it does not exist. On a host it first brings the hub's notes (`host_notes`) and logs in the note when they are not fresh or not brought (once a change of state, not once a call), and which earlier actors left no note | — |
 | `set_section <note> <Section> <file>` | replaces one section of a note with the file's body; refuses a body with nothing but blanks | — |
 | `section_line <note> <Section> <text>` | appends `- <date> — <text>` at the end of one section, the date from the clock when it is written | — |
 | `note_log <note> <line>` | appends a dated line to the note's `## Log` | — |
 | `move_card <Column> [x]` | the card under that column, blank runs squeezed; nothing on a host | — |
-| `bump <step> <status> <line>` | the spec's and the index's frontmatter, a log line in both, *Where it stands* in the summary; through `ink spec move` when the hub knows the project. On a host step `done` is refused | — |
-| `register_spec` | `ink spec new <spec file>`, so the hub reads a new spec at once; nothing on a host | — |
-| `spec_new_title <title> [mode] [level]` | on a host only: `ink spec new --title`, the hub numbers the spec and the daemon writes it into this worktree's specs directory; the printed `path` must be there with the printed id, and in this worktree's `SPEC_ROOT` (compared with `pwd -P`; the clone's is refused, naming it), and the file `resolve_spec` would take (`spec_find`), then `resolve_spec` on it; a refusal sets no variable and opens no folder; exit 3 opens nothing, and a retry with the same title returns the same spec | `ID SPEC` and `resolve_spec`'s |
-| `host_where` | runs at sourcing: `ink host where` → `folder` at 0 (its clock, `NOW` and `TODAY`, in the hub's `zone`), `stopped` at any other exit (3, or 142 when the alarm cut it) that printed a `host:` line, or at 0 with no `notes_dir`; `vault` otherwise; returns 3 when stopped | `FLOW_MODE HOST_*` |
-| `host_notes <ID>` | `ink host notes <ID>`: the hub's notes into `notes_dir/<ID>`, never over one changed here | `NOTES_FRESH NOTES_SOURCE NOTES_AS_OF` |
+| `bump <step> <status> <line>` | the spec's and the index's frontmatter, a log line in both, *Where it stands* in the summary; through `agentink-cli spec move` when the hub knows the project. On a host step `done` is refused | — |
+| `register_spec` | `agentink-cli spec new <spec file>`, so the hub reads a new spec at once; nothing on a host | — |
+| `spec_new_title <title> [mode] [level]` | on a host only: `agentink-cli spec new --title`, the hub numbers the spec and the daemon writes it into this worktree's specs directory; the printed `path` must be there with the printed id, and in this worktree's `SPEC_ROOT` (compared with `pwd -P`; the clone's is refused, naming it), and the file `resolve_spec` would take (`spec_find`), then `resolve_spec` on it; a refusal sets no variable and opens no folder; exit 3 opens nothing, and a retry with the same title returns the same spec | `ID SPEC` and `resolve_spec`'s |
+| `host_where` | runs at sourcing: `agentink-cli host where` → `folder` at 0 (its clock, `NOW` and `TODAY`, in the hub's `zone`), `stopped` at any other exit (3, or 142 when the alarm cut it) that printed a `host:` line, or at 0 with no `notes_dir`; `vault` otherwise; returns 3 when stopped | `FLOW_MODE HOST_*` |
+| `host_notes <ID>` | `agentink-cli host notes <ID>`: the hub's notes into `notes_dir/<ID>`, never over one changed here | `NOTES_FRESH NOTES_SOURCE NOTES_AS_OF` |
 | `reopen <actor> <why>` | appends *work started: <why>* to a note that ends in *feedback written*, so `next_actor` runs that actor again; does nothing for a note that is open or does not exist. Every send-back is `bump` and then this | — |
 | `set_mode <session\|subagents>` | the spec's `mode:` and the index's, the index read first so a refused one leaves the spec as it was | `MODE` |
 | `set_level <light\|medium\|high> "<who>: <why>"` | the spec's `level:` and a log line `level <level> — <who>: <why>`; refuses an unknown level, a missing who or spec file, anyone but `owner` going below the last level the owner set, and anyone but `owner` lowering it once the step is developer, qa or done | `LEVEL` |
@@ -94,7 +94,7 @@ below). Then the functions:
 
 ## On a host (folder mode, INK-19)
 
-A host mission's directory has no Obsidian. At sourcing `host_where` asks `ink host where`:
+A host mission's directory has no Obsidian. At sourcing `host_where` asks `agentink-cli host where`:
 
 - **0** — this directory is on a host: `FLOW_MODE=folder`. The notes, the index and the
   summary are files under `$HOST_NOTES/<ID>/`, written through a file beside them and a
@@ -106,17 +106,17 @@ A host mission's directory has no Obsidian. At sourcing `host_where` asks `ink h
   no answer in time writes the spec here, and the daemon sends it later. Log times are in
   the hub's zone. `bump done` is refused: a spec closes on the Mac. A new spec is
   `spec_new_title`; the spec file and the extra file never enter a commit, and `main`
-  comes in by `ink host merge-main`.
+  comes in by `agentink-cli host merge-main`.
 - **3** with a `host:` line (read from the local file even with the daemon down), or an
   alarm-cut call that printed one — a host whose daemon does not answer:
-  `FLOW_MODE=stopped`, sourcing returns 3, and every writer refuses, naming `ink host run`.
+  `FLOW_MODE=stopped`, sourcing returns 3, and every writer refuses, naming `agentink-cli host run`.
   Exit 3 with no `host:` line is not a host: the vault. Exit 0 with no `notes_dir` stops
-  too (an `ink` older than the daemon).
-- **1** (not a host, from a local file) and **2** (an `ink` without `host`), or no `ink`:
+  too (an `agentink-cli` older than the daemon).
+- **1** (not a host, from a local file) and **2** (an `agentink-cli` without `host`), or no `agentink-cli`:
   the vault, byte for byte as before; `flow.test.sh` compares a run against the
   `flow.sh` of `FLOW_BASELINE` (default `28bedd4`, the commit before folder mode).
 
-On a host, sourcing, `open_note`, `bump`, `set_level` and `register_spec` survive a caller's `set -e` and `set -u` in bash and zsh: an `ink` exit is caught
+On a host, sourcing, `open_note`, `bump`, `set_level` and `register_spec` survive a caller's `set -e` and `set -u` in bash and zsh: an `agentink-cli` exit is caught
 as `rc=0; out=$(…) || rc=$?`, never as `out=$(…); rc=$?`.
 
 ## Legacy folders

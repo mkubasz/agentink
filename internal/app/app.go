@@ -1,6 +1,6 @@
-// Package app is inkd's composition root: it opens the store, builds the bus
+// Package app is agentink-service's composition root: it opens the store, builds the bus
 // and the projections, replays the logs, wires the slices to routes, and
-// exposes the handler and the lifecycle. cmd/inkd is a thin shell over it.
+// exposes the handler and the lifecycle. cmd/agentink-service is a thin shell over it.
 package app
 
 import (
@@ -463,7 +463,7 @@ func (a *App) WatchSpecs(ctx context.Context) {
 	watchspecs.New(a.registry, a.scanner, a.specstore, a.notifySpecsRescanned, 0, a.logger).Run(ctx)
 }
 
-// ShareHandler is the readers' WebDAV tree, served by inkd on its own listener.
+// ShareHandler is the readers' WebDAV tree, served by agentink-service on its own listener.
 func (a *App) ShareHandler() http.Handler { return a.share }
 
 // ShareURL is what the owner types into a reader.

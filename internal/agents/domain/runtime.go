@@ -26,7 +26,7 @@ var (
 	ErrMissionAlreadyActive = errors.New("agents: mission is already active")
 	ErrMissionTerminal      = errors.New("agents: mission already in terminal state")
 	ErrMaxActiveMissions    = errors.New("agents: active mission limit reached")
-	ErrLaunchDisabled       = errors.New("agents: live agent launch is disabled (start inkd with --enable-agent-launch)")
+	ErrLaunchDisabled       = errors.New("agents: live agent launch is disabled (start agentink-service with --enable-agent-launch)")
 )
 
 // RuntimeCapabilities reports which optional lifecycle operations a Runtime supports.

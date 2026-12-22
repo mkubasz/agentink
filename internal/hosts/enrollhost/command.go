@@ -1,4 +1,4 @@
-// Package enrollhost is the slice behind `ink host add`, `allow`, `revoke` and
+// Package enrollhost is the slice behind `agentink-cli host add`, `allow`, `revoke` and
 // `join`: who may call the hub from another machine, and for which projects
 // (ADR 0022). It also checks every call of a machine that has joined.
 package enrollhost

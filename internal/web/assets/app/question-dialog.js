@@ -528,7 +528,7 @@ export function createQuestionDialogController(ctx) {
         'div',
         { class: 'agent-note-row' },
         el('span', { class: 'agent-note-key' }, 'Odbiór agenta:'),
-        el('code', { class: 'md-code' }, `ink answer ${q.question_id} --json`),
+        el('code', { class: 'md-code' }, `agentink-cli answer ${q.question_id} --json`),
       ),
     );
     if (q.words) {

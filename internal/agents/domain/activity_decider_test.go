@@ -143,11 +143,11 @@ func TestDecideActivityState_AgyBypassSandboxCommandPermission(t *testing.T) {
 		Agent: AgentAgy,
 		Kind:  api.ActivityToolStart,
 		Tool:  toolRunCommand,
-		Input: &api.ClippedText{Text: `{"BypassSandbox":true,"CommandLine":"./bin/ink ask --project agentink q4.json"}`},
+		Input: &api.ClippedText{Text: `{"BypassSandbox":true,"CommandLine":"./bin/agentink-cli ask --project agentink q4.json"}`},
 	}
 
 	permState, changed := DecideActivityState(cur, bypass)
-	if !changed || permState.State != ActivityAwaitingPermission || permState.Tool != toolRunCommand || permState.Detail != "./bin/ink ask --project agentink q4.json" {
+	if !changed || permState.State != ActivityAwaitingPermission || permState.Tool != toolRunCommand || permState.Detail != "./bin/agentink-cli ask --project agentink q4.json" {
 		t.Fatalf("bypass run_command = (%+v, %v), want awaiting_permission with command detail", permState, changed)
 	}
 

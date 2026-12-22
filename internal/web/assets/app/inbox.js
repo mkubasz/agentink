@@ -863,7 +863,7 @@ export function createInboxView(ctx) {
               ms.activity_detail ? el('pre', { class: 'inbox-perm-cmd' }, el('code', {}, ms.activity_detail)) : null,
               quickButtons.length
                 ? el('div', { class: 'inbox-perm-actions' }, ...quickButtons)
-                : el('p', { class: 'mono-meta' }, 'Enable --enable-agent-launch on inkd to approve directly from Inbox.'),
+                : el('p', { class: 'mono-meta' }, 'Enable --enable-agent-launch on agentink-service to approve directly from Inbox.'),
             )
           : null;
 
@@ -946,7 +946,7 @@ export function createInboxView(ctx) {
   }
 
   /* Withdraw = append QuestionWithdrawn; the question leaves every inbox view and
-     an agent polling `ink answer` sees status "withdrawn". */
+     an agent polling `agentink-cli answer` sees status "withdrawn". */
   async function withdrawQuestions(rows, label) {
     if (!rows.length) return;
     const prompt = rows.length === 1 ? `Withdraw this question?\n\n${rows[0].title}` : `Withdraw ${rows.length} open questions in ${label}?`;

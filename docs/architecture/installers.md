@@ -20,3 +20,12 @@ installer/
 - `just` is the only entry point (`packages`, `package-arch`, `release-*`,
   `install-release`, `openshell-*`); no script path is documented elsewhere.
 - Behaviour and package contents are unchanged by the move (ADR 0023).
+
+## Unit name migration
+
+The systemd units are named `agentinkd.service` (system, user and manual installs). Older installs used
+`agentink-web.service` (DEB and user service) and `agentink.service` (`deploy/install-systemd.sh`). The
+installers move over on their own: the DEB `preinst` stops the old unit and `postinst` carries its enabled
+state to the new one; `install-user.sh` disables and removes the old user unit; `install-systemd.sh`
+refuses to run while either unit is active and then removes the old unit file. Package name, data
+directories and `agentink-web-cli` keep their `agentink-web` names, so no data moves.

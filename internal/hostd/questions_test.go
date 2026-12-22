@@ -33,7 +33,7 @@ const (
 	statusAsked  = "asked"
 )
 
-// question is what `ink ask` sends from a mission's agent.
+// question is what `agentink-cli ask` sends from a mission's agent.
 func questionOf(mission, round string) json.RawMessage {
 	q := map[string]any{
 		"kind": "decision", "title": "Which port?",
@@ -116,7 +116,7 @@ func notFound(err error) bool {
 	return errors.As(err, &e) && e.Status == http.StatusNotFound
 }
 
-// TestHostQuestion_AskedOfflineArrivesOnce: `ink ask` on the machine takes its
+// TestHostQuestion_AskedOfflineArrivesOnce: `agentink-cli ask` on the machine takes its
 // number from the daemon while the link is down, and the hub takes the question
 // once when it is back, though the machine sends it twice.
 func TestHostQuestion_AskedOfflineArrivesOnce(t *testing.T) {
@@ -158,7 +158,7 @@ func TestHostQuestion_AskedOfflineArrivesOnce(t *testing.T) {
 // TestHostQuestion_AskedByHandIsAnsweredOnTheMachine: a session opened by hand on
 // the machine, of no mission, asks while the link is down. Its question is of the
 // project its directory is in and reaches the hub once; the answer wakes nobody,
-// and `ink answer` on the machine has it.
+// and `agentink-cli answer` on the machine has it.
 func TestHostQuestion_AskedByHandIsAnsweredOnTheMachine(t *testing.T) {
 	t.Parallel()
 
@@ -196,7 +196,7 @@ func TestHostQuestion_AskedByHandIsAnsweredOnTheMachine(t *testing.T) {
 	defer cancel()
 
 	if q, err := c.WaitQuestion(wait, id); err != nil || q.Status != "delivered" || len(q.Answer) == 0 {
-		t.Fatalf("ink answer on the machine: %+v, %v", q, err)
+		t.Fatalf("agentink-cli answer on the machine: %+v, %v", q, err)
 	}
 
 	if got := rex.typedInto("m1"); len(got) > 0 {
@@ -287,7 +287,7 @@ func call(t *testing.T, socket, path string) int {
 }
 
 // TestHostAnswers_RoundWakesOnce: the answers of one round wake the agent once,
-// with the question ids and `ink answer` only, and `ink ask --wait` there hears it.
+// with the question ids and `agentink-cli answer` only, and `agentink-cli ask --wait` there hears it.
 func TestHostAnswers_RoundWakesOnce(t *testing.T) {
 	t.Parallel()
 
@@ -317,7 +317,7 @@ func TestHostAnswers_RoundWakesOnce(t *testing.T) {
 	}
 
 	for _, id := range ids {
-		if !strings.Contains(typed[0], "ink answer "+id+" --json") || strings.Contains(typed[0], "A — ") {
+		if !strings.Contains(typed[0], "agentink-cli answer "+id+" --json") || strings.Contains(typed[0], "A — ") {
 			t.Fatalf("typed %q", typed[0])
 		}
 

@@ -9,7 +9,7 @@ import (
 
 func TestHubLifecycle(t *testing.T) {
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "inkd")
+	bin := filepath.Join(dir, "agentink-service")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}

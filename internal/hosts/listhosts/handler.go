@@ -1,4 +1,4 @@
-// Package listhosts is the slice behind `ink host ls` and the panel's machines.
+// Package listhosts is the slice behind `agentink-cli host ls` and the panel's machines.
 package listhosts
 
 import (

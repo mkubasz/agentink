@@ -89,7 +89,7 @@ owner answers or says "go with the recommendations".
    b. Uczenie ciągłe po każdej odpowiedzi (ryzyko zapominania i dryfu indeksu; niezalecane na starcie).
 
 ## Plan
-- [ ] **1. Owner decisions:** send the five questions above to the Inbox with `ink ask`, one round.
+- [ ] **1. Owner decisions:** send the five questions above to the Inbox with `agentink-cli ask`, one round.
   Proof: answers recorded under `## Clarify`.
 - [ ] **2. Evaluation set:** build `eval/encoder/` from `docs/` and the specs (about 120 queries, half
   Polish, half English, some mixed; split by document; human-reviewed labels). Proof: the file set and

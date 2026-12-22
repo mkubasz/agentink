@@ -32,7 +32,7 @@ ADR 0011 keeps projects separate and lets them meet by contract.
   dependencies: a registered project, a path in it and a note.
 - The only write route is on the panel's HTTP listener behind `LocalLaunchGuard`
   (`internal/platform/httpapi/listen.go:67`). The Unix socket has the
-  read alone, which is what `ink module ls` uses; MCP has no tool for the map.
+  read alone, which is what `agentink-cli module ls` uses; MCP has no tool for the map.
 - The map informs. It never stops, messages or reconfigures an agent. A
   dependency lets the agent read the named path; a change there is asked for in
   the Inbox.
@@ -58,7 +58,7 @@ ADR 0011 keeps projects separate and lets them meet by contract.
   a new event or an added optional field.
 - Moving to a file later means exporting a handful of paths and a new ADR.
 - The map reaches only missions that the hub launches. A session opened by hand
-  gets no block and has to run `ink module ls`.
+  gets no block and has to run `agentink-cli module ls`.
 - The "Critical module" note in the Changes tab is only as good as the hub's
   knowledge of who wrote a file. Claude Code now writes files by shell command,
   which the hub does not recognise: such a file is marked "author unknown" while

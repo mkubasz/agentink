@@ -372,7 +372,7 @@ export function createWorldMapController(ctx) {
         'span',
         { class: 'world-add-label' },
         el('span', { class: 'world-add-title' }, addCityTitle),
-        el('span', { class: 'world-add-sub' }, nextSlot ? nextSlot.name : 'Generate ink CLI'),
+        el('span', { class: 'world-add-sub' }, nextSlot ? nextSlot.name : 'Generate agentink-cli CLI'),
       ),
     );
     if (nodesRoot) nodesRoot.replaceChildren(...pins, addPin);

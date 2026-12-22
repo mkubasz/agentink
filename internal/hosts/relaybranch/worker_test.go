@@ -637,7 +637,7 @@ func TestBranch_AddressSetContinuesWaiting(t *testing.T) {
 	got := w.push()
 	wantState(t, got, api.BranchWaiting)
 
-	if !strings.Contains(got.Error, "ink host ssh "+vps1) {
+	if !strings.Contains(got.Error, "agentink-cli host ssh "+vps1) {
 		t.Fatalf("error: %q", got.Error)
 	}
 

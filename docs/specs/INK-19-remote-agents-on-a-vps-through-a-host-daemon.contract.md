@@ -4,8 +4,8 @@ What the two builders share. MUST, SHOULD and MAY as in RFC 2119. Deleted at
 close; the lasting parts go to `contracts/host.proto`, ADR 0022 and
 `docs/architecture/remote-host.md`. Decision numbers are the architect's.
 
-**Words.** *Hub*: `inkd` on the Mac. *Host*: a registered machine (`vps-1`).
-*Daemon*: `ink host run` on it. *Item*: what the daemon sends. *Command*: what
+**Words.** *Hub*: `agentink-service` on the Mac. *Host*: a registered machine (`vps-1`).
+*Daemon*: `agentink-cli host run` on it. *Item*: what the daemon sends. *Command*: what
 the hub sends. *Settled*: an item the hub answered `accepted`, `duplicate` or
 `refused`.
 
@@ -162,9 +162,9 @@ message NotesReply   { repeated Note notes = 1; string source = 2; string as_of 
 
 - Times on the wire are RFC 3339, UTC, milliseconds. Hashes are sha256 in hex.
 - `Hello.zone` is the Mac's time zone. Lines a person reads (`## Log`) are in it on
-  both sides: `ink host where` prints it and `flow.sh` sets `TZ` before `NOW`.
-- An answer is data. The daemon stores `answer_json` for `ink answer` and wakes the
-  session with the question ids and the `ink answer <id> --json` command only.
+  both sides: `agentink-cli host where` prints it and `flow.sh` sets `TZ` before `NOW`.
+- An answer is data. The daemon stores `answer_json` for `agentink-cli answer` and wakes the
+  session with the question ids and the `agentink-cli answer <id> --json` command only.
 - A round confirmed together is one `Answers` command and one wake-up (ADR 0013,
   decision 4); a single answer is an `Answers` with one entry.
 - `origin_url` of a GitHub project is sent as `https://github.com/<owner>/<repo>.git`,
@@ -178,7 +178,7 @@ message NotesReply   { repeated Note notes = 1; string source = 2; string as_of 
 
 | gRPC code | Reason (`ErrorInfo`) | The daemon |
 |---|---|---|
-| `Unauthenticated` | `TOKEN_UNKNOWN` | keeps trying, says so in `ink host status`; missions go on |
+| `Unauthenticated` | `TOKEN_UNKNOWN` | keeps trying, says so in `agentink-cli host status`; missions go on |
 | `PermissionDenied` | `HOST_REVOKED` | stops the panel's missions, deletes the token, ends; spool and terminal sessions stay |
 | `PermissionDenied` | `INSTALL_MISMATCH` | as unknown; the hub shows it beside the host. From `Join`: the name belongs to another installation (revoke it first), or this installation has another name. The code stays valid |
 | `PermissionDenied` | `PROJECT_NOT_GRANTED` | `Spec` and `Notes` only; in `Push` it is the item's `refused` |
@@ -187,7 +187,7 @@ message NotesReply   { repeated Note notes = 1; string source = 2; string as_of 
 | `ResourceExhausted` | `TOO_LARGE` | sends the items one by one; a single item is set aside as refused |
 | any other | — | a failed call, retried (section 3) |
 
-**Port.** Off by default; `inkd --host-listen 127.0.0.1:<port>` or `AGENTINK_HOST_LISTEN`, loopback only.
+**Port.** Off by default; `agentink-service --host-listen 127.0.0.1:<port>` or `AGENTINK_HOST_LISTEN`, loopback only.
 
 **Limits.** Item: payload, text and base 1 MiB each, the rest 64 KiB. Batch: 200 items and
 2 MiB, or one item. Message: 4 MiB. Keepalive: both sides ping after 20 s of
@@ -236,13 +236,13 @@ passes an item that was not settled.
 | It leaves the spool by | When | What is left |
 |---|---|---|
 | success | `accepted` or `duplicate` | the hub's cursor for the epoch is `n` |
-| terminal failure | `refused` with a reason | moved to `refused/`, shown beside the host; a waiting `ink ask` ends with the reason, exit 1; the cursor is `n`. The hub stores the last 200 refusals with the cursor and answers `refused` again, not `duplicate`, when the number comes again: the reply may have been lost |
+| terminal failure | `refused` with a reason | moved to `refused/`, shown beside the host; a waiting `agentink-cli ask` ends with the reason, exit 1; the cursor is `n`. The hub stores the last 200 refusals with the cursor and answers `refused` again, not `duplicate`, when the number comes again: the reply may have been lost |
 | retryable failure | the call failed, or the reply ends before this item | stays first; retried after 1, 2, 4 … 10 s |
 | set aside | 6 replies in a row ended before this same item; a call that failed does not count | the daemon marks it on disk and from then on sends `skipped` under the same `n`, until a reply has a result for it. `accepted` or `duplicate` → the item goes to `refused/`, reason `hub error`. A reply that ends before `skipped` too → the hub is the one that is ill: the mark goes, the item stays |
 | replaced | a `changes` or `branch` item that was never sent, when a newer one for the mission, or for the branch, is made; `spec` and `note` as section 5 says | the newer one |
-| deletion | `ink host uninstall --discard` | nothing; the count, and every branch with commits that no `branch_settled` named, are printed first. Without `--discard` either of them is a refusal |
+| deletion | `agentink-cli host uninstall --discard` | nothing; the count, and every branch with commits that no `branch_settled` named, are printed first. Without `--discard` either of them is a refusal |
 | sweep | the spool is over 256 MB | the oldest `activity` items go and one record stands in their place: kind `gap`, `{from, to, count}`. With none left, new activity is counted in the gap and dropped; every other kind is still accepted |
-| manual retry | `ink host retry <id>` or `--project <slug>` | a refused item goes back as a new item, with a new number |
+| manual retry | `agentink-cli host retry <id>` or `--project <slug>` | a refused item goes back as a new item, with a new number |
 
 Numbers in an epoch only grow; they may have holes. The cursor is stored after the
 whole batch: a hub that dies before that takes up to 200 items once more, so a sink
@@ -256,7 +256,7 @@ knows an item it has written.
 | terminal failure | an `outcome` `refused` | the reason beside the mission, question or file |
 | retryable failure | the stream broke before an outcome | sent again at the next `Commands`, same epoch and number; the daemon's ledger makes it run once |
 | unknown | an `outcome` `uncertain`: the daemon died between writing the number and finishing | the panel says *uncertain, check on vps-1*; never sent again by itself |
-| deletion | `ink host revoke` | a waiting launch ends the mission as failed, a waiting answer stays in the question; branches as section 8 says |
+| deletion | `agentink-cli host revoke` | a waiting launch ends the mission as failed, a waiting answer stays in the question; branches as section 8 says |
 | sweep | `input` and `get_file` 60 s after they were made; a `launch` older than 10 minutes, **only at a `Commands` call whose `done` shows it was never received** | an error in the panel; the mission ends as failed, *did not reach vps-1* |
 | manual retry | the owner presses the same button again | a new command |
 
@@ -290,12 +290,12 @@ also when the clock was set back. The hub keeps 1000 epochs of a machine. An act
   know, is answered with `mission stopped` and a reason.
 - Stop for a terminal session only marks it: the hub writes `MissionStopped` and sends
   nothing. Its later items still go in its timeline; the mark stays.
-- A launch from the panel or `ink mission launch` with a host grants the project to
+- A launch from the panel or `agentink-cli mission launch` with a host grants the project to
   it (`HostProjectsSet`), so the dialog offers every registered host.
 - `reach` is the host's, not the mission's: `never_joined`, `connected` (a stream is
   open), `reconnecting` (closed for less than 60 s), `unknown` (longer),
   `incompatible`, `revoked`. A mission's `status` never changes because of it.
-- The limit is the host's own setting (`ink host run --limit`, 2 by default), sent in
+- The limit is the host's own setting (`agentink-cli host run --limit`, 2 by default), sent in
   `HostState`. The hub refuses by the last one it heard; the daemon has the last word.
 - The daemon resolves directory, skills, documents, hooks, argv and environment
   itself, with its own profiles. An unknown profile is a refusal by name; a
@@ -326,8 +326,8 @@ also when the clock was set back. The hub keeps 1000 epochs of a machine. An act
   clone is made beside its place and renamed, and a worktree has a mark beside it until
   git and its hooks are done; a marked one is made again.
 - Worktrees are in the clone, under `.agentink/worktrees/<spec or mission>`, listed
-  in `info/exclude`, so `ink` finds the project by its path as it does today.
-- `modules_block` goes out without the line that points to `ink module ls`: the map is
+  in `info/exclude`, so `agentink-cli` finds the project by its path as it does today.
+- `modules_block` goes out without the line that points to `agentink-cli module ls`: the map is
   on the Mac and the daemon does not serve it.
 - Deleting a mission's history on the Mac does not reach into the host's spool; the hub
   answers `accepted` to later `activity` items of that run and drops them.
@@ -349,7 +349,7 @@ Bases are files under the daemon's data directory; they survive a restart.
 **Reading.** `op: read` returns every open spec file of the project, or of `spec_id`,
 whose hash differs from the one in `known` (the hub's last text the daemon has), at
 most 3 MiB (`more` says there is another part), and the ids of specs closed since.
-The daemon reads when it connects, when it makes a worktree, and when `ink host
+The daemon reads when it connects, when it makes a worktree, and when `agentink-cli host
 where` is called and 30 s have passed. Then, for every copy:
 
 | The copy | The daemon |
@@ -370,7 +370,7 @@ the hub can always merge), and
  "moves": [{"step": "developer", "status": "doing", "note": "architect done: …", "at": "…"}]}
 ```
 
-`moves` are the `ink spec move` requests the daemon could not deliver, in order; when
+`moves` are the `agentink-cli spec move` requests the daemon could not deliver, in order; when
 somebody changed the step in the file itself, one more entry without a note. There
 is **at most one item per copy in the spool**. One that was never sent takes the newer
 text and the newer moves and keeps its base; "sent" is written to disk before the
@@ -389,16 +389,16 @@ The hub applies an item as one write:
 | the body, its own text is the base | takes the incoming body |
 | the body, its own text is another | merges from the base: `## Log` the union in time order, equal lines at most 2 minutes apart once; the rest `git merge-file --ours`, so its own wins a contested line |
 | a file it does not have, spec open, `.contract.md` or `.architecture.md` | creates it |
-| a file it does not have, anything else | `refused`: *closed on the Mac*, or *make it with ink spec new --title* |
+| a file it does not have, anything else | `refused`: *closed on the Mac*, or *make it with agentink-cli spec new --title* |
 | an empty base and a file it has | its own stays whole |
 
 When a contested line, or a whole text, lost, the incoming text is stored under
 `<data>/hosts/rejected/` and put on the attention list. The result goes back as
 `spec_text` with `replaces` = the hash received and the `notice`; the daemon writes it
 into that copy only when the file still has that hash, and into the others by the
-table above. It may come before the reply to the item; that reply then leaves the base alone. The agent hears a notice from its next `ink spec` command.
+table above. It may come before the reply to the item; that reply then leaves the base alone. The agent hears a notice from its next `agentink-cli spec` command.
 
-**Commands online.** `ink spec move|level|log` on the host: the daemon looks at the
+**Commands online.** `agentink-cli spec move|level|log` on the host: the daemon looks at the
 file, waits up to 4 s until that spec's queued items are settled, then calls
 `Spec`; 7 s in all, and `flow.sh` waits 8. Not settled or no answer → exit 3, and
 `flow.sh` writes locally as today; the change leaves later as a `spec` item. A
@@ -410,7 +410,7 @@ adds no line it already has.
 For an id in `closed` the daemon removes the worktree, and the ready ref with it, if it is
 clean and its last commit is on a branch of GitHub or was named by `branch_settled`.
 
-**New spec.** `ink spec new --title "<title>" [--mode <m>] [--level <l>]` →
+**New spec.** `agentink-cli spec new --title "<title>" [--mode <m>] [--level <l>]` →
 `POST /v1/projects/{slug}/specs/new` on the daemon's socket, body
 `{"title","mode","level","origin"}` → 201 `{"id","path"}`, printed as two lines
 `id: …` and `path: …`. Before it answers, the daemon writes the hub's file into the
@@ -420,14 +420,14 @@ local branch, its own `SpecChanged` history, the vault's folders when Obsidian
 answers. It writes the file with today's headings, step `analyst`, status `todo`
 and the first log line; `/spec-new` then fills `## Summary`. The same title from
 the same host while that spec is still `todo` returns the same spec. No
-connection → exit 3, nothing written. `ink spec new <path>` is refused on a host
+connection → exit 3, nothing written. `agentink-cli spec new <path>` is refused on a host
 (exit 1, names the other form) and works as today on the Mac.
 
 **When the daemon looks.** At every copy: at the end of a turn, before every `Spec`
 and `Notes` call, and every 30 s while a session is live in that directory.
 
 **In git.** Every worktree that `git worktree list` names has `skip-worktree` on
-tracked spec files and the rest in `info/exclude`. `ink host merge-main` is the
+tracked spec files and the rest in `info/exclude`. `agentink-cli host merge-main` is the
 way to take `origin/main`: it sets the spec's text aside, clears the flag, merges,
 restores text and flag; on a conflict elsewhere it restores the flag and leaves
 the conflict. The base of the copy does not change.
@@ -442,7 +442,7 @@ the conflict. The base of the copy does not change.
 - **From and to the host** the rules of section 5 hold for each note: its base, one
   item at a time, the merge, `unknown`, and that the daemon writes only over a missing
   note or over the base. A note the hub does not have is created while its spec is
-  open. A note whose text is not its base stays, and `ink host notes` says `fresh: no`.
+  open. A note whose text is not its base stays, and `agentink-cli host notes` says `fresh: no`.
 - **With the vault** the hub keeps, for each note, the last text both held (*V0*) and
   the text of a write it has begun (*W*, stored before the first call of the CLI).
   An empty answer, an error or a timeout of the CLI is *no answer*, never a text;
@@ -504,7 +504,7 @@ Only on the socket: `POST /v1/hosts`, `POST /v1/hosts/{name}/projects/{slug}`,
 INK-19; `revoke` takes all. `POST /v1/hosts` takes `{"name","ssh","projects"}` and answers 201
 `{"host","code","expires_at","listen"}`; `listen` is the hub's port, absent when it is off. For a
 registered host it makes a new code, adds the projects, and the old token works until the join. Wrong tries are counted in memory,
-so a restart of inkd starts the count again.
+so a restart of agentink-service starts the count again.
 `DELETE` answers 204, or 409 with live missions unless `?stop=true`.
 
 ```json
@@ -576,7 +576,7 @@ releases or tries again · its host connects · `HostAddressSet` · the hub star
 due. A release and a push need only the Mac's copy, not the host.
 
 1. *Whose.* An item is `refused` when its mission is another host's or a terminal session, or
-   when `repo_dir` is not absolute and made of `[A-Za-z0-9._/-]` without `..` (`ink host
+   when `repo_dir` is not absolute and made of `[A-Za-z0-9._/-]` without `..` (`agentink-cli host
    project add` refuses such a path at once). The branch is `agentink/<spec>` or
    `agentink/<mission>`, computed from the mission. It belongs to the host of the last launch
    the hub made for it; an item from another is `refused`, *the branch is on vps-2*. A mission the hub
@@ -641,7 +641,7 @@ due. A release and a push need only the Mac's copy, not the host.
    `error` holds at most 300 characters of what git or ssh said, or of the hub's own reason,
    masked like an activity record.
 
-**Revoke.** The hub opens no SSH connection to a revoked host. `ink host revoke` names every
+**Revoke.** The hub opens no SSH connection to a revoked host. `agentink-cli host revoke` names every
 branch that is not `pushed` or `dropped`, and refuses without `--stop`. With it a `waiting`
 branch becomes `failed`, *the commits stay on vps-1*; a `held` one can still be released or
 dropped. The branch then belongs to no host.
@@ -654,7 +654,7 @@ project and no record is left. A key found by the check is in that repository un
 prompts, `git push --dry-run` from the clone to the HTTPS and the SSH address of GitHub, and
 `gh auth status` when there is `gh`; a success means someone put a write credential there.
 
-## 9. Commands of `ink host`
+## 9. Commands of `agentink-cli host`
 
 | On the Mac (socket) | On the host |
 |---|---|
@@ -684,16 +684,16 @@ a reload of `sshd` and a restart of `user@<uid>`, which ends every session of th
 `no_oom_guard` reads the manager's own `oom_score_adj`, not the file. What is missing
 is a warning of the host until it is there.
 
-`ink host where` prints `key: value` lines: `host`, `project`, `repo`, `dir`,
+`agentink-cli host where` prints `key: value` lines: `host`, `project`, `repo`, `dir`,
 `spec`, `notes_dir`, `zone`, `connected` (`yes|no`), `last_contact`. `project` is
 empty outside a registered project. `--spec <ID>` makes the spec's worktree when
 there is none: from its branch on GitHub, else from `main`. Exit: `0` this machine
 is a host · `1` it is not, decided from the local file without calling anyone ·
 `3` the daemon does not answer; at `3` it still prints `host:` from the local file.
 `flow.sh` takes folder mode at `0`, stops at `3` only with a `host:` line,
-and works as today at `1` and `2` (an older `ink`).
+and works as today at `1` and `2` (an older `agentink-cli`).
 
-`ink host notes <ID>` writes fresh notes to `notes_dir/<ID>` and prints `fresh:
+`agentink-cli host notes <ID>` writes fresh notes to `notes_dir/<ID>` and prints `fresh:
 yes|no`, `source: vault|hub|local`, `as_of: <time>`.
 
 `join` works beside a running daemon, which takes up the new registration within a
@@ -706,7 +706,7 @@ and its answer and withdraw routes; `/v1/events?subject=question/…` (for `--wa
 `POST /v1/missions/{id}/activity`; `GET /v1/missions` and `/{id}` for its own;
 `/v1/specs` and `/v1/projects/{slug}/specs/{id}` (read from the spec's worktree, else
 the clone) with `move`, `log`, `level`, and the new `specs/new`. Any other route is
-404, *not on a host*. Offline: `ink ask` gets an id and exit 0, or 4 with `--wait`.
+404, *not on a host*. Offline: `agentink-cli ask` gets an id and exit 0, or 4 with `--wait`.
 Another host's or the Mac's question, mission or answer is 404.
 
 ## 10. Events
@@ -747,7 +747,7 @@ Each is a test named in the plan; the numbers in brackets are its tasks.
    reports `done` if Rex knows the block and the mission's program is in it (section 4),
    `uncertain` if not.
 6. **Shutdown (2).** GIVEN an open `Commands` stream and a `Push` inside a sink WHEN
-   `inkd` gets SIGTERM THEN the stream ends, the `Push` finishes or is cancelled
+   `agentink-service` gets SIGTERM THEN the stream ends, the `Push` finishes or is cancelled
    whole, and the stores close after it, within the shutdown budget.
 7. **Slow clone (4).** GIVEN a clone of 40 s WHEN the dialog launches THEN it returns
    after 20 s with `launching`, the note says `cloning`, and the Mac can launch
@@ -777,7 +777,7 @@ Each is a test named in the plan; the numbers in brackets are its tasks.
     pushed, `held` names `próba`; after its release both are on the remote.
 14. **Rebased after a release (7).** GIVEN a released finding and a rebase that keeps
     the same match THEN the push goes out with the lease.
-15. **Main merged (7, 11).** GIVEN `main` changed the same spec WHEN `ink host
+15. **Main merged (7, 11).** GIVEN `main` changed the same spec WHEN `agentink-cli host
     merge-main` runs and the turn ends THEN the push goes out and the spec keeps the
     hub's text.
 16. **GitHub away (7).** GIVEN a push that fails on the network at the last turn THEN it
@@ -787,7 +787,7 @@ Each is a test named in the plan; the numbers in brackets are its tasks.
     question for `rex` THEN the item is refused and no event is written.
 18. **Obsidian off, then on (13).** GIVEN `AGENTINK_OBSIDIAN_BACKUP=off` and the
     analyst's note v2 on the hub while the vault has v1 WHEN the researcher starts there
-    THEN `ink host notes` gives v2 with `source: hub`, and the spec dialog shows it.
+    THEN `agentink-cli host notes` gives v2 with `source: hub`, and the spec dialog shows it.
     WHEN Obsidian is turned on and the next actor starts at once THEN it gets v2 and so
     does the vault.
 19. **Owner's correction (13).** GIVEN the owner changed a line of `summary.md` in
@@ -797,7 +797,7 @@ Each is a test named in the plan; the numbers in brackets are its tasks.
 20. **Backlog (13).** GIVEN 30 MB of activity queued before the analyst's note WHEN the
     next actor starts THEN it never gets an older note than the one on its disk.
 21. **Round of answers (6).** GIVEN 4 questions confirmed together WHEN they reach the
-    host THEN the session is woken once and `ink answer` gives all 4.
+    host THEN the session is woken once and `agentink-cli answer` gives all 4.
 22. **Write cut short (13).** GIVEN a 150 KB note and a Mac that sleeps after its third
     piece WHEN it wakes THEN the note is written again and the hub's copy is whole. GIVEN
     Obsidian that answers with nothing THEN no copy changes.

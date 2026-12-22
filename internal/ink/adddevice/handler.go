@@ -1,4 +1,4 @@
-// Package adddevice is the slice behind `ink device add`: a reader gets a name,
+// Package adddevice is the slice behind `agentink-cli device add`: a reader gets a name,
 // a device profile, the projects it may see and a token shown once.
 package adddevice
 

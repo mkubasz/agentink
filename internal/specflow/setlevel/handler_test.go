@@ -35,7 +35,7 @@ func (p *pubSpy) Publish(_ context.Context, e eventlog.Envelope) error {
 	return nil
 }
 
-// R16 (D6): `ink spec level` writes level: where flow.sh would (before
+// R16 (D6): `agentink-cli spec level` writes level: where flow.sh would (before
 // branch: when absent) and one log line in flow.sh's own shape, so flow.sh's
 // floor rule still reads it; the event says level and its origin.
 func TestSetLevelWritesFrontmatterAndLogLine(t *testing.T) {

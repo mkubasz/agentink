@@ -13,7 +13,7 @@ link between the two will break for hours while the agent works.
 
 Earlier decisions stand in the way, each for a reason that held on one machine:
 
-- No spool: a record made while `inkd` is down is dropped, and `ink ask` fails
+- No spool: a record made while `agentink-service` is down is dropped, and `agentink-cli ask` fails
   (ADR 0016, decision 6; ADR 0005, *Single writer* and alternative D3 C).
 - Protobuf and gRPC rejected as a second description language for six JSON files,
   and contract types written by hand (ADR 0008).
@@ -37,23 +37,23 @@ What this record changes in them, for host missions and nothing else:
 |---|---|---|
 | 0001, *Bus* and *Consequences* | no retry queue; what is not in the log is a bug | the link has durable queues, and cursors, notes and rejected texts are files beside the log |
 | 0001, composition | `internal/app` alone | `internal/hostd` on the machine |
-| 0005, *Single writer*, D3 C | `ink ask` exits 3 without `inkd`; no spool | on the machine the daemon takes the question and keeps it |
+| 0005, *Single writer*, D3 C | `agentink-cli ask` exits 3 without `agentink-service`; no spool | on the machine the daemon takes the question and keeps it |
 | 0008 | no protobuf; types by hand | `host.proto` and generated types for the link |
 | 0012, decision 2 | files in the repository are the only source | notes written on a host have their source in the hub's data |
 | 0012, decision 4 | the panel's port and the socket | a third listener, for machines only |
 | 0012, decision 5, D2 | the vault is a backup, no two-way sync | the hub also reads a spec's notes back, at the start of an actor and while a note waits |
 | 0013, decision 3 | three missed checks fail a mission; Stop acts on a recorded block | the daemon says how a mission ended; Stop is a command that waits |
 | 0016, decision 2 | hooks are added at launch by the hub | the machine has account-wide hooks, installed once |
-| 0016, decision 3 | activity content in one place, `inkd` its only writer | it also waits in the machine's spool, masked; deleting history on the Mac does not reach it |
+| 0016, decision 3 | activity content in one place, `agentink-service` its only writer | it also waits in the machine's spool, masked; deleting history on the Mac does not reach it |
 | 0016, decision 6 | no spool | a spool of 256 MB |
 | 0016, decision 7, RQ1 A | `flow.sh` writes the board and `_index.md`; the hub's copier does not | on a machine `flow.sh` writes notes into a folder, and the hub carries them to the vault |
-| 0021 | a session can run `ink module ls` | not on a machine; a mission gets the block at launch |
+| 0021 | a session can run `agentink-cli module ls` | not on a machine; a mission gets the block at launch |
 
 One wake-up for a round of answers (ADR 0013, decision 4) stays as it is.
 
 ## Decision
-- **The machine dials, the hub listens on loopback.** `ink host run` on the VPS
-  connects to a separate port of `inkd`, off by default, bound to 127.0.0.1 only.
+- **The machine dials, the hub listens on loopback.** `agentink-cli host run` on the VPS
+  connects to a separate port of `agentink-service`, off by default, bound to 127.0.0.1 only.
   The way there is an SSH tunnel that the Mac opens (`ssh -R`, Q24 A). The port
   serves one gRPC service, `HostLink`, and nothing of the panel or the Inbox.
 - **gRPC with protobuf, for this link alone** (Q20 C, against the recommendation
@@ -67,7 +67,7 @@ One wake-up for a round of answers (ADR 0013, decision 4) stays as it is.
   ones; at every connect the two also compare their missions. A command runs at
   most once. On the Mac there is still no spool.
 - **For the agent the daemon is the hub.** It serves the same routes on a local
-  socket, so `ink` and the hooks do not change. It builds the brief and the
+  socket, so `agentink-cli` and the hooks do not change. It builds the brief and the
   command itself, from the clone, the skills and the profiles of its own machine.
 - **No connection is a state of the machine.** Missions on it stay as they are.
 - **The hub keeps the one copy of a spec and of the notes written on a host.** It
@@ -160,7 +160,7 @@ for the probe machine, never shipped, so ADR 0002's rule does not cover it.
   longest pause between reconnects: every knock on the port puts the check off, and
   with 15 s against a pause of 10 s `sshd` never let go (measured).
 - Spec files are kept out of the agent's branch by a git flag, and `git merge
-  origin/main` then refuses when `main` changed the same spec. `ink host
+  origin/main` then refuses when `main` changed the same spec. `agentink-cli host
   merge-main` is the way around it.
 - A spec is closed on the Mac only: closing commits to `main` and writes the vault.
 - The Linux trial ran on 2026-12-19 and 20: Rex, the hooks, the tunnel and the stream

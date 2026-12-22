@@ -1,6 +1,6 @@
 // Package deliveranswer reacts asynchronously to live AnswerConfirmed events
 // and wakes active Rex agent sessions carrying ONLY question_id and
-// `ink answer <id> --json` (never owner answer words; security.md §3 #13).
+// `agentink-cli answer <id> --json` (never owner answer words; security.md §3 #13).
 // A question asked on a registered machine goes back to that machine instead,
 // as one command for each confirmed round, whose daemon wakes the agent there
 // (ADR 0022).
@@ -654,7 +654,7 @@ func buildRexPromptArgs(ref domain.AgentRef, prompt string) ([]string, []string,
 }
 
 // rexSession names the session to look for the pane in. Without it, and while
-// inkd's own REX_BLOCK is a live pane, rex searches only that pane's session.
+// agentink-service's own REX_BLOCK is a live pane, rex searches only that pane's session.
 // Rex takes a full block id for the session that holds the block now, which
 // stays right when the pane has moved.
 func rexSession(ref domain.AgentRef) string {

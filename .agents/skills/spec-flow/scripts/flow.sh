@@ -20,7 +20,7 @@ NOW=$(date '+%Y-%m-%d %H:%M'); TODAY=$(date '+%Y-%m-%d')
 FOLD=${FOLD:-0}                                  # 1 in /spec and the actor commands: they may fold a legacy folder
 # vault: the notes are in Obsidian (the Mac) · folder: a host mission's directory (INK-19),
 # the notes are files the daemon carries to the hub · stopped: a host whose daemon does not
-# answer. host_where, at the end of this file, decides; it leaves vault unless ink says host.
+# answer. host_where, at the end of this file, decides; it leaves vault unless agentink-cli says host.
 FLOW_MODE=vault; HOST_PROJECT=''; HOST_SPEC=''; HOST_NOTES=''; HOST_ZONE=''; HOST_DIR=''; FLOW_STOP=''
 
 # --- the vault -----------------------------------------------------------------
@@ -200,7 +200,7 @@ open_note() {                                    # $1 = actor, $2 = hard|balance
   obs create path="$p" content="$(printf -- '---\nticket: %s\nactor: %s\ncritic: %s\n---\n`#spec/%s` · `#actor/%s`\n\n# %s\n\n## Work\n\n## Clarify\n\n'"$c"'## Feedback\n\n## Log\n- %s — opened' "$ID" "$1" "$2" "$ID" "$1" "$3" "$NOW")" >/dev/null
 }
 
-# An actor on a host starts from the hub's notes (D18): `ink host notes` brings them into
+# An actor on a host starts from the hub's notes (D18): `agentink-cli host notes` brings them into
 # the folder, never over a note changed here. The note's log says when they are not fresh,
 # and which earlier actors left no note here (a spec led on the Mac keeps them in the vault).
 open_note_folder() {                             # open_note's folder mode; same arguments
@@ -210,7 +210,7 @@ open_note_folder() {                             # open_note's folder mode; same
   [ "$had" = 1 ] || { c='## Critique\n\n'; [ "$2" = none ] && c=''
     obs create path="$p" content="$(printf -- '---\nticket: %s\nactor: %s\ncritic: %s\n---\n`#spec/%s` · `#actor/%s`\n\n# %s\n\n## Work\n\n## Clarify\n\n'"$c"'## Feedback\n\n## Log\n- %s — opened' "$ID" "$1" "$2" "$ID" "$1" "$3" "$NOW")" >/dev/null || return 1; }
   # One line a change of state: an actor opened again with the same stale copy adds none.
-  if [ "$rc" -ne 0 ]; then msg="notes not brought from the hub (ink host notes exit $rc): the copies on this machine"
+  if [ "$rc" -ne 0 ]; then msg="notes not brought from the hub (agentink-cli host notes exit $rc): the copies on this machine"
   elif [ "$NOTES_FRESH" != yes ]; then msg="notes not fresh: source ${NOTES_SOURCE:-?}, as of ${NOTES_AS_OF:-?}"
   else msg="notes fresh: source ${NOTES_SOURCE:-?}, as of ${NOTES_AS_OF:-?}"; fi
   last=$(sed -nE 's/^- [0-9-]+ [0-9:]+ — (notes (not )?(fresh|brought).*)/\1/p' "$p" | tail -1)
@@ -273,18 +273,18 @@ move_card() {                                    # $1 = column, $2 = " " or "x"
 
 # --- the hub (INK-8 R16) -----------------------------------------------------------
 
-# The spec file is written through ink when this repository is a project inkd knows,
+# The spec file is written through agentink-cli when this repository is a project agentink-service knows,
 # so the board moves at once; the vault stays flow.sh's (the hub skips origin flow).
 ink_bin() {
   if [ -n "${AGENTINK_BIN:-}" ]; then echo "$AGENTINK_BIN"
-  elif [ -x "$REPO/.bin/ink" ]; then echo "$REPO/.bin/ink"
-  else command -v ink; fi
+  elif [ -x "$REPO/.bin/agentink-cli" ]; then echo "$REPO/.bin/agentink-cli"
+  else command -v agentink-cli; fi
 }
 
 ink_call() { perl -e 'alarm shift; exec @ARGV' -- "${FLOW_INK_ALARM:-10}" "$(ink_bin)" --timeout "${FLOW_INK_TIMEOUT:-3s}" "$@"; }
 
-# hub_write <ink args…>: 0 = the hub wrote it; 1 = the hub refused (it said why on
-# stderr: write nothing); 2 = write locally (no ink, no project, or no answer).
+# hub_write <agentink-cli args…>: 0 = the hub wrote it; 1 = the hub refused (it said why on
+# stderr: write nothing); 2 = write locally (no agentink-cli, no project, or no answer).
 hub_write() {
   local out slug rc
   case $FLOW_MODE in
@@ -293,20 +293,20 @@ hub_write() {
   esac
   [ -n "$(ink_bin)" ] || return 2
   out=$(ink_call project list 2>/dev/null); rc=$?
-  [ $rc -eq 0 ] || { echo "spec-flow: inkd did not answer (ink exit $rc): writing locally" >&2; return 2; }
+  [ $rc -eq 0 ] || { echo "spec-flow: agentink-service did not answer (agentink-cli exit $rc): writing locally" >&2; return 2; }
   slug=$(printf '%s\n' "$out" | awk -v r="$REPO" '{i=index($0, " " r); if (i > 0 && substr($0, i+1) == r) {print $1; exit}}')
   [ -n "$slug" ] || return 2
   ink_call "$@" --project "$slug" --origin flow >/dev/null; rc=$?
   case $rc in
     0) return 0;;
     1) return 1;;
-    *) echo "spec-flow: inkd did not answer (ink exit $rc): writing locally" >&2; return 2;;
+    *) echo "spec-flow: agentink-service did not answer (agentink-cli exit $rc): writing locally" >&2; return 2;;
   esac
 }
 
-# On a host the project is the one `ink host where` named for this directory: a mission's
-# worktree is no path `ink project list` holds. The daemon waits for the hub up to 7 s, so
-# ink gets 8. Exit 3 is no answer in time: written here, the daemon sends the file later.
+# On a host the project is the one `agentink-cli host where` named for this directory: a mission's
+# worktree is no path `agentink-cli project list` holds. The daemon waits for the hub up to 7 s, so
+# agentink-cli gets 8. Exit 3 is no answer in time: written here, the daemon sends the file later.
 hub_write_host() {
   local rc=0
   [ -n "$HOST_PROJECT" ] || { echo "spec-flow: this directory is in no project of the host: writing locally" >&2; return 2; }
@@ -314,7 +314,7 @@ hub_write_host() {
   case $rc in
     0) return 0;;
     1) return 1;;
-    *) echo "spec-flow: the hub did not answer in time (ink exit $rc): written here, the daemon sends it later" >&2; return 2;;
+    *) echo "spec-flow: the hub did not answer in time (agentink-cli exit $rc): written here, the daemon sends it later" >&2; return 2;;
   esac
 }
 
@@ -343,10 +343,10 @@ spec_new_title() {
   case $rc in
     0) ;;
     1) return 1;;
-    *) echo "spec-flow: the hub did not answer (ink exit $rc): no spec opened; try again when ink host where says connected: yes — the same title returns the same spec while it is todo, so a retry opens no second one" >&2; return 1;;
+    *) echo "spec-flow: the hub did not answer (agentink-cli exit $rc): no spec opened; try again when agentink-cli host where says connected: yes — the same title returns the same spec while it is todo, so a retry opens no second one" >&2; return 1;;
   esac
   id=$(printf '%s\n' "$out" | sed -n 's/^id: *//p' | head -1); file=$(printf '%s\n' "$out" | sed -n 's/^path: *//p' | head -1)
-  [ -n "$id" ] && [ -n "$file" ] || { echo "spec-flow: ink spec new printed no id: and path: lines" >&2; return 1; }
+  [ -n "$id" ] && [ -n "$file" ] || { echo "spec-flow: agentink-cli spec new printed no id: and path: lines" >&2; return 1; }
   [ -f "$file" ] && grep -qx "id: $id" "$file" \
     || { echo "spec-flow: the hub opened $id, but $file is not here with that id: run resolve_spec $id once the daemon has written it" >&2; return 1; }
   there=$(cd "$(dirname "$file")" && pwd -P) || :; here=$(cd "$SPEC_ROOT" 2>/dev/null && pwd -P) || :
@@ -457,7 +457,7 @@ resolve_spec() {                                 # $1 = ID, or empty for the ope
   ID="$1"
   if [ -z "$ID" ] && [ "$FLOW_MODE" = folder ]; then   # a host's branch is agentink/…, never the spec's branch: field
     ID=$HOST_SPEC
-    [ -n "$ID" ] || { echo "No spec for this directory: ink host where names none; give the ID"; return 1; }
+    [ -n "$ID" ] || { echo "No spec for this directory: agentink-cli host where names none; give the ID"; return 1; }
   fi
   if [ -n "$ID" ]; then
     SPEC=$(spec_find "$ID")
@@ -623,9 +623,9 @@ board_sync() {                                   # rebuild this repository's car
 
 clock() { if [ -n "$HOST_ZONE" ]; then TZ="$HOST_ZONE" date "$@"; else date "$@"; fi; }   # the hub's zone on a host, so a log reads in one zone
 
-# `ink host where` decides the mode: 0 this directory is on a host (folder mode, the times
+# `agentink-cli host where` decides the mode: 0 this directory is on a host (folder mode, the times
 # in the hub's zone) · 3 a host whose daemon does not answer (stopped: nothing is written)
-# · 1 not a host, from a local file, and 2 an ink without `host`: the vault, as before.
+# · 1 not a host, from a local file, and 2 an agentink-cli without `host`: the vault, as before.
 # Any other exit (3, or 142 when the alarm cut a hung one) stops only when `host:` came:
 # on a host the line is read from the local file even when the daemon is down (§9).
 host_where() {
@@ -642,11 +642,11 @@ $out
 EOF2
   if [ "$rc" != 0 ]; then
     [ -n "$host" ] || { HOST_PROJECT=''; HOST_SPEC=''; HOST_NOTES=''; HOST_ZONE=''; HOST_DIR=''; return 0; }
-    FLOW_MODE=stopped; FLOW_STOP="this machine is host $host and its daemon does not answer (ink host where exit $rc): start it with 'ink host run', then run this again; nothing was written"
+    FLOW_MODE=stopped; FLOW_STOP="this machine is host $host and its daemon does not answer (agentink-cli host where exit $rc): start it with 'agentink-cli host run', then run this again; nothing was written"
     echo "spec-flow: $FLOW_STOP" >&2; return 3
   fi
   if [ -z "$HOST_NOTES" ]; then
-    FLOW_MODE=stopped; FLOW_STOP="ink host where named no notes_dir: this ink is older than the daemon"
+    FLOW_MODE=stopped; FLOW_STOP="agentink-cli host where named no notes_dir: this agentink-cli is older than the daemon"
     echo "spec-flow: $FLOW_STOP" >&2; return 3
   fi
   FLOW_MODE=folder; NOW=$(clock '+%Y-%m-%d %H:%M'); TODAY=$(clock '+%Y-%m-%d')

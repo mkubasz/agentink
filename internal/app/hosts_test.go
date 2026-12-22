@@ -92,7 +92,7 @@ func startHostHubOn(t *testing.T, dataDir string) *hostHub {
 
 	h.Client = client.NewHTTP(web.URL, web.Client())
 
-	// The order inkd has: no call may write once the stores are closed.
+	// The order agentink-service has: no call may write once the stores are closed.
 	stopped := false
 	h.stop = func() {
 		if stopped {
@@ -157,7 +157,7 @@ func TestHost_TokenNeverStoredOrLogged(t *testing.T) {
 		t.Fatalf("identity = %+v", id)
 	}
 
-	if _, err := hostd.Join(t.Context(), machine, h.addr, added.Code, "v1"); err == nil || !strings.Contains(err.Error(), "ink host add") {
+	if _, err := hostd.Join(t.Context(), machine, h.addr, added.Code, "v1"); err == nil || !strings.Contains(err.Error(), "agentink-cli host add") {
 		t.Fatalf("the code worked twice, or the refusal says nothing: %v", err)
 	}
 

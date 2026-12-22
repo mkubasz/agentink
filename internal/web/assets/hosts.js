@@ -56,15 +56,15 @@ function sshUser(ssh) {
 function warningText(code, host) {
   switch (code) {
     case 'sshd_keepalive':
-      return 'sshd nie sprawdza połączenia co 5 s: ustaw ClientAliveInterval 5 i ClientAliveCountMax 3 (blok z ink host install)';
+      return 'sshd nie sprawdza połączenia co 5 s: ustaw ClientAliveInterval 5 i ClientAliveCountMax 3 (blok z agentink-cli host install)';
     case 'no_linger':
       return `sesje giną po wylogowaniu, więc misja nie wystartuje: uruchom na maszynie loginctl enable-linger ${sshUser(host.ssh)}`;
     case 'can_push':
       return 'z maszyny da się zapisać na GitHubie: usuń to poświadczenie, gałęzie wypycha Mac';
     case 'no_oom_guard':
-      return 'brak osłony pamięci (OOM): demon może zginąć przed agentem; ustaw OOMScoreAdjust=0 dla user@.service (blok z ink host install)';
+      return 'brak osłony pamięci (OOM): demon może zginąć przed agentem; ustaw OOMScoreAdjust=0 dla user@.service (blok z agentink-cli host install)';
     case 'install_mismatch':
-      return 'nazwa należy do innej instalacji albo ta instalacja ma inną nazwę: cofnij maszynę (ink host revoke) i dodaj ją jeszcze raz';
+      return 'nazwa należy do innej instalacji albo ta instalacja ma inną nazwę: cofnij maszynę (agentink-cli host revoke) i dodaj ją jeszcze raz';
     default:
       return code;
   }
@@ -102,7 +102,7 @@ export function hostListView(host, opts = {}) {
   if ((reach === 'unknown' || reach === 'reconnecting' || reach === 'incompatible') && host.last_seen) {
     detail.push(`ostatni kontakt ${formatWhen(host.last_seen, opts)}`);
   }
-  if (reach === 'never_joined') detail.push('czeka na ink host join z kodem z ink host add');
+  if (reach === 'never_joined') detail.push('czeka na agentink-cli host join z kodem z agentink-cli host add');
   if (reach === 'revoked') detail.push('cofnięta: nie dostaje poleceń ani nie wysyła pozycji');
   if (host.limit) detail.push(`misje ${host.live ?? 0} z ${host.limit}`);
   if (host.projects?.length) detail.push(`projekty: ${host.projects.join(', ')}`);
@@ -192,7 +192,7 @@ function hostNoteText(note, host) {
     return {
       kind: 'note',
       level: 'warn',
-      text: `Niepewne: nie wiadomo, czy agent ruszył; sprawdź na ${host} (ink host status). Drugi agent nie startuje sam; Stop zamyka jej panel na ${host}, a gdy nie może, mówi dlaczego.`,
+      text: `Niepewne: nie wiadomo, czy agent ruszył; sprawdź na ${host} (agentink-cli host status). Drugi agent nie startuje sam; Stop zamyka jej panel na ${host}, a gdy nie może, mówi dlaczego.`,
     };
   }
   let m = /^stop is waiting for (.+)$/.exec(note);

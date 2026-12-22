@@ -49,7 +49,7 @@ func run(preview bool) error {
 			return err
 		}
 	}
-	h, err := startHub(filepath.Join(filepath.Dir(exe), "inkd"), home)
+	h, err := startHub(filepath.Join(filepath.Dir(exe), "agentink-service"), home)
 	finished := make(chan struct{})
 	shutdown := sync.OnceFunc(func() {
 		close(finished)
@@ -98,7 +98,7 @@ func run(preview bool) error {
 				case <-finished:
 					return
 				default:
-					failure <- errors.Join(errors.New("inkd exited unexpectedly"), h.err)
+					failure <- errors.Join(errors.New("agentink-service exited unexpectedly"), h.err)
 				}
 			case <-signals:
 			case <-finished:

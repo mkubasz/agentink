@@ -15,7 +15,7 @@ fi
 
 deploy_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_dir="$(dirname -- "$deploy_dir")"
-for binary in ink inkd; do
+for binary in agentink-cli agentink-service; do
     if [[ ! -f "$repo_dir/.bin/$binary" || ! -x "$repo_dir/.bin/$binary" ]]; then
         printf 'Missing executable .bin/%s; run just build without sudo first.\n' "$binary" >&2
         exit 1
@@ -26,19 +26,26 @@ if [[ ! -d /run/systemd/system ]]; then
     printf 'The system instance of systemd is not running.\n' >&2
     exit 1
 fi
-if systemctl is-active --quiet agentink.service; then
-    printf 'Stop agentink.service before replacing the binaries.\n' >&2
-    exit 1
-fi
+for unit in agentinkd.service agentink.service; do
+    if systemctl is-active --quiet "$unit"; then
+        printf 'Stop %s before replacing the binaries.\n' "$unit" >&2
+        exit 1
+    fi
+done
 
 if [[ ! -d /usr/local/bin ]]; then
     install -d -m 0755 /usr/local/bin
 fi
-install -o root -g root -m 0755 "$repo_dir/.bin/ink" "$repo_dir/.bin/inkd" /usr/local/bin/
-install -o root -g root -m 0644 "$repo_dir/infrastructure/agentink.service" /etc/systemd/system/agentink.service
+install -o root -g root -m 0755 "$repo_dir/.bin/agentink-cli" "$repo_dir/.bin/agentink-service" /usr/local/bin/
+if [[ -e /etc/systemd/system/agentink.service ]]; then
+    # Name used before agentinkd.service.
+    systemctl disable agentink.service || true
+    rm -f -- /etc/systemd/system/agentink.service
+fi
+install -o root -g root -m 0644 "$repo_dir/infrastructure/agentinkd.service" /etc/systemd/system/agentinkd.service
 systemctl daemon-reload
 if [[ "${1:-}" == --enable-now ]]; then
-    systemctl enable --now agentink.service
+    systemctl enable --now agentinkd.service
 else
-    printf 'Installed agentink.service; start it with systemctl enable --now agentink.service.\n'
+    printf 'Installed agentinkd.service; start it with systemctl enable --now agentinkd.service.\n'
 fi

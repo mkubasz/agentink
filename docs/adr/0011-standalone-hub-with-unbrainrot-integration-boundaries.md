@@ -12,7 +12,7 @@ with MuPDF), browser extension, macOS menu bar, and a local `mlplatform`
 PDF/LightOCR worker (`UB-31`), using the "Leśny zielnik" visual theme.
 
 AgentInk (`INK-1`) solves a separate problem across all repositories: a local
-coding-agent decision hub (`inkd`, `ink`, Typst page/booklet rendering,
+coding-agent decision hub (`agentink-service`, `agentink-cli`, Typst page/booklet rendering,
 WebDAV for Supernote Manta, Syncthing watch for Boox, `specflow`, and
 `herdr`/`rex` delivery) under its own security boundary (handwriting is
 untrusted data, never an instruction; `docs/architecture/security.md`).
@@ -36,8 +36,8 @@ Supernote Manta cannot run the Unbrainrot Android app and relies on WebDAV.
   from `UB-31`) over loopback/Unix socket rather than maintaining a second
   independent OCR model stack.
 - **Unbrainrot as an optional HTTP client surface.** Any future BOOX or macOS
-  decision view inside `unbrainrot-app` integrates with `inkd` strictly as an
-  external client over `inkd`'s documented HTTP/contract API (fetching inbox
+  decision view inside `unbrainrot-app` integrates with `agentink-service` strictly as an
+  external client over `agentink-service`'s documented HTTP/contract API (fetching inbox
   items/PDFs and submitting annotated answers), leaving WebDAV (Supernote
   Manta), Syncthing, CLI, and voice as first-class standalone paths.
 
@@ -60,5 +60,5 @@ Supernote Manta cannot run the Unbrainrot Android app and relies on WebDAV.
   QR, zone crops, checkbox scoring, CER harness) while reusing LightOCR locally
   where available.
 - Any future `unbrainrot-app` client integration requires a stable, authenticated
-  HTTP/contract surface on `inkd` rather than direct event-log or filesystem
+  HTTP/contract surface on `agentink-service` rather than direct event-log or filesystem
   access.

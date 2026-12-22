@@ -1,4 +1,4 @@
-// Package askquestion is the slice behind `ink ask`: validate the question
+// Package askquestion is the slice behind `agentink-cli ask`: validate the question
 // against its contract, find its project, emit QuestionAsked (ADR 0001).
 package askquestion
 

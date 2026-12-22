@@ -78,9 +78,9 @@ func startHub(binary, home string) (*hub, error) {
 		return h, nil
 	case <-h.done:
 		cancel()
-		return nil, errors.Join(errors.New("inkd exited before announcing the panel"), h.err)
+		return nil, errors.Join(errors.New("agentink-service exited before announcing the panel"), h.err)
 	case <-time.After(15 * time.Second):
 		h.close()
-		return nil, errors.New("inkd startup timed out")
+		return nil, errors.New("agentink-service startup timed out")
 	}
 }

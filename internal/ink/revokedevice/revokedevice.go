@@ -1,4 +1,4 @@
-// Package revokedevice is the slice behind `ink device revoke`: the reader's
+// Package revokedevice is the slice behind `agentink-cli device revoke`: the reader's
 // token stops working at once.
 package revokedevice
 

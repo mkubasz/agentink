@@ -563,7 +563,7 @@ func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {
 		t.Fatalf("Preview agy: %v", err)
 	}
 
-	for _, want := range []string{"AgentInk mission protocol:", "ink ask --project agentink --spec-id INK-9", "ask_question", "CLAUDE.md"} {
+	for _, want := range []string{"AgentInk mission protocol:", "agentink-cli ask --project agentink --spec-id INK-9", "ask_question", "CLAUDE.md"} {
 		if !strings.Contains(prev.BriefPreview, want) || !strings.Contains(prev.Preamble, want) {
 			t.Errorf("Preview missing %q in preamble/brief:\n%s", want, prev.BriefPreview)
 		}
@@ -580,7 +580,7 @@ func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {
 	}
 
 	joined := strings.Join(rt.lastReq.Command, " ")
-	if !strings.Contains(joined, "ink ask --project agentink --spec-id INK-9") {
+	if !strings.Contains(joined, "agentink-cli ask --project agentink --spec-id INK-9") {
 		t.Fatalf("launched command missing inbox protocol: %s", joined)
 	}
 
@@ -774,8 +774,8 @@ func TestDispatchMission_InjectsProjectWorkspaceAndSpecFlowInstructions(t *testi
 		"do not guess another project",
 		"Workflow: `spec-flow`",
 		"spec-new",
-		"ink spec new",
-		"ink spec move",
+		"agentink-cli spec new",
+		"agentink-cli spec move",
 		"Quest Board",
 	} {
 		if !strings.Contains(prev.BriefPreview, want) {
@@ -812,7 +812,7 @@ func TestDispatchMission_InjectsProjectWorkspaceAndSpecFlowInstructions(t *testi
 		t.Errorf("Single Mission missing workspace cwd %q:\n%s", repo, singlePrev.BriefPreview)
 	}
 
-	if strings.Contains(singlePrev.BriefPreview, "ink spec new") {
+	if strings.Contains(singlePrev.BriefPreview, "agentink-cli spec new") {
 		t.Errorf("Single Mission unexpectedly injected spec-flow instructions:\n%s", singlePrev.BriefPreview)
 	}
 }

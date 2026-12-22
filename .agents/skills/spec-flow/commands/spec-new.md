@@ -16,7 +16,7 @@ project hook's prefix.
    `spec_check` and `hook`. If `$SPEC_ROOT/README.md` is missing or there is no
    board, run `/spec-board init` first.
 
-   **On a host** (`FLOW_MODE=folder`: `ink host where` said this directory is a
+   **On a host** (`FLOW_MODE=folder`: `agentink-cli host where` said this directory is a
    host mission's, INK-19) the hub numbers and writes the spec, so steps 3 to 5
    are not run here: nothing is allocated, guarded or written by hand, and there
    is no `vault_open`. Take only the kind, the mode and the level from step 2, then
@@ -91,7 +91,7 @@ project hook's prefix.
    EOF
    ```
 
-   Then `register_spec`: when this repository is a project inkd knows, the hub
+   Then `register_spec`: when this repository is a project agentink-service knows, the hub
    reads the file at once and the card shows on its board (INK-8); with the hub
    down nothing is lost, its scan finds the file. A refusal (exit 1) names the
    problem in the file: fix it, then call `register_spec` again.

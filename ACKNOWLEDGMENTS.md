@@ -46,14 +46,14 @@ Third-party software, with licences:
   SIL Open Font License 1.1 (`internal/pages/domain/fonts/OFL-Caveat.txt`).
 - `github.com/skip2/go-qrcode` — the QR module matrix on every page — MIT.
 - `golang.org/x/net/webdav` — the readers' WebDAV share — BSD-3-Clause.
-- `github.com/duckdb/duckdb-go/v2` — disposable in-process DuckDB materialized index inside `inkd` (ADR 0012) — MIT.
+- `github.com/duckdb/duckdb-go/v2` — disposable in-process DuckDB materialized index inside `agentink-service` (ADR 0012) — MIT.
 - `pixi.js` v8.9.2 (`internal/web/assets/vendor/pixi.min.js`, bundled with `pixi.js/unsafe-eval` for strict CSP) — animated Scout Expedition Map in the browser panel (ADR 0014) — MIT.
 - CodeMirror 6 (`@codemirror/state` v6.7.6, `@codemirror/view` v6.44.3, `@codemirror/commands` v6.11.2, `@codemirror/search` v6.7.3, `@codemirror/language` v6.13.1, `@codemirror/merge` v6.13.0, `@codemirror/lang-{go,json,markdown,javascript,python,css,html,yaml}`, `@lezer/highlight` v1.2.5, `style-mod`, bundled into `internal/web/assets/vendor/codemirror.min.js`) — code viewer, unified/split diff, and inline review tool in the browser panel (ADR 0017) — MIT.
 - `marimo` (`scout-lab/pyproject.toml`) — reactive Python notebooks for Scout research implementation labs (ADR 0015) — Apache-2.0.
 - `uv` / `uv_build` (Astral) — Python 3.14 package manager and build backend in `scout-lab/` (ADR 0015) — Apache-2.0 / MIT.
 - `pydantic`, `orjson`, `structlog` (`scout-lab/pyproject.toml`) — typed config, JSON serialization, and structured logging in `scout-lab/` (ADR 0015) — MIT / Apache-2.0.
 - NVIDIA OpenShell (`github.com/ai-openshell/openshell`, CNCF Sandbox) — optional external sandbox CLI integrated via declarative `openshell-policy.yaml` and CLI commands (ADR 0015) — Apache-2.0.
-- `google.golang.org/grpc` and its generator `google.golang.org/grpc/cmd/protoc-gen-go-grpc` — the link between inkd and a registered machine (ADR 0022) — Apache-2.0.
+- `google.golang.org/grpc` and its generator `google.golang.org/grpc/cmd/protoc-gen-go-grpc` — the link between agentink-service and a registered machine (ADR 0022) — Apache-2.0.
 - `google.golang.org/protobuf` (with the generator `protoc-gen-go`) — the link's messages (ADR 0022) — BSD-3-Clause.
 - `google.golang.org/genproto/googleapis/rpc` — the reasons that travel with the link's errors (ADR 0022) — Apache-2.0.
 - `just` (casey/just) — the task runner, a developer tool only (ADR 0009) — CC0-1.0.

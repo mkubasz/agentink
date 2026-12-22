@@ -21,7 +21,7 @@ import (
 const (
 	notItsQuestion = "the question is not of this machine"
 	notItsMission  = "the mission is not of this machine"
-	notGranted     = "the machine may not see this project: ink host allow"
+	notGranted     = "the machine may not see this project: agentink-cli host allow"
 )
 
 var errNoAnswer = errors.New("app: the question has no confirmed answer")
@@ -156,7 +156,7 @@ func (a *App) takeHostQuestion(ctx context.Context, host string, it hostlink.Ite
 	// A mission's question is of this machine's mission, in the item's project (ADR
 	// 0022). One of no mission, from a session opened by hand, is of the item's
 	// project, which the link has checked is granted to the machine: its answer
-	// wakes nobody, and `ink answer` on the machine takes it.
+	// wakes nobody, and `agentink-cli answer` on the machine takes it.
 	if m, ok := a.missions.Get(mission); mission != "" && (!ok || m.Host != host || m.Project != it.Project) {
 		return refusedItem(notItsMission)
 	}

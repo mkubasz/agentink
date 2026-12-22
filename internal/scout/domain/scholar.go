@@ -149,9 +149,9 @@ func NormalizeWaypoints(raw []api.ScoutWaypoint) []api.ScoutWaypoint {
 
 // BuildScoutBrief builds the structured prompt handed to the Scout agent CLI.
 // It names equipped tools and env var identifiers ONLY — never secret values.
-// inkCmd is the command or absolute path to invoke the ink CLI (defaults to "ink").
+// inkCmd is the command or absolute path to invoke the agentink-cli CLI (defaults to "agentink-cli").
 func BuildScoutBrief(exp api.ScoutExpedition, equipment []api.ScoutEquipmentItem, inkCmd ...string) string {
-	cli := "ink"
+	cli := "agentink-cli"
 	if len(inkCmd) > 0 && strings.TrimSpace(inkCmd[0]) != "" {
 		cli = strings.TrimSpace(inkCmd[0])
 	}

@@ -54,21 +54,21 @@ would force byte mode. Honest sizes: ULID gives a 33-character payload,
 UUIDv7 printed as 32 uppercase hex digits would give 39, one QR version apart.
 That is a taste difference, so the choice was not put to the owner.
 
-**Single writer (D3, decided by the architect; forced by the brief's in-process bus).** Only `inkd` appends. The `ink` CLI talks
-to `inkd` over a Unix socket (`$XDG_RUNTIME_DIR/agentink.sock`, JSON over HTTP;
-`--socket` / `AGENTINK_SOCKET` to change) and never opens the log. When `inkd`
-is not running, `ink ask` fails fast with exit code 3 and the line
-`inkd is not running: start it with 'inkd' (or 'ink status')`. Appends are
+**Single writer (D3, decided by the architect; forced by the brief's in-process bus).** Only `agentink-service` appends. The `agentink-cli` CLI talks
+to `agentink-service` over a Unix socket (`$XDG_RUNTIME_DIR/agentink.sock`, JSON over HTTP;
+`--socket` / `AGENTINK_SOCKET` to change) and never opens the log. When `agentink-service`
+is not running, `agentink-cli ask` fails fast with exit code 3 and the line
+`agentink-service is not running: start it with 'agentink-service' (or 'agentink-cli status')`. Appends are
 `write` + `fsync` under one mutex in the daemon; the bus fans out only after
 the fsync returned.
 
-**Projections (D9, confirmed by the owner on 2026-11-01: "1A").** `inkd`
+**Projections (D9, confirmed by the owner on 2026-11-01: "1A").** `agentink-service`
 holds its projections (the inbox, the project board, the open deliveries) in
-memory and rebuilds them from the logs at start; `ink inbox` asks the daemon.
+memory and rebuilds them from the logs at start; `agentink-cli inbox` asks the daemon.
 No SQLite. **DuckDB** is the query engine over the same JSONL files for
 everything analytical — the CER harness and the handwriting dataset in the
 worker (`duckdb` Python package), reports and ad-hoc questions from the CLI
-(`duckdb` CLI, or `github.com/duckdb/duckdb-go` later if `ink` needs it in
+(`duckdb` CLI, or `github.com/duckdb/duckdb-go` later if `agentink-cli` needs it in
 process; it is CGO). **Qdrant** is deferred: the one use in sight is
 similarity search over handwriting crops to feed the OCR engine with the
 owner's past corrections (Phase 4); if that proves useful, DuckDB's `vss`
@@ -83,10 +83,10 @@ extension is tried first, a Qdrant server only if it does not suffice.
 - **The spec file's hash as the question's `rev`**: considered and rejected,
   because any agent edit elsewhere in the file would reject every answer
   written minutes later on the reader.
-- **Every process appends with `flock`** (D3 B): `ink` would work while
-  `inkd` is down, but two writers need a lock protocol, the in-process bus
+- **Every process appends with `flock`** (D3 B): `agentink-cli` would work while
+  `agentink-service` is down, but two writers need a lock protocol, the in-process bus
   loses its meaning, and `--wait` needs the daemon anyway.
-- **A spool directory for `ink ask` while the daemon is down** (D3 C): more
+- **A spool directory for `agentink-cli ask` while the daemon is down** (D3 C): more
   state to reconcile; deferred until there is evidence the daemon is often
   down.
 - **SQLite as a disposable index** (the brief's first wording). Set aside by
@@ -100,7 +100,7 @@ extension is tried first, a Qdrant server only if it does not suffice.
 
 - One new Go dependency (`oklog/ulid/v2`); the daemon has no database
   dependency at all. DuckDB enters through the worker's `pyproject.toml`
-  first; a Go binding is a later ADR if `ink` needs it in process.
-- The CLI depends on the daemon; `ink status` is the first thing a skill tells
-  an agent to run when `ink ask` fails.
+  first; a Go binding is a later ADR if `agentink-cli` needs it in process.
+- The CLI depends on the daemon; `agentink-cli status` is the first thing a skill tells
+  an agent to run when `agentink-cli ask` fails.
 - Replaying a log is cheap enough to be the test oracle for every projection.

@@ -244,7 +244,7 @@ func (h *Handler) copyOf(ctx context.Context, repo string, r record, out outcome
 	case !ok || host.Revoked:
 		return fail(out, "the commits stay on "+r.Host), false
 	case host.SSH == "":
-		return wait(out, "the Mac has no SSH address for "+r.Host+": run `ink host ssh "+r.Host+" user@host[:port]`"), false
+		return wait(out, "the Mac has no SSH address for "+r.Host+": run `agentink-cli host ssh "+r.Host+" user@host[:port]`"), false
 	}
 
 	ref := "refs/hosts/" + r.Host + "/" + r.Branch

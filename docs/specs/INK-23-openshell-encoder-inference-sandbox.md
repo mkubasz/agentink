@@ -51,7 +51,7 @@ OpenShell "provider". Done means: the owner can run the runbook on a cluster and
    expose, verify, rollback, cleanup.
 6. `contracts/inference.schema.json` with examples, `Inference` in `contracts.go` and `contracts.py`.
 
-**Out:** the Go client slice and any wiring into `inkd`; fine-tuning and adapters (INK-22 follow-ups);
+**Out:** the Go client slice and any wiring into `agentink-service`; fine-tuning and adapters (INK-22 follow-ups);
 GPU; ONNX export; TLS inside the cluster (a service mesh or ingress concern); multi-replica scaling;
 deploying to any real cluster (the owner runs the runbook).
 
@@ -90,7 +90,7 @@ recommended answers and marks the tasks that depend on them.
    b. Nie, tylko Qwen i `sdadas` (Apache-2.0) do czasu decyzji.
 4. **Skąd rejestr obrazu?**
    a. (Zalecane) Lokalny obraz zbudowany przez `docker build` i wgrany do klastra (`k3d image import`
-      albo prywatny rejestr), tak jak obraz `inkd`.
+      albo prywatny rejestr), tak jak obraz `agentink-service`.
    b. Publiczny rejestr (wymaga osobnej decyzji o dystrybucji).
 5. **Czy tworzyć dostawcę (provider) OpenShell dla piaskownic Scout?**
    a. (Zalecane) Tak, jako opcjonalny profil `agentink-encoder` z tokenem wstrzykiwanym przez

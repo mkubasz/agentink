@@ -236,7 +236,7 @@ type ModuleContext struct {
 
 // MissionProtocolPreamble returns a concise protocol block instructing coding
 // agents launched by AgentInk about the target project/working directory,
-// routing owner questions through `ink ask`, and starting the chosen workflow
+// routing owner questions through `agentink-cli ask`, and starting the chosen workflow
 // (e.g. `spec-flow` so a spec card appears on the Quest Board).
 func MissionProtocolPreamble(ctx MissionProtocolContext) string {
 	var b strings.Builder
@@ -297,7 +297,7 @@ func writeInboxProtocolLine(b *strings.Builder, projectSlug, specID string) {
 
 	fmt.Fprintf(
 		b,
-		"- For any clarifying or decision question for the owner, ALWAYS use `ink ask%s --round-id <id> --wait 5m` "+
+		"- For any clarifying or decision question for the owner, ALWAYS use `agentink-cli ask%s --round-id <id> --wait 5m` "+
 			"(one --round-id per batch, recommended option first) so it appears in the AgentInk Inbox. "+
 			"NEVER use built-in interactive TUI prompts (`ask_question`, `AskUserQuestion`).\n",
 		flags.String(),
@@ -328,7 +328,7 @@ func writeWorkflowProtocolLine(b *strings.Builder, ctx MissionProtocolContext) {
 			fmt.Fprintf(
 				b,
 				"- Workflow: `%s` (Spec `%s`). Follow the `spec-flow` workflow skills, update the spec in `%s/`, "+
-					"and record stage transitions with `ink spec move %s <stage>` so the Quest Board stays in sync.\n",
+					"and record stage transitions with `agentink-cli spec move %s <stage>` so the Quest Board stays in sync.\n",
 				wf, specID, specsDir, specID,
 			)
 
@@ -338,15 +338,15 @@ func writeWorkflowProtocolLine(b *strings.Builder, ctx MissionProtocolContext) {
 		fmt.Fprintf(
 			b,
 			"- Workflow: `%s`. Start this structured workflow immediately using the `spec-flow` / `spec-new` skill: "+
-				"create a new spec file under `%s/`, register it with `ink spec new <path>`, "+
-				"and update its stage with `ink spec move <ID> <stage>` so it appears on the AgentInk Quest Board.\n",
+				"create a new spec file under `%s/`, register it with `agentink-cli spec new <path>`, "+
+				"and update its stage with `agentink-cli spec move <ID> <stage>` so it appears on the AgentInk Quest Board.\n",
 			wf, specsDir,
 		)
 	}
 }
 
 // MissionInboxPreamble returns a concise protocol block instructing coding
-// agents launched by AgentInk to route owner questions through `ink ask`
+// agents launched by AgentInk to route owner questions through `agentink-cli ask`
 // rather than terminal-only interactive dialogs (ask_question / AskUserQuestion).
 func MissionInboxPreamble(projectSlug, specID string) string {
 	return MissionProtocolPreamble(MissionProtocolContext{

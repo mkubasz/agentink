@@ -1,4 +1,4 @@
-// Package listprojects is the query slice behind `ink project list`.
+// Package listprojects is the query slice behind `agentink-cli project list`.
 package listprojects
 
 import (

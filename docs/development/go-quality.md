@@ -49,12 +49,12 @@ hub is required.
 
 For CLI or daemon behavior, build the executables with optimizations and
 inlining disabled (`-gcflags "all=-N -l"`). They retain debug symbols in
-`.bin/debug/` without replacing `.bin/ink` or `.bin/inkd`. Rebuild after editing
+`.bin/debug/` without replacing `.bin/agentink-cli` or `.bin/agentink-service`. Rebuild after editing
 source before launching another session.
 
 ```sh
 just build-debug
-just -- go-debug ink -- version
+just -- go-debug agentink-cli -- version
 ```
 
 For the daemon, use a fresh home, data directory, and Unix socket; start from
@@ -65,8 +65,8 @@ and agent launch disabled. Steward uses offline mode.
 ```sh
 scratch=$(mktemp -d) &&
   env -i HOME="$scratch" PATH="$PATH" TERM="${TERM:-dumb}" \
-    just -- go-debug inkd -- \
-      --data "$scratch/data" --socket "$scratch/inkd.sock" \
+    just -- go-debug agentink-service -- \
+      --data "$scratch/data" --socket "$scratch/agentink-service.sock" \
       --http-listen off --webdav-listen off --render off \
       --obsidian-backup off --rex-bin off --enable-agent-launch=false --steward-offline
 ```
@@ -74,7 +74,7 @@ scratch=$(mktemp -d) &&
 Set `break main.run` before `continue`; then inspect with `args`, `locals`,
 and `stack`. Use `next` or `step` to follow the code, and `quit` to end the
 session. If you need a CLI request against this daemon, continue until it is
-listening and run `./.bin/debug/ink --socket /path/to/scratch/inkd.sock status`
+listening and run `./.bin/debug/agentink-cli --socket /path/to/scratch/agentink-service.sock status`
 in another terminal using the exact scratch socket. Do not attach to a live
 hub or open a Delve network listener for this workflow. After quitting Delve,
 remove the session's temporary directory if you no longer need its data.
@@ -82,7 +82,7 @@ remove the session's temporary directory if you no longer need its data.
 ## Go SAST with gosec
 
 Run `just go-sast` for the Go package tree, or
-`just go-sast ./cmd/ink/... ./internal/scout/...` to focus the scan. This
+`just go-sast ./cmd/agentink-cli/... ./internal/scout/...` to focus the scan. This
 reuses the pinned `golangci-lint` from `just go-tools` and the existing
 `.golangci.yml`, enabling only `gosec`. Each scan prints findings and updates
 the local report `.data/go-quality/gosec.sarif`. Findings keep the linter's

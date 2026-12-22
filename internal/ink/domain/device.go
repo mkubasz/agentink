@@ -34,10 +34,10 @@ var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // Errors of the device lifecycle.
 var (
-	ErrBadName   = errors.New("ink: device name must be lowercase letters, digits and hyphens")
-	ErrNotFound  = errors.New("ink: no such device")
-	ErrExists    = errors.New("ink: a device with that name exists")
-	ErrNoProject = errors.New("ink: a device needs at least one project")
+	ErrBadName   = errors.New("agentink-cli: device name must be lowercase letters, digits and hyphens")
+	ErrNotFound  = errors.New("agentink-cli: no such device")
+	ErrExists    = errors.New("agentink-cli: a device with that name exists")
+	ErrNoProject = errors.New("agentink-cli: a device needs at least one project")
 )
 
 // Added is the payload of DeviceAdded. The token itself is never logged:
@@ -74,7 +74,7 @@ func (a *Added) Validate() error {
 func NewToken() (token, hash string, err error) {
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
-		return "", "", fmt.Errorf("ink: token: %w", err)
+		return "", "", fmt.Errorf("agentink-cli: token: %w", err)
 	}
 
 	token = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
@@ -108,7 +108,7 @@ func (ds *Devices) Apply(e eventlog.Envelope) error {
 	case EventDeviceAdded:
 		var a Added
 		if err := json.Unmarshal(e.Data, &a); err != nil {
-			return fmt.Errorf("ink: bad %s in %s: %w", e.Type, e.ID, err)
+			return fmt.Errorf("agentink-cli: bad %s in %s: %w", e.Type, e.ID, err)
 		}
 
 		ds.byID[a.Name] = api.Device{Name: a.Name, Profile: a.Profile, Projects: a.Projects, AddedAt: e.At}
@@ -119,7 +119,7 @@ func (ds *Devices) Apply(e eventlog.Envelope) error {
 		}
 
 		if err := json.Unmarshal(e.Data, &r); err != nil {
-			return fmt.Errorf("ink: bad %s in %s: %w", e.Type, e.ID, err)
+			return fmt.Errorf("agentink-cli: bad %s in %s: %w", e.Type, e.ID, err)
 		}
 
 		if d, ok := ds.byID[r.Name]; ok {

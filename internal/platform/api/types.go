@@ -1,4 +1,4 @@
-// Package api holds the wire types of inkd's local HTTP API, shared by the
+// Package api holds the wire types of agentink-service's local HTTP API, shared by the
 // slices that serve them and the CLI client that calls them. It depends on
 // nothing but the standard library, so both sides can import it.
 package api
@@ -282,7 +282,7 @@ type MoveSpecRequest struct {
 	Step     string `json:"step,omitempty"`
 	Status   string `json:"status,omitempty"`
 	Note     string `json:"note,omitempty"`
-	// Origin is "flow" when flow.sh moves the spec through ink (INK-8).
+	// Origin is "flow" when flow.sh moves the spec through agentink-cli (INK-8).
 	Origin string `json:"origin,omitempty"`
 }
 
@@ -758,7 +758,7 @@ type SendMissionInputResponse struct {
 }
 
 // RegisterMissionRequest is POST /v1/missions/register (Unix socket only),
-// sent by `ink hook` when a coding agent starts or resumes so AgentInk tracks
+// sent by `agentink-cli hook` when a coding agent starts or resumes so AgentInk tracks
 // both reopened and manually opened agent sessions.
 type RegisterMissionRequest struct {
 	MissionID      string `json:"mission_id,omitempty"`
@@ -791,7 +791,7 @@ type ReopenMissionRequest struct {
 }
 
 // Mission activity kinds (ADR 0016): what an agent hook reported, normalized.
-// hub_stopped and hub_started are written by inkd only.
+// hub_stopped and hub_started are written by agentink-service only.
 const (
 	ActivitySessionStart      = "session_start"
 	ActivityPrompt            = "prompt"
@@ -822,7 +822,7 @@ type ClippedText struct {
 }
 
 // MissionActivity is one line of <data>/activity/<id>/activity.jsonl and the
-// body of POST /v1/missions/{id}/activity (without seq, which inkd assigns).
+// body of POST /v1/missions/{id}/activity (without seq, which agentink-service assigns).
 type MissionActivity struct {
 	Seq            int64        `json:"seq,omitempty"`
 	OriginSeq      *OriginSeq   `json:"origin_seq,omitempty"` // of a record from a registered machine

@@ -53,11 +53,11 @@ const (
 	DefaultMaxActiveMissions = 4
 )
 
-// Config is what inkd needs to start and what ink needs to find it.
+// Config is what agentink-service needs to start and what ink needs to find it.
 type Config struct {
 	// DataDir holds projects/<slug>/events.jsonl and pages (ADR 0002).
 	DataDir string
-	// SocketPath is the Unix socket inkd listens on and ink talks to.
+	// SocketPath is the Unix socket agentink-service listens on and agentink-cli talks to.
 	SocketPath string
 	// TypstBin is the typst binary (default: `typst` on PATH); empty means "look it up".
 	TypstBin string
@@ -80,7 +80,7 @@ type Config struct {
 	// empty or "off" means no port.
 	HostListen string
 	// WebDir optionally serves browser panel assets directly from disk instead of
-	// the embedded FS (development live-reload without rebuilding inkd).
+	// the embedded FS (development live-reload without rebuilding agentink-service).
 	WebDir string
 	// ObsidianBackup controls best-effort Obsidian CLI backup ("on" or "off";
 	// empty inside app.New means off so zero-value test configs stay isolated).
@@ -99,8 +99,8 @@ type Config struct {
 	// StewardOffline disables host CLI probing in Steward's vault and keeps
 	// Orders/Knowledge evaluation in deterministic offline heuristic mode.
 	StewardOffline bool
-	// InkBin is the `ink` binary agent hooks run (ADR 0016); empty means the
-	// `ink` beside inkd, then `ink` on PATH.
+	// InkBin is the `agentink-cli` binary agent hooks run (ADR 0016); empty means the
+	// `agentink-cli` beside agentink-service, then `agentink-cli` on PATH.
 	InkBin string
 	// MaxActiveMissions caps concurrent active missions (default 4).
 	MaxActiveMissions int
@@ -116,13 +116,13 @@ type Config struct {
 	// WebDAVAllowAny lets the share bind outside Tailscale and loopback
 	// (development only; brief §7 forbids it in use).
 	WebDAVAllowAny bool
-	// WebDAVURL is what the owner types into a reader (for `ink device add`);
+	// WebDAVURL is what the owner types into a reader (for `agentink-cli device add`);
 	// empty means "derive from the listen address".
 	WebDAVURL string
 	// Watch lists synced folders the hub polls for ink that did not come over
 	// WebDAV (a Boox returning the annotated PDF through Syncthing, brief §6.3).
 	Watch []WatchFolder
-	// LogLevel controls inkd structured logging verbosity (default slog.LevelInfo).
+	// LogLevel controls agentink-service structured logging verbosity (default slog.LevelInfo).
 	LogLevel slog.Level
 	// LogFormat selects "text" (default) or "json" for structured slog output.
 	LogFormat string

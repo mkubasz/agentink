@@ -134,7 +134,7 @@ func TestStalledBodyIsARequestTimeout(t *testing.T) {
 	}
 }
 
-// An inkd older than this ink answers a route it does not have with the
+// An agentink-service older than this agentink-cli answers a route it does not have with the
 // mux's plain-text 404 or 405; that is ErrUnknownRoute, while the API's own
 // JSON 404 (an unknown spec or question) stays a plain APIError.
 func TestUnknownRouteIsAnOlderInkd(t *testing.T) {

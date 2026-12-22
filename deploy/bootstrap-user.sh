@@ -9,7 +9,7 @@ command -v mise >/dev/null || { printf 'Install mise first.\n' >&2; exit 1; }
 
 deploy_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd -- "$deploy_dir/.."
-for binary in ink inkd; do
+for binary in agentink-cli agentink-service; do
     target="$HOME/.local/bin/$binary"
     if [[ -e "$target" || -L "$target" ]]; then
         if [[ ! -L "$target" || "$(realpath -m -- "$target")" != "$PWD/bin/$binary" ]]; then

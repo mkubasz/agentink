@@ -1,5 +1,5 @@
 // Package gitrepo reads git repositories on this machine for the hub and for
-// ink: it never writes to one and never takes its lock.
+// agentink-cli: it never writes to one and never takes its lock.
 package gitrepo
 
 import (

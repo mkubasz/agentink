@@ -37,7 +37,7 @@ Pliki, wszystkie testy i powody są w notatce architekta, `## Work` §2 i §4; s
 - [x] 6. Pytania i odpowiedzi, także zadane bez połączenia — Q1 · proved by `TestHostQuestion_AskedOfflineArrivesOnce`, `TestDeliverAnswer_HostQuestionGoesToItsMachine`, `TestDeliverAnswer_HostRoundWakesOnce`, `TestHostInput_NeverTypedIntoAnotherProgram`
 - [x] 7. Gałąź na GitHubie: hub pobiera ją z maszyny, sprawdza i wypycha; klucze, pliki CI, commity z terminala, przepuszczenie — D14, D15, D17, D27, D28 · proved by `TestBranch_PushesOnlyItsOwnBranch`, `TestBranch_HostNeverChoosesTheAddress`, `TestBranch_HoldsPushOnKeyInAnyCommit`, `TestBranch_HoldsPushWithWorkflowFile`, `TestBranch_HoldsWorkflowWithAnyName`, `TestBranch_HubRestartContinuesWaiting`, `TestBranch_RestoredHubLearnsBranches`, `TestBranch_InventedMissionIsHeld`, `TestBranch_TerminalCommitWaitsForOwner`, `TestBranch_ReleaseSurvivesRebase`, `TestBranch_MergedMainIsNotChecked`, `TestBranch_WaitsForSleepingMac`, `just race`
 - [ ] 8. Zmiany od razu, plik na prośbę — Q5 · proved by `TestMissionChanges_HostMissionNeverReadsMacDir`, `TestHostFile_RefusesGitIgnoredAndOutside`
-- [x] 9. Panel etapu 1: maszyna w oknie misji, stany, wstrzymany push, lista maszyn; krok zaufania w `ink host project add` i "agent się jeszcze nie odezwał" — Q3, DQ4 · proved by `node --test internal/web/tests/hosts.test.mjs`, `TestHostProjectAdd_PrintsTrustStep`
+- [x] 9. Panel etapu 1: maszyna w oknie misji, stany, wstrzymany push, lista maszyn; krok zaufania w `agentink-cli host project add` i "agent się jeszcze nie odezwał" — Q3, DQ4 · proved by `node --test internal/web/tests/hosts.test.mjs`, `TestHostProjectAdd_PrintsTrustStep`
 
 **Etap 2: specy i notatki**
 - [ ] 10. Treść speca na hubie: zapis, łączenie trzech wersji, numer — Q6, Q11 · proved by `TestMergeSpec_KeepsBothLogsAndHubWinsOverlap`, `TestApplySpec_FrontmatterNeverComesAsContent`, `TestApplySpec_ForbiddenMoveKeepsStepAndTakesText`, `TestApplySpec_HubAssignsNumber`
@@ -55,9 +55,9 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 
 | # | Behaviour | Where | Command | Result |
 |---|---|---|---|---|
-| G1 | `ink host add` i `join`: maszyna w panelu jako połączona; drugi `join` nie tworzy drugiej | orb | `just qa-host-join` | — |
+| G1 | `agentink-cli host add` i `join`: maszyna w panelu jako połączona; drugi `join` nie tworzy drugiej | orb | `just qa-host-join` | — |
 | G2 | Na porcie maszyn nie ma panelu, Inboxu, potwierdzania odpowiedzi ani startu misji, a metody bez tokenu odmawiają | local | `just qa-host-local routes` | — |
-| G3 | Po `ink host revoke --stop` hub odrzuca pozycje i nic nie wysyła; misja z panelu się zatrzymuje, a nieosiągalna dostaje wynik zamiast wisieć | local | `just qa-host-local revoke` | — |
+| G3 | Po `agentink-cli host revoke --stop` hub odrzuca pozycje i nic nie wysyła; misja z panelu się zatrzymuje, a nieosiągalna dostaje wynik zamiast wisieć | local | `just qa-host-local revoke` | — |
 | G4 | Misja wybrana w oknie działa na maszynie w katalogu speca; lista Misji pokazuje maszynę | orb | `just qa-host-mission` | — |
 | G5 | Przecięty tunel przez 5 minut: misja "nieznana", nie "failed", pracuje dalej; po powrocie oś ma przerwę, każdy wpis raz | orb | `just qa-host-cut` | — |
 | G6 | Pytanie zadane w przerwie jest w Inboxie po powrocie | orb | `just qa-host-cut` | — |
@@ -65,7 +65,7 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 | G8 | Przekroczony bufor: luka z liczbą, pytania zostają | local | `just qa-host-local overflow` | — |
 | G9 | Stop w przerwie jest pokazany jako czekający, a po powrocie kończy misję na maszynie | orb | `just qa-host-cut` | — |
 | G10 | Zmiany względem punktu startu, także po commicie; plik na prośbę; komunikat dla rozłączonej maszyny, dużego i binarnego pliku | orb | `just qa-host-changes` | — |
-| G11 | Gałąź `agentink/…`, wypchnięta przez Maca, jest na GitHubie, a jej nazwa w panelu; nieudany push i brak commitów też są powiedziane; inkd działa tak, jak uruchamia go właściciel | orb | `just qa-host-branch` | — |
+| G11 | Gałąź `agentink/…`, wypchnięta przez Maca, jest na GitHubie, a jej nazwa w panelu; nieudany push i brak commitów też są powiedziane; agentink-service działa tak, jak uruchamia go właściciel | orb | `just qa-host-branch` | — |
 | G12 | Push z atrapą klucza w jednym z dwóch commitów jest wstrzymany, panel podaje plik bez wartości; po "wypchnij mimo to" wychodzi | local | `just qa-host-local push-held` | — |
 | G13 | Z konta misji na maszynie nie da się niczego zapisać na GitHubie; gdy właściciel to zmieni, maszyna ma ostrzeżenie | orb | `just qa-host-no-push` | — |
 | G14 | Okno misji mówi, ilu commitów z Maca brakuje w punkcie startu | local | `just qa-host-local missing-commits` | — |
@@ -87,7 +87,7 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 | G30 | Połączenie zerwane po wysłaniu startu: "nieznana", potem jeden agent | local | `just qa-host-local launch-cut` | — |
 | G31 | Niezgodny demon jest pokazany jako niezgodny | local | `just qa-host-local old-protocol` | — |
 | G32 | Hook na VPS-ie kończy się do 1 s, także bez demona | orb | `just qa-host-hook` | — |
-| G33 | `ink host uninstall` zostawia pozostałe ustawienia Claude bez zmian | orb | `just qa-host-uninstall` | — |
+| G33 | `agentink-cli host uninstall` zostawia pozostałe ustawienia Claude bez zmian | orb | `just qa-host-uninstall` | — |
 | G34 | Misje i specy na Macu działają jak dziś, także gdy na VPS-ie pełny limit i w projekcie z VPS-em | local | `just gate && just e2e && just qa-host-local mac-unchanged` | — |
 | G35 | Plik spoza katalogu, z `.git` i ignorowany nie wychodzi; demon nie odczyta ani nie zmieni cudzej misji, pytania, odpowiedzi, speca ani notatki, a projektu, którego mu nie nadano, w ogóle | local | `just qa-host-local isolation` | — |
 | G36 | Tokenu, klucza i zmiennych profilu z Maca nie ma w logach, buforze, briefie ani poleceniach | local | `just qa-host-local no-secrets` | — |
@@ -97,7 +97,7 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 | G40 | Pozycja odrzucona przez huba nie wstrzymuje następnych, a agent i panel podają powód | local | `just qa-host-local refused-item` | — |
 | G41 | Polecenie przerwane awarią demona jest pokazane jako niepewne i nie startuje drugiego agenta | local | `just qa-host-local uncertain` | — |
 | G42 | Przy wyłączonym Obsidianie spec i notatki z VPS-a przechodzą między aktorami przez huba, a panel nie pokazuje błędu; przy specu zaczętym na Macu aktor pisze w logu, że poprzednich notatek nie ma; notatkę widać w oknie speca | local | `just qa-host-local obsidian-off` | — |
-| G43 | Hub z innym katalogiem danych nie zatrzymuje misji na maszynie; `ink host status` mówi, że token jest nieznany | local | `just qa-host-local unknown-token` | — |
+| G43 | Hub z innym katalogiem danych nie zatrzymuje misji na maszynie; `agentink-cli host status` mówi, że token jest nieznany | local | `just qa-host-local unknown-token` | — |
 | G44 | Krok speca zmieniony na VPS-ie bez połączenia jest po powrocie na tablicy; gdy hub zmienił go w tym czasie, zostaje krok huba i widać komunikat | local | `just qa-host-local offline-move` | — |
 | G45 | Po restarcie maszyny, a także samego Rexa, demon działa dalej sam, przerwane misje mają wynik, niewysłane pozycje dochodzą, a odpowiedź nie trafia do pustej powłoki | orb | `just qa-host-reboot` | — |
 | G46 | Hub przywrócony ze starszej kopii dalej uruchamia misje na maszynie i przyjmuje z niej nowe wpisy, a misja uruchomiona po zrobieniu kopii wraca na listę razem ze swoją gałęzią | local | `just qa-host-local restored-hub` | — |
@@ -108,7 +108,7 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 | G51 | Na maszynie, na której sesje giną po wylogowaniu, misja nie startuje, a okno mówi, jakie polecenie to naprawia; brak osłony pamięci jest ostrzeżeniem przy maszynie | local | `just qa-host-local no-linger` | — |
 | G52 | Commity zrobione, gdy hub nie działał, są na GitHubie po jego powrocie; maszyna nie wypchnie ani `main`, ani tagu, ani cudzej gałęzi | local | `just qa-host-local relay` | — |
 | G53 | Push ze zmianą w `.github/` jest wstrzymany, a panel mówi dlaczego; po "wypchnij mimo to" wychodzi | local | `just qa-host-local ci-file` | — |
-| G54 | Po jednym potwierdzeniu zaufania w klonie misja w katalogu speca rusza bez pytania; bez niego panel mówi, że agent się jeszcze nie odezwał | orb | ręcznie na `ink19-vps`: `ink host project add`, krok z wydruku, potem misja | — |
+| G54 | Po jednym potwierdzeniu zaufania w klonie misja w katalogu speca rusza bez pytania; bez niego panel mówi, że agent się jeszcze nie odezwał | orb | ręcznie na `ink19-vps`: `agentink-cli host project add`, krok z wydruku, potem misja | — |
 
 ## Log
 - 2026-12-19 14:55 — spec opened on `main`

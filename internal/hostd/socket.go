@@ -13,7 +13,7 @@ var (
 	errOneOf   = errors.New("name one refused item or one project")
 )
 
-// handler serves `ink` on this machine.
+// handler serves `agentink-cli` on this machine.
 func (d *Daemon) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, _ *http.Request) {
@@ -40,7 +40,7 @@ func (d *Daemon) handler() http.Handler {
 	return httpapi.LogAccess(d.logger, httpapi.RecoverPanic(d.logger, mux))
 }
 
-// Status is the daemon as `ink host status` shows it.
+// Status is the daemon as `agentink-cli host status` shows it.
 func (d *Daemon) Status() api.HostSelf {
 	st := d.state()
 

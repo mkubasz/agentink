@@ -8,7 +8,7 @@
     "security": { "capabilities": [] }
   },
   "bundle": {
-    "externalBin": ["binaries/inkd", "binaries/ink"],
+    "externalBin": ["binaries/agentink-service", "binaries/agentink-cli"],
     "icon": ["icons/icon.png"]
   }
 }

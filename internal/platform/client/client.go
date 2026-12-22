@@ -1,4 +1,4 @@
-// Package client is how `ink` talks to `inkd`: JSON over HTTP on the daemon's
+// Package client is how `agentink-cli` talks to `agentink-service`: JSON over HTTP on the daemon's
 // Unix socket. It knows nothing of the worker (ADR 0007).
 package client
 
@@ -21,11 +21,11 @@ import (
 )
 
 // ErrUnreachable means no daemon answered on the socket.
-var ErrUnreachable = errors.New("inkd is not running")
+var ErrUnreachable = errors.New("agentink-service is not running")
 
 // ErrRequestTimeout means one request ran past the client's own limit
 // (RequestTimeout) while the caller's deadline still allowed more.
-var ErrRequestTimeout = errors.New("inkd did not answer one request in time")
+var ErrRequestTimeout = errors.New("agentink-service did not answer one request in time")
 
 // ErrWaitTimeout means --wait expired before the owner confirmed an answer.
 var ErrWaitTimeout = errors.New("timed out waiting for answer")
@@ -34,19 +34,19 @@ var ErrWaitTimeout = errors.New("timed out waiting for answer")
 // the request would reach another route or none, so it is not sent.
 var ErrBadID = errors.New("not an id")
 
-// ErrUnknownRoute means the running inkd has no such route: it predates this
-// ink and needs a restart.
-var ErrUnknownRoute = errors.New("inkd does not know this request")
+// ErrUnknownRoute means the running agentink-service has no such route: it predates this
+// agentink-cli and needs a restart.
+var ErrUnknownRoute = errors.New("agentink-service does not know this request")
 
 // APIError is a non-2xx answer from the daemon. UnknownRoute marks the mux's
-// own plain-text 404 or 405 (no API JSON body): a route this inkd lacks.
+// own plain-text 404 or 405 (no API JSON body): a route this agentink-service lacks.
 type APIError struct {
 	Status       int
 	Msg          string
 	UnknownRoute bool
 }
 
-func (e *APIError) Error() string { return fmt.Sprintf("inkd: %d: %s", e.Status, e.Msg) }
+func (e *APIError) Error() string { return fmt.Sprintf("agentink-service: %d: %s", e.Status, e.Msg) }
 
 // Is lets errors.Is(err, ErrUnknownRoute) find an unknown route.
 func (e *APIError) Is(target error) bool { return e.UnknownRoute && target == ErrUnknownRoute }
@@ -75,7 +75,7 @@ func New(socketPath string) *Client {
 	return &Client{
 		http:   &http.Client{Transport: tr, Timeout: RequestTimeout},
 		stream: &http.Client{Transport: tr, Timeout: 0},
-		base:   "http://inkd",
+		base:   "http://agentink-service",
 	}
 }
 
@@ -626,7 +626,7 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 
 // checkSegments refuses a path with an empty, "." or ".." segment: an id
 // escaped into it was empty or a dot, and the mux would answer another route
-// or a plain 404 ("restart inkd").
+// or a plain 404 ("restart agentink-service").
 func checkSegments(path string) error {
 	p, _, _ := strings.Cut(path, "?")
 	for seg := range strings.SplitSeq(strings.TrimPrefix(p, "/"), "/") {

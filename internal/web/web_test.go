@@ -271,16 +271,16 @@ func TestWebHandler_RejectsTraversalAndUnknownAssets(t *testing.T) {
 func TestWebPackage_NotImportedByCLIBinary(t *testing.T) {
 	t.Parallel()
 
-	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", "../../cmd/ink")
+	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", "../../cmd/agentink-cli")
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("go list -deps ../../cmd/ink failed: %v\n%s", err, string(out))
+		t.Fatalf("go list -deps ../../cmd/agentink-cli failed: %v\n%s", err, string(out))
 	}
 
 	deps := strings.Fields(string(out))
 	if slices.Contains(deps, "github.com/mkubasz/agentink/internal/web") {
-		t.Fatalf("cmd/ink must not import internal/web (embedded artwork belongs only in inkd)")
+		t.Fatalf("cmd/agentink-cli must not import internal/web (embedded artwork belongs only in agentink-service)")
 	}
 }
 

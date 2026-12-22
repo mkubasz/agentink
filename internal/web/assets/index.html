@@ -254,7 +254,7 @@
 
       <div id="world-empty" class="empty-state world-empty" hidden>
         <p class="empty-title">No project villages registered yet.</p>
-        <p class="mono-meta">Click <strong>+ Add City</strong> on the map to generate your <code class="md-code">ink project add</code> CLI command, then click Refresh.</p>
+        <p class="mono-meta">Click <strong>+ Add City</strong> on the map to generate your <code class="md-code">agentink-cli project add</code> CLI command, then click Refresh.</p>
         <button type="button" id="world-empty-add-city-btn" class="btn btn-primary" data-i18n="addCity">+ Add City</button>
       </div>
 
@@ -332,7 +332,7 @@
 
       <div id="village-empty" class="empty-state" hidden>
         <p class="empty-title">No project village selected.</p>
-        <p class="mono-meta">Register a repository with <code class="md-code">ink project add /path/to/repo</code> or return to the World Map.</p>
+        <p class="mono-meta">Register a repository with <code class="md-code">agentink-cli project add /path/to/repo</code> or return to the World Map.</p>
       </div>
 
       <section id="build-palette-bar" class="build-palette-bar village-build-bar" aria-label="Build Mode" hidden>
@@ -674,7 +674,7 @@
             </select>
           </div>
         </div>
-        <p id="exp-inbox" class="page-purpose" data-i18n="expInbox" hidden>Decision questions sent by agents (ink ask) and agents currently waiting for your approval or reply.</p>
+        <p id="exp-inbox" class="page-purpose" data-i18n="expInbox" hidden>Decision questions sent by agents (agentink-cli ask) and agents currently waiting for your approval or reply.</p>
       </header>
 
       <div id="inbox-split" class="inbox-split">
@@ -1779,7 +1779,7 @@
       <div id="ac-form-error" class="form-error" role="alert" hidden></div>
 
       <details class="agent-context">
-        <summary>Or run via terminal CLI (<code class="md-code">ink project add</code>)</summary>
+        <summary>Or run via terminal CLI (<code class="md-code">agentink-cli project add</code>)</summary>
         <div class="mission-field">
           <label for="ac-output" class="field-label">Generated CLI command</label>
           <textarea id="ac-output" class="text-area mission-output" rows="2" readonly></textarea>
@@ -1900,7 +1900,7 @@
         <article class="guide-card">
           <span class="guide-card-kicker">5 · Decisions &amp; Memory</span>
           <h2 class="guide-card-title">Inbox &amp; Knowledge</h2>
-          <p class="guide-card-desc">Agents send structured decision questions to <strong>Inbox</strong> via <code>ink ask</code>. <strong>Knowledge</strong> builds a Decision Graph &amp; Business Report on demand, or automatically if you toggle <em>Auto-update on task done</em>.</p>
+          <p class="guide-card-desc">Agents send structured decision questions to <strong>Inbox</strong> via <code>agentink-cli ask</code>. <strong>Knowledge</strong> builds a Decision Graph &amp; Business Report on demand, or automatically if you toggle <em>Auto-update on task done</em>.</p>
         </article>
         <article class="guide-card">
           <span class="guide-card-kicker">6 · Assistant</span>

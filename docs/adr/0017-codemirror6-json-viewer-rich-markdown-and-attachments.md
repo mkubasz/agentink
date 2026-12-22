@@ -38,6 +38,6 @@ The Missions live timeline (`internal/web/assets/mission-timeline.js`) rendered 
 
 ## Consequences
 
-- `bin/inkd` embeds ~668 KB for `codemirror.min.js` (lazy-loaded by browsers only when opening the CodeMirror dialog); `bin/ink` stays unaffected (`TestWebPackage_NotImportedByCLIBinary`).
+- `bin/agentink-service` embeds ~668 KB for `codemirror.min.js` (lazy-loaded by browsers only when opening the CodeMirror dialog); `bin/agentink-cli` stays unaffected (`TestWebPackage_NotImportedByCLIBinary`).
 - Strict CSP (`style-src 'self'; script-src 'self'`) and zero-`innerHTML` invariants remain 100% preserved.
 - `just gate` and `just race` verify attachment MIME/CSP safety, workspace path traversal boundaries, and frontend DOM safety invariants.

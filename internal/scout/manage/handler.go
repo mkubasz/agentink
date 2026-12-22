@@ -22,8 +22,8 @@ import (
 // ErrProjectNotFound is returned when an expedition or export references an unknown project slug.
 var ErrProjectNotFound = errors.New("scout: project not found")
 
-// ErrLaunchDisabled is returned when live agent launching is not enabled on inkd.
-var ErrLaunchDisabled = errors.New("scout: live agent launch is disabled (start inkd with --enable-agent-launch)")
+// ErrLaunchDisabled is returned when live agent launching is not enabled on agentink-service.
+var ErrLaunchDisabled = errors.New("scout: live agent launch is disabled (start agentink-service with --enable-agent-launch)")
 
 // ErrRuntimeUnavailable is returned when no runtime adapter is configured.
 var ErrRuntimeUnavailable = errors.New("scout: runtime unavailable")
@@ -130,21 +130,21 @@ func (h *Handler) DeleteEquipment(id string) error {
 	return h.vault.Delete(id)
 }
 
-// resolveInkBinary locates the sibling `ink` binary next to `inkd` (e.g. ./bin/ink)
-// or on PATH, falling back to "ink".
+// resolveInkBinary locates the sibling `agentink-cli` binary next to `agentink-service` (e.g. ./bin/agentink-cli)
+// or on PATH, falling back to "agentink-cli".
 func resolveInkBinary() string {
 	if exe, err := os.Executable(); err == nil {
-		sibling := filepath.Join(filepath.Dir(exe), "ink")
+		sibling := filepath.Join(filepath.Dir(exe), "agentink-cli")
 		if st, err := os.Stat(sibling); err == nil && !st.IsDir() {
 			return sibling
 		}
 	}
 
-	if p, err := exec.LookPath("ink"); err == nil {
+	if p, err := exec.LookPath("agentink-cli"); err == nil {
 		return p
 	}
 
-	return "ink"
+	return "agentink-cli"
 }
 
 func (h *Handler) resolveWorkdir(exp api.ScoutExpedition) string {
@@ -177,7 +177,7 @@ func (h *Handler) attachHubEnv(env map[string]string) map[string]string {
 		env["AGENTINK_SOCKET"] = h.socketPath
 	}
 
-	if h.inkBin != "" && h.inkBin != "ink" {
+	if h.inkBin != "" && h.inkBin != "agentink-cli" {
 		env["AGENTINK_BIN"] = h.inkBin
 	}
 

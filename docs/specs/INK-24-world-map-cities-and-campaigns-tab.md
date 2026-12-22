@@ -34,7 +34,7 @@ Rome pack must not keep Scout-specific art.
 1. World Map: the settlements mode and its toggle are removed; the initial zoom is 20% smaller
    (the territory stays the same, the image is shown a little further out).
 2. A project gets an optional `place` (a place id of the active world's empire map). `POST
-   /v1/projects` accepts it; `ink project add --place <id>` too. Lat/lon come from the world pack,
+   /v1/projects` accepts it; `agentink-cli project add --place <id>` too. Lat/lon come from the world pack,
    so the project stores only the id.
 3. Add City dialog: choose a place from a searchable list or click it on the map; the place is
    registered with the project; a city already holding a project is marked and opens its card.

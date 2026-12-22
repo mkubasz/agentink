@@ -138,7 +138,7 @@ func wantOrphanGone(t *testing.T, dir string, q *questions, s *Spool) {
 
 // TestQuestions_RefusedOrphanCannotBeSentAgain: the hub refused a question whose
 // agent never got its number. At start the question is taken back and forgotten,
-// and its refused item goes with it: sent again by `ink host retry`, it would ask
+// and its refused item goes with it: sent again by `agentink-cli host retry`, it would ask
 // the owner a question nobody waits for.
 func TestQuestions_RefusedOrphanCannotBeSentAgain(t *testing.T) {
 	t.Parallel()

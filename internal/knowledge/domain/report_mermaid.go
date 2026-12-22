@@ -67,7 +67,7 @@ func buildArchitectureMermaid(stageTitle string, modules, added, modified []stri
 
 func writeArchitectureFlows(sb *strings.Builder, allSet map[string]struct{}) {
 	flows := [][3]string{
-		{"cmd/ink", appModule, "Unix API"},
+		{"cmd/agentink-cli", appModule, "Unix API"},
 		{"internal/web", appModule, "HTTP + SSE"},
 		{appModule, "internal/inbox", "questions"},
 		{appModule, "internal/agents", "missions"},

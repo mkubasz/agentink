@@ -24,8 +24,8 @@ import (
 )
 
 // The items of the questions, and where a question asked here stands. The hub
-// keeps the Inbox; the machine keeps its own questions, so that `ink ask` and
-// `ink answer` work without a link (ADR 0022).
+// keeps the Inbox; the machine keeps its own questions, so that `agentink-cli ask` and
+// `agentink-cli answer` work without a link (ADR 0022).
 const (
 	kindQuestion = "question"
 	kindWithdraw = "withdraw"
@@ -36,7 +36,7 @@ const (
 	questionDelivered = "delivered"
 	questionWithdrawn = "withdrawn"
 
-	// The events that `ink ask --wait` hears on this machine's socket.
+	// The events that `agentink-cli ask --wait` hears on this machine's socket.
 	eventAnswerConfirmed   = "AnswerConfirmed"
 	eventAnswerDelivered   = "AnswerDelivered"
 	eventQuestionWithdrawn = "QuestionWithdrawn"
@@ -67,7 +67,7 @@ type questionRecord struct {
 	AskedAt     time.Time       `json:"asked_at"`
 	ConfirmedAt *time.Time      `json:"confirmed_at,omitempty"`
 	// Spooled: its item went into the spool, so the hub hears of it. A question
-	// asked without it is one whose `ink ask` never got its number.
+	// asked without it is one whose `agentink-cli ask` never got its number.
 	Spooled bool `json:"spooled,omitempty"`
 }
 
@@ -231,7 +231,7 @@ func (q *questions) trim() {
 
 // reconcile settles, at start, what a crash left between the questions and their
 // items in the spool: a withdrawal or a refusal that the spool holds counts, and a
-// question that never reached the spool goes, since its `ink ask` got no number.
+// question that never reached the spool goes, since its `agentink-cli ask` got no number.
 // A question whose item the hub took leaves nothing in the spool: it stays.
 func (q *questions) reconcile(s *Spool) {
 	for _, rec := range q.settle(spoolViewOf(s)) {
@@ -392,7 +392,7 @@ func (q *questions) told(item *hostpb.Item, reason string) {
 	}
 }
 
-// view shows a question to `ink` on this machine.
+// view shows a question to `agentink-cli` on this machine.
 func (r questionRecord) view() api.Question {
 	var f struct {
 		Kind     string   `json:"kind"`
@@ -547,7 +547,7 @@ func withdrawal(rec *questionRecord, reason string, at time.Time) *hostpb.Item {
 // projectOf is the project a question is of: its mission's, which is this
 // machine's, or, for a session opened by hand, the one named or the one whose
 // directory holds the asking cwd. The answer to a question of no mission wakes
-// nobody: `ink answer` on the machine takes it.
+// nobody: `agentink-cli answer` on the machine takes it.
 func (d *Daemon) projectOf(req api.AskRequest, mission string) (string, error) {
 	if mission != "" {
 		m := d.missions.find(mission)
@@ -690,7 +690,7 @@ func (d *Daemon) handleWithdraw(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleEvents lets `ink ask --wait` hear of one question asked here.
+// handleEvents lets `agentink-cli ask --wait` hear of one question asked here.
 func (d *Daemon) handleEvents(w http.ResponseWriter, r *http.Request) {
 	id, ok := strings.CutPrefix(r.URL.Query().Get("subject"), "question/")
 	if _, mine := d.questions.get(id); !ok || !mine {
@@ -723,7 +723,7 @@ func (a answering) Execute(ctx context.Context, c *hostpb.Command) Outcome {
 }
 
 // answer keeps the owner's answers of one round, then wakes the mission's agent
-// once, with the question ids and `ink answer` only: the answer is data, never an
+// once, with the question ids and `agentink-cli answer` only: the answer is data, never an
 // instruction (ADR 0013). An answer whose agent was not woken stays with its
 // question.
 func (d *Daemon) answer(ctx context.Context, c *hostpb.Answers) Outcome {
@@ -808,7 +808,7 @@ func (d *Daemon) delivered(ids []string) {
 	}
 }
 
-// closeQuestions ends the streams of `ink ask --wait`.
+// closeQuestions ends the streams of `agentink-cli ask --wait`.
 func (d *Daemon) closeQuestions() {
 	if d.questions != nil {
 		d.questions.live.Close()

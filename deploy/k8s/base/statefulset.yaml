@@ -1,4 +1,4 @@
-# One replica on purpose: inkd is a single writer over events.jsonl and hub.duckdb (ADR 0005, ADR 0012).
+# One replica on purpose: agentink-service is a single writer over events.jsonl and hub.duckdb (ADR 0005, ADR 0012).
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -32,10 +32,10 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: inkd
+        - name: agentink-service
           image: agentink
           imagePullPolicy: IfNotPresent
-          # Behind Traefik (ingress.yaml): the proxy authenticates users, so inkd trusts it and
+          # Behind Traefik (ingress.yaml): the proxy authenticates users, so agentink-service trusts it and
           # accepts only the hosts listed in the `agentink-config` ConfigMap (ADR 0027).
           # Rex, Obsidian and agent launches are off: those programs are not in the image.
           args:

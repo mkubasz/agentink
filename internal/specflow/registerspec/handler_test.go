@@ -41,7 +41,7 @@ func (p *pubSpy) Publish(_ context.Context, e eventlog.Envelope) error {
 	return nil
 }
 
-// R13: `ink spec new <path>` makes the hub read the file /spec-new wrote
+// R13: `agentink-cli spec new <path>` makes the hub read the file /spec-new wrote
 // (the hub writes no spec) and announce it as created, with its origin; a
 // path outside the project's specs is refused.
 func TestRegisterSpecReadsTheWrittenFile(t *testing.T) {

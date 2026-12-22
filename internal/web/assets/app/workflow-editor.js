@@ -48,9 +48,9 @@ function buildYAMLScaffold(wf) {
   lines.push(
     'overview: |',
     `  Declarative workflow for ${wf.label || wf.id || 'this project'}.`,
-    '  Route owner decisions through `ink ask --round-id <id>`.',
+    '  Route owner decisions through `agentink-cli ask --round-id <id>`.',
     'rules:',
-    '  - "Ask clarifying/decision questions via ink ask --round-id <id> (recommended first)."',
+    '  - "Ask clarifying/decision questions via agentink-cli ask --round-id <id> (recommended first)."',
     '  - "Record observed command outputs before moving cards to terminal stages."',
     'stages:',
   );

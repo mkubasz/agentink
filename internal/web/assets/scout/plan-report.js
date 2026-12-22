@@ -580,8 +580,8 @@ export function createScoutPlanReportViews(ctx) {
           'p',
           { class: 'mono-meta' },
           isPl
-            ? `Raport pojawi się tutaj automatycznie po wykonaniu \`ink scout report ${exp.id} --file <raport.md>\`, albo możesz wkleić go ręcznie.`
-            : `The report will appear here automatically once the Scout runs \`ink scout report ${exp.id} --file <report.md>\`, or you can paste it manually.`,
+            ? `Raport pojawi się tutaj automatycznie po wykonaniu \`agentink-cli scout report ${exp.id} --file <raport.md>\`, albo możesz wkleić go ręcznie.`
+            : `The report will appear here automatically once the Scout runs \`agentink-cli scout report ${exp.id} --file <report.md>\`, or you can paste it manually.`,
         );
 
     const wrap = el('div', { class: 'scout-report-body-wrap' }, [body]);

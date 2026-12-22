@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agentink.local/contracts/profiles.schema.json",
   "title": "AgentProfiles",
-  "description": "Operator-allowlisted agent CLI profiles (<data>/profiles.json) used by Garrison and ink mission launch.",
+  "description": "Operator-allowlisted agent CLI profiles (<data>/profiles.json) used by Garrison and agentink-cli mission launch.",
   "type": "object",
   "required": ["profiles"],
   "additionalProperties": false,

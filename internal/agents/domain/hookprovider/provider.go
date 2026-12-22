@@ -2,8 +2,8 @@
 // (ADR 0016): the Provider each agent implements in its own package (agy,
 // claude, pi), the session identity a hook carries, and the transcript
 // tail, per-session state and lock the providers read their agent's words
-// with. `ink hook <agent>` masks, registers and sends what a Provider
-// returns; a Provider never talks to inkd.
+// with. `agentink-cli hook <agent>` masks, registers and sends what a Provider
+// returns; a Provider never talks to agentink-service.
 package hookprovider
 
 import (
@@ -43,7 +43,7 @@ func (NoWords) Prelude([]byte, string, string) []api.MissionActivity { return ni
 func (NoWords) WordsOnly([]byte) (Meta, bool) { return Meta{}, false }
 
 // Meta carries session identity extracted from the agent's hook payload
-// so inkd can register manually opened sessions and re-attach resumed ones.
+// so agentink-service can register manually opened sessions and re-attach resumed ones.
 type Meta struct {
 	SessionID string
 	Cwd       string

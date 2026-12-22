@@ -45,7 +45,7 @@ export function buildRequestSignal(userSignal, timeoutMs) {
 }
 
 /**
- * Fetch JSON from inkd with timeout, AbortSignal composition, and typed ApiError.
+ * Fetch JSON from agentink-service with timeout, AbortSignal composition, and typed ApiError.
  * @template T
  * @param {string} url
  * @param {{

@@ -26,11 +26,11 @@ import (
 )
 
 // G10: the command written into the hooks file answers `{}` with exit 0 even
-// when the ink binary is old (no `hook`, exit 2) or missing.
+// when the agentink-cli binary is old (no `hook`, exit 2) or missing.
 func TestHookAlwaysExitsZeroWithOldOrMissingBinary(t *testing.T) {
 	t.Parallel()
 
-	old := filepath.Join(t.TempDir(), "ink")
+	old := filepath.Join(t.TempDir(), "agentink-cli")
 	if err := os.WriteFile(old, []byte("#!/bin/sh\necho 'ink: unknown command hook' >&2\nexit 2\n"), 0o700); err != nil { //nolint:gosec // an executable test double
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestPiHookExtensionExecutesAndDeduplicatesInNode(t *testing.T) {
 	logPath := filepath.Join(dir, "captured.jsonl")
 	fakeInk := filepath.Join(dir, "fake-ink.sh")
 
-	// Simulate a slow `ink hook pi` (120ms per event) so reload + shutdown must
+	// Simulate a slow `agentink-cli hook pi` (120ms per event) so reload + shutdown must
 	// serialize on one shared queue and flush all 9/9 events in exact order.
 	fakeScript := "#!/bin/sh\nif [ \"$1\" = \"hook\" ] && [ \"$2\" = \"pi\" ]; then\n  sleep 0.12\n  cat >> " + logPath + "\n  printf '\\n' >> " + logPath + "\nfi\necho '{}'\n"
 	if err := os.WriteFile(fakeInk, []byte(fakeScript), 0o700); err != nil { //nolint:gosec // executable test double

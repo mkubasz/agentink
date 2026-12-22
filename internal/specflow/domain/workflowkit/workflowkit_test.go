@@ -19,9 +19,9 @@ func TestWorkflowContentYAMLRoundTrip(t *testing.T) {
 		ID:          "my-flow",
 		Name:        "Własny Flow: Zespół",
 		Description: "Opis z dwukropkiem: i polskimi znakami ąćęłńóśźż",
-		Overview:    "Line one of overview.\nLine two with `ink ask --round-id r1`.",
+		Overview:    "Line one of overview.\nLine two with `agentink-cli ask --round-id r1`.",
 		Rules: []string{
-			"Zawsze pytaj właściciela przez `ink ask`.",
+			"Zawsze pytaj właściciela przez `agentink-cli ask`.",
 			"Nie symuluj wyników QA.",
 		},
 		Practices: []string{

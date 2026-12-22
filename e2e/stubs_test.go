@@ -51,7 +51,7 @@ func installStubs(t *testing.T, a *app.App, workerURL string, adapter *fakeAdapt
 	// Phase 3, ingestink: the real slice takes the reader's upload off the
 	// share (uploadInk in pipeline_test.go) and emits InkReceived.
 
-	// Phase 4, recognizeanswer: inkd calls the worker's API (ADR 0007).
+	// Phase 4, recognizeanswer: agentink-service calls the worker's API (ADR 0007).
 	b.Subscribe("stub.recognize", func(ctx context.Context, e eventlog.Envelope) error {
 		var d received
 
@@ -98,7 +98,7 @@ func installStubs(t *testing.T, a *app.App, workerURL string, adapter *fakeAdapt
 
 		_ = json.Unmarshal(e.Data, &d)
 
-		prompt := fmt.Sprintf("AgentInk: the owner answered question %s. Read it with: ink answer %s --json", d.QuestionID, d.QuestionID)
+		prompt := fmt.Sprintf("AgentInk: the owner answered question %s. Read it with: agentink-cli answer %s --json", d.QuestionID, d.QuestionID)
 		adapter.deliver(prompt)
 		publish(ctx, next(e, "AnswerDelivered", "question/"+d.QuestionID, map[string]any{"adapter": "fake-herdr", "target": "w1:p3"}))
 

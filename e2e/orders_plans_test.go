@@ -97,7 +97,7 @@ func TestE2E_OrdersAndPlans(t *testing.T) {
 	}
 
 	webURL, stopServers := serveUnixAndWeb(t, a, socket)
-	ink := binary(t, "ink")
+	ink := binary(t, "agentink-cli")
 
 	env := append(os.Environ(), "AGENTINK_SOCKET="+socket)
 
@@ -769,7 +769,7 @@ func assertOrdersAndPlansHTTPAllowAnyGuards(t *testing.T, repo string) {
 	}
 
 	webURL, stopServers := serveUnixAndWeb(t, a, socket)
-	ink := binary(t, "ink")
+	ink := binary(t, "agentink-cli")
 
 	env := append(os.Environ(), "AGENTINK_SOCKET="+socket)
 

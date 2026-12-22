@@ -39,7 +39,7 @@ module, the owner switches worlds in Settings, exactly one is active, and adding
 3. `GET/PUT /v1/world`, event `WorldSelected`, SSE push, migration of `theme` values, a World row in
    Settings → Interface (INK-17).
 4. **Rome** as a pack: theme, nine role sprites, tiles, vocabulary (en, pl), story, map rules.
-5. Scout renamed to a neutral *expeditions* capability behind aliases (`/v1/scout/*`, `ink scout`).
+5. Scout renamed to a neutral *expeditions* capability behind aliases (`/v1/scout/*`, `agentink-cli scout`).
 6. The sandbox extracted into its own context with world-chosen profiles.
 7. *Conquests* (Rome) designed as a world-owned module in a follow-up spec.
 
@@ -64,7 +64,7 @@ were applied (1a, 2a, 3a, 4a, 5a, 6a) and are recorded here; Q7 was answered by 
       agents as legions and stages; expeditions remain research.
    b. A new name for expeditions only.
 3. **Rename depth for Scout.**
-   a. (Recommended) Neutral internal name with `/v1/scout/*` and `ink scout` kept as aliases.
+   a. (Recommended) Neutral internal name with `/v1/scout/*` and `agentink-cli scout` kept as aliases.
    b. Keep every `scout` name and relabel only the UI.
 4. **Switching.**
    a. (Recommended) Live switch without reload, from Settings.

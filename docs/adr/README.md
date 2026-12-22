@@ -12,7 +12,7 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0004](0004-go-module-path.md) | Go module path | proposed |
 | [0005](0005-event-log-format-and-identifiers.md) | Event log format and identifiers | proposed |
 | [0006](0006-page-rendering-with-typst.md) | Page rendering with Typst, answer zones from the template | proposed |
-| [0007](0007-worker-as-a-local-service.md) | The Python worker is a local service that `inkd` supervises | proposed |
+| [0007](0007-worker-as-a-local-service.md) | The Python worker is a local service that `agentink-service` supervises | proposed |
 | [0008](0008-contracts-validated-not-generated.md) | Contracts: JSON Schema as the source of truth, validated on both sides | proposed |
 | [0009](0009-just-as-the-task-runner.md) | `just` is the task runner | accepted |
 | [0010](0010-evidence-backed-workflow-controller.md) | A Go controller for evidence-backed development workflow | proposed |
@@ -60,8 +60,9 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 
 Status moves from *proposed* to *accepted* at the spec's close, after the gate
 is green (see `docs/specs/README.md`).
-| [0027](0027-kubernetes-deployment.md) | Kubernetes deployment (k3d, k3s, k8s) behind Traefik, with a trusted-proxy mode in inkd | proposed |
+| [0027](0027-kubernetes-deployment.md) | Kubernetes deployment (k3d, k3s, k8s) behind Traefik, with a trusted-proxy mode in agentink-service | proposed |
 | [0030](0030-campaigns-as-a-world-owned-module.md) | Campaigns as a world-owned module on top of Scout expeditions | proposed |
 | [0031](0031-encoder-inference-server-and-openshell-exposure.md) | Encoder inference server, OpenShell sandbox and in-cluster exposure | proposed |
 | [0032](0032-cities-are-projects-anchored-to-a-map-place.md) | Cities are projects anchored to a map place | proposed |
 | [0033](0033-named-profiles-per-os-user.md) | Named profiles per OS user | proposed |
+| [0034](0034-rename-ink-and-inkd-binaries.md) | Rename the `ink` and `inkd` binaries to `agentink-cli` and `agentink-service` | proposed |

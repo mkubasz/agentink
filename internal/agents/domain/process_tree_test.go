@@ -18,7 +18,7 @@ func TestParseProcessTableAndDetectDescendants(t *testing.T) {
 		"  201   200 /bin/zsh -c npm run dev",
 		"  202   201 /usr/local/bin/node server.js",
 		"  203   200 /bin/sh -c \"${AGENTINK_BIN:-ink}\" hook agy 2>/dev/null || echo '{}'",
-		"  207   200 /Users/me/.local/bin/ink hook pi",
+		"  207   200 /Users/me/.local/bin/agentink-cli hook pi",
 		"  204   200 /bin/bash -lc sleep 60 && echo sk-1234567890abcdef1234567890abcdef",
 		"  205   200 /opt/homebrew/bin/claude -p helper",
 		"  208   200 /Users/me/.local/bin/pi -p worker",
@@ -65,7 +65,7 @@ func assertDescendantShells(t *testing.T, shells []api.MissionShellView) {
 func assertDescendantSubagents(t *testing.T, subagents []api.MissionSubagentView) {
 	t.Helper()
 
-	// Expect PID 205 (nested claude) and PID 208 (nested pi); PID 207 (ink hook pi) is ignored.
+	// Expect PID 205 (nested claude) and PID 208 (nested pi); PID 207 (agentink-cli hook pi) is ignored.
 	if len(subagents) != 2 || subagents[0].ID != "pid:205" || subagents[0].AgentType != domain.AgentClaude ||
 		subagents[1].ID != "pid:208" || subagents[1].AgentType != "pi" {
 		t.Fatalf("subagents = %+v, want claude pid:205 and pi pid:208", subagents)

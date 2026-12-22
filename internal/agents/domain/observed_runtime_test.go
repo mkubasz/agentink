@@ -15,8 +15,8 @@ const (
 )
 
 var testHooks = HookInjection{
-	InkBin:         "/opt/ink/bin/ink",
-	Socket:         "/run/ink.sock",
+	InkBin:         "/opt/agentink-cli/bin/agentink-cli",
+	Socket:         "/run/agentink-cli.sock",
 	ClaudeSettings: "/data/hooks/claude-settings.json",
 	PiExtension:    "/data/hooks/pi-agentink-hook.js",
 }
@@ -27,7 +27,7 @@ func TestObserveLaunchClaudeGetsSettingsBeforePromptAndIdentity(t *testing.T) {
 	req := LaunchRequest{
 		MissionID: "01M9Y214G4DYDY9KYJTMN4E51B", Project: testProjectSlug,
 		Command: []string{AgentClaude, flagModel, modelOpus, "--", "do it -- now"},
-		Env:     map[string]string{"TAVILY_API_KEY": "k", "A": "b", EnvSocket: "/s.sock", EnvInkBin: "/bin/ink"},
+		Env:     map[string]string{"TAVILY_API_KEY": "k", "A": "b", EnvSocket: "/s.sock", EnvInkBin: "/bin/agentink-cli"},
 	}
 
 	got := ObserveLaunch(req, testHooks)
@@ -58,7 +58,7 @@ func TestObserveLaunchLeavesOtherCommandsAndNoBinaryAlone(t *testing.T) {
 
 	claude := LaunchRequest{Command: []string{AgentClaude, "--", "p"}}
 	if got := ObserveLaunch(claude, HookInjection{}); !slices.Equal(got.Command, claude.Command) || got.Env != nil {
-		t.Fatalf("no ink binary still injected: %+v", got)
+		t.Fatalf("no agentink-cli binary still injected: %+v", got)
 	}
 
 	if got := InjectHookFlags([]string{"/usr/local/bin/claude"}, testHooks); !slices.Equal(got, []string{"/usr/local/bin/claude", "--settings", testHooks.ClaudeSettings}) {
@@ -246,10 +246,10 @@ func TestObserveLaunchPiGetsExtensionBeforePromptAndIdentity(t *testing.T) {
 	}
 
 	// Rendered extension contains the managed marker, hook invocation, and fallback binary.
-	ext := string(PiHookExtensionWithFallback("/opt/agentink/bin/ink"))
+	ext := string(PiHookExtensionWithFallback("/opt/agentink/bin/agentink-cli"))
 	if !slices.Contains([]bool{
 		len(ext) > 200,
-		containsAll(ext, "// agentink-managed-pi-hook", `"/opt/agentink/bin/ink"`, `"hook", "pi"`, `pi.on("session_start"`, `pi.on("tool_execution_start"`, `pi.on("tool_execution_end"`, `pi.on("agent_settled"`, `pi.on("session_shutdown"`),
+		containsAll(ext, "// agentink-managed-pi-hook", `"/opt/agentink/bin/agentink-cli"`, `"hook", "pi"`, `pi.on("session_start"`, `pi.on("tool_execution_start"`, `pi.on("tool_execution_end"`, `pi.on("agent_settled"`, `pi.on("session_shutdown"`),
 	}, false) {
 		return
 	}

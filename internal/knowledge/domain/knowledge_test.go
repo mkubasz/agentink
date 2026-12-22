@@ -129,7 +129,7 @@ func batchTaggerCandidates() []duckindex.EnrichmentCandidate {
 			Status:       "confirmed",
 			Critical:     true,
 			AnswerChoice: "A",
-			AnswerLabel:  "W inkd przez Steward AIProvider",
+			AnswerLabel:  "W agentink-service przez Steward AIProvider",
 			AnswerWords:  "zrob modul osobny knowledge base",
 		},
 	}
@@ -239,7 +239,7 @@ func TestBuildBusinessReport_GeneratesMermaidAndSavesToDocs(t *testing.T) {
 	t.Parallel()
 
 	repoDir := t.TempDir()
-	for _, d := range []string{"internal/inbox", "internal/knowledge", "internal/platform/duckindex", "cmd/ink"} {
+	for _, d := range []string{"internal/inbox", "internal/knowledge", "internal/platform/duckindex", "cmd/agentink-cli"} {
 		if err := os.MkdirAll(filepath.Join(repoDir, d), 0o750); err != nil {
 			t.Fatal(err)
 		}

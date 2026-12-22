@@ -8,7 +8,7 @@ Related documents: [Research and migration scenarios (Polish)](../research/agent
 
 Follow-up: [Secret storage and IAM](secret-storage-and-iam.md). Agree on profile identity before binding credentials; never migrate plaintext credentials as ordinary configuration.
 
-An OS account can open the same project in Desktop, Web and `ink` without copying data. Compatible native clients share one Personal hub per profile. Server runs independently under a service identity and requires explicit selection. A missing Personal hub must never redirect a client to Server.
+An OS account can open the same project in Desktop, Web and `agentink-cli` without copying data. Compatible native clients share one Personal hub per profile. Server runs independently under a service identity and requires explicit selection. A missing Personal hub must never redirect a client to Server.
 
 This plan does not introduce a database service, multi-tenant accounts, a UI rewrite or changes to container volumes.
 
@@ -36,7 +36,7 @@ Use standard home-directory defaults for unset data, config, state and cache var
 
 ## 3. Share the hub without sharing accounts
 
-Update `cmd/inkd/`, `cmd/ink/` and `ui/tauri/` to verify owner, profile, capabilities and API version over private IPC. Lock the actual data directory before replacing an endpoint or opening writable storage. Bound startup waits and report incompatible instances without creating an empty profile. Use authenticated browser sessions and a dynamically assigned Personal loopback port; port discovery alone is not authorization.
+Update `cmd/agentink-service/`, `cmd/agentink-cli/` and `ui/tauri/` to verify owner, profile, capabilities and API version over private IPC. Lock the actual data directory before replacing an endpoint or opening writable storage. Bound startup waits and report incompatible instances without creating an empty profile. Use authenticated browser sessions and a dynamically assigned Personal loopback port; port discovery alone is not authorization.
 
 **Proof:** race two launches with different socket paths against one data root. Verify one writer, shared project visibility, uninterrupted Web access after Desktop exits, and refusal of cross-account HTTP and IPC access. Confirm preview leaves the default profile untouched. Apply the same tests before enabling Wails or GPUI reuse.
 

@@ -438,8 +438,8 @@ func assertQuestionDeliveredAndNoAnswerLeak(t *testing.T, a *app.App, argsLog, q
 		t.Fatalf("owner answer words leaked into rex wake command: %s", argsText)
 	}
 
-	if !strings.Contains(argsText, "--session block:b-int-99 --block block:b-int-99") || !strings.Contains(argsText, "ink answer "+qid+" --json") {
-		t.Fatalf("rex wake command missing expected block target or ink answer command: %s", argsText)
+	if !strings.Contains(argsText, "--session block:b-int-99 --block block:b-int-99") || !strings.Contains(argsText, "agentink-cli answer "+qid+" --json") {
+		t.Fatalf("rex wake command missing expected block target or agentink-cli answer command: %s", argsText)
 	}
 }
 

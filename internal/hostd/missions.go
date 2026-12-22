@@ -52,7 +52,7 @@ type Launcher struct {
 	Runtime  domain.Runtime // nil refuses every command
 	Profiles *domain.ProfilesCatalog
 	Skills   *domain.SkillsCatalog
-	InkBin   string        // the `ink` that the account's hooks run
+	InkBin   string        // the `agentink-cli` that the account's hooks run
 	Poll     time.Duration // how often Rex is asked about live missions; 0 is 3 s
 	Adopt    time.Duration // how long a resumed session may wait for a hook to name it; 0 is 2 min
 	Machine  Machine       // who a process is; nil is this system's own

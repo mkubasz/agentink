@@ -98,8 +98,8 @@ func TestDecideHostReport_MovesTheMission(t *testing.T) {
 		t.Fatalf("after cloning: %s %q", v.Status, v.HostNote)
 	}
 
-	v := h.report("1", api.HostMissionItem{Status: "running", RemoteDir: "/home/ink/a", Skipped: []string{"doc x.md"}})
-	if v.Status != domain.MissionStatusRunning || v.HostNote != "" || v.RemoteDir != "/home/ink/a" || len(v.HostSkipped) != 1 || v.Cwd != "" {
+	v := h.report("1", api.HostMissionItem{Status: "running", RemoteDir: "/home/agentink-cli/a", Skipped: []string{"doc x.md"}})
+	if v.Status != domain.MissionStatusRunning || v.HostNote != "" || v.RemoteDir != "/home/agentink-cli/a" || len(v.HostSkipped) != 1 || v.Cwd != "" {
 		t.Fatalf("after running: %+v", v)
 	}
 
@@ -228,10 +228,10 @@ func TestDecideHostLaunch_Table(t *testing.T) {
 func TestDecideReopen_HostMissionNamesTheCommand(t *testing.T) {
 	t.Parallel()
 
-	m := api.MissionView{MissionID: "1", Host: testHost, Status: domain.MissionStatusFinished, RemoteDir: "/home/ink/a", AgentSessionID: "s-1"}
+	m := api.MissionView{MissionID: "1", Host: testHost, Status: domain.MissionStatusFinished, RemoteDir: "/home/agentink-cli/a", AgentSessionID: "s-1"}
 
 	err := domain.DecideReopen(m, true, true, true)
-	if !errors.Is(err, domain.ErrHostMission) || !strings.Contains(err.Error(), "cd /home/ink/a && claude --resume s-1") {
+	if !errors.Is(err, domain.ErrHostMission) || !strings.Contains(err.Error(), "cd /home/agentink-cli/a && claude --resume s-1") {
 		t.Fatalf("err = %v", err)
 	}
 }

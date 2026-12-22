@@ -53,6 +53,6 @@ trapped in that context.
 
 - A new JSON Schema, a registry, three packs, a conformance test and two endpoints.
 - Scout code is renamed in steps behind aliases; the sandbox move touches `internal/scout`,
-  `internal/app` and `cmd/ink`.
+  `internal/app` and `cmd/agentink-cli`.
 - Art becomes a per-world deliverable with a size budget and provenance entries.
 - Every new world costs data and art, not core changes.

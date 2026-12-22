@@ -261,13 +261,13 @@ func (a *App) serveActivityStream(w http.ResponseWriter, r *http.Request) {
 }
 
 // observe wraps the live runtime so claude, agy, and pi missions and
-// expeditions report their activity. Without an `ink` binary to run, or when
+// expeditions report their activity. Without an `agentink-cli` binary to run, or when
 // the hooks file cannot be written, missions launch as before and the log says
 // why.
 func (a *App) observe(rt agentsdomain.Runtime) agentsdomain.Runtime {
 	ink := a.inkBin()
 	if ink == "" {
-		a.logger.Warn("mission activity off: no ink binary (set AGENTINK_BIN)")
+		a.logger.Warn("mission activity off: no agentink-cli binary (set AGENTINK_BIN)")
 
 		return rt
 	}
@@ -295,20 +295,20 @@ func (a *App) observe(rt agentsdomain.Runtime) agentsdomain.Runtime {
 	})
 }
 
-// inkBin is AGENTINK_BIN, else the `ink` beside inkd, else `ink` on PATH.
+// inkBin is AGENTINK_BIN, else the `agentink-cli` beside agentink-service, else `agentink-cli` on PATH.
 func (a *App) inkBin() string {
 	if a.cfg.InkBin != "" {
 		return a.cfg.InkBin
 	}
 
 	if exe, err := os.Executable(); err == nil {
-		sibling := filepath.Join(filepath.Dir(exe), "ink")
+		sibling := filepath.Join(filepath.Dir(exe), "agentink-cli")
 		if info, err := os.Stat(sibling); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
 			return sibling
 		}
 	}
 
-	if p, err := exec.LookPath("ink"); err == nil {
+	if p, err := exec.LookPath("agentink-cli"); err == nil {
 		if abs, err := filepath.Abs(p); err == nil {
 			return abs
 		}

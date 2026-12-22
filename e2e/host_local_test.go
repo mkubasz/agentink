@@ -143,7 +143,7 @@ func newPlace(t *testing.T, root, name, profiles string, env ...string) *place {
 	p.env = append([]string{
 		"HOME=" + p.home, "PATH=" + p.path("bin") + string(os.PathListSeparator) + os.Getenv("PATH"), "TMPDIR=" + os.Getenv("TMPDIR"),
 		"AGENTINK_DATA=" + p.path("data"), "AGENTINK_SOCKET=" + p.path("d.sock"), "AGENTINK_REX=" + p.path("rex.sh"),
-		"AGENTINK_BIN=" + binary(t, "ink"), "GIT_CONFIG_NOSYSTEM=1", "REX_CHILD=" + strconv.Itoa(os.Getpid()),
+		"AGENTINK_BIN=" + binary(t, "agentink-cli"), "GIT_CONFIG_NOSYSTEM=1", "REX_CHILD=" + strconv.Itoa(os.Getpid()),
 	}, env...)
 
 	return p
@@ -234,19 +234,19 @@ func killed(cmd *exec.Cmd) bool {
 func (p *place) ink(args ...string) string {
 	p.t.Helper()
 
-	return string(mustRun(p.t, inkCmd(binary(p.t, "ink"), args...), p.env, p.home))
+	return string(mustRun(p.t, inkCmd(binary(p.t, "agentink-cli"), args...), p.env, p.home))
 }
 
 // refused runs a command that has to fail and gives what it said.
 func (p *place) refused(args ...string) string {
 	p.t.Helper()
 
-	cmd := inkCmd(binary(p.t, "ink"), args...)
+	cmd := inkCmd(binary(p.t, "agentink-cli"), args...)
 	cmd.Env, cmd.Dir = p.env, p.home
 
 	out, err := cmd.CombinedOutput()
 	if err == nil {
-		p.t.Fatalf("ink %v went through:\n%s", args, out)
+		p.t.Fatalf("agentink-cli %v went through:\n%s", args, out)
 	}
 
 	return string(out)
@@ -366,12 +366,12 @@ func newHostRig(t *testing.T, opts rigOptions) *hostRig {
 	return r
 }
 
-// startHub starts inkd on the hub's data, also again.
+// startHub starts agentink-service on the hub's data, also again.
 func (r *hostRig) startHub() {
 	r.t.Helper()
 
 	_ = os.Remove(r.hub.path("d.sock"))
-	_, r.stopHub = r.hub.start(syscall.SIGTERM, "inkd", binary(r.t, "inkd"), "--host-listen", r.addr, "--http-listen", freeAddr(r.t), "--webdav-listen", "off",
+	_, r.stopHub = r.hub.start(syscall.SIGTERM, "agentink-service", binary(r.t, "agentink-service"), "--host-listen", r.addr, "--http-listen", freeAddr(r.t), "--webdav-listen", "off",
 		"--render", "off", "--obsidian-backup", "off", "--steward-offline", "--enable-agent-launch")
 	waitFor(r.t, 20*time.Second, func() bool { // the file is there at bind, before listen
 		c, err := (&net.Dialer{}).DialContext(r.t.Context(), "unix", r.hub.path("d.sock"))
@@ -393,7 +393,7 @@ func (r *hostRig) startVPS() {
 		limit = 2
 	}
 
-	run := []string{binary(t, "ink"), "host", "run", "--limit", strconv.Itoa(limit)}
+	run := []string{binary(t, "agentink-cli"), "host", "run", "--limit", strconv.Itoa(limit)}
 	if opts.spoolMB != "" {
 		run = append(run, "--spool-mb", opts.spoolMB)
 	}
@@ -443,7 +443,7 @@ func (r *hostRig) launchAside(args ...string) <-chan string {
 	r.t.Helper()
 
 	out := make(chan string, 1)
-	cmd := inkCmd(binary(r.t, "ink"), append([]string{cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--json"}, args...)...)
+	cmd := inkCmd(binary(r.t, "agentink-cli"), append([]string{cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--json"}, args...)...)
 	cmd.Env, cmd.Dir = r.hub.env, r.hub.home
 
 	go func() {
@@ -576,8 +576,8 @@ func (r *hostRig) wait(id, status string) api.MissionView {
 func (r *hostRig) hook(env map[string]string, event string) {
 	r.t.Helper()
 
-	cmd := inkCmd(binary(r.t, "ink"), "hook", "claude")
-	cmd.Stdin = bytes.NewReader(mustRead(r.t, filepath.Join("..", "cmd", "ink", "testdata", "hooks", "claude", event)))
+	cmd := inkCmd(binary(r.t, "agentink-cli"), "hook", "claude")
+	cmd.Stdin = bytes.NewReader(mustRead(r.t, filepath.Join("..", "cmd", "agentink-cli", "testdata", "hooks", "claude", event)))
 
 	all := slices.Clone(r.vps.env)
 	for k, v := range env {
@@ -786,7 +786,7 @@ func qaStopClone(t *testing.T) {
 		defer close(launched)
 
 		// This waits for the clone, which Stop ends.
-		cmd := inkCmd(binary(t, "ink"), cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--json", "wait")
+		cmd := inkCmd(binary(t, "agentink-cli"), cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--json", "wait")
 		cmd.Env, cmd.Dir = r.hub.env, r.hub.home
 		_ = cmd.Run()
 	}()
@@ -1227,7 +1227,7 @@ func qaQuestionCut(t *testing.T) {
 
 	var asked api.AskResponse
 	if out := r.agent(pane, "ask", "q.json", "--json"); json.Unmarshal([]byte(out), &asked) != nil || asked.QuestionID == "" {
-		t.Fatalf("ink ask while the hub is away: %s", out)
+		t.Fatalf("agentink-cli ask while the hub is away: %s", out)
 	}
 
 	r.startHub()
@@ -1284,7 +1284,7 @@ func qaQuestionCut(t *testing.T) {
 	typed := strings.Split(strings.TrimSpace(string(mustRead(t, r.vps.path("rex/b0.typed")))), "\n")
 	t.Logf("the pane got %d wake(s): %s", len(typed), typed[0])
 
-	if len(typed) != 1 || !strings.Contains(typed[0], asked.QuestionID) || !strings.Contains(typed[0], "ink answer") || strings.Contains(typed[0], "owner-only-words") {
+	if len(typed) != 1 || !strings.Contains(typed[0], asked.QuestionID) || !strings.Contains(typed[0], "agentink-cli answer") || strings.Contains(typed[0], "owner-only-words") {
 		t.Fatalf("typed into the pane: %q", typed)
 	}
 
@@ -1303,7 +1303,7 @@ func (r *hostRig) agent(pane map[string]string, args ...string) string {
 		all = append(all, k+"="+v)
 	}
 
-	return string(mustRun(r.t, inkCmd(binary(r.t, "ink"), args...), all, r.vps.home))
+	return string(mustRun(r.t, inkCmd(binary(r.t, "agentink-cli"), args...), all, r.vps.home))
 }
 
 // inboxed counts the question's rows in the hub's Inbox.
@@ -1380,7 +1380,7 @@ func (r *hostRig) branch(id, state string) api.MissionBranch {
 		}
 
 		if time.Now().After(end) {
-			r.t.Fatalf("the branch is not %s: %+v\n%s", state, b, mustRead(r.t, r.hub.path("inkd.log")))
+			r.t.Fatalf("the branch is not %s: %+v\n%s", state, b, mustRead(r.t, r.hub.path("agentink-service.log")))
 		}
 	}
 }

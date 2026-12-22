@@ -19,7 +19,7 @@ pub struct Hub {
 
 impl Hub {
     pub fn start(preview: bool) -> io::Result<(Self, Url)> {
-        let binary = env::current_exe()?.with_file_name(format!("inkd{}", env::consts::EXE_SUFFIX));
+        let binary = env::current_exe()?.with_file_name(format!("agentink-service{}", env::consts::EXE_SUFFIX));
         Self::launch(&binary, preview)
     }
 
@@ -87,10 +87,10 @@ impl Hub {
             .recv_timeout(Duration::from_secs(15))
             .map_err(|err| match err {
                 mpsc::RecvTimeoutError::Timeout => {
-                    io::Error::new(io::ErrorKind::TimedOut, "inkd startup timed out")
+                    io::Error::new(io::ErrorKind::TimedOut, "agentink-service startup timed out")
                 }
                 mpsc::RecvTimeoutError::Disconnected => {
-                    io::Error::other("inkd exited before announcing its panel")
+                    io::Error::other("agentink-service exited before announcing its panel")
                 }
             })?;
         Ok((hub, url))
@@ -144,9 +144,9 @@ fn early_exit_is_not_a_timeout() {
 }
 
 #[test]
-#[ignore = "requires the adjacent inkd built by just gpui-test"]
+#[ignore = "requires the adjacent agentink-service built by just gpui-test"]
 fn preview_lifecycle() {
-    let binary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.bin/gpui/inkd");
+    let binary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.bin/gpui/agentink-service");
     let (mut hub, url) = Hub::launch(&binary, true).unwrap();
     let path = hub._preview.as_ref().unwrap().path().to_owned();
     assert!(hub.running());

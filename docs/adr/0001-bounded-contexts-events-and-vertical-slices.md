@@ -30,7 +30,7 @@ the reader).
 | `projects` | a repository, its `docs/specs/`, its orchestrator binding | Project, OrchestratorBinding |
 | `inbox` (core) | the lifecycle of a question | Question, Answer, Decision, Revision |
 | `pages` | what a question looks like on paper | PageType, Template, Zone, DeviceProfile, PageRevision |
-| `ink` | what comes back from the reader | Device, SyncRoot, Artifact (PDF, `.mark`, PNG, strokes), OCRRun |
+| `agentink-cli` | what comes back from the reader | Device, SyncRoot, Artifact (PDF, `.mark`, PNG, strokes), OCRRun |
 | `agents` | how an answer reaches an agent | Adapter (herdr, rex, headless), AgentRef, Delivery |
 | `specflow` | the spec files on disk | SpecFile, ClarifyRound, LogLine, Summary |
 | `platform` | plumbing every context uses | eventlog, bus, lock, config, webdav, auth, mdfile, contracts |
@@ -51,7 +51,7 @@ revision). Every event is one envelope:
 
 The log is the source of truth: one append-only JSONL file per project under
 the hub's data directory (format in ADR 0005). The inbox and the project board
-are **projections** held in memory by `inkd` and rebuilt from the log at start
+are **projections** held in memory by `agentink-service` and rebuilt from the log at start
 (a project's log is kilobytes to a few megabytes; a replay is milliseconds), so
 there is no database inside the daemon. Analytics over the same JSONL files —
 the CER harness, the handwriting dataset, reports — run in DuckDB, which reads
@@ -59,7 +59,7 @@ JSONL natively, from the worker and the CLI (D9, pending the owner's
 confirmation; ADR 0005). A test asserts for every projection that a replay
 rebuilds it.
 
-**Bus.** One in-process bus in `inkd`. `Publish` appends to the log first, then
+**Bus.** One in-process bus in `agentink-service`. `Publish` appends to the log first, then
 fans out synchronously to subscribers in registration order; a subscriber's
 error is logged and isolated, never propagated to the publisher. Handlers are
 idempotent, because replay on start-up delivers every event again. There is no
@@ -86,14 +86,14 @@ delivered.
 **Handwriting is data (brief §7).** Recognized text lives in `ocr.json` and,
 once confirmed, in the answer event and the spec file. It never becomes an
 instruction: the prompt `deliveranswer` sends through an adapter is the
-question id and the `ink answer <id> --json` command plus one line of context,
+question id and the `agentink-cli answer <id> --json` command plus one line of context,
 and a test keeps it so. A question flagged `critical: true` (payment, deploy,
 anything irreversible) is answered only from a `stamp` zone; free text on such
 a page is recorded but is not an approval.
 
-**Partial failure.** The worker (a local service `inkd` supervises, ADR
+**Partial failure.** The worker (a local service `agentink-service` supervises, ADR
 0007) writes into `<page-dir>/.run-<ulid>/` and renames into place on
-success; a request that `inkd` abandons after `worker.timeout` leaves no
+success; a request that `agentink-service` abandons after `worker.timeout` leaves no
 partial `ocr.json` and emits `RecognitionFailed`. The daemon's own
 appends are `write` + `fsync` under one mutex; a crash mid-write leaves a
 truncated last line that the reader skips (ADR 0005). `ingestink` deduplicates

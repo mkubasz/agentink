@@ -108,7 +108,7 @@ which is the user's push.
    **On a host** (`FLOW_MODE=folder`, INK-19) the spec and the extra file are
    never staged: they travel through the hub, and git skips them in a mission's
    worktree. Stage the files the change made and the ADR. Take `main` only with
-   `ink host merge-main`, never `git merge`, `rebase` or `pull`: git refuses those
+   `agentink-cli host merge-main`, never `git merge`, `rebase` or `pull`: git refuses those
    when `main` changed the spec too. A conflict it leaves elsewhere is yours to
    resolve and commit. Do not push: the host cannot write to GitHub, and the hub
    takes the branch after the turn and pushes it; the panel says where it stands.

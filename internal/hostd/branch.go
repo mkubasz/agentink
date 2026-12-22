@@ -794,7 +794,7 @@ func (b *branches) stays(ctx context.Context, r *branchRecord) (string, error) {
 	return "", nil
 }
 
-// publish shows the directories that stay to `ink host status`. Callers hold mu.
+// publish shows the directories that stay to `agentink-cli host status`. Callers hold mu.
 func (b *branches) publish() {
 	out := []api.HostKept{}
 
@@ -914,7 +914,7 @@ type Unpushed struct {
 	Commits int
 }
 
-// UnpushedBranches names, for `ink host uninstall`, each branch of a clone here
+// UnpushedBranches names, for `agentink-cli host uninstall`, each branch of a clone here
 // with commits that are on no branch of GitHub and that no branch_settled named.
 // The daemon need not run.
 func UnpushedBranches(ctx context.Context, dataDir string) ([]Unpushed, error) {
@@ -983,7 +983,7 @@ func unpushedIn(ctx context.Context, project, repo string, records map[string]*b
 	return out, nil
 }
 
-// String is the branch as `ink host uninstall` names it.
+// String is the branch as `agentink-cli host uninstall` names it.
 func (u Unpushed) String() string {
 	if u.Commits == 1 {
 		return u.Project + " " + u.Branch + " (1 commit)"

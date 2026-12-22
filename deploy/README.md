@@ -4,7 +4,7 @@
   [`infrastructure/`](../infrastructure/README.md).
 - The standalone OpenShell [Dockerfile](../scout-lab/Dockerfile) and
   [policy](../scout-lab/openshell-policy.yaml) stay with their
-  [`scout-lab/` build context](../scout-lab/README.md). For managed labs, `inkd`
+  [`scout-lab/` build context](../scout-lab/README.md). For managed labs, `agentink-service`
   generates a separate Dockerfile and policy in each expedition workspace.
 
 - [`encoder-inference/`](encoder-inference/server/models.lock.json) is the CPU encoder service (bi- and cross-encoders), its OpenShell policy
@@ -18,16 +18,16 @@ the previous profile was deleted.
 
 | How AgentInk is started | Hub data (`<data>`) | Local CLI socket |
 | --- | --- | --- |
-| `inkd` directly or `deploy/start-local.sh` | `$XDG_DATA_HOME/agentink`, default `~/.local/share/agentink` | `$XDG_RUNTIME_DIR/agentink.sock`, or `<data>/agentink.sock` if the runtime directory is unset |
+| `agentink-service` directly or `deploy/start-local.sh` | `$XDG_DATA_HOME/agentink`, default `~/.local/share/agentink` | `$XDG_RUNTIME_DIR/agentink.sock`, or `<data>/agentink.sock` if the runtime directory is unset |
 | Tauri desktop (including DEB and AppImage) | `$XDG_DATA_HOME/com.aispiritlabs.agentink/hub/data` | `hub.sock` beside `data/` |
 | Wails / GPUI desktop | `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub/data` or `$XDG_DATA_HOME/com.aispiritlabs.agentink.gpui/hub/data`, respectively | `hub.sock` beside `data/` |
-| Web user service (archive installer or Web AppImage) | `$XDG_STATE_HOME/agentink-web`, default `~/.local/state/agentink-web` | `$XDG_RUNTIME_DIR/agentink-web/inkd.sock` |
-| Web system service (DEB) | `/var/lib/agentink-web` | `/run/agentink-web/inkd.sock` |
-| System service installed by `deploy/install-systemd.sh` | `/var/lib/agentink` | `/run/agentink/inkd.sock` |
+| Web user service (archive installer or Web AppImage) | `$XDG_STATE_HOME/agentink-web`, default `~/.local/state/agentink-web` | `$XDG_RUNTIME_DIR/agentink-web/agentink-service.sock` |
+| Web system service (DEB) | `/var/lib/agentink-web` | `/run/agentink-web/agentink-service.sock` |
+| System service installed by `deploy/install-systemd.sh` | `/var/lib/agentink` | `/run/agentink/agentink-service.sock` |
 | Desktop preview (`--preview`) | `data/` inside a temporary directory, removed on normal exit | `hub.sock` in the same temporary directory |
 
 On Linux, the listed desktop profiles use `~/.local/share` when
-`XDG_DATA_HOME` is unset. For a directly started `inkd`, `--data` and
+`XDG_DATA_HOME` is unset. For a directly started `agentink-service`, `--data` and
 `--socket` override `AGENTINK_DATA` and `AGENTINK_SOCKET`, respectively.
 Desktop launchers and packaged Web services supply their own explicit paths.
 The packaged Web service reads settings from
@@ -41,7 +41,7 @@ or `/etc/agentink-web/agentink.env` for the DEB; neither is a data directory.
 | Registered project directories | Source code and project documents such as `docs/specs/`, `docs/plans/`, and `.agentink/workflow.json`, if present. These remain in each project, not in the hub profile. |
 | External configuration and imports | Separately configured files, the Web environment file, and any external sync folders with irreplaceable content. |
 
-`<data>/hub.duckdb` is an index rebuilt by `inkd`, not a backup of the workspace.
+`<data>/hub.duckdb` is an index rebuilt by `agentink-service`, not a backup of the workspace.
 Do not carry over sockets or lock files. In the repository, `.data/` and `.e2e/`
 are local scratch locations by convention; `.bin/` and `.artifacts/` contain
 build output. These are not default hub profiles, but check for custom paths
@@ -65,7 +65,7 @@ bash deploy/start-local.sh
 [`bootstrap-user.sh`](bootstrap-user.sh) installs the toolchain pinned in
 `mise.toml`, the Go quality tools (`just go-tools`), the AgentInk binaries
 (`just install`), and Typst 0.15.1. Add `~/.local/bin` to your shell's `PATH`
-if `ink` is not found. [`start-local.sh`](start-local.sh) starts
+if `agentink-cli` is not found. [`start-local.sh`](start-local.sh) starts
 `agentink-local.service` as a transient user service with no boot autostart.
 An already-active user service is left alone. To stop it, run
 `systemctl --user stop agentink-local.service`.
@@ -77,9 +77,9 @@ branches or repository configuration.
 
 ## AgentInk as a system service
 
-Use this mode **instead of** the user service. The installer copies `ink`
-and `inkd` to `/usr/local/bin` and
-[`agentink.service`](../infrastructure/agentink.service)
+Use this mode **instead of** the user service. The installer copies `agentink-cli`
+and `agentink-service` to `/usr/local/bin` and
+[`agentinkd.service`](../infrastructure/agentinkd.service)
 to `/etc/systemd/system/`. Without `--enable-now`, it only installs the
 files and reloads systemd. Run the Typst script as your normal user; only its
 system-wide copy needs sudo. If you have not used the user bootstrap, run
@@ -98,15 +98,15 @@ occupied. No script stops another service or migrates data automatically.
 The unit uses a non-root systemd identity, listens on `127.0.0.1:11975`, and
 stores its own data in `/var/lib/agentink`.
 The browser panel is available to users on the local machine. The socket at
-`/run/agentink/inkd.sock` is owner-only. For an administrative status check:
+`/run/agentink/agentink-service.sock` is owner-only. For an administrative status check:
 
 ```sh
-sudo /usr/local/bin/ink --socket /run/agentink/inkd.sock status
-sudo journalctl -u agentink.service -n 50
+sudo /usr/local/bin/agentink-cli --socket /run/agentink/agentink-service.sock status
+sudo journalctl -u agentinkd.service -n 50
 ```
 
 WebDAV, agent launches, Rex, and Obsidian backup are disabled by the unit.
 Home directories are intentionally inaccessible. PDF rendering needs the
 system-wide Typst executable; the user-local executable is not visible there.
-Use `sudo systemctl disable --now agentink.service` to stop the service and
+Use `sudo systemctl disable --now agentinkd.service` to stop the service and
 remove it from boot without deleting its data.

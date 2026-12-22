@@ -108,7 +108,7 @@ committed. Then *CI/CD*: before each push the developer runs `git merge main` in
 branch, a conflict being a round; then it pushes the branch it is on and watches the
 pipeline the hook names; a red job is a round — fix, commit, push — under the same
 cap. **On a host** (`FLOW_MODE=folder`, INK-19) there is no CI tier: `main` comes in
-by `ink host merge-main`, never `git merge`, and nothing is pushed; the spec and the
+by `agentink-cli host merge-main`, never `git merge`, and nothing is pushed; the spec and the
 extra file are never staged, the hub keeps them. A push to a branch that deploys (the hook says which) is the owner's: the
 cycle prepares it and asks. At `light`, where the hook's push hook runs the
 verification command and the cycle itself pushes this branch, that run is the one:

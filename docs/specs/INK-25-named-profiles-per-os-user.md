@@ -18,7 +18,7 @@ tags: [spec/INK-25, area/platform, area/desktop, area/cli]
 ## Summary
 One operating-system user can own several AgentInk **profiles** (for example `default`, `work`,
 `client-x`). A profile is a self-contained set of data, configuration, state, cache and private IPC.
-Desktop (Tauri, Wails, GPUI), Web and `ink` all use the same active profile of the user instead of
+Desktop (Tauri, Wails, GPUI), Web and `agentink-cli` all use the same active profile of the user instead of
 each keeping its own directory, and several profiles can run side by side. Preview stays an
 ephemeral profile. Decision: [ADR 0033](../adr/0033-named-profiles-per-os-user.md). Architecture:
 [`profiles.md`](../architecture/profiles.md). Builds on the proposal
@@ -29,7 +29,7 @@ per account) and adds named profiles on top; credentials follow
 ## Why
 Today every way of starting AgentInk picks its own data directory, so switching the shell looks like
 losing the projects. On the owner's laptop there are already two profile directories with no shared
-history (`~/.local/share/agentink` for a bare `inkd` and
+history (`~/.local/share/agentink` for a bare `agentink-service` and
 `~/.local/share/com.aispiritlabs.agentink/hub/data` for Tauri), and Wails and GPUI would add two more.
 The owner also wants to keep separate bodies of work (employer, client, private) apart on one account
 without creating system users.
@@ -41,8 +41,8 @@ without creating system users.
    An explicit `--data` (existing flag) still wins and means a custom, unnamed profile.
 3. One hub (one writer) per profile, each with its own socket, dynamic loopback port and data lock.
    Profiles are isolated: no cross-profile reads, no shared index, no shared credentials.
-4. Every client resolves the profile the same way, so Tauri, Wails, GPUI, Web and `ink` see the same projects.
-5. `ink profile list | new <name> | use <name> | rename <old> <new> | rm <name>` and `ink profile import <path>`
+4. Every client resolves the profile the same way, so Tauri, Wails, GPUI, Web and `agentink-cli` see the same projects.
+5. `agentink-cli profile list | new <name> | use <name> | rename <old> <new> | rm <name>` and `agentink-cli profile import <path>`
    (explicit copy into a new profile; never merges or overwrites).
 6. Desktop shows the active profile in the header and offers a picker; switching starts or attaches to that
    profile's hub without stopping the others.
@@ -62,7 +62,7 @@ One round, recommended answer first. Not answered yet; the plan proceeds with th
       state, cache and runtime. One predictable tree per class.
    b. One directory per profile that holds everything (`~/.agentink/<name>/`); simpler to copy, but breaks XDG.
 2. **What happens to the two existing directories?**
-   a. (Recommended) Offer `ink profile import` for each; nothing is moved automatically. Both are empty of
+   a. (Recommended) Offer `agentink-cli profile import` for each; nothing is moved automatically. Both are empty of
       projects today.
    b. Treat `~/.local/share/agentink` as the `default` profile in place and leave the Tauri directory alone.
 3. **Where is the active profile stored?**
@@ -77,9 +77,9 @@ One round, recommended answer first. Not answered yet; the plan proceeds with th
 1. Spec, ADR 0033, architecture note (this commit, before code).
 2. Tests first for path resolution: names, precedence, isolation, preview, custom `--data`.
 3. `internal/platform/config`: `Profile`, resolver, validation, `cfg.Validate()`; keep flags and env precedence.
-4. `cmd/inkd` and `cmd/ink`: `--profile`, `ink profile …`, data lock per resolved root, per-profile socket and port.
+4. `cmd/agentink-service` and `cmd/agentink-cli`: `--profile`, `agentink-cli profile …`, data lock per resolved root, per-profile socket and port.
 5. Desktop shells: pass the resolved profile to the sidecar, drop per-app data directories, header picker.
-6. `ink profile import` with staging copy, checksum comparison and refusal on a populated target.
+6. `agentink-cli profile import` with staging copy, checksum comparison and refusal on a populated target.
 7. Gate: `just gate`, `just race` (lifecycle), two-profile concurrency proof, live check in each shell.
 
 ## Log

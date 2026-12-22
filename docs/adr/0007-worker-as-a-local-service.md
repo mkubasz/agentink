@@ -1,4 +1,4 @@
-# 0007 — The Python worker is a local service that `inkd` supervises
+# 0007 — The Python worker is a local service that `agentink-service` supervises
 
 - **Status:** proposed
 - **Date:** 2026-11-01
@@ -19,7 +19,7 @@ a process that stays up and keeps the model warm is the right shape.
 - **`inkworker serve`** is a long-running HTTP service on a Unix socket
   (`$XDG_RUNTIME_DIR/inkworker.sock`; `--listen` for a loopback TCP address
   when a socket is impractical). It never listens on a routable interface.
-- **`inkd` supervises it by default:** `worker.command` (default
+- **`agentink-service` supervises it by default:** `worker.command` (default
   `uv run --project <repo>/worker inkworker serve --socket <path>`) is started
   at daemon start, restarted with backoff when it exits, and probed with
   `GET /healthz`. `worker.url` points at an externally managed worker instead
@@ -31,15 +31,15 @@ a process that stays up and keeps the model warm is the right shape.
   directory, writes into `<page-dir>/.run-<ulid>/`, renames `crops/`, `ink/`
   and `ocr.json` into place on success, and answers `200` with the `ocr.json`
   body (validated against `contracts/ocr.schema.json`). The request is
-  synchronous; `inkd` runs it from a goroutine with `worker.timeout` (default
+  synchronous; `agentink-service` runs it from a goroutine with `worker.timeout` (default
   5 min) and emits `AnswerRecognized`, `ConfirmationRequested` or
-  `RecognitionFailed`. The worker processes one job at a time; `inkd` queues.
+  `RecognitionFailed`. The worker processes one job at a time; `agentink-service` queues.
 - **`POST /v1/bench`** runs the CER harness over `worker/samples/` and
   returns the report; `GET /v1/engines` lists the engines and their versions.
 - **Contracts, not code, cross the boundary:** both sides validate what they
   write and read against `contracts/*.schema.json` (ADR 0008).
-- **The CLI knows nothing of the worker.** `ink` talks to `inkd` only;
-  `ink status` shows the worker's health as one line because `inkd` reports it.
+- **The CLI knows nothing of the worker.** `agentink-cli` talks to `agentink-service` only;
+  `agentink-cli status` shows the worker's health as one line because `agentink-service` reports it.
 
 ## Alternatives
 
@@ -58,6 +58,6 @@ a process that stays up and keeps the model warm is the right shape.
   for typed request models that mirror the contracts; recorded in
   `ACKNOWLEDGMENTS.md` when they land (Phase 4).
 - A killed or crashed worker leaves `.run-<ulid>/` behind, never a partial
-  `ocr.json`; `inkd` sweeps stale `.run-*` directories at start.
+  `ocr.json`; `agentink-service` sweeps stale `.run-*` directories at start.
 - The e2e skeleton (task 1.7) uses a fake worker that speaks the same API
   with the `stub` engine, so the contract is exercised from Phase 1.

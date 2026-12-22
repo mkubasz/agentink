@@ -68,12 +68,12 @@ type SpecChangedData struct {
 	SpecHash   string `json:"spec_hash"`
 	Note       string `json:"note,omitempty"`
 	Action     string `json:"action"` // "move", "log", "created" or "level"
-	// Origin is "flow" when flow.sh made the change through ink: flow.sh
+	// Origin is "flow" when flow.sh made the change through agentink-cli: flow.sh
 	// writes the vault itself, so the copier skips it (INK-8 AQ2 A).
 	Origin string `json:"origin,omitempty"`
 }
 
-// OriginFlow marks a change flow.sh made through ink.
+// OriginFlow marks a change flow.sh made through agentink-cli.
 const OriginFlow = "flow"
 
 // ValidateOrigin accepts no origin or flow.

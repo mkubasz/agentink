@@ -25,7 +25,7 @@ type sseSubscriber struct {
 // SSEBroker fans out live hub events to connected GET /v1/events clients.
 // Filtering by project/subject happens before buffering so bursts from other
 // missions never overflow a scoped stream. Publishing never blocks on slow
-// consumers, and Close immediately terminates active streams so inkd shuts
+// consumers, and Close immediately terminates active streams so agentink-service shuts
 // down without waiting for HTTP write timeouts.
 type SSEBroker struct {
 	mu     sync.Mutex

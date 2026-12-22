@@ -1,6 +1,6 @@
 // Package registerspec is the slice behind POST /v1/projects/{slug}/specs
 // (INK-8 R13): /spec-new writes the spec file from its one template, and
-// `ink spec new <path>` makes the hub read it at once and announce it as
+// `agentink-cli spec new <path>` makes the hub read it at once and announce it as
 // SpecChanged{action: created}. The hub never writes a spec file here.
 package registerspec
 

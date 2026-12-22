@@ -82,7 +82,7 @@ func TestE2E_BrowserLoop(t *testing.T) {
 	}
 
 	webURL, stopServers := serveUnixAndWeb(t, a, socket)
-	ink := binary(t, "ink")
+	ink := binary(t, "agentink-cli")
 
 	env := append(os.Environ(), "AGENTINK_SOCKET="+socket, "REX_BLOCK=blk-e2e")
 
@@ -344,11 +344,11 @@ func runWaitAskAndBrowserConfirm(t *testing.T, ink string, env []string, repo, w
 
 	res := <-done
 	if res.err != nil {
-		t.Fatalf("ink ask --wait failed: %v\n%s", res.err, string(res.out))
+		t.Fatalf("agentink-cli ask --wait failed: %v\n%s", res.err, string(res.out))
 	}
 
 	if !strings.Contains(string(res.out), e2eSecretWords) {
-		t.Fatalf("ink ask --wait output missing answer words: %s", string(res.out))
+		t.Fatalf("agentink-cli ask --wait output missing answer words: %s", string(res.out))
 	}
 
 	return qID
@@ -364,7 +364,7 @@ func assertFakeRexWakeup(t *testing.T, rexLog, qID string) {
 	})
 
 	logged := string(mustRead(t, rexLog))
-	if !strings.Contains(logged, "--autostart=false") || !strings.Contains(logged, "--block blk-e2e") || !strings.Contains(logged, "ink answer "+qID+" --json") {
+	if !strings.Contains(logged, "--autostart=false") || !strings.Contains(logged, "--block blk-e2e") || !strings.Contains(logged, "agentink-cli answer "+qID+" --json") {
 		t.Fatalf("unexpected rex log:\n%s", logged)
 	}
 

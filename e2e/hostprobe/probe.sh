@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # INK-19 task 1: what the plan assumes about Linux, measured on an OrbStack machine.
 # `rehearse` is free: it starts programs on the Mac's own loopback only and writes
-# nothing in the repository but bin/ink-linux-*. The other steps create the machine or
+# nothing in the repository but .bin/agentink-cli-linux-*. The other steps create the machine or
 # need the owner's Claude login, so the owner starts them: create, login, run, delete.
 set -Eeuo pipefail
 trap 'echo "qa-host-probe: line $LINENO failed: $BASH_COMMAND" >&2' ERR
@@ -54,7 +54,7 @@ restore() {
   root "for t in iptables ip6tables; do \$t -D INPUT -p tcp --dport 2222 -j DROP; \$t -D OUTPUT -p tcp --sport 2222 -j DROP; done"
   CUT_ON=""
 }
-# client_alive off | on: what `ink host install` will ask the owner to set. A knock
+# client_alive off | on: what `agentink-cli host install` will ask the owner to set. A knock
 # on the forwarded port puts sshd's check off, so the interval has to be shorter
 # than the longest pause between two reconnects (10 s less a fifth).
 client_alive() {
@@ -121,9 +121,9 @@ rehearse() {
   echo "stream: a silent peer is noticed after $gone s, the stream is back after $back s"
   python3 e2e/hostprobe/fakehub.py "$TMP/h.sock" "$TMP/h.jsonl" & PIDS+=("$!")
   for _ in $(seq 1 50); do [ -S "$TMP/h.sock" ] && break; sleep 0.1; done
-  go build -o "$TMP/ink" ./cmd/ink # not `just build`: the ink in the owner's PATH is bin/ink
-  REX_BLOCK=block:rehearsal AGENTINK_SOCKET="$TMP/h.sock" "$TMP/ink" hook claude \
-    <cmd/ink/testdata/hooks/claude/"$(ls cmd/ink/testdata/hooks/claude | head -1)" >/dev/null
+  go build -o "$TMP/agentink-cli" ./cmd/agentink-cli # not `just build`: the agentink-cli in the owner's PATH is bin/agentink-cli
+  REX_BLOCK=block:rehearsal AGENTINK_SOCKET="$TMP/h.sock" "$TMP/agentink-cli" hook claude \
+    <cmd/agentink-cli/testdata/hooks/claude/"$(ls cmd/agentink-cli/testdata/hooks/claude | head -1)" >/dev/null
   grep -q 'block:rehearsal' "$TMP/h.jsonl"
   echo "hook: an event and its block reach the stand-in hub"
   orb create --help | grep -q -- --isolated
@@ -141,11 +141,11 @@ create() {
   wait_ssh || { echo "no ssh to $TARGET:2222" >&2; exit 1; }
   build
   vm 'mkdir -p ~/.local/bin'
-  ssh "${SSH_OPTS[@]}" "$TARGET" 'cat >~/.local/bin/ink && chmod +x ~/.local/bin/ink' <bin/ink-linux-arm64
+  ssh "${SSH_OPTS[@]}" "$TARGET" 'cat >~/.local/bin/agentink-cli && chmod +x ~/.local/bin/agentink-cli' <.bin/agentink-cli-linux-arm64
   ssh "${SSH_OPTS[@]}" "$TARGET" 'cat >~/.local/bin/hostprobe && chmod +x ~/.local/bin/hostprobe' <"$TMP/hostprobe-linux"
   copy e2e/hostprobe/vm-tools.sh /tmp; copy e2e/hostprobe/vm-gate.sh /tmp; copy e2e/hostprobe/fakehub.py /tmp
   vm 'bash /tmp/vm-tools.sh' | tail -3 | tee -a "$OUT"
-  vm 'AGENTINK_BIN=$HOME/.local/bin/ink ink hook install --claude' | tail -3
+  vm 'AGENTINK_BIN=$HOME/.local/bin/agentink-cli agentink-cli hook install --claude' | tail -3
   note "$VM is ready; next: just qa-host-probe login"
 }
 
