@@ -621,6 +621,8 @@ type MissionPreviewRequest struct {
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
 	// Host is the registered machine the mission runs on; empty is this one.
 	Host string `json:"host,omitempty"`
+	// Worktree asks how many files it would not have in a directory of its own.
+	Worktree bool `json:"worktree,omitempty"`
 }
 
 // MissionPreviewResponse is returned by POST /v1/projects/{slug}/missions/preview or POST /v1/missions/preview.
@@ -633,6 +635,17 @@ type MissionPreviewResponse struct {
 	Cwd            string             `json:"cwd,omitempty"`
 	// HostPreview is set when the request names a machine.
 	HostPreview *HostPreview `json:"host_preview,omitempty"`
+	// Worktree is set when it does not.
+	Worktree *WorktreePreview `json:"worktree,omitempty"`
+}
+
+// WorktreePreview says whether the mission could have a directory of its own.
+type WorktreePreview struct {
+	// Refused is spec for a mission that leads one, and no_repository where nothing is
+	// committed; empty when it could have one.
+	Refused string `json:"refused,omitempty"`
+	// Uncommitted counts the files that it would not have there.
+	Uncommitted int `json:"uncommitted,omitempty"`
 }
 
 // LaunchMissionRequest is POST /v1/projects/{slug}/missions or POST /v1/missions.
@@ -653,6 +666,8 @@ type LaunchMissionRequest struct {
 	Host string `json:"host,omitempty"`
 	// ShareFolder starts the mission also where another one works.
 	ShareFolder bool `json:"share_folder,omitempty"`
+	// Worktree gives the mission a directory and a branch of its own.
+	Worktree bool `json:"worktree,omitempty"`
 }
 
 // MissionWait is why a mission is still in the queue. Reason is folder, with the
@@ -661,6 +676,39 @@ type LaunchMissionRequest struct {
 type MissionWait struct {
 	Reason    string `json:"reason"`
 	MissionID string `json:"mission_id,omitempty"`
+	// CanWorktree says that a directory of its own would let it start.
+	CanWorktree bool `json:"can_worktree,omitempty"`
+}
+
+// MissionWorktree is a mission's own directory and branch in the project's repository.
+type MissionWorktree struct {
+	Dir    string `json:"dir"`
+	Branch string `json:"branch"`
+	// Removed is set once the owner had the hub take the directory away; Commit is
+	// where it stood then, when somebody could tell.
+	Removed bool   `json:"removed,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+	// Leftovers says that Dir still has files, which could not be deleted.
+	Leftovers bool `json:"leftovers,omitempty"`
+}
+
+// WorktreeRefusal is the answer when a mission's own directory stays: Reasons say what
+// would be lost. Without any, Ignored are the files that git ignores there, and the
+// owner may confirm them.
+type WorktreeRefusal struct {
+	Error   string           `json:"error"`
+	Reasons []WorktreeReason `json:"reasons,omitempty"`
+	Ignored []string         `json:"ignored,omitempty"`
+}
+
+// WorktreeReason is one thing that keeps a mission's own directory: live and
+// end_unconfirmed name the mission, uncommitted, untracked and unmerged count, and git
+// has git's own words.
+type WorktreeReason struct {
+	Reason    string `json:"reason"`
+	MissionID string `json:"mission_id,omitempty"`
+	Count     int    `json:"count,omitempty"`
+	Detail    string `json:"detail,omitempty"`
 }
 
 // MissionSubagentView describes one active or finished subagent detected inside a mission.
@@ -719,6 +767,8 @@ type MissionView struct {
 	// EndUnconfirmed is set for an ended mission whose agent may still run: it holds
 	// its folder until Rex or the owner says that the agent is gone.
 	EndUnconfirmed bool `json:"end_unconfirmed,omitempty"`
+	// Worktree is set for a mission with a directory of its own; Cwd lies in it.
+	Worktree *MissionWorktree `json:"worktree,omitempty"`
 	// StartedAt is when the mission left the queue, or was reopened after a stop in
 	// it; a later reopen keeps it.
 	StartedAt *time.Time `json:"started_at,omitempty"`
@@ -822,6 +872,7 @@ type ReopenMissionRequest struct {
 // should not wait for any more.
 type RequeueMissionRequest struct {
 	ShareFolder bool `json:"share_folder,omitempty"`
+	Worktree    bool `json:"worktree,omitempty"`
 }
 
 // Mission activity kinds (ADR 0016): what an agent hook reported, normalized.
@@ -915,7 +966,8 @@ type MissionChangedFile struct {
 	Base string `json:"base,omitempty"`
 	At   string `json:"at,omitempty"`
 	// Group is mission, other or before (ADR 0034). Why explains other (unknown,
-	// mission:<id> or commit_outside) and Evidence mission (hook, commit, mtime).
+	// mission:<id> or commit_outside) and Evidence mission (hook, commit, mtime
+	// or directory: it lies in the mission's own).
 	Group    string   `json:"group,omitempty"`
 	Why      string   `json:"why,omitempty"`
 	Evidence []string `json:"evidence,omitempty"`

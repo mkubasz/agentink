@@ -17,7 +17,7 @@ func (h *Handler) Requeue(ctx context.Context, missionID string, req api.Requeue
 		return api.MissionView{}, domain.ErrLaunchDisabled
 	}
 
-	if !req.ShareFolder {
+	if req.ShareFolder == req.Worktree {
 		return api.MissionView{}, domain.ErrEmptyRequeue
 	}
 
@@ -33,7 +33,21 @@ func (h *Handler) Requeue(ctx context.Context, missionID string, req api.Requeue
 
 	defer release()
 
-	if err := h.shareFolder(ctx, missionID); err != nil {
+	say := domain.MissionRequeuedData{MissionID: missionID, ShareFolder: req.ShareFolder}
+
+	if req.Worktree {
+		order, waits := h.waitingOrder(missionID)
+		if !waits {
+			return api.MissionView{}, domain.ErrMissionNotWaiting
+		}
+
+		var err error
+		if say, err = h.planWorktree(ctx, order); err != nil { // outside the queue's lock: git may take its time
+			return api.MissionView{}, err
+		}
+	}
+
+	if err := h.changeWaiting(ctx, say); err != nil {
 		return api.MissionView{}, err
 	}
 
@@ -42,29 +56,49 @@ func (h *Handler) Requeue(ctx context.Context, missionID string, req api.Requeue
 	return h.shown(missionID), nil
 }
 
-func (h *Handler) shareFolder(ctx context.Context, missionID string) error {
+func (h *Handler) waitingOrder(missionID string) (domain.MissionQueuedData, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	i := slices.IndexFunc(h.queue, func(q queuedMission) bool { return q.MissionID == missionID })
-	if i < 0 || h.closed {
+	i := h.waitingLocked(missionID)
+	if i < 0 {
+		return domain.MissionQueuedData{}, false
+	}
+
+	return h.queue[i].MissionQueuedData, true
+}
+
+// waitingLocked is the mission's place in the queue; -1 when it does not wait.
+func (h *Handler) waitingLocked(missionID string) int {
+	if h.closed {
+		return -1
+	}
+
+	return slices.IndexFunc(h.queue, func(q queuedMission) bool { return q.MissionID == missionID })
+}
+
+func (h *Handler) changeWaiting(ctx context.Context, say domain.MissionRequeuedData) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	i := h.waitingLocked(say.MissionID)
+	if i < 0 {
 		return domain.ErrMissionNotWaiting
 	}
 
-	if h.queue[i].ShareFolder {
-		return nil
+	changed := h.queue[i].Requeued(say)
+	if changed.ShareFolder == h.queue[i].ShareFolder && changed.Cwd == h.queue[i].Cwd {
+		return nil // a second press
 	}
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	if err := h.publish(pubCtx, domain.StreamProject(h.queue[i].Project), missionID, domain.EventMissionRequeued, domain.MissionRequeuedData{
-		MissionID: missionID, ShareFolder: true,
-	}); err != nil {
+	if err := h.publish(pubCtx, domain.StreamProject(changed.Project), say.MissionID, domain.EventMissionRequeued, say); err != nil {
 		return err
 	}
 
-	h.queue[i].ShareFolder = true
+	h.queue[i].MissionQueuedData = changed
 
 	return nil
 }

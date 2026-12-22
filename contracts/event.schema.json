@@ -20,7 +20,7 @@
         "AnswerDelivered", "DeliveryFailed",
         "SpecChanged", "AgentBlocked",
         "MissionQueued", "MissionLaunching", "MissionRunning",
-        "MissionFinished", "MissionFailed", "MissionStopped", "MissionReopened", "MissionRequeued", "MissionEndConfirmed",
+        "MissionFinished", "MissionFailed", "MissionStopped", "MissionReopened", "MissionRequeued", "MissionEndConfirmed", "MissionWorktreeRemoved",
         "MissionStateChanged", "MissionActivityDeleted", "MissionBranchChanged",
         "ReviewCommentPut", "ReviewCommentRemoved", "ReviewFinished",
         "ReviewDelivered", "ReviewDeliveryFailed",

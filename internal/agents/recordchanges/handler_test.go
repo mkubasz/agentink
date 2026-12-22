@@ -360,6 +360,88 @@ func TestRecord_MissionInAnotherWorktree(t *testing.T) {
 	s.want("after the merge", mine, "side.go: other mission:"+theirs)
 }
 
+// launchOwn starts a mission in a directory of its own, which nobody has made yet.
+func (s *stage) launchOwn(id, tree, head string) {
+	s.t.Helper()
+	s.event(id, domain.EventMissionQueued, -1, domain.MissionQueuedData{
+		MissionID: id, Project: "p", Cwd: tree, Profile: "claude", Worktree: &domain.MissionWorktree{Dir: tree, Branch: "own"},
+	})
+	s.event(id, domain.EventMissionLaunching, 0, domain.MissionLaunchingData{MissionID: id, StartCommit: head})
+}
+
+// The hub makes a mission's own directory after the event that starts it: there is
+// nothing to look at yet, and nothing that was there before.
+func TestRecord_OwnDirectoryIsMadeAfterTheStart(t *testing.T) {
+	t.Parallel()
+
+	s := newStage(t)
+	tree := filepath.Join(s.repo, "trees", mine)
+	head := s.git(s.repo, -50, "rev-parse", "HEAD")
+
+	s.launchOwn(mine, tree, head)
+	s.settle()
+
+	// Git writes the files first and lists them in its index last.
+	s.git(s.repo, 1, "worktree", "add", "-q", "--no-checkout", "-b", "own", tree, head)
+	s.want("while it is made", mine)
+	s.git(tree, 2, "reset", "-q", "--hard")
+
+	s.event(mine, domain.EventMissionRunning, 3, domain.MissionRunningData{MissionID: mine})
+	s.want("made", mine)
+	s.shell(mine, "gen b.go", 10, func(sec float64) { s.writeIn(tree, "b.go", "b\n", sec) })
+	s.writeIn(tree, "c.go", "c\n", 15) // while no command runs
+	s.finish(mine, 20)
+	s.want("at the end", mine, "b.go: "+group, "c.go: "+group)
+
+	if log := s.current(mine); log.Incomplete || log.Before == nil {
+		t.Errorf("incomplete = %v, before = %v, want a whole record from the start", log.Incomplete, log.Before)
+	}
+}
+
+// The owner may stop a mission while git still writes its directory. The files that are
+// not there yet are not files that it deleted.
+func TestRecord_StoppedWhileItsDirectoryIsMade(t *testing.T) {
+	t.Parallel()
+
+	s := newStage(t)
+	tree := filepath.Join(s.repo, "trees", mine)
+	head := s.git(s.repo, -50, "rev-parse", "HEAD")
+
+	s.launchOwn(mine, tree, head)
+	s.event(mine, domain.EventMissionStopped, 1, domain.MissionStoppedData{MissionID: mine, EndUnconfirmed: true})
+	s.settle()
+	s.want("before git began", mine)
+
+	s.git(s.repo, 1, "worktree", "add", "-q", "--no-checkout", "--lock", "--reason", "initializing", "-b", "own", tree, head)
+	s.want("while it is made", mine)
+
+	s.git(tree, 2, "reset", "-q", "--hard")
+	s.git(s.repo, 2, "worktree", "unlock", tree)
+	s.event(mine, domain.EventMissionEndConfirmed, 3, domain.MissionEndConfirmedData{MissionID: mine, By: domain.EndConfirmedByRex})
+	s.want("made", mine)
+
+	if log := s.current(mine); log.Incomplete {
+		t.Error("the record counts as incomplete")
+	}
+}
+
+// A directory that is not there is still to come only when the agent never started.
+func TestUnmade_StoppedMission(t *testing.T) {
+	t.Parallel()
+
+	view := api.MissionView{
+		Status: domain.MissionStatusStopped, EndUnconfirmed: true, Worktree: &api.MissionWorktree{Dir: filepath.Join(t.TempDir(), "gone")},
+	}
+	if !recordchanges.Unmade(view) {
+		t.Error("stopped before its agent started: want unmade")
+	}
+
+	view.Handle = map[string]string{"rex_block": "b1"}
+	if recordchanges.Unmade(view) {
+		t.Error("its agent had started there, and somebody removed the directory: want made")
+	}
+}
+
 func TestRecord_CommitOnABranchTheFolderLeft(t *testing.T) {
 	t.Parallel()
 
@@ -378,6 +460,22 @@ func TestRecord_CommitOnABranchTheFolderLeft(t *testing.T) {
 	})
 
 	s.want("back on main", mine, "side.go: "+group)
+}
+
+// As "head" does where names differ in case only.
+func TestRecord_FileNamedHead(t *testing.T) {
+	t.Parallel()
+
+	s := newStage(t)
+	s.write("HEAD", "x\n", -5)
+	s.commitAs(s.repo, "a file named HEAD", -5)
+	s.launch(mine, s.repo, 0)
+	s.shell(mine, "git commit -am mine", 10, func(sec float64) {
+		s.write("mine.go", "x\n", sec)
+		s.commitAs(s.repo, "mine", sec)
+	})
+
+	s.want("with a file named HEAD", mine, "mine.go: "+group)
 }
 
 // A branch without a commit has no history to ask about.

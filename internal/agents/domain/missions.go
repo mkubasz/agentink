@@ -29,6 +29,8 @@ const (
 	// EventMissionEndConfirmed frees the folder of a mission whose agent might still
 	// have run when the mission ended.
 	EventMissionEndConfirmed = "MissionEndConfirmed"
+	// EventMissionWorktreeRemoved says that the mission's own directory is gone.
+	EventMissionWorktreeRemoved = "MissionWorktreeRemoved"
 )
 
 // Who confirmed the end of a mission's agent.
@@ -98,9 +100,11 @@ type MissionQueuedData struct {
 	// (it was restored from a copy, or the machine made it up).
 	Listed bool `json:"listed,omitempty"`
 	// ShareFolder: it does not wait for another mission of its folder.
-	ShareFolder     bool     `json:"share_folder,omitempty"`
-	Tags            []string `json:"tags,omitempty"`
-	SkipPermissions bool     `json:"skip_permissions,omitempty"`
+	ShareFolder bool `json:"share_folder,omitempty"`
+	// Worktree is set when it has a directory of its own; Cwd then lies in it.
+	Worktree        *MissionWorktree `json:"worktree,omitempty"`
+	Tags            []string         `json:"tags,omitempty"`
+	SkipPermissions bool             `json:"skip_permissions,omitempty"`
 	// Restorable: everything that its launch needs is here, so a hub that was
 	// restarted can go on with it.
 	Restorable bool `json:"restorable,omitempty"`
@@ -109,8 +113,10 @@ type MissionQueuedData struct {
 // MissionRequeuedData is the payload of MissionRequeued: what the owner said about
 // a mission that waits. It keeps its place in the queue.
 type MissionRequeuedData struct {
-	MissionID   string `json:"mission_id"`
-	ShareFolder bool   `json:"share_folder,omitempty"`
+	MissionID   string           `json:"mission_id"`
+	ShareFolder bool             `json:"share_folder,omitempty"`
+	Worktree    *MissionWorktree `json:"worktree,omitempty"`
+	Cwd         string           `json:"cwd,omitempty"` // in the worktree
 }
 
 // MissionLaunchingData is the payload of MissionLaunching.
@@ -320,6 +326,8 @@ func (m *Missions) Apply(e eventlog.Envelope) error {
 		m.applyEndConfirmed(e)
 
 		return nil
+	case EventMissionWorktreeRemoved:
+		return m.applyWorktreeRemoved(e)
 	case EventMissionStateChanged:
 		return m.applyStateChanged(e)
 	default:
@@ -361,6 +369,7 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 		SkillItems:     append([]api.SkillPreviewItem(nil), d.SkillItems...),
 		Host:           d.Host,
 		Origin:         d.Origin,
+		Worktree:       d.Worktree.view(),
 		CreatedAt:      e.At,
 		UpdatedAt:      e.At,
 	}
@@ -461,12 +470,15 @@ func (m *Missions) applyRequeued(e eventlog.Envelope) error {
 
 	if view, ok := m.byID[id]; ok && view.Status == MissionStatusQueued {
 		view.UpdatedAt = e.At
+		if d.Worktree != nil {
+			view.Worktree, view.Cwd = d.Worktree.view(), d.Cwd
+		}
+
 		m.byID[id] = view
 	}
 
-	if order, ok := m.waiting[id]; ok && d.ShareFolder {
-		order.ShareFolder = true
-		m.waiting[id] = order
+	if order, ok := m.waiting[id]; ok {
+		m.waiting[id] = order.Requeued(d)
 	}
 
 	return nil
@@ -1198,6 +1210,11 @@ func cloneMissionView(v api.MissionView) api.MissionView {
 	v.Handle = cloneStringMap(v.Handle)
 	v.SkillItems = append([]api.SkillPreviewItem(nil), v.SkillItems...)
 	v.HostSkipped = slices.Clone(v.HostSkipped)
+
+	if v.Worktree != nil {
+		w := *v.Worktree
+		v.Worktree = &w
+	}
 
 	if v.ExitCode != nil {
 		c := *v.ExitCode

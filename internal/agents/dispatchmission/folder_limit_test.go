@@ -208,9 +208,8 @@ func assertRunning(t *testing.T, when string, m api.MissionView) {
 func assertWaits(t *testing.T, when string, m api.MissionView, reason, holder string) {
 	t.Helper()
 
-	want := api.MissionWait{Reason: reason, MissionID: holder}
-	if m.Status != domain.MissionStatusQueued || m.WaitsFor == nil || *m.WaitsFor != want {
-		t.Errorf("%s: %s, waits for %+v, want it queued for %+v", when, m.Status, m.WaitsFor, want)
+	if m.Status != domain.MissionStatusQueued || m.WaitsFor == nil || m.WaitsFor.Reason != reason || m.WaitsFor.MissionID != holder {
+		t.Errorf("%s: %s, waits for %+v, want it queued for %s %s", when, m.Status, m.WaitsFor, reason, holder)
 	}
 }
 

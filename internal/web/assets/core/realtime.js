@@ -28,6 +28,7 @@ export const DEFAULT_HUB_EVENTS = [
   'MissionReopened',
   'MissionRequeued',
   'MissionEndConfirmed',
+  'MissionWorktreeRemoved',
   'MissionStateChanged',
   'MissionRuntimeUpdated',
   'MissionBranchChanged',

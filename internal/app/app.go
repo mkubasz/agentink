@@ -708,6 +708,7 @@ func (a *App) routes() {
 	a.workspaceFileRoutes()
 	a.missionChangesRoutes()
 	a.reviewRoutes()
+	a.worktreeRoutes()
 	a.moduleRoutes()
 	a.hostRoutes()
 	a.branchRoutes()

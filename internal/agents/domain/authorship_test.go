@@ -33,6 +33,7 @@ type folder struct {
 	log    domain.ChangeLog
 	traces map[string]*domain.MissionTrace
 	calls  int
+	own    bool // made for this mission alone
 }
 
 func newFolder(t *testing.T) *folder {
@@ -113,7 +114,7 @@ func (f *folder) commit(id string, sec float64, paths ...string) domain.CommitLo
 
 func (f *folder) look(sec float64, commits []domain.CommitLook, files ...domain.FileLook) {
 	traces := []*domain.MissionTrace{f.traces[thisMission], f.traces[otherMission]}
-	f.log.Observe(thisMission, domain.RepoLook{At: f.at(sec), Roots: []string{repoRoot}, Files: files, Commits: commits}, traces, traces)
+	f.log.Observe(thisMission, domain.RepoLook{At: f.at(sec), Own: f.own, Roots: []string{repoRoot}, Files: files, Commits: commits}, traces, traces)
 }
 
 func (f *folder) want(path, group string, evidence ...string) {
@@ -185,6 +186,52 @@ func TestAuthorship_SaveInAnEditorIsNobodys(t *testing.T) {
 	late := newFolder(t)
 	late.look(60, []domain.CommitLook{late.commit("owner", 50, "b.go")}, late.clean("b.go", "x", 15))
 	late.want("b.go", whyUnknown)
+}
+
+// Nobody else was meant to write in a directory made for the mission, so what no
+// record explains there is its own: a file moved in keeps its old time, and a command
+// longer than ten minutes says nothing.
+func TestAuthorship_OwnDirectory(t *testing.T) {
+	t.Parallel()
+
+	f := newFolder(t)
+	f.own = true
+	f.command(thisMission, "gen a.go", 10, 11)
+	f.command(thisMission, "git merge main", 30, 31)
+	f.fileTool(otherMission, "/repo/c.go", 12, 12.2)
+	f.look(40, []domain.CommitLook{f.commit("elsewhere", 20, "main.go"), f.commit("by-hand", 26, "d.go")},
+		f.saved("a.go", "x", 10.5), f.saved("b.go", "x", 25), f.saved("moved.go", "x", -100), f.saved("c.go", "x", 12.1),
+		f.clean("main.go", "x", 30.5), f.clean("d.go", "x", 25))
+
+	f.want("a.go", groupMine, domain.EvidenceModTime)
+	f.want("b.go", groupMine, domain.EvidenceOwnDirectory)
+	f.want("moved.go", groupMine, domain.EvidenceOwnDirectory)
+	f.want("d.go", groupMine, domain.EvidenceOwnDirectory)
+	f.want("main.go", whyElsewhere)
+	f.want("c.go", groupMine, domain.EvidenceOwnDirectory)
+	f.wantShared("c.go", true) // a mission that somebody opened there by hand
+
+	f.look(60, nil, f.saved("a.go", "y", 55), f.saved("b.go", "y", 55))
+	f.wantShared("a.go", false)
+	f.wantShared("b.go", false)
+
+	if own := f.log.Paths["b.go"].Own; own != "y" { // or a version on another branch would be shown for it
+		t.Errorf("the mission's own content of b.go is %q, want what is on disk", own)
+	}
+}
+
+// The hub may look before it has heard of the command that writes.
+func TestAuthorship_OwnDirectoryUntilSomethingExplainsIt(t *testing.T) {
+	t.Parallel()
+
+	f := newFolder(t)
+	f.own = true
+	f.look(11, nil, f.saved("a.go", "x", 10.5))
+	f.want("a.go", groupMine, domain.EvidenceOwnDirectory)
+
+	f.command(thisMission, "gen a.go", 10, 12)
+	f.look(40, nil, f.saved("a.go", "x", 10.5))
+	f.want("a.go", groupMine, domain.EvidenceModTime)
 }
 
 func TestAuthorship_TwoMissionsFitSoNeitherIsNamed(t *testing.T) {

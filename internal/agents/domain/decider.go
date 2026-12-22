@@ -202,6 +202,11 @@ func DecideReopen(cur api.MissionView, found, enableLaunch, hasRuntime bool) err
 		return ErrEndUnconfirmed
 	}
 
+	// It is made when the mission's turn comes.
+	if cur.Worktree != nil && (cur.Worktree.Removed || cur.StartedAt == nil) {
+		return ErrWorktreeMissing
+	}
+
 	return nil
 }
 

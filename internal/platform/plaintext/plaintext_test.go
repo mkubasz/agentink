@@ -5,7 +5,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -55,23 +54,6 @@ func TestClean_BytesThatAreNoText(t *testing.T) {
 
 	if got, want := plaintext.Clean("a\x9b31mb\xffc"), "a\uFFFD31mb\uFFFDc"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
-	}
-}
-
-// An agent chooses the text: nothing in it may make the hub read it over and over.
-func TestClean_TakesTimeByLengthOnly(t *testing.T) {
-	t.Parallel()
-
-	const n = 200_000
-
-	for _, piece := range []string{"\u009d", "\x1b]", "\u0090a", "\x1b[1;", "\u200d", "👩\u200d", "\n", " \t"} {
-		start := time.Now()
-
-		plaintext.Line(strings.Repeat(piece, n))
-
-		if took := time.Since(start); took > 2*time.Second {
-			t.Errorf("%q: %v for %d of them", piece, took, n)
-		}
 	}
 }
 

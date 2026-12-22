@@ -1,6 +1,7 @@
 package dispatchmission
 
 import (
+	"cmp"
 	"maps"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 )
 
 // folders says which folder a mission writes in, for the rule that one mission at a
@@ -22,10 +24,30 @@ type folders struct {
 	known map[string]string // a mission's directory to its folder
 }
 
-// of is the folder that a mission in dir holds: the registered project around it,
-// or dir itself with its links resolved. It is empty for the hub's own data folder,
-// where missions without a project work side by side.
+// of is the folder that a mission in dir holds: a directory of a mission's own, else
+// the project around it. It is empty for the hub's own data folder, where missions
+// without a project work side by side.
 func (f *folders) of(dir string) string {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		resolved = dir // it is not made yet
+	}
+
+	if own, ok := gitworktree.Around(resolved); ok {
+		return own
+	}
+
+	return f.around(dir)
+}
+
+// project is the folder of the registered project that dir lies in, or dir itself.
+func (f *folders) project(dir string) string {
+	return cmp.Or(f.around(dir), dir)
+}
+
+// around is the registered project around dir, or dir itself with its links resolved.
+// It is empty in the hub's own data folder.
+func (f *folders) around(dir string) string {
 	var roots []string
 
 	for _, p := range f.projects.List() {
@@ -69,7 +91,7 @@ func folderAround(dir, dataDir string, roots []string) string {
 	}
 
 	for at := dir; ; at = filepath.Dir(at) {
-		if info, err := os.Stat(at); err == nil {
+		if info, err := os.Stat(at); err == nil { //nolint:gosec // it only compares folders, on the local-only launch surface
 			is := func(other os.FileInfo) bool { return other != nil && os.SameFile(info, other) }
 
 			if i := slices.IndexFunc(infos, is); i >= 0 {
@@ -169,6 +191,7 @@ func (h *Handler) showWaits(views []api.MissionView) {
 		}
 
 		if ok && queued(m) {
+			wait.CanWorktree = wait.MissionID != "" && canWorktree(m)
 			views[i].WaitsFor = &wait
 		}
 	}

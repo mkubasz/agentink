@@ -30,6 +30,7 @@ import {
 } from '/assets/app/village-rules.js';
 import { createMissionDialogController } from '/assets/app/mission-dialog.js';
 import { watchWaits } from '/assets/app/mission-waiting.js';
+import { directoriesLeft } from '/assets/app/mission-worktree.js';
 import { createKanbanPlansViews } from '/assets/app/kanban-plans.js';
 import { createQuestionDialogController, loadAllRoundDrafts } from '/assets/app/question-dialog.js';
 import { createSpecDialogController } from '/assets/app/spec-dialog.js';
@@ -1400,6 +1401,7 @@ function wireSSE() {
     'MissionReopened',
     'MissionRequeued',
     'MissionEndConfirmed',
+    'MissionWorktreeRemoved',
     'ScoutExpeditionCreated',
     'ScoutExpeditionLaunched',
     'ScoutExpeditionStopped',
@@ -1710,6 +1712,7 @@ const {
   reopenMission,
   requeueMission,
   releaseMission,
+  removeWorktree,
   selectedMissionProject,
   renderMissionDialogMeta,
   renderMissionHistoryInDialog,
@@ -1899,6 +1902,7 @@ const missionsController = createMissionsController({
   reopenMission,
   requeueMission,
   releaseMission,
+  removeWorktree,
   sendMissionInput,
   focusExpedition: (id) => scoutController.focusExpedition(id),
   stopExpedition: async (id) => {
@@ -2708,6 +2712,12 @@ function init() {
     openMissionDialog(active, { allowGlobal: !active });
   });
 
+  document.getElementById('hud-directories').addEventListener('click', () => {
+    const [newest] = directoriesLeft(state.missions, getActiveVillageProject()?.slug);
+    if (!newest) return;
+    missionsController.selectRun(newest.mission_id);
+    switchView('missions');
+  });
   document.getElementById('open-modules-btn').addEventListener('click', () => {
     const active = getActiveVillageProject();
     if (active) void modulesDialog.open(active);

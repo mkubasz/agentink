@@ -80,8 +80,8 @@ test('changesTabLabel counts files and lines', () => {
 
 test('the head says that a mission that has not started has changed nothing', () => {
   const head = { base_commit: 'bbbbbbb2222', files: [], additions: 0, deletions: 0 };
-  assert.equal(listSummary({ ...head, notes: ['not_started'] }, 'en'), 'the mission has not started, so it has changed nothing');
-  assert.equal(listSummary({ ...head, notes: ['not_started'] }, 'pl'), 'misja jeszcze nie ruszyła, więc nic nie zmieniła');
+  assert.equal(listSummary({ ...head, notes: ['not_started'] }, 'en'), 'the mission did not start, so it has changed nothing');
+  assert.equal(listSummary({ ...head, notes: ['not_started'] }, 'pl'), 'misja nie ruszyła, więc nic nie zmieniła');
   assert.equal(listSummary(head, 'en'), 'No changes since the mission started.');
   assert.match(listSummary({ ...head, notes: ['no_start'] }, 'en'), /^No changes: this agent’s files/);
   assert.match(listSummary({ ...head, host: 'mini' }, 'en'), /mini/, 'it says which machine the list comes from');
@@ -93,9 +93,9 @@ test('only a file with lines to show can be commented on', () => {
   assert.deepEqual(some.map(commentable), [true, false, false]);
   assert.deepEqual([...commentablePaths({ files: some })], [files[0].path]);
   assert.equal(commentablePaths(null).size, 0);
-  assert.deepEqual(reviewContext({ files: some }, false), { host: '', isLive: false, paths: new Set([files[0].path]) });
-  assert.deepEqual(reviewContext({ files: some, host: 'studio' }, true), { host: 'studio', isLive: true, paths: new Set([files[0].path]) });
-  assert.deepEqual(reviewContext(null, true), { host: '', isLive: true, paths: new Set() });
+  assert.deepEqual(reviewContext({ files: some, notes: ['dir_gone'] }, false), { host: '', isLive: false, dirGone: true, paths: new Set([files[0].path]) });
+  assert.deepEqual(reviewContext({ files: some, host: 'studio' }, true), { host: 'studio', isLive: true, dirGone: false, paths: new Set([files[0].path]) });
+  assert.deepEqual(reviewContext(null, true), { host: '', isLive: true, dirGone: false, paths: new Set() });
 });
 
 test('a comment on a file that was deleted meanwhile can only be deleted in the pane', async (t) => {
@@ -168,7 +168,7 @@ test('the head says in words what the list lacks', () => {
     'misja jest starsza niż zapis stanu folderu, więc pliki z poleceń powłoki są wśród innych',
     'lista jest ucięta',
   ]);
-  assert.deepEqual(listNotes({ notes: ['dir_gone', 'later_note'] }, 'en'), ['its folder is gone: the files come from its commits', 'later_note']);
+  assert.deepEqual(listNotes({ notes: ['dir_gone', 'later_note'] }, 'en'), ['its directory is gone: the files come from its commits', 'later_note']);
   assert.deepEqual(listNotes({}, 'en'), []);
   assert.deepEqual(listNotes(null, 'en'), []);
 });
@@ -229,6 +229,7 @@ test('the bar over a file shows what tells that it is this agent’s', () => {
     ['modified', '+1', '−0', 'written with a file tool, committed by its command · somebody else changed it too'],
   );
   assert.ok(fileMeta({ ...f, evidence: ['mtime'] }, '', 'pl').some((m) => m.text.startsWith('zapisane w czasie polecenia agenta · ')));
+  assert.ok(fileMeta({ ...f, evidence: ['directory'] }, '', 'pl').some((m) => m.text.startsWith('we własnym katalogu misji · ')));
 });
 
 test('a viewed file stays viewed when only its commit or its lines’ count moves', () => {

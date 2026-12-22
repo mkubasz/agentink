@@ -1,10 +1,14 @@
 /* Garrison Mission Dispatch modal, live Rex launch, server preview & mission actions. */
 
 import { setChildren } from '/assets/core/dom.js';
+import { line } from '/assets/core/plain-text.js';
 import { panelText } from '/assets/steward/i18n.js';
 import { hostErrorText, hostOptions, hostPreviewNotes } from '/assets/hosts.js';
 import { missionInputError } from './mission-validation.js';
 import { canFocus, canStop, heldText, waitText, waitView } from '/assets/app/mission-waiting.js';
+import { worksInFolder, worktreeBox, worktreeText } from '/assets/app/mission-worktree.js';
+
+const REMOVE_TIMEOUT_MS = 10 * 60_000; // as long as the hub gives git
 
 function newMissionKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -43,6 +47,8 @@ export function createMissionDialogController(ctx) {
   const asking = new Set();
   const boundCloseDialogs = new WeakSet();
   const boundHostSelects = new WeakSet();
+  const boundWorktreeBoxes = new WeakSet();
+  let worktreeChoice = null; // {folder, on}: what the owner chose for the folder, in this opening of the dialog
 
   function cancelPendingPreview() {
     if (missionPreviewTimer) {
@@ -156,6 +162,21 @@ export function createMissionDialogController(ctx) {
   /** Changes what a waiting mission waits for. */
   const requeueMission = (missionId, body) => askOnce(missionId, 'requeue', body, (why) => waitText().failed(why));
 
+  /** Removes the directory of an ended mission; ignoredSeen gives up the ignored files that
+      the hub listed last. Answers with what keeps it, or null. */
+  async function removeWorktree(missionId, ignoredSeen) {
+    const t = worktreeText();
+    try {
+      const { worktree } = await apiFetch(`/v1/missions/${encodeURIComponent(missionId)}/worktree${ignoredSeen ? '?ignored=ok' : ''}`, { method: 'DELETE', timeoutMs: REMOVE_TIMEOUT_MS });
+      showBanner(worktree?.leftovers ? t.doneLeftovers(line(worktree.dir)) : t.done);
+    } catch (err) {
+      if (err.status === 409 && err.body) return err.body;
+      showBanner(t.failed(err.message), 'error');
+    }
+    await refreshAll();
+    return null;
+  }
+
   /** The owner's word that the agent of an ended mission is gone. */
   const releaseMission = (missionId) => askOnce(missionId, 'release', {}, (why) => waitText().notReleased(why));
 
@@ -186,7 +207,7 @@ export function createMissionDialogController(ctx) {
         el('span', { class: 'chip-outline' }, ms.runtime_kind || 'rex'),
       ),
       ms.prompt ? el('div', { class: 'mission-card-prompt' }, ms.prompt.slice(0, 120)) : null,
-      ms.reason ? el('div', { class: 'mono-meta mission-card-reason' }, ms.reason) : null,
+      ms.reason ? el('div', { class: 'mono-meta mission-card-reason' }, line(ms.reason)) : null,
       wait ? el('div', { class: 'mono-meta' }, wait.text) : null,
       el(
         'div',
@@ -228,17 +249,19 @@ export function createMissionDialogController(ctx) {
               },
               tr.stopMission || 'Stop',
             )
-          : el(
-              'button',
-              {
-                type: 'button',
-                class: 'btn btn-quiet btn-xs',
-                title: wait?.release ? waitText().releaseTitle : undefined,
-                disabled: !launchOn,
-                onClick: () => void (wait?.release ? releaseMission : reopenMission)(ms.mission_id),
-              },
-              wait?.release ? waitText().release : ms.agent_session_id ? 'Resume' : 'Reopen',
-            ),
+          : ms.worktree?.removed
+            ? null
+            : el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-quiet btn-xs',
+                  title: wait?.release ? waitText().releaseTitle : undefined,
+                  disabled: !launchOn,
+                  onClick: () => void (wait?.release ? releaseMission : reopenMission)(ms.mission_id),
+                },
+                wait?.release ? waitText().release : ms.agent_session_id ? 'Resume' : 'Reopen',
+              ),
       ),
     );
   }
@@ -357,6 +380,36 @@ export function createMissionDialogController(ctx) {
     const notes = hostPreviewNotes(preview, host);
     box.hidden = notes.length === 0;
     box.replaceChildren(...notes.map((n) => el('p', { class: n.level === 'error' ? 'form-error host-preview-note' : `host-preview-note host-note-${n.level}` }, n.text)));
+  }
+
+  const worktreeFolder = () => selectedMissionProject()?.slug || document.getElementById('m-cwd')?.value.trim() || '';
+
+  /* "In its own directory": not for a machine, where a mission always has one, and not
+     for the hub's own folder, which has no project in it. */
+  function syncMissionWorktree() {
+    const box = document.getElementById('m-worktree');
+    const row = document.getElementById('m-worktree-row');
+    const note = document.getElementById('m-worktree-note');
+    if (!box || !row || !note) return;
+    const slug = selectedMissionProject()?.slug || '';
+    const cwd = document.getElementById('m-cwd')?.value.trim() || '';
+    const folder = worktreeFolder();
+    if (!boundWorktreeBoxes.has(box)) {
+      boundWorktreeBoxes.add(box);
+      box.addEventListener('change', () => {
+        worktreeChoice = { folder: worktreeFolder(), on: box.checked };
+        updateMissionPreview(true);
+      });
+    }
+    row.hidden = Boolean(selectedMissionHost()) || !folder;
+    const view = worktreeBox({
+      busy: worksInFolder(state.missions, slug, cwd),
+      choice: worktreeChoice?.folder === folder ? worktreeChoice.on : undefined,
+      preview: state.missionPreviewProj === slug ? state.missionPreview?.worktree : undefined,
+    }, document.documentElement.lang);
+    box.checked = !row.hidden && view.checked;
+    box.disabled = view.disabled;
+    note.textContent = view.note;
   }
 
   function syncMissionWorkflowHint() {
@@ -553,6 +606,7 @@ export function createMissionDialogController(ctx) {
       effort: document.getElementById('m-effort')?.value || 'high',
       tags: normalizeTags(document.getElementById('m-tags')?.value ?? ''),
       skipPermissions: Boolean(document.getElementById('m-skip-permissions')?.checked),
+      worktree: Boolean(document.getElementById('m-worktree')?.checked),
     };
   }
 
@@ -669,6 +723,7 @@ export function createMissionDialogController(ctx) {
           prompt: f.prompt,
           tags: f.tags.map((t) => t.replace(/^#/, '')),
           skip_permissions: f.skipPermissions || undefined,
+          worktree: f.worktree || undefined,
         }),
       });
       if (seq !== missionPreviewSeq) return;
@@ -696,8 +751,6 @@ export function createMissionDialogController(ctx) {
 
   function updateMissionPreview(triggerServer = true) {
     const proj = selectedMissionProject();
-    const f = readMissionFormInputs();
-    const inputError = validateMissionInputs(f);
     const outEl = document.getElementById('m-output');
     const errEl = document.getElementById('m-form-error');
     if (triggerServer) {
@@ -711,6 +764,9 @@ export function createMissionDialogController(ctx) {
       state.missionPreviewError = '';
       state.missionPreviewStatus = 0;
     }
+    syncMissionWorktree(); // sets the box, so it comes before the form is read
+    const f = readMissionFormInputs();
+    const inputError = validateMissionInputs(f);
     const result = inputError ? { ok: false, error: inputError, text: '' } : buildMissionOutput(proj, f);
 
     if (result.ok) {
@@ -765,6 +821,7 @@ export function createMissionDialogController(ctx) {
     const target = opts.allowGlobal ? proj || null : proj || getActiveVillageProject() || null;
 
     pendingLaunchedMission = null;
+    worktreeChoice = null;
     ensureDialogCloseHook();
     state.missionIdempKey = newMissionKey();
     state.missionPreview = null;
@@ -900,6 +957,7 @@ export function createMissionDialogController(ctx) {
           tags: f.tags.map((t) => t.replace(/^#/, '')),
           idempotency_key: state.missionIdempKey,
           skip_permissions: f.skipPermissions || undefined,
+          worktree: f.worktree || undefined,
         }),
       });
     } catch (err) {
@@ -980,7 +1038,7 @@ export function createMissionDialogController(ctx) {
       if (sig !== missionPreviewSignature(selectedMissionProject(), readMissionFormInputs())) return;
     }
 
-    const result = buildMissionOutput(proj);
+    const result = buildMissionOutput(proj, f);
     if (state.missionPreviewError && state.missionPreviewStatus >= 400 && state.missionPreviewStatus < 500) {
       errEl.textContent = state.missionPreviewError;
       errEl.hidden = false;
@@ -1032,6 +1090,7 @@ export function createMissionDialogController(ctx) {
     reopenMission,
     requeueMission,
     releaseMission,
+    removeWorktree,
     selectedMissionProject,
     renderMissionDialogMeta,
     renderMissionHistoryInDialog,

@@ -8,14 +8,14 @@ unchanged.
 
 | Event | Subject | New data |
 |---|---|---|
-| `MissionQueued` | `mission/<id>` | `worktree` (bool), `branch`; `cwd` is then the worktree's planned directory; `share_folder`, `tags`, `skip_permissions` and `restorable: true`, so that a waiting mission can be rebuilt |
-| `MissionRequeued` | `mission/<id>` | `share_folder`, or `worktree`, `branch` and `cwd`: what the owner changed on a waiting mission |
+| `MissionQueued` | `mission/<id>` | `worktree` (`{dir, branch, from}`, `from` is the project folder it was asked for); `cwd` is then the planned directory; `share_folder`, `tags`, `skip_permissions` and `restorable: true`, so that a waiting mission can be rebuilt |
+| `MissionRequeued` | `mission/<id>` | `share_folder`, or `worktree` and `cwd`: what the owner changed on a waiting mission |
 | `MissionLaunching` | `mission/<id>` | `start_commit`, `start_dirty` (count) |
 | `MissionRunning` | `mission/<id>` | the existing `start_commit`, now also for a session registered from a hook |
 | `MissionFinished`, `MissionFailed`, `MissionStopped` | `mission/<id>` | `end_commit`, `end_dirty` (count); `MissionFailed` and `MissionStopped` also `end_unconfirmed` (bool) |
 | `MissionEndConfirmed` | `mission/<id>` | `by` (`rex` or `owner`): the folder of a mission with an unconfirmed end is free |
 | `MissionReopened` | `mission/<id>` | `start_commit`, `start_dirty`: the reopen of a mission that ended in the queue is its start. Any other keeps its start, and the event repeats it. The event clears the end |
-| `MissionWorktreeRemoved` | `mission/<id>` | `dir`, `branch`, `branch_deleted` |
+| `MissionWorktreeRemoved` | `mission/<id>` | `dir`, `branch`, `branch_deleted`, `commit` (where the directory stood, empty when nobody can tell), `leftovers` (bool) |
 | `ReviewCommentPut` | `review/<review-id>` | §4 |
 | `ReviewCommentRemoved` | `review/<review-id>` | `comment_id` |
 | `ReviewFinished` | `review/<review-id>` | `mission_id`, `verdict` (`accept` or `changes`), `note`, `comments` (count) |
@@ -47,7 +47,9 @@ time where it fits, and no path of the mission becomes `shared` there: its end w
 mission that ended before that stays as it is. A command longer
 than 10 minutes gives no evidence. When commands of two missions fit, rules 2 and 3 give no evidence: the
 shorter command is not a safe guess. Evidence once recorded stays, so a later
-commit by somebody else does not remove it. In a mission's own worktree every change is the mission's.
+commit by somebody else does not remove it. In a mission's own worktree every change is the mission's:
+what no rule explains there has the evidence `directory`, and only another mission makes a path
+`shared`. A path that only came in with a commit made elsewhere stays `commit_outside`.
 Recording has a 2 s limit and MUST NOT delay or fail a launch, a turn or an end; a failed look is
 `incomplete` in `notes`.
 
@@ -99,8 +101,12 @@ sha256, `stat:…` for a file too big to read, or `blob:…` for a version on an
 - GIVEN a mission with no recorded start, THEN today's comparison is used and `notes` has `no_start`.
 - GIVEN `start_commit` is no longer in the repository, THEN the answer is 200 with `notes: [base_gone]`
   and only the uncommitted files.
-- GIVEN the worktree was removed, THEN the files come from the mission's commits and `notes` has
-  `dir_gone`. The project's folder is never shown in its place.
+- GIVEN the worktree was removed, by the button or by hand, THEN the files come from the mission's commits
+  and `notes` has `dir_gone`. A directory that git does not know any more is read in the same way. The
+  project's folder is never shown in its place. A file that somebody committed after the mission left it
+  otherwise has `changed_after_end`.
+- GIVEN the hub is still making the worktree, THEN the mission has `not_started`, also when it was stopped
+  meanwhile: a file that git has not written yet is not a deleted one.
 
 **Safe read.** Every git call for a diff or a file version MUST run with `core.fsmonitor=false`, with an
 empty `clean` and `process` and `required=false` for each filter the repository configures, and with `--no-ext-diff
@@ -114,7 +120,11 @@ content is raw, because the editor saves it back.
 
 - `LaunchMissionRequest.worktree` and `.share_folder` (bool, default false); `ink mission launch
   --worktree`, `--share-folder`.
-- `MissionView` gains `worktree` (`{dir, branch, removed}`) and `waits_for` (`{reason, mission_id}`, with
+- `MissionPreviewResponse.worktree` says whether the mission could have one: `refused` is `spec` or
+  `no_repository`, and `uncommitted` counts the files it would not have (counted when the request has
+  `worktree: true`). The previewed command stays that of the project folder: it is there to be copied.
+- `MissionView` gains `worktree` (`{dir, branch, removed, commit}`) and `waits_for` (`{reason, mission_id,
+  can_worktree}`, `can_worktree` when "W osobnym katalogu" would be accepted, with
   `reason` one of `folder`, `folder_unsure`, `slots`, `runtime`, `launching_off`) and `end_unconfirmed`.
   The existing `branch` belongs to missions on other machines and stays as it is.
 - One mission that the hub launched works in one project folder at a time. The next stays `queued`. A
@@ -166,8 +176,14 @@ content is raw, because the editor saves it back.
   answers 422, and the mission goes on waiting. For a mission that leads a spec the card offers only
   "Uruchom mimo to".
 - The directory is `<project>/.agentink/worktrees/<mission-id>`, the branch `agentink/<mission-id>`, from
-  `HEAD` of the project folder. Repository hooks are off for `git worktree add`. A repository without a
-  commit is refused (422). The launch dialog says how many uncommitted files the worktree will not have.
+  `HEAD` of the project folder. Repository hooks, those of git's settings too, are off for each git command
+  that makes or removes a worktree. A repository without a
+  commit, or whose project folder is not in it, is refused (422). The launch dialog says how many
+  uncommitted files the worktree will not have. A project that is a folder of a repository works in the
+  same folder of the worktree.
+- The directory is made when the mission's turn comes, from the project's `HEAD` of then, so
+  `start_commit` is that commit and `start_dirty` is 0. The launch answers `queued` and the queue makes
+  the directory, because the files of a large project take git longer than a page waits.
 - **Restart.** At start-up the hub puts `queued` missions back in the queue, oldest first, from the event
   log. The `missions` table in DuckDB shows the same states and is rebuilt from that log, so it MUST NOT
   be the source. The prompt is composed again from the stored one; skills are looked up in the project
@@ -189,11 +205,26 @@ content is raw, because the editor saves it back.
   - GIVEN it was queued without `restorable`, by an older `inkd`, THEN it fails as today.
   - GIVEN a launch repeats the key of a restored mission, THEN it gets that mission.
   - Missions on other machines are not touched.
-- `DELETE /v1/missions/{id}/worktree` (panel only) removes the directory of an ended mission. It answers
-  409 with `reasons[]` for: a live mission in it or one with an unconfirmed end, uncommitted or untracked
-  files, commits not merged into the project's `HEAD`. The hub's own `.agents/hooks.json` does not count. With other ignored files only it answers 409 with `ignored[]`; `?ignored=ok` confirms
-  that list, and a list that changed since is shown again. The branch goes with `git branch -d` only.
-  `--force` MUST NOT be used.
+- `DELETE /v1/missions/{id}/worktree` (panel only) removes the directory of an ended mission and answers
+  with its `MissionView`; a second press does too. 404: no such mission, or it has no worktree.
+  - 409 `{error, reasons: [{reason, mission_id, count, detail}]}` names everything that keeps it at once:
+    `live` and `end_unconfirmed` with the mission in it, `uncommitted` and `untracked` files and `unmerged`
+    commits (not in the project's `HEAD`) with their count, `git` with git's own words.
+  - With ignored files only: 409 `{error, ignored: […]}`. `?ignored=ok` confirms that list, and a list with
+    a new name is shown again. The hub's own `.agents/hooks.json` does not count.
+  - The branch goes with `git branch -d` only. `--force` MUST NOT be used.
+  - The hub looks at the files once more before they go. After it the mission cannot be reopened (409), so
+    the panel offers neither that nor sending a review back to its agent.
+  - Git can forget the directory before it has deleted all of it (a read-only folder, a program that still
+    writes there). The hub deletes the rest. When it cannot either, the directory counts as removed with
+    `leftovers: true`, and the panel names the folder that the owner has to delete.
+  - For a directory that is gone, `unmerged` counts the commits that only its own `HEAD` still names: no
+    branch, no tag and no remote has them.
+- A mission is reopened in its worktree only when git knows that directory as one and has finished it (409): else the agent's
+  git would work on the project's files. A prompt that asks for a spec is refused there too (422).
+- `worktree: true` with a `host` is refused (422): a machine makes a directory for each mission itself.
+- `ink mission ls` prints `waits=<reason>[:<mission>]`; `ink mission launch` prints it too, and
+  `worktree=<branch>`.
 
 ## 4. Review
 
@@ -282,8 +313,12 @@ zero-width joiner between two emoji stays. `plaintext.Line(s)` also folds newlin
 |---|---|
 | owner removes it, nothing would be lost | directory and merged branch go, `MissionWorktreeRemoved` |
 | something would be lost | 409 with the reasons; nothing changes |
-| creating it fails | `MissionFailed` with git's reason; the button removes what is left |
+| creating it fails | `MissionFailed` with git's reason; `MissionWorktreeRemoved` when nothing is left, else the button removes it |
+| git is killed while it creates it | the button answers 409 with the advice to delete the directory; after that git forgets it |
+| it is stopped while git creates it | git finishes, no agent starts, the end is confirmed; the button works |
+| git cannot delete all of it | the hub deletes the rest, or says that there are `leftovers` |
+| it is stopped while it waits | no directory was made: none to remove, and it cannot be reopened (409) |
 | hub stops while the mission waits | it is put back in the queue; no directory exists yet |
 | hub stops while it creates the directory | the mission fails at start-up as today; the button works |
-| removed by hand | the tab reads from commits; the button runs `git worktree prune` for that entry |
+| removed by hand | the tab reads from commits; the button makes git forget that entry |
 | nobody removes it | it stays; the project page counts the worktrees of ended missions |

@@ -306,7 +306,7 @@ func (f Folder) commits(ctx context.Context, git *gitrepo.Reader, startCommit st
 		return commits, ctx.Err() // a branch with no commit yet holds none of them
 	}
 
-	head, err := git.Output(ctx, slices.Concat([]string{"rev-list", "HEAD"}, window)...)
+	head, err := git.Output(ctx, slices.Concat([]string{"rev-list", "HEAD"}, window, []string{"--"})...) // a file may be named HEAD
 	if err != nil {
 		return nil, fmt.Errorf("recordchanges: %w", err)
 	}

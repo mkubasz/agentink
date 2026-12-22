@@ -597,6 +597,15 @@ test('INK-20 T7: apiFetch attaches Content-Type: application/json on bodyless mu
   assert.match(fnMatch[0], /DELETE/, 'apiFetch must attach application/json for DELETE requests to satisfy LoopbackGuard');
 });
 
+test('copy puts the command with the prompt of the form in the output', async (t) => {
+  const { $, ctrl } = launchHarness(t);
+  $('m-output').focus = () => {};
+  $('m-output').select = () => {};
+  await ctrl.submitMissionCopy({ preventDefault() {} });
+  assert.match($('m-output').value, /^cd '\/repo' && 'claude' .*Build the thing/);
+  assert.notEqual($('m-copy-status').textContent, '');
+});
+
 test('opening the dialog with a model picks an agent CLI that accepts it, or says that none does', (t) => {
   const { $, state, ctrl } = launchHarness(t);
   state.hubStatus.agent_profiles = [

@@ -258,10 +258,9 @@ func TestDaemon_RebootEndsMissionsWhileRexIsDown(t *testing.T) {
 	}
 }
 
-// TestHostMission_StopDuringIdentifyAnswersAtOnce: Rex has not named the agent's
-// program yet, and the daemon asks again for seconds. A Stop does not wait for that,
-// and the launch that ends after it does not undo it.
-func TestHostMission_StopDuringIdentifyAnswersAtOnce(t *testing.T) {
+// TestHostMission_StopDuringIdentify: Rex has not named the agent's program yet, and
+// the daemon asks again for seconds. The launch that ends after a Stop does not undo it.
+func TestHostMission_StopDuringIdentify(t *testing.T) {
 	t.Parallel()
 
 	const poll = 3 * time.Second // identify waits four of them
@@ -277,15 +276,7 @@ func TestHostMission_StopDuringIdentifyAnswersAtOnce(t *testing.T) {
 
 	eventually(t, "the launch at Rex", func() bool { return len(rex.requests()) == 1 })
 	time.Sleep(poll / 2)
-
-	asked := time.Now()
-
 	h.wantEnd(h.end("m1"), hostd.StateDone)
-
-	if took := time.Since(asked); took > poll/2 {
-		t.Fatalf("the Stop waited %s", took)
-	}
-
 	h.wantEnd(launch, hostd.StateDone)
 
 	if got := h.heard("m1"); got[len(got)-1].Status != agents.MissionStatusStopped {

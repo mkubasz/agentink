@@ -34,6 +34,7 @@ const STR = {
     changes: 'Send back with comments',
     close: 'Close the mission: stops its agent and frees the folder',
     reopens: 'The mission has ended: sending it back starts its agent again.',
+    dirGone: 'The mission’s directory is gone: its agent cannot go on with the changes.',
     hostNoChanges: 'This mission runs on another machine: its review cannot be sent back from here.',
     note: 'Note to the whole work',
     notePlaceholder: 'Optional',
@@ -76,6 +77,7 @@ const STR = {
     changes: 'Odeślij z uwagami',
     close: 'Zamknij misję: zatrzymuje agenta i zwalnia folder',
     reopens: 'Misja jest zakończona: odesłanie uruchomi jej agenta ponownie.',
+    dirGone: 'Katalogu misji już nie ma: jej agent nie może wrócić do zmian.',
     hostNoChanges: 'Ta misja działa na innej maszynie: stąd nie da się odesłać przeglądu.',
     note: 'Uwaga do całości',
     notePlaceholder: 'Nieobowiązkowa',
@@ -751,7 +753,7 @@ function pageOf(missionId = '') {
  */
 export function createReviewBar({ onShow = () => {} } = {}) {
   let store = null;
-  let context = { host: '', isLive: true, paths: new Set() };
+  let context = { host: '', isLive: true, dirGone: false, paths: new Set() };
   let page = pageOf();
   let listed = '';
   ids += 1;
@@ -824,7 +826,7 @@ export function createReviewBar({ onShow = () => {} } = {}) {
   }
 
   function open() {
-    const back = openComments(store?.data()).length > 0 && !context.host;
+    const back = openComments(store?.data()).length > 0 && !noWayBack();
     changes.checked = back;
     accept.checked = !back;
     note.value = page.note; // another view of the mission may have changed it
@@ -834,11 +836,18 @@ export function createReviewBar({ onShow = () => {} } = {}) {
     (back ? changes : accept).focus();
   }
 
+  /** Why the review cannot go back to the mission's agent, if it cannot. */
+  function noWayBack() {
+    const t = reviewText();
+    if (context.host) return t.hostNoChanges;
+    return context.dirGone ? t.dirGone : '';
+  }
+
   function syncForm() {
     const t = reviewText();
     const comments = openComments(store?.data());
-    changes.disabled = Boolean(context.host);
-    changesNote.textContent = context.host ? t.hostNoChanges : context.isLive ? '' : t.reopens;
+    changes.disabled = Boolean(noWayBack());
+    changesNote.textContent = noWayBack() || (context.isLive ? '' : t.reopens);
     changesNote.hidden = !changesNote.textContent;
     closeRow.hidden = !context.isLive;
     close.disabled = !accept.checked;

@@ -17,6 +17,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 )
 
 const (
@@ -329,8 +330,31 @@ func (h *Handler) load(view api.MissionView) (domain.ChangeLog, activitylog.Mark
 	return log, read, nil
 }
 
+// Unmade reports whether git may still be writing the mission's own directory: the hub
+// makes it after the event that starts the mission, and the owner may stop the mission
+// meanwhile.
+func Unmade(view api.MissionView) bool {
+	switch {
+	case view.Worktree == nil:
+		return false
+	case view.Status == domain.MissionStatusLaunching:
+		return true
+	default:
+		return view.EndUnconfirmed && len(view.Handle) == 0 && !gitworktree.Made(view.Worktree.Dir)
+	}
+}
+
 // look adds one look to the record; the first also keeps what was there before.
 func (h *Handler) look(ctx context.Context, view api.MissionView, log *domain.ChangeLog, starts bool) error {
+	if starts && view.Worktree != nil && log.Before == nil {
+		log.Start(domain.RepoLook{}) // a directory of its own is made clean
+	}
+
+	// git lists the files there only when all of them are written.
+	if Unmade(view) {
+		return nil
+	}
+
 	folder, err := h.folder(ctx, view)
 	if err != nil {
 		return err
@@ -360,7 +384,7 @@ func (h *Handler) look(ctx context.Context, view api.MissionView, log *domain.Ch
 	}
 
 	// A command that still runs may have written its file during the look.
-	found.At, found.Roots = until(), roots
+	found.At, found.Roots, found.Own = until(), roots, view.Worktree != nil
 	log.Observe(view.MissionID, found, writers, committers)
 	log.EndedAt = end
 

@@ -547,6 +547,13 @@ test('a mission of another machine can be accepted, not sent back', (t) => {
   assert.equal(input('-accept').checked, true);
 });
 
+test('a mission whose directory is gone can be accepted, not sent back', (t) => {
+  const { bar, input } = openBar(t, reviews(1, [comment()]), { isLive: false, dirGone: true });
+  bar.open();
+  assert.deepEqual([input('-changes').disabled, input('-changes').checked, input('-accept').checked], [true, false, true]);
+  assert.match(input('-changes-note').textContent, /directory is gone/);
+});
+
 test('an ended mission is not closed again, and the form says that sending back starts it', async (t) => {
   const { bar, calls, one, input, send } = openBar(t, reviews(1), { isLive: false });
   bar.open();

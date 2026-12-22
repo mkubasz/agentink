@@ -26,6 +26,8 @@ const STR = {
     launching_off: 'Waits: launching agents is off on this hub. It starts when launching is on again.',
     queue: 'Waits in the queue.',
     short: { folder: 'waits for its folder', slots: 'waits for a place', runtime: 'waits for Rex', launching_off: 'launching is off', lost: 'agent may still run' },
+    worktree: 'In its own directory',
+    worktreeTitle: 'Starts now, on a git branch of its own from the last commit of the project.',
     share: 'Run anyway',
     shareTitle: 'Both missions will change files in the same folder.',
     show: 'Show that mission',
@@ -51,6 +53,8 @@ const STR = {
     launching_off: 'Czeka: uruchamianie agentów jest wyłączone na tym hubie. Ruszy, gdy znów będzie włączone.',
     queue: 'Czeka w kolejce.',
     short: { folder: 'czeka na folder', slots: 'czeka na miejsce', runtime: 'czeka na Rex', launching_off: 'uruchamianie wyłączone', lost: 'agent może jeszcze działać' },
+    worktree: 'W osobnym katalogu',
+    worktreeTitle: 'Ruszy teraz, na własnej gałęzi gita od ostatniego commita projektu.',
     share: 'Uruchom mimo to',
     shareTitle: 'Obie misje będą zmieniać pliki w tym samym folderze.',
     show: 'Pokaż tamtą misję',
@@ -77,12 +81,18 @@ function nameOf(mission, t) {
   return t.quote(words.length > MAX_NAME_CHARS ? `${words.slice(0, MAX_NAME_CHARS).join('')}…` : words.join(''));
 }
 
+/** The mission of this id by the start of what it was asked to do. */
+export function missionName(id, missions, lang) {
+  return nameOf(find(missions, id), waitText(lang));
+}
+
 /** What a queued mission waits for, or that the agent of an ended one may still run;
     null for any other. share says that it would start in the folder of another one,
+    worktree that it can have a directory of its own,
     holder is that one when it can be shown, release that the owner can free the folder. */
 export function waitView(mission, missions, lang, launchOn = true) {
   const t = waitText(lang);
-  const plain = { share: false, holder: '', release: false };
+  const plain = { share: false, worktree: false, holder: '', release: false };
   if (mission?.end_unconfirmed) return { ...plain, text: `${t.lost} ${launchOn ? t.lostDo : t.lostOff}`, short: t.short.lost, release: Boolean(launchOn) };
   const wait = mission?.status === 'queued' ? mission.waits_for : null;
   if (!wait) return null;
@@ -90,7 +100,7 @@ export function waitView(mission, missions, lang, launchOn = true) {
   if (wait.reason !== 'folder' && !unsure) return { ...plain, text: PLAIN_REASONS.has(wait.reason) ? t[wait.reason] : t.queue, short: t.short[wait.reason] ?? '' };
   const holder = find(missions, wait.mission_id);
   const say = unsure ? t.unsure : holder?.status === 'queued' ? t.behind : t.folder;
-  return { ...plain, text: say(nameOf(holder, t)), short: t.short.folder, share: true, holder: holder?.mission_id ?? '' };
+  return { ...plain, text: say(nameOf(holder, t)), short: t.short.folder, share: true, worktree: Boolean(wait.can_worktree), holder: holder?.mission_id ?? '' };
 }
 
 /** Whether the hub lets the owner stop it. One that waits here has no agent, so it can
@@ -99,17 +109,22 @@ export function canStop(mission, launchOn) {
   return ACTIVE.has(mission?.status) && (Boolean(launchOn) || (mission.status === 'queued' && !mission.host));
 }
 
+const hasPane = (mission) => Object.keys(mission.handle ?? {}).length > 0;
+
 /** Whether Rex can show its window, on this Mac: that of an ended mission too, while its
     agent may still run there. */
 export function canFocus(mission, launchOn) {
-  const open = mission?.status === 'running' || (mission?.end_unconfirmed && Object.keys(mission.handle ?? {}).length > 0);
+  const open = mission?.status === 'running' || (mission?.end_unconfirmed && hasPane(mission));
   return Boolean(launchOn && open && mission.runtime_kind !== 'external' && !mission.host);
 }
 
 /** A page that shows the changes of a mission reads them again when this is another one:
-    a mission that has not started has no list yet. */
+    a mission that has not started has no list yet, nor one whose own directory is being
+    made, also when it was stopped meanwhile. */
 export function changesKey(mission) {
-  return `${mission.mission_id} ${mission.started_at ? 'started' : mission.status}`;
+  const makesIts = mission.worktree
+    && (mission.status === 'launching' || (mission.end_unconfirmed && !hasPane(mission)));
+  return `${mission.mission_id} ${mission.started_at && !makesIts ? 'started' : mission.status}`;
 }
 
 /** What a waiting mission waits for changes without an event: Rex answers again, or the

@@ -201,6 +201,7 @@ func (c *cli) missionLaunch(args []string) error {
 	promptFlag := fs.String("prompt", "", "mission prompt")
 	idempKey := fs.String("idempotency-key", "", "optional dedup key (<=128 B)")
 	shareFolder := fs.Bool("share-folder", false, "start also when another mission works in the folder")
+	worktree := fs.Bool("worktree", false, "work in a directory of its own: a git worktree from the project's last commit")
 	skipPermissions := fs.Bool("skip-permissions", false, "auto-approve agent tool permissions (--dangerously-skip-permissions)")
 
 	var tags stringSliceFlag
@@ -246,6 +247,7 @@ func (c *cli) missionLaunch(args []string) error {
 		IdempotencyKey:  *idempKey,
 		SkipPermissions: *skipPermissions,
 		ShareFolder:     *shareFolder,
+		Worktree:        *worktree,
 	})
 	if err != nil {
 		return err
@@ -259,6 +261,10 @@ func (c *cli) missionLaunch(args []string) error {
 
 		if m.WaitsFor != nil {
 			where += " · waits=" + waitWords(*m.WaitsFor)
+		}
+
+		if m.Worktree != nil {
+			where += " · worktree=" + m.Worktree.Branch
 		}
 
 		return linef("launched %s (%s · %s · %s%s)\n", m.MissionID, m.Project, m.Profile, m.Status, where)

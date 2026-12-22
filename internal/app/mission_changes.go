@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
@@ -53,19 +54,12 @@ func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	workdir, ok := a.missionWorkdir(mission)
-	if !ok {
-		httpapi.WriteError(w, http.StatusNotFound, errMissionNoWorkdir)
-
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(r.Context(), missionChangesTimeout)
 	defer cancel()
 
-	repo, err := openMissionRepo(ctx, workdir)
+	repo, err := a.missionRepo(ctx, mission)
 	if err != nil {
-		httpapi.WriteError(w, http.StatusUnprocessableEntity, err)
+		writeMissionRepoError(w, err)
 
 		return
 	}
@@ -87,6 +81,10 @@ func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
 // routes already allow. Its project's folder stands in only for a cwd that nobody
 // recorded, never for one that is gone: what lies there is not the mission's.
 func (a *App) missionWorkdir(mission api.MissionView) (string, bool) {
+	if mission.Worktree != nil && !gitworktree.IsCheckout(mission.Worktree.Dir) {
+		return "", false
+	}
+
 	dir := strings.TrimSpace(mission.Cwd)
 
 	if dir == "" && mission.Project != "" {

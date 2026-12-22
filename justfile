@@ -277,7 +277,7 @@ provenance:
     #!/usr/bin/env bash
     set -euo pipefail
     if grep -rIn -E 'michal-franc|issue-viewer|issue-cli|ai-workflow-engine|dark-factory' \
-        --exclude-dir=.git --exclude-dir=.venv --exclude-dir=.mypy_cache --exclude-dir=.data --exclude-dir=docs \
+        --exclude-dir=.git --exclude-dir=.venv --exclude-dir=.mypy_cache --exclude-dir=.data --exclude-dir=.agentink --exclude-dir=docs \
         --exclude=justfile --exclude=CLAUDE.md --exclude=ACKNOWLEDGMENTS.md .; then
       echo "provenance: upstream name found outside the allowed files"
       exit 1
@@ -621,6 +621,46 @@ flow-ink-e2e: build
     sleep 2; AFTER=$(wc -l <"$TMP/copier.log")
     [ "$AFTER" = "$BEFORE" ] || { echo "flow-ink-e2e: the copier wrote for an origin-flow event:" >&2; cat "$TMP/copier.log" >&2; exit 1; }
     echo "flow-ink-e2e: ZZ-1 in qa at once, origin flow in the event log, copier silent, vault written by flow.sh"
+
+# Owner-started (it spends model quota): a real Claude Code starts in a worktree of a
+# throwaway repository without a question about trust, commits on its branch there, and
+# the hub lists that commit. The repository is trusted first, as the owner's projects are.
+smoke-worktree-claude: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p .data/qa/INK-27
+    TMP=$(mktemp -d /private/tmp/ink-worktree.XXXXXX)
+    SOCK="$TMP/inkd.sock"; REPO="$TMP/shop"; MID=""
+    ink() { ./bin/ink --socket "$SOCK" "$@"; }
+    cleanup() {
+      [ -z "$MID" ] || ink mission stop "$MID" --json >/dev/null 2>&1 || true
+      if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi
+      rm -rf "$TMP"
+    }
+    trap cleanup EXIT
+    git init -q -b main "$REPO"
+    git -C "$REPO" config user.name smoke; git -C "$REPO" config user.email smoke@example.invalid; git -C "$REPO" config commit.gpgsign false
+    printf '# shop\n' >"$REPO/README.md"; git -C "$REPO" add -A; git -C "$REPO" commit -qm base
+    echo "smoke-worktree-claude: first answer Claude's question about trust for $REPO, then leave it with /exit"
+    (cd "$REPO" && AGENTINK_HOOK_DISABLE=1 claude) || true
+    ./bin/inkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/inkd.log" 2>&1 &
+    INKD_PID=$!
+    for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
+    ink project add "$REPO" --slug shop --orchestrator rex --json >/dev/null
+    MID=$(ink mission launch --project shop --profile claude --worktree --skip-permissions "Create the file price.txt with the text 5, commit it with the message 'feat: price', and stop." --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
+    BRANCH="agentink/$MID"
+    echo "smoke-worktree-claude: mission $MID launched, waiting for its commit (up to 180 s)"
+    for _ in $(seq 1 90); do
+      [ "$(git -C "$REPO" log -1 --format=%s "$BRANCH" 2>/dev/null)" = "feat: price" ] && break
+      sleep 2
+    done
+    {
+      echo "=== smoke-worktree-claude ($(date -u +%Y-%m-%dT%H:%M:%SZ)) mission $MID ==="
+      git -C "$REPO" log --format='%h %s' "main..$BRANCH"
+      ink mission show "$MID" --json | python3 -c 'import json,sys; print("timeline:", " ".join(r["kind"] for r in json.load(sys.stdin)["records"]))'
+    } | tee -a .data/qa/INK-27/smoke-worktree-claude.txt
+    [ "$(git -C "$REPO" log --format=%s "main..$BRANCH")" = "feat: price" ] || { echo "smoke-worktree-claude: no commit on $BRANCH; look at the mission's pane" >&2; exit 1; }
+    [ -z "$(git -C "$REPO" status --porcelain)" ] || { echo "smoke-worktree-claude: the project folder was changed" >&2; exit 1; }
 
 # Run free `go test ./internal/app/... -run '^TestOrders'` first; never run in `just gate` or `just e2e`.
 # Optional owner-started live Orders AI smoke (spends model quota via Steward's AIProvider; requires live inkd on 127.0.0.1:11975).

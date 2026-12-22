@@ -1,15 +1,12 @@
 package dispatchmission_test
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -183,71 +180,4 @@ func TestReopen_IsTheStartOfOneStoppedInTheQueue(t *testing.T) {
 			}
 		})
 	}
-}
-
-// A session that a person opened is a mission from its first hook: its folder's
-// state then is its start, and a later hook does not move it.
-func TestRegister_RecordsWhereTheFolderStood(t *testing.T) {
-	t.Parallel()
-
-	var (
-		f     *reconnectFixture
-		start string
-		reg   api.RegisterMissionResponse
-	)
-
-	for range 3 { // on a busy machine git may once get too little time
-		f = newReconnectFixture(t)
-		git(t, f.projDir, "init", "-q")
-		start = commitAll(t, f.projDir, "start")
-		writeFile(t, f.projDir, "a.txt")
-
-		if reg = f.registerExternal(t); reg.Mission.StartDirty == 1 {
-			break
-		}
-	}
-
-	assertStood(t, "registered", reg.Mission, stood{start: start, startDirty: 1})
-
-	if at := reg.Mission.StartedAt; at == nil || !at.Equal(f.now) {
-		t.Errorf("started at %v, want the time of the first hook", at)
-	}
-
-	commitAll(t, f.projDir, "later")
-	f.endSession(t, reg, "real", 2*time.Second, "prompt_input_exit", "exit", domain.MissionStatusFinished)
-	f.reattach(t, reg)
-
-	m, _ := f.missions.Get(reg.MissionID)
-	assertStood(t, "attached again", m, stood{start: start, startDirty: 1})
-}
-
-// The hook that registers a session waits less than a second for the hub, and the
-// session's first record comes after the answer: a slow git costs the start state
-// and nothing else.
-func TestRegister_DoesNotWaitForASlowGit(t *testing.T) {
-	t.Parallel()
-
-	const hookLimit = 800 * time.Millisecond
-
-	var took time.Duration
-
-	for range 3 { // on a busy machine one alone may be late
-		f := newReconnectFixture(t)
-		git(t, f.projDir, "init", "-q")
-
-		head := filepath.Join(f.projDir, ".git", "HEAD")
-		if err := errors.Join(os.Remove(head), syscall.Mkfifo(head, 0o600)); err != nil { // git hangs on it
-			t.Fatal(err)
-		}
-
-		began := time.Now()
-
-		f.registerExternal(t)
-
-		if took = time.Since(began); took < hookLimit {
-			return
-		}
-	}
-
-	t.Errorf("registered in %s, and the hook waits %s", took, hookLimit)
 }

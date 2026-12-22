@@ -83,12 +83,7 @@ func (a *App) handleGetFileAtCommit(w http.ResponseWriter, r *http.Request, at, 
 // namedFile is the file's path in the mission's repository, when the list of its
 // changes names the commit for it.
 func (a *App) namedFile(ctx context.Context, mission api.MissionView, name, at string) (missionRepo, string, error) {
-	workdir, ok := a.missionWorkdir(mission)
-	if !ok {
-		return missionRepo{}, "", errMissionNoWorkdir
-	}
-
-	repo, err := openMissionRepo(ctx, workdir)
+	repo, err := a.missionRepo(ctx, mission)
 	if err != nil {
 		return missionRepo{}, "", err
 	}

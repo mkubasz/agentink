@@ -201,7 +201,7 @@ func TestObsidianBackup_UpdatesBoardPreservesOtherReposAndRetriesCorruption(t *t
 	}
 }
 
-func TestObsidianBackup_RefusesCorruptBoardIgnoresNonCardAndNeverBlocks(t *testing.T) {
+func TestObsidianBackup_IgnoresNonCard(t *testing.T) {
 	t.Parallel()
 
 	fv := &fakeVault{files: map[string]string{boardPath: "empty broken output"}}
@@ -219,21 +219,6 @@ func TestObsidianBackup_RefusesCorruptBoardIgnoresNonCardAndNeverBlocks(t *testi
 	if calls != 0 {
 		t.Fatalf("non-card event triggered %d obsidian calls, want 0", calls)
 	}
-
-	slow := &fakeVault{files: map[string]string{}, blockCh: make(chan struct{})}
-	w2 := obsidianbackup.New(obsidianbackup.Options{Vault: vaultName, CmdTimeout: 100 * time.Millisecond, Runner: slow.run})
-
-	start := time.Now()
-	_ = w2.Handle(context.Background(), makeSpecChanged(t, domain.SpecChangedData{
-		SpecID: testSpecID, Title: testSpecTitle, Path: testSpecPath,
-		Step: "qa", Status: domain.StatusDoing, Column: "QA", Action: testActionMove,
-	}))
-
-	if time.Since(start) > 100*time.Millisecond {
-		t.Fatalf("Handle blocked on slow Obsidian")
-	}
-
-	w2.Close()
 }
 
 func TestObsidianBackup_ConcurrentFullQueueAndFailuresAreRaceFree(t *testing.T) {

@@ -292,6 +292,7 @@
               </div>
               <span id="hud-progress-text" class="mono-meta">0/0 tasks done</span>
             </div>
+            <button type="button" id="hud-directories" class="btn btn-quiet btn-xs" hidden></button>
           </div>
           <div class="page-actions hud-right">
             <div class="segmented village-theme-switch" role="group" aria-label="Village biome theme">
@@ -1375,6 +1376,14 @@
             <button type="button" id="m-cwd-browse-btn" class="btn btn-quiet btn-xs">Browse…</button>
           </div>
           <span id="m-cwd-hint" class="mono-meta">Leave blank for &lt;data&gt;/missions, or pick a local folder.</span>
+        </div>
+
+        <div id="m-worktree-row" class="mission-field mission-field-wide" hidden>
+          <label class="mission-perm-toggle" for="m-worktree">
+            <input type="checkbox" id="m-worktree" aria-describedby="m-worktree-note">
+            <span data-i18n="missionWorktree">In its own directory (git worktree)</span>
+          </label>
+          <span id="m-worktree-note" class="mono-meta mission-field-hint" role="status"></span>
         </div>
 
         <div class="mission-field">

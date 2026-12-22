@@ -15,6 +15,9 @@ const (
 	EvidenceHook    = "hook"   // a file tool of the mission wrote it
 	EvidenceCommit  = "commit" // it is in a commit that a command of the mission made
 	EvidenceModTime = "mtime"  // it was written while a command of the mission ran
+	// EvidenceOwnDirectory is for what nothing else explains: it lies in the
+	// directory that was made for the mission alone.
+	EvidenceOwnDirectory = "directory"
 )
 
 // The groups of a mission's changes, and why a path is not the mission's.
@@ -371,6 +374,7 @@ type CommitLook struct {
 // the newest first.
 type RepoLook struct {
 	At      time.Time
+	Own     bool     // the folder was made for the mission alone
 	Roots   []string // the repository root and its other spellings
 	Files   []FileLook
 	Commits []CommitLook
@@ -469,7 +473,12 @@ func (l *ChangeLog) Observe(mission string, look RepoLook, writers, committers [
 	for path := range seen {
 		switch p := paths[path]; {
 		case p.Listed:
-			paths[path] = l.attribute(path, l.creditCalls(path, p, mission, writers, touched), mission, look, writers)
+			p = l.attribute(path, l.creditCalls(path, p, mission, writers, touched), mission, look, writers)
+			if look.Own {
+				p = p.inOwnDirectory(mission)
+			}
+
+			paths[path] = p
 		case len(p.Evidence) == 0 && len(p.Others) == 0:
 			delete(paths, path)
 		}
@@ -549,6 +558,23 @@ func (l *ChangeLog) attribute(path string, p ChangedPath, mission string, look R
 	return p.share(known || p.undecided, slices.ContainsFunc(writers, func(t *MissionTrace) bool {
 		return t.MissionID == mission && (fits(t) || t.wrote(path, look.Roots, p.ModTime, formatSlack))
 	}))
+}
+
+// inOwnDirectory gives the mission what was written in the directory made for it. A
+// commit from elsewhere that it merged there is not its work.
+func (p ChangedPath) inOwnDirectory(mission string) ChangedPath {
+	if !p.Uncommitted && !p.Here {
+		return p
+	}
+
+	p.Evidence = slices.DeleteFunc(slices.Clone(p.Evidence), func(e string) bool { return e == EvidenceOwnDirectory })
+	if len(p.Evidence) == 0 {
+		p.credit(mission, mission, EvidenceOwnDirectory)
+	}
+
+	p.Own, p.Shared = p.SHA256, false
+
+	return p
 }
 
 // share marks a path of the mission whose last content came from nobody known.

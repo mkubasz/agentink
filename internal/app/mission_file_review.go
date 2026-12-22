@@ -65,15 +65,10 @@ func (a *App) placeCommentsOnDisk(ctx context.Context, missionID, path string, f
 		return
 	}
 
-	workdir, ok := a.missionWorkdir(mission)
-	if !ok {
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, gitDiffTimeout)
 	defer cancel()
 
-	if repo, err := openMissionRepo(ctx, workdir); err == nil {
+	if repo, err := a.missionRepo(ctx, mission); err == nil {
 		placeComments(open, repo.relative(path, mission.Cwd), file)
 	}
 }

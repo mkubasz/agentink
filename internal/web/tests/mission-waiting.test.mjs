@@ -20,7 +20,7 @@ registerHooks({
   },
 });
 
-const { canFocus, canStop, heldText, waitView, watchWaits } = await import('../assets/app/mission-waiting.js');
+const { canFocus, canStop, changesKey, heldText, waitView, watchWaits } = await import('../assets/app/mission-waiting.js');
 const { createMissionsController } = await import('../assets/missions.js');
 const { createMissionDialogController } = await import('../assets/app/mission-dialog.js');
 const { DEFAULT_HUB_EVENTS } = await import('../assets/core/realtime.js');
@@ -196,6 +196,17 @@ test('the card says what the mission waits for, and starts it anyway when asked'
   ctrl.render();
   assert.equal(button(head, 'Run anyway'), undefined, 'the card is of the other mission now');
   assert.match(head.textContent, /Build the basket/);
+  await new Promise(setImmediate);
+});
+
+test('the card gives a waiting mission a directory of its own, where the hub can', async (t) => {
+  const can = waiting({ ...FOLDER, can_worktree: true });
+  const { head, calls } = openCard(t, [can, HOLDER]);
+  button(head, 'In its own directory').listeners.click();
+  assert.deepEqual(calls, [['M2', { worktree: true }]]);
+  assert.ok(button(openCard(t, [can, HOLDER], { lang: 'pl' }).head, 'W osobnym katalogu'));
+  assert.equal(button(openCard(t, [waiting(FOLDER), HOLDER]).head, 'In its own directory'), undefined, 'it leads a spec');
+  assert.equal(button(openCard(t, [can, HOLDER], { launch: false }).head, 'In its own directory'), undefined);
   await new Promise(setImmediate);
 });
 
@@ -406,4 +417,19 @@ test('the panel hears that a waiting mission was changed, and that a folder is f
     assert.ok(DEFAULT_HUB_EVENTS.includes(type), type);
     assert.ok(listened.includes(`'${type}'`), `app.js listens to ${type}`);
   }
+});
+
+test('the changes are read again once the mission has a list: also after its own directory was made', () => {
+  const keys = (extra) => ['queued', 'launching', 'running', 'finished'].map((status) => changesKey({
+    mission_id: 'M1', status, started_at: status === 'queued' ? undefined : '2026-12-22T10:00:00Z', ...extra,
+  }));
+  const changed = (all) => all.slice(1).map((key, i) => key !== all[i]);
+  assert.deepEqual(changed(keys({})), [true, false, false]);
+  assert.deepEqual(changed(keys({ worktree: { dir: '/w', branch: 'b' } })), [true, true, false]);
+
+  const stopped = { mission_id: 'M1', status: 'stopped', started_at: '2026-12-22T10:00:00Z', worktree: { dir: '/w', branch: 'b' } };
+  assert.notEqual(changesKey({ ...stopped, end_unconfirmed: true }), changesKey(stopped), 'stopped while git made its directory');
+  const pane = { ...stopped, handle: { block_id: 'b1' } };
+  assert.equal(changesKey({ ...pane, end_unconfirmed: true }), changesKey(pane), 'its agent had started');
+  assert.notEqual(changesKey({ mission_id: 'M1', started_at: 'x' }), changesKey({ mission_id: 'M2', started_at: 'x' }));
 });
