@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 )
 
 const (
@@ -438,32 +440,62 @@ func (w *Worker) applyExit(ctx context.Context, m api.MissionView, res domain.In
 }
 
 func (w *Worker) emitFinished(ctx context.Context, m api.MissionView, exitCode int) {
-	if !w.stillNonTerminal(m.MissionID) {
+	release, ok := w.tryEnd(m)
+	if !ok {
 		return
 	}
+
+	defer release()
 
 	w.publish(ctx, domain.StreamProject(m.Project), m.MissionID, domain.EventMissionFinished, domain.MissionFinishedData{
 		MissionID: m.MissionID,
 		ExitCode:  exitCode,
+		EndState:  endState(ctx, m),
 	})
 }
 
+// tryEnd lets the watcher end the mission it asked about: not one that has ended,
+// that somebody else is about to end, or that got a new pane since.
+func (w *Worker) tryEnd(asked api.MissionView) (release func(), ok bool) {
+	release, ok = w.missions.TryEnd(asked.MissionID)
+	if !ok {
+		return nil, false
+	}
+
+	if now, _ := w.missions.Get(asked.MissionID); !maps.Equal(now.Handle, asked.Handle) {
+		release()
+
+		return nil, false
+	}
+
+	return release, true
+}
+
+// endState is where the mission's folder stands now that the mission has ended.
+func endState(ctx context.Context, m api.MissionView) domain.EndState {
+	if m.Host != "" {
+		return domain.EndState{} // the folder is on that machine
+	}
+
+	end := gitrepo.ReadState(ctx, m.Cwd)
+
+	return domain.EndState{EndCommit: end.Head, EndDirty: end.Dirty}
+}
+
 func (w *Worker) emitFailed(ctx context.Context, m api.MissionView, exitCode *int, reason string) {
-	if !w.stillNonTerminal(m.MissionID) {
+	release, ok := w.tryEnd(m)
+	if !ok {
 		return
 	}
+
+	defer release()
 
 	w.publish(ctx, domain.StreamProject(m.Project), m.MissionID, domain.EventMissionFailed, domain.MissionFailedData{
 		MissionID: m.MissionID,
 		ExitCode:  exitCode,
 		Reason:    reason,
+		EndState:  endState(ctx, m),
 	})
-}
-
-func (w *Worker) stillNonTerminal(missionID string) bool {
-	cur, ok := w.missions.Get(missionID)
-
-	return ok && !domain.IsTerminalMissionStatus(cur.Status)
 }
 
 func (w *Worker) publish(ctx context.Context, project, missionID, eventType string, payload any) {

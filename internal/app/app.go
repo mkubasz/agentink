@@ -19,6 +19,8 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
+	"github.com/mkubasz/agentink/internal/agents/recordchanges"
+	"github.com/mkubasz/agentink/internal/agents/reviewchanges"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
@@ -93,14 +95,17 @@ type App struct {
 	pages                *inkdomain.Pages
 	agentRefs            *agentsdomain.Refs
 	missions             *agentsdomain.Missions
+	reviews              *agentsdomain.Reviews
 	profiles             *agentsdomain.ProfilesCatalog
 	skills               *agentsdomain.SkillsCatalog
 	runtime              agentsdomain.Runtime
 	dispatch             *dispatchmission.Handler
 	watchMissions        *watchmissions.Worker
+	reviewChanges        *reviewchanges.Handler
 	scoutExps            *scoutdomain.Expeditions
 	activity             *activitylog.Store
 	recordActivity       *recordactivity.Handler
+	recordChanges        *recordchanges.Handler
 	deleteActivity       *deleteactivity.Handler
 	activityLive         *httpapi.SSEBroker
 	scoutVault           *scoutdomain.EquipmentVault
@@ -166,6 +171,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		hosts:        hostsdomain.NewHosts(),
 		agentRefs:    agentsdomain.NewRefs(),
 		missions:     agentsdomain.NewMissions(),
+		reviews:      agentsdomain.NewReviews(),
 		profiles:     st.profiles,
 		skills:       st.skills,
 		scoutExps:    scoutdomain.NewExpeditions(),
@@ -276,6 +282,7 @@ func (a *App) subscribeProjections() {
 	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
 	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
 	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
+	a.bus.Subscribe("agents.reviews", func(_ context.Context, e eventlog.Envelope) error { return a.reviews.Apply(e) })
 	a.bus.Subscribe("scout.expeditions", func(_ context.Context, e eventlog.Envelope) error { return a.scoutExps.Apply(e) })
 	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
 		if err := a.duck.ApplyEvent(ctx, e); err != nil {
@@ -533,6 +540,13 @@ func (a *App) wireOptionalWorkers() {
 			agentsdomain.EventMissionFinished, agentsdomain.EventMissionFailed, agentsdomain.EventMissionStopped)
 	}
 
+	a.reviewChanges = reviewchanges.New(reviewchanges.Options{
+		Bus: a.bus, Missions: a.missions, Reviews: a.reviews, Agent: a.dispatch, Logger: a.logger,
+	})
+	a.bus.React("agents.reviewchanges", a.reviewChanges.HandleEvent, agentsdomain.EventReviewFinished)
+	a.bus.React("agents.recordchanges", a.recordChanges.HandleEvent, agentsdomain.EventMissionLaunching, agentsdomain.EventMissionRunning,
+		agentsdomain.EventMissionFinished, agentsdomain.EventMissionFailed, agentsdomain.EventMissionStopped)
+
 	var sandboxRunner scoutdomain.SandboxRunner
 	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
 		sandboxRunner = scoutmanage.NewOpenShellSandboxRunner(scoutmanage.OpenShellSandboxRunnerOptions{})
@@ -677,6 +691,7 @@ func (a *App) routes() {
 	a.activityRoutes()
 	a.workspaceFileRoutes()
 	a.missionChangesRoutes()
+	a.reviewRoutes()
 	a.moduleRoutes()
 	a.hostRoutes()
 	a.branchRoutes()
@@ -891,12 +906,22 @@ func (a *App) closeWorkers() {
 		a.deliver.Close()
 	}
 
+	// Before the dispatcher: it types into and reopens sessions through it.
+	if a.reviewChanges != nil {
+		a.reviewChanges.Close()
+	}
+
 	if a.watchMissions != nil {
 		a.watchMissions.Close()
 	}
 
 	if a.dispatch != nil {
 		a.dispatch.Close()
+	}
+
+	// After what ends missions: it looks at their folders once more.
+	if a.recordChanges != nil {
+		a.recordChanges.Close()
 	}
 
 	if a.branches != nil {

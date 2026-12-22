@@ -1,17 +1,18 @@
-/* INK-13: the "Changes" tab of a mission card. Lists what this agent wrote
-   since the mission started, committed or not, then what else in the mission's
-   repository differs from HEAD (GET /v1/missions/{id}/changes), and shows one
-   file at a time as a read-only CodeMirror diff mounted in a shadow root
-   (strict CSP). Files of the modules the owner marked as critical, and those
-   other projects depend on, open the list (INK-17). "Viewed" belongs to a file
-   version, so a file the agent rewrites after it was viewed shows as changed
-   again. CodeMirror is imported on first use, which keeps the pure helpers
-   below importable by node --test. */
+/* INK-13: the "Changes" tab of a mission card. Lists what changed in the
+   mission's folder since it started, committed or not: this agent's files, then
+   the others with the reason they are not, then what was there before
+   (GET /v1/missions/{id}/changes, ADR 0034), and shows one file at a time as a
+   read-only CodeMirror diff mounted in a shadow root (strict CSP). Files of the
+   modules the owner marked as critical, and those other projects depend on, open
+   the list (INK-17). "Viewed" belongs to a file's content, so a file that is
+   rewritten after it was viewed shows as changed again, and a commit of the same
+   content does not. CodeMirror is imported on first use, which keeps the pure
+   helpers below importable by node --test. */
 
 // Relative, so node --test imports this module without the /assets/ resolver.
 import { changesHostNotes } from './hosts.js';
 
-const VIEWED_PREFIX = 'agentink-changes-viewed:v1:';
+const VIEWED_PREFIX = 'agentink-changes-viewed:v2:';
 
 const STR = {
   en: {
@@ -26,9 +27,29 @@ const STR = {
     usedBy: (projects) => `Used by: ${projects.join(', ')}`,
     byAgent: 'by this agent',
     byUnknown: 'author unknown',
-    agentGroup: 'This agent',
+    agentGroup: 'This mission',
     otherGroup: 'Other uncommitted changes',
     otherHint: 'Not committed yet, and not written by this agent’s Write/Edit.',
+    recordedGroup: 'Other since the start',
+    recordedHint: 'Changed since the mission started, and nothing shows that this agent did it.',
+    beforeGroup: 'There before the mission',
+    beforeHint: 'Not committed when the mission started, and the same since.',
+    recordedEmpty: 'No changes since the mission started.',
+    recordedSince: (start) => `since the mission started${start ? ` (${start})` : ''}`,
+    againstHead: (c) => `against HEAD ${c}`,
+    byMission: (id) => `by mission …${id}`,
+    byCommit: 'came with a commit made elsewhere',
+    shared: 'somebody else changed it too',
+    onBranch: (b) => `on branch ${b}, not in this folder`,
+    afterEnd: 'changed after the mission ended',
+    evidence: { hook: 'written with a file tool', commit: 'committed by its command', mtime: 'saved while its command ran' },
+    notes: {
+      no_start: 'the mission is older than the record of its folder, so files from shell commands are among the others',
+      base_gone: 'the commit it started from is no longer in the repository: only uncommitted files are here',
+      dir_gone: 'its folder is gone: the files come from its commits',
+      incomplete: 'a look at the folder failed: some files may be missing or without an author',
+    },
+    truncated: 'the list is cut',
     base: (c) => `against HEAD ${c}: the branch has no commit from before the mission`,
     since: (start, c) => `this agent’s files since the mission started (${start}), the rest against HEAD ${c}`,
     viewedOf: (v, n) => `Viewed ${v} of ${n}`,
@@ -66,9 +87,29 @@ const STR = {
     usedBy: (projects) => `Korzysta: ${projects.join(', ')}`,
     byAgent: 'zapisał ten agent',
     byUnknown: 'autor nieznany',
-    agentGroup: 'Ten agent',
+    agentGroup: 'Ta misja',
     otherGroup: 'Inne zmiany bez commita',
     otherHint: 'Jeszcze niezacommitowane i niezapisane przez Write/Edit tego agenta.',
+    recordedGroup: 'Inne od startu',
+    recordedHint: 'Zmienione od startu misji, ale nic nie wskazuje na tego agenta.',
+    beforeGroup: 'Sprzed misji',
+    beforeHint: 'Niezacommitowane już na starcie misji i od tego czasu takie same.',
+    recordedEmpty: 'Brak zmian od startu misji.',
+    recordedSince: (start) => `od startu misji${start ? ` (${start})` : ''}`,
+    againstHead: (c) => `względem HEAD ${c}`,
+    byMission: (id) => `zmieniła misja …${id}`,
+    byCommit: 'przyszło z commitem spoza folderu',
+    shared: 'zmieniał też ktoś inny',
+    onBranch: (b) => `na gałęzi ${b}, nie w tym folderze`,
+    afterEnd: 'zmienione po końcu misji',
+    evidence: { hook: 'zapisane narzędziem do plików', commit: 'commit z polecenia agenta', mtime: 'zapisane w czasie polecenia agenta' },
+    notes: {
+      no_start: 'misja jest starsza niż zapis stanu folderu, więc pliki z poleceń powłoki są wśród innych',
+      base_gone: 'commita startowego nie ma już w repozytorium: są tu tylko pliki bez commita',
+      dir_gone: 'folderu misji już nie ma: pliki pochodzą z jej commitów',
+      incomplete: 'odczyt folderu się nie udał: może brakować plików albo ich autora',
+    },
+    truncated: 'lista jest ucięta',
     base: (c) => `względem HEAD ${c}: na gałęzi nie ma commita sprzed misji`,
     since: (start, c) => `pliki tego agenta od startu misji (${start}), reszta względem HEAD ${c}`,
     viewedOf: (v, n) => `Obejrzane ${v} z ${n}`,
@@ -102,17 +143,39 @@ function text(lang = typeof document !== 'undefined' ? document.documentElement.
   return lang === 'pl' ? STR.pl : STR.en;
 }
 
+/** Whether the hub recorded the mission's folder from its start on. A machine's
+    mission and one from before that record have only the older comparison. */
+function isRecorded(data) {
+  return !data?.host && !data?.notes?.includes('no_start');
+}
+
 /** What the list is compared with, or '' before the repository's first commit. */
 export function comparedWith(data, lang) {
   if (!data?.base_commit) return '';
+  const t = text(lang);
   const head = data.base_commit.slice(0, 7);
-  return data.start_commit ? text(lang).since(data.start_commit.slice(0, 7), head) : text(lang).base(head);
+  const start = (data.start_commit ?? '').slice(0, 7);
+  if (!isRecorded(data)) return start ? t.since(start, head) : t.base(head);
+  return data.notes?.includes('base_gone') ? t.againstHead(head) : t.recordedSince(start);
+}
+
+/** What the list lacks, in words; a name this page does not know stays as it is. */
+export function listNotes(data, lang) {
+  const t = text(lang);
+  const out = (data?.notes ?? []).map((n) => t.notes[n] ?? n);
+  return data?.truncated ? [...out, t.truncated] : out;
 }
 
 /** The file's text and its original at the commit the list compares it with. */
-export function contentQuery(path, f) {
-  const qs = new URLSearchParams({ path, diff: '1' });
+export function contentQuery(path, f, missionId) {
+  // A new file has no old side. Asked for one, the hub would give HEAD's.
+  const qs = new URLSearchParams({ path, diff: f.status === 'added' ? '0' : '1' });
   if (f.base) qs.set('base', f.base);
+  if (f.at) {
+    // The hub gives out only a commit that this mission's list names.
+    qs.set('at', f.at);
+    qs.set('mission', missionId);
+  }
   return qs;
 }
 
@@ -120,7 +183,7 @@ export function contentQuery(path, f) {
     (ADR 0022: a machine's folder is not a path on this Mac), any other from disk. */
 export function fileRequest(missionId, data, f) {
   if (data?.host) return `/v1/missions/${encodeURIComponent(missionId)}/file?path=${encodeURIComponent(f.path)}`;
-  return `/v1/files/content?${contentQuery(`${String(data?.root ?? '').replace(/\/$/, '')}/${f.path}`, f)}`;
+  return `/v1/files/content?${contentQuery(`${String(data?.root ?? '').replace(/\/$/, '')}/${f.path}`, f, missionId)}`;
 }
 
 /** Why a file is not read at all; '' when it is. */
@@ -147,36 +210,57 @@ function reasons(f, lang) {
 }
 
 /** Splits the response's files into those to check first, the rest of this
-    agent's and the others, in list order. */
+    agent's, the others and those from before the mission, in list order. */
 export function groupChanges(files) {
-  const first = [];
-  const agent = [];
-  const other = [];
-  for (const f of files ?? []) (reasons(f).length ? first : f.by_agent ? agent : other).push(f);
-  return { first, agent, other, order: [...first, ...agent, ...other].map((f) => f.path) };
+  const groups = { first: [], agent: [], other: [], before: [] };
+  for (const f of files ?? []) {
+    if (f.group === 'before') groups.before.push(f);
+    else if (reasons(f).length) groups.first.push(f);
+    else groups[f.by_agent ? 'agent' : 'other'].push(f);
+  }
+  return { ...groups, order: Object.values(groups).flatMap((g) => g.map((f) => f.path)) };
 }
 
-/** The reasons, and who wrote the file; [] for a file with none. */
+/** Who changed a file that is not this agent's, as far as the hub knows. */
+function author(f, lang) {
+  const t = text(lang);
+  if (f.why?.startsWith('mission:')) return t.byMission(f.why.slice(-6));
+  return f.why === 'commit_outside' ? t.byCommit : t.byUnknown;
+}
+
+/** What else the owner should know about a file, whoever changed it. */
+function marks(f, lang) {
+  const t = text(lang);
+  return [f.shared && t.shared, f.branch && t.onBranch(f.branch), f.changed_after_end && t.afterEnd].filter(Boolean);
+}
+
+/** The line below a file: why it is checked first and who wrote it, or why it is
+    not this agent's, and its marks; [] for a file with nothing to say. */
 export function changeNotes(f, lang) {
   const why = reasons(f, lang);
-  return why.length ? [...why, f.by_agent ? text(lang).byAgent : text(lang).byUnknown] : [];
+  if (f.by_agent) return [...why, ...(why.length ? [text(lang).byAgent] : []), ...marks(f, lang)];
+  const known = f.group !== 'before' && (why.length || f.why);
+  return [...why, ...(known ? [author(f, lang)] : []), ...marks(f, lang)];
 }
 
 /** What the bar over a file says about it: its status, why it is checked
-    first, its line counts and whether it moved since it was viewed. */
+    first, its line counts, whether it moved since it was viewed, and what shows
+    that it is this agent's. */
 export function fileMeta(f, viewed, lang) {
   const t = text(lang);
   const out = [{ class: `pill mc-pill st-${f.status}`, text: t.status[f.status] || f.status }];
   for (const why of reasons(f, lang)) out.push({ class: 'pill pill-honey mc-pill', text: why });
   if (!f.binary) out.push({ class: 'mc-add mono-meta', text: `+${f.additions}` }, { class: 'mc-del mono-meta', text: `−${f.deletions}` });
   if (viewed === 'changed') out.push({ class: 'mc-since-label mono-meta', text: t.changedSince });
+  if (f.evidence?.length) out.push({ class: 'mono-meta', text: f.evidence.map((e) => t.evidence[e] ?? e).join(', ') });
+  for (const mark of marks(f, lang)) out.push({ class: 'mono-meta', text: mark });
   return out;
 }
 
-/** A file's version: what it looks like in the list now. A rewrite by the
-    agent moves last_seq, any other edit moves the line counts. */
+/** A file's version: its content. A deleted file has none, and a machine sends
+    none: a rewrite by its agent moves last_seq, any other edit the line counts. */
 export function fileVersion(f) {
-  return `${f.status}:${f.additions ?? 0}:${f.deletions ?? 0}:${f.last_seq ?? 0}`;
+  return f.sha256 || `${f.status}:${f.additions ?? 0}:${f.deletions ?? 0}:${f.last_seq ?? 0}`;
 }
 
 export function loadViewed(storage, missionId) {
@@ -292,7 +376,7 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     mount: null,
     chunkIndex: 0,
     chunkCount: 0,
-    otherOpen: false,
+    open: {}, // the folded groups the owner opened
     visible: false,
   };
 
@@ -421,7 +505,9 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     const d = state.data;
     const files = d?.files ?? [];
     const bits = [t.files(files.length), `+${d?.additions ?? 0} −${d?.deletions ?? 0}`];
-    bits.push(comparedWith(d), ...changesHostNotes(d));
+    if (!files.length && d) bits.splice(0, 2, isRecorded(d) ? t.recordedEmpty : t.empty);
+    else bits.push(comparedWith(d));
+    bits.push(...listNotes(d), ...changesHostNotes(d));
     refs.summary.textContent = bits.filter(Boolean).join(' · ');
     const seen = files.filter((f) => viewedState(state.viewed, f) === 'viewed').length;
     refs.progress.textContent = files.length ? t.viewedOf(seen, files.length) : '';
@@ -460,9 +546,27 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     );
   }
 
+  /** A group that stays folded until the owner opens it, or a file in it. */
+  function foldedGroup(key, files, title, hint, alone) {
+    const open = state.open[key] || alone || files.some((f) => f.path === state.selected);
+    return el(
+      'details',
+      {
+        class: 'mc-other',
+        open,
+        onToggle: (e) => {
+          state.open[key] = e.currentTarget.open;
+        },
+      },
+      el('summary', { class: 'mc-group', title: hint }, `${title} · ${files.length}`),
+      el('ul', { class: 'mc-list' }, ...files.map(fileRow)),
+    );
+  }
+
   function renderList() {
     const t = text();
-    const { first, agent, other } = groupChanges(state.data?.files);
+    const { first, agent, other, before } = groupChanges(state.data?.files);
+    const recorded = isRecorded(state.data);
     const parts = [];
     if (first.length) {
       parts.push(el('h4', { class: 'mc-group mc-first' }, `${t.firstGroup} · ${first.length}`), el('ul', { class: 'mc-list' }, ...first.map(fileRow)));
@@ -471,22 +575,10 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
       parts.push(el('h4', { class: 'mc-group' }, `${t.agentGroup} · ${agent.length}`), el('ul', { class: 'mc-list' }, ...agent.map(fileRow)));
     }
     if (other.length) {
-      const open = state.otherOpen || !(first.length || agent.length) || other.some((f) => f.path === state.selected);
-      parts.push(
-        el(
-          'details',
-          {
-            class: 'mc-other',
-            open,
-            onToggle: (e) => {
-              state.otherOpen = e.currentTarget.open;
-            },
-          },
-          el('summary', { class: 'mc-group', title: t.otherHint }, `${t.otherGroup} · ${other.length}`),
-          el('ul', { class: 'mc-list' }, ...other.map(fileRow)),
-        ),
-      );
+      const [title, hint] = recorded ? [t.recordedGroup, t.recordedHint] : [t.otherGroup, t.otherHint];
+      parts.push(foldedGroup('other', other, title, hint, !parts.length));
     }
+    if (before.length) parts.push(foldedGroup('before', before, t.beforeGroup, t.beforeHint, !parts.length));
     refs.list.replaceChildren(...parts);
     refs.list.hidden = !parts.length;
   }
@@ -499,7 +591,6 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
       refs.list.hidden = true;
       refs.diff.hidden = true;
       refs.keys.hidden = true;
-      if (state.data && !state.error) refs.summary.textContent = text().empty;
       destroyEditor();
       return;
     }
@@ -522,8 +613,9 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     refs.path.replaceChildren(dir ? el('span', { class: 'mc-dir' }, dir) : '', name);
     refs.meta.replaceChildren(...fileMeta(f, viewedState(state.viewed, f)).map((m) => el('span', { class: m.class }, m.text)));
     refs.viewedBox.checked = viewedState(state.viewed, f) === 'viewed';
-    // A comment opens the file by its path on this Mac, which a machine's mission does not have.
-    refs.comment.disabled = f.status === 'deleted' || Boolean(f.binary) || Boolean(state.data?.host);
+    // A comment opens the file by its path on this Mac: a machine's mission has none
+    // there, and a file left on another branch is not the one that lies there.
+    refs.comment.disabled = f.status === 'deleted' || Boolean(f.binary) || Boolean(state.data?.host) || Boolean(f.branch);
     refs.unified.setAttribute('aria-pressed', String(state.mode === 'unified'));
     refs.split.setAttribute('aria-pressed', String(state.mode === 'split'));
     refs.unified.classList.toggle('is-active', state.mode === 'unified');
@@ -737,7 +829,7 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
         state.missionId = missionId;
         state.data = null;
         state.selected = '';
-        state.otherOpen = false;
+        state.open = {};
         state.viewed = loadViewed(storage, missionId);
         destroyEditor();
       }

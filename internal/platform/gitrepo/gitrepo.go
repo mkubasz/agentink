@@ -11,7 +11,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
+
+// stateTimeout bounds ReadState: a launch and an end wait for it.
+const stateTimeout = 2 * time.Second
 
 // Command is one read-only git command in dir.
 func Command(ctx context.Context, dir string, args ...string) *exec.Cmd {
@@ -30,18 +34,43 @@ func Command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 
 // Output is what the command printed; its error holds git's own words.
 func Output(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	cmd := Command(ctx, dir, args...)
+	return output(Command(ctx, dir, args...), args[0])
+}
 
-	var stderr bytes.Buffer
+// State is where a folder's repository stood at one moment.
+type State struct {
+	Head  string // the commit of HEAD
+	Dirty int    // paths in the folder that differ from it or are untracked
+}
 
-	cmd.Stderr = &stderr
-
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+// ReadState reads the state of dir's repository. It is empty outside one, before
+// the first commit, and when git does not answer in two seconds: nothing that
+// asks may fail or wait longer for it.
+func ReadState(ctx context.Context, dir string) State {
+	if dir == "" {
+		return State{}
 	}
 
-	return out, nil
+	ctx, cancel := context.WithTimeout(ctx, stateTimeout)
+	defer cancel()
+
+	head, err := Output(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err != nil {
+		return State{}
+	}
+
+	state := State{Head: strings.TrimSpace(string(head))}
+
+	r, err := Open(ctx, dir)
+	if err != nil {
+		return state
+	}
+
+	if out, err := r.Output(ctx, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", "."); err == nil {
+		state.Dirty = bytes.Count(out, []byte{0})
+	}
+
+	return state
 }
 
 // Place turns a path in a checkout into one in a project's folder: Strip is

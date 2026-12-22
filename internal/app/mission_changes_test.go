@@ -75,7 +75,7 @@ func seedChangesMission(t *testing.T, a *app.App, repo, cwd string, writes ...st
 	t.Helper()
 
 	h := a.Handler()
-	regBody, _ := json.Marshal(api.RegisterProjectRequest{Slug: changesProject, Name: "Demo", Path: repo})
+	regBody, _ := json.Marshal(api.RegisterProjectRequest{Slug: changesProject, Name: changesProject, Path: repo})
 	doJSONRequest(t, h, http.MethodPost, "/v1/projects", string(regBody), http.StatusCreated, nil)
 
 	return queueChangesMission(t, a, cwd, writes...)
@@ -90,7 +90,7 @@ func queueChangesMission(t *testing.T, a *app.App, cwd string, writes ...string)
 	now := time.Now().UTC()
 	missionID := eventlog.NewID(now)
 	queued, _ := json.Marshal(agentsdomain.MissionQueuedData{
-		MissionID: missionID, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: "rex",
+		MissionID: missionID, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: agentsdomain.RuntimeKindRex,
 	})
 
 	if err := a.Bus().Publish(context.Background(), eventlog.Envelope{
@@ -115,8 +115,14 @@ func queueChangesMission(t *testing.T, a *app.App, cwd string, writes ...string)
 func newChangesApp(t *testing.T) *app.App {
 	t.Helper()
 
+	return openChangesApp(t, t.TempDir())
+}
+
+func openChangesApp(t *testing.T, dataDir string) *app.App {
+	t.Helper()
+
 	a, err := app.New(config.Config{
-		DataDir:      t.TempDir(),
+		DataDir:      dataDir,
 		RenderOff:    true,
 		WebDAVListen: config.WebDAVOff,
 		HTTPListen:   config.HTTPOff,
@@ -272,7 +278,7 @@ func changeRows(resp api.MissionChangesResponse) []string {
 		}
 
 		if f.Base != "" {
-			base = "start"
+			base = atStart
 		}
 
 		rows = append(rows, fmt.Sprintf("%s %s +%d -%d %s@%s", f.Path, f.Status, f.Additions, f.Deletions, by, base))

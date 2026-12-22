@@ -17,6 +17,7 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 )
 
 const (
@@ -273,7 +274,9 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 	title := missionWindowTitle(proj.Slug, req.SpecID, prof.ID)
 	streamProj := domain.StreamProject(proj.Slug)
 
-	missionID, existing, dedup, queuedOnly, err := h.reserveSlot(ctx, proj, cwd, req, prof, items, argv, env, title, streamProj)
+	start := gitrepo.ReadState(ctx, cwd) // before the lock: git may take its time
+
+	missionID, existing, dedup, queuedOnly, err := h.reserveSlot(ctx, proj, cwd, start, req, prof, items, argv, env, title, streamProj)
 	if err != nil {
 		return api.MissionView{}, false, err
 	}
@@ -557,15 +560,39 @@ func deliverMissionInput(ctx context.Context, rt domain.Runtime, handle domain.L
 
 // Stop stops a non-terminal mission cleanly via Runtime.Stop and records MissionStopped.
 func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, error) {
-	m, ok := h.missions.Get(missionID)
-
-	dec, err := domain.DecideStop(m, ok, h.enableLaunch, h.runtimeOf(m) != nil, "stopped by owner")
+	m, dec, err := h.decideStop(missionID)
 	if err != nil {
 		return api.MissionView{}, err
 	}
 
 	if dec.CallRuntimeStop && m.Host != "" {
 		return h.stopOnHost(ctx, m)
+	}
+
+	// From here until the event is written nobody else ends the mission: its pane
+	// closes first, and the watcher would take that for a failure.
+	release, err := h.missions.Claim(ctx, missionID)
+	if err != nil {
+		return api.MissionView{}, err
+	}
+
+	defer release()
+
+	return h.stopHere(ctx, missionID)
+}
+
+func (h *Handler) decideStop(missionID string) (api.MissionView, domain.StopDecision, error) {
+	m, ok := h.missions.Get(missionID)
+	dec, err := domain.DecideStop(m, ok, h.enableLaunch, h.runtimeOf(m) != nil, "stopped by owner")
+
+	return m, dec, err
+}
+
+// stopHere stops a mission of this machine; the caller holds its claim.
+func (h *Handler) stopHere(ctx context.Context, missionID string) (api.MissionView, error) {
+	m, dec, err := h.decideStop(missionID)
+	if err != nil {
+		return api.MissionView{}, err
 	}
 
 	if dec.CallRuntimeStop {
@@ -575,6 +602,11 @@ func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, 
 	}
 
 	h.removeQueued(missionID)
+
+	if m.Host == "" && m.Status != domain.MissionStatusQueued {
+		end := gitrepo.ReadState(context.WithoutCancel(ctx), m.Cwd)
+		dec.Stopped.EndState = domain.EndState{EndCommit: end.Head, EndDirty: end.Dirty}
+	}
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
@@ -598,6 +630,7 @@ func (h *Handler) reserveSlot(
 	ctx context.Context,
 	proj api.Project,
 	cwd string,
+	start gitrepo.State,
 	req api.LaunchMissionRequest,
 	prof domain.ProfileConfig,
 	items []api.SkillPreviewItem,
@@ -650,6 +683,8 @@ func (h *Handler) reserveSlot(
 		RuntimeKind:   h.runtime.Kind(),
 		IdempKey:      req.IdempotencyKey,
 		SkillItems:    items,
+		StartCommit:   start.Head,
+		StartDirty:    start.Dirty,
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrMaxActiveMissions) {

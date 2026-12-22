@@ -5,6 +5,7 @@ import (
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 )
 
 const (
@@ -138,57 +139,90 @@ func (h *Handler) drainQueue(ctx context.Context) {
 	}
 }
 
+// popNextLaunchable takes the next waiting mission whose turn has come and says
+// that it launches. Git is read between two looks at the queue, outside its lock.
 func (h *Handler) popNextLaunchable(ctx context.Context) (queuedMission, bool) {
+	for {
+		next, ok := h.peekLaunchable(ctx)
+		if !ok {
+			return queuedMission{}, false
+		}
+
+		item, ok, again := h.takeLaunchable(ctx, next.missionID, gitrepo.ReadState(ctx, next.req.Cwd))
+		if !again {
+			return item, ok
+		}
+	}
+}
+
+func (h *Handler) peekLaunchable(ctx context.Context) (queuedMission, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	return h.headLocked(ctx)
+}
+
+// headLocked is the first waiting mission that may launch now; the ended ones
+// before it are dropped.
+func (h *Handler) headLocked(ctx context.Context) (queuedMission, bool) {
 	for len(h.queue) > 0 {
 		if h.closed || ctx.Err() != nil {
 			return queuedMission{}, false
 		}
 
-		item := h.queue[0]
-
-		cur, exists := h.missions.Get(item.missionID)
+		cur, exists := h.missions.Get(h.queue[0].missionID)
 		if !exists || domain.IsTerminalMissionStatus(cur.Status) {
 			h.popHeadLocked()
 
 			continue
 		}
 
-		maxActive := h.effectiveMaxActive()
-		if maxActive > 0 && h.missions.InFlightCount() >= maxActive {
+		if maxActive := h.effectiveMaxActive(); maxActive > 0 && h.missions.InFlightCount() >= maxActive {
 			return queuedMission{}, false
 		}
 
-		select {
-		case h.launchSem <- struct{}{}:
-		default:
-			return queuedMission{}, false
-		}
-
-		h.popHeadLocked()
-
-		pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
-		err := h.publish(pubCtx, item.streamProj, item.missionID, domain.EventMissionLaunching, domain.MissionLaunchingData{
-			MissionID:   item.missionID,
-			RuntimeKind: h.runtime.Kind(),
-		})
-
-		cancel()
-
-		if err != nil {
-			<-h.launchSem
-
-			return queuedMission{}, false
-		}
-
-		h.wg.Add(1)
-
-		return item, true
+		return h.queue[0], true
 	}
 
 	return queuedMission{}, false
+}
+
+// takeLaunchable takes the mission off the queue when it is still first; again
+// asks for another look, because another one is first by now.
+func (h *Handler) takeLaunchable(ctx context.Context, missionID string, start gitrepo.State) (item queuedMission, ok, again bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	item, ok = h.headLocked(ctx)
+	if !ok || item.missionID != missionID {
+		return queuedMission{}, false, ok
+	}
+
+	select {
+	case h.launchSem <- struct{}{}:
+	default:
+		return queuedMission{}, false, false
+	}
+
+	h.popHeadLocked()
+
+	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
+	defer cancel()
+
+	if err := h.publish(pubCtx, item.streamProj, item.missionID, domain.EventMissionLaunching, domain.MissionLaunchingData{
+		MissionID:   item.missionID,
+		RuntimeKind: h.runtime.Kind(),
+		StartCommit: start.Head,
+		StartDirty:  start.Dirty,
+	}); err != nil {
+		<-h.launchSem
+
+		return queuedMission{}, false, false
+	}
+
+	h.wg.Add(1)
+
+	return item, true, false
 }
 
 func (h *Handler) popHeadLocked() {

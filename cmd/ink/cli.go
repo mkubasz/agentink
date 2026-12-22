@@ -62,6 +62,7 @@ Commands:
   mission reopen <mission-id> [--prompt P]  reopen/resume a closed mission in Rex
   mission focus <mission-id>              focus mission pane in Rex
   mission stop <mission-id>               stop mission pane cleanly in Rex
+  review show <review-id>                 the owner's review of a mission's changes: verdict, note, comments
   graph [status|enrich|install]           inspect, batch-tag, or enable DuckPGQ Decision Knowledge Graph
   report [--project P] [--mission-id M] [--from-ref REF] [--save]  generate Business & Architecture Report (Mermaid)
   scout ls [--project P] [--status S]     list Scout research expeditions
@@ -171,6 +172,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		"plan":     c.plan,
 		"mission":  c.mission,
 		"module":   c.module,
+		"review":   c.review,
 		"graph":    c.graph,
 		"report":   c.report,
 		keyScout:   c.scout,

@@ -95,6 +95,16 @@ type MissionLaunchingData struct {
 	RuntimeKind string `json:"runtime_kind"`
 	HostNote    string `json:"host_note,omitempty"` // what the machine is doing, or what it waits for
 	Reason      string `json:"reason,omitempty"`    // why a machine refused to stop it
+	// Where the mission's folder stood when its turn came; empty outside a repository.
+	StartCommit string `json:"start_commit,omitempty"`
+	StartDirty  int    `json:"start_dirty,omitempty"`
+}
+
+// EndState is where a mission's folder stood when the mission ended; empty
+// outside a repository.
+type EndState struct {
+	EndCommit string `json:"end_commit,omitempty"`
+	EndDirty  int    `json:"end_dirty,omitempty"`
 }
 
 // MissionRunningData is the payload of MissionRunning.
@@ -107,7 +117,8 @@ type MissionRunningData struct {
 	Reason         string            `json:"reason,omitempty"`       // why a machine refused to stop it
 	RemoteDir      string            `json:"remote_dir,omitempty"`   // on the machine; never a path here
 	StartCommit    string            `json:"start_commit,omitempty"` // what the machine's branch starts from
-	Skipped        []string          `json:"skipped,omitempty"`      // skills and documents the machine does not have
+	StartDirty     int               `json:"start_dirty,omitempty"`
+	Skipped        []string          `json:"skipped,omitempty"` // skills and documents the machine does not have
 }
 
 // MissionReopenedData is the payload of MissionReopened: transitions a terminal
@@ -127,6 +138,7 @@ type MissionFinishedData struct {
 	MissionID string    `json:"mission_id"`
 	ExitCode  int       `json:"exit_code"`
 	Trace     *RunTrace `json:"trace,omitempty"`
+	EndState
 }
 
 // MissionFailedData is the payload of MissionFailed.
@@ -135,12 +147,14 @@ type MissionFailedData struct {
 	ExitCode  *int      `json:"exit_code,omitempty"`
 	Reason    string    `json:"reason"`
 	Trace     *RunTrace `json:"trace,omitempty"`
+	EndState
 }
 
 // MissionStoppedData is the payload of MissionStopped.
 type MissionStoppedData struct {
 	MissionID string `json:"mission_id"`
 	Reason    string `json:"reason,omitempty"`
+	EndState
 }
 
 // MissionFilter narrows listed missions.
@@ -166,6 +180,7 @@ type Missions struct {
 	profiles    *ProfilesCatalog    // names each view's WaitKeys
 	launches    map[string]string   // project\x00branch -> the machine of the hub's last launch on it
 	listedIDs   map[string]struct{} // written down from a machine's list, never launched here
+	claims      claims
 }
 
 // UseProfiles sets the catalog whose keys a waiting mission's view offers.
@@ -347,6 +362,11 @@ func (m *Missions) applyLaunching(e eventlog.Envelope) error {
 
 	view.Status = MissionStatusLaunching
 	view.HostNote = d.HostNote
+	view.StartedAt = cmp.Or(view.StartedAt, &e.At)
+
+	if d.StartCommit != "" {
+		view.StartCommit, view.StartDirty = d.StartCommit, d.StartDirty
+	}
 
 	if view.Host != "" {
 		view.Reason = d.Reason // a refused Stop's, until the next news
@@ -391,6 +411,11 @@ func (m *Missions) applyRunning(e eventlog.Envelope) error {
 	}
 
 	view.RemoteDir = cmp.Or(d.RemoteDir, view.RemoteDir)
+	view.StartedAt = cmp.Or(view.StartedAt, &e.At)
+
+	if view.StartCommit == "" {
+		view.StartCommit, view.StartDirty = d.StartCommit, d.StartDirty
+	}
 
 	if len(d.Skipped) > 0 {
 		view.HostSkipped = slices.Clone(d.Skipped)
@@ -439,6 +464,7 @@ func (m *Missions) applyReopened(e eventlog.Envelope) error {
 	view.ExitCode = nil
 	view.FinishedAt = nil
 	view.Reason = ""
+	view.EndCommit, view.EndDirty = "", 0
 
 	if d.RuntimeKind != "" {
 		view.RuntimeKind = d.RuntimeKind
@@ -493,6 +519,7 @@ func (m *Missions) applyFinished(e eventlog.Envelope) error {
 	view.HostNote = ""
 	view.Reason = "" // a refused Stop's is old news
 	view.ExitCode = &code
+	view.EndCommit, view.EndDirty = d.EndCommit, d.EndDirty
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
@@ -531,6 +558,7 @@ func (m *Missions) applyFailed(e eventlog.Envelope) error {
 		view.ExitCode = &code
 	}
 
+	view.EndCommit, view.EndDirty = d.EndCommit, d.EndDirty
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
@@ -563,6 +591,7 @@ func (m *Missions) applyStopped(e eventlog.Envelope) error {
 	view.Status = MissionStatusStopped
 	view.HostNote = ""
 	view.Reason = d.Reason
+	view.EndCommit, view.EndDirty = d.EndCommit, d.EndDirty
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
@@ -853,6 +882,35 @@ func (m *Missions) RunningCount() int {
 	return len(m.runningIDs)
 }
 
+// Working is the missions of this machine that worked between the two times, as
+// far as they ever left the queue.
+func (m *Missions) Working(from, until time.Time) []api.MissionView {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var out []api.MissionView
+
+	for _, v := range m.byID {
+		if v.Host != "" || v.Status == MissionStatusQueued || MissionStart(v).After(until) || (v.FinishedAt != nil && v.FinishedAt.Before(from)) {
+			continue
+		}
+
+		out = append(out, m.cloneMissionViewLocked(v))
+	}
+
+	return out
+}
+
+// MissionStart is when a mission left the queue; one that an older hub ended
+// there has only the time it was asked for.
+func MissionStart(v api.MissionView) time.Time {
+	if v.StartedAt != nil {
+		return *v.StartedAt
+	}
+
+	return v.CreatedAt
+}
+
 // List returns missions matching f sorted newest first, bounded by Limit
 // (default 50, max 200).
 func (m *Missions) List(f MissionFilter) []api.MissionView {
@@ -949,6 +1007,11 @@ func cloneMissionView(v api.MissionView) api.MissionView {
 	if v.ExitCode != nil {
 		c := *v.ExitCode
 		v.ExitCode = &c
+	}
+
+	if v.StartedAt != nil {
+		t := *v.StartedAt
+		v.StartedAt = &t
 	}
 
 	if v.FinishedAt != nil {

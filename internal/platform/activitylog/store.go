@@ -19,6 +19,7 @@ import (
 	"sync"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/atomicfile"
 )
 
 // Errors returned by the store.
@@ -26,6 +27,8 @@ var (
 	ErrBadID    = errors.New("activitylog: a mission id is a 26-character ULID")
 	ErrTooLarge = errors.New("activitylog: record exceeds 1 MiB")
 	ErrNotFound = errors.New("activitylog: no activity for this mission")
+	// ErrBegunAgain tells a reader that what it has read was deleted since.
+	ErrBegunAgain = errors.New("activitylog: the activity was deleted and begun again")
 )
 
 const (
@@ -53,6 +56,7 @@ type Store struct {
 type file struct {
 	mu   sync.Mutex
 	last int64 // last seq written; -1 until read from disk
+	life int   // how many times it was deleted
 }
 
 // New returns a store rooted at <dataDir>/activity. Nothing is created until
@@ -295,6 +299,87 @@ func scanLines(r io.Reader, fn func([]byte) bool) error {
 	return nil
 }
 
+// life says how many times the activity of id was deleted.
+func (s *Store) life(id string) int {
+	f := s.entry(id)
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.life
+}
+
+// Mark is how far a reader has followed a mission's activity; the zero Mark is
+// its beginning.
+type Mark struct {
+	offset int64
+	life   int
+}
+
+// Follow calls fn with each whole record of id after the mark, and returns the
+// mark to go on from. When the activity was deleted since and begun again it reads
+// nothing: the answer is ErrBegunAgain, with the mark of the new beginning.
+func (s *Store) Follow(id string, from Mark, fn func(api.MissionActivity)) (Mark, error) {
+	p, err := s.path(id)
+	if err != nil {
+		return from, err
+	}
+
+	life := s.life(id) // before the file is opened: a delete in between must show
+
+	fh, err := os.Open(p) //nolint:gosec // p is a ULID path checked under the store root
+	if errors.Is(err, fs.ErrNotExist) {
+		return Mark{life: life}, ErrNotFound
+	}
+
+	if err != nil {
+		return from, fmt.Errorf("activitylog: open: %w", err)
+	}
+
+	defer fh.Close() //nolint:errcheck // read-only
+
+	info, err := fh.Stat()
+	if err != nil {
+		return from, fmt.Errorf("activitylog: stat: %w", err)
+	}
+
+	if from.offset > 0 && (from.life != life || info.Size() < from.offset) {
+		return Mark{life: life}, ErrBegunAgain
+	}
+
+	if _, err := fh.Seek(from.offset, io.SeekStart); err != nil {
+		return from, fmt.Errorf("activitylog: seek: %w", err)
+	}
+
+	mark := Mark{offset: from.offset, life: life}
+
+	sc := bufio.NewScanner(fh)
+	sc.Buffer(make([]byte, 0, 64<<10), MaxRecordBytes+1)
+	sc.Split(func(data []byte, _ bool) (int, []byte, error) {
+		end := bytes.IndexByte(data, '\n')
+		if end < 0 {
+			return 0, nil, nil // more to read, or an append in flight
+		}
+
+		mark.offset += int64(end) + 1
+
+		return end + 1, data[:end], nil
+	})
+
+	for sc.Scan() {
+		var r api.MissionActivity
+		if json.Unmarshal(sc.Bytes(), &r) == nil { // a line cut by a crash is skipped
+			fn(r)
+		}
+	}
+
+	if err := sc.Err(); err != nil {
+		return mark, fmt.Errorf("activitylog: scan: %w", err)
+	}
+
+	return mark, nil
+}
+
 // All returns every record of id (for state replay).
 func (s *Store) All(id string) ([]api.MissionActivity, error) {
 	recs, _, err := s.Read(id, 0, int(^uint(0)>>1))
@@ -326,6 +411,62 @@ func readAll(p string) ([]api.MissionActivity, error) {
 	return out, err
 }
 
+// SaveBeside writes v as the JSON file name in the folder of id's activity, and
+// LoadBeside reads it into v; ErrNotFound means there is none. Delete removes it
+// with the activity: since is the mark of the load that v came from, and with a
+// delete in between nothing is written and the answer is ErrBegunAgain.
+func (s *Store) SaveBeside(id, name string, v any, since Mark) error {
+	p, err := s.path(id)
+	if err != nil {
+		return err
+	}
+
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("activitylog: marshal %s: %w", name, err)
+	}
+
+	f := s.entry(id)
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.life != since.life {
+		return ErrBegunAgain
+	}
+
+	if err := atomicfile.Write(filepath.Join(filepath.Dir(p), name), raw); err != nil {
+		return fmt.Errorf("activitylog: write %s: %w", name, err)
+	}
+
+	return nil
+}
+
+// LoadBeside reads what SaveBeside wrote. Its mark is for the next save.
+func (s *Store) LoadBeside(id, name string, v any) (Mark, error) {
+	p, err := s.path(id)
+	if err != nil {
+		return Mark{}, err
+	}
+
+	now := Mark{life: s.life(id)} // before the file: a delete in between is then noticed by the save
+
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(p), name)) //nolint:gosec // a fixed name beside a ULID path checked under the store root
+	if errors.Is(err, fs.ErrNotExist) {
+		return now, ErrNotFound
+	}
+
+	if err != nil {
+		return now, fmt.Errorf("activitylog: read %s: %w", name, err)
+	}
+
+	if err := json.Unmarshal(raw, v); err != nil {
+		return now, fmt.Errorf("activitylog: parse %s: %w", name, err)
+	}
+
+	return now, nil
+}
+
 // Delete removes the mission's activity folder. A mission with none is ErrNotFound.
 func (s *Store) Delete(id string) error {
 	p, err := s.path(id)
@@ -347,6 +488,7 @@ func (s *Store) Delete(id string) error {
 	}
 
 	f.last = 0
+	f.life++
 
 	return nil
 }

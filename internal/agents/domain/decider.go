@@ -34,6 +34,8 @@ type LaunchDecisionInput struct {
 	RuntimeKind   string
 	IdempKey      string
 	SkillItems    []api.SkillPreviewItem
+	StartCommit   string
+	StartDirty    int
 }
 
 // LaunchDecision is the pure output of DecideLaunch.
@@ -97,6 +99,8 @@ func DecideLaunch(in LaunchDecisionInput) (LaunchDecision, error) {
 		Launching: MissionLaunchingData{
 			MissionID:   in.MissionID,
 			RuntimeKind: in.RuntimeKind,
+			StartCommit: in.StartCommit,
+			StartDirty:  in.StartDirty,
 		},
 	}, nil
 }

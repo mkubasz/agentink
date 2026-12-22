@@ -46,7 +46,7 @@ func (a *App) moduleMarks(ctx context.Context, repo missionRepo, project string)
 		return moduleMarks{}
 	}
 
-	place, ok := gitrepo.Locate(ctx, repo.root, proj.Path)
+	place, ok := gitrepo.Locate(ctx, repo.Root, proj.Path)
 	if !ok {
 		return moduleMarks{}
 	}

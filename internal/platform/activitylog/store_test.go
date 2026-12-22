@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -115,6 +116,107 @@ func TestDeleteRemovesFolderAndRestartsSeq(t *testing.T) {
 	got, err := s.Append(rec(api.ActivityPrompt))
 	if err != nil || got.Seq != 1 {
 		t.Fatalf("append after delete: %+v %v", got, err)
+	}
+}
+
+// Follow goes on where it stopped, and says when the file was deleted and begun
+// again: also when the new one has grown past that place.
+func TestFollowGoesOnFromTheMark(t *testing.T) {
+	t.Parallel()
+
+	s := New(t.TempDir())
+
+	follow := func(from Mark, wantErr error, want ...int64) Mark {
+		t.Helper()
+
+		var got []int64
+
+		next, err := s.Follow(id, from, func(r api.MissionActivity) { got = append(got, r.Seq) })
+		if !errors.Is(err, wantErr) || !slices.Equal(got, want) {
+			t.Fatalf("follow from %v = %v, %v, want %v, %v", from, got, err, want, wantErr)
+		}
+
+		return next
+	}
+
+	follow(Mark{}, ErrNotFound)
+
+	appendN(t, s, 3)
+	tear(t, filepath.Join(s.Root(), id, fileName))
+
+	at := follow(Mark{}, nil, 1, 2, 3)
+	follow(at, nil) // the torn line is not read, and not passed by
+
+	s = New(filepath.Dir(s.Root())) // a restart closes the torn line
+	if _, err := s.Append(rec(api.ActivityPrompt)); err != nil {
+		t.Fatal(err)
+	}
+
+	at = follow(at, nil, 4)
+
+	for _, records := range []int{1, 9} {
+		if err := s.Delete(id); err != nil {
+			t.Fatal(err)
+		}
+
+		follow(at, ErrNotFound)
+		appendN(t, s, records)
+
+		again := follow(at, ErrBegunAgain)
+
+		at = follow(again, nil, []int64{1, 2, 3, 4, 5, 6, 7, 8, 9}[:records]...)
+	}
+
+	// Somebody else took the file away.
+	if err := os.Remove(filepath.Join(s.Root(), id, fileName)); err != nil {
+		t.Fatal(err)
+	}
+
+	appendN(t, New(filepath.Dir(s.Root())), 1)
+	follow(at, ErrBegunAgain)
+}
+
+func TestSaveBesideGoesWithTheActivity(t *testing.T) {
+	t.Parallel()
+
+	s := New(t.TempDir())
+
+	var got map[string]int
+
+	first, err := s.LoadBeside(id, "x.json", &got)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("load before a save: %v", err)
+	}
+
+	if err := s.SaveBeside("../x", "x.json", got, first); !errors.Is(err, ErrBadID) {
+		t.Errorf("save beside a bad id: %v", err)
+	}
+
+	if err := s.SaveBeside(id, "x.json", map[string]int{"a": 1}, first); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.LoadBeside(id, "x.json", &got); err != nil || got["a"] != 1 {
+		t.Errorf("load = %v, %v", got, err)
+	}
+
+	appendN(t, s, 1)
+
+	if err := s.Delete(id); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.SaveBeside(id, "x.json", got, first); !errors.Is(err, ErrBegunAgain) {
+		t.Errorf("save of what was read before the delete: %v", err)
+	}
+
+	now, err := s.LoadBeside(id, "x.json", &got)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("load after the activity was deleted: %v", err)
+	}
+
+	if err := s.SaveBeside(id, "x.json", got, now); err != nil {
+		t.Errorf("save after the delete: %v", err)
 	}
 }
 

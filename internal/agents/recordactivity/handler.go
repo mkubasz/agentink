@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/redact"
 )
@@ -42,7 +44,11 @@ type Options struct {
 	// OnTelemetryChanged fires when live subagent or shell telemetry of an
 	// active mission changes. May be nil.
 	OnTelemetryChanged func(missionID, project string, at time.Time)
-	Now                func() time.Time
+	// OnTurnEnd fires when an agent ended its turn, also a mission's of another
+	// machine. It must not wait. May be nil.
+	OnTurnEnd func(missionID string)
+	Logger    *slog.Logger // nil discards
+	Now       func() time.Time
 }
 
 // LivePublisher fans a nudge out to open timelines.
@@ -55,6 +61,9 @@ const EventActivity = "activity"
 
 const activityLockStripes = 128
 
+// finishTimeout bounds the end of a session, with the wait for another one's.
+const finishTimeout = 5 * time.Second
+
 // Handler records and reads mission activity.
 type Handler struct {
 	store              *activitylog.Store
@@ -63,6 +72,8 @@ type Handler struct {
 	ended              func(string) (time.Time, bool)
 	live               LivePublisher
 	onTelemetryChanged func(missionID, project string, at time.Time)
+	onTurnEnd          func(missionID string)
+	logger             *slog.Logger
 	now                func() time.Time
 
 	// stripes orders append, decide and publish per mission without blocking
@@ -96,10 +107,16 @@ func New(store *activitylog.Store, opts Options) *Handler {
 		ended:              opts.Ended,
 		live:               opts.Live,
 		onTelemetryChanged: opts.OnTelemetryChanged,
+		onTurnEnd:          opts.OnTurnEnd,
+		logger:             opts.Logger,
 		now:                opts.Now,
 	}
 	if h.now == nil {
 		h.now = time.Now
+	}
+
+	if h.logger == nil {
+		h.logger = slog.New(slog.DiscardHandler)
 	}
 
 	return h
@@ -156,7 +173,13 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 	}
 
 	h.remember(stripe, stored, sum)
+	h.tell(ctx, stored)
 
+	return stored, nil
+}
+
+// tell passes a stored record on to what follows a mission.
+func (h *Handler) tell(ctx context.Context, stored api.MissionActivity) {
 	telemetryChanged := false
 	if h.missions != nil {
 		telemetryChanged = h.missions.UpdateActivityTelemetry(stored.MissionID, stored)
@@ -168,14 +191,16 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 		h.onTelemetryChanged(stored.MissionID, stored.Project, stored.At)
 	}
 
+	if h.onTurnEnd != nil && stored.Kind == api.ActivityTurnEnd && strings.TrimSpace(stored.SubagentID) == "" {
+		h.onTurnEnd(stored.MissionID)
+	}
+
 	if h.live != nil {
 		h.live.Publish(api.EventStreamMessage{
 			ID: strconv.FormatInt(stored.Seq, 10), Type: EventActivity,
 			Project: stored.Project, Subject: "mission/" + stored.MissionID, At: stored.At,
 		})
 	}
-
-	return stored, nil
 }
 
 // publishState emits MissionStateChanged into the mission's project log when
@@ -222,8 +247,37 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 	}
 
 	if endsExternalSession(rec, view) {
-		h.publishMissionEvent(ctx, view.Project, rec.MissionID, domain.EventMissionFinished, domain.MissionFinishedData{MissionID: rec.MissionID, ExitCode: 0})
+		h.finish(ctx, view)
 	}
+}
+
+// finish ends a session that its agent closed, unless somebody else ended it
+// first. The hook that brought the record may stop waiting meanwhile.
+func (h *Handler) finish(ctx context.Context, view api.MissionView) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+
+	release, err := h.missions.Claim(ctx, view.MissionID)
+	if err != nil {
+		h.logger.WarnContext(ctx, "recordactivity: a closed session was not ended", "mission_id", view.MissionID, "err", err)
+
+		return
+	}
+
+	defer release()
+
+	if now, ok := h.missions.Get(view.MissionID); !ok || domain.IsTerminalMissionStatus(now.Status) {
+		return
+	}
+
+	fin := domain.MissionFinishedData{MissionID: view.MissionID}
+
+	if view.Host == "" {
+		end := gitrepo.ReadState(ctx, view.Cwd)
+		fin.EndState = domain.EndState{EndCommit: end.Head, EndDirty: end.Dirty}
+	}
+
+	h.publishMissionEvent(ctx, view.Project, view.MissionID, domain.EventMissionFinished, fin)
 }
 
 // endsExternalSession reports whether rec closes a manually opened/external

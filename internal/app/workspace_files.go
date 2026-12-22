@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -85,6 +84,12 @@ func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if at := strings.TrimSpace(r.URL.Query().Get("at")); at != "" {
+		a.handleGetFileAtCommit(w, r, at, base)
+
+		return
+	}
+
 	candidate, err := a.resolveCandidatePath(rawPath, projectSlug)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusBadRequest, err)
@@ -126,13 +131,31 @@ func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if wantDiff {
-		if orig, hasDiff := readGitVersion(r.Context(), cmp.Or(base, missionChangesBase), realPath, content); hasDiff {
-			resp.Original = orig
-			resp.HasDiff = true
+		if err := addOldSide(r.Context(), base, &resp); err != nil {
+			writeFileError(w, err, http.StatusInternalServerError)
+
+			return
 		}
 	}
 
 	httpapi.WriteJSON(w, http.StatusOK, resp)
+}
+
+// addOldSide puts the file as it is at base, or HEAD for none, beside its text
+// when they differ. A file that is not there has no old side. One that cannot be
+// read is an error for a named base only: its diff was asked for, and without the
+// old side it would read as unchanged.
+func addOldSide(ctx context.Context, base string, file *api.FileContentResponse) error {
+	original, err := readGitVersion(ctx, cmp.Or(base, missionChangesBase), file.Path)
+
+	switch {
+	case base != "" && err != nil && !errors.Is(err, fs.ErrNotExist):
+		return err
+	case err == nil && string(original) != file.Content:
+		file.Original, file.HasDiff = string(original), true
+	}
+
+	return nil
 }
 
 // readViewableFile reads a file the code viewer can show. On error the status is
@@ -365,50 +388,6 @@ func detectCodeLanguage(path string) string {
 	default:
 		return "text"
 	}
-}
-
-// readGitVersion is the file at rev (HEAD or a full commit hash), and false when
-// it is not there or is the same as current.
-func readGitVersion(ctx context.Context, rev, absPath, current string) (string, bool) {
-	ctx, cancel := context.WithTimeout(ctx, gitDiffTimeout)
-	defer cancel()
-
-	dir := filepath.Dir(absPath)
-	topCmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel") //nolint:gosec // fixed git executable and subcommand, dir verified inside workspace roots
-
-	topOut, err := topCmd.Output()
-	if err != nil {
-		return "", false
-	}
-
-	repoRoot := strings.TrimSpace(string(topOut))
-	if repoRoot == "" {
-		return "", false
-	}
-
-	realRepoRoot, err := filepath.EvalSymlinks(repoRoot)
-	if err == nil {
-		repoRoot = realRepoRoot
-	}
-
-	rel, err := filepath.Rel(repoRoot, absPath)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return "", false
-	}
-
-	showCmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "show", rev+":"+filepath.ToSlash(rel)) //nolint:gosec // fixed git executable and subcommand; rev is HEAD or a checked hash, so neither it nor the path can become a flag
-
-	origBytes, err := showCmd.Output()
-	if err != nil {
-		return "", false
-	}
-
-	orig := string(origBytes)
-	if orig == current {
-		return "", false
-	}
-
-	return orig, true
 }
 
 // searchSkipDirs holds folders nobody searches by name: dependencies, caches

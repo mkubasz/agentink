@@ -186,11 +186,13 @@ func TestWatchMissions_ReconcileOrphansAfterReplay(t *testing.T) {
 
 	w.ReconcileOnce(context.Background())
 
-	m1, _ := m.Get("M1")
-	m2, _ := m.Get("M2")
+	// The first poll may be writing the end of M2 when reconcile comes to it.
+	for _, id := range []string{"M1", "M2"} {
+		waitUntil(func() bool { got, _ := m.Get(id); return got.Status == domain.MissionStatusFailed })
 
-	if m1.Status != domain.MissionStatusFailed || m2.Status != domain.MissionStatusFailed {
-		t.Fatalf("orphans not failed after reconcile: m1=%+v m2=%+v", m1, m2)
+		if got, _ := m.Get(id); got.Status != domain.MissionStatusFailed {
+			t.Errorf("orphan not failed after reconcile: %+v", got)
+		}
 	}
 }
 
@@ -397,13 +399,10 @@ func TestWatchMissions_UpdatesLiveShellAndSubagentTelemetry(t *testing.T) {
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		if view, ok := m.Get("M-TEL"); ok && view.HasShells && view.HasSubagents {
+		// The notice follows the view: a loaded machine shows the gap between them.
+		if view, ok := m.Get("M-TEL"); ok && view.HasShells && view.HasSubagents && notified.Load() > 0 {
 			if view.ShellCount != 1 || view.SubagentCount != 1 || view.Shells[0].PID != 9001 {
 				t.Fatalf("unexpected telemetry view: %+v", view)
-			}
-
-			if notified.Load() < 1 {
-				t.Fatalf("expected OnTelemetryChanged notification, got 0")
 			}
 
 			return

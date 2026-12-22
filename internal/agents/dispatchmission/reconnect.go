@@ -11,11 +11,15 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 )
 
 const (
 	externalWorkflowLabel = "External Session"
 	resolveBlockTimeout   = 2 * time.Second
+	// registerGitTimeout is what a hook's 800 ms leave for git: without the answer
+	// the hook posts no record.
+	registerGitTimeout = 400 * time.Millisecond
 )
 
 type projectLister interface {
@@ -61,6 +65,15 @@ func (h *Handler) Register(ctx context.Context, req api.RegisterMissionRequest) 
 	// Resolve Rex block outside the mutex so IPC never blocks unrelated missions.
 	rtKind, handleData := h.resolveHookHandle(ctx, req)
 
+	var start gitrepo.State // git may take its time too
+
+	if _, known := h.lookupRegisteredMission(missionID, agent, sessionID); !known && missionID == "" {
+		gitCtx, cancel := context.WithTimeout(ctx, registerGitTimeout)
+		start = gitrepo.ReadState(gitCtx, strings.TrimSpace(req.Cwd))
+
+		cancel()
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -79,7 +92,7 @@ func (h *Handler) Register(ctx context.Context, req api.RegisterMissionRequest) 
 		return api.RegisterMissionResponse{}, domain.ErrMissionNotFound
 	}
 
-	return h.registerNewLocked(ctx, req, missionID, agent, sessionID, rtKind, handleData)
+	return h.registerNewLocked(ctx, req, missionID, agent, sessionID, rtKind, handleData, start)
 }
 
 func (h *Handler) lookupRegisteredMission(missionID, agent, sessionID string) (api.MissionView, bool) {
@@ -208,6 +221,7 @@ func (h *Handler) registerNewLocked(
 	req api.RegisterMissionRequest,
 	missionID, agent, sessionID, rtKind string,
 	handleData map[string]string,
+	start gitrepo.State,
 ) (api.RegisterMissionResponse, error) {
 	now := h.now().UTC()
 
@@ -251,6 +265,8 @@ func (h *Handler) registerNewLocked(
 		RuntimeKind:    rtKind,
 		Handle:         handleData,
 		AgentSessionID: sessionID,
+		StartCommit:    start.Head,
+		StartDirty:     start.Dirty,
 	}
 	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionRunning, running); err != nil {
 		return api.RegisterMissionResponse{}, err
@@ -269,6 +285,14 @@ func (h *Handler) registerNewLocked(
 // Reopen relaunches a finished, failed, or stopped mission in Rex (resuming the
 // saved agent session ID when available) and transitions it back to running.
 func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMissionRequest) (api.MissionView, error) {
+	// Two that come at once would start two agents on one session.
+	release, err := h.missions.Claim(ctx, missionID)
+	if err != nil {
+		return api.MissionView{}, err
+	}
+
+	defer release()
+
 	m, ok := h.missions.Get(missionID)
 	if err := domain.DecideReopen(m, ok, h.enableLaunch, h.runtime != nil); err != nil {
 		return api.MissionView{}, err

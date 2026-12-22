@@ -18,6 +18,7 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
+	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -36,12 +37,15 @@ const (
 func (a *App) wireActivity() {
 	a.activity = activitylog.New(a.cfg.DataDir)
 	a.activityLive = httpapi.NewSSEBroker()
+	a.recordChanges = recordchanges.New(recordchanges.Options{Activity: a.activity, Missions: a.missions, Workdir: a.missionWorkdir, Logger: a.logger})
 	a.recordActivity = recordactivity.New(a.activity, recordactivity.Options{
 		Bus:                a.bus,
 		Missions:           a.missions,
 		Ended:              a.expeditionEnded,
 		Live:               a.activityLive,
 		OnTelemetryChanged: a.notifyMissionRuntime,
+		OnTurnEnd:          a.recordChanges.TurnEnded,
+		Logger:             a.logger,
 	})
 	a.deleteActivity = deleteactivity.New(a.activity, deleteactivity.Options{Bus: a.bus, Missions: a.missions, Logger: a.logger})
 }

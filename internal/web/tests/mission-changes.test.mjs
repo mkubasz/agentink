@@ -9,6 +9,7 @@ import {
   contentQuery,
   fileVersion,
   groupChanges,
+  listNotes,
   loadViewed,
   nextFilePath,
   relativeTo,
@@ -92,19 +93,93 @@ test('relativeTo keeps paths inside the repository root only', () => {
   assert.equal(relativeTo('/repo', './cmd/x.go'), 'cmd/x.go');
 });
 
-test('the head says what the list is compared with, also when the mission has no start', () => {
-  const since = { base_commit: 'bbbbbbb2222', start_commit: 'aaaaaaa1111' };
-  assert.equal(comparedWith(since, 'en'), 'this agent’s files since the mission started (aaaaaaa), the rest against HEAD bbbbbbb');
-  assert.equal(comparedWith(since, 'pl'), 'pliki tego agenta od startu misji (aaaaaaa), reszta względem HEAD bbbbbbb');
-
-  assert.equal(comparedWith({ base_commit: 'bbbbbbb2222' }, 'en'), 'against HEAD bbbbbbb: the branch has no commit from before the mission');
-  assert.equal(comparedWith({ base_commit: 'bbbbbbb2222' }, 'pl'), 'względem HEAD bbbbbbb: na gałęzi nie ma commita sprzed misji');
+test('the head says what the list is compared with', () => {
+  const recorded = { base_commit: 'bbbbbbb2222', start_commit: 'aaaaaaa1111' };
+  assert.equal(comparedWith(recorded, 'en'), 'since the mission started (aaaaaaa)');
+  assert.equal(comparedWith(recorded, 'pl'), 'od startu misji (aaaaaaa)');
+  assert.equal(comparedWith({ base_commit: 'bbbbbbb2222' }, 'pl'), 'od startu misji', 'the repository had no commit at the start');
+  assert.equal(comparedWith({ ...recorded, notes: ['base_gone'] }, 'en'), 'against HEAD bbbbbbb');
   assert.equal(comparedWith({}, 'en'), '', 'a repository with no commit has nothing to name');
 });
 
-test('a file compared with the mission’s start asks for that version', () => {
-  assert.equal(contentQuery('/repo/a b.go', { base: 'aaaaaaa1111' }).toString(), 'path=%2Frepo%2Fa+b.go&diff=1&base=aaaaaaa1111');
-  assert.equal(contentQuery('/repo/a.go', {}).toString(), 'path=%2Frepo%2Fa.go&diff=1');
+test('a machine’s mission and one with no recorded start keep the older comparison', () => {
+  const since = { base_commit: 'bbbbbbb2222', start_commit: 'aaaaaaa1111' };
+  for (const older of [{ notes: ['no_start'] }, { host: 'vps-1' }]) {
+    assert.equal(comparedWith({ ...since, ...older }, 'en'), 'this agent’s files since the mission started (aaaaaaa), the rest against HEAD bbbbbbb');
+    assert.equal(comparedWith({ ...since, ...older }, 'pl'), 'pliki tego agenta od startu misji (aaaaaaa), reszta względem HEAD bbbbbbb');
+    assert.equal(comparedWith({ base_commit: 'bbbbbbb2222', ...older }, 'en'), 'against HEAD bbbbbbb: the branch has no commit from before the mission');
+    assert.equal(comparedWith({ base_commit: 'bbbbbbb2222', ...older }, 'pl'), 'względem HEAD bbbbbbb: na gałęzi nie ma commita sprzed misji');
+  }
+});
+
+test('the head says in words what the list lacks', () => {
+  assert.deepEqual(listNotes({ notes: ['base_gone', 'incomplete'] }, 'en'), [
+    'the commit it started from is no longer in the repository: only uncommitted files are here',
+    'a look at the folder failed: some files may be missing or without an author',
+  ]);
+  assert.deepEqual(listNotes({ notes: ['no_start'], truncated: true }, 'pl'), [
+    'misja jest starsza niż zapis stanu folderu, więc pliki z poleceń powłoki są wśród innych',
+    'lista jest ucięta',
+  ]);
+  assert.deepEqual(listNotes({ notes: ['dir_gone', 'later_note'] }, 'en'), ['its folder is gone: the files come from its commits', 'later_note']);
+  assert.deepEqual(listNotes({}, 'en'), []);
+  assert.deepEqual(listNotes(null, 'en'), []);
+});
+
+test('a file asks for the two versions the list compares', () => {
+  assert.equal(contentQuery('/repo/a b.go', { status: 'modified', base: 'aaaaaaa1111' }, 'M1').toString(), 'path=%2Frepo%2Fa+b.go&diff=1&base=aaaaaaa1111');
+  assert.equal(contentQuery('/repo/a.go', { status: 'modified' }, 'M1').toString(), 'path=%2Frepo%2Fa.go&diff=1');
+  assert.equal(
+    contentQuery('/repo/a.go', { status: 'modified', base: 'aaaaaaa1111', at: 'ccccccc3333' }, 'M1').toString(),
+    'path=%2Frepo%2Fa.go&diff=1&base=aaaaaaa1111&at=ccccccc3333&mission=M1',
+    'a commit is read only as part of the mission that lists it',
+  );
+  assert.equal(contentQuery('/repo/new.go', { status: 'added' }, 'M1').toString(), 'path=%2Frepo%2Fnew.go&diff=0', 'a new file has no old side to ask for');
+});
+
+test('files from before the mission close the list, even of a critical module', () => {
+  const g = groupChanges([
+    { path: 'core/old.go', group: 'before', critical: true },
+    { path: 'theirs.go', group: 'other', why: 'unknown' },
+    { path: 'core/new.go', group: 'other', critical: true },
+    { path: 'mine.go', group: 'mission', by_agent: true },
+  ]);
+  assert.deepEqual(g.first.map((f) => f.path), ['core/new.go']);
+  assert.deepEqual(g.before.map((f) => f.path), ['core/old.go']);
+  assert.deepEqual(g.order, ['core/new.go', 'mine.go', 'theirs.go', 'core/old.go']);
+});
+
+test('a file that is not this agent’s says why', () => {
+  const other = { path: 'a.go', group: 'other' };
+  assert.deepEqual(changeNotes({ ...other, why: 'unknown' }, 'en'), ['author unknown']);
+  assert.deepEqual(changeNotes({ ...other, why: 'commit_outside' }, 'en'), ['came with a commit made elsewhere']);
+  assert.deepEqual(changeNotes({ ...other, why: 'mission:01MAEXPTCEW8VQENTWPM2P8PA0' }, 'pl'), ['zmieniła misja …2P8PA0']);
+  assert.deepEqual(changeNotes({ ...other, why: 'commit_outside', critical: true, module: 'Core' }, 'en'), ['Critical module: Core', 'came with a commit made elsewhere']);
+  assert.deepEqual(changeNotes({ path: 'a.go', group: 'before' }, 'en'), [], 'its group already says it');
+  assert.deepEqual(changeNotes({ path: 'a.go', group: 'before', critical: true, module: 'Core' }, 'en'), ['Critical module: Core'], 'nobody is asked for');
+});
+
+test('a file says when others touched it, where it lies and that it moved after the end', () => {
+  const mine = { path: 'a.go', group: 'mission', by_agent: true };
+  assert.deepEqual(changeNotes(mine, 'en'), []);
+  assert.deepEqual(changeNotes({ ...mine, shared: true }, 'en'), ['somebody else changed it too']);
+  assert.deepEqual(changeNotes({ ...mine, branch: 'feat/x', changed_after_end: true }, 'pl'), ['na gałęzi feat/x, nie w tym folderze', 'zmienione po końcu misji']);
+});
+
+test('the bar over a file shows what tells that it is this agent’s', () => {
+  const f = { path: 'a.go', status: 'modified', additions: 1, deletions: 0, group: 'mission', by_agent: true, evidence: ['hook', 'commit'], shared: true };
+  assert.deepEqual(
+    fileMeta(f, '', 'en').map((m) => m.text),
+    ['modified', '+1', '−0', 'written with a file tool, committed by its command', 'somebody else changed it too'],
+  );
+  assert.ok(fileMeta({ ...f, evidence: ['mtime'] }, '', 'pl').some((m) => m.text === 'zapisane w czasie polecenia agenta'));
+});
+
+test('a viewed file stays viewed when only its commit or its lines’ count moves', () => {
+  const seen = { path: 'a.go', status: 'modified', additions: 2, deletions: 0, last_seq: 4, sha256: 'aa' };
+  assert.equal(fileVersion({ ...seen, additions: 5, last_seq: 9, at: 'ccccccc3333' }), fileVersion(seen), 'the same content');
+  assert.notEqual(fileVersion({ ...seen, sha256: 'bb' }), fileVersion(seen));
+  assert.notEqual(fileVersion({ ...seen, status: 'deleted', sha256: undefined }), fileVersion(seen));
 });
 
 test('critical modules open the list, whoever wrote them', () => {

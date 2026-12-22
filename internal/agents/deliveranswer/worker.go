@@ -21,7 +21,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -29,14 +28,13 @@ import (
 )
 
 const (
-	defaultQueueSize       = 256
-	defaultConcurrency     = 8
-	targetLockStripes      = 64
-	defaultCmdTimeout      = 10 * time.Second
-	maxDeliveryReasonBytes = 512
-	orchestratorRex        = "rex"
-	rexBlockIDPrefix       = "block:"
-	macRexRelPath          = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+	defaultQueueSize   = 256
+	defaultConcurrency = 8
+	targetLockStripes  = 64
+	defaultCmdTimeout  = 10 * time.Second
+	orchestratorRex    = "rex"
+	rexBlockIDPrefix   = "block:"
+	macRexRelPath      = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 )
 
 // Delivery worker sentinel errors.
@@ -68,21 +66,9 @@ type Hosts interface {
 	SendAnswers(ctx context.Context, host string, a HostAnswers) error
 }
 
-// SanitizeReason masks known secret patterns and caps DeliveryFailed reasons to
-// 512 UTF-8 bytes before writing to events.jsonl or SSE (ADR 0023).
-func SanitizeReason(raw string) string {
-	s := strings.TrimSpace(redact.Patterns(raw))
-	if len(s) <= maxDeliveryReasonBytes {
-		return s
-	}
-
-	cut := maxDeliveryReasonBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-
-	return strings.TrimSpace(s[:cut])
-}
+// SanitizeReason is redact.Reason, for what a DeliveryFailed event carries
+// (ADR 0023).
+func SanitizeReason(raw string) string { return redact.Reason(raw) }
 
 // Publisher appends delivery events to the hub bus.
 type Publisher interface {

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -51,52 +52,9 @@ const (
 // as long as the test, in the launch's directory. Each launch makes its pane in the
 // project's session, as Rex does, so a launch whose answer was lost can be found.
 // What is typed into a pane is kept in <block>.typed, one line a paste.
-const hostRex = `#!/bin/sh
-D="$(dirname "$0")/rex"
-mkdir -p "$D"
-field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' "$2" | head -n 1; }
-case "$*" in
-*session.list_blocks*)
-  printf '{"blocks":['
-  sep=
-  for f in "$D"/b*.pane; do
-    [ -f "$f" ] || continue
-    B=$(basename "$f" .pane)
-    [ -f "$D/$B.closed" ] && continue
-    printf '%s%s' "$sep" "$(cat "$f")"
-    sep=,
-  done
-  echo ']}' ;;
-*session.list*)
-  if [ -f "$D/session" ]; then echo "{\"sessions\":[{\"session_id\":\"session:s\",\"label\":\"$(cat "$D/session")\"}]}"; else echo '{"sessions":[]}'; fi ;;
-*session.create*|*session.new_window*)
-  N=$(ls "$D" | grep -c '^launch')
-  cat >"$D/launch.$N.part"
-  touch "$D/asked.$N"
-  while [ -f "$D/hold" ]; do sleep 0.1; done
-  sed -n 's/.*"label":"\(agentink[^"]*\)".*/\1/p' "$D/launch.$N.part" | head -n 1 >"$D/session.new"
-  [ -s "$D/session.new" ] && mv "$D/session.new" "$D/session"
-  field cwd "$D/launch.$N.part" >"$D/b$N.cwd"
-  echo "{\"block_id\":\"block:b$N\",\"label\":\"$(field window_label "$D/launch.$N.part")\",\"window_id\":\"window:w$N\"}" >"$D/b$N.pane"
-  mv "$D/launch.$N.part" "$D/launch.$N.json"
-  case "$*" in
-  *session.create*) echo "{\"session_id\":\"session:s\",\"initial_windows\":[{\"window_id\":\"window:w$N\",\"block_ids\":[\"block:b$N\"],\"revision\":1}]}" ;;
-  *) echo "{\"window_id\":\"window:w$N\",\"block_ids\":[\"block:b$N\"],\"revision\":1}" ;;
-  esac ;;
-*block.method*)
-  B=$(sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
-  if [ -f "$D/$B.closed" ]; then echo 'Error: block target "block:'$B'" not found' >&2; exit 3; fi
-  if [ -f "$D/$B.process" ]; then cat "$D/$B.process"; else echo '{"last_exit":null,"foreground":{"name":"claude"},"child":{"pid":'"${REX_CHILD:-$PPID}"',"name":"claude","cwd":"'"$(cat "$D/$B.cwd" 2>/dev/null)"'"}}'; fi ;;
-*block.event*)
-  IN=$(cat)
-  B=$(echo "$IN" | sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
-  echo "$IN" >>"$D/$B.typed" ;;
-*block.close*)
-  B=$(sed 's/.*"block_id":"block:\([a-z0-9]*\)".*/\1/')
-  touch "$D/$B.closed"
-  echo '{"revision":4}' ;;
-esac
-`
+//
+//go:embed testdata/fake-rex.sh
+var hostRex string
 
 // hubSSH stands in for ssh on the hub, which finds it on its PATH as it finds the
 // owner's. GitHub, git@github.com, is the repository under GITHUB_ROOT. A machine
@@ -329,10 +287,10 @@ type rigOptions struct {
 
 const hostProfiles = `{"profiles":[{"id":"claude","label":"Claude","binary":"claude","args":[],"prompt_flag":"-p","env":{"WHERE":%q}}]}`
 
-func newHostRig(t *testing.T, opts rigOptions) *hostRig {
+// shortDir is a folder for a socket, whose path has to stay short.
+func shortDir(t *testing.T) string {
 	t.Helper()
 
-	// A socket's path has to stay short.
 	root, err := os.MkdirTemp("/private/tmp", "ik-e2e-") //nolint:usetesting // t.TempDir is longer than a socket's path may be
 	if err != nil {
 		if root, err = os.MkdirTemp("/tmp", "ik-e2e-"); err != nil { //nolint:usetesting // as above, on Linux
@@ -342,6 +300,13 @@ func newHostRig(t *testing.T, opts rigOptions) *hostRig {
 
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 
+	return root
+}
+
+func newHostRig(t *testing.T, opts rigOptions) *hostRig {
+	t.Helper()
+
+	root := shortDir(t)
 	r := &hostRig{t: t, root: root, repo: filepath.Join(root, "hub", "repos", hostProject)}
 	r.hub = newPlace(t, root, "hub", fmt.Sprintf(hostProfiles, macSecret), "MAC_TOKEN="+macSecret)
 	r.hub.write("bin/ssh", strings.ReplaceAll(hubSSH, "GITHUB_ROOT", filepath.Join(root, "github")), 0o700)

@@ -8,10 +8,12 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
@@ -127,6 +129,63 @@ func queued(t *testing.T, m *domain.Missions) {
 	}
 }
 
+// A session that its own agent closes carries where its folder stood then.
+func TestSessionEndRecordsWhereTheFolderStood(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	var head []byte
+
+	for _, args := range [][]string{{"init", "-q"}, {"commit", "-q", "--allow-empty", "-m", "one"}, {"rev-parse", "HEAD"}} {
+		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput() //nolint:gosec // G204: the test's own arguments
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+
+		head = bytes.TrimSpace(out)
+	}
+
+	raw, _ := json.Marshal(domain.MissionQueuedData{MissionID: mission, Project: testProject, Cwd: dir, Profile: domain.AgentClaude, RuntimeKind: domain.RuntimeKindExternal}) //nolint:errchkjson // static shape
+
+	synctest.Test(t, func(t *testing.T) {
+		m := domain.NewMissions()
+		if err := m.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: domain.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
+			t.Fatal(err)
+		}
+
+		h := New(activitylog.New(t.TempDir()), Options{Bus: &fakeBus{missions: m}, Missions: m})
+
+		// The hook that brings the record may have gone by then.
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		// Somebody else tries to end the session, and does not in the end.
+		release, _ := m.TryEnd(mission)
+
+		var hook sync.WaitGroup
+
+		hook.Go(func() {
+			if _, err := h.Handle(ctx, Record{ID: mission, Activity: api.MissionActivity{Agent: domain.AgentClaude, Kind: api.ActivitySessionEnd, At: time.Now()}}); err != nil {
+				t.Error(err)
+			}
+		})
+
+		synctest.Wait() // for the other one
+
+		if got, _ := m.Get(mission); got.Status == domain.MissionStatusFinished {
+			t.Error("the session was finished while somebody else was ending it")
+		}
+
+		release()
+		hook.Wait()
+
+		if got, _ := m.Get(mission); got.Status != domain.MissionStatusFinished || got.EndCommit != string(head) {
+			t.Errorf("session = %s at %q, want it finished at %s", got.Status, got.EndCommit, head)
+		}
+	})
+}
+
 func TestRecordPublishesStateOnlyOnChange(t *testing.T) {
 	t.Parallel()
 
@@ -212,6 +271,29 @@ func TestLiveNudgeCarriesNoContent(t *testing.T) {
 	raw, _ := json.Marshal(live.got) //nolint:errchkjson // static shape
 	if len(live.got) != 1 || live.got[0].ID != "1" || live.got[0].Subject != "mission/"+mission || strings.Contains(string(raw), "secret") {
 		t.Fatalf("nudges = %s", raw)
+	}
+}
+
+// The end of a turn is heard once, and only the agent's own: a subagent's turn
+// ends while the mission goes on.
+func TestTurnEndIsHeard(t *testing.T) {
+	t.Parallel()
+
+	var heard []string
+
+	h := New(activitylog.New(t.TempDir()), Options{OnTurnEnd: func(id string) { heard = append(heard, id) }})
+
+	for i, rec := range []api.MissionActivity{
+		{Kind: api.ActivityPrompt}, {Kind: api.ActivityTurnEnd, SubagentID: "sub"}, {Kind: api.ActivityTurnEnd}, {Kind: api.ActivitySessionEnd},
+	} {
+		rec.At, rec.Agent = time.Now().UTC().Add(time.Duration(i)*time.Second), domain.AgentClaude
+		if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: rec}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if len(heard) != 1 || heard[0] != mission {
+		t.Errorf("turn ends heard = %v, want the mission's one", heard)
 	}
 }
 
