@@ -476,3 +476,11 @@
     animation: none;
   }
 }
+
+/* The mission actions wrap to the left edge here, so the More menu opens to the right. */
+@media (max-width: 640px) {
+  .missions-more-menu .missions-more-pop {
+    right: auto;
+    left: 0;
+  }
+}

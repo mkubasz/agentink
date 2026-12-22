@@ -903,7 +903,7 @@ func TestWebHandler_MissionsViewAndGlobalDispatchInvariants(t *testing.T) {
 		`id="mtl-list"`,
 		`id="mtl-state"`,
 		`id="mtl-live"`,
-		`id="mtl-delete-btn"`,
+		`id="mission-activity-tools"`,
 		`id="m-project"`,
 		`id="m-cwd"`,
 		`data-missions-kind="scout"`,

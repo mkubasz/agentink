@@ -579,10 +579,23 @@
           <article id="missions-detail-card" class="missions-detail-card" hidden>
             <div id="missions-detail-head" class="missions-detail-head"></div>
 
-            <div id="mission-view-tabs" class="segmented mission-view-tabs" role="tablist" aria-label="Mission view">
-              <button type="button" role="tab" id="mission-tab-activity" class="seg-btn is-active" aria-selected="true" aria-controls="mission-activity-pane" data-mission-tab="activity"><span data-i18n="missionTabActivity">Activity</span></button>
-              <button type="button" role="tab" id="mission-tab-changes" class="seg-btn" aria-selected="false" aria-controls="mission-changes-pane" data-mission-tab="changes" tabindex="-1"><span data-i18n="missionTabChanges">Changes</span> <span id="mission-tab-changes-count" class="mission-tab-count mono-meta"></span></button>
-              <button type="button" role="tab" id="mission-tab-resume" class="seg-btn" aria-selected="false" aria-controls="missions-resume-panel" data-mission-tab="resume" tabindex="-1"><span data-i18n="missionTabResume">Resume</span> <span id="mission-tab-resume-badge" class="mission-tab-badge pill pill-danger" hidden></span></button>
+            <div id="mission-view-bar" class="mission-view-bar">
+              <div id="mission-view-tabs" class="segmented mission-view-tabs" role="tablist" aria-label="Mission view">
+                <button type="button" role="tab" id="mission-tab-activity" class="seg-btn is-active" aria-selected="true" aria-controls="mission-activity-pane" data-mission-tab="activity"><span data-i18n="missionTabActivity">Activity</span></button>
+                <button type="button" role="tab" id="mission-tab-changes" class="seg-btn" aria-selected="false" aria-controls="mission-changes-pane" data-mission-tab="changes" tabindex="-1"><span data-i18n="missionTabChanges">Changes</span> <span id="mission-tab-changes-count" class="mission-tab-count mono-meta"></span></button>
+                <button type="button" role="tab" id="mission-tab-resume" class="seg-btn" aria-selected="false" aria-controls="missions-resume-panel" data-mission-tab="resume" tabindex="-1"><span data-i18n="missionTabResume">Resume</span> <span id="mission-tab-resume-badge" class="mission-tab-badge pill pill-danger" hidden></span></button>
+              </div>
+              <div id="mission-activity-tools" class="mission-activity-tools" role="group" aria-label="Activity filters">
+                <span id="mtl-match-count" class="mono-meta" role="status" aria-live="polite" hidden></span>
+                <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
+                <span id="mtl-live" class="mono-meta"></span>
+                <div class="segmented mtl-kind-segmented" role="group" aria-label="Filter mission log record types">
+                  <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true" data-i18n="logAll">All</button>
+                  <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false" data-i18n="logChat">Chat</button>
+                  <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false" data-i18n="logTools">Tools</button>
+                </div>
+                <button type="button" id="missions-dsl-toggle" class="btn btn-quiet btn-xs missions-dsl-toggle" aria-expanded="false" aria-controls="missions-dsl-card" data-i18n="dslFiltersToggle">Search &amp; DSL</button>
+              </div>
             </div>
 
             <section id="mission-changes-pane" class="mission-changes" role="tabpanel" aria-labelledby="mission-tab-changes" tabindex="-1" hidden></section>
@@ -592,7 +605,6 @@
             <div id="mission-activity-pane" class="mission-activity-pane" role="tabpanel" aria-labelledby="mission-tab-activity">
               <div id="missions-delivery-alert" class="missions-delivery-alert" role="alert" hidden></div>
               <div class="missions-dsl-disclosure">
-                <button type="button" id="missions-dsl-toggle" class="btn btn-quiet btn-xs missions-dsl-toggle" aria-expanded="false" aria-controls="missions-dsl-card" data-i18n="dslFiltersToggle">Search &amp; DSL</button>
                 <div id="missions-dsl-card" class="missions-dsl-card" hidden>
                   <search class="mtl-search-bar" aria-label="Search inside mission logs">
                     <label for="mtl-search" class="sr-only">Search mission activity logs</label>
@@ -613,22 +625,7 @@
               </div>
 
               <div class="missions-timeline-wrap">
-                <div class="timeline-toolbar missions-timeline-toolbar">
-                  <div class="missions-timeline-title-cluster">
-                    <h2 class="section-heading" data-i18n="liveActivity">Activity</h2>
-                    <span id="mtl-match-count" class="mono-meta" role="status" aria-live="polite" hidden></span>
-                    <span id="mtl-state" class="pill pill-activity" role="status" aria-live="polite" hidden></span>
-                    <span id="mtl-live" class="mono-meta"></span>
-                  </div>
-                  <div class="missions-timeline-controls">
-                    <div class="segmented mtl-kind-segmented" role="group" aria-label="Filter mission log record types">
-                      <button type="button" class="seg-btn is-active" data-mtl-kind="all" aria-pressed="true" data-i18n="logAll">All</button>
-                      <button type="button" class="seg-btn" data-mtl-kind="chat" aria-pressed="false" data-i18n="logChat">Chat</button>
-                      <button type="button" class="seg-btn" data-mtl-kind="tools" aria-pressed="false" data-i18n="logTools">Tools</button>
-                    </div>
-                    <button type="button" id="mtl-delete-btn" class="btn btn-quiet btn-xs" data-i18n="deleteHistory">Delete history</button>
-                  </div>
-                </div>
+                <h2 class="sr-only" data-i18n="liveActivity">Live activity</h2>
                 <ol id="mtl-list" class="timeline-list missions-timeline-list" role="list" aria-label="Live mission activity timeline"></ol>
               </div>
 

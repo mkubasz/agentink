@@ -450,3 +450,22 @@
 .orders-ai-label {
   margin: 0;
 }
+
+/* Model chip in the order header: a native select that keeps the chip's look. */
+.order-model-select {
+  width: auto;
+  field-sizing: content;
+  max-width: 240px;
+  min-block-size: 24px;
+  cursor: pointer;
+  color: var(--fg);
+}
+
+.order-model-select:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.order-model-select:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}

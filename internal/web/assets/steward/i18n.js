@@ -472,6 +472,14 @@ export const PANEL_I18N = {
     finishedCount: (n) => `Finished (${n})`,
     finishedShowingCap: (shown, total) => `Showing latest ${shown} of ${total}`,
     runtimeStripAria: 'Active subagents and shell processes',
+    missionMore: 'More',
+    missionDetails: 'Details',
+    missionFactWorkflow: 'Workflow',
+    missionFactStarted: 'Started',
+    missionFactEnded: 'Ended',
+    missionFactCwd: 'Directory',
+    missionFactId: 'Mission ID',
+    noProject: 'Global (no project)',
 
     /* Inbox (3-tab .area-views, grouping, split pane) */
     hInbox: 'Inbox',
@@ -873,6 +881,14 @@ export const PANEL_I18N = {
     finishedCount: (n) => `Zakończone (${n})`,
     finishedShowingCap: (shown, total) => `Ostatnie ${shown} z ${total}`,
     runtimeStripAria: 'Aktywni subagenci i procesy shellowe',
+    missionMore: 'Więcej',
+    missionDetails: 'Szczegóły',
+    missionFactWorkflow: 'Workflow',
+    missionFactStarted: 'Start',
+    missionFactEnded: 'Koniec',
+    missionFactCwd: 'Katalog',
+    missionFactId: 'ID misji',
+    noProject: 'Globalnie (bez projektu)',
 
     /* Inbox (3-tab .area-views, grouping, split pane) */
     hInbox: 'Inbox',

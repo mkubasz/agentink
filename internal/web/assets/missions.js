@@ -46,6 +46,12 @@ function fmtShortTime(iso) {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+/* Today needs only the clock; an older run needs its date to be unambiguous. */
+function fmtRunTime(iso) {
+  if (!iso) return '';
+  return new Date(iso).toDateString() === new Date().toDateString() ? fmtShortTime(iso) : fmtDateTime(iso);
+}
+
 function summarizePrompt(text, fallback) {
   const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (!clean) return fallback;
@@ -80,6 +86,7 @@ function runStatusPillClass(run) {
 }
 
 const RUNS_COLLAPSED_KEY = 'agentink-runs-collapsed:v1';
+const DETAILS_OPEN_KEY = 'agentink-mission-details-open:v1';
 
 function normalizeDslType(rawVal) {
   const v = String(rawVal ?? '').toLowerCase();
@@ -195,11 +202,19 @@ export function createMissionsController(deps) {
      from GET /v1/hosts and never changes the mission's own status. */
   const hostOf = (name) => (name ? (getHosts() ?? []).find((h) => h.name === name) ?? null : null);
 
-  const loadRunsCollapsed = () => {
+  const loadFlag = (key) => {
     try {
-      return localStorage.getItem(RUNS_COLLAPSED_KEY) === '1';
+      return localStorage.getItem(key) === '1';
     } catch {
       return false;
+    }
+  };
+
+  const saveFlag = (key, on) => {
+    try {
+      localStorage.setItem(key, on ? '1' : '0');
+    } catch {
+      // Ignore storage errors.
     }
   };
 
@@ -219,7 +234,9 @@ export function createMissionsController(deps) {
     finishedSubOpenFor: '',
     finishedShellOpenFor: '',
     dslOpen: false,
-    runsCollapsed: loadRunsCollapsed(),
+    detailsOpen: loadFlag(DETAILS_OPEN_KEY),
+    moreOpenFor: '',
+    runsCollapsed: loadFlag(RUNS_COLLAPSED_KEY),
     stopConfirmId: '',
     stopConfirmTimer: null,
     missionTab: 'activity',
@@ -263,7 +280,6 @@ export function createMissionsController(deps) {
       listEl: document.getElementById('mtl-list'),
       stateEl: document.getElementById('mtl-state'),
       liveEl: document.getElementById('mtl-live'),
-      deleteBtn: document.getElementById('mtl-delete-btn'),
       matchCountEl: document.getElementById('mtl-match-count'),
       onOpenFile,
       onOpenCode,
@@ -314,6 +330,8 @@ export function createMissionsController(deps) {
       btn.tabIndex = on ? 0 : -1;
     }
     if (activityPane) activityPane.hidden = tab !== 'activity';
+    const toolsEl = document.getElementById('mission-activity-tools');
+    if (toolsEl) toolsEl.hidden = tab !== 'activity';
     if (changesPane) changesPane.hidden = tab !== 'changes';
     if (resumePanel) resumePanel.hidden = !isMission || tab !== 'resume';
     if (isMission) refreshChangesCount(run);
@@ -662,7 +680,6 @@ export function createMissionsController(deps) {
     const listEl = document.getElementById('mtl-list');
     const stateEl = document.getElementById('mtl-state');
     const liveEl = document.getElementById('mtl-live');
-    const delBtn = document.getElementById('mtl-delete-btn');
 
     if (!emptyEl || !cardEl || !headEl) return;
 
@@ -720,6 +737,25 @@ export function createMissionsController(deps) {
     const t = currentText();
     const pl = isPolish();
     const actions = [];
+    const moreItems = [];
+    const addMoreItem = (label, onSelect, extraClass = '') => {
+      moreItems.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: `btn btn-quiet btn-xs${extraClass}`,
+            onClick: () => {
+              ui.moreOpenFor = '';
+              const menu = document.getElementById('missions-more-menu');
+              if (menu) menu.open = false;
+              onSelect();
+            },
+          },
+          label,
+        ),
+      );
+    };
     if (run.can_focus) {
       actions.push(
         el(
@@ -792,51 +828,20 @@ export function createMissionsController(deps) {
       );
     }
     if (run.spec_id && run.project) {
-      actions.push(
-        el(
-          'button',
-          {
-            type: 'button',
-            class: 'btn btn-quiet btn-xs',
-            onClick: () => void openSpecDialog(run.project, run.spec_id),
-          },
-          `Open ${run.spec_id}`,
-        ),
-      );
+      addMoreItem(`Open ${run.spec_id}`, () => void openSpecDialog(run.project, run.spec_id));
     }
+    const knowledgeScope =
+      run.kind === 'scout'
+        ? { project: run.project, scopeKind: 'scout', scoutId: run.id }
+        : { project: run.project, scopeKind: 'mission', missionId: run.id };
     if (typeof openKnowledgeGraph === 'function') {
-      const scope =
-        run.kind === 'scout'
-          ? { project: run.project, scopeKind: 'scout', scoutId: run.id }
-          : { project: run.project, scopeKind: 'mission', missionId: run.id };
-      actions.push(
-        el(
-          'button',
-          {
-            type: 'button',
-            class: 'btn btn-quiet btn-xs',
-            onClick: () => openKnowledgeGraph(scope),
-          },
-          run.kind === 'scout' ? 'Scout Graph' : 'Mission Graph',
-        ),
-      );
+      addMoreItem(run.kind === 'scout' ? 'Scout Graph' : 'Mission Graph', () => openKnowledgeGraph(knowledgeScope));
     }
     if (typeof openBusinessReport === 'function') {
-      const scope =
-        run.kind === 'scout'
-          ? { project: run.project, scopeKind: 'scout', scoutId: run.id }
-          : { project: run.project, scopeKind: 'mission', missionId: run.id };
-      actions.push(
-        el(
-          'button',
-          {
-            type: 'button',
-            class: 'btn btn-quiet btn-xs',
-            onClick: () => openBusinessReport(scope),
-          },
-          'Business Report',
-        ),
-      );
+      addMoreItem('Business Report', () => openBusinessReport(knowledgeScope));
+    }
+    if (run.has_timeline) {
+      addMoreItem(t.deleteHistory, () => void ensureTimeline().deleteHistory(), ' missions-more-danger');
     }
     if (run.has_timeline) {
       actions.push(
@@ -845,6 +850,7 @@ export function createMissionsController(deps) {
           {
             type: 'button',
             class: 'btn btn-quiet btn-xs btn-icon',
+            dataset: { headKey: 'popout' },
             'aria-label': t.popoutModal,
             title: t.popoutModal,
             onClick: () =>
@@ -866,12 +872,35 @@ export function createMissionsController(deps) {
       );
     }
 
+    if (moreItems.length) {
+      actions.push(
+        el(
+          'details',
+          {
+            id: 'missions-more-menu',
+            class: 'options-menu missions-more-menu',
+            open: ui.moreOpenFor === run.id,
+            onToggle: (e) => {
+              if (e.currentTarget.open) ui.moreOpenFor = run.id;
+              else if (ui.moreOpenFor === run.id) ui.moreOpenFor = '';
+            },
+          },
+          el('summary', { class: 'btn btn-quiet btn-xs', dataset: { headKey: 'more' } }, `${t.missionMore} ▾`),
+          el('div', { class: 'options-pop missions-more-pop' }, ...moreItems),
+        ),
+      );
+    }
+
     const questions = linkedQuestionsFor(run);
-    const metaItems = [
-      el('span', { class: `pill ${run.kind === 'scout' ? 'pill-rec' : 'pill-muted'}` }, run.kind === 'scout' ? 'Scout Expedition' : run.workflow),
+    const statusText = (cls, text) => el('span', { class: `missions-status-text${cls}` }, text);
+    const startedText = fmtRunTime(run.created_at);
+    const endedText = fmtRunTime(run.finished_at);
+    const statusItems = [
       el('span', { class: `pill ${runStatusPillClass(run)}` }, run.status),
-      el('span', { class: 'pill pill-muted' }, run.project ? projectNameFor(run.project) : 'Global (no project)'),
-      el('span', { class: 'pill pill-agent' }, `${run.profile}${run.model ? ` · ${run.model}` : ''}${run.effort ? ` · ${run.effort}` : ''}`),
+      run.kind === 'scout' ? statusText('', 'Scout Expedition') : null,
+      statusText(' is-agent', [run.profile, run.model, run.effort].filter(Boolean).join(' · ')),
+      statusText('', run.project ? projectNameFor(run.project) : t.noProject),
+      startedText ? statusText('', endedText ? `${startedText} – ${endedText}` : startedText) : null,
       run.is_active && run.has_subagents ? el('span', { class: 'pill pill-subagent' }, t.subagentsPill(run.subagent_count)) : null,
       run.is_active && run.has_shells ? el('span', { class: 'pill pill-shell' }, t.shellsPill(run.shell_count)) : null,
       run.spec_id ? el('span', { class: 'pill pill-rec' }, run.spec_id) : null,
@@ -995,12 +1024,45 @@ export function createMissionsController(deps) {
         )
       : null;
 
-    const timeBits = [];
-    if (run.created_at) timeBits.push(`Started ${fmtDateTime(run.created_at)}`);
-    if (run.finished_at) timeBits.push(`Ended ${fmtDateTime(run.finished_at)}`);
-    if (run.cwd) timeBits.push(`cwd: ${run.cwd}`);
-    if (run.remote_dir) timeBits.push(`${run.host}: ${run.remote_dir}`);
-    timeBits.push(`id: ${run.id}`);
+    const facts = [
+      [t.missionFactCwd, run.cwd, true],
+      [run.host, run.remote_dir, true],
+      [t.missionFactId, run.id, true],
+      [t.missionFactWorkflow, run.kind === 'mission' ? run.workflow : '', false],
+      [t.missionFactStarted, fmtDateTime(run.created_at), false],
+      [t.missionFactEnded, fmtDateTime(run.finished_at), false],
+    ].filter(([, value]) => value);
+
+    const detailsPanel = el(
+      'details',
+      {
+        class: 'missions-detail-info',
+        open: ui.detailsOpen,
+        onToggle: (e) => {
+          if (ui.detailsOpen === e.currentTarget.open) return;
+          ui.detailsOpen = e.currentTarget.open;
+          saveFlag(DETAILS_OPEN_KEY, ui.detailsOpen);
+        },
+      },
+      el(
+        'summary',
+        { class: 'missions-detail-status', dataset: { headKey: 'details' } },
+        ...statusItems,
+        el('span', { class: 'missions-detail-info-toggle' }, t.missionDetails),
+      ),
+      el(
+        'div',
+        { class: 'missions-detail-info-body' },
+        el(
+          'dl',
+          { class: 'missions-detail-facts' },
+          ...facts.map(([label, value, mono]) =>
+            el('div', { class: 'missions-detail-fact' }, el('dt', {}, label), el('dd', { class: mono ? 'mono-meta' : '' }, value)),
+          ),
+        ),
+        runtimeStrip,
+      ),
+    );
 
     const dsl = parseMissionSearchDSL(ui.logQuery);
     const promptSlot = document.getElementById('missions-prompt-slot');
@@ -1050,6 +1112,8 @@ export function createMissionsController(deps) {
         )
       : null;
 
+    /* A live mission re-renders this head often: keep keyboard focus on the same control. */
+    const focusKey = document.activeElement?.dataset?.headKey;
     setChildren(
       headEl,
       el(
@@ -1058,15 +1122,14 @@ export function createMissionsController(deps) {
         el('h2', { class: 'missions-detail-title' }, run.title),
         el('div', { class: 'missions-detail-actions' }, ...actions),
       ),
-      el('div', { class: 'meta-row missions-detail-meta' }, ...metaItems),
-      el('div', { class: 'mono-meta missions-detail-submeta' }, timeBits.join(' · ')),
-      runtimeStrip,
+      detailsPanel,
       run.reason ? el('div', { class: 'form-error missions-detail-reason', role: 'status' }, run.reason) : null,
       run.kind === 'mission' && run.host
         ? renderMissionHost(el, run.raw, hostOf(run.host), { onBranchAction: (action, btn) => onBranchAction?.(run.id, action, btn) })
         : null,
       questionsBlock,
     );
+    if (focusKey) headEl.querySelector(`[data-head-key="${focusKey}"]`)?.focus({ preventScroll: true });
 
     syncChatComposer(run);
     renderSessionResume(run);
@@ -1082,14 +1145,12 @@ export function createMissionsController(deps) {
       tl.detach();
       if (stateEl) stateEl.hidden = true;
       if (liveEl) liveEl.textContent = 'not launched';
-      if (delBtn) delBtn.hidden = true;
       listEl?.replaceChildren(
         el('li', { class: 'timeline-empty mono-meta' }, 'This Scout expedition is still planned. Launch it in Scout to stream its live activity here.'),
       );
       return;
     }
 
-    if (delBtn) delBtn.hidden = false;
     tl.attach(run.id, { live: run.is_active });
     applyLogFilter();
   }
@@ -1768,11 +1829,7 @@ export function createMissionsController(deps) {
 
     const toggleRunsCollapsed = (nextState) => {
       ui.runsCollapsed = typeof nextState === 'boolean' ? nextState : !ui.runsCollapsed;
-      try {
-        localStorage.setItem(RUNS_COLLAPSED_KEY, ui.runsCollapsed ? '1' : '0');
-      } catch {
-        // Ignore storage errors.
-      }
+      saveFlag(RUNS_COLLAPSED_KEY, ui.runsCollapsed);
       syncRunsPanelState();
     };
 

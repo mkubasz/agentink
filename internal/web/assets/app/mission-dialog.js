@@ -700,6 +700,23 @@ export function createMissionDialogController(ctx) {
     return result;
   }
 
+  /* Presets a model, moving to an agent CLI that accepts it. False: no CLI does, the defaults stay. */
+  function applyRequestedMissionModel(model) {
+    const profSel = document.getElementById('m-profile');
+    const modelInput = document.getElementById('m-model');
+    if (!profSel || !modelInput) return false;
+    const accepting = getAvailableMissionProfiles().filter(
+      (p) => p.default_model === model || p.allowed_models?.includes(model),
+    );
+    if (!accepting.length) return false;
+    if (!accepting.some((p) => p.id === profSel.value)) {
+      profSel.value = accepting[0].id;
+      applySelectedMissionProfileDefaults(true);
+    }
+    modelInput.value = model;
+    return true;
+  }
+
   function openMissionDialog(proj, opts = {}) {
     const target = opts.allowGlobal ? proj || null : proj || getActiveVillageProject() || null;
 
@@ -728,6 +745,13 @@ export function createMissionDialogController(ctx) {
 
     syncMissionWorkflowOptions(target);
     syncMissionProfilesAndBanner(true);
+    if (opts.model && !applyRequestedMissionModel(opts.model) && copyStatusEl) {
+      const used = document.getElementById('m-model')?.value || '';
+      copyStatusEl.textContent =
+        document.documentElement.lang === 'pl'
+          ? `Żaden agent nie przyjmuje modelu „${opts.model}”. Ustawiono ${used}.`
+          : `No agent CLI accepts the model "${opts.model}". Using ${used}.`;
+    }
     if (opts.workflow) {
       const wfSel = document.getElementById('m-workflow');
       if (wfSel && [...wfSel.options].some((o) => o.value === opts.workflow)) {

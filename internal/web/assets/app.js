@@ -1689,9 +1689,9 @@ const ordersController = createOrdersController({
   copyText: copyTextHelper,
   getMissions: () => state.missions,
   getPendingInbox: () => state.worldPendingInbox,
-  openMissionWithPrompt: (promptText) => {
+  openMissionWithPrompt: (promptText, { model = '' } = {}) => {
     const active = getActiveVillageProject();
-    openMissionDialog(active, { allowGlobal: !active });
+    openMissionDialog(active, { allowGlobal: !active, model });
     const promptEl = document.getElementById('m-prompt');
     if (promptEl) {
       promptEl.value = promptText;

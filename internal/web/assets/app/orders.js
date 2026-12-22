@@ -11,6 +11,7 @@ export const ORDERS_AI_SETTINGS_KEY = 'agentink-orders-ai:v1';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const RUN_TIMEOUT_MS = 120_000;
+const OTHER_MODEL = '__other__'; // picker entry that opens the free-text model field
 
 function isPolish() {
   return document.documentElement?.lang === 'pl';
@@ -253,6 +254,9 @@ export function createOrdersController(ctx = {}) {
     metaDraft: null,
     metaSaving: false,
     metaError: '',
+    modelSavingId: '',
+    modelPickerOpen: false,
+    detailStale: false,
     confirmDeleteOrderId: '',
     deletingOrderId: '',
     confirmDeleteTestId: '',
@@ -603,7 +607,7 @@ export function createOrdersController(ctx = {}) {
       } finally {
         aiProvidersPromise = null;
       }
-      renderAISettings();
+      render({ preserveDirtyEditor: true });
     })();
     return aiProvidersPromise;
   }
@@ -963,6 +967,104 @@ export function createOrdersController(ctx = {}) {
       ui.metaSaving = false;
       render();
     }
+  }
+
+  /* An unsaved prompt keeps the detail view (and this select) in place, so sync it by hand. */
+  function syncModelPicker(orderId) {
+    const select = document.getElementById('order-model-select');
+    if (!select || select.dataset.orderId !== orderId) return;
+    select.disabled = ui.modelSavingId === orderId;
+    select.value = orders.find((o) => o.id === orderId)?.model ?? '';
+  }
+
+  async function saveOrderModel(orderId, model) {
+    const ord = orders.find((o) => o.id === orderId);
+    if (!ord || model === ord.model || ui.modelSavingId || typeof apiFetch !== 'function') return;
+    const pl = isPolish();
+    ui.modelSavingId = ord.id;
+    const picker = document.getElementById('order-model-select');
+    if (picker) picker.disabled = true;
+    try {
+      const res = await apiFetch(`/v1/orders/${encodeURIComponent(ord.id)}`, {
+        method: 'PUT',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ model }),
+      });
+      if (res?.order) {
+        const updated = normalizeOrder(res.order);
+        if (isOrderDirty(ord.id)) updated.prompt = getSaveEntry(ord.id).pendingPrompt;
+        replaceOrderInMemory(updated);
+      }
+      // An open details form must not write the old model back.
+      if (ui.metaDraft?.orderId === ord.id) ui.metaDraft.model = model;
+      showBanner(
+        model
+          ? pl ? `Model rozkazu „${ord.name}”: ${model}.` : `Model for "${ord.name}" set to ${model}.`
+          : pl ? `Usunięto model rozkazu „${ord.name}”.` : `Model cleared for "${ord.name}".`,
+      );
+    } catch (err) {
+      showBanner(err?.message || (pl ? 'Nie udało się zmienić modelu.' : 'Could not change the model.'), 'error');
+    } finally {
+      ui.modelSavingId = '';
+      render({ preserveDirtyEditor: true });
+      syncModelPicker(orderId);
+      if (ui.selectedId === orderId) document.getElementById('order-model-select')?.focus?.({ preventScroll: true });
+    }
+  }
+
+  /* The model chip in the order header is a native select: click it to change the model. */
+  function renderModelPicker(ord) {
+    const pl = isPolish();
+    const groups = aiProviders
+      .map((p) => ({
+        label: p.label || p.id,
+        models: [...new Set([p.model, ...(p.models || [])].map((m) => String(m || '').trim()).filter(Boolean))],
+      }))
+      .filter((g) => g.models.length);
+    const listed = groups.some((g) => g.models.includes(ord.model));
+    const select = el(
+      'select',
+      {
+        id: 'order-model-select',
+        class: 'chip-outline order-model-select',
+        'data-order-id': ord.id,
+        'aria-label': pl ? 'Model rozkazu' : 'Order model',
+        title: pl ? 'Zmień model rozkazu' : 'Change the order model',
+        disabled: ui.modelSavingId === ord.id,
+      },
+      el('option', { value: '' }, pl ? 'Bez modelu' : 'No model'),
+      ord.model && !listed ? el('option', { value: ord.model }, ord.model) : null,
+      ...groups.map((g) => el('optgroup', { label: g.label }, ...g.models.map((m) => el('option', { value: m }, m)))),
+      el('option', { value: OTHER_MODEL }, pl ? 'Inny model…' : 'Other model…'),
+    );
+    select.value = ord.model;
+    // A background refresh must not rebuild the select while its list is open.
+    const markOpen = () => {
+      ui.modelPickerOpen = true;
+    };
+    select.addEventListener('pointerdown', markOpen);
+    select.addEventListener('keydown', markOpen);
+    select.addEventListener('blur', () => {
+      ui.modelPickerOpen = false;
+      if (!ui.detailStale) return;
+      // Wait out the click that caused the blur, or its target is replaced before it lands.
+      setTimeout(() => {
+        if (ui.detailStale) render({ preserveDirtyEditor: true });
+      }, 300);
+    });
+    select.addEventListener('change', () => {
+      ui.modelPickerOpen = false;
+      if (select.value !== OTHER_MODEL) {
+        void saveOrderModel(ord.id, select.value);
+        return;
+      }
+      if (isOrderDirty(ord.id)) void flushPromptSave(ord.id).catch(() => {});
+      ui.tab = 'library';
+      ui.editingMeta = true;
+      render();
+      document.getElementById('order-meta-model')?.focus?.();
+    });
+    return select;
   }
 
   async function deleteOrder(ord) {
@@ -1577,7 +1679,6 @@ export function createOrdersController(ctx = {}) {
           { class: 'order-editor-stats' },
           saveStatus,
           tokenPill,
-          ord.model ? el('span', { class: 'chip-outline' }, ord.model) : null,
         ),
       ),
       promptInput,
@@ -2226,6 +2327,8 @@ export function createOrdersController(ctx = {}) {
   function renderDetail() {
     const root = document.getElementById('orders-detail-col');
     if (!root) return;
+    ui.modelPickerOpen = false;
+    ui.detailStale = false;
     const pl = isPolish();
     const t = panelText(pl ? 'pl' : 'en');
     const alerts = renderTopAlerts();
@@ -2277,7 +2380,7 @@ export function createOrdersController(ctx = {}) {
               el('span', { class: 'pill pill-ok' }, `${ord.version} · production`),
               el('span', { class: 'pill pill-honey' }, `Eval ${ord.score}%`),
               ord.role ? el('span', { class: 'chip-outline' }, ord.role) : null,
-              ord.model ? el('span', { class: 'chip-outline' }, ord.model) : null,
+              renderModelPicker(ord),
               ...(ord.tags ?? []).map((tag) => el('span', { class: 'pill pill-tag' }, `#${tag}`)),
             ),
           ),
@@ -2290,7 +2393,7 @@ export function createOrdersController(ctx = {}) {
                   {
                     type: 'button',
                     class: `btn ${useInMissionPrimary ? 'btn-primary' : 'btn-quiet'} btn-xs`,
-                    onClick: () => openMissionWithPrompt(ord.prompt, ord.name),
+                    onClick: () => openMissionWithPrompt(ord.prompt, { model: orders.find((o) => o.id === ord.id)?.model ?? ord.model }),
                   },
                   pl ? 'Użyj w misji' : 'Use in Mission',
                 )
@@ -2398,6 +2501,11 @@ export function createOrdersController(ctx = {}) {
     syncHeaderChrome();
     renderAISettings();
     renderList();
+
+    if (opts.preserveDirtyEditor && ui.modelPickerOpen) {
+      ui.detailStale = true;
+      return;
+    }
 
     // During background SSE load(), avoid replacing the Library detail view if the
     // currently selected order has unsaved prompt edits in #order-prompt-editor.

@@ -587,3 +587,22 @@ test('INK-20 T7: apiFetch attaches Content-Type: application/json on bodyless mu
   assert.ok(fnMatch, 'apiFetch function not found in app.js');
   assert.match(fnMatch[0], /DELETE/, 'apiFetch must attach application/json for DELETE requests to satisfy LoopbackGuard');
 });
+
+test('opening the dialog with a model picks an agent CLI that accepts it, or says that none does', (t) => {
+  const { $, state, ctrl } = launchHarness(t);
+  state.hubStatus.agent_profiles = [
+    { id: 'agy', default_model: 'gemini-4-neon-high', allowed_models: ['gemini-4-neon-high'] },
+    { id: 'claude', default_model: 'opus', allowed_models: ['opus', 'sonnet'] },
+  ];
+  const open = (profile, model) => {
+    $('m-profile').value = profile;
+    ctrl.openMissionDialog(state.projects[0], { model });
+    return [$('m-profile').value, $('m-model').value, $('m-copy-status').textContent];
+  };
+  assert.deepEqual(open('agy', 'sonnet'), ['claude', 'sonnet', '']);
+  assert.deepEqual(open('claude', 'sonnet'), ['claude', 'sonnet', '']);
+  assert.deepEqual(open('claude', ''), ['claude', 'opus', ''], 'no order model keeps the defaults');
+  const [profile, model, note] = open('claude', 'claude-sonnet-4');
+  assert.deepEqual([profile, model], ['claude', 'opus']);
+  assert.match(note, /claude-sonnet-4.*opus/);
+});

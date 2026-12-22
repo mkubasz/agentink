@@ -1123,7 +1123,7 @@ details.agent-context:not([open])::details-content {
 
 .pill-shell {
   background: color-mix(in srgb, var(--secondary) 28%, var(--card-rim));
-  color: var(--secondary-fg);
+  color: var(--sage-fg);
   border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border));
   font-family: var(--font-mono);
 }
@@ -1291,19 +1291,16 @@ details.agent-context:not([open])::details-content {
 }
 
 .missions-runtime-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--bg);
-  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .missions-runtime-group {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 10px;
   min-width: 0;
 }
 
@@ -1475,15 +1472,111 @@ details.agent-context:not([open])::details-content {
   gap: 6px;
 }
 
-.missions-detail-meta {
+.missions-detail-status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: 4px 12px;
+  min-block-size: 28px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.missions-detail-status::-webkit-details-marker {
+  display: none;
+}
+
+.missions-status-text {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.missions-status-text.is-agent {
+  color: var(--agent);
+}
+
+.missions-detail-info-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted-fg);
+}
+
+.missions-detail-info-toggle::after {
+  content: '';
+  inline-size: 6px;
+  block-size: 6px;
+  border-inline-end: 1.6px solid currentColor;
+  border-block-end: 1.6px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.missions-detail-info[open] .missions-detail-info-toggle::after {
+  transform: translateY(1px) rotate(225deg);
+}
+
+.missions-detail-status:hover .missions-detail-info-toggle {
+  color: var(--fg);
+}
+
+.missions-detail-info-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-block-start: 6px;
+  padding-block-start: 8px;
+  border-block-start: 1px dotted var(--input);
+  max-block-size: 40dvh;
+  overflow-y: auto;
+}
+
+.missions-detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 0;
+}
+
+.missions-detail-fact {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.missions-detail-fact dt {
+  flex: 0 0 auto;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted-fg);
+}
+
+.missions-detail-fact dd {
+  margin: 0;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.missions-more-pop {
+  width: max-content;
+  min-width: 180px;
+  padding: 8px;
   gap: 6px;
 }
 
-.missions-detail-submeta {
-  overflow-wrap: anywhere;
+.missions-more-pop .btn {
+  text-align: start;
+}
+
+.missions-more-danger {
+  color: var(--destructive);
 }
 
 .missions-detail-reason {
@@ -1530,15 +1623,6 @@ details.agent-context:not([open])::details-content {
 .missions-timeline-wrap {
   display: flex;
   flex-direction: column;
-}
-
-.missions-timeline-toolbar {
-  background: var(--bg);
-}
-
-.missions-timeline-toolbar .section-heading {
-  margin: 0;
-  font-size: 14px;
 }
 
 .missions-timeline-list {
@@ -1726,21 +1810,6 @@ details.agent-context:not([open])::details-content {
   align-self: center;
 }
 
-.missions-timeline-title-cluster {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.missions-timeline-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-left: auto;
-}
-
 .missions-prompt-slot {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1912,11 +1981,24 @@ details.agent-context:not([open])::details-content {
 
 
 /* INK-13: Activity | Changes tabs on the mission card */
-.mission-view-tabs {
-  margin: 10px 18px 0;
-  align-self: flex-start;
+.mission-view-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 18px;
+  border-block-end: 1px solid var(--border);
 }
 
+.mission-activity-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.mission-activity-tools[hidden],
 .mission-view-tabs[hidden] {
   display: none;
 }
@@ -1933,15 +2015,19 @@ details.agent-context:not([open])::details-content {
 }
 
 .missions-dsl-disclosure {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px 14px 4px;
   flex: 0 0 auto;
 }
 
-.missions-dsl-toggle {
-  align-self: flex-start;
+.missions-dsl-disclosure .missions-dsl-card {
+  margin: 8px 14px;
+}
+
+.missions-dsl-card[hidden] {
+  display: none;
+}
+
+.missions-dsl-toggle.is-active {
+  background: var(--muted);
 }
 
 .missions-delivery-alert {
@@ -2000,14 +2086,9 @@ details.agent-context:not([open])::details-content {
     gap: 6px;
   }
 
-  .missions-detail-card.is-tab-activity .missions-runtime-strip {
-    padding: 6px 10px;
-    gap: 6px;
-  }
-
-  .missions-detail-card.is-tab-activity .mission-view-tabs {
+  .missions-detail-card.is-tab-activity .mission-view-bar {
     flex: 0 0 auto;
-    margin: 6px 16px 0;
+    padding: 6px 16px;
   }
 
   .missions-detail-card.is-tab-activity .mission-activity-pane {
@@ -2020,10 +2101,6 @@ details.agent-context:not([open])::details-content {
     flex: 1 1 0;
     min-block-size: 0;
     overflow: hidden;
-  }
-
-  .missions-detail-card.is-tab-activity .missions-timeline-toolbar {
-    flex: 0 0 auto;
   }
 
   .missions-detail-card.is-tab-activity .missions-timeline-list {

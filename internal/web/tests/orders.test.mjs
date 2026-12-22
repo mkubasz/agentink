@@ -1338,3 +1338,64 @@ test('orders AI settings: owner picks agent + model, run sends them, choice pers
     env.cleanup();
   }
 });
+
+test('orders model chip: click to change the model, keep an open list during refresh, revert on error', async () => {
+  let ord = makeOrder({ model: 'claude-sonnet-4' });
+  const puts = [];
+  let fail = false;
+  const env = setupEnv({
+    storageInitial: { [ORDERS_MIGRATED_KEY]: '1' },
+    apiFetch: async (path, opts = {}) => {
+      if (path === '/v1/orders') return { initialized: true, orders: [ord] };
+      if (path === '/v1/steward/config') {
+        return { providers: [{ id: 'claude-cli', label: 'Claude Code CLI', model: 'sonnet', models: ['opus', 'sonnet'], enabled: true, available: true }] };
+      }
+      if (path === `/v1/orders/${ord.id}` && opts.method === 'PUT') {
+        if (fail) throw new Error('hub said no');
+        const patch = JSON.parse(opts.body);
+        puts.push(patch);
+        ord = { ...ord, ...patch };
+        return { order: ord };
+      }
+      throw new Error(`unexpected ${opts.method || 'GET'} ${path}`);
+    },
+  });
+  env.doc.root.append(env.el('div', { id: 'orders-ai-settings', hidden: true }));
+  const picker = () => env.doc.getElementById('order-model-select');
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  try {
+    await env.ctrl.load();
+    await tick();
+    env.doc.querySelector('[data-orders-tab="pipeline"]').click();
+
+    assert.equal(picker().value, 'claude-sonnet-4', 'a model no provider lists is still shown');
+    assert.deepEqual(picker().querySelectorAll('option').map((o) => o.value), ['', 'claude-sonnet-4', 'sonnet', 'opus', '__other__']);
+
+    // A background refresh does not replace the select while its list is open.
+    const open = picker();
+    open.dispatchEvent({ type: 'pointerdown' });
+    await env.ctrl.load();
+    assert.equal(picker(), open);
+
+    open.value = 'opus';
+    open.dispatchEvent({ type: 'change' });
+    await tick();
+    assert.deepEqual(puts, [{ model: 'opus' }], 'only the model is sent');
+    assert.equal(picker().value, 'opus');
+
+    fail = true;
+    picker().value = 'sonnet';
+    picker().dispatchEvent({ type: 'change' });
+    await tick();
+    assert.equal(picker().value, 'opus', 'a refused change goes back to the saved model');
+    assert.equal(env.banners.at(-1).kind, 'error');
+
+    // Free text stays reachable through the details form.
+    picker().value = '__other__';
+    picker().dispatchEvent({ type: 'change' });
+    assert.equal(env.doc.getElementById('order-meta-model').value, 'opus');
+    await tick();
+  } finally {
+    env.cleanup();
+  }
+});
