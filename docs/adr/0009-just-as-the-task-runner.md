@@ -2,7 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-11-02
-- **Spec:** docs/specs/INK-1-agentink-foundation.md · **Decided by:** the owner ("zamiast make użyjmy just")
+- **Spec:** docs/specs/archive/INK-1-agentink-foundation.md · **Decided by:** the owner ("zamiast make użyjmy just")
 
 ## Context
 

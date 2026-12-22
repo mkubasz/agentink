@@ -1,8 +1,8 @@
 # 0002 — Monorepo layout
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-22, at INK-1's close: in force since it was written)
 - **Date:** 2026-11-01 (rewritten the same day after Q0 = clean room)
-- **Spec:** docs/specs/INK-1-agentink-foundation.md · **Decision points:** D0 (owner), D2 (settled by D0 and the owner's "mono repo")
+- **Spec:** docs/specs/archive/INK-1-agentink-foundation.md · **Decision points:** D0 (owner), D2 (settled by D0 and the owner's "mono repo")
 
 ## Context
 

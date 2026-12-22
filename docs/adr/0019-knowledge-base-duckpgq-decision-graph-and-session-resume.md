@@ -1,8 +1,8 @@
 # 0019 — Knowledge Base bounded context (`internal/knowledge/`), DuckPGQ decision graph, and Session Resume
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-22, at INK-10's close)
 - **Date:** 2026-12-16
-- **Spec:** [INK-10](../specs/INK-10-session-resume-knowledge-base-duckpgq-and-business-report.md) · **Clarify round:** `decision-graph-r1` (`01MA07E8R316KHPKFPD6SRBZVB`, `01MA07EZ6DD74BSN4TQVN6RTSS`, `01MA07FK0P7G33309AZR0S8VY8`, `01MA07ZS1NKART3JR31SKYXPJY`)
+- **Spec:** [INK-10](../specs/archive/INK-10-session-resume-knowledge-base-duckpgq-and-business-report.md) · **Clarify round:** `decision-graph-r1` (`01MA07E8R316KHPKFPD6SRBZVB`, `01MA07EZ6DD74BSN4TQVN6RTSS`, `01MA07FK0P7G33309AZR0S8VY8`, `01MA07ZS1NKART3JR31SKYXPJY`)
 - **Amends:** [ADR 0001](0001-bounded-contexts-events-and-vertical-slices.md), [ADR 0012](0012-browser-hub-domain-duckdb-index-and-direct-answers.md)
 
 ## Context

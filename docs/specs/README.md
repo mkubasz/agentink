@@ -29,8 +29,8 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
 ## Project hook
 
 - **ID prefix:** `INK`
-- **Plans:** the phases in the owner's brief, recorded as the tasks of
-  `docs/specs/INK-1-agentink-foundation.md` §Plan; the verdict per code area in
+- **Plans:** `docs/plans/dogfooding-hub.md`; the owner's brief and its phases in
+  `docs/specs/archive/INK-1-agentink-foundation.md`; the verdict per code area in
   `docs/architecture/inventory.md`.
 - **Decision record:** `docs/adr/NNNN-<slug>.md`, template in
   `docs/adr/README.md`. Status *proposed* until the spec closes.

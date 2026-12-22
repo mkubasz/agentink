@@ -7,7 +7,7 @@
 
 ## Context
 
-AgentInk Phases 1–3 (`docs/specs/INK-1-agentink-foundation.md:29-41`) already implement `inkd`, `ink`, Typst page rendering, WebDAV publishing, and Syncthing ingestion up to `InkReceived`, but cannot be dogfooded daily yet because the Python OCR worker, answer confirmation, and agent delivery do not exist.
+AgentInk Phases 1–3 (`git show fab797a:docs/specs/INK-1-agentink-foundation.md`, lines 29–41) already implement `inkd`, `ink`, Typst page rendering, WebDAV publishing, and Syncthing ingestion up to `InkReceived`, but cannot be dogfooded daily yet because the Python OCR worker, answer confirmation, and agent delivery do not exist.
 
 Two constraints from the owner's workflow shape the browser-first dogfooding slice (`INK-3`):
 - **Domain upgrades over flat Inbox and Obsidian `Manager` (`internal/inbox/domain/question.go:46-56, 122-125`, `Manager/Boards/Pipeline.md`):** Today's `Inbox` is a flat list per project with no parent context (Spec, Area, Plan), while the Obsidian `Manager` Kanban board mixes 124 cards across repositories in one flat markdown file tied to a running Obsidian desktop app, iCloud Drive, and verbose `flow.sh` calls (`.agents/skills/spec-flow/scripts/flow.sh:24-92`).

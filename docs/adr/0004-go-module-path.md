@@ -1,8 +1,8 @@
 # 0004 — Go module path
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-22, at INK-1's close: in force since it was written)
 - **Date:** 2026-11-01 (rewritten the same day after Q0 = clean room)
-- **Spec:** docs/specs/INK-1-agentink-foundation.md · **Decision point:** D1
+- **Spec:** docs/specs/archive/INK-1-agentink-foundation.md · **Decision point:** D1
 
 ## Context
 

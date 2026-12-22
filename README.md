@@ -390,5 +390,5 @@ Run `ink --help` for the full spellbook and exit codes.
 - **Visual Theme ("Leśny zielnik") & E-Ink Rules:** [`DESIGN.md`](DESIGN.md).
 - **Spec-Flow Audit & Best Practices:** [`docs/architecture/spec-flow-practices.md`](docs/architecture/spec-flow-practices.md) (stage tiers, lighter Analyst/Researcher defaults, built-in presets, and custom workflow transformation).
 - **Provenance & Acknowledgments:** [`ACKNOWLEDGMENTS.md`](ACKNOWLEDGMENTS.md), [ADR 0003](docs/adr/0003-clean-room-rebuild-and-provenance.md), and [`docs/architecture/inventory.md`](docs/architecture/inventory.md).
-- **Specs & Campaign Log:** [`docs/specs/`](docs/specs/) (starting with [`INK-1`](docs/specs/INK-1-agentink-foundation.md)).
+- **Specs & Campaign Log:** [`docs/specs/`](docs/specs/) (starting with [`INK-1`](docs/specs/archive/INK-1-agentink-foundation.md)).
 - **License:** All rights reserved — see [`LICENSE`](LICENSE).

@@ -1,8 +1,8 @@
 # 0007 — The Python worker is a local service that `inkd` supervises
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-22, at INK-1's close: in force since it was written; the worker itself is still to be built, in INK-5)
 - **Date:** 2026-11-01
-- **Spec:** docs/specs/INK-1-agentink-foundation.md · **Decision point:** D5 (owner)
+- **Spec:** docs/specs/archive/INK-1-agentink-foundation.md · **Decision point:** D5 (owner)
 
 ## Context
 

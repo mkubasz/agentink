@@ -1,15 +1,15 @@
 ---
 id: INK-2
 title: Evidence-backed spec flow
-step: developer
-status: doing
+step: analyst
+status: todo
 mode: session
 branch: main
 repo: agentink
 vault: Tickets/INK-2-evidence-backed-spec-flow
 created: 2026-11-03
-updated: 2026-11-04
-tags: [spec/INK-2, step/developer, branch/main, status/doing]
+updated: 2026-12-22
+tags: [spec/INK-2, step/analyst, branch/main, status/todo]
 ---
 <!-- spec-card -->
 
@@ -19,6 +19,8 @@ tags: [spec/INK-2, step/developer, branch/main, status/doing]
 Utwardzić istniejący spec flow: zrozumiałe pytania do właściciela, aktualne dowody przed zgłoszeniem gotowości, sprawdzanie planu przed pracą oraz wynik dla każdego wymagania. Wdrażać wybrane zasady od kolejnych części otwartych prac i nowych speców, bez przejmowania całego silnika ani przepisywania historii INK-1.
 
 ## Plan
+> Od 2026-12-22 znowu w Backlogu (właściciel, runda `specs-porzadki-r1`, C). Plan poniżej jest z listopada i nie obowiązuje: przed budową trzeba go napisać od nowa pod dzisiejszy spec-flow (poziomy `light`/`medium`/`high`, świeży recenzent). Kod w `internal/platform/specguard` zostaje, nic go jeszcze nie wywołuje; ADR 0010 ma nadal status *proposed*.
+
 **Delivers:** none — usprawnienie procesu rozwijania AgentInk; INK-1 nadal określa produkt · **Built by:** one implementer + fresh independent reviewer (D9) · **Extra file:** [contract](INK-2-evidence-backed-spec-flow.contract.md) · **ADR:** [0010](../adr/0010-evidence-backed-workflow-controller.md) proposed
 
 **Przyjęte wybory:** Q1–Q4=A; Q5=B (Go), Q6=A (faktyczna kopia robocza), Q7=A (plan), Q8=A (jeden wykonawca). Odpowiedzi i źródłowe słowa są w Clarify/Decisions. Zatwierdzenie planu nie jest wynikiem jego implementacji ani bramek.
@@ -265,3 +267,4 @@ Q1–Q8 i plan pozostają przyjęte. Te dwa pytania dotyczą wyłącznie sposobu
 - 2026-11-04 00:10 — Go and owner-provided golangci-lint verified; only Q9 remains: install or owner-provide Typst for actual E2E
 - 2026-11-04 00:31 — tools available, Q9/Q10 answered; baseline Go/worker and E2E pass with short physical TMPDIR, baseline lint findings under investigation before P1
 - 2026-12-15 12:15 — owner requested diagnostic notes in contract §8: actionable `Fix:` commands on guard refusal and mechanical `catches`/flaky detection from receipt history (does not alter accepted P1–P7 digest)
+- 2026-12-22 18:16 — owner (Inbox, `specs-porzadki-r1`): "C" — back to Backlog, to be finished one day; the November plan has to be written again, the code stays

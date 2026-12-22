@@ -6,7 +6,7 @@ status: proposal
 tagline: "DO PRZECZYTANIA · DO ZAZNACZENIA · DO DECYZJI"
 title: "Mniej rund.\nWięcej pisania."
 subtitle: "INK-1 — pakiet decyzji dla fazy OCR i pisma"
-source: "docs/specs/INK-1-agentink-foundation.md"
+source: "docs/specs/archive/INK-1-agentink-foundation.md"
 
 status_banner:
   heading: "Status: propozycja, nie zatwierdzony plan."
@@ -134,6 +134,6 @@ next_steps:
   - "Po akceptacji przechodzimy do realizacji zadań fazy 4."
 
 related_docs:
-  - "docs/specs/INK-1-agentink-foundation.md"
+  - "docs/specs/archive/INK-1-agentink-foundation.md"
   - "docs/adr/0006-page-rendering-with-typst.md"
   - "DESIGN.md"
