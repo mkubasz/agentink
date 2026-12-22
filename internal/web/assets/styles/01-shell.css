@@ -147,6 +147,10 @@
   gap: 10px;
 }
 
+.banner > span {
+  flex: 1;
+}
+
 .view-toolbar {
   display: flex;
   flex-wrap: wrap;

@@ -36,8 +36,25 @@ type fakeAgent struct {
 	reopened []string
 	stopped  []string
 	err      error
+	holder   string        // the mission that works in the folder of an ended one
 	hold     chan struct{} // when set, SendInput waits for it
 	pending  bool          // Stop is asked for, and the machine has not answered yet
+	unsure   bool          // Rex does not close the pane that Stop is for
+}
+
+// FolderHolder is who keeps the agent of an ended mission from starting.
+func (f *fakeAgent) FolderHolder(string) (domain.Holder, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return domain.Holder{MissionID: f.holder}, f.holder != ""
+}
+
+func (f *fakeAgent) heldBy(missionID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.holder = missionID
 }
 
 func (f *fakeAgent) SendInput(_ context.Context, id string, req api.SendMissionInputRequest) (api.SendMissionInputResponse, error) {
@@ -63,6 +80,10 @@ func (f *fakeAgent) Reopen(_ context.Context, id string, req api.ReopenMissionRe
 
 	if f.err != nil {
 		return api.MissionView{}, f.err
+	}
+
+	if f.holder != "" && !req.ShareFolder {
+		return api.MissionView{}, &domain.FolderHeldError{MissionID: f.holder}
 	}
 
 	f.reopened = append(f.reopened, req.Prompt)
@@ -93,7 +114,7 @@ func (f *fakeAgent) Stop(ctx context.Context, id string) (api.MissionView, error
 		status = domain.MissionStatusRunning
 	}
 
-	return api.MissionView{MissionID: id, Status: status}, nil
+	return api.MissionView{MissionID: id, Status: status, EndUnconfirmed: f.unsure}, nil
 }
 
 func (f *fakeAgent) fail(err error) {
@@ -110,10 +131,30 @@ func (f *fakeAgent) calls() (typed, reopened, stopped []string) {
 	return slices.Clone(f.typed), slices.Clone(f.reopened), slices.Clone(f.stopped)
 }
 
+// slowBus calls beforeOutcome, when there is one, before it writes how a delivery went.
+type slowBus struct {
+	*bus.Bus
+
+	mu            sync.Mutex
+	beforeOutcome func()
+}
+
+func (b *slowBus) Publish(ctx context.Context, e eventlog.Envelope) error {
+	b.mu.Lock()
+	before := b.beforeOutcome
+	b.mu.Unlock()
+
+	if before != nil && (e.Type == domain.EventReviewDelivered || e.Type == domain.EventReviewDeliveryFailed) {
+		before()
+	}
+
+	return b.Bus.Publish(ctx, e)
+}
+
 type fixture struct {
 	t        *testing.T
 	dir      string
-	bus      *bus.Bus
+	bus      *slowBus
 	missions *domain.Missions
 	reviews  *domain.Reviews
 	agent    *fakeAgent
@@ -131,7 +172,7 @@ func newFixture(t *testing.T, dir string, agent *fakeAgent) *fixture {
 		t.Fatal(err)
 	}
 
-	b := bus.New(store, slog.New(slog.DiscardHandler))
+	b := &slowBus{Bus: bus.New(store, slog.New(slog.DiscardHandler))}
 	f := &fixture{t: t, dir: dir, bus: b, missions: domain.NewMissions(), reviews: domain.NewReviews(), agent: agent, mux: http.NewServeMux()}
 
 	b.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return f.missions.Apply(e) })
@@ -518,6 +559,19 @@ func TestReview_AcceptSaysThatTheMachineHasNotAnswered(t *testing.T) {
 	}
 }
 
+// The mission has ended, but Rex did not close its window.
+func TestReview_AcceptSaysThatTheAgentMayStillRun(t *testing.T) {
+	t.Parallel()
+
+	f := newRunning(t)
+	f.agent.unsure = true
+
+	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewAccept, Close: true})
+	if done.Closed || !strings.Contains(done.CloseError, "did not confirm") {
+		t.Errorf("accepted = %+v, want it to say that the agent may still run", done)
+	}
+}
+
 func TestReview_EndedMissionIsReopened(t *testing.T) {
 	t.Parallel()
 
@@ -531,6 +585,117 @@ func TestReview_EndedMissionIsReopened(t *testing.T) {
 	typed, reopened, _ := f.agent.calls()
 	if got.DeliveredBy != "reopen" || len(typed) != 0 || !slices.Equal(reopened, []string{reviewLine(got.ID, f.mission)}) {
 		t.Errorf("delivered by %q: typed %q, reopened %q", got.DeliveredBy, typed, reopened)
+	}
+}
+
+// The agent of an ended mission does not start where another one works, until the
+// owner says that it may.
+func TestReview_HeldFolderNamesItsHolder(t *testing.T) {
+	t.Parallel()
+
+	f := newRunning(t)
+	f.publish(domain.EventMissionFinished, domain.MissionFinishedData{MissionID: f.mission})
+	f.agent.heldBy("HOLDER")
+
+	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"})
+	deliver := "/v1/reviews/" + done.Review.ID + "/deliver"
+
+	for _, body := range []any{nil, api.DeliverReviewRequest{}} {
+		got := f.settled(done.Review.ID, "failed")
+		if got.DeliveryHeldBy != "HOLDER" || got.DeliveredBy != "reopen" || got.DeliveryReason == "" {
+			t.Fatalf("failed = %+v, want it to name the holder", got)
+		}
+
+		f.do(http.MethodPost, deliver, body, http.StatusAccepted, nil)
+	}
+
+	f.settled(done.Review.ID, "failed")
+	f.do(http.MethodPost, deliver, "not an object", http.StatusBadRequest, nil)
+	f.do(http.MethodPost, deliver, api.DeliverReviewRequest{ShareFolder: true}, http.StatusAccepted, nil)
+
+	if got := f.settled(done.Review.ID, "sent"); got.DeliveryHeldBy != "" {
+		t.Errorf("sent = %+v, want no holder left", got)
+	}
+
+	if _, reopened, _ := f.agent.calls(); len(reopened) != 1 {
+		t.Errorf("reopened %q, want once", reopened)
+	}
+}
+
+// Who is in the way is said as it is now, not as it was when the agent did not start.
+func TestReview_HolderIsTheOneOfNow(t *testing.T) {
+	t.Parallel()
+
+	f := newRunning(t)
+	f.publish(domain.EventMissionFinished, domain.MissionFinishedData{MissionID: f.mission})
+	f.agent.heldBy("HOLDER")
+
+	rid := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"}).Review.ID
+	f.settled(rid, "failed")
+
+	for _, holder := range []string{"NEXT", ""} {
+		f.agent.heldBy(holder)
+
+		for from, got := range map[string]api.MissionReview{"the review": f.settled(rid, "failed"), "the list": f.list().Finished[0]} {
+			if got.DeliveryHeldBy != holder || strings.Contains(got.DeliveryReason, "HOLDER") || (holder != "") != strings.HasSuffix(got.DeliveryReason, "folder: NEXT") {
+				t.Errorf("%s with holder %q = %q, %q", from, holder, got.DeliveryHeldBy, got.DeliveryReason)
+			}
+		}
+	}
+
+	// Another reason stays, whoever works there.
+	f.agent.fail(errors.New("rex did not answer"))
+	f.do(http.MethodPost, "/v1/reviews/"+rid+"/deliver", nil, http.StatusAccepted, nil)
+	f.settled(rid, "failed")
+	f.agent.heldBy("LATER")
+
+	if got := f.settled(rid, "failed"); got.DeliveryHeldBy != "" || got.DeliveryReason != "rex did not answer" {
+		t.Errorf("failed for another reason = %+v", got)
+	}
+}
+
+// Nobody reads how the last attempt went while the outcome of the next one is written.
+func TestReview_OutcomeIsNotTheOneBefore(t *testing.T) {
+	t.Parallel()
+
+	f := newRunning(t)
+	f.agent.fail(errors.New("first"))
+
+	rid := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"}).Review.ID
+	f.settled(rid, "failed")
+	f.agent.fail(errors.New("second"))
+
+	writing, goOn := make(chan struct{}), make(chan struct{})
+
+	f.bus.mu.Lock()
+	f.bus.beforeOutcome = func() {
+		close(writing)
+		<-goOn
+	}
+	f.bus.mu.Unlock()
+
+	f.do(http.MethodPost, "/v1/reviews/"+rid+"/deliver", nil, http.StatusAccepted, nil)
+	<-writing
+
+	read := make(chan api.MissionReview, 2)
+
+	go func() {
+		rev, _ := f.handler.Show(rid)
+		read <- rev
+	}()
+
+	go func() {
+		list, _ := f.handler.List(f.mission)
+		read <- list.Finished[0]
+	}()
+
+	time.Sleep(50 * time.Millisecond) // time enough to read the wrong one
+	close(goOn)
+
+	for range 2 {
+		if got := <-read; got.Delivery != "failed" || got.DeliveryReason != "second" {
+			t.Errorf("read while the outcome is written = %q, %q, want the second failure", got.Delivery, got.DeliveryReason)
+		}
 	}
 }
 

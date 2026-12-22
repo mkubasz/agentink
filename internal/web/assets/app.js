@@ -29,6 +29,7 @@ import {
   resolveGridSize as resolveVillageGridSize,
 } from '/assets/app/village-rules.js';
 import { createMissionDialogController } from '/assets/app/mission-dialog.js';
+import { watchWaits } from '/assets/app/mission-waiting.js';
 import { createKanbanPlansViews } from '/assets/app/kanban-plans.js';
 import { createQuestionDialogController, loadAllRoundDrafts } from '/assets/app/question-dialog.js';
 import { createSpecDialogController } from '/assets/app/spec-dialog.js';
@@ -445,7 +446,7 @@ async function apiFetch(path, options = {}) {
 }
 
 let bannerTimer = null;
-function showBanner(msg, kind = 'info') {
+function showBanner(msg, kind = 'info', action = null) {
   const b = document.getElementById('status-banner');
   if (bannerTimer) {
     clearTimeout(bannerTimer);
@@ -460,6 +461,9 @@ function showBanner(msg, kind = 'info') {
   state.bannerKind = kind;
   b.replaceChildren(
     el('span', {}, msg),
+    ...(action
+      ? [el('button', { type: 'button', class: 'btn btn-quiet btn-xs', title: action.title, onClick: () => { showBanner(''); void action.onClick(); } }, action.label)]
+      : []),
     el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => showBanner('') }, 'Dismiss'),
   );
   b.hidden = false;
@@ -669,6 +673,8 @@ async function refreshHosts() {
 setInterval(() => {
   if (state.view === 'missions' && state.hosts.length && !document.hidden) void refreshHosts();
 }, HOSTS_POLL_MS);
+
+watchWaits(() => state.missions, () => void refreshMissions());
 
 /* The hub answers a dismissal and a branch action with no body (204/202). */
 async function hostRequest(path, method, body) {
@@ -1392,6 +1398,8 @@ function wireSSE() {
     'MissionFailed',
     'MissionStopped',
     'MissionReopened',
+    'MissionRequeued',
+    'MissionEndConfirmed',
     'ScoutExpeditionCreated',
     'ScoutExpeditionLaunched',
     'ScoutExpeditionStopped',
@@ -1700,6 +1708,8 @@ const {
   sendMissionInput,
   stopMission,
   reopenMission,
+  requeueMission,
+  releaseMission,
   selectedMissionProject,
   renderMissionDialogMeta,
   renderMissionHistoryInDialog,
@@ -1887,6 +1897,8 @@ const missionsController = createMissionsController({
   focusMission,
   stopMission,
   reopenMission,
+  requeueMission,
+  releaseMission,
   sendMissionInput,
   focusExpedition: (id) => scoutController.focusExpedition(id),
   stopExpedition: async (id) => {

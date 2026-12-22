@@ -104,6 +104,7 @@ func launchBatchForQueueTest(t *testing.T, h *dispatchmission.Handler, count int
 		v, created, err := h.Launch(ctx, testProjectAgentInk, api.LaunchMissionRequest{
 			Prompt:         fmt.Sprintf("task %d", i),
 			IdempotencyKey: fmt.Sprintf("q-k-%d", i),
+			ShareFolder:    true, // these tests are about the slots
 		})
 		if err != nil || !created {
 			t.Fatalf("Launch %d = (%+v, %v, %v)", i, v, created, err)
@@ -198,6 +199,7 @@ func TestDispatchMission_Scale100MissionsBoundedLaunchWorkers(t *testing.T) {
 			_, _, err := h.Launch(context.Background(), testProjectAgentInk, api.LaunchMissionRequest{
 				Prompt:         fmt.Sprintf("scale mission %d", idx),
 				IdempotencyKey: fmt.Sprintf("scale-100-%d", idx),
+				ShareFolder:    true,
 			})
 			if err != nil {
 				errCh <- err

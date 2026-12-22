@@ -44,7 +44,8 @@ nobody can stop them.
   log. The owner asked for the states to be kept in DuckDB so that they can be
   restored; its `missions` table holds them already, as a copy that is rebuilt
   from the log at every start (ADR 0012). Nothing restored starts before Rex has
-  answered once and the listeners are bound.
+  answered once and the listeners are bound. A lock on the data directory keeps
+  a second hub from starting the same missions.
 - A mission that leads a spec gets no worktree yet. The owner chose to lift this
   (Q5 B) by teaching the spec flow to write to the main folder: INK-29.
 
@@ -74,6 +75,13 @@ nobody can stop them.
 - After Rex itself restarts, an empty shell can look like a live agent. The folder
   stays held until the owner releases it.
 - An unconfirmed mission does not count in the global limit, as today.
+- A session with an unconfirmed end that is resumed outside Rex becomes a terminal
+  session: it holds no folder, and nobody asks about its old pane again. A shell
+  left in that pane is the owner's to close.
+- A terminal session whose stop Rex refused shows "Zwolnij folder" too, though it
+  holds none: there the button only lets the owner reopen it.
+- Scouts start outside this rule, and a reopened mission goes before those that
+  wait: the owner asked for it by hand.
 - A "Single Mission" that is asked for a spec in plain words, without `/spec`, can
   still get a worktree and write the spec there.
 - Until INK-29 closes, no mission of unbrainrot-app so far could have had its own

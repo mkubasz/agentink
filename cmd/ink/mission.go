@@ -88,6 +88,14 @@ func (c *cli) missionList(args []string) error {
 				extras = append(extras, fmt.Sprintf("shells=%d", m.ShellCount))
 			}
 
+			if m.WaitsFor != nil {
+				extras = append(extras, "waits="+waitWords(*m.WaitsFor))
+			}
+
+			if m.EndUnconfirmed {
+				extras = append(extras, "end=unconfirmed")
+			}
+
 			suffix := ""
 			if len(extras) > 0 {
 				suffix = "  [" + strings.Join(extras, " ") + "]"
@@ -192,6 +200,7 @@ func (c *cli) missionLaunch(args []string) error {
 	stage := fs.String("stage", "", "stage id")
 	promptFlag := fs.String("prompt", "", "mission prompt")
 	idempKey := fs.String("idempotency-key", "", "optional dedup key (<=128 B)")
+	shareFolder := fs.Bool("share-folder", false, "start also when another mission works in the folder")
 	skipPermissions := fs.Bool("skip-permissions", false, "auto-approve agent tool permissions (--dangerously-skip-permissions)")
 
 	var tags stringSliceFlag
@@ -236,6 +245,7 @@ func (c *cli) missionLaunch(args []string) error {
 		Tags:            []string(tags),
 		IdempotencyKey:  *idempKey,
 		SkipPermissions: *skipPermissions,
+		ShareFolder:     *shareFolder,
 	})
 	if err != nil {
 		return err
@@ -247,8 +257,21 @@ func (c *cli) missionLaunch(args []string) error {
 			where = " · on " + m.Host
 		}
 
+		if m.WaitsFor != nil {
+			where += " · waits=" + waitWords(*m.WaitsFor)
+		}
+
 		return linef("launched %s (%s · %s · %s%s)\n", m.MissionID, m.Project, m.Profile, m.Status, where)
 	})
+}
+
+// waitWords is why a mission waits: the reason, and the mission that it waits for.
+func waitWords(w api.MissionWait) string {
+	if w.MissionID == "" {
+		return w.Reason
+	}
+
+	return w.Reason + ":" + w.MissionID
 }
 
 func (c *cli) missionFocus(args []string) error {
@@ -312,7 +335,12 @@ func (c *cli) missionStop(args []string) error {
 	}
 
 	return c.print(m, func() string {
-		return linef("stopped %s (%s)\n", m.MissionID, m.Status)
+		unsure := ""
+		if m.EndUnconfirmed {
+			unsure = " · end=unconfirmed: its agent may still run"
+		}
+
+		return linef("stopped %s (%s)%s\n", m.MissionID, m.Status, unsure)
 	})
 }
 
@@ -320,11 +348,12 @@ func (c *cli) missionReopen(args []string) error {
 	fs := flag.NewFlagSet("ink mission reopen", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	promptFlag := fs.String("prompt", "", "optional follow-up prompt")
+	shareFolder := fs.Bool("share-folder", false, "reopen also when another mission works in the folder")
 	skipPermissions := fs.Bool("skip-permissions", false, "auto-approve agent tool permissions (--dangerously-skip-permissions)")
 
 	pos, err := parseInterspersed(fs, args)
 	if err != nil || len(pos) != 1 {
-		return usageError{"mission reopen takes one argument: <mission-id> [--prompt P] [--skip-permissions]"}
+		return usageError{"mission reopen takes one argument: <mission-id> [--prompt P] [--share-folder] [--skip-permissions]"}
 	}
 
 	ctx, cancel := c.ctx()
@@ -333,6 +362,7 @@ func (c *cli) missionReopen(args []string) error {
 	m, err := c.client.ReopenMission(ctx, pos[0], api.ReopenMissionRequest{
 		Prompt:          *promptFlag,
 		SkipPermissions: *skipPermissions,
+		ShareFolder:     *shareFolder,
 	})
 	if err != nil {
 		return err

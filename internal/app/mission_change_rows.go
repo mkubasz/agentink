@@ -25,12 +25,20 @@ const (
 	noteNoStart    = "no_start"
 	noteBaseGone   = "base_gone"
 	noteIncomplete = "incomplete"
+	noteNotStarted = "not_started"
 )
 
 // missionChanges is the list as the record of the mission's folder has it. A
 // mission from before the hub kept one gets the comparison of that time.
 func (a *App) missionChanges(ctx context.Context, repo missionRepo, mission api.MissionView) (api.MissionChangesResponse, error) {
 	resp := api.MissionChangesResponse{Root: repo.Root, Base: missionChangesBase, BaseCommit: repo.head}
+
+	if mission.StartedAt == nil {
+		// What lies in the folder is somebody else's.
+		resp.Files, resp.Notes = []api.MissionChangedFile{}, append(resp.Notes, noteNotStarted)
+
+		return resp, nil
+	}
 
 	looking, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()

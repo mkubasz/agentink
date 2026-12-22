@@ -264,12 +264,10 @@ func (h *Handler) acquire(ctx context.Context) (release func(), err error) {
 // ErrNoRecord for a mission from before the hub kept one. With another error the
 // record holds what the last look found.
 func (h *Handler) Current(ctx context.Context, view api.MissionView) (domain.ChangeLog, error) {
-	release, err := h.acquire(ctx)
-	if err != nil {
-		return domain.ChangeLog{}, err
+	release, busy := h.acquire(ctx)
+	if busy == nil {
+		defer release()
 	}
-
-	defer release()
 
 	log, read, err := h.load(view)
 	kept := err == nil
@@ -283,6 +281,10 @@ func (h *Handler) Current(ctx context.Context, view api.MissionView) (domain.Cha
 		return log, err
 	case ended(log, view):
 		return log, nil
+	}
+
+	if busy != nil {
+		return log, busy
 	}
 
 	if err := h.look(ctx, view, &log, false); err != nil {

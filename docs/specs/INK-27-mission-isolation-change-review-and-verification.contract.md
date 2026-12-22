@@ -14,7 +14,7 @@ unchanged.
 | `MissionRunning` | `mission/<id>` | the existing `start_commit`, now also for a session registered from a hook |
 | `MissionFinished`, `MissionFailed`, `MissionStopped` | `mission/<id>` | `end_commit`, `end_dirty` (count); `MissionFailed` and `MissionStopped` also `end_unconfirmed` (bool) |
 | `MissionEndConfirmed` | `mission/<id>` | `by` (`rex` or `owner`): the folder of a mission with an unconfirmed end is free |
-| `MissionReopened` | `mission/<id>` | none; it clears the end and keeps the start |
+| `MissionReopened` | `mission/<id>` | `start_commit`, `start_dirty`: the reopen of a mission that ended in the queue is its start. Any other keeps its start, and the event repeats it. The event clears the end |
 | `MissionWorktreeRemoved` | `mission/<id>` | `dir`, `branch`, `branch_deleted` |
 | `ReviewCommentPut` | `review/<review-id>` | §4 |
 | `ReviewCommentRemoved` | `review/<review-id>` | `comment_id` |
@@ -94,6 +94,8 @@ sha256, `stat:…` for a file too big to read, or `blob:…` for a version on an
 - GIVEN the mission ended and somebody then edits `a.go` or commits `d.go`, THEN the list and the groups
   are unchanged, and an uncommitted `a.go` has `changed_after_end`.
 - GIVEN the mission is reopened, THEN the old start holds and the list grows again.
+- GIVEN the mission has not started, THEN the answer is 200 without files and with `notes: [not_started]`.
+- GIVEN that mission ended in the queue and is reopened, THEN its list begins at the reopen.
 - GIVEN a mission with no recorded start, THEN today's comparison is used and `notes` has `no_start`.
 - GIVEN `start_commit` is no longer in the repository, THEN the answer is 200 with `notes: [base_gone]`
   and only the uncommitted files.
@@ -137,14 +139,21 @@ content is raw, because the editor saves it back.
     launch is; 409 when the end is confirmed). The card says to close the agent's window first. Rex brings
     a pane back with an empty shell after its own restart, so this button is also the way out of that.
   - A `MissionFailed` or `MissionStopped` without the field frees the folder, as in old logs.
+  - While its handle is known, `POST /v1/missions/{id}/focus` shows its window, so that the owner can find
+    and close it. `ink mission stop` prints `end=unconfirmed: its agent may still run`.
+  - The agent's `session_end` hook is no proof of the end. The same session resumed outside Rex is one: the
+    mission goes on as a terminal session, which holds no folder, and its old pane is not asked about again.
+  - A terminal session whose stop Rex refused shows the same card and button, though it holds no folder: the
+    button then only lets the owner reopen it.
+  - It does not count in the limit of active missions.
 - **Who asks Rex again.** While a mission waits with `runtime` or `folder_unsure`, the dispatcher asks every
   30 s, outside its lock: a list of sessions for `runtime`, `Inspect` for `folder_unsure`. With nothing
   waiting it asks nothing. `Close()` ends it.
-- A terminal session does not hold the folder. The panel ticks the worktree box when any live mission or
+- A terminal session does not hold the folder, and a Scout starts whoever holds it. The panel ticks the worktree box when any live mission or
   session works there.
 - An unconfirmed mission itself cannot be reopened: 409 until Rex or the owner confirms its end.
-- Reopening a mission whose folder another mission holds answers 409 with that mission's id, unless
-  `share_folder` is set. The hub's data folder has no folder limit.
+- Reopening a mission whose folder another mission holds answers 409 with that mission's id in `mission_id`,
+  unless `share_folder` is set. Missions that only wait for the folder do not hold it: a reopen goes before them. The hub's data folder has no folder limit.
 - `worktree: true` is refused (422) for a mission that leads a spec: it has a `spec_id`, the `spec-flow`
   workflow, or the owner's own prompt has a `/spec` command: at the start or after whitespace, then `-`, a
   space or the end, so `docs/specs/…` does not count. The rule is one domain function, which INK-29
@@ -164,8 +173,9 @@ content is raw, because the editor saves it back.
   be the source. The prompt is composed again from the stored one; skills are looked up in the project
   folder, never in a worktree that does not exist yet.
   - GIVEN a mission waits and `inkd` restarts, THEN it still waits, and starts once when its folder is free.
-  - The restored queue starts moving only after the listeners are bound, so a second `inkd` on the same
-    data folder starts nothing.
+  - A hub holds a lock, `inkd.lock`, on its data folder. A second `inkd` on the same folder is refused
+    before it reads or writes there, also with other ports and another socket. The restored queue starts
+    moving only after the listeners are bound.
   - GIVEN Rex does not answer after the restart, THEN no restored mission starts or fails; they wait with
     `runtime` until Rex answers once. A mission launched meanwhile for another folder goes as today.
   - GIVEN a running mission and one failed `Inspect` at start-up, THEN that is one miss of the running
@@ -200,7 +210,7 @@ One open review per mission; `ReviewFinished` closes it and the next comment ope
 | `PUT /v1/missions/{id}/review/comments/{cid}` | panel only | 409 on a stale `revision` |
 | `DELETE /v1/missions/{id}/review/comments/{cid}` | panel only | 409 on a stale `revision` |
 | `POST /v1/missions/{id}/review/finish` | panel only | `verdict`, `note`, `revision` |
-| `POST /v1/reviews/{rid}/deliver` | panel only | one more attempt after a failure |
+| `POST /v1/reviews/{rid}/deliver` | panel only | one more attempt after a failure; `share_folder` (bool) reopens the mission also in a held folder |
 | `GET /v1/reviews/{rid}` | socket | what `ink review show <rid> [--json]` prints |
 
 - At most 200 comments a review, 4,000 characters a comment, 8,000 a note.
@@ -211,12 +221,15 @@ One open review per mission; `ReviewFinished` closes it and the next comment ope
   sides and `comments: {"<cid>": {"start_line":…,"end_line":…,"outdated":true?}}` for the open review.
 - A comment is saved with the `sha256` (side `new`) or `original_sha256` (side `old`) of that answer,
   never with `files[].sha256`, which may be `blob:…` or `stat:…`. New words keep its lines and version.
+- A review that a held folder stopped carries `delivery_held_by`, the id of the mission that holds it. The hub
+  works it out, with the reason, on each read; both are empty once nobody holds it. The panel then offers "Wyślij mimo to" beside "Wyślij ponownie".
 - A write with nothing to send still says `Content-Type: application/json`, or the guard answers 415.
 - Two columns are level at each change, not below a comment on unchanged lines between two changes.
 - The agent receives one line: `AgentInk review <rid> of mission <mid>: changes requested. Read it with:
   ink review show <rid>`. It MUST NOT contain a path or any comment or note text.
 - `accept` changes no file, branch or commit. With `close: true` (ticked by default) it also stops the
-  mission, which frees the folder.
+  mission, which frees the folder. When its end is not confirmed, the answer has `close_error` and not
+  `closed`.
 
 ## 5. Text
 

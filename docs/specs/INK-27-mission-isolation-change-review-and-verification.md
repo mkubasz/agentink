@@ -148,9 +148,9 @@ uncommitted: before task 4 look at `git status`, and ask the owner if they are s
 - [x] 3. The Changes tab: groups with reasons, branch switch, rebase, reopen, work after the end — Q4 · proved by `TestMissionChanges_`, `mission-changes.test.mjs`
 - [x] 4. Review in the panel: comments, outdated, finish, delivery state, accept closes the mission — INK-13 D1, D3 · proved by `mission-review.test.mjs`, `TestReviewAnchor_`
 - [x] 5. One sanitizer for CLI, API and panel · proved by `internal/platform/plaintext` tests, `TestCLI_CleansAgentText`, `plain-text.test.mjs`
-- [ ] 6. One mission per folder: waiting with a reason, start anyway, reserved by launch and reopen under one lock — Q2 · proved by `TestFolderLimit_`, `TestRequeue_`
-- [ ] 7. A folder is free after a confirmed end: lost, cut and stopped launches, "Zwolnij folder", reopen refused — Q2 · proved by `TestEndUnconfirmed_`, `mission-waiting.test.mjs`
-- [ ] 8. Waiting missions survive a restart: rebuilt from the log, nothing starts before Rex answers, launching off — Q2's note · proved by `TestRestoreQueue_`, `TestReconcile_`, `TestE2E_WaitingMissionSurvivesRestart`
+- [x] 6. One mission per folder: waiting with a reason, start anyway, reserved by launch and reopen under one lock — Q2 · proved by `TestFolderLimit_`, `TestRequeue_`
+- [x] 7. A folder is free after a confirmed end: lost, cut and stopped launches, "Zwolnij folder", reopen refused — Q2 · proved by `TestEndUnconfirmed_`, `mission-waiting.test.mjs`
+- [x] 8. Waiting missions survive a restart: rebuilt from the log, nothing starts before Rex answers, launching off — Q2's note · proved by `TestRestoreQueue_`, `TestReconcile_`, `TestE2E_WaitingMissionSurvivesRestart`
 - [ ] 9. A worktree at launch, also from a waiting card; refused for spec missions in one rule — Q1, Q5 · proved by `TestCreate_`, `TestWorktreeRule_`, `mission-worktree.test.mjs`, `TestE2E_TwoMissionsOneProject`
 - [ ] 10. Removing a worktree without losing work · proved by `TestRemove_`, `internal/agents/cleanworktree` tests
 

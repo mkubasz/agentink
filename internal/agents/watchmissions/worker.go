@@ -24,6 +24,8 @@ const (
 	defaultMissThreshold    = 3
 	defaultWatchConcurrency = 12
 	emitTimeout             = 5 * time.Second
+
+	reasonRestart = "interrupted during hub restart"
 )
 
 // Publisher emits mission lifecycle events to the event bus.
@@ -130,8 +132,9 @@ func (w *Worker) Handle(_ context.Context, e eventlog.Envelope) error {
 }
 
 // ReconcileOnce inspects any active missions left over after startup replay:
-// missions stuck in queued/launching fail cleanly, running missions are inspected
-// concurrently via a bounded worker pool, and still-running ones wake the poller.
+// one caught in its launch fails, one that waits goes on waiting when the queue can
+// launch it, and running missions are inspected concurrently via a bounded worker
+// pool. That look is the poll's first: a Rex that starts after the hub ends nothing.
 func (w *Worker) ReconcileOnce(ctx context.Context) {
 	if w.missions == nil {
 		return
@@ -156,12 +159,10 @@ func (w *Worker) ReconcileOnce(ctx context.Context) {
 	w.runPool(ctx, toInspect, func(m api.MissionView) {
 		res, err := w.runtime.Inspect(ctx, domain.HandleFromView(m))
 		if err != nil {
-			w.emitFailed(ctx, m, nil, fmt.Sprintf("reconcile failed: %v", err))
-
-			return
+			w.handlePollError(ctx, m, err)
 		}
 
-		if w.applyInspectResult(ctx, m, res) {
+		if err != nil || w.applyInspectResult(ctx, m, res) {
 			mu.Lock()
 			stillActive = true
 			mu.Unlock()
@@ -191,19 +192,18 @@ func (w *Worker) settleRestartLeftovers(ctx context.Context, active []api.Missio
 			continue
 		}
 
-		if m.Status == domain.MissionStatusQueued || m.Status == domain.MissionStatusLaunching || len(m.Handle) == 0 {
-			w.emitFailed(ctx, m, nil, "interrupted during hub restart")
-
-			continue
+		switch {
+		case m.Status == domain.MissionStatusQueued:
+			if !w.missions.IsWaiting(m.MissionID) {
+				w.emitFailed(ctx, m, nil, reasonRestart)
+			}
+		case m.Status == domain.MissionStatusLaunching, len(m.Handle) == 0:
+			w.emitLost(ctx, m, reasonRestart)
+		case w.runtime == nil:
+			w.emitLost(ctx, m, "agent runtime unavailable on restart")
+		default:
+			toInspect = append(toInspect, m)
 		}
-
-		if w.runtime == nil {
-			w.emitFailed(ctx, m, nil, "agent runtime unavailable on restart")
-
-			continue
-		}
-
-		toInspect = append(toInspect, m)
 	}
 
 	return toInspect
@@ -372,7 +372,7 @@ func (w *Worker) handlePollError(ctx context.Context, m api.MissionView, err err
 
 	if count >= w.missThreshold {
 		w.resetMisses(m.MissionID)
-		w.emitFailed(ctx, m, nil, fmt.Sprintf("runtime unreachable (%d consecutive poll misses): %v", count, err))
+		w.emitLost(ctx, m, fmt.Sprintf("runtime unreachable (%d consecutive poll misses): %v", count, err))
 	}
 }
 
@@ -483,6 +483,16 @@ func endState(ctx context.Context, m api.MissionView) domain.EndState {
 }
 
 func (w *Worker) emitFailed(ctx context.Context, m api.MissionView, exitCode *int, reason string) {
+	w.fail(ctx, m, domain.MissionFailedData{ExitCode: exitCode, Reason: reason})
+}
+
+// emitLost fails a mission that the hub knows nothing more about: its agent may still
+// run, so the mission keeps its folder.
+func (w *Worker) emitLost(ctx context.Context, m api.MissionView, reason string) {
+	w.fail(ctx, m, domain.MissionFailedData{Reason: reason, EndUnconfirmed: true})
+}
+
+func (w *Worker) fail(ctx context.Context, m api.MissionView, data domain.MissionFailedData) {
 	release, ok := w.tryEnd(m)
 	if !ok {
 		return
@@ -490,12 +500,9 @@ func (w *Worker) emitFailed(ctx context.Context, m api.MissionView, exitCode *in
 
 	defer release()
 
-	w.publish(ctx, domain.StreamProject(m.Project), m.MissionID, domain.EventMissionFailed, domain.MissionFailedData{
-		MissionID: m.MissionID,
-		ExitCode:  exitCode,
-		Reason:    reason,
-		EndState:  endState(ctx, m),
-	})
+	data.MissionID, data.EndState = m.MissionID, endState(ctx, m)
+
+	w.publish(ctx, domain.StreamProject(m.Project), m.MissionID, domain.EventMissionFailed, data)
 }
 
 func (w *Worker) publish(ctx context.Context, project, missionID, eventType string, payload any) {

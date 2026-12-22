@@ -42,11 +42,11 @@ func (h *Handler) HandleEvent(_ context.Context, e eventlog.Envelope) error {
 		return nil // an accepted one: the agent hears nothing
 	}
 
-	return h.courier.send(id)
+	return h.courier.send(delivery{review: id})
 }
 
 // Deliver sends a review once more, when the owner says so.
-func (h *Handler) Deliver(reviewID string) (api.MissionReview, error) {
+func (h *Handler) Deliver(reviewID string, req api.DeliverReviewRequest) (api.MissionReview, error) {
 	h.writes.Lock()
 	defer h.writes.Unlock()
 
@@ -55,18 +55,18 @@ func (h *Handler) Deliver(reviewID string) (api.MissionReview, error) {
 		return api.MissionReview{}, err
 	}
 
-	if err := h.courier.send(reviewID); err != nil {
+	if err := h.courier.send(delivery{review: reviewID, shareFolder: req.ShareFolder}); err != nil {
 		return api.MissionReview{}, err
 	}
 
-	return h.Show(reviewID)
+	return h.showLocked(reviewID)
 }
 
 // deliver is one attempt, with its outcome in the log.
-func (h *Handler) deliver(ctx context.Context, reviewID string) {
-	rev, ok := h.reviews.Get(reviewID)
+func (h *Handler) deliver(ctx context.Context, d delivery) {
+	rev, ok := h.reviews.Get(d.review)
 	if domain.DecideReviewDelivery(rev, ok) != nil {
-		h.courier.done(reviewID)
+		h.courier.done(d.review)
 
 		return
 	}
@@ -74,14 +74,21 @@ func (h *Handler) deliver(ctx context.Context, reviewID string) {
 	ctx, cancel := context.WithTimeout(ctx, deliveryTimeout)
 	defer cancel()
 
-	how, err := h.tell(ctx, rev)
+	how, err := h.tell(ctx, rev, d.shareFolder)
 
 	pubCtx, cancelPub := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
 	defer cancelPub()
 
 	eventType, data := domain.EventReviewDelivered, any(domain.ReviewDeliveredData{How: how})
 	if err != nil {
-		eventType, data = domain.EventReviewDeliveryFailed, domain.ReviewDeliveryFailedData{How: how, Reason: redact.Reason(err.Error())}
+		failed := domain.ReviewDeliveryFailedData{How: how, Reason: redact.Reason(err.Error())}
+
+		var held *domain.FolderHeldError
+		if errors.As(err, &held) {
+			failed.HeldBy = held.MissionID
+		}
+
+		eventType, data = domain.EventReviewDeliveryFailed, failed
 	}
 
 	// The review stops being sent and gets its outcome in one step: a page that
@@ -96,7 +103,7 @@ func (h *Handler) deliver(ctx context.Context, reviewID string) {
 	}
 }
 
-func (h *Handler) tell(ctx context.Context, rev api.MissionReview) (string, error) {
+func (h *Handler) tell(ctx context.Context, rev api.MissionReview, shareFolder bool) (string, error) {
 	m, ok := h.missions.Get(rev.MissionID)
 
 	how, err := domain.DecideReviewRoute(m, ok)
@@ -112,7 +119,7 @@ func (h *Handler) tell(ctx context.Context, rev api.MissionReview) (string, erro
 
 	line := domain.ReviewPrompt(rev.ID, rev.MissionID)
 	if how == domain.ReviewByReopen {
-		_, err = h.agent.Reopen(ctx, rev.MissionID, api.ReopenMissionRequest{Prompt: line})
+		_, err = h.agent.Reopen(ctx, rev.MissionID, api.ReopenMissionRequest{Prompt: line, ShareFolder: shareFolder})
 	} else {
 		_, err = h.agent.SendInput(ctx, rev.MissionID, api.SendMissionInputRequest{Text: line})
 	}
@@ -120,11 +127,17 @@ func (h *Handler) tell(ctx context.Context, rev api.MissionReview) (string, erro
 	return how, err
 }
 
+// delivery is one attempt that the owner asked for.
+type delivery struct {
+	review      string
+	shareFolder bool // an ended mission starts also where another one works
+}
+
 // courier runs deliveries on a few goroutines it owns, one at a time a review;
 // deliver calls done when its attempt is over.
 type courier struct {
-	deliver func(context.Context, string)
-	jobs    chan string
+	deliver func(context.Context, delivery)
+	jobs    chan delivery
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 
@@ -133,9 +146,9 @@ type courier struct {
 	inFlight map[string]struct{}
 }
 
-func newCourier(deliver func(context.Context, string)) *courier {
+func newCourier(deliver func(context.Context, delivery)) *courier {
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &courier{deliver: deliver, jobs: make(chan string, deliveryQueue), cancel: cancel, inFlight: map[string]struct{}{}}
+	c := &courier{deliver: deliver, jobs: make(chan delivery, deliveryQueue), cancel: cancel, inFlight: map[string]struct{}{}}
 
 	for range deliveryWorkers {
 		c.wg.Go(func() { c.loop(ctx) })
@@ -145,11 +158,11 @@ func newCourier(deliver func(context.Context, string)) *courier {
 }
 
 func (c *courier) loop(ctx context.Context) {
-	for id := range c.jobs {
+	for d := range c.jobs {
 		if c.stopping() {
-			c.done(id)
+			c.done(d.review)
 		} else {
-			c.deliver(ctx, id)
+			c.deliver(ctx, d)
 		}
 	}
 }
@@ -161,11 +174,11 @@ func (c *courier) done(id string) {
 	delete(c.inFlight, id)
 }
 
-func (c *courier) send(id string) error {
+func (c *courier) send(d delivery) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if _, busy := c.inFlight[id]; busy {
+	if _, busy := c.inFlight[d.review]; busy {
 		return ErrDeliveryInFlight
 	}
 
@@ -174,8 +187,8 @@ func (c *courier) send(id string) error {
 	}
 
 	select {
-	case c.jobs <- id:
-		c.inFlight[id] = struct{}{}
+	case c.jobs <- d:
+		c.inFlight[d.review] = struct{}{}
 
 		return nil
 	default:

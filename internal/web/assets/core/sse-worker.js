@@ -25,6 +25,8 @@ const EVENT_TYPES = [
   'MissionFailed',
   'MissionStopped',
   'MissionReopened',
+  'MissionRequeued',
+  'MissionEndConfirmed',
   'MissionStateChanged',
   'MissionRuntimeUpdated',
   'MissionBranchChanged',

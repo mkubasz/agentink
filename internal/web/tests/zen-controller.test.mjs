@@ -848,11 +848,15 @@ test('zen-controller: Orders/{{var}} command picker inserts & selects placeholde
   const nowMs = Date.parse('2026-12-21T12:00:00Z');
   const storage = createMemoryStorage();
   const sent = [];
+  const focused = [];
+  let launch = true;
   const { doc, viewZen } = installTestEnv(t);
 
   const missions = [
     { mission_id: 'm-run', profile: 'claude', project: 'alpha', status: 'running', activity_state: 'awaiting_prompt', updated_at: '2026-12-21T11:59:00Z' },
     { mission_id: 'm-ext', profile: 'claude', project: 'alpha', status: 'running', runtime_kind: 'external', activity_state: 'working', updated_at: '2026-12-21T11:58:00Z' },
+    { mission_id: 'm-wait', profile: 'claude', project: 'alpha', status: 'queued', waits_for: { reason: 'slots' }, updated_at: '2026-12-21T11:57:00Z' },
+    { mission_id: 'm-lost', profile: 'claude', project: 'alpha', status: 'stopped', end_unconfirmed: true, runtime_kind: 'rex', handle: { block_id: 'b1' }, updated_at: '2026-12-21T11:56:00Z' },
   ];
   const orders = [
     {
@@ -870,11 +874,13 @@ test('zen-controller: Orders/{{var}} command picker inserts & selects placeholde
     now: () => nowMs,
     getMissions: () => missions,
     getOrders: () => orders,
-    getHubStatus: () => ({ agent_launch_enabled: true }),
+    getHubStatus: () => ({ agent_launch_enabled: launch }),
     sendMissionInput: async (missionId, payload) => {
       sent.push({ missionId, payload });
       return true;
     },
+    stopMission: async () => {},
+    focusMission: async (id) => focused.push(id),
     apiFetch: async () => ({}),
   });
   ctrl.bindEvents();
@@ -903,12 +909,40 @@ test('zen-controller: Orders/{{var}} command picker inserts & selects placeholde
   assert.deepEqual(sent, [{ missionId: 'm-run', payload: 'Review {{spec_id}} and check {{gate}}.' }]);
   assert.equal(chatInput.value, '');
 
+  const findButton = (label) => viewZen.querySelectorAll('button').find((n) => textOf(n) === label);
+  const findStop = () => findButton('Stop');
+
   // Switch to external mission -> read-only composer with explicit reason
   ctrl.selectMission('m-ext');
   assert.equal(chatInput.disabled, true);
   assert.equal(doc.getElementById('zen-chat-send').disabled, true);
   assert.equal(doc.getElementById('zen-readonly-banner').hidden, false);
   assert.match(doc.getElementById('zen-readonly-reason').textContent, /external/i);
+  assert.ok(!findButton('Focus'), 'its window is not one of Rex');
+
+  ctrl.selectMission('m-wait');
+  assert.match(doc.getElementById('zen-readonly-reason').textContent, /^Waits for a place/);
+
+  launch = false;
+  missions[2] = { ...missions[2], waits_for: { reason: 'launching_off' } };
+  ctrl.selectMission('m-run');
+  assert.ok(!findStop(), 'the hub would refuse');
+  ctrl.selectMission('m-wait');
+  assert.match(doc.getElementById('zen-readonly-reason').textContent, /launching agents is off/);
+  assert.ok(findStop(), 'one that waits can be stopped with launching off');
+  launch = true;
+
+  const findReopen = () => doc.getElementById('zen-readonly-banner').children.find((n) => n.tagName === 'BUTTON');
+  ctrl.selectMission('m-lost');
+  assert.match(doc.getElementById('zen-readonly-reason').textContent, /agent may still run.*close its window first/i);
+  assert.equal(findReopen().hidden, true);
+  assert.ok(!findStop(), 'it has ended');
+  findButton('Focus').click();
+  assert.deepEqual(focused, ['m-lost'], 'its window is the one to close');
+  ctrl.selectMission('m-run');
+  launch = false;
+  ctrl.selectMission('m-lost');
+  assert.match(doc.getElementById('zen-readonly-reason').textContent, /agent may still run.*launching agents is on again/);
 
   ctrl.setVisible(false);
 });
@@ -1208,6 +1242,57 @@ test('zen-controller: Diff mounts beside open Steward without closing it, expose
   assert.equal(doc.getElementById('zen-chat-input').value, 'Line 42: tighten error check');
 
   ctrl.setVisible(false);
+});
+
+test('zen-controller: the open Diff of a waiting mission is read again when it starts', async (t) => {
+  let reads = 0;
+  let readOther = 0;
+  const { viewZen } = installTestEnv(t, {
+    fetchHandler: async (url) => {
+      if (url.includes('/v1/missions/m-wait/changes')) reads += 1;
+      if (url.includes('/v1/missions/m-other/changes')) readOther += 1;
+      return { ok: true, status: 200, json: async () => ({ files: [], records: [], next_after: 0 }) };
+    },
+  });
+  const missions = [{ mission_id: 'm-wait', profile: 'claude', project: 'agentink', status: 'queued', updated_at: '2026-12-21T11:59:00Z' }];
+  const ctrl = createZenController({
+    rootEl: viewZen, storage: createMemoryStorage(), now: () => Date.parse('2026-12-21T12:00:00Z'),
+    getMissions: () => missions, getPendingInbox: () => [], getHubStatus: () => ({ agent_launch_enabled: true }),
+  });
+  ctrl.bindEvents();
+  t.after(() => ctrl.setVisible(false));
+  ctrl.setVisible(true);
+  viewZen.querySelector('[data-zen-subview="diff"]').click();
+  await flush(20);
+  const waiting = reads;
+  ctrl.render();
+  await flush(20);
+  assert.equal(reads, waiting, 'nothing has changed');
+
+  missions[0] = { ...missions[0], status: 'launching', started_at: '2026-12-21T12:00:01Z' };
+  ctrl.render();
+  await flush(20);
+  assert.ok(reads > waiting, 'it has a list from now on');
+
+  const started = reads;
+  missions[0] = { ...missions[0], status: 'running' };
+  ctrl.render();
+  await flush(20);
+  assert.equal(reads, started, 'a list that is there is not thrown away');
+
+  missions.push({ ...missions[0], mission_id: 'm-other' });
+  ctrl.render();
+  ctrl.selectMission('m-other');
+  viewZen.querySelector('[data-zen-subview="diff"]').click();
+  await flush(20);
+  const others = [reads, readOther];
+  assert.ok(readOther > 0);
+  ctrl.selectMission('m-wait');
+  await flush(20);
+  assert.ok(reads > others[0], 'each mission has a list of its own');
+  ctrl.selectMission('m-other');
+  await flush(20);
+  assert.ok(readOther > others[1]);
 });
 
 test('zen-controller: handleEscape yields to open modal <dialog open> and leaves Diff & inline decision state untouched', async (t) => {

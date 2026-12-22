@@ -50,6 +50,7 @@ const STR = {
       base_gone: 'the commit it started from is no longer in the repository: only uncommitted files are here',
       dir_gone: 'its folder is gone: the files come from its commits',
       incomplete: 'a look at the folder failed: some files may be missing or without an author',
+      not_started: 'the mission has not started, so it has changed nothing',
     },
     truncated: 'the list is cut',
     base: (c) => `against HEAD ${c}: the branch has no commit from before the mission`,
@@ -112,6 +113,7 @@ const STR = {
       base_gone: 'commita startowego nie ma już w repozytorium: są tu tylko pliki bez commita',
       dir_gone: 'folderu misji już nie ma: pliki pochodzą z jej commitów',
       incomplete: 'odczyt folderu się nie udał: może brakować plików albo ich autora',
+      not_started: 'misja jeszcze nie ruszyła, więc nic nie zmieniła',
     },
     truncated: 'lista jest ucięta',
     base: (c) => `względem HEAD ${c}: na gałęzi nie ma commita sprzed misji`,
@@ -126,7 +128,7 @@ const STR = {
     hostTooLarge: 'Plik za duży: maszyna nie wysłała jego diffu.',
     hostOffline: (h) => `Maszyna ${h} jest rozłączona: jej pliki da się przeczytać, gdy wróci.`,
     hostSlow: (h) => `${h} nie odpowiedziała w 15 s.`,
-    outside: 'Plik jest poza katalogiem misji.',
+    outside: 'Plik jest poza folderem misji.',
     chunk: (i, n) => (n === 0 ? 'Brak zmian' : `Zmiana ${i} z ${n}`),
     prevChunk: 'Poprzednia zmiana (p)',
     nextChunk: 'Następna zmiana (n)',
@@ -170,6 +172,33 @@ export function listNotes(data, lang) {
   const t = text(lang);
   const out = (data?.notes ?? []).map((n) => t.notes[n] ?? n);
   return data?.truncated ? [...out, t.truncated] : out;
+}
+
+/** What stands above the list: how much changed since when, and what the list lacks. */
+export function listSummary(data, lang) {
+  const t = text(lang);
+  const n = data?.files?.length ?? 0;
+  const bits = [];
+  if (n || !data) bits.push(t.files(n), `+${data?.additions ?? 0} −${data?.deletions ?? 0}`, comparedWith(data, lang));
+  else if (hasStarted(data)) bits.push(isRecorded(data) ? t.recordedEmpty : t.empty);
+  return [...bits, ...listNotes(data, lang), ...changesHostNotes(data)].filter(Boolean).join(' · ');
+}
+
+const hasStarted = (data) => !data?.notes?.includes('not_started');
+
+/** Whether the file opens with lines to comment on. */
+export function commentable(f) {
+  return f.status !== 'deleted' && !f.binary;
+}
+
+/** The files where a comment of the review can be shown. */
+export function commentablePaths(data) {
+  return new Set((data?.files ?? []).filter(commentable).map((f) => f.path));
+}
+
+/** What the review's bar must know of the mission. */
+export function reviewContext(data, live) {
+  return { host: data?.host ?? '', isLive: live, paths: commentablePaths(data) };
 }
 
 /** The file's text and its original at the commit the list compares it with. */
@@ -304,7 +333,7 @@ export function nextFilePath(order, current, step) {
 }
 
 export function changesTabLabel(data) {
-  if (!data) return '';
+  if (!data || !hasStarted(data)) return '';
   const n = data.files?.length ?? 0;
   if (!n) return '0';
   return `${n} · +${data.additions ?? 0} −${data.deletions ?? 0}`;
@@ -524,11 +553,7 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     }
     const d = state.data;
     const files = d?.files ?? [];
-    const bits = [t.files(files.length), `+${d?.additions ?? 0} −${d?.deletions ?? 0}`];
-    if (!files.length && d) bits.splice(0, 2, isRecorded(d) ? t.recordedEmpty : t.empty);
-    else bits.push(comparedWith(d));
-    bits.push(...listNotes(d), ...changesHostNotes(d));
-    refs.summary.textContent = bits.filter(Boolean).join(' · ');
+    refs.summary.textContent = listSummary(d);
     const seen = files.filter((f) => viewedState(state.viewed, f) === 'viewed').length;
     refs.progress.textContent = files.length ? t.viewedOf(seen, files.length) : '';
   }
@@ -610,11 +635,7 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
   }
 
   function renderReview() {
-    refs.review?.update(state.review?.store ?? null, {
-      host: state.data?.host ?? '',
-      isLive: isLive(state.missionId),
-      paths: new Set((state.data?.files ?? []).map((f) => f.path)),
-    });
+    refs.review?.update(state.review?.store ?? null, reviewContext(state.data, isLive(state.missionId)));
   }
 
   /** The mission's review changed, here or in another window. */
@@ -695,7 +716,7 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     refs.meta.replaceChildren(...fileMeta(f, viewedState(state.viewed, f)).map((m) => el('span', { class: m.class }, m.text)));
     refs.viewedBox.checked = viewedState(state.viewed, f) === 'viewed';
     // Neither has lines to comment on, and a machine's files are not on this Mac.
-    refs.comment.disabled = f.status === 'deleted' || Boolean(f.binary) || Boolean(state.data?.host);
+    refs.comment.disabled = !commentable(f) || Boolean(state.data?.host);
     refs.window.disabled = refs.comment.disabled || typeof onOpenFile !== 'function';
     refs.unified.setAttribute('aria-pressed', String(state.mode === 'unified'));
     refs.split.setAttribute('aria-pressed', String(state.mode === 'split'));

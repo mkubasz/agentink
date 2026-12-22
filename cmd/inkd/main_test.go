@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/filelock"
 )
 
 func TestRun_NonLoopbackHTTPListenFailsSynchronouslyWithoutHanging(t *testing.T) {
@@ -41,6 +42,38 @@ func TestRun_NonLoopbackHTTPListenFailsSynchronouslyWithoutHanging(t *testing.T)
 
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("run took %v, want immediate failure", elapsed)
+	}
+}
+
+func TestRun_OneHubOnADataDirectory(t *testing.T) {
+	t.Parallel()
+
+	const toggleOff = "off"
+
+	tmp := t.TempDir()
+
+	lock, err := filelock.Try(filepath.Join(tmp, "inkd.lock")) // as a hub that works there
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close() //nolint:errcheck // only a lock
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
+	var stderr bytes.Buffer
+
+	code := run(ctx, []string{
+		"--data=" + tmp, "--socket", filepath.Join(tmp, "other.sock"), "--http-listen", toggleOff, "--webdav-listen", toggleOff,
+		"--render", toggleOff, "--obsidian-backup", toggleOff, "--rex-bin", toggleOff,
+	}, &bytes.Buffer{}, &stderr)
+
+	if code != 1 || !strings.Contains(stderr.String(), "another inkd works on the data in "+tmp) {
+		t.Fatalf("exit code = %d, stderr = %q, want a refusal that names the directory", code, stderr.String())
+	}
+
+	if files, _ := filepath.Glob(filepath.Join(tmp, "*")); len(files) != 1 {
+		t.Fatalf("the second hub touched the data: %v", files)
 	}
 }
 

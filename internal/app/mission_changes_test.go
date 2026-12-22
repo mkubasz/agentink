@@ -69,7 +69,7 @@ func changesRepo(t *testing.T) string {
 	return repo
 }
 
-// seedChangesMission registers the project at repo, queues a mission in cwd
+// seedChangesMission registers the project at repo, starts a mission in cwd
 // and reports a finished Write of each path, as the agent named it.
 func seedChangesMission(t *testing.T, a *app.App, repo, cwd string, writes ...string) string {
 	t.Helper()
@@ -78,26 +78,21 @@ func seedChangesMission(t *testing.T, a *app.App, repo, cwd string, writes ...st
 	regBody, _ := json.Marshal(api.RegisterProjectRequest{Slug: changesProject, Name: changesProject, Path: repo})
 	doJSONRequest(t, h, http.MethodPost, "/v1/projects", string(regBody), http.StatusCreated, nil)
 
-	return queueChangesMission(t, a, cwd, writes...)
+	return startChangesMission(t, a, cwd, writes...)
 }
 
-// queueChangesMission adds a mission of the registered project whose agent
-// wrote the given paths.
-func queueChangesMission(t *testing.T, a *app.App, cwd string, writes ...string) string {
+// startChangesMission adds a mission of the registered project whose agent
+// wrote the given paths, from before the hub kept a record of the folder.
+func startChangesMission(t *testing.T, a *app.App, cwd string, writes ...string) string {
 	t.Helper()
 
 	h := a.Handler()
 	now := time.Now().UTC()
-	missionID := eventlog.NewID(now)
-	queued, _ := json.Marshal(agentsdomain.MissionQueuedData{
-		MissionID: missionID, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: agentsdomain.RuntimeKindRex,
-	})
+	missionID := queueChangesMission(t, a, cwd, now)
 
-	if err := a.Bus().Publish(context.Background(), eventlog.Envelope{
-		ID: eventlog.NewID(now), Type: agentsdomain.EventMissionQueued, At: now,
-		Project: changesProject, Subject: "mission/" + missionID, Rev: 1, Data: queued,
-	}); err != nil {
-		t.Fatalf("publish MissionQueued: %v", err)
+	running, _ := json.Marshal(agentsdomain.MissionRunningData{MissionID: missionID, RuntimeKind: agentsdomain.RuntimeKindRex})
+	if err := a.ApplyOld(missionEvent(missionID, agentsdomain.EventMissionRunning, now, running)); err != nil {
+		t.Fatal(err)
 	}
 
 	for i, path := range writes {
@@ -110,6 +105,34 @@ func queueChangesMission(t *testing.T, a *app.App, cwd string, writes ...string)
 	}
 
 	return missionID
+}
+
+// queueChangesMission adds a mission that waits in the queue.
+func queueChangesMission(t *testing.T, a *app.App, cwd string, now time.Time) string {
+	t.Helper()
+
+	missionID := eventlog.NewID(now)
+	queued, _ := json.Marshal(agentsdomain.MissionQueuedData{
+		MissionID: missionID, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: agentsdomain.RuntimeKindRex,
+	})
+
+	publishMission(t, a, missionEvent(missionID, agentsdomain.EventMissionQueued, now, queued))
+
+	return missionID
+}
+
+func missionEvent(missionID, eventType string, at time.Time, data []byte) eventlog.Envelope {
+	return eventlog.Envelope{
+		ID: eventlog.NewID(at), Type: eventType, At: at, Project: changesProject, Subject: "mission/" + missionID, Rev: 1, Data: data,
+	}
+}
+
+func publishMission(t *testing.T, a *app.App, e eventlog.Envelope) {
+	t.Helper()
+
+	if err := a.Bus().Publish(context.Background(), e); err != nil {
+		t.Fatalf("publish %s: %v", e.Type, err)
+	}
 }
 
 func newChangesApp(t *testing.T) *app.App {
@@ -348,6 +371,27 @@ func TestMissionChanges_AgentFilesStayAfterCommit(t *testing.T) {
 	doJSONRequest(t, a.Handler(), http.MethodGet, "/v1/files/content?"+query.Encode(), "", http.StatusBadRequest, nil)
 }
 
+// What lies in the folder before a mission starts is somebody else's.
+func TestMissionChanges_MissionThatHasNotStarted(t *testing.T) {
+	t.Parallel()
+
+	a, repo := newChangesApp(t), changesRepo(t)
+	seedChangesMission(t, a, repo, repo)
+
+	now := time.Now().UTC()
+	missionID := queueChangesMission(t, a, repo, now)
+
+	for _, when := range []string{"while it waits", "stopped in the queue"} {
+		resp := missionChanges(t, a, missionID)
+		if resp.Files == nil || len(resp.Files) != 0 || !slices.Equal(resp.Notes, []string{"not_started"}) || resp.StartCommit != "" {
+			t.Errorf("%s: %q, notes %q, start %q, want nothing but the note", when, changeRows(resp), resp.Notes, resp.StartCommit)
+		}
+
+		stopped, _ := json.Marshal(agentsdomain.MissionStoppedData{MissionID: missionID})
+		publishMission(t, a, missionEvent(missionID, agentsdomain.EventMissionStopped, now, stopped))
+	}
+}
+
 // A file the agent put back to what it was is no change of the mission, unless
 // it still waits to be committed.
 func TestMissionChanges_RevertedAgentFile(t *testing.T) {
@@ -534,7 +578,7 @@ func TestMissionChanges_CriticalModulesInWorktreeAndSubfolder(t *testing.T) {
 		t.Errorf("project below the root: marked files = %q, want %q", got, want)
 	}
 
-	inWorktree := queueChangesMission(t, a, worktree)
+	inWorktree := startChangesMission(t, a, worktree)
 	writeFileWithDirs(t, filepath.Join(worktree, "backend", "core", "new.go"), "package core\n")
 
 	if got, want := markedRows(missionChanges(t, a, inWorktree)), []string{`backend/core/new.go "Event log" unknown`}; !slices.Equal(got, want) {

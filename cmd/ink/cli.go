@@ -57,10 +57,10 @@ Commands:
   module ls [--project P]                 the owner's module map + uncommitted files of critical modules here
   mission ls [--project P] [--status S] [--limit N]
   mission preview [--project P] [--profile agy] [--workflow W] [--tag T] "<prompt>"
-  mission launch [--project P] [--profile agy] [--spec-id ID] [--idempotency-key K] "<prompt>"
+  mission launch [--project P] [--profile agy] [--spec-id ID] [--idempotency-key K] [--share-folder] "<prompt>"
   mission show <mission-id> [--after N]   the mission's activity timeline (also a Scout expedition id)
   mission resume <mission-id>             where a session left off + answered vs pending questions
-  mission reopen <mission-id> [--prompt P]  reopen/resume a closed mission in Rex
+  mission reopen <mission-id> [--prompt P] [--share-folder]  reopen/resume a closed mission in Rex
   mission focus <mission-id>              focus mission pane in Rex
   mission stop <mission-id>               stop mission pane cleanly in Rex
   review show <review-id>                 the owner's review of a mission's changes: verdict, note, comments

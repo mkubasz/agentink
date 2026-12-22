@@ -11,13 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 
 	"google.golang.org/grpc/connectivity"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
+	"github.com/mkubasz/agentink/internal/platform/filelock"
 	"github.com/mkubasz/agentink/internal/platform/grpcapi"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
@@ -217,12 +217,12 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 
 // lockDir makes sure that one daemon writes the spool and the ledger.
 func lockDir(dataDir string) (*os.File, error) {
-	f, err := lockFile(filepath.Join(dataDir, "host", "daemon.lock"), syscall.LOCK_EX|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
+	f, err := filelock.Try(filepath.Join(dataDir, "host", "daemon.lock"))
+	if errors.Is(err, filelock.ErrHeld) {
 		return nil, ErrRunning
 	}
 
-	return f, err
+	return f, err //nolint:wrapcheck // the error names the lock
 }
 
 // Close lets the data directory go.

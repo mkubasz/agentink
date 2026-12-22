@@ -5,19 +5,25 @@ import {
   fileMeta,
   changeNotes,
   changesTabLabel,
+  commentable,
   comparedWith,
   contentQuery,
   fileVersion,
   groupChanges,
   listNotes,
+  commentablePaths,
+  createMissionChanges,
+  listSummary,
   loadViewed,
   nextFilePath,
   relativeTo,
+  reviewContext,
   shownPath,
   toolWritePath,
   viewedState,
   writeViewed,
 } from '../assets/mission-changes.js';
+import { all, button, el, installDocument, node } from './small-document.mjs';
 
 function memoryStorage() {
   const map = new Map();
@@ -69,6 +75,46 @@ test('changesTabLabel counts files and lines', () => {
   assert.equal(changesTabLabel({ files, additions: 37, deletions: 1 }), '3 · +37 −1');
   assert.equal(changesTabLabel({ files: [] }), '0');
   assert.equal(changesTabLabel(null), '');
+  assert.equal(changesTabLabel({ files: [], notes: ['not_started'] }), '', 'there is nothing to count yet');
+});
+
+test('the head says that a mission that has not started has changed nothing', () => {
+  const head = { base_commit: 'bbbbbbb2222', files: [], additions: 0, deletions: 0 };
+  assert.equal(listSummary({ ...head, notes: ['not_started'] }, 'en'), 'the mission has not started, so it has changed nothing');
+  assert.equal(listSummary({ ...head, notes: ['not_started'] }, 'pl'), 'misja jeszcze nie ruszyła, więc nic nie zmieniła');
+  assert.equal(listSummary(head, 'en'), 'No changes since the mission started.');
+  assert.match(listSummary({ ...head, notes: ['no_start'] }, 'en'), /^No changes: this agent’s files/);
+  assert.match(listSummary({ ...head, host: 'mini' }, 'en'), /mini/, 'it says which machine the list comes from');
+  assert.match(listSummary({ ...head, files, additions: 37, deletions: 1 }, 'en'), /^3 files · \+37 −1 · since the mission started/);
+});
+
+test('only a file with lines to show can be commented on', () => {
+  const some = [files[0], { ...files[0], path: 'gone.go', status: 'deleted' }, { ...files[0], path: 'logo.png', binary: true }];
+  assert.deepEqual(some.map(commentable), [true, false, false]);
+  assert.deepEqual([...commentablePaths({ files: some })], [files[0].path]);
+  assert.equal(commentablePaths(null).size, 0);
+  assert.deepEqual(reviewContext({ files: some }, false), { host: '', isLive: false, paths: new Set([files[0].path]) });
+  assert.deepEqual(reviewContext({ files: some, host: 'studio' }, true), { host: 'studio', isLive: true, paths: new Set([files[0].path]) });
+  assert.deepEqual(reviewContext(null, true), { host: '', isLive: true, paths: new Set() });
+});
+
+test('a comment on a file that was deleted meanwhile can only be deleted in the pane', async (t) => {
+  installDocument(t, 'en');
+  const pane = node();
+  const open = { review_id: 'R1', status: 'open', comments: [{ comment_id: 'C1', path: 'gone.go', side: 'new', start_line: 1, end_line: 1, text: 'why?' }] };
+  t.mock.method(globalThis, 'fetch', async (url) => Response.json(
+    String(url).endsWith('/reviews')
+      ? { mission_id: 'M7', revision: 1, open, finished: [] }
+      : { mission_id: 'M7', root: '/shop', files: [{ ...files[0], path: 'gone.go', status: 'deleted' }], deletions: 1 },
+  ));
+  const changes = createMissionChanges({ el, paneEl: pane, storage: memoryStorage(), isLive: () => false });
+  await changes.show('M7');
+  await new Promise(setImmediate);
+  button(pane, 'Finish review').listeners.click();
+  const [row] = all(pane, (n) => n.tagName === 'LI' && n.textContent.includes('gone.go:L1'));
+  assert.ok(button(row, 'Delete'));
+  assert.equal(button(row, 'Show'), undefined);
+  changes.hide();
 });
 
 test('toolWritePath reads the written path from a clipped Write/Edit input', () => {

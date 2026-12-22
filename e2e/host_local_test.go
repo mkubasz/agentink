@@ -336,16 +336,7 @@ func (r *hostRig) startHub() {
 	r.t.Helper()
 
 	_ = os.Remove(r.hub.path("d.sock"))
-	_, r.stopHub = r.hub.start(syscall.SIGTERM, "inkd", binary(r.t, "inkd"), "--host-listen", r.addr, "--http-listen", freeAddr(r.t), "--webdav-listen", "off",
-		"--render", "off", "--obsidian-backup", "off", "--steward-offline", "--enable-agent-launch")
-	waitFor(r.t, 20*time.Second, func() bool { // the file is there at bind, before listen
-		c, err := (&net.Dialer{}).DialContext(r.t.Context(), "unix", r.hub.path("d.sock"))
-		if err == nil {
-			_ = c.Close()
-		}
-
-		return err == nil
-	})
+	r.stopHub = r.hub.startInkd("--host-listen", r.addr, "--enable-agent-launch")
 }
 
 // startVPS starts the daemon, also again, and waits for the hub to see it.

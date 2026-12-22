@@ -498,6 +498,34 @@ func TestMissionChanges_ReopenedMission(t *testing.T) {
 	)
 }
 
+// A mission that was stopped in the queue starts when it is reopened.
+func TestMissionChanges_ReopenedAfterAStopInTheQueue(t *testing.T) {
+	t.Parallel()
+
+	s := newChangesStage(t, nil, "a.go", "b.go", "c.go")
+	s.finish(5)
+
+	s.id = eventlog.NewID(s.at(10))
+	s.event(s.id, agentsdomain.EventMissionQueued, 10, agentsdomain.MissionQueuedData{
+		MissionID: s.id, Project: changesProject, Cwd: s.dir, Profile: testCLIClaude, RuntimeKind: agentsdomain.RuntimeKindRex,
+	})
+	s.event(s.id, agentsdomain.EventMissionStopped, 20, agentsdomain.MissionStoppedData{MissionID: s.id})
+	s.commits(30, "one\nowner\n", "b.go")
+	s.save("c.go", "one\nowner\n", 40)
+
+	start := s.head()
+	s.event(s.id, agentsdomain.EventMissionReopened, 100, agentsdomain.MissionReopenedData{
+		MissionID: s.id, StartCommit: start, StartDirty: 1, Reason: agentsdomain.ReopenedByOwner,
+	})
+	s.settled(s.id)
+
+	s.does(110, "one\ntwo\n", "a.go")
+	s.want("after the reopen", map[string]string{start: atStart},
+		"a.go modified +1 -0 mission(commit,mtime) start..disk",
+		"c.go modified +1 -0 before start..disk",
+	)
+}
+
 func TestMissionChanges_FirstCommitOfTheRepository(t *testing.T) {
 	t.Parallel()
 
@@ -531,7 +559,7 @@ func TestMissionChanges_NotesOfWhatIsMissing(t *testing.T) {
 	names := map[string]string{s.head(): "head"}
 
 	// A mission from before the hub kept where one starts.
-	old := queueChangesMission(t, s.a, s.dir, "a.go")
+	old := startChangesMission(t, s.a, s.dir, "a.go")
 	begun, _ := json.Marshal(api.MissionActivity{
 		At: time.Now().UTC(), MissionID: old, Project: changesProject, Agent: testCLIClaude,
 		Kind: api.ActivityToolStart, Tool: "Write", Input: &api.ClippedText{Text: `{"file_path":"b.go"}`}, // and nothing says that it wrote

@@ -154,6 +154,7 @@ const LAUNCHED = { mission_id: 'mis-new', project: 'agentink', profile: 'claude'
 function launchHarness(t, { view = 'village', projectFilter = '', launch = async () => LAUNCHED, refreshFails = false, files = [], controller = {} } = {}) {
   const $ = installDocument(t, DIALOG_IDS);
   const calls = [];
+  const banners = [];
   const state = {
     view,
     project: projectFilter,
@@ -173,7 +174,7 @@ function launchHarness(t, { view = 'village', projectFilter = '', launch = async
       calls.push(['launch', url, JSON.parse(opts.body).prompt]);
       return launch(url);
     },
-    showBanner: () => {},
+    showBanner: (text) => banners.push(text),
     shellQuote: (s) => `'${s}'`,
     normalizeTags: () => [],
     workflowForProject: () => ({ id: 'spec-flow' }),
@@ -207,7 +208,7 @@ function launchHarness(t, { view = 'village', projectFilter = '', launch = async
   $('m-profile').value = 'claude';
   $('m-prompt').value = 'Build the thing';
   $('mission-dialog').open = true;
-  return { $, calls, state, ctrl, attachments };
+  return { $, calls, state, ctrl, attachments, banners };
 }
 
 test('launch from the village closes the dialog, empties the prompt and opens the new mission', async (t) => {
@@ -221,6 +222,14 @@ test('launch from the village closes the dialog, empties the prompt and opens th
   assert.equal(attachments.hasItems(), false);
   // Selecting a run the list does not hold yet falls back to the first run.
   assert.deepEqual(calls.filter(([name]) => name === 'selectRun'), [['selectRun', 'mis-new', true]]);
+});
+
+test('a launch that has to wait says for what, and does not say that it runs', async (t) => {
+  const launch = async () => ({ ...LAUNCHED, status: 'queued', waits_for: { reason: 'slots' } });
+  const { ctrl, banners } = launchHarness(t, { launch });
+  await ctrl.submitMissionLaunch();
+  assert.equal(banners.length, 1);
+  assert.match(banners[0], /^Waits for a place/);
 });
 
 test('launch widens a project filter that would hide the new mission, before the refresh', async (t) => {

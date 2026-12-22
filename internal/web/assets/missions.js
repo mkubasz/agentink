@@ -6,6 +6,7 @@ import { setChildren } from '/assets/core/dom.js';
 import { attachComposerEnhancements } from '/assets/attachments.js';
 import { renderMarkdown } from '/assets/markdown.js';
 import { missionHostView, renderHostsPanel, renderMissionHost } from '/assets/hosts.js';
+import { canFocus, canStop, changesKey, waitText, waitView } from '/assets/app/mission-waiting.js';
 import { isTerminalStatus } from '/assets/app/zen-state.js';
 import { changesTabLabel, createMissionChanges } from '/assets/mission-changes.js';
 import { bindImeSafeEnterSubmit, createTimelineView, permissionQuickActions } from '/assets/mission-timeline.js';
@@ -178,6 +179,8 @@ export function createMissionsController(deps) {
     focusMission,
     stopMission,
     reopenMission,
+    requeueMission,
+    releaseMission,
     sendMissionInput,
     focusExpedition,
     stopExpedition,
@@ -343,8 +346,9 @@ export function createMissionsController(deps) {
     if (resumePanel) resumePanel.hidden = !isMission || tab !== 'resume';
     if (isMission) refreshChangesCount(run);
     if (tab === 'changes' && ui.visible) {
-      if (ui.changesFor !== run.id || land) {
-        ui.changesFor = run.id;
+      const shown = changesKey(run.raw);
+      if (ui.changesFor !== shown || land) {
+        ui.changesFor = shown;
         void ensureChanges()?.show(run.id, land ?? {});
       }
       return;
@@ -415,6 +419,7 @@ export function createMissionsController(deps) {
       finished_at: m.finished_at || '',
       exit_code: m.exit_code,
       reason: m.reason || '',
+      wait: waitView(m, getMissions(), undefined, Boolean(getHubStatus()?.agent_launch_enabled)),
       is_active: active,
       is_waiting: waiting || needsPerm,
       needs_permission: needsPerm,
@@ -422,10 +427,10 @@ export function createMissionsController(deps) {
       host: m.host || '',
       remote_dir: m.remote_dir || '',
       // A machine's window is not on this Mac, and a reopen would launch here.
-      can_focus: m.status === 'running' && Boolean(getHubStatus()?.agent_launch_enabled) && m.runtime_kind !== 'external' && !m.host,
+      can_focus: canFocus(m, getHubStatus()?.agent_launch_enabled),
       can_send: m.status === 'running' && Boolean(getHubStatus()?.agent_launch_enabled) && m.runtime_kind !== 'external',
-      can_stop: active && Boolean(getHubStatus()?.agent_launch_enabled),
-      can_reopen: !active && Boolean(getHubStatus()?.agent_launch_enabled) && !m.host,
+      can_stop: canStop(m, getHubStatus()?.agent_launch_enabled),
+      can_reopen: !active && Boolean(getHubStatus()?.agent_launch_enabled) && !m.host && !m.end_unconfirmed,
       has_timeline: true,
       raw: m,
     };
@@ -610,7 +615,7 @@ export function createMissionsController(deps) {
 
   function renderFeedItem(run) {
     const selected = run.id === ui.selectedId;
-    const statusText = run.activity_label || run.status;
+    const statusText = (!run.is_active && run.wait?.short) || run.activity_label || run.wait?.short || run.status;
     const t = currentText();
     const hasRuntimeBadges = run.is_active && (run.has_subagents || run.has_shells);
     const shellFeedText = run.shell_count === 1 && run.shells[0]?.name
@@ -666,6 +671,25 @@ export function createMissionsController(deps) {
             )
           : null,
       ),
+    );
+  }
+
+  /** What a mission waits for, or why it still holds its folder, and what the owner can do about it. */
+  function renderWait(run) {
+    const t = waitText();
+    const { text, share, holder, release } = run.wait;
+    const launchOn = Boolean(getHubStatus()?.agent_launch_enabled);
+    return el(
+      'div',
+      { class: 'missions-wait', role: 'status' },
+      el('span', {}, text),
+      holder ? el('button', { type: 'button', class: 'btn btn-quiet btn-xs', dataset: { headKey: 'wait-holder' }, onClick: () => selectRun(holder) }, t.show) : null,
+      share && launchOn
+        ? el('button', { type: 'button', class: 'btn btn-quiet btn-xs', title: t.shareTitle, dataset: { headKey: 'wait-share' }, onClick: () => void requeueMission(run.id, { share_folder: true }) }, t.share)
+        : null,
+      release
+        ? el('button', { type: 'button', class: 'btn btn-quiet btn-xs', title: t.releaseTitle, dataset: { headKey: 'wait-release' }, onClick: () => void releaseMission(run.id) }, t.release)
+        : null,
     );
   }
 
@@ -1131,6 +1155,7 @@ export function createMissionsController(deps) {
       ),
       detailsPanel,
       run.reason ? el('div', { class: 'form-error missions-detail-reason', role: 'status' }, run.reason) : null,
+      run.wait ? renderWait(run) : null,
       run.kind === 'mission' && run.host
         ? renderMissionHost(el, run.raw, hostOf(run.host), { onBranchAction: (action, btn) => onBranchAction?.(run.id, action, btn) })
         : null,

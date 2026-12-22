@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -9,6 +10,7 @@ import (
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 )
@@ -35,6 +37,12 @@ func BranchesOn(a *App) bool { return a.branches != nil }
 // SpecClosedIn is what the branch worker hears of a spec of store: closed or not.
 func SpecClosedIn(store *specdomain.Store, slug, spec string) bool {
 	return branchProjects{&App{specstore: store}}.SpecClosed(slug, spec)
+}
+
+// ApplyOld takes an event of a mission from before this hub was started, or from
+// before it kept what a mission changes: no worker hears of it.
+func (a *App) ApplyOld(e eventlog.Envelope) error {
+	return errors.Join(a.store.Append(e), a.missions.Apply(e))
 }
 
 // HostLink lets a test queue a command as a launch does.

@@ -455,7 +455,6 @@ test('selectVisibleZenTabs filters, sorts by urgency/recency or customOrder, lin
   assert.equal(decTab.state, 'decision');
   assert.equal(decTab.linkedSpec?.id, 'INK-23');
   assert.equal(decTab.canSend, false, 'external mission must not be sendable');
-  assert.equal(decTab.canFocus, false, 'external mission must not be focusable');
 
   const waitTab = defaultRes.tabs[1];
   assert.equal(waitTab.silenceLabel, 'quiet 5m');
@@ -464,8 +463,9 @@ test('selectVisibleZenTabs filters, sorts by urgency/recency or customOrder, lin
   const finTab = defaultRes.tabs[3];
   assert.equal(finTab.isTerminal, true);
   assert.equal(finTab.canReopen, true);
+  const [unsure] = selectVisibleZenTabs({ missions: [{ ...missions.find((m) => m.mission_id === 'm-fin'), end_unconfirmed: true, handle: { block_id: 'b1' } }], pinnedIds: ['m-fin'], nowMs: BASE_NOW, scope: 'all' }).tabs;
+  assert.equal(unsure.canReopen, false, 'its agent may still run');
   assert.equal(finTab.canSend, false);
-  assert.equal(finTab.canStop, false);
 
   // Project scope filter
   const scopedRes = selectVisibleZenTabs({

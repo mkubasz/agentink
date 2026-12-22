@@ -449,6 +449,7 @@ func appModules() []string {
 		"/assets/app/spec-dialog.js",
 		"/assets/app/orders.js",
 		"/assets/app/mission-review.js",
+		"/assets/app/mission-waiting.js",
 	}
 }
 
@@ -1107,6 +1108,7 @@ func TestWebHandler_RichMarkdownJSONViewerCodeMirrorAndAttachments(t *testing.T)
 		"/assets/code-review.js",
 		"/assets/mission-changes.js",
 		"/assets/app/mission-review.js",
+		"/assets/app/mission-waiting.js",
 		"/assets/attachments.js",
 	}
 
