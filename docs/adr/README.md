@@ -27,6 +27,8 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0021](0021-module-map-lives-in-the-hub.md) | The module map lives in the hub and only the panel writes it | accepted |
 | [0022](0022-host-daemon-dials-the-hub-over-grpc.md) | A daemon on a rented machine dials the hub over gRPC, and the hub keeps the one copy | proposed |
 | [0023](0023-long-lived-steward-sessions-and-mission-delivery-visibility.md) | Long-lived Estate Steward CLI sessions, active/finished mission telemetry, and `DeliveryFailed` visibility with async retry-wake | accepted |
+| [0033](0033-one-mission-per-folder-and-worktrees-by-choice.md) | One mission per folder, and a worktree when the owner asks for one | proposed |
+| [0034](0034-mission-changes-by-evidence-and-reviews-in-the-hub.md) | A mission's changes are named by evidence, and its review is kept in the hub | proposed |
 
 ## Template
 

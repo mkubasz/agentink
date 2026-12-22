@@ -1,16 +1,16 @@
 ---
 id: INK-21
 title: Recognise the files an agent changes by command
-step: analyst
-status: todo
+step: done
+status: done
 mode: session
 level: medium
 branch: main
 repo: agentink
 vault: Tickets/INK-21-recognise-the-files-an-agent-changes-by-command
 created: 2026-12-19
-updated: 2026-12-19
-tags: [spec/INK-21, step/analyst, branch/main, status/todo]
+updated: 2026-12-22
+tags: [spec/INK-21, step/done, branch/main, status/done]
 ---
 <!-- spec-card -->
 
@@ -34,3 +34,4 @@ Decyzja ownera: INK-17, QA 2 A, „Zamykamy INK-17, na to otwieramy osobny spec�
 ## Log
 - 2026-12-19 18:29 — spec opened on `main`, from INK-17
 - 2026-12-19 18:29 — level medium — spec: one decision about who wrote a file, in the agents and app contexts; the analyst checks tripwire 5
+- 2026-12-22 13:28 — merged into INK-27 (owner: „INK-27 wraz z INK-21 jako jedno”)
