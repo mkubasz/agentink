@@ -1,4 +1,4 @@
-/* Settings view controller (INK-17, ADR 0026): anchor rail, search, scroll spy,
+/* Settings view controller (INK-41, ADR 0026): anchor rail, search, scroll spy,
    status line, load-error block and the narrow-pane switch. Sections come from
    settings/registry.js; the Steward, Providers and Hub bodies are rendered by
    steward/profile-dialog.js into the containers this view owns. No HTML-string sinks and

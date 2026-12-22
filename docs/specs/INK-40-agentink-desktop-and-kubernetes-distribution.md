@@ -1,5 +1,5 @@
 ---
-id: INK-14
+id: INK-40
 title: AgentInk desktop and Kubernetes distribution
 step: analyst
 status: todo
@@ -7,14 +7,14 @@ mode: session
 level: high
 branch: develop
 repo: agentink
-vault: Tickets/INK-14-agentink-desktop-and-kubernetes-distribution
+vault: Tickets/INK-40-agentink-desktop-and-kubernetes-distribution
 created: 2026-12-18
-updated: 2026-12-18
-tags: [spec/INK-14, step/analyst, branch/develop, status/todo]
+updated: 2026-12-22
+tags: [spec/INK-40, step/analyst, branch/develop, status/todo]
 ---
 <!-- spec-card -->
 
-# INK-14 — AgentInk desktop and Kubernetes distribution
+# INK-40 — AgentInk desktop and Kubernetes distribution
 
 ## Summary
 
@@ -169,3 +169,4 @@ Pending architecture review. No packages, live clusters, namespaces or databases
 - 2026-12-18 — Owner selected Wails v3 for the desktop shell and retained Tauri as an optional alternative. Added the proposed repository layout.
 - 2026-12-18 — Added Wayland coverage for Pop!_OS, Ubuntu and Arch Linux, including separate GNOME and Hyprland checks on Arch.
 - 2026-12-18 — Superseded the Wails-first decision: Tauri 2 under `ui/tauri/` is the default, Wails remains optional. Added macOS and Windows targets and the bundled Go sidecar contract.
+- 2026-12-22 — renumbered from INK-14 to INK-40, because `main` uses INK-14 for another spec; earlier commits still say INK-14.

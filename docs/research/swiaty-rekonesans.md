@@ -1,7 +1,7 @@
 # Rekonesans: wiele światów (Forest, Edo, Rzym)
 
 Data: 2026-12-20. Notatka robocza po polsku. Spec, ADR i architektura są po angielsku:
-[INK-19](../specs/INK-19-multiple-worlds-and-the-world-pack-template.md),
+[INK-43](../specs/INK-43-multiple-worlds-and-the-world-pack-template.md),
 [ADR 0029](../adr/0029-world-packs-and-core-capabilities.md),
 [architektura](../architecture/worlds.md).
 

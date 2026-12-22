@@ -1,4 +1,4 @@
-/* AgentInk Settings renderers (INK-17, ADR 0026): the Estate Steward form,
+/* AgentInk Settings renderers (INK-41, ADR 0026): the Estate Steward form,
    AI Providers CRUD & connection test, and the Hub / CLI profiles, rendered into
    the containers of the Settings view. The file keeps its historical name. */
 

@@ -1775,7 +1775,7 @@ func assertINK11ShellAndAreaViews(t *testing.T, html, css, appJS string) {
 	})
 
 	// The language switcher lives exclusively in the Settings view (never in .top-bar), and the
-	// old Options popover and Profile dialog are gone (INK-17, ADR 0026).
+	// old Options popover and Profile dialog are gone (INK-41, ADR 0026).
 	topBarHTML := extractHTMLBlock(t, html, `<header class="top-bar">`, `</header>`)
 	settingsHTML := extractHTMLBlock(t, html, `<section id="view-settings"`, `</section>
 
@@ -2209,7 +2209,7 @@ func TestWebHandler_INK14VillageProceduralAndEdoInvariants(t *testing.T) {
 	}
 }
 
-func TestWebHandler_INK17SettingsViewInvariants(t *testing.T) {
+func TestWebHandler_INK41SettingsViewInvariants(t *testing.T) {
 	t.Parallel()
 
 	h := web.New(fstest.MapFS{})

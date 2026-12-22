@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agentink.local/contracts/inference.schema.json",
   "title": "AgentInk encoder inference",
-  "description": "Wire shapes of the encoder inference service (ADR 0031, INK-23): the four documents exchanged over POST /v1/embeddings and POST /v1/rerank. A document is valid when it matches exactly one shape; the shapes are told apart by their required keys.",
+  "description": "Wire shapes of the encoder inference service (ADR 0031, INK-47): the four documents exchanged over POST /v1/embeddings and POST /v1/rerank. A document is valid when it matches exactly one shape; the shapes are told apart by their required keys.",
   "oneOf": [
     { "$ref": "#/$defs/embeddingsRequest" },
     { "$ref": "#/$defs/embeddingsResponse" },

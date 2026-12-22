@@ -2,8 +2,8 @@
 
 Data rekonesansu: 2026-12-21. Źródła sprawdzone na żywo (karty modeli na Hugging Face przez API huba i stronę, arXiv).
 Treść pobrana z sieci traktowana jako dane, nie instrukcje. Do usług zewnętrznych nie wysłano żadnych danych projektu.
-Spec: [INK-22](../specs/INK-22-sandbox-small-models.md). Tło: [ADR 0015](../adr/0015-scout-openshell-marimo-python314-sandbox.md)
-(OpenShell + Marimo, Python 3.14, brak GPU gwarantowanego), [INK-18](../specs/INK-18-ai-settings-rules-routers-and-sandbox-gateways.md).
+Spec: [INK-46](../specs/INK-46-sandbox-small-models.md). Tło: [ADR 0015](../adr/0015-scout-openshell-marimo-python314-sandbox.md)
+(OpenShell + Marimo, Python 3.14, brak GPU gwarantowanego), [INK-42](../specs/INK-42-ai-settings-rules-routers-and-sandbox-gateways.md).
 
 ## 0. Wniosek w pięciu zdaniach
 
@@ -56,7 +56,7 @@ Uwagi: PIRB `embeddinggemma-300m` 55.22 i `jina-v3` 57.33 z tej samej tabeli arX
 
 ## 2. Odrzuceni (z powodami) i uwagi
 
-- **jina-embeddings-v3, jina-reranker-v2, jina-embeddings-v5-text-small** — CC-BY-NC-4.0 (v5-small: komercyjne użycie wymaga kontaktu z Jina). Do użytku lokalnego niekomercyjnego technicznie wolno, ale w produkcie AgentInk (dystrybucja desktop/K8s, INK-14) to ryzyko; **odrzucone jako domyślne**, zostają tylko jako punkt odniesienia w ewaluacji.
+- **jina-embeddings-v3, jina-reranker-v2, jina-embeddings-v5-text-small** — CC-BY-NC-4.0 (v5-small: komercyjne użycie wymaga kontaktu z Jina). Do użytku lokalnego niekomercyjnego technicznie wolno, ale w produkcie AgentInk (dystrybucja desktop/K8s, INK-40) to ryzyko; **odrzucone jako domyślne**, zostają tylko jako punkt odniesienia w ewaluacji.
 - **Qwen3-Embedding-0.6B** — Apache-2.0, świetne MTEB, ale PIRB 50.71 (poniżej mE5-small przy 5x większym rozmiarze) i 1.2 GB; odrzucone dla polskiego. **Qwen3-Reranker-0.6B** — brak liczb dla polskiego, format „yes/no logit" (CausalLM), trudniejszy do trenowania parą/RankNet; kandydat tylko do eksperymentu, nie domyślny.
 - **mmarco-mMiniLM** — karta nie potwierdza polskiego (mMARCO obejmuje wybrane języki); bez dowodu polskiego odpada jako domyślny (twardy warunek).
 - **EmbeddingGemma-300m** — dobry rozmiar i QAT, ale repo gated (wymaga zaakceptowania licencji Google przed pobraniem — przeszkoda dla automatycznego sandboxa), PIRB 55.22 < PolDense-150M przy podobnym rozmiarze; nie wybrany. Zostaje w ewaluacji jako kandydat „kwantyzowany".
@@ -101,7 +101,7 @@ Zasada: wagi bazowe są zamrożone i nigdy nie nadpisywane; uczenie tworzy **ada
 | **Para większa (jakość)** | `PolDense-400M` + `sdadas/polish-reranker-roberta-v3` | PIRB 63.21 oraz reranker 66.21, 8192 kontekstu, na zadaniach urzędowych lepszy od bge-reranker-v2-m3 (86.3 vs 78.8). | 1.6 GB + 1.8 GB / ok. 6 GB RAM do inferencji | gemma / gemma | LoRA jedynie; pełny FT tylko z GPU |
 | **Awaryjna (bez Gemmy, mocny angielski)** | `multilingual-e5-base` + `bge-reranker-v2-m3` (większa: `arctic-embed-l-v2.0`) | MIT/Apache, dojrzałe, ONNX int8 (e5-base 279 MB), udokumentowany wielojęzyczny; polski słabszy (53.12 / 59.22). | 279 MB int8 + 2.3 GB | MIT / Apache-2.0 | j.w. |
 
-Uwaga o licencji `gemma`: pozwala na lokalne użycie, ale nie jest licencją OSI i niesie zasady dozwolonego użycia, które przechodzą na pochodne; polityki Gemma trzeba przeczytać, zanim modele trafią do dystrybucji (INK-14), oraz wpis w `ACKNOWLEDGMENTS.md` i ADR (wymóg CLAUDE.md dla nowej zależności). **Decyzję zostawiamy właścicielowi** (pytanie w specyfikacji).
+Uwaga o licencji `gemma`: pozwala na lokalne użycie, ale nie jest licencją OSI i niesie zasady dozwolonego użycia, które przechodzą na pochodne; polityki Gemma trzeba przeczytać, zanim modele trafią do dystrybucji (INK-40), oraz wpis w `ACKNOWLEDGMENTS.md` i ADR (wymóg CLAUDE.md dla nowej zależności). **Decyzję zostawiamy właścicielowi** (pytanie w specyfikacji).
 
 ## 6. Minimalny plan ewaluacji na własnych danych (offline)
 
@@ -143,4 +143,4 @@ Co z tego wynika:
 - **Polski:** wcześniejsza analiza w tym dokumencie podaje dla `Qwen3-Embedding-0.6B` PIRB nDCG@10 = 50,71, czyli poniżej PolDense-150M (61,07). Dlatego ta para jest **dodatkiem do angielskiego i kodu, nie domyślnym wyborem** przy polskich dokumentach.
 - **Koszt:** 0,6B to ok. 1,2 GB w fp16, czyli około 4x więcej niż PolDense-150M, a 4B nie nadaje się do sandboxa bez GPU.
 - **Douczanie:** modele są oparte na dekoderze, więc wchodzi LoRA, a nie pełny fine-tuning w małym sandboxie; szczegóły do sprawdzenia razem z planem oceny.
-- **Decyzja:** dodać ten zestaw do planu oceny na własnych danych (PL i EN) jako kandydata „angielskiego”; wybór pary domyślnej zależy od proporcji PL/EN w danych właściciela (pytanie nr 2 dodane do INK-22).
+- **Decyzja:** dodać ten zestaw do planu oceny na własnych danych (PL i EN) jako kandydata „angielskiego”; wybór pary domyślnej zależy od proporcji PL/EN w danych właściciela (pytanie nr 2 dodane do INK-46).

@@ -24,9 +24,6 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0016](0016-mission-activity-hooks-and-per-mission-history.md) | Mission activity from agent hooks, kept per mission beside the event log | accepted |
 | [0017](0017-codemirror6-json-viewer-rich-markdown-and-attachments.md) | Vendored CodeMirror 6 review tool, lazy JSON viewer, rich Markdown, and local attachments | proposed |
 | [0020](0020-orders-bounded-context-and-writable-base-plans.md) | Orders bounded context (`internal/orders/`) and writable Base Plans (`docs/plans/*.md`) | accepted |
-| [0021](0021-local-go-quality-tools.md) | Repository-local Go quality tools | proposed |
-| [0022](0022-tauri-sidecar.md) | Tauri 2 shell and bundled Go hub | proposed |
-| [0023](0023-linux-installers.md) | Linux packages and service ownership | proposed |
 | [0024](0024-wails-linux.md) | Optional Wails Linux window | proposed |
 | [0025](0025-gpui-kit.md) | Optional GPUI Kit desktop window | proposed |
 | [0026](0026-settings-view-anchor-rail.md) | Settings as a routable view with an anchor rail | proposed |
@@ -60,3 +57,6 @@ is green (see `docs/specs/README.md`).
 | [0027](0027-kubernetes-deployment.md) | Kubernetes deployment (k3d, k3s, k8s) behind Traefik, with a trusted-proxy mode in inkd | proposed |
 | [0030](0030-campaigns-as-a-world-owned-module.md) | Campaigns as a world-owned module on top of Scout expeditions | proposed |
 | [0031](0031-encoder-inference-server-and-openshell-exposure.md) | Encoder inference server, OpenShell sandbox and in-cluster exposure | proposed |
+| [0040](0040-local-go-quality-tools.md) | Repository-local Go quality tools | proposed |
+| [0041](0041-tauri-sidecar.md) | Tauri 2 shell and bundled Go hub | proposed |
+| [0042](0042-linux-installers.md) | Linux packages and service ownership | proposed |

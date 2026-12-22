@@ -1,6 +1,6 @@
 # Runbook: encoder inference in an OpenShell sandbox and in the cluster
 
-Spec [INK-23](../specs/INK-23-openshell-encoder-inference-sandbox.md), decision
+Spec [INK-47](../specs/INK-47-openshell-encoder-inference-sandbox.md), decision
 [ADR 0031](../adr/0031-encoder-inference-server-and-openshell-exposure.md), design
 [`encoder-inference.md`](../architecture/encoder-inference.md). Files live in
 [`deploy/encoder-inference/`](../../deploy/encoder-inference/). Nothing here needs `sudo`; the
@@ -57,7 +57,7 @@ kubectl apply -k deploy/encoder-inference/k8s
 kubectl -n agentink-inference rollout status deploy/encoder-inference --timeout=120s
 ```
 
-The Gemma-licensed PolDense-150M is among the four. To skip it until INK-23 Clarify 3 is answered,
+The Gemma-licensed PolDense-150M is among the four. To skip it until INK-47 Clarify 3 is answered,
 edit `command` of the Job to `[python, -m, encoder_server.main, download, sdadas/polish-reranker-base-ranknet, Qwen/Qwen3-Embedding-0.6B, Qwen/Qwen3-Reranker-0.6B]`.
 A model that is not downloaded returns `503 model_unavailable`, the others keep working.
 

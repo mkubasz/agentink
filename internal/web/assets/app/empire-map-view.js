@@ -1,4 +1,4 @@
-/* Big zoomable map of the world's theatre (INK-21): full-width viewport, wheel/drag/pinch zoom,
+/* Big zoomable map of the world's theatre (INK-45): full-width viewport, wheel/drag/pinch zoom,
    tiered city markers and a card for the places that carry campaign theatres.
    Pure DOM through `el`; positions use the CSSOM, never style attributes (strict CSP). */
 

@@ -1,8 +1,8 @@
-# 0023 — Linux packages and service ownership
+# 0042 — Linux packages and service ownership
 
 - **Status:** proposed
 - **Date:** 2026-12-18
-- **Spec:** [INK-14](../specs/INK-14-agentink-desktop-and-kubernetes-distribution.md)
+- **Spec:** [INK-40](../specs/INK-40-agentink-desktop-and-kubernetes-distribution.md)
 
 ## Context
 `cmd/inkd/main.go:238` opens the hub before binding its listeners. Installing

@@ -1,5 +1,5 @@
 // Package domain holds the world selection of the hub: which one of the defined
-// worlds is active. Exactly one is active at any time (ADR 0029, INK-19).
+// worlds is active. Exactly one is active at any time (ADR 0029, INK-43).
 package domain
 
 import (

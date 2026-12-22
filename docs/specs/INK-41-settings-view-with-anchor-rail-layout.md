@@ -1,5 +1,5 @@
 ---
-id: INK-17
+id: INK-41
 title: Settings view with an anchor rail, searchable sections and automatic saving
 step: qa
 status: doing
@@ -7,14 +7,14 @@ mode: session
 level: medium
 branch: feature/ui-settings
 repo: agentink
-vault: Tickets/INK-17-settings-view-with-anchor-rail-layout
+vault: Tickets/INK-41-settings-view-with-anchor-rail-layout
 created: 2026-12-19
-updated: 2026-12-19
-tags: [spec/INK-17, step/qa, branch/feature-ui-settings, status/doing, area/web]
+updated: 2026-12-22
+tags: [spec/INK-41, step/qa, branch/feature-ui-settings, status/doing, area/web]
 ---
 <!-- spec-card -->
 
-# INK-17 — Settings view with an anchor rail, searchable sections and automatic saving
+# INK-41 — Settings view with an anchor rail, searchable sections and automatic saving
 
 ## Summary
 Replace the `Profile` modal and the `Options ▾` popover with one routable
@@ -160,11 +160,11 @@ autosave status line, responsive layout, `#settings` routing and the redirect of
 | # | Promise | Place | Command / Check | Expected | Result |
 |---|---|---|---|---|---|
 | G1 | Go tests, web unit tests, lint and provenance stay clean | local | `just gate && just web-test` | exit 0; new `settings-*.test.mjs` pass; `provenance: clean` | partial — 70/70 web tests, `go test ./internal/web ./internal/app` ok, `golangci-lint --new-from-rev=HEAD` 0 issues, `provenance: clean`. `just gate` itself stops at lint (this worktree has no `bin/go-tools`; the main worktree's binary was used). `cmd/ink` hook timing tests fail under parallel load and pass alone, with and without this change |
-| G2 | Layout matches the reference structure at three widths and in both themes | local (private `inkd` + headless Chromium) | open `#settings` at 1440, 900 and 600 px in light and evening dark; save to `.data/qa/INK-17/` | header, 216 px rail, 340 px label column at 1440; stacked rows below 720 px of the pane; collapsed rail at 600 px; `errors: []` | ✅ PASS — rail 216 px and label 340 px at 1440; `is-narrow` at 900 and 600; rail becomes a horizontal strip at 600; zero console errors; screenshots in `.data/qa/INK-17/` |
+| G2 | Layout matches the reference structure at three widths and in both themes | local (private `inkd` + headless Chromium) | open `#settings` at 1440, 900 and 600 px in light and evening dark; save to `.data/qa/INK-41/` | header, 216 px rail, 340 px label column at 1440; stacked rows below 720 px of the pane; collapsed rail at 600 px; `errors: []` | ✅ PASS — rail 216 px and label 340 px at 1440; `is-narrow` at 900 and 600; rail becomes a horizontal strip at 600; zero console errors; screenshots in `.data/qa/INK-41/` |
 | G3 | Search, jump and deep links work | local | type "temperature", click each anchor, load `#settings/providers` cold, press back | row found; pane scrolls to each section; deep link opens Providers; back returns to the previous view | partial ✅ — search finds Steward, empty search shows "No settings match", jumping to Hub keeps Hub current and writes `#settings/hub`, cold `#settings/providers` opens Providers. The back button was not exercised (`replaceState` is used, as for the other views) |
 | G4 | Autosave reports truthfully | local | change density and the Steward name, then break the hub (stop `inkd`) and change a row | status line shows `Saved` for both; with the hub stopped it shows the error and the row keeps its value | partial ✅ — a changed Steward name saves, shows `Saved` and focus moves on to the next field; an invalid iteration limit (99) shows the error and keeps the typed value. The stopped-hub case was not run |
 | G5 | No regressions in the entry points | local | `openProfileDialog('providers')` from the chat sheet with no provider configured | lands on `#settings/providers` | not run — the redirect is implemented (`host.openSettings`) and the deep link is verified, but the chat-sheet path was not exercised |
-| G6 | CSP and desktop shells | local | `go test ./internal/web/... -count=1`; open `#settings` in the Tauri preview (`just tauri-preview`) | no `style=` or `innerHTML` introduced; the view renders in the shell | partial — Go CSP walk and the new INK-17 invariants pass. The Tauri preview was not run, so the desktop zoom row (hidden outside the shells) is unverified |
+| G6 | CSP and desktop shells | local | `go test ./internal/web/... -count=1`; open `#settings` in the Tauri preview (`just tauri-preview`) | no `style=` or `innerHTML` introduced; the view renders in the shell | partial — Go CSP walk and the new INK-41 invariants pass. The Tauri preview was not run, so the desktop zoom row (hidden outside the shells) is unverified |
 
 ## Log
 - 2026-12-19 — spec opened on `feature/ui-settings` (worktree `../agentink-ui-settings`)
@@ -173,3 +173,4 @@ autosave status line, responsive layout, `#settings` routing and the redirect of
 - 2026-12-19 — owner asked to build it; recommended answers Q1a-Q4a applied
 - 2026-12-19 — developer done: tasks 1-10; groups as built are This device (Interface), Estate Steward (Steward, Providers), Hub (Hub, About)
 - 2026-12-19 — qa: G2 green; G1, G3, G4, G6 partial and G5 not run, see the gate notes
+- 2026-12-22 — renumbered from INK-17 to INK-41, because `main` uses INK-17 for another spec; earlier commits still say INK-17.

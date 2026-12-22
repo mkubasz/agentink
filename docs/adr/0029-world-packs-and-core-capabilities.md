@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-20
-- **Spec:** [INK-19](../specs/INK-19-multiple-worlds-and-the-world-pack-template.md)
+- **Spec:** [INK-43](../specs/INK-43-multiple-worlds-and-the-world-pack-template.md)
 - **Builds on:** ADR 0001 (contexts and slices), ADR 0008 (contracts), ADR 0014/0015 (Scout and sandbox), ADR 0026 (Settings)
 
 ## Context

@@ -2,7 +2,7 @@
 
 Data: 2026-12-19 · Gałąź: `feature/ui-settings` (worktree `../agentink-ui-settings`, od `develop` 38b7ca7)
 Wzorzec (tylko do odczytu): `/home/pawel/Workspace/daggala/workshops/jobster/apps/panel/src/`
-Powiązane: [INK-17](../specs/INK-17-settings-view-with-anchor-rail-layout.md), [ADR 0026](../adr/0026-settings-view-anchor-rail.md)
+Powiązane: [INK-41](../specs/INK-41-settings-view-with-anchor-rail-layout.md), [ADR 0026](../adr/0026-settings-view-anchor-rail.md)
 
 Cel: w AgentInk ustawienia mają mieć ułożenie i layout takie jak ekran Settings w Jobsterze. Ten dokument opisuje stan wyjściowy po obu stronach i różnice, które wpływają na plan. Nie zawiera kodu ani kopii kodu Jobstera.
 
@@ -74,11 +74,11 @@ Proponowane grupy i sekcje (docelowo, do zatwierdzenia w specu):
 
 1. **Konflikty z pracą w toku.** W głównym worktree jest wiele niezacommitowanych zmian w tych samych plikach: `index.html`, `app.js`, `app/mission-dialog.js`, `app/world-map.js`, `core/dom.js`, `theme-init.js`, `styles/01-shell.css`, `02`, `04`, `05`, `09`, `steward/i18n.js` (inny agent). Ta gałąź startuje od zacommitowanego `develop`, więc przy scalaniu możliwe są konflikty w `index.html`, `app.js` i `steward/i18n.js`. Dlatego plan dopisuje nowe pliki (`app/settings.js`, `settings/*.js`, `styles/10-settings.css`) i zmienia istniejące minimalnie.
 2. **CSP.** Cały nowy kod bez `style=` i `innerHTML`; szerokość szyny i progi tylko przez CSS i klasy.
-3. **Numeracja ADR.** ADR 0022 jest zajęty przez `0022-tauri-sidecar.md` w `develop`, a gałąź `feature/k8s-deploy` ma własny, niezacommitowany ADR „0022” (Kubernetes) do przenumerowania. Ta gałąź bierze **0026**.
+3. **Numeracja ADR.** ADR 0022 jest zajęty przez `0022-tauri-sidecar.md` w `develop` (od 2026-12-22 to ADR 0041), a gałąź `feature/k8s-deploy` ma własny, niezacommitowany ADR „0022” (Kubernetes) do przenumerowania. Ta gałąź bierze **0026**.
 4. **Zakres zapisu automatycznego.** Klucze API i ścieżki binarek nie mogą zapisywać się po każdym znaku; zapis idzie po `change`/`blur`, a karty providerów zostają z jawnym Save i testem.
 5. **Wymóg dostępności** z Jobstera warto zachować: wiersz zablokowany jest `aria-disabled`, a nie `inert`; stan błędu ładowania jest odróżnialny od ładowania; etykieta każdego pola to prawdziwy `<label for>`.
 6. **Bez nowych zależności** (zero npm, zero Go), więc `ACKNOWLEDGMENTS.md` bez zmian.
 
 ## 5. Co dalej
 
-Spec [INK-17](../specs/INK-17-settings-view-with-anchor-rail-layout.md) rozbija pracę na zadania z bramką, a [ADR 0026](../adr/0026-settings-view-anchor-rail.md) zapisuje decyzję: widok zamiast modala, wspólny rejestr sekcji, autosave dla pól prostych.
+Spec [INK-41](../specs/INK-41-settings-view-with-anchor-rail-layout.md) rozbija pracę na zadania z bramką, a [ADR 0026](../adr/0026-settings-view-anchor-rail.md) zapisuje decyzję: widok zamiast modala, wspólny rejestr sekcji, autosave dla pól prostych.

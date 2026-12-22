@@ -1,8 +1,8 @@
-# 0022 — Tauri 2 shell and bundled Go hub
+# 0041 — Tauri 2 shell and bundled Go hub
 
 - **Status:** proposed
 - **Date:** 2026-12-18
-- **Spec:** [INK-14](../specs/INK-14-agentink-desktop-and-kubernetes-distribution.md)
+- **Spec:** [INK-40](../specs/INK-40-agentink-desktop-and-kubernetes-distribution.md)
 
 ## Context
 `cmd/inkd/main.go:238` initializes the hub before binding its listeners. Starting

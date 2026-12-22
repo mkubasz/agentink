@@ -1,4 +1,4 @@
-/* Pan and zoom maths for the big world maps (INK-21). Pure: no DOM, so node --test covers it.
+/* Pan and zoom maths for the big world maps (INK-45). Pure: no DOM, so node --test covers it.
    State is { scale, x, y }: the stage (the image at its own pixel size) is drawn with
    translate(x, y) scale(scale), so a stage point p appears at x + p * scale. */
 

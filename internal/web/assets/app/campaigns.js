@@ -1,4 +1,4 @@
-/* Campaigns of a world (INK-20, ADR 0030): pure helpers. The content comes from the world pack,
+/* Campaigns of a world (INK-44, ADR 0030): pure helpers. The content comes from the world pack,
    progress is derived from the expeditions; nothing here touches the DOM. */
 
 const byWorld = new Map();

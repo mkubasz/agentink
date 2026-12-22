@@ -121,4 +121,4 @@ flowchart LR
 
 To propozycje, nie potwierdzone działanie pakietów. Flatpak zachowuje izolację własnego profilu. Zmiana nie wymaga wymiany DuckDB, przepisywania interfejsu ani instalacji Dockera lub OpenShell.
 
-[Projekt dystrybucji](../specs/INK-14-agentink-desktop-and-kubernetes-distribution.md) przewiduje indeks w katalogu danych oraz zatrzymywanie własnego procesu potomnego po zamknięciu aplikacji. Przed wdrożeniem trzeba rozstrzygnąć, kiedy można przenieść indeks i kto zatrzymuje współdzielony hub. Zmiana lokalnych ścieżek nie zmienia automatycznie układu wolumenów kontenera.
+[Projekt dystrybucji](../specs/INK-40-agentink-desktop-and-kubernetes-distribution.md) przewiduje indeks w katalogu danych oraz zatrzymywanie własnego procesu potomnego po zamknięciu aplikacji. Przed wdrożeniem trzeba rozstrzygnąć, kiedy można przenieść indeks i kto zatrzymuje współdzielony hub. Zmiana lokalnych ścieżek nie zmienia automatycznie układu wolumenów kontenera.

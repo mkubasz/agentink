@@ -1,4 +1,4 @@
-# Provenance: Ancient Rome world pack (INK-19)
+# Provenance: Ancient Rome world pack (INK-43)
 
 Date: 2026-12-20. Licence of every file: original work of this repository (same licence as the repository);
 no third-party, stock, AI-image-model or commercial-game material was used or consulted for content.
@@ -98,7 +98,7 @@ artwork, no image-generation model, no text in images. Building shapes follow ge
 Age of Empires IV was used only as a mood and quality target. Projection: 2:1 isometric, light from the top left.
 Licence: same as the repository.
 
-Characters redrawn at higher quality (INK-21): portraits 512x512, figures 384x384, three-quarter view; `characters.py` now also needs scipy.
+Characters redrawn at higher quality (INK-45): portraits 512x512, figures 384x384, three-quarter view; `characters.py` now also needs scipy.
 
 | file | size |
 |---|---|
@@ -119,7 +119,7 @@ Characters redrawn at higher quality (INK-21): portraits 512x512, figures 384x38
 | characters/portrait-legionary.webp | 14434 B |
 | characters/portrait-marcus-aurelius.webp | 14710 B |
 
-## Maps repainted (INK-21)
+## Maps repainted (INK-45)
 
 | Asset | Bytes | Method | External data |
 |---|---|---|---|

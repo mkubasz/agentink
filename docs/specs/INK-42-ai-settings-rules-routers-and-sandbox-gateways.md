@@ -1,5 +1,5 @@
 ---
-id: INK-18
+id: INK-42
 title: AI settings with rules, custom routers and OpenShell sandbox gateway bindings
 step: architect
 status: todo
@@ -7,17 +7,17 @@ mode: session
 level: medium
 branch: feature/ui-settings
 repo: agentink
-vault: Tickets/INK-18-ai-settings-rules-routers-and-sandbox-gateways
+vault: Tickets/INK-42-ai-settings-rules-routers-and-sandbox-gateways
 created: 2026-12-20
-updated: 2026-12-20
-tags: [spec/INK-18, step/architect, branch/feature-ui-settings, status/todo, area/web, area/steward]
+updated: 2026-12-22
+tags: [spec/INK-42, step/architect, branch/feature-ui-settings, status/todo, area/web, area/steward]
 ---
 <!-- spec-card -->
 
-# INK-18 — AI settings with rules, custom routers and OpenShell sandbox gateway bindings
+# INK-42 — AI settings with rules, custom routers and OpenShell sandbox gateway bindings
 
 ## Summary
-Extend the Settings view (INK-17) with a full **AI** group modelled on the agent
+Extend the Settings view (INK-41) with a full **AI** group modelled on the agent
 settings of Warp: reusable **rules** (the priority), **custom routers** that choose
 a provider and model per kind of task, a Warp-style **permission profile**, and
 **gateways** that any OpenShell sandbox can be bound to. Reconnaissance:
@@ -51,10 +51,10 @@ sandbox that can be connected to any gateway from Settings.
    denylist as regular expressions (denylist wins), MCP allow/deny.
 
 **Out:** cloud sync of rules, rule sharing between machines, cost accounting,
-automatic model benchmarking, any prerelease OpenShell, changes to the INK-17
+automatic model benchmarking, any prerelease OpenShell, changes to the INK-41
 layout beyond new sections, Warp's proprietary features.
 
-**Constraints (researcher):** panel rules from INK-17 (no bundler, strict CSP, no
+**Constraints (researcher):** panel rules from INK-41 (no bundler, strict CSP, no
 HTML-string sinks); secrets masked in API responses; recognised handwriting never
 becomes a rule or route; `bus.React` for live side-effects; OpenShell installed
 locally is 0.1.4 while the public docs describe 0.1.9 and `dev`, so every
@@ -89,7 +89,7 @@ until the owner answers or says "go with the recommendations".
 ## Plan
 - [ ] **0. Spike (proof before design is final):** on the installed OpenShell,
   record the output of `openshell inference --help`, `openshell inference get` and
-  `openshell provider --help` in `.data/qa/INK-18/openshell-0.1.4.txt`; decide the
+  `openshell provider --help` in `.data/qa/INK-42/openshell-0.1.4.txt`; decide the
   binding command from that, not from the docs. Proof: the file exists and the
   ADR names the exact commands.
 - [ ] **1. Rules domain + store:** pure `Resolve(scope, appliesTo)` and prompt
@@ -119,3 +119,4 @@ shows an error on the status line instead of silently losing the edit.
 - 2026-12-20 — opened from the owner's request: AI part of Settings after Warp's
   agent settings, rules are the priority, plus custom routers and binding an
   OpenShell sandbox to any gateway.
+- 2026-12-22 — renumbered from INK-18 to INK-42, because `main` uses INK-18 for another spec; earlier commits still say INK-18.

@@ -1,4 +1,4 @@
-"""Explorer sprite set for the Rome world's Expeditions view (INK-21).
+"""Explorer sprite set for the Rome world's Expeditions view (INK-45).
 
 Original code, part of AgentInk.  Everything is drawn programmatically in a
 late-1990s isometric-strategy style: hard 1 px dark outline, three flat tones

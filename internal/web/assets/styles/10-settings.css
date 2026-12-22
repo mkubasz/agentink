@@ -1,5 +1,5 @@
 /* ==========================================================================
-   INK-17 SETTINGS VIEW (ADR 0026): header + anchor rail + sectioned pane.
+   INK-41 SETTINGS VIEW (ADR 0026): header + anchor rail + sectioned pane.
    Layout follows the reference Settings screen: 216px rail, pane capped at
    980px, rows of a 340px label column and the controls; rows stack when the
    pane (not the window) is narrower than 720px (.is-narrow, set by JS).

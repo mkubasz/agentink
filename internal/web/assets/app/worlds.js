@@ -1,4 +1,4 @@
-/* World packs (INK-19, ADR 0029): the registry the panel asks for roles, terms, tokens and map assets.
+/* World packs (INK-43, ADR 0029): the registry the panel asks for roles, terms, tokens and map assets.
    Pure module: no DOM and no network. Loading manifests is `loadWorldPacks(fetchFn)`. */
 
 export const WORLD_ROLES = ['forge', 'garrison', 'gate', 'guildboard', 'library', 'oak', 'posthouse', 'watchtower', 'windmill'];

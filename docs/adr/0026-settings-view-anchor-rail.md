@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-19
-- **Spec:** [INK-17](../specs/INK-17-settings-view-with-anchor-rail-layout.md)
+- **Spec:** [INK-41](../specs/INK-41-settings-view-with-anchor-rail-layout.md)
 
 ## Context
 Settings are split across the `Options ▾` popover (theme, density, zoom) and the

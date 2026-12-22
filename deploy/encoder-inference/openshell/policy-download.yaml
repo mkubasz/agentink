@@ -1,4 +1,4 @@
-# OpenShell sandbox policy, phase 1: one-time model download (INK-23, ADR 0031).
+# OpenShell sandbox policy, phase 1: one-time model download (INK-47, ADR 0031).
 # Egress is allowed only to the Hugging Face Hub and only for the Python binary; apply
 # policy-runtime.yaml afterwards (network rules are live, `openshell policy set --wait`).
 # Lint offline: openshell policy lint deploy/encoder-inference/openshell/policy-download.yaml

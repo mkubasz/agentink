@@ -2,7 +2,7 @@
 
 **Status:** Proposed, 2026-12-20. No implementation or migration has been approved.
 
-Related documents: [Research and migration scenarios (Polish)](../research/agentink_refaktoryzacja_profili_i_danych.md), [current Linux paths](../../deploy/README.md#data-directories-and-backups), [desktop distribution draft](../specs/INK-14-agentink-desktop-and-kubernetes-distribution.md), [embedded index decision](../adr/0012-browser-hub-domain-duckdb-index-and-direct-answers.md).
+Related documents: [Research and migration scenarios (Polish)](../research/agentink_refaktoryzacja_profili_i_danych.md), [current Linux paths](../../deploy/README.md#data-directories-and-backups), [desktop distribution draft](../specs/INK-40-agentink-desktop-and-kubernetes-distribution.md), [embedded index decision](../adr/0012-browser-hub-domain-duckdb-index-and-direct-answers.md).
 
 ## Outcome
 

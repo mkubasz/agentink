@@ -1,4 +1,4 @@
-/* Settings registry (INK-17, ADR 0026): one list that drives the anchor rail,
+/* Settings registry (INK-41, ADR 0026): one list that drives the anchor rail,
    the section containers and the search. Pure module, no DOM, so node --test
    covers it. Text lives in PANEL_I18N under the keys named here. */
 

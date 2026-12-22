@@ -1,4 +1,4 @@
-/* Campaigns panel (INK-20). Tokens only; the world re-skins it through its theme. */
+/* Campaigns panel (INK-44). Tokens only; the world re-skins it through its theme. */
 .scout-campaigns-panel { margin: 0 0 1.25rem; }
 .scout-campaigns-panel[hidden] { display: none; }
 .campaigns-title { font-family: var(--font-display, inherit); margin: 0 0 .75rem; }
@@ -16,7 +16,7 @@
 .campaign-status-conquered { background: var(--primary); color: var(--primary-fg); }
 @media (max-width: 600px) { .theatre { grid-template-columns: 1fr auto; } .theatre-year { grid-column: 1 / -1; } }
 
-/* Empire map (INK-21): full-width, zoomable. */
+/* Empire map (INK-45): full-width, zoomable. */
 .scout-empire-map { margin: 0 0 1.25rem; }
 .scout-empire-map[hidden] { display: none; }
 .empire-viewport { position: relative; overflow: hidden; width: 100%; aspect-ratio: 3652 / 2319; min-height: 22rem; max-height: 88vh; border: 1px solid var(--border, currentColor); border-radius: .75rem; background: var(--card); touch-action: none; cursor: grab; user-select: none; }
@@ -44,7 +44,7 @@
 .empire-card-head .btn { margin-left: auto; }
 .empire-card-theatre { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
 
-/* Characters of the era (INK-21). */
+/* Characters of the era (INK-45). */
 .campaign-cast { display: flex; gap: .35rem; }
 .campaign-cast-face { width: 2.5rem; height: 2.5rem; border-radius: 50%; object-fit: cover; object-position: top; border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--border, currentColor); background: var(--muted, transparent); }
 .characters-gallery { margin-top: 1.5rem; }

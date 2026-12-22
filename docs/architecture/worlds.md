@@ -1,6 +1,6 @@
 # Worlds: core capabilities and world packs
 
-Status: proposed (INK-19, ADR 0029). Describes the target shape; nothing here is built yet.
+Status: proposed (INK-43, ADR 0029). Describes the target shape; nothing here is built yet.
 
 ## Vocabulary
 

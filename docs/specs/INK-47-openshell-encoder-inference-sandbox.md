@@ -1,5 +1,5 @@
 ---
-id: INK-23
+id: INK-47
 title: OpenShell sandbox and in-cluster service for encoder inference (bi-encoders and cross-encoders)
 step: architect
 status: todo
@@ -8,15 +8,15 @@ level: medium
 branch: feature/openshell-encoder-inference
 repo: agentink
 created: 2026-12-21
-updated: 2026-12-21
-tags: [spec/INK-23, step/architect, area/sandbox, area/k8s]
+updated: 2026-12-22
+tags: [spec/INK-47, step/architect, area/sandbox, area/k8s]
 ---
 <!-- spec-card -->
 
-# INK-23 — OpenShell sandbox and in-cluster service for encoder inference
+# INK-47 — OpenShell sandbox and in-cluster service for encoder inference
 
 ## Summary
-Serve the four encoder models chosen in [INK-22](INK-22-sandbox-small-models.md) over HTTP, on CPU,
+Serve the four encoder models chosen in [INK-46](INK-46-sandbox-small-models.md) over HTTP, on CPU,
 from a hardened container that can run inside an OpenShell sandbox and, where OpenShell cannot
 expose it to other pods, as a plain Deployment next to it. Other workloads in the cluster (the
 AgentInk pod, OpenShell sandboxes such as Scout Lab) call it with a bearer token. This slice
@@ -27,7 +27,7 @@ Architecture: [`encoder-inference.md`](../architecture/encoder-inference.md).
 Runbook: [`openshell-encoder-sandbox.md`](../development/openshell-encoder-sandbox.md).
 
 ## Why
-INK-22 chose two pairs: the Polish pair (`OPI-PIB/PolDense-150M` bi-encoder with
+INK-46 chose two pairs: the Polish pair (`OPI-PIB/PolDense-150M` bi-encoder with
 `sdadas/polish-reranker-base-ranknet` cross-encoder) and the English-leaning Qwen pair
 (`Qwen/Qwen3-Embedding-0.6B` with `Qwen/Qwen3-Reranker-0.6B`). To evaluate and later use them, something
 must serve them without a GPU, without giving a model the open internet, and without any
@@ -51,7 +51,7 @@ OpenShell "provider". Done means: the owner can run the runbook on a cluster and
    expose, verify, rollback, cleanup.
 6. `contracts/inference.schema.json` with examples, `Inference` in `contracts.go` and `contracts.py`.
 
-**Out:** the Go client slice and any wiring into `inkd`; fine-tuning and adapters (INK-22 follow-ups);
+**Out:** the Go client slice and any wiring into `inkd`; fine-tuning and adapters (INK-46 follow-ups);
 GPU; ONNX export; TLS inside the cluster (a service mesh or ingress concern); multi-replica scaling;
 deploying to any real cluster (the owner runs the runbook).
 
@@ -83,7 +83,7 @@ recommended answers and marks the tasks that depend on them.
 2. **Które modele ładować jednocześnie?**
    a. (Zalecane) Leniwie, najwyżej 2 naraz (limit pamięci 6 GiB), najdawniej użyty wypada.
    b. Wszystkie cztery stale w pamięci (około 6 GiB samych wag w fp32, limit 10 GiB).
-3. **Licencja Gemma dla PolDense-150M** (pytanie 2 z INK-22 zostaje otwarte): czy ten obraz może pobrać
+3. **Licencja Gemma dla PolDense-150M** (pytanie 2 z INK-46 zostaje otwarte): czy ten obraz może pobrać
    model na licencji `gemma` na tym klastrze?
    a. (Zalecane) Tak, tylko lokalnie i bez dystrybucji obrazu z wagami; wagi nigdy nie trafiają do
       obrazu, tylko do woluminu cache.
@@ -117,7 +117,7 @@ recommended answers and marks the tasks that depend on them.
   `ACKNOWLEDGMENTS.md`, ADR README row.
 - [ ] **7. Owner runs the runbook** and records the `curl` results in the log (QA). Proof: log entry.
 - [ ] **8. Follow-up specs (not here):** the Go client slice (`internal/...` behind a port, using
-  `contracts.Inference`), the INK-22 evaluation notebook reading this endpoint, an optional
+  `contracts.Inference`), the INK-46 evaluation notebook reading this endpoint, an optional
   `IndexVersion` key `model@revision`.
 
 **Gate rows:** G1 `go test ./contracts` and the worker contract tests are green; G2 `just provenance`
@@ -126,7 +126,7 @@ clean; G3 server tests pass with no network and no model download; G4 no secret 
 G6 the policy allows only the model hub hosts for egress and nothing at runtime after the download.
 
 ## Log
-- 2026-12-21 — opened from the owner's request: an OpenShell sandbox with inference of the INK-22
+- 2026-12-21 — opened from the owner's request: an OpenShell sandbox with inference of the INK-46
   models, exposed in the cluster, "provider" to be considered. Owner decisions: reinstall OpenShell
   only for this task, stable release only, the first sandbox serves both pairs, CPU only.
 - 2026-12-21 — research done against OpenShell v0.1.13 docs and the Hub API. Finding: v0.1.13 cannot
@@ -136,3 +136,4 @@ G6 the policy allows only the model hub hosts for egress and nothing at runtime 
 - 2026-12-21 — verified without a cluster: 54 fake-model tests; real CPU runs of all four models; image built
   and run read-only as UID 10001; manifests render and dry-run; both OpenShell policies lint clean on the
   v0.1.13 CLI. Open: task 7 (owner runs the runbook on a cluster), the Clarify answers.
+- 2026-12-22 — renumbered from INK-23 to INK-47, because `main` uses INK-23 for another spec; earlier commits still say INK-23.

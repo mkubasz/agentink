@@ -1,4 +1,4 @@
-/* Active world of the hub (INK-19, ADR 0029): loads the packs, follows the server, and applies the
+/* Active world of the hub (INK-43, ADR 0029): loads the packs, follows the server, and applies the
    world's look and vocabulary. The server is the single source of truth, never the browser. */
 
 import { setWorldTerms } from '/assets/steward/i18n.js';

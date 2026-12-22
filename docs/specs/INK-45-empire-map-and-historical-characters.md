@@ -1,5 +1,5 @@
 ---
-id: INK-21
+id: INK-45
 title: Zoomable map of the Roman world and historical characters
 step: developer
 status: doing
@@ -8,19 +8,19 @@ level: medium
 branch: develop
 repo: agentink
 created: 2026-12-21
-updated: 2026-12-21
-tags: [spec/INK-21, area/web, area/worlds]
+updated: 2026-12-22
+tags: [spec/INK-45, area/web, area/worlds]
 ---
 <!-- spec-card -->
 
-# INK-21 — Zoomable map of the Roman world and historical characters
+# INK-45 — Zoomable map of the Roman world and historical characters
 
 ## Summary
 The Rome world gets a large map of Europe, North Africa and the Near East under Roman influence,
 shown full width in the Expeditions view with game-like zoom and pan, city markers by importance,
 and campaign theatres anchored to places. It also gets eight characters (four historical people and
-four types of soldier) as portraits and figures. Parent: [INK-20](INK-20-roman-campaigns-as-the-expeditions-view.md),
-[INK-19](INK-19-multiple-worlds-and-the-world-pack-template.md). Architecture:
+four types of soldier) as portraits and figures. Parent: [INK-44](INK-44-roman-campaigns-as-the-expeditions-view.md),
+[INK-43](INK-43-multiple-worlds-and-the-world-pack-template.md). Architecture:
 [`empire-map.md`](../architecture/empire-map.md).
 
 ## Why
@@ -41,7 +41,7 @@ a Carthaginian and a Gaul.
 - **Characters (second agent):** `characters.json` plus portrait and figure per character.
 
 ## Out of scope
-Using characters in the UI (character library is INK-19 step 6b), animation of armies, era slider.
+Using characters in the UI (character library is INK-43 step 6b), animation of armies, era slider.
 
 ## Plan
 - [x] **0. Docs and the pure viewport module** with tests.
@@ -60,3 +60,4 @@ Using characters in the UI (character library is INK-19 step 6b), animation of a
 - 2026-12-21 — map framed as the owner marked on a screenshot: 12W-41.5E, 24.8N-58N (3652x2319); all provinces/regions and about 35 key cities are tier 1 so they show at fit (311 places: 81/48/182).
 - 2026-12-21 — south edge moved to 20N at the owner's request (Upper Egypt: Thebes, Syene, Coptos, Berenice; Nubia and Thebaid regions); map is 3652x2319, 321 places.
 - 2026-12-21 — south edge settled at 24.8N (owner: "this far south, last time"); map 3652x2319, 316 places. Added scripts/world-art/rome/empire_label.py to draw cities, countries and provinces onto a labelled copy for sharing.
+- 2026-12-22 — renumbered from INK-21 to INK-45, because `main` uses INK-21 for another spec; earlier commits still say INK-21.

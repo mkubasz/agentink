@@ -1,5 +1,5 @@
 ---
-id: INK-24
+id: INK-48
 title: World Map shows only the empire map; cities are projects; campaigns get their own tab
 step: developer
 status: doing
@@ -8,20 +8,20 @@ level: medium
 branch: develop
 repo: agentink
 created: 2026-12-21
-updated: 2026-12-21
-tags: [spec/INK-24, area/web, area/worlds, area/projects]
+updated: 2026-12-22
+tags: [spec/INK-48, area/web, area/worlds, area/projects]
 ---
 <!-- spec-card -->
 
-# INK-24 — World Map, cities as projects, Campaigns tab
+# INK-48 — World Map, cities as projects, Campaigns tab
 
 ## Summary
 The World Map view shows only the empire map. A city is a project anchored to a place on that map
 (it has coordinates); the owner adds a city by picking a place from a list or on the map, and the
 city carries the actions of its project. The game-like campaigns and characters move to a separate
 Campaigns tab below Expeditions; Expeditions keeps real expeditions and the owner's own missions.
-Parent: [INK-21](INK-21-empire-map-and-historical-characters.md),
-[INK-20](INK-20-roman-campaigns-as-the-expeditions-view.md). Architecture:
+Parent: [INK-45](INK-45-empire-map-and-historical-characters.md),
+[INK-44](INK-44-roman-campaigns-as-the-expeditions-view.md). Architecture:
 [`empire-map.md`](../architecture/empire-map.md), decision: [ADR 0032](../adr/0032-cities-are-projects-anchored-to-a-map-place.md).
 
 ## Why
@@ -59,3 +59,4 @@ sandbox). Edo and Forest worlds. Server-side validation of the place id against 
 
 ## Log
 - 2026-12-21 — opened from the owner's request; Q&A: city = project, tab name Campaigns, Scout removal limited to the Rome pack files.
+- 2026-12-22 — renumbered from INK-24 to INK-48, because `main` uses INK-24 for another spec; earlier commits still say INK-24.

@@ -1,6 +1,6 @@
 # Art brief: Ancient Rome world pack
 
-For INK-19. Written for the agent that produces the visuals. Read
+For INK-43. Written for the agent that produces the visuals. Read
 [`worlds.md`](worlds.md) first. Language of this file: English.
 
 ## Goal

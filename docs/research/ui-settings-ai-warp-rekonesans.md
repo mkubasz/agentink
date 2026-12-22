@@ -1,7 +1,7 @@
 # Rekonesans: sekcja AI w Settings (reguły, routery, gateway) — wzorzec Warp
 
 Data: 2026-12-20. Notatka robocza po polsku (`docs/research/` może zostać po polsku).
-Spec i ADR są po angielsku: [INK-18](../specs/INK-18-ai-settings-rules-routers-and-sandbox-gateways.md),
+Spec i ADR są po angielsku: [INK-42](../specs/INK-42-ai-settings-rules-routers-and-sandbox-gateways.md),
 [ADR 0028](../adr/0028-ai-rules-routers-and-gateway-bindings.md).
 
 ## 1. Co jest dziś w AgentInk
@@ -33,7 +33,7 @@ Spec i ADR są po angielsku: [INK-18](../specs/INK-18-ai-settings-rules-routers-
 - **Rules** (reguły globalne i projektowe): według wyszukiwarki to wielokrotnego użytku reguły
   („Global” i „Project”), a plik projektu powstaje przez `/init` (AGENTS.md). **Strony Rules nie
   udało się pobrać (404)**, więc szczegółów (limity, pola UI, pierwszeństwo) nie znam i nie
-  przyjmuję ich za fakt. Projekt reguł w INK-18 jest własny.
+  przyjmuję ich za fakt. Projekt reguł w INK-42 jest własny.
 
 ## 3. Co mówi OpenShell o gatewayu i inferencji
 

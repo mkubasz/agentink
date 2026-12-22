@@ -1,4 +1,4 @@
-# 0021 — Repository-local Go quality tools
+# 0040 — Repository-local Go quality tools
 
 - **Status:** proposed
 - **Date:** 2026-12-18

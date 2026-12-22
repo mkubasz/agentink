@@ -1,4 +1,4 @@
-/* Campaigns panel of the Expeditions view (INK-20). Shown only when the active world has campaigns. */
+/* Campaigns panel of the Expeditions view (INK-44). Shown only when the active world has campaigns. */
 
 import { panelText } from '/assets/steward/i18n.js';
 import {

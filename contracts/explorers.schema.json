@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agentink.local/contracts/explorers.schema.json",
   "title": "AgentInk world explorers",
-  "description": "Explorer, vessel, marker and prop sprites owned by a world pack for the Expeditions view (INK-21).",
+  "description": "Explorer, vessel, marker and prop sprites owned by a world pack for the Expeditions view (INK-45).",
   "type": "object",
   "additionalProperties": false,
   "required": [

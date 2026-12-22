@@ -1,5 +1,5 @@
 ---
-id: INK-22
+id: INK-46
 title: Small learning models in the sandbox, starting with the choice of Polish-capable encoders
 step: analyst
 status: todo
@@ -7,19 +7,19 @@ mode: session
 level: medium
 branch: feature/sandbox-small-models
 repo: agentink
-vault: Tickets/INK-22-sandbox-small-models
+vault: Tickets/INK-46-sandbox-small-models
 created: 2026-12-21
-updated: 2026-12-21
-tags: [spec/INK-22, step/analyst, branch/feature-sandbox-small-models, status/todo, area/sandbox]
+updated: 2026-12-22
+tags: [spec/INK-46, step/analyst, branch/feature-sandbox-small-models, status/todo, area/sandbox]
 ---
 <!-- spec-card -->
 
-# INK-22 — Small learning models in the sandbox, starting with the choice of Polish-capable encoders
+# INK-46 — Small learning models in the sandbox, starting with the choice of Polish-capable encoders
 
 ## Summary
 Run **small models that learn** inside the existing OpenShell + Marimo sandbox
 ([ADR 0015](../adr/0015-scout-openshell-marimo-python314-sandbox.md), core capability since
-[INK-19](INK-19-multiple-worlds-and-the-world-pack-template.md)): bi-encoders for
+[INK-43](INK-43-multiple-worlds-and-the-world-pack-template.md)): bi-encoders for
 retrieval, cross-encoders for re-ranking, and light heads on top of frozen encoders, fine-tuned or
 trained incrementally on the owner's data (specs, notes, answers). This spec covers only the
 **selection of encoder models now**; training and serving come later in follow-up slices.
@@ -42,7 +42,7 @@ accepted or rejected the licence terms and the learning rules below.
 3. The owner's answers to the questions below.
 
 **Out (later slices):** the training code, adapter storage, scheduling, UI, any model download in the
-product, GPU support, LLM-sized models, serving over the gateway of INK-18.
+product, GPU support, LLM-sized models, serving over the gateway of INK-42.
 
 **Recommendation under review (from the research, to be confirmed by the evaluation, not decided here):**
 | Role | Bi-encoder | Cross-encoder |
@@ -71,7 +71,7 @@ owner answers or says "go with the recommendations".
    b. Tylko ONNX Runtime (szybkie, ale uczenie poza sandboxem).
    c. `llama.cpp`/GGUF (dla encoderów brak dojrzałych gotowych plików, więc mało sensowne teraz).
 2. **Czy akceptujesz licencję Gemma (PolDense, polish-reranker-roberta-v3) dla modeli domyślnych?**
-   a. (Zalecane) Tak dla użytku lokalnego i badań; przed dystrybucją pakietu (INK-14) osobny ADR i
+   a. (Zalecane) Tak dla użytku lokalnego i badań; przed dystrybucją pakietu (INK-40) osobny ADR i
       przegląd warunków, a `multilingual-e5-base` + `bge-reranker-v2-m3` zostają jako plan B bez Gemmy.
    b. Nie — tylko MIT/Apache-2.0 (wtedy mE5-base/Arctic v2 i słabszy polski).
 3. **Gdzie leżą modele i adaptery?**
@@ -117,3 +117,4 @@ its source URL and date.
   models in the sandbox; at this stage only choose encoder models, Polish support mandatory. Research
   note and first recommendation written; no code changed.
 - 2026-12-21 — owner asked for a more English-leaning pair; added the Qwen3-Embedding/Reranker 0.6B (and 4B) family to the research note as an evaluation candidate (Apache-2.0; Polish quality weaker, PIRB 50.71). The default pair stays PolDense-150M plus the Polish reranker until the owner's PL/EN mix is measured.
+- 2026-12-22 — renumbered from INK-22 to INK-46, because `main` uses INK-22 for another spec; earlier commits still say INK-22.

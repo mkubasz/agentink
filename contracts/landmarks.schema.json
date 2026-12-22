@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agentink.local/contracts/landmarks.schema.json",
   "title": "AgentInk world landmarks",
-  "description": "Characteristic buildings of a world pack, drawn as 384x384 sprites (INK-20).",
+  "description": "Characteristic buildings of a world pack, drawn as 384x384 sprites (INK-44).",
   "type": "object",
   "additionalProperties": false,
   "required": [

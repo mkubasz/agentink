@@ -1,6 +1,6 @@
 # Campaigns
 
-Architecture note for INK-20 and ADR 0030.
+Architecture note for INK-44 and ADR 0030.
 
 ```
 world pack (rome)                      core

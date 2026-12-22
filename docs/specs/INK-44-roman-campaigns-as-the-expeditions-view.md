@@ -1,5 +1,5 @@
 ---
-id: INK-20
+id: INK-44
 title: Roman campaigns as the Expeditions view of the Ancient Rome world
 step: qa
 status: doing
@@ -8,19 +8,19 @@ level: high
 branch: develop
 repo: agentink
 created: 2026-12-21
-updated: 2026-12-21
-tags: [spec/INK-20, area/web, area/scout, area/worlds]
+updated: 2026-12-22
+tags: [spec/INK-44, area/web, area/scout, area/worlds]
 ---
 <!-- spec-card -->
 
-# INK-20 — Roman campaigns as the Expeditions view
+# INK-44 — Roman campaigns as the Expeditions view
 
 ## Summary
 In the Ancient Rome world, *Expeditions* are the wars and growth of Rome, not a renamed Scout
 laboratory. The view is a **campaign map**: campaigns made of **theatres**, each backed by a real
 research expedition. Conquering a theatre means its expedition finished. Decision:
 [ADR 0030](../adr/0030-campaigns-as-a-world-owned-module.md). Architecture:
-[`campaigns.md`](../architecture/campaigns.md). Parent: [INK-19](INK-19-multiple-worlds-and-the-world-pack-template.md).
+[`campaigns.md`](../architecture/campaigns.md). Parent: [INK-43](INK-43-multiple-worlds-and-the-world-pack-template.md).
 
 ## Why
 The owner looked at the Rome world and found the Expeditions view wrong: it was the Scout research
@@ -45,7 +45,7 @@ campaigns, the owner can launch an expedition for any theatre, and progress is v
 - Worlds without campaigns (Forest, Edo) are untouched.
 
 ## Out of scope
-Skill rewards and the character library (INK-19 step 6b), a drawn campaign map with armies,
+Skill rewards and the character library (INK-43 step 6b), a drawn campaign map with armies,
 and Edo or Forest campaigns. The history shown is general knowledge, kept short and neutral.
 
 ## Plan
@@ -60,3 +60,4 @@ and Edo or Forest campaigns. The history shown is general knowledge, kept short 
 ## Log
 - 2026-12-21 — opened after the owner's brief on the Expeditions view.
 - 2026-12-21 — implemented steps 1-4. Live check (headless Chromium): Rome shows 4 campaigns and 22 theatres, launching Alesia created an expedition with `campaign_ref` `gaul/alesia`, its theatre turned *underway*, and Forest hides the panel. Also found that the Python contract registry lacked `world`; added with `campaigns`. Not done: step 5 (owner review of content and wording), a conquered-state check with a finished expedition (covered by node tests only).
+- 2026-12-22 — renumbered from INK-20 to INK-44, because `main` uses INK-20 for another spec; earlier commits still say INK-20.

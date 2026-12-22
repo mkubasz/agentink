@@ -1,5 +1,5 @@
 ---
-id: INK-19
+id: INK-43
 title: Multiple worlds on one template, with Ancient Rome as the next world
 step: qa
 status: doing
@@ -7,14 +7,14 @@ mode: session
 level: high
 branch: feature/worlds
 repo: agentink
-vault: Tickets/INK-19-multiple-worlds-and-the-world-pack-template
+vault: Tickets/INK-43-multiple-worlds-and-the-world-pack-template
 created: 2026-12-20
-updated: 2026-12-20
-tags: [spec/INK-19, step/architect, branch/feature-worlds, status/todo, area/web, area/core]
+updated: 2026-12-22
+tags: [spec/INK-43, step/architect, branch/feature-worlds, status/todo, area/web, area/core]
 ---
 <!-- spec-card -->
 
-# INK-19 — Multiple worlds on one template, with Ancient Rome as the next world
+# INK-43 — Multiple worlds on one template, with Ancient Rome as the next world
 
 ## Summary
 Let the owner pick one of several defined **worlds**, each with its own look, vocabulary, story
@@ -37,7 +37,7 @@ module, the owner switches worlds in Settings, exactly one is active, and adding
 1. The **world pack template**, its JSON Schema, a loader and a conformance test.
 2. `forest` and `edo` extracted into packs with no visible change.
 3. `GET/PUT /v1/world`, event `WorldSelected`, SSE push, migration of `theme` values, a World row in
-   Settings → Interface (INK-17).
+   Settings → Interface (INK-41).
 4. **Rome** as a pack: theme, nine role sprites, tiles, vocabulary (en, pl), story, map rules.
 5. Scout renamed to a neutral *expeditions* capability behind aliases (`/v1/scout/*`, `ink scout`).
 6. The sandbox extracted into its own context with world-chosen profiles.
@@ -46,7 +46,7 @@ module, the owner switches worlds in Settings, exactly one is active, and adding
 **Out:** world editor in the UI, downloadable community worlds, sound, multiplayer, any asset,
 name, map or sound from Age of Empires or other commercial games, new sandbox runtimes.
 
-**Constraints (researcher):** panel is zero-build with a strict CSP (INK-17); the active world must
+**Constraints (researcher):** panel is zero-build with a strict CSP (INK-41); the active world must
 come from the server (INK-16 snap-back race); `rome` is now the default (owner decision 2026-12-21; `forest` was the original default) and existing data keeps
 working; the existing World Map view keeps its name; every new dependency needs an ADR and an
 `ACKNOWLEDGMENTS.md` entry; art budget per world below 2 MB, matching INK-14.
@@ -138,3 +138,4 @@ conformance; G4 no inline style or HTML-string sink in any pack; G5 switching wo
   Not built here: 6b characters and skills, 7 expeditions rename, 8 sandbox extraction,
   9 Conquests (the Rome pack only relabels the Scout views and lists the `conquests` capability).
 - 2026-12-21 — default world changed from forest to rome (owner request); fresh hubs start in Rome, saved selections are unchanged.
+- 2026-12-22 — renumbered from INK-19 to INK-43, because `main` uses INK-19 for another spec; earlier commits still say INK-19.

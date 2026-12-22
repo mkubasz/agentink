@@ -42,7 +42,7 @@ dla edytorów plików Terraform, niewymagany do budowania ani uruchamiania Agent
 | Node `--test` | wbudowane | testy modułów ESM panelu | `internal/web/tests/*.test.mjs` |
 | `internal/arch` | własny test | pilnuje reguły importów (ADR 0001, 0012) | `internal/arch/arch_test.go` |
 
-### 1.3. Jakość i diagnostyka Go (ADR 0021)
+### 1.3. Jakość i diagnostyka Go (ADR 0040)
 
 | Narzędzie | Wersja | Rola |
 |---|---|---|
@@ -342,7 +342,7 @@ Nie instalować PostgreSQL, SQLite, Redis ani Qdrant dla bieżącego AgentInk. D
 | Wariant | Linux | macOS | Windows |
 |---|---:|---:|---:|
 | `inkd` + `ink` (headless) | gotowy | gotowy (CGO) | wymaga transportu pipe |
-| Web/systemd | gotowy, opisany w ADR 0023 | nie dotyczy | nie dotyczy |
+| Web/systemd | gotowy, opisany w ADR 0042 | nie dotyczy | nie dotyczy |
 | Tauri desktop | podstawowy preview/build | podstawowy preview/build | shell możliwy, IPC TODO |
 | Wails | eksperymentalny GTK4 | nie zaimplementowano | nie zaimplementowano |
 | GPUI | eksperymentalny Linux | nie zaimplementowano | nie zaimplementowano |

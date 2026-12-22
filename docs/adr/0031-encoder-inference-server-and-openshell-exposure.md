@@ -2,17 +2,17 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-21
-- **Spec:** [INK-23](../specs/INK-23-openshell-encoder-inference-sandbox.md)
+- **Spec:** [INK-47](../specs/INK-47-openshell-encoder-inference-sandbox.md)
 - **Builds on:** ADR 0015 (OpenShell sandbox), ADR 0027 (Kubernetes deployment), ADR 0028 (gateway
-  bindings), ADR 0008 (contracts), INK-22 (model selection)
+  bindings), ADR 0008 (contracts), INK-46 (model selection)
 - **Architecture:** [`encoder-inference.md`](../architecture/encoder-inference.md)
 
 ## Context
 
-INK-22 chose two encoder pairs: `OPI-PIB/PolDense-150M` with `sdadas/polish-reranker-base-ranknet`, and
+INK-46 chose two encoder pairs: `OPI-PIB/PolDense-150M` with `sdadas/polish-reranker-base-ranknet`, and
 `Qwen/Qwen3-Embedding-0.6B` with `Qwen/Qwen3-Reranker-0.6B`. The owner wants them served from an
 OpenShell sandbox on CPU, reachable by other workloads in the cluster, and asked whether an OpenShell
-"provider" fits. OpenShell was removed earlier (INK-18 task 0 found CLI 0.1.4 against docs of
+"provider" fits. OpenShell was removed earlier (INK-42 task 0 found CLI 0.1.4 against docs of
 0.1.9); the owner approved reinstalling it for this task only, stable releases only.
 
 What OpenShell v0.1.13 does, read from its official documentation and release on 2026-12-21
@@ -43,7 +43,7 @@ for queries.
 
 1. **One small server, one image.** A FastAPI service (`deploy/encoder-inference/server/`) built on
    `sentence-transformers` (PyTorch, CPU wheels). ONNX Runtime was rejected for now: PolDense
-   (ModernBERT) and the Qwen models have no vetted ONNX export, and INK-22 chose
+   (ModernBERT) and the Qwen models have no vetted ONNX export, and INK-46 chose
    `sentence-transformers` for the first runtime. Endpoints: `GET /healthz/live`,
    `GET /healthz/ready`, `GET /v1/models`, `POST /v1/embeddings` (OpenAI shape),
    `POST /v1/rerank` (Cohere/Jina shape). Models load lazily, at most
@@ -59,7 +59,7 @@ for queries.
    - the **OpenShell sandbox** runs the same image under a strict policy (download-only egress, then
      none) and is reachable through `openshell service expose` or `openshell forward`; it is the
      place to evaluate models and the way Scout Lab can later run them next to a notebook.
-   The owner may choose either as the only path (INK-23 Clarify 1).
+   The owner may choose either as the only path (INK-47 Clarify 1).
 4. **Provider: yes, but on the client side, optional.** A custom profile `agentink-encoder`
    (`deploy/encoder-inference/openshell/provider-profile.yaml`) declares the Service address and the
    bearer credential. A sandbox that attaches a provider of this type calls the service without ever
@@ -87,7 +87,7 @@ for queries.
   read for v0.1.13 mentions embeddings or rerank.
 - **Text Embeddings Inference or vLLM:** capable, but heavier, and the Qwen reranker and PolDense need
   extra flags or GPU-oriented images; a 300-line service is easier to pin, audit and test offline.
-- **Hugging Face Inference Endpoints or any hosted API:** violates the local-only rule (INK-22 Q4).
+- **Hugging Face Inference Endpoints or any hosted API:** violates the local-only rule (INK-46 Q4).
 
 ## Dependencies (each justified, each in `ACKNOWLEDGMENTS.md`)
 
@@ -112,7 +112,7 @@ Easier: one pinned, auditable service with a contract; models are pinned to comm
 logged at load; the cluster path does not depend on OpenShell features that are undocumented.
 Harder: two ways to run the same image; the Gemma-licensed weights live in a PVC and must not be
 redistributed; a 6 GiB memory limit; PolDense on CPU needs `attn_implementation` `sdpa`, not flash-attention
-(to be measured, INK-22 task 3).
+(to be measured, INK-46 task 3).
 
 Verified by the author (2026-12-21): the 54 fake-model tests; a real CPU run of all four models
 (embedding dimensions 768 and 1024, L2 norm 1, relevant document ranked first, Qwen scores 0.9995 against
