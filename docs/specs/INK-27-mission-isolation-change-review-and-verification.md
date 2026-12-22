@@ -23,7 +23,7 @@ each other.
 
 One of the specs that close the gaps found in
 [`marshal-factory-v2-rekonesans.md`](../research/marshal-factory-v2-rekonesans.md) (concepts only,
-ADR 0003). Follows [INK-13](INK-13-mission-change-review-with-codemirror-diffs.md), whose open points
+ADR 0003). Follows [INK-13](archive/INK-13-mission-change-review-with-codemirror-diffs.md), whose open points
 it takes over, and carries the whole of
 [INK-21](archive/INK-21-recognise-the-files-an-agent-changes-by-command.md): files an agent changes
 by command are the mission's (owner, 2026-12-22, "INK-27 wraz z INK-21 jako jedno"). Uses the report from
@@ -146,8 +146,8 @@ uncommitted: before task 4 look at `git status`, and ask the owner if they are s
 - [x] 1. The flow once, end to end, API and CLI only: launch, commit through the shell, Changes, comment, send back, `ink review show`, accept — INK-13 D1 · proved by `TestE2E_MissionCommitReviewAndAccept`
 - [x] 2. Evidence of authorship and a safe git read — Q4 · proved by `TestAuthorship_`, `TestSafeRead_`
 - [x] 3. The Changes tab: groups with reasons, branch switch, rebase, reopen, work after the end — Q4 · proved by `TestMissionChanges_`, `mission-changes.test.mjs`
-- [ ] 4. Review in the panel: comments, outdated, finish, delivery state, accept closes the mission — INK-13 D1, D3 · proved by `mission-review.test.mjs`, `TestReviewAnchor_`
-- [ ] 5. One sanitizer for CLI, API and panel · proved by `internal/platform/plaintext` tests, `TestCLI_CleansAgentText`, `plain-text.test.mjs`
+- [x] 4. Review in the panel: comments, outdated, finish, delivery state, accept closes the mission — INK-13 D1, D3 · proved by `mission-review.test.mjs`, `TestReviewAnchor_`
+- [x] 5. One sanitizer for CLI, API and panel · proved by `internal/platform/plaintext` tests, `TestCLI_CleansAgentText`, `plain-text.test.mjs`
 - [ ] 6. One mission per folder: waiting with a reason, start anyway, reserved by launch and reopen under one lock — Q2 · proved by `TestFolderLimit_`, `TestRequeue_`
 - [ ] 7. A folder is free after a confirmed end: lost, cut and stopped launches, "Zwolnij folder", reopen refused — Q2 · proved by `TestEndUnconfirmed_`, `mission-waiting.test.mjs`
 - [ ] 8. Waiting missions survive a restart: rebuilt from the log, nothing starts before Rex answers, launching off — Q2's note · proved by `TestRestoreQueue_`, `TestReconcile_`, `TestE2E_WaitingMissionSurvivesRestart`
@@ -161,7 +161,7 @@ uncommitted: before task 4 look at `git status`, and ask the owner if they are s
 | G3 | The list survives rebase, amend, a branch switch both ways, reopen, edits after the end, a lost base and an old mission | local | `go test ./internal/app/ -run '^TestMissionChanges_' -count=1 -v` | — |
 | G4 | Reading runs nothing and changes nothing, also with `required=true` filters | local | `go test ./internal/platform/gitrepo/ -run '^TestSafeRead_' -count=1 -v` | — |
 | G5 | Two files under "Ta misja", one under "Inne od startu" with its reason | local, browser | side hub with the fake Rex: the mission commits 2 files, the test 1; `agent-browser` | — |
-| G6 | A comment is there after a reload and turns outdated when its line changes | local, browser | same hub: comment, reload, change the line | — |
+| G6 | A comment is there after a reload and turns outdated when its line changes | local, browser | same hub: comment, reload, change the line; half a comment, another file and back | — |
 | G7 | Send back types only the id and the command; accept closes the mission | local, browser | same hub: send back, read `<block>.typed`, accept | — |
 | G8 | ANSI goes, U+202E and U+2068 show, in `ink`, on the card and in the diff | local, browser | `go test ./internal/platform/plaintext/ ./cmd/ink/ -count=1`; a file and a title with those characters | — |
 | G9 | The second mission waits, one for another folder overtakes it, reopen is refused, "mimo to" starts it in place; a reopen and a launch at once give one agent | local | `go test ./internal/agents/dispatchmission/ -run '^TestFolderLimit_' -count=1 -v`; the same with `'^TestRequeue_'` | — |

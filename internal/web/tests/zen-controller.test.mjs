@@ -153,6 +153,9 @@ function createFakeDom(lang = 'en') {
     const listeners = [];
     const node = {
       nodeType: 1,
+      get ownerDocument() {
+        return doc;
+      },
       tagName: String(tag).toUpperCase(),
       children: [],
       childNodes: [],

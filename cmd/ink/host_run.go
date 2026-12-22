@@ -177,9 +177,9 @@ func (c *cli) hostProject(args []string) error {
 	}
 
 	return c.print(res, func() string {
-		text := fmt.Sprintf("%s is in %s\n", res.Slug, res.Dir)
+		text := linef("%s is in %s\n", res.Slug, res.Dir)
 		if !res.Allowed {
-			text += fmt.Sprintf("the hub does not let this machine see it yet; type on the hub: ink host allow <machine> %s\n", res.Slug)
+			text += linef("the hub does not let this machine see it yet; type on the hub: ink host allow <machine> %s\n", res.Slug)
 		}
 
 		text += trustStep(res.Dir)
@@ -204,25 +204,25 @@ func (c *cli) hostStatus(args []string) error {
 	return c.print(st, func() string {
 		var b strings.Builder
 
-		fmt.Fprintf(&b, "host     %s (ink %s, at most %d missions)\n", st.Host, st.Version, st.Limit)
-		fmt.Fprintf(&b, "hub      %s: %s\n", st.Hub, st.Link)
+		writeLinef(&b, "host     %s (ink %s, at most %d missions)\n", st.Host, st.Version, st.Limit)
+		writeLinef(&b, "hub      %s: %s\n", st.Hub, st.Link)
 
 		if st.Problem != "" {
-			fmt.Fprintf(&b, "         %s\n", st.Problem)
+			writeLinef(&b, "         %s\n", st.Problem)
 		}
 
 		if st.LastContact != "" {
-			fmt.Fprintf(&b, "contact  %s\n", st.LastContact)
+			writeLinef(&b, "contact  %s\n", st.LastContact)
 		}
 
-		fmt.Fprintf(&b, "projects %s\nwaiting  %d\n", orNone(st.Projects), st.WaitingItems)
+		writeLinef(&b, "projects %s\nwaiting  %d\n", orNone(st.Projects), st.WaitingItems)
 
 		for _, r := range st.Refused {
-			fmt.Fprintf(&b, "refused  %s %s: %s\n", r.ID, r.Kind, r.Reason)
+			writeLinef(&b, "refused  %s %s: %s\n", r.ID, r.Kind, r.Reason)
 		}
 
 		for _, k := range st.Kept {
-			fmt.Fprintf(&b, "kept     %s (%s): %s\n", k.Dir, k.Branch, k.Reason)
+			writeLinef(&b, "kept     %s (%s): %s\n", k.Dir, k.Branch, k.Reason)
 		}
 
 		return b.String()
@@ -252,5 +252,5 @@ func (c *cli) hostRetry(args []string) error {
 		return aboutMachine(err)
 	}
 
-	return c.print(res, func() string { return fmt.Sprintf("%d sent again\n", res.Retried) })
+	return c.print(res, func() string { return linef("%d sent again\n", res.Retried) })
 }

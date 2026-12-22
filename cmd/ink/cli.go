@@ -13,6 +13,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/plaintext"
 )
 
 // Exit codes, documented in skills/ink/SKILL.md.
@@ -209,7 +210,7 @@ func (c *cli) exit(err error) int {
 	case err == nil:
 		return exitOK
 	case errors.As(err, &me):
-		fmt.Fprintln(c.stderr, "ink:", me.msg)
+		fmt.Fprintln(c.stderr, "ink:", plaintext.Clean(me.msg))
 
 		return me.code
 	case errors.As(err, &ue):
@@ -239,7 +240,7 @@ func (c *cli) exit(err error) int {
 	case errors.Is(err, errPending):
 		return exitPending
 	default:
-		fmt.Fprintln(c.stderr, "ink:", err)
+		fmt.Fprintln(c.stderr, "ink:", plaintext.Clean(err.Error()))
 
 		return exitError
 	}
@@ -257,7 +258,7 @@ func (c *cli) print(v any, text func() string) error {
 		return enc.Encode(v) //nolint:wrapcheck // the writer is the terminal; nothing to add
 	}
 
-	fmt.Fprint(c.stdout, text())
+	fmt.Fprint(c.stdout, plaintext.Clean(text()))
 
 	return nil
 }
@@ -317,7 +318,7 @@ func formatInbox(rows []api.InboxRow, now time.Time) string {
 			mark = "!"
 		}
 
-		fmt.Fprintf(&b, "%s %s  %-9s %-10s %-8s %6s  %s\n", mark, r.QuestionID, r.Kind, r.Project, r.Status, age(now.Sub(r.AskedAt)), r.Title)
+		writeLinef(&b, "%s %s  %-9s %-10s %-8s %6s  %s\n", mark, r.QuestionID, r.Kind, r.Project, r.Status, age(now.Sub(r.AskedAt)), r.Title)
 	}
 
 	return b.String()

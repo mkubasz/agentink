@@ -67,18 +67,18 @@ func (c *cli) hostAdd(args []string) error {
 	return c.print(res, func() string {
 		var b strings.Builder
 
-		fmt.Fprintf(&b, "host %s added (projects %s)\n", res.Host.Name, orNone(res.Host.Projects))
-		fmt.Fprintf(&b, "code: %s\n", res.Code)
-		fmt.Fprintf(&b, "The code works once, until %s. With the tunnel up, type on the machine:\n", res.ExpiresAt)
+		writeLinef(&b, "host %s added (projects %s)\n", res.Host.Name, orNone(res.Host.Projects))
+		writeLinef(&b, "code: %s\n", res.Code)
+		writeLinef(&b, "The code works once, until %s. With the tunnel up, type on the machine:\n", res.ExpiresAt)
 
 		if res.Listen == "" {
-			fmt.Fprintf(&b, "  ink host join --hub 127.0.0.1:<port> --code %s\n", res.Code)
+			writeLinef(&b, "  ink host join --hub 127.0.0.1:<port> --code %s\n", res.Code)
 			b.WriteString("inkd has no port for machines yet: start it with --host-listen 127.0.0.1:<port>.\n")
 
 			return b.String()
 		}
 
-		fmt.Fprintf(&b, "  ink host join --hub %s --code %s\n", res.Listen, res.Code)
+		writeLinef(&b, "  ink host join --hub %s --code %s\n", res.Listen, res.Code)
 
 		return b.String()
 	})
@@ -101,10 +101,10 @@ func (c *cli) hostList() error {
 		var b strings.Builder
 
 		for _, h := range res.Hosts {
-			fmt.Fprintf(&b, "%-16s %-13s %-10s %s", h.Name, h.Reach, h.Version, orNone(h.Projects))
+			writeLinef(&b, "%-16s %-13s %-10s %s", h.Name, h.Reach, h.Version, orNone(h.Projects))
 
 			if len(h.Warnings) > 0 {
-				fmt.Fprintf(&b, "  ! %s", strings.Join(h.Warnings, ", "))
+				writeLinef(&b, "  ! %s", strings.Join(h.Warnings, ", "))
 			}
 
 			b.WriteByte('\n')
@@ -129,7 +129,7 @@ func (c *cli) hostAddress(args []string) error {
 		return err //nolint:wrapcheck // the client's errors are already named
 	}
 
-	return c.print(h, func() string { return fmt.Sprintf("%s is reached at %s\n", h.Name, h.SSH) })
+	return c.print(h, func() string { return linef("%s is reached at %s\n", h.Name, h.SSH) })
 }
 
 func (c *cli) hostAllow(args []string) error {
@@ -145,7 +145,7 @@ func (c *cli) hostAllow(args []string) error {
 		return err //nolint:wrapcheck // the client's errors are already named
 	}
 
-	return c.print(h, func() string { return fmt.Sprintf("%s may see %s\n", h.Name, orNone(h.Projects)) })
+	return c.print(h, func() string { return linef("%s may see %s\n", h.Name, orNone(h.Projects)) })
 }
 
 func (c *cli) hostRevoke(args []string) error {
@@ -190,7 +190,7 @@ func (c *cli) hostJoin(args []string) error {
 	}
 
 	return c.print(map[string]string{"host": id.Host, "hub": id.Hub}, func() string {
-		return fmt.Sprintf("this machine is %s of the hub at %s\na daemon that runs takes this up by itself; else start one: ink host run\n", id.Host, id.Hub)
+		return linef("this machine is %s of the hub at %s\na daemon that runs takes this up by itself; else start one: ink host run\n", id.Host, id.Hub)
 	})
 }
 

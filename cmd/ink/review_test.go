@@ -30,7 +30,7 @@ Note:
   Name them.
   1. b.go:9
 
-2. old` + "\uFFFD" + `[2J.go:7 (the version before the mission)
+2. old.go:7 (the version before the mission)
   Why gone?
 `
 	if got != want {

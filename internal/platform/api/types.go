@@ -975,6 +975,14 @@ type MissionReviewsResponse struct {
 	Finished  []MissionReview `json:"finished"`
 }
 
+// ReviewCommentPlace is where a comment stands in the file as it is now.
+// Outdated says that its lines are not there any more, or not only once.
+type ReviewCommentPlace struct {
+	StartLine int  `json:"start_line"`
+	EndLine   int  `json:"end_line"`
+	Outdated  bool `json:"outdated,omitempty"`
+}
+
 // PutReviewCommentRequest is PUT /v1/missions/{id}/review/comments/{cid}: a new
 // comment, or new words for one that is there.
 type PutReviewCommentRequest struct {
@@ -1029,6 +1037,13 @@ type FileContentResponse struct {
 	HasDiff   bool   `json:"has_diff,omitempty"`
 	Size      int64  `json:"size"`
 	LineCount int    `json:"line_count"`
+	// SHA256 and OriginalSHA256 name what the new and the old side show; a review
+	// comment keeps the one of the side it is on.
+	SHA256         string `json:"sha256"`
+	OriginalSHA256 string `json:"original_sha256"`
+	// Comments says where the comments of the mission's open review stand on this
+	// file, by comment id. It is there only when the request names the mission.
+	Comments map[string]ReviewCommentPlace `json:"comments,omitempty"`
 }
 
 // FileSearchItem is one entry returned by GET /v1/files/search.

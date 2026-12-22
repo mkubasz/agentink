@@ -11,6 +11,8 @@
 
 // Relative, so node --test imports this module without the /assets/ resolver.
 import { changesHostNotes } from './hosts.js';
+import { line } from './core/plain-text.js';
+import { commentCounts, createBoardShelf, createCommentBoard, createReviewBar, missionComments, reviewText, sameVersions, watchReviews } from './app/mission-review.js';
 
 const VIEWED_PREFIX = 'agentink-changes-viewed:v2:';
 
@@ -69,11 +71,13 @@ const STR = {
     unified: 'Unified',
     split: 'Split',
     comment: 'Comment',
-    commentTitle: 'Open this file in the review dialog and send line comments to the agent',
+    commentTitle: 'Comment on the selected line (c)',
+    window: 'Window',
+    windowTitle: 'Open this file in a window of its own',
     viewed: 'Viewed',
     changedSince: 'changed since viewed',
     status: { added: 'added', modified: 'modified', deleted: 'deleted' },
-    keys: 'j / k file · n / p change · v viewed',
+    keys: 'j / k file · n / p change · c comment · v viewed',
   },
   pl: {
     loading: 'Czytam zmiany…',
@@ -128,12 +132,14 @@ const STR = {
     nextChunk: 'Następna zmiana (n)',
     unified: 'Jedna kolumna',
     split: 'Obok siebie',
-    comment: 'Komentarz',
-    commentTitle: 'Otwórz plik w oknie przeglądu i wyślij agentowi komentarze do linii',
+    comment: 'Uwaga',
+    commentTitle: 'Dodaj uwagę do zaznaczonej linii (c)',
+    window: 'Okno',
+    windowTitle: 'Otwórz ten plik w osobnym oknie',
     viewed: 'Obejrzany',
     changedSince: 'zmieniony od obejrzenia',
     status: { added: 'nowy', modified: 'zmieniony', deleted: 'usunięty' },
-    keys: 'j / k plik · n / p zmiana · v obejrzany',
+    keys: 'j / k plik · n / p zmiana · c uwaga · v obejrzany',
   },
 };
 
@@ -168,14 +174,12 @@ export function listNotes(data, lang) {
 
 /** The file's text and its original at the commit the list compares it with. */
 export function contentQuery(path, f, missionId) {
+  // With the mission's name the hub says where the comments of its review stand,
+  // and gives out a commit that the mission's list names.
   // A new file has no old side. Asked for one, the hub would give HEAD's.
-  const qs = new URLSearchParams({ path, diff: f.status === 'added' ? '0' : '1' });
+  const qs = new URLSearchParams({ path, diff: f.status === 'added' ? '0' : '1', mission: missionId });
   if (f.base) qs.set('base', f.base);
-  if (f.at) {
-    // The hub gives out only a commit that this mission's list names.
-    qs.set('at', f.at);
-    qs.set('mission', missionId);
-  }
+  if (f.at) qs.set('at', f.at);
   return qs;
 }
 
@@ -206,7 +210,7 @@ export function readFailedNote(status, data, lang, detail) {
 /** Why a file is to be checked first; [] for any other. */
 function reasons(f, lang) {
   const t = text(lang);
-  return [f.critical && t.critical(f.module || f.path), f.used_by?.length && t.usedBy(f.used_by)].filter(Boolean);
+  return [f.critical && t.critical(f.module || line(f.path)), f.used_by?.length && t.usedBy(f.used_by)].filter(Boolean);
 }
 
 /** Splits the response's files into those to check first, the rest of this
@@ -231,7 +235,7 @@ function author(f, lang) {
 /** What else the owner should know about a file, whoever changed it. */
 function marks(f, lang) {
   const t = text(lang);
-  return [f.shared && t.shared, f.branch && t.onBranch(f.branch), f.changed_after_end && t.afterEnd].filter(Boolean);
+  return [f.shared && t.shared, f.branch && t.onBranch(line(f.branch)), f.changed_after_end && t.afterEnd].filter(Boolean);
 }
 
 /** The line below a file: why it is checked first and who wrote it, or why it is
@@ -252,8 +256,8 @@ export function fileMeta(f, viewed, lang) {
   for (const why of reasons(f, lang)) out.push({ class: 'pill pill-honey mc-pill', text: why });
   if (!f.binary) out.push({ class: 'mc-add mono-meta', text: `+${f.additions}` }, { class: 'mc-del mono-meta', text: `−${f.deletions}` });
   if (viewed === 'changed') out.push({ class: 'mc-since-label mono-meta', text: t.changedSince });
-  if (f.evidence?.length) out.push({ class: 'mono-meta', text: f.evidence.map((e) => t.evidence[e] ?? e).join(', ') });
-  for (const mark of marks(f, lang)) out.push({ class: 'mono-meta', text: mark });
+  const words = [(f.evidence ?? []).map((e) => t.evidence[e] ?? e).join(', '), ...marks(f, lang)].filter(Boolean);
+  if (words.length) out.push({ class: 'mono-meta', text: words.join(' · ') });
   return out;
 }
 
@@ -333,9 +337,11 @@ export function relativeTo(root, path) {
   return priv.startsWith(base) ? priv.slice(base.length) : '';
 }
 
-function splitPath(path) {
-  const i = path.lastIndexOf('/');
-  return i < 0 ? ['', path] : [path.slice(0, i + 1), path.slice(i + 1)];
+/** The folder and the name of a path, as they are shown. */
+export function shownPath(path) {
+  const shown = line(path);
+  const i = shown.lastIndexOf('/');
+  return i < 0 ? ['', shown] : [shown.slice(0, i + 1), shown.slice(i + 1)];
 }
 
 function langOf(path) {
@@ -350,9 +356,10 @@ function isTypingTarget(node) {
 }
 
 /**
- * @param {{ el: Function, paneEl: HTMLElement, onOpenFile?: Function, onCount?: Function, storage?: Storage }} deps
+ * isLive(missionId) says whether the mission still runs, as far as the page knows.
+ * @param {{ el: Function, paneEl: HTMLElement, onOpenFile?: Function, onCount?: Function, isLive?: Function, storage?: Storage }} deps
  */
-export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, storage = globalThis.localStorage }) {
+export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, isLive = () => true, storage = globalThis.localStorage }) {
   /* The panel's el() takes a class string and flat children; this module
      writes class arrays and nested child lists. */
   const el = (tag, attrs = {}, ...kids) =>
@@ -378,9 +385,18 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     chunkCount: 0,
     open: {}, // the folded groups the owner opened
     visible: false,
+    review: null, // the mission's reviews, while the pane is shown
+    counts: new Map(), // comments of the open review by path
+    setup: null, // code-review.js, once it is loaded
+    shown: null, // the file in the editor: { f, key, content, original, sides, source }
+    board: null, // its comments
+    targetComment: '',
+    unfold: false, // a comment lies among the unchanged lines
+    late: false, // a newer version waits until the comment is written
   };
 
   const refs = {};
+  const shelf = createBoardShelf();
 
   function file(path) {
     return state.data?.files?.find((f) => f.path === path) ?? null;
@@ -404,11 +420,8 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     refs.next = el('button', { type: 'button', class: 'btn btn-quiet btn-xs mc-nav', 'aria-label': t.nextChunk, title: t.nextChunk, onClick: () => moveChunk(1) }, '↓');
     refs.unified = el('button', { type: 'button', class: 'seg-btn', 'aria-pressed': 'true', onClick: () => setMode('unified') }, t.unified);
     refs.split = el('button', { type: 'button', class: 'seg-btn', 'aria-pressed': 'false', onClick: () => setMode('split') }, t.split);
-    refs.comment = el(
-      'button',
-      { type: 'button', class: 'btn btn-quiet btn-xs', title: t.commentTitle, onClick: openComment },
-      t.comment,
-    );
+    refs.comment = el('button', { type: 'button', class: 'btn btn-quiet btn-xs', title: t.commentTitle, onClick: writeComment }, t.comment);
+    refs.window = el('button', { type: 'button', class: 'btn btn-quiet btn-xs', title: t.windowTitle, onClick: openWindow }, t.window);
     refs.viewedBox = el('input', { type: 'checkbox', class: 'mc-viewed-box', onChange: (e) => setViewed(e.target.checked) });
     refs.viewedLabel = el('label', { class: 'mc-viewed' }, refs.viewedBox, el('span', {}, t.viewed));
     refs.bar = el(
@@ -421,6 +434,7 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
         el('div', { class: 'mc-chunks' }, refs.prev, refs.chunk, refs.next),
         el('div', { class: 'segmented mc-mode', role: 'group', 'aria-label': `${t.unified} / ${t.split}` }, refs.unified, refs.split),
         refs.comment,
+        refs.window,
         refs.viewedLabel,
       ),
     );
@@ -428,8 +442,10 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     refs.editor = el('div', { class: 'mc-editor' });
     refs.diff = el('section', { class: 'mc-diff', 'aria-label': 'Diff' }, refs.bar, refs.note, refs.editor);
     refs.keys = el('p', { class: 'mc-keys mono-meta' }, t.keys);
+    refs.review = createReviewBar({ onShow: showComment });
     paneEl.replaceChildren(
       el('div', { class: 'mc-head' }, refs.summary, el('div', { class: 'mc-head-tools' }, refs.progress, refs.refresh)),
+      refs.review.node,
       el('div', { class: 'mc-body' }, refs.list, refs.diff),
       refs.keys,
     );
@@ -455,6 +471,10 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     state.mergeView = null;
     state.view = null;
     state.mount?.replaceChildren();
+    if (state.shown) shelf.leave(state.shown.key);
+    state.shown = null;
+    state.board = null;
+    state.late = false;
   }
 
   async function load(missionId) {
@@ -515,10 +535,11 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
 
   function fileRow(f) {
     const t = text();
-    const [dir, name] = splitPath(f.path);
+    const [dir, name] = shownPath(f.path);
     const vs = viewedState(state.viewed, f);
     const current = f.path === state.selected;
     const notes = changeNotes(f);
+    const comments = state.counts.get(f.path) ?? 0;
     return el(
       'li',
       {},
@@ -529,13 +550,18 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
           class: ['mc-file', current ? 'is-current' : '', vs === 'viewed' ? 'is-viewed' : ''],
           'aria-current': current ? 'true' : null,
           dataset: { path: f.path },
-          title: f.path,
+          title: line(f.path),
           onClick: () => void select(f.path),
         },
         el('span', { class: `mc-status st-${f.status}`, 'aria-label': t.status[f.status] || f.status }, STATUS_LETTER[f.status] || '?'),
         el('span', { class: 'mc-name' }, dir ? el('span', { class: 'mc-dir' }, dir) : null, el('span', { class: 'mc-base' }, name)),
-        vs === 'changed' ? el('span', { class: 'mc-since', title: t.changedSince }, '↻') : null,
-        vs === 'viewed' ? el('span', { class: 'mc-check', 'aria-label': t.viewed }, '✓') : null,
+        el(
+          'span',
+          { class: 'mc-marks' },
+          comments ? el('span', { class: 'mc-comments', title: reviewText().count(comments), 'aria-label': reviewText().count(comments) }, `● ${comments}`) : null,
+          vs === 'changed' ? el('span', { class: 'mc-since', title: t.changedSince }, '↻') : null,
+          vs === 'viewed' ? el('span', { class: 'mc-check', 'aria-label': t.viewed }, '✓') : null,
+        ),
         el(
           'span',
           { class: 'mc-counts mono-meta' },
@@ -583,9 +609,64 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     refs.list.hidden = !parts.length;
   }
 
+  function renderReview() {
+    refs.review?.update(state.review?.store ?? null, {
+      host: state.data?.host ?? '',
+      isLive: isLive(state.missionId),
+      paths: new Set((state.data?.files ?? []).map((f) => f.path)),
+    });
+  }
+
+  /** The mission's review changed, here or in another window. */
+  function onReview() {
+    if (!state.visible) return;
+    const counts = commentCounts(state.review?.store.data());
+    const moved = JSON.stringify([...counts]) !== JSON.stringify([...state.counts]);
+    state.counts = counts;
+    renderReview();
+    if (moved && state.data?.files?.length) {
+      const focused = refs.list.contains(document.activeElement);
+      renderList();
+      if (focused) refs.list.querySelector('.is-current')?.focus();
+    }
+    void syncComments();
+  }
+
+  /** Draws the comments of the open file as they are now. */
+  async function syncComments() {
+    const { shown, board } = state;
+    if (!shown || !board) return;
+    const seq = state.fileSeq;
+    const read = await shown.source.place(() => readContent(shown.f)).catch(() => null);
+    if (seq !== state.fileSeq) return;
+    if (read?.sides) {
+      if (!sameVersions(read.sides, shown.sides)) {
+        if (board.isWriting()) state.late = true;
+        else await renderFile({ keepPlace: true });
+        return;
+      }
+      shown.sides = read.sides;
+    }
+    board.redraw();
+    if (board.isFolded() && !state.unfold) await unfold();
+  }
+
+  /** Shows the unchanged lines too: a comment among them would be out of sight. */
+  async function unfold() {
+    state.unfold = true;
+    await mountEditor({ keepPlace: true });
+    if (state.board?.isWriting()) state.board.resume();
+  }
+
+  function onCommentDone() {
+    if (state.late) void renderFile({ keepPlace: true });
+    else targetView()?.contentDOM.focus({ preventScroll: true });
+  }
+
   function renderAll() {
     ensureSkeleton();
     renderSummary();
+    renderReview();
     if (!state.data || !state.data.files?.length) {
       refs.list.replaceChildren();
       refs.list.hidden = true;
@@ -609,13 +690,13 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
   }
 
   function syncBar(f) {
-    const [dir, name] = splitPath(f.path);
+    const [dir, name] = shownPath(f.path);
     refs.path.replaceChildren(dir ? el('span', { class: 'mc-dir' }, dir) : '', name);
     refs.meta.replaceChildren(...fileMeta(f, viewedState(state.viewed, f)).map((m) => el('span', { class: m.class }, m.text)));
     refs.viewedBox.checked = viewedState(state.viewed, f) === 'viewed';
-    // A comment opens the file by its path on this Mac: a machine's mission has none
-    // there, and a file left on another branch is not the one that lies there.
-    refs.comment.disabled = f.status === 'deleted' || Boolean(f.binary) || Boolean(state.data?.host) || Boolean(f.branch);
+    // Neither has lines to comment on, and a machine's files are not on this Mac.
+    refs.comment.disabled = f.status === 'deleted' || Boolean(f.binary) || Boolean(state.data?.host);
+    refs.window.disabled = refs.comment.disabled || typeof onOpenFile !== 'function';
     refs.unified.setAttribute('aria-pressed', String(state.mode === 'unified'));
     refs.split.setAttribute('aria-pressed', String(state.mode === 'split'));
     refs.unified.classList.toggle('is-active', state.mode === 'unified');
@@ -628,10 +709,28 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     refs.editor.hidden = Boolean(msg);
   }
 
-  async function renderFile() {
+  /** Reads both versions of a file; note says why it cannot be shown. */
+  async function readContent(f) {
+    // A machine answers within 15 s or the hub says 504; give it that long.
+    const res = await fetch(fileRequest(state.missionId, state.data, f), { signal: AbortSignal.timeout(state.data?.host ? 20_000 : 10_000) });
+    // The hub's file route of a machine answers plain text; the Mac's one JSON.
+    const isJSON = (res.headers?.get?.('content-type') ?? 'application/json').includes('json');
+    const body = isJSON ? await res.json().catch(() => ({})) : { content: await res.text().catch(() => '') };
+    if (!res.ok) return { note: readFailedNote(res.status, state.data, undefined, body.error) };
+    const content = body.content ?? '';
+    return {
+      content,
+      original: body.has_diff ? body.original ?? '' : f.status === 'added' ? '' : content,
+      // Without the hashes of what it shows, the hub takes no comment on it.
+      sides: body.sha256 ? { sha256: body.sha256, original_sha256: body.original_sha256, comments: body.comments } : null,
+    };
+  }
+
+  async function renderFile({ keepPlace = false } = {}) {
     const f = file(state.selected);
     if (!f) return;
     const t = text();
+    const place = keepPlace ? topLine() : 0;
     syncBar(f);
     destroyEditor();
     const seq = state.fileSeq;
@@ -652,48 +751,63 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     }
 
     showNote('');
-    let content = '';
-    let original = '';
+    let read;
     try {
-      // A machine answers within 15 s or the hub says 504; give it that long.
-      const res = await fetch(fileRequest(state.missionId, state.data, f), { signal: AbortSignal.timeout(state.data?.host ? 20_000 : 10_000) });
-      // The hub's file route of a machine answers plain text; the Mac's one JSON.
-      const isJSON = (res.headers?.get?.('content-type') ?? 'application/json').includes('json');
-      const body = isJSON ? await res.json().catch(() => ({})) : { content: await res.text().catch(() => '') };
-      if (seq !== state.fileSeq) return;
-      if (!res.ok) {
-        showNote(readFailedNote(res.status, state.data, undefined, body.error));
-        return;
-      }
-      content = body.content ?? '';
-      original = body.has_diff ? body.original ?? '' : f.status === 'added' ? '' : content;
+      read = await readContent(f);
     } catch (err) {
-      if (seq !== state.fileSeq) return;
-      showNote(`${t.readFailed}: ${err?.message || err}`);
+      read = { note: `${t.readFailed}: ${err?.message || err}` };
+    }
+    if (seq !== state.fileSeq) return;
+    if (read.note) {
+      showNote(read.note);
       return;
     }
 
-    const { loadCM, languageExtension, buildAgentInkTheme } = await import('/assets/code-review.js');
-    const cm = state.cm ?? (state.cm = await loadCM());
+    const review = await import('/assets/code-review.js');
+    state.cm ??= await review.loadCM();
     if (seq !== state.fileSeq) return;
+    state.setup = review;
+    const shown = { f, key: `${state.missionId} ${f.path}`, ...read };
+    if (read.sides && state.review) {
+      shown.source = missionComments(state.review.store, f.path, () => shown.sides);
+    }
+    state.shown = shown;
+    state.unfold = false;
+    await mountEditor({ keepPlace, place });
+  }
+
+  /** Puts the file that was read into an editor, or into one per side. */
+  async function mountEditor({ keepPlace = false, place = keepPlace ? topLine() : 0 } = {}) {
+    const { cm, shown } = state;
+    const { languageExtension, buildAgentInkTheme, specialChars } = state.setup;
+    const { f, content, original } = shown;
     const shadow = ensureShadow();
+    state.mergeView?.destroy();
+    state.view?.destroy();
+    state.mergeView = null;
+    state.view = null;
+    state.mount.replaceChildren();
+    if (shown.source) state.board = boardOf(shown);
     const base = [
       cm.lineNumbers(),
-      cm.highlightSpecialChars(),
+      specialChars(cm),
       cm.drawSelection(),
       cm.highlightActiveLine(),
       cm.EditorState.readOnly.of(true),
       cm.EditorView.editable.of(false),
+      // Read-only, but the arrows choose the line to comment on.
+      cm.EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': line(f.path) }),
       cm.keymap.of([...cm.defaultKeymap]),
       languageExtension(cm, langOf(f.path)),
       ...buildAgentInkTheme(cm),
     ];
-    const collapse = { margin: 3, minSize: 8 };
+    const collapse = state.unfold ? undefined : { margin: 3, minSize: 8 };
 
     if (state.mode === 'split') {
       state.mergeView = new cm.MergeView({
-        a: { doc: original, extensions: base },
-        b: { doc: content, extensions: base },
+        // A new file has no old lines to comment on.
+        a: { doc: original, extensions: [base, f.status === 'added' ? [] : comments({ side: 'old' })] },
+        b: { doc: content, extensions: [base, comments()] },
         parent: state.mount,
         root: shadow,
         highlightChanges: true,
@@ -703,20 +817,51 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     } else {
       state.view = new cm.EditorView({
         doc: content,
-        extensions: [...base, cm.unifiedMergeView({ original, highlightChanges: true, gutter: true, mergeControls: false, collapseUnchanged: collapse })],
+        extensions: [base, comments({ oldText: original }), cm.unifiedMergeView({ original, highlightChanges: true, gutter: true, mergeControls: false, collapseUnchanged: collapse })],
         parent: state.mount,
         root: shadow,
       });
     }
 
+    if (!state.unfold && state.board?.isFolded()) {
+      state.unfold = true;
+      await mountEditor({ keepPlace, place });
+      return;
+    }
+    settle(place);
+    if (shown.source) await syncComments();
+  }
+
+  function boardOf(shown) {
+    const board = shelf.take(shown.key, () => createCommentBoard(shown.source, { onClose: onCommentDone }));
+    board.setSource(shown.source);
+    return board;
+  }
+
+  const comments = (options) => state.board?.extensions(state.cm, options) ?? [];
+
+  /** The first line in sight, to come back to when the editor is built again. */
+  const topLine = () => (targetView() ? state.setup.topLine(targetView(), state.mergeView) : 0);
+
+  /** Scrolls a new editor to what was asked for, else to the first change. */
+  function settle(place) {
+    const { cm } = state;
     const view = targetView();
     const chunks = chunkList();
+    const wanted = state.targetComment;
     let line = state.targetLine;
+    state.targetComment = '';
     state.targetLine = 0;
-    if (!line && chunks.length) line = view.state.doc.lineAt(Math.min(chunks[0].fromB, view.state.doc.length)).number;
-    if (line > 0 && line <= view.state.doc.lines) {
-      const pos = view.state.doc.line(line).from;
-      view.dispatch({ selection: { anchor: pos }, effects: cm.EditorView.scrollIntoView(pos, { y: 'center' }) });
+    if (place) {
+      view.dispatch({ effects: cm.EditorView.scrollIntoView(view.state.doc.line(Math.min(place, view.state.doc.lines)).from, { y: 'start' }) });
+    } else if (!wanted && !line && state.board?.isWriting()) {
+      state.board.resume(); // the words left here when another file was opened
+    } else if (!(wanted && state.board?.reveal(wanted))) {
+      if (!line && chunks.length) line = view.state.doc.lineAt(Math.min(chunks[0].fromB, view.state.doc.length)).number;
+      if (line > 0 && line <= view.state.doc.lines) {
+        const pos = view.state.doc.line(line).from;
+        view.dispatch({ selection: { anchor: pos }, effects: cm.EditorView.scrollIntoView(pos, { y: 'center' }) });
+      }
     }
     syncChunkIndex();
   }
@@ -766,7 +911,7 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
   function setMode(mode) {
     if (state.mode === mode) return;
     state.mode = mode;
-    void renderFile();
+    void renderFile({ keepPlace: true });
   }
 
   function setViewed(on) {
@@ -778,12 +923,30 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     syncBar(f);
   }
 
-  function openComment() {
+  /** Begins a comment on the line of the cursor, in the column that has it. */
+  function writeComment() {
+    if (targetView()) state.board?.writeAtSelection(targetView());
+  }
+
+  function showComment(c) {
+    state.targetComment = c.comment_id;
+    void select(c.path, c.start_line);
+  }
+
+  function openWindow() {
     const f = file(state.selected);
     if (!f || typeof onOpenFile !== 'function') return;
     const view = targetView();
     const line = view ? view.state.doc.lineAt(view.state.selection.main.head).number : 0;
-    onOpenFile({ path: absPath(f), startLine: line, label: f.path, project: state.data.project || '' });
+    const path = absPath(f);
+    onOpenFile({
+      path,
+      startLine: line,
+      label: f.path,
+      project: state.data.project || '',
+      // The window shows the same two versions, with the comments of the review.
+      review: { missionId: state.missionId, path: f.path, query: contentQuery(path, f, state.missionId).toString() },
+    });
   }
 
   async function select(path, line = 0) {
@@ -810,6 +973,9 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
       case 'p':
         moveChunk(-1);
         break;
+      case 'c':
+        writeComment();
+        break;
       case 'v':
         if (file(state.selected)) setViewed(!refs.viewedBox.checked);
         break;
@@ -831,8 +997,12 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
         state.selected = '';
         state.open = {};
         state.viewed = loadViewed(storage, missionId);
+        state.counts = new Map();
         destroyEditor();
+        state.review?.stop();
+        state.review = null;
       }
+      if (!state.review) state.review = watchReviews(missionId, onReview);
       if (path) {
         state.pendingPath = path;
         state.targetLine = line;
@@ -848,6 +1018,8 @@ export function createMissionChanges({ el: baseEl, paneEl, onOpenFile, onCount, 
     hide() {
       state.visible = false;
       destroyEditor();
+      state.review?.stop();
+      state.review = null;
     },
     /** Reads only the counts, for the tab's label, without rendering. */
     async count(missionId) {

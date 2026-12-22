@@ -53,8 +53,8 @@ func (c *cli) deviceAdd(args []string) error {
 	return c.print(res, func() string {
 		var b strings.Builder
 
-		fmt.Fprintf(&b, "device %s added (profile %s, projects %s)\n", res.Device.Name, res.Device.Profile, strings.Join(res.Device.Projects, ", "))
-		fmt.Fprintf(&b, "WebDAV: %s\nuser:   %s\ntoken:  %s\n", res.WebDAV, res.Device.Name, res.Token)
+		writeLinef(&b, "device %s added (profile %s, projects %s)\n", res.Device.Name, res.Device.Profile, strings.Join(res.Device.Projects, ", "))
+		writeLinef(&b, "WebDAV: %s\nuser:   %s\ntoken:  %s\n", res.WebDAV, res.Device.Name, res.Token)
 		b.WriteString("The token is shown once; the hub keeps only its hash. Type it into the reader now.\n")
 
 		return b.String()
@@ -102,7 +102,7 @@ func (c *cli) deviceList() error {
 				state = "revoked"
 			}
 
-			fmt.Fprintf(&b, "%-16s %-16s %-8s %s\n", d.Name, d.Profile, state, strings.Join(d.Projects, ","))
+			writeLinef(&b, "%-16s %-16s %-8s %s\n", d.Name, d.Profile, state, strings.Join(d.Projects, ","))
 		}
 
 		return b.String()

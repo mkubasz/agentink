@@ -13,6 +13,7 @@ import {
   loadViewed,
   nextFilePath,
   relativeTo,
+  shownPath,
   toolWritePath,
   viewedState,
   writeViewed,
@@ -127,14 +128,14 @@ test('the head says in words what the list lacks', () => {
 });
 
 test('a file asks for the two versions the list compares', () => {
-  assert.equal(contentQuery('/repo/a b.go', { status: 'modified', base: 'aaaaaaa1111' }, 'M1').toString(), 'path=%2Frepo%2Fa+b.go&diff=1&base=aaaaaaa1111');
-  assert.equal(contentQuery('/repo/a.go', { status: 'modified' }, 'M1').toString(), 'path=%2Frepo%2Fa.go&diff=1');
+  assert.equal(contentQuery('/repo/a b.go', { status: 'modified', base: 'aaaaaaa1111' }, 'M1').toString(), 'path=%2Frepo%2Fa+b.go&diff=1&mission=M1&base=aaaaaaa1111');
+  assert.equal(contentQuery('/repo/a.go', { status: 'modified' }, 'M1').toString(), 'path=%2Frepo%2Fa.go&diff=1&mission=M1');
   assert.equal(
     contentQuery('/repo/a.go', { status: 'modified', base: 'aaaaaaa1111', at: 'ccccccc3333' }, 'M1').toString(),
-    'path=%2Frepo%2Fa.go&diff=1&base=aaaaaaa1111&at=ccccccc3333&mission=M1',
-    'a commit is read only as part of the mission that lists it',
+    'path=%2Frepo%2Fa.go&diff=1&mission=M1&base=aaaaaaa1111&at=ccccccc3333',
+    'the hub places the comments of that mission, and gives out a commit only as part of its list',
   );
-  assert.equal(contentQuery('/repo/new.go', { status: 'added' }, 'M1').toString(), 'path=%2Frepo%2Fnew.go&diff=0', 'a new file has no old side to ask for');
+  assert.equal(contentQuery('/repo/new.go', { status: 'added' }, 'M1').toString(), 'path=%2Frepo%2Fnew.go&diff=0&mission=M1', 'a new file has no old side to ask for');
 });
 
 test('files from before the mission close the list, even of a critical module', () => {
@@ -166,13 +167,22 @@ test('a file says when others touched it, where it lies and that it moved after 
   assert.deepEqual(changeNotes({ ...mine, branch: 'feat/x', changed_after_end: true }, 'pl'), ['na gałęzi feat/x, nie w tym folderze', 'zmienione po końcu misji']);
 });
 
+test('a path and a branch that hide something say so, on one line', () => {
+  assert.deepEqual(shownPath('docs/a\u202egpj.exe'), ['docs/', 'a‹U+202E›gpj.exe']);
+  assert.deepEqual(shownPath('a\nb\u001b[31m.go'), ['', 'a b.go']);
+  const f = { path: 'a\u2068.go', status: 'modified', additions: 1, deletions: 0, group: 'mission', by_agent: true, critical: true, branch: 'x\u202ey' };
+  assert.deepEqual(changeNotes(f, 'en').filter((n) => /[\u2068\u202e]/.test(n)), []);
+  assert.ok(changeNotes(f, 'en').some((n) => n.includes('a‹U+2068›.go')));
+  assert.ok(changeNotes(f, 'en').some((n) => n.includes('x‹U+202E›y')));
+});
+
 test('the bar over a file shows what tells that it is this agent’s', () => {
   const f = { path: 'a.go', status: 'modified', additions: 1, deletions: 0, group: 'mission', by_agent: true, evidence: ['hook', 'commit'], shared: true };
   assert.deepEqual(
     fileMeta(f, '', 'en').map((m) => m.text),
-    ['modified', '+1', '−0', 'written with a file tool, committed by its command', 'somebody else changed it too'],
+    ['modified', '+1', '−0', 'written with a file tool, committed by its command · somebody else changed it too'],
   );
-  assert.ok(fileMeta({ ...f, evidence: ['mtime'] }, '', 'pl').some((m) => m.text === 'zapisane w czasie polecenia agenta'));
+  assert.ok(fileMeta({ ...f, evidence: ['mtime'] }, '', 'pl').some((m) => m.text.startsWith('zapisane w czasie polecenia agenta · ')));
 });
 
 test('a viewed file stays viewed when only its commit or its lines’ count moves', () => {

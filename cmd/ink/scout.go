@@ -85,7 +85,7 @@ func (c *cli) scoutList(args []string) error {
 				}
 			}
 
-			fmt.Fprintf(&b, "%s  %-8s %d/%d  %-6s %s\n", exp.ID, exp.Status, done, len(exp.Waypoints), exp.RuntimeMode, exp.Topic)
+			writeLinef(&b, "%s  %-8s %d/%d  %-6s %s\n", exp.ID, exp.Status, done, len(exp.Waypoints), exp.RuntimeMode, exp.Topic)
 		}
 
 		return b.String()
@@ -108,14 +108,14 @@ func (c *cli) scoutShow(args []string) error {
 	return c.print(exp, func() string {
 		var b strings.Builder
 
-		fmt.Fprintf(&b, "%s · %s (%s)\n", exp.ID, exp.Topic, exp.Status)
+		writeLinef(&b, "%s · %s (%s)\n", exp.ID, exp.Topic, exp.Status)
 
 		if exp.ScholarNote != "" {
-			fmt.Fprintf(&b, "Scholar: %s\n", exp.ScholarNote)
+			writeLinef(&b, "Scholar: %s\n", exp.ScholarNote)
 		}
 
 		for _, wp := range exp.Waypoints {
-			fmt.Fprintf(&b, "  - %-6s [%-7s] %s\n", wp.ID, wp.Status, wp.Title)
+			writeLinef(&b, "  - %-6s [%-7s] %s\n", wp.ID, wp.Status, wp.Title)
 		}
 
 		return b.String()
@@ -167,7 +167,7 @@ func (c *cli) scoutNew(args []string) error {
 	}
 
 	return c.print(exp, func() string {
-		return fmt.Sprintf("%s  %s  (%d waypoints)  %s\n", exp.ID, exp.Status, len(exp.Waypoints), exp.Topic)
+		return linef("%s  %s  (%d waypoints)  %s\n", exp.ID, exp.Status, len(exp.Waypoints), exp.Topic)
 	})
 }
 
@@ -185,7 +185,7 @@ func (c *cli) scoutLaunch(args []string) error {
 	}
 
 	return c.print(exp, func() string {
-		return fmt.Sprintf("launched %s (%s)\n", exp.ID, exp.Status)
+		return linef("launched %s (%s)\n", exp.ID, exp.Status)
 	})
 }
 
@@ -240,7 +240,7 @@ func (c *cli) scoutStep(args []string) error {
 	}
 
 	return c.print(exp, func() string {
-		return fmt.Sprintf("%s %s -> %s\n", exp.ID, pos[1], *status)
+		return linef("%s %s -> %s\n", exp.ID, pos[1], *status)
 	})
 }
 
@@ -268,7 +268,7 @@ func (c *cli) scoutNote(args []string) error {
 	}
 
 	return c.print(exp, func() string {
-		return fmt.Sprintf("noted %s\n", exp.ID)
+		return linef("noted %s\n", exp.ID)
 	})
 }
 
@@ -331,7 +331,7 @@ func (c *cli) scoutAsk(args []string) error {
 
 	if *wait == 0 {
 		return c.print(res, func() string {
-			return fmt.Sprintf("asked %s for scout %s (%s)\nWhen answered: ink answer %s --json\n",
+			return linef("asked %s for scout %s (%s)\nWhen answered: ink answer %s --json\n",
 				res.QuestionID, exp.ID, res.Project, res.QuestionID)
 		})
 	}
@@ -343,7 +343,7 @@ func (c *cli) scoutAsk(args []string) error {
 	if err != nil {
 		if errors.Is(err, client.ErrWaitTimeout) {
 			_ = c.print(res, func() string {
-				return fmt.Sprintf("asked %s for scout %s (timed out waiting; check: ink answer %s --json)\n",
+				return linef("asked %s for scout %s (timed out waiting; check: ink answer %s --json)\n",
 					res.QuestionID, exp.ID, res.QuestionID)
 			})
 
@@ -478,7 +478,7 @@ func (c *cli) scoutReport(args []string) error {
 	}
 
 	return c.print(exp, func() string {
-		return fmt.Sprintf("saved report for %s (%s)\n", exp.ID, exp.Status)
+		return linef("saved report for %s (%s)\n", exp.ID, exp.Status)
 	})
 }
 
@@ -496,7 +496,7 @@ func (c *cli) scoutStop(args []string) error {
 	}
 
 	return c.print(exp, func() string {
-		return fmt.Sprintf("stopped %s (%s)\n", exp.ID, exp.Status)
+		return linef("stopped %s (%s)\n", exp.ID, exp.Status)
 	})
 }
 
@@ -552,15 +552,15 @@ func (c *cli) printSandboxStatus(st api.ScoutSandboxStatus) error {
 	return c.print(st, func() string {
 		var b strings.Builder
 
-		fmt.Fprintf(&b, "Sandbox %s (%s · %s)\n", st.Config.SandboxName, st.Config.Provider, st.Config.Status)
-		fmt.Fprintf(&b, "Image:       %s\n", st.Config.ImageTag)
-		fmt.Fprintf(&b, "Workspace:   %s\n", st.Config.WorkspaceDir)
-		fmt.Fprintf(&b, "Marimo URL:  %s\n", st.Config.MarimoURL)
-		fmt.Fprintf(&b, "Policy lint: %s\n", st.Commands.PolicyLintCmd)
-		fmt.Fprintf(&b, "Build image: %s\n", st.Commands.BuildImageCmd)
-		fmt.Fprintf(&b, "OpenShell:   %s\n", st.Commands.CreateCmd)
-		fmt.Fprintf(&b, "Forward:     %s\n", st.Commands.ForwardCmd)
-		fmt.Fprintf(&b, "Connect:     %s\n", st.Commands.ConnectCmd)
+		writeLinef(&b, "Sandbox %s (%s · %s)\n", st.Config.SandboxName, st.Config.Provider, st.Config.Status)
+		writeLinef(&b, "Image:       %s\n", st.Config.ImageTag)
+		writeLinef(&b, "Workspace:   %s\n", st.Config.WorkspaceDir)
+		writeLinef(&b, "Marimo URL:  %s\n", st.Config.MarimoURL)
+		writeLinef(&b, "Policy lint: %s\n", st.Commands.PolicyLintCmd)
+		writeLinef(&b, "Build image: %s\n", st.Commands.BuildImageCmd)
+		writeLinef(&b, "OpenShell:   %s\n", st.Commands.CreateCmd)
+		writeLinef(&b, "Forward:     %s\n", st.Commands.ForwardCmd)
+		writeLinef(&b, "Connect:     %s\n", st.Commands.ConnectCmd)
 
 		return b.String()
 	})
@@ -595,7 +595,7 @@ func (c *cli) scoutEquipment(args []string) error {
 				tok = "missing"
 			}
 
-			fmt.Fprintf(&b, "%-16s [%s] %-10s %-18s %s\n", it.ID, state, tok, it.EnvVar, it.Name)
+			writeLinef(&b, "%-16s [%s] %-10s %-18s %s\n", it.ID, state, tok, it.EnvVar, it.Name)
 		}
 
 		return b.String()

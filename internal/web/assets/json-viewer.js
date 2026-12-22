@@ -3,6 +3,7 @@
    with instant key/value search, expand/collapse, JSONPath copy, Tree/Raw
    toggle, and "Open in CodeMirror" handoff. */
 
+import { unpackJSON } from '/assets/core/plain-text.js';
 import { copyWithFeedback } from '/assets/markdown.js';
 
 const CHUNK_SIZE = 100;
@@ -15,7 +16,7 @@ export function tryParseJSON(raw) {
   const first = s[0];
   if (first !== '{' && first !== '[') return null;
   try {
-    const value = JSON.parse(s);
+    const value = unpackJSON(s);
     if (value === null || typeof value !== 'object') return null;
     return value;
   } catch {

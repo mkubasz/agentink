@@ -1,8 +1,10 @@
 import { transitionView } from '/assets/core/dom.js';
 import { createTabSync } from '/assets/core/http.js';
 import { formatHubError } from '/assets/core/hub-errors.js';
+import { line } from '/assets/core/plain-text.js';
 import { createRealtimeClient } from '/assets/core/realtime.js';
 import { attachComposerEnhancements } from '/assets/attachments.js';
+import { refreshReviews } from '/assets/app/mission-review.js';
 import { createCodeReviewModal } from '/assets/code-review.js';
 import { renderInlineMarkdown as renderInlineMarkdownShared, renderMarkdown as renderMarkdownShared } from '/assets/markdown.js';
 import { createScoutController } from '/assets/scout.js';
@@ -1256,6 +1258,7 @@ function wireSSE() {
       badge.textContent = labels[next] || next;
     },
     onResync: (reason) => {
+      refreshReviews();
       if (reason === 'reconnect' || reason === 'online') {
         scheduleRefresh();
         refreshOrders();
@@ -1293,7 +1296,7 @@ function wireSSE() {
     let reason = '';
     try {
       const msg = JSON.parse(e.data || '{}');
-      reason = String(msg?.reason || msg?.data?.reason || '').trim();
+      reason = line(msg?.reason || msg?.data?.reason).trim();
     } catch {
       // Fall back to generic message if payload is unparseable.
     }
@@ -1345,6 +1348,9 @@ function wireSSE() {
   es.addEventListener('MissionStateChanged', refreshMissions);
   es.addEventListener('MissionRuntimeUpdated', refreshMissions);
   es.addEventListener('MissionBranchChanged', refreshMissions);
+  for (const evt of ['ReviewCommentPut', 'ReviewCommentRemoved', 'ReviewFinished', 'ReviewDelivered', 'ReviewDeliveryFailed']) {
+    es.addEventListener(evt, refreshReviews);
+  }
   es.addEventListener('OrdersUpdated', refreshOrders);
   es.addEventListener('KnowledgeUpdated', () => {
     if (knowledgeController.isVisible()) {

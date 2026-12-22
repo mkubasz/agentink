@@ -1,0 +1,83 @@
+package reviewchanges
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"sync"
+	"testing"
+	"testing/synctest"
+
+	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
+)
+
+// A hub that stops ends the attempts under way and leaves the waiting reviews to the
+// owner, not sent.
+func TestCourier_DropsWhatWaitsWhenItStops(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			c      *courier
+			mu     sync.Mutex
+			sent   []string
+			queued []string
+			hold   = make(chan struct{})
+		)
+
+		c = newCourier(func(_ context.Context, id string) {
+			<-hold
+			mu.Lock()
+			defer mu.Unlock()
+
+			sent = append(sent, id)
+			c.done(id)
+		})
+
+		for i := range deliveryWorkers + 2 {
+			id := "R" + strconv.Itoa(i)
+			queued = append(queued, id)
+
+			if err := c.send(id); err != nil {
+				t.Fatal(err)
+			}
+
+			synctest.Wait()
+		}
+
+		var stop sync.WaitGroup
+
+		stop.Go(c.close)
+		synctest.Wait()
+
+		if err := c.send("late"); !errors.Is(err, ErrDeliveryBusy) {
+			t.Errorf("a stopping hub takes a review: %v", err)
+		}
+
+		close(hold)
+		stop.Wait()
+		c.close()
+
+		if slices.Sort(sent); !slices.Equal(sent, queued[:deliveryWorkers]) || slices.ContainsFunc(queued, c.has) {
+			t.Errorf("sent %q of %q", sent, queued)
+		}
+	})
+}
+
+// The event of a review that was sent meanwhile may still wait for its turn.
+func TestMarkSending_LeavesASentReview(t *testing.T) {
+	t.Parallel()
+
+	h := &Handler{courier: &courier{inFlight: map[string]struct{}{"R1": {}}}}
+
+	for was, want := range map[string]string{
+		domain.ReviewNotSent: domain.ReviewSending, domain.ReviewSent: domain.ReviewSent, "": "",
+	} {
+		rev := api.MissionReview{ID: "R1", Delivery: was}
+		if h.markSending(&rev); rev.Delivery != want {
+			t.Errorf("%q is shown as %q, want %q", was, rev.Delivery, want)
+		}
+	}
+}

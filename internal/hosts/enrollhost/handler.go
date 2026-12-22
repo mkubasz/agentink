@@ -12,6 +12,7 @@ import (
 
 	"github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/plaintext"
 )
 
 // Publisher is the bus the slice emits to.
@@ -290,7 +291,7 @@ func clip(s string) string {
 		}
 
 		return r
-	}, s)
+	}, plaintext.Line(s))
 
 	return s[:min(len(s), maxVersion)]
 }

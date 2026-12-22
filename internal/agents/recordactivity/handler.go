@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -143,6 +144,16 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 
 	rec.Input, rec.Output, rec.Text = masked(rec.Input), masked(rec.Output), masked(rec.Text)
 
+	stored, ends, err := h.record(ctx, cmd, rec)
+	if ends != nil {
+		h.finish(ctx, *ends) // it may wait, and the next records of the stripe must not
+	}
+
+	return stored, err
+}
+
+// record appends rec and tells of it. It returns the session that rec closes.
+func (h *Handler) record(ctx context.Context, cmd Record, rec api.MissionActivity) (stored api.MissionActivity, ends *api.MissionView, err error) {
 	stripe := stripeOf(cmd.ID)
 	lock := &h.stripes[stripe]
 	lock.Lock()
@@ -152,20 +163,20 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 
 	seq, has, err := h.has(stripe, cmd, rec, sum)
 	if err != nil {
-		return api.MissionActivity{}, err
+		return api.MissionActivity{}, nil, err
 	}
 
 	if has {
 		rec.Seq = seq
 
-		return rec, nil
+		return rec, nil, nil
 	}
 
 	rec.OriginSeq = cmd.Origin
 
-	stored, err := h.store.Append(rec)
+	stored, err = h.store.Append(rec)
 	if err != nil {
-		return api.MissionActivity{}, fmt.Errorf("recordactivity: %w", err)
+		return api.MissionActivity{}, nil, fmt.Errorf("recordactivity: %w", err)
 	}
 
 	if o := cmd.Origin; o != nil {
@@ -173,19 +184,19 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 	}
 
 	h.remember(stripe, stored, sum)
-	h.tell(ctx, stored)
 
-	return stored, nil
+	return stored, h.tell(ctx, stored), nil
 }
 
-// tell passes a stored record on to what follows a mission.
-func (h *Handler) tell(ctx context.Context, stored api.MissionActivity) {
+// tell passes a stored record on to what follows a mission. It returns the session
+// that the record closes.
+func (h *Handler) tell(ctx context.Context, stored api.MissionActivity) (ends *api.MissionView) {
 	telemetryChanged := false
 	if h.missions != nil {
 		telemetryChanged = h.missions.UpdateActivityTelemetry(stored.MissionID, stored)
 	}
 
-	h.publishState(ctx, stored)
+	ends = h.publishState(ctx, stored)
 
 	if telemetryChanged && h.onTelemetryChanged != nil {
 		h.onTelemetryChanged(stored.MissionID, stored.Project, stored.At)
@@ -201,25 +212,26 @@ func (h *Handler) tell(ctx context.Context, stored api.MissionActivity) {
 			Project: stored.Project, Subject: "mission/" + stored.MissionID, At: stored.At,
 		})
 	}
+
+	return ends
 }
 
 // publishState emits MissionStateChanged into the mission's project log when
 // the record moves its state (or binds a previously unknown agent session id).
-// For externally registered sessions, a non-clear SessionEnd also marks the
-// mission finished cleanly.
-func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
+// It returns the externally registered session that a non-clear SessionEnd closes.
+func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) (ends *api.MissionView) {
 	if h.bus == nil || h.missions == nil {
-		return
+		return nil
 	}
 
 	view, ok := h.missions.Get(rec.MissionID)
 	if !ok {
-		return
+		return nil
 	}
 
 	cur := domain.ActivityStateOf(view)
 	if domain.IsLateRecord(view.AgentSessionID, cur, rec) {
-		return
+		return nil
 	}
 
 	next, changed := domain.DecideActivityState(cur, rec)
@@ -246,13 +258,20 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) {
 		})
 	}
 
-	if endsExternalSession(rec, view) {
-		h.finish(ctx, view)
+	if !endsExternalSession(rec, view) {
+		return nil
 	}
+
+	if sessionID != "" {
+		view.AgentSessionID = sessionID
+	}
+
+	return &view
 }
 
-// finish ends a session that its agent closed, unless somebody else ended it
-// first. The hook that brought the record may stop waiting meanwhile.
+// finish ends a session that its agent closed, unless somebody else ended it first
+// or started another agent in it. The hook that brought the record may stop waiting
+// meanwhile.
 func (h *Handler) finish(ctx context.Context, view api.MissionView) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
@@ -266,7 +285,8 @@ func (h *Handler) finish(ctx context.Context, view api.MissionView) {
 
 	defer release()
 
-	if now, ok := h.missions.Get(view.MissionID); !ok || domain.IsTerminalMissionStatus(now.Status) {
+	now, ok := h.missions.Get(view.MissionID)
+	if !ok || domain.IsTerminalMissionStatus(now.Status) || now.AgentSessionID != view.AgentSessionID || !maps.Equal(now.Handle, view.Handle) {
 		return
 	}
 

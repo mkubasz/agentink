@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/plaintext"
 )
 
 func (c *cli) review(args []string) error {
@@ -43,7 +44,7 @@ func (c *cli) review(args []string) error {
 func formatReview(rev api.MissionReview) string {
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "review %s of mission %s: %s\n", rev.ID, rev.MissionID, reviewOutcome(rev))
+	writeLinef(&b, "review %s of mission %s: %s\n", rev.ID, rev.MissionID, reviewOutcome(rev))
 
 	if rev.Note != "" {
 		b.WriteString("\nNote:\n")
@@ -61,7 +62,7 @@ func formatReview(rev api.MissionReview) string {
 			side = " (the version before the mission)"
 		}
 
-		fmt.Fprintf(&b, "\n%d. %s:%s%s\n", i+1, inert(c.Path), lines, side)
+		writeLinef(&b, "\n%d. %s:%s%s\n", i+1, c.Path, lines, side)
 
 		if c.Quote != "" {
 			writeQuoted(&b, "  > ", c.Quote)
@@ -88,6 +89,6 @@ func reviewOutcome(rev api.MissionReview) string {
 // pass for one of ink's own.
 func writeQuoted(b *strings.Builder, prefix, text string) {
 	for line := range strings.Lines(strings.ReplaceAll(strings.TrimRight(text, "\r\n"), "\r\n", "\n")) {
-		b.WriteString(prefix + inert(strings.TrimSuffix(line, "\n")) + "\n")
+		b.WriteString(prefix + plaintext.Clean(strings.TrimSuffix(line, "\n")) + "\n")
 	}
 }

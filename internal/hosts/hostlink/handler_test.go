@@ -823,8 +823,8 @@ func TestHostsAPI_DismissAttention(t *testing.T) {
 	push()
 
 	v := h.view()
-	if len(v.Attention) != 2 || v.Attention[0].Reason != "no  [31msuch project" || len(v.Attention[1].Reason) != 300 ||
-		v.Attention[1].At != "2026-12-20T09:00:00.000Z" || !slices.Equal(v.Warnings, []string{"a b c d"}) {
+	if len(v.Attention) != 2 || v.Attention[0].Reason != "no such project" || len(v.Attention[1].Reason) != 300 ||
+		v.Attention[1].At != "2026-12-20T09:00:00.000Z" || !slices.Equal(v.Warnings, []string{"a b‹U+202E›c‹U+2028›d"}) {
 		t.Fatalf("view = %+v", v)
 	}
 

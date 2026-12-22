@@ -25,6 +25,7 @@ import {
   dismissPinnedTab,
   extractCapturedCommands,
   formatSilenceDuration,
+  isTerminalStatus,
   loadZenPreference,
   moveZenTabByDelta,
   reorderZenTabs,
@@ -791,6 +792,7 @@ export function createZenController(deps = {}) {
       paneEl: refs.diffChangesHost,
       onOpenFile,
       onCount: (missionId, data) => handleChangesCount(missionId, data),
+      isLive: (missionId) => !isTerminalStatus(ui.visibleTabs.find((tab) => tab.id === missionId)?.mission?.status),
       storage,
     });
 

@@ -6,9 +6,9 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/plaintext"
 )
 
 func (c *cli) mission(args []string) error {
@@ -93,7 +93,7 @@ func (c *cli) missionList(args []string) error {
 				suffix = "  [" + strings.Join(extras, " ") + "]"
 			}
 
-			fmt.Fprintf(&b, "%s  %-10s %-12s %-6s %-8s %s%s\n",
+			writeLinef(&b, "%s  %-10s %-12s %-6s %-8s %s%s\n",
 				m.MissionID, m.Status, m.Project, m.Profile, emptyDash(m.SpecID), m.RuntimeKind, suffix)
 		}
 
@@ -160,18 +160,19 @@ func (c *cli) missionPreview(args []string) error {
 	return c.print(resp, func() string {
 		var b strings.Builder
 
+		// All its lines: it is there to be read and run as it is.
 		fmt.Fprintf(&b, "command: %s\n", resp.CommandPreview)
 
 		if len(resp.Items) > 0 {
-			fmt.Fprintf(&b, "items (%d):\n", len(resp.Items))
+			writeLinef(&b, "items (%d):\n", len(resp.Items))
 
 			for _, it := range resp.Items {
-				fmt.Fprintf(&b, "  - [%s] %s\n", it.Kind, it.Path)
+				writeLinef(&b, "  - [%s] %s\n", it.Kind, it.Path)
 			}
 		}
 
 		for _, w := range resp.Warnings {
-			fmt.Fprintf(&b, "warning: %s\n", w)
+			writeLinef(&b, "warning: %s\n", w)
 		}
 
 		return b.String()
@@ -246,7 +247,7 @@ func (c *cli) missionLaunch(args []string) error {
 			where = " · on " + m.Host
 		}
 
-		return fmt.Sprintf("launched %s (%s · %s · %s%s)\n", m.MissionID, m.Project, m.Profile, m.Status, where)
+		return linef("launched %s (%s · %s · %s%s)\n", m.MissionID, m.Project, m.Profile, m.Status, where)
 	})
 }
 
@@ -265,10 +266,10 @@ func (c *cli) missionFocus(args []string) error {
 
 	return c.print(res, func() string {
 		if res.Hint != "" {
-			return fmt.Sprintf("focused %s (%s)\n", args[0], res.Hint)
+			return linef("focused %s (%s)\n", args[0], res.Hint)
 		}
 
-		return fmt.Sprintf("focused %s\n", args[0])
+		return linef("focused %s\n", args[0])
 	})
 }
 
@@ -293,7 +294,7 @@ func (c *cli) missionSend(args []string) error {
 	}
 
 	return c.print(res, func() string {
-		return fmt.Sprintf("sent input to %s\n", res.MissionID)
+		return linef("sent input to %s\n", res.MissionID)
 	})
 }
 
@@ -311,7 +312,7 @@ func (c *cli) missionStop(args []string) error {
 	}
 
 	return c.print(m, func() string {
-		return fmt.Sprintf("stopped %s (%s)\n", m.MissionID, m.Status)
+		return linef("stopped %s (%s)\n", m.MissionID, m.Status)
 	})
 }
 
@@ -338,7 +339,7 @@ func (c *cli) missionReopen(args []string) error {
 	}
 
 	return c.print(m, func() string {
-		return fmt.Sprintf("reopened %s (%s · %s · %s)\n", m.MissionID, m.Project, m.Profile, m.Status)
+		return linef("reopened %s (%s · %s · %s)\n", m.MissionID, m.Project, m.Profile, m.Status)
 	})
 }
 
@@ -387,7 +388,7 @@ func formatActivity(page api.MissionActivityPage) string {
 	var b strings.Builder
 
 	if page.State != "" {
-		fmt.Fprintf(&b, "state: %s\n", page.State)
+		writeLinef(&b, "state: %s\n", page.State)
 	}
 
 	if len(page.Records) == 0 {
@@ -397,26 +398,10 @@ func formatActivity(page api.MissionActivityPage) string {
 	}
 
 	for _, r := range page.Records {
-		fmt.Fprintf(&b, "%4d  %s  %-18s %-10s %s\n", r.Seq, r.At.Local().Format("15:04:05"), inert(r.Kind), inert(r.Tool), inert(activityLine(r)))
+		writeLinef(&b, "%4d  %s  %-18s %-10s %s\n", r.Seq, r.At.Local().Format("15:04:05"), r.Kind, r.Tool, activityLine(r))
 	}
 
 	return b.String()
-}
-
-// inert makes an agent's text safe for the owner's terminal: a tab is a
-// space, and any other control character (ESC, BEL, C1) is U+FFFD, so no
-// escape sequence reaches the terminal.
-func inert(s string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\t':
-			return ' '
-		case unicode.IsControl(r):
-			return unicode.ReplacementChar
-		default:
-			return r
-		}
-	}, s)
 }
 
 // activityLine is the first line of the record's most telling text, cut to 100 runes.
@@ -435,7 +420,7 @@ func activityLine(r api.MissionActivity) string {
 		return ""
 	}
 
-	line, _, _ := strings.Cut(t.Text, "\n")
+	line, _, _ := strings.Cut(plaintext.Clean(t.Text), "\n")
 	if runes := []rune(line); len(runes) > 100 {
 		line = string(runes[:100]) + "…"
 	}
@@ -463,20 +448,20 @@ func (c *cli) missionResume(args []string) error {
 	return c.print(res, func() string {
 		var b strings.Builder
 
-		fmt.Fprintf(&b, "Mission %s · %s · %s (%s)\n", res.Mission.MissionID, res.Mission.Status, emptyDash(res.Mission.Project), res.Mission.Profile)
-		fmt.Fprintf(&b, "Where it left off: %s\n", inert(res.WhereLeftOff.ResumeHeadline))
+		writeLinef(&b, "Mission %s · %s · %s (%s)\n", res.Mission.MissionID, res.Mission.Status, emptyDash(res.Mission.Project), res.Mission.Profile)
+		writeLinef(&b, "Where it left off: %s\n", res.WhereLeftOff.ResumeHeadline)
 
 		if res.WhereLeftOff.LastAgentReply != "" {
-			fmt.Fprintf(&b, "Last reply: %s\n", inert(res.WhereLeftOff.LastAgentReply))
+			writeLinef(&b, "Last reply: %s\n", res.WhereLeftOff.LastAgentReply)
 		}
 
-		fmt.Fprintf(&b, "\nPending questions (%d):\n", len(res.PendingQuestions))
+		writeLinef(&b, "\nPending questions (%d):\n", len(res.PendingQuestions))
 
 		for _, q := range res.PendingQuestions {
-			fmt.Fprintf(&b, "  [ ] %s — %s (%s)\n", q.QuestionID, inert(q.Title), q.Status)
+			writeLinef(&b, "  [ ] %s — %s (%s)\n", q.QuestionID, q.Title, q.Status)
 		}
 
-		fmt.Fprintf(&b, "\nAnswered questions (%d):\n", len(res.AnsweredQuestions))
+		writeLinef(&b, "\nAnswered questions (%d):\n", len(res.AnsweredQuestions))
 
 		for _, q := range res.AnsweredQuestions {
 			ans := q.AnswerLabel
@@ -484,7 +469,7 @@ func (c *cli) missionResume(args []string) error {
 				ans = q.AnswerWords
 			}
 
-			fmt.Fprintf(&b, "  [x] %s — %s → %s\n", q.QuestionID, inert(q.Title), inert(ans))
+			writeLinef(&b, "  [x] %s — %s → %s\n", q.QuestionID, q.Title, ans)
 		}
 
 		return b.String()
