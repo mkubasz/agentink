@@ -1,10 +1,13 @@
 package dispatchmission_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -259,6 +262,22 @@ func TestHostMission_OfflineLaunchStartsNothing(t *testing.T) {
 		if _, _, err := h.Launch(t.Context(), "", hostLaunchReq("")); !errors.Is(err, want) {
 			t.Errorf("%s: %v, want %v", state, err, want)
 		}
+	}
+
+	// A machine makes a directory for each mission itself.
+	own := hostLaunchReq("INK-1")
+	own.Worktree = true
+
+	body, err := json.Marshal(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	h.HandleLaunch(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/missions", bytes.NewReader(body)))
+
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "a machine makes a directory") {
+		t.Errorf("a worktree on a machine: %d %s", rec.Code, rec.Body)
 	}
 
 	if len(hosts.commands()) != 0 || len(h.List(domain.MissionFilter{})) != 0 {

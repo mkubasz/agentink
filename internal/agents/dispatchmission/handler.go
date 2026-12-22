@@ -184,10 +184,12 @@ func (h *Handler) Preview(ctx context.Context, projectSlug string, req api.Missi
 		return api.MissionPreviewResponse{}, err
 	}
 
-	c, err := h.compose(ctx, proj, domain.MissionQueuedData{
+	order := domain.MissionQueuedData{
 		Cwd: cwd, SpecID: req.SpecID, Workflow: req.Workflow, Tags: req.Tags, Prompt: req.Prompt,
 		Profile: req.Profile, Model: req.Model, Effort: req.Effort, SkipPermissions: req.SkipPermissions,
-	})
+	}
+
+	c, err := h.compose(ctx, proj, order)
 	if err != nil {
 		return api.MissionPreviewResponse{}, err
 	}
@@ -199,6 +201,7 @@ func (h *Handler) Preview(ctx context.Context, projectSlug string, req api.Missi
 		CommandPreview: domain.FormatCommandPreview(domain.ObservedArgv(h.runtime, c.launch.Command)),
 		BriefPreview:   c.prompt,
 		Cwd:            cwd,
+		Worktree:       h.previewWorktree(ctx, order, req.Worktree),
 	}, nil
 }
 
@@ -234,6 +237,7 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 	}
 
 	order := domain.MissionQueuedData{
+		MissionID:       eventlog.NewID(h.now().UTC()),
 		Project:         proj.Slug,
 		Cwd:             cwd,
 		SpecID:          strings.TrimSpace(req.SpecID),
@@ -249,6 +253,20 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		ShareFolder:     req.ShareFolder,
 	}
 
+	return h.launchHere(ctx, proj, order, req.Worktree)
+}
+
+// launchHere launches what was asked for on this machine, or lets it wait.
+func (h *Handler) launchHere(ctx context.Context, proj api.Project, order domain.MissionQueuedData, worktree bool) (api.MissionView, bool, error) {
+	if worktree {
+		planned, err := h.planWorktree(ctx, order)
+		if err != nil {
+			return api.MissionView{}, false, err
+		}
+
+		order = order.Requeued(planned)
+	}
+
 	c, err := h.compose(ctx, proj, order)
 	if err != nil {
 		return api.MissionView{}, false, err
@@ -260,12 +278,15 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 
 	order.RuntimeKind, order.SkillItems = h.runtime.Kind(), c.items
 	order.Profile = c.profile.ID
-	order.Model = firstNonEmpty(req.Model, c.profile.DefaultModel)
-	order.Effort = firstNonEmpty(req.Effort, c.profile.DefaultEffort)
+	order.Model = firstNonEmpty(order.Model, c.profile.DefaultModel)
+	order.Effort = firstNonEmpty(order.Effort, c.profile.DefaultEffort)
 
-	start := gitrepo.ReadState(ctx, cwd) // before the lock: git may take its time
+	start, err := startOf(ctx, order) // before the lock: git may take its time
+	if err != nil {
+		return api.MissionView{}, false, err
+	}
 
-	missionID, existing, dedup, queuedOnly, err := h.reserveSlot(ctx, order, start)
+	existing, dedup, queuedOnly, err := h.reserveSlot(ctx, order, start)
 	if err != nil {
 		return api.MissionView{}, false, err
 	}
@@ -274,9 +295,7 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		return h.shown(existing.MissionID), queuedOnly, nil
 	}
 
-	c.launch.MissionID = missionID
-
-	return h.launchImmediate(ctx, c.launch)
+	return h.launchImmediate(ctx, turn{order: order, launch: c.launch, start: start})
 }
 
 // composed is the launch of a mission, ready for Rex, and what it was made from.
@@ -297,7 +316,7 @@ func (h *Handler) compose(ctx context.Context, proj api.Project, order domain.Mi
 	}
 
 	items, warnings, preamble := h.skills.Resolve(domain.SkillMatchContext{
-		ProjectPath: order.Cwd,
+		ProjectPath: order.Home(), // a directory of its own may not be made yet
 		ProjectType: proj.Type,
 		ProjectTags: proj.Tags,
 		Workflow:    order.Workflow,
@@ -385,8 +404,9 @@ func (h *Handler) composePrompt(
 	return preamble, full, warnings
 }
 
-func (h *Handler) launchImmediate(ctx context.Context, launch domain.LaunchRequest) (api.MissionView, bool, error) {
-	defer h.opened(launch.MissionID)
+func (h *Handler) launchImmediate(ctx context.Context, t turn) (api.MissionView, bool, error) {
+	project, missionID := t.launch.Project, t.launch.MissionID
+	defer h.opened(missionID)
 
 	select {
 	case h.launchSem <- struct{}{}:
@@ -394,17 +414,17 @@ func (h *Handler) launchImmediate(ctx context.Context, launch domain.LaunchReque
 		pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 		defer cancel()
 
-		return h.finalizeLaunch(pubCtx, launch.Project, launch.MissionID, domain.LaunchHandle{}, ctx.Err())
+		return h.finalizeLaunch(pubCtx, project, missionID, domain.LaunchHandle{}, ctx.Err())
 	}
 
 	defer func() { <-h.launchSem }()
 
-	handle, launchErr := h.runtime.Launch(ctx, launch)
+	handle, launchErr := h.open(ctx, t)
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	return h.finalizeLaunch(pubCtx, launch.Project, launch.MissionID, handle, launchErr)
+	return h.finalizeLaunch(pubCtx, project, missionID, handle, launchErr)
 }
 
 func (h *Handler) finalizeLaunch(
@@ -699,12 +719,12 @@ func (h *Handler) reserveSlot(
 	ctx context.Context,
 	order domain.MissionQueuedData,
 	start gitrepo.State,
-) (string, api.MissionView, bool, bool, error) {
+) (existing api.MissionView, dedup, queuedOnly bool, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	if h.closed {
-		return "", api.MissionView{}, false, false, domain.ErrRuntimeUnavailable
+		return api.MissionView{}, false, false, domain.ErrRuntimeUnavailable
 	}
 
 	var (
@@ -716,8 +736,7 @@ func (h *Handler) reserveSlot(
 		dup, hasDup = h.missions.FindByIdempotencyKey(order.Project, order.IdempotencyKey)
 	}
 
-	id := eventlog.NewID(h.now().UTC())
-	order.MissionID = id
+	id := order.MissionID
 	maxActive := h.effectiveMaxActive()
 
 	var waitsFor *api.MissionWait
@@ -742,14 +761,14 @@ func (h *Handler) reserveSlot(
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrMaxActiveMissions) {
-			return "", api.MissionView{}, false, false, fmt.Errorf("%w (max %d)", err, maxActive)
+			return api.MissionView{}, false, false, fmt.Errorf("%w (max %d)", err, maxActive)
 		}
 
-		return "", api.MissionView{}, false, false, err
+		return api.MissionView{}, false, false, err
 	}
 
 	if dec.Deduplicated {
-		return "", dec.Existing, true, false, nil
+		return dec.Existing, true, false, nil
 	}
 
 	streamProj := domain.StreamProject(order.Project)
@@ -758,15 +777,15 @@ func (h *Handler) reserveSlot(
 	defer cancel()
 
 	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionQueued, dec.Queued); err != nil {
-		return "", api.MissionView{}, false, false, err
+		return api.MissionView{}, false, false, err
 	}
 
-	launching := !dec.QueuedOnly
+	launching := !dec.QueuedOnly && !h.leftToQueue(order)
 	if launching {
 		// One that cannot be written down now waits as the others do.
 		err := h.publish(pubCtx, streamProj, id, domain.EventMissionLaunching, dec.Launching)
 		if err != nil && !h.queueEnabled {
-			return "", api.MissionView{}, false, false, err
+			return api.MissionView{}, false, false, err
 		}
 
 		launching = err == nil
@@ -778,12 +797,18 @@ func (h *Handler) reserveSlot(
 
 		view, _ := h.missions.Get(id)
 
-		return id, view, false, true, nil
+		return view, false, true, nil
 	}
 
 	h.opening[id] = order.Cwd
 
-	return id, api.MissionView{}, false, false, nil
+	return api.MissionView{}, false, false, nil
+}
+
+// leftToQueue is true for a mission that the queue starts also when it waits for
+// nothing: the files of its own directory take git longer than a page waits.
+func (h *Handler) leftToQueue(order domain.MissionQueuedData) bool {
+	return order.Worktree != nil && h.dispatchNotify != nil
 }
 
 func (h *Handler) publish(ctx context.Context, project, missionID, eventType string, payload any) error {

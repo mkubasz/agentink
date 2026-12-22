@@ -45,6 +45,17 @@ func (a *App) ApplyOld(e eventlog.Envelope) error {
 	return errors.Join(a.store.Append(e), a.missions.Apply(e))
 }
 
+// LookAgain has the worker look at a mission's folder as the event made it do.
+func (a *App) LookAgain(ctx context.Context, e eventlog.Envelope) error {
+	return a.recordChanges.HandleEvent(ctx, e)
+}
+
+// LastLook is the look before a mission's directory is removed.
+func (a *App) LastLook(ctx context.Context, missionID string) {
+	view, _ := a.missions.Get(missionID)
+	a.lastLookAtChanges(ctx, view)
+}
+
 // HostLink lets a test queue a command as a launch does.
 func (a *App) HostLink() *hostlink.Handler { return a.hostLink }
 

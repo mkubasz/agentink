@@ -35,6 +35,9 @@ type missionRepo struct {
 	git *gitrepo.Reader
 	// head is the commit of HEAD, empty before the first one.
 	head string
+	// dirGone says that the mission's own directory was removed: head is where it
+	// stood, if somebody can tell, and git is the project's repository.
+	dirGone bool
 }
 
 func openMissionRepo(ctx context.Context, workdir string) (missionRepo, error) {
@@ -49,11 +52,21 @@ func openMissionRepo(ctx context.Context, workdir string) (missionRepo, error) {
 	}
 
 	repo := missionRepo{Folder: folder, git: git}
-	if head, err := git.Output(ctx, "rev-parse", "--verify", "--quiet", missionChangesBase); err == nil {
-		repo.head = strings.TrimSpace(string(head))
+	if head, err := repo.commit(ctx, missionChangesBase); err == nil {
+		repo.head = head
 	}
 
 	return repo, nil
+}
+
+// commit is the full name of the commit that rev stands for.
+func (r missionRepo) commit(ctx context.Context, rev string) (string, error) {
+	out, err := r.git.Output(ctx, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("app: %w", err)
+	}
+
+	return strings.TrimSpace(string(out)), nil
 }
 
 // hasCommit reports whether the commit is still in the repository.
@@ -216,6 +229,10 @@ type missionVersions struct {
 	gone  bool
 	ended bool
 	end   string // empty while the mission runs and when nobody knows
+	// dirGone says that nothing is on disk any more, and last is where the mission's
+	// own directory stood when it was removed, empty when nobody knows.
+	dirGone bool
+	last    string
 	// follows holds the commits that have the start in their history, and parent
 	// every commit of the list that is still there, with its first parent.
 	follows map[string]bool
@@ -223,7 +240,10 @@ type missionVersions struct {
 }
 
 func (r missionRepo) versions(ctx context.Context, mission api.MissionView, log agentsdomain.ChangeLog) (missionVersions, error) {
-	v := missionVersions{start: mission.StartCommit, head: r.head, ended: agentsdomain.IsTerminalMissionStatus(mission.Status)}
+	v := missionVersions{start: mission.StartCommit, head: r.head, ended: agentsdomain.IsTerminalMissionStatus(mission.Status), dirGone: r.dirGone}
+	if r.dirGone {
+		v.last = r.head
+	}
 
 	if v.start != "" && !r.hasCommit(ctx, v.start) {
 		v.start, v.gone = "", true
@@ -319,11 +339,12 @@ func (v missionVersions) newSide(p agentsdomain.ChangedPath) string {
 		return p.Last
 	}
 
-	if !v.ended || p.Uncommitted {
+	switch _, there := v.parent[p.Commit]; {
+	case (!v.ended || p.Uncommitted) && !v.dirGone:
 		return ""
-	}
-
-	if _, there := v.parent[p.Commit]; v.end == "" && there {
+	case p.Uncommitted:
+		return v.last // if anybody committed it, then after the mission
+	case v.end == "" && there:
 		return p.Commit
 	}
 

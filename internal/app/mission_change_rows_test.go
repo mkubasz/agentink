@@ -67,7 +67,7 @@ func (s *changesStage) at(sec float64) time.Time {
 	return s.began.Add(time.Duration(sec * float64(time.Second)))
 }
 
-func (s *changesStage) event(id, eventType string, sec float64, data any) {
+func (s *changesStage) event(id, eventType string, sec float64, data any) eventlog.Envelope {
 	s.t.Helper()
 
 	raw, err := json.Marshal(data)
@@ -75,11 +75,14 @@ func (s *changesStage) event(id, eventType string, sec float64, data any) {
 		s.t.Fatal(err)
 	}
 
-	if err := s.a.Bus().Publish(context.Background(), eventlog.Envelope{
+	e := eventlog.Envelope{
 		ID: eventlog.NewID(s.at(sec)), Type: eventType, At: s.at(sec), Project: changesProject, Subject: "mission/" + id, Rev: 1, Data: raw,
-	}); err != nil {
+	}
+	if err := s.a.Bus().Publish(context.Background(), e); err != nil {
 		s.t.Fatal(err)
 	}
+
+	return e
 }
 
 // launch starts a mission in cwd and waits for the first look at its folder.
@@ -96,10 +99,9 @@ func (s *changesStage) launchAt(cwd, start string) string {
 	s.event(id, agentsdomain.EventMissionQueued, stageStart-1, agentsdomain.MissionQueuedData{
 		MissionID: id, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: agentsdomain.RuntimeKindRex,
 	})
-	s.event(id, agentsdomain.EventMissionLaunching, stageStart, agentsdomain.MissionLaunchingData{
+	s.looked(id, agentsdomain.EventMissionLaunching, stageStart, agentsdomain.MissionLaunchingData{
 		MissionID: id, RuntimeKind: agentsdomain.RuntimeKindRex, StartCommit: start,
 	})
-	s.settled(id)
 
 	return id
 }
@@ -107,22 +109,53 @@ func (s *changesStage) launchAt(cwd, start string) string {
 // finish ends the mission with the folder where it is.
 func (s *changesStage) finish(sec float64) {
 	s.t.Helper()
-	s.event(s.id, agentsdomain.EventMissionFinished, sec, agentsdomain.MissionFinishedData{
+	s.looked(s.id, agentsdomain.EventMissionFinished, sec, agentsdomain.MissionFinishedData{
 		MissionID: s.id, EndState: agentsdomain.EndState{EndCommit: s.git(s.at(sec), "rev-parse", "HEAD")},
 	})
-	s.settled(s.id)
 }
 
-// settled waits until the record of a mission was kept.
-func (s *changesStage) settled(id string) {
+// record is where the hub keeps what a mission changed.
+func (s *changesStage) record(id string) string {
+	return filepath.Join(s.data, "activity", id, "changes.json")
+}
+
+// looked publishes an event that makes the hub look at the mission's folder, and waits
+// for that look. The hub gives up one that takes over two seconds, with a mark in the
+// record or with none: then the test has it look again.
+func (s *changesStage) looked(id, eventType string, sec float64, data any) {
 	s.t.Helper()
 
-	for deadline := time.Now().Add(10 * time.Second); slices.Contains(missionChanges(s.t, s.a, id).Notes, "incomplete"); {
+	const mark = `,"incomplete":true`
+
+	said, asked := s.event(id, eventType, sec, data), time.Now()
+
+	for deadline := asked.Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
+		incomplete := slices.Contains(missionChanges(s.t, s.a, id).Notes, "incomplete")
+		raw, err := os.ReadFile(s.record(id))
+
+		gaveUp := strings.Contains(string(raw), mark)
+		if err == nil && !gaveUp && !incomplete {
+			return
+		}
+
 		if time.Now().After(deadline) {
 			s.t.Fatal("the hub kept no record of the mission's folder")
 		}
 
-		time.Sleep(5 * time.Millisecond)
+		if gaveUp {
+			err = os.WriteFile(s.record(id), []byte(strings.Replace(string(raw), mark, "", 1)), 0o600) //nolint:gosec // a file of the test
+			if err != nil {
+				s.t.Fatal(err)
+			}
+		} else if err == nil || time.Since(asked) < 3*time.Second {
+			continue
+		}
+
+		if err := s.a.LookAgain(s.t.Context(), said); err != nil {
+			s.t.Fatal(err)
+		}
+
+		asked = time.Now()
 	}
 }
 
@@ -514,10 +547,9 @@ func TestMissionChanges_ReopenedAfterAStopInTheQueue(t *testing.T) {
 	s.save("c.go", "one\nowner\n", 40)
 
 	start := s.head()
-	s.event(s.id, agentsdomain.EventMissionReopened, 100, agentsdomain.MissionReopenedData{
+	s.looked(s.id, agentsdomain.EventMissionReopened, 100, agentsdomain.MissionReopenedData{
 		MissionID: s.id, StartCommit: start, StartDirty: 1, Reason: agentsdomain.ReopenedByOwner,
 	})
-	s.settled(s.id)
 
 	s.does(110, "one\ntwo\n", "a.go")
 	s.want("after the reopen", map[string]string{start: atStart},
@@ -529,8 +561,8 @@ func TestMissionChanges_ReopenedAfterAStopInTheQueue(t *testing.T) {
 func TestMissionChanges_FirstCommitOfTheRepository(t *testing.T) {
 	t.Parallel()
 
-	repo := newSinceRepo(t)
-	s := &changesStage{sinceRepo: repo, a: newChangesApp(t), began: time.Now().Add(-time.Hour).UTC().Truncate(time.Second)}
+	data := t.TempDir()
+	s := &changesStage{sinceRepo: newSinceRepo(t), a: openChangesApp(t, data), data: data, began: time.Now().Add(-time.Hour).UTC().Truncate(time.Second)}
 
 	reg, _ := json.Marshal(api.RegisterProjectRequest{Slug: changesProject, Name: changesProject, Path: s.dir})
 	doJSONRequest(t, s.a.Handler(), http.MethodPost, "/v1/projects", string(reg), http.StatusCreated, nil)

@@ -26,6 +26,7 @@ const (
 	noteBaseGone   = "base_gone"
 	noteIncomplete = "incomplete"
 	noteNotStarted = "not_started"
+	noteDirGone    = "dir_gone"
 )
 
 // missionChanges is the list as the record of the mission's folder has it. A
@@ -33,7 +34,7 @@ const (
 func (a *App) missionChanges(ctx context.Context, repo missionRepo, mission api.MissionView) (api.MissionChangesResponse, error) {
 	resp := api.MissionChangesResponse{Root: repo.Root, Base: missionChangesBase, BaseCommit: repo.head}
 
-	if mission.StartedAt == nil {
+	if mission.StartedAt == nil || recordchanges.Unmade(mission) {
 		// What lies in the folder is somebody else's.
 		resp.Files, resp.Notes = []api.MissionChangedFile{}, append(resp.Notes, noteNotStarted)
 
@@ -58,6 +59,10 @@ func (a *App) missionChanges(ctx context.Context, repo missionRepo, mission api.
 
 	if err != nil {
 		return resp, err
+	}
+
+	if repo.dirGone {
+		resp.Notes = append(resp.Notes, noteDirGone)
 	}
 
 	finishMissionChanges(ctx, &resp, a.moduleMarks(ctx, repo, mission.Project))
@@ -110,6 +115,10 @@ func recordedChanges(ctx context.Context, repo missionRepo, mission api.MissionV
 		}
 
 		resp.Files = append(resp.Files, row)
+	}
+
+	if repo.dirGone {
+		committedLater(ctx, repo, &log, resp.Files)
 	}
 
 	return nameLeftFiles(ctx, repo, &log, resp.Files)
@@ -166,6 +175,9 @@ func recordedRows(repo missionRepo, versions missionVersions, log *agentsdomain.
 		}
 
 		between := versions.of(p)
+		if versions.dirGone && between.at == "" {
+			continue // no commit holds it
+		}
 
 		row := api.MissionChangedFile{
 			Path: path, Status: p.Status, Untracked: p.Untracked && between.at == "", Base: between.base, At: between.at,
@@ -195,6 +207,10 @@ func recordedRows(repo missionRepo, versions missionVersions, log *agentsdomain.
 // among the rest.
 func (a *App) changesWithoutStart(ctx context.Context, repo missionRepo, mission api.MissionView, resp *api.MissionChangesResponse) error {
 	resp.Notes = append(resp.Notes, noteNoStart)
+
+	if repo.dirGone {
+		return nil // what the project's folder holds is not the mission's
+	}
 
 	records, err := a.activity.All(mission.MissionID)
 	if err != nil && !errors.Is(err, activitylog.ErrNotFound) {

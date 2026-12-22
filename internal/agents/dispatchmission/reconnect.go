@@ -13,6 +13,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
+	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 )
 
 const (
@@ -281,12 +282,8 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 		return api.MissionView{}, err
 	}
 
-	proj, cwd, err := h.resolveTarget(m.Project, m.Cwd, true)
+	proj, cwd, err := h.reopenTarget(m, req.Prompt)
 	if err != nil {
-		return api.MissionView{}, err
-	}
-
-	if err := checkProjectDir(cwd); err != nil {
 		return api.MissionView{}, err
 	}
 
@@ -355,6 +352,26 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 	updated, _ := h.missions.Get(m.MissionID)
 
 	return updated, nil
+}
+
+// reopenTarget is the folder that the mission goes on in with what the owner asks. It
+// must still be there; without its checkout the agent's git would work on the project's
+// files around it.
+func (h *Handler) reopenTarget(m api.MissionView, asked string) (api.Project, string, error) {
+	proj, cwd, err := h.resolveTarget(m.Project, m.Cwd, true)
+	if err == nil {
+		err = checkProjectDir(cwd)
+	}
+
+	switch {
+	case m.Worktree == nil:
+	case errors.Is(err, domain.ErrInvalidCwd), err == nil && !gitworktree.Made(m.Worktree.Dir):
+		err = domain.ErrWorktreeMissing
+	case err == nil:
+		err = domain.CheckWorktree(domain.MissionQueuedData{Prompt: asked})
+	}
+
+	return proj, cwd, err
 }
 
 // reopenPrompt is what the owner adds for the agent, with the rules of its mission; it is

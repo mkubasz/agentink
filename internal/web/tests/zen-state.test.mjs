@@ -465,6 +465,10 @@ test('selectVisibleZenTabs filters, sorts by urgency/recency or customOrder, lin
   assert.equal(finTab.canReopen, true);
   const [unsure] = selectVisibleZenTabs({ missions: [{ ...missions.find((m) => m.mission_id === 'm-fin'), end_unconfirmed: true, handle: { block_id: 'b1' } }], pinnedIds: ['m-fin'], nowMs: BASE_NOW, scope: 'all' }).tabs;
   assert.equal(unsure.canReopen, false, 'its agent may still run');
+  const [bare] = selectVisibleZenTabs({ missions: [{ ...missions.find((m) => m.mission_id === 'm-fin'), worktree: { dir: '/w', branch: 'b', removed: true } }], pinnedIds: ['m-fin'], nowMs: BASE_NOW, scope: 'all' }).tabs;
+  assert.equal(bare.canReopen, false, 'its directory was removed');
+  const [never] = selectVisibleZenTabs({ missions: [{ ...missions.find((m) => m.mission_id === 'm-fin'), started_at: undefined, worktree: { dir: '/w', branch: 'b' } }], pinnedIds: ['m-fin'], nowMs: BASE_NOW, scope: 'all' }).tabs;
+  assert.equal(never.canReopen, false, 'its directory was never made');
   assert.equal(finTab.canSend, false);
 
   // Project scope filter

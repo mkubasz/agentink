@@ -26,7 +26,7 @@ var (
 	ErrMissionAlreadyActive = errors.New("agents: mission is already active")
 	ErrMissionTerminal      = errors.New("agents: mission already in terminal state")
 	ErrMissionNotWaiting    = errors.New("agents: the mission does not wait in the queue any more")
-	ErrEmptyRequeue         = errors.New("agents: say what the mission should not wait for: share_folder")
+	ErrEmptyRequeue         = errors.New("agents: say one thing about the waiting mission: share_folder or worktree")
 	ErrEndUnconfirmed       = errors.New("agents: the mission's agent may still run: close its window and free the folder first")
 	ErrLaunchUnanswered     = errors.New("agents: Rex has not answered the mission's launch yet: try again in a moment")
 	ErrEndConfirmed         = errors.New("agents: the mission does not hold its folder: its agent's end is known, or it has not ended")

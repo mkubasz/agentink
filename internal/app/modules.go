@@ -46,7 +46,12 @@ func (a *App) moduleMarks(ctx context.Context, repo missionRepo, project string)
 		return moduleMarks{}
 	}
 
-	place, ok := gitrepo.Locate(ctx, repo.Root, proj.Path)
+	root := repo.Root
+	if repo.dirGone {
+		root = proj.Path // the same repository, so the same place in it
+	}
+
+	place, ok := gitrepo.Locate(ctx, root, proj.Path)
 	if !ok {
 		return moduleMarks{}
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
@@ -179,8 +180,12 @@ func writeMissionError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrMaxActiveMissions), errors.Is(err, domain.ErrMissionNotActive),
 		errors.Is(err, domain.ErrMissionAlreadyActive), errors.Is(err, domain.ErrMissionTerminal),
 		errors.Is(err, domain.ErrMissionNotWaiting), errors.Is(err, domain.ErrEndUnconfirmed),
-		errors.Is(err, domain.ErrEndConfirmed), errors.Is(err, domain.ErrLaunchUnanswered), hostConflict(err):
+		errors.Is(err, domain.ErrEndConfirmed), errors.Is(err, domain.ErrLaunchUnanswered),
+		errors.Is(err, domain.ErrWorktreeMissing), hostConflict(err):
 		httpapi.WriteError(w, http.StatusConflict, err)
+	case errors.Is(err, domain.ErrWorktreeForSpec), errors.Is(err, domain.ErrWorktreeOnMachine),
+		errors.Is(err, gitworktree.ErrNotARepository), errors.Is(err, gitworktree.ErrNoCommit):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, err)
 	case errors.Is(err, domain.ErrRuntimeUnavailable):
 		httpapi.WriteError(w, http.StatusServiceUnavailable, err)
 	case errors.Is(err, domain.ErrEmptyPrompt), errors.Is(err, domain.ErrPromptTooLarge),

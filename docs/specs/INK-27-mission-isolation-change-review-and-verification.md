@@ -150,9 +150,9 @@ uncommitted: before task 4 look at `git status`, and ask the owner if they are s
 - [x] 5. One sanitizer for CLI, API and panel · proved by `internal/platform/plaintext` tests, `TestCLI_CleansAgentText`, `plain-text.test.mjs`
 - [x] 6. One mission per folder: waiting with a reason, start anyway, reserved by launch and reopen under one lock — Q2 · proved by `TestFolderLimit_`, `TestRequeue_`
 - [x] 7. A folder is free after a confirmed end: lost, cut and stopped launches, "Zwolnij folder", reopen refused — Q2 · proved by `TestEndUnconfirmed_`, `mission-waiting.test.mjs`
-- [x] 8. Waiting missions survive a restart: rebuilt from the log, nothing starts before Rex answers, launching off — Q2's note · proved by `TestRestoreQueue_`, `TestReconcile_`, `TestE2E_WaitingMissionSurvivesRestart`
-- [ ] 9. A worktree at launch, also from a waiting card; refused for spec missions in one rule — Q1, Q5 · proved by `TestCreate_`, `TestWorktreeRule_`, `mission-worktree.test.mjs`, `TestE2E_TwoMissionsOneProject`
-- [ ] 10. Removing a worktree without losing work · proved by `TestRemove_`, `internal/agents/cleanworktree` tests
+- [x] 8. Waiting missions survive a restart: rebuilt from the log, nothing starts before Rex answers, launching off — Q2's note · proved by `TestRestoreQueue_`, `TestReconcile_`, a restart by hand in qa (the owner had time-sensitive tests removed)
+- [x] 9. A worktree at launch, also from a waiting card; refused for spec missions in one rule — Q1, Q5 · proved by `TestCreate_`, `TestWorktreeRule_`, `mission-worktree.test.mjs`, `TestE2E_TwoMissionsOneProject`
+- [x] 10. Removing a worktree without losing work · proved by `TestRemove_`, `internal/agents/cleanworktree` tests
 
 | # | Behaviour | Where | Command | Result |
 |---|---|---|---|---|
@@ -166,7 +166,7 @@ uncommitted: before task 4 look at `git status`, and ask the owner if they are s
 | G8 | ANSI goes, U+202E and U+2068 show, in `ink`, on the card and in the diff | local, browser | `go test ./internal/platform/plaintext/ ./cmd/ink/ -count=1`; a file and a title with those characters | — |
 | G9 | The second mission waits, one for another folder overtakes it, reopen is refused, "mimo to" starts it in place; a reopen and a launch at once give one agent | local | `go test ./internal/agents/dispatchmission/ -run '^TestFolderLimit_' -count=1 -v`; the same with `'^TestRequeue_'` | — |
 | G10 | A mission that Rex lost keeps its folder and cannot be reopened; "Zwolnij folder", or closing its window, frees it within a minute | local, browser | `go test ./internal/agents/... -run '^TestEndUnconfirmed_' -count=1 -v`; side hub with the fake Rex switched to errors: wait for the failed card, press the button | — |
-| G11 | A waiting mission still waits after `inkd` restarts and starts once; with Rex silent nothing starts or fails; with launching off it waits and can be stopped in the panel; a second `inkd` starts nothing | local | `just e2e` (`TestE2E_WaitingMissionSurvivesRestart`); `node --test internal/web/tests/mission-waiting.test.mjs`; `go test ./internal/agents/... -run '^TestRestoreQueue_' -count=1 -v`; the same with `'^TestReconcile_'` | — |
+| G11 | A waiting mission still waits after `inkd` restarts and starts once; with Rex silent nothing starts or fails; with launching off it waits and can be stopped in the panel; a second `inkd` starts nothing | local | by hand: two missions in one folder, `inkd` stopped and started again on the same data; `node --test internal/web/tests/mission-waiting.test.mjs`; `go test ./internal/agents/... -run '^TestRestoreQueue_' -count=1 -v`; the same with `'^TestReconcile_'` | — |
 | G12 | Two missions of one project finish and each lists only its own files; the prompt names its directory | local | `just e2e` (`TestE2E_TwoMissionsOneProject`) | — |
 | G13 | The box is ticked when somebody works in the folder; a mission that leads a spec is refused, by `spec_id`, workflow and `/spec` in the prompt | local, browser | `go test ./internal/agents/domain/ -run '^TestWorktreeRule_' -count=1 -v`; `node --test internal/web/tests/mission-worktree.test.mjs`; side hub with one live mission: open the launch form | — |
 | G14 | Clean-up refuses uncommitted, untracked and unmerged work and asks about ignored files | local | `go test ./internal/platform/gitworktree/ ./internal/agents/cleanworktree/ -count=1 -v` | — |

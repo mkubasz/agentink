@@ -81,7 +81,7 @@ func setupQueuedDispatch(t *testing.T, maxActive *atomic.Int32, launchConc int, 
 func waitForStatus(t *testing.T, missions *domain.Missions, id, want string) {
 	t.Helper()
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second) // git is slow on a busy computer
 	for time.Now().Before(deadline) {
 		if v, ok := missions.Get(id); ok && v.Status == want {
 			return

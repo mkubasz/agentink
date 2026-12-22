@@ -23,12 +23,17 @@ func folderHub(t *testing.T) string {
 		t.Fatal(err)
 	}
 
-	shares := func(r *http.Request) bool {
-		var body struct {
-			ShareFolder bool `json:"share_folder"`
+	type asked struct {
+		ShareFolder bool `json:"share_folder"`
+		Worktree    bool `json:"worktree"`
+	}
+
+	read := func(r *http.Request) (body asked) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
 		}
 
-		return json.NewDecoder(r.Body).Decode(&body) == nil && body.ShareFolder
+		return body
 	}
 
 	const waiting = `{"mission_id":"M2","project":"shop","profile":"claude","status":"queued","waits_for":{"reason":"folder","mission_id":"M1"}}`
@@ -37,16 +42,17 @@ func folderHub(t *testing.T) string {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/projects/shop/missions", func(w http.ResponseWriter, r *http.Request) {
-		if shares(r) {
+		switch read(r) {
+		case asked{ShareFolder: true}:
 			_, _ = fmt.Fprint(w, running)
-
-			return
+		case asked{Worktree: true}:
+			_, _ = fmt.Fprint(w, `{"mission_id":"M2","project":"shop","profile":"claude","status":"queued","worktree":{"dir":"/shop/.agentink/worktrees/M2","branch":"agentink/M2"}}`)
+		default:
+			_, _ = fmt.Fprint(w, waiting)
 		}
-
-		_, _ = fmt.Fprint(w, waiting)
 	})
 	mux.HandleFunc("POST /v1/missions/M2/reopen", func(w http.ResponseWriter, r *http.Request) {
-		if shares(r) {
+		if read(r).ShareFolder {
 			_, _ = fmt.Fprint(w, running)
 
 			return
@@ -138,5 +144,14 @@ func TestInk_ShareFolderStartsBesideAnotherMission(t *testing.T) {
 	r = ink(hub, nil, "/", "", "mission", "reopen", "M2", "--share-folder")
 	if r.code != 0 || !strings.Contains(r.stdout, "reopened M2") {
 		t.Fatalf("reopen --share-folder: %+v", r)
+	}
+}
+
+func TestInk_WorktreeGivesAMissionItsOwnDirectory(t *testing.T) {
+	t.Parallel()
+
+	r := ink(folderHub(t), nil, "/", "", "mission", "launch", "--project", "shop", "--worktree", "do it")
+	if r.code != 0 || !strings.Contains(r.stdout, "queued · worktree=agentink/M2") {
+		t.Fatalf("launch --worktree: %+v", r)
 	}
 }

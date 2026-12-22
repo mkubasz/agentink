@@ -28,6 +28,8 @@ Line comments live in the page's memory and are lost on reload. "Finish review"
   inside its shell command. Evidence is recorded at the start, at the end of each
   turn and at the end of the mission, and is never withdrawn.
 - Two missions that fit equally give no evidence. The hub does not guess.
+- In a directory made for one mission (ADR 0033) every change is that mission's,
+  also one that no evidence explains.
 - The tab shows two groups: "Ta misja" and, collapsed, "Inne od startu", where
   each file says why it is there. This replaces the second half of D12.
 - Reading the diff runs no program that the repository configures and does not

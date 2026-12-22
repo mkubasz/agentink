@@ -478,6 +478,8 @@ export const PANEL_I18N = {
     missionFactStarted: 'Started',
     missionFactEnded: 'Ended',
     missionFactCwd: 'Directory',
+    missionFactBranch: 'Branch',
+    missionWorktree: 'In its own directory (git worktree)',
     missionFactId: 'Mission ID',
     noProject: 'Global (no project)',
 
@@ -887,6 +889,8 @@ export const PANEL_I18N = {
     missionFactStarted: 'Start',
     missionFactEnded: 'Koniec',
     missionFactCwd: 'Katalog',
+    missionFactBranch: 'Gałąź',
+    missionWorktree: 'W osobnym katalogu (git worktree)',
     missionFactId: 'ID misji',
     noProject: 'Globalnie (bez projektu)',
 

@@ -176,6 +176,10 @@ func validateHostLaunch(req api.LaunchMissionRequest) error {
 		return fmt.Errorf("%w: a machine has its own folder for the project", domain.ErrInvalidCwd)
 	}
 
+	if req.Worktree {
+		return domain.ErrWorktreeOnMachine
+	}
+
 	return domain.ValidateIdempotencyKey(req.IdempotencyKey)
 }
 

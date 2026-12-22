@@ -40,6 +40,7 @@ const (
 	flagHost    = "--host"
 
 	stateStopped = "stopped"
+	agentClaude  = "claude"
 	kindChoice   = "choice"
 
 	specBranch = "refs/heads/agentink/S-1"
@@ -399,7 +400,7 @@ func (r *hostRig) launchAside(args ...string) <-chan string {
 	r.t.Helper()
 
 	out := make(chan string, 1)
-	cmd := inkCmd(binary(r.t, "ink"), append([]string{cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--json"}, args...)...)
+	cmd := inkCmd(binary(r.t, "ink"), append([]string{cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", agentClaude, "--json"}, args...)...)
 	cmd.Env, cmd.Dir = r.hub.env, r.hub.home
 
 	go func() {
@@ -532,8 +533,8 @@ func (r *hostRig) wait(id, status string) api.MissionView {
 func (r *hostRig) hook(env map[string]string, event string) {
 	r.t.Helper()
 
-	cmd := inkCmd(binary(r.t, "ink"), "hook", "claude")
-	cmd.Stdin = bytes.NewReader(mustRead(r.t, filepath.Join("..", "cmd", "ink", "testdata", "hooks", "claude", event)))
+	cmd := inkCmd(binary(r.t, "ink"), "hook", agentClaude)
+	cmd.Stdin = bytes.NewReader(mustRead(r.t, filepath.Join("..", "cmd", "ink", "testdata", "hooks", agentClaude, event)))
 
 	all := slices.Clone(r.vps.env)
 	for k, v := range env {
@@ -604,7 +605,7 @@ func TestE2E_HostMissionLaunchToStop(t *testing.T) {
 	t.Parallel()
 
 	r := newHostRig(t, rigOptions{})
-	m := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "do the thing")
+	m := r.launch(flagHost, hostName, "--profile", agentClaude, "--spec-id", "S-1", "do the thing")
 
 	if m.Status != stateKey || m.Host != hostName || m.Cwd != "" {
 		t.Fatalf("launched: %+v", m)
@@ -628,7 +629,7 @@ func TestE2E_HostMissionLaunchToStop(t *testing.T) {
 		t.Error("an agent's entry is in the event log")
 	}
 
-	if out := r.hub.refused(cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "again"); !strings.Contains(out, "S-1") {
+	if out := r.hub.refused(cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", agentClaude, "--spec-id", "S-1", "again"); !strings.Contains(out, "S-1") {
 		t.Errorf("a second mission of a busy spec: %s", out)
 	}
 
@@ -640,7 +641,7 @@ func TestE2E_HostMissionLaunchToStop(t *testing.T) {
 		t.Fatal("the agent's pane is open after Stop")
 	}
 
-	second := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "go on")
+	second := r.launch(flagHost, hostName, "--profile", agentClaude, "--spec-id", "S-1", "go on")
 	r.vps.write("rex/b1.process", `{"last_exit":{"exit_code":0}}`, 0o600)
 
 	if m := r.wait(second.MissionID, "finished"); m.ExitCode == nil || *m.ExitCode != 0 || m.RemoteDir != pane.Cwd {
@@ -705,7 +706,7 @@ func qaNohup(t *testing.T) {
 
 	time.Sleep(500 * time.Millisecond) // it would be gone by then
 
-	m := r.launch(flagHost, hostName, "--profile", "claude", "do the thing")
+	m := r.launch(flagHost, hostName, "--profile", agentClaude, "do the thing")
 	t.Logf("after SIGHUP: %s", r.wait(m.MissionID, "running").Status)
 }
 
@@ -742,7 +743,7 @@ func qaStopClone(t *testing.T) {
 		defer close(launched)
 
 		// This waits for the clone, which Stop ends.
-		cmd := inkCmd(binary(t, "ink"), cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--json", "wait")
+		cmd := inkCmd(binary(t, "ink"), cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", agentClaude, "--json", "wait")
 		cmd.Env, cmd.Dir = r.hub.env, r.hub.home
 		_ = cmd.Run()
 	}()
@@ -785,7 +786,7 @@ func qaLaunchRefused(t *testing.T) {
 	t.Helper()
 
 	r := newHostRig(t, rigOptions{limit: 1})
-	launch := []string{cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude"}
+	launch := []string{cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", agentClaude}
 
 	before := r.vps.homeFiles()
 	for why, args := range map[string][]string{
@@ -887,7 +888,7 @@ func qaMacPaths(t *testing.T) {
 	t.Helper()
 
 	r := newHostRig(t, rigOptions{})
-	m := r.launch(flagHost, hostName, "--profile", "claude", "work")
+	m := r.launch(flagHost, hostName, "--profile", agentClaude, "work")
 
 	// The project here has a change that is not the mission's.
 	r.hub.write("repos/app/README.md", "changed on the hub\n", 0o600)
@@ -918,7 +919,7 @@ func qaNoSecrets(t *testing.T) {
 	t.Helper()
 
 	r := newHostRig(t, rigOptions{})
-	m := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "work")
+	m := r.launch(flagHost, hostName, "--profile", agentClaude, "--spec-id", "S-1", "work")
 
 	if got := r.vps.launches()[0].Env["WHERE"]; got != hostName {
 		t.Fatalf("the agent's profile is of %q", got)
@@ -953,8 +954,8 @@ func qaMacUnchanged(t *testing.T) {
 	r := newHostRig(t, rigOptions{limit: 1})
 	head, status := r.git("rev-parse", "HEAD"), r.git("status", "--porcelain")
 
-	remote := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "there")
-	local := r.launch("--profile", "claude", "--spec-id", "S-1", "here")
+	remote := r.launch(flagHost, hostName, "--profile", agentClaude, "--spec-id", "S-1", "there")
+	local := r.launch("--profile", agentClaude, "--spec-id", "S-1", "here")
 
 	if local.Status != stateKey || local.Host != "" || local.Cwd == "" || len(r.hub.launches()) != 1 {
 		t.Fatalf("the hub's own mission: %+v", local)
@@ -985,7 +986,7 @@ func qaRevoke(t *testing.T) {
 	t.Helper()
 
 	r := newHostRig(t, rigOptions{})
-	m := r.launch(flagHost, hostName, "--profile", "claude", "work")
+	m := r.launch(flagHost, hostName, "--profile", agentClaude, "work")
 
 	t.Logf("without --stop: %s", strings.TrimSpace(r.hub.refused("host", "revoke", hostName)))
 	r.hub.ink("host", "revoke", hostName, "--stop")
@@ -994,10 +995,10 @@ func qaRevoke(t *testing.T) {
 		t.Fatalf("after the revoke: %+v", m)
 	}
 
-	t.Logf("a launch after it: %s", strings.TrimSpace(r.hub.refused(cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", "claude", "x")))
+	t.Logf("a launch after it: %s", strings.TrimSpace(r.hub.refused(cmdMission, verbLaunch, flagProject, hostProject, flagHost, hostName, "--profile", agentClaude, "x")))
 
 	away := newHostRig(t, rigOptions{})
-	m = away.launch(flagHost, hostName, "--profile", "claude", "work")
+	m = away.launch(flagHost, hostName, "--profile", agentClaude, "work")
 	away.stopVPS()
 	away.hub.ink("host", "revoke", hostName, "--stop")
 
@@ -1016,7 +1017,7 @@ func qaOverflow(t *testing.T) {
 	t.Helper()
 
 	r := newHostRig(t, rigOptions{spoolMB: "0.02"})
-	m := r.launch(flagHost, hostName, "--profile", "claude", "busy")
+	m := r.launch(flagHost, hostName, "--profile", agentClaude, "busy")
 	env := r.vps.launches()[0].Env
 
 	r.hook(env, "01-SessionStart.json")
@@ -1174,7 +1175,7 @@ func qaQuestionCut(t *testing.T) {
 	const words = "port 8090, owner-only-words"
 
 	r := newHostRig(t, rigOptions{})
-	m := r.launch(flagHost, hostName, "--profile", "claude", "work")
+	m := r.launch(flagHost, hostName, "--profile", agentClaude, "work")
 	pane := r.vps.launches()[0].Env
 
 	r.stopHub()
@@ -1373,7 +1374,7 @@ func (r *hostRig) specMission() (api.MissionView, rexLaunch) {
 	r.t.Helper()
 
 	r.hub.ink("host", "ssh", hostName, vpsAddress)
-	m := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "work")
+	m := r.launch(flagHost, hostName, "--profile", agentClaude, "--spec-id", "S-1", "work")
 
 	return m, r.vps.launches()[0]
 }
@@ -1436,7 +1437,7 @@ func qaMissingCommits(t *testing.T) {
 	preview := func() api.HostPreview {
 		var p api.MissionPreviewResponse
 
-		out := r.hub.ink(cmdMission, "preview", flagProject, hostProject, flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "work", "--json")
+		out := r.hub.ink(cmdMission, "preview", flagProject, hostProject, flagHost, hostName, "--profile", agentClaude, "--spec-id", "S-1", "work", "--json")
 		if err := json.Unmarshal([]byte(out), &p); err != nil || p.HostPreview == nil {
 			t.Fatalf("preview: %v %s", err, out)
 		}
@@ -1451,7 +1452,7 @@ func qaMissingCommits(t *testing.T) {
 		t.Fatalf("preview: %+v", p)
 	}
 
-	m := r.launch(flagHost, hostName, "--profile", "claude", "--spec-id", "S-1", "do the thing")
+	m := r.launch(flagHost, hostName, "--profile", agentClaude, "--spec-id", "S-1", "do the thing")
 	r.wantPane(r.vps.launches()[0], m)
 	r.hub.ink(cmdMission, "stop", m.MissionID)
 
@@ -1544,4 +1545,27 @@ func qaCIFile(t *testing.T) {
 	if r.onGitHub(specBranch) != tip {
 		t.Fatal("the released workflow is not on GitHub")
 	}
+}
+
+// startInkd starts the hub on this place's data, also again, and waits until it answers.
+func (p *place) startInkd(args ...string) (stop func()) {
+	p.t.Helper()
+
+	_, stop = p.start(syscall.SIGTERM, "inkd", binary(p.t, "inkd"), p.inkdArgs(args...)...)
+	waitFor(p.t, 20*time.Second, func() bool { // the file is there at bind, before listen
+		c, err := (&net.Dialer{}).DialContext(p.t.Context(), "unix", p.path("d.sock"))
+		if err == nil {
+			_ = c.Close()
+		}
+
+		return err == nil
+	})
+
+	return stop
+}
+
+func (p *place) inkdArgs(args ...string) []string {
+	return append([]string{
+		"--http-listen", freeAddr(p.t), "--webdav-listen", e2eModeOff, "--render", e2eModeOff, "--obsidian-backup", e2eModeOff, "--steward-offline",
+	}, args...)
 }

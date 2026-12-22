@@ -4,6 +4,7 @@
 
 import { panelText } from '../steward/i18n.js';
 import { EDO_BUILDING_META, getEdoBuildingSpriteUrl } from './village-edo-sprites.js';
+import { showDirectoriesLeft } from './mission-worktree.js';
 import { createPixiVillageStage } from './village-renderer.js';
 import {
   MAX_BUILDINGS_PER_VILLAGE,
@@ -1113,6 +1114,8 @@ export function createVillageController(ctx) {
     const typePill = document.getElementById('hud-project-type');
     const fill = document.getElementById('hud-progress-fill');
     const progressText = document.getElementById('hud-progress-text');
+
+    showDirectoriesLeft(document.getElementById('hud-directories'), state.missions, proj?.slug);
 
     if (!proj) {
       if (heading) heading.textContent = tr.hVillage || 'Project Village';

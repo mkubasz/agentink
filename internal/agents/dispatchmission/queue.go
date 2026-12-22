@@ -8,7 +8,6 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
-	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 )
 
 const (
@@ -142,53 +141,61 @@ func (h *Handler) dispatchLoop(ctx context.Context) {
 // still in the queue only because its launch could not be written down.
 func (h *Handler) drainQueue(ctx context.Context) error {
 	for {
-		launch, ok, err := h.popNextLaunchable(ctx)
+		next, ok, err := h.popNextLaunchable(ctx)
 		if !ok {
 			return err
 		}
 
-		go h.runQueuedLaunch(ctx, launch)
+		go h.runQueuedLaunch(ctx, next)
 	}
 }
 
 // popNextLaunchable takes the next waiting mission whose turn has come and says
 // that it launches. Between two looks at the queue, outside its lock, git is read and
 // the command is made; a mission that has none any more ends.
-func (h *Handler) popNextLaunchable(ctx context.Context) (domain.LaunchRequest, bool, error) {
+func (h *Handler) popNextLaunchable(ctx context.Context) (turn, bool, error) {
 	for {
 		next, ok := h.peekLaunchable(ctx)
 		if !ok {
-			return domain.LaunchRequest{}, false, nil
+			return turn{}, false, nil
 		}
 
-		launch, refusal := h.composeQueued(ctx, next)
+		t, refusal := h.composeQueued(ctx, next)
 
-		ok, again, err := h.takeLaunchable(ctx, next.MissionID, gitrepo.ReadState(ctx, next.Cwd), refusal)
+		ok, again, err := h.takeLaunchable(ctx, t, refusal)
 		if !again {
-			return launch, ok, err
+			return t, ok, err
 		}
 	}
 }
 
 // composeQueued makes the launch of a waiting mission. Much may have changed since it
 // was asked for: its project, its folder and its profile may be gone.
-func (h *Handler) composeQueued(ctx context.Context, q queuedMission) (domain.LaunchRequest, error) {
+func (h *Handler) composeQueued(ctx context.Context, q queuedMission) (turn, error) {
+	t := turn{order: q.MissionQueuedData}
+
 	var proj api.Project
 
 	if q.Project != "" {
 		var err error
 		if proj, err = h.lookupProject(q.Project); err != nil {
-			return domain.LaunchRequest{}, err
+			return t, err
 		}
 	}
 
-	if err := checkProjectDir(q.Cwd); err != nil {
-		return domain.LaunchRequest{}, err
+	if err := checkProjectDir(q.Home()); err != nil {
+		return t, err
+	}
+
+	var err error
+	if t.start, err = startOf(ctx, q.MissionQueuedData); err != nil {
+		return t, err
 	}
 
 	c, err := h.compose(ctx, proj, q.MissionQueuedData)
+	t.launch = c.launch
 
-	return c.launch, err
+	return t, err
 }
 
 func (h *Handler) peekLaunchable(ctx context.Context) (queuedMission, bool) {
@@ -231,13 +238,15 @@ func (h *Handler) nextLocked(ctx context.Context) (queuedMission, bool) {
 
 // takeLaunchable takes the mission off the queue when its turn is still now; a refusal,
 // why it cannot be launched, ends it. again asks for another look, because another one
-// is next by now.
-func (h *Handler) takeLaunchable(ctx context.Context, missionID string, start gitrepo.State, refusal error) (ok, again bool, err error) {
+// is next by now, or the owner gave this one another directory.
+func (h *Handler) takeLaunchable(ctx context.Context, t turn, refusal error) (ok, again bool, err error) {
+	missionID := t.order.MissionID
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	item, ok := h.nextLocked(ctx)
-	if !ok || item.MissionID != missionID {
+	if !ok || item.MissionID != missionID || item.Cwd != t.order.Cwd {
 		return false, ok, nil
 	}
 
@@ -267,8 +276,8 @@ func (h *Handler) takeLaunchable(ctx context.Context, missionID string, start gi
 	if err := h.publish(pubCtx, streamProj, missionID, domain.EventMissionLaunching, domain.MissionLaunchingData{
 		MissionID:   missionID,
 		RuntimeKind: h.runtime.Kind(),
-		StartCommit: start.Head,
-		StartDirty:  start.Dirty,
+		StartCommit: t.start.Head,
+		StartDirty:  t.start.Dirty,
 	}); err != nil {
 		<-h.launchSem
 
@@ -282,17 +291,21 @@ func (h *Handler) takeLaunchable(ctx context.Context, missionID string, start gi
 	return true, false, nil
 }
 
-func (h *Handler) runQueuedLaunch(ctx context.Context, launch domain.LaunchRequest) {
+func (h *Handler) runQueuedLaunch(ctx context.Context, t turn) {
 	defer func() {
 		<-h.launchSem
-		h.opened(launch.MissionID)
+		h.opened(t.launch.MissionID)
 		h.wg.Done()
 	}()
 
-	handle, launchErr := h.runtime.Launch(ctx, launch)
+	handle, launchErr := h.open(ctx, t)
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	_, _, _ = h.finalizeLaunch(pubCtx, launch.Project, launch.MissionID, handle, launchErr)
+	_, _, _ = h.finalizeLaunch(pubCtx, t.launch.Project, t.launch.MissionID, handle, launchErr)
+
+	if launchErr != nil {
+		h.neverMade(pubCtx, t)
+	}
 }

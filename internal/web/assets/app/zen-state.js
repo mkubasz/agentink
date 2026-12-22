@@ -3,6 +3,7 @@
    safe defaults so every helper runs cleanly in both browser and node --test. */
 
 import { clean } from '../core/plain-text.js';
+import { lacksDirectory } from './mission-worktree.js';
 
 export const ZEN_MODE_STORAGE_KEY = 'agentink-zen-mode:v1';
 export const ZEN_SCOPE_STORAGE_KEY = 'agentink-zen-scope:v1';
@@ -689,7 +690,7 @@ export function selectVisibleZenTabs({
       latestCommand,
       isTerminal: terminal,
       canSend: isRunning && !actEnded && !isExternal && launchEnabled,
-      canReopen: terminal && !mission.host && launchEnabled && !mission.end_unconfirmed,
+      canReopen: terminal && !mission.host && launchEnabled && !mission.end_unconfirmed && !lacksDirectory(mission),
     };
   });
 

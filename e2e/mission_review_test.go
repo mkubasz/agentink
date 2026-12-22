@@ -123,14 +123,14 @@ func (s *reviewStage) shell(command string, work func()) {
 
 	hook := func(event string) {
 		payload, err := json.Marshal(map[string]any{
-			"hook_event_name": event, "session_id": "e2e-session", "cwd": s.repo, "tool_name": "Bash", "tool_use_id": "toolu_" + eventlog.NewID(time.Now()),
+			"hook_event_name": event, "session_id": "e2e-" + s.mission, "cwd": s.repo, "tool_name": "Bash", "tool_use_id": "toolu_" + eventlog.NewID(time.Now()),
 			"tool_input": map[string]string{"command": command}, "tool_response": map[string]string{"stdout": ""},
 		})
 		if err != nil {
 			s.t.Fatal(err)
 		}
 
-		cmd := inkCmd(s.ink, "hook", "claude")
+		cmd := inkCmd(s.ink, "hook", agentClaude)
 		cmd.Stdin = bytes.NewReader(payload)
 		mustRun(s.t, cmd, append(slices.Clone(s.env), "AGENTINK_MISSION_ID="+s.mission), s.repo)
 	}
@@ -190,7 +190,7 @@ func TestE2E_MissionCommitReviewAndAccept(t *testing.T) {
 
 	var m api.MissionView
 
-	s.panel(http.MethodPost, "/v1/projects/demo/missions", api.LaunchMissionRequest{Prompt: "add a parser", Profile: "claude"}, http.StatusCreated, &m)
+	s.panel(http.MethodPost, "/v1/projects/demo/missions", api.LaunchMissionRequest{Prompt: "add a parser", Profile: agentClaude}, http.StatusCreated, &m)
 
 	s.mission = m.MissionID
 	if m.Status != stateKey || m.StartCommit != base {

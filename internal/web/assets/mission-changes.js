@@ -44,13 +44,13 @@ const STR = {
     shared: 'somebody else changed it too',
     onBranch: (b) => `on branch ${b}, not in this folder`,
     afterEnd: 'changed after the mission ended',
-    evidence: { hook: 'written with a file tool', commit: 'committed by its command', mtime: 'saved while its command ran' },
+    evidence: { hook: 'written with a file tool', commit: 'committed by its command', mtime: 'saved while its command ran', directory: 'in its own directory' },
     notes: {
       no_start: 'the mission is older than the record of its folder, so files from shell commands are among the others',
       base_gone: 'the commit it started from is no longer in the repository: only uncommitted files are here',
-      dir_gone: 'its folder is gone: the files come from its commits',
+      dir_gone: 'its directory is gone: the files come from its commits',
       incomplete: 'a look at the folder failed: some files may be missing or without an author',
-      not_started: 'the mission has not started, so it has changed nothing',
+      not_started: 'the mission did not start, so it has changed nothing',
     },
     truncated: 'the list is cut',
     base: (c) => `against HEAD ${c}: the branch has no commit from before the mission`,
@@ -107,13 +107,13 @@ const STR = {
     shared: 'zmieniał też ktoś inny',
     onBranch: (b) => `na gałęzi ${b}, nie w tym folderze`,
     afterEnd: 'zmienione po końcu misji',
-    evidence: { hook: 'zapisane narzędziem do plików', commit: 'commit z polecenia agenta', mtime: 'zapisane w czasie polecenia agenta' },
+    evidence: { hook: 'zapisane narzędziem do plików', commit: 'commit z polecenia agenta', mtime: 'zapisane w czasie polecenia agenta', directory: 'we własnym katalogu misji' },
     notes: {
       no_start: 'misja jest starsza niż zapis stanu folderu, więc pliki z poleceń powłoki są wśród innych',
       base_gone: 'commita startowego nie ma już w repozytorium: są tu tylko pliki bez commita',
-      dir_gone: 'folderu misji już nie ma: pliki pochodzą z jej commitów',
+      dir_gone: 'katalogu misji już nie ma: pliki pochodzą z jej commitów',
       incomplete: 'odczyt folderu się nie udał: może brakować plików albo ich autora',
-      not_started: 'misja jeszcze nie ruszyła, więc nic nie zmieniła',
+      not_started: 'misja nie ruszyła, więc nic nie zmieniła',
     },
     truncated: 'lista jest ucięta',
     base: (c) => `względem HEAD ${c}: na gałęzi nie ma commita sprzed misji`,
@@ -196,9 +196,10 @@ export function commentablePaths(data) {
   return new Set((data?.files ?? []).filter(commentable).map((f) => f.path));
 }
 
-/** What the review's bar must know of the mission. */
+/** What the bar over the review has to know of the list: a mission of another machine, or
+    one whose directory is gone, cannot be sent back to its agent. */
 export function reviewContext(data, live) {
-  return { host: data?.host ?? '', isLive: live, paths: commentablePaths(data) };
+  return { host: data?.host ?? '', isLive: live, dirGone: Boolean(data?.notes?.includes('dir_gone')), paths: commentablePaths(data) };
 }
 
 /** The file's text and its original at the commit the list compares it with. */
