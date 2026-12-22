@@ -142,7 +142,16 @@ func (h *Handler) Finish(ctx context.Context, cmd Finish) (api.FinishReviewRespo
 	resp := api.FinishReviewResponse{Review: after.Finished[0]}
 
 	if m, _ := h.missions.Get(cmd.MissionID); cmd.Close && !domain.IsTerminalMissionStatus(m.Status) {
-		if _, err := h.agent.Stop(ctx, cmd.MissionID); err != nil {
+		// Said of the mission already: the page that asked may be gone by now.
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+		defer cancel()
+
+		stopped, err := h.agent.Stop(stopCtx, cmd.MissionID)
+		if err == nil && !domain.IsTerminalMissionStatus(stopped.Status) {
+			err = domain.ErrHostPending
+		}
+
+		if err != nil {
 			h.logger.WarnContext(ctx, "accepted mission was not stopped", "mission_id", cmd.MissionID, "err", err)
 			resp.CloseError = redact.Reason(err.Error())
 		} else {

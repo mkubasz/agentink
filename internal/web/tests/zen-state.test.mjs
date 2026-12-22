@@ -228,6 +228,14 @@ test('formatSilenceDuration formats thresholded EN and PL strings', () => {
   assert.equal(formatSilenceDuration(minsAgo(120), BASE_NOW, 'pl'), 'cisza 2g');
 });
 
+test('a captured command shows what an escape in the tool input hid', () => {
+  const run = (text) => extractCapturedCommands({ status: 'running' }, [{ seq: 1, kind: 'tool_start', tool: 'Bash', input: { text } }]);
+  const names = (res) => [...res.active, ...res.finished].map((c) => c.command);
+  const packed = '"command":"echo \\u001b[8mhi\\u001b[0m\\u202e gpj"';
+  assert.deepEqual(names(run(`{${packed}}`)), ['echo hi‹U+202E› gpj']);
+  assert.deepEqual(names(run(`{${packed},"description":"cut o`)), ['echo hi‹U+202E› gpj']);
+});
+
 test('extractCapturedCommands merges live telemetry and activity shell tools, retaining commands on terminal missions', () => {
   const liveMission = {
     status: 'running',

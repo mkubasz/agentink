@@ -2,8 +2,12 @@
    line-comment review tool (inspired by aziis98.com/blog/codemirror-review-tool/).
    Mounts inside an open ShadowRoot so CodeMirror's style-mod uses
    CSSStyleSheet + adoptedStyleSheets (100% strict CSP `style-src 'self'` safe,
-   zero inline <style> tags, DOM-node only). */
+   zero inline <style> tags, DOM-node only).
+   Comments on a mission's change go to its review in the hub (ADR 0034); those
+   on any other code stay in this page until they are put into a chat. */
 
+import { createBoardShelf, createCommentBoard, localComments, missionComments, sameVersions, watchReviews } from '/assets/app/mission-review.js';
+import { line, nameOf, pieces, SPECIAL_CHARS } from '/assets/core/plain-text.js';
 import { copyWithFeedback } from '/assets/markdown.js';
 
 let cmModulePromise = null;
@@ -136,8 +140,17 @@ export function buildAgentInkTheme(cm) {
       backgroundColor: 'var(--primary)',
       color: 'var(--primary-fg)',
     },
+    // The library's own strip is white in the dark theme too.
+    '& .cm-collapsedLines': {
+      background: 'var(--card-rim)',
+      color: 'var(--muted-fg)',
+    },
+    // The space around a comment is padding: an editor does not count margins, and
+    // the line numbers would come loose from their lines.
+    '.cm-review-spot': {
+      padding: '4px 16px 8px 12px',
+    },
     '.cm-review-widget': {
-      margin: '4px 16px 8px 12px',
       padding: '8px 10px',
       borderRadius: '8px',
       border: '1px solid var(--border)',
@@ -162,15 +175,46 @@ export function buildAgentInkTheme(cm) {
       color: 'var(--agent)',
       fontWeight: '700',
     },
-    '.cm-review-widget-body': {
+    '.cm-review-widget-body, .cm-review-widget-quote': {
       margin: '0',
       whiteSpace: 'pre-wrap',
-      wordBreak: 'break-word',
+      overflowWrap: 'anywhere',
+    },
+    '.cm-review-widget-quote': {
+      maxHeight: '6lh',
+      overflow: 'auto',
+      marginBottom: '6px',
+      padding: '4px 8px',
+      borderLeft: '2px solid var(--border)',
+      color: 'var(--muted-fg)',
+      fontFamily: "'DejaVu Sans Mono', ui-monospace, Menlo, monospace",
+      fontSize: '11px',
+    },
+    '.cm-review-outdated': {
+      padding: '0 6px',
+      borderRadius: '999px',
+      border: '1px solid var(--attention-border)',
+      backgroundColor: 'var(--attention)',
+      color: 'var(--fg)',
+      fontSize: '11px',
+      fontWeight: '700',
+    },
+    '.cm-review-widget-error': {
+      margin: '4px 0 0',
+      color: 'var(--destructive)',
+    },
+    '.cm-review-widget-error:empty': {
+      display: 'none',
     },
     '.cm-review-widget-input': {
+      display: 'block',
       width: '100%',
       boxSizing: 'border-box',
-      minHeight: '54px',
+      marginTop: '6px',
+      fieldSizing: 'content',
+      height: 'auto',
+      minBlockSize: '3lh',
+      maxBlockSize: '10lh',
       padding: '6px 8px',
       borderRadius: '6px',
       border: '1px solid var(--input)',
@@ -185,6 +229,10 @@ export function buildAgentInkTheme(cm) {
       justifyContent: 'flex-end',
       gap: '6px',
       marginTop: '6px',
+    },
+    '.cm-review-widget-head .cm-review-widget-actions': {
+      marginTop: '0',
+      marginLeft: 'auto',
     },
     '.cm-review-btn': {
       padding: '3px 9px',
@@ -232,6 +280,9 @@ export function buildAgentInkTheme(cm) {
       padding: '2px 8px',
       cursor: 'pointer',
     },
+    '.cm-specialChar': {
+      color: 'var(--destructive)',
+    },
     '.cm-changedLine': {
       backgroundColor: 'color-mix(in srgb, var(--secondary) 24%, transparent)',
     },
@@ -263,6 +314,66 @@ export function buildAgentInkTheme(cm) {
   });
 
   return [theme, cm.syntaxHighlighting(highlight)];
+}
+
+function drawHidden(mark, code) {
+  const span = document.createElement('span');
+  span.className = 'cm-specialChar';
+  span.textContent = mark;
+  span.title = `U+${code.toString(16).toUpperCase().padStart(4, '0')}, a character that does not show`;
+  return span;
+}
+
+const textNodes = (node) => (node.nodeType === 3 ? [node] : [...node.childNodes].flatMap(textNodes));
+
+/** Names the hidden characters in the deleted lines that are not in `seen` yet. */
+export function nameHiddenInDeleted(root, seen, draw = drawHidden) {
+  for (const deleted of root.querySelectorAll('.cm-deletedLine')) {
+    if (seen.has(deleted)) continue;
+    seen.add(deleted);
+    const nodes = textNodes(deleted);
+    pieces(nodes.map((n) => n.data)).forEach((parts, i) => {
+      if (parts.some((p) => p.mark)) nodes[i].replaceWith(...parts.map((p) => (p.mark ? draw(p.mark, p.code) : p.text)));
+    });
+  }
+}
+
+/** Code with every character in sight: what turns the text around, or has no
+    shape, is named in its place, also in the deleted lines of a single column,
+    which the merge view draws by itself. */
+export function specialChars(cm) {
+  return [
+    cm.highlightSpecialChars({ specialChars: SPECIAL_CHARS, render: (code) => drawHidden(nameOf(code), code) }),
+    cm.ViewPlugin.define((view) => {
+      const seen = new WeakSet();
+      const task = { key: seen, read: () => null, write: () => nameHiddenInDeleted(view.contentDOM, seen) };
+      const look = () => view.requestMeasure(task);
+      look();
+      view.dom.addEventListener('click', look); // "$ more lines" draws the rest
+      return { update: look, destroy: () => view.dom.removeEventListener('click', look) };
+    }),
+  ];
+}
+
+/** The first line in sight, to come back to when the editor is built again. */
+export function topLine(view, mergeView = null) {
+  if (!view) return 0;
+  const { scrollTop } = mergeView ? mergeView.dom : view.scrollDOM;
+  return view.state.doc.lineAt(view.lineBlockAtHeight(scrollTop).from).number;
+}
+
+/** Marks the lines that a link like file.go#L3-L9 names. */
+export function targetLines(cm, start, end = start) {
+  const mark = cm.Decoration.line({ class: 'cm-target-line' });
+  return cm.StateField.define({
+    create({ doc }) {
+      const lines = [];
+      for (let n = start; n > 0 && n <= Math.min(doc.lines, Math.max(start, end)); n += 1) lines.push(mark.range(doc.line(n).from));
+      return cm.Decoration.set(lines);
+    },
+    update: (marks, tr) => marks.map(tr.changes),
+    provide: (field) => cm.EditorView.decorations.from(field),
+  });
 }
 
 export function formatReviewCommentsMarkdown(comments) {
@@ -324,9 +435,17 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     dirty: false,
     saving: false,
     onSave: null,
-    editingLine: 0, // line number currently showing the new-comment form
-    editingEndLine: 0,
-    comments: [], // [{ id, path, relPath, title, startLine, endLine, text }]
+    comments: [], // [{ id, path, relPath, title, startLine, endLine, text }] on code of no mission
+    review: null, // { missionId, path, query } when the file is a mission's change
+    asked: { path: '', label: '', project: '' }, // what openFile() was given
+    watch: null, // that mission's reviews, while the window is open
+    sides: null, // the hashes of both versions shown, and where comments stand
+    source: null,
+    board: null, // the comments on the open file
+    boardKey: '',
+    late: false, // a newer version waits until the comment is written
+    fileSeq: 0,
+    renderSeq: 0,
     view: null,
     mergeView: null,
     shadow: null,
@@ -334,15 +453,62 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     cm: null,
   };
 
-  let nextCommentId = 1;
+  const shelf = createBoardShelf();
 
-  function currentFileKey() {
-    return state.path || state.title || 'snippet';
+  function leaveBoard() {
+    if (state.board) shelf.leave(state.boardKey);
+    Object.assign(state, { board: null, source: null, late: false });
   }
 
-  function commentsForCurrentFile() {
-    const key = currentFileKey();
-    return state.comments.filter((c) => (c.path || c.title || 'snippet') === key);
+  /** The comments on the file that was just read. */
+  function openBoard() {
+    leaveBoard();
+    const { path, relPath, title, review } = state;
+    if (review) {
+      // Without the hashes of what it shows, the hub takes no comment on it.
+      if (!state.sides) return;
+      state.source = missionComments(state.watch.store, review.path, () => state.sides);
+      state.boardKey = `${review.missionId} ${review.path}`;
+    } else {
+      state.source = localComments({ list: () => state.comments, set: setLocalComments, file: { path, relPath, title } });
+      state.boardKey = path || title;
+    }
+    state.board = shelf.take(state.boardKey, () => createCommentBoard(state.source, { onClose: onCommentDone }));
+    state.board.setSource(state.source);
+  }
+
+  function setLocalComments(next) {
+    state.comments = next;
+    syncReviewBar();
+  }
+
+  function onCommentDone() {
+    if (state.late) void readFile({ keepPlace: true });
+    else (state.mergeView?.b ?? state.view)?.contentDOM.focus({ preventScroll: true });
+  }
+
+  function watchMission(review) {
+    state.watch?.stop();
+    state.review = review;
+    state.watch = review ? watchReviews(review.missionId, () => void syncComments()) : null;
+  }
+
+  /** Draws the comments of a mission's review as they are now. */
+  async function syncComments() {
+    const { board, source, review } = state;
+    if (!review || !board) return;
+    const seq = state.fileSeq;
+    const read = await source.place(() => fetchFile(`/v1/files/content?${review.query}`)).catch(() => null);
+    if (seq !== state.fileSeq) return;
+    if (read?.sha256) {
+      if (!sameVersions(read, state.sides)) {
+        if (board.isWriting()) state.late = true;
+        else await showFile(read, { keepPlace: true });
+        return;
+      }
+      state.sides = read;
+    }
+    board.redraw();
   }
 
   function ensureShadow() {
@@ -358,6 +524,7 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
   }
 
   function destroyEditor() {
+    state.renderSeq += 1; // one that still waits for CodeMirror is stale
     if (state.mergeView) {
       state.mergeView.destroy();
       state.mergeView = null;
@@ -373,7 +540,8 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
 
   function syncReviewBar() {
     const total = state.comments.length;
-    if (reviewBar) reviewBar.hidden = total === 0;
+    // A mission's review has its own bar, over the list of its changes.
+    if (reviewBar) reviewBar.hidden = total === 0 || Boolean(state.review);
     if (reviewCountEl) {
       reviewCountEl.textContent = total === 1 ? '1 inline review comment' : `${total} inline review comments`;
     }
@@ -397,7 +565,7 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     modeUnifiedBtn?.setAttribute('aria-pressed', String(state.mode === 'unified'));
     modeSplitBtn?.setAttribute('aria-pressed', String(state.mode === 'split'));
     if (addSelectionCommentBtn) {
-      addSelectionCommentBtn.hidden = state.mode === 'split';
+      addSelectionCommentBtn.hidden = !state.board;
     }
     syncSaveButton();
     syncReviewBar();
@@ -423,252 +591,10 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     }
   }
 
-  function createReviewExtensions(cm) {
-    const setReviewEffect = cm.StateEffect.define();
-
-    class CommentGutterMarker extends cm.GutterMarker {
-      constructor(lineNo, hasComment) {
-        super();
-        this.lineNo = lineNo;
-        this.hasComment = hasComment;
-      }
-      toDOM() {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `cm-review-gutter-btn${this.hasComment ? ' has-comment' : ''}`;
-        btn.textContent = this.hasComment ? '●' : '+';
-        btn.title = `Add review comment on line ${this.lineNo}`;
-        btn.setAttribute('aria-label', `Add review comment on line ${this.lineNo}`);
-        btn.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          state.editingLine = this.lineNo;
-          state.editingEndLine = this.lineNo;
-          refreshReviewDecorations();
-        });
-        return btn;
-      }
-    }
-
-    class ExistingCommentWidget extends cm.WidgetType {
-      constructor(comment) {
-        super();
-        this.comment = comment;
-      }
-      eq(other) {
-        return other.comment.id === this.comment.id && other.comment.text === this.comment.text;
-      }
-      toDOM() {
-        const c = this.comment;
-        const range = c.endLine > c.startLine ? `L${c.startLine}–L${c.endLine}` : `L${c.startLine}`;
-        const wrap = document.createElement('div');
-        wrap.className = 'cm-review-widget';
-
-        const head = document.createElement('div');
-        head.className = 'cm-review-widget-head';
-        const meta = document.createElement('span');
-        meta.className = 'cm-review-widget-meta';
-        meta.textContent = `Review comment · ${range}`;
-
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'cm-review-btn is-danger';
-        delBtn.textContent = 'Delete';
-        delBtn.addEventListener('click', () => {
-          state.comments = state.comments.filter((item) => item.id !== c.id);
-          syncReviewBar();
-          refreshReviewDecorations();
-        });
-
-        head.append(meta, delBtn);
-        const body = document.createElement('p');
-        body.className = 'cm-review-widget-body';
-        body.textContent = c.text;
-
-        wrap.append(head, body);
-        return wrap;
-      }
-      ignoreEvent() {
-        return true;
-      }
-    }
-
-    class ComposerWidget extends cm.WidgetType {
-      constructor(startLine, endLine) {
-        super();
-        this.startLine = startLine;
-        this.endLine = endLine;
-      }
-      eq(other) {
-        return other.startLine === this.startLine && other.endLine === this.endLine;
-      }
-      toDOM() {
-        const range = this.endLine > this.startLine ? `L${this.startLine}–L${this.endLine}` : `L${this.startLine}`;
-        const wrap = document.createElement('div');
-        wrap.className = 'cm-review-widget';
-
-        const head = document.createElement('div');
-        head.className = 'cm-review-widget-head';
-        const meta = document.createElement('span');
-        meta.className = 'cm-review-widget-meta';
-        meta.textContent = `New review comment on ${range}`;
-        head.append(meta);
-
-        const textarea = document.createElement('textarea');
-        textarea.className = 'cm-review-widget-input';
-        textarea.placeholder = 'Write inline review feedback for this line… (Cmd/Ctrl+Enter to save)';
-        textarea.rows = 2;
-
-        const save = () => {
-          const text = textarea.value.trim();
-          if (!text) return;
-          state.comments.push({
-            id: nextCommentId++,
-            path: state.path,
-            relPath: state.relPath,
-            title: state.title,
-            startLine: this.startLine,
-            endLine: this.endLine,
-            text,
-          });
-          state.editingLine = 0;
-          state.editingEndLine = 0;
-          syncReviewBar();
-          refreshReviewDecorations();
-        };
-
-        const cancel = () => {
-          state.editingLine = 0;
-          state.editingEndLine = 0;
-          refreshReviewDecorations();
-        };
-
-        textarea.addEventListener('keydown', (e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            cancel();
-          } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            save();
-          }
-        });
-
-        const actions = document.createElement('div');
-        actions.className = 'cm-review-widget-actions';
-        const cancelBtn = document.createElement('button');
-        cancelBtn.type = 'button';
-        cancelBtn.className = 'cm-review-btn';
-        cancelBtn.textContent = 'Cancel';
-        cancelBtn.addEventListener('click', cancel);
-
-        const saveBtn = document.createElement('button');
-        saveBtn.type = 'button';
-        saveBtn.className = 'cm-review-btn is-primary';
-        saveBtn.textContent = 'Add comment';
-        saveBtn.addEventListener('click', save);
-
-        actions.append(cancelBtn, saveBtn);
-        wrap.append(head, textarea, actions);
-        requestAnimationFrame(() => textarea.focus());
-        return wrap;
-      }
-      ignoreEvent() {
-        return true;
-      }
-    }
-
-    function buildDecos(doc) {
-      const builder = new cm.RangeSetBuilder();
-      const widgets = [];
-
-      // Highlight target line range (e.g. from file:///...#L479-L485)
-      if (state.startLine > 0 && state.startLine <= doc.lines) {
-        const end = Math.min(doc.lines, Math.max(state.startLine, state.endLine || state.startLine));
-        for (let ln = state.startLine; ln <= end; ln += 1) {
-          const line = doc.line(ln);
-          builder.add(line.from, line.from, cm.Decoration.line({ class: 'cm-target-line' }));
-        }
-      }
-
-      for (const c of commentsForCurrentFile()) {
-        const anchorLine = Math.min(doc.lines, Math.max(1, c.endLine || c.startLine));
-        const line = doc.line(anchorLine);
-        widgets.push({ pos: line.to, deco: cm.Decoration.widget({ widget: new ExistingCommentWidget(c), block: true, side: 1 }) });
-      }
-
-      if (state.editingLine > 0 && state.editingLine <= doc.lines) {
-        const anchorLine = Math.min(doc.lines, Math.max(state.editingLine, state.editingEndLine || state.editingLine));
-        const line = doc.line(anchorLine);
-        widgets.push({
-          pos: line.to,
-          deco: cm.Decoration.widget({
-            widget: new ComposerWidget(state.editingLine, anchorLine),
-            block: true,
-            side: 2,
-          }),
-        });
-      }
-
-      // Combine line decorations and block widgets sorted by `from` position.
-      const all = [];
-      const cur = builder.finish().iter();
-      while (cur.value) {
-        all.push({ pos: cur.from, side: -1, deco: cur.value });
-        cur.next();
-      }
-      for (const w of widgets) {
-        all.push({ pos: w.pos, side: 1, deco: w.deco });
-      }
-      all.sort((a, b) => a.pos - b.pos || a.side - b.side);
-
-      const finalBuilder = new cm.RangeSetBuilder();
-      for (const item of all) {
-        finalBuilder.add(item.pos, item.pos, item.deco);
-      }
-      return finalBuilder.finish();
-    }
-
-    const reviewField = cm.StateField.define({
-      create(st) {
-        return buildDecos(st.doc);
-      },
-      update(decos, tr) {
-        for (const e of tr.effects) {
-          if (e.is(setReviewEffect)) return buildDecos(tr.state.doc);
-        }
-        return tr.docChanged ? buildDecos(tr.state.doc) : decos;
-      },
-      provide: (f) => cm.EditorView.decorations.from(f),
-    });
-
-    const reviewGutter = cm.gutter({
-      class: 'cm-review-gutter',
-      lineMarker(view, line) {
-        const lineNo = view.state.doc.lineAt(line.from).number;
-        const has = commentsForCurrentFile().some((c) => lineNo >= c.startLine && lineNo <= (c.endLine || c.startLine));
-        return new CommentGutterMarker(lineNo, has);
-      },
-      lineMarkerChange(update) {
-        return update.transactions.some((tr) => tr.effects.some((e) => e.is(setReviewEffect)));
-      },
-    });
-
-    return {
-      extensions: [reviewField, reviewGutter],
-      setReviewEffect,
-    };
-  }
-
-  let currentRefreshEffect = null;
-
-  function refreshReviewDecorations() {
-    if (state.view && currentRefreshEffect) {
-      state.view.dispatch({ effects: currentRefreshEffect.of(null) });
-    }
-  }
-
-  async function renderEditor() {
+  async function renderEditor({ keepPlace = false } = {}) {
+    const place = keepPlace ? topLine(state.mergeView?.b ?? state.view, state.mergeView) : 0;
     destroyEditor();
+    const seq = state.renderSeq;
     syncToolbar();
     if (!mountHost) return;
 
@@ -677,6 +603,7 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
 
     if (statusEl) statusEl.textContent = 'Loading CodeMirror 6…';
     const cm = await loadCM();
+    if (seq !== state.renderSeq) return;
     state.cm = cm;
     if (statusEl) statusEl.textContent = '';
 
@@ -686,7 +613,7 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     const baseExts = [
       cm.lineNumbers(),
       cm.highlightActiveLineGutter(),
-      cm.highlightSpecialChars(),
+      specialChars(cm),
       cm.foldGutter(),
       cm.drawSelection(),
       cm.bracketMatching(),
@@ -724,63 +651,59 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
               }
             }),
           ]
-        : [cm.EditorState.readOnly.of(true), cm.EditorView.editable.of(false)]),
+        : [
+            cm.EditorState.readOnly.of(true),
+            cm.EditorView.editable.of(false),
+            // Read-only, but the arrows choose the line to comment on.
+            cm.EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': line(state.relPath || state.title) }),
+          ]),
       langExt,
       ...themeExts,
     ];
 
+    const comments = (options) => state.board?.extensions(cm, options) ?? [];
+    const target = targetLines(cm, state.startLine, state.endLine);
+
     if (state.mode === 'split' && state.hasDiff) {
-      currentRefreshEffect = null;
       state.mergeView = new cm.MergeView({
-        a: {
-          doc: state.original,
-          extensions: [...baseExts],
-        },
-        b: {
-          doc: state.content,
-          extensions: [...baseExts],
-        },
+        // Only a mission's review takes a comment on the old version.
+        a: { doc: state.original, extensions: [baseExts, state.review ? comments({ side: 'old' }) : []] },
+        b: { doc: state.content, extensions: [baseExts, target, comments()] },
         parent: state.shadowMount,
         root: shadow,
         highlightChanges: true,
         gutter: true,
       });
-      return;
-    }
-
-    const review = createReviewExtensions(cm);
-    currentRefreshEffect = review.setReviewEffect;
-    const exts = [...baseExts, ...review.extensions];
-
-    if (state.mode === 'unified' && state.hasDiff) {
-      exts.push(
-        cm.unifiedMergeView({
-          original: state.original,
-          highlightChanges: true,
-          gutter: true,
-          mergeControls: false,
-        }),
-      );
-    }
-
-    state.view = new cm.EditorView({
-      doc: state.content,
-      extensions: exts,
-      parent: state.shadowMount,
-      root: shadow,
-    });
-
-    if (state.startLine > 0 && state.startLine <= state.view.state.doc.lines) {
-      const line = state.view.state.doc.line(state.startLine);
-      state.view.dispatch({
-        selection: { anchor: line.from },
-        effects: cm.EditorView.scrollIntoView(line.from, { y: 'center' }),
+    } else {
+      const unified = state.mode === 'unified' && state.hasDiff;
+      state.view = new cm.EditorView({
+        doc: state.content,
+        extensions: [
+          baseExts,
+          target,
+          comments(unified ? { oldText: state.original } : {}),
+          unified ? cm.unifiedMergeView({ original: state.original, highlightChanges: true, gutter: true, mergeControls: false }) : [],
+        ],
+        parent: state.shadowMount,
+        root: shadow,
       });
     }
+
+    const view = state.mergeView?.b ?? state.view;
+    const { lines } = view.state.doc;
+    if (place) {
+      view.dispatch({ effects: cm.EditorView.scrollIntoView(view.state.doc.line(Math.min(place, lines)).from, { y: 'start' }) });
+    } else if (state.startLine > 0 && state.startLine <= lines) {
+      const line = view.state.doc.line(state.startLine);
+      view.dispatch({ selection: { anchor: line.from }, effects: cm.EditorView.scrollIntoView(line.from, { y: 'center' }) });
+    } else if (state.board?.isWriting()) {
+      state.board.resume(); // the words left here when the window was closed
+    }
+    await syncComments();
   }
 
   function updateHeader() {
-    if (titleEl) titleEl.textContent = state.title || 'CodeMirror Review';
+    if (titleEl) titleEl.textContent = line(state.title) || 'CodeMirror Review';
     if (metaEl) {
       const bits = [];
       if (state.language && state.language !== 'text') {
@@ -794,7 +717,7 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
         bits.push(el('span', { class: 'pill pill-muted' }, range));
       }
       if (state.path) {
-        bits.push(el('span', { class: 'mono-meta cr-path-label' }, state.relPath || state.path));
+        bits.push(el('span', { class: 'mono-meta cr-path-label' }, line(state.relPath || state.path)));
       }
       metaEl.replaceChildren(...bits);
     }
@@ -802,19 +725,19 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
 
   modeFileBtn?.addEventListener('click', () => {
     state.mode = 'file';
-    void renderEditor();
+    void renderEditor({ keepPlace: true });
   });
 
   modeUnifiedBtn?.addEventListener('click', () => {
     if (!state.hasDiff) return;
     state.mode = 'unified';
-    void renderEditor();
+    void renderEditor({ keepPlace: true });
   });
 
   modeSplitBtn?.addEventListener('click', () => {
     if (!state.hasDiff) return;
     state.mode = 'split';
-    void renderEditor();
+    void renderEditor({ keepPlace: true });
   });
 
   prevChunkBtn?.addEventListener('click', () => {
@@ -844,13 +767,8 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
   });
 
   addSelectionCommentBtn?.addEventListener('click', () => {
-    if (!state.view) return;
-    const sel = state.view.state.selection.main;
-    const startLine = state.view.state.doc.lineAt(sel.from).number;
-    const endLine = state.view.state.doc.lineAt(sel.to).number;
-    state.editingLine = startLine;
-    state.editingEndLine = Math.max(startLine, endLine);
-    refreshReviewDecorations();
+    const view = state.mergeView?.b ?? state.view;
+    if (view) state.board?.writeAtSelection(view);
   });
 
   copyReviewBtn?.addEventListener('click', (e) => {
@@ -862,24 +780,22 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     if (!md) return;
     if (typeof onInsertReview === 'function') {
       onInsertReview(md);
-      state.comments = [];
-      syncReviewBar();
+      setLocalComments([]);
       dialog?.close();
     }
   });
 
   clearReviewBtn?.addEventListener('click', () => {
-    state.comments = [];
-    state.editingLine = 0;
-    state.editingEndLine = 0;
-    syncReviewBar();
-    refreshReviewDecorations();
+    setLocalComments([]);
+    state.board?.discard();
+    state.board?.redraw();
   });
 
   dialog?.addEventListener('close', () => {
     dialog.returnValue = '';
-    state.editingLine = 0;
-    state.editingEndLine = 0;
+    state.fileSeq += 1;
+    leaveBoard();
+    watchMission(null);
     state.editable = false;
     state.dirty = false;
     state.saving = false;
@@ -887,91 +803,111 @@ export function createCodeReviewModal({ el, showBanner, onInsertReview }) {
     destroyEditor();
   });
 
+  /** Reads a file's text and its versions from the hub. */
+  async function fetchFile(url) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+    return body;
+  }
+
+  /** Shows what the hub answered for the open file. */
+  async function showFile(data, { keepPlace = false } = {}) {
+    const { path, label } = state.asked;
+    state.title = label || data.rel_path || (data.path || path).split('/').pop() || path;
+    state.path = data.path || path;
+    state.relPath = data.rel_path || '';
+    state.language = data.language || 'text';
+    state.content = data.content || '';
+    state.original = data.original || '';
+    state.hasDiff = Boolean(data.has_diff);
+    state.sides = data.sha256 ? data : null;
+    if (!keepPlace) state.mode = state.hasDiff && !state.editable ? 'unified' : 'file';
+    else if (!state.hasDiff) state.mode = 'file';
+    openBoard();
+    updateHeader();
+    await renderEditor({ keepPlace });
+  }
+
+  async function readFile({ keepPlace = false } = {}) {
+    const { path, project } = state.asked;
+    const seq = state.fileSeq;
+    if (statusEl) statusEl.textContent = 'Reading file…';
+    try {
+      const qs = new URLSearchParams({ path, diff: state.editable ? '0' : '1' });
+      if (project) qs.set('project', project);
+      const data = await fetchFile(`/v1/files/content?${state.review ? state.review.query : qs}`);
+      if (seq === state.fileSeq) await showFile(data, { keepPlace });
+    } catch (err) {
+      if (seq !== state.fileSeq) return;
+      if (statusEl) statusEl.textContent = '';
+      showBanner(`Could not open file in CodeMirror: ${err.message}`, 'error');
+      if (keepPlace) return; // what was read before stays
+      if (ensureShadow() && state.shadowMount) {
+        const msg = document.createElement('p');
+        msg.textContent = `Could not open ${path}: ${err.message}`;
+        Object.assign(msg.style, { padding: '16px', margin: '0', color: 'var(--destructive)', fontFamily: 'Nunito, sans-serif' });
+        state.shadowMount.replaceChildren(msg);
+      }
+    }
+  }
+
+  /** Empties the window for the next file. */
+  function reset({ title, startLine, endLine, editable, onSave, review = null }) {
+    state.fileSeq += 1;
+    leaveBoard();
+    watchMission(review);
+    const canSave = typeof onSave === 'function' && !review;
+    Object.assign(state, {
+      title,
+      path: '',
+      relPath: '',
+      language: 'text',
+      content: '',
+      original: '',
+      hasDiff: false,
+      startLine: startLine || 0,
+      endLine: endLine || startLine || 0,
+      mode: 'file',
+      editable: Boolean(editable && canSave),
+      dirty: false,
+      saving: false,
+      onSave: canSave ? onSave : null,
+      sides: null,
+    });
+  }
+
   return {
     async openCode({ title, content, language = 'text', path = '', relPath = '', startLine = 0, endLine = 0, original = '', hasDiff = false, editable = false, onSave = null }) {
       if (!dialog) return;
-      state.title = title || relPath || path || 'CodeMirror';
+      reset({ title: title || relPath || path || 'CodeMirror', startLine, endLine, editable, onSave });
       state.path = path;
       state.relPath = relPath;
       state.language = language || 'text';
       state.content = String(content ?? '');
       state.original = String(original ?? '');
       state.hasDiff = Boolean(hasDiff && state.original !== state.content);
-      state.startLine = startLine || 0;
-      state.endLine = endLine || startLine || 0;
       state.mode = state.hasDiff && !editable ? 'unified' : 'file';
-      state.editable = Boolean(editable && typeof onSave === 'function');
-      state.dirty = false;
-      state.saving = false;
-      state.onSave = typeof onSave === 'function' ? onSave : null;
-      state.editingLine = 0;
-      state.editingEndLine = 0;
 
+      openBoard();
       updateHeader();
       if (!dialog.open) dialog.showModal();
       await renderEditor();
     },
 
-    async openFile({ path, startLine = 0, endLine = 0, label = '', project = '', editable = false, onSave = null }) {
+    /** Opens a file of this Mac. With review it is a mission's change: the hub gives
+        both versions that the mission's list compares, and keeps the comments. */
+    async openFile({ path, startLine = 0, endLine = 0, label = '', project = '', editable = false, onSave = null, review = null }) {
       if (!dialog || !path) return;
-      state.title = label || path.split('/').pop() || path;
+      reset({ title: label || path.split('/').pop() || path, startLine, endLine, editable, onSave, review });
       state.path = path;
-      state.relPath = '';
-      state.language = 'text';
-      state.content = '';
-      state.original = '';
-      state.hasDiff = false;
-      state.startLine = startLine || 0;
-      state.endLine = endLine || startLine || 0;
-      state.mode = 'file';
-      state.editable = Boolean(editable && typeof onSave === 'function');
-      state.dirty = false;
-      state.saving = false;
-      state.onSave = typeof onSave === 'function' ? onSave : null;
-      state.editingLine = 0;
-      state.editingEndLine = 0;
+      state.asked = { path, label, project };
 
       updateHeader();
       destroyEditor();
+      syncToolbar();
       if (!dialog.open) dialog.showModal();
-      if (statusEl) statusEl.textContent = 'Reading file…';
-
-      try {
-        const qs = new URLSearchParams({ path, diff: editable ? '0' : '1' });
-        if (project) qs.set('project', project);
-        const res = await fetch(`/v1/files/content?${qs.toString()}`, { signal: AbortSignal.timeout(10_000) });
-        if (!res.ok) {
-          let errMsg = `HTTP ${res.status}`;
-          try {
-            const payload = await res.json();
-            if (payload?.error) errMsg = payload.error;
-          } catch {
-            // Keep HTTP status fallback
-          }
-          throw new Error(errMsg);
-        }
-        const data = await res.json();
-        state.title = label || data.rel_path || data.path.split('/').pop() || path;
-        state.path = data.path || path;
-        state.relPath = data.rel_path || '';
-        state.language = data.language || 'text';
-        state.content = data.content || '';
-        state.original = data.original || '';
-        state.hasDiff = Boolean(data.has_diff);
-        state.mode = state.hasDiff && !state.editable ? 'unified' : 'file';
-        updateHeader();
-        await renderEditor();
-      } catch (err) {
-        if (statusEl) statusEl.textContent = '';
-        showBanner(`Could not open file in CodeMirror: ${err.message}`, 'error');
-        const shadow = ensureShadow();
-        if (shadow && state.shadowMount) {
-          const msg = document.createElement('p');
-          msg.textContent = `Could not open ${path}: ${err.message}`;
-          Object.assign(msg.style, { padding: '16px', margin: '0', color: 'var(--destructive)', fontFamily: 'Nunito, sans-serif' });
-          state.shadowMount.replaceChildren(msg);
-        }
-      }
+      await readFile();
     },
   };
 }

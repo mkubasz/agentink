@@ -138,6 +138,8 @@ func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	nameSides(&resp)
+	a.placeCommentsOnDisk(r.Context(), strings.TrimSpace(r.URL.Query().Get("mission")), candidate, &resp)
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 

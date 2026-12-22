@@ -16,6 +16,7 @@ import (
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
+	"github.com/mkubasz/agentink/internal/platform/plaintext"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	"github.com/mkubasz/agentink/internal/projects/modulemap"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
@@ -381,7 +382,7 @@ func namesPath(text, path string) bool {
 // quoteTitle makes another project's text safe to print in a prompt: one
 // short line in quotes that it cannot close.
 func quoteTitle(s string) string {
-	s = strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " ")
+	s = strings.Join(strings.Fields(plaintext.Line(strings.ToValidUTF8(s, ""))), " ")
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case r == '"' || r == '`':

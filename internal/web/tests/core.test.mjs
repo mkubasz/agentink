@@ -67,6 +67,19 @@ test('core/store: groupBy and deferred work with ES2024 primitives', async () =>
   assert.equal(await d.promise, 'ok');
 });
 
+test('core/http: a write says that it is JSON even with nothing to send, or the hub refuses it', async () => {
+  const sent = async (options) => {
+    let headers;
+    await apiRequest('/v1/x', { ...options, fetchImpl: async (_, init) => { headers = init.headers; return new Response('{}'); } });
+    return headers['Content-Type'];
+  };
+  assert.equal(await sent({ method: 'DELETE' }), 'application/json');
+  assert.equal(await sent({ method: 'POST' }), 'application/json');
+  assert.equal(await sent({ method: 'POST', body: 'a', headers: { 'Content-Type': 'text/plain' } }), 'text/plain');
+  assert.equal(await sent({ method: 'POST', body: new FormData() }), undefined, 'the browser names the boundary of a form');
+  assert.equal(await sent({}), undefined);
+});
+
 test('core/http: apiRequest parses JSON and throws typed ApiError on non-2xx', async () => {
   const ok = await apiRequest('/v1/status', {
     fetchImpl: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),

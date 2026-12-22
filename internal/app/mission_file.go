@@ -75,6 +75,8 @@ func (a *App) handleGetFileAtCommit(w http.ResponseWriter, r *http.Request, at, 
 		}
 	}
 
+	nameSides(&resp)
+	placeComments(a.reviews.Of(mission.MissionID).Open, file, &resp)
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 

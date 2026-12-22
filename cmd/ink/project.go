@@ -72,7 +72,7 @@ func (c *cli) projectAdd(args []string) error {
 	}
 
 	return c.print(p, func() string {
-		return fmt.Sprintf("registered %s (%s) at %s, specs in %s, orchestrator %s\n", p.Slug, p.Name, p.Path, p.SpecsDir, p.Orchestrator)
+		return linef("registered %s (%s) at %s, specs in %s, orchestrator %s\n", p.Slug, p.Name, p.Path, p.SpecsDir, p.Orchestrator)
 	})
 }
 
@@ -96,7 +96,7 @@ func (c *cli) projectList() error {
 
 		var b strings.Builder
 		for _, p := range projects {
-			fmt.Fprintf(&b, "%-16s %-10s %s\n", p.Slug, p.Orchestrator, p.Path)
+			writeLinef(&b, "%-16s %-10s %s\n", p.Slug, p.Orchestrator, p.Path)
 		}
 
 		return b.String()

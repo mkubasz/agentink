@@ -11,12 +11,12 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
+	"github.com/mkubasz/agentink/internal/platform/plaintext"
 	"github.com/mkubasz/agentink/internal/platform/textclip"
 )
 
@@ -472,19 +472,10 @@ const (
 	maxCount    = 1 << 40
 )
 
-// OneLine makes a machine's words fit to be shown: one line of limit runes, without
-// control characters.
+// OneLine makes a machine's words fit to be shown: one line of at most limit bytes,
+// without anything that a terminal obeys.
 func OneLine(s string, limit int) string { return oneLine(s, limit) }
 
 func oneLine(s string, limit int) string {
-	s = strings.Map(func(r rune) rune {
-		// Cf holds the characters that turn the direction of the text around.
-		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
-			return ' '
-		}
-
-		return r
-	}, strings.ToValidUTF8(s, "?"))
-
-	return textclip.Head(s, limit)
+	return textclip.Head(plaintext.Line(strings.ToValidUTF8(s, "?")), limit)
 }

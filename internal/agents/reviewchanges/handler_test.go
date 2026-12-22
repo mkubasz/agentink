@@ -37,6 +37,7 @@ type fakeAgent struct {
 	stopped  []string
 	err      error
 	hold     chan struct{} // when set, SendInput waits for it
+	pending  bool          // Stop is asked for, and the machine has not answered yet
 }
 
 func (f *fakeAgent) SendInput(_ context.Context, id string, req api.SendMissionInputRequest) (api.SendMissionInputResponse, error) {
@@ -69,9 +70,17 @@ func (f *fakeAgent) Reopen(_ context.Context, id string, req api.ReopenMissionRe
 	return api.MissionView{MissionID: id}, nil
 }
 
-func (f *fakeAgent) Stop(_ context.Context, id string) (api.MissionView, error) {
+func (f *fakeAgent) Stop(ctx context.Context, id string) (api.MissionView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return api.MissionView{}, err
+	}
+
+	if _, bounded := ctx.Deadline(); !bounded {
+		return api.MissionView{}, errors.New("the stop may take for ever")
+	}
 
 	if f.err != nil {
 		return api.MissionView{}, f.err
@@ -79,7 +88,12 @@ func (f *fakeAgent) Stop(_ context.Context, id string) (api.MissionView, error) 
 
 	f.stopped = append(f.stopped, id)
 
-	return api.MissionView{MissionID: id}, nil
+	status := domain.MissionStatusStopped
+	if f.pending {
+		status = domain.MissionStatusRunning
+	}
+
+	return api.MissionView{MissionID: id, Status: status}, nil
 }
 
 func (f *fakeAgent) fail(err error) {
@@ -453,6 +467,31 @@ func TestReview_AcceptSendsNothing(t *testing.T) {
 	}
 }
 
+// The page that asked may be gone before the agent has stopped.
+func TestReview_AcceptClosesForAPageThatIsGone(t *testing.T) {
+	t.Parallel()
+
+	f := newRunning(t)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	f.bus.Subscribe("test.leave", func(_ context.Context, e eventlog.Envelope) error {
+		if e.Type == domain.EventReviewFinished {
+			cancel()
+		}
+
+		return nil
+	})
+
+	done, err := f.handler.Finish(ctx, reviewchanges.Finish{
+		MissionID: f.mission, FinishReviewRequest: api.FinishReviewRequest{Verdict: domain.ReviewAccept, Close: true},
+	})
+	if err != nil || !done.Closed {
+		t.Errorf("accepted = %+v, %v, want the mission stopped", done, err)
+	}
+}
+
 // The review stands though the mission could not be stopped.
 func TestReview_AcceptSaysWhyTheMissionIsStillOpen(t *testing.T) {
 	t.Parallel()
@@ -463,6 +502,19 @@ func TestReview_AcceptSaysWhyTheMissionIsStillOpen(t *testing.T) {
 	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewAccept, Close: true})
 	if done.Closed || done.CloseError != "rex did not answer" || done.Review.Status != "finished" {
 		t.Errorf("accepted = %+v", done)
+	}
+}
+
+// A machine that has not answered may still have its agent at work.
+func TestReview_AcceptSaysThatTheMachineHasNotAnswered(t *testing.T) {
+	t.Parallel()
+
+	f := newRunning(t)
+	f.agent.pending = true
+
+	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewAccept, Close: true})
+	if done.Closed || done.CloseError == "" {
+		t.Errorf("accepted = %+v, want it to say that the mission is not closed yet", done)
 	}
 }
 

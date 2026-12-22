@@ -2,6 +2,7 @@
    Self-Improvement Pipeline (Steward AIProvider + labeled offline heuristic fallback),
    and per-order Golden Tests. */
 
+import { clean, spell } from '../core/plain-text.js';
 import { panelText } from '../steward/i18n.js';
 
 export const ORDERS_STORAGE_KEY = 'agentink-orders:v1';
@@ -118,7 +119,7 @@ function normalizeOrder(raw) {
       last_run_provider: String(pipe.last_run_provider ?? pipe.lastRunProvider ?? ''),
       last_run_model: String(pipe.last_run_model ?? pipe.lastRunModel ?? ''),
       last_run_at: String(pipe.last_run_at ?? pipe.lastRunAt ?? ''),
-      fallback_reason: String(pipe.fallback_reason ?? pipe.fallbackReason ?? ''),
+      fallback_reason: clean(pipe.fallback_reason ?? pipe.fallbackReason),
       feedback_log: rawFb
         .filter((f) => f && typeof f === 'object' && String(f.text ?? '').trim())
         .map((f) => ({ text: String(f.text), at: String(f.at ?? '') })),
@@ -140,9 +141,9 @@ export function extractTemplateVars(text) {
 }
 
 export function estimateTokens(text) {
-  const clean = String(text ?? '').trim();
-  if (!clean) return 0;
-  return Math.max(1, Math.round(clean.length / 4));
+  const words = String(text ?? '').trim();
+  if (!words) return 0;
+  return Math.max(1, Math.round(words.length / 4));
 }
 
 function lineDiff(oldText, newText) {
@@ -177,10 +178,10 @@ function parseTagsInput(raw) {
   const seen = new Set();
   const out = [];
   for (const part of String(raw ?? '').split(',')) {
-    const clean = part.trim().replace(/^#+/, '');
-    if (!clean || seen.has(clean)) continue;
-    seen.add(clean);
-    out.push(clean);
+    const tag = part.trim().replace(/^#+/, '');
+    if (!tag || seen.has(tag)) continue;
+    seen.add(tag);
+    out.push(tag);
   }
   return out;
 }
@@ -796,7 +797,7 @@ export function createOrdersController(ctx = {}) {
               : `Completed AI improvement cycle (${prov || 'Steward'}) for "${updated.name}" — ready for Sign-off.`,
           );
         } else {
-          const reason = res?.run?.fallback_reason || updated.pipeline.fallback_reason;
+          const reason = clean(res?.run?.fallback_reason) || updated.pipeline.fallback_reason;
           showBanner(
             pl
               ? `Zakończono cykl heurystyki offline dla „${updated.name}”${reason ? ` (${reason})` : ''} — gotowe do akceptacji.`
@@ -1643,7 +1644,7 @@ export function createOrdersController(ctx = {}) {
             renderRunModePill(pipe, pl),
             el('span', { class: 'pill pill-honey' }, `${pipe.candidate_score}% (${delta >= 0 ? '+' : ''}${delta}%)`),
           ),
-          el('p', { class: 'pipeline-rationale-text' }, pipe.rationale),
+          el('p', { class: 'pipeline-rationale-text' }, clean(pipe.rationale)),
           el(
             'div',
             { class: 'order-editor-actions' },
@@ -1754,7 +1755,7 @@ export function createOrdersController(ctx = {}) {
               { class: 'order-history-row' },
               el('span', { class: 'pill pill-muted' }, h.ver),
               el('span', { class: 'pill pill-honey' }, `${h.score}%`),
-              el('span', {}, h.note),
+              el('span', {}, clean(h.note)),
               el('span', { class: 'mono-meta' }, h.at),
             ),
           ),
@@ -1928,7 +1929,7 @@ export function createOrdersController(ctx = {}) {
           el('span', { class: 'pill pill-honey' }, `${ord.score}% → ${pipe.candidate_score}% (${delta >= 0 ? '+' : ''}${delta}%)`),
           el('span', { class: 'pill pill-ok' }, `${pl ? 'Złote testy' : 'Golden tests'}: ${pipe.candidate_pass_rate}`),
         ),
-        el('p', { class: 'pipeline-rationale-text' }, pipe.rationale),
+        el('p', { class: 'pipeline-rationale-text' }, clean(pipe.rationale)),
       ),
       el(
         'div',
@@ -1946,7 +1947,7 @@ export function createOrdersController(ctx = {}) {
             'div',
             { class: 'pipeline-diff-lines' },
             ...diff.left.map((r) =>
-              el('div', { class: `diff-line is-${r.kind}` }, `${r.kind === 'removed' ? '- ' : '  '}${r.line}`),
+              el('div', { class: `diff-line is-${r.kind}` }, `${r.kind === 'removed' ? '- ' : '  '}${spell(r.line)}`),
             ),
           ),
         ),
@@ -1963,7 +1964,7 @@ export function createOrdersController(ctx = {}) {
             'div',
             { class: 'pipeline-diff-lines' },
             ...diff.right.map((r) =>
-              el('div', { class: `diff-line is-${r.kind}` }, `${r.kind === 'added' ? '+ ' : '  '}${r.line}`),
+              el('div', { class: `diff-line is-${r.kind}` }, `${r.kind === 'added' ? '+ ' : '  '}${spell(r.line)}`),
             ),
           ),
         ),

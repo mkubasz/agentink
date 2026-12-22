@@ -857,7 +857,7 @@ func (a *App) Handler() http.Handler {
 // WebHandler is the hardened loopback TCP handler (browser panel + shared API,
 // excluding /v1/devices* and guarded against DNS rebinding and CSRF).
 func (a *App) WebHandler() http.Handler {
-	return httpapi.HostGuard(a.cfg.HTTPAllowedHosts, httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webMux)))
+	return httpapi.HostGuard(a.cfg.HTTPAllowedHosts, httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webRoutes())))
 }
 
 // launchGuard protects the TCP endpoints that start missions or read host files

@@ -225,8 +225,13 @@ newline and tab, and writes bidi, zero-width, tag and other invisible characters
 zero-width joiner between two emoji stays. `plaintext.Line(s)` also folds newlines. Both are idempotent.
 
 - `ink` cleans every string it prints that an agent, a repository or a reviewer wrote; `--json` is raw.
-- The API cleans mission activity, titles and reports. File contents stay raw; CodeMirror shows every
-  character that `Clean` marks, also in deleted lines.
+- The panel's listener cleans the reads that carry agent text (mission activity, titles, reports); the Unix
+  socket is raw. Paths and quotes stay raw in the API, because they come back in requests; the panel cleans
+  them where it shows them, and also what it unpacks from a tool's JSON. File contents stay raw; CodeMirror
+  shows every character that `Clean` marks, also in deleted lines.
+- A text that the panel edits and sends back comes raw, or the marks would be saved as words: an expedition's
+  detail is cleaned where the panel shows it, and its editor opens only on the detail as read. A prompt that the
+  owner approves in Orders is shown with controls written out, too, and approved as it is.
 - Files and logs on disk are not changed.
 
 ## 6. Lifecycle

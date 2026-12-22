@@ -6,6 +6,7 @@ import { setChildren } from '/assets/core/dom.js';
 import { attachComposerEnhancements } from '/assets/attachments.js';
 import { renderMarkdown } from '/assets/markdown.js';
 import { missionHostView, renderHostsPanel, renderMissionHost } from '/assets/hosts.js';
+import { isTerminalStatus } from '/assets/app/zen-state.js';
 import { changesTabLabel, createMissionChanges } from '/assets/mission-changes.js';
 import { bindImeSafeEnterSubmit, createTimelineView, permissionQuickActions } from '/assets/mission-timeline.js';
 import { panelText } from '/assets/steward/i18n.js';
@@ -293,7 +294,13 @@ export function createMissionsController(deps) {
     if (changes) return changes;
     const paneEl = document.getElementById('mission-changes-pane');
     if (!paneEl) return null;
-    changes = createMissionChanges({ el, paneEl, onOpenFile, onCount: setChangesCount });
+    changes = createMissionChanges({
+      el,
+      paneEl,
+      onOpenFile,
+      onCount: setChangesCount,
+      isLive: (id) => currentRun?.id !== id || !isTerminalStatus(currentRun.status),
+    });
     return changes;
   }
 

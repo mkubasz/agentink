@@ -448,6 +448,7 @@ func appModules() []string {
 		"/assets/app/question-dialog.js",
 		"/assets/app/spec-dialog.js",
 		"/assets/app/orders.js",
+		"/assets/app/mission-review.js",
 	}
 }
 
@@ -1104,6 +1105,8 @@ func TestWebHandler_RichMarkdownJSONViewerCodeMirrorAndAttachments(t *testing.T)
 		"/assets/markdown.js",
 		"/assets/json-viewer.js",
 		"/assets/code-review.js",
+		"/assets/mission-changes.js",
+		"/assets/app/mission-review.js",
 		"/assets/attachments.js",
 	}
 
@@ -1469,7 +1472,7 @@ func TestWebHandler_ServesCoreModulesAndDiskOverride(t *testing.T) {
 	// Embedded handler serves nested /assets/core/*.js with strict CSP and zero forbidden DOM sinks.
 	embedded := web.New(fstest.MapFS{})
 
-	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/hub-errors.js", "/assets/core/format.js", "/assets/core/realtime.js"} {
+	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/hub-errors.js", "/assets/core/format.js", "/assets/core/plain-text.js", "/assets/core/realtime.js"} {
 		assertCoreModuleServed(t, embedded, asset)
 	}
 

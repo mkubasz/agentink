@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
@@ -42,4 +43,14 @@ func (a *App) HostLink() *hostlink.Handler { return a.hostLink }
 // TakeHostItem gives an item to the hub as the link does, past its checks of the host.
 func (a *App) TakeHostItem(ctx context.Context, host string, it hostlink.Item) (hostlink.Outcome, error) {
 	return a.hostSinks()[it.Kind].Apply(ctx, host, it)
+}
+
+// AgentTextRoutes are the routes whose text is cleaned for the panel.
+var AgentTextRoutes = agentTextRoutes
+
+// WebPattern is the route of the panel's side that serves r.
+func (a *App) WebPattern(r *http.Request) string {
+	_, pattern := a.webMux.Handler(r)
+
+	return pattern
 }

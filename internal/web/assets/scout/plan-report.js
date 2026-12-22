@@ -57,6 +57,11 @@ export function createScoutPlanReportViews(ctx) {
     return typeof currentLang === 'function' ? currentLang() === 'pl' : document.documentElement.lang === 'pl';
   }
 
+  /** The expedition as it was written, for its editors; null when it was not read. */
+  function written(exp) {
+    return scoutState.activeDetail?.id === exp.id ? scoutState.activeDetail : null;
+  }
+
   function renderScholarPlan(exp) {
     const host = document.getElementById('scout-scholar-plan');
     if (!host) return;
@@ -151,12 +156,14 @@ export function createScoutPlanReportViews(ctx) {
           {
             type: 'button',
             class: 'btn btn-quiet btn-xs',
+            disabled: !written(exp),
             onClick: () => {
+              const plan = written(exp);
               scoutState.planCollapsed = false;
               saveBoolPref(SCOUT_PLAN_COLLAPSED_KEY, false);
               scoutState.editingPlan = true;
-              scoutState.planNoteDraft = exp.scholar_note || '';
-              scoutState.planDraft = waypoints.map((w) => ({ ...w }));
+              scoutState.planNoteDraft = plan.scholar_note || '';
+              scoutState.planDraft = (plan.waypoints || []).map((w) => ({ ...w }));
               renderScholarPlan(exp);
             },
           },
@@ -323,13 +330,15 @@ export function createScoutPlanReportViews(ctx) {
         onSubmit: async (e) => {
           e.preventDefault();
           try {
+            const now = written(exp);
+            if (!now) throw new Error(isPl ? 'nie wczytano wyprawy' : 'the expedition was not read');
             const updated = await apiFetch(`/v1/scout/expeditions/${encodeURIComponent(exp.id)}/plan`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                objective: exp.objective || '',
+                objective: now.objective || '',
                 scholar_note: scoutState.planNoteDraft,
-                equipment_ids: exp.equipment_ids || [],
+                equipment_ids: now.equipment_ids || [],
                 waypoints: scoutState.planDraft,
               }),
             });
@@ -465,7 +474,7 @@ export function createScoutPlanReportViews(ctx) {
               {
                 type: 'button',
                 class: 'btn btn-quiet btn-xs',
-                onClick: () => void copyText(exp.report_markdown, isPl ? 'Skopiowano raport Markdown.' : 'Copied Markdown report.'),
+                onClick: () => void copyText((written(exp) ?? exp).report_markdown, isPl ? 'Skopiowano raport Markdown.' : 'Copied Markdown report.'),
               },
               isPl ? 'Kopiuj MD' : 'Copy MD',
             )
@@ -490,6 +499,7 @@ export function createScoutPlanReportViews(ctx) {
           {
             type: 'button',
             class: 'btn btn-quiet btn-xs',
+            disabled: !written(exp),
             onClick: () => {
               scoutState.reportCollapsed = false;
               saveBoolPref(SCOUT_REPORT_COLLAPSED_KEY, false);
@@ -522,14 +532,14 @@ export function createScoutPlanReportViews(ctx) {
       ]),
     ]);
 
-    if (scoutState.editingReport) {
+    if (scoutState.editingReport && written(exp)) {
       const textarea = el('textarea', {
         id: 'scout-report-input',
         class: 'text-area scout-report-editor',
         rows: '10',
         placeholder: isPl ? '# Raport badawczy\n\n## Podsumowanie\n...' : '# Research Report\n\n## Summary\n...',
       });
-      textarea.value = exp.report_markdown || '';
+      textarea.value = written(exp).report_markdown || '';
       const completeCb = el('input', { type: 'checkbox', id: 'scout-report-complete', checked: true });
 
       const form = el(

@@ -21,6 +21,9 @@ const (
 	// agent's program starts in it.
 	deliveryTimeout = 20 * time.Second
 	publishTimeout  = 5 * time.Second
+	// closeTimeout is how long stopping an accepted mission may take; the page
+	// waits as long for its answer.
+	closeTimeout = time.Minute
 )
 
 // Why a review cannot be sent now.

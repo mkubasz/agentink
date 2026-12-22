@@ -488,7 +488,7 @@ func TestEnrollHost_KeepsAddressAndCleansVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := h.hosts.View(vps1); got.SSH != addr || !strings.HasPrefix(got.Version, "v1[2Jx") || len(got.Version) != 64 {
+	if got := h.hosts.View(vps1); got.SSH != addr || !strings.HasPrefix(got.Version, "v1 xx") || len(got.Version) != 64 {
 		t.Fatalf("host = %+v", got)
 	}
 

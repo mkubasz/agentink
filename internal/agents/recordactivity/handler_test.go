@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -177,6 +178,12 @@ func TestSessionEndRecordsWhereTheFolderStood(t *testing.T) {
 			t.Error("the session was finished while somebody else was ending it")
 		}
 
+		if lock := &h.stripes[stripeOf(mission)]; lock.TryLock() {
+			lock.Unlock()
+		} else {
+			t.Error("the next records of these missions wait for the end too")
+		}
+
 		release()
 		hook.Wait()
 
@@ -184,6 +191,121 @@ func TestSessionEndRecordsWhereTheFolderStood(t *testing.T) {
 			t.Errorf("session = %s at %q, want it finished at %s", got.Status, got.EndCommit, head)
 		}
 	})
+}
+
+// While the end of a closed session waits, the owner can open it again: the new agent
+// is not the one that closed it.
+func TestSessionEndLeavesTheNextAgent(t *testing.T) {
+	t.Parallel()
+
+	for name, reopened := range map[string]domain.MissionReopenedData{
+		"another conversation": {MissionID: mission, AgentSessionID: "two"},
+		"another pane":         {MissionID: mission, Handle: map[string]string{"rex_block": "b2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				m := domain.NewMissions()
+				bus := &fakeBus{missions: m}
+				h := New(activitylog.New(t.TempDir()), Options{Bus: bus, Missions: m})
+
+				h.publishMissionEvent(t.Context(), testProject, mission, domain.EventMissionQueued,
+					domain.MissionQueuedData{MissionID: mission, Project: testProject, Profile: domain.AgentClaude, RuntimeKind: domain.RuntimeKindExternal})
+
+				release, _ := m.TryEnd(mission)
+
+				var hook sync.WaitGroup
+
+				hook.Go(func() {
+					if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{
+						Agent: domain.AgentClaude, AgentSessionID: "one", Kind: api.ActivitySessionEnd, At: time.Now(),
+					}}); err != nil {
+						t.Error(err)
+					}
+				})
+
+				synctest.Wait()
+				h.publishMissionEvent(t.Context(), testProject, mission, domain.EventMissionReopened, reopened)
+				release()
+				hook.Wait()
+
+				if got, _ := m.Get(mission); got.Status != domain.MissionStatusRunning {
+					t.Errorf("the reopened session is %s", got.Status)
+				}
+			})
+		})
+	}
+}
+
+// Who ended a session first is who ended it, though its agent closed it meanwhile.
+func TestSessionEndLeavesAnEndedSession(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		m, bus, end := closingSession(t)
+		release, _ := m.TryEnd(mission)
+		done := end("one")
+
+		synctest.Wait()
+
+		if err := bus.Publish(t.Context(), eventlog.Envelope{
+			ID: eventlog.NewID(time.Now()), Type: domain.EventMissionStopped, Project: testProject, Subject: "mission/" + mission, Data: []byte(`{}`),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		release()
+		done()
+
+		if got, _ := m.Get(mission); got.Status != domain.MissionStatusStopped {
+			t.Errorf("the stopped session is %s", got.Status)
+		}
+
+		if slices.ContainsFunc(bus.events, func(e eventlog.Envelope) bool { return e.Type == domain.EventMissionFinished }) {
+			t.Error("the stopped session was finished once more")
+		}
+	})
+}
+
+// The record that closes a session can be the first to name its conversation.
+func TestSessionEndNamesTheConversation(t *testing.T) {
+	t.Parallel()
+
+	m, _, end := closingSession(t)
+	end("one")()
+
+	if got, _ := m.Get(mission); got.Status != domain.MissionStatusFinished || got.AgentSessionID != "one" {
+		t.Errorf("the closed session %q is %s", got.AgentSessionID, got.Status)
+	}
+}
+
+// closingSession is a session that a person opened; end brings the record that its
+// agent closed it, and what end returns waits until that is dealt with.
+func closingSession(t *testing.T) (m *domain.Missions, b *fakeBus, end func(conversation string) func()) {
+	t.Helper()
+
+	m = domain.NewMissions()
+	b = &fakeBus{missions: m}
+	h := New(activitylog.New(t.TempDir()), Options{Bus: b, Missions: m})
+
+	h.publishMissionEvent(t.Context(), testProject, mission, domain.EventMissionQueued, domain.MissionQueuedData{
+		MissionID: mission, Project: testProject, Profile: domain.AgentClaude, RuntimeKind: domain.RuntimeKindExternal,
+	})
+
+	return m, b, func(conversation string) func() {
+		var hook sync.WaitGroup
+
+		hook.Go(func() {
+			if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{
+				Agent: domain.AgentClaude, AgentSessionID: conversation, Kind: api.ActivitySessionEnd, At: time.Now(),
+			}}); err != nil {
+				t.Error(err)
+			}
+		})
+
+		return hook.Wait
+	}
 }
 
 func TestRecordPublishesStateOnlyOnChange(t *testing.T) {
