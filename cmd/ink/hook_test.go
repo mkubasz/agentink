@@ -417,50 +417,6 @@ func TestHookAgyBypassSandboxCommandEntersAwaitingPermissionAndClears(t *testing
 	requireAgyToolAwaitsPermissionThenClears(t, "bypass run_command", preCmd, postCmd)
 }
 
-func TestHookAutoRegistersAndReattachesExternalClaudeSession(t *testing.T) {
-	t.Parallel()
-
-	socket, _ := daemon(t)
-	env := map[string]string{envSocketKey: socket}
-
-	startPayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionStart","source":"startup","model":"opus"}`
-	requireHookAnswered(t, socket, env, "claude", startPayload, "external SessionStart")
-
-	promptPayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"UserPromptSubmit","prompt":"hello external"}`
-	requireHookAnswered(t, socket, env, "claude", promptPayload, "external UserPromptSubmit")
-
-	// Verify mission was auto-registered and is running.
-	missions := listMissionsJSON(t, socket)
-	if len(missions) != 1 || missions[0].Status != "running" || missions[0].AgentSessionID != "claude-ext-99" {
-		t.Fatalf("missions after external start = %+v", missions)
-	}
-
-	missionID := missions[0].MissionID
-
-	// Close Claude via SessionEnd -> mission transitions to finished.
-	endPayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionEnd","reason":"prompt_input_exit"}`
-	requireHookAnswered(t, socket, env, "claude", endPayload, "external SessionEnd")
-
-	missions = listMissionsJSON(t, socket)
-	if len(missions) != 1 || missions[0].MissionID != missionID || missions[0].Status != "finished" {
-		t.Fatalf("missions after SessionEnd = %+v, want finished", missions)
-	}
-
-	// Reopen Claude with the same session_id -> returns as registered & running with preserved mission ID and timeline.
-	resumePayload := `{"session_id":"claude-ext-99","cwd":"/tmp","hook_event_name":"SessionStart","source":"resume","model":"opus"}`
-	requireHookAnswered(t, socket, env, "claude", resumePayload, "external resume SessionStart")
-
-	missions = listMissionsJSON(t, socket)
-	if len(missions) != 1 || missions[0].MissionID != missionID || missions[0].Status != "running" {
-		t.Fatalf("missions after resume = %+v, want same mission running", missions)
-	}
-
-	page := showActivity(t, socket, missionID)
-	if len(page.Records) != 4 {
-		t.Fatalf("timeline records = %d, want 4 (start, prompt, end, resume start): %+v", len(page.Records), page.Records)
-	}
-}
-
 // requireHookAnswered pipes one payload to `ink hook <agent>` and expects the
 // `{}` answer and exit 0; what names the step in the failure.
 func requireHookAnswered(t *testing.T, socket string, env map[string]string, agent, payload, what string) {

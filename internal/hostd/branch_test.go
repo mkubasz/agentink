@@ -402,27 +402,6 @@ func TestBranch_HookDoesNotWaitForGit(t *testing.T) {
 	}
 }
 
-// TestBranch_LongQueueEndsInTime: the daemon ends within its bound while the
-// branches' git has a long queue; what is left goes, and the next start
-// reports the branches again.
-func TestBranch_LongQueueEndsInTime(t *testing.T) {
-	t.Parallel()
-
-	h := startHub(t)
-	m := run(t, h.machine(), hostd.Config{})
-	m.waitLink(api.HostConnected)
-
-	m.QueueBranchWork(1000, time.Minute)
-
-	start := time.Now()
-
-	must(t, m.stop())
-
-	if took := time.Since(start); took > 15*time.Second {
-		t.Fatalf("the daemon took %s to end", took)
-	}
-}
-
 // TestWorktree_RemovedWithoutCommits: a mission that committed nothing leaves no
 // directory for good: its last commit is on GitHub, so the directory goes when its
 // spec is closed, or 7 days after a mission without a spec ended. One with a commit

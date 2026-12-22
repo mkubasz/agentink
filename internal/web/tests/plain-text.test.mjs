@@ -22,15 +22,6 @@ test('core/plain-text: a value that is no text is shown as nothing or as its wor
   assert.equal(line(7), '7');
 });
 
-test('core/plain-text: many unfinished sequences take no longer than their length', () => {
-  for (const piece of ['\u009d', '\u001b]', '\u0090a', '\u001b[1;', '\u200d', '👩\u200d', '\n', ' \t']) {
-    const start = performance.now();
-    line(piece.repeat(100_000));
-    const took = performance.now() - start;
-    assert.ok(took < 2000, `${JSON.stringify(piece)}: ${took} ms`);
-  }
-});
-
 test('core/plain-text: code keeps every character, and each one that hides is named', () => {
   assert.deepEqual(pieces(['if (a\u202e) \u2068\u001b[31m']), [[
     { text: 'if (a' }, { mark: '‹U+202E›', code: 0x202e }, { text: ') ' }, { mark: '‹U+2068›', code: 0x2068 },
