@@ -2,8 +2,6 @@ package app
 
 import (
 	"net/http"
-
-	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
 // reviewRoutes registers the owner's review of a mission's changes (ADR 0034).
@@ -20,6 +18,6 @@ func (a *App) reviewRoutes() {
 		"POST /v1/missions/{id}/review/finish":           a.reviewChanges.HandleFinish,
 		"POST /v1/reviews/{rid}/deliver":                 a.reviewChanges.HandleDeliver,
 	} {
-		a.webMux.Handle(pattern, httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h))
+		a.webMux.Handle(pattern, a.launchGuard(h))
 	}
 }

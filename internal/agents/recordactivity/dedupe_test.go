@@ -9,6 +9,45 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
+func TestRecentRecordsLimitAndExpiry(t *testing.T) {
+	t.Parallel()
+
+	var h Handler
+
+	stripe := stripeOf(mission)
+	at := time.Unix(100, 0)
+	r := api.MissionActivity{MissionID: mission, At: at}
+
+	for i := range dedupeKeep + 1 {
+		r.Seq = int64(i + 1)
+		h.remember(stripe, r, uint64(i))
+	}
+
+	rs := h.recent[stripe][mission]
+	if len(rs) != dedupeKeep || rs[0].seq != 2 {
+		t.Fatalf("expected the newest %d records, got %v", dedupeKeep, rs)
+	}
+
+	r.At = at.Add(dedupeWindow)
+	h.remember(stripe, api.MissionActivity{MissionID: "active", At: r.At}, 1)
+
+	if seq, ok := h.duplicateOf(stripe, r, 1); !ok || seq != 2 {
+		t.Fatal("record expired at the inclusive window boundary")
+	}
+
+	r.At = r.At.Add(time.Nanosecond)
+	if _, ok := h.duplicateOf(stripe, r, 1); ok {
+		t.Fatal("duplicate outside the window")
+	}
+
+	h.remember(stripe, api.MissionActivity{MissionID: "next", At: r.At}, 2)
+
+	m := h.recent[stripe]
+	if len(m) != 2 || m[mission] != nil || m["active"] == nil || m["next"] == nil {
+		t.Fatalf("unexpected stripe after expiry: %v", m)
+	}
+}
+
 // TestHandleDropsDuplicateHookDelivery: a hook installed globally and also
 // injected at launch delivers each event twice, milliseconds apart (INK-15).
 // The hub keeps one; a later repeat outside the window, or a record that

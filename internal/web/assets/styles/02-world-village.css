@@ -77,6 +77,7 @@
 .world-nodes {
   position: absolute;
   inset: 0;
+  container: world / inline-size;
 }
 
 .world-settlement {
@@ -128,6 +129,19 @@
   object-fit: contain;
   flex-shrink: 0;
   filter: drop-shadow(0 2px 3px rgba(34, 24, 10, 0.24));
+}
+
+.world-settlement-top > div,
+.world-settlement-meta > .mono-meta {
+  min-width: 0;
+}
+
+.world-settlement-name,
+.world-settlement-sub,
+.world-settlement .world-settlement-meta > .mono-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .world-settlement-name {
@@ -253,7 +267,7 @@
 
 .world-directory-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -284,6 +298,8 @@
 
 .world-dir-top {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
@@ -432,6 +448,7 @@
 }
 
 .village-stage-card {
+  min-width: 0;
   border-radius: var(--radius-lg);
   padding: 12px;
   background: var(--card);
@@ -440,7 +457,7 @@
 }
 
 #view-village {
-  --village-board-max-h: clamp(320px, calc(100dvh - 220px), 78dvh);
+  --village-board-max-h: clamp(320px, calc(100dvh - 300px), 78dvh);
 }
 
 #view-village:has(#build-palette-bar:not([hidden])) {
@@ -670,9 +687,41 @@
   transition: transform 150ms ease, filter 150ms ease;
 }
 
-.iso-building:hover {
+.iso-building:is(:hover, :focus-visible) {
   transform: translate(-50%, -82%) scale(1.04);
+}
+
+/* Fixed-width plates collide on adjacent tiles. Keep all statuses below the board. */
+.village-mobile-buildings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 4px 2px;
+}
+
+.village-mobile-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.village-mobile-chip-stat {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.village-mobile-chip.is-alert {
+  border-color: var(--destructive);
+}
+
+.iso-board .iso-building:focus-visible,
+.iso-board:not(:has(:focus-visible)) .iso-building:hover,
+.iso-board:not(:has(.iso-building:is(:hover, :focus-visible))) .iso-building.is-selected {
   z-index: 90 !important;
+  --plate-visibility: visible;
 }
 
 .iso-building.is-selected .building-sprite {
@@ -729,7 +778,11 @@
 
 /* Settlers Label Plate (anchored cleanly below building sprite) */
 .settlers-overhead {
-  position: relative;
+  position: absolute;
+  top: 100%;
+  width: max-content;
+  visibility: var(--plate-visibility, hidden);
+  pointer-events: none;
   margin-top: -10px;
   z-index: 4;
   min-width: 92px;

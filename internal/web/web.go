@@ -100,6 +100,10 @@ func serveAsset(assetsFS fs.FS) http.HandlerFunc {
 		case ".js", ".mjs":
 			contentType = "text/javascript; charset=utf-8"
 			cacheControl = "no-cache"
+		case ".json":
+			// World pack manifests (ADR 0029).
+			contentType = "application/json; charset=utf-8"
+			cacheControl = "no-cache"
 		case ".png":
 			contentType = "image/png"
 			cacheControl = "public, max-age=86400"

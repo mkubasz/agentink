@@ -1,0 +1,365 @@
+/* ==========================================================================
+   INK-41 SETTINGS VIEW (ADR 0026): header + anchor rail + sectioned pane.
+   Layout follows the reference Settings screen: 216px rail, pane capped at
+   980px, rows of a 340px label column and the controls; rows stack when the
+   pane (not the window) is narrower than 720px (.is-narrow, set by JS).
+   No inline style anywhere: every size here is a class.
+   ========================================================================== */
+
+.settings-view:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  /* shell padding is 16px above and 44px below */
+  height: calc(100dvh - var(--topbar-h) - 60px);
+  min-height: 420px;
+}
+
+.settings-title {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-status {
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-fg);
+  transition: color 150ms ease;
+}
+
+.settings-view .page-h1:focus {
+  outline: none;
+}
+
+.settings-status.is-error {
+  color: var(--destructive);
+}
+
+.settings-search {
+  margin-left: auto;
+  flex: 0 0 auto;
+  width: 230px;
+}
+
+.settings-search .text-input {
+  width: 100%;
+}
+
+.settings-layout {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+}
+
+.settings-rail {
+  flex: 0 0 216px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 0 20px;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.settings-rail-group {
+  padding: 14px 20px 6px 24px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+}
+
+.settings-rail-group:first-child {
+  padding-top: 4px;
+}
+
+.settings-anchor {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 20px 0 21px;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-anchor:hover {
+  background: var(--muted);
+}
+
+.settings-anchor:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.settings-anchor.is-active {
+  border-left-color: var(--primary);
+  font-weight: 700;
+}
+
+.settings-pane {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 32px 40px;
+}
+
+.settings-pane:focus {
+  outline: none;
+}
+
+.settings-pane-inner {
+  max-width: 980px;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-section[hidden] {
+  display: none;
+}
+
+.settings-sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 24px 0 6px;
+  min-width: 0;
+}
+
+.settings-sec-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 600;
+}
+
+.settings-sec-title:focus {
+  outline: none;
+}
+
+.settings-sec-title:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.settings-sec-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-sec-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.settings-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-row[hidden] {
+  display: none;
+}
+
+.settings-row-label {
+  flex: 0 0 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.settings-help {
+  max-width: 52ch;
+  text-wrap: pretty;
+}
+
+.settings-row-control {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-row-control .options-theme-btn {
+  width: auto;
+}
+
+.settings-sec-body .mission-perm-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.settings-zoom input[type='range'] {
+  width: 180px;
+}
+
+.settings-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--attention-border);
+  border-radius: var(--radius-sm);
+  background: var(--attention);
+}
+
+.settings-error[hidden] {
+  display: none;
+}
+
+.settings-error-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--fg);
+  font-size: 13px;
+}
+
+.settings-empty {
+  padding: 40px 0;
+}
+
+/* The existing Steward / Hub forms keep their markup and read as rows here. */
+.settings-sec-body .profile-form {
+  gap: 0;
+}
+
+.settings-sec-body .profile-form .mission-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.settings-sec-body .profile-form > .mission-perm-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+/* label (and its hint) in the 340px column, the control beside it */
+.settings-sec-body .profile-form .mission-field {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  column-gap: 24px;
+  row-gap: 3px;
+  align-items: start;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-sec-body .profile-form .mission-field > .field-label,
+.settings-sec-body .profile-form .mission-field > .mono-meta {
+  grid-column: 1;
+}
+
+.settings-sec-body .profile-form .mission-field > :not(.field-label):not(.mono-meta) {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  min-width: 0;
+}
+
+.settings-sec-body .section-heading {
+  margin-top: 24px;
+}
+
+.settings-sec-body .profile-form .sheet-footer {
+  padding: 12px 0 0;
+  border: 0;
+}
+
+/* Narrow pane: label above the control, same as the reference layout. */
+.settings-layout.is-narrow .settings-pane {
+  padding: 0 18px 32px;
+}
+
+.settings-layout.is-narrow .settings-row,
+.settings-layout.is-narrow .settings-sec-body .profile-form > .mission-perm-row {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-layout.is-narrow .settings-sec-body .profile-form .mission-field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-layout.is-narrow .settings-sec-body .profile-form .mission-field > * {
+  grid-column: 1;
+  grid-row: auto;
+}
+
+.settings-layout.is-narrow .settings-row-label {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.settings-layout.is-narrow .settings-row-control {
+  width: 100%;
+}
+
+.settings-layout.is-narrow .settings-sec-sub {
+  display: none;
+}
+
+/* Small windows: the rail collapses into a horizontal strip above the pane. */
+@media (max-width: 640px) {
+  .settings-layout {
+    flex-direction: column;
+  }
+
+  .settings-rail {
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .settings-rail-group {
+    display: none;
+  }
+
+  .settings-anchor {
+    flex: 0 0 auto;
+    padding: 0 12px;
+    border-left: 0;
+    border-bottom: 3px solid transparent;
+    white-space: nowrap;
+  }
+
+  .settings-anchor.is-active {
+    border-bottom-color: var(--primary);
+  }
+
+  .settings-search {
+    flex: 1 1 100%;
+    width: auto;
+    margin-left: 0;
+  }
+}

@@ -101,3 +101,39 @@ func TestDecideCreate_ValidatesTopicAndRuntimeMode(t *testing.T) {
 		t.Fatalf("bad runtime err = %v, want ErrBadRuntimeMode", err)
 	}
 }
+
+func TestDecideCreate_CampaignRef(t *testing.T) {
+	t.Parallel()
+
+	got, err := domain.DecideCreate("01X", api.CreateScoutExpeditionRequest{Topic: "Cannae", CampaignRef: " punic-wars/cannae "}, nil)
+	if err != nil || got.CampaignRef != "punic-wars/cannae" {
+		t.Fatalf("ref = %q, err = %v; want trimmed punic-wars/cannae", got.CampaignRef, err)
+	}
+
+	if got, err = domain.DecideCreate("01X", api.CreateScoutExpeditionRequest{Topic: "t"}, nil); err != nil || got.CampaignRef != "" {
+		t.Fatalf("empty ref must stay empty, got %q, %v", got.CampaignRef, err)
+	}
+
+	for _, bad := range []string{"cannae", "Punic/Cannae", "a/b/c", "a b/c", "/x", "x/"} {
+		if _, err := domain.DecideCreate("01X", api.CreateScoutExpeditionRequest{Topic: "t", CampaignRef: bad}, nil); !errors.Is(err, domain.ErrBadCampaignRef) {
+			t.Errorf("ref %q: err = %v, want ErrBadCampaignRef", bad, err)
+		}
+	}
+}
+
+func TestExpeditions_CampaignRefSurvivesReplay(t *testing.T) {
+	t.Parallel()
+
+	data, err := domain.DecideCreate("01EXP2", api.CreateScoutExpeditionRequest{Topic: "Alesia", CampaignRef: "gaul/alesia"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	proj := domain.NewExpeditions()
+	mustApplyScoutEvent(t, proj, domain.EventExpeditionCreated, data, time.Now())
+
+	exp, ok := proj.Get("01EXP2")
+	if !ok || exp.CampaignRef != "gaul/alesia" {
+		t.Fatalf("replayed expedition = %+v (found %v), want campaign_ref gaul/alesia", exp, ok)
+	}
+}

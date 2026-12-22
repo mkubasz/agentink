@@ -1,5 +1,6 @@
-/* AgentInk Profile Dialog renderer: Estate Steward settings tab,
-   AI Providers CRUD & connection test tab, and CLI Profiles & Hub tab. */
+/* AgentInk Settings renderers (INK-41, ADR 0026): the Estate Steward form,
+   AI Providers CRUD & connection test, and the Hub / CLI profiles, rendered into
+   the containers of the Settings view. The file keeps its historical name. */
 
 import {
   ShadAlert,
@@ -11,9 +12,11 @@ import {
 import {
   DEFAULT_STEWARD_NAME,
   normalizeStewardLanguage,
+  panelText,
   persistLanguage,
   persistPermissionMode,
 } from '/assets/steward/i18n.js';
+import { validateStewardField } from '/assets/settings/registry.js';
 
 const LIVE_PING_TIMEOUT_MS = 50_000;
 
@@ -31,8 +34,17 @@ export function createStewardProfileDialog(ctx) {
     loadConfig,
   } = ctx;
 
-  function getProfileDialogEl() {
-    return document.getElementById('profile-dialog');
+  /* Containers inside the Settings view; null until the view mounts them. */
+  let mounted = null;
+  const SECTION_FOR_TAB = { steward: 'steward', providers: 'providers', hub: 'hub' };
+
+  function mountSettings(containers) {
+    mounted = containers;
+    renderProfileBody();
+  }
+
+  function isMounted() {
+    return mounted !== null;
   }
 
   function syncProfileLangSwitcher() {
@@ -45,59 +57,60 @@ export function createStewardProfileDialog(ctx) {
     }
   }
 
+  /* Kept as the single entry point for callers that used to open the modal. */
   function openProfileDialog(tab = 'steward') {
-    state.activeProfileTab = tab;
     state.profileStatusMessage = '';
     state.profileFormDraft = null;
-    const dlg = getProfileDialogEl();
-    if (!dlg) return;
     syncLocalizedChrome();
     syncProfileLangSwitcher();
-    renderProfileTabs();
     renderProfileBody();
-    if (!dlg.open) dlg.showModal();
+    host.openSettings?.(SECTION_FOR_TAB[tab] || 'steward');
     void loadConfig();
   }
 
-  function renderProfileTabs() {
-    const hostEl = document.getElementById('profile-tabs');
-    if (!hostEl) return;
-    const t = tr();
-    syncProfileLangSwitcher();
-    hostEl.replaceChildren(
-      ShadSegmented({
-        ariaLabel: 'AgentInk Profile sections',
-        value: state.activeProfileTab,
-        options: [
-          { value: 'steward', label: t.tabSteward },
-          { value: 'providers', label: t.tabProviders },
-          { value: 'hub', label: t.tabHub },
-        ],
-        onChange: (val) => {
-          state.activeProfileTab = val;
-          state.profileStatusMessage = '';
-          state.profileFormDraft = null;
-          renderProfileBody();
-        },
-      }),
-    );
+  /* One status line for the whole page: the header of the Settings view. */
+  function setStatus(message, isError = false) {
+    state.profileStatusMessage = message;
+    host.setSettingsStatus?.(message, isError);
   }
 
-  function renderProfileBody() {
-    const body = document.getElementById('profile-dialog-body');
-    if (!body) return;
+  function errorPrefix() {
+    return String(tr().saveError('')).trim();
+  }
+
+  function reportStatus() {
+    const msg = state.profileStatusMessage || '';
+    host.setSettingsStatus?.(msg, Boolean(msg) && msg.startsWith(errorPrefix()));
+  }
+
+  /* The Hub card shows live status; refresh it when the status changes, unless
+     the user is typing inside it. */
+  function refreshHubSection() {
+    if (!mounted || !state.config || mounted.hub.contains(document.activeElement)) return;
+    renderHubProfileTab(mounted.hub);
+  }
+
+  /* While an autosave applies its result, nested language/chrome syncs must not
+     rebuild the form the user is still working in. */
+  let holdRender = false;
+
+  /* except: a section the caller keeps as is, so a field being edited keeps focus. */
+  function renderProfileBody(except = '') {
+    if (!mounted || holdRender) return;
     if (!state.config) {
-      body.replaceChildren(uiEl('p', { className: 'mono-meta', textContent: tr().loadingProfile }));
+      host.setSettingsLoadError?.(state.configLoadError || '');
+      if (!state.configLoadError) {
+        for (const node of Object.values(mounted)) {
+          node.replaceChildren(uiEl('p', { className: 'mono-meta', textContent: tr().loadingProfile }));
+        }
+      }
       return;
     }
-
-    if (state.activeProfileTab === 'steward') {
-      renderStewardProfileTab(body);
-    } else if (state.activeProfileTab === 'providers') {
-      renderProvidersProfileTab(body);
-    } else {
-      renderHubProfileTab(body);
-    }
+    host.setSettingsLoadError?.('');
+    if (except !== 'steward') renderStewardProfileTab(mounted.steward);
+    if (except !== 'providers') renderProvidersProfileTab(mounted.providers);
+    if (except !== 'hub') renderHubProfileTab(mounted.hub);
+    reportStatus();
   }
 
   function renderStewardProfileTab(container) {
@@ -113,7 +126,7 @@ export function createStewardProfileDialog(ctx) {
     const curPrompt = draft.system_prompt !== undefined ? draft.system_prompt : config.system_prompt || '';
 
     const enabledCheck = uiEl('input', { type: 'checkbox', id: 'prof-st-enabled', checked: curEnabled });
-    const nameInput = uiEl('input', { type: 'text', id: 'prof-st-name', className: 'text-input', value: curName, maxlength: '80', autofocus: true });
+    const nameInput = uiEl('input', { type: 'text', id: 'prof-st-name', className: 'text-input', value: curName, maxlength: '80' });
 
     const provSelect = uiEl('select', { id: 'prof-st-provider', className: 'select-compact' });
     for (const p of config.providers || []) {
@@ -193,49 +206,85 @@ export function createStewardProfileDialog(ctx) {
       onClick: () => void runStewardTest(true),
     });
 
+    /* Validate the simple fields; a bad value keeps what was typed and is flagged. */
+    const checks = [
+      ['name', nameInput],
+      ['max_iterations', maxIterInput],
+      ['temperature', tempInput],
+    ];
+    const firstInvalid = () => {
+      let message = '';
+      for (const [field, input] of checks) {
+        const key = validateStewardField(field, input.value);
+        input.toggleAttribute('aria-invalid', Boolean(key));
+        if (key && !message) message = panelText(state.language)[key] || key;
+      }
+      return message;
+    };
+
+    /* includePrompt: only the explicit Save sends the system prompt; autosave
+       sends the stored one so a half-written prompt is never stored. */
+    const saveSteward = async (includePrompt) => {
+      const invalid = firstInvalid();
+      if (invalid) {
+        setStatus(tr().saveError(invalid), true);
+        return;
+      }
+      try {
+        const nextLang = normalizeStewardLanguage(state.language);
+        const updated = await host.apiFetch('/v1/steward/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            enabled: enabledCheck.checked,
+            name: nameInput.value.trim(),
+            language: nextLang,
+            active_provider: provSelect.value,
+            permission_mode: permSelect.value,
+            max_iterations: Number(maxIterInput.value) || 15,
+            temperature: Number(tempInput.value),
+            system_prompt: includePrompt ? personaInput.value : (state.config?.system_prompt ?? ''),
+          }),
+        });
+        state.config = updated;
+        state.profileFormDraft = null;
+        state.language = normalizeStewardLanguage(updated.language || nextLang);
+        persistLanguage(state.language);
+        holdRender = !includePrompt;
+        try {
+          applyLanguage(state.language);
+        } finally {
+          holdRender = false;
+        }
+        state.selectedProviderId = updated.active_provider;
+        const active = activeProviderObj();
+        state.selectedModel = active?.model || '';
+        state.selectedEffort = active?.effort || '';
+        permissions.setMode(updated.permission_mode);
+        persistPermissionMode(updated.permission_mode);
+        syncLocalizedChrome();
+        renderSheetHeaderControls();
+        renderSheetMessages();
+        state.profileStatusMessage = includePrompt ? tr().savedProfile : panelText(state.language).setSaved;
+        /* Autosave keeps this form (and the focus in it); the others may depend on it. */
+        renderProfileBody(includePrompt ? '' : 'steward');
+        if (!includePrompt) host.setSettingsStatus?.(state.profileStatusMessage, false);
+      } catch (err) {
+        setStatus(tr().saveError(err.message), true);
+      }
+    };
+
+    for (const input of [enabledCheck, nameInput, provSelect, permSelect, maxIterInput, tempInput]) {
+      input.addEventListener('change', () => void saveSteward(false));
+    }
+
     const form = uiEl(
       'form',
       {
         className: 'profile-form',
-        onSubmit: async (e) => {
+        onSubmit: (e) => {
           e.preventDefault();
-          try {
-            const nextLang = normalizeStewardLanguage(state.language);
-            const updated = await host.apiFetch('/v1/steward/config', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                enabled: enabledCheck.checked,
-                name: nameInput.value.trim(),
-                language: nextLang,
-                active_provider: provSelect.value,
-                permission_mode: permSelect.value,
-                max_iterations: Number(maxIterInput.value) || 15,
-                temperature: Number(tempInput.value),
-                system_prompt: personaInput.value,
-              }),
-            });
-            state.config = updated;
-            state.profileFormDraft = null;
-            state.language = normalizeStewardLanguage(updated.language || nextLang);
-            persistLanguage(state.language);
-            applyLanguage(state.language);
-            state.selectedProviderId = updated.active_provider;
-            const active = activeProviderObj();
-            state.selectedModel = active?.model || '';
-            state.selectedEffort = active?.effort || '';
-            permissions.setMode(updated.permission_mode);
-            persistPermissionMode(updated.permission_mode);
-            syncLocalizedChrome();
-            renderSheetHeaderControls();
-            renderSheetMessages();
-            renderProfileTabs();
-            state.profileStatusMessage = tr().savedProfile;
-            renderProfileBody();
-          } catch (err) {
-            state.profileStatusMessage = tr().saveError(err.message);
-            renderProfileBody();
-          }
+          void saveSteward(true);
         },
       },
       uiEl(
@@ -632,39 +681,46 @@ export function createStewardProfileDialog(ctx) {
           textContent: String(val),
           onClick: () => {
             limitInput.value = String(val);
+            void saveLimit();
           },
         }),
       ),
     );
 
+    const limitBadge = ShadBadge({ label: `${effectiveLimit} max`, variant: 'agent' });
+    const saveLimit = async () => {
+      const bad = validateStewardField('max_active_missions', limitInput.value);
+      limitInput.toggleAttribute('aria-invalid', Boolean(bad));
+      if (bad) {
+        setStatus(t.maxActiveMissionsInvalid, true);
+        return;
+      }
+      const parsed = Number.parseInt(limitInput.value, 10);
+      try {
+        const updated = await host.apiFetch('/v1/steward/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ max_active_missions: parsed }),
+        });
+        state.config = updated;
+        if (host.refreshHubStatus) {
+          await host.refreshHubStatus();
+        }
+        limitBadge.textContent = `${parsed} max`;
+        setStatus(tr().maxActiveMissionsSaved(parsed), false);
+      } catch (err) {
+        setStatus(tr().saveError(err.message), true);
+      }
+    };
+    limitInput.addEventListener('change', () => void saveLimit());
+
     const limitForm = uiEl(
       'form',
       {
         className: 'profile-form',
-        onSubmit: async (e) => {
+        onSubmit: (e) => {
           e.preventDefault();
-          const parsed = Number.parseInt(limitInput.value, 10);
-          if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) {
-            state.profileStatusMessage = t.maxActiveMissionsInvalid;
-            renderProfileBody();
-            return;
-          }
-          try {
-            const updated = await host.apiFetch('/v1/steward/config', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ max_active_missions: parsed }),
-            });
-            state.config = updated;
-            if (host.refreshHubStatus) {
-              await host.refreshHubStatus();
-            }
-            state.profileStatusMessage = tr().maxActiveMissionsSaved(parsed);
-            renderProfileBody();
-          } catch (err) {
-            state.profileStatusMessage = tr().saveError(err.message);
-            renderProfileBody();
-          }
+          void saveLimit();
         },
       },
       uiEl(
@@ -686,7 +742,7 @@ export function createStewardProfileDialog(ctx) {
     const limitCard = ShadCard({
       title: t.maxActiveMissionsTitle,
       description: t.maxActiveMissionsDesc,
-      badge: ShadBadge({ label: `${effectiveLimit} max`, variant: 'agent' }),
+      badge: limitBadge,
       body: limitForm,
     });
 
@@ -736,7 +792,6 @@ export function createStewardProfileDialog(ctx) {
             className: 'btn btn-quiet btn-xs',
             textContent: t.openWorkflowStudioBtn,
             onClick: () => {
-              getProfileDialogEl()?.close();
               host.openWorkflowStudio({ presetId: wfSelect.value || undefined });
             },
           })
@@ -773,9 +828,11 @@ export function createStewardProfileDialog(ctx) {
   }
 
   return {
-    getProfileDialogEl,
+    mountSettings,
+    isMounted,
     openProfileDialog,
-    renderProfileTabs,
     renderProfileBody,
+    refreshHubSection,
+    syncProfileLangSwitcher,
   };
 }

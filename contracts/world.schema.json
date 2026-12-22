@@ -1,0 +1,791 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/world.schema.json",
+  "title": "WorldPack",
+  "description": "Manifest of one world: look, vocabulary, story and map rules built to the shared world-pack template (ADR 0029).",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "era",
+    "version",
+    "requires",
+    "capabilities",
+    "layout",
+    "theme",
+    "map",
+    "story",
+    "terms",
+    "assets"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+    },
+    "name": {
+      "type": "object",
+      "required": [
+        "en",
+        "pl"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "pl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        }
+      }
+    },
+    "era": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "requires": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "expeditions",
+          "sandbox",
+          "conquests"
+        ]
+      }
+    },
+    "layout": {
+      "type": "object",
+      "required": [
+        "defaultView"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "defaultView": {
+          "enum": [
+            "village",
+            "world",
+            "missions",
+            "inbox",
+            "kanban",
+            "orders",
+            "scout",
+            "knowledge",
+            "plans",
+            "settings"
+          ]
+        }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "required": [
+        "stylesheet",
+        "ambient"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "stylesheet": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ambient": {
+          "enum": [
+            "motes",
+            "sakura",
+            "dust"
+          ]
+        }
+      }
+    },
+    "map": {
+      "type": "object",
+      "required": [
+        "roles",
+        "ground",
+        "props",
+        "island"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "island": {
+          "type": "string",
+          "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+          "maxLength": 200
+        },
+        "worldMap": {
+          "type": "string",
+          "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+          "maxLength": 200
+        },
+        "roles": {
+          "type": "object",
+          "required": [
+            "forge",
+            "garrison",
+            "gate",
+            "guildboard",
+            "library",
+            "oak",
+            "posthouse",
+            "watchtower",
+            "windmill"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "forge": {
+              "type": "object",
+              "required": [
+                "sprite",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sprite": {
+                  "type": "string",
+                  "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "object",
+                  "required": [
+                    "en",
+                    "pl"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "pl": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  }
+                }
+              }
+            },
+            "garrison": {
+              "type": "object",
+              "required": [
+                "sprite",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sprite": {
+                  "type": "string",
+                  "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "object",
+                  "required": [
+                    "en",
+                    "pl"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "pl": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  }
+                }
+              }
+            },
+            "gate": {
+              "type": "object",
+              "required": [
+                "sprite",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sprite": {
+                  "type": "string",
+                  "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "object",
+                  "required": [
+                    "en",
+                    "pl"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "pl": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  }
+                }
+              }
+            },
+            "guildboard": {
+              "type": "object",
+              "required": [
+                "sprite",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sprite": {
+                  "type": "string",
+                  "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "object",
+                  "required": [
+                    "en",
+                    "pl"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "pl": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  }
+                }
+              }
+            },
+            "library": {
+              "type": "object",
+              "required": [
+                "sprite",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sprite": {
+                  "type": "string",
+                  "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "object",
+                  "required": [
+                    "en",
+                    "pl"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "pl": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  }
+                }
+              }
+            },
+            "oak": {
+              "type": "object",
+              "required": [
+                "sprite",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sprite": {
+                  "type": "string",
+                  "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "object",
+                  "required": [
+                    "en",
+                    "pl"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "pl": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  }
+                }
+              }
+            },
+            "posthouse": {
+              "type": "object",
+              "required": [
+                "sprite",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sprite": {
+                  "type": "string",
+                  "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "object",
+                  "required": [
+                    "en",
+                    "pl"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "pl": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  }
+                }
+              }
+            },
+            "watchtower": {
+              "type": "object",
+              "required": [
+                "sprite",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sprite": {
+                  "type": "string",
+                  "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "object",
+                  "required": [
+                    "en",
+                    "pl"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "pl": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  }
+                }
+              }
+            },
+            "windmill": {
+              "type": "object",
+              "required": [
+                "sprite",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sprite": {
+                  "type": "string",
+                  "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "object",
+                  "required": [
+                    "en",
+                    "pl"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "pl": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ground": {
+          "type": "object",
+          "required": [
+            "grass",
+            "plaza",
+            "dirt",
+            "water",
+            "bridge"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "grass": {
+              "type": "string",
+              "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+              "maxLength": 200
+            },
+            "grassAlt": {
+              "type": "string",
+              "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+              "maxLength": 200
+            },
+            "garden": {
+              "type": "string",
+              "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+              "maxLength": 200
+            },
+            "plaza": {
+              "type": "string",
+              "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+              "maxLength": 200
+            },
+            "dirt": {
+              "type": "string",
+              "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+              "maxLength": 200
+            },
+            "water": {
+              "type": "string",
+              "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+              "maxLength": 200
+            },
+            "bridge": {
+              "type": "string",
+              "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+              "maxLength": 200
+            }
+          }
+        },
+        "props": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "tile",
+              "scale",
+              "anchor"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "tile": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,23}$"
+              },
+              "scale": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 2
+              },
+              "anchor": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          },
+          "maxProperties": 24
+        },
+        "propTiles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+            "maxLength": 200
+          },
+          "maxProperties": 24
+        },
+        "darkTint": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16777215
+        },
+        "worldMapSlots": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "x",
+              "y",
+              "name"
+            ],
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "name": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "en",
+                  "pl"
+                ],
+                "properties": {
+                  "en": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "pl": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "story": {
+      "type": "object",
+      "required": [
+        "premise",
+        "characters"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "premise": {
+          "type": "object",
+          "required": [
+            "en",
+            "pl"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "en": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            },
+            "pl": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            }
+          }
+        },
+        "characters": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "class"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+              },
+              "name": {
+                "type": "object",
+                "required": [
+                  "en",
+                  "pl"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "en": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "pl": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  }
+                }
+              },
+              "class": {
+                "type": "object",
+                "required": [
+                  "en",
+                  "pl"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "en": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "pl": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  }
+                }
+              },
+              "portrait": {
+                "type": "string",
+                "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+                "maxLength": 200
+              }
+            }
+          }
+        }
+      }
+    },
+    "terms": {
+      "type": "object",
+      "required": [
+        "en",
+        "pl"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxProperties": 256
+        },
+        "pl": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxProperties": 256
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "license",
+          "origin"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^/assets/[A-Za-z0-9_./-]+\\.(webp|png|jpg|css|json)$",
+            "maxLength": 200
+          },
+          "license": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "origin": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "campaigns": {
+      "type": "string",
+      "pattern": "^/assets/worlds/[a-z0-9-]+/campaigns\\.json$",
+      "maxLength": 120
+    },
+    "empireMap": {
+      "type": "string",
+      "pattern": "^/assets/worlds/[a-z0-9-]+/empire-cities\\.json$",
+      "maxLength": 120
+    },
+    "characters": {
+      "type": "string",
+      "pattern": "^/assets/worlds/[a-z0-9-]+/characters\\.json$",
+      "maxLength": 120
+    },
+    "explorers": {
+      "type": "string",
+      "pattern": "^/assets/worlds/[a-z0-9-]+/explorers\\.json$",
+      "maxLength": 120
+    },
+    "landmarks": {
+      "type": "string",
+      "pattern": "^/assets/worlds/[a-z0-9-]+/landmarks\\.json$",
+      "maxLength": 120
+    }
+  }
+}

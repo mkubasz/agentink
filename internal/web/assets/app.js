@@ -11,7 +11,7 @@ import { createMissionsController } from '/assets/missions.js';
 import { createKnowledgeController } from '/assets/knowledge.js';
 import { createModulesDialog } from '/assets/modules.js';
 import { createStewardController } from '/assets/steward.js';
-import { panelText } from '/assets/steward/i18n.js';
+import { applyPanelI18n, panelText } from '/assets/steward/i18n.js';
 import { createWorldMapController } from '/assets/app/world-map.js';
 import {
   BUILDING_CATALOG,
@@ -51,9 +51,17 @@ import { createInboxView } from '/assets/app/inbox.js';
 import { createOrdersController } from '/assets/app/orders.js';
 import { createZenController } from '/assets/app/zen-controller.js';
 import { ZEN_MODE_STORAGE_KEY, loadZenPreference, saveZenPreference } from '/assets/app/zen-state.js';
+import { createSettingsView } from '/assets/app/settings.js';
+import { createEmpireMapView } from '/assets/app/empire-map-view.js';
+import { getEmpireMap } from '/assets/app/campaigns.js';
+import { createCampaignsView } from '/assets/app/campaigns-view.js';
+import { createWorldController } from '/assets/app/world-controller.js';
+import { worldName, worldPremise, worlds } from '/assets/app/worlds.js';
+import { parseSettingsHash, settingsHash } from '/assets/settings/registry.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const RAIL_VIEWS = ['village', 'world', 'missions', 'inbox', 'kanban', 'orders', 'scout', 'knowledge', 'plans'];
+/* The first nine are the 1-9 shortcuts; settings sits after them and opens with ",". */
+const RAIL_VIEWS = ['village', 'world', 'missions', 'inbox', 'kanban', 'orders', 'scout', 'knowledge', 'plans', 'settings'];
 const THEME_STORAGE_KEY = 'agentink-color-scheme';
 const DENSITY_STORAGE_KEY = 'agentink-ui-density';
 const VILLAGE_LAYOUT_PREFIX = 'agentink-village-layout-v1:';
@@ -484,6 +492,60 @@ let codeReviewModal = null;
 let missionDialogAttachments = null;
 let stewardController = null;
 
+/* The active world is owned by the server; this controller loads the packs and follows it (ADR 0029). */
+let campaignsView = null;
+let empireMapView = null;
+const worldController = createWorldController({
+  apiFetch: (path, options) => apiFetch(path, options),
+  onChange: () => {
+    applyPanelI18n(document.documentElement.lang || 'en');
+    renderWorldSetting();
+    renderVillageView();
+    renderWorldMap();
+    renderWorldMode();
+    scoutController?.render();
+  },
+});
+
+/* The big Imperium map lives in the World Map view; the Expeditions view keeps the concrete expeditions. */
+let worldMode = 'imperium';
+function renderWorldMode() {
+  const toggle = document.getElementById('world-mode');
+  const host = document.getElementById('world-empire-map');
+  const frame = document.getElementById('world-map-frame');
+  if (!toggle || !host || !frame) return;
+  const has = Boolean(getEmpireMap(worlds.getActive()));
+  const imperium = has && worldMode === 'imperium';
+  toggle.hidden = !has;
+  host.hidden = !imperium;
+  frame.classList.toggle('is-covered', imperium);
+  document.getElementById('world-mode-imperium')?.setAttribute('aria-pressed', String(imperium));
+  document.getElementById('world-mode-settlements')?.setAttribute('aria-pressed', String(has && !imperium));
+  if (imperium) empireMapView?.render();
+}
+
+function renderWorldSetting() {
+  const select = document.getElementById('settings-world');
+  if (!select) return;
+  const lang = document.documentElement.lang === 'pl' ? 'pl' : 'en';
+  for (const opt of select.options) {
+    opt.textContent = worldName(worlds.get(opt.value), lang) || opt.textContent;
+  }
+  select.value = worlds.getActive();
+  const premise = document.getElementById('settings-world-premise');
+  if (premise) premise.textContent = worldPremise(worlds.activeWorld(), lang);
+  for (const btn of document.querySelectorAll('[data-village-theme-btn]')) {
+    const on = btn.dataset.villageThemeBtn === worlds.getActive();
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  }
+}
+const settingsView = createSettingsView({
+  getLanguage: () => document.documentElement.lang || 'en',
+  getHubStatus: () => state.hubStatus,
+  onRetry: () => void stewardController?.loadConfig(),
+});
+
 function openFileInCodeMirror(opts) {
   if (!codeReviewModal) return;
   void codeReviewModal.openFile({
@@ -728,12 +790,16 @@ function refreshInbox() {
       if (ac.signal.aborted) return;
 
       state.hubStatus = status;
+      hubStatusChanged();
       state.worldPendingInbox = worldPendingInbox || [];
       state.inbox = sameAsPending ? state.worldPendingInbox : (filteredInbox || []);
 
       renderNavOpenCount();
       renderInbox();
-      if (state.view === 'world') renderWorldMap();
+      if (state.view === 'world') {
+        renderWorldMap();
+        renderWorldMode();
+      }
       if (state.view === 'village') renderVillageView();
       if (state.view === 'kanban') {
         renderSideQuests();
@@ -795,6 +861,12 @@ function updateDocumentTitle() {
   document.title = total > 0 ? `(${total}) ${baseTitle}` : baseTitle;
 }
 
+/* The Settings view shows live hub facts (About, the Hub card). */
+function hubStatusChanged() {
+  settingsView.renderAbout();
+  stewardController?.refreshSettingsHub?.();
+}
+
 function switchView(name, updateHash = true, opts = {}) {
   if (!RAIL_VIEWS.includes(name)) return Promise.resolve();
   if (state.zenMode && updateHash) {
@@ -814,7 +886,7 @@ function switchView(name, updateHash = true, opts = {}) {
     }
     if (updateHash) {
       try {
-        history.replaceState(null, '', viewToHash(name));
+        history.replaceState(null, '', name === 'settings' ? settingsHash(opts.section || '') : viewToHash(name));
       } catch {
         // Ignore history errors in restricted contexts.
       }
@@ -824,6 +896,9 @@ function switchView(name, updateHash = true, opts = {}) {
     knowledgeController.setVisible(!state.zenMode && name === 'knowledge');
     if (name === 'orders' && !ordersController.isLoaded()) {
       void ordersController.load();
+    }
+    if (name === 'settings') {
+      settingsView.show(opts.section || parseSettingsHash(window.location.hash) || '');
     }
     renderAllViews();
     stewardController?.refreshContextTray?.();
@@ -975,6 +1050,7 @@ async function refreshAll() {
     ]);
 
     state.hubStatus = status ?? null;
+    hubStatusChanged();
     state.projects = projects ?? [];
     state.workflowPresets = presetsResp?.presets ?? [];
     state.workflowsByProject.clear();
@@ -1342,6 +1418,7 @@ function wireSSE() {
       // A malformed event changes nothing; the window reads the map when opened.
     }
   });
+  es.addEventListener('WorldSelected', () => void worldController.sync());
   es.addEventListener('MissionStateChanged', refreshMissions);
   es.addEventListener('MissionRuntimeUpdated', refreshMissions);
   es.addEventListener('MissionBranchChanged', refreshMissions);
@@ -1753,6 +1830,10 @@ function openMissionTimeline(ms) {
 }
 
 const scoutController = createScoutController({
+  onRendered: () => {
+    campaignsView.render();
+    renderWorldMode();
+  },
   apiFetch,
   el,
   openTimeline: (id, heading, metaText) => missionTimeline.open(id, heading, metaText, {
@@ -1767,6 +1848,20 @@ const scoutController = createScoutController({
   copyText: copyTextHelper,
   openQuestionDialog,
   onOpenFile: openFileInCodeMirror,
+});
+
+campaignsView = createCampaignsView({
+  el,
+  getExpeditions: () => scoutController.getExpeditions(),
+  openNewDialog: (preset) => scoutController.openNewDialog(preset),
+  focusExpedition: (id) => scoutController.selectExpedition(id),
+});
+
+empireMapView = createEmpireMapView({
+  el,
+  getTheatres: (placeId) => campaignsView.theatresAt(placeId),
+  onLaunch: (campaign, theatre) => campaignsView.launch(campaign, theatre),
+  onOpenExpedition: (id) => campaignsView.openExpedition(id),
 });
 
 const missionsController = createMissionsController({
@@ -2002,6 +2097,9 @@ function init() {
       if (state.zenMode) return;
       e.preventDefault();
       switchView(RAIL_VIEWS[digit - 1]);
+    } else if (e.key === ',') {
+      e.preventDefault();
+      switchView('settings');
     }
   });
 
@@ -2300,12 +2398,16 @@ function init() {
     refreshHubStatus: async () => {
       try {
         state.hubStatus = await apiFetch('/v1/status');
+        hubStatusChanged();
         syncMissionProfilesAndBanner(false);
       } catch {
         // Ignore transient status refresh error.
       }
     },
     getWorkflowPresets: () => state.workflowPresets || [],
+    openSettings: (section) => void switchView('settings', true, { section }),
+    setSettingsStatus: (message, isError) => settingsView.setStatus(message, isError),
+    setSettingsLoadError: (message) => settingsView.setLoadError(message),
     openWorkflowStudio: (opts) => void openWorkflowStudio(opts),
     getHubStatus: () => state.hubStatus,
     onDockOpenedNarrow: () => {
@@ -2383,16 +2485,49 @@ function init() {
   for (const btn of document.querySelectorAll('.nav-tab')) {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   }
+  settingsView.bind();
 
   document.getElementById('brand-home-btn')?.addEventListener('click', () => {
     switchView(state.projects.length >= 1 ? 'village' : 'world');
   });
 
+  const zoom = window.agentInkNative && window.webkit?.messageHandlers?.agentInkZoom;
+  if (zoom) {
+    const slider = document.getElementById('zoom-slider');
+    const output = document.getElementById('zoom-value');
+    const previewZoom = () => {
+      output.value = `${slider.value}%`;
+      slider.setAttribute('aria-valuetext', output.value);
+    };
+    const applyZoom = () => {
+      previewZoom();
+      zoom.postMessage(slider.valueAsNumber);
+      try {
+        sessionStorage.setItem('agentink-zoom', slider.value);
+      } catch {
+        // Zoom still works in a storage-disabled preview.
+      }
+    };
+    try {
+      slider.value = sessionStorage.getItem('agentink-zoom') || slider.defaultValue;
+    } catch {
+      slider.value = slider.defaultValue;
+    }
+    slider.addEventListener('input', previewZoom);
+    slider.addEventListener('change', applyZoom);
+    document.getElementById('zoom-reset').addEventListener('click', () => {
+      slider.value = slider.defaultValue;
+      applyZoom();
+    });
+    document.getElementById('desktop-zoom').hidden = false;
+    applyZoom();
+  }
+
   /* Density preference (Compact / Normal / Large) in Page Options */
   const applyDensity = (mode) => {
     const clean = mode === 'compact' || mode === 'large' ? mode : 'normal';
     document.documentElement.dataset.density = clean;
-    for (const btn of document.querySelectorAll('[data-density]')) {
+    for (const btn of document.querySelectorAll('button[data-density]')) {
       const active = btn.dataset.density === clean;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
@@ -2408,7 +2543,7 @@ function init() {
   } catch {
     applyDensity('normal');
   }
-  for (const btn of document.querySelectorAll('[data-density]')) {
+  for (const btn of document.querySelectorAll('button[data-density]')) {
     btn.addEventListener('click', () => applyDensity(btn.dataset.density));
   }
 
@@ -2432,6 +2567,7 @@ function init() {
       { kind: 'View', label: 'Knowledge Graph', sub: 'Shortcut 8', run: () => switchView('knowledge') },
       { kind: 'View', label: 'Base Plans', sub: 'Shortcut 9', run: () => switchView('plans') },
       { kind: 'View', label: 'Zen Mode', sub: 'Shortcut ⌘\\', run: () => toggleZenMode() },
+      { kind: 'View', label: 'Settings', sub: 'Shortcut ,', run: () => switchView('settings') },
       { kind: 'Action', label: '+ New Mission', sub: 'Open Garrison', run: () => openMissionDialog(getActiveVillageProject(), { allowGlobal: true }) },
       { kind: 'Action', label: 'Toggle Estate Steward', sub: '⌘.', run: () => stewardController?.toggleSheet?.() },
       { kind: 'Action', label: 'Open AI Visualization Studio', sub: 'Graph / Impact / Canvas', run: () => stewardController?.openVizStudio?.({ mode: 'graph' }) },
@@ -2536,6 +2672,8 @@ function init() {
     }
     if (target !== state.view) {
       switchView(target, false);
+    } else if (target === 'settings') {
+      settingsView.show(parseSettingsHash(window.location.hash) || '');
     } else {
       missionsController.setVisible(target === 'missions');
       knowledgeController.setVisible(target === 'knowledge');
@@ -2544,6 +2682,8 @@ function init() {
   });
 
   document.getElementById('back-to-world-btn').addEventListener('click', () => switchView('world'));
+  document.getElementById('world-mode-imperium')?.addEventListener('click', () => { worldMode = 'imperium'; renderWorldMode(); });
+  document.getElementById('world-mode-settlements')?.addEventListener('click', () => { worldMode = 'settlements'; renderWorldMode(); renderWorldMap(); });
 
   document.getElementById('open-garrison-btn').addEventListener('click', () => {
     const active = getActiveVillageProject();
@@ -2584,7 +2724,7 @@ function init() {
     if (!proj) return;
     const style = document.getElementById('village-style-select')?.value || 'auto';
     const curLayout = getVillageLayout(proj.slug);
-    const theme = overrideTheme || document.getElementById('village-theme-select')?.value || curLayout?.theme || 'forest';
+    const theme = overrideTheme || worlds.getActive() || curLayout?.theme || 'forest';
     state.villageMutationSeq += 1;
     const mySeq = state.villageMutationSeq;
     try {
@@ -2626,18 +2766,13 @@ function init() {
   document.getElementById('shuffle-village-btn')?.addEventListener('click', () => void generateActiveVillage(false));
   document.getElementById('sync-village-wf-btn')?.addEventListener('click', () => void generateActiveVillage(true));
   document.getElementById('village-theme-select')?.addEventListener('change', (e) => {
-    void generateActiveVillage(false, e.target.value);
+    void worldController.select(e.target.value);
   });
   for (const btn of document.querySelectorAll('[data-village-theme-btn]')) {
     btn.addEventListener('click', () => {
-      const nextTheme = btn.dataset.villageThemeBtn;
-      const proj = getActiveVillageProject();
-      if (!proj) return;
-      const cur = getVillageLayout(proj.slug);
-      if (normalizeVillageTheme(cur?.theme) === nextTheme) return;
-      const sel = document.getElementById('village-theme-select');
-      if (sel) sel.value = nextTheme;
-      void generateActiveVillage(false, nextTheme);
+      const next = btn.dataset.villageThemeBtn;
+      if (worlds.getActive() === next) return;
+      void worldController.select(next);
     });
   }
   document.getElementById('open-workflow-studio-btn')?.addEventListener('click', () => {
@@ -2662,6 +2797,25 @@ function init() {
   }
   syncTopbarHeight();
 
+  // Size the map from its actual position after header wrapping and font changes.
+  const frame = document.getElementById('world-map-frame');
+  const canvas = frame?.querySelector('.world-canvas');
+  if (canvas && typeof ResizeObserver === 'function') {
+    const fitMap = () => {
+      if (!frame.getClientRects().length) return;
+      const top = canvas.getBoundingClientRect().top + window.scrollY;
+      const bottom = frame.getBoundingClientRect().bottom - canvas.getBoundingClientRect().bottom;
+      const height = Math.max(200, Math.floor(window.innerHeight - top - bottom - 12));
+      canvas.style.setProperty('--world-canvas-max-h', `${height}px`);
+    };
+    const observer = new ResizeObserver(fitMap);
+    for (const el of document.querySelectorAll('.top-bar, .world-header, #world-empty, #world-chronicle, .rpg-rail')) {
+      observer.observe(el);
+    }
+    window.addEventListener('resize', fitMap);
+    fitMap();
+  }
+
   /* Dismiss <details class="options-menu"> popovers on outside click (Escape is handled in unified priority handler above). */
   document.addEventListener('click', (e) => {
     for (const menu of document.querySelectorAll('details.options-menu[open]')) {
@@ -2671,8 +2825,6 @@ function init() {
 
   const guideDialog = document.getElementById('guide-dialog');
   document.getElementById('guide-btn')?.addEventListener('click', () => {
-    const optMenu = document.getElementById('page-options-menu');
-    if (optMenu) optMenu.open = false;
     if (guideDialog && !guideDialog.open) guideDialog.showModal();
   });
   document.getElementById('guide-add-city-btn')?.addEventListener('click', () => {
@@ -2932,7 +3084,10 @@ function init() {
   document.getElementById('s-log-form').addEventListener('submit', submitSpecLog);
 
   wireSSE();
-  void refreshAll();
+  document.getElementById('settings-world')?.addEventListener('change', (e) => {
+    void worldController.select(e.target.value).catch((err) => showBanner(`Could not change the world: ${err.message}`, 'error'));
+  });
+  void worldController.boot().finally(() => refreshAll());
   void ordersController.load();
 }
 

@@ -13,10 +13,68 @@
   .brand-sub {
     display: none;
   }
+}
 
-  .world-settlement {
-    width: 176px;
-    padding: 7px 9px;
+/* The map can be much narrower than the viewport in a short or docked window. */
+.world-nodes .world-add-pin.is-corner {
+  left: 8px;
+  right: auto;
+  bottom: 8px;
+}
+
+@container world (max-width: 860px) {
+  .world-settlement,
+  .world-add-pin:not(:only-child) {
+    min-width: 0;
+    width: 23cqi;
+    padding: 5px;
+  }
+
+  .world-settlement-meta,
+  .world-settlement-sub,
+  .world-add-pin:not(:only-child) .world-add-sub {
+    display: none;
+  }
+
+  .world-settlement-top,
+  .world-add-pin {
+    gap: 4px;
+  }
+
+  .world-mini-sprite,
+  .world-add-pin:not(:only-child) .world-add-plus {
+    width: 28px;
+    height: 28px;
+  }
+
+  .world-settlement-name,
+  .world-add-title {
+    font-size: 13px;
+  }
+}
+
+@container world (max-width: 480px) {
+  .world-add-pin:only-child {
+    padding: 4px 8px;
+  }
+
+  .world-add-pin:only-child .world-add-sub {
+    display: none;
+  }
+
+  .world-settlement,
+  .world-add-pin:not(:only-child) {
+    width: min(38px, 14cqi);
+    height: min(38px, 14cqi);
+    padding: 0;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .world-settlement-top > div,
+  .world-settlement .settlers-bar,
+  .world-add-pin:not(:only-child) .world-add-label {
+    display: none;
   }
 }
 
@@ -49,7 +107,7 @@
 
 /* ---------- Modern View Transitions (same-document-transitions) ---------- */
 @layer utilities {
-  .top-bar {
+  :root:not([data-shell]) .top-bar {
     view-transition-name: top-bar;
   }
 
@@ -207,10 +265,6 @@
 
 /* ---------- Responsive Adaptations ---------- */
 @media (max-width: 980px) {
-  .app-workspace {
-    flex-direction: column;
-  }
-
   .app-workspace.is-steward-open {
     padding-right: 0;
   }
@@ -219,43 +273,6 @@
     padding: 12px 12px 36px;
     max-width: 100%;
     min-width: 0;
-  }
-
-  .rpg-rail {
-    position: static;
-    width: 100%;
-    max-width: 100%;
-    height: auto;
-    flex: none;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-    padding: 6px 8px;
-    gap: 6px;
-    scrollbar-width: thin;
-  }
-
-  .rail-sprig,
-  .rail-divider {
-    display: none;
-  }
-
-  .rail-footer {
-    margin-top: 0;
-    margin-left: auto;
-    padding-top: 0;
-    padding-left: 6px;
-    border-top: 0;
-    border-left: 1px dotted var(--input);
-    flex-direction: row;
-  }
-
-  .rpg-rail .nav-tab {
-    flex: 0 0 auto;
-    min-width: 66px;
-    min-height: 50px;
   }
 
   .page-header,
@@ -299,11 +316,6 @@
     z-index: 60;
   }
 
-  .profile-lang-bar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .profile-lang-segmented {
     width: 100%;
   }
@@ -331,13 +343,6 @@
     position: static;
   }
 
-  .village-mobile-buildings {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 10px 4px 2px;
-  }
-
   .quest-board-workspace {
     flex-direction: column;
   }
@@ -354,7 +359,200 @@
   }
 }
 
+/* Keep the rail on desktop and tiled windows; only phone browsers use a row. */
+:root {
+  --rail-w: clamp(78px, 9vw, 102px);
+}
+
+.rpg-rail {
+  padding: 6px clamp(3px, 0.6vw, 8px);
+  gap: clamp(2px, 0.4dvh, 4px);
+}
+
+.rpg-rail .nav-tab {
+  flex: none;
+  min-width: 0;
+  min-height: clamp(40px, 7dvh, 62px);
+  padding: clamp(2px, 0.7dvh, 7px) 2px;
+  font-size: clamp(11px, 1.15vw, 12.5px);
+}
+
+.rpg-rail :is(.ub-icon, .ub-svg) {
+  width: clamp(20px, 3.5dvh, 28px);
+  height: clamp(20px, 3.5dvh, 28px);
+}
+
+.app-workspace > .shell {
+  padding: clamp(6px, 1.4dvh, 12px) clamp(8px, 1.4vw, 18px);
+}
+
+.world-empty {
+  padding: 8px;
+  margin-bottom: 8px;
+}
+
+.world-empty p {
+  margin: 0;
+}
+
+/* The same action is available in the map header and on the map. */
+#world-empty-add-city-btn {
+  display: none;
+}
+
+@media (max-width: 1120px), (max-height: 700px) {
+  :is(.rail-sprig, .top-ctrl-label, .kbd, .brand-sub) {
+    display: none;
+  }
+
+  .top-bar {
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  .stat-badge {
+    padding: 3px 6px;
+    gap: 4px;
+  }
+
+  .stronghold-chronicle {
+    padding: 6px;
+    margin-bottom: 6px;
+  }
+
+  .world-map-frame {
+    padding: 5px;
+  }
+}
+
+@media (max-width: 800px), (max-height: 580px) {
+  :is(.brand-slash, .rail-divider) {
+    display: none;
+  }
+
+  .world-empty .mono-meta {
+    display: none;
+  }
+
+  .world-empty:not([hidden]) + .stronghold-chronicle {
+    display: none;
+  }
+}
+
+@media (max-width: 720px), (max-height: 550px) {
+  :root,
+  :root[data-density="large"] {
+    --rail-w: 50px;
+  }
+
+  .pill-live {
+    display: none;
+  }
+
+  .top-controls {
+    gap: 4px;
+  }
+
+  .top-controls .btn {
+    padding-inline: 7px;
+  }
+
+  :is(.kb-toolbar, .kb-options-body) :is(.kb-toolbar-group, .kb-toolbar-actions, .kb-source-wrap, select) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .rpg-rail .nav-tab.is-active::after {
+    bottom: 1px;
+  }
+
+  .rpg-rail .nav-tab {
+    min-height: 36px;
+  }
+
+  .rpg-rail :is(.rail-label, .nav-project-tag) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .rpg-rail .count-badge {
+    right: 0;
+    top: 0;
+    height: 15px;
+    min-width: 15px;
+    padding: 0 3px;
+  }
+}
+
+@media (max-width: 640px) and (display-mode: browser) {
+  :root:not([data-shell]) .rpg-rail :is(.rail-label, .nav-project-tag) {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  :root:not([data-shell]) .app-workspace {
+    flex-direction: column;
+  }
+
+  :root:not([data-shell]) .rpg-rail {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    flex: none;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 6px 8px;
+    gap: 6px;
+    scrollbar-width: thin;
+  }
+
+  :root:not([data-shell]) :is(.rail-sprig, .rail-divider) {
+    display: none;
+  }
+
+  :root:not([data-shell]) .rail-footer {
+    margin-top: 0;
+    margin-left: auto;
+    padding-top: 0;
+    padding-left: 6px;
+    border-top: 0;
+    border-left: 1px dotted var(--input);
+    flex-direction: row;
+  }
+
+  :root:not([data-shell]) .rpg-rail .nav-tab {
+    flex: 0 0 auto;
+    min-width: 66px;
+    min-height: 50px;
+  }
+}
+
 @media (max-width: 640px) {
+  .quest-banner-controls {
+    position: relative;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #kanban-display-menu {
+    position: static;
+  }
+
+  .kanban-display-pop {
+    left: 0;
+    right: auto;
+    max-width: 100%;
+  }
+
   .top-bar {
     flex-wrap: nowrap;
     padding: 6px 10px;
@@ -417,17 +615,7 @@
     display: none;
   }
 
-  .village-mobile-buildings {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 10px 4px 2px;
-  }
-
   .village-mobile-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
     min-height: 38px;
     padding: 6px 10px;
     border: 1px solid var(--border);
@@ -444,10 +632,6 @@
     background: var(--primary);
     border-color: var(--primary);
     color: var(--primary-fg);
-  }
-
-  .village-mobile-chip.is-alert {
-    border-color: var(--destructive);
   }
 
   .village-mobile-chip-stat {
@@ -467,6 +651,59 @@
 
   .plan-create-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 385px) {
+  .brand-lockup {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .scope-select {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+@media (min-width: 386px) and (max-width: 440px) and (pointer: coarse) {
+  :root:not([data-shell]) .brand-lockup {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+  :root:not([data-shell]) body {
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  }
+
+  :root:not([data-shell]) .top-bar {
+    padding-top: calc(6px + env(safe-area-inset-top, 0px));
+  }
+
+  :root:not([data-shell]) :is(.rpg-rail, .app-workspace > .shell) {
+    padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  }
+
+  :root:not([data-shell]) .steward-sheet {
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+}
+
+@media (pointer: coarse) {
+  :root:not([data-shell]) :is(.top-controls .btn, .brand-home-btn, .scope-select, .area-view-tab) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  :root:not([data-shell]) .rpg-rail .nav-tab {
+    min-height: 44px;
+  }
+
+  :root:not([data-shell]) .scope-select {
+    font-size: 16px;
   }
 }
 

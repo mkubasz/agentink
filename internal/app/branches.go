@@ -13,7 +13,6 @@ import (
 	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
-	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 )
 
@@ -51,8 +50,8 @@ func (a *App) branchRoutes() {
 
 	a.mux.Handle("POST /v1/missions/{id}/push/release", release)
 	a.mux.Handle("POST /v1/missions/{id}/push/drop", drop)
-	a.webMux.Handle("POST /v1/missions/{id}/push/release", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, release))
-	a.webMux.Handle("POST /v1/missions/{id}/push/drop", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, drop))
+	a.webMux.Handle("POST /v1/missions/{id}/push/release", a.launchGuard(release))
+	a.webMux.Handle("POST /v1/missions/{id}/push/drop", a.launchGuard(drop))
 }
 
 // branchHolder and branchView are what a launch and the list know of branches.

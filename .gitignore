@@ -1,5 +1,6 @@
 # binaries and build output
 /bin/
+/.artifacts/
 /inkd
 /ink
 *.test
@@ -32,5 +33,8 @@ __pycache__/
 .DS_Store
 .serena/
 
-# Agent worktrees (Claude Code isolation)
-.claude/worktrees/
+# logs, scratch output and agent worktrees: never commit
+*.log
+*.out
+*.pid
+/.claude/worktrees/

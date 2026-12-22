@@ -9,10 +9,12 @@ export const MAX_BUILDINGS_PER_VILLAGE = 24;
 
 export const THEME_FOREST = 'forest';
 export const THEME_EDO = 'edo';
+export const THEME_ROME = 'rome';
 
 export const VILLAGE_THEMES = [
   { id: THEME_FOREST, label: 'Forest Herbarium', labelPl: 'Leśny zielnik' },
   { id: THEME_EDO, label: 'Old Japan (Edo)', labelPl: 'Dawna Japonia (Edo)' },
+  { id: THEME_ROME, label: 'Ancient Rome', labelPl: 'Starożytny Rzym' },
 ];
 
 export const UNBUILDABLE_KINDS = new Set(['water', 'bridge', 'cliff']);
@@ -21,6 +23,9 @@ export function normalizeTheme(raw) {
   const s = String(raw ?? '').trim().toLowerCase();
   if (s === THEME_EDO || s === 'japan' || s === 'feudal-japan' || s === 'sengoku' || s === 'kyoto') {
     return THEME_EDO;
+  }
+  if (s === THEME_ROME || s === 'roman' || s === 'ancient-rome' || s === 'rzym') {
+    return THEME_ROME;
   }
   return THEME_FOREST;
 }
@@ -207,6 +212,19 @@ function nextRand(state) {
   return state.v / 4294967296;
 }
 
+/* Edge and inner decoration per world; the ids are the prop names of each world pack (ADR 0029). */
+function pickEdgeProp(theme, r) {
+  if (theme === THEME_EDO) return r < 0.42 ? 'sakura' : r < 0.68 ? 'bamboo' : r < 0.8 ? 'rock' : '';
+  if (theme === THEME_ROME) return r < 0.34 ? 'cypress' : r < 0.6 ? 'umbrella-pine' : r < 0.76 ? 'olive' : r < 0.84 ? 'rock' : '';
+  return r < 0.48 ? 'pine' : r < 0.72 ? 'oak' : r < 0.82 ? 'bush' : '';
+}
+
+function pickInnerProp(theme, r) {
+  if (theme === THEME_EDO) return r < 0.07 ? 'flowers' : 'lantern';
+  if (theme === THEME_ROME) return r < 0.07 ? 'column-ruin' : 'statue';
+  return 'flowers';
+}
+
 export function synthesizeFallbackTerrain(layout, seed = 'herbarium') {
   if (Array.isArray(layout?.tiles) && layout.tiles.length > 0) {
     return layout.tiles;
@@ -239,21 +257,10 @@ export function synthesizeFallbackTerrain(layout, seed = 'herbarium') {
       const edge = gx === 0 || gy === 0 || gx === size - 1 || gy === size - 1;
       const r = nextRand(rng);
       if (edge && !fronts.has(key)) {
-        if (theme === THEME_EDO) {
-          const prop = r < 0.42 ? 'sakura' : r < 0.68 ? 'bamboo' : r < 0.8 ? 'rock' : '';
-          if (prop) tiles.push({ gx, gy, kind: 'grass', elevation: gy <= 1 ? 1 : 0, prop });
-        } else {
-          const prop = r < 0.48 ? 'pine' : r < 0.72 ? 'oak' : r < 0.82 ? 'bush' : '';
-          if (prop) tiles.push({ gx, gy, kind: 'grass', elevation: gy <= 1 ? 1 : 0, prop });
-        }
+        const prop = pickEdgeProp(theme, r);
+        if (prop) tiles.push({ gx, gy, kind: 'grass', elevation: gy <= 1 ? 1 : 0, prop });
       } else if (!fronts.has(key) && r < 0.14) {
-        tiles.push({
-          gx,
-          gy,
-          kind: 'grass',
-          elevation: 0,
-          prop: theme === THEME_EDO ? (r < 0.07 ? 'flowers' : 'lantern') : 'flowers',
-        });
+        tiles.push({ gx, gy, kind: 'grass', elevation: 0, prop: pickInnerProp(theme, r) });
       }
     }
   }

@@ -1,18 +1,4 @@
-/* --- AgentInk Profile Dialog --- */
-.profile-tabs-bar {
-  display: flex;
-  align-items: center;
-  padding: 10px 18px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-}
-
-.profile-dialog-body {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
+/* --- AgentInk Settings forms (Steward, Providers, Hub) --- */
 .profile-form {
   display: flex;
   flex-direction: column;

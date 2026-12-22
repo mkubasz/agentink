@@ -1,0 +1,26 @@
+[Unit]
+Description=AgentInk local hub
+After=network.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=agentink
+StateDirectory=agentink
+StateDirectoryMode=0700
+RuntimeDirectory=agentink
+RuntimeDirectoryMode=0700
+WorkingDirectory=/var/lib/agentink
+Environment=HOME=/var/lib/agentink
+UMask=0077
+ExecStart=/usr/local/bin/inkd --data /var/lib/agentink --socket /run/agentink/inkd.sock --http-listen 127.0.0.1:11975 --webdav-listen off --obsidian-backup off --rex-bin off --enable-agent-launch=false --steward-offline
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

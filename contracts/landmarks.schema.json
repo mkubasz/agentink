@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/landmarks.schema.json",
+  "title": "AgentInk world landmarks",
+  "description": "Characteristic buildings of a world pack, drawn as 384x384 sprites (INK-44).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "landmarks"
+  ],
+  "properties": {
+    "landmarks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "description",
+          "place",
+          "sprite"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "maxLength": 48
+          },
+          "name": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "en",
+              "pl"
+            ],
+            "properties": {
+              "en": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "pl": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              }
+            }
+          },
+          "kind": {
+            "enum": [
+              "roman",
+              "carthage",
+              "greek",
+              "egypt",
+              "near-east",
+              "gaul"
+            ]
+          },
+          "built": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "description": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "en",
+              "pl"
+            ],
+            "properties": {
+              "en": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "pl": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              }
+            }
+          },
+          "place": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "maxLength": 48
+          },
+          "sprite": {
+            "type": "string",
+            "pattern": "^/assets/worlds/[a-z0-9-]+/landmarks/[a-z0-9-]+\\.webp$",
+            "maxLength": 160
+          }
+        }
+      }
+    }
+  }
+}

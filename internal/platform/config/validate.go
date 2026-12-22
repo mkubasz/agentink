@@ -56,6 +56,7 @@ func (c Config) Validate() error {
 		}
 	}
 
+	errs = append(errs, c.validateTrustProxy()...)
 	errs = append(errs, c.validateWatches()...)
 
 	if err := c.validateWebDir(); err != nil {
@@ -68,6 +69,25 @@ func (c Config) Validate() error {
 // HostLinkOn says whether inkd opens a port for registered machines.
 func (c Config) HostLinkOn() bool {
 	return c.HostListen != "" && !strings.EqualFold(c.HostListen, HTTPOff)
+}
+
+// validateTrustProxy reports what trusted-proxy mode still needs.
+func (c Config) validateTrustProxy() []error {
+	if !c.HTTPTrustProxy {
+		return nil
+	}
+
+	var errs []error
+
+	if len(c.HTTPAllowedHosts) == 0 {
+		errs = append(errs, errors.New("config: http-trust-proxy needs http-allowed-hosts"))
+	}
+
+	if !c.HTTPAllowAny {
+		errs = append(errs, errors.New("config: http-trust-proxy needs http-allow-any (the proxy reaches the listener from outside loopback)"))
+	}
+
+	return errs
 }
 
 // validateWatches reports every watch entry missing its device or path.

@@ -4,6 +4,12 @@
   (contexts, events, slices and the import rule), `docs/adr/0003`
   (provenance), `DESIGN.md` (the "Leśny zielnik" visual theme and e-ink/OCR rules),
   the open spec under `docs/specs/`.
+- **Design documents, always in English:** every non-trivial change needs a
+  spec (`docs/specs/`), a plan (its `## Plan`, or `docs/plans/`), an ADR for
+  each decision that is expensive to reverse, and an updated architecture note
+  (`docs/architecture/`), written in English even when the owner writes Polish,
+  and created before the first code edit. Follow
+  `.agents/skills/design-docs-english/SKILL.md`. `docs/research/` may stay Polish.
 - **Provenance (ADR 0003):** never open a dark-factory or AI Workflow Engine
   source file while writing code here; take concepts from
   `docs/architecture/inventory.md` and formats from the spec flow
@@ -23,6 +29,9 @@
 - **Go style:** the `samber/cc-skills-golang` skills (`golang-project-layout`,
   `golang-lint`, `golang-testing`, `golang-error-handling`, `golang-naming`);
   `.golangci.yml` is the source of truth; `//nolint:<linter> // reason` only.
+- **Go tooling:** use `.agents/skills/go-quality/SKILL.md` for format, lint,
+  diagnostics, and optional SonarQube. Use `.agents/skills/go-performance/SKILL.md`
+  for benchmarks, profiles, and Delve on isolated test data.
 - **Go config, logging, channels & reliability:**
   - **Config:** keep env/flag resolution in `internal/platform/config/` with an
     explicit boot-time `cfg.Validate()` (loud startup errors, never `panic`),

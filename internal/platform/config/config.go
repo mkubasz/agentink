@@ -21,6 +21,9 @@ const (
 	EnvWatch             = "AGENTINK_WATCH"
 	EnvHTTP              = "AGENTINK_HTTP"
 	EnvHostListen        = "AGENTINK_HOST_LISTEN"
+	EnvHTTPAllowAny      = "AGENTINK_HTTP_ALLOW_ANY"
+	EnvHTTPAllowedHosts  = "AGENTINK_HTTP_ALLOWED_HOSTS"
+	EnvHTTPTrustProxy    = "AGENTINK_HTTP_TRUST_PROXY"
 	EnvRender            = "AGENTINK_RENDER"
 	EnvObsidianBackup    = "AGENTINK_OBSIDIAN_BACKUP"
 	EnvObsidianVault     = "AGENTINK_OBSIDIAN_VAULT"
@@ -46,7 +49,7 @@ const (
 	RenderOff                = "off"
 	LogFormatText            = "text"
 	LogFormatJSON            = "json"
-	DefaultHTTPListen        = "127.0.0.1:8090"
+	DefaultHTTPListen        = "127.0.0.1:11975"
 	DefaultMaxActiveMissions = 4
 )
 
@@ -69,6 +72,13 @@ type Config struct {
 	// HostListen is the port for registered machines (ADR 0022), on loopback only;
 	// empty or "off" means no port.
 	HostListen string
+	// HTTPAllowedHosts are extra Host/Origin names the panel accepts besides loopback
+	// (for a reverse proxy such as Traefik); lower-case, may carry a port.
+	HTTPAllowedHosts []string
+	// HTTPTrustProxy asserts an authenticating reverse proxy fronts the listener, so
+	// the loopback-peer and allow-any refusals of LocalLaunchGuard no longer apply
+	// (ADR 0027). Requires HTTPAllowedHosts and HTTPAllowAny.
+	HTTPTrustProxy bool
 	// WebDir optionally serves browser panel assets directly from disk instead of
 	// the embedded FS (development live-reload without rebuilding inkd).
 	WebDir string
@@ -164,6 +174,9 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		RenderOff:         strings.EqualFold(strings.TrimSpace(getenv(EnvRender)), RenderOff),
 		HTTPListen:        first(getenv(EnvHTTP), DefaultHTTPListen),
 		HostListen:        strings.TrimSpace(getenv(EnvHostListen)),
+		HTTPAllowAny:      parseBoolToggle(getenv(EnvHTTPAllowAny)),
+		HTTPAllowedHosts:  ParseHosts(getenv(EnvHTTPAllowedHosts)),
+		HTTPTrustProxy:    parseBoolToggle(getenv(EnvHTTPTrustProxy)),
 		WebDir:            strings.TrimSpace(getenv(EnvWebDir)),
 		ObsidianBackup:    first(getenv(EnvObsidianBackup), "on"),
 		ObsidianVault:     first(getenv(EnvObsidianVault), "Manager"),
@@ -236,6 +249,19 @@ func applyPathDefaults(cfg *Config, home string, getenv func(string) string) {
 
 		cfg.SocketPath = filepath.Join(runtime, "agentink.sock")
 	}
+}
+
+// ParseHosts splits a comma-separated host list into trimmed, lower-case names.
+func ParseHosts(spec string) []string {
+	var out []string
+
+	for _, h := range strings.Split(spec, ",") {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			out = append(out, h)
+		}
+	}
+
+	return out
 }
 
 // ParseSkillDirs splits comma- or path-list-separated skill root directories.

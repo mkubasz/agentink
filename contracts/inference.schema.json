@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/inference.schema.json",
+  "title": "AgentInk encoder inference",
+  "description": "Wire shapes of the encoder inference service (ADR 0031, INK-47): the four documents exchanged over POST /v1/embeddings and POST /v1/rerank. A document is valid when it matches exactly one shape; the shapes are told apart by their required keys.",
+  "oneOf": [
+    { "$ref": "#/$defs/embeddingsRequest" },
+    { "$ref": "#/$defs/embeddingsResponse" },
+    { "$ref": "#/$defs/rerankRequest" },
+    { "$ref": "#/$defs/rerankResponse" }
+  ],
+  "$defs": {
+    "modelId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "description": "A Hugging Face repository id listed by GET /v1/models."
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32000
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompt_tokens", "total_tokens"],
+      "properties": {
+        "prompt_tokens": { "type": "integer", "minimum": 0 },
+        "total_tokens": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "embeddingsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "input"],
+      "properties": {
+        "model": { "$ref": "#/$defs/modelId" },
+        "input": {
+          "oneOf": [
+            { "$ref": "#/$defs/text" },
+            { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/$defs/text" } }
+          ]
+        },
+        "input_type": {
+          "enum": ["query", "document"],
+          "description": "Extension. query applies the model's query prefix or prompt; default document."
+        },
+        "encoding_format": { "const": "float" }
+      }
+    },
+    "embeddingsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "data", "model", "usage"],
+      "properties": {
+        "object": { "const": "list" },
+        "model": { "$ref": "#/$defs/modelId" },
+        "usage": { "$ref": "#/$defs/usage" },
+        "data": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["object", "index", "embedding"],
+            "properties": {
+              "object": { "const": "embedding" },
+              "index": { "type": "integer", "minimum": 0 },
+              "embedding": { "type": "array", "minItems": 1, "items": { "type": "number" } }
+            }
+          }
+        }
+      }
+    },
+    "rerankRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "query", "documents"],
+      "properties": {
+        "model": { "$ref": "#/$defs/modelId" },
+        "query": { "$ref": "#/$defs/text" },
+        "documents": { "type": "array", "minItems": 1, "maxItems": 256, "items": { "$ref": "#/$defs/text" } },
+        "top_n": { "type": "integer", "minimum": 1, "maximum": 256 },
+        "return_documents": { "type": "boolean" }
+      }
+    },
+    "rerankResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "results", "usage"],
+      "properties": {
+        "model": { "$ref": "#/$defs/modelId" },
+        "usage": { "$ref": "#/$defs/usage" },
+        "results": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index", "relevance_score"],
+            "properties": {
+              "index": { "type": "integer", "minimum": 0 },
+              "relevance_score": { "type": "number" },
+              "document": { "$ref": "#/$defs/text" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

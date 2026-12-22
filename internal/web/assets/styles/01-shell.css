@@ -17,6 +17,8 @@
 
 .brand {
   display: flex;
+  flex: 1 1 0;
+  min-width: 0;
   align-items: center;
   gap: 9px;
 }
@@ -831,7 +833,9 @@ dialog::backdrop {
 }
 
 .scope-select {
-  min-width: 148px;
+  min-width: 0;
+  width: clamp(148px, 19vw, 280px);
+  text-overflow: ellipsis;
   font-weight: 700;
 }
 
@@ -869,45 +873,15 @@ dialog::backdrop {
   cursor: pointer;
 }
 
-.options-menu > summary.options-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 34px;
-  min-height: 34px;
-  padding: 0 9px;
+#zoom-slider {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
 }
 
-.options-menu > summary::-webkit-details-marker {
-  display: none;
-}
-
-.options-pop {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 60;
-  width: 268px;
-  background: var(--card-rim);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 12px;
-  box-shadow: var(--shadow-soft);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.options-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.options-row {
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
+#zoom-value {
+  font-variant-numeric: tabular-nums;
 }
 
 .btn-agent {
@@ -1092,7 +1066,7 @@ dialog::backdrop {
 
 .rpg-rail .nav-project-tag {
   font-size: 11px;
-  max-width: 82px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1220,10 +1194,6 @@ dialog.sheet-dialog.cmd-palette-dialog {
 
 .btn-stop-separated {
   margin-left: 10px;
-}
-
-.village-mobile-buildings {
-  display: none;
 }
 
 .steward-sheet-header {

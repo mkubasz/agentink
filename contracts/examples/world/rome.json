@@ -1,0 +1,761 @@
+{
+  "id": "rome",
+  "name": {
+    "en": "Ancient Rome",
+    "pl": "Starożytny Rzym"
+  },
+  "era": "Roman Republic and Empire",
+  "version": "1.0.0",
+  "requires": 1,
+  "capabilities": [
+    "expeditions",
+    "sandbox",
+    "conquests"
+  ],
+  "layout": {
+    "defaultView": "village"
+  },
+  "theme": {
+    "stylesheet": "/assets/worlds/rome/theme.css",
+    "ambient": "dust"
+  },
+  "map": {
+    "island": "/assets/worlds/rome/img/island-empty.jpg",
+    "roles": {
+      "posthouse": {
+        "sprite": "/assets/worlds/rome/sprites/posthouse.webp",
+        "name": {
+          "en": "Mansio",
+          "pl": "Mansio (stacja pocztowa)"
+        }
+      },
+      "guildboard": {
+        "sprite": "/assets/worlds/rome/sprites/guildboard.webp",
+        "name": {
+          "en": "Album Board",
+          "pl": "Tablica Album"
+        }
+      },
+      "watchtower": {
+        "sprite": "/assets/worlds/rome/sprites/watchtower.webp",
+        "name": {
+          "en": "Specula Tower",
+          "pl": "Wieża Specula"
+        }
+      },
+      "windmill": {
+        "sprite": "/assets/worlds/rome/sprites/windmill.webp",
+        "name": {
+          "en": "Aqueduct Works",
+          "pl": "Akwedukt"
+        }
+      },
+      "forge": {
+        "sprite": "/assets/worlds/rome/sprites/forge.webp",
+        "name": {
+          "en": "Fabrica",
+          "pl": "Fabrica (zbrojownia)"
+        }
+      },
+      "gate": {
+        "sprite": "/assets/worlds/rome/sprites/gate.webp",
+        "name": {
+          "en": "Triumphal Arch",
+          "pl": "Łuk triumfalny"
+        }
+      },
+      "oak": {
+        "sprite": "/assets/worlds/rome/sprites/oak.webp",
+        "name": {
+          "en": "Sacred Grove",
+          "pl": "Święty gaj (Lucus)"
+        }
+      },
+      "garrison": {
+        "sprite": "/assets/worlds/rome/sprites/garrison.webp",
+        "name": {
+          "en": "Castra",
+          "pl": "Castra (obóz legionu)"
+        }
+      },
+      "library": {
+        "sprite": "/assets/worlds/rome/sprites/library.webp",
+        "name": {
+          "en": "Tabularium",
+          "pl": "Tabularium"
+        }
+      }
+    },
+    "ground": {
+      "grass": "/assets/worlds/rome/tiles/grass.webp",
+      "grassAlt": "/assets/worlds/rome/tiles/grass-alt.webp",
+      "plaza": "/assets/worlds/rome/tiles/plaza.webp",
+      "dirt": "/assets/worlds/rome/tiles/road.webp",
+      "water": "/assets/worlds/rome/tiles/water.webp",
+      "bridge": "/assets/worlds/rome/tiles/bridge.webp"
+    },
+    "props": {
+      "cypress": {
+        "tile": "cypress",
+        "scale": 0.8,
+        "anchor": 0.88
+      },
+      "umbrella-pine": {
+        "tile": "umbrellaPine",
+        "scale": 0.84,
+        "anchor": 0.88
+      },
+      "olive": {
+        "tile": "olive",
+        "scale": 0.8,
+        "anchor": 0.88
+      },
+      "rock": {
+        "tile": "rock",
+        "scale": 0.48,
+        "anchor": 0.82
+      },
+      "statue": {
+        "tile": "statue",
+        "scale": 0.6,
+        "anchor": 0.86
+      },
+      "column-ruin": {
+        "tile": "columnRuin",
+        "scale": 0.6,
+        "anchor": 0.86
+      },
+      "flowers": {
+        "tile": "olive",
+        "scale": 0.4,
+        "anchor": 0.82
+      }
+    },
+    "propTiles": {
+      "cypress": "/assets/worlds/rome/tiles/cypress.webp",
+      "umbrellaPine": "/assets/worlds/rome/tiles/umbrella-pine.webp",
+      "olive": "/assets/worlds/rome/tiles/olive.webp",
+      "rock": "/assets/worlds/rome/tiles/rock.webp",
+      "statue": "/assets/worlds/rome/tiles/statue.webp",
+      "columnRuin": "/assets/worlds/rome/tiles/column-ruin.webp"
+    },
+    "worldMap": "/assets/worlds/rome/img/world-map.jpg",
+    "worldMapSlots": [
+      {
+        "x": 39,
+        "y": 19,
+        "name": {
+          "en": "Northern Garrison",
+          "pl": "Północny garnizon"
+        }
+      },
+      {
+        "x": 17,
+        "y": 28,
+        "name": {
+          "en": "Western Colony",
+          "pl": "Kolonia zachodnia"
+        }
+      },
+      {
+        "x": 61,
+        "y": 31,
+        "name": {
+          "en": "Eastern Praetorium",
+          "pl": "Praetorium wschodnie"
+        }
+      },
+      {
+        "x": 22,
+        "y": 65,
+        "name": {
+          "en": "Southern Camp",
+          "pl": "Obóz południowy"
+        }
+      },
+      {
+        "x": 44,
+        "y": 60,
+        "name": {
+          "en": "Central Forum",
+          "pl": "Forum centralne"
+        }
+      },
+      {
+        "x": 65,
+        "y": 70,
+        "name": {
+          "en": "Southern Harbour",
+          "pl": "Port południowy"
+        }
+      }
+    ]
+  },
+  "story": {
+    "premise": {
+      "en": "Roads, aqueducts and legions: each repository is a province to be surveyed, won and held, and every agent a soldier of the republic.",
+      "pl": "Drogi, akwedukty i legiony: każde repozytorium to prowincja do rozpoznania, podboju i utrzymania, a każdy agent żołnierzem republiki."
+    },
+    "characters": [
+      {
+        "id": "legionary",
+        "name": {
+          "en": "Legionary",
+          "pl": "Legionista"
+        },
+        "class": {
+          "en": "Soldier agent",
+          "pl": "Agent-żołnierz"
+        }
+      },
+      {
+        "id": "centurion",
+        "name": {
+          "en": "Centurion",
+          "pl": "Centurion"
+        },
+        "class": {
+          "en": "Lead agent",
+          "pl": "Agent dowodzący"
+        },
+        "portrait": "/assets/worlds/rome/sprites/character.webp"
+      }
+    ]
+  },
+  "terms": {
+    "en": {
+      "navScout": "Expeditions",
+      "hScout": "Expeditions and Conquests",
+      "scoutTitle": "Expeditions and Conquests",
+      "kindScout": "Expedition",
+      "statScout": "Expeditions",
+      "newScout": "+ New expedition",
+      "brandSub": "Roman Province & Campaign Hub",
+      "worldQuiet": "All quiet along the frontier roads — the legions await new campaigns.",
+      "expWorld": "Every registered repository is a province of the republic. Select a province to enter its town, buildings and Castra."
+    },
+    "pl": {
+      "navScout": "Wyprawy",
+      "hScout": "Wyprawy i podboje",
+      "scoutTitle": "Wyprawy i podboje",
+      "kindScout": "Wyprawa",
+      "statScout": "Wyprawy",
+      "newScout": "+ Nowa wyprawa",
+      "brandSub": "Prowincja i dowództwo kampanii",
+      "worldQuiet": "Spokój na szlakach granicy — legiony czekają na nowe kampanie.",
+      "expWorld": "Każde zarejestrowane repozytorium to prowincja republiki. Wybierz prowincję, by wejść do jej miasta, budynków i Castra."
+    }
+  },
+  "assets": [
+    {
+      "path": "/assets/worlds/rome/icons/conquests.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/icons/expeditions.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/icons/forum.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/img/island-empty.jpg",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/img/world-map.jpg",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/character.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/forge.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/garrison.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/gate.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/guildboard.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/library.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/oak.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/posthouse.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/watchtower.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/sprites/windmill.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/bridge.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/column-ruin.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/cypress.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/dirt.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/grass-alt.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/grass.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/olive.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/plaza.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/road.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/rock.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/statue.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/umbrella-pine.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/tiles/water.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/campaigns.json",
+      "license": "Original work (project)",
+      "origin": "Campaign content written for INK-44; dates and names are general historical knowledge."
+    },
+    {
+      "path": "/assets/worlds/rome/characters/portrait-caesar.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/figure-caesar.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/portrait-cleopatra.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/figure-cleopatra.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/portrait-hannibal.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/figure-hannibal.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/portrait-marcus-aurelius.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/figure-marcus-aurelius.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/portrait-centurion.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/figure-centurion.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/portrait-legionary.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/figure-legionary.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/portrait-carthaginian.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/figure-carthaginian.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/portrait-gaul.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters/figure-gaul.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/characters.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/characters.json",
+      "license": "Original work (project)",
+      "origin": "Character descriptions written for the Rome world pack; dates and names are general historical knowledge."
+    },
+    {
+      "path": "/assets/worlds/rome/img/empire-map.jpg",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/empire.py (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/empire-cities.json",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/empire.py; marker coordinates are general geographic knowledge (see PROVENANCE.md)"
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/banner-conquered.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/banner-open.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/banner-underway.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/camp.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-horse-se.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-horse-sw.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-ne.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-nw.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-se.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-sw.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-walk-se-1.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-walk-se-2.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-walk-se-3.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-walk-se-4.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-walk-sw-1.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-walk-sw-2.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-walk-sw-3.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/explorer-walk-sw-4.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/icon-banner-conquered.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/icon-banner-open.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/icon-banner-underway.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/icon-camp.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/icon-explorer.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/icon-trireme.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/map-scroll.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/signal-fire.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/supply-cart.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/trireme-se.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers/trireme-sw.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/explorers.json",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/explorers.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/aqueduct.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/capitoline-temple.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/carthage-cothon.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/castra.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/circus-maximus.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/city-gate-walls.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/colosseum.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/domus-villa.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/egyptian-pyramids.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/forum-romanum.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/gallic-oppidum.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/insula.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/jerusalem-temple.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/library-alexandria.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/mausoleum.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/ostia-harbour.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/pantheon.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/parthenon.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/pharos-alexandria.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/theatre.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/thermae.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks/triumphal-arch.webp",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    },
+    {
+      "path": "/assets/worlds/rome/landmarks.json",
+      "license": "Original work (project)",
+      "origin": "Generated by scripts/world-art/rome/landmarks.py (INK-45)."
+    }
+  ],
+  "campaigns": "/assets/worlds/rome/campaigns.json",
+  "characters": "/assets/worlds/rome/characters.json",
+  "empireMap": "/assets/worlds/rome/empire-cities.json",
+  "explorers": "/assets/worlds/rome/explorers.json",
+  "landmarks": "/assets/worlds/rome/landmarks.json"
+}

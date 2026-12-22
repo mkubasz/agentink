@@ -57,7 +57,7 @@ func (a *App) workspaceFileRoutes() {
 	a.mux.Handle("POST /v1/system/pick-folder", pickFolder)
 	a.mux.Handle("POST /v1/projects/{slug}/install", installProject)
 
-	guard := func(h http.Handler) http.Handler { return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, h) }
+	guard := func(h http.Handler) http.Handler { return a.launchGuard(h) }
 	a.webMux.Handle("POST /v1/attachments", guard(upload))
 	a.webMux.Handle("GET /v1/attachments/{id}/{name}", guard(serveAttach))
 	a.webMux.Handle("GET /v1/files/content", guard(fileContent))

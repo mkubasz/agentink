@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+    deb-systemd-helper unmask agentink-web.service
+    if deb-systemd-helper --quiet was-enabled agentink-web.service; then
+        deb-systemd-helper enable agentink-web.service
+    else
+        deb-systemd-helper update-state agentink-web.service
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        action=start
+        if [ -n "${2:-}" ]; then action=restart; fi
+        deb-systemd-invoke "$action" agentink-web.service
+    fi
+fi

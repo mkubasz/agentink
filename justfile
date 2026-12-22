@@ -20,6 +20,116 @@ build:
 # Build bin/ink-linux-arm64 and bin/ink-linux-amd64, for a VPS (no cgo, one file).
 build-linux:
     for a in arm64 amd64; do GOOS=linux GOARCH=$a CGO_ENABLED=0 {{go}} build -ldflags "{{ldflags}}" -o bin/ink-linux-$a ./cmd/ink; done
+# Build both Linux editions as curl archives, DEBs and AppImages.
+packages:
+    bash installer/build.sh
+
+# Build the optional GPUI Kit window and its private copy of the hub.
+gpui-build:
+    {{go}} build -ldflags "{{ldflags}}" -o bin/gpui/inkd ./cmd/inkd
+    cargo build --locked --manifest-path ui/gpui/Cargo.toml --target-dir ui/gpui/target
+    install -m755 ui/gpui/target/debug/agentink-gpui bin/gpui/agentink-gpui
+
+gpui-preview: gpui-build
+    ./bin/gpui/agentink-gpui --preview
+
+gpui-test: gpui-build
+    cargo test --locked --manifest-path ui/gpui/Cargo.toml --target-dir ui/gpui/target -- --include-ignored
+
+# Build the optional Linux Wails window and its private copy of the hub.
+wails-build:
+    {{go}} build -ldflags "{{ldflags}}" -o bin/wails/inkd ./cmd/inkd
+    {{go}} -C ui/wails build -tags production -o ../../bin/wails/agentink-wails ./cmd/agentink
+
+wails-preview: wails-build
+    ./bin/wails/agentink-wails --preview
+
+wails-test:
+    {{go}} -C ui/wails test -race -count=1 ./...
+
+# Build the Tauri shell and stage matching Go binaries without replacing bin/inkd.
+tauri-build:
+    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --manifest-path ui/tauri/Cargo.toml
+
+# Open an isolated, disposable AgentInk preview, never the live profile.
+tauri-preview: tauri-build
+    AGENTINK_BUILD_VERSION="{{version}}" cargo run --locked --manifest-path ui/tauri/Cargo.toml -- --preview
+
+# Build all three desktop shells: Tauri, GPUI and Wails.
+desktop-build: tauri-build gpui-build wails-build
+
+# Build and open Tauri, GPUI and Wails previews side by side; Ctrl-C closes all three.
+desktop-preview: desktop-build
+    #!/usr/bin/env bash
+    set -u
+    pids=()
+    trap 'kill "${pids[@]}" 2>/dev/null; wait; exit 0' INT TERM
+    AGENTINK_BUILD_VERSION="{{version}}" ./ui/tauri/target/debug/agentink-desktop --preview & pids+=($!)
+    ./bin/gpui/agentink-gpui --preview & pids+=($!)
+    ./bin/wails/agentink-wails --preview & pids+=($!)
+    wait
+
+# ---- Release layout: .artifacts/{packages,install,release}/{linux/{ubuntu,archlinux},mac,windows} ----
+
+# Rebuild every Linux artifact (Ubuntu packages, installer script, binaries) and the Arch package when makepkg exists.
+release-linux: packages
+    @if command -v makepkg >/dev/null; then just package-arch; else echo "makepkg not found: skipping Arch package"; fi
+
+# Arch Linux package from the tarball built by `just packages`.
+package-arch:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out=.artifacts/packages/linux/archlinux
+    mkdir -p "$out" .artifacts/install/linux/archlinux .artifacts/release/linux/archlinux
+    cp .artifacts/packages/linux/ubuntu/agentink-tauri-*-linux-amd64.tar.gz installer/arch/
+    (cd installer/arch && makepkg -f --nodeps && mv ./*.pkg.tar.* "../../$out/")
+    rm -f installer/arch/*.tar.gz
+    install -m755 installer/install-release.sh .artifacts/install/linux/archlinux/
+    cp .artifacts/release/linux/ubuntu/* .artifacts/release/linux/archlinux/
+
+# Native macOS release: run on a Mac (duckdb needs CGO and the Tauri shell needs the macOS toolchain).
+[macos]
+release-mac:
+    mkdir -p .artifacts/release/mac .artifacts/install/mac
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/inkd ./cmd/inkd
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/ink ./cmd/ink
+    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
+    install -m755 ui/tauri/target/release/agentink-desktop .artifacts/release/mac/
+    install -m755 installer/install-release.sh .artifacts/install/mac/
+
+# Native Windows release: run from Git Bash on Windows (needs MinGW-w64 for duckdb CGO).
+[windows]
+release-windows:
+    mkdir -p .artifacts/release/windows .artifacts/install/windows
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/inkd.exe ./cmd/inkd
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/ink.exe ./cmd/ink
+    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
+    install -m755 ui/tauri/target/release/agentink-desktop.exe .artifacts/release/windows/
+    install -m755 installer/install-release.sh .artifacts/install/windows/
+
+# Install the release binaries for this machine's platform into ~/.local/bin.
+[linux]
+install-release:
+    bash installer/install-release.sh .artifacts/release/linux/ubuntu
+[macos]
+install-release:
+    bash installer/install-release.sh .artifacts/release/mac
+[windows]
+install-release:
+    bash installer/install-release.sh .artifacts/release/windows
+
+# Upgrade the OpenShell CLI to the latest stable release (checksum-verified, never a prerelease).
+openshell-upgrade:
+    bash installer/openshell-upgrade.sh
+
+# Show the installed and the latest stable OpenShell version without changing anything.
+openshell-check:
+    bash installer/openshell-upgrade.sh --check
+
+# Build bin/debug/{ink,inkd} for Delve without replacing the normal binaries.
+build-debug:
+    {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o bin/debug/inkd ./cmd/inkd
+    {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o bin/debug/ink ./cmd/ink
 
 # Build and symlink bin/ink and bin/inkd into ~/.local/bin so `ink` is always on PATH.
 install: build
@@ -64,10 +174,97 @@ audit:
     {{go}} vet ./...
     @if command -v govulncheck >/dev/null 2>&1; then govulncheck ./...; else echo "govulncheck not installed (go install golang.org/x/vuln/cmd/govulncheck@latest)"; fi
 
+# Install pinned developer binaries under bin/go-tools, without changing go.mod or PATH.
+go-tools:
+    GOBIN="$PWD/bin/go-tools" {{go}} install github.com/go-delve/delve/cmd/dlv@v1.28.0
+    GOBIN="$PWD/bin/go-tools" {{go}} install golang.org/x/tools/gopls@v0.25.0
+    GOBIN="$PWD/bin/go-tools" {{go}} install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+    GOBIN="$PWD/bin/go-tools" {{go}} install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+
+# Apply the Go formatters in .golangci.yml to selected files or packages.
+[positional-arguments]
+go-fmt *paths:
+    PATH="$PWD/bin/go-tools:$PATH" golangci-lint fmt "$@"
+
+# Check formatting without editing Go files (all packages when no paths are passed).
+[positional-arguments]
+go-fmt-check *paths:
+    PATH="$PWD/bin/go-tools:$PATH" golangci-lint fmt --diff "$@"
+
+# Run the existing Go lint policy, including the tagged e2e packages.
+go-lint:
+    PATH="$PWD/bin/go-tools:$PATH" golangci-lint run ./...
+    PATH="$PWD/bin/go-tools:$PATH" golangci-lint run --build-tags e2e ./e2e/...
+
+# Run only gosec and save a local SARIF report; default to all Go packages.
+[positional-arguments]
+go-sast *packages:
+    @umask 077; mkdir -p .data/go-quality; \
+      if [ "$#" -eq 0 ]; then set -- ./...; fi; \
+      ./bin/go-tools/golangci-lint run --enable-only gosec \
+        --output.sarif.path .data/go-quality/gosec.sarif -- "$@"
+
+# Run the Go quality checks without Python, JavaScript, or SonarQube.
+go-quality: go-fmt-check go-lint
+    {{go}} test -count=1 ./...
+
+# Ask the Go language server to diagnose specific source files.
+[positional-arguments]
+go-diagnostics file *files:
+    ./bin/go-tools/gopls check "$@"
+
+# Launch a build-debug binary in local Delve; pass program flags after --.
+[positional-arguments]
+go-debug binary *args:
+    @case "$1" in ink|inkd) binary="$1";; *) printf 'Choose ink or inkd.\n' >&2; exit 2;; esac; shift; \
+      if [ ! -x "./bin/debug/$binary" ]; then printf 'Run just build-debug first.\n' >&2; exit 1; fi; \
+      exec ./bin/go-tools/dlv exec "./bin/debug/$binary" "$@"
+
+# Debug package tests interactively with Delve; pass test flags after --.
+[positional-arguments]
+go-debug-test package="./internal/agents/domain" *args:
+    ./bin/go-tools/dlv test "$@"
+
+# Repeat a benchmark without running unit tests. Override package, regex, count, and duration as needed.
+[positional-arguments]
+go-bench package="./internal/agents/domain" pattern="ActivityState" count="6" duration="1s":
+    @{{go}} test -run '^$' -bench "$2" -benchmem -count "$3" -benchtime "$4" "$1"
+
+# Compare raw go-bench captures from the same machine and toolchain.
+[positional-arguments]
+go-benchstat before after:
+    ./bin/go-tools/benchstat "$@"
+
+# Capture CPU and heap samples for one package in .data/go-quality.
+[positional-arguments]
+go-profile package="./internal/agents/domain" pattern="FoldActivityState" duration="3s":
+    umask 077; mkdir -p .data/go-quality; {{go}} test -run '^$' -bench "$2" -benchtime "$3" -outputdir "$PWD/.data/go-quality" -o "$PWD/.data/go-quality/profile.test" -cpuprofile cpu.prof -memprofile heap.prof "$1"
+
+# Read CPU or heap profile without opening a listener.
+[positional-arguments]
+go-profile-top kind="cpu":
+    @case "$1" in cpu|heap) {{go}} tool pprof -top .data/go-quality/profile.test ".data/go-quality/$1.prof";; *) printf 'Use cpu or heap.\n' >&2; exit 2;; esac
+
+# Generate a Go coverage report for local analysis (including optional SonarQube).
+go-coverage:
+    mkdir -p .data/go-quality
+    {{go}} test -coverprofile=.data/go-quality/cover.out ./...
+
+# Start the optional SonarQube Community server on loopback only.
+sonar-up:
+    docker compose -f infrastructure/compose.sonar.yml up -d sonarqube
+
+# Analyze Go sources with the official CLI; create a project token in the local UI first.
+sonar-scan:
+    @: "${SONAR_TOKEN:?Export a project token for the local SonarQube server}"
+    docker compose -f infrastructure/compose.sonar.yml run --rm --no-deps scanner
+
+# Stop the optional server without deleting its local data.
+sonar-down:
+    docker compose -f infrastructure/compose.sonar.yml down
+
 # golangci-lint, ruff and mypy.
-lint:
-    golangci-lint run ./...
-    golangci-lint run --build-tags e2e ./e2e/...
+lint: go-lint
     {{uv}} run --project worker ruff check worker
     {{uv}} run --project worker mypy worker/inkworker
     {{uv}} run --project scout-lab ruff check scout-lab
@@ -426,14 +623,14 @@ flow-ink-e2e: build
     echo "flow-ink-e2e: ZZ-1 in qa at once, origin flow in the event log, copier silent, vault written by flow.sh"
 
 # Run free `go test ./internal/app/... -run '^TestOrders'` first; never run in `just gate` or `just e2e`.
-# Optional owner-started live Orders AI smoke (spends model quota via Steward's AIProvider; requires live inkd on 127.0.0.1:8090).
-smoke-orders-live url="http://127.0.0.1:8090" order_id="ord-spec-architect":
+# Optional owner-started live Orders AI smoke (spends model quota via Steward's AIProvider; requires live inkd on 127.0.0.1:11975).
+smoke-orders-live url="http://127.0.0.1:11975" order_id="ord-spec-architect":
     #!/usr/bin/env bash
     set -euo pipefail
     if ! curl -fsS --max-time 3 "{{url}}/healthz/live" >/dev/null 2>&1; then
       echo "smoke-orders-live: no running inkd reachable at {{url}}" >&2
       echo "Start inkd first, for example:" >&2
-      echo "  ./bin/inkd --http-listen 127.0.0.1:8090" >&2
+      echo "  ./bin/inkd --http-listen 127.0.0.1:11975" >&2
       echo "Ensure starter orders exist (open Orders in the panel or POST {{url}}/v1/orders/import with {\"orders\":[],\"seed_defaults\":true}), then re-run:" >&2
       echo "  just smoke-orders-live" >&2
       exit 1
@@ -457,3 +654,66 @@ qa-inkd-offline port="18092" data="/private/tmp/agentink-qa-offline": build
       --rex-bin off \
       --steward-offline
 
+
+# --- Kubernetes: k3d / k3s / k8s (ADR 0027, deploy/k8s/README.md) ---
+
+k8s_cluster := "agentik"
+k8s_image := env("K8S_IMAGE", "agentink:dev")
+
+# Build the hub container image (inkd, ink, Typst 0.15.1).
+k8s-image:
+    docker build -f deploy/container/Dockerfile --build-arg VERSION={{version}} -t {{k8s_image}} .
+
+# Render a kustomize overlay (k3d or cluster) without touching a cluster.
+k8s-render overlay="k3d":
+    kubectl kustomize deploy/k8s/overlays/{{overlay}}
+
+# Create a dedicated k3d cluster with Traefik, import the image and deploy. Never changes your kubectl context.
+# Eviction thresholds are lowered to 5% (the kubelet default imagefs 15% taints a 90%-full workstation disk).
+# Panel: http://agentink.localhost:$K8S_HTTP_PORT, WebDAV: http://dav.agentink.localhost:$K8S_HTTP_PORT.
+k3d-up: k8s-image
+    #!/usr/bin/env bash
+    set -euo pipefail
+    runtime="${XDG_RUNTIME_DIR:-/tmp}"
+    kubeconfig="${K8S_KUBECONFIG:-$runtime/{{k8s_cluster}}.kubeconfig}"
+    port="${K8S_HTTP_PORT:-8088}"
+    if ! k3d cluster list -o json | grep -q '"name": *"{{k8s_cluster}}"'; then
+        k3d cluster create {{k8s_cluster}} --servers 1 --agents 0 --wait \
+            -p "${port}:80@loadbalancer" \
+            --k3s-arg "--kubelet-arg=eviction-hard=imagefs.available<5%,nodefs.available<5%@server:*" \
+            --kubeconfig-update-default=false --kubeconfig-switch-context=false
+    fi
+    k3d kubeconfig get {{k8s_cluster}} > "$kubeconfig"
+    chmod 600 "$kubeconfig"
+    export KUBECONFIG="$kubeconfig"
+    k3d image import {{k8s_image}} -c {{k8s_cluster}}
+    kubectl create namespace agentink --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    if ! kubectl -n agentink get secret agentink-basic-auth >/dev/null 2>&1; then
+        pass="$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)"
+        kubectl -n agentink create secret generic agentink-basic-auth \
+            --from-literal=users="agentink:$(openssl passwd -apr1 "$pass")" >/dev/null
+        creds="$runtime/{{k8s_cluster}}.credentials"
+        (umask 077; printf 'user: agentink\npassword: %s\n' "$pass" > "$creds")
+        echo "created login agentink (password saved to $creds)"
+    fi
+    kubectl apply -k deploy/k8s/overlays/k3d
+    kubectl -n agentink rollout status statefulset/agentink --timeout=180s
+    echo "panel  http://agentink.localhost:${port}"
+    echo "webdav http://dav.agentink.localhost:${port}"
+
+# Delete only the dedicated k3d cluster (and its data volume).
+k3d-down:
+    k3d cluster delete {{k8s_cluster}}
+
+# Install OpenShell (gateway + Agent Sandbox controller) into the dedicated k3d cluster (ADR 0027).
+# Dev-only auth: the gateway accepts unauthenticated users, so keep it reachable from inside the cluster only.
+k8s-openshell:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export KUBECONFIG="${K8S_KUBECONFIG:-${XDG_RUNTIME_DIR:-/tmp}/{{k8s_cluster}}.kubeconfig}"
+    kubectl apply -f https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.15/sandbox.yaml
+    kubectl -n agent-sandbox-system rollout status deploy/agent-sandbox-controller --timeout=120s
+    kubectl create namespace openshell --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    helm upgrade --install openshell oci://quay.io/ai-openshell/charts/openshell --version 0.1.13 \
+        --namespace openshell --set server.auth.allowUnauthenticatedUsers=true --wait --timeout 4m
+    echo "gateway: openshell.openshell.svc:8080 (mTLS client bundle: secret openshell-client-tls)"

@@ -1244,10 +1244,15 @@ func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
 
 	assertContainsEvery(t, "index.html", indexRec.Body.String(), []string{
 		`id="profile-btn"`,
-		`id="profile-dialog"`,
-		`id="profile-dialog-desc"`,
-		`id="profile-tabs"`,
-		`id="profile-dialog-body"`,
+		`data-view="settings"`,
+		`id="view-settings"`,
+		`id="settings-rail"`,
+		`id="settings-pane"`,
+		`id="settings-status"`,
+		`id="settings-search-input"`,
+		`id="settings-body-steward"`,
+		`id="settings-body-providers"`,
+		`id="settings-body-hub"`,
 		`id="steward-fab"`,
 		`Estate Steward`,
 		`id="steward-sheet"`,
@@ -1296,6 +1301,13 @@ func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
 			t.Errorf("%s must not call setAttribute('style', ...)", mod)
 		}
 	}
+
+	assertStewardModuleContents(t, h)
+}
+
+// assertStewardModuleContents checks the texts and rules the Steward's modules and styles must carry.
+func assertStewardModuleContents(t *testing.T, h http.Handler) {
+	t.Helper()
 
 	cssRec := httptest.NewRecorder()
 	h.ServeHTTP(cssRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/styles.css", nil))
@@ -1793,24 +1805,31 @@ func assertINK11ShellAndAreaViews(t *testing.T, html, css, appJS string) {
 		`data-explain="exp-orders"`,
 	})
 
-	// #profile-lang-bar lives exclusively inside #profile-dialog (never in .top-bar or #page-options-menu).
+	// The language switcher lives exclusively in the Settings view (never in .top-bar), and the
+	// old Options popover and Profile dialog are gone (INK-41, ADR 0026).
 	topBarHTML := extractHTMLBlock(t, html, `<header class="top-bar">`, `</header>`)
-	optionsMenuHTML := extractHTMLBlock(t, html, `<details id="page-options-menu"`, `</details>`)
-	profileDialogHTML := extractHTMLBlock(t, html, `<dialog id="profile-dialog"`, `</dialog>`)
+	settingsHTML := extractHTMLBlock(t, html, `<section id="view-settings"`, `</section>
 
-	assertContainsEvery(t, "#profile-dialog", profileDialogHTML, []string{
-		`id="profile-lang-bar"`,
+    <!-- VIEW 6`)
+
+	assertContainsEvery(t, "#view-settings", settingsHTML, []string{
+		`id="prof-st-lang"`,
 		`data-panel-lang="en"`,
 		`data-panel-lang="pl"`,
+		`id="theme-toggle"`,
+		`data-density="compact"`,
+		`id="zoom-slider"`,
 	})
 
-	for _, forbidden := range []string{"profile-lang-bar", "data-panel-lang"} {
+	for _, forbidden := range []string{"prof-st-lang", "data-panel-lang", "theme-toggle", "data-density"} {
 		if strings.Contains(topBarHTML, forbidden) {
-			t.Errorf(".top-bar must not contain %q (language switcher belongs only in #profile-dialog)", forbidden)
+			t.Errorf(".top-bar must not contain %q (it belongs only in #view-settings)", forbidden)
 		}
+	}
 
-		if strings.Contains(optionsMenuHTML, forbidden) {
-			t.Errorf("#page-options-menu must not contain %q (language switcher belongs only in #profile-dialog)", forbidden)
+	for _, gone := range []string{`id="page-options-menu"`, `id="profile-dialog"`, `id="profile-tabs"`} {
+		if strings.Contains(html, gone) {
+			t.Errorf("index.html must not contain %q any more", gone)
 		}
 	}
 
@@ -2155,8 +2174,16 @@ func TestWebHandler_INK14VillageProceduralAndEdoInvariants(t *testing.T) {
 	assertContainsEvery(t, "village-renderer.js", rendererJS, []string{
 		"../vendor/pixi.min.js",
 		"createPixiVillageStage",
+		"./worlds.js",
+		"propSpec",
+		"textureUrls",
+	})
+
+	// Ground and prop textures now come from the world packs (ADR 0029).
+	assertContainsEvery(t, "world manifests", worldManifestsJoined(t, h), []string{
 		"/assets/tiles/forest/grass.webp",
 		"/assets/tiles/edo/bridge.webp",
+		"/assets/worlds/rome/tiles/plaza.webp",
 	})
 
 	assertVillageWebPAssetsServed(t, h)
@@ -2260,14 +2287,14 @@ func TestWebHandler_INK23ZenModeInvariants(t *testing.T) {
 		`hidden`,
 	})
 
-	// Zero PL/EN language switcher inside #view-zen or zen-controller.js (belongs only in #profile-dialog).
+	// Zero PL/EN language switcher inside #view-zen or zen-controller.js (belongs only in #view-settings).
 	for _, forbidden := range []string{"profile-lang-bar", "data-panel-lang"} {
 		if strings.Contains(viewZenHTML, forbidden) {
-			t.Errorf("#view-zen must not contain %q (language switcher belongs only in #profile-dialog)", forbidden)
+			t.Errorf("#view-zen must not contain %q (language switcher belongs only in #view-settings)", forbidden)
 		}
 
 		if strings.Contains(zenControllerJS, forbidden) {
-			t.Errorf("app/zen-controller.js must not render %q (language switcher belongs only in #profile-dialog)", forbidden)
+			t.Errorf("app/zen-controller.js must not render %q (language switcher belongs only in #view-settings)", forbidden)
 		}
 	}
 
@@ -2322,4 +2349,69 @@ func TestWebHandler_INK23ZenModeInvariants(t *testing.T) {
 		"zenController.isInPermissionContext",
 		"activeZenMission",
 	})
+}
+
+func TestWebHandler_INK41SettingsViewInvariants(t *testing.T) {
+	t.Parallel()
+
+	h := web.New(fstest.MapFS{})
+	get := func(path string) string {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", path, rec.Code)
+		}
+
+		return rec.Body.String()
+	}
+
+	assertContainsEvery(t, "styles.css", get("/assets/styles.css"), []string{
+		".settings-layout.is-narrow",
+		".settings-rail",
+		"flex: 0 0 216px",
+		"max-width: 980px",
+		"flex: 0 0 340px",
+	})
+	assertContainsEvery(t, "app.js", get("/assets/app.js"), []string{
+		"createSettingsView",
+		"'settings'",
+		"parseSettingsHash",
+	})
+	assertContainsEvery(t, "settings registry", get("/assets/settings/registry.js"), []string{
+		"SETTINGS_SECTIONS",
+		"filterSections",
+		"currentSectionId",
+	})
+
+	for _, path := range []string{"/assets/app/settings.js", "/assets/settings/registry.js"} {
+		js := get(path)
+		for _, bad := range append(forbiddenDOMSinks(), ".cssText") {
+			if strings.Contains(js, bad) {
+				t.Errorf("%s contains forbidden DOM/CSP sink %q", path, bad)
+			}
+		}
+	}
+}
+
+func worldManifestsJoined(t *testing.T, h http.Handler) string {
+	t.Helper()
+
+	var b strings.Builder
+
+	for _, id := range []string{"forest", "edo", "rome"} {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/worlds/"+id+"/world.json", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("world manifest %s: status %d", id, rec.Code)
+		}
+
+		b.Write(rec.Body.Bytes())
+	}
+
+	return b.String()
 }

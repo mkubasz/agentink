@@ -7,7 +7,6 @@ import (
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
-	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	"github.com/mkubasz/agentink/internal/projects/modulemap"
 )
@@ -22,7 +21,7 @@ func (a *App) moduleRoutes() {
 		mux.HandleFunc("GET /v1/projects/{slug}/modules/shipped", a.handleShippedModules)
 	}
 
-	a.webMux.Handle("PUT /v1/projects/{slug}/modules", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(h.HandlePut)))
+	a.webMux.Handle("PUT /v1/projects/{slug}/modules", a.launchGuard(http.HandlerFunc(h.HandlePut)))
 }
 
 // moduleMarks finds the module a file of a mission's repository belongs to.

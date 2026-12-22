@@ -5,7 +5,7 @@ description: Interact with the local AgentInk hub (inkd) to ask the owner struct
 
 # AgentInk (`ink`)
 
-Use `ink` to collaborate with the owner through the local AgentInk browser hub (`http://127.0.0.1:8090`) and Unix socket (`inkd`) with minimal context overhead.
+Use `ink` to collaborate with the owner through the local AgentInk browser hub (`http://127.0.0.1:11975`) and Unix socket (`inkd`) with minimal context overhead.
 
 ## Mandatory Rule for AgentInk Missions
 
@@ -24,7 +24,7 @@ ink ask --spec-id INK-4 --round-id ink4-r1 --area security --tag browser - <<'EO
   "kind": "decision",
   "title": "Bind panel to loopback only?",
   "options": [
-    {"key": "A", "label": "127.0.0.1:8090", "recommended": true},
+    {"key": "A", "label": "127.0.0.1:11975", "recommended": true},
     {"key": "B", "label": "Tailscale + login"}
   ]
 }

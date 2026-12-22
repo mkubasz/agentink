@@ -142,6 +142,7 @@ type ScoutExpedition struct {
 	ID             string              `json:"id"`
 	Topic          string              `json:"topic"`
 	Objective      string              `json:"objective,omitempty"`
+	CampaignRef    string              `json:"campaign_ref,omitempty"`
 	Project        string              `json:"project,omitempty"`
 	Status         string              `json:"status"`
 	RuntimeMode    string              `json:"runtime_mode"`
@@ -169,6 +170,7 @@ type ScoutExpedition struct {
 type CreateScoutExpeditionRequest struct {
 	Topic        string              `json:"topic"`
 	Objective    string              `json:"objective,omitempty"`
+	CampaignRef  string              `json:"campaign_ref,omitempty"`
 	Project      string              `json:"project,omitempty"`
 	RuntimeMode  string              `json:"runtime_mode,omitempty"`
 	Profile      string              `json:"profile,omitempty"`

@@ -44,6 +44,8 @@ type daemonFlags struct {
 	httpListen        string
 	httpAllowAny      bool
 	hostListen        string
+	httpAllowedHosts  string
+	httpTrustProxy    bool
 	webDir            string
 	render            string
 	obsidianBackup    string
@@ -77,6 +79,8 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.httpListen, "http-listen", "", "loopback host:port for the browser panel & API (default $"+config.EnvHTTP+" or "+config.DefaultHTTPListen+"; off to disable)")
 	fs.BoolVar(&f.httpAllowAny, "http-allow-any", false, "let the HTTP listener bind outside loopback (development only)")
 	fs.StringVar(&f.hostListen, "host-listen", "", "loopback host:port for registered machines, reached through an SSH tunnel (default $"+config.EnvHostListen+" or off)")
+	fs.StringVar(&f.httpAllowedHosts, "http-allowed-hosts", "", "comma-separated extra Host names the panel accepts behind a reverse proxy (default $"+config.EnvHTTPAllowedHosts+")")
+	fs.BoolVar(&f.httpTrustProxy, "http-trust-proxy", false, "an authenticating reverse proxy fronts the panel: lift the mission/file endpoint refusal of --http-allow-any (default $"+config.EnvHTTPTrustProxy+" or false; needs --http-allowed-hosts and --http-allow-any)")
 	fs.StringVar(&f.webDir, "web-dir", "", "serve browser panel assets from disk instead of embed.FS for live dev reload (default $"+config.EnvWebDir+")")
 	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
 	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
@@ -122,17 +126,7 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 }
 
 func applyFlags(cfg *config.Config, f daemonFlags) {
-	if f.httpListen != "" {
-		cfg.HTTPListen = f.httpListen
-	}
-
-	if f.set["http-allow-any"] {
-		cfg.HTTPAllowAny = f.httpAllowAny
-	}
-
-	if f.hostListen != "" {
-		cfg.HostListen = strings.TrimSpace(f.hostListen)
-	}
+	applyListenFlags(cfg, f)
 
 	if f.webDir != "" {
 		cfg.WebDir = strings.TrimSpace(f.webDir)
@@ -167,6 +161,28 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 	}
 
 	applyMissionAndShareFlags(cfg, f)
+}
+
+func applyListenFlags(cfg *config.Config, f daemonFlags) {
+	if f.httpListen != "" {
+		cfg.HTTPListen = f.httpListen
+	}
+
+	if f.set["http-allow-any"] {
+		cfg.HTTPAllowAny = f.httpAllowAny
+	}
+
+	if f.hostListen != "" {
+		cfg.HostListen = strings.TrimSpace(f.hostListen)
+	}
+
+	if f.httpAllowedHosts != "" {
+		cfg.HTTPAllowedHosts = config.ParseHosts(f.httpAllowedHosts)
+	}
+
+	if f.set["http-trust-proxy"] {
+		cfg.HTTPTrustProxy = f.httpTrustProxy
+	}
 }
 
 func applyMissionAndShareFlags(cfg *config.Config, f daemonFlags) {
@@ -244,6 +260,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	logger := config.NewLogger(stderr, cfg.LogLevel, cfg.LogFormat)
+
+	lock, err := lockProfile(cfg.DataDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+
+		return 1
+	}
+	defer func() {
+		if err := lock.Close(); err != nil {
+			logger.Error("release profile lock", "error", err)
+		}
+	}()
 
 	a, err := app.New(cfg, Version, logger)
 	if err != nil {

@@ -5,7 +5,7 @@
 #   openshell sandbox create --name scout-lab --from agentink/scout-lab:latest \
 #     --policy ./scout-lab/openshell-policy.yaml --forward 2718 -- \
 #     marimo edit --headless --host 0.0.0.0 --port 2718 --no-token /sandbox/notebooks/research_lab.py
-FROM ghcr.io/astral-sh/uv:0.13.9 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 FROM python:3.14-slim-bookworm
 
 COPY --from=uv /uv /uvx /bin/

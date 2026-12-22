@@ -20,9 +20,10 @@ export function createScoutDialogs(ctx) {
     render,
   } = ctx;
 
-  function openNewExpeditionDialog() {
+  function openNewExpeditionDialog(preset) {
     const dlg = document.getElementById('scout-new-dialog');
     if (!dlg) return;
+    const fill = preset && typeof preset.topic === 'string' ? preset : null;
 
     const projSel = document.getElementById('sc-project');
     if (projSel) {
@@ -61,6 +62,13 @@ export function createScoutDialogs(ctx) {
     if (errBox) {
       errBox.hidden = true;
       errBox.textContent = '';
+    }
+
+    const refEl = document.getElementById('sc-campaign-ref');
+    if (refEl) refEl.value = fill?.campaignRef ?? '';
+    if (fill) {
+      document.getElementById('sc-topic').value = fill.topic;
+      document.getElementById('sc-objective').value = fill.objective ?? '';
     }
 
     dlg.showModal();
@@ -261,6 +269,7 @@ export function createScoutDialogs(ctx) {
           body: JSON.stringify({
             topic,
             objective: document.getElementById('sc-objective')?.value.trim() || '',
+            campaign_ref: document.getElementById('sc-campaign-ref')?.value || undefined,
             project: document.getElementById('sc-project')?.value || '',
             runtime_mode: runtimeMode,
             profile: document.getElementById('sc-profile')?.value || 'agy',

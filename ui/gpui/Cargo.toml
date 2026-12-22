@@ -1,0 +1,23 @@
+[package]
+name = "agentink-gpui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "x11"] }
+gpui-webview = "=1.0.0"
+wry = "0.57.3"
+tempfile = "3"
+dirs = "6"
+url = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gdk = "0.18"
+webkit2gtk = "2.0.2"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+[profile.dev]
+debug = 0

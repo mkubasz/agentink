@@ -1,0 +1,44 @@
+{
+  "characters": [
+    {
+      "id": "caesar",
+      "name": {
+        "en": "Gaius Julius Caesar",
+        "pl": "Juliusz Cezar"
+      },
+      "kind": "historical",
+      "faction": "rome",
+      "years": "100-44 BC",
+      "role": {
+        "en": "Dictator and conqueror of Gaul",
+        "pl": "Dyktator i zdobywca Galii"
+      },
+      "bio": {
+        "en": "Roman general and statesman who conquered Gaul, won the civil war against Pompey and became dictator. He was assassinated in the Senate on the Ides of March.",
+        "pl": "Rzymski wódz i polityk, który podbił Galię, wygrał wojnę domową z Pompejuszem i został dyktatorem. Zamordowano go w senacie w idy marcowe."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-caesar.webp",
+      "figure": "/assets/worlds/rome/characters/figure-caesar.webp"
+    },
+    {
+      "id": "cleopatra",
+      "name": {
+        "en": "Cleopatra VII",
+        "pl": "Kleopatra VII"
+      },
+      "kind": "historical",
+      "faction": "egypt",
+      "years": "69-30 BC",
+      "role": {
+        "en": "Last queen of Ptolemaic Egypt",
+        "pl": "Ostatnia królowa Egiptu Ptolemeuszy"
+      },
+      "bio": {
+        "en": "Greek-speaking ruler of Egypt who allied herself with Caesar and later with Mark Antony. After their defeat at Actium, Egypt became a Roman province.",
+        "pl": "Władczyni Egiptu mówiąca po grecku, sprzymierzona z Cezarem, a później z Markiem Antoniuszem. Po ich klęsce pod Akcjum Egipt stał się rzymską prowincją."
+      },
+      "portrait": "/assets/worlds/rome/characters/portrait-cleopatra.webp",
+      "figure": "/assets/worlds/rome/characters/figure-cleopatra.webp"
+    }
+  ]
+}

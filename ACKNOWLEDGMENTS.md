@@ -14,6 +14,20 @@ code is not used here (docs/adr/0003):
 
 Third-party software, with licences:
 
+- `github.com/wailsapp/wails/v3` — optional Linux desktop shell (ADR 0024) — MIT, Copyright 2018-Present Lea Anthony.
+  Indirect modules: `github.com/coder/websocket` (ISC), `github.com/ebitengine/purego` (Apache-2.0),
+  `github.com/go-ole/go-ole` (MIT), `github.com/godbus/dbus/v5` (BSD-2-Clause),
+  `golang.org/x/sys` and `golang.org/x/term` (BSD-3-Clause).
+
+- `gpui-kit`, `gpui-webview` — GPUI window and embedded browser adapter (ADR 0025) — Apache-2.0.
+- `gdk` — GTK display synchronization on Linux (ADR 0025) — MIT.
+- `wry`, `url`, `dirs` — WebView policy, URL parsing and local profile paths (ADR 0025) — MIT OR Apache-2.0.
+- `tauri`, `tauri-build`, `tauri-plugin-shell` — native WebView, build integration and Rust-side process control (ADR 0041) — Apache-2.0 OR MIT.
+- `tempfile` — isolated preview profiles (ADR 0041) — MIT OR Apache-2.0.
+- `tokio` — bounded asynchronous sidecar startup (ADR 0041) — MIT.
+- `rustix` — Linux pidfd-based sidecar shutdown (ADR 0042) — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT.
+- [AppImage Type 2 runtime](https://github.com/AppImage/type2-runtime) — MIT and bundled library notices in `installer/AppImage.LICENSE` (ADR 0042).
+
 - `samber/cc-skills-golang` — the Go style skills and the `.golangci.yml`
   in this repository — MIT, Copyright 2026 Samuel Berthe.
 - `github.com/oklog/ulid/v2` — ULIDs for events, questions and pages — Apache-2.0.
@@ -43,4 +57,16 @@ Third-party software, with licences:
 - `google.golang.org/protobuf` (with the generator `protoc-gen-go`) — the link's messages (ADR 0022) — BSD-3-Clause.
 - `google.golang.org/genproto/googleapis/rpc` — the reasons that travel with the link's errors (ADR 0022) — Apache-2.0.
 - `just` (casey/just) — the task runner, a developer tool only (ADR 0009) — CC0-1.0.
+- Delve (`github.com/go-delve/delve`) — optional Go debugger (ADR 0040) — MIT.
+- `golang.org/x/tools/gopls` and `golang.org/x/perf/cmd/benchstat` — Go language
+  server and benchmark statistics, developer tools only (ADR 0040) — BSD-3-Clause.
+- golangci-lint (`github.com/golangci/golangci-lint/v2`) — Go lint and formatting
+  runner, a developer tool only (ADR 0040) — GPL-3.0.
+- SonarQube Community Build and SonarScanner CLI (SonarSource) — optional local
+  analysis in official container images (ADR 0040) — LGPL-3.0 for the server
+  core and scanner; bundled analyzers are under the
+  [Sonar Source-Available License](https://www.sonarsource.com/license/).
 - Go modules and Python packages are listed in `go.mod`, `worker/pyproject.toml`, and `scout-lab/pyproject.toml`; each new one is recorded here with its licence when it lands.
+- Encoder inference service (ADR 0031, INK-47), runtime only in `deploy/encoder-inference/`: `sentence-transformers` 6.3.0 (Apache-2.0), `transformers` 5.27.1 (Apache-2.0), `torch` 2.16.0 CPU (BSD-3-Clause), `huggingface_hub` 2.8.0 (Apache-2.0), `fastapi` 0.168.3 (MIT), `uvicorn` 0.58.0 (BSD-3-Clause), `pydantic` 2.14.4 (MIT), `numpy` 2.5.5 (BSD-3-Clause); tests only: `httpx` 0.29.0 (BSD-3-Clause), `pytest` 9.2.0 (MIT), `jsonschema` 4.26.0 (MIT).
+- NVIDIA OpenShell CLI and gateway chart v0.1.13 (stable, 2026-12-16; ADR 0031) — Apache-2.0.
+- Model weights served by the encoder service (downloaded by the owner, not distributed with the repository or the image; pinned in `deploy/encoder-inference/server/models.lock.json`): `OPI-PIB/PolDense-150M` under the Gemma terms of use (not an OSI licence; local use only until INK-46 question 2 is settled), `sdadas/polish-reranker-base-ranknet`, `Qwen/Qwen3-Embedding-0.6B` and `Qwen/Qwen3-Reranker-0.6B` — Apache-2.0.

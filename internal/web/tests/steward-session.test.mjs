@@ -154,7 +154,7 @@ function installStewardDOM(t) {
     'steward-quick-bar', 'steward-composer-model', 'steward-composer-hint',
     'steward-messages', 'steward-input', 'steward-send-btn', 'steward-stop-btn',
     'steward-clear-btn', 'steward-close-btn', 'steward-context-tray',
-    'steward-decision-prompts', 'profile-dialog', 'profile-tabs', 'profile-dialog-body',
+    'steward-decision-prompts', 'settings-body-steward', 'settings-body-providers', 'settings-body-hub',
   ];
   const byId = new Map(ids.map((id) => {
     const tag = id === 'steward-composer-model' ? 'select' : id.includes('dialog') || id === 'steward-sheet' ? 'dialog' : 'div';
@@ -447,8 +447,12 @@ test('INK-20 T10: profile-dialog Test skips saveProvider when unchanged, saves w
     loadConfig: async () => {},
   });
 
-  dlg.renderProfileBody();
-  const body = $('profile-dialog-body');
+  dlg.mountSettings({
+    steward: $('settings-body-steward'),
+    providers: $('settings-body-providers'),
+    hub: $('settings-body-hub'),
+  });
+  const body = $('settings-body-providers');
   const buttons = findAll(body, 'button');
   const claudeTestBtn = buttons.find((b) => b.textContent === 'Test');
   assert.ok(claudeTestBtn, 'must render Test button');

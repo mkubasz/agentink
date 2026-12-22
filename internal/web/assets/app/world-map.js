@@ -1,8 +1,10 @@
 /* World Map view & Add City CLI generator / native folder installer dialog. */
 
 import { panelText } from '/assets/steward/i18n.js';
+import { worldMapSlots, worlds } from '/assets/app/worlds.js';
 
-/* Q6: 6 non-overlapping clearings on /assets/img/world-map.jpg (4 primary + 2 open hillside slots). */
+/* Q6: 6 non-overlapping clearings on the world map image (the active world's `worldMapSlots` win; these are the fallback);
+   original: /assets/img/world-map.jpg (4 primary + 2 open hillside slots). */
 export const WORLD_SLOTS = [
   { x: 50, y: 21, name: 'North Meadow' },
   { x: 23, y: 51, name: 'West Forest Glade' },
@@ -11,6 +13,10 @@ export const WORLD_SLOTS = [
   { x: 19, y: 23, name: 'Northwest Valley' },
   { x: 74, y: 74, name: 'Southeast Bluff' },
 ];
+
+function activeSlots() {
+  return worldMapSlots(worlds.activeWorld(), document.documentElement.lang) ?? WORLD_SLOTS;
+}
 
 export function slugifyCityName(raw) {
   return String(raw ?? '')
@@ -150,7 +156,7 @@ export function createWorldMapController(ctx) {
               ? `${totalOpenQ} otwartych pytań czeka w osadach.`
               : activeMissionsCount > 0
                 ? `${activeMissionsCount} aktywnych misji agentów pracuje we włościach.`
-                : 'Spokój na leśnych polanach — gotowość do kolejnych wypraw.';
+                : panelText('pl').worldQuiet;
       } else {
         headline =
           totalCrit > 0
@@ -159,7 +165,7 @@ export function createWorldMapController(ctx) {
               ? `${totalOpenQ} open question${totalOpenQ === 1 ? '' : 's'} waiting across your settlements.`
               : activeMissionsCount > 0
                 ? `${activeMissionsCount} agent mission${activeMissionsCount === 1 ? '' : 's'} actively marching across the realm.`
-                : 'All quiet across the forest clearings — ready for new expeditions.';
+                : panelText('en').worldQuiet;
       }
 
       const counterBtn = (val, label, targetView, tone = '') =>
@@ -244,7 +250,7 @@ export function createWorldMapController(ctx) {
       if (emptyBox) emptyBox.hidden = false;
       if (mapFrame) mapFrame.hidden = false;
       if (directorySec) directorySec.hidden = true;
-      const firstSlot = WORLD_SLOTS[0];
+      const firstSlot = activeSlots()[0];
       if (nodesRoot) {
         nodesRoot.replaceChildren(
           el(
@@ -275,9 +281,10 @@ export function createWorldMapController(ctx) {
     if (mapFrame) mapFrame.hidden = false;
     if (directorySec) directorySec.hidden = false;
 
-    const pinned = projectSummaries.slice(0, WORLD_SLOTS.length);
+    const slots = activeSlots();
+    const pinned = projectSummaries.slice(0, slots.length);
     const pins = pinned.map(({ project: p, totals: t, activeMissions }, idx) => {
-      const slot = WORLD_SLOTS[idx];
+      const slot = slots[idx];
       const layout = getVillageLayout(p.slug);
       const isAlert = t.critical > 0 || t.blocked > 0;
       const fillClass = isAlert ? 'settlers-bar-fill is-blocked' : 'settlers-bar-fill';
@@ -301,6 +308,7 @@ export function createWorldMapController(ctx) {
           type: 'button',
           class: `world-settlement${isAlert ? ' is-alert' : ''}`,
           dataset: { settlement: p.slug },
+          title: `${p.name} — ${taskMeta}`,
           style: { left: `${slot.x}%`, top: `${slot.y}%` },
           'aria-label': `Enter ${p.name} Village (${taskMeta})`,
           onClick: () => enterProjectVillage(p.slug),
@@ -317,7 +325,7 @@ export function createWorldMapController(ctx) {
       );
     });
 
-    const nextSlot = WORLD_SLOTS[pinned.length];
+    const nextSlot = slots[pinned.length];
     const addPin = el(
       'button',
       {
@@ -340,10 +348,10 @@ export function createWorldMapController(ctx) {
 
     if (dirCount) {
       dirCount.textContent =
-        state.projects.length > WORLD_SLOTS.length
+        state.projects.length > slots.length
           ? pl
-            ? `${WORLD_SLOTS.length} / ${state.projects.length} na mapie · wszystkie poniżej`
-            : `${WORLD_SLOTS.length} / ${state.projects.length} pinned on map · all listed below`
+            ? `${slots.length} / ${state.projects.length} na mapie · wszystkie poniżej`
+            : `${slots.length} / ${state.projects.length} pinned on map · all listed below`
           : `${pinned.length} / ${state.projects.length}`;
     }
 

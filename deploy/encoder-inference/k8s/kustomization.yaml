@@ -1,0 +1,16 @@
+# Serving path: Deployment + ClusterIP Service + NetworkPolicy (ADR 0031 decision 3).
+# Not included on purpose: Secret encoder-token (create it, see the runbook), the download Job and
+# the optional OpenShell-sandbox ingress policy.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: agentink-inference
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - networkpolicy.yaml
+  - deployment.yaml
+  - service.yaml
+images:
+  - name: agentink-encoder
+    newName: agentink-encoder
+    newTag: 0.1.0
