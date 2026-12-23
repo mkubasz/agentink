@@ -147,7 +147,7 @@ func TestWatchMissions_ZeroIdlePollsAndTransientMissThreshold(t *testing.T) {
 		MissionID: "M1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		if view, ok := m.Get("M1"); ok && view.Status == domain.MissionStatusFinished {
 			return
@@ -186,11 +186,13 @@ func TestWatchMissions_ReconcileOrphansAfterReplay(t *testing.T) {
 
 	w.ReconcileOnce(context.Background())
 
-	m1, _ := m.Get("M1")
-	m2, _ := m.Get("M2")
+	// The first poll may be writing the end of M2 when reconcile comes to it.
+	for _, id := range []string{"M1", "M2"} {
+		waitUntil(func() bool { got, _ := m.Get(id); return got.Status == domain.MissionStatusFailed })
 
-	if m1.Status != domain.MissionStatusFailed || m2.Status != domain.MissionStatusFailed {
-		t.Fatalf("orphans not failed after reconcile: m1=%+v m2=%+v", m1, m2)
+		if got, _ := m.Get(id); got.Status != domain.MissionStatusFailed {
+			t.Errorf("orphan not failed after reconcile: %+v", got)
+		}
 	}
 }
 
@@ -221,7 +223,7 @@ func TestWatchMissions_UnknownAfterRestartIsWatched(t *testing.T) {
 		t.Fatalf("an unknown state ended the mission: %+v", got)
 	}
 
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if got, _ := m.Get("M1"); got.Status == domain.MissionStatusFinished {
 			return
 		}
@@ -259,7 +261,7 @@ func TestWatchMissions_ThreeConsecutiveMissesMarksFailed(t *testing.T) {
 		MissionID: "M3", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b3"},
 	})
 
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		if view, ok := m.Get("M3"); ok && view.Status == domain.MissionStatusFailed {
 			if rt.calls.Load() != 3 || !strings.Contains(view.Reason, "miss 3") {
@@ -395,15 +397,12 @@ func TestWatchMissions_UpdatesLiveShellAndSubagentTelemetry(t *testing.T) {
 		MissionID: "M-TEL", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
-		if view, ok := m.Get("M-TEL"); ok && view.HasShells && view.HasSubagents {
+		// The notice follows the view: a loaded machine shows the gap between them.
+		if view, ok := m.Get("M-TEL"); ok && view.HasShells && view.HasSubagents && notified.Load() > 0 {
 			if view.ShellCount != 1 || view.SubagentCount != 1 || view.Shells[0].PID != 9001 {
 				t.Fatalf("unexpected telemetry view: %+v", view)
-			}
-
-			if notified.Load() < 1 {
-				t.Fatalf("expected OnTelemetryChanged notification, got 0")
 			}
 
 			return

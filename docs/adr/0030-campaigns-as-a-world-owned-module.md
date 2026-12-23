@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-21
-- **Spec:** INK-20; builds on ADR 0029 (world packs)
+- **Spec:** INK-44; builds on ADR 0029 (world packs)
 
 ## Context
 ADR 0029 made worlds data and kept Scout as a core *expeditions* capability. Giving Rome only new

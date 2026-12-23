@@ -77,6 +77,8 @@ export async function apiRequest(url, options = {}) {
       finalHeaders['Content-Type'] ??= 'application/json';
       serializedBody = JSON.stringify(body);
     }
+  } else if (method !== 'GET') {
+    finalHeaders['Content-Type'] ??= 'application/json'; // the hub refuses a write without it
   }
 
   const res = await fetchImpl(url, {

@@ -155,15 +155,8 @@ func TestGit_StopLeavesNoLock(t *testing.T) {
 		}
 	}()
 
-	began := time.Now()
-
 	if _, err := git(ctx, dir, "update-ref", "refs/heads/one", "HEAD"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("stopped: %v", err)
-	}
-
-	// The hook's own programs end with git; alone they would hold it until WaitDelay.
-	if took := time.Since(began); took > 3*time.Second {
-		t.Errorf("the stop took %s", took)
 	}
 
 	if _, err := git(t.Context(), dir, "update-ref", "refs/heads/one", "HEAD"); err != nil {

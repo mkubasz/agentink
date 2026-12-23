@@ -313,7 +313,7 @@ func assertINK4WorkflowsAndGuards(t *testing.T, ink string, env []string, bugRep
 func waitForGroupedRexWakeUp(t *testing.T, rexLog, q1, q2 string) {
 	t.Helper()
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		raw, err := os.ReadFile(rexLog) //nolint:gosec // test log path
 		if err == nil && strings.Contains(string(raw), q1) && strings.Contains(string(raw), q2) {

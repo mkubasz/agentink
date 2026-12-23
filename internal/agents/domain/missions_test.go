@@ -211,6 +211,31 @@ func TestMissions_ReopenTransitionsTerminalBackToRunningAndIndexesSession(t *tes
 	assertReopenedMission(t, m)
 }
 
+// A mission stopped in the queue starts with its first reopen, and no later one moves
+// that start: the hook of its agent may be written down before the hub's own word.
+func TestMissions_FirstReopenOfOneThatNeverStarted(t *testing.T) {
+	t.Parallel()
+
+	m := domain.NewMissions()
+	t0 := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	reopened := func(sec int, commit string, dirty int) {
+		mustApplyMission(t, m, domain.EventMissionReopened, "M1", t0.Add(time.Duration(sec)*time.Second), domain.MissionReopenedData{
+			MissionID: "M1", StartCommit: commit, StartDirty: dirty,
+		})
+	}
+
+	mustApplyMission(t, m, domain.EventMissionQueued, "M1", t0, domain.MissionQueuedData{MissionID: "M1", Project: testProject})
+	mustApplyMission(t, m, domain.EventMissionStopped, "M1", t0.Add(time.Second), domain.MissionStoppedData{MissionID: "M1"})
+	reopened(10, "", 0)
+	reopened(11, "one", 2)
+	reopened(20, "two", 0)
+
+	got, _ := m.Get("M1")
+	if got.StartedAt == nil || !got.StartedAt.Equal(t0.Add(10*time.Second)) || got.StartCommit != "one" || got.StartDirty != 2 {
+		t.Errorf("start = %v at %q with %d, want the first reopen, at one with 2", got.StartedAt, got.StartCommit, got.StartDirty)
+	}
+}
+
 // assertReopenedMission checks that M1 is running again with its exit, finish
 // time and reason cleared and the new handle and model in place.
 func assertReopenedMission(t *testing.T, m *domain.Missions) {

@@ -7,7 +7,7 @@
   "tagline": "DO PRZECZYTANIA · DO ZAZNACZENIA · DO DECYZJI",
   "title": "Mniej rund.\nWięcej pisania.",
   "subtitle": "INK-1 — pakiet decyzji dla fazy OCR i pisma",
-  "source": "docs/specs/INK-1-agentink-foundation.md",
+  "source": "docs/specs/archive/INK-1-agentink-foundation.md",
   "status_banner": {
     "heading": "Status: propozycja, nie zatwierdzony plan.",
     "body": "Ten dokument zbiera otwarte decyzje fazy 4 w jedną całość."
@@ -79,5 +79,5 @@
     "voice_hint": "Powiedz: Akceptuję całość bez zmian albo Q1 A."
   },
   "next_steps": ["Zapis odpowiedzi w YAML i w specu."],
-  "related_docs": ["docs/specs/INK-1-agentink-foundation.md"]
+  "related_docs": ["docs/specs/archive/INK-1-agentink-foundation.md"]
 }

@@ -19,7 +19,7 @@ Everything below is written in **English**, always.
 
 ## Procedure
 
-1. Before editing code, check `docs/specs/` for an open spec that covers the task. If none exists, create one. Questions for the owner go under `## Clarify` (one round, recommended answer first). Inside an AgentInk mission use `agentink-cli ask`, never a blocking prompt.
+1. Before editing code, check `docs/specs/` for an open spec that covers the task. If none exists, create one. Questions for the owner go under `## Clarify` (one round, recommended answer first). Inside an AgentInk mission use `ink ask`, never a blocking prompt.
 2. Write or update the plan in the spec before implementing. Tick tasks as they are done.
 3. Write the ADR as `proposed` when the decision is made; take the next free number and check `docs/adr/` first, numbers must not collide.
 4. Update the architecture note when the structure changed, in the same change set as the code.

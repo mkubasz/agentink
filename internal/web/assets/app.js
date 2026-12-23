@@ -1,8 +1,10 @@
 import { transitionView } from '/assets/core/dom.js';
 import { createTabSync } from '/assets/core/http.js';
 import { formatHubError } from '/assets/core/hub-errors.js';
+import { line } from '/assets/core/plain-text.js';
 import { createRealtimeClient } from '/assets/core/realtime.js';
 import { attachComposerEnhancements } from '/assets/attachments.js';
+import { refreshReviews } from '/assets/app/mission-review.js';
 import { createCodeReviewModal } from '/assets/code-review.js';
 import { renderInlineMarkdown as renderInlineMarkdownShared, renderMarkdown as renderMarkdownShared } from '/assets/markdown.js';
 import { createScoutController } from '/assets/scout.js';
@@ -27,6 +29,8 @@ import {
   resolveGridSize as resolveVillageGridSize,
 } from '/assets/app/village-rules.js';
 import { createMissionDialogController } from '/assets/app/mission-dialog.js';
+import { watchWaits } from '/assets/app/mission-waiting.js';
+import { directoriesLeft } from '/assets/app/mission-worktree.js';
 import { createKanbanPlansViews } from '/assets/app/kanban-plans.js';
 import { createQuestionDialogController, loadAllRoundDrafts } from '/assets/app/question-dialog.js';
 import { createSpecDialogController } from '/assets/app/spec-dialog.js';
@@ -443,7 +447,7 @@ async function apiFetch(path, options = {}) {
 }
 
 let bannerTimer = null;
-function showBanner(msg, kind = 'info') {
+function showBanner(msg, kind = 'info', action = null) {
   const b = document.getElementById('status-banner');
   if (bannerTimer) {
     clearTimeout(bannerTimer);
@@ -458,6 +462,9 @@ function showBanner(msg, kind = 'info') {
   state.bannerKind = kind;
   b.replaceChildren(
     el('span', {}, msg),
+    ...(action
+      ? [el('button', { type: 'button', class: 'btn btn-quiet btn-xs', title: action.title, onClick: () => { showBanner(''); void action.onClick(); } }, action.label)]
+      : []),
     el('button', { type: 'button', class: 'btn btn-quiet btn-xs', onClick: () => showBanner('') }, 'Dismiss'),
   );
   b.hidden = false;
@@ -662,6 +669,8 @@ async function refreshHosts() {
 setInterval(() => {
   if (state.view === 'missions' && state.hosts.length && !document.hidden) void refreshHosts();
 }, HOSTS_POLL_MS);
+
+watchWaits(() => state.missions, () => void refreshMissions());
 
 /* The hub answers a dismissal and a branch action with no body (204/202). */
 async function hostRequest(path, method, body) {
@@ -1332,6 +1341,7 @@ function wireSSE() {
       badge.textContent = labels[next] || next;
     },
     onResync: (reason) => {
+      refreshReviews();
       if (reason === 'reconnect' || reason === 'online') {
         scheduleRefresh();
         refreshOrders();
@@ -1369,7 +1379,7 @@ function wireSSE() {
     let reason = '';
     try {
       const msg = JSON.parse(e.data || '{}');
-      reason = String(msg?.reason || msg?.data?.reason || '').trim();
+      reason = line(msg?.reason || msg?.data?.reason).trim();
     } catch {
       // Fall back to generic message if payload is unparseable.
     }
@@ -1389,6 +1399,9 @@ function wireSSE() {
     'MissionFailed',
     'MissionStopped',
     'MissionReopened',
+    'MissionRequeued',
+    'MissionEndConfirmed',
+    'MissionWorktreeRemoved',
     'ScoutExpeditionCreated',
     'ScoutExpeditionLaunched',
     'ScoutExpeditionStopped',
@@ -1422,6 +1435,9 @@ function wireSSE() {
   es.addEventListener('MissionStateChanged', refreshMissions);
   es.addEventListener('MissionRuntimeUpdated', refreshMissions);
   es.addEventListener('MissionBranchChanged', refreshMissions);
+  for (const evt of ['ReviewCommentPut', 'ReviewCommentRemoved', 'ReviewFinished', 'ReviewDelivered', 'ReviewDeliveryFailed']) {
+    es.addEventListener(evt, refreshReviews);
+  }
   es.addEventListener('OrdersUpdated', refreshOrders);
   es.addEventListener('KnowledgeUpdated', () => {
     if (knowledgeController.isVisible()) {
@@ -1694,6 +1710,9 @@ const {
   sendMissionInput,
   stopMission,
   reopenMission,
+  requeueMission,
+  releaseMission,
+  removeWorktree,
   selectedMissionProject,
   renderMissionDialogMeta,
   renderMissionHistoryInDialog,
@@ -1766,9 +1785,9 @@ const ordersController = createOrdersController({
   copyText: copyTextHelper,
   getMissions: () => state.missions,
   getPendingInbox: () => state.worldPendingInbox,
-  openMissionWithPrompt: (promptText) => {
+  openMissionWithPrompt: (promptText, { model = '' } = {}) => {
     const active = getActiveVillageProject();
-    openMissionDialog(active, { allowGlobal: !active });
+    openMissionDialog(active, { allowGlobal: !active, model });
     const promptEl = document.getElementById('m-prompt');
     if (promptEl) {
       promptEl.value = promptText;
@@ -1885,6 +1904,9 @@ const missionsController = createMissionsController({
   focusMission,
   stopMission,
   reopenMission,
+  requeueMission,
+  releaseMission,
+  removeWorktree,
   sendMissionInput,
   focusExpedition: (id) => scoutController.focusExpedition(id),
   stopExpedition: async (id) => {
@@ -2693,6 +2715,12 @@ function init() {
     openMissionDialog(active, { allowGlobal: !active });
   });
 
+  document.getElementById('hud-directories').addEventListener('click', () => {
+    const [newest] = directoriesLeft(state.missions, getActiveVillageProject()?.slug);
+    if (!newest) return;
+    missionsController.selectRun(newest.mission_id);
+    switchView('missions');
+  });
   document.getElementById('open-modules-btn').addEventListener('click', () => {
     const active = getActiveVillageProject();
     if (active) void modulesDialog.open(active);
@@ -2828,8 +2856,6 @@ function init() {
 
   const guideDialog = document.getElementById('guide-dialog');
   document.getElementById('guide-btn')?.addEventListener('click', () => {
-    const optMenu = document.getElementById('page-options-menu');
-    if (optMenu) optMenu.open = false;
     if (guideDialog && !guideDialog.open) guideDialog.showModal();
   });
   document.getElementById('guide-add-city-btn')?.addEventListener('click', () => {

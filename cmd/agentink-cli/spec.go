@@ -89,7 +89,7 @@ func (c *cli) specList(args []string) error {
 				qPart = fmt.Sprintf(" %dQ", s.OpenQuestions)
 			}
 
-			fmt.Fprintf(&b, "%-8s %-10s %-7s [%d/%d]%s  %s (%s)\n",
+			writeLinef(&b, "%-8s %-10s %-7s [%d/%d]%s  %s (%s)\n",
 				s.ID, s.Column, s.Status, s.TasksDone, s.TasksTotal, qPart, s.Title, s.Project)
 		}
 
@@ -137,16 +137,16 @@ func (c *cli) specShow(args []string) error {
 
 func formatCompactSpec(d api.SpecDetail) string {
 	lines := []string{
-		fmt.Sprintf("%s — %s", d.ID, d.Title),
-		fmt.Sprintf("project: %s · column: %s · step: %s · status: %s · level: %s", d.Project, d.Column, d.Step, d.Status, d.Level),
+		linef("%s — %s", d.ID, d.Title),
+		linef("project: %s · column: %s · step: %s · status: %s · level: %s", d.Project, d.Column, d.Step, d.Status, d.Level),
 	}
 
 	if d.Summary != "" {
-		lines = append(lines, "summary: "+d.Summary)
+		lines = append(lines, linef("summary: %s", d.Summary))
 	}
 
 	if d.PlanID != "" || d.Area != "" {
-		lines = append(lines, fmt.Sprintf("plan: %s · area: %s", emptyDash(d.PlanID), emptyDash(d.Area)))
+		lines = append(lines, linef("plan: %s · area: %s", emptyDash(d.PlanID), emptyDash(d.Area)))
 	}
 
 	var openQs []api.InboxRow
@@ -158,27 +158,27 @@ func formatCompactSpec(d api.SpecDetail) string {
 	}
 
 	if len(openQs) > 0 {
-		lines = append(lines, fmt.Sprintf("open questions (%d):", len(openQs)))
+		lines = append(lines, linef("open questions (%d):", len(openQs)))
 		for _, q := range openQs {
-			lines = append(lines, fmt.Sprintf("  - %s [%s] %s", q.QuestionID, q.Kind, q.Title))
+			lines = append(lines, linef("  - %s [%s] %s", q.QuestionID, q.Kind, q.Title))
 		}
 	}
 
 	if len(d.Tasks) > 0 {
-		lines = append(lines, fmt.Sprintf("tasks (%d/%d done):", d.TasksDone, d.TasksTotal))
+		lines = append(lines, linef("tasks (%d/%d done):", d.TasksDone, d.TasksTotal))
 		for _, t := range d.Tasks {
 			mark := " "
 			if t.Done {
 				mark = "x"
 			}
 
-			lines = append(lines, fmt.Sprintf("  [%s] %d. %s", mark, t.Index, t.Text))
+			lines = append(lines, linef("  [%s] %d. %s", mark, t.Index, t.Text))
 		}
 	}
 
 	if len(lines) > maxCompactSpecLines {
 		dropped := len(lines) - (maxCompactSpecLines - 1)
-		lines = append(lines[:maxCompactSpecLines-1], fmt.Sprintf("... (+%d more; use --full)", dropped))
+		lines = append(lines[:maxCompactSpecLines-1], linef("... (+%d more; use --full)", dropped))
 	}
 
 	return strings.Join(lines, "\n") + "\n"
@@ -222,7 +222,7 @@ func (c *cli) specMove(args []string) error {
 	}
 
 	return c.print(updated, func() string {
-		return fmt.Sprintf("moved %s (%s) -> %s (%s)\n", updated.ID, updated.Project, updated.Column, updated.Status)
+		return linef("moved %s (%s) -> %s (%s)\n", updated.ID, updated.Project, updated.Column, updated.Status)
 	})
 }
 
@@ -258,7 +258,7 @@ func (c *cli) specLog(args []string) error {
 	}
 
 	return c.print(updated, func() string {
-		return fmt.Sprintf("logged %s (%s): %s\n", updated.ID, updated.Project, pos[1])
+		return linef("logged %s (%s): %s\n", updated.ID, updated.Project, pos[1])
 	})
 }
 
@@ -295,7 +295,7 @@ func (c *cli) specLevel(args []string) error {
 	}
 
 	return c.print(updated, func() string {
-		return fmt.Sprintf("level %s (%s): %s\n", updated.ID, updated.Project, pos[1])
+		return linef("level %s (%s): %s\n", updated.ID, updated.Project, pos[1])
 	})
 }
 
@@ -336,7 +336,7 @@ func (c *cli) specNew(args []string) error {
 	}
 
 	return c.print(d, func() string {
-		return fmt.Sprintf("registered %s (%s) in %s\n", d.ID, d.Project, d.Column)
+		return linef("registered %s (%s) in %s\n", d.ID, d.Project, d.Column)
 	})
 }
 

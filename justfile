@@ -131,11 +131,11 @@ install: build
     ln -sf "$PWD/.bin/agentink-service" "$HOME/.local/bin/agentink-service"
     @echo "installed $HOME/.local/bin/agentink-cli and $HOME/.local/bin/agentink-service"
 
-# Go tests, Python test suites (worker + scout-lab), and native Node ESM web tests.
+# Go tests, Python test suites (worker + sandboxes/scout-lab), and native Node ESM web tests.
 test:
     {{go}} test ./... -count=1
     {{uv}} run --project worker pytest -q worker/tests
-    {{uv}} run --project scout-lab pytest -q scout-lab/tests
+    {{uv}} run --project sandboxes/scout-lab pytest -q sandboxes/scout-lab/tests
     just web-test
 
 # Native Node ESM unit tests for internal/web/assets/core (zero node_modules).
@@ -260,8 +260,8 @@ sonar-down:
 lint: go-lint
     {{uv}} run --project worker ruff check worker
     {{uv}} run --project worker mypy worker/inkworker
-    {{uv}} run --project scout-lab ruff check scout-lab
-    {{uv}} run --project scout-lab mypy scout-lab/scout_lab scout-lab/tests
+    {{uv}} run --project sandboxes/scout-lab ruff check sandboxes/scout-lab
+    {{uv}} run --project sandboxes/scout-lab mypy sandboxes/scout-lab/scout_lab sandboxes/scout-lab/tests
     just web-check
 
 # Allowed to name the upstream: this justfile, CLAUDE.md, ACKNOWLEDGMENTS.md, docs/.
@@ -710,3 +710,49 @@ k8s-openshell:
     helm upgrade --install openshell oci://quay.io/ai-openshell/charts/openshell --version 0.1.13 \
         --namespace openshell --set server.auth.allowUnauthenticatedUsers=true --wait --timeout 4m
     echo "gateway: openshell.openshell.svc:8080 (mTLS client bundle: secret openshell-client-tls)"
+
+smoke-worktree-claude: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p .data/qa/INK-27
+    TMP=$(mktemp -d /private/tmp/ink-worktree.XXXXXX)
+    SOCK="$TMP/agentink-service.sock"; REPO="$TMP/shop"; MID=""
+    agentink-cli() { ./.bin/agentink-cli --socket "$SOCK" "$@"; }
+    cleanup() {
+      [ -z "$MID" ] || agentink-cli mission stop "$MID" --json >/dev/null 2>&1 || true
+      if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi
+      rm -rf "$TMP"
+    }
+    trap cleanup EXIT
+    git init -q -b main "$REPO"
+    git -C "$REPO" config user.name smoke; git -C "$REPO" config user.email smoke@example.invalid; git -C "$REPO" config commit.gpgsign false
+    printf '# shop\n' >"$REPO/README.md"; git -C "$REPO" add -A; git -C "$REPO" commit -qm base
+    echo "smoke-worktree-claude: first answer Claude's question about trust for $REPO, then leave it with /exit"
+    (cd "$REPO" && AGENTINK_HOOK_DISABLE=1 claude) || true
+    BEFORE=$(git -C "$REPO" status --porcelain) # that session's MCP servers may write here, as Serena does with .serena/
+    ./.bin/agentink-service --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/agentink-service.log" 2>&1 &
+    INKD_PID=$!
+    for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
+    agentink-cli project add "$REPO" --slug shop --orchestrator rex --json >/dev/null
+    MID=$(agentink-cli mission launch --project shop --profile claude --worktree --skip-permissions "Create the file price.txt with the text 5, commit it with the message 'feat: price', and stop." --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
+    BRANCH="agentink/$MID"
+    echo "smoke-worktree-claude: mission $MID launched, waiting for its commit (up to 180 s)"
+    started() { agentink-cli mission show "$MID" --json 2>/dev/null | python3 -c 'import json,sys; sys.exit(not json.load(sys.stdin)["records"])'; }
+    for _ in $(seq 1 20); do started && break; sleep 1; done
+    SCREEN="" # a mission starts in a second or two; one that has not may be asking something
+    started || SCREEN=$(rex capture -s agentink-shop 2>&1 | grep -v '^ *$' | tail -40)
+    [ -z "$SCREEN" ] || echo "smoke-worktree-claude: the agent has not started after 20 s; its screen is kept, answer it if it asks"
+    for _ in $(seq 1 90); do
+      [ "$(git -C "$REPO" log -1 --format=%s "$BRANCH" 2>/dev/null)" = "feat: price" ] && break
+      sleep 2
+    done
+    {
+      echo "=== smoke-worktree-claude ($(date -u +%Y-%m-%dT%H:%M:%SZ)) mission $MID ==="
+      git -C "$REPO" log --format='%h %s' "main..$BRANCH"
+      agentink-cli mission show "$MID" --json | python3 -c 'import json,sys; print("timeline:", " ".join(r["kind"] for r in json.load(sys.stdin)["records"]))'
+      [ -z "$SCREEN" ] || printf 'screen after 20 s without a start:\n%s\n' "$SCREEN"
+    } | tee -a .data/qa/INK-27/smoke-worktree-claude.txt
+    [ "$(git -C "$REPO" log --format=%s "main..$BRANCH")" = "feat: price" ] || { echo "smoke-worktree-claude: no commit on $BRANCH; look at the mission's pane" >&2; exit 1; }
+    [ -z "$SCREEN" ] || { echo "smoke-worktree-claude: the agent did not start by itself; see its screen above" >&2; exit 1; }
+    AFTER=$(git -C "$REPO" status --porcelain)
+    [ "$AFTER" = "$BEFORE" ] || { echo "smoke-worktree-claude: the project folder was changed: was [$BEFORE], is [$AFTER]" >&2; exit 1; }

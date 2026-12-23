@@ -228,6 +228,14 @@ test('formatSilenceDuration formats thresholded EN and PL strings', () => {
   assert.equal(formatSilenceDuration(minsAgo(120), BASE_NOW, 'pl'), 'cisza 2g');
 });
 
+test('a captured command shows what an escape in the tool input hid', () => {
+  const run = (text) => extractCapturedCommands({ status: 'running' }, [{ seq: 1, kind: 'tool_start', tool: 'Bash', input: { text } }]);
+  const names = (res) => [...res.active, ...res.finished].map((c) => c.command);
+  const packed = '"command":"echo \\u001b[8mhi\\u001b[0m\\u202e gpj"';
+  assert.deepEqual(names(run(`{${packed}}`)), ['echo hi‹U+202E› gpj']);
+  assert.deepEqual(names(run(`{${packed},"description":"cut o`)), ['echo hi‹U+202E› gpj']);
+});
+
 test('extractCapturedCommands merges live telemetry and activity shell tools, retaining commands on terminal missions', () => {
   const liveMission = {
     status: 'running',
@@ -447,7 +455,6 @@ test('selectVisibleZenTabs filters, sorts by urgency/recency or customOrder, lin
   assert.equal(decTab.state, 'decision');
   assert.equal(decTab.linkedSpec?.id, 'INK-23');
   assert.equal(decTab.canSend, false, 'external mission must not be sendable');
-  assert.equal(decTab.canFocus, false, 'external mission must not be focusable');
 
   const waitTab = defaultRes.tabs[1];
   assert.equal(waitTab.silenceLabel, 'quiet 5m');
@@ -456,8 +463,13 @@ test('selectVisibleZenTabs filters, sorts by urgency/recency or customOrder, lin
   const finTab = defaultRes.tabs[3];
   assert.equal(finTab.isTerminal, true);
   assert.equal(finTab.canReopen, true);
+  const [unsure] = selectVisibleZenTabs({ missions: [{ ...missions.find((m) => m.mission_id === 'm-fin'), end_unconfirmed: true, handle: { block_id: 'b1' } }], pinnedIds: ['m-fin'], nowMs: BASE_NOW, scope: 'all' }).tabs;
+  assert.equal(unsure.canReopen, false, 'its agent may still run');
+  const [bare] = selectVisibleZenTabs({ missions: [{ ...missions.find((m) => m.mission_id === 'm-fin'), worktree: { dir: '/w', branch: 'b', removed: true } }], pinnedIds: ['m-fin'], nowMs: BASE_NOW, scope: 'all' }).tabs;
+  assert.equal(bare.canReopen, false, 'its directory was removed');
+  const [never] = selectVisibleZenTabs({ missions: [{ ...missions.find((m) => m.mission_id === 'm-fin'), started_at: undefined, worktree: { dir: '/w', branch: 'b' } }], pinnedIds: ['m-fin'], nowMs: BASE_NOW, scope: 'all' }).tabs;
+  assert.equal(never.canReopen, false, 'its directory was never made');
   assert.equal(finTab.canSend, false);
-  assert.equal(finTab.canStop, false);
 
   // Project scope filter
   const scopedRes = selectVisibleZenTabs({

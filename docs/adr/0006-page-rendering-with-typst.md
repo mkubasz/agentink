@@ -1,8 +1,8 @@
 # 0006 — Page rendering with Typst, answer zones from the template
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-22, at INK-1's close: in force since it was written)
 - **Date:** 2026-11-01
-- **Spec:** docs/specs/INK-1-agentink-foundation.md · **Decision point:** settled by the brief; `typst query` deprecation verified
+- **Spec:** docs/specs/archive/INK-1-agentink-foundation.md · **Decision point:** settled by the brief; `typst query` deprecation verified
 
 ## Context
 

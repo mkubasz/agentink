@@ -154,6 +154,7 @@ const LAUNCHED = { mission_id: 'mis-new', project: 'agentink', profile: 'claude'
 function launchHarness(t, { view = 'village', projectFilter = '', launch = async () => LAUNCHED, refreshFails = false, files = [], controller = {} } = {}) {
   const $ = installDocument(t, DIALOG_IDS);
   const calls = [];
+  const banners = [];
   const state = {
     view,
     project: projectFilter,
@@ -173,7 +174,7 @@ function launchHarness(t, { view = 'village', projectFilter = '', launch = async
       calls.push(['launch', url, JSON.parse(opts.body).prompt]);
       return launch(url);
     },
-    showBanner: () => {},
+    showBanner: (text) => banners.push(text),
     shellQuote: (s) => `'${s}'`,
     normalizeTags: () => [],
     workflowForProject: () => ({ id: 'spec-flow' }),
@@ -207,7 +208,7 @@ function launchHarness(t, { view = 'village', projectFilter = '', launch = async
   $('m-profile').value = 'claude';
   $('m-prompt').value = 'Build the thing';
   $('mission-dialog').open = true;
-  return { $, calls, state, ctrl, attachments };
+  return { $, calls, state, ctrl, attachments, banners };
 }
 
 test('launch from the village closes the dialog, empties the prompt and opens the new mission', async (t) => {
@@ -221,6 +222,14 @@ test('launch from the village closes the dialog, empties the prompt and opens th
   assert.equal(attachments.hasItems(), false);
   // Selecting a run the list does not hold yet falls back to the first run.
   assert.deepEqual(calls.filter(([name]) => name === 'selectRun'), [['selectRun', 'mis-new', true]]);
+});
+
+test('a launch that has to wait says for what, and does not say that it runs', async (t) => {
+  const launch = async () => ({ ...LAUNCHED, status: 'queued', waits_for: { reason: 'slots' } });
+  const { ctrl, banners } = launchHarness(t, { launch });
+  await ctrl.submitMissionLaunch();
+  assert.equal(banners.length, 1);
+  assert.match(banners[0], /^Waits for a place/);
 });
 
 test('launch widens a project filter that would hide the new mission, before the refresh', async (t) => {
@@ -586,4 +595,32 @@ test('INK-20 T7: apiFetch attaches Content-Type: application/json on bodyless mu
   const fnMatch = appSrc.match(/async function apiFetch\([\s\S]*?\n\}/);
   assert.ok(fnMatch, 'apiFetch function not found in app.js');
   assert.match(fnMatch[0], /DELETE/, 'apiFetch must attach application/json for DELETE requests to satisfy LoopbackGuard');
+});
+
+test('copy puts the command with the prompt of the form in the output', async (t) => {
+  const { $, ctrl } = launchHarness(t);
+  $('m-output').focus = () => {};
+  $('m-output').select = () => {};
+  await ctrl.submitMissionCopy({ preventDefault() {} });
+  assert.match($('m-output').value, /^cd '\/repo' && 'claude' .*Build the thing/);
+  assert.notEqual($('m-copy-status').textContent, '');
+});
+
+test('opening the dialog with a model picks an agent CLI that accepts it, or says that none does', (t) => {
+  const { $, state, ctrl } = launchHarness(t);
+  state.hubStatus.agent_profiles = [
+    { id: 'agy', default_model: 'gemini-4-neon-high', allowed_models: ['gemini-4-neon-high'] },
+    { id: 'claude', default_model: 'opus', allowed_models: ['opus', 'sonnet'] },
+  ];
+  const open = (profile, model) => {
+    $('m-profile').value = profile;
+    ctrl.openMissionDialog(state.projects[0], { model });
+    return [$('m-profile').value, $('m-model').value, $('m-copy-status').textContent];
+  };
+  assert.deepEqual(open('agy', 'sonnet'), ['claude', 'sonnet', '']);
+  assert.deepEqual(open('claude', 'sonnet'), ['claude', 'sonnet', '']);
+  assert.deepEqual(open('claude', ''), ['claude', 'opus', ''], 'no order model keeps the defaults');
+  const [profile, model, note] = open('claude', 'claude-sonnet-4');
+  assert.deepEqual([profile, model], ['claude', 'opus']);
+  assert.match(note, /claude-sonnet-4.*opus/);
 });

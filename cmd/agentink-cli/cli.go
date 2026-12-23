@@ -13,6 +13,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/plaintext"
 )
 
 // Exit codes, documented in skills/ink/SKILL.md.
@@ -56,12 +57,13 @@ Commands:
   module ls [--project P]                 the owner's module map + uncommitted files of critical modules here
   mission ls [--project P] [--status S] [--limit N]
   mission preview [--project P] [--profile agy] [--workflow W] [--tag T] "<prompt>"
-  mission launch [--project P] [--profile agy] [--spec-id ID] [--idempotency-key K] "<prompt>"
+  mission launch [--project P] [--profile agy] [--spec-id ID] [--idempotency-key K] [--share-folder] [--worktree] "<prompt>"
   mission show <mission-id> [--after N]   the mission's activity timeline (also a Scout expedition id)
   mission resume <mission-id>             where a session left off + answered vs pending questions
-  mission reopen <mission-id> [--prompt P]  reopen/resume a closed mission in Rex
+  mission reopen <mission-id> [--prompt P] [--share-folder]  reopen/resume a closed mission in Rex
   mission focus <mission-id>              focus mission pane in Rex
   mission stop <mission-id>               stop mission pane cleanly in Rex
+  review show <review-id>                 the owner's review of a mission's changes: verdict, note, comments
   graph [status|enrich|install]           inspect, batch-tag, or enable DuckPGQ Decision Knowledge Graph
   report [--project P] [--mission-id M] [--from-ref REF] [--save]  generate Business & Architecture Report (Mermaid)
   scout ls [--project P] [--status S]     list Scout research expeditions
@@ -171,6 +173,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		"plan":     c.plan,
 		"mission":  c.mission,
 		"module":   c.module,
+		"review":   c.review,
 		"graph":    c.graph,
 		"report":   c.report,
 		keyScout:   c.scout,
@@ -207,7 +210,7 @@ func (c *cli) exit(err error) int {
 	case err == nil:
 		return exitOK
 	case errors.As(err, &me):
-		fmt.Fprintln(c.stderr, "agentink-cli:", me.msg)
+		fmt.Fprintln(c.stderr, "agentink-cli:", plaintext.Clean(me.msg))
 
 		return me.code
 	case errors.As(err, &ue):
@@ -237,7 +240,7 @@ func (c *cli) exit(err error) int {
 	case errors.Is(err, errPending):
 		return exitPending
 	default:
-		fmt.Fprintln(c.stderr, "agentink-cli:", err)
+		fmt.Fprintln(c.stderr, "agentink-cli:", plaintext.Clean(err.Error()))
 
 		return exitError
 	}
@@ -255,7 +258,7 @@ func (c *cli) print(v any, text func() string) error {
 		return enc.Encode(v) //nolint:wrapcheck // the writer is the terminal; nothing to add
 	}
 
-	fmt.Fprint(c.stdout, text())
+	fmt.Fprint(c.stdout, plaintext.Clean(text()))
 
 	return nil
 }
@@ -315,7 +318,7 @@ func formatInbox(rows []api.InboxRow, now time.Time) string {
 			mark = "!"
 		}
 
-		fmt.Fprintf(&b, "%s %s  %-9s %-10s %-8s %6s  %s\n", mark, r.QuestionID, r.Kind, r.Project, r.Status, age(now.Sub(r.AskedAt)), r.Title)
+		writeLinef(&b, "%s %s  %-9s %-10s %-8s %6s  %s\n", mark, r.QuestionID, r.Kind, r.Project, r.Status, age(now.Sub(r.AskedAt)), r.Title)
 	}
 
 	return b.String()

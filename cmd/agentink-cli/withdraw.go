@@ -52,7 +52,7 @@ func (c *cli) withdraw(args []string) error {
 	return c.print(out, func() string {
 		var b strings.Builder
 		for _, q := range out {
-			fmt.Fprintf(&b, "%s withdrawn  %s\n", q.QuestionID, q.Title)
+			writeLinef(&b, "%s withdrawn  %s\n", q.QuestionID, q.Title)
 		}
 
 		return b.String()

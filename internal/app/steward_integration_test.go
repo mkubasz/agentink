@@ -680,7 +680,7 @@ func assertDeltaSkippedSystemPrompt(t *testing.T, turnsLog string) {
 func waitForPIDGone(t *testing.T, pid int) {
 	t.Helper()
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		err := syscall.Kill(pid, 0)
 		if errors.Is(err, syscall.ESRCH) {
@@ -696,7 +696,7 @@ func waitForPIDGone(t *testing.T, pid int) {
 func waitForFile(t *testing.T, path string) {
 	t.Helper()
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(path); err == nil {
 			return
@@ -741,7 +741,7 @@ func doHTTPJSON(t *testing.T, c *http.Client, method, url, body string) httpJSON
 func subscribeWebSSE(t *testing.T, srv *httptest.Server) <-chan rawSSEEvent {
 	t.Helper()
 
-	sseCtx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	sseCtx, cancel := context.WithTimeout(t.Context(), time.Minute)
 
 	req, err := http.NewRequestWithContext(sseCtx, http.MethodGet, srv.URL+"/v1/events", nil)
 	if err != nil {
@@ -802,7 +802,7 @@ func subscribeWebSSE(t *testing.T, srv *httptest.Server) <-chan rawSSEEvent {
 
 	select {
 	case <-connected:
-	case <-time.After(3 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("timed out waiting for SSE : connected handshake")
 	}
 
@@ -812,7 +812,7 @@ func subscribeWebSSE(t *testing.T, srv *httptest.Server) <-chan rawSSEEvent {
 func waitForRawSSE(t *testing.T, ch <-chan rawSSEEvent, wantEvent, wantSubject string) rawSSEEvent {
 	t.Helper()
 
-	deadline := time.After(4 * time.Second)
+	deadline := time.After(time.Minute)
 
 	for {
 		select {

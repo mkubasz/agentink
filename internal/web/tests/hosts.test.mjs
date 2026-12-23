@@ -504,7 +504,7 @@ test('maszyna rozłączona: a file of a machine that is away says so, and the li
   assert.equal(url, '/v1/missions/mis-host-1/file?path=internal%2Fa.go');
   assert.match(readFailedNote(409, data, 'pl'), /Maszyna vps-1 jest rozłączona/);
   assert.match(readFailedNote(504, data, 'pl'), /nie odpowiedziała w 15 s/);
-  assert.match(readFailedNote(403, data, 'pl'), /poza katalogiem/);
+  assert.match(readFailedNote(403, data, 'pl'), /poza folderem/);
   // A mission of this Mac keeps its own route.
   assert.match(fileRequest('mis-mac', { root: '/repo' }, { path: 'a.go', base: 'abc' }), /^\/v1\/files\/content\?path=%2Frepo%2Fa\.go/);
 });

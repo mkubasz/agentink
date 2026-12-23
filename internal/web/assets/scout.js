@@ -6,6 +6,7 @@ import { createScoutMarimoWorkbench } from '/assets/scout-marimo.js';
 import { createScoutPlanReportViews } from '/assets/scout/plan-report.js';
 import { createScoutDialogs } from '/assets/scout/dialogs.js';
 import { createScoutSidebarPanels } from '/assets/scout/sidebar-panels.js';
+import { cleanAll } from '/assets/core/plain-text.js';
 import { panelText } from '/assets/steward/i18n.js';
 
 const SCOUT_TABS = new Set(['plan', 'report', 'sandbox', 'journal']);
@@ -124,6 +125,8 @@ export function createScoutController(deps) {
     langObserver: null,
   };
 
+  let shown = { of: null, exp: null };
+
   function ensureJournalInMainCol() {
     const view = document.getElementById('view-scout');
     const mainCol = view?.querySelector('.scout-main-col');
@@ -162,9 +165,13 @@ export function createScoutController(deps) {
     },
   });
 
+  /** The expedition that is open, fit to be shown. Its editors take the words from
+      activeDetail, which is as it was written. */
   function getActiveExpedition() {
-    if (scoutState.activeDetail && scoutState.activeDetail.id === scoutState.activeId) {
-      return scoutState.activeDetail;
+    const detail = scoutState.activeDetail;
+    if (detail && detail.id === scoutState.activeId) {
+      if (shown.of !== detail) shown = { of: detail, exp: cleanAll(detail) };
+      return shown.exp;
     }
     return scoutState.expeditions.find((e) => e.id === scoutState.activeId) || scoutState.expeditions[0] || null;
   }

@@ -345,7 +345,7 @@ func assertRetryValidationStatuses(t *testing.T, a *app.App) {
 func subscribeAllSSE(t *testing.T, srv *httptest.Server) (<-chan api.EventStreamMessage, context.CancelFunc) {
 	t.Helper()
 
-	sseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	sseCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
 
 	sseReq, err := http.NewRequestWithContext(sseCtx, http.MethodGet, srv.URL+"/v1/events", nil)
 	if err != nil {
@@ -393,7 +393,7 @@ func confirmRetryTestQuestion(t *testing.T, a *app.App, qid string) {
 func waitForDeliverySSE(t *testing.T, ch <-chan api.EventStreamMessage, typ, subject string) api.EventStreamMessage {
 	t.Helper()
 
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(time.Minute)
 
 	for {
 		select {

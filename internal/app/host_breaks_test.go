@@ -124,7 +124,7 @@ func (h *hostHub) connect(t *testing.T, id hostd.Identity, list ...*hostpb.HostM
 
 	t.Cleanup(func() { _ = conn.Close() })
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	t.Cleanup(cancel)
 
 	ctx = metadata.AppendToOutgoingContext(ctx, grpcapi.MetaAuthorization, "Bearer "+id.Token,

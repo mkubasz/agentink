@@ -133,18 +133,18 @@ func criticalFiles(modules []api.ProjectModule, files []string) []changedModuleF
 
 func formatModules(list moduleListing) string {
 	if len(list.Modules) == 0 {
-		return fmt.Sprintf("no modules are marked in %s (the owner marks them in the panel: Village, Modules)\n", list.Project)
+		return linef("no modules are marked in %s (the owner marks them in the panel: Village, Modules)\n", list.Project)
 	}
 
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "%s · %d modules · production branch %s\n", list.Project, len(list.Modules), list.ProductionRef)
+	writeLinef(&b, "%s · %d modules · production branch %s\n", list.Project, len(list.Modules), list.ProductionRef)
 
 	for _, m := range list.Modules {
 		b.WriteString(formatModule(m, slices.Contains(list.MissingPaths, m.Path)))
 
 		for _, d := range m.Dependencies {
-			fmt.Fprintf(&b, "    depends on %s · %s", d.Project, d.Path)
+			writeLinef(&b, "    depends on %s · %s", d.Project, d.Path)
 
 			if slices.ContainsFunc(list.MissingDependencies, func(m api.ModuleDependency) bool { return m.Project == d.Project && m.Path == d.Path }) {
 				b.WriteString(" · not in that project now")
@@ -156,16 +156,16 @@ func formatModules(list moduleListing) string {
 
 	switch {
 	case list.CheckError != "":
-		fmt.Fprintf(&b, "The uncommitted files here could not be read: %s\n", inert(list.CheckError))
+		writeLinef(&b, "The uncommitted files here could not be read: %s\n", list.CheckError)
 	case !list.Checked:
-		fmt.Fprintf(&b, "This directory is not a checkout of %s, so its uncommitted files are not listed.\n", list.Project)
+		writeLinef(&b, "This directory is not a checkout of %s, so its uncommitted files are not listed.\n", list.Project)
 	case len(list.ChangedCritical) == 0:
 		b.WriteString("No uncommitted files of critical modules.\n")
 	default:
-		fmt.Fprintf(&b, "Uncommitted files of critical modules (%d):\n", len(list.ChangedCritical))
+		writeLinef(&b, "Uncommitted files of critical modules (%d):\n", len(list.ChangedCritical))
 
 		for _, f := range list.ChangedCritical {
-			fmt.Fprintf(&b, "  %s  %s\n", inert(f.Path), f.Module)
+			writeLinef(&b, "  %s  %s\n", f.Path, f.Module)
 		}
 	}
 
@@ -198,10 +198,10 @@ func formatModule(m api.ProjectModule, missing bool) string {
 		marks = append(marks, "not in the project now")
 	}
 
-	fmt.Fprintf(&b, "%s %s", mark, m.Path)
+	writeLinef(&b, "%s %s", mark, m.Path)
 
 	if len(marks) > 0 {
-		b.WriteString("  " + strings.Join(marks, " · "))
+		writeLinef(&b, "  %s", strings.Join(marks, " · "))
 	}
 
 	writeNote(&b, m.Note)
@@ -211,7 +211,7 @@ func formatModule(m api.ProjectModule, missing bool) string {
 
 func writeNote(b *strings.Builder, note string) {
 	if note != "" {
-		b.WriteString(" — " + note)
+		writeLinef(b, " — %s", note)
 	}
 
 	b.WriteString("\n")

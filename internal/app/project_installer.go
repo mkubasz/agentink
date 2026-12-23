@@ -17,6 +17,7 @@ import (
 	agentink "github.com/mkubasz/agentink"
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	"github.com/mkubasz/agentink/internal/specflow/syncskills"
@@ -122,7 +123,7 @@ func (a *App) installAgyProjectHooks(proj api.Project) {
 		return
 	}
 
-	_ = excludeFromGit(proj.Path, agyHooksPath)
+	_ = gitworktree.Exclude(proj.Path, agyHooksPath)
 }
 
 func decodeInstallProjectRequest(r *http.Request) (api.InstallProjectRequest, error) {

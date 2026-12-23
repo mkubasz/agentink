@@ -2,14 +2,17 @@ package dispatchmission_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +36,8 @@ func (f fakeProjects) Get(slug string) (api.Project, error) {
 	return p, nil
 }
 
+func (f fakeProjects) List() []api.Project { return slices.Collect(maps.Values(f.bySlug)) }
+
 type fakeRuntime struct {
 	mu            sync.Mutex
 	launchCalls   int
@@ -40,13 +45,22 @@ type fakeRuntime struct {
 	focusCalls    int
 	sendCalls     int
 	sendKeyCalls  int
+	inspectCalls  int
 	launchErr     error
+	stopErr       error
+	inspectErr    error
+	inspectState  domain.InspectState // running when empty
+	inspectHeld   chan struct{}       // when set, an answer comes only after it closes
+	lifeCalls     int
+	lifeErr       error // Rex is silent
 	sendErr       error
 	lastReq       domain.LaunchRequest
+	launched      []string // the missions, as they came
 	lastStopData  map[string]string
 	lastSentText  string
 	lastSentKey   string
 	lastSentData  map[string]string
+	onLaunch      func() // what the agent does at once
 	launchStarted chan string
 	releaseLaunch chan struct{}
 }
@@ -62,21 +76,31 @@ func (*fakeRuntime) Capabilities() domain.RuntimeCapabilities {
 	}
 }
 
-func (f *fakeRuntime) Launch(_ context.Context, req domain.LaunchRequest) (domain.LaunchHandle, error) {
+func (f *fakeRuntime) Launch(ctx context.Context, req domain.LaunchRequest) (domain.LaunchHandle, error) {
 	f.mu.Lock()
 	f.launchCalls++
 	f.lastReq = req
+	f.launched = append(f.launched, req.MissionID)
 	started := f.launchStarted
 	release := f.releaseLaunch
 	launchErr := f.launchErr
+	onLaunch := f.onLaunch
 	f.mu.Unlock()
+
+	if onLaunch != nil {
+		onLaunch()
+	}
 
 	if started != nil {
 		started <- req.MissionID
 	}
 
 	if release != nil {
-		<-release
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return domain.LaunchHandle{}, &domain.LaunchCutError{Err: ctx.Err()}
+		}
 	}
 
 	if launchErr != nil {
@@ -86,15 +110,33 @@ func (f *fakeRuntime) Launch(_ context.Context, req domain.LaunchRequest) (domai
 	return domain.LaunchHandle{
 		RuntimeKind: "rex",
 		Data: map[string]string{
-			testKeyRexSession: "session:1",
+			testKeyRexSession: testRexSession,
 			"rex_window":      "window:1",
 			testKeyRexBlock:   "block:" + req.MissionID,
 		},
 	}, nil
 }
 
-func (*fakeRuntime) Inspect(context.Context, domain.LaunchHandle) (domain.InspectResult, error) {
-	return domain.InspectResult{State: domain.InspectRunning}, nil
+func (f *fakeRuntime) Inspect(context.Context, domain.LaunchHandle) (domain.InspectResult, error) {
+	f.mu.Lock()
+	f.inspectCalls++
+	state, err, held := cmp.Or(f.inspectState, domain.InspectRunning), f.inspectErr, f.inspectHeld
+	f.mu.Unlock()
+
+	if held != nil {
+		<-held
+	}
+
+	return domain.InspectResult{State: state}, err
+}
+
+func (f *fakeRuntime) Answers(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.lifeCalls++
+
+	return f.lifeErr
 }
 
 func (f *fakeRuntime) Focus(_ context.Context, _ domain.LaunchHandle) (domain.FocusResult, error) {
@@ -129,11 +171,12 @@ func (f *fakeRuntime) SendKey(_ context.Context, h domain.LaunchHandle, key stri
 
 func (f *fakeRuntime) Stop(_ context.Context, h domain.LaunchHandle) error {
 	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	f.stopCalls++
 	f.lastStopData = h.Data
-	f.mu.Unlock()
 
-	return nil
+	return f.stopErr
 }
 
 func setupDispatch(t *testing.T, enableLaunch bool, maxActive int) (*dispatchmission.Handler, *fakeRuntime, string) {
@@ -248,7 +291,7 @@ func TestDispatchMission_LaunchDedupConcurrencyCapFocusStopAndFailure(t *testing
 		t.Fatal(err)
 	}
 
-	if m1.Status != domain.MissionStatusRunning || m1.Handle[testKeyRexSession] != "session:1" {
+	if m1.Status != domain.MissionStatusRunning || m1.Handle[testKeyRexSession] != testRexSession {
 		t.Fatalf("m1 = %+v", m1)
 	}
 
@@ -544,6 +587,7 @@ const (
 	testProfileClaude   = "claude"
 
 	testKeyRexSession   = "rex_session"
+	testRexSession      = "session:1"
 	testKeyRexBlock     = "rex_block"
 	testBlockExt2       = "block:ext-2"
 	testClaudeSessionID = "claude-uuid-1"

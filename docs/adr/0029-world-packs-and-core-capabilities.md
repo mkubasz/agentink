@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-20
-- **Spec:** [INK-19](../specs/INK-19-multiple-worlds-and-the-world-pack-template.md)
+- **Spec:** [INK-43](../specs/INK-43-multiple-worlds-and-the-world-pack-template.md)
 - **Builds on:** ADR 0001 (contexts and slices), ADR 0008 (contracts), ADR 0014/0015 (Scout and sandbox), ADR 0026 (Settings)
 
 ## Context
@@ -53,6 +53,6 @@ trapped in that context.
 
 - A new JSON Schema, a registry, three packs, a conformance test and two endpoints.
 - Scout code is renamed in steps behind aliases; the sandbox move touches `internal/scout`,
-  `internal/app` and `cmd/agentink-cli`.
+  `internal/app` and `cmd/ink`.
 - Art becomes a per-world deliverable with a size budget and provenance entries.
 - Every new world costs data and art, not core changes.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -198,7 +199,7 @@ func (h *hub) start() {
 	h.cable.plug(ln.Addr().String())
 
 	h.stop = sync.OnceFunc(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 
 		if err := errors.Join(srv.Shutdown(ctx), <-done); err != nil {
@@ -248,7 +249,7 @@ func (h *hub) send(c *hostpb.Command) string {
 func (h *hub) wantEnd(id, state string) {
 	h.t.Helper()
 
-	ctx, cancel := context.WithTimeout(h.t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(h.t.Context(), time.Minute)
 	defer cancel()
 
 	out, err := h.link.Wait(ctx, vps, id)
@@ -304,7 +305,7 @@ func (c *cable) carry(near net.Conn) {
 
 	c.conns = append(c.conns, near)
 
-	far, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", c.hub)
+	far, err := (&net.Dialer{Timeout: time.Minute}).DialContext(context.Background(), "tcp", c.hub)
 	if err != nil {
 		_ = near.Close()
 
@@ -453,7 +454,7 @@ func run(t *testing.T, dir string, cfg hostd.Config) *machine {
 	// A git that another test forks holds a copy of the lock's descriptor until its exec,
 	// so a daemon opened again at once may find the lock of the one just stopped.
 	d, err := hostd.Open(cfg)
-	for end := time.Now().Add(2 * time.Second); errors.Is(err, hostd.ErrRunning) && time.Now().Before(end); {
+	for end := time.Now().Add(time.Minute); errors.Is(err, hostd.ErrRunning) && time.Now().Before(end); {
 		time.Sleep(20 * time.Millisecond)
 
 		d, err = hostd.Open(cfg)
@@ -479,7 +480,7 @@ func (m *machine) stop() error {
 		m.done <- err
 
 		return err
-	case <-time.After(20 * time.Second):
+	case <-time.After(time.Minute):
 		m.t.Error("the daemon did not stop")
 
 		return nil
@@ -499,7 +500,7 @@ func (m *machine) waitLink(want string) api.HostSelf {
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 
-	for end := time.Now().Add(10 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); !ok(); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("not in time: %s", what)
 		}
@@ -515,11 +516,24 @@ func spooled(t *testing.T, dir, kind string, payload any) {
 	add(t, openSpool(t, dir), kind, string(raw))
 }
 
+// copyDir copies a directory whose owner may be writing: a temporary file that was listed can be renamed before
+// it is read, and then the copy starts again.
 func copyDir(t *testing.T, from string) string {
 	t.Helper()
 
-	to := t.TempDir()
-	must(t, os.CopyFS(to, os.DirFS(from)))
+	_, err := os.Stat(from)
+	must(t, err)
 
-	return to
+	for {
+		to := t.TempDir()
+
+		err := os.CopyFS(to, os.DirFS(from))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
+		must(t, err)
+
+		return to
+	}
 }

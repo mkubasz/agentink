@@ -12,7 +12,6 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/grpcapi"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
-	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
 // hostLink is the service that registered machines call (ADR 0022).
@@ -79,8 +78,8 @@ func (a *App) hostRoutes() {
 	a.mux.HandleFunc("POST /v1/hosts/{name}/ssh", a.enroll.HandleAddress)
 	a.mux.HandleFunc("DELETE /v1/hosts/{name}", a.enroll.HandleRevoke)
 	a.mux.HandleFunc("DELETE /v1/hosts/{name}/attention/{id}", a.hostLink.HandleDismiss)
-	a.webMux.Handle("DELETE /v1/hosts/{name}/attention/{id}", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.HandlerFunc(a.hostLink.HandleDismiss)))
-	a.webMux.Handle("GET /v1/hosts", httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, http.Handler(list)))
+	a.webMux.Handle("DELETE /v1/hosts/{name}/attention/{id}", a.launchGuard(http.HandlerFunc(a.hostLink.HandleDismiss)))
+	a.webMux.Handle("GET /v1/hosts", a.launchGuard(http.Handler(list)))
 }
 
 // HostServer is the server of the machines' port; the caller serves it and shuts

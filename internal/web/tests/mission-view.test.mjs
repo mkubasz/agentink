@@ -154,7 +154,7 @@ function installMissionDOM(t, lang = 'en') {
     'mission-tab-resume', 'mission-tab-resume-badge',
     'mission-activity-pane', 'mission-changes-pane', 'missions-resume-panel',
     'missions-dsl-toggle', 'missions-dsl-card', 'mtl-search', 'mtl-dsl-chips', 'mtl-dsl-clear', 'mtl-dsl-hint',
-    'mtl-list', 'mtl-state', 'mtl-live', 'mtl-delete-btn', 'mtl-match-count',
+    'mtl-list', 'mtl-state', 'mtl-live', 'mission-activity-tools', 'mtl-match-count',
     'missions-prompt-slot', 'missions-chat-form', 'missions-chat-input', 'missions-chat-send',
     'missions-chat-quick', 'missions-chat-hint', 'missions-feed', 'missions-list-meta',
     'missions-profile-filter', 'missions-header-stats', 'missions-panel-toggle',
@@ -373,4 +373,74 @@ test('INK-20 T8: index.html and CSS structure support 3 tabs, viewport-fitted Ac
   assert.ok(DEFAULT_HUB_EVENTS.includes('MissionRuntimeUpdated'), 'realtime.js must subscribe to MissionRuntimeUpdated');
   const workerSrc = fs.readFileSync(path.join(ASSETS_DIR, 'core/sse-worker.js'), 'utf8');
   assert.ok(workerSrc.includes("'MissionRuntimeUpdated'"), 'sse-worker.js must subscribe to MissionRuntimeUpdated');
+});
+
+test('mission header: one status line, details collapsed and remembered, secondary actions in the More menu', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ where_left_off: {}, pending_questions: [], answered_questions: [] }));
+  const store = new Map();
+  const prevStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
+  });
+  t.after(() => {
+    if (prevStorage) Object.defineProperty(globalThis, 'localStorage', prevStorage);
+    else delete globalThis.localStorage;
+  });
+
+  const $ = installMissionDOM(t, 'en');
+  const graphScopes = [];
+  const make = () => createMissionsController({
+    el,
+    showBanner: () => {},
+    getMissions: () => [{
+      mission_id: 'mis-1', project: 'agentink', profile: 'claude', model: 'opus', status: 'running', prompt: 'Work',
+      cwd: '/work/agentink', created_at: '2026-12-20T10:00:00Z',
+      shell_count: 1, has_shells: true, shells: [{ id: 'sh-1', name: 'sh', pid: 33506, command: 'just gate' }],
+    }],
+    getExpeditions: () => [],
+    getProjects: () => [{ slug: 'agentink', name: 'AgentInk' }],
+    getProjectFilter: () => '',
+    getPendingInbox: () => [],
+    getHubStatus: () => ({}),
+    isActiveMission: () => true,
+    isWaitingMission: () => false,
+    openTimelineModal: () => {},
+    openKnowledgeGraph: (scope) => graphScopes.push(scope),
+    openBusinessReport: () => {},
+  });
+  const ctrl = make();
+  ctrl.bindEvents();
+  ctrl.selectRun('mis-1');
+  const head = $('missions-detail-head');
+
+  const status = textOf(findFirst(head, '.missions-detail-status'));
+  for (const want of ['running', 'claude · opus', 'AgentInk', '1 shell']) assert.ok(status.includes(want), `status line misses ${want}: ${status}`);
+  assert.equal(status.includes('subagent'), false, 'zero subagents stay out of the status line');
+  assert.equal(status.includes('/work/agentink'), false);
+
+  const info = findFirst(head, 'details.missions-detail-info');
+  assert.equal(info.open, false);
+  const body = textOf(findFirst(info, '.missions-detail-info-body'));
+  for (const want of ['/work/agentink', 'mis-1', 'PID 33506', 'just gate', 'None (0)']) assert.ok(body.includes(want), `details miss ${want}: ${body}`);
+
+  // Opening the details survives a live re-render and a new page load.
+  info.open = true;
+  info.listeners.toggle({ currentTarget: info });
+  ctrl.render();
+  assert.equal(findFirst(head, 'details.missions-detail-info').open, true);
+  const next = make();
+  next.selectRun('mis-1');
+  assert.equal(findFirst(head, 'details.missions-detail-info').open, true);
+
+  const items = findAll(findFirst(head, '.missions-more-pop'), 'button');
+  assert.deepEqual(items.map(textOf), ['Mission Graph', 'Business Report', 'Delete history']);
+  items[0].listeners.click();
+  assert.deepEqual(graphScopes, [{ project: 'agentink', scopeKind: 'mission', missionId: 'mis-1' }]);
+
+  // The filters belong to the Activity tab only.
+  assert.equal($('mission-activity-tools').hidden, false);
+  $('mission-tab-resume').listeners.click();
+  assert.equal($('mission-activity-tools').hidden, true);
+  await new Promise((r) => setImmediate(r));
 });

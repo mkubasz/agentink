@@ -2,7 +2,7 @@
 
 - **Status:** accepted (2026-12-15, INK-4 QA gate G1–G10 green)
 - **Date:** 2026-12-15
-- **Spec:** [INK-4](../specs/INK-4-generalized-workflow-api-garrison-dispatch-and-rex-launcher.md) · **Decision points:** Analyst D1–D6, Architect Q1–Q5 (owner answers 2026-12-15)
+- **Spec:** [INK-4](../specs/archive/INK-4-generalized-workflow-api-garrison-dispatch-and-rex-launcher.md) · **Decision points:** Analyst D1–D6, Architect Q1–Q5 (owner answers 2026-12-15)
 - **Amends:** [ADR 0012](0012-browser-hub-domain-duckdb-index-and-direct-answers.md) (`:33,34,36,41,43-44,48,62`)
 
 ## Context

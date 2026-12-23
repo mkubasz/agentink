@@ -11,13 +11,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/filelock"
 	"github.com/mkubasz/agentink/internal/platform/grpcapi"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
@@ -69,9 +69,9 @@ func (id Identity) save(dataDir string) error {
 // changeIdentity is the only way to write the identity. A join may run beside the
 // daemon, so each change starts from what is on the disk, under a lock.
 func changeIdentity(dataDir string, change func(*Identity)) (Identity, error) {
-	lock, err := lockFile(filepath.Join(dataDir, "host", "identity.lock"), syscall.LOCK_EX)
+	lock, err := filelock.Take(filepath.Join(dataDir, "host", "identity.lock"))
 	if err != nil {
-		return Identity{}, err
+		return Identity{}, fmt.Errorf("hostd: identity: %w", err)
 	}
 	defer lock.Close() //nolint:errcheck // only a lock
 
@@ -86,27 +86,6 @@ func changeIdentity(dataDir string, change func(*Identity)) (Identity, error) {
 	}
 
 	return id, id.save(dataDir)
-}
-
-// lockFile takes a lock that the system lets go when the process ends, however it
-// ends. The file itself stays.
-func lockFile(path string, how int) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, fmt.Errorf("hostd: lock: %w", err)
-	}
-
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // in the daemon's own data directory
-	if err != nil {
-		return nil, fmt.Errorf("hostd: lock: %w", err)
-	}
-
-	if err := syscall.Flock(int(f.Fd()), how); err != nil {
-		_ = f.Close()
-
-		return nil, fmt.Errorf("hostd: lock: %w", err)
-	}
-
-	return f, nil
 }
 
 // Join exchanges a one-use code for this machine's token and stores it. hub is an

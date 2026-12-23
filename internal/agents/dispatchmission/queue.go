@@ -2,29 +2,42 @@ package dispatchmission
 
 import (
 	"context"
+	"slices"
+	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
 
 const (
 	defaultLaunchConcurrency = 8
 	defaultMaxQueueSize      = 1000
+	// launchRetryAfter is how soon a launch that could not be written down is tried
+	// again.
+	launchRetryAfter = time.Second
 )
 
+// queuedMission is what a waiting mission was launched with; its command is made when
+// its turn comes.
 type queuedMission struct {
-	missionID  string
-	streamProj string
-	req        domain.LaunchRequest
+	domain.MissionQueuedData
+
+	restored bool // it waited already before the hub was restarted
+	stopping bool // its stop is being written: it does not start, and nobody waits for it
 }
 
-// HandleEvent reacts to terminal mission events via bus.React and wakes the
-// queued mission dispatcher so waiting missions claim newly freed slots.
-func (h *Handler) HandleEvent(_ context.Context, e eventlog.Envelope) error {
-	switch e.Type {
-	case domain.EventMissionFinished, domain.EventMissionFailed, domain.EventMissionStopped:
-		h.signalDispatch()
+// WakeEvents are the events after which a folder or a slot may be free: a mission
+// ended, or an ended one went on outside Rex, where it holds nothing.
+func WakeEvents() []string {
+	return []string{
+		domain.EventMissionFinished, domain.EventMissionFailed, domain.EventMissionStopped, domain.EventMissionReopened,
 	}
+}
+
+// HandleEvent wakes the dispatcher of the queue. It reacts to WakeEvents via bus.React.
+func (h *Handler) HandleEvent(context.Context, eventlog.Envelope) error {
+	h.signalDispatch()
 
 	return nil
 }
@@ -35,7 +48,7 @@ func (h *Handler) NotifyCapacityChanged() {
 	h.signalDispatch()
 }
 
-// QueueDepth returns the number of missions currently waiting in the FIFO queue.
+// QueueDepth returns the number of missions currently waiting in the queue.
 func (h *Handler) QueueDepth() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -84,133 +97,215 @@ func (h *Handler) signalDispatch() {
 	}
 }
 
-func (h *Handler) removeQueued(missionID string) {
+// passQueued makes the queue pass a mission by while its stop is written. After that the
+// queue drops it, or takes it back in its place when the stop could not be written.
+func (h *Handler) passQueued(missionID string, stopping bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	if len(h.queue) == 0 {
-		return
+	if cur, _ := h.missions.Get(missionID); domain.IsTerminalMissionStatus(cur.Status) {
+		h.removeQueuedLocked(missionID)
 	}
 
-	out := h.queue[:0]
-	for _, item := range h.queue {
-		if item.missionID != missionID {
-			out = append(out, item)
-		}
+	if i := slices.IndexFunc(h.queue, func(q queuedMission) bool { return q.MissionID == missionID }); i >= 0 {
+		h.queue[i].stopping = stopping
 	}
+}
 
-	for i := len(out); i < len(h.queue); i++ {
-		h.queue[i] = queuedMission{}
-	}
-
-	if len(out) == 0 {
-		h.queue = nil
-	} else {
-		h.queue = out
-	}
+func (h *Handler) removeQueuedLocked(missionID string) {
+	h.queue = slices.DeleteFunc(h.queue, func(q queuedMission) bool { return q.MissionID == missionID })
 }
 
 func (h *Handler) dispatchLoop(ctx context.Context) {
 	defer h.wg.Done()
+
+	var again <-chan time.Time
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-h.dispatchNotify:
-			h.drainQueue(ctx)
+		case <-again:
+		}
+
+		again = nil
+
+		if err := h.drainQueue(ctx); err != nil {
+			again = time.After(launchRetryAfter)
 		}
 	}
 }
 
-func (h *Handler) drainQueue(ctx context.Context) {
+// drainQueue starts every mission whose turn has come. The error says that one is
+// still in the queue only because its launch could not be written down.
+func (h *Handler) drainQueue(ctx context.Context) error {
 	for {
-		if ctx.Err() != nil {
-			return
-		}
-
-		item, ok := h.popNextLaunchable(ctx)
+		next, ok, err := h.popNextLaunchable(ctx)
 		if !ok {
-			return
+			return err
 		}
 
-		go h.runQueuedLaunch(ctx, item)
+		go h.runQueuedLaunch(ctx, next)
 	}
 }
 
-func (h *Handler) popNextLaunchable(ctx context.Context) (queuedMission, bool) {
+// popNextLaunchable takes the next waiting mission whose turn has come and says
+// that it launches. Between two looks at the queue, outside its lock, git is read and
+// the command is made; a mission that has none any more ends.
+func (h *Handler) popNextLaunchable(ctx context.Context) (turn, bool, error) {
+	for {
+		next, ok := h.peekLaunchable(ctx)
+		if !ok {
+			return turn{}, false, nil
+		}
+
+		t, refusal := h.composeQueued(ctx, next)
+
+		ok, again, err := h.takeLaunchable(ctx, t, refusal)
+		if !again {
+			return t, ok, err
+		}
+	}
+}
+
+// composeQueued makes the launch of a waiting mission. Much may have changed since it
+// was asked for: its project, its folder and its profile may be gone.
+func (h *Handler) composeQueued(ctx context.Context, q queuedMission) (turn, error) {
+	t := turn{order: q.MissionQueuedData}
+
+	var proj api.Project
+
+	if q.Project != "" {
+		var err error
+		if proj, err = h.lookupProject(q.Project); err != nil {
+			return t, err
+		}
+	}
+
+	if err := checkProjectDir(q.Home()); err != nil {
+		return t, err
+	}
+
+	var err error
+	if t.start, err = startOf(ctx, q.MissionQueuedData); err != nil {
+		return t, err
+	}
+
+	c, err := h.compose(ctx, proj, q.MissionQueuedData)
+	t.launch = c.launch
+
+	return t, err
+}
+
+func (h *Handler) peekLaunchable(ctx context.Context) (queuedMission, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	for len(h.queue) > 0 {
-		if h.closed || ctx.Err() != nil {
-			return queuedMission{}, false
-		}
-
-		item := h.queue[0]
-
-		cur, exists := h.missions.Get(item.missionID)
-		if !exists || domain.IsTerminalMissionStatus(cur.Status) {
-			h.popHeadLocked()
-
-			continue
-		}
-
-		maxActive := h.effectiveMaxActive()
-		if maxActive > 0 && h.missions.InFlightCount() >= maxActive {
-			return queuedMission{}, false
-		}
-
-		select {
-		case h.launchSem <- struct{}{}:
-		default:
-			return queuedMission{}, false
-		}
-
-		h.popHeadLocked()
-
-		pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
-		err := h.publish(pubCtx, item.streamProj, item.missionID, domain.EventMissionLaunching, domain.MissionLaunchingData{
-			MissionID:   item.missionID,
-			RuntimeKind: h.runtime.Kind(),
-		})
-
-		cancel()
-
-		if err != nil {
-			<-h.launchSem
-
-			return queuedMission{}, false
-		}
-
-		h.wg.Add(1)
-
-		return item, true
-	}
-
-	return queuedMission{}, false
+	return h.nextLocked(ctx)
 }
 
-func (h *Handler) popHeadLocked() {
-	h.queue[0] = queuedMission{}
-	h.queue = h.queue[1:]
+// nextLocked is the first mission of the queue that waits for nothing; the ended
+// ones are dropped.
+func (h *Handler) nextLocked(ctx context.Context) (queuedMission, bool) {
+	if h.closed || ctx.Err() != nil {
+		return queuedMission{}, false
+	}
+
+	h.queue = slices.DeleteFunc(h.queue, func(q queuedMission) bool {
+		cur, exists := h.missions.Get(q.MissionID)
+
+		return !exists || domain.IsTerminalMissionStatus(cur.Status)
+	})
 
 	if len(h.queue) == 0 {
-		h.queue = nil
+		return queuedMission{}, false
 	}
+
+	waits := h.waitsLocked()
+
+	i := slices.IndexFunc(h.queue, func(q queuedMission) bool {
+		_, wait := waits[q.MissionID]
+
+		return !wait && !q.stopping
+	})
+	if i < 0 {
+		return queuedMission{}, false
+	}
+
+	return h.queue[i], true
 }
 
-func (h *Handler) runQueuedLaunch(ctx context.Context, item queuedMission) {
-	defer func() {
-		<-h.launchSem
-		h.signalDispatch()
-		h.wg.Done()
-	}()
+// takeLaunchable takes the mission off the queue when its turn is still now; a refusal,
+// why it cannot be launched, ends it. again asks for another look, because another one
+// is next by now, or the owner gave this one another directory.
+func (h *Handler) takeLaunchable(ctx context.Context, t turn, refusal error) (ok, again bool, err error) {
+	missionID := t.order.MissionID
 
-	handle, launchErr := h.runtime.Launch(ctx, item.req)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	item, ok := h.nextLocked(ctx)
+	if !ok || item.MissionID != missionID || item.Cwd != t.order.Cwd {
+		return false, ok, nil
+	}
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	_, _, _ = h.finalizeLaunch(pubCtx, item.streamProj, item.missionID, handle, launchErr)
+	streamProj := domain.StreamProject(item.Project)
+
+	if refusal != nil {
+		if err := h.publish(pubCtx, streamProj, missionID, domain.EventMissionFailed, domain.MissionFailedData{
+			MissionID: missionID, Reason: refusal.Error(),
+		}); err != nil {
+			return false, false, err
+		}
+
+		h.removeQueuedLocked(missionID)
+
+		return false, true, nil
+	}
+
+	select {
+	case h.launchSem <- struct{}{}:
+	default:
+		return false, false, nil
+	}
+
+	if err := h.publish(pubCtx, streamProj, missionID, domain.EventMissionLaunching, domain.MissionLaunchingData{
+		MissionID:   missionID,
+		RuntimeKind: h.runtime.Kind(),
+		StartCommit: t.start.Head,
+		StartDirty:  t.start.Dirty,
+	}); err != nil {
+		<-h.launchSem
+
+		return false, false, err
+	}
+
+	h.removeQueuedLocked(missionID)
+	h.opening[missionID] = item.Cwd
+	h.wg.Add(1)
+
+	return true, false, nil
+}
+
+func (h *Handler) runQueuedLaunch(ctx context.Context, t turn) {
+	defer func() {
+		<-h.launchSem
+		h.opened(t.launch.MissionID)
+		h.wg.Done()
+	}()
+
+	handle, launchErr := h.open(ctx, t)
+
+	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
+	defer cancel()
+
+	_, _, _ = h.finalizeLaunch(pubCtx, t.launch.Project, t.launch.MissionID, handle, launchErr)
+
+	if launchErr != nil {
+		h.neverMade(pubCtx, t)
+	}
 }

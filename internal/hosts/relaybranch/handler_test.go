@@ -652,7 +652,7 @@ func TestBranch_HeldRetryWaitsItsTime(t *testing.T) {
 
 	go func() { defer close(done); w.h.Drain(t.Context()) }()
 
-	for end := time.Now().Add(30 * time.Second); !fileIn(w.logs, "holding"); {
+	for end := time.Now().Add(time.Minute); !fileIn(w.logs, "holding"); {
 		if time.Now().After(end) {
 			t.Fatal("the hub did not check")
 		}

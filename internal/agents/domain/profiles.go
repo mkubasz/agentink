@@ -114,7 +114,8 @@ type ProfilesCatalog struct {
 // DefaultProfilesCatalog returns the built-in catalog: Antigravity CLI ("agy",
 // the default), Pi Coding Agent ("pi"), and Claude Code ("claude"). The agy
 // model ids are what `agy models` lists; Pi runs Gemini and multi-provider
-// models via --model / --thinking; Claude Code takes its own model aliases.
+// models via --model / --thinking; Claude Code takes its own model aliases
+// and full model ids, which pin a version.
 func DefaultProfilesCatalog() *ProfilesCatalog {
 	agy := ProfileConfig{
 		ID:               DefaultProfileID,
@@ -169,7 +170,7 @@ func DefaultProfilesCatalog() *ProfilesCatalog {
 		EffortFlag:     "--effort",
 		DefaultModel:   "opus",
 		DefaultEffort:  effortHigh,
-		AllowedModels:  []string{"opus", "fable", "sonnet", "haiku"},
+		AllowedModels:  []string{"opus", "claude-opus-5-6", "fable", "sonnet", "claude-sonnet-5-6", "haiku"},
 		AllowedEfforts: []string{"low", "medium", effortHigh, "xhigh", "max"},
 		PermissionKeys: withTone(numberedKeys("1 · Yes", "2 · Always allow", "3 · No"), "3", "danger"),
 		QuestionKeys:   numberedKeys("1", "2", "3", "4"),

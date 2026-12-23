@@ -379,10 +379,10 @@ func formatVillage(pv api.ProjectVillage) string {
 		theme = "forest"
 	}
 
-	fmt.Fprintf(&b, "village %s (%s) · %dx%d · %s · %d buildings · %d roads\n", pv.Project, pv.Source, grid, grid, theme, len(pv.Layout.Buildings), len(pv.Layout.Roads))
+	writeLinef(&b, "village %s (%s) · %dx%d · %s · %d buildings · %d roads\n", pv.Project, pv.Source, grid, grid, theme, len(pv.Layout.Buildings), len(pv.Layout.Roads))
 
 	if pv.Error != "" {
-		fmt.Fprintf(&b, "warning: %s\n", pv.Error)
+		writeLinef(&b, "warning: %s\n", pv.Error)
 	}
 
 	for _, bld := range pv.Layout.Buildings {
@@ -395,11 +395,11 @@ func formatVillage(pv api.ProjectVillage) string {
 			extra += " stages=" + strings.Join(bld.BoundStages, ",")
 		}
 
-		fmt.Fprintf(&b, "  %-16s %-10s (%d,%d)  %s%s\n", bld.ID, bld.Type, bld.GX, bld.GY, bld.Label, extra)
+		writeLinef(&b, "  %-16s %-10s (%d,%d)  %s%s\n", bld.ID, bld.Type, bld.GX, bld.GY, bld.Label, extra)
 	}
 
 	if len(pv.Layout.Roads) > 0 {
-		fmt.Fprintf(&b, "  roads: %s\n", strings.Join(pv.Layout.Roads, " "))
+		writeLinef(&b, "  roads: %s\n", strings.Join(pv.Layout.Roads, " "))
 	}
 
 	return b.String()

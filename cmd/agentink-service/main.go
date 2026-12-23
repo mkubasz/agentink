@@ -13,12 +13,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
 
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/filelock"
 	"github.com/mkubasz/agentink/internal/platform/grpcapi"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
@@ -43,9 +45,9 @@ type daemonFlags struct {
 	logFormat         string
 	httpListen        string
 	httpAllowAny      bool
+	hostListen        string
 	httpAllowedHosts  string
 	httpTrustProxy    bool
-	hostListen        string
 	webDir            string
 	render            string
 	obsidianBackup    string
@@ -78,9 +80,9 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.logFormat, "log-format", "", "structured log format: text or json (default $"+config.EnvLogFormat+" or text)")
 	fs.StringVar(&f.httpListen, "http-listen", "", "loopback host:port for the browser panel & API (default $"+config.EnvHTTP+" or "+config.DefaultHTTPListen+"; off to disable)")
 	fs.BoolVar(&f.httpAllowAny, "http-allow-any", false, "let the HTTP listener bind outside loopback (development only)")
+	fs.StringVar(&f.hostListen, "host-listen", "", "loopback host:port for registered machines, reached through an SSH tunnel (default $"+config.EnvHostListen+" or off)")
 	fs.StringVar(&f.httpAllowedHosts, "http-allowed-hosts", "", "comma-separated extra Host names the panel accepts behind a reverse proxy (default $"+config.EnvHTTPAllowedHosts+")")
 	fs.BoolVar(&f.httpTrustProxy, "http-trust-proxy", false, "an authenticating reverse proxy fronts the panel: lift the mission/file endpoint refusal of --http-allow-any (default $"+config.EnvHTTPTrustProxy+" or false; needs --http-allowed-hosts and --http-allow-any)")
-	fs.StringVar(&f.hostListen, "host-listen", "", "loopback host:port for registered machines, reached through an SSH tunnel (default $"+config.EnvHostListen+" or off)")
 	fs.StringVar(&f.webDir, "web-dir", "", "serve browser panel assets from disk instead of embed.FS for live dev reload (default $"+config.EnvWebDir+")")
 	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
 	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
@@ -97,7 +99,7 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.davListen, "webdav-listen", "", "host:port of the readers' share (default $"+config.EnvWebDAV+" or the Tailscale interface, port 8080; off to disable)")
 	fs.BoolVar(&f.davAny, "webdav-allow-any", false, "let the share bind outside Tailscale and loopback (development only)")
 	fs.StringVar(&f.davURL, "webdav-url", "", "the address readers type in, when a proxy such as `tailscale serve` fronts the share")
-	fs.Var(&f.watch, "watch", "device=path of a synced folder to poll for ink (repeatable; also $"+config.EnvWatch+")")
+	fs.Var(&f.watch, "watch", "device=path of a synced folder to poll for agentink-cli (repeatable; also $"+config.EnvWatch+")")
 
 	if err := fs.Parse(args); err != nil {
 		return f, err
@@ -126,25 +128,7 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 }
 
 func applyFlags(cfg *config.Config, f daemonFlags) {
-	if f.httpListen != "" {
-		cfg.HTTPListen = f.httpListen
-	}
-
-	if f.set["http-allow-any"] {
-		cfg.HTTPAllowAny = f.httpAllowAny
-	}
-
-	if f.httpAllowedHosts != "" {
-		cfg.HTTPAllowedHosts = config.ParseHosts(f.httpAllowedHosts)
-	}
-
-	if f.set["http-trust-proxy"] {
-		cfg.HTTPTrustProxy = f.httpTrustProxy
-	}
-
-	if f.hostListen != "" {
-		cfg.HostListen = strings.TrimSpace(f.hostListen)
-	}
+	applyListenFlags(cfg, f)
 
 	if f.webDir != "" {
 		cfg.WebDir = strings.TrimSpace(f.webDir)
@@ -154,11 +138,6 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 		cfg.RenderOff = strings.EqualFold(strings.TrimSpace(f.render), config.RenderOff)
 	}
 
-	applyObsidianAndLogFlags(cfg, f)
-	applyMissionAndShareFlags(cfg, f)
-}
-
-func applyObsidianAndLogFlags(cfg *config.Config, f daemonFlags) {
 	if f.obsidianBackup != "" {
 		cfg.ObsidianBackup = strings.ToLower(strings.TrimSpace(f.obsidianBackup))
 	}
@@ -181,6 +160,30 @@ func applyObsidianAndLogFlags(cfg *config.Config, f daemonFlags) {
 
 	if f.logFormat != "" {
 		cfg.LogFormat = strings.ToLower(strings.TrimSpace(f.logFormat))
+	}
+
+	applyMissionAndShareFlags(cfg, f)
+}
+
+func applyListenFlags(cfg *config.Config, f daemonFlags) {
+	if f.httpListen != "" {
+		cfg.HTTPListen = f.httpListen
+	}
+
+	if f.set["http-allow-any"] {
+		cfg.HTTPAllowAny = f.httpAllowAny
+	}
+
+	if f.hostListen != "" {
+		cfg.HostListen = strings.TrimSpace(f.hostListen)
+	}
+
+	if f.httpAllowedHosts != "" {
+		cfg.HTTPAllowedHosts = config.ParseHosts(f.httpAllowedHosts)
+	}
+
+	if f.set["http-trust-proxy"] {
+		cfg.HTTPTrustProxy = f.httpTrustProxy
 	}
 }
 
@@ -258,19 +261,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	logger := config.NewLogger(stderr, cfg.LogLevel, cfg.LogFormat)
-
-	lock, err := lockProfile(cfg.DataDir)
+	lock, err := lockData(cfg.DataDir)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 
 		return 1
 	}
-	defer func() {
-		if err := lock.Close(); err != nil {
-			logger.Error("release profile lock", "error", err)
-		}
-	}()
+	defer lock.Close() //nolint:errcheck // only a lock
+
+	logger := config.NewLogger(stderr, cfg.LogLevel, cfg.LogFormat)
 
 	a, err := app.New(cfg, Version, logger)
 	if err != nil {
@@ -290,7 +289,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	a.RestoreMissions()
+
 	return serveAll(ctx, listeners, a, logger, stderr)
+}
+
+// lockData makes sure that one hub works on a data directory: two would each start the
+// missions that wait there and write the same log.
+func lockData(dir string) (*os.File, error) {
+	f, err := filelock.Try(filepath.Join(dir, "inkd.lock"))
+	if errors.Is(err, filelock.ErrHeld) {
+		return nil, fmt.Errorf("agentink-service: another agentink-service works on the data in %s, stop it first: %w", dir, err)
+	}
+
+	return f, err //nolint:wrapcheck // the error names the lock
 }
 
 // grpcLogger guards gRPC's one logger of the process.

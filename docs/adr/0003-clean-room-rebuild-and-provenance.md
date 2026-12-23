@@ -1,8 +1,8 @@
 # 0003 — Clean-room rebuild and provenance rules
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-22, at INK-1's close: in force since it was written)
 - **Date:** 2026-11-01 (rewritten the same day: supersedes the strangler plan after Q0 = clean room)
-- **Spec:** docs/specs/INK-1-agentink-foundation.md · **Decision point:** D0
+- **Spec:** docs/specs/archive/INK-1-agentink-foundation.md · **Decision point:** D0
 
 ## Context
 

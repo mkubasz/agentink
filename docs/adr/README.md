@@ -6,35 +6,42 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 
 | # | Title | Status |
 |---|---|---|
-| [0001](0001-bounded-contexts-events-and-vertical-slices.md) | Bounded contexts, an event-driven core and vertical slices | proposed |
-| [0002](0002-monorepo-layout.md) | Monorepo layout | proposed |
-| [0003](0003-clean-room-rebuild-and-provenance.md) | Clean-room rebuild and provenance rules | proposed |
-| [0004](0004-go-module-path.md) | Go module path | proposed |
-| [0005](0005-event-log-format-and-identifiers.md) | Event log format and identifiers | proposed |
-| [0006](0006-page-rendering-with-typst.md) | Page rendering with Typst, answer zones from the template | proposed |
-| [0007](0007-worker-as-a-local-service.md) | The Python worker is a local service that `agentink-service` supervises | proposed |
-| [0008](0008-contracts-validated-not-generated.md) | Contracts: JSON Schema as the source of truth, validated on both sides | proposed |
+| [0001](0001-bounded-contexts-events-and-vertical-slices.md) | Bounded contexts, an event-driven core and vertical slices | accepted |
+| [0002](0002-monorepo-layout.md) | Monorepo layout | accepted |
+| [0003](0003-clean-room-rebuild-and-provenance.md) | Clean-room rebuild and provenance rules | accepted |
+| [0004](0004-go-module-path.md) | Go module path | accepted |
+| [0005](0005-event-log-format-and-identifiers.md) | Event log format and identifiers | accepted |
+| [0006](0006-page-rendering-with-typst.md) | Page rendering with Typst, answer zones from the template | accepted |
+| [0007](0007-worker-as-a-local-service.md) | The Python worker is a local service that `inkd` supervises | accepted |
+| [0008](0008-contracts-validated-not-generated.md) | Contracts: JSON Schema as the source of truth, validated on both sides | accepted |
 | [0009](0009-just-as-the-task-runner.md) | `just` is the task runner | accepted |
 | [0010](0010-evidence-backed-workflow-controller.md) | A Go controller for evidence-backed development workflow | proposed |
-| [0011](0011-standalone-hub-with-unbrainrot-integration-boundaries.md) | AgentInk stays a standalone hub and integrates with Unbrainrot by contract | proposed |
+| [0011](0011-standalone-hub-with-unbrainrot-integration-boundaries.md) | AgentInk stays a standalone hub and integrates with Unbrainrot by contract | accepted |
 | [0012](0012-browser-hub-domain-duckdb-index-and-direct-answers.md) | Browser-first hub domain, disposable DuckDB index, and direct answers | accepted |
 | [0013](0013-generalized-workflows-agent-runtime-and-batched-rounds.md) | Generalized workflows, runtime-neutral agent dispatch, and batched Clarify rounds | proposed |
 | [0014](0014-scout-research-expeditions-equipment-vault-and-pixijs-map.md) | Scout research expeditions, 0600 equipment vault, and vendored PixiJS v8 map | proposed |
 | [0015](0015-scout-openshell-marimo-python314-sandbox.md) | Scout OpenShell research sandbox with Python 3.14, uv_build, and interactive Marimo | proposed |
 | [0016](0016-mission-activity-hooks-and-per-mission-history.md) | Mission activity from agent hooks, kept per mission beside the event log | accepted |
 | [0017](0017-codemirror6-json-viewer-rich-markdown-and-attachments.md) | Vendored CodeMirror 6 review tool, lazy JSON viewer, rich Markdown, and local attachments | proposed |
+| [0018](0018-steward-estate-agent-and-agnostic-ai-providers.md) | Zarządca Włości (Estate Steward), provider-agnostic AI Providers, and shadcn-inspired UI primitives | proposed |
+| [0019](0019-knowledge-base-duckpgq-decision-graph-and-session-resume.md) | Knowledge Base bounded context (`internal/knowledge/`), DuckPGQ decision graph, and Session Resume | accepted |
 | [0020](0020-orders-bounded-context-and-writable-base-plans.md) | Orders bounded context (`internal/orders/`) and writable Base Plans (`docs/plans/*.md`) | accepted |
-| [0021](0021-local-go-quality-tools.md) | Repository-local Go quality tools | proposed |
-| [0022](0022-tauri-sidecar.md) | Tauri 2 shell and bundled Go hub | proposed |
-| [0023](0023-linux-installers.md) | Linux packages and service ownership | proposed |
-| [0024](0024-wails-linux.md) | Optional Wails Linux window | proposed |
-| [0025](0025-gpui-kit.md) | Optional GPUI Kit desktop window | proposed |
-| [0026](0026-settings-view-anchor-rail.md) | Settings as a routable view with an anchor rail | proposed |
-| [0028](0028-ai-rules-routers-and-gateway-bindings.md) | AI rules, custom routers and gateway bindings | proposed |
-| [0029](0029-world-packs-and-core-capabilities.md) | World packs and core capabilities | proposed |
 | [0021](0021-module-map-lives-in-the-hub.md) | The module map lives in the hub and only the panel writes it | accepted |
 | [0022](0022-host-daemon-dials-the-hub-over-grpc.md) | A daemon on a rented machine dials the hub over gRPC, and the hub keeps the one copy | proposed |
 | [0023](0023-long-lived-steward-sessions-and-mission-delivery-visibility.md) | Long-lived Estate Steward CLI sessions, active/finished mission telemetry, and `DeliveryFailed` visibility with async retry-wake | accepted |
+| [0024](0024-wails-linux.md) | Optional Wails Linux window | proposed |
+| [0025](0025-gpui-kit.md) | Optional GPUI Kit desktop window | proposed |
+| [0026](0026-settings-view-anchor-rail.md) | Settings as a routable view with an anchor rail | proposed |
+| [0027](0027-kubernetes-deployment.md) | Kubernetes deployment (k3d, k3s, k8s) behind Traefik, with a trusted-proxy mode in inkd | proposed |
+| [0028](0028-ai-rules-routers-and-gateway-bindings.md) | AI rules, custom routers and gateway bindings | proposed |
+| [0029](0029-world-packs-and-core-capabilities.md) | World packs and core capabilities | proposed |
+| [0030](0030-campaigns-as-a-world-owned-module.md) | Campaigns as a world-owned module on top of Scout expeditions | proposed |
+| [0031](0031-encoder-inference-server-and-openshell-exposure.md) | Encoder inference server, OpenShell sandbox and in-cluster exposure | proposed |
+| [0033](0033-one-mission-per-folder-and-worktrees-by-choice.md) | One mission per folder, and a worktree when the owner asks for one | accepted |
+| [0034](0034-mission-changes-by-evidence-and-reviews-in-the-hub.md) | A mission's changes are named by evidence, and its review is kept in the hub | accepted |
+| [0040](0040-local-go-quality-tools.md) | Repository-local Go quality tools | proposed |
+| [0041](0041-tauri-sidecar.md) | Tauri 2 shell and bundled Go hub | proposed |
+| [0042](0042-linux-installers.md) | Linux packages and service ownership | proposed |
 
 ## Template
 
@@ -64,7 +71,7 @@ is green (see `docs/specs/README.md`).
 | [0030](0030-campaigns-as-a-world-owned-module.md) | Campaigns as a world-owned module on top of Scout expeditions | proposed |
 | [0031](0031-encoder-inference-server-and-openshell-exposure.md) | Encoder inference server, OpenShell sandbox and in-cluster exposure | proposed |
 | [0032](0032-cities-are-projects-anchored-to-a-map-place.md) | Cities are projects anchored to a map place | proposed |
-| [0033](0033-named-profiles-per-os-user.md) | Named profiles per OS user | proposed |
-| [0034](0034-rename-ink-and-inkd-binaries.md) | Rename the `ink` and `inkd` binaries to `agentink-cli` and `agentink-service` | proposed |
+| [0043](0043-named-profiles-per-os-user.md) | Named profiles per OS user | proposed |
+| [0044](0044-rename-ink-and-inkd-binaries.md) | Rename the `ink` and `inkd` binaries to `agentink-cli` and `agentink-service` | proposed |
 | [0035](0035-universal-sandbox-manager-and-engine-port.md) | Universal sandbox manager with an engine port | proposed |
 | [0036](0036-sandbox-templates-and-engine-artefacts.md) | Sandbox templates, neutral network intents and engine artefacts | proposed |

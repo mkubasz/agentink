@@ -53,7 +53,7 @@ func (c *cli) planList(args []string) error {
 
 		var b strings.Builder
 		for _, pl := range plans {
-			fmt.Fprintf(&b, "%-20s [%d/%d]  %-14s %s\n", pl.ID, pl.DoneCount, pl.TotalCount, pl.Project, pl.Title)
+			writeLinef(&b, "%-20s [%d/%d]  %-14s %s\n", pl.ID, pl.DoneCount, pl.TotalCount, pl.Project, pl.Title)
 		}
 
 		return b.String()
@@ -92,14 +92,14 @@ func (c *cli) planNext(args []string) error {
 
 	return c.print(next, func() string {
 		if next == nil {
-			return fmt.Sprintf("plan %s (%s): all %d items done\n", pl.ID, pl.Project, pl.TotalCount)
+			return linef("plan %s (%s): all %d items done\n", pl.ID, pl.Project, pl.TotalCount)
 		}
 
 		if next.SpecID != "" {
-			return fmt.Sprintf("next #%d %s (%s · %s) — %s\n", next.Ord, next.SpecID, emptyDash(next.Column), next.Status, next.Title)
+			return linef("next #%d %s (%s · %s) — %s\n", next.Ord, next.SpecID, emptyDash(next.Column), next.Status, next.Title)
 		}
 
-		return fmt.Sprintf("next #%d (unopened) — %s\n", next.Ord, next.Title)
+		return linef("next #%d (unopened) — %s\n", next.Ord, next.Title)
 	})
 }
 

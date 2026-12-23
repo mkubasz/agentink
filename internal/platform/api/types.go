@@ -142,9 +142,11 @@ type Status struct {
 	AgentProfiles      []ProfileSummary `json:"agent_profiles,omitempty"`
 }
 
-// Error is every non-2xx body.
+// Error is every non-2xx body. MissionID names the mission that is in the way,
+// when one is.
 type Error struct {
-	Error string `json:"error"`
+	Error     string `json:"error"`
+	MissionID string `json:"mission_id,omitempty"`
 }
 
 // AnswerField is one structured field of an answer (contracts/answer.schema.json).
@@ -621,6 +623,8 @@ type MissionPreviewRequest struct {
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
 	// Host is the registered machine the mission runs on; empty is this one.
 	Host string `json:"host,omitempty"`
+	// Worktree asks how many files it would not have in a directory of its own.
+	Worktree bool `json:"worktree,omitempty"`
 }
 
 // MissionPreviewResponse is returned by POST /v1/projects/{slug}/missions/preview or POST /v1/missions/preview.
@@ -633,6 +637,17 @@ type MissionPreviewResponse struct {
 	Cwd            string             `json:"cwd,omitempty"`
 	// HostPreview is set when the request names a machine.
 	HostPreview *HostPreview `json:"host_preview,omitempty"`
+	// Worktree is set when it does not.
+	Worktree *WorktreePreview `json:"worktree,omitempty"`
+}
+
+// WorktreePreview says whether the mission could have a directory of its own.
+type WorktreePreview struct {
+	// Refused is spec for a mission that leads one, and no_repository where nothing is
+	// committed; empty when it could have one.
+	Refused string `json:"refused,omitempty"`
+	// Uncommitted counts the files that it would not have there.
+	Uncommitted int `json:"uncommitted,omitempty"`
 }
 
 // LaunchMissionRequest is POST /v1/projects/{slug}/missions or POST /v1/missions.
@@ -651,6 +666,51 @@ type LaunchMissionRequest struct {
 	SkipPermissions bool     `json:"skip_permissions,omitempty"`
 	// Host is the registered machine the mission runs on; empty is this one.
 	Host string `json:"host,omitempty"`
+	// ShareFolder starts the mission also where another one works.
+	ShareFolder bool `json:"share_folder,omitempty"`
+	// Worktree gives the mission a directory and a branch of its own.
+	Worktree bool `json:"worktree,omitempty"`
+}
+
+// MissionWait is why a mission is still in the queue. Reason is folder, with the
+// mission that works there or is before it; folder_unsure, with an ended mission
+// whose agent may still work there; or slots.
+type MissionWait struct {
+	Reason    string `json:"reason"`
+	MissionID string `json:"mission_id,omitempty"`
+	// CanWorktree says that a directory of its own would let it start.
+	CanWorktree bool `json:"can_worktree,omitempty"`
+}
+
+// MissionWorktree is a mission's own directory and branch in the project's repository.
+type MissionWorktree struct {
+	Dir    string `json:"dir"`
+	Branch string `json:"branch"`
+	// Removed is set once the owner had the hub take the directory away; Commit is
+	// where it stood then, when somebody could tell.
+	Removed bool   `json:"removed,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+	// Leftovers says that Dir still has files, which could not be deleted.
+	Leftovers bool `json:"leftovers,omitempty"`
+}
+
+// WorktreeRefusal is the answer when a mission's own directory stays: Reasons say what
+// would be lost. Without any, Ignored are the files that git ignores there, and the
+// owner may confirm them.
+type WorktreeRefusal struct {
+	Error   string           `json:"error"`
+	Reasons []WorktreeReason `json:"reasons,omitempty"`
+	Ignored []string         `json:"ignored,omitempty"`
+}
+
+// WorktreeReason is one thing that keeps a mission's own directory: live and
+// end_unconfirmed name the mission, uncommitted, untracked and unmerged count, and git
+// has git's own words.
+type WorktreeReason struct {
+	Reason    string `json:"reason"`
+	MissionID string `json:"mission_id,omitempty"`
+	Count     int    `json:"count,omitempty"`
+	Detail    string `json:"detail,omitempty"`
 }
 
 // MissionSubagentView describes one active or finished subagent detected inside a mission.
@@ -698,6 +758,24 @@ type MissionView struct {
 	CreatedAt      time.Time          `json:"created_at"`
 	UpdatedAt      time.Time          `json:"updated_at"`
 	FinishedAt     *time.Time         `json:"finished_at,omitempty"`
+	// StartCommit and EndCommit are HEAD of the mission's folder when it was
+	// launched and when it ended; StartDirty and EndDirty count the paths that
+	// were not committed then. All are empty for a mission older than ADR 0034
+	// and outside a repository.
+	StartCommit string `json:"start_commit,omitempty"`
+	StartDirty  int    `json:"start_dirty,omitempty"`
+	EndCommit   string `json:"end_commit,omitempty"`
+	EndDirty    int    `json:"end_dirty,omitempty"`
+	// EndUnconfirmed is set for an ended mission whose agent may still run: it holds
+	// its folder until Rex or the owner says that the agent is gone.
+	EndUnconfirmed bool `json:"end_unconfirmed,omitempty"`
+	// Worktree is set for a mission with a directory of its own; Cwd lies in it.
+	Worktree *MissionWorktree `json:"worktree,omitempty"`
+	// StartedAt is when the mission left the queue, or was reopened after a stop in
+	// it; a later reopen keeps it.
+	StartedAt *time.Time `json:"started_at,omitempty"`
+	// WaitsFor is set for a queued mission only, as the queue is now.
+	WaitsFor *MissionWait `json:"waits_for,omitempty"`
 	// ActivityState is what the agent is doing now (ADR 0016): working,
 	// awaiting_permission, awaiting_prompt or ended; empty before any hook.
 	ActivityState  string `json:"activity_state,omitempty"`
@@ -788,6 +866,15 @@ type RegisterMissionResponse struct {
 type ReopenMissionRequest struct {
 	Prompt          string `json:"prompt,omitempty"`
 	SkipPermissions bool   `json:"skip_permissions,omitempty"`
+	// ShareFolder starts it also where another mission works.
+	ShareFolder bool `json:"share_folder,omitempty"`
+}
+
+// RequeueMissionRequest is POST /v1/missions/{id}/requeue: what a waiting mission
+// should not wait for any more.
+type RequeueMissionRequest struct {
+	ShareFolder bool `json:"share_folder,omitempty"`
+	Worktree    bool `json:"worktree,omitempty"`
 }
 
 // Mission activity kinds (ADR 0016): what an agent hook reported, normalized.
@@ -861,8 +948,8 @@ type MissionActivityPage struct {
 }
 
 // MissionChangedFile is one path that differs from the mission's base in
-// GET /v1/missions/{id}/changes (INK-13). ByAgent marks paths the mission's
-// own Write/Edit tool records named; the rest changed beside it.
+// GET /v1/missions/{id}/changes (INK-13). ByAgent marks the mission's own; in
+// one with no recorded start those are the paths its Write/Edit records named.
 type MissionChangedFile struct {
 	Path      string     `json:"path"`
 	Status    string     `json:"status"`
@@ -874,9 +961,27 @@ type MissionChangedFile struct {
 	Writes    int        `json:"writes,omitempty"`
 	LastSeq   int64      `json:"last_seq,omitempty"`
 	LastAt    *time.Time `json:"last_at,omitempty"`
-	// Base is the commit this file is compared with when it is not HEAD: the
-	// mission's start, for a file the agent wrote (INK-17).
+	// Base is the commit that holds the old side: the mission's start, or the
+	// parent of the first commit of the file when that was made on a branch without
+	// the start. It is empty for a new file and, with no_start, for HEAD. At is the
+	// commit that holds the new side, empty when that is the file on disk.
 	Base string `json:"base,omitempty"`
+	At   string `json:"at,omitempty"`
+	// Group is mission, other or before (ADR 0034). Why explains other (unknown,
+	// mission:<id> or commit_outside) and Evidence mission (hook, commit, mtime
+	// or directory: it lies in the mission's own).
+	Group    string   `json:"group,omitempty"`
+	Why      string   `json:"why,omitempty"`
+	Evidence []string `json:"evidence,omitempty"`
+	// Shared marks a file of the mission that somebody else also changed, and
+	// ChangedAfterEnd one that is no longer as the mission left it.
+	Shared          bool `json:"shared,omitempty"`
+	ChangedAfterEnd bool `json:"changed_after_end,omitempty"`
+	// Branch holds the mission's commit of the file when HEAD does not.
+	Branch string `json:"branch,omitempty"`
+	// SHA256 names the content of the new side, so that a reader sees when it is
+	// another one. It is empty for a deleted file.
+	SHA256 string `json:"sha256,omitempty"`
 	// Critical marks a file of a module the owner marked as important in the
 	// project's map; Module is that module's name.
 	Critical bool   `json:"critical,omitempty"`
@@ -885,11 +990,12 @@ type MissionChangedFile struct {
 	UsedBy []string `json:"used_by,omitempty"`
 }
 
-// MissionChangesResponse is GET /v1/missions/{id}/changes: what the mission's
-// agent wrote since StartCommit, committed or not, then the other files that
-// differ from HEAD (Base, BaseCommit) in the working tree; the files of
-// critical modules, then those other projects use, come before both. StartCommit is empty when the branch has
-// no commit from before the mission.
+// MissionChangesResponse is GET /v1/missions/{id}/changes: what changed in the
+// mission's folder since StartCommit, committed or not. The files of critical
+// modules come first, then those other projects use, the mission's own, the
+// rest, and what was there before it. Base and BaseCommit are HEAD now.
+// StartCommit is empty when the branch had no commit then. Notes name what the
+// list lacks: no_start, base_gone, dir_gone, incomplete.
 type MissionChangesResponse struct {
 	MissionID   string               `json:"mission_id"`
 	Project     string               `json:"project,omitempty"`
@@ -897,11 +1003,103 @@ type MissionChangesResponse struct {
 	Base        string               `json:"base"`
 	BaseCommit  string               `json:"base_commit,omitempty"`
 	StartCommit string               `json:"start_commit,omitempty"`
+	Notes       []string             `json:"notes,omitempty"`
 	Files       []MissionChangedFile `json:"files"`
 	AgentFiles  int                  `json:"agent_files"`
 	Additions   int                  `json:"additions"`
 	Deletions   int                  `json:"deletions"`
 	Truncated   bool                 `json:"truncated,omitempty"`
+}
+
+// ReviewComment is the owner's comment on lines of a file a mission changed.
+type ReviewComment struct {
+	ID        string `json:"comment_id"`
+	Path      string `json:"path"`
+	Side      string `json:"side"` // old or new
+	StartLine int    `json:"start_line"`
+	EndLine   int    `json:"end_line"`
+	// SHA256 is the file's content when the comment was written, and Quote its
+	// first commented lines: they say whether the lines are still the same.
+	SHA256    string    `json:"sha256"`
+	Quote     string    `json:"quote,omitempty"`
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// MissionReview is one round of the owner's review of a mission's changes
+// (ADR 0034). Delivery says whether the agent heard of a review that asks for
+// changes: not_sent, sending, sent or failed; it is empty for any other.
+type MissionReview struct {
+	ID             string          `json:"review_id"`
+	MissionID      string          `json:"mission_id"`
+	Project        string          `json:"project"`
+	Status         string          `json:"status"` // open or finished
+	Verdict        string          `json:"verdict,omitempty"`
+	Note           string          `json:"note,omitempty"`
+	Comments       []ReviewComment `json:"comments"`
+	OpenedAt       time.Time       `json:"opened_at"`
+	FinishedAt     *time.Time      `json:"finished_at,omitempty"`
+	Delivery       string          `json:"delivery,omitempty"`
+	DeliveredBy    string          `json:"delivered_by,omitempty"` // input or reopen
+	DeliveredAt    *time.Time      `json:"delivered_at,omitempty"`
+	DeliveryReason string          `json:"delivery_reason,omitempty"`
+	// DeliveryHeldBy is the mission that works in the folder of an ended one, whose
+	// agent was therefore not started for the review.
+	DeliveryHeldBy string `json:"delivery_held_by,omitempty"`
+}
+
+// DeliverReviewRequest is POST /v1/reviews/{rid}/deliver; the body is optional.
+type DeliverReviewRequest struct {
+	// ShareFolder starts the agent of an ended mission also where another one works.
+	ShareFolder bool `json:"share_folder,omitempty"`
+}
+
+// MissionReviewsResponse is GET /v1/missions/{id}/reviews. A write names the
+// Revision it was made against; Finished is newest first.
+type MissionReviewsResponse struct {
+	MissionID string          `json:"mission_id"`
+	Revision  int             `json:"revision"`
+	Open      *MissionReview  `json:"open"`
+	Finished  []MissionReview `json:"finished"`
+}
+
+// ReviewCommentPlace is where a comment stands in the file as it is now.
+// Outdated says that its lines are not there any more, or not only once.
+type ReviewCommentPlace struct {
+	StartLine int  `json:"start_line"`
+	EndLine   int  `json:"end_line"`
+	Outdated  bool `json:"outdated,omitempty"`
+}
+
+// PutReviewCommentRequest is PUT /v1/missions/{id}/review/comments/{cid}: a new
+// comment, or new words for one that is there.
+type PutReviewCommentRequest struct {
+	Revision  int    `json:"revision"`
+	Path      string `json:"path"`
+	Side      string `json:"side"`
+	StartLine int    `json:"start_line"`
+	EndLine   int    `json:"end_line"`
+	SHA256    string `json:"sha256"`
+	Quote     string `json:"quote"`
+	Text      string `json:"text"`
+}
+
+// FinishReviewRequest is POST /v1/missions/{id}/review/finish. Close, only with
+// accept, also stops the mission.
+type FinishReviewRequest struct {
+	Revision int    `json:"revision"`
+	Verdict  string `json:"verdict"` // accept or changes
+	Note     string `json:"note,omitempty"`
+	Close    bool   `json:"close,omitempty"`
+}
+
+// FinishReviewResponse holds the finished review. CloseError is why the mission
+// was not stopped though the review was accepted.
+type FinishReviewResponse struct {
+	Review     MissionReview `json:"review"`
+	Closed     bool          `json:"closed,omitempty"`
+	CloseError string        `json:"close_error,omitempty"`
 }
 
 // AttachmentResponse is returned by POST /v1/attachments when uploading an
@@ -928,6 +1126,13 @@ type FileContentResponse struct {
 	HasDiff   bool   `json:"has_diff,omitempty"`
 	Size      int64  `json:"size"`
 	LineCount int    `json:"line_count"`
+	// SHA256 and OriginalSHA256 name what the new and the old side show; a review
+	// comment keeps the one of the side it is on.
+	SHA256         string `json:"sha256"`
+	OriginalSHA256 string `json:"original_sha256"`
+	// Comments says where the comments of the mission's open review stand on this
+	// file, by comment id. It is there only when the request names the mission.
+	Comments map[string]ReviewCommentPlace `json:"comments,omitempty"`
 }
 
 // FileSearchItem is one entry returned by GET /v1/files/search.

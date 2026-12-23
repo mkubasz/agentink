@@ -2,7 +2,7 @@
 
 - **Status:** accepted 2026-12-16 — on INK-8's green gate (27/27 rows at `769bd05`, the live `claude` and `agy` rows run by the owner)
 - **Date:** 2026-12-16
-- **Spec:** docs/specs/INK-8-real-time-mission-activity-tracking-and-history.md · **Decision point:** DP1–DP6 (AQ1–AQ6)
+- **Spec:** docs/specs/archive/INK-8-real-time-mission-activity-tracking-and-history.md · **Decision point:** DP1–DP6 (AQ1–AQ6)
 
 ## Context
 

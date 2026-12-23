@@ -1,8 +1,8 @@
 # 0001 — Bounded contexts, an event-driven core and vertical slices
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-22, at INK-1's close: in force since it was written)
 - **Date:** 2026-11-01
-- **Spec:** docs/specs/INK-1-agentink-foundation.md · **Decision point:** settled by the owner's brief; details D3–D5
+- **Spec:** docs/specs/archive/INK-1-agentink-foundation.md · **Decision point:** settled by the owner's brief; details D3–D5
 
 ## Context
 

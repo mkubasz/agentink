@@ -448,6 +448,8 @@ func appModules() []string {
 		"/assets/app/question-dialog.js",
 		"/assets/app/spec-dialog.js",
 		"/assets/app/orders.js",
+		"/assets/app/mission-review.js",
+		"/assets/app/mission-waiting.js",
 	}
 }
 
@@ -903,7 +905,7 @@ func TestWebHandler_MissionsViewAndGlobalDispatchInvariants(t *testing.T) {
 		`id="mtl-list"`,
 		`id="mtl-state"`,
 		`id="mtl-live"`,
-		`id="mtl-delete-btn"`,
+		`id="mission-activity-tools"`,
 		`id="m-project"`,
 		`id="m-cwd"`,
 		`data-missions-kind="scout"`,
@@ -1104,6 +1106,9 @@ func TestWebHandler_RichMarkdownJSONViewerCodeMirrorAndAttachments(t *testing.T)
 		"/assets/markdown.js",
 		"/assets/json-viewer.js",
 		"/assets/code-review.js",
+		"/assets/mission-changes.js",
+		"/assets/app/mission-review.js",
+		"/assets/app/mission-waiting.js",
 		"/assets/attachments.js",
 	}
 
@@ -1301,6 +1306,13 @@ func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
 		}
 	}
 
+	assertStewardModuleContents(t, h)
+}
+
+// assertStewardModuleContents checks the texts and rules the Steward's modules and styles must carry.
+func assertStewardModuleContents(t *testing.T, h http.Handler) {
+	t.Helper()
+
 	cssRec := httptest.NewRecorder()
 	h.ServeHTTP(cssRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/styles.css", nil))
 
@@ -1461,7 +1473,7 @@ func TestWebHandler_ServesCoreModulesAndDiskOverride(t *testing.T) {
 	// Embedded handler serves nested /assets/core/*.js with strict CSP and zero forbidden DOM sinks.
 	embedded := web.New(fstest.MapFS{})
 
-	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/hub-errors.js", "/assets/core/format.js", "/assets/core/realtime.js"} {
+	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/hub-errors.js", "/assets/core/format.js", "/assets/core/plain-text.js", "/assets/core/realtime.js"} {
 		assertCoreModuleServed(t, embedded, asset)
 	}
 
@@ -2279,14 +2291,14 @@ func TestWebHandler_INK23ZenModeInvariants(t *testing.T) {
 		`hidden`,
 	})
 
-	// Zero PL/EN language switcher inside #view-zen or zen-controller.js (belongs only in #profile-dialog).
+	// Zero PL/EN language switcher inside #view-zen or zen-controller.js (belongs only in #view-settings).
 	for _, forbidden := range []string{"profile-lang-bar", "data-panel-lang"} {
 		if strings.Contains(viewZenHTML, forbidden) {
-			t.Errorf("#view-zen must not contain %q (language switcher belongs only in #profile-dialog)", forbidden)
+			t.Errorf("#view-zen must not contain %q (language switcher belongs only in #view-settings)", forbidden)
 		}
 
 		if strings.Contains(zenControllerJS, forbidden) {
-			t.Errorf("app/zen-controller.js must not render %q (language switcher belongs only in #profile-dialog)", forbidden)
+			t.Errorf("app/zen-controller.js must not render %q (language switcher belongs only in #view-settings)", forbidden)
 		}
 	}
 

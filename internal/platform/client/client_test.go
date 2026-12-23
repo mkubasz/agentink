@@ -61,7 +61,7 @@ func TestWaitQuestion_UnblocksOnEventAndMapsDeadlineToWaitTimeout(t *testing.T) 
 		})
 	}()
 
-	wCtx, wCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	wCtx, wCancel := context.WithTimeout(context.Background(), time.Minute)
 	defer wCancel()
 
 	got, err := c.WaitQuestion(wCtx, qID)

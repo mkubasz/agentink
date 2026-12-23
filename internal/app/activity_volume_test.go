@@ -183,7 +183,7 @@ func postThousand(t *testing.T, c *client.Client, missionID string) int {
 func assertMainStream(t *testing.T, sse *sseTypes, changes int) {
 	t.Helper()
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) && !strings.Contains(strings.Join(sse.snapshot(), ","), "QuestionAsked") {
 		time.Sleep(20 * time.Millisecond)
 	}

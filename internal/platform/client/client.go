@@ -119,6 +119,13 @@ func (c *Client) Question(ctx context.Context, id string) (api.Question, error) 
 	return out, c.call(ctx, http.MethodGet, "/v1/questions/"+url.PathEscape(id), nil, &out)
 }
 
+// Review fetches one review of a mission's changes.
+func (c *Client) Review(ctx context.Context, id string) (api.MissionReview, error) {
+	var out api.MissionReview
+
+	return out, c.call(ctx, http.MethodGet, "/v1/reviews/"+url.PathEscape(id), nil, &out)
+}
+
 const hostsPath = "/v1/hosts"
 
 // AddDevice registers a reader and returns its token once.

@@ -1,6 +1,6 @@
 # Worlds: core capabilities and world packs
 
-Status: proposed (INK-19, ADR 0029). Describes the target shape; nothing here is built yet.
+Status: proposed (INK-43, ADR 0029). Describes the target shape; nothing here is built yet.
 
 ## Vocabulary
 
@@ -77,7 +77,7 @@ injection rules over time. A world only maps classes, portraits and names onto t
 ## Expeditions, conquests and the sandbox
 
 - **Expeditions** are today's Scout engine (topic, plan, waypoints, report, equipment) under a neutral
-  name. API paths `/v1/scout/*` and `agentink-cli scout` stay as aliases. A world supplies the terms
+  name. API paths `/v1/scout/*` and `ink scout` stay as aliases. A world supplies the terms
   (Forest: *Scout*, Rome: *Expedition*).
 - **Conquests** (Rome) are a world-owned module on top of core missions: a campaign has an
   objective, target *provinces* on the map, *legions* (agents) and stages. Detailed design is a

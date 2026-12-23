@@ -135,3 +135,39 @@ func TestLocate_FolderBehindALink(t *testing.T) {
 		}
 	}
 }
+
+func TestReadState_CountsWhatIsNotCommittedInTheFolder(t *testing.T) {
+	t.Parallel()
+
+	repo := newRepo(t)
+	backend := filepath.Join(repo, "backend")
+
+	head, err := gitrepo.Output(t.Context(), repo, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"backend/a.go", "backend/b.go", "backend/new/c.go", "outside.go"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, name)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(filepath.Join(repo, name), []byte("package changed\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	want := gitrepo.State{Head: strings.TrimSpace(string(head)), Dirty: 3}
+	if got := gitrepo.ReadState(t.Context(), backend); got != want {
+		t.Errorf("state = %+v, want %+v", got, want)
+	}
+
+	empty := t.TempDir()
+	gitIn(t, empty, "init", "-q")
+
+	for name, dir := range map[string]string{"no folder": "", "missing": filepath.Join(repo, "gone"), "outside a repository": t.TempDir(), "no commit yet": empty} {
+		if got := gitrepo.ReadState(t.Context(), dir); got != (gitrepo.State{}) {
+			t.Errorf("%s: state = %+v, want none", name, got)
+		}
+	}
+}

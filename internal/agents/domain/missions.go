@@ -25,6 +25,18 @@ const (
 	EventMissionFailed    = "MissionFailed"
 	EventMissionStopped   = "MissionStopped"
 	EventMissionReopened  = "MissionReopened"
+	EventMissionRequeued  = "MissionRequeued"
+	// EventMissionEndConfirmed frees the folder of a mission whose agent might still
+	// have run when the mission ended.
+	EventMissionEndConfirmed = "MissionEndConfirmed"
+	// EventMissionWorktreeRemoved says that the mission's own directory is gone.
+	EventMissionWorktreeRemoved = "MissionWorktreeRemoved"
+)
+
+// Who confirmed the end of a mission's agent.
+const (
+	EndConfirmedByRex   = "rex"
+	EndConfirmedByOwner = "owner"
 )
 
 // Mission lifecycle states.
@@ -87,6 +99,24 @@ type MissionQueuedData struct {
 	// Listed: the hub wrote it down from a machine's list and never launched it
 	// (it was restored from a copy, or the machine made it up).
 	Listed bool `json:"listed,omitempty"`
+	// ShareFolder: it does not wait for another mission of its folder.
+	ShareFolder bool `json:"share_folder,omitempty"`
+	// Worktree is set when it has a directory of its own; Cwd then lies in it.
+	Worktree        *MissionWorktree `json:"worktree,omitempty"`
+	Tags            []string         `json:"tags,omitempty"`
+	SkipPermissions bool             `json:"skip_permissions,omitempty"`
+	// Restorable: everything that its launch needs is here, so a hub that was
+	// restarted can go on with it.
+	Restorable bool `json:"restorable,omitempty"`
+}
+
+// MissionRequeuedData is the payload of MissionRequeued: what the owner said about
+// a mission that waits. It keeps its place in the queue.
+type MissionRequeuedData struct {
+	MissionID   string           `json:"mission_id"`
+	ShareFolder bool             `json:"share_folder,omitempty"`
+	Worktree    *MissionWorktree `json:"worktree,omitempty"`
+	Cwd         string           `json:"cwd,omitempty"` // in the worktree
 }
 
 // MissionLaunchingData is the payload of MissionLaunching.
@@ -95,6 +125,16 @@ type MissionLaunchingData struct {
 	RuntimeKind string `json:"runtime_kind"`
 	HostNote    string `json:"host_note,omitempty"` // what the machine is doing, or what it waits for
 	Reason      string `json:"reason,omitempty"`    // why a machine refused to stop it
+	// Where the mission's folder stood when its turn came; empty outside a repository.
+	StartCommit string `json:"start_commit,omitempty"`
+	StartDirty  int    `json:"start_dirty,omitempty"`
+}
+
+// EndState is where a mission's folder stood when the mission ended; empty
+// outside a repository.
+type EndState struct {
+	EndCommit string `json:"end_commit,omitempty"`
+	EndDirty  int    `json:"end_dirty,omitempty"`
 }
 
 // MissionRunningData is the payload of MissionRunning.
@@ -107,8 +147,12 @@ type MissionRunningData struct {
 	Reason         string            `json:"reason,omitempty"`       // why a machine refused to stop it
 	RemoteDir      string            `json:"remote_dir,omitempty"`   // on the machine; never a path here
 	StartCommit    string            `json:"start_commit,omitempty"` // what the machine's branch starts from
-	Skipped        []string          `json:"skipped,omitempty"`      // skills and documents the machine does not have
+	StartDirty     int               `json:"start_dirty,omitempty"`
+	Skipped        []string          `json:"skipped,omitempty"` // skills and documents the machine does not have
 }
+
+// ReopenedByOwner is the Reason of a MissionReopened whose agent the hub started.
+const ReopenedByOwner = "reopened by owner"
 
 // MissionReopenedData is the payload of MissionReopened: transitions a terminal
 // mission back to running when the owner reopens or resumes the agent session.
@@ -120,6 +164,10 @@ type MissionReopenedData struct {
 	AgentSessionID string            `json:"agent_session_id,omitempty"`
 	Model          string            `json:"model,omitempty"`
 	Reason         string            `json:"reason,omitempty"`
+	// StartCommit and StartDirty are the mission's start: this one, when it never left
+	// the queue before.
+	StartCommit string `json:"start_commit,omitempty"`
+	StartDirty  int    `json:"start_dirty,omitempty"`
 }
 
 // MissionFinishedData is the payload of MissionFinished.
@@ -127,6 +175,7 @@ type MissionFinishedData struct {
 	MissionID string    `json:"mission_id"`
 	ExitCode  int       `json:"exit_code"`
 	Trace     *RunTrace `json:"trace,omitempty"`
+	EndState
 }
 
 // MissionFailedData is the payload of MissionFailed.
@@ -135,12 +184,24 @@ type MissionFailedData struct {
 	ExitCode  *int      `json:"exit_code,omitempty"`
 	Reason    string    `json:"reason"`
 	Trace     *RunTrace `json:"trace,omitempty"`
+	// EndUnconfirmed: the agent may still run in the mission's folder.
+	EndUnconfirmed bool `json:"end_unconfirmed,omitempty"`
+	EndState
 }
 
 // MissionStoppedData is the payload of MissionStopped.
 type MissionStoppedData struct {
 	MissionID string `json:"mission_id"`
 	Reason    string `json:"reason,omitempty"`
+	// EndUnconfirmed: the agent may still run in the mission's folder.
+	EndUnconfirmed bool `json:"end_unconfirmed,omitempty"`
+	EndState
+}
+
+// MissionEndConfirmedData is the payload of MissionEndConfirmed.
+type MissionEndConfirmedData struct {
+	MissionID string `json:"mission_id"`
+	By        string `json:"by"` // EndConfirmedByRex or EndConfirmedByOwner
 }
 
 // MissionFilter narrows listed missions.
@@ -163,9 +224,13 @@ type Missions struct {
 	runningIDs  map[string]struct{}
 	onHostIDs   map[string]struct{} // active on another machine: never counted or inspected here
 	telemetry   map[string]*MissionTelemetryState
-	profiles    *ProfilesCatalog    // names each view's WaitKeys
-	launches    map[string]string   // project\x00branch -> the machine of the hub's last launch on it
-	listedIDs   map[string]struct{} // written down from a machine's list, never launched here
+	profiles    *ProfilesCatalog             // names each view's WaitKeys
+	launches    map[string]string            // project\x00branch -> the machine of the hub's last launch on it
+	listedIDs   map[string]struct{}          // written down from a machine's list, never launched here
+	hubLaunched map[string]struct{}          // the hub started its agent, at least once
+	unsureIDs   map[string]struct{}          // ended, and their agents may still run
+	waiting     map[string]MissionQueuedData // queued here, with all that their launch needs
+	claims      claims
 }
 
 // UseProfiles sets the catalog whose keys a waiting mission's view offers.
@@ -189,6 +254,9 @@ func NewMissions() *Missions {
 		telemetry:   map[string]*MissionTelemetryState{},
 		launches:    map[string]string{},
 		listedIDs:   map[string]struct{}{},
+		hubLaunched: map[string]struct{}{},
+		unsureIDs:   map[string]struct{}{},
+		waiting:     map[string]MissionQueuedData{},
 	}
 }
 
@@ -223,6 +291,16 @@ func (m *Missions) syncStatusIndexLocked(id, status string) {
 	} else {
 		delete(m.runningIDs, id)
 	}
+
+	if m.byID[id].EndUnconfirmed {
+		m.unsureIDs[id] = struct{}{}
+	} else {
+		delete(m.unsureIDs, id)
+	}
+
+	if status != MissionStatusQueued {
+		delete(m.waiting, id)
+	}
 }
 
 // Apply folds one mission lifecycle event; unrelated event types are ignored.
@@ -242,6 +320,14 @@ func (m *Missions) Apply(e eventlog.Envelope) error {
 		return m.applyStopped(e)
 	case EventMissionReopened:
 		return m.applyReopened(e)
+	case EventMissionRequeued:
+		return m.applyRequeued(e)
+	case EventMissionEndConfirmed:
+		m.applyEndConfirmed(e)
+
+		return nil
+	case EventMissionWorktreeRemoved:
+		return m.applyWorktreeRemoved(e)
 	case EventMissionStateChanged:
 		return m.applyStateChanged(e)
 	default:
@@ -283,6 +369,7 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 		SkillItems:     append([]api.SkillPreviewItem(nil), d.SkillItems...),
 		Host:           d.Host,
 		Origin:         d.Origin,
+		Worktree:       d.Worktree.view(),
 		CreatedAt:      e.At,
 		UpdatedAt:      e.At,
 	}
@@ -296,6 +383,11 @@ func (m *Missions) applyQueued(e eventlog.Envelope) error {
 
 	if d.IdempotencyKey != "" {
 		m.byKey[idempKey(StreamProject(proj), d.IdempotencyKey)] = id
+	}
+
+	if d.Restorable && d.Host == "" {
+		d.MissionID, d.Project = id, proj
+		m.waiting[id] = d
 	}
 
 	switch {
@@ -347,6 +439,11 @@ func (m *Missions) applyLaunching(e eventlog.Envelope) error {
 
 	view.Status = MissionStatusLaunching
 	view.HostNote = d.HostNote
+	view.StartedAt = cmp.Or(view.StartedAt, &e.At)
+
+	if d.StartCommit != "" {
+		view.StartCommit, view.StartDirty = d.StartCommit, d.StartDirty
+	}
 
 	if view.Host != "" {
 		view.Reason = d.Reason // a refused Stop's, until the next news
@@ -354,9 +451,85 @@ func (m *Missions) applyLaunching(e eventlog.Envelope) error {
 
 	view.UpdatedAt = e.At
 	m.byID[id] = view
+	m.hubLaunched[id] = struct{}{}
 	m.syncStatusIndexLocked(id, view.Status)
 
 	return nil
+}
+
+func (m *Missions) applyRequeued(e eventlog.Envelope) error {
+	var d MissionRequeuedData
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
+	}
+
+	id := missionID(e.Subject)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if view, ok := m.byID[id]; ok && view.Status == MissionStatusQueued {
+		view.UpdatedAt = e.At
+		if d.Worktree != nil {
+			view.Worktree, view.Cwd = d.Worktree.view(), d.Cwd
+		}
+
+		m.byID[id] = view
+	}
+
+	if order, ok := m.waiting[id]; ok {
+		m.waiting[id] = order.Requeued(d)
+	}
+
+	return nil
+}
+
+// Waiting returns what the queued missions of this machine were launched with, the
+// oldest first. One that an older hub queued without saying all of it is left out.
+func (m *Missions) Waiting() []MissionQueuedData {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	// The log is read project by project, so its order is not the queue's.
+	return slices.SortedFunc(maps.Values(m.waiting), func(a, b MissionQueuedData) int {
+		return cmp.Or(
+			m.byID[a.MissionID].CreatedAt.Compare(m.byID[b.MissionID].CreatedAt),
+			strings.Compare(a.MissionID, b.MissionID),
+		)
+	})
+}
+
+// IsWaiting reports whether Waiting has the mission.
+func (m *Missions) IsWaiting(id string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	_, ok := m.waiting[id]
+
+	return ok
+}
+
+func (m *Missions) applyEndConfirmed(e eventlog.Envelope) {
+	id := missionID(e.Subject)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if view, ok := m.byID[id]; ok && view.EndUnconfirmed {
+		view.EndUnconfirmed = false
+		view.UpdatedAt = e.At
+		m.byID[id] = view
+		m.syncStatusIndexLocked(id, view.Status)
+	}
+}
+
+// keepLatePaneLocked notes the pane of a mission that ended before Rex answered its
+// launch: with it Rex can be asked whether the agent runs.
+func (m *Missions) keepLatePaneLocked(view api.MissionView, handle map[string]string) {
+	if view.EndUnconfirmed && len(view.Handle) == 0 {
+		view.Handle = cloneStringMap(handle)
+		m.byID[view.MissionID] = view
+	}
 }
 
 func (m *Missions) applyRunning(e eventlog.Envelope) error {
@@ -374,7 +547,13 @@ func (m *Missions) applyRunning(e eventlog.Envelope) error {
 	defer m.mu.Unlock()
 
 	view, ok := m.byID[id]
-	if !ok || IsTerminalMissionStatus(view.Status) {
+	if !ok {
+		return nil
+	}
+
+	if IsTerminalMissionStatus(view.Status) {
+		m.keepLatePaneLocked(view, d.Handle)
+
 		return nil
 	}
 
@@ -391,6 +570,11 @@ func (m *Missions) applyRunning(e eventlog.Envelope) error {
 	}
 
 	view.RemoteDir = cmp.Or(d.RemoteDir, view.RemoteDir)
+	view.StartedAt = cmp.Or(view.StartedAt, &e.At)
+
+	if view.StartCommit == "" {
+		view.StartCommit, view.StartDirty = d.StartCommit, d.StartDirty
+	}
 
 	if len(d.Skipped) > 0 {
 		view.HostSkipped = slices.Clone(d.Skipped)
@@ -439,6 +623,13 @@ func (m *Missions) applyReopened(e eventlog.Envelope) error {
 	view.ExitCode = nil
 	view.FinishedAt = nil
 	view.Reason = ""
+	view.EndCommit, view.EndDirty = "", 0
+	view.EndUnconfirmed = false
+	view.StartedAt = cmp.Or(view.StartedAt, &e.At) // it may have been stopped in the queue
+
+	if view.StartCommit == "" {
+		view.StartCommit, view.StartDirty = d.StartCommit, d.StartDirty
+	}
 
 	if d.RuntimeKind != "" {
 		view.RuntimeKind = d.RuntimeKind
@@ -464,6 +655,10 @@ func (m *Missions) applyReopened(e eventlog.Envelope) error {
 	delete(m.telemetry, id)
 	m.syncStatusIndexLocked(id, view.Status)
 	m.indexSessionLocked(view.Profile, view.AgentSessionID, id)
+
+	if d.Reason == ReopenedByOwner {
+		m.hubLaunched[id] = struct{}{}
+	}
 
 	return nil
 }
@@ -493,6 +688,7 @@ func (m *Missions) applyFinished(e eventlog.Envelope) error {
 	view.HostNote = ""
 	view.Reason = "" // a refused Stop's is old news
 	view.ExitCode = &code
+	view.EndCommit, view.EndDirty = d.EndCommit, d.EndDirty
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
@@ -531,6 +727,8 @@ func (m *Missions) applyFailed(e eventlog.Envelope) error {
 		view.ExitCode = &code
 	}
 
+	view.EndUnconfirmed = d.EndUnconfirmed
+	view.EndCommit, view.EndDirty = d.EndCommit, d.EndDirty
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
@@ -563,6 +761,8 @@ func (m *Missions) applyStopped(e eventlog.Envelope) error {
 	view.Status = MissionStatusStopped
 	view.HostNote = ""
 	view.Reason = d.Reason
+	view.EndUnconfirmed = d.EndUnconfirmed
+	view.EndCommit, view.EndDirty = d.EndCommit, d.EndDirty
 	view.UpdatedAt = e.At
 	view.FinishedAt = &fin
 	m.byID[id] = view
@@ -827,6 +1027,42 @@ func (m *Missions) Running() []api.MissionView {
 	return out
 }
 
+// InFolders returns the missions of this machine that work in their folders, the
+// oldest first: those whose agent the hub started. A session that a person opened
+// is not among them, nor a mission that a person went on with outside Rex: nobody
+// tells the hub for sure when such a one is over.
+func (m *Missions) InFolders() []api.MissionView {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.inFoldersLocked(m.inFlightIDs)
+}
+
+// UnsureInFolders returns the ended missions whose agent may still work in their
+// folders, the oldest first, by the same rule as InFolders.
+func (m *Missions) UnsureInFolders() []api.MissionView {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.inFoldersLocked(m.unsureIDs)
+}
+
+func (m *Missions) inFoldersLocked(ids map[string]struct{}) []api.MissionView {
+	var out []api.MissionView
+
+	for id := range ids {
+		v := m.byID[id]
+		if _, ours := m.hubLaunched[id]; ours && v.RuntimeKind != RuntimeKindExternal {
+			out = append(out, m.cloneMissionViewLocked(v))
+		}
+	}
+
+	sortMissionsDesc(out)
+	slices.Reverse(out)
+
+	return out
+}
+
 // ActiveCount returns the number of active missions (queued, launching, running) on
 // this machine in O(1) time.
 func (m *Missions) ActiveCount() int {
@@ -851,6 +1087,35 @@ func (m *Missions) RunningCount() int {
 	defer m.mu.RUnlock()
 
 	return len(m.runningIDs)
+}
+
+// Working is the missions of this machine that worked between the two times, as
+// far as they ever left the queue.
+func (m *Missions) Working(from, until time.Time) []api.MissionView {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var out []api.MissionView
+
+	for _, v := range m.byID {
+		if v.Host != "" || v.Status == MissionStatusQueued || MissionStart(v).After(until) || (v.FinishedAt != nil && v.FinishedAt.Before(from)) {
+			continue
+		}
+
+		out = append(out, m.cloneMissionViewLocked(v))
+	}
+
+	return out
+}
+
+// MissionStart is when a mission left the queue; one that an older hub ended
+// there has only the time it was asked for.
+func MissionStart(v api.MissionView) time.Time {
+	if v.StartedAt != nil {
+		return *v.StartedAt
+	}
+
+	return v.CreatedAt
 }
 
 // List returns missions matching f sorted newest first, bounded by Limit
@@ -946,9 +1211,19 @@ func cloneMissionView(v api.MissionView) api.MissionView {
 	v.SkillItems = append([]api.SkillPreviewItem(nil), v.SkillItems...)
 	v.HostSkipped = slices.Clone(v.HostSkipped)
 
+	if v.Worktree != nil {
+		w := *v.Worktree
+		v.Worktree = &w
+	}
+
 	if v.ExitCode != nil {
 		c := *v.ExitCode
 		v.ExitCode = &c
+	}
+
+	if v.StartedAt != nil {
+		t := *v.StartedAt
+		v.StartedAt = &t
 	}
 
 	if v.FinishedAt != nil {

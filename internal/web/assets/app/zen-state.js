@@ -2,6 +2,9 @@
    All storage and clock dependencies are passed as optional parameters with
    safe defaults so every helper runs cleanly in both browser and node --test. */
 
+import { clean } from '../core/plain-text.js';
+import { lacksDirectory } from './mission-worktree.js';
+
 export const ZEN_MODE_STORAGE_KEY = 'agentink-zen-mode:v1';
 export const ZEN_SCOPE_STORAGE_KEY = 'agentink-zen-scope:v1';
 export const ZEN_PINNED_TABS_KEY = 'agentink-zen-pinned-tabs:v1';
@@ -138,7 +141,7 @@ function isActiveStatus(status) {
   return ACTIVE_MISSION_STATUSES.has(String(status || '').toLowerCase());
 }
 
-function isTerminalStatus(status) {
+export function isTerminalStatus(status) {
   return TERMINAL_MISSION_STATUSES.has(String(status || '').toLowerCase());
 }
 
@@ -155,10 +158,9 @@ function dedupeStrings(items) {
 }
 
 function clipCommandText(raw, maxLen = 260) {
-  const clean = String(raw ?? '').replace(/\s+/g, ' ').trim();
-  if (!clean) return '';
-  if (clean.length <= maxLen) return clean;
-  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+  const text = clean(raw).replace(/\s+/g, ' ').trim();
+  if (text.length <= maxLen) return text;
+  return `${text.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
 function isShellToolName(tool) {
@@ -666,11 +668,9 @@ export function selectVisibleZenTabs({
     const linkedSpec = findLinkedSpec(mission, specs);
     const desc = describeZenTabState(mission, questions, linkedSpec, nowMs);
     const terminal = isTerminalStatus(mission.status);
-    const active = isActiveStatus(mission.status);
     const isRunning = String(mission.status || '').toLowerCase() === 'running';
     const actEnded = String(mission.activity_state || '').toLowerCase() === 'ended';
     const isExternal = mission.runtime_kind === 'external';
-    const hasHost = Boolean(mission.host);
 
     const silenceRef = mission.activity_since || mission.last_item_at || mission.updated_at || '';
     const silenceLabel = terminal ? '' : formatSilenceDuration(silenceRef, nowMs, lang);
@@ -690,9 +690,7 @@ export function selectVisibleZenTabs({
       latestCommand,
       isTerminal: terminal,
       canSend: isRunning && !actEnded && !isExternal && launchEnabled,
-      canFocus: isRunning && !isExternal && !hasHost && launchEnabled,
-      canStop: active && launchEnabled,
-      canReopen: terminal && !hasHost && launchEnabled,
+      canReopen: terminal && !mission.host && launchEnabled && !mission.end_unconfirmed && !lacksDirectory(mission),
     };
   });
 

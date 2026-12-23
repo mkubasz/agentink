@@ -136,11 +136,14 @@ func TestHostLink_RestoredHubStillLaunches(t *testing.T) {
 	t.Parallel()
 
 	h := startHub(t)
-	exec := &executor{}
-	m := run(t, h.machine(), hostd.Config{Executor: exec})
+	dir := h.machine()
 
+	// The copy is made before the machine connects, when nothing writes to the directory.
 	old := h.launch("m0")
 	backup := copyDir(t, h.dir) // holds the launch of m0
+
+	exec := &executor{}
+	m := run(t, dir, hostd.Config{Executor: exec})
 
 	h.wantEnd(old, hostd.StateDone)
 
@@ -345,7 +348,7 @@ func TestDaemon_OnlyOneRuns(t *testing.T) {
 
 	defer other.Close() //nolint:errcheck // the end of the test
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	if err := other.Run(ctx); err == nil || !strings.Contains(err.Error(), "already answers") {

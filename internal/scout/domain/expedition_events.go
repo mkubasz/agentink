@@ -158,7 +158,7 @@ type SandboxProvisionedData struct {
 	Note    string                 `json:"note,omitempty"`
 }
 
-// resolveRuntimeMode defaults an empty mode to Rex and rejects unknown ones.
+// resolveRuntimeMode defaults an empty mode to rex and rejects an unknown one.
 func resolveRuntimeMode(raw string) (string, error) {
 	mode := strings.TrimSpace(raw)
 	if mode == "" {

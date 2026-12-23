@@ -1,8 +1,8 @@
 # 0005 — Event log format and identifiers
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-22, at INK-1's close: in force since it was written)
 - **Date:** 2026-11-01 (revised after the critique the same day)
-- **Spec:** docs/specs/INK-1-agentink-foundation.md · **Decision points:** D3, D4 (both taken by the architect under brief §9, recorded as assumed)
+- **Spec:** docs/specs/archive/INK-1-agentink-foundation.md · **Decision points:** D3, D4 (both taken by the architect under brief §9, recorded as assumed)
 
 ## Context
 

@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-23
-- **Spec:** [INK-26](../specs/INK-26-universal-sandbox-manager.md)
+- **Spec:** [INK-50](../specs/INK-50-universal-sandbox-manager.md)
 - **Builds on:** ADR 0035 (sandbox manager), ADR 0015 (Scout sandbox), ADR 0031 (OpenShell exposure and
   provider profiles), ADR 0014 (0600 equipment vault)
 - **Amends:** ADR 0015 (the policy is no longer written by Go string code)
@@ -74,7 +74,7 @@ which is what this ADR removes).
 - Adding an engine means adding `sandboxes/engines/<engine>/` and an adapter package; no template changes
   unless it needs an intent the engine has no artefact for.
 - The move from `scout-lab/` leaves references to fix (justfile Python recipes, `mise.toml`, the Go
-  default work directory, Knowledge component names); INK-26 phase 0 lists them.
+  default work directory, Knowledge component names); INK-50 phase 0 lists them.
 - Policies become reviewable YAML with offline lint instead of generated text.
 - Credential handling gains one more indirection (name to vault entry to engine credential); that is the
   price of keeping values out of events and templates.

@@ -2,6 +2,7 @@ package dispatchmission
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -11,16 +12,17 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/gitrepo"
+	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 )
 
 const (
 	externalWorkflowLabel = "External Session"
 	resolveBlockTimeout   = 2 * time.Second
+	// registerGitTimeout is what a hook's 800 ms leave for git: without the answer
+	// the hook posts no record.
+	registerGitTimeout = 400 * time.Millisecond
 )
-
-type projectLister interface {
-	List() []api.Project
-}
 
 // Register adopts a manually opened coding-agent session or re-attaches/reopens
 // an existing mission when the owner restarts or resumes Claude/agy (Unix socket only).
@@ -41,25 +43,22 @@ func (h *Handler) Register(ctx context.Context, req api.RegisterMissionRequest) 
 	// Fast path: an already-running mission whose session and Rex block match
 	// needs no Rex RPC and no new events.
 	if existing, ok := h.lookupRegisteredMission(missionID, agent, sessionID); ok {
-		if h.isUnchangedRunning(existing, sessionID, req) {
-			return api.RegisterMissionResponse{
-				MissionID: existing.MissionID,
-				Project:   existing.Project,
-				Mission:   existing,
-			}, nil
-		}
-
-		if event == api.ActivitySessionEnd {
-			return api.RegisterMissionResponse{
-				MissionID: existing.MissionID,
-				Project:   existing.Project,
-				Mission:   existing,
-			}, nil
+		if event == api.ActivitySessionEnd || h.isUnchangedRunning(existing, sessionID, req) {
+			return asItIs(existing), nil
 		}
 	}
 
 	// Resolve Rex block outside the mutex so IPC never blocks unrelated missions.
 	rtKind, handleData := h.resolveHookHandle(ctx, req)
+
+	var start gitrepo.State // git may take its time too
+
+	if _, known := h.lookupRegisteredMission(missionID, agent, sessionID); !known && missionID == "" {
+		gitCtx, cancel := context.WithTimeout(ctx, registerGitTimeout)
+		start = gitrepo.ReadState(gitCtx, strings.TrimSpace(req.Cwd))
+
+		cancel()
+	}
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -79,7 +78,7 @@ func (h *Handler) Register(ctx context.Context, req api.RegisterMissionRequest) 
 		return api.RegisterMissionResponse{}, domain.ErrMissionNotFound
 	}
 
-	return h.registerNewLocked(ctx, req, missionID, agent, sessionID, rtKind, handleData)
+	return h.registerNewLocked(ctx, req, missionID, agent, sessionID, rtKind, handleData, start)
 }
 
 func (h *Handler) lookupRegisteredMission(missionID, agent, sessionID string) (api.MissionView, bool) {
@@ -128,11 +127,7 @@ func (h *Handler) registerExistingLocked(
 	handleData map[string]string,
 ) (api.RegisterMissionResponse, error) {
 	if event == api.ActivitySessionEnd {
-		return api.RegisterMissionResponse{
-			MissionID: existing.MissionID,
-			Project:   existing.Project,
-			Mission:   existing,
-		}, nil
+		return asItIs(existing), nil
 	}
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
@@ -143,12 +138,8 @@ func (h *Handler) registerExistingLocked(
 	if domain.IsTerminalMissionStatus(existing.Status) {
 		// Only reopen a closed/finished/stopped mission on explicit SessionStart
 		// (or an untagged register call), never on a late stale PostToolUse hook.
-		if event != "" && event != api.ActivitySessionStart {
-			return api.RegisterMissionResponse{
-				MissionID: existing.MissionID,
-				Project:   existing.Project,
-				Mission:   existing,
-			}, nil
+		if h.closingLocked(existing) || (event != "" && event != api.ActivitySessionStart) {
+			return asItIs(existing), nil
 		}
 
 		reopenData := domain.MissionReopenedData{
@@ -165,13 +156,10 @@ func (h *Handler) registerExistingLocked(
 		}
 
 		updated, _ := h.missions.Get(existing.MissionID)
+		resp := asItIs(updated)
+		resp.Reopened = true
 
-		return api.RegisterMissionResponse{
-			MissionID: updated.MissionID,
-			Project:   updated.Project,
-			Reopened:  true,
-			Mission:   updated,
-		}, nil
+		return resp, nil
 	}
 
 	// Already active: attach session_id and/or updated Rex handle if changed.
@@ -196,11 +184,20 @@ func (h *Handler) registerExistingLocked(
 
 	updated, _ := h.missions.Get(existing.MissionID)
 
-	return api.RegisterMissionResponse{
-		MissionID: updated.MissionID,
-		Project:   updated.Project,
-		Mission:   updated,
-	}, nil
+	return asItIs(updated), nil
+}
+
+func asItIs(m api.MissionView) api.RegisterMissionResponse {
+	return api.RegisterMissionResponse{MissionID: m.MissionID, Project: m.Project, Mission: m}
+}
+
+// closingLocked reports a mission that was stopped while Rex opens its pane. The pane is
+// closed when Rex has answered: the agent that starts there meanwhile does not undo the
+// stop.
+func (h *Handler) closingLocked(m api.MissionView) bool {
+	_, opening := h.opening[m.MissionID]
+
+	return opening && m.EndUnconfirmed
 }
 
 func (h *Handler) registerNewLocked(
@@ -208,6 +205,7 @@ func (h *Handler) registerNewLocked(
 	req api.RegisterMissionRequest,
 	missionID, agent, sessionID, rtKind string,
 	handleData map[string]string,
+	start gitrepo.State,
 ) (api.RegisterMissionResponse, error) {
 	now := h.now().UTC()
 
@@ -251,6 +249,8 @@ func (h *Handler) registerNewLocked(
 		RuntimeKind:    rtKind,
 		Handle:         handleData,
 		AgentSessionID: sessionID,
+		StartCommit:    start.Head,
+		StartDirty:     start.Dirty,
 	}
 	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionRunning, running); err != nil {
 		return api.RegisterMissionResponse{}, err
@@ -269,17 +269,21 @@ func (h *Handler) registerNewLocked(
 // Reopen relaunches a finished, failed, or stopped mission in Rex (resuming the
 // saved agent session ID when available) and transitions it back to running.
 func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMissionRequest) (api.MissionView, error) {
+	// Two that come at once would start two agents on one session.
+	release, err := h.missions.Claim(ctx, missionID)
+	if err != nil {
+		return api.MissionView{}, err
+	}
+
+	defer release()
+
 	m, ok := h.missions.Get(missionID)
 	if err := domain.DecideReopen(m, ok, h.enableLaunch, h.runtime != nil); err != nil {
 		return api.MissionView{}, err
 	}
 
-	proj, cwd, err := h.resolveTarget(m.Project, m.Cwd, true)
+	proj, cwd, err := h.reopenTarget(m, req.Prompt)
 	if err != nil {
-		return api.MissionView{}, err
-	}
-
-	if err := checkProjectDir(cwd); err != nil {
 		return api.MissionView{}, err
 	}
 
@@ -288,22 +292,7 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 		return api.MissionView{}, err
 	}
 
-	prompt := strings.TrimSpace(req.Prompt)
-	if prompt != "" && domain.AgentOf([]string{profCfg.Binary}) != "" {
-		wfForResume := ""
-		if m.SpecID != "" {
-			wfForResume = m.Workflow
-		}
-
-		_, prompt, _ = h.composePrompt(ctx, profCfg, "", domain.MissionProtocolContext{
-			ProjectName: proj.Name,
-			ProjectSlug: proj.Slug,
-			Cwd:         cwd,
-			SpecsDir:    proj.SpecsDir,
-			SpecID:      m.SpecID,
-			Workflow:    wfForResume,
-		}, prompt)
-	}
+	prompt := h.reopenPrompt(ctx, profCfg, proj, m, cwd, req.Prompt)
 
 	prof, argv, env, err := h.profiles.BuildCommandWithOptions(m.Profile, m.Model, m.Effort, prompt, domain.CommandOptions{
 		SkipPermissions: req.SkipPermissions,
@@ -316,6 +305,17 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 	streamProj := domain.StreamProject(m.Project)
 	title := missionWindowTitle(m.Project, m.SpecID, prof.ID)
 
+	if err := h.takeFolder(m.MissionID, cwd, req.ShareFolder); err != nil {
+		return api.MissionView{}, err
+	}
+
+	defer h.opened(m.MissionID)
+
+	if m.StartedAt == nil { // it was stopped in the queue: this is its start
+		start := gitrepo.ReadState(ctx, cwd)
+		m.StartCommit, m.StartDirty = start.Head, start.Dirty
+	}
+
 	handle, err := h.runtime.Launch(ctx, domain.LaunchRequest{
 		MissionID: m.MissionID,
 		Project:   streamProj,
@@ -324,22 +324,27 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 		Env:       env,
 		Title:     title,
 	})
-	if err != nil {
-		return api.MissionView{}, err
-	}
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
+
+	if err != nil {
+		return api.MissionView{}, h.reopenFailed(pubCtx, m, cwd, handle, err)
+	}
 
 	reopenData := domain.MissionReopenedData{
 		MissionID:      m.MissionID,
 		RuntimeKind:    handle.RuntimeKind,
 		Handle:         handle.Clone().Data,
 		AgentSessionID: m.AgentSessionID,
-		Reason:         "reopened by owner",
+		Reason:         domain.ReopenedByOwner,
+		StartCommit:    m.StartCommit,
+		StartDirty:     m.StartDirty,
 	}
 	if err := h.publish(pubCtx, streamProj, m.MissionID, domain.EventMissionReopened, reopenData); err != nil {
-		_ = h.runtime.Stop(pubCtx, handle)
+		if stopErr := h.runtime.Stop(pubCtx, handle); stopErr != nil {
+			err = h.reopenFailed(pubCtx, m, cwd, handle, &domain.LaunchCutError{Err: errors.Join(err, stopErr)})
+		}
 
 		return api.MissionView{}, err
 	}
@@ -347,6 +352,82 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 	updated, _ := h.missions.Get(m.MissionID)
 
 	return updated, nil
+}
+
+// reopenTarget is the folder that the mission goes on in with what the owner asks. It
+// must still be there; without its checkout the agent's git would work on the project's
+// files around it.
+func (h *Handler) reopenTarget(m api.MissionView, asked string) (api.Project, string, error) {
+	proj, cwd, err := h.resolveTarget(m.Project, m.Cwd, true)
+	if err == nil {
+		err = checkProjectDir(cwd)
+	}
+
+	switch {
+	case m.Worktree == nil:
+	case errors.Is(err, domain.ErrInvalidCwd), err == nil && !gitworktree.Made(m.Worktree.Dir):
+		err = domain.ErrWorktreeMissing
+	case err == nil:
+		err = domain.CheckWorktree(domain.MissionQueuedData{Prompt: asked})
+	}
+
+	return proj, cwd, err
+}
+
+// reopenPrompt is what the owner adds for the agent, with the rules of its mission; it is
+// empty when they add nothing.
+func (h *Handler) reopenPrompt(ctx context.Context, prof domain.ProfileConfig, proj api.Project, m api.MissionView, cwd, asked string) string {
+	prompt := strings.TrimSpace(asked)
+	if prompt == "" || domain.AgentOf([]string{prof.Binary}) == "" {
+		return prompt
+	}
+
+	workflow := ""
+	if m.SpecID != "" {
+		workflow = m.Workflow
+	}
+
+	_, prompt, _ = h.composePrompt(ctx, prof, "", domain.MissionProtocolContext{
+		ProjectName: proj.Name,
+		ProjectSlug: proj.Slug,
+		Cwd:         cwd,
+		SpecsDir:    proj.SpecsDir,
+		SpecID:      m.SpecID,
+		Workflow:    workflow,
+	}, prompt)
+
+	return prompt
+}
+
+// reopenFailed writes down a reopen that was cut after Rex was asked for the pane: its
+// agent may run, in a pane that nobody knows when handle is empty. A refused one leaves
+// the mission as it was.
+func (h *Handler) reopenFailed(ctx context.Context, m api.MissionView, cwd string, handle domain.LaunchHandle, launchErr error) error {
+	var cut *domain.LaunchCutError
+	if !errors.As(launchErr, &cut) {
+		return launchErr
+	}
+
+	streamProj := domain.StreamProject(m.Project)
+
+	// The old pane goes with it: it would answer for the new one.
+	if err := h.publish(ctx, streamProj, m.MissionID, domain.EventMissionReopened, domain.MissionReopenedData{
+		MissionID: m.MissionID, RuntimeKind: h.runtime.Kind(), Handle: handle.Clone().Data, ClearHandle: true,
+		AgentSessionID: m.AgentSessionID, Reason: domain.ReopenedByOwner, StartCommit: m.StartCommit, StartDirty: m.StartDirty,
+	}); err != nil {
+		return errors.Join(launchErr, err)
+	}
+
+	end := gitrepo.ReadState(ctx, cwd)
+
+	if err := h.publish(ctx, streamProj, m.MissionID, domain.EventMissionFailed, domain.MissionFailedData{
+		MissionID: m.MissionID, Reason: launchErr.Error(), EndUnconfirmed: true,
+		EndState: domain.EndState{EndCommit: end.Head, EndDirty: end.Dirty},
+	}); err != nil {
+		return errors.Join(launchErr, err)
+	}
+
+	return launchErr
 }
 
 func (h *Handler) resolveHookHandle(ctx context.Context, req api.RegisterMissionRequest) (string, map[string]string) {
@@ -388,16 +469,11 @@ func (h *Handler) resolveHookHandle(ctx context.Context, req api.RegisterMission
 }
 
 func (h *Handler) matchProjectByCwd(cwd string) string {
-	lister, ok := h.projects.(projectLister)
-	if !ok {
-		return ""
-	}
-
 	cleanCwd := filepath.Clean(cwd)
 	bestSlug := ""
 	bestLen := 0
 
-	for _, p := range lister.List() {
+	for _, p := range h.projects.List() {
 		if strings.TrimSpace(p.Path) == "" {
 			continue
 		}

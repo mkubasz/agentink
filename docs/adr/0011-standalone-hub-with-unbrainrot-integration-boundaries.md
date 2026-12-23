@@ -1,8 +1,8 @@
 # 0011 — AgentInk stays a standalone hub and integrates with Unbrainrot by contract
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-22, at INK-1's close: in force since it was written)
 - **Date:** 2026-12-15
-- **Spec:** docs/specs/INK-1-agentink-foundation.md · **Decision point:** D12 (owner: "tak zrobmy A")
+- **Spec:** docs/specs/archive/INK-1-agentink-foundation.md · **Decision point:** D12 (owner: "tak zrobmy A")
 
 ## Context
 

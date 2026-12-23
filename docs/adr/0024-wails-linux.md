@@ -4,7 +4,7 @@
 - **Date:** 2026-12-18
 
 ## Context
-Compare GTK4 window behaviour with the GTK3 Tauri shell in ADR 0022 without
+Compare GTK4 window behaviour with the GTK3 Tauri shell in ADR 0041 without
 changing the renderer family, duplicating the panel or replacing Tauri.
 
 ## Decision

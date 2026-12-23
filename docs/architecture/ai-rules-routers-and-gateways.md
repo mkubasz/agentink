@@ -1,6 +1,6 @@
 # AI rules, routers and gateways
 
-Status: proposed (INK-18, ADR 0028). Describes the target shape; nothing here is built yet.
+Status: proposed (INK-42, ADR 0028). Describes the target shape; nothing here is built yet.
 
 ## Concepts
 

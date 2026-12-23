@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-23
-- **Spec:** [INK-26](../specs/INK-26-universal-sandbox-manager.md)
+- **Spec:** [INK-50](../specs/INK-50-universal-sandbox-manager.md)
 - **Builds on:** ADR 0001 (contexts, events, slices), ADR 0002 (layout), ADR 0015 (Scout OpenShell sandbox),
   ADR 0031 (OpenShell exposure)
 - **Amends:** ADR 0015 (the runner moves out of Scout)
@@ -69,7 +69,7 @@ wrapper CLI (no typed errors, no capabilities, hard to test).
 ## Consequences
 
 - Scout shrinks to a template plus a thin façade; `internal/scout/domain/sandbox*.go` and
-  `internal/scout/manage/sandbox*.go` move or disappear in phases (INK-26 plan).
+  `internal/scout/manage/sandbox*.go` move or disappear in phases (INK-50 plan).
 - The port is larger than today's runner, and some capabilities are optional, so callers must check
   `Capabilities()` before using `ExecStream` or `Expose`.
 - The gate gets faster and offline because the fake engine replaces the exec-stub runner tests.

@@ -122,24 +122,31 @@ func ParseNameStatus(out []byte) map[string]string {
 	fields := strings.Split(string(out), "\x00")
 
 	for i := 0; i+1 < len(fields); i += 2 {
-		switch fields[i] {
-		case "A":
-			statuses[fields[i+1]] = ChangeAdded
-		case "D":
-			statuses[fields[i+1]] = ChangeDeleted
-		default:
-			statuses[fields[i+1]] = ChangeModified
-		}
+		statuses[fields[i+1]] = ChangeOf(fields[i])
 	}
 
 	return statuses
+}
+
+// ChangeOf is the change that a letter of git's --name-status means; a merge has
+// one letter for each parent.
+func ChangeOf(letters string) string {
+	switch {
+	case letters != "" && strings.Trim(letters, "A") == "":
+		return ChangeAdded
+	case letters != "" && strings.Trim(letters, "D") == "":
+		return ChangeDeleted
+	default:
+		return ChangeModified
+	}
 }
 
 // AgentTouch says when the mission's agent last wrote one path.
 type AgentTouch struct {
 	LastSeq int64
 	LastAt  time.Time
-	Writes  int
+	Writes  int       // calls that finished
+	WroteAt time.Time // when the last of those did
 }
 
 // writeTools are the file-writing tools whose input names the path written,
@@ -163,40 +170,12 @@ var pathKeyRe = regexp.MustCompile(`"(?:file_path|filePath|notebook_path|path|Pa
 // the repository root and its aliases (a symlink-resolved form), and paths
 // outside every root are dropped.
 func AgentTouchedPaths(records []api.MissionActivity, cwd string, roots ...string) map[string]AgentTouch {
-	touched := map[string]AgentTouch{}
-
-	if len(roots) == 0 {
-		return touched
-	}
-
+	trace := NewMissionTrace("", cwd)
 	for _, rec := range records {
-		if rec.Kind != api.ActivityToolStart && rec.Kind != api.ActivityToolEnd {
-			continue
-		}
-
-		if !writeTools[strings.ToLower(rec.Tool)] || rec.Input == nil {
-			continue
-		}
-
-		rel, ok := relativeToRoots(toolInputPath(rec.Input.Text), cwd, roots)
-		if !ok {
-			continue
-		}
-
-		touch := touched[rel]
-		if rec.Seq >= touch.LastSeq {
-			touch.LastSeq = rec.Seq
-			touch.LastAt = rec.At
-		}
-
-		if rec.Kind == api.ActivityToolEnd {
-			touch.Writes++
-		}
-
-		touched[rel] = touch
+		trace.Add(rec)
 	}
 
-	return touched
+	return trace.Touched(roots...)
 }
 
 func toolInputPath(input string) string {

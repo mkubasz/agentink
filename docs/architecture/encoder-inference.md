@@ -1,8 +1,8 @@
 # Encoder inference service
 
-Spec: [INK-23](../specs/INK-23-openshell-encoder-inference-sandbox.md). Decision:
+Spec: [INK-47](../specs/INK-47-openshell-encoder-inference-sandbox.md). Decision:
 [ADR 0031](../adr/0031-encoder-inference-server-and-openshell-exposure.md). Models:
-[INK-22](../specs/INK-22-sandbox-small-models.md). Runbook:
+[INK-46](../specs/INK-46-sandbox-small-models.md). Runbook:
 [`openshell-encoder-sandbox.md`](../development/openshell-encoder-sandbox.md).
 
 ## Purpose
@@ -75,7 +75,7 @@ no `internal/` code changes. A later Go slice calls it through a port and the co
 A model that fails to load returns 503 for that model only. Rollback is `kubectl delete -k` (cache PVC
 kept unless `--wait` cleanup in the runbook is run) or `openshell sandbox delete encoder`.
 Changing a model means changing its SHA in `models.lock.json` and rebuilding; vectors carry
-`model@revision` in the later index versioning (INK-22 follow-up) so an old index is never mixed with a new model.
+`model@revision` in the later index versioning (INK-46 follow-up) so an old index is never mixed with a new model.
 
 ## Open
 

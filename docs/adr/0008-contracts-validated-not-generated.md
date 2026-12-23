@@ -1,8 +1,8 @@
 # 0008 — Contracts: JSON Schema as the source of truth, validated on both sides
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-22, at INK-1's close: in force since it was written)
 - **Date:** 2026-11-01
-- **Spec:** docs/specs/INK-1-agentink-foundation.md · **Decision point:** settled by the architect (brief §9)
+- **Spec:** docs/specs/archive/INK-1-agentink-foundation.md · **Decision point:** settled by the architect (brief §9)
 
 ## Context
 

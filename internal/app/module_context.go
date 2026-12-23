@@ -16,6 +16,7 @@ import (
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
+	"github.com/mkubasz/agentink/internal/platform/plaintext"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	"github.com/mkubasz/agentink/internal/projects/modulemap"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
@@ -26,12 +27,11 @@ const maxModuleBlock = 3000
 
 // Bounds of what a prompt says about the paths in other projects.
 const (
-	supplierReadTimeout = 2 * time.Second
-	supplierLogTTL      = time.Minute
-	maxSuppliersRead    = 12
-	maxSupplierCommits  = 3
-	maxSupplierSpecs    = 3
-	maxSupplierTitle    = 80
+	supplierLogTTL     = time.Minute
+	maxSuppliersRead   = 12
+	maxSupplierCommits = 3
+	maxSupplierSpecs   = 3
+	maxSupplierTitle   = 80
 )
 
 const (
@@ -381,7 +381,7 @@ func namesPath(text, path string) bool {
 // quoteTitle makes another project's text safe to print in a prompt: one
 // short line in quotes that it cannot close.
 func quoteTitle(s string) string {
-	s = strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " ")
+	s = strings.Join(strings.Fields(plaintext.Line(strings.ToValidUTF8(s, ""))), " ")
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case r == '"' || r == '`':
@@ -422,17 +422,18 @@ type supplierLog struct {
 // failed one too, is kept for supplierLogTTL: the mission preview asks again at
 // every pause in typing.
 type supplierLogs struct {
-	now func() time.Time
+	now   func() time.Time
+	limit time.Duration // of one reading
 
 	mu       sync.Mutex
 	bySource map[supplierSource]supplierLog
 }
 
 func newSupplierLogs() *supplierLogs {
-	return &supplierLogs{now: time.Now, bySource: map[supplierSource]supplierLog{}}
+	return &supplierLogs{now: time.Now, limit: supplierReadTimeout, bySource: map[supplierSource]supplierLog{}}
 }
 
-// read returns a log for each source within supplierReadTimeout. Git of a
+// read returns a log for each source within its limit. Git of a
 // source that takes longer is killed. The caller going away does not stop the
 // reading: its result is kept for the next one.
 func (l *supplierLogs) read(ctx context.Context, sources []supplierSource) map[supplierSource]supplierLog {
@@ -441,7 +442,7 @@ func (l *supplierLogs) read(ctx context.Context, sources []supplierSource) map[s
 		return out
 	}
 
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), supplierReadTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), l.limit)
 	defer cancel()
 
 	type result struct {
@@ -458,11 +459,11 @@ func (l *supplierLogs) read(ctx context.Context, sources []supplierSource) map[s
 			if source.closely && (log.found || log.missing) {
 				// Where the path is stays known when git is slow.
 				slow := result{source: source, log: log}
-				slow.log.warning = slowSupplier(source)
+				slow.log.warning = l.slow(source)
 
 				results <- slow
 
-				log = readSupplierLog(ctx, source, log)
+				log = l.readLog(ctx, source, log)
 			}
 
 			results <- result{source: source, log: log, done: true}
@@ -489,7 +490,7 @@ func (l *supplierLogs) read(ctx context.Context, sources []supplierSource) map[s
 	for _, source := range missing {
 		log, ok := fresh[source]
 		if !ok {
-			log.warning = slowSupplier(source)
+			log.warning = l.slow(source)
 		}
 
 		log.readAt = l.now()
@@ -528,8 +529,8 @@ func (l *supplierLogs) cached(sources []supplierSource) (map[supplierSource]supp
 	return out, missing
 }
 
-func slowSupplier(s supplierSource) string {
-	return fmt.Sprintf("module map: project %s did not answer within %s, so its latest commits are left out", s.project, supplierReadTimeout)
+func (l *supplierLogs) slow(s supplierSource) string {
+	return fmt.Sprintf("module map: project %s did not answer within %s, so its latest commits are left out", s.project, l.limit)
 }
 
 // findSupplier looks for the path in its project, as the panel does.
@@ -545,13 +546,13 @@ func findSupplier(s supplierSource) supplierLog {
 	return supplierLog{found: true}
 }
 
-// readSupplierLog adds the path's last commits to log.
-func readSupplierLog(ctx context.Context, s supplierSource, log supplierLog) supplierLog {
+// readLog adds the path's last commits to log.
+func (l *supplierLogs) readLog(ctx context.Context, s supplierSource, log supplierLog) supplierLog {
 	out, err := gitrepo.Output(ctx, s.folder, "log", fmt.Sprintf("-%d", maxSupplierCommits), "--no-color", "--format=%h %cs %s", "--", s.path)
 
 	switch {
 	case ctx.Err() != nil:
-		log.warning = slowSupplier(s)
+		log.warning = l.slow(s)
 	case err != nil && log.warning == "":
 		log.warning = "module map: git has no commits to show in project " + s.project
 	}

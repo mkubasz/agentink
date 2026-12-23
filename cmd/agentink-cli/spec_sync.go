@@ -235,9 +235,9 @@ func formatSpecSyncResult(res syncskills.Result) string {
 	var b strings.Builder
 
 	if len(res.Targets) == 0 {
-		fmt.Fprintf(&b, "no existing agent directories detected under %s (checked: %s)\n",
+		writeLinef(&b, "no existing agent directories detected under %s (checked: %s)\n",
 			res.Root, strings.Join(syncskills.ValidAgents(), ", "))
-		fmt.Fprintf(&b, "use --all or --agent <%s> to install\n", strings.Join(syncskills.ValidAgents(), "|"))
+		writeLinef(&b, "use --all or --agent <%s> to install\n", strings.Join(syncskills.ValidAgents(), "|"))
 
 		return b.String()
 	}
@@ -247,7 +247,7 @@ func formatSpecSyncResult(res syncskills.Result) string {
 		verb = "dry-run:"
 	}
 
-	fmt.Fprintf(&b, "%s %d target(s) from %s (scope: %s)\n", verb, len(res.Targets), res.Source, res.Scope)
+	writeLinef(&b, "%s %d target(s) from %s (scope: %s)\n", verb, len(res.Targets), res.Source, res.Scope)
 
 	for _, t := range res.Targets {
 		dispPaths := make([]string, 0, len(t.Paths))
@@ -255,7 +255,7 @@ func formatSpecSyncResult(res syncskills.Result) string {
 			dispPaths = append(dispPaths, shortenSyncPath(res.Scope, res.Root, p))
 		}
 
-		fmt.Fprintf(&b, "  %-7s %-10s (+%d ~%d -%d =%d)  %s\n",
+		writeLinef(&b, "  %-7s %-10s (+%d ~%d -%d =%d)  %s\n",
 			t.Agent, strings.ReplaceAll(t.Status, "_", "-"),
 			t.Added, t.Updated, t.Removed, t.Unchanged,
 			strings.Join(dispPaths, ", "))
@@ -281,11 +281,11 @@ func writeChangePreview(b *strings.Builder, scope, root string, changes []syncsk
 			sym = "-"
 		}
 
-		fmt.Fprintf(b, "    %s %s\n", sym, shortenSyncPath(scope, root, ch.Path))
+		writeLinef(b, "    %s %s\n", sym, shortenSyncPath(scope, root, ch.Path))
 	}
 
 	if len(changes) > limit {
-		fmt.Fprintf(b, "    ... (+%d more)\n", len(changes)-limit)
+		writeLinef(b, "    ... (+%d more)\n", len(changes)-limit)
 	}
 }
 

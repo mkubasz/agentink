@@ -330,6 +330,15 @@ func (o *ObservedRuntime) Stop(ctx context.Context, h LaunchHandle) error {
 	return o.inner.Stop(ctx, h) //nolint:wrapcheck // a transparent decorator
 }
 
+// Answers delegates when the inner runtime can be asked.
+func (o *ObservedRuntime) Answers(ctx context.Context) error {
+	if a, ok := o.inner.(Answerer); ok {
+		return a.Answers(ctx) //nolint:wrapcheck // a transparent decorator
+	}
+
+	return nil
+}
+
 // ResolveBlock delegates when the inner runtime can resolve Rex block handles.
 func (o *ObservedRuntime) ResolveBlock(ctx context.Context, server, sessionID, blockID string) (LaunchHandle, error) {
 	if br, ok := o.inner.(BlockResolver); ok {

@@ -187,7 +187,7 @@ function hostNoteText(note, host) {
   /* A cut daemon, a Rex timeout and an unknown program all end as uncertain:
      the panel names the machine to look at, never a cause. */
   if (note === 'cloning') return { kind: 'note', level: 'info', text: `${host} pobiera repozytorium` };
-  if (note === 'preparing the folder') return { kind: 'note', level: 'info', text: `${host} przygotowuje katalog` };
+  if (note === 'preparing the folder') return { kind: 'note', level: 'info', text: `${host} przygotowuje folder` };
   if (note === 'uncertain') {
     return {
       kind: 'note',

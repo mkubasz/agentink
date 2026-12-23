@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -117,7 +116,9 @@ func TestHostMission_LateStopRefusalIsShown(t *testing.T) {
 	hosts.setReach(api.HostReconnecting)
 
 	for _, m := range []api.MissionView{running, unsure} {
-		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond) // nobody waits longer
+		ctx, cancel := context.WithCancel(t.Context())
+		hosts.onSend = func(domain.HostCommand) { cancel() } // nobody waits for the answer
+
 		_, err := h.Stop(ctx, m.MissionID)
 
 		cancel()

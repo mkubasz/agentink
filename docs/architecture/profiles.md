@@ -1,6 +1,6 @@
 # Profiles
 
-Architecture note for INK-25 and [ADR 0033](../adr/0033-named-profiles-per-os-user.md).
+Architecture note for INK-49 and [ADR 0043](../adr/0043-named-profiles-per-os-user.md).
 
 ```
 flag --profile > env AGENTINK_PROFILE > <config>/active-profile > "default"      (--data = custom unnamed profile)

@@ -192,7 +192,7 @@ func TestHostQuestion_AskedByHandIsAnsweredOnTheMachine(t *testing.T) {
 
 	h.wantEnd(h.answers("", "", id), hostd.StateDone)
 
-	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	wait, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 
 	if q, err := c.WaitQuestion(wait, id); err != nil || q.Status != "delivered" || len(q.Answer) == 0 {
@@ -272,7 +272,7 @@ func call(t *testing.T, socket, path string) int {
 		method = http.MethodPost
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, method, "http://host"+path, strings.NewReader("{}"))
@@ -302,7 +302,7 @@ func TestHostAnswers_RoundWakesOnce(t *testing.T) {
 	waited := make(chan api.Question, 1)
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 
 		q, _ := c.WaitQuestion(ctx, ids[0])
@@ -489,7 +489,7 @@ func TestHostQuestion_RefusedIsSaidAndGoesAgain(t *testing.T) {
 	c, ctx := client.New(m.socket), t.Context()
 	id := ask(t, c, "m1", "")
 
-	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	wait, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 
 	q, err := c.WaitQuestion(wait, id)

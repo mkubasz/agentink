@@ -70,23 +70,23 @@ func (c *cli) graphStatus(args []string) error {
 	return c.print(res, func() string {
 		var b strings.Builder
 
-		fmt.Fprintf(&b, "Knowledge Graph (%s) · engine: %s · duckpgq: %v",
+		writeLinef(&b, "Knowledge Graph (%s) · engine: %s · duckpgq: %v",
 			res.Summary.PropertyGraphName, res.Summary.Engine, res.Summary.DuckPGQAvailable)
 
 		if res.Summary.ScopeKind != "" {
-			fmt.Fprintf(&b, " · scope: %s", res.Summary.ScopeKind)
+			writeLinef(&b, " · scope: %s", res.Summary.ScopeKind)
 
 			if res.Summary.ScopeID != "" {
-				fmt.Fprintf(&b, ":%s", res.Summary.ScopeID)
+				writeLinef(&b, ":%s", res.Summary.ScopeID)
 			}
 		}
 
 		if res.Summary.SourceFilter != "" {
-			fmt.Fprintf(&b, " · source: %s", res.Summary.SourceFilter)
+			writeLinef(&b, " · source: %s", res.Summary.SourceFilter)
 		}
 
 		b.WriteByte('\n')
-		fmt.Fprintf(&b, "Decisions: %d total (%d enriched, %d pending) · Clusters: %d · Nodes: %d · Edges: %d\n",
+		writeLinef(&b, "Decisions: %d total (%d enriched, %d pending) · Clusters: %d · Nodes: %d · Edges: %d\n",
 			res.Summary.TotalDecisions, res.Summary.EnrichedDecisions, res.Summary.PendingDecisions,
 			res.Summary.ClusterCount, res.Summary.NodeCount, res.Summary.EdgeCount)
 
@@ -96,7 +96,7 @@ func (c *cli) graphStatus(args []string) error {
 				parts = append(parts, fmt.Sprintf("%s=%d", d.Key, d.Count))
 			}
 
-			fmt.Fprintf(&b, "Domains: %s\n", strings.Join(parts, ", "))
+			writeLinef(&b, "Domains: %s\n", strings.Join(parts, ", "))
 		}
 
 		if len(res.Components) > 0 {
@@ -105,7 +105,7 @@ func (c *cli) graphStatus(args []string) error {
 				parts = append(parts, fmt.Sprintf("%s=%d", res.Components[i].Key, res.Components[i].Count))
 			}
 
-			fmt.Fprintf(&b, "Components: %s\n", strings.Join(parts, ", "))
+			writeLinef(&b, "Components: %s\n", strings.Join(parts, ", "))
 		}
 
 		return b.String()
@@ -156,17 +156,17 @@ func (c *cli) graphEnrich(args []string) error {
 	return c.print(res, func() string {
 		var b strings.Builder
 
-		fmt.Fprintf(&b, "Enriched %d decision(s), skipped %d, clusters %d, added %d edge(s) [mode=%s",
+		writeLinef(&b, "Enriched %d decision(s), skipped %d, clusters %d, added %d edge(s) [mode=%s",
 			res.Processed, res.Skipped, res.ClustersCreated, res.EdgesAdded, res.Mode)
 
 		if res.Model != "" {
-			fmt.Fprintf(&b, ", model=%s", res.Model)
+			writeLinef(&b, ", model=%s", res.Model)
 		}
 
 		b.WriteString("]\n")
 
 		if res.FallbackUsed && res.FallbackReason != "" {
-			fmt.Fprintf(&b, "Note: fallback used (%s)\n", res.FallbackReason)
+			writeLinef(&b, "Note: fallback used (%s)\n", res.FallbackReason)
 		}
 
 		return b.String()

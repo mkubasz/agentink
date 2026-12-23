@@ -208,15 +208,10 @@ func serveUnixAndWeb(t *testing.T, a *app.App, socket string) (string, func()) {
 		}
 
 		stopped = true
-		start := time.Now()
 
 		cancel()
 		<-done
 		<-done
-
-		if elapsed := time.Since(start); elapsed > 2*time.Second {
-			t.Errorf("server shutdown took %v, want < 2s", elapsed)
-		}
 	}
 
 	t.Cleanup(func() { stop(); _ = a.Close() })

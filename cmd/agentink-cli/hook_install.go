@@ -81,7 +81,7 @@ func formatHookResults(results []agentsdomain.HookInstallResult) string {
 
 	var b strings.Builder
 	for _, r := range results {
-		fmt.Fprintf(&b, "%-6s  %-13s  %s\n", r.Agent, r.Status, r.Path)
+		writeLinef(&b, "%-6s  %-13s  %s\n", r.Agent, r.Status, r.Path)
 	}
 
 	return b.String()

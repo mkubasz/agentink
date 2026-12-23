@@ -81,7 +81,7 @@ func setupQueuedDispatch(t *testing.T, maxActive *atomic.Int32, launchConc int, 
 func waitForStatus(t *testing.T, missions *domain.Missions, id, want string) {
 	t.Helper()
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(time.Minute) // git is slow on a busy computer
 	for time.Now().Before(deadline) {
 		if v, ok := missions.Get(id); ok && v.Status == want {
 			return
@@ -104,6 +104,7 @@ func launchBatchForQueueTest(t *testing.T, h *dispatchmission.Handler, count int
 		v, created, err := h.Launch(ctx, testProjectAgentInk, api.LaunchMissionRequest{
 			Prompt:         fmt.Sprintf("task %d", i),
 			IdempotencyKey: fmt.Sprintf("q-k-%d", i),
+			ShareFolder:    true, // these tests are about the slots
 		})
 		if err != nil || !created {
 			t.Fatalf("Launch %d = (%+v, %v, %v)", i, v, created, err)
@@ -198,6 +199,7 @@ func TestDispatchMission_Scale100MissionsBoundedLaunchWorkers(t *testing.T) {
 			_, _, err := h.Launch(context.Background(), testProjectAgentInk, api.LaunchMissionRequest{
 				Prompt:         fmt.Sprintf("scale mission %d", idx),
 				IdempotencyKey: fmt.Sprintf("scale-100-%d", idx),
+				ShareFolder:    true,
 			})
 			if err != nil {
 				errCh <- err
@@ -212,7 +214,7 @@ func TestDispatchMission_Scale100MissionsBoundedLaunchWorkers(t *testing.T) {
 		t.Fatalf("concurrent launch failed: %v", err)
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) && missions.RunningCount() < totalMissions {
 		time.Sleep(10 * time.Millisecond)
 	}

@@ -111,16 +111,16 @@ func answered(status string) bool {
 func formatQuestion(q api.Question) string {
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "%s · %s · %s · %s\n", q.QuestionID, q.Project, q.Kind, q.Status)
-	fmt.Fprintf(&b, "%s\n", q.Title)
+	writeLinef(&b, "%s · %s · %s · %s\n", q.QuestionID, q.Project, q.Kind, q.Status)
+	writeLinef(&b, "%s\n", q.Title)
 
 	switch {
 	case answered(q.Status):
-		fmt.Fprintf(&b, "answer: %s\n", q.Words)
+		b.WriteString("answer: " + q.Words + "\n") // the owner's own lines
 	case q.Status == domain.StatusWithdrawn:
 		b.WriteString("withdrawn: the question is no longer relevant; do not wait for an answer\n")
 	case q.Status == statusRefused:
-		fmt.Fprintf(&b, "refused by the hub: %s; it will not be answered\n", q.Refusal)
+		writeLinef(&b, "refused by the hub: %s; it will not be answered\n", q.Refusal)
 	default:
 		b.WriteString("no answer yet: end your turn; the orchestrator resumes you when the owner has written\n")
 	}

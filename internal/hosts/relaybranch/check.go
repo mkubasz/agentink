@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/plaintext"
 	"github.com/mkubasz/agentink/internal/platform/redact"
 )
 
@@ -418,20 +418,15 @@ func (g *Git) terminal(ctx context.Context, in checkIn, unpushed []string) []api
 	return out
 }
 
-// cleanSubject is a commit's subject fit for the panel and the log: masked,
-// printable and short.
+// cleanSubject is a commit's subject fit for the panel and the log: printable,
+// masked and short. Cleaned first: a sequence inside a secret would hide it from
+// the mask.
 func cleanSubject(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
+	s = strings.TrimSpace(redact.Patterns(plaintext.Line(s)))
 
-		return r
-	}, redact.Patterns(s))
-
-	if r := []rune(strings.TrimSpace(s)); len(r) > maxSubject {
+	if r := []rune(s); len(r) > maxSubject {
 		return string(r[:maxSubject-1]) + "…"
 	}
 
-	return strings.TrimSpace(s)
+	return s
 }

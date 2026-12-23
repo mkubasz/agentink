@@ -19,6 +19,8 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
+	"github.com/mkubasz/agentink/internal/agents/recordchanges"
+	"github.com/mkubasz/agentink/internal/agents/reviewchanges"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
@@ -86,6 +88,8 @@ type App struct {
 	modules              *projdomain.ModuleMaps
 	suppliers            *supplierLogs
 	village              *village.Handler
+	worldSel             *worldsdomain.Selection
+	worldHandler         *selectworld.Handler
 	inbox                *inboxdomain.Inbox
 	questions            *inboxdomain.Questions
 	confirm              *confirmanswer.Handler
@@ -95,14 +99,17 @@ type App struct {
 	pages                *inkdomain.Pages
 	agentRefs            *agentsdomain.Refs
 	missions             *agentsdomain.Missions
+	reviews              *agentsdomain.Reviews
 	profiles             *agentsdomain.ProfilesCatalog
 	skills               *agentsdomain.SkillsCatalog
 	runtime              agentsdomain.Runtime
 	dispatch             *dispatchmission.Handler
 	watchMissions        *watchmissions.Worker
+	reviewChanges        *reviewchanges.Handler
 	scoutExps            *scoutdomain.Expeditions
 	activity             *activitylog.Store
 	recordActivity       *recordactivity.Handler
+	recordChanges        *recordchanges.Handler
 	deleteActivity       *deleteactivity.Handler
 	activityLive         *httpapi.SSEBroker
 	scoutVault           *scoutdomain.EquipmentVault
@@ -143,8 +150,6 @@ type App struct {
 	runtimeNotifyClosed  bool
 	closeOnce            sync.Once
 	closeErr             error
-	worldSel             *worldsdomain.Selection
-	worldHandler         *selectworld.Handler
 }
 
 // New opens the store, replays every project's log into the projections and
@@ -170,6 +175,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		hosts:        hostsdomain.NewHosts(),
 		agentRefs:    agentsdomain.NewRefs(),
 		missions:     agentsdomain.NewMissions(),
+		reviews:      agentsdomain.NewReviews(),
 		profiles:     st.profiles,
 		skills:       st.skills,
 		scoutExps:    scoutdomain.NewExpeditions(),
@@ -197,6 +203,8 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.confirm = confirmanswer.New(a.bus, a.questions, nil)
 	a.ask = askquestion.New(a.bus, a.registry, nil)
 	a.withdraw = withdrawquestion.New(a.bus, a.questions, nil)
+	a.worldSel = worldsdomain.NewSelection()
+	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
 	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
 	a.workflowHandler = manageworkflow.New(a.registry, a.workflowLib, a.scanner, a.bus, nil)
@@ -272,8 +280,6 @@ func (a *App) wire() error {
 }
 
 func (a *App) subscribeProjections() {
-	a.worldSel = worldsdomain.NewSelection()
-	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
 	a.bus.Subscribe("worlds.selection", a.worldSel.Apply, worldsdomain.EventWorldSelected)
 	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
 	a.bus.Subscribe("projects.modules", func(_ context.Context, e eventlog.Envelope) error { return a.modules.Apply(e) })
@@ -283,6 +289,7 @@ func (a *App) subscribeProjections() {
 	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
 	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
 	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
+	a.bus.Subscribe("agents.reviews", func(_ context.Context, e eventlog.Envelope) error { return a.reviews.Apply(e) })
 	a.bus.Subscribe("scout.expeditions", func(_ context.Context, e eventlog.Envelope) error { return a.scoutExps.Apply(e) })
 	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
 		if err := a.duck.ApplyEvent(ctx, e); err != nil {
@@ -438,6 +445,10 @@ func (a *App) onPut(p webdav.Put) {
 	}
 }
 
+// RestoreMissions goes on with the missions that waited when the hub went down. Call it
+// once the listeners are bound: only then is this the one hub of its data folder.
+func (a *App) RestoreMissions() { a.dispatch.Restore() }
+
 // HasWatchers reports whether any sync folders are configured for Watch.
 func (a *App) HasWatchers() bool { return len(a.cfg.Watch) > 0 }
 
@@ -536,9 +547,15 @@ func (a *App) wireOptionalWorkers() {
 		},
 	})
 	if a.cfg.EnableAgentLaunch {
-		a.bus.React("agents.dispatchmission", a.dispatch.HandleEvent,
-			agentsdomain.EventMissionFinished, agentsdomain.EventMissionFailed, agentsdomain.EventMissionStopped)
+		a.bus.React("agents.dispatchmission", a.dispatch.HandleEvent, dispatchmission.WakeEvents()...)
 	}
+
+	a.reviewChanges = reviewchanges.New(reviewchanges.Options{
+		Bus: a.bus, Missions: a.missions, Reviews: a.reviews, Agent: a.dispatch, Logger: a.logger,
+	})
+	a.bus.React("agents.reviewchanges", a.reviewChanges.HandleEvent, agentsdomain.EventReviewFinished)
+	a.bus.React("agents.recordchanges", a.recordChanges.HandleEvent, agentsdomain.EventMissionLaunching, agentsdomain.EventMissionRunning,
+		agentsdomain.EventMissionReopened, agentsdomain.EventMissionFinished, agentsdomain.EventMissionFailed, agentsdomain.EventMissionStopped)
 
 	var sandboxRunner scoutdomain.SandboxRunner
 	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
@@ -648,6 +665,8 @@ func (a *App) routes() {
 	a.mux.Handle("POST /v1/missions/{id}/stop", http.HandlerFunc(a.dispatch.HandleStop))
 	a.mux.Handle("POST /v1/missions/{id}/reopen", http.HandlerFunc(a.dispatch.HandleReopen))
 	a.mux.Handle("PUT /v1/world", http.HandlerFunc(a.worldHandler.HandlePut))
+	a.mux.Handle("POST /v1/missions/{id}/requeue", http.HandlerFunc(a.dispatch.HandleRequeue))
+	a.mux.Handle("POST /v1/missions/{id}/release", http.HandlerFunc(a.dispatch.HandleRelease))
 	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
 	a.mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleDelete))
 	a.mux.Handle("POST /v1/projects/{slug}/village/generate", http.HandlerFunc(a.village.HandleGenerate))
@@ -671,6 +690,8 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/missions/{id}/input", a.launchGuard(http.HandlerFunc(a.dispatch.HandleSendInput)))
 	a.webMux.Handle("POST /v1/missions/{id}/stop", a.launchGuard(http.HandlerFunc(a.dispatch.HandleStop)))
 	a.webMux.Handle("POST /v1/missions/{id}/reopen", a.launchGuard(http.HandlerFunc(a.dispatch.HandleReopen)))
+	a.webMux.Handle("POST /v1/missions/{id}/requeue", a.launchGuard(http.HandlerFunc(a.dispatch.HandleRequeue)))
+	a.webMux.Handle("POST /v1/missions/{id}/release", a.launchGuard(http.HandlerFunc(a.dispatch.HandleRelease)))
 	a.webMux.Handle("PUT /v1/world", a.launchGuard(http.HandlerFunc(a.worldHandler.HandlePut)))
 	a.webMux.Handle("PUT /v1/projects/{slug}/village", a.launchGuard(http.HandlerFunc(a.village.HandlePut)))
 	a.webMux.Handle("DELETE /v1/projects/{slug}/village", a.launchGuard(http.HandlerFunc(a.village.HandleDelete)))
@@ -686,6 +707,8 @@ func (a *App) routes() {
 	a.activityRoutes()
 	a.workspaceFileRoutes()
 	a.missionChangesRoutes()
+	a.reviewRoutes()
+	a.worktreeRoutes()
 	a.moduleRoutes()
 	a.hostRoutes()
 	a.branchRoutes()
@@ -842,7 +865,7 @@ func (a *App) Handler() http.Handler {
 // WebHandler is the hardened loopback TCP handler (browser panel + shared API,
 // excluding /v1/devices* and guarded against DNS rebinding and CSRF).
 func (a *App) WebHandler() http.Handler {
-	return httpapi.HostGuard(a.cfg.HTTPAllowedHosts, httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webMux)))
+	return httpapi.HostGuard(a.cfg.HTTPAllowedHosts, httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webRoutes())))
 }
 
 // launchGuard protects the TCP endpoints that start missions or read host files
@@ -913,12 +936,22 @@ func (a *App) closeWorkers() {
 		a.deliver.Close()
 	}
 
+	// Before the dispatcher: it types into and reopens sessions through it.
+	if a.reviewChanges != nil {
+		a.reviewChanges.Close()
+	}
+
 	if a.watchMissions != nil {
 		a.watchMissions.Close()
 	}
 
 	if a.dispatch != nil {
 		a.dispatch.Close()
+	}
+
+	// After what ends missions: it looks at their folders once more.
+	if a.recordChanges != nil {
+		a.recordChanges.Close()
 	}
 
 	if a.branches != nil {

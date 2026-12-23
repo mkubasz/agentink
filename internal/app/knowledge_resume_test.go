@@ -402,7 +402,7 @@ func TestApp_KnowledgeAutoEnrichOptInOnMissionFinished(t *testing.T) {
 		t.Fatalf("publish MissionFinished: %v", err)
 	}
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		var mGraph api.KnowledgeGraphResponse
 		doJSONRequest(t, h, http.MethodGet, "/v1/knowledge/graph?project=agentink&scope_kind=mission&mission_id="+missionID, "", http.StatusOK, &mGraph)

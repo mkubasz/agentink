@@ -136,7 +136,7 @@ func hubWithPort(t *testing.T) (socket, addr string) {
 	go func() { done <- srv.Serve(ln) }()
 
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 
 		if err := srv.Shutdown(ctx); err != nil {
@@ -184,7 +184,7 @@ func (c terminal) waitStatus(want ...string) {
 
 	var r result
 
-	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		r = ink(c.socket, c.env, "/", "", "host", "status")
 
 		if !slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(r.stdout, w) }) {

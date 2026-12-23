@@ -2,7 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-20
-- **Spec:** [INK-18](../specs/INK-18-ai-settings-rules-routers-and-sandbox-gateways.md)
+- **Spec:** [INK-42](../specs/INK-42-ai-settings-rules-routers-and-sandbox-gateways.md)
 - **Builds on:** ADR 0018 (agnostic AI providers), ADR 0015 (OpenShell sandbox), ADR 0026 (Settings view)
 
 ## Context
@@ -28,7 +28,7 @@ its CLI differs between the installed 0.1.4, the documented 0.1.9 and `dev`.
    0600 file and masked in every response. Providers of kind `http` may reference a
    gateway; so may a sandbox binding.
 4. **Sandbox binding** goes through the existing sandbox runner seam and the installed
-   `openshell` CLI. The exact commands are fixed by the spike in INK-18 task 0, not
+   `openshell` CLI. The exact commands are fixed by the spike in INK-42 task 0, not
    copied from documentation. Backends on the host use `host.openshell.internal` or a
    LAN address, never `127.0.0.1`. Prerelease OpenShell versions are not used.
 5. **Permission profile** (per-permission levels, command and MCP allow/deny lists

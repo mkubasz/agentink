@@ -3,6 +3,7 @@
 package dispatchmission
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 )
 
 const (
@@ -32,9 +34,10 @@ type Publisher interface {
 	Publish(context.Context, eventlog.Envelope) error
 }
 
-// Projects resolves registered projects by slug.
+// Projects are the registered ones.
 type Projects interface {
 	Get(slug string) (api.Project, error)
+	List() []api.Project
 }
 
 // Options configures the mission dispatch handler.
@@ -58,6 +61,9 @@ type Options struct {
 	Modules func(ctx context.Context, project string) domain.ModuleContext
 	// Hosts launches missions on registered machines; nil refuses them.
 	Hosts *Hosts
+	// AskEvery is how often Rex is asked again while a mission waits for its word;
+	// zero means 30 s.
+	AskEvery time.Duration
 }
 
 // Handler serves mission preview, launch, list, focus, and stop operations.
@@ -78,12 +84,17 @@ type Handler struct {
 	now          func() time.Time
 	modules      func(ctx context.Context, project string) domain.ModuleContext
 	hosts        *Hosts
+	folders      folders
+	askEvery     time.Duration
 
 	hostMu         sync.Mutex // one decision about a mission on a machine at a time
 	mu             sync.Mutex
 	closed         bool
 	queue          []queuedMission
-	dispatchNotify chan struct{}
+	opening        map[string]string // missions that Rex opens a pane for, to their directories
+	answered       bool              // by Rex, since the hub started
+	dispatchNotify chan struct{}     // nil when the queue does not run
+	askNotify      chan struct{}
 	cancel         context.CancelFunc
 	closeOnce      sync.Once
 	wg             sync.WaitGroup
@@ -138,15 +149,21 @@ func New(opts Options) *Handler {
 		now:          now,
 		modules:      opts.Modules,
 		hosts:        opts.Hosts,
+		folders:      folders{projects: opts.Projects, dataDir: opts.DataDir},
+		opening:      map[string]string{},
+		askEvery:     cmp.Or(opts.AskEvery, defaultAskEvery),
 	}
 
 	if opts.QueueEnabled && opts.EnableLaunch && opts.Runtime != nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		h.cancel = cancel
 		h.dispatchNotify = make(chan struct{}, 1)
+		h.askNotify = make(chan struct{}, 1)
 		h.wg.Add(1)
 
 		go h.dispatchLoop(ctx)
+
+		h.wg.Go(func() { h.askLoop(ctx) })
 	}
 
 	return h
@@ -167,42 +184,24 @@ func (h *Handler) Preview(ctx context.Context, projectSlug string, req api.Missi
 		return api.MissionPreviewResponse{}, err
 	}
 
-	prof, err := h.profiles.Get(req.Profile)
-	if err != nil {
-		return api.MissionPreviewResponse{}, err
+	order := domain.MissionQueuedData{
+		Cwd: cwd, SpecID: req.SpecID, Workflow: req.Workflow, Tags: req.Tags, Prompt: req.Prompt,
+		Profile: req.Profile, Model: req.Model, Effort: req.Effort, SkipPermissions: req.SkipPermissions,
 	}
 
-	items, warnings, preamble := h.skills.Resolve(domain.SkillMatchContext{
-		ProjectPath: cwd,
-		ProjectType: proj.Type,
-		ProjectTags: proj.Tags,
-		Workflow:    req.Workflow,
-		Tags:        req.Tags,
-	})
-
-	preamble, fullPrompt, moduleWarnings := h.composePrompt(ctx, prof, preamble, domain.MissionProtocolContext{
-		ProjectName: proj.Name,
-		ProjectSlug: proj.Slug,
-		Cwd:         cwd,
-		SpecsDir:    proj.SpecsDir,
-		SpecID:      req.SpecID,
-		Workflow:    req.Workflow,
-	}, req.Prompt)
-
-	_, argv, _, err := h.profiles.BuildCommandWithOptions(req.Profile, req.Model, req.Effort, fullPrompt, domain.CommandOptions{
-		SkipPermissions: req.SkipPermissions,
-	})
+	c, err := h.compose(ctx, proj, order)
 	if err != nil {
 		return api.MissionPreviewResponse{}, err
 	}
 
 	return api.MissionPreviewResponse{
-		Preamble:       preamble,
-		Items:          items,
-		Warnings:       append(warnings, moduleWarnings...),
-		CommandPreview: domain.FormatCommandPreview(domain.ObservedArgv(h.runtime, argv)),
-		BriefPreview:   fullPrompt,
+		Preamble:       c.preamble,
+		Items:          c.items,
+		Warnings:       c.warnings,
+		CommandPreview: domain.FormatCommandPreview(domain.ObservedArgv(h.runtime, c.launch.Command)),
+		BriefPreview:   c.prompt,
 		Cwd:            cwd,
+		Worktree:       h.previewWorktree(ctx, order, req.Worktree),
 	}, nil
 }
 
@@ -237,31 +236,38 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		return api.MissionView{}, false, err
 	}
 
-	profCfg, err := h.profiles.Get(req.Profile)
-	if err != nil {
-		return api.MissionView{}, false, err
+	order := domain.MissionQueuedData{
+		MissionID:       eventlog.NewID(h.now().UTC()),
+		Project:         proj.Slug,
+		Cwd:             cwd,
+		SpecID:          strings.TrimSpace(req.SpecID),
+		Workflow:        strings.TrimSpace(req.Workflow),
+		Stage:           strings.TrimSpace(req.Stage),
+		Profile:         req.Profile,
+		Model:           req.Model,
+		Effort:          req.Effort,
+		Prompt:          req.Prompt,
+		IdempotencyKey:  req.IdempotencyKey,
+		Tags:            req.Tags,
+		SkipPermissions: req.SkipPermissions,
+		ShareFolder:     req.ShareFolder,
 	}
 
-	items, _, preamble := h.skills.Resolve(domain.SkillMatchContext{
-		ProjectPath: cwd,
-		ProjectType: proj.Type,
-		ProjectTags: proj.Tags,
-		Workflow:    req.Workflow,
-		Tags:        req.Tags,
-	})
+	return h.launchHere(ctx, proj, order, req.Worktree)
+}
 
-	_, fullPrompt, _ := h.composePrompt(ctx, profCfg, preamble, domain.MissionProtocolContext{
-		ProjectName: proj.Name,
-		ProjectSlug: proj.Slug,
-		Cwd:         cwd,
-		SpecsDir:    proj.SpecsDir,
-		SpecID:      req.SpecID,
-		Workflow:    req.Workflow,
-	}, req.Prompt)
+// launchHere launches what was asked for on this machine, or lets it wait.
+func (h *Handler) launchHere(ctx context.Context, proj api.Project, order domain.MissionQueuedData, worktree bool) (api.MissionView, bool, error) {
+	if worktree {
+		planned, err := h.planWorktree(ctx, order)
+		if err != nil {
+			return api.MissionView{}, false, err
+		}
 
-	prof, argv, env, err := h.profiles.BuildCommandWithOptions(req.Profile, req.Model, req.Effort, fullPrompt, domain.CommandOptions{
-		SkipPermissions: req.SkipPermissions,
-	})
+		order = order.Requeued(planned)
+	}
+
+	c, err := h.compose(ctx, proj, order)
 	if err != nil {
 		return api.MissionView{}, false, err
 	}
@@ -270,31 +276,85 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		return api.MissionView{}, false, domain.ErrRuntimeUnavailable
 	}
 
-	title := missionWindowTitle(proj.Slug, req.SpecID, prof.ID)
-	streamProj := domain.StreamProject(proj.Slug)
+	order.RuntimeKind, order.SkillItems = h.runtime.Kind(), c.items
+	order.Profile = c.profile.ID
+	order.Model = firstNonEmpty(order.Model, c.profile.DefaultModel)
+	order.Effort = firstNonEmpty(order.Effort, c.profile.DefaultEffort)
 
-	missionID, existing, dedup, queuedOnly, err := h.reserveSlot(ctx, proj, cwd, req, prof, items, argv, env, title, streamProj)
+	start, err := startOf(ctx, order) // before the lock: git may take its time
 	if err != nil {
 		return api.MissionView{}, false, err
 	}
 
-	if dedup {
-		return existing, false, nil
+	existing, dedup, queuedOnly, err := h.reserveSlot(ctx, order, start)
+	if err != nil {
+		return api.MissionView{}, false, err
 	}
 
-	if queuedOnly {
-		return existing, true, nil
+	if dedup || queuedOnly {
+		return h.shown(existing.MissionID), queuedOnly, nil
 	}
 
-	return h.launchImmediate(ctx, streamProj, missionID, domain.LaunchRequest{
-		MissionID:      missionID,
-		Project:        streamProj,
-		Cwd:            cwd,
-		IdempotencyKey: req.IdempotencyKey,
-		Command:        argv,
-		Env:            env,
-		Title:          title,
+	return h.launchImmediate(ctx, turn{order: order, launch: c.launch, start: start})
+}
+
+// composed is the launch of a mission, ready for Rex, and what it was made from.
+type composed struct {
+	launch           domain.LaunchRequest
+	profile          domain.ProfileConfig
+	preamble, prompt string
+	items            []api.SkillPreviewItem
+	warnings         []string
+}
+
+// compose makes the launch that was asked for out of the profile, the skills and the
+// module map as they are now.
+func (h *Handler) compose(ctx context.Context, proj api.Project, order domain.MissionQueuedData) (composed, error) {
+	prof, err := h.profiles.Get(order.Profile)
+	if err != nil {
+		return composed{}, err
+	}
+
+	items, warnings, preamble := h.skills.Resolve(domain.SkillMatchContext{
+		ProjectPath: order.Home(), // a directory of its own may not be made yet
+		ProjectType: proj.Type,
+		ProjectTags: proj.Tags,
+		Workflow:    order.Workflow,
+		Tags:        order.Tags,
 	})
+
+	preamble, prompt, moduleWarnings := h.composePrompt(ctx, prof, preamble, domain.MissionProtocolContext{
+		ProjectName: proj.Name,
+		ProjectSlug: proj.Slug,
+		Cwd:         order.Cwd,
+		SpecsDir:    proj.SpecsDir,
+		SpecID:      order.SpecID,
+		Workflow:    order.Workflow,
+	}, order.Prompt)
+
+	prof, argv, env, err := h.profiles.BuildCommandWithOptions(order.Profile, order.Model, order.Effort, prompt, domain.CommandOptions{
+		SkipPermissions: order.SkipPermissions,
+	})
+	if err != nil {
+		return composed{}, err
+	}
+
+	return composed{
+		launch: domain.LaunchRequest{
+			MissionID:      order.MissionID,
+			Project:        domain.StreamProject(proj.Slug),
+			Cwd:            order.Cwd,
+			IdempotencyKey: order.IdempotencyKey,
+			Command:        argv,
+			Env:            env,
+			Title:          missionWindowTitle(proj.Slug, order.SpecID, prof.ID),
+		},
+		profile:  prof,
+		preamble: preamble,
+		prompt:   prompt,
+		items:    items,
+		warnings: append(warnings, moduleWarnings...),
+	}, nil
 }
 
 // composePrompt puts the mission protocol and the module block in front of
@@ -344,31 +404,27 @@ func (h *Handler) composePrompt(
 	return preamble, full, warnings
 }
 
-func (h *Handler) launchImmediate(
-	ctx context.Context,
-	streamProj, missionID string,
-	launchReq domain.LaunchRequest,
-) (api.MissionView, bool, error) {
+func (h *Handler) launchImmediate(ctx context.Context, t turn) (api.MissionView, bool, error) {
+	project, missionID := t.launch.Project, t.launch.MissionID
+	defer h.opened(missionID)
+
 	select {
 	case h.launchSem <- struct{}{}:
 	case <-ctx.Done():
 		pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 		defer cancel()
 
-		return h.finalizeLaunch(pubCtx, streamProj, missionID, domain.LaunchHandle{}, ctx.Err())
+		return h.finalizeLaunch(pubCtx, project, missionID, domain.LaunchHandle{}, ctx.Err())
 	}
 
-	defer func() {
-		<-h.launchSem
-		h.signalDispatch()
-	}()
+	defer func() { <-h.launchSem }()
 
-	handle, launchErr := h.runtime.Launch(ctx, launchReq)
+	handle, launchErr := h.open(ctx, t)
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	return h.finalizeLaunch(pubCtx, streamProj, missionID, handle, launchErr)
+	return h.finalizeLaunch(pubCtx, project, missionID, handle, launchErr)
 }
 
 func (h *Handler) finalizeLaunch(
@@ -380,8 +436,15 @@ func (h *Handler) finalizeLaunch(
 	cur, hasCur := h.missions.Get(missionID)
 	outcome := domain.DecideLaunchOutcome(missionID, cur, hasCur, handle, launchErr)
 
-	if outcome.EmitFailed {
-		_ = h.publish(pubCtx, project, missionID, domain.EventMissionFailed, outcome.Failed)
+	if launchErr != nil {
+		if outcome.EmitFailed {
+			_ = h.publish(pubCtx, project, missionID, domain.EventMissionFailed, outcome.Failed)
+		}
+
+		// A stop may have come just before this failure was written.
+		if outcome.ConfirmEnd {
+			_ = h.confirmEnd(pubCtx, missionID, domain.EndConfirmedByRex)
+		}
 
 		return api.MissionView{}, false, launchErr
 	}
@@ -389,23 +452,40 @@ func (h *Handler) finalizeLaunch(
 	// If Stop raced while Launch was in flight, close the newly spawned handle immediately
 	// so no Rex block is orphaned after sticky MissionStopped.
 	if outcome.CloseOrphanHandle {
-		_ = h.runtime.Stop(pubCtx, handle)
+		h.closeLate(pubCtx, project, missionID, handle)
+
+		cur, _ = h.missions.Get(missionID)
 
 		return cur, false, nil
 	}
 
 	if err := h.publish(pubCtx, project, missionID, domain.EventMissionRunning, outcome.Running); err != nil {
-		return api.MissionView{}, false, err
+		return api.MissionView{}, false, h.undoLaunch(pubCtx, project, missionID, handle, err)
 	}
 
 	view, _ := h.missions.Get(missionID)
 	if domain.IsTerminalMissionStatus(view.Status) {
-		_ = h.runtime.Stop(pubCtx, handle)
+		h.closeLate(pubCtx, project, missionID, handle)
+
+		view, _ = h.missions.Get(missionID)
 
 		return view, false, nil
 	}
 
 	return view, true, nil
+}
+
+// undoLaunch closes the pane of a mission whose start could not be written down: no
+// one could stop its agent, or ask Rex about it.
+func (h *Handler) undoLaunch(ctx context.Context, project, missionID string, handle domain.LaunchHandle, writeErr error) error {
+	stopErr := h.runtime.Stop(ctx, handle)
+
+	failErr := h.publish(ctx, project, missionID, domain.EventMissionFailed, domain.MissionFailedData{
+		MissionID: missionID, Reason: writeErr.Error(), EndUnconfirmed: stopErr != nil,
+	})
+	h.lateEnd(ctx, project, missionID, handle, stopErr)
+
+	return errors.Join(writeErr, stopErr, failErr)
 }
 
 // List returns tracked missions matching f (default limit 50, max 200).
@@ -415,6 +495,8 @@ func (h *Handler) List(f domain.MissionFilter) []api.MissionView {
 	}
 
 	rows := h.missions.List(f)
+	h.showWaits(rows)
+
 	if h.hosts == nil || h.hosts.BranchView == nil {
 		return rows
 	}
@@ -429,7 +511,8 @@ func (h *Handler) List(f domain.MissionFilter) []api.MissionView {
 	return rows
 }
 
-// Focus focuses an active mission in its runtime (requiring --enable-agent-launch).
+// Focus shows the window of a running mission, or of an ended one whose agent may still
+// run (requiring --enable-agent-launch).
 func (h *Handler) Focus(ctx context.Context, missionID string) (api.FocusMissionResponse, error) {
 	if !h.enableLaunch {
 		return api.FocusMissionResponse{}, domain.ErrLaunchDisabled
@@ -440,7 +523,7 @@ func (h *Handler) Focus(ctx context.Context, missionID string) (api.FocusMission
 		return api.FocusMissionResponse{}, domain.ErrMissionNotFound
 	}
 
-	if m.Status != domain.MissionStatusRunning {
+	if m.Status != domain.MissionStatusRunning && (!m.EndUnconfirmed || len(m.Handle) == 0) {
 		return api.FocusMissionResponse{}, domain.ErrMissionNotActive
 	}
 
@@ -557,9 +640,7 @@ func deliverMissionInput(ctx context.Context, rt domain.Runtime, handle domain.L
 
 // Stop stops a non-terminal mission cleanly via Runtime.Stop and records MissionStopped.
 func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, error) {
-	m, ok := h.missions.Get(missionID)
-
-	dec, err := domain.DecideStop(m, ok, h.enableLaunch, h.runtimeOf(m) != nil, "stopped by owner")
+	m, dec, err := h.decideStop(missionID)
 	if err != nil {
 		return api.MissionView{}, err
 	}
@@ -568,13 +649,51 @@ func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, 
 		return h.stopOnHost(ctx, m)
 	}
 
-	if dec.CallRuntimeStop {
-		if err := h.runtime.Stop(ctx, domain.HandleFromView(m)); err != nil {
-			return api.MissionView{}, err
-		}
+	// From here until the event is written nobody else ends the mission: its pane
+	// closes first, and the watcher would take that for a failure.
+	release, err := h.missions.Claim(ctx, missionID)
+	if err != nil {
+		return api.MissionView{}, err
 	}
 
-	h.removeQueued(missionID)
+	defer release()
+
+	return h.stopHere(ctx, missionID)
+}
+
+func (h *Handler) decideStop(missionID string) (api.MissionView, domain.StopDecision, error) {
+	m, ok := h.missions.Get(missionID)
+	dec, err := domain.DecideStop(m, ok, h.enableLaunch, h.runtimeOf(m) != nil, "stopped by owner")
+
+	return m, dec, err
+}
+
+// stopHere stops a mission of this machine; the caller holds its claim. It counts as
+// stopped also when Rex does not close its pane: its agent may then still run.
+func (h *Handler) stopHere(ctx context.Context, missionID string) (api.MissionView, error) {
+	h.passQueued(missionID, true) // first: from here on the queue does not start it
+
+	defer func() {
+		h.passQueued(missionID, false)
+		h.signalDispatch() // its turn may have come when it has not ended
+	}()
+
+	m, dec, err := h.decideStop(missionID)
+	if err != nil {
+		return api.MissionView{}, err
+	}
+
+	var stopErr error
+	if dec.CallRuntimeStop {
+		stopErr = h.runtime.Stop(ctx, domain.HandleFromView(m))
+	}
+
+	dec.Stopped.EndUnconfirmed = domain.StopLeavesUnsure(m, stopErr)
+
+	if m.Host == "" && m.Status != domain.MissionStatusQueued {
+		end := gitrepo.ReadState(context.WithoutCancel(ctx), m.Cwd)
+		dec.Stopped.EndState = domain.EndState{EndCommit: end.Head, EndDirty: end.Dirty}
+	}
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
@@ -588,7 +707,9 @@ func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, 
 	// Symmetric race guard: if Launch published a handle after our initial Get(missionID) saw
 	// an empty handle, close that newly attached handle now so no Rex block is orphaned.
 	if len(m.Handle) == 0 && len(updated.Handle) > 0 && h.runtime != nil {
-		_ = h.runtime.Stop(pubCtx, domain.HandleFromView(updated))
+		h.closeLate(pubCtx, domain.StreamProject(m.Project), missionID, domain.HandleFromView(updated))
+
+		updated, _ = h.missions.Get(missionID)
 	}
 
 	return updated, nil
@@ -596,21 +717,14 @@ func (h *Handler) Stop(ctx context.Context, missionID string) (api.MissionView, 
 
 func (h *Handler) reserveSlot(
 	ctx context.Context,
-	proj api.Project,
-	cwd string,
-	req api.LaunchMissionRequest,
-	prof domain.ProfileConfig,
-	items []api.SkillPreviewItem,
-	argv []string,
-	env map[string]string,
-	title string,
-	streamProj string,
-) (string, api.MissionView, bool, bool, error) {
+	order domain.MissionQueuedData,
+	start gitrepo.State,
+) (existing api.MissionView, dedup, queuedOnly bool, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	if h.closed {
-		return "", api.MissionView{}, false, false, domain.ErrRuntimeUnavailable
+		return api.MissionView{}, false, false, domain.ErrRuntimeUnavailable
 	}
 
 	var (
@@ -618,84 +732,83 @@ func (h *Handler) reserveSlot(
 		hasDup bool
 	)
 
-	if req.IdempotencyKey != "" {
-		dup, hasDup = h.missions.FindByIdempotencyKey(proj.Slug, req.IdempotencyKey)
+	if order.IdempotencyKey != "" {
+		dup, hasDup = h.missions.FindByIdempotencyKey(order.Project, order.IdempotencyKey)
 	}
 
-	now := h.now().UTC()
-	id := eventlog.NewID(now)
+	id := order.MissionID
 	maxActive := h.effectiveMaxActive()
+
+	var waitsFor *api.MissionWait
+	if wait, waits := h.waitsLocked(queuedMission{MissionQueuedData: order})[id]; waits {
+		waitsFor = &wait
+	}
 
 	dec, err := domain.DecideLaunch(domain.LaunchDecisionInput{
 		EnableLaunch:  h.enableLaunch,
 		HasRuntime:    h.runtime != nil,
 		ActiveCount:   h.missions.ActiveCount(),
-		InFlightCount: h.missions.InFlightCount(),
+		WaitsFor:      waitsFor,
 		QueuedPending: len(h.queue),
 		MaxActive:     maxActive,
 		QueueOnLimit:  h.queueEnabled,
 		MaxQueueSize:  h.maxQueueSize,
 		HasDuplicate:  hasDup,
 		Duplicate:     dup,
-		MissionID:     id,
-		Project:       proj.Slug,
-		Cwd:           cwd,
-		SpecID:        strings.TrimSpace(req.SpecID),
-		Workflow:      strings.TrimSpace(req.Workflow),
-		Stage:         strings.TrimSpace(req.Stage),
-		Profile:       prof.ID,
-		Model:         firstNonEmpty(req.Model, prof.DefaultModel),
-		Effort:        firstNonEmpty(req.Effort, prof.DefaultEffort),
-		Prompt:        req.Prompt,
-		RuntimeKind:   h.runtime.Kind(),
-		IdempKey:      req.IdempotencyKey,
-		SkillItems:    items,
+		Order:         order,
+		StartCommit:   start.Head,
+		StartDirty:    start.Dirty,
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrMaxActiveMissions) {
-			return "", api.MissionView{}, false, false, fmt.Errorf("%w (max %d)", err, maxActive)
+			return api.MissionView{}, false, false, fmt.Errorf("%w (max %d)", err, maxActive)
 		}
 
-		return "", api.MissionView{}, false, false, err
+		return api.MissionView{}, false, false, err
 	}
 
 	if dec.Deduplicated {
-		return "", dec.Existing, true, false, nil
+		return dec.Existing, true, false, nil
 	}
+
+	streamProj := domain.StreamProject(order.Project)
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
 	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionQueued, dec.Queued); err != nil {
-		return "", api.MissionView{}, false, false, err
+		return api.MissionView{}, false, false, err
 	}
 
-	if dec.QueuedOnly {
-		h.queue = append(h.queue, queuedMission{
-			missionID:  id,
-			streamProj: streamProj,
-			req: domain.LaunchRequest{
-				MissionID:      id,
-				Project:        streamProj,
-				Cwd:            cwd,
-				IdempotencyKey: req.IdempotencyKey,
-				Command:        argv,
-				Env:            env,
-				Title:          title,
-			},
-		})
+	launching := !dec.QueuedOnly && !h.leftToQueue(order)
+	if launching {
+		// One that cannot be written down now waits as the others do.
+		err := h.publish(pubCtx, streamProj, id, domain.EventMissionLaunching, dec.Launching)
+		if err != nil && !h.queueEnabled {
+			return api.MissionView{}, false, false, err
+		}
+
+		launching = err == nil
+	}
+
+	if !launching {
+		h.queue = append(h.queue, queuedMission{MissionQueuedData: dec.Queued})
 		h.signalDispatch()
 
 		view, _ := h.missions.Get(id)
 
-		return id, view, false, true, nil
+		return view, false, true, nil
 	}
 
-	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionLaunching, dec.Launching); err != nil {
-		return "", api.MissionView{}, false, false, err
-	}
+	h.opening[id] = order.Cwd
 
-	return id, api.MissionView{}, false, false, nil
+	return api.MissionView{}, false, false, nil
+}
+
+// leftToQueue is true for a mission that the queue starts also when it waits for
+// nothing: the files of its own directory take git longer than a page waits.
+func (h *Handler) leftToQueue(order domain.MissionQueuedData) bool {
+	return order.Worktree != nil && h.dispatchNotify != nil
 }
 
 func (h *Handler) publish(ctx context.Context, project, missionID, eventType string, payload any) error {

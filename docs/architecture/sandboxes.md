@@ -1,6 +1,6 @@
 # Sandboxes
 
-Architecture note for INK-26, [ADR 0035](../adr/0035-universal-sandbox-manager-and-engine-port.md) and
+Architecture note for INK-50, [ADR 0035](../adr/0035-universal-sandbox-manager-and-engine-port.md) and
 [ADR 0036](../adr/0036-sandbox-templates-and-engine-artefacts.md).
 
 ## Vocabulary
