@@ -18,7 +18,7 @@ tags: [spec/INK-28, step/analyst, branch/main, status/todo]
 
 ## Summary
 Three tools for working on AgentInk itself, split from
-[INK-27](INK-27-mission-isolation-change-review-and-verification.md) by the owner (INK-27 Q7 A,
+[INK-27](archive/INK-27-mission-isolation-change-review-and-verification.md) by the owner (INK-27 Q7 A,
 2026-12-22): a skill that checks the panel in a real browser on a throwaway hub, a hook that lints Go
 before an agent ends its turn, and checks of links and ids in `just gate`.
 
@@ -52,3 +52,4 @@ before an agent ends its turn, and checks of links and ids in `just gate`.
 ## Log
 - 2026-12-22 14:10 — spec opened on `main`
 - 2026-12-22 14:10 — level medium — architect of INK-27: three small tools, one open question on CLIs and one unproven hook; no tripwire seen
+- 2026-12-23 — from INK-27: the drafts INK-25 and INK-26 and the marshal-factory research note, uncommitted at the close, link INK-27 at its old path; the archived INK-8 names the removed `TestHookAlwaysExitsZeroWithinOneSecond`

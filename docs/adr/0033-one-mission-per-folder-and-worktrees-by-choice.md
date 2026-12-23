@@ -1,8 +1,8 @@
 # 0033 — One mission per folder, and a worktree when the owner asks for one
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-23, INK-27 gate rows G1 to G16 green on `adf7939`, G15 on `91e5b27`)
 - **Date:** 2026-12-22
-- **Spec:** [INK-27](../specs/INK-27-mission-isolation-change-review-and-verification.md) · **Decision point:** Q1, Q2, Q5
+- **Spec:** [INK-27](../specs/archive/INK-27-mission-isolation-change-review-and-verification.md) · **Decision point:** Q1, Q2, Q5
 
 ## Context
 Missions of one project run in its registered folder under one global limit
@@ -49,6 +49,18 @@ nobody can stop them.
 - A mission that leads a spec gets no worktree yet. The owner chose to lift this
   (Q5 B) by teaching the spec flow to write to the main folder: INK-29.
 
+```mermaid
+flowchart LR
+  L[Launch] --> F{Folder taken?}
+  F -- no --> A[Agent works]
+  F -- wait --> Q[Queue] --> A
+  F -- start anyway --> A
+  F -- own directory --> W[Worktree and branch] --> A
+  A --> E{End confirmed?}
+  E -- by Rex or the owner --> N[Folder free, next mission starts]
+  E -- no --> H[Folder held]
+```
+
 ## Alternatives
 - **A worktree for every mission (Q1 B).** No box to remember, but each mission
   starts without dependencies and leaves a branch to merge.
@@ -86,4 +98,11 @@ nobody can stop them.
   still get a worktree and write the spec there.
 - Until INK-29 closes, no mission of unbrainrot-app so far could have had its own
   directory: all 8 ran the spec flow.
-- To verify at the gate: rows G9 to G15 of INK-27.
+- "Zwolnij folder" while Rex is still silent starts the next mission at once, and it
+  fails with Rex's error. Only missions restored after a restart wait for Rex.
+- The hub refuses to remove a worktree whose branch was squash-merged, that holds
+  submodules or that was moved by hand: it cannot tell that nothing is lost.
+- An agent's own tools may write to its worktree. Serena makes `.serena/` there; a
+  project that does not ignore it cannot remove the worktree with the button until
+  those files are gone.
+- Verified at the gate: rows G9 to G16 of INK-27, G15 with a real Claude mission.

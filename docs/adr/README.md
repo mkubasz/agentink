@@ -37,8 +37,8 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0029](0029-world-packs-and-core-capabilities.md) | World packs and core capabilities | proposed |
 | [0030](0030-campaigns-as-a-world-owned-module.md) | Campaigns as a world-owned module on top of Scout expeditions | proposed |
 | [0031](0031-encoder-inference-server-and-openshell-exposure.md) | Encoder inference server, OpenShell sandbox and in-cluster exposure | proposed |
-| [0033](0033-one-mission-per-folder-and-worktrees-by-choice.md) | One mission per folder, and a worktree when the owner asks for one | proposed |
-| [0034](0034-mission-changes-by-evidence-and-reviews-in-the-hub.md) | A mission's changes are named by evidence, and its review is kept in the hub | proposed |
+| [0033](0033-one-mission-per-folder-and-worktrees-by-choice.md) | One mission per folder, and a worktree when the owner asks for one | accepted |
+| [0034](0034-mission-changes-by-evidence-and-reviews-in-the-hub.md) | A mission's changes are named by evidence, and its review is kept in the hub | accepted |
 | [0040](0040-local-go-quality-tools.md) | Repository-local Go quality tools | proposed |
 | [0041](0041-tauri-sidecar.md) | Tauri 2 shell and bundled Go hub | proposed |
 | [0042](0042-linux-installers.md) | Linux packages and service ownership | proposed |

@@ -20,7 +20,7 @@ tags: [spec/INK-29, step/analyst, branch/main, status/todo]
 A mission that leads a spec can work in its own worktree, while its spec file, decision records and
 board stay in the project's main folder. Two specs of one project can then move at the same time.
 Asked for by the owner in
-[INK-27](INK-27-mission-isolation-change-review-and-verification.md) (Q5 B, 2026-12-22, against the
+[INK-27](archive/INK-27-mission-isolation-change-review-and-verification.md) (Q5 B, 2026-12-22, against the
 recommendation). It starts after INK-27, which brings worktrees and refuses one to such missions
 until this spec closes.
 
@@ -50,3 +50,4 @@ until this spec closes.
 ## Log
 - 2026-12-22 14:12 — spec opened on `main`
 - 2026-12-22 14:12 — level medium — architect of INK-27: owner's Q5 B; changes the shared flow script and where specs are committed
+- 2026-12-23 — from INK-27: the hub refuses to remove a worktree after a squash merge (idea: `git merge-tree`), with submodules, or when it was moved by hand; a removal cut by the 10-minute limit is left half done; Serena leaves an untracked `.serena/` in each worktree, which blocks the button where the project does not ignore it; in one of two real runs the agent started only after 2 minutes, when its pane was opened, cause unknown (`just smoke-worktree-claude` now records the pane)

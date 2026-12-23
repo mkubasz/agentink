@@ -1,8 +1,8 @@
 # 0034 — A mission's changes are named by evidence, and its review is kept in the hub
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-23, INK-27 gate rows G1 to G16 green on `adf7939`, G15 on `91e5b27`)
 - **Date:** 2026-12-22
-- **Spec:** [INK-27](../specs/INK-27-mission-isolation-change-review-and-verification.md) · **Decision point:** Q4 (changes the second half of INK-17 D12; carries out INK-13 D1 and D3)
+- **Spec:** [INK-27](../specs/archive/INK-27-mission-isolation-change-review-and-verification.md) · **Decision point:** Q4 (changes the second half of INK-17 D12; carries out INK-13 D1 and D3)
 
 ## Context
 The Changes tab compares a file with the mission's start only when a hook
@@ -60,4 +60,6 @@ Line comments live in the page's memory and are lost on reload. "Finish review"
 - The new event types stay readable for as long as the log does.
 - The guard checks the address and the origin, not who is calling, as in
   ADR 0021.
-- To verify at the gate: rows G1 to G7 of INK-27.
+- When git does not finish the first look in 2 s in a repository without a commit,
+  the list may be incomplete and nothing says so.
+- Verified at the gate: rows G1 to G8 of INK-27.

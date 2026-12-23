@@ -1,7 +1,7 @@
 # Mission folders, changes and review
 
 How the hub keeps two missions out of each other's files, says what one mission changed, and lets the
-owner send it back. Built in [INK-27](../specs/INK-27-mission-isolation-change-review-and-verification.md).
+owner send it back. Built in [INK-27](../specs/archive/INK-27-mission-isolation-change-review-and-verification.md).
 Decisions and their reasons: [ADR 0033](../adr/0033-one-mission-per-folder-and-worktrees-by-choice.md)
 (folders and worktrees) and [ADR 0034](../adr/0034-mission-changes-by-evidence-and-reviews-in-the-hub.md)
 (evidence and reviews). This note holds the rules that the code follows and that a reader cannot see in
