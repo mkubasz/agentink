@@ -64,9 +64,9 @@ type EquipmentVault struct {
 	items map[string]storedEquipment
 }
 
-// DefaultEquipment returns the built-in Scout equipment slots covering local
+// defaultEquipment returns the built-in Scout equipment slots covering local
 // browser automation, free search, paid search APIs, and academic/code sources.
-func DefaultEquipment() []storedEquipment {
+func defaultEquipment() []storedEquipment {
 	return []storedEquipment{
 		{
 			ID:            "agent-browser",
@@ -148,14 +148,14 @@ func DefaultEquipment() []storedEquipment {
 }
 
 // OpenEquipmentVault loads an existing 0600 vault from path or initializes one
-// in memory with DefaultEquipment() until the first write.
+// in memory with defaultEquipment() until the first write.
 func OpenEquipmentVault(path string) (*EquipmentVault, error) {
 	v := &EquipmentVault{
 		path:  path,
 		items: make(map[string]storedEquipment),
 	}
 
-	for _, def := range DefaultEquipment() {
+	for _, def := range defaultEquipment() {
 		v.order = append(v.order, def.ID)
 		v.items[def.ID] = cloneStoredEquipment(def)
 	}

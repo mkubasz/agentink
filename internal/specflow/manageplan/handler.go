@@ -145,7 +145,7 @@ func (h *Handler) createLocked(ctx context.Context, project, planID string, cont
 	}
 
 	parentDir := filepath.Dir(absPath)
-	if err := os.MkdirAll(parentDir, planDirPerm); err != nil {
+	if err := os.MkdirAll(parentDir, planDirPerm); err != nil { //nolint:gosec // docs/plans is a tracked folder of the project, readable like the rest of it
 		return api.PlanView{}, fmt.Errorf("manageplan: mkdir %s: %w", plansDirRel, err)
 	}
 
