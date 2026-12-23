@@ -66,3 +66,5 @@ is green (see `docs/specs/README.md`).
 | [0032](0032-cities-are-projects-anchored-to-a-map-place.md) | Cities are projects anchored to a map place | proposed |
 | [0033](0033-named-profiles-per-os-user.md) | Named profiles per OS user | proposed |
 | [0034](0034-rename-ink-and-inkd-binaries.md) | Rename the `ink` and `inkd` binaries to `agentink-cli` and `agentink-service` | proposed |
+| [0035](0035-universal-sandbox-manager-and-engine-port.md) | Universal sandbox manager with an engine port | proposed |
+| [0036](0036-sandbox-templates-and-engine-artefacts.md) | Sandbox templates, neutral network intents and engine artefacts | proposed |
