@@ -12,6 +12,44 @@
 
 </div>
 
+## System architecture
+
+The Go hub (`agentink-service`) owns local state. The browser and Tauri WebView
+use HTTP and server-sent events; `agentink-cli` uses a Unix socket. The hub
+replays JSONL event logs to restore mission queues and uses embedded DuckDB
+for indexing. Git worktrees isolate parallel missions. Optional remote hosts
+connect to the hub over gRPC. No separate database or frontend build is needed.
+
+## Installation by platform
+
+Run commands from the repository root. Source builds need Git, Bash, Go 1.27.5,
+`just` 1.59.0 and a C/C++ toolchain for CGO. Desktop builds also need stable
+Rust and Cargo. Python and uv are for the worker and Scout Lab, not the window.
+See [desktop dependencies and data paths](docs/technical/desktop-requirements.md).
+
+- **Linux x86-64:** On Ubuntu install `build-essential pkg-config libgtk-3-dev
+  libwebkit2gtk-4.1-dev libssl-dev librsvg2-dev` with APT. For a temporary
+  session run `just tauri-preview`. For persistent use, follow the Linux
+  package instructions below or download the GitLab build described here.
+- **macOS:** Install Xcode Command Line Tools (`xcode-select --install`) and
+  the tools above. Run `just release-mac`, then `just install-release` and
+  `~/.local/bin/agentink-desktop`. The shell uses system WKWebView. There is
+  no signed DMG installer.
+- **Windows:** Native installation is not supported yet: hub IPC is missing.
+  For experimental builds use Git Bash, MinGW-w64 for CGO, Visual Studio C++
+  Build Tools with Windows SDK, Rust MSVC and WebView2. Run `just release-windows`
+  and inspect `.artifacts/release/windows/`. This is not an MSI installer.
+
+### GitLab build
+
+[GitLab CI](gitlab-ci.yaml) needs a Linux amd64 Docker runner with network access.
+Download and unpack the job artifacts, then run `sha256sum -c SHA256SUMS`
+and `mkdir -p agentink && tar -xzf agentink-linux-amd64.tar.gz -C agentink`.
+Keep all three executables together and run `./agentink/agentink-desktop`.
+The archive requires GTK 3 and WebKitGTK 4.1 at runtime. It is not a DEB or
+AppImage. The desktop starts its own private hub; use the standalone Web
+quickstart below for agent launching and WebDAV.
+
 ---
 
 ## 📖 Prologue: Welcome Behind the DM Screen
@@ -256,14 +294,15 @@ lint and LSP checks, benchmarks, profiling, Delve, and optional SonarQube.
 Run `just packages` with the Go and Tauri build dependencies, `curl`, `dpkg-dev`,
 `desktop-file-utils`, `binutils` and `squashfs-tools`. `installer/linux/build.sh`
 downloads a digest-pinned AppImage runtime or accepts `APPIMAGE_RUNTIME`.
-Distribute `.artifacts/install.sh` beside the two `.tar.gz` files. Use a trusted
+Distribute `.artifacts/packages/linux/ubuntu/install.sh` beside the two `.tar.gz` files. Use a trusted
 HTTPS base URL or test locally with the following **alternative** methods:
 
 ```sh
-base="file://$PWD/.artifacts"
-curl -fsSL "$base/install.sh" | sh -s -- web "$base"
-sudo apt install ./.artifacts/agentink-web_0.1.0_amd64.deb
-./.artifacts/agentink-web-0.1.0-linux-amd64.AppImage
+packages=.artifacts/packages/linux/ubuntu
+# Choose one method; use a directory containing a single release.
+sh "$packages/install.sh" web "file://$PWD/$packages"
+sudo apt install ./"$packages"/agentink-web_*_amd64.deb
+./"$packages"/agentink-web-*-linux-amd64.AppImage
 ```
 
 Replace `web` with `tauri` for the native application. Web listens at
