@@ -28,7 +28,7 @@ Addresses three connected workflow gaps raised by the owner (`decision-graph-r1`
 
 | Behaviour | Where | Command | Result |
 |---|---|---|---|
-| The knowledge context, the graph with its SQL fallback, the resume view and the report hold their tests | local | `go test ./...` | ✅ 2026-12-22 on `81eb4e8`: every package with this spec's code passed |
+| The knowledge context, the graph with its SQL fallback, the resume view and the report hold their tests | local | `go test ./...` | ✅ 2026-12-22 on `b65837f`: every package with this spec's code passed |
 
 This spec had no gate table while it was built; the row above is from its closing.
 

@@ -26,15 +26,15 @@ the next one waits, also over a restart, or gets a worktree of its own. Carries 
 ## Shipped
 - `db190e9` changes by evidence and the review · `0eb01f1` comments in the panel, clean outside text ·
   `41cc249` one mission per folder, waiting over a restart · `517421a` a worktree per mission and its safe removal
-- `ed2c30d`, `adf7939` tests that measured time removed or made to wait for the answer · `a010f5d` documents ·
-  `91e5b27` the smoke test records an agent that does not start
+- `ed2c30d`, `1fb5fc0` tests that measured time removed or made to wait for the answer · `0dfd26e` documents ·
+  `0c8adf7` the smoke test records an agent that does not start
 - Live in `inkd` and `ink` on `main`, local and not pushed. How it works:
   [mission folders, changes and review](../../architecture/mission-folders-changes-and-review.md)
 - CI: none, local gate only
 
 | # | Behaviour | Where | Command | Result |
 |---|---|---|---|---|
-| G1 | Changes made by a shell command since the recorded start are listed | local | `just e2e` (`TestE2E_MissionCommitReviewAndAccept`) | ✅ `TestE2E_MissionCommitReviewAndAccept` PASS (1.8 s) on adf7939 |
+| G1 | Changes made by a shell command since the recorded start are listed | local | `just e2e` (`TestE2E_MissionCommitReviewAndAccept`) | ✅ `TestE2E_MissionCommitReviewAndAccept` PASS (1.8 s) on 1fb5fc0 |
 | G2 | A mission's file committed by the owner stays the mission's; a foreign uncommitted one is under "Inne"; a tie and a clipped command give no evidence | local | `go test ./internal/agents/domain/ -run '^TestAuthorship_' -count=1 -v` | ✅ 35 pass, 0 skip |
 | G3 | The list survives rebase, amend, a branch switch both ways, reopen, edits after the end, a lost base and an old mission | local | `go test ./internal/app/ -run '^TestMissionChanges_' -count=1 -v` | ✅ 20 pass, 0 skip |
 | G4 | Reading runs nothing and changes nothing, also with `required=true` filters | local | `go test ./internal/platform/gitrepo/ -run '^TestSafeRead_' -count=1 -v` | ✅ 6 pass (13 with subtests), 0 skip |
@@ -45,11 +45,11 @@ the next one waits, also over a restart, or gets a worktree of its own. Carries 
 | G9 | The second mission waits, one for another folder overtakes it, reopen is refused, "mimo to" starts it in place; a reopen and a launch at once give one agent | local | `go test ./internal/agents/dispatchmission/ -run '^TestFolderLimit_' -count=1 -v`; the same with `'^TestRequeue_'` | ✅ `TestFolderLimit_` 28 pass (30), `TestRequeue_` 7 pass, 0 skip |
 | G10 | A mission that Rex lost keeps its folder and cannot be reopened; "Zwolnij folder", or closing its window, frees it within a minute | local, browser | `go test ./internal/agents/... -run '^TestEndUnconfirmed_' -count=1 -v`; side hub with the fake Rex switched to errors: wait for the failed card, press the button | ✅ `TestEndUnconfirmed_` 29 pass (63); Rex silent: failed card after 9 s, reopen refused, the next waits `folder_unsure`; "Free the folder" freed it; window closed: freed after 21 s and the next ran; g10-*.png |
 | G11 | A waiting mission still waits after `inkd` restarts and starts once; with Rex silent nothing starts or fails; with launching off it waits and can be stopped in the panel; a second `inkd` starts nothing | local | by hand: two missions in one folder, `inkd` stopped and started again on the same data; `node --test internal/web/tests/mission-waiting.test.mjs`; `go test ./internal/agents/... -run '^TestRestoreQueue_' -count=1 -v`; the same with `'^TestReconcile_'` | ✅ restart: still queued, started once; Rex silent: `waits=runtime`, nothing started or failed; launching off: `waits=launching_off`, stopped in the panel; second `inkd`: "another inkd works on the data", rc=1; `mission-waiting` 32 pass; `TestRestoreQueue_` 8, `TestReconcile_` 2 (4) pass |
-| G12 | Two missions of one project finish and each lists only its own files; the prompt names its directory | local | `just e2e` (`TestE2E_TwoMissionsOneProject`) | ✅ `TestE2E_TwoMissionsOneProject` PASS (2.0 s) on adf7939 |
+| G12 | Two missions of one project finish and each lists only its own files; the prompt names its directory | local | `just e2e` (`TestE2E_TwoMissionsOneProject`) | ✅ `TestE2E_TwoMissionsOneProject` PASS (2.0 s) on 1fb5fc0 |
 | G13 | The box is ticked when somebody works in the folder; a mission that leads a spec is refused, by `spec_id`, workflow and `/spec` in the prompt | local, browser | `go test ./internal/agents/domain/ -run '^TestWorktreeRule_' -count=1 -v`; `node --test internal/web/tests/mission-worktree.test.mjs`; side hub with one live mission: open the launch form | ✅ box ticked with a live mission; `/spec INK-99` unticks and disables it with the reason; the API refuses by prompt, `spec_id` and workflow; `TestWorktreeRule_` 2 (15), `mission-worktree` 12 pass; g13-*.png |
 | G14 | Clean-up refuses uncommitted, untracked and unmerged work and asks about ignored files | local | `go test ./internal/platform/gitworktree/ ./internal/agents/cleanworktree/ -count=1 -v` | ✅ 48 pass (62 with subtests), 0 skip |
-| G15 | A real agent starts in a worktree without a trust question and commits on its branch | live Rex, the owner starts it | `just smoke-worktree-claude` | ✅ rc=0 on 91e5b27, 2026-12-23 01:09: the first prompt came 0.7 s after launch with no question, commit `2603c49 feat: price` on its branch, project folder unchanged; g15-pane.txt. In run 1 (00:47) the agent committed too, but its start waited 2 minutes until its pane was opened; the cause was not found, see Open |
-| G16 | Everything stays green | local | `just gate`, `just race`, `just e2e` | ✅ on adf7939 in a clean checkout: gate rc=0 and race rc=0 side by side at a load above 40, then e2e rc=0; that lint was golangci-lint 2.15, the project's 2.16 found two older lines outside INK-27, settled in `df0f0ae`, then test, lint and provenance rc=0 |
+| G15 | A real agent starts in a worktree without a trust question and commits on its branch | live Rex, the owner starts it | `just smoke-worktree-claude` | ✅ rc=0 on 0c8adf7, 2026-12-23 01:09: the first prompt came 0.7 s after launch with no question, commit `2603c49 feat: price` on its branch, project folder unchanged; g15-pane.txt. In run 1 (00:47) the agent committed too, but its start waited 2 minutes until its pane was opened; the cause was not found, see Open |
+| G16 | Everything stays green | local | `just gate`, `just race`, `just e2e` | ✅ on 1fb5fc0 in a clean checkout: gate rc=0 and race rc=0 side by side at a load above 40, then e2e rc=0; that lint was golangci-lint 2.15, the project's 2.16 found two older lines outside INK-27, settled in `014cd45`, then test, lint and provenance rc=0 |
 
 ## Decisions
 - Q1 when a mission gets its own directory → when the owner ticks it; ticked in advance when somebody is in the folder · [ADR 0033](../../adr/0033-one-mission-per-folder-and-worktrees-by-choice.md)
@@ -68,7 +68,7 @@ the next one waits, also over a restart, or gets a worktree of its own. Carries 
 - No spec holds it: the first look at a repository without a commit, cut at 2 s, is not marked incomplete; `just e2e` hides the names of failed tests
 - Nothing tests any more: the hook's answer within 1 s and a secret on the cut, a Claude session registering itself through `ink hook`, a hub restart end to end, slow git at registration
 
-Working notes: `git show f9e34cd:docs/specs/INK-27-mission-isolation-change-review-and-verification.md` (and `.contract.md` beside it) · vault `Tickets/INK-27-mission-isolation-change-review-and-verification/`
+Working notes: `git show 4bd9f26:docs/specs/INK-27-mission-isolation-change-review-and-verification.md` (and `.contract.md` beside it) · vault `Tickets/INK-27-mission-isolation-change-review-and-verification/`
 
 ## Log
 - 2026-12-22 13:17 — spec opened on `develop`
@@ -88,7 +88,7 @@ Working notes: `git show f9e34cd:docs/specs/INK-27-mission-isolation-change-revi
 - 2026-12-22 14:48 — build started
 - 2026-12-22 23:36 — developer done: ed2c30d test: drop tests that measure time or fail on a busy machine (INK-27)
 - 2026-12-22 23:37 — gate started
-- 2026-12-23 00:21 — G15 waiting on the user: just smoke-worktree-claude (question 01MAG0Y9Z63J7QDQD5NR943DAD); G1-G14 and G16 green on adf7939
+- 2026-12-23 00:21 — G15 waiting on the user: just smoke-worktree-claude (question 01MAG0Y9Z63J7QDQD5NR943DAD); G1-G14 and G16 green on 1fb5fc0
 - 2026-12-23 00:32 — G15 still open: the owner answered A, but the smoke run left no result file; asked again in 01MAG198DZ1JB17KYXHT6J5466
 - 2026-12-23 00:59 — G15 run 1: the agent committed on its branch, but its start waited 2 minutes until its pane was opened; second run asked in 01MAG2VFBV1XY0QSDSACRG58TP
 - 2026-12-23 01:09 — qa done: gate green
