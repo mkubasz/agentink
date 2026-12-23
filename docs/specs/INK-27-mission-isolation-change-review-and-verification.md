@@ -1,8 +1,8 @@
 ---
 id: INK-27
 title: Mission isolation, change review and verification
-step: qa
-status: blocked
+step: done
+status: doing
 mode: session
 level: high
 branch: main
@@ -10,7 +10,7 @@ repo: agentink
 vault: Tickets/INK-27-mission-isolation-change-review-and-verification
 created: 2026-12-22
 updated: 2026-12-23
-tags: [spec/INK-27, step/qa, branch/main, status/blocked]
+tags: [spec/INK-27, step/done, branch/main, status/doing]
 ---
 <!-- spec-card -->
 
@@ -170,8 +170,8 @@ uncommitted: before task 4 look at `git status`, and ask the owner if they are s
 | G12 | Two missions of one project finish and each lists only its own files; the prompt names its directory | local | `just e2e` (`TestE2E_TwoMissionsOneProject`) | ✅ `TestE2E_TwoMissionsOneProject` PASS (2.0 s) on adf7939 |
 | G13 | The box is ticked when somebody works in the folder; a mission that leads a spec is refused, by `spec_id`, workflow and `/spec` in the prompt | local, browser | `go test ./internal/agents/domain/ -run '^TestWorktreeRule_' -count=1 -v`; `node --test internal/web/tests/mission-worktree.test.mjs`; side hub with one live mission: open the launch form | ✅ box ticked with a live mission; `/spec INK-99` unticks and disables it with the reason; the API refuses by prompt, `spec_id` and workflow; `TestWorktreeRule_` 2 (15), `mission-worktree` 12 pass; g13-*.png |
 | G14 | Clean-up refuses uncommitted, untracked and unmerged work and asks about ignored files | local | `go test ./internal/platform/gitworktree/ ./internal/agents/cleanworktree/ -count=1 -v` | ✅ 48 pass (62 with subtests), 0 skip |
-| G15 | A real agent starts in a worktree without a trust question and commits on its branch | live Rex, the owner starts it | `just smoke-worktree-claude` | — |
-| G16 | Everything stays green | local | `just gate`, `just race`, `just e2e` | ✅ on adf7939 in a clean checkout: gate rc=0 and race rc=0 side by side at a load above 40, then e2e rc=0 |
+| G15 | A real agent starts in a worktree without a trust question and commits on its branch | live Rex, the owner starts it | `just smoke-worktree-claude` | ✅ rc=0 on 91e5b27, 2026-12-23 01:09: the first prompt came 0.7 s after launch with no question, commit `2603c49 feat: price` on its branch, project folder unchanged; g15-pane.txt. In run 1 (00:47) the agent committed too, but its start waited 2 minutes until its pane was opened; the cause was not found, see Open |
+| G16 | Everything stays green | local | `just gate`, `just race`, `just e2e` | ✅ on adf7939 in a clean checkout: gate rc=0 and race rc=0 side by side at a load above 40, then e2e rc=0; that lint was golangci-lint 2.15, the project's 2.16 found two older lines outside INK-27, settled in `df0f0ae`, then test, lint and provenance rc=0 |
 
 **Done when:** a mission that committed its work shows all of it in the Changes tab, comes back with
 line comments and is accepted on the second pass; two missions finish in one project without touching
@@ -196,3 +196,6 @@ each other's files; G1 to G16 are green, with screenshots of the browser rows in
 - 2026-12-22 23:36 — developer done: ed2c30d test: drop tests that measure time or fail on a busy machine (INK-27)
 - 2026-12-22 23:37 — gate started
 - 2026-12-23 00:21 — G15 waiting on the user: just smoke-worktree-claude (question 01MAG0Y9Z63J7QDQD5NR943DAD); G1-G14 and G16 green on adf7939
+- 2026-12-23 00:32 — G15 still open: the owner answered A, but the smoke run left no result file; asked again in 01MAG198DZ1JB17KYXHT6J5466
+- 2026-12-23 00:59 — G15 run 1: the agent committed on its branch, but its start waited 2 minutes until its pane was opened; second run asked in 01MAG2VFBV1XY0QSDSACRG58TP
+- 2026-12-23 01:09 — qa done: gate green
