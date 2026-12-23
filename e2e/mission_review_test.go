@@ -61,7 +61,7 @@ func newReviewStage(t *testing.T) *reviewStage {
 
 	a, err := app.New(config.Config{
 		DataDir: filepath.Join(dir, "data"), SocketPath: socket, RenderOff: true, ObsidianBackup: e2eModeOff,
-		RexBin: rex, EnableAgentLaunch: true, MaxActiveMissions: 4,
+		RexBin: rex, InkBin: s.ink, EnableAgentLaunch: true, MaxActiveMissions: 4,
 	}, "e2e-review", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

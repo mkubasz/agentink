@@ -840,7 +840,10 @@ func TestBranch_CutFetchLeavesNothing(t *testing.T) {
 			t.Parallel()
 
 			w := newWorld(t)
-			w.git.HostTimeout = 2 * time.Second
+			// Let the network fixture cut the pack before the fetch deadline.
+			if tc.flag == "ssh-slow" {
+				w.git.HostTimeout = 2 * time.Second
+			}
 
 			big := make([]byte, 4<<20)
 			if _, err := rand.Read(big); err != nil {

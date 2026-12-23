@@ -3,7 +3,7 @@
 #let jade = rgb("#076960")
 #let mist = rgb("#eaf4f1")
 #let sand = rgb("#fff3df")
-#set page(paper: "a4", margin: (x: 20mm, y: 22mm), header: context if counter(page).get().first() > 1 [#text(9pt,fill:jade,weight:"bold")[AGENTINK   /   PODRĘCZNIK] #h(1fr) #text(9pt)[Wydanie polskie   •   22.12.2026]], footer: context [#line(length:100%,stroke:0.5pt + jade) #text(9pt)[AgentInk   /   develop   ·   0d31b22 + zmiany lokalne] #h(1fr) #counter(page).display()])
+#set page(paper: "a4", margin: (x: 20mm, y: 22mm), header: context if counter(page).get().first() > 1 [#text(9pt,fill:jade,weight:"bold")[AGENTINK   /   PODRĘCZNIK] #h(1fr) #text(9pt)[Wydanie polskie   •   23.12.2026]], footer: context [#line(length:100%,stroke:0.5pt + jade) #text(9pt)[AgentInk   /   develop   ·   1a551b6] #h(1fr) #counter(page).display()])
 #set text(font:"Fira Sans",lang:"pl",size:10.5pt,fill:navy)
 #set par(leading:0.55em,spacing:1em)
 #show raw: set text(font:"Fira Mono",size:8.6pt)
@@ -37,7 +37,7 @@
 
 Jak wybrać widok, przekazać zadanie agentowi, odpowiedzieć na pytanie i sprawdzić wynik. Jak pracować z terminala za pomocą agentink-cli. Architektura, instalacja, dane i diagnostyka.
 
-#text(9pt,fill:jade)[22 grudnia 2026   /   Wydanie na podstawie kodu i dokumentacji projektu]
+#text(9pt,fill:jade)[23 grudnia 2026   /   Wydanie na podstawie kodu i dokumentacji projektu]
 #pagebreak()
 #block[
 #set par(leading:0.35em,spacing:0.62em)
@@ -118,7 +118,7 @@ Wybierz *Active*, *Needs Approval*, *All* lub *Ended*. Zawęź wyniki według ro
 == Changes → CodeMirror Review
 Otwórz plik. *Unified Diff* pokazuje zmiany w jednym ciągu, *Split Diff* zestawia wersje obok siebie. *Prev change* i *Next change* prowadzą między różnicami. Zaznacz fragment lub użyj plusa przy numerze wiersza, aby dodać uwagę.
 
-*Copy review* kopiuje uwagi, *Insert into chat* wstawia je do rozmowy. Przed wysłaniem sprawdź ich treść. Zapis pliku to osobna czynność, a nie zatwierdzenie zmian w Git.
+*Send Back* przekazuje agentowi identyfikator i polecenie `agentink-cli review show ID`, nie tekst uwag. Po błędzie wysyłki ponów ją ręcznie. *Accept* domyślnie zatrzymuje misję, ale nie scala zmian.
 #tip([Uwaga],[Delete history usuwa historię. Do wyczyszczenia wyszukiwania służy Clear.])
 #chapter("03   /   AGENCI","Inbox — decyzje właściciela",[Agent pyta: „Jaki separator stosować w CSV?”. Odpowiedź zapisana w Inbox może później wyjaśnić, dlaczego wybrano konkretny format.])
 #path([Agent: agentink-cli ask],[Inbox: Open],[Podgląd pytania])
@@ -244,7 +244,7 @@ Przed zatrzymaniem laboratorium zachowaj potrzebne wyniki. Zamknięcie karty prz
 == Sekrety i dostęp
 #rows([Dzisiaj],[`steward.json` oraz `scout-equipment.json` mogą zawierać poświadczenia. Nie dołączaj ich do zgłoszeń, promptów ani repozytorium.],[Usługa systemowa],[Odrębna tożsamość procesu nie zapewnia automatycznie osobnych kont dla odwiedzających panel. Nie udostępniaj panelu publicznie na tej podstawie.],[Kierunek: Defne],[Projekt zakłada oddzielny sejf i wykonywanie dozwolonych operacji bez ujawniania hasła agentowi. Nie zakładaj, że istniejące klucze zostały już przeniesione.])
 == Co jest jeszcze propozycją
-Nazwane profile użytkownika opisane w ADR 0033, współdzielenie huba między klientami i odrębny wariant Server należy odróżnić od bieżących ścieżek instalacji. Podobnie projekt uruchomienia w Kubernetes nie jest instrukcją wystawienia bieżącego panelu do sieci.
+Nazwane profile użytkownika opisane w ADR 0043, współdzielenie huba między klientami i odrębny wariant Server należy odróżnić od bieżących ścieżek instalacji. Podobnie projekt uruchomienia w Kubernetes nie jest instrukcją wystawienia bieżącego panelu do sieci.
 #let clirows(..items) = {
   set text(10pt)
   show raw: set text(font:"Fira Mono",size:8.6pt,hyphenate:false)
@@ -274,6 +274,8 @@ Przykład dla usługi Web użytkownika na Linuksie:
 == Inbox • cykl pytania
 #clirows([`agentink-cli ask pytanie.json --project P`],[Wyślij przygotowane pytanie i zachowaj zwrócony identyfikator. Zamiast nazwy pliku można podać `-`.],[`agentink-cli inbox --project P`],[Wyświetl otwarte pytania tego projektu.],[`agentink-cli answer ID --wait 5m`],[Poczekaj do pięciu minut na odpowiedź. Bez `--wait` sprawdź bieżący stan.],[`agentink-cli withdraw ID --reason "Duplikat"`],[Wycofaj nieaktualne pytanie ze skrzynki.])
 == Missions • podgląd i sterowanie
+Zajęty folder oznacza kolejkę także po restarcie. Przy `mission launch` dodaj `--worktree`, aby pracować na osobnej gałęzi (poza misjami prowadzącymi specyfikację). `--share-folder` przy `launch` lub `reopen` pozwala współdzielić pliki.
+
 #clirows([`agentink-cli mission ls --limit 10`],[Ogranicz liczbę wyników. Opcjonalnie dodaj `--project` lub `--status`.],[`agentink-cli mission preview --project P "Sprawdź CSV"`],[Przejrzyj przygotowaną misję bez jej uruchamiania.],[`agentink-cli mission launch --project P "Sprawdź CSV"`],[Uruchom pracę. Zależnie od konfiguracji agent może zmieniać pliki i korzystać z płatnego modelu.],[`agentink-cli mission show ID --after 12`],[Pokaż aktywność po wskazanej pozycji. Dla pełnej osi pomiń `--after`.],[`agentink-cli mission resume ID`],[Odczytaj kontekst przerwanej pracy i stan pytań.],[`agentink-cli mission reopen ID`],[Otwórz ponownie zakończoną misję w Rex.],[`agentink-cli mission send ID "Dodaj test"`],[Przekaż wiadomość działającemu agentowi.],[`agentink-cli mission focus ID`],[Przejdź do panelu sesji w Rex.],[`agentink-cli mission stop ID`],[Zatrzymaj sesję. Nie cofa to zmian w repozytorium.])
 #chapter("07   /   TERMINAL","Wyprawy i graf decyzji",[Scout prowadzi badanie. Knowledge analizuje zebraną wiedzę. Zapis raportu wyprawy i wygenerowanie raportu biznesowego to różne operacje.])
 == Scout • od tematu do raportu
@@ -294,7 +296,7 @@ Hub musi nasłuchiwać dla maszyn: uruchom go z `--host-listen 127.0.0.1:PORT`.
 #chapter("08   /   WSPARCIE","Diagnostyka według objawu",[Najpierw ustal projekt, instancję huba i ostatnią zakończoną czynność. Nie zaczynaj od kasowania bazy ani ponownej instalacji.])
 #rows([Brak projektów],[Sprawdź filtr Project, potem About → Data directory. Porównaj wariant Web i Desktop. Sprawdź, czy poprzednio użyto podglądu.],[CLI nie widzi panelu],[Porównaj gniazdo klienta i huba. Bezpośredni hub i usługa Web używają innych ścieżek. Sam działający adres HTTP nie wystarcza.],[Projekt niedostępny],[Sprawdź, czy ścieżka istnieje w środowisku usługi. Web DEB może nie widzieć katalogu domowego. Nie wyłączaj ochrony całego systemu.],[Brak karty],[Sprawdź tryb misji, projekt, filtry, archiwum i katalog specyfikacji. Misja jednorazowa nie musi pojawić się na Board.],[Agent czeka],[Otwórz Inbox → Open i Missions → Needs Approval. Zgoda narzędziowa i odpowiedź na pytanie to dwie różne operacje.],[Model nie odpowiada],[Sprawdź aktywnego dostawcę, zapis karty, adres lub program CLI. Zweryfikuj tryb offline i użyj testu połączenia.],[Pusty graf],[Poszerz zakres i źródła, sprawdź obecność decyzji, uruchom Update Graph. Wypróbuj tryb heurystyczny.],[Brak notatnika],[Sprawdź, czy wyprawa miała włączone laboratorium, czy OpenShell działa i czy port Marimo jest dostępny.])
 #tip([Co dołączyć do zgłoszenia],[Wersję, system, sposób instalacji, nazwę widoku, kroki i oczekiwany wynik. Usuń klucze, tokeny, prywatne ścieżki oraz dane klientów z logów i zrzutów.])
-#chapter("08   /   WSPARCIE","Źródła i zakres weryfikacji",[Wydanie opisuje lokalne drzewo develop z 22 grudnia 2026 r., w tym zmiany poza commitem 0d31b22. Wersja zainstalowana z wcześniejszego pakietu może mieć inne menu.])
+#chapter("08   /   WSPARCIE","Źródła i zakres weryfikacji",[Wydanie opisuje lokalne drzewo develop z 23 grudnia 2026 r., commit `1a551b6`. Wersja zainstalowana z wcześniejszego pakietu może mieć inne menu.])
 == Jak sprawdzić opis funkcji
 Ścieżki poniżej są względne wobec repozytorium. Dla panelu punktem wyjścia jest `internal/web/assets/`.
 #rows([Menu i formularze],[`index.html`, `app.js`, `app/mission-dialog.js`, `app/question-dialog.js`],[Ustawienia],[`settings/registry.js`, `app/settings.js`, `steward.js`],[Miasta i kampanie],[`app/world-map.js`, `app/village.js`, `app/campaigns-view.js`, `worlds/`],[Przegląd pracy],[`missions.js`, `mission-changes.js`, `code-review.js`, `app/kanban-plans.js`],[Badania i wiedza],[`scout.js`, `scout-marimo.js`, `knowledge.js`, `app/orders.js`])

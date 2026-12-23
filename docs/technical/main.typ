@@ -20,7 +20,7 @@
     #text(28pt, weight: "bold", fill: ink)[Globalna dokumentacja techniczna] \ #v(4pt)
     #text(22pt, weight: "bold", fill: ink)[Global Technical Documentation] \ #v(14pt)
     #line(length: 40%, stroke: 0.8pt + accent) #v(10pt)
-    #text(11pt)[Stan na / As of 22 December 2026 · branch `develop` · commit `0d31b22` + uncommitted INK-24, INK-25, ADR 0034] \ #v(6pt)
+    #text(11pt)[Stan na / As of 23 December 2026 · branch `develop` · commit `1a551b6`] \ #v(6pt)
     #text(10pt, fill: luma(90))[Część I: polski · Part II: English]
   ]
   #v(1fr)

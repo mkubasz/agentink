@@ -8,7 +8,7 @@
   set page(paper: "a4", margin: (x: 2.3cm, top: 2.4cm, bottom: 2.4cm),
     footer: context [
       #set text(8.5pt, fill: luma(110))
-      AgentInk · #counter(page).display() #h(1fr) 2026-12-22
+      AgentInk · #counter(page).display() #h(1fr) 2026-12-23
     ])
   set text(font: "Liberation Sans", size: 10.5pt, fill: luma(20))
   set par(justify: false, leading: 0.78em, spacing: 1.25em)

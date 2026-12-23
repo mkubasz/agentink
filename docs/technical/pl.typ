@@ -14,7 +14,7 @@ Rdzeń to jedna pętla pytań i odpowiedzi:
 
 Wokół rdzenia działają: „wieś" projektu z tablicą zadań, żywe misje, wyprawy badawcze (Scout), kampanie, asystent AI (Zarządca Włości) i serwer MCP.
 
-#note([O dokumencie], [Stan na 22 grudnia 2026: gałąź `develop`, commit `0d31b22` oraz niezacommitowane zmiany INK-24 i INK-25. Dokument łączy dawne notatki z `docs/research/archive/` i sprawdza je z aktualnym drzewem. Czego nie zweryfikowano, wymienia sekcja 13 i dodatek B.])
+#note([O dokumencie], [Stan na 23 grudnia 2026: gałąź `develop`, commit `1a551b6`. Dokument łączy dawne notatki z `docs/research/archive/` i sprawdza je z aktualnym drzewem. Czego nie zweryfikowano, wymienia sekcja 13 i dodatek B.])
 
 == Zasady projektowe
 
@@ -95,13 +95,15 @@ Jedna binarka Go. Przy starcie otwiera katalog danych i odbudowuje indeks DuckDB
 
 === Zależności
 
-Bezpośrednich zależności Go jest niewiele:
+Go 1.27.5 — zależności bezpośrednie (`go.mod`):
 
-- `duckdb-go/v2`: indeks, analityka, DuckPGQ (wymaga `CGO_ENABLED=1` i kompilatora C),
-- `oklog/ulid/v2`, `santhosh-tekuri/jsonschema/v6`, `skip2/go-qrcode`,
-- `golang.org/x/net`: WebDAV.
+- `duckdb-go/v2 v2.20001.0`: indeks, analityka, DuckPGQ (wymaga `CGO_ENABLED=1` i kompilatora C),
+- `oklog/ulid/v2 v2.1.2`, `santhosh-tekuri/jsonschema/v6 v6.0.3`, `skip2/go-qrcode da1b6568686e`,
+- `golang.org/x/net v0.65.0`: WebDAV.
+- `google.golang.org/grpc v1.86.0`, `protobuf v1.36.12`,
+  `genproto/googleapis/rpc` (`b14227669459`): połączenie demona hosta z hubem.
 
-Reszta to biblioteka standardowa, w tym klient SSE do API zgodnych z OpenAI (ADR 0018).
+Klient SSE korzysta z biblioteki standardowej (ADR 0018).
 
 === Flagi
 
@@ -141,6 +143,17 @@ Klient, nigdy drugi demon.
 )
 
 Hooki zawsze kończą się kodem 0 w ciągu sekundy i maskują sekrety. `agentink-cli hook install` zapisuje hooki dla Claude Code, Pi i dialektu Codex.
+=== Kolejka i izolacja misji (ADR 0033)
+`inkd.lock` chroni katalog danych przed drugim hubem. Po restarcie hub odtwarza kolejkę z dzienników zdarzeń, nie z DuckDB. Czeka na nasłuch i gotowość Rex. Misja rezerwuje rzeczywisty katalog projektu wraz z podkatalogami aż do potwierdzenia końca.
+
+`folder` oznacza zajęty katalog, `folder_unsure` — brak potwierdzenia końca poprzedniej misji. Pozostałe przyczyny to brak miejsca (`slots`), niedostępny Rex (`runtime`) lub wyłączone uruchamianie (`launching_off`).
+
+`agentink-cli mission launch --worktree` tworzy z HEAD projektu gałąź `agentink/<mission-id>` w `.agentink/worktrees/<mission-id>`. Misje prowadzące specyfikację nie obsługują tej opcji. Sprzątanie chroni aktywne i niepotwierdzone misje oraz niezapisane, nieśledzone lub niescalone zmiany. `--share-folder` przy `launch` lub `reopen` świadomie dopuszcza wspólny katalog.
+
+=== Zmiany i recenzja (ADR 0034)
+`recordchanges` i `gitrepo` dostarczają dowodów autorstwa. `mission_changes.go` rozróżnia zmiany misji (`mission`), inne od startu (`other`) i wcześniejsze (`before`). Sam czas zmiany nie dowodzi autorstwa. Panel zapisuje jedną otwartą recenzję na misję. Po zmianie wiersza komentarz może być nieaktualny.
+
+*Send Back* przekazuje identyfikatory i polecenie `agentink-cli review show <review-id>`, nie treść uwag. Po `ReviewDeliveryFailed` ponów wysyłkę ręcznie. *Accept* domyślnie zatrzymuje misję, ale nie zmienia plików ani nie scala gałęzi.
 
 == Maszyny zdalne
 
@@ -180,7 +193,7 @@ Panel to zestaw statycznych modułów ES w `internal/web/assets`, osadzonych w `
   [Zen Mode], [Ctrl+\\ lub przycisk *Zen*: aktywni agenci w poziomych kartach z przełącznikiem Chat, Stream, Diff, pięcioma stanami i skrótami w stylu Neovima (INK-23, zamknięte)],
   [Orders, Plans, Knowledge], [biblioteka promptów, plany bazowe (`docs/plans/*.md`), graf decyzji i wznowienie sesji],
   [Expeditions], [wyprawy Scout z piaskownicą i Marimo; *+ New Expedition* to formularz własnej misji],
-  [Campaigns], [kampanie i postacie świata (osobna zakładka od INK-24)],
+  [Campaigns], [kampanie i postacie świata (osobna zakładka od INK-48)],
   [Settings], [widok z własnym adresem i szyną kotwic (ADR 0026), reguły AI, routery i bramki (ADR 0028)],
 )
 
@@ -193,7 +206,7 @@ Język (polski, angielski) i motyw (jasny, ciemny) przełącza się w oknie prof
 *Świat* to paczka danych, nie kod (ADR 0029). Plik `worlds/<id>/world.json` jest walidowany przez `world.schema.json` i deklaruje słownik, motyw, grafikę, charakterystyczne budynki, postacie, kampanie oraz opcjonalnie mapę imperium.
 
 - Paczka ma limit 100 MiB (`TestWorldPacks`). W repozytorium są trzy: Forest, Edo i Rome (ok. 3,6 MB).
-- Aktywny jest dokładnie jeden świat. Wybór należy do serwera (`PUT /v1/world`, zdarzenie `WorldSelected`), bo wybór po stronie przeglądarki raz ścigał się ze zdarzeniami SSE (INK-16).
+- Aktywny jest dokładnie jeden świat. Wybór należy do serwera (`PUT /v1/world`, zdarzenie `WorldSelected`), bo wybór po stronie przeglądarki raz ścigał się ze zdarzeniami SSE (INK-43).
 - Od 21 grudnia domyślny jest Rome.
 - Scout to zdolność, nie świat. Świat tylko zmienia jego nazwy.
 
@@ -205,7 +218,7 @@ Przeglądarka (`map-viewport.js` z rachunkiem, `empire-map-view.js` z DOM) start
 
 == Miasto to projekt
 
-ADR 0032, INK-24. Projekt może mieć opcjonalny identyfikator `place` (małe litery `[a-z0-9-]`, do 64 znaków).
+ADR 0032, INK-48. Projekt może mieć opcjonalny identyfikator `place` (małe litery `[a-z0-9-]`, do 64 znaków).
 
 - Zapisują go `POST /v1/projects` i `agentink-cli project add --place`.
 - Okno *Add City* daje listę z wyszukiwaniem (zajęte miejsca są oznaczone) albo kliknięcie na mapie.
@@ -219,7 +232,7 @@ ADR 0030. Kampanie zamieniają wyprawy Scout w zadania w klimacie świata. Mają
 
 #tbl((1.8cm, 4cm, 3cm, 1fr),
   [Powłoka], [Technologia], [Status], [Uwagi],
-  [Tauri 2], [Rust, `tauri 2`, `tauri-plugin-shell`, Tokio, systemowy WebView], [podstawowa (ADR 0022)], [`just tauri-build`; startuje sidecar `agentink-service`, ładuje jego zweryfikowany adres na pętli zwrotnej, własny proces potomny zatrzymuje przez pidfd na Linuksie],
+  [Tauri 2], [Rust, `tauri 2`, `tauri-plugin-shell`, Tokio, systemowy WebView], [podstawowa (ADR 0041)], [`just tauri-build`; startuje sidecar `agentink-service`, ładuje jego zweryfikowany adres na pętli zwrotnej, własny proces potomny zatrzymuje przez pidfd na Linuksie],
   [Wails 3], [Go, `wails/v3 v3.1.0`], [eksperymentalna, Linux (ADR 0024)], [GTK 4 i WebKitGTK 6; `just wails-build`],
   [GPUI], [Rust, `gpui-kit`, `gpui-webview`, `wry`], [eksperymentalna, Linux (ADR 0025)], [`just gpui-build`],
 )
@@ -259,7 +272,7 @@ Położenie danych zależy od sposobu uruchomienia huba, więc zmiana interfejsu
 
 == Kierunek: nazwane profile
 
-INK-25, ADR 0033, propozycja. Jeden użytkownik systemu ma wiele nazwanych profili w `…/agentink/profiles/<nazwa>/`. Każdy profil jest samodzielny i ma jeden hub.
+INK-49, ADR 0043, propozycja. Jeden użytkownik systemu ma wiele nazwanych profili w `…/agentink/profiles/<nazwa>/`. Każdy profil jest samodzielny i ma jeden hub.
 
 - Kolejność wyboru: `--profile`, `AGENTINK_PROFILE`, zapisany `active-profile`, potem `default`.
 - `--data` oznacza własny profil bez nazwy. Podgląd to profil efemeryczny. Import kopiuje jawnie i nigdy nie scala.
@@ -318,7 +331,7 @@ Wynika z polityki laboratorium:
 
 = Serwer enkoderów i wybór modeli
 
-INK-22/23 i ADR 0031 dodają działającą na CPU usługę FastAPI. Zwraca wektory (bi-encodery) i oceny par (cross-encodery) dla czterech przypiętych modeli z Hub. To infrastruktura w `deploy/encoder-inference/{server,k8s,openshell}` z kontraktem `contracts/inference.schema.json`, bez zmian w `internal/`.
+INK-46/47 i ADR 0031 dodają działającą na CPU usługę FastAPI. Zwraca wektory (bi-encodery) i oceny par (cross-encodery) dla czterech przypiętych modeli z Hub. To infrastruktura w `deploy/encoder-inference/{server,k8s,openshell}` z kontraktem `contracts/inference.schema.json`, bez zmian w `internal/`.
 
 == Działanie usługi
 
@@ -420,7 +433,7 @@ Wersję 2026.11.1 zbadano jako opcjonalnego dostawcę tożsamości dla Server, n
   [Obszar], [Narzędzia (wersje z `go.mod`, `mise.toml`, `Cargo.toml`)],
   [Języki], [Go 1.27.5 (CGO), Rust stable 1.100.1, Python 3.14.11 (worker wymaga 3.12+), Node 26 tylko do testów panelu],
   [Runner], [`just` 1.59.0 to jedyne wejście: `build`, `test`, `gate`, `race`, `e2e`, `provenance`, `tauri-build`, `wails-build`, `gpui-build`, `packages`, `package-arch`; `mise` przypina narzędzia, w tym `terraform-lsp`, `antigravity-cli`, `oh-my-pi`, `pi` (latest, bez pinu)],
-  [Jakość Go (ADR 0021)], [golangci-lint v2.16.0, gopls v0.25.0, Delve v1.28.0, benchstat, govulncheck; instalowane do ignorowanego `.bin/go-tools`; opcjonalnie SonarQube z `infrastructure/compose.sonar.yml`],
+  [Jakość Go (ADR 0040)], [golangci-lint v2.16.0, gopls v0.25.0, Delve v1.28.0, benchstat, govulncheck; instalowane do ignorowanego `.bin/go-tools`; opcjonalnie SonarQube z `infrastructure/compose.sonar.yml`],
   [Python], [uv 0.14.0, ruff, mypy, pytest; obraz Scout Lab `python:3.14-slim-bookworm`],
   [Kontenery i klaster], [Docker, Podman, k3d 5.9, kubectl, Helm, Terraform],
   [Nieużywane], [PostgreSQL, SQLite, Redis, Qdrant, React/Vite/Tailwind, Chromium (odrzucone lub odroczone w ADR)],
@@ -464,20 +477,20 @@ Katalog `installer/` jest pogrupowany wg systemu i dystrybucji. Pliki wspólne l
 - *Web*: hub jako usługa, port 11975.
 - *Tauri*: desktop.
 
-Instalacje Web wzajemnie się wykluczają: usługa użytkownika przez `systemctl --user` albo DEB z `DynamicUser` i `ProtectHome=yes`. Zmiana edycji nie migruje danych (ADR 0023).
+Instalacje Web wzajemnie się wykluczają: usługa użytkownika przez `systemctl --user` albo DEB z `DynamicUser` i `ProtectHome=yes`. Zmiana edycji nie migruje danych (ADR 0042).
 
-Pozostałe katalogi: `infrastructure/` trzyma jednostkę systemową `agentink.service` i plik compose dla SonarQube. W `deploy/` są skrypty instalacji i startu, `Dockerfile` kontenera i manifesty Kubernetes.
+Pliki wykonywalne trafiają do `.bin/`. Instalatory: `installer/common/`, `installer/linux/`. Systemd: `infrastructure/agentinkd.service`. Scout Lab: `sandboxes/scout-lab/`. Docker/Kubernetes: `deploy/`.
 
 == Kubernetes
 
-ADR 0027, INK-14. `deploy/k8s/base` (StatefulSet, Service, Ingress, NetworkPolicy) z overlayami `k3d` i `cluster`, Traefik z przodu i tryb zaufanego proxy w `agentink-service`.
+ADR 0027, INK-40. `deploy/k8s/base` (StatefulSet, Service, Ingress, NetworkPolicy) z overlayami `k3d` i `cluster`, Traefik z przodu i tryb zaufanego proxy w `agentink-service`.
 
 == Macierz platform
 
 #tbl((auto, auto, auto, auto),
   [Wariant], [Linux], [macOS], [Windows],
   [`agentink-service` + `agentink-cli`], [gotowy], [gotowy (CGO)], [wymaga transportu pipe],
-  [Usługa Web], [gotowa (ADR 0023)], [nie dotyczy], [nie dotyczy],
+  [Usługa Web], [gotowa (ADR 0042)], [nie dotyczy], [nie dotyczy],
   [Desktop Tauri], [build i podgląd], [build i podgląd], [możliwy, brak IPC],
   [Wails / GPUI], [eksperymentalne], [nie zaimplementowano], [nie zaimplementowano],
   [Worker Python], [opcjonalny], [opcjonalny], [do weryfikacji],
@@ -497,24 +510,24 @@ Odbiór na czystym systemie: okno startuje, panel i zdarzenia się ładują, pro
 == Stan specyfikacji
 
 #tbl((auto, 1fr),
-  [Spec], [Stan (22.12.2026, z frontmatter plików)],
-  [INK-4, 8, 13, 14 (wieś), 16, 23 (Zen Mode)], [zrobione],
-  [INK-17 (Settings), 19 (światy), 20 (kampanie rzymskie)], [w QA],
-  [INK-2, 10, 15, 19 (maszyny zdalne), 21 (mapa imperium), 24], [etap dewelopera, w realizacji],
-  [INK-18 (ustawienia AI), 23 (enkodery w piaskownicy)], [etap architekta; rundy Clarify bez odpowiedzi],
-  [INK-9, 14 (desktop i Kubernetes), 21 (rozpoznawanie plików), 22, 25], [etap analityka, do zrobienia],
-  [INK-1], [zablokowane; otwarta sprawa to wybór silnika OCR],
+  [INK], [Status · 2026-12-23],
+  [2, 5, 9, 24, 25, 26, 28, 29, 40, 42, 46, 47, 49, 50], [todo],
+  [19, 41, 43, 44, 45, 48], [doing],
+  [15], [blocked],
+  [27 · archive], [`step: done`, `status: doing`],
+
+
 )
 
 == Sprawy otwarte
 
 + Brak prawdziwego silnika OCR, tylko `stub` (ADR 0007).
-+ ADR 0001-0008, 0010, 0011, 0014, 0015, 0017-0019, 0021-0033 nadal mają status *proposed*.
-+ Dwa testy hooków w `cmd/agentink-cli` są niestabilne i padają też na czystym `HEAD`.
-+ `golangci-lint` nie działa przez shim `mise` do czasu ustawienia wersji. `just gate` nie uruchomiono dla INK-21 do INK-24.
+Po scaleniu przeszły `just gate` i `just race` (Scout Lab: izolowane środowisko uv).
+
+
 + `ACKNOWLEDGMENTS.md` trzeba zsynchronizować z `go.mod` i nowszymi zasobami (Pillow, numpy, FastAPI, sentence-transformers, Tauri, Wails, GPUI).
 + Kierunek sandboxa (Scout/OpenShell a enkodery) nie jest rozstrzygnięty.
-+ Profile (INK-25) oraz sekrety i IAM to na razie projekty.
++ Profile (INK-49) oraz sekrety i IAM to na razie projekty.
 + Pin `uv` różni się w czterech miejscach (`mise.toml` i Dockerfile 0.14.0, zakres w Scout Lab, ADR 0015 `<0.14`).
 + Pytanie o licencję `gemma` dla PolDense.
 
@@ -541,17 +554,18 @@ Odbiór na czystym systemie: okno startuje, panel i zdarzenia się ładują, pro
   [0016], [Aktywność misji z hooków agentów], [accepted],
   [0017-0019], [Przegląd w CodeMirror; Zarządca Włości i dostawcy AI; baza wiedzy i DuckPGQ], [proposed],
   [0020], [Kontekst Orders i zapisywalne plany bazowe], [accepted],
-  [0021], [Lokalne narzędzia jakości Go w repozytorium], [proposed],
-  [0022-0025], [Powłoka Tauri, paczki Linux, okno Wails, okno GPUI], [proposed],
-  [0026-0028], [Widok Settings, Kubernetes za Traefik, reguły i routery AI], [proposed],
-  [0029-0031], [Paczki światów; kampanie; serwer enkoderów], [proposed],
   [0021 (moduły)], [Mapa modułów żyje w hubie i zapisuje ją tylko panel], [accepted],
   [0022 (host)], [Demon na wynajętej maszynie łączy się z hubem przez gRPC; hub trzyma jedną kopię], [proposed],
   [0023 (Zarządca)], [Długie sesje CLI Zarządcy, telemetria misji i widoczność `DeliveryFailed`], [accepted],
-  [0032-0033], [Miasta jako projekty zakotwiczone w miejscu na mapie; nazwane profile użytkownika systemu], [proposed],
-  [0034], [Zmiana nazw binarek na `agentink-cli` i `agentink-service`], [proposed],
+  [0024–0025], [Wails, GPUI], [proposed],
+  [0026-0028], [Widok Settings, Kubernetes za Traefik, reguły i routery AI], [proposed],
+  [0029-0031], [Paczki światów; kampanie; serwer enkoderów], [proposed],
+  [0032], [Miasta na mapie], [proposed],
+  [0033–0034], [Izolacja misji, autorstwo zmian i recenzje], [accepted],
+  [0035–0036], [Menedżer i szablony sandboxów], [proposed],
+  [0040–0044], [Go, Tauri, Linux, profile, nazwy programów], [proposed],
 )
-Numery ADR 0021, 0022 i 0023 występują dwukrotnie (połączenie gałęzi): raz dla narzędzi Go, powłoki Tauri i pakietów Linux, raz dla mapy modułów, demona hosta i sesji Zarządcy. Wymaga to renumeracji.
+
 
 
 = Dodatek A: konfiguracja
@@ -566,7 +580,7 @@ Numery ADR 0021, 0022 i 0023 występują dwukrotnie (połączenie gałęzi): raz
   [`AGENTINK_OBSIDIAN_*`, `AGENTINK_STEWARD_OFFLINE`], [przełączniki kopii vaultu; tryb offline Zarządcy],
   [`AGENTINK_MAX_ACTIVE_MISSIONS`, `AGENTINK_LOG_LEVEL`, `AGENTINK_LOG_FORMAT`], [limit misji (4); poziom `slog`; `text` lub `json`],
     [`AGENTINK_HOST_LISTEN`], [adres nasłuchu dla maszyn zdalnych (domyślnie wyłączony)],
-[`AGENTINK_PROFILE` (planowana)], [nazwany profil (INK-25)],
+[`AGENTINK_PROFILE` (planowana)], [nazwany profil (INK-49)],
 )
 
 = Dodatek B: źródła i weryfikacja
@@ -590,5 +604,5 @@ Aktualne fakty odczytano ponownie z `README.md`, `go.mod`, `justfile`, `mise.tom
 - działanie Kubernetes, serwera enkoderów i piaskownicy w klastrze,
 - wersje bibliotek wewnątrz vendorowanego JavaScriptu,
 - zachowanie instalatorów macOS i Windows,
-- wynik bramki `gate` właściciela po INK-21,
+
 - opóźnienia i jakość modeli na danych właściciela.

@@ -14,7 +14,7 @@ The core is one question-and-answer loop:
 
 Around the core sit a project "village" with a quest board, live missions, research expeditions (Scout), campaigns, an AI assistant (Estate Steward) and an MCP server.
 
-#note([About this document], [State on 22 December 2026: branch `develop`, commit `0d31b22` plus uncommitted INK-24 and INK-25 work. It consolidates the former notes from `docs/research/archive/` and checks them against the current tree. What was not verified is listed in section 13 and appendix B.])
+#note([About this document], [State on 23 December 2026: branch `develop`, commit `1a551b6`. It consolidates the former notes from `docs/research/archive/` and checks them against the current tree. What was not verified is listed in section 13 and appendix B.])
 
 == Design principles
 
@@ -95,13 +95,15 @@ One Go binary. At start it opens the data directory and rebuilds the DuckDB inde
 
 === Dependencies
 
-Direct Go dependencies are few:
+Go 1.27.5 — direct dependencies (`go.mod`):
 
-- `duckdb-go/v2`: index, analytics, DuckPGQ (needs `CGO_ENABLED=1` and a C toolchain),
-- `oklog/ulid/v2`, `santhosh-tekuri/jsonschema/v6`, `skip2/go-qrcode`,
-- `golang.org/x/net`: WebDAV.
+- `duckdb-go/v2 v2.20001.0`: index, analytics, DuckPGQ (needs `CGO_ENABLED=1` and a C toolchain),
+- `oklog/ulid/v2 v2.1.2`, `santhosh-tekuri/jsonschema/v6 v6.0.3`, `skip2/go-qrcode da1b6568686e`,
+- `golang.org/x/net v0.65.0`: WebDAV.
+- `google.golang.org/grpc v1.86.0`, `protobuf v1.36.12`,
+  `genproto/googleapis/rpc` (`b14227669459`): host daemon connection to the hub.
 
-Everything else is the standard library, including the SSE client for OpenAI-compatible APIs (ADR 0018).
+The SSE client uses the standard library (ADR 0018).
 
 === Flags
 
@@ -141,6 +143,17 @@ A client, never a second daemon.
 )
 
 Hooks always exit 0 within one second and mask secrets. `agentink-cli hook install` writes hooks for Claude Code, Pi and a Codex dialect.
+=== Mission queue and isolation (ADR 0033)
+`inkd.lock` prevents a second hub from owning the data directory. On restart the hub restores the queue from event logs, not DuckDB, and waits for listeners and Rex readiness. A mission reserves the resolved project directory and its subdirectories until its end is confirmed.
+
+`folder` means the directory is busy; `folder_unsure` means the previous mission may still be running. Other waits indicate capacity (`slots`), unavailable Rex (`runtime`) or disabled launches (`launching_off`).
+
+`agentink-cli mission launch --worktree` branches from project HEAD as `agentink/<mission-id>` in `.agentink/worktrees/<mission-id>`. Spec-leading missions cannot use this option yet. Cleanup protects live or unconfirmed missions and dirty, untracked or unmerged work. Use `--share-folder` on `launch` or `reopen` only to deliberately share a directory.
+
+=== Changes and review (ADR 0034)
+`recordchanges` and `gitrepo` supply authorship evidence. `mission_changes.go` distinguishes mission work (`mission`), other changes since launch (`other`) and pre-existing changes (`before`). Timing alone does not prove authorship. The panel writes one open review per mission. A comment can become outdated when its line changes.
+
+*Send Back* delivers IDs and `agentink-cli review show <review-id>`, not the comment text. Retry explicitly after `ReviewDeliveryFailed`. *Accept* stops the mission by default without editing files or merging branches.
 
 == Remote machines
 
@@ -180,7 +193,7 @@ The panel is a set of static ES modules in `internal/web/assets`, embedded in `a
   [Zen Mode], [Ctrl+\\ or the *Zen* button: active agents in horizontal tabs with a Chat, Stream, Diff switch, five states and Neovim-style shortcuts (INK-23, closed)],
   [Orders, Plans, Knowledge], [prompt library, base plans (`docs/plans/*.md`), decision graph and session resume],
   [Expeditions], [Scout research expeditions with sandbox and Marimo; *+ New Expedition* is the form for a custom mission],
-  [Campaigns], [world-owned campaigns and characters (separate tab since INK-24)],
+  [Campaigns], [world-owned campaigns and characters (separate tab since INK-48)],
   [Settings], [routable view with an anchor rail (ADR 0026), AI rules, routers and gateways (ADR 0028)],
 )
 
@@ -193,7 +206,7 @@ Language (Polish, English) and light or dark theme are switched in the profile d
 A *world* is a data pack, not code (ADR 0029). `worlds/<id>/world.json` is validated by `world.schema.json` and declares vocabulary, theme, art, landmarks, characters, campaigns and, optionally, an empire map.
 
 - Packs are limited to 100 MiB (`TestWorldPacks`). Three ship: Forest, Edo and Rome (about 3.6 MB).
-- Exactly one world is active. The server owns the choice (`PUT /v1/world`, event `WorldSelected`), because a browser-owned choice once raced with SSE events (INK-16).
+- Exactly one world is active. The server owns the choice (`PUT /v1/world`, event `WorldSelected`), because a browser-owned choice once raced with SSE events (INK-43).
 - Rome has been the default since 21 December.
 - Scout is a capability, not a world. A world only renames it.
 
@@ -205,7 +218,7 @@ The viewer (`map-viewport.js` for the maths, `empire-map-view.js` for the DOM) s
 
 == Cities are projects
 
-ADR 0032, INK-24. A project may carry an optional `place` id (lowercase `[a-z0-9-]`, up to 64 characters).
+ADR 0032, INK-48. A project may carry an optional `place` id (lowercase `[a-z0-9-]`, up to 64 characters).
 
 - It is stored through `POST /v1/projects` and `agentink-cli project add --place`.
 - The *Add City* dialog offers a searchable list (places already taken are marked) or a click on the map.
@@ -219,7 +232,7 @@ ADR 0030. Campaigns turn Scout expeditions into world-flavoured quests. They liv
 
 #tbl((1.8cm, 4cm, 3cm, 1fr),
   [Shell], [Technology], [Status], [Notes],
-  [Tauri 2], [Rust, `tauri 2`, `tauri-plugin-shell`, Tokio, system WebView], [primary (ADR 0022)], [`just tauri-build`; starts a sidecar `agentink-service`, loads its verified loopback origin, stops its own child with a pidfd on Linux],
+  [Tauri 2], [Rust, `tauri 2`, `tauri-plugin-shell`, Tokio, system WebView], [primary (ADR 0041)], [`just tauri-build`; starts a sidecar `agentink-service`, loads its verified loopback origin, stops its own child with a pidfd on Linux],
   [Wails 3], [Go, `wails/v3 v3.1.0`], [experimental, Linux (ADR 0024)], [GTK 4 and WebKitGTK 6; `just wails-build`],
   [GPUI], [Rust, `gpui-kit`, `gpui-webview`, `wry`], [experimental, Linux (ADR 0025)], [`just gpui-build`],
 )
@@ -259,7 +272,7 @@ The data location depends on how the hub is started, so switching interface can 
 
 == Direction: named profiles
 
-INK-25, ADR 0033, proposed. One operating-system user owns several named profiles under `…/agentink/profiles/<name>/`. Each profile is self-contained and has one hub.
+INK-49, ADR 0043, proposed. One operating-system user owns several named profiles under `…/agentink/profiles/<name>/`. Each profile is self-contained and has one hub.
 
 - Resolution order: `--profile`, `AGENTINK_PROFILE`, stored `active-profile`, then `default`.
 - `--data` means a custom unnamed profile. Preview is an ephemeral profile. Import copies explicitly and never merges.
@@ -318,7 +331,7 @@ By policy:
 
 = Encoder inference and model choice
 
-INK-22/23 and ADR 0031 add a CPU-only FastAPI service. It returns vectors (bi-encoders) and pair scores (cross-encoders) for four pinned Hub models. It is infrastructure under `deploy/encoder-inference/{server,k8s,openshell}` with contract `contracts/inference.schema.json` and no change in `internal/`.
+INK-46/47 and ADR 0031 add a CPU-only FastAPI service. It returns vectors (bi-encoders) and pair scores (cross-encoders) for four pinned Hub models. It is infrastructure under `deploy/encoder-inference/{server,k8s,openshell}` with contract `contracts/inference.schema.json` and no change in `internal/`.
 
 == How the service works
 
@@ -348,7 +361,7 @@ Rejected as defaults:
 Risks to settle on the owner's own data:
 
 - PolDense documents only Polish, while the owner's documents mix Polish and English.
-- The `gemma` licence is not OSI and its use policy passes to derivatives. It needs an ADR and an `ACKNOWLEDGMENTS.md` entry before distribution (INK-22 question 2).
+- The `gemma` licence is not OSI and its use policy passes to derivatives. It needs an ADR and an `ACKNOWLEDGMENTS.md` entry before distribution (INK-46 question 2).
 - Figures come mostly from model authors. Latency and memory were *not measured* (no `torch` in the research environment).
 
 == Learning
@@ -420,7 +433,7 @@ Version 2026.11.1 was studied as an optional identity provider for Server, not a
   [Area], [Tools (pins from `go.mod`, `mise.toml`, `Cargo.toml`)],
   [Languages], [Go 1.27.5 (CGO), Rust stable 1.100.1, Python 3.14.11 (worker needs 3.12+), Node 26 for panel tests only],
   [Runner], [`just` 1.59.0 is the single entry point: `build`, `test`, `gate`, `race`, `e2e`, `provenance`, `tauri-build`, `wails-build`, `gpui-build`, `packages`, `package-arch`; `mise` pins tools including `terraform-lsp`, `antigravity-cli`, `oh-my-pi`, `pi` (latest, unpinned)],
-  [Go quality (ADR 0021)], [golangci-lint v2.16.0, gopls v0.25.0, Delve v1.28.0, benchstat, govulncheck; installed into the ignored `.bin/go-tools`; optional SonarQube from `infrastructure/compose.sonar.yml`],
+  [Go quality (ADR 0040)], [golangci-lint v2.16.0, gopls v0.25.0, Delve v1.28.0, benchstat, govulncheck; installed into the ignored `.bin/go-tools`; optional SonarQube from `infrastructure/compose.sonar.yml`],
   [Python], [uv 0.14.0, ruff, mypy, pytest; Scout Lab image `python:3.14-slim-bookworm`],
   [Containers and cluster], [Docker, Podman, k3d 5.9, kubectl, Helm, Terraform],
   [Not used], [PostgreSQL, SQLite, Redis, Qdrant, React/Vite/Tailwind, Chromium (all rejected or deferred in ADRs)],
@@ -464,20 +477,20 @@ The `installer/` directory is grouped by system and distribution. Shared files l
 - *Web*: hub as a service, port 11975.
 - *Tauri*: desktop.
 
-Web installs are alternatives: a user service with `systemctl --user`, or a DEB with `DynamicUser` and `ProtectHome=yes`. Switching editions does not migrate data (ADR 0023).
+Web installs are alternatives: a user service with `systemctl --user`, or a DEB with `DynamicUser` and `ProtectHome=yes`. Switching editions does not migrate data (ADR 0042).
 
-Other directories: `infrastructure/` holds the system unit `agentink.service` and the SonarQube compose file. `deploy/` holds install and start scripts, the container `Dockerfile` and Kubernetes manifests.
+Build output goes to `.bin/`. Installers: `installer/common/`, `installer/linux/`. Systemd: `infrastructure/agentinkd.service`. Scout Lab: `sandboxes/scout-lab/`. Docker/Kubernetes: `deploy/`.
 
 == Kubernetes
 
-ADR 0027, INK-14. `deploy/k8s/base` (StatefulSet, Service, Ingress, NetworkPolicy) with overlays `k3d` and `cluster`, Traefik in front and a trusted-proxy mode in `agentink-service`.
+ADR 0027, INK-40. `deploy/k8s/base` (StatefulSet, Service, Ingress, NetworkPolicy) with overlays `k3d` and `cluster`, Traefik in front and a trusted-proxy mode in `agentink-service`.
 
 == Platform matrix
 
 #tbl((auto, auto, auto, auto),
   [Variant], [Linux], [macOS], [Windows],
   [`agentink-service` + `agentink-cli`], [ready], [ready (CGO)], [needs pipe transport],
-  [Web service], [ready (ADR 0023)], [n/a], [n/a],
+  [Web service], [ready (ADR 0042)], [n/a], [n/a],
   [Tauri desktop], [build and preview], [build and preview], [possible, IPC missing],
   [Wails / GPUI], [experimental], [not implemented], [not implemented],
   [Python worker], [optional], [optional], [needs verification],
@@ -497,24 +510,24 @@ Acceptance on a clean system: the window starts, panel and events load, the prof
 == Spec status
 
 #tbl((auto, 1fr),
-  [Spec], [State (22 Dec 2026, from file frontmatter)],
-  [INK-4, 8, 13, 14 (village), 16, 23 (Zen Mode)], [done],
-  [INK-17 (Settings), 19 (worlds), 20 (Roman campaigns)], [in QA],
-  [INK-2, 10, 15, 19 (remote machines), 21 (empire map), 24], [developer step, in progress],
-  [INK-18 (AI settings), 23 (encoders in the sandbox)], [architect step; Clarify rounds unanswered],
-  [INK-9, 14 (desktop and Kubernetes), 21 (recognise files), 22, 25], [analyst step, todo],
-  [INK-1], [blocked; the open item is the OCR engine choice],
+  [INK], [Status · 2026-12-23],
+  [2, 5, 9, 24, 25, 26, 28, 29, 40, 42, 46, 47, 49, 50], [todo],
+  [19, 41, 43, 44, 45, 48], [doing],
+  [15], [blocked],
+  [27 · archive], [`step: done`, `status: doing`],
+
+
 )
 
 == Open issues
 
 + No real OCR engine, only `stub` (ADR 0007).
-+ ADRs 0001-0008, 0010, 0011, 0014, 0015, 0017-0019, 0021-0033 are still *proposed*.
-+ Two `cmd/agentink-cli` hook tests are flaky and fail on a clean `HEAD`.
-+ `golangci-lint` is unusable through the `mise` shim until a version is set. `just gate` was not run for INK-21 to INK-24.
+The merge passed `just gate` and `just race` (isolated uv environment for Scout Lab).
+
+
 + `ACKNOWLEDGMENTS.md` must be synced with `go.mod` and newer assets (Pillow, numpy, FastAPI, sentence-transformers, Tauri, Wails, GPUI).
 + Sandbox direction (Scout/OpenShell versus encoders) is undecided.
-+ Profiles (INK-25) and secrets/IAM are designs only.
++ Profiles (INK-49) and secrets/IAM are designs only.
 + The `uv` pin differs in four places (`mise.toml` and Dockerfile 0.14.0, Scout Lab range, ADR 0015 `<0.14`).
 + The `gemma` licence question for PolDense.
 
@@ -541,17 +554,18 @@ Acceptance on a clean system: the window starts, panel and events load, the prof
   [0016], [Mission activity from agent hooks], [accepted],
   [0017-0019], [CodeMirror review; Estate Steward and AI providers; knowledge base and DuckPGQ], [proposed],
   [0020], [Orders context and writable base plans], [accepted],
-  [0021], [Repository-local Go quality tools], [proposed],
-  [0022-0025], [Tauri shell, Linux packages, Wails window, GPUI window], [proposed],
-  [0026-0028], [Settings view, Kubernetes behind Traefik, AI rules and routers], [proposed],
-  [0029-0031], [World packs; campaigns; encoder inference server], [proposed],
   [0021 (modules)], [The module map lives in the hub and only the panel writes it], [accepted],
   [0022 (host)], [A daemon on a rented machine dials the hub over gRPC; the hub keeps the one copy], [proposed],
   [0023 (Steward)], [Long-lived Steward CLI sessions, mission telemetry and `DeliveryFailed` visibility], [accepted],
-  [0032-0033], [Cities as projects anchored to a map place; named profiles per OS user], [proposed],
-  [0034], [Binaries renamed to `agentink-cli` and `agentink-service`], [proposed],
+  [0024–0025], [Wails, GPUI], [proposed],
+  [0026-0028], [Settings view, Kubernetes behind Traefik, AI rules and routers], [proposed],
+  [0029-0031], [World packs; campaigns; encoder inference server], [proposed],
+  [0032], [Map cities], [proposed],
+  [0033–0034], [Mission isolation, authorship and reviews], [accepted],
+  [0035–0036], [Sandbox manager and templates], [proposed],
+  [0040–0044], [Go, Tauri, Linux, profiles, binary names], [proposed],
 )
-ADR numbers 0021, 0022 and 0023 each appear twice (a branch merge): once for the Go tools, the Tauri shell and Linux packages, once for the module map, the host daemon and Steward sessions. They need renumbering.
+
 
 
 = Appendix A: configuration
@@ -566,7 +580,7 @@ ADR numbers 0021, 0022 and 0023 each appear twice (a branch merge): once for the
   [`AGENTINK_OBSIDIAN_*`, `AGENTINK_STEWARD_OFFLINE`], [vault backup switches; offline Steward mode],
   [`AGENTINK_MAX_ACTIVE_MISSIONS`, `AGENTINK_LOG_LEVEL`, `AGENTINK_LOG_FORMAT`], [mission cap (4); `slog` level; `text` or `json`],
     [`AGENTINK_HOST_LISTEN`], [listen address for remote machines (off by default)],
-[`AGENTINK_PROFILE` (planned)], [named profile (INK-25)],
+[`AGENTINK_PROFILE` (planned)], [named profile (INK-49)],
 )
 
 = Appendix B: sources and verification
@@ -590,5 +604,5 @@ Current facts were re-read from `README.md`, `go.mod`, `justfile`, `mise.toml`, 
 - that Kubernetes, the encoder service and the sandbox run in a cluster,
 - library versions inside vendored JavaScript,
 - any Windows or macOS installer behaviour,
-- the owner's `gate` result after INK-21,
+
 - model latency and quality on the owner's data.
