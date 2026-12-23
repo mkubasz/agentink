@@ -136,11 +136,14 @@ func TestHostLink_RestoredHubStillLaunches(t *testing.T) {
 	t.Parallel()
 
 	h := startHub(t)
-	exec := &executor{}
-	m := run(t, h.machine(), hostd.Config{Executor: exec})
+	dir := h.machine()
 
+	// The copy is made before the machine connects, when nothing writes to the directory.
 	old := h.launch("m0")
 	backup := copyDir(t, h.dir) // holds the launch of m0
+
+	exec := &executor{}
+	m := run(t, dir, hostd.Config{Executor: exec})
 
 	h.wantEnd(old, hostd.StateDone)
 

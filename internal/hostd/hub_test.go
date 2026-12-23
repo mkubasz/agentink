@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -515,11 +516,24 @@ func spooled(t *testing.T, dir, kind string, payload any) {
 	add(t, openSpool(t, dir), kind, string(raw))
 }
 
+// copyDir copies a directory whose owner may be writing: a temporary file that was listed can be renamed before
+// it is read, and then the copy starts again.
 func copyDir(t *testing.T, from string) string {
 	t.Helper()
 
-	to := t.TempDir()
-	must(t, os.CopyFS(to, os.DirFS(from)))
+	_, err := os.Stat(from)
+	must(t, err)
 
-	return to
+	for {
+		to := t.TempDir()
+
+		err := os.CopyFS(to, os.DirFS(from))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
+		must(t, err)
+
+		return to
+	}
 }
