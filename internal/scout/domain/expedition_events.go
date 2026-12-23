@@ -158,6 +158,20 @@ type SandboxProvisionedData struct {
 	Note    string                 `json:"note,omitempty"`
 }
 
+// resolveRuntimeMode defaults an empty mode to Rex and rejects unknown ones.
+func resolveRuntimeMode(raw string) (string, error) {
+	mode := strings.TrimSpace(raw)
+	if mode == "" {
+		return RuntimeModeRex, nil
+	}
+
+	if mode != RuntimeModeRex && mode != RuntimeModeAPI {
+		return "", fmt.Errorf("%w: %q", ErrBadRuntimeMode, mode)
+	}
+
+	return mode, nil
+}
+
 // DecideCreate validates inputs and produces the ExpeditionCreatedData event payload.
 func DecideCreate(id string, req api.CreateScoutExpeditionRequest, resolvedEquip []api.ScoutEquipmentItem) (ExpeditionCreatedData, error) {
 	topic := strings.TrimSpace(req.Topic)
@@ -165,13 +179,9 @@ func DecideCreate(id string, req api.CreateScoutExpeditionRequest, resolvedEquip
 		return ExpeditionCreatedData{}, ErrEmptyTopic
 	}
 
-	runtimeMode := strings.TrimSpace(req.RuntimeMode)
-	if runtimeMode == "" {
-		runtimeMode = RuntimeModeRex
-	}
-
-	if runtimeMode != RuntimeModeRex && runtimeMode != RuntimeModeAPI {
-		return ExpeditionCreatedData{}, fmt.Errorf("%w: %q", ErrBadRuntimeMode, runtimeMode)
+	runtimeMode, err := resolveRuntimeMode(req.RuntimeMode)
+	if err != nil {
+		return ExpeditionCreatedData{}, err
 	}
 
 	campaignRef := strings.TrimSpace(req.CampaignRef)

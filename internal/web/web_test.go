@@ -1234,7 +1234,6 @@ func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
 	t.Parallel()
 
 	h := web.New(fstest.MapFS{})
-
 	indexRec := httptest.NewRecorder()
 	h.ServeHTTP(indexRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
 

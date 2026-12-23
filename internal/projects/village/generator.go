@@ -1102,11 +1102,12 @@ func decorateBiomeProps(
 				inFront:    buildingFronts[c],
 			}
 
-			if theme == ThemeEdo {
+			switch theme {
+			case ThemeEdo:
 				scatter.edo(t, site)
-			} else if theme == ThemeRome {
+			case ThemeRome:
 				t.Prop = romeProp(rng, site.inFront, site.nearPlaza || site.nearBridge, site.onEdge || t.Elevation > 0, &statuesPlaced)
-			} else {
+			default:
 				scatter.forest(t, site)
 			}
 		}

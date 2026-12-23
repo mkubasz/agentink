@@ -14,7 +14,7 @@ func lockProfile(dir string) (*os.File, error) {
 		return nil, fmt.Errorf("create profile: %w", err)
 	}
 
-	f, err := os.Open(dir)
+	f, err := os.Open(dir) //nolint:gosec // dir is the profile directory the owner chose with --data or the profile name
 	if err != nil {
 		return nil, fmt.Errorf("open profile: %w", err)
 	}

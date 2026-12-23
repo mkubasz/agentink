@@ -11,6 +11,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
+const jsonType = "application/json"
+
 func TestListenLoopback_RefusesNonLoopbackByDefault(t *testing.T) {
 	t.Parallel()
 
@@ -52,9 +54,9 @@ func TestLoopbackGuard_EnforcesHostOriginAndJSON(t *testing.T) {
 		{"valid GET", http.MethodGet, loopHost, "", "", "", http.StatusOK},
 		{"valid localhost POST JSON", http.MethodPost, "localhost:8090", "http://localhost:8090", "same-origin", "application/json; charset=utf-8", http.StatusOK},
 		{"DNS rebinding Host rejected", http.MethodGet, "evil.example:8090", "", "", "", http.StatusForbidden},
-		{"cross-site Sec-Fetch-Site rejected", http.MethodPost, loopHost, "", "cross-site", "application/json", http.StatusForbidden},
-		{"cross-origin Origin rejected", http.MethodPost, loopHost, "http://evil.example", "", "application/json", http.StatusForbidden},
-		{"different port Origin rejected", http.MethodPost, loopHost, "http://127.0.0.1:9999", "", "application/json", http.StatusForbidden},
+		{"cross-site Sec-Fetch-Site rejected", http.MethodPost, loopHost, "", "cross-site", jsonType, http.StatusForbidden},
+		{"cross-origin Origin rejected", http.MethodPost, loopHost, "http://evil.example", "", jsonType, http.StatusForbidden},
+		{"different port Origin rejected", http.MethodPost, loopHost, "http://127.0.0.1:9999", "", jsonType, http.StatusForbidden},
 		{"non-JSON POST rejected", http.MethodPost, loopHost, "http://" + loopHost, "same-origin", "text/plain", http.StatusUnsupportedMediaType},
 		{"missing Content-Type POST rejected", http.MethodPost, loopHost, "", "", "", http.StatusUnsupportedMediaType},
 	}
@@ -150,10 +152,10 @@ func TestHostGuard_AllowsConfiguredHostsOnly(t *testing.T) {
 		{"loopback still allowed", http.MethodGet, "127.0.0.1:8090", "", "", "", http.StatusOK},
 		{"unlisted host refused", http.MethodGet, "evil.example.com", "", "", "", http.StatusForbidden},
 		{"suffix of a listed host refused", http.MethodGet, "xagentink.example.com", "", "", "", http.StatusForbidden},
-		{"same-origin POST on configured host", http.MethodPost, allowedHost, "https://" + allowedHost, "same-origin", "application/json", http.StatusOK},
-		{"POST from other origin refused", http.MethodPost, allowedHost, "https://evil.example.com", "", "application/json", http.StatusForbidden},
-		{"POST origin must match Host", http.MethodPost, allowedHost, "https://panel.example.com:8443", "", "application/json", http.StatusForbidden},
-		{"cross-site fetch refused", http.MethodPost, allowedHost, "", "cross-site", "application/json", http.StatusForbidden},
+		{"same-origin POST on configured host", http.MethodPost, allowedHost, "https://" + allowedHost, "same-origin", jsonType, http.StatusOK},
+		{"POST from other origin refused", http.MethodPost, allowedHost, "https://evil.example.com", "", jsonType, http.StatusForbidden},
+		{"POST origin must match Host", http.MethodPost, allowedHost, "https://panel.example.com:8443", "", jsonType, http.StatusForbidden},
+		{"cross-site fetch refused", http.MethodPost, allowedHost, "", "cross-site", jsonType, http.StatusForbidden},
 		{"POST without JSON refused", http.MethodPost, allowedHost, "", "", "text/plain", http.StatusUnsupportedMediaType},
 	}
 

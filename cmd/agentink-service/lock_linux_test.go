@@ -6,13 +6,15 @@ func TestProfileLock(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
+
 	first, err := lockProfile(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if second, err := lockProfile(dir); err == nil {
-		second.Close()
+		_ = second.Close()
+
 		t.Fatal("concurrent writer accepted")
 	}
 

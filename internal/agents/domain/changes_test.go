@@ -86,10 +86,10 @@ func TestAgentTouchedPaths(t *testing.T) {
 	got := domain.AgentTouchedPaths(records, "/repo", "/repo", "/private/repo")
 
 	wantSeq := map[string]int64{
-		"internal/a.go":   9,
-		`docs/x "q".md`:   3,
+		"internal/a.go":            9,
+		`docs/x "q".md`:            3,
 		"cmd/agentink-cli/main.go": 4,
-		"nb.ipynb":        8,
+		"nb.ipynb":                 8,
 	}
 
 	if len(got) != len(wantSeq) {

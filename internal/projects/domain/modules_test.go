@@ -111,7 +111,7 @@ func TestMatchModule_WholeSegmentsLongestWins(t *testing.T) {
 		"internal/application/run.go": "internal",
 		"go.mod":                      "go.mod",
 		"go.mod.bak":                  "",
-		"cmd/agentink-cli/main.go":             "",
+		"cmd/agentink-cli/main.go":    "",
 	}
 
 	for path, want := range cases {

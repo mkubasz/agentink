@@ -36,6 +36,27 @@ func NewLogger(w io.Writer, level slog.Level, format string) *slog.Logger {
 // Validate enforces boot-time configuration invariants before the daemon binds
 // listeners or accepts traffic. Zero-value Config{} stays valid for tests.
 func (c Config) Validate() error {
+	errs := c.validateValues()
+
+	if c.HostLinkOn() {
+		if _, err := LoopbackAddr(c.HostListen); err != nil {
+			errs = append(errs, fmt.Errorf("config: host-listen: %w", err))
+		}
+	}
+
+	errs = append(errs, c.validateWatches()...)
+
+	if err := c.validateWebDir(); err != nil {
+		errs = append(errs, err)
+	}
+
+	errs = append(errs, c.validateTrustProxy()...)
+
+	return errors.Join(errs...)
+}
+
+// validateValues checks the enumerated and numeric settings.
+func (c Config) validateValues() []error {
 	var errs []error
 
 	if f := strings.ToLower(strings.TrimSpace(c.LogFormat)); f != "" && f != LogFormatText && f != LogFormatJSON {
@@ -50,17 +71,12 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("config: max-active-missions must be non-negative (got %d)", c.MaxActiveMissions))
 	}
 
-	if c.HostLinkOn() {
-		if _, err := LoopbackAddr(c.HostListen); err != nil {
-			errs = append(errs, fmt.Errorf("config: host-listen: %w", err))
-		}
-	}
+	return errs
+}
 
-	errs = append(errs, c.validateWatches()...)
-
-	if err := c.validateWebDir(); err != nil {
-		errs = append(errs, err)
-	}
+// validateTrustProxy checks what trusting a reverse proxy needs.
+func (c Config) validateTrustProxy() []error {
+	var errs []error
 
 	if c.HTTPTrustProxy && len(c.HTTPAllowedHosts) == 0 {
 		errs = append(errs, errors.New("config: http-trust-proxy needs http-allowed-hosts"))
@@ -70,7 +86,7 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("config: http-trust-proxy needs http-allow-any (the proxy reaches the listener from outside loopback)"))
 	}
 
-	return errors.Join(errs...)
+	return errs
 }
 
 // HostLinkOn says whether agentink-service opens a port for registered machines.

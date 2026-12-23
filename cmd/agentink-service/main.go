@@ -154,6 +154,11 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 		cfg.RenderOff = strings.EqualFold(strings.TrimSpace(f.render), config.RenderOff)
 	}
 
+	applyObsidianAndLogFlags(cfg, f)
+	applyMissionAndShareFlags(cfg, f)
+}
+
+func applyObsidianAndLogFlags(cfg *config.Config, f daemonFlags) {
 	if f.obsidianBackup != "" {
 		cfg.ObsidianBackup = strings.ToLower(strings.TrimSpace(f.obsidianBackup))
 	}
@@ -177,8 +182,6 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 	if f.logFormat != "" {
 		cfg.LogFormat = strings.ToLower(strings.TrimSpace(f.logFormat))
 	}
-
-	applyMissionAndShareFlags(cfg, f)
 }
 
 func applyMissionAndShareFlags(cfg *config.Config, f daemonFlags) {
