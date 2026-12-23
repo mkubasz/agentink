@@ -3,7 +3,7 @@
 - **Status:** proposed
 - **Date:** 2026-12-16
 - **Spec:** Scout extension (builds on ADR 0014)
-- **Amended by:** [ADR 0035](0035-universal-sandbox-manager-and-engine-port.md) (the runner moves into the sandbox manager) and [ADR 0036](0036-sandbox-templates-and-engine-artefacts.md) (the lab becomes a template)
+- **Amended by:** [ADR 0035](0035-universal-sandbox-manager-and-driver-contract.md) (the runner moves into the sandbox manager) and [ADR 0036](0036-sandbox-catalog-templates-and-the-scout-example.md) (the lab becomes an example template)
 
 ## Context
 
