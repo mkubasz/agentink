@@ -33,8 +33,8 @@ Reading handwriting was never built and moved to [INK-5](../INK-5-handwriting-wo
 
 | Behaviour | Where | Command | Result |
 |---|---|---|---|
-| AgentInk's Go packages and the worker pass their tests and lint; no upstream name in the tree | local | the parts of `just gate` | ✅ 2026-12-22 on `81eb4e8`: worker 73 passed, scout-lab 5 passed, panel 217 passed, lint 0 issues, provenance clean. In the full Go run two `cmd/ink` hook tests failed on their time limit under load; run on their own they pass |
-| A fake agent's `ink ask decision.json` ends with the answer in the spec file and a prompt that carries no answer text, through a WebDAV upload and the stub engine | local | `go test ./e2e/ -tags e2e -run TestE2E` | ✅ 2026-12-22 on `81eb4e8`: `TestE2E_AskToDelivery` passed; the worker, the confirmation and the write into the spec are still stand-ins there |
+| AgentInk's Go packages and the worker pass their tests and lint; no upstream name in the tree | local | the parts of `just gate` | ✅ 2026-12-22 on `b65837f`: worker 73 passed, scout-lab 5 passed, panel 217 passed, lint 0 issues, provenance clean. In the full Go run two `cmd/ink` hook tests failed on their time limit under load; run on their own they pass |
+| A fake agent's `ink ask decision.json` ends with the answer in the spec file and a prompt that carries no answer text, through a WebDAV upload and the stub engine | local | `go test ./e2e/ -tags e2e -run TestE2E` | ✅ 2026-12-22 on `b65837f`: `TestE2E_AskToDelivery` passed; the worker, the confirmation and the write into the spec are still stand-ins there |
 | A page round-trips on the owner's Supernote Manta and Boox Tab X C; the latency is in `docs/architecture/latency.md` | devices — the owner starts it | `ink ask testdata/decision.json` and the reader | ⏭ not run — owner, 2026-12-22: "A" (close, the rest to INK-5) |
 | The chosen OCR engine reads the owner's Polish samples with CER ≤ 0.15 on text fields and 0 errors on boxes | local or paid — the owner starts it | `inkworker bench worker/samples` | ⏭ not run — owner, 2026-12-22: "A" (close, the rest to INK-5) |
 

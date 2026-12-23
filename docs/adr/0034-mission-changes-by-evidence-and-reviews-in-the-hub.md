@@ -1,6 +1,6 @@
 # 0034 — A mission's changes are named by evidence, and its review is kept in the hub
 
-- **Status:** accepted (2026-12-23, INK-27 gate rows G1 to G16 green on `adf7939`, G15 on `91e5b27`)
+- **Status:** accepted (2026-12-23, INK-27 gate rows G1 to G16 green on `1fb5fc0`, G15 on `0c8adf7`)
 - **Date:** 2026-12-22
 - **Spec:** [INK-27](../specs/archive/INK-27-mission-isolation-change-review-and-verification.md) · **Decision point:** Q4 (changes the second half of INK-17 D12; carries out INK-13 D1 and D3)
 

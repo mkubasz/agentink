@@ -1,6 +1,6 @@
 # 0033 — One mission per folder, and a worktree when the owner asks for one
 
-- **Status:** accepted (2026-12-23, INK-27 gate rows G1 to G16 green on `adf7939`, G15 on `91e5b27`)
+- **Status:** accepted (2026-12-23, INK-27 gate rows G1 to G16 green on `1fb5fc0`, G15 on `0c8adf7`)
 - **Date:** 2026-12-22
 - **Spec:** [INK-27](../specs/archive/INK-27-mission-isolation-change-review-and-verification.md) · **Decision point:** Q1, Q2, Q5
 
