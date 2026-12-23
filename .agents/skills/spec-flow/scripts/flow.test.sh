@@ -432,6 +432,8 @@ mac_run() {                                      # $1 = flow.sh, $2 = where.rc, 
   cp -R "$tmp/mac/." "$3"
 }
 if git -C "$here" show "${FLOW_BASELINE:-28bedd4}:./flow.sh" > "$tmp/flow.baseline.sh" 2>/dev/null; then
+  # That commit predates the rename to agentinkd and agentink-cli (ADR 0044, 0045): compare behaviour, not names.
+  sed -i -e 's/inkd did not answer (ink exit/agentinkd did not answer (agentink-cli exit/' "$tmp/flow.baseline.sh"
   mac_run "$tmp/flow.baseline.sh" 1 "$tmp/mac-today"; mac_run "$FLOW" 1 "$tmp/mac-1"; mac_run "$FLOW" 2 "$tmp/mac-2"
   check "the Mac path, not a host or an agentink-cli without host, is byte for byte today's" \
     'grep -q "^bump 0" "$tmp/mac-today/out" && diff -r "$tmp/mac-today" "$tmp/mac-1" >&2 && diff -r "$tmp/mac-today" "$tmp/mac-2" >&2 && [ "$(cat "$tmp/mac-today.where")" = 0 ] && [ "$(cat "$tmp/mac-1.where")" = 1 ] && [ "$(cat "$tmp/mac-2.where")" = 1 ]'
