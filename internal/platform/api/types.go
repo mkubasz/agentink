@@ -1,4 +1,4 @@
-// Package api holds the wire types of agentink-service's local HTTP API, shared by the
+// Package api holds the wire types of agentinkd's local HTTP API, shared by the
 // slices that serve them and the CLI client that calls them. It depends on
 // nothing but the standard library, so both sides can import it.
 package api
@@ -878,7 +878,7 @@ type RequeueMissionRequest struct {
 }
 
 // Mission activity kinds (ADR 0016): what an agent hook reported, normalized.
-// hub_stopped and hub_started are written by agentink-service only.
+// hub_stopped and hub_started are written by agentinkd only.
 const (
 	ActivitySessionStart      = "session_start"
 	ActivityPrompt            = "prompt"
@@ -909,7 +909,7 @@ type ClippedText struct {
 }
 
 // MissionActivity is one line of <data>/activity/<id>/activity.jsonl and the
-// body of POST /v1/missions/{id}/activity (without seq, which agentink-service assigns).
+// body of POST /v1/missions/{id}/activity (without seq, which agentinkd assigns).
 type MissionActivity struct {
 	Seq            int64        `json:"seq,omitempty"`
 	OriginSeq      *OriginSeq   `json:"origin_seq,omitempty"` // of a record from a registered machine

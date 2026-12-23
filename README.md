@@ -6,7 +6,7 @@
 
 **Command your party of coding agents across every repository from a living fantasy tabletop — and answer their questions by hand on e-ink parchment.**
 
-*A local-first hub (`agentink-service` + `agentink-cli`) for orchestrating AI coding agents, tracking specs, launching research Scouts, and signing off decisions on Onyx Boox, Supernote, or the browser panel.*
+*A local-first hub (`agentinkd` + `agentink-cli`) for orchestrating AI coding agents, tracking specs, launching research Scouts, and signing off decisions on Onyx Boox, Supernote, or the browser panel.*
 
 [🗺️ The World Map](#-i-the-world-map--chart-your-realms) · [🏰 Founding a New City](#-founding-a-new-city-adding-projects) · [⚒️ Village & Quest Board](#-ii-the-project-village--every-repo-a-living-settlement) · [🧩 Workflow & Spec-Flow Studio](#-custom-workflows-spec-flow-studio--agent-transform) · [🧭 Scout Expeditions](#-iv-the-scouts-trail--research-expeditions) · [⚔️ Live Missions & CodeMirror Review](#-v-live-missions-rich-timeline--codemirror-6-review) · [👑 Estate Steward](#-vi-estate-steward--built-in-ai-assistant--agnostic-providers) · [🔌 MCP Server](#-model-context-protocol-ink-mcp) · [📜 DM Grimoire (CLI)](#-the-dungeon-masters-grimoire-cli-reference)
 
@@ -14,7 +14,7 @@
 
 ## System architecture
 
-The Go hub (`agentink-service`) owns local state. The browser and Tauri WebView
+The Go hub (`agentinkd`) owns local state. The browser and Tauri WebView
 use HTTP and server-sent events; `agentink-cli` uses a Unix socket. The hub
 replays JSONL event logs to restore mission queues and uses embedded DuckDB
 for indexing. Git worktrees isolate parallel missions. Optional remote hosts
@@ -33,7 +33,7 @@ See [desktop dependencies and data paths](docs/technical/desktop-requirements.md
   package instructions below or download the GitLab build described here.
 - **macOS:** Install Xcode Command Line Tools (`xcode-select --install`) and
   the tools above. Run `just release-mac`, then `just install-release` and
-  `~/.local/bin/agentink-desktop`. The shell uses system WKWebView. There is
+  `~/.local/bin/agentink-tauri`. The shell uses system WKWebView. There is
   no signed DMG installer.
 - **Windows:** Native installation is not supported yet: hub IPC is missing.
   For experimental builds use Git Bash, MinGW-w64 for CGO, Visual Studio C++
@@ -45,7 +45,7 @@ See [desktop dependencies and data paths](docs/technical/desktop-requirements.md
 [GitLab CI](gitlab-ci.yaml) needs a Linux amd64 Docker runner with network access.
 Download and unpack the job artifacts, then run `sha256sum -c SHA256SUMS`
 and `mkdir -p agentink && tar -xzf agentink-linux-amd64.tar.gz -C agentink`.
-Keep all three executables together and run `./agentink/agentink-desktop`.
+Keep all three executables together and run `./agentink/agentink-tauri`.
 The archive requires GTK 3 and WebKitGTK 4.1 at runtime. It is not a DEB or
 AppImage. The desktop starts its own private hub; use the standalone Web
 quickstart below for agent launching and WebDAV.
@@ -187,14 +187,14 @@ Press **`⌘.` / `Ctrl+.`** (or click the floating **Estate Steward** button) fr
 
 ## 🏰 Founding a New City (Adding Projects)
 
-Every Git repository you want to govern with AgentInk is registered as a **City** (project) in `agentink-service`. You can found a new city in one click from the World Map or directly from your terminal.
+Every Git repository you want to govern with AgentInk is registered as a **City** (project) in `agentinkd`. You can found a new city in one click from the World Map or directly from your terminal.
 
 ### Option A: From the World Map (`+ Add City` Folder Picker & 1-Click Installer)
 
 1. Open the **World Map** in your browser (`http://127.0.0.1:11975`).
 2. Click the **`+ Add City`** pin on an open map clearing (or the **`+ Add City`** button in the header).
 3. Click **`Browse folder…`** to open the native OS folder picker — AgentInk automatically detects the repository name, slug, stack type (`go`, `python`, `web`, `rust`), git status, and specs directory.
-4. Keep **Run installer after adding** checked and click **`Add Project & Run Installer`** — `agentink-service` registers the project, creates `docs/specs/`, and syncs the embedded `agentink-cli` & `spec-flow` agent skills automatically (the equivalent `agentink-cli project add` CLI command is still available under the collapsible terminal section).
+4. Keep **Run installer after adding** checked and click **`Add Project & Run Installer`** — `agentinkd` registers the project, creates `docs/specs/`, and syncs the embedded `agentink-cli` & `spec-flow` agent skills automatically (the equivalent `agentink-cli project add` CLI command is still available under the collapsible terminal section).
 
 <p align="center">
   <img src="docs/assets/screenshots/add-city-dialog.png" alt="Found a New City dialog generating the agentink-cli project add CLI command" width="100%" />
@@ -250,25 +250,25 @@ If mise is not activated in your shell, use `mise exec -- just build`.
 
 ```bash
 just build
-# Or build & symlink `agentink-cli` and `agentink-service` into ~/.local/bin:
+# Or build & symlink `agentink-cli` and `agentinkd` into ~/.local/bin:
 just install
 ```
 
-### 2. Light the Hearth (`agentink-service`)
+### 2. Light the Hearth (`agentinkd`)
 
 Start the local daemon (browser tabletop defaults to `http://127.0.0.1:11975`):
 
 ```bash
-.bin/agentink-service --webdav-listen :8080 --watch boox=/srv/sync/boox
+.bin/agentinkd --webdav-listen :8080 --watch boox=/srv/sync/boox
 ```
 
 For local-only development without WebDAV or e-ink sync:
 
 ```bash
-.bin/agentink-service --webdav-listen off
+.bin/agentinkd --webdav-listen off
 ```
 
-> `agentink-service` serves the CLI API over a local Unix socket, the interactive tabletop panel on loopback (`--http-listen 127.0.0.1:11975`), and the e-ink readers' WebDAV share on Tailscale only (use `--webdav-allow-any` for local dev).
+> `agentinkd` serves the CLI API over a local Unix socket, the interactive tabletop panel on loopback (`--http-listen 127.0.0.1:11975`), and the e-ink readers' WebDAV share on Tailscale only (use `--webdav-allow-any` for local dev).
 
 ### 3. Pair an E-Ink Grimoire (Optional)
 
@@ -313,13 +313,13 @@ for the full map of profiles, sockets and backup scope.
 - Web via curl or AppImage installs into `~/.local/lib/agentink-web`,
   enables `systemctl --user` unit `agentinkd.service` at login and
   starts it immediately. Default paths: `~/.config/agentink-web/agentink.env`,
-  `~/.local/state/agentink-web/`, `$XDG_RUNTIME_DIR/agentink-web/agentink-service.sock`.
+  `~/.local/state/agentink-web/`, `$XDG_RUNTIME_DIR/agentink-web/agentinkd.sock`.
   Use `agentink-web-cli status` and `systemctl --user disable --now agentinkd`.
 - Web DEB installs a system unit with `/etc/agentink-web/agentink.env`,
-  `/var/lib/agentink-web/` and `/run/agentink-web/agentink-service.sock`. Use
+  `/var/lib/agentink-web/` and `/run/agentink-web/agentinkd.sock`. Use
   `sudo agentink-web-cli status` and `sudo systemctl restart agentinkd`.
   This isolated service cannot access private home directories.
-- Tauri runs `agentink-desktop` or the AppImage directly, without systemd.
+- Tauri runs `agentink-tauri` or the AppImage directly, without systemd.
   Its private sidecar uses an ephemeral port and persists under
   `$XDG_DATA_HOME/com.aispiritlabs.agentink/hub/data` (default data root:
   `~/.local/share`). These installations do not migrate older profiles.
@@ -331,7 +331,7 @@ for the full map of profiles, sockets and backup scope.
 Run `just gpui-preview` for an isolated temporary session, `just gpui-test`
 for Rust tests, or `just gpui-build` and `./.bin/gpui/agentink-gpui` for
 persistent data in `$XDG_DATA_HOME/com.aispiritlabs.agentink.gpui/hub`
-(`data/` inside the profile, default base `~/.local/share`). Keep `agentink-service` beside
+(`data/` inside the profile, default base `~/.local/share`). Keep `agentinkd` beside
 the executable.
 
 Use Rust 1.100+, Go with CGO and the [GPUI Kit prerequisites](https://gpui-kit.com/docs/installation/),
@@ -346,7 +346,7 @@ offline. This option is independent of `just packages`.
 
 Install `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on Ubuntu 24.04 or
 Pop!_OS 24.04, alongside Go and a C compiler. Run `just wails-build` and
-launch `./.bin/wails/agentink-wails` with `agentink-service` next to it. `just wails-preview`
+launch `./.bin/wails/agentink-wails` with `agentinkd` next to it. `just wails-preview`
 uses a temporary hub; `just wails-test` runs the separate module's race tests.
 The regular profile is `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub`
 (`data/` inside the profile, default base `~/.local/share`). It does not open
@@ -362,12 +362,12 @@ toolchain with CGO, and [Tauri system dependencies](https://v2.tauri.app/start/p
 (GTK 3 and WebKitGTK 4.1 on Linux). No separate frontend build is required.
 
 **Preview data is deleted on exit.** Use test data only. The `--preview`
-flag starts the bundled `agentink-service` with a temporary home, data directory, private
+flag starts the bundled `agentinkd` with a temporary home, data directory, private
 socket and ephemeral loopback port. It does not connect to your usual hub.
 WebDAV, rendering, agent launch, Rex and Obsidian backup are disabled.
 This is profile isolation, not a filesystem sandbox.
 
-The Cargo build script stages `agentink-service` and `agentink-cli` under `ui/tauri/binaries/`
+The Cargo build script stages `agentinkd` and `agentink-cli` under `ui/tauri/binaries/`
 for Tauri's `externalBin` and copies them next to the executable. Cross-builds
 require a matching CGO toolchain; Windows IPC is not implemented yet.
 Run `cargo test --locked --manifest-path ui/tauri/Cargo.toml` for Rust tests.
@@ -404,7 +404,7 @@ agentink-cli mcp config
 
 | Command | Effect |
 | :--- | :--- |
-| `agentink-cli status` | Check if `agentink-service` is awake, how many cities are charted, and open questions |
+| `agentink-cli status` | Check if `agentinkd` is awake, how many cities are charted, and open questions |
 | `agentink-cli project add <path> [...]` | Found a new city (register a repository on the World Map) |
 | `agentink-cli project list` | List all registered project villages |
 | `agentink-cli ask <file\|-> --project <slug>` | Send a structured question scroll to the Inbox & e-ink reader |

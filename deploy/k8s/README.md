@@ -4,12 +4,12 @@ Decision and limits: [ADR 0027](../../docs/adr/0027-kubernetes-deployment.md).
 
 ## What runs
 
-One `StatefulSet` replica (`agentink-service` is a single writer over `events.jsonl` and
+One `StatefulSet` replica (`agentinkd` is a single writer over `events.jsonl` and
 `hub.duckdb`) with a 2 Gi volume at `/data`, a `ClusterIP` Service (panel 8090,
 readers' WebDAV 8080), two Traefik `Ingress` objects, a basic-auth `Middleware`
 and a `NetworkPolicy` (ingress from Traefik only; egress open for model
 providers and git). Pod: non-root uid 10001, read-only root filesystem, no
-capabilities, `RuntimeDefault` seccomp. The image holds `agentink-service`, `agentink-cli`, Typst
+capabilities, `RuntimeDefault` seccomp. The image holds `agentinkd`, `agentink-cli`, Typst
 0.15.1 (checksum-verified), `git` and `ps`.
 
 | Host | Behind | Purpose |
@@ -52,12 +52,12 @@ HTTP is only acceptable on localhost.
 
 ## How the trust model works
 
-`agentink-service` runs with `--http-trust-proxy`, `--http-allow-any` and
+`agentinkd` runs with `--http-trust-proxy`, `--http-allow-any` and
 `--http-allowed-hosts`. It still rejects any `Host` that is neither loopback nor
 listed (DNS rebinding) and any cross-origin mutation, but no longer refuses the
 mission, file and Orders endpoints for non-loopback peers. That is safe only
 because Traefik authenticates every request first. **Do not publish port 8090
-by any other route.** `agentink-service` refuses to start with `--http-trust-proxy` unless
+by any other route.** `agentinkd` refuses to start with `--http-trust-proxy` unless
 hosts and `--http-allow-any` are set.
 
 Health probes send `Host: localhost`, so they pass the same guard.
@@ -81,7 +81,7 @@ This does **not** yet make Scout Lab work from the AgentInk pod; see the next se
 - **Agent launches from Garrison** (Rex, `claude`, `pi`, `codex`, `agy` run in
   terminals): not in the image, and `--enable-agent-launch` stays off.
 - **Obsidian backup** needs the desktop Obsidian CLI.
-- **OCR worker**: not yet wired into `agentink-service` (INK-1 task 4.1 is open).
+- **OCR worker**: not yet wired into `agentinkd` (INK-1 task 4.1 is open).
 - **Scout Lab from inside the cluster** needs three code changes first: Scout runs
   `docker build` and then `openshell sandbox create --from <local image>` (a
   cluster pulls from a registry, and the pod has no Docker); it reaches Marimo

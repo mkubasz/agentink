@@ -30,7 +30,7 @@ build-linux-amd64:
     - cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
     - mkdir -p dist
     - |
-      for binary in agentink-service agentink-cli agentink-desktop; do
+      for binary in agentinkd agentink-cli agentink-tauri; do
         test -x "ui/tauri/target/release/$binary"
         install -m 755 "ui/tauri/target/release/$binary" dist/
       done

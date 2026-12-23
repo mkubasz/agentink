@@ -33,7 +33,7 @@ Delivered: an Activity | Changes tab on the mission card, built on a prototype.
 |---|---|---|---|
 | changes route: statuses, counts, untracked, `by_agent` | local | `go test ./internal/agents/domain/ ./internal/app/ -run '^TestParseGitStatus\|^TestAgentTouchedPaths\|^TestMissionChanges' -count=1 -v` | ✅ PASS — 4 domain + 2 app tests (incl. subdir cwd scope) |
 | gate | local | `just gate` | ✅ test PASS (`TMPDIR=/private/tmp`; default TMPDIR breaks unix-socket tests), web 51/51, provenance clean; lint: 0 in INK-13 files, ~300 pre-existing elsewhere |
-| Zmiany tab on a real mission: list, agent-first, diff renders, viewed sticks, "diff" link from the log | local (agentink-service from this tree on a copy of the data dir, browser) | agent-browser on the panel, mission `01MA4J7127DYH9PYCKZE8P78D3`, screenshots in `.data/qa/INK-13/` | ✅ PASS — 7→11 files, agent group first, unified + split render, j/v keys, "diff" from a Write row lands on the file (g3-1…g3-5) |
+| Zmiany tab on a real mission: list, agent-first, diff renders, viewed sticks, "diff" link from the log | local (agentinkd from this tree on a copy of the data dir, browser) | agent-browser on the panel, mission `01MA4J7127DYH9PYCKZE8P78D3`, screenshots in `.data/qa/INK-13/` | ✅ PASS — 7→11 files, agent group first, unified + split render, j/v keys, "diff" from a Write row lands on the file (g3-1…g3-5) |
 
 ## Decisions
 - D1 How does a review end? → "Zakończ przegląd": accept, or send back with line comments as an Inbox round (owner, `INK-13-review-r1`, A) · prototype only

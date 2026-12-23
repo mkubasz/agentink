@@ -24,7 +24,7 @@ it lands in AgentInk.
 Everything from the draft is namespaced under `sandboxes`; nothing takes a top-level name that exists.
 
 ```
-cmd/agentink-service, agentink-cli       existing; the manager runs in the service, `agentink-cli sandbox ...` is the client
+cmd/agentinkd, agentink-cli       existing; the manager runs in the service, `agentink-cli sandbox ...` is the client
 contracts/sandboxes/{http,catalog,driver,events}/v1     JSON schemas (ADR 0008)
 internal/sandboxes/
   domain/         pure Decide*/Apply, ports: Driver, StateStore
@@ -55,14 +55,14 @@ sandboxes/
 | `catalog/...` | `sandboxes/catalog/...` |
 | `conformance/...` | `internal/sandboxes/conformance` |
 
-## Control plane (one process, inside `agentink-service`)
+## Control plane (one process, inside `agentinkd`)
 
 The shape is that of the Kubernetes control plane: the lifecycle API is the API server, the state store
 plays etcd's role, the controller is a reconcile loop, and drivers are what kubelets and cloud controllers
 are. The store belongs to this control plane alone; the rest of AgentInk does not use it.
 
 ```
- Workload clients                  agentink-service
+ Workload clients                  agentinkd
  (Scout, INK-47, agents, CLI) --> Lifecycle API  --> Placement & policy --> State store (SQLite|etcd)
                                       (HTTP, v1)      validate, choose        desired state, operations,
                                                       a target                outbox, leases

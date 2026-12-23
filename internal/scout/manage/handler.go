@@ -22,8 +22,8 @@ import (
 // ErrProjectNotFound is returned when an expedition or export references an unknown project slug.
 var ErrProjectNotFound = errors.New("scout: project not found")
 
-// ErrLaunchDisabled is returned when live agent launching is not enabled on agentink-service.
-var ErrLaunchDisabled = errors.New("scout: live agent launch is disabled (start agentink-service with --enable-agent-launch)")
+// ErrLaunchDisabled is returned when live agent launching is not enabled on agentinkd.
+var ErrLaunchDisabled = errors.New("scout: live agent launch is disabled (start agentinkd with --enable-agent-launch)")
 
 // ErrRuntimeUnavailable is returned when no runtime adapter is configured.
 var ErrRuntimeUnavailable = errors.New("scout: runtime unavailable")
@@ -130,7 +130,7 @@ func (h *Handler) DeleteEquipment(id string) error {
 	return h.vault.Delete(id)
 }
 
-// resolveInkBinary locates the sibling `agentink-cli` binary next to `agentink-service` (e.g. ./bin/agentink-cli)
+// resolveInkBinary locates the sibling `agentink-cli` binary next to `agentinkd` (e.g. ./bin/agentink-cli)
 // or on PATH, falling back to "agentink-cli".
 func resolveInkBinary() string {
 	if exe, err := os.Executable(); err == nil {

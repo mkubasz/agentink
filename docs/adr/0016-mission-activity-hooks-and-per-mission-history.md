@@ -45,10 +45,10 @@ that outlives the agent's own transcript (INK-8 Q1 B, Q2 B, Q3 A, Q5 A, Q6 A).
    for a `tool_start` input) by more than 16 KB is masked in its head and
    tail pieces, which are no longer JSON, by the plain-text rules, which
    fail closed there: a backslash and what it escapes stay inside a value;
-   agentink-service repeats the rules bar the exact values, and on a cut field, no
+   agentinkd repeats the rules bar the exact values, and on a cut field, no
    longer JSON, its plain-text pass may mask more than the adapter did, up
    to the cut, never less),
-   stamps `at`, posts it once to agentink-service over the socket within 800 ms,
+   stamps `at`, posts it once to agentinkd over the socket within 800 ms,
    prints `{}` and always exits 0.
 2. **Injection.** An `ObservedRuntime` decorator around the runtime adds the
    hooks at launch: `--settings <data>/hooks/claude-settings.json` (0600, async
@@ -60,7 +60,7 @@ that outlives the agent's own transcript (INK-8 Q1 B, Q2 B, Q3 A, Q5 A, Q6 A).
    `AGENTINK_PROJECT`, `AGENTINK_SOCKET`, `AGENTINK_BIN`, `AGENTINK_REDACT_ENV`.
    The zero-value `config.Config{}` injects nothing.
 3. **Storage (AQ1 A).** Records go to `<data>/activity/<id>/activity.jsonl`
-   (0600, directory 0700, agentink-service the single writer, id checked against the
+   (0600, directory 0700, agentinkd the single writer, id checked against the
    `eventlog.NewID` pattern and contained in `<data>/activity`). The project
    event log receives only content-free milestones: `MissionStateChanged`
    (`working`, `awaiting_permission`, `awaiting_prompt`, `ended`, with `since`)
@@ -77,7 +77,7 @@ that outlives the agent's own transcript (INK-8 Q1 B, Q2 B, Q3 A, Q5 A, Q6 A).
    stream, never the main 64-slot stream. `/v1/missions` carries `inbox_at`
    (`since` + 60 s for `awaiting_prompt`, `since` for a permission wait, AQ5 A)
    and the panel shows the "waiting" Inbox row from it. It is not a question: no e-ink page, no Withdraw.
-6. **Hub down (AQ4 A).** No spool: a record sent while agentink-service is down is lost and
+6. **Hub down (AQ4 A).** No spool: a record sent while agentinkd is down is lost and
    the timeline shows the gap between the `hub_stopped` marker written by
    `App.Close` and the `hub_started` marker written at start into the activity
    files of non-terminal missions; after a crash, from the last record to
@@ -86,8 +86,8 @@ that outlives the agent's own transcript (INK-8 Q1 B, Q2 B, Q3 A, Q5 A, Q6 A).
    specs through `agentink-cli spec move|level|new --origin flow`; the hub writes the spec
    file and its log (`bump done …` stays local: the hub's Done column accepts
    only `done`); `flow.sh` keeps writing the Obsidian board and `_index.md`,
-   and the Obsidian copier skips `origin=flow` events. An old `agentink-cli`, no agentink-service or a
-   timeout falls back to today's local write; a hub refusal fails the `bump`. agentink-service rescans registered `docs/specs/` every
+   and the Obsidian copier skips `origin=flow` events. An old `agentink-cli`, no agentinkd or a
+   timeout falls back to today's local write; a hub refusal fails the `bump`. agentinkd rescans registered `docs/specs/` every
    2 s.
 
 ## Surfaces
@@ -100,10 +100,10 @@ gate table check each line.
   always `{}` on stdout and exit 0 within 1 s (own deadline 800 ms); no mission
   id → nothing sent; a payload over 5 MB or unparseable → dropped.
 - **Record** (one JSON line of `<data>/activity/<id>/activity.jsonl`): `seq`
-  (agentink-service, from 1), `at` (adapter, RFC 3339 ms UTC), `mission_id`, `project`,
+  (agentinkd, from 1), `at` (adapter, RFC 3339 ms UTC), `mission_id`, `project`,
   `agent`, `kind` (`session_start`, `prompt`, `tool_start`, `tool_end`,
   `tool_failed`, `notification`, `permission_request`, `turn_end`,
-  `session_end`; `hub_stopped`/`hub_started` from agentink-service only), `tool`,
+  `session_end`; `hub_stopped`/`hub_started` from agentinkd only), `tool`,
   `tool_call_id`, `input`/`output`/`text` as `{text, clipped, original_bytes}`
   when cut, `idle`.
 - **Routes:** `POST /v1/missions/{id}/activity` (socket only; 202, 400 on a bad
@@ -117,9 +117,9 @@ gate table check each line.
   `session_end` → `ended`; a record older than `since` changes nothing; an
   expedition's terminal status overrides to `ended`.
 - **Spec flow:** `agentink-cli --timeout D`; `agentink-cli spec move|level|new … --origin flow`;
-  `flow.sh` exit 2/3/timeout → local write, exit 1 → `bump` fails. An agentink-service older
+  `flow.sh` exit 2/3/timeout → local write, exit 1 → `bump` fails. An agentinkd older
   than `agentink-cli` answers a route it lacks with a plain 404/405, which `agentink-cli` reports
-  as exit 3 ("restart agentink-service"), so the flow writes locally (seen at INK-8's own
+  as exit 3 ("restart agentinkd"), so the flow writes locally (seen at INK-8's own
   close).
 
 ## Alternatives
@@ -131,9 +131,9 @@ gate table check each line.
 - **Claude `http` hooks**: agy has only `command` hooks; `http` hooks block.
 - **agy without a timeline** (AQ3 B) or installed by hand (AQ3 C): no history
   for agy missions, or a step per project.
-- **A spool when agentink-service is down** (AQ4 B): nothing lost across restarts, at the
+- **A spool when agentinkd is down** (AQ4 B): nothing lost across restarts, at the
   cost of reversing ADR 0005:89-91 without the evidence it asks for.
-- **Hub copier writes the vault when agentink-service runs** (RQ1 A, AQ2 B/C): either a
+- **Hub copier writes the vault when agentinkd runs** (RQ1 A, AQ2 B/C): either a
   synchronous vault write in the hub and four amended INK-2 clauses, or silent
   drift of the Obsidian card.
 

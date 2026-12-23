@@ -11,7 +11,7 @@ pub fn staging_paths(target: &str) -> Option<[String; 2]> {
         "pc-windows-msvc" => ".exe",
         _ => return None,
     };
-    Some(["agentink-service", "agentink-cli"].map(|name| format!("binaries/{name}-{target}{suffix}")))
+    Some(["agentinkd", "agentink-cli"].map(|name| format!("binaries/{name}-{target}{suffix}")))
 }
 
 #[cfg(test)]
@@ -25,7 +25,7 @@ mod tests {
                 let target = format!("{arch}-{os}");
                 let [hub, cli] = staging_paths(&target).unwrap();
                 let ext = if os.contains("windows") { ".exe" } else { "" };
-                assert_eq!(hub, format!("binaries/agentink-service-{target}{ext}"));
+                assert_eq!(hub, format!("binaries/agentinkd-{target}{ext}"));
                 assert_eq!(cli, format!("binaries/agentink-cli-{target}{ext}"));
             }
         }

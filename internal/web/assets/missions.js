@@ -1711,7 +1711,7 @@ export function createMissionsController(deps) {
     }
     if (hintEl) {
       if (!launchOn) {
-        hintEl.textContent = 'Start agentink-service with --enable-agent-launch to send chat replies.';
+        hintEl.textContent = 'Start agentinkd with --enable-agent-launch to send chat replies.';
       } else if (!isRunning) {
         hintEl.textContent = 'Waiting for agent to start running…';
       } else if (permSpec) {

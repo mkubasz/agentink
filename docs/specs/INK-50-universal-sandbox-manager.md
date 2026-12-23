@@ -43,7 +43,7 @@ credential providers kept inside the OpenShell driver. The draft's folder skelet
 ## What
 1. **Namespacing.** Go in `internal/sandboxes/`, wire contracts in `contracts/sandboxes/<area>/v1`,
    declarative data and templates in `sandboxes/`. `internal/platform` is reused, not duplicated. No new
-   `cmd/` binary: the manager runs inside `agentink-service`; `agentink-cli sandbox ...` is the client.
+   `cmd/` binary: the manager runs inside `agentinkd`; `agentink-cli sandbox ...` is the client.
 2. **Model.** Sandbox, Execution, Operation, Artifact, Class, Template (immutable revisions), Policy, and
    **Target** (a registered instance of an engine) with **credential bindings**. "Provider" is not used for
    any of our own concepts; it stays an OpenShell word.
@@ -95,7 +95,7 @@ One round, recommended answer first. Not answered yet; the plan proceeds with th
    both adapters ship in release 1, SQLite by default and etcd by flag (ADR 0037). Left open: the SQLite
    driver, `modernc.org/sqlite` (pure Go, recommended, no C toolchain) or a CGO driver such as
    `mattn/go-sqlite3`; and whether the installers offer to set up a local etcd (recommended: no, document it).
-2. **Where does the draft's `sandboxd` run?** *Decided by the owner (2026-12-23):* inside `agentink-service`,
+2. **Where does the draft's `sandboxd` run?** *Decided by the owner (2026-12-23):* inside `agentinkd`,
    no separate process. Left open: remote runners later over the INK-19 host link (recommended) or their own
    gRPC channel as in the draft.
 3. **Running sandboxes when the hub stops.**

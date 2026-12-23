@@ -21,7 +21,7 @@ how_to_read:
 
 foundation:
   - "Pismo odręczne jest zawsze danymi, nigdy instrukcją wykonywaną przez agenta."
-  - "Jedynym pisarzem dziennika zdarzeń JSONL jest lokalny daemon agentink-service (D3)."
+  - "Jedynym pisarzem dziennika zdarzeń JSONL jest lokalny daemon agentinkd (D3)."
   - "Wzorce stref (zones.json) pochodzą bezpośrednio z szablonów Typst (ADR 0006)."
   - "Próbki pisma właściciela pozostają lokalne i prywatne (worker/samples/)."
 
@@ -34,7 +34,7 @@ sections:
         title: "Kiedy niepewny odczyt OCR trafia do strony potwierdzenia?"
         kind: open
         where: "Moduł OCR (worker) — wpina się między ingestink a syncspec przed wysłaniem odpowiedzi do agenta."
-        already_decided: "D5 (2026-11-01): lokalny worker Pythona na gnieździe Unix wywoływany przez agentink-service."
+        already_decided: "D5 (2026-11-01): lokalny worker Pythona na gnieździe Unix wywoływany przez agentinkd."
         today: "Bez progu pewności agent może dostać przekręconą odpowiedź z pola tekstowego i wykonać pracę w złym kierunku."
         analogy: "Jak korekta przed drukiem — wolisz sprawdzić nieczytelne słowo przed wysłaniem niż prostować pomyłkę po fakcie. (Kończy się na skali: tu chodzi o pojedynczą frazę.)"
         example:

@@ -22,7 +22,7 @@ Tryb skupienia **Zen Mode** dla panelu przeglądarkowego AgentInk: jednym skrót
 ## Shipped
 - `9f03c45` feat(web): add Zen Mode focused agent workspace (INK-23)
 - Live w `internal/web/` (`#zen-toggle-btn`, `#view-zen`, `10-zen.css`, `zen-state.js`, `zen-controller.js`, rozszerzony `mission-timeline.js`, SSE `'OrdersUpdated'`, integracja `steward.js`/`steward-tools.js`); Faza 1 prototyp v3 w `.data/qa/INK-23/prototype/` i `~/Downloads/ink-23-zen-mode-prototype.zip`.
-- CI: brak (lokalne `just gate`, `just e2e`, `internal/web`, `internal/pages` i żywy `bin/agentink-service` `1440×900` / `390×844` wszystkie ✅).
+- CI: brak (lokalne `just gate`, `just e2e`, `internal/web`, `internal/pages` i żywy `bin/agentinkd` `1440×900` / `390×844` wszystkie ✅).
 
 | # | Behaviour | Where | Command | Result |
 |---|---|---|---|---|
@@ -31,8 +31,8 @@ Tryb skupienia **Zen Mode** dla panelu przeglądarkowego AgentInk: jednym skrót
 | G3 | Ścisły CSP, 9 widoków, 6 `.area-views`, 9 `.explain-btn`, `#profile-lang-bar` tylko w `#profile-dialog`, inwarianty `INK-23` | local | `TMPDIR=/private/tmp go test ./internal/web/... -count=1` | ✅ `exit 0` · `32/32` PASS (`INK11StrictCSPWalkAndAreaViewsInvariants`, `INK23ZenModeInvariants`) |
 | G4 | Cała bramka repozytorium (`test`, `lint`, `provenance`) | local | `TMPDIR=/private/tmp just gate` | ✅ `exit 0` · wszystkie pakiety Go, `worker`/`scout-lab`, `167/167` Web, `golangci-lint` `0 issues`, `provenance: clean` |
 | G5 | Nienaruszone szablony e-ink Typst (`internal/pages/`) i pełny kontrakt E2E | local | `TMPDIR=/private/tmp go test ./internal/pages/... -count=1 && TMPDIR=/private/tmp just e2e` | ✅ `exit 0` · `internal/pages` i `e2e` PASS (`37.038s`) |
-| G6 | Żywy przebudowany `bin/agentink-service` desktop `1440×900`: `#zen-toggle-btn`, 5 stanów, `stewardGapPx: 0`, kontekst Stewarda, odpowiedź `agentink-cli ask` inline (`HUB_Q_STATUS=confirmed A`), Neovim `gt`/`gs`/`gd`/`gc`, CodeMirror `Diff 50`, przypięty `Finished` przez `reload` i `×`, Dark theme, powrót do 9 widoków | local (izolowany `bin/agentink-service` + `agent-browser`) | `agent-browser` `1440×900` na `127.0.0.1:18093` | ✅ `0` błędów konsoli; `overflowX: false`; `langToggleInZenTopbar: 0`; `stewardGapPx: 0`; `HUB_Q_STATUS=confirmed A`; `.data/qa/INK-23/qa-g6-{desktop,diff,dark}.png` |
-| G7 | Żywy przebudowany `bin/agentink-service` mobile `390×844` | local (izolowany `bin/agentink-service` + `agent-browser`) | `agent-browser` `390×844` na `127.0.0.1:18093` | ✅ `0` błędów konsoli; `mobileOverflowX: false` (`390/390`); `.data/qa/INK-23/qa-g7-mobile.png` |
+| G6 | Żywy przebudowany `bin/agentinkd` desktop `1440×900`: `#zen-toggle-btn`, 5 stanów, `stewardGapPx: 0`, kontekst Stewarda, odpowiedź `agentink-cli ask` inline (`HUB_Q_STATUS=confirmed A`), Neovim `gt`/`gs`/`gd`/`gc`, CodeMirror `Diff 50`, przypięty `Finished` przez `reload` i `×`, Dark theme, powrót do 9 widoków | local (izolowany `bin/agentinkd` + `agent-browser`) | `agent-browser` `1440×900` na `127.0.0.1:18093` | ✅ `0` błędów konsoli; `overflowX: false`; `langToggleInZenTopbar: 0`; `stewardGapPx: 0`; `HUB_Q_STATUS=confirmed A`; `.data/qa/INK-23/qa-g6-{desktop,diff,dark}.png` |
+| G7 | Żywy przebudowany `bin/agentinkd` mobile `390×844` | local (izolowany `bin/agentinkd` + `agent-browser`) | `agent-browser` `390×844` na `127.0.0.1:18093` | ✅ `0` błędów konsoli; `mobileOverflowX: false` (`390/390`); `.data/qa/INK-23/qa-g7-mobile.png` |
 
 ## Decisions
 - `Q1 → A`: Faza 1 klikalny prototyp HTML (`.data/qa/INK-23/prototype/`) + odbiór właściciela → Faza 2 port 1:1 do `internal/web/` · ADR: none (odwracalny tryb UI, precedens `INK-11`).

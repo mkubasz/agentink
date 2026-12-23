@@ -385,5 +385,5 @@ func noHub(hub string, state connectivity.State) string {
 		return ""
 	}
 
-	return fmt.Sprintf("no hub answers at %s: is the tunnel up, and does agentink-service run with --host-listen?", hub)
+	return fmt.Sprintf("no hub answers at %s: is the tunnel up, and does agentinkd run with --host-listen?", hub)
 }

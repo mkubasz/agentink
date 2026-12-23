@@ -88,7 +88,7 @@ type globalFlags struct {
 	timeout time.Duration
 }
 
-// defaultTimeout bounds one command's calls to agentink-service unless --timeout says.
+// defaultTimeout bounds one command's calls to agentinkd unless --timeout says.
 const defaultTimeout = 30 * time.Second
 
 func parseGlobalFlag(args []string, i int, g *globalFlags) (int, bool, error) {

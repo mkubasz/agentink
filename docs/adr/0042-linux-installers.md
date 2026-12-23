@@ -5,7 +5,7 @@
 - **Spec:** [INK-40](../specs/INK-40-agentink-desktop-and-kubernetes-distribution.md)
 
 ## Context
-`cmd/agentink-service/main.go:238` opens the hub before binding its listeners. Installing
+`cmd/agentinkd/main.go:238` opens the hub before binding its listeners. Installing
 the Web edition must not rely on a mounted image or a graphical session.
 
 ## Decision

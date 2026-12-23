@@ -175,7 +175,7 @@ func inferDomain(hay, area string) string {
 		domainUX:           countHits(hay, "ui", "ux", "panel", "dialog", "button", "tab", "theme", "css", "widok", "ekran", "klik", "szukania", "markdown", "mermaid"),
 		domainBusiness:     countHits(hay, "raport", "report", "biznes", "business", "cost", "koszt", "scope", "zakres", "priorytet", "roadmap", "kpi", "executive"),
 		domainWorkflow:     countHits(hay, "spec", "kanban", "mission", "misje", "sesji", "session", "round", "clarify", "inbox", "workflow", "qa", "gate"),
-		domainOps:          countHits(hay, "cli", "build", "deploy", "docker", "just", "lint", "test", "ci", "daemon", "agentink-service", "rex"),
+		domainOps:          countHits(hay, "cli", "build", "deploy", "docker", "just", "lint", "test", "ci", "daemon", "agentinkd", "rex"),
 		domainArchitecture: countHits(hay, "architecture", "architekt", "module", "modul", "context", "adr", "slice", "interface", "provider", "api", "bounded"),
 	}
 

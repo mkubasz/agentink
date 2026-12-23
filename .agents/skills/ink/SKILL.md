@@ -1,18 +1,18 @@
 ---
 name: ink
-description: Interact with the local AgentInk hub (agentink-service) to ask the owner structured questions, retrieve confirmed answers, inspect/move specs on the Kanban flow, and follow base plans with minimal token usage. MANDATORY whenever running inside an AgentInk mission (AGENTINK_MISSION_ID is set) and you need to ask the owner clarifying or decision questions — ALWAYS use `agentink-cli ask` instead of built-in TUI prompts (`ask_question` / `AskUserQuestion`).
+description: Interact with the local AgentInk hub (agentinkd) to ask the owner structured questions, retrieve confirmed answers, inspect/move specs on the Kanban flow, and follow base plans with minimal token usage. MANDATORY whenever running inside an AgentInk mission (AGENTINK_MISSION_ID is set) and you need to ask the owner clarifying or decision questions — ALWAYS use `agentink-cli ask` instead of built-in TUI prompts (`ask_question` / `AskUserQuestion`).
 ---
 
 # AgentInk (`agentink-cli`)
 
-Use `agentink-cli` to collaborate with the owner through the local AgentInk browser hub (`http://127.0.0.1:11975`) and Unix socket (`agentink-service`) with minimal context overhead.
+Use `agentink-cli` to collaborate with the owner through the local AgentInk browser hub (`http://127.0.0.1:11975`) and Unix socket (`agentinkd`) with minimal context overhead.
 
 ## Mandatory Rule for AgentInk Missions
 
 When `AGENTINK_MISSION_ID` is set in your environment (you were launched by AgentInk Garrison / Rex):
 - **NEVER use built-in interactive TUI prompts (`ask_question`, `AskUserQuestion`)** to ask the owner clarifying or decision questions — those stay trapped in the terminal and never reach the AgentInk Inbox or e-ink reader.
-- **ALWAYS send owner questions through `agentink-cli ask`** (even for ad-hoc tasks outside a `/spec` ticket). Group multiple questions from the same clarification turn under one `--round-id <id>`, attach `--project "$AGENTINK_PROJECT"` (and `--spec-id <ID>` when working on a spec), put the recommended option first (`"recommended": true`), and pass `--wait 5m` on the last question (or let `agentink-service` wake your `REX_BLOCK` once the round is confirmed).
-- If `agentink-cli ask` exits `3` (`agentink-service` unreachable), inform the owner and wait rather than falling back to a blocking dialog.
+- **ALWAYS send owner questions through `agentink-cli ask`** (even for ad-hoc tasks outside a `/spec` ticket). Group multiple questions from the same clarification turn under one `--round-id <id>`, attach `--project "$AGENTINK_PROJECT"` (and `--spec-id <ID>` when working on a spec), put the recommended option first (`"recommended": true`), and pass `--wait 5m` on the last question (or let `agentinkd` wake your `REX_BLOCK` once the round is confirmed).
+- If `agentink-cli ask` exits `3` (`agentinkd` unreachable), inform the owner and wait rather than falling back to a blocking dialog.
 
 ## Core Commands
 
@@ -32,7 +32,7 @@ EOF
 ```
 - **Multi-question Clarify rounds:** pass the same `--round-id <id>` on every question in a Clarify round so the owner can navigate `Next`/`Prev`, review the Round Summary, and submit once (waking your Rex session once with all confirmed IDs).
 - **Blocking wait:** add `--wait 5m` to wait over SSE for confirmation. If `--wait` expires, `agentink-cli` prints the created `question_id` and exits `4` (never lose the ID).
-- **Async Rex flow:** when `REX_BLOCK` or `REX_SESSION` is set in the environment, `agentink-cli ask` attaches it automatically; `agentink-service` wakes your session when the owner confirms.
+- **Async Rex flow:** when `REX_BLOCK` or `REX_SESSION` is set in the environment, `agentink-cli ask` attaches it automatically; `agentinkd` wakes your session when the owner confirms.
 - **Critical steps (`critical: true`):** payment, deploy, irreversible actions require an explicit Approve/Reject stamp in the panel; free text alone is rejected.
 
 ### 2. Retrieve a confirmed answer
@@ -87,5 +87,5 @@ agentink-cli mission show <mission-id> --json   # the mission's activity timelin
 - `0` — OK (or answer confirmed)
 - `1` — Error (validation, conflict, unknown ID)
 - `2` — Usage error
-- `3` — `agentink-service` is not running (start `agentink-service`), or is older than `agentink-cli` and lacks the route (restart `agentink-service`)
+- `3` — `agentinkd` is not running (start `agentinkd`), or is older than `agentink-cli` and lacks the route (restart `agentinkd`)
 - `4` — Pending (no confirmed answer yet / `--wait` timed out)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Desktop-shell benchmark: startup, settle, idle memory/CPU, shutdown.
 
-Usage: bench.py NAME=/path/to/binary [...]   (each binary has agentink-service next to it)
+Usage: bench.py NAME=/path/to/binary [...]   (each binary has agentinkd next to it)
 Env:   RUNS (default 7), IDLE (seconds, default 10), DISPLAY must be set.
 Everything is measured from /proc; no code is injected into the apps.
 """
@@ -133,7 +133,7 @@ def run_once(binary):
         ports = inode_ports()
         if port is None:
             for p in pids:
-                if comm(p) == "agentink-service":
+                if comm(p) == "agentinkd":
                     for ino in sock_inodes(p):
                         st = ports.get(ino)
                         if st and st[0] == "0A":  # LISTEN
@@ -156,12 +156,12 @@ def run_once(binary):
                 break
             last, lt = cur, now
     pids = tree(proc.pid)
-    shell = [p for p in pids if comm(p) != "agentink-service"]
+    shell = [p for p in pids if comm(p) != "agentinkd"]
     c0, w0 = cpu_ticks(shell), time.monotonic()
     time.sleep(IDLE)
     pids = tree(proc.pid)
-    shell = [p for p in pids if comm(p) != "agentink-service"]
-    hub = [p for p in pids if comm(p) == "agentink-service"]
+    shell = [p for p in pids if comm(p) != "agentinkd"]
+    hub = [p for p in pids if comm(p) == "agentinkd"]
     r["idle_cpu_pct"] = 100 * (cpu_ticks(shell) - c0) / TICK / (time.monotonic() - w0)
     r["pss_mb"] = sum(smaps(p, "Pss") for p in shell) / 1024
     r["rss_mb"] = sum(smaps(p, "Rss") for p in shell) / 1024

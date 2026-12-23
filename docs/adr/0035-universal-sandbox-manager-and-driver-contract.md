@@ -29,7 +29,7 @@ uses "provider" for engine registrations or for credentials of our own.
    top-level name that already exists: Go code in `internal/sandboxes/`, wire contracts in
    `contracts/sandboxes/`, declarative data and the example template in `sandboxes/`. `internal/platform`
    is reused (logging, secrets, vault, httpapi), not copied.
-2. **The sandbox manager runs inside `agentink-service`, owner decision.** No `sandboxd` process, now or
+2. **The sandbox manager runs inside `agentinkd`, owner decision.** No `sandboxd` process, now or
    as a profile of this design. The
    draft's `cmd/sandboxd` and `cmd/sandbox-runner` are not created; a remote runner is a later step and
    must reuse the INK-19 host link instead of adding a second gRPC channel (own ADR when it comes).

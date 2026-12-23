@@ -640,7 +640,7 @@ func buildRexPromptArgs(ref domain.AgentRef, prompt string) ([]string, []string,
 }
 
 // rexSession names the session to look for the pane in. Without it, and while
-// agentink-service's own REX_BLOCK is a live pane, rex searches only that pane's session.
+// agentinkd's own REX_BLOCK is a live pane, rex searches only that pane's session.
 // Rex takes a full block id for the session that holds the block now, which
 // stays right when the pane has moved.
 func rexSession(ref domain.AgentRef) string {

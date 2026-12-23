@@ -10,7 +10,7 @@ Agree on stable profile identities, human and service principals, supported oper
 
 ## 2. Integrate Defne for Personal
 
-Keep the encrypted SQLCipher vault and interactive unlock entirely within Defne. Define a private IPC contract between `agentink-service` and a proposed Defne service backed by `defne-core`. AgentInk stores only the provider ID and opaque, profile-bound vault and record references. Authenticate the calling application and verify the profile, operation and destination before using a record. Return only the sanitized result. Do not expose a generic secret-read API, open `vault.db` from AgentInk or use plaintext CLI exports.
+Keep the encrypted SQLCipher vault and interactive unlock entirely within Defne. Define a private IPC contract between `agentinkd` and a proposed Defne service backed by `defne-core`. AgentInk stores only the provider ID and opaque, profile-bound vault and record references. Authenticate the calling application and verify the profile, operation and destination before using a record. Return only the sanitized result. Do not expose a generic secret-read API, open `vault.db` from AgentInk or use plaintext CLI exports.
 
 **Personal gate:** use a synthetic record and a local test service. Verify successful authorized use, then denial after lock, revocation, profile change or destination change. Test rotation, missing records and service restart. Unrelated offline features must remain available. Native keyrings and other personal vaults are optional adapters, not prerequisites.
 

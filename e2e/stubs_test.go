@@ -51,7 +51,7 @@ func installStubs(t *testing.T, a *app.App, workerURL string, adapter *fakeAdapt
 	// Phase 3, ingestink: the real slice takes the reader's upload off the
 	// share (uploadInk in pipeline_test.go) and emits InkReceived.
 
-	// Phase 4, recognizeanswer: agentink-service calls the worker's API (ADR 0007).
+	// Phase 4, recognizeanswer: agentinkd calls the worker's API (ADR 0007).
 	b.Subscribe("stub.recognize", func(ctx context.Context, e eventlog.Envelope) error {
 		var d received
 

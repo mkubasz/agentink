@@ -232,7 +232,7 @@ func missionOf(c *hostpb.Command) string {
 
 // zoneName is the name of this computer's time zone, which Go only knows as "Local".
 func zoneName() string {
-	if tz := os.Getenv("TZ"); tz != "" { //nolint:forbidigo // the zone is the system's, not a setting of agentink-service
+	if tz := os.Getenv("TZ"); tz != "" { //nolint:forbidigo // the zone is the system's, not a setting of agentinkd
 		return tz
 	}
 

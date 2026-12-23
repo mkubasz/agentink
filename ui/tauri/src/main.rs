@@ -27,7 +27,7 @@ impl Session {
             return;
         }
         if let Err(err) = self.child.kill() {
-            eprintln!("Could not stop agentink-service: {err}");
+            eprintln!("Could not stop agentinkd: {err}");
         }
     }
 }
@@ -63,7 +63,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     }
     let (mut events, child) = app
         .shell()
-        .sidecar("agentink-service")?
+        .sidecar("agentinkd")?
         .env_clear()
         .env("HOME", &home)
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -90,7 +90,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         .spawn()?;
     #[cfg(target_os = "linux")]
     let pidfd = rustix::process::pidfd_open(
-        rustix::process::Pid::from_raw(child.pid() as i32).ok_or("invalid agentink-service pid")?,
+        rustix::process::Pid::from_raw(child.pid() as i32).ok_or("invalid agentinkd pid")?,
         rustix::process::PidfdFlags::empty(),
     )?;
     let (notify, exited) = std::sync::mpsc::channel();
@@ -114,10 +114,10 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
                     _ => {}
                 }
             }
-            Err(io::Error::other("agentink-service exited before announcing its panel"))
+            Err(io::Error::other("agentinkd exited before announcing its panel"))
         })
         .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "agentink-service startup timed out"))?
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "agentinkd startup timed out"))?
     })?;
     let origin = url.origin();
     let _window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
@@ -136,7 +136,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     _window.with_webview(|view| webkit_zoom::install(&view.inner()))?;
     app.manage(Mutex::new(Some(session)));
     let handle = app.handle().clone();
-    // Drain both pipes even after startup so logging cannot block agentink-service.
+    // Drain both pipes even after startup so logging cannot block agentinkd.
     async_runtime::spawn(async move {
         while let Some(event) = events.recv().await {
             if matches!(event, CommandEvent::Terminated(_) | CommandEvent::Error(_)) {

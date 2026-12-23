@@ -110,7 +110,7 @@ func startHub(t *testing.T) *hub {
 	return h
 }
 
-// start opens the slice on the hub's directory, as a new start of agentink-service does.
+// start opens the slice on the hub's directory, as a new start of agentinkd does.
 func (h *hub) start() {
 	h.t.Helper()
 

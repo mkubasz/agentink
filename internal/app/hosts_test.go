@@ -92,7 +92,7 @@ func startHostHubOn(t *testing.T, dataDir string) *hostHub {
 
 	h.Client = client.NewHTTP(web.URL, web.Client())
 
-	// The order agentink-service has: no call may write once the stores are closed.
+	// The order agentinkd has: no call may write once the stores are closed.
 	stopped := false
 	h.stop = func() {
 		if stopped {

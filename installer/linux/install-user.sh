@@ -26,8 +26,16 @@ if [ "$1" = web ]; then
     fi
 fi
 mkdir -p "$lib" "$bin"
+# Names used before agentinkd and agentink-tauri: drop the leftovers of an older install.
+rm -f -- "$lib/agentink-service"
+if [ "$1" = tauri ]; then
+    oldlib=$HOME/.local/lib/agentink-desktop
+    rm -rf -- "$oldlib"
+    rm -f -- "$bin/agentink-desktop" "$share/applications/agentink-desktop.desktop" \
+        "$share/icons/hicolor/128x128/apps/agentink-desktop.png"
+fi
 install -m 644 LICENSE ACKNOWLEDGMENTS.md "$lib/"
-for file in agentink-cli agentink-service; do
+for file in agentink-cli agentinkd; do
     install -m 755 "$file" "$lib/$file.new"
     mv -f "$lib/$file.new" "$lib/$file"
 done
@@ -54,11 +62,11 @@ if [ "$1" = web ]; then
     done
     "$bin/agentink-web-cli" status
 else
-    install -m 755 agentink-desktop "$lib/agentink-desktop.new"
-    mv -f "$lib/agentink-desktop.new" "$lib/agentink-desktop"
-    ln -sfn "$lib/agentink-desktop" "$bin/agentink-desktop"
+    install -m 755 agentink-tauri "$lib/agentink-tauri.new"
+    mv -f "$lib/agentink-tauri.new" "$lib/agentink-tauri"
+    ln -sfn "$lib/agentink-tauri" "$bin/agentink-tauri"
     mkdir -p "$share/applications" "$share/icons/hicolor/128x128/apps"
     install -m 644 icon.png "$share/icons/hicolor/128x128/apps/agentink-tauri.png"
-    awk -v path="$lib/agentink-desktop" '/^Exec=/{print "Exec=\"" path "\"";next}1' agentink-tauri.desktop > "$share/applications/agentink-tauri.desktop"
-    printf 'Installed %s/agentink-desktop\n' "$bin"
+    awk -v path="$lib/agentink-tauri" '/^Exec=/{print "Exec=\"" path "\"";next}1' agentink-tauri.desktop > "$share/applications/agentink-tauri.desktop"
+    printf 'Installed %s/agentink-tauri\n' "$bin"
 fi

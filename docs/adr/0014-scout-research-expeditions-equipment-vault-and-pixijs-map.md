@@ -33,6 +33,6 @@ AgentInk needed a dedicated surface for long-running research agents ("Scout" ex
 
 ## Consequences
 
-- `bin/agentink-service` embeds an extra ~524 KB for `pixi.min.js`; `bin/agentink-cli` stays unaffected (`TestWebPackage_NotImportedByCLIBinary`).
+- `bin/agentinkd` embeds an extra ~524 KB for `pixi.min.js`; `bin/agentink-cli` stays unaffected (`TestWebPackage_NotImportedByCLIBinary`).
 - Adding future `APIRuntime` execution in `INK-7` plugs directly into `scout/domain.Launcher` without changing the UI, CLI, or event schema.
 - `just gate` and `just race` verify domain purity, `0600` vault isolation, import boundaries, and CSP/DOM safety invariants.

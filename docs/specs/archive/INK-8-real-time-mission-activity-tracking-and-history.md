@@ -19,7 +19,7 @@ tags: [spec/INK-8, step/done, branch/feat-inbox-withdraw-and-garrison-profiles, 
 ## Summary
 The owner launched agents from the hub and could not see what they were doing or had done: the hub knew only "alive / exited" from Rex every 3 s, and spec-flow wrote specs and Obsidian past the hub, on two clocks.
 Hub-launched `claude`/`agy` missions and Scout expeditions now get a live, persistent activity timeline: masked tool input/output up to 256 KB, a working / waiting-for-permission / waiting-for-prompt / ended state with a "czeka" Inbox row, and "Usuń historię". The panel, the expedition panel and `agentink-cli mission show` all show it.
-Spec-flow reports moves, levels and new specs through `ink … --origin flow`, agentink-service rescans `docs/specs/` every 2 s, and the hub writes local time. Out of scope: Allow/Deny from the hub, steering a running mission, terminal sessions, cost and tokens, and `APIRuntime` (INK-7).
+Spec-flow reports moves, levels and new specs through `ink … --origin flow`, agentinkd rescans `docs/specs/` every 2 s, and the hub writes local time. Out of scope: Allow/Deny from the hub, steering a running mission, terminal sessions, cost and tokens, and `APIRuntime` (INK-7).
 
 ## Shipped
 - `769bd05` feat(agents): real-time mission activity tracking and history (INK-8)
@@ -33,13 +33,13 @@ Spec-flow reports moves, levels and new specs through `ink … --origin flow`, a
 | G4 | D3: 4 stany, sygnały ustawiające i czyszczące, rekordy spóźnione bez wpływu; „czeka na zgodę" z payloadu `PermissionRequest` (stand-in: w trybie auto zgoda nie wystąpiła, 5a) | local | `go test ./internal/agents/domain/ -run '^TestActivityStateDecider' -count=1` | ✅ 3 PASS: TestActivityStateDeciderFollowsTheTable, …IgnoresLateRecords, …FoldAndTerminalOverride |
 | G5b | D0b/D4: oś czasu wyprawy czytana przez `agentink-cli mission show <exp-id>` | local | `go test ./cmd/agentink-cli/ ./internal/agents/recordactivity/ -run 'TestMissionShowUnknownToMissionsReadsActivity|TestExpeditionTimelineReadable' -count=1` | ✅ 2 PASS: TestMissionShowUnknownToMissionsReadsActivity, TestExpeditionTimelineReadable |
 | G5c | C6: ID z `../` albo spoza wzorca → 400, nic poza `<data>/activity` | local | `go test ./internal/agents/recordactivity/ -run '^TestActivityIDContainment$' -count=1` | ✅ PASS TestActivityIDContainment |
-| G5 | D4: oś czasu po restarcie agentink-service, wynik 600 KB jako początek+koniec z rozmiarem, misja sprzed INK-8 = sam cykl życia, „Usuń historię" | local | `go test ./internal/agents/recordactivity/ ./internal/agents/deleteactivity/ -count=1` | ✅ 10 PASS, 0 FAIL (recordactivity + deleteactivity, m.in. TestMissionWithoutActivityReadsEmpty, TestDeleteRemovesFileAndLogsMilestone) |
-| G6 | D4/DP4: przerwa „hub nie działał” widoczna na osi; hook przy leżącym agentink-service kończy się 0 bez zapisu | local | `go test ./internal/agents/recordactivity/ ./cmd/agentink-cli/ -run 'TestTimelineShowsHubDownGap|TestHookInkdDownExitsZero' -count=1` | ✅ 2 PASS: TestTimelineShowsHubDownGap, TestHookInkdDownExitsZero |
-| G6b | D0b/DP6 B: panel wyprawy pokazuje oś czasu wyprawy, stan „zakończona” po `stopped` | local (qa, przeglądarka) | `go test ./internal/web/ -run '^TestScoutPanelLoadsMissionTimeline$' -count=1` (sprawdza tylko wpięcie zasobu) + `just e2e`, potem panel w przeglądarce (`agent-browser`), zrzut do `.data/qa/INK-8/` | ✅ test PASS; `just e2e` 3/3 PASS; przeglądarka (tymczasowy agentink-service :18091): wyprawa po `stop` → przycisk „Oś czasu”, stan `ended`, 4 wpisy; „Delete history” → plik usunięty, notka pustej osi; zrzuty `.data/qa/INK-8/G6b-*.png` |
+| G5 | D4: oś czasu po restarcie agentinkd, wynik 600 KB jako początek+koniec z rozmiarem, misja sprzed INK-8 = sam cykl życia, „Usuń historię" | local | `go test ./internal/agents/recordactivity/ ./internal/agents/deleteactivity/ -count=1` | ✅ 10 PASS, 0 FAIL (recordactivity + deleteactivity, m.in. TestMissionWithoutActivityReadsEmpty, TestDeleteRemovesFileAndLogsMilestone) |
+| G6 | D4/DP4: przerwa „hub nie działał” widoczna na osi; hook przy leżącym agentinkd kończy się 0 bez zapisu | local | `go test ./internal/agents/recordactivity/ ./cmd/agentink-cli/ -run 'TestTimelineShowsHubDownGap|TestHookInkdDownExitsZero' -count=1` | ✅ 2 PASS: TestTimelineShowsHubDownGap, TestHookInkdDownExitsZero |
+| G6b | D0b/DP6 B: panel wyprawy pokazuje oś czasu wyprawy, stan „zakończona” po `stopped` | local (qa, przeglądarka) | `go test ./internal/web/ -run '^TestScoutPanelLoadsMissionTimeline$' -count=1` (sprawdza tylko wpięcie zasobu) + `just e2e`, potem panel w przeglądarce (`agent-browser`), zrzut do `.data/qa/INK-8/` | ✅ test PASS; `just e2e` 3/3 PASS; przeglądarka (tymczasowy agentinkd :18091): wyprawa po `stop` → przycisk „Oś czasu”, stan `ended`, 4 wpisy; „Delete history” → plik usunięty, notka pustej osi; zrzuty `.data/qa/INK-8/G6b-*.png` |
 | G7 | D0a: sesja bez ID misji nic nie wysyła | local | `go test ./cmd/agentink-cli/ -run '^TestHookWithoutMissionEnvSendsNothing$' -count=1` | ✅ PASS TestHookWithoutMissionEnvSendsNothing |
 | G8 | D0b: start wyprawy przez scout launcher dostaje hook i ID | local | `go test ./internal/app/ -run '^TestScoutLaunchGetsActivityHooks$' -count=1` | ✅ PASS TestScoutLaunchGetsActivityHooks |
 | G9 | Must not 1: zerowy `Config` — bez wstrzyknięcia, bez plików | local | `go test ./internal/app/ -run '^TestZeroConfigInjectsNoHooks$' -count=1` | ✅ PASS TestZeroConfigInjectsNoHooks |
-| G10 | Must not 2: exit 0 ≤ 1 s przy agentink-service leżącym/zawieszonym, złym JSON, 5 MB, starej binarce | local | `go test ./cmd/agentink-cli/ ./internal/app/ -run 'TestHookAlwaysExitsZero' -count=1` | ✅ 2 PASS: TestHookAlwaysExitsZeroWithinOneSecond, …WithOldOrMissingBinary |
+| G10 | Must not 2: exit 0 ≤ 1 s przy agentinkd leżącym/zawieszonym, złym JSON, 5 MB, starej binarce | local | `go test ./cmd/agentink-cli/ ./internal/app/ -run 'TestHookAlwaysExitsZero' -count=1` | ✅ 2 PASS: TestHookAlwaysExitsZeroWithinOneSecond, …WithOldOrMissingBinary |
 | G11 | Must not 4: każda klasa sekretu zamaskowana; brak sekretu w `events.jsonl`, `slog`, SSE | local | `go test ./internal/platform/redact/ ./internal/app/ -run 'TestRedactEachSecretClass|TestActivitySecretsNeverInEventLogOrSlog' -count=1` | ✅ 2 PASS: TestRedactEachSecretClass, TestActivitySecretsNeverInEventLogOrSlog |
 | G12 | Must not 5: prompt wybudzenia bez historii | local | `go test ./internal/agents/deliveranswer/ -run '^TestWakePromptCarriesNoActivity$' -count=1` | ✅ PASS TestWakePromptCarriesNoActivity |
 | G13 | Must not 6: 1000 rekordów → log rośnie tylko o zmiany stanu; główne SSE zachowuje `QuestionAsked`; panel bez `refreshAll` | local | `go test ./internal/app/ ./internal/web/ -run 'TestActivityStaysOutOfEventLogAndMainSSE|TestActivityDoesNotTriggerRefreshAll' -count=1` | ✅ 2 PASS: TestActivityStaysOutOfEventLogAndMainSSE, TestActivityDoesNotTriggerRefreshAll |
@@ -47,7 +47,7 @@ Spec-flow reports moves, levels and new specs through `ink … --origin flow`, a
 | G14 | Must not 7: wpis „czeka" bez strony e-ink, bez Withdraw, znika przy końcu misji i po restarcie | local | `go test ./internal/web/ ./internal/agents/domain/ ./internal/pages/renderpage/ -run 'TestWaitingInboxRow|TestAwaitingClearedOnTerminalAndReplay|TestMissionStateChangedRendersNoPage' -count=1` | ✅ 3 PASS: TestWaitingInboxRow, TestAwaitingClearedOnTerminalAndReplay, TestMissionStateChangedRendersNoPage |
 | G15 | D5: nowy plik specu na `GET /v1/specs` ≤ 5 s bez refreshu | local | `go test ./internal/specflow/watchspecs/ -run '^TestNewSpecListedWithinFiveSeconds$' -count=1` | ✅ PASS TestNewSpecListedWithinFiveSeconds |
 | G16 | Must not 3: `agentink-cli` zwraca 1, 2, 3 albo przekracza termin po zapisie → zapis lokalny bez drugiej linii logu; `bump done doing` → lokalnie, `status: doing` zostaje; odmowa 409 → błąd bez zapisu | local | `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh .agents/skills/spec-flow/scripts/flow.test.sh` | ✅ bash i zsh: „flow.sh: all checks passed” ×2 |
-| G16b | D6: prawdziwy `bin/agentink-service` na tymczasowym katalogu danych, zarejestrowana kopia repo: `bump` → `agentink-cli spec ls` od razu nowa kolumna, zdarzenie z `origin: flow`, kopista nic nie pisze; agentink-service z kopistą włączonym i nagrywającym stubem `AGENTINK_OBSIDIAN_BIN`, `flow.sh` z stubem `obsidian` na PATH i `SPEC_VAULT_DIR` w katalogu tymczasowym — prawdziwy vault `Manager` nietknięty (P6) | local | `just flow-ink-e2e` | ✅ `flow-ink-e2e: ZZ-1 in qa at once, origin flow in the event log, copier silent, vault written by flow.sh` |
+| G16b | D6: prawdziwy `bin/agentinkd` na tymczasowym katalogu danych, zarejestrowana kopia repo: `bump` → `agentink-cli spec ls` od razu nowa kolumna, zdarzenie z `origin: flow`, kopista nic nie pisze; agentinkd z kopistą włączonym i nagrywającym stubem `AGENTINK_OBSIDIAN_BIN`, `flow.sh` z stubem `obsidian` na PATH i `SPEC_VAULT_DIR` w katalogu tymczasowym — prawdziwy vault `Manager` nietknięty (P6) | local | `just flow-ink-e2e` | ✅ `flow-ink-e2e: ZZ-1 in qa at once, origin flow in the event log, copier silent, vault written by flow.sh` |
 | G17 | AQ2 A: zdarzenia `move`, `created`, `level` z `origin: flow` nie wywołują zapisu kopisty; z panelu — wywołują | local | `go test ./internal/specflow/obsidianbackup/ -run '^TestSkipsFlowOriginChanges$' -count=1` | ✅ PASS TestSkipsFlowOriginChanges |
 | G15b | P9: odczyt zarchiwizowanego specu w trakcie skanu `watchspecs` bez zakleszczenia | local | `go test ./internal/specflow/watchspecs/ -run '^TestScanDoesNotDeadlockRefreshSpec$' -count=1 -timeout 30s` | ✅ PASS TestScanDoesNotDeadlockRefreshSpec |
 | G11b | P8: `GET …/activity` i strumień na TCP z `--http-allow-any` → 403; na sockecie → 200 | local | `go test ./internal/app/ -run '^TestActivityReadGuardedOnTCP$' -count=1` | ✅ PASS TestActivityReadGuardedOnTCP |
@@ -62,9 +62,9 @@ Spec-flow reports moves, levels and new specs through `ink … --origin flow`, a
 - D4 (Q4, AQ2) Spec-flow and the hub → skills go through `agentink-cli` and the hub rescans `docs/specs/`; `flow.sh` still writes the board, and the copier skips `origin: flow` · ADR 0016 §7
 - D5 (Q6, AQ1) Where history lives → one file per mission until deleted by hand; only state changes go into `events.jsonl` · ADR 0016 §3
 - D6 (AQ3) agy hooks → the hub writes `<cwd>/.agents/hooks.json`, excluded from git · ADR 0016 §2
-- D7 (AQ4) agentink-service down → the record is lost and the timeline shows a gap; no spool (ADR 0005 stands) · ADR 0016 §6
+- D7 (AQ4) agentinkd down → the record is lost and the timeline shows a gap; no spool (ADR 0005 stands) · ADR 0016 §6
 - D8 (AQ6) Scout → the timeline is in the expedition panel as well, in this spec
-- D9 (DQ2–DQ4) Redaction rules and the older-agentink-service fallback → ADR 0016 §1 and *Surfaces*
+- D9 (DQ2–DQ4) Redaction rules and the older-agentinkd fallback → ADR 0016 §1 and *Surfaces*
 
 ## Open
 - Live smoke `turn_end` wait: it greps compact JSON and always waits 180 s → `docs/plans/dogfooding-hub.md` (INK-8 entry)
@@ -93,7 +93,7 @@ Working notes: `git show 14bd314:docs/specs/INK-8-real-time-mission-activity-tra
 - 2026-12-16 00:04 — answered: RQ1 A, RQ2 B probe done
 - 2026-12-16 00:11 — researcher done: RQ1 A, RQ2 B probe (claude --settings/--plugin-dir hooks fire; agy only .agents/hooks.json, no permission/end signal); B1 INK-2 lock/verification to the architect
 - 2026-12-16 00:13 — architect started
-- 2026-12-16 00:34 — 7 questions waiting on the user (agentink-service down: asked in chat, ## Clarify)
+- 2026-12-16 00:34 — 7 questions waiting on the user (agentinkd down: asked in chat, ## Clarify)
 - 2026-12-16 00:39 — answered
 - 2026-12-16 00:51 — architect done: ADR 0016 proposed, contract, 14 tasks/27 gate rows; AQ1–AQ7 answered (AQ6 B); precondition: scout committed first
 - 2026-12-16 00:54 — 1 question waiting on the user: DQ1 build base (scout uncommitted)
@@ -102,7 +102,7 @@ Working notes: `git show 14bd314:docs/specs/INK-8-real-time-mission-activity-tra
 - 2026-12-16 08:09 — answered
 - 2026-12-16 08:51 — 1 question waiting on the user (DQ3 closing redaction)
 - 2026-12-16 09:06 — answered
-- 2026-12-16 09:45 — 1 question waiting on the user (DQ4 closing the older-agentink-service line)
+- 2026-12-16 09:45 — 1 question waiting on the user (DQ4 closing the older-agentinkd line)
 - 2026-12-16 09:46 — answered
 - 2026-12-16 09:51 — developer done: 769bd05 feat(agents): real-time mission activity tracking and history (INK-8)
 - 2026-12-16 10:31 — gate started

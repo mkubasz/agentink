@@ -18,7 +18,7 @@ tags: [spec/INK-40, step/analyst, branch/develop, status/todo]
 
 ## Summary
 
-Deliver the existing AgentInk workspace as a Tauri 2 application for Linux (Pop!_OS first), macOS and Windows and as a containerized hub for local k3d and operator-managed K3s/Kubernetes. Both editions keep DuckDB embedded in `agentink-service`, never in a separate database service.
+Deliver the existing AgentInk workspace as a Tauri 2 application for Linux (Pop!_OS first), macOS and Windows and as a containerized hub for local k3d and operator-managed K3s/Kubernetes. Both editions keep DuckDB embedded in `agentinkd`, never in a separate database service.
 
 ## Scope and constraints
 
@@ -26,7 +26,7 @@ This is a requirements draft, not a release record. The target is assumed to be 
 
 - Preserve the [Go hub and embedded panel](../../internal/app/app.go), CLI, HTTP API, server-sent events (SSE) and existing project formats. Do not fork the UI or rewrite the Go backend in Rust.
 - Respect [ADR 0012](../adr/0012-browser-hub-domain-duckdb-index-and-direct-answers.md): the [DuckDB index](../../internal/platform/duckindex/duckindex.go) is disposable. The hub rebuilds it from event logs and workspace files. A database file alone is not a backup.
-- “Do not create DuckDB” means no standalone server, sidecar, separate database chart, prebuilt database file or deployment-time database initialization job. `agentink-service` creates or rebuilds its own `hub.duckdb` at runtime. No actual user database is to be created while drafting or building packages.
+- “Do not create DuckDB” means no standalone server, sidecar, separate database chart, prebuilt database file or deployment-time database initialization job. `agentinkd` creates or rebuilds its own `hub.duckdb` at runtime. No actual user database is to be created while drafting or building packages.
 - One live writer per data directory. No desktop and container process may share a writable data directory. Distributed execution does not imply active-active database writers.
 
 ## Desktop edition
@@ -42,16 +42,16 @@ This is a requirements draft, not a release record. The target is assumed to be 
 | `ui/tauri/src/platform/` | Select `linux.rs`, `macos.rs` or `windows.rs` at compile time for native integration only. |
 | `ui/tauri/capabilities/`, `ui/tauri/icons/` | Minimal window permissions and application icons. |
 | `ui/tauri/binaries/` | Generated, untracked target-specific Go executables. |
-| `cmd/agentink-service/`, `cmd/agentink-cli/` | Existing Go hub and CLI sources. Keep private transport selection in the Go platform layer, not the UI. |
-| `internal/web/assets/` | Existing HTML, CSS and JavaScript served by `agentink-service`. Load the verified local origin to preserve same-origin API calls and SSE. Do not maintain a second frontend. |
+| `cmd/agentinkd/`, `cmd/agentink-cli/` | Existing Go hub and CLI sources. Keep private transport selection in the Go platform layer, not the UI. |
+| `internal/web/assets/` | Existing HTML, CSS and JavaScript served by `agentinkd`. Load the verified local origin to preserve same-origin API calls and SSE. Do not maintain a second frontend. |
 | `deploy/linux/`, `deploy/macos/`, `deploy/windows/` | Platform packaging scripts and installer metadata, separate from shell code. |
-| `justfile` | Desktop-specific build, test and packaging recipes, separate from `just build` for `agentink-cli` and `agentink-service`. |
+| `justfile` | Desktop-specific build, test and packaging recipes, separate from `just build` for `agentink-cli` and `agentinkd`. |
 
 ### Sidecar build and runtime contract
 
-Build `agentink-service` and `agentink-cli` from the same revision for the **target**, not the build host. Verify the DuckDB/CGO toolchain for each target. Configure Tauri [`bundle.externalBin`](https://v2.tauri.app/develop/sidecar/) with `binaries/agentink-service` and `binaries/agentink-cli`. Stage each as `<name>-<Rust target triple>` with `.exe` on Windows, for example `agentink-service-aarch64-apple-darwin` or `agentink-service-x86_64-pc-windows-msvc.exe`. Fail packaging on missing, mismatched or stale binaries.
+Build `agentinkd` and `agentink-cli` from the same revision for the **target**, not the build host. Verify the DuckDB/CGO toolchain for each target. Configure Tauri [`bundle.externalBin`](https://v2.tauri.app/develop/sidecar/) with `binaries/agentinkd` and `binaries/agentink-cli`. Stage each as `<name>-<Rust target triple>` with `.exe` on Windows, for example `agentinkd-aarch64-apple-darwin` or `agentinkd-x86_64-pc-windows-msvc.exe`. Fail packaging on missing, mismatched or stale binaries.
 
-Only Rust may start the bundled `agentink-service` by logical name; never resolve it from `PATH` or grant shell execution to web content. `agentink-cli` is an on-demand CLI, not a second daemon. Reuse a compatible hub before spawning. Verify the same-user private endpoint and bind the WebView origin to that verified hub. Use Unix sockets on Linux/macOS and a user-restricted named pipe on Windows. The current [Go listener](../../internal/platform/httpapi/httpapi.go) and [client](../../internal/platform/client/client.go) need a Windows transport before claiming support.
+Only Rust may start the bundled `agentinkd` by logical name; never resolve it from `PATH` or grant shell execution to web content. `agentink-cli` is an on-demand CLI, not a second daemon. Reuse a compatible hub before spawning. Verify the same-user private endpoint and bind the WebView origin to that verified hub. Use Unix sockets on Linux/macOS and a user-restricted named pipe on Windows. The current [Go listener](../../internal/platform/httpapi/httpapi.go) and [client](../../internal/platform/client/client.go) need a Windows transport before claiming support.
 
 ### Linux desktop sessions
 
@@ -61,9 +61,9 @@ Let GTK select the display backend for the active session. Do not force X11 or r
 
 ### Launch and ownership
 
-1. Provide an `agentink-desktop` executable, launcher entry and icon. Target Pop!_OS on x86-64 first. Use a Tauri window with WebKitGTK on Linux, WKWebView on macOS or WebView2 on Windows, not an external browser.
-2. Bundle version-matched `agentink-service`, `agentink-cli` and the existing UI. A packaged user must not need Go, Rust, Node, mise, Git or a source checkout just to open the workspace. “Binary” means one application entry point; it does not require statically linking the WebView or merging the Go and Rust processes.
-3. Require `agentink-service` to acquire a per-profile writer lock before opening the index or replacing an endpoint. Verify the private endpoint, version and data directory, not just the HTTP port. An incompatible hub or occupied unrelated port must produce an actionable error without starting a competing writer.
+1. Provide an `agentink-tauri` executable, launcher entry and icon. Target Pop!_OS on x86-64 first. Use a Tauri window with WebKitGTK on Linux, WKWebView on macOS or WebView2 on Windows, not an external browser.
+2. Bundle version-matched `agentinkd`, `agentink-cli` and the existing UI. A packaged user must not need Go, Rust, Node, mise, Git or a source checkout just to open the workspace. “Binary” means one application entry point; it does not require statically linking the WebView or merging the Go and Rust processes.
+3. Require `agentinkd` to acquire a per-profile writer lock before opening the index or replacing an endpoint. Verify the private endpoint, version and data directory, not just the HTTP port. An incompatible hub or occupied unrelated port must produce an actionable error without starting a competing writer.
 4. If no hub exists, launch a managed child, wait for readiness with a bounded timeout, then show the local UI. Keep loopback, origin, content security and private administration route restrictions. External sites must not inherit desktop capabilities.
 5. A second launch requests activation of the existing window using the launcher's activation token when available. If the compositor declines focus, keep the original window and do not start another window or hub. On exit, shut down only a child owned by this session; never stop a pre-existing user or system service. Handle startup failure, child crash and restart without silently creating a new empty profile.
 
@@ -96,9 +96,9 @@ Maximize reuse of existing modules. Publish a capability matrix for **each** art
 
 ## Container edition
 
-Provide a versioned Docker/OCI application image independently runnable with Docker and reused unchanged by both Kubernetes profiles. Build `agentink-service` with CGO and compatible DuckDB libraries. Include `agentink-cli`, embedded web assets, required runtime libraries, CA certificates, Typst and fonts; inventory optional extensions and Python components separately. Do not ship a desktop shell, developer toolchain, user configuration, tokens, project data or populated database in the runtime image.
+Provide a versioned Docker/OCI application image independently runnable with Docker and reused unchanged by both Kubernetes profiles. Build `agentinkd` with CGO and compatible DuckDB libraries. Include `agentink-cli`, embedded web assets, required runtime libraries, CA certificates, Typst and fonts; inventory optional extensions and Python components separately. Do not ship a desktop shell, developer toolchain, user configuration, tokens, project data or populated database in the runtime image.
 
-- Run as a non-root identity with a writable data mount at `/var/lib/agentink`, a private socket at `/run/agentink/agentink-service.sock`, and explicit scratch space. Keep `hub.duckdb` **inside the application container's mounted data directory**. Persist event logs, attachments, reports, and other durable state across container replacement.
+- Run as a non-root identity with a writable data mount at `/var/lib/agentink`, a private socket at `/run/agentink/agentinkd.sock`, and explicit scratch space. Keep `hub.duckdb` **inside the application container's mounted data directory**. Persist event logs, attachments, reports, and other durable state across container replacement.
 - Supply a standalone Docker example under `deploy/` with persistent storage, selected workspace mounts, bounded shutdown and a local-only access path. A published port alone cannot reach a listener bound to container loopback. Verify the transport and Host/Origin handling; do not disable the current request guards.
 - Keep registered workspace paths stable and separately recoverable. Document permissions, read-only behavior, backup, restore, upgrade and rollback. Never package an operator's home directory. Use runtime secret mounts or an approved secret store, not build arguments or committed values.
 - Provide startup, readiness and liveness checks using `/healthz/ready` and `/healthz/live`. Allow replay and index reconstruction before routing traffic. Drain on SIGTERM, close the index, and tolerate restart without losing acknowledged events.
@@ -113,11 +113,11 @@ Operator UI                          Pod-local agentink-cli CLI
   |                                    |
   v                                    v
 AgentInk hub pod, exactly one writer per profile
-  agentink-service + embedded web UI + in-process DuckDB
+  agentinkd + embedded web UI + in-process DuckDB
   |-- persistent volume: event logs, artifacts, hub.duckdb
   |-- selected persistent project workspaces
   `-- bounded job interface --> independent workers on eligible nodes
-                             --> results returned to agentink-service for persistence
+                             --> results returned to agentinkd for persistence
 ```
 
 Distribute **work**, not writes to the same DuckDB file. A single pod on a multi-node cluster is a deployment milestone, not proof of distributed execution. The distributed acceptance scenario requires a real cross-node job with a synthetic input, bounded retries, idempotent result handling and recovery after worker loss. Workers receive scoped inputs and return results; they never open `hub.duckdb`, append to the event log or mount the hub's private state.
@@ -146,7 +146,7 @@ These are future verification scenarios, not recorded passes. Use synthetic data
 | D2 | Second launch, existing hub, unrelated occupied port, child crash and quit preserve the correct profile and leave no orphaned managed writer. |
 | D3 | Across upgrades and offline migration, project and event counts match. With the hub stopped, losing only the disposable index in a test profile does not lose durable records. Verify Flatpak portal denial and private storage. |
 | D4 | For each listed Wayland session, record the compositor and actual GTK backend. Verify native Wayland launch (XWayland does not count), relaunch, resize or tiling, fractional scaling, clipboard and file selection. Record unavailable sessions as untested. |
-| D5 | On each target OS, verify installed binary architecture and version, launch without `agentink-service` on `PATH`, check private IPC and confirm exit stops only the owned child. Reject a missing or wrong-target sidecar during packaging. |
+| D5 | On each target OS, verify installed binary architecture and version, launch without `agentinkd` on `PATH`, check private IPC and confirm exit stops only the owned child. Reject a missing or wrong-target sidecar during packaging. |
 | C1 | The same OCI digest runs standalone and on both cluster profiles. Replacing the container preserves acknowledged changes. No database service or database initialization job exists. |
 | K1 | Provision k3d twice without duplication, verify the named namespace, replace the hub pod, and demonstrate that simultaneous writer startup is refused before index initialization. |
 | K2 | On an approved K3s/Kubernetes target, verify namespace isolation, storage, restart, backup/restore and rollback. An invalid context must fail without modifying another cluster. |

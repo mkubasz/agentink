@@ -197,18 +197,18 @@ Dla CLI sprawdź ścieżkę programu i model. Dla HTTP zweryfikuj adres bazowy, 
 Otwórz *Estate Steward* przyciskiem na pasku lub skrótem Ctrl+. / Cmd+. W menu *+ Add* wybierz załącznik albo kontekst aktywnej karty. Sprawdź, co wysyłasz, szczególnie dla zewnętrznego modelu.
 
 *Visualization Studio* oferuje graf wiedzy, precedensy, mapę wpływu i płótno AI. *Refine with Steward* służy do dopracowania wizualizacji, *Attach to Chat* do przekazania jej w rozmowie. *Stop* zatrzymuje generowanie, nie cofa wykonanych operacji.
-#chapter("06   /   SYSTEM","Komunikacja między aplikacjami",[Klient wyświetla dane lub wysyła polecenia. Usługa agentink-service obsługuje projekt. Opcjonalny sandbox izoluje kod notatnika, a nie cały panel ani proces agenta Scout.])
+#chapter("06   /   SYSTEM","Komunikacja między aplikacjami",[Klient wyświetla dane lub wysyła polecenia. Usługa agentinkd obsługuje projekt. Opcjonalny sandbox izoluje kod notatnika, a nie cały panel ani proces agenta Scout.])
 #image("agentink-komunikacja.png",width:100%,alt:"Przeglądarka i WebView używają HTTP i SSE, agentink-cli używa gniazda Unix. Hub steruje OpenShell, a przeglądarka łączy się z Marimo przez lokalny port.")
 == Jak czytać połączenia
 *Klienci.* Panel pobiera dane przez HTTP i odbiera powiadomienia przez SSE. Na Linuksie klient terminalowy korzysta z gniazda Unix. Schemat pokazuje jedną instancję — Desktop i Web mogą uruchamiać osobne huby.
 
-*Usługa.* To agentink-service zapisuje historię i obsługuje indeks. OpenShell na hoście odpowiada za uruchomienie laboratorium i przekierowanie portu.
+*Usługa.* To agentinkd zapisuje historię i obsługuje indeks. OpenShell na hoście odpowiada za uruchomienie laboratorium i przekierowanie portu.
 
 *Linia przerywana.* Po starcie środowiska przeglądarka łączy się z edytorem Marimo przez lokalny port. Działający panel nie oznacza, że działa także notatnik.
 #chapter("06   /   SYSTEM","Jak działa AgentInk",[Panel WWW i okno desktopowe korzystają z usług huba. Klient terminalowy komunikuje się z nim lokalnie. Żaden z tych klientów nie powinien sam zapisywać indeksu DuckDB.])
 #grid(columns:(1fr,1fr,1fr),gutter:6pt,node([Desktop • WebView]),node([Przeglądarka]),node([Terminal • agentink-cli]),node([HTTP i SSE]),node([HTTP i SSE]),node([Lokalne IPC]))
 #down
-#node([agentink-service   /   API, obsługa poleceń i zdarzenia],dark:true)
+#node([agentinkd   /   API, obsługa poleceń i zdarzenia],dark:true)
 #down
 #grid(columns:(1fr,1fr,1fr),gutter:6pt,node([Historia JSONL]),node([Repozytoria i pliki]),node([Integracje agentów]))
 #down
@@ -218,7 +218,7 @@ Otwórz *Estate Steward* przyciskiem na pasku lub skrótem Ctrl+. / Cmd+. W menu
 + Panel wysyła odpowiedź do API. Hub aktualizuje stan, a strumień SSE informuje otwarte widoki o zmianie.
 + Jeśli działa odpowiednia integracja, oddzielny mechanizm przekazuje odpowiedź do sesji agenta. Później decyzja może zasilić analizę Knowledge.
 == Gdzie szukać w kodzie
-#rows([`cmd/agentink-service`, `cmd/agentink-cli`],[Start usługi oraz obsługa poleceń użytkownika i agentów.],[`internal/app`],[Łączenie usług, magazynów danych i integracji.],[`internal/web`],[Panel osadzony w aplikacji, zasoby, widoki i komunikacja z API.],[`internal/platform`],[Konfiguracja, transport, magazyny i indeks.])
+#rows([`cmd/agentinkd`, `cmd/agentink-cli`],[Start usługi oraz obsługa poleceń użytkownika i agentów.],[`internal/app`],[Łączenie usług, magazynów danych i integracji.],[`internal/web`],[Panel osadzony w aplikacji, zasoby, widoki i komunikacja z API.],[`internal/platform`],[Konfiguracja, transport, magazyny i indeks.])
 #chapter("06   /   SYSTEM","Uruchomienie i instalacja",[Najpierw wybierz sposób uruchomienia. Ten sam komputer może mieć kilka niezależnych katalogów danych. Instalacja pakietu nie scala ich zawartości.])
 == Linux — wybór wariantu
 #rows([Web użytkownika],[Instalator archiwum lub Web AppImage uruchamia usługę użytkownika. Wybierz, jeśli projekty znajdują się w Twoim katalogu domowym.],[Web DEB],[Uruchamia usługę systemową z własną tożsamością. Ochrona katalogów domowych może uniemożliwić odczyt prywatnego repozytorium.],[Desktop Tauri],[Okno korzysta z systemowego WebView i lokalnego procesu huba. Linux wymaga rodziny GTK 3 i WebKitGTK 4.1.],[Wails i GPUI],[Warianty rozwojowe. Wails korzysta z GTK 4 i WebKitGTK 6.0. GPUI wymaga m.in. Vulkan, a eksperymentalny WebView również X11 lub XWayland.])
@@ -227,7 +227,7 @@ Otwórz *Estate Steward* przyciskiem na pasku lub skrótem Ctrl+. / Cmd+. W menu
 #tip([Port nie identyfikuje profilu],[Domyślny Web słucha na 127.0.0.1:11975. Desktop może używać portu przydzielonego przy starcie. Nie kieruj CLI do przypadkowej usługi tylko dlatego, że odpowiada na HTTP.])
 Na macOS Tauri używa WKWebView, na Windows WebView2. Nie jest to potwierdzenie gotowości pakietów na tych platformach. Szczegóły wydań i wymagań zawiera nota `installers.md`.
 #chapter("06   /   SYSTEM","Dane i kopie zapasowe",[Najpierw odczytaj Settings → About → Data directory. Poniżej znajdują się domyślne ścieżki Linuksa, a nie wynik inspekcji Twojego profilu.])
-#rows([Bezpośredni agentink-service],[`~/.local/share/agentink`],[Tauri],[`~/.local/share/com.aispiritlabs.agentink/hub/data`],[Wails / GPUI],[W ścieżce Tauri dodaj `.wails` albo `.gpui` po `agentink`, przed `/hub/data`.],[Web użytkownika],[`~/.local/state/agentink-web`],[Web DEB],[`/var/lib/agentink-web`],[Ręczna usługa],[`/var/lib/agentink`])
+#rows([Bezpośredni agentinkd],[`~/.local/share/agentink`],[Tauri],[`~/.local/share/com.aispiritlabs.agentink/hub/data`],[Wails / GPUI],[W ścieżce Tauri dodaj `.wails` albo `.gpui` po `agentink`, przed `/hub/data`.],[Web użytkownika],[`~/.local/state/agentink-web`],[Web DEB],[`/var/lib/agentink-web`],[Ręczna usługa],[`/var/lib/agentink`])
 Zmienne XDG mogą zmienić katalogi bazowe. Przy starcie bezpośrednim `--data` i `--socket` mają pierwszeństwo nad odpowiednimi zmiennymi środowiskowymi. Tryb `--preview` jest tymczasowy.
 == Co zachować
 #path([Zatrzymaj zapis],[Skopiuj profil i repozytoria],[Sprawdź odtworzenie])
@@ -250,8 +250,8 @@ Nazwane profile użytkownika opisane w ADR 0043, współdzielenie huba między k
   show raw: set text(font:"Fira Mono",size:8.6pt,hyphenate:false)
   table(columns:(45%,55%),stroke:none,inset:7pt,fill:(x,y)=>if x==0 {navy} else if calc.even(y) {mist} else {rgb("#f5f8fa")},..items.pos().enumerate().map(((i,v))=>if calc.even(i) {text(font:"Fira Mono",size:8.6pt,fill:white,v)} else {v}))
 }
-#chapter("07   /   TERMINAL","agentink-cli — klient napisany w Go",[Program agentink-cli wysyła polecenia do lokalnego huba agentink-service. To klient, nie drugi serwer. Nie otwiera bezpośrednio pliku DuckDB.])
-#path([Terminal • agentink-cli],[Gniazdo Unix],[Hub • agentink-service])
+#chapter("07   /   TERMINAL","agentink-cli — klient napisany w Go",[Program agentink-cli wysyła polecenia do lokalnego huba agentinkd. To klient, nie drugi serwer. Nie otwiera bezpośrednio pliku DuckDB.])
+#path([Terminal • agentink-cli],[Gniazdo Unix],[Hub • agentinkd])
 == Pierwsze sprawdzenie
 #clirows([`agentink-cli help`],[Wyświetl wbudowany wykaz poleceń. Działają również -h oraz `--help`.],[`agentink-cli version`],[Sprawdź wersję klienta. Nie jest to test połączenia z hubem.],[`agentink-cli status`],[Sprawdź dostępność usługi i liczbę projektów oraz pytań.],[`agentink-cli project list`],[Porównaj listę repozytoriów z widokiem World Map.],[`agentink-cli --json inbox`],[Pobierz otwarte pytania w postaci JSON do dalszego przetwarzania.])
 == Flagi globalne
@@ -259,7 +259,7 @@ Przed nazwą polecenia można wskazać `--socket PATH` (gniazdo wybranej instanc
 
 Przykład dla usługi Web użytkownika na Linuksie:
 
-`agentink-cli --socket "$XDG_RUNTIME_DIR/agentink-web/agentink-service.sock" status`
+`agentink-cli --socket "$XDG_RUNTIME_DIR/agentink-web/agentinkd.sock" status`
 == Kody zakończenia
 #rows([0   /   1],[Sukces lub błąd wykonania. Adapter hook ma osobną regułę opisaną dalej.],[2   /   3],[Błędne wywołanie lub niedostępność huba, w tym przekroczenie limitu żądania.],[4],[Nie ma jeszcze odpowiedzi. Zachowaj identyfikator pytania zamiast tworzyć duplikat.])
 #tip([Notacja],[W kolejnych tabelach P oznacza identyfikator projektu, ID — identyfikator obiektu w danym wierszu. Zastąp je własnymi wartościami. Znak - zamiast pliku oznacza standardowe wejście tam, gdzie jest obsługiwane.])

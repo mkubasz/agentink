@@ -67,12 +67,13 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 
 Status moves from *proposed* to *accepted* at the spec's close, after the gate
 is green (see `docs/specs/README.md`).
-| [0027](0027-kubernetes-deployment.md) | Kubernetes deployment (k3d, k3s, k8s) behind Traefik, with a trusted-proxy mode in agentink-service | proposed |
+| [0027](0027-kubernetes-deployment.md) | Kubernetes deployment (k3d, k3s, k8s) behind Traefik, with a trusted-proxy mode in agentinkd | proposed |
 | [0030](0030-campaigns-as-a-world-owned-module.md) | Campaigns as a world-owned module on top of Scout expeditions | proposed |
 | [0031](0031-encoder-inference-server-and-openshell-exposure.md) | Encoder inference server, OpenShell sandbox and in-cluster exposure | proposed |
 | [0032](0032-cities-are-projects-anchored-to-a-map-place.md) | Cities are projects anchored to a map place | proposed |
 | [0043](0043-named-profiles-per-os-user.md) | Named profiles per OS user | proposed |
-| [0044](0044-rename-ink-and-inkd-binaries.md) | Rename the `ink` and `inkd` binaries to `agentink-cli` and `agentink-service` | proposed |
+| [0044](0044-rename-ink-and-inkd-binaries.md) | Rename the `ink` and `inkd` binaries to `agentink-cli` and `agentinkd` | proposed |
+| [0045](0045-agentinkd-and-named-ui-binaries.md) | Name the hub `agentinkd` and the UI shells `agentink-tauri`, `agentink-wails`, `agentink-gpui` | proposed |
 | [0035](0035-universal-sandbox-manager-and-driver-contract.md) | Universal sandbox manager, engines, drivers and the `internal/sandboxes` namespace | proposed |
 | [0036](0036-sandbox-catalog-templates-and-the-scout-example.md) | Sandbox catalog: classes, templates, policies, targets, and Scout Lab as an example template | proposed |
 | [0037](0037-sandbox-state-store-sqlite-and-etcd.md) | Sandbox control-plane state: a `StateStore` port with SQLite (default) and etcd adapters | proposed |

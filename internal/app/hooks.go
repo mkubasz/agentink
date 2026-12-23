@@ -299,7 +299,7 @@ func (a *App) observe(rt agentsdomain.Runtime) agentsdomain.Runtime {
 	})
 }
 
-// inkBin is AGENTINK_BIN, else the `agentink-cli` beside agentink-service, else `agentink-cli` on PATH.
+// inkBin is AGENTINK_BIN, else the `agentink-cli` beside agentinkd, else `agentink-cli` on PATH.
 func (a *App) inkBin() string {
 	if a.cfg.InkBin != "" {
 		return a.cfg.InkBin

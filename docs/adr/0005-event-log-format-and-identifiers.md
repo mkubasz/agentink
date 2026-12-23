@@ -54,15 +54,15 @@ would force byte mode. Honest sizes: ULID gives a 33-character payload,
 UUIDv7 printed as 32 uppercase hex digits would give 39, one QR version apart.
 That is a taste difference, so the choice was not put to the owner.
 
-**Single writer (D3, decided by the architect; forced by the brief's in-process bus).** Only `agentink-service` appends. The `agentink-cli` CLI talks
-to `agentink-service` over a Unix socket (`$XDG_RUNTIME_DIR/agentink.sock`, JSON over HTTP;
-`--socket` / `AGENTINK_SOCKET` to change) and never opens the log. When `agentink-service`
+**Single writer (D3, decided by the architect; forced by the brief's in-process bus).** Only `agentinkd` appends. The `agentink-cli` CLI talks
+to `agentinkd` over a Unix socket (`$XDG_RUNTIME_DIR/agentink.sock`, JSON over HTTP;
+`--socket` / `AGENTINK_SOCKET` to change) and never opens the log. When `agentinkd`
 is not running, `agentink-cli ask` fails fast with exit code 3 and the line
-`agentink-service is not running: start it with 'agentink-service' (or 'agentink-cli status')`. Appends are
+`agentinkd is not running: start it with 'agentinkd' (or 'agentink-cli status')`. Appends are
 `write` + `fsync` under one mutex in the daemon; the bus fans out only after
 the fsync returned.
 
-**Projections (D9, confirmed by the owner on 2026-11-01: "1A").** `agentink-service`
+**Projections (D9, confirmed by the owner on 2026-11-01: "1A").** `agentinkd`
 holds its projections (the inbox, the project board, the open deliveries) in
 memory and rebuilds them from the logs at start; `agentink-cli inbox` asks the daemon.
 No SQLite. **DuckDB** is the query engine over the same JSONL files for
@@ -84,7 +84,7 @@ extension is tried first, a Qdrant server only if it does not suffice.
   because any agent edit elsewhere in the file would reject every answer
   written minutes later on the reader.
 - **Every process appends with `flock`** (D3 B): `agentink-cli` would work while
-  `agentink-service` is down, but two writers need a lock protocol, the in-process bus
+  `agentinkd` is down, but two writers need a lock protocol, the in-process bus
   loses its meaning, and `--wait` needs the daemon anyway.
 - **A spool directory for `agentink-cli ask` while the daemon is down** (D3 C): more
   state to reconcile; deferred until there is evidence the daemon is often

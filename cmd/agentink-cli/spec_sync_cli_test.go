@@ -23,7 +23,7 @@ func TestSpecSync_GlobalEmbeddedOfflineAndJSON(t *testing.T) {
 
 	mkdirAllTest(t, filepath.Join(home, ".claude"), filepath.Join(home, ".gemini", "antigravity-cli"))
 
-	// Works offline (unreachable socket) because global sync does not need agentink-service.
+	// Works offline (unreachable socket) because global sync does not need agentinkd.
 	r := ink("/tmp/ink-offline.sock", env, home, "", testCmdSpec, testSubcmdSync, "--dry-run")
 	if r.code != exitOK || !strings.Contains(r.stdout, "dry-run: 2 target(s) from embedded") {
 		t.Fatalf("dry-run: %+v", r)

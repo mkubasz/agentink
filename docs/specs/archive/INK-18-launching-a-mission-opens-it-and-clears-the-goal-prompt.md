@@ -26,12 +26,12 @@ Przy okazji lint Go wrócił do zera, trzy losowo padające testy są stabilne, 
 - `bfd9159` test: stop three Go tests from failing at random
 - `eee25c3` fix(knowledge): never read a spec outside its repository
 - `a020fb3` fix(ui): open the launched mission and empty the goal prompt
-- Live after `agentink-service` is rebuilt and restarted; the panel is embedded in the binary.
+- Live after `agentinkd` is rebuilt and restarted; the panel is embedded in the binary.
 - CI: not run, `main` not pushed. Local, tree `54f38132`: `just gate` rc 0 twice, `just race` rc 0, `just web-test` 71/71.
 
 | Behaviour | Where | Command | Result |
 |---|---|---|---|
-| Launch from Village: Missions opens on the new mission, the next dialog has an empty prompt; a failed launch keeps the dialog and the prompt | local: real `agentink-service` + fake Rex, real browser | `agent-browser` run against a temporary `agentink-service` | ✅ 2026-12-19 15:41: from Village, filter on another project: `#missions`, "Row one" selected, dialog closed, next dialog's prompt `""`; failed launch: dialog open, prompt "Row failing" kept |
+| Launch from Village: Missions opens on the new mission, the next dialog has an empty prompt; a failed launch keeps the dialog and the prompt | local: real `agentinkd` + fake Rex, real browser | `agent-browser` run against a temporary `agentinkd` | ✅ 2026-12-19 15:41: from Village, filter on another project: `#missions`, "Row one" selected, dialog closed, next dialog's prompt `""`; failed launch: dialog open, prompt "Row failing" kept |
 
 ## Decisions
 - D1 red lint and unstable Go tests before the commit → clean them up first, then commit (owner, 2026-12-19)

@@ -11,7 +11,7 @@
 The owner's architecture draft gives the sandbox controller a *local state store* with one contract
 (commit intent and operations, claim work, observe changes, recover) and two deployment profiles: a local
 **etcd** service, or an **embedded DuckDB** file for a single process (its "profile B"). The owner decided
-that everything runs in `agentink-service` (no `sandboxd`), that etcd would be a new service to install,
+that everything runs in `agentinkd` (no `sandboxd`), that etcd would be a new service to install,
 run and back up, and that an embedded SQLite database is acceptable in its place.
 
 `hub.duckdb` cannot hold this state: it is a disposable index rebuilt on every start and deleted when stale
@@ -38,7 +38,7 @@ resume (the draft's "change of profile" procedure). Items 1 to 7 describe SQLite
    `SandboxService` port, the API and the published `sandbox.*` events.
 
 1. **Profile B of the draft, on SQLite.** One database file, `sandboxes.sqlite`, in the profile's data
-   directory (ADR 0043), opened for writing only by the `agentink-service` of that profile (the profile
+   directory (ADR 0043), opened for writing only by the `agentinkd` of that profile (the profile
    data lock already guarantees one hub per profile). The API handlers and the controller share the
    process, so coordination is a single transaction, as in the draft.
 2. **Driver:** `modernc.org/sqlite`, pure Go, through `database/sql`, so the service keeps cross-compiling

@@ -413,7 +413,7 @@ func TestDeliverAnswer_WorkerPoolRunsDistinctTargetsConcurrently(t *testing.T) {
 	}
 }
 
-// While agentink-service's own REX_BLOCK is a live pane, rex looks for --block only in that
+// While agentinkd's own REX_BLOCK is a live pane, rex looks for --block only in that
 // pane's session, so a wake that names the block alone misses every other one.
 func TestDeliverAnswer_NamesTheSessionOfTheBlock(t *testing.T) {
 	t.Parallel()

@@ -273,7 +273,7 @@ move_card() {                                    # $1 = column, $2 = " " or "x"
 
 # --- the hub (INK-8 R16) -----------------------------------------------------------
 
-# The spec file is written through agentink-cli when this repository is a project agentink-service knows,
+# The spec file is written through agentink-cli when this repository is a project agentinkd knows,
 # so the board moves at once; the vault stays flow.sh's (the hub skips origin flow).
 ink_bin() {
   if [ -n "${AGENTINK_BIN:-}" ]; then echo "$AGENTINK_BIN"
@@ -293,14 +293,14 @@ hub_write() {
   esac
   [ -n "$(ink_bin)" ] || return 2
   out=$(ink_call project list 2>/dev/null); rc=$?
-  [ $rc -eq 0 ] || { echo "spec-flow: agentink-service did not answer (agentink-cli exit $rc): writing locally" >&2; return 2; }
+  [ $rc -eq 0 ] || { echo "spec-flow: agentinkd did not answer (agentink-cli exit $rc): writing locally" >&2; return 2; }
   slug=$(printf '%s\n' "$out" | awk -v r="$REPO" '{i=index($0, " " r); if (i > 0 && substr($0, i+1) == r) {print $1; exit}}')
   [ -n "$slug" ] || return 2
   ink_call "$@" --project "$slug" --origin flow >/dev/null; rc=$?
   case $rc in
     0) return 0;;
     1) return 1;;
-    *) echo "spec-flow: agentink-service did not answer (agentink-cli exit $rc): writing locally" >&2; return 2;;
+    *) echo "spec-flow: agentinkd did not answer (agentink-cli exit $rc): writing locally" >&2; return 2;;
   esac
 }
 

@@ -31,7 +31,7 @@ var (
 	ErrLaunchUnanswered     = errors.New("agents: Rex has not answered the mission's launch yet: try again in a moment")
 	ErrEndConfirmed         = errors.New("agents: the mission does not hold its folder: its agent's end is known, or it has not ended")
 	ErrMaxActiveMissions    = errors.New("agents: active mission limit reached")
-	ErrLaunchDisabled       = errors.New("agents: live agent launch is disabled (start agentink-service with --enable-agent-launch)")
+	ErrLaunchDisabled       = errors.New("agents: live agent launch is disabled (start agentinkd with --enable-agent-launch)")
 )
 
 // RuntimeCapabilities reports which optional lifecycle operations a Runtime supports.

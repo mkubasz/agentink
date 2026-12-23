@@ -110,8 +110,8 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
 - Verify external CLI flags locally (`<cli> --help`) before proposing commands
   in `## Clarify` options or spec plans; never offer unverified flags for tools
   absent from the environment. Run isolated local QA hubs with
-  `./bin/agentink-service --data "$DATA" --socket "$DATA/agentink-service.sock" --http-listen 127.0.0.1:<port> --render off --rex-bin off --webdav-listen off --obsidian-backup off`,
-  and verify `cmd/agentink-service/main.go` flags and `internal/steward/domain/vault_catalog.go`
+  `./bin/agentinkd --data "$DATA" --socket "$DATA/agentinkd.sock" --http-listen 127.0.0.1:<port> --render off --rex-bin off --webdav-listen off --obsidian-backup off`,
+  and verify `cmd/agentinkd/main.go` flags and `internal/steward/domain/vault_catalog.go`
   provider IDs before writing gate rows (INK-20).
 - When a plan rests on how an agent CLI behaves at run time (a hook firing, a
   settings key accepted), the researcher settles it with a minimal live probe

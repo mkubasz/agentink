@@ -557,7 +557,7 @@ export function createMissionDialogController(ctx) {
     if (banner) {
       banner.textContent = launchOn
         ? ''
-        : 'Live Rex dispatch is OFF (start agentink-service with --enable-agent-launch). Copy Command / Copy Brief fallback stays active.';
+        : 'Live Rex dispatch is OFF (start agentinkd with --enable-agent-launch). Copy Command / Copy Brief fallback stays active.';
       banner.hidden = launchOn;
       banner.classList.toggle('is-live-on', launchOn);
     }
@@ -567,7 +567,7 @@ export function createMissionDialogController(ctx) {
       launchBtn.disabled = false;
       launchBtn.setAttribute('aria-disabled', String(!launchOn));
       launchBtn.classList.toggle('is-disabled-hint', !launchOn);
-      launchBtn.title = launchOn ? 'Launch agent directly in Rex (⌘↵ / Ctrl+↵)' : 'Start agentink-service with --enable-agent-launch to enable live launch';
+      launchBtn.title = launchOn ? 'Launch agent directly in Rex (⌘↵ / Ctrl+↵)' : 'Start agentinkd with --enable-agent-launch to enable live launch';
     }
   }
 
@@ -906,7 +906,7 @@ export function createMissionDialogController(ctx) {
     const f = readMissionFormInputs();
 
     if (!state.hubStatus?.agent_launch_enabled) {
-      showMissionFormError('Live Rex dispatch is disabled. Start agentink-service with --enable-agent-launch (or use Copy Command / Copy Brief).');
+      showMissionFormError('Live Rex dispatch is disabled. Start agentinkd with --enable-agent-launch (or use Copy Command / Copy Brief).');
       return;
     }
 

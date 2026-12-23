@@ -62,7 +62,7 @@
     not `"com.superlogical.terminal.process"`), never classify `method_not_found`
     as `InspectMissing` in `isRexNotFound`, and run free `just smoke-rex-rehearsal`
     before committing changes to `internal/agents/domain/rex_runtime.go` or smoke
-    recipes. From agentink-service, address a pane with `--session <block id>` beside
+    recipes. From agentinkd, address a pane with `--session <block id>` beside
     `--block <block id>`: rex looks for `--block` only in the session of the
     caller's own `REX_BLOCK`, so all 17 of INK-17's wakes failed with `block
     target … not found` on a live pane.
@@ -86,17 +86,17 @@
   set), send clarifying/decision questions to the Inbox via `agentink-cli ask` instead of
   `ask_question` / `AskUserQuestion`. Write questions and options in Polish
   unless the owner starts in English. Send them to the Inbox with `agentink-cli ask`, one
-  `--round-id` a round; if agentink-service is down, ask the owner to start it (INK-8:
+  `--round-id` a round; if agentinkd is down, ask the owner to start it (INK-8:
   "wyslij do inkboxu"). `spec.anchor` takes only `Q<n>`
   (`contracts/question.schema.json`), so RQ/AQ/DQ questions go without `spec`.
 - **Spec log single-writer rule:** do not hand-edit `## Log` in `docs/specs/<ID>.md`
   when running `agentink-cli spec move` or `agentink-cli spec level` — the CLI already updates
   frontmatter and appends the dated log line automatically.
-- **agentink-service version before qa:** compare `agentink-cli status --json`'s `version` with
-  `git rev-parse --short HEAD`; if agentink-service is older, ask the owner to restart it.
-  An older agentink-service answers new `agentink-cli` routes with exit 3 and writes logs with old
+- **agentinkd version before qa:** compare `agentink-cli status --json`'s `version` with
+  `git rev-parse --short HEAD`; if agentinkd is older, ask the owner to restart it.
+  An older agentinkd answers new `agentink-cli` routes with exit 3 and writes logs with old
   code (INK-8's log ran an hour off from 02:04 to 10:40).
-- **Internal CLI subprocess isolation (INK-20):** internal `agentink-service` CLI
+- **Internal CLI subprocess isolation (INK-20):** internal `agentinkd` CLI
   subprocesses (Steward, Orders, Knowledge) must set `AGENTINK_HOOK_DISABLE=1`
   — stripping `AGENTINK_MISSION_ID` alone still triggers `cmd/agentink-cli/hook.go`
   `registerHookMission` whenever `session_id` is set — and pass
@@ -116,5 +116,5 @@
   `MissionView.wait_keys` is `[{key, label, tone}]` (not strings), and
   `cloneMissionViewLocked` clears `shells`/`finished_shells`/`subagents`/
   `wait_keys` on terminal missions (fall back to `/v1/missions/{id}/activity`)
-  — because Node unit tests pass on invented mock shapes and let live `agentink-service`
+  — because Node unit tests pass on invented mock shapes and let live `agentinkd`
   regressions reach browser QA.

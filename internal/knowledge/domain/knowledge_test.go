@@ -129,7 +129,7 @@ func batchTaggerCandidates() []duckindex.EnrichmentCandidate {
 			Status:       "confirmed",
 			Critical:     true,
 			AnswerChoice: "A",
-			AnswerLabel:  "W agentink-service przez Steward AIProvider",
+			AnswerLabel:  "W agentinkd przez Steward AIProvider",
 			AnswerWords:  "zrob modul osobny knowledge base",
 		},
 	}

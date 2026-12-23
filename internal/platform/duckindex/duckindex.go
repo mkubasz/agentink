@@ -1,4 +1,4 @@
-// Package duckindex maintains agentink-service's disposable materialized DuckDB index
+// Package duckindex maintains agentinkd's disposable materialized DuckDB index
 // (<data>/hub.duckdb, mode 0600) on top of events.jsonl and repo markdown files
 // (ADR 0012).
 package duckindex
@@ -28,7 +28,7 @@ type sqlExecer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-// Index wraps agentink-service's single-writer disposable DuckDB index.
+// Index wraps agentinkd's single-writer disposable DuckDB index.
 type Index struct {
 	mu                  sync.Mutex
 	db                  *sql.DB

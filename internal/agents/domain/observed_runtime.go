@@ -171,7 +171,7 @@ func PiHookExtensionWithFallback(fallbackBin string) []byte {
 type HookInjection struct {
 	// InkBin is the `agentink-cli` binary the hooks run; empty turns injection off.
 	InkBin string
-	// Socket is agentink-service's Unix socket.
+	// Socket is agentinkd's Unix socket.
 	Socket string
 	// ClaudeSettings is the hooks settings file for claude; empty leaves
 	// claude without hooks.

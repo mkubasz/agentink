@@ -21,7 +21,7 @@ Around the core sit a project "village" with a quest board, live missions, resea
 #tbl((auto, 1fr),
   [Principle], [Meaning],
   [Events are the truth], [An append-only `events.jsonl` per project is the only durable history. Indexes and projections are rebuilt from it (ADR 0005).],
-  [One writer], [A profile has exactly one `agentink-service` process that writes. Other clients talk to it.],
+  [One writer], [A profile has exactly one `agentinkd` process that writes. Other clients talk to it.],
   [Bounded contexts and slices], [`internal/<context>/<slice>` with `command`, `handler`, `events`; a slice imports only its own `domain`, `platform` and the contracts. `internal/arch` enforces the rule (ADR 0001, 0002).],
   [Contracts first], [JSON Schema in `contracts/` is validated on both the Go and the Python side (ADR 0008).],
   [Handwriting is data], [Recognised text stays in `ocr.json` and answer events. A prompt to an agent carries only the question id and the `agentink-cli answer` command.],
@@ -36,7 +36,7 @@ Around the core sit a project "village" with a quest board, live missions, resea
   block(width: 100%, [
     #layer("Clients", [Tauri 2 shell (primary)], [Wails 3 / GPUI (experimental)], [Browser panel], [`agentink-cli` CLI, hooks, MCP])
     #v(4pt)
-    #layer("Hub `agentink-service` (Go, CGO)", [HTTP/SSE API and embedded panel], [Event bus, projections, async workers], [Unix socket (local IPC)], [WebDAV share for readers])
+    #layer("Hub `agentinkd` (Go, CGO)", [HTTP/SSE API and embedded panel], [Event bus, projections, async workers], [Unix socket (local IPC)], [WebDAV share for readers])
     #v(4pt)
     #layer("Storage", [`events.jsonl` per project (truth)], [`hub.duckdb` (rebuildable index)], [Config files, attachments, pages])
     #v(4pt)
@@ -84,7 +84,7 @@ Seventeen JSON schemas live in `contracts/`. A mirrored name registry exists in 
 
 = The hub and the CLI
 
-== `agentink-service`
+== `agentinkd`
 
 One Go binary. At start it opens the data directory and rebuilds the DuckDB index from the event logs. Then it serves:
 
@@ -173,11 +173,11 @@ ADR 0021 (accepted), INK-17. The owner marks project paths as modules with an im
 
 - Skills (`spec-flow`, `spec*`, `agentink-cli`) are embedded and synchronised with `agentink-cli spec sync` to the `claude`, `pi` and `codex` targets.
 - The Estate Steward uses local CLIs (Claude Code, Antigravity `agy`, Pi, Codex) or OpenAI-compatible gateways (OpenRouter, Cloudflare Workers AI, Gemini, LM Studio, custom).
-- Model calls always go through `agentink-service`, never from the browser. Keys live in `<data>/steward.json` with mode `0600`.
+- Model calls always go through `agentinkd`, never from the browser. Keys live in `<data>/steward.json` with mode `0600`.
 
 = Web panel
 
-The panel is a set of static ES modules in `internal/web/assets`, embedded in `agentink-service`.
+The panel is a set of static ES modules in `internal/web/assets`, embedded in `agentinkd`.
 
 - No bundler and no `node_modules`. Node is used only for `node --test` (101 tests) and `node --check`.
 - Embedded libraries: PixiJS 8.9.2 (village and maps), CodeMirror 6 (review diffs, JSON viewer, Markdown), an in-house Mermaid-to-SVG renderer, and the fonts Vollkorn, Nunito and Caveat.
@@ -232,7 +232,7 @@ ADR 0030. Campaigns turn Scout expeditions into world-flavoured quests. They liv
 
 #tbl((1.8cm, 4cm, 3cm, 1fr),
   [Shell], [Technology], [Status], [Notes],
-  [Tauri 2], [Rust, `tauri 2`, `tauri-plugin-shell`, Tokio, system WebView], [primary (ADR 0041)], [`just tauri-build`; starts a sidecar `agentink-service`, loads its verified loopback origin, stops its own child with a pidfd on Linux],
+  [Tauri 2], [Rust, `tauri 2`, `tauri-plugin-shell`, Tokio, system WebView], [primary (ADR 0041)], [`just tauri-build`; starts a sidecar `agentinkd`, loads its verified loopback origin, stops its own child with a pidfd on Linux],
   [Wails 3], [Go, `wails/v3 v3.1.0`], [experimental, Linux (ADR 0024)], [GTK 4 and WebKitGTK 6; `just wails-build`],
   [GPUI], [Rust, `gpui-kit`, `gpui-webview`, `wry`], [experimental, Linux (ADR 0025)], [`just gpui-build`],
 )
@@ -263,7 +263,7 @@ The data location depends on how the hub is started, so switching interface can 
 
 #tbl((1fr, 1fr),
   [Start method], [Default data directory (Linux)],
-  [Direct `agentink-service`], [`~/.local/share/agentink`],
+  [Direct `agentinkd`], [`~/.local/share/agentink`],
   [Tauri / Wails / GPUI], [`~/.local/share/com.aispiritlabs.agentink[.wails|.gpui]/hub/data`],
   [Web as user service], [`~/.local/state/agentink-web`],
   [Web from DEB (system)], [`/var/lib/agentink-web`],
@@ -284,7 +284,7 @@ Open Clarify questions Q1-Q4 concern the layout, the fate of the two existing di
 
 = Scout and the sandbox lifecycle
 
-`agentink-service` orchestrates the lab from the host. NVIDIA OpenShell runs the Marimo editor and a Python 3.14 notebook inside a container. The Scout research agent is a separate process, so stopping an expedition does not stop its lab.
+`agentinkd` orchestrates the lab from the host. NVIDIA OpenShell runs the Marimo editor and a Python 3.14 notebook inside a container. The Scout research agent is a separate process, so stopping an expedition does not stop its lab.
 
 Three signals mean different things:
 
@@ -411,7 +411,7 @@ Proposed, not implemented. Two kinds of accounts are kept apart: the identity of
 
 - Secrets never enter DuckDB, PostgreSQL, JSON files, event history or logs.
 - Store: Defne (SQLCipher vault) as the primary store for Personal, and for Server only after unattended start with a separate service identity is proven. Alternatives: Secret Service, Keychain, Credential Manager, `pass`, Bitwarden Secrets Manager, HashiCorp Vault.
-- `agentink-service` checks identity, profile, project, operation and target, defaults to deny, then asks a local broker to perform the operation. The agent, model and panel see only results.
+- `agentinkd` checks identity, profile, project, operation and target, defaults to deny, then asks a local broker to perform the operation. The agent, model and panel see only results.
 - Audit records time, subject, resource, operation and outcome, without bodies.
 - Personal derives the owner from the OS account. Server recognises users by OIDC `iss` + `sub` and needs a group source (mapping or SCIM).
 - Policies live in a durable `iam/policies.json` written only by the hub, never in the disposable index.
@@ -456,7 +456,7 @@ The spec flow: analyst, researcher, architect, developer, qa.
 
 == External programs
 
-Called by `agentink-service`: `typst` (0.15.x pinned by `major.minor`, required for page rendering), `git`, `rex`, `openshell`, `docker`, `uv`, `obsidian`, the agent CLIs, `ps`, and a native folder picker (`osascript`, `zenity` or `kdialog`). OCR engines such as `tesseract` are not invoked.
+Called by `agentinkd`: `typst` (0.15.x pinned by `major.minor`, required for page rendering), `git`, `rex`, `openshell`, `docker`, `uv`, `obsidian`, the agent CLIs, `ps`, and a native folder picker (`osascript`, `zenity` or `kdialog`). OCR engines such as `tesseract` are not invoked.
 
 = Distribution and deployment
 
@@ -483,13 +483,13 @@ Build output goes to `.bin/`. Installers: `installer/common/`, `installer/linux/
 
 == Kubernetes
 
-ADR 0027, INK-40. `deploy/k8s/base` (StatefulSet, Service, Ingress, NetworkPolicy) with overlays `k3d` and `cluster`, Traefik in front and a trusted-proxy mode in `agentink-service`.
+ADR 0027, INK-40. `deploy/k8s/base` (StatefulSet, Service, Ingress, NetworkPolicy) with overlays `k3d` and `cluster`, Traefik in front and a trusted-proxy mode in `agentinkd`.
 
 == Platform matrix
 
 #tbl((auto, auto, auto, auto),
   [Variant], [Linux], [macOS], [Windows],
-  [`agentink-service` + `agentink-cli`], [ready], [ready (CGO)], [needs pipe transport],
+  [`agentinkd` + `agentink-cli`], [ready], [ready (CGO)], [needs pipe transport],
   [Web service], [ready (ADR 0042)], [n/a], [n/a],
   [Tauri desktop], [build and preview], [build and preview], [possible, IPC missing],
   [Wails / GPUI], [experimental], [not implemented], [not implemented],
@@ -500,7 +500,7 @@ ADR 0027, INK-40. `deploy/k8s/base` (StatefulSet, Service, Ingress, NetworkPolic
 == Build prerequisites
 
 - *Linux:* `build-essential`, `pkg-config`, GTK 3 and WebKitGTK 4.1 development packages (Tauri), plus `desktop-file-utils`, `binutils`, `squashfs-tools` for AppImage. Wails needs GTK 4 and WebKitGTK 6.
-- *macOS:* Xcode Command Line Tools, Rust, Go with CGO. Build `agentink-service` for the shell's architecture.
+- *macOS:* Xcode Command Line Tools, Rust, Go with CGO. Build `agentinkd` for the shell's architecture.
 - *Windows:* Go with MinGW-w64 or MSVC, Rust MSVC, Visual Studio Build Tools, WebView2.
 
 Acceptance on a clean system: the window starts, panel and events load, the profile survives reopening, and no second process writes to the same directory. Only `amd64` is built today.

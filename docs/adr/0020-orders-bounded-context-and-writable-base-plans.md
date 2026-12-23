@@ -9,7 +9,7 @@
 
 After closing `INK-11` (`docs/specs/archive/INK-11-full-panel-ui-ux-redesign-from-prototype.md:70`), two durable-state gaps remained in the local AgentInk browser hub:
 
-1. **Orders lived only in browser `localStorage['agentink-orders:v1']` (`internal/web/assets/app/orders.js:6,249-271,338-369`):** User-edited prompt templates, versions, rubrics, pipeline sign-offs, and golden tests could be lost on storage clear or port change, could not be accessed by `agentink-service`/Steward, lacked UI delete/metadata controls, and simulated `Run Improvement Cycle` with a hardcoded JS string append instead of invoking a real backend runtime.
+1. **Orders lived only in browser `localStorage['agentink-orders:v1']` (`internal/web/assets/app/orders.js:6,249-271,338-369`):** User-edited prompt templates, versions, rubrics, pipeline sign-offs, and golden tests could be lost on storage clear or port change, could not be accessed by `agentinkd`/Steward, lacked UI delete/metadata controls, and simulated `Run Improvement Cycle` with a hardcoded JS string append instead of invoking a real backend runtime.
 2. **Base Plans were read-only (`internal/app/app.go:679`, `internal/specflow/domain/parser.go:125-148`, `internal/web/assets/app/kanban-plans.js:114,1393-1406,2316-2332`):** Only `GET /v1/plans` existed, `ParsePlanFile` did not read YAML frontmatter or compute a CAS hash, clicking `+ New Plan` redirected to Garrison Mission Dispatch, and `Health` changes mutated only an in-memory JS `Map` (`planUi.healthOverrides`) that reset on reload.
 
 Governing constraints from existing ADRs and code:
@@ -45,4 +45,4 @@ Governing constraints from existing ADRs and code:
 
 - **Easier:** Orders survive restarts and browser switches with `0600` durability; Base Plans support direct creation and persistent/reversible `health` tracking in Git; `internal/orders/` and `internal/specflow/manageplan/` evolve independently under `ADR 0001` import checks; zero new Go or Node dependencies are introduced.
 - **Harder / must stay in sync:** `internal/app/orders.go` maintains a small `Completer` adapter over `stewarddomain.Vault`; `kanban-plans.js` maps canonical `snake_case` health values (`on_track`) to existing CSS badge classes (`on-track`); browser `DELETE`/bodyless `POST` callers must explicitly send `Content-Type: application/json` for `LoopbackGuard`.
-- **Verified by:** `just gate`, `just race`, `just web-test`, `TMPDIR=/private/tmp just e2e`, and live rebuilt `bin/agentink-service` browser verification (`1440×900` & `390×844`) across gate rows `G1`–`G11`.
+- **Verified by:** `just gate`, `just race`, `just web-test`, `TMPDIR=/private/tmp just e2e`, and live rebuilt `bin/agentinkd` browser verification (`1440×900` & `390×844`) across gate rows `G1`–`G11`.

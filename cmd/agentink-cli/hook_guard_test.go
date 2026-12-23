@@ -66,7 +66,7 @@ func hookOnce(t *testing.T, env map[string]string, stdin io.Reader) (int, string
 	return code, out.String()
 }
 
-// G6: agentink-service down costs the agent nothing.
+// G6: agentinkd down costs the agent nothing.
 func TestHookInkdDownExitsZero(t *testing.T) {
 	t.Parallel()
 

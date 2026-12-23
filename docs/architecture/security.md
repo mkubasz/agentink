@@ -32,7 +32,7 @@ is listed under *Open items* with the phase that adds it.
 ## 2. Trust boundaries
 
 ```
- reader ──WebDAV + device token──▶ agentink-service share ──onPut──▶ ingestink ─┐
+ reader ──WebDAV + device token──▶ agentinkd share ──onPut──▶ ingestink ─┐
  sync folder (Syncthing) ─────────▶ watcher ────────────▶ ingestink ─┤
                                                                      ▼
  agent ──agentink-cli ask (Unix socket 0600)──▶ askquestion ──▶ events.jsonl ──▶ renderpage ──▶ share
@@ -172,7 +172,7 @@ page whose one field is the stamp zone with *yes* and *no* boxes.
 
 | Item | Risk | Lands in |
 |---|---|---|
-| No rate limit or quota per device on the share; many 64 MiB PUTs fill the disk | availability | after 3.3, if the latency run shows the share is the right place; otherwise a disk watermark in `agentink-service` |
+| No rate limit or quota per device on the share; many 64 MiB PUTs fill the disk | availability | after 3.3, if the latency run shows the share is the right place; otherwise a disk watermark in `agentinkd` |
 | The worker parses PDFs and images with the owner's rights | code execution through a parser bug | 4.1 decides between a seccomp/bubblewrap wrapper and accepting the risk with pinned, current parsers; record in an ADR |
 | Stamp enforcement, confidence gate and stale-page rejection are contract shapes, not code yet | the §4 rules | 4.2 and 6.1, with the tests named above |
 | `syncspec` must re-check the spec path at write time and refuse symlinks that leave the project | defense in depth for #17 | 5.2, `TestSyncSpec_RefusesPathOutsideProject` |

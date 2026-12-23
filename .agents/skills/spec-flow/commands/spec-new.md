@@ -91,7 +91,7 @@ project hook's prefix.
    EOF
    ```
 
-   Then `register_spec`: when this repository is a project agentink-service knows, the hub
+   Then `register_spec`: when this repository is a project agentinkd knows, the hub
    reads the file at once and the card shows on its board (INK-8); with the hub
    down nothing is lost, its scan finds the file. A refusal (exit 1) names the
    problem in the file: fix it, then call `register_spec` again.

@@ -45,7 +45,7 @@ const (
 // runHook is `agentink-cli hook <claude|agy|pi>`: read the agent's hook payload on stdin,
 // normalize it to one MissionActivity, register/re-attach the mission when
 // needed (external session or SessionStart), and send the activity record once
-// to agentink-service. It always prints `{}` and returns 0, so a hook never blocks the agent.
+// to agentinkd. It always prints `{}` and returns 0, so a hook never blocks the agent.
 func runHook(args []string, socketFlag string, stdin io.Reader, stdout io.Writer, getenv func(string) string) int {
 	defer fmt.Fprintln(stdout, "{}")
 
@@ -123,7 +123,7 @@ func postHookRecords(ctx context.Context, cl *client.Client, id api.MissionActiv
 	}
 }
 
-// registerHookMission registers or re-attaches the mission with agentink-service and
+// registerHookMission registers or re-attaches the mission with agentinkd and
 // returns the mission id and project to stamp on the activity. ok is false
 // when the hook has no mission to report to.
 // hookProviders are the agents `agentink-cli hook` takes, each with its own provider
@@ -250,7 +250,7 @@ func readHookPayload(ctx context.Context, stdin io.Reader) ([]byte, bool) {
 
 // hubValues are the values of the variables the hub handed this agent
 // (AGENTINK_REDACT_ENV names them): only the adapter still knows them after
-// agentink-service restarts.
+// agentinkd restarts.
 func hubValues(getenv func(string) string) *redact.Redactor {
 	var values []string
 
@@ -297,7 +297,7 @@ func maskRecord(rec api.MissionActivity, r *redact.Redactor) api.MissionActivity
 }
 
 // fitBody clips the record's texts to 256 KB each, head and tail, and halves
-// that budget until the encoded record fits well under agentink-service's 1 MiB body cap
+// that budget until the encoded record fits well under agentinkd's 1 MiB body cap
 // (JSON escaping can grow a text). A record that cannot fit is dropped.
 func fitBody(rec api.MissionActivity) (api.MissionActivity, bool) {
 	for budget := clipBudget; budget >= minClipBudget; budget /= 2 {

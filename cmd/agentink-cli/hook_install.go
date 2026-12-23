@@ -213,7 +213,7 @@ func (c *cli) existingDir(dir string) (string, error) {
 }
 
 // discoverAgyHookDirs is the best-effort default: every registered project from
-// agentink-service, plus the working directory when it is inside a repository.
+// agentinkd, plus the working directory when it is inside a repository.
 func (c *cli) discoverAgyHookDirs() []string {
 	found := &dirSet{seen: map[string]struct{}{}, dirs: make([]string, 0, 4)}
 

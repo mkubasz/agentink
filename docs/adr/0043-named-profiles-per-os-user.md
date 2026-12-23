@@ -6,7 +6,7 @@ date: 2026-12-21
 # 0043 — Named profiles per OS user
 
 ## Context
-Each way of launching AgentInk keeps its own data directory (bare `agentink-service`, Tauri, Wails, GPUI, the Web
+Each way of launching AgentInk keeps its own data directory (bare `agentinkd`, Tauri, Wails, GPUI, the Web
 service), so the same user sees different projects depending on the shell. The owner also wants several
 separate bodies of work on one account. The personal-profiles plan fixes the first problem with one
 profile per account but leaves the second open.

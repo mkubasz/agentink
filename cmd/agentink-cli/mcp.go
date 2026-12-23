@@ -637,7 +637,7 @@ func (c *cli) mcpProject(ctx context.Context, raw json.RawMessage) (any, error) 
 func mcpResources() []mcpResource {
 	return []mcpResource{
 		{URI: "agentink://overview", Name: "Workspace Overview", Description: "Combined hub status, projects, open inbox, active missions, and scouts", MimeType: "application/json"},
-		{URI: "agentink://status", Name: "Hub Status", Description: "Live agentink-service status, counts, and agent profiles", MimeType: "application/json"},
+		{URI: "agentink://status", Name: "Hub Status", Description: "Live agentinkd status, counts, and agent profiles", MimeType: "application/json"},
 	}
 }
 

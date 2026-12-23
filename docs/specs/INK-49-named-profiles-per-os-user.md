@@ -29,7 +29,7 @@ per account) and adds named profiles on top; credentials follow
 ## Why
 Today every way of starting AgentInk picks its own data directory, so switching the shell looks like
 losing the projects. On the owner's laptop there are already two profile directories with no shared
-history (`~/.local/share/agentink` for a bare `agentink-service` and
+history (`~/.local/share/agentink` for a bare `agentinkd` and
 `~/.local/share/com.aispiritlabs.agentink/hub/data` for Tauri), and Wails and GPUI would add two more.
 The owner also wants to keep separate bodies of work (employer, client, private) apart on one account
 without creating system users.
@@ -77,7 +77,7 @@ One round, recommended answer first. Not answered yet; the plan proceeds with th
 1. Spec, ADR 0043, architecture note (this commit, before code).
 2. Tests first for path resolution: names, precedence, isolation, preview, custom `--data`.
 3. `internal/platform/config`: `Profile`, resolver, validation, `cfg.Validate()`; keep flags and env precedence.
-4. `cmd/agentink-service` and `cmd/agentink-cli`: `--profile`, `agentink-cli profile …`, data lock per resolved root, per-profile socket and port.
+4. `cmd/agentinkd` and `cmd/agentink-cli`: `--profile`, `agentink-cli profile …`, data lock per resolved root, per-profile socket and port.
 5. Desktop shells: pass the resolved profile to the sidecar, drop per-app data directories, header picker.
 6. `agentink-cli profile import` with staging copy, checksum comparison and refusal on a populated target.
 7. Gate: `just gate`, `just race` (lifecycle), two-profile concurrency proof, live check in each shell.

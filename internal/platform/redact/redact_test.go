@@ -58,7 +58,7 @@ func TestRedactEachSecretClass(t *testing.T) {
 // A masked value ends where its line, field or quote ends, at every depth of
 // JSON escaping a tool's output can carry (the output as JSON, a file's JSON
 // inside it): what follows stays readable, and the secret goes whole. A second
-// pass (agentink-service's, over the adapter's) changes nothing.
+// pass (agentinkd's, over the adapter's) changes nothing.
 func TestRedactKeepsWhatFollowsAndMasksEveryDepth(t *testing.T) {
 	t.Parallel()
 

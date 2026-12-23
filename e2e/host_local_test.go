@@ -332,7 +332,7 @@ func newHostRig(t *testing.T, opts rigOptions) *hostRig {
 	return r
 }
 
-// startHub starts agentink-service on the hub's data, also again.
+// startHub starts agentinkd on the hub's data, also again.
 func (r *hostRig) startHub() {
 	r.t.Helper()
 
@@ -1337,7 +1337,7 @@ func (r *hostRig) branch(id, state string) api.MissionBranch {
 		}
 
 		if time.Now().After(end) {
-			r.t.Fatalf("the branch is not %s: %+v\n%s", state, b, mustRead(r.t, r.hub.path("agentink-service.log")))
+			r.t.Fatalf("the branch is not %s: %+v\n%s", state, b, mustRead(r.t, r.hub.path("agentinkd.log")))
 		}
 	}
 }
@@ -1551,7 +1551,7 @@ func qaCIFile(t *testing.T) {
 func (p *place) startInkd(args ...string) (stop func()) {
 	p.t.Helper()
 
-	_, stop = p.start(syscall.SIGTERM, "agentink-service", binary(p.t, "agentink-service"), p.inkdArgs(args...)...)
+	_, stop = p.start(syscall.SIGTERM, "agentinkd", binary(p.t, "agentinkd"), p.inkdArgs(args...)...)
 	waitFor(p.t, 20*time.Second, func() bool { // the file is there at bind, before listen
 		c, err := (&net.Dialer{}).DialContext(p.t.Context(), "unix", p.path("d.sock"))
 		if err == nil {

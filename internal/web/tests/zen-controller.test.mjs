@@ -1065,7 +1065,7 @@ test('zen-controller: inline decision GET + fetchSeq stale guard, critical stamp
   // Immediately switch to m-fast before q-slow resolves
   ctrl.selectMission('m-fast');
 
-  // Resolve q-fast first (using real agentink-service api.Question envelope { question: { body, options } }),
+  // Resolve q-fast first (using real agentinkd api.Question envelope { question: { body, options } }),
   // then resolve stale q-slow afterwards
   resolveFast({
     question_id: 'q-fast',

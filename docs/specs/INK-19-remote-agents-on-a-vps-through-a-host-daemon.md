@@ -65,7 +65,7 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 | G8 | Przekroczony bufor: luka z liczbą, pytania zostają | local | `just qa-host-local overflow` | — |
 | G9 | Stop w przerwie jest pokazany jako czekający, a po powrocie kończy misję na maszynie | orb | `just qa-host-cut` | — |
 | G10 | Zmiany względem punktu startu, także po commicie; plik na prośbę; komunikat dla rozłączonej maszyny, dużego i binarnego pliku | orb | `just qa-host-changes` | — |
-| G11 | Gałąź `agentink/…`, wypchnięta przez Maca, jest na GitHubie, a jej nazwa w panelu; nieudany push i brak commitów też są powiedziane; agentink-service działa tak, jak uruchamia go właściciel | orb | `just qa-host-branch` | — |
+| G11 | Gałąź `agentink/…`, wypchnięta przez Maca, jest na GitHubie, a jej nazwa w panelu; nieudany push i brak commitów też są powiedziane; agentinkd działa tak, jak uruchamia go właściciel | orb | `just qa-host-branch` | — |
 | G12 | Push z atrapą klucza w jednym z dwóch commitów jest wstrzymany, panel podaje plik bez wartości; po "wypchnij mimo to" wychodzi | local | `just qa-host-local push-held` | — |
 | G13 | Z konta misji na maszynie nie da się niczego zapisać na GitHubie; gdy właściciel to zmieni, maszyna ma ostrzeżenie | orb | `just qa-host-no-push` | — |
 | G14 | Okno misji mówi, ilu commitów z Maca brakuje w punkcie startu | local | `just qa-host-local missing-commits` | — |

@@ -36,7 +36,7 @@ for edition in web tauri; do
     base=$name-$version-linux-amd64
     app=$tmp/$name.AppDir
     mkdir "$app"
-    install -m 755 "$release/agentink-cli" "$release/agentink-service" "$app/"
+    install -m 755 "$release/agentink-cli" "$release/agentinkd" "$app/"
     install -m 644 LICENSE ACKNOWLEDGMENTS.md "$app/"
     install -m 755 "$src/install-user.sh" "$app/"
     install -m 644 ui/tauri/icons/icon.png "$app/icon.png"
@@ -47,9 +47,9 @@ for edition in web tauri; do
         command=AppRun
         terminal=true
     else
-        install -m 755 "$release/agentink-desktop" "$app/"
+        install -m 755 "$release/agentink-tauri" "$app/"
         title=AgentInk
-        command=agentink-desktop
+        command=agentink-tauri
         terminal=false
     fi
     cat > "$app/$name.desktop" <<EOF
@@ -62,7 +62,7 @@ Terminal=$terminal
 Categories=Development;
 EOF
     desktop-file-validate "$app/$name.desktop"
-    strip --strip-unneeded "$app/agentink-cli" "$app/agentink-service"
+    strip --strip-unneeded "$app/agentink-cli" "$app/agentinkd"
     tar -C "$app" -czf "$out/$base.tar.gz" .
     build_deb
     install -m 644 "$src/appimage/AppImage.LICENSE" "$app/"
@@ -87,4 +87,4 @@ sha256sum install.sh "$web" "$tauri" "${web%.tar.gz}.AppImage" "${tauri%.tar.gz}
 
 # Mirror the pieces into the per-purpose layout: installer script and plain binaries.
 install -m 755 install.sh "$art/install/linux/ubuntu/install.sh"
-install -m 755 "$release/agentink-cli" "$release/agentink-service" "$release/agentink-desktop" "$art/release/linux/ubuntu/"
+install -m 755 "$release/agentink-cli" "$release/agentinkd" "$release/agentink-tauri" "$art/release/linux/ubuntu/"

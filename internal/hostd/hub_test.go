@@ -167,7 +167,7 @@ func startHub(t *testing.T) *hub {
 	return h
 }
 
-// start is a start of agentink-service: the registrations come from the log, the rest from
+// start is a start of agentinkd: the registrations come from the log, the rest from
 // the directory.
 func (h *hub) start() {
 	h.t.Helper()

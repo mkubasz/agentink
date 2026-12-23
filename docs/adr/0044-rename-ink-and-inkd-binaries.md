@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-22
 ---
 
-# 0044 — Rename the `ink` and `inkd` binaries to `agentink-cli` and `agentink-service`
+# 0044 — Rename the `ink` and `inkd` binaries to `agentink-cli` and `agentinkd`
 
 ## Context
 The two executables are called `ink` and `inkd`. The names are short but not self-explanatory, collide
@@ -12,9 +12,9 @@ say which one is the client and which one is the long-running hub. The owner wan
 product name and the role.
 
 ## Decision
-- The CLI client `ink` becomes **`agentink-cli`**; the hub daemon `inkd` becomes **`agentink-service`**.
-- The `main` packages move to `cmd/agentink-cli` and `cmd/agentink-service` (ADR 0002 keeps `main`
-  packages in `cmd/` only). Build output is `.bin/agentink-cli` and `.bin/agentink-service`.
+- The CLI client `ink` becomes **`agentink-cli`**; the hub daemon `inkd` becomes **`agentinkd`**.
+- The `main` packages move to `cmd/agentink-cli` and `cmd/agentinkd` (ADR 0002 keeps `main`
+  packages in `cmd/` only). Build output is `.bin/agentink-cli` and `.bin/agentinkd`.
 - It is a clean cut: no `ink`/`inkd` symlinks, no compatibility wrapper. Hooks already written into agent
   configuration (Claude Code, Pi, Codex) must be rewritten with `agentink-cli hook install`.
 - Documentation, specs and ADRs are rewritten to the new names, including the historical ones.

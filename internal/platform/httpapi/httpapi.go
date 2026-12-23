@@ -1,4 +1,4 @@
-// Package httpapi is the plumbing of agentink-service's local HTTP API: a Unix socket
+// Package httpapi is the plumbing of agentinkd's local HTTP API: a Unix socket
 // listener, JSON helpers and a server that stops with its context (ADR 0005:
 // the daemon is the only writer, the CLI talks to it over this socket).
 package httpapi
@@ -69,7 +69,7 @@ func WithShutdownTimeout(d time.Duration) ServeOption {
 	}
 }
 
-// NewServer constructs an *http.Server with agentink-service's hardened timeouts and optional
+// NewServer constructs an *http.Server with agentinkd's hardened timeouts and optional
 // structured slog ErrorLog bridge.
 func NewServer(ctx context.Context, h http.Handler, opts ...ServeOption) *http.Server {
 	cfg := serveOptions{shutdownTimeout: 10 * time.Second}

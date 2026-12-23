@@ -186,7 +186,7 @@ func runLifecycle(ctx context.Context, units []lifecycleUnit, closers []func(con
 	}
 
 	if shutdownCtx.Err() != nil {
-		lifecycleErrors = append(lifecycleErrors, errors.New("agentink-service: shutdown timeout"))
+		lifecycleErrors = append(lifecycleErrors, errors.New("agentinkd: shutdown timeout"))
 	}
 
 	return errors.Join(lifecycleErrors...)

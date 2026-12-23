@@ -35,7 +35,7 @@ fn main() {
     } else {
         "amd64"
     };
-    for (name, path) in ["agentink-service", "agentink-cli"].into_iter().zip(paths) {
+    for (name, path) in ["agentinkd", "agentink-cli"].into_iter().zip(paths) {
         let status = Command::new(&go)
             .current_dir("../..")
             .env("GOOS", os)

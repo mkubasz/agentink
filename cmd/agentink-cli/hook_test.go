@@ -231,7 +231,7 @@ func TestMissionShowUnknownToMissionsReadsActivity(t *testing.T) {
 
 // DQ2 A through the adapter's own path: a payload normalized, masked and
 // clipped leaves no part of a secret, whatever the agent and the field, and
-// agentink-service's second pass changes no text the adapter did not cut.
+// agentinkd's second pass changes no text the adapter did not cut.
 func TestHookMasksWholeSecretsOnEveryPath(t *testing.T) {
 	t.Parallel()
 
@@ -251,7 +251,7 @@ func TestHookMasksWholeSecretsOnEveryPath(t *testing.T) {
 		agent  string
 		in     []byte
 		secret string
-		more   bool // agentink-service's plain pass masks more of this cut text
+		more   bool // agentinkd's plain pass masks more of this cut text
 	}{
 		"agy raw result":           {agentAgy, []byte(`{"hookEventName":"PostToolUse","toolCall":{"id":"c1","name":"run_command","args":{"CommandLine":"cat .env"}},"result":"DB_PASSWORD=Xy7\\tq9Lm2Pz"}`), "q9Lm2Pz", false},
 		"claude failure error":     {agentClaude, []byte(`{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_input":{"command":"psql"},"error":"password=Ab3\\nZ9qLm2Q"}`), "Z9qLm2Q", false},
@@ -277,7 +277,7 @@ func TestHookMasksWholeSecretsOnEveryPath(t *testing.T) {
 	}
 }
 
-// checkMaskedField: no secret in the adapter's text; agentink-service's pass leaves an
+// checkMaskedField: no secret in the adapter's text; agentinkd's pass leaves an
 // uncut text alone, and on a cut one (no longer JSON, so the plain rules)
 // masks more where more is set, never less.
 func checkMaskedField(t *testing.T, name string, f *api.ClippedText, secret string, more bool) {
@@ -289,11 +289,11 @@ func checkMaskedField(t *testing.T, name string, f *api.ClippedText, secret stri
 
 	again := redact.Patterns(f.Text)
 	if !f.Clipped && again != f.Text {
-		t.Errorf("%s: agentink-service's pass changed the text", name)
+		t.Errorf("%s: agentinkd's pass changed the text", name)
 	}
 
 	if more && (again == f.Text || strings.Count(again, redact.Mask) < strings.Count(f.Text, redact.Mask)) {
-		t.Errorf("%s: agentink-service's pass on a cut text should mask more, never less: %q", name, textclip.Head(again, 200))
+		t.Errorf("%s: agentinkd's pass on a cut text should mask more, never less: %q", name, textclip.Head(again, 200))
 	}
 }
 

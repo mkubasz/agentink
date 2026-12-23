@@ -35,7 +35,7 @@ const (
 	keyScout        = "scout"
 )
 
-const usage = `agentink-cli — talk to the AgentInk hub (agentink-service)
+const usage = `agentink-cli — talk to the AgentInk hub (agentinkd)
 
 Usage:
   agentink-cli [--socket PATH] [--json] [--timeout D] <command> [args]
@@ -76,7 +76,7 @@ Commands:
   scout report <id> --file <path|->       save final Markdown report
   scout stop <id>                         stop a running Scout expedition
   scout equipment                         list configured search/browser tools
-  status                                  is agentink-service up, how many projects and questions
+  status                                  is agentinkd up, how many projects and questions
   project add [path] [--slug S] [--name N] [--specs-dir D] [--orchestrator O] [--type T] [--place ID] [--tag TAG]
   project list
   village show [--project P]
@@ -104,7 +104,7 @@ Commands:
   mcp [config]                            run AgentInk MCP stdio server (or print Claude/Antigravity MCP config)
   version
 
-Exit codes: 0 ok · 1 error · 2 usage · 3 agentink-service is not running · 4 no answer yet
+Exit codes: 0 ok · 1 error · 2 usage · 3 agentinkd is not running · 4 no answer yet
 `
 
 type cli struct {
@@ -218,11 +218,11 @@ func (c *cli) exit(err error) int {
 
 		return exitUsage
 	case errors.Is(err, client.ErrRequestTimeout):
-		fmt.Fprintf(c.stderr, "agentink-cli: agentink-service did not answer one request within %s (the limit of one request)\n", client.RequestTimeout)
+		fmt.Fprintf(c.stderr, "agentink-cli: agentinkd did not answer one request within %s (the limit of one request)\n", client.RequestTimeout)
 
 		return exitUnreachable
 	case errors.Is(err, context.DeadlineExceeded):
-		fmt.Fprintf(c.stderr, "agentink-cli: agentink-service did not answer within %s (raise --timeout)\n", c.timeout)
+		fmt.Fprintf(c.stderr, "agentink-cli: agentinkd did not answer within %s (raise --timeout)\n", c.timeout)
 
 		return exitUnreachable
 	case errors.Is(err, client.ErrBadID):
@@ -230,11 +230,11 @@ func (c *cli) exit(err error) int {
 
 		return exitUsage
 	case errors.Is(err, client.ErrUnknownRoute):
-		fmt.Fprintln(c.stderr, "agentink-cli: agentink-service does not know this request: it is older than this agentink-cli; restart agentink-service")
+		fmt.Fprintln(c.stderr, "agentink-cli: agentinkd does not know this request: it is older than this agentink-cli; restart agentinkd")
 
 		return exitUnreachable
 	case errors.Is(err, client.ErrUnreachable):
-		fmt.Fprintln(c.stderr, "agentink-cli: agentink-service is not running: start it with 'agentink-service' (then 'agentink-cli status')")
+		fmt.Fprintln(c.stderr, "agentink-cli: agentinkd is not running: start it with 'agentinkd' (then 'agentink-cli status')")
 
 		return exitUnreachable
 	case errors.Is(err, errPending):
@@ -277,7 +277,7 @@ func (c *cli) status(args []string) error {
 	}
 
 	return c.print(st, func() string {
-		return fmt.Sprintf("agentink-service %s · data %s · render %s · share %s · %d projects · %d open questions\n", st.Version, st.DataDir, st.Render, st.WebDAV, st.Projects, st.OpenQuestions)
+		return fmt.Sprintf("agentinkd %s · data %s · render %s · share %s · %d projects · %d open questions\n", st.Version, st.DataDir, st.Render, st.WebDAV, st.Projects, st.OpenQuestions)
 	})
 }
 

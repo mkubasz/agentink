@@ -12,9 +12,9 @@ ldflags := "-X main.Version=" + version
 default:
     @just --list
 
-# Build .bin/agentink-service and .bin/agentink-cli.
+# Build .bin/agentinkd and .bin/agentink-cli.
 build:
-    {{go}} build -ldflags "{{ldflags}}" -o .bin/agentink-service ./cmd/agentink-service
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/agentinkd ./cmd/agentinkd
     {{go}} build -ldflags "{{ldflags}}" -o .bin/agentink-cli ./cmd/agentink-cli
 
 # Build .bin/agentink-cli-linux-arm64 and .bin/agentink-cli-linux-amd64, for a VPS (no cgo, one file).
@@ -27,7 +27,7 @@ packages:
 
 # Build the optional GPUI Kit window and its private copy of the hub.
 gpui-build:
-    {{go}} build -ldflags "{{ldflags}}" -o .bin/gpui/agentink-service ./cmd/agentink-service
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/gpui/agentinkd ./cmd/agentinkd
     cargo build --locked --manifest-path ui/gpui/Cargo.toml --target-dir ui/gpui/target
     install -m755 ui/gpui/target/debug/agentink-gpui .bin/gpui/agentink-gpui
 
@@ -39,7 +39,7 @@ gpui-test: gpui-build
 
 # Build the optional Linux Wails window and its private copy of the hub.
 wails-build:
-    {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/agentink-service ./cmd/agentink-service
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/agentinkd ./cmd/agentinkd
     {{go}} -C ui/wails build -tags production -o ../../.bin/wails/agentink-wails ./cmd/agentink
 
 wails-preview: wails-build
@@ -48,7 +48,7 @@ wails-preview: wails-build
 wails-test:
     {{go}} -C ui/wails test -race -count=1 ./...
 
-# Build the Tauri shell and stage matching Go binaries without replacing .bin/agentink-service.
+# Build the Tauri shell and stage matching Go binaries without replacing .bin/agentinkd.
 tauri-build:
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --manifest-path ui/tauri/Cargo.toml
 
@@ -65,7 +65,7 @@ desktop-preview: desktop-build
     set -u
     pids=()
     trap 'kill "${pids[@]}" 2>/dev/null; wait; exit 0' INT TERM
-    AGENTINK_BUILD_VERSION="{{version}}" ./ui/tauri/target/debug/agentink-desktop --preview & pids+=($!)
+    AGENTINK_BUILD_VERSION="{{version}}" ./ui/tauri/target/debug/agentink-tauri --preview & pids+=($!)
     ./.bin/gpui/agentink-gpui --preview & pids+=($!)
     ./.bin/wails/agentink-wails --preview & pids+=($!)
     wait
@@ -84,20 +84,20 @@ package-arch:
 [macos]
 release-mac:
     mkdir -p .artifacts/release/mac .artifacts/install/mac
-    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/agentink-service ./cmd/agentink-service
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/agentinkd ./cmd/agentinkd
     {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/agentink-cli ./cmd/agentink-cli
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
-    install -m755 ui/tauri/target/release/agentink-desktop .artifacts/release/mac/
+    install -m755 ui/tauri/target/release/agentink-tauri .artifacts/release/mac/
     install -m755 installer/common/install-release.sh .artifacts/install/mac/
 
 # Native Windows release: run from Git Bash on Windows (needs MinGW-w64 for duckdb CGO).
 [windows]
 release-windows:
     mkdir -p .artifacts/release/windows .artifacts/install/windows
-    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/agentink-service.exe ./cmd/agentink-service
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/agentinkd.exe ./cmd/agentinkd
     {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/agentink-cli.exe ./cmd/agentink-cli
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
-    install -m755 ui/tauri/target/release/agentink-desktop.exe .artifacts/release/windows/
+    install -m755 ui/tauri/target/release/agentink-tauri.exe .artifacts/release/windows/
     install -m755 installer/common/install-release.sh .artifacts/install/windows/
 
 # Install the release binaries for this machine's platform into ~/.local/bin.
@@ -119,17 +119,17 @@ openshell-upgrade:
 openshell-check:
     bash installer/common/openshell-upgrade.sh --check
 
-# Build .bin/debug/{agentink-cli,agentink-service} for Delve without replacing the normal binaries.
+# Build .bin/debug/{agentink-cli,agentinkd} for Delve without replacing the normal binaries.
 build-debug:
-    {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o .bin/debug/agentink-service ./cmd/agentink-service
+    {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o .bin/debug/agentinkd ./cmd/agentinkd
     {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o .bin/debug/agentink-cli ./cmd/agentink-cli
 
-# Build and symlink .bin/agentink-cli and .bin/agentink-service into ~/.local/bin so `agentink-cli` is always on PATH.
+# Build and symlink .bin/agentink-cli and .bin/agentinkd into ~/.local/bin so `agentink-cli` is always on PATH.
 install: build
     mkdir -p "$HOME/.local/bin"
     ln -sf "$PWD/.bin/agentink-cli" "$HOME/.local/bin/agentink-cli"
-    ln -sf "$PWD/.bin/agentink-service" "$HOME/.local/bin/agentink-service"
-    @echo "installed $HOME/.local/bin/agentink-cli and $HOME/.local/bin/agentink-service"
+    ln -sf "$PWD/.bin/agentinkd" "$HOME/.local/bin/agentinkd"
+    @echo "installed $HOME/.local/bin/agentink-cli and $HOME/.local/bin/agentinkd"
 
 # Go tests, Python test suites (worker + sandboxes/scout-lab), and native Node ESM web tests.
 test:
@@ -209,7 +209,7 @@ go-diagnostics file *files:
 # Launch a build-debug binary in local Delve; pass program flags after --.
 [positional-arguments]
 go-debug binary *args:
-    @case "$1" in agentink-cli|agentink-service) binary="$1";; *) printf 'Choose agentink-cli or agentink-service.\n' >&2; exit 2;; esac; shift; \
+    @case "$1" in agentink-cli|agentinkd) binary="$1";; *) printf 'Choose agentink-cli or agentinkd.\n' >&2; exit 2;; esac; shift; \
       if [ ! -x "./.bin/debug/$binary" ]; then printf 'Run just build-debug first.\n' >&2; exit 1; fi; \
       exec ./.bin/go-tools/dlv exec "./.bin/debug/$binary" "$@"
 
@@ -385,22 +385,22 @@ smoke-rex-rehearsal: build
       ]
     }
     EOF
-    ./.bin/agentink-service --data "$TMP/data" --socket "$TMP/agentink-service.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch --profiles-file "$TMP/profiles.json" >"$TMP/agentink-service.log" 2>&1 &
+    ./.bin/agentinkd --data "$TMP/data" --socket "$TMP/agentinkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch --profiles-file "$TMP/profiles.json" >"$TMP/agentinkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do
-      [ -S "$TMP/agentink-service.sock" ] && break
+      [ -S "$TMP/agentinkd.sock" ] && break
       sleep 0.1
     done
-    ./.bin/agentink-cli --socket "$TMP/agentink-service.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
-    LAUNCH=$(./.bin/agentink-cli --socket "$TMP/agentink-service.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-$(date +%s)" "echo agentink-rex-rehearsal-ok && sleep 5" --json)
+    ./.bin/agentink-cli --socket "$TMP/agentinkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
+    LAUNCH=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-$(date +%s)" "echo agentink-rex-rehearsal-ok && sleep 5" --json)
     MID=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
     FIRST_SESS=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_session",""))')
     FIRST_BLOCK=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_block",""))')
-    FOCUS=$(./.bin/agentink-cli --socket "$TMP/agentink-service.sock" mission focus "$MID" --json)
-    STOP=$(./.bin/agentink-cli --socket "$TMP/agentink-service.sock" mission stop "$MID" --json)
+    FOCUS=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission focus "$MID" --json)
+    STOP=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission stop "$MID" --json)
     FIRST_SESS=""
     FIRST_BLOCK=""
-    LAUNCH_EXIT=$(./.bin/agentink-cli --socket "$TMP/agentink-service.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-exit0-$(date +%s)" "echo agentink-rex-exit0-ok" --json)
+    LAUNCH_EXIT=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-exit0-$(date +%s)" "echo agentink-rex-exit0-ok" --json)
     MID_EXIT=$(printf '%s' "$LAUNCH_EXIT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
     EXIT_SESS=$(printf '%s' "$LAUNCH_EXIT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_session",""))')
     EXIT_BLOCK=$(printf '%s' "$LAUNCH_EXIT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_block",""))')
@@ -410,7 +410,7 @@ smoke-rex-rehearsal: build
     fi
     EXIT_ROW=""
     for _ in $(seq 1 24); do
-      LS_JSON=$(./.bin/agentink-cli --socket "$TMP/agentink-service.sock" mission ls --project agentink --json)
+      LS_JSON=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission ls --project agentink --json)
       EXIT_ROW=$(printf '%s' "$LS_JSON" | python3 -c 'import json,sys; mid=sys.argv[1]; data=json.load(sys.stdin); items=data if isinstance(data, list) else data.get("missions", []); rows=[m for m in items if m.get("mission_id")==mid]; print(json.dumps(rows[0]) if rows else "")' "$MID_EXIT")
       EXIT_STATUS=$(printf '%s' "$EXIT_ROW" | python3 -c 'import json,sys; s=sys.stdin.read().strip(); print(json.loads(s).get("status","") if s else "")')
       if [ "$EXIT_STATUS" = "finished" ] || [ "$EXIT_STATUS" = "failed" ] || [ "$EXIT_STATUS" = "stopped" ]; then
@@ -468,19 +468,19 @@ smoke-rex-agy: build
     mkdir -p .data/qa/INK-4
     TMP=$(mktemp -d /private/tmp/ink-rex-agy.XXXXXX)
     trap 'if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi; rm -rf "$TMP"' EXIT
-    ./.bin/agentink-service --data "$TMP/data" --socket "$TMP/agentink-service.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/agentink-service.log" 2>&1 &
+    ./.bin/agentinkd --data "$TMP/data" --socket "$TMP/agentinkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/agentinkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do
-      [ -S "$TMP/agentink-service.sock" ] && break
+      [ -S "$TMP/agentinkd.sock" ] && break
       sleep 0.1
     done
-    ./.bin/agentink-cli --socket "$TMP/agentink-service.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
-    LAUNCH=$(./.bin/agentink-cli --socket "$TMP/agentink-service.sock" mission launch --project agentink --profile agy --idempotency-key "agy-smoke-$(date +%s)" "Reply with AGENTINK_REX_AGY_OK and nothing else." --json)
+    ./.bin/agentink-cli --socket "$TMP/agentinkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
+    LAUNCH=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission launch --project agentink --profile agy --idempotency-key "agy-smoke-$(date +%s)" "Reply with AGENTINK_REX_AGY_OK and nothing else." --json)
     MID=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
-    FOCUS=$(./.bin/agentink-cli --socket "$TMP/agentink-service.sock" mission focus "$MID" --json)
+    FOCUS=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission focus "$MID" --json)
     sleep 5
-    STATUS=$(./.bin/agentink-cli --socket "$TMP/agentink-service.sock" mission ls --project agentink --json)
-    STOP=$(./.bin/agentink-cli --socket "$TMP/agentink-service.sock" mission stop "$MID" --json 2>&1 || true)
+    STATUS=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission ls --project agentink --json)
+    STOP=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission stop "$MID" --json 2>&1 || true)
     {
       echo "=== smoke-rex-agy ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
       echo "launch: $LAUNCH"
@@ -491,7 +491,7 @@ smoke-rex-agy: build
 
 # Mission activity timeline (INK-8, G1-G3). `fake` is free: a fake agent replays the
 # recorded Claude Code and agy hook payloads (cmd/agentink-cli/testdata/hooks) through the real
-# `agentink-cli hook` into a temporary agentink-service. `claude` and `agy` launch a live mission through Rex
+# `agentink-cli hook` into a temporary agentinkd. `claude` and `agy` launch a live mission through Rex
 # and spend model quota: run `just smoke-mission-activity fake` and smoke-rex-rehearsal first.
 smoke-mission-activity agent="fake": build
     #!/usr/bin/env bash
@@ -500,10 +500,10 @@ smoke-mission-activity agent="fake": build
     mkdir -p .data/qa/INK-8
     TMP=$(mktemp -d /private/tmp/ink-activity.XXXXXX)
     trap 'if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi; rm -rf "$TMP"' EXIT
-    SOCK="$TMP/agentink-service.sock"
+    SOCK="$TMP/agentinkd.sock"
     LIVE=""; [ "{{agent}}" = fake ] || LIVE="--rex-bin auto --enable-agent-launch"
     # shellcheck disable=SC2086 # LIVE is two flags or none
-    ./.bin/agentink-service --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off $LIVE >"$TMP/agentink-service.log" 2>&1 &
+    ./.bin/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off $LIVE >"$TMP/agentinkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
     ink() { ./.bin/agentink-cli --socket "$SOCK" "$@"; }
@@ -564,7 +564,7 @@ smoke-mission-activity agent="fake": build
     } | tee -a .data/qa/INK-8/smoke-mission-activity.txt
     [ "{{agent}}" != claude ] || [ "$STATE" = awaiting_prompt ] || { echo "smoke-mission-activity claude: state after the turn is '$STATE', not awaiting_prompt" >&2; exit 1; }
 
-# The spec flow through ink (INK-8 G16b): a temporary agentink-service with the Obsidian copier on
+# The spec flow through ink (INK-8 G16b): a temporary agentinkd with the Obsidian copier on
 # (a recording stub), a throwaway repository registered with it, and flow.sh with a stub
 # `obsidian` over a temporary vault. `bump` moves the card at once, the event carries
 # origin flow, the copier writes nothing, and the real vault is never touched.
@@ -573,9 +573,9 @@ flow-ink-e2e: build
     set -euo pipefail
     TMP=$(mktemp -d /private/tmp/ink-flow.XXXXXX)
     trap 'if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi; rm -rf "$TMP"' EXIT
-    SOCK="$TMP/agentink-service.sock"; REPO="$TMP/repo"; VAULT="$TMP/vault"; mkdir -p "$TMP/bin" "$REPO/docs/specs" "$VAULT/Tickets/ZZ-1-e2e"
+    SOCK="$TMP/agentinkd.sock"; REPO="$TMP/repo"; VAULT="$TMP/vault"; mkdir -p "$TMP/bin" "$REPO/docs/specs" "$VAULT/Tickets/ZZ-1-e2e"
     # The copier's obsidian: it only records.
-    printf '#!/bin/sh\necho "$*" >> "%s/copier.log"\n' "$TMP" >"$TMP/agentink-service-obsidian"
+    printf '#!/bin/sh\necho "$*" >> "%s/copier.log"\n' "$TMP" >"$TMP/agentinkd-obsidian"
     # flow.sh's obsidian: read, create and append over $VAULT.
     cat >"$TMP/bin/obsidian" <<OBS
     #!/bin/sh
@@ -587,13 +587,13 @@ flow-ink-e2e: build
       append) printf '%s\n' "\$c" >> "\$d/\$p";;
     esac
     OBS
-    chmod +x "$TMP/agentink-service-obsidian" "$TMP/bin/obsidian"
+    chmod +x "$TMP/agentinkd-obsidian" "$TMP/bin/obsidian"
     git -C "$REPO" init -q -b main
     cp docs/specs/README.md "$REPO/docs/specs/README.md"
     printf -- '---\nid: ZZ-1\ntitle: E2e\nstep: developer\nstatus: doing\nmode: session\nlevel: light\nbranch: main\nrepo: repo\nvault: Tickets/ZZ-1-e2e\ncreated: 2026-01-01\nupdated: 2026-01-01\ntags: [spec/ZZ-1, step/developer, branch/main, status/doing]\n---\n<!-- spec-card -->\n\n# ZZ-1 — E2e\n\n## Plan\n\n## Log\n- 2026-01-01 00:00 — spec opened\n' >"$REPO/docs/specs/ZZ-1-e2e.md"
     printf -- '---\nid: ZZ-1\nstep: developer\nstatus: doing\nupdated: 2026-01-01\ntags: []\n---\n\n## Log\n' >"$VAULT/Tickets/ZZ-1-e2e/_index.md"
     mkdir -p "$VAULT/Boards"; printf -- '---\nkanban-plugin: basic\n---\n\n## Backlog\n\n## Developer\n\n## QA\n\n## Done\n' >"$VAULT/Boards/Pipeline.md"
-    AGENTINK_OBSIDIAN_BIN="$TMP/agentink-service-obsidian" ./.bin/agentink-service --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup on >"$TMP/agentink-service.log" 2>&1 &
+    AGENTINK_OBSIDIAN_BIN="$TMP/agentinkd-obsidian" ./.bin/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup on >"$TMP/agentinkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
     ink() { ./.bin/agentink-cli --socket "$SOCK" "$@"; }
@@ -616,14 +616,14 @@ flow-ink-e2e: build
     echo "flow-ink-e2e: ZZ-1 in qa at once, origin flow in the event log, copier silent, vault written by flow.sh"
 
 # Run free `go test ./internal/app/... -run '^TestOrders'` first; never run in `just gate` or `just e2e`.
-# Optional owner-started live Orders AI smoke (spends model quota via Steward's AIProvider; requires live agentink-service on 127.0.0.1:11975).
+# Optional owner-started live Orders AI smoke (spends model quota via Steward's AIProvider; requires live agentinkd on 127.0.0.1:11975).
 smoke-orders-live url="http://127.0.0.1:11975" order_id="ord-spec-architect":
     #!/usr/bin/env bash
     set -euo pipefail
     if ! curl -fsS --max-time 3 "{{url}}/healthz/live" >/dev/null 2>&1; then
-      echo "smoke-orders-live: no running agentink-service reachable at {{url}}" >&2
-      echo "Start agentink-service first, for example:" >&2
-      echo "  ./.bin/agentink-service --http-listen 127.0.0.1:11975" >&2
+      echo "smoke-orders-live: no running agentinkd reachable at {{url}}" >&2
+      echo "Start agentinkd first, for example:" >&2
+      echo "  ./.bin/agentinkd --http-listen 127.0.0.1:11975" >&2
       echo "Ensure starter orders exist (open Orders in the panel or POST {{url}}/v1/orders/import with {\"orders\":[],\"seed_defaults\":true}), then re-run:" >&2
       echo "  just smoke-orders-live" >&2
       exit 1
@@ -634,12 +634,12 @@ smoke-orders-live url="http://127.0.0.1:11975" order_id="ord-spec-architect":
       -d '{"mode":"ai"}' \
       "{{url}}/v1/orders/{{order_id}}/run" | python3 -m json.tool
 
-# Start an isolated offline agentink-service for deterministic browser QA (no host CLI probing, no WebDAV/Obsidian/Rex/Typst).
-qa-agentink-service-offline port="18092" data="/private/tmp/agentink-qa-offline": build
+# Start an isolated offline agentinkd for deterministic browser QA (no host CLI probing, no WebDAV/Obsidian/Rex/Typst).
+qa-agentinkd-offline port="18092" data="/private/tmp/agentink-qa-offline": build
     mkdir -p "{{data}}"
-    ./.bin/agentink-service \
+    ./.bin/agentinkd \
       --data "{{data}}" \
-      --socket "{{data}}/agentink-service.sock" \
+      --socket "{{data}}/agentinkd.sock" \
       --http-listen "127.0.0.1:{{port}}" \
       --webdav-listen off \
       --render off \
@@ -653,7 +653,7 @@ qa-agentink-service-offline port="18092" data="/private/tmp/agentink-qa-offline"
 k8s_cluster := "agentik"
 k8s_image := env("K8S_IMAGE", "agentink:dev")
 
-# Build the hub container image (agentink-service, agentink-cli, Typst 0.15.1).
+# Build the hub container image (agentinkd, agentink-cli, Typst 0.15.1).
 k8s-image:
     docker build -f deploy/container/Dockerfile --build-arg VERSION={{version}} -t {{k8s_image}} .
 
@@ -716,7 +716,7 @@ smoke-worktree-claude: build
     set -euo pipefail
     mkdir -p .data/qa/INK-27
     TMP=$(mktemp -d /private/tmp/ink-worktree.XXXXXX)
-    SOCK="$TMP/agentink-service.sock"; REPO="$TMP/shop"; MID=""
+    SOCK="$TMP/agentinkd.sock"; REPO="$TMP/shop"; MID=""
     agentink-cli() { ./.bin/agentink-cli --socket "$SOCK" "$@"; }
     cleanup() {
       [ -z "$MID" ] || agentink-cli mission stop "$MID" --json >/dev/null 2>&1 || true
@@ -730,7 +730,7 @@ smoke-worktree-claude: build
     echo "smoke-worktree-claude: first answer Claude's question about trust for $REPO, then leave it with /exit"
     (cd "$REPO" && AGENTINK_HOOK_DISABLE=1 claude) || true
     BEFORE=$(git -C "$REPO" status --porcelain) # that session's MCP servers may write here, as Serena does with .serena/
-    ./.bin/agentink-service --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/agentink-service.log" 2>&1 &
+    ./.bin/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/agentinkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
     agentink-cli project add "$REPO" --slug shop --orchestrator rex --json >/dev/null

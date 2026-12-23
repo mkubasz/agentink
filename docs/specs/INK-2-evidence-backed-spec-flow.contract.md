@@ -28,7 +28,7 @@ researcher or architect note MUST NOT require running the Go controller.
   executions, and validate/report readiness against the current input. It MUST
   NOT monitor whether subsequent edits respect planned file ownership (Q2).
 - The shell adapter MUST retain sole ownership of Obsidian writes, through the
-  CLI. The tool MUST NOT import the OCR worker, start agentink-service, install software,
+  CLI. The tool MUST NOT import the OCR worker, start agentinkd, install software,
   change model settings, or execute owner-started paid/device/shared checks.
 - This is a cooperating local workflow, not a tamper-proof security boundary.
   An agent or program able to rewrite the tool and its records can bypass it.

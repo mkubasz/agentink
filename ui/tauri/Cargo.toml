@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [[bin]]
-name = "agentink-desktop"
+name = "agentink-tauri"
 path = "src/main.rs"
 
 [build-dependencies]

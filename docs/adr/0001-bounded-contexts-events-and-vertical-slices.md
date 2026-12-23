@@ -51,7 +51,7 @@ revision). Every event is one envelope:
 
 The log is the source of truth: one append-only JSONL file per project under
 the hub's data directory (format in ADR 0005). The inbox and the project board
-are **projections** held in memory by `agentink-service` and rebuilt from the log at start
+are **projections** held in memory by `agentinkd` and rebuilt from the log at start
 (a project's log is kilobytes to a few megabytes; a replay is milliseconds), so
 there is no database inside the daemon. Analytics over the same JSONL files —
 the CER harness, the handwriting dataset, reports — run in DuckDB, which reads
@@ -59,7 +59,7 @@ JSONL natively, from the worker and the CLI (D9, pending the owner's
 confirmation; ADR 0005). A test asserts for every projection that a replay
 rebuilds it.
 
-**Bus.** One in-process bus in `agentink-service`. `Publish` appends to the log first, then
+**Bus.** One in-process bus in `agentinkd`. `Publish` appends to the log first, then
 fans out synchronously to subscribers in registration order; a subscriber's
 error is logged and isolated, never propagated to the publisher. Handlers are
 idempotent, because replay on start-up delivers every event again. There is no
@@ -91,9 +91,9 @@ and a test keeps it so. A question flagged `critical: true` (payment, deploy,
 anything irreversible) is answered only from a `stamp` zone; free text on such
 a page is recorded but is not an approval.
 
-**Partial failure.** The worker (a local service `agentink-service` supervises, ADR
+**Partial failure.** The worker (a local service `agentinkd` supervises, ADR
 0007) writes into `<page-dir>/.run-<ulid>/` and renames into place on
-success; a request that `agentink-service` abandons after `worker.timeout` leaves no
+success; a request that `agentinkd` abandons after `worker.timeout` leaves no
 partial `ocr.json` and emits `RecognitionFailed`. The daemon's own
 appends are `write` + `fsync` under one mutex; a crash mid-write leaves a
 truncated last line that the reader skips (ADR 0005). `ingestink` deduplicates

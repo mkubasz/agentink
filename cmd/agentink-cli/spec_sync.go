@@ -26,7 +26,7 @@ func (c *cli) specSync(args []string) error {
 
 	fsFlags.Var(&agentsFlag, "agent", "target agent (claude|agents|agy|codex; repeatable or comma-separated)")
 	all := fsFlags.Bool("all", false, "install/update all supported agents for the target scope")
-	project := fsFlags.String("project", "", "sync into a registered project repository (via agentink-service)")
+	project := fsFlags.String("project", "", "sync into a registered project repository (via agentinkd)")
 	dir := fsFlags.String("dir", "", "sync into a local repository directory")
 	from := fsFlags.String("from", "", "override source directory (repo root or skills dir) instead of embedded skills")
 	preset := fsFlags.String("preset", "", "render skills from a workflow preset (e.g. spec-flow, spec-flow-lean, quick-fix, research-first)")

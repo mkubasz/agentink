@@ -2,7 +2,7 @@
 
 `develop` · `1a551b6` · 23 December 2026
 
-Choose **`agentink-tauri`** for the desktop application. `agentink-web` is a separate service, not a prerequisite. The desktop window starts its own local `agentink-service` and loads the built-in panel in the system WebView. Keep `agentink-desktop`, `agentink-service` and `agentink-cli` together, from the same release and architecture. Windows names end in `.exe`.
+Choose **`agentink-tauri`** for the desktop application. `agentink-web` is a separate service, not a prerequisite. The desktop window starts its own local `agentinkd` and loads the built-in panel in the system WebView. Keep `agentink-tauri`, `agentinkd` and `agentink-cli` together, from the same release and architecture. Windows names end in `.exe`.
 
 ## Installing a release
 
@@ -21,8 +21,8 @@ The application needs a writable private data directory, local loopback HTTP and
 
 | Installation | Paths |
 |---|---|
-| Linux user archive | `~/.local/lib/agentink-tauri/` contains the three binaries. `~/.local/bin/agentink-desktop` links to the launcher. |
-| Linux system package | `/usr/lib/agentink-tauri/` contains the binaries; `/usr/bin/agentink-desktop` is the launcher link. DEB documentation: `/usr/share/doc/agentink-tauri/`. Arch license: `/usr/share/licenses/agentink-tauri/`. |
+| Linux user archive | `~/.local/lib/agentink-tauri/` contains the three binaries. `~/.local/bin/agentink-tauri` links to the launcher. |
+| Linux system package | `/usr/lib/agentink-tauri/` contains the binaries; `/usr/bin/agentink-tauri` is the launcher link. DEB documentation: `/usr/share/doc/agentink-tauri/`. Arch license: `/usr/share/licenses/agentink-tauri/`. |
 | Linux menu integration | `applications/agentink-tauri.desktop` and `icons/hicolor/128x128/apps/agentink-tauri.png` under `$XDG_DATA_HOME` (default `~/.local/share`) for user installs or `/usr/share` for system packages. |
 | AppImage | The downloaded executable stays where you put it. Its temporary mount is not the persistent data directory. |
 | `just install-release` | Copies the three release binaries directly into `${AGENTINK_PREFIX:-$HOME/.local}/bin` (Git Bash paths on Windows). Unlike the Linux user archive, this does not create menu entries. Add that directory to `PATH` for terminal use. |
@@ -56,7 +56,7 @@ Run `just` from the repository root. The project pins Go **1.27.5** and `just` *
 ### Repository map
 
 - [`ui/tauri/`](../../ui/tauri/): `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`, `icons/icon.png`, `src/main.rs` (startup), `src/sidecar.rs` (targets), `build.rs` (Go staging). Generated files: `binaries/<name>-<target-triple>[.exe]`, `target/debug/`, `target/release/`.
-- [`cmd/agentink-service/`](../../cmd/agentink-service/), [`cmd/agentink-cli/`](../../cmd/agentink-cli/), [`internal/web/assets/`](../../internal/web/assets/): hub, CLI and embedded panel. Go dependencies: `go.mod` and `go.sum`. `.bin/` is local build output, not the installed desktop profile.
+- [`cmd/agentinkd/`](../../cmd/agentinkd/), [`cmd/agentink-cli/`](../../cmd/agentink-cli/), [`internal/web/assets/`](../../internal/web/assets/): hub, CLI and embedded panel. Go dependencies: `go.mod` and `go.sum`. `.bin/` is local build output, not the installed desktop profile.
 - [`installer/linux/`](../../installer/linux/): `build.sh`, `install.sh`, `install-user.sh`, `debian/build-deb.sh`, `archlinux/PKGBUILD`, `archlinux/build.sh`, `appimage/AppRun`. Shared copy helper: [`installer/common/install-release.sh`](../../installer/common/install-release.sh). Native packaging notes: [macOS](../../installer/macos/README.md), [Windows](../../installer/windows/README.md). Build entry points: [`justfile`](../../justfile).
 
 **Not required for the standard desktop window:** a separate systemd service, external database, Node.js, Python, Docker, OpenShell or a model provider. The [desktop launcher](../../ui/tauri/src/main.rs) disables WebDAV, Obsidian backup, Rex, rendering and agent launching, and starts Steward offline. Installing extra tools alone does not enable those features. Wails and GPUI are experimental Linux alternatives, not Tauri dependencies; Wails uses GTK 4 and WebKitGTK 6.

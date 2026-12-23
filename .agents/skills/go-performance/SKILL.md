@@ -1,6 +1,6 @@
 ---
 name: go-performance
-description: Use when measuring or investigating AgentInk Go runtime performance, allocations, slow code or regressions, writing Benchmark functions, comparing benchstat output, profiling with pprof, or debugging Go tests, agentink-cli, or agentink-service with Delve or a debug build.
+description: Use when measuring or investigating AgentInk Go runtime performance, allocations, slow code or regressions, writing Benchmark functions, comparing benchstat output, profiling with pprof, or debugging Go tests, agentink-cli, or agentinkd with Delve or a debug build.
 ---
 
 # Go performance and debugging
@@ -21,7 +21,7 @@ description: Use when measuring or investigating AgentInk Go runtime performance
 
 1. Prefer `just -- go-debug-test <package> -- -test.run '^TestName$'` with a
    synthetic fixture. For CLI or daemon behavior, run `just build-debug` and
-   use `just -- go-debug agentink-cli -- <args>` or `go-debug agentink-service` with the clean
+   use `just -- go-debug agentink-cli -- <args>` or `go-debug agentinkd` with the clean
    environment example in [the Go quality guide](../../../docs/development/go-quality.md#debug-with-delve).
    Rebuild after source edits so breakpoint locations match the current code.
 2. Set a breakpoint at the relevant function or source line and `continue`.

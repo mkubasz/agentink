@@ -2,7 +2,7 @@
 
 // Package e2e runs the whole loop of the brief with stand-ins for the slices
 // later phases add (spec task 1.7). A fake agent runs .bin/agentink-cli against an
-// in-process agentink-service and a reader uploads to the real share; the stubs in
+// in-process agentinkd and a reader uploads to the real share; the stubs in
 // stubs_test.go play the worker, confirmation, syncspec and the adapter. Each
 // phase replaces one stub with the real slice and this test keeps passing.
 package e2e_test

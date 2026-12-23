@@ -1,7 +1,7 @@
 // Package redact masks secrets in text an agent's activity carries (ADR 0016):
 // the exact values the hub handed the agent, and the shapes of common
 // credentials. The `agentink-cli hook` adapter masks both before a record leaves the
-// agent; agentink-service repeats the same rules (Patterns: the shapes and the named
+// agent; agentinkd repeats the same rules (Patterns: the shapes and the named
 // values, without the exact values it no longer knows) before it writes the
 // record.
 package redact
@@ -464,7 +464,7 @@ func quote(v string) string {
 }
 
 // Patterns masks the shapes and named values alone, for a caller that does
-// not know the exact values (agentink-service).
+// not know the exact values (agentinkd).
 func Patterns(s string) string {
 	return (&Redactor{}).String(s)
 }

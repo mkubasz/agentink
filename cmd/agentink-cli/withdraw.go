@@ -60,7 +60,7 @@ func (c *cli) withdraw(args []string) error {
 }
 
 // isUnknownQuestion: the API's own 404 for a question id, never the mux's
-// 404 of a route an older agentink-service lacks (that one is "restart agentink-service", exit 3).
+// 404 of a route an older agentinkd lacks (that one is "restart agentinkd", exit 3).
 func isUnknownQuestion(err error) bool {
 	var apiErr *client.APIError
 

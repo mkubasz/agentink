@@ -107,7 +107,7 @@ func TestHostCLI_SSHAddress(t *testing.T) {
 	}
 }
 
-// hubWithPort is agentink-service with the machines' port open; it returns its socket and port.
+// hubWithPort is agentinkd with the machines' port open; it returns its socket and port.
 func hubWithPort(t *testing.T) (socket, addr string) {
 	t.Helper()
 

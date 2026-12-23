@@ -115,7 +115,7 @@ func Join(ctx context.Context, dataDir, hub, code, version string) (Identity, er
 
 	reply, err := hostpb.NewHostLinkClient(conn).Join(ctx, &hostpb.JoinRequest{Code: code, InstallId: id.InstallID, Version: version})
 	if status.Code(err) == codes.Unavailable {
-		return Identity{}, fmt.Errorf("hostd: no hub answers at %s: is the tunnel up, and does agentink-service run with --host-listen?", hub)
+		return Identity{}, fmt.Errorf("hostd: no hub answers at %s: is the tunnel up, and does agentinkd run with --host-listen?", hub)
 	}
 
 	if err != nil {

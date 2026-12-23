@@ -863,7 +863,7 @@ export function createInboxView(ctx) {
               ms.activity_detail ? el('pre', { class: 'inbox-perm-cmd' }, el('code', {}, ms.activity_detail)) : null,
               quickButtons.length
                 ? el('div', { class: 'inbox-perm-actions' }, ...quickButtons)
-                : el('p', { class: 'mono-meta' }, 'Enable --enable-agent-launch on agentink-service to approve directly from Inbox.'),
+                : el('p', { class: 'mono-meta' }, 'Enable --enable-agent-launch on agentinkd to approve directly from Inbox.'),
             )
           : null;
 

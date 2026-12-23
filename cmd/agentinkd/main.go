@@ -1,4 +1,4 @@
-// Command agentink-service is the AgentInk hub daemon: the only writer of the event logs,
+// Command agentinkd is the AgentInk hub daemon: the only writer of the event logs,
 // the owner of every projection, the local API `agentink-cli` talks to (ADR 0005).
 package main
 
@@ -71,7 +71,7 @@ type daemonFlags struct {
 func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	f := daemonFlags{set: map[string]bool{}}
 
-	fs := flag.NewFlagSet("agentink-service", flag.ContinueOnError)
+	fs := flag.NewFlagSet("agentinkd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&f.dataDir, "data", "", "data directory (default $"+config.EnvData+" or $XDG_DATA_HOME/agentink)")
 	fs.StringVar(&f.socket, "socket", "", "Unix socket to listen on (default $"+config.EnvSocket+" or $XDG_RUNTIME_DIR/agentink.sock)")
@@ -110,7 +110,7 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	})
 
 	if f.set["max-active-missions"] && f.maxActiveMissions <= 0 {
-		err := errors.New("agentink-service: --max-active-missions must be a positive integer")
+		err := errors.New("agentinkd: --max-active-missions must be a positive integer")
 		_, _ = fmt.Fprintln(stderr, err)
 
 		return f, err
@@ -299,7 +299,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func lockData(dir string) (*os.File, error) {
 	f, err := filelock.Try(filepath.Join(dir, "inkd.lock"))
 	if errors.Is(err, filelock.ErrHeld) {
-		return nil, fmt.Errorf("agentink-service: another agentink-service works on the data in %s, stop it first: %w", dir, err)
+		return nil, fmt.Errorf("agentinkd: another agentinkd works on the data in %s, stop it first: %w", dir, err)
 	}
 
 	return f, err //nolint:wrapcheck // the error names the lock
@@ -324,7 +324,7 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 
 	out = append(out, boundListener{name: "unix", ln: unixLn, handler: a.Handler()})
 
-	fmt.Fprintf(stdout, "agentink-service %s listening on %s, data in %s\n", Version, cfg.SocketPath, cfg.DataDir)
+	fmt.Fprintf(stdout, "agentinkd %s listening on %s, data in %s\n", Version, cfg.SocketPath, cfg.DataDir)
 
 	if strings.EqualFold(strings.TrimSpace(cfg.HTTPListen), config.HTTPOff) {
 		a.SetHTTPURL(config.HTTPOff)

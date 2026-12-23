@@ -16,7 +16,7 @@ func TestRun_NonLoopbackHTTPListenFailsSynchronouslyWithoutHanging(t *testing.T)
 	t.Parallel()
 
 	tmp := t.TempDir()
-	sock := filepath.Join(tmp, "agentink-service.sock")
+	sock := filepath.Join(tmp, "agentinkd.sock")
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -63,7 +63,7 @@ func TestRun_OneHubOnADataDirectory(t *testing.T) {
 		"--render", toggleOff, "--obsidian-backup", toggleOff, "--rex-bin", toggleOff,
 	}, &bytes.Buffer{}, &stderr)
 
-	if code != 1 || !strings.Contains(stderr.String(), "another agentink-service works on the data in "+tmp) {
+	if code != 1 || !strings.Contains(stderr.String(), "another agentinkd works on the data in "+tmp) {
 		t.Fatalf("exit code = %d, stderr = %q, want a refusal that names the directory", code, stderr.String())
 	}
 

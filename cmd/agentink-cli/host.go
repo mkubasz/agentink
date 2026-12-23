@@ -73,7 +73,7 @@ func (c *cli) hostAdd(args []string) error {
 
 		if res.Listen == "" {
 			writeLinef(&b, "  agentink-cli host join --hub 127.0.0.1:<port> --code %s\n", res.Code)
-			b.WriteString("agentink-service has no port for machines yet: start it with --host-listen 127.0.0.1:<port>.\n")
+			b.WriteString("agentinkd has no port for machines yet: start it with --host-listen 127.0.0.1:<port>.\n")
 
 			return b.String()
 		}
@@ -169,7 +169,7 @@ func (c *cli) hostRevoke(args []string) error {
 }
 
 // hostJoin runs on the machine itself and talks to the hub through the tunnel,
-// not to a local agentink-service.
+// not to a local agentinkd.
 func (c *cli) hostJoin(args []string) error {
 	fs := flag.NewFlagSet("agentink-cli host join", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)

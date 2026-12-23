@@ -281,7 +281,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 }
 
 // listen takes the socket of `agentink-cli`, unless somebody answers on it: on a machine
-// with a hub of its own that is agentink-service.
+// with a hub of its own that is agentinkd.
 func (d *Daemon) listen(ctx context.Context) (net.Listener, error) {
 	if conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", d.socket); err == nil {
 		_ = conn.Close()

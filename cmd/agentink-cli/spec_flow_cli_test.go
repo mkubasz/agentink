@@ -134,7 +134,7 @@ func TestDeadlineMessageNamesTheLimitThatHit(t *testing.T) {
 	}
 }
 
-// A route the running agentink-service does not have (it predates this ink) exits 3, so
+// A route the running agentinkd does not have (it predates this ink) exits 3, so
 // spec-flow writes locally instead of reading it as a refusal (exit 1).
 func TestUnknownRouteExitsAsUnreachable(t *testing.T) {
 	t.Parallel()
@@ -144,13 +144,13 @@ func TestUnknownRouteExitsAsUnreachable(t *testing.T) {
 	cl := &cli{stderr: &stderr}
 
 	err := fmt.Errorf("spec level: %w", &client.APIError{Status: 404, Msg: "Not Found", UnknownRoute: true})
-	if code := cl.exit(err); code != exitUnreachable || !strings.Contains(stderr.String(), "restart agentink-service") {
+	if code := cl.exit(err); code != exitUnreachable || !strings.Contains(stderr.String(), "restart agentinkd") {
 		t.Fatalf("%d %q", code, stderr.String())
 	}
 }
 
-// An agentink-service older than the withdraw route answers it with the mux's plain 404:
-// that is "restart agentink-service" (exit 3), never "unknown question" (exit 1).
+// An agentinkd older than the withdraw route answers it with the mux's plain 404:
+// that is "restart agentinkd" (exit 3), never "unknown question" (exit 1).
 func TestWithdrawOnOlderInkdExits3(t *testing.T) {
 	t.Parallel()
 
@@ -171,8 +171,8 @@ func TestWithdrawOnOlderInkdExits3(t *testing.T) {
 
 	t.Cleanup(func() { _ = srv.Close() })
 
-	if r := ink(socket, nil, "/", "", "withdraw", "01M9Z0SMAF0WJFWQNKF70R63NM"); r.code != exitUnreachable || !strings.Contains(r.stderr, "restart agentink-service") {
-		t.Fatalf("withdraw on an older agentink-service: %+v", r)
+	if r := ink(socket, nil, "/", "", "withdraw", "01M9Z0SMAF0WJFWQNKF70R63NM"); r.code != exitUnreachable || !strings.Contains(r.stderr, "restart agentinkd") {
+		t.Fatalf("withdraw on an older agentinkd: %+v", r)
 	}
 
 	if r := ink(socket, nil, "/", "", "answer", "01M9Z0SMAF0WJFWQNKF70R63NM"); r.code != exitError || !strings.Contains(r.stderr, "unknown question 01M9Z0SMAF0WJFWQNKF70R63NM") {
@@ -181,7 +181,7 @@ func TestWithdrawOnOlderInkdExits3(t *testing.T) {
 }
 
 // An id that is no path segment (empty or a dot) would reach another route
-// or none: a usage error, sent nowhere, never "restart agentink-service".
+// or none: a usage error, sent nowhere, never "restart agentinkd".
 func TestEmptyOrDotIDIsAUsageError(t *testing.T) {
 	t.Parallel()
 

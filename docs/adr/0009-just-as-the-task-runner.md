@@ -20,7 +20,7 @@ that since Phase 1. The owner asked for `just` instead.
   override the tools, as the Makefile's variables did.
 - `lint` also lints the `e2e` package under its build tag, which the
   Makefile skipped.
-- `just` is a developer tool, not a runtime dependency: `agentink-service`, `agentink-cli` and
+- `just` is a developer tool, not a runtime dependency: `agentinkd`, `agentink-cli` and
   `inkworker` never call it. Install with `uv tool install rust-just`,
   `cargo install just`, or the system package manager. Licence: CC0-1.0.
 

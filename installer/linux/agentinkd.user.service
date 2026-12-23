@@ -9,7 +9,7 @@ RuntimeDirectory=agentink-web
 RuntimeDirectoryMode=0700
 WorkingDirectory=%S/agentink-web
 EnvironmentFile=%E/agentink-web/agentink.env
-ExecStart=%h/.local/lib/agentink-web/agentink-service --data %S/agentink-web --socket %t/agentink-web/agentink-service.sock --http-allow-any=false
+ExecStart=%h/.local/lib/agentink-web/agentinkd --data %S/agentink-web --socket %t/agentink-web/agentinkd.sock --http-allow-any=false
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=30s

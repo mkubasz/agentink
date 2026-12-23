@@ -127,7 +127,7 @@ fn main() -> io::Result<()> {
                 let Some(hub) = session.as_mut() else { break };
                 if !hub.running() {
                     drop(session);
-                    *status.borrow_mut() = Some(io::Error::other("agentink-service stopped unexpectedly"));
+                    *status.borrow_mut() = Some(io::Error::other("agentinkd stopped unexpectedly"));
                     cx.update(|cx| cx.quit());
                     break;
                 }

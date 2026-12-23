@@ -15,7 +15,7 @@ fi
 
 deploy_dir="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_dir="$(dirname -- "$deploy_dir")"
-for binary in agentink-cli agentink-service; do
+for binary in agentink-cli agentinkd; do
     if [[ ! -f "$repo_dir/.bin/$binary" || ! -x "$repo_dir/.bin/$binary" ]]; then
         printf 'Missing executable .bin/%s; run just build without sudo first.\n' "$binary" >&2
         exit 1
@@ -36,7 +36,7 @@ done
 if [[ ! -d /usr/local/bin ]]; then
     install -d -m 0755 /usr/local/bin
 fi
-install -o root -g root -m 0755 "$repo_dir/.bin/agentink-cli" "$repo_dir/.bin/agentink-service" /usr/local/bin/
+install -o root -g root -m 0755 "$repo_dir/.bin/agentink-cli" "$repo_dir/.bin/agentinkd" /usr/local/bin/
 if [[ -e /etc/systemd/system/agentink.service ]]; then
     # Name used before agentinkd.service.
     systemctl disable agentink.service || true

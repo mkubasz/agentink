@@ -22,7 +22,7 @@ const (
 )
 
 // agentKinds are the kinds an agent hook may report; hub_stopped and
-// hub_started come from agentink-service only.
+// hub_started come from agentinkd only.
 var agentKinds = map[string]bool{
 	api.ActivitySessionStart:      true,
 	api.ActivityPrompt:            true,
@@ -79,7 +79,7 @@ func ValidateAgentActivity(rec api.MissionActivity) error {
 	return nil
 }
 
-// HubMarker is the record agentink-service adds to a live run's timeline when it stops
+// HubMarker is the record agentinkd adds to a live run's timeline when it stops
 // or starts (AQ4 A), so the time it was not listening shows as a gap.
 func HubMarker(id, kind string, at time.Time) api.MissionActivity {
 	return api.MissionActivity{MissionID: id, Agent: AgentHub, Kind: kind, At: at.UTC()}

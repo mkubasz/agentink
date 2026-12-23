@@ -4,7 +4,7 @@ What the two builders share. MUST, SHOULD and MAY as in RFC 2119. Deleted at
 close; the lasting parts go to `contracts/host.proto`, ADR 0022 and
 `docs/architecture/remote-host.md`. Decision numbers are the architect's.
 
-**Words.** *Hub*: `agentink-service` on the Mac. *Host*: a registered machine (`vps-1`).
+**Words.** *Hub*: `agentinkd` on the Mac. *Host*: a registered machine (`vps-1`).
 *Daemon*: `agentink-cli host run` on it. *Item*: what the daemon sends. *Command*: what
 the hub sends. *Settled*: an item the hub answered `accepted`, `duplicate` or
 `refused`.
@@ -187,7 +187,7 @@ message NotesReply   { repeated Note notes = 1; string source = 2; string as_of 
 | `ResourceExhausted` | `TOO_LARGE` | sends the items one by one; a single item is set aside as refused |
 | any other | — | a failed call, retried (section 3) |
 
-**Port.** Off by default; `agentink-service --host-listen 127.0.0.1:<port>` or `AGENTINK_HOST_LISTEN`, loopback only.
+**Port.** Off by default; `agentinkd --host-listen 127.0.0.1:<port>` or `AGENTINK_HOST_LISTEN`, loopback only.
 
 **Limits.** Item: payload, text and base 1 MiB each, the rest 64 KiB. Batch: 200 items and
 2 MiB, or one item. Message: 4 MiB. Keepalive: both sides ping after 20 s of
@@ -504,7 +504,7 @@ Only on the socket: `POST /v1/hosts`, `POST /v1/hosts/{name}/projects/{slug}`,
 INK-19; `revoke` takes all. `POST /v1/hosts` takes `{"name","ssh","projects"}` and answers 201
 `{"host","code","expires_at","listen"}`; `listen` is the hub's port, absent when it is off. For a
 registered host it makes a new code, adds the projects, and the old token works until the join. Wrong tries are counted in memory,
-so a restart of agentink-service starts the count again.
+so a restart of agentinkd starts the count again.
 `DELETE` answers 204, or 409 with live missions unless `?stop=true`.
 
 ```json
@@ -747,7 +747,7 @@ Each is a test named in the plan; the numbers in brackets are its tasks.
    reports `done` if Rex knows the block and the mission's program is in it (section 4),
    `uncertain` if not.
 6. **Shutdown (2).** GIVEN an open `Commands` stream and a `Push` inside a sink WHEN
-   `agentink-service` gets SIGTERM THEN the stream ends, the `Push` finishes or is cancelled
+   `agentinkd` gets SIGTERM THEN the stream ends, the `Push` finishes or is cancelled
    whole, and the stores close after it, within the shutdown budget.
 7. **Slow clone (4).** GIVEN a clone of 40 s WHEN the dialog launches THEN it returns
    after 20 s with `launching`, the note says `cloning`, and the Mac can launch

@@ -280,7 +280,7 @@ func TestWebPackage_NotImportedByCLIBinary(t *testing.T) {
 
 	deps := strings.Fields(string(out))
 	if slices.Contains(deps, "github.com/mkubasz/agentink/internal/web") {
-		t.Fatalf("cmd/agentink-cli must not import internal/web (embedded artwork belongs only in agentink-service)")
+		t.Fatalf("cmd/agentink-cli must not import internal/web (embedded artwork belongs only in agentinkd)")
 	}
 }
 

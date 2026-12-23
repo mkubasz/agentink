@@ -23,7 +23,7 @@ Mission Chat for a pi run shows every prompt (and every tool record) twice and n
 
 **Delivers:** none · **Built by:** one implementer · **Extra file:** none · **ADR:** none
 
-Cause: a managed launch injects the hooks (`--settings` / `--extension`) while the same hooks are also installed globally (`agentink-cli hook install`), so each event reaches agentink-service twice; the pi extension's guard sits on the per-extension `pi.events`, so it does not stop the second copy. The pi hook reports only the final reply at `agent_settled`.
+Cause: a managed launch injects the hooks (`--settings` / `--extension`) while the same hooks are also installed globally (`agentink-cli hook install`), so each event reaches agentinkd twice; the pi extension's guard sits on the per-extension `pi.events`, so it does not stop the second copy. The pi hook reports only the final reply at `agent_settled`.
 
 - [x] 1. fix: duplicated activity records — proved by `TestHandleDropsDuplicateHookDelivery` and `TestPiHookExtensionExecutesAndDeduplicatesInNode` (two copies, one reports)
 - [x] 2. fix: pi chat shows no thinking or intermediate replies — proved by `TestHookPiEventsBuildTimelineAndAutoRegister`, `TestPiHookExtensionExecutesAndDeduplicatesInNode` and `TestHandleRead_ChatShowsMessagesAndThinking`

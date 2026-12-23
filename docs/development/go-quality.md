@@ -49,7 +49,7 @@ hub is required.
 
 For CLI or daemon behavior, build the executables with optimizations and
 inlining disabled (`-gcflags "all=-N -l"`). They retain debug symbols in
-`.bin/debug/` without replacing `.bin/agentink-cli` or `.bin/agentink-service`. Rebuild after editing
+`.bin/debug/` without replacing `.bin/agentink-cli` or `.bin/agentinkd`. Rebuild after editing
 source before launching another session.
 
 ```sh
@@ -65,8 +65,8 @@ and agent launch disabled. Steward uses offline mode.
 ```sh
 scratch=$(mktemp -d) &&
   env -i HOME="$scratch" PATH="$PATH" TERM="${TERM:-dumb}" \
-    just -- go-debug agentink-service -- \
-      --data "$scratch/data" --socket "$scratch/agentink-service.sock" \
+    just -- go-debug agentinkd -- \
+      --data "$scratch/data" --socket "$scratch/agentinkd.sock" \
       --http-listen off --webdav-listen off --render off \
       --obsidian-backup off --rex-bin off --enable-agent-launch=false --steward-offline
 ```
@@ -74,7 +74,7 @@ scratch=$(mktemp -d) &&
 Set `break main.run` before `continue`; then inspect with `args`, `locals`,
 and `stack`. Use `next` or `step` to follow the code, and `quit` to end the
 session. If you need a CLI request against this daemon, continue until it is
-listening and run `./.bin/debug/agentink-cli --socket /path/to/scratch/agentink-service.sock status`
+listening and run `./.bin/debug/agentink-cli --socket /path/to/scratch/agentinkd.sock status`
 in another terminal using the exact scratch socket. Do not attach to a live
 hub or open a Delve network listener for this workflow. After quitting Delve,
 remove the session's temporary directory if you no longer need its data.

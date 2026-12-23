@@ -20,7 +20,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
-// daemon starts agentink-service's app on a Unix socket under a short temp dir.
+// daemon starts agentinkd's app on a Unix socket under a short temp dir.
 func daemon(t *testing.T) (socket, dataDir string) {
 	t.Helper()
 
@@ -89,7 +89,7 @@ func TestInk_UnreachableDaemonExits3(t *testing.T) {
 	t.Parallel()
 
 	r := ink("/tmp/ink-nope.sock", nil, "/", "", "status")
-	if r.code != exitUnreachable || !strings.Contains(r.stderr, "agentink-service is not running") {
+	if r.code != exitUnreachable || !strings.Contains(r.stderr, "agentinkd is not running") {
 		t.Fatalf("code=%d stderr=%q", r.code, r.stderr)
 	}
 }

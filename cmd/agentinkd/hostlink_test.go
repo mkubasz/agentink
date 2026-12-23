@@ -18,7 +18,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
 
-// lockedBuffer is written by agentink-service while the test reads it.
+// lockedBuffer is written by agentinkd while the test reads it.
 type lockedBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -38,11 +38,11 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// hostArgs starts agentink-service with nothing but the socket and the machines' port.
+// hostArgs starts agentinkd with nothing but the socket and the machines' port.
 func hostArgs(t *testing.T, listen string) []string {
 	t.Helper()
 
-	dir, err := os.MkdirTemp("", "agentink-service") //nolint:usetesting // a macOS socket path has at most 104 bytes
+	dir, err := os.MkdirTemp("", "agentinkd") //nolint:usetesting // a macOS socket path has at most 104 bytes
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestRun_ServesMachinesPortAndStops(t *testing.T) {
 			t.Fatalf("exit %d: %s", code, stderr.String())
 		}
 	case <-time.After(time.Minute):
-		t.Fatal("agentink-service did not stop")
+		t.Fatal("agentinkd did not stop")
 	}
 }
 
