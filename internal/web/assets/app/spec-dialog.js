@@ -2,7 +2,7 @@
    linked open questions, log append, and collapsible agent context. */
 
 import { setChildren } from '/assets/core/dom.js';
-import { refusalView } from '/assets/app/spec-checks.js';
+import { MOVE_TIMEOUT_MS, refusalView } from '/assets/app/spec-checks.js';
 
 function tx(en, pl) {
   return document.documentElement.lang === 'pl' ? pl : en;
@@ -278,6 +278,7 @@ export function createSpecDialogController(ctx) {
     try {
       await apiFetch(`/v1/projects/${encodeURIComponent(sp.project)}/specs/${encodeURIComponent(sp.id)}/move`, {
         method: 'POST',
+        timeoutMs: MOVE_TIMEOUT_MS,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           spec_hash: sp.spec_hash,

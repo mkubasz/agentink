@@ -70,6 +70,7 @@ type shop struct {
 	bus     *bus.Bus
 	asked   int
 	stored  []string // the events, by type
+	judged  string   // the checkout a move names; empty as from the panel
 }
 
 func openShop(t *testing.T, step, flow, plan string) *shop {
@@ -170,7 +171,7 @@ func (s *shop) toAs(column, status string) error {
 	s.specs.UpsertSpec(testProject, parsed)
 
 	_, err := s.move.Handle(context.Background(), testProject, "INK-7", api.MoveSpecRequest{
-		SpecHash: domain.SpecHash([]byte(text)), Column: column, Status: status,
+		SpecHash: domain.SpecHash([]byte(text)), Column: column, Status: status, Folder: s.judged,
 	})
 	if err != nil && s.spec() != text {
 		s.t.Fatalf("a refused move wrote the spec:\n%s", s.spec())
@@ -363,6 +364,72 @@ func TestMoveSpec_ChecksGuards(t *testing.T) {
 
 	s.write(shopCode, "open late\n")
 	wantMissing(t, refusalOf(t, s.ready(s.repo)), "gate stale", "G1 stale")
+	wantMissing(t, s.refused("Done"), "gate stale", "G1 stale")
+	s.confirm("gate")
+	s.confirm("G1")
+	s.mustMove("Done")
+	s.mustBeClosed(true)
+}
+
+// A spec that is over in one last stage is judged on its way to another.
+func TestMoveSpec_BetweenTwoLastStages(t *testing.T) {
+	t.Parallel()
+
+	dropped := `"terminal":true},{"id":"dropped","label":"Dropped","allowed_statuses":["done"],"terminal":true}],`
+	flow := strings.NewReplacer(
+		`"terminal":true}],`, dropped,
+		`"transitions":[`, `"transitions":[{"from":"*","to":"dropped"},`,
+	).Replace(guardedFlow)
+	s := openShop(t, "developer", flow, strings.Replace(shopPlan, localOnly, "", 1))
+	s.mustMove("Dropped")
+
+	if got := s.refused("Done"); !strings.Contains(got.Error, noPlan) {
+		t.Fatalf("refusal: %+v", got)
+	}
+
+	// The second close is one of its own. It rests on a worktree, and is written
+	// in the project's folder as any move of the hub.
+	s.accept(s.repo)
+	s.judged = s.worktree()
+	s.mustMove("Done")
+
+	if now := s.read(""); !now.Closed || now.Folder == s.judged {
+		t.Fatalf("closed %v in %s", now.Closed, now.Folder)
+	}
+
+	s.judged = ""
+	s.mustMove("Developer")
+
+	if got := s.refused("QA"); !strings.Contains(got.Error, noPlan) {
+		t.Fatalf("the plan outlived its close: %+v", got)
+	}
+}
+
+// A merged spec that the hub takes back is worked on in the project's own folder,
+// though the worktree of the close is still there.
+func TestMoveSpec_MergedAndReopened(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	tree := s.worktree()
+	s.merged(tree)
+	s.mustMove("Developer")
+
+	if now := s.read(""); now.Closed || now.Folder == tree {
+		t.Fatalf("closed %v in %s", now.Closed, now.Folder)
+	}
+
+	if got := s.refused("QA"); !slices.Equal(got.Fix, []string{"ink check plan INK-7 --accept"}) {
+		t.Fatalf("refusal: %+v", got)
+	}
+
+	s.mustMove("Architect")
+	s.edit("## Log", nextPlan+"## Log")
+	s.mustMove("Developer")
+
+	if now := s.read(tree); !now.Closed || len(now.Rows) != 2 {
+		t.Fatalf("the worktree no longer shows the close: %+v", now)
+	}
 }
 
 // A row with the project's own command answers for the gate, as it does in the panel.
@@ -1243,11 +1310,8 @@ func TestMoveSpec_ClosedByTheFlowAsWell(t *testing.T) {
 		},
 		"closed in the project's folder too": func(s *shop, tree string) {
 			s.mustMove("Done")
-
-			if err := s.ready(s.repo); err != nil {
-				t.Fatal(err)
-			}
-
+			s.flowMoves(s.repo, domain.StatusDone, domain.StatusDoing)
+			s.flowMoves(s.repo, domain.StatusDone, domain.StatusDone)
 			s.in(tree, func() { s.edit("step: qa", "step: done") })
 		},
 	} {
@@ -1453,10 +1517,9 @@ func TestMoveSpec_ClosedInTheProjectsOwnFolder(t *testing.T) {
 		"by the flow": func(s *shop) { s.flowCloses(s.repo) },
 		"asked again after the hub": func(s *shop) {
 			s.mustMove("Done")
-
-			if err := s.ready(s.repo); err != nil {
-				t.Fatal(err)
-			}
+			s.flowMoves(s.repo, domain.StatusDone, domain.StatusDoing)
+			s.cut()
+			s.flowMoves(s.repo, domain.StatusDone, domain.StatusDone)
 		},
 	} {
 		s := confirmed(t)

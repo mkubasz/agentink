@@ -1425,7 +1425,7 @@ function wireSSE() {
       scheduleRefresh();
     });
   }
-  for (const evt of ['spec_checks_changed', 'AnswerConfirmed', 'QuestionWithdrawn']) {
+  for (const evt of ['spec_checks_changed', 'SpecChanged', 'AnswerConfirmed', 'QuestionWithdrawn']) {
     es.addEventListener(evt, (e) => {
       try {
         specChecksCtrl.onHubEvent(JSON.parse(e.data || '{}'));

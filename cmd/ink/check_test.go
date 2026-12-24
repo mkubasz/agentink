@@ -225,6 +225,53 @@ func TestCheckRun_WhatIsNotRun(t *testing.T) {
 	}
 }
 
+// What --all cannot run is named, and it does not pass for confirmed.
+func TestCheckRun_AllNamesWhatIsLeft(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	repo := checkRepo(t, socket)
+	whole := checkSpec("INK-7", "grep -q open "+checkCode)
+	browser := "| G4 | It shows | browser, 390 px | by hand: open the shop | — |\n"
+
+	all := func(spec string) result {
+		writeAt(t, repo, checkSpecRel, spec)
+
+		return ink(socket, nil, repo, "", "check", subcmdRun, "INK-7", "--all")
+	}
+
+	if r := all(whole); r.code != exitOK {
+		t.Fatalf("one row that runs: %+v", r)
+	}
+
+	if r := all(strings.Replace(whole, "| — |\n", "| — |\n"+browser, 1)); r.code != exitError ||
+		!strings.Contains(r.stdout, "G1") || !strings.Contains(r.stderr, "not run here: G4 (browser, 390 px)") {
+		t.Fatalf("a browser row beside it: %+v", r)
+	}
+
+	head, rest, _ := strings.Cut(whole, "| G1 ")
+	_, rest, _ = strings.Cut(rest, "\n")
+
+	if r := all(head + browser + rest); r.code != exitError || strings.Contains(r.stdout+r.stderr, "no gate rows") ||
+		!strings.Contains(r.stderr, "not run here: G4") {
+		t.Fatalf("a browser row alone: %+v", r)
+	}
+
+	writeAt(t, repo, ".data/qa/INK-7/g4.png", "a picture")
+
+	if r := ink(socket, nil, repo, "", "check", "seen", "INK-7", "G4", "--saw", "it shows", "--evidence", ".data/qa/INK-7/g4.png"); r.code != exitOK {
+		t.Fatalf("seen: %+v", r)
+	}
+
+	if r := all(head + browser + rest); r.code != exitOK || r.stderr != "" || !strings.Contains(r.stdout, "nothing to run here") {
+		t.Fatalf("a browser row that was seen: %+v", r)
+	}
+
+	if r := all(head + rest); !strings.Contains(r.stdout, "no gate rows") {
+		t.Fatalf("no row: %+v", r)
+	}
+}
+
 const guardedWorkflow = `{"id":"shop-flow","label":"Shop Flow","stages":[
 {"id":"architect","label":"Architect","allowed_statuses":["doing"]},
 {"id":"developer","label":"Developer","allowed_statuses":["doing"]},

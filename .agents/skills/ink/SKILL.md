@@ -57,6 +57,10 @@ ink --timeout 3s spec move INK-3 qa --status doing --note "…" --origin flow   
 ink spec sync                        # update detected global agent skills (~/.claude, ~/.agents, ~/.gemini/antigravity-cli, ~/.codex)
 ink spec sync --all --dry-run        # preview installing/updating skills across all supported agents
 ink spec sync --project P --agent claude,agents   # update skills inside a registered project repository (or --dir <path>)
+ink check status INK-3               # gate rows with their state, for a project that guards its moves
+ink check run INK-3 --all            # run the local rows; exit 1 while a row is not confirmed or waived
+ink check seen INK-3 G4 --saw "…" --evidence .data/qa/INK-3/g4.png   # a browser or by-hand row
+ink check plan INK-3 --accept        # store the plan as accepted; also `ready`, `waive`, `review` (ink help)
 ink plan ls                          # list base plans and progress
 ink plan next dogfooding-hub         # first unclosed item in plan queue
 ```

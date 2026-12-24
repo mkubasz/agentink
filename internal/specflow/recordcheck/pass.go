@@ -12,7 +12,10 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/domain"
 )
 
-var errBadReason = errors.New("recordcheck: say why")
+var (
+	errBadReason = errors.New("recordcheck: say why")
+	errClosed    = errors.New("recordcheck: the spec is closed: its rows stay as they stood then")
+)
 
 // Pass records the owner's own result for a row, on the row and the code that
 // the panel showed.
@@ -29,6 +32,10 @@ func (h *Handler) Pass(ctx context.Context, project, specID, row string, cmd Pas
 	at, err := h.open(ctx, project, specID, cmd.Folder)
 	if err != nil {
 		return api.CheckRow{}, err
+	}
+
+	if h.checks.Closed(at) {
+		return api.CheckRow{}, errClosed
 	}
 
 	i, err := rowOf(at, row, cmd.Identity)

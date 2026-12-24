@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/specflow/domain"
 )
 
 // outside is a file next to the checkout, and a link to it from inside.
@@ -112,6 +113,12 @@ func TestSeen_OnTheCodeAsItIs(t *testing.T) {
 	_, err = b.record.Handle(t.Context(), shop, shopID, "G1", ran)
 	wantError(t, err, "a result needs")
 
+	// No command shows what only somebody can see or start.
+	for _, id := range []string{"G2", "G3"} {
+		_, err = b.record.Handle(t.Context(), shop, shopID, id, b.result(id, api.BasisRan, api.CheckConfirmed))
+		wantError(t, err, "only a local row")
+	}
+
 	// The owner's word does not come this way.
 	_, err = b.record.Handle(t.Context(), shop, shopID, "G3", b.result("G3", api.BasisOwner, api.CheckConfirmed))
 	wantError(t, err, "a result needs")
@@ -141,5 +148,56 @@ func TestPass_OnWhatThePanelShowed(t *testing.T) {
 	row, err := b.record.Pass(t.Context(), shop, shopID, "G3", req)
 	if err != nil || row.State != api.CheckConfirmed || row.Basis != api.BasisOwner || row.Tail != "bought it" {
 		t.Fatalf("pass: %+v, %v", row, err)
+	}
+}
+
+// The states of a closed spec are the ones it was closed with, so a result given
+// to them would be lost without a word.
+func TestPass_NotOnAClosedSpec(t *testing.T) {
+	t.Parallel()
+
+	b := openBench(t)
+	req := api.PassCheckRequest{
+		Folder: b.repo, Fingerprint: b.read().Fingerprint, Identity: b.row("G3").Identity, Outcome: api.CheckFailed, Reason: "it is shut",
+	}
+
+	b.event(domain.EventSpecDoneAccepted, "", domain.SpecDoneAcceptedData{SpecID: shopID, Folder: b.repo, Closed: true, InDone: true})
+	b.reword("step: developer\nstatus: doing", "step: done\nstatus: done")
+
+	_, err := b.record.Pass(t.Context(), shop, shopID, "G3", req)
+	wantError(t, err, "the spec is closed")
+}
+
+// The log keeps everything for good, so nobody's words bring a secret into it.
+func TestRecord_KeepsNoSecret(t *testing.T) {
+	t.Parallel()
+
+	const secret = "9f8e7d6c5b4a3928" //nolint:gosec // made up, to be looked for
+
+	b := openBench(t)
+	words := "Authorization: Bearer " + secret
+
+	ran := b.result("G1", api.BasisRan, api.CheckFailed)
+	ran.Tail = words
+
+	seen := b.result("G2", api.BasisSeen, api.CheckConfirmed)
+	seen.Tail, seen.Evidence = words, []string{b.write(".data/qa/INK-7/sign.png", "a picture")}
+
+	for id, req := range map[string]api.RecordCheckRequest{"G1": ran, "G2": seen} {
+		if row, err := b.record.Handle(t.Context(), shop, shopID, id, req); err != nil || row.Tail == "" || strings.Contains(row.Tail, secret) {
+			t.Errorf("%s: %q, %v", id, row.Tail, err)
+		}
+	}
+
+	row, err := b.record.Pass(t.Context(), shop, shopID, "G3", api.PassCheckRequest{
+		Folder: b.repo, Fingerprint: b.read().Fingerprint, Identity: b.row("G3").Identity, Outcome: api.CheckConfirmed, Reason: words,
+	})
+	if err != nil || row.Tail == "" || strings.Contains(row.Tail, secret) {
+		t.Errorf("the owner's reason: %q, %v", row.Tail, err)
+	}
+
+	asked, err := b.record.Waive(t.Context(), shop, shopID, "gate", api.WaiveCheckRequest{Folder: b.repo, Why: words})
+	if err != nil || asked.Why == "" || strings.Contains(asked.Why, secret) || strings.Contains(fmt.Sprint(b.inbox.asked), secret) {
+		t.Errorf("why to waive: %q, %v", asked.Why, err)
 	}
 }

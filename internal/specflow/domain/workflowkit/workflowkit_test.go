@@ -255,7 +255,10 @@ func TestBuildTransformPromptTargetsAgents(t *testing.T) {
 func TestCrossingOf_WasDone(t *testing.T) {
 	t.Parallel()
 
+	const dropped = "dropped"
+
 	wf := defaultSpecFlowWorkflow()
+	wf.Stages = append(wf.Stages, api.StageDefinition{ID: dropped, Label: "Dropped", AllowedStatuses: []string{statusDone}, Terminal: true})
 	wf.Transitions = []api.TransitionRule{
 		{From: "*", To: stageDeveloper, Guards: []string{GuardCurrentChecks}},
 		{From: "*", To: stageDone, Guards: []string{GuardCurrentChecks}},
@@ -270,6 +273,7 @@ func TestCrossingOf_WasDone(t *testing.T) {
 		{stageDone, statusDoing, stageDeveloper, false, GuardCurrentChecks},
 		{stageDone, statusDone, stageDone, true, ""},
 		{stageDone, statusDoing, stageDone, false, GuardCurrentChecks},
+		{dropped, statusDone, stageDone, true, GuardCurrentChecks},
 		{stageQA, statusDoing, stageDeveloper, false, GuardCurrentChecks},
 	} {
 		x, err := CrossingOf(wf, c.step, c.status, c.to, statusDoing)

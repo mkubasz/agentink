@@ -71,7 +71,8 @@ type closing struct {
 	SpecDoneAcceptedData
 
 	plan *acceptedPlan
-	// where is the folder of a close by the flow; empty when the hub closed it.
+	// where is the folder of a close by the flow, while the project's own copy may
+	// still stay behind it; empty when the hub closed the spec or took it back.
 	where string
 }
 
@@ -82,23 +83,40 @@ func (r *specRecord) accept(yes SpecDoneAcceptedData) {
 	}
 }
 
-// moved follows the hub's own moves of the spec's file. Most close nothing; one
-// that takes a done spec back tells of a close that the hub was not asked about,
-// and one that leaves it done changes nothing.
+// moved follows the hub's own moves of the spec's file. One that stays where the
+// spec is over, or goes unjudged to another such stage, changes nothing.
 func (r *specRecord) moved(to SpecChangedData) {
-	if to.Terminal && to.WasDone {
-		return
+	switch {
+	case !to.Terminal && to.WasDone:
+		r.takenBack()
+	case to.Terminal && (!to.WasDone || to.Checked):
+		r.arrived(to)
 	}
+}
 
-	if to.Terminal && !to.Checked {
+// arrived is a move into a last stage. With another status than done it closes nothing.
+func (r *specRecord) arrived(to SpecChangedData) {
+	if !to.Checked {
 		r.done = nil
 	}
 
-	switch ends := to.Terminal && strings.EqualFold(to.Status, StatusDone); {
-	case r.done != nil && r.done.Closed && (ends || to.WasDone && r.closed == nil):
+	switch {
+	case !strings.EqualFold(to.Status, StatusDone):
+	case r.done != nil && r.done.Closed:
 		r.closed = &closing{*r.done, r.plan, ""}
-	case ends:
+	default:
 		r.closed = &closing{SpecDoneAcceptedData{LetThrough: true}, r.plan, ""}
+	}
+}
+
+// takenBack is a move out of a last stage. It may tell of a close that the hub
+// was not asked about.
+func (r *specRecord) takenBack() {
+	switch {
+	case r.closed != nil:
+		r.closed = &closing{r.closed.SpecDoneAcceptedData, r.closed.plan, ""}
+	case r.done != nil && r.done.Closed:
+		r.closed = &closing{*r.done, r.plan, ""}
 	}
 }
 
@@ -309,8 +327,7 @@ type SpecCheckout struct {
 }
 
 // Open reads the spec and the code in folder, a checkout of the project. When
-// it is empty, that is the project's own for a spec that the hub closed, else the
-// one where the spec's newest result was made, while it is there. The spec is
+// it is empty, that is the one where the spec was last worked on. The spec is
 // looked for in the files there, so the hub need not have seen it.
 func (c *Checks) Open(ctx context.Context, proj api.Project, folder, specID string) (SpecCheckout, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitLimit)
@@ -424,8 +441,9 @@ func (c *Checks) find(ctx context.Context, proj api.Project, folder, specID stri
 	return foundSpec{where: where, dir: dir, text: text, spec: spec}, nil
 }
 
-// lastFolder is where the spec was last worked on, and after a close where it was
-// closed, until there is a new plan.
+// lastFolder is where the spec's newest result was made or its plan accepted, and
+// after a close where it was closed, until there is a new plan or the hub takes it
+// back. It is empty for the project's own folder.
 func (c *Checks) lastFolder(proj api.Project, specID string) string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -520,6 +538,9 @@ func (at SpecCheckout) rowsOf(done *SpecDoneAcceptedData) []specguard.Row {
 
 	return rows
 }
+
+// Closed reports whether the checkout's copy shows what the spec was closed with.
+func (c *Checks) Closed(at SpecCheckout) bool { return c.held(at, at.done()).closed }
 
 // View is what is known about the spec's rows for the checkout. A closed spec
 // shows what it was closed with.

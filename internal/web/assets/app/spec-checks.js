@@ -9,6 +9,8 @@
 import { setChildren } from '../core/dom.js';
 
 const READ_TIMEOUT_MS = 20_000; // the hub looks at the whole checkout
+/** A guarded move looks at it too, and then at what changed for every row. */
+export const MOVE_TIMEOUT_MS = 30_000;
 const MAX_REASON_CHARS = 500;
 const CONFLICT = 409;
 
@@ -60,6 +62,8 @@ const STR = {
     moved: (id) => `${id} or the code changed in the meantime. The rows are read again: look again, then send it once more.`,
     gone: (id) => `${id} is no longer in the plan, so nothing was kept.`,
     kept: (id) => `Your result for ${id} is kept.`,
+    over: 'The spec was closed in the meantime.',
+    unkept: 'The spec was closed in the meantime, so nothing was kept.',
     heard: 'Something changed while you were writing. Read again to see it.',
     reviews: 'What the reviews were worth',
     noRounds: 'No review round was handed over, so there is nothing to count.',
@@ -118,6 +122,8 @@ const STR = {
     moved: (id) => `${id} albo kod zmieniły się w międzyczasie. Wiersze są odczytane ponownie: spójrz jeszcze raz i wyślij znowu.`,
     gone: (id) => `${id} nie ma już w planie, więc nic nie zapisano.`,
     kept: (id) => `Twój wynik dla ${id} jest zapisany.`,
+    over: 'Spec został w międzyczasie zamknięty.',
+    unkept: 'Spec został w międzyczasie zamknięty, więc nic nie zapisano.',
     heard: 'Coś się zmieniło w trakcie pisania. Odczytaj ponownie, żeby to zobaczyć.',
     reviews: 'Co dały recenzje',
     noRounds: 'Nie przekazano żadnej rundy recenzji, więc nie ma czego liczyć.',
@@ -343,9 +349,22 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
     if (missed) void load();
   }
 
+  /* A closed spec takes no result, so its form is not drawn any more: it ends, and
+     the owner is told. One that is being sent waits for its answer. */
+  function endForm(words) {
+    if (!form || form.sending || !data?.closed) return false;
+    const row = `details ${form.row}`;
+    form = null;
+    say(words);
+    const now = document.activeElement;
+    if (!now || now === document.body) places.get(places.has(row) ? row : 'again')?.focus();
+    return true;
+  }
+
   function refuse(words) {
     form.error = words;
     form.sending = false;
+    if (endForm(`${words} ${text().over}`)) return;
     draw();
     form.input?.focus();
   }
@@ -416,6 +435,7 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
     failure = rows instanceof Error ? rows.message : '';
     report = reviews;
     draw();
+    endForm(text().unkept);
     if (missed && !form) await load();
   }
 

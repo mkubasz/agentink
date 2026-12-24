@@ -283,6 +283,43 @@ test('two clicks send one result', async (t) => {
   assert.equal(w.posts().length, 1);
 });
 
+test('a spec that was closed under the open form says that nothing was kept', async (t) => {
+  const closed = checks({ closed: true });
+  let w = await open(t, [checks(), closed]);
+  button(w.row('G4'), 'Give my own result').listeners.click();
+  document.activeElement = null; // as when the field that held it is gone
+  await w.ctrl.refresh(true);
+  assert.equal(all(w.root, (n) => n.tagName === 'FORM').length, 0);
+  assert.match(w.note(), /closed.*nothing was kept/);
+  assert.equal(document.activeElement?.dataset.place, 'details G4');
+  w.ctrl.onHubEvent({ project: 'shop', subject: 'spec/INK-7' });
+  await settled();
+  assert.equal(w.reads(), 5, 'the rows once, then the rows and the report twice: no form holds a read back');
+
+  w = await open(t, [checks(), closed], { post: () => { throw refused(409, 'recordcheck: the spec is closed'); } });
+  await pass(w, 'G4', 'I looked');
+  assert.equal(all(w.root, (n) => n.tagName === 'FORM').length, 0);
+  assert.match(w.note(), /closed.*nothing was kept/);
+});
+
+test('a result on its way when the spec closes ends in what became of it', async (t) => {
+  for (const [answer, says] of [
+    [(ok) => ok(ROWS[3]), /Your result for G4 is kept/],
+    [(_, no) => no(refused(500, 'disk full')), /disk full.*closed/],
+  ]) {
+    let end;
+    const w = await open(t, [checks(), checks({ closed: true })], { post: () => new Promise((ok, no) => { end = () => answer(ok, no); }) });
+    const sent = pass(w, 'G4', 'I looked');
+    await settled();
+    await w.ctrl.refresh(true);
+    end();
+    await sent;
+    await settled();
+    assert.equal(all(w.root, (n) => n.tagName === 'FORM').length, 0);
+    assert.match(w.note(), says);
+  }
+});
+
 /* ---- staying current ---- */
 
 test('a result from elsewhere is read, for this spec and while the window is open', async (t) => {
@@ -343,7 +380,7 @@ test('a slow answer about one spec is not drawn over another', async (t) => {
 test('the panel hears that rows changed, and that a question about one was answered', () => {
   const app = readFileSync(path.join(ASSETS_DIR, 'app.js'), 'utf8');
   const listened = /for \(const evt of \[([^\]]*'spec_checks_changed'[^\]]*)\]\)/.exec(app)?.[1] ?? '';
-  for (const type of ['spec_checks_changed', 'AnswerConfirmed', 'QuestionWithdrawn']) {
+  for (const type of ['spec_checks_changed', 'SpecChanged', 'AnswerConfirmed', 'QuestionWithdrawn']) {
     assert.ok(DEFAULT_HUB_EVENTS.includes(type), type);
     assert.ok(listened.includes(`'${type}'`), `app.js listens to ${type}`);
   }

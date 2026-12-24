@@ -1,8 +1,8 @@
 # Spec evidence and improvement runs
 
 How the hub knows that a spec's checks describe the code as it is now, and how a second agent proposes
-changes to a spec or a prompt. Planned in [INK-2](../specs/INK-2-evidence-backed-spec-flow.md), not built
-yet. Decisions and their reasons: [ADR 0035](../adr/0035-checks-run-in-the-checkout-results-live-in-the-hub.md)
+changes to a spec or a prompt. From [INK-2](../specs/INK-2-evidence-backed-spec-flow.md): the checks are
+built, the improvement runs are planned. Decisions and their reasons: [ADR 0035](../adr/0035-checks-run-in-the-checkout-results-live-in-the-hub.md)
 (checks) and [ADR 0036](../adr/0036-improvement-runs-with-a-writer-and-a-judge.md) (improvement). Until the
 close, the exact fields and exit codes are in the
 [contract](../specs/INK-2-evidence-backed-spec-flow.contract.md).

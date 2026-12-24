@@ -45,6 +45,7 @@ Two new guard names for `transitions[].guards`, and one new optional block:
 | `exempt` | up to 64 spec ids | `[]` | specs at Developer or later, not closed, when the guards were switched on (D5) |
 
 - Paths in `ignore` MUST be relative, with no `..`, no wildcard and not the repository's root.
+- A transition MUST NOT name both guards; that makes the file invalid.
 - Both loaders (`domain/workflow.go`, `domain/workflowkit/presets.go`), the JSON schema and
   `api.WorkflowDefinition` MUST accept the names and the block, and a save from the Workflow Studio MUST
   keep them. An invalid block makes the file invalid, which refuses every move, as an invalid file does today.
@@ -104,6 +105,8 @@ untracked file that is not ignored; name, mode and content; a symlink by its tar
   first kind it finds. A submodule counts by its commit.
 - Changed files between two fingerprints come from `git diff-tree` while both trees exist; otherwise the
   answer is *not known* and never an empty list.
+- Opening a spec in the panel takes one too, also in a project without guards, so the folder then gets
+  `.agentink/checks/objects` and a line in `.git/info/exclude`. Nothing prunes the objects; deleting the folder is safe.
 - Measured with a script of this shape on agentink: 1461 files, 0.2 s, no object written to `.git`.
 
 ## 5. States of a row
@@ -137,7 +140,7 @@ project is the one whose registered folder has the same Git common directory.
 | Verb | Does |
 |---|---|
 | `plan <ID> [--accept]` | lists gaps, 0 when none; `--accept` stores a complete plan as accepted (§8) |
-| `run <ID> <row>… \| gate \| --all` | runs local rows, equal commands once; 0 only when all are confirmed or waived |
+| `run <ID> <row>… \| gate \| --all` | runs local rows, equal commands once; 0 only when all are confirmed or waived; `--all` names on stderr the rows it cannot run and that are not confirmed, and is then 1 |
 | `status <ID>` | every row with state, basis, folder, changed files; always 0 when it can be read |
 | `ready <ID> --for developer\|qa\|done [--status <s>]` | the question a move asks (§8); stores the accepted plan or the acceptance |
 | `waive <ID> <row> --why "…"` | asks the owner (§9); 4 while unanswered, 0 when waived, 1 when refused |
@@ -179,11 +182,13 @@ Under `/v1/projects/{slug}/specs/{id}`; on the socket and on the web unless said
 | `POST /checks/ready` | `{folder, for, status}` → 200, or 409 (§8) |
 | `POST /checks/{row}/waiver` | `{folder, why, agent, mission_id}` → question id; the open question again when one is waiting |
 | `POST /review-rounds`, `GET /review-report` | §11 |
-| **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, identity, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code or the row's words are no longer the ones the panel showed (an edit under `docs/` changes the words and not the fingerprint) |
+| **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, identity, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code or the row's words are no longer the ones the panel showed (an edit under `docs/` changes the words and not the fingerprint), and when the spec is closed: its rows stay as they stood then, and the panel drops an open form and says so |
 
 - `MoveSpecRequest` gains an optional `folder`. Without it the hub checks the folder of the spec's newest
   result or accepted plan, whichever is later; once the spec is closed, and until there is a new plan, the
-  folder where it was closed, which is the registered one for a close by the hub. A folder that is gone gives the registered one. The move itself still writes the registered folder's
+  folder where it was closed, which is the registered one for a close by the hub and for a closed spec that
+  the hub took back. A folder that is gone gives the registered one. A spec that never gets a plan is read in
+  the folder of its close for good when no folder is named, as in the panel; `ink` always names its own. The move itself still writes the registered folder's
   file, and its *from* is the step in that file.
 - A folder MUST have the registered folder's Git common directory after links are resolved; else 400.
 - **Web only** routes are mounted on `webMux` behind `launchGuard` and MUST NOT exist on the socket (404).
@@ -268,6 +273,8 @@ Fix: ink check run INK-7 gate
   ends with the next change of the code. On code where the row is confirmed the result is shown, not the waiver.
 - `plan` can be waived only while no whole plan is accepted. The question says that the hub then asks for no plan and no
   result of this spec, at QA and Done too.
+- The question is written first and `CheckWaiverAsked` after it. A hub that dies in between leaves a question
+  whose answer waives nothing; asking again makes a new one.
 - `run --all` leaves waived rows out and names them on stderr; a run that names the row ends its waiver.
 - The panel's pass needs a reason of 1–500 characters and stores *owner* as the basis. It is the way a
   row in an owner place gets its result.
@@ -416,6 +423,7 @@ with no button to promote them. No stored score is changed. `just smoke-orders-l
 A spec up to 128 KB and a prompt up to 64 KB for a run; an answer of a model up to 256 KB · 100 rows and
 100 tasks in a plan · 8 KB of output in an event · 20 changed files in a refusal · one improvement run.
 Past a limit the answer is an error that names it. Nothing is cut silently.
+The project's gate needs `node` and `zsh`: without them it is red, not shorter.
 
 ## 14. Steps of the rows done by hand
 

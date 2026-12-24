@@ -189,7 +189,8 @@ func answer(w http.ResponseWriter, out any, err error) {
 		httpapi.WriteJSON(w, http.StatusOK, out)
 	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrNoRow):
 		httpapi.WriteError(w, http.StatusNotFound, err)
-	case errors.Is(err, errRowEdited), errors.Is(err, errCodeChanged), errors.Is(err, errConfirmed), errors.Is(err, domain.ErrInvalidWorkflow):
+	case errors.Is(err, errRowEdited), errors.Is(err, errCodeChanged), errors.Is(err, errClosed),
+		errors.Is(err, errConfirmed), errors.Is(err, domain.ErrInvalidWorkflow):
 		httpapi.WriteError(w, http.StatusConflict, err)
 	case errors.Is(err, domain.ErrNotACheckout), errors.Is(err, errBadResult), errors.Is(err, errNotRun),
 		errors.Is(err, errBadSeen), errors.Is(err, errBadReason), errors.Is(err, contracts.ErrInvalid):

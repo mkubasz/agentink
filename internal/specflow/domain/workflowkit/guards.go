@@ -115,8 +115,8 @@ func CrossingOf(wf api.WorkflowDefinition, step, status, toStep, toStatus string
 		return Crossing{}, fmt.Errorf("%w: %s -> %s", ErrMove, x.From, x.To)
 	}
 
-	// A spec that is over has nothing left to judge while it stays so.
-	if !x.WasDone || !x.ToDone {
+	// A spec that is over has nothing left to judge while it stays where it is.
+	if !x.WasDone || x.From != x.To {
 		x.Guard = checksGuard(rule)
 	}
 

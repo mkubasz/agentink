@@ -175,6 +175,23 @@ func TestChecks_TellThePanel(t *testing.T) {
 	if got, err := c.ReviewReport(ctx, testProject, "SHOP-1"); err != nil || len(got.Rounds) != 1 {
 		t.Fatalf("report: %+v, %v", got, err)
 	}
+
+	// The flow closes a spec with a question to the hub and no move.
+	if checks, err = c.SpecChecks(ctx, testProject, "SHOP-1", repo); err != nil {
+		t.Fatal(err)
+	}
+
+	confirmRows(t, c, checks)
+
+	for range checks.Rows {
+		waitForSSEEvent(t, heard, "spec_checks_changed", testProject)
+	}
+
+	if got, err := c.Ready(ctx, testProject, "SHOP-1", api.ReadyRequest{Folder: repo, For: "over"}); err != nil || got.Stored == "" {
+		t.Fatalf("ready: %+v, %v", got, err)
+	}
+
+	waitForSSEEvent(t, heard, "spec_checks_changed", testProject)
 }
 
 // What only the owner may do has no route that an agent can reach.
@@ -217,6 +234,22 @@ func TestOwnerRoutes_WebOnly(t *testing.T) {
 
 	if checks, err = c.SpecChecks(ctx, testProject, "SHOP-1", repo); err != nil || checks.Rows[1].State != api.CheckConfirmed || checks.Rows[1].Basis != api.BasisOwner {
 		t.Fatalf("checks: %+v, %v", checks, err)
+	}
+
+	move(t, c, "Build")
+	confirmRows(t, c, checks)
+
+	spec, err := c.SpecDetail(ctx, testProject, "SHOP-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.MoveSpec(ctx, testProject, "SHOP-1", api.MoveSpecRequest{SpecHash: spec.SpecHash, Column: "Over", Status: testStageDone}); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := doLoopbackWebReq(t, a, http.MethodPost, pass, intJSONContentType, string(body)); rec.Code != http.StatusConflict {
+		t.Fatalf("on a closed spec: %d %s", rec.Code, rec.Body)
 	}
 }
 

@@ -114,48 +114,70 @@ func (c *cli) checkRun(args []string) error {
 		return err //nolint:wrapcheck // the client's errors are already named
 	}
 
-	rows, waived, err := chosenRows(checks, pos[1:])
+	chosen, err := chosenRows(checks, pos[1:])
 	if err != nil {
 		return err
 	}
 
-	if len(waived) > 0 {
-		fmt.Fprintf(c.stderr, "ink: not run, waived by the owner: %s\n", strings.Join(waived, ", "))
-	}
+	c.sayNotRun(chosen)
 
+	had := len(checks.Rows)
 	run := checkRunner{c: c, checks: checks, dir: filepath.Join(at.Root, filepath.FromSlash(at.Prefix)), limit: limit}
 
-	if checks.Rows, err = run.rows(rows); err != nil {
+	if checks.Rows, err = run.rows(chosen.run); err != nil {
 		return err
 	}
 
-	if err := c.print(checks, func() string { return formatChecks(checks) }); err != nil {
+	if err := c.print(checks, func() string { return formatRun(checks, had) }); err != nil {
 		return err
 	}
 
-	if slices.ContainsFunc(checks.Rows, func(r api.CheckRow) bool { return r.State != api.CheckConfirmed }) {
+	if len(chosen.left) > 0 || slices.ContainsFunc(checks.Rows, func(r api.CheckRow) bool { return r.State != api.CheckConfirmed }) {
 		return errNotConfirmed
 	}
 
 	return nil
 }
 
+// sayNotRun names the rows that a run leaves out.
+func (c *cli) sayNotRun(chosen rowChoice) {
+	if len(chosen.waived) > 0 {
+		fmt.Fprintf(c.stderr, "ink: not run, waived by the owner: %s\n", strings.Join(chosen.waived, ", "))
+	}
+
+	if len(chosen.left) > 0 {
+		fmt.Fprintf(c.stderr, "ink: not run here: %s\n", strings.Join(chosen.left, "; "))
+	}
+}
+
+// rowChoice is what a run is asked for.
+type rowChoice struct {
+	run    []api.CheckRow
+	waived []string // a new result would end the waiver
+	left   []string // not confirmed, and not for ink to run
+}
+
 // chosenRows are the named rows, or every row that can be run here but for the
-// ones the owner waived: a new result would end the waiver.
-func chosenRows(checks api.SpecChecks, ids []string) (chosen []api.CheckRow, waived []string, err error) {
-	var refused []string
+// ones the owner waived.
+func chosenRows(checks api.SpecChecks, ids []string) (rowChoice, error) {
+	var (
+		chosen  rowChoice
+		refused []string
+	)
 
 	if len(ids) == 0 {
 		for _, r := range checks.Rows {
 			switch {
 			case r.State == api.CheckWaived:
-				waived = append(waived, r.ID)
+				chosen.waived = append(chosen.waived, r.ID)
 			case r.Runnable:
-				chosen = append(chosen, r)
+				chosen.run = append(chosen.run, r)
+			case r.State != api.CheckConfirmed:
+				chosen.left = append(chosen.left, r.ID+" ("+r.Where+")")
 			}
 		}
 
-		return chosen, waived, nil
+		return chosen, nil
 	}
 
 	for _, id := range ids {
@@ -167,15 +189,15 @@ func chosenRows(checks api.SpecChecks, ids []string) (chosen []api.CheckRow, wai
 		case !checks.Rows[i].Runnable:
 			refused = append(refused, notRunHere(checks.SpecID, checks.Rows[i]))
 		default:
-			chosen = append(chosen, checks.Rows[i])
+			chosen.run = append(chosen.run, checks.Rows[i])
 		}
 	}
 
 	if len(refused) > 0 {
-		return nil, nil, errors.New(strings.Join(refused, "\n"))
+		return rowChoice{}, errors.New(strings.Join(refused, "\n"))
 	}
 
-	return chosen, nil, nil
+	return chosen, nil
 }
 
 // notRunHere says what to do with a row that ink does not run.
@@ -395,6 +417,15 @@ func checkoutsAround(ctx context.Context, projects []api.Project, dir string) []
 	slices.SortStableFunc(here, func(a, b projectCheckout) int { return depth(b) - depth(a) })
 
 	return here
+}
+
+// formatRun is formatChecks for the rows that ran, out of the had ones of the spec.
+func formatRun(ran api.SpecChecks, had int) string {
+	if len(ran.Rows) == 0 && had > 0 {
+		return "nothing to run here\n"
+	}
+
+	return formatChecks(ran)
 }
 
 func formatChecks(checks api.SpecChecks) string {
