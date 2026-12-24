@@ -352,7 +352,7 @@ launch `./.bin/wails/agentink-wails` with `agentinkd` next to it. `just wails-pr
 uses a temporary hub; `just wails-test` runs the separate module's race tests.
 Two opt-in flags (both off by default):
 `--fluidui` (or `WAILS_EXP_FLUIDUI=1`, `just wails-fluidui`) opens an experimental native FluidUI window with the
-Inbox beside the web window ([ADR 0049](docs/adr/0049-fluidui-native-window-and-comparison-with-gpui.md), which
+Inbox beside the web window (decisions can be answered there) ([ADR 0049](docs/adr/0049-fluidui-native-window-and-comparison-with-gpui.md), which
 compares FluidUI with GPUI); `--mcp` (or `WAILS_MCP=1`) runs the Wails MCP server on loopback with a token, only in
 the binary from `just wails-mcp-build` (`just wails-mcp`; [ADR 0047](docs/adr/0047-wails-mcp-automation-is-a-development-build.md)),
 so an agent can inspect and drive the window (copy `.mcp.json.example` to `.mcp.json` and export

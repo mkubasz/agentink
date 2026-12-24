@@ -48,7 +48,9 @@ listener on 127.0.0.1 only, `401` without the token, MCP `initialize` and `windo
 
 **MVP 3 — FluidUI native window, behind a flag.** `--fluidui` (or `WAILS_EXP_FLUIDUI=1`) opens, beside the web
 window, a native FluidUI window with the Inbox read from `GET /v1/inbox` every 5 s (critical first), no webview.
-Read-only: answering stays in the panel. Off by default. Decision, benchmark and the comparison with GPUI on
+A row opens its question (`GET /v1/questions/{id}`: title, body, options); an open, non-critical decision is answered by
+pressing an option button (`POST /v1/questions/{id}/answer`, the same `choice` field the panel sends, actor `fluidui`).
+Critical questions, critiques, proposals, handwriting and free text stay in the panel. Off by default. Decision, benchmark and the comparison with GPUI on
 components and performance: [ADR 0049](../adr/0049-fluidui-native-window-and-comparison-with-gpui.md); the
 fixtures are in `bench/native-ui-benchmark/`. Verified: unit tests (`go test -race`), and a live start on this
 machine (hardware OpenGL device verified by the host, no errors). Not verified: how the window looks (no
@@ -64,8 +66,9 @@ build in packages (`just packages` stays Tauri only, ADR 0046); exposing the MCP
 2. *(answered 2026-12-24)* **MCP in CI:** not needed; the MCP build stays local.
 3. *(answered 2026-12-24)* **Client config:** commit it as a template, `.mcp.json.example` (endpoint
    `http://127.0.0.1:9099/mcp`, token read from `WAILS_MCP_TOKEN`); a real `.mcp.json` is not committed.
-4. **Next step for FluidUI:** port answering to the native window, replace polling with SSE, or stop here
-   (recommended until someone wants the native view; the memory cost is twice GPUI's in the benchmark)?
+4. *(answered 2026-12-24)* **Next step for FluidUI:** answering from the native window (decisions only). Polling
+   stays; SSE is not done. Checked live against a real `agentinkd`: detail read, answer confirmed (`answer: A`).
+   The window's appearance is still not checked by eye (no screenshot tool on this Wayland session).
 
 ## Plan
 1. This spec, ADR 0047 and ADR 0049, the README paragraph, licences in `ACKNOWLEDGMENTS.md` (before code). Done.

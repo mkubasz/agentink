@@ -14,9 +14,11 @@ FluidUI support in `agentink-wails` (INK-51) and for a comparison with GPUI, the
 
 ## Decision
 - `agentink-wails` gains an **opt-in** native window: `--fluidui`, or `WAILS_EXP_FLUIDUI=1`. Off by default; when
-  off, no FluidUI window is created. It shows the hub's Inbox read-only (`GET /v1/inbox`, refreshed every 5 s,
-  critical first). Answering stays in the panel, because the answer contract (fields, handwriting, revisions)
-  is not worth re-implementing in a spike.
+  off, no FluidUI window is created. It shows the hub's Inbox (`GET /v1/inbox`, refreshed every 5 s, critical first)
+  and answers one narrow case: an open, non-critical `decision` is answered by pressing an option button, sent as
+  the panel sends it (`choice` field, confirmed, the question's `rev`). Everything else (critical questions, which
+  need a stamp zone; critiques; proposals; free text; handwriting) stays in the panel, because the rest of the
+  answer contract is not worth re-implementing in a spike. Open means not `confirmed`, `delivered` or `withdrawn`.
 - The same pattern is used for MCP: `--mcp` or `WAILS_MCP=1` in a binary built with `-tags mcp` (ADR 0047).
 - FluidUI is **not** adopted as a replacement for the web panel, and `agentink-gpui` is not changed. The
   decision to go further waits for the open points under Consequences.
