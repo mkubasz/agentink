@@ -1,15 +1,15 @@
 ---
 id: INK-50
 title: Tablet navigation menu and adaptive shell draft (7-inch and larger)
-step: qa
-status: doing
+step: done
+status: done
 mode: session
 level: medium
 branch: main
 repo: agentink
 created: 2026-12-24
 updated: 2026-12-24
-tags: [spec/INK-50, step/qa, branch/main, status/doing, area/mobile, area/ui, area/tablet]
+tags: [spec/INK-50, step/done, branch/main, status/done, area/mobile, area/ui, area/tablet]
 ---
 <!-- spec-card -->
 
@@ -107,3 +107,4 @@ How rich should the draft views be, and should this iteration cover Android only
 - 2026-12-24 14:27 — 4 tablet menu design decisions waiting in Inbox (ink50-r1)
 - 2026-12-24 14:35 — Clarify ink50-r1 confirmed (Q1=A, Q2=A, Q3=B, Q4=A); ADR 0044 and plan ready, starting Android tablet shell implementation
 - 2026-12-24 14:51 — G1-G3 green (mobile-android-test, mobile-check, just gate); verified live on 10-inch Android API 35 emulator
+- 2026-12-24 15:31 — G1-G3 green, verified on 10-inch Android API 35 emulator, ADR 0044 accepted, MR !1 open

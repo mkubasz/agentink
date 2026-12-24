@@ -1,6 +1,6 @@
 # 0044 — Tablet-only (`>= 7"`) adaptive navigation shell for Android
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-24
 - **Spec:** [docs/specs/INK-50-tablet-navigation-menu-and-shell-draft.md](../specs/INK-50-tablet-navigation-menu-and-shell-draft.md) · **Decision points:** Q1, Q2, Q3
 
