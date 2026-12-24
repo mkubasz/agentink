@@ -186,6 +186,59 @@ type ImproveModel struct {
 	Hint string `json:"hint,omitempty"`
 }
 
+// ImproveStrategy is a named pair of who writes and who judges.
+type ImproveStrategy struct {
+	ID     string       `json:"id"`
+	Writer ImproveModel `json:"writer"`
+	Judge  ImproveModel `json:"judge"`
+}
+
+// ImproveSettings is GET /v1/improve/settings: the strategy the owner chose, all
+// there are, and the models that may write or judge.
+type ImproveSettings struct {
+	Strategy   string            `json:"strategy"`
+	Strategies []ImproveStrategy `json:"strategies"`
+	Models     []ImproveModel    `json:"models"`
+}
+
+// SetImproveSettingsRequest is the payload for PUT /v1/improve/settings.
+type SetImproveSettingsRequest struct {
+	Strategy string `json:"strategy"`
+}
+
+// ImproveFolder is a checkout of the project that has the spec of a run.
+type ImproveFolder struct {
+	Folder string `json:"folder"`
+	Branch string `json:"branch,omitempty"` // empty on a bare commit
+	Step   string `json:"step,omitempty"`
+	Status string `json:"status,omitempty"`
+	// Newest is the newest line of the spec's log there.
+	Newest string `json:"newest,omitempty"`
+	// Building means that the spec has come to where its plan is built.
+	Building bool `json:"building,omitempty"`
+}
+
+// ImprovePreview is GET /v1/improve/preview: what a run would work on and what it
+// would ask, without asking any model. With a Problem it would not start.
+type ImprovePreview struct {
+	Title  string `json:"title,omitempty"`
+	Folder string `json:"folder,omitempty"`
+	File   string `json:"file,omitempty"`
+	// Folders are the checkouts that have the spec, the last worked on first.
+	Folders []ImproveFolder `json:"folders"`
+
+	Cases     int            `json:"cases"`
+	LeftOut   int            `json:"left_out"`
+	HeldBack  int            `json:"held_back"`
+	Rounds    QuestionRounds `json:"rounds"`
+	Golden    int            `json:"golden"`
+	GoldenOut int            `json:"golden_left_out"`
+	// Calls is how often a model is asked, MaxCalls when no answer can be read at first.
+	Calls    int    `json:"calls"`
+	MaxCalls int    `json:"max_calls"`
+	Problem  string `json:"problem,omitempty"`
+}
+
 // StartImproveRequest is the payload for POST /v1/improve/runs. Writer and Judge
 // are those of the strategy when they are left out.
 type StartImproveRequest struct {

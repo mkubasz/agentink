@@ -31,6 +31,8 @@ const (
 	StrategyOneModel     = "one_model"
 )
 
+var strategies = []string{StrategyClaudePair, StrategyClaudeGemini, StrategyOneModel}
+
 // The models of the strategies.
 const (
 	ProviderClaude = "claude-cli"
@@ -59,10 +61,39 @@ func StrategyPair(strategy string) (Pair, error) {
 	case StrategyOneModel:
 		return Pair{Writer: opus, Judge: opus}, nil
 	default:
-		return Pair{}, fmt.Errorf("%w: strategy %q is none of %s, %s, %s",
-			ErrValidation, strategy, StrategyClaudePair, StrategyClaudeGemini, StrategyOneModel)
+		return Pair{}, fmt.Errorf("%w: strategy %q is none of %s", ErrValidation, strategy, strings.Join(strategies, ", "))
 	}
 }
+
+// Strategies are all strategies, the usual one first. Of their models it says
+// whether they are among the offered, and why one is not.
+func Strategies(offered []api.ImproveModel) []api.ImproveStrategy {
+	out := make([]api.ImproveStrategy, 0, len(strategies))
+
+	for _, id := range strategies {
+		pair, err := StrategyPair(id)
+		if err != nil {
+			continue
+		}
+
+		out = append(out, api.ImproveStrategy{ID: id, Writer: shownModel(offered, pair.Writer), Judge: shownModel(offered, pair.Judge)})
+	}
+
+	return out
+}
+
+func shownModel(offered []api.ImproveModel, want api.ImproveModel) api.ImproveModel {
+	if i := slices.IndexFunc(offered, func(m api.ImproveModel) bool { return SameModel(m, want) }); i >= 0 {
+		return offered[i]
+	}
+
+	want.Hint = "the hub does not offer it"
+
+	return want
+}
+
+// SameModel reports whether both are one model of one provider.
+func SameModel(a, b api.ImproveModel) bool { return a.Provider == b.Provider && a.Model == b.Model }
 
 // Target is the text a run improves.
 type Target struct {
@@ -546,7 +577,7 @@ func cutRunes(s string, n int) string {
 
 // FindModel is the offered model of this provider and name.
 func FindModel(offered []api.ImproveModel, want api.ImproveModel) (api.ImproveModel, error) {
-	i := slices.IndexFunc(offered, func(m api.ImproveModel) bool { return m.Provider == want.Provider && m.Model == want.Model })
+	i := slices.IndexFunc(offered, func(m api.ImproveModel) bool { return SameModel(m, want) })
 
 	switch {
 	case i < 0:

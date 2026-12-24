@@ -1,17 +1,13 @@
-/* Orders view: Backend-persisted Prompt Collection (/v1/orders), Versioned Templates,
-   Self-Improvement Pipeline (Steward AIProvider + labeled offline heuristic fallback),
-   and per-order Golden Tests. */
+/* Orders view: the prompt collection kept in the hub (/v1/orders), its versions and golden
+   tests, and the place of the improvement runs (orders-improve.js). */
 
 import { clean, spell } from '../core/plain-text.js';
 import { panelText } from '../steward/i18n.js';
 
 export const ORDERS_STORAGE_KEY = 'agentink-orders:v1';
 export const ORDERS_MIGRATED_KEY = 'agentink-orders-migrated:v1';
-// Owner's AI agent/model choice for improvement cycles; '' means the server picks (cheapest ready).
-export const ORDERS_AI_SETTINGS_KEY = 'agentink-orders-ai:v1';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
-const RUN_TIMEOUT_MS = 120_000;
 const OTHER_MODEL = '__other__'; // picker entry that opens the free-text model field
 
 function isPolish() {
@@ -53,23 +49,21 @@ function normalizeGoldenTest(gt, idx) {
   const input = String(gt.input ?? '').trim();
   const expected = String(gt.expected ?? '').trim();
   if (!input && !expected) return null;
-  const prod = String(gt.prod_status ?? gt.prodStatus ?? '').toUpperCase();
-  const cand = String(gt.cand_status ?? gt.candStatus ?? '').toUpperCase();
   return {
     id,
     input,
     expected,
-    prod_status: prod === 'PASS' || prod === 'FAIL' ? prod : '',
-    cand_status: cand === 'PASS' || cand === 'FAIL' ? cand : '',
+    // Old statuses that no run gave: sent back as they are, never shown.
+    prod_status: String(gt.prod_status ?? gt.prodStatus ?? ''),
+    cand_status: String(gt.cand_status ?? gt.candStatus ?? ''),
   };
 }
 
 function normalizeOrder(raw) {
   const version = String(raw?.version || 'v1');
   const scoreNum = Number(raw?.score);
-  const score = Number.isFinite(scoreNum) ? Math.max(0, Math.min(100, Math.round(scoreNum))) : 80;
+  const score = Number.isFinite(scoreNum) ? Math.max(0, Math.min(100, Math.round(scoreNum))) : 0; // 0: nobody scored it
   const prompt = String(raw?.prompt ?? '');
-  const passRate = String(raw?.pass_rate ?? raw?.passRate ?? '0/0');
   const pipe = raw?.pipeline && typeof raw.pipeline === 'object' ? raw.pipeline : {};
   const rawRubric = Array.isArray(raw?.rubric) ? raw.rubric : [];
   const rawHistory = Array.isArray(raw?.history) ? raw.history : [];
@@ -86,11 +80,6 @@ function normalizeOrder(raw) {
 
   const stageNum = Number(pipe.stage);
   const stage = Number.isFinite(stageNum) ? Math.max(1, Math.min(4, Math.round(stageNum))) : 1;
-  const candScoreNum = Number(pipe.candidate_score ?? pipe.candidateScore);
-  const candidateScore = Number.isFinite(candScoreNum)
-    ? Math.max(0, Math.min(100, Math.round(candScoreNum)))
-    : Math.min(99, score + 5);
-
   return {
     id: String(raw?.id || `ord-${Date.now().toString(36)}`),
     name: String(raw?.name || 'Untitled Order'),
@@ -98,7 +87,6 @@ function normalizeOrder(raw) {
     tags: Array.isArray(raw?.tags) ? raw.tags.map((t) => String(t).trim()).filter(Boolean) : [],
     version,
     score,
-    pass_rate: passRate,
     model: String(raw?.model || ''),
     prompt,
     rubric: rawRubric.map(normalizeRubricItem).filter(Boolean),
@@ -110,16 +98,9 @@ function normalizeOrder(raw) {
     })),
     pipeline: {
       stage,
-      candidate_ver: String(pipe.candidate_ver ?? pipe.candidateVer ?? 'v2-rc1'),
-      candidate_score: candidateScore,
-      candidate_pass_rate: String(pipe.candidate_pass_rate ?? pipe.candidatePassRate ?? passRate),
+      candidate_ver: String(pipe.candidate_ver ?? pipe.candidateVer ?? ''),
+      candidate_prompt: String(pipe.candidate_prompt ?? pipe.candidatePrompt ?? ''),
       rationale: String(pipe.rationale ?? ''),
-      candidate_prompt: String(pipe.candidate_prompt ?? pipe.candidatePrompt ?? prompt),
-      last_run_mode: String(pipe.last_run_mode ?? pipe.lastRunMode ?? ''),
-      last_run_provider: String(pipe.last_run_provider ?? pipe.lastRunProvider ?? ''),
-      last_run_model: String(pipe.last_run_model ?? pipe.lastRunModel ?? ''),
-      last_run_at: String(pipe.last_run_at ?? pipe.lastRunAt ?? ''),
-      fallback_reason: clean(pipe.fallback_reason ?? pipe.fallbackReason),
       feedback_log: rawFb
         .filter((f) => f && typeof f === 'object' && String(f.text ?? '').trim())
         .map((f) => ({ text: String(f.text), at: String(f.at ?? '') })),
@@ -146,32 +127,16 @@ export function estimateTokens(text) {
   return Math.max(1, Math.round(words.length / 4));
 }
 
-function lineDiff(oldText, newText) {
-  const a = String(oldText ?? '').split('\n');
-  const b = String(newText ?? '').split('\n');
-  const aSet = new Set(a);
-  const bSet = new Set(b);
-  return {
-    left: a.map((line) => ({ line, kind: bSet.has(line) ? 'same' : 'removed' })),
-    right: b.map((line) => ({ line, kind: aSet.has(line) ? 'same' : 'added' })),
-  };
-}
-
 function normalizeTab(tab) {
-  if (tab === 'pipeline') return 'pipeline';
+  if (tab === 'improve') return 'improve';
   if (tab === 'golden' || tab === 'tests') return 'golden';
   return 'library';
 }
 
-function hasPendingSignoff(ord) {
-  return Boolean(ord?.pipeline && ord.pipeline.stage === 4);
-}
-
-function hasCandidateDiff(ord) {
-  return Boolean(
-    ord?.pipeline &&
-      (ord.pipeline.stage >= 3 || (ord.pipeline.candidate_prompt && ord.pipeline.candidate_prompt !== ord.prompt)),
-  );
+/* A candidate of the scoring that was removed: nobody ever tested it. */
+function hasOldCandidate(ord) {
+  const { stage, candidate_prompt: text } = ord.pipeline;
+  return stage >= 3 && Boolean(text) && text !== ord.prompt;
 }
 
 function parseTagsInput(raw) {
@@ -186,32 +151,6 @@ function parseTagsInput(raw) {
   return out;
 }
 
-function formatRunError(err, pl) {
-  const status = err?.status;
-  if (status === 409) {
-    return pl
-      ? 'Dla tego rozkazu trwa już cykl ulepszania. Poczekaj na jego zakończenie.'
-      : 'An improvement cycle is already in progress for this order. Wait for it to finish.';
-  }
-  if (status === 429) {
-    return pl
-      ? 'Zbyt wiele równoległych cykli ulepszania. Poczekaj chwilę i spróbuj ponownie.'
-      : 'Too many improvement cycles are running concurrently. Please wait a moment and retry.';
-  }
-  if (status === 504 || err?.name === 'TimeoutError' || err?.name === 'AbortError') {
-    return pl
-      ? 'Przekroczono limit czasu cyklu ulepszania (90s). Możesz spróbować ponownie.'
-      : 'Improvement cycle timed out. You can retry when ready.';
-  }
-  if (status === 502 || status === 503) {
-    const detail = err?.message || '';
-    return pl
-      ? `Błąd providera AI${detail ? `: ${detail}` : '.'}`
-      : `AI provider error${detail ? `: ${detail}` : '.'}`;
-  }
-  return err?.message || (pl ? 'Nie udało się uruchomić cyklu ulepszania.' : 'Failed to run improvement cycle.');
-}
-
 export function createOrdersController(ctx = {}) {
   const {
     el,
@@ -223,6 +162,7 @@ export function createOrdersController(ctx = {}) {
     openMissionWithPrompt,
     askStewardAboutOrder,
     onOrdersChanged,
+    improve, // the improvement runs: view, load, draw, openDialog
     storage = typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null,
     debounceMs = 600,
   } = ctx;
@@ -234,22 +174,18 @@ export function createOrdersController(ctx = {}) {
   let migrationWarning = '';
 
   const promptSaves = new Map();
-  const runningOrderIds = new Set();
-  const decisionBusyOrderIds = new Set();
-  const runErrors = new Map();
   let creatingOrder = false;
 
-  const aiSettings = readAISettings();
+  let waitingRuns = 0; // improvement runs that wait for the owner
   let aiProviders = [];
   let aiProvidersLoaded = false;
   let aiProvidersPromise = null;
 
   const ui = {
     selectedId: '',
-    tab: 'library', // 'library' | 'pipeline' | 'golden'
+    tab: 'library', // 'library' | 'improve' | 'golden'
     search: '',
     collapsed: false, // Desktop default-open; session-only in memory (never persisted to localStorage).
-    rejectOpen: false,
     addingTest: false,
     editingMeta: false,
     metaDraft: null,
@@ -573,109 +509,27 @@ export function createOrdersController(ctx = {}) {
     return orders;
   }
 
-  function readAISettings() {
-    try {
-      const parsed = JSON.parse(storage?.getItem(ORDERS_AI_SETTINGS_KEY) || '{}');
-      return { provider_id: String(parsed?.provider_id || ''), model: String(parsed?.model || '') };
-    } catch {
-      return { provider_id: '', model: '' };
-    }
-  }
-
-  function writeAISettings() {
-    try {
-      storage?.setItem(ORDERS_AI_SETTINGS_KEY, JSON.stringify(aiSettings));
-    } catch {
-      // Storage full or blocked: the choice stays for this session only.
-    }
-  }
-
   function loadAIProviders() {
     if (aiProvidersLoaded || aiProvidersPromise || typeof apiFetch !== 'function') return aiProvidersPromise;
-    if (!document.getElementById('orders-ai-settings')) return null;
+    if (!document.getElementById('orders-list')) return null;
     aiProvidersPromise = (async () => {
       try {
         const cfg = await apiFetch('/v1/steward/config');
         aiProviders = (cfg?.providers || []).filter((p) => p?.enabled && p?.id);
         aiProvidersLoaded = true;
-        if (aiSettings.provider_id && !aiProviders.some((p) => p.id === aiSettings.provider_id)) {
-          aiSettings.provider_id = '';
-          aiSettings.model = '';
-          writeAISettings();
-        }
+        render({ preserveDirtyEditor: true });
       } catch {
-        // Optional: the server still picks the cheapest ready agent; retry on the next load().
+        // The picker still shows the model that is set; the list is read on the next load().
       } finally {
         aiProvidersPromise = null;
       }
-      render({ preserveDirtyEditor: true });
     })();
     return aiProvidersPromise;
   }
 
-  function aiRunOverrides() {
-    const out = {};
-    if (aiSettings.provider_id) out.provider_id = aiSettings.provider_id;
-    if (aiSettings.provider_id && aiSettings.model) out.model = aiSettings.model;
-    return out;
-  }
-
-  function renderAISettings({ force = false } = {}) {
-    const host = document.getElementById('orders-ai-settings');
-    if (!host) return;
-    // Do not rebuild a select the owner has open (SSE-driven re-renders would close it).
-    const activeId = document.activeElement?.id;
-    if (!force && (activeId === 'orders-ai-provider' || activeId === 'orders-ai-model')) return;
-    const pl = isPolish();
-    const running = runningOrderIds.size > 0;
-
-    const providerSel = el(
-      'select',
-      {
-        id: 'orders-ai-provider',
-        class: 'select-compact',
-        'aria-label': pl ? 'Agent AI cyklu ulepszania' : 'AI agent for improvement cycles',
-        disabled: running,
-      },
-      el('option', { value: '' }, pl ? 'Najtańszy dostępny' : 'Cheapest available'),
-      ...aiProviders.map((p) =>
-        el('option', { value: p.id }, `${p.label || p.id}${p.available ? '' : pl ? ' (niedostępny)' : ' (unavailable)'}`),
-      ),
-    );
-    providerSel.value = aiSettings.provider_id;
-    providerSel.addEventListener('change', () => {
-      aiSettings.provider_id = providerSel.value;
-      aiSettings.model = '';
-      writeAISettings();
-      renderAISettings({ force: true });
-    });
-
-    const prov = aiProviders.find((p) => p.id === aiSettings.provider_id);
-    const models = [...new Set([prov?.model, ...(prov?.models || []), aiSettings.model].map((m) => String(m || '').trim()).filter(Boolean))];
-    const modelSel = el(
-      'select',
-      {
-        id: 'orders-ai-model',
-        class: 'select-compact',
-        'aria-label': pl ? 'Model AI' : 'AI model',
-        disabled: running || !prov,
-        title: prov ? '' : pl ? 'Wybierz agenta, aby wybrać model' : 'Pick an agent to choose its model',
-      },
-      el('option', { value: '' }, pl ? 'Model domyślny' : 'Default model'),
-      ...models.map((m) => el('option', { value: m }, m)),
-    );
-    modelSel.value = prov ? aiSettings.model : '';
-    modelSel.addEventListener('change', () => {
-      aiSettings.model = modelSel.value;
-      writeAISettings();
-    });
-
-    host.replaceChildren(el('span', { class: 'field-label orders-ai-label' }, 'AI'), providerSel, modelSel);
-    host.hidden = false;
-  }
-
   function load() {
     void loadAIProviders();
+    void improve?.load();
     if (loadPromise) return loadPromise;
     loadPromise = performLoad().finally(() => {
       loadPromise = null;
@@ -700,30 +554,21 @@ export function createOrdersController(ctx = {}) {
   function syncHeaderChrome() {
     const pl = isPolish();
     const t = panelText(pl ? 'pl' : 'en');
-    const candCount = orders.filter(hasPendingSignoff).length;
     const totalGolden = orders.reduce((acc, o) => acc + (o.golden_tests?.length ?? 0), 0);
 
     const navBadge = document.getElementById('nav-orders-count');
     if (navBadge) {
-      navBadge.textContent = String(candCount);
-      navBadge.hidden = candCount === 0;
+      navBadge.textContent = String(waitingRuns);
+      navBadge.hidden = waitingRuns === 0;
     }
 
     const libCnt = document.getElementById('orders-cnt-lib');
     if (libCnt) libCnt.textContent = String(orders.length);
 
-    const candPill = document.getElementById('orders-cnt-cand');
-    if (candPill) {
-      candPill.hidden = false;
-      if (candCount > 0) {
-        candPill.textContent = pl
-          ? `${candCount} ${candCount === 1 ? 'kandydat' : 'kandydatów'}`
-          : `${candCount} candidate${candCount === 1 ? '' : 's'}`;
-        candPill.className = 'pill pill-danger area-tab-pill';
-      } else {
-        candPill.textContent = pl ? 'brak' : 'none';
-        candPill.className = 'pill pill-ok area-tab-pill';
-      }
+    const waitingPill = document.getElementById('orders-cnt-improve');
+    if (waitingPill) {
+      waitingPill.hidden = waitingRuns === 0;
+      waitingPill.textContent = pl ? `czeka: ${waitingRuns}` : `${waitingRuns} waiting`;
     }
 
     const goldenCnt = document.getElementById('orders-cnt-golden');
@@ -737,137 +582,13 @@ export function createOrdersController(ctx = {}) {
 
     const primaryBtn = document.getElementById('orders-new-btn');
     if (primaryBtn) {
-      const ord = currentOrder();
-      if (ui.tab === 'pipeline') {
-        const isRunning = Boolean(ord && runningOrderIds.has(ord.id));
-        primaryBtn.textContent = isRunning
-          ? (pl ? 'Trwa cykl…' : 'Running cycle…')
-          : t.runOptCycle;
-        primaryBtn.disabled = !ord || isRunning;
+      if (ui.tab === 'improve') {
+        primaryBtn.textContent = t.improveNew;
+        primaryBtn.disabled = false;
       } else {
         primaryBtn.textContent = creatingOrder ? (pl ? 'Tworzenie…' : 'Creating…') : t.newOrder;
         primaryBtn.disabled = creatingOrder;
       }
-    }
-  }
-
-  async function runImprovementCycle(ord) {
-    if (!ord || runningOrderIds.has(ord.id) || typeof apiFetch !== 'function') return;
-    const pl = isPolish();
-
-    try {
-      await flushPromptSave(ord.id);
-    } catch (err) {
-      const msg = pl
-        ? `Nie udało się zapisać zmian promptu przed cyklem: ${err?.message || ''}`
-        : `Could not save pending prompt edits before running cycle: ${err?.message || ''}`;
-      runErrors.set(ord.id, msg);
-      showBanner(msg, 'error');
-      render();
-      return;
-    }
-
-    runningOrderIds.add(ord.id);
-    runErrors.delete(ord.id);
-    render();
-
-    try {
-      const res = await apiFetch(`/v1/orders/${encodeURIComponent(ord.id)}/run`, {
-        method: 'POST',
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ mode: 'auto', ...aiRunOverrides() }),
-        timeoutMs: RUN_TIMEOUT_MS,
-      });
-
-      if (res?.order) {
-        const updated = normalizeOrder(res.order);
-        if (isOrderDirty(ord.id)) {
-          const entry = promptSaves.get(ord.id);
-          if (entry) updated.prompt = entry.pendingPrompt;
-        }
-        replaceOrderInMemory(updated);
-        const mode = res?.run?.mode || updated.pipeline.last_run_mode;
-        if (mode === 'ai') {
-          const prov = [res?.run?.provider_id || updated.pipeline.last_run_provider, res?.run?.model || updated.pipeline.last_run_model]
-            .filter(Boolean)
-            .join('/');
-          showBanner(
-            pl
-              ? `Zakończono cykl AI (${prov || 'Steward'}) dla „${updated.name}” — gotowe do akceptacji.`
-              : `Completed AI improvement cycle (${prov || 'Steward'}) for "${updated.name}" — ready for Sign-off.`,
-          );
-        } else {
-          const reason = clean(res?.run?.fallback_reason) || updated.pipeline.fallback_reason;
-          showBanner(
-            pl
-              ? `Zakończono cykl heurystyki offline dla „${updated.name}”${reason ? ` (${reason})` : ''} — gotowe do akceptacji.`
-              : `Completed offline heuristic cycle for "${updated.name}"${reason ? ` (${reason})` : ''} — ready for Sign-off.`,
-          );
-        }
-      }
-    } catch (err) {
-      const msg = formatRunError(err, pl);
-      runErrors.set(ord.id, msg);
-      showBanner(msg, 'error');
-    } finally {
-      runningOrderIds.delete(ord.id);
-      render({ preserveDirtyEditor: true });
-    }
-  }
-
-  async function submitDecision(ord, action, feedback = '') {
-    if (!ord || runningOrderIds.has(ord.id) || decisionBusyOrderIds.has(ord.id) || typeof apiFetch !== 'function') return;
-    const pl = isPolish();
-    decisionBusyOrderIds.add(ord.id);
-    runErrors.delete(ord.id);
-    render();
-
-    try {
-      const payload = action === 'reject' ? { action: 'reject', feedback } : { action: 'promote' };
-      const res = await apiFetch(`/v1/orders/${encodeURIComponent(ord.id)}/decision`, {
-        method: 'POST',
-        headers: JSON_HEADERS,
-        body: JSON.stringify(payload),
-      });
-      if (res?.order) {
-        const updated = normalizeOrder(res.order);
-        if (action === 'promote') {
-          const entry = promptSaves.get(ord.id);
-          if (entry) {
-            clearSaveTimer(entry);
-            entry.dirty = false;
-            entry.pendingPrompt = updated.prompt;
-            entry.lastSavedPrompt = updated.prompt;
-            entry.status = 'idle';
-          }
-        } else if (isOrderDirty(ord.id)) {
-          const entry = promptSaves.get(ord.id);
-          if (entry) updated.prompt = entry.pendingPrompt;
-        }
-        replaceOrderInMemory(updated);
-        ui.rejectOpen = false;
-        showBanner(
-          action === 'promote'
-            ? (pl
-                ? `Awansowano „${updated.name}” do Produkcji (${updated.version}, ${updated.score}%).`
-                : `Promoted "${updated.name}" to Production (${updated.version}, ${updated.score}%).`)
-            : (pl
-                ? 'Odrzucono kandydata i zapisano uwagę dla kolejnego cyklu.'
-                : 'Rejected candidate and logged feedback for the next optimization cycle.'),
-        );
-      }
-    } catch (err) {
-      const msg =
-        err?.status === 409
-          ? (pl
-              ? `Nie można zapisać decyzji (konflikt): ${err.message}`
-              : `Cannot apply decision (conflict): ${err.message}`)
-          : (err?.message || (pl ? 'Nie udało się zapisać decyzji.' : 'Failed to apply decision.'));
-      runErrors.set(ord.id, msg);
-      showBanner(msg, 'error');
-    } finally {
-      decisionBusyOrderIds.delete(ord.id);
-      render({ preserveDirtyEditor: action !== 'promote' });
     }
   }
 
@@ -888,7 +609,7 @@ export function createOrdersController(ctx = {}) {
     const nextHistory = [
       {
         ver: nextVersion,
-        score: ord.score,
+        score: 0, // nobody scored the new text
         note: pl ? 'Zapisano ręczną edycję' : 'Manual edit saved',
         at: new Date().toISOString(),
       },
@@ -902,6 +623,8 @@ export function createOrdersController(ctx = {}) {
         body: JSON.stringify({
           prompt: ord.prompt,
           version: nextVersion,
+          score: 0,
+          pass_rate: '',
           history: nextHistory,
         }),
       });
@@ -1069,7 +792,7 @@ export function createOrdersController(ctx = {}) {
   }
 
   async function deleteOrder(ord) {
-    if (!ord || runningOrderIds.has(ord.id) || ui.deletingOrderId || typeof apiFetch !== 'function') return;
+    if (!ord || ui.deletingOrderId || typeof apiFetch !== 'function') return;
     const pl = isPolish();
     const entry = promptSaves.get(ord.id);
     if (entry) clearSaveTimer(entry);
@@ -1083,24 +806,17 @@ export function createOrdersController(ctx = {}) {
         headers: JSON_HEADERS,
       });
       promptSaves.delete(ord.id);
-      runErrors.delete(ord.id);
       orders = orders.filter((o) => o.id !== ord.id);
       notifyOrdersChanged();
       ui.selectedId = orders[0]?.id || '';
       ui.confirmDeleteOrderId = '';
       ui.editingMeta = false;
       ui.metaDraft = null;
-      ui.rejectOpen = false;
       ui.addingTest = false;
       showBanner(pl ? `Usunięto rozkaz „${ord.name}”.` : `Deleted order "${ord.name}".`);
     } catch (err) {
       ui.confirmDeleteOrderId = '';
-      const msg =
-        err?.status === 409
-          ? (pl
-              ? 'Nie można usunąć rozkazu podczas aktywnego cyklu ulepszania.'
-              : 'Cannot delete order while an improvement cycle is active.')
-          : (err?.message || (pl ? 'Nie udało się usunąć rozkazu.' : 'Failed to delete order.'));
+      const msg = err?.message || (pl ? 'Nie udało się usunąć rozkazu.' : 'Failed to delete order.');
       showBanner(msg, 'error');
     } finally {
       ui.deletingOrderId = '';
@@ -1183,7 +899,6 @@ export function createOrdersController(ctx = {}) {
         notifyOrdersChanged();
         ui.selectedId = fresh.id;
         ui.tab = 'library';
-        ui.rejectOpen = false;
         ui.addingTest = false;
         ui.editingMeta = false;
         ui.metaDraft = null;
@@ -1277,29 +992,6 @@ export function createOrdersController(ctx = {}) {
     return alerts;
   }
 
-  function renderRunModePill(pipe, pl) {
-    if (pipe.last_run_mode === 'ai') {
-      const target = [pipe.last_run_provider, pipe.last_run_model].filter(Boolean).join('/') || 'Steward';
-      return el(
-        'span',
-        { class: 'pill pill-agent', 'data-run-mode': 'ai' },
-        `AI: ${target} · ${pipe.candidate_ver}`,
-      );
-    }
-    if (pipe.last_run_mode === 'heuristic') {
-      return el(
-        'span',
-        {
-          class: 'pill pill-warn',
-          'data-run-mode': 'heuristic',
-          title: pipe.fallback_reason || (pl ? 'Tryb heurystyki offline' : 'Offline heuristic mode'),
-        },
-        `${pl ? 'Heurystyka offline' : 'Offline heuristic'} · ${pipe.candidate_ver}`,
-      );
-    }
-    return el('span', { class: 'pill pill-muted', 'data-run-mode': 'none' }, pipe.candidate_ver);
-  }
-
   function renderList() {
     const listEl = document.getElementById('orders-list');
     const metaEl = document.getElementById('orders-list-meta');
@@ -1335,8 +1027,6 @@ export function createOrdersController(ctx = {}) {
     listEl.replaceChildren(
       ...filtered.map((ord) => {
         const active = ord.id === ui.selectedId;
-        const pendingSignoff = hasPendingSignoff(ord);
-        const displayScore = pendingSignoff ? ord.pipeline.candidate_score : ord.score;
         return el(
           'button',
           {
@@ -1351,7 +1041,7 @@ export function createOrdersController(ctx = {}) {
                 void flushPromptSave(prevId).catch(() => {});
               }
               ui.selectedId = ord.id;
-              ui.rejectOpen = false;
+              if (ui.tab === 'improve') ui.tab = 'library';
               ui.addingTest = false;
               ui.editingMeta = false;
               ui.metaDraft = null;
@@ -1363,17 +1053,14 @@ export function createOrdersController(ctx = {}) {
           el(
             'div',
             { class: 'order-item-top' },
-            pendingSignoff
-              ? el('span', { class: 'pill pill-danger' }, `♦ ${ord.pipeline.candidate_ver}`)
-              : el('span', { class: 'pill pill-ok' }, `${ord.version} prod`),
+            el('span', { class: 'pill pill-ok' }, `${ord.version} prod`),
             el('span', { class: 'chip-outline' }, ord.role || 'Prompt'),
-            el('span', { class: 'pill pill-honey' }, `${displayScore}%`),
           ),
           el('div', { class: 'order-item-name' }, ord.name),
           el(
             'div',
             { class: 'mono-meta' },
-            `${ord.version} · ${ord.pass_rate} ${pl ? 'testów' : 'tests'}${ord.model ? ` · ${ord.model}` : ''}`,
+            `${pl ? 'złote testy' : 'golden tests'}: ${ord.golden_tests.length}${ord.model ? ` · ${ord.model}` : ''}`,
           ),
         );
       }),
@@ -1584,9 +1271,6 @@ export function createOrdersController(ctx = {}) {
     const pl = isPolish();
     const vars = extractTemplateVars(ord.prompt);
     const tokens = estimateTokens(ord.prompt);
-    const pendingSignoff = hasPendingSignoff(ord);
-    const pipe = ord.pipeline;
-    const delta = pipe.candidate_score - ord.score;
 
     const promptInput = el('textarea', {
       id: 'order-prompt-editor',
@@ -1626,51 +1310,10 @@ export function createOrdersController(ctx = {}) {
       }
     });
 
-    const candidateBanner = pendingSignoff
-      ? el(
-          'div',
-          { class: 'pipeline-rationale-card' },
-          el(
-            'div',
-            { class: 'pipeline-rationale-head' },
-            el(
-              'strong',
-              {},
-              pl
-                ? `Kandydat ${pipe.candidate_ver} czeka na Twoją pieczęć`
-                : `Candidate ${pipe.candidate_ver} awaits your sign-off`,
-            ),
-            el('span', { class: 'pill pill-danger' }, pl ? 'Do akceptacji' : 'Sign-off'),
-            renderRunModePill(pipe, pl),
-            el('span', { class: 'pill pill-honey' }, `${pipe.candidate_score}% (${delta >= 0 ? '+' : ''}${delta}%)`),
-          ),
-          el('p', { class: 'pipeline-rationale-text' }, clean(pipe.rationale)),
-          el(
-            'div',
-            { class: 'order-editor-actions' },
-            el(
-              'button',
-              {
-                type: 'button',
-                id: 'order-banner-diff-btn',
-                class: 'btn btn-primary btn-xs',
-                onClick: () => {
-                  if (isOrderDirty(ord.id)) void flushPromptSave(ord.id).catch(() => {});
-                  ui.tab = 'pipeline';
-                  render();
-                },
-              },
-              pl ? 'Zobacz diff i awansuj' : 'View diff & promote',
-            ),
-          ),
-        )
-      : null;
-
     const body = el(
       'div',
       { class: 'order-tab-body' },
       ui.editingMeta ? renderMetaEditor(ord) : null,
-      candidateBanner,
       el(
         'div',
         { class: 'order-editor-meta' },
@@ -1754,308 +1397,44 @@ export function createOrdersController(ctx = {}) {
               'li',
               { class: 'order-history-row' },
               el('span', { class: 'pill pill-muted' }, h.ver),
-              el('span', { class: 'pill pill-honey' }, `${h.score}%`),
+              el('span', { class: 'pill pill-muted' }, scoreText(h.score)),
               el('span', {}, clean(h.note)),
               el('span', { class: 'mono-meta' }, h.at),
             ),
           ),
         ),
       ),
+      renderOldCandidate(ord),
     );
 
     queueMicrotask(() => updateSaveStatusUI(ord.id));
     return body;
   }
 
-  function renderPipelineTab(ord) {
+  /* What the removed scoring left behind: to read and copy, not to promote. */
+  function renderOldCandidate(ord) {
     const pl = isPolish();
-    const t = panelText(pl ? 'pl' : 'en');
-    const pipe = ord.pipeline;
-    const isRunning = runningOrderIds.has(ord.id);
-    const isDeciding = decisionBusyOrderIds.has(ord.id);
-    const runErr = runErrors.get(ord.id) || '';
-
-    const stages = [
-      { n: 1, label: pl ? 'Zbieranie śladów' : 'Harvest Traces' },
-      { n: 2, label: pl ? 'Mutacja kandydata' : 'Mutate Prompt' },
-      { n: 3, label: pl ? 'Ewaluacja i regresje' : 'Evaluate Evals' },
-      { n: 4, label: pl ? 'Pieczęć właściciela' : 'Human Sign-off' },
-    ];
-    const showDiff = hasCandidateDiff(ord);
-    const diff = lineDiff(ord.prompt, pipe.candidate_prompt);
-    const delta = pipe.candidate_score - ord.score;
-
-    const runErrBox = runErr
-      ? el(
-          'div',
-          { id: 'order-run-error', class: 'shad-alert shad-alert-destructive', role: 'alert' },
-          el('div', { class: 'shad-alert-title' }, pl ? 'Błąd cyklu ulepszania' : 'Improvement Cycle Error'),
-          el('div', { class: 'shad-alert-desc' }, runErr),
-        )
-      : null;
-
-    const heuristicBanner =
-      pipe.last_run_mode === 'heuristic'
-        ? el(
-            'div',
-            { class: 'shad-alert shad-alert-warning order-fallback-banner', 'data-fallback-banner': 'true' },
-            el(
-              'div',
-              { class: 'shad-alert-title' },
-              pl ? 'Użyto deterministycznej heurystyki offline (bez AI)' : 'Offline Heuristic Fallback Used (No AI Provider)',
-            ),
-            el(
-              'div',
-              { class: 'shad-alert-desc' },
-              pipe.fallback_reason ||
-                (pl
-                  ? 'Provider AI nie był dostępny — wygenerowano deterministycznego kandydata offline.'
-                  : 'AI provider was not used — generated a deterministic offline candidate.'),
-            ),
-          )
-        : null;
-
-    const feedbackLogBox =
-      (pipe.feedback_log ?? []).length > 0
-        ? el(
-            'div',
-            { class: 'order-feedback-log' },
-            el('div', { class: 'field-label' }, pl ? 'Notatki właściciela z poprzednich cykli' : 'Owner Feedback Log'),
-            el(
-              'ul',
-              { class: 'order-history-list' },
-              ...pipe.feedback_log.slice(0, 5).map((fb) =>
-                el(
-                  'li',
-                  { class: 'order-history-row' },
-                  el('span', {}, fb.text),
-                  fb.at ? el('span', { class: 'mono-meta' }, fb.at) : null,
-                ),
-              ),
-            ),
-          )
-        : null;
-
-    const rejectInput = el('textarea', {
-      id: 'order-reject-feedback',
-      class: 'text-area',
-      rows: '2',
-      placeholder: pl
-        ? 'Powiedz optymalizatorowi, dlaczego odrzucasz tego kandydata (trafi do kolejnej mutacji)…'
-        : 'Tell the optimizer why this candidate should be rejected (fed into next mutation)…',
-    });
-
-    if (!showDiff) {
-      return el(
-        'div',
-        { class: 'order-tab-body' },
-        runErrBox,
-        el(
-          'ol',
-          { class: 'pipeline-stepper', 'aria-label': pl ? 'Etapy pipeline ulepszania' : 'Self-improvement pipeline stages' },
-          ...stages.map((st) =>
-            el(
-              'li',
-              { class: `pipeline-step${pipe.stage > st.n ? ' is-done' : pipe.stage === st.n ? ' is-current' : ''}` },
-              el('span', { class: 'pipeline-step-num' }, String(st.n)),
-              el('span', {}, st.label),
-            ),
-          ),
-        ),
-        el(
-          'div',
-          { class: 'pipeline-rationale-card' },
-          el(
-            'div',
-            { class: 'pipeline-rationale-head' },
-            el('strong', {}, pl ? `Brak oczekującego kandydata dla „${ord.name}”` : `No pending candidate for "${ord.name}"`),
-            el('span', { class: 'pill pill-ok' }, `${ord.version} · ${ord.score}%`),
-          ),
-          el(
-            'p',
-            { class: 'pipeline-rationale-text' },
-            pl
-              ? `Wersja ${ord.version} działa w Produkcji (${ord.score}%, ${ord.pass_rate} testów). Uruchom nowy cykl ulepszania, aby zebrać ślady i wygenerować ocenioną mutację.`
-              : `Version ${ord.version} is live in Production (${ord.score}%, ${ord.pass_rate} tests). Run an improvement cycle to harvest traces and score a fresh candidate mutation.`,
-          ),
-          el(
-            'div',
-            { class: 'pipeline-actions' },
-            el(
-              'button',
-              {
-                type: 'button',
-                id: 'order-run-cycle-btn',
-                class: 'btn btn-primary btn-xs',
-                disabled: isRunning,
-                onClick: () => {
-                  void runImprovementCycle(ord);
-                },
-              },
-              isRunning ? (pl ? 'Trwa cykl ulepszania…' : 'Running improvement cycle…') : t.runOptCycle,
-            ),
-          ),
-        ),
-        feedbackLogBox,
-      );
-    }
-
-    const canPromote = pipe.stage >= 4 && Boolean(pipe.candidate_prompt) && !isRunning && !isDeciding;
-
+    const { candidate_ver: ver, candidate_prompt: text, rationale, feedback_log: notes } = ord.pipeline;
+    const old = hasOldCandidate(ord);
+    if (!old && !notes.length) return null;
     return el(
-      'div',
-      { class: 'order-tab-body' },
-      runErrBox,
-      el(
-        'ol',
-        { class: 'pipeline-stepper', 'aria-label': pl ? 'Etapy pipeline ulepszania' : 'Self-improvement pipeline stages' },
-        ...stages.map((st) =>
-          el(
-            'li',
-            { class: `pipeline-step${pipe.stage > st.n ? ' is-done' : pipe.stage === st.n ? ' is-current' : ''}` },
-            el('span', { class: 'pipeline-step-num' }, String(st.n)),
-            el('span', {}, st.label),
-          ),
-        ),
-      ),
-      heuristicBanner,
-      el(
-        'div',
-        { class: 'pipeline-rationale-card' },
-        el(
-          'div',
-          { class: 'pipeline-rationale-head' },
-          renderRunModePill(pipe, pl),
-          el('span', { class: 'pill pill-honey' }, `${ord.score}% → ${pipe.candidate_score}% (${delta >= 0 ? '+' : ''}${delta}%)`),
-          el('span', { class: 'pill pill-ok' }, `${pl ? 'Złote testy' : 'Golden tests'}: ${pipe.candidate_pass_rate}`),
-        ),
-        el('p', { class: 'pipeline-rationale-text' }, clean(pipe.rationale)),
-      ),
-      el(
-        'div',
-        { class: 'pipeline-diff-grid' },
-        el(
-          'div',
-          { class: 'pipeline-diff-col' },
-          el(
-            'div',
-            { class: 'pipeline-diff-head' },
-            el('strong', {}, `${pl ? 'Produkcja' : 'Production'} (${ord.version})`),
-            el('span', { class: 'mono-meta' }, `${ord.score}% · ${ord.pass_rate}`),
-          ),
-          el(
-            'div',
-            { class: 'pipeline-diff-lines' },
-            ...diff.left.map((r) =>
-              el('div', { class: `diff-line is-${r.kind}` }, `${r.kind === 'removed' ? '- ' : '  '}${spell(r.line)}`),
-            ),
-          ),
-        ),
-        el(
-          'div',
-          { class: 'pipeline-diff-col' },
-          el(
-            'div',
-            { class: 'pipeline-diff-head' },
-            el('strong', {}, `${pl ? 'Kandydat' : 'Candidate'} (${pipe.candidate_ver})`),
-            el('span', { class: 'mono-meta' }, `${pipe.candidate_score}% · ${pipe.candidate_pass_rate}`),
-          ),
-          el(
-            'div',
-            { class: 'pipeline-diff-lines' },
-            ...diff.right.map((r) =>
-              el('div', { class: `diff-line is-${r.kind}` }, `${r.kind === 'added' ? '+ ' : '  '}${spell(r.line)}`),
-            ),
-          ),
-        ),
-      ),
-      ui.rejectOpen
-        ? el(
-            'div',
-            { class: 'pipeline-reject-box' },
-            el(
-              'label',
-              { for: 'order-reject-feedback', class: 'field-label' },
-              pl ? 'Uwaga przy odrzuceniu (dla kolejnego cyklu)' : 'Rejection note for next cycle',
-            ),
-            rejectInput,
-            el(
-              'div',
-              { class: 'pipeline-actions' },
-              el(
-                'button',
-                {
-                  type: 'button',
-                  id: 'order-reject-confirm-btn',
-                  class: 'btn btn-danger btn-xs',
-                  disabled: isRunning || isDeciding,
-                  onClick: () => {
-                    void submitDecision(ord, 'reject', rejectInput.value.trim());
-                  },
-                },
-                isDeciding ? (pl ? 'Zapisywanie…' : 'Submitting…') : (pl ? 'Potwierdź odrzucenie' : 'Confirm Rejection'),
-              ),
-              el(
-                'button',
-                {
-                  type: 'button',
-                  class: 'btn btn-quiet btn-xs',
-                  onClick: () => {
-                    ui.rejectOpen = false;
-                    render();
-                  },
-                },
-                t.cancel,
-              ),
-            ),
-          )
+      'details',
+      { class: 'order-disclosure', id: 'order-old-candidate' },
+      el('summary', {}, old
+        ? `${pl ? 'Stary kandydat, nigdy nietestowany' : 'An old candidate, never tested'}${ver ? ` (${ver})` : ''}`
+        : (pl ? 'Twoje notatki do starych kandydatów' : 'Your notes on old candidates')),
+      old && rationale ? el('p', {}, clean(rationale)) : null,
+      old ? el('pre', { class: 'agent-pre' }, spell(text)) : null,
+      notes.length
+        ? el('ul', { class: 'order-history-list' }, ...notes.map((n) =>
+            el('li', { class: 'order-history-row' }, el('span', {}, clean(n.text)), n.at ? el('span', { class: 'mono-meta' }, n.at) : null)))
         : null,
-      el(
-        'div',
-        { class: 'pipeline-actions' },
-        el(
-          'button',
-          {
-            type: 'button',
-            id: 'order-promote-btn',
-            class: 'btn btn-primary btn-xs',
-            disabled: !canPromote,
-            onClick: () => {
-              void submitDecision(ord, 'promote');
-            },
-          },
-          t.promoteProd,
-        ),
-        el(
-          'button',
-          {
-            type: 'button',
-            id: 'order-reject-toggle-btn',
-            class: 'btn btn-quiet btn-xs',
-            disabled: isRunning || isDeciding,
-            onClick: () => {
-              ui.rejectOpen = !ui.rejectOpen;
-              render();
-            },
-          },
-          t.rejectFeedback,
-        ),
-        el(
-          'button',
-          {
-            type: 'button',
-            id: 'order-run-cycle-btn',
-            class: 'btn btn-agent btn-xs',
-            disabled: isRunning || isDeciding,
-            onClick: () => {
-              void runImprovementCycle(ord);
-            },
-          },
-          isRunning ? (pl ? 'Trwa cykl ulepszania…' : 'Running improvement cycle…') : t.runOptCycle,
-        ),
-      ),
-      feedbackLogBox,
     );
+  }
+
+  function scoreText(score) {
+    if (!score) return isPolish() ? 'bez oceny' : 'not scored';
+    return `${isPolish() ? 'stara ocena' : 'old score'}: ${score}`;
   }
 
   function renderTestsTab(ord) {
@@ -2138,8 +1517,6 @@ export function createOrdersController(ctx = {}) {
                           id: `gt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
                           input: mc.input,
                           expected: mc.expected,
-                          prod_status: 'FAIL',
-                          cand_status: 'PASS',
                         },
                       ];
                       void updateGoldenTests(
@@ -2170,7 +1547,9 @@ export function createOrdersController(ctx = {}) {
               ? `Złote testy regresji dla „${ord.name}” (${tests.length})`
               : `Golden Regression Tests for ${ord.name} (${tests.length})`,
           ),
-          el('span', { class: 'mono-meta' }, `${ord.version} vs ${ord.pipeline.candidate_ver}`),
+          el('span', { class: 'mono-meta' }, pl
+            ? 'Uruchamiane tylko w przebiegu ulepszania: przed zmianami i po nich.'
+            : 'They run only in an improvement run: before its changes and after them.'),
         ),
         el(
           'button',
@@ -2204,8 +1583,6 @@ export function createOrdersController(ctx = {}) {
                     id: `gt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
                     input: inp,
                     expected: exp,
-                    prod_status: 'FAIL',
-                    cand_status: 'PASS',
                   },
                 ];
                 const ok = await updateGoldenTests(
@@ -2251,17 +1628,6 @@ export function createOrdersController(ctx = {}) {
                 el(
                   'div',
                   { class: 'golden-test-status' },
-                  el(
-                    'span',
-                    { class: `pill ${gt.prod_status === 'PASS' ? 'pill-ok' : 'pill-danger'}` },
-                    `Prod: ${gt.prod_status || '—'}`,
-                  ),
-                  el('span', { class: 'mono-meta' }, '→'),
-                  el(
-                    'span',
-                    { class: `pill ${gt.cand_status === 'PASS' ? 'pill-ok' : 'pill-danger'}` },
-                    `${pl ? 'Kand' : 'Cand'}: ${gt.cand_status || '—'}`,
-                  ),
                   confirmingDelete
                     ? el(
                         'span',
@@ -2335,6 +1701,13 @@ export function createOrdersController(ctx = {}) {
     const alerts = renderTopAlerts();
     const ord = currentOrder();
 
+    if (ui.tab === 'improve' && improve) {
+      const view = improve.view();
+      // It draws itself; put in again it would lose the focus and the scroll.
+      if (alerts.length || root.children.length !== 1 || root.children[0] !== view) root.replaceChildren(...alerts, view);
+      return;
+    }
+
     if (!ord) {
       root.replaceChildren(
         ...alerts,
@@ -2351,15 +1724,7 @@ export function createOrdersController(ctx = {}) {
       return;
     }
 
-    const body =
-      ui.tab === 'pipeline'
-        ? renderPipelineTab(ord)
-        : ui.tab === 'golden'
-          ? renderTestsTab(ord)
-          : renderLibraryTab(ord);
-
-    const useInMissionPrimary = ui.tab === 'library' && !hasPendingSignoff(ord);
-    const isRunning = runningOrderIds.has(ord.id);
+    const body = ui.tab === 'golden' ? renderTestsTab(ord) : renderLibraryTab(ord);
     const confirmingDelete = ui.confirmDeleteOrderId === ord.id;
     const deleting = ui.deletingOrderId === ord.id;
 
@@ -2379,7 +1744,7 @@ export function createOrdersController(ctx = {}) {
               'div',
               { class: 'meta-row' },
               el('span', { class: 'pill pill-ok' }, `${ord.version} · production`),
-              el('span', { class: 'pill pill-honey' }, `Eval ${ord.score}%`),
+              el('span', { class: 'pill pill-muted' }, scoreText(ord.score)),
               ord.role ? el('span', { class: 'chip-outline' }, ord.role) : null,
               renderModelPicker(ord),
               ...(ord.tags ?? []).map((tag) => el('span', { class: 'pill pill-tag' }, `#${tag}`)),
@@ -2393,7 +1758,7 @@ export function createOrdersController(ctx = {}) {
                   'button',
                   {
                     type: 'button',
-                    class: `btn ${useInMissionPrimary ? 'btn-primary' : 'btn-quiet'} btn-xs`,
+                    class: `btn ${ui.tab === 'library' ? 'btn-primary' : 'btn-quiet'} btn-xs`,
                     onClick: () => openMissionWithPrompt(ord.prompt, { model: orders.find((o) => o.id === ord.id)?.model ?? ord.model }),
                   },
                   pl ? 'Użyj w misji' : 'Use in Mission',
@@ -2419,19 +1784,16 @@ export function createOrdersController(ctx = {}) {
                   ui.editingMeta ? (pl ? 'Ukryj szczegóły' : 'Close Details') : (pl ? 'Edytuj szczegóły' : 'Edit Details'),
                 )
               : null,
-            ui.tab === 'library'
+            improve
               ? el(
                   'button',
                   {
                     type: 'button',
+                    id: 'order-improve-btn',
                     class: 'btn btn-quiet btn-xs',
-                    onClick: () => {
-                      if (isOrderDirty(ord.id)) void flushPromptSave(ord.id).catch(() => {});
-                      ui.tab = 'pipeline';
-                      render();
-                    },
+                    onClick: () => improve.openDialog({ kind: 'prompt', orderId: ord.id }),
                   },
-                  'Pipeline',
+                  t.improveThis,
                 )
               : null,
             typeof askStewardAboutOrder === 'function'
@@ -2455,7 +1817,7 @@ export function createOrdersController(ctx = {}) {
                       type: 'button',
                       id: 'order-delete-confirm-btn',
                       class: 'btn btn-danger btn-xs',
-                      disabled: isRunning || deleting,
+                      disabled: deleting,
                       onClick: () => {
                         void deleteOrder(ord);
                       },
@@ -2482,7 +1844,6 @@ export function createOrdersController(ctx = {}) {
                     type: 'button',
                     id: 'order-delete-btn',
                     class: 'btn btn-quiet btn-xs order-delete-inline-btn',
-                    disabled: isRunning,
                     onClick: () => {
                       ui.confirmDeleteOrderId = ord.id;
                       render();
@@ -2500,7 +1861,6 @@ export function createOrdersController(ctx = {}) {
   function render(opts = {}) {
     syncCollapsed();
     syncHeaderChrome();
-    renderAISettings();
     renderList();
 
     if (opts.preserveDirtyEditor && ui.modelPickerOpen) {
@@ -2535,7 +1895,7 @@ export function createOrdersController(ctx = {}) {
     if (searchEl) searchEl.value = '';
     ui.collapsed = false;
     ui.selectedId = targetId;
-    ui.rejectOpen = false;
+    if (ui.tab === 'improve') ui.tab = 'library';
     ui.addingTest = false;
     ui.editingMeta = false;
     ui.metaDraft = null;
@@ -2554,7 +1914,6 @@ export function createOrdersController(ctx = {}) {
           void flushPromptSave(ord.id).catch(() => {});
         }
         ui.tab = nextTab;
-        ui.rejectOpen = false;
         ui.addingTest = false;
         ui.confirmDeleteOrderId = '';
         ui.confirmDeleteTestId = '';
@@ -2569,9 +1928,8 @@ export function createOrdersController(ctx = {}) {
     });
 
     document.getElementById('orders-new-btn')?.addEventListener('click', () => {
-      if (ui.tab === 'pipeline') {
-        const ord = currentOrder();
-        if (ord) void runImprovementCycle(ord);
+      if (ui.tab === 'improve') {
+        void improve?.openDialog();
       } else {
         void createNewOrder();
       }
@@ -2592,7 +1950,10 @@ export function createOrdersController(ctx = {}) {
     });
 
     if (typeof MutationObserver !== 'undefined' && document.documentElement) {
-      const langObserver = new MutationObserver(() => render({ preserveDirtyEditor: true }));
+      const langObserver = new MutationObserver(() => {
+        improve?.draw();
+        render({ preserveDirtyEditor: true });
+      });
       langObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     }
   }
@@ -2607,6 +1968,16 @@ export function createOrdersController(ctx = {}) {
     load,
     getOrders: () => [...orders],
     selectOrder,
+    /** Sends what was typed in this prompt and not saved yet. */
+    savePrompt: flushPromptSave,
+    setWaitingRuns(n) {
+      waitingRuns = n;
+      syncHeaderChrome();
+    },
+    showRuns() {
+      ui.tab = 'improve';
+      render();
+    },
     isDirty,
     isLoaded() {
       return loaded;

@@ -78,6 +78,7 @@ func script(answers ...string) *models {
 
 type sources struct {
 	text, extra string
+	folders     []api.ImproveFolder
 	events      []eventlog.Envelope
 	down        error // why the log cannot be written
 }
@@ -116,6 +117,14 @@ func (s *sources) Spec(_ context.Context, slug, id, folder string) (domain.Targe
 	return domain.Target{
 		Title: "INK-2 Tea", Text: s.text, Extra: s.extra, Hash: specguard.TextHash(s.text), Folder: folder, File: "docs/specs/INK-2-tea.md",
 	}, nil
+}
+
+func (s *sources) Folders(_ context.Context, slug, id string) ([]api.ImproveFolder, error) {
+	if slug != project || id != specID {
+		return nil, fmt.Errorf("%w: %s %s", domain.ErrNotFound, slug, id)
+	}
+
+	return s.folders, nil
 }
 
 func (s *sources) Cases(context.Context, string) (*domain.CaseBook, error) {
@@ -241,8 +250,10 @@ func (b *bench) do(t *testing.T, method, path string, body, into any) (status in
 	return rec.Code, rec.Body.String()
 }
 
+const otherFolder = "/work/tea"
+
 func onSpec() api.StartImproveRequest {
-	return api.StartImproveRequest{Kind: api.ImproveSpec, Project: project, SpecID: specID, Folder: "/work/tea"}
+	return api.StartImproveRequest{Kind: api.ImproveSpec, Project: project, SpecID: specID, Folder: otherFolder}
 }
 
 func (b *bench) start(t *testing.T, req api.StartImproveRequest) api.ImproveRun {
@@ -405,7 +416,7 @@ func checkRead(t *testing.T, run api.ImproveRun) {
 		t.Errorf("after: %+v, want %+v", got, want)
 	}
 
-	if run.Text != specText || run.Folder != "/work/tea" || run.Hash != specguard.TextHash(specText) || run.HeldBack != 1 || run.Strategy != domain.StrategyClaudePair {
+	if run.Text != specText || run.Folder != otherFolder || run.Hash != specguard.TextHash(specText) || run.HeldBack != 1 || run.Strategy != domain.StrategyClaudePair {
 		t.Errorf("what the run read: %+v", run)
 	}
 }

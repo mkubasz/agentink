@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +20,8 @@ import (
 const maxFinishedRuns = 50
 
 type improveFile struct {
-	Runs []api.ImproveRun `json:"runs"`
+	Runs     []api.ImproveRun `json:"runs"`
+	Strategy string           `json:"strategy,omitempty"`
 }
 
 // ImproveStore keeps the improvement runs in one private file, the only record of
@@ -28,8 +30,9 @@ type ImproveStore struct {
 	path string
 	now  func() time.Time
 
-	mu   sync.RWMutex
-	runs []api.ImproveRun // the oldest first
+	mu       sync.RWMutex
+	runs     []api.ImproveRun // the oldest first
+	strategy string           // empty until the owner chooses one
 }
 
 // OpenImproveStore reads the runs. One that was running when the hub ended is
@@ -55,7 +58,13 @@ func OpenImproveStore(path string, now func() time.Time) (*ImproveStore, error) 
 		return nil, fmt.Errorf("orders: decode improvement runs: %w", err)
 	}
 
-	s.runs = file.Runs
+	if file.Strategy != "" {
+		if _, err := StrategyPair(file.Strategy); err != nil {
+			return nil, fmt.Errorf("orders: improvement runs: %w", err)
+		}
+	}
+
+	s.runs, s.strategy = file.Runs, file.Strategy
 	cut := false
 
 	for i := range s.runs {
@@ -73,6 +82,35 @@ func OpenImproveStore(path string, now func() time.Time) (*ImproveStore, error) 
 }
 
 func (s *ImproveStore) stamp() string { return s.now().UTC().Format(time.RFC3339) }
+
+// Strategy is the one the owner chose, or the usual one.
+func (s *ImproveStore) Strategy() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return cmp.Or(s.strategy, StrategyClaudePair)
+}
+
+// SetStrategy keeps the strategy for the runs to come.
+func (s *ImproveStore) SetStrategy(strategy string) error {
+	if _, err := StrategyPair(strategy); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	was := s.strategy
+	s.strategy = strategy
+
+	if err := s.saveLocked(); err != nil {
+		s.strategy = was
+
+		return err
+	}
+
+	return nil
+}
 
 // Runs are all runs, the newest first, without their texts,
 // cases and golden tests.
@@ -172,7 +210,7 @@ func (s *ImproveStore) pruneLocked() {
 }
 
 func (s *ImproveStore) saveLocked() error {
-	data, err := json.Marshal(improveFile{Runs: s.runs})
+	data, err := json.Marshal(improveFile{Runs: s.runs, Strategy: s.strategy})
 	if err != nil {
 		return fmt.Errorf("orders: encode improvement runs: %w", err)
 	}

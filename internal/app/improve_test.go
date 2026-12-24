@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -305,4 +306,158 @@ func TestImprove_AcceptedIntoAPrompt(t *testing.T) {
 	}
 
 	waitForSSEEvent(t, heard, "OrdersUpdated", "")
+}
+
+const shopFile = "docs/specs/SHOP-1-a-shop.md"
+
+// checkouts are the project's folder and two worktrees with the spec, and one that is gone.
+type checkouts struct {
+	a                  *app.App
+	repo, older, newer string
+	base, log          string
+}
+
+func newCheckouts(t *testing.T) (checkouts, *client.Client) {
+	t.Helper()
+
+	repo := t.TempDir()
+	c, a := startGuarded(t, t.TempDir(), repo)
+	x := checkouts{
+		a: a, repo: repo, older: addWorktree(t, repo), newer: addWorktree(t, repo),
+		base: strings.Split(guardedSpec, "\n## Log")[0], log: "\n## Log\n- 2020-01-02 10:00 — opened\n",
+	}
+
+	writeFile(t, repo, shopFile, x.base+x.log)
+	writeFile(t, x.older, shopFile, x.base+x.log+"- 2020-01-02 10:01 — a word\n")
+	writeFile(t, x.newer, shopFile, strings.Replace(x.base, "step: plan", "step: build", 1)+x.log+"- 2020-01-03 09:00 — begun\n- 2020-01-03 09:00 — built\n")
+
+	if err := os.RemoveAll(addWorktree(t, repo)); err != nil {
+		t.Fatal(err)
+	}
+
+	return x, c
+}
+
+func (x checkouts) look(t *testing.T, folder string) (got api.ImprovePreview) {
+	t.Helper()
+
+	rec := doLoopbackWebReq(t, x.a, http.MethodGet, "/v1/improve/preview?kind=spec&project="+testProject+"&spec_id=SHOP-1&folder="+url.QueryEscape(folder), "", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("preview: %d %s", rec.Code, rec.Body)
+	}
+
+	return got
+}
+
+// The dialog offers every checkout that has the spec, the last worked on first.
+func TestImprovePreview_Checkouts(t *testing.T) {
+	t.Parallel()
+
+	x, c := newCheckouts(t)
+	if got := x.look(t, ""); !strings.Contains(got.Problem, "no decision of yours") {
+		t.Errorf("without decisions: %+v", got)
+	}
+
+	decide(t, c, "SHOP-2")
+
+	got := x.look(t, "")
+	if len(got.Folders) != 3 || got.Problem != "" || got.Folder != got.Folders[0].Folder || got.Cases != 1 {
+		t.Fatalf("preview: %+v", got)
+	}
+
+	for i, dir := range []string{x.newer, x.older, x.repo} {
+		if want, err := filepath.EvalSymlinks(dir); err != nil || got.Folders[i].Folder != want {
+			t.Errorf("folder %d is %s, want %s, %v", i, got.Folders[i].Folder, want, err)
+		}
+	}
+}
+
+func TestImprovePreview_CheckoutsSayWhereTheyAre(t *testing.T) {
+	t.Parallel()
+
+	x, _ := newCheckouts(t)
+
+	got := x.look(t, "")
+	if len(got.Folders) != 3 {
+		t.Fatalf("folders: %+v", got.Folders)
+	}
+
+	if first := got.Folders[0]; first.Step != "build" || !first.Building || first.Newest != "2020-01-03 09:00 — built" || first.Branch != "" {
+		t.Errorf("the newest: %+v", first)
+	}
+
+	if last := got.Folders[2]; last.Building || last.Branch == "" {
+		t.Errorf("the project's own: %+v", last)
+	}
+}
+
+// A plan the hub has accepted, or a result it has, means that all copies are being built.
+func TestImprovePreview_CheckoutsOfASpecBegun(t *testing.T) {
+	t.Parallel()
+
+	x, c := newCheckouts(t)
+	move(t, c, "Build")
+
+	long := strings.Repeat("ż", 300)
+	writeFile(t, x.repo, shopFile, x.base+x.log+"- 2020-01-04 09:00 — "+long+"\n")
+
+	got := x.look(t, "")
+	if len(got.Folders) != 3 {
+		t.Fatalf("folders: %+v", got.Folders)
+	}
+
+	for _, f := range got.Folders {
+		if !f.Building {
+			t.Errorf("begun, and not said of %+v", f)
+		}
+	}
+
+	if line := []rune(got.Folders[0].Newest); len(line) != 201 || line[200] != '…' {
+		t.Errorf("a long line of the log: %d characters", len(line))
+	}
+}
+
+// Two copies of one minute: the one with more in its log goes first.
+func TestImprovePreview_CheckoutsOfOneMinute(t *testing.T) {
+	t.Parallel()
+
+	x, _ := newCheckouts(t)
+	writeFile(t, x.repo, shopFile, x.base+x.log)
+	writeFile(t, x.older, shopFile, x.base+x.log)
+	writeFile(t, x.newer, shopFile, x.base+x.log+"- 2020-01-02 10:00 — and a word\n")
+
+	want, err := filepath.EvalSymlinks(x.newer)
+	if got := x.look(t, ""); err != nil || len(got.Folders) != 3 || got.Folders[0].Folder != want {
+		t.Errorf("folders: %+v, %v", got.Folders, err)
+	}
+}
+
+func TestImprovePreview_SpecInNoCheckout(t *testing.T) {
+	t.Parallel()
+
+	x, _ := newCheckouts(t)
+
+	if rec := doLoopbackWebReq(t, x.a, http.MethodGet, "/v1/improve/preview?kind=spec&project="+testProject+"&spec_id=SHOP-9", "", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("a spec that is nowhere: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestImprovePreview_CheckoutsNotToChoose(t *testing.T) {
+	t.Parallel()
+
+	x, c := newCheckouts(t)
+	decide(t, c, "SHOP-2")
+	writeFile(t, x.newer, shopFile, strings.Replace(x.base, "status: doing", "status: done", 1)+x.log+"- 2020-01-03 09:00 — closed\n")
+
+	if got := x.look(t, ""); !strings.Contains(got.Problem, "is closed") || len(got.Folders) != 3 {
+		t.Errorf("a closed one: %+v", got)
+	}
+
+	// A copy that cannot be read stays in the list and spoils nothing for the others.
+	writeFile(t, x.repo, ".agentink/workflow.json", "{")
+	writeFile(t, x.newer, ".agentink/workflow.json", "{")
+
+	if got := x.look(t, x.older); got.Problem != "" || len(got.Folders) != 3 || got.Folders[0].Folder != got.Folder || got.Folders[1].Newest != "" {
+		t.Errorf("an open one beside it: %+v", got)
+	}
 }

@@ -93,6 +93,35 @@ const PL_REFUSAL_RULES = [
     match: /modulemap:\s*the module map changed in the meantime/i,
     pl: 'Mapa modułów zmieniła się w innym oknie — przeładuj ją i zapisz ponownie.',
   },
+  /* orders/improve */
+  {
+    match: /orders:.*the text has changed since this run/i,
+    pl: 'Tekst zmienił się od tego przebiegu, więc nic nie zapisano. Uruchom nowy przebieg.',
+  },
+  {
+    match: /orders:.*an improvement run is going, of (.+)$/i,
+    pl: (m) => `Trwa już przebieg ulepszania: ${m[1]}.`,
+  },
+  {
+    match: /orders:.*the decisions of (\S+) so far are kept to check the judge/i,
+    pl: (m) => `Dotychczasowe decyzje w projekcie ${m[1]} są odłożone do sprawdzenia sędziego.`,
+  },
+  {
+    match: /orders:.* (\S+) has no decision of yours to judge by yet/i,
+    pl: (m) => `W projekcie ${m[1]} nie ma jeszcze Twojej decyzji, według której można oceniać.`,
+  },
+  {
+    match: /orders:.* (\S+) is closed, a run improves open specs/i,
+    pl: (m) => `${m[1]} jest zamknięty, a przebieg ulepsza tylko otwarte specy.`,
+  },
+  {
+    match: /orders:.*change (\d+): .+ already$/i,
+    pl: (m) => `Zmiana ${m[1]} jest już rozstrzygnięta.`,
+  },
+  {
+    match: /orders:.*the run is .+(?: already|nothing in it waits for you)$/i,
+    pl: 'Ten przebieg już się skończył.',
+  },
   /* projects/village */
   {
     match: /village:\s*invalid layout(?::\s*(.+))?$/i,

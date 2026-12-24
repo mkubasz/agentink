@@ -90,6 +90,25 @@ func (s improveSources) Spec(ctx context.Context, project, specID, folder string
 	}, nil
 }
 
+func (s improveSources) Folders(ctx context.Context, project, specID string) ([]api.ImproveFolder, error) {
+	proj, err := s.a.registry.Get(project)
+	if err != nil {
+		return nil, fmt.Errorf("%w: project %q", ordersdomain.ErrNotFound, project)
+	}
+
+	copies, err := s.a.checks.Copies(ctx, proj, specID)
+	if err != nil {
+		return nil, specErr(err)
+	}
+
+	out := make([]api.ImproveFolder, len(copies))
+	for i, c := range copies {
+		out[i] = api.ImproveFolder{Folder: c.Folder, Branch: c.Branch, Step: c.Step, Status: c.Status, Newest: c.Newest, Building: c.Building}
+	}
+
+	return out, nil
+}
+
 // specErr is an error of the spec flow as the Orders know it.
 func specErr(err error) error {
 	switch {

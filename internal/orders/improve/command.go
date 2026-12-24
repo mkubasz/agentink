@@ -25,10 +25,9 @@ type job struct {
 
 // prepare reads all that a run needs and calls no model.
 func (h *Handler) prepare(ctx context.Context, req api.StartImproveRequest) (job, error) {
-	req.Project, req.SpecID, req.OrderID = strings.TrimSpace(req.Project), strings.TrimSpace(req.SpecID), strings.TrimSpace(req.OrderID)
-
-	if req.Project == "" {
-		return job{}, fmt.Errorf("%w: a run needs the project whose decisions it is held against", domain.ErrValidation)
+	req, err := named(req)
+	if err != nil {
+		return job{}, err
 	}
 
 	pair, strategy, err := h.pair(req)
@@ -41,6 +40,30 @@ func (h *Handler) prepare(ctx context.Context, req api.StartImproveRequest) (job
 		return job{}, err
 	}
 
+	todo, err := h.material(ctx, req)
+	if err != nil {
+		return job{}, err
+	}
+
+	todo.judge = judge
+	todo.run.Strategy, todo.run.Writer, todo.run.Judge = strategy, pair.Writer, pair.Judge
+
+	return todo, nil
+}
+
+func named(req api.StartImproveRequest) (api.StartImproveRequest, error) {
+	req.Project, req.SpecID, req.OrderID = strings.TrimSpace(req.Project), strings.TrimSpace(req.SpecID), strings.TrimSpace(req.OrderID)
+
+	if req.Project == "" {
+		return req, fmt.Errorf("%w: a run needs the project whose decisions it is held against", domain.ErrValidation)
+	}
+
+	return req, nil
+}
+
+// material is the run as far as it does not depend on the models: the text, the
+// cases and the golden tests.
+func (h *Handler) material(ctx context.Context, req api.StartImproveRequest) (job, error) {
 	target, err := h.target(ctx, req)
 	if err != nil {
 		return job{}, err
@@ -67,7 +90,6 @@ func (h *Handler) prepare(ctx context.Context, req api.StartImproveRequest) (job
 	run := api.ImproveRun{
 		Kind: req.Kind, Project: req.Project, SpecID: req.SpecID, OrderID: req.OrderID,
 		Title: target.Title, Folder: target.Folder, File: target.File, Text: target.Text, Hash: target.Hash,
-		Strategy: strategy, Writer: pair.Writer, Judge: pair.Judge,
 		LeftOut: chosen.LeftOut, HeldBack: chosen.HeldBack, Rounds: book.Rounds(),
 	}
 
@@ -75,7 +97,7 @@ func (h *Handler) prepare(ctx context.Context, req api.StartImproveRequest) (job
 		run.Cases = append(run.Cases, domain.ShownCase(c))
 	}
 
-	todo := job{target: target, cases: chosen.Cases, judge: judge}
+	todo := job{target: target, cases: chosen.Cases}
 	todo.tests, run.Golden = domain.PickTests(target.Tests)
 
 	if req.OrderID == domain.JudgeOrderID {
@@ -88,10 +110,70 @@ func (h *Handler) prepare(ctx context.Context, req api.StartImproveRequest) (job
 	return todo, nil
 }
 
+// preview is what a run would work on. What stands in its way is told as a
+// problem, beside the folders of which another may do.
+func (h *Handler) preview(ctx context.Context, req api.StartImproveRequest) (api.ImprovePreview, error) {
+	out := api.ImprovePreview{Folders: []api.ImproveFolder{}}
+
+	req, err := named(req)
+	if err != nil {
+		return out, err
+	}
+
+	if req.Kind == api.ImproveSpec && req.SpecID != "" {
+		folders, err := h.sources.Folders(ctx, req.Project, req.SpecID)
+		if err != nil {
+			return out, err
+		}
+
+		if len(folders) > 0 {
+			out.Folders, req.Folder = folders, cmp.Or(req.Folder, folders[0].Folder)
+		}
+	}
+
+	out.Folder = req.Folder
+
+	todo, err := h.material(ctx, req)
+
+	if len(out.Folders) > 0 || errors.Is(err, domain.ErrConflict) {
+		for _, kind := range []error{domain.ErrConflict, domain.ErrValidation, domain.ErrNotFound} {
+			if errors.Is(err, kind) {
+				out.Problem = strings.TrimPrefix(err.Error(), kind.Error()+": ")
+
+				return out, nil
+			}
+		}
+	}
+
+	if err != nil {
+		return out, err
+	}
+
+	out.Title, out.Folder, out.File = todo.run.Title, todo.run.Folder, todo.run.File
+	out.Cases, out.LeftOut, out.HeldBack, out.Rounds = len(todo.cases), todo.run.LeftOut, todo.run.HeldBack, todo.run.Rounds
+	out.Golden, out.GoldenOut = len(todo.tests), len(todo.run.Golden)-len(todo.tests)
+	out.Calls, out.MaxCalls = todo.calls()
+
+	return out, nil
+}
+
+// calls is how often the job asks a model, and how often when every answer that has
+// to be read is asked for twice.
+func (j job) calls() (usual, most int) {
+	read := 3 // the judge, the writer, the judge
+	if len(j.held) > 0 {
+		read += 2
+	}
+
+	tests := 2 * len(j.tests)
+
+	return read + tests, read*attempts + tests
+}
+
 // pair is who writes and who judges: the strategy's, or for this run the ones asked
 // for. Both have to be there; nobody takes the place of a missing one.
 func (h *Handler) pair(req api.StartImproveRequest) (domain.Pair, string, error) {
-	strategy := domain.StrategyClaudePair
+	strategy := h.runs.Strategy()
 
 	pair, err := domain.StrategyPair(strategy)
 	if err != nil {
@@ -102,7 +184,7 @@ func (h *Handler) pair(req api.StartImproveRequest) (domain.Pair, string, error)
 	pair.Writer = *cmp.Or(req.Writer, &pair.Writer)
 	pair.Judge = *cmp.Or(req.Judge, &pair.Judge)
 
-	if !sameModel(pair.Writer, usual.Writer) || !sameModel(pair.Judge, usual.Judge) {
+	if !domain.SameModel(pair.Writer, usual.Writer) || !domain.SameModel(pair.Judge, usual.Judge) {
 		strategy = "" // a pair for this run only
 	}
 
@@ -121,8 +203,6 @@ func (h *Handler) pair(req api.StartImproveRequest) (domain.Pair, string, error)
 
 	return pair, strategy, nil
 }
-
-func sameModel(a, b api.ImproveModel) bool { return a.Provider == b.Provider && a.Model == b.Model }
 
 func (h *Handler) target(ctx context.Context, req api.StartImproveRequest) (domain.Target, error) {
 	switch {

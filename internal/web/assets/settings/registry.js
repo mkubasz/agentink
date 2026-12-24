@@ -42,6 +42,13 @@ export const SETTINGS_SECTIONS = [
     rowKeys: ['fieldBinary', 'fieldModel', 'fieldApiKey', 'fieldBaseUrl', 'fieldEndpoint', 'testConnection'],
   },
   {
+    id: 'improve',
+    group: 'steward',
+    titleKey: 'setSecImprove',
+    subKey: 'setSecImproveSub',
+    rowKeys: ['setRowImprove'],
+  },
+  {
     id: 'hub',
     group: 'hub',
     titleKey: 'setSecHub',

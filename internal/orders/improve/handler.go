@@ -29,6 +29,8 @@ type Publisher interface {
 type Sources interface {
 	// Spec is a spec as a checkout of the project has it, the usual one when folder is empty.
 	Spec(ctx context.Context, project, specID, folder string) (domain.Target, error)
+	// Folders are the checkouts of the project that have the spec, the last worked on first.
+	Folders(ctx context.Context, project, specID string) ([]api.ImproveFolder, error)
 	// Cases are the project's decisions up to now.
 	Cases(ctx context.Context, project string) (*domain.CaseBook, error)
 	// ChangeSpec writes a proposal into the spec of a run, only when that still has
@@ -115,6 +117,9 @@ func (h *Handler) offered() (models []api.ImproveModel, ok bool) {
 // the socket, which agents use, does not have them.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, guard func(http.Handler) http.Handler) {
 	for pattern, fn := range map[string]http.HandlerFunc{
+		"GET /v1/improve/settings":                        h.HandleSettings,
+		"PUT /v1/improve/settings":                        h.HandleSetSettings,
+		"GET /v1/improve/preview":                         h.HandlePreview,
 		"POST /v1/improve/runs":                           h.HandleStart,
 		"GET /v1/improve/runs":                            h.HandleList,
 		"GET /v1/improve/runs/{id}":                       h.HandleGet,
@@ -124,6 +129,54 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, guard func(http.Handler) ht
 	} {
 		mux.Handle(pattern, guard(fn))
 	}
+}
+
+// HandleSettings is the strategy of the runs to come, and what else there is.
+func (h *Handler) HandleSettings(w http.ResponseWriter, _ *http.Request) {
+	httpapi.WriteJSON(w, http.StatusOK, h.settings())
+}
+
+// HandleSetSettings changes the strategy. A run that is going keeps its own.
+func (h *Handler) HandleSetSettings(w http.ResponseWriter, r *http.Request) {
+	var req api.SetImproveSettingsRequest
+	if err := httpapi.Decode(r, &req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+
+		return
+	}
+
+	if err := h.runs.SetStrategy(req.Strategy); err != nil {
+		writeError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, h.settings())
+}
+
+func (h *Handler) settings() api.ImproveSettings {
+	offered, _ := h.offered()
+	if offered == nil {
+		offered = []api.ImproveModel{}
+	}
+
+	return api.ImproveSettings{Strategy: h.runs.Strategy(), Strategies: domain.Strategies(offered), Models: offered}
+}
+
+// HandlePreview says what a run would do. It asks no model and keeps nothing.
+func (h *Handler) HandlePreview(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	got, err := h.preview(r.Context(), api.StartImproveRequest{
+		Kind: q.Get("kind"), Project: q.Get("project"), SpecID: q.Get("spec_id"), OrderID: q.Get("order_id"), Folder: q.Get("folder"),
+	})
+	if err != nil {
+		writeError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, got)
 }
 
 // HandleStart answers 202 with the run; the models are called after that.

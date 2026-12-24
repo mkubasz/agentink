@@ -19,7 +19,7 @@ import {
 const NARROW_PANE_PX = 720;
 const SPY_OFFSET_PX = 12;
 
-export function createSettingsView({ getLanguage, getHubStatus, onRetry }) {
+export function createSettingsView({ getLanguage, getHubStatus, onRetry, onShow }) {
   const byId = (id) => document.getElementById(id);
   let query = '';
   let active = DEFAULT_SETTINGS_SECTION;
@@ -180,6 +180,7 @@ export function createSettingsView({ getLanguage, getHubStatus, onRetry }) {
      keep the current one. */
   function show(section = '') {
     const id = section || parseSettingsHash(window.location.hash) || active;
+    onShow?.();
     renderAbout();
     setStatus('');
     applyFilter();

@@ -45,6 +45,7 @@ const EVENT_TYPES = [
   'WorldSelected',
   'KnowledgeUpdated',
   'OrdersUpdated',
+  'improve_changed',
 ];
 
 /** @type {Set<MessagePort>} */

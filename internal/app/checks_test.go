@@ -261,7 +261,15 @@ func TestImproveRoutes_WebOnly(t *testing.T) {
 
 	const runs = "/v1/improve/runs"
 
-	for _, route := range [][2]string{{http.MethodPost, runs}, {http.MethodGet, runs}, {http.MethodGet, runs + "/imp-1"}, {http.MethodPost, runs + "/imp-1/stop"}} {
+	for _, route := range [][2]string{
+		{http.MethodPost, runs},
+		{http.MethodGet, runs},
+		{http.MethodGet, runs + "/imp-1"},
+		{http.MethodPost, runs + "/imp-1/stop"},
+		{http.MethodGet, "/v1/improve/settings"},
+		{http.MethodPut, "/v1/improve/settings"},
+		{http.MethodGet, "/v1/improve/preview"},
+	} {
 		rec := httptest.NewRecorder()
 		a.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), route[0], route[1], strings.NewReader("{}")))
 

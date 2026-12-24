@@ -142,6 +142,14 @@ func BeforePlan(wf api.WorkflowDefinition, step, status string) bool {
 	return before
 }
 
+// PlanNeeded reports whether a spec there is at or past the first stage that needs
+// an accepted plan. In a workflow that asks for no plan it never is.
+func PlanNeeded(wf api.WorkflowDefinition, step, status string) bool {
+	return !BeforePlan(wf, step, status) && slices.ContainsFunc(wf.Transitions, func(tr api.TransitionRule) bool {
+		return slices.Contains(tr.Guards, GuardAcceptedPlan)
+	})
+}
+
 func stageIndex(wf api.WorkflowDefinition, id string) int {
 	return slices.IndexFunc(wf.Stages, func(st api.StageDefinition) bool { return st.ID == id })
 }

@@ -282,3 +282,21 @@ func TestCrossingOf_WasDone(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanNeeded(t *testing.T) {
+	t.Parallel()
+
+	wf := api.WorkflowDefinition{ID: "shop", Stages: []api.StageDefinition{{ID: "plan"}, {ID: stageBuild}, {ID: "gate"}}}
+	wf.Transitions = []api.TransitionRule{{From: "*", To: stageBuild, Guards: []string{GuardCurrentChecks}}}
+
+	if PlanNeeded(wf, "gate", "doing") {
+		t.Error("a workflow that asks for no plan needs none")
+	}
+
+	wf.Transitions = []api.TransitionRule{{From: "*", To: "plan"}, {From: "*", To: stageBuild, Guards: []string{GuardAcceptedPlan}}}
+	for step, want := range map[string]bool{"plan": false, stageBuild: true, "gate": true} {
+		if got := PlanNeeded(wf, step, "doing"); got != want {
+			t.Errorf("at %s: %v", step, got)
+		}
+	}
+}

@@ -334,7 +334,6 @@
   .orders-workspace,
   .orders-workspace.is-runs-collapsed,
   .viz-graph-layout,
-  .pipeline-diff-grid,
   .viz-impact-grid {
     grid-template-columns: minmax(0, 1fr);
   }

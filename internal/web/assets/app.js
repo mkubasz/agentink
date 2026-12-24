@@ -53,10 +53,12 @@ import {
   workflowStagesForSpecs,
 } from '/assets/app/workflow-metrics.js';
 import { createInboxView } from '/assets/app/inbox.js';
+import { createImproveController } from '/assets/app/orders-improve.js';
 import { createOrdersController } from '/assets/app/orders.js';
 import { createZenController } from '/assets/app/zen-controller.js';
 import { ZEN_MODE_STORAGE_KEY, loadZenPreference, saveZenPreference } from '/assets/app/zen-state.js';
 import { createSettingsView } from '/assets/app/settings.js';
+import { createImproveSettings } from '/assets/settings/improve.js';
 import { createEmpireMapView } from '/assets/app/empire-map-view.js';
 import { getEmpireMap } from '/assets/app/campaigns.js';
 import { createCampaignsView } from '/assets/app/campaigns-view.js';
@@ -549,6 +551,7 @@ function renderWorldSetting() {
   }
 }
 const settingsView = createSettingsView({
+  onShow: () => void improveSettings.show(),
   getLanguage: () => document.documentElement.lang || 'en',
   getHubStatus: () => state.hubStatus,
   onRetry: () => void stewardController?.loadConfig(),
@@ -858,7 +861,7 @@ function updateDocumentTitle() {
       baseTitle = 'Scout Expedition Map — AgentInk';
       break;
     case 'orders':
-      baseTitle = 'Orders & Prompt Pipeline — AgentInk';
+      baseTitle = 'Orders — AgentInk';
       break;
     case 'knowledge':
       baseTitle = 'Knowledge Base & Business Reports — AgentInk';
@@ -1449,6 +1452,7 @@ function wireSSE() {
     es.addEventListener(evt, refreshReviews);
   }
   es.addEventListener('OrdersUpdated', refreshOrders);
+  es.addEventListener('improve_changed', () => void improveCtrl.onHubEvent());
   es.addEventListener('KnowledgeUpdated', () => {
     if (knowledgeController.isVisible()) {
       void knowledgeController.loadGraph();
@@ -1796,7 +1800,22 @@ const inboxView = createInboxView({
 
 const { renderInbox } = inboxView;
 
+const improveCtrl = createImproveController({
+  el,
+  apiFetch,
+  getProjects: () => state.projects,
+  getActiveProject: () => getActiveVillageProject()?.slug ?? '',
+  getSpecs: () => state.worldSpecs,
+  getOrders: () => ordersController.getOrders(),
+  savePrompt: (id) => ordersController.savePrompt(id),
+  onRuns: (waiting) => ordersController.setWaitingRuns(waiting),
+  onStarted: () => ordersController.showRuns(),
+});
+
+const improveSettings = createImproveSettings({ el, apiFetch });
+
 const ordersController = createOrdersController({
+  improve: improveCtrl,
   el,
   apiFetch,
   showBanner,
@@ -2517,6 +2536,7 @@ function init() {
       renderVillageView();
       renderInbox();
       missionsController.render();
+      improveSettings.draw();
       updateDocumentTitle();
     });
     langObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
@@ -2602,7 +2622,7 @@ function init() {
       { kind: 'View', label: 'Missions', sub: 'Shortcut 3', run: () => switchView('missions') },
       { kind: 'View', label: 'Inbox & Decisions', sub: 'Shortcut 4', run: () => switchView('inbox') },
       { kind: 'View', label: 'Quest Board', sub: 'Shortcut 5', run: () => switchView('kanban') },
-      { kind: 'View', label: 'Orders (Prompt Pipeline)', sub: 'Shortcut 6', run: () => switchView('orders') },
+      { kind: 'View', label: 'Orders', sub: 'Shortcut 6', run: () => switchView('orders') },
       { kind: 'View', label: 'Scout Expeditions', sub: 'Shortcut 7', run: () => switchView('scout') },
       { kind: 'View', label: 'Knowledge Graph', sub: 'Shortcut 8', run: () => switchView('knowledge') },
       { kind: 'View', label: 'Base Plans', sub: 'Shortcut 9', run: () => switchView('plans') },

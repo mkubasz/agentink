@@ -326,7 +326,10 @@ The report calls no model and blocks nothing (D16). It shows, for a spec at Done
 
 All routes of this section are **web only**: `GET`/`PUT /v1/improve/settings` · `POST /v1/improve/runs`
 `{kind: "spec"|"prompt", project, spec_id|order_id, folder?, writer?, judge?}` → 202 · `GET /v1/improve/runs[/{id}]`
-· `POST …/{id}/proposals/{n}/accept` · `…/reject {reason?}` · `POST …/{id}/stop`.
+· `POST …/{id}/proposals/{n}/accept` · `…/reject {reason?}` · `POST …/{id}/stop`
+· `GET /v1/improve/preview?kind=&project=&spec_id=|order_id=&folder=`: what a run would work on, how many cases
+and calls, and every checkout that has the spec. It asks no model and keeps nothing; what would stop the run
+is its `problem`, so that another checkout can be chosen.
 
 **Strategy (D19).** `strategy` is one of the three; another value is 400 naming them:
 

@@ -449,6 +449,9 @@ func appModules() []string {
 		"/assets/app/spec-dialog.js",
 		"/assets/app/spec-checks.js",
 		"/assets/app/orders.js",
+		"/assets/app/orders-improve.js",
+		"/assets/app/orders-improve-map.js",
+		"/assets/settings/improve.js",
 		"/assets/app/mission-review.js",
 		"/assets/app/mission-waiting.js",
 	}
@@ -1785,7 +1788,7 @@ func assertINK11ShellAndAreaViews(t *testing.T, html, css, appJS string) {
 		`data-inbox-tab="all"`,
 		`class="area-views" id="orders-area-views"`,
 		`data-orders-tab="library"`,
-		`data-orders-tab="pipeline"`,
+		`data-orders-tab="improve"`,
 		`data-orders-tab="golden"`,
 		`class="area-views" id="scout-area-views"`,
 		`data-scout-tab="plan"`,
