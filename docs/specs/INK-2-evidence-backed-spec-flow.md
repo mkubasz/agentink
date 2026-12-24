@@ -433,7 +433,7 @@ B  ta poprawka czeka na jeszcze jedną rundę, potem wchodzi
 
 **Rekomendacja: A.** Żaden z tych przypadków nie psuł kodu ani nie wpuszczał złego speca na Gotowe: gubił wynik wpisany po zamknięciu. Wybrałbym B, gdyby część 2 miała długo poczekać. Droga powrotna jest tania: rundę można zamówić w każdej chwili.
 
-**Answer:** —
+**Answer:** „A” — 2026-12-24, Inbox
 
 ### Q27. Czy scalić część 1 do main i wymienić działający inkd?
 
@@ -513,6 +513,7 @@ Nie używaj tu `just build`: główny katalog stoi na gałęzi `feat/ink-49-50-m
 - D24 — Who builds? → A, one agent all the way — owner, 2026-12-24 (Q23): "A".
 - D25 — What happens to scoring a prompt with no model? → A, it is removed: no model, no score. Replaces the offline evaluator of ADR 0020's decision 1 — owner, 2026-12-24 (Q24): "A".
 - D26 — What becomes of a closed spec's plan when somebody comes back to it? → A, the close ends the plan: every copy that does not stand at Done needs a new accepted plan, also one that stayed behind; no old row is asked for — owner, 2026-12-24 (Q25): "A".
+- D27 — Is the review of part 1 over after seven rounds? → A, yes: the last fix stays with its tests, and the full review at the end of part 2 reads it — owner, 2026-12-24 (Q26): "A".
 
 ## Log
 - 2026-11-03 14:42 — spec opened on `main` at the owner's request; create the Obsidian workshop first, then compare approaches
