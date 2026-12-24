@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -321,7 +322,7 @@ func BuildCLIPromptEnvelope(req ChatRequest) string {
 	writeCLIToolProtocol(&b, req.Tools)
 	writeCLIConversation(&b, req.Messages)
 
-	b.WriteString("Respond as the Estate Steward now.")
+	b.WriteString(cmp.Or(req.Closing, "Respond as the Estate Steward now."))
 
 	return b.String()
 }

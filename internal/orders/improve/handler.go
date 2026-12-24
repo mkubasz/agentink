@@ -1,0 +1,204 @@
+// Package improve is the slice that improves a spec or a prompt with two models:
+// one proposes changes, the other judges the text before and after against
+// decisions the owner made earlier (ADR 0036). A run outlives its request.
+package improve
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/orders/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/httpapi"
+)
+
+const defaultCallTimeout = 5 * time.Minute
+
+// Sources reads what belongs to other contexts.
+type Sources interface {
+	// Spec is a spec as a checkout of the project has it, the usual one when folder is empty.
+	Spec(ctx context.Context, project, specID, folder string) (domain.Target, error)
+	// Cases are the project's decisions up to now.
+	Cases(ctx context.Context, project string) (*domain.CaseBook, error)
+}
+
+// Options wires the slice.
+type Options struct {
+	Runs    *domain.ImproveStore
+	Orders  *domain.Store
+	Sources Sources
+	// Completer calls a model; without one no run starts.
+	Completer domain.Completer
+	// Models are those that may write or judge.
+	Models      func() []api.ImproveModel
+	CallTimeout time.Duration
+	OnChanged   func(run api.ImproveRun)
+	Logger      *slog.Logger
+}
+
+// Handler serves /v1/improve/* and works on one run at a time.
+type Handler struct {
+	runs        *domain.ImproveStore
+	orders      *domain.Store
+	sources     Sources
+	callTimeout time.Duration
+	onChanged   func(run api.ImproveRun)
+	logger      *slog.Logger
+
+	mu        sync.Mutex
+	models    func() []api.ImproveModel
+	completer domain.Completer
+	cancel    map[string]context.CancelCauseFunc
+	closed    bool
+	wg        sync.WaitGroup
+}
+
+// New returns the handler; Close ends its work.
+func New(opts Options) *Handler {
+	h := &Handler{
+		runs: opts.Runs, orders: opts.Orders, sources: opts.Sources, models: opts.Models, callTimeout: opts.CallTimeout,
+		onChanged: opts.OnChanged, logger: opts.Logger, completer: opts.Completer, cancel: map[string]context.CancelCauseFunc{},
+	}
+
+	if h.callTimeout <= 0 {
+		h.callTimeout = defaultCallTimeout
+	}
+
+	if h.logger == nil {
+		h.logger = slog.New(slog.DiscardHandler)
+	}
+
+	return h
+}
+
+// SetCompleter changes who calls the models, and which there are, for tests.
+func (h *Handler) SetCompleter(c domain.Completer, models func() []api.ImproveModel) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.completer, h.models = c, models
+}
+
+// offered are the models that a run may use, or nothing when none can be called.
+func (h *Handler) offered() (models []api.ImproveModel, ok bool) {
+	h.mu.Lock()
+	completer, list := h.completer, h.models
+	h.mu.Unlock()
+
+	if completer == nil {
+		return nil, false
+	}
+
+	return list(), true
+}
+
+// RegisterRoutes adds the routes to the panel's listener. They are the owner's:
+// the socket, which agents use, does not have them.
+func (h *Handler) RegisterRoutes(mux *http.ServeMux, guard func(http.Handler) http.Handler) {
+	for pattern, fn := range map[string]http.HandlerFunc{
+		"POST /v1/improve/runs":           h.HandleStart,
+		"GET /v1/improve/runs":            h.HandleList,
+		"GET /v1/improve/runs/{id}":       h.HandleGet,
+		"POST /v1/improve/runs/{id}/stop": h.HandleStop,
+	} {
+		mux.Handle(pattern, guard(fn))
+	}
+}
+
+// HandleStart answers 202 with the run; the models are called after that.
+func (h *Handler) HandleStart(w http.ResponseWriter, r *http.Request) {
+	var req api.StartImproveRequest
+	if err := httpapi.Decode(r, &req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+
+		return
+	}
+
+	todo, err := h.prepare(r.Context(), req)
+	if err != nil {
+		writeError(w, err)
+
+		return
+	}
+
+	run, err := h.start(r.Context(), todo)
+	if err != nil {
+		writeError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusAccepted, api.ImproveRunResponse{Run: run})
+}
+
+// HandleList lists the runs without their texts.
+func (h *Handler) HandleList(w http.ResponseWriter, _ *http.Request) {
+	httpapi.WriteJSON(w, http.StatusOK, api.ImproveRunsResponse{Runs: h.runs.Runs()})
+}
+
+// HandleGet is one run with its text and its cases.
+func (h *Handler) HandleGet(w http.ResponseWriter, r *http.Request) {
+	run, err := h.runs.Run(r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+
+		return
+	}
+
+	httpapi.WriteJSON(w, http.StatusOK, api.ImproveRunResponse{Run: run})
+}
+
+// HandleStop ends a run: one that is going is stopped, one that waits is closed.
+func (h *Handler) HandleStop(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	run, err := h.runs.Update(id, func(run *api.ImproveRun) error {
+		switch run.State {
+		case api.ImproveRunning:
+			run.State = api.ImproveStopped
+		case api.ImproveWaiting:
+			run.State = api.ImproveClosed
+		default:
+			return fmt.Errorf("%w: the run is %s already", domain.ErrConflict, run.State)
+		}
+
+		return nil
+	})
+
+	h.stopWork(id, errOver)
+
+	if err != nil {
+		writeError(w, err)
+
+		return
+	}
+
+	h.changed(run)
+	httpapi.WriteJSON(w, http.StatusOK, api.ImproveRunResponse{Run: run})
+}
+
+func (h *Handler) changed(run api.ImproveRun) {
+	if h.onChanged != nil {
+		h.onChanged(run)
+	}
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrNoModel):
+		status = http.StatusConflict
+	case errors.Is(err, domain.ErrValidation):
+		status = http.StatusBadRequest
+	}
+
+	httpapi.WriteError(w, status, err)
+}

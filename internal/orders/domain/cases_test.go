@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/orders/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
 
@@ -285,7 +286,7 @@ func TestRounds_ByActor(t *testing.T) {
 	h.ask("nospec", "", "", twoOptions()...)
 
 	got := h.book().Rounds()
-	want := domain.Rounds{Specs: 2, Extra: []domain.ActorRounds{
+	want := api.QuestionRounds{Specs: 2, Extra: []api.ActorRounds{
 		{Actor: "architect", Extra: 1}, {Actor: domain.ActorUnknown, Extra: 1}, {Actor: "analyst", Extra: 0},
 	}}
 

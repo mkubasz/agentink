@@ -167,3 +167,178 @@ type OrderDecisionRequest struct {
 	Action   string `json:"action"`
 	Feedback string `json:"feedback,omitempty"`
 }
+
+// What an improvement run works on.
+const (
+	ImproveSpec   = "spec"
+	ImprovePrompt = "prompt"
+)
+
+// Where an improvement run stands.
+const (
+	ImproveRunning     = "running"
+	ImproveWaiting     = "waiting"
+	ImproveClosed      = "closed"
+	ImproveFailed      = "failed"
+	ImproveStopped     = "stopped"
+	ImproveInterrupted = "interrupted"
+)
+
+// What a running improvement run is doing.
+const (
+	ImproveStepBefore  = "before"
+	ImproveStepWriting = "writing"
+	ImproveStepAfter   = "after"
+)
+
+// What the judge says of one case.
+const (
+	JudgeRespected    = "respected"
+	JudgeNotRespected = "not respected"
+	JudgeNotApplying  = "does not apply"
+	JudgeNoAnswer     = "no answer"
+)
+
+// Where one proposal stands.
+const (
+	ProposalOpen        = "open"
+	ProposalAccepted    = "accepted"
+	ProposalRejected    = "rejected"
+	ProposalCannotApply = "cannot apply"
+)
+
+// ImproveModel is a model that may write or judge, and the company its text goes to.
+type ImproveModel struct {
+	Provider  string `json:"provider"`
+	Model     string `json:"model"`
+	Company   string `json:"company,omitempty"`
+	Available bool   `json:"available,omitempty"`
+	// Hint says why it is not available.
+	Hint string `json:"hint,omitempty"`
+}
+
+// StartImproveRequest is the payload for POST /v1/improve/runs. Writer and Judge
+// are those of the strategy when they are left out.
+type StartImproveRequest struct {
+	Kind    string        `json:"kind"`
+	Project string        `json:"project"`
+	SpecID  string        `json:"spec_id,omitempty"`
+	OrderID string        `json:"order_id,omitempty"`
+	Folder  string        `json:"folder,omitempty"`
+	Writer  *ImproveModel `json:"writer,omitempty"`
+	Judge   *ImproveModel `json:"judge,omitempty"`
+}
+
+// ImproveAnswer is what the judge said of one case, with a line of why.
+type ImproveAnswer struct {
+	Answer string `json:"answer"`
+	Why    string `json:"why,omitempty"`
+}
+
+// ImproveCase is one of the owner's decisions a run was held against.
+type ImproveCase struct {
+	Ref    string `json:"ref"`
+	Kind   string `json:"kind"`
+	SpecID string `json:"spec_id,omitempty"`
+	Title  string `json:"title"`
+	Chosen string `json:"chosen,omitempty"`
+	Words  string `json:"words,omitempty"`
+
+	Before *ImproveAnswer `json:"before,omitempty"`
+	After  *ImproveAnswer `json:"after,omitempty"`
+}
+
+// ImproveScore counts the judge's answers. Of are the cases that apply, those
+// without an answer among them.
+type ImproveScore struct {
+	Respected    int `json:"respected"`
+	NotRespected int `json:"not_respected"`
+	NotApplying  int `json:"not_applying"`
+	NoAnswer     int `json:"no_answer"`
+	Of           int `json:"of"`
+}
+
+// ImproveCheck is one case of a proposal's small test: the text as it was, and
+// the text with only this change.
+type ImproveCheck struct {
+	Case   string        `json:"case"`
+	Before ImproveAnswer `json:"before"`
+	After  ImproveAnswer `json:"after"`
+}
+
+// ImproveProposal is one change the writer proposes. A dropped one has only the
+// reason why it was dropped.
+type ImproveProposal struct {
+	N       int      `json:"n"`
+	OldText string   `json:"old_text"`
+	NewText string   `json:"new_text"`
+	Why     string   `json:"why"`
+	Cases   []string `json:"cases"`
+
+	State  string         `json:"state,omitempty"`
+	Reason string         `json:"reason,omitempty"`
+	Checks []ImproveCheck `json:"checks,omitempty"`
+
+	Dropped string `json:"dropped,omitempty"`
+}
+
+// ActorRounds is how often one actor came back to the owner with more questions.
+type ActorRounds struct {
+	Actor string `json:"actor"`
+	Extra int    `json:"extra"`
+}
+
+// QuestionRounds counts the rounds of questions after the first, per actor.
+type QuestionRounds struct {
+	Extra []ActorRounds `json:"extra"`
+	Specs int           `json:"specs"`
+}
+
+// ImproveRun is one improvement run (ADR 0036). Text and Cases are only in the
+// answer about a single run.
+type ImproveRun struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Project string `json:"project"`
+	SpecID  string `json:"spec_id,omitempty"`
+	OrderID string `json:"order_id,omitempty"`
+	Title   string `json:"title"`
+	Folder  string `json:"folder,omitempty"`
+	File    string `json:"file,omitempty"`
+
+	Strategy string       `json:"strategy"`
+	Writer   ImproveModel `json:"writer"`
+	Judge    ImproveModel `json:"judge"`
+
+	State string `json:"state"`
+	Step  string `json:"step,omitempty"`
+	Error string `json:"error,omitempty"`
+	Calls int    `json:"calls"`
+
+	// Text is what the run read, Hash what an accepted change expects on disk.
+	Text string `json:"text,omitempty"`
+	Hash string `json:"hash"`
+
+	Cases    []ImproveCase  `json:"cases,omitempty"`
+	LeftOut  int            `json:"left_out"`
+	HeldBack int            `json:"held_back"`
+	Rounds   QuestionRounds `json:"rounds"`
+
+	Before    *ImproveScore     `json:"before,omitempty"`
+	After     *ImproveScore     `json:"after,omitempty"`
+	Proposals []ImproveProposal `json:"proposals"`
+	Dropped   []ImproveProposal `json:"dropped"`
+
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// ImproveRunResponse wraps one improvement run.
+type ImproveRunResponse struct {
+	Run ImproveRun `json:"run"`
+}
+
+// ImproveRunsResponse lists the improvement runs, the newest first.
+type ImproveRunsResponse struct {
+	Runs []ImproveRun `json:"runs"`
+}

@@ -388,7 +388,8 @@ target is this Order predicts the held-back cases, and the panel shows its hits 
 recommended" on the same cases. When the judge has fewer, the panel says that it is weaker than the rule.
 
 **Proposals (D15).** The writer returns up to 8 of `{old_text, new_text, why, cases[]}`. A proposal is
-dropped, and shown as dropped with its reason, when: `why` is empty; it cites a case that was not sent;
+dropped, and shown as dropped with its reason, when: `why` is empty; it cites a case that was not sent, or
+no case at all, so that nothing can test it; it does not go together with a kept one before it;
 `old_text` is not in the text exactly once; it changes nothing; or it touches a protected part of a spec.
 Protected are the frontmatter, `## Log`, `## Decisions` and `## Clarify`. A spec's extra file is sent for
 reading, and no proposal can change it.

@@ -41,6 +41,7 @@ import (
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
+	ordersimprove "github.com/mkubasz/agentink/internal/orders/improve"
 	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
 	pagesdomain "github.com/mkubasz/agentink/internal/pages/domain"
 	pagesfonts "github.com/mkubasz/agentink/internal/pages/domain/fonts"
@@ -128,6 +129,7 @@ type App struct {
 	knowledgeAuto        *knowledgeAutoWorker
 	ordersStore          *ordersdomain.Store
 	ordersHandler        *ordersmanage.Handler
+	improveHandler       *ordersimprove.Handler
 	specstore            *specdomain.Store
 	workflowLib          *workflowkit.WorkflowLibrary
 	workflowHandler      *manageworkflow.Handler
@@ -988,6 +990,10 @@ func (a *App) closeWorkers() {
 
 	if a.knowledgeAuto != nil {
 		a.knowledgeAuto.Close()
+	}
+
+	if a.improveHandler != nil {
+		a.improveHandler.Close()
 	}
 }
 

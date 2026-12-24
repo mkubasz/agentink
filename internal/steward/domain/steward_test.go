@@ -1269,3 +1269,26 @@ func TestSessionManager_CancelMidStreamCloseDoesNotDeadlock(t *testing.T) {
 		t.Fatal("SessionManager.Close deadlocked after mid-stream turn cancellation")
 	}
 }
+
+func TestCLIProvider_ClosingAndTimeout(t *testing.T) {
+	t.Parallel()
+
+	prompt := domain.BuildCLIPromptEnvelope(domain.ChatRequest{Closing: "JSON alone.", Messages: []api.StewardMessage{{Role: testRoleUser, Content: "Judge"}}})
+	if !strings.HasSuffix(prompt, "JSON alone.") || strings.Contains(prompt, "Steward") {
+		t.Errorf("prompt: %q", prompt)
+	}
+
+	slow := filepath.Join(t.TempDir(), "slow")
+	if err := os.WriteFile(slow, []byte("#!/bin/sh\nsleep 5\n"), 0o700); err != nil { //nolint:gosec // test fixture executable
+		t.Fatal(err)
+	}
+
+	prov := domain.NewCLIProvider(domain.ProviderConfig{ID: testClaudeCLIID, Kind: api.ProviderKindCLI, CLIDialect: domain.DialectClaude, Binary: slow},
+		domain.ProviderFactoryOptions{Timeout: time.Millisecond, LookPath: func(s string) (string, error) { return s, nil }})
+
+	err := prov.StreamChat(t.Context(), domain.ChatRequest{Messages: []api.StewardMessage{{Role: testRoleUser, Content: "Judge"}}},
+		func(api.StewardStreamChunk) error { return nil })
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a slow answer: %v", err)
+	}
+}

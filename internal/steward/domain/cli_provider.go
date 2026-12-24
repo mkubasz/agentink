@@ -2,6 +2,7 @@ package domain
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -28,6 +29,7 @@ type CLIProvider struct {
 	cfg      ProviderConfig
 	lookPath func(string) (string, error)
 	workDir  string
+	timeout  time.Duration
 }
 
 // NewCLIProvider builds a local CLI streaming provider adapter.
@@ -41,6 +43,7 @@ func NewCLIProvider(cfg ProviderConfig, opts ProviderFactoryOptions) *CLIProvide
 		cfg:      cfg,
 		lookPath: lp,
 		workDir:  opts.WorkDir,
+		timeout:  cmp.Or(opts.Timeout, defaultRequestTimeout),
 	}
 }
 
@@ -70,7 +73,7 @@ func (p *CLIProvider) StreamChat(
 	prompt := BuildCLIPromptEnvelope(req)
 	args := p.buildArgs(req, prompt)
 
-	runCtx, cancel := context.WithTimeout(ctx, defaultRequestTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(context.Background(), binPath, args...) //nolint:gosec // operator-configured local CLI binary; lifecycle managed via -pgid teardown

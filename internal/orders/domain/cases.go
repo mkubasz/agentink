@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
 
@@ -123,18 +124,6 @@ type Selection struct {
 	Cases []Case
 	// LeftOut did not fit; HeldBack belongs to specs that only check the judge.
 	LeftOut, HeldBack int
-}
-
-// ActorRounds is how often one actor came back to the owner with more questions.
-type ActorRounds struct {
-	Actor string `json:"actor"`
-	Extra int    `json:"extra"`
-}
-
-// Rounds counts the rounds of questions after the first, per actor.
-type Rounds struct {
-	Extra []ActorRounds `json:"extra"`
-	Specs int           `json:"specs"`
 }
 
 // question is one the owner was asked, with the answer when there is one.
@@ -421,7 +410,7 @@ func (b *CaseBook) HeldBack() []Case {
 
 // Rounds counts the rounds of questions per actor. The first round of an actor
 // on a spec is not extra; a withdrawn question and the hub's own are no round.
-func (b *CaseBook) Rounds() Rounds {
+func (b *CaseBook) Rounds() api.QuestionRounds {
 	type seat struct{ spec, actor string }
 
 	var (
@@ -450,12 +439,12 @@ func (b *CaseBook) Rounds() Rounds {
 		first[at] = true
 	}
 
-	out := Rounds{Specs: len(specs)}
+	out := api.QuestionRounds{Specs: len(specs)}
 	for actor, n := range extra {
-		out.Extra = append(out.Extra, ActorRounds{Actor: actor, Extra: n})
+		out.Extra = append(out.Extra, api.ActorRounds{Actor: actor, Extra: n})
 	}
 
-	slices.SortFunc(out.Extra, func(x, y ActorRounds) int {
+	slices.SortFunc(out.Extra, func(x, y api.ActorRounds) int {
 		return cmp.Or(cmp.Compare(y.Extra, x.Extra), cmp.Compare(x.Actor, y.Actor))
 	})
 

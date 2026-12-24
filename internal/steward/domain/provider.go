@@ -119,6 +119,9 @@ type ChatRequest struct {
 	Messages      []api.StewardMessage
 	DeltaMessages []api.StewardMessage
 	Tools         []api.StewardToolSchema
+	// Closing is the last line of the prompt that a one-shot CLI gets; empty means
+	// the Steward's own.
+	Closing string
 }
 
 // TestResult reports the outcome of testing a provider configuration.
@@ -144,6 +147,8 @@ type ProviderFactoryOptions struct {
 	HTTPClient *http.Client
 	LookPath   func(file string) (string, error)
 	WorkDir    string
+	// Timeout ends one answer of a CLI; zero means two minutes.
+	Timeout time.Duration
 }
 
 // BuildProvider instantiates the matching AIProvider for cfg.

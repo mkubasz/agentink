@@ -253,6 +253,28 @@ func TestOwnerRoutes_WebOnly(t *testing.T) {
 	}
 }
 
+// Improvement runs send the owner's decisions to a model: agents cannot start or read them.
+func TestImproveRoutes_WebOnly(t *testing.T) {
+	t.Parallel()
+
+	_, a := start(t, t.TempDir())
+
+	const runs = "/v1/improve/runs"
+
+	for _, route := range [][2]string{{http.MethodPost, runs}, {http.MethodGet, runs}, {http.MethodGet, runs + "/imp-1"}, {http.MethodPost, runs + "/imp-1/stop"}} {
+		rec := httptest.NewRecorder()
+		a.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), route[0], route[1], strings.NewReader("{}")))
+
+		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "imp-1") {
+			t.Errorf("%s on the socket: %d %s", route, rec.Code, rec.Body)
+		}
+
+		if rec := doWebReqWithRemote(t, a, route[0], route[1], "192.0.2.7:4242", intJSONContentType, "{}"); rec.Code != http.StatusForbidden {
+			t.Errorf("%s from another machine: %d %s", route, rec.Code, rec.Body)
+		}
+	}
+}
+
 // waiveRow asks the owner to let the row go, and the owner does.
 func waiveRow(t *testing.T, c *client.Client, repo, row string) {
 	t.Helper()

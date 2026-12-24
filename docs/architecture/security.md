@@ -26,6 +26,7 @@ is listed under *Open items* with the phase that adds it.
 | The event logs | The only history; projections are rebuilt from them | `<data>/projects/<slug>/events.jsonl` |
 | Mission activity | Full tool inputs and results of hub-launched agents: commands, file contents, whatever a tool printed | `<data>/activity/<mission-id>/activity.jsonl` (`0600`, dir `0700`), ADR 0016 |
 | Orders prompt library | Versioned prompt templates, rubrics, golden tests, and owner pipeline sign-offs | `<data>/orders.json` (`0600`, dir `0700`), ADR 0020 |
+| Improvement runs | The text of a spec or a prompt, the owner's decisions sent with it, what the models answered | `<data>/improve.json` (`0600`), ADR 0036 |
 | Module map | Which paths the owner calls important, with a note per path; it goes into the prompt of every mission of the project | `ProjectModulesSet` in `<data>/projects/<slug>/events.jsonl`, ADR 0021 |
 | Base plan files | Repository roadmap files created or updated via the hub | `<project>/docs/plans/*.md` (`0644`, dir `0755`), ADR 0020 |
 

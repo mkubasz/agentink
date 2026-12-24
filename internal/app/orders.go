@@ -47,7 +47,7 @@ func (a *App) initOrders() error {
 		OnChanged:   a.notifyOrdersUpdated,
 	})
 
-	return nil
+	return a.initImprove(evalMode != ordersdomain.ModeHeuristic)
 }
 
 // SetOrdersCompleter swaps the Orders AI completer at runtime (used by tests to
@@ -56,6 +56,10 @@ func (a *App) initOrders() error {
 func (a *App) SetOrdersCompleter(c ordersdomain.Completer) {
 	if a.ordersHandler != nil {
 		a.ordersHandler.SetCompleter(c)
+	}
+
+	if a.improveHandler != nil {
+		a.improveHandler.SetCompleter(c, func() []api.ImproveModel { return improveModels(nil) })
 	}
 }
 
@@ -115,6 +119,7 @@ func (a *App) registerOrdersRoutes(mux *http.ServeMux, guard bool) {
 	a.ordersHandler.RegisterRoutes(mux, func(next http.Handler) http.Handler {
 		return a.launchGuard(next)
 	})
+	a.improveHandler.RegisterRoutes(mux, a.launchGuard)
 }
 
 func (a *App) registerPlanWriteRoutes(mux *http.ServeMux, guard bool) {
