@@ -13,7 +13,8 @@ import (
 type SpecText struct {
 	Title  string
 	Folder string // the checkout
-	File   string // in the project's folder there
+	Dir    string // the project's folder in it
+	File   string // in Dir
 	Text   string
 	// Extra is the contract or the architecture beside it, empty when there is none.
 	Extra string
@@ -45,7 +46,7 @@ func (c *Checks) ReadText(ctx context.Context, proj api.Project, folder, specID 
 	}
 
 	return SpecText{
-		Title: found.spec.Summary.Title, Folder: found.where.Root, File: file, Text: found.text, Extra: extra,
+		Title: found.spec.Summary.Title, Folder: found.where.Root, Dir: found.dir, File: file, Text: found.text, Extra: extra,
 		Over: at.done() || at.ended() || filepath.Base(filepath.Dir(file)) == "archive",
 	}, nil
 }

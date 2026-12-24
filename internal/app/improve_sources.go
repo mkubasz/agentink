@@ -15,6 +15,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/specguard"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
+	"github.com/mkubasz/agentink/internal/specflow/editspec"
 	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
 )
 
@@ -42,7 +43,7 @@ func (a *App) initImprove(withModels bool) error {
 	}
 
 	a.improveHandler = ordersimprove.New(ordersimprove.Options{
-		Runs: runs, Orders: a.ordersStore, Sources: improveSources{a}, Completer: completer,
+		Runs: runs, Orders: a.ordersStore, Sources: improveSources{a}, Bus: a.bus, Completer: completer,
 		Models: func() []api.ImproveModel { return improveModels(models.missing) }, CallTimeout: improveCallTimeout,
 		OnChanged: a.notifyImprove, Logger: a.logger,
 	})
@@ -59,6 +60,10 @@ func (a *App) notifyImprove(run api.ImproveRun) {
 	a.sse.Publish(api.EventStreamMessage{
 		ID: eventlog.NewID(now), Type: eventImproveChanged, Project: run.Project, Subject: "improve/" + run.ID, At: now,
 	})
+
+	if run.Version != "" { // it wrote the Order
+		a.notifyOrdersUpdated("", run.OrderID)
+	}
 }
 
 // improveSources reads for the Orders what the spec flow and the log hold.
@@ -73,12 +78,8 @@ func (s improveSources) Spec(ctx context.Context, project, specID, folder string
 	spec, err := s.a.checks.ReadText(ctx, proj, folder, specID)
 
 	switch {
-	case errors.Is(err, specdomain.ErrNotFound):
-		return ordersdomain.Target{}, fmt.Errorf("%w: %w", ordersdomain.ErrNotFound, err)
-	case errors.Is(err, specdomain.ErrNotACheckout):
-		return ordersdomain.Target{}, fmt.Errorf("%w: %w", ordersdomain.ErrValidation, err)
 	case err != nil:
-		return ordersdomain.Target{}, err
+		return ordersdomain.Target{}, specErr(err)
 	case spec.Over:
 		return ordersdomain.Target{}, fmt.Errorf("%w: %s is closed, a run improves open specs", ordersdomain.ErrConflict, specID)
 	}
@@ -87,6 +88,38 @@ func (s improveSources) Spec(ctx context.Context, project, specID, folder string
 		Title: specID + " " + strings.TrimLeft(strings.TrimPrefix(spec.Title, specID), " —-:"), Folder: spec.Folder, File: spec.File,
 		Text: spec.Text, Extra: spec.Extra, Hash: specguard.TextHash(spec.Text),
 	}, nil
+}
+
+// specErr is an error of the spec flow as the Orders know it.
+func specErr(err error) error {
+	switch {
+	case errors.Is(err, specdomain.ErrConflict):
+		return ordersdomain.ErrTextChanged
+	case errors.Is(err, specdomain.ErrNotFound):
+		return fmt.Errorf("%w: %w", ordersdomain.ErrNotFound, err)
+	case errors.Is(err, specdomain.ErrNotACheckout):
+		return fmt.Errorf("%w: %w", ordersdomain.ErrValidation, err)
+	case errors.Is(err, editspec.ErrOver), errors.Is(err, specguard.ErrNotOnce), errors.Is(err, specguard.ErrProtected):
+		return fmt.Errorf("%w: %w", ordersdomain.ErrConflict, err)
+	default:
+		return err
+	}
+}
+
+func (s improveSources) ChangeSpec(ctx context.Context, run api.ImproveRun, p api.ImproveProposal) (ordersdomain.Target, error) {
+	text, err := s.a.editSpec.Handle(ctx, run.Project, editspec.Command{
+		SpecID: run.SpecID, Folder: run.Folder, Hash: run.Hash, Old: p.OldText, New: p.NewText,
+		Note: fmt.Sprintf("accepted change %d of an improvement run: %s", p.N, p.Why),
+	})
+	if err != nil && text == "" {
+		return ordersdomain.Target{}, specErr(err)
+	}
+
+	if err != nil {
+		s.a.logger.Error("a spec was changed but not shown on the board", "spec", run.SpecID, "err", err)
+	}
+
+	return ordersdomain.Target{Text: text, Hash: specguard.TextHash(text)}, nil
 }
 
 func (s improveSources) Cases(_ context.Context, project string) (*ordersdomain.CaseBook, error) {

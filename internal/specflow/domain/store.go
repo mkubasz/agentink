@@ -30,7 +30,7 @@ type Store struct {
 }
 
 // LockWrite serializes on-disk spec and plan mutations across movespec,
-// logspec, setlevel, and manageplan so concurrent CAS writes never clobber
+// logspec, setlevel, editspec, and manageplan so concurrent CAS writes never clobber
 // each other.
 func (s *Store) LockWrite() { s.writeMu.Lock() }
 

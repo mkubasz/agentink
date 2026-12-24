@@ -1,10 +1,12 @@
 package app_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -48,11 +50,11 @@ func decide(t *testing.T, c *client.Client, specID string) {
 
 const shopSpec = "SHOP-1"
 
-// startImprove starts a run on a spec from the panel.
+// startImprove starts a run from the panel, on a spec if the request does not say.
 func startImprove(t *testing.T, a *app.App, req api.StartImproveRequest) (code int, got api.ImproveRunResponse, text string) {
 	t.Helper()
 
-	req.Kind, req.Project = api.ImproveSpec, testProject
+	req.Kind, req.Project = cmp.Or(req.Kind, api.ImproveSpec), testProject
 
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -78,17 +80,24 @@ func refuseImprove(t *testing.T, a *app.App, folder string, code int, want strin
 	}
 }
 
-func TestImprove_SpecOfACheckout(t *testing.T) {
-	t.Parallel()
-
-	repo := t.TempDir()
-	c, a := startGuarded(t, t.TempDir(), repo)
+func addWorktree(t *testing.T, repo string) string {
+	t.Helper()
 
 	worktree := filepath.Join(t.TempDir(), "tree")
 	if out, err := exec.CommandContext(t.Context(), "git", "-C", repo, "worktree", "add", "-q", "--detach", worktree).CombinedOutput(); err != nil { //nolint:gosec // fixed git executable in a test folder
 		t.Fatalf("worktree: %v %s", err, out)
 	}
 
+	return worktree
+}
+
+func TestImprove_SpecOfACheckout(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+	c, a := startGuarded(t, t.TempDir(), repo)
+
+	worktree := addWorktree(t, repo)
 	writeFile(t, worktree, "docs/specs/SHOP-1-a-shop.md", strings.Replace(guardedSpec, "The shop is open", "The shop is wide open", 1))
 	writeFile(t, worktree, "docs/specs/SHOP-1-a-shop.contract.md", "What the shop promises.")
 
@@ -144,4 +153,156 @@ func TestImprove_SpecOfACheckout(t *testing.T) {
 	writeFile(t, repo, "docs/specs/SHOP-1-a-shop.md", strings.Replace(guardedSpec, "status: doing", "status: done", 1))
 
 	refuseImprove(t, a, repo, http.StatusConflict, "is closed")
+}
+
+// decideOn accepts or rejects one change from the panel.
+func decideOn(t *testing.T, a *app.App, run api.ImproveRun, how string, code int) (got api.ImproveRunResponse, text string) {
+	t.Helper()
+
+	rec := doLoopbackWebReq(t, a, http.MethodPost, "/v1/improve/runs/"+run.ID+"/proposals/"+how, intJSONContentType, "{}")
+	if rec.Code != code {
+		t.Fatalf("%s: %d %s, want %d", how, rec.Code, rec.Body, code)
+	}
+
+	if code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return got, rec.Body.String()
+}
+
+// waitingRun starts a run in folder and waits until its changes wait for the owner.
+func waitingRun(t *testing.T, a *app.App, llm answering, req api.StartImproveRequest, answers ...string) api.ImproveRun {
+	t.Helper()
+
+	srv := httptest.NewServer(a.Handler())
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	heard := subscribeSSE(ctx, t, srv.URL+"/v1/events")
+
+	code, got, text := startImprove(t, a, req)
+	if code != http.StatusAccepted {
+		t.Fatalf("start: %d %s", code, text)
+	}
+
+	for _, answer := range answers {
+		<-llm.asked
+
+		llm.answers <- answer
+	}
+
+	for got.Run.State == api.ImproveRunning {
+		waitForSSEEvent(t, heard, "improve_changed", testProject)
+
+		rec := doLoopbackWebReq(t, a, http.MethodGet, "/v1/improve/runs/"+got.Run.ID, "", "")
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got.Run.State != api.ImproveWaiting {
+		t.Fatalf("run: %s %s", got.Run.State, got.Run.Error)
+	}
+
+	return got.Run
+}
+
+// An accepted change is in the spec's file at once, and only in the text the run read.
+func TestImprove_AcceptedIntoTheSpec(t *testing.T) {
+	t.Parallel()
+
+	const file = "docs/specs/SHOP-1-a-shop.md"
+
+	repo := t.TempDir()
+	c, a := startGuarded(t, t.TempDir(), repo)
+	repo = addWorktree(t, repo)
+	llm := answering{answers: make(chan string, 3), asked: make(chan string, 3)}
+	a.SetOrdersCompleter(llm)
+	decide(t, c, "SHOP-2")
+
+	const judged = `{"answers":[{"case":"C1","answer":"respected"}]}`
+
+	run := waitingRun(t, a, llm, api.StartImproveRequest{SpecID: shopSpec, Folder: repo}, judged,
+		`{"proposals":[{"old_text":"The shop is open","new_text":"The shop is grey","why":"You left it grey.","cases":["C1"]},`+
+			`{"old_text":"The shop opens","new_text":"The grey shop opens","why":"You left it grey.","cases":["C1"]}]}`, judged)
+
+	got, _ := decideOn(t, a, run, "1/accept", http.StatusOK)
+
+	text := readFile(t, repo, file)
+	if !strings.Contains(text, "The shop is grey") || !strings.Contains(text, "accepted change 1 of an improvement run: You left it grey.") ||
+		got.Run.State != api.ImproveWaiting {
+		t.Fatalf("%s\n%s", got.Run.State, text)
+	}
+
+	by := strings.Replace(text, "# SHOP-1 — A shop", "# SHOP-1 — My shop", 1)
+	writeFile(t, repo, file, by)
+
+	if _, answer := decideOn(t, a, run, "2/accept", http.StatusConflict); !strings.Contains(answer, "the text has changed since this run") {
+		t.Errorf("answer: %s", answer)
+	}
+
+	if now := readFile(t, repo, file); now != by {
+		t.Errorf("something was written:\n%s", now)
+	}
+
+	writeFile(t, repo, file, strings.Replace(text, "status: doing", "status: done", 1))
+	decideOn(t, a, run, "2/accept", http.StatusConflict)
+
+	// The socket, which agents use, does not decide.
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/improve/runs/"+run.ID+"/proposals/2/reject", nil))
+
+	if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("the socket: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func readFile(t *testing.T, root, rel string) string {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) //nolint:gosec // the test's own folder
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(data)
+}
+
+// The panel reads the Orders again when an accepted change made a new version.
+func TestImprove_AcceptedIntoAPrompt(t *testing.T) {
+	t.Parallel()
+
+	c, a := startGuarded(t, t.TempDir(), t.TempDir())
+	llm := answering{answers: make(chan string, 3), asked: make(chan string, 3)}
+	a.SetOrdersCompleter(llm)
+	decide(t, c, "SHOP-2")
+
+	rec := doLoopbackWebReq(t, a, http.MethodPost, "/v1/orders", intJSONContentType, `{"id":"ord-shop","name":"Shop","prompt":"Paint the shop."}`)
+	if rec.Code >= http.StatusBadRequest {
+		t.Fatalf("order: %d %s", rec.Code, rec.Body)
+	}
+
+	const judged = `{"answers":[{"case":"C1","answer":"respected"}]}`
+
+	run := waitingRun(t, a, llm, api.StartImproveRequest{Kind: api.ImprovePrompt, OrderID: "ord-shop"}, judged,
+		`{"proposals":[{"old_text":"Paint the shop.","new_text":"Leave the shop.","why":"You left it grey.","cases":["C1"]}]}`, judged)
+
+	srv := httptest.NewServer(a.Handler())
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	heard := subscribeSSE(ctx, t, srv.URL+"/v1/events")
+
+	if got, _ := decideOn(t, a, run, "1/accept", http.StatusOK); got.Run.State != api.ImproveClosed || got.Run.Version != "v2" {
+		t.Fatalf("run: %+v", got.Run)
+	}
+
+	waitForSSEEvent(t, heard, "OrdersUpdated", "")
 }

@@ -73,5 +73,11 @@ flowchart LR
   words, never shown as 0 findings.
 - The judge's instructions are an Order (`ord-improve-judge`). Its id is refused on the socket in every write
   of `internal/orders/manage/`: a new write route there has to refuse it too, or an agent picks its own judge.
+- An accepted change is written only into the text the run knows: the hash is compared and the file written
+  under one lock (`specstore.LockWrite` for a spec, the store's own for a prompt). `specguard.TextHash` leaves
+  out the frontmatter and the log, so a `bump` does not end a run. The change goes into the run's `folder`;
+  the board and `SpecChanged` follow only when that is the project's own copy.
+- The text is written before the decision is recorded. When the log then fails, the run still says
+  *accepted* and the answer is an error that says the change is written.
 - A stored `prod_status`, score or candidate is never evidence. A run shows a golden test as passed only
   after the model's output was judged in that run.

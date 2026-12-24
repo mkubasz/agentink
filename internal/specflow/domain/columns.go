@@ -73,7 +73,7 @@ type SpecChangedData struct {
 	Updated    string `json:"updated"`
 	SpecHash   string `json:"spec_hash"`
 	Note       string `json:"note,omitempty"`
-	Action     string `json:"action"` // "move", "log", "created" or "level"
+	Action     string `json:"action"` // "move", "log", "created", "level" or "edit"
 	// Origin is "flow" when flow.sh made the change through ink: flow.sh
 	// writes the vault itself, so the copier skips it (INK-8 AQ2 A).
 	Origin string `json:"origin,omitempty"`

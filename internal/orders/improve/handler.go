@@ -14,17 +14,26 @@ import (
 
 	"github.com/mkubasz/agentink/internal/orders/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
 const defaultCallTimeout = 5 * time.Minute
 
-// Sources reads what belongs to other contexts.
+// Publisher is the event bus the slice emits to.
+type Publisher interface {
+	Publish(ctx context.Context, e eventlog.Envelope) error
+}
+
+// Sources is what belongs to other contexts.
 type Sources interface {
 	// Spec is a spec as a checkout of the project has it, the usual one when folder is empty.
 	Spec(ctx context.Context, project, specID, folder string) (domain.Target, error)
 	// Cases are the project's decisions up to now.
 	Cases(ctx context.Context, project string) (*domain.CaseBook, error)
+	// ChangeSpec writes a proposal into the spec of a run, only when that still has
+	// the run's hash, and reads what the spec has now.
+	ChangeSpec(ctx context.Context, run api.ImproveRun, p api.ImproveProposal) (domain.Target, error)
 }
 
 // Options wires the slice.
@@ -32,6 +41,7 @@ type Options struct {
 	Runs    *domain.ImproveStore
 	Orders  *domain.Store
 	Sources Sources
+	Bus     Publisher
 	// Completer calls a model; without one no run starts.
 	Completer domain.Completer
 	// Models are those that may write or judge.
@@ -46,9 +56,13 @@ type Handler struct {
 	runs        *domain.ImproveStore
 	orders      *domain.Store
 	sources     Sources
+	bus         Publisher
 	callTimeout time.Duration
 	onChanged   func(run api.ImproveRun)
 	logger      *slog.Logger
+
+	// deciding is held while one change is decided, or a run is stopped.
+	deciding sync.Mutex
 
 	mu        sync.Mutex
 	models    func() []api.ImproveModel
@@ -61,7 +75,7 @@ type Handler struct {
 // New returns the handler; Close ends its work.
 func New(opts Options) *Handler {
 	h := &Handler{
-		runs: opts.Runs, orders: opts.Orders, sources: opts.Sources, models: opts.Models, callTimeout: opts.CallTimeout,
+		runs: opts.Runs, orders: opts.Orders, sources: opts.Sources, bus: opts.Bus, models: opts.Models, callTimeout: opts.CallTimeout,
 		onChanged: opts.OnChanged, logger: opts.Logger, completer: opts.Completer, cancel: map[string]context.CancelCauseFunc{},
 	}
 
@@ -101,10 +115,12 @@ func (h *Handler) offered() (models []api.ImproveModel, ok bool) {
 // the socket, which agents use, does not have them.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, guard func(http.Handler) http.Handler) {
 	for pattern, fn := range map[string]http.HandlerFunc{
-		"POST /v1/improve/runs":           h.HandleStart,
-		"GET /v1/improve/runs":            h.HandleList,
-		"GET /v1/improve/runs/{id}":       h.HandleGet,
-		"POST /v1/improve/runs/{id}/stop": h.HandleStop,
+		"POST /v1/improve/runs":                           h.HandleStart,
+		"GET /v1/improve/runs":                            h.HandleList,
+		"GET /v1/improve/runs/{id}":                       h.HandleGet,
+		"POST /v1/improve/runs/{id}/stop":                 h.HandleStop,
+		"POST /v1/improve/runs/{id}/proposals/{n}/accept": h.HandleAccept,
+		"POST /v1/improve/runs/{id}/proposals/{n}/reject": h.HandleReject,
 	} {
 		mux.Handle(pattern, guard(fn))
 	}
@@ -156,6 +172,9 @@ func (h *Handler) HandleGet(w http.ResponseWriter, r *http.Request) {
 // HandleStop ends a run: one that is going is stopped, one that waits is closed.
 func (h *Handler) HandleStop(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+
+	h.deciding.Lock()
+	defer h.deciding.Unlock()
 
 	run, err := h.runs.Update(id, func(run *api.ImproveRun) error {
 		switch run.State {

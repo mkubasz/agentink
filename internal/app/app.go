@@ -63,6 +63,7 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/acceptplan"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
+	"github.com/mkubasz/agentink/internal/specflow/editspec"
 	"github.com/mkubasz/agentink/internal/specflow/logspec"
 	"github.com/mkubasz/agentink/internal/specflow/manageplan"
 	"github.com/mkubasz/agentink/internal/specflow/manageworkflow"
@@ -130,6 +131,7 @@ type App struct {
 	ordersStore          *ordersdomain.Store
 	ordersHandler        *ordersmanage.Handler
 	improveHandler       *ordersimprove.Handler
+	editSpec             *editspec.Handler
 	specstore            *specdomain.Store
 	workflowLib          *workflowkit.WorkflowLibrary
 	workflowHandler      *manageworkflow.Handler
@@ -216,6 +218,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.recordCheck = recordcheck.New(a.bus, a.registry, a.checks, a.ask, nil)
 	a.acceptPlan = acceptplan.New(a.bus, a.registry, a.checks, nil)
 	a.recordReview = recordreview.New(a.bus, a.registry, a.checks, nil)
+	a.editSpec = editspec.New(a.bus, a.registry, a.checks, a.specstore, a.duck, nil)
 	a.worldSel = worldsdomain.NewSelection()
 	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)

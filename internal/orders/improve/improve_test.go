@@ -79,6 +79,33 @@ func script(answers ...string) *models {
 type sources struct {
 	text, extra string
 	events      []eventlog.Envelope
+	down        error // why the log cannot be written
+}
+
+func (s *sources) ChangeSpec(_ context.Context, run api.ImproveRun, p api.ImproveProposal) (domain.Target, error) {
+	if specguard.TextHash(s.text) != run.Hash {
+		return domain.Target{}, domain.ErrTextChanged
+	}
+
+	text, err := domain.ApplyChange(api.ImproveSpec, s.text, p.OldText, p.NewText)
+	if err != nil {
+		return domain.Target{}, err
+	}
+
+	s.text = text
+
+	return domain.Target{Text: text, Hash: specguard.TextHash(text)}, nil
+}
+
+// Publish keeps the events of the owner's decisions.
+func (s *sources) Publish(_ context.Context, e eventlog.Envelope) error {
+	if s.down != nil {
+		return s.down
+	}
+
+	s.events = append(s.events, e)
+
+	return nil
 }
 
 func (s *sources) Spec(_ context.Context, slug, id, folder string) (domain.Target, error) {
@@ -180,7 +207,7 @@ func (b *bench) open(t *testing.T, llm domain.Completer, timeout time.Duration) 
 
 	b.mux = http.NewServeMux()
 	b.h = improve.New(improve.Options{
-		Runs: runs, Orders: b.orders, Sources: b.src, Completer: llm, CallTimeout: timeout,
+		Runs: runs, Orders: b.orders, Sources: b.src, Bus: b.src, Completer: llm, CallTimeout: timeout,
 		Models: func() []api.ImproveModel { return b.offered },
 		OnChanged: func(run api.ImproveRun) {
 			if b.onChanged != nil {
@@ -634,9 +661,12 @@ func TestImprove_RunWithTwoModels_WhatDoesNotStart(t *testing.T) {
 }
 
 const (
-	testShop = "Test the shop."
-	tryShop  = "Try the shop."
-	because  = "why"
+	buildShop = "Build the shop."
+	leaveShop = "Leave the shop."
+	teaTitle  = "# Tea"
+	testShop  = "Test the shop."
+	tryShop   = "Try the shop."
+	because   = "why"
 )
 
 type change struct {
@@ -665,7 +695,7 @@ func TestImprove_ProposalsTestedOrDropped(t *testing.T) {
 	t.Parallel()
 
 	cited := []string{"C1"}
-	good := change{"Build the shop.", "Leave the shop.", "You chose to leave it.", []string{"C1", " C2", "C1"}}
+	good := change{buildShop, leaveShop, "You chose to leave it.", []string{"C1", " C2", "C1"}}
 
 	for name, tt := range map[string]struct {
 		change change
@@ -715,7 +745,7 @@ func TestImprove_ProposalsTestedOrDropped_NoMoreThanEight(t *testing.T) {
 	t.Parallel()
 
 	var changes []change
-	for _, old := range []string{"# Tea", "Summary", "Sell", "online", "Plan", "Build", "Test", "card", "spec-"} {
+	for _, old := range []string{teaTitle, "Summary", "Sell", "online", "Plan", "Build", "Test", "card", "spec-"} {
 		changes = append(changes, change{old, old + "!", because, []string{"C1"}})
 	}
 

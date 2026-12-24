@@ -83,6 +83,12 @@ What crosses each boundary and how much of it is trusted:
   (`ord-improve-judge`) is refused. Models are called only by improvement
   runs, which start in the panel; with zero-value `config.Config{}` none
   starts, so automated tests never invoke host CLIs (ADR 0020, ADR 0036).
+- **Hub → spec file, an accepted change.** `POST /v1/improve/runs/{id}/proposals/{n}/accept`
+  exists only on the panel's listener, behind the same guards as the Orders' writes. It writes text that a
+  model proposed, so it writes only what the owner saw: one replacement, in a checkout of the registered
+  project, under `store.LockWrite()`, when the text has the run's hash (`409` otherwise). Frontmatter,
+  `## Log`, `## Decisions` and `## Clarify` cannot be changed, and the model's reason is one line of the log
+  (ADR 0036).
 - **Hub → base plan file.** `POST /v1/projects/{slug}/plans` creates
   `<project>/docs/plans/<id>.md` (`0755`/`0644`) only after `SafeNewFilePath`
   verifies `filepath.EvalSymlinks` containment of every existing ancestor under

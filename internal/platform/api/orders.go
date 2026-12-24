@@ -324,6 +324,8 @@ type ImproveRun struct {
 	// Text is what the run read, Hash what an accepted change expects on disk.
 	Text string `json:"text,omitempty"`
 	Hash string `json:"hash"`
+	// Version is the prompt's version that the accepted changes made.
+	Version string `json:"version,omitempty"`
 
 	Cases    []ImproveCase  `json:"cases,omitempty"`
 	LeftOut  int            `json:"left_out"`
@@ -342,6 +344,12 @@ type ImproveRun struct {
 
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+}
+
+// RejectProposalRequest is the payload for POST
+// /v1/improve/runs/{id}/proposals/{n}/reject.
+type RejectProposalRequest struct {
+	Reason string `json:"reason,omitempty"`
 }
 
 // ImproveRunResponse wraps one improvement run.
