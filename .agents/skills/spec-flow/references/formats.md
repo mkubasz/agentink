@@ -155,13 +155,20 @@ tags: [spec/AW-28, step/architect, branch/feature-retention, status/blocked]
 - [ ] 1. <task> — D1 · proved by `<test>`
 - [ ] 2. <task> — D2 · proved by `<test>`
 
-| Behaviour | Where | Command | Result |
-|---|---|---|---|
-| <what a user of the product sees> | <a place from the hook> | `<command>` | — |
+| # | Behaviour | Where | Command | Result |
+|---|---|---|---|---|
+| G1 | <what a user of the product sees> | <a place from the hook> | `<command>` | — |
 
 ## Log
 - 2026-10-12 10:00 — spec opened on `feature/retention`
 ```
+
+A row has an id of its own, never `gate` or `plan`. *Where* starts with the place:
+the text before the first comma. *Command* is one command in backticks and nothing
+else, with a `|` written `\|`, or it starts with `by hand`. A task ends in `proved
+by` and one or more commands, each in backticks; the decisions it names are in the
+spec's `## Decisions`. A red row that goes back to the developer is a task without
+a number: `- [ ] fix: G1 — <what was red>`, proved by that row.
 
 The architect writes `## Plan`, the developer ticks the tasks, qa fills *Result*
 with what the command printed. When the owner cuts or replaces the plan mid-run,

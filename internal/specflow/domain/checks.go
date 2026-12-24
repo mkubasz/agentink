@@ -170,7 +170,7 @@ func OpenSpecCheckout(ctx context.Context, proj api.Project, folder, specID stri
 		return SpecCheckout{}, err
 	}
 
-	c.Rows = specguard.Rows(extractSectionBody(c.Spec.AgentContext.RawMarkdown, "Plan"))
+	c.Rows = specguard.ReadPlan(c.Spec.AgentContext.RawMarkdown).Rows
 
 	c.Tree, err = specguard.Fingerprint(ctx, c.Root, c.Ignore)
 	if err != nil {

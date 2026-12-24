@@ -51,11 +51,9 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
   end of every phase / close (and as a checkpoint every three committed tasks
   when a spec touches the pipeline). Individual commands: `just test` (Go
   packages and `worker/`), `just lint` (golangci-lint, `ruff` + `mypy`),
-  `just provenance` (no upstream name in the tree). One Go test: `go test
-  ./internal/<ctx>/<slice>/ -run '^TestName$' -count=1`. One worker test:
-  `uv run --project worker pytest worker/tests -k <name>`. Workflow controller:
-  `go test ./internal/platform/specguard/... -run '^TestName$' -count=1`;
-  CLI: `go test ./cmd/specguard/... -run '^TestName$' -count=1`.
+  `just provenance` (no upstream name in the tree). One Go test: `just
+  test-one ./internal/<ctx>/<slice> TestName`. One worker test:
+  `uv run --project worker pytest worker/tests -k <name>`.
   A single-test run passes only on an explicit named `PASS` / executed test:
   exit 0 with zero matched tests or a `SKIP` never turns a row green. A failing
   test outside the spec's paths blocks only after one check on a clean `HEAD`
@@ -106,6 +104,10 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
 - `## Log` is appended to, never rewritten, and it stays the last section.
 - A gate row records what a command actually printed and where it ran. A row
   that cannot pass is a question for the owner, never deleted or softened.
+- The plan is read by `ink` as it is written: the table is `| # | Behaviour |
+  Where | Command | Result |`, *Where* starts with the place (the text before the
+  first comma), and *Command* is one command in backticks or starts with `by
+  hand`. The rules are in the spec flow's `references/formats.md`.
 - A spec on an unmerged branch is kept as an untaken proposal.
 - Verify external CLI flags locally (`<cli> --help`) before proposing commands
   in `## Clarify` options or spec plans; never offer unverified flags for tools

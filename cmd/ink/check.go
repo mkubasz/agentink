@@ -31,8 +31,6 @@ const (
 	// keepLogs is how long the whole output of a run stays in the checkout.
 	keepLogs  = 14 * 24 * time.Hour
 	logSuffix = ".log"
-
-	placeBrowser = "browser"
 )
 
 func (c *cli) check(args []string) error {
@@ -167,7 +165,7 @@ func chosenRows(checks api.SpecChecks, ids []string) ([]api.CheckRow, error) {
 
 // notRunHere says what to do with a row that ink does not run.
 func notRunHere(specID string, r api.CheckRow) string {
-	if r.Run != "" && r.Place != specguard.PlaceLocal && r.Place != placeBrowser {
+	if r.Run != "" && r.Place != specguard.PlaceLocal && r.Place != specguard.PlaceBrowser {
 		return fmt.Sprintf("%s is not run here (%s): the owner starts it and passes it in the panel: %s", r.ID, r.Where, r.Command)
 	}
 

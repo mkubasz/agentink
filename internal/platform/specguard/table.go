@@ -3,6 +3,7 @@ package specguard
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"strings"
 )
 
@@ -11,6 +12,7 @@ const PlaceLocal = "local"
 
 // Row is one line of a plan's gate table.
 type Row struct {
+	Line      int
 	ID        string
 	Behaviour string
 	Where     string
@@ -39,38 +41,12 @@ func (r Row) Identity() string {
 
 var gateHeader = []string{"#", "behaviour", "where", "command", "result"}
 
-// Rows reads the gate table of a plan's text.
-func Rows(plan string) []Row {
-	var rows []Row
-
-	inFence, inTable := false, false
-
-	for line := range strings.SplitSeq(plan, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "```") {
-			inFence = !inFence
-		}
-
-		if inFence || !strings.HasPrefix(line, "|") {
-			inTable = false
-
-			continue
-		}
-
-		cells := splitCells(line)
-
-		switch {
-		case isGateHeader(cells):
-			inTable = true
-		case inTable && len(cells) >= len(gateHeader)-1 && !isRule(cells):
-			rows = append(rows, newRow(cells))
-		}
+// newRow reads the cells of a row; a row that is too short lacks the last ones.
+func newRow(cells []string) Row {
+	for len(cells) < len(gateHeader) {
+		cells = append(cells, "")
 	}
 
-	return rows
-}
-
-func newRow(cells []string) Row {
 	r := Row{ID: cells[0], Behaviour: cells[1], Where: cells[2], Command: cells[3], Run: inBackticks(cells[3])}
 	place, _, _ := strings.Cut(r.Where, ",")
 	r.Place = strings.TrimSpace(place)
@@ -78,18 +54,8 @@ func newRow(cells []string) Row {
 	return r
 }
 
-func isGateHeader(cells []string) bool {
-	if len(cells) != len(gateHeader) {
-		return false
-	}
-
-	for i, want := range gateHeader {
-		if !strings.EqualFold(cells[i], want) {
-			return false
-		}
-	}
-
-	return true
+func isHeader(cells, header []string) bool {
+	return slices.EqualFunc(cells, header, strings.EqualFold)
 }
 
 // isRule is the line under a table's header.

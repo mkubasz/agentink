@@ -8,7 +8,7 @@ import (
 func TestRows_TodaysTable(t *testing.T) {
 	t.Parallel()
 
-	const plan = "### Gate\n\n" +
+	const plan = "## Plan\n### Gate\n\n" +
 		"| # | Behaviour | Where | Command | Result |\n|---|:--|---|---|---|\n" +
 		"| G1 | It opens | local | `a \\| b` | ✅ |\n" +
 		"| G2 | It shows | browser, 390 px | by hand: open `x` | — |\n" +
@@ -18,13 +18,13 @@ func TestRows_TodaysTable(t *testing.T) {
 		"```\n| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n| G9 | An example | local | `c` | — |\n```\n"
 
 	want := []Row{
-		{ID: "G1", Behaviour: "It opens", Where: PlaceLocal, Place: PlaceLocal, Command: "`a | b`", Run: "a | b"},
-		{ID: "G2", Behaviour: "It shows", Where: "browser, 390 px", Place: "browser", Command: "by hand: open `x`"},
-		{ID: "G3", Behaviour: "Two", Where: PlaceLocal, Place: PlaceLocal, Command: "`a` then `b`"},
-		{ID: "G4", Behaviour: "Ticks", Where: PlaceLocal, Place: PlaceLocal, Command: "`` echo `x` ``", Run: "echo `x`"},
+		{Line: 6, ID: "G1", Behaviour: "It opens", Where: PlaceLocal, Place: PlaceLocal, Command: "`a | b`", Run: "a | b"},
+		{Line: 7, ID: "G2", Behaviour: "It shows", Where: "browser, 390 px", Place: PlaceBrowser, Command: "by hand: open `x`"},
+		{Line: 8, ID: "G3", Behaviour: "Two", Where: PlaceLocal, Place: PlaceLocal, Command: "`a` then `b`"},
+		{Line: 9, ID: "G4", Behaviour: "Ticks", Where: PlaceLocal, Place: PlaceLocal, Command: "`` echo `x` ``", Run: "echo `x`"},
 	}
 
-	if got := Rows(plan); !slices.Equal(got, want) {
+	if got := ReadPlan(plan).Rows; !slices.Equal(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}
 }
@@ -32,8 +32,8 @@ func TestRows_TodaysTable(t *testing.T) {
 func TestRow_Identity(t *testing.T) {
 	t.Parallel()
 
-	row := Rows("| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n| G1 | It  opens | local | `a` | — |")[0]
-	same := Rows("| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n|G1| It opens |local|`a`| ✅ confirmed |")[0]
+	row := ReadPlan("## Plan\n| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n| G1 | It  opens | local | `a` | — |").Rows[0]
+	same := ReadPlan("## Plan\n| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n|G1| It opens |local|`a`| ✅ confirmed |").Rows[0]
 
 	if row.Identity() != same.Identity() {
 		t.Fatal("spaces and the result are not part of a row's identity")

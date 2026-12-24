@@ -111,7 +111,8 @@ project hook's prefix.
    `## Summary` is the symptom in one line; `## Plan` has `**Delivers:** none ·
    **Built by:** one implementer · **Extra file:** none · **ADR:** none`, one task
    `- [ ] 1. fix: <symptom> — proved by \`<the test that fails today, or the one to
-   write>\``, and one gate row at the place where the bug shows. In the summary,
+   write>\``, and one gate row, `G1`, at the place where the bug shows, in the table
+   of `references/formats.md`. In the summary,
    `## Why` is the symptom, `## How` the cause as far as it is known, `## What` the
    fix in a line. Then `move_card Developer` and `bump developer doing "fix: entered
    at the developer"`.
