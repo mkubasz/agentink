@@ -56,7 +56,7 @@ type checkResult struct {
 // specRecord is what the log holds about one spec's plan and its rows.
 type specRecord struct {
 	results []checkResult // oldest first
-	folder  string        // of the newest result, or of the flow's close after it
+	folder  string        // of the newest result or of the close after it; empty for the project's own
 	plan    *acceptedPlan
 	done    *SpecDoneAcceptedData // the newest yes to the last stage
 	closed  *closing
@@ -64,48 +64,42 @@ type specRecord struct {
 	rounds  []reviewRound // by number
 }
 
-// closing is what a spec was closed with. A yes alone closes nothing, and a copy
-// of the spec in another checkout may stay behind.
+// closing is the newest close of a spec. It uses up the plan that the spec had: a
+// copy that is not at the end needs a new one, whether it came back or stayed
+// behind, and wherever it lies.
 type closing struct {
 	SpecDoneAcceptedData
 
 	plan *acceptedPlan
-	// byHub says that the hub moved the spec's file itself. A close by the flow is
-	// known by the yes to its last move, asked when the spec stands in its last stage.
-	byHub bool
+	// where is the folder of a close by the flow; empty when the hub closed it.
+	where string
 }
 
 func (r *specRecord) accept(yes SpecDoneAcceptedData) {
 	r.done = &yes
 	if yes.Closed && yes.InDone {
-		r.closed = &closing{SpecDoneAcceptedData: yes, plan: r.plan}
-		r.folder = yes.Folder
+		r.closed, r.folder = &closing{yes, r.plan, yes.Folder}, yes.Folder
 	}
 }
 
-// moved follows the hub's own moves of the spec's file. A closed spec that goes
-// back starts with no accepted plan, unless a newer one was accepted already.
+// moved follows the hub's own moves of the spec's file. Most close nothing; one
+// that takes a done spec back tells of a close that the hub was not asked about.
 func (r *specRecord) moved(to SpecChangedData) {
-	switch {
-	case to.Terminal && !to.Checked:
+	if to.Terminal && !to.Checked {
 		r.done = nil
-	case to.Terminal:
-		if r.done != nil && r.done.Closed {
-			r.closed = &closing{SpecDoneAcceptedData: *r.done, plan: r.plan, byHub: true}
-		}
-	case to.Reopened || r.closed != nil:
-		if r.closed == nil || r.closed.plan == r.plan {
-			r.plan, r.done = nil, nil
-		}
+	}
 
-		r.closed = nil
+	switch ends := to.Terminal && strings.EqualFold(to.Status, StatusDone); {
+	case r.done != nil && r.done.Closed && (ends || to.Reopened && r.closed == nil):
+		r.closed, r.folder = &closing{*r.done, r.plan, ""}, ""
+	case ends:
+		r.closed, r.folder = &closing{SpecDoneAcceptedData{LetThrough: true}, r.plan, ""}, ""
 	}
 }
 
-// left reports whether the checkout is where the flow closed the spec, and its
-// copy there is no longer at the end.
-func (r *specRecord) left(root string) bool {
-	return r.closed != nil && !r.closed.byHub && r.closed.plan == r.plan && r.closed.Folder == root
+// usedUp reports whether the accepted plan ended with a close.
+func (r *specRecord) usedUp() bool {
+	return r.closed != nil && r.plan != nil && r.closed.plan == r.plan
 }
 
 // Checks is what the hub knows about gate rows, folded from the event log. A
@@ -208,7 +202,10 @@ func (r *specRecord) add(res checkResult) {
 	}
 
 	r.results = append(r.results, res)
-	r.folder = res.Folder
+	// What runs after the close is no more work on the spec.
+	if !r.usedUp() {
+		r.folder = res.Folder
+	}
 }
 
 func (r *specRecord) has(resultID string) bool {
@@ -426,15 +423,15 @@ func (c *Checks) find(ctx context.Context, proj api.Project, folder, specID stri
 	return foundSpec{where: where, dir: dir, text: text, spec: spec}, nil
 }
 
-// lastFolder is where the spec was last worked on. A spec that the hub closed is
-// where the hub closed it, in the project's own folder.
+// lastFolder is where the spec was last worked on, and after a close where it was
+// closed, until there is a new plan.
 func (c *Checks) lastFolder(proj api.Project, specID string) string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	r := c.specs[checksKey(proj.Slug, specID)]
 
-	if r == nil || r.closed != nil && r.closed.byHub {
+	if r == nil || r.folder == "" {
 		return proj.Path
 	}
 
@@ -533,7 +530,7 @@ func (c *Checks) View(ctx context.Context, at SpecCheckout) api.SpecChecks {
 		out.AcceptedAt, out.Dropped = &held.plan.at, held.plan.Dropped
 	}
 
-	if held.done != nil && held.done.Closed && at.ended() {
+	if held.closed {
 		out.Closed = true
 		out.Rows = held.done.states()
 

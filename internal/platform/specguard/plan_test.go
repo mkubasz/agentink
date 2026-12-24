@@ -133,7 +133,7 @@ func TestCheckPlan_BoxesThatAreNoTasks(t *testing.T) {
 func TestCheckPlan_LinkInAList(t *testing.T) {
 	t.Parallel()
 
-	p := ReadPlan("## Plan\n\n- [x] 1. The shop opens — proved by `just test`\n- [x](https://example.com)\n\n" +
+	p := ReadPlan("## Plan\n\n- [x] 1. The shop opens — proved by `just test`\n- [x](https://example.com)\n- [x][docs]\n\n" +
 		"| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n| G1 | Open | local | `just open` | — |\n")
 	if gaps := p.Gaps(nil); len(gaps) != 0 {
 		t.Fatal(gaps)

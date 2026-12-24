@@ -66,7 +66,7 @@ func (g Gap) String() string {
 var (
 	idPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	taskLine   = regexp.MustCompile(`^- \[([ xX])\] (?:(\d+)\. |fix: ([^\s:]+) — )?(.*)$`)
-	anyBox     = regexp.MustCompile(`^[\s>]*(?:[-*+]|\d+[.)])\s+\[[ xX]\](?:[^(]|$)`)
+	anyBox     = regexp.MustCompile(`^[\s>]*(?:[-*+]|\d+[.)])\s+\[[ xX]\](?:[^(\[]|$)`)
 	proofWords = regexp.MustCompile(`(?i)\bproved by\b`)
 	codeSpan   = regexp.MustCompile("`([^`]+)`")
 	decisionID = regexp.MustCompile(`\bD\d+\b`)

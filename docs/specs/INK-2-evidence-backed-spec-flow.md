@@ -360,6 +360,45 @@ Pełna treść pytań z przykładami jest w notatce architekta (`03-architect.md
 
 **Answer:** „A” — 2026-12-24, Inbox
 
+### Q25. Co z planem speca, który został zamknięty, gdy ktoś do niego wraca?
+
+**Gdzie.** Narzędzie dla agentów, część 1 (dowody). Chodzi o chwilę po zamknięciu speca: kartę zamyka hub (przeciągasz ją na Gotowe) albo agent w swojej osobnej kopii repozytorium. Potem ktoś może do tego speca wrócić.
+
+**Już zdecydowane.** Hub nie wpuszcza do QA ani na Gotowe bez zaakceptowanego planu i aktualnych wyników (Q11–Q17, 24.12). Tego to pytanie nie rusza.
+
+**Dziś.** Hub widzi tylko ruchy, które sam wykonuje. Gdy agent otwiera spec ponownie w swojej kopii, hub musi zgadnąć: *to nowa praca* czy *stara kopia, która została w tyle*. Trzy rundy przeglądu z rzędu znalazły przypadki, w których zgaduje źle, dlatego pytam, zamiast łatać czwarty raz.
+
+**Analogia.** Zaakceptowany plan jest jak bilet. Dziś kontroler ocenia, czy bilet był już użyty, po tym, na której stacji stoisz. W A bilet kasuje się przy wyjściu i na następny przejazd trzeba nowego.
+
+**Przykład (ilustracyjny).** INK-7 miał w planie wiersz G1. Agent zamknął go w kopii *A*, zmiany trafiły na `main`. Tydzień później nowy agent w kopii *B* wraca do INK-7 z nowym planem: jest G5, nie ma G1.
+
+```text
+kopia A:  plan z G1 --> Gotowe --> main
+kopia B:                            main --> nowy plan z G5 --> ?
+
+A  plan z G1 skończył się przy zamknięciu  -> nowy plan przyjęty
+B  plan z G1 dalej obowiązuje w kopii B    -> „przywróć G1 albo
+                                              zapytaj właściciela”
+C  agent zgłosił hubowi otwarcie           -> nowy plan przyjęty,
+                                              ale hub musiał działać
+```
+
+**A. Zamknięcie kończy plan (zalecane).** Każda kopia, która nie stoi na Gotowe, potrzebuje potem nowej akceptacji planu.
+- Plus: jedna reguła w panelu i w każdej kopii, bez zgadywania. Sprawdziłem ją na próbnej kopii kodu: z 12 błędnych zachowań z przeglądu znika 11, a w dwunastym hub nadal odmawia, ale podaje prawdziwy powód.
+- Minus: gdy przeciągniesz kartę na Gotowe, zanim agent skończy zamykać u siebie, agent musi raz jeszcze wykonać `ink check plan INK-7 --accept`. A gdy agent zamknął spec u siebie, kartę w panelu przesuniesz na Gotowe dopiero po scaleniu.
+
+**B. Zostawić, jak jest, i opisać granice.**
+- Plus: zero dalszych zmian. Kopia, która została w tyle, zachowuje plan.
+- Minus: po powrocie do speca w innej kopii hub pyta Cię o każdy stary wiersz, a zwykła notatka na starej karcie potrafi cofnąć zamknięcie.
+
+**C. Agent zgłasza hubowi każde ponowne otwarcie.**
+- Plus: hub wie, zamiast zgadywać, a kopie w tyle zachowują plan.
+- Minus: powrót do speca nie zadziała przy wyłączonym hubie, a ręcznej zmiany pliku hub dalej nie zobaczy. Tej wersji nie wypróbowałem.
+
+**Rekomendacja: A.** Kosztuje najwyżej jedno polecenie agenta i usuwa przyczynę, a nie kolejny objaw. Zmieniłbym zdanie, gdybyś często przeciągał karty na Gotowe w trakcie pracy agenta. Powrót do B lub C jest tani, dopóki część 1 nie działa na `main`.
+
+**Answer:** „A” — 2026-12-24, Inbox
+
 ## Decisions
 - D1 — Jak przedstawiać pytania właścicielowi? → Wyjaśniać problem, dlaczego warto działać, proponowaną zmianę, przykład i konsekwencje opcji; użyć skills pisania/prezentowania/uczenia i poprawić INK-2 od razu — owner, 2026-11-03: „Jest zbyt mało kontekstu”; „Ma być to efektywne […] ale proste do zrozumienia”. Nie jest to odpowiedź na Q1–Q4.
 
@@ -388,6 +427,7 @@ Pełna treść pytań z przykładami jest w notatce architekta (`03-architect.md
 - D23 — Does the plan stand? → A, yes: evidence to `main` first, then improvement in Orders — owner, 2026-12-24 (Q22): "A".
 - D24 — Who builds? → A, one agent all the way — owner, 2026-12-24 (Q23): "A".
 - D25 — What happens to scoring a prompt with no model? → A, it is removed: no model, no score. Replaces the offline evaluator of ADR 0020's decision 1 — owner, 2026-12-24 (Q24): "A".
+- D26 — What becomes of a closed spec's plan when somebody comes back to it? → A, the close ends the plan: every copy that does not stand at Done needs a new accepted plan, also one that stayed behind; no old row is asked for — owner, 2026-12-24 (Q25): "A".
 
 ## Log
 - 2026-11-03 14:42 — spec opened on `main` at the owner's request; create the Obsidian workshop first, then compare approaches
@@ -423,3 +463,5 @@ Pełna treść pytań z przykładami jest w notatce architekta (`03-architect.md
 - 2026-12-24 11:41 — answered: Q16 to Q24 = A; Q18 with the strategy to choose in Settings
 - 2026-12-24 12:13 — architect done: plan of 15 tasks and 29 gate rows, evidence to main first, then improvement; ADR 0035 and 0036 proposed
 - 2026-12-24 12:27 — build started
+- 2026-12-24 16:09 — 1 question waiting on the user (Q25, Inbox round ink2-developer-r1)
+- 2026-12-24 19:29 — answered: Q25 = A

@@ -39,7 +39,9 @@ failing check. Another spec's file was written during 6 of 16 QA windows, so a f
 - **The hub reads the spec in the checkout that asks**, so a spec built in a worktree is judged by the
   worktree's text and not by an older copy in the project's main folder.
 - **The hub refuses two moves:** to QA without ticked tasks and a current gate, and to Done without every
-  row current. An accepted row does not leave the plan quietly: it comes back, or the owner waives it. The rule is a guard in the project's workflow file, so a project without it moves as before.
+  row current. An accepted row does not leave the plan quietly: it comes back, or the owner waives it.
+  A close ends the plan, so a spec that is taken up again needs a new one in every checkout, and the hub
+  need not know that it was reopened. The rule is a guard in the project's workflow file, so a project without it moves as before.
 - **The owner is the way past it:** a waiver answers a question the hub wrote about that row, and a pass
   is given in the panel, on a route that does not exist on the agents' socket.
 - **When the hub does not answer, a guarded move stops.** It is not written locally. A free move, such as

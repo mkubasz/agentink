@@ -182,8 +182,8 @@ Under `/v1/projects/{slug}/specs/{id}`; on the socket and on the web unless said
 | **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, identity, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code or the row's words are no longer the ones the panel showed (an edit under `docs/` changes the words and not the fingerprint) |
 
 - `MoveSpecRequest` gains an optional `folder`. Without it the hub checks the folder of the spec's newest
-  result, or of the flow's close when that is later, while it exists; else, and for a spec that the hub
-  closed, the registered folder. The move itself still writes the registered folder's
+  result; once the spec is closed, and until there is a new plan, the folder where it was closed, which
+  is the registered one for a close by the hub. A folder that is gone gives the registered one. The move itself still writes the registered folder's
   file, and its *from* is the step in that file.
 - A folder MUST have the registered folder's Git common directory after links are resolved; else 400.
 - **Web only** routes are mounted on `webMux` behind `launchGuard` and MUST NOT exist on the socket (404).
@@ -194,7 +194,8 @@ Events on subject `spec/<ID>`, folded by `bus.Subscribe`, so a restart gives the
 `SpecPlanAccepted` (rows, tasks, gate command, folder, fingerprint) · `CheckRecorded` (the result above) ·
 `CheckWaiverAsked` (row, identity, question id, why, state, fingerprint) · `SpecDoneAccepted`
 (folder, fingerprint, commit, every row with its state and basis, `closed`: status `done` was asked for,
-`in_done`: the spec stood in its last stage already) · `ReviewRoundRecorded`. An accepted plan or an
+`in_done`: the spec stood in its last stage already, `let_through`: the flow closed it under line 2 or 3
+of §8, and `rows` is empty) · `ReviewRoundRecorded`. An accepted plan or an
 acceptance equal to the newest one is not written again. `SpecChanged` says `checked` when the
 hub's move to Done rests on judged rows and was not let through by line 2 or 3, and `reopened` when it moves
 a spec with status `done` out of its last stage. On `project/<slug>`:
@@ -226,15 +227,18 @@ copy of the spec, read as the board reads it (a spec with status `todo` is in Ba
 - **Accepting again.** On the way in from an earlier stage a complete plan replaces the accepted one; the
   event names the rows that went, and the panel shows them. With `--accept` at Developer or later a dropped
   row is refused until it is back or waived. New and edited rows are taken in and are *not run*.
-- **Reopened.** When a closed spec leaves Done, its acceptance stays as history and it has no accepted
-  plan. Line 5 then asks for a new one, and the old rows are not asked for.
-  A spec is closed by the hub's own move there, or by the flow's last move: an acceptance with status `done`
-  of a spec whose step is done already (line 8). Any other acceptance closes nothing, so the plan keeps
-  holding until the spec has moved. It is open again when the hub moves it back, or when the copy in the
-  folder where the flow closed it stands before Done again. A plan accepted after the close holds.
+- **A close ends the plan** (D26). From then on every copy of the spec that does not stand at Done has no
+  accepted plan, in whatever folder, whether it came back or stayed behind: line 5 asks for a new one, and
+  the old rows are not asked for. The hub does not have to know that a spec was reopened. A plan accepted
+  after the close holds, and a copy at Done keeps showing the close.
+  A spec is closed by the hub's own move to status `done`, or by the flow's last move: an acceptance with
+  status `done` of a spec whose step is done already (line 8). Any other acceptance closes nothing. When
+  the hub moves a done spec back and holds only a yes to status `done`, that yes was its close.
+  A copy that stayed behind the flow's close goes to Done by merging: the refusal names the folder.
 - A row that was edited after acceptance is *not run*, and the panel says *edited after the plan was accepted*.
 - A closed spec shows the states stored at Done and is never computed again.
-- A spec let through by line 2 or 3 stores no acceptance, so its rows stay computed after the close too.
+- A spec let through by line 2 or 3 was not judged, so its rows stay computed after the close too. It is
+  the newest close all the same: the rows of an earlier one are not shown.
 
 A refusal is HTTP 409: `error` (one line, so an old client still prints it), `guard`, `missing[]` (row,
 state, last, why, up to 20 changed files, how many more) and `fix[]`. `ink` prints:

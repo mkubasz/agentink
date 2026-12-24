@@ -92,6 +92,8 @@ type SpecDoneAcceptedData struct {
 	Closed bool `json:"closed,omitempty"`
 	// InDone says that the spec stood in its last stage already.
 	InDone bool `json:"in_done,omitempty"`
+	// LetThrough says that no row was judged: the plan is waived, or the spec is exempt.
+	LetThrough bool `json:"let_through,omitempty"`
 }
 
 // DoneRow is one row of an acceptance with what it rested on.
@@ -141,14 +143,17 @@ func (d SpecDoneAcceptedData) equal(other SpecDoneAcceptedData) bool {
 		})
 }
 
-// accepted is what still holds for a spec of what was accepted.
+// accepted is what holds for a copy of a spec of what was accepted.
 type accepted struct {
 	plan *acceptedPlan
 	done *SpecDoneAcceptedData
+	// closed says that done is what the spec was closed with.
+	closed bool
+	// ended is the close that used the plan up.
+	ended *closing
 }
 
-// held is what holds for a spec in its last stage or before it. A closed spec
-// that left it starts again with no accepted plan.
+// held is what holds for a copy of the spec in its last stage or before it.
 func (c *Checks) held(at SpecCheckout, done bool) accepted {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -158,15 +163,25 @@ func (c *Checks) held(at SpecCheckout, done bool) accepted {
 	switch {
 	case rec == nil:
 		return accepted{}
-	case done && rec.closed != nil && at.ended():
-		return accepted{rec.plan, &rec.closed.SpecDoneAcceptedData}
-	case done:
-		return accepted{rec.plan, rec.done}
-	case rec.left(at.Root):
-		return accepted{}
-	default:
+	case !done && rec.usedUp():
+		return accepted{ended: rec.closed}
+	case !done:
 		return accepted{plan: rec.plan}
+	case !at.ended():
+		return accepted{plan: rec.plan, done: rec.done}
+	case rec.inOneGo(at.Root):
+		return accepted{plan: rec.plan, done: rec.done, closed: true}
+	case rec.closed == nil || rec.closed.LetThrough:
+		return accepted{plan: rec.plan}
+	default:
+		return accepted{plan: rec.closed.plan, done: &rec.closed.SpecDoneAcceptedData, closed: true}
 	}
+}
+
+// inOneGo reports whether the copy came to its end with the yes to leave the stage
+// before, so that the hub was not asked for the last move.
+func (r *specRecord) inOneGo(root string) bool {
+	return r.done != nil && r.done.Closed && !r.usedUp() && (r.closed == nil || r.done.Folder == root)
 }
 
 // kept reports whether the same yes is the newest one already.
@@ -237,7 +252,7 @@ func (c *Checks) acceptPlan(at SpecCheckout, replaces bool, no *refusal) (Accept
 
 	no.gaps(at)
 
-	last := c.held(at, at.done()).plan
+	last := c.held(at, false).plan
 	if last != nil {
 		gone := last.dropped(at.Plan.Rows)
 		for _, r := range gone {
@@ -265,8 +280,12 @@ func (c *Checks) acceptPlan(at SpecCheckout, replaces bool, no *refusal) (Accept
 func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Crossing) (Acceptance, error) {
 	specID := at.Spec.Summary.ID
 
-	if x.Guard == "" || c.waived(at, planRow()) {
+	if x.Guard == "" {
 		return Acceptance{}, nil
+	}
+
+	if c.waived(at, planRow()) {
+		return c.letThrough(at, x), nil
 	}
 
 	no := c.newRefusal(at, x.ToLabel, x.Guard)
@@ -279,13 +298,15 @@ func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Cros
 
 	if held.plan == nil {
 		if slices.Contains(at.Settings.Exempt, specID) {
-			return Acceptance{}, nil
+			return c.letThrough(at, x), nil
 		}
+
+		why, fix := held.ended.noPlan(at)
 
 		return Acceptance{}, &CheckRefusedError{api.CheckRefusal{
 			Error: no.what + " needs an accepted plan", Guard: x.Guard,
-			Missing: []api.CheckMissing{{Row: specguard.RowPlan, Why: "no plan is accepted", QuestionID: no.planQuestion}},
-			Fix:     no.planFix("ink check plan " + specID + " --accept"),
+			Missing: []api.CheckMissing{{Row: specguard.RowPlan, Why: why, QuestionID: no.planQuestion}},
+			Fix:     no.planFix(fix),
 		}}
 	}
 
@@ -329,6 +350,40 @@ func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Cros
 	}
 
 	return Acceptance{kind: EventSpecDoneAccepted, specID: specID, data: data, Closing: true}, nil
+}
+
+// noPlan says why there is no accepted plan and the way out. The close is nil for
+// a spec that was never closed.
+func (r *closing) noPlan(at SpecCheckout) (why, fix string) {
+	fix = "ink check plan " + at.Spec.Summary.ID + " --accept"
+
+	switch {
+	case r == nil:
+		return "no plan is accepted", fix
+	case r.where == "":
+		return "the accepted plan ended when the spec was closed", fix
+	case at.done():
+		return "the spec is closed in " + r.where + ", and this copy stayed behind", "merge that folder's branch: the card moves with the spec's file"
+	default:
+		return "the accepted plan ended when the spec was closed in " + r.where, fix
+	}
+}
+
+// letThrough keeps that the flow closed a spec whose rows nobody judged.
+func (c *Checks) letThrough(at SpecCheckout, x workflowkit.Crossing) Acceptance {
+	if !x.FromDone || !x.Closes {
+		return Acceptance{}
+	}
+
+	data := SpecDoneAcceptedData{
+		SpecID: at.Spec.Summary.ID, Folder: at.Root, Fingerprint: at.Tree.ID, Commit: at.Commit, Rows: []DoneRow{},
+		Closed: true, InDone: true, LetThrough: true,
+	}
+	if c.kept(at, data) {
+		return Acceptance{}
+	}
+
+	return Acceptance{kind: EventSpecDoneAccepted, specID: data.SpecID, data: data}
 }
 
 // gate is the state of the project's own verification, judged among all the
