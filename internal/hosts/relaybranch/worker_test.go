@@ -832,15 +832,18 @@ func TestBranch_FetchStopsAtSizeLimit(t *testing.T) {
 func TestBranch_CutFetchLeavesNothing(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct{ name, flag, said string }{
-		{"network", "ssh-cut", "Connection reset"},
-		{"time limit", "ssh-slow", "took too long"},
+	for _, tc := range []struct {
+		name, flag, said string
+		limit            time.Duration
+	}{
+		{"network", "ssh-cut", "Connection reset", time.Minute}, // never reached: the cut ends it
+		{"time limit", "ssh-slow", "took too long", 2 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			w := newWorld(t)
-			w.git.HostTimeout = 2 * time.Second
+			w.git.HostTimeout = tc.limit
 
 			big := make([]byte, 4<<20)
 			if _, err := rand.Read(big); err != nil {

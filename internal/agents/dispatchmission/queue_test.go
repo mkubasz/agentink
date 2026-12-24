@@ -83,15 +83,20 @@ func waitForStatus(t *testing.T, missions *domain.Missions, id, want string) {
 
 	deadline := time.Now().Add(time.Minute) // git is slow on a busy computer
 	for time.Now().Before(deadline) {
-		if v, ok := missions.Get(id); ok && v.Status == want {
+		v, _ := missions.Get(id)
+		if v.Status == want {
 			return
+		}
+
+		if domain.IsTerminalMissionStatus(v.Status) {
+			break
 		}
 
 		time.Sleep(5 * time.Millisecond)
 	}
 
 	got, _ := missions.Get(id)
-	t.Fatalf("mission %s status=%q, want %q", id, got.Status, want)
+	t.Fatalf("mission %s status=%q (%s), want %q", id, got.Status, got.Reason, want)
 }
 
 func launchBatchForQueueTest(t *testing.T, h *dispatchmission.Handler, count int) []api.MissionView {
