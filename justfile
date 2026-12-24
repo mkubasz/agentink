@@ -766,3 +766,65 @@ k8s-openshell:
     helm upgrade --install openshell oci://quay.io/ai-openshell/charts/openshell --version 0.1.13 \
         --namespace openshell --set server.auth.allowUnauthenticatedUsers=true --wait --timeout 4m
     echo "gateway: openshell.openshell.svc:8080 (mTLS client bundle: secret openshell-client-tls)"
+
+# --- Mobile KMP, Android, and iPad foundation (mobile/, ADR 0043) ---
+
+# Run KMP :shared unit tests (Android host JVM + macOS native with Darwin PrivateRequestsTest).
+mobile-shared-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export JAVA_HOME="${JAVA_HOME:-$([ -d '/Applications/Android Studio.app/Contents/jbr/Contents/Home' ] && echo '/Applications/Android Studio.app/Contents/jbr/Contents/Home' || /usr/libexec/java_home 2>/dev/null || true)}"
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+    standin=""
+    cleanup() { [ -n "$standin" ] && rm -rf "$standin"; }
+    trap cleanup EXIT
+    if [ "$(uname -s)" = "Darwin" ] && ! xcodebuild -version >/dev/null 2>&1; then
+        standin="$(mktemp -d /private/tmp/agentink-xcode.XXXXXX)"
+        export DEVELOPER_DIR="$(mobile/xcode-stand-in.sh "$standin")"
+    fi
+    ./mobile/gradlew -p mobile :shared:checkSwiftErrors :shared:testAndroidHostTest :shared:macosArm64Test --console=plain
+
+# Run Android unit tests across all modules and assemble the debug APK.
+mobile-android-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export JAVA_HOME="${JAVA_HOME:-$([ -d '/Applications/Android Studio.app/Contents/jbr/Contents/Home' ] && echo '/Applications/Android Studio.app/Contents/jbr/Contents/Home' || /usr/libexec/java_home 2>/dev/null || true)}"
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+    ./mobile/gradlew -p mobile \
+        :providers:core:testDebugUnitTest \
+        :providers:tablet:testDebugUnitTest \
+        :providers:onyx:testDebugUnitTest \
+        :ui:components:testDebugUnitTest \
+        :androidApp:testDebugUnitTest \
+        :androidApp:assembleDebug \
+        --console=plain
+
+# Build and install a Shared.xcframework slice (macosx, iphonesimulator, or iphoneos).
+mobile-shared-framework platform="macosx" configuration="Debug":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export JAVA_HOME="${JAVA_HOME:-$([ -d '/Applications/Android Studio.app/Contents/jbr/Contents/Home' ] && echo '/Applications/Android Studio.app/Contents/jbr/Contents/Home' || /usr/libexec/java_home 2>/dev/null || true)}"
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+    standin=""
+    cleanup() { [ -n "$standin" ] && rm -rf "$standin"; }
+    trap cleanup EXIT
+    if [ "{{platform}}" = "macosx" ] && [ "$(uname -s)" = "Darwin" ] && ! xcodebuild -version >/dev/null 2>&1; then
+        standin="$(mktemp -d /private/tmp/agentink-xcode.XXXXXX)"
+        export DEVELOPER_DIR="$(mobile/xcode-stand-in.sh "$standin")"
+    fi
+    mobile/iosApp/build-shared-framework.sh "{{configuration}}" "{{platform}}"
+
+# Build macOS Shared.xcframework slice and run all SwiftPM module tests on macOS.
+mobile-ios-test *args: (mobile-shared-framework "macosx" "Debug")
+    swift test --package-path mobile/iosApp/Packages/AgentInk {{args}}
+
+# Generate mobile/iosApp/AgentInk.xcodeproj from project.yml (requires xcodegen).
+mobile-ios-generate:
+    cd mobile/iosApp && xcodegen generate
+
+# Generate Xcode project and build the iPad Simulator app (requires Xcode.app and xcodegen).
+mobile-ios-build: mobile-ios-generate
+    cd mobile/iosApp && xcodebuild -project AgentInk.xcodeproj -scheme AgentInk -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/DerivedData ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
+
+# Full local mobile verification (KMP shared + Android modules/APK + SwiftPM).
+mobile-check: mobile-shared-test mobile-android-test mobile-ios-test
