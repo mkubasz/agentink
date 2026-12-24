@@ -317,6 +317,10 @@ func (a *App) wireReactors() {
 			msg.Reason = extractDeliveryFailedReason(e.Data)
 		}
 
+		if specdomain.ChangesChecks(e.Type) {
+			msg.Type = eventSpecChecksChanged
+		}
+
 		a.sse.Publish(msg)
 
 		return nil

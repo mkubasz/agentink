@@ -1,0 +1,21 @@
+{
+  "id": "spec-flow",
+  "label": "Spec Flow",
+  "stages": [
+    {"id": "architect", "label": "Architect", "allowed_statuses": ["doing", "blocked"]},
+    {"id": "developer", "label": "Developer", "allowed_statuses": ["doing", "blocked"]},
+    {"id": "qa", "label": "QA", "allowed_statuses": ["doing", "blocked"]},
+    {"id": "done", "label": "Done", "allowed_statuses": ["done"], "terminal": true}
+  ],
+  "transitions": [
+    {"from": "*", "to": "architect"},
+    {"from": "*", "to": "developer", "guards": ["require_accepted_plan"]},
+    {"from": "*", "to": "qa", "guards": ["require_current_checks"]},
+    {"from": "*", "to": "done", "guards": ["require_current_checks"]}
+  ],
+  "checks": {
+    "gate_command": "./hours.sh Monday",
+    "ignore": ["docs/"],
+    "owner_places": ["paid"]
+  }
+}

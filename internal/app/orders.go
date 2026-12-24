@@ -20,6 +20,9 @@ import (
 
 const eventOrdersUpdated = "OrdersUpdated"
 
+// eventSpecChecksChanged tells the panel to read a spec's rows again.
+const eventSpecChecksChanged = "spec_checks_changed"
+
 func (a *App) initOrders() error {
 	store, err := ordersdomain.OpenStore(filepath.Join(a.cfg.DataDir, "orders.json"))
 	if err != nil {

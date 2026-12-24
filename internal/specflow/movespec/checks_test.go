@@ -345,6 +345,18 @@ func TestMoveSpec_ChecksGuards(t *testing.T) {
 	wantMissing(t, s.refused("Done"), "gate stale", "G1 stale")
 }
 
+// A row with the project's own command answers for the gate, as it does in the panel.
+func TestMoveSpec_GateSharesResult(t *testing.T) {
+	t.Parallel()
+
+	plan := strings.Replace(strings.Replace(shopPlan, localOnly, "", 1), "`just open`", "`just gate`", 1)
+	s := openShop(t, "architect", guardedFlow, strings.Replace(plan, "- [ ] 1.", "- [x] 1.", 1))
+	s.mustMove("Developer")
+	wantMissing(t, s.refused("QA"), "gate not run")
+	s.confirm("G1")
+	s.mustMove("QA")
+}
+
 // A move to Developer keeps the plan; without one nothing goes further. A spec
 // that was closed and comes back starts with none.
 func TestMoveSpec_PlanAccepted(t *testing.T) {
@@ -375,6 +387,10 @@ func TestMoveSpec_PlanAccepted(t *testing.T) {
 
 	if n := s.count(domain.EventSpecPlanAccepted); n != 2 {
 		t.Fatalf("the new plan was stored %d times", n-1)
+	}
+
+	if now, err := s.record.Read(t.Context(), s.project.Slug, "INK-7", s.repo); err != nil || !slices.Equal(now.Dropped, []string{"G2"}) {
+		t.Fatalf("the rows that went: %v, %v", now.Dropped, err)
 	}
 
 	s.edit("- [ ] 1.", "- [x] 1.")

@@ -34,6 +34,7 @@ import { directoriesLeft } from '/assets/app/mission-worktree.js';
 import { createKanbanPlansViews } from '/assets/app/kanban-plans.js';
 import { createQuestionDialogController, loadAllRoundDrafts } from '/assets/app/question-dialog.js';
 import { createSpecDialogController } from '/assets/app/spec-dialog.js';
+import { createSpecChecksController } from '/assets/app/spec-checks.js';
 import { createWorkflowEditorController } from '/assets/app/workflow-editor.js';
 import {
   DEFAULT_WORKFLOW,
@@ -1424,6 +1425,15 @@ function wireSSE() {
       scheduleRefresh();
     });
   }
+  for (const evt of ['spec_checks_changed', 'AnswerConfirmed', 'QuestionWithdrawn']) {
+    es.addEventListener(evt, (e) => {
+      try {
+        specChecksCtrl.onHubEvent(JSON.parse(e.data || '{}'));
+      } catch {
+        // A malformed event changes nothing; the rows are read when a spec is opened.
+      }
+    });
+  }
   es.addEventListener('ProjectModulesSet', (e) => {
     try {
       modulesDialog.onModulesChanged(JSON.parse(e.data || '{}').project);
@@ -1584,6 +1594,13 @@ const questionDialogCtrl = createQuestionDialogController({
   askStewardAboutDecision: (q) => stewardController?.askAboutDecision?.(q),
 });
 
+const specChecksCtrl = createSpecChecksController({
+  el,
+  apiFetch,
+  renderInlineMarkdown,
+  openQuestionDialog: (...args) => questionDialogCtrl.openQuestionDialog(...args),
+});
+
 const specDialogCtrl = createSpecDialogController({
   state,
   el,
@@ -1598,6 +1615,7 @@ const specDialogCtrl = createSpecDialogController({
   renderMarkdown,
   openQuestionDialog: (...args) => questionDialogCtrl.openQuestionDialog(...args),
   openCodeInCodeMirror,
+  specChecks: specChecksCtrl,
 });
 
 const missionDialogCtrl = createMissionDialogController({

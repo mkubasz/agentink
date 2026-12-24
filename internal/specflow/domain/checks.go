@@ -114,6 +114,17 @@ func (c *Checks) Apply(e eventlog.Envelope) error {
 	return nil
 }
 
+// ChangesChecks reports whether an event of this type can change what a spec's
+// rows show.
+func ChangesChecks(event string) bool {
+	switch event {
+	case EventCheckRecorded, EventCheckWaiverAsked, EventSpecPlanAccepted, EventSpecDoneAccepted:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Checks) change(project, specID string, do func(*specRecord)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -186,6 +197,35 @@ func (c *Checks) newest(project, specID string, identities []string, fingerprint
 	}
 
 	return last, found
+}
+
+// marks read the row's history: it failed once and was confirmed later, and it
+// showed both on the same code.
+func (c *Checks) marks(at SpecCheckout, row specguard.Row) (caught, unsteady bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	rec := c.specs[checksKey(at.Project, at.Spec.Summary.ID)]
+	if rec == nil {
+		return false, false
+	}
+
+	identities, failed, shown := sharing(at.Rows, row), false, map[string]string{}
+
+	for _, r := range rec.results {
+		if !slices.Contains(identities, r.Identity) {
+			continue
+		}
+
+		failed = failed || r.Outcome == api.CheckFailed
+		caught = caught || failed && r.Outcome == api.CheckConfirmed
+
+		was, seen := shown[r.Fingerprint]
+		unsteady = unsteady || seen && was != r.Outcome
+		shown[r.Fingerprint] = r.Outcome
+	}
+
+	return caught, unsteady
 }
 
 func checksKey(project, specID string) string { return project + "/" + specID }
@@ -342,7 +382,7 @@ func (c *Checks) View(ctx context.Context, at SpecCheckout) api.SpecChecks {
 
 	held := c.held(at, at.done())
 	if held.plan != nil {
-		out.AcceptedAt = &held.plan.at
+		out.AcceptedAt, out.Dropped = &held.plan.at, held.plan.Dropped
 	}
 
 	if held.done != nil && held.done.Closed && strings.EqualFold(at.Spec.Summary.Status, StatusDone) {
@@ -358,8 +398,9 @@ func (c *Checks) View(ctx context.Context, at SpecCheckout) api.SpecChecks {
 
 	out.Rows = c.States(ctx, at)
 
-	for i := range out.Rows {
-		out.Rows[i].Edited = held.plan != nil && held.plan.edited(at.Rows[i])
+	for i, row := range at.Rows {
+		out.Rows[i].Edited = held.plan != nil && held.plan.edited(row)
+		out.Rows[i].Caught, out.Rows[i].Unsteady = c.marks(at, row)
 	}
 
 	return out

@@ -131,6 +131,41 @@ func TestChecks_SurviveRestart(t *testing.T) {
 	}
 }
 
+// The panel hears when a row or a plan may read otherwise.
+func TestChecks_TellThePanel(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	repo := t.TempDir()
+	c, a := startGuarded(t, t.TempDir(), repo)
+
+	srv := httptest.NewServer(a.Handler())
+	t.Cleanup(srv.Close)
+	t.Cleanup(cancel)
+
+	heard := subscribeSSE(ctx, t, srv.URL+"/v1/events")
+
+	move(t, c, "Build")
+	waitForSSEEvent(t, heard, "spec_checks_changed", testProject)
+
+	checks, err := c.SpecChecks(ctx, testProject, "SHOP-1", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	confirmRows(t, c, checks)
+
+	for range checks.Rows {
+		waitForSSEEvent(t, heard, "spec_checks_changed", testProject)
+	}
+
+	writeFile(t, repo, "app.txt", "closed\n")
+	waiveRow(t, c, repo, "G1")
+	waitForSSEEvent(t, heard, "spec_checks_changed", testProject)
+}
+
 // What only the owner may do has no route that an agent can reach.
 func TestOwnerRoutes_WebOnly(t *testing.T) {
 	t.Parallel()

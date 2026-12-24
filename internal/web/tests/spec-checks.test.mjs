@@ -1,0 +1,373 @@
+/* What the hub knows about a spec's gate rows, as the spec's window shows it. The
+   answers have the shapes of SpecChecks and CheckRefusal in internal/platform/api/types.go. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { registerHooks } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { all, button, el, installDocument } from './small-document.mjs';
+
+const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets');
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('/assets/')) {
+      return { shortCircuit: true, url: pathToFileURL(path.join(ASSETS_DIR, specifier.slice('/assets/'.length))).href };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { createSpecChecksController, refusalView } = await import('../assets/app/spec-checks.js');
+const { createSpecDialogController } = await import('../assets/app/spec-dialog.js');
+const { DEFAULT_HUB_EVENTS } = await import('../assets/core/realtime.js');
+
+const FOLDER = '/work/shop';
+const AT = '2026-12-24T10:00:00Z';
+const row = (id, over = {}) => ({
+  id, behaviour: `The shop shows ${id}`, where: 'local', place: 'local', command: `\`just ${id}\``, run: `just ${id}`,
+  runnable: true, identity: `words-of-${id}`, state: 'not run', ...over,
+});
+const result = (over = {}) => ({ basis: 'ran', result_id: 'R1', folder: FOLDER, at: AT, ...over });
+const ROWS = [
+  row('G1', result({ state: 'confirmed', tail: 'ok  shop  0.1s' })),
+  row('G2', result({ state: 'failed', exit_code: 1, tail: 'FAIL: the door is shut' })),
+  row('G3', result({ state: 'stale', last: 'confirmed', changed_files: ['app.txt'] })),
+  row('G4'),
+];
+const checks = (over = {}) => ({
+  project: 'shop', spec_id: 'INK-7', folder: FOLDER, fingerprint: 'aaa', ignore: ['docs/specs/'], rows: ROWS,
+  settings: { gate_command: 'just gate', owner_places: ['paid'] }, accepted_at: AT, ...over,
+});
+
+const settled = () => new Promise((done) => setImmediate(done));
+
+/* A window on a spec whose hub gives `answers` in turn, the last one again and again. */
+async function open(t, answers, { lang = 'en', post } = {}) {
+  const byId = installDocument(t, lang);
+  const calls = [];
+  const asked = [];
+  const list = [answers].flat();
+  const ctrl = createSpecChecksController({
+    el,
+    renderInlineMarkdown: (text) => [String(text)],
+    openQuestionDialog: (id) => asked.push(id),
+    apiFetch: async (url, options = {}) => {
+      calls.push({ url, method: options.method ?? 'GET', body: options.body ? JSON.parse(options.body) : undefined });
+      if (options.method === 'POST') return post(calls.at(-1));
+      const next = list.length > 1 ? list.shift() : list[0];
+      if (next instanceof Error) throw next;
+      return next;
+    },
+  });
+  byId('spec-dialog').open = true;
+  await ctrl.show('shop', 'INK-7');
+  const root = byId('s-checks');
+  return {
+    ctrl, calls, asked, root,
+    note: () => byId('s-checks-note').textContent,
+    text: () => root.textContent,
+    row: (id) => all(root, (n) => n.dataset.row === id)[0],
+    posts: () => calls.filter((c) => c.method === 'POST'),
+    reads: () => calls.filter((c) => c.method === 'GET').length,
+  };
+}
+
+const input = (root) => all(root, (n) => n.tagName === 'INPUT')[0];
+const form = (root) => all(root, (n) => n.tagName === 'FORM')[0];
+
+/* Opens the row's form, writes the reason and sends it with one of its buttons. */
+async function pass(w, id, reason, outcome = 'confirmed') {
+  if (!form(w.row(id))) button(w.row(id), 'Give my own result').listeners.click();
+  const f = form(w.row(id));
+  const field = input(f);
+  field.value = reason;
+  field.listeners.input?.({ target: field });
+  await f.listeners.submit({ preventDefault() {}, submitter: { value: outcome } });
+  await settled();
+}
+
+const refused = (status, error) => Object.assign(new Error(error), { status, body: { error } });
+
+/* ---- what a row says ---- */
+
+test('every row says its state in words, what it rests on and the folder', async (t) => {
+  const w = await open(t, checks());
+  assert.equal(w.calls[0].url, '/v1/projects/shop/specs/INK-7/checks');
+  for (const [id, state] of [['G1', /confirmed/], ['G2', /failed/], ['G3', /stale.*last: confirmed/], ['G4', /not run/]]) {
+    assert.match(w.row(id).textContent, state, id);
+    assert.match(w.row(id).textContent, new RegExp(`The shop shows ${id}`));
+  }
+  for (const id of ['G1', 'G2', 'G3']) {
+    assert.match(w.row(id).textContent, /its command ran/);
+    assert.ok(w.row(id).textContent.includes(FOLDER), id);
+  }
+  assert.doesNotMatch(w.row('G4').textContent, /its command ran/);
+  assert.match(w.row('G2').textContent, /exit code 1/);
+  assert.match(w.row('G2').textContent, /the door is shut/);
+});
+
+test('the same in Polish', async (t) => {
+  const w = await open(t, checks(), { lang: 'pl' });
+  for (const [id, state] of [['G1', /potwierdzone/], ['G2', /nie przeszło/], ['G3', /nieaktualne.*ostatnio: potwierdzone/], ['G4', /nieuruchomione/]]) {
+    assert.match(w.row(id).textContent, state, id);
+  }
+  assert.match(w.row('G1').textContent, /komenda uruchomiona/);
+});
+
+test('what somebody saw and what the owner said are not called a run', async (t) => {
+  const w = await open(t, checks({ rows: [
+    row('G1', result({ state: 'confirmed', basis: 'seen', tail: 'the sign is lit', evidence: [{ path: '.agentink/evidence/INK-7/sign.png', size: 2048, sha256: 'ab' }] })),
+    row('G2', result({ state: 'confirmed', basis: 'owner', tail: 'I bought bread' })),
+  ] }));
+  assert.match(w.row('G1').textContent, /seen, with evidence.*the sign is lit/);
+  assert.match(w.row('G1').textContent, /\.agentink\/evidence\/INK-7\/sign\.png \(2 KB\)/);
+  assert.match(w.row('G2').textContent, /the owner’s word.*I bought bread/);
+  for (const id of ['G1', 'G2']) assert.doesNotMatch(w.row(id).textContent, /command ran|exit code/);
+});
+
+test('a confirmed row claims no more than its command passing on this code', async (t) => {
+  const w = await open(t, checks());
+  const pill = all(w.row('G1'), (n) => n.dataset.state === 'confirmed')[0];
+  assert.equal(pill.getAttribute('title'), 'Its command passed on this code');
+});
+
+test('a stale row names the files that changed, how many more, or that nobody knows', async (t) => {
+  const stale = (over) => row('G1', result({ state: 'stale', last: 'failed', ...over }));
+  let w = await open(t, checks({ rows: [stale({ changed_files: ['a.go', 'b.go'], changed_more: 7 })] }));
+  assert.match(w.row('G1').textContent, /last: failed/);
+  assert.match(w.row('G1').textContent, /changed since: a\.go, b\.go and 7 more/);
+  w = await open(t, checks({ rows: [stale({ changed_unknown: true })] }));
+  assert.match(w.row('G1').textContent, /which files changed is no longer known/);
+});
+
+test('history stands beside the state and does not replace it', async (t) => {
+  const w = await open(t, checks({ rows: [
+    row('G1', result({ state: 'confirmed', caught: true })),
+    row('G2', result({ state: 'failed', unsteady: true })),
+    row('G3', { edited: true }),
+    row('G4', result({ state: 'confirmed' })),
+  ] }));
+  assert.match(w.row('G1').textContent, /confirmed.*caught: it failed before it was confirmed/);
+  assert.match(w.row('G2').textContent, /failed.*unsteady: it passed and failed on the same code/);
+  assert.match(w.row('G3').textContent, /not run.*edited after the plan was accepted/);
+  assert.doesNotMatch(w.row('G4').textContent, /caught|unsteady|edited/);
+});
+
+test('the plan says when it was accepted and which rows went', async (t) => {
+  let w = await open(t, checks({ dropped: ['G8', 'G9'] }));
+  assert.match(w.text(), /Plan accepted/);
+  assert.match(w.text(), /no longer in the plan: G8, G9/);
+  w = await open(t, checks({ accepted_at: undefined }));
+  assert.match(w.text(), /No accepted plan/);
+  assert.doesNotMatch(w.text(), /no longer in the plan/);
+  w = await open(t, checks({ accepted_at: undefined, plan_waiver: { row: 'plan', question_id: 'q1', state: 'waived', answered_at: AT } }));
+  assert.match(w.text(), /The owner lets this spec go on without a plan/);
+});
+
+test('a waiver says where the question stands, and one that waits opens it', async (t) => {
+  const waiver = (state, over = {}) => ({ row: 'G1', question_id: `q-${state}`, state, why: 'no printer here', asked_at: AT, ...over });
+  const w = await open(t, checks({ rows: [
+    row('G1', { waiver: waiver('waiting') }),
+    row('G2', { state: 'waived', last: 'waived', at: AT, changed_files: ['app.txt'], waiver: waiver('waived', { answered_at: AT }) }),
+    row('G3', { waiver: waiver('refused', { answered_at: AT }) }),
+  ] }));
+  assert.match(w.row('G1').textContent, /not run.*no printer here/);
+  button(w.row('G1'), 'Answer the question').listeners.click();
+  assert.deepEqual(w.asked, ['q-waiting']);
+  assert.match(w.row('G2').textContent, /waived by the owner/);
+  assert.doesNotMatch(w.row('G2').textContent, /last:/);
+  assert.match(w.row('G2').textContent, /changed since: app\.txt/);
+  assert.match(w.row('G3').textContent, /the owner wants it checked/);
+  assert.equal(button(w.row('G3'), 'Answer the question'), undefined);
+});
+
+test('a closed spec shows what it was closed with, and takes no result', async (t) => {
+  const w = await open(t, checks({ closed: true, rows: [row('G1', { state: 'confirmed', basis: 'ran', at: AT })] }));
+  assert.match(w.text(), /as they stood when the spec was closed/);
+  assert.match(w.row('G1').textContent, /confirmed/);
+  assert.equal(button(w.row('G1'), 'Give my own result'), undefined);
+});
+
+test('a spec with no rows and a hub that cannot read them are said, not left empty', async (t) => {
+  let w = await open(t, checks({ rows: [], accepted_at: undefined }));
+  assert.match(w.text(), /has no gate rows/);
+  w = await open(t, refused(400, 'specflow: not a checkout'));
+  assert.match(w.text(), /could not be read: specflow: not a checkout/);
+});
+
+/* ---- the owner's own result ---- */
+
+test('a result of the owner needs a reason', async (t) => {
+  const w = await open(t, checks(), { post: () => assert.fail('sent') });
+  await pass(w, 'G3', '   ');
+  assert.equal(w.posts().length, 0);
+  assert.match(w.row('G3').textContent, /Say why/);
+  assert.equal(input(w.row('G3')).getAttribute('aria-invalid'), 'true');
+  assert.equal(input(w.row('G3')).getAttribute('maxlength'), '500');
+});
+
+test('it is sent for the row and the code on the screen, and read back', async (t) => {
+  const after = checks({ rows: ROWS.map((r) => (r.id === 'G3' ? row('G3', result({ state: 'confirmed', basis: 'owner', tail: 'I looked' })) : r)) });
+  const w = await open(t, [checks(), after], { post: () => after.rows[2] });
+  await pass(w, 'G3', ' I looked ');
+  assert.deepEqual(w.posts(), [{
+    url: '/v1/projects/shop/specs/INK-7/checks/G3/pass', method: 'POST',
+    body: { folder: FOLDER, fingerprint: 'aaa', identity: 'words-of-G3', outcome: 'confirmed', reason: 'I looked' },
+  }]);
+  assert.match(w.row('G3').textContent, /confirmed.*the owner’s word.*I looked/);
+  assert.equal(form(w.row('G3')), undefined);
+  assert.match(w.note(), /G3/);
+});
+
+test('the owner can also say that it does not work', async (t) => {
+  const w = await open(t, checks(), { post: () => ROWS[1] });
+  await pass(w, 'G1', 'the door is shut', 'failed');
+  assert.equal(w.posts()[0].body.outcome, 'failed');
+});
+
+test('when the code changed under the window the rows are read again and the reason is kept', async (t) => {
+  let answer = () => { throw refused(409, 'recordcheck: the code changed since it was looked at: look again'); };
+  const w = await open(t, [checks(), checks({ fingerprint: 'bbb' })], { post: () => answer() });
+  await pass(w, 'G4', 'I looked');
+  assert.equal(w.reads(), 2);
+  assert.match(w.row('G4').textContent, /changed in the meantime.*look again/i);
+  assert.equal(input(w.row('G4')).value, 'I looked');
+  answer = () => ROWS[0];
+  await pass(w, 'G4', 'I looked again');
+  assert.equal(w.posts()[1].body.fingerprint, 'bbb');
+});
+
+test('any other refusal is shown and nothing is read again', async (t) => {
+  const w = await open(t, checks(), { post: () => { throw refused(403, 'only on this machine'); } });
+  await pass(w, 'G4', 'I looked');
+  assert.match(w.row('G4').textContent, /only on this machine/);
+  assert.equal(input(w.row('G4')).value, 'I looked');
+  assert.equal(w.reads(), 1);
+});
+
+test('two clicks send one result', async (t) => {
+  let done;
+  const w = await open(t, checks(), { post: () => new Promise((ok) => { done = () => ok(ROWS[0]); }) });
+  button(w.row('G4'), 'Give my own result').listeners.click();
+  const f = form(w.row('G4'));
+  input(f).value = 'I looked';
+  const send = () => f.listeners.submit({ preventDefault() {}, submitter: { value: 'confirmed' } });
+  const both = [send(), send()];
+  await settled();
+  done();
+  await Promise.all(both);
+  assert.equal(w.posts().length, 1);
+});
+
+/* ---- staying current ---- */
+
+test('a result from elsewhere is read, for this spec and while the window is open', async (t) => {
+  const w = await open(t, checks());
+  const hear = async (msg) => { w.ctrl.onHubEvent(msg); await settled(); };
+  await hear({ project: 'shop', subject: 'spec/INK-7' });
+  assert.equal(w.reads(), 2);
+  await hear({ project: 'shop', subject: 'question/q1' });
+  assert.equal(w.reads(), 3);
+  await hear({ project: 'shop', subject: 'spec/INK-8' });
+  await hear({ project: 'bakery', subject: 'spec/INK-7' });
+  document.getElementById('spec-dialog').open = false;
+  await hear({ project: 'shop', subject: 'spec/INK-7' });
+  assert.equal(w.reads(), 3);
+});
+
+test('many results at once are read once more, not once each', async (t) => {
+  const w = await open(t, checks());
+  for (let i = 0; i < 9; i++) w.ctrl.onHubEvent({ project: 'shop', subject: 'spec/INK-7' });
+  await settled();
+  await settled();
+  assert.equal(w.reads(), 3);
+});
+
+test('a form the owner is writing in is not redrawn under their hands', async (t) => {
+  const w = await open(t, [checks(), checks({ fingerprint: 'bbb' })]);
+  button(w.row('G4'), 'Give my own result').listeners.click();
+  const field = input(w.row('G4'));
+  w.ctrl.onHubEvent({ project: 'shop', subject: 'spec/INK-7' });
+  await settled();
+  assert.equal(input(w.row('G4')), field);
+  assert.match(w.note(), /changed/);
+  button(w.row('G4'), 'Cancel').listeners.click();
+  await settled();
+  assert.equal(form(w.row('G4')), undefined);
+  assert.equal(w.reads(), 2);
+});
+
+test('a slow answer about one spec is not drawn over another', async (t) => {
+  const byId = installDocument(t, 'en');
+  const waiting = [];
+  const ctrl = createSpecChecksController({
+    el, renderInlineMarkdown: (s) => [String(s)], openQuestionDialog() {},
+    apiFetch: (url) => new Promise((ok) => waiting.push([url, ok])),
+  });
+  byId('spec-dialog').open = true;
+  const first = ctrl.show('shop', 'INK-7');
+  const second = ctrl.show('shop', 'INK-8');
+  assert.deepEqual(waiting.map(([url]) => url), ['/v1/projects/shop/specs/INK-7/checks', '/v1/projects/shop/specs/INK-8/checks']);
+  waiting[1][1](checks({ spec_id: 'INK-8', rows: [row('H1')] }));
+  waiting[0][1](checks());
+  await Promise.all([first, second]);
+  assert.match(byId('s-checks').textContent, /H1/);
+  assert.doesNotMatch(byId('s-checks').textContent, /G1/);
+});
+
+/* app.js runs only as a whole page, so its listeners are read as text. */
+test('the panel hears that rows changed, and that a question about one was answered', () => {
+  const app = readFileSync(path.join(ASSETS_DIR, 'app.js'), 'utf8');
+  const listened = /for \(const evt of \[([^\]]*'spec_checks_changed'[^\]]*)\]\)/.exec(app)?.[1] ?? '';
+  for (const type of ['spec_checks_changed', 'AnswerConfirmed', 'QuestionWithdrawn']) {
+    assert.ok(DEFAULT_HUB_EVENTS.includes(type), type);
+    assert.ok(listened.includes(`'${type}'`), `app.js listens to ${type}`);
+  }
+});
+
+/* ---- a refused move ---- */
+
+const REFUSAL = {
+  error: 'INK-7 -> QA needs 1 plan correction and 1 more result', guard: 'require_current_checks',
+  missing: [
+    { row: 'plan', why: 'line 9: task 2 is not ticked' },
+    { row: 'gate', state: 'stale', last: 'confirmed', at: AT, changed_files: ['app.txt', 'justfile'], changed_more: 3 },
+  ],
+  fix: ['finish task 2 and tick it', 'ink check run INK-7 gate'],
+};
+
+test('a refused move names what is missing and how to get it', (t) => {
+  installDocument(t, 'en');
+  const view = el('div', {}, ...refusalView(el, REFUSAL));
+  assert.match(view.textContent, /needs 1 plan correction and 1 more result/);
+  assert.match(view.textContent, /plan: line 9: task 2 is not ticked/);
+  assert.match(view.textContent, /gate: stale, last: confirmed.*changed since: app\.txt, justfile and 3 more/);
+  assert.match(view.textContent, /ink check run INK-7 gate/);
+  assert.equal(refusalView(el, { error: 'the spec changed' }), null);
+  assert.equal(refusalView(el, null), null);
+});
+
+test('the window of the spec shows that refusal, and reads its rows when it opens', async (t) => {
+  const byId = installDocument(t, 'en');
+  const shown = [];
+  const wf = { stages: [{ id: 'developer', label: 'Developer', allowed_statuses: ['doing'] }] };
+  const ctrl = createSpecDialogController({
+    state: {}, el, showBanner: assert.fail, refreshAll: async () => {},
+    workflowForProject: () => wf, findWorkflowStage: () => wf.stages[0], stageAllowedStatuses: () => ['doing'],
+    visibleSpecTags: () => [], renderInlineMarkdown: (s) => [String(s)], renderMarkdown: (s) => [String(s)],
+    openQuestionDialog() {}, openCodeInCodeMirror() {},
+    specChecks: { show: async (...spec) => { shown.push(spec); } },
+    apiFetch: async (_url, options) => {
+      if (options?.method === 'POST') throw Object.assign(new Error(REFUSAL.error), { status: 409, body: REFUSAL });
+      return { project: 'shop', id: 'INK-7', title: 'A shop', step: 'developer', column: 'Developer', status: 'doing', spec_hash: 'h', path: 'docs/specs/INK-7.md' };
+    },
+  });
+  await ctrl.openSpecDialog('shop', 'INK-7');
+  assert.deepEqual(shown, [['shop', 'INK-7']]);
+  await ctrl.submitSpecMove({ preventDefault() {} });
+  assert.equal(byId('s-action-error').hidden, false);
+  assert.match(byId('s-action-error').textContent, /ink check run INK-7 gate/);
+});

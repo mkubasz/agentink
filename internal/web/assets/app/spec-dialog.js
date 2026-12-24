@@ -2,6 +2,7 @@
    linked open questions, log append, and collapsible agent context. */
 
 import { setChildren } from '/assets/core/dom.js';
+import { refusalView } from '/assets/app/spec-checks.js';
 
 function tx(en, pl) {
   return document.documentElement.lang === 'pl' ? pl : en;
@@ -33,6 +34,7 @@ export function createSpecDialogController(ctx) {
     renderMarkdown,
     openQuestionDialog,
     openCodeInCodeMirror,
+    specChecks,
   } = ctx;
 
   function syncStatusOptionsForColumn(column, preferredStatus, wfOverride) {
@@ -256,6 +258,7 @@ export function createSpecDialogController(ctx) {
       const agentCtxEl = document.getElementById('s-agent-context');
       if (agentCtxEl) agentCtxEl.open = false;
       if (dialog && !dialog.open) dialog.showModal();
+      void specChecks.show(detail.project, detail.id);
     } catch (err) {
       showBanner(tx(`Could not open spec ${id}: ${err.message}`, `Nie udało się otworzyć speca ${id}: ${err.message}`), 'error');
     }
@@ -282,10 +285,11 @@ export function createSpecDialogController(ctx) {
       const fresh = await apiFetch(`/v1/projects/${encodeURIComponent(sp.project)}/specs/${encodeURIComponent(sp.id)}`);
       state.activeSpec = fresh;
       renderSpecDialog(fresh);
+      void specChecks.refresh();
       await refreshAll();
     } catch (err) {
       if (errBox) {
-        errBox.textContent = err.message;
+        errBox.replaceChildren(...(refusalView(el, err.body) ?? [document.createTextNode(err.message)]));
         errBox.hidden = false;
       }
     }

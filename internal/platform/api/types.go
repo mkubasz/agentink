@@ -355,6 +355,10 @@ type CheckRow struct {
 	Reason string `json:"reason,omitempty"`
 	// Edited says that the row reads otherwise than in the accepted plan.
 	Edited bool `json:"edited,omitempty"`
+	// Caught says that the row failed once and was confirmed later, Unsteady that
+	// it showed both on the same code. Neither changes the state.
+	Caught   bool `json:"caught,omitempty"`
+	Unsteady bool `json:"unsteady,omitempty"`
 	// Last is the state of a stale row's newest result.
 	Last     string     `json:"last,omitempty"`
 	Basis    string     `json:"basis,omitempty"`
@@ -389,6 +393,8 @@ type SpecChecks struct {
 	Settings WorkflowChecks `json:"settings"`
 	// AcceptedAt is when the plan was accepted; nil when no accepted plan holds.
 	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+	// Dropped are the rows of the plan before that the accepted one no longer has.
+	Dropped []string `json:"dropped,omitempty"`
 	// PlanWaiver is the owner's leave to build without an accepted plan.
 	PlanWaiver *CheckWaiver `json:"plan_waiver,omitempty"`
 	// Closed says that the rows stand as they did when the spec was closed.

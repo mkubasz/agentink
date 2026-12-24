@@ -718,6 +718,33 @@ qa-inkd-offline port="18092" data="/private/tmp/agentink-qa-offline": build
       --rex-bin off \
       --steward-offline
 
+# Start an isolated offline inkd with a spec whose rows are confirmed, failed, stale and not run, for browser QA of the checks.
+qa-checks port="18093": build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    unset AGENTINK_MISSION_ID AGENTINK_PROJECT AGENTINK_SOCKET AGENTINK_DATA
+    dir=$(mktemp -d /private/tmp/ink-qa.XXXXXX)
+    shop="$dir/shop"
+    ink=("$PWD/bin/ink" --socket "$dir/s")
+    cp -R e2e/testdata/evidence "$shop"
+    git -C "$shop" init -q -b main
+    git -C "$shop" add .
+    git -C "$shop" -c user.name=qa -c user.email=qa@example.com commit -qm "a shop"
+    ./bin/inkd --data "$dir/data" --socket "$dir/s" --http-listen "127.0.0.1:{{port}}" \
+      --webdav-listen off --render off --obsidian-backup off --rex-bin off --steward-offline \
+      >"$dir/inkd.log" 2>&1 &
+    hub=$!
+    trap 'kill "$hub" 2>/dev/null || true; wait "$hub" 2>/dev/null || true; rm -rf "$dir"' EXIT
+    for _ in $(seq 100); do "${ink[@]}" status >/dev/null 2>&1 && break; sleep 0.1; done
+    "${ink[@]}" project add "$shop" --slug shop
+    cd "$shop"
+    "${ink[@]}" spec move SHP-21 Developer
+    "${ink[@]}" check run SHP-21 G3
+    echo "Sunday is not decided" >> hours.txt
+    "${ink[@]}" check run SHP-21 G1 G2 || true
+    echo "SHP-21 is at http://127.0.0.1:{{port}}/ ; its code is $shop/hours.txt ; Ctrl-C ends and removes it"
+    wait "$hub"
+
 
 # --- Kubernetes: k3d / k3s / k8s (ADR 0027, deploy/k8s/README.md) ---
 

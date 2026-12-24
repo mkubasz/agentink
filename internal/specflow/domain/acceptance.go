@@ -276,11 +276,10 @@ func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Cros
 	}
 
 	if !x.ToDone {
-		at.Rows = slices.DeleteFunc(at.Rows, func(r specguard.Row) bool { return r.ID != specguard.RowGate })
-
 		no.gaps(at)
 		no.tasks(at.Plan.Tasks, held.plan.Tasks)
-		no.rows(specID, c.States(ctx, at))
+
+		no.rows(specID, c.gate(ctx, at))
 
 		return Acceptance{}, no.err()
 	}
@@ -310,6 +309,17 @@ func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Cros
 	}
 
 	return Acceptance{EventSpecDoneAccepted, specID, data}, nil
+}
+
+// gate is the state of the project's own verification, judged among all the
+// rows: one with the same command answers for it.
+func (c *Checks) gate(ctx context.Context, at SpecCheckout) []api.CheckRow {
+	i := slices.IndexFunc(at.Rows, func(r specguard.Row) bool { return r.ID == specguard.RowGate })
+	if i < 0 {
+		return nil
+	}
+
+	return []api.CheckRow{c.state(ctx, at, at.Rows[i])}
 }
 
 // refusal gathers what a move lacks.

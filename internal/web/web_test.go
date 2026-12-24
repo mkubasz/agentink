@@ -447,6 +447,7 @@ func appModules() []string {
 		"/assets/app/kanban-plans.js",
 		"/assets/app/question-dialog.js",
 		"/assets/app/spec-dialog.js",
+		"/assets/app/spec-checks.js",
 		"/assets/app/orders.js",
 		"/assets/app/mission-review.js",
 		"/assets/app/mission-waiting.js",
