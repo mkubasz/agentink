@@ -250,3 +250,23 @@ func TestBuildTransformPromptTargetsAgents(t *testing.T) {
 		t.Fatalf("expected user notes embedded in prompt")
 	}
 }
+
+// Only a spec that is done and goes back is reopened.
+func TestCrossingOf_Reopens(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		step, status, to string
+		want             bool
+	}{
+		{stageDone, statusDone, stageDeveloper, true},
+		{stageDone, "doing", stageDeveloper, false},
+		{stageDone, statusDone, stageDone, false},
+		{stageQA, "doing", stageDeveloper, false},
+	} {
+		x, err := CrossingOf(defaultSpecFlowWorkflow(), c.step, c.status, c.to, "doing")
+		if err != nil || x.Reopens != c.want {
+			t.Errorf("%s/%s -> %s: %v, %v", c.step, c.status, c.to, x.Reopens, err)
+		}
+	}
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/domain"
 	"github.com/mkubasz/agentink/internal/specflow/movespec"
 	"github.com/mkubasz/agentink/internal/specflow/recordcheck"
+	"github.com/mkubasz/agentink/internal/specflow/recordreview"
 )
 
 const (
@@ -154,7 +155,9 @@ func (s *shop) edit(old, updated string) {
 }
 
 // to moves the spec as a person does in the panel.
-func (s *shop) to(column string) error {
+func (s *shop) to(column string) error { return s.toAs(column, "") }
+
+func (s *shop) toAs(column, status string) error {
 	s.t.Helper()
 
 	text := s.spec()
@@ -167,7 +170,7 @@ func (s *shop) to(column string) error {
 	s.specs.UpsertSpec(testProject, parsed)
 
 	_, err := s.move.Handle(context.Background(), testProject, "INK-7", api.MoveSpecRequest{
-		SpecHash: domain.SpecHash([]byte(text)), Column: column,
+		SpecHash: domain.SpecHash([]byte(text)), Column: column, Status: status,
 	})
 	if err != nil && s.spec() != text {
 		s.t.Fatalf("a refused move wrote the spec:\n%s", s.spec())
@@ -342,8 +345,9 @@ func TestMoveSpec_ChecksGuards(t *testing.T) {
 	s.edit(s.spec()[strings.Index(s.spec(), "## Plan"):strings.Index(s.spec(), "## Log")], "")
 	s.write("docs/notes.md", "a note\n")
 	s.mustMove("Done")
+	s.mustMove("Done")
 
-	if s.count(domain.EventSpecDoneAccepted) != 1 {
+	if s.count(domain.EventSpecDoneAccepted) != 2 { // the move there, and those within it
 		t.Fatalf("an equal acceptance was stored again: %v", s.stored)
 	}
 
@@ -442,7 +446,7 @@ func TestMoveSpec_WaivedRows(t *testing.T) {
 	s.edit(s.spec()[strings.Index(s.spec(), "## Plan"):strings.Index(s.spec(), "## Log")], "")
 	s.mustMove("Done")
 
-	if n := s.count(domain.EventSpecDoneAccepted); n != 1 {
+	if n := s.count(domain.EventSpecDoneAccepted); n != 2 {
 		t.Fatalf("%d acceptances: %v", n, s.stored)
 	}
 }
@@ -483,19 +487,19 @@ func TestMoveSpec_WaivedPlan(t *testing.T) {
 func TestMoveSpec_FreeAsBefore(t *testing.T) {
 	t.Parallel()
 
-	noPlan := "## Log\n- 2026-12-24 10:00 — spec opened\n"
+	bare := "## Log\n- 2026-12-24 10:00 — spec opened\n"
 
-	plain := openShop(t, "architect", "", noPlan)
+	plain := openShop(t, "architect", "", bare)
 	for _, column := range []string{"Developer", "QA", "Done", "Developer"} {
 		plain.mustMove(column)
 	}
 
-	back := openShop(t, "qa", guardedFlow, noPlan)
+	back := openShop(t, "qa", guardedFlow, bare)
 	back.mustMove("QA")
 	back.mustMove("Developer")
 	back.mustMove("Backlog")
 
-	exempt := openShop(t, "developer", strings.Replace(guardedFlow, "INK-9", "INK-7", 1), noPlan)
+	exempt := openShop(t, "developer", strings.Replace(guardedFlow, "INK-9", "INK-7", 1), bare)
 	exempt.mustMove("QA")
 	exempt.mustMove("Done")
 
@@ -506,7 +510,7 @@ func TestMoveSpec_FreeAsBefore(t *testing.T) {
 	}
 
 	// A settings file that is wrong refuses every move, as before.
-	broken := openShop(t, "qa", strings.Replace(guardedFlow, `"gate_command":"just gate",`, "", 1), noPlan)
+	broken := openShop(t, "qa", strings.Replace(guardedFlow, `"gate_command":"just gate",`, "", 1), bare)
 	if err := broken.to("Developer"); !errors.Is(err, domain.ErrInvalidWorkflow) {
 		t.Fatalf("no gate_command: %v", err)
 	}
@@ -546,11 +550,13 @@ func confirmed(t *testing.T) *shop {
 	return s
 }
 
-func (s *shop) ready(folder string) error {
+func (s *shop) ready(folder string) error { return s.readyAs(folder, "done") }
+
+func (s *shop) readyAs(folder, status string) error {
 	s.t.Helper()
 
 	_, err := acceptplan.New(s.bus, fakeProjects{s.project}, s.checks, nil).HandleReady(s.t.Context(), testProject, "INK-7",
-		acceptplan.Ready{Folder: folder, For: "done", Status: "done"})
+		acceptplan.Ready{Folder: folder, For: "done", Status: status})
 
 	return err
 }
@@ -588,16 +594,88 @@ func (s *shop) read(folder string) api.SpecChecks {
 	return got
 }
 
+// cut takes the plan out of the spec, as the close does.
+func (s *shop) cut() {
+	s.t.Helper()
+	s.edit(s.spec()[strings.Index(s.spec(), "## Plan"):strings.Index(s.spec(), "## Log")], "")
+}
+
+// in does something in another folder than the project's own.
+func (s *shop) in(folder string, do func()) {
+	own := s.repo
+	s.repo = folder
+
+	do()
+
+	s.repo = own
+}
+
+// worktree is one of the project's, where every row is confirmed as well.
+func (s *shop) worktree() string {
+	s.t.Helper()
+	s.git("add", ".")
+	s.git("commit", "-qm", "built")
+
+	tree := filepath.Join(s.t.TempDir(), "tree")
+	s.git("worktree", "add", "-q", tree)
+	s.confirmIn(tree, "gate")
+	s.confirmIn(tree, "G1")
+
+	return tree
+}
+
+// flowCloses does in the folder what the flow does: Done with the plan whole, the
+// plan cut, then the status.
+func (s *shop) flowCloses(folder string) {
+	s.t.Helper()
+
+	s.in(folder, func() {
+		if err := s.readyAs(folder, "doing"); err != nil {
+			s.t.Fatal(err)
+		}
+
+		s.edit("step: qa", "step: done")
+		s.cut()
+
+		if err := s.ready(folder); err != nil {
+			s.t.Fatal(err)
+		}
+
+		s.edit("status: doing", "status: done")
+	})
+}
+
+func (s *shop) mustBeClosed(want bool) {
+	s.t.Helper()
+
+	now := s.read(s.repo)
+	if now.Closed != want {
+		s.t.Fatalf("closed %v, want %v: %+v", now.Closed, want, now.Rows)
+	}
+
+	for _, r := range now.Rows {
+		if want && r.State != api.CheckConfirmed {
+			s.t.Fatalf("closed with %s %s", r.ID, r.State)
+		}
+	}
+}
+
+const noPlan = "needs an accepted plan"
+
 // A yes to the close is not the close: until the spec has moved, its plan holds.
 func TestMoveSpec_ReadyIsNoClose(t *testing.T) {
 	t.Parallel()
 
 	s := confirmed(t)
 
-	for range 2 {
+	for range 3 {
 		if err := s.ready(s.repo); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	if n := s.count(domain.EventSpecDoneAccepted); n != 1 {
+		t.Fatalf("the same yes was stored %d times", n)
 	}
 
 	if now := s.read(s.repo); now.Closed || now.AcceptedAt == nil {
@@ -607,15 +685,280 @@ func TestMoveSpec_ReadyIsNoClose(t *testing.T) {
 	s.mustMove("Developer")
 	s.mustMove("QA")
 	s.mustMove("Done")
+	s.mustBeClosed(true)
+}
 
-	if now := s.read(""); !now.Closed {
-		t.Fatalf("not closed: %+v", now)
+// So it is for a table that is no longer the accepted one: a row in other words,
+// a row the owner let go. A row that goes after the yes is still missed.
+func TestMoveSpec_ReadyOfAChangedTable(t *testing.T) {
+	t.Parallel()
+
+	const lit = "| G2 | It is lit | local | `just lit` | — |\n"
+
+	open := func() *shop {
+		s := openShop(t, "architect", guardedFlow, strings.Replace(strings.Replace(shopPlan, "- [ ] 1.", "- [x] 1.", 1), localOnly, lit, 1))
+		s.mustMove("Developer")
+		s.confirm("gate")
+		s.edit("The shop is open |", "The shop is open all day |")
+		s.confirm("G1")
+
+		return s
+	}
+	twice := func(s *shop) {
+		t.Helper()
+
+		for range 2 {
+			if err := s.ready(s.repo); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	s := open()
+	s.confirm("G2")
+	twice(s)
+	s.edit(lit, "")
+	wantMissing(t, s.refused("Done"), "G2")
+
+	if _, err := acceptplan.New(s.bus, fakeProjects{s.project}, s.checks, nil).Handle(t.Context(), testProject, "INK-7", acceptplan.Command{Folder: s.repo}); err == nil {
+		t.Fatal("a plan without G2 was accepted")
+	}
+
+	s = open()
+	s.edit(lit, "")
+	s.allow(s.ask("G2"))
+	twice(s)
+
+	tree := s.worktree()
+	s.mustMove("Done")
+
+	if err := s.ready(tree); err != nil {
+		t.Fatalf("the worktree's copy: %v", err)
 	}
 }
 
-// The flow closes a spec in its worktree, where the hub sees no move, and cuts
-// the plan. When it comes back there it starts with no accepted plan.
+// The flow closes a spec in its worktree, where the hub sees no move. When it
+// comes back there it starts with no accepted plan, also with the old one put back.
 func TestMoveSpec_ReopenedInAWorktree(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	tree := s.worktree()
+	whole := s.spec()
+	s.flowCloses(tree)
+
+	if now := s.read(tree); !now.Closed {
+		t.Fatalf("not closed: %+v", now)
+	}
+
+	s.in(tree, func() { s.write(shopSpec, whole) })
+
+	if got := refusalOf(t, s.ready(tree)); !strings.Contains(got.Error, noPlan) {
+		t.Fatalf("a reopened spec: %+v", got)
+	}
+
+	if now := s.read(s.repo); now.AcceptedAt == nil {
+		t.Fatal("the copy that stayed behind lost its plan")
+	}
+
+	s.accept(tree)
+
+	if err := s.ready(tree); err != nil {
+		t.Fatalf("with a new plan: %v", err)
+	}
+}
+
+// The yes to the last move is stored though the hub heard the same one before the
+// spec stood there, or closed the spec itself in its own folder.
+func TestMoveSpec_ClosedByTheFlowAsWell(t *testing.T) {
+	t.Parallel()
+
+	for name, before := range map[string]func(s *shop, tree string){
+		"asked at QA": func(s *shop, tree string) {
+			if err := s.ready(tree); err != nil {
+				t.Fatal(err)
+			}
+
+			s.in(tree, func() { s.edit("step: qa", "step: done") })
+		},
+		"closed by the hub": func(s *shop, tree string) {
+			s.mustMove("Done")
+			s.in(tree, func() { s.edit("step: qa", "step: done") })
+		},
+		"closed in the project's folder too": func(s *shop, tree string) {
+			s.mustMove("Done")
+
+			if err := s.ready(s.repo); err != nil {
+				t.Fatal(err)
+			}
+
+			s.in(tree, func() { s.edit("step: qa", "step: done") })
+		},
+	} {
+		s := confirmed(t)
+		tree, whole := s.worktree(), s.spec()
+		before(s, tree)
+
+		if err := s.ready(tree); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		s.in(tree, func() { s.write(shopSpec, whole) })
+
+		if err := s.ready(tree); err == nil || !strings.Contains(err.Error(), noPlan) {
+			t.Fatalf("%s: got %v, want a refusal; yeses %d", name, err, s.count(domain.EventSpecDoneAccepted))
+		}
+	}
+}
+
+// The hub's own move back opens a spec again, whoever closed it and however.
+func TestMoveSpec_ReopenedByTheHub(t *testing.T) {
+	t.Parallel()
+
+	for name, end := range map[string]func(*shop){
+		"by the hub":  func(s *shop) { s.mustMove("Done") },
+		"by the flow": func(s *shop) { s.flowCloses(s.repo) },
+		"at one go": func(s *shop) {
+			if err := s.ready(s.repo); err != nil {
+				t.Fatal(err)
+			}
+
+			s.edit("step: qa\nstatus: doing", "step: done\nstatus: done")
+		},
+		"in a worktree": func(s *shop) { s.flowCloses(s.worktree()) },
+	} {
+		s := confirmed(t)
+		whole := strings.Replace(s.spec(), "step: qa", "step: developer", 1)
+		end(s)
+		s.mustMove("Developer")
+		s.write(shopSpec, whole)
+
+		if got := refusalOf(t, s.ready(s.repo)); !strings.Contains(got.Error, noPlan) {
+			t.Fatalf("closed %s: %+v", name, got)
+		}
+	}
+}
+
+// A spec in its last stage that is not done yet can go back with its plan.
+func TestMoveSpec_BackBeforeTheClose(t *testing.T) {
+	t.Parallel()
+
+	s := openShop(t, "architect", strings.Replace(guardedFlow, `"allowed_statuses":["done"]`, `"allowed_statuses":["doing","done"]`, 1),
+		strings.Replace(strings.Replace(shopPlan, localOnly, "", 1), "- [ ] 1.", "- [x] 1.", 1))
+	s.mustMove("Developer")
+	s.confirm("gate")
+	s.confirm("G1")
+
+	for range 2 { // from the stage before, and again when it stands there
+		if err := s.readyAs(s.repo, "doing"); err != nil {
+			t.Fatal(err)
+		}
+
+		s.write(shopSpec, strings.Replace(s.spec(), "step: developer", "step: done", 1))
+	}
+
+	s.mustMove("Developer")
+
+	if err := s.toAs("Done", "doing"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.mustMove("Developer")
+	s.mustMove("QA")
+}
+
+// Closed in the panel, a spec that was built in a worktree is closed for whoever
+// asks, and stays so while the copy in the worktree goes on with its plan.
+func TestMoveSpec_ClosedInThePanel(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	tree := s.worktree()
+	s.mustMove("Done")
+	s.leveled()
+	s.write("other.txt", "the project went on\n")
+
+	if now := s.read(""); !now.Closed || now.Folder == tree {
+		t.Fatalf("closed %v in %s", now.Closed, now.Folder)
+	}
+
+	if err := s.readyAs(tree, "doing"); err != nil {
+		t.Fatalf("the worktree's copy: %v", err)
+	}
+
+	s.mustBeClosed(true)
+	s.flowCloses(tree)
+	s.mustBeClosed(true)
+	s.mustMove("Developer")
+
+	if got := s.refused("QA"); !strings.Contains(got.Error, noPlan) {
+		t.Fatalf("a reopened spec: %+v", got)
+	}
+}
+
+// A plan accepted in the worktree meanwhile leaves the close as it was, and is
+// the one that holds when the spec comes back.
+func TestMoveSpec_NextPlanOfAClosedSpec(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	tree := s.worktree()
+	s.mustMove("Done")
+	s.write("other.txt", "the project went on\n")
+	s.in(tree, func() { s.edit("The shop is open |", "The shop is open at night |") })
+	s.accept(tree)
+	s.mustBeClosed(true)
+	s.mustMove("Developer")
+	s.confirmIn(tree, "G1")
+
+	if err := s.ready(tree); err != nil {
+		t.Fatalf("with the plan accepted meanwhile: %v", err)
+	}
+}
+
+// The flow's close judges the rows it asked about, not those of an earlier close.
+func TestMoveSpec_TheCloseReadsItsOwnRows(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	tree := s.worktree()
+	s.mustMove("Done")
+	s.in(tree, func() { s.edit("The shop is open |", "The shop is open at night |") })
+	s.accept(tree)
+	s.confirmIn(tree, "G1")
+	s.flowCloses(tree)
+
+	if got := s.read(tree).Rows[1].Behaviour; got != "The shop is open at night" {
+		t.Fatalf("closed with the row %q", got)
+	}
+}
+
+// Closed again with leave to do without a plan, a spec does not show the rows of
+// the close before.
+func TestMoveSpec_ClosedAgainWithoutAPlan(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	whole := s.spec()
+	s.mustMove("Done")
+	s.mustMove("Developer")
+	s.cut()
+	s.allow(s.ask("plan"))
+	s.write(shopCode, "all is new\n")
+	s.mustMove("QA")
+	s.write(shopSpec, whole)
+	s.mustMove("Done")
+	s.mustBeClosed(false)
+
+	for _, r := range s.read("").Rows {
+		if r.State != api.CheckStale {
+			t.Fatalf("%s %s on code that is all new", r.ID, r.State)
+		}
+	}
+}
+
+// A yes given for one plan does not answer for the next, wherever the spec stands.
+func TestMoveSpec_NextPlanAfterTheYes(t *testing.T) {
 	t.Parallel()
 
 	s := confirmed(t)
@@ -623,50 +966,94 @@ func TestMoveSpec_ReopenedInAWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	text := s.spec()
-	s.write(shopSpec, strings.Replace(text, "| G1 | The shop is open |", "| G1 | The shop is open at night |", 1))
-	s.edit("step: qa", "step: developer")
-
-	if got := s.refused("QA"); got.Error != "INK-7 -> QA needs an accepted plan" {
-		t.Fatalf("a reopened spec: %+v", got)
-	}
+	s.edit("The shop is open |", "The shop is open at night |")
+	s.accept(s.repo)
+	s.edit("step: qa", "step: done")
+	wantMissing(t, refusalOf(t, s.ready(s.repo)), "G1 not run")
 }
 
-// Closed in the panel, a spec that was built in a worktree is closed for whoever
-// asks, and the copy in the worktree keeps its plan.
-func TestMoveSpec_ClosedInThePanel(t *testing.T) {
+// Let through with no plan, a close shows no rows of a yes that came before.
+func TestMoveSpec_ClosedUncheckedAfterAYes(t *testing.T) {
 	t.Parallel()
 
 	s := confirmed(t)
-	s.git("add", ".")
-	s.git("commit", "-qm", "built")
+	if err := s.ready(s.repo); err != nil {
+		t.Fatal(err)
+	}
 
-	tree := filepath.Join(t.TempDir(), "tree")
-	s.git("worktree", "add", "-q", tree)
-	s.confirmIn(tree, "gate")
-	s.confirmIn(tree, "G1")
+	s.cut()
+	s.allow(s.ask("plan"))
+	s.write(shopCode, "all is new\n")
 	s.mustMove("Done")
+	s.mustBeClosed(false)
+}
 
-	s.leveled()
+// A spec is closed where the flow closed it, though its rows ran in a worktree.
+func TestMoveSpec_ClosedInTheProjectsOwnFolder(t *testing.T) {
+	t.Parallel()
 
-	if now := s.read(""); !now.Closed || now.Folder == tree {
-		t.Fatalf("closed %v in %s", now.Closed, now.Folder)
+	for name, end := range map[string]func(*shop){
+		"by the flow": func(s *shop) { s.flowCloses(s.repo) },
+		"asked again after the hub": func(s *shop) {
+			s.mustMove("Done")
+
+			if err := s.ready(s.repo); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		s := confirmed(t)
+		tree := s.worktree()
+
+		if now := s.read(""); filepath.Base(now.Folder) != filepath.Base(tree) {
+			t.Fatalf("built in %s, read in %s", tree, now.Folder)
+		}
+
+		end(s)
+
+		if now := s.read(""); !now.Closed || now.Folder == tree {
+			t.Fatalf("%s: closed %v in %s", name, now.Closed, now.Folder)
+		}
+	}
+}
+
+// The report counts a red line of the worktree's log also after a close in the panel.
+func TestMoveSpec_ReportOfAPanelClose(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	tree := s.worktree()
+	reviews := recordreview.New(s.bus, fakeProjects{s.project}, s.checks, nil)
+
+	if _, err := reviews.Handle(t.Context(), testProject, "INK-7", recordreview.Command{
+		Folder: tree, Round: 1, Scope: api.ReviewFull, Model: "opus", Findings: []api.ReviewFinding{},
+	}); err != nil {
+		t.Fatal(err)
 	}
 
-	if err := s.ready(tree); err != nil {
-		t.Fatalf("the worktree's copy: %v", err)
-	}
+	s.in(tree, func() { s.write(shopSpec, s.spec()+"- 2099-12-24 10:00 — gate red: G1\n") })
+	s.mustMove("Done")
+	s.write(shopSpec, s.spec()+"- 2099-12-24 10:00 — gate red: gate\n")
 
-	s.mustMove("Developer")
+	for _, gone := range []bool{false, true} {
+		want := []string{"G1", "gate"}
 
-	if got := refusalOf(t, s.ready(tree)); !strings.Contains(got.Error, "needs an accepted plan") {
-		t.Fatalf("a reopened spec: %+v", got)
-	}
+		if gone {
+			s.git("worktree", "remove", "--force", tree)
 
-	s.accept(tree)
+			want = want[1:]
+		}
 
-	if err := s.ready(tree); err != nil {
-		t.Fatalf("with a new plan: %v", err)
+		got, err := reviews.Report(t.Context(), testProject, "INK-7")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		slices.Sort(got.Missed)
+
+		if !slices.Equal(got.Missed, want) {
+			t.Fatalf("missed %v, want %v", got.Missed, want)
+		}
 	}
 }
 

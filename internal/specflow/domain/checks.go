@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,25 +56,56 @@ type checkResult struct {
 // specRecord is what the log holds about one spec's plan and its rows.
 type specRecord struct {
 	results []checkResult // oldest first
+	folder  string        // of the newest result, or of the flow's close after it
 	plan    *acceptedPlan
-	done    *SpecDoneAcceptedData
+	done    *SpecDoneAcceptedData // the newest yes to the last stage
+	closed  *closing
 	waivers []*waiver     // oldest first
 	rounds  []reviewRound // by number
-
-	// shut says that the hub itself moved the spec to its end after that was
-	// accepted, reopened that it moved it back from there.
-	shut, reopened bool
 }
 
-// moved follows the hub's own moves of the spec's file. A yes to the last move is
-// not the move, and a copy in another checkout may stay behind.
+// closing is what a spec was closed with. A yes alone closes nothing, and a copy
+// of the spec in another checkout may stay behind.
+type closing struct {
+	SpecDoneAcceptedData
+
+	plan *acceptedPlan
+	// byHub says that the hub moved the spec's file itself. A close by the flow is
+	// known by the yes to its last move, asked when the spec stands in its last stage.
+	byHub bool
+}
+
+func (r *specRecord) accept(yes SpecDoneAcceptedData) {
+	r.done = &yes
+	if yes.Closed && yes.InDone {
+		r.closed = &closing{SpecDoneAcceptedData: yes, plan: r.plan}
+		r.folder = yes.Folder
+	}
+}
+
+// moved follows the hub's own moves of the spec's file. A closed spec that goes
+// back starts with no accepted plan, unless a newer one was accepted already.
 func (r *specRecord) moved(to SpecChangedData) {
 	switch {
+	case to.Terminal && !to.Checked:
+		r.done = nil
 	case to.Terminal:
-		r.shut = r.done != nil && r.done.Closed
-	case !to.Terminal && r.shut:
-		r.shut, r.reopened = false, true
+		if r.done != nil && r.done.Closed {
+			r.closed = &closing{SpecDoneAcceptedData: *r.done, plan: r.plan, byHub: true}
+		}
+	case to.Reopened || r.closed != nil:
+		if r.closed == nil || r.closed.plan == r.plan {
+			r.plan, r.done = nil, nil
+		}
+
+		r.closed = nil
 	}
+}
+
+// left reports whether the checkout is where the flow closed the spec, and its
+// copy there is no longer at the end.
+func (r *specRecord) left(root string) bool {
+	return r.closed != nil && !r.closed.byHub && r.closed.plan == r.plan && r.closed.Folder == root
 }
 
 // Checks is what the hub knows about gate rows, folded from the event log. A
@@ -101,13 +133,11 @@ func (c *Checks) Apply(e eventlog.Envelope) error {
 		})
 	case EventSpecPlanAccepted:
 		return fold(e, func(data SpecPlanAcceptedData) {
-			c.change(e.Project, data.SpecID, func(r *specRecord) {
-				r.plan, r.done, r.shut, r.reopened = &acceptedPlan{data, at}, nil, false, false
-			})
+			c.change(e.Project, data.SpecID, func(r *specRecord) { r.plan, r.done = &acceptedPlan{data, at}, nil })
 		})
 	case EventSpecDoneAccepted:
 		return fold(e, func(data SpecDoneAcceptedData) {
-			c.change(e.Project, data.SpecID, func(r *specRecord) { r.done = &data })
+			c.change(e.Project, data.SpecID, func(r *specRecord) { r.accept(data) })
 		})
 	case EventSpecChanged:
 		return fold(e, func(data SpecChangedData) {
@@ -178,6 +208,7 @@ func (r *specRecord) add(res checkResult) {
 	}
 
 	r.results = append(r.results, res)
+	r.folder = res.Folder
 }
 
 func (r *specRecord) has(resultID string) bool {
@@ -280,9 +311,9 @@ type SpecCheckout struct {
 }
 
 // Open reads the spec and the code in folder, a checkout of the project. When
-// it is empty, that is where the spec's newest result was made while the folder
-// is there and the hub has not closed the spec, else the project's own. The spec is looked for in the files there,
-// so the hub need not have seen it.
+// it is empty, that is the project's own for a spec that the hub closed, else the
+// one where the spec's newest result was made, while it is there. The spec is
+// looked for in the files there, so the hub need not have seen it.
 func (c *Checks) Open(ctx context.Context, proj api.Project, folder, specID string) (SpecCheckout, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitLimit)
 	defer cancel()
@@ -316,14 +347,47 @@ func (c *Checks) Open(ctx context.Context, proj api.Project, folder, specID stri
 	return at, nil
 }
 
-// ReadSpec reads the spec alone, from the folder Open would look in.
-func (c *Checks) ReadSpec(ctx context.Context, proj api.Project, folder, specID string) (ParsedSpec, error) {
+// ReadLog reads the lines of the spec's log in folder, or when it is empty in
+// the project's own folder and in the one where the newest result was made: a
+// line written in a worktree need not have reached the other.
+func (c *Checks) ReadLog(ctx context.Context, proj api.Project, folder, specID string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitLimit)
 	defer cancel()
 
-	found, err := c.find(ctx, proj, folder, specID)
+	folders := []string{folder}
+	if folder == "" {
+		folders = []string{proj.Path}
+		if built := c.builtIn(proj, specID); built != "" && built != proj.Path {
+			folders = append(folders, built)
+		}
+	}
 
-	return found.spec, err
+	var (
+		lines []string
+		first error
+		read  bool
+	)
+
+	for _, f := range folders {
+		found, err := c.find(ctx, proj, f, specID)
+		if err != nil {
+			if first == nil {
+				first = err
+			}
+
+			continue
+		}
+
+		read = true
+
+		lines = append(lines, found.spec.AgentContext.LogLines...)
+	}
+
+	if !read {
+		return nil, first
+	}
+
+	return lines, nil
 }
 
 // foundSpec is a spec's file and the checkout it lies in.
@@ -336,7 +400,7 @@ type foundSpec struct {
 
 func (c *Checks) find(ctx context.Context, proj api.Project, folder, specID string) (foundSpec, error) {
 	if folder == "" {
-		folder = c.lastFolder(proj, specID)
+		folder = cmp.Or(c.lastFolder(proj, specID), proj.Path)
 	}
 
 	if !filepath.IsAbs(folder) {
@@ -362,20 +426,42 @@ func (c *Checks) find(ctx context.Context, proj api.Project, folder, specID stri
 	return foundSpec{where: where, dir: dir, text: text, spec: spec}, nil
 }
 
-// lastFolder is where the spec's newest result was made, or the project's own
-// folder, which is also where the hub closes a spec.
+// lastFolder is where the spec was last worked on. A spec that the hub closed is
+// where the hub closed it, in the project's own folder.
 func (c *Checks) lastFolder(proj api.Project, specID string) string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	if r := c.specs[checksKey(proj.Slug, specID)]; r != nil && !r.shut && len(r.results) > 0 {
-		folder := r.results[len(r.results)-1].Folder
-		if info, err := os.Stat(folder); err == nil && info.IsDir() {
-			return folder
-		}
+	r := c.specs[checksKey(proj.Slug, specID)]
+
+	if r == nil || r.closed != nil && r.closed.byHub {
+		return proj.Path
 	}
 
-	return proj.Path
+	return existing(r.folder)
+}
+
+// builtIn is the folder where the spec's newest result was made, empty when there
+// is none or it is gone.
+func (c *Checks) builtIn(proj api.Project, specID string) string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	r := c.specs[checksKey(proj.Slug, specID)]
+	if r == nil || len(r.results) == 0 {
+		return ""
+	}
+
+	return existing(r.results[len(r.results)-1].Folder)
+}
+
+// existing is the folder, or nothing when it is gone.
+func existing(folder string) string {
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+		return ""
+	}
+
+	return folder
 }
 
 func (at *SpecCheckout) readSettings(proj api.Project, dir string) error {
@@ -409,6 +495,9 @@ func (at SpecCheckout) done() bool {
 
 	return ok && st.Terminal
 }
+
+// ended reports whether the spec's own status says that it is over.
+func (at SpecCheckout) ended() bool { return strings.EqualFold(at.Spec.Summary.Status, StatusDone) }
 
 // rowsOf are the row gate with the rows of the plan, or with those of an acceptance.
 func (at SpecCheckout) rowsOf(done *SpecDoneAcceptedData) []specguard.Row {
@@ -444,7 +533,7 @@ func (c *Checks) View(ctx context.Context, at SpecCheckout) api.SpecChecks {
 		out.AcceptedAt, out.Dropped = &held.plan.at, held.plan.Dropped
 	}
 
-	if held.done != nil && held.done.Closed && strings.EqualFold(at.Spec.Summary.Status, StatusDone) {
+	if held.done != nil && held.done.Closed && at.ended() {
 		out.Closed = true
 		out.Rows = held.done.states()
 

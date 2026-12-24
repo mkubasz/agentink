@@ -66,7 +66,7 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, cmd Comman
 		return api.ReviewReport{}, err
 	}
 
-	spec, err := h.read(ctx, project, specID, cmd.Folder)
+	log, err := h.read(ctx, project, specID, cmd.Folder)
 	if err != nil {
 		return api.ReviewReport{}, err
 	}
@@ -84,26 +84,26 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, cmd Comman
 		return api.ReviewReport{}, err
 	}
 
-	return h.checks.ReviewReport(project, specID, spec.AgentContext.LogLines), nil
+	return h.checks.ReviewReport(project, specID, log), nil
 }
 
 // Report counts what the rounds handed over so far were worth.
 func (h *Handler) Report(ctx context.Context, project, specID string) (api.ReviewReport, error) {
-	spec, err := h.read(ctx, project, specID, "")
+	log, err := h.read(ctx, project, specID, "")
 	if err != nil {
 		return api.ReviewReport{}, err
 	}
 
-	return h.checks.ReviewReport(project, specID, spec.AgentContext.LogLines), nil
+	return h.checks.ReviewReport(project, specID, log), nil
 }
 
-func (h *Handler) read(ctx context.Context, project, specID, folder string) (domain.ParsedSpec, error) {
+func (h *Handler) read(ctx context.Context, project, specID, folder string) ([]string, error) {
 	proj, err := h.projects.Get(project)
 	if err != nil {
-		return domain.ParsedSpec{}, domain.ErrNotFound
+		return nil, domain.ErrNotFound
 	}
 
-	return h.checks.ReadSpec(ctx, proj, folder, specID) //nolint:wrapcheck // the domain's own errors
+	return h.checks.ReadLog(ctx, proj, folder, specID) //nolint:wrapcheck // the domain's own errors
 }
 
 func (h *Handler) record(ctx context.Context, project string, data domain.ReviewRoundRecordedData) error {

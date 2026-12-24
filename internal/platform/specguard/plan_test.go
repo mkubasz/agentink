@@ -116,13 +116,27 @@ func TestReadPlan_ARealSpec(t *testing.T) {
 func TestCheckPlan_BoxesThatAreNoTasks(t *testing.T) {
 	t.Parallel()
 
-	for _, box := range []string{"  - [ ] the back door", "* [ ] 2. The back door", "-  [x] 2. The back door", "\t- [ ] the back door"} {
+	for _, box := range []string{
+		"  - [ ] the back door", "* [ ] 2. The back door", "-  [x] 2. The back door", "\t- [ ] the back door",
+		"1. [ ] the back door", "2) [x] the back door", "> - [ ] the back door", "- [ ]", "- [ ]the back door",
+	} {
 		p := ReadPlan("## Plan\n\n- [x] 1. The shop opens — proved by `just test`\n" + box + "\n\n" +
 			"| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n| G1 | Open | local | `just open` | — |\n")
 
 		if gaps := p.Gaps(nil); len(gaps) != 1 || gaps[0].Line != 4 || !strings.Contains(gaps[0].Problem, "box") {
 			t.Errorf("%q: %v", box, gaps)
 		}
+	}
+}
+
+// A link is no box.
+func TestCheckPlan_LinkInAList(t *testing.T) {
+	t.Parallel()
+
+	p := ReadPlan("## Plan\n\n- [x] 1. The shop opens — proved by `just test`\n- [x](https://example.com)\n\n" +
+		"| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n| G1 | Open | local | `just open` | — |\n")
+	if gaps := p.Gaps(nil); len(gaps) != 0 {
+		t.Fatal(gaps)
 	}
 }
 

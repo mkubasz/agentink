@@ -67,6 +67,8 @@ type SpecChangedData struct {
 	Column     string `json:"column"`
 	WorkflowID string `json:"workflow_id,omitempty"`
 	Terminal   bool   `json:"terminal,omitempty"`
+	Checked    bool   `json:"checked,omitempty"`  // the rows were judged for the last stage
+	Reopened   bool   `json:"reopened,omitempty"` // a move of a spec that was done
 	Branch     string `json:"branch,omitempty"`
 	Updated    string `json:"updated"`
 	SpecHash   string `json:"spec_hash"`

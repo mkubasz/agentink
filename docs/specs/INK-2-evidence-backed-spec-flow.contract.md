@@ -182,7 +182,8 @@ Under `/v1/projects/{slug}/specs/{id}`; on the socket and on the web unless said
 | **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, identity, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code or the row's words are no longer the ones the panel showed (an edit under `docs/` changes the words and not the fingerprint) |
 
 - `MoveSpecRequest` gains an optional `folder`. Without it the hub checks the folder of the spec's newest
-  result while it exists, else the registered folder. The move itself still writes the registered folder's
+  result, or of the flow's close when that is later, while it exists; else, and for a spec that the hub
+  closed, the registered folder. The move itself still writes the registered folder's
   file, and its *from* is the step in that file.
 - A folder MUST have the registered folder's Git common directory after links are resolved; else 400.
 - **Web only** routes are mounted on `webMux` behind `launchGuard` and MUST NOT exist on the socket (404).
@@ -192,8 +193,11 @@ Under `/v1/projects/{slug}/specs/{id}`; on the socket and on the web unless said
 Events on subject `spec/<ID>`, folded by `bus.Subscribe`, so a restart gives the same states:
 `SpecPlanAccepted` (rows, tasks, gate command, folder, fingerprint) · `CheckRecorded` (the result above) ·
 `CheckWaiverAsked` (row, identity, question id, why, state, fingerprint) · `SpecDoneAccepted`
-(fingerprint, commit, every row with its state and basis, `closed`: status `done` was asked for) ·
-`ReviewRoundRecorded`. An accepted plan or an acceptance equal to the newest one is not written again. On `project/<slug>`:
+(folder, fingerprint, commit, every row with its state and basis, `closed`: status `done` was asked for,
+`in_done`: the spec stood in its last stage already) · `ReviewRoundRecorded`. An accepted plan or an
+acceptance equal to the newest one is not written again. `SpecChanged` says `checked` when the
+hub's move to Done rests on judged rows and was not let through by line 2 or 3, and `reopened` when it moves
+a spec with status `done` out of its last stage. On `project/<slug>`:
 `ProposalDecided` (run, target, old and new text up to 2 KB each, why, decision, reason). All six join
 the enum of `contracts/event.schema.json`. An older `inkd` MUST still start on such a log.
 
@@ -224,8 +228,10 @@ copy of the spec, read as the board reads it (a spec with status `todo` is in Ba
   row is refused until it is back or waived. New and edited rows are taken in and are *not run*.
 - **Reopened.** When a closed spec leaves Done, its acceptance stays as history and it has no accepted
   plan. Line 5 then asks for a new one, and the old rows are not asked for.
-  The hub knows it from its own moves of the file; a close it did not make, from a plan that lacks an
-  accepted row. An acceptance alone is not a close, so a plan keeps holding until the spec has moved.
+  A spec is closed by the hub's own move there, or by the flow's last move: an acceptance with status `done`
+  of a spec whose step is done already (line 8). Any other acceptance closes nothing, so the plan keeps
+  holding until the spec has moved. It is open again when the hub moves it back, or when the copy in the
+  folder where the flow closed it stands before Done again. A plan accepted after the close holds.
 - A row that was edited after acceptance is *not run*, and the panel says *edited after the plan was accepted*.
 - A closed spec shows the states stored at Done and is never computed again.
 - A spec let through by line 2 or 3 stores no acceptance, so its rows stay computed after the close too.
@@ -292,7 +298,8 @@ The report calls no model and blocks nothing (D16). It shows, for a spec at Done
 - **right** (`fixed`, `accepted_risk`, `follow_up`), **wrong** (`not_real`, `spec_conflict`), still open;
 - **missed**: the different rows that failed, or that a `gate red: <rows>` line of the spec's log names,
   after the first round with no open `blocks` or `should`. The log is used because a move made in a
-  worktree never reaches the hub, and `spec-qa.md` always writes that line;
+  worktree never reaches the hub, and `spec-qa.md` always writes that line. The log is read in the registered
+  folder and in the one of the newest result, since a line written in one need not have reached the other;
 - "no review round was handed over" when there is none. It MUST NOT show 0 findings instead.
 
 ## 12. Improvement runs (Orders)

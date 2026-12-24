@@ -90,6 +90,8 @@ type SpecDoneAcceptedData struct {
 	Rows        []DoneRow `json:"rows"`
 	// Closed says that the spec ended with it: the status done was asked for.
 	Closed bool `json:"closed,omitempty"`
+	// InDone says that the spec stood in its last stage already.
+	InDone bool `json:"in_done,omitempty"`
 }
 
 // DoneRow is one row of an acceptance with what it rested on.
@@ -132,7 +134,8 @@ func (d SpecDoneAcceptedData) states() []api.CheckRow {
 }
 
 func (d SpecDoneAcceptedData) equal(other SpecDoneAcceptedData) bool {
-	return d.Fingerprint == other.Fingerprint && d.Closed == other.Closed &&
+	return d.Folder == other.Folder && d.Fingerprint == other.Fingerprint &&
+		d.Closed == other.Closed && d.InDone == other.InDone &&
 		slices.EqualFunc(d.Rows, other.Rows, func(a, b DoneRow) bool {
 			return a.AcceptedRow == b.AcceptedRow && a.State == b.State && a.Basis == b.Basis && a.QuestionID == b.QuestionID
 		})
@@ -144,16 +147,8 @@ type accepted struct {
 	done *SpecDoneAcceptedData
 }
 
-// carriedBy reports whether the checkout still has every row as it was accepted.
-func (p acceptedPlan) carriedBy(at SpecCheckout) bool {
-	return !slices.ContainsFunc(p.Rows, func(was AcceptedRow) bool {
-		return !slices.ContainsFunc(at.Plan.Rows, func(r specguard.Row) bool { return r.Identity() == was.row().Identity() })
-	})
-}
-
 // held is what holds for a spec in its last stage or before it. A closed spec
-// that left it starts again with no accepted plan. A close outside the hub's own
-// folder is known only by the plan, which a close cuts.
+// that left it starts again with no accepted plan.
 func (c *Checks) held(at SpecCheckout, done bool) accepted {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -163,13 +158,28 @@ func (c *Checks) held(at SpecCheckout, done bool) accepted {
 	switch {
 	case rec == nil:
 		return accepted{}
+	case done && rec.closed != nil && at.ended():
+		return accepted{rec.plan, &rec.closed.SpecDoneAcceptedData}
 	case done:
 		return accepted{rec.plan, rec.done}
-	case rec.plan == nil, rec.reopened, rec.done != nil && rec.done.Closed && !rec.plan.carriedBy(at):
+	case rec.left(at.Root):
 		return accepted{}
 	default:
 		return accepted{plan: rec.plan}
 	}
+}
+
+// kept reports whether the same yes is the newest one already.
+func (c *Checks) kept(at SpecCheckout, yes SpecDoneAcceptedData) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	rec := c.specs[checksKey(at.Project, at.Spec.Summary.ID)]
+	if rec == nil {
+		return false
+	}
+
+	return rec.done != nil && rec.done.equal(yes)
 }
 
 // CheckRefusedError says what a move or a plan lacks and how to get it.
@@ -183,6 +193,8 @@ type Acceptance struct {
 	kind   string
 	specID string
 	data   any
+	// Closing says that the rows were judged for the last stage, and not let through.
+	Closing bool
 }
 
 // Stored is the type of the event that keeps it; empty when there is nothing new to keep.
@@ -245,7 +257,7 @@ func (c *Checks) acceptPlan(at SpecCheckout, replaces bool, no *refusal) (Accept
 		return Acceptance{}, nil
 	}
 
-	return Acceptance{EventSpecPlanAccepted, data.SpecID, data}, nil
+	return Acceptance{kind: EventSpecPlanAccepted, specID: data.SpecID, data: data}, nil
 }
 
 // Decide says whether a spec may make the move, judged by the plan and the code
@@ -305,18 +317,18 @@ func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Cros
 	}
 
 	data := SpecDoneAcceptedData{
-		SpecID: specID, Folder: at.Root, Fingerprint: at.Tree.ID, Commit: at.Commit, Closed: x.Closes,
+		SpecID: specID, Folder: at.Root, Fingerprint: at.Tree.ID, Commit: at.Commit, Closed: x.Closes, InDone: x.FromDone,
 	}
 
 	for i, s := range states {
 		data.Rows = append(data.Rows, doneRow(at.Rows[i], s))
 	}
 
-	if held.done != nil && held.done.equal(data) {
-		return Acceptance{}, nil
+	if c.kept(at, data) {
+		return Acceptance{Closing: true}, nil
 	}
 
-	return Acceptance{EventSpecDoneAccepted, specID, data}, nil
+	return Acceptance{kind: EventSpecDoneAccepted, specID: specID, data: data, Closing: true}, nil
 }
 
 // gate is the state of the project's own verification, judged among all the

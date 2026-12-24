@@ -20,7 +20,7 @@ registerHooks({
   },
 });
 
-const { createSpecChecksController, refusalView } = await import('../assets/app/spec-checks.js');
+const { createSpecChecksController, refusalLine, refusalView } = await import('../assets/app/spec-checks.js');
 const { createSpecDialogController } = await import('../assets/app/spec-dialog.js');
 const { DEFAULT_HUB_EVENTS } = await import('../assets/core/realtime.js');
 
@@ -432,6 +432,17 @@ test('a refused move names what is missing and how to get it', (t) => {
   assert.match(view.textContent, /ink check run INK-7 gate/);
   assert.equal(refusalView(el, { error: 'the spec changed' }), null);
   assert.equal(refusalView(el, null), null);
+});
+
+test('where there is one line, a long refusal is cut and says so', (t) => {
+  installDocument(t, 'en');
+  const line = (missing) => refusalLine({ message: 'refused', body: { missing } });
+  const row = (id, files, more) => ({ row: id, state: 'stale', changed_files: files, changed_more: more });
+
+  assert.equal(line([row('G1', ['a', 'b'], 1), row('G2'), row('G3')]), 'refused (G1: stale, changed since: a, b and 1 more; G2: stale; G3: stale)');
+  assert.equal(line([row('G1', ['a', 'b', 'c', 'd'], 1), row('G2'), row('G3'), row('G4'), row('G5')]),
+    'refused (G1: stale, changed since: a, b and 3 more; G2: stale; G3: stale and 2 more)');
+  assert.equal(refusalLine({ message: 'offline' }), 'offline');
 });
 
 test('a spec closed from its open window shows its report at once', async (t) => {

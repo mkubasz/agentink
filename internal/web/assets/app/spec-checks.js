@@ -160,10 +160,21 @@ function missingRows(body) {
   });
 }
 
+const LINE_ROWS = 3;
+const LINE_FILES = 2;
+
 /** Why the hub refused a move, where there is room for one line only. */
 export function refusalLine(err) {
-  const rows = missingRows(err.body);
-  return rows.length ? `${err.message} (${rows.join('; ')})` : err.message;
+  const missing = err.body?.missing ?? [];
+  if (!missing.length) return err.message;
+  const rows = missingRows({
+    missing: missing.slice(0, LINE_ROWS).map((m) => {
+      const over = (m.changed_files?.length ?? 0) - LINE_FILES;
+      return over > 0 ? { ...m, changed_files: m.changed_files.slice(0, LINE_FILES), changed_more: (m.changed_more ?? 0) + over } : m;
+    }),
+  });
+  const rest = missing.length - rows.length;
+  return `${err.message} (${rows.join('; ')}${rest > 0 ? STR[language()].more(rest) : ''})`;
 }
 
 /** Why the hub refused a move and what to do about it; null for any other error. */
