@@ -23,7 +23,9 @@ owner's inbox, handwriting and project data.
   build given `--mcp` fails with the recipe to use.
 - `just wails-mcp` runs the MCP build with `--preview --mcp` (a disposable hub profile, nothing from the
   owner's real profile).
-- No `.mcp.json` with a token is committed. Agents read the endpoint and token from the terminal output.
+- `.mcp.json.example` is committed as a template: the endpoint and an `Authorization` header that reads
+  `${WAILS_MCP_TOKEN}`. Copy it to `.mcp.json` and export the token printed by `just wails-mcp`; no token and no real
+  `.mcp.json` are committed. MCP is not built or run in CI.
 - The Wails shell is still optional and outside `just packages` (ADR 0024, ADR 0046).
 
 Alternatives considered: leave the tag on in every Wails build (a standing remote-control port in a shell that

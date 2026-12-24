@@ -61,9 +61,9 @@ build in packages (`just packages` stays Tauri only, ADR 0046); exposing the MCP
 ## Clarify
 1. *(answered 2026-12-24)* "fluidui" is the FluidUI toolkit of Wails 3.2.0; the owner asked for it as an opt-in flag
    (`WAILS_EXP_FLUIDUI`) and for the same for MCP, with an ADR comparing it with GPUI.
-2. **MCP in CI:** keep the MCP build local only (recommended), or add a job that runs the QA screenshot?
-3. **Client config:** commit a `.mcp.json` pointing at `http://127.0.0.1:9099/mcp` (the token still comes
-   from the terminal), or document the command only (recommended)?
+2. *(answered 2026-12-24)* **MCP in CI:** not needed; the MCP build stays local.
+3. *(answered 2026-12-24)* **Client config:** commit it as a template, `.mcp.json.example` (endpoint
+   `http://127.0.0.1:9099/mcp`, token read from `WAILS_MCP_TOKEN`); a real `.mcp.json` is not committed.
 4. **Next step for FluidUI:** port answering to the native window, replace polling with SSE, or stop here
    (recommended until someone wants the native view; the memory cost is twice GPUI's in the benchmark)?
 

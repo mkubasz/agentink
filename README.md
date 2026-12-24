@@ -355,7 +355,8 @@ Two opt-in flags (both off by default):
 Inbox beside the web window ([ADR 0049](docs/adr/0049-fluidui-native-window-and-comparison-with-gpui.md), which
 compares FluidUI with GPUI); `--mcp` (or `WAILS_MCP=1`) runs the Wails MCP server on loopback with a token, only in
 the binary from `just wails-mcp-build` (`just wails-mcp`; [ADR 0047](docs/adr/0047-wails-mcp-automation-is-a-development-build.md)),
-so an agent can inspect and drive the window. Neither is part of `just packages`.
+so an agent can inspect and drive the window (copy `.mcp.json.example` to `.mcp.json` and export
+`WAILS_MCP_TOKEN` with the token it prints). Neither is part of `just packages`.
 The regular profile is `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub`
 (`data/` inside the profile, default base `~/.local/share`). It does not open
 the Web or Tauri database.

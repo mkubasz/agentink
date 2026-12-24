@@ -40,3 +40,6 @@ __pycache__/
 /.claude/worktrees/
 
 .research/
+
+# Local MCP client config copied from .mcp.json.example (may carry a token if edited)
+/.mcp.json
