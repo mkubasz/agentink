@@ -41,6 +41,7 @@ func (f *fakeRuntime) launches() []string {
 	return slices.Clone(f.launched)
 }
 
+// waitForLife is for a Rex that stays silent: after its first answer nobody asks again.
 func waitForLife(t *testing.T, rt *fakeRuntime, more int) {
 	t.Helper()
 
@@ -66,7 +67,9 @@ func TestRestoreQueue_GoesOnInItsOrder(t *testing.T) {
 	third := f.launch(t, "", api.LaunchMissionRequest{})
 
 	f.restart(t, nil)
-	waitForLife(t, f.rt, 1)
+	awaitView(t, f, first.MissionID, "past the wait for Rex", func(m api.MissionView) bool {
+		return m.WaitsFor == nil || m.WaitsFor.Reason != domain.WaitsForRuntime
+	})
 
 	assertRunning(t, "the one that ran", f.view(t, runs.MissionID))
 	assertWaits(t, "first", f.view(t, first.MissionID), domain.WaitsForSlots, "")
