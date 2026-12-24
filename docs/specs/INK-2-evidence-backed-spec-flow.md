@@ -2,7 +2,7 @@
 id: INK-2
 title: Evidence-backed spec flow
 step: developer
-status: doing
+status: blocked
 mode: session
 level: high
 branch: main
@@ -10,7 +10,7 @@ repo: agentink
 vault: Tickets/INK-2-evidence-backed-spec-flow
 created: 2026-11-03
 updated: 2026-12-24
-tags: [spec/INK-2, step/developer, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/doing]
+tags: [spec/INK-2, step/developer, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/blocked]
 ---
 <!-- spec-card -->
 
@@ -399,6 +399,91 @@ C  agent zgłosił hubowi otwarcie           -> nowy plan przyjęty,
 
 **Answer:** „A” — 2026-12-24, Inbox
 
+### Q26. Czy po siedmiu rundach kończymy przegląd części 1?
+
+**Gdzie.** Narzędzie dla agentów, część 1 (dowody), tuż przed `main`. Chodzi o to, ile razy nowy recenzent ma jeszcze czytać moje poprawki.
+
+**Już zdecydowane.** Zamknięcie kończy plan (Q25). Tego to pytanie nie rusza.
+
+**Dziś.** Za nami pełny przegląd i siedem rund. Trzy ostatnie odczyty trafiły w to samo miejsce: masz otwarty formularz „nie działa”, spec zostaje w tym czasie zamknięty, a panel pisze „zapisano”, choć wynik nic nie zmienia. Każda runda znajdowała rzadszy przypadek. Po trzech takich rundach pytam Ciebie, zamiast ciągnąć to dalej.
+
+**Co zmieniłem.** Dotąd hub sprawdzał kopię, z której przyszedł formularz. Teraz sprawdza tę kopię, którą widzisz w panelu. Cztery sposoby zamknięcia mają testy i wszystkie przechodzą.
+
+**Analogia.** Kasjer pytał o ważność biletu ten automat, który go wydrukował. Teraz patrzy na tę samą tablicę co pasażer.
+
+**Przykład (ilustracyjny).** Otwierasz formularz przy G1 w INK-7. Ktoś zamyka INK-7. Wysyłasz „nie działa”.
+
+```text
+formularz (kopia agenta) --> hub --> panel: spec zamknięty, G1 potwierdzone
+
+przed poprawką:  „zapisano”, a G1 dalej potwierdzone
+teraz:           „spec jest zamknięty”, nic nie zapisano
+
+A  ta poprawka wchodzi z testami, czyta ją dopiero przegląd na końcu części 2
+B  ta poprawka czeka na jeszcze jedną rundę, potem wchodzi
+```
+
+**A. Koniec przeglądu części 1 (zalecane).** Poprawka zostaje z testami. Całość przeczyta jeszcze raz pełny przegląd na końcu części 2.
+- Plus: część 1 wchodzi od razu, a błędy tego rodzaju są coraz rzadsze.
+- Minus: ostatniej zmiany reguły nikt poza mną jeszcze nie czytał. Jeśli jest w niej błąd, wyjdzie dopiero pod koniec części 2 albo w użyciu.
+
+**B. Jeszcze jedna runda na samej ostatniej poprawce.**
+- Plus: drugi czytelnik sprawdzi nową regułę, zanim trafi na `main`.
+- Minus: poprzednie rundy trwały 8–14 minut plus poprawki, a każda coś znalazła, więc możliwe, że zapytam Cię znowu.
+
+**Rekomendacja: A.** Żaden z tych przypadków nie psuł kodu ani nie wpuszczał złego speca na Gotowe: gubił wynik wpisany po zamknięciu. Wybrałbym B, gdyby część 2 miała długo poczekać. Droga powrotna jest tania: rundę można zamówić w każdej chwili.
+
+**Answer:** —
+
+### Q27. Czy scalić część 1 do main i wymienić działający inkd?
+
+**Gdzie.** Narzędzie dla agentów, część 1 (dowody). Jest gotowa w mojej osobnej kopii, na `5a63fb4`.
+
+**Już zdecydowane.** Najpierw dowody na `main`, potem ulepszanie (Q22). Restart `inkd` należy do Ciebie. To pytanie zakłada odpowiedź A w Q26; przy B scalam dopiero po czystej rundzie.
+
+**Dziś.** Działający `inkd` jest z wersji `f107349` i nie zna `ink check`. Dopóki go nie wymienisz, hub nie pilnuje wyników, a część 2 nie może powstawać pod jego kontrolą.
+
+**Analogia.** Nowy zamek leży obok drzwi. Scalenie to wkręcenie go w drzwi, restart to przekazanie klucza, a zamykanie na klucz włączę osobno (krok 3).
+
+**Przykład.**
+
+```text
+1. ja:  main f107349 --> część 1      (lokalnie, bez konfliktów, bez push)
+2. Ty:  podmiana programów i restart inkd
+3. ja:  włączam strażników w .agentink/workflow.json, osobny commit
+4. ja:  część 2
+
+A  kroki 1–4 po kolei
+B  stop przed krokiem 1, najpierw oglądasz
+C  bez 1–3, od razu część 2
+```
+
+**Restart (krok 2)**, po zatrzymaniu działającego `inkd`:
+
+```bash
+cd ~/Projects/agentink
+cp .agentink/worktrees/01MAKPJQDTSX9FTZZHD7103KF6/bin/{ink,inkd} bin/
+./bin/inkd --enable-agent-launch --webdav-listen off
+```
+
+Nie używaj tu `just build`: główny katalog stoi na gałęzi `feat/ink-49-50-mobile-tablet-shell`, która nie ma części 1, więc zbudowałby `inkd` bez niej. Ta gałąź łączy się z częścią 1 bez konfliktów.
+
+**A. Scalam do lokalnego `main`, Ty restartujesz `inkd` (zalecane).** Na GitLab nic nie wypycham.
+- Plus: część 2 powstaje już pod strażą części 1, tak jak ustaliliśmy.
+- Minus: chwila przerwy huba. Nowego formularza w panelu nie sprawdziłem po ostatnich poprawkach w prawdziwej przeglądarce, tylko w testach; zrobi to etap QA.
+
+**B. Najpierw oglądasz, potem scalam.**
+- Plus: możesz przejść panel na osobnym hubie (`just qa-checks`), zanim coś trafi na `main`.
+- Minus: część 2 czeka.
+
+**C. Zaczynam część 2 bez scalania.**
+- Plus: żadnej przerwy teraz.
+- Minus: cofa Q22: część 2 powstaje bez straży, a na `main` wchodzi wszystko naraz.
+
+**Rekomendacja: A.** Testy, sprawdzenie wyścigów i scenariusz całości przechodzą, a bez ustawień z kroku 3 hub nikomu niczego nie zabrania. B ma sens, jeśli wolisz najpierw zobaczyć panel. Powrót: cofnięcie ustawień, potem stary `inkd`; zapisane zdarzenia mu nie przeszkadzają.
+
+**Answer:** —
+
 ## Decisions
 - D1 — Jak przedstawiać pytania właścicielowi? → Wyjaśniać problem, dlaczego warto działać, proponowaną zmianę, przykład i konsekwencje opcji; użyć skills pisania/prezentowania/uczenia i poprawić INK-2 od razu — owner, 2026-11-03: „Jest zbyt mało kontekstu”; „Ma być to efektywne […] ale proste do zrozumienia”. Nie jest to odpowiedź na Q1–Q4.
 
@@ -465,3 +550,4 @@ C  agent zgłosił hubowi otwarcie           -> nowy plan przyjęty,
 - 2026-12-24 12:27 — build started
 - 2026-12-24 16:09 — 1 question waiting on the user (Q25, Inbox round ink2-developer-r1)
 - 2026-12-24 19:29 — answered: Q25 = A
+- 2026-12-24 21:43 — 2 questions waiting on the user (Q26, Q27, Inbox round ink2-developer-r2)
