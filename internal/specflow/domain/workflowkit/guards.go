@@ -81,8 +81,8 @@ type Crossing struct {
 	Forward bool
 	// Closes says that the move also ends the spec: its status becomes done.
 	Closes bool
-	// Reopens says that the spec was done and leaves its last stage.
-	Reopens bool
+	// WasDone says that the spec is over already: its status is done.
+	WasDone bool
 }
 
 // CrossingOf is the move of a spec from the step and status it has to others.
@@ -101,7 +101,7 @@ func CrossingOf(wf api.WorkflowDefinition, step, status, toStep, toStatus string
 
 	if from, ok := StageOf(wf, step, status); ok {
 		x.From, x.FromDone = from.ID, from.Terminal
-		x.Reopens = from.Terminal && !to.Terminal && fold(status) == statusDone
+		x.WasDone = from.Terminal && fold(status) == statusDone
 	}
 
 	x.Forward = stageIndex(wf, x.From) < stageIndex(wf, x.To)
@@ -115,7 +115,10 @@ func CrossingOf(wf api.WorkflowDefinition, step, status, toStep, toStatus string
 		return Crossing{}, fmt.Errorf("%w: %s -> %s", ErrMove, x.From, x.To)
 	}
 
-	x.Guard = checksGuard(rule)
+	// A spec that is over has nothing left to judge while it stays so.
+	if !x.WasDone || !x.ToDone {
+		x.Guard = checksGuard(rule)
+	}
 
 	return x, nil
 }

@@ -182,8 +182,8 @@ Under `/v1/projects/{slug}/specs/{id}`; on the socket and on the web unless said
 | **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, identity, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code or the row's words are no longer the ones the panel showed (an edit under `docs/` changes the words and not the fingerprint) |
 
 - `MoveSpecRequest` gains an optional `folder`. Without it the hub checks the folder of the spec's newest
-  result; once the spec is closed, and until there is a new plan, the folder where it was closed, which
-  is the registered one for a close by the hub. A folder that is gone gives the registered one. The move itself still writes the registered folder's
+  result or accepted plan, whichever is later; once the spec is closed, and until there is a new plan, the
+  folder where it was closed, which is the registered one for a close by the hub. A folder that is gone gives the registered one. The move itself still writes the registered folder's
   file, and its *from* is the step in that file.
 - A folder MUST have the registered folder's Git common directory after links are resolved; else 400.
 - **Web only** routes are mounted on `webMux` behind `launchGuard` and MUST NOT exist on the socket (404).
@@ -197,8 +197,8 @@ Events on subject `spec/<ID>`, folded by `bus.Subscribe`, so a restart gives the
 `in_done`: the spec stood in its last stage already, `let_through`: the flow closed it under line 2 or 3
 of §8, and `rows` is empty) · `ReviewRoundRecorded`. An accepted plan or an
 acceptance equal to the newest one is not written again. `SpecChanged` says `checked` when the
-hub's move to Done rests on judged rows and was not let through by line 2 or 3, and `reopened` when it moves
-a spec with status `done` out of its last stage. On `project/<slug>`:
+hub's move to Done rests on judged rows and was not let through by line 2 or 3, and `was_done` when the
+spec had status `done` in its last stage before the move. On `project/<slug>`:
 `ProposalDecided` (run, target, old and new text up to 2 KB each, why, decision, reason). All six join
 the enum of `contracts/event.schema.json`. An older `inkd` MUST still start on such a log.
 
@@ -213,14 +213,14 @@ copy of the spec, read as the board reads it (a spec with status `todo` is in Ba
 
 | # | Case | Passes when |
 |---|---|---|
-| 1 | a free move, or a target other than Developer, QA, Done | always; the hub is not asked |
+| 1 | a free move, or a target other than Developer, QA, Done, or Done for a spec that has status `done` there already | always; the hub is not asked |
 | 2 | `plan` is waived | always |
 | 3 | to QA or Done, exempt, no accepted plan | always, as today |
 | 4 | to Developer | no gaps; the plan is stored as accepted |
 | 5 | to QA or Done, no accepted plan | never: `Fix: ink check plan <ID> --accept` |
 | 6 | to QA | no gaps; every accepted task is still there; every task ticked; `gate` confirmed or waived |
 | 7 | to Done, step not yet done | no gaps; every accepted row is still there or waived; `gate` and every row confirmed or waived; the acceptance is stored |
-| 8 | to Done, step already done | `gate` and every row **of the acceptance** confirmed or waived on the code as it is now |
+| 8 | to Done, step already done, status not yet | `gate` and every row **of the acceptance** confirmed or waived on the code as it is now |
 
 - Line 8 is the close's last move. The plan is cut by then, so the table is not read. When only `docs/`
   changed since line 7 every row is still current. When `main` was taken in between, the rows run again.
@@ -233,10 +233,12 @@ copy of the spec, read as the board reads it (a spec with status `todo` is in Ba
   after the close holds, and a copy at Done keeps showing the close.
   A spec is closed by the hub's own move to status `done`, or by the flow's last move: an acceptance with
   status `done` of a spec whose step is done already (line 8). Any other acceptance closes nothing. When
-  the hub moves a done spec back and holds only a yes to status `done`, that yes was its close.
+  the hub moves a done spec back and holds a yes to status `done` and no close at all, that yes was its close. A later close with that one
+  move alone, straight from QA, is known only in the folder it was asked from; the flow always makes two.
   A copy that stayed behind the flow's close goes to Done by merging: the refusal names the folder.
 - A row that was edited after acceptance is *not run*, and the panel says *edited after the plan was accepted*.
-- A closed spec shows the states stored at Done and is never computed again.
+- A closed spec shows the states stored at Done and is never computed again. A move that leaves it done, as
+  a note on its card is, asks for nothing, stores no acceptance and touches neither the close nor a newer plan.
 - A spec let through by line 2 or 3 was not judged, so its rows stay computed after the close too. It is
   the newest close all the same: the rows of an earlier one are not shown.
 
@@ -457,7 +459,7 @@ and the judge's hits beside the rule. It accepts nothing.
 | G5 | the same, at QA | `plan --accept` | refused, the removed row named; accepted when it is back |
 | G5 | a `fix` in Backlog | `bump developer` | the plan is checked and accepted |
 | G6 | ticked tasks and a stale `gate` | a move to QA | 409, the changed file, `Fix: ink check run … gate` |
-| G6 | every row confirmed at Done, plan cut, only `docs/` edited; then code edited | `ready --for done` with step done | passes; then refused until every row of the acceptance is current, and `run --all` still knows them |
+| G6 | every row confirmed at Done, plan cut, only `docs/` edited; then code edited | `ready --for done --status done` with step done, status doing | passes; then refused until every row of the acceptance is current, and `run --all` still knows them |
 | G6 | a closed spec moved back to Developer with a new plan | `ready --for qa`; `plan --accept`; again | refused; stored; the old rows are not asked for |
 | G7 | no guards; or `qa → developer`, `qa blocked` with a stale `gate`, the hub stopped | the move | as today, no call to the hub |
 | G7 | an exempt spec | moves to QA and Done | as today |

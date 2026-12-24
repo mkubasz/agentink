@@ -251,22 +251,30 @@ func TestBuildTransformPromptTargetsAgents(t *testing.T) {
 	}
 }
 
-// Only a spec that is done and goes back is reopened.
-func TestCrossingOf_Reopens(t *testing.T) {
+// Only a spec with status done is over, and to stay so asks for nothing.
+func TestCrossingOf_WasDone(t *testing.T) {
 	t.Parallel()
+
+	wf := defaultSpecFlowWorkflow()
+	wf.Transitions = []api.TransitionRule{
+		{From: "*", To: stageDeveloper, Guards: []string{GuardCurrentChecks}},
+		{From: "*", To: stageDone, Guards: []string{GuardCurrentChecks}},
+	}
 
 	for _, c := range []struct {
 		step, status, to string
 		want             bool
+		guard            string
 	}{
-		{stageDone, statusDone, stageDeveloper, true},
-		{stageDone, "doing", stageDeveloper, false},
-		{stageDone, statusDone, stageDone, false},
-		{stageQA, "doing", stageDeveloper, false},
+		{stageDone, statusDone, stageDeveloper, true, GuardCurrentChecks},
+		{stageDone, statusDoing, stageDeveloper, false, GuardCurrentChecks},
+		{stageDone, statusDone, stageDone, true, ""},
+		{stageDone, statusDoing, stageDone, false, GuardCurrentChecks},
+		{stageQA, statusDoing, stageDeveloper, false, GuardCurrentChecks},
 	} {
-		x, err := CrossingOf(defaultSpecFlowWorkflow(), c.step, c.status, c.to, "doing")
-		if err != nil || x.Reopens != c.want {
-			t.Errorf("%s/%s -> %s: %v, %v", c.step, c.status, c.to, x.Reopens, err)
+		x, err := CrossingOf(wf, c.step, c.status, c.to, statusDoing)
+		if err != nil || x.WasDone != c.want || x.Guard != c.guard {
+			t.Errorf("%s/%s -> %s: %v, %q, %v", c.step, c.status, c.to, x.WasDone, x.Guard, err)
 		}
 	}
 }

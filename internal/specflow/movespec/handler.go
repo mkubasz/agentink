@@ -233,7 +233,7 @@ func (h *Handler) move(ctx context.Context, m planned, req api.MoveSpecRequest, 
 	h.syncIndex(ctx, project, fresh)
 
 	if err := h.publishMoved(ctx, project, fresh, moved{
-		workflowID: m.wf.ID, terminal: m.terminal, checked: rests.Closing, reopened: m.crossing.Reopens,
+		workflowID: m.wf.ID, terminal: m.terminal, checked: rests.Closing, wasDone: m.crossing.WasDone,
 		step: m.step, status: m.status, col: m.col, today: today, noteLine: noteLine, origin: req.Origin,
 	}, now); err != nil {
 		return api.SpecDetail{}, err
@@ -333,7 +333,7 @@ func (h *Handler) resolveWorkflow(proj api.Project) (api.WorkflowDefinition, err
 // moved is what one move changed, for its event.
 type moved struct {
 	workflowID, step, status, col, today, noteLine, origin string
-	terminal, checked, reopened                            bool
+	terminal, checked, wasDone                             bool
 }
 
 func (h *Handler) publishMoved(ctx context.Context, project string, fresh domain.ParsedSpec, m moved, now time.Time) error {
@@ -348,7 +348,7 @@ func (h *Handler) publishMoved(ctx context.Context, project string, fresh domain
 		WorkflowID: m.workflowID,
 		Terminal:   m.terminal,
 		Checked:    m.checked,
-		Reopened:   m.reopened,
+		WasDone:    m.wasDone,
 		Branch:     fresh.Summary.Branch,
 		Updated:    m.today,
 		SpecHash:   fresh.Summary.SpecHash,

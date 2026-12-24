@@ -56,7 +56,7 @@ type checkResult struct {
 // specRecord is what the log holds about one spec's plan and its rows.
 type specRecord struct {
 	results []checkResult // oldest first
-	folder  string        // of the newest result or of the close after it; empty for the project's own
+	folder  string        // of the newest result or accepted plan
 	plan    *acceptedPlan
 	done    *SpecDoneAcceptedData // the newest yes to the last stage
 	closed  *closing
@@ -78,28 +78,33 @@ type closing struct {
 func (r *specRecord) accept(yes SpecDoneAcceptedData) {
 	r.done = &yes
 	if yes.Closed && yes.InDone {
-		r.closed, r.folder = &closing{yes, r.plan, yes.Folder}, yes.Folder
+		r.closed = &closing{yes, r.plan, yes.Folder}
 	}
 }
 
 // moved follows the hub's own moves of the spec's file. Most close nothing; one
-// that takes a done spec back tells of a close that the hub was not asked about.
+// that takes a done spec back tells of a close that the hub was not asked about,
+// and one that leaves it done changes nothing.
 func (r *specRecord) moved(to SpecChangedData) {
+	if to.Terminal && to.WasDone {
+		return
+	}
+
 	if to.Terminal && !to.Checked {
 		r.done = nil
 	}
 
 	switch ends := to.Terminal && strings.EqualFold(to.Status, StatusDone); {
-	case r.done != nil && r.done.Closed && (ends || to.Reopened && r.closed == nil):
-		r.closed, r.folder = &closing{*r.done, r.plan, ""}, ""
+	case r.done != nil && r.done.Closed && (ends || to.WasDone && r.closed == nil):
+		r.closed = &closing{*r.done, r.plan, ""}
 	case ends:
-		r.closed, r.folder = &closing{SpecDoneAcceptedData{LetThrough: true}, r.plan, ""}, ""
+		r.closed = &closing{SpecDoneAcceptedData{LetThrough: true}, r.plan, ""}
 	}
 }
 
-// usedUp reports whether the accepted plan ended with a close.
+// usedUp reports whether there is no new plan since the newest close.
 func (r *specRecord) usedUp() bool {
-	return r.closed != nil && r.plan != nil && r.closed.plan == r.plan
+	return r.closed != nil && r.closed.plan == r.plan
 }
 
 // Checks is what the hub knows about gate rows, folded from the event log. A
@@ -127,7 +132,7 @@ func (c *Checks) Apply(e eventlog.Envelope) error {
 		})
 	case EventSpecPlanAccepted:
 		return fold(e, func(data SpecPlanAcceptedData) {
-			c.change(e.Project, data.SpecID, func(r *specRecord) { r.plan, r.done = &acceptedPlan{data, at}, nil })
+			c.change(e.Project, data.SpecID, func(r *specRecord) { r.plan, r.done, r.folder = &acceptedPlan{data, at}, nil, data.Folder })
 		})
 	case EventSpecDoneAccepted:
 		return fold(e, func(data SpecDoneAcceptedData) {
@@ -201,11 +206,7 @@ func (r *specRecord) add(res checkResult) {
 		}
 	}
 
-	r.results = append(r.results, res)
-	// What runs after the close is no more work on the spec.
-	if !r.usedUp() {
-		r.folder = res.Folder
-	}
+	r.results, r.folder = append(r.results, res), res.Folder
 }
 
 func (r *specRecord) has(resultID string) bool {
@@ -431,11 +432,14 @@ func (c *Checks) lastFolder(proj api.Project, specID string) string {
 
 	r := c.specs[checksKey(proj.Slug, specID)]
 
-	if r == nil || r.folder == "" {
+	switch {
+	case r == nil:
 		return proj.Path
+	case r.usedUp():
+		return existing(r.closed.where)
+	default:
+		return existing(r.folder)
 	}
-
-	return existing(r.folder)
 }
 
 // builtIn is the folder where the spec's newest result was made, empty when there

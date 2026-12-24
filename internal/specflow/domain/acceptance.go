@@ -358,7 +358,7 @@ func (r *closing) noPlan(at SpecCheckout) (why, fix string) {
 	fix = "ink check plan " + at.Spec.Summary.ID + " --accept"
 
 	switch {
-	case r == nil:
+	case r == nil || r.plan == nil:
 		return "no plan is accepted", fix
 	case r.where == "":
 		return "the accepted plan ended when the spec was closed", fix
