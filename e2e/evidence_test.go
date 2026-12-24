@@ -27,6 +27,8 @@ type evidenceStage struct {
 	env                    []string
 	web                    string
 	stop                   func()
+	// models lets the hub call the programs of the models that are in PATH.
+	models bool
 }
 
 // A spec goes from its plan to its close on what the hub saw run: a move is refused
@@ -100,13 +102,22 @@ func TestE2E_SpecEvidence(t *testing.T) {
 func newEvidenceStage(t *testing.T) *evidenceStage {
 	t.Helper()
 
+	return openShop(t, false, filepath.Join("testdata", "evidence"))
+}
+
+// openShop starts a hub with a shop made of the files of these folders.
+func openShop(t *testing.T, models bool, folders ...string) *evidenceStage {
+	t.Helper()
+
 	dir := shortDir(t)
 	s := &evidenceStage{
-		t: t, dir: dir, repo: filepath.Join(dir, "shop"), ink: binary(t, "ink"), socket: filepath.Join(dir, "d.sock"),
+		t: t, dir: dir, repo: filepath.Join(dir, "shop"), ink: binary(t, "ink"), socket: filepath.Join(dir, "d.sock"), models: models,
 	}
 
-	if err := os.CopyFS(s.repo, os.DirFS(filepath.Join("testdata", "evidence"))); err != nil {
-		t.Fatal(err)
+	for _, folder := range folders {
+		if err := os.CopyFS(s.repo, os.DirFS(folder)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-qm", "a shop"}} {
@@ -131,9 +142,14 @@ func newEvidenceStage(t *testing.T) *evidenceStage {
 func (s *evidenceStage) serve() {
 	s.t.Helper()
 
-	a, err := app.New(config.Config{
+	cfg := config.Config{
 		DataDir: filepath.Join(s.dir, "data"), SocketPath: s.socket, RenderOff: true, ObsidianBackup: e2eModeOff, RexBin: e2eModeOff,
-	}, "e2e-evidence", slog.New(slog.DiscardHandler))
+	}
+	if s.models {
+		cfg.HTTPListen = config.DefaultHTTPListen // the hub does not listen by itself, it only reads that it has a panel
+	}
+
+	a, err := app.New(cfg, "e2e-evidence", slog.New(slog.DiscardHandler))
 	if err != nil {
 		s.t.Fatal(err)
 	}

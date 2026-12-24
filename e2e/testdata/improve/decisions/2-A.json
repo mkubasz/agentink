@@ -1,0 +1,2 @@
+{"kind":"decision","spec_id":"SHP-20","round_id":"bell-1","title":"Who opens the shop on Monday?","body":"The bell has to be switched on.",
+ "options":[{"key":"A","label":"The one who closed on Saturday","recommended":true},{"key":"B","label":"Whoever comes first"}]}

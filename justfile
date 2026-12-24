@@ -7,6 +7,7 @@ go := env("GO", "go")
 uv := env("UV", "uv")
 version := `git describe --tags --always --dirty 2>/dev/null || echo dev`
 ldflags := "-X main.Version=" + version
+improve_hub := "http://" + env("AGENTINK_HTTP", "127.0.0.1:11975")
 
 # List the recipes.
 default:
@@ -728,6 +729,21 @@ qa-checks port="18093": build
     echo "SHP-21 is at http://127.0.0.1:{{port}}/ ; its code is $shop/hours.txt ; Ctrl-C ends and removes it"
     wait "$hub"
 
+# Start an isolated inkd with stand-ins for claude and pi, for browser QA of the improvement runs. No model is called.
+qa-improve port="18093": build
+    STANDIN_SECONDS=2 e2e/improve_stand_ins.sh "{{port}}"
+
+# Free: the same two runs as smoke-improve-live with stand-ins for the models, then what would be sent from your own hub.
+smoke-improve-rehearsal hub=improve_hub: build
+    echo "=== with stand-ins, in an isolated hub"
+    e2e/improve_stand_ins.sh 18094 python3 e2e/improve_smoke.py --hub http://127.0.0.1:18094 --project shop --spec SHP-22 --send --yes
+    echo && echo "=== what smoke-improve-live would send"
+    python3 e2e/improve_smoke.py --hub "{{hub}}" --project agentink --spec INK-2
+
+# Owner-started, paid: improves INK-2's spec with the strategy from Settings, then checks the judge on the decisions kept from it. Accepts nothing.
+smoke-improve-live hub=improve_hub:
+    mkdir -p .data/qa/INK-2
+    python3 -u e2e/improve_smoke.py --hub "{{hub}}" --project agentink --spec INK-2 --send | tee ".data/qa/INK-2/smoke-improve-live-$(date +%Y%m%d-%H%M%S).txt"
 
 # --- Kubernetes: k3d / k3s / k8s (ADR 0027, deploy/k8s/README.md) ---
 

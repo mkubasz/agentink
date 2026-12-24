@@ -414,7 +414,7 @@ The hash leaves out the frontmatter and `## Log`, so a move of the spec does not
 that an earlier accept made impossible becomes *cannot apply*. For a spec the hub reads and writes the file
 in the run's `folder`, under the specs' write lock, and adds one log line with the reason, line breaks
 turned into spaces and cut at 300 characters; it commits nothing. The dialog offers every checkout of the
-project that holds the spec, opens on the one whose log has the newest line, and names the folder. For a prompt the first accept makes a new version and later ones of the same run update it.
+project that holds the spec, opens on the one whose log has the newest line (of equal ones, one on a branch), and names the folder. For a prompt the first accept makes a new version and later ones of the same run update it.
 Reject takes an optional reason. A decided proposal does not change again; the way back is Git or the
 prompt's version history. A closed or archived spec cannot be a target. If the spec is at Developer or
 later, the dialog says that an accepted change to a row makes that row *not run*.

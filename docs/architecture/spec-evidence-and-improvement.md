@@ -81,3 +81,7 @@ flowchart LR
   *accepted* and the answer is an error that says the change is written.
 - A stored `prod_status`, score or candidate is never evidence. A run shows a golden test as passed only
   after the model's output was judged in that run.
+- An improvement can be tried for free. `just qa-improve` opens a hub in the browser whose `claude` and `pi` are
+  stand-ins (`e2e/testdata/improve/bin`), and `just smoke-improve-rehearsal` makes both runs of G26 against them, then
+  says what your own hub would send, to whom and in how many calls. Only `just smoke-improve-live` asks real models.
+  A new kind of prompt needs an answer in `e2e/testdata/improve/answer.sh`, or the stand-in fails.

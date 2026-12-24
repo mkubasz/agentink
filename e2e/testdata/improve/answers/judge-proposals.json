@@ -1,0 +1,5 @@
+{"proposals": [
+  {"old_text": "- \"does not apply\": the decision is about something this text does not deal with.",
+   "new_text": "- \"does not apply\": the decision is about something this text does not deal with, and has no reason to.",
+   "why": "You wanted the line at the counter to be told what is gone. A judge should notice when a text leaves such a thing out.", "cases": ["C2"]}
+]}

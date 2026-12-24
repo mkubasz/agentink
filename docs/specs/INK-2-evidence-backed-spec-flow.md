@@ -45,7 +45,7 @@ Part 1, evidence, goes to `main` first (D23). Part 2, improvement, is built unde
 - [x] 12. Golden tests are run; the old run goes; the judge's Order, its instructions and its check on held-back cases — D13, D14, D25 · proved by `just test-one ./internal/orders/improve TestImprove_GoldenTestsAreRun`, `just test-one ./internal/orders/improve TestImprove_JudgeCarriesInstructions`
 - [x] 13. Accept and reject one by one, written only to the text the run read — D15, D20 · proved by `just test-one ./internal/orders/improve TestImprove_DecideAndApply`, `just test-one ./internal/specflow/editspec TestEditSpec_OnlyWhatWasAccepted`
 - [x] 14. The panel for it: start dialog, the map with what a change affects and why, the numbers in a line, the strategy in Settings — D15, D19, D21 · proved by `node --test internal/web/tests/orders-improve.test.mjs`, `just test-one ./internal/orders/improve TestImprove_StrategyFromSettings`
-- [ ] 15. The owner's live recipe with a free rehearsal, `just qa-improve`, and the e2e scenario of part 2 — D13, D14, D15 · proved by `just e2e`, `just smoke-improve-rehearsal`
+- [x] 15. The owner's live recipe with a free rehearsal, `just qa-improve`, and the e2e scenario of part 2 — D13, D14, D15 · proved by `just e2e`, `just smoke-improve-rehearsal`
 
 ### Gate
 

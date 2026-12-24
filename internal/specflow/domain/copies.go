@@ -37,7 +37,8 @@ type SpecCopy struct {
 }
 
 // Copies are the spec's copies in all checkouts of the project, the one with the
-// newest log line first, then the one with the most lines. None is no error.
+// newest log line first, then the one with the most lines, then one on a branch.
+// None is no error.
 func (c *Checks) Copies(ctx context.Context, proj api.Project, specID string) ([]SpecCopy, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitLimit)
 	defer cancel()
@@ -69,7 +70,7 @@ func (c *Checks) Copies(ctx context.Context, proj api.Project, specID string) ([
 	}
 
 	slices.SortStableFunc(out, func(a, b SpecCopy) int {
-		return cmp.Or(strings.Compare(b.date, a.date), cmp.Compare(b.lines, a.lines))
+		return cmp.Or(strings.Compare(b.date, a.date), cmp.Compare(b.lines, a.lines), cmp.Compare(min(len(b.Branch), 1), min(len(a.Branch), 1)))
 	})
 
 	return out, nil
@@ -80,7 +81,12 @@ func (c *Checks) Copies(ctx context.Context, proj api.Project, specID string) ([
 func readCopy(proj api.Project, prefix, entry, specID string) (SpecCopy, bool) {
 	first, rest, _ := strings.Cut(entry, "\n")
 
-	root, err := filepath.EvalSymlinks(strings.TrimPrefix(first, "worktree "))
+	dir, ok := strings.CutPrefix(first, "worktree ")
+	if !ok { // the end of the list
+		return SpecCopy{}, false
+	}
+
+	root, err := filepath.EvalSymlinks(dir)
 	if err != nil { // the directory is gone, git remembers it until it prunes
 		return SpecCopy{}, false
 	}
@@ -93,7 +99,7 @@ func readCopy(proj api.Project, prefix, entry, specID string) (SpecCopy, bool) {
 		}
 	}
 
-	dir := filepath.Join(root, filepath.FromSlash(prefix))
+	dir = filepath.Join(root, filepath.FromSlash(prefix))
 
 	rel, text, err := specguard.FindSpec(dir, specguard.SpecsDir(proj.SpecsDir), specID)
 	if errors.Is(err, specguard.ErrNoSpec) {

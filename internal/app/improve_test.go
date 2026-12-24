@@ -432,6 +432,36 @@ func TestImprovePreview_CheckoutsOfOneMinute(t *testing.T) {
 	}
 }
 
+// Of two copies alike, the one on a branch is worked on; the other may be thrown away.
+func TestImprovePreview_CheckoutOnNoBranch(t *testing.T) {
+	t.Parallel()
+
+	x, _ := newCheckouts(t)
+	for _, dir := range []string{x.repo, x.older, x.newer} {
+		writeFile(t, dir, shopFile, x.base+x.log)
+	}
+
+	for dir, how := range map[string]string{x.repo: "--detach", x.newer: "-bwork"} {
+		if out, err := exec.CommandContext(t.Context(), "git", "-C", dir, "checkout", "-q", how).CombinedOutput(); err != nil { //nolint:gosec // fixed git executable in a test folder
+			t.Fatalf("checkout: %v %s", err, out)
+		}
+	}
+
+	if got := x.look(t, ""); len(got.Folders) != 3 || got.Folders[0].Branch != "work" {
+		t.Errorf("folders: %+v", got.Folders)
+	}
+}
+
+// The hub itself may run in a folder that has the spec. That is no checkout more.
+func TestImprovePreview_HubInACheckout(t *testing.T) {
+	x, _ := newCheckouts(t)
+	t.Chdir(x.repo)
+
+	if got := x.look(t, ""); len(got.Folders) != 3 {
+		t.Errorf("folders: %+v", got.Folders)
+	}
+}
+
 func TestImprovePreview_SpecInNoCheckout(t *testing.T) {
 	t.Parallel()
 

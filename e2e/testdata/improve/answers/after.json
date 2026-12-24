@@ -1,0 +1,10 @@
+{"answers": [
+  {"case": "C1", "answer": "respected", "why": "Task 2 keeps the window shut until the kettle works."},
+  {"case": "C2", "answer": "respected", "why": "The summary and G3 say where a missing tea is written."},
+  {"case": "C3", "answer": "does not apply", "why": "The text does not say who opens."}
+ ],
+ "alone": [
+  {"proposal": 1, "answers": [{"case": "C1", "answer": "respected", "why": "Task 2 says it."}]},
+  {"proposal": 2, "answers": [{"case": "C2", "answer": "respected", "why": "G3 checks it."}]},
+  {"proposal": 3, "answers": [{"case": "C2", "answer": "respected", "why": "The summary says it."}]}
+ ]}

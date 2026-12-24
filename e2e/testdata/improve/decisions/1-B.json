@@ -1,0 +1,2 @@
+{"kind":"decision","spec_id":"SHP-20","round_id":"bell-1","title":"How does a customer learn that something is sold out?","body":"Last week three people waited in line for bread that was gone.",
+ "options":[{"key":"A","label":"We say it at the counter","recommended":true},{"key":"B","label":"It is written where the line starts, with the day it is back"}]}

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stands in for Claude Code in the improvement runs. It costs nothing and sends nothing.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/answer.sh"
+[ "${1:-}" = --version ] && { echo "stand-in"; exit 0; }
+case " $* " in *" --strict-mcp-config "*) ;; *) echo "claude was called with its tools" >&2; exit 1 ;; esac
+for prompt; do :; done
+said=$(answer "$prompt")
+printf '{"type":"result","is_error":false,"result":"%s"}\n' "$said"
