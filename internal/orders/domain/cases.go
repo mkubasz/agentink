@@ -366,10 +366,17 @@ func (b *CaseBook) Select(targetSpec string) Selection {
 		return cmp.Or(cmp.Compare(rank(x), rank(y)), y.At.Compare(x.At))
 	})
 
+	out.fill(pool, "C")
+
+	return out
+}
+
+// fill takes the cases that fit into one call, in their order, and names them.
+func (out *Selection) fill(pool []Case, prefix string) {
 	size := 0
 
 	for _, c := range pool {
-		c.Ref = "C" + strconv.Itoa(len(out.Cases)+1)
+		c.Ref = prefix + strconv.Itoa(len(out.Cases)+1)
 
 		n := len(c.Line()) + 1
 		if len(out.Cases) == MaxCases || size+n > MaxCaseBytes {
@@ -382,8 +389,6 @@ func (b *CaseBook) Select(targetSpec string) Selection {
 
 		out.Cases = append(out.Cases, c)
 	}
-
-	return out
 }
 
 func rank(c Case) int {
@@ -396,14 +401,18 @@ func rank(c Case) int {
 
 // HeldBack are the answers that check the judge: of held-back specs, with a
 // recommended option to compare it with, the newest first.
-func (b *CaseBook) HeldBack() []Case {
-	var out []Case
+func (b *CaseBook) HeldBack() Selection {
+	var pool []Case
 
 	for _, c := range slices.Backward(b.answers()) {
 		if HeldBack(c.SpecID) && (c.Kind == CaseRecommended || c.Kind == CaseOther) {
-			out = append(out, c)
+			pool = append(pool, c)
 		}
 	}
+
+	var out Selection
+
+	out.fill(pool, "H")
 
 	return out
 }

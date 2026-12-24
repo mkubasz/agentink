@@ -187,7 +187,7 @@ func casesOnlyWhatMayBeSent(t *testing.T) {
 		t.Fatalf("cases = %v, left out %d, held back %d; want the five others, 0 and 2", kinds(got.Cases), got.LeftOut, got.HeldBack)
 	}
 
-	if held := book.HeldBack(); len(held) != 1 || held[0].ID != "held" {
+	if held := book.HeldBack().Cases; len(held) != 1 || held[0].ID != "held" || held[0].Ref != "H1" {
 		t.Fatalf("held back for the judge's check = %v, want the one answer", kinds(held))
 	}
 

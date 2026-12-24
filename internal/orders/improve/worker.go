@@ -33,12 +33,12 @@ func (h *Handler) start(reqCtx context.Context, todo job) (api.ImproveRun, error
 	ctx, cancel := context.WithCancelCause(context.WithoutCancel(reqCtx))
 	h.cancel[run.ID] = cancel
 	todo.run = run
-	model := h.completer
+	todo.model = h.completer
 
 	h.wg.Go(func() {
 		defer h.stopWork(run.ID, errOver)
 
-		h.finish(ctx, run.ID, h.work(ctx, model, todo))
+		h.finish(ctx, run.ID, h.work(ctx, todo))
 	})
 
 	h.changed(run)
@@ -105,37 +105,19 @@ func (h *Handler) advance(id string, fn func(*api.ImproveRun)) error {
 	return err
 }
 
-// work is one run: the judge, the writer, the judge.
-func (h *Handler) work(ctx context.Context, model domain.Completer, todo job) error {
-	id := todo.run.ID
-
-	var before domain.Judged
-
-	err := h.ask(ctx, model, id, todo.run.Judge, domain.JudgePrompt(), domain.AskBefore(todo.target, todo.cases), func(raw string) (err error) {
-		before, err = domain.ReadJudged(raw, todo.cases)
-
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("the judge, before: %w", err)
-	}
-
-	err = h.advance(id, func(run *api.ImproveRun) {
-		run.Step, run.Before = api.ImproveStepWriting, scored(todo.cases, before)
-
-		for i, a := range domain.AnswerAll(todo.cases, before.All) {
-			run.Cases[i].Before = &a
-		}
-	})
+// work is one run: the judge, the writer, the judge. A prompt's golden tests are
+// run before each judgement.
+func (h *Handler) work(ctx context.Context, todo job) error {
+	before, err := h.judgeBefore(ctx, todo)
 	if err != nil {
 		return err
 	}
 
 	var proposals []api.ImproveProposal
 
-	prompt := domain.AskProposals(todo.run.Kind, todo.target, todo.cases, before.All, todo.run.Rounds)
+	prompt := domain.AskProposals(todo.run.Kind, todo.target, todo.cases, todo.tests, before, todo.run.Rounds)
 
-	err = h.ask(ctx, model, id, todo.run.Writer, domain.WriterPrompt(), prompt, func(raw string) (err error) {
+	err = h.ask(ctx, todo, todo.run.Writer, domain.WriterPrompt(), prompt, func(raw string) (err error) {
 		proposals, err = domain.ReadProposals(raw)
 
 		return err
@@ -146,7 +128,7 @@ func (h *Handler) work(ctx context.Context, model domain.Completer, todo job) er
 
 	kept, dropped, after := domain.Sift(todo.run.Kind, todo.target, todo.cases, proposals)
 
-	err = h.advance(id, func(run *api.ImproveRun) {
+	err = h.advance(todo.run.ID, func(run *api.ImproveRun) {
 		run.Step, run.Proposals, run.Dropped = api.ImproveStepAfter, kept, dropped
 
 		if len(kept) == 0 {
@@ -157,23 +139,51 @@ func (h *Handler) work(ctx context.Context, model domain.Completer, todo job) er
 		return err
 	}
 
-	return h.test(ctx, model, todo, before, kept, after)
+	return h.judgeAfter(ctx, todo, before, kept, after)
 }
 
-// test has the judge read the text with the kept changes, together and one by one.
-func (h *Handler) test(ctx context.Context, model domain.Completer, todo job, before domain.Judged, kept []api.ImproveProposal, after string) error {
-	var judged domain.Judged
+// judgeBefore has the judge read the text as it is.
+func (h *Handler) judgeBefore(ctx context.Context, todo job) (domain.Judged, error) {
+	if err := h.runTests(ctx, todo, todo.target.Text, "before"); err != nil {
+		return domain.Judged{}, err
+	}
 
-	prompt := domain.AskAfter(todo.target, todo.cases, kept, after)
+	before, hits, err := h.judged(ctx, todo, domain.AskBefore(todo.target, todo.cases, todo.tests), todo.target.Text)
+	if err != nil {
+		return domain.Judged{}, fmt.Errorf("the judge, before: %w", err)
+	}
 
-	err := h.ask(ctx, model, todo.run.ID, todo.run.Judge, domain.JudgePrompt(), prompt, func(raw string) (err error) {
-		judged, err = domain.ReadJudged(raw, todo.cases)
+	outputs := domain.Outputs(todo.tests, before.Golden)
 
-		return err
+	return before, h.advance(todo.run.ID, func(run *api.ImproveRun) {
+		run.Step, run.Before = api.ImproveStepWriting, scored(todo.cases, before)
+
+		for i, a := range domain.AnswerAll(todo.cases, before.All) {
+			run.Cases[i].Before = &a
+		}
+
+		for i, g := range ranTests(run) {
+			g.Before = outputs[i]
+		}
+
+		if run.HeldBackCheck != nil {
+			run.HeldBackCheck.Before = &hits
+		}
 	})
+}
+
+// judgeAfter has the judge read the text with the kept changes, together and one by one.
+func (h *Handler) judgeAfter(ctx context.Context, todo job, before domain.Judged, kept []api.ImproveProposal, after string) error {
+	if err := h.runTests(ctx, todo, after, "after"); err != nil {
+		return err
+	}
+
+	judged, hits, err := h.judged(ctx, todo, domain.AskAfter(todo.target, todo.cases, kept, after, todo.tests), after)
 	if err != nil {
 		return fmt.Errorf("the judge, after: %w", err)
 	}
+
+	outputs := domain.Outputs(todo.tests, judged.Golden)
 
 	return h.advance(todo.run.ID, func(run *api.ImproveRun) {
 		run.State, run.Step, run.After = api.ImproveWaiting, "", scored(todo.cases, judged)
@@ -185,7 +195,68 @@ func (h *Handler) test(ctx context.Context, model domain.Completer, todo job, be
 		for i, p := range run.Proposals {
 			run.Proposals[i].Checks = domain.SmallTest(p, before.All, judged.Alone[p.N])
 		}
+
+		for i, g := range ranTests(run) {
+			g.After = outputs[i]
+		}
+
+		if run.HeldBackCheck != nil {
+			run.HeldBackCheck.After = &hits
+		}
 	})
+}
+
+// judged asks the judge. In a run on the judge's own prompt it is then given text,
+// that prompt, and has to name what the owner chose in the cases kept from it.
+func (h *Handler) judged(ctx context.Context, todo job, prompt, text string) (said domain.Judged, hits int, err error) {
+	err = h.ask(ctx, todo, todo.run.Judge, todo.judge, prompt, func(raw string) (err error) {
+		said, err = domain.ReadJudged(raw, todo.cases, todo.tests)
+
+		return err
+	})
+	if err != nil || len(todo.held) == 0 {
+		return said, 0, err
+	}
+
+	err = h.ask(ctx, todo, todo.run.Judge, text, domain.AskPrediction(todo.cases, todo.held), func(raw string) (err error) {
+		hits, err = domain.ReadPrediction(raw, todo.held)
+
+		return err
+	})
+	if err != nil {
+		return said, 0, fmt.Errorf("on the decisions kept from it: %w", err)
+	}
+
+	return said, hits, nil
+}
+
+// runTests gives the golden tests to the writer's model with this prompt.
+func (h *Handler) runTests(ctx context.Context, todo job, prompt, when string) error {
+	for i, g := range todo.tests {
+		err := h.ask(ctx, todo, todo.run.Writer, prompt, g.Input, func(raw string) error {
+			todo.tests[i].Output = domain.CutOutput(raw)
+
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("the golden test %q, %s: %w", g.ID, when, err)
+		}
+	}
+
+	return nil
+}
+
+// ranTests are the golden tests of a run that are run, in their order.
+func ranTests(run *api.ImproveRun) []*api.ImproveGolden {
+	var out []*api.ImproveGolden
+
+	for i := range run.Golden {
+		if !run.Golden[i].NotRun {
+			out = append(out, &run.Golden[i])
+		}
+	}
+
+	return out
 }
 
 func scored(cases []domain.Case, j domain.Judged) *api.ImproveScore {
@@ -196,12 +267,12 @@ func scored(cases []domain.Case, j domain.Judged) *api.ImproveScore {
 
 // ask calls a model until read takes its answer, twice at most.
 func (h *Handler) ask(
-	ctx context.Context, model domain.Completer, id string, who api.ImproveModel, system, prompt string, read func(raw string) error,
+	ctx context.Context, todo job, who api.ImproveModel, system, prompt string, read func(raw string) error,
 ) error {
 	var unread error
 
 	for range attempts {
-		if err := h.advance(id, func(run *api.ImproveRun) { run.Calls++ }); err != nil {
+		if err := h.advance(todo.run.ID, func(run *api.ImproveRun) { run.Calls++ }); err != nil {
 			return err
 		}
 
@@ -210,7 +281,7 @@ func (h *Handler) ask(
 			again = fmt.Sprintf(askAgain, unread)
 		}
 
-		raw, err := h.call(ctx, model, who, system, prompt+again)
+		raw, err := h.call(ctx, todo.model, who, system, prompt+again)
 		if err != nil {
 			return err
 		}

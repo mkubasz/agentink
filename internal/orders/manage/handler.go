@@ -1,17 +1,11 @@
 // Package manage is the vertical HTTP slice of the isolated Orders bounded
-// context (internal/orders/): exposes CRUD, idempotent legacy import, bounded
-// Improvement Pipeline execution, and owner promote/reject sign-off (ADR 0020).
+// context (internal/orders/): CRUD and the idempotent legacy import (ADR 0020).
 package manage
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
-	"sync"
+	"strings"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/orders/domain"
@@ -19,76 +13,32 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
-const (
-	defaultRunTimeout       = 90 * time.Second
-	maxConcurrentOrderRuns  = 2
-	errMsgRequestBodyTooBig = "request body too large"
-)
+const errMsgRequestBodyTooBig = "request body too large"
+
+var errJudge = errors.New("orders: only the owner changes the judge's prompt, in the panel")
 
 // Options wires the Orders HTTP slice.
 type Options struct {
-	Store       *domain.Store
-	Completer   domain.Completer
-	DefaultMode string
-	RunTimeout  time.Duration
-	OnChanged   func(action, orderID string)
+	Store     *domain.Store
+	OnChanged func(action, orderID string)
 }
 
-// Handler serves /v1/orders* endpoints with per-order exclusive run locking
-// and a bounded global evaluation semaphore.
+// Handler serves /v1/orders* endpoints.
 type Handler struct {
-	store      *domain.Store
-	runTimeout time.Duration
-	onChanged  func(action, orderID string)
-
-	cfgMu       sync.RWMutex
-	completer   domain.Completer
-	defaultMode string
-
-	runMu  sync.Mutex
-	active map[string]struct{}
-	sem    chan struct{}
+	store     *domain.Store
+	onChanged func(action, orderID string)
+	// keepJudge refuses to write the judge's Order.
+	keepJudge bool
 }
 
 // New constructs an Orders HTTP handler.
 func New(opts Options) *Handler {
-	timeout := opts.RunTimeout
-	if timeout <= 0 {
-		timeout = defaultRunTimeout
-	}
-
-	defaultMode := opts.DefaultMode
-	if defaultMode == "" {
-		defaultMode = domain.ModeAuto
-	}
-
-	return &Handler{
-		store:       opts.Store,
-		runTimeout:  timeout,
-		onChanged:   opts.OnChanged,
-		completer:   opts.Completer,
-		defaultMode: defaultMode,
-		active:      make(map[string]struct{}),
-		sem:         make(chan struct{}, maxConcurrentOrderRuns),
-	}
+	return &Handler{store: opts.Store, onChanged: opts.OnChanged}
 }
 
-// SetCompleter swaps the AI completer at runtime (used by App.SetOrdersCompleter
-// in tests) and enables auto mode when a non-nil completer is supplied.
-func (h *Handler) SetCompleter(c domain.Completer) {
-	h.cfgMu.Lock()
-	h.completer = c
-
-	if c != nil {
-		h.defaultMode = domain.ModeAuto
-	}
-
-	h.cfgMu.Unlock()
-}
-
-// RegisterRoutes mounts all /v1/orders* routes on mux. When wrapWrite is
-// non-nil, every write, import, and evaluation route is wrapped (for example
-// with httpapi.LocalLaunchGuard on the TCP web mux).
+// RegisterRoutes mounts all /v1/orders* routes on mux. When wrapWrite is non-nil,
+// every write is wrapped (for example with httpapi.LocalLaunchGuard on the TCP web
+// mux).
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, wrapWrite func(http.Handler) http.Handler) {
 	wrap := func(fn http.HandlerFunc) http.Handler {
 		if wrapWrite != nil {
@@ -104,8 +54,26 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, wrapWrite func(http.Handler
 	mux.Handle("POST /v1/orders/import", wrap(h.HandleImport))
 	mux.Handle("PUT /v1/orders/{id}", wrap(h.HandleUpdate))
 	mux.Handle("DELETE /v1/orders/{id}", wrap(h.HandleDelete))
-	mux.Handle("POST /v1/orders/{id}/run", wrap(h.HandleRun))
-	mux.Handle("POST /v1/orders/{id}/decision", wrap(h.HandleDecision))
+}
+
+// RegisterSocketRoutes mounts the same routes for the agents. They may write every
+// Order but the judge's: an agent that sets the judge's prompt would be judged by
+// its own words.
+func (h *Handler) RegisterSocketRoutes(mux *http.ServeMux) {
+	socket := *h
+	socket.keepJudge = true
+	socket.RegisterRoutes(mux, nil)
+}
+
+// refused answers a write to the judge's Order that came over the socket.
+func (h *Handler) refused(w http.ResponseWriter, id string) bool {
+	if !h.keepJudge || id != domain.JudgeOrderID {
+		return false
+	}
+
+	httpapi.WriteError(w, http.StatusForbidden, errJudge)
+
+	return true
 }
 
 // HandleList serves GET /v1/orders.
@@ -143,6 +111,10 @@ func (h *Handler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.refused(w, strings.TrimSpace(req.ID)) {
+		return
+	}
+
 	ord, err := h.store.Create(req)
 	if err != nil {
 		writeDomainError(w, err)
@@ -159,6 +131,12 @@ func (h *Handler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	var req api.ImportOrdersRequest
 	if !decodeJSONBody(w, r, &req) {
 		return
+	}
+
+	for _, raw := range req.Orders {
+		if _, id, _ := domain.ParseImportOrder(raw, time.Now()); h.refused(w, id) {
+			return
+		}
 	}
 
 	res, err := h.store.Import(req.Orders, req.SeedDefaults)
@@ -178,6 +156,9 @@ func (h *Handler) HandleImport(w http.ResponseWriter, r *http.Request) {
 // HandleUpdate serves PUT /v1/orders/{id}.
 func (h *Handler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if h.refused(w, id) {
+		return
+	}
 
 	var req api.UpdateOrderRequest
 	if !decodeJSONBody(w, r, &req) {
@@ -195,22 +176,12 @@ func (h *Handler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, api.OrderResponse{Order: ord})
 }
 
-// HandleDelete serves DELETE /v1/orders/{id}. Returns 409 Conflict if an
-// improvement run is currently active on the same Order.
+// HandleDelete serves DELETE /v1/orders/{id}.
 func (h *Handler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := domain.ValidateID(id); err != nil {
-		writeDomainError(w, err)
-
+	if h.refused(w, id) {
 		return
 	}
-
-	if !h.tryLockOrder(id) {
-		httpapi.WriteError(w, http.StatusConflict, errors.New("orders: improvement run active on this order"))
-
-		return
-	}
-	defer h.unlockOrder(id)
 
 	if err := h.store.Delete(id); err != nil {
 		writeDomainError(w, err)
@@ -222,173 +193,15 @@ func (h *Handler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, api.DeleteOrderResponse{Deleted: id})
 }
 
-// HandleRun serves POST /v1/orders/{id}/run.
-func (h *Handler) HandleRun(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if err := domain.ValidateID(id); err != nil {
-		writeDomainError(w, err)
-
-		return
-	}
-
-	var req api.RunOrderRequest
-	if !decodeOptionalJSONBody(w, r, &req) {
-		return
-	}
-
-	if !h.tryLockOrder(id) {
-		httpapi.WriteError(w, http.StatusConflict, errors.New("orders: improvement run already in progress"))
-
-		return
-	}
-	defer h.unlockOrder(id)
-
-	select {
-	case h.sem <- struct{}{}:
-		defer func() { <-h.sem }()
-	default:
-		httpapi.WriteError(w, http.StatusTooManyRequests, errors.New("orders: too many concurrent improvement runs"))
-
-		return
-	}
-
-	ord, ok := h.store.Get(id)
-	if !ok {
-		httpapi.WriteError(w, http.StatusNotFound, domain.ErrNotFound)
-
-		return
-	}
-
-	clearWriteDeadline(w)
-
-	runCtx, cancel := context.WithTimeout(r.Context(), h.runTimeout)
-	defer cancel()
-
-	completer, defaultMode := h.evalConfig()
-
-	outcome, err := domain.EvaluateOrder(runCtx, ord, req, completer, domain.EvalOptions{
-		DefaultMode: defaultMode,
-	})
-	if err != nil {
-		writeEvalError(r.Context(), w, err)
-
-		return
-	}
-
-	updated, err := h.store.ApplyRunResult(id, outcome.Result)
-	if err != nil {
-		writeDomainError(w, err)
-
-		return
-	}
-
-	h.notifyChanged("run", id)
-	httpapi.WriteJSON(w, http.StatusOK, api.RunOrderResponse{
-		Order: updated,
-		Run:   outcome.Meta,
-	})
-}
-
-// HandleDecision serves POST /v1/orders/{id}/decision. Returns 409 Conflict if
-// an improvement run is active on the same Order.
-func (h *Handler) HandleDecision(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if err := domain.ValidateID(id); err != nil {
-		writeDomainError(w, err)
-
-		return
-	}
-
-	var req api.OrderDecisionRequest
-	if !decodeJSONBody(w, r, &req) {
-		return
-	}
-
-	if !h.tryLockOrder(id) {
-		httpapi.WriteError(w, http.StatusConflict, errors.New("orders: improvement run active on this order"))
-
-		return
-	}
-	defer h.unlockOrder(id)
-
-	updated, err := h.store.ApplyDecision(id, req)
-	if err != nil {
-		writeDomainError(w, err)
-
-		return
-	}
-
-	h.notifyChanged("decision", id)
-	httpapi.WriteJSON(w, http.StatusOK, api.OrderResponse{Order: updated})
-}
-
-func (h *Handler) evalConfig() (domain.Completer, string) {
-	h.cfgMu.RLock()
-	defer h.cfgMu.RUnlock()
-
-	return h.completer, h.defaultMode
-}
-
-func (h *Handler) tryLockOrder(id string) bool {
-	h.runMu.Lock()
-	defer h.runMu.Unlock()
-
-	if _, busy := h.active[id]; busy {
-		return false
-	}
-
-	h.active[id] = struct{}{}
-
-	return true
-}
-
-func (h *Handler) unlockOrder(id string) {
-	h.runMu.Lock()
-	delete(h.active, id)
-	h.runMu.Unlock()
-}
-
 func (h *Handler) notifyChanged(action, orderID string) {
 	if h.onChanged != nil {
 		h.onChanged(action, orderID)
 	}
 }
 
-func clearWriteDeadline(w http.ResponseWriter) {
-	rc := http.NewResponseController(w)
-	if err := rc.SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, errors.ErrUnsupported) {
-		return
-	}
-}
-
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := httpapi.Decode(r, v); err != nil {
 		writeDecodeError(w, err)
-
-		return false
-	}
-
-	return true
-}
-
-func decodeOptionalJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	if r.Body == nil {
-		return true
-	}
-
-	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, httpapi.MaxBody))
-	if err != nil {
-		writeDecodeError(w, fmt.Errorf("httpapi: read body: %w", err))
-
-		return false
-	}
-
-	if len(bytes.TrimSpace(body)) == 0 {
-		return true
-	}
-
-	if err := json.Unmarshal(body, v); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("httpapi: bad JSON body: %w", err))
 
 		return false
 	}
@@ -417,20 +230,5 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 	default:
 		httpapi.WriteError(w, http.StatusInternalServerError, err)
-	}
-}
-
-func writeEvalError(reqCtx context.Context, w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		httpapi.WriteError(w, http.StatusGatewayTimeout, errors.New("orders: improvement run timed out"))
-	case errors.Is(err, context.Canceled) && reqCtx.Err() != nil:
-		httpapi.WriteError(w, http.StatusGatewayTimeout, errors.New("orders: improvement run canceled"))
-	case errors.Is(err, domain.ErrProviderUnconfigured):
-		httpapi.WriteError(w, http.StatusServiceUnavailable, err)
-	case errors.Is(err, domain.ErrProviderConfig), errors.Is(err, domain.ErrProviderFailed):
-		httpapi.WriteError(w, http.StatusBadGateway, err)
-	default:
-		writeDomainError(w, err)
 	}
 }

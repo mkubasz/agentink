@@ -686,25 +686,6 @@ smoke-worktree-claude: build
     AFTER=$(git -C "$REPO" status --porcelain)
     [ "$AFTER" = "$BEFORE" ] || { echo "smoke-worktree-claude: the project folder was changed: was [$BEFORE], is [$AFTER]" >&2; exit 1; }
 
-# Run free `go test ./internal/app/... -run '^TestOrders'` first; never run in `just gate` or `just e2e`.
-# Optional owner-started live Orders AI smoke (spends model quota via Steward's AIProvider; requires live inkd on 127.0.0.1:11975).
-smoke-orders-live url="http://127.0.0.1:11975" order_id="ord-spec-architect":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if ! curl -fsS --max-time 3 "{{url}}/healthz/live" >/dev/null 2>&1; then
-      echo "smoke-orders-live: no running inkd reachable at {{url}}" >&2
-      echo "Start inkd first, for example:" >&2
-      echo "  ./bin/inkd --http-listen 127.0.0.1:11975" >&2
-      echo "Ensure starter orders exist (open Orders in the panel or POST {{url}}/v1/orders/import with {\"orders\":[],\"seed_defaults\":true}), then re-run:" >&2
-      echo "  just smoke-orders-live" >&2
-      exit 1
-    fi
-    echo "smoke-orders-live: invoking POST {{url}}/v1/orders/{{order_id}}/run (mode=ai)"
-    curl -fsS --max-time 120 -X POST \
-      -H "Content-Type: application/json" \
-      -d '{"mode":"ai"}' \
-      "{{url}}/v1/orders/{{order_id}}/run" | python3 -m json.tool
-
 # Start an isolated offline inkd for deterministic browser QA (no host CLI probing, no WebDAV/Obsidian/Rex/Typst).
 qa-inkd-offline port="18092" data="/private/tmp/agentink-qa-offline": build
     mkdir -p "{{data}}"

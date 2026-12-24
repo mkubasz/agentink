@@ -384,12 +384,13 @@ specs"), and the writer gets the same line.
 built-in text at first use. On the socket `PUT`, `DELETE` and an import of this one Order are refused (403),
 so its instructions change only in the panel. For each case it answers respected, not respected or does not apply, with a
 line of why; a case it skips is *no answer*, never respected. Numbers are counts, "9 of 11". A run whose
-target is this Order predicts the held-back cases, and the panel shows its hits beside "always the
-recommended" on the same cases. When the judge has fewer, the panel says that it is weaker than the rule.
+target is this Order predicts the held-back cases, one more call with the prompt before and one after. They
+go in the same order and under the same limit as cases, and how many were left out is said. The panel shows
+the hits beside "always the recommended" on the same cases (`held_back_check`). When the judge has fewer, the panel says that it is weaker than the rule.
 
 **Proposals (D15).** The writer returns up to 8 of `{old_text, new_text, why, cases[]}`. A proposal is
 dropped, and shown as dropped with its reason, when: `why` is empty; it cites a case that was not sent, or
-no case at all, so that nothing can test it; it does not go together with a kept one before it;
+no case at all, so that nothing can test it; the text would be over its limit; eight are kept already; it does not go together with a kept one before it;
 `old_text` is not in the text exactly once; it changes nothing; or it touches a protected part of a spec.
 Protected are the frontmatter, `## Log`, `## Decisions` and `## Clarify`. A spec's extra file is sent for
 reading, and no proposal can change it.
@@ -401,8 +402,8 @@ says that it is the text with all of them. When the owner took only some, the vi
 not scored and offers a new run.
 
 A prompt run also runs up to 10 golden tests, in the Order's sequence, against the prompt before and after,
-with the writer's model, and the judge compares the outputs. The dialog's number of calls includes them, and
-the rest are named as not run. A golden test whose status is only stored is *not run* until then.
+with the writer's model, and the judge says *passed* or *failed* of each output. The dialog's number of calls
+includes them (5 tests: 13 calls), and the rest are named as not run, as is one with an empty input. A golden test whose status is only stored is *not run* until then.
 
 **Accept and reject (D20).** Accept writes at once: the text on disk MUST have the hash the run expects,
 which each accept moves on; otherwise 409 *the text has changed since this run*, and nothing is written.
@@ -430,9 +431,11 @@ with no button to promote them. No stored score is changed. `just smoke-orders-l
 
 ## 13. Limits
 
-A spec up to 128 KB and a prompt up to 64 KB for a run; an answer of a model up to 256 KB · 100 rows and
+A spec up to 128 KB and a prompt up to 64 KB for a run; a spec's extra file up to 128 KB; an
+answer of a model up to 256 KB · 8 kept proposals · 10 golden tests · 100 rows and
 100 tasks in a plan · 8 KB of output in an event · 20 changed files in a refusal · one improvement run.
-Past a limit the answer is an error that names it. Nothing is cut silently.
+Past a limit the answer is an error that names it. Nothing is cut silently: the output of a golden test over
+16 KB is cut with a line that says so, and tests and proposals over their number are shown as left out.
 The project's gate needs `node` and `zsh`: without them it is red, not shorter.
 
 ## 14. Steps of the rows done by hand

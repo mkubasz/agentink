@@ -24,7 +24,8 @@ const (
 
 	improveCallTimeout = 5 * time.Minute
 	improveEffort      = "medium"
-	improveClosing     = "Answer now with the JSON alone."
+	// Not every call wants JSON: a golden test is answered as its prompt says.
+	improveClosing = "Answer now."
 )
 
 func (a *App) initImprove(withModels bool) error {

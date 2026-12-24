@@ -71,3 +71,7 @@ flowchart LR
   clock and not by the round's number. It reads `gate red:` lines of the spec's log beside the hub's own
   results, because a move made in a worktree leaves its red gate only there. No round handed over is said in
   words, never shown as 0 findings.
+- The judge's instructions are an Order (`ord-improve-judge`). Its id is refused on the socket in every write
+  of `internal/orders/manage/`: a new write route there has to refuse it too, or an agent picks its own judge.
+- A stored `prod_status`, score or candidate is never evidence. A run shows a golden test as passed only
+  after the model's output was judged in that run.

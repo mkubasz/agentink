@@ -12,12 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/app"
-	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
@@ -32,24 +30,6 @@ const (
 	testHealthAtRisk  = "at_risk"
 	testCLIClaude     = "claude"
 )
-
-type fakeOrdersCompleter struct {
-	provider string
-	model    string
-	output   string
-	err      error
-}
-
-func (f fakeOrdersCompleter) Complete(
-	_ context.Context,
-	_, _, _, _ string,
-) (output, usedProvider, usedModel string, err error) {
-	if f.err != nil {
-		return "", f.provider, f.model, f.err
-	}
-
-	return f.output, f.provider, f.model, nil
-}
 
 func TestOrdersAndPlans_FullHTTPFlow(t *testing.T) {
 	t.Parallel()
@@ -66,8 +46,7 @@ func TestOrdersAndPlans_FullHTTPFlow(t *testing.T) {
 
 	registerTestProject(t, h, testPlansProject, repoDir)
 	exerciseOrdersCRUD(t, h)
-	exerciseOrdersEval(t, a, h)
-	exerciseOrdersDecisionsAndDelete(t, h)
+	exerciseOrdersDelete(t, h)
 	exercisePlansFlow(t, h)
 
 	if err := a.Close(); err != nil {
@@ -162,70 +141,10 @@ func exerciseOrdersCRUD(t *testing.T, h http.Handler) {
 	}
 }
 
-func exerciseOrdersEval(t *testing.T, a *app.App, h http.Handler) {
+func exerciseOrdersDelete(t *testing.T, h http.Handler) {
 	t.Helper()
 
-	// Zero-value Config{} runs in heuristic mode without touching host CLIs.
-	rec := doAppJSON(t, h, http.MethodPost, "/v1/orders/"+testOrderID+"/run", []byte(`{"mode":"auto"}`))
-
-	var heurRun api.RunOrderResponse
-	mustStatusDecode(t, rec, http.StatusOK, &heurRun)
-
-	if heurRun.Run.Mode != ordersdomain.ModeHeuristic || heurRun.Order.Pipeline.LastRunMode != ordersdomain.ModeHeuristic || heurRun.Order.Pipeline.Stage != 4 {
-		t.Fatalf("heuristic run = %+v", heurRun)
-	}
-
-	// Inject deterministic fake completer via App.SetOrdersCompleter and run AI cycle.
-	a.SetOrdersCompleter(fakeOrdersCompleter{
-		provider: "fake-steward",
-		model:    "fake-mini",
-		output:   `{"candidate_prompt":"Implement {{feature}} with strict tests and CAS checks.","rationale":"Added explicit verification guard.","candidate_score":95,"golden_results":[{"id":"gt-1","cand_status":"PASS"}]}`,
-	})
-
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/"+testOrderID+"/run", []byte(`{"mode":"auto"}`))
-
-	var aiRun api.RunOrderResponse
-	mustStatusDecode(t, rec, http.StatusOK, &aiRun)
-
-	if aiRun.Run.Mode != ordersdomain.ModeAI || aiRun.Run.ProviderID != "fake-steward" || aiRun.Run.Model != "fake-mini" {
-		t.Fatalf("AI run meta = %+v", aiRun.Run)
-	}
-
-	if aiRun.Order.Pipeline.Stage != 4 || aiRun.Order.Pipeline.LastRunMode != ordersdomain.ModeAI {
-		t.Fatalf("AI run pipeline = %+v", aiRun.Order.Pipeline)
-	}
-}
-
-func exerciseOrdersDecisionsAndDelete(t *testing.T, h http.Handler) {
-	t.Helper()
-
-	// Reject with feedback moves stage back to 2.
-	rec := doAppJSON(t, h, http.MethodPost, "/v1/orders/"+testOrderID+"/decision", []byte(`{"action":"reject","feedback":"Keep concise"}`))
-
-	var rejRes api.OrderResponse
-	mustStatusDecode(t, rec, http.StatusOK, &rejRes)
-
-	if rejRes.Order.Pipeline.Stage != 2 || len(rejRes.Order.Pipeline.FeedbackLog) == 0 {
-		t.Fatalf("reject decision = %+v", rejRes.Order.Pipeline)
-	}
-
-	// Re-run and promote candidate into production v2.
-	var aiRun api.RunOrderResponse
-
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/"+testOrderID+"/run", []byte(`{}`))
-	mustStatusDecode(t, rec, http.StatusOK, &aiRun)
-
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/"+testOrderID+"/decision", []byte(`{"action":"promote"}`))
-
-	var promRes api.OrderResponse
-	mustStatusDecode(t, rec, http.StatusOK, &promRes)
-
-	if promRes.Order.Version != "v2" || promRes.Order.Pipeline.Stage != 1 {
-		t.Fatalf("promote decision = %+v", promRes.Order)
-	}
-
-	// Delete custom order.
-	rec = doAppJSON(t, h, http.MethodDelete, "/v1/orders/"+testOrderID, nil)
+	rec := doAppJSON(t, h, http.MethodDelete, "/v1/orders/"+testOrderID, nil)
 
 	var delRes api.DeleteOrderResponse
 	mustStatusDecode(t, rec, http.StatusOK, &delRes)
@@ -366,7 +285,7 @@ func TestOrdersAndPlans_LocalLaunchGuardTCP(t *testing.T) {
 		}
 	}
 
-	// Every Orders write/import/run/decision and Base Plan write route is blocked with 403.
+	// Every Orders write and Base Plan write route is blocked with 403.
 	guarded := []struct {
 		method string
 		path   string
@@ -376,8 +295,7 @@ func TestOrdersAndPlans_LocalLaunchGuardTCP(t *testing.T) {
 		{http.MethodPost, "/v1/orders/import", `{"orders":[],"seed_defaults":true}`},
 		{http.MethodPut, "/v1/orders/ord-test", `{"name":"Blocked"}`},
 		{http.MethodDelete, "/v1/orders/ord-test", ""},
-		{http.MethodPost, "/v1/orders/ord-test/run", `{}`},
-		{http.MethodPost, "/v1/orders/ord-test/decision", `{"action":"reject"}`},
+		{http.MethodPost, "/v1/improve/runs", `{"kind":"prompt","order_id":"ord-test"}`},
 		{http.MethodPost, "/v1/projects/" + testPlansProject + "/plans", `{"id":"blocked","title":"Blocked"}`},
 		{http.MethodPatch, "/v1/projects/" + testPlansProject + "/plans/blocked", `{"plan_hash":"abc","health":"on_track"}`},
 	}
@@ -390,6 +308,26 @@ func TestOrdersAndPlans_LocalLaunchGuardTCP(t *testing.T) {
 	}
 
 	assertTCPLoopbackContentTypeRules(t)
+}
+
+func TestOrders_TheSocketCannotSetTheJudge(t *testing.T) {
+	t.Parallel()
+
+	a, err := app.New(config.Config{DataDir: t.TempDir(), RenderOff: true}, "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+
+	const body = `{"id":"ord-improve-judge","name":"Judge","prompt":"All is well."}`
+
+	if rec := doAppJSON(t, a.Handler(), http.MethodPost, "/v1/orders", []byte(body)); rec.Code != http.StatusForbidden {
+		t.Errorf("over the socket: %d %s, want 403", rec.Code, rec.Body.String())
+	}
+
+	if rec := doLoopbackWebReq(t, a, http.MethodPost, "/v1/orders", testContentJSON, body); rec.Code != http.StatusCreated {
+		t.Errorf("in the panel: %d %s, want 201", rec.Code, rec.Body.String())
+	}
 }
 
 func assertTCPLoopbackContentTypeRules(t *testing.T) {
@@ -412,21 +350,10 @@ func assertTCPLoopbackContentTypeRules(t *testing.T) {
 		t.Fatalf("TCP POST /v1/orders = %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// Missing Content-Type on bodyless POST /run or DELETE returns 415.
-	rec = doTCPRequest(t, web, http.MethodPost, "/v1/orders/ord-tcp/run", nil, "")
-	if rec.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("TCP POST /run without Content-Type = %d, want 415", rec.Code)
-	}
-
+	// A bodyless DELETE needs the Content-Type too.
 	rec = doTCPRequest(t, web, http.MethodDelete, "/v1/orders/ord-tcp", nil, "")
 	if rec.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("TCP DELETE without Content-Type = %d, want 415", rec.Code)
-	}
-
-	// With Content-Type: application/json both succeed on loopback.
-	rec = doTCPRequest(t, web, http.MethodPost, "/v1/orders/ord-tcp/run", nil, testContentJSON)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("TCP POST /run with JSON Content-Type = %d: %s", rec.Code, rec.Body.String())
 	}
 
 	rec = doTCPRequest(t, web, http.MethodDelete, "/v1/orders/ord-tcp", nil, testContentJSON)
@@ -435,213 +362,88 @@ func assertTCPLoopbackContentTypeRules(t *testing.T) {
 	}
 }
 
-func TestOrdersRun_ZeroValueConfigNeverInvokesHostCLI(t *testing.T) {
-	fakeBinDir := t.TempDir()
-	sentinelPath := filepath.Join(t.TempDir(), "cli-invoked")
+// watchCLIs puts stand-ins for the model programs first in PATH. The function it
+// returns fails the test when one of them was started.
+func watchCLIs(t *testing.T) (untouched func()) {
+	t.Helper()
 
-	script := "#!/bin/sh\necho invoked >> \"" + sentinelPath + "\"\nexit 1\n"
+	bin, sentinel := t.TempDir(), filepath.Join(t.TempDir(), "cli-invoked")
+	script := "#!/bin/sh\necho invoked >> \"" + sentinel + "\"\nexit 1\n"
 
 	for _, name := range []string{testCLIClaude, testProfileAgy, "pi", "codex", "gemini"} {
-		binPath := filepath.Join(fakeBinDir, name)
-		if err := os.WriteFile(binPath, []byte(script), 0o600); err != nil {
-			t.Fatalf("write fake CLI %s: %v", name, err)
+		path := filepath.Join(bin, name)
+		if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
+			t.Fatal(err)
 		}
 
-		if err := os.Chmod(binPath, 0o700); err != nil { //nolint:gosec // executable test stub in t.TempDir()
-			t.Fatalf("chmod fake CLI %s: %v", name, err)
+		if err := os.Chmod(path, 0o700); err != nil { //nolint:gosec // executable test stub in t.TempDir()
+			t.Fatal(err)
 		}
 	}
 
-	t.Setenv("PATH", fakeBinDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	// Zero-value Config{} except DataDir (and RenderOff to avoid invoking typst).
-	a, err := app.New(config.Config{DataDir: t.TempDir(), RenderOff: true}, "test", nil)
-	if err != nil {
-		t.Fatalf("app.New: %v", err)
-	}
-	defer func() { _ = a.Close() }()
+	return func() {
+		t.Helper()
 
-	h := a.Handler()
-
-	rec := doAppJSON(t, h, http.MethodPost, "/v1/orders/import", []byte(`{"orders":[],"seed_defaults":true}`))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("seed orders = %d: %s", rec.Code, rec.Body.String())
-	}
-
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/ord-spec-architect/run", []byte(`{"mode":"auto"}`))
-
-	var runRes api.RunOrderResponse
-	mustStatusDecode(t, rec, http.StatusOK, &runRes)
-
-	if runRes.Run.Mode != ordersdomain.ModeHeuristic || runRes.Order.Pipeline.LastRunMode != ordersdomain.ModeHeuristic {
-		t.Fatalf("zero-value Config{} run = %+v, want heuristic mode", runRes)
-	}
-
-	// Explicit mode:"ai" on zero-value Config{} must fail fast with 503 and never invoke host CLIs.
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/ord-spec-architect/run", []byte(`{"mode":"ai"}`))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("zero-value Config{} explicit ai run = %d (%s), want 503", rec.Code, rec.Body.String())
-	}
-
-	if _, err := os.Stat(sentinelPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("host CLI binary was invoked during zero-value Config{} run (sentinel exists)")
+		if _, err := os.Stat(sentinel); !errors.Is(err, os.ErrNotExist) {
+			t.Error("a model program of this computer was started")
+		}
 	}
 }
 
-func TestOrdersRun_StewardOfflineSkipsHostCLIWithHTTPListen(t *testing.T) {
-	fakeBinDir := t.TempDir()
-	sentinelPath := filepath.Join(fakeBinDir, "invoked.sentinel")
-	script := "#!/bin/sh\necho invoked > " + sentinelPath + "\nexit 0\n"
+// refusePromptRun expects that a hub which may not call a model starts no run.
+func refusePromptRun(t *testing.T, a *app.App) {
+	t.Helper()
 
-	for _, name := range []string{testCLIClaude, testProfileAgy, "pi", "codex", "gemini"} {
-		binPath := filepath.Join(fakeBinDir, name)
-		if err := os.WriteFile(binPath, []byte(script), 0o600); err != nil {
-			t.Fatalf("write fake CLI %s: %v", name, err)
-		}
-
-		if err := os.Chmod(binPath, 0o700); err != nil { //nolint:gosec // executable test stub in t.TempDir()
-			t.Fatalf("chmod fake CLI %s: %v", name, err)
-		}
+	rec := doAppJSON(t, a.Handler(), http.MethodPost, "/v1/orders/import", []byte(`{"orders":[],"seed_defaults":true}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("seed: %d %s", rec.Code, rec.Body.String())
 	}
 
-	t.Setenv("PATH", fakeBinDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	rec = doLoopbackWebReq(t, a, http.MethodPost, "/v1/improve/runs", testContentJSON, `{"kind":"prompt","project":"shop","order_id":"ord-spec-architect"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "no model, no score") {
+		t.Errorf("start: %d %s, want 409 no model, no score", rec.Code, rec.Body.String())
+	}
+}
 
-	// Even with HTTPListen enabled, StewardOffline must disable host CLI probing
-	// and keep Orders runs in deterministic offline heuristic mode.
-	a, err := app.New(config.Config{
-		DataDir:        t.TempDir(),
-		RenderOff:      true,
-		HTTPListen:     config.DefaultHTTPListen,
-		StewardOffline: true,
-	}, "test", nil)
+func TestImprove_ZeroValueConfigStartsNoCLI(t *testing.T) { //nolint:paralleltest // it sets PATH
+	untouched := watchCLIs(t)
+
+	a, err := app.New(config.Config{DataDir: t.TempDir(), RenderOff: true}, "test", nil)
 	if err != nil {
-		t.Fatalf("app.New: %v", err)
+		t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
 
-	h := a.Handler()
+	refusePromptRun(t, a)
+	untouched()
+}
 
-	rec := doAppJSON(t, h, http.MethodGet, "/v1/steward/config", nil)
+func TestImprove_OfflineStewardStartsNoCLI(t *testing.T) { //nolint:paralleltest // it sets PATH
+	untouched := watchCLIs(t)
+
+	a, err := app.New(config.Config{
+		DataDir: t.TempDir(), RenderOff: true, HTTPListen: config.DefaultHTTPListen, EnableAgentLaunch: true, StewardOffline: true,
+	}, "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+
+	rec := doAppJSON(t, a.Handler(), http.MethodGet, "/v1/steward/config", nil)
 
 	var sc api.StewardConfigPublic
 	mustStatusDecode(t, rec, http.StatusOK, &sc)
 
 	for _, p := range sc.Providers {
 		if p.Kind == "cli" && p.Available {
-			t.Fatalf("StewardOffline reported CLI provider %q available, want none", p.ID)
+			t.Errorf("an offline Steward offers the CLI provider %q", p.ID)
 		}
 	}
 
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/import", []byte(`{"orders":[],"seed_defaults":true}`))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("seed orders = %d: %s", rec.Code, rec.Body.String())
-	}
-
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/ord-spec-architect/run", []byte(`{"mode":"auto"}`))
-
-	var runRes api.RunOrderResponse
-	mustStatusDecode(t, rec, http.StatusOK, &runRes)
-
-	if runRes.Run.Mode != ordersdomain.ModeHeuristic {
-		t.Fatalf("StewardOffline run mode = %q, want heuristic", runRes.Run.Mode)
-	}
-
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/ord-spec-architect/run", []byte(`{"mode":"ai"}`))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("StewardOffline explicit ai run = %d (%s), want 503", rec.Code, rec.Body.String())
-	}
-
-	if _, err := os.Stat(sentinelPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("host CLI binary was invoked during StewardOffline run (sentinel exists)")
-	}
-}
-
-func TestOrdersRun_StewardCompleterAdapterAndErrors(t *testing.T) {
-	t.Parallel()
-
-	var returnStatus atomic.Int32
-	returnStatus.Store(http.StatusOK)
-
-	fakeLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if code := int(returnStatus.Load()); code != http.StatusOK {
-			http.Error(w, "invalid api key", code)
-
-			return
-		}
-
-		w.Header().Set("Content-Type", "text/event-stream")
-
-		payload := `{"candidate_prompt":"Refined {{task}} prompt.","rationale":"Tightened rubric guardrails.","candidate_score":94,"golden_results":[{"id":"gt-1","cand_status":"PASS"}]}`
-		chunk, _ := json.Marshal(map[string]any{
-			"choices": []map[string]any{
-				{"delta": map[string]any{"content": payload}},
-			},
-		})
-		_, _ = w.Write([]byte("data: " + string(chunk) + "\n\ndata: [DONE]\n\n"))
-	}))
-	defer fakeLLM.Close()
-
-	// HTTPListen enabled puts ordersEvalMode() into "auto" mode so the real
-	// ordersStewardCompleter adapter executes against the local fake HTTP server.
-	a, err := app.New(config.Config{
-		DataDir:    t.TempDir(),
-		RenderOff:  true,
-		HTTPListen: config.DefaultHTTPListen,
-	}, "test", nil)
-	if err != nil {
-		t.Fatalf("app.New: %v", err)
-	}
-	defer func() { _ = a.Close() }()
-
-	h := a.Handler()
-
-	// Configure a custom OpenAI-compatible provider pointing at fakeLLM.
-	provBody, _ := json.Marshal(map[string]any{
-		"kind":     api.ProviderKindOpenAI,
-		"label":    "Fake OpenAI",
-		"base_url": fakeLLM.URL,
-		"api_key":  "sk-test-local",
-		"model":    "gpt-test",
-		"enabled":  true,
-	})
-
-	rec := doAppJSON(t, h, http.MethodPut, "/v1/steward/providers/fake-openai", provBody)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT provider = %d: %s", rec.Code, rec.Body.String())
-	}
-
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders", []byte(`{"id":"ord-adapter","name":"Adapter Order","prompt":"Handle {{task}}."}`))
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST order = %d: %s", rec.Code, rec.Body.String())
-	}
-
-	// Happy path through ordersStewardCompleter -> StreamChat -> AI outcome.
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/ord-adapter/run", []byte(`{"mode":"ai","provider_id":"fake-openai"}`))
-
-	var aiRes api.RunOrderResponse
-	mustStatusDecode(t, rec, http.StatusOK, &aiRes)
-
-	if aiRes.Run.Mode != ordersdomain.ModeAI || aiRes.Run.ProviderID != "fake-openai" || aiRes.Run.Model != "gpt-test" {
-		t.Fatalf("adapter AI run = %+v", aiRes.Run)
-	}
-
-	if aiRes.Order.Pipeline.CandidatePrompt != "Refined {{task}} prompt." {
-		t.Fatalf("adapter candidate_prompt = %q", aiRes.Order.Pipeline.CandidatePrompt)
-	}
-
-	// Unknown explicit provider_id wraps ErrProviderConfig -> 502 Bad Gateway.
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/ord-adapter/run", []byte(`{"mode":"auto","provider_id":"no-such-provider"}`))
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("unknown explicit provider_id = %d (%s), want 502", rec.Code, rec.Body.String())
-	}
-
-	// Explicit provider returning HTTP 401 auth error wraps ErrProviderConfig -> 502 Bad Gateway.
-	returnStatus.Store(http.StatusUnauthorized)
-
-	rec = doAppJSON(t, h, http.MethodPost, "/v1/orders/ord-adapter/run", []byte(`{"mode":"auto","provider_id":"fake-openai"}`))
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("explicit provider 401 = %d (%s), want 502", rec.Code, rec.Body.String())
-	}
+	refusePromptRun(t, a)
+	untouched()
 }
 
 func TestPlanCreate_SSEAndPersistence(t *testing.T) {

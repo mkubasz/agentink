@@ -16,6 +16,11 @@ type job struct {
 	run    api.ImproveRun
 	target domain.Target
 	cases  []domain.Case
+	tests  []domain.GoldenTest
+	// judge is the judge's instructions. A run on them has the cases kept from it.
+	judge string
+	held  []domain.Case
+	model domain.Completer
 }
 
 // prepare reads all that a run needs and calls no model.
@@ -27,6 +32,11 @@ func (h *Handler) prepare(ctx context.Context, req api.StartImproveRequest) (job
 	}
 
 	pair, strategy, err := h.pair(req)
+	if err != nil {
+		return job{}, err
+	}
+
+	judge, err := h.orders.Judge()
 	if err != nil {
 		return job{}, err
 	}
@@ -65,7 +75,17 @@ func (h *Handler) prepare(ctx context.Context, req api.StartImproveRequest) (job
 		run.Cases = append(run.Cases, domain.ShownCase(c))
 	}
 
-	return job{run: run, target: target, cases: chosen.Cases}, nil
+	todo := job{target: target, cases: chosen.Cases, judge: judge}
+	todo.tests, run.Golden = domain.PickTests(target.Tests)
+
+	if req.OrderID == domain.JudgeOrderID {
+		held := book.HeldBack()
+		todo.held, run.HeldBackCheck = held.Cases, domain.HeldBackCheck(held)
+	}
+
+	todo.run = run
+
+	return todo, nil
 }
 
 // pair is who writes and who judges: the strategy's, or for this run the ones asked

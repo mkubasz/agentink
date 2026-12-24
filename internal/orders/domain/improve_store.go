@@ -74,7 +74,8 @@ func OpenImproveStore(path string, now func() time.Time) (*ImproveStore, error) 
 
 func (s *ImproveStore) stamp() string { return s.now().UTC().Format(time.RFC3339) }
 
-// Runs are all runs, the newest first, without their texts and cases.
+// Runs are all runs, the newest first, without their texts,
+// cases and golden tests.
 func (s *ImproveStore) Runs() []api.ImproveRun {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -82,7 +83,7 @@ func (s *ImproveStore) Runs() []api.ImproveRun {
 	out := make([]api.ImproveRun, 0, len(s.runs))
 
 	for _, r := range slices.Backward(s.runs) {
-		r.Text, r.Cases = "", nil
+		r.Text, r.Cases, r.Golden = "", nil, nil
 		out = append(out, cloneRun(r))
 	}
 
@@ -182,8 +183,14 @@ func (s *ImproveStore) saveLocked() error {
 func cloneRun(r api.ImproveRun) api.ImproveRun {
 	r.Rounds.Extra = slices.Clone(r.Rounds.Extra)
 	r.Cases = slices.Clone(r.Cases)
+	r.Golden = slices.Clone(r.Golden)
 	r.Proposals = cloneProposals(r.Proposals)
 	r.Dropped = cloneProposals(r.Dropped)
+
+	if r.HeldBackCheck != nil {
+		check := *r.HeldBackCheck
+		r.HeldBackCheck = &check
+	}
 
 	return r
 }

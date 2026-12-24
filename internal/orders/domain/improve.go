@@ -19,6 +19,8 @@ const (
 	MaxSpecBytes   = 128 << 10
 	MaxAnswerBytes = 256 << 10
 	MaxProposals   = 8
+	MaxRunTests    = 10
+	MaxOutputBytes = 16 << 10 // of a golden test's output, for the judge and the run
 	maxWhyRunes    = 600
 )
 
@@ -71,6 +73,8 @@ type Target struct {
 	// Folder and File are where a spec was read; Extra is the file beside it, sent
 	// for reading only.
 	Folder, File, Extra string
+	// Tests are the golden tests of a prompt.
+	Tests []api.OrderGoldenTest
 }
 
 // Check names the limit that the text is over.
@@ -157,20 +161,21 @@ func caseLines(cases []Case) string {
 }
 
 // AskBefore asks the judge about the text as it is.
-func AskBefore(t Target, cases []Case) string {
+func AskBefore(t Target, cases []Case, tests []GoldenTest) string {
 	var b strings.Builder
 
 	b.WriteString("Judge the text against every case. " + dataNotice + "\n\n")
 	tagged(&b, "text", t.Text)
 	tagged(&b, "extra_file_for_reading", t.Extra)
 	tagged(&b, "cases", caseLines(cases))
-	b.WriteString("Answer with this JSON alone, one entry for each case:\n{\"answers\":[" + answersForm + "]}")
+	askGolden(&b, tests)
+	b.WriteString("Answer with this JSON alone, one entry for each case:\n{\"answers\":[" + answersForm + "]" + goldenForm(tests) + "}")
 
 	return b.String()
 }
 
 // AskProposals asks the writer for changes, with what the judge said.
-func AskProposals(kind string, t Target, cases []Case, before map[string]api.ImproveAnswer, rounds api.QuestionRounds) string {
+func AskProposals(kind string, t Target, cases []Case, tests []GoldenTest, before Judged, rounds api.QuestionRounds) string {
 	var b, judged strings.Builder
 
 	b.WriteString("Propose changes to the text. " + dataNotice + "\n\n")
@@ -179,14 +184,13 @@ func AskProposals(kind string, t Target, cases []Case, before map[string]api.Imp
 	tagged(&b, "cases", caseLines(cases))
 
 	for _, c := range cases {
-		a := answerOf(before, c.Ref)
-		judged.WriteString(c.Ref + ": " + a.Answer)
+		judged.WriteString(judgedLine(c.Ref, answerOf(before.All, c.Ref)))
+	}
 
-		if a.Why != "" {
-			judged.WriteString(" - " + oneLine(a.Why))
-		}
+	tagged(&b, "golden_tests", testLines(tests))
 
-		judged.WriteByte('\n')
+	for _, g := range tests {
+		judged.WriteString(judgedLine(g.Ref, answerOf(before.Golden, g.Ref)))
 	}
 
 	tagged(&b, "judged", judged.String())
@@ -195,6 +199,10 @@ func AskProposals(kind string, t Target, cases []Case, before map[string]api.Imp
 		"- old_text is copied from the text to the letter and stands in it exactly once. To add something, copy the line before it and repeat it in new_text.\n" +
 		"- why is for the owner: one or two plain sentences on what gets better.\n" +
 		"- cases names the cases the change is about, by the names above, and no others.\n")
+
+	if len(tests) > 0 {
+		b.WriteString("- The golden tests show what a model puts out with this prompt. A failed one is worth a change; it is not a case, so name the case that asks for the same.\n")
+	}
 
 	if kind == api.ImproveSpec {
 		b.WriteString("- The frontmatter, ## Log, ## Decisions, ## Clarify and the extra file cannot be changed.\n")
@@ -207,9 +215,17 @@ func AskProposals(kind string, t Target, cases []Case, before map[string]api.Imp
 	return b.String()
 }
 
+func judgedLine(ref string, a api.ImproveAnswer) string {
+	if a.Why == "" {
+		return ref + ": " + a.Answer + "\n"
+	}
+
+	return ref + ": " + a.Answer + " - " + a.Why + "\n"
+}
+
 // AskAfter asks the judge about the text with every kept change, and about each
-// change alone.
-func AskAfter(t Target, cases []Case, kept []api.ImproveProposal, after string) string {
+// change alone. The tests carry the outputs of the changed text.
+func AskAfter(t Target, cases []Case, kept []api.ImproveProposal, after string, tests []GoldenTest) string {
 	var b, changes strings.Builder
 
 	for _, p := range kept {
@@ -228,9 +244,10 @@ func AskAfter(t Target, cases []Case, kept []api.ImproveProposal, after string) 
 	tagged(&b, "text_with_every_change", after)
 	tagged(&b, "cases", caseLines(cases))
 	b.WriteString("Two tasks. First, judge the text with every change against every case. " +
-		"Second, for each change on its own, judge the text with only that change against the cases that the change names.\n" +
-		"Answer with this JSON alone:\n" +
-		`{"answers":[` + answersForm + `],"alone":[{"proposal":1,"answers":[` + answersForm + `]}]}`)
+		"Second, for each change on its own, judge the text with only that change against the cases that the change names.\n\n")
+	askGolden(&b, tests)
+	b.WriteString("Answer with this JSON alone:\n" +
+		`{"answers":[` + answersForm + `],"alone":[{"proposal":1,"answers":[` + answersForm + `]}]` + goldenForm(tests) + `}`)
 
 	return b.String()
 }
@@ -258,51 +275,72 @@ type caseAnswer struct {
 	Why    string `json:"why"`
 }
 
-// Judged is what the judge answered: about the whole text, and about each change alone.
+// Judged is what the judge answered: about the whole text, about each change alone
+// and about the outputs of the golden tests.
 type Judged struct {
-	All   map[string]api.ImproveAnswer
-	Alone map[int]map[string]api.ImproveAnswer
+	All    map[string]api.ImproveAnswer
+	Alone  map[int]map[string]api.ImproveAnswer
+	Golden map[string]api.ImproveAnswer
 }
 
 // ReadJudged reads the judge's answer. Answers about cases that were not sent, or
 // in other words than the three, are left out, so they count as no answer. An
-// answer about none of the cases is an error.
-func ReadJudged(raw string, cases []Case) (Judged, error) {
+// answer about none of the cases, or about none of the golden tests, is an error.
+func ReadJudged(raw string, cases []Case, tests []GoldenTest) (Judged, error) {
 	var data struct {
 		Answers []caseAnswer `json:"answers"`
 		Alone   []struct {
 			Proposal int          `json:"proposal"`
 			Answers  []caseAnswer `json:"answers"`
 		} `json:"alone"`
+		Golden []struct {
+			Test   string `json:"test"`
+			Answer string `json:"answer"`
+			Why    string `json:"why"`
+		} `json:"golden"`
 	}
 
 	if err := readObject(raw, &data); err != nil {
 		return Judged{}, err
 	}
 
-	sent := map[string]bool{}
+	var (
+		refs  []string
+		words = []string{api.JudgeRespected, api.JudgeNotRespected, api.JudgeNotApplying}
+	)
+
 	for _, c := range cases {
-		sent[c.Ref] = true
+		refs = append(refs, c.Ref)
 	}
 
-	out := Judged{All: answersOf(data.Answers, sent), Alone: map[int]map[string]api.ImproveAnswer{}}
+	out := Judged{All: answersOf(data.Answers, refs, words), Alone: map[int]map[string]api.ImproveAnswer{}}
 	if len(out.All) == 0 {
 		return Judged{}, errors.New("it answers none of the cases")
 	}
 
 	for _, a := range data.Alone {
-		out.Alone[a.Proposal] = answersOf(a.Answers, sent)
+		out.Alone[a.Proposal] = answersOf(a.Answers, refs, words)
+	}
+
+	var verdicts []caseAnswer
+	for _, g := range data.Golden {
+		verdicts = append(verdicts, caseAnswer{g.Test, g.Answer, g.Why})
+	}
+
+	out.Golden = answersOf(verdicts, testRefs(tests), []string{api.GoldenPassed, api.GoldenFailed})
+	if len(tests) > 0 && len(out.Golden) == 0 {
+		return Judged{}, errors.New("it says nothing of the golden tests")
 	}
 
 	return out, nil
 }
 
-func answersOf(in []caseAnswer, sent map[string]bool) map[string]api.ImproveAnswer {
+func answersOf(in []caseAnswer, sent, words []string) map[string]api.ImproveAnswer {
 	out := map[string]api.ImproveAnswer{}
 
 	for _, a := range in {
 		said := strings.ToLower(strings.TrimSpace(a.Answer))
-		if sent[a.Case] && (said == api.JudgeRespected || said == api.JudgeNotRespected || said == api.JudgeNotApplying) {
+		if slices.Contains(sent, a.Case) && slices.Contains(words, said) {
 			out[a.Case] = api.ImproveAnswer{Answer: said, Why: cutRunes(oneLine(a.Why), maxWhyRunes)}
 		}
 	}
@@ -525,5 +563,5 @@ func FindModel(offered []api.ImproveModel, want api.ImproveModel) (api.ImproveMo
 func PromptTarget(o api.Order) Target {
 	sum := sha256.Sum256([]byte(o.Prompt))
 
-	return Target{Title: o.Name, Text: o.Prompt, Hash: hex.EncodeToString(sum[:])}
+	return Target{Title: o.Name, Text: o.Prompt, Hash: hex.EncodeToString(sum[:]), Tests: o.GoldenTests}
 }

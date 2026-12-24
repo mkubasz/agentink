@@ -146,9 +146,9 @@ func newBench(t *testing.T, llm domain.Completer) *bench {
 		mux: http.NewServeMux(), src: &sources{text: specText}, path: filepath.Join(t.TempDir(), "improve.json"),
 		changes: make(chan api.ImproveRun, 200),
 		offered: []api.ImproveModel{
-			{Provider: "claude-cli", Model: opus, Company: "Anthropic", Available: true},
-			{Provider: "claude-cli", Model: sonnet, Company: "Anthropic", Available: true},
-			{Provider: "pi-cli", Model: "gemini-3.5-flash-lite", Company: "Google", Hint: "pi is not installed"},
+			{Provider: domain.ProviderClaude, Model: opus, Company: "Anthropic", Available: true},
+			{Provider: domain.ProviderClaude, Model: sonnet, Company: "Anthropic", Available: true},
+			{Provider: domain.ProviderPi, Model: "gemini-3.5-flash-lite", Company: "Google", Hint: "pi is not installed"},
 		},
 	}
 
@@ -587,7 +587,7 @@ func TestImprove_RunWithTwoModels_HubWasKilled(t *testing.T) {
 func TestImprove_RunWithTwoModels_WhatDoesNotStart(t *testing.T) {
 	t.Parallel()
 
-	gemini := &api.ImproveModel{Provider: "pi-cli", Model: "gemini-3.5-flash-lite"}
+	gemini := &api.ImproveModel{Provider: domain.ProviderPi, Model: "gemini-3.5-flash-lite"}
 
 	for name, tt := range map[string]struct {
 		change func(b *bench, req *api.StartImproveRequest)

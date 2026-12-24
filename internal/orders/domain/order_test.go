@@ -1,34 +1,18 @@
 package domain_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mkubasz/agentink/internal/orders/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
 const testGoldenID = "gt-1"
-
-type fakeCompleter struct {
-	output   string
-	provider string
-	model    string
-	err      error
-	calls    int
-}
-
-func (f *fakeCompleter) Complete(_ context.Context, _, _, _, _ string) (string, string, string, error) {
-	f.calls++
-
-	return f.output, f.provider, f.model, f.err
-}
 
 func openTempStore(t *testing.T) (*domain.Store, string) {
 	t.Helper()
@@ -71,6 +55,8 @@ func TestOrdersStore_FreshEmptyAndAtomicPersistence(t *testing.T) {
 	if !strings.HasPrefix(created.ID, "ord-") || len(created.Tags) != 2 {
 		t.Fatalf("created id/tags mismatch: id=%q tags=%v", created.ID, created.Tags)
 	}
+
+	assertNoScore(t, created)
 
 	info, err := os.Stat(path)
 	if err != nil {
@@ -136,6 +122,16 @@ func TestOrdersStore_PartialUpdateAndExplicitClear(t *testing.T) {
 
 	if len(cleared.Tags) != 0 || len(cleared.GoldenTests) != 0 {
 		t.Fatalf("explicit empty slices did not clear: tags=%v tests=%v", cleared.Tags, cleared.GoldenTests)
+	}
+}
+
+// assertNoScore expects that nothing was made up for an Order that no model scored.
+func assertNoScore(t *testing.T, o api.Order) {
+	t.Helper()
+
+	if o.Score != 0 || o.PassRate != "" || o.Pipeline.CandidateVer != "" || o.Pipeline.CandidateScore != 0 ||
+		o.Pipeline.CandidatePassRate != "" || o.Pipeline.CandidatePrompt != "" {
+		t.Errorf("%s has a score or a candidate that no model gave: %+v", o.ID, o)
 	}
 }
 
@@ -240,6 +236,8 @@ func TestOrdersStore_ImportSkippedMissingIDReportsEmpty(t *testing.T) {
 	if len(res.Orders) != 1 || !strings.HasPrefix(res.Orders[0].ID, "ord-") {
 		t.Fatalf("valid missing-id order did not receive generated ULID: %+v", res.Orders)
 	}
+
+	assertNoScore(t, res.Orders[0])
 }
 
 func TestOrdersStore_ImportIdempotencyAndNoResurrection(t *testing.T) {
@@ -296,6 +294,16 @@ func TestOrdersStore_SeedDefaultsOnceWhenUninitialized(t *testing.T) {
 	if !res.Seeded || !res.Initialized || len(res.Orders) != 3 {
 		t.Fatalf("seed result = (seeded=%v init=%v len=%d), want (true, true, 3)", res.Seeded, res.Initialized, len(res.Orders))
 	}
+
+	for _, o := range res.Orders {
+		assertNoScore(t, o)
+
+		for _, g := range o.GoldenTests {
+			if g.ProdStatus != "" || g.CandStatus != "" {
+				t.Errorf("%s: golden test %s has a result, and nothing ran it: %+v", o.ID, g.ID, g)
+			}
+		}
+	}
 }
 
 func TestOrdersValidation_CapsAndReservedID(t *testing.T) {
@@ -322,168 +330,6 @@ func TestOrdersValidation_CapsAndReservedID(t *testing.T) {
 				t.Fatalf("Create(%s) err = %v, want ErrValidation", tc.name, err)
 			}
 		})
-	}
-}
-
-func sampleStage4Order() api.Order {
-	return api.Order{
-		ID:       "ord-dec",
-		Name:     "Architect",
-		Version:  "v3",
-		Score:    88,
-		PassRate: "1/2",
-		Prompt:   "Old prompt",
-		Pipeline: api.OrderPipeline{
-			Stage:             4,
-			CandidateVer:      "v4-rc1",
-			CandidateScore:    96,
-			CandidatePassRate: "2/2",
-			CandidatePrompt:   "Improved prompt",
-			Rationale:         "Tightened guardrails",
-			FeedbackLog:       []api.OrderFeedbackEntry{},
-		},
-		GoldenTests: []api.OrderGoldenTest{
-			{ID: testGoldenID, Input: "i1", Expected: "e1", ProdStatus: domain.StatusFail, CandStatus: domain.StatusPass},
-		},
-	}
-}
-
-func TestOrdersDecisions_Promote(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-
-	promoted, err := domain.DecidePromote(sampleStage4Order(), now)
-	if err != nil {
-		t.Fatalf("DecidePromote: %v", err)
-	}
-
-	if promoted.Version != "v4" || promoted.Prompt != "Improved prompt" || promoted.Score != 96 || promoted.PassRate != "2/2" {
-		t.Fatalf("promoted order mismatch: %+v", promoted)
-	}
-
-	if promoted.Pipeline.Stage != 1 || promoted.Pipeline.CandidateVer != "v5-rc1" {
-		t.Fatalf("promoted pipeline reset mismatch: %+v", promoted.Pipeline)
-	}
-
-	if promoted.GoldenTests[0].ProdStatus != domain.StatusPass || len(promoted.History) != 1 || promoted.History[0].Ver != "v4" {
-		t.Fatalf("promoted tests/history mismatch: %+v", promoted)
-	}
-
-	if _, err := domain.DecidePromote(promoted, now); !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("DecidePromote at stage 1 err = %v, want ErrConflict", err)
-	}
-}
-
-func TestOrdersDecisions_Reject(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-
-	rejected, err := domain.DecideReject(sampleStage4Order(), "Keep diagrams compact", now)
-	if err != nil {
-		t.Fatalf("DecideReject: %v", err)
-	}
-
-	if rejected.Prompt != "Old prompt" || rejected.Version != "v3" || rejected.Pipeline.Stage != 2 {
-		t.Fatalf("rejected order mutated prod or stage wrong: %+v", rejected)
-	}
-
-	if len(rejected.Pipeline.FeedbackLog) != 1 || rejected.Pipeline.FeedbackLog[0].Text != "Keep diagrams compact" {
-		t.Fatalf("rejected feedback log mismatch: %+v", rejected.Pipeline.FeedbackLog)
-	}
-}
-
-func TestOrdersEval_HeuristicAndConcurrentPutPreservation(t *testing.T) {
-	t.Parallel()
-
-	store, _ := openTempStore(t)
-
-	ord, err := store.Create(api.CreateOrderRequest{
-		ID:     "ord-eval",
-		Name:   "Reviewer",
-		Prompt: "Review {{project}} diff.",
-		Rubric: []api.OrderRubricItem{{Name: "Cites exact file:line paths", Weight: 50}},
-		GoldenTests: []api.OrderGoldenTest{
-			{ID: testGoldenID, Input: "Missing cache invalidation", Expected: "Flags stale cache with file:line", ProdStatus: domain.StatusFail},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	heurOut, err := domain.EvaluateOrder(context.Background(), ord, api.RunOrderRequest{
-		Mode:     domain.ModeHeuristic,
-		Feedback: "Check SSE cache invalidation",
-	}, nil, domain.EvalOptions{DefaultMode: domain.ModeHeuristic})
-	if err != nil {
-		t.Fatalf("EvaluateOrder heuristic: %v", err)
-	}
-
-	if heurOut.Meta.Mode != domain.ModeHeuristic || heurOut.Result.Stage != 4 || !strings.Contains(heurOut.Result.CandidatePrompt, "{{project}}") {
-		t.Fatalf("heuristic outcome mismatch: %+v", heurOut)
-	}
-
-	renamed := "Reviewer Renamed"
-	newTags := []string{"security", "csp"}
-
-	if _, err := store.Update(ord.ID, api.UpdateOrderRequest{Name: &renamed, Tags: &newTags}); err != nil {
-		t.Fatalf("concurrent Update: %v", err)
-	}
-
-	committed, err := store.ApplyRunResult(ord.ID, heurOut.Result)
-	if err != nil {
-		t.Fatalf("ApplyRunResult: %v", err)
-	}
-
-	if committed.Name != renamed || len(committed.Tags) != 2 || committed.Pipeline.Stage != 4 || committed.Pipeline.LastRunMode != domain.ModeHeuristic {
-		t.Fatalf("ApplyRunResult clobbered concurrent PUT: %+v", committed)
-	}
-}
-
-func TestOrdersEval_AI(t *testing.T) {
-	t.Parallel()
-
-	ord := sampleStage4Order()
-
-	fc := &fakeCompleter{
-		output:   "```json\n{\"candidate_prompt\":\"Review {{project}} diff with file:line citations.\",\"rationale\":\"Added citation rule\",\"candidate_score\":97,\"golden_results\":[{\"id\":\"gt-1\",\"cand_status\":\"PASS\"}]}\n```",
-		provider: "fake-ai",
-		model:    "fake-mini",
-	}
-
-	aiOut, err := domain.EvaluateOrder(context.Background(), ord, api.RunOrderRequest{Mode: domain.ModeAuto}, fc, domain.EvalOptions{DefaultMode: domain.ModeAuto})
-	if err != nil {
-		t.Fatalf("EvaluateOrder AI: %v", err)
-	}
-
-	if fc.calls != 1 || aiOut.Meta.Mode != domain.ModeAI || aiOut.Meta.ProviderID != "fake-ai" || aiOut.Meta.FallbackUsed {
-		t.Fatalf("AI outcome mismatch: %+v", aiOut)
-	}
-}
-
-func TestOrdersEval_AutoFallbacks(t *testing.T) {
-	t.Parallel()
-
-	ord := sampleStage4Order()
-
-	errComp := &fakeCompleter{err: errors.New("temporary 503 upstream")}
-
-	fbOut, err := domain.EvaluateOrder(context.Background(), ord, api.RunOrderRequest{Mode: domain.ModeAuto}, errComp, domain.EvalOptions{DefaultMode: domain.ModeAuto})
-	if err != nil || fbOut.Meta.Mode != domain.ModeHeuristic || !fbOut.Meta.FallbackUsed || !strings.Contains(fbOut.Meta.FallbackReason, "provider error:") {
-		t.Fatalf("auto fallback mismatch: err=%v out=%+v", err, fbOut)
-	}
-
-	badJSONComp := &fakeCompleter{output: "not json at all", provider: "fake-ai", model: "fake-mini"}
-
-	badOut, err := domain.EvaluateOrder(context.Background(), ord, api.RunOrderRequest{Mode: domain.ModeAuto}, badJSONComp, domain.EvalOptions{DefaultMode: domain.ModeAuto})
-	if err != nil || badOut.Meta.Mode != domain.ModeHeuristic || !badOut.Meta.FallbackUsed {
-		t.Fatalf("malformed JSON fallback mismatch: err=%v out=%+v", err, badOut)
-	}
-
-	cfgErrComp := &fakeCompleter{err: domain.ErrProviderConfig}
-	if _, err := domain.EvaluateOrder(context.Background(), ord, api.RunOrderRequest{Mode: domain.ModeAuto, ProviderID: "openai"}, cfgErrComp, domain.EvalOptions{DefaultMode: domain.ModeAuto}); !errors.Is(err, domain.ErrProviderConfig) {
-		t.Fatalf("explicit provider config error = %v, want ErrProviderConfig", err)
 	}
 }
 

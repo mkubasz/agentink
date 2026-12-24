@@ -101,7 +101,8 @@ func (s *Store) Get(id string) (api.Order, bool) {
 }
 
 // Create validates and appends a new Order, marks the store initialized, and
-// persists atomically.
+// persists atomically. A new Order has no score and no candidate: nothing has
+// looked at it yet.
 func (s *Store) Create(req api.CreateOrderRequest) (api.Order, error) {
 	now := s.now().UTC()
 	ts := now.Format(time.RFC3339)
@@ -117,23 +118,14 @@ func (s *Store) Create(req api.CreateOrderRequest) (api.Order, error) {
 		Role:        req.Role,
 		Tags:        req.Tags,
 		Version:     "v1",
-		Score:       80,
-		PassRate:    computePassRate(req.GoldenTests, false),
 		Model:       req.Model,
 		Prompt:      req.Prompt,
 		Rubric:      req.Rubric,
-		History:     []api.OrderHistoryEntry{{Ver: "v1", Score: 80, Note: "Created order", At: ts}},
+		History:     []api.OrderHistoryEntry{{Ver: "v1", Note: "Created order", At: ts}},
 		GoldenTests: req.GoldenTests,
-		Pipeline: api.OrderPipeline{
-			Stage:             1,
-			CandidateVer:      "v2-rc1",
-			CandidateScore:    85,
-			CandidatePassRate: computePassRate(req.GoldenTests, false),
-			CandidatePrompt:   req.Prompt,
-			FeedbackLog:       []api.OrderFeedbackEntry{},
-		},
-		CreatedAt: ts,
-		UpdatedAt: ts,
+		Pipeline:    api.OrderPipeline{Stage: 1, FeedbackLog: []api.OrderFeedbackEntry{}},
+		CreatedAt:   ts,
+		UpdatedAt:   ts,
 	}
 
 	if err := ValidateOrder(&ord, false); err != nil {
@@ -390,109 +382,6 @@ func (s *Store) importRawLocked(rawOrders []json.RawMessage, now time.Time) (api
 		Initialized: s.initialized,
 		Orders:      s.cloneAllLocked(),
 	}, nil
-}
-
-// ApplyRunResult re-reads the latest stored Order under write lock and updates
-// ONLY pipeline fields and matching golden_tests[].cand_status by id, so
-// concurrent PUT edits to metadata, prompt, rubric, or tags are preserved.
-func (s *Store) ApplyRunResult(id string, res RunResult) (api.Order, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	idx := s.indexOfLocked(id)
-	if idx < 0 {
-		return api.Order{}, ErrNotFound
-	}
-
-	prev := s.orders[idx]
-	next := CloneOrder(prev)
-
-	next.Pipeline.Stage = res.Stage
-	next.Pipeline.CandidateVer = res.CandidateVer
-	next.Pipeline.CandidateScore = res.CandidateScore
-	next.Pipeline.CandidatePassRate = res.CandidatePassRate
-	next.Pipeline.Rationale = res.Rationale
-	next.Pipeline.CandidatePrompt = res.CandidatePrompt
-	next.Pipeline.LastRunMode = res.LastRunMode
-	next.Pipeline.LastRunProvider = res.LastRunProvider
-	next.Pipeline.LastRunModel = res.LastRunModel
-	next.Pipeline.LastRunAt = res.LastRunAt
-	next.Pipeline.FallbackReason = res.FallbackReason
-
-	if fb := strings.TrimSpace(res.Feedback); fb != "" {
-		next.Pipeline.FeedbackLog = prependFeedback(next.Pipeline.FeedbackLog, api.OrderFeedbackEntry{
-			Text: truncateBytes(fb, MaxFeedbackEntryBytes),
-			At:   res.LastRunAt,
-		})
-	}
-
-	for i := range next.GoldenTests {
-		if st, ok := res.CandStatuses[next.GoldenTests[i].ID]; ok {
-			next.GoldenTests[i].CandStatus = st
-		}
-	}
-
-	next.UpdatedAt = res.LastRunAt
-	s.orders[idx] = CloneOrder(next)
-	s.initialized = true
-
-	if err := s.persistLocked(); err != nil {
-		s.orders[idx] = prev
-
-		return api.Order{}, err
-	}
-
-	return CloneOrder(next), nil
-}
-
-// ApplyDecision runs a pure promote or reject decision under write lock and
-// persists the updated Order atomically.
-func (s *Store) ApplyDecision(id string, req api.OrderDecisionRequest) (api.Order, error) {
-	if err := ValidateID(id); err != nil {
-		return api.Order{}, err
-	}
-
-	action := strings.ToLower(strings.TrimSpace(req.Action))
-	if action != ActionPromote && action != ActionReject {
-		return api.Order{}, fmt.Errorf("%w: action must be %q or %q", ErrValidation, ActionPromote, ActionReject)
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	idx := s.indexOfLocked(id)
-	if idx < 0 {
-		return api.Order{}, ErrNotFound
-	}
-
-	now := s.now().UTC()
-
-	var (
-		next api.Order
-		err  error
-	)
-
-	if action == ActionPromote {
-		next, err = DecidePromote(s.orders[idx], now)
-	} else {
-		next, err = DecideReject(s.orders[idx], req.Feedback, now)
-	}
-
-	if err != nil {
-		return api.Order{}, err
-	}
-
-	prev := s.orders[idx]
-	s.orders[idx] = CloneOrder(next)
-	s.initialized = true
-
-	if err := s.persistLocked(); err != nil {
-		s.orders[idx] = prev
-
-		return api.Order{}, err
-	}
-
-	return CloneOrder(next), nil
 }
 
 func (s *Store) indexOfLocked(id string) int {

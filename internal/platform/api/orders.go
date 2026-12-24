@@ -74,8 +74,7 @@ type OrdersListResponse struct {
 	Orders      []Order `json:"orders"`
 }
 
-// OrderResponse wraps a single Order returned by GET, POST, PUT, and decision
-// endpoints.
+// OrderResponse wraps a single Order returned by GET, POST and PUT.
 type OrderResponse struct {
 	Order Order `json:"order"`
 }
@@ -136,36 +135,6 @@ type ImportOrdersResponse struct {
 	Seeded      bool                 `json:"seeded"`
 	Initialized bool                 `json:"initialized"`
 	Orders      []Order              `json:"orders"`
-}
-
-// RunOrderRequest is the optional payload for POST /v1/orders/{id}/run.
-type RunOrderRequest struct {
-	Mode       string `json:"mode,omitempty"`
-	ProviderID string `json:"provider_id,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Feedback   string `json:"feedback,omitempty"`
-}
-
-// OrderRunMeta reports execution metadata for an improvement cycle run.
-type OrderRunMeta struct {
-	Mode           string `json:"mode"`
-	ProviderID     string `json:"provider_id,omitempty"`
-	Model          string `json:"model,omitempty"`
-	FallbackUsed   bool   `json:"fallback_used"`
-	FallbackReason string `json:"fallback_reason,omitempty"`
-	DurationMs     int64  `json:"duration_ms"`
-}
-
-// RunOrderResponse is returned by POST /v1/orders/{id}/run.
-type RunOrderResponse struct {
-	Order Order        `json:"order"`
-	Run   OrderRunMeta `json:"run"`
-}
-
-// OrderDecisionRequest is the payload for POST /v1/orders/{id}/decision.
-type OrderDecisionRequest struct {
-	Action   string `json:"action"`
-	Feedback string `json:"feedback,omitempty"`
 }
 
 // What an improvement run works on.
@@ -258,6 +227,43 @@ type ImproveScore struct {
 	Of           int `json:"of"`
 }
 
+// What the judge says of the output of a golden test.
+const (
+	GoldenPassed = "passed"
+	GoldenFailed = "failed"
+)
+
+// ImproveOutput is what the writer's model put out for a golden test, and what the
+// judge said of it: passed, failed or no answer.
+type ImproveOutput struct {
+	Output string `json:"output"`
+	Answer string `json:"answer"`
+	Why    string `json:"why,omitempty"`
+}
+
+// ImproveGolden is one golden test of a prompt, run with the prompt as it was and
+// with every kept change. NotRun is one that this run left out.
+type ImproveGolden struct {
+	ID       string `json:"id"`
+	Input    string `json:"input"`
+	Expected string `json:"expected"`
+	NotRun   bool   `json:"not_run,omitempty"`
+
+	Before *ImproveOutput `json:"before,omitempty"`
+	After  *ImproveOutput `json:"after,omitempty"`
+}
+
+// ImproveHeldBackCheck counts how often the judge, with its prompt as it was and as
+// changed, names the option that the owner chose in the decisions kept from it.
+// Rule is how often "always the recommended" does.
+type ImproveHeldBackCheck struct {
+	Of      int  `json:"of"`
+	Rule    int  `json:"rule"`
+	Before  *int `json:"before,omitempty"`
+	After   *int `json:"after,omitempty"`
+	LeftOut int  `json:"left_out,omitempty"`
+}
+
 // ImproveCheck is one case of a proposal's small test: the text as it was, and
 // the text with only this change.
 type ImproveCheck struct {
@@ -294,8 +300,8 @@ type QuestionRounds struct {
 	Specs int           `json:"specs"`
 }
 
-// ImproveRun is one improvement run (ADR 0036). Text and Cases are only in the
-// answer about a single run.
+// ImproveRun is one improvement run (ADR 0036). Text, Cases and Golden are only in
+// the answer about a single run.
 type ImproveRun struct {
 	ID      string `json:"id"`
 	Kind    string `json:"kind"`
@@ -323,6 +329,11 @@ type ImproveRun struct {
 	LeftOut  int            `json:"left_out"`
 	HeldBack int            `json:"held_back"`
 	Rounds   QuestionRounds `json:"rounds"`
+
+	// Golden are the golden tests of a prompt. HeldBackCheck is there when the run
+	// is on the judge's own prompt.
+	Golden        []ImproveGolden       `json:"golden,omitempty"`
+	HeldBackCheck *ImproveHeldBackCheck `json:"held_back_check,omitempty"`
 
 	Before    *ImproveScore     `json:"before,omitempty"`
 	After     *ImproveScore     `json:"after,omitempty"`

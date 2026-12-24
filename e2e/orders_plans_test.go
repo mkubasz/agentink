@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/mkubasz/agentink/internal/app"
-	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
@@ -28,8 +27,6 @@ const (
 	e2ePlanRoadmapID     = "q2-release-roadmap"
 	e2eHealthOnTrack     = "on_track"
 	e2eHealthAtRisk      = "at_risk"
-	e2eModeHeuristic     = "heuristic"
-	e2eModeAI            = "ai"
 
 	e2eOrdersPlansSpecDoc = `---
 id: INK-12
@@ -62,19 +59,6 @@ Durable roadmap fixture without YAML frontmatter.
 `
 )
 
-type e2eOrdersCompleter struct {
-	provider string
-	model    string
-	output   string
-}
-
-func (f e2eOrdersCompleter) Complete(
-	_ context.Context,
-	_, _, _, _ string,
-) (output, usedProvider, usedModel string, err error) {
-	return f.output, f.provider, f.model, nil
-}
-
 func TestE2E_OrdersAndPlans(t *testing.T) {
 	t.Parallel()
 
@@ -104,7 +88,7 @@ func TestE2E_OrdersAndPlans(t *testing.T) {
 	mustRun(t, inkCmd(ink, "project", "add", repo, "--slug", e2eOrdersProjectSlug, "--orchestrator", "rex", "--type", "go"), env, repo)
 
 	assertOrdersPlansWebAssets(t, webURL)
-	assertOrdersE2EFlow(t, a, dataDir, socket, webURL)
+	assertOrdersE2EFlow(t, dataDir, socket, webURL)
 
 	createdHash, dogfoodHash := assertBasePlansE2EFlow(t, repo, webURL)
 
@@ -185,7 +169,7 @@ func assertOrdersPlansWebAssets(t *testing.T, webURL string) {
 	}
 }
 
-func assertOrdersE2EFlow(t *testing.T, a *app.App, dataDir, socket, webURL string) {
+func assertOrdersE2EFlow(t *testing.T, dataDir, socket, webURL string) {
 	t.Helper()
 
 	// Fresh DataDir starts uninitialized and empty over both TCP and UDS.
@@ -205,8 +189,6 @@ func assertOrdersE2EFlow(t *testing.T, a *app.App, dataDir, socket, webURL strin
 
 	assertLegacyImportAndFileMode(t, dataDir, webURL)
 	assertOrdersPartialUpdateAndClear(t, webURL)
-	assertOrdersHeuristicAndAIRuns(t, a, webURL)
-	assertOrdersRejectAndPromote(t, webURL)
 	assertOrdersDeleteContentTypeGuard(t, webURL)
 }
 
@@ -319,112 +301,6 @@ func assertOrdersPartialUpdateAndClear(t *testing.T, webURL string) {
 
 	if len(cleared.Order.Tags) != 2 || len(cleared.Order.Rubric) != 2 {
 		t.Fatalf("explicit clear golden_tests unexpectedly altered tags/rubric: %+v", cleared.Order)
-	}
-}
-
-func assertOrdersHeuristicAndAIRuns(t *testing.T, a *app.App, webURL string) {
-	t.Helper()
-
-	// Zero-value Config{} defaults to deterministic heuristic evaluation without spawning host CLIs.
-	var heur api.RunOrderResponse
-	doJSONDecode(
-		t,
-		http.MethodPost,
-		webURL+"/v1/orders/"+e2eOrderArchitectID+"/run",
-		strings.NewReader(`{}`),
-		loopbackHeaders(webURL),
-		http.StatusOK,
-		&heur,
-	)
-
-	if heur.Run.Mode != e2eModeHeuristic || heur.Order.Pipeline.LastRunMode != e2eModeHeuristic || heur.Order.Pipeline.Stage != 4 {
-		t.Fatalf("heuristic run = (%+v, stage=%d mode=%q)", heur.Run, heur.Order.Pipeline.Stage, heur.Order.Pipeline.LastRunMode)
-	}
-
-	// Inject deterministic fake completer via SetOrdersCompleter and run in AI mode.
-	a.SetOrdersCompleter(e2eOrdersCompleter{
-		provider: "fake-ai",
-		model:    "fake-haiku",
-		output:   `{"candidate_prompt":"Refined AI architect brief for {{project}} citing rollback steps.","rationale":"Added explicit rollback verification.","candidate_score":97,"golden_results":[]}`,
-	})
-
-	var aiRun api.RunOrderResponse
-	doJSONDecode(
-		t,
-		http.MethodPost,
-		webURL+"/v1/orders/"+e2eOrderArchitectID+"/run",
-		strings.NewReader(`{"mode":"auto"}`),
-		loopbackHeaders(webURL),
-		http.StatusOK,
-		&aiRun,
-	)
-
-	if aiRun.Run.Mode != e2eModeAI || aiRun.Run.ProviderID != "fake-ai" || aiRun.Run.Model != "fake-haiku" {
-		t.Fatalf("AI run meta = %+v", aiRun.Run)
-	}
-
-	if aiRun.Order.Pipeline.LastRunMode != e2eModeAI || aiRun.Order.Pipeline.Stage != 4 {
-		t.Fatalf("AI run pipeline = %+v", aiRun.Order.Pipeline)
-	}
-}
-
-func assertOrdersRejectAndPromote(t *testing.T, webURL string) {
-	t.Helper()
-
-	// Reject with feedback moves stage to 2 and records feedback without changing version.
-	var rejected api.OrderResponse
-	doJSONDecode(
-		t,
-		http.MethodPost,
-		webURL+"/v1/orders/"+e2eOrderArchitectID+"/decision",
-		strings.NewReader(`{"action":"reject","feedback":"Cite rollback steps explicitly"}`),
-		loopbackHeaders(webURL),
-		http.StatusOK,
-		&rejected,
-	)
-
-	if rejected.Order.Version != "v3" || rejected.Order.Pipeline.Stage != 2 {
-		t.Fatalf("reject decision state = (ver=%q stage=%d)", rejected.Order.Version, rejected.Order.Pipeline.Stage)
-	}
-
-	if len(rejected.Order.Pipeline.FeedbackLog) == 0 || rejected.Order.Pipeline.FeedbackLog[0].Text != "Cite rollback steps explicitly" {
-		t.Fatalf("reject decision feedback_log = %+v", rejected.Order.Pipeline.FeedbackLog)
-	}
-
-	// Re-run AI cycle to reach stage 4, then promote to bump version and prepend history.
-	var aiRun2 api.RunOrderResponse
-	doJSONDecode(
-		t,
-		http.MethodPost,
-		webURL+"/v1/orders/"+e2eOrderArchitectID+"/run",
-		strings.NewReader(`{"mode":"ai"}`),
-		loopbackHeaders(webURL),
-		http.StatusOK,
-		&aiRun2,
-	)
-
-	if aiRun2.Order.Pipeline.Stage != 4 {
-		t.Fatalf("second AI run stage = %d, want 4", aiRun2.Order.Pipeline.Stage)
-	}
-
-	var promoted api.OrderResponse
-	doJSONDecode(
-		t,
-		http.MethodPost,
-		webURL+"/v1/orders/"+e2eOrderArchitectID+"/decision",
-		strings.NewReader(`{"action":"promote"}`),
-		loopbackHeaders(webURL),
-		http.StatusOK,
-		&promoted,
-	)
-
-	if promoted.Order.Version != "v4" || promoted.Order.Pipeline.Stage != 1 || promoted.Order.Score != 97 {
-		t.Fatalf("promote decision header = (ver=%q stage=%d score=%d)", promoted.Order.Version, promoted.Order.Pipeline.Stage, promoted.Order.Score)
-	}
-
-	if !strings.Contains(promoted.Order.Prompt, "Refined AI architect brief") ||
-		len(promoted.Order.History) == 0 || promoted.Order.History[0].Ver != "v4" {
-		t.Fatalf("promote decision body/history = %+v", promoted.Order)
 	}
 }
 
@@ -630,12 +506,12 @@ func assertOrdersAndPlansRestartSurvival(t *testing.T, dataDir, createdHash, dog
 
 	webURL, stopWeb := serveWebOnly(t, restarted)
 
-	// Promoted Order survives restart.
+	// The imported Order survives a restart with its own version.
 	var list api.OrdersListResponse
 	doJSONDecode(t, http.MethodGet, webURL+"/v1/orders", nil, nil, http.StatusOK, &list)
 
-	if !list.Initialized || len(list.Orders) != 1 || list.Orders[0].ID != e2eOrderArchitectID || list.Orders[0].Version != "v4" {
-		t.Fatalf("orders after restart = %+v, want 1 promoted v4 order", list)
+	if !list.Initialized || len(list.Orders) != 1 || list.Orders[0].ID != e2eOrderArchitectID || list.Orders[0].Version != "v3" {
+		t.Fatalf("orders after restart = %+v, want 1 order at v3", list)
 	}
 
 	// Both Base Plans, health, plan_hash, and spec-queue items survive DuckDB rebuild.
@@ -785,7 +661,7 @@ func assertOrdersAndPlansHTTPAllowAnyGuards(t *testing.T, repo string) {
 		}
 	}
 
-	// All Orders writes/import/run/decision and Base Plans POST/PATCH return 403.
+	// All Orders writes, the start of a run and Base Plans POST/PATCH return 403.
 	guarded := []struct {
 		method string
 		path   string
@@ -795,8 +671,7 @@ func assertOrdersAndPlansHTTPAllowAnyGuards(t *testing.T, repo string) {
 		{http.MethodPost, "/v1/orders/import", `{"orders":[],"seed_defaults":true}`},
 		{http.MethodPut, "/v1/orders/" + e2eOrderArchitectID, `{"name":"Blocked"}`},
 		{http.MethodDelete, "/v1/orders/" + e2eOrderArchitectID, ""},
-		{http.MethodPost, "/v1/orders/" + e2eOrderArchitectID + "/run", `{}`},
-		{http.MethodPost, "/v1/orders/" + e2eOrderArchitectID + "/decision", `{"action":"reject"}`},
+		{http.MethodPost, "/v1/improve/runs", `{"kind":"prompt","order_id":"` + e2eOrderArchitectID + `"}`},
 		{http.MethodPost, "/v1/projects/" + e2eOrdersProjectSlug + "/plans", `{"id":"blocked-plan","title":"Blocked"}`},
 		{http.MethodPatch, "/v1/projects/" + e2eOrdersProjectSlug + "/plans/" + e2ePlanDogfoodID, `{"plan_hash":"abc","health":"on_track"}`},
 	}
@@ -941,5 +816,3 @@ func mustFindPlan(t *testing.T, plans []api.PlanView, id string) api.PlanView {
 
 	return api.PlanView{}
 }
-
-var _ ordersdomain.Completer = e2eOrdersCompleter{}
