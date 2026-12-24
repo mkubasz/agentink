@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -186,6 +187,49 @@ func TestProjectWorkflowBundleRoundTrip(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(repo, ".agentink", "spec-flow.yaml")); err != nil {
 		t.Fatalf("expected .agentink/spec-flow.yaml on disk: %v", err)
+	}
+}
+
+// The checks block outlives a save in the Workflow Studio, and one that a guard
+// cannot work with is refused.
+func TestWorkflowChecks_SavedAndValidated(t *testing.T) {
+	t.Parallel()
+
+	stages := []api.StageDefinition{
+		{ID: "start", Label: "Start", AllowedStatuses: []string{"doing"}},
+		{ID: "end", Label: "End", AllowedStatuses: []string{statusDone}, Terminal: true},
+	}
+
+	last := stages[1].ID
+	flow := func(checks *api.WorkflowChecks, guards ...string) api.WorkflowDefinition {
+		return api.WorkflowDefinition{
+			ID: testStudioFlowID, Label: testStudioFlowID, Stages: stages, Checks: checks,
+			Transitions: []api.TransitionRule{{From: "*", To: last, Guards: guards}},
+		}
+	}
+
+	want := &api.WorkflowChecks{GateCommand: "just gate", Ignore: []string{"docs/"}, OwnerPlaces: []string{"paid"}, Exempt: []string{"INK-9"}}
+	repo := t.TempDir()
+
+	if _, _, _, err := SaveProjectWorkflow(repo, flow(want, GuardCurrentChecks), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _, err := LoadDefinition(repo); err != nil || !reflect.DeepEqual(got.Checks, want) {
+		t.Fatalf("checks: %+v, %v", got.Checks, err)
+	}
+
+	for name, wf := range map[string]api.WorkflowDefinition{
+		"no verification":     flow(nil, GuardCurrentChecks),
+		"both guards":         flow(want, GuardAcceptedPlan, GuardCurrentChecks),
+		"an unknown guard":    flow(want, "require_luck"),
+		"a path outside":      flow(&api.WorkflowChecks{Ignore: []string{"../docs/"}}),
+		"the whole checkout":  flow(&api.WorkflowChecks{Ignore: []string{"./"}}),
+		"a pattern as a path": flow(&api.WorkflowChecks{Ignore: []string{"docs/*.md"}}),
+	} {
+		if _, _, _, err := SaveProjectWorkflow(t.TempDir(), wf, ""); !errors.Is(err, ErrInvalidWorkflow) {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 }
 

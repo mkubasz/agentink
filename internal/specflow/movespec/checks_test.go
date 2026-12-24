@@ -1,0 +1,389 @@
+package movespec_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/bus"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/specflow/domain"
+	"github.com/mkubasz/agentink/internal/specflow/movespec"
+	"github.com/mkubasz/agentink/internal/specflow/recordcheck"
+)
+
+const (
+	shopSpec = "docs/specs/INK-7-a-shop-that-opens.md"
+	shopCode = "app.txt"
+
+	guardedFlow = `{"id":"spec-flow","label":"Spec Flow","stages":[
+{"id":"backlog","label":"Backlog","allowed_statuses":["todo"]},
+{"id":"analyst","label":"Analyst","allowed_statuses":["doing","blocked"]},
+{"id":"researcher","label":"Researcher","allowed_statuses":["doing","blocked"]},
+{"id":"architect","label":"Architect","allowed_statuses":["doing","blocked"]},
+{"id":"developer","label":"Developer","allowed_statuses":["doing","blocked"]},
+{"id":"qa","label":"QA","allowed_statuses":["doing","blocked"]},
+{"id":"done","label":"Done","allowed_statuses":["done"],"terminal":true}],
+"transitions":[
+{"from":"*","to":"backlog"},{"from":"*","to":"analyst"},{"from":"*","to":"researcher"},{"from":"*","to":"architect"},
+{"from":"developer","to":"developer"},{"from":"qa","to":"developer"},{"from":"done","to":"developer"},
+{"from":"*","to":"developer","guards":["require_accepted_plan"]},
+{"from":"qa","to":"qa"},{"from":"done","to":"qa"},
+{"from":"*","to":"qa","guards":["require_current_checks"]},
+{"from":"*","to":"done","guards":["require_current_checks"]}],
+"checks":{"gate_command":"just gate","ignore":["docs/"],"owner_places":["paid"],"exempt":["INK-9"]}}`
+
+	shopPlan = `## Plan
+
+- [ ] 1. The shop opens — proved by ` + "`just test`" + `
+
+| # | Behaviour | Where | Command | Result |
+|---|---|---|---|---|
+| G1 | The shop is open | local | ` + "`just open`" + ` | — |
+| G2 | It is paid | paid, the owner starts it | by hand: buy bread | — |
+
+## Log
+- 2026-12-24 10:00 — spec opened
+`
+)
+
+// shop is a project in a repository with one spec, and the hub's parts around it.
+type shop struct {
+	t       *testing.T
+	repo    string
+	specs   *domain.Store
+	checks  *domain.Checks
+	project api.Project
+	move    *movespec.Handler
+	record  *recordcheck.Handler
+	stored  []string // the events, by type
+}
+
+func openShop(t *testing.T, step, flow, plan string) *shop {
+	t.Helper()
+
+	s := &shop{t: t, repo: t.TempDir(), specs: domain.NewStore(), checks: domain.NewChecks()}
+	s.project = api.Project{Slug: testProject, Path: s.repo, SpecsDir: specsDir}
+	s.git("init", "-q")
+	s.write(shopCode, "open\n")
+
+	if flow != "" {
+		s.write(".agentink/workflow.json", flow)
+	}
+
+	s.write(shopSpec, "---\nid: INK-7\ntitle: A shop that opens\nstep: "+step+"\nstatus: doing\nupdated: 2026-12-24\n---\n<!-- spec-card -->\n\n# INK-7 — A shop that opens\n\n"+plan)
+	s.git("add", ".")
+	s.git("commit", "-qm", "a shop")
+
+	log, err := eventlog.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = log.Close() })
+
+	b := bus.New(log, slog.New(slog.DiscardHandler))
+	b.Subscribe("checks", func(_ context.Context, e eventlog.Envelope) error {
+		s.stored = append(s.stored, e.Type)
+
+		return s.checks.Apply(e)
+	})
+
+	s.move = movespec.New(b, fakeProjects{s.project}, s.specs, nil, nil, movespec.WithChecks(s.checks))
+	s.record = recordcheck.New(b, fakeProjects{s.project}, s.checks, nil)
+
+	return s
+}
+
+func (s *shop) git(args ...string) {
+	s.t.Helper()
+
+	cmd := exec.CommandContext(s.t.Context(), "git", append([]string{"-C", s.repo, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...) //nolint:gosec // fixed git executable in a test folder
+	if out, err := cmd.CombinedOutput(); err != nil {
+		s.t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func (s *shop) write(rel, text string) {
+	s.t.Helper()
+
+	p := filepath.Join(s.repo, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		s.t.Fatal(err)
+	}
+
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *shop) spec() string {
+	s.t.Helper()
+
+	data, err := os.ReadFile(filepath.Join(s.repo, shopSpec))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+
+	return string(data)
+}
+
+// edit replaces text in the spec, as an actor does.
+func (s *shop) edit(old, updated string) {
+	s.t.Helper()
+
+	text := s.spec()
+	if !strings.Contains(text, old) {
+		s.t.Fatalf("the spec has no %q", old)
+	}
+
+	s.write(shopSpec, strings.Replace(text, old, updated, 1))
+}
+
+// to moves the spec as a person does in the panel.
+func (s *shop) to(column string) error {
+	s.t.Helper()
+
+	text := s.spec()
+
+	parsed, ok := domain.ParseSpecFile(testProject, shopSpec, []byte(text), false)
+	if !ok {
+		s.t.Fatal("not a spec")
+	}
+
+	s.specs.UpsertSpec(testProject, parsed)
+
+	_, err := s.move.Handle(context.Background(), testProject, "INK-7", api.MoveSpecRequest{
+		SpecHash: domain.SpecHash([]byte(text)), Column: column,
+	})
+	if err != nil && s.spec() != text {
+		s.t.Fatalf("a refused move wrote the spec:\n%s", s.spec())
+	}
+
+	return err
+}
+
+func (s *shop) mustMove(column string) {
+	s.t.Helper()
+
+	if err := s.to(column); err != nil {
+		s.t.Fatalf("-> %s: %v", column, err)
+	}
+}
+
+// refused is the refusal of a move.
+func (s *shop) refused(column string) api.CheckRefusal {
+	s.t.Helper()
+
+	return refusalOf(s.t, s.to(column))
+}
+
+func refusalOf(t *testing.T, err error) api.CheckRefusal {
+	t.Helper()
+
+	var refused *domain.CheckRefusedError
+	if !errors.As(err, &refused) {
+		t.Fatalf("got %v, want a refusal", err)
+	}
+
+	return refused.Refusal
+}
+
+// confirm records that a row passed on the code as it is now.
+func (s *shop) confirm(row string) {
+	s.t.Helper()
+
+	ctx := context.Background()
+
+	now, err := s.record.Read(ctx, testProject, "INK-7", "")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+
+	i := slices.IndexFunc(now.Rows, func(r api.CheckRow) bool { return r.ID == row })
+	if i < 0 {
+		s.t.Fatalf("no row %s in %+v", row, now.Rows)
+	}
+
+	if _, err := s.record.Handle(ctx, testProject, "INK-7", row, api.RecordCheckRequest{
+		ResultID: eventlog.NewID(time.Now()), Folder: s.repo, Identity: now.Rows[i].Identity,
+		Basis: api.BasisRan, Outcome: api.CheckConfirmed, Fingerprint: now.Fingerprint,
+	}); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *shop) count(event string) int {
+	n := 0
+
+	for _, e := range s.stored {
+		if e == event {
+			n++
+		}
+	}
+
+	return n
+}
+
+func missing(r api.CheckRefusal) []string {
+	rows := make([]string, 0, len(r.Missing))
+	for _, m := range r.Missing {
+		rows = append(rows, strings.TrimSpace(m.Row+" "+m.State))
+	}
+
+	return rows
+}
+
+func wantMissing(t *testing.T, r api.CheckRefusal, rows ...string) {
+	t.Helper()
+
+	if got := missing(r); !slices.Equal(got, rows) {
+		t.Fatalf("missing %q, want %q: %+v", got, rows, r)
+	}
+}
+
+const localOnly = "| G2 | It is paid | paid, the owner starts it | by hand: buy bread | — |\n"
+
+// The way of a spec from Developer to its end: each move asks for what the code
+// as it is now does not show, and names it.
+func TestMoveSpec_ChecksGuards(t *testing.T) {
+	t.Parallel()
+
+	s := openShop(t, "architect", guardedFlow, strings.Replace(shopPlan, localOnly, "", 1))
+	s.mustMove("Developer")
+
+	wantMissing(t, s.refused("QA"), "plan", "gate not run")
+
+	s.edit("- [ ] 1.", "- [x] 1.")
+	s.confirm("gate")
+	s.write(shopCode, "closed\n")
+
+	got := s.refused("QA")
+	wantMissing(t, got, "gate stale")
+
+	if m := got.Missing[0]; m.Last != api.CheckConfirmed || m.At == nil || !slices.Equal(m.ChangedFiles, []string{shopCode}) ||
+		got.Error != "INK-7 -> QA needs 1 more result" || got.Guard != "require_current_checks" ||
+		!slices.Equal(got.Fix, []string{"ink check run INK-7 gate"}) {
+		t.Fatalf("refusal: %+v", got)
+	}
+
+	s.confirm("gate")
+	s.mustMove("QA")
+
+	got = s.refused("Done")
+	wantMissing(t, got, "G1 not run")
+
+	// A row edited after the plan was accepted has no result; one that went is missed.
+	s.confirm("G1")
+	s.edit("The shop is open", "The shop is open all day")
+	wantMissing(t, s.refused("Done"), "G1 not run")
+
+	s.edit("| G1 |", "| G3 |")
+	wantMissing(t, s.refused("Done"), "G1", "G3 not run")
+
+	s.edit("| G3 |", "| G1 |")
+	s.confirm("G1")
+	s.mustMove("Done")
+
+	if s.count(domain.EventSpecDoneAccepted) != 1 {
+		t.Fatalf("events: %v", s.stored)
+	}
+
+	// The close cuts the plan; the rows that were accepted are asked still.
+	s.edit(s.spec()[strings.Index(s.spec(), "## Plan"):strings.Index(s.spec(), "## Log")], "")
+	s.write("docs/notes.md", "a note\n")
+	s.mustMove("Done")
+
+	if s.count(domain.EventSpecDoneAccepted) != 1 {
+		t.Fatalf("an equal acceptance was stored again: %v", s.stored)
+	}
+
+	s.write(shopCode, "open late\n")
+	wantMissing(t, s.refused("Done"), "gate stale", "G1 stale")
+}
+
+// A move to Developer keeps the plan; without one nothing goes further. A spec
+// that was closed and comes back starts with none.
+func TestMoveSpec_PlanAccepted(t *testing.T) {
+	t.Parallel()
+
+	s := openShop(t, "architect", guardedFlow, strings.Replace(shopPlan, " — proved by `just test`", "", 1))
+
+	got := s.refused("Developer")
+	wantMissing(t, got, "plan")
+
+	if !strings.Contains(got.Missing[0].Why, "task 1 has no proof") || got.Guard != "require_accepted_plan" {
+		t.Fatalf("refusal: %+v", got)
+	}
+
+	s.edit("1. The shop opens", "1. The shop opens — proved by `just test`")
+	s.mustMove("Developer")
+	s.mustMove("Architect")
+	s.mustMove("Developer")
+
+	if n := s.count(domain.EventSpecPlanAccepted); n != 1 {
+		t.Fatalf("the same plan was stored %d times", n)
+	}
+
+	// On the way in from an earlier stage the new plan is the accepted one.
+	s.mustMove("Architect")
+	s.edit(localOnly, "")
+	s.mustMove("Developer")
+
+	if n := s.count(domain.EventSpecPlanAccepted); n != 2 {
+		t.Fatalf("the new plan was stored %d times", n-1)
+	}
+
+	s.edit("- [ ] 1.", "- [x] 1.")
+	s.confirm("gate")
+	s.confirm("G1")
+	s.mustMove("Done")
+	s.mustMove("Developer")
+
+	got = s.refused("QA")
+	if !slices.Equal(got.Fix, []string{"ink check plan INK-7 --accept"}) || got.Error != "INK-7 -> QA needs an accepted plan" {
+		t.Fatalf("a reopened spec: %+v", got)
+	}
+}
+
+// Nothing is asked where no guard says so, nor of a spec that was being built
+// when the guards came.
+func TestMoveSpec_FreeAsBefore(t *testing.T) {
+	t.Parallel()
+
+	noPlan := "## Log\n- 2026-12-24 10:00 — spec opened\n"
+
+	plain := openShop(t, "architect", "", noPlan)
+	for _, column := range []string{"Developer", "QA", "Done", "Developer"} {
+		plain.mustMove(column)
+	}
+
+	back := openShop(t, "qa", guardedFlow, noPlan)
+	back.mustMove("QA")
+	back.mustMove("Developer")
+	back.mustMove("Backlog")
+
+	exempt := openShop(t, "developer", strings.Replace(guardedFlow, "INK-9", "INK-7", 1), noPlan)
+	exempt.mustMove("QA")
+	exempt.mustMove("Done")
+
+	for _, s := range []*shop{plain, back, exempt} {
+		if s.count(domain.EventSpecPlanAccepted)+s.count(domain.EventSpecDoneAccepted) != 0 {
+			t.Fatalf("a free move stored %v", s.stored)
+		}
+	}
+
+	// A settings file that is wrong refuses every move, as before.
+	broken := openShop(t, "qa", strings.Replace(guardedFlow, `"gate_command":"just gate",`, "", 1), noPlan)
+	if err := broken.to("Developer"); !errors.Is(err, domain.ErrInvalidWorkflow) {
+		t.Fatalf("no gate_command: %v", err)
+	}
+}

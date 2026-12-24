@@ -44,6 +44,8 @@ type APIError struct {
 	Status       int
 	Msg          string
 	UnknownRoute bool
+	// Refusal is what a guarded move or a plan lacks; nil for every other answer.
+	Refusal *api.CheckRefusal
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("inkd: %d: %s", e.Status, e.Msg) }
@@ -393,6 +395,20 @@ func (c *Client) RecordCheck(ctx context.Context, project, id, row string, req a
 	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/"+url.PathEscape(row)+"/results", req, &out)
 }
 
+// AcceptPlan stores the spec's plan in the checkout in folder as accepted.
+func (c *Client) AcceptPlan(ctx context.Context, project, id, folder string) (api.ReadyResponse, error) {
+	var out api.ReadyResponse
+
+	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/plan", api.AcceptPlanRequest{Folder: folder}, &out)
+}
+
+// Ready asks whether the spec may move.
+func (c *Client) Ready(ctx context.Context, project, id string, req api.ReadyRequest) (api.ReadyResponse, error) {
+	var out api.ReadyResponse
+
+	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/ready", req, &out)
+}
+
 func checksPath(project, id string) string {
 	return "/v1/projects/" + url.PathEscape(project) + "/specs/" + url.PathEscape(id) + "/checks"
 }
@@ -635,7 +651,7 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 
 		unknown := decodeErr != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed)
 
-		return &APIError{Status: resp.StatusCode, Msg: apiErr.Error, UnknownRoute: unknown}
+		return &APIError{Status: resp.StatusCode, Msg: apiErr.Error, UnknownRoute: unknown, Refusal: refusalIn(raw)}
 	}
 
 	if len(bytes.TrimSpace(raw)) == 0 {
@@ -647,6 +663,15 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	}
 
 	return nil
+}
+
+func refusalIn(body []byte) *api.CheckRefusal {
+	var r api.CheckRefusal
+	if err := json.Unmarshal(body, &r); err != nil || len(r.Missing) == 0 {
+		return nil
+	}
+
+	return &r
 }
 
 // checkSegments refuses a path with an empty, "." or ".." segment: an id

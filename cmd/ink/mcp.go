@@ -462,7 +462,7 @@ func (c *cli) mcpSpec(ctx context.Context, raw json.RawMessage) (any, error) {
 
 	switch args.Action {
 	case "", subcmdList:
-		q := map[string]string{keyProject: args.Project, "plan": args.Plan, keyColumn: args.Column, keyArea: args.Area}
+		q := map[string]string{keyProject: args.Project, subcmdPlan: args.Plan, keyColumn: args.Column, keyArea: args.Area}
 		if args.All {
 			q["include_archived"] = "true"
 		}

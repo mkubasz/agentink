@@ -284,6 +284,8 @@ type MoveSpecRequest struct {
 	Note     string `json:"note,omitempty"`
 	// Origin is "flow" when flow.sh moves the spec through ink (INK-8).
 	Origin string `json:"origin,omitempty"`
+	// Folder is the checkout whose code and plan a guarded move is judged by.
+	Folder string `json:"folder,omitempty"`
 }
 
 // SetSpecLevelRequest is POST /v1/projects/{slug}/specs/{id}/level (INK-8):
@@ -321,6 +323,8 @@ type CheckRow struct {
 	State    string `json:"state"`
 	// Reason says why a run just made showed nothing; the hub does not keep it.
 	Reason string `json:"reason,omitempty"`
+	// Edited says that the row reads otherwise than in the accepted plan.
+	Edited bool `json:"edited,omitempty"`
 	// Last is the state of a stale row's newest result.
 	Last     string     `json:"last,omitempty"`
 	Basis    string     `json:"basis,omitempty"`
@@ -347,6 +351,53 @@ type SpecChecks struct {
 	Ignore      []string   `json:"ignore"`
 	Nested      []string   `json:"nested,omitempty"`
 	Rows        []CheckRow `json:"rows"`
+	// Settings is the checks block that holds in Folder.
+	Settings WorkflowChecks `json:"settings"`
+	// AcceptedAt is when the plan was accepted; nil when no accepted plan holds.
+	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+	// Closed says that the rows stand as they did when the spec was closed.
+	Closed bool `json:"closed,omitempty"`
+}
+
+// AcceptPlanRequest is POST /v1/projects/{slug}/specs/{id}/checks/plan.
+type AcceptPlanRequest struct {
+	Folder string `json:"folder"`
+}
+
+// ReadyRequest is POST /v1/projects/{slug}/specs/{id}/checks/ready: may the spec,
+// as the checkout in Folder has it, move there? A yes stores what it rests on.
+type ReadyRequest struct {
+	Folder string `json:"folder"`
+	For    string `json:"for"`
+	Status string `json:"status,omitempty"`
+}
+
+// ReadyResponse is a yes; Stored names the event that keeps what it rests on.
+type ReadyResponse struct {
+	SpecID string `json:"spec_id"`
+	Stored string `json:"stored,omitempty"`
+}
+
+// CheckRefusal is the 409 of a move that lacks something. Error is one line, so
+// a client that reads no more still says why.
+type CheckRefusal struct {
+	Error   string         `json:"error"`
+	Guard   string         `json:"guard"`
+	Missing []CheckMissing `json:"missing"`
+	Fix     []string       `json:"fix"`
+}
+
+// CheckMissing is one thing that a refused move lacks: a row that is not
+// confirmed, or in the row plan something about the plan itself.
+type CheckMissing struct {
+	Row            string     `json:"row"`
+	State          string     `json:"state,omitempty"`
+	Last           string     `json:"last,omitempty"`
+	At             *time.Time `json:"at,omitempty"`
+	Why            string     `json:"why,omitempty"`
+	ChangedFiles   []string   `json:"changed_files,omitempty"`
+	ChangedMore    int        `json:"changed_more,omitempty"`
+	ChangedUnknown bool       `json:"changed_unknown,omitempty"`
 }
 
 // RecordCheckRequest is POST /v1/projects/{slug}/specs/{id}/checks/{row}/results.
@@ -466,6 +517,20 @@ type WorkflowDefinition struct {
 	Levels       map[string]WorkflowLevelRule `json:"levels,omitempty"`
 	Stages       []StageDefinition            `json:"stages"`
 	Transitions  []TransitionRule             `json:"transitions,omitempty"`
+	Checks       *WorkflowChecks              `json:"checks,omitempty"`
+}
+
+// WorkflowChecks is what the guards about plans and gate rows know of a project.
+type WorkflowChecks struct {
+	// GateCommand is the project's own verification, the row gate of every spec.
+	GateCommand string `json:"gate_command,omitempty"`
+	// Ignore are repository paths whose edits leave results current, a folder
+	// with a / at its end; the specs folder when there is none.
+	Ignore []string `json:"ignore,omitempty"`
+	// OwnerPlaces are the places of rows that only the owner starts.
+	OwnerPlaces []string `json:"owner_places,omitempty"`
+	// Exempt are specs that move freely until their next accepted plan.
+	Exempt []string `json:"exempt,omitempty"`
 }
 
 // WorkflowStageContent holds rich human/agent text for one workflow stage in spec-flow.yaml.

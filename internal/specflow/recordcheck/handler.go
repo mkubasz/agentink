@@ -68,10 +68,7 @@ func (h *Handler) Read(ctx context.Context, project, specID, folder string) (api
 		return api.SpecChecks{}, err
 	}
 
-	return api.SpecChecks{
-		Project: project, SpecID: specID, Folder: at.Root, Fingerprint: at.Tree.ID,
-		Ignore: at.Ignore, Nested: at.Tree.Nested, Rows: h.checks.States(ctx, at),
-	}, nil
+	return h.checks.View(ctx, at), nil
 }
 
 // Handle records one result and returns the row as it stands now.
@@ -131,7 +128,7 @@ func (h *Handler) open(ctx context.Context, project, specID, folder string) (dom
 		return domain.SpecCheckout{}, domain.ErrNotFound
 	}
 
-	return domain.OpenSpecCheckout(ctx, proj, folder, specID) //nolint:wrapcheck // the domain's own errors
+	return h.checks.Open(ctx, proj, folder, specID) //nolint:wrapcheck // the domain's own errors
 }
 
 // HandleRead handles GET /v1/projects/{slug}/specs/{id}/checks?folder=.
@@ -159,7 +156,7 @@ func answer(w http.ResponseWriter, out any, err error) {
 		httpapi.WriteJSON(w, http.StatusOK, out)
 	case errors.Is(err, domain.ErrNotFound), errors.Is(err, errNoRow):
 		httpapi.WriteError(w, http.StatusNotFound, err)
-	case errors.Is(err, errRowEdited):
+	case errors.Is(err, errRowEdited), errors.Is(err, domain.ErrInvalidWorkflow):
 		httpapi.WriteError(w, http.StatusConflict, err)
 	case errors.Is(err, domain.ErrNotACheckout), errors.Is(err, errBadResult), errors.Is(err, errNotRun):
 		httpapi.WriteError(w, http.StatusBadRequest, err)

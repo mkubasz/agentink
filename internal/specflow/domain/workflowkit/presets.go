@@ -321,7 +321,7 @@ func DefaultContentForWorkflow(wf api.WorkflowDefinition) api.WorkflowContent {
 // LoadProjectWorkflowBundle loads both .agentink/workflow.json and optional
 // .agentink/spec-flow.yaml (or wf.ContentFile) from projectRoot.
 func LoadProjectWorkflowBundle(projectRoot string) (api.WorkflowDefinition, string, *api.WorkflowContent, string, bool, error) {
-	wf, present, err := loadProjectWorkflowJSON(projectRoot)
+	wf, present, err := LoadDefinition(projectRoot)
 	if err != nil {
 		return defaultSpecFlowWorkflow(), "default", nil, "", false, err
 	}
@@ -385,7 +385,9 @@ func loadProjectContentFile(projectRoot, relPath string) ([]byte, bool, error) {
 	return raw, true, nil
 }
 
-func loadProjectWorkflowJSON(projectRoot string) (api.WorkflowDefinition, bool, error) {
+// LoadDefinition reads a project's workflow file; it is false and the default
+// workflow when there is none.
+func LoadDefinition(projectRoot string) (api.WorkflowDefinition, bool, error) {
 	if strings.TrimSpace(projectRoot) == "" {
 		return defaultSpecFlowWorkflow(), false, nil
 	}
@@ -446,6 +448,10 @@ func ValidateAndNormalizeWorkflowJSON(raw []byte) (api.WorkflowDefinition, error
 		return api.WorkflowDefinition{}, err
 	}
 
+	if err := validateChecks(wf); err != nil {
+		return api.WorkflowDefinition{}, err
+	}
+
 	return wf, nil
 }
 
@@ -493,7 +499,7 @@ func validateTransitions(transitions []api.TransitionRule, stageSet map[string]s
 		}
 
 		for _, g := range tr.Guards {
-			if g != GuardNoOpenCriticalQuestions && g != GuardRequireNote {
+			if !slices.Contains(guards, g) {
 				return fmt.Errorf("%w: unknown guard %q", ErrInvalidWorkflow, g)
 			}
 		}
@@ -971,7 +977,7 @@ func BuildTransformPrompt(req api.TransformPromptRequest) api.TransformPromptRes
 	b.WriteString("## Required AgentInk Contracts\n")
 	b.WriteString("1. `.agentink/workflow.json` must conform to `contracts/workflow.schema.json`:\n")
 	b.WriteString("   - Required: `id` (`^[a-z0-9][a-z0-9_-]{0,63}$`), `stages` (each with `id`, `label`).\n")
-	b.WriteString("   - Optional top-level: `label`, `description`, `default_level` (`light|medium|high`), `content_file` (`.agentink/spec-flow.yaml`), `levels`, `transitions` (`from`, `to`, `guards`: `require_no_open_critical_questions`, `require_note`).\n")
+	b.WriteString("   - Optional top-level: `label`, `description`, `default_level` (`light|medium|high`), `content_file` (`.agentink/spec-flow.yaml`), `levels`, `transitions` (`from`, `to`, `guards`: `require_no_open_critical_questions`, `require_note`, `require_accepted_plan`, `require_current_checks`), `checks` (`gate_command`, `ignore`, `owner_places`, `exempt`).\n")
 	b.WriteString("   - Optional per stage: `allowed_statuses`, `default_status`, `terminal`, `role` (`backlog|analysis|research|architecture|development|qa|done|custom`), `actor`, `description`, `default_level`, `model`, `effort` (`none|low|medium|high|xhigh|max`), `critic` (`none|balanced|hard`), `prompt_hint`.\n")
 	b.WriteString("   - Optimization best practice: assign lighter tiers (`default_level: \"medium\"` or `\"light\"`, `model: \"sonnet\"` / `\"gemini-4-carbon-medium\"`, `effort: \"medium\"`) to early discovery/research stages and reserve high-reasoning models for architecture, implementation, and review.\n")
 	b.WriteString("2. `.agentink/spec-flow.yaml` must use this schema:\n")

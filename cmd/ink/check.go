@@ -35,7 +35,7 @@ const (
 
 func (c *cli) check(args []string) error {
 	if len(args) == 0 {
-		return usageError{"check needs a subcommand: run or status"}
+		return usageError{"check needs a subcommand: plan, run, status or ready"}
 	}
 
 	switch args[0] {
@@ -43,6 +43,10 @@ func (c *cli) check(args []string) error {
 		return c.checkRun(args[1:])
 	case keyStatus:
 		return c.checkStatus(args[1:])
+	case subcmdPlan:
+		return c.checkPlan(args[1:])
+	case "ready":
+		return c.checkReady(args[1:])
 	default:
 		return usageError{fmt.Sprintf("unknown check subcommand %q", args[0])}
 	}
@@ -165,7 +169,7 @@ func chosenRows(checks api.SpecChecks, ids []string) ([]api.CheckRow, error) {
 
 // notRunHere says what to do with a row that ink does not run.
 func notRunHere(specID string, r api.CheckRow) string {
-	if r.Run != "" && r.Place != specguard.PlaceLocal && r.Place != specguard.PlaceBrowser {
+	if r.Place != specguard.PlaceLocal && r.Place != specguard.PlaceBrowser {
 		return fmt.Sprintf("%s is not run here (%s): the owner starts it and passes it in the panel: %s", r.ID, r.Where, r.Command)
 	}
 

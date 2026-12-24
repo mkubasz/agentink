@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 )
 
 // EventSpecChanged is emitted when a spec card is moved or appended with a log line.
@@ -41,7 +43,7 @@ var (
 	ErrDisallowedTransition       = errors.New("specflow: transition not allowed by project workflow")
 	ErrGuardOpenCriticalQuestions = errors.New("specflow: blocked by open critical question(s)")
 	ErrGuardNoteRequired          = errors.New("specflow: transition requires a note")
-	ErrInvalidWorkflow            = errors.New("specflow: invalid project workflow configuration")
+	ErrInvalidWorkflow            = workflowkit.ErrInvalidWorkflow
 	ErrNotFound                   = errors.New("specflow: spec not found")
 	ErrConflict                   = errors.New("specflow: spec changed on disk (stale spec_hash)")
 	ErrPathEscape                 = errors.New("specflow: spec path escapes project root")
@@ -89,29 +91,7 @@ func ValidateOrigin(o string) error {
 // ColumnOf maps (step, status) to one of the seven Kanban columns, matching
 // .agents/skills/spec-flow/scripts/flow.sh.
 func ColumnOf(step, status string) string {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case StatusDone:
-		return ColDone
-	case StatusTodo:
-		return ColBacklog
-	}
-
-	switch strings.ToLower(strings.TrimSpace(step)) {
-	case stageAnalyst:
-		return ColAnalyst
-	case "researcher", "research", "investigation":
-		return ColResearcher
-	case "architect", "spec", "design", "critique", "plan":
-		return ColArchitect
-	case "developer", "job", "build", "review":
-		return ColDeveloper
-	case "qa", "tests", "deploy", "gate":
-		return ColQA
-	case StatusDone:
-		return ColDone
-	default:
-		return ColBacklog
-	}
+	return ResolveColumn(DefaultSpecFlowWorkflow(), step, status)
 }
 
 // TransitionFor resolves a requested column/step/status move into canonical

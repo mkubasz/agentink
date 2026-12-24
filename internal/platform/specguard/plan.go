@@ -40,6 +40,15 @@ type Task struct {
 	Proofs    []string // commands
 }
 
+// Name is what a task is known by in every edition of a plan.
+func (t Task) Name() string {
+	if t.Fixes != "" {
+		return "fix: " + t.Fixes
+	}
+
+	return t.Number
+}
+
 // Gap is something that a plan lacks.
 type Gap struct {
 	Line    int    `json:"line"`

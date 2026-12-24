@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -9,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mkubasz/agentink/contracts"
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 )
 
 // Workflow configuration defaults and guard identifiers (ADR 0013).
@@ -19,8 +18,8 @@ const (
 	WorkflowConfigRelPath        = ".agentink/workflow.json"
 	MaxWorkflowFileBytes         = 262144
 	ColOther                     = "Other"
-	GuardNoOpenCriticalQuestions = "require_no_open_critical_questions"
-	GuardRequireNote             = "require_note"
+	GuardNoOpenCriticalQuestions = workflowkit.GuardNoOpenCriticalQuestions
+	GuardRequireNote             = workflowkit.GuardRequireNote
 )
 
 // DefaultSpecFlowWorkflow returns the zero-config 7-stage spec-flow workflow.
@@ -98,92 +97,15 @@ func workflowFilePresent(projectRoot string) bool {
 // and checks workflow graph integrity (unique stage IDs, valid default statuses,
 // valid transition endpoints and guards).
 func ParseWorkflowJSON(raw []byte) (api.WorkflowDefinition, error) {
-	if err := contracts.Validate(contracts.Workflow, raw); err != nil {
-		return api.WorkflowDefinition{}, fmt.Errorf("%w: %w", ErrInvalidWorkflow, err)
-	}
-
-	var wf api.WorkflowDefinition
-	if err := json.Unmarshal(raw, &wf); err != nil {
-		return api.WorkflowDefinition{}, fmt.Errorf("%w: %w", ErrInvalidWorkflow, err)
-	}
-
-	if err := normalizeAndValidateWorkflow(&wf); err != nil {
-		return api.WorkflowDefinition{}, err
-	}
-
-	return wf, nil
-}
-
-func normalizeAndValidateWorkflow(wf *api.WorkflowDefinition) error {
-	if wf.Label == "" {
-		wf.Label = wf.ID
-	}
-
-	stageSet := make(map[string]struct{}, len(wf.Stages))
-
-	for i := range wf.Stages {
-		st := &wf.Stages[i]
-		if _, dup := stageSet[st.ID]; dup {
-			return fmt.Errorf("%w: duplicate stage id %q", ErrInvalidWorkflow, st.ID)
-		}
-
-		stageSet[st.ID] = struct{}{}
-
-		if len(st.AllowedStatuses) == 0 {
-			if st.Terminal {
-				st.AllowedStatuses = []string{StatusDone}
-			} else {
-				st.AllowedStatuses = []string{StatusDoing}
-			}
-		}
-
-		if st.DefaultStatus == "" {
-			st.DefaultStatus = st.AllowedStatuses[0]
-		}
-
-		if !slices.Contains(st.AllowedStatuses, st.DefaultStatus) {
-			return fmt.Errorf("%w: stage %q default_status %q not in allowed_statuses", ErrInvalidWorkflow, st.ID, st.DefaultStatus)
-		}
-	}
-
-	return validateWorkflowTransitions(wf.Transitions, stageSet)
-}
-
-func validateWorkflowTransitions(transitions []api.TransitionRule, stageSet map[string]struct{}) error {
-	for _, tr := range transitions {
-		if tr.From != "*" {
-			if _, ok := stageSet[tr.From]; !ok {
-				return fmt.Errorf("%w: transition from unknown stage %q", ErrInvalidWorkflow, tr.From)
-			}
-		}
-
-		if _, ok := stageSet[tr.To]; !ok {
-			return fmt.Errorf("%w: transition to unknown stage %q", ErrInvalidWorkflow, tr.To)
-		}
-
-		for _, g := range tr.Guards {
-			if g != GuardNoOpenCriticalQuestions && g != GuardRequireNote {
-				return fmt.Errorf("%w: unknown guard %q", ErrInvalidWorkflow, g)
-			}
-		}
-	}
-
-	return nil
+	return workflowkit.ValidateAndNormalizeWorkflowJSON(raw) //nolint:wrapcheck // it is ErrInvalidWorkflow with the reason
 }
 
 // ResolveColumn resolves (step, status) to a display column name under wf.
 // Built-in spec-flow keeps ColumnOf(step, status) unchanged; custom workflows
 // match stage.id == strings.ToLower(step) deterministically and fall back to Other.
 func ResolveColumn(wf api.WorkflowDefinition, step, status string) string {
-	if isBuiltinSpecFlow(wf) {
-		return ColumnOf(step, status)
-	}
-
-	normStep := strings.ToLower(strings.TrimSpace(step))
-	for _, st := range wf.Stages {
-		if st.ID == normStep {
-			return st.Label
-		}
+	if st, ok := workflowkit.StageOf(wf, step, status); ok {
+		return st.Label
 	}
 
 	return ColOther
@@ -191,12 +113,12 @@ func ResolveColumn(wf api.WorkflowDefinition, step, status string) string {
 
 // IsTerminal reports whether (column, status) represents a terminal stage in wf.
 func IsTerminal(wf api.WorkflowDefinition, column, status string) bool {
-	if isBuiltinSpecFlow(wf) {
+	if workflowkit.IsBuiltin(wf) {
 		return strings.EqualFold(strings.TrimSpace(status), StatusDone) ||
 			strings.EqualFold(strings.TrimSpace(column), ColDone)
 	}
 
-	if st, ok := findStage(wf, column); ok {
+	if st, ok := workflowkit.FindStage(wf, column); ok {
 		return st.Terminal
 	}
 
@@ -210,7 +132,7 @@ func ValidateWorkflowTransition(
 	currentStep, currentColumn, reqColumn, reqStep, reqStatus, note string,
 	openCritical int,
 ) (string, string, string, bool, error) {
-	if isBuiltinSpecFlow(wf) && len(wf.Transitions) == 0 {
+	if workflowkit.IsBuiltin(wf) && len(wf.Transitions) == 0 {
 		nextStep, nextStatus, nextCol, err := TransitionFor(reqColumn, reqStep, reqStatus, currentStep)
 		if err != nil {
 			return "", "", "", false, err
@@ -224,7 +146,7 @@ func ValidateWorkflowTransition(
 		targetName = strings.TrimSpace(reqStep)
 	}
 
-	target, ok := findStage(wf, targetName)
+	target, ok := workflowkit.FindStage(wf, targetName)
 	if !ok {
 		return "", "", "", false, fmt.Errorf("%w: %q", ErrBadColumn, targetName)
 	}
@@ -240,7 +162,7 @@ func ValidateWorkflowTransition(
 	}
 
 	nextStep := target.ID
-	if isBuiltinSpecFlow(wf) && target.ID == "backlog" {
+	if workflowkit.IsBuiltin(wf) && target.ID == "backlog" {
 		nextStep = strings.ToLower(strings.TrimSpace(currentStep))
 		if nextStep == "" || nextStep == StatusDone {
 			nextStep = "analyst"
@@ -272,11 +194,11 @@ func resolveStageStatus(stage api.StageDefinition, requested string) (string, er
 }
 
 func resolveCurrentStageID(wf api.WorkflowDefinition, currentStep, currentColumn string) string {
-	if st, ok := findStage(wf, currentColumn); ok {
+	if st, ok := workflowkit.FindStage(wf, currentColumn); ok {
 		return st.ID
 	}
 
-	if st, ok := findStage(wf, currentStep); ok {
+	if st, ok := workflowkit.FindStage(wf, currentStep); ok {
 		return st.ID
 	}
 
@@ -288,7 +210,7 @@ func checkTransitionAndGuards(wf api.WorkflowDefinition, fromID, toID, note stri
 		return nil
 	}
 
-	rule, matched := matchTransition(wf.Transitions, fromID, toID)
+	rule, matched := workflowkit.MatchTransition(wf.Transitions, fromID, toID)
 	if !matched {
 		if fromID == toID {
 			return nil
@@ -311,66 +233,4 @@ func checkTransitionAndGuards(wf api.WorkflowDefinition, fromID, toID, note stri
 	}
 
 	return nil
-}
-
-func matchTransition(rules []api.TransitionRule, fromID, toID string) (api.TransitionRule, bool) {
-	var (
-		wildcard api.TransitionRule
-		hasWild  bool
-	)
-
-	for _, r := range rules {
-		if r.To != toID {
-			continue
-		}
-
-		if r.From == fromID {
-			return r, true
-		}
-
-		if r.From == "*" && !hasWild {
-			wildcard = r
-			hasWild = true
-		}
-	}
-
-	return wildcard, hasWild
-}
-
-func findStage(wf api.WorkflowDefinition, name string) (api.StageDefinition, bool) {
-	target := strings.ToLower(strings.TrimSpace(name))
-	if target == "" {
-		return api.StageDefinition{}, false
-	}
-
-	for _, st := range wf.Stages {
-		if strings.EqualFold(st.ID, target) || strings.EqualFold(st.Label, target) {
-			return st, true
-		}
-	}
-
-	return api.StageDefinition{}, false
-}
-
-func isBuiltinSpecFlow(wf api.WorkflowDefinition) bool {
-	if wf.ID == "" {
-		return true
-	}
-
-	if wf.ID != DefaultWorkflowID {
-		return false
-	}
-
-	def := DefaultSpecFlowWorkflow()
-	if len(wf.Stages) != len(def.Stages) {
-		return false
-	}
-
-	for i := range def.Stages {
-		if wf.Stages[i].ID != def.Stages[i].ID {
-			return false
-		}
-	}
-
-	return true
 }

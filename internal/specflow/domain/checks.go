@@ -3,9 +3,9 @@ package domain
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +16,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 	"github.com/mkubasz/agentink/internal/platform/specguard"
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 )
 
 // EventCheckRecorded is one result of a gate row.
@@ -49,45 +50,84 @@ type checkResult struct {
 	at time.Time
 }
 
+// specRecord is what the log holds about one spec's plan and its rows.
+type specRecord struct {
+	results []checkResult // oldest first
+	plan    *acceptedPlan
+	done    *SpecDoneAcceptedData
+}
+
 // Checks is what the hub knows about gate rows, folded from the event log. A
 // row's state is not kept: it is a question about the code at the moment.
 type Checks struct {
-	mu      sync.RWMutex
-	results map[string][]checkResult // by project and spec, oldest first
+	mu    sync.RWMutex
+	specs map[string]*specRecord // by project and spec
 }
 
 // NewChecks is an empty projection.
-func NewChecks() *Checks { return &Checks{results: map[string][]checkResult{}} }
+func NewChecks() *Checks { return &Checks{specs: map[string]*specRecord{}} }
 
 // Apply folds one event.
 func (c *Checks) Apply(e eventlog.Envelope) error {
-	if e.Type != EventCheckRecorded {
-		return nil
+	// The log keeps milliseconds, and a restart must not change an answer.
+	at := e.At.Truncate(time.Millisecond)
+
+	switch e.Type {
+	case EventCheckRecorded:
+		var data CheckRecordedData
+		if err := json.Unmarshal(e.Data, &data); err != nil {
+			return fmt.Errorf("specflow: %s %s: %w", e.Type, e.ID, err)
+		}
+
+		c.change(e.Project, data.SpecID, func(r *specRecord) { r.add(checkResult{data, at}) })
+	case EventSpecPlanAccepted:
+		var data SpecPlanAcceptedData
+		if err := json.Unmarshal(e.Data, &data); err != nil {
+			return fmt.Errorf("specflow: %s %s: %w", e.Type, e.ID, err)
+		}
+
+		c.change(e.Project, data.SpecID, func(r *specRecord) { r.plan, r.done = &acceptedPlan{data, at}, nil })
+	case EventSpecDoneAccepted:
+		var data SpecDoneAcceptedData
+		if err := json.Unmarshal(e.Data, &data); err != nil {
+			return fmt.Errorf("specflow: %s %s: %w", e.Type, e.ID, err)
+		}
+
+		c.change(e.Project, data.SpecID, func(r *specRecord) { r.done = &data })
 	}
 
-	var data CheckRecordedData
-	if err := json.Unmarshal(e.Data, &data); err != nil {
-		return fmt.Errorf("specflow: %s %s: %w", e.Type, e.ID, err)
-	}
+	return nil
+}
 
+func (c *Checks) change(project, specID string, do func(*specRecord)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	key := checksKey(e.Project, data.SpecID)
-	if c.hasLocked(key, data.ResultID) {
-		return nil
+	key := checksKey(project, specID)
+	if c.specs[key] == nil {
+		c.specs[key] = &specRecord{}
+	}
+
+	do(c.specs[key])
+}
+
+func (r *specRecord) add(res checkResult) {
+	if r.has(res.ResultID) {
+		return
 	}
 
 	// Only a wording's newest output is ever shown.
-	for i := range c.results[key] {
-		if c.results[key][i].Identity == data.Identity {
-			c.results[key][i].Tail = ""
+	for i := range r.results {
+		if r.results[i].Identity == res.Identity {
+			r.results[i].Tail = ""
 		}
 	}
 
-	c.results[key] = append(c.results[key], checkResult{data, e.At})
+	r.results = append(r.results, res)
+}
 
-	return nil
+func (r *specRecord) has(resultID string) bool {
+	return slices.ContainsFunc(r.results, func(have checkResult) bool { return have.ResultID == resultID })
 }
 
 // Has reports whether a result with this id is already recorded for the spec.
@@ -95,11 +135,9 @@ func (c *Checks) Has(project, specID, resultID string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	return c.hasLocked(checksKey(project, specID), resultID)
-}
+	r := c.specs[checksKey(project, specID)]
 
-func (c *Checks) hasLocked(key, resultID string) bool {
-	return slices.ContainsFunc(c.results[key], func(r checkResult) bool { return r.ResultID == resultID })
+	return r != nil && r.has(resultID)
 }
 
 // newest is the newest result that belongs to one of the identities, on the
@@ -113,7 +151,12 @@ func (c *Checks) newest(project, specID string, identities []string, fingerprint
 		found bool
 	)
 
-	for _, r := range slices.Backward(c.results[checksKey(project, specID)]) {
+	rec := c.specs[checksKey(project, specID)]
+	if rec == nil {
+		return last, false
+	}
+
+	for _, r := range slices.Backward(rec.results) {
 		if !slices.Contains(identities, r.Identity) {
 			continue
 		}
@@ -136,91 +179,171 @@ func checksKey(project, specID string) string { return project + "/" + specID }
 type SpecCheckout struct {
 	Project string
 	Spec    ParsedSpec
-	Rows    []specguard.Row
+	Plan    specguard.Plan
+	// Rows are the row gate, when the project has one, and those of the plan, or
+	// those that were accepted at Done when the spec is there: the close cuts the plan.
+	Rows []specguard.Row
+	// Workflow is the checkout's own; Settings are its checks, or the registered folder's.
+	Workflow api.WorkflowDefinition
+	Settings api.WorkflowChecks
 	// Root is the checkout; Ignore are the paths in it that are no code.
 	Root   string
 	Ignore []string
 	Tree   gitrepo.Tree
+	Commit string // empty before the first one
 }
 
-// OpenSpecCheckout reads the spec and the code in folder, a checkout of the
-// project: the project's own folder when it is empty. The spec is looked for in
-// the files there, so the hub need not have seen it.
-func OpenSpecCheckout(ctx context.Context, proj api.Project, folder, specID string) (SpecCheckout, error) {
+// Open reads the spec and the code in folder, a checkout of the project. When
+// it is empty, that is where the spec's newest result was made while the folder
+// is there, else the project's own. The spec is looked for in the files there,
+// so the hub need not have seen it.
+func (c *Checks) Open(ctx context.Context, proj api.Project, folder, specID string) (SpecCheckout, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitLimit)
 	defer cancel()
 
 	if folder == "" {
-		folder = proj.Path
+		folder = c.lastFolder(proj, specID)
 	}
 
 	if !filepath.IsAbs(folder) {
 		return SpecCheckout{}, fmt.Errorf("%w: %q is not an absolute path", ErrNotACheckout, folder)
 	}
 
-	at, err := gitrepo.CheckoutOf(ctx, folder, proj.Path)
+	where, err := gitrepo.CheckoutOf(ctx, folder, proj.Path)
 	if err != nil {
 		return SpecCheckout{}, fmt.Errorf("%w: %w", ErrNotACheckout, err)
 	}
 
-	c := SpecCheckout{Project: proj.Slug, Root: at.Root, Ignore: []string{at.Prefix + specsDir(proj) + "/"}}
+	at := SpecCheckout{Project: proj.Slug, Root: where.Root}
+	dir := filepath.Join(where.Root, filepath.FromSlash(where.Prefix))
+	specs := specguard.SpecsDir(proj.SpecsDir)
 
-	c.Spec, err = findSpec(proj, filepath.Join(at.Root, filepath.FromSlash(at.Prefix)), specID)
-	if err != nil {
+	rel, text, err := specguard.FindSpec(dir, specs, specID)
+	if errors.Is(err, specguard.ErrNoSpec) {
+		return SpecCheckout{}, fmt.Errorf("%w: %s in %s", ErrNotFound, specID, dir)
+	} else if err != nil {
+		return SpecCheckout{}, fmt.Errorf("specflow: %w", err)
+	}
+
+	at.Spec, _ = ParseSpecFile(proj.Slug, rel, []byte(text), false)
+	at.Plan = specguard.ReadPlan(text)
+
+	if err := at.readSettings(proj, dir); err != nil {
 		return SpecCheckout{}, err
 	}
 
-	c.Rows = specguard.ReadPlan(c.Spec.AgentContext.RawMarkdown).Rows
+	if at.Ignore = at.Settings.Ignore; len(at.Ignore) == 0 {
+		at.Ignore = []string{where.Prefix + specs + "/"}
+	}
 
-	c.Tree, err = specguard.Fingerprint(ctx, c.Root, c.Ignore)
-	if err != nil {
+	at.Rows = at.rowsOf(c.held(at, at.done()).done)
+
+	if at.Tree, err = specguard.Fingerprint(ctx, at.Root, at.Ignore); err != nil {
 		return SpecCheckout{}, fmt.Errorf("specflow: fingerprint: %w", err)
 	}
 
-	return c, nil
-}
-
-func specsDir(proj api.Project) string {
-	dir := strings.TrimSuffix(proj.SpecsDir, "/")
-	if dir == "" {
-		dir = "docs/specs"
+	if out, err := gitrepo.Output(ctx, at.Root, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
+		at.Commit = strings.TrimSpace(string(out))
 	}
 
-	return path.Clean(dir)
+	return at, nil
 }
 
-// findSpec reads the spec with this id from the specs folder below root.
-func findSpec(proj api.Project, root, specID string) (ParsedSpec, error) {
-	for _, dir := range []string{specsDir(proj), path.Join(specsDir(proj), "archive")} {
-		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
+// lastFolder is where the spec's newest result was made, or the project's own folder.
+func (c *Checks) lastFolder(proj api.Project, specID string) string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	if r := c.specs[checksKey(proj.Slug, specID)]; r != nil && len(r.results) > 0 {
+		folder := r.results[len(r.results)-1].Folder
+		if info, err := os.Stat(folder); err == nil && info.IsDir() {
+			return folder
+		}
+	}
+
+	return proj.Path
+}
+
+func (at *SpecCheckout) readSettings(proj api.Project, dir string) error {
+	var err error
+
+	if at.Workflow, _, err = LoadProjectWorkflow(dir); err != nil {
+		return err
+	}
+
+	settings := at.Workflow.Checks
+
+	if settings == nil {
+		registered, _, err := LoadProjectWorkflow(proj.Path)
 		if err != nil {
-			continue
+			return err
 		}
 
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
-				continue
-			}
+		settings = registered.Checks
+	}
 
-			rel := path.Join(dir, e.Name())
+	if settings != nil {
+		at.Settings = *settings
+	}
 
-			abs, err := SafeFilePath(root, rel)
-			if err != nil {
-				continue
-			}
+	return nil
+}
 
-			data, err := os.ReadFile(abs) //nolint:gosec // verified by SafeFilePath
-			if err != nil {
-				continue
-			}
+// done reports whether the spec stands at the end of the checkout's workflow.
+func (at SpecCheckout) done() bool {
+	st, ok := workflowkit.StageOf(at.Workflow, at.Spec.Summary.Step, at.Spec.Summary.Status)
 
-			if sp, ok := ParseSpecFile(proj.Slug, rel, data, false); ok && sp.Summary.ID == specID {
-				return sp, nil
-			}
+	return ok && st.Terminal
+}
+
+// rowsOf are the row gate with the rows of the plan, or with those of an acceptance.
+func (at SpecCheckout) rowsOf(done *SpecDoneAcceptedData) []specguard.Row {
+	var rows []specguard.Row
+
+	if at.Settings.GateCommand != "" {
+		rows = append(rows, specguard.GateRow(at.Settings.GateCommand))
+	}
+
+	if done == nil {
+		return append(rows, at.Plan.Rows...)
+	}
+
+	for _, r := range done.Rows {
+		if r.ID != specguard.RowGate {
+			rows = append(rows, r.row())
 		}
 	}
 
-	return ParsedSpec{}, fmt.Errorf("%w: %s in %s", ErrNotFound, specID, root)
+	return rows
+}
+
+// View is what is known about the spec's rows for the checkout. A closed spec
+// shows what it was closed with.
+func (c *Checks) View(ctx context.Context, at SpecCheckout) api.SpecChecks {
+	out := api.SpecChecks{
+		Project: at.Project, SpecID: at.Spec.Summary.ID, Folder: at.Root, Fingerprint: at.Tree.ID,
+		Ignore: at.Ignore, Nested: at.Tree.Nested, Settings: at.Settings,
+	}
+
+	held := c.held(at, at.done())
+	if held.plan != nil {
+		out.AcceptedAt = &held.plan.at
+	}
+
+	if held.done != nil && held.done.Closed && strings.EqualFold(at.Spec.Summary.Status, StatusDone) {
+		out.Closed = true
+		out.Rows = held.done.states()
+
+		return out
+	}
+
+	out.Rows = c.States(ctx, at)
+
+	for i := range out.Rows {
+		out.Rows[i].Edited = held.plan != nil && held.plan.edited(at.Rows[i])
+	}
+
+	return out
 }
 
 // States are the spec's rows judged by the code in the checkout.
@@ -234,10 +357,7 @@ func (c *Checks) States(ctx context.Context, at SpecCheckout) []api.CheckRow {
 }
 
 func (c *Checks) state(ctx context.Context, at SpecCheckout, row specguard.Row) api.CheckRow {
-	out := api.CheckRow{
-		ID: row.ID, Behaviour: row.Behaviour, Where: row.Where, Place: row.Place, Command: row.Command,
-		Run: row.Run, Runnable: row.Runnable(), Identity: row.Identity(), State: api.CheckNotRun,
-	}
+	out := checkRow(row)
 
 	last, found := c.newest(at.Project, at.Spec.Summary.ID, sharing(at.Rows, row), at.Tree.ID)
 	if !found {
@@ -267,6 +387,13 @@ func (c *Checks) state(ctx context.Context, at SpecCheckout, row specguard.Row) 
 	out.ChangedFiles = files
 
 	return out
+}
+
+func checkRow(row specguard.Row) api.CheckRow {
+	return api.CheckRow{
+		ID: row.ID, Behaviour: row.Behaviour, Where: row.Where, Place: row.Place, Command: row.Command,
+		Run: row.Run, Runnable: row.Runnable(), Identity: row.Identity(), State: api.CheckNotRun,
+	}
 }
 
 // sharing are the identities whose results count for the row: its own, and

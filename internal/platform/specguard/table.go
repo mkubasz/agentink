@@ -47,9 +47,23 @@ func newRow(cells []string) Row {
 		cells = append(cells, "")
 	}
 
-	r := Row{ID: cells[0], Behaviour: cells[1], Where: cells[2], Command: cells[3], Run: inBackticks(cells[3])}
-	place, _, _ := strings.Cut(r.Where, ",")
-	r.Place = strings.TrimSpace(place)
+	return NewRow(cells[0], cells[1], cells[2], cells[3])
+}
+
+// NewRow is the row with these cells.
+func NewRow(id, behaviour, where, command string) Row {
+	place, _, _ := strings.Cut(where, ",")
+
+	return Row{
+		ID: id, Behaviour: behaviour, Where: where, Place: strings.TrimSpace(place),
+		Command: command, Run: inBackticks(command),
+	}
+}
+
+// GateRow is the row that every spec has: the project's own verification.
+func GateRow(command string) Row {
+	r := NewRow(RowGate, "The project's own verification passes", PlaceLocal, command)
+	r.Run = command
 
 	return r
 }

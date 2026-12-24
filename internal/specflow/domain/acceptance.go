@@ -1,0 +1,402 @@
+package domain
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/specguard"
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
+)
+
+// Events that keep what a guarded move rested on (ADR 0035).
+const (
+	EventSpecPlanAccepted = "SpecPlanAccepted"
+	EventSpecDoneAccepted = "SpecDoneAccepted"
+)
+
+// AcceptedRow is a gate row as it read when it was accepted.
+type AcceptedRow struct {
+	ID        string `json:"id"`
+	Behaviour string `json:"behaviour"`
+	Where     string `json:"where"`
+	Command   string `json:"command"`
+}
+
+func acceptedRow(r specguard.Row) AcceptedRow {
+	return AcceptedRow{r.ID, r.Behaviour, r.Where, r.Command}
+}
+
+func (r AcceptedRow) row() specguard.Row {
+	if r.ID == specguard.RowGate {
+		return specguard.GateRow(r.Command)
+	}
+
+	return specguard.NewRow(r.ID, r.Behaviour, r.Where, r.Command)
+}
+
+// SpecPlanAcceptedData is the payload of SpecPlanAccepted: what a spec promised
+// before it was built.
+type SpecPlanAcceptedData struct {
+	SpecID      string        `json:"spec_id"`
+	Rows        []AcceptedRow `json:"rows"`
+	Tasks       []string      `json:"tasks"`
+	GateCommand string        `json:"gate_command,omitempty"`
+	Folder      string        `json:"folder"`
+	Fingerprint string        `json:"fingerprint"`
+	// Dropped are the rows of the plan before that this one no longer has.
+	Dropped []string `json:"dropped,omitempty"`
+}
+
+type acceptedPlan struct {
+	SpecPlanAcceptedData
+
+	at time.Time
+}
+
+// dropped are the accepted rows that the table no longer has.
+func (p acceptedPlan) dropped(rows []specguard.Row) []string {
+	var ids []string
+
+	for _, was := range p.Rows {
+		if !slices.ContainsFunc(rows, func(r specguard.Row) bool { return r.ID == was.ID }) {
+			ids = append(ids, was.ID)
+		}
+	}
+
+	return ids
+}
+
+// edited reports whether the row was accepted with other words.
+func (p acceptedPlan) edited(row specguard.Row) bool {
+	return slices.ContainsFunc(p.Rows, func(was AcceptedRow) bool {
+		return was.ID == row.ID && was.row().Identity() != row.Identity()
+	})
+}
+
+// SpecDoneAcceptedData is the payload of SpecDoneAccepted: what each row of the
+// gate showed when the spec was let into its last stage.
+type SpecDoneAcceptedData struct {
+	SpecID      string    `json:"spec_id"`
+	Folder      string    `json:"folder"`
+	Fingerprint string    `json:"fingerprint"`
+	Commit      string    `json:"commit,omitempty"`
+	Rows        []DoneRow `json:"rows"`
+	// Closed says that the spec ended with it: the status done was asked for.
+	Closed bool `json:"closed,omitempty"`
+}
+
+// DoneRow is one row of an acceptance with what it rested on.
+type DoneRow struct {
+	AcceptedRow
+
+	State    string     `json:"state"`
+	Basis    string     `json:"basis,omitempty"`
+	ResultID string     `json:"result_id,omitempty"`
+	At       *time.Time `json:"at,omitempty"`
+}
+
+// states are the rows as they stood then.
+func (d SpecDoneAcceptedData) states() []api.CheckRow {
+	rows := make([]api.CheckRow, 0, len(d.Rows))
+
+	for _, r := range d.Rows {
+		row := checkRow(r.row())
+		row.State, row.Basis, row.ResultID, row.At = r.State, r.Basis, r.ResultID, r.At
+		rows = append(rows, row)
+	}
+
+	return rows
+}
+
+func (d SpecDoneAcceptedData) equal(other SpecDoneAcceptedData) bool {
+	return d.Fingerprint == other.Fingerprint && d.Closed == other.Closed &&
+		slices.EqualFunc(d.Rows, other.Rows, func(a, b DoneRow) bool {
+			return a.AcceptedRow == b.AcceptedRow && a.State == b.State && a.Basis == b.Basis
+		})
+}
+
+// accepted is what still holds for a spec of what was accepted.
+type accepted struct {
+	plan *acceptedPlan
+	done *SpecDoneAcceptedData
+}
+
+// held is what holds for a spec in its last stage or before it. A closed spec
+// that left it starts again with no accepted plan.
+func (c *Checks) held(at SpecCheckout, done bool) accepted {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	rec := c.specs[checksKey(at.Project, at.Spec.Summary.ID)]
+
+	switch {
+	case rec == nil:
+		return accepted{}
+	case done:
+		return accepted{rec.plan, rec.done}
+	case rec.done != nil && rec.done.Closed:
+		return accepted{}
+	default:
+		return accepted{plan: rec.plan}
+	}
+}
+
+// CheckRefusedError says what a move or a plan lacks and how to get it.
+type CheckRefusedError struct{ Refusal api.CheckRefusal }
+
+func (e *CheckRefusedError) Error() string { return e.Refusal.Error }
+
+// Acceptance is what a guarded move rests on, to be stored before the move is
+// made: nothing, a plan or an acceptance of Done.
+type Acceptance struct {
+	kind   string
+	specID string
+	data   any
+}
+
+// Stored is the type of the event that keeps it; empty when there is nothing new to keep.
+func (a Acceptance) Stored() string { return a.kind }
+
+// Event is the event that keeps it.
+func (a Acceptance) Event(project string, now time.Time) (eventlog.Envelope, error) {
+	payload, err := json.Marshal(a.data)
+	if err != nil {
+		return eventlog.Envelope{}, fmt.Errorf("specflow: %s: %w", a.kind, err)
+	}
+
+	id := eventlog.NewID(now)
+
+	return eventlog.Envelope{
+		ID: id, Type: a.kind, At: now.UTC(), Project: project,
+		Subject: "spec/" + a.specID, Rev: 1, CorrelationID: id, Data: payload,
+	}, nil
+}
+
+// AcceptPlan accepts the plan that the checkout has, or says what it lacks.
+// Before the stage that needs one a new plan replaces the last one.
+func (c *Checks) AcceptPlan(at SpecCheckout) (Acceptance, error) {
+	return c.acceptPlan(at, workflowkit.BeforePlan(at.Workflow, at.Spec.Summary.Step, at.Spec.Summary.Status),
+		newRefusal(at.Spec.Summary.ID+" -> accepted plan", workflowkit.GuardAcceptedPlan))
+}
+
+func (c *Checks) acceptPlan(at SpecCheckout, replaces bool, no *refusal) (Acceptance, error) {
+	data := SpecPlanAcceptedData{
+		SpecID: at.Spec.Summary.ID, GateCommand: at.Settings.GateCommand, Folder: at.Root, Fingerprint: at.Tree.ID,
+	}
+
+	for _, r := range at.Plan.Rows {
+		data.Rows = append(data.Rows, acceptedRow(r))
+	}
+
+	for _, t := range at.Plan.Tasks {
+		data.Tasks = append(data.Tasks, t.Name())
+	}
+
+	no.gaps(at)
+
+	last := c.held(at, at.done()).plan
+	if last != nil {
+		data.Dropped = last.dropped(at.Plan.Rows)
+
+		if !replaces {
+			no.dropped(data.SpecID, data.Dropped)
+		}
+	}
+
+	if err := no.err(); err != nil {
+		return Acceptance{}, err
+	}
+
+	if last != nil && slices.Equal(last.Rows, data.Rows) && slices.Equal(last.Tasks, data.Tasks) && last.GateCommand == data.GateCommand {
+		return Acceptance{}, nil
+	}
+
+	return Acceptance{EventSpecPlanAccepted, data.SpecID, data}, nil
+}
+
+// Decide says whether a spec may make the move, judged by the plan and the code
+// in the checkout, and what has to be stored when it may.
+func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Crossing) (Acceptance, error) {
+	specID := at.Spec.Summary.ID
+	no := newRefusal(specID+" -> "+x.ToLabel, x.Guard)
+
+	if x.Guard == "" {
+		return Acceptance{}, nil
+	}
+
+	if x.Guard == workflowkit.GuardAcceptedPlan {
+		return c.acceptPlan(at, x.Forward, no)
+	}
+
+	held := c.held(at, x.FromDone)
+
+	if held.plan == nil {
+		if slices.Contains(at.Settings.Exempt, specID) {
+			return Acceptance{}, nil
+		}
+
+		return Acceptance{}, &CheckRefusedError{api.CheckRefusal{
+			Error: no.what + " needs an accepted plan", Guard: x.Guard,
+			Missing: []api.CheckMissing{{Row: specguard.RowPlan, Why: "no plan is accepted"}},
+			Fix:     []string{"ink check plan " + specID + " --accept"},
+		}}
+	}
+
+	at.Rows = at.rowsOf(held.done)
+
+	if at.Settings.GateCommand == "" {
+		no.plan("the project has no verification", "name it in .agentink/workflow.json: checks.gate_command")
+	}
+
+	if !x.ToDone {
+		at.Rows = slices.DeleteFunc(at.Rows, func(r specguard.Row) bool { return r.ID != specguard.RowGate })
+
+		no.gaps(at)
+		no.tasks(at.Plan.Tasks, held.plan.Tasks)
+		no.rows(specID, c.States(ctx, at))
+
+		return Acceptance{}, no.err()
+	}
+
+	if held.done == nil {
+		no.gaps(at)
+		no.dropped(specID, held.plan.dropped(at.Plan.Rows))
+	}
+
+	states := c.States(ctx, at)
+	no.rows(specID, states)
+
+	if err := no.err(); err != nil {
+		return Acceptance{}, err
+	}
+
+	data := SpecDoneAcceptedData{
+		SpecID: specID, Folder: at.Root, Fingerprint: at.Tree.ID, Commit: at.Commit, Closed: x.Closes,
+	}
+
+	for i, s := range states {
+		data.Rows = append(data.Rows, DoneRow{acceptedRow(at.Rows[i]), s.State, s.Basis, s.ResultID, s.At})
+	}
+
+	if held.done != nil && held.done.equal(data) {
+		return Acceptance{}, nil
+	}
+
+	return Acceptance{EventSpecDoneAccepted, specID, data}, nil
+}
+
+// refusal gathers what a move lacks.
+type refusal struct {
+	what     string
+	guard    string
+	missing  []api.CheckMissing
+	fix      []string
+	results  int
+	problems int // of the plan
+}
+
+func newRefusal(what, guard string) *refusal { return &refusal{what: what, guard: guard} }
+
+func (r *refusal) err() error {
+	if len(r.missing) == 0 {
+		return nil
+	}
+
+	var needs []string
+
+	if r.problems > 0 {
+		needs = append(needs, count(r.problems, "plan correction"))
+	}
+
+	if r.results > 0 {
+		needs = append(needs, count(r.results, "more result"))
+	}
+
+	return &CheckRefusedError{api.CheckRefusal{
+		Error: r.what + " needs " + strings.Join(needs, " and "), Guard: r.guard, Missing: r.missing, Fix: r.fix,
+	}}
+}
+
+func count(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+
+	return strconv.Itoa(n) + " " + what + "s"
+}
+
+func (r *refusal) plan(why, fix string) {
+	r.problems++
+	r.missing = append(r.missing, api.CheckMissing{Row: specguard.RowPlan, Why: why})
+	r.fix = append(r.fix, fix)
+}
+
+func (r *refusal) gaps(at SpecCheckout) {
+	for _, g := range at.Plan.Gaps(at.Settings.OwnerPlaces) {
+		where := "line " + strconv.Itoa(g.Line) + ": "
+		r.plan(where+g.Problem, where+g.Fix)
+	}
+}
+
+func (r *refusal) dropped(specID string, ids []string) {
+	for _, id := range ids {
+		r.problems++
+		r.missing = append(r.missing, api.CheckMissing{Row: id, Why: "it was accepted and is no longer in the table"})
+		r.fix = append(r.fix, fmt.Sprintf("put row %s back, or ask the owner: ink check waive %s %s --why \"…\"", id, specID, id))
+	}
+}
+
+func (r *refusal) tasks(now []specguard.Task, was []string) {
+	for _, name := range was {
+		if !slices.ContainsFunc(now, func(t specguard.Task) bool { return t.Name() == name }) {
+			r.plan("task "+name+" was accepted and is no longer there", "put task "+name+" back")
+		}
+	}
+
+	for _, t := range now {
+		if !t.Done {
+			r.plan(fmt.Sprintf("line %d: task %s is not ticked", t.Line, t.Name()), "finish task "+t.Name()+" and tick it")
+		}
+	}
+}
+
+func (r *refusal) rows(specID string, rows []api.CheckRow) {
+	var (
+		run  []string
+		rest []string
+	)
+
+	for _, row := range rows {
+		if row.State == api.CheckConfirmed {
+			continue
+		}
+
+		r.results++
+		r.missing = append(r.missing, api.CheckMissing{
+			Row: row.ID, State: row.State, Last: row.Last, At: row.At,
+			ChangedFiles: row.ChangedFiles, ChangedMore: row.ChangedMore, ChangedUnknown: row.ChangedUnknown,
+		})
+
+		switch {
+		case row.Runnable:
+			run = append(run, row.ID)
+		case row.Place == specguard.PlaceLocal || row.Place == specguard.PlaceBrowser:
+			rest = append(rest, fmt.Sprintf("ink check seen %s %s --saw \"…\" --evidence <file>", specID, row.ID))
+		default:
+			rest = append(rest, fmt.Sprintf("the owner starts %s (%s) and passes it in the panel", row.ID, row.Where))
+		}
+	}
+
+	if len(run) > 0 {
+		r.fix = append(r.fix, "ink check run "+specID+" "+strings.Join(run, " "))
+	}
+
+	r.fix = append(r.fix, rest...)
+}

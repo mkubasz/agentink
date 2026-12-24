@@ -7,6 +7,7 @@ package movespec
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -15,7 +16,10 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/specflow/domain"
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 )
+
+var errNoChecks = errors.New("movespec: the workflow asks for checks and this hub keeps none")
 
 // Publisher is the event bus the slice emits to.
 type Publisher interface {
@@ -46,6 +50,12 @@ func WithCriticalQuestions(r CriticalQuestionsReader) Option {
 	return func(h *Handler) { h.critReader = r }
 }
 
+// WithChecks enables the guards that ask for an accepted plan and for checks
+// that hold (ADR 0035). Without it they refuse.
+func WithChecks(c *domain.Checks) Option {
+	return func(h *Handler) { h.checks = c }
+}
+
 // Handler moves specs across Kanban columns.
 type Handler struct {
 	bus        Publisher
@@ -53,6 +63,7 @@ type Handler struct {
 	store      *domain.Store
 	index      IndexUpdater
 	critReader CriticalQuestionsReader
+	checks     *domain.Checks
 	now        func() time.Time
 }
 
@@ -86,17 +97,56 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Mo
 		}
 	}
 
-	h.store.LockWrite()
-	defer h.store.UnlockWrite()
-
-	proj, sp, absPath, perm, disk, err := h.loadCheckedSpec(project, specID, req.SpecHash)
+	// Git may take seconds, so what the checks ask is settled before the lock,
+	// and under it the move has to be the same one still.
+	planned, err := h.plan(project, specID, req)
 	if err != nil {
 		return api.SpecDetail{}, err
 	}
 
-	wf, err := h.resolveWorkflow(proj)
+	rests, err := h.decide(ctx, planned, req.Folder)
 	if err != nil {
 		return api.SpecDetail{}, err
+	}
+
+	h.store.LockWrite()
+	defer h.store.UnlockWrite()
+
+	m, err := h.plan(project, specID, req)
+	if err != nil {
+		return api.SpecDetail{}, err
+	}
+
+	if m.crossing != planned.crossing {
+		return api.SpecDetail{}, domain.ErrConflict
+	}
+
+	return h.move(ctx, m, req, rests)
+}
+
+// planned is a move that the workflow has, before anything is written.
+type planned struct {
+	proj     api.Project
+	spec     domain.ParsedSpec
+	path     string
+	perm     os.FileMode
+	disk     []byte
+	wf       api.WorkflowDefinition
+	crossing workflowkit.Crossing
+
+	step, status, col string
+	terminal          bool
+}
+
+func (h *Handler) plan(project, specID string, req api.MoveSpecRequest) (planned, error) {
+	proj, sp, absPath, perm, disk, err := h.loadCheckedSpec(project, specID, req.SpecHash)
+	if err != nil {
+		return planned{}, err
+	}
+
+	wf, err := h.resolveWorkflow(proj)
+	if err != nil {
+		return planned{}, err
 	}
 
 	openCritical := 0
@@ -104,17 +154,49 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Mo
 		openCritical = h.critReader.OpenCriticalCountsBySpec()[project+"/"+sp.Summary.ID]
 	}
 
-	nextStep, nextStatus, nextCol, terminal, err := domain.ValidateWorkflowTransition(
+	m := planned{proj: proj, spec: sp, path: absPath, perm: perm, disk: disk, wf: wf}
+
+	m.step, m.status, m.col, m.terminal, err = domain.ValidateWorkflowTransition(
 		wf, sp.Summary.Step, sp.Summary.Column, req.Column, req.Step, req.Status, req.Note, openCritical,
 	)
 	if err != nil {
-		return api.SpecDetail{}, err
+		return planned{}, err
 	}
+
+	m.crossing, err = workflowkit.CrossingOf(wf, sp.Summary.Step, sp.Summary.Status, m.col, m.status)
+	if err != nil {
+		return planned{}, fmt.Errorf("%w: %w", domain.ErrDisallowedTransition, err)
+	}
+
+	return m, nil
+}
+
+// decide asks a guarded move for its plan and its checks in the checkout in folder.
+func (h *Handler) decide(ctx context.Context, m planned, folder string) (domain.Acceptance, error) {
+	if m.crossing.Guard == "" {
+		return domain.Acceptance{}, nil
+	}
+
+	if h.checks == nil {
+		return domain.Acceptance{}, errNoChecks
+	}
+
+	at, err := h.checks.Open(ctx, m.proj, folder, m.spec.Summary.ID)
+	if err != nil {
+		return domain.Acceptance{}, err
+	}
+
+	return h.checks.Decide(ctx, at, m.crossing)
+}
+
+// move stores what the move rests on, writes the spec and says so.
+func (h *Handler) move(ctx context.Context, m planned, req api.MoveSpecRequest, rests domain.Acceptance) (api.SpecDetail, error) {
+	project, sp := m.proj.Slug, m.spec
 
 	now := h.now() // lines a person reads keep the hub's clock (D7); the envelope is UTC
 	today := now.Format("2006-01-02")
 
-	updated, err := domain.RewriteFrontmatter(disk, sp.Summary.ID, nextStep, nextStatus, today)
+	updated, err := domain.RewriteFrontmatter(m.disk, sp.Summary.ID, m.step, m.status, today)
 	if err != nil {
 		return api.SpecDetail{}, err
 	}
@@ -127,20 +209,31 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Mo
 		updated = domain.AppendLogLine(updated, noteLine)
 	}
 
-	if err := domain.AtomicWriteFile(absPath, updated, perm); err != nil {
+	if rests.Stored() != "" {
+		e, err := rests.Event(project, now)
+		if err != nil {
+			return api.SpecDetail{}, err
+		}
+
+		if err := h.bus.Publish(ctx, e); err != nil {
+			return api.SpecDetail{}, err
+		}
+	}
+
+	if err := domain.AtomicWriteFile(m.path, updated, m.perm); err != nil {
 		return api.SpecDetail{}, err
 	}
 
-	fresh, ok := domain.ParseSpecFileWithWorkflow(project, sp.Summary.Path, updated, sp.Summary.Archived, wf)
+	fresh, ok := domain.ParseSpecFileWithWorkflow(project, sp.Summary.Path, updated, sp.Summary.Archived, m.wf)
 	if !ok {
-		return api.SpecDetail{}, fmt.Errorf("movespec: reparse failed for %s", specID)
+		return api.SpecDetail{}, fmt.Errorf("movespec: reparse failed for %s", sp.Summary.ID)
 	}
 
 	fresh = h.store.UpsertSpec(project, fresh)
 	h.syncIndex(ctx, project, fresh)
 
 	if err := h.publishMoved(ctx, project, fresh, moved{
-		workflowID: wf.ID, terminal: terminal, step: nextStep, status: nextStatus, col: nextCol,
+		workflowID: m.wf.ID, terminal: m.terminal, step: m.step, status: m.status, col: m.col,
 		today: today, noteLine: noteLine, origin: req.Origin,
 	}, now); err != nil {
 		return api.SpecDetail{}, err
@@ -151,8 +244,8 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, req api.Mo
 		Tasks:        append([]api.SpecTask(nil), fresh.Tasks...),
 		AgentContext: fresh.AgentContext,
 	}
-	detail.AgentContext.ProjectType = proj.Type
-	detail.AgentContext.ProjectTags = append([]string(nil), proj.Tags...)
+	detail.AgentContext.ProjectType = m.proj.Type
+	detail.AgentContext.ProjectTags = append([]string(nil), m.proj.Tags...)
 
 	return detail, nil
 }

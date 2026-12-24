@@ -25,6 +25,7 @@ const (
 	subcmdList      = "list"
 	subcmdShow      = "show"
 	subcmdRun       = "run"
+	subcmdPlan      = "plan"
 	subcmdAdd       = "add"
 	subcmdLaunch    = "launch"
 	keyProject      = "project"
@@ -53,9 +54,12 @@ Commands:
   spec level <ID> <light|medium|high> --note "<who>: <why>" [--origin flow]
   spec log <ID> "<msg>"                   append a single-line log entry
   spec sync [--agent A…] [--all] [--project P|--dir D] [--from SRC] [--dry-run]  update agent skills (spec-flow, spec*, ink)
+  check plan <ID> [--accept] [--project P]   what the spec's plan lacks, read here without the hub;
+                                          --accept has the hub keep it as the plan to be built
   check run <ID> <row>… | --all [--project P]   run the spec's gate rows in this checkout and keep the results in the hub;
                                           a command may take 30m, or --timeout D
   check status <ID> [--project P]         the gate rows and whether their results hold for the code here
+  check ready <ID> --for <step> [--status S] [--project P]   may the spec move there? says what is missing
   plan ls [--project P]                   list base plans and progress
   plan next <plan> [--project P]          first unclosed item in a base plan
   module ls [--project P]                 the owner's module map + uncommitted files of critical modules here
@@ -177,7 +181,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		"withdraw": c.withdraw,
 		"spec":     c.spec,
 		"check":    c.check,
-		"plan":     c.plan,
+		subcmdPlan: c.plan,
 		"mission":  c.mission,
 		"module":   c.module,
 		"review":   c.review,
@@ -211,6 +215,7 @@ func (c *cli) exit(err error) int {
 	var (
 		ue usageError
 		me machineError
+		ae *client.APIError
 	)
 
 	switch {
@@ -224,6 +229,8 @@ func (c *cli) exit(err error) int {
 		fmt.Fprintf(c.stderr, "ink: %s\n\n%s", ue.msg, usage)
 
 		return exitUsage
+	case errors.As(err, &ae) && ae.Refusal != nil:
+		return c.refused(*ae.Refusal)
 	case errors.Is(err, client.ErrRequestTimeout):
 		fmt.Fprintf(c.stderr, "ink: inkd did not answer one request within %s (the limit of one request)\n", client.RequestTimeout)
 

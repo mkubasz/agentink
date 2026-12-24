@@ -18,7 +18,7 @@ var valueTakingFlags = map[string]bool{
 	keyArea:           true,
 	"tag":             true,
 	"wait":            true,
-	"plan":            true,
+	subcmdPlan:        true,
 	keyColumn:         true,
 	keyStatus:         true,
 	"note":            true,
@@ -42,6 +42,7 @@ var valueTakingFlags = map[string]bool{
 	"ssh":             true,
 	"hub":             true,
 	"code":            true,
+	"for":             true,
 }
 
 // extractGlobalFlags pulls --json and --socket from anywhere before `--`,

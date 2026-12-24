@@ -224,3 +224,73 @@ func TestCheckRun_WhatIsNotRun(t *testing.T) {
 		t.Fatalf("an output of 14 days ago is still there: %v", err)
 	}
 }
+
+const guardedWorkflow = `{"id":"shop-flow","label":"Shop Flow","stages":[
+{"id":"architect","label":"Architect","allowed_statuses":["doing"]},
+{"id":"developer","label":"Developer","allowed_statuses":["doing"]},
+{"id":"qa","label":"QA","allowed_statuses":["doing"]}],
+"transitions":[
+{"from":"*","to":"architect"},
+{"from":"*","to":"developer","guards":["require_accepted_plan"]},
+{"from":"*","to":"qa","guards":["require_current_checks"]}],
+"checks":{"gate_command":"grep -q open app.txt","owner_places":["paid"]}}`
+
+// The plan is read without the hub; a move that is guarded asks it, and a
+// refusal names the row, the file that changed and the command that helps.
+func TestCheckReady_RefusalAndFix(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	repo := checkRepo(t, socket)
+	writeAt(t, repo, ".agentink/workflow.json", guardedWorkflow)
+
+	check := func(socket string, code int, says string, args ...string) {
+		t.Helper()
+
+		r := ink(socket, nil, filepath.Join(repo, "docs"), "", append([]string{"check"}, args...)...)
+		if r.code != code || !strings.Contains(r.stdout+r.stderr, says) {
+			t.Fatalf("check %v: %+v, want %d with %q", args, r, code, says)
+		}
+	}
+
+	silent := filepath.Join(t.TempDir(), "no.sock")
+	whole := checkSpec("INK-7", "true")
+
+	writeAt(t, repo, checkSpecRel, strings.Replace(whole, " — proved by `true`", "", 1))
+	check(silent, exitError, "task 1 has no proof", "plan", "INK-7")
+	check(socket, exitError, "refused: INK-7 -> accepted plan needs 1 plan correction", "plan", "INK-7", "--accept")
+
+	writeAt(t, repo, checkSpecRel, whole)
+	check(silent, exitOK, "1 tasks, 1 gate rows", "plan", "INK-7")
+	check(silent, exitOK, "ready for Architect", "ready", "INK-7", "--for", "architect")
+	check(silent, exitUnreachable, "", "ready", "INK-7", "--for", "qa")
+	check(socket, exitError, "Fix: ink check plan INK-7 --accept", "ready", "INK-7", "--for", "qa")
+	check(socket, exitOK, "is accepted", "plan", "INK-7", "--accept")
+	check(socket, exitOK, "already accepted", "plan", "INK-7", "--accept")
+
+	writeAt(t, repo, checkSpecRel, strings.Replace(whole, "- [ ] 1.", "- [x] 1.", 1))
+	check(socket, exitOK, "confirmed", subcmdRun, "INK-7", "gate")
+	check(socket, exitOK, "ready for QA", "ready", "INK-7", "--for", "qa")
+
+	writeAt(t, repo, checkCode, "open late\n")
+
+	r := ink(socket, nil, repo, "", "check", "ready", "INK-7", "--for", "qa")
+	lines := strings.Split(strings.TrimSpace(r.stderr), "\n")
+
+	if r.code != exitError || len(lines) != 3 || lines[0] != "refused: INK-7 -> QA needs 1 more result" ||
+		!strings.HasPrefix(lines[1], "  gate   stale (last: confirmed ") || !strings.HasSuffix(lines[1], "changed: "+checkCode) ||
+		lines[2] != "Fix: ink check run INK-7 gate" {
+		t.Fatalf("refusal: %+v", r)
+	}
+
+	// The board's move is judged by the folder that it is made from.
+	if r := ink(socket, nil, repo, "", "spec", "move", "INK-7", "qa", "--json"); r.code != exitError || !strings.Contains(r.stdout, `"guard": "require_current_checks"`) {
+		t.Fatalf("spec move: %+v", r)
+	}
+
+	check(socket, exitOK, "confirmed", subcmdRun, "INK-7", "--all")
+
+	if r := ink(socket, nil, repo, "", "spec", "move", "INK-7", "qa"); r.code != exitOK {
+		t.Fatalf("spec move: %+v", r)
+	}
+}

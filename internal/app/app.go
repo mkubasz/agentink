@@ -59,6 +59,7 @@ import (
 	"github.com/mkubasz/agentink/internal/projects/village"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
+	"github.com/mkubasz/agentink/internal/specflow/acceptplan"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	"github.com/mkubasz/agentink/internal/specflow/logspec"
@@ -103,6 +104,7 @@ type App struct {
 	reviews              *agentsdomain.Reviews
 	checks               *specdomain.Checks
 	recordCheck          *recordcheck.Handler
+	acceptPlan           *acceptplan.Handler
 	profiles             *agentsdomain.ProfilesCatalog
 	skills               *agentsdomain.SkillsCatalog
 	runtime              agentsdomain.Runtime
@@ -208,6 +210,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.ask = askquestion.New(a.bus, a.registry, nil)
 	a.withdraw = withdrawquestion.New(a.bus, a.questions, nil)
 	a.recordCheck = recordcheck.New(a.bus, a.registry, a.checks, nil)
+	a.acceptPlan = acceptplan.New(a.bus, a.registry, a.checks, nil)
 	a.worldSel = worldsdomain.NewSelection()
 	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
@@ -827,11 +830,13 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/workflows/transform-prompt", http.HandlerFunc(a.workflowHandler.HandleTransformPrompt))
 	mux.Handle("GET /v1/specs", http.HandlerFunc(a.scanner.HandleListSpecs))
 	mux.Handle("GET /v1/projects/{slug}/specs/{id}", http.HandlerFunc(a.scanner.HandleGetSpec))
-	mux.Handle("POST /v1/projects/{slug}/specs/{id}/move", movespec.New(a.bus, a.registry, a.specstore, a.duck, nil, movespec.WithCriticalQuestions(qAdapter)))
+	mux.Handle("POST /v1/projects/{slug}/specs/{id}/move", movespec.New(a.bus, a.registry, a.specstore, a.duck, nil, movespec.WithCriticalQuestions(qAdapter), movespec.WithChecks(a.checks)))
 	mux.Handle("POST /v1/projects/{slug}/specs/{id}/log", logspec.New(a.bus, a.registry, a.specstore, a.duck, nil))
 	mux.Handle("POST /v1/projects/{slug}/specs/{id}/level", setlevel.New(a.bus, a.registry, a.specstore, a.duck, nil))
 	mux.Handle("GET /v1/projects/{slug}/specs/{id}/checks", http.HandlerFunc(a.recordCheck.HandleRead))
 	mux.Handle("POST /v1/projects/{slug}/specs/{id}/checks/{row}/results", a.recordCheck)
+	mux.Handle("POST /v1/projects/{slug}/specs/{id}/checks/plan", a.acceptPlan)
+	mux.Handle("POST /v1/projects/{slug}/specs/{id}/checks/ready", http.HandlerFunc(a.acceptPlan.ServeReady))
 	mux.Handle("POST /v1/projects/{slug}/specs", registerspec.New(a.bus, a.registry, a.scanner, nil))
 	mux.Handle("GET /v1/plans", http.HandlerFunc(a.scanner.HandleListPlans))
 	mux.Handle("POST /v1/workspace/refresh", http.HandlerFunc(a.scanner.HandleRefresh))

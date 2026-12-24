@@ -210,13 +210,14 @@ func (c *cli) specMove(args []string) error {
 		return err
 	}
 
-	updated, err := c.client.MoveSpec(ctx, slug, pos[0], api.MoveSpecRequest{
-		SpecHash: cur.SpecHash,
-		Column:   pos[1],
-		Status:   *status,
-		Note:     *note,
-		Origin:   *origin,
-	})
+	req := api.MoveSpecRequest{SpecHash: cur.SpecHash, Column: pos[1], Status: *status, Note: *note, Origin: *origin}
+
+	// A move from outside the project is judged by the folder that the hub knows.
+	if _, at, err := c.checkoutHere(ctx, slug); err == nil {
+		req.Folder = at.Root
+	}
+
+	updated, err := c.client.MoveSpec(ctx, slug, pos[0], req)
 	if err != nil {
 		return err
 	}
