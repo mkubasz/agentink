@@ -228,11 +228,13 @@ func TestCheckRun_WhatIsNotRun(t *testing.T) {
 const guardedWorkflow = `{"id":"shop-flow","label":"Shop Flow","stages":[
 {"id":"architect","label":"Architect","allowed_statuses":["doing"]},
 {"id":"developer","label":"Developer","allowed_statuses":["doing"]},
-{"id":"qa","label":"QA","allowed_statuses":["doing"]}],
+{"id":"qa","label":"QA","allowed_statuses":["doing"]},
+{"id":"done","label":"Done","allowed_statuses":["done"],"terminal":true}],
 "transitions":[
 {"from":"*","to":"architect"},
 {"from":"*","to":"developer","guards":["require_accepted_plan"]},
-{"from":"*","to":"qa","guards":["require_current_checks"]}],
+{"from":"*","to":"qa","guards":["require_current_checks"]},
+{"from":"*","to":"done","guards":["require_current_checks"]}],
 "checks":{"gate_command":"grep -q open app.txt","owner_places":["paid"]}}`
 
 // The plan is read without the hub; a move that is guarded asks it, and a

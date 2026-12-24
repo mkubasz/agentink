@@ -129,6 +129,18 @@ func ChangedBetween(ctx context.Context, root, store, from, to string) ([]string
 	return files, true
 }
 
+// InTree reports whether a tree ReadTree took with this store holds the file at name.
+func InTree(ctx context.Context, root, store, tree, name string) (bool, error) {
+	git, err := openStore(ctx, root, store)
+	if err != nil {
+		return false, err
+	}
+
+	out, err := git.run(ctx, nil, nil, "ls-tree", "-r", "-z", "--name-only", "--full-tree", tree)
+
+	return slices.Contains(names(out), name), err
+}
+
 // treeStore runs git for a checkout with its new objects kept in a folder of ours.
 type treeStore struct {
 	root, dir string

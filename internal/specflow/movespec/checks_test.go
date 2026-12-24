@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,8 @@ type shop struct {
 	project api.Project
 	move    *movespec.Handler
 	record  *recordcheck.Handler
+	bus     *bus.Bus
+	asked   int
 	stored  []string // the events, by type
 }
 
@@ -98,7 +101,8 @@ func openShop(t *testing.T, step, flow, plan string) *shop {
 	})
 
 	s.move = movespec.New(b, fakeProjects{s.project}, s.specs, nil, nil, movespec.WithChecks(s.checks))
-	s.record = recordcheck.New(b, fakeProjects{s.project}, s.checks, nil)
+	s.record = recordcheck.New(b, fakeProjects{s.project}, s.checks, s, nil)
+	s.bus = b
 
 	return s
 }
@@ -216,6 +220,37 @@ func (s *shop) confirm(row string) {
 	if _, err := s.record.Handle(ctx, testProject, "INK-7", row, api.RecordCheckRequest{
 		ResultID: eventlog.NewID(time.Now()), Folder: s.repo, Identity: now.Rows[i].Identity,
 		Basis: api.BasisRan, Outcome: api.CheckConfirmed, Fingerprint: now.Fingerprint,
+	}); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// Handle stands for the inbox: it takes every question.
+func (s *shop) Handle(context.Context, api.AskRequest) (api.AskResponse, error) {
+	s.asked++
+
+	return api.AskResponse{QuestionID: "q" + strconv.Itoa(s.asked)}, nil
+}
+
+// ask asks the owner to waive a row and returns the question.
+func (s *shop) ask(row string) string {
+	s.t.Helper()
+
+	got, err := s.record.Waive(context.Background(), testProject, "INK-7", row, api.WaiveCheckRequest{Folder: s.repo, Why: "no bread today"})
+	if err != nil || got.State != api.WaiverWaiting {
+		s.t.Fatalf("waive %s: %+v, %v", row, got, err)
+	}
+
+	return got.QuestionID
+}
+
+func (s *shop) allow(question string) {
+	s.t.Helper()
+
+	now := time.Now()
+	if err := s.bus.Publish(context.Background(), eventlog.Envelope{
+		ID: eventlog.NewID(now), Type: "AnswerConfirmed", At: now, Project: testProject, Subject: "question/" + question,
+		Data: []byte(`{"fields":{"choice":{"kind":"choice","value":"B"}}}`),
 	}); err != nil {
 		s.t.Fatal(err)
 	}
@@ -351,6 +386,73 @@ func TestMoveSpec_PlanAccepted(t *testing.T) {
 	got = s.refused("QA")
 	if !slices.Equal(got.Fix, []string{"ink check plan INK-7 --accept"}) || got.Error != "INK-7 -> QA needs an accepted plan" {
 		t.Fatalf("a reopened spec: %+v", got)
+	}
+}
+
+// A row the owner let go is not asked for, and neither is an accepted row that
+// went from the table with that leave. A question still open names itself.
+func TestMoveSpec_WaivedRows(t *testing.T) {
+	t.Parallel()
+
+	s := openShop(t, "architect", guardedFlow, strings.Replace(shopPlan, "- [ ] 1.", "- [x] 1.", 1))
+	s.mustMove("Developer")
+	s.confirm("gate")
+	s.edit("| G1 | The shop is open | local | `just open` | — |\n", "")
+
+	gone, paid := s.ask("G1"), s.ask("G2")
+	got := s.refused("Done")
+	wantMissing(t, got, "G1", "G2 not run")
+
+	if got.Missing[0].QuestionID != gone || got.Missing[1].QuestionID != paid ||
+		!slices.Equal(got.Fix, []string{
+			"the owner answers the question about G1: ink answer " + gone + " --wait 5m",
+			"the owner answers the question about G2: ink answer " + paid + " --wait 5m",
+		}) {
+		t.Fatalf("refusal: %+v", got)
+	}
+
+	s.allow(gone)
+	wantMissing(t, s.refused("Done"), "G2 not run")
+	s.allow(paid)
+	s.mustMove("Done")
+
+	// The acceptance keeps the waiver: the close asks for no row again.
+	s.edit(s.spec()[strings.Index(s.spec(), "## Plan"):strings.Index(s.spec(), "## Log")], "")
+	s.mustMove("Done")
+
+	if n := s.count(domain.EventSpecDoneAccepted); n != 1 {
+		t.Fatalf("%d acceptances: %v", n, s.stored)
+	}
+}
+
+// With leave to do without a plan the spec moves as it did before there were
+// guards; a plan that is there and whole leaves nothing to waive.
+func TestMoveSpec_WaivedPlan(t *testing.T) {
+	t.Parallel()
+
+	s := openShop(t, "architect", guardedFlow, "## Log\n- 2026-12-24 10:00 — spec opened\n")
+	question := s.ask("plan")
+
+	got := s.refused("Developer")
+	if !slices.ContainsFunc(got.Fix, func(f string) bool { return strings.Contains(f, "ink answer "+question) }) ||
+		slices.ContainsFunc(got.Missing, func(m api.CheckMissing) bool { return m.QuestionID != question }) {
+		t.Fatalf("refusal: %+v", got)
+	}
+
+	s.allow(question)
+	s.mustMove("Developer")
+	s.mustMove("QA")
+	s.mustMove("Done")
+
+	if s.count(domain.EventSpecPlanAccepted)+s.count(domain.EventSpecDoneAccepted) > 0 {
+		t.Fatalf("stored: %v", s.stored)
+	}
+
+	whole := openShop(t, "architect", guardedFlow, shopPlan)
+	whole.mustMove("Developer")
+
+	if _, err := whole.record.Waive(context.Background(), testProject, "INK-7", "plan", api.WaiveCheckRequest{Folder: whole.repo, Why: "too slow"}); err == nil {
+		t.Fatal("an accepted plan was offered to the owner as missing")
 	}
 }
 

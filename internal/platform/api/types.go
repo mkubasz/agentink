@@ -303,10 +303,40 @@ const (
 	CheckConfirmed = "confirmed"
 	CheckFailed    = "failed"
 	CheckStale     = "stale"
+	CheckWaived    = "waived"
 )
 
-// BasisRan says that a result is what the row's command showed.
-const BasisRan = "ran"
+// What a result rests on: the row's command, what somebody looked at, or the
+// owner's word.
+const (
+	BasisRan   = "ran"
+	BasisSeen  = "seen"
+	BasisOwner = "owner"
+)
+
+// Where the owner's leave to go on without a result stands.
+const (
+	WaiverWaiting = "waiting"
+	WaiverGiven   = "waived"
+	WaiverRefused = "refused"
+)
+
+// CheckWaiver is the hub's question to the owner about one row.
+type CheckWaiver struct {
+	Row        string     `json:"row,omitempty"`
+	QuestionID string     `json:"question_id"`
+	State      string     `json:"state"`
+	Why        string     `json:"why,omitempty"`
+	AskedAt    *time.Time `json:"asked_at,omitempty"`
+	AnsweredAt *time.Time `json:"answered_at,omitempty"`
+}
+
+// CheckEvidence is a file that shows what was seen; the hub keeps no copy.
+type CheckEvidence struct {
+	Path   string `json:"path"` // from the checkout's root
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
 
 // CheckRow is one row of a spec's gate table with what is known about it.
 type CheckRow struct {
@@ -332,9 +362,13 @@ type CheckRow struct {
 	Folder   string     `json:"folder,omitempty"`
 	At       *time.Time `json:"at,omitempty"`
 	ExitCode int        `json:"exit_code,omitempty"`
-	Tail     string     `json:"tail,omitempty"`
+	// Tail is the end of the command's output, or the words of who looked.
+	Tail     string          `json:"tail,omitempty"`
+	Evidence []CheckEvidence `json:"evidence,omitempty"`
+	// Waiver is set while the owner's answer waits, holds or has just refused.
+	Waiver *CheckWaiver `json:"waiver,omitempty"`
 	// ChangedFiles are up to 20 files that differ from the code of a stale
-	// row's result, ChangedMore how many there are beyond them.
+	// row's result or of a waiver, ChangedMore how many there are beyond them.
 	ChangedFiles []string `json:"changed_files,omitempty"`
 	ChangedMore  int      `json:"changed_more,omitempty"`
 	// ChangedUnknown says that the files can no longer be named.
@@ -355,6 +389,8 @@ type SpecChecks struct {
 	Settings WorkflowChecks `json:"settings"`
 	// AcceptedAt is when the plan was accepted; nil when no accepted plan holds.
 	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+	// PlanWaiver is the owner's leave to build without an accepted plan.
+	PlanWaiver *CheckWaiver `json:"plan_waiver,omitempty"`
 	// Closed says that the rows stand as they did when the spec was closed.
 	Closed bool `json:"closed,omitempty"`
 }
@@ -398,9 +434,12 @@ type CheckMissing struct {
 	ChangedFiles   []string   `json:"changed_files,omitempty"`
 	ChangedMore    int        `json:"changed_more,omitempty"`
 	ChangedUnknown bool       `json:"changed_unknown,omitempty"`
+	// QuestionID is the question about it that the owner has not answered yet.
+	QuestionID string `json:"question_id,omitempty"`
 }
 
-// RecordCheckRequest is POST /v1/projects/{slug}/specs/{id}/checks/{row}/results.
+// RecordCheckRequest is POST /v1/projects/{slug}/specs/{id}/checks/{row}/results:
+// what the row's command showed, or with the basis seen what somebody saw.
 type RecordCheckRequest struct {
 	// ResultID is made by ink, so a result sent twice is kept once.
 	ResultID    string `json:"result_id"`
@@ -410,7 +449,30 @@ type RecordCheckRequest struct {
 	Outcome     string `json:"outcome"`
 	ExitCode    int    `json:"exit_code"`
 	Fingerprint string `json:"fingerprint"`
-	Tail        string `json:"tail,omitempty"`
+	// Tail is the end of the output, or one line about what was seen.
+	Tail string `json:"tail,omitempty"`
+	// Evidence are the absolute paths of the files that show what was seen.
+	Evidence []string `json:"evidence,omitempty"`
+}
+
+// WaiveCheckRequest is POST /v1/projects/{slug}/specs/{id}/checks/{row}/waiver:
+// the hub asks the owner whether the spec may go on without this row. Agent and
+// MissionID say whom the answer wakes, as in a question of `ink ask`.
+type WaiveCheckRequest struct {
+	Folder    string          `json:"folder"`
+	Why       string          `json:"why"`
+	Agent     json.RawMessage `json:"agent,omitempty"`
+	MissionID string          `json:"mission_id,omitempty"`
+}
+
+// PassCheckRequest is POST /v1/projects/{slug}/specs/{id}/checks/{row}/pass, from
+// the panel only: the owner's own result for the row and the code it showed.
+type PassCheckRequest struct {
+	Folder      string `json:"folder"`
+	Fingerprint string `json:"fingerprint"`
+	Identity    string `json:"identity"`
+	Outcome     string `json:"outcome"`
+	Reason      string `json:"reason"`
 }
 
 // RegisterSpecRequest is POST /v1/projects/{slug}/specs (INK-8): the hub

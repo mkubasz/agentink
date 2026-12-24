@@ -61,16 +61,16 @@ type acceptedPlan struct {
 }
 
 // dropped are the accepted rows that the table no longer has.
-func (p acceptedPlan) dropped(rows []specguard.Row) []string {
-	var ids []string
+func (p acceptedPlan) dropped(rows []specguard.Row) []specguard.Row {
+	var gone []specguard.Row
 
 	for _, was := range p.Rows {
 		if !slices.ContainsFunc(rows, func(r specguard.Row) bool { return r.ID == was.ID }) {
-			ids = append(ids, was.ID)
+			gone = append(gone, was.row())
 		}
 	}
 
-	return ids
+	return gone
 }
 
 // edited reports whether the row was accepted with other words.
@@ -96,10 +96,21 @@ type SpecDoneAcceptedData struct {
 type DoneRow struct {
 	AcceptedRow
 
-	State    string     `json:"state"`
-	Basis    string     `json:"basis,omitempty"`
-	ResultID string     `json:"result_id,omitempty"`
-	At       *time.Time `json:"at,omitempty"`
+	State    string `json:"state"`
+	Basis    string `json:"basis,omitempty"`
+	ResultID string `json:"result_id,omitempty"`
+	// QuestionID is the question by which the owner waived the row.
+	QuestionID string     `json:"question_id,omitempty"`
+	At         *time.Time `json:"at,omitempty"`
+}
+
+func doneRow(row specguard.Row, now api.CheckRow) DoneRow {
+	out := DoneRow{AcceptedRow: acceptedRow(row), State: now.State, Basis: now.Basis, ResultID: now.ResultID, At: now.At}
+	if now.State == api.CheckWaived {
+		out.QuestionID = now.Waiver.QuestionID
+	}
+
+	return out
 }
 
 // states are the rows as they stood then.
@@ -109,6 +120,11 @@ func (d SpecDoneAcceptedData) states() []api.CheckRow {
 	for _, r := range d.Rows {
 		row := checkRow(r.row())
 		row.State, row.Basis, row.ResultID, row.At = r.State, r.Basis, r.ResultID, r.At
+
+		if r.QuestionID != "" {
+			row.Waiver = &api.CheckWaiver{Row: r.ID, QuestionID: r.QuestionID, State: api.WaiverGiven, AnsweredAt: r.At}
+		}
+
 		rows = append(rows, row)
 	}
 
@@ -118,7 +134,7 @@ func (d SpecDoneAcceptedData) states() []api.CheckRow {
 func (d SpecDoneAcceptedData) equal(other SpecDoneAcceptedData) bool {
 	return d.Fingerprint == other.Fingerprint && d.Closed == other.Closed &&
 		slices.EqualFunc(d.Rows, other.Rows, func(a, b DoneRow) bool {
-			return a.AcceptedRow == b.AcceptedRow && a.State == b.State && a.Basis == b.Basis
+			return a.AcceptedRow == b.AcceptedRow && a.State == b.State && a.Basis == b.Basis && a.QuestionID == b.QuestionID
 		})
 }
 
@@ -183,7 +199,7 @@ func (a Acceptance) Event(project string, now time.Time) (eventlog.Envelope, err
 // Before the stage that needs one a new plan replaces the last one.
 func (c *Checks) AcceptPlan(at SpecCheckout) (Acceptance, error) {
 	return c.acceptPlan(at, workflowkit.BeforePlan(at.Workflow, at.Spec.Summary.Step, at.Spec.Summary.Status),
-		newRefusal(at.Spec.Summary.ID+" -> accepted plan", workflowkit.GuardAcceptedPlan))
+		c.newRefusal(at, "accepted plan", workflowkit.GuardAcceptedPlan))
 }
 
 func (c *Checks) acceptPlan(at SpecCheckout, replaces bool, no *refusal) (Acceptance, error) {
@@ -203,10 +219,13 @@ func (c *Checks) acceptPlan(at SpecCheckout, replaces bool, no *refusal) (Accept
 
 	last := c.held(at, at.done()).plan
 	if last != nil {
-		data.Dropped = last.dropped(at.Plan.Rows)
+		gone := last.dropped(at.Plan.Rows)
+		for _, r := range gone {
+			data.Dropped = append(data.Dropped, r.ID)
+		}
 
 		if !replaces {
-			no.dropped(data.SpecID, data.Dropped)
+			c.refuseDropped(no, at, gone)
 		}
 	}
 
@@ -225,11 +244,12 @@ func (c *Checks) acceptPlan(at SpecCheckout, replaces bool, no *refusal) (Accept
 // in the checkout, and what has to be stored when it may.
 func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Crossing) (Acceptance, error) {
 	specID := at.Spec.Summary.ID
-	no := newRefusal(specID+" -> "+x.ToLabel, x.Guard)
 
-	if x.Guard == "" {
+	if x.Guard == "" || c.waived(at, planRow()) {
 		return Acceptance{}, nil
 	}
+
+	no := c.newRefusal(at, x.ToLabel, x.Guard)
 
 	if x.Guard == workflowkit.GuardAcceptedPlan {
 		return c.acceptPlan(at, x.Forward, no)
@@ -244,8 +264,8 @@ func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Cros
 
 		return Acceptance{}, &CheckRefusedError{api.CheckRefusal{
 			Error: no.what + " needs an accepted plan", Guard: x.Guard,
-			Missing: []api.CheckMissing{{Row: specguard.RowPlan, Why: "no plan is accepted"}},
-			Fix:     []string{"ink check plan " + specID + " --accept"},
+			Missing: []api.CheckMissing{{Row: specguard.RowPlan, Why: "no plan is accepted", QuestionID: no.planQuestion}},
+			Fix:     no.planFix("ink check plan " + specID + " --accept"),
 		}}
 	}
 
@@ -267,7 +287,7 @@ func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Cros
 
 	if held.done == nil {
 		no.gaps(at)
-		no.dropped(specID, held.plan.dropped(at.Plan.Rows))
+		c.refuseDropped(no, at, held.plan.dropped(at.Plan.Rows))
 	}
 
 	states := c.States(ctx, at)
@@ -282,7 +302,7 @@ func (c *Checks) Decide(ctx context.Context, at SpecCheckout, x workflowkit.Cros
 	}
 
 	for i, s := range states {
-		data.Rows = append(data.Rows, DoneRow{acceptedRow(at.Rows[i]), s.State, s.Basis, s.ResultID, s.At})
+		data.Rows = append(data.Rows, doneRow(at.Rows[i], s))
 	}
 
 	if held.done != nil && held.done.equal(data) {
@@ -300,9 +320,13 @@ type refusal struct {
 	fix      []string
 	results  int
 	problems int // of the plan
+	// planQuestion is the open question whether the spec may do without a plan.
+	planQuestion string
 }
 
-func newRefusal(what, guard string) *refusal { return &refusal{what: what, guard: guard} }
+func (c *Checks) newRefusal(at SpecCheckout, to, guard string) *refusal {
+	return &refusal{what: at.Spec.Summary.ID + " -> " + to, guard: guard, planQuestion: c.waiting(at, planRow())}
+}
 
 func (r *refusal) err() error {
 	if len(r.missing) == 0 {
@@ -334,8 +358,21 @@ func count(n int, what string) string {
 
 func (r *refusal) plan(why, fix string) {
 	r.problems++
-	r.missing = append(r.missing, api.CheckMissing{Row: specguard.RowPlan, Why: why})
+	r.missing = append(r.missing, api.CheckMissing{Row: specguard.RowPlan, Why: why, QuestionID: r.planQuestion})
 	r.fix = append(r.fix, fix)
+
+	if r.problems == 1 {
+		r.fix = r.planFix(r.fix...)
+	}
+}
+
+// planFix puts the open question about the plan before the other ways out.
+func (r *refusal) planFix(fix ...string) []string {
+	if r.planQuestion == "" {
+		return fix
+	}
+
+	return append([]string{answerFirst(specguard.RowPlan, r.planQuestion)}, fix...)
 }
 
 func (r *refusal) gaps(at SpecCheckout) {
@@ -345,12 +382,30 @@ func (r *refusal) gaps(at SpecCheckout) {
 	}
 }
 
-func (r *refusal) dropped(specID string, ids []string) {
-	for _, id := range ids {
+// refuseDropped refuses for each accepted row that is gone without the owner's leave.
+func (c *Checks) refuseDropped(r *refusal, at SpecCheckout, gone []specguard.Row) {
+	for _, row := range gone {
+		if c.waived(at, row) {
+			continue
+		}
+
+		question := c.waiting(at, row)
+
 		r.problems++
-		r.missing = append(r.missing, api.CheckMissing{Row: id, Why: "it was accepted and is no longer in the table"})
-		r.fix = append(r.fix, fmt.Sprintf("put row %s back, or ask the owner: ink check waive %s %s --why \"…\"", id, specID, id))
+		r.missing = append(r.missing, api.CheckMissing{
+			Row: row.ID, Why: "it was accepted and is no longer in the table", QuestionID: question,
+		})
+
+		if question != "" {
+			r.fix = append(r.fix, answerFirst(row.ID, question))
+		} else {
+			r.fix = append(r.fix, fmt.Sprintf("put row %s back, or ask the owner: ink check waive %s %s --why \"…\"", row.ID, at.Spec.Summary.ID, row.ID))
+		}
 	}
+}
+
+func answerFirst(row, question string) string {
+	return fmt.Sprintf("the owner answers the question about %s: ink answer %s --wait 5m", row, question)
 }
 
 func (r *refusal) tasks(now []specguard.Task, was []string) {
@@ -374,17 +429,25 @@ func (r *refusal) rows(specID string, rows []api.CheckRow) {
 	)
 
 	for _, row := range rows {
-		if row.State == api.CheckConfirmed {
+		if row.State == api.CheckConfirmed || row.State == api.CheckWaived {
 			continue
+		}
+
+		question := ""
+		if row.Waiver != nil && row.Waiver.State == api.WaiverWaiting {
+			question = row.Waiver.QuestionID
 		}
 
 		r.results++
 		r.missing = append(r.missing, api.CheckMissing{
 			Row: row.ID, State: row.State, Last: row.Last, At: row.At,
 			ChangedFiles: row.ChangedFiles, ChangedMore: row.ChangedMore, ChangedUnknown: row.ChangedUnknown,
+			QuestionID: question,
 		})
 
 		switch {
+		case question != "":
+			rest = append(rest, answerFirst(row.ID, question))
 		case row.Runnable:
 			run = append(run, row.ID)
 		case row.Place == specguard.PlaceLocal || row.Place == specguard.PlaceBrowser:

@@ -43,6 +43,9 @@ var valueTakingFlags = map[string]bool{
 	"hub":             true,
 	"code":            true,
 	"for":             true,
+	"why":             true,
+	"saw":             true,
+	"evidence":        true,
 }
 
 // extractGlobalFlags pulls --json and --socket from anywhere before `--`,

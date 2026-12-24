@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -186,7 +187,8 @@ func readSpecHere(dir, specsDir, id string) (specHere, error) {
 	return specHere{dir, text, card, wf}, nil
 }
 
-// refused prints what a move lacks and how to get it.
+// refused prints what a move lacks and how to get it. Its status says whether
+// all of that waits for the owner's answers.
 func (c *cli) refused(r api.CheckRefusal) int {
 	if c.json {
 		enc := json.NewEncoder(c.stdout)
@@ -195,6 +197,10 @@ func (c *cli) refused(r api.CheckRefusal) int {
 	}
 
 	fmt.Fprint(c.stderr, plaintext.Clean(formatRefusal(r)))
+
+	if len(r.Missing) > 0 && !slices.ContainsFunc(r.Missing, func(m api.CheckMissing) bool { return m.QuestionID == "" }) {
+		return exitPending
+	}
 
 	return exitError
 }

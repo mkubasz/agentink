@@ -395,6 +395,13 @@ func (c *Client) RecordCheck(ctx context.Context, project, id, row string, req a
 	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/"+url.PathEscape(row)+"/results", req, &out)
 }
 
+// WaiveCheck asks the owner to let a row go without a result, or says where that question stands.
+func (c *Client) WaiveCheck(ctx context.Context, project, id, row string, req api.WaiveCheckRequest) (api.CheckWaiver, error) {
+	var out api.CheckWaiver
+
+	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/"+url.PathEscape(row)+"/waiver", req, &out)
+}
+
 // AcceptPlan stores the spec's plan in the checkout in folder as accepted.
 func (c *Client) AcceptPlan(ctx context.Context, project, id, folder string) (api.ReadyResponse, error) {
 	var out api.ReadyResponse

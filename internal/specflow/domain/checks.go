@@ -41,6 +41,8 @@ type CheckRecordedData struct {
 	Folder      string `json:"folder"`
 	Fingerprint string `json:"fingerprint"`
 	Tail        string `json:"tail,omitempty"`
+
+	Evidence []api.CheckEvidence `json:"evidence,omitempty"`
 }
 
 // checkResult is a recorded result with the hub's time of it.
@@ -55,6 +57,7 @@ type specRecord struct {
 	results []checkResult // oldest first
 	plan    *acceptedPlan
 	done    *SpecDoneAcceptedData
+	waivers []*waiver // oldest first
 }
 
 // Checks is what the hub knows about gate rows, folded from the event log. A
@@ -62,10 +65,13 @@ type specRecord struct {
 type Checks struct {
 	mu    sync.RWMutex
 	specs map[string]*specRecord // by project and spec
+	asked map[string]*waiver     // by question
 }
 
 // NewChecks is an empty projection.
-func NewChecks() *Checks { return &Checks{specs: map[string]*specRecord{}} }
+func NewChecks() *Checks {
+	return &Checks{specs: map[string]*specRecord{}, asked: map[string]*waiver{}}
+}
 
 // Apply folds one event.
 func (c *Checks) Apply(e eventlog.Envelope) error {
@@ -94,6 +100,15 @@ func (c *Checks) Apply(e eventlog.Envelope) error {
 		}
 
 		c.change(e.Project, data.SpecID, func(r *specRecord) { r.done = &data })
+	case EventCheckWaiverAsked:
+		var data CheckWaiverAskedData
+		if err := json.Unmarshal(e.Data, &data); err != nil {
+			return fmt.Errorf("specflow: %s %s: %w", e.Type, e.ID, err)
+		}
+
+		c.change(e.Project, data.SpecID, func(r *specRecord) { c.asked[data.QuestionID] = r.ask(data, at) })
+	case eventAnswerConfirmed, eventQuestionWithdrawn:
+		return c.answer(e, at)
 	}
 
 	return nil
@@ -337,6 +352,10 @@ func (c *Checks) View(ctx context.Context, at SpecCheckout) api.SpecChecks {
 		return out
 	}
 
+	if w, ok := c.standing(at, planRow()); ok {
+		out.PlanWaiver = w.view()
+	}
+
 	out.Rows = c.States(ctx, at)
 
 	for i := range out.Rows {
@@ -357,6 +376,29 @@ func (c *Checks) States(ctx context.Context, at SpecCheckout) []api.CheckRow {
 }
 
 func (c *Checks) state(ctx context.Context, at SpecCheckout, row specguard.Row) api.CheckRow {
+	out := c.result(ctx, at, row)
+	if out.State == api.CheckConfirmed {
+		return out
+	}
+
+	w, asked := c.standing(at, row)
+	if !asked {
+		return out
+	}
+
+	if w.state == api.WaiverGiven {
+		out = checkRow(row)
+		out.State, out.Last, out.At = api.CheckWaived, w.State, w.answeredAt
+		changedSince(ctx, at, w.Fingerprint, &out)
+	}
+
+	out.Waiver = w.view()
+
+	return out
+}
+
+// result is the row as its newest result has it.
+func (c *Checks) result(ctx context.Context, at SpecCheckout, row specguard.Row) api.CheckRow {
 	out := checkRow(row)
 
 	last, found := c.newest(at.Project, at.Spec.Summary.ID, sharing(at.Rows, row), at.Tree.ID)
@@ -366,17 +408,26 @@ func (c *Checks) state(ctx context.Context, at SpecCheckout, row specguard.Row) 
 
 	out.State, out.Basis, out.ResultID, out.Folder = last.Outcome, last.Basis, last.ResultID, last.Folder
 	out.At, out.ExitCode, out.Tail = &last.at, last.ExitCode, last.Tail
+	out.Evidence = last.Evidence
 
-	if last.Fingerprint == at.Tree.ID {
-		return out
+	if last.Fingerprint != at.Tree.ID {
+		out.State, out.Last = api.CheckStale, last.Outcome
+		changedSince(ctx, at, last.Fingerprint, &out)
 	}
 
-	out.State, out.Last = api.CheckStale, last.Outcome
+	return out
+}
+
+// changedSince names in the row the files that changed since the code of a fingerprint.
+func changedSince(ctx context.Context, at SpecCheckout, fingerprint string, out *api.CheckRow) {
+	if fingerprint == at.Tree.ID {
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, gitLimit)
 	defer cancel()
 
-	files, known := specguard.Changed(ctx, at.Root, last.Fingerprint, at.Tree.ID)
+	files, known := specguard.Changed(ctx, at.Root, fingerprint, at.Tree.ID)
 	out.ChangedUnknown = !known
 
 	if len(files) > maxChangedFiles {
@@ -385,8 +436,6 @@ func (c *Checks) state(ctx context.Context, at SpecCheckout, row specguard.Row) 
 	}
 
 	out.ChangedFiles = files
-
-	return out
 }
 
 func checkRow(row specguard.Row) api.CheckRow {

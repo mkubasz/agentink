@@ -159,9 +159,11 @@ project is the one whose registered folder has the same Git common directory.
    retry. A result carries an id made by `ink`, so one sent twice is stored once.
 
 `seen` MUST have a line of what was seen and at least one existing, non-empty file up to 10 MB. The file
-MUST NOT be one the fingerprint counts, because saving it would make every other row stale: it is refused
-with `Fix: keep it under .data/qa/<ID>/`. The hub keeps path, size and SHA-256. `seen` refuses a runnable
-row and an owner place.
+MUST NOT be one the fingerprint counts, because saving it would make every other row stale, and it MUST be
+inside the checkout after links are resolved, because the hub reads no other file for a client: both are
+refused with `Fix: keep it under <checkout>/.data/qa/<ID>/`, a folder that taking a fingerprint keeps out of Git.
+The hub reads the file itself and keeps path, size and SHA-256. `seen` refuses a runnable row and an owner
+place, and code that changed since the rows were read (409).
 `run` refuses `browser`, by-hand and owner rows and prints what to do instead.
 
 ## 7. Routes and events
@@ -176,7 +178,7 @@ Under `/v1/projects/{slug}/specs/{id}`; on the socket and on the web unless said
 | `POST /checks/ready` | `{folder, for, status}` → 200, or 409 (§8) |
 | `POST /checks/{row}/waiver` | `{folder, why, agent, mission_id}` → question id; the open question again when one is waiting |
 | `POST /review-rounds`, `GET /review-report` | §11 |
-| **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code is no longer the one the panel showed |
+| **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, identity, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code or the row's words are no longer the ones the panel showed (an edit under `docs/` changes the words and not the fingerprint) |
 
 - `MoveSpecRequest` gains an optional `folder`. Without it the hub checks the folder of the spec's newest
   result while it exists, else the registered folder. The move itself still writes the registered folder's
@@ -245,6 +247,12 @@ Fix: ink check run INK-7 gate
   option, a withdrawn question and any question made with `ink ask` waive nothing.
 - A second `waive` for a waiting row returns the same question. After **A** a new one MAY be asked only
   once the fingerprint or the row has changed.
+- **How it ends.** A waiver belongs to one wording of the row. A result made after the answer ends it, and so does one made
+  while the question waited when it shows something else than the question told the owner. A waiver of `gate` also
+  ends with the next change of the code. On code where the row is confirmed the result is shown, not the waiver.
+- `plan` can be waived only while no whole plan is accepted. The question says that the hub then asks for no plan and no
+  result of this spec, at QA and Done too.
+- `run --all` leaves waived rows out and names them on stderr; a run that names the row ends its waiver.
 - The panel's pass needs a reason of 1–500 characters and stores *owner* as the basis. It is the way a
   row in an owner place gets its result.
 

@@ -35,7 +35,7 @@ const (
 
 func (c *cli) check(args []string) error {
 	if len(args) == 0 {
-		return usageError{"check needs a subcommand: plan, run, status or ready"}
+		return usageError{"check needs a subcommand: plan, run, status, ready, waive or seen"}
 	}
 
 	switch args[0] {
@@ -47,6 +47,10 @@ func (c *cli) check(args []string) error {
 		return c.checkPlan(args[1:])
 	case "ready":
 		return c.checkReady(args[1:])
+	case "waive":
+		return c.checkWaive(args[1:])
+	case "seen":
+		return c.checkSeen(args[1:])
 	default:
 		return usageError{fmt.Sprintf("unknown check subcommand %q", args[0])}
 	}
@@ -108,9 +112,13 @@ func (c *cli) checkRun(args []string) error {
 		return err //nolint:wrapcheck // the client's errors are already named
 	}
 
-	rows, err := chosenRows(checks, pos[1:])
+	rows, waived, err := chosenRows(checks, pos[1:])
 	if err != nil {
 		return err
+	}
+
+	if len(waived) > 0 {
+		fmt.Fprintf(c.stderr, "ink: not run, waived by the owner: %s\n", strings.Join(waived, ", "))
 	}
 
 	run := checkRunner{c: c, checks: checks, dir: filepath.Join(at.Root, filepath.FromSlash(at.Prefix)), limit: limit}
@@ -130,21 +138,22 @@ func (c *cli) checkRun(args []string) error {
 	return nil
 }
 
-// chosenRows are the named rows, or every row that can be run here.
-func chosenRows(checks api.SpecChecks, ids []string) ([]api.CheckRow, error) {
-	var (
-		chosen  []api.CheckRow
-		refused []string
-	)
+// chosenRows are the named rows, or every row that can be run here but for the
+// ones the owner waived: a new result would end the waiver.
+func chosenRows(checks api.SpecChecks, ids []string) (chosen []api.CheckRow, waived []string, err error) {
+	var refused []string
 
 	if len(ids) == 0 {
 		for _, r := range checks.Rows {
-			if r.Runnable {
+			switch {
+			case r.State == api.CheckWaived:
+				waived = append(waived, r.ID)
+			case r.Runnable:
 				chosen = append(chosen, r)
 			}
 		}
 
-		return chosen, nil
+		return chosen, waived, nil
 	}
 
 	for _, id := range ids {
@@ -152,7 +161,7 @@ func chosenRows(checks api.SpecChecks, ids []string) ([]api.CheckRow, error) {
 
 		switch {
 		case i < 0:
-			refused = append(refused, fmt.Sprintf("the plan of %s has no row %s", checks.SpecID, id))
+			refused = append(refused, noRow(checks.SpecID, id).Error())
 		case !checks.Rows[i].Runnable:
 			refused = append(refused, notRunHere(checks.SpecID, checks.Rows[i]))
 		default:
@@ -161,10 +170,10 @@ func chosenRows(checks api.SpecChecks, ids []string) ([]api.CheckRow, error) {
 	}
 
 	if len(refused) > 0 {
-		return nil, errors.New(strings.Join(refused, "\n"))
+		return nil, nil, errors.New(strings.Join(refused, "\n"))
 	}
 
-	return chosen, nil
+	return chosen, nil, nil
 }
 
 // notRunHere says what to do with a row that ink does not run.
@@ -261,11 +270,8 @@ func (r checkRunner) row(ctx context.Context, row api.CheckRow) (notRun string, 
 	}
 
 	req := api.RecordCheckRequest{
-		ResultID: id, Folder: r.checks.Folder, Identity: row.Identity, Basis: api.BasisRan, Outcome: api.CheckFailed,
+		ResultID: id, Folder: r.checks.Folder, Identity: row.Identity, Basis: api.BasisRan, Outcome: outcome(got.Passed),
 		ExitCode: got.ExitCode, Fingerprint: got.Fingerprint, Tail: got.Tail,
-	}
-	if got.Passed {
-		req.Outcome = api.CheckConfirmed
 	}
 
 	hub, cancel := r.c.ctx()
@@ -396,8 +402,12 @@ func formatChecks(checks api.SpecChecks) string {
 
 	var b strings.Builder
 
+	if w := checks.PlanWaiver; w != nil {
+		writeLinef(&b, "plan  %s%s\n", w.State, waiverNote(w))
+	}
+
 	for _, r := range checks.Rows {
-		writeLinef(&b, "%-5s %s\n", r.ID, checkState(r))
+		writeLinef(&b, "%-5s %s\n", r.ID, checkState(r)+waiverNote(r.Waiver))
 	}
 
 	if len(checks.Nested) > 0 {
@@ -407,12 +417,26 @@ func formatChecks(checks api.SpecChecks) string {
 	return b.String()
 }
 
+// waiverNote says beside a row where the question about it stands.
+func waiverNote(w *api.CheckWaiver) string {
+	switch {
+	case w == nil || w.State == api.WaiverGiven:
+		return ""
+	case w.State == api.WaiverWaiting:
+		return "   the owner is asked: " + w.QuestionID
+	default:
+		return "   the owner wants it checked: " + w.QuestionID
+	}
+}
+
 func checkState(r api.CheckRow) string {
 	switch r.State {
 	case api.CheckStale:
 		return fmt.Sprintf("%s (last: %s %s)   changed: %s", r.State, r.Last, r.At.Local().Format("15:04"), changedFiles(r))
 	case api.CheckFailed:
 		return fmt.Sprintf("%s   exit %d\n%s", r.State, r.ExitCode, r.Tail)
+	case api.CheckWaived:
+		return fmt.Sprintf("%s by the owner (it was: %s)", r.State, r.Last)
 	case api.CheckNotRun:
 		if r.Reason != "" {
 			return r.State + ": " + r.Reason

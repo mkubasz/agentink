@@ -51,6 +51,7 @@ var (
 	ErrEmptyLogMessage            = errors.New("specflow: log message must not be empty")
 	ErrBadOrigin                  = errors.New("specflow: origin must be empty or flow")
 	ErrNotACheckout               = errors.New("specflow: the folder is not a checkout of the project")
+	ErrNoRow                      = errors.New("specflow: the spec has no such row")
 	ErrBadLevel                   = errors.New("specflow: level must be light, medium or high")
 )
 

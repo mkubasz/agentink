@@ -1,14 +1,19 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -59,12 +64,9 @@ func gitCommit(t *testing.T, repo string) {
 	}
 }
 
-// What was accepted and shown is the same after a restart, and so is what is refused.
-func TestChecks_SurviveRestart(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	dataDir, repo := t.TempDir(), t.TempDir()
+// startGuarded is a hub with one project in repo, whose workflow has guards.
+func startGuarded(t *testing.T, dataDir, repo string) (*client.Client, *app.App) {
+	t.Helper()
 
 	writeFile(t, repo, ".agentink/workflow.json", guardedWorkflow)
 	writeFile(t, repo, "docs/specs/SHOP-1-a-shop.md", guardedSpec)
@@ -72,9 +74,21 @@ func TestChecks_SurviveRestart(t *testing.T) {
 	gitCommit(t, repo)
 
 	c, a := start(t, dataDir)
-	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProject, Path: repo}); err != nil {
+	if _, err := c.RegisterProject(t.Context(), api.RegisterProjectRequest{Slug: testProject, Path: repo}); err != nil {
 		t.Fatal(err)
 	}
+
+	return c, a
+}
+
+// What was accepted and shown is the same after a restart, and so is what is refused.
+func TestChecks_SurviveRestart(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dataDir, repo := t.TempDir(), t.TempDir()
+
+	c, a := startGuarded(t, dataDir, repo)
 
 	move(t, c, "Build")
 
@@ -92,9 +106,11 @@ func TestChecks_SurviveRestart(t *testing.T) {
 
 	writeFile(t, repo, "app.txt", "closed\n")
 
+	waiveRow(t, c, repo, "G1")
+
 	before, err := c.SpecChecks(ctx, testProject, "SHOP-1", repo)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || before.Rows[1].State != api.CheckWaived {
+		t.Fatalf("the owner's yes waived nothing: %+v, %v", before.Rows, err)
 	}
 
 	refusedBefore := refusedMove(t, c)
@@ -110,8 +126,67 @@ func TestChecks_SurviveRestart(t *testing.T) {
 		t.Fatalf("after a restart: %v\n%+v\nwant\n%+v", err, after, before)
 	}
 
-	if got := refusedMove(t, c); !reflect.DeepEqual(got, refusedBefore) || len(got.Missing) != 2 {
+	if got := refusedMove(t, c); !reflect.DeepEqual(got, refusedBefore) || len(got.Missing) != 1 {
 		t.Fatalf("after a restart: %+v\nwant %+v", got, refusedBefore)
+	}
+}
+
+// What only the owner may do has no route that an agent can reach.
+func TestOwnerRoutes_WebOnly(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	repo := t.TempDir()
+
+	c, a := startGuarded(t, t.TempDir(), repo)
+
+	checks, err := c.SpecChecks(ctx, testProject, "SHOP-1", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, err := json.Marshal(api.PassCheckRequest{
+		Folder: repo, Fingerprint: checks.Fingerprint, Identity: checks.Rows[1].Identity, Outcome: api.CheckConfirmed, Reason: "I looked",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const pass = "/v1/projects/" + testProject + "/specs/SHOP-1/checks/G1/pass"
+
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, pass, bytes.NewReader(body)))
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("on the socket: %d %s", rec.Code, rec.Body)
+	}
+
+	if rec := doWebReqWithRemote(t, a, http.MethodPost, pass, "192.0.2.7:4242", intJSONContentType, string(body)); rec.Code != http.StatusForbidden {
+		t.Fatalf("from another machine: %d %s", rec.Code, rec.Body)
+	}
+
+	if rec := doLoopbackWebReq(t, a, http.MethodPost, pass, intJSONContentType, string(body)); rec.Code != http.StatusOK {
+		t.Fatalf("in the panel: %d %s", rec.Code, rec.Body)
+	}
+
+	if checks, err = c.SpecChecks(ctx, testProject, "SHOP-1", repo); err != nil || checks.Rows[1].State != api.CheckConfirmed || checks.Rows[1].Basis != api.BasisOwner {
+		t.Fatalf("checks: %+v, %v", checks, err)
+	}
+}
+
+// waiveRow asks the owner to let the row go, and the owner does.
+func waiveRow(t *testing.T, c *client.Client, repo, row string) {
+	t.Helper()
+
+	waived, err := c.WaiveCheck(t.Context(), testProject, "SHOP-1", row, api.WaiveCheckRequest{Folder: repo, Why: "no key here"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.ConfirmAnswer(t.Context(), waived.QuestionID, api.ConfirmAnswerRequest{
+		QuestionRev: 1, Words: "B", Fields: map[string]api.AnswerField{choiceField: {Kind: choiceField, Value: "B", Confidence: 1, Confirmed: true}},
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

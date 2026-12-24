@@ -60,6 +60,9 @@ Commands:
                                           a command may take 30m, or --timeout D
   check status <ID> [--project P]         the gate rows and whether their results hold for the code here
   check ready <ID> --for <step> [--status S] [--project P]   may the spec move there? says what is missing
+  check waive <ID> <row> --why "…" [--project P]   ask the owner to let the spec go on without the row:
+                                          4 while the owner has not answered, 0 waived, 1 not
+  check seen <ID> <row> --saw "…" --evidence <file>… [--failed] [--project P]   keep what a browser or a hand showed
   plan ls [--project P]                   list base plans and progress
   plan next <plan> [--project P]          first unclosed item in a base plan
   module ls [--project P]                 the owner's module map + uncommitted files of critical modules here

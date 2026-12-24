@@ -1,6 +1,7 @@
 // Package recordcheck is the slice behind /v1/projects/{slug}/specs/{id}/checks
 // (ADR 0035): it keeps what `ink check` found about a spec's gate rows and says
-// which results still hold for the code in a checkout. It never runs a command.
+// which results still hold for the code in a checkout. It asks the owner when a
+// row is to be let go without one. It never runs a command.
 package recordcheck
 
 import (
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mkubasz/agentink/contracts"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
@@ -23,10 +25,10 @@ import (
 )
 
 var (
-	errBadResult = errors.New("recordcheck: a result needs an id, a fingerprint, the basis ran and the outcome confirmed or failed")
-	errNoRow     = errors.New("recordcheck: the spec has no such row")
-	errRowEdited = errors.New("recordcheck: the row was edited since its check started: run it again")
-	errNotRun    = errors.New("recordcheck: only a local row with a command is run by ink")
+	errBadResult   = errors.New("recordcheck: a result needs an id, a fingerprint, the basis ran or seen and the outcome confirmed or failed")
+	errRowEdited   = errors.New("recordcheck: the row was edited in the meantime: read it again")
+	errCodeChanged = errors.New("recordcheck: the code changed since it was looked at: look again")
+	errNotRun      = errors.New("recordcheck: only a local row with a command is run by ink")
 
 	resultID    = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 	fingerprint = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -42,23 +44,30 @@ type Projects interface {
 	Get(slug string) (api.Project, error)
 }
 
+// Questions puts a question into the owner's inbox.
+type Questions interface {
+	Handle(ctx context.Context, req api.AskRequest) (api.AskResponse, error)
+}
+
 // Handler records results and answers with the rows' states.
 type Handler struct {
 	bus      Publisher
 	projects Projects
 	checks   *domain.Checks
+	inbox    Questions
 	now      func() time.Time
 
 	recording sync.Mutex // a result sent twice at once is stored once
+	asking    sync.Mutex // two agents that ask about one row get one question
 }
 
 // New wires the slice. now may be nil for the wall clock.
-func New(bus Publisher, projects Projects, checks *domain.Checks, now func() time.Time) *Handler {
+func New(bus Publisher, projects Projects, checks *domain.Checks, inbox Questions, now func() time.Time) *Handler {
 	if now == nil {
 		now = time.Now
 	}
 
-	return &Handler{bus: bus, projects: projects, checks: checks, now: now}
+	return &Handler{bus: bus, projects: projects, checks: checks, inbox: inbox, now: now}
 }
 
 // Read is the spec's rows with their states in the checkout in folder.
@@ -73,8 +82,8 @@ func (h *Handler) Read(ctx context.Context, project, specID, folder string) (api
 
 // Handle records one result and returns the row as it stands now.
 func (h *Handler) Handle(ctx context.Context, project, specID, row string, cmd Command) (api.CheckRow, error) {
-	if !resultID.MatchString(cmd.ResultID) || !fingerprint.MatchString(cmd.Fingerprint) || cmd.Basis != api.BasisRan ||
-		cmd.Outcome != api.CheckConfirmed && cmd.Outcome != api.CheckFailed || len(cmd.Tail) > specguard.MaxTail {
+	if !resultID.MatchString(cmd.ResultID) || !fingerprint.MatchString(cmd.Fingerprint) || !isOutcome(cmd.Outcome) ||
+		len(cmd.Tail) > specguard.MaxTail {
 		return api.CheckRow{}, errBadResult
 	}
 
@@ -83,27 +92,51 @@ func (h *Handler) Handle(ctx context.Context, project, specID, row string, cmd C
 		return api.CheckRow{}, err
 	}
 
-	i := slices.IndexFunc(at.Rows, func(r specguard.Row) bool { return r.ID == row })
-
-	switch {
-	case i < 0:
-		return api.CheckRow{}, fmt.Errorf("%w: %s", errNoRow, row)
-	case at.Rows[i].Identity() != cmd.Identity:
-		return api.CheckRow{}, fmt.Errorf("%w: %s", errRowEdited, row)
-	case !at.Rows[i].Runnable():
-		return api.CheckRow{}, fmt.Errorf("%w: %s", errNotRun, row)
+	i, err := rowOf(at, row, cmd.Identity)
+	if err != nil {
+		return api.CheckRow{}, err
 	}
 
-	if err := h.record(ctx, project, domain.CheckRecordedData{
+	data := domain.CheckRecordedData{
 		SpecID: specID, Row: row, Identity: cmd.Identity, Command: at.Rows[i].Run, ResultID: cmd.ResultID,
 		Basis: cmd.Basis, Outcome: cmd.Outcome, ExitCode: cmd.ExitCode, Folder: at.Root,
 		Fingerprint: cmd.Fingerprint,
 		Tail:        textclip.Tail(redact.Patterns(cmd.Tail), specguard.MaxTail),
-	}); err != nil {
+	}
+
+	switch {
+	case cmd.Basis == api.BasisSeen:
+		if err := seen(ctx, at, at.Rows[i], cmd, &data); err != nil {
+			return api.CheckRow{}, err
+		}
+	case cmd.Basis != api.BasisRan || len(cmd.Evidence) > 0:
+		return api.CheckRow{}, errBadResult
+	case !at.Rows[i].Runnable():
+		return api.CheckRow{}, fmt.Errorf("%w: %s", errNotRun, row)
+	}
+
+	if err := h.record(ctx, project, data); err != nil {
 		return api.CheckRow{}, err
 	}
 
 	return h.checks.States(ctx, at)[i], nil
+}
+
+func isOutcome(s string) bool { return s == api.CheckConfirmed || s == api.CheckFailed }
+
+// rowOf is the place of the row in the checkout's gate, when it still reads as
+// the one who has a result for it knows it.
+func rowOf(at domain.SpecCheckout, id, identity string) (int, error) {
+	i := slices.IndexFunc(at.Rows, func(r specguard.Row) bool { return r.ID == id })
+
+	switch {
+	case i < 0:
+		return 0, fmt.Errorf("%w: %s", domain.ErrNoRow, id)
+	case at.Rows[i].Identity() != identity:
+		return 0, fmt.Errorf("%w: %s", errRowEdited, id)
+	default:
+		return i, nil
+	}
 }
 
 func (h *Handler) record(ctx context.Context, project string, data domain.CheckRecordedData) error {
@@ -154,11 +187,12 @@ func answer(w http.ResponseWriter, out any, err error) {
 	switch {
 	case err == nil:
 		httpapi.WriteJSON(w, http.StatusOK, out)
-	case errors.Is(err, domain.ErrNotFound), errors.Is(err, errNoRow):
+	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrNoRow):
 		httpapi.WriteError(w, http.StatusNotFound, err)
-	case errors.Is(err, errRowEdited), errors.Is(err, domain.ErrInvalidWorkflow):
+	case errors.Is(err, errRowEdited), errors.Is(err, errCodeChanged), errors.Is(err, errConfirmed), errors.Is(err, domain.ErrInvalidWorkflow):
 		httpapi.WriteError(w, http.StatusConflict, err)
-	case errors.Is(err, domain.ErrNotACheckout), errors.Is(err, errBadResult), errors.Is(err, errNotRun):
+	case errors.Is(err, domain.ErrNotACheckout), errors.Is(err, errBadResult), errors.Is(err, errNotRun),
+		errors.Is(err, errBadSeen), errors.Is(err, errBadReason), errors.Is(err, contracts.ErrInvalid):
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 	default:
 		httpapi.WriteError(w, http.StatusInternalServerError, err)
