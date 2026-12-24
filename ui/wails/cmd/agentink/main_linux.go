@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"log"
@@ -16,13 +17,23 @@ import (
 
 func main() {
 	preview := flag.Bool("preview", false, "use a disposable hub profile")
+	fluid := flag.Bool("fluidui", false, "also open the experimental native FluidUI inbox window (or set WAILS_EXP_FLUIDUI=1)")
+	mcp := flag.Bool("mcp", false, "run the Wails MCP server on loopback with a token; needs `just wails-mcp-build` (or set WAILS_MCP=1)")
 	flag.Parse()
-	if err := run(*preview); err != nil {
+	info, err := prepareMCP(mcpWanted(*mcp, os.Getenv), mcpBuilt, os.Getenv, func(k, v string) { _ = os.Setenv(k, v) }, systemRandom)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if info.Enabled {
+		log.Printf("MCP endpoint: %s", info.Endpoint)
+		log.Printf("MCP bearer token: %s", info.Token)
+	}
+	if err := run(*preview, fluidUIEnabled(*fluid)); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(preview bool) error {
+func run(preview, fluid bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -78,6 +89,12 @@ func run(preview bool) error {
 		Name: "main", Title: title, URL: "about:blank",
 		StartState: application.WindowStateMaximised,
 	})
+	if fluid {
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		app.OnShutdown(stop)
+		openInboxWindow(ctx, app, h.url)
+	}
 	var once sync.Once
 	window.OnWindowEvent(events.Linux.WindowLoadFinished, func(_ *application.WindowEvent) {
 		once.Do(func() {
