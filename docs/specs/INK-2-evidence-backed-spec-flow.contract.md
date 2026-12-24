@@ -365,16 +365,18 @@ answers cannot be read. With no model the answer is *no model, no score* (D25), 
 | Kind | From |
 |---|---|
 | recommended · other · no recommendation · no choice | a confirmed answer and its question |
-| stamp | an answer that names no question of its own |
+| stamp | an approval or a refusal by stamp, with no option chosen |
 | rejected proposal | `ProposalDecided`, with the owner's reason |
 
 Not cases, and not counted as rounds: the hub's own waiver questions. Not sent: the answers of the spec
-under improvement, which stand in its text and would count as respected on both sides.
+under improvement, which stand in its text and would count as respected on both sides. Its own rejected
+proposals do not stand there, so they are sent, also when the spec is held back.
 
 A run sends at most 60 cases and 96 KB, *other* and *rejected* first, then the newest, and says how many
 were left out. Every fifth spec by a hash of its id is **held back**: its cases are never sent in an
 ordinary run and serve only to check the judge. **Extra rounds** of questions are counted per actor from
-the spec's step when the question was asked; an unknown step is counted as *unknown*, not dropped. The
+the spec's step when the round's first question was asked; an unknown step is counted as *unknown*, not
+dropped. Questions with no round name are one round until one of them is answered. The
 start dialog and the run's view show them in one line ("extra rounds: architect 9, analyst 2, in 31
 specs"), and the writer gets the same line.
 
