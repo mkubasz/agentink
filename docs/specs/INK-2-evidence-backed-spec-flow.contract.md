@@ -182,7 +182,7 @@ Under `/v1/projects/{slug}/specs/{id}`; on the socket and on the web unless said
 | `POST /checks/ready` | `{folder, for, status}` → 200, or 409 (§8) |
 | `POST /checks/{row}/waiver` | `{folder, why, agent, mission_id}` → question id; the open question again when one is waiting |
 | `POST /review-rounds`, `GET /review-report` | §11 |
-| **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, identity, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code or the row's words are no longer the ones the panel showed (an edit under `docs/` changes the words and not the fingerprint), and when the spec is closed: its rows stay as they stood then, also when the folder is a worktree that stayed behind the close of the registered copy; the panel then drops an open form and says so |
+| **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, identity, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code or the row's words are no longer the ones the panel showed (an edit under `docs/` changes the words and not the fingerprint), and when the spec is closed in the copy the panel reads, whichever copy the form was opened on: its rows stay as they stood then, and the panel drops an open form and says so |
 
 - `ink`'s MCP move takes the spec's hash from the hub right before it moves, as `ink spec move` does.
 - `MoveSpecRequest` gains an optional `folder`. Without it the hub checks the folder of the spec's newest
@@ -247,8 +247,9 @@ copy of the spec, read as the board reads it (a spec with status `todo` is in Ba
 - A closed spec shows the states stored at Done and is never computed again. A move that leaves it done in
   the same stage, as a note on its card does, asks for nothing, stores no acceptance and touches neither the
   close nor a newer plan.
-- In a workflow with two last stages a move from one to the other is a close of its own: it is judged when the
-  target has the guard, by the newest accepted plan, and ends that plan. The spec stays closed meanwhile, so
+- In a workflow with two last stages a move from one to the other changes nothing when the target has no guard.
+  With the guard it is a close of its own, and ends the newest accepted plan. It is judged by that plan, or in a
+  copy that stands at Done already, by the rows that copy was closed with. The spec stays closed meanwhile, so
   the panel takes no result; a row the owner has to pass needs the spec back in an earlier stage, or a waiver.
 - A spec let through by line 2 or 3 was not judged, so its rows stay computed after the close too. It is
   the newest close all the same: the rows of an earlier one are not shown.

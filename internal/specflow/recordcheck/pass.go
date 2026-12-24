@@ -60,12 +60,7 @@ func (h *Handler) openForPass(ctx context.Context, project, specID, folder strin
 		return domain.SpecCheckout{}, domain.ErrNotFound
 	}
 
-	at, err := h.checks.Open(ctx, proj, folder, specID)
-	if err != nil {
-		return domain.SpecCheckout{}, err //nolint:wrapcheck // the domain's own errors
-	}
-
-	closed, err := h.checks.Closed(ctx, proj, at)
+	closed, err := h.checks.Closed(ctx, proj, specID)
 	if err != nil {
 		return domain.SpecCheckout{}, err //nolint:wrapcheck // the domain's own errors
 	}
@@ -74,7 +69,7 @@ func (h *Handler) openForPass(ctx context.Context, project, specID, folder strin
 		return domain.SpecCheckout{}, errClosed
 	}
 
-	return at, nil
+	return h.checks.Open(ctx, proj, folder, specID) //nolint:wrapcheck // the domain's own errors
 }
 
 // HandlePass handles POST /v1/projects/{slug}/specs/{id}/checks/{row}/pass. Only

@@ -541,22 +541,21 @@ func (at SpecCheckout) rowsOf(done *SpecDoneAcceptedData) []specguard.Row {
 	return rows
 }
 
-// Closed reports whether the spec is closed for the checkout: its copy shows what
-// it was closed with, or stayed behind a close that the project's own copy shows.
-func (c *Checks) Closed(ctx context.Context, proj api.Project, at SpecCheckout) (bool, error) {
-	held := c.held(at, at.done())
-	if held.closed || held.ended == nil {
-		return held.closed, nil
-	}
+// Closed reports whether the copy of the spec that the owner is shown, the one read
+// when no folder is named, shows what the spec was closed with.
+func (c *Checks) Closed(ctx context.Context, proj api.Project, specID string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitLimit)
+	defer cancel()
 
-	own, err := c.find(ctx, proj, proj.Path, at.Spec.Summary.ID)
-	if errors.Is(err, ErrNotFound) {
-		return false, nil
-	} else if err != nil {
+	found, err := c.find(ctx, proj, "", specID)
+	if err != nil {
 		return false, err
 	}
 
-	at.Spec, at.Root = own.spec, own.where.Root
+	at := SpecCheckout{Project: proj.Slug, Root: found.where.Root, Spec: found.spec}
+	if err := at.readSettings(proj, found.dir); err != nil {
+		return false, err
+	}
 
 	return c.held(at, at.done()).closed, nil
 }

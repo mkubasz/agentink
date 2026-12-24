@@ -1653,34 +1653,97 @@ func TestMoveSpec_GuardedMeanwhile(t *testing.T) {
 	}
 }
 
-// The hub closes the project's own copy. A worktree stays behind, and a result the
-// owner gives to it would change nothing they can see.
-func TestPass_NotBehindTheHubsClose(t *testing.T) {
+// giveG1 sends the owner's result for G1 from a form that was drawn on these rows.
+func (s *shop) giveG1(shown api.SpecChecks) error {
+	s.t.Helper()
+
+	i := slices.IndexFunc(shown.Rows, func(r api.CheckRow) bool { return r.ID == "G1" })
+	_, err := s.record.Pass(s.t.Context(), testProject, "INK-7", "G1", api.PassCheckRequest{
+		Folder: shown.Folder, Fingerprint: shown.Fingerprint, Identity: shown.Rows[i].Identity, Outcome: api.CheckFailed, Reason: "it is shut",
+	})
+
+	return err
+}
+
+// A form can stay open while the spec is closed in another copy. A result the owner
+// gives in it would change nothing they can see.
+func TestPass_NotBehindAClose(t *testing.T) {
+	t.Parallel()
+
+	ownFlow := strings.Replace(guardedFlow, `"id":"spec-flow"`, `"id":"shop"`, 1)
+	if ownFlow == guardedFlow {
+		t.Fatal("the flow has another id")
+	}
+
+	for name, shut := range map[string]func(s *shop) api.SpecChecks{
+		"by the hub, the worktree at QA": func(s *shop) api.SpecChecks {
+			s.worktree()
+
+			shown := s.read("")
+			s.mustMove("Done")
+
+			return shown
+		},
+		"by the hub, the worktree at Done without its last status": func(s *shop) api.SpecChecks {
+			tree := s.worktree()
+			shown := s.read("")
+
+			s.in(tree, func() { s.edit("step: qa", "step: done") })
+			s.mustMove("Done")
+
+			return shown
+		},
+		"by the flow in a worktree, the form on the project's folder": func(s *shop) api.SpecChecks {
+			shown := s.read("")
+			s.flowCloses(s.worktree())
+
+			return shown
+		},
+		"by the hub, to a stage the worktree does not have": func(s *shop) api.SpecChecks {
+			s.write(".agentink/workflow.json", ownFlow)
+			s.confirm("gate")
+			s.confirm("G1")
+			s.worktree()
+
+			shown := s.read("")
+			s.write(".agentink/workflow.json", strings.NewReplacer(
+				`"id":"done"`, `"id":"shipped"`, `"label":"Done"`, `"label":"Shipped"`, `"from":"done"`, `"from":"shipped"`, `"to":"done"`, `"to":"shipped"`,
+			).Replace(ownFlow))
+			s.mustMove("Shipped")
+
+			return shown
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := confirmed(t)
+			shown := shut(s)
+
+			if now := s.read(""); shown.Closed || !now.Closed {
+				t.Fatalf("closed %v, then %v in %s", shown.Closed, now.Closed, now.Folder)
+			}
+
+			stored := s.count(domain.EventCheckRecorded)
+			if err := s.giveG1(shown); err == nil || !strings.Contains(err.Error(), "the spec is closed") || s.count(domain.EventCheckRecorded) != stored {
+				t.Fatalf("taken: %v", err)
+			}
+		})
+	}
+}
+
+func TestPass_BeforeTheNewPlan(t *testing.T) {
 	t.Parallel()
 
 	s := confirmed(t)
 	s.worktree()
 
 	shown := s.read("")
-	pass := func() error {
-		_, err := s.record.Pass(t.Context(), testProject, "INK-7", "G1", api.PassCheckRequest{
-			Folder: shown.Folder, Fingerprint: shown.Fingerprint, Identity: shown.Rows[1].Identity, Outcome: api.CheckFailed, Reason: "it is shut",
-		})
-
-		return err
-	}
-
 	s.mustMove("Done")
-
-	stored := s.count(domain.EventCheckRecorded)
-	if err := pass(); err == nil || !strings.Contains(err.Error(), "the spec is closed") || s.count(domain.EventCheckRecorded) != stored {
-		t.Fatalf("closed: %v", err)
-	}
-
 	s.mustMove("Developer")
 
-	if err := pass(); err != nil {
-		t.Fatalf("taken back, before its new plan: %v", err)
+	if err := s.giveG1(shown); err != nil {
+		t.Fatal(err)
 	}
 }
 
