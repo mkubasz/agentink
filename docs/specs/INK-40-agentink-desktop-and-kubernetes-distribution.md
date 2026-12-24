@@ -158,6 +158,7 @@ These are future verification scenarios, not recorded passes. Use synthetic data
 - Confirm the product spelling and whether `agentik` is intentional for both cluster and namespace. Authentik integration is not assumed.
 - Confirm the minimum Pop!_OS/Ubuntu versions, CPU architectures, Flatpak application ID, signing ownership and whether APT requires a hosted repository.
 - Confirm whether the requested home location means the existing XDG default or a literal `$HOME/usr/` subdirectory.
+- `agentink-web` is the Kubernetes-only web application and its browser must support WebGPU (ADR 0046). Define the cluster-mode switch in the hub and the panel's "browser not supported" screen when `navigator.gpu` is missing, and say what WebGPU is used for.
 - Select the first distributable job, worker transport, and recovery policy. Approve the K3s host inventory, storage provider and any shared endpoint before rollout.
 
 ## Plan

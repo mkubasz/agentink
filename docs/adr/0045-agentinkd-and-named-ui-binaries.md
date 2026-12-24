@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-23
 ---
 
-# 0045 — Name the hub `agentinkd` and the UI shells `agentink-tauri`, `agentink-wails`, `agentink-gpui`
+# 0045 — Name the hub `agentinkd` and the UI editions `agentink-tauri`, `agentink-wails`, `agentink-gpui`, `agentink-web`
 
 ## Context
 ADR 0044 named the hub daemon `agentink-service` and the client `agentink-cli`. The hub is already
@@ -20,12 +20,15 @@ The owner wants the daemon short and consistent with the unit name, and each UI 
 - The UI shells are **`agentink-tauri`** (the Tauri executable, formerly `agentink-desktop`),
   **`agentink-wails`** and **`agentink-gpui`**. Package, tarball, menu entry, icon and executable of the
   Tauri shell now share one name.
+- **`agentink-web`** is the fourth edition, the web application for Kubernetes with a WebGPU browser as
+  client (ADR 0046, which also drops the former local web package). It has no executable of its own:
+  `agentinkd` serves the panel. All four editions talk to the same `agentinkd`.
 - Sidecars and neighbours follow: the Tauri `externalBin` and sidecar are `agentinkd` and `agentink-cli`;
   Wails and GPUI look for `agentinkd` next to their executable.
 - It is a clean cut as in ADR 0044: no `agentink-service` or `agentink-desktop` symlinks or wrappers, and
   documentation, specs and ADRs are rewritten to the new names, including the historical ones.
 - **Unchanged:** the systemd unit `agentinkd.service`, the Go module path, the `internal/ink` context, the
-  `AGENTINK_*` variables, the `agentink-web` package and its state directories, `agentink-web-cli`, the
+  `AGENTINK_*` variables, the
   persisted actor strings in existing events, and the spec file name
   `INK-40-agentink-desktop-and-kubernetes-distribution.md` (a document title, not a binary).
 

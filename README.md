@@ -289,36 +289,38 @@ lint and LSP checks, benchmarks, profiling, Delve, and optional SonarQube.
 
 ---
 
+### Programs and editions
+
+| Name | What it is |
+| --- | --- |
+| `agentinkd` | the hub daemon (HTTP API, event log, missions, sandboxes); systemd unit `agentinkd.service` |
+| `agentink-cli` | the command-line client and agent hooks |
+| `agentink-web` | the web application for Kubernetes only (`deploy/k8s`): `agentinkd` serves the panel to a browser with WebGPU; no local package ([ADR 0046](docs/adr/0046-agentink-web-is-the-kubernetes-web-application.md)) |
+| `agentink-tauri` | desktop shell on Tauri (`ui/tauri`) |
+| `agentink-wails` | desktop shell on Wails (`ui/wails`) |
+| `agentink-gpui` | desktop shell on GPUI (`ui/gpui`) |
+
+See [ADR 0045](docs/adr/0045-agentinkd-and-named-ui-binaries.md).
+
 ### Linux amd64 installers
 
 Run `just packages` with the Go and Tauri build dependencies, `curl`, `dpkg-dev`,
 `desktop-file-utils`, `binutils` and `squashfs-tools`. `installer/linux/build.sh`
 downloads a digest-pinned AppImage runtime or accepts `APPIMAGE_RUNTIME`.
-Distribute `.artifacts/packages/linux/ubuntu/install.sh` beside the two `.tar.gz` files. Use a trusted
+Distribute `.artifacts/packages/linux/ubuntu/install.sh` beside the `.tar.gz` file. Use a trusted
 HTTPS base URL or test locally with the following **alternative** methods:
 
 ```sh
 packages=.artifacts/packages/linux/ubuntu
 # Choose one method; use a directory containing a single release.
-sh "$packages/install.sh" web "file://$PWD/$packages"
-sudo apt install ./"$packages"/agentink-web_*_amd64.deb
-./"$packages"/agentink-web-*-linux-amd64.AppImage
+sh "$packages/install.sh" tauri "file://$PWD/$packages"
+sudo apt install ./"$packages"/agentink-tauri_*_amd64.deb
+./"$packages"/agentink-tauri-*-linux-amd64.AppImage
 ```
 
-Replace `web` with `tauri` for the native application. Web listens at
-`http://127.0.0.1:11975`; install only one Web service at a time.
 See [data directories and backups](deploy/README.md#data-directories-and-backups)
 for the full map of profiles, sockets and backup scope.
 
-- Web via curl or AppImage installs into `~/.local/lib/agentink-web`,
-  enables `systemctl --user` unit `agentinkd.service` at login and
-  starts it immediately. Default paths: `~/.config/agentink-web/agentink.env`,
-  `~/.local/state/agentink-web/`, `$XDG_RUNTIME_DIR/agentink-web/agentinkd.sock`.
-  Use `agentink-web-cli status` and `systemctl --user disable --now agentinkd`.
-- Web DEB installs a system unit with `/etc/agentink-web/agentink.env`,
-  `/var/lib/agentink-web/` and `/run/agentink-web/agentinkd.sock`. Use
-  `sudo agentink-web-cli status` and `sudo systemctl restart agentinkd`.
-  This isolated service cannot access private home directories.
 - Tauri runs `agentink-tauri` or the AppImage directly, without systemd.
   Its private sidecar uses an ephemeral port and persists under
   `$XDG_DATA_HOME/com.aispiritlabs.agentink/hub/data` (default data root:

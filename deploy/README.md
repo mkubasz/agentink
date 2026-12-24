@@ -21,18 +21,13 @@ the previous profile was deleted.
 | `agentinkd` directly or `deploy/start-local.sh` | `$XDG_DATA_HOME/agentink`, default `~/.local/share/agentink` | `$XDG_RUNTIME_DIR/agentink.sock`, or `<data>/agentink.sock` if the runtime directory is unset |
 | Tauri desktop (including DEB and AppImage) | `$XDG_DATA_HOME/com.aispiritlabs.agentink/hub/data` | `hub.sock` beside `data/` |
 | Wails / GPUI desktop | `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub/data` or `$XDG_DATA_HOME/com.aispiritlabs.agentink.gpui/hub/data`, respectively | `hub.sock` beside `data/` |
-| Web user service (archive installer or Web AppImage) | `$XDG_STATE_HOME/agentink-web`, default `~/.local/state/agentink-web` | `$XDG_RUNTIME_DIR/agentink-web/agentinkd.sock` |
-| Web system service (DEB) | `/var/lib/agentink-web` | `/run/agentink-web/agentinkd.sock` |
 | System service installed by `deploy/install-systemd.sh` | `/var/lib/agentink` | `/run/agentink/agentinkd.sock` |
 | Desktop preview (`--preview`) | `data/` inside a temporary directory, removed on normal exit | `hub.sock` in the same temporary directory |
 
 On Linux, the listed desktop profiles use `~/.local/share` when
 `XDG_DATA_HOME` is unset. For a directly started `agentinkd`, `--data` and
 `--socket` override `AGENTINK_DATA` and `AGENTINK_SOCKET`, respectively.
-Desktop launchers and packaged Web services supply their own explicit paths.
-The packaged Web service reads settings from
-`$XDG_CONFIG_HOME/agentink-web/agentink.env` (default `~/.config/agentink-web/agentink.env`)
-or `/etc/agentink-web/agentink.env` for the DEB; neither is a data directory.
+Desktop launchers supply their own explicit paths.
 
 | Keep | What it contains |
 | --- | --- |

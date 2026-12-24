@@ -73,7 +73,8 @@ is green (see `docs/specs/README.md`).
 | [0032](0032-cities-are-projects-anchored-to-a-map-place.md) | Cities are projects anchored to a map place | proposed |
 | [0043](0043-named-profiles-per-os-user.md) | Named profiles per OS user | proposed |
 | [0044](0044-rename-ink-and-inkd-binaries.md) | Rename the `ink` and `inkd` binaries to `agentink-cli` and `agentinkd` | proposed |
-| [0045](0045-agentinkd-and-named-ui-binaries.md) | Name the hub `agentinkd` and the UI shells `agentink-tauri`, `agentink-wails`, `agentink-gpui` | proposed |
+| [0045](0045-agentinkd-and-named-ui-binaries.md) | Name the hub `agentinkd` and the UI editions `agentink-tauri`, `agentink-wails`, `agentink-gpui`, `agentink-web` | proposed |
+| [0046](0046-agentink-web-is-the-kubernetes-web-application.md) | `agentink-web` is the Kubernetes-only web application; the local web package goes | proposed |
 | [0035](0035-universal-sandbox-manager-and-driver-contract.md) | Universal sandbox manager, engines, drivers and the `internal/sandboxes` namespace | proposed |
 | [0036](0036-sandbox-catalog-templates-and-the-scout-example.md) | Sandbox catalog: classes, templates, policies, targets, and Scout Lab as an example template | proposed |
 | [0037](0037-sandbox-state-store-sqlite-and-etcd.md) | Sandbox control-plane state: a `StateStore` port with SQLite (default) and etcd adapters | proposed |

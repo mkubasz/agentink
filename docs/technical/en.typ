@@ -265,8 +265,6 @@ The data location depends on how the hub is started, so switching interface can 
   [Start method], [Default data directory (Linux)],
   [Direct `agentinkd`], [`~/.local/share/agentink`],
   [Tauri / Wails / GPUI], [`~/.local/share/com.aispiritlabs.agentink[.wails|.gpui]/hub/data`],
-  [Web as user service], [`~/.local/state/agentink-web`],
-  [Web from DEB (system)], [`/var/lib/agentink-web`],
   [Manual system service], [`/var/lib/agentink`],
 )
 
@@ -467,7 +465,7 @@ The `installer/` directory is grouped by system and distribution. Shared files l
 #tbl((auto, 1fr),
   [Path], [Content],
   [`common/`], [`agentink.env`, `install-release.sh`, `openshell-upgrade.sh`],
-  [`linux/`], [`build.sh` (curl archives, DEB, AppImage, `install.sh`), `install-user.sh`, systemd units, `agentink-web-cli`],
+  [`linux/`], [`build.sh` (curl archives, DEB, AppImage, `install.sh`), `install-user.sh`],
   [`linux/debian`, `linux/archlinux`, `linux/appimage`], [`build-deb.sh` with `postinst`, `prerm`, `postrm`; `PKGBUILD` with `build.sh`; `AppRun` and runtime licence (digest-pinned Type 2 runtime)],
   [`macos/`, `windows/`], [notes only; release binaries through `just release-mac` and `just release-windows`],
 )
@@ -490,7 +488,7 @@ ADR 0027, INK-40. `deploy/k8s/base` (StatefulSet, Service, Ingress, NetworkPolic
 #tbl((auto, auto, auto, auto),
   [Variant], [Linux], [macOS], [Windows],
   [`agentinkd` + `agentink-cli`], [ready], [ready (CGO)], [needs pipe transport],
-  [Web service], [ready (ADR 0042)], [n/a], [n/a],
+  [`agentink-web` (Kubernetes)], [cluster only (ADR 0046)], [n/a], [n/a],
   [Tauri desktop], [build and preview], [build and preview], [possible, IPC missing],
   [Wails / GPUI], [experimental], [not implemented], [not implemented],
   [Python worker], [optional], [optional], [needs verification],

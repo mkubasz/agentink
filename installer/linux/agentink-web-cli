@@ -1,3 +1,0 @@
-#!/bin/sh
-set -eu
-exec "$HOME/.local/lib/agentink-web/agentink-cli" --socket "${XDG_RUNTIME_DIR:?}/agentink-web/agentinkd.sock" "$@"

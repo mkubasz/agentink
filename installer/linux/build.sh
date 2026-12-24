@@ -5,7 +5,6 @@ cd "$(dirname "$0")/../.."
 art=$PWD/.artifacts
 out=$art/packages/linux/ubuntu
 src=$PWD/installer/linux
-common=$PWD/installer/common
 mkdir -p "$out" "$art/install/linux/ubuntu" "$art/release/linux/ubuntu"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -31,59 +30,41 @@ source "$src/debian/build-deb.sh"
 
 mkdir "$tmp/debian"
 printf 'Source: agentink\n' > "$tmp/debian/control"
-for edition in web tauri; do
-    name=agentink-$edition
-    base=$name-$version-linux-amd64
-    app=$tmp/$name.AppDir
-    mkdir "$app"
-    install -m 755 "$release/agentink-cli" "$release/agentinkd" "$app/"
-    install -m 644 LICENSE ACKNOWLEDGMENTS.md "$app/"
-    install -m 755 "$src/install-user.sh" "$app/"
-    install -m 644 ui/tauri/icons/icon.png "$app/icon.png"
-    if [[ $edition == web ]]; then
-        install -m 644 "$common/agentink.env" "$src/agentinkd.user.service" "$app/"
-        install -m 755 "$src/agentink-web-cli" "$app/"
-        title='AgentInk Web Service Installer'
-        command=AppRun
-        terminal=true
-    else
-        install -m 755 "$release/agentink-tauri" "$app/"
-        title=AgentInk
-        command=agentink-tauri
-        terminal=false
-    fi
-    cat > "$app/$name.desktop" <<EOF
+name=agentink-tauri
+base=$name-$version-linux-amd64
+app=$tmp/$name.AppDir
+mkdir "$app"
+install -m 755 "$release/agentink-cli" "$release/agentinkd" "$release/agentink-tauri" "$app/"
+install -m 644 LICENSE ACKNOWLEDGMENTS.md "$app/"
+install -m 755 "$src/install-user.sh" "$app/"
+install -m 644 ui/tauri/icons/icon.png "$app/icon.png"
+cat > "$app/$name.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=$title
-Exec=$command
+Name=AgentInk
+Exec=agentink-tauri
 Icon=$name
-Terminal=$terminal
+Terminal=false
 Categories=Development;
 EOF
-    desktop-file-validate "$app/$name.desktop"
-    strip --strip-unneeded "$app/agentink-cli" "$app/agentinkd"
-    tar -C "$app" -czf "$out/$base.tar.gz" .
-    build_deb
-    install -m 644 "$src/appimage/AppImage.LICENSE" "$app/"
-    install -m 755 "$src/appimage/AppRun" "$app/"
-    ln -s icon.png "$app/$name.png"
-    ln -s icon.png "$app/.DirIcon"
-    mksquashfs "$app" "$tmp/$name.sqfs" -all-root -noappend -no-progress -quiet -comp zstd
-    cat "$tmp/runtime" "$tmp/$name.sqfs" > "$out/$base.AppImage"
-    chmod 755 "$out/$base.AppImage"
-done
+desktop-file-validate "$app/$name.desktop"
+strip --strip-unneeded "$app/agentink-cli" "$app/agentinkd"
+tar -C "$app" -czf "$out/$base.tar.gz" .
+build_deb
+install -m 644 "$src/appimage/AppImage.LICENSE" "$app/"
+install -m 755 "$src/appimage/AppRun" "$app/"
+ln -s icon.png "$app/$name.png"
+ln -s icon.png "$app/.DirIcon"
+mksquashfs "$app" "$tmp/$name.sqfs" -all-root -noappend -no-progress -quiet -comp zstd
+cat "$tmp/runtime" "$tmp/$name.sqfs" > "$out/$base.AppImage"
+chmod 755 "$out/$base.AppImage"
 
 cd "$out"
-web=agentink-web-$version-linux-amd64.tar.gz
 tauri=agentink-tauri-$version-linux-amd64.tar.gz
-sed -e "s/@WEB_FILE@/$web/g" -e "s/@TAURI_FILE@/$tauri/g" \
-    -e "s/@WEB_SHA@/$(sha256sum "$web" | cut -d' ' -f1)/g" \
-    -e "s/@TAURI_SHA@/$(sha256sum "$tauri" | cut -d' ' -f1)/g" \
+sed -e "s/@TAURI_FILE@/$tauri/g" -e "s/@TAURI_SHA@/$(sha256sum "$tauri" | cut -d' ' -f1)/g" \
     "$src/install.sh" > install.sh
 chmod 755 install.sh
-sha256sum install.sh "$web" "$tauri" "${web%.tar.gz}.AppImage" "${tauri%.tar.gz}.AppImage" \
-    agentink-{web,tauri}_"${version}"_amd64.deb > SHA256SUMS
+sha256sum install.sh "$tauri" "${tauri%.tar.gz}.AppImage" "${name}_${version}_amd64.deb" > SHA256SUMS
 
 # Mirror the pieces into the per-purpose layout: installer script and plain binaries.
 install -m 755 install.sh "$art/install/linux/ubuntu/install.sh"

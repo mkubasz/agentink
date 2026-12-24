@@ -227,7 +227,7 @@ Otwórz *Estate Steward* przyciskiem na pasku lub skrótem Ctrl+. / Cmd+. W menu
 #tip([Port nie identyfikuje profilu],[Domyślny Web słucha na 127.0.0.1:11975. Desktop może używać portu przydzielonego przy starcie. Nie kieruj CLI do przypadkowej usługi tylko dlatego, że odpowiada na HTTP.])
 Na macOS Tauri używa WKWebView, na Windows WebView2. Nie jest to potwierdzenie gotowości pakietów na tych platformach. Szczegóły wydań i wymagań zawiera nota `installers.md`.
 #chapter("06   /   SYSTEM","Dane i kopie zapasowe",[Najpierw odczytaj Settings → About → Data directory. Poniżej znajdują się domyślne ścieżki Linuksa, a nie wynik inspekcji Twojego profilu.])
-#rows([Bezpośredni agentinkd],[`~/.local/share/agentink`],[Tauri],[`~/.local/share/com.aispiritlabs.agentink/hub/data`],[Wails / GPUI],[W ścieżce Tauri dodaj `.wails` albo `.gpui` po `agentink`, przed `/hub/data`.],[Web użytkownika],[`~/.local/state/agentink-web`],[Web DEB],[`/var/lib/agentink-web`],[Ręczna usługa],[`/var/lib/agentink`])
+#rows([Bezpośredni agentinkd],[`~/.local/share/agentink`],[Tauri],[`~/.local/share/com.aispiritlabs.agentink/hub/data`],[Wails / GPUI],[W ścieżce Tauri dodaj `.wails` albo `.gpui` po `agentink`, przed `/hub/data`.],[Ręczna usługa],[`/var/lib/agentink`])
 Zmienne XDG mogą zmienić katalogi bazowe. Przy starcie bezpośrednim `--data` i `--socket` mają pierwszeństwo nad odpowiednimi zmiennymi środowiskowymi. Tryb `--preview` jest tymczasowy.
 == Co zachować
 #path([Zatrzymaj zapis],[Skopiuj profil i repozytoria],[Sprawdź odtworzenie])
@@ -257,9 +257,9 @@ Nazwane profile użytkownika opisane w ADR 0043, współdzielenie huba między k
 == Flagi globalne
 Przed nazwą polecenia można wskazać `--socket PATH` (gniazdo wybranej instancji), `--json` (wynik maszynowy dla obsługujących go komend) i `--timeout 30s` (limit czasu). Nie myl limitu wykonania z `--wait`, czyli oczekiwaniem na decyzję właściciela.
 
-Przykład dla usługi Web użytkownika na Linuksie:
+Przykład dla huba uruchomionego bezpośrednio (`deploy/start-local.sh`) na Linuksie:
 
-`agentink-cli --socket "$XDG_RUNTIME_DIR/agentink-web/agentinkd.sock" status`
+`agentink-cli --socket "$XDG_RUNTIME_DIR/agentink.sock" status`
 == Kody zakończenia
 #rows([0   /   1],[Sukces lub błąd wykonania. Adapter hook ma osobną regułę opisaną dalej.],[2   /   3],[Błędne wywołanie lub niedostępność huba, w tym przekroczenie limitu żądania.],[4],[Nie ma jeszcze odpowiedzi. Zachowaj identyfikator pytania zamiast tworzyć duplikat.])
 #tip([Notacja],[W kolejnych tabelach P oznacza identyfikator projektu, ID — identyfikator obiektu w danym wierszu. Zastąp je własnymi wartościami. Znak - zamiast pliku oznacza standardowe wejście tam, gdzie jest obsługiwane.])

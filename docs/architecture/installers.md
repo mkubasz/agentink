@@ -5,9 +5,9 @@ second target needs sits in `installer/common/`.
 
 ```
 installer/
-  common/            agentink.env, install-release.sh, openshell-upgrade.sh
-  linux/             build.sh, install.sh, install-user.sh, systemd units, agentink-web-cli
-    debian/          build-deb.sh (sourced by build.sh), postinst, prerm, postrm
+  common/            install-release.sh, openshell-upgrade.sh
+  linux/             build.sh, install.sh, install-user.sh
+    debian/          build-deb.sh (sourced by build.sh)
     archlinux/       PKGBUILD, build.sh
     appimage/        AppRun, AppImage.LICENSE
   macos/             README (release binaries only)
@@ -21,11 +21,8 @@ installer/
   `install-release`, `openshell-*`); no script path is documented elsewhere.
 - Behaviour and package contents are unchanged by the move (ADR 0023).
 
-## Unit name migration
+## Editions
 
-The systemd units are named `agentinkd.service` (system, user and manual installs). Older installs used
-`agentink-web.service` (DEB and user service) and `agentink.service` (`deploy/install-systemd.sh`). The
-installers move over on their own: the DEB `preinst` stops the old unit and `postinst` carries its enabled
-state to the new one; `install-user.sh` disables and removes the old user unit; `install-systemd.sh`
-refuses to run while either unit is active and then removes the old unit file. Package name, data
-directories and `agentink-web-cli` keep their `agentink-web` names, so no data moves.
+Only the Tauri edition is packaged (ADR 0046). `agentink-web` is the Kubernetes application and is not
+built here; installs of the former local `agentink-web` package are removed with the package manager, and
+the DEB and Arch packages of `agentink-tauri` replace `agentink-desktop`.

@@ -265,8 +265,6 @@ Położenie danych zależy od sposobu uruchomienia huba, więc zmiana interfejsu
   [Sposób uruchomienia], [Domyślny katalog danych (Linux)],
   [Bezpośredni `agentinkd`], [`~/.local/share/agentink`],
   [Tauri / Wails / GPUI], [`~/.local/share/com.aispiritlabs.agentink[.wails|.gpui]/hub/data`],
-  [Web jako usługa użytkownika], [`~/.local/state/agentink-web`],
-  [Web z DEB (systemowy)], [`/var/lib/agentink-web`],
   [Ręczna usługa systemowa], [`/var/lib/agentink`],
 )
 
@@ -467,7 +465,7 @@ Katalog `installer/` jest pogrupowany wg systemu i dystrybucji. Pliki wspólne l
 #tbl((auto, 1fr),
   [Ścieżka], [Zawartość],
   [`common/`], [`agentink.env`, `install-release.sh`, `openshell-upgrade.sh`],
-  [`linux/`], [`build.sh` (archiwa curl, DEB, AppImage, `install.sh`), `install-user.sh`, jednostki systemd, `agentink-web-cli`],
+  [`linux/`], [`build.sh` (archiwa curl, DEB, AppImage, `install.sh`), `install-user.sh`],
   [`linux/debian`, `linux/archlinux`, `linux/appimage`], [`build-deb.sh` z `postinst`, `prerm`, `postrm`; `PKGBUILD` z `build.sh`; `AppRun` i licencja runtime (runtime Type 2 przypięty skrótem)],
   [`macos/`, `windows/`], [tylko notatki; binarki przez `just release-mac` i `just release-windows`],
 )
@@ -490,7 +488,7 @@ ADR 0027, INK-40. `deploy/k8s/base` (StatefulSet, Service, Ingress, NetworkPolic
 #tbl((auto, auto, auto, auto),
   [Wariant], [Linux], [macOS], [Windows],
   [`agentinkd` + `agentink-cli`], [gotowy], [gotowy (CGO)], [wymaga transportu pipe],
-  [Usługa Web], [gotowa (ADR 0042)], [nie dotyczy], [nie dotyczy],
+  [`agentink-web` (Kubernetes)], [tylko klaster (ADR 0046)], [nie dotyczy], [nie dotyczy],
   [Desktop Tauri], [build i podgląd], [build i podgląd], [możliwy, brak IPC],
   [Wails / GPUI], [eksperymentalne], [nie zaimplementowano], [nie zaimplementowano],
   [Worker Python], [opcjonalny], [opcjonalny], [do weryfikacji],

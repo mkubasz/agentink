@@ -2,6 +2,7 @@
 
 - **Status:** proposed
 - **Date:** 2026-12-18
+- **Amended by:** [0046](0046-agentink-web-is-the-kubernetes-web-application.md) (the local Web edition is removed)
 - **Spec:** [INK-40](../specs/INK-40-agentink-desktop-and-kubernetes-distribution.md)
 
 ## Context

@@ -1,6 +1,0 @@
-#!/bin/sh
-set -eu
-# The unit was called agentink-web.service before agentinkd.service: stop it while its file still exists.
-if [ "$1" = upgrade ] && [ -d /run/systemd/system ] && [ -e /usr/lib/systemd/system/agentink-web.service ]; then
-    deb-systemd-invoke stop agentink-web.service || true
-fi

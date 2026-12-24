@@ -2,7 +2,7 @@
 
 `develop` · `1a551b6` · 23 December 2026
 
-Choose **`agentink-tauri`** for the desktop application. `agentink-web` is a separate service, not a prerequisite. The desktop window starts its own local `agentinkd` and loads the built-in panel in the system WebView. Keep `agentink-tauri`, `agentinkd` and `agentink-cli` together, from the same release and architecture. Windows names end in `.exe`.
+Choose **`agentink-tauri`** for the desktop application. `agentink-web` is the Kubernetes web application, not a prerequisite and not installed on a workstation. The desktop window starts its own local `agentinkd` and loads the built-in panel in the system WebView. Keep `agentink-tauri`, `agentinkd` and `agentink-cli` together, from the same release and architecture. Windows names end in `.exe`.
 
 ## Installing a release
 
