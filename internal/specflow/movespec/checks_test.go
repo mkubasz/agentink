@@ -1624,3 +1624,25 @@ func TestMoveSpec_GuardedMeanwhile(t *testing.T) {
 		t.Fatalf("got %v, want a conflict", err)
 	}
 }
+
+// ink sends a result again when it did not hear that the hub has it.
+func TestRecord_SentTwiceStoredOnce(t *testing.T) {
+	t.Parallel()
+
+	s := openShop(t, "developer", guardedFlow, shopPlan)
+	now := s.read("")
+	req := api.RecordCheckRequest{
+		ResultID: eventlog.NewID(time.Now()), Folder: s.repo, Identity: now.Rows[0].Identity,
+		Basis: api.BasisRan, Outcome: api.CheckConfirmed, Fingerprint: now.Fingerprint,
+	}
+
+	for range 2 {
+		if row, err := s.record.Handle(t.Context(), testProject, "INK-7", now.Rows[0].ID, req); err != nil || row.State != api.CheckConfirmed {
+			t.Fatalf("%+v, %v", row, err)
+		}
+	}
+
+	if n := s.count(domain.EventCheckRecorded); n != 1 {
+		t.Fatalf("stored %d times", n)
+	}
+}

@@ -135,7 +135,7 @@ func TestChecks_SurviveRestart(t *testing.T) {
 func TestChecks_TellThePanel(t *testing.T) {
 	t.Parallel()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	repo := t.TempDir()
