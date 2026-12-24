@@ -57,7 +57,8 @@ type specRecord struct {
 	results []checkResult // oldest first
 	plan    *acceptedPlan
 	done    *SpecDoneAcceptedData
-	waivers []*waiver // oldest first
+	waivers []*waiver     // oldest first
+	rounds  []reviewRound // by number
 }
 
 // Checks is what the hub knows about gate rows, folded from the event log. A
@@ -80,36 +81,40 @@ func (c *Checks) Apply(e eventlog.Envelope) error {
 
 	switch e.Type {
 	case EventCheckRecorded:
-		var data CheckRecordedData
-		if err := json.Unmarshal(e.Data, &data); err != nil {
-			return fmt.Errorf("specflow: %s %s: %w", e.Type, e.ID, err)
-		}
-
-		c.change(e.Project, data.SpecID, func(r *specRecord) { r.add(checkResult{data, at}) })
+		return fold(e, func(data CheckRecordedData) {
+			c.change(e.Project, data.SpecID, func(r *specRecord) { r.add(checkResult{data, at}) })
+		})
 	case EventSpecPlanAccepted:
-		var data SpecPlanAcceptedData
-		if err := json.Unmarshal(e.Data, &data); err != nil {
-			return fmt.Errorf("specflow: %s %s: %w", e.Type, e.ID, err)
-		}
-
-		c.change(e.Project, data.SpecID, func(r *specRecord) { r.plan, r.done = &acceptedPlan{data, at}, nil })
+		return fold(e, func(data SpecPlanAcceptedData) {
+			c.change(e.Project, data.SpecID, func(r *specRecord) { r.plan, r.done = &acceptedPlan{data, at}, nil })
+		})
 	case EventSpecDoneAccepted:
-		var data SpecDoneAcceptedData
-		if err := json.Unmarshal(e.Data, &data); err != nil {
-			return fmt.Errorf("specflow: %s %s: %w", e.Type, e.ID, err)
-		}
-
-		c.change(e.Project, data.SpecID, func(r *specRecord) { r.done = &data })
+		return fold(e, func(data SpecDoneAcceptedData) {
+			c.change(e.Project, data.SpecID, func(r *specRecord) { r.done = &data })
+		})
 	case EventCheckWaiverAsked:
-		var data CheckWaiverAskedData
-		if err := json.Unmarshal(e.Data, &data); err != nil {
-			return fmt.Errorf("specflow: %s %s: %w", e.Type, e.ID, err)
-		}
-
-		c.change(e.Project, data.SpecID, func(r *specRecord) { c.asked[data.QuestionID] = r.ask(data, at) })
+		return fold(e, func(data CheckWaiverAskedData) {
+			c.change(e.Project, data.SpecID, func(r *specRecord) { c.asked[data.QuestionID] = r.ask(data, at) })
+		})
+	case EventReviewRoundRecorded:
+		return fold(e, func(data ReviewRoundRecordedData) {
+			c.change(e.Project, data.SpecID, func(r *specRecord) { r.review(data, at) })
+		})
 	case eventAnswerConfirmed, eventQuestionWithdrawn:
 		return c.answer(e, at)
 	}
+
+	return nil
+}
+
+// fold hands over the payload of an event that is about a spec.
+func fold[T any](e eventlog.Envelope, do func(T)) error {
+	var data T
+	if err := json.Unmarshal(e.Data, &data); err != nil {
+		return fmt.Errorf("specflow: %s %s: %w", e.Type, e.ID, err)
+	}
+
+	do(data)
 
 	return nil
 }
@@ -118,7 +123,7 @@ func (c *Checks) Apply(e eventlog.Envelope) error {
 // rows show.
 func ChangesChecks(event string) bool {
 	switch event {
-	case EventCheckRecorded, EventCheckWaiverAsked, EventSpecPlanAccepted, EventSpecDoneAccepted:
+	case EventCheckRecorded, EventCheckWaiverAsked, EventSpecPlanAccepted, EventSpecDoneAccepted, EventReviewRoundRecorded:
 		return true
 	default:
 		return false
@@ -256,39 +261,20 @@ func (c *Checks) Open(ctx context.Context, proj api.Project, folder, specID stri
 	ctx, cancel := context.WithTimeout(ctx, gitLimit)
 	defer cancel()
 
-	if folder == "" {
-		folder = c.lastFolder(proj, specID)
-	}
-
-	if !filepath.IsAbs(folder) {
-		return SpecCheckout{}, fmt.Errorf("%w: %q is not an absolute path", ErrNotACheckout, folder)
-	}
-
-	where, err := gitrepo.CheckoutOf(ctx, folder, proj.Path)
+	found, err := c.find(ctx, proj, folder, specID)
 	if err != nil {
-		return SpecCheckout{}, fmt.Errorf("%w: %w", ErrNotACheckout, err)
+		return SpecCheckout{}, err
 	}
 
-	at := SpecCheckout{Project: proj.Slug, Root: where.Root}
-	dir := filepath.Join(where.Root, filepath.FromSlash(where.Prefix))
-	specs := specguard.SpecsDir(proj.SpecsDir)
+	where := found.where
+	at := SpecCheckout{Project: proj.Slug, Root: where.Root, Spec: found.spec, Plan: specguard.ReadPlan(found.text)}
 
-	rel, text, err := specguard.FindSpec(dir, specs, specID)
-	if errors.Is(err, specguard.ErrNoSpec) {
-		return SpecCheckout{}, fmt.Errorf("%w: %s in %s", ErrNotFound, specID, dir)
-	} else if err != nil {
-		return SpecCheckout{}, fmt.Errorf("specflow: %w", err)
-	}
-
-	at.Spec, _ = ParseSpecFile(proj.Slug, rel, []byte(text), false)
-	at.Plan = specguard.ReadPlan(text)
-
-	if err := at.readSettings(proj, dir); err != nil {
+	if err := at.readSettings(proj, found.dir); err != nil {
 		return SpecCheckout{}, err
 	}
 
 	if at.Ignore = at.Settings.Ignore; len(at.Ignore) == 0 {
-		at.Ignore = []string{where.Prefix + specs + "/"}
+		at.Ignore = []string{where.Prefix + specguard.SpecsDir(proj.SpecsDir) + "/"}
 	}
 
 	at.Rows = at.rowsOf(c.held(at, at.done()).done)
@@ -302,6 +288,52 @@ func (c *Checks) Open(ctx context.Context, proj api.Project, folder, specID stri
 	}
 
 	return at, nil
+}
+
+// ReadSpec reads the spec alone, from the folder Open would look in.
+func (c *Checks) ReadSpec(ctx context.Context, proj api.Project, folder, specID string) (ParsedSpec, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitLimit)
+	defer cancel()
+
+	found, err := c.find(ctx, proj, folder, specID)
+
+	return found.spec, err
+}
+
+// foundSpec is a spec's file and the checkout it lies in.
+type foundSpec struct {
+	where gitrepo.Checkout
+	dir   string // the project's folder in the checkout
+	text  string
+	spec  ParsedSpec
+}
+
+func (c *Checks) find(ctx context.Context, proj api.Project, folder, specID string) (foundSpec, error) {
+	if folder == "" {
+		folder = c.lastFolder(proj, specID)
+	}
+
+	if !filepath.IsAbs(folder) {
+		return foundSpec{}, fmt.Errorf("%w: %q is not an absolute path", ErrNotACheckout, folder)
+	}
+
+	where, err := gitrepo.CheckoutOf(ctx, folder, proj.Path)
+	if err != nil {
+		return foundSpec{}, fmt.Errorf("%w: %w", ErrNotACheckout, err)
+	}
+
+	dir := filepath.Join(where.Root, filepath.FromSlash(where.Prefix))
+
+	rel, text, err := specguard.FindSpec(dir, specguard.SpecsDir(proj.SpecsDir), specID)
+	if errors.Is(err, specguard.ErrNoSpec) {
+		return foundSpec{}, fmt.Errorf("%w: %s in %s", ErrNotFound, specID, dir)
+	} else if err != nil {
+		return foundSpec{}, fmt.Errorf("specflow: %w", err)
+	}
+
+	spec, _ := ParseSpecFile(proj.Slug, rel, []byte(text), false)
+
+	return foundSpec{where: where, dir: dir, text: text, spec: spec}, nil
 }
 
 // lastFolder is where the spec's newest result was made, or the project's own folder.

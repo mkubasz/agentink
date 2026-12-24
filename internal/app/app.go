@@ -68,6 +68,7 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/movespec"
 	"github.com/mkubasz/agentink/internal/specflow/obsidianbackup"
 	"github.com/mkubasz/agentink/internal/specflow/recordcheck"
+	"github.com/mkubasz/agentink/internal/specflow/recordreview"
 	"github.com/mkubasz/agentink/internal/specflow/registerspec"
 	"github.com/mkubasz/agentink/internal/specflow/setlevel"
 	"github.com/mkubasz/agentink/internal/specflow/syncworkspace"
@@ -105,6 +106,7 @@ type App struct {
 	checks               *specdomain.Checks
 	recordCheck          *recordcheck.Handler
 	acceptPlan           *acceptplan.Handler
+	recordReview         *recordreview.Handler
 	profiles             *agentsdomain.ProfilesCatalog
 	skills               *agentsdomain.SkillsCatalog
 	runtime              agentsdomain.Runtime
@@ -211,6 +213,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.withdraw = withdrawquestion.New(a.bus, a.questions, nil)
 	a.recordCheck = recordcheck.New(a.bus, a.registry, a.checks, a.ask, nil)
 	a.acceptPlan = acceptplan.New(a.bus, a.registry, a.checks, nil)
+	a.recordReview = recordreview.New(a.bus, a.registry, a.checks, nil)
 	a.worldSel = worldsdomain.NewSelection()
 	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
@@ -843,6 +846,8 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/projects/{slug}/specs/{id}/checks/{row}/waiver", http.HandlerFunc(a.recordCheck.HandleWaive))
 	mux.Handle("POST /v1/projects/{slug}/specs/{id}/checks/plan", a.acceptPlan)
 	mux.Handle("POST /v1/projects/{slug}/specs/{id}/checks/ready", http.HandlerFunc(a.acceptPlan.ServeReady))
+	mux.Handle("POST /v1/projects/{slug}/specs/{id}/review-rounds", a.recordReview)
+	mux.Handle("GET /v1/projects/{slug}/specs/{id}/review-report", http.HandlerFunc(a.recordReview.ServeReport))
 	mux.Handle("POST /v1/projects/{slug}/specs", registerspec.New(a.bus, a.registry, a.scanner, nil))
 	mux.Handle("GET /v1/plans", http.HandlerFunc(a.scanner.HandleListPlans))
 	mux.Handle("POST /v1/workspace/refresh", http.HandlerFunc(a.scanner.HandleRefresh))

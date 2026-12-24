@@ -1,0 +1,7 @@
+{
+  "scope": "delta",
+  "model": "opus",
+  "findings": [
+    {"id": "1", "severity": "note", "title": "The message could name the day", "where": "hours.sh:5", "outcome": "follow_up"}
+  ]
+}

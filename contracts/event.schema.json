@@ -25,7 +25,7 @@
         "ReviewCommentPut", "ReviewCommentRemoved", "ReviewFinished",
         "ReviewDelivered", "ReviewDeliveryFailed",
         "WorldSelected",
-        "CheckRecorded", "CheckWaiverAsked", "SpecPlanAccepted", "SpecDoneAccepted"
+        "CheckRecorded", "CheckWaiverAsked", "SpecPlanAccepted", "SpecDoneAccepted", "ReviewRoundRecorded"
       ]
     },
     "at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" },

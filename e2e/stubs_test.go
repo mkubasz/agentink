@@ -268,7 +268,7 @@ func fakeWorker(t *testing.T) *httptest.Server {
 
 		_ = os.WriteFile(filepath.Join(req.PageDir, "ocr.json"), body, 0o600)
 
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", e2eJSONType)
 		_, _ = w.Write(body)
 	})
 
@@ -282,7 +282,7 @@ func callWorker(url, pageDir, device string) (map[string]any, error) {
 	body, _ := json.Marshal(map[string]string{"page_dir": pageDir, "device": device, "engine": "stub"})
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, url+"/v1/recognize", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", e2eJSONType)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

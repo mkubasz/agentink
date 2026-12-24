@@ -435,11 +435,12 @@ func assertINK4DuckDBRebuild(t *testing.T, dataDir, missionID string) {
 const (
 	e2eModeOff           = "off"
 	e2eHeaderContentType = "Content-Type"
+	e2eJSONType          = "application/json"
 )
 
 func loopbackHeaders(webURL string) map[string]string {
 	return map[string]string{
-		e2eHeaderContentType: "application/json",
+		e2eHeaderContentType: e2eJSONType,
 		"Origin":             webURL,
 		"Sec-Fetch-Site":     "same-origin",
 	}

@@ -47,10 +47,14 @@ export function createSpecDialogController(ctx) {
     sel.value = chosen;
   }
 
-  function renderSpecDialog(d) {
+  function standing(d) {
     const wf = workflowForProject(d.project);
     const currentStage = findWorkflowStage(wf, d.column) || findWorkflowStage(wf, d.step);
-    const isTerminal = Boolean(currentStage?.terminal || d.status === 'done');
+    return { wf, currentStage, isTerminal: Boolean(currentStage?.terminal || d.status === 'done') };
+  }
+
+  function renderSpecDialog(d) {
+    const { wf, currentStage, isTerminal } = standing(d);
 
     const titleNode = document.getElementById('s-dialog-title');
     if (titleNode) {
@@ -258,7 +262,7 @@ export function createSpecDialogController(ctx) {
       const agentCtxEl = document.getElementById('s-agent-context');
       if (agentCtxEl) agentCtxEl.open = false;
       if (dialog && !dialog.open) dialog.showModal();
-      void specChecks.show(detail.project, detail.id);
+      void specChecks.show(detail.project, detail.id, standing(detail).isTerminal);
     } catch (err) {
       showBanner(tx(`Could not open spec ${id}: ${err.message}`, `Nie udało się otworzyć speca ${id}: ${err.message}`), 'error');
     }

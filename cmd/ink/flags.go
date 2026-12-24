@@ -14,6 +14,8 @@ var valueTakingFlags = map[string]bool{
 	keyProject:        true,
 	"spec-id":         true,
 	"round-id":        true,
+	"round":           true,
+	"findings":        true,
 	"plan-id":         true,
 	keyArea:           true,
 	"tag":             true,

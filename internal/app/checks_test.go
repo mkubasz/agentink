@@ -164,6 +164,17 @@ func TestChecks_TellThePanel(t *testing.T) {
 	writeFile(t, repo, "app.txt", "closed\n")
 	waiveRow(t, c, repo, "G1")
 	waitForSSEEvent(t, heard, "spec_checks_changed", testProject)
+
+	round := api.ReviewRoundRequest{Folder: repo, Round: 1, Scope: api.ReviewFull, Model: "opus", Findings: []api.ReviewFinding{}}
+	if _, err := c.ReviewRound(ctx, testProject, "SHOP-1", round); err != nil {
+		t.Fatal(err)
+	}
+
+	waitForSSEEvent(t, heard, "spec_checks_changed", testProject)
+
+	if got, err := c.ReviewReport(ctx, testProject, "SHOP-1"); err != nil || len(got.Rounds) != 1 {
+		t.Fatalf("report: %+v, %v", got, err)
+	}
 }
 
 // What only the owner may do has no route that an agent can reach.

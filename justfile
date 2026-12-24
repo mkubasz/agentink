@@ -742,6 +742,8 @@ qa-checks port="18093": build
     "${ink[@]}" check run SHP-21 G3
     echo "Sunday is not decided" >> hours.txt
     "${ink[@]}" check run SHP-21 G1 G2 || true
+    for n in 1 2; do "${ink[@]}" check review SHP-19 --round "$n" --findings "reviews/round-$n.json"; done
+    echo "- $(date '+%Y-%m-%d %H:%M') — gate red: G2, G3" >> docs/specs/SHP-19-door-that-opens.md
     echo "SHP-21 is at http://127.0.0.1:{{port}}/ ; its code is $shop/hours.txt ; Ctrl-C ends and removes it"
     wait "$hub"
 

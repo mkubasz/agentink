@@ -246,7 +246,7 @@ func assertWebPanelAndSecurity(t *testing.T, webURL string) {
 
 	// Cross-origin POST rejected with 403.
 	csrfResp := doHTTP(t, http.MethodPost, webURL+"/v1/workspace/refresh", strings.NewReader(`{}`), map[string]string{
-		e2eHeaderContentType: "application/json",
+		e2eHeaderContentType: e2eJSONType,
 		"Origin":             "http://evil.example",
 		"Sec-Fetch-Site":     "cross-site",
 	})
@@ -327,7 +327,7 @@ func runWaitAskAndBrowserConfirm(t *testing.T, ink string, env []string, repo, w
 	payload := `{"question_rev":1,"fields":{"choice":{"kind":"choice","value":"A","confidence":1,"confirmed":true}},"words":"` + e2eSecretWords + `","actor":"owner"}`
 
 	ansResp := doHTTP(t, http.MethodPost, webURL+"/v1/questions/"+qID+"/answer", strings.NewReader(payload), map[string]string{
-		"Content-Type":   "application/json",
+		"Content-Type":   e2eJSONType,
 		"Origin":         webURL,
 		"Sec-Fetch-Site": "same-origin",
 	})

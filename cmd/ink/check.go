@@ -35,7 +35,7 @@ const (
 
 func (c *cli) check(args []string) error {
 	if len(args) == 0 {
-		return usageError{"check needs a subcommand: plan, run, status, ready, waive or seen"}
+		return usageError{"check needs a subcommand: plan, run, status, ready, waive, seen or review"}
 	}
 
 	switch args[0] {
@@ -51,6 +51,8 @@ func (c *cli) check(args []string) error {
 		return c.checkWaive(args[1:])
 	case "seen":
 		return c.checkSeen(args[1:])
+	case "review":
+		return c.checkReview(args[1:])
 	default:
 		return usageError{fmt.Sprintf("unknown check subcommand %q", args[0])}
 	}

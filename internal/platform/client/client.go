@@ -402,6 +402,20 @@ func (c *Client) WaiveCheck(ctx context.Context, project, id, row string, req ap
 	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/"+url.PathEscape(row)+"/waiver", req, &out)
 }
 
+// ReviewRound hands over one review round and returns what the rounds so far were worth.
+func (c *Client) ReviewRound(ctx context.Context, project, id string, req api.ReviewRoundRequest) (api.ReviewReport, error) {
+	var out api.ReviewReport
+
+	return out, c.call(ctx, http.MethodPost, specPath(project, id)+"/review-rounds", req, &out)
+}
+
+// ReviewReport is what the reviews of a spec's code found and missed.
+func (c *Client) ReviewReport(ctx context.Context, project, id string) (api.ReviewReport, error) {
+	var out api.ReviewReport
+
+	return out, c.call(ctx, http.MethodGet, specPath(project, id)+"/review-report", nil, &out)
+}
+
 // AcceptPlan stores the spec's plan in the checkout in folder as accepted.
 func (c *Client) AcceptPlan(ctx context.Context, project, id, folder string) (api.ReadyResponse, error) {
 	var out api.ReadyResponse
@@ -416,8 +430,10 @@ func (c *Client) Ready(ctx context.Context, project, id string, req api.ReadyReq
 	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/ready", req, &out)
 }
 
-func checksPath(project, id string) string {
-	return "/v1/projects/" + url.PathEscape(project) + "/specs/" + url.PathEscape(id) + "/checks"
+func checksPath(project, id string) string { return specPath(project, id) + "/checks" }
+
+func specPath(project, id string) string {
+	return "/v1/projects/" + url.PathEscape(project) + "/specs/" + url.PathEscape(id)
 }
 
 // RegisterSpec makes the hub read a spec file written in the project.

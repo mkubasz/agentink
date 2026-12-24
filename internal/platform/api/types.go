@@ -401,6 +401,72 @@ type SpecChecks struct {
 	Closed bool `json:"closed,omitempty"`
 }
 
+// The scope of a review round, how much a finding weighs, and what became of it.
+const (
+	ReviewFull  = "full"
+	ReviewDelta = "delta"
+
+	SeverityBlocks = "blocks"
+	SeverityShould = "should"
+	SeverityNote   = "note"
+
+	FindingFixed        = "fixed"
+	FindingAcceptedRisk = "accepted_risk"
+	FindingFollowUp     = "follow_up"
+	FindingNotReal      = "not_real"
+	FindingSpecConflict = "spec_conflict"
+	FindingOpen         = "open"
+)
+
+// ReviewFinding is one thing a reviewer said about the code.
+type ReviewFinding struct {
+	ID       string `json:"id"`
+	Severity string `json:"severity"`
+	Title    string `json:"title"`
+	Where    string `json:"where,omitempty"`
+	Outcome  string `json:"outcome"`
+}
+
+// ReviewRoundRequest is POST /v1/projects/{slug}/specs/{id}/review-rounds. The
+// same round sent again replaces the earlier one.
+type ReviewRoundRequest struct {
+	Folder   string          `json:"folder"`
+	Round    int             `json:"round"`
+	Scope    string          `json:"scope"`
+	Model    string          `json:"model"`
+	Findings []ReviewFinding `json:"findings"`
+}
+
+// ReviewRound is a round as the report counts it.
+type ReviewRound struct {
+	Round  int       `json:"round"`
+	Scope  string    `json:"scope"`
+	Model  string    `json:"model"`
+	At     time.Time `json:"at"`
+	Blocks int       `json:"blocks"`
+	Should int       `json:"should"`
+	Notes  int       `json:"notes"`
+}
+
+// ReviewReport is GET /v1/projects/{slug}/specs/{id}/review-report. With no
+// Rounds nothing was handed over, which is not a review that found nothing.
+type ReviewReport struct {
+	Project string        `json:"project"`
+	SpecID  string        `json:"spec_id"`
+	Rounds  []ReviewRound `json:"rounds"`
+	Blocks  int           `json:"blocks"`
+	Should  int           `json:"should"`
+	Notes   int           `json:"notes"`
+	// Right were fixed, taken as a risk or put off; Wrong were not real or against a decision.
+	Right int `json:"right"`
+	Wrong int `json:"wrong"`
+	Open  int `json:"open"`
+	// CleanAt is when a round first left nothing open that blocks or should be
+	// fixed; nil when none did. Missed are the rows that failed after it.
+	CleanAt *time.Time `json:"clean_at,omitempty"`
+	Missed  []string   `json:"missed,omitempty"`
+}
+
 // AcceptPlanRequest is POST /v1/projects/{slug}/specs/{id}/checks/plan.
 type AcceptPlanRequest struct {
 	Folder string `json:"folder"`

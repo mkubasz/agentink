@@ -60,6 +60,15 @@ const STR = {
     gone: (id) => `${id} is no longer in the plan, so nothing was kept.`,
     kept: (id) => `Your result for ${id} is kept.`,
     heard: 'Something changed while you were writing. Read again to see it.',
+    reviews: 'What the reviews were worth',
+    noRounds: 'No review round was handed over, so there is nothing to count.',
+    round: (r) => `Round ${r.round}: ${r.blocks} blocks, ${r.should} should, ${r.notes} notes`,
+    scopes: { full: 'full', delta: 'delta' },
+    worth: (r) => `Findings: right ${r.right} · wrong ${r.wrong} · still open ${r.open}`,
+    missed: (rows) => `Failed after a clean round: ${rows}`,
+    nothingMissed: 'Nothing failed after a clean round.',
+    noClean: 'No round ended clean, so nothing can be said about what they missed.',
+    reviewsUnread: (why) => `The reviews could not be read: ${why}`,
   },
   pl: {
     states: { 'not run': 'nieuruchomione', confirmed: 'potwierdzone', failed: 'nie przeszło', stale: 'nieaktualne', waived: 'odpuszczone przez właściciela' },
@@ -108,6 +117,15 @@ const STR = {
     gone: (id) => `${id} nie ma już w planie, więc nic nie zapisano.`,
     kept: (id) => `Twój wynik dla ${id} jest zapisany.`,
     heard: 'Coś się zmieniło w trakcie pisania. Odczytaj ponownie, żeby to zobaczyć.',
+    reviews: 'Co dały recenzje',
+    noRounds: 'Nie przekazano żadnej rundy recenzji, więc nie ma czego liczyć.',
+    round: (r) => `Runda ${r.round}: blokujących ${r.blocks}, do poprawy ${r.should}, uwag ${r.notes}`,
+    scopes: { full: 'pełna', delta: 'zmiany od poprzedniej' },
+    worth: (r) => `Znalezione: trafnych ${r.right} · nietrafnych ${r.wrong} · otwartych ${r.open}`,
+    missed: (rows) => `Nie przeszło po czystej rundzie: ${rows}`,
+    nothingMissed: 'Po czystej rundzie wszystko przeszło.',
+    noClean: 'Żadna runda nie skończyła się czysto, więc nie wiadomo, co umknęło.',
+    reviewsUnread: (why) => `Nie udało się odczytać recenzji: ${why}`,
   },
 };
 
@@ -147,8 +165,9 @@ export function refusalView(el, body) {
 }
 
 export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown, openQuestionDialog }) {
-  let spec = null; // the spec in the window: project, id
+  let spec = null; // the spec in the window: project, id, whether it is done
   let data = null; // SpecChecks as last read
+  let report = null; // ReviewReport as last read, for a spec that is done, or the error
   let failure = ''; // why it could not be read
   let form = null; // the owner's result being written: row, reason, error, sending, input
   let seq = 0; // the newest read; an older answer is dropped
@@ -158,7 +177,7 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
   const unfolded = new Set(); // rows whose details are open
 
   const text = () => STR[language()];
-  const url = (rest = '') => `/v1/projects/${encodeURIComponent(spec.project)}/specs/${encodeURIComponent(spec.id)}/checks${rest}`;
+  const url = (rest) => `/v1/projects/${encodeURIComponent(spec.project)}/specs/${encodeURIComponent(spec.id)}/${rest}`;
   const say = (words) => { document.getElementById('s-checks-note').textContent = words; };
 
   function place(name, node) {
@@ -176,7 +195,8 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
     places = new Map();
     const t = text();
     setChildren(root, ...head(t), data && !data.rows?.length ? el('p', { class: 'mono-meta' }, t.none) : null,
-      data?.rows?.length ? el('ul', { class: 'check-list' }, ...data.rows.map((r) => rowView(t, r))) : null);
+      data?.rows?.length ? el('ul', { class: 'check-list' }, ...data.rows.map((r) => rowView(t, r))) : null,
+      ...reportView(t));
     if (!held || !places.has(held)) return;
     places.get(held).focus();
     if (caret !== null) places.get(held).setSelectionRange?.(caret, caret);
@@ -192,6 +212,22 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
     if (data.nested?.length) lines.push(t.nested(data.nested.join(', ')));
     return [
       el('div', { class: 'check-head' }, ...lines.map((words) => el('span', { class: 'mono-meta' }, words)), questionButton(t, 'plan', data.plan_waiver), again),
+    ];
+  }
+
+  /* No round handed over is not a review that found nothing, so nothing is counted then. */
+  function reportView(t) {
+    if (!report) return [];
+    const heading = el('h3', { class: 'field-label' }, t.reviews);
+    if (report instanceof Error) return [heading, el('p', { class: 'form-error' }, t.reviewsUnread(report.message))];
+    if (!report.rounds?.length) return [heading, el('p', { class: 'mono-meta' }, t.noRounds)];
+    const missed = report.missed?.length ? t.missed(report.missed.join(', ')) : t.nothingMissed;
+    return [
+      heading,
+      el('ul', { class: 'check-list' }, ...report.rounds.map((r) => el('li', {},
+        t.round(r), ' ', el('span', { class: 'mono-meta' }, [t.scopes[r.scope] ?? r.scope, r.model, when(r.at)].filter(Boolean).join(' · '))))),
+      el('div', {}, t.worth(report)),
+      el('div', { class: 'check-note' }, report.clean_at ? missed : t.noClean),
     ];
   }
 
@@ -307,7 +343,7 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
     mine.error = '';
     mine.sending = true;
     const body = { folder: data.folder, fingerprint: data.fingerprint, identity: row.identity, outcome: event.submitter?.value ?? 'confirmed', reason };
-    const path = url(`/${encodeURIComponent(row.id)}/pass`);
+    const path = url(`checks/${encodeURIComponent(row.id)}/pass`);
     draw();
     try {
       await apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), timeoutMs: READ_TIMEOUT_MS });
@@ -342,26 +378,23 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
     const mine = ++seq;
     reading = true;
     missed = false;
-    let got = null;
-    let why = '';
-    try {
-      got = await apiFetch(url(), { timeoutMs: READ_TIMEOUT_MS });
-    } catch (err) {
-      why = err.message;
-    }
+    const read = (rest) => apiFetch(url(rest), { timeoutMs: READ_TIMEOUT_MS }).catch((err) => err);
+    const [rows, reviews] = await Promise.all([read('checks'), spec.done ? read('review-report') : null]);
     if (mine !== seq) return;
     reading = false;
-    data = got;
-    failure = why;
+    data = rows instanceof Error ? null : rows;
+    failure = rows instanceof Error ? rows.message : '';
+    report = reviews;
     draw();
     if (missed && !form) await load();
   }
 
   return {
-    /** Draws the rows of a spec that was just opened. */
-    show(project, id) {
-      spec = { project, id };
+    /** Draws the rows of a spec that was just opened, and what its reviews were worth once it is done. */
+    show(project, id, done = false) {
+      spec = { project, id, done };
       data = null;
+      report = null;
       failure = '';
       form = null;
       unfolded.clear();

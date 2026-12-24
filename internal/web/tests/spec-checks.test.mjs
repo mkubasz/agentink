@@ -45,7 +45,7 @@ const checks = (over = {}) => ({
 const settled = () => new Promise((done) => setImmediate(done));
 
 /* A window on a spec whose hub gives `answers` in turn, the last one again and again. */
-async function open(t, answers, { lang = 'en', post } = {}) {
+async function open(t, answers, { lang = 'en', post, report } = {}) {
   const byId = installDocument(t, lang);
   const calls = [];
   const asked = [];
@@ -57,13 +57,17 @@ async function open(t, answers, { lang = 'en', post } = {}) {
     apiFetch: async (url, options = {}) => {
       calls.push({ url, method: options.method ?? 'GET', body: options.body ? JSON.parse(options.body) : undefined });
       if (options.method === 'POST') return post(calls.at(-1));
+      if (url.endsWith('/review-report')) {
+        if (report instanceof Error) throw report;
+        return report;
+      }
       const next = list.length > 1 ? list.shift() : list[0];
       if (next instanceof Error) throw next;
       return next;
     },
   });
   byId('spec-dialog').open = true;
-  await ctrl.show('shop', 'INK-7');
+  await ctrl.show('shop', 'INK-7', Boolean(report));
   const root = byId('s-checks');
   return {
     ctrl, calls, asked, root,
@@ -328,6 +332,69 @@ test('the panel hears that rows changed, and that a question about one was answe
   }
 });
 
+/* ---- the report on the reviews ---- */
+
+const REPORT = {
+  project: 'shop', spec_id: 'INK-7',
+  rounds: [
+    { round: 1, scope: 'full', model: 'opus', at: AT, blocks: 1, should: 4, notes: 0 },
+    { round: 2, scope: 'delta', model: 'sonnet', at: AT, blocks: 0, should: 0, notes: 3 },
+  ],
+  blocks: 1, should: 4, notes: 3, right: 5, wrong: 2, open: 1, clean_at: AT, missed: ['G2', 'G6'],
+};
+const closed = () => checks({ closed: true });
+
+test('a closed spec says what its reviews found, how much was right and what they missed', async (t) => {
+  const w = await open(t, closed(), { report: REPORT });
+  assert.deepEqual(w.calls.map((c) => c.url), ['/v1/projects/shop/specs/INK-7/checks', '/v1/projects/shop/specs/INK-7/review-report']);
+  assert.match(w.text(), /What the reviews were worth/);
+  assert.match(w.text(), /Round 1: 1 blocks, 4 should, 0 notes.*full · opus/);
+  assert.match(w.text(), /Round 2: 0 blocks, 0 should, 3 notes.*delta · sonnet/);
+  assert.match(w.text(), /right 5 · wrong 2 · still open 1/);
+  assert.match(w.text(), /Failed after a clean round: G2, G6/);
+});
+
+test('the same in Polish, and other words when nothing was missed or no round was clean', async (t) => {
+  let w = await open(t, closed(), { report: REPORT, lang: 'pl' });
+  assert.match(w.text(), /Runda 1: blokujących 1, do poprawy 4, uwag 0.*pełna · opus/);
+  assert.match(w.text(), /trafnych 5 · nietrafnych 2 · otwartych 1/);
+  assert.match(w.text(), /Nie przeszło po czystej rundzie: G2, G6/);
+  w = await open(t, closed(), { report: { ...REPORT, missed: undefined } });
+  assert.match(w.text(), /Nothing failed after a clean round/);
+  w = await open(t, closed(), { report: { ...REPORT, missed: undefined, clean_at: undefined } });
+  assert.match(w.text(), /No round ended clean/);
+  assert.doesNotMatch(w.text(), /Nothing failed/);
+});
+
+test('with no round handed over it says so and counts nothing', async (t) => {
+  const w = await open(t, closed(), { report: { project: 'shop', spec_id: 'INK-7', rounds: [], blocks: 0, should: 0, notes: 0, right: 0, wrong: 0, open: 0 } });
+  assert.match(w.text(), /No review round was handed over/);
+  assert.doesNotMatch(w.text(), /right|blocks|clean round/);
+});
+
+test('a report that cannot be read leaves the rows, and rows that cannot be read leave the report', async (t) => {
+  let w = await open(t, closed(), { report: refused(500, 'the disk is full') });
+  assert.match(w.row('G1').textContent, /confirmed/);
+  assert.match(w.text(), /reviews could not be read: the disk is full/);
+  w = await open(t, refused(400, 'not a checkout'), { report: REPORT });
+  assert.match(w.text(), /rows could not be read: not a checkout/);
+  assert.match(w.text(), /right 5/);
+});
+
+test('the report on one spec is gone as soon as another is opened', async (t) => {
+  const w = await open(t, closed(), { report: REPORT });
+  const next = w.ctrl.show('shop', 'INK-8', false);
+  assert.doesNotMatch(w.text(), /right 5/);
+  await next;
+  assert.doesNotMatch(w.text(), /right 5/);
+});
+
+test('a spec that is still being built is not asked for its report', async (t) => {
+  const w = await open(t, checks());
+  assert.equal(w.reads(), 1);
+  assert.doesNotMatch(w.text(), /review/i);
+});
+
 /* ---- a refused move ---- */
 
 const REFUSAL = {
@@ -353,20 +420,30 @@ test('a refused move names what is missing and how to get it', (t) => {
 test('the window of the spec shows that refusal, and reads its rows when it opens', async (t) => {
   const byId = installDocument(t, 'en');
   const shown = [];
-  const wf = { stages: [{ id: 'developer', label: 'Developer', allowed_statuses: ['doing'] }] };
+  let stage = { id: 'developer', label: 'Developer', allowed_statuses: ['doing'] };
+  let status = 'doing';
+  const wf = { stages: [stage] };
   const ctrl = createSpecDialogController({
     state: {}, el, showBanner: assert.fail, refreshAll: async () => {},
-    workflowForProject: () => wf, findWorkflowStage: () => wf.stages[0], stageAllowedStatuses: () => ['doing'],
+    workflowForProject: () => wf, findWorkflowStage: () => stage, stageAllowedStatuses: () => ['doing'],
     visibleSpecTags: () => [], renderInlineMarkdown: (s) => [String(s)], renderMarkdown: (s) => [String(s)],
     openQuestionDialog() {}, openCodeInCodeMirror() {},
     specChecks: { show: async (...spec) => { shown.push(spec); } },
     apiFetch: async (_url, options) => {
       if (options?.method === 'POST') throw Object.assign(new Error(REFUSAL.error), { status: 409, body: REFUSAL });
-      return { project: 'shop', id: 'INK-7', title: 'A shop', step: 'developer', column: 'Developer', status: 'doing', spec_hash: 'h', path: 'docs/specs/INK-7.md' };
+      return { project: 'shop', id: 'INK-7', title: 'A shop', step: 'developer', column: 'Developer', status, spec_hash: 'h', path: 'docs/specs/INK-7.md' };
     },
   });
   await ctrl.openSpecDialog('shop', 'INK-7');
-  assert.deepEqual(shown, [['shop', 'INK-7']]);
+  assert.deepEqual(shown, [['shop', 'INK-7', false]]);
+  stage = { id: 'over', label: 'Over', allowed_statuses: ['doing'], terminal: true };
+  await ctrl.openSpecDialog('shop', 'INK-7');
+  assert.deepEqual(shown.at(-1), ['shop', 'INK-7', true], 'the report belongs to a spec at its last stage');
+  stage = wf.stages[0];
+  status = 'done';
+  await ctrl.openSpecDialog('shop', 'INK-7');
+  assert.deepEqual(shown.at(-1), ['shop', 'INK-7', true], 'or to one that says it is done');
+  status = 'doing';
   await ctrl.submitSpecMove({ preventDefault() {} });
   assert.equal(byId('s-action-error').hidden, false);
   assert.match(byId('s-action-error').textContent, /ink check run INK-7 gate/);

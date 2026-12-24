@@ -867,7 +867,7 @@ func (r *hostRig) call(method, path, payload string) (int, string) {
 	}
 
 	if payload != "" {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", e2eJSONType)
 	}
 
 	resp, err := client.Do(req)

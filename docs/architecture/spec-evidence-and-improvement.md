@@ -66,3 +66,7 @@ flowchart LR
 - A result counts in every checkout with the same files, so a second worktree does not hide the first.
 - Exit code 0 is not enough for a row that names a Go test: with no matching test `go test` exits 0 too.
 - A new browser event has to be listed in `core/sse-worker.js` and `core/realtime.js`.
+- The review report measures "missed" from the first moment a round had no open `blocks` or `should`, by the
+  clock and not by the round's number. It reads `gate red:` lines of the spec's log beside the hub's own
+  results, because a move made in a worktree leaves its red gate only there. No round handed over is said in
+  words, never shown as 0 findings.
