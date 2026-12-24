@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,6 +70,9 @@ func startHub(binary, home string) (*hub, error) {
 				ready <- url
 				break
 			}
+		}
+		if err := scanner.Err(); err != nil {
+			log.Printf("agentinkd output: %v", err)
 		}
 		// Keep the daemon's output flowing after the startup announcement.
 		_, _ = io.Copy(io.Discard, reader)
