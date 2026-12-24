@@ -2,7 +2,7 @@
 id: INK-2
 title: Evidence-backed spec flow
 step: developer
-status: blocked
+status: doing
 mode: session
 level: high
 branch: main
@@ -10,7 +10,7 @@ repo: agentink
 vault: Tickets/INK-2-evidence-backed-spec-flow
 created: 2026-11-03
 updated: 2026-12-24
-tags: [spec/INK-2, step/developer, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/blocked]
+tags: [spec/INK-2, step/developer, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/doing]
 ---
 <!-- spec-card -->
 
@@ -482,7 +482,7 @@ Nie używaj tu `just build`: główny katalog stoi na gałęzi `feat/ink-49-50-m
 
 **Rekomendacja: A.** Testy, sprawdzenie wyścigów i scenariusz całości przechodzą, a bez ustawień z kroku 3 hub nikomu niczego nie zabrania. B ma sens, jeśli wolisz najpierw zobaczyć panel. Powrót: cofnięcie ustawień, potem stary `inkd`; zapisane zdarzenia mu nie przeszkadzają.
 
-**Answer:** —
+**Answer:** „A” — 2026-12-24, Inbox
 
 ## Decisions
 - D1 — Jak przedstawiać pytania właścicielowi? → Wyjaśniać problem, dlaczego warto działać, proponowaną zmianę, przykład i konsekwencje opcji; użyć skills pisania/prezentowania/uczenia i poprawić INK-2 od razu — owner, 2026-11-03: „Jest zbyt mało kontekstu”; „Ma być to efektywne […] ale proste do zrozumienia”. Nie jest to odpowiedź na Q1–Q4.
@@ -514,6 +514,7 @@ Nie używaj tu `just build`: główny katalog stoi na gałęzi `feat/ink-49-50-m
 - D25 — What happens to scoring a prompt with no model? → A, it is removed: no model, no score. Replaces the offline evaluator of ADR 0020's decision 1 — owner, 2026-12-24 (Q24): "A".
 - D26 — What becomes of a closed spec's plan when somebody comes back to it? → A, the close ends the plan: every copy that does not stand at Done needs a new accepted plan, also one that stayed behind; no old row is asked for — owner, 2026-12-24 (Q25): "A".
 - D27 — Is the review of part 1 over after seven rounds? → A, yes: the last fix stays with its tests, and the full review at the end of part 2 reads it — owner, 2026-12-24 (Q26): "A".
+- D28 — Does part 1 go to `main` now? → A, yes: into the local `main` with no push to GitLab; the owner puts the new `inkd` in place and restarts it, then the settings go in — owner, 2026-12-24 (Q27): "A".
 
 ## Log
 - 2026-11-03 14:42 — spec opened on `main` at the owner's request; create the Obsidian workshop first, then compare approaches
@@ -552,3 +553,4 @@ Nie używaj tu `just build`: główny katalog stoi na gałęzi `feat/ink-49-50-m
 - 2026-12-24 16:09 — 1 question waiting on the user (Q25, Inbox round ink2-developer-r1)
 - 2026-12-24 19:29 — answered: Q25 = A
 - 2026-12-24 21:43 — 2 questions waiting on the user (Q26, Q27, Inbox round ink2-developer-r2)
+- 2026-12-24 22:18 — answered: Q26 and Q27 = A; part 1 goes to the local main
