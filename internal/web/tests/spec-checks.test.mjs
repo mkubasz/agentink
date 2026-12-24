@@ -296,6 +296,13 @@ test('a spec that was closed under the open form says that nothing was kept', as
   await settled();
   assert.equal(w.reads(), 5, 'the rows once, then the rows and the report twice: no form holds a read back');
 
+  w = await open(t, [checks(), closed]);
+  button(w.row('G4'), 'Give my own result').listeners.click();
+  const elsewhere = el('button');
+  elsewhere.focus();
+  await w.ctrl.refresh(true);
+  assert.equal(document.activeElement, elsewhere, 'the focus is not taken from where the owner is');
+
   w = await open(t, [checks(), closed], { post: () => { throw refused(409, 'recordcheck: the spec is closed'); } });
   await pass(w, 'G4', 'I looked');
   assert.equal(all(w.root, (n) => n.tagName === 'FORM').length, 0);
@@ -493,6 +500,7 @@ test('a spec closed from its open window shows its report at once', async (t) =>
     openQuestionDialog() {}, openCodeInCodeMirror() {},
     specChecks: { show: async () => {}, refresh: async (...done) => { again.push(done); } },
     apiFetch: async (_url, options) => {
+      if (options?.method === 'POST') assert.equal(options.timeoutMs, 30_000);
       if (options?.method === 'POST') stage = { id: 'done', label: 'Done', allowed_statuses: ['done'], terminal: true };
       return { project: 'shop', id: 'INK-7', title: 'A shop', step: stage.id, column: stage.label, status: 'doing', spec_hash: 'h', path: 'docs/specs/INK-7.md' };
     },

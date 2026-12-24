@@ -182,8 +182,9 @@ Under `/v1/projects/{slug}/specs/{id}`; on the socket and on the web unless said
 | `POST /checks/ready` | `{folder, for, status}` → 200, or 409 (§8) |
 | `POST /checks/{row}/waiver` | `{folder, why, agent, mission_id}` → question id; the open question again when one is waiting |
 | `POST /review-rounds`, `GET /review-report` | §11 |
-| **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, identity, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code or the row's words are no longer the ones the panel showed (an edit under `docs/` changes the words and not the fingerprint), and when the spec is closed: its rows stay as they stood then, and the panel drops an open form and says so |
+| **web only** `POST /checks/{row}/pass` | `{folder, fingerprint, identity, reason, outcome}` → confirmed or failed, basis *owner*; 409 when the code or the row's words are no longer the ones the panel showed (an edit under `docs/` changes the words and not the fingerprint), and when the spec is closed: its rows stay as they stood then, also when the folder is a worktree that stayed behind the close of the registered copy; the panel then drops an open form and says so |
 
+- `ink`'s MCP move takes the spec's hash from the hub right before it moves, as `ink spec move` does.
 - `MoveSpecRequest` gains an optional `folder`. Without it the hub checks the folder of the spec's newest
   result or accepted plan, whichever is later; once the spec is closed, and until there is a new plan, the
   folder where it was closed, which is the registered one for a close by the hub and for a closed spec that
@@ -208,7 +209,8 @@ spec had status `done` in its last stage before the move. On `project/<slug>`:
 the enum of `contracts/event.schema.json`. An older `inkd` MUST still start on such a log.
 
 New browser events `spec_checks_changed` and `improve_changed` MUST be listed in both
-`core/sse-worker.js` and `core/realtime.js`.
+`core/sse-worker.js` and `core/realtime.js`. An open spec is also read again after its `SpecChanged`, so after
+a log line too: the hub does not say there whether a row reads otherwise.
 
 ## 8. What a move asks, and how a refusal reads
 
@@ -242,8 +244,12 @@ copy of the spec, read as the board reads it (a spec with status `todo` is in Ba
   move alone, straight from QA, is known only in the folder it was asked from; the flow always makes two.
   A copy that stayed behind the flow's close goes to Done by merging: the refusal names the folder.
 - A row that was edited after acceptance is *not run*, and the panel says *edited after the plan was accepted*.
-- A closed spec shows the states stored at Done and is never computed again. A move that leaves it done, as
-  a note on its card is, asks for nothing, stores no acceptance and touches neither the close nor a newer plan.
+- A closed spec shows the states stored at Done and is never computed again. A move that leaves it done in
+  the same stage, as a note on its card does, asks for nothing, stores no acceptance and touches neither the
+  close nor a newer plan.
+- In a workflow with two last stages a move from one to the other is a close of its own: it is judged when the
+  target has the guard, by the newest accepted plan, and ends that plan. The spec stays closed meanwhile, so
+  the panel takes no result; a row the owner has to pass needs the spec back in an earlier stage, or a waiver.
 - A spec let through by line 2 or 3 was not judged, so its rows stay computed after the close too. It is
   the newest close all the same: the rows of an earlier one are not shown.
 

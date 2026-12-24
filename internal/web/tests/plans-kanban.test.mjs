@@ -701,6 +701,7 @@ test('kanban-plans controller: collapsed dock renders without inline style on un
     assert.equal(apiCalls.length, 1);
     assert.equal(apiCalls[0].url, '/v1/projects/agentink/specs/INK-12/move');
     assert.equal(apiCalls[0].opts.headers['Content-Type'], 'application/json');
+    assert.equal(apiCalls[0].opts.timeoutMs, 30_000, 'the hub may look at the checkout for longer than the default allows');
 
     // Collapse the Developer column containing INK-12, and switch to List layout
     const collapseDevBtn = els.board.querySelector('.kanban-col[data-stage-id="Developer"] .col-collapse-btn');

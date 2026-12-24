@@ -405,6 +405,34 @@ func TestMoveSpec_BetweenTwoLastStages(t *testing.T) {
 	}
 }
 
+// Taken back by its status alone, a spec leaves its last stage no longer done.
+func TestMoveSpec_ReopenedInTwoMoves(t *testing.T) {
+	t.Parallel()
+
+	flow := strings.Replace(guardedFlow, `"allowed_statuses":["done"]`, `"allowed_statuses":["done","doing"]`, 1)
+	s := openShop(t, "architect", flow, strings.Replace(strings.Replace(shopPlan, localOnly, "", 1), "- [ ] 1.", "- [x] 1.", 1))
+	s.mustMove("Developer")
+	s.confirm("gate")
+	s.confirm("G1")
+	s.mustMove("QA")
+	tree := s.worktree()
+	s.merged(tree)
+
+	if err := s.toAs("Done", domain.StatusDoing); err != nil {
+		t.Fatal(err)
+	}
+
+	s.mustMove("Developer")
+
+	if now := s.read(""); now.Closed || now.Folder == tree {
+		t.Fatalf("closed %v in %s", now.Closed, now.Folder)
+	}
+
+	if got := s.refused("QA"); !slices.Equal(got.Fix, []string{"ink check plan INK-7 --accept"}) {
+		t.Fatalf("refusal: %+v", got)
+	}
+}
+
 // A merged spec that the hub takes back is worked on in the project's own folder,
 // though the worktree of the close is still there.
 func TestMoveSpec_MergedAndReopened(t *testing.T) {
@@ -1622,6 +1650,37 @@ func TestMoveSpec_GuardedMeanwhile(t *testing.T) {
 
 	if err := s.to("Developer"); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("got %v, want a conflict", err)
+	}
+}
+
+// The hub closes the project's own copy. A worktree stays behind, and a result the
+// owner gives to it would change nothing they can see.
+func TestPass_NotBehindTheHubsClose(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	s.worktree()
+
+	shown := s.read("")
+	pass := func() error {
+		_, err := s.record.Pass(t.Context(), testProject, "INK-7", "G1", api.PassCheckRequest{
+			Folder: shown.Folder, Fingerprint: shown.Fingerprint, Identity: shown.Rows[1].Identity, Outcome: api.CheckFailed, Reason: "it is shut",
+		})
+
+		return err
+	}
+
+	s.mustMove("Done")
+
+	stored := s.count(domain.EventCheckRecorded)
+	if err := pass(); err == nil || !strings.Contains(err.Error(), "the spec is closed") || s.count(domain.EventCheckRecorded) != stored {
+		t.Fatalf("closed: %v", err)
+	}
+
+	s.mustMove("Developer")
+
+	if err := pass(); err != nil {
+		t.Fatalf("taken back, before its new plan: %v", err)
 	}
 }
 

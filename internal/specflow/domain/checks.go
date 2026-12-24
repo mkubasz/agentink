@@ -83,11 +83,13 @@ func (r *specRecord) accept(yes SpecDoneAcceptedData) {
 	}
 }
 
-// moved follows the hub's own moves of the spec's file. One that stays where the
-// spec is over, or goes unjudged to another such stage, changes nothing.
+// moved follows the hub's own moves of the spec's file. One that leaves it over,
+// where it is or unjudged in another last stage, changes nothing.
 func (r *specRecord) moved(to SpecChangedData) {
+	over := to.Terminal && strings.EqualFold(to.Status, StatusDone)
+
 	switch {
-	case !to.Terminal && to.WasDone:
+	case to.WasDone && !over:
 		r.takenBack()
 	case to.Terminal && (!to.WasDone || to.Checked):
 		r.arrived(to)
@@ -109,8 +111,8 @@ func (r *specRecord) arrived(to SpecChangedData) {
 	}
 }
 
-// takenBack is a move out of a last stage. It may tell of a close that the hub
-// was not asked about.
+// takenBack is a move after which a spec that was done is not. It may tell of a
+// close that the hub was not asked about.
 func (r *specRecord) takenBack() {
 	switch {
 	case r.closed != nil:
@@ -539,8 +541,25 @@ func (at SpecCheckout) rowsOf(done *SpecDoneAcceptedData) []specguard.Row {
 	return rows
 }
 
-// Closed reports whether the checkout's copy shows what the spec was closed with.
-func (c *Checks) Closed(at SpecCheckout) bool { return c.held(at, at.done()).closed }
+// Closed reports whether the spec is closed for the checkout: its copy shows what
+// it was closed with, or stayed behind a close that the project's own copy shows.
+func (c *Checks) Closed(ctx context.Context, proj api.Project, at SpecCheckout) (bool, error) {
+	held := c.held(at, at.done())
+	if held.closed || held.ended == nil {
+		return held.closed, nil
+	}
+
+	own, err := c.find(ctx, proj, proj.Path, at.Spec.Summary.ID)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+
+	at.Spec, at.Root = own.spec, own.where.Root
+
+	return c.held(at, at.done()).closed, nil
+}
 
 // View is what is known about the spec's rows for the checkout. A closed spec
 // shows what it was closed with.

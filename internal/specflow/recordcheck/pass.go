@@ -29,13 +29,9 @@ func (h *Handler) Pass(ctx context.Context, project, specID, row string, cmd Pas
 		return api.CheckRow{}, fmt.Errorf("%w: %w", errBadReason, err)
 	}
 
-	at, err := h.open(ctx, project, specID, cmd.Folder)
+	at, err := h.openForPass(ctx, project, specID, cmd.Folder)
 	if err != nil {
 		return api.CheckRow{}, err
-	}
-
-	if h.checks.Closed(at) {
-		return api.CheckRow{}, errClosed
 	}
 
 	i, err := rowOf(at, row, cmd.Identity)
@@ -55,6 +51,30 @@ func (h *Handler) Pass(ctx context.Context, project, specID, row string, cmd Pas
 	}
 
 	return h.checks.States(ctx, at)[i], nil
+}
+
+// openForPass is open for a spec that is not closed.
+func (h *Handler) openForPass(ctx context.Context, project, specID, folder string) (domain.SpecCheckout, error) {
+	proj, err := h.projects.Get(project)
+	if err != nil {
+		return domain.SpecCheckout{}, domain.ErrNotFound
+	}
+
+	at, err := h.checks.Open(ctx, proj, folder, specID)
+	if err != nil {
+		return domain.SpecCheckout{}, err //nolint:wrapcheck // the domain's own errors
+	}
+
+	closed, err := h.checks.Closed(ctx, proj, at)
+	if err != nil {
+		return domain.SpecCheckout{}, err //nolint:wrapcheck // the domain's own errors
+	}
+
+	if closed {
+		return domain.SpecCheckout{}, errClosed
+	}
+
+	return at, nil
 }
 
 // HandlePass handles POST /v1/projects/{slug}/specs/{id}/checks/{row}/pass. Only
