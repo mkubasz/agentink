@@ -15,7 +15,7 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0007](0007-worker-as-a-local-service.md) | The Python worker is a local service that `inkd` supervises | accepted |
 | [0008](0008-contracts-validated-not-generated.md) | Contracts: JSON Schema as the source of truth, validated on both sides | accepted |
 | [0009](0009-just-as-the-task-runner.md) | `just` is the task runner | accepted |
-| [0010](0010-evidence-backed-workflow-controller.md) | A Go controller for evidence-backed development workflow | proposed |
+| [0010](0010-evidence-backed-workflow-controller.md) | A Go controller for evidence-backed development workflow | superseded by 0035 |
 | [0011](0011-standalone-hub-with-unbrainrot-integration-boundaries.md) | AgentInk stays a standalone hub and integrates with Unbrainrot by contract | accepted |
 | [0012](0012-browser-hub-domain-duckdb-index-and-direct-answers.md) | Browser-first hub domain, disposable DuckDB index, and direct answers | accepted |
 | [0013](0013-generalized-workflows-agent-runtime-and-batched-rounds.md) | Generalized workflows, runtime-neutral agent dispatch, and batched Clarify rounds | proposed |
@@ -25,7 +25,7 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0017](0017-codemirror6-json-viewer-rich-markdown-and-attachments.md) | Vendored CodeMirror 6 review tool, lazy JSON viewer, rich Markdown, and local attachments | proposed |
 | [0018](0018-steward-estate-agent-and-agnostic-ai-providers.md) | Zarządca Włości (Estate Steward), provider-agnostic AI Providers, and shadcn-inspired UI primitives | proposed |
 | [0019](0019-knowledge-base-duckpgq-decision-graph-and-session-resume.md) | Knowledge Base bounded context (`internal/knowledge/`), DuckPGQ decision graph, and Session Resume | accepted |
-| [0020](0020-orders-bounded-context-and-writable-base-plans.md) | Orders bounded context (`internal/orders/`) and writable Base Plans (`docs/plans/*.md`) | accepted |
+| [0020](0020-orders-bounded-context-and-writable-base-plans.md) | Orders bounded context (`internal/orders/`) and writable Base Plans (`docs/plans/*.md`) | accepted, in part superseded by 0036 |
 | [0021](0021-module-map-lives-in-the-hub.md) | The module map lives in the hub and only the panel writes it | accepted |
 | [0022](0022-host-daemon-dials-the-hub-over-grpc.md) | A daemon on a rented machine dials the hub over gRPC, and the hub keeps the one copy | proposed |
 | [0023](0023-long-lived-steward-sessions-and-mission-delivery-visibility.md) | Long-lived Estate Steward CLI sessions, active/finished mission telemetry, and `DeliveryFailed` visibility with async retry-wake | accepted |
@@ -39,6 +39,8 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0031](0031-encoder-inference-server-and-openshell-exposure.md) | Encoder inference server, OpenShell sandbox and in-cluster exposure | proposed |
 | [0033](0033-one-mission-per-folder-and-worktrees-by-choice.md) | One mission per folder, and a worktree when the owner asks for one | accepted |
 | [0034](0034-mission-changes-by-evidence-and-reviews-in-the-hub.md) | A mission's changes are named by evidence, and its review is kept in the hub | accepted |
+| [0035](0035-checks-run-in-the-checkout-results-live-in-the-hub.md) | Checks run in the checkout, their results live in the hub, and two moves ask for them | proposed |
+| [0036](0036-improvement-runs-with-a-writer-and-a-judge.md) | Orders improves specs and prompts with a writer, a separate judge and the owner's decisions | proposed |
 | [0040](0040-local-go-quality-tools.md) | Repository-local Go quality tools | proposed |
 | [0041](0041-tauri-sidecar.md) | Tauri 2 shell and bundled Go hub | proposed |
 | [0042](0042-linux-installers.md) | Linux packages and service ownership | proposed |

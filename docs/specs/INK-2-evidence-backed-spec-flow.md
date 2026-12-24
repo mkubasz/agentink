@@ -1,75 +1,93 @@
 ---
 id: INK-2
 title: Evidence-backed spec flow
-step: analyst
-status: todo
+step: developer
+status: doing
 mode: session
+level: high
 branch: main
 repo: agentink
 vault: Tickets/INK-2-evidence-backed-spec-flow
 created: 2026-11-03
-updated: 2026-12-22
-tags: [spec/INK-2, step/analyst, branch/main, status/todo]
+updated: 2026-12-24
+tags: [spec/INK-2, step/developer, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/doing]
 ---
 <!-- spec-card -->
 
 # INK-2 — Evidence-backed spec flow
 
 ## Summary
-Utwardzić istniejący spec flow: zrozumiałe pytania do właściciela, aktualne dowody przed zgłoszeniem gotowości, sprawdzanie planu przed pracą oraz wynik dla każdego wymagania. Wdrażać wybrane zasady od kolejnych części otwartych prac i nowych speców, bez przejmowania całego silnika ani przepisywania historii INK-1.
+A stage is reported ready only on current results: checks run through `ink`, and the hub keeps each result with a fingerprint of the code. In Orders, an agent that did not write a spec or a prompt judges it on cases from the owner's own decisions and proposes changes with a reason; the owner accepts or rejects each one, and sees before and after. A report after the close says what the review caught and what it missed.
 
 ## Plan
-> Od 2026-12-22 znowu w Backlogu (właściciel, runda `specs-porzadki-r1`, C). Plan poniżej jest z listopada i nie obowiązuje: przed budową trzeba go napisać od nowa pod dzisiejszy spec-flow (poziomy `light`/`medium`/`high`, świeży recenzent). Kod w `internal/platform/specguard` zostaje, nic go jeszcze nie wywołuje; ADR 0010 ma nadal status *proposed*.
 
-**Delivers:** none — usprawnienie procesu rozwijania AgentInk; INK-1 nadal określa produkt · **Built by:** one implementer + fresh independent reviewer (D9) · **Extra file:** [contract](INK-2-evidence-backed-spec-flow.contract.md) · **ADR:** [0010](../adr/0010-evidence-backed-workflow-controller.md) proposed
+**Delivers:** none in the base plans; the owner's direct request of 2026-12-24 · **Built by:** one implementer (D24) and a fresh reviewer · **Extra file:** [contract](INK-2-evidence-backed-spec-flow.contract.md) · **ADR:** [0035](../adr/0035-checks-run-in-the-checkout-results-live-in-the-hub.md) and [0036](../adr/0036-improvement-runs-with-a-writer-and-a-judge.md), proposed
 
-**Przyjęte wybory:** Q1–Q4=A; Q5=B (Go), Q6=A (faktyczna kopia robocza), Q7=A (plan), Q8=A (jeden wykonawca). Odpowiedzi i źródłowe słowa są w Clarify/Decisions. Zatwierdzenie planu nie jest wynikiem jego implementacji ani bramek.
+**Mechanism:** the latest result of a row is a projection of the event log, so it survives a restart. Whether it is current is computed when somebody asks, from the content of the checkout; only the plan at Developer and the states at Done are stored as accepted. An improvement run outlives its request, its file is the only record, and a run cut by a restart is marked interrupted.
 
-**Approach:** osobne polecenie `cmd/specguard/` w Go, prywatna logika infrastruktury procesu w `internal/platform/specguard/`, wyłącznie biblioteka standardowa. `flow.sh` pozostaje adapterem Obsidiana i odwołuje się do bieżącego kodu poleceniem Go; nie korzysta z niezweryfikowanej starej binarki. Nie uruchamia `inkd`, worker ani modeli OCR i nie implementuje przyszłego parsera syncspec z INK-1.
+The plan of November 2026 (P1–P7) was replaced on 2026-12-24 (D12, D23). It is in Git history and in `history.md` of the ticket folder. Files per task are in the architect's note; the parts are drawn in [spec-evidence-and-improvement](../architecture/spec-evidence-and-improvement.md).
 
-**Mechanism:** zatwierdzony plan → kontrola przed wykonaniem → zapis rzeczywistych lokalnych prób → sprawdzenie aktualności wejść i dowodów → raport wymagań i kontrolowane przejście. Surowe `bump`, `move_card` i skróty `next_actor` używają tej samej kontroli; znacznik postępu nie jest dowodem. Stan dowodów jest lokalny w Git common dir, rozdzielony po worktree/spec/part; wspólna blokada worktree obejmuje walidację i publikację. Szczegóły stanów, awarii, close i limitów zawiera kontrakt.
+### Tasks
 
-**Aktualność:** SHA-256 wersjonowanego manifestu faktycznej treści śledzonych i nieignorowanych nowych plików, trybów i linków, plus tożsamość planu/próby. Obejmuje zwykłą dokumentację i instrukcje, nie tylko pliki zadania. Wyłącznie jawne zmienne pola postępu aktywnego speca są normalizowane; jego plan i uzgodniony zakres pozostają kontrolowane. Nie wymagamy pełnego stagingu, lecz testy mają widzieć nowe wejścia. Nie monitorujemy późniejszych rzeczywistych edycji (D2).
+Part 1, evidence, goes to `main` first (D23). Part 2, improvement, is built under its guard. Every test is seen red before it is green.
 
-**Uruchomienie:** adapter z katalogu repo wywołuje `GOTOOLCHAIN=local ${GO:-go} run -mod=readonly ./cmd/specguard ...`. Go >=1.25 musi być dostępny; brak kompilatora lub błąd budowania odmawia operacji, nie instaluje narzędzi i nie pomija kontroli. Przygotowawcze role i odczyt historii nadal działają bez uruchamiania tego programu.
+- [ ] 1. The loop once, end to end: `ink check run` records a row, `ink check status` says confirmed, a code edit makes it stale — D3, D12 · proved by `just test-one ./cmd/ink TestCheckLoop_RunRecordStale`
+- [ ] 2. Honest outcomes: no test matched, skipped, missing tool, interrupted, code changed during the run, long output, a secret in it, a row that is not local — D3, D4 · proved by `just test-one ./internal/platform/specguard TestRun_Outcomes`
+- [ ] 3. The plan check on today's table; a one-row fix passes; the JSON reader goes — D2 · proved by `just test-one ./internal/platform/specguard TestCheckPlan_TodaysTable`
+- [ ] 4. The guards: accepted plan, what each move asks, the folder, the acceptance at Done, a refusal with changed files and the fix — D2, D3, D5, D17, D18 · proved by `just test-one ./internal/specflow/movespec TestMoveSpec_ChecksGuards`, `just test-one ./internal/specflow/movespec TestMoveSpec_PlanAccepted`, `just test-one ./internal/specflow/movespec TestMoveSpec_FreeAsBefore`, `just test-one ./internal/app TestChecks_SurviveRestart`
+- [ ] 5. Waiver, what was seen with its evidence, the owner's pass — D4 · proved by `just test-one ./internal/specflow/recordcheck TestWaive_NeedsOwnersAnswer`, `just test-one ./internal/specflow/recordcheck TestSeen_NeedsEvidence`, `just test-one ./internal/app TestOwnerRoutes_WebOnly`
+- [ ] 6. The flow asks before it moves: `bump`, the briefs with `bump` before `move_card`, the close in its real order, `flow-test` in `just gate` — D3, D12 · proved by `just flow-test`
+- [ ] 7. The panel shows every row with state, basis and folder, the owner's pass with a reason, *caught* and *unsteady*; `just qa-checks` — D4, D12 · proved by `node --test internal/web/tests/spec-checks.test.mjs`
+- [ ] 8. Review rounds and the report; part 1 as an e2e scenario — D16, D22 · proved by `just test-one ./internal/specflow/domain TestReviewReport_CaughtAndMissed`, `just e2e`
+- [ ] 9. Switched on in agentink after the owner restarts `inkd` on part 1; this plan accepted for part 2 — D5, D23 · proved by `just test-one ./internal/specflow/domain TestAgentinkWorkflow_GuardsAndFreeMoves`
+- [ ] 10. Cases from the owner's decisions, held back by spec; extra rounds per actor — D14 · proved by `just test-one ./internal/orders/domain TestCases_KindsAndHoldBack`, `just test-one ./internal/orders/domain TestRounds_ByActor`
+- [ ] 11. A run with two models: before, proposals each with its small test, after; interrupted after a restart; dropped proposals named — D13, D15 · proved by `just test-one ./internal/orders/improve TestImprove_RunWithTwoModels`, `just test-one ./internal/orders/improve TestImprove_ProposalsTestedOrDropped`
+- [ ] 12. Golden tests are run; the old run goes; the judge's Order, its instructions and its check on held-back cases — D13, D14, D25 · proved by `just test-one ./internal/orders/improve TestImprove_GoldenTestsAreRun`, `just test-one ./internal/orders/improve TestImprove_JudgeCarriesInstructions`
+- [ ] 13. Accept and reject one by one, written only to the text the run read — D15, D20 · proved by `just test-one ./internal/orders/improve TestImprove_DecideAndApply`, `just test-one ./internal/specflow/editspec TestEditSpec_OnlyWhatWasAccepted`
+- [ ] 14. The panel for it: start dialog, the map with what a change affects and why, the numbers in a line, the strategy in Settings — D15, D19, D21 · proved by `node --test internal/web/tests/orders-improve.test.mjs`, `just test-one ./internal/orders/improve TestImprove_StrategyFromSettings`
+- [ ] 15. The owner's live recipe with a free rehearsal, `just qa-improve`, and the e2e scenario of part 2 — D13, D14, D15 · proved by `just e2e`, `just smoke-improve-rehearsal`
 
-**Bootstrap:** INK-2 tworzy nieistniejącą jeszcze kontrolę. Początek realizacji podlega dotychczasowym regułom planu, świeżej ocenie, TDD i `just gate`; nie przypisujemy mu wstecz nieistniejącej automatycznej kontroli. P1 zapisuje pojedyncze polecenie Go w hooku i odwzorowuje ten przyjęty plan do wersjonowanego zapisu. W P4 kontroler sprawdza własny aktualny plan przed dalszym wykonaniem i odbiorem. Brak stałej flagi obejścia; po wdrożeniu nowe i przyszłe części otwartych prac wymagają normalnego wejścia.
+### Gate
 
-### Zadania — jeden wykonawca, P1 → P7
+G1–G14, G23–G25 and G27 are part 1's gate. Part 2 runs them again with the rest. What G11 says of runs and the judge's Order, and G25's improvement, comes with part 2. The steps of the rows done by hand are in the contract, section 14.
 
-Każde zadanie zaczyna od dowodu widzianego na czerwono zgodnie z build cycle; checkbox dopiero po wyniku i przeglądzie. Nazwy poniżej określają testy do napisania, nie istniejące lub wykonane próby. Szczegółowe przypadki negatywne są w kontrakcie.
-
-- [ ] P1. Format planu, wymagania, akceptacja i zgodna czytelna prezentacja; pełny plan oraz minimalny fix bez obowiązkowego D/ADR. Najpierw opublikować w hooku pojedyncze polecenie testu Go dla kontrolera; techniczne odwzorowanie nie zmienia przyjętych rezultatów — D2, D4–D8 · proved by `go test ./internal/platform/specguard/... -run '^(TestPlanRoundTrip|TestFixMinimalPlan|TestApprovalInvalidatedBySemanticChange)$' -count=1`.
-- [ ] P2. Sprawdzanie planu przed pracą: brak próby/odwołania, nieznany poprzednik, cykl, niepoprawny/za duży zapis, kolizje tylko zaplanowanych równoległych zapisów; sekwencyjny wspólny plik dozwolony — D2, D6, D8 · depends on P1 · proved by `go test ./internal/platform/specguard/... -run '^(TestMissingProof|TestDependencyCycle|TestParallelCollision|TestSequentialOverlapAllowed|TestMalformedAndOversizedPlan)$' -count=1`.
-- [ ] P3. Uruchomienia z aktualnego planu: pełne stdout/stderr, pochodzenie, wejście przed/po, exit/predykat, atomowy zapis wyniku; odmowa starego/brakującego/przerwanego/niepełnego dowodu i exit-zero SKIP; szerokość odcisku z dokumentacją i wyjątki postępu speca — D3, D6–D8 · depends on P1/P2 · proved by `go test ./internal/platform/specguard/... -run '^(TestCurrentEvidence|TestStaleEvidence|TestNewAndDeletedFiles|TestRunChangedInput|TestMissingLog|TestInterruptedRun|TestExitZeroSkipIsUnproved|TestTruncatedOutputIsUnproved|TestDocumentationChangeInvalidatesEvidence|TestSpecProgressDoesNotInvalidateCode)$' -count=1`.
-- [ ] P4. Integracja granic wykonanie/gotowość: także fix/continue, raw helper i feedback shortcut; jedna blokada całego worktree od walidacji przez publikację, odmowa równoczesnej operacji i bezpieczne recovery; sprawdzić plan INK-2 własnym kontrolerem — D2, D3, D5, D6, D8 · depends on P1–P3 · proved by `go test ./internal/platform/specguard/... -run '^(TestDirectDeveloperDenied|TestSyntheticFeedbackDoesNotAdvance|TestRawReadyDenied|TestPendingOwnerGateAllowsLocalHandoff|TestWorktreeWideContention|TestLiveLockRecoveryDenied|TestAbandonedRunNeedsNewIdentity)$' -count=1`.
-- [ ] P5. Raport po wymaganiach, aktualna podstawa, legalne decyzje właściciela i trwała publikacja; prepare → końcowe zmiany → nowe lokalne próby → finalize; wznowienie po usunięciu extra, zmiana po końcowym teście odmawia close — D3, D4, D6, D8 · depends on P3/P4 · proved by `go test ./internal/platform/specguard/... -run '^(TestRequirementCoverage|TestFailedAndUnknownAreDifferent|TestOwnerException|TestOwnerTargetIdentity|TestCloseAfterPlanArchived|TestCloseResumesAfterDeletion|TestSourceChangeAfterFinalRunDeniesClose|TestPartialPublishIsNotReady)$' -count=1`.
-- [ ] P6. Hook, Go launcher/CLI, instrukcje ról i instalacji, formaty oraz `just flow-one`, `flow-test` i jawne Bash/Zsh checks w `just gate`. Zachować stare sprawdzenia zapisów z poprawnymi nowymi fixture; bez produkcyjnej flagi obejścia. Usunąć tail z wykonawczego E2E i wymagać rzeczywistego nazwanego PASS — D1, D6, D8 · depends on P1–P5 · proved by `go test ./cmd/specguard/... -run '^(TestCLIContract|TestCommandsUseGuard|TestGateIncludesFlow|TestClarifyGrammarUnchanged|TestLauncherUsesCurrentSource)$' -count=1`, następnie `just flow-test`.
-- [ ] P7. Próba całego narzędzia i wdrożenia na kopiach: minimalny fix, wznowienie, przyszła część starego planu, zachowane historyczne bajty/otwarte zobowiązania, brak automatycznych owner-only prób; pełne bramki produktu — D5, D6, D8 · depends on P1–P6 · proved by `go test ./internal/platform/specguard/... -run '^(TestFlowEndToEnd|TestResumeRejectsStaleEvidence|TestLegacyFuturePart|TestOwnerOnlyNeverExecuted)$' -count=1`, `just gate`, `just e2e`.
-
-### Wymagania i bramki — wszystkie wyniki są jeszcze niewykonane
-
-Poniższe ID są rejestrem rezultatów do raportu Q3, nie dowodem ich spełnienia. Kontrola strukturalna nie zastępuje przeglądu, czy What ma wszystkie wymagania; D1 nadal nie otrzymuje automatycznego PASS zrozumienia.
-
-| ID | Behaviour | Where | Command | Result |
+| # | Behaviour | Where | Command | Result |
 |---|---|---|---|---|
-| R1 / G1 | Niekompletny, cykliczny lub sprzeczny równoległy plan odmawia wykonania; poprawny sekwencyjny i minimalny przyjęty fix przechodzą | local — tymczasowe repo/fake vault | `just flow-test` | — |
-| R2 / G2 | Aktualne rzeczywiste wyniki są wymagane przy gotowości i wznowieniu; nowe/usunięte pliki, zwykły dokument, kontrakt, brak logu, SKIP/przerwa/utrata wyniku nie są sukcesem | local — tymczasowe repo/fake vault | `just flow-test` | — |
-| R3 / G3 | Bezpośredni bump/ruch karty i znacznik feedback nie omijają kontroli; częściowy zapis nie publikuje sukcesu | local — fault injection | `just flow-test` | — |
-| R4 / G4 | Każde wymaganie ma wynik/podstawę; brak owner-only próby nie jest held; close sprawdza nowe końcowe drzewo po ADR/plan item/usunięciu extra/cut speca i bezpieczne wznowienie | local — fake owner records, brak prawdziwych prób paid/device | `just flow-test` | — |
-| R5 / G5 | Przyszła część starego speca ma przyjęty plan i świeże wyniki; historia/Clarify i wcześniejsze otwarte zobowiązania są zachowane | local — kopie fixture, nie rzeczywisty INK-1 | `just flow-test` | — |
-| R6 / G6 | Nowy kod Go przechodzi test/lint, stare sprawdzenia flow pozostają w Bash/Zsh, provenance jest czyste | local | `just gate` | — |
-| R7 / G7 | Pętla produktu rzeczywiście wykonała TestE2E_AskToDelivery i pakiet e2e z PASS, pełnym logiem oraz exit 0; SKIP/ucięcie nie zalicza | local — obecne realne etapy i istniejące stand-iny | `just e2e` bez tail | — |
-| R8 / G8 | Dwie sesje różnych speców w tej samej kopii nie omijają wspólnej blokady; live lock nie jest usuwany, porzucony przebieg nie dziedziczy sukcesu | local — deterministyczny test dwóch procesów | `just flow-test` | — |
+| G1 | A result is recorded, is current, and goes stale after a code edit | local | `just test-one ./cmd/ink TestCheckLoop_RunRecordStale` | — |
+| G2 | No matching test, a skip (through `just test-one` too), a missing tool, an interruption or a change during the run is never a pass; a secret is not stored | local | `just test-one ./internal/platform/specguard TestRun_Outcomes` | — |
+| G3 | A plan with a gap is refused by name; a one-row fix passes | local | `just test-one ./internal/platform/specguard TestCheckPlan_TodaysTable` | — |
+| G4 | INK-2's own plan passes the check | local | `just build && ./bin/ink check plan INK-2` | — |
+| G5 | A plan with a gap does not enter Developer; a complete one does and is stored; an edited row is not run, a removed one is refused, also by `--accept` | local | `just test-one ./internal/specflow/movespec TestMoveSpec_PlanAccepted` | — |
+| G6 | QA asks for ticked tasks and the gate, Done for every row; a refusal names the changed files and the fix | local | `just test-one ./internal/specflow/movespec TestMoveSpec_ChecksGuards` | — |
+| G7 | A project without guards, a spec listed as begun before, `qa → developer` and `qa blocked` move as today; any other spec without an accepted plan does not reach QA | local | `just test-one ./internal/specflow/movespec TestMoveSpec_FreeAsBefore` | — |
+| G8 | A waiver needs the owner's waiving answer to a question about that row; "no", or an answer to another question, is refused | local | `just test-one ./internal/specflow/recordcheck TestWaive_NeedsOwnersAnswer` | — |
+| G9 | The flow asks before Developer, QA and Done, stops when `inkd` is silent, from a worktree too, a refused move leaves the card and the summary as they were, and a close in its real order passes, in bash and zsh | local | `just flow-test` | — |
+| G10 | After a restart the states are the same, and a closed spec keeps the states it closed with | local | `just test-one ./internal/app TestChecks_SurviveRestart` | — |
+| G11 | The owner's pass, a run's start, accept, reject and the strategy do not exist on the socket, and it cannot write the judge's Order | local | `just test-one ./internal/app TestOwnerRoutes_WebOnly` | — |
+| G12 | The panel shows every row's state and basis; the owner passes a stale one with a reason | browser, isolated hub | by hand, steps in the contract | — |
+| G13 | The report says what the review caught, how much of it was right, and what came out after it | local | `just test-one ./internal/specflow/domain TestReviewReport_CaughtAndMissed` | — |
+| G14 | The report is visible on a closed spec | browser, isolated hub | by hand, steps in the contract | — |
+| G15 | Cases keep their six kinds, a new answer joins the next run, a held-back spec never reaches the judge | local | `just test-one ./internal/orders/domain TestCases_KindsAndHoldBack` | — |
+| G16 | Extra rounds are counted per actor | local | `just test-one ./internal/orders/domain TestRounds_ByActor` | — |
+| G17 | One model writes, another judges, before and after; a restart leaves the run interrupted; no model, no score | local | `just test-one ./internal/orders/improve TestImprove_RunWithTwoModels` | — |
+| G18 | Golden tests are run, not declared | local | `just test-one ./internal/orders/improve TestImprove_GoldenTestsAreRun` | — |
+| G19 | An accepted instruction is in the judge's next prompt | local | `just test-one ./internal/orders/improve TestImprove_JudgeCarriesInstructions` | — |
+| G20 | Each proposal has its reason and its small test; one with no reason, an unknown case or a text not found once is dropped and named | local | `just test-one ./internal/orders/improve TestImprove_ProposalsTestedOrDropped` | — |
+| G21 | One accepted and one rejected change give a text with the first only; a changed text is refused | local | `just test-one ./internal/orders/improve TestImprove_DecideAndApply` | — |
+| G22 | The owner picks a strategy in Settings, starts a run on a spec, sees who writes, who judges, which companies get the text and the extra rounds, reads each reason and the map with what a change affects, accepts one, rejects one | browser, isolated hub with stand-ins for `claude` and `pi` | by hand, steps in the contract | — |
+| G23 | Everything builds, tests and lints | local | `just gate` | — |
+| G24 | No data race | local | `just race` | — |
+| G25 | The whole product loop still runs, with evidence, and after part 2 with an improvement | local | `just e2e` | — |
+| G26 | A real run on INK-2's own spec, and the judge's hits on held-back cases beside "always the recommended" | paid, the owner starts it | `just smoke-improve-live` | — |
+| G27 | A browser or by-hand result needs its evidence, and an agent cannot record a row whose place the owner starts | local | `just test-one ./internal/specflow/recordcheck TestSeen_NeedsEvidence` | — |
+| G28 | The strategy chosen in Settings survives a restart and is what the next run starts with; without a choice it is Opus and Sonnet | local | `just test-one ./internal/orders/improve TestImprove_StrategyFromSettings` | — |
+| G29 | An accepted change reaches the file only on the text the run read, never the four protected parts, with one log line | local | `just test-one ./internal/specflow/editspec TestEditSpec_OnlyWhatWasAccepted` | — |
 
-**Nie zmieniamy:** produktu i historii INK-1, gramatyki Clarify/Answer/Decisions/Log, zasady pisma jako danych, prawa właściciela do decyzji i uruchamiania prób paid/device. Kontrola nie dowodzi jakości testów ani nie jest ochroną przed celowym fałszowaniem plików przez proces z tymi samymi uprawnieniami.
-
-**Stan środowiska, 2026-11-04:** dostępne i zweryfikowane: Go 1.27.3 (mise), golangci-lint 2.15.0 (/Users/mkubaszek/go/bin/golangci-lint), Typst 0.15.1 (/opt/homebrew/bin/typst). Q9=B: narzędzia udostępnił właściciel; Q10=A: GPT-6.1/high dla ról INK-2. Baseline Go/worker i E2E wykonano z krótkim fizycznym TMPDIR na macOS; pełny gate ujawnił istniejące uwagi lintowania. To nie jest wynik nowych kontroli; przed commitem nadal pełny `just gate`, na koniec fazy rzeczywisty `just e2e` PASS.
-
+G26 passes when the run ends with proposals, reasons and both counts on the screen. A judge below "always the recommended" does not fail the row; the panel says so and the owner decides.
 
 ## Clarify
 
-Najpierw cel: chcemy, żebyś mógł podejmować decyzje o pracy agentów bez odgadywania ich technicznego języka. Poprawę sposobu wyjaśniania wprowadzamy już na Twoje polecenie. Poniższe wybory dotyczą osobno tego, jakie dodatkowe kontrole warto zbudować. **Wszystkie Q1–Q8 mają odpowiedzi. Q1–Q4=A; wybory projektowe: Q5=B, Q6=A, Q7=A, Q8=A. Odpowiedzi i daty są przy pytaniach; historyczne alternatywy pozostają dla uzasadnienia decyzji.**
+Najpierw cel: chcemy, żebyś mógł podejmować decyzje o pracy agentów bez odgadywania ich technicznego języka. Poprawę sposobu wyjaśniania wprowadzamy już na Twoje polecenie. Poniższe wybory dotyczą osobno tego, jakie dodatkowe kontrole warto zbudować. **Wszystkie Q1–Q15 mają odpowiedzi (Q11–Q15 z 2026-12-24 na końcu tej sekcji; Q11 zmienia Q5). Q1–Q4=A; wybory projektowe: Q5=B, Q6=A, Q7=A, Q8=A. Odpowiedzi i daty są przy pytaniach; historyczne alternatywy pozostają dla uzasadnienia decyzji.**
 
 Wspólny przykład to AgentInk: agent ma dodać obsługę notatki z czytnika, a Ty chcesz wiedzieć, co rzeczywiście działa. Scenki poniżej są ilustracjami, nie raportem wykrytych błędów. Nie musisz wybierać plików, narzędzi ani formatu danych.
 
@@ -229,6 +247,119 @@ Q1–Q8 i plan pozostają przyjęte. Te dwa pytania dotyczą wyłącznie sposobu
 
 **Answer:** A — owner, 2026-11-04: "go zainstalowne przez mise q10A". Wyjątek GPT-6.1/high dotyczy developera, niezależnego recenzenta i QA tylko w INK-2; nie zmienia globalnej konfiguracji ani modelu OCR.
 
+### Runda ink2-scope-r1, 2026-12-24 (Inbox) — Q11–Q15
+
+Pełna treść pytań z przykładami jest w notatce analityka (`01-analyst.md`, Clarify) i w Inboxie pod podanymi identyfikatorami.
+
+### Q11. Co zrobić z listopadowym planem dowodów: przenieść go do ink i hubu?
+
+- A. **Tak: sprawdzenia idą przez ink, a wynik z odciskiem kodu trzyma hub** (recommended). Plus: wynik widać przy specu w panelu, jest jedno narzędzie, a gotowy kod sprawdzania planu zostaje użyty. Minus: zmienia Twoją decyzję Q5 B i wymaga działającego inkd.
+- B. **Nie: dokończyć osobny program specguard według planu z listopada**. Plus: działa bez hubu i zgodnie z Q5 B. Minus: drugi magazyn wyników obok hubu, a panel ich nie pokaże bez dodatkowej pracy.
+- C. **Porzucić dowody, w INK-2 zrobić tylko ulepszanie speców**. Plus: najmniejszy zakres, szybciej dostajesz drugiego agenta. Minus: aktualności testów dalej pilnuje recenzent albo Ty. Cofa Q1 A i Q2 A.
+
+**Answer:** A — owner, 2026-12-24 (Inbox, `01MAKPVM05MSDDMCQ360C93EPB`): "A"
+
+### Q12. Czy ulepszanie całego speca przez drugiego agenta robimy w INK-2, w Orders?
+
+- A. **Tak: w INK-2, jeden mechanizm dla speców i promptów w Orders** (recommended). Plus: naprawia przy okazji ocenę promptów, której dziś nie można ufać. Minus: INK-2 rośnie i zmienia Orders (ADR 0020).
+- B. **Osobny spec INK-30, a w INK-2 tylko dowody**. Plus: dwa mniejsze spece, każdy łatwiej odebrać. Minus: na drugiego agenta czekasz do końca INK-2.
+- C. **W INK-2, ale tylko dla speców, ocena promptów bez zmian**. Plus: mniej zmian w działającym Orders. Minus: oceny promptów dalej są deklaracją modelu, a mechanizmy są dwa.
+
+**Answer:** A — owner, 2026-12-24 (Inbox, `01MAKPVM7KVSNH2Y08XAPYMFT4`): "A"
+
+### Q13. „Casy”: czy drugi agent ma oceniać spec na przypadkach z Twoich decyzji?
+
+- A. **Tak: przypadki z moich decyzji, zwłaszcza tam, gdzie wybrałem inaczej** (recommended). Plus: ocenę można sprawdzić, bo wiadomo, co naprawdę wybrałeś. Minus: 44 przypadki to mało, więc wynik będzie wskazówką, nie dowodem.
+- B. **Przypadki i czasy (ile trwał etap, ile było rund)**. Plus: widać też, które kroki speca kosztują najwięcej. Minus: czas zależy też od tego, kiedy odpowiadasz, więc łatwo o zły wniosek.
+- C. **Tylko czasy etapów i rund**. Plus: najprostsze do policzenia. Minus: nic nie mówi o tym, czy spec jest dobry.
+
+**Answer:** A — owner, 2026-12-24 (Inbox, `01MAKPVMB7WAVT8KAP61K2BECN`): "A — Optymalizacja pokaże, że ten kolejny uliców speka. Więc powoli wszystkie wskazówki, przypadki będą rosły. Będziemy sprawdzać ilość etapów dodatkowych. Trzeba właśnie głównie tak jak A, gdzie wybrałem inaczej. Także trzeba zobaczyć, czy nie było za dużo cykli architekta może, żeby zbierać w to w jednym i w innym. Takie przypadki. Ważne, żeby ten prompt był na tyle istotny, żeby miał wszystkie instrukcje jakieś dodatkowe, które może po prostu... Spróbujmy zrobić."
+
+### Q14. Czy drugi agent ma tylko proponować zmiany w specu, a Ty je przyjmujesz?
+
+- A. **Tak: osobne propozycje z powodem, każdą przyjmuję albo odrzucam** (recommended). Plus: czytasz tylko zmiany, a odrzucenia stają się kolejnymi przypadkami do oceny. Minus: trzeba kliknąć przy każdej propozycji.
+- B. **Agent sam poprawia spec, a ja oglądam różnicę**. Plus: najmniej pracy po Twojej stronie. Minus: może zmienić zakres albo Twoją decyzję, zanim to zobaczysz.
+- C. **Tylko ocena i uwagi, poprawki pisze autor speca**. Plus: najprostsze, nic nie zapisuje do speca. Minus: dochodzi runda pracy autora po każdej ocenie.
+
+**Answer:** A — owner, 2026-12-24 (Inbox, `01MAKPVMF1P84K4P0ZYN0MY183`): "A — Tutaj można. Tutaj bym dodał taką wizualizację, żeby na przykład przy improvement, jak było i jak jest, przy takim ładnym grafie z opisem dlaczego i przy jakimś na przykład drobnym teście, żeby można było nawet zrobić takie trochę jak deep eval testy na podstawie takiego LM as a judge."
+
+### Q15. Czy drugi agent ma też oceniać review, na razie tylko jako raport?
+
+- A. **Tak: raport po zamknięciu, niczego nie blokuje** (recommended). Plus: widać, które uwagi były trafne i co review przepuściło. Minus: jedno zadanie więcej w planie, a na początku mało danych.
+- B. **Nie teraz, najpierw samo ulepszanie speców**. Plus: mniejszy INK-2. Minus: jakość recenzentów dalej jest nieznana.
+- C. **Tak, i słabe review zatrzymuje etap**. Plus: błąd recenzenta wychodzi przed odbiorem. Minus: niesprawdzony sędzia może blokować dobrą pracę i dochodzi kolejna runda.
+
+**Answer:** A — owner, 2026-12-24 (Inbox, `01MAKPVMJWZ83SNQE4121J9HFV`): "A"
+
+### Runda ink2-architect-r1, 2026-12-24 (Inbox) — Q16–Q24
+
+Pełna treść pytań z przykładami jest w notatce architekta (`03-architect.md`, Clarify) i w Inboxie.
+
+### Q16. Kiedy hub ma zatrzymać agenta bez aktualnych testów: przed QA i Done czy tylko przed Done?
+
+- A. **Przed QA i przed Done** (recommended). Plus: QA nie traci czasu na kod, którego testy nie przechodzą. Minus: przy wyłączonym inkd oba przejścia czekają, a poprawka przed QA to jeszcze jeden gate, ok. 3 minuty.
+- B. **Tylko przed Done**. Plus: jedno miejsce mniej, w którym praca może stanąć. Minus: QA może sprawdzać kod z czerwonym testem i całą rundę trzeba powtórzyć.
+- C. **Nigdzie, tylko ostrzeżenie w panelu**. Plus: nic nigdy nie stoi. Minus: cofa Twoje Q1 A z listopada, a ostrzeżenie trzeba zauważyć.
+
+**Answer:** „A” — 2026-12-24, Inbox
+
+### Q17. Czy zmiana w dokumentach ma unieważniać wyniki testów?
+
+- A. **Nie, zmiany w docs/ nie unieważniają wyników** (recommended). Plus: zamknięcie speca i praca nad innym specem nie każą powtarzać testów. Minus: gdyby jakiś test zaczął czytać docs/, hub nie kazałby go powtórzyć. Zmienia część Q6 A.
+- B. **Tak, liczy się wszystko poza wynikami i logiem prowadzonego speca (Q6 A bez zmian)**. Plus: jedna prosta reguła, niczego nie pominie. Minus: każde zamknięcie powtarza gate i sprawdzenia w przeglądarce, choć kod jest ten sam.
+
+**Answer:** „A” — 2026-12-24, Inbox
+
+### Q18. Kto domyślnie pisze propozycje zmian, a kto je ocenia?
+
+- A. **Dwa modele Claude: pisze Opus, ocenia Sonnet** (recommended). Plus: jeden dostawca, a sędzia był już sprawdzony na Twoich decyzjach. Minus: modele jednej firmy mogą przeoczyć to samo, a w próbie sędzia był niewiele lepszy od prostej reguły.
+- B. **Pisze Claude, ocenia Gemini (przez pi)**. Plus: ocenia model innej firmy, z innymi słabościami. Minus: treść speców i Twoje odpowiedzi trafiają do Google, a jakości Gemini na Twoich decyzjach nie zmierzyłem.
+- C. **Jeden model do obu ról**. Plus: najprościej, jeden model do ustawienia. Minus: autor ocenia sam siebie. Cofa sens Q12 A.
+
+**Answer:** „A — strategia do wyboru w settingsach” — 2026-12-24, Inbox (wybór A)
+
+### Q19. Kto wpisuje do speca zmiany, które przyjmiesz?
+
+- A. **Hub, od razu po przyjęciu** (recommended). Plus: zapisane jest słowo w słowo to, co przyjąłeś, także gdy żaden agent nie pracuje. Minus: hub zaczyna zmieniać treść speca, agent w trakcie pracy może tej zmiany nie zauważyć, a powiązane miejsca trzeba dopasować osobno.
+- B. **Agent, który prowadzi spec**. Plus: poprawi też miejsca, na które zmiana wpływa. Minus: może wpisać to inaczej, niż przyjąłeś, i trzeba go mieć uruchomionego.
+
+**Answer:** „A” — 2026-12-24, Inbox
+
+### Q20. Co ma pokazywać graf „jak było, jak jest”?
+
+- A. **Mapa speca ze zmienionymi miejscami i powodem** (recommended). Plus: widać, gdzie jest zmiana, dlaczego i na co wpływa. Minus: więcej pracy w panelu, a przy dużym specu mapa pokaże tylko okolice zmian.
+- B. **Słupki z oceną przed i po**. Plus: jedno spojrzenie i wiesz, czy jest lepiej. Minus: nie widać, gdzie i dlaczego, a liczby przy 44 przypadkach są słabe.
+
+**Answer:** „A” — 2026-12-24, Inbox
+
+### Q21. Skąd raport o review ma brać uwagi recenzentów?
+
+- A. **Agent oddaje uwagi do hubu po każdej rundzie** (recommended). Plus: pewne dane o każdej uwadze i o tym, co się z nią stało. Minus: jedno polecenie więcej w każdej rundzie, a pominięta runda zostawia dziurę w raporcie.
+- B. **Agent spisuje je z notatek przy zamknięciu**. Plus: nic nie zmienia się w trakcie budowy. Minus: liczby odtwarzane z tekstu, więc raport jest mniej pewny.
+
+**Answer:** „A” — 2026-12-24, Inbox
+
+### Q22. Czy plan stoi: najpierw dowody na main, potem ulepszanie w Orders?
+
+- A. **Tak: dowody na main, potem Orders** (recommended). Plus: wcześniej masz dowody, a błędy w nich wychodzą podczas budowy części 2. Minus: dwa odbiory, a restart inkd wypada w środku prac.
+- B. **Obie części razem, jeden odbiór na końcu**. Plus: odbierasz i restartujesz raz. Minus: dłużej nic nie działa, a część 2 powstaje bez nowej kontroli.
+
+**Answer:** „A” — 2026-12-24, Inbox
+
+### Q23. Kto buduje: jeden agent do końca czy dwóch w części 2?
+
+- A. **Jeden agent do końca** (recommended). Plus: jedna sesja, brak łączenia i nieporozumień między agentami. Minus: panel czeka, aż skończy się praca w hubie.
+- B. **Jeden w części 1, dwóch w części 2**. Plus: panel powstaje równolegle z kodem hubu. Minus: łączenie dwóch gałęzi i więcej zużytych tokenów, a drugi agent pracuje na opisie, nie na działającym hubie.
+
+**Answer:** „A” — 2026-12-24, Inbox
+
+### Q24. Co zrobić z oceną promptu, gdy żaden model nie jest dostępny?
+
+- A. **Usunąć: bez modelu nie ma oceny** (recommended). Plus: każdy wynik w Orders pochodzi z prawdziwego testu. Minus: bez działającego modelu przycisk nic nie zrobi.
+- B. **Zostawić z wyraźnym napisem, że to wynik orientacyjny**. Plus: Orders działa też bez modelu. Minus: na ekranie zostają liczby, którym nie można ufać, i drugi sposób oceniania do utrzymania.
+
+**Answer:** „A” — 2026-12-24, Inbox
+
 ## Decisions
 - D1 — Jak przedstawiać pytania właścicielowi? → Wyjaśniać problem, dlaczego warto działać, proponowaną zmianę, przykład i konsekwencje opcji; użyć skills pisania/prezentowania/uczenia i poprawić INK-2 od razu — owner, 2026-11-03: „Jest zbyt mało kontekstu”; „Ma być to efektywne […] ale proste do zrozumienia”. Nie jest to odpowiedź na Q1–Q4.
 
@@ -243,6 +374,20 @@ Q1–Q8 i plan pozostają przyjęte. Te dwa pytania dotyczą wyłącznie sposobu
 - D9 — Kto buduje tę zmianę? → A, jeden wykonawca oraz osobny świeży recenzent; nie jest to zakaz równoległej pracy w przyszłości — owner, 2026-11-03: "q5 B golang bedzie corem aplikacji q6 A q7 A q8A".
 - D10 — Jak wykonać wymagające Opus role INK-2 w tej sesji? → A, dopuścić GPT-6.1/high dla developera, świeżego niezależnego recenzenta i QA w INK-2; bez zmiany polityki innych speców, globalnej konfiguracji lub modelu OCR — owner, 2026-11-04: "go zainstalowne przez mise q10A".
 - D11 — Kto przygotuje brakujące narzędzia? → B, właściciel udostępnił Go, linter i Typst; ścieżki i wersje zweryfikowano, bez zgody na dodatkowe instalacje — owner, 2026-11-04: „go zainstalowne przez mise q10A”; „Q nt info installed /Users/mkubaszek/go/bin/golangci-lint zainstalowane”; „zainstalowane”.
+- D12 — Where do checks and their results live? → A, checks run through `ink` and the hub keeps the result with a fingerprint of the code; the plan checker in `internal/platform/specguard` is reused. Supersedes D6 (a separate Go program outside `inkd`) and the P1–P7 plan of D8; D2, D3, D4, D5 and D7 stand — owner, 2026-12-24 (Q11): "A".
+- D13 — Is whole-spec improvement by a second agent part of INK-2? → A, yes, in Orders, one mechanism for specs and prompts — owner, 2026-12-24 (Q12): "A".
+- D14 — What does the second agent judge on? → A, cases from the owner's decisions, mainly where the owner chose another option than the recommended one; the set grows with every spec, it also counts extra rounds (above all at the architect, where questions could have gone in one round), and the judge's prompt carries the instructions learned so far — owner, 2026-12-24 (Q13), dictated: "Optymalizacja pokaże, że ten kolejny uliców speka. Więc powoli wszystkie wskazówki, przypadki będą rosły. Będziemy sprawdzać ilość etapów dodatkowych. Trzeba właśnie głównie tak jak A, gdzie wybrałem inaczej. Także trzeba zobaczyć, czy nie było za dużo cykli architekta może, żeby zbierać w to w jednym i w innym. Takie przypadki. Ważne, żeby ten prompt był na tyle istotny, żeby miał wszystkie instrukcje jakieś dodatkowe, które może po prostu... Spróbujmy zrobić."
+- D15 — What may the second agent change? → A, only proposals with a reason, each accepted or rejected by the owner; plus a before/after picture as a clear graph with the why, and a small test in the manner of deep eval with an LLM as a judge — owner, 2026-12-24 (Q14), dictated: "Tutaj można. Tutaj bym dodał taką wizualizację, żeby na przykład przy improvement, jak było i jak jest, przy takim ładnym grafie z opisem dlaczego i przy jakimś na przykład drobnym teście, żeby można było nawet zrobić takie trochę jak deep eval testy na podstawie takiego LM as a judge."
+- D16 — Does the second agent also evaluate reviews? → A, a report after the close, it blocks nothing — owner, 2026-12-24 (Q15): "A".
+- D17 — Where is a missing or stale result refused? → A, the hub refuses before QA and before Done; this carries out D3 — owner, 2026-12-24 (Q16): "A".
+- D18 — Do edits in documents make results stale? → A, no: files under `docs/` are left out of the fingerprint. Changes the part of D7 (Q6 A) that counted ordinary documents; the rest of D7 stands — owner, 2026-12-24 (Q17): "A".
+- D19 — Who writes the proposals and who judges them? → A, by default Opus writes and Sonnet judges, and the strategy can be chosen in Settings — owner, 2026-12-24 (Q18): "A — strategia do wyboru w settingsach".
+- D20 — Who puts accepted changes into the spec? → A, the hub, at once, and it refuses when the file has changed since — owner, 2026-12-24 (Q19): "A".
+- D21 — What does the before/after graph show? → A, a map of the spec with the changed places and the reason for each; the numbers are one line above it — owner, 2026-12-24 (Q20): "A".
+- D22 — Where do the review findings in the report come from? → A, the agent hands them to the hub after every review round — owner, 2026-12-24 (Q21): "A".
+- D23 — Does the plan stand? → A, yes: evidence to `main` first, then improvement in Orders — owner, 2026-12-24 (Q22): "A".
+- D24 — Who builds? → A, one agent all the way — owner, 2026-12-24 (Q23): "A".
+- D25 — What happens to scoring a prompt with no model? → A, it is removed: no model, no score. Replaces the offline evaluator of ADR 0020's decision 1 — owner, 2026-12-24 (Q24): "A".
 
 ## Log
 - 2026-11-03 14:42 — spec opened on `main` at the owner's request; create the Obsidian workshop first, then compare approaches
@@ -268,3 +413,13 @@ Q1–Q8 i plan pozostają przyjęte. Te dwa pytania dotyczą wyłącznie sposobu
 - 2026-11-04 00:31 — tools available, Q9/Q10 answered; baseline Go/worker and E2E pass with short physical TMPDIR, baseline lint findings under investigation before P1
 - 2026-12-15 12:15 — owner requested diagnostic notes in contract §8: actionable `Fix:` commands on guard refusal and mechanical `catches`/flaky detection from receipt history (does not alter accepted P1–P7 digest)
 - 2026-12-22 18:16 — owner (Inbox, `specs-porzadki-r1`): "C" — back to Backlog, to be finished one day; the November plan has to be written again, the code stays
+- 2026-12-24 10:40 — level medium — spec: the owner launched it with spec-flow-lean, which is medium; tripwires 1, 5 and 8 fire
+- 2026-12-24 10:40 — analyst started: the owner reopens INK-2 for today's repository, with the idea of a second agent that improves a whole spec
+- 2026-12-24 10:42 — 5 questions waiting on the user (Inbox round ink2-scope-r1, Q11 to Q15)
+- 2026-12-24 10:52 — analyst done: Q11 to Q15 = A; checks through ink and the hub, a second agent for whole specs in Orders
+- 2026-12-24 10:56 — researcher done: the plan checker rejects today's plans, no stage move checks results, Orders holds one candidate and one model call; 12 decision points handed on
+- 2026-12-24 11:00 — level high — architect: tripwires 1, 5, 6 and 8 fire (new hub routes, runs that outlive a request, four areas, ADR 0010 and 0020 amended), and the plan passes eight tasks
+- 2026-12-24 11:32 — 9 questions waiting on the user (Inbox round ink2-architect-r1, Q16 to Q24)
+- 2026-12-24 11:41 — answered: Q16 to Q24 = A; Q18 with the strategy to choose in Settings
+- 2026-12-24 12:13 — architect done: plan of 15 tasks and 29 gate rows, evidence to main first, then improvement; ADR 0035 and 0036 proposed
+- 2026-12-24 12:27 — build started

@@ -1,0 +1,57 @@
+# 0036 — Orders improves specs and prompts with a writer, a separate judge and the owner's decisions
+
+- **Status:** proposed
+- **Date:** 2026-12-24
+- **Spec:** docs/specs/INK-2-evidence-backed-spec-flow.md · **Decision points:** D13–D15, D19–D21, D25
+- **Supersedes:** the `/run` and `/decision` clauses of [ADR 0020](0020-orders-bounded-context-and-writable-base-plans.md), decision 1. The rest of ADR 0020 stands.
+
+## Context
+In Orders one call to one model writes a new prompt, scores it and says which golden tests it passes. No
+golden test is run, and with no model a rule stands in, which passes a test when the prompt got longer
+(`internal/orders/domain/eval.go:252,384`). A spec is improved only by the agent that wrote it.
+
+The event log holds 311 answers of the owner. In 263 the recommended option was chosen, in 44 another
+one. In a blind trial two Claude models predicted 28 past decisions: Sonnet 19, Opus 18, "always the
+recommended" 14 on that half-and-half set, and on the real mix the plain rule wins. So a judge can point
+at a text that goes against a decision. It cannot decide for the owner.
+
+`claude` and `pi` can run without tools. `agy` and `codex` cannot
+(`internal/steward/domain/cli_dialects.go:55,84,117,154`), and a spec is text from many hands.
+
+## Decision
+- **One mechanism for specs and prompts.** The judge scores the text on cases, the writer proposes up to
+  eight changes, the judge scores each change and the result. Writer and judge are two calls with their
+  own prompts, by default two models: Opus writes, Sonnet judges.
+- **The strategy is a setting.** The owner picks one of three pairs in Settings and can change it for a
+  run. Every start names the companies the text goes to. No model is swapped in silently, and only models
+  that run without tools take part. The models belong to the strategy and are not read from Steward's
+  settings, which agents can change.
+- **Cases come from the owner's decisions**, read from the event log at each run, with the kind of each
+  one kept apart. A fifth of the specs is held back and used only to check the judge itself.
+- **The judge's prompt is an Order**, versioned, and carries what was learned. It changes only in
+  the panel; agents cannot write this one Order.
+- **Every proposal has a reason and a small test.** The owner takes or rejects each one. The hub writes
+  an accepted one at once, if the text is still what the run read. A rejection is a case next time.
+- **Decisions, answers and the log of a spec are never changed by a proposal.**
+- **Results are counts.** With no model there is no score.
+- **Runs are background work**, one at a time, started by the owner in the panel, kept in a private file,
+  and marked interrupted after a restart. Their routes do not exist on the agents' socket.
+
+## Alternatives
+- **One model for both** stays as a choice in Settings. It is the cheapest and judges its own text.
+- **Gemini as the judge by default.** A second opinion from another company, which then receives the
+  specs and the owner's words. It is a choice in Settings.
+- **Keep the scoring without a model** (Q24). It works offline and measures nothing.
+- **The agent that leads the spec writes accepted changes in** (Q19). It knows the context, but the owner
+  would accept one text and get another.
+- **A test library such as DeepEval.** A Python dependency for a pattern that fits in one table.
+- **Percentages.** 44 cases do not carry them.
+
+## Consequences
+- A spec run is 3 calls, a prompt with five golden tests about 13. The start dialog says the number.
+- The old candidates in `orders.json` stay readable and cannot be promoted with a button.
+- Orders cannot score anything offline.
+- The judge may turn out weaker than the plain rule. The panel shows both numbers, and the owner decides.
+- An accepted change to a spec is an uncommitted edit in the folder the run read, which the dialog names.
+  An agent that works in another worktree does not see it until it is committed and merged.
+- The owner's answers leave the machine, to the company named at the start.

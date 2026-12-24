@@ -1,6 +1,6 @@
 # 0020 — Orders bounded context (`internal/orders/`) and writable Base Plans (`docs/plans/*.md`)
 
-- **Status:** accepted (2026-12-18 — accepted on `INK-12` QA green gates `G1`–`G7`, `G9`–`G11`)
+- **Status:** accepted (2026-12-18 — accepted on `INK-12` QA green gates `G1`–`G7`, `G9`–`G11`); the `/run` and `/decision` clauses of decision 1 are superseded by [0036](0036-improvement-runs-with-a-writer-and-a-judge.md) (proposed)
 - **Date:** 2026-12-18
 - **Spec:** [INK-12](../specs/archive/INK-12-orders-plans-backend-and-panel-parity-polish.md) · **Decision points:** `D1` (`01MA4CY75MSKQ902VVD1BZ1DT0`), `D2` (`01MA4CYS4ZA63JG62H7P1QQWNE`), `D3` (`01MA4F2NG1BA5BRY2EZCH4QK4W`), `D4` (`01MA4F30NHSQZT82F0E70PCB65`), `D5` (`01MA4F3DCMEC9MRG5D607KSY61`)
 - **Amends:** [ADR 0001](0001-bounded-contexts-events-and-vertical-slices.md), [ADR 0012](0012-browser-hub-domain-duckdb-index-and-direct-answers.md), [ADR 0018](0018-steward-estate-agent-and-agnostic-ai-providers.md)
