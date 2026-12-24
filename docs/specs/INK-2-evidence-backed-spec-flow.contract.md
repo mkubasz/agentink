@@ -78,7 +78,8 @@ commands, each in backticks, and the table `| # | Behaviour | Where | Command | 
 - *Command* is one command in backticks and nothing else, or starts with `by hand`. `\|` in a cell is `|`.
 - Only a `local` row with a command is run. A `browser` row and a `local` row by hand are recorded with `seen`.
 - A **gap** is: no task or no row; a task without a proof; a named decision that `## Decisions` does not
-  hold; a repeated or missing row id; an empty Behaviour; an unknown place; a Command of neither form.
+  hold; a repeated or missing row id; an empty Behaviour; an unknown place; a Command of neither form;
+  a box that is not a task of the list; more than 100 tasks or 100 rows.
   Every gap is reported at once, each with its line and a `Fix:`.
 - A task that names no decision is not a gap, so a `fix` with one task and one row passes.
 - A task has a number, or is QA's `- [ ] fix: <row id> — <what was red>`, whose proof is that row. `spec-qa.md` writes it so.
@@ -109,7 +110,7 @@ untracked file that is not ignored; name, mode and content; a symlink by its tar
 
 | State | Way in | Way out |
 |---|---|---|
-| not run | in the plan, no result for this identity; or the command could not start (126, 127) or was interrupted | a result, a waiver |
+| not run | in the plan, no result for this identity (a run that could not start (126, 127) or was interrupted is only printed: nothing is stored, and an older result stays) | a result, a waiver |
 | confirmed | *ran*: §6 pass · *seen*: evidence · *owner*: the owner's pass, all on this fingerprint | code edit → stale · row edited → not run · newer result |
 | failed | *ran*, *seen* or *owner* said it does not work, on this fingerprint | code edit → stale · row edited → not run · newer result |
 | stale | the newest result is from another fingerprint; it keeps saying *last: confirmed* or *last: failed* | a result on this fingerprint, a waiver, the code back as it was |
@@ -223,8 +224,11 @@ copy of the spec, read as the board reads it (a spec with status `todo` is in Ba
   row is refused until it is back or waived. New and edited rows are taken in and are *not run*.
 - **Reopened.** When a closed spec leaves Done, its acceptance stays as history and it has no accepted
   plan. Line 5 then asks for a new one, and the old rows are not asked for.
+  The hub knows it from its own moves of the file; a close it did not make, from a plan that lacks an
+  accepted row. An acceptance alone is not a close, so a plan keeps holding until the spec has moved.
 - A row that was edited after acceptance is *not run*, and the panel says *edited after the plan was accepted*.
 - A closed spec shows the states stored at Done and is never computed again.
+- A spec let through by line 2 or 3 stores no acceptance, so its rows stay computed after the close too.
 
 A refusal is HTTP 409: `error` (one line, so an old client still prints it), `guard`, `missing[]` (row,
 state, last, why, up to 20 changed files, how many more) and `fix[]`. `ink` prints:
@@ -279,7 +283,7 @@ names. **Back:** revert the settings commit first, then the binary. Stored event
 
 A findings file: `{"scope": "full"|"delta", "model": "…", "findings": [{"id", "severity":
 "blocks"|"should"|"note", "title", "where", "outcome": "fixed"|"accepted_risk"|"follow_up"|"not_real"|
-"spec_conflict"|"open"}]}`, up to 200 findings. The same round sent again replaces the earlier one, so
+"spec_conflict"|"open"}]}`, up to 200 findings; a model and an id up to 100 characters, a title and a place up to 500. The same round sent again replaces the earlier one, so
 outcomes can be filled in later.
 
 The report calls no model and blocks nothing (D16). It shows, for a spec at Done:

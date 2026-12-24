@@ -205,19 +205,7 @@ func (c *cli) specMove(args []string) error {
 		return err
 	}
 
-	cur, err := c.client.SpecDetail(ctx, slug, pos[0])
-	if err != nil {
-		return err
-	}
-
-	req := api.MoveSpecRequest{SpecHash: cur.SpecHash, Column: pos[1], Status: *status, Note: *note, Origin: *origin}
-
-	// A move from outside the project is judged by the folder that the hub knows.
-	if _, at, err := c.checkoutHere(ctx, slug); err == nil {
-		req.Folder = at.Root
-	}
-
-	updated, err := c.client.MoveSpec(ctx, slug, pos[0], req)
+	updated, err := c.moveSpec(ctx, slug, pos[0], api.MoveSpecRequest{Column: pos[1], Status: *status, Note: *note, Origin: *origin})
 	if err != nil {
 		return err
 	}
@@ -225,6 +213,23 @@ func (c *cli) specMove(args []string) error {
 	return c.print(updated, func() string {
 		return linef("moved %s (%s) -> %s (%s)\n", updated.ID, updated.Project, updated.Column, updated.Status)
 	})
+}
+
+// moveSpec moves the spec as the hub has it now, judged by the checkout around the
+// current directory. From outside the project the hub picks the folder.
+func (c *cli) moveSpec(ctx context.Context, slug, id string, req api.MoveSpecRequest) (api.SpecDetail, error) {
+	cur, err := c.client.SpecDetail(ctx, slug, id)
+	if err != nil {
+		return api.SpecDetail{}, err //nolint:wrapcheck // the client's errors are already named
+	}
+
+	req.SpecHash = cur.SpecHash
+
+	if _, at, err := c.checkoutHere(ctx, slug); err == nil {
+		req.Folder = at.Root
+	}
+
+	return c.client.MoveSpec(ctx, slug, id, req) //nolint:wrapcheck // the client's errors are already named
 }
 
 func (c *cli) specLog(args []string) error {

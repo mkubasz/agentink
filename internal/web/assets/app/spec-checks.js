@@ -6,7 +6,7 @@
      them says more than that a command passed, somebody looked or the owner said so.
    - A form the owner is writing in is not redrawn by an event from elsewhere. */
 
-import { setChildren } from '/assets/core/dom.js';
+import { setChildren } from '../core/dom.js';
 
 const READ_TIMEOUT_MS = 20_000; // the hub looks at the whole checkout
 const MAX_REASON_CHARS = 500;
@@ -53,6 +53,7 @@ const STR = {
     own: 'Give my own result',
     reason: 'What did you see, or why do you say so?',
     needReason: 'Say why: the reason is kept with the result.',
+    needOutcome: 'Choose “It works” or “It does not work”.',
     works: 'It works',
     broken: 'It does not work',
     cancel: 'Cancel',
@@ -110,6 +111,7 @@ const STR = {
     own: 'Podaj własny wynik',
     reason: 'Co widzisz albo skąd to wiesz?',
     needReason: 'Napisz dlaczego: powód zostaje przy wyniku.',
+    needOutcome: 'Wybierz „Działa” albo „Nie działa”.',
     works: 'Działa',
     broken: 'Nie działa',
     cancel: 'Anuluj',
@@ -149,17 +151,27 @@ function changes(t, row) {
 
 const lastOf = (t, row) => (row.last && row.last !== row.state ? t.last(t.states[row.last] ?? row.last) : '');
 
+/* What each missing row lacks, a line a row; empty for any other error. */
+function missingRows(body) {
+  const t = STR[language()];
+  return (body?.missing ?? []).map((m) => {
+    const said = [m.state && (t.states[m.state] ?? m.state), lastOf(t, m), when(m.at), m.why, changes(t, m)].filter(Boolean);
+    return `${m.row}: ${said.join(', ')}`;
+  });
+}
+
+/** Why the hub refused a move, where there is room for one line only. */
+export function refusalLine(err) {
+  const rows = missingRows(err.body);
+  return rows.length ? `${err.message} (${rows.join('; ')})` : err.message;
+}
+
 /** Why the hub refused a move and what to do about it; null for any other error. */
 export function refusalView(el, body) {
   if (!body?.missing?.length) return null;
-  const t = STR[language()];
-  const lines = body.missing.map((m) => {
-    const said = [m.state && (t.states[m.state] ?? m.state), lastOf(t, m), when(m.at), m.why, changes(t, m)].filter(Boolean);
-    return el('li', {}, `${m.row}: ${said.join(', ')}`);
-  });
   return [
     el('p', {}, body.error),
-    el('ul', {}, ...lines),
+    el('ul', {}, ...missingRows(body).map((words) => el('li', {}, words))),
     ...(body.fix?.length ? [el('ul', { class: 'check-fixes' }, ...body.fix.map((f) => el('li', {}, el('code', { class: 'md-code' }, f))))] : []),
   ];
 }
@@ -295,8 +307,8 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
       onInput: (e) => { form.reason = e.target.value; },
     }));
     form.input.value = form.reason;
-    const send = (outcome, words, kind) => place(outcome, el('button', { type: 'submit', name: 'outcome', value: outcome, class: `btn ${kind}`, disabled: form.sending }, words));
-    return el('form', { class: 'check-form', novalidate: '', onSubmit: (e) => submit(e, row) },
+    const send = (outcome, words, kind) => place(outcome, el('button', { type: 'button', class: `btn ${kind}`, disabled: form.sending, onClick: () => give(row, outcome) }, words));
+    return el('form', { class: 'check-form', novalidate: '', onSubmit: entered },
       el('label', { for: 's-check-reason', class: 'field-label' }, `${row.id}: ${t.reason}`),
       form.input,
       form.error ? el('div', { id: 's-check-error', class: 'form-error', role: 'alert' }, form.error) : null,
@@ -327,10 +339,17 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
     form.input?.focus();
   }
 
+  /* Enter in the reason does not say which of the two results it is. */
+  function entered(event) {
+    event.preventDefault();
+    if (!form || form.sending) return;
+    form.reason = form.input.value;
+    refuse(form.reason.trim() ? text().needOutcome : text().needReason);
+  }
+
   /* The folder, the code and the wording are the ones on the screen, so the hub
      can refuse a result given to anything else. */
-  async function submit(event, row) {
-    event.preventDefault();
+  async function give(row, outcome) {
     if (!form || form.sending) return;
     const mine = form;
     const t = text();
@@ -342,7 +361,7 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
     }
     mine.error = '';
     mine.sending = true;
-    const body = { folder: data.folder, fingerprint: data.fingerprint, identity: row.identity, outcome: event.submitter?.value ?? 'confirmed', reason };
+    const body = { folder: data.folder, fingerprint: data.fingerprint, identity: row.identity, outcome, reason };
     const path = url(`checks/${encodeURIComponent(row.id)}/pass`);
     draw();
     try {
@@ -402,8 +421,12 @@ export function createSpecChecksController({ el, apiFetch, renderInlineMarkdown,
       draw();
       return load();
     },
-    /** Reads the rows again and keeps what the owner is writing. */
-    refresh: () => (spec ? load() : undefined),
+    /** Reads the rows again after a move and keeps what the owner is writing. */
+    refresh(done) {
+      if (!spec) return undefined;
+      spec.done = done;
+      return load();
+    },
     /** A question's event does not name its spec, so any of the project's counts. */
     onHubEvent(msg) {
       if (!spec || !document.getElementById('spec-dialog')?.open || msg?.project !== spec.project) return;

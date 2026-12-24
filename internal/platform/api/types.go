@@ -359,7 +359,8 @@ type CheckRow struct {
 	// it showed both on the same code. Neither changes the state.
 	Caught   bool `json:"caught,omitempty"`
 	Unsteady bool `json:"unsteady,omitempty"`
-	// Last is the state of a stale row's newest result.
+	// Last is the state of a stale row's newest result, or what a waived row
+	// showed when the owner was asked.
 	Last     string     `json:"last,omitempty"`
 	Basis    string     `json:"basis,omitempty"`
 	ResultID string     `json:"result_id,omitempty"`

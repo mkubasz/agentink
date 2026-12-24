@@ -16,6 +16,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/specflow/acceptplan"
 	"github.com/mkubasz/agentink/internal/specflow/domain"
 	"github.com/mkubasz/agentink/internal/specflow/movespec"
 	"github.com/mkubasz/agentink/internal/specflow/recordcheck"
@@ -204,10 +205,15 @@ func refusalOf(t *testing.T, err error) api.CheckRefusal {
 // confirm records that a row passed on the code as it is now.
 func (s *shop) confirm(row string) {
 	s.t.Helper()
+	s.confirmIn(s.repo, row)
+}
+
+func (s *shop) confirmIn(folder, row string) {
+	s.t.Helper()
 
 	ctx := context.Background()
 
-	now, err := s.record.Read(ctx, testProject, "INK-7", "")
+	now, err := s.record.Read(ctx, testProject, "INK-7", folder)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -218,7 +224,7 @@ func (s *shop) confirm(row string) {
 	}
 
 	if _, err := s.record.Handle(ctx, testProject, "INK-7", row, api.RecordCheckRequest{
-		ResultID: eventlog.NewID(time.Now()), Folder: s.repo, Identity: now.Rows[i].Identity,
+		ResultID: eventlog.NewID(time.Now()), Folder: folder, Identity: now.Rows[i].Identity,
 		Basis: api.BasisRan, Outcome: api.CheckConfirmed, Fingerprint: now.Fingerprint,
 	}); err != nil {
 		s.t.Fatal(err)
@@ -503,5 +509,211 @@ func TestMoveSpec_FreeAsBefore(t *testing.T) {
 	broken := openShop(t, "qa", strings.Replace(guardedFlow, `"gate_command":"just gate",`, "", 1), noPlan)
 	if err := broken.to("Developer"); !errors.Is(err, domain.ErrInvalidWorkflow) {
 		t.Fatalf("no gate_command: %v", err)
+	}
+}
+
+// QA and Done ask for a whole plan again: a task taken in while building needs
+// its proof like the first ones.
+func TestMoveSpec_PlanStaysWhole(t *testing.T) {
+	t.Parallel()
+
+	s := openShop(t, "architect", guardedFlow, strings.Replace(shopPlan, localOnly, "", 1))
+	s.mustMove("Developer")
+	s.edit("- [ ] 1. The shop opens — proved by `just test`\n", "- [x] 1. The shop opens — proved by `just test`\n- [x] 2. The door has a bell\n")
+	s.confirm("gate")
+	s.confirm("G1")
+
+	for _, column := range []string{"QA", "Done"} {
+		got := s.refused(column)
+		wantMissing(t, got, "plan")
+
+		if !strings.Contains(got.Missing[0].Why, "task 2 has no proof") {
+			t.Fatalf("-> %s: %+v", column, got)
+		}
+	}
+}
+
+// confirmed is a spec at QA with its plan accepted and every row confirmed.
+func confirmed(t *testing.T) *shop {
+	t.Helper()
+
+	s := openShop(t, "architect", guardedFlow, strings.Replace(strings.Replace(shopPlan, localOnly, "", 1), "- [ ] 1.", "- [x] 1.", 1))
+	s.mustMove("Developer")
+	s.confirm("gate")
+	s.confirm("G1")
+	s.mustMove("QA")
+
+	return s
+}
+
+func (s *shop) ready(folder string) error {
+	s.t.Helper()
+
+	_, err := acceptplan.New(s.bus, fakeProjects{s.project}, s.checks, nil).HandleReady(s.t.Context(), testProject, "INK-7",
+		acceptplan.Ready{Folder: folder, For: "done", Status: "done"})
+
+	return err
+}
+
+func (s *shop) accept(folder string) {
+	s.t.Helper()
+
+	_, err := acceptplan.New(s.bus, fakeProjects{s.project}, s.checks, nil).Handle(s.t.Context(), testProject, "INK-7", acceptplan.Command{Folder: folder})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// leveled is a change of the spec that is no move.
+func (s *shop) leveled() {
+	s.t.Helper()
+
+	e := eventlog.Envelope{
+		ID: eventlog.NewID(time.Now()), Type: domain.EventSpecChanged, At: time.Now().UTC(), Project: testProject, Subject: "spec/INK-7",
+		Data: []byte(`{"spec_id":"INK-7","action":"level","level":"high"}`),
+	}
+	if err := s.bus.Publish(s.t.Context(), e); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *shop) read(folder string) api.SpecChecks {
+	s.t.Helper()
+
+	got, err := s.record.Read(s.t.Context(), testProject, "INK-7", folder)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+
+	return got
+}
+
+// A yes to the close is not the close: until the spec has moved, its plan holds.
+func TestMoveSpec_ReadyIsNoClose(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+
+	for range 2 {
+		if err := s.ready(s.repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if now := s.read(s.repo); now.Closed || now.AcceptedAt == nil {
+		t.Fatalf("closed %v, accepted %v", now.Closed, now.AcceptedAt)
+	}
+
+	s.mustMove("Developer")
+	s.mustMove("QA")
+	s.mustMove("Done")
+
+	if now := s.read(""); !now.Closed {
+		t.Fatalf("not closed: %+v", now)
+	}
+}
+
+// The flow closes a spec in its worktree, where the hub sees no move, and cuts
+// the plan. When it comes back there it starts with no accepted plan.
+func TestMoveSpec_ReopenedInAWorktree(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	if err := s.ready(s.repo); err != nil {
+		t.Fatal(err)
+	}
+
+	text := s.spec()
+	s.write(shopSpec, strings.Replace(text, "| G1 | The shop is open |", "| G1 | The shop is open at night |", 1))
+	s.edit("step: qa", "step: developer")
+
+	if got := s.refused("QA"); got.Error != "INK-7 -> QA needs an accepted plan" {
+		t.Fatalf("a reopened spec: %+v", got)
+	}
+}
+
+// Closed in the panel, a spec that was built in a worktree is closed for whoever
+// asks, and the copy in the worktree keeps its plan.
+func TestMoveSpec_ClosedInThePanel(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	s.git("add", ".")
+	s.git("commit", "-qm", "built")
+
+	tree := filepath.Join(t.TempDir(), "tree")
+	s.git("worktree", "add", "-q", tree)
+	s.confirmIn(tree, "gate")
+	s.confirmIn(tree, "G1")
+	s.mustMove("Done")
+
+	s.leveled()
+
+	if now := s.read(""); !now.Closed || now.Folder == tree {
+		t.Fatalf("closed %v in %s", now.Closed, now.Folder)
+	}
+
+	if err := s.ready(tree); err != nil {
+		t.Fatalf("the worktree's copy: %v", err)
+	}
+
+	s.mustMove("Developer")
+
+	if got := refusalOf(t, s.ready(tree)); !strings.Contains(got.Error, "needs an accepted plan") {
+		t.Fatalf("a reopened spec: %+v", got)
+	}
+
+	s.accept(tree)
+
+	if err := s.ready(tree); err != nil {
+		t.Fatalf("with a new plan: %v", err)
+	}
+}
+
+// Rows can rest on code of different moments, and each names its own changes.
+func TestMoveSpec_ChangesOfEachRow(t *testing.T) {
+	t.Parallel()
+
+	s := confirmed(t)
+	s.write("bell.txt", "rings\n")
+	s.confirm("gate")
+	s.write("window.txt", "clean\n")
+
+	changed := map[string][]string{}
+	for _, row := range s.read(s.repo).Rows {
+		changed[row.ID] = row.ChangedFiles
+	}
+
+	if !slices.Equal(changed["gate"], []string{"window.txt"}) || !slices.Equal(changed["G1"], []string{"bell.txt", "window.txt"}) {
+		t.Fatalf("changed: %v", changed)
+	}
+}
+
+// changesUnderway is a project whose settings change while a move is being decided.
+type changesUnderway struct {
+	fakeProjects
+
+	reads  int
+	change func()
+}
+
+func (p *changesUnderway) Get(slug string) (api.Project, error) {
+	if p.reads++; p.reads == 2 {
+		p.change()
+	}
+
+	return p.fakeProjects.Get(slug)
+}
+
+// What a move was allowed for is what is written, or nothing is.
+func TestMoveSpec_GuardedMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	s := openShop(t, "architect", "", shopPlan)
+	projects := &changesUnderway{fakeProjects: fakeProjects{s.project}, change: func() { s.write(".agentink/workflow.json", guardedFlow) }}
+	s.move = movespec.New(s.bus, projects, s.specs, nil, nil, movespec.WithChecks(s.checks))
+
+	if err := s.to("Developer"); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("got %v, want a conflict", err)
 	}
 }

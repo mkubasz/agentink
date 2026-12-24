@@ -168,6 +168,26 @@ func TestRun_InterruptedLeavesNothingRunning(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 
+	waitGone(t, pidFile)
+}
+
+// What a command leaves in the background would answer for the code of a later run.
+func TestRun_EndedLeavesNothingRunning(t *testing.T) {
+	t.Parallel()
+
+	pidFile := filepath.Join(t.TempDir(), "pid")
+
+	got, err := runCheck(t.Context(), t, runRepo(t), "sleep 600 & echo $! > "+pidFile, time.Hour)
+	if err != nil || !got.Passed {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+
+	waitGone(t, pidFile)
+}
+
+func waitGone(t *testing.T, pidFile string) {
+	t.Helper()
+
 	text, err := os.ReadFile(pidFile) //nolint:gosec // a test's own file
 	if err != nil {
 		t.Fatal(err)

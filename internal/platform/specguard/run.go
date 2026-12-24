@@ -98,16 +98,17 @@ func execute(ctx context.Context, j Job, log *os.File) (exit int, notRun string,
 	cmd.Dir = j.Dir
 	cmd.Stdout, cmd.Stderr = log, log
 
-	// A session of its own: what the command started ends with it, and nothing
-	// in it can wait for an answer at the caller's terminal.
+	// A session of its own: nothing in it can wait for an answer at the caller's
+	// terminal, and what the command started in it can be ended with it.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = stopGrace
 
 	err = cmd.Run()
 
-	if limited.Err() != nil && cmd.Process != nil {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // what did not listen
+	// What did not listen, or was left behind: it would answer for the code of a later run.
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 
 	exited, isExit := errors.AsType[*exec.ExitError](err)

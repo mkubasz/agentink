@@ -1,6 +1,7 @@
 package specguard
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,21 +97,63 @@ func TestReadPlan_Tasks(t *testing.T) {
 	}
 }
 
-// The specs of this repository are what the reader has to understand.
-func TestReadPlan_ThisRepository(t *testing.T) {
+// A spec of this repository as it stood while it was built.
+func TestReadPlan_ARealSpec(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "specs", "INK-2-evidence-backed-spec-flow.md"))
-	if os.IsNotExist(err) {
-		t.Skip("the spec is archived")
-	}
-
+	raw, err := os.ReadFile(filepath.Join("testdata", "spec.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	p := ReadPlan(string(raw))
-	if gaps := p.Gaps([]string{"paid"}); len(gaps) > 0 {
-		t.Fatalf("%v", gaps)
+	if gaps := p.Gaps([]string{"paid"}); len(gaps) > 0 || len(p.Tasks) != 15 || len(p.Rows) != 29 {
+		t.Fatalf("%d tasks, %d rows, %v", len(p.Tasks), len(p.Rows), gaps)
+	}
+}
+
+// A box that is no task of the list would be left open unseen.
+func TestCheckPlan_BoxesThatAreNoTasks(t *testing.T) {
+	t.Parallel()
+
+	for _, box := range []string{"  - [ ] the back door", "* [ ] 2. The back door", "-  [x] 2. The back door", "\t- [ ] the back door"} {
+		p := ReadPlan("## Plan\n\n- [x] 1. The shop opens — proved by `just test`\n" + box + "\n\n" +
+			"| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n| G1 | Open | local | `just open` | — |\n")
+
+		if gaps := p.Gaps(nil); len(gaps) != 1 || gaps[0].Line != 4 || !strings.Contains(gaps[0].Problem, "box") {
+			t.Errorf("%q: %v", box, gaps)
+		}
+	}
+}
+
+func TestCheckPlan_TooBig(t *testing.T) {
+	t.Parallel()
+
+	plan := func(tasks, rows int) Plan {
+		var b strings.Builder
+
+		b.WriteString("## Plan\n\n")
+
+		for i := range tasks {
+			fmt.Fprintf(&b, "- [ ] %d. A task — proved by `just test`\n", i+1)
+		}
+
+		b.WriteString("\n| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n")
+
+		for i := range rows {
+			fmt.Fprintf(&b, "| G%d | Open | local | `just open` | — |\n", i+1)
+		}
+
+		return ReadPlan(b.String())
+	}
+
+	if gaps := plan(100, 100).Gaps(nil); len(gaps) != 0 {
+		t.Fatalf("at the limit: %v", gaps)
+	}
+
+	gaps := plan(101, 102).Gaps(nil)
+	if len(gaps) != 2 || !strings.Contains(gaps[0].Problem, "101 tasks") || !strings.Contains(gaps[1].Problem, "102 gate rows") ||
+		!strings.Contains(gaps[0].Problem, "100") {
+		t.Fatalf("past the limit: %v", gaps)
 	}
 }

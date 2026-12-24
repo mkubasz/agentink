@@ -4,6 +4,7 @@
 
 import { setChildren } from '../core/dom.js';
 import { panelText } from '../steward/i18n.js';
+import { refusalLine } from './spec-checks.js';
 
 const PLAN_UPDATES_STORAGE_PREFIX = 'agentink-plan-updates-v1:';
 const PLAN_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -368,7 +369,8 @@ export function createKanbanPlansViews(ctx) {
       clearBannerIfKind('error');
       await refreshAll();
     } catch (err) {
-      showBanner(tx(`Could not move card: ${err.message}`, `Nie udało się przenieść karty: ${err.message}`), 'error');
+      const why = refusalLine(err);
+      showBanner(tx(`Could not move card: ${why}`, `Nie udało się przenieść karty: ${why}`), 'error');
       await refreshAll();
     }
   }

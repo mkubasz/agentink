@@ -729,6 +729,47 @@ test('kanban-plans controller: collapsed dock renders without inline style on un
   });
 });
 
+test('kanban: a card the hub does not let through says which rows are missing', async () => {
+  await withFakeDOM('en', async (doc) => {
+    installPanelSkeleton(doc);
+    const banners = [];
+    const spec = { project: 'shop', id: 'INK-7', title: 'A shop', column: 'Developer', step: 'developer', status: 'doing', spec_hash: 'h' };
+    const ctrl = createKanbanPlansViews({
+      state: { projects: [], plans: [], specs: [spec], worldSpecs: [spec], worldPendingInbox: [], missions: [], includeArchived: false },
+      el: h,
+      DEFAULT_WORKFLOW,
+      apiFetch: async () => {
+        // CheckRefusal in internal/platform/api/types.go
+        const body = {
+          error: 'INK-7 -> QA needs 2 more results', guard: 'require_current_checks',
+          missing: [{ row: 'gate', state: 'stale', last: 'confirmed', changed_files: ['app.txt'] }, { row: 'G1', state: 'not run' }],
+          fix: ['ink check run INK-7 --all'],
+        };
+        throw Object.assign(new Error(body.error), { status: 409, body });
+      },
+      showBanner: (...said) => banners.push(said),
+      clearBannerIfKind: () => {},
+      refreshAll: async () => {},
+      workflowForProject: () => DEFAULT_WORKFLOW,
+      findWorkflowStage,
+      workflowStagesForSpecs,
+      groupItems,
+      visibleSpecTags,
+      renderInlineMarkdown: (t) => [String(t ?? '')],
+      openSpecDialog: () => {},
+      openQuestionDialog: () => {},
+    });
+    ctrl.bindBoardControls();
+    ctrl.renderKanban();
+    const qa = doc.getElementById('kanban-collapsed-dock').querySelectorAll('.dock-col-pill').find((p) => p.dataset.stageId === 'QA');
+    qa.dispatchEvent({ type: 'drop', dataTransfer: { getData: () => JSON.stringify(spec) } });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(banners.length, 1);
+    assert.equal(banners[0][1], 'error');
+    assert.match(banners[0][0], /needs 2 more results.*gate: stale, last: confirmed, changed since: app\.txt; G1: not run/);
+  });
+});
+
 /* ---------------- 3. Base Plans Health Persistence (PATCH + 409 Conflict) ---------------- */
 
 test('kanban-plans controller: #plan-health-select persists via PATCH with plan_hash CAS and handles 409 Conflict cleanly', async () => {

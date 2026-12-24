@@ -90,7 +90,7 @@
       "from": "session",
       "to": "vault",
       "y": 264,
-      "label": "open_note, move_card Architect, bump",
+      "label": "open_note, bump, move_card Architect",
       "variant": "default"
     },
     {
@@ -188,7 +188,7 @@
       "from": "session",
       "to": "vault",
       "y": 924,
-      "label": "move_card Developer, bump developer doing",
+      "label": "bump developer doing, move_card Developer",
       "variant": "default"
     },
     {

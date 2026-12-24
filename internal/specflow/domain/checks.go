@@ -59,6 +59,21 @@ type specRecord struct {
 	done    *SpecDoneAcceptedData
 	waivers []*waiver     // oldest first
 	rounds  []reviewRound // by number
+
+	// shut says that the hub itself moved the spec to its end after that was
+	// accepted, reopened that it moved it back from there.
+	shut, reopened bool
+}
+
+// moved follows the hub's own moves of the spec's file. A yes to the last move is
+// not the move, and a copy in another checkout may stay behind.
+func (r *specRecord) moved(to SpecChangedData) {
+	switch {
+	case to.Terminal:
+		r.shut = r.done != nil && r.done.Closed
+	case !to.Terminal && r.shut:
+		r.shut, r.reopened = false, true
+	}
 }
 
 // Checks is what the hub knows about gate rows, folded from the event log. A
@@ -86,11 +101,19 @@ func (c *Checks) Apply(e eventlog.Envelope) error {
 		})
 	case EventSpecPlanAccepted:
 		return fold(e, func(data SpecPlanAcceptedData) {
-			c.change(e.Project, data.SpecID, func(r *specRecord) { r.plan, r.done = &acceptedPlan{data, at}, nil })
+			c.change(e.Project, data.SpecID, func(r *specRecord) {
+				r.plan, r.done, r.shut, r.reopened = &acceptedPlan{data, at}, nil, false, false
+			})
 		})
 	case EventSpecDoneAccepted:
 		return fold(e, func(data SpecDoneAcceptedData) {
 			c.change(e.Project, data.SpecID, func(r *specRecord) { r.done = &data })
+		})
+	case EventSpecChanged:
+		return fold(e, func(data SpecChangedData) {
+			if data.Action == "move" {
+				c.change(e.Project, data.SpecID, func(r *specRecord) { r.moved(data) })
+			}
 		})
 	case EventCheckWaiverAsked:
 		return fold(e, func(data CheckWaiverAskedData) {
@@ -251,11 +274,14 @@ type SpecCheckout struct {
 	Ignore []string
 	Tree   gitrepo.Tree
 	Commit string // empty before the first one
+
+	// changed are the files that differ from the code of a fingerprint, as asked so far.
+	changed map[string]changedFiles
 }
 
 // Open reads the spec and the code in folder, a checkout of the project. When
 // it is empty, that is where the spec's newest result was made while the folder
-// is there, else the project's own. The spec is looked for in the files there,
+// is there and the hub has not closed the spec, else the project's own. The spec is looked for in the files there,
 // so the hub need not have seen it.
 func (c *Checks) Open(ctx context.Context, proj api.Project, folder, specID string) (SpecCheckout, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitLimit)
@@ -267,7 +293,7 @@ func (c *Checks) Open(ctx context.Context, proj api.Project, folder, specID stri
 	}
 
 	where := found.where
-	at := SpecCheckout{Project: proj.Slug, Root: where.Root, Spec: found.spec, Plan: specguard.ReadPlan(found.text)}
+	at := SpecCheckout{Project: proj.Slug, Root: where.Root, Spec: found.spec, Plan: specguard.ReadPlan(found.text), changed: map[string]changedFiles{}}
 
 	if err := at.readSettings(proj, found.dir); err != nil {
 		return SpecCheckout{}, err
@@ -336,12 +362,13 @@ func (c *Checks) find(ctx context.Context, proj api.Project, folder, specID stri
 	return foundSpec{where: where, dir: dir, text: text, spec: spec}, nil
 }
 
-// lastFolder is where the spec's newest result was made, or the project's own folder.
+// lastFolder is where the spec's newest result was made, or the project's own
+// folder, which is also where the hub closes a spec.
 func (c *Checks) lastFolder(proj api.Project, specID string) string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	if r := c.specs[checksKey(proj.Slug, specID)]; r != nil && len(r.results) > 0 {
+	if r := c.specs[checksKey(proj.Slug, specID)]; r != nil && !r.shut && len(r.results) > 0 {
 		folder := r.results[len(r.results)-1].Folder
 		if info, err := os.Stat(folder); err == nil && info.IsDir() {
 			return folder
@@ -491,17 +518,28 @@ func (c *Checks) result(ctx context.Context, at SpecCheckout, row specguard.Row)
 	return out
 }
 
+type changedFiles struct {
+	files []string
+	known bool
+}
+
 // changedSince names in the row the files that changed since the code of a fingerprint.
 func changedSince(ctx context.Context, at SpecCheckout, fingerprint string, out *api.CheckRow) {
 	if fingerprint == at.Tree.ID {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, gitLimit)
-	defer cancel()
+	was, asked := at.changed[fingerprint]
+	if !asked {
+		ctx, cancel := context.WithTimeout(ctx, gitLimit)
+		defer cancel()
 
-	files, known := specguard.Changed(ctx, at.Root, fingerprint, at.Tree.ID)
-	out.ChangedUnknown = !known
+		was.files, was.known = specguard.Changed(ctx, at.Root, fingerprint, at.Tree.ID)
+		at.changed[fingerprint] = was
+	}
+
+	files := was.files
+	out.ChangedUnknown = !was.known
 
 	if len(files) > maxChangedFiles {
 		out.ChangedMore = len(files) - maxChangedFiles

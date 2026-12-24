@@ -289,7 +289,7 @@ export function createSpecDialogController(ctx) {
       const fresh = await apiFetch(`/v1/projects/${encodeURIComponent(sp.project)}/specs/${encodeURIComponent(sp.id)}`);
       state.activeSpec = fresh;
       renderSpecDialog(fresh);
-      void specChecks.refresh();
+      void specChecks.refresh(standing(fresh).isTerminal);
       await refreshAll();
     } catch (err) {
       if (errBox) {

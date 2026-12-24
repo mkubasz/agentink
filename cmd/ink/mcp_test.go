@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -73,5 +74,29 @@ func TestCLI_MCPConfig(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("ink mcp config missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// An agent's move is judged by the folder it works in, as one made by ink is.
+func TestCLI_MCPMoveIsJudgedHere(t *testing.T) {
+	t.Parallel()
+
+	sock, _ := daemon(t)
+	repo := checkRepo(t, sock)
+	tree := filepath.Join(t.TempDir(), "tree")
+
+	gitIn(t, repo, "worktree", "add", "-q", tree)
+
+	whole := strings.Replace(checkSpec("INK-7", "true"), "step: developer", "step: architect", 1)
+	for dir, text := range map[string]string{repo: strings.Replace(whole, " — proved by `true`", "", 1), tree: whole} {
+		writeAt(t, dir, ".agentink/workflow.json", guardedWorkflow)
+		writeAt(t, dir, checkSpecRel, text)
+	}
+
+	in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"agentink_spec","arguments":{"action":"move","project":"shop","spec_id":"INK-7","column":"developer"}}}` + "\n"
+
+	r := ink(sock, nil, tree, in, "mcp")
+	if r.code != exitOK || strings.Contains(r.stdout, `"isError":true`) {
+		t.Fatalf("the worktree has a whole plan: %+v", r)
 	}
 }

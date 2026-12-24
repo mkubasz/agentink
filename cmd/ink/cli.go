@@ -63,6 +63,7 @@ Commands:
   check waive <ID> <row> --why "…" [--project P]   ask the owner to let the spec go on without the row:
                                           4 while the owner has not answered, 0 waived, 1 not
   check seen <ID> <row> --saw "…" --evidence <file>… [--failed] [--project P]   keep what a browser or a hand showed
+  check review <ID> --round <n> --findings <file> [--project P]   hand over what a review round found
   plan ls [--project P]                   list base plans and progress
   plan next <plan> [--project P]          first unclosed item in a base plan
   module ls [--project P]                 the owner's module map + uncommitted files of critical modules here

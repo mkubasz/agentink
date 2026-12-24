@@ -89,7 +89,7 @@ async function pass(w, id, reason, outcome = 'confirmed') {
   const field = input(f);
   field.value = reason;
   field.listeners.input?.({ target: field });
-  await f.listeners.submit({ preventDefault() {}, submitter: { value: outcome } });
+  await button(f, outcome === 'failed' ? 'It does not work' : 'It works').listeners.click();
   await settled();
 }
 
@@ -175,14 +175,14 @@ test('a waiver says where the question stands, and one that waits opens it', asy
   const waiver = (state, over = {}) => ({ row: 'G1', question_id: `q-${state}`, state, why: 'no printer here', asked_at: AT, ...over });
   const w = await open(t, checks({ rows: [
     row('G1', { waiver: waiver('waiting') }),
-    row('G2', { state: 'waived', last: 'waived', at: AT, changed_files: ['app.txt'], waiver: waiver('waived', { answered_at: AT }) }),
+    row('G2', { state: 'waived', last: 'failed', at: AT, changed_files: ['app.txt'], waiver: waiver('waived', { answered_at: AT }) }),
     row('G3', { waiver: waiver('refused', { answered_at: AT }) }),
   ] }));
   assert.match(w.row('G1').textContent, /not run.*no printer here/);
   button(w.row('G1'), 'Answer the question').listeners.click();
   assert.deepEqual(w.asked, ['q-waiting']);
   assert.match(w.row('G2').textContent, /waived by the owner/);
-  assert.doesNotMatch(w.row('G2').textContent, /last:/);
+  assert.match(w.row('G2').textContent, /last: failed/);
   assert.match(w.row('G2').textContent, /changed since: app\.txt/);
   assert.match(w.row('G3').textContent, /the owner wants it checked/);
   assert.equal(button(w.row('G3'), 'Answer the question'), undefined);
@@ -226,6 +226,23 @@ test('it is sent for the row and the code on the screen, and read back', async (
   assert.match(w.note(), /G3/);
 });
 
+test('Enter in the reason says nothing about the outcome, so nothing is sent', async (t) => {
+  const w = await open(t, checks(), { post: () => assert.fail('sent') });
+  button(w.row('G1'), 'Give my own result').listeners.click();
+  const field = input(w.row('G1'));
+  field.value = 'the door is shut';
+  field.listeners.input({ target: field });
+  let kept = false;
+  await form(w.row('G1')).listeners.submit({ preventDefault() { kept = true; }, submitter: null });
+  await settled();
+  assert.ok(kept, 'the page is not left');
+  assert.equal(w.posts().length, 0);
+  assert.match(w.row('G1').textContent, /Choose “It works” or “It does not work”/);
+  assert.equal(input(w.row('G1')).value, 'the door is shut');
+  assert.equal(input(w.row('G1')).getAttribute('aria-invalid'), 'false', 'the reason itself is fine');
+  assert.equal(all(w.row('G1'), (n) => n.getAttribute?.('type') === 'submit').length, 0);
+});
+
 test('the owner can also say that it does not work', async (t) => {
   const w = await open(t, checks(), { post: () => ROWS[1] });
   await pass(w, 'G1', 'the door is shut', 'failed');
@@ -258,7 +275,7 @@ test('two clicks send one result', async (t) => {
   button(w.row('G4'), 'Give my own result').listeners.click();
   const f = form(w.row('G4'));
   input(f).value = 'I looked';
-  const send = () => f.listeners.submit({ preventDefault() {}, submitter: { value: 'confirmed' } });
+  const send = () => button(f, 'It works').listeners.click();
   const both = [send(), send()];
   await settled();
   done();
@@ -415,6 +432,32 @@ test('a refused move names what is missing and how to get it', (t) => {
   assert.match(view.textContent, /ink check run INK-7 gate/);
   assert.equal(refusalView(el, { error: 'the spec changed' }), null);
   assert.equal(refusalView(el, null), null);
+});
+
+test('a spec closed from its open window shows its report at once', async (t) => {
+  installDocument(t, 'en');
+  const again = [];
+  let stage = { id: 'qa', label: 'QA', allowed_statuses: ['doing'] };
+  const ctrl = createSpecDialogController({
+    state: {}, el, showBanner: assert.fail, refreshAll: async () => {},
+    workflowForProject: () => ({ stages: [stage] }), findWorkflowStage: () => stage, stageAllowedStatuses: () => ['doing'],
+    visibleSpecTags: () => [], renderInlineMarkdown: (s) => [String(s)], renderMarkdown: (s) => [String(s)],
+    openQuestionDialog() {}, openCodeInCodeMirror() {},
+    specChecks: { show: async () => {}, refresh: async (...done) => { again.push(done); } },
+    apiFetch: async (_url, options) => {
+      if (options?.method === 'POST') stage = { id: 'done', label: 'Done', allowed_statuses: ['done'], terminal: true };
+      return { project: 'shop', id: 'INK-7', title: 'A shop', step: stage.id, column: stage.label, status: 'doing', spec_hash: 'h', path: 'docs/specs/INK-7.md' };
+    },
+  });
+  await ctrl.openSpecDialog('shop', 'INK-7');
+  await ctrl.submitSpecMove({ preventDefault() {} });
+  assert.deepEqual(again, [[true]]);
+});
+
+test('rows read again after the close bring the report with them', async (t) => {
+  const w = await open(t, checks());
+  await w.ctrl.refresh(true);
+  assert.ok(w.calls.some((c) => c.url.endsWith('/review-report')));
 });
 
 test('the window of the spec shows that refusal, and reads its rows when it opens', async (t) => {

@@ -13,6 +13,9 @@ import (
 // PlaceBrowser is the place whose rows a person or an agent looks at.
 const PlaceBrowser = "browser"
 
+// maxItems is how many tasks, and how many rows, a plan may have.
+const maxItems = 100
+
 // Ids of the rows that a spec has without writing them.
 const (
 	RowGate = "gate" // the project's own verification
@@ -63,6 +66,7 @@ func (g Gap) String() string {
 var (
 	idPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	taskLine   = regexp.MustCompile(`^- \[([ xX])\] (?:(\d+)\. |fix: ([^\s:]+) — )?(.*)$`)
+	anyBox     = regexp.MustCompile(`^\s*[-*+]\s+\[[ xX]\]\s`)
 	proofWords = regexp.MustCompile(`(?i)\bproved by\b`)
 	codeSpan   = regexp.MustCompile("`([^`]+)`")
 	decisionID = regexp.MustCompile(`\bD\d+\b`)
@@ -123,6 +127,8 @@ func (p *Plan) readTasks(lines []string, first int) {
 	for i := 0; i < len(lines); i++ {
 		m := taskLine.FindStringSubmatch(strings.TrimRight(lines[i], "\r"))
 		if m == nil {
+			p.readBox(lines[i], first+i)
+
 			continue
 		}
 
@@ -131,6 +137,8 @@ func (p *Plan) readTasks(lines []string, first int) {
 
 		for i+1 < len(lines) && strings.HasPrefix(lines[i+1], "  ") && strings.TrimSpace(lines[i+1]) != "" {
 			i++
+
+			p.readBox(lines[i], first+i)
 
 			parts = append(parts, strings.TrimSpace(lines[i]))
 		}
@@ -151,6 +159,16 @@ func (p *Plan) readTasks(lines []string, first int) {
 		}
 
 		p.Tasks = append(p.Tasks, t)
+	}
+}
+
+// readBox notes a box that is no task: nothing would ask whether it is ticked.
+func (p *Plan) readBox(line string, at int) {
+	if anyBox.MatchString(line) {
+		p.unread = append(p.unread, Gap{
+			at, "a box that is not a task of the list",
+			"write it as a task of its own, - [ ] <number>. <task> — proved by `<command>`, or without the box",
+		})
 	}
 }
 
@@ -191,6 +209,15 @@ func (p Plan) Gaps(ownerPlaces []string) []Gap {
 	}
 
 	gaps := slices.Clone(p.unread)
+
+	tooMany := func(n int, what string) {
+		if n > maxItems {
+			gaps = append(gaps, Gap{p.line, fmt.Sprintf("%d %s, and a plan has at most %d", n, what, maxItems), "split the spec"})
+		}
+	}
+
+	tooMany(len(p.Tasks), "tasks")
+	tooMany(len(p.Rows), "gate rows")
 
 	if len(p.Tasks) == 0 {
 		gaps = append(gaps, Gap{p.line, "no task", "add a line: - [ ] 1. <task> — proved by `<command>`"})

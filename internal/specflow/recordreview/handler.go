@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -21,8 +22,12 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/domain"
 )
 
-// maxFindings is how many findings one round may have.
-const maxFindings = 200
+// What one round may hold.
+const (
+	maxFindings = 200
+	maxName     = 100 // a model, an id
+	maxText     = 500 // a title, a place
+)
 
 var errBadRound = errors.New("recordreview: not a review round")
 
@@ -67,9 +72,10 @@ func (h *Handler) Handle(ctx context.Context, project, specID string, cmd Comman
 	}
 
 	data := domain.ReviewRoundRecordedData{
-		SpecID: specID, Round: cmd.Round, Scope: cmd.Scope, Model: cmd.Model, Findings: cmd.Findings,
+		SpecID: specID, Round: cmd.Round, Scope: cmd.Scope, Model: redact.Patterns(cmd.Model), Findings: cmd.Findings,
 	}
 	for i := range data.Findings {
+		data.Findings[i].ID = redact.Patterns(data.Findings[i].ID)
 		data.Findings[i].Title = redact.Patterns(data.Findings[i].Title)
 		data.Findings[i].Where = redact.Patterns(data.Findings[i].Where)
 	}
@@ -125,6 +131,8 @@ func check(cmd Command) error {
 		return fmt.Errorf("%w: scope %q is neither %s nor %s", errBadRound, cmd.Scope, api.ReviewFull, api.ReviewDelta)
 	case strings.TrimSpace(cmd.Model) == "":
 		return fmt.Errorf("%w: model names who reviewed", errBadRound)
+	case utf8.RuneCountInString(cmd.Model) > maxName:
+		return fmt.Errorf("%w: model has more than %d characters", errBadRound, maxName)
 	case cmd.Findings == nil:
 		return fmt.Errorf("%w: findings is missing; a round that found nothing says []", errBadRound)
 	case len(cmd.Findings) > maxFindings:
@@ -134,8 +142,8 @@ func check(cmd Command) error {
 	seen := make(map[string]bool, len(cmd.Findings))
 
 	for i, f := range cmd.Findings {
-		if strings.TrimSpace(f.ID) == "" || strings.TrimSpace(f.Title) == "" {
-			return fmt.Errorf("%w: finding %d needs an id and a title", errBadRound, i+1)
+		if err := checkFinding(i+1, f); err != nil {
+			return err
 		}
 
 		if seen[f.ID] {
@@ -143,18 +151,26 @@ func check(cmd Command) error {
 		}
 
 		seen[f.ID] = true
-
-		if err := oneOf(f.ID, "severity", f.Severity, api.SeverityBlocks, api.SeverityShould, api.SeverityNote); err != nil {
-			return err
-		}
-
-		if err := oneOf(f.ID, "outcome", f.Outcome, api.FindingFixed, api.FindingAcceptedRisk, api.FindingFollowUp,
-			api.FindingNotReal, api.FindingSpecConflict, api.FindingOpen); err != nil {
-			return err
-		}
 	}
 
 	return nil
+}
+
+func checkFinding(n int, f api.ReviewFinding) error {
+	if strings.TrimSpace(f.ID) == "" || strings.TrimSpace(f.Title) == "" {
+		return fmt.Errorf("%w: finding %d needs an id and a title", errBadRound, n)
+	}
+
+	if utf8.RuneCountInString(f.ID) > maxName || utf8.RuneCountInString(f.Title) > maxText || utf8.RuneCountInString(f.Where) > maxText {
+		return fmt.Errorf("%w: finding %d is too long: an id has at most %d characters, a title and a where %d", errBadRound, n, maxName, maxText)
+	}
+
+	if err := oneOf(f.ID, "severity", f.Severity, api.SeverityBlocks, api.SeverityShould, api.SeverityNote); err != nil {
+		return err
+	}
+
+	return oneOf(f.ID, "outcome", f.Outcome, api.FindingFixed, api.FindingAcceptedRisk, api.FindingFollowUp,
+		api.FindingNotReal, api.FindingSpecConflict, api.FindingOpen)
 }
 
 func oneOf(id, field, value string, known ...string) error {

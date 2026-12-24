@@ -170,9 +170,9 @@ func TestRecordReview_KeepsNoSecret(t *testing.T) {
 	b.writeSpec(b.repo)
 
 	secret := "ghp_" + strings.Repeat("a1B2", 9)
-	b.hand(http.StatusOK, b.repo, `"round":1,"scope":"full","model":"opus","findings":[{"id":"1","severity":"note","title":"has `+secret+`","where":"at `+secret+`","outcome":"open"}]}`)
+	b.hand(http.StatusOK, b.repo, `"round":1,"scope":"full","model":"`+secret+`","findings":[{"id":"`+secret+`","severity":"note","title":"has `+secret+`","where":"at `+secret+`","outcome":"open"}]}`)
 
-	if f := b.stored[0].Findings[0]; strings.Contains(f.Title+f.Where, secret) || !strings.HasPrefix(f.Title, "has ") || !strings.HasPrefix(f.Where, "at ") {
+	if f := b.stored[0].Findings[0]; strings.Contains(b.stored[0].Model+f.ID+f.Title+f.Where, secret) || !strings.HasPrefix(f.Title, "has ") || !strings.HasPrefix(f.Where, "at ") {
 		t.Fatalf("stored: %+v", f)
 	}
 }
@@ -197,7 +197,19 @@ func TestRecordReview_Limits(t *testing.T) {
 	b.hand(http.StatusBadRequest, b.repo, `"round":0,"scope":"full","model":"opus",`+nothing)
 	b.hand(http.StatusBadRequest, b.repo, `"round":2,"scope":"full","model":"opus","findings":[{"title":"t","severity":"note","outcome":"open"}]}`)
 
-	if len(b.stored) != 1 {
-		t.Fatalf("a refused round is stored: %+v", b.stored[1:])
+	name, text := strings.Repeat("n", 101), strings.Repeat("ż", 501)
+	for _, long := range []string{
+		`"model":"` + name + `","findings":[]}`,
+		`"model":"opus","findings":[{"id":"` + name + `","title":"t","severity":"note","outcome":"open"}]}`,
+		`"model":"opus","findings":[{"id":"1","title":"` + text + `","severity":"note","outcome":"open"}]}`,
+		`"model":"opus","findings":[{"id":"1","title":"t","where":"` + text + `","severity":"note","outcome":"open"}]}`,
+	} {
+		b.hand(http.StatusBadRequest, b.repo, `"round":2,"scope":"full",`+long)
+	}
+
+	b.hand(http.StatusOK, b.repo, `"round":2,"scope":"full","model":"`+name[1:]+`","findings":[{"id":"`+name[1:]+`","title":"`+text[len("ż"):]+`","where":"`+text[len("ż"):]+`","severity":"note","outcome":"open"}]}`)
+
+	if len(b.stored) != 2 {
+		t.Fatalf("a refused round is stored: %+v", b.stored)
 	}
 }

@@ -144,8 +144,16 @@ type accepted struct {
 	done *SpecDoneAcceptedData
 }
 
+// carriedBy reports whether the checkout still has every row as it was accepted.
+func (p acceptedPlan) carriedBy(at SpecCheckout) bool {
+	return !slices.ContainsFunc(p.Rows, func(was AcceptedRow) bool {
+		return !slices.ContainsFunc(at.Plan.Rows, func(r specguard.Row) bool { return r.Identity() == was.row().Identity() })
+	})
+}
+
 // held is what holds for a spec in its last stage or before it. A closed spec
-// that left it starts again with no accepted plan.
+// that left it starts again with no accepted plan. A close outside the hub's own
+// folder is known only by the plan, which a close cuts.
 func (c *Checks) held(at SpecCheckout, done bool) accepted {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -157,7 +165,7 @@ func (c *Checks) held(at SpecCheckout, done bool) accepted {
 		return accepted{}
 	case done:
 		return accepted{rec.plan, rec.done}
-	case rec.done != nil && rec.done.Closed:
+	case rec.plan == nil, rec.reopened, rec.done != nil && rec.done.Closed && !rec.plan.carriedBy(at):
 		return accepted{}
 	default:
 		return accepted{plan: rec.plan}
