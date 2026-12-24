@@ -1,7 +1,7 @@
 # binaries and build output
 /.bin/
 /.artifacts/
-/agentink-service
+/agentinkd
 /agentink-cli
 *.test
 *.prof
@@ -38,3 +38,5 @@ __pycache__/
 *.out
 *.pid
 /.claude/worktrees/
+
+.research/
