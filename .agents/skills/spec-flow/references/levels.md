@@ -112,7 +112,7 @@ worth a compact, and at `light` that is nowhere:
 | `high` | six: one per actor, then close |
 
 Inside a run the next actor starts when the one before has written its feedback,
-moved the card and bumped; the notes are still each actor's own. At `high`, a
+bumped and moved the card; the notes are still each actor's own. At `high`, a
 green QA pass in `session` mode may proceed straight to `/spec-close` in the
 same run (like `medium`) instead of forcing a sixth compact stop; for
 single-owner local-only repos without shared rollout, prefer `medium` unless

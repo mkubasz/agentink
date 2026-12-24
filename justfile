@@ -285,8 +285,21 @@ provenance:
     fi
     echo "provenance: clean"
 
-# Before every commit: test, lint, provenance.
-gate: test lint provenance
+# The spec flow's shell functions over a stand-in vault and a stand-in ink, in both shells at once.
+flow-test:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+    T=.agents/skills/spec-flow/scripts/flow.test.sh; RC=0
+    bash "$T" >"$TMP/bash" 2>&1 & B=$!
+    zsh "$T" >"$TMP/zsh" 2>&1 & Z=$!
+    wait "$B" || { RC=1; echo "flow-test: red in bash" >&2; grep -v '^ok ' "$TMP/bash" >&2; }
+    wait "$Z" || { RC=1; echo "flow-test: red in zsh" >&2; grep -v '^ok ' "$TMP/zsh" >&2; }
+    [ "$RC" != 0 ] || echo "flow-test: $(grep -c '^ok ' "$TMP/bash") checks in bash, $(grep -c '^ok ' "$TMP/zsh") in zsh"
+    exit "$RC"
+
+# Before every commit: test, lint, provenance, the spec flow's shell functions.
+gate: test lint provenance flow-test
 
 # Generate internal/platform/hostpb from contracts/host.proto (ADR 0022). The plugins
 # are pinned by `tool` in go.mod; protoc is not, so any other version is refused.

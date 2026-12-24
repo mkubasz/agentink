@@ -254,7 +254,10 @@ keeps every run's lines.
 4. **Feedback.** `## Feedback`: what was produced (three lines), what the critic
    found and what became of it, what is handed on, what stays open. Fill the
    actor's summary and spec sections from it; one log line in the spec. Then
-   `move_card <Next>`, `bump <next-actor> doing "<actor> done: <one line>"`.
+   `bump <next-actor> doing "<actor> done: <one line>"`, and only when it succeeded
+   `move_card <Next>`. A project may guard the way into Developer, QA and Done: the
+   bump then asks the hub first and stops, having written nothing, on a plan with
+   gaps or a check with no current result (`references/shell.md`, *Guarded moves*).
 5. **Stop and say so** (`session` mode), where the level ends the run: after
    every actor at `high`; after the researcher, the architect and the developer
    at `medium`; at `light` only at the close. What was done, who is next, the
@@ -382,7 +385,7 @@ its brief under `commands/`.
   assume the context was compacted.
 - In **`subagents` mode**, `$spec` is the manager loop: delegate each actor to a
   fresh native subagent with its full command brief and paths, verify Feedback,
-  move/bump, run `next_actor` and start the next actor without a compact or another
+  bump/move, run `next_actor` and start the next actor without a compact or another
   `$spec` invocation. Resume after owner answers through the same loop. Stop only
   for an owner question, a required approval or owner-started gate, an unresolved
   blocker, or close; an actor's completion is not a stopping condition. The

@@ -53,6 +53,11 @@ A finding about the **wording** of the spec, the ADR or a note is a `note`, unle
 the words promise a behaviour the code does not have. The session fixes a `note`
 in the round it arrives, without a review of the fix.
 
+Where the project guards its moves (`references/shell.md`, *Guarded moves*) a gate row
+with a command runs as `ink check run <ID> <row>`, and the whole verification as
+`ink check run <ID> gate`: the hub keeps the result with the code it ran on, and qa and
+the bumps read it from there, not from the round's line.
+
 A round is **green** when the review returns no `blocks` and no `should`, every
 proof and the pre-commit pass, and every local gate row shows what the plan said
 it must. A row shows it when each clause of its Behaviour, for each thing the

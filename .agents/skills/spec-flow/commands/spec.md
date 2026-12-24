@@ -92,15 +92,15 @@ purpose; `/spec-critic` for a critic alone.
 
    At `light`, a `NEXT` of analyst or researcher is the planner — a spec the
    owner made `light` before either had finished, or a `continue` that entered
-   at the researcher: `move_card Architect`, `bump architect doing "light:
-   entered at the architect as planner"`, and detect again. A note either had
+   at the researcher: `bump architect doing "light:
+   entered at the architect as planner"`, `move_card Architect`, and detect again. A note either had
    begun stays, and the planner reads it.
 
 4. **Say what was found** in one line before doing anything: the spec, its level
    and who set it (the last `level` line of the spec's log), the actor, and what
    it is waiting for if it is waiting.
 5. **Run that actor** as the loop in `spec-flow` says, in the spec's mode: the
-   session's part of `/spec-$NEXT` (open the note, move the card, bump), then the
+   session's part of `/spec-$NEXT` (open the note, bump, move the card), then the
    brief — followed by the session itself in `session` mode, or handed to a
    subagent in `subagents` mode, on the model and effort `spec-flow`'s table gives
    the actor at the spec's level, the level named in the hand-over beside the
@@ -153,7 +153,7 @@ If it waits on a gate step the user had to run, write the user's result into the
 row and carry on at qa's critique. If it waits on the owner's merge, fetch (or read
 the host's API); once `origin/main` holds the branch by content (the hook's *CI*),
 write the merge and its MR pipeline into the developer's `## Feedback`, `note_log`
-*feedback written*, `move_card QA`, `bump qa doing "developer done: …"` and carry on
+*feedback written*, `bump qa doing "developer done: …"`, `move_card QA` and carry on
 at qa: the main pipeline is named at close, not waited on (AW-75 sat blocked from
 !34's merge on 12-02 to 12-09). Otherwise put the same question again and stop.
 

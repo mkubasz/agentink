@@ -16,7 +16,7 @@ loop and follows the *Brief* below itself
 (`session` mode) or hands it whole to the actor's subagent (`subagents` mode).
 
 ## Session
-Before: `open_note qa none "QA"`, `move_card QA`, `bump qa doing "gate started"`.
+Before: `open_note qa none "QA"`, `bump qa doing "gate started"`, `move_card QA`.
 qa's subagents run with the `model` and `effort` the level gives (`spec-flow`,
 *Who runs on what*).
 Before qa's agents start, their row sets add up to `open_rows "$SPEC"`, the gate rows whose Result holds neither ✅ nor ⏭; a hand-off names qa's rows from it, never from the tasks it built. UB-28's hand-offs named G15–G26, and close found G1–G13 never run.
@@ -26,9 +26,10 @@ go, what to click, what should happen, what to reply — never as the row's Beha
 (TE-2's owner answered rows 5 and 19 „nie rozumiem” until they came back as steps);
 `bump qa blocked "<row> waiting on the user: <command>"`, and write their result
 into the row in their words. After the feedback — green: `bump done doing "qa done:
-gate green"`, then, at `high`, stop: `/compact $ID: close next`, then `/spec $ID`;
+gate green"` (where the project guards its moves it asks for a result of every row on
+this code, and stores what it saw as the acceptance), then, at `high`, stop: `/compact $ID: close next`, then `/spec $ID`;
 at `light` and `medium` the close follows in this run. Red:
-`move_card Developer`, `bump developer doing "gate red: <rows>"`,
+`bump developer doing "gate red: <rows>"`, `move_card Developer`,
 `reopen developer "gate red: <rows>"`, `reopen qa "gate red: <rows>"`, then stop:
 `/compact $ID: developer next`, then `/spec $ID` (at `light` the fix follows in
 this run, under the cycle's cap of two rounds).
@@ -64,6 +65,18 @@ Read `## Plan › Gate`, the hook's gate places and the developer's `## Critique
 3. The summary's `## What` against the table: a promise with no row is a row to
    run, or a question.
 
+**Where the project guards its moves** (`references/shell.md`, *Guarded moves*) the
+hub keeps the results, and only a result it holds opens the way to Done:
+- a row with a command: `ink check run $ID <row>…`, or `--all`; `gate` is the
+  verification command. A row the cycle ran through `ink` on this code is current
+  already: `ink check status $ID` says which are, and which went stale and why.
+- a browser or by-hand row an agent may do: `ink check seen $ID <row> --saw "<what it
+  showed>" --evidence <file>`, `--failed` when it was red, with the picture or the log
+  kept under `.data/qa/<ID>/`.
+- a row at the owner's place: the owner confirms it in the panel, or it is waived.
+- a row the owner lets go: `ink check waive $ID <row> --why "<why>"` asks them in the
+  Inbox. Exit 4 is a wait, so `bump qa blocked`; only their yes waives the row.
+
 `## Work`: each row with the full output that matters, and anything seen on the way
 that is not a row.
 
@@ -87,7 +100,7 @@ written with `,`. After writing the Results and before the commit, `grep '^| G'
 "$SPEC" | awk -F'|' '{print NF}' | sort -u` prints one number, the header's.
 UB-37's G1–G4 split and stayed in `open_rows`, and a stray `||` in every row
 went into qa's commit until the close. Red: add
-`- [ ] fix: <row>` under the spec's tasks for each red row, and say in
+`- [ ] fix: <row id> — <what was red>` under the spec's tasks for each red row, and say in
 `## Feedback` what is red and why; the fix is the developer's, and then the red rows
 and anything the fix could have moved run again. Green: `## Feedback` with what was
 proved where. Log in the note and the spec.

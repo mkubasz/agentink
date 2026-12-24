@@ -104,8 +104,8 @@ project hook's prefix.
 
    **A `light` change** (kind `change`; a `fix` takes the paragraph below
    instead, whatever its level) skips the analyst and the researcher: the
-   architect is its planner. `move_card Architect` and `bump architect doing "light: entered at the
-   architect as planner"`.
+   architect is its planner. `bump architect doing "light: entered at the
+   architect as planner"`, then `move_card Architect`.
 
    **A `fix`** skips the three who think. Write the plan now, from the brief:
    `## Summary` is the symptom in one line; `## Plan` has `**Delivers:** none ·
@@ -114,8 +114,9 @@ project hook's prefix.
    write>\``, and one gate row, `G1`, at the place where the bug shows, in the table
    of `references/formats.md`. In the summary,
    `## Why` is the symptom, `## How` the cause as far as it is known, `## What` the
-   fix in a line. Then `move_card Developer` and `bump developer doing "fix: entered
-   at the developer"`.
+   fix in a line. Then `bump developer doing "fix: entered
+   at the developer"` and `move_card Developer`. Where the project guards its moves the
+   bump reads this plan and stops on its gaps: fix what it names, then both again.
 
 6. **Confirm**: the spec, the folder, the card, the kind, the level with who
    chose it, and the next step — `/spec $ID` (the analyst; the architect as
