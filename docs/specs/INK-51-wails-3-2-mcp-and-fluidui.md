@@ -44,7 +44,7 @@ server unconditionally in `App.Run`); a plain build given `--mcp` says how to bu
 `app_info`, `windows_list`, `window_control`, `js_eval`, `dom_html`, `dom_query`, `mouse_*`, `keyboard_*`,
 `call_bound_method`, `emit_event`, `wait_for_event`, `screenshot_dom`. Decision and limits:
 [ADR 0047](../adr/0047-wails-mcp-automation-is-a-development-build.md). Gate: compiled and verified live:
-listener on 127.0.0.1 only, `401` without the token, MCP `initialize` and `windows_list` answer with it. The DOM and JavaScript tools do not work against the panel (see Gate rows), so MVP 2 gives window control, not DOM inspection, until that is solved.
+listener on 127.0.0.1 only, `401` without the token, MCP `initialize` and `windows_list` answer with it. The DOM and JavaScript tools work against the panel through the proxy and the runtime-ready announcement described in ADR 0047.
 
 **MVP 3 — FluidUI native window, behind a flag.** `--fluidui` (or `WAILS_EXP_FLUIDUI=1`) opens, beside the web
 window, a native FluidUI window with the Inbox read from `GET /v1/inbox` every 5 s (critical first), no webview.
@@ -72,7 +72,7 @@ build in packages (`just packages` stays Tauri only, ADR 0046); exposing the MCP
 2. MVP 1: `go.mod`/`go.sum`, `just wails-test`, preview smoke. Done.
 3. MVP 2: `mcp.go` (+ `mcp_on.go`/`mcp_off.go`), `just wails-mcp-build`, `just wails-mcp`; live check. Done.
 4. MVP 3: `inbox.go`, `fluidui_linux.go`, `--fluidui`, `just wails-fluidui`; benchmark fixtures and ADR 0049. Done.
-5. Gate: `just wails-test`, `just gate`, QA with an MCP client against the preview hub. Done: window tools work, DOM tools time out against the panel (see Gate rows).
+5. Gate: `just wails-test`, `just gate`, QA with an MCP client against the preview hub. Done: window and DOM tools work against the panel (see Gate rows).
 
 ## Gate rows
 | Case | Expected |
@@ -83,7 +83,7 @@ build in packages (`just packages` stays Tauri only, ADR 0046); exposing the MCP
 | `just wails-mcp` | Listener on 127.0.0.1 only; calls without the token get 401 |
 | `--fluidui` | Native window opens, hardware OpenGL verified; without the flag, no FluidUI window |
 | MCP `windows_list` against the preview hub | Lists the `main` window (verified 2026-12-24) |
-| MCP `dom_query`, `js_eval`, `screenshot_dom` against the panel | **Times out after 30 s** (verified for `dom_query`): the panel is a remote page under a strict CSP and without the Wails runtime, so the injected script cannot report back. Not fixed: the CSP stays as it is |
+| MCP `dom_query`, `dom_html`, `js_eval`, `screenshot_dom` against the panel | Answer (verified 2026-12-24): the shell announces `wails:runtime:ready` and loads the panel through a loopback proxy that widens only `connect-src` to the MCP origin, in the MCP binary only. Without the CSP change `js_eval` times out |
 | `just packages` | Unchanged; no Wails or MCP in the artefacts |
 
 ## Log

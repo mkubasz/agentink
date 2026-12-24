@@ -30,11 +30,16 @@ Alternatives considered: leave the tag on in every Wails build (a standing remot
 holds real data); write our own automation endpoint in the hub (duplicates what Wails already tests).
 
 ## Consequences
-- Agents can list and control the real WebKitGTK window (`windows_list`, `window_control`; verified). The DOM and
-  JavaScript tools (`dom_query`, `js_eval`, `screenshot_dom`) time out against the panel in this shell: it loads
-  the hub's page by URL under a strict CSP and without the Wails runtime, so the injected script cannot answer.
-  The CSP is not relaxed for this. A way to get DOM access (for example serving the panel through the Wails
-  asset handler) is a separate decision.
+- Agents can list and control the real WebKitGTK window and inspect the panel's DOM (`windows_list`,
+  `window_control`, `js_eval`, `dom_query`, `dom_html`, `screenshot_dom`; all verified against a preview hub).
+- Two things made the DOM tools work, and both are confined to the MCP binary. First, the panel is a remote page
+  without the Wails runtime, so `ExecJS` queued every script waiting for `wails:runtime:ready`; the shell now
+  announces it with `window.HandleMessage` after the panel is configured. Second, the page reports results with
+  `fetch` to the MCP port, which the panel's `connect-src 'self'` blocks; in this binary the window loads the
+  panel through a loopback reverse proxy that adds only the MCP origin to `connect-src` of a policy that is
+  exactly `'self'`. The hub's own policy and every other build keep the strict CSP. Each fix alone is not
+  enough (checked by disabling the CSP change: `js_eval` timed out again).
+- The MCP port must be fixed (port 0 is refused), because the CSP has to name it.
 - The preview profile means automation never sees real data; testing against a real profile needs a deliberate
   decision of the owner.
 - One more recipe pair and a binary to keep out of releases; the gate row guards that.

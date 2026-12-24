@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"strings"
 )
 
@@ -22,7 +23,9 @@ const (
 type mcpInfo struct {
 	Enabled  bool
 	Endpoint string
-	Token    string
+	// Origin is the scheme and authority of the server, for the panel's connect-src.
+	Origin string
+	Token  string
 }
 
 // mcpWanted reports whether the owner asked for MCP: the --mcp flag, or WAILS_MCP=1.
@@ -56,6 +59,9 @@ func prepareMCP(wanted, built bool, getenv func(string) string, setenv func(k, v
 	if port == "" {
 		port = mcpDefaultPort
 	}
+	if n, err := strconv.Atoi(port); err != nil || n <= 0 || n > 65535 {
+		return mcpInfo{}, fmt.Errorf("%s=%q: use a fixed port from 1 to 65535 (the panel's CSP must name it)", mcpPortEnv, port)
+	}
 	token := strings.TrimSpace(getenv(mcpTokenEnv))
 	if token == "" {
 		raw := make([]byte, 24)
@@ -65,7 +71,8 @@ func prepareMCP(wanted, built bool, getenv func(string) string, setenv func(k, v
 		token = hex.EncodeToString(raw)
 	}
 	setenv(mcpTokenEnv, token)
-	return mcpInfo{Enabled: true, Endpoint: "http://" + net.JoinHostPort(host, port) + "/mcp", Token: token}, nil
+	origin := "http://" + net.JoinHostPort(host, port)
+	return mcpInfo{Enabled: true, Endpoint: origin + "/mcp", Origin: origin, Token: token}, nil
 }
 
 var systemRandom io.Reader = rand.Reader

@@ -58,7 +58,7 @@ func TestMCPEnabledGeneratesTokenAndBindsLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !info.Enabled || info.Endpoint != "http://127.0.0.1:9099/mcp" {
+	if !info.Enabled || info.Endpoint != "http://127.0.0.1:9099/mcp" || info.Origin != "http://127.0.0.1:9099" {
 		t.Fatalf("info = %+v", info)
 	}
 	if len(info.Token) != 48 || env["WAILS_MCP_TOKEN"] != info.Token {
@@ -76,5 +76,11 @@ func TestMCPKeepsTheOwnersTokenAndPortButRefusesAnOpenBind(t *testing.T) {
 	}
 	if _, err := prep(t, true, true, fakeEnv{"WAILS_MCP_HOST": "0.0.0.0"}); err == nil {
 		t.Fatal("a non-loopback bind must be refused")
+	}
+}
+
+func TestMCPRefusesPortZero(t *testing.T) {
+	if _, err := prep(t, true, true, fakeEnv{"WAILS_MCP_PORT": "0"}); err == nil {
+		t.Fatal("port 0 hides the real port from the CSP origin and must be refused")
 	}
 }
