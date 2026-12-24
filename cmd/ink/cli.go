@@ -52,6 +52,8 @@ Commands:
   spec level <ID> <light|medium|high> --note "<who>: <why>" [--origin flow]
   spec log <ID> "<msg>"                   append a single-line log entry
   spec sync [--agent A…] [--all] [--project P|--dir D] [--from SRC] [--dry-run]  update agent skills (spec-flow, spec*, ink)
+  check run <ID> <row>… | --all [--project P]   run the spec's gate rows in this checkout and keep the results in the hub
+  check status <ID> [--project P]         the gate rows and whether their results hold for the code here
   plan ls [--project P]                   list base plans and progress
   plan next <plan> [--project P]          first unclosed item in a base plan
   module ls [--project P]                 the owner's module map + uncommitted files of critical modules here
@@ -170,6 +172,7 @@ func (c *cli) dispatch(cmd string, args []string) int {
 		"inbox":    c.inbox,
 		"withdraw": c.withdraw,
 		"spec":     c.spec,
+		"check":    c.check,
 		"plan":     c.plan,
 		"mission":  c.mission,
 		"module":   c.module,
@@ -239,6 +242,8 @@ func (c *cli) exit(err error) int {
 		return exitUnreachable
 	case errors.Is(err, errPending):
 		return exitPending
+	case errors.Is(err, errNotConfirmed):
+		return exitError
 	default:
 		fmt.Fprintln(c.stderr, "ink:", plaintext.Clean(err.Error()))
 

@@ -1,0 +1,174 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
+)
+
+const (
+	checkSpecRel = "docs/specs/INK-7-a-shop-that-opens.md"
+	checkCode    = "app.txt"
+)
+
+// checkSpec is a spec at Developer whose gate has one local row for command.
+func checkSpec(id, command string) string {
+	return "---\nid: " + id + "\ntitle: A shop that opens\nstep: developer\nstatus: doing\nmode: session\nbranch: main\nrepo: shop\nupdated: 2026-12-24\ntags: [spec/" + id + "]\n---\n<!-- spec-card -->\n\n# " + id + " — A shop that opens\n\n## Plan\n\n### Tasks\n\n- [ ] 1. The shop opens — proved by `" + command + "`\n\n### Gate\n\n| # | Behaviour | Where | Command | Result |\n|---|---|---|---|---|\n| G1 | The shop is open | local | `" + command + "` | — |\n\n## Log\n- 2026-12-24 10:00 — spec opened\n"
+}
+
+func writeAt(t *testing.T, root, rel, text string) {
+	t.Helper()
+
+	p := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkRepo is a registered project with one commit: a spec and the code its row checks.
+func checkRepo(t *testing.T, socket string) string {
+	t.Helper()
+
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q")
+	writeAt(t, repo, checkCode, "open\n")
+	writeAt(t, repo, checkSpecRel, checkSpec("INK-7", "grep -q open "+checkCode))
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-qm", "a shop")
+
+	if r := ink(socket, nil, repo, "", "project", "add", repo, "--slug", "shop"); r.code != exitOK {
+		t.Fatalf("project add: %+v", r)
+	}
+
+	return repo
+}
+
+// onlyRow is the one plan row that `ink check status` shows for the spec in dir.
+func onlyRow(t *testing.T, socket, dir, id string) api.CheckRow {
+	t.Helper()
+
+	r := ink(socket, nil, dir, "", "check", "status", id, "--json")
+	if r.code != exitOK {
+		t.Fatalf("check status: %+v", r)
+	}
+
+	var got api.SpecChecks
+	if err := json.Unmarshal([]byte(r.stdout), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Rows) != 1 {
+		t.Fatalf("rows: %+v", got.Rows)
+	}
+
+	return got.Rows[0]
+}
+
+func wantState(t *testing.T, row api.CheckRow, state, last string) {
+	t.Helper()
+
+	if row.ID != "G1" || row.State != state || row.Last != last {
+		t.Fatalf("got %s %s (last %s), want %s (last %s): %+v", row.ID, row.State, row.Last, state, last, row)
+	}
+}
+
+// A row's result is recorded in the hub, holds while the code is the same, and goes
+// stale with the file named once the code changed.
+func TestCheckLoop_RunRecordStale(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	repo := checkRepo(t, socket)
+
+	wantState(t, onlyRow(t, socket, repo, "INK-7"), api.CheckNotRun, "")
+
+	if r := ink(socket, nil, repo, "", "check", "run", "INK-7", "G1"); r.code != exitOK || !strings.Contains(r.stdout, api.CheckConfirmed) {
+		t.Fatalf("check run: %+v", r)
+	}
+
+	row := onlyRow(t, socket, repo, "INK-7")
+	wantState(t, row, api.CheckConfirmed, "")
+
+	if row.Basis != api.BasisRan {
+		t.Fatalf("basis: %+v", row)
+	}
+
+	if logs, _ := filepath.Glob(filepath.Join(repo, ".agentink", "checks", "G1-*.log")); len(logs) != 1 {
+		t.Fatalf("logs: %v", logs)
+	}
+
+	// Neither the specs folder, a commit nor a new time on a file is a change of the code.
+	writeAt(t, repo, "docs/specs/notes.md", "a note\n")
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-qm", "a note")
+
+	if err := os.Chtimes(filepath.Join(repo, checkCode), time.Time{}, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	wantState(t, onlyRow(t, socket, repo, "INK-7"), api.CheckConfirmed, "")
+
+	writeAt(t, repo, checkCode, "closed\n")
+
+	row = onlyRow(t, socket, repo, "INK-7")
+	wantState(t, row, api.CheckStale, api.CheckConfirmed)
+
+	if !slices.Equal(row.ChangedFiles, []string{checkCode}) {
+		t.Fatalf("changed: %v", row.ChangedFiles)
+	}
+
+	if r := ink(socket, nil, repo, "", "check", "run", "INK-7", "G1"); r.code != exitError || !strings.Contains(r.stdout, api.CheckFailed) {
+		t.Fatalf("a red command: %+v", r)
+	}
+
+	wantState(t, onlyRow(t, socket, repo, "INK-7"), api.CheckFailed, "")
+
+	// The code as it was makes the first result current again.
+	writeAt(t, repo, checkCode, "open\n")
+	wantState(t, onlyRow(t, socket, repo, "INK-7"), api.CheckConfirmed, "")
+}
+
+// A spec that exists only in a worktree of the project is judged by the worktree's text and code.
+func TestCheckLoop_InAWorktree(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	repo := checkRepo(t, socket)
+	tree := filepath.Join(t.TempDir(), "tree")
+
+	gitIn(t, repo, "worktree", "add", "-q", tree)
+	writeAt(t, tree, "docs/specs/INK-8-only-here.md", checkSpec("INK-8", "grep -q busy "+checkCode))
+	writeAt(t, tree, checkCode, "busy\n")
+
+	if r := ink(socket, nil, filepath.Join(tree, "docs"), "", "check", "run", "INK-8", "G1"); r.code != exitOK {
+		t.Fatalf("check run: %+v", r)
+	}
+
+	wantState(t, onlyRow(t, socket, tree, "INK-8"), api.CheckConfirmed, "")
+
+	if r := ink(socket, nil, repo, "", "check", "status", "INK-8"); r.code != exitError {
+		t.Fatalf("the project's own folder has no such spec: %+v", r)
+	}
+
+	// Another repository is not a checkout of the project.
+	other := t.TempDir()
+	gitIn(t, other, "init", "-q")
+
+	if r := ink(socket, nil, other, "", "check", "status", "INK-7"); r.code != exitUnreachable {
+		t.Fatalf("another repository: %+v", r)
+	}
+
+	if r := ink(socket, nil, other, "", "check", "status", "INK-7", "--project", "shop"); r.code != exitError {
+		t.Fatalf("another repository, named project: %+v", r)
+	}
+}

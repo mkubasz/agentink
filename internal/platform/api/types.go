@@ -295,6 +295,71 @@ type SetSpecLevelRequest struct {
 	Origin   string `json:"origin,omitempty"`
 }
 
+// The states of a gate row (INK-2).
+const (
+	CheckNotRun    = "not run"
+	CheckConfirmed = "confirmed"
+	CheckFailed    = "failed"
+	CheckStale     = "stale"
+)
+
+// BasisRan says that a result is what the row's command showed.
+const BasisRan = "ran"
+
+// CheckRow is one row of a spec's gate table with what is known about it.
+type CheckRow struct {
+	ID        string `json:"id"`
+	Behaviour string `json:"behaviour"`
+	Where     string `json:"where"`
+	Place     string `json:"place"`
+	Command   string `json:"command"`
+	// Run is the command in the cell; empty for a row that a person checks.
+	Run      string `json:"run,omitempty"`
+	Runnable bool   `json:"runnable"`
+	// Identity is this wording of the row; a result belongs to it.
+	Identity string `json:"identity"`
+	State    string `json:"state"`
+	// Last is the state of a stale row's newest result.
+	Last     string     `json:"last,omitempty"`
+	Basis    string     `json:"basis,omitempty"`
+	ResultID string     `json:"result_id,omitempty"`
+	Folder   string     `json:"folder,omitempty"`
+	At       *time.Time `json:"at,omitempty"`
+	ExitCode int        `json:"exit_code,omitempty"`
+	Tail     string     `json:"tail,omitempty"`
+	// ChangedFiles are up to 20 files that differ from the code of a stale
+	// row's result, ChangedMore how many there are beyond them.
+	ChangedFiles []string `json:"changed_files,omitempty"`
+	ChangedMore  int      `json:"changed_more,omitempty"`
+	// ChangedUnknown says that the files can no longer be named.
+	ChangedUnknown bool `json:"changed_unknown,omitempty"`
+}
+
+// SpecChecks is GET /v1/projects/{slug}/specs/{id}/checks: the spec's rows as the
+// checkout in Folder has them, judged by the code there.
+type SpecChecks struct {
+	Project     string     `json:"project"`
+	SpecID      string     `json:"spec_id"`
+	Folder      string     `json:"folder"`
+	Fingerprint string     `json:"fingerprint"`
+	Ignore      []string   `json:"ignore"`
+	Nested      []string   `json:"nested,omitempty"`
+	Rows        []CheckRow `json:"rows"`
+}
+
+// RecordCheckRequest is POST /v1/projects/{slug}/specs/{id}/checks/{row}/results.
+type RecordCheckRequest struct {
+	// ResultID is made by ink, so a result sent twice is kept once.
+	ResultID    string `json:"result_id"`
+	Folder      string `json:"folder"`
+	Identity    string `json:"identity"`
+	Basis       string `json:"basis"`
+	Outcome     string `json:"outcome"`
+	ExitCode    int    `json:"exit_code"`
+	Fingerprint string `json:"fingerprint"`
+	Tail        string `json:"tail,omitempty"`
+}
+
 // RegisterSpecRequest is POST /v1/projects/{slug}/specs (INK-8): the hub
 // reads a spec file /spec-new wrote; it never writes one.
 type RegisterSpecRequest struct {

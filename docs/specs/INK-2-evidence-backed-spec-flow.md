@@ -31,7 +31,7 @@ The plan of November 2026 (P1–P7) was replaced on 2026-12-24 (D12, D23). It is
 
 Part 1, evidence, goes to `main` first (D23). Part 2, improvement, is built under its guard. Every test is seen red before it is green.
 
-- [ ] 1. The loop once, end to end: `ink check run` records a row, `ink check status` says confirmed, a code edit makes it stale — D3, D12 · proved by `just test-one ./cmd/ink TestCheckLoop_RunRecordStale`
+- [x] 1. The loop once, end to end: `ink check run` records a row, `ink check status` says confirmed, a code edit makes it stale — D3, D12 · proved by `just test-one ./cmd/ink TestCheckLoop_RunRecordStale`
 - [ ] 2. Honest outcomes: no test matched, skipped, missing tool, interrupted, code changed during the run, long output, a secret in it, a row that is not local — D3, D4 · proved by `just test-one ./internal/platform/specguard TestRun_Outcomes`
 - [ ] 3. The plan check on today's table; a one-row fix passes; the JSON reader goes — D2 · proved by `just test-one ./internal/platform/specguard TestCheckPlan_TodaysTable`
 - [ ] 4. The guards: accepted plan, what each move asks, the folder, the acceptance at Done, a refusal with changed files and the fix — D2, D3, D5, D17, D18 · proved by `just test-one ./internal/specflow/movespec TestMoveSpec_ChecksGuards`, `just test-one ./internal/specflow/movespec TestMoveSpec_PlanAccepted`, `just test-one ./internal/specflow/movespec TestMoveSpec_FreeAsBefore`, `just test-one ./internal/app TestChecks_SurviveRestart`

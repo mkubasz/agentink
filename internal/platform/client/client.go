@@ -379,6 +379,24 @@ func (c *Client) SetSpecLevel(ctx context.Context, project, id string, req api.S
 	return out, c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(project)+"/specs/"+url.PathEscape(id)+"/level", req, &out)
 }
 
+// SpecChecks reads a spec's gate rows and their states for the checkout in folder.
+func (c *Client) SpecChecks(ctx context.Context, project, id, folder string) (api.SpecChecks, error) {
+	var out api.SpecChecks
+
+	return out, c.call(ctx, http.MethodGet, checksPath(project, id)+"?"+url.Values{"folder": {folder}}.Encode(), nil, &out)
+}
+
+// RecordCheck stores what a row's check showed and returns the row as it stands now.
+func (c *Client) RecordCheck(ctx context.Context, project, id, row string, req api.RecordCheckRequest) (api.CheckRow, error) {
+	var out api.CheckRow
+
+	return out, c.call(ctx, http.MethodPost, checksPath(project, id)+"/"+url.PathEscape(row)+"/results", req, &out)
+}
+
+func checksPath(project, id string) string {
+	return "/v1/projects/" + url.PathEscape(project) + "/specs/" + url.PathEscape(id) + "/checks"
+}
+
 // RegisterSpec makes the hub read a spec file written in the project.
 func (c *Client) RegisterSpec(ctx context.Context, project string, req api.RegisterSpecRequest) (api.SpecDetail, error) {
 	var out api.SpecDetail

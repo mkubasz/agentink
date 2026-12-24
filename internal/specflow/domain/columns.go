@@ -48,6 +48,7 @@ var (
 	ErrMultilineLog               = errors.New("specflow: log message must be a single line")
 	ErrEmptyLogMessage            = errors.New("specflow: log message must not be empty")
 	ErrBadOrigin                  = errors.New("specflow: origin must be empty or flow")
+	ErrNotACheckout               = errors.New("specflow: the folder is not a checkout of the project")
 	ErrBadLevel                   = errors.New("specflow: level must be light, medium or high")
 )
 
