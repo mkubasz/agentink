@@ -16,12 +16,11 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/platform/redact"
 	"github.com/mkubasz/agentink/internal/platform/specguard"
+	"github.com/mkubasz/agentink/internal/platform/textclip"
 	"github.com/mkubasz/agentink/internal/specflow/domain"
 )
-
-// maxTail bounds the output that is kept in the event log.
-const maxTail = 8 << 10
 
 var (
 	errBadResult = errors.New("recordcheck: a result needs an id, a fingerprint, the basis ran and the outcome confirmed or failed")
@@ -78,7 +77,7 @@ func (h *Handler) Read(ctx context.Context, project, specID, folder string) (api
 // Handle records one result and returns the row as it stands now.
 func (h *Handler) Handle(ctx context.Context, project, specID, row string, cmd Command) (api.CheckRow, error) {
 	if !resultID.MatchString(cmd.ResultID) || !fingerprint.MatchString(cmd.Fingerprint) || cmd.Basis != api.BasisRan ||
-		cmd.Outcome != api.CheckConfirmed && cmd.Outcome != api.CheckFailed || len(cmd.Tail) > maxTail {
+		cmd.Outcome != api.CheckConfirmed && cmd.Outcome != api.CheckFailed || len(cmd.Tail) > specguard.MaxTail {
 		return api.CheckRow{}, errBadResult
 	}
 
@@ -101,7 +100,8 @@ func (h *Handler) Handle(ctx context.Context, project, specID, row string, cmd C
 	if err := h.record(ctx, project, domain.CheckRecordedData{
 		SpecID: specID, Row: row, Identity: cmd.Identity, Command: at.Rows[i].Run, ResultID: cmd.ResultID,
 		Basis: cmd.Basis, Outcome: cmd.Outcome, ExitCode: cmd.ExitCode, Folder: at.Root,
-		Fingerprint: cmd.Fingerprint, Tail: cmd.Tail,
+		Fingerprint: cmd.Fingerprint,
+		Tail:        textclip.Tail(redact.Patterns(cmd.Tail), specguard.MaxTail),
 	}); err != nil {
 		return api.CheckRow{}, err
 	}

@@ -86,6 +86,8 @@ type globalFlags struct {
 	socket  string
 	asJSON  bool
 	timeout time.Duration
+	// timeoutGiven says that --timeout was among the arguments.
+	timeoutGiven bool
 }
 
 // defaultTimeout bounds one command's calls to inkd unless --timeout says.
@@ -95,6 +97,8 @@ func parseGlobalFlag(args []string, i int, g *globalFlags) (int, bool, error) {
 	a := args[i]
 
 	if consumed, ok, err := parseTimeoutFlag(args, i, &g.timeout); ok || err != nil {
+		g.timeoutGiven = ok
+
 		return consumed, ok, err
 	}
 

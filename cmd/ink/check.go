@@ -1,30 +1,39 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
+	"github.com/mkubasz/agentink/internal/platform/plaintext"
 	"github.com/mkubasz/agentink/internal/platform/specguard"
-	"github.com/mkubasz/agentink/internal/platform/textclip"
 )
 
 // errNotConfirmed ends a run whose rows are printed and not all confirmed.
 var errNotConfirmed = errors.New("not every row is confirmed")
 
-// tailBudget is how much of a command's output the hub keeps.
-const tailBudget = 8 << 10
+const (
+	// runLimit is how long a row's command may take unless --timeout says.
+	runLimit = 30 * time.Minute
+	// keepLogs is how long the whole output of a run stays in the checkout.
+	keepLogs  = 14 * 24 * time.Hour
+	logSuffix = ".log"
+
+	placeBrowser = "browser"
+)
 
 func (c *cli) check(args []string) error {
 	if len(args) == 0 {
@@ -32,7 +41,7 @@ func (c *cli) check(args []string) error {
 	}
 
 	switch args[0] {
-	case "run":
+	case subcmdRun:
 		return c.checkRun(args[1:])
 	case keyStatus:
 		return c.checkStatus(args[1:])
@@ -78,6 +87,12 @@ func (c *cli) checkRun(args []string) error {
 		return usageError{"check run takes a spec id and its rows, or --all"}
 	}
 
+	// Here --timeout is about the command that is run, not about the hub.
+	limit := runLimit
+	if c.timeoutGiven {
+		limit, c.timeout = c.timeout, defaultTimeout
+	}
+
 	ctx, cancel := c.ctx()
 	defer cancel()
 
@@ -91,25 +106,22 @@ func (c *cli) checkRun(args []string) error {
 		return err //nolint:wrapcheck // the client's errors are already named
 	}
 
-	rows, err := chosenRows(checks.Rows, pos[1:])
+	rows, err := chosenRows(checks, pos[1:])
 	if err != nil {
 		return err
 	}
 
-	run := checkRunner{c: c, checks: checks, dir: filepath.Join(at.Root, filepath.FromSlash(at.Prefix))}
+	run := checkRunner{c: c, checks: checks, dir: filepath.Join(at.Root, filepath.FromSlash(at.Prefix)), limit: limit}
 
-	for i, row := range rows {
-		if rows[i], err = run.row(row); err != nil {
-			return err
-		}
+	if checks.Rows, err = run.rows(rows); err != nil {
+		return err
 	}
 
-	checks.Rows = rows
 	if err := c.print(checks, func() string { return formatChecks(checks) }); err != nil {
 		return err
 	}
 
-	if slices.ContainsFunc(rows, func(r api.CheckRow) bool { return r.State != api.CheckConfirmed }) {
+	if slices.ContainsFunc(checks.Rows, func(r api.CheckRow) bool { return r.State != api.CheckConfirmed }) {
 		return errNotConfirmed
 	}
 
@@ -117,11 +129,14 @@ func (c *cli) checkRun(args []string) error {
 }
 
 // chosenRows are the named rows, or every row that can be run here.
-func chosenRows(rows []api.CheckRow, ids []string) ([]api.CheckRow, error) {
-	var chosen []api.CheckRow
+func chosenRows(checks api.SpecChecks, ids []string) ([]api.CheckRow, error) {
+	var (
+		chosen  []api.CheckRow
+		refused []string
+	)
 
 	if len(ids) == 0 {
-		for _, r := range rows {
+		for _, r := range checks.Rows {
 			if r.Runnable {
 				chosen = append(chosen, r)
 			}
@@ -131,19 +146,32 @@ func chosenRows(rows []api.CheckRow, ids []string) ([]api.CheckRow, error) {
 	}
 
 	for _, id := range ids {
-		i := slices.IndexFunc(rows, func(r api.CheckRow) bool { return r.ID == id })
-		if i < 0 {
-			return nil, fmt.Errorf("the plan has no row %q", id)
-		}
+		i := slices.IndexFunc(checks.Rows, func(r api.CheckRow) bool { return r.ID == id })
 
-		if !rows[i].Runnable {
-			return nil, fmt.Errorf("row %s is not run here (%s): %s", id, rows[i].Where, rows[i].Command)
+		switch {
+		case i < 0:
+			refused = append(refused, fmt.Sprintf("the plan of %s has no row %s", checks.SpecID, id))
+		case !checks.Rows[i].Runnable:
+			refused = append(refused, notRunHere(checks.SpecID, checks.Rows[i]))
+		default:
+			chosen = append(chosen, checks.Rows[i])
 		}
+	}
 
-		chosen = append(chosen, rows[i])
+	if len(refused) > 0 {
+		return nil, errors.New(strings.Join(refused, "\n"))
 	}
 
 	return chosen, nil
+}
+
+// notRunHere says what to do with a row that ink does not run.
+func notRunHere(specID string, r api.CheckRow) string {
+	if r.Run != "" && r.Place != specguard.PlaceLocal && r.Place != placeBrowser {
+		return fmt.Sprintf("%s is not run here (%s): the owner starts it and passes it in the panel: %s", r.ID, r.Where, r.Command)
+	}
+
+	return fmt.Sprintf("%s is not run here (%s): %s\nFix: do that, then ink check seen %s %s --saw \"…\" --evidence <file>", r.ID, r.Where, r.Command, specID, r.ID)
 }
 
 // checkRunner runs rows in one checkout.
@@ -151,45 +179,103 @@ type checkRunner struct {
 	c      *cli
 	checks api.SpecChecks
 	dir    string // the project's folder in the checkout
+	limit  time.Duration
 }
 
-// row runs one row and records what it showed.
-func (r checkRunner) row(row api.CheckRow) (api.CheckRow, error) {
+// rows runs each command once, in the rows' order, and returns the rows as they
+// stand after the last one. An interruption ends the whole run.
+func (r checkRunner) rows(rows []api.CheckRow) ([]api.CheckRow, error) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := removeOldLogs(r.logs(), time.Now().Add(-keepLogs)); err != nil {
+		return nil, err
+	}
+
+	notRun := map[string]string{} // by command
+
+	for _, row := range rows {
+		if _, done := notRun[row.Run]; done {
+			continue
+		}
+
+		reason := "the run was interrupted before it"
+
+		if ctx.Err() == nil {
+			var err error
+			if reason, err = r.row(ctx, row); err != nil {
+				return nil, err
+			}
+		}
+
+		notRun[row.Run] = reason
+	}
+
+	hub, cancel := r.c.ctx()
+	defer cancel()
+
+	now, err := r.c.client.SpecChecks(hub, r.checks.Project, r.checks.SpecID, r.checks.Folder)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the client's errors are already named
+	}
+
+	for i, row := range rows {
+		if at := slices.IndexFunc(now.Rows, func(n api.CheckRow) bool { return n.Identity == row.Identity }); at >= 0 {
+			rows[i] = now.Rows[at]
+		}
+
+		if reason := notRun[row.Run]; reason != "" {
+			rows[i].State, rows[i].Reason = api.CheckNotRun, reason
+		}
+	}
+
+	return rows, nil
+}
+
+// row runs one row and records what it showed, or says why it showed nothing.
+func (r checkRunner) row(ctx context.Context, row api.CheckRow) (notRun string, err error) {
 	id := eventlog.NewID(time.Now())
 
-	log, err := createLog(filepath.Join(r.checks.Folder, filepath.FromSlash(specguard.Folder)), row.ID+"-"+id+".log")
+	log, err := createLog(r.logs(), row.ID+"-"+id+logSuffix)
 	if err != nil {
-		return row, err
+		return "", err
 	}
 
 	defer log.Close() //nolint:errcheck // every write was checked
 
-	ctx := context.Background()
+	fmt.Fprintf(r.c.stderr, "ink: %s: %s\n", row.ID, plaintext.Line(row.Run))
 
-	code, err := specguard.Fingerprint(ctx, r.checks.Folder, r.checks.Ignore)
-	if err != nil {
-		return row, err //nolint:wrapcheck // it says what it did
-	}
+	got, err := specguard.Run(ctx, specguard.Job{
+		Root: r.checks.Folder, Dir: r.dir, Ignore: r.checks.Ignore, Command: row.Run, Limit: r.limit,
+	}, log)
 
-	var out bytes.Buffer
-
-	got, err := specguard.Run(ctx, r.dir, row.Run, io.MultiWriter(log, &out))
-	if err != nil {
-		return row, err //nolint:wrapcheck // it says what it did
+	switch {
+	case ctx.Err() != nil:
+		return "it was interrupted", nil
+	case err != nil:
+		return "", err //nolint:wrapcheck // it says what it did
+	case got.NotRun != "":
+		return got.NotRun + "   output: " + log.Name(), nil
 	}
 
 	req := api.RecordCheckRequest{
 		ResultID: id, Folder: r.checks.Folder, Identity: row.Identity, Basis: api.BasisRan, Outcome: api.CheckFailed,
-		ExitCode: got.ExitCode, Fingerprint: code.ID, Tail: textclip.Tail(out.String(), tailBudget),
+		ExitCode: got.ExitCode, Fingerprint: got.Fingerprint, Tail: got.Tail,
 	}
 	if got.Passed {
 		req.Outcome = api.CheckConfirmed
 	}
 
-	ctx, cancel := r.c.ctx()
+	hub, cancel := r.c.ctx()
 	defer cancel()
 
-	return r.c.client.RecordCheck(ctx, r.checks.Project, r.checks.SpecID, row.ID, req) //nolint:wrapcheck // the client's errors are already named
+	_, err = r.c.client.RecordCheck(hub, r.checks.Project, r.checks.SpecID, row.ID, req)
+
+	return "", err //nolint:wrapcheck // the client's errors are already named
+}
+
+func (r checkRunner) logs() string {
+	return filepath.Join(r.checks.Folder, filepath.FromSlash(specguard.Folder))
 }
 
 func createLog(dir, name string) (*os.File, error) {
@@ -197,12 +283,33 @@ func createLog(dir, name string) (*os.File, error) {
 		return nil, fmt.Errorf("the output's folder: %w", err)
 	}
 
-	f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // a name we made in the checkout's own folder
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // a name we made in the checkout's own folder
 	if err != nil {
 		return nil, fmt.Errorf("the output's file: %w", err)
 	}
 
 	return f, nil
+}
+
+// removeOldLogs removes the outputs last written before the given time.
+func removeOldLogs(dir string, before time.Time) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("the output's folder: %w", err)
+	}
+
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() || filepath.Ext(e.Name()) != logSuffix || !info.ModTime().Before(before) {
+			continue
+		}
+
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("an old output: %w", err)
+		}
+	}
+
+	return nil
 }
 
 // checkoutHere is the checkout around the working directory and its project: the
@@ -304,9 +411,13 @@ func checkState(r api.CheckRow) string {
 		return fmt.Sprintf("%s (last: %s %s)   changed: %s", r.State, r.Last, r.At.Local().Format("15:04"), changedFiles(r))
 	case api.CheckFailed:
 		return fmt.Sprintf("%s   exit %d\n%s", r.State, r.ExitCode, r.Tail)
-	default:
-		return r.State
+	case api.CheckNotRun:
+		if r.Reason != "" {
+			return r.State + ": " + r.Reason
+		}
 	}
+
+	return r.State
 }
 
 func changedFiles(r api.CheckRow) string {

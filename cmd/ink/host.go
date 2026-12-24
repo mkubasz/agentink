@@ -28,7 +28,7 @@ func (c *cli) host(args []string) error {
 		return c.hostRevoke(args[1:])
 	case "join":
 		return c.hostJoin(args[1:])
-	case "run":
+	case subcmdRun:
 		return c.hostRun(args[1:])
 	case keyProject:
 		return c.hostProject(args[1:])

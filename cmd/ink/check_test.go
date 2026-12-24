@@ -92,7 +92,7 @@ func TestCheckLoop_RunRecordStale(t *testing.T) {
 
 	wantState(t, onlyRow(t, socket, repo, "INK-7"), api.CheckNotRun, "")
 
-	if r := ink(socket, nil, repo, "", "check", "run", "INK-7", "G1"); r.code != exitOK || !strings.Contains(r.stdout, api.CheckConfirmed) {
+	if r := ink(socket, nil, repo, "", "check", subcmdRun, "INK-7", "G1"); r.code != exitOK || !strings.Contains(r.stdout, api.CheckConfirmed) {
 		t.Fatalf("check run: %+v", r)
 	}
 
@@ -127,7 +127,7 @@ func TestCheckLoop_RunRecordStale(t *testing.T) {
 		t.Fatalf("changed: %v", row.ChangedFiles)
 	}
 
-	if r := ink(socket, nil, repo, "", "check", "run", "INK-7", "G1"); r.code != exitError || !strings.Contains(r.stdout, api.CheckFailed) {
+	if r := ink(socket, nil, repo, "", "check", subcmdRun, "INK-7", "G1"); r.code != exitError || !strings.Contains(r.stdout, api.CheckFailed) {
 		t.Fatalf("a red command: %+v", r)
 	}
 
@@ -150,7 +150,7 @@ func TestCheckLoop_InAWorktree(t *testing.T) {
 	writeAt(t, tree, "docs/specs/INK-8-only-here.md", checkSpec("INK-8", "grep -q busy "+checkCode))
 	writeAt(t, tree, checkCode, "busy\n")
 
-	if r := ink(socket, nil, filepath.Join(tree, "docs"), "", "check", "run", "INK-8", "G1"); r.code != exitOK {
+	if r := ink(socket, nil, filepath.Join(tree, "docs"), "", "check", subcmdRun, "INK-8", "G1"); r.code != exitOK {
 		t.Fatalf("check run: %+v", r)
 	}
 
@@ -170,5 +170,57 @@ func TestCheckLoop_InAWorktree(t *testing.T) {
 
 	if r := ink(socket, nil, other, "", "check", "status", "INK-7", "--project", "shop"); r.code != exitError {
 		t.Fatalf("another repository, named project: %+v", r)
+	}
+}
+
+// A run that shows nothing, or a row that is not run here, says why and is never confirmed.
+func TestCheckRun_WhatIsNotRun(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := daemon(t)
+	repo := checkRepo(t, socket)
+
+	spec := strings.Replace(checkSpec("INK-7", "echo $$ >> runs.log"), "\n## Log",
+		"| G2 | The same | local | `echo $$ >> runs.log` | — |\n"+
+			"| G3 | A tool | local | `no-such-tool` | — |\n"+
+			"| G4 | It shows | browser, 390 px | by hand: open the shop | — |\n"+
+			"| G5 | It is paid | paid, the owner starts it | `just pay` | — |\n"+
+			"| G6 | It is slow | local | `sleep 600` | — |\n\n## Log", 1)
+	writeAt(t, repo, checkSpecRel, strings.Replace(spec, "| — |\n\n| G2", "| — |\n| G2", 1))
+	writeAt(t, repo, ".gitignore", "runs.log\n")
+
+	old := ".agentink/checks/G1-old.log"
+	writeAt(t, repo, old, "x")
+
+	if err := os.Chtimes(filepath.Join(repo, old), time.Time{}, time.Now().Add(-keepLogs-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, c := range map[string]struct {
+		rows []string
+		says string
+	}{
+		"a missing tool": {[]string{"G3"}, "not run: no-such-tool is missing"},
+		"a browser row":  {[]string{"G4"}, "ink check seen INK-7 G4"},
+		"an owner's row": {[]string{"G1", "G5"}, "the owner starts it"},
+		"over --timeout": {[]string{"G6", "--timeout", "50ms"}, "limit of 50ms"},
+		"no row like it": {[]string{"G9"}, "has no row G9"},
+	} {
+		r := ink(socket, nil, repo, "", append([]string{"check", subcmdRun, "INK-7"}, c.rows...)...)
+		if r.code != exitError || !strings.Contains(r.stdout+r.stderr, c.says) {
+			t.Fatalf("%s: %+v", name, r)
+		}
+	}
+
+	if r := ink(socket, nil, repo, "", "check", subcmdRun, "INK-7", "G1", "G2"); r.code != exitOK || strings.Count(r.stdout, "confirmed") != 2 {
+		t.Fatalf("two rows with one command: %+v", r)
+	}
+
+	if runs, err := os.ReadFile(filepath.Join(repo, "runs.log")); err != nil || strings.Count(string(runs), "\n") != 1 { //nolint:gosec // a test's own file
+		t.Fatalf("one command ran %q times, %v", runs, err)
+	}
+
+	if _, err := os.Stat(filepath.Join(repo, old)); !os.IsNotExist(err) {
+		t.Fatalf("an output of 14 days ago is still there: %v", err)
 	}
 }

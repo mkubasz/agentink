@@ -216,12 +216,12 @@ func TestHostCLI_WrongPlaceOrArguments(t *testing.T) {
 	hub, here := terminal{t, socket, nil}, machineTerminal(t)
 
 	here.fails(exitUnreachable, "ink host run", "host", "status")
-	here.fails(exitError, "ink host join", "host", "run")
+	here.fails(exitError, "ink host join", "host", subcmdRun)
 	hub.fails(exitError, "this is the hub", "host", "status")
 	hub.fails(exitError, "this is the hub", "host", "retry", "01A")
 
 	for _, args := range [][]string{
-		{"run", "x"}, {"run", "--limit", "0"}, {"run", "--limit", "101"}, {"status", "x"}, {"retry"}, {"retry", "a", "b"}, {"retry", "a", "--project", "b"},
+		{subcmdRun, "x"}, {subcmdRun, "--limit", "0"}, {subcmdRun, "--limit", "101"}, {"status", "x"}, {"retry"}, {"retry", "a", "b"}, {"retry", "a", "--project", "b"},
 	} {
 		here.fails(exitUsage, "host", append([]string{"host"}, args...)...)
 	}
@@ -251,7 +251,7 @@ func TestHostCLI_StatusAndRetry(t *testing.T) {
 
 	ran := make(chan result, 1)
 
-	go func() { ran <- ink(here.socket, here.env, "/", "", "host", "run", "--limit", "4") }()
+	go func() { ran <- ink(here.socket, here.env, "/", "", "host", subcmdRun, "--limit", "4") }()
 
 	here.waitStatus("vps-1", "at most 4 missions", addr+": connected", "projects none", "waiting  0", "note: the machine may not see this project")
 	hub.ok("project", "add", t.TempDir(), "--slug", ownProject)
@@ -284,7 +284,7 @@ func TestHostCLI_StatusAndRetry(t *testing.T) {
 		t.Fatalf("run ended with %+v", r)
 	}
 
-	here.fails(exitError, "ink host join", "host", "run")
+	here.fails(exitError, "ink host join", "host", subcmdRun)
 }
 
 // TestHostCLI_ProjectAdd: a repository that is on the machine already is taken as it
@@ -303,7 +303,7 @@ func TestHostCLI_ProjectAdd(t *testing.T) {
 
 	ran := make(chan result, 1)
 
-	go func() { ran <- ink(here.socket, here.env, "/", "", "host", "run") }()
+	go func() { ran <- ink(here.socket, here.env, "/", "", "host", subcmdRun) }()
 
 	here.waitStatus(addr + ": connected")
 
@@ -348,7 +348,7 @@ func TestHostProjectAdd_PrintsTrustStep(t *testing.T) {
 
 	ran := make(chan result, 1)
 
-	go func() { ran <- ink(here.socket, here.env, "/", "", "host", "run") }()
+	go func() { ran <- ink(here.socket, here.env, "/", "", "host", subcmdRun) }()
 
 	here.waitStatus(addr + ": connected")
 

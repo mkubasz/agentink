@@ -24,6 +24,7 @@ const (
 	exitUnreachable = 3
 	subcmdList      = "list"
 	subcmdShow      = "show"
+	subcmdRun       = "run"
 	subcmdAdd       = "add"
 	subcmdLaunch    = "launch"
 	keyProject      = "project"
@@ -52,7 +53,8 @@ Commands:
   spec level <ID> <light|medium|high> --note "<who>: <why>" [--origin flow]
   spec log <ID> "<msg>"                   append a single-line log entry
   spec sync [--agent A…] [--all] [--project P|--dir D] [--from SRC] [--dry-run]  update agent skills (spec-flow, spec*, ink)
-  check run <ID> <row>… | --all [--project P]   run the spec's gate rows in this checkout and keep the results in the hub
+  check run <ID> <row>… | --all [--project P]   run the spec's gate rows in this checkout and keep the results in the hub;
+                                          a command may take 30m, or --timeout D
   check status <ID> [--project P]         the gate rows and whether their results hold for the code here
   plan ls [--project P]                   list base plans and progress
   plan next <plan> [--project P]          first unclosed item in a base plan
@@ -119,6 +121,8 @@ type cli struct {
 	json    bool
 	client  *client.Client
 	timeout time.Duration
+	// timeoutGiven says that the caller chose timeout.
+	timeoutGiven bool
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, cwd string) int {
@@ -148,7 +152,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 
 	c := &cli{
 		stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv, cwd: cwd, cfg: cfg,
-		json: g.asJSON, client: client.New(cfg.SocketPath), timeout: g.timeout,
+		json: g.asJSON, client: client.New(cfg.SocketPath), timeout: g.timeout, timeoutGiven: g.timeoutGiven,
 	}
 
 	return c.dispatch(rest[0], rest[1:])

@@ -319,6 +319,8 @@ type CheckRow struct {
 	// Identity is this wording of the row; a result belongs to it.
 	Identity string `json:"identity"`
 	State    string `json:"state"`
+	// Reason says why a run just made showed nothing; the hub does not keep it.
+	Reason string `json:"reason,omitempty"`
 	// Last is the state of a stale row's newest result.
 	Last     string     `json:"last,omitempty"`
 	Basis    string     `json:"basis,omitempty"`

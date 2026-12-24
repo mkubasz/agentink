@@ -147,7 +147,8 @@ test:
 
 # Native Node ESM unit tests for internal/web/assets/core (zero node_modules).
 web-test:
-    @if command -v node >/dev/null 2>&1; then node --test internal/web/tests/*.test.mjs; else echo "node not installed; skipping web-test"; fi
+    @command -v node >/dev/null 2>&1 || { echo "web-test: node: not found" >&2; exit 127; }
+    @node --test internal/web/tests/*.test.mjs
 
 # Syntax check all embedded browser JS modules (and run biome check when installed).
 web-check:
@@ -307,7 +308,8 @@ proto:
 test-one package name:
     #!/usr/bin/env bash
     set -euo pipefail
-    [ -n "$({{go}} test {{package}} -list '^{{name}}$' | grep -x '{{name}}')" ] || { echo "test-one: no test {{name}} in {{package}}" >&2; exit 1; }
+    tests=$({{go}} test {{package}} -list '^{{name}}$') || { echo "$tests" >&2; exit 1; }
+    grep -qx '{{name}}' <<<"$tests" || { echo "test-one: no test {{name}} in {{package}}" >&2; exit 1; }
     {{go}} test {{package}} -run '^{{name}}$' -count=1 -v
 
 # The whole loop with the real slices so far and stand-ins for the rest (spec 1.7).
