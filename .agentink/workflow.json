@@ -9,5 +9,25 @@
     { "id": "developer", "label": "Developer", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "development" },
     { "id": "qa", "label": "QA", "allowed_statuses": ["doing", "blocked"], "default_status": "doing", "role": "qa" },
     { "id": "done", "label": "Done", "allowed_statuses": ["done"], "default_status": "done", "terminal": true, "role": "done" }
-  ]
+  ],
+  "transitions": [
+    { "from": "*", "to": "backlog" },
+    { "from": "*", "to": "analyst" },
+    { "from": "*", "to": "researcher" },
+    { "from": "*", "to": "architect" },
+    { "from": "developer", "to": "developer" },
+    { "from": "qa", "to": "developer" },
+    { "from": "done", "to": "developer" },
+    { "from": "*", "to": "developer", "guards": ["require_accepted_plan"] },
+    { "from": "qa", "to": "qa" },
+    { "from": "done", "to": "qa" },
+    { "from": "*", "to": "qa", "guards": ["require_current_checks"] },
+    { "from": "*", "to": "done", "guards": ["require_current_checks"] }
+  ],
+  "checks": {
+    "gate_command": "just gate",
+    "ignore": ["docs/"],
+    "owner_places": ["live Rex", "devices", "orb", "paid"],
+    "exempt": ["INK-15", "INK-19", "INK-27", "INK-41", "INK-43", "INK-44", "INK-45", "INK-48", "INK-49"]
+  }
 }

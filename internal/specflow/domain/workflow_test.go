@@ -4,11 +4,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/specflow/domain"
+	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 )
 
 const bugOpsWorkflowJSON = `{
@@ -194,5 +196,51 @@ func TestWorkflow_RepositoryFileLoads(t *testing.T) {
 
 	if wf.ID != domain.DefaultWorkflowID || !terminal {
 		t.Fatalf("workflow %q needs id %q and a terminal stage", wf.ID, domain.DefaultWorkflowID)
+	}
+}
+
+// This repository guards its own specs: thinking and going back are free, a new
+// stage of the work asks for the plan or for its results.
+func TestAgentinkWorkflow_GuardsAndFreeMoves(t *testing.T) {
+	t.Parallel()
+
+	wf, _, err := domain.LoadProjectWorkflow(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		free    = ""
+		plan    = workflowkit.GuardAcceptedPlan
+		results = workflowkit.GuardCurrentChecks
+	)
+
+	stages := []string{"backlog", "analyst", "researcher", "architect", "developer", "qa", "done"}
+	early := []string{free, free, free, free, plan, results, results}
+
+	for from, want := range map[string][]string{
+		"backlog": early, "analyst": early, "researcher": early, "architect": early,
+		"developer": {free, free, free, free, free, results, results},
+		"qa":        {free, free, free, free, free, free, results},
+		"done":      {free, free, free, free, free, free, results},
+	} {
+		for i, to := range stages {
+			x, err := workflowkit.CrossingOf(wf, from, domain.StatusDoing, to, domain.StatusDoing)
+			if err != nil || x.Guard != want[i] {
+				t.Errorf("%s -> %s: guard %q, want %q, %v", from, to, x.Guard, want[i], err)
+			}
+		}
+	}
+
+	if wf.Checks == nil {
+		t.Fatal("no checks")
+	}
+
+	if wf.Checks.GateCommand != "just gate" || !slices.Equal(wf.Checks.Ignore, []string{"docs/"}) {
+		t.Errorf("gate %q, ignored %v", wf.Checks.GateCommand, wf.Checks.Ignore)
+	}
+
+	if !slices.Contains(wf.Checks.OwnerPlaces, "paid") || slices.Contains(wf.Checks.Exempt, "INK-2") {
+		t.Errorf("owner's places %v, exempt %v", wf.Checks.OwnerPlaces, wf.Checks.Exempt)
 	}
 }

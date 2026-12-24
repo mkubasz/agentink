@@ -62,7 +62,8 @@ flowchart LR
   move it allows, moves of a stage to itself included.
 - The workflow file has two loaders, one for the board and one for the Workflow Studio. Both have to know
   a new guard and a new key.
-- New settings go in after the new `inkd` runs, and out before it is replaced by an older one.
+- New settings go in after the new `inkd` runs, and out before it is replaced by an older one. This
+  repository's went in on 2026-12-24. A branch made before that is not checked until it has `main`.
 - A result counts in every checkout with the same files, so a second worktree does not hide the first.
 - Exit code 0 is not enough for a row that names a Go test: with no matching test `go test` exits 0 too.
 - A new browser event has to be listed in `core/sse-worker.js` and `core/realtime.js`.

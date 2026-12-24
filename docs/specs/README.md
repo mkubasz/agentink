@@ -80,6 +80,9 @@ and zsh: `bash .agents/skills/spec-flow/scripts/flow.test.sh && zsh
   any paid call) whenever feasible, never a multi-step manual procedure. Store
   bounded, redacted QA evidence that needs to survive a reboot under
   `.data/qa/<spec>/` (gitignored), never only in `/tmp`.
+- **Guards (INK-2):** `.agentink/workflow.json` asks for an accepted plan before Developer and for
+  current results before QA and Done. Run gate rows with `ink check run <ID> <row>…`, never beside it,
+  so that the hub has the result; `docs/` does not make a result stale.
 - **Commit:** Conventional Commits (`feat(inbox): …`, `docs(adr): …`,
   `test(platform): …`), one slice per commit series. No hooks are installed
   yet; `git log` is the audit log. The close fast-forwards local `main` to the
