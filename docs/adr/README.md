@@ -75,3 +75,4 @@ is green (see `docs/specs/README.md`).
 | [0044](0044-rename-ink-and-inkd-binaries.md) | Rename the `ink` and `inkd` binaries to `agentink-cli` and `agentink-service` | proposed |
 | [0035](0035-universal-sandbox-manager-and-engine-port.md) | Universal sandbox manager with an engine port | proposed |
 | [0036](0036-sandbox-templates-and-engine-artefacts.md) | Sandbox templates, neutral network intents and engine artefacts | proposed |
+| [0500](0500-go-1-28-toolchain-migration.md) | Move every Go module to Go 1.28 in one step, after 1.28.0 and a compatible golangci-lint | proposed |
