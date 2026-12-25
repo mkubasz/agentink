@@ -431,7 +431,7 @@ Version 2026.11.1 was studied as an optional identity provider for Server, not a
   [Area], [Tools (pins from `go.mod`, `mise.toml`, `Cargo.toml`)],
   [Languages], [Go 1.27.5 (CGO), Rust stable 1.100.1, Python 3.14.11 (worker needs 3.12+), Node 26 for panel tests only],
   [Runner], [`just` 1.59.0 is the single entry point: `build`, `test`, `gate`, `race`, `e2e`, `provenance`, `tauri-build`, `wails-build`, `gpui-build`, `packages`, `package-arch`; `mise` pins tools including `terraform-lsp`, `antigravity-cli`, `oh-my-pi`, `pi` (latest, unpinned)],
-  [Go quality (ADR 0040)], [golangci-lint v2.16.0, gopls v0.25.0, Delve v1.28.0, benchstat, govulncheck; installed into the ignored `.bin/go-tools`; optional SonarQube from `infrastructure/compose.sonar.yml`],
+  [Go quality (ADR 0040)], [golangci-lint v2.16.0, gopls v0.25.0, Delve v1.28.0, benchstat, govulncheck; installed into the ignored `.bin/go-tools`; optional SonarQube from `deploy/infrastructure/compose.sonar.yml`],
   [Python], [uv 0.14.0, ruff, mypy, pytest; Scout Lab image `python:3.14-slim-bookworm`],
   [Containers and cluster], [Docker, Podman, k3d 5.9, kubectl, Helm, Terraform],
   [Not used], [PostgreSQL, SQLite, Redis, Qdrant, React/Vite/Tailwind, Chromium (all rejected or deferred in ADRs)],
@@ -477,7 +477,7 @@ The `installer/` directory is grouped by system and distribution. Shared files l
 
 Web installs are alternatives: a user service with `systemctl --user`, or a DEB with `DynamicUser` and `ProtectHome=yes`. Switching editions does not migrate data (ADR 0042).
 
-Build output goes to `.bin/`. Installers: `installer/common/`, `installer/linux/`. Systemd: `infrastructure/agentinkd.service`. Scout Lab: `sandboxes/catalog/templates/analytics/scout-lab/`. Docker/Kubernetes: `deploy/`.
+Build output goes to `.bin/`. Installers: `installer/common/`, `installer/linux/`. Systemd: `deploy/infrastructure/agentinkd.service`. Scout Lab: `sandboxes/templates/analytics/scout-lab/`. Docker/Kubernetes: `deploy/`.
 
 == Kubernetes
 

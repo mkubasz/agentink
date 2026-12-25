@@ -7,22 +7,22 @@ For the `agentinkd`-managed, per-expedition workflow, see the [Scout Lab sandbox
 ## Local development
 
 ```bash
-uv sync --project sandboxes/catalog/templates/analytics/scout-lab
-uv run --project sandboxes/catalog/templates/analytics/scout-lab pytest
-uv run --project sandboxes/catalog/templates/analytics/scout-lab ruff check sandboxes/catalog/templates/analytics/scout-lab
-uv run --project sandboxes/catalog/templates/analytics/scout-lab mypy
+uv sync --project sandboxes/templates/analytics/scout-lab
+uv run --project sandboxes/templates/analytics/scout-lab pytest
+uv run --project sandboxes/templates/analytics/scout-lab ruff check sandboxes/templates/analytics/scout-lab
+uv run --project sandboxes/templates/analytics/scout-lab mypy
 ```
 
 ## Run inside OpenShell sandbox
 
 ```bash
-openshell policy lint sandboxes/catalog/templates/analytics/scout-lab/openshell-policy.yaml
-docker build -t agentink/scout-lab:latest ./sandboxes/catalog/templates/analytics/scout-lab
+openshell policy lint sandboxes/templates/analytics/scout-lab/openshell-policy.yaml
+docker build -t agentink/scout-lab:latest ./sandboxes/templates/analytics/scout-lab
 openshell sandbox create \
   --detach \
   --name scout-lab \
   --from agentink/scout-lab:latest \
-  --policy ./sandboxes/catalog/templates/analytics/scout-lab/openshell-policy.yaml \
+  --policy ./sandboxes/templates/analytics/scout-lab/openshell-policy.yaml \
   --forward 2718 -- \
   marimo edit --headless --host 0.0.0.0 --port 2718 --no-token /sandbox/notebooks/research_lab.py
 ```

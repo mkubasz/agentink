@@ -22,24 +22,23 @@ templates, policies, targets and engine-specific extensions. The owner wants the
    ```
    sandboxes/
      README.md
-     embed.go                          # go:embed of catalog/ (precedent: skills_embed.go)
-     catalog/
-       classes/                        # <class>.yaml
-       policies/                       # engine-neutral isolation, network, cost, lifetime profiles
-       targets/                        # example targets (an engine instance, no secrets)
-       extensions/<engine>/            # closed schemas for engine-specific fields
-       templates/
-         agents/  training/  analytics/
-           <template-id>/
-             template.yaml             # engine-neutral recipe, with variants per engine
-             Dockerfile  ...           # whatever runs inside (Python project, notebooks, tests)
-             engines/<engine>/         # artefacts only this template needs (e.g. base policy)
-       engines/<engine>/               # shared artefacts for one engine
-         policies/                     # network-policy fragments by intent
-         credentials/                  # engine credential definitions (OpenShell provider profiles)
+     embed.go                          # go:embed of the catalog directories (precedent: skills_embed.go)
+     classes/                        # <class>.yaml
+     policies/                       # engine-neutral isolation, network, cost, lifetime profiles
+     targets/                        # example targets (an engine instance, no secrets)
+     extensions/<engine>/            # closed schemas for engine-specific fields
+     templates/
+       agents/  training/  analytics/
+         <template-id>/
+           template.yaml             # engine-neutral recipe, with variants per engine
+           Dockerfile  ...           # whatever runs inside (Python project, notebooks, tests)
+           engines/<engine>/         # artefacts only this template needs (e.g. base policy)
+     engines/<engine>/               # shared artefacts for one engine
+       policies/                     # network-policy fragments by intent
+       credentials/                  # engine credential definitions (OpenShell provider profiles)
    ```
 
-   `sandboxes/scout-lab/` becomes `sandboxes/catalog/templates/analytics/scout-lab/`, the reference
+   `sandboxes/scout-lab/` becomes `sandboxes/templates/analytics/scout-lab/`, the reference
    example. Its id is `scout-lab`, its class is `research-lab`, and `template.yaml` keeps `aliases:
    [python314-uv-marimo]` for stored data.
 2. **Published revisions are immutable.** A class or template is published as `id@revision`; an alias
@@ -50,7 +49,7 @@ templates, policies, targets and engine-specific extensions. The owner wants the
    (probe by the manager), exposed ports, network **intents**, credential **names**, and artefact rules.
 4. **Network intents** (`pypi-read`, `github-read`, `arxiv-read`, `none`) are engine-neutral. A driver
    resolves each to its own artefact: the `openshell` driver composes
-   `sandboxes/catalog/engines/openshell/policies/<intent>.yaml` fragments with the template's
+   `sandboxes/engines/openshell/policies/<intent>.yaml` fragments with the template's
    `engines/openshell/base-policy.yaml`, and lints the result with `openshell policy lint` in tests.
    `BuildOpenShellPolicy` and `SandboxPolicyOptions` are deleted once the fragments exist. A driver without
    `network.egressAllowlist` refuses a template that needs an intent other than `none`.
@@ -72,7 +71,7 @@ engine); engine flags in `template.yaml` (couples templates to one engine); keep
 
 ## Consequences
 
-- Adding an engine adds a driver package and `sandboxes/catalog/engines/<engine>/`; existing templates are
+- Adding an engine adds a driver package and `sandboxes/engines/<engine>/`; existing templates are
   untouched unless they need an intent the engine has no artefact for.
 - The move from `scout-lab/` leaves references to fix (justfile Python recipes, `mise.toml`, the Go default
   work directory, Knowledge component names); INK-50 phase 0 lists them.

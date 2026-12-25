@@ -1,10 +1,10 @@
 # Deployment scripts
 
 - Service definitions and the optional SonarQube stack live in
-  [`infrastructure/`](../infrastructure/README.md).
-- The standalone OpenShell [Dockerfile](../sandboxes/catalog/templates/analytics/scout-lab/Dockerfile) and
-  [policy](../sandboxes/catalog/templates/analytics/scout-lab/openshell-policy.yaml) stay with their
-  [`sandboxes/catalog/templates/analytics/scout-lab/` build context](../sandboxes/catalog/templates/analytics/scout-lab/README.md). For managed labs, `agentinkd`
+  [`infrastructure/`](infrastructure/README.md).
+- The standalone OpenShell [Dockerfile](../sandboxes/templates/analytics/scout-lab/Dockerfile) and
+  [policy](../sandboxes/templates/analytics/scout-lab/openshell-policy.yaml) stay with their
+  [`sandboxes/templates/analytics/scout-lab/` build context](../sandboxes/templates/analytics/scout-lab/README.md). For managed labs, `agentinkd`
   generates a separate Dockerfile and policy in each expedition workspace.
 
 - [`encoder-inference/`](encoder-inference/server/models.lock.json) is the CPU encoder service (bi- and cross-encoders), its OpenShell policy
@@ -74,7 +74,7 @@ branches or repository configuration.
 
 Use this mode **instead of** the user service. The installer copies `agentink-cli`
 and `agentinkd` to `/usr/local/bin` and
-[`agentinkd.service`](../infrastructure/agentinkd.service)
+[`agentinkd.service`](infrastructure/agentinkd.service)
 to `/etc/systemd/system/`. Without `--enable-now`, it only installs the
 files and reloads systemd. Run the Typst script as your normal user; only its
 system-wide copy needs sudo. If you have not used the user bootstrap, run

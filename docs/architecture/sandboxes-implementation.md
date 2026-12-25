@@ -21,7 +21,7 @@ that builds it). Nothing planned is described as if it existed.
 
 | Part | Package or path | Status |
 |---|---|---|
-| Scout lab as the example template | `sandboxes/catalog/templates/analytics/scout-lab/` | built (phase 0: moved, references fixed) |
+| Scout lab as the example template | `sandboxes/templates/analytics/scout-lab/` | built (phase 0: moved, references fixed) |
 | Wire contracts | `contracts/sandboxes/{common,http,catalog,driver,events}/v1` | built (phase 1) |
 | Domain: model, `Decide*`, `Apply`, planning, ports | `internal/sandboxes/domain` | built (phase 2) |
 | Use-case slices | `internal/sandboxes/<slice>/` | built for plan, create, the five actions, delete, get, list (phase 2); `execute`, `registertarget`, `publishcatalog` planned (phases 5 and 8) |

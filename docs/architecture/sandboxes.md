@@ -54,7 +54,7 @@ sandboxes/
 | `internal/statestore`, `internal/platform/{etcd,duckdb}` | port in `internal/sandboxes/domain`, adapters `internal/sandboxes/statestore/{sqlite,etcd}` (ADR 0037); DuckDB is not used |
 | `internal/platform/{observability,secrets,objectstore}` | existing `internal/platform` (slog, vault, httpapi) |
 | `internal/bootstrap` | `internal/app` composition root |
-| `catalog/...` | `sandboxes/catalog/...` |
+| `catalog/...` | `sandboxes/...` (no `catalog` level) |
 | `conformance/...` | `internal/sandboxes/conformance` |
 
 ## Control plane (one process, inside `agentinkd`)
@@ -154,7 +154,7 @@ Extensions offered: `network.egressAllowlist`, `credentials.bind`, `files.transf
 
 ## Catalog and the Scout example
 
-`sandboxes/catalog/templates/analytics/scout-lab/` is the reference example: `template.yaml` (class
+`sandboxes/templates/analytics/scout-lab/` is the reference example: `template.yaml` (class
 `research-lab`, a variant for `openshell`, an HTTP readiness probe on the `marimo` port, intents
 `pypi-read` and `github-read`), `Dockerfile`, the Python project, the notebook and
 `engines/openshell/base-policy.yaml`. Scout asks the manager for it exactly as any other owner would.

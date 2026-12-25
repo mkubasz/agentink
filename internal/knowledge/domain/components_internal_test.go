@@ -8,14 +8,14 @@ import (
 )
 
 // INK-50 phase 0: the Scout lab moved from scout-lab/ to
-// sandboxes/catalog/templates/analytics/scout-lab/, so the top-level component
+// sandboxes/templates/analytics/scout-lab/, so the top-level component
 // is now "sandboxes" (the sandbox catalog and its templates).
 
 func TestModuleOfPath_SandboxesCatalogIsOneComponent(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]string{
-		"sandboxes/catalog/templates/analytics/scout-lab/pyproject.toml": componentSandboxes,
+		"sandboxes/templates/analytics/scout-lab/pyproject.toml": componentSandboxes,
 		"sandboxes/embed.go":       componentSandboxes,
 		"worker/inkworker/app.py":  "worker",
 		"scout-lab/pyproject.toml": "",

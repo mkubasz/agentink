@@ -42,7 +42,7 @@ if [[ -e /etc/systemd/system/agentink.service ]]; then
     systemctl disable agentink.service || true
     rm -f -- /etc/systemd/system/agentink.service
 fi
-install -o root -g root -m 0644 "$repo_dir/infrastructure/agentinkd.service" /etc/systemd/system/agentinkd.service
+install -o root -g root -m 0644 "$deploy_dir/infrastructure/agentinkd.service" /etc/systemd/system/agentinkd.service
 systemctl daemon-reload
 if [[ "${1:-}" == --enable-now ]]; then
     systemctl enable --now agentinkd.service

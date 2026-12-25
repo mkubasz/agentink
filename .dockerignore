@@ -12,6 +12,6 @@
 **/__pycache__
 docs
 e2e
-sandboxes/catalog/templates/analytics/scout-lab
+sandboxes/templates/analytics/scout-lab
 worker
 deploy

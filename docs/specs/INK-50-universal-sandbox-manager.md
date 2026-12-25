@@ -20,7 +20,7 @@ Turn the Scout-only OpenShell sandbox into a **sandbox manager**: one bounded co
 (`internal/sandboxes`) that owns the lifecycle of many sandboxes, independent of what runs in them and of
 the mechanism that isolates them. Mechanisms plug in as **engines**, reached through **drivers** with one
 small contract and optional extensions; `openshell` is the first and only real engine in this spec. The
-current Scout Lab becomes an **example template** in a catalog (`sandboxes/catalog/templates/analytics/scout-lab`),
+current Scout Lab becomes an **example template** in a catalog (`sandboxes/templates/analytics/scout-lab`),
 and Scout expeditions become one **owner** among others. The model comes from the owner's architecture draft
 "Zarządzanie cyklem życia sandboxów w Go" v0.2 (2026-12-23, kept outside the repository), adapted to this
 repository's layout. Decisions: [ADR 0035](../adr/0035-universal-sandbox-manager-and-driver-contract.md)
@@ -66,7 +66,7 @@ credential providers kept inside the OpenShell driver. The draft's folder skelet
 7. **Engines now:** the `openshell` driver (gateway, workload, access, status parts of the draft) and an
    in-memory `fake` driver. A conformance suite (`internal/sandboxes/conformance`) runs against both; one
    live OpenShell check is a separate recipe, not part of `just gate`.
-8. **Catalog.** `sandboxes/catalog/{classes,policies,targets,extensions,templates,engines}`, embedded in the
+8. **Catalog.** `sandboxes/{classes,policies,targets,extensions,templates,engines}`, embedded in the
    binary; Scout Lab is the reference example template (alias `python314-uv-marimo`); network intents map
    to OpenShell policy fragments; `agentink-cli sandbox catalog lint`.
 9. **API and CLI.** `GET /v1/engines`, `/v1/targets`, `/v1/{classes|templates|policies}`, `POST
@@ -117,7 +117,7 @@ Implementation note with diagrams: [`sandboxes-implementation.md`](../architectu
 (what is built and what is planned); detail of phases 4 to 9: [`docs/plans/sandbox-control.md`](../plans/sandbox-control.md).
 
 0. **Move fallout (before new code).** Fix what moving `scout-lab/` to
-   `sandboxes/catalog/templates/analytics/scout-lab/` broke: `justfile` Python recipes, `mise.toml`
+   `sandboxes/templates/analytics/scout-lab/` broke: `justfile` Python recipes, `mise.toml`
    comment, the default work directory in `internal/scout/domain/sandbox.go`, and the component names in
    `internal/knowledge/domain/{taxonomy,report_mermaid,report_git}.go`. Proof: `just gate` green.
    *Done 2026-12-24* (the move itself was still to do on `develop`; the Knowledge component is now

@@ -8,5 +8,5 @@ pi = "latest"
 # Scout Lab targets Python 3.14; it also satisfies worker's >=3.12.
 python = "3.14.11"
 terraform-lsp = "latest"
-# Keep within the required-version range in sandboxes/catalog/templates/analytics/scout-lab/pyproject.toml.
+# Keep within the required-version range in sandboxes/templates/analytics/scout-lab/pyproject.toml.
 uv = "0.14.0"

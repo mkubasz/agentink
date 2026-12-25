@@ -431,7 +431,7 @@ Wersję 2026.11.1 zbadano jako opcjonalnego dostawcę tożsamości dla Server, n
   [Obszar], [Narzędzia (wersje z `go.mod`, `mise.toml`, `Cargo.toml`)],
   [Języki], [Go 1.27.5 (CGO), Rust stable 1.100.1, Python 3.14.11 (worker wymaga 3.12+), Node 26 tylko do testów panelu],
   [Runner], [`just` 1.59.0 to jedyne wejście: `build`, `test`, `gate`, `race`, `e2e`, `provenance`, `tauri-build`, `wails-build`, `gpui-build`, `packages`, `package-arch`; `mise` przypina narzędzia, w tym `terraform-lsp`, `antigravity-cli`, `oh-my-pi`, `pi` (latest, bez pinu)],
-  [Jakość Go (ADR 0040)], [golangci-lint v2.16.0, gopls v0.25.0, Delve v1.28.0, benchstat, govulncheck; instalowane do ignorowanego `.bin/go-tools`; opcjonalnie SonarQube z `infrastructure/compose.sonar.yml`],
+  [Jakość Go (ADR 0040)], [golangci-lint v2.16.0, gopls v0.25.0, Delve v1.28.0, benchstat, govulncheck; instalowane do ignorowanego `.bin/go-tools`; opcjonalnie SonarQube z `deploy/infrastructure/compose.sonar.yml`],
   [Python], [uv 0.14.0, ruff, mypy, pytest; obraz Scout Lab `python:3.14-slim-bookworm`],
   [Kontenery i klaster], [Docker, Podman, k3d 5.9, kubectl, Helm, Terraform],
   [Nieużywane], [PostgreSQL, SQLite, Redis, Qdrant, React/Vite/Tailwind, Chromium (odrzucone lub odroczone w ADR)],
@@ -477,7 +477,7 @@ Katalog `installer/` jest pogrupowany wg systemu i dystrybucji. Pliki wspólne l
 
 Instalacje Web wzajemnie się wykluczają: usługa użytkownika przez `systemctl --user` albo DEB z `DynamicUser` i `ProtectHome=yes`. Zmiana edycji nie migruje danych (ADR 0042).
 
-Pliki wykonywalne trafiają do `.bin/`. Instalatory: `installer/common/`, `installer/linux/`. Systemd: `infrastructure/agentinkd.service`. Scout Lab: `sandboxes/catalog/templates/analytics/scout-lab/`. Docker/Kubernetes: `deploy/`.
+Pliki wykonywalne trafiają do `.bin/`. Instalatory: `installer/common/`, `installer/linux/`. Systemd: `deploy/infrastructure/agentinkd.service`. Scout Lab: `sandboxes/templates/analytics/scout-lab/`. Docker/Kubernetes: `deploy/`.
 
 == Kubernetes
 

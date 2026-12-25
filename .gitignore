@@ -13,15 +13,15 @@ cover.out
 
 # python
 /worker/.venv/
-/sandboxes/catalog/templates/analytics/scout-lab/.venv/
+/sandboxes/templates/analytics/scout-lab/.venv/
 __pycache__/
 *.pyc
 /worker/.pytest_cache/
 /worker/.ruff_cache/
 /worker/.mypy_cache/
-/sandboxes/catalog/templates/analytics/scout-lab/.pytest_cache/
-/sandboxes/catalog/templates/analytics/scout-lab/.ruff_cache/
-/sandboxes/catalog/templates/analytics/scout-lab/.mypy_cache/
+/sandboxes/templates/analytics/scout-lab/.pytest_cache/
+/sandboxes/templates/analytics/scout-lab/.ruff_cache/
+/sandboxes/templates/analytics/scout-lab/.mypy_cache/
 
 # local data and scratch
 /.data/

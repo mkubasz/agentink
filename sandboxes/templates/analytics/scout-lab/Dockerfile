@@ -1,9 +1,9 @@
 # AgentInk Scout Research Lab — Python 3.14 + uv + uv_build + Marimo + OpenShell
 # Modeled after aiwatcher's Python 3.14 marimo notebook runtime.
 # Launch inside an NVIDIA OpenShell sandbox:
-#   docker build -t agentink/scout-lab:latest ./sandboxes/catalog/templates/analytics/scout-lab
+#   docker build -t agentink/scout-lab:latest ./sandboxes/templates/analytics/scout-lab
 #   openshell sandbox create --name scout-lab --from agentink/scout-lab:latest \
-#     --policy ./sandboxes/catalog/templates/analytics/scout-lab/openshell-policy.yaml --forward 2718 -- \
+#     --policy ./sandboxes/templates/analytics/scout-lab/openshell-policy.yaml --forward 2718 -- \
 #     marimo edit --headless --host 0.0.0.0 --port 2718 --no-token /sandbox/notebooks/research_lab.py
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 FROM python:3.14-slim-bookworm

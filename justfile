@@ -6,7 +6,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 go := env("GO", "go")
 uv := env("UV", "uv")
 # The Scout lab, the reference template of the sandbox catalog (INK-50, ADR 0036).
-scout_lab := "sandboxes/catalog/templates/analytics/scout-lab"
+scout_lab := "sandboxes/templates/analytics/scout-lab"
 version := `git describe --tags --always --dirty 2>/dev/null || echo dev`
 ldflags := "-X main.Version=" + version
 
@@ -260,16 +260,16 @@ go-coverage:
 
 # Start the optional SonarQube Community server on loopback only.
 sonar-up:
-    docker compose -f infrastructure/compose.sonar.yml up -d sonarqube
+    docker compose -f deploy/infrastructure/compose.sonar.yml up -d sonarqube
 
 # Analyze Go sources with the official CLI; create a project token in the local UI first.
 sonar-scan:
     @: "${SONAR_TOKEN:?Export a project token for the local SonarQube server}"
-    docker compose -f infrastructure/compose.sonar.yml run --rm --no-deps scanner
+    docker compose -f deploy/infrastructure/compose.sonar.yml run --rm --no-deps scanner
 
 # Stop the optional server without deleting its local data.
 sonar-down:
-    docker compose -f infrastructure/compose.sonar.yml down
+    docker compose -f deploy/infrastructure/compose.sonar.yml down
 
 # golangci-lint, ruff and mypy.
 lint: go-lint
