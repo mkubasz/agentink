@@ -1,0 +1,13 @@
+{
+  "type": "https://agentink.local/problems/unsupported-capability",
+  "title": "Unsupported capability",
+  "status": 422,
+  "code": "UnsupportedCapability",
+  "detail": "the target cannot stop and keep data",
+  "retryable": false,
+  "violations": [
+    {
+      "code": "power.stopStart"
+    }
+  ]
+}

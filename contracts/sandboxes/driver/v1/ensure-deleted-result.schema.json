@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/driver/v1/ensure-deleted-result.schema.json",
+  "title": "EnsureDeleted result",
+  "description": "Answer of EnsureDeleted: deletion in progress, absence confirmed, or refused because the ownership proof does not match (a foreign instance is never deleted).",
+  "type": "object",
+  "required": [
+    "outcome"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "enum": [
+        "InProgress",
+        "Absent",
+        "Refused"
+      ]
+    },
+    "detail": {
+      "type": "string",
+      "maxLength": 512
+    }
+  }
+}

@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/events/v1/envelope.schema.json",
+  "title": "Sandbox event envelope",
+  "description": "A public sandbox.* or operation.* event as the outbox relay publishes it. Order holds per sandbox (sequence); consumers deduplicate by eventId. No secret value, ever.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "type",
+    "schemaVersion",
+    "sandboxId",
+    "sequence",
+    "occurredAt",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "pattern": "^sb-[0-9a-hjkmnp-tv-z]{26}\\.[1-9][0-9]{0,9}$"
+    },
+    "type": {
+      "enum": [
+        "sandbox.requested",
+        "sandbox.desired.changed",
+        "sandbox.phase.changed",
+        "sandbox.ready",
+        "sandbox.expired",
+        "sandbox.deleted",
+        "sandbox.review.needed",
+        "operation.succeeded",
+        "operation.failed",
+        "operation.superseded",
+        "artifact.committed"
+      ]
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "sandboxId": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/sandboxId"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurredAt": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/time"
+    },
+    "correlationId": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/correlationId"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "owner": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/owner"
+        },
+        "templateRef": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/pinnedRef"
+        },
+        "targetId": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+        },
+        "operationId": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/operationId"
+        },
+        "action": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/action"
+        },
+        "desiredState": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/desiredState"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "phase": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/phase"
+        },
+        "previousPhase": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/phase"
+        },
+        "runtimeEpoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]{0,63}$"
+        },
+        "expiresAt": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/time"
+        },
+        "artifactId": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sandbox.phase.changed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "phase"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sandbox.requested"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "owner",
+              "templateRef",
+              "targetId",
+              "operationId"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "operation.succeeded",
+              "operation.failed",
+              "operation.superseded"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "operationId"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "operation.failed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "code"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/common/v1/defs.schema.json",
+  "title": "Sandbox manager shared definitions",
+  "description": "Ids, states, phases, capabilities and shapes shared by the sandbox contracts (INK-50, ADR 0035). Not a document on its own.",
+  "$defs": {
+    "sandboxId": {
+      "type": "string",
+      "pattern": "^sb-[0-9a-hjkmnp-tv-z]{26}$"
+    },
+    "operationId": {
+      "type": "string",
+      "pattern": "^op-[0-9a-hjkmnp-tv-z]{26}$"
+    },
+    "correlationId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "templateRef": {
+      "description": "id, id@revision or id@latest; a group prefix such as analytics/ is allowed.",
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9-]{0,63}/)?[a-z0-9][a-z0-9-]{0,63}(@([1-9][0-9]{0,5}|latest))?$"
+    },
+    "pinnedRef": {
+      "description": "A published revision, never an alias.",
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9-]{0,63}/)?[a-z0-9][a-z0-9-]{0,63}@[1-9][0-9]{0,5}$"
+    },
+    "owner": {
+      "description": "Who asked for the sandbox, as a label such as scout.expedition/<id>.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*/[A-Za-z0-9._-]{1,128}$"
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "fingerprint": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "desiredState": {
+      "enum": [
+        "Running",
+        "Stopped",
+        "Suspended",
+        "Deleted"
+      ]
+    },
+    "phase": {
+      "enum": [
+        "Pending",
+        "Provisioning",
+        "Ready",
+        "Stopping",
+        "Stopped",
+        "Starting",
+        "Suspending",
+        "Suspended",
+        "Resuming",
+        "Deleting",
+        "Deleted",
+        "Completed",
+        "Failed",
+        "Unknown"
+      ]
+    },
+    "action": {
+      "enum": [
+        "create",
+        "start",
+        "stop",
+        "suspend",
+        "resume",
+        "renew",
+        "delete"
+      ]
+    },
+    "operationState": {
+      "enum": [
+        "Queued",
+        "Running",
+        "Reconciling",
+        "Succeeded",
+        "Failed",
+        "Superseded"
+      ]
+    },
+    "capability": {
+      "enum": [
+        "power.stopStart",
+        "memory.suspendResume",
+        "lifetime.renew",
+        "exec.exitCode",
+        "exec.streams",
+        "exec.cancel",
+        "session.terminal",
+        "files.transfer",
+        "network.egressAllowlist",
+        "credentials.bind",
+        "gpu.compute"
+      ]
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/capability"
+      },
+      "uniqueItems": true
+    },
+    "workloadMode": {
+      "enum": [
+        "NativeTemplate",
+        "InlineWorkload"
+      ]
+    },
+    "problemCode": {
+      "enum": [
+        "PolicyDenied",
+        "NotFound",
+        "InvalidTransition",
+        "PlanChanged",
+        "UnsupportedCapability",
+        "QuotaExceeded",
+        "TargetUnavailable",
+        "NoMatchingVariant",
+        "ParameterNotExposed",
+        "VersionConflict",
+        "PreconditionRequired",
+        "IdempotencyMismatch",
+        "Invalid",
+        "StoreUnavailable",
+        "Internal"
+      ]
+    },
+    "condition": {
+      "type": "object",
+      "required": [
+        "type",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "PolicyApplied",
+            "RuntimeReady",
+            "CredentialsReady",
+            "CleanupPending",
+            "NeedsReview"
+          ]
+        },
+        "status": {
+          "enum": [
+            "True",
+            "False",
+            "Unknown"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9]{0,63}$"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "lastTransitionTime": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "resources": {
+      "description": "CPU in millicores, memory and disk in bytes. Absent means not specified; zero has its own meaning.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpuMillicores": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "memoryBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "diskBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gpuCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "labels": {
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9.-]{0,62}(/[a-z0-9.-]{1,63})?$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 128
+      }
+    },
+    "credentialName": {
+      "description": "A credential is named, never carried: the value stays in the equipment vault.",
+      "$ref": "#/$defs/slug"
+    },
+    "networkIntent": {
+      "$ref": "#/$defs/slug"
+    },
+    "sandboxRequest": {
+      "description": "Fields shared by a plan request and a create request.",
+      "type": "object",
+      "required": [
+        "templateRef",
+        "owner"
+      ],
+      "properties": {
+        "templateRef": {
+          "$ref": "#/$defs/templateRef"
+        },
+        "owner": {
+          "$ref": "#/$defs/owner"
+        },
+        "parameters": {
+          "description": "Only parameters the template author exposed; values are strings.",
+          "type": "object",
+          "maxProperties": 32,
+          "propertyNames": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 256
+          }
+        },
+        "targetId": {
+          "$ref": "#/$defs/slug"
+        },
+        "ttlSeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 2592000
+        },
+        "requiredCapabilities": {
+          "$ref": "#/$defs/capabilities"
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
+        },
+        "credentialBindings": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/credentialName"
+              }
+            }
+          }
+        },
+        "labels": {
+          "$ref": "#/$defs/labels"
+        }
+      }
+    }
+  }
+}

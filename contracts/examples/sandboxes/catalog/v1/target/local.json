@@ -1,0 +1,10 @@
+{
+  "id": "local-openshell",
+  "engine": "openshell",
+  "enabled": true,
+  "endpointRef": "openshell-local",
+  "credentialRef": "openshell-gateway",
+  "limits": {
+    "maxActive": 2
+  }
+}

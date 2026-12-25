@@ -1,0 +1,257 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/catalog/v1/template.schema.json",
+  "title": "Sandbox template",
+  "description": "A versioned, engine-neutral recipe: class, exposed parameters, variants per engine, readiness, ports, network intents, credential names (ADR 0036). Names no engine flag and no secret.",
+  "type": "object",
+  "required": [
+    "id",
+    "revision",
+    "classRef",
+    "variants"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "group": {
+      "enum": [
+        "agents",
+        "training",
+        "analytics"
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "aliases": {
+      "type": "array",
+      "items": {
+        "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+      },
+      "uniqueItems": true
+    },
+    "classRef": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/pinnedRef"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "parameters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "default": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        }
+      }
+    },
+    "variants": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "engine",
+          "mode"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+          },
+          "engine": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+          },
+          "os": {
+            "enum": [
+              "linux",
+              "windows",
+              "darwin"
+            ]
+          },
+          "arch": {
+            "enum": [
+              "amd64",
+              "arm64"
+            ]
+          },
+          "mode": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/workloadMode"
+          },
+          "image": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "nativeTemplate": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "resources": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/resources"
+          },
+          "extensionRef": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/pinnedRef"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "NativeTemplate"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "nativeTemplate"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "resources"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "image"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "InlineWorkload"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "image"
+              ],
+              "not": {
+                "required": [
+                  "nativeTemplate"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "readiness": {
+      "type": "object",
+      "required": [
+        "probe"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "probe": {
+          "enum": [
+            "http",
+            "tcp"
+          ]
+        },
+        "port": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9._~/-]{0,255}$"
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        }
+      }
+    },
+    "ports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "port"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 65535
+          }
+        }
+      }
+    },
+    "networkIntents": {
+      "type": "array",
+      "items": {
+        "$ref": "../../common/v1/defs.schema.json#/$defs/networkIntent"
+      },
+      "uniqueItems": true
+    },
+    "credentials": {
+      "type": "array",
+      "items": {
+        "$ref": "../../common/v1/defs.schema.json#/$defs/credentialName"
+      },
+      "uniqueItems": true
+    },
+    "artifactRules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "retentionDays": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

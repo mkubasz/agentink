@@ -2,9 +2,9 @@
 
 - Service definitions and the optional SonarQube stack live in
   [`infrastructure/`](../infrastructure/README.md).
-- The standalone OpenShell [Dockerfile](../scout-lab/Dockerfile) and
-  [policy](../scout-lab/openshell-policy.yaml) stay with their
-  [`scout-lab/` build context](../scout-lab/README.md). For managed labs, `agentinkd`
+- The standalone OpenShell [Dockerfile](../sandboxes/catalog/templates/analytics/scout-lab/Dockerfile) and
+  [policy](../sandboxes/catalog/templates/analytics/scout-lab/openshell-policy.yaml) stay with their
+  [`sandboxes/catalog/templates/analytics/scout-lab/` build context](../sandboxes/catalog/templates/analytics/scout-lab/README.md). For managed labs, `agentinkd`
   generates a separate Dockerfile and policy in each expedition workspace.
 
 - [`encoder-inference/`](encoder-inference/server/models.lock.json) is the CPU encoder service (bi- and cross-encoders), its OpenShell policy

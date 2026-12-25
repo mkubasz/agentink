@@ -1,0 +1,14 @@
+{
+  "eventId": "sb-01jfz3k8m2q4r6t8v0w2x4y6z8.1",
+  "type": "sandbox.requested",
+  "schemaVersion": 1,
+  "sandboxId": "sb-01jfz3k8m2q4r6t8v0w2x4y6z8",
+  "sequence": 1,
+  "occurredAt": "2026-12-24T10:00:00Z",
+  "payload": {
+    "owner": "scout.expedition/01JFZ3K8M2",
+    "templateRef": "analytics/scout-lab@1",
+    "targetId": "local-openshell",
+    "operationId": "op-01jfz3k8m2q4r6t8v0w2x4y6z9"
+  }
+}

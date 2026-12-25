@@ -204,7 +204,7 @@ func buildDecisionGraphMermaid(decisions []api.ReportDecisionItem) string {
 func partitionArchitectureLayers(modules []string) (surfaces, contexts, platform []string) {
 	for _, m := range modules {
 		switch {
-		case strings.HasPrefix(m, "cmd/") || m == "internal/web" || m == "worker" || m == "scout-lab":
+		case strings.HasPrefix(m, "cmd/") || m == "internal/web" || m == "worker" || m == componentSandboxes:
 			surfaces = append(surfaces, m)
 		case strings.HasPrefix(m, "platform/") || m == componentContracts:
 			platform = append(platform, m)

@@ -1,0 +1,51 @@
+{
+  "id": "scout-lab",
+  "group": "analytics",
+  "revision": 1,
+  "aliases": [
+    "python314-uv-marimo"
+  ],
+  "classRef": "research-lab@1",
+  "parameters": [
+    {
+      "name": "topic",
+      "description": "research topic shown in the notebook"
+    }
+  ],
+  "variants": [
+    {
+      "id": "n",
+      "engine": "openshell",
+      "mode": "NativeTemplate",
+      "nativeTemplate": "lab",
+      "resources": {
+        "gpuCount": 1
+      }
+    }
+  ],
+  "readiness": {
+    "probe": "http",
+    "port": "marimo",
+    "path": "/",
+    "timeoutSeconds": 120
+  },
+  "ports": [
+    {
+      "name": "marimo",
+      "port": 2718
+    }
+  ],
+  "networkIntents": [
+    "pypi-read",
+    "github-read"
+  ],
+  "credentials": [
+    "github-read"
+  ],
+  "artifactRules": [
+    {
+      "path": "report.md",
+      "retentionDays": 30
+    }
+  ]
+}

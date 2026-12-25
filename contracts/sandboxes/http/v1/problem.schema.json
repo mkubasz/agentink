@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/http/v1/problem.schema.json",
+  "title": "Problem",
+  "description": "application/problem+json body of every sandbox API error (RFC 9457 with a stable code).",
+  "type": "object",
+  "required": [
+    "type",
+    "title",
+    "status",
+    "code"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 599
+    },
+    "detail": {
+      "type": "string",
+      "maxLength": 1024
+    },
+    "code": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/problemCode"
+    },
+    "correlationId": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/correlationId"
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "violations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      }
+    }
+  }
+}

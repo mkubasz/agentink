@@ -1,0 +1,11 @@
+{
+  "eventId": "sb-01jfz3k8m2q4r6t8v0w2x4y6z8.2",
+  "type": "sandbox.phase.changed",
+  "schemaVersion": 1,
+  "sandboxId": "sb-01jfz3k8m2q4r6t8v0w2x4y6z8",
+  "sequence": 2,
+  "occurredAt": "2026-12-24T10:00:00Z",
+  "payload": {
+    "previousPhase": "Pending"
+  }
+}

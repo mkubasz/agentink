@@ -23,6 +23,11 @@ const sliceRelayBranch = "internal/hosts/relaybranch"
 
 const module = "github.com/mkubasz/agentink/"
 
+const (
+	sliceCreateSandbox = "internal/sandboxes/createsandbox"
+	sandboxesDomain    = "internal/sandboxes/domain"
+)
+
 func TestArch_SlicesImportOnlyDomainAndPlatform(t *testing.T) {
 	t.Parallel()
 
@@ -135,6 +140,19 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"branch to agents domain": {sliceRelayBranch, module + "internal/agents/domain", false},
 		"branch to dispatch":      {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
 		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
+		// INK-50: drivers and state stores are adapters of the sandboxes
+		// domain; only the composition root picks one, and conformance runs
+		// on the ports alone.
+		"sandbox slice to domain":    {sliceCreateSandbox, module + sandboxesDomain, true},
+		"sandbox slice to a driver":  {sliceCreateSandbox, module + "internal/sandboxes/driver/fake", false},
+		"sandbox slice to a store":   {sliceCreateSandbox, module + "internal/sandboxes/statestore/memory", false},
+		"driver to sandboxes domain": {"internal/sandboxes/driver/fake", module + sandboxesDomain, true},
+		"driver to scout domain":     {"internal/sandboxes/driver/fake", module + "internal/scout/domain", false},
+		"store to a slice":           {"internal/sandboxes/statestore/memory", module + sliceCreateSandbox, false},
+		"conformance to a driver":    {"internal/sandboxes/conformance", module + "internal/sandboxes/driver/fake", false},
+		"conformance to contracts":   {"internal/sandboxes/conformance", module + "contracts", true},
+		"scout to sandboxes domain":  {"internal/scout/domain", module + sandboxesDomain, false},
+		"app to a sandbox driver":    {"internal/app", module + "internal/sandboxes/driver/fake", true},
 	}
 
 	for name, tc := range cases {

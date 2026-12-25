@@ -1,0 +1,6 @@
+{
+  "id": "local-openshell",
+  "engine": "openshell",
+  "enabled": true,
+  "token": "s3cr3t"
+}

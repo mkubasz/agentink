@@ -5,6 +5,8 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 go := env("GO", "go")
 uv := env("UV", "uv")
+# The Scout lab, the reference template of the sandbox catalog (INK-50, ADR 0036).
+scout_lab := "sandboxes/catalog/templates/analytics/scout-lab"
 version := `git describe --tags --always --dirty 2>/dev/null || echo dev`
 ldflags := "-X main.Version=" + version
 
@@ -144,11 +146,11 @@ install: build
     ln -sf "$PWD/.bin/agentinkd" "$HOME/.local/bin/agentinkd"
     @echo "installed $HOME/.local/bin/agentink-cli and $HOME/.local/bin/agentinkd"
 
-# Go tests, Python test suites (worker + sandboxes/scout-lab), and native Node ESM web tests.
+# Go tests, Python test suites (worker + the Scout lab template), and native Node ESM web tests.
 test:
     {{go}} test ./... -count=1
     {{uv}} run --project worker pytest -q worker/tests
-    {{uv}} run --project sandboxes/scout-lab pytest -q sandboxes/scout-lab/tests
+    {{uv}} run --project {{scout_lab}} pytest -q {{scout_lab}}/tests
     just web-test
 
 # Native Node ESM unit tests for internal/web/assets/core (zero node_modules).
@@ -273,8 +275,8 @@ sonar-down:
 lint: go-lint
     {{uv}} run --project worker ruff check worker
     {{uv}} run --project worker mypy worker/inkworker
-    {{uv}} run --project sandboxes/scout-lab ruff check sandboxes/scout-lab
-    {{uv}} run --project sandboxes/scout-lab mypy sandboxes/scout-lab/scout_lab sandboxes/scout-lab/tests
+    {{uv}} run --project {{scout_lab}} ruff check {{scout_lab}}
+    {{uv}} run --project {{scout_lab}} mypy {{scout_lab}}/scout_lab {{scout_lab}}/tests
     just web-check
 
 # Allowed to name the upstream: this justfile, CLAUDE.md, ACKNOWLEDGMENTS.md, docs/.

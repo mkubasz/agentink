@@ -477,7 +477,7 @@ The `installer/` directory is grouped by system and distribution. Shared files l
 
 Web installs are alternatives: a user service with `systemctl --user`, or a DEB with `DynamicUser` and `ProtectHome=yes`. Switching editions does not migrate data (ADR 0042).
 
-Build output goes to `.bin/`. Installers: `installer/common/`, `installer/linux/`. Systemd: `infrastructure/agentinkd.service`. Scout Lab: `sandboxes/scout-lab/`. Docker/Kubernetes: `deploy/`.
+Build output goes to `.bin/`. Installers: `installer/common/`, `installer/linux/`. Systemd: `infrastructure/agentinkd.service`. Scout Lab: `sandboxes/catalog/templates/analytics/scout-lab/`. Docker/Kubernetes: `deploy/`.
 
 == Kubernetes
 

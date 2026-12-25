@@ -45,6 +45,10 @@ const (
 // componentContracts is the top-level contracts module of the repository.
 const componentContracts = "contracts"
 
+// componentSandboxes is the sandbox catalog and its templates (INK-50), where
+// the Scout lab now lives.
+const componentSandboxes = "sandboxes"
+
 // Canonical 4-axis group tag taxonomy (owner decision Q2 in decision-graph-r1).
 var (
 	CanonicalDomains   = []string{domainArchitecture, domainUX, domainData, domainSecurity, domainOps, domainWorkflow, domainBusiness}
@@ -389,7 +393,7 @@ func DiscoverRepoComponents(repoPath string) []string {
 	}
 
 	// Selected top-level modules
-	for _, top := range []string{componentContracts, "worker", "scout-lab", "e2e", "docs"} {
+	for _, top := range []string{componentContracts, "worker", componentSandboxes, "e2e", "docs"} {
 		if info, err := os.Stat(filepath.Join(repoPath, top)); err == nil && info.IsDir() {
 			add(top)
 		}

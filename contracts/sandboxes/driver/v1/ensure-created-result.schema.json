@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/driver/v1/ensure-created-result.schema.json",
+  "title": "EnsureCreated result",
+  "description": "Answer of EnsureCreated: the allocation was accepted (with its external id) or the outcome is uncertain and must be observed.",
+  "type": "object",
+  "required": [
+    "outcome"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "enum": [
+        "Accepted",
+        "Uncertain"
+      ]
+    },
+    "externalId": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "detail": {
+      "type": "string",
+      "maxLength": 512
+    }
+  },
+  "if": {
+    "properties": {
+      "outcome": {
+        "const": "Accepted"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "externalId"
+    ]
+  }
+}

@@ -47,6 +47,10 @@ func DefaultSandboxPolicyOptions() SandboxPolicyOptions {
 	}
 }
 
+// DefaultScoutLabDir is the Scout lab's build context in the sandbox catalog
+// (INK-50, ADR 0036), relative to the repository root.
+const DefaultScoutLabDir = "./sandboxes/catalog/templates/analytics/scout-lab"
+
 // DefaultSandboxConfig constructs a normalized OpenShell + Python 3.14 + Marimo config.
 func DefaultSandboxConfig(expID, topic string, requested *api.ScoutSandboxConfig) *api.ScoutSandboxConfig {
 	cfg := api.ScoutSandboxConfig{
@@ -496,7 +500,7 @@ func BuildOpenShellCommands(cfg api.ScoutSandboxConfig) api.ScoutSandboxCommands
 
 	workDir := cfg.WorkspaceDir
 	if workDir == "" {
-		workDir = "./scout-lab"
+		workDir = DefaultScoutLabDir
 	}
 
 	policyPath := cfg.PolicyPath

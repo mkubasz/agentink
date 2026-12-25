@@ -1,0 +1,21 @@
+{
+  "targetId": "fake-local",
+  "engine": "fake",
+  "driverVersion": "0.1.0",
+  "contractVersion": "v1",
+  "observedAt": "2026-12-24T10:00:00Z",
+  "validUntil": "2026-12-24T10:05:00Z",
+  "features": [
+    "exec.exitCode",
+    "files.transfer"
+  ],
+  "constraints": {
+    "workloadModes": [
+      "InlineWorkload"
+    ]
+  },
+  "capacity": {
+    "active": 0,
+    "max": 2
+  }
+}

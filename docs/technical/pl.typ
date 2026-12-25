@@ -477,7 +477,7 @@ Katalog `installer/` jest pogrupowany wg systemu i dystrybucji. Pliki wspólne l
 
 Instalacje Web wzajemnie się wykluczają: usługa użytkownika przez `systemctl --user` albo DEB z `DynamicUser` i `ProtectHome=yes`. Zmiana edycji nie migruje danych (ADR 0042).
 
-Pliki wykonywalne trafiają do `.bin/`. Instalatory: `installer/common/`, `installer/linux/`. Systemd: `infrastructure/agentinkd.service`. Scout Lab: `sandboxes/scout-lab/`. Docker/Kubernetes: `deploy/`.
+Pliki wykonywalne trafiają do `.bin/`. Instalatory: `installer/common/`, `installer/linux/`. Systemd: `infrastructure/agentinkd.service`. Scout Lab: `sandboxes/catalog/templates/analytics/scout-lab/`. Docker/Kubernetes: `deploy/`.
 
 == Kubernetes
 

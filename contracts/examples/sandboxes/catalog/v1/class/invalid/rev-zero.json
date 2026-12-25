@@ -1,0 +1,7 @@
+{
+  "id": "x",
+  "revision": 0,
+  "allowedEngines": [
+    "fake"
+  ]
+}
