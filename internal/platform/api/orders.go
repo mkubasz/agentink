@@ -226,6 +226,8 @@ type ImprovePreview struct {
 	Title  string `json:"title,omitempty"`
 	Folder string `json:"folder,omitempty"`
 	File   string `json:"file,omitempty"`
+	// ExtraFile stands beside the spec and is sent for reading only.
+	ExtraFile string `json:"extra_file,omitempty"`
 	// Folders are the checkouts that have the spec, the last worked on first.
 	Folders []ImproveFolder `json:"folders"`
 
@@ -366,6 +368,8 @@ type ImproveRun struct {
 	Title   string `json:"title"`
 	Folder  string `json:"folder,omitempty"`
 	File    string `json:"file,omitempty"`
+	// ExtraFile stands beside the spec and was sent for reading only.
+	ExtraFile string `json:"extra_file,omitempty"`
 
 	Strategy string       `json:"strategy"`
 	Writer   ImproveModel `json:"writer"`

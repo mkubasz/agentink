@@ -101,7 +101,7 @@ func (h *Handler) material(ctx context.Context, req api.StartImproveRequest) (jo
 
 	run := api.ImproveRun{
 		Kind: req.Kind, Project: req.Project, SpecID: req.SpecID, OrderID: req.OrderID,
-		Title: target.Title, Folder: target.Folder, File: target.File, Text: target.Text, Hash: target.Hash,
+		Title: target.Title, Folder: target.Folder, File: target.File, ExtraFile: target.ExtraFile, Text: target.Text, Hash: target.Hash,
 		LeftOut: chosen.LeftOut, HeldBack: chosen.HeldBack, Rounds: book.Rounds(),
 	}
 
@@ -161,7 +161,7 @@ func (h *Handler) preview(ctx context.Context, req api.StartImproveRequest) (api
 		return out, err
 	}
 
-	out.Title, out.Folder, out.File = todo.run.Title, todo.run.Folder, todo.run.File
+	out.Title, out.Folder, out.File, out.ExtraFile = todo.run.Title, todo.run.Folder, todo.run.File, todo.run.ExtraFile
 	out.Cases, out.LeftOut, out.HeldBack, out.Rounds = len(todo.cases), todo.run.LeftOut, todo.run.HeldBack, todo.run.Rounds
 	out.Golden, out.GoldenOut = len(todo.tests), len(todo.run.Golden)-len(todo.tests)
 	out.Calls, out.MaxCalls = todo.calls()

@@ -86,7 +86,7 @@ func (s improveSources) Spec(ctx context.Context, project, specID, folder string
 
 	return ordersdomain.Target{
 		Title: specID + " " + strings.TrimLeft(strings.TrimPrefix(spec.Title, specID), " —-:"), Folder: spec.Folder, File: spec.File,
-		Text: spec.Text, Extra: spec.Extra, Hash: specguard.TextHash(spec.Text),
+		Text: spec.Text, Extra: spec.Extra, ExtraFile: spec.ExtraFile, Hash: specguard.TextHash(spec.Text),
 	}, nil
 }
 

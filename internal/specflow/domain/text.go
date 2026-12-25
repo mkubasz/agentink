@@ -16,8 +16,9 @@ type SpecText struct {
 	Dir    string // the project's folder in it
 	File   string // in Dir
 	Text   string
-	// Extra is the contract or the architecture beside it, empty when there is none.
-	Extra string
+	// Extra is the contract or the architecture beside it, ExtraFile where that is in
+	// Dir. Both are empty when there is none.
+	Extra, ExtraFile string
 	// Over is a spec that is closed or in the archive.
 	Over bool
 }
@@ -40,22 +41,24 @@ func (c *Checks) ReadText(ctx context.Context, proj api.Project, folder, specID 
 
 	file := found.spec.Summary.Path
 
-	extra, err := readExtra(found.dir, strings.TrimSuffix(file, ".md"))
+	extra, extraFile, err := readExtra(found.dir, strings.TrimSuffix(file, ".md"))
 	if err != nil {
 		return SpecText{}, err
 	}
 
 	return SpecText{
-		Title: found.spec.Summary.Title, Folder: found.where.Root, Dir: found.dir, File: file, Text: found.text, Extra: extra,
+		Title: found.spec.Summary.Title, Folder: found.where.Root, Dir: found.dir, File: file, Text: found.text,
+		Extra: extra, ExtraFile: extraFile,
 		Over: at.done() || at.ended() || filepath.Base(filepath.Dir(file)) == "archive",
 	}, nil
 }
 
-// readExtra reads the one extra file that a spec may have.
-func readExtra(dir, name string) (string, error) {
+// readExtra reads the one extra file that a spec may have, and names it when it
+// says anything.
+func readExtra(dir, name string) (text, file string, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	defer root.Close() //nolint:errcheck // only read from
@@ -66,8 +69,12 @@ func readExtra(dir, name string) (string, error) {
 			continue
 		}
 
-		return string(data), err
+		if err != nil || len(data) == 0 {
+			return "", "", err
+		}
+
+		return string(data), name + kind, nil
 	}
 
-	return "", nil
+	return "", "", nil
 }

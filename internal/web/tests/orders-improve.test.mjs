@@ -129,6 +129,8 @@ test('a change is looked for where the hub writes it, past the frontmatter of a 
     assert.deepEqual(byId(map)['1'].changes, [{ n: 1, how: 'changed' }]);
     assert.deepEqual(map.elsewhere, []);
   }
+  const across = changeMap(run({ proposals: [proposal(1, '---\n\n# SHOP-7 — A door that opens\n\n## Summary\n\nCustomers can', '---\n\n# SHOP-7 — A door that opens\n\n## Summary\n\nEverybody can')] }));
+  assert.deepEqual(byId(across).goal.changes, [{ n: 1, how: 'changed' }], 'a change that begins at its last line is written');
   const prompt = changeMap(run({ kind: 'prompt', text: '---\nBe kind.\n---\n', proposals: [proposal(1, 'Be kind.', 'Be brief.')] }));
   assert.equal(prompt.nodes.filter((n) => n.changes.length).length, 1, 'a prompt has no frontmatter');
 });
@@ -506,16 +508,17 @@ test('a reason for one change stays when another one is accepted', async (t) => 
 });
 
 test('a reason for a change that another one made impossible does not keep the panel from reading', async (t) => {
-  for (const [state, written, words] of [
+  for (const [state, written, words, became = 'cannot apply'] of [
     ['closed', 'one handle is enough', 'Change 2 is written. Change 1 cannot be made any more, so your reason for it was not sent.'],
     ['closed', '', 'Change 2 is written.'],
     ['waiting', 'one handle is enough', 'Change 2 is written. Change 1 cannot be made any more, so your reason for it was not sent.'],
+    ['waiting', 'one handle is enough', 'Change 2 is written. Change 1 was decided meanwhile, so your reason for it was not sent.', 'accepted'],
   ]) {
     const w = await open(t, {
       on: (c, world) => {
         if (!c.url.endsWith('/accept')) return undefined;
         const [first, second] = run().proposals;
-        world.runs = [run({ state, proposals: [{ ...first, state: 'cannot apply' }, { ...second, state: 'accepted' }, proposal(3, 'a', 'b')] })];
+        world.runs = [run({ state, proposals: [{ ...first, state: became }, { ...second, state: 'accepted' }, proposal(3, 'a', 'b')] })];
         return { run: world.runs[0] };
       },
     });
@@ -723,6 +726,19 @@ test('the dialog names models, companies, calls, money, decisions, folder and ex
   const spec = field(w, 'improve-spec');
   assert.deepEqual(spec.children.map((o) => o.attributes.value), ['SHOP-7'], 'only specs that are open, of this project');
   assert.equal(field(w, 'improve-folder').value, '/work/tree', 'it opens on the checkout worked on last');
+});
+
+test('the file that is sent for reading beside the spec is named, in the dialog and in the run', async (t) => {
+  const extra_file = 'docs/specs/SHOP-7.contract.md';
+  for (const [lang, label] of [['en', 'Also sent, for reading only'], ['pl', 'Wysyłany też, tylko do czytania']]) {
+    const w = await open(t, { lang, runs: [run({ extra_file })], preview: { ...PREVIEW, extra_file } });
+    has(w.text(), label, extra_file);
+    await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+    has(w.dialog().textContent, label, extra_file);
+    const none = await open(t, { lang });
+    await none.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+    lacks(none.text() + none.dialog().textContent, label);
+  }
 });
 
 test('what there is none of is not counted in the dialog', async (t) => {

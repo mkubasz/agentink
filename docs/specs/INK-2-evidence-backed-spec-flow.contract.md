@@ -396,7 +396,7 @@ dropped, and shown as dropped with its reason, when: `why` is empty; it cites a 
 no case at all, so that nothing can test it; the text would be over its limit; eight are kept already; it does not go together with a kept one before it;
 `old_text` is not in the text exactly once, where in a spec the frontmatter and `## Log` do not count; it changes nothing; or it touches a protected part of a spec.
 Protected are the frontmatter, `## Log`, `## Decisions` and `## Clarify`. A spec's extra file is sent for
-reading, and no proposal can change it.
+reading, the dialog and the run's view name it (`extra_file`), and no proposal can change it.
 
 **Small test.** The judge's second call answers two things: for each kept proposal, the cases it cites on
 the text with **only that change**; and all cases on the text with **every** kept change. The first is shown

@@ -134,8 +134,9 @@ func TestImprove_SpecOfACheckout(t *testing.T) {
 	waitForSSEEvent(t, heard, "improve_changed", testProject)
 
 	if run := got.Run; run.Title != "SHOP-1 A shop that opens" || run.File != "docs/specs/SHOP-1-a-shop.md" || !strings.Contains(run.Text, "wide open") ||
+		run.ExtraFile != "docs/specs/SHOP-1-a-shop.contract.md" ||
 		filepath.Base(run.Folder) != "tree" || len(run.Cases) != 1 || run.Cases[0].Chosen != "B. Leave it" {
-		t.Fatalf("run: %+v", run)
+		t.Errorf("run: %+v", run)
 	}
 
 	if asked := <-llm.asked; !strings.HasPrefix(asked, "sonnet: ") || !strings.Contains(asked, "What the shop promises.") {
@@ -349,6 +350,24 @@ func (x checkouts) look(t *testing.T, folder string) (got api.ImprovePreview) {
 	}
 
 	return got
+}
+
+// The dialog names each file that the run would send.
+func TestImprovePreview_ExtraFile(t *testing.T) {
+	t.Parallel()
+
+	x, c := newCheckouts(t)
+	decide(t, c, "SHOP-2")
+
+	base := strings.TrimSuffix(shopFile, ".md")
+	writeFile(t, x.older, base+".architecture.md", "The parts of the shop.")
+	writeFile(t, x.newer, base+".contract.md", "")
+
+	for folder, want := range map[string]string{x.older: base + ".architecture.md", x.newer: "", x.repo: ""} {
+		if got := x.look(t, folder); got.File != shopFile || got.ExtraFile != want {
+			t.Errorf("%s: %q and %q, want %q; %s", folder, got.File, got.ExtraFile, want, got.Problem)
+		}
+	}
 }
 
 // The dialog offers every checkout that has the spec, the last worked on first.

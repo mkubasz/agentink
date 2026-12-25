@@ -101,9 +101,9 @@ type Target struct {
 	Text  string
 	// Hash is what an accepted change expects to find again.
 	Hash string
-	// Folder and File are where a spec was read; Extra is the file beside it, sent
-	// for reading only.
-	Folder, File, Extra string
+	// Folder and File are where a spec was read; Extra is the text of ExtraFile
+	// beside it, sent for reading only.
+	Folder, File, Extra, ExtraFile string
 	// Tests are the golden tests of a prompt.
 	Tests []api.OrderGoldenTest
 }

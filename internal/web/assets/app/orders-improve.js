@@ -29,7 +29,7 @@ const STR = {
       interrupted: 'interrupted: the hub ended during the run',
     },
     steps: { before: 'the judge reads the text as it is', writing: 'writing the changes', after: 'the judge reads the text with the changes' },
-    writes: 'Writes', judges: 'Judges', goesTo: 'The text goes to', file: 'File', folder: 'Folder', calls: 'Calls to a model',
+    writes: 'Writes', judges: 'Judges', goesTo: 'The text goes to', file: 'File', extraFile: 'Also sent, for reading only', folder: 'Folder', calls: 'Calls to a model',
     and: ' and ',
     before: (s) => `Before: ${s}`,
     after: (s) => `after, with all the changes: ${s}`,
@@ -76,7 +76,7 @@ const STR = {
     rejectWhy: 'Why not? You can leave it empty. A reason is sent to the writer of the next run.',
     cancel: 'Cancel',
     accepted: (n) => `Change ${n} is written.`,
-    notSent: (n) => `Change ${n} cannot be made any more, so your reason for it was not sent.`,
+    notSent: (n, decided) => `Change ${n} ${decided ? 'was decided meanwhile' : 'cannot be made any more'}, so your reason for it was not sent.`,
     rejected: (n) => `Change ${n} is refused.`,
     writesTo: (file) => `Accept writes the change to ${file} at once.`,
     writesPrompt: 'Accept saves the change as a new version of the prompt at once.',
@@ -132,7 +132,7 @@ const STR = {
       interrupted: 'przerwany: hub zakończył pracę w trakcie',
     },
     steps: { before: 'sędzia czyta tekst taki, jaki jest', writing: 'powstają zmiany', after: 'sędzia czyta tekst ze zmianami' },
-    writes: 'Pisze', judges: 'Ocenia', goesTo: 'Tekst trafia do', file: 'Plik', folder: 'Folder', calls: 'Wywołania modelu',
+    writes: 'Pisze', judges: 'Ocenia', goesTo: 'Tekst trafia do', file: 'Plik', extraFile: 'Wysyłany też, tylko do czytania', folder: 'Folder', calls: 'Wywołania modelu',
     and: ' i ',
     before: (s) => `Przed: ${s}`,
     after: (s) => `po wszystkich zmianach: ${s}`,
@@ -179,7 +179,7 @@ const STR = {
     rejectWhy: 'Dlaczego nie? Możesz zostawić puste. Powód dostanie model piszący w następnym przebiegu.',
     cancel: 'Anuluj',
     accepted: (n) => `Zmiana ${n} jest zapisana.`,
-    notSent: (n) => `Zmiany ${n} nie da się już wprowadzić, więc Twoje uzasadnienie nie zostało wysłane.`,
+    notSent: (n, decided) => `${decided ? `Zmiana ${n} jest już rozstrzygnięta` : `Zmiany ${n} nie da się już wprowadzić`}, więc Twoje uzasadnienie nie zostało wysłane.`,
     rejected: (n) => `Zmiana ${n} jest odrzucona.`,
     writesTo: (file) => `Przyjęcie od razu zapisuje zmianę w ${file}.`,
     writesPrompt: 'Przyjęcie od razu zapisuje zmianę jako nową wersję promptu.',
@@ -414,7 +414,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     const models = [run.writer, run.judge];
     const facts = [
       [t.writes, nameOfModel(run.writer)], [t.judges, nameOfModel(run.judge)], [t.goesTo, companiesOf(models, t.and)],
-      [t.folder, run.folder], [t.file, run.file], [t.calls, run.calls ? String(run.calls) : ''],
+      [t.folder, run.folder], [t.file, run.file], [t.extraFile, run.extra_file], [t.calls, run.calls ? String(run.calls) : ''],
     ].filter(([, value]) => value);
     const end = { running: t.stop, waiting: t.close }[run.state];
     const map = run.text ? changeMap(run) : null;
@@ -631,8 +631,9 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
       const got = await post(`/v1/improve/runs/${encodeURIComponent(id)}/proposals/${n}/${what}`, reply);
       if (form?.n === n) form = null; // a reason for another change stays
       if (chosen === id && got?.run) run = { ...run, ...got.run };
-      if (form && !run.proposals.some((p) => p.n === form.n && (p.state || 'open') === 'open')) {
-        if (form.reason.trim()) words += ` ${text().notSent(form.n)}`; // its field is gone
+      const about = form && run.proposals.find((p) => p.n === form.n)?.state;
+      if (form && about && about !== 'open') {
+        if (form.reason.trim()) words += ` ${text().notSent(form.n, about !== 'cannot apply')}`; // its field is gone
         form = null;
       }
     } catch (err) {
@@ -863,7 +864,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
         [t.decisions, [String(p.cases), p.left_out && t.leftOut(p.left_out), p.held_back && t.heldBack(p.held_back)].filter(Boolean).join(' · ')],
         [t.extra, roundsLine(t, p.rounds)],
         [t.golden, start.kind === 'prompt' ? t.goldenSent(p.golden, p.golden_left_out) : ''],
-        [t.folder, p.folder], [t.file, p.file],
+        [t.folder, p.folder], [t.file, p.file], [t.extraFile, p.extra_file],
       ] : []),
     ].filter(([, value]) => value);
     const problem = [start.settingsError, start.error || (p?.problem ? t.problem(hubSays(p.problem)) : '')].filter(Boolean).join(' ');
