@@ -128,12 +128,12 @@ function readParts(lines) {
   return parts;
 }
 
-/* Where the frontmatter of a spec ends. The hub passes by a match that lies wholly in it. */
+/* Where the frontmatter of a spec ends, with its last line break. The hub passes by a match that lies wholly in it. */
 function frontmatterEnd(text) {
   const lines = text.split('\n');
   if (lines[0].trim() !== '---') return 0;
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
-  return end < 0 ? 0 : lines.slice(0, end + 1).join('\n').length;
+  return end < 0 ? 0 : text.length - lines.slice(end + 1).join('\n').length;
 }
 
 function withChange(text, head, { old_text: old, new_text: fresh }) {

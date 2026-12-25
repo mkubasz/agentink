@@ -37,9 +37,11 @@ at a text that goes against a decision. It cannot decide for the owner.
 - **The hub decides what a model gets.** The prompt goes to the program's stdin, because an argument is
   readable by every program of the computer and has a length limit. `claude` runs without the
   owner's and the project's `CLAUDE.md`, and `pi` without agents files, so they get what the
-  hub sends: the spec with its extra file or the prompt, the decisions, the golden tests and the judge's prompt. The
-  start dialog names the files and counts the rest. What the owner sets up for the program itself still applies: managed settings of `claude`,
-  a global `SYSTEM.md` or `APPEND_SYSTEM.md` of `pi`.
+  hub sends: the spec with its extra file or the prompt, the decisions, the golden tests, the hub's own
+  instructions and the judge's prompt. The start dialog names the files and counts the decisions and the
+  tests; it does not show the instructions, nor the judge's prompt, which the owner reads and edits as an
+  Order. What the owner sets up for the program itself still applies: managed settings of `claude`, a
+  global `SYSTEM.md` or `APPEND_SYSTEM.md` of `pi`.
 - **Runs are background work**, one at a time, started by the owner in the panel, kept in a private file,
   and marked interrupted after a restart. Their routes do not exist on the agents' socket.
 

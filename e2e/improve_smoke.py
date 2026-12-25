@@ -72,7 +72,8 @@ def tell_what_is_sent(hub, args):
     print(f"1. {args.spec}: {about.get('file', '')} in {about.get('folder', '')}")
     if about.get("problem"):
         return about["problem"]
-    print(f"   sent: the spec and its extra file, {about['cases']} of your decisions ({about['left_out']} left out for size,"
+    beside = f" and {about['extra_file']}" if about.get("extra_file") else ""
+    print(f"   sent: the spec{beside}, {about['cases']} of your decisions ({about['left_out']} left out for size,"
           f" {about['held_back']} kept from the judge)")
     print(f"   calls: {about['calls']}, {about['max_calls']} at most")
     if not about["held_back"]:

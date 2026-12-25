@@ -131,6 +131,11 @@ test('a change is looked for where the hub writes it, past the frontmatter of a 
   }
   const across = changeMap(run({ proposals: [proposal(1, '---\n\n# SHOP-7 — A door that opens\n\n## Summary\n\nCustomers can', '---\n\n# SHOP-7 — A door that opens\n\n## Summary\n\nEverybody can')] }));
   assert.deepEqual(byId(across).goal.changes, [{ n: 1, how: 'changed' }], 'a change that begins at its last line is written');
+  const ruled = SPEC.replace('open the door.\n', 'open the door.\n\n---\n');
+  for (const [old, fresh] of [['---\n', '***\n'], ['\n---\n', '\n***\n']]) {
+    const map = changeMap(run({ text: ruled, proposals: [proposal(1, old, fresh)] }));
+    assert.deepEqual([byId(map).goal.changes, map.elsewhere], [[{ n: 1, how: 'changed' }], []], 'the line that ends it is passed by, with its line break');
+  }
   const prompt = changeMap(run({ kind: 'prompt', text: '---\nBe kind.\n---\n', proposals: [proposal(1, 'Be kind.', 'Be brief.')] }));
   assert.equal(prompt.nodes.filter((n) => n.changes.length).length, 1, 'a prompt has no frontmatter');
 });
