@@ -80,3 +80,5 @@ is green (see `docs/specs/README.md`).
 | [0035](0035-universal-sandbox-manager-and-driver-contract.md) | Universal sandbox manager, engines, drivers and the `internal/sandboxes` namespace | proposed |
 | [0036](0036-sandbox-catalog-templates-and-the-scout-example.md) | Sandbox catalog: classes, templates, policies, targets, and Scout Lab as an example template | proposed |
 | [0037](0037-sandbox-state-store-sqlite-and-etcd.md) | Sandbox control-plane state: a `StateStore` port with SQLite (default) and etcd adapters | proposed |
+| [0050](0050-hub-backup-targets-and-restore.md) | Hub backup sets, three targets (local, SFTP, S3) and a restore applied before the index opens | proposed |
+| [0051](0051-backup-settings-in-yaml-and-secret-references.md) | Backup settings live in a YAML file, mirrored in the database, and hold secret references only | proposed |
