@@ -1809,7 +1809,7 @@ const improveCtrl = createImproveController({
   getOrders: () => ordersController.getOrders(),
   savePrompt: (id) => ordersController.savePrompt(id),
   onRuns: (waiting) => ordersController.setWaitingRuns(waiting),
-  onStarted: () => ordersController.showRuns(),
+  showRuns: () => ordersController.showRuns(),
 });
 
 const improveSettings = createImproveSettings({ el, apiFetch });

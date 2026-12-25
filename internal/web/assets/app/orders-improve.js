@@ -272,7 +272,7 @@ export function lineChange(before, after) {
   ];
 }
 
-export function createImproveController({ el, apiFetch, getProjects, getActiveProject, getSpecs, getOrders, savePrompt, onRuns, onStarted }) {
+export function createImproveController({ el, apiFetch, getProjects, getActiveProject, getSpecs, getOrders, savePrompt, onRuns, showRuns }) {
   const root = el('div', { class: 'improve' });
   const said = el('p', { class: 'improve-note', role: 'status' });
   let runs = null; // as last listed, the newest first
@@ -890,6 +890,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
       return;
     }
     const model = (m) => (m ? { provider: m.provider, model: m.model } : undefined);
+    let failure = '';
     mine.sending = true;
     mine.error = '';
     drawDialog();
@@ -904,14 +905,18 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
       picked = '';
       chosen = got.run.id;
       say('');
-      onStarted?.();
+      showRuns?.();
       await load();
     } catch (err) {
-      mine.error = text().startFailed(hubWords(err));
+      failure = text().startFailed(hubWords(err));
+      mine.error = failure;
     }
     mine.sending = false;
     if (mine === start && byId('improve-dialog').open) drawDialog();
-    else if (mine.error) say(mine.error);
+    else if (failure) {
+      say(failure);
+      showRuns?.();
+    }
   }
 
   return {

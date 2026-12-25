@@ -308,7 +308,7 @@ async function open(t, { runs = [run()], lang = 'en', on = () => undefined, orde
     getOrders: () => orders,
     savePrompt: async (id) => { saved.push(id); },
     onRuns: (n) => waiting.push(n),
-    onStarted: () => started.push(true),
+    showRuns: () => started.push(true),
     apiFetch: async (url, options = {}) => {
       const call = { url, method: options.method ?? 'GET', body: options.body ? JSON.parse(options.body) : undefined };
       calls.push(call);
@@ -831,6 +831,26 @@ test('a start that fails after its dialog was closed is said in the view', async
   fail();
   await sent;
   has(w.note(), 'The run did not start: another run is going');
+  assert.equal(w.started.length, 1, 'the tab with the runs is shown, where it is said');
+});
+
+test('what stops the text chosen after Start is not said of the run that started', async (t) => {
+  let answer;
+  const w = await open(t, {
+    on: (c) => {
+      if (c.method === 'POST') return new Promise((yes) => { answer = () => yes({ run: run() }); });
+      return c.url.includes('folder=%2Fwork%2Fshop') ? failed(400, 'there is no text to improve') : undefined;
+    },
+  });
+  await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+  const sent = submit(w);
+  await new Promise(setImmediate);
+  await change(field(w, 'improve-folder'), '/work/shop');
+  has(w.dialog().textContent, 'there is no text to improve');
+  answer();
+  await sent;
+  assert.equal(w.note(), '');
+  assert.equal(w.started.length, 1);
 });
 
 test('a run that starts does not close a dialog opened after it', async (t) => {

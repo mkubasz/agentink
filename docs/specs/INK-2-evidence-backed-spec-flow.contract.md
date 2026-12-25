@@ -205,8 +205,8 @@ of §8, and `rows` is empty) · `ReviewRoundRecorded`. An accepted plan or an
 acceptance equal to the newest one is not written again. `SpecChanged` says `checked` when the
 hub's move to Done rests on judged rows and was not let through by line 2 or 3, and `was_done` when the
 spec had status `done` in its last stage before the move. On `spec/<ID>` for a spec, on
-`project/<slug>` for a prompt: `ProposalDecided` (run, target, old and new text up to 2 KB each, why, decision,
-reason). Of a longer text it is the part around the first difference, with a line that says so. All six join
+`project/<slug>` for a prompt: `ProposalDecided` (run, target, old and new text up to 2 KB each, why up to 600
+characters, decision, reason). Of a longer text it is the part around the first difference, with a line that says so. All six join
 the enum of `contracts/event.schema.json`. An older `inkd` MUST still start on such a log.
 
 New browser events `spec_checks_changed` and `improve_changed` MUST be listed in both
