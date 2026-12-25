@@ -2,7 +2,7 @@
 id: INK-2
 title: Evidence-backed spec flow
 step: qa
-status: doing
+status: blocked
 mode: session
 level: high
 branch: main
@@ -10,7 +10,7 @@ repo: agentink
 vault: Tickets/INK-2-evidence-backed-spec-flow
 created: 2026-11-03
 updated: 2026-12-25
-tags: [spec/INK-2, step/qa, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/doing]
+tags: [spec/INK-2, step/qa, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/blocked]
 ---
 <!-- spec-card -->
 
@@ -51,37 +51,46 @@ Part 1, evidence, goes to `main` first (D23). Part 2, improvement, is built unde
 
 G1–G14, G23–G25 and G27 are part 1's gate. Part 2 runs them again with the rest. What G11 says of runs and the judge's Order, and G25's improvement, comes with part 2. The steps of the rows done by hand are in the contract, section 14.
 
+**Verification:** `just gate` exit 0 at `da1518d` on 2026-12-25, `ink check status INK-2` calls it confirmed at `459e78c` (only `docs/` changed between them). Rows without a date ran at `da1518d` through `ink check run`.
+
+**Left: G26, paid, the owner starts it.** Everything else is ✅.
+
+1. In any terminal: `cd ~/Projects/agentink/.agentink/worktrees/01MAKPJQDTSX9FTZZHD7103KF6 && just smoke-improve-live`. It lists what goes out and asks for `yes`. By the free rehearsal of 2026-12-25 that is this spec with its contract, 59 decisions, and the kept-back questions without their answers; Opus writes and Sonnet judges, both at Anthropic; 8 calls, 16 at most. It accepts nothing and keeps its output in `.data/qa/INK-2/smoke-improve-live-<date>.txt`.
+2. It passes when it ends with proposals, their reasons, the counts before and after, and the judge's hits beside "always the recommended". A judge weaker than that rule does not fail the row.
+3. In the panel, INK-2's checks, G26: "It works" or "It does not", with a sentence. An agent cannot record this row.
+4. In a new session in the same worktree: `/spec INK-2`. qa reads the output, fills G26 and ends; close is the run after it.
+
 | # | Behaviour | Where | Command | Result |
 |---|---|---|---|---|
-| G1 | A result is recorded, is current, and goes stale after a code edit | local | `just test-one ./cmd/ink TestCheckLoop_RunRecordStale` | — |
-| G2 | No matching test, a skip (through `just test-one` too), a missing tool, an interruption or a change during the run is never a pass; a secret is not stored | local | `just test-one ./internal/platform/specguard TestRun_Outcomes` | — |
-| G3 | A plan with a gap is refused by name; a one-row fix passes | local | `just test-one ./internal/platform/specguard TestCheckPlan_TodaysTable` | — |
-| G4 | INK-2's own plan passes the check | local | `just build && ./bin/ink check plan INK-2` | — |
-| G5 | A plan with a gap does not enter Developer; a complete one does and is stored; an edited row is not run, a removed one is refused, also by `--accept` | local | `just test-one ./internal/specflow/movespec TestMoveSpec_PlanAccepted` | — |
-| G6 | QA asks for ticked tasks and the gate, Done for every row; a refusal names the changed files and the fix | local | `just test-one ./internal/specflow/movespec TestMoveSpec_ChecksGuards` | — |
-| G7 | A project without guards, a spec listed as begun before, `qa → developer` and `qa blocked` move as today; any other spec without an accepted plan does not reach QA | local | `just test-one ./internal/specflow/movespec TestMoveSpec_FreeAsBefore` | — |
-| G8 | A waiver needs the owner's waiving answer to a question about that row; "no", or an answer to another question, is refused | local | `just test-one ./internal/specflow/recordcheck TestWaive_NeedsOwnersAnswer` | — |
-| G9 | The flow asks before Developer, QA and Done, stops when `inkd` is silent, from a worktree too, a refused move leaves the card and the summary as they were, and a close in its real order passes, in bash and zsh | local | `just flow-test` | — |
-| G10 | After a restart the states are the same, and a closed spec keeps the states it closed with | local | `just test-one ./internal/app TestChecks_SurviveRestart` | — |
-| G11 | The owner's pass, a run's start, accept, reject and the strategy do not exist on the socket, and it cannot write the judge's Order | local | `just test-one ./internal/app TestOwnerRoutes_WebOnly` | — |
-| G12 | The panel shows every row's state and basis; the owner passes a stale one with a reason | browser, isolated hub | by hand, steps in the contract | — |
-| G13 | The report says what the review caught, how much of it was right, and what came out after it | local | `just test-one ./internal/specflow/domain TestReviewReport_CaughtAndMissed` | — |
-| G14 | The report is visible on a closed spec | browser, isolated hub | by hand, steps in the contract | — |
-| G15 | Cases keep their six kinds, a new answer joins the next run, a held-back spec never reaches the judge | local | `just test-one ./internal/orders/domain TestCases_KindsAndHoldBack` | — |
-| G16 | Extra rounds are counted per actor | local | `just test-one ./internal/orders/domain TestRounds_ByActor` | — |
-| G17 | One model writes, another judges, before and after; a restart leaves the run interrupted; no model, no score | local | `just test-one ./internal/orders/improve TestImprove_RunWithTwoModels` | — |
-| G18 | Golden tests are run, not declared | local | `just test-one ./internal/orders/improve TestImprove_GoldenTestsAreRun` | — |
-| G19 | An accepted instruction is in the judge's next prompt | local | `just test-one ./internal/orders/improve TestImprove_JudgeCarriesInstructions` | — |
-| G20 | Each proposal has its reason and its small test; one with no reason, an unknown case or a text not found once is dropped and named | local | `just test-one ./internal/orders/improve TestImprove_ProposalsTestedOrDropped` | — |
-| G21 | One accepted and one rejected change give a text with the first only; a changed text is refused | local | `just test-one ./internal/orders/improve TestImprove_DecideAndApply` | — |
-| G22 | The owner picks a strategy in Settings, starts a run on a spec, sees who writes, who judges, which companies get the text and the extra rounds, reads each reason and the map with what a change affects, accepts one, rejects one | browser, isolated hub with stand-ins for `claude` and `pi` | by hand, steps in the contract | — |
-| G23 | Everything builds, tests and lints | local | `just gate` | — |
-| G24 | No data race | local | `just race` | — |
-| G25 | The whole product loop still runs, with evidence, and after part 2 with an improvement | local | `just e2e` | — |
+| G1 | A result is recorded, is current, and goes stale after a code edit | local | `just test-one ./cmd/ink TestCheckLoop_RunRecordStale` | ✅ `TestCheckLoop_RunRecordStale` passes (2.95 s, `cmd/ink`) |
+| G2 | No matching test, a skip (through `just test-one` too), a missing tool, an interruption or a change during the run is never a pass; a secret is not stored | local | `just test-one ./internal/platform/specguard TestRun_Outcomes` | ✅ `TestRun_Outcomes` passes (1.5 s, `specguard`) |
+| G3 | A plan with a gap is refused by name; a one-row fix passes | local | `just test-one ./internal/platform/specguard TestCheckPlan_TodaysTable` | ✅ `TestCheckPlan_TodaysTable` passes (0.1 s, `specguard`) |
+| G4 | INK-2's own plan passes the check | local | `just build && ./bin/ink check plan INK-2` | ✅ "the plan of INK-2 is complete: 15 tasks, 29 gate rows" |
+| G5 | A plan with a gap does not enter Developer; a complete one does and is stored; an edited row is not run, a removed one is refused, also by `--accept` | local | `just test-one ./internal/specflow/movespec TestMoveSpec_PlanAccepted` | ✅ `TestMoveSpec_PlanAccepted` passes (1.69 s, `movespec`) |
+| G6 | QA asks for ticked tasks and the gate, Done for every row; a refusal names the changed files and the fix | local | `just test-one ./internal/specflow/movespec TestMoveSpec_ChecksGuards` | ✅ `TestMoveSpec_ChecksGuards` passes (5.06 s, `movespec`) |
+| G7 | A project without guards, a spec listed as begun before, `qa → developer` and `qa blocked` move as today; any other spec without an accepted plan does not reach QA | local | `just test-one ./internal/specflow/movespec TestMoveSpec_FreeAsBefore` | ✅ `TestMoveSpec_FreeAsBefore` passes (0.68 s, `movespec`) |
+| G8 | A waiver needs the owner's waiving answer to a question about that row; "no", or an answer to another question, is refused | local | `just test-one ./internal/specflow/recordcheck TestWaive_NeedsOwnersAnswer` | ✅ `TestWaive_NeedsOwnersAnswer` passes (2.73 s, `recordcheck`) |
+| G9 | The flow asks before Developer, QA and Done, stops when `inkd` is silent, from a worktree too, a refused move leaves the card and the summary as they were, and a close in its real order passes, in bash and zsh | local | `just flow-test` | ✅ "flow-test: 116 checks in bash, 116 in zsh" |
+| G10 | After a restart the states are the same, and a closed spec keeps the states it closed with | local | `just test-one ./internal/app TestChecks_SurviveRestart` | ✅ `TestChecks_SurviveRestart` passes (2.84 s, `app`) |
+| G11 | The owner's pass, a run's start, accept, reject and the strategy do not exist on the socket, and it cannot write the judge's Order | local | `just test-one ./internal/app TestOwnerRoutes_WebOnly` | ✅ `TestOwnerRoutes_WebOnly` passes (2.3 s, `app`) |
+| G12 | The panel shows every row's state and basis; the owner passes a stale one with a reason | browser, isolated hub | by hand, steps in the contract | ✅ all 5 steps, 2026-12-25: 4 states with basis and folder; an empty reason refused; the owner's word kept over a reload; refused after `hours.txt` changed |
+| G13 | The report says what the review caught, how much of it was right, and what came out after it | local | `just test-one ./internal/specflow/domain TestReviewReport_CaughtAndMissed` | ✅ `TestReviewReport_CaughtAndMissed` passes (0.5 s, `specflow/domain`) |
+| G14 | The report is visible on a closed spec | browser, isolated hub | by hand, steps in the contract | ✅ both steps, 2026-12-25: SHP-19 shows 2 rounds, right 3, wrong 1, missed G2 and G3; SHP-20 says that no round was handed over |
+| G15 | Cases keep their six kinds, a new answer joins the next run, a held-back spec never reaches the judge | local | `just test-one ./internal/orders/domain TestCases_KindsAndHoldBack` | ✅ `TestCases_KindsAndHoldBack` passes (0.1 s, `orders/domain`) |
+| G16 | Extra rounds are counted per actor | local | `just test-one ./internal/orders/domain TestRounds_ByActor` | ✅ `TestRounds_ByActor` passes (0.1 s, `orders/domain`) |
+| G17 | One model writes, another judges, before and after; a restart leaves the run interrupted; no model, no score | local | `just test-one ./internal/orders/improve TestImprove_RunWithTwoModels` | ✅ `TestImprove_RunWithTwoModels` passes (0.05 s, `orders/improve`) |
+| G18 | Golden tests are run, not declared | local | `just test-one ./internal/orders/improve TestImprove_GoldenTestsAreRun` | ✅ `TestImprove_GoldenTestsAreRun` passes (0.19 s, `orders/improve`) |
+| G19 | An accepted instruction is in the judge's next prompt | local | `just test-one ./internal/orders/improve TestImprove_JudgeCarriesInstructions` | ✅ `TestImprove_JudgeCarriesInstructions` passes (0.10 s, `orders/improve`) |
+| G20 | Each proposal has its reason and its small test; one with no reason, an unknown case or a text not found once is dropped and named | local | `just test-one ./internal/orders/improve TestImprove_ProposalsTestedOrDropped` | ✅ `TestImprove_ProposalsTestedOrDropped` passes (0.4 s, `orders/improve`) |
+| G21 | One accepted and one rejected change give a text with the first only; a changed text is refused | local | `just test-one ./internal/orders/improve TestImprove_DecideAndApply` | ✅ `TestImprove_DecideAndApply` passes (0.06 s, `orders/improve`) |
+| G22 | The owner picks a strategy in Settings, starts a run on a spec, sees who writes, who judges, which companies get the text and the extra rounds, reads each reason and the map with what a change affects, accepts one, rejects one | browser, isolated hub with stand-ins for `claude` and `pi` | by hand, steps in the contract | ✅ all 8 steps, 2026-12-25: 3 changes, 0 of 2 before and 2 of 2 after, 1 dropped with its reason; one accepted, one refused, the third refused by the hub after an edit by hand |
+| G23 | Everything builds, tests and lints | local | `just gate` | ✅ exit 0: tests, lint, web-check, "provenance: clean", flow-test |
+| G24 | No data race | local | `just race` | ✅ exit 0, every package ok |
+| G25 | The whole product loop still runs, with evidence, and after part 2 with an improvement | local | `just e2e` | ✅ `e2e` ok in 28.0 s |
 | G26 | A real run on INK-2's own spec, and the judge's hits on held-back cases beside "always the recommended" | paid, the owner starts it | `just smoke-improve-live` | — |
-| G27 | A browser or by-hand result needs its evidence, and an agent cannot record a row whose place the owner starts | local | `just test-one ./internal/specflow/recordcheck TestSeen_NeedsEvidence` | — |
-| G28 | The strategy chosen in Settings survives a restart and is what the next run starts with; without a choice it is Opus and Sonnet | local | `just test-one ./internal/orders/improve TestImprove_StrategyFromSettings` | — |
-| G29 | An accepted change reaches the file only on the text the run read, never the four protected parts, with one log line | local | `just test-one ./internal/specflow/editspec TestEditSpec_OnlyWhatWasAccepted` | — |
+| G27 | A browser or by-hand result needs its evidence, and an agent cannot record a row whose place the owner starts | local | `just test-one ./internal/specflow/recordcheck TestSeen_NeedsEvidence` | ✅ `TestSeen_NeedsEvidence` passes (3.33 s, `recordcheck`) |
+| G28 | The strategy chosen in Settings survives a restart and is what the next run starts with; without a choice it is Opus and Sonnet | local | `just test-one ./internal/orders/improve TestImprove_StrategyFromSettings` | ✅ `TestImprove_StrategyFromSettings` passes (0.07 s, `orders/improve`) |
+| G29 | An accepted change reaches the file only on the text the run read, never the four protected parts, with one log line | local | `just test-one ./internal/specflow/editspec TestEditSpec_OnlyWhatWasAccepted` | ✅ `TestEditSpec_OnlyWhatWasAccepted` passes (0.16 s, `editspec`) |
 
 G26 passes when the run ends with proposals, reasons and both counts on the screen. A judge below "always the recommended" does not fail the row; the panel says so and the owner decides.
 
@@ -555,3 +564,5 @@ Nie używaj tu `just build`: główny katalog stoi na gałęzi `feat/ink-49-50-m
 - 2026-12-24 21:43 — 2 questions waiting on the user (Q26, Q27, Inbox round ink2-developer-r2)
 - 2026-12-24 22:18 — answered: Q26 and Q27 = A; part 1 goes to the local main
 - 2026-12-25 03:28 — developer done: da1518d test(web): a start refused and then accepted is not said to have failed
+- 2026-12-25 23:01 — gate started
+- 2026-12-25 23:06 — G26 waiting on the user: just smoke-improve-live
