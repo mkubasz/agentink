@@ -143,7 +143,7 @@ type CaseBook struct {
 	rejected  []Case
 	waivers   map[string]bool
 	steps     map[string]string
-	unnamed   map[string]int // per spec: which round without a name is open
+	unnamed   map[string]int // per spec and actor: which round without a name is open
 }
 
 // NewCaseBook returns an empty book.
@@ -196,6 +196,14 @@ func (b *CaseBook) Apply(e eventlog.Envelope) error {
 // actor together, until one of them is answered.
 const unnamedRound = "\x00"
 
+// asker is the actor of a question at its spec.
+func (q *question) asker() string { return q.SpecID + " " + q.actor }
+
+// openRound is the round without a name that a question asked now would be in.
+func (b *CaseBook) openRound(q *question) string {
+	return unnamedRound + strconv.Itoa(b.unnamed[q.asker()]) + " " + q.actor
+}
+
 func questionID(e eventlog.Envelope) string { return strings.TrimPrefix(e.Subject, "question/") }
 
 func (b *CaseBook) asked(e eventlog.Envelope) error {
@@ -226,7 +234,7 @@ func (b *CaseBook) asked(e eventlog.Envelope) error {
 		}
 
 		if q.round == "" {
-			q.round = unnamedRound + strconv.Itoa(b.unnamed[spec]) + " " + q.actor
+			q.round = b.openRound(q)
 		}
 
 		b.questions[id] = q
@@ -256,9 +264,8 @@ func (b *CaseBook) answered(e eventlog.Envelope) error {
 		return err
 	}
 
-	open := unnamedRound + strconv.Itoa(b.unnamed[q.SpecID]) + " "
-	if strings.HasPrefix(q.round, open) && !b.waivers[questionID(e)] {
-		b.unnamed[q.SpecID]++
+	if q.round == b.openRound(q) && !b.waivers[questionID(e)] {
+		b.unnamed[q.asker()]++
 	}
 
 	q.answered, q.At, q.Words = true, e.At, data.Words

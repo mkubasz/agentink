@@ -3,6 +3,7 @@ package domain_test
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -336,6 +337,35 @@ func TestRounds_WhatEndsAnUnnamedRound(t *testing.T) {
 				t.Fatalf("rounds = %+v, want %d more", got, tt.extra)
 			}
 		})
+	}
+}
+
+// The answer to one actor does not end the round of another, nor the same actor's at another spec.
+func TestRounds_UnnamedRoundIsOfOneActor(t *testing.T) {
+	t.Parallel()
+
+	h := &history{t: t}
+	h.step(specOther, "analyst")
+	h.ask("a1", specOther, "", twoOptions()...)
+	h.step(specOther, "architect")
+	h.ask("b1", specOther, "", twoOptions()...)
+	h.answer("a1", choice("A"), "")
+	h.ask("b2", specOther, "", twoOptions()...)
+	h.step(specOther, "analyst")
+	h.ask("a2", specOther, "", twoOptions()...)
+
+	h.step(specTarget, "analyst")
+	h.ask("t1", specTarget, "", twoOptions()...)
+	h.step(specHeld, "analyst")
+	h.ask("h1", specHeld, "", twoOptions()...)
+	h.answer("h1", choice("A"), "")
+	h.ask("t2", specTarget, "", twoOptions()...)
+
+	got := h.book().Rounds()
+	want := []api.ActorRounds{{Actor: "analyst", Extra: 1}, {Actor: "architect", Extra: 0}}
+
+	if !slices.Equal(got.Extra, want) {
+		t.Fatalf("rounds = %+v, want %+v", got.Extra, want)
 	}
 }
 

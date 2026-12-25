@@ -197,6 +197,8 @@ func waitingRun(t *testing.T, a *app.App, llm answering, req api.StartImproveReq
 		llm.answers <- answer
 	}
 
+	waitForSSEEvent(t, heard, "OrdersUpdated", "") // the first run makes the judge's Order
+
 	for got.Run.State == api.ImproveRunning {
 		waitForSSEEvent(t, heard, "improve_changed", testProject)
 
