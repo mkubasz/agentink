@@ -379,7 +379,7 @@ A run sends at most 60 cases and 96 KB, *other* and *rejected* first, then the n
 were left out. Every fifth spec by a hash of its id is **held back**: its cases are never sent in an
 ordinary run and serve only to check the judge. **Extra rounds** of questions are counted per actor from
 the spec's step when the round's first question was asked; an unknown step is counted as *unknown*, not
-dropped. Questions with no round name are one round until one of them is answered. The
+dropped. Questions with no round name that one actor asks are one round until one of them is answered. The
 start dialog and the run's view show them in one line ("extra rounds: architect 9, analyst 2, in 31
 specs"), and the writer gets the same line.
 

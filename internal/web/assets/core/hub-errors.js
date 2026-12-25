@@ -173,11 +173,39 @@ const PL_REFUSAL_RULES = [
   },
   {
     match: /orders:.*the text it replaces is not there exactly once/i,
-    pl: 'Tekst, który ta zmiana zastępuje, nie występuje w specu dokładnie raz, więc nic nie zapisano.',
+    pl: 'Tekst, który ta zmiana zastępuje, nie występuje dokładnie raz.',
   },
   {
     match: /orders:.*it touches a protected part of the spec/i,
-    pl: 'Zmiana dotyka chronionej części speca, więc nic nie zapisano.',
+    pl: 'Zmiana dotyka chronionej części speca.',
+  },
+  {
+    match: /^orders: it changes nothing$/i,
+    pl: 'Ta zmiana niczego nie zmienia.',
+  },
+  {
+    match: /^orders: it gives no reason$/i,
+    pl: 'Ta zmiana nie ma uzasadnienia.',
+  },
+  {
+    match: /^orders: it names no case, so nothing can test it$/i,
+    pl: 'Ta zmiana nie wskazuje żadnej decyzji, więc nie da się jej sprawdzić.',
+  },
+  {
+    match: /^orders: it names (".*"), which is no case of this run$/is,
+    pl: (m) => `Ta zmiana wskazuje ${m[1]}, a takiej decyzji nie ma w tym przebiegu.`,
+  },
+  {
+    match: /^orders: it does not go together with a change before it$/i,
+    pl: 'Ta zmiana nie zgadza się z wcześniejszą zmianą.',
+  },
+  {
+    match: /^orders: a run keeps at most (\d+)$/i,
+    pl: (m) => `Przebieg zachowuje najwyżej ${m[1]} zmian.`,
+  },
+  {
+    match: /^orders: the text would be over (\d+) KB$/i,
+    pl: (m) => `Tekst miałby ponad ${m[1]} KB.`,
   },
   {
     match: /orders:.*specflow: the spec is closed/i,

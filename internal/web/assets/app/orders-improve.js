@@ -76,6 +76,7 @@ const STR = {
     rejectWhy: 'Why not? You can leave it empty. A reason is sent to the writer of the next run.',
     cancel: 'Cancel',
     accepted: (n) => `Change ${n} is written.`,
+    notSent: (n) => `Change ${n} cannot be made any more, so your reason for it was not sent.`,
     rejected: (n) => `Change ${n} is refused.`,
     writesTo: (file) => `Accept writes the change to ${file} at once.`,
     writesPrompt: 'Accept saves the change as a new version of the prompt at once.',
@@ -178,6 +179,7 @@ const STR = {
     rejectWhy: 'Dlaczego nie? Możesz zostawić puste. Powód dostanie model piszący w następnym przebiegu.',
     cancel: 'Anuluj',
     accepted: (n) => `Zmiana ${n} jest zapisana.`,
+    notSent: (n) => `Zmiany ${n} nie da się już wprowadzić, więc Twoje uzasadnienie nie zostało wysłane.`,
     rejected: (n) => `Zmiana ${n} jest odrzucona.`,
     writesTo: (file) => `Przyjęcie od razu zapisuje zmianę w ${file}.`,
     writesPrompt: 'Przyjęcie od razu zapisuje zmianę jako nową wersję promptu.',
@@ -583,7 +585,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
         const check = p.checks?.find((c) => c.case === ref);
         return el('li', {}, el('div', {}, decisionLine(t, ref)), check ? beforeAfter(t, answer(t, check.before), answer(t, check.after)) : null);
       }))) : null,
-      p.reason ? el('p', { class: 'mono-meta' }, `${t.reason}: ${clean(p.reason)}`) : null,
+      p.reason ? el('p', { class: 'mono-meta' }, `${t.reason}: ${state === 'cannot apply' ? hubSays(p.reason) : clean(p.reason)}`) : null,
       canDecide && rows.length ? el('p', { class: 'check-note' }, t.rowEdited(rows.join(', '))) : null,
       refused?.n === p.n ? el('p', { class: 'form-error' }, refused.words) : null,
       canDecide ? (form?.n === p.n ? reasonForm(t, p) : actions(t, p)) : null);
@@ -629,6 +631,10 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
       const got = await post(`/v1/improve/runs/${encodeURIComponent(id)}/proposals/${n}/${what}`, reply);
       if (form?.n === n) form = null; // a reason for another change stays
       if (chosen === id && got?.run) run = { ...run, ...got.run };
+      if (form && !run.proposals.some((p) => p.n === form.n && (p.state || 'open') === 'open')) {
+        if (form.reason.trim()) words += ` ${text().notSent(form.n)}`; // its field is gone
+        form = null;
+      }
     } catch (err) {
       words = hubWords(err);
       refused = { n, words };
@@ -662,7 +668,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     if (!run.dropped?.length) return null;
     return fold('dropped', `${t.dropped} (${run.dropped.length})`, { dataset: { list: 'dropped' } },
       el('ul', { class: 'improve-list' }, ...run.dropped.map((p) => el('li', {},
-        el('div', {}, clean(p.dropped)), p.why ? el('div', { class: 'mono-meta' }, `${t.why}: ${clean(p.why)}`) : null, diff(p)))));
+        el('div', {}, hubSays(p.dropped)), p.why ? el('div', { class: 'mono-meta' }, `${t.why}: ${clean(p.why)}`) : null, diff(p)))));
   }
 
   function goldenView(t) {
@@ -767,6 +773,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
         start.kind = value;
         start.folder = '';
         start.folders = [];
+        start.moved = '';
         if (value === 'prompt' && !start.orderId) start.orderId = getOrders?.()?.[0]?.id ?? '';
         drawDialog();
         return look();
@@ -785,6 +792,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
       el('fieldset', { class: 'improve-fieldset' }, el('legend', { class: 'field-label' }, t.what), kindRadio('spec', t.aSpec), kindRadio('prompt', t.aPrompt)),
       select('improve-project', t.project, start.project, (getProjects?.() ?? []).map((p) => option(p.slug, p.name || p.slug)), (value) => {
         start.project = value;
+        start.moved = '';
         fixTarget();
         drawDialog();
         return look();

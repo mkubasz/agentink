@@ -122,6 +122,17 @@ test('a change that the owner refused, or that cannot be made, affects nothing',
   }
 });
 
+test('a change is looked for where the hub writes it, past the frontmatter of a spec', () => {
+  for (const nl of ['\n', '\r\n']) {
+    const text = SPEC.replace('id: SHOP-7', 'id: SHOP-7\ntitle: Hang the door').replaceAll('\n', nl);
+    const map = changeMap(run({ text, proposals: [proposal(1, 'Hang the door', 'Hang a door')] }));
+    assert.deepEqual(byId(map)['1'].changes, [{ n: 1, how: 'changed' }]);
+    assert.deepEqual(map.elsewhere, []);
+  }
+  const prompt = changeMap(run({ kind: 'prompt', text: '---\nBe kind.\n---\n', proposals: [proposal(1, 'Be kind.', 'Be brief.')] }));
+  assert.equal(prompt.nodes.filter((n) => n.changes.length).length, 1, 'a prompt has no frontmatter');
+});
+
 test('new and removed nodes are named so, and keep their links', () => {
   const row = '| G3 | The floor is clean | browser | by hand | — |';
   const map = changeMap(run({
@@ -494,6 +505,31 @@ test('a reason for one change stays when another one is accepted', async (t) => 
   assert.equal(globalThis.document.activeElement?.attributes.id, 'improve-change-2');
 });
 
+test('a reason for a change that another one made impossible does not keep the panel from reading', async (t) => {
+  for (const [state, written, words] of [
+    ['closed', 'one handle is enough', 'Change 2 is written. Change 1 cannot be made any more, so your reason for it was not sent.'],
+    ['closed', '', 'Change 2 is written.'],
+    ['waiting', 'one handle is enough', 'Change 2 is written. Change 1 cannot be made any more, so your reason for it was not sent.'],
+  ]) {
+    const w = await open(t, {
+      on: (c, world) => {
+        if (!c.url.endsWith('/accept')) return undefined;
+        const [first, second] = run().proposals;
+        world.runs = [run({ state, proposals: [{ ...first, state: 'cannot apply' }, { ...second, state: 'accepted' }, proposal(3, 'a', 'b')] })];
+        return { run: world.runs[0] };
+      },
+    });
+    button(w.proposal(1), 'Reject…').listeners.click();
+    all(w.proposal(1), (n) => n.tagName === 'TEXTAREA')[0].listeners.input({ target: { value: written } });
+    const before = w.calls.length;
+    await button(w.proposal(2), 'Accept').listeners.click();
+    assert.equal(w.note(), words);
+    assert.deepEqual(w.calls.slice(before + 1).map((c) => c.url), ['/v1/improve/runs', '/v1/improve/runs/R1']);
+    assert.equal(w.waiting.at(-1), state === 'waiting' ? 1 : 0, 'the tab counts again');
+    assert.equal(globalThis.document.activeElement?.attributes.id, 'improve-change-2');
+  }
+});
+
 test('the map keeps its focus and its place when it is drawn again', async (t) => {
   const w = await open(t, { runs: [run(), run({ id: 'R2', title: 'Second' })] });
   const frame = () => all(w.root, (n) => n.attributes.class === 'improve-map-frame')[0];
@@ -518,6 +554,30 @@ test('why a run failed is said in the language of the panel', async (t) => {
   ]) {
     has((await open(t, { lang: 'pl', runs: [run({ state: 'failed', error })] })).text(), pl);
     has((await open(t, { runs: [run({ state: 'failed', error })] })).text(), error);
+  }
+});
+
+test('why a change was dropped or cannot be made is said in the language of the panel, and the owner\'s reason stays theirs', async (t) => {
+  const once = 'the text it replaces is not there exactly once';
+  for (const [lang, words, said] of [
+    ['en', once, once],
+    ['pl', once, 'Tekst, który ta zmiana zastępuje, nie występuje dokładnie raz.'],
+    ['pl', 'it touches a protected part of the spec (the frontmatter, ## Decisions)', 'Zmiana dotyka chronionej części speca.'],
+    ['pl', 'it changes nothing', 'Ta zmiana niczego nie zmienia.'],
+    ['pl', 'it gives no reason', 'Ta zmiana nie ma uzasadnienia.'],
+    ['pl', 'it names no case, so nothing can test it', 'Ta zmiana nie wskazuje żadnej decyzji, więc nie da się jej sprawdzić.'],
+    ['pl', 'it names "C99", which is no case of this run', 'Ta zmiana wskazuje "C99", a takiej decyzji nie ma w tym przebiegu.'],
+    ['pl', 'it does not go together with a change before it', 'Ta zmiana nie zgadza się z wcześniejszą zmianą.'],
+    ['pl', 'a run keeps at most 10', 'Przebieg zachowuje najwyżej 10 zmian.'],
+    ['pl', 'the text would be over 64 KB', 'Tekst miałby ponad 64 KB.'],
+  ]) {
+    const w = await open(t, { lang, runs: [run({
+      proposals: [proposal(1, 'x', 'y', { state: 'cannot apply', reason: words }), proposal(2, 'x', 'y', { state: 'rejected', reason: once })],
+      dropped: [proposal(3, 'x', 'y', { state: '', dropped: words })],
+    })] });
+    has(w.proposal(1).textContent, `: ${said}`);
+    has(all(w.root, (n) => n.dataset.list === 'dropped')[0].textContent, said);
+    has(w.proposal(2).textContent, once);
   }
 });
 
@@ -815,6 +875,12 @@ test('a new run on a spec that was closed since says that it opened another one'
   has(w.dialog().textContent, 'SHOP-1 is not open any more. This is SHOP-7.');
   await change(field(w, 'improve-spec'), 'SHOP-7');
   lacks(w.dialog().textContent, 'SHOP-1 is not open');
+  for (const [id, value] of [['improve-project', 'farm'], ['improve-kind-prompt', 'prompt']]) {
+    await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-1' });
+    has(w.dialog().textContent, 'SHOP-1 is not open any more');
+    await change(field(w, id), value);
+    lacks(w.dialog().textContent, 'SHOP-1 is not open');
+  }
   await w.ctrl.openDialog({ project: 'shop' });
   lacks(w.dialog().textContent, 'not open any more');
 });

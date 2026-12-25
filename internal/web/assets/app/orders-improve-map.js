@@ -128,8 +128,16 @@ function readParts(lines) {
   return parts;
 }
 
-function withChange(text, { old_text: old, new_text: fresh }) {
-  const at = old ? text.indexOf(old) : -1;
+/* Where the frontmatter of a spec ends; the hub writes no change into it. */
+function frontmatterEnd(text) {
+  const lines = text.split('\n');
+  if (lines[0].trim() !== '---') return 0;
+  const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
+  return end < 0 ? 0 : lines.slice(0, end + 1).join('\n').length;
+}
+
+function withChange(text, from, { old_text: old, new_text: fresh }) {
+  const at = old ? text.indexOf(old, from) : -1;
   return at < 0 ? null : text.slice(0, at) + fresh + text.slice(at + old.length);
 }
 
@@ -156,6 +164,7 @@ export function changeMap(run) {
   const live = new Set(); // nodes with a change that was not refused
   const text = String(run.text ?? '');
   const isSpec = run.kind === 'spec';
+  const from = isSpec ? frontmatterEnd(text) : 0;
   const note = (node, p, how) => {
     const known = nodes.get(node.key) ?? nodes.set(node.key, { ...node, changes: [] }).get(node.key);
     known.decisions = [...new Set([...known.decisions, ...node.decisions])];
@@ -178,7 +187,7 @@ export function changeMap(run) {
   if (!isSpec) nodes.set('prompt', { key: 'prompt', kind: 'prompt', id: 'prompt', title: run.title ?? '', changes: [], decisions: [], runs: [] });
   for (const node of before.found.values()) nodes.set(node.key, { ...node, changes: [] });
   for (const p of run.proposals ?? []) {
-    const changed = withChange(text, p);
+    const changed = withChange(text, from, p);
     if (changed === null) {
       elsewhere.push({ n: p.n, how: 'changed', title: '' });
       continue;

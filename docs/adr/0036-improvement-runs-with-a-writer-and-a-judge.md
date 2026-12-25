@@ -34,9 +34,11 @@ at a text that goes against a decision. It cannot decide for the owner.
   an accepted one at once, if the text is still what the run read. A rejection is a case next time.
 - **Decisions, answers and the log of a spec are never changed by a proposal.**
 - **Results are counts.** With no model there is no score.
-- **A model gets only what the hub sends.** The prompt goes to the program's stdin, because an argument is
-  readable by every program of the computer and has a length limit. `claude` runs without the owner's and the
-  project's `CLAUDE.md`, so what the start dialog names is all that is sent.
+- **The hub decides what a model gets.** The prompt goes to the program's stdin, because an argument is
+  readable by every program of the computer and has a length limit. `claude` runs without the
+  owner's and the project's `CLAUDE.md`, and `pi` without agents files, so the start dialog names all the text
+  the hub sends. What the owner sets up for the program itself still applies: managed settings of `claude`,
+  a global `SYSTEM.md` or `APPEND_SYSTEM.md` of `pi`.
 - **Runs are background work**, one at a time, started by the owner in the panel, kept in a private file,
   and marked interrupted after a restart. Their routes do not exist on the agents' socket.
 
