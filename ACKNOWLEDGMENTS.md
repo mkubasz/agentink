@@ -49,9 +49,9 @@ Third-party software, with licences:
 - `github.com/duckdb/duckdb-go/v2` — disposable in-process DuckDB materialized index inside `agentinkd` (ADR 0012) — MIT.
 - `pixi.js` v8.9.2 (`internal/web/assets/vendor/pixi.min.js`, bundled with `pixi.js/unsafe-eval` for strict CSP) — animated Scout Expedition Map in the browser panel (ADR 0014) — MIT.
 - CodeMirror 6 (`@codemirror/state` v6.7.6, `@codemirror/view` v6.44.3, `@codemirror/commands` v6.11.2, `@codemirror/search` v6.7.3, `@codemirror/language` v6.13.1, `@codemirror/merge` v6.13.0, `@codemirror/lang-{go,json,markdown,javascript,python,css,html,yaml}`, `@lezer/highlight` v1.2.5, `style-mod`, bundled into `internal/web/assets/vendor/codemirror.min.js`) — code viewer, unified/split diff, and inline review tool in the browser panel (ADR 0017) — MIT.
-- `marimo` (`scout-lab/pyproject.toml`) — reactive Python notebooks for Scout research implementation labs (ADR 0015) — Apache-2.0.
-- `uv` / `uv_build` (Astral) — Python 3.14 package manager and build backend in `scout-lab/` (ADR 0015) — Apache-2.0 / MIT.
-- `pydantic`, `orjson`, `structlog` (`scout-lab/pyproject.toml`) — typed config, JSON serialization, and structured logging in `scout-lab/` (ADR 0015) — MIT / Apache-2.0.
+- `marimo` (`sandboxes/catalog/templates/analytics/scout-lab/pyproject.toml`) — reactive Python notebooks for Scout research implementation labs (ADR 0015) — Apache-2.0.
+- `uv` / `uv_build` (Astral) — Python 3.14 package manager and build backend in `sandboxes/catalog/templates/analytics/scout-lab/` (ADR 0015) — Apache-2.0 / MIT.
+- `pydantic`, `orjson`, `structlog` (`sandboxes/catalog/templates/analytics/scout-lab/pyproject.toml`) — typed config, JSON serialization, and structured logging in `sandboxes/catalog/templates/analytics/scout-lab/` (ADR 0015) — MIT / Apache-2.0.
 - NVIDIA OpenShell (`github.com/ai-openshell/openshell`, CNCF Sandbox) — optional external sandbox CLI integrated via declarative `openshell-policy.yaml` and CLI commands (ADR 0015) — Apache-2.0.
 - `google.golang.org/grpc` and its generator `google.golang.org/grpc/cmd/protoc-gen-go-grpc` — the link between agentinkd and a registered machine (ADR 0022) — Apache-2.0.
 - `google.golang.org/protobuf` (with the generator `protoc-gen-go`) — the link's messages (ADR 0022) — BSD-3-Clause.
@@ -66,7 +66,7 @@ Third-party software, with licences:
   analysis in official container images (ADR 0040) — LGPL-3.0 for the server
   core and scanner; bundled analyzers are under the
   [Sonar Source-Available License](https://www.sonarsource.com/license/).
-- Go modules and Python packages are listed in `go.mod`, `worker/pyproject.toml`, and `scout-lab/pyproject.toml`; each new one is recorded here with its licence when it lands.
+- Go modules and Python packages are listed in `go.mod`, `worker/pyproject.toml`, and `sandboxes/catalog/templates/analytics/scout-lab/pyproject.toml`; each new one is recorded here with its licence when it lands.
 - Encoder inference service (ADR 0031, INK-47), runtime only in `deploy/encoder-inference/`: `sentence-transformers` 6.3.0 (Apache-2.0), `transformers` 5.27.1 (Apache-2.0), `torch` 2.16.0 CPU (BSD-3-Clause), `huggingface_hub` 2.8.0 (Apache-2.0), `fastapi` 0.168.3 (MIT), `uvicorn` 0.58.0 (BSD-3-Clause), `pydantic` 2.14.4 (MIT), `numpy` 2.5.5 (BSD-3-Clause); tests only: `httpx` 0.29.0 (BSD-3-Clause), `pytest` 9.2.0 (MIT), `jsonschema` 4.26.0 (MIT).
 - NVIDIA OpenShell CLI and gateway chart v0.1.13 (stable, 2026-12-16; ADR 0031) — Apache-2.0.
 - Model weights served by the encoder service (downloaded by the owner, not distributed with the repository or the image; pinned in `deploy/encoder-inference/server/models.lock.json`): `OPI-PIB/PolDense-150M` under the Gemma terms of use (not an OSI licence; local use only until INK-46 question 2 is settled), `sdadas/polish-reranker-base-ranknet`, `Qwen/Qwen3-Embedding-0.6B` and `Qwen/Qwen3-Reranker-0.6B` — Apache-2.0.

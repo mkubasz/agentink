@@ -1,0 +1,13 @@
+{
+  "id": "default-deny",
+  "revision": 1,
+  "allowedCapabilities": [
+    "files.transfer",
+    "network.egressAllowlist"
+  ],
+  "allowedNetworkIntents": [
+    "pypi-read",
+    "github-read"
+  ],
+  "maxTtlSeconds": 86400
+}

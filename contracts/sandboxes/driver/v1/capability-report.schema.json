@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/driver/v1/capability-report.schema.json",
+  "title": "Capability report",
+  "description": "Answer of Describe: driver and contract version, features the target confirmed, constraints and capacity, valid until a time.",
+  "type": "object",
+  "required": [
+    "targetId",
+    "engine",
+    "driverVersion",
+    "contractVersion",
+    "observedAt",
+    "validUntil",
+    "features"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "targetId": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "engine": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "driverVersion": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "contractVersion": {
+      "const": "v1"
+    },
+    "observedAt": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/time"
+    },
+    "validUntil": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/time"
+    },
+    "features": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/capabilities"
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxResources": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/resources"
+        },
+        "workloadModes": {
+          "type": "array",
+          "items": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/workloadMode"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "capacity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

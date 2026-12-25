@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/catalog/v1/class.schema.json",
+  "title": "Sandbox class",
+  "description": "A kind of environment: allowed engines, required features, allowed actions, policies and the longest lifetime. Published revisions are immutable.",
+  "type": "object",
+  "required": [
+    "id",
+    "revision",
+    "allowedEngines"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "allowedEngines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+      },
+      "uniqueItems": true
+    },
+    "requiredFeatures": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/capabilities"
+    },
+    "allowedActions": {
+      "type": "array",
+      "items": {
+        "$ref": "../../common/v1/defs.schema.json#/$defs/action"
+      },
+      "uniqueItems": true
+    },
+    "policyRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../../common/v1/defs.schema.json#/$defs/pinnedRef"
+      }
+    },
+    "maxTtlSeconds": {
+      "type": "integer",
+      "minimum": 60
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/http/v1/create-sandbox-request.schema.json",
+  "title": "Create sandbox request",
+  "description": "Body of POST /v1/sandboxes (202). The Idempotency-Key header makes it safe to repeat; planFingerprint, when given, must match the plan computed now (PlanChanged otherwise).",
+  "$ref": "../../common/v1/defs.schema.json#/$defs/sandboxRequest",
+  "properties": {
+    "planFingerprint": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/fingerprint"
+    }
+  },
+  "unevaluatedProperties": false
+}

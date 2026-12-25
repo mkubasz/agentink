@@ -124,3 +124,23 @@ func TestBuildScoutBrief_IncludesSandboxWhenEnabled(t *testing.T) {
 		}
 	}
 }
+
+// INK-50 phase 0: without a workspace directory the commands point at the
+// lab's new home in the sandbox catalog, not at the old top-level scout-lab/.
+func TestBuildOpenShellCommands_DefaultWorkDirIsTheCatalogTemplate(t *testing.T) {
+	t.Parallel()
+
+	cmds := domain.BuildOpenShellCommands(api.ScoutSandboxConfig{SandboxName: "scout-lab", MarimoPort: 2718})
+
+	want := domain.DefaultScoutLabDir
+	if want != "./sandboxes/catalog/templates/analytics/scout-lab" {
+		t.Fatalf("DefaultScoutLabDir = %q", want)
+	}
+
+	assertContainsAll(t, cmds.BuildImageCmd, want)
+	assertContainsAll(t, cmds.CreateCmd, "sandboxes/catalog/templates/analytics/scout-lab/openshell-policy.yaml")
+
+	if strings.Contains(cmds.BuildImageCmd, " ./scout-lab") {
+		t.Fatalf("build command still uses the old path: %q", cmds.BuildImageCmd)
+	}
+}

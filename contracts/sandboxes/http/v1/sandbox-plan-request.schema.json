@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/http/v1/sandbox-plan-request.schema.json",
+  "title": "Sandbox plan request",
+  "description": "Body of POST /v1/sandbox-plans: resolve a request into a plan without allocating anything.",
+  "$ref": "../../common/v1/defs.schema.json#/$defs/sandboxRequest",
+  "unevaluatedProperties": false
+}

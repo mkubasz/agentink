@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/http/v1/action-request.schema.json",
+  "title": "Sandbox action request",
+  "description": "Body of POST /v1/sandboxes/{id}/actions/{start|stop|suspend|resume|renew}; only renew takes a field. If-Match carries the resourceVersion.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "ttlSeconds": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 2592000
+    }
+  }
+}

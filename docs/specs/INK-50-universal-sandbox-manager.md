@@ -113,15 +113,28 @@ One round, recommended answer first. Not answered yet; the plan proceeds with th
    b. Keep it outside the repository (`.research/` is git-ignored).
 
 ## Plan
+Implementation note with diagrams: [`sandboxes-implementation.md`](../architecture/sandboxes-implementation.md)
+(what is built and what is planned); detail of phases 4 to 9: [`docs/plans/sandbox-control.md`](../plans/sandbox-control.md).
+
 0. **Move fallout (before new code).** Fix what moving `scout-lab/` to
    `sandboxes/catalog/templates/analytics/scout-lab/` broke: `justfile` Python recipes, `mise.toml`
    comment, the default work directory in `internal/scout/domain/sandbox.go`, and the component names in
    `internal/knowledge/domain/{taxonomy,report_mermaid,report_git}.go`. Proof: `just gate` green.
+   *Done 2026-12-24* (the move itself was still to do on `develop`; the Knowledge component is now
+   `sandboxes`).
 1. **Documents and contracts first.** This spec, ADR 0035-0037, `docs/architecture/sandboxes.md`, and JSON
-   schemas under `contracts/sandboxes/{http,catalog,driver,events}/v1`.
+   schemas under `contracts/sandboxes/{http,catalog,driver,events}/v1`. *Done 2026-12-24*: 19 schemas plus
+   shared `common/v1/defs`, with valid and invalid examples, in the root `contracts` package.
 2. **Domain, tests first.** Sandbox, plan, operation, target, policy; `Decide*` and `Apply`; state-machine
    and idempotency properties; `statestore` port with its six operations and an in-memory adapter.
+   *Done 2026-12-24*: `internal/sandboxes/domain`, `statestore/memory`, and ten slices (`plansandbox`,
+   `createsandbox`, `start|stop|suspend|resume|renewsandbox`, `deletesandbox`, `getsandbox`,
+   `listsandboxes`); `execute`, `registertarget` and `publishcatalog` wait for phases 5 and 8.
 3. **Fake driver and conformance suite.** Every scenario in the acceptance tables below runs against `fake`.
+   *Done 2026-12-24*: `driver/fake`, `conformance.RunDriver`, `conformance.RunStateStore`, and one
+   acceptance test per Gate row; "Database newer than the binary" (phase 6) and the live Scout lab row
+   (phase 7) are skipped with their phase. The acceptance tests drive a test-only reconcile pass, not the
+   phase-4 controller.
 4. **Controller** against the fake: generations, epochs, reconcile after interruption, TTL, quota, adoption
    after restart, `just race`.
 5. **Catalog loader.** Schemas, immutable revisions, aliases, intent resolution, `catalog lint`; migrate
@@ -165,3 +178,17 @@ One round, recommended answer first. Not answered yet; the plan proceeds with th
   OpenShell as the first engine, Scout as an example template; ADR 0035-0037 and the architecture note
   drafted; the owner's architecture draft read and adopted with the differences recorded in ADR 0035;
   Clarify unanswered.
+- 2026-12-24 — implementation documentation written before code: `docs/architecture/sandboxes-implementation.md`
+  (package map, ports, numbers, fake driver, conformance; four diagrams as Mermaid and as Excalidraw
+  drawings with PNGs under `docs/architecture/diagrams/`) and
+  `docs/plans/sandbox-control.md` (phases 4 to 9); `sandboxes.md` links them, adds the `Starting` phase and
+  the claim lease. Documents re-read against ADR 0035-0037 and the draft; coding of phases 0 to 3 starts.
+- 2026-12-24 — phases 0 to 3 built test-first on `feat/sandbox-control` (uncommitted, for the owner's
+  review); `just gate` and `just race` green. Clarify still unanswered, so the recommended answers are
+  assumed: Q1 `modernc.org/sqlite`, installers do not set up etcd; Q2 remote runners later over the INK-19
+  host link; Q3 running sandboxes are adopted at the next start; Q4 limit 2 per hub; Q5 Scout façade kept
+  one release; Q6 the draft stays outside the repository and is not linked. Choices the code made: the
+  draft's "ClaimWork returns an epoch" is the claim `Lease` (a fencing token), `runtimeEpoch` keeps ADR
+  0035's meaning; shared schema definitions live in `contracts/sandboxes/common/v1`; the `Starting` phase is
+  added; allocations carry `agentink.dev/sandbox` and `agentink.dev/ownership-proof` labels; a repeated
+  foreign answer signals review once. No new dependency.

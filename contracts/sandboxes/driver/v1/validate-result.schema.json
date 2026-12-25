@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/driver/v1/validate-result.schema.json",
+  "title": "Validate result",
+  "description": "Answer of Validate: the unmet requirements of a plan, without creating anything.",
+  "type": "object",
+  "required": [
+    "ok"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "violations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z0-9]{0,63}$"
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "ok": {
+        "const": false
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "violations"
+    ],
+    "properties": {
+      "violations": {
+        "minItems": 1
+      }
+    }
+  }
+}

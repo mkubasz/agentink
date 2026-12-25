@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/http/v1/sandbox.schema.json",
+  "title": "Sandbox",
+  "description": "One sandbox as the API shows it (GET /v1/sandboxes/{id}); the ETag is resourceVersion. The runtime binding (external id, ownership proof) is private and never shown.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "owner",
+    "plan",
+    "desiredState",
+    "generation",
+    "resourceVersion",
+    "expiresAt",
+    "createdAt",
+    "status"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/sandboxId"
+    },
+    "owner": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/owner"
+    },
+    "plan": {
+      "$ref": "resolved-plan.schema.json"
+    },
+    "desiredState": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/desiredState"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "resourceVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "expiresAt": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/time"
+    },
+    "createdAt": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/time"
+    },
+    "labels": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/labels"
+    },
+    "status": {
+      "type": "object",
+      "required": [
+        "phase",
+        "observedGeneration",
+        "runtimeEpoch"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "phase": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/phase"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/condition"
+          }
+        },
+        "observedGeneration": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtimeEpoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "observedAt": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/time"
+        },
+        "lastConfirmedAt": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/time"
+        },
+        "allowedActions": {
+          "type": "array",
+          "items": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/action"
+          },
+          "uniqueItems": true
+        },
+        "lastOperationId": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/operationId"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "exitCode": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

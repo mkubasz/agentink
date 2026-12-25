@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/driver/v1/observation.schema.json",
+  "title": "Observation",
+  "description": "Answer of Observe by allocation key: present (with phase), confirmed absent, unknown (no answer is never absence), foreign (same name, other proof) or ambiguous.",
+  "type": "object",
+  "required": [
+    "outcome",
+    "observedAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "enum": [
+        "Present",
+        "Absent",
+        "Unknown",
+        "Foreign",
+        "Ambiguous"
+      ]
+    },
+    "phase": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/phase"
+    },
+    "conditions": {
+      "type": "array",
+      "items": {
+        "$ref": "../../common/v1/defs.schema.json#/$defs/condition"
+      }
+    },
+    "externalId": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "observedAt": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/time"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "exitCode": {
+      "type": "integer"
+    }
+  },
+  "if": {
+    "properties": {
+      "outcome": {
+        "const": "Present"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "phase",
+      "externalId"
+    ]
+  }
+}

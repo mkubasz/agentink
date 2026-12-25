@@ -1,0 +1,12 @@
+{
+  "sandboxId": "sb-01jfz3k8m2q4r6t8v0w2x4y6z8",
+  "operationId": "op-01jfz3k8m2q4r6t8v0w2x4y6z9",
+  "generation": 1,
+  "runtimeEpoch": 1,
+  "allocationKey": "ai-01jfz3k8m2q4r6t8v0w2x4y6z8",
+  "ownershipProof": "sha256:abababababababababababababababababababababababababababababababab",
+  "planFingerprint": "sha256:abababababababababababababababababababababababababababababababab",
+  "labels": {
+    "agentink.dev/owner": "scout.expedition-01JFZ3K8M2"
+  }
+}

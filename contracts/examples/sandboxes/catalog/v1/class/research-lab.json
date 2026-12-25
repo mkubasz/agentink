@@ -1,0 +1,20 @@
+{
+  "id": "research-lab",
+  "revision": 1,
+  "allowedEngines": [
+    "openshell",
+    "fake"
+  ],
+  "requiredFeatures": [
+    "files.transfer"
+  ],
+  "allowedActions": [
+    "create",
+    "renew",
+    "delete"
+  ],
+  "policyRefs": [
+    "default-deny@1"
+  ],
+  "maxTtlSeconds": 86400
+}

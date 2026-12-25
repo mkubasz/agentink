@@ -1,0 +1,14 @@
+{
+  "templateRef": "analytics/scout-lab",
+  "owner": "scout.expedition/01JFZ3K8M2",
+  "ttlSeconds": 7200,
+  "requiredCapabilities": [
+    "files.transfer"
+  ],
+  "credentialBindings": [
+    {
+      "name": "github-read"
+    }
+  ],
+  "image": "evil:latest"
+}

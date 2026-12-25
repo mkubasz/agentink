@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/http/v1/sandbox-list.schema.json",
+  "title": "Sandbox list",
+  "description": "Answer of GET /v1/sandboxes: a page and an opaque cursor.",
+  "type": "object",
+  "required": [
+    "items"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "sandbox.schema.json"
+      }
+    },
+    "nextCursor": {
+      "type": "string",
+      "maxLength": 256
+    }
+  }
+}

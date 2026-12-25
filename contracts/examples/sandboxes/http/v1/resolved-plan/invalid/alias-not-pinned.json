@@ -1,0 +1,36 @@
+{
+  "classRef": "research-lab@1",
+  "templateRef": "analytics/scout-lab@latest",
+  "targetId": "local-openshell",
+  "engine": "openshell",
+  "variantId": "openshell-inline",
+  "mode": "InlineWorkload",
+  "resources": {
+    "cpuMillicores": 2000,
+    "memoryBytes": 4294967296
+  },
+  "capabilities": [
+    "files.transfer",
+    "network.egressAllowlist",
+    "credentials.bind"
+  ],
+  "networkIntents": [
+    "pypi-read",
+    "github-read"
+  ],
+  "credentialNames": [
+    "github-read"
+  ],
+  "policyDigest": "sha256:abababababababababababababababababababababababababababababababab",
+  "maxTtlSeconds": 86400,
+  "ttlSeconds": 7200,
+  "fingerprint": "sha256:abababababababababababababababababababababababababababababababab",
+  "rejected": [
+    {
+      "variantId": "openshell-native",
+      "targetId": "local-openshell",
+      "code": "NativeTemplateOverride",
+      "detail": "a native template cannot take a resource override"
+    }
+  ]
+}

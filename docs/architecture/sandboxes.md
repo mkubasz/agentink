@@ -4,7 +4,9 @@ Architecture note for INK-50, [ADR 0035](../adr/0035-universal-sandbox-manager-a
 [ADR 0036](../adr/0036-sandbox-catalog-templates-and-the-scout-example.md) and
 [ADR 0037](../adr/0037-sandbox-state-store-sqlite-and-etcd.md). The model is the owner's architecture draft
 "Zarządzanie cyklem życia sandboxów w Go" v0.2 (2026-12-23, outside the repository); this note records how
-it lands in AgentInk.
+it lands in AgentInk. How it is built in Go (packages, ports, numbers, fake driver, conformance, with
+diagrams) is in [`sandboxes-implementation.md`](sandboxes-implementation.md); the remaining phases are in
+[`docs/plans/sandbox-control.md`](../plans/sandbox-control.md).
 
 ## Vocabulary
 
@@ -25,14 +27,14 @@ Everything from the draft is namespaced under `sandboxes`; nothing takes a top-l
 
 ```
 cmd/agentinkd, agentink-cli       existing; the manager runs in the service, `agentink-cli sandbox ...` is the client
-contracts/sandboxes/{http,catalog,driver,events}/v1     JSON schemas (ADR 0008)
+contracts/sandboxes/{common,http,catalog,driver,events}/v1     JSON schemas (ADR 0008); common holds shared definitions
 internal/sandboxes/
   domain/         pure Decide*/Apply, ports: Driver, StateStore
   <slice>/        createsandbox startsandbox stopsandbox suspendsandbox resumesandbox renewsandbox deletesandbox
                   execute plansandbox registertarget publishcatalog listsandboxes getsandbox   (command.go handler.go events.go)
   controller/     reconcile loop, a managed lifecycleUnit
   driver/openshell/{gateway,workload,access,status}, driver/fake
-  statestore/{sqlite,etcd}   migrations and outbox relay (sqlite); revisions, watch, leases (etcd)
+  statestore/{memory,sqlite,etcd}   in-memory reference for tests; migrations and outbox relay (sqlite); revisions, watch, leases (etcd)
   conformance/    scenarios every driver and the store must pass
 sandboxes/
   embed.go
@@ -99,7 +101,7 @@ recovered from the pending rows at start.
 ## Lifecycle
 
 Desired: `Running`, `Stopped`, `Suspended`, `Deleted`. Phases: `Pending`, `Provisioning`, `Ready`,
-`Stopping`, `Stopped`, `Suspending`, `Suspended`, `Resuming`, `Deleting`, `Deleted`, `Completed`, `Failed`,
+`Stopping`, `Stopped`, `Starting`, `Suspending`, `Suspended`, `Resuming`, `Deleting`, `Deleted`, `Completed`, `Failed`,
 `Unknown`. Conditions: `PolicyApplied`, `RuntimeReady`, `CredentialsReady`, `CleanupPending`, `NeedsReview`.
 Operations: `Queued`, `Running`, `Reconciling`, `Succeeded`, `Failed`, `Superseded`.
 
@@ -115,7 +117,9 @@ Operations: `Queued`, `Running`, `Reconciling`, `Succeeded`, `Failed`, `Supersed
 
 One `StateStore` port, two adapters, one per hub chosen by the operator (`--sandbox-store sqlite|etcd`),
 used only by the sandbox control plane (ADR 0037). The port keeps the draft's operations: `CommitIntent`,
-`ClaimWork`, `CommitObservation`, `ListPending`, `ObserveChanges`, `ConfirmRemoval`.
+`ClaimWork`, `CommitObservation`, `ListPending`, `ObserveChanges`, `ConfirmRemoval`. The number `ClaimWork`
+returns is the claim's lease (a fencing token); `runtimeEpoch` stays one lifetime of the process (see
+[`sandboxes-implementation.md`](sandboxes-implementation.md#three-numbers-and-the-claim-lease)).
 
 | | SQLite (default) | etcd |
 |---|---|---|

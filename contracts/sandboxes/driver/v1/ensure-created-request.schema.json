@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/driver/v1/ensure-created-request.schema.json",
+  "title": "EnsureCreated request",
+  "description": "Input of EnsureCreated. The allocation key is stable for the sandbox, so a repeat finds the same allocation; the ownership proof is what the driver stamps on it.",
+  "type": "object",
+  "required": [
+    "sandboxId",
+    "operationId",
+    "generation",
+    "runtimeEpoch",
+    "allocationKey",
+    "ownershipProof",
+    "planFingerprint"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "sandboxId": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/sandboxId"
+    },
+    "operationId": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/operationId"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "runtimeEpoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "allocationKey": {
+      "type": "string",
+      "pattern": "^ai-[0-9a-z-]{1,60}$"
+    },
+    "ownershipProof": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/fingerprint"
+    },
+    "planFingerprint": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/fingerprint"
+    },
+    "labels": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/labels"
+    }
+  }
+}

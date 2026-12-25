@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/catalog/v1/target.schema.json",
+  "title": "Target",
+  "description": "A registered instance of an engine: an endpoint and credential by reference, limits and labels. Never a secret value.",
+  "type": "object",
+  "required": [
+    "id",
+    "engine",
+    "enabled"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "engine": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "endpointRef": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "credentialRef": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/credentialName"
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxActive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxResources": {
+          "$ref": "../../common/v1/defs.schema.json#/$defs/resources"
+        }
+      }
+    },
+    "labels": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/labels"
+    }
+  }
+}

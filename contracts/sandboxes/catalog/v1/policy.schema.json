@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/catalog/v1/policy.schema.json",
+  "title": "Sandbox policy",
+  "description": "An engine-neutral isolation, network, cost and lifetime profile; a capability is usable only when a policy allows it.",
+  "type": "object",
+  "required": [
+    "id",
+    "revision",
+    "allowedCapabilities"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "allowedCapabilities": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/capabilities"
+    },
+    "allowedNetworkIntents": {
+      "type": "array",
+      "items": {
+        "$ref": "../../common/v1/defs.schema.json#/$defs/networkIntent"
+      },
+      "uniqueItems": true
+    },
+    "maxTtlSeconds": {
+      "type": "integer",
+      "minimum": 60
+    },
+    "maxResources": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/resources"
+    }
+  }
+}

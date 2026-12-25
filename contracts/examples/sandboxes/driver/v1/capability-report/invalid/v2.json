@@ -1,0 +1,9 @@
+{
+  "targetId": "t",
+  "engine": "fake",
+  "driverVersion": "1",
+  "contractVersion": "v2",
+  "observedAt": "2026-12-24T10:00:00Z",
+  "validUntil": "2026-12-24T10:00:00Z",
+  "features": []
+}

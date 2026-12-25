@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/sandboxes/http/v1/resolved-plan.schema.json",
+  "title": "Resolved plan",
+  "description": "Answer of POST /v1/sandbox-plans and the plan pinned on a sandbox: revisions, target, variant, effective capabilities and the rejected variants with reasons. Never a secret.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "classRef",
+    "templateRef",
+    "targetId",
+    "engine",
+    "variantId",
+    "mode",
+    "capabilities",
+    "policyDigest",
+    "ttlSeconds",
+    "fingerprint"
+  ],
+  "properties": {
+    "classRef": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/pinnedRef"
+    },
+    "templateRef": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/pinnedRef"
+    },
+    "targetId": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "engine": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "variantId": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+    },
+    "mode": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/workloadMode"
+    },
+    "resources": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/resources"
+    },
+    "capabilities": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/capabilities"
+    },
+    "networkIntents": {
+      "type": "array",
+      "items": {
+        "$ref": "../../common/v1/defs.schema.json#/$defs/networkIntent"
+      },
+      "uniqueItems": true
+    },
+    "credentialNames": {
+      "type": "array",
+      "items": {
+        "$ref": "../../common/v1/defs.schema.json#/$defs/credentialName"
+      },
+      "uniqueItems": true
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 256
+      }
+    },
+    "policyDigest": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/fingerprint"
+    },
+    "maxTtlSeconds": {
+      "type": "integer",
+      "minimum": 60
+    },
+    "ttlSeconds": {
+      "type": "integer",
+      "minimum": 60
+    },
+    "fingerprint": {
+      "$ref": "../../common/v1/defs.schema.json#/$defs/fingerprint"
+    },
+    "rejected": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "variantId",
+          "code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "variantId": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+          },
+          "targetId": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/slug"
+          },
+          "code": {
+            "enum": [
+              "EngineNotAllowed",
+              "TargetDisabled",
+              "TargetMismatch",
+              "CapabilityNotDeclared",
+              "CapabilityNotConfirmed",
+              "CapabilityNotAllowed",
+              "ReportStale",
+              "NativeTemplateOverride",
+              "CapacityExhausted",
+              "ResourcesAboveLimit"
+            ]
+          },
+          "capability": {
+            "$ref": "../../common/v1/defs.schema.json#/$defs/capability"
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      }
+    }
+  }
+}

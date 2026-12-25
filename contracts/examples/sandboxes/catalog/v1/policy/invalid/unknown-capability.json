@@ -1,0 +1,7 @@
+{
+  "id": "p",
+  "revision": 1,
+  "allowedCapabilities": [
+    "root.shell"
+  ]
+}
