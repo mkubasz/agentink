@@ -138,7 +138,7 @@ class FakeElement {
   replaceChildren(...nodes) {
     this.children = [];
     this._text = '';
-    this.append(...nodes);
+    this.append(...nodes.map((n) => n ?? String(n))); // as a browser does
   }
 
   addEventListener(type, fn) {
@@ -1060,6 +1060,46 @@ test('orders: a prompt nobody scored says so, and an old score is called old', a
     ord = makeOrder({ pipeline: { stage: 1, feedback_log: [] } });
     await env.ctrl.load();
     assert.match(env.doc.getElementById('orders-detail-col').textContent, /old score: 91/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('orders: the text that a change replaced can be read in the history, and is not lost by a save', async () => {
+  let ord = makeOrder();
+  ord.history = [{ ver: 'v4', score: 0, note: 'Improvement, change 1', at: '' }, { ver: 'v3', score: 91, note: 'Initial', at: '', prompt: 'the old\n\trules\u202e\u0007' }];
+  const puts = [];
+  const env = setupEnv({
+    storageInitial: { [ORDERS_MIGRATED_KEY]: '1' },
+    apiFetch: async (_path, opts = {}) => {
+      if (opts.method !== 'PUT') return { initialized: true, orders: [ord] };
+      puts.push(JSON.parse(opts.body));
+      ord = { ...ord, ...puts.at(-1) };
+      return { order: ord };
+    },
+  });
+  try {
+    await env.ctrl.load();
+    const texts = () => env.doc.querySelectorAll('pre').map((n) => n.textContent).filter((x) => x.includes('the old'));
+    assert.deepEqual(texts(), ['the old\n\trules‹U+202E›␇']);
+    assert.match(env.doc.root.textContent, /Text of v3/);
+    assert.doesNotMatch(env.doc.root.textContent, /Text of v4/);
+    env.doc.querySelectorAll('button').find((b) => /new version/i.test(b.textContent)).click();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(puts[0].history.find((h) => h.ver === 'v3').prompt, 'the old\n\trules\u202e\u0007');
+    assert.equal(texts().length, 1);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('orders: when they cannot be read, the panel says so and nothing else', async () => {
+  const env = setupEnv({ apiFetch: async () => { throw new Error('the hub is away'); } });
+  try {
+    await env.ctrl.load();
+    const col = env.doc.getElementById('orders-detail-col');
+    assert.match(col.textContent, /the hub is away|Could not reach/);
+    assert.doesNotMatch(col.textContent, /null/);
   } finally {
     env.cleanup();
   }

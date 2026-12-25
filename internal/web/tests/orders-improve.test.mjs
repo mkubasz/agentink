@@ -440,6 +440,17 @@ test('a reason being written is not lost when something changes elsewhere', asyn
   assert.ok(w.calls.length > before, 'what was missed is read afterwards');
 });
 
+test('what changed while a reason was written is read when another run is chosen', async (t) => {
+  const w = await open(t, { runs: [run(), run({ id: 'R2', title: 'Second' })] });
+  button(w.proposal(1), 'Reject…').listeners.click();
+  w.ctrl.onHubEvent({ subject: 'improve/R2' });
+  await settled();
+  const before = w.calls.length;
+  await all(w.root, (n) => n.dataset.run === 'R2')[0].listeners.click();
+  await settled();
+  assert.deepEqual(w.calls.slice(before).map((c) => c.url), ['/v1/improve/runs', '/v1/improve/runs/R2']);
+});
+
 test('a reason stays in its field when the hub refuses it', async (t) => {
   const w = await open(t, { on: (c) => (c.url.endsWith('/reject') ? failed(500, 'the disk is full') : undefined) });
   button(w.proposal(1), 'Reject…').listeners.click();
@@ -449,6 +460,65 @@ test('a reason stays in its field when the hub refuses it', async (t) => {
   assert.equal(area().value, 'one handle is enough');
   assert.equal(button(w.proposal(1), 'Reject').disabled, false, 'it can be sent again');
   has(w.proposal(1).textContent, 'the disk is full');
+});
+
+test('stopping says what became of the run, and the focus stays with it', async (t) => {
+  for (const [state, label, over, words] of [
+    ['running', 'Stop', 'stopped', 'The run is stopped.'], ['waiting', 'Close without the rest', 'closed', 'The run is closed.'],
+  ]) {
+    const w = await open(t, {
+      runs: [run({ state })],
+      on: (c, world) => { if (c.url.endsWith('/stop')) world.runs = [run({ state: over })]; return undefined; },
+    });
+    button(w.root, label).focus();
+    await button(w.root, label).listeners.click();
+    assert.equal(w.note(), words);
+    assert.equal(globalThis.document.activeElement?.dataset.run, 'R1', 'the button is gone, the run is not');
+  }
+  const w = await open(t, { on: (c) => (c.url.endsWith('/stop') ? failed(500, 'the disk is full') : undefined) });
+  await button(w.root, 'Close without the rest').listeners.click();
+  assert.equal(w.note(), 'the disk is full');
+  assert.equal(globalThis.document.activeElement, button(w.root, 'Close without the rest'));
+});
+
+test('a reason for one change stays when another one is accepted', async (t) => {
+  const w = await open(t, {
+    on: (c) => (c.url.endsWith('/accept') ? { run: run({ proposals: [run().proposals[0], proposal(2, 'x', 'y', { state: 'accepted' })] }) } : undefined),
+  });
+  button(w.proposal(1), 'Reject…').listeners.click();
+  const area = () => all(w.proposal(1), (n) => n.tagName === 'TEXTAREA')[0];
+  area().listeners.input({ target: { value: 'one handle is enough' } });
+  await button(w.proposal(2), 'Accept').listeners.click();
+  assert.equal(area()?.value, 'one handle is enough');
+  has(w.proposal(2).textContent, 'accepted');
+  assert.equal(globalThis.document.activeElement?.attributes.id, 'improve-change-2');
+});
+
+test('the map keeps its focus and its place when it is drawn again', async (t) => {
+  const w = await open(t, { runs: [run(), run({ id: 'R2', title: 'Second' })] });
+  const frame = () => all(w.root, (n) => n.attributes.class === 'improve-map-frame')[0];
+  const before = frame();
+  before.scrollLeft = 120;
+  before.scrollTop = 40;
+  before.focus();
+  await w.ctrl.load();
+  assert.notEqual(frame(), before);
+  assert.equal(globalThis.document.activeElement, frame());
+  assert.deepEqual([frame().scrollLeft, frame().scrollTop], [120, 40]);
+  await all(w.root, (n) => n.dataset.run === 'R2')[0].listeners.click();
+  assert.equal(frame().scrollLeft, undefined, 'another run starts at its beginning');
+});
+
+test('why a run failed is said in the language of the panel', async (t) => {
+  for (const [error, pl] of [
+    ['the judge, before: sonnet did not answer in 10m0s', 'Ocena przed zmianami: sonnet nie odpowiada od 10m0s'],
+    ['the writer: opus gave no answer that can be read, twice: there is no JSON in it', 'Pisanie zmian: opus: dwa razy odpowiedź, której nie da się odczytać: there is no JSON in it'],
+    ['the golden test "gt-1", after: opus answered with more than 256 KB', 'Złoty test "gt-1", po zmianach: opus: odpowiedź ma ponad 256 KB'],
+    ['the judge, after: on the decisions kept from it: opus: claude exited: no credit', 'Ocena po zmianach: na odłożonych decyzjach: opus: claude exited: no credit'],
+  ]) {
+    has((await open(t, { lang: 'pl', runs: [run({ state: 'failed', error })] })).text(), pl);
+    has((await open(t, { runs: [run({ state: 'failed', error })] })).text(), error);
+  }
 });
 
 test('only runs that wait for the owner are counted for the tab', async (t) => {
@@ -670,6 +740,83 @@ test('what would stop the run is said before it is started', async (t) => {
   await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
   has(w.dialog().textContent, 'the spec is closed');
   lacks(w.dialog().textContent, '3, at most 6');
+});
+
+test('what would stop the run is said in the language of the panel, and nothing is sent', async (t) => {
+  for (const [lang, problem, words] of [
+    ['pl', 'a spec in a run is at most 64 KB, this one has 80', 'Spec w przebiegu może mieć najwyżej 64 KB, ten ma 80.'],
+    ['pl', "a spec's extra file in a run is at most 64 KB, this one has 80", 'Dodatkowy plik speca w przebiegu może mieć najwyżej 64 KB, ten ma 80.'],
+    ['pl', 'there is no text to improve', 'Nie ma tekstu do ulepszenia.'],
+    ['pl', 'SHOP-7 is closed, a run improves open specs', 'SHOP-7 jest zamknięty, a przebieg ulepsza tylko otwarte specy.'],
+    ['pl', 'shop has no decision of yours to judge by yet', 'W projekcie shop nie ma jeszcze Twojej decyzji'],
+    ['pl', 'specflow: spec not found', 'Nie ma już tego speca.'],
+    ['pl', 'specflow: the folder is not a checkout of the project', 'Ten folder nie jest kopią roboczą projektu.'],
+    ['en', 'specflow: spec not found', 'This run cannot start: spec not found'],
+  ]) {
+    const w = await open(t, { lang, preview: { ...PREVIEW, problem } });
+    await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+    has(w.dialog().textContent, words);
+    assert.equal(field(w, 'improve-start').disabled, false, 'the button says why, it is not dead');
+    await submit(w);
+    assert.deepEqual(w.sent(), []);
+    has(w.dialog().textContent, words);
+  }
+});
+
+test('nothing is sent while it is not known what it would be', async (t) => {
+  let hold;
+  const w = await open(t, { on: (c) => (c.url.startsWith('/v1/improve/preview') ? new Promise((done) => { hold = () => done(PREVIEW); }) : undefined) });
+  const opened = w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+  await settled();
+  await submit(w);
+  assert.deepEqual(w.sent(), []);
+  has(w.dialog().textContent, 'Not started');
+  hold();
+  await opened;
+  lacks(w.dialog().textContent, 'Not started');
+  await submit(w);
+  assert.equal(w.sent().length, 1);
+});
+
+test('models that cannot be read stay said, and nothing is started without them', async (t) => {
+  const w = await open(t, { on: (c) => (c.url === '/v1/improve/settings' ? failed(500, 'the disk is full') : undefined) });
+  await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+  has(w.dialog().textContent, 'The models could not be read (the disk is full)', '23');
+  await submit(w);
+  assert.deepEqual(w.sent(), []);
+  has(w.dialog().textContent, 'The models could not be read');
+});
+
+test('the folders of one spec are not offered for another, and stay when one of them cannot be read', async (t) => {
+  let hold;
+  const w = await open(t, {
+    on: (c) => {
+      if (c.url.includes('spec_id=FARM-1')) return new Promise((done) => { hold = () => done({ ...PREVIEW, folder: '/work/farm', folders: [{ folder: '/work/farm' }] }); });
+      return c.url.includes('folder=%2Fwork%2Fshop') ? failed(500, 'the disk is full') : undefined;
+    },
+  });
+  await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+  await change(field(w, 'improve-folder'), '/work/shop');
+  has(w.dialog().textContent, 'the disk is full');
+  assert.equal(field(w, 'improve-folder').value, '/work/shop', 'another folder can still be chosen');
+  await change(field(w, 'improve-project'), 'farm');
+  assert.equal(field(w, 'improve-folder'), undefined);
+  lacks(w.dialog().textContent, 'the disk is full');
+  hold();
+  await settled();
+  assert.deepEqual(field(w, 'improve-folder').children.map((o) => o.attributes.value), ['/work/farm']);
+  field(w, 'improve-spec').listeners.change({ target: { value: 'FARM-1' } });
+  assert.equal(field(w, 'improve-folder'), undefined);
+});
+
+test('a new run on a spec that was closed since says that it opened another one', async (t) => {
+  const w = await open(t);
+  await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-1' });
+  has(w.dialog().textContent, 'SHOP-1 is not open any more. This is SHOP-7.');
+  await change(field(w, 'improve-spec'), 'SHOP-7');
+  lacks(w.dialog().textContent, 'SHOP-1 is not open');
+  await w.ctrl.openDialog({ project: 'shop' });
+  lacks(w.dialog().textContent, 'not open any more');
 });
 
 test('a prompt is saved before a run on it, and its golden tests are counted', async (t) => {

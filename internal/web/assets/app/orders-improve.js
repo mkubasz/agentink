@@ -114,7 +114,10 @@ const STR = {
     starting: 'Starting…',
     startFailed: (why) => `The run did not start: ${why}`,
     choose: 'Choose what should be improved.',
-    settingsUnread: (why) => `The models could not be read: ${why}`,
+    settingsUnread: (why) => `The models could not be read (${why}). Close this window and open it again.`,
+    wait: 'Not started: the hub has not said yet what would be sent.',
+    otherSpec: (was, now) => `${was} is not open any more. ${now ? `This is ${now}.` : 'Choose another one.'}`,
+    stopped: 'The run is stopped.', closed: 'The run is closed.',
   },
   pl: {
     runs: 'Przebiegi',
@@ -212,7 +215,10 @@ const STR = {
     starting: 'Uruchamiam…',
     startFailed: (why) => `Przebieg nie ruszył: ${why}`,
     choose: 'Wybierz, co ulepszyć.',
-    settingsUnread: (why) => `Nie udało się odczytać modeli: ${why}`,
+    settingsUnread: (why) => `Nie udało się odczytać modeli (${why}). Zamknij to okno i otwórz je ponownie.`,
+    wait: 'Nie uruchomiono: hub jeszcze nie powiedział, co byłoby wysłane.',
+    otherSpec: (was, now) => `${was} nie jest już otwarty. ${now ? `To jest ${now}.` : 'Wybierz inny.'}`,
+    stopped: 'Przebieg jest zatrzymany.', closed: 'Przebieg jest zamknięty.',
   },
 };
 
@@ -232,7 +238,9 @@ export function companiesOf(models, and) {
 
 const nameOfModel = (m) => (m ? `${m.model} (${m.provider})` : '');
 /* What the hub refused, without the name of its error. */
-const hubWords = (err) => clean(formatHubError(err)).replace(/^orders: conflict: /, '');
+const hubWords = (err) => clean(formatHubError(err)).replace(/^orders: (?:conflict: |validation error: )?(?:specflow: )?/, '');
+/* The same for words the hub gives without that name. */
+const hubSays = (words) => hubWords(new Error(`orders: ${words}`));
 const keyOf = (m) => (m ? `${m.provider}/${m.model}` : '');
 
 function roundsLine(t, rounds) {
@@ -269,7 +277,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
   let failure = '';
   let chosen = ''; // the run on the screen
   let run = null; // the same with its text and cases
-  let form = null; // a reason being written: n, reason, sending
+  let form = null; // a reason being written: n, reason
   let refused = null; // the last decision the hub refused: n, words
   let picked = ''; // the node of the map that was clicked
   let busy = false; // an answer of the owner is on its way
@@ -357,7 +365,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     refused = null;
     picked = '';
     say('');
-    await read();
+    await (missed ? load() : read());
   }
 
   function onHubEvent() {
@@ -368,11 +376,14 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
 
   function draw() {
     const held = document.activeElement?.dataset?.place;
+    const frame = places.get('map');
+    const seen = frame && frame.dataset.of === run?.id ? [frame.scrollLeft, frame.scrollTop] : null;
     places = new Map();
     const t = text();
     setChildren(root, said, failure ? el('div', { class: 'check-head' }, el('span', { class: 'form-error' }, t.unread(failure)), press('again', t.again, 'btn-quiet', () => load())) : null,
       ...body(t));
-    if (held && places.has(held)) places.get(held).focus();
+    if (seen && places.has('map')) [places.get('map').scrollLeft, places.get('map').scrollTop] = seen;
+    if (held && places.has(held)) places.get(held).focus({ preventScroll: true });
   }
 
   function body(t) {
@@ -411,7 +422,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
           el('div', { class: 'meta-row' }, statePill(t, run),
             run.state === 'running' && t.steps[run.step] ? el('span', { class: 'mono-meta' }, t.steps[run.step]) : null)),
         end ? press('stop', end, 'btn-quiet', stop, { disabled: busy }) : null),
-      run.error ? el('p', { class: 'form-error' }, clean(run.error)) : null,
+      run.error ? el('p', { class: 'form-error' }, hubSays(run.error)) : null,
       factList(facts),
       counts(t),
       partlyTaken() ? el('div', { class: 'check-note' }, el('p', {}, t.partly), press('rerun', t.rerun, 'btn-quiet', () => openDialog(sameAgain()))) : null,
@@ -499,7 +510,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
         g.addEventListener('click', () => { picked = b.id; draw(); });
         return g;
       }));
-    return el('div', { class: 'improve-map-frame', tabindex: '0', role: 'group', 'aria-label': t.map }, out);
+    return place('map', el('div', { class: 'improve-map-frame', tabindex: '0', role: 'group', 'aria-label': t.map, dataset: { of: run.id } }, out));
   }
 
   function nodeEntry(t, map, n) {
@@ -579,7 +590,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
   }
 
   function actions(t, p) {
-    const name = { 'aria-describedby': `improve-change-${p.n}`, disabled: busy || Boolean(form?.sending) };
+    const name = { 'aria-describedby': `improve-change-${p.n}`, disabled: busy };
     return el('div', { class: 'order-editor-actions' },
       press(`accept ${p.n}`, t.accept, 'btn-primary', () => decide(p.n, 'accept', undefined, t.accepted(p.n)), name),
       press(`reject ${p.n}`, t.reject, 'btn-quiet', () => {
@@ -616,7 +627,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     let words = done;
     try {
       const got = await post(`/v1/improve/runs/${encodeURIComponent(id)}/proposals/${n}/${what}`, reply);
-      form = null;
+      if (form?.n === n) form = null; // a reason for another change stays
       if (chosen === id && got?.run) run = { ...run, ...got.run };
     } catch (err) {
       words = hubWords(err);
@@ -624,23 +635,27 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     }
     busy = false;
     say(words);
-    if (form) draw(); // the reason stays, to be sent again
+    if (form) draw(); // a reason being written stays
     else await load();
-    if (!form) (places.get(`accept ${n}`) ?? places.get(`change ${n}`) ?? places.get(`run ${id}`))?.focus();
+    if (form?.n !== n) (places.get(`accept ${n}`) ?? places.get(`change ${n}`) ?? places.get(`run ${id}`))?.focus();
   }
 
   async function stop() {
     if (busy) return;
+    const { id, state } = run;
+    let words = state === 'running' ? text().stopped : text().closed;
     busy = true;
     form = null;
     say('');
     try {
-      await post(`/v1/improve/runs/${encodeURIComponent(run.id)}/stop`);
+      await post(`/v1/improve/runs/${encodeURIComponent(id)}/stop`);
     } catch (err) {
-      say(hubWords(err));
+      words = hubWords(err);
     }
     busy = false;
+    say(words);
     await load();
+    (places.get('stop') ?? places.get(`run ${id}`))?.focus();
   }
 
   function droppedView(t) {
@@ -676,11 +691,12 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     const projects = (getProjects?.() ?? []).map((p) => p.slug);
     start = {
       kind, project: projects.includes(project) ? project : projects[0] ?? '', specId, orderId, folder,
-      settings: null, writer: null, judge: null, preview: null, looking: true, error: '', sending: false, seq: 0,
+      settings: null, writer: null, judge: null, preview: null, folders: [], looking: true, error: '', settingsError: '', moved: '', sending: false, seq: 0,
     };
     const mine = start;
     if (kind === 'prompt') start.orderId = orderId || getOrders?.()?.[0]?.id || '';
     fixTarget();
+    if (kind === 'spec' && specId && start.specId !== specId) start.moved = text().otherSpec(specId, start.specId);
     drawDialog();
     byId('improve-dialog').showModal();
     try {
@@ -689,7 +705,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
       mine.writer = pair?.writer ?? null;
       mine.judge = pair?.judge ?? null;
     } catch (err) {
-      mine.error = text().settingsUnread(hubWords(err));
+      mine.settingsError = text().settingsUnread(hubWords(err));
     }
     if (mine !== start) return;
     drawDialog();
@@ -701,6 +717,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     if (!specs.some((s) => s.id === start.specId)) {
       start.specId = specs[0]?.id ?? '';
       start.folder = '';
+      start.folders = [];
     }
   }
 
@@ -710,6 +727,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     const turn = ++mine.seq;
     const target = mine.kind === 'spec' ? mine.specId : mine.orderId;
     mine.preview = null;
+    mine.error = '';
     mine.looking = Boolean(mine.project && target);
     drawFacts();
     if (!mine.looking) return;
@@ -727,7 +745,10 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     mine.preview = preview;
     mine.looking = false;
     mine.error = error;
-    if (mine.kind === 'spec') mine.folder = preview?.folder ?? mine.folder;
+    if (mine.kind === 'spec' && preview) {
+      mine.folder = preview.folder || mine.folder;
+      mine.folders = preview.folders ?? [];
+    }
     drawDialog();
   }
 
@@ -745,6 +766,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
       onChange: () => {
         start.kind = value;
         start.folder = '';
+        start.folders = [];
         if (value === 'prompt' && !start.orderId) start.orderId = getOrders?.()?.[0]?.id ?? '';
         drawDialog();
         return look();
@@ -780,11 +802,14 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
   function specFields(t) {
     const specs = openSpecs(start.project);
     if (!specs.length) return [el('p', { class: 'check-note' }, t.noSpecs)];
-    const folders = start.preview?.folders ?? [];
+    const { folders } = start;
     return [
       select('improve-spec', t.spec, start.specId, specs.map((s) => option(s.id, `${s.id} · ${clean(s.title)}`)), (value) => {
         start.specId = value;
         start.folder = '';
+        start.folders = [];
+        start.moved = '';
+        drawDialog();
         return look();
       }),
       folders.length ? select('improve-folder', t.checkout, start.folder,
@@ -833,9 +858,9 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
         [t.folder, p.folder], [t.file, p.file],
       ] : []),
     ].filter(([, value]) => value);
-    const problem = start.error || (p?.problem ? t.problem(clean(p.problem)) : '');
+    const problem = [start.settingsError, start.error || (p?.problem ? t.problem(hubSays(p.problem)) : '')].filter(Boolean).join(' ');
     const building = ready && p.folders?.find((f) => f.folder === p.folder)?.building;
-    setChildren(factsNode, factList(facts), building ? el('p', { class: 'check-note' }, t.building) : null,
+    setChildren(factsNode, start.moved ? el('p', { class: 'check-note' }, start.moved) : null, factList(facts), building ? el('p', { class: 'check-note' }, t.building) : null,
       el('p', { class: problem ? 'form-error' : 'mono-meta', role: 'status' }, problem || (start.looking ? t.looking : '')));
   }
 
@@ -846,6 +871,12 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     const target = mine.kind === 'spec' ? mine.specId : mine.orderId;
     if (!mine.project || !target) {
       mine.error = text().choose;
+      drawFacts();
+      return;
+    }
+    // Nothing is sent before the owner could read what it is.
+    if (!mine.settings || !mine.preview || mine.preview.problem) {
+      if (mine.settings && !mine.error && !mine.preview?.problem) mine.error = text().wait;
       drawFacts();
       return;
     }

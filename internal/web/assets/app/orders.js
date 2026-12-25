@@ -95,6 +95,7 @@ function normalizeOrder(raw) {
       score: Number.isFinite(Number(h?.score)) ? Number(h.score) : 0,
       note: String(h?.note || ''),
       at: String(h?.at || ''),
+      ...(h?.prompt ? { prompt: String(h.prompt) } : {}), // the text a change replaced
     })),
     pipeline: {
       stage,
@@ -1400,6 +1401,11 @@ export function createOrdersController(ctx = {}) {
               el('span', { class: 'pill pill-muted' }, scoreText(h.score)),
               el('span', {}, clean(h.note)),
               el('span', { class: 'mono-meta' }, h.at),
+              h.prompt
+                ? el('details', { class: 'order-disclosure' },
+                    el('summary', {}, pl ? `Tekst wersji ${h.ver}` : `Text of ${h.ver}`),
+                    el('pre', { class: 'agent-pre' }, spell(h.prompt)))
+                : null,
             ),
           ),
         ),
@@ -1711,15 +1717,15 @@ export function createOrdersController(ctx = {}) {
     if (!ord) {
       root.replaceChildren(
         ...alerts,
-        loadError && !loaded
-          ? null
-          : el(
+        ...(loadError && !loaded
+          ? []
+          : [el(
               'div',
               { class: 'empty-state' },
               pl
                 ? 'Brak rozkazów. Kliknij + Nowy rozkaz, aby utworzyć pierwszy szablon.'
                 : 'No prompt orders yet. Click + New Order to create one.',
-            ),
+            )]),
       );
       return;
     }

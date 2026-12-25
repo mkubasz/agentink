@@ -632,7 +632,6 @@ export const PANEL_I18N = {
     ordersCollection: 'Collection',
     ordersSearchPh: 'Search prompts, tags, roles…',
     newOrder: '+ New Order',
-    rejectFeedback: 'Reject with Feedback',
 
     /* Scout (4-tab .area-views) */
     hScout: 'Scout Expeditions',
@@ -1114,7 +1113,6 @@ export const PANEL_I18N = {
     ordersCollection: 'Kolekcja',
     ordersSearchPh: 'Szukaj promptu, tagu lub roli…',
     newOrder: '+ Nowy rozkaz',
-    rejectFeedback: 'Odrzuć z uwagami',
 
     /* Scout (4-tab .area-views) */
     hScout: 'Wyprawy Scout',

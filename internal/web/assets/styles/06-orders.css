@@ -145,6 +145,11 @@
   gap: 8px;
 }
 
+.order-history-row > .order-disclosure {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
 .diff-line.is-removed {
   background: var(--attention);
   padding: 1px 4px;
