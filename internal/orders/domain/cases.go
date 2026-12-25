@@ -11,9 +11,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/textclip"
 )
 
 // EventProposalDecided says what the owner did with one proposed change.
@@ -47,6 +49,32 @@ type ProposalDecided struct {
 	Why      string `json:"why"`
 }
 
+// DecidedTexts are the texts of a change as the log keeps them, for the runs after
+// it. Of a long one it is the part around the first difference, and says so.
+func DecidedTexts(p api.ImproveProposal) (was, now, why string) {
+	at := 0
+	for at < min(len(p.OldText), len(p.NewText)) && p.OldText[at] == p.NewText[at] {
+		at++
+	}
+
+	from := max(0, at-decidedLead)
+
+	return cutDecided(p.OldText, from), cutDecided(p.NewText, from), cutRunes(p.Why, maxWhyRunes)
+}
+
+func cutDecided(s string, from int) string {
+	if len(s) <= MaxDecidedBytes {
+		return s
+	}
+
+	note := fmt.Sprintf("\n[cut: a part of a text of %d KB]", kilobytes(s))
+	for from > 0 && !utf8.RuneStart(s[from]) {
+		from--
+	}
+
+	return textclip.Head(s[from:], MaxDecidedBytes-len(note)) + note
+}
+
 // The kinds of a case.
 const (
 	CaseRecommended      = "recommended"
@@ -61,6 +89,10 @@ const (
 const (
 	MaxCases     = 60
 	MaxCaseBytes = 96 << 10
+	// MaxDecidedBytes is what the log keeps of each text of a decided change.
+	MaxDecidedBytes = 2 << 10
+	// decidedLead is how much of it stands before the first difference.
+	decidedLead = 300
 )
 
 // ActorUnknown stands for the actor of a round asked at a step nobody recorded.

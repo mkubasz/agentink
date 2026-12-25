@@ -108,6 +108,10 @@ const PL_REFUSAL_RULES = [
   },
   /* orders/improve */
   {
+    match: /^(?:orders: )?the change is written, but not all of it is recorded: (.+)$/is,
+    pl: (m) => `Zmiana jest zapisana, ale nie wszystko udało się odnotować: ${m[1]}`,
+  },
+  {
     match: /orders:.*the text has changed since this run/i,
     pl: 'Tekst zmienił się od tego przebiegu, więc nic nie zapisano. Uruchom nowy przebieg.',
   },

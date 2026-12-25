@@ -153,6 +153,46 @@ func TestEditSpec_OnlyWhatWasAccepted(t *testing.T) {
 	}
 }
 
+// locked is the store and the reader of texts, and knows whether the lock of the
+// writes is held.
+type locked struct {
+	*domain.Store
+
+	*domain.Checks
+
+	held, read bool
+	free       func() string // what the file has when the lock is let go
+	left       string
+}
+
+func (l *locked) LockWrite() { l.Store.LockWrite(); l.held = true }
+
+func (l *locked) UnlockWrite() { l.left, l.held = l.free(), false; l.Store.UnlockWrite() }
+
+func (l *locked) ReadText(ctx context.Context, p api.Project, folder, id string) (domain.SpecText, error) {
+	l.read = l.held
+
+	return l.Checks.ReadText(ctx, p, folder, id)
+}
+
+// A line written to the log at the same moment is not lost: the text is read and
+// written under the lock of all writes to specs.
+func TestEditSpec_ReadsAndWritesUnderTheLock(t *testing.T) {
+	t.Parallel()
+
+	b := openBench(t)
+	l := &locked{Store: b.store, Checks: domain.NewChecks(), free: func() string { return b.read(b.repo) }}
+	h := editspec.New(&b.events, projects{api.Project{Slug: shop, Path: b.repo}}, l, l, nil, nil)
+
+	if _, err := h.Handle(t.Context(), shop, change(b.repo, tea, coffee, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	if !l.read || !strings.Contains(l.left, coffee) || l.held {
+		t.Errorf("read under the lock: %v, still held: %v, written before it was let go:\n%s", l.read, l.held, l.left)
+	}
+}
+
 func (b *bench) checkEvent(hash string) {
 	b.t.Helper()
 

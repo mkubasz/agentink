@@ -167,13 +167,15 @@ test('a proposal may change a node and a place beside it, and a $ in it is only 
   assert.ok(!map.elsewhere.some((e) => e.title === 'Risks'));
 });
 
-test('of a big spec only what changes is drawn, with what it touches', () => {
+test('of a big spec only what changes is drawn, with what it touches, and the view says so', async (t) => {
   const rows = Array.from({ length: 40 }, (_, i) => `| X${i} | Thing ${i} | local | \`just x${i}\` | — |`).join('\n');
   const big = SPEC.replace('| G3 |', `${rows}\n| G3 |`);
   const map = changeMap(run({ text: big }));
   assert.equal(map.partial, true);
   assert.deepEqual(map.nodes.map((n) => n.id), ['D1', '1', 'G1']);
   assert.ok(map.links.every((l) => l.every((id) => map.nodes.some((n) => n.id === id))));
+  has((await open(t, { runs: [run({ text: big })] })).text(), 'The text is big: only what changes is drawn');
+  lacks((await open(t)).text(), 'The text is big');
 });
 
 test('a prompt is its headed parts and the golden tests whose result changed', () => {
@@ -339,8 +341,8 @@ const has = (text, ...parts) => { for (const p of parts) assert.ok(text.includes
 const lacks = (text, ...parts) => { for (const p of parts) assert.ok(!text.includes(p), `${JSON.stringify(p)} is in: ${text}`); };
 
 test('a run says who wrote, who judged, where the text went and what the counts are', async (t) => {
-  const w = await open(t);
-  has(w.text(), 'opus', 'gemini-3.5-flash-lite', 'Anthropic and Google', '/work/shop', 'docs/specs/SHOP-7.md',
+  const w = await open(t, { runs: [run({ left_out: 6 })] });
+  has(w.text(), 'left out: 6', 'opus', 'gemini-3.5-flash-lite', 'Anthropic and Google', '/work/shop', 'docs/specs/SHOP-7.md',
     'Your decisions respected. Before: 7 of 11', 'after, with all the changes: 9 of 11', 'architect 9, analyst 2, in 31 specs', 'held back: 2');
   lacks(w.text(), '%');
   assert.deepEqual(w.waiting, [1], 'the tab learns that one run waits for the owner');
@@ -426,6 +428,9 @@ test('a refusal is said in the language of the panel, without the name of the er
     ['the run is closed already', 'Ten przebieg już się skończył.'],
     ['something else', 'something else'],
   ]) assert.equal(await refusal('pl', words), pl);
+  const w = await open(t, { lang: 'pl', on: (c) => (c.url.endsWith('/accept') ? failed(500, 'the change is written, but not all of it is recorded: orders: order not found') : undefined) });
+  await button(w.proposal(1), 'Przyjmij').listeners.click();
+  assert.equal(w.note(), 'Zmiana jest zapisana, ale nie wszystko udało się odnotować: orders: order not found');
 });
 
 test('reject takes a reason and does not need one', async (t) => {
@@ -814,6 +819,31 @@ test('a refused start keeps the dialog and says why', async (t) => {
   await submit(w);
   assert.equal(w.get('improve-dialog').open, true);
   has(w.dialog().textContent, 'another run is going');
+});
+
+test('a start that fails after its dialog was closed is said in the view', async (t) => {
+  let fail;
+  const w = await open(t, { on: (c) => (c.method === 'POST' ? new Promise((_, no) => { fail = () => no(failed(409, 'another run is going')); }) : undefined) });
+  await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+  const sent = submit(w);
+  await new Promise(setImmediate);
+  w.get('improve-dialog').close();
+  fail();
+  await sent;
+  has(w.note(), 'The run did not start: another run is going');
+});
+
+test('a run that starts does not close a dialog opened after it', async (t) => {
+  let answer;
+  const w = await open(t, { on: (c) => (c.method === 'POST' ? new Promise((yes) => { answer = () => yes({ run: run() }); }) : undefined) });
+  await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+  const sent = submit(w);
+  await new Promise(setImmediate);
+  w.get('improve-dialog').close();
+  await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+  answer();
+  await sent;
+  assert.equal(w.get('improve-dialog').open, true);
 });
 
 test('what would stop the run is said before it is started', async (t) => {

@@ -899,7 +899,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
         kind: mine.kind, project: mine.project, [mine.kind === 'spec' ? 'spec_id' : 'order_id']: target,
         folder: mine.kind === 'spec' && mine.folder ? mine.folder : undefined, writer: model(mine.writer), judge: model(mine.judge),
       });
-      byId('improve-dialog').close();
+      if (mine === start) byId('improve-dialog').close();
       form = null;
       picked = '';
       chosen = got.run.id;
@@ -911,6 +911,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     }
     mine.sending = false;
     if (mine === start && byId('improve-dialog').open) drawDialog();
+    else if (mine.error) say(mine.error);
   }
 
   return {

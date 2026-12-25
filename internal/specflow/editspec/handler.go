@@ -43,6 +43,14 @@ type Texts interface {
 	ReadText(ctx context.Context, proj api.Project, folder, specID string) (domain.SpecText, error)
 }
 
+// Specs are the specs on the board, with the one lock of all writes to their files.
+type Specs interface {
+	LockWrite()
+	UnlockWrite()
+	Workflow(project string) api.ProjectWorkflow
+	UpsertSpec(project string, sp domain.ParsedSpec) domain.ParsedSpec
+}
+
 // IndexUpdater updates DuckDB after a successful write.
 type IndexUpdater interface {
 	UpsertSpec(ctx context.Context, s duckindex.SpecRecord) error
@@ -53,13 +61,13 @@ type Handler struct {
 	bus      Publisher
 	projects Projects
 	texts    Texts
-	store    *domain.Store
+	store    Specs
 	index    IndexUpdater
 	now      func() time.Time
 }
 
 // New wires the slice. now may be nil for the wall clock.
-func New(bus Publisher, projects Projects, texts Texts, store *domain.Store, index IndexUpdater, now func() time.Time) *Handler {
+func New(bus Publisher, projects Projects, texts Texts, store Specs, index IndexUpdater, now func() time.Time) *Handler {
 	if now == nil {
 		now = time.Now
 	}

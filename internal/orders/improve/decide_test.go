@@ -151,6 +151,45 @@ func (b *bench) checkDecided(t *testing.T, run api.ImproveRun) {
 	}
 }
 
+// A long change is not written to the log whole: refused ones are read again by
+// every later run, in the place of the owner's other decisions.
+func TestImprove_DecideAndApply_LongTexts(t *testing.T) {
+	t.Parallel()
+
+	was := strings.Repeat("ż", 4000) + " The door is red." + strings.Repeat(" The cup is blue.", 400)
+	now := strings.Replace(was, "door is red", "door is green", 1)
+
+	b := newBench(t, script(judgedBefore, proposals(t, change{OldText: was, NewText: now, Why: strings.Repeat("because ", 400)}), judgedAfter))
+	b.src.text = strings.Replace(specText, teaTitle, teaTitle+"\n\n"+was, 1)
+
+	run := b.settle(t, b.ended(t, b.start(t, onSpec()).ID), 1, reject, nil)
+	if run.Proposals[0].OldText != was || run.Proposals[0].NewText != now {
+		t.Error("the run itself keeps the whole texts")
+	}
+
+	book, err := b.src.Cases(t.Context(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := book.Select("INK-8").Cases
+
+	i := slices.IndexFunc(cases, func(c domain.Case) bool { return c.Kind == domain.CaseRejected })
+	if i < 0 {
+		t.Fatalf("no refused change: %+v", cases)
+	}
+
+	if why := cases[i].Why; len(why) > 700 || !strings.HasSuffix(why, "…") {
+		t.Errorf("the reason has %d bytes: %s", len(why), why)
+	}
+
+	for text, want := range map[string]string{cases[i].OldText: "The door is red.", cases[i].NewText: "The door is green."} {
+		if len(text) > domain.MaxDecidedBytes || !strings.Contains(text, want) || !strings.HasSuffix(text, "KB]") || strings.ContainsRune(text, '\uFFFD') {
+			t.Errorf("%d bytes, want %q in it and a word on the cut: %s", len(text), want, text)
+		}
+	}
+}
+
 func TestImprove_DecideAndApply_TextChanged(t *testing.T) {
 	t.Parallel()
 

@@ -13,9 +13,11 @@ import (
 // decided is the event of the owner's decision. A rejected change is a case for
 // the runs after this one.
 func decided(run api.ImproveRun, p api.ImproveProposal, decision, reason string, now time.Time) (eventlog.Envelope, error) {
+	was, fresh, why := domain.DecidedTexts(p)
+
 	payload, err := json.Marshal(domain.ProposalDecided{
 		RunID: run.ID, Proposal: p.N, Decision: decision, Reason: reason, SpecID: run.SpecID, OrderID: run.OrderID,
-		OldText: p.OldText, NewText: p.NewText, Why: p.Why,
+		OldText: was, NewText: fresh, Why: why,
 	})
 	if err != nil {
 		return eventlog.Envelope{}, fmt.Errorf("orders: marshal event: %w", err)
