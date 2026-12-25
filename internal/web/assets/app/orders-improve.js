@@ -735,6 +735,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
     const target = mine.kind === 'spec' ? mine.specId : mine.orderId;
     mine.preview = null;
     mine.error = '';
+    mine.notStarted = '';
     mine.looking = Boolean(mine.project && target);
     drawFacts();
     if (!mine.looking) return;
@@ -867,7 +868,7 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
         [t.folder, p.folder], [t.file, p.file], [t.extraFile, p.extra_file],
       ] : []),
     ].filter(([, value]) => value);
-    const problem = [start.settingsError, start.error || (p?.problem ? t.problem(hubSays(p.problem)) : '')].filter(Boolean).join(' ');
+    const problem = [start.settingsError, start.notStarted, start.error || (p?.problem ? t.problem(hubSays(p.problem)) : '')].filter(Boolean).join(' ');
     const building = ready && p.folders?.find((f) => f.folder === p.folder)?.building;
     setChildren(factsNode, start.moved ? el('p', { class: 'check-note' }, start.moved) : null, factList(facts), building ? el('p', { class: 'check-note' }, t.building) : null,
       el('p', { class: problem ? 'form-error' : 'mono-meta', role: 'status' }, problem || (start.looking ? t.looking : '')));
@@ -890,9 +891,9 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
       return;
     }
     const model = (m) => (m ? { provider: m.provider, model: m.model } : undefined);
-    let failure = '';
     mine.sending = true;
     mine.error = '';
+    mine.notStarted = '';
     drawDialog();
     try {
       if (mine.kind === 'prompt') await savePrompt?.(target);
@@ -905,17 +906,16 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
       picked = '';
       chosen = got.run.id;
       say('');
-      showRuns?.();
+      showRuns();
       await load();
     } catch (err) {
-      failure = text().startFailed(hubWords(err));
-      mine.error = failure;
+      mine.notStarted = text().startFailed(hubWords(err)); // apart from what a preview says
     }
     mine.sending = false;
     if (mine === start && byId('improve-dialog').open) drawDialog();
-    else if (failure) {
-      say(failure);
-      showRuns?.();
+    else if (mine.notStarted) {
+      say(mine.notStarted);
+      showRuns();
     }
   }
 

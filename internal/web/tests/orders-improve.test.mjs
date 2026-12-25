@@ -853,6 +853,31 @@ test('what stops the text chosen after Start is not said of the run that started
   assert.equal(w.started.length, 1);
 });
 
+test('why a start failed stays in the dialog when a later preview answers, until the next choice', async (t) => {
+  let fail;
+  let show;
+  const w = await open(t, {
+    on: (c) => {
+      if (c.method === 'POST') return new Promise((_, no) => { fail = () => no(failed(409, 'another run is going')); });
+      return c.url.includes('folder=%2Fwork%2Fshop') ? new Promise((yes) => { show = () => yes({ ...PREVIEW, folder: '/work/shop' }); }) : undefined;
+    },
+  });
+  await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+  const sent = submit(w);
+  await new Promise(setImmediate);
+  const chosen = change(field(w, 'improve-folder'), '/work/shop');
+  await new Promise(setImmediate);
+  fail();
+  await sent;
+  has(w.dialog().textContent, 'another run is going');
+  show();
+  await chosen;
+  has(w.dialog().textContent, 'another run is going', '/work/shop');
+  assert.equal(w.started.length, 0);
+  await change(field(w, 'improve-folder'), '/work/tree');
+  lacks(w.dialog().textContent, 'another run is going');
+});
+
 test('a run that starts does not close a dialog opened after it', async (t) => {
   let answer;
   const w = await open(t, { on: (c) => (c.method === 'POST' ? new Promise((yes) => { answer = () => yes({ run: run() }); }) : undefined) });
