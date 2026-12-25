@@ -1,7 +1,7 @@
 ---
 id: INK-2
 title: Evidence-backed spec flow
-step: developer
+step: qa
 status: doing
 mode: session
 level: high
@@ -9,8 +9,8 @@ branch: main
 repo: agentink
 vault: Tickets/INK-2-evidence-backed-spec-flow
 created: 2026-11-03
-updated: 2026-12-24
-tags: [spec/INK-2, step/developer, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/doing]
+updated: 2026-12-25
+tags: [spec/INK-2, step/qa, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/doing]
 ---
 <!-- spec-card -->
 
@@ -554,3 +554,4 @@ Nie używaj tu `just build`: główny katalog stoi na gałęzi `feat/ink-49-50-m
 - 2026-12-24 19:29 — answered: Q25 = A
 - 2026-12-24 21:43 — 2 questions waiting on the user (Q26, Q27, Inbox round ink2-developer-r2)
 - 2026-12-24 22:18 — answered: Q26 and Q27 = A; part 1 goes to the local main
+- 2026-12-25 03:28 — developer done: da1518d test(web): a start refused and then accepted is not said to have failed
