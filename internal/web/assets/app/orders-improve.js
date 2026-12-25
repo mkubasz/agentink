@@ -868,7 +868,8 @@ export function createImproveController({ el, apiFetch, getProjects, getActivePr
         [t.folder, p.folder], [t.file, p.file], [t.extraFile, p.extra_file],
       ] : []),
     ].filter(([, value]) => value);
-    const problem = [start.settingsError, start.notStarted, start.error || (p?.problem ? t.problem(hubSays(p.problem)) : '')].filter(Boolean).join(' ');
+    const problem = [start.settingsError, start.notStarted, start.error || (p?.problem ? t.problem(hubSays(p.problem)) : '')]
+      .filter(Boolean).map((said) => (/[.!?…]$/.test(said) ? said : `${said}.`)).join(' ');
     const building = ready && p.folders?.find((f) => f.folder === p.folder)?.building;
     setChildren(factsNode, start.moved ? el('p', { class: 'check-note' }, start.moved) : null, factList(facts), building ? el('p', { class: 'check-note' }, t.building) : null,
       el('p', { class: problem ? 'form-error' : 'mono-meta', role: 'status' }, problem || (start.looking ? t.looking : '')));

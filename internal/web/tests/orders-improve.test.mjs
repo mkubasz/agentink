@@ -859,7 +859,7 @@ test('why a start failed stays in the dialog when a later preview answers, until
   const w = await open(t, {
     on: (c) => {
       if (c.method === 'POST') return new Promise((_, no) => { fail = () => no(failed(409, 'another run is going')); });
-      return c.url.includes('folder=%2Fwork%2Fshop') ? new Promise((yes) => { show = () => yes({ ...PREVIEW, folder: '/work/shop' }); }) : undefined;
+      return c.url.includes('folder=%2Fwork%2Fshop') ? new Promise((yes) => { show = () => yes({ ...PREVIEW, folder: '/work/shop', problem: 'there is no text to improve' }); }) : undefined;
     },
   });
   await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
@@ -870,12 +870,33 @@ test('why a start failed stays in the dialog when a later preview answers, until
   fail();
   await sent;
   has(w.dialog().textContent, 'another run is going');
+  await submit(w);
+  has(w.dialog().textContent, 'another run is going. Not started: the hub has not said yet what would be sent.');
+  lacks(w.dialog().textContent, 'sent..');
   show();
   await chosen;
-  has(w.dialog().textContent, 'another run is going', '/work/shop');
+  has(w.dialog().textContent, 'another run is going. This run cannot start: there is no text to improve');
   assert.equal(w.started.length, 0);
   await change(field(w, 'improve-folder'), '/work/tree');
   lacks(w.dialog().textContent, 'another run is going');
+});
+
+test('a start refused and then accepted is not said to have failed', async (t) => {
+  let refused = false;
+  const w = await open(t, {
+    on: (c) => {
+      if (c.method !== 'POST' || refused) return undefined;
+      refused = true;
+      return failed(409, 'another run is going');
+    },
+  });
+  await w.ctrl.openDialog({ project: 'shop', specId: 'SHOP-7' });
+  await submit(w);
+  has(w.dialog().textContent, 'another run is going');
+  await submit(w);
+  assert.equal(w.get('improve-dialog').open, false);
+  assert.equal(w.note(), '');
+  assert.equal(w.started.length, 1);
 });
 
 test('a run that starts does not close a dialog opened after it', async (t) => {
