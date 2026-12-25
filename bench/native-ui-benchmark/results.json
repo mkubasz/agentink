@@ -1,0 +1,114 @@
+{
+ "fluidui": {
+  "first_render_ms": 113,
+  "pss_mb": 179.0,
+  "rss_mb": 195.6,
+  "threads": 28,
+  "processes": 1,
+  "idle_cpu_pct": 0.25,
+  "binary_mb": 46.4,
+  "runs": [
+   {
+    "first_render_ms": 113,
+    "pss_mb": 183.1,
+    "rss_mb": 199.8,
+    "threads": 28,
+    "processes": 1,
+    "idle_cpu_pct": 0.12,
+    "binary_mb": 46.4
+   },
+   {
+    "first_render_ms": 105,
+    "pss_mb": 178.7,
+    "rss_mb": 195.4,
+    "threads": 27,
+    "processes": 1,
+    "idle_cpu_pct": 0.25,
+    "binary_mb": 46.4
+   },
+   {
+    "first_render_ms": 113,
+    "pss_mb": 178.3,
+    "rss_mb": 195.0,
+    "threads": 28,
+    "processes": 1,
+    "idle_cpu_pct": 0.13,
+    "binary_mb": 46.4
+   },
+   {
+    "first_render_ms": 128,
+    "pss_mb": 179.0,
+    "rss_mb": 195.6,
+    "threads": 28,
+    "processes": 1,
+    "idle_cpu_pct": 0.25,
+    "binary_mb": 46.4
+   },
+   {
+    "first_render_ms": 191,
+    "pss_mb": 180.5,
+    "rss_mb": 197.3,
+    "threads": 28,
+    "processes": 1,
+    "idle_cpu_pct": 0.25,
+    "binary_mb": 46.4
+   }
+  ]
+ },
+ "gpui": {
+  "first_render_ms": 1128,
+  "pss_mb": 91.6,
+  "rss_mb": 111.0,
+  "threads": 27,
+  "processes": 1,
+  "idle_cpu_pct": 0.38,
+  "binary_mb": 42.4,
+  "runs": [
+   {
+    "first_render_ms": 1152,
+    "pss_mb": 91.4,
+    "rss_mb": 110.8,
+    "threads": 27,
+    "processes": 1,
+    "idle_cpu_pct": 0.25,
+    "binary_mb": 42.4
+   },
+   {
+    "first_render_ms": 332,
+    "pss_mb": 91.6,
+    "rss_mb": 111.0,
+    "threads": 27,
+    "processes": 1,
+    "idle_cpu_pct": 0.37,
+    "binary_mb": 42.4
+   },
+   {
+    "first_render_ms": 1160,
+    "pss_mb": 91.5,
+    "rss_mb": 110.8,
+    "threads": 27,
+    "processes": 1,
+    "idle_cpu_pct": 0.38,
+    "binary_mb": 42.4
+   },
+   {
+    "first_render_ms": 518,
+    "pss_mb": 91.7,
+    "rss_mb": 111.0,
+    "threads": 27,
+    "processes": 1,
+    "idle_cpu_pct": 0.5,
+    "binary_mb": 42.4
+   },
+   {
+    "first_render_ms": 1128,
+    "pss_mb": 92.5,
+    "rss_mb": 111.9,
+    "threads": 27,
+    "processes": 1,
+    "idle_cpu_pct": 0.5,
+    "binary_mb": 42.4
+   }
+  ]
+ }
+}

@@ -45,6 +45,19 @@ wails-build:
 wails-preview: wails-build
     ./.bin/wails/agentink-wails --preview
 
+# Development build of the Wails window with its MCP automation server (ADR 0047); start it with --mcp. Never packaged.
+wails-mcp-build:
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/agentinkd ./cmd/agentinkd
+    {{go}} -C ui/wails build -tags "production mcp" -o ../../.bin/wails/agentink-wails-mcp ./cmd/agentink
+
+# Start the MCP build on a disposable profile; --mcp binds loopback and prints the endpoint and a one-run token to this terminal.
+wails-mcp: wails-mcp-build
+    ./.bin/wails/agentink-wails-mcp --preview --mcp
+
+# Wails preview with the experimental native FluidUI inbox window beside the web window (--fluidui, or WAILS_EXP_FLUIDUI=1).
+wails-fluidui: wails-build
+    ./.bin/wails/agentink-wails --preview --fluidui
+
 wails-test:
     {{go}} -C ui/wails test -race -count=1 ./...
 

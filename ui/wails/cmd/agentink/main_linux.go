@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"log"
@@ -16,13 +17,23 @@ import (
 
 func main() {
 	preview := flag.Bool("preview", false, "use a disposable hub profile")
+	fluid := flag.Bool("fluidui", false, "also open the experimental native FluidUI inbox window (or set WAILS_EXP_FLUIDUI=1)")
+	mcp := flag.Bool("mcp", false, "run the Wails MCP server on loopback with a token; needs `just wails-mcp-build` (or set WAILS_MCP=1)")
 	flag.Parse()
-	if err := run(*preview); err != nil {
+	info, err := prepareMCP(mcpWanted(*mcp, os.Getenv), mcpBuilt, os.Getenv, func(k, v string) { _ = os.Setenv(k, v) }, systemRandom)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if info.Enabled {
+		log.Printf("MCP endpoint: %s", info.Endpoint)
+		log.Printf("MCP bearer token: %s", info.Token)
+	}
+	if err := run(*preview, fluidUIEnabled(*fluid), info); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(preview bool) error {
+func run(preview, fluid bool, mcp mcpInfo) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -50,9 +61,25 @@ func run(preview bool) error {
 		}
 	}
 	h, err := startHub(filepath.Join(filepath.Dir(exe), "agentinkd"), home)
+	panel := ""
+	var proxy *panelProxy
+	if err == nil {
+		panel = h.url
+		if mcp.Enabled {
+			// The MCP DOM tools need the page to reach the MCP port (see mcpproxy.go).
+			if proxy, err = newPanelProxy(h.url, mcp.Origin); err == nil {
+				panel = proxy.URL()
+			}
+		}
+	}
 	finished := make(chan struct{})
 	shutdown := sync.OnceFunc(func() {
 		close(finished)
+		if proxy != nil {
+			if closeErr := proxy.Close(); closeErr != nil {
+				log.Print(closeErr)
+			}
+		}
 		if h != nil {
 			h.close()
 		}
@@ -78,15 +105,27 @@ func run(preview bool) error {
 		Name: "main", Title: title, URL: "about:blank",
 		StartState: application.WindowStateMaximised,
 	})
+	if fluid {
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		app.OnShutdown(stop)
+		openInboxWindow(ctx, app, h.url)
+	}
 	var once sync.Once
 	window.OnWindowEvent(events.Linux.WindowLoadFinished, func(_ *application.WindowEvent) {
 		once.Do(func() {
 			application.InvokeSync(func() {
-				if !loadPanel(window.NativeWindow(), h.url) {
+				if !loadPanel(window.NativeWindow(), panel) {
 					log.Print("could not configure the Wails WebView")
 					app.Quit()
 				}
 			})
+			if mcp.Enabled {
+				// The panel is a remote page without the Wails runtime, which would announce itself
+				// with wails:runtime:ready; until then ExecJS queues scripts and every MCP DOM tool
+				// times out. Announce it here, after the page is configured (mcpproxy.go).
+				window.HandleMessage("wails:runtime:ready")
+			}
 		})
 	})
 	failure := make(chan error, 1)

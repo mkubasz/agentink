@@ -14,10 +14,16 @@ code is not used here (docs/adr/0003):
 
 Third-party software, with licences:
 
-- `github.com/wailsapp/wails/v3` — optional Linux desktop shell (ADR 0024) — MIT, Copyright 2018-Present Lea Anthony.
-  Indirect modules: `github.com/coder/websocket` (ISC), `github.com/ebitengine/purego` (Apache-2.0),
-  `github.com/go-ole/go-ole` (MIT), `github.com/godbus/dbus/v5` (BSD-2-Clause),
-  `golang.org/x/sys` and `golang.org/x/term` (BSD-3-Clause).
+- `github.com/wailsapp/wails/v3` — optional Linux desktop shell (ADR 0024), with its experimental FluidUI native window
+  (ADR 0049) and MCP development build (ADR 0047) — MIT, Copyright 2018-Present Lea Anthony.
+  Indirect modules: `github.com/coder/websocket` (ISC), `github.com/ebitengine/purego` and
+  `github.com/ebitengine/hideconsole` (Apache-2.0), `github.com/ebitengine/gomobile`, `github.com/srwiley/rasterx`,
+  `github.com/yosida95/uritemplate/v3`, `golang.org/x/{image,oauth2,sync,sys,term,text}` (BSD-3-Clause),
+  `github.com/go-ole/go-ole`, `github.com/charmbracelet/x/ansi`, `github.com/clipperhouse/{displaywidth,stringish,uax29/v2}`,
+  `github.com/google/jsonschema-go`, `github.com/lucasb-eyer/go-colorful`, `github.com/mattn/go-runewidth`,
+  `github.com/modelcontextprotocol/go-sdk`, `github.com/segmentio/{asm,encoding}` (MIT),
+  `github.com/godbus/dbus/v5` (BSD-2-Clause). FluidUI's own third-party code and assets are listed in its
+  `THIRD_PARTY.md` (for example Lucide icons, ISC).
 
 - `gpui-kit`, `gpui-webview` — GPUI window and embedded browser adapter (ADR 0025) — Apache-2.0.
 - `gdk` — GTK display synchronization on Linux (ADR 0025) — MIT.
