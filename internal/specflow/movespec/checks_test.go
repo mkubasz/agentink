@@ -113,7 +113,7 @@ func openShop(t *testing.T, step, flow, plan string) *shop {
 func (s *shop) git(args ...string) {
 	s.t.Helper()
 
-	cmd := exec.CommandContext(s.t.Context(), "git", append([]string{"-C", s.repo, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...) //nolint:gosec // fixed git executable in a test folder
+	cmd := exec.CommandContext(s.t.Context(), "git", append([]string{"-C", s.repo, "-c", "maintenance.auto=false", "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...) //nolint:gosec // fixed git executable in a test folder
 	if out, err := cmd.CombinedOutput(); err != nil {
 		s.t.Fatalf("git %v: %v\n%s", args, err, out)
 	}

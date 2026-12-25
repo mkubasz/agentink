@@ -82,7 +82,8 @@ func openBench(t *testing.T) *bench {
 func (b *bench) git(args ...string) {
 	b.t.Helper()
 
-	args = append([]string{"-C", b.repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
+	// Maintenance after a commit prunes worktrees in the background, also one that is being made.
+	args = append([]string{"-C", b.repo, "-c", "maintenance.auto=false", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
 	if out, err := exec.CommandContext(b.t.Context(), "git", args...).CombinedOutput(); err != nil { //nolint:gosec // fixed git executable in a test folder
 		b.t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
