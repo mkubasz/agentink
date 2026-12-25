@@ -6,7 +6,7 @@ date: 2026-12-24
 # 0500 — Move every Go module to Go 1.28 in one step, after 1.28.0 and a compatible golangci-lint
 
 ## Context
-The repository pins Go 1.27.5 in three modules (`go.mod`, `ui/wails/go.mod`, `e2e/hostprobe/go.mod`), in
+The repository pins Go 1.27.5 in three modules (`go.mod`, `desktop/wails/go.mod`, `e2e/hostprobe/go.mod`), in
 `mise.toml`, in the CI image (`gitlab-ci.yaml`, `golang:1.27.5-bookworm`) and in the hub image
 (`deploy/container/Dockerfile`, `ARG GO_VERSION`). The owner asked to prepare a move to Go 1.28.
 
@@ -22,7 +22,7 @@ the other two modules all pass, also with the language version raised to 1.28. T
    v0.54.0 it reports 0 issues. Upstream tracks this in golangci-lint issue #6964 and says release binaries stay
    on go1.27 until go1.28 is GA. `just lint`, and so `just gate`, cannot pass on 1.28 before that release.
 2. **`go vet` `scannererr`.** A new analyzer flags `bufio.Scanner` loops without a final `Err()`: five SSE
-   readers in `internal/app` tests (not yet fixed; this ADR is a draft without implementation) and `ui/wails/cmd/agentink/hub_linux.go:66`.
+   readers in `internal/app` tests (not yet fixed; this ADR is a draft without implementation) and `desktop/wails/cmd/agentink/hub_linux.go:66`.
 3. **Behaviour defaults that switch on with the `go 1.28` line**: TLS clients check a local UPKI revocation
    cache, and `ProxyFromEnvironment` prefers lower-case proxy variables. Both reach only
    `internal/steward/domain/openai_provider.go`, which uses `http.DefaultTransport`.
@@ -51,7 +51,7 @@ the other two modules all pass, also with the language version raised to 1.28. T
 
 Alternatives considered: bump now to `go1.28rc1` (puts a pre-release in CI and in the hub image and breaks
 `just lint`); bump only the root module (the three modules share mise, CI and the Dockerfile, and a split
-leaves `ui/wails` on an older language than its sidecar); build golangci-lint ourselves against `x/tools`
+leaves `desktop/wails` on an older language than its sidecar); build golangci-lint ourselves against `x/tools`
 v0.54.0 (works today, but makes the gate depend on a private build that upstream does not support); add a
 `toolchain go1.28.0` line and keep `go 1.27.5` (hides the version from mise and CI and downloads toolchains
 silently).

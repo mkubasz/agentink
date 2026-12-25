@@ -40,7 +40,7 @@ selector program nobody asked for).
 - Anything that names the old executables breaks until rebuilt or reinstalled: hooks written by
   `agentink-cli hook install` that name a path, desktop launchers, systemd drop-ins that override `ExecStart`,
   CI scripts. A running `agentink-service` keeps working until restarted.
-- The Tauri sidecar names change (`binaries/agentinkd-<triple>`), so a clean rebuild of `ui/tauri` is required.
+- The Tauri sidecar names change (`binaries/agentinkd-<triple>`), so a clean rebuild of `desktop/tauri` is required.
 - Package contents change (`/usr/bin/agentink-tauri` replaces `/usr/bin/agentink-desktop`). The desktop DEB
   and the Arch package are renamed too, so they declare `Conflicts` and `Replaces` on `agentink-desktop`
   and the package manager removes the old files. `install-user.sh tauri` deletes the old

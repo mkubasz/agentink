@@ -296,9 +296,9 @@ lint and LSP checks, benchmarks, profiling, Delve, and optional SonarQube.
 | `agentinkd` | the hub daemon (HTTP API, event log, missions, sandboxes); systemd unit `agentinkd.service` |
 | `agentink-cli` | the command-line client and agent hooks |
 | `agentink-web` | the web application for Kubernetes only (`deploy/k8s`): `agentinkd` serves the panel to a browser with WebGPU; no local package ([ADR 0046](docs/adr/0046-agentink-web-is-the-kubernetes-web-application.md)) |
-| `agentink-tauri` | desktop shell on Tauri (`ui/tauri`) |
-| `agentink-wails` | desktop shell on Wails (`ui/wails`) |
-| `agentink-gpui` | desktop shell on GPUI (`ui/gpui`) |
+| `agentink-tauri` | desktop shell on Tauri (`desktop/tauri`) |
+| `agentink-wails` | desktop shell on Wails (`desktop/wails`) |
+| `agentink-gpui` | desktop shell on GPUI (`desktop/gpui`) |
 
 See [ADR 0045](docs/adr/0045-agentinkd-and-named-ui-binaries.md).
 
@@ -376,10 +376,10 @@ socket and ephemeral loopback port. It does not connect to your usual hub.
 WebDAV, rendering, agent launch, Rex and Obsidian backup are disabled.
 This is profile isolation, not a filesystem sandbox.
 
-The Cargo build script stages `agentinkd` and `agentink-cli` under `ui/tauri/binaries/`
+The Cargo build script stages `agentinkd` and `agentink-cli` under `desktop/tauri/binaries/`
 for Tauri's `externalBin` and copies them next to the executable. Cross-builds
 require a matching CGO toolchain; Windows IPC is not implemented yet.
-Run `cargo test --locked --manifest-path ui/tauri/Cargo.toml` for Rust tests.
+Run `cargo test --locked --manifest-path desktop/tauri/Cargo.toml` for Rust tests.
 
 ## 🔌 Model Context Protocol (`agentink-cli mcp`)
 

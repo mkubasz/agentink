@@ -441,7 +441,7 @@ Version 2026.11.1 was studied as an optional identity provider for Server, not a
 
 - `.bin/`: local binaries (git-ignored),
 - `.artifacts/`: packages and release artefacts,
-- `ui/tauri/target/`: Tauri build output.
+- `desktop/tauri/target/`: Tauri build output.
 
 == Workflow
 

@@ -441,7 +441,7 @@ Wersję 2026.11.1 zbadano jako opcjonalnego dostawcę tożsamości dla Server, n
 
 - `.bin/`: lokalne binarki (ignorowane przez git),
 - `.artifacts/`: paczki i artefakty wydań,
-- `ui/tauri/target/`: wyniki budowy Tauri.
+- `desktop/tauri/target/`: wyniki budowy Tauri.
 
 == Przebieg pracy
 

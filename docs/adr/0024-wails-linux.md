@@ -9,7 +9,7 @@ Compare GTK4 window behaviour with the GTK3 Tauri shell in ADR 0041 without
 changing the renderer family, duplicating the panel or replacing Tauri.
 
 ## Decision
-Isolate Wails 3.2 in `ui/wails/go.mod`. Use the same embedded panel and
+Isolate Wails 3.2 in `desktop/wails/go.mod`. Use the same embedded panel and
 offline sidecar flags, with a separate profile and an ephemeral loopback
 port announced by the adjacent `agentinkd`. Register no Go services. Install
 WebKitGTK navigation policy and the desktop marker before loading the panel.

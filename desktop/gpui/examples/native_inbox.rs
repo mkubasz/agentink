@@ -1,5 +1,5 @@
 //! Benchmark fixture for ADR 0048: a native GPUI window with a virtualised list of 200 rows,
-//! the same content as `ui/wails/cmd/fluidui-bench`. No hub and no WebView. Prints the time
+//! the same content as `desktop/wails/cmd/fluidui-bench`. No hub and no WebView. Prints the time
 //! from `main` to the first render once, then runs until the window closes.
 use gpui_kit::*;
 use std::time::Instant;

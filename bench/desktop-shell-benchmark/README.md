@@ -47,7 +47,7 @@ Rozrzut był mały (np. PSS Tauri 233,7–234,7 MB), więc różnice powyżej ki
 ## Powtórzenie
 ```
 DISPLAY=:197 RUNS=5 IDLE=8 python3 bench.py \
-  tauri=ui/tauri/target/release/agentink-tauri \
+  tauri=desktop/tauri/target/release/agentink-tauri \
   wails=bin/wails/agentink-wails \
   gpui=<ścieżka>/agentink-gpui   # obok każdego binarium musi leżeć agentinkd
 ```

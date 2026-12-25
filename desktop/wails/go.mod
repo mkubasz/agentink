@@ -1,4 +1,4 @@
-module github.com/mkubasz/agentink/ui/wails
+module github.com/mkubasz/agentink/desktop/wails
 
 go 1.27.5
 

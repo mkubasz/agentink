@@ -8,7 +8,7 @@ Compare a third window implementation without duplicating the panel or
 coupling the existing builds to the Rust graphics stack.
 
 ## Decision
-Isolate GPUI Kit and gpui-webview in `ui/gpui`. Use Wry with `url` to
+Isolate GPUI Kit and gpui-webview in `desktop/gpui`. Use Wry with `url` to
 restrict navigation to the adjacent hub's announced loopback origin. Do not
 provide an IPC bridge or open secondary windows. Use `dirs` for persistent
 data, `tempfile` for preview sessions and `rustix` for Unix termination.

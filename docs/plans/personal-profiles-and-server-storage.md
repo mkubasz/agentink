@@ -36,7 +36,7 @@ Use standard home-directory defaults for unset data, config, state and cache var
 
 ## 3. Share the hub without sharing accounts
 
-Update `cmd/agentinkd/`, `cmd/agentink-cli/` and `ui/tauri/` to verify owner, profile, capabilities and API version over private IPC. Lock the actual data directory before replacing an endpoint or opening writable storage. Bound startup waits and report incompatible instances without creating an empty profile. Use authenticated browser sessions and a dynamically assigned Personal loopback port; port discovery alone is not authorization.
+Update `cmd/agentinkd/`, `cmd/agentink-cli/` and `desktop/tauri/` to verify owner, profile, capabilities and API version over private IPC. Lock the actual data directory before replacing an endpoint or opening writable storage. Bound startup waits and report incompatible instances without creating an empty profile. Use authenticated browser sessions and a dynamically assigned Personal loopback port; port discovery alone is not authorization.
 
 **Proof:** race two launches with different socket paths against one data root. Verify one writer, shared project visibility, uninterrupted Web access after Desktop exits, and refusal of cross-account HTTP and IPC access. Confirm preview leaves the default profile untouched. Apply the same tests before enabling Wails or GPUI reuse.
 

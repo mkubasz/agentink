@@ -30,19 +30,19 @@ packages:
 # Build the optional GPUI Kit window and its private copy of the hub.
 gpui-build:
     {{go}} build -ldflags "{{ldflags}}" -o .bin/gpui/agentinkd ./cmd/agentinkd
-    cargo build --locked --manifest-path ui/gpui/Cargo.toml --target-dir ui/gpui/target
-    install -m755 ui/gpui/target/debug/agentink-gpui .bin/gpui/agentink-gpui
+    cargo build --locked --manifest-path desktop/gpui/Cargo.toml --target-dir desktop/gpui/target
+    install -m755 desktop/gpui/target/debug/agentink-gpui .bin/gpui/agentink-gpui
 
 gpui-preview: gpui-build
     ./.bin/gpui/agentink-gpui --preview
 
 gpui-test: gpui-build
-    cargo test --locked --manifest-path ui/gpui/Cargo.toml --target-dir ui/gpui/target -- --include-ignored
+    cargo test --locked --manifest-path desktop/gpui/Cargo.toml --target-dir desktop/gpui/target -- --include-ignored
 
 # Build the optional Linux Wails window and its private copy of the hub.
 wails-build:
     {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/agentinkd ./cmd/agentinkd
-    {{go}} -C ui/wails build -tags production -o ../../.bin/wails/agentink-wails ./cmd/agentink
+    {{go}} -C desktop/wails build -tags production -o ../../.bin/wails/agentink-wails ./cmd/agentink
 
 wails-preview: wails-build
     ./.bin/wails/agentink-wails --preview
@@ -50,7 +50,7 @@ wails-preview: wails-build
 # Development build of the Wails window with its MCP automation server (ADR 0047); start it with --mcp. Never packaged.
 wails-mcp-build:
     {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/agentinkd ./cmd/agentinkd
-    {{go}} -C ui/wails build -tags "production mcp" -o ../../.bin/wails/agentink-wails-mcp ./cmd/agentink
+    {{go}} -C desktop/wails build -tags "production mcp" -o ../../.bin/wails/agentink-wails-mcp ./cmd/agentink
 
 # Start the MCP build on a disposable profile; --mcp binds loopback and prints the endpoint and a one-run token to this terminal.
 wails-mcp: wails-mcp-build
@@ -61,15 +61,15 @@ wails-fluidui: wails-build
     ./.bin/wails/agentink-wails --preview --fluidui
 
 wails-test:
-    {{go}} -C ui/wails test -race -count=1 ./...
+    {{go}} -C desktop/wails test -race -count=1 ./...
 
 # Build the Tauri shell and stage matching Go binaries without replacing .bin/agentinkd.
 tauri-build:
-    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --manifest-path ui/tauri/Cargo.toml
+    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --manifest-path desktop/tauri/Cargo.toml
 
 # Open an isolated, disposable AgentInk preview, never the live profile.
 tauri-preview: tauri-build
-    AGENTINK_BUILD_VERSION="{{version}}" cargo run --locked --manifest-path ui/tauri/Cargo.toml -- --preview
+    AGENTINK_BUILD_VERSION="{{version}}" cargo run --locked --manifest-path desktop/tauri/Cargo.toml -- --preview
 
 # Build all three desktop shells: Tauri, GPUI and Wails.
 desktop-build: tauri-build gpui-build wails-build
@@ -80,7 +80,7 @@ desktop-preview: desktop-build
     set -u
     pids=()
     trap 'kill "${pids[@]}" 2>/dev/null; wait; exit 0' INT TERM
-    AGENTINK_BUILD_VERSION="{{version}}" ./ui/tauri/target/debug/agentink-tauri --preview & pids+=($!)
+    AGENTINK_BUILD_VERSION="{{version}}" ./desktop/tauri/target/debug/agentink-tauri --preview & pids+=($!)
     ./.bin/gpui/agentink-gpui --preview & pids+=($!)
     ./.bin/wails/agentink-wails --preview & pids+=($!)
     wait
@@ -101,8 +101,8 @@ release-mac:
     mkdir -p .artifacts/release/mac .artifacts/install/mac
     {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/agentinkd ./cmd/agentinkd
     {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/agentink-cli ./cmd/agentink-cli
-    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
-    install -m755 ui/tauri/target/release/agentink-tauri .artifacts/release/mac/
+    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path desktop/tauri/Cargo.toml
+    install -m755 desktop/tauri/target/release/agentink-tauri .artifacts/release/mac/
     install -m755 installer/common/install-release.sh .artifacts/install/mac/
 
 # Native Windows release: run from Git Bash on Windows (needs MinGW-w64 for duckdb CGO).
@@ -111,8 +111,8 @@ release-windows:
     mkdir -p .artifacts/release/windows .artifacts/install/windows
     {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/agentinkd.exe ./cmd/agentinkd
     {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/agentink-cli.exe ./cmd/agentink-cli
-    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
-    install -m755 ui/tauri/target/release/agentink-tauri.exe .artifacts/release/windows/
+    AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path desktop/tauri/Cargo.toml
+    install -m755 desktop/tauri/target/release/agentink-tauri.exe .artifacts/release/windows/
     install -m755 installer/common/install-release.sh .artifacts/install/windows/
 
 # Install the release binaries for this machine's platform into ~/.local/bin.

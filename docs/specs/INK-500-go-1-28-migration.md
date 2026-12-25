@@ -16,7 +16,7 @@ tags: [spec/INK-500, area/platform, area/tooling]
 # INK-500 — Migrate every Go module to Go 1.28
 
 ## Summary
-Move the root module, `ui/wails` and `e2e/hostprobe`, and every toolchain pin (mise, CI image, hub
+Move the root module, `desktop/wails` and `e2e/hostprobe`, and every toolchain pin (mise, CI image, hub
 Dockerfile, `.bin/go-tools`), from Go 1.27.5 to Go 1.28.0 in one step. **Go 1.28 is not released yet**
 (draft notes, expected February 2027); the study ran the tree on `go1.28rc1` and found no language or library
 break, one tooling blocker (golangci-lint cannot read the new export data before a go1.28-built release) and
@@ -46,7 +46,7 @@ waits for the right moment.
 4. **Tooling.** `justfile` `go-tools`: golangci-lint to the first release built with go1.28 whose
    `golang.org/x/tools` is v0.54.0 or later; rebuild gopls, dlv and benchstat with go1.28 and move their pins
    if their release notes require it.
-5. **Wails.** The `scannererr` finding at `ui/wails/cmd/agentink/hub_linux.go:66` is fixed on the Wails 3.2
+5. **Wails.** The `scannererr` finding at `desktop/wails/cmd/agentink/hub_linux.go:66` is fixed on the Wails 3.2
    branch (INK-51): the scanner's error is logged after the loop.
 6. **Defaults accepted.** UPKI revocation checks, lower-case proxy precedence and the new `net/http` pool
    apply from the `go 1.28` line; no `GODEBUG` override.
@@ -69,7 +69,7 @@ One round, recommended answer first. Not answered yet; the plan proceeds with th
    c. Now, on `go1.28rc1`, in a branch that is not merged until GA.
 2. **Which `go` line?**
    a. (Recommended) `go 1.28.0` in all three modules, no `toolchain` line.
-   b. `go 1.28.0` only in the root module; `ui/wails` and `e2e/hostprobe` stay on 1.27.5 until they need it.
+   b. `go 1.28.0` only in the root module; `desktop/wails` and `e2e/hostprobe` stay on 1.27.5 until they need it.
 3. **New TLS and proxy defaults for the OpenAI-compatible provider?**
    a. (Recommended) Accept them (UPKI revocation on, lower-case proxy variables win).
    b. Keep 1.27 behaviour with `GODEBUG=tlsupki=0` until a later decision.
@@ -88,14 +88,14 @@ One round, recommended answer first. Not answered yet; the plan proceeds with th
 2. **Tool pins.** Bump golangci-lint (and gopls, dlv, benchstat if needed) in `justfile` `go-tools`; run
    `just go-tools` with Go 1.28.0 so `.bin/go-tools` is rebuilt; `just lint` must report 0 issues on the
    unchanged code.
-3. **The bump, one commit.** `go 1.28.0` in `go.mod`, `ui/wails/go.mod`, `e2e/hostprobe/go.mod`;
+3. **The bump, one commit.** `go 1.28.0` in `go.mod`, `desktop/wails/go.mod`, `e2e/hostprobe/go.mod`;
    `go mod tidy` in each (expect no diff); `mise.toml`; `gitlab-ci.yaml` image; `deploy/container/Dockerfile`
    `GO_VERSION`; `README.md:25` and `docs/technical/desktop-requirements.md:46`; mention the change in
    `docs/research/agentink_stos_i_zaleznosci.md`. The Wails `scannererr` fix is already on the Wails 3.2 branch.
 4. **Verification.** `just gate`, `just race`, `just audit` (`go vet` with the new analyzers), `just e2e`;
-   `go build`, `go vet`, `go test` in `ui/wails` and `e2e/hostprobe`; `docker build -f
+   `go build`, `go vet`, `go test` in `desktop/wails` and `e2e/hostprobe`; `docker build -f
    deploy/container/Dockerfile .`; the CI pipeline on the branch (Linux desktop bundle); a Tauri build
-   (`ui/tauri/build.rs` builds the Go sidecars with `CGO_ENABLED=1`). Restart `agentink-service` and check
+   (`desktop/tauri/build.rs` builds the Go sidecars with `CGO_ENABLED=1`). Restart `agentink-service` and check
    `agentink-cli status --json` reports the new build.
 5. **Close.** ADR 0500 to accepted; this spec to done with the record of what printed.
 
@@ -105,7 +105,7 @@ One round, recommended answer first. Not answered yet; the plan proceeds with th
 | Whole tree builds and tests on the new toolchain | `go build ./...`, `go test ./... -count=1` on 1.28.0 (rc1: pass, 75 packages) |
 | Language 1.28 accepted by all code | build and test with `go 1.28.0` in every `go.mod` (rc1 with `go 1.28rc1`: pass) |
 | No races introduced by the runtime/`net/http` changes | `just race` (rc1: 37 concurrency-heavy packages pass) |
-| New vet analyzers clean | `just audit` in the root module and `go vet ./...` in `ui/wails` |
+| New vet analyzers clean | `just audit` in the root module and `go vet ./...` in `desktop/wails` |
 | Lint policy unchanged and green | `just lint` with the go1.28-built golangci-lint (rc1 + `x/tools` v0.54.0: 0 issues) |
 | Upload limit still answers 413 | `TestApp_AttachmentUploadOverBodyLimitIs413` |
 | CI image and hub image build | GitLab pipeline; `docker build -f deploy/container/Dockerfile .` |

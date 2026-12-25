@@ -16,7 +16,7 @@ tags: [spec/INK-51, area/desktop, area/wails]
 # INK-51 — Wails 3.2 with the built-in MCP server and a FluidUI native shell
 
 ## Summary
-Move the optional Wails shell (`agentink-wails`, `ui/wails`, ADR 0024) from Wails 3.1.0 to **3.2.0**, which
+Move the optional Wails shell (`agentink-wails`, `desktop/wails`, ADR 0024) from Wails 3.1.0 to **3.2.0**, which
 ships two things this project can use: a built-in **MCP server** (compiled in with `-tags mcp`) that lets an
 agent drive and inspect the running window, and **FluidUI**, a native GPU-rendered Go widget toolkit with a
 Wails host that creates no webview. The work is cut into three MVPs so each can be accepted alone.
@@ -31,7 +31,7 @@ Wails host that creates no webview. The work is cut into three MVPs so each can 
   answer with a small spike, not by assumption.
 
 ## What
-**MVP 1 — upgrade.** `ui/wails/go.mod` requires `github.com/wailsapp/wails/v3 v3.2.0` (done:
+**MVP 1 — upgrade.** `desktop/wails/go.mod` requires `github.com/wailsapp/wails/v3 v3.2.0` (done:
 `go build`, `go vet` pass; `purego` moves to 0.11.3). Gate: `just wails-test` and a `just wails-preview` run
 on Pop!_OS 24.04 show the same panel as before.
 

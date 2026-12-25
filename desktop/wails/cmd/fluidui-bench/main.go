@@ -1,5 +1,5 @@
 // Command fluidui-bench is a benchmark fixture for ADR 0048: a native FluidUI window with a
-// list of 200 rows, the same content as ui/gpui/examples/native_inbox.rs. No hub, no
+// list of 200 rows, the same content as desktop/gpui/examples/native_inbox.rs. No hub, no
 // webview. It prints the time from main to the first build of the view, once.
 package main
 

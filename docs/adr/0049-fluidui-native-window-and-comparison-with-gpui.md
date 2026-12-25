@@ -22,7 +22,7 @@ FluidUI support in `agentink-wails` (INK-51) and for a comparison with GPUI, the
 - The same pattern is used for MCP: `--mcp` or `WAILS_MCP=1` in a binary built with `-tags mcp` (ADR 0047).
 - FluidUI is **not** adopted as a replacement for the web panel, and `agentink-gpui` is not changed. The
   decision to go further waits for the open points under Consequences.
-- Dependencies: Wails 3.2.0 pulls 20 more module lines into `ui/wails/go.mod` (all MIT, BSD-3-Clause or
+- Dependencies: Wails 3.2.0 pulls 20 more module lines into `desktop/wails/go.mod` (all MIT, BSD-3-Clause or
   Apache-2.0); they are listed in `ACKNOWLEDGMENTS.md`. The shell binary grows from 15.1 MB to 46.5 MB.
 
 ## Comparison with GPUI

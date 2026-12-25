@@ -27,12 +27,12 @@ build-linux-amd64:
     - export AGENTINK_BUILD_VERSION="${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}"
     - go mod download
     # Tauri's build.rs builds the matching Go service and CLI alongside the shell.
-    - cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
+    - cargo build --locked --release --features custom-protocol --manifest-path desktop/tauri/Cargo.toml
     - mkdir -p dist
     - |
       for binary in agentinkd agentink-cli agentink-tauri; do
-        test -x "ui/tauri/target/release/$binary"
-        install -m 755 "ui/tauri/target/release/$binary" dist/
+        test -x "desktop/tauri/target/release/$binary"
+        install -m 755 "desktop/tauri/target/release/$binary" dist/
       done
     - cp LICENSE ACKNOWLEDGMENTS.md dist/
     - tar -C dist -czf agentink-linux-amd64.tar.gz .

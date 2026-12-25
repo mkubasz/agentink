@@ -33,15 +33,15 @@ This is a requirements draft, not a release record. The target is assumed to be 
 
 ### Framework and repository layout
 
-**Tauri 2 (Rust) is the default shell.** Wails v3 is an optional alternative, not a parallel implementation. Build the Rust shell from `ui/tauri/`. CLI, headless hub and container builds must not require Cargo, Tauri or GUI libraries.
+**Tauri 2 (Rust) is the default shell.** Wails v3 is an optional alternative, not a parallel implementation. Build the Rust shell from `desktop/tauri/`. CLI, headless hub and container builds must not require Cargo, Tauri or GUI libraries.
 
 | Planned path | Responsibility |
 |---|---|
-| `ui/tauri/Cargo.toml`, `ui/tauri/build.rs`, `ui/tauri/tauri.conf.json` | Rust project, build hook and shared Tauri configuration. Use `tauri.linux.conf.json`, `tauri.macos.conf.json` and `tauri.windows.conf.json` for overrides. |
-| `ui/tauri/src/` | Shared entry point, window policy, session lifecycle and sidecar handling. Never open DuckDB in Rust. |
-| `ui/tauri/src/platform/` | Select `linux.rs`, `macos.rs` or `windows.rs` at compile time for native integration only. |
-| `ui/tauri/capabilities/`, `ui/tauri/icons/` | Minimal window permissions and application icons. |
-| `ui/tauri/binaries/` | Generated, untracked target-specific Go executables. |
+| `desktop/tauri/Cargo.toml`, `desktop/tauri/build.rs`, `desktop/tauri/tauri.conf.json` | Rust project, build hook and shared Tauri configuration. Use `tauri.linux.conf.json`, `tauri.macos.conf.json` and `tauri.windows.conf.json` for overrides. |
+| `desktop/tauri/src/` | Shared entry point, window policy, session lifecycle and sidecar handling. Never open DuckDB in Rust. |
+| `desktop/tauri/src/platform/` | Select `linux.rs`, `macos.rs` or `windows.rs` at compile time for native integration only. |
+| `desktop/tauri/capabilities/`, `desktop/tauri/icons/` | Minimal window permissions and application icons. |
+| `desktop/tauri/binaries/` | Generated, untracked target-specific Go executables. |
 | `cmd/agentinkd/`, `cmd/agentink-cli/` | Existing Go hub and CLI sources. Keep private transport selection in the Go platform layer, not the UI. |
 | `internal/web/assets/` | Existing HTML, CSS and JavaScript served by `agentinkd`. Load the verified local origin to preserve same-origin API calls and SSE. Do not maintain a second frontend. |
 | `deploy/linux/`, `deploy/macos/`, `deploy/windows/` | Platform packaging scripts and installer metadata, separate from shell code. |
@@ -169,5 +169,5 @@ Pending architecture review. No packages, live clusters, namespaces or databases
 - 2026-12-18 — Drafted on `develop` at high level: desktop packaging, persistent state, permissions and multi-node deployment cross existing boundaries. Repository draft only; Manager board and ticket not verified.
 - 2026-12-18 — Owner selected Wails v3 for the desktop shell and retained Tauri as an optional alternative. Added the proposed repository layout.
 - 2026-12-18 — Added Wayland coverage for Pop!_OS, Ubuntu and Arch Linux, including separate GNOME and Hyprland checks on Arch.
-- 2026-12-18 — Superseded the Wails-first decision: Tauri 2 under `ui/tauri/` is the default, Wails remains optional. Added macOS and Windows targets and the bundled Go sidecar contract.
+- 2026-12-18 — Superseded the Wails-first decision: Tauri 2 under `desktop/tauri/` is the default, Wails remains optional. Added macOS and Windows targets and the bundled Go sidecar contract.
 - 2026-12-22 — renumbered from INK-14 to INK-40, because `main` uses INK-14 for another spec; earlier commits still say INK-14.

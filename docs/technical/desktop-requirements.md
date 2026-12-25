@@ -43,7 +43,7 @@ Relative to that root, `data/` holds persistent hub state, `data/inkd.lock` prot
 
 ## Building from source
 
-Run `just` from the repository root. The project pins Go **1.27.5** and `just` **1.59.0** in [`mise.toml`](../../mise.toml). Install stable Rust with Cargo, Git and a target-compatible C/C++ toolchain. The [build script](../../ui/tauri/build.rs) sets `CGO_ENABLED=1` for the Go binaries (DuckDB). A Rust target alone is insufficient. First builds need network access or populated dependency caches.
+Run `just` from the repository root. The project pins Go **1.27.5** and `just` **1.59.0** in [`mise.toml`](../../mise.toml). Install stable Rust with Cargo, Git and a target-compatible C/C++ toolchain. The [build script](../../desktop/tauri/build.rs) sets `CGO_ENABLED=1` for the Go binaries (DuckDB). A Rust target alone is insufficient. First builds need network access or populated dependency caches.
 
 | Host | Additional build and packaging dependencies | Commands and output |
 |---|---|---|
@@ -51,12 +51,12 @@ Run `just` from the repository root. The project pins Go **1.27.5** and `just` *
 | macOS | Xcode Command Line Tools (Clang and SDK); native Go and Rust toolchains. | `just release-mac` → `.artifacts/release/mac/` |
 | Windows | Git Bash, Rust MSVC target, Visual Studio C++ Build Tools and Windows SDK, Go-compatible CGO compiler such as MinGW-w64, WebView2. | `just release-windows` → `.artifacts/release/windows/`. IPC limitation still applies. |
 
-`just tauri-build` builds the debug shell; `just tauri-preview` runs a disposable session. `just install-release` installs an already built native release. Linux packaging requires an x86-64 Linux host even though [sidecar staging](../../ui/tauri/src/sidecar.rs) recognizes both `x86_64` and `aarch64` for Linux GNU, Apple Darwin and Windows MSVC. For offline AppImage packaging, `APPIMAGE_RUNTIME` can point to the pinned Type 2 runtime; the build verifies its digest.
+`just tauri-build` builds the debug shell; `just tauri-preview` runs a disposable session. `just install-release` installs an already built native release. Linux packaging requires an x86-64 Linux host even though [sidecar staging](../../desktop/tauri/src/sidecar.rs) recognizes both `x86_64` and `aarch64` for Linux GNU, Apple Darwin and Windows MSVC. For offline AppImage packaging, `APPIMAGE_RUNTIME` can point to the pinned Type 2 runtime; the build verifies its digest.
 
 ### Repository map
 
-- [`ui/tauri/`](../../ui/tauri/): `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`, `icons/icon.png`, `src/main.rs` (startup), `src/sidecar.rs` (targets), `build.rs` (Go staging). Generated files: `binaries/<name>-<target-triple>[.exe]`, `target/debug/`, `target/release/`.
+- [`desktop/tauri/`](../../desktop/tauri/): `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`, `icons/icon.png`, `src/main.rs` (startup), `src/sidecar.rs` (targets), `build.rs` (Go staging). Generated files: `binaries/<name>-<target-triple>[.exe]`, `target/debug/`, `target/release/`.
 - [`cmd/agentinkd/`](../../cmd/agentinkd/), [`cmd/agentink-cli/`](../../cmd/agentink-cli/), [`internal/web/assets/`](../../internal/web/assets/): hub, CLI and embedded panel. Go dependencies: `go.mod` and `go.sum`. `.bin/` is local build output, not the installed desktop profile.
 - [`installer/linux/`](../../installer/linux/): `build.sh`, `install.sh`, `install-user.sh`, `debian/build-deb.sh`, `archlinux/PKGBUILD`, `archlinux/build.sh`, `appimage/AppRun`. Shared copy helper: [`installer/common/install-release.sh`](../../installer/common/install-release.sh). Native packaging notes: [macOS](../../installer/macos/README.md), [Windows](../../installer/windows/README.md). Build entry points: [`justfile`](../../justfile).
 
-**Not required for the standard desktop window:** a separate systemd service, external database, Node.js, Python, Docker, OpenShell or a model provider. The [desktop launcher](../../ui/tauri/src/main.rs) disables WebDAV, Obsidian backup, Rex, rendering and agent launching, and starts Steward offline. Installing extra tools alone does not enable those features. Wails and GPUI are experimental Linux alternatives, not Tauri dependencies; Wails uses GTK 4 and WebKitGTK 6.
+**Not required for the standard desktop window:** a separate systemd service, external database, Node.js, Python, Docker, OpenShell or a model provider. The [desktop launcher](../../desktop/tauri/src/main.rs) disables WebDAV, Obsidian backup, Rex, rendering and agent launching, and starts Steward offline. Installing extra tools alone does not enable those features. Wails and GPUI are experimental Linux alternatives, not Tauri dependencies; Wails uses GTK 4 and WebKitGTK 6.

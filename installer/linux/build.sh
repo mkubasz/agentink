@@ -8,12 +8,12 @@ src=$PWD/installer/linux
 mkdir -p "$out" "$art/install/linux/ubuntu" "$art/release/linux/ubuntu"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-version=${VERSION:-$(awk -F'"' '/^version = / {print $2;exit}' ui/tauri/Cargo.toml)}
+version=${VERSION:-$(awk -F'"' '/^version = / {print $2;exit}' desktop/tauri/Cargo.toml)}
 [[ $version =~ ^[0-9]+(\.[0-9]+){2}$ ]] || { printf 'Expected VERSION=x.y.z\n' >&2; exit 1; }
 AGENTINK_BUILD_VERSION="$version+$(git describe --always --dirty 2>/dev/null || printf local)"
 export AGENTINK_BUILD_VERSION
-export CARGO_TARGET_DIR="$PWD/ui/tauri/target"
-cargo build --locked --release --features custom-protocol --manifest-path ui/tauri/Cargo.toml
+export CARGO_TARGET_DIR="$PWD/desktop/tauri/target"
+cargo build --locked --release --features custom-protocol --manifest-path desktop/tauri/Cargo.toml
 release=$CARGO_TARGET_DIR/release
 
 # Pin the Type 2 runtime by asset ID and digest, never trust a moving tag.
@@ -37,7 +37,7 @@ mkdir "$app"
 install -m 755 "$release/agentink-cli" "$release/agentinkd" "$release/agentink-tauri" "$app/"
 install -m 644 LICENSE ACKNOWLEDGMENTS.md "$app/"
 install -m 755 "$src/install-user.sh" "$app/"
-install -m 644 ui/tauri/icons/icon.png "$app/icon.png"
+install -m 644 desktop/tauri/icons/icon.png "$app/icon.png"
 cat > "$app/$name.desktop" <<EOF
 [Desktop Entry]
 Type=Application

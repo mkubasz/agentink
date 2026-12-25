@@ -10,7 +10,7 @@ another daemon with default settings is not a safe way to discover a live hub.
 The daemon already serves the shared panel and announces its bound address.
 
 ## Decision
-Use Cargo and its lockfile under `ui/tauri/` for Rust dependencies, extending
+Use Cargo and its lockfile under `desktop/tauri/` for Rust dependencies, extending
 ADR 0003's manifest-only provenance rule. `tauri-build` stages target-specific
 external binaries. Tauri 2 and `tauri-plugin-shell` let Rust start the adjacent
 `agentinkd` without giving the WebView shell permissions. Use `tempfile` for a
