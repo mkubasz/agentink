@@ -14,6 +14,8 @@ type OrderHistoryEntry struct {
 	Score int    `json:"score"`
 	Note  string `json:"note"`
 	At    string `json:"at"`
+	// Prompt is the text of the version, kept when an improvement replaced it.
+	Prompt string `json:"prompt,omitempty"`
 }
 
 // OrderFeedbackEntry records one owner feedback note in an Order's pipeline log.

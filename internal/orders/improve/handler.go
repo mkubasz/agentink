@@ -50,6 +50,8 @@ type Options struct {
 	Models      func() []api.ImproveModel
 	CallTimeout time.Duration
 	OnChanged   func(run api.ImproveRun)
+	// OnOrderMade is told of the judge's Order when the first run makes it.
+	OnOrderMade func(orderID string)
 	Logger      *slog.Logger
 }
 
@@ -61,6 +63,7 @@ type Handler struct {
 	bus         Publisher
 	callTimeout time.Duration
 	onChanged   func(run api.ImproveRun)
+	onOrderMade func(orderID string)
 	logger      *slog.Logger
 
 	// deciding is held while one change is decided, or a run is stopped.
@@ -78,7 +81,7 @@ type Handler struct {
 func New(opts Options) *Handler {
 	h := &Handler{
 		runs: opts.Runs, orders: opts.Orders, sources: opts.Sources, bus: opts.Bus, models: opts.Models, callTimeout: opts.CallTimeout,
-		onChanged: opts.OnChanged, logger: opts.Logger, completer: opts.Completer, cancel: map[string]context.CancelCauseFunc{},
+		onChanged: opts.OnChanged, onOrderMade: opts.OnOrderMade, logger: opts.Logger, completer: opts.Completer, cancel: map[string]context.CancelCauseFunc{},
 	}
 
 	if h.callTimeout <= 0 {

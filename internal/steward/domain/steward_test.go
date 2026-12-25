@@ -1292,3 +1292,52 @@ func TestCLIProvider_ClosingAndTimeout(t *testing.T) {
 		t.Errorf("a slow answer: %v", err)
 	}
 }
+
+// One argument may have 128 KB on Linux, and everybody on the computer can read it.
+func TestCLIProvider_PromptOnStdin(t *testing.T) {
+	t.Parallel()
+
+	const answer = `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}}`
+
+	for _, dialect := range []string{domain.DialectClaude, domain.DialectPi} {
+		t.Run(dialect, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			bin := filepath.Join(dir, dialect)
+
+			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + dir + "/args'\ncat > '" + dir + "/stdin'\necho '" + answer + "'\n"
+			if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { //nolint:gosec // test fixture executable
+				t.Fatal(err)
+			}
+
+			prov := domain.NewCLIProvider(
+				domain.ProviderConfig{ID: dialect, Kind: api.ProviderKindCLI, CLIDialect: dialect, Binary: bin},
+				domain.ProviderFactoryOptions{PromptOnStdin: true, LookPath: func(s string) (string, error) { return s, nil }},
+			)
+			long := strings.Repeat("A decision of the owner. ", 12<<10) + "The end."
+
+			// What the stand-in answers does not matter here, only what it was given.
+			_ = prov.StreamChat(t.Context(), domain.ChatRequest{Messages: []api.StewardMessage{{Role: testRoleUser, Content: long}}},
+				func(api.StewardStreamChunk) error { return nil })
+
+			args, err := os.ReadFile(filepath.Join(dir, "args")) //nolint:gosec // the test's own folder
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if strings.Contains(string(args), "decision") || strings.Contains(string(args), "\n--\n") {
+				t.Errorf("the arguments: %.400s", args)
+			}
+
+			given, err := os.ReadFile(filepath.Join(dir, "stdin")) //nolint:gosec // the test's own folder
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !strings.Contains(string(given), long) {
+				t.Errorf("stdin has %d bytes, not the whole prompt of %d", len(given), len(long))
+			}
+		})
+	}
+}

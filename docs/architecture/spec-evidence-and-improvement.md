@@ -77,6 +77,11 @@ flowchart LR
   under one lock (`specstore.LockWrite` for a spec, the store's own for a prompt). `specguard.TextHash` leaves
   out the frontmatter and the log, so a `bump` does not end a run. The change goes into the run's `folder`;
   the board and `SpecChanged` follow only when that is the project's own copy.
+- The programs get their prompt on stdin (`PromptOnStdin` in `internal/app/improve_sources.go`) and `claude` gets
+  `CLAUDE_CODE_SAFE_MODE=1`. A new provider for runs needs both: no argument with the owner's text, no file the dialog does not name.
+- The hub does not start when `improve.json` cannot be read or names an unknown strategy. Repair or move the file.
+- `history[].prompt` of an Order is the text a run's first accepted change replaced. A client that saves the history
+  has to send it back, as `orders.js` does, or the way back is lost.
 - The text is written before the decision is recorded. When the log then fails, the run still says
   *accepted* and the answer is an error that says the change is written.
 - A stored `prod_status`, score or candidate is never evidence. A run shows a golden test as passed only

@@ -45,7 +45,7 @@ func (a *App) initImprove(withModels bool) error {
 	a.improveHandler = ordersimprove.New(ordersimprove.Options{
 		Runs: runs, Orders: a.ordersStore, Sources: improveSources{a}, Bus: a.bus, Completer: completer,
 		Models: func() []api.ImproveModel { return improveModels(models.missing) }, CallTimeout: improveCallTimeout,
-		OnChanged: a.notifyImprove, Logger: a.logger,
+		OnChanged: a.notifyImprove, OnOrderMade: func(id string) { a.notifyOrdersUpdated("", id) }, Logger: a.logger,
 	})
 
 	return nil
@@ -204,7 +204,9 @@ func builtInProvider(id string) (stewarddomain.ProviderConfig, bool) {
 type improveCompleter struct{ workDir string }
 
 func (c improveCompleter) provider(cfg stewarddomain.ProviderConfig) (stewarddomain.AIProvider, error) {
-	return stewarddomain.BuildProvider(cfg, stewarddomain.ProviderFactoryOptions{WorkDir: c.workDir, Timeout: improveCallTimeout})
+	return stewarddomain.BuildProvider(cfg, stewarddomain.ProviderFactoryOptions{
+		WorkDir: c.workDir, Timeout: improveCallTimeout, PromptOnStdin: true,
+	})
 }
 
 // missing says why the program cannot be called, or nothing.
@@ -227,6 +229,11 @@ func (c improveCompleter) Complete(
 	cfg, ok := builtInProvider(providerID)
 	if !ok {
 		return "", "", "", fmt.Errorf("%w: %q", ordersdomain.ErrProviderConfig, providerID)
+	}
+
+	if providerID == ordersdomain.ProviderClaude {
+		// Without these Claude Code adds the owner's own CLAUDE.md to every judgement.
+		cfg.Env = map[string]string{"CLAUDE_CODE_SAFE_MODE": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
 	}
 
 	p, err := c.provider(cfg)

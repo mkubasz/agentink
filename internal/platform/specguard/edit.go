@@ -33,20 +33,80 @@ func Replace(text, was, now string) (string, error) {
 	}
 }
 
-// EditSpec is Replace for a spec. Its frontmatter, log, decisions and answers have
-// to be the same after it, so a change that hides them in a code block or adds a
-// second section by that name is refused too.
+// EditSpec is Replace for a spec. What its frontmatter and its log say does not
+// count: a move writes there. They, the decisions and the answers have to be the
+// same after it, so a change that hides them in a code block or adds a second
+// section by that name is refused too.
 func EditSpec(text, was, now string) (string, error) {
-	out, err := Replace(text, was, now)
-	if err != nil {
+	at, err := onceInSpec(text, was)
+
+	switch {
+	case err != nil:
 		return "", err
+	case was == now:
+		return "", ErrNoChange
 	}
 
+	out := text[:at] + now + text[at+len(was):]
+
 	if !slices.Equal(protectedParts(text), protectedParts(out)) {
-		return "", fmt.Errorf("%w (the frontmatter, ## %s)", ErrProtected, strings.Join(protected, ", ## "))
+		return "", errProtectedParts()
 	}
 
 	return out, nil
+}
+
+// onceInSpec is where was stands, when that is one place outside the frontmatter
+// and the log.
+func onceInSpec(text, was string) (int, error) {
+	if was == "" {
+		return 0, ErrNotOnce
+	}
+
+	head, body := splitFrontmatter(text)
+	moves := [][2]int{{0, len(head)}}
+	from := len(head)
+
+	for _, p := range parts(body) {
+		if p.name == logSection {
+			moves = append(moves, [2]int{from, from + len(p.text)})
+		}
+
+		from += len(p.text)
+	}
+
+	at, inMoves := -1, false
+
+	for i := 0; ; i += len(was) {
+		next := strings.Index(text[i:], was)
+		if next < 0 {
+			break
+		}
+
+		i += next
+
+		switch {
+		case slices.ContainsFunc(moves, func(m [2]int) bool { return m[0] <= i && i+len(was) <= m[1] }):
+			inMoves = true
+		case at >= 0:
+			return 0, ErrNotOnce
+		default:
+			at = i
+		}
+	}
+
+	switch {
+	case at >= 0:
+		return at, nil
+	case inMoves:
+		return 0, errProtectedParts()
+	default:
+		return 0, ErrNotOnce
+	}
+}
+
+func errProtectedParts() error {
+	return fmt.Errorf("%w (the frontmatter, ## %s)", ErrProtected, strings.Join(protected, ", ## "))
 }
 
 // TextHash is the hash of a spec without its frontmatter and its log, which every

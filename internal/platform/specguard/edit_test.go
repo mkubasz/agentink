@@ -51,6 +51,31 @@ func TestEditSpec(t *testing.T) {
 	}
 }
 
+// An accepted change is told of in the log, with its reason, and a move writes in
+// the frontmatter. Neither may stand in the way of the next change.
+func TestEditSpec_WhatTheLogSaysDoesNotCount(t *testing.T) {
+	t.Parallel()
+
+	text := strings.Replace(editable, "step: architect", "step: architect\ntitle: One task.", 1) + "- 2026-12-02 improvement: One task. is too few\n"
+
+	got, err := specguard.EditSpec(text, oneTask, "Two tasks.")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := strings.Replace(text, "## Plan\nOne task.", "## Plan\nTwo tasks.", 1); got != want {
+		t.Fatalf("got %q", got)
+	}
+
+	if _, err := specguard.EditSpec(text+"\n## Notes\nOne task.\n", oneTask, "Two tasks."); !errors.Is(err, specguard.ErrNotOnce) {
+		t.Errorf("twice beside the log: %v", err)
+	}
+
+	if _, err := specguard.EditSpec(text, "is too few", "is enough"); !errors.Is(err, specguard.ErrProtected) {
+		t.Errorf("in the log alone: %v", err)
+	}
+}
+
 func TestTextHash_LeavesOutWhatAMoveChanges(t *testing.T) {
 	t.Parallel()
 

@@ -35,7 +35,7 @@ func (h *Handler) prepare(ctx context.Context, req api.StartImproveRequest) (job
 		return job{}, err
 	}
 
-	judge, err := h.orders.Judge()
+	judge, err := h.judgeInstructions()
 	if err != nil {
 		return job{}, err
 	}
@@ -49,6 +49,18 @@ func (h *Handler) prepare(ctx context.Context, req api.StartImproveRequest) (job
 	todo.run.Strategy, todo.run.Writer, todo.run.Judge = strategy, pair.Writer, pair.Judge
 
 	return todo, nil
+}
+
+// judgeInstructions are the prompt of the judge's Order, which the first run makes.
+func (h *Handler) judgeInstructions() (string, error) {
+	_, there := h.orders.Get(domain.JudgeOrderID)
+
+	judge, err := h.orders.Judge()
+	if err == nil && !there && h.onOrderMade != nil {
+		h.onOrderMade(domain.JudgeOrderID)
+	}
+
+	return judge, err
 }
 
 func named(req api.StartImproveRequest) (api.StartImproveRequest, error) {

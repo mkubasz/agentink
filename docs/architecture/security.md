@@ -89,6 +89,10 @@ What crosses each boundary and how much of it is trusted:
   project, under `store.LockWrite()`, when the text has the run's hash (`409` otherwise). Frontmatter,
   `## Log`, `## Decisions` and `## Clarify` cannot be changed, and the model's reason is one line of the log
   (ADR 0036).
+- **Hub → model program, an improvement run.** The spec or prompt and the owner's decisions go to `claude` or
+  `pi` on stdin, never as an argument, which `ps` would show to every user of the computer. Both run without
+  tools, and `claude` without the `CLAUDE.md` files of the owner and the project. Text from the spec stands in a
+  tag that the text itself does not hold, so it cannot end its own part of the prompt (ADR 0036).
 - **Hub → base plan file.** `POST /v1/projects/{slug}/plans` creates
   `<project>/docs/plans/<id>.md` (`0755`/`0644`) only after `SafeNewFilePath`
   verifies `filepath.EvalSymlinks` containment of every existing ancestor under

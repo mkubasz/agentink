@@ -64,6 +64,24 @@ func (p *CLIProvider) buildArgs(req ChatRequest, prompt string) []string {
 	}
 }
 
+// takesStdin reports whether the prompt goes in on stdin.
+func (p *CLIProvider) takesStdin() bool {
+	d := p.resolveDialect()
+
+	return p.onStdin && (d == DialectClaude || d == DialectPi)
+}
+
+// buildStdinArgs are the arguments of a call whose prompt goes in on stdin.
+func (p *CLIProvider) buildStdinArgs(req ChatRequest) []string {
+	model, effort := firstNonEmpty(req.Model, p.cfg.Model), firstNonEmpty(req.Effort, p.cfg.Effort)
+
+	if p.resolveDialect() == DialectPi {
+		return p.buildPiBaseArgs(false, model, effort)
+	}
+
+	return p.buildClaudeBaseArgs(false, model, effort)
+}
+
 func (p *CLIProvider) buildClaudeArgs(model, effort, prompt string) []string {
 	args := p.buildClaudeBaseArgs(false, model, effort)
 

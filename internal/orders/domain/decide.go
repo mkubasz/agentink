@@ -95,7 +95,7 @@ func (s *Store) ChangePrompt(id, hash, version string, p api.ImproveProposal) (a
 	next := CloneOrder(prev)
 	next.Prompt = prompt
 	next.UpdatedAt = s.now().UTC().Format(time.RFC3339)
-	noteChange(&next, version, fmt.Sprintf("change %d: %s", p.N, p.Why))
+	noteChange(&next, version, prev.Prompt, fmt.Sprintf("change %d: %s", p.N, p.Why))
 
 	if err := ValidateOrder(&next, false); err != nil {
 		return api.Order{}, err
@@ -112,18 +112,22 @@ func (s *Store) ChangePrompt(id, hash, version string, p api.ImproveProposal) (a
 	return CloneOrder(next), nil
 }
 
-// noteChange puts the note at the version this run made, or makes that version.
-func noteChange(o *api.Order, version, note string) {
+// noteChange puts the note at the version this run made, or makes that version and
+// leaves the text it replaces in the history.
+func noteChange(o *api.Order, version, was, note string) {
 	if version != "" && o.Version == version && len(o.History) > 0 && o.History[0].Ver == version {
 		o.History[0].Note = cutRunes(o.History[0].Note+"; "+note, MaxHistoryNoteRunes-1)
 
 		return
 	}
 
-	// The score of the version before stays in the history.
-	if !slices.ContainsFunc(o.History, func(h api.OrderHistoryEntry) bool { return h.Ver == o.Version }) {
+	before := slices.IndexFunc(o.History, func(h api.OrderHistoryEntry) bool { return h.Ver == o.Version })
+	if before < 0 {
+		before = 0
 		o.History = slices.Insert(o.History, 0, api.OrderHistoryEntry{Ver: o.Version, Score: o.Score, At: o.CreatedAt})
 	}
+
+	o.History[before].Prompt = was
 
 	o.Version, o.Score, o.PassRate = nextVersion(*o), 0, ""
 	o.History = slices.Insert(o.History, 0, api.OrderHistoryEntry{

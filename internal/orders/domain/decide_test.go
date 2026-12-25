@@ -1,7 +1,10 @@
 package domain
 
 import (
+	"errors"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -59,4 +62,89 @@ func orderWithHistory(t *testing.T, store *Store) api.Order {
 	}
 
 	return order
+}
+
+// The text a run replaces can be read again in the history, the newest ten of them.
+func TestChangePrompt_KeepsTheTextBefore(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "orders.json")
+
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	order, err := store.Create(api.CreateOrderRequest{ID: "ord-shop", Name: "Shop", Prompt: "Sell 0."})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const runs = MaxHistoryPrompts + 2
+
+	for i := range runs {
+		change := api.ImproveProposal{N: 1, OldText: "Sell " + strconv.Itoa(i), NewText: "Sell " + strconv.Itoa(i+1), Why: "more"}
+		if order, err = store.ChangePrompt(order.ID, PromptTarget(order).Hash, "", change); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The second change of one run belongs to the version of the first.
+	last := api.ImproveProposal{N: 2, OldText: "Sell", NewText: "Give", Why: "kinder"}
+	if order, err = store.ChangePrompt(order.ID, PromptTarget(order).Hash, order.Version, last); err != nil {
+		t.Fatal(err)
+	}
+
+	if n := prompts(order.History); n != MaxHistoryPrompts {
+		t.Errorf("%d versions with a text, want %d", n, MaxHistoryPrompts)
+	}
+
+	if store, err = OpenStore(path); err != nil {
+		t.Fatal(err)
+	}
+
+	got, _ := store.Get(order.ID)
+	if len(got.History) != runs+1 || got.History[0].Prompt != "" {
+		t.Fatalf("%d versions, the one in use has %q", len(got.History), got.History[0].Prompt)
+	}
+
+	for i, h := range got.History[1:] {
+		want := "Sell " + strconv.Itoa(runs-1-i) + "."
+		if i >= MaxHistoryPrompts {
+			want = ""
+		}
+
+		if h.Prompt != want {
+			t.Errorf("%s has %q, want %q", h.Ver, h.Prompt, want)
+		}
+	}
+}
+
+func prompts(history []api.OrderHistoryEntry) int {
+	n := 0
+
+	for _, h := range history {
+		n += min(len(h.Prompt), 1)
+	}
+
+	return n
+}
+
+// What the panel or an import sends has the same limits.
+func TestHistory_PromptsHaveLimits(t *testing.T) {
+	t.Parallel()
+
+	many := make([]api.OrderHistoryEntry, MaxHistory)
+	for i := range many {
+		many[i] = api.OrderHistoryEntry{Ver: "v" + strconv.Itoa(i), Prompt: "Sell tea."}
+	}
+
+	if got, err := normalizeHistory(many); err != nil || prompts(got) != MaxHistoryPrompts || got[0].Prompt == "" {
+		t.Errorf("%d versions with a text, %v", prompts(got), err)
+	}
+
+	long := []api.OrderHistoryEntry{{Ver: "v1", Prompt: strings.Repeat("x", MaxPromptBytes+1)}}
+	if _, err := normalizeHistory(long); !errors.Is(err, ErrValidation) {
+		t.Errorf("a prompt over the limit: %v", err)
+	}
 }

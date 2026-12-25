@@ -192,6 +192,10 @@ func (b *CaseBook) Apply(e eventlog.Envelope) error {
 	return nil
 }
 
+// unnamedRound begins the round of questions asked with no round id: those of one
+// actor together, until one of them is answered.
+const unnamedRound = "\x00"
+
 func questionID(e eventlog.Envelope) string { return strings.TrimPrefix(e.Subject, "question/") }
 
 func (b *CaseBook) asked(e eventlog.Envelope) error {
@@ -222,7 +226,7 @@ func (b *CaseBook) asked(e eventlog.Envelope) error {
 		}
 
 		if q.round == "" {
-			q.round = "\x00" + strconv.Itoa(b.unnamed[spec]) + q.actor
+			q.round = unnamedRound + strconv.Itoa(b.unnamed[spec]) + " " + q.actor
 		}
 
 		b.questions[id] = q
@@ -252,7 +256,8 @@ func (b *CaseBook) answered(e eventlog.Envelope) error {
 		return err
 	}
 
-	if !q.answered {
+	open := unnamedRound + strconv.Itoa(b.unnamed[q.SpecID]) + " "
+	if strings.HasPrefix(q.round, open) && !b.waivers[questionID(e)] {
 		b.unnamed[q.SpecID]++
 	}
 

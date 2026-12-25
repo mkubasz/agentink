@@ -57,7 +57,7 @@ updated: 2026-12-24
 func gitCommit(t *testing.T, repo string) {
 	t.Helper()
 
-	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "a shop"}} {
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "maintenance.auto=false", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "a shop"}} {
 		if out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil { //nolint:gosec // fixed git executable in a test folder
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
@@ -198,6 +198,14 @@ func TestChecks_TellThePanel(t *testing.T) {
 func TestOwnerRoutes_WebOnly(t *testing.T) {
 	t.Parallel()
 
+	t.Run("a check passed by hand", passOnlyInThePanel)
+	t.Run("the improvement runs", improveOnlyInThePanel)
+	t.Run("the judge's instructions", judgeOnlyInThePanel)
+}
+
+func passOnlyInThePanel(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	repo := t.TempDir()
 
@@ -253,8 +261,9 @@ func TestOwnerRoutes_WebOnly(t *testing.T) {
 	}
 }
 
-// Improvement runs send the owner's decisions to a model: agents cannot start or read them.
-func TestImproveRoutes_WebOnly(t *testing.T) {
+// Improvement runs send the owner's decisions to a model: agents cannot start, read
+// or decide them.
+func improveOnlyInThePanel(t *testing.T) {
 	t.Parallel()
 
 	_, a := start(t, t.TempDir())
@@ -266,6 +275,8 @@ func TestImproveRoutes_WebOnly(t *testing.T) {
 		{http.MethodGet, runs},
 		{http.MethodGet, runs + "/imp-1"},
 		{http.MethodPost, runs + "/imp-1/stop"},
+		{http.MethodPost, runs + "/imp-1/proposals/1/accept"},
+		{http.MethodPost, runs + "/imp-1/proposals/1/reject"},
 		{http.MethodGet, "/v1/improve/settings"},
 		{http.MethodPut, "/v1/improve/settings"},
 		{http.MethodGet, "/v1/improve/preview"},

@@ -149,6 +149,9 @@ type ProviderFactoryOptions struct {
 	WorkDir    string
 	// Timeout ends one answer of a CLI; zero means two minutes.
 	Timeout time.Duration
+	// PromptOnStdin gives the prompt to claude and pi on their stdin, not among the
+	// arguments: there Linux ends one at 128 KB, and every process can read them.
+	PromptOnStdin bool
 }
 
 // BuildProvider instantiates the matching AIProvider for cfg.

@@ -34,6 +34,9 @@ at a text that goes against a decision. It cannot decide for the owner.
   an accepted one at once, if the text is still what the run read. A rejection is a case next time.
 - **Decisions, answers and the log of a spec are never changed by a proposal.**
 - **Results are counts.** With no model there is no score.
+- **A model gets only what the hub sends.** The prompt goes to the program's stdin, because an argument is
+  readable by every program of the computer and has a length limit. `claude` runs without the owner's and the
+  project's `CLAUDE.md`, so what the start dialog names is all that is sent.
 - **Runs are background work**, one at a time, started by the owner in the panel, kept in a private file,
   and marked interrupted after a restart. Their routes do not exist on the agents' socket.
 
@@ -54,4 +57,7 @@ at a text that goes against a decision. It cannot decide for the owner.
 - The judge may turn out weaker than the plain rule. The panel shows both numbers, and the owner decides.
 - An accepted change to a spec is an uncommitted edit in the folder the run read, which the dialog names.
   An agent that works in another worktree does not see it until it is committed and merged.
+- A prompt's earlier texts are kept in its history, the newest ten, as the way back from an accepted change.
+- A run file that cannot be read stops the hub from starting, with the reason. Starting without it would
+  overwrite the runs and the owner's strategy at the next save.
 - The owner's answers leave the machine, to the company named at the start.

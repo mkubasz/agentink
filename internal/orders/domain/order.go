@@ -42,6 +42,7 @@ const (
 	MaxHistory            = 100
 	MaxHistoryVerRunes    = 32
 	MaxHistoryNoteRunes   = 500
+	MaxHistoryPrompts     = 10 // the newest that keep their text
 	MaxFeedbackLog        = 100
 	MaxFeedbackEntryBytes = 2000
 )
@@ -290,19 +291,40 @@ func normalizeHistory(items []api.OrderHistoryEntry) ([]api.OrderHistoryEntry, e
 			return nil, fmt.Errorf("%w: history note exceeds %d characters", ErrValidation, MaxHistoryNoteRunes)
 		}
 
+		if len(it.Prompt) > MaxPromptBytes {
+			return nil, fmt.Errorf("%w: a prompt in the history is at most %d KB", ErrValidation, MaxPromptBytes>>10)
+		}
+
 		if it.Score < 0 || it.Score > 100 {
 			return nil, fmt.Errorf("%w: history score must be between 0 and 100", ErrValidation)
 		}
 
 		out = append(out, api.OrderHistoryEntry{
-			Ver:   ver,
-			Score: it.Score,
-			Note:  note,
-			At:    strings.TrimSpace(it.At),
+			Ver:    ver,
+			Score:  it.Score,
+			Note:   note,
+			At:     strings.TrimSpace(it.At),
+			Prompt: it.Prompt,
 		})
 	}
 
-	return out, nil
+	return cutHistoryPrompts(out), nil
+}
+
+func cutHistoryPrompts(history []api.OrderHistoryEntry) []api.OrderHistoryEntry {
+	kept := 0
+
+	for i := range history {
+		if history[i].Prompt == "" {
+			continue
+		}
+
+		if kept++; kept > MaxHistoryPrompts {
+			history[i].Prompt = ""
+		}
+	}
+
+	return history
 }
 
 func normalizePipeline(p *api.OrderPipeline, clampStage bool) error {

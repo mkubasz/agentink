@@ -394,7 +394,7 @@ the hits beside "always the recommended" on the same cases (`held_back_check`). 
 **Proposals (D15).** The writer returns up to 8 of `{old_text, new_text, why, cases[]}`. A proposal is
 dropped, and shown as dropped with its reason, when: `why` is empty; it cites a case that was not sent, or
 no case at all, so that nothing can test it; the text would be over its limit; eight are kept already; it does not go together with a kept one before it;
-`old_text` is not in the text exactly once; it changes nothing; or it touches a protected part of a spec.
+`old_text` is not in the text exactly once, where in a spec the frontmatter and `## Log` do not count; it changes nothing; or it touches a protected part of a spec.
 Protected are the frontmatter, `## Log`, `## Decisions` and `## Clarify`. A spec's extra file is sent for
 reading, and no proposal can change it.
 
@@ -414,9 +414,10 @@ The hash leaves out the frontmatter and `## Log`, so a move of the spec does not
 that an earlier accept made impossible becomes *cannot apply*. For a spec the hub reads and writes the file
 in the run's `folder`, under the specs' write lock, and adds one log line with the reason, line breaks
 turned into spaces and cut at 300 characters; it commits nothing. The dialog offers every checkout of the
-project that holds the spec, opens on the one whose log has the newest line (of equal ones, one on a branch), and names the folder. For a prompt the first accept makes a new version and later ones of the same run update it.
-Reject takes an optional reason. A decided proposal does not change again; the way back is Git or the
-prompt's version history. A closed or archived spec cannot be a target. If the spec is at Developer or
+project that holds the spec, opens on the one whose log has the newest line (of equal ones, the longer log, then one on a branch), and names the folder. For a prompt the first accept makes a new version and later ones of the same run update it.
+Reject takes an optional reason. A decided proposal does not change again. The way back is Git for a spec. For a
+prompt it is the version history, where the first accept of a run leaves the text it replaces (`history[].prompt`);
+the newest 10 texts are kept, and the panel shows each beside its version. A closed or archived spec cannot be a target. If the spec is at Developer or
 later, the dialog says that an accepted change to a row makes that row *not run*.
 
 **The view (D21).** A map of the spec with four kinds of nodes: the goal (`## Summary`), its decisions, the

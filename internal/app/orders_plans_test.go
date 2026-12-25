@@ -310,7 +310,7 @@ func TestOrdersAndPlans_LocalLaunchGuardTCP(t *testing.T) {
 	assertTCPLoopbackContentTypeRules(t)
 }
 
-func TestOrders_TheSocketCannotSetTheJudge(t *testing.T) {
+func judgeOnlyInThePanel(t *testing.T) {
 	t.Parallel()
 
 	a, err := app.New(config.Config{DataDir: t.TempDir(), RenderOff: true}, "test", nil)

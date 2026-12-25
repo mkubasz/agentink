@@ -22,6 +22,8 @@ const (
 	optLabel = "label"
 )
 
+const fieldQuestionID = "question_id"
+
 // history is an event log in the making.
 type history struct {
 	t      *testing.T
@@ -68,7 +70,7 @@ func (h *history) answer(id string, fields map[string]any, words string) {
 		wrapped[k] = map[string]any{"kind": k, "value": v, "confidence": 1}
 	}
 
-	h.add("AnswerConfirmed", "question/"+id, map[string]any{"question_id": id, "fields": wrapped, "words": words})
+	h.add("AnswerConfirmed", "question/"+id, map[string]any{fieldQuestionID: id, "fields": wrapped, "words": words})
 }
 
 func (h *history) step(spec, step string) {
@@ -172,7 +174,7 @@ func casesOnlyWhatMayBeSent(t *testing.T) {
 	}
 
 	h.ask("waiver", specOther, "", twoOptions()...)
-	h.add("CheckWaiverAsked", "spec/"+specOther, map[string]any{"spec_id": specOther, "question_id": "waiver"})
+	h.add("CheckWaiverAsked", "spec/"+specOther, map[string]any{"spec_id": specOther, fieldQuestionID: "waiver"})
 	h.answer("waiver", choice("B"), "")
 	h.ask("own", specTarget, "", twoOptions()...)
 	h.answer("own", choice("B"), "")
@@ -269,7 +271,7 @@ func TestRounds_ByActor(t *testing.T) {
 	h.step(specOther, "architect")
 	h.ask("b1", specOther, "ar-r1", twoOptions()...)
 	h.ask("waiver", specOther, "", twoOptions()...)
-	h.add("CheckWaiverAsked", "spec/"+specOther, map[string]any{"question_id": "waiver"})
+	h.add("CheckWaiverAsked", "spec/"+specOther, map[string]any{fieldQuestionID: "waiver"})
 	h.ask("gone", specOther, "ar-r0", twoOptions()...)
 	h.add("QuestionWithdrawn", "question/gone", map[string]any{})
 	h.step(specOther, "developer")
@@ -292,6 +294,48 @@ func TestRounds_ByActor(t *testing.T) {
 
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("rounds = %+v, want %+v", got, want)
+	}
+}
+
+// Only an answer in the round that is open ends it.
+func TestRounds_WhatEndsAnUnnamedRound(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		between func(h *history)
+		extra   int
+	}{
+		"nothing": {func(*history) {}, 0},
+		"the answer to a waiver": {func(h *history) {
+			h.ask("waiver", specOther, "", twoOptions()...)
+			h.add("CheckWaiverAsked", "spec/"+specOther, map[string]any{fieldQuestionID: "waiver"})
+			h.answer("waiver", choice("A"), "")
+		}, 0},
+		"an answer in a round with a name": {func(h *history) {
+			h.ask("named", specOther, "an-r1", twoOptions()...)
+			h.answer("named", choice("A"), "")
+		}, 1}, // that round itself
+		"an answer in the round": {func(h *history) { h.answer("one", choice("A"), "") }, 1},
+		"a second answer in a round that is over": {func(h *history) {
+			h.answer("one", choice("A"), "")
+			h.ask("two", specOther, "", twoOptions()...)
+			h.answer("one", choice("B"), "")
+		}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := &history{t: t}
+			h.step(specOther, "analyst")
+
+			h.ask("one", specOther, "", twoOptions()...)
+			tt.between(h)
+			h.ask("last", specOther, "", twoOptions()...)
+
+			if got := h.book().Rounds(); len(got.Extra) != 1 || got.Extra[0].Extra != tt.extra {
+				t.Fatalf("rounds = %+v, want %d more", got, tt.extra)
+			}
+		})
 	}
 }
 

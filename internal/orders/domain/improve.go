@@ -173,9 +173,15 @@ func JudgePrompt() string { return judgeInstructions }
 // WriterPrompt is the writer's prompt.
 func WriterPrompt() string { return writerInstructions }
 
+// tagged puts the text between tags that it does not have in it, so it cannot end
+// its own frame.
 func tagged(b *strings.Builder, tag, text string) {
 	if text == "" {
 		return
+	}
+
+	for name, n := tag, 2; strings.Contains(text, "</"+tag+">"); n++ {
+		tag = fmt.Sprintf("%s_%d", name, n)
 	}
 
 	b.WriteString("<" + tag + ">\n" + strings.TrimRight(text, "\n") + "\n</" + tag + ">\n\n")
@@ -532,7 +538,7 @@ func citedCases(sent []Case, p *api.ImproveProposal) error {
 		}
 	}
 
-	if len(cited) == 0 && len(sent) > 0 {
+	if len(cited) == 0 {
 		return errors.New("it names no case, so nothing can test it")
 	}
 

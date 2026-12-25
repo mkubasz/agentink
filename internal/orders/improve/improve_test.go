@@ -81,6 +81,8 @@ type sources struct {
 	folders     []api.ImproveFolder
 	events      []eventlog.Envelope
 	down        error // why the log cannot be written
+	// publishing is called before a decision is written.
+	publishing func(ctx context.Context)
 }
 
 func (s *sources) ChangeSpec(_ context.Context, run api.ImproveRun, p api.ImproveProposal) (domain.Target, error) {
@@ -99,7 +101,11 @@ func (s *sources) ChangeSpec(_ context.Context, run api.ImproveRun, p api.Improv
 }
 
 // Publish keeps the events of the owner's decisions.
-func (s *sources) Publish(_ context.Context, e eventlog.Envelope) error {
+func (s *sources) Publish(ctx context.Context, e eventlog.Envelope) error {
+	if s.publishing != nil {
+		s.publishing(ctx)
+	}
+
 	if s.down != nil {
 		return s.down
 	}
@@ -173,6 +179,8 @@ type bench struct {
 	changes chan api.ImproveRun
 	// onChanged is called by the one who changed the run.
 	onChanged func(run api.ImproveRun)
+	// made are the Orders that the runs made.
+	made []string
 }
 
 func newBench(t *testing.T, llm domain.Completer) *bench {
@@ -225,6 +233,7 @@ func (b *bench) open(t *testing.T, llm domain.Completer, timeout time.Duration) 
 
 			b.changes <- run
 		},
+		OnOrderMade: func(id string) { b.made = append(b.made, id) },
 	})
 	b.h.RegisterRoutes(b.mux, func(next http.Handler) http.Handler { return next })
 	t.Cleanup(b.h.Close)
