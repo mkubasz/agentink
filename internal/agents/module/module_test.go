@@ -8,10 +8,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/module"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	platformmodule "github.com/mkubasz/agentink/internal/platform/module"
 )
+
+const guardCall = "guard"
 
 var _ platformmodule.Module = (*module.Module)(nil)
 
@@ -88,7 +91,7 @@ func attached(c *calls, withBranches bool) *module.Module {
 	m := module.New(module.Deps{
 		Guard: func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				c.note("guard")
+				c.note(guardCall)
 				next.ServeHTTP(w, r)
 			})
 		},
@@ -97,7 +100,7 @@ func attached(c *calls, withBranches bool) *module.Module {
 
 	s := module.Slices{
 		Deliver:       fakeWorker{c, "deliver"},
-		ReviewChanges: fakeWorker{c, "review"},
+		ReviewChanges: fakeReview{c},
 		Watch:         fakeWorker{c, "watch"},
 		Dispatch:      fakeDispatch{c},
 		RecordChanges: fakeWorker{c, "record"},
@@ -154,7 +157,7 @@ func TestModule_SocketRoutesHaveNoGuardAndRegister(t *testing.T) {
 		}
 	}
 
-	if slices.Contains(c.log, "guard") {
+	if slices.Contains(c.log, guardCall) {
 		t.Errorf("the socket must not pass a guard: %v", c.log)
 	}
 }
@@ -178,7 +181,7 @@ func TestModule_WebRoutesAreGuardedAndOmitRegister(t *testing.T) {
 			t.Errorf("POST %s = %d", p, got)
 		}
 
-		if len(c.log) != 2 || c.log[0] != "guard" {
+		if len(c.log) != 2 || c.log[0] != guardCall {
 			t.Errorf("POST %s: guard must run first, calls = %v", p, c.log)
 		}
 	}
@@ -251,7 +254,7 @@ func withActivity(c *calls) *module.Module {
 	m := module.New(module.Deps{
 		Guard: func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				c.note("guard")
+				c.note(guardCall)
 				next.ServeHTTP(w, r)
 			})
 		},
@@ -298,7 +301,7 @@ func TestModule_ActivityIsReadGuardedOnTCP(t *testing.T) {
 			t.Errorf("%s %s = %d", tc.method, tc.path, got)
 		}
 
-		if want := []string{"guard", tc.want}; !slices.Equal(c.log, want) {
+		if want := []string{guardCall, tc.want}; !slices.Equal(c.log, want) {
 			t.Errorf("%s %s calls = %v, want %v", tc.method, tc.path, c.log, want)
 		}
 	}
@@ -317,5 +320,132 @@ func TestModule_ActivityStreamRejectsABadID(t *testing.T) {
 
 	if got := serve(sock, http.MethodGet, "/v1/missions/01ARZ3NDEKTSV4RRFFQ69G5FAV/activity/stream"); got != http.StatusNoContent {
 		t.Errorf("a good id reaches the broker, got %d", got)
+	}
+}
+
+type fakeReview struct{ c *calls }
+
+func (f fakeReview) HandleEvent(context.Context, eventlog.Envelope) error { return nil }
+func (f fakeReview) Close()                                               { f.c.note("close review") }
+
+func (f fakeReview) HandleList(w http.ResponseWriter, r *http.Request) { f.c.handler("reviews")(w, r) }
+
+func (f fakeReview) HandleShow(w http.ResponseWriter, r *http.Request) { f.c.handler("show")(w, r) }
+
+func (f fakeReview) HandlePutComment(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("put")(w, r)
+}
+
+func (f fakeReview) HandleRemoveComment(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("remove")(w, r)
+}
+
+func (f fakeReview) HandleFinish(w http.ResponseWriter, r *http.Request) { f.c.handler("finish")(w, r) }
+
+func (f fakeReview) HandleDeliver(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("deliver")(w, r)
+}
+
+func withReviews(c *calls) *module.Module {
+	m := module.New(module.Deps{
+		Guard: func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				c.note(guardCall)
+				next.ServeHTTP(w, r)
+			})
+		},
+		Missions:       domain.NewMissions(),
+		MissionChanges: http.HandlerFunc(c.handler("changes")),
+	})
+	m.Attach(module.Slices{ReviewChanges: fakeReview{c}})
+
+	return m
+}
+
+func TestModule_ReviewsAreReadOnTheSocketAndWrittenOnlyOnTCP(t *testing.T) {
+	t.Parallel()
+
+	c := &calls{}
+	sock, web := http.NewServeMux(), http.NewServeMux()
+	m := withReviews(c)
+	m.RegisterSocketRoutes(sock)
+	m.RegisterWebRoutes(web)
+
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/v1/missions/m/reviews"},
+		{http.MethodGet, "/v1/reviews/r"},
+	} {
+		if got := serve(sock, tc.method, tc.path); got != http.StatusNoContent {
+			t.Errorf("socket %s %s = %d", tc.method, tc.path, got)
+		}
+	}
+
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPut, "/v1/missions/m/review/comments/c"},
+		{http.MethodDelete, "/v1/missions/m/review/comments/c"},
+		{http.MethodPost, "/v1/missions/m/review/finish"},
+		{http.MethodPost, "/v1/reviews/r/deliver"},
+	} {
+		if got := serve(sock, tc.method, tc.path); got == http.StatusNoContent {
+			t.Errorf("an agent on the socket must not %s %s", tc.method, tc.path)
+		}
+
+		c.log = nil
+
+		if got := serve(web, tc.method, tc.path); got != http.StatusNoContent {
+			t.Errorf("web %s %s = %d", tc.method, tc.path, got)
+		}
+
+		if len(c.log) != 2 || c.log[0] != guardCall {
+			t.Errorf("web %s %s: guard first, calls = %v", tc.method, tc.path, c.log)
+		}
+	}
+
+	c.log = nil
+
+	if got := serve(web, http.MethodGet, "/v1/missions/m/reviews"); got != http.StatusNoContent || len(c.log) != 2 {
+		t.Errorf("web GET reviews = %d, calls %v", got, c.log)
+	}
+}
+
+func TestModule_MissionChangesAreGuardedOnTCP(t *testing.T) {
+	t.Parallel()
+
+	c := &calls{}
+	sock, web := http.NewServeMux(), http.NewServeMux()
+	m := withReviews(c)
+	m.RegisterSocketRoutes(sock)
+	m.RegisterWebRoutes(web)
+
+	if got := serve(sock, http.MethodGet, "/v1/missions/m/changes"); got != http.StatusNoContent || len(c.log) != 1 {
+		t.Errorf("socket changes = %d, calls %v", got, c.log)
+	}
+
+	c.log = nil
+
+	if got := serve(web, http.MethodGet, "/v1/missions/m/changes"); got != http.StatusNoContent || !slices.Equal(c.log, []string{guardCall, "changes"}) {
+		t.Errorf("web changes = %d, calls %v", got, c.log)
+	}
+}
+
+func TestModule_WorktreeRemovalIsOnTCPOnly(t *testing.T) {
+	t.Parallel()
+
+	c := &calls{}
+	sock, web := http.NewServeMux(), http.NewServeMux()
+	m := withReviews(c)
+	m.RegisterSocketRoutes(sock)
+	m.RegisterWebRoutes(web)
+
+	if got := serve(sock, http.MethodDelete, "/v1/missions/m/worktree"); got == http.StatusNoContent || got == http.StatusOK {
+		t.Errorf("the socket must not remove a worktree, got %d", got)
+	}
+
+	c.log = nil
+
+	serve(web, http.MethodDelete, "/v1/missions/m/worktree")
+
+	if len(c.log) == 0 || c.log[0] != guardCall {
+		t.Errorf("worktree removal must pass the guard first, calls %v", c.log)
 	}
 }

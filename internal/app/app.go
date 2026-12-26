@@ -208,7 +208,10 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		Guard:         a.launchGuard,
 		LaunchEnabled: a.cfg.EnableAgentLaunch,
 		Refs:          a.agentRefs, Missions: a.missions, Reviews: a.reviews,
-		Resume: http.HandlerFunc(a.handleMissionResume),
+		Bus:            a.bus,
+		LastLook:       a.lastLookAtChanges,
+		MissionChanges: http.HandlerFunc(a.handleMissionChanges),
+		Resume:         http.HandlerFunc(a.handleMissionResume),
 	})
 	a.village = village.NewHandler(a.registry, a.bus, nil).WithWorkflowLookup(func(slug string) (api.WorkflowDefinition, bool) {
 		pw := a.specstore.Workflow(slug)
@@ -720,9 +723,6 @@ func (a *App) routes() {
 	a.registerOrdersRoutes(a.webMux, true)
 	a.registerPlanWriteRoutes(a.webMux, true)
 	a.workspaceFileRoutes()
-	a.missionChangesRoutes()
-	a.reviewRoutes()
-	a.worktreeRoutes()
 	a.moduleRoutes()
 	a.hostRoutes()
 

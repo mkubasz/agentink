@@ -37,15 +37,6 @@ var (
 	errMissionNotGit    = errors.New("mission working directory is not a git repository")
 )
 
-// missionChangesRoutes registers GET /v1/missions/{id}/changes (INK-13): what
-// the mission's agent wrote since its start and what else is not committed in
-// its repository, read-only.
-func (a *App) missionChangesRoutes() {
-	h := http.HandlerFunc(a.handleMissionChanges)
-	a.mux.Handle("GET /v1/missions/{id}/changes", h)
-	a.webMux.Handle("GET /v1/missions/{id}/changes", a.launchGuard(h))
-}
-
 func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 

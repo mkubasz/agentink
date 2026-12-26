@@ -15,6 +15,7 @@ import (
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
 	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
@@ -55,6 +56,11 @@ type Branches interface {
 	HandleDrop(http.ResponseWriter, *http.Request)
 }
 
+// Publisher is the bus the slices emit to.
+type Publisher interface {
+	Publish(context.Context, eventlog.Envelope) error
+}
+
 // Deps is what the module needs from the rest of the hub when it is built.
 type Deps struct {
 	// Guard wraps the TCP routes that start missions or read host files
@@ -67,6 +73,14 @@ type Deps struct {
 	Missions *domain.Missions
 	Reviews  *domain.Reviews
 
+	// Bus is what the slices that emit events publish to.
+	Bus Publisher
+	// LastLook records what a mission changed before its directory is removed.
+	LastLook func(context.Context, api.MissionView)
+	// MissionChanges serves GET /v1/missions/{id}/changes. It reads the
+	// mission's repository, which stays with the app.
+	MissionChanges http.Handler
+
 	// Resume serves GET /v1/missions/{id}/resume. It reads the activity log and
 	// the index, which stay with the app.
 	Resume http.Handler
@@ -78,7 +92,7 @@ type Slices struct {
 	Deliver HandleWorker
 	// ReviewChanges delivers a finished review to the mission's agent. It types
 	// into sessions through Dispatch, so it stops first.
-	ReviewChanges EventWorker
+	ReviewChanges ReviewChanges
 	// Watch is nil unless mission launch is on and a runtime exists.
 	Watch HandleWorker
 	// Dispatch launches and controls missions.
@@ -100,6 +114,8 @@ type Module struct {
 	guard  func(http.Handler) http.Handler
 	slices Slices
 
+	worktree http.Handler
+
 	closeOnce sync.Once
 }
 
@@ -110,7 +126,7 @@ func New(d Deps) *Module {
 		guard = func(next http.Handler) http.Handler { return next }
 	}
 
-	return &Module{deps: d, guard: guard}
+	return &Module{deps: d, guard: guard, worktree: newWorktreeCleaner(d)}
 }
 
 // Attach hands over the slices. Call it once, before RegisterReactions and
