@@ -59,7 +59,7 @@ func TestSpecSync_GlobalEmbeddedOfflineAndJSON(t *testing.T) {
 func TestSpecSync_ProjectDirFromAndAll(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	repo := t.TempDir()
 
 	if r := ink(socket, nil, repo, "", "project", "add", repo, "--slug", "demo"); r.code != exitOK {

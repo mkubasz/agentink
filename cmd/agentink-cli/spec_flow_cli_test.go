@@ -25,7 +25,7 @@ const flowSpecDoc = "---\nid: INK-21\ntitle: Flow through ink\nstep: analyst\nst
 func TestSpecNewLevelAndMoveThroughInk(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	repo, spec := flowRepo(t, socket)
 
 	if r := ink(socket, nil, repo, "", "spec", "new", "docs/specs/INK-21-flow-through-ink.md", "--project", "shop", "--origin", "flow"); r.code != exitOK || !strings.Contains(r.stdout, "INK-21") {

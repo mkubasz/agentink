@@ -17,7 +17,7 @@ import (
 
 const sliceAskQuestion = "internal/inbox/askquestion"
 
-const hostDaemon = "internal/hostd"
+const machineDaemon = "internal/daemon"
 
 // inboxModule is the first context module of INK-53 (ADR 0052).
 const inboxModule = "internal/inbox/module"
@@ -90,7 +90,7 @@ func allowed(pkgDir, imp string) bool {
 		return sharedTarget(target)
 	}
 
-	if hostdMayImport(parts[1], target) {
+	if daemonMayImport(parts[1], target) {
 		return true
 	}
 
@@ -122,10 +122,10 @@ func sharedTarget(target string) bool {
 	return target == "contracts" || strings.HasPrefix(target, "internal/platform/")
 }
 
-// hostdMayImport: the daemon of a registered machine composes briefs and
+// daemonMayImport: the daemon of a registered machine composes briefs and
 // commands with the hub's own functions (ADR 0022).
-func hostdMayImport(pkg, target string) bool {
-	return pkg == "hostd" && target == "internal/agents/domain"
+func daemonMayImport(pkg, target string) bool {
+	return pkg == "daemon" && target == "internal/agents/domain"
 }
 
 // moduleMayImport: a context module imports its own context's packages (slices
@@ -165,11 +165,11 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"platform to a context":   {"internal/platform/bus", module + "internal/inbox/domain", false},
 		"platform to contracts":   {"internal/platform/bus", module + "contracts", true},
 		"anything to the std lib": {"internal/inbox/domain", "encoding/json", true},
-		"host daemon to platform": {hostDaemon, module + "internal/platform/hostpb", true},
-		"host daemon to hub":      {hostDaemon, module + "internal/hosts/domain", false},
-		"host daemon to agents":   {hostDaemon, module + "internal/agents/domain", true},
-		"host daemon to a slice":  {hostDaemon, module + "internal/agents/dispatchmission", false},
-		"hub to host daemon":      {"internal/hosts/hostlink", module + hostDaemon, false},
+		"host daemon to platform": {machineDaemon, module + "internal/platform/hostpb", true},
+		"host daemon to hub":      {machineDaemon, module + "internal/hosts/domain", false},
+		"host daemon to agents":   {machineDaemon, module + "internal/agents/domain", true},
+		"host daemon to a slice":  {machineDaemon, module + "internal/agents/dispatchmission", false},
+		"hub to host daemon":      {"internal/hosts/hostlink", module + machineDaemon, false},
 		"branch to hosts domain":  {sliceRelayBranch, module + "internal/hosts/domain", true},
 		"branch to agents domain": {sliceRelayBranch, module + "internal/agents/domain", false},
 		"branch to dispatch":      {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
@@ -237,7 +237,7 @@ func TestArch_OnlyRelayBranchWritesToGitHub(t *testing.T) {
 			}
 
 			rel, _ := filepath.Rel(root, path)
-			if rel = filepath.ToSlash(rel); strings.HasPrefix(rel, hostDaemon+"/") {
+			if rel = filepath.ToSlash(rel); strings.HasPrefix(rel, machineDaemon+"/") {
 				return nil
 			}
 

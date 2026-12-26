@@ -1,4 +1,4 @@
-package hostd_test
+package daemon_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
@@ -26,17 +26,17 @@ func TestDaemon_CommandRunsAtMostOnce(t *testing.T) {
 	h := startHub(t)
 
 	started, finish := make(chan struct{}, 8), make(chan struct{})
-	exec := &executor{do: func(ctx context.Context, _ *hostpb.Command) hostd.Outcome {
+	exec := &executor{do: func(ctx context.Context, _ *hostpb.Command) daemon.Outcome {
 		started <- struct{}{}
 
 		select {
 		case <-finish:
-			return hostd.Outcome{State: hostd.StateDone}
+			return daemon.Outcome{State: daemon.StateDone}
 		case <-ctx.Done():
-			return hostd.Outcome{State: hostd.StateUncertain}
+			return daemon.Outcome{State: daemon.StateUncertain}
 		}
 	}}
-	first := run(t, h.machine(), hostd.Config{Executor: exec})
+	first := run(t, h.machine(), daemon.Config{Executor: exec})
 	first.waitLink(api.HostConnected)
 
 	id := h.launch("m1")
@@ -49,10 +49,10 @@ func TestDaemon_CommandRunsAtMostOnce(t *testing.T) {
 	first.waitLink(api.HostConnected)
 
 	close(finish)
-	h.wantEnd(id, hostd.StateDone)
+	h.wantEnd(id, daemon.StateDone)
 
 	// A second run of the first command would come before this one.
-	h.wantEnd(h.launch("m1"), hostd.StateDone)
+	h.wantEnd(h.launch("m1"), daemon.StateDone)
 
 	if got := exec.list(); !slices.Equal(got, []string{launchM1, launchM1}) {
 		t.Fatalf("ran %v", got)
@@ -69,11 +69,11 @@ func TestDaemon_CrashMakesACommandUncertain(t *testing.T) {
 	id := h.launch("m1")
 
 	started := make(chan struct{})
-	m := run(t, dir, hostd.Config{Executor: &executor{do: func(ctx context.Context, _ *hostpb.Command) hostd.Outcome {
+	m := run(t, dir, daemon.Config{Executor: &executor{do: func(ctx context.Context, _ *hostpb.Command) daemon.Outcome {
 		close(started)
 		<-ctx.Done()
 
-		return hostd.Outcome{State: hostd.StateDone}
+		return daemon.Outcome{State: daemon.StateDone}
 	}}})
 
 	<-started
@@ -84,8 +84,8 @@ func TestDaemon_CrashMakesACommandUncertain(t *testing.T) {
 	must(t, m.stop())
 
 	after := &executor{}
-	run(t, died, hostd.Config{Executor: after})
-	h.wantEnd(id, hostd.StateUncertain)
+	run(t, died, daemon.Config{Executor: after})
+	h.wantEnd(id, daemon.StateUncertain)
 
 	if got := after.list(); len(got) != 0 {
 		t.Fatalf("ran again: %v", got)
@@ -97,14 +97,14 @@ func TestDaemon_OrderInsideOneMission(t *testing.T) {
 
 	h := startHub(t)
 	finish := make(chan struct{})
-	exec := &executor{do: func(_ context.Context, c *hostpb.Command) hostd.Outcome {
+	exec := &executor{do: func(_ context.Context, c *hostpb.Command) daemon.Outcome {
 		if c.GetLaunch() != nil {
 			<-finish
 		}
 
-		return hostd.Outcome{State: hostd.StateDone}
+		return daemon.Outcome{State: daemon.StateDone}
 	}}
-	m := run(t, h.machine(), hostd.Config{Executor: exec})
+	m := run(t, h.machine(), daemon.Config{Executor: exec})
 	m.waitLink(api.HostConnected)
 
 	first, again := h.launch("m1"), h.launch("m1")
@@ -115,7 +115,7 @@ func TestDaemon_OrderInsideOneMission(t *testing.T) {
 	}
 
 	eventually(t, "eight at once", func() bool { return len(exec.list()) == 8 })
-	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_Stop{Stop: &hostpb.Stop{MissionId: "m1"}}}), hostd.StateDone)
+	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_Stop{Stop: &hostpb.Stop{MissionId: "m1"}}}), daemon.StateDone)
 
 	if got := exec.list(); len(got) != 9 || got[8] != "stop m1" {
 		t.Fatalf("ran %v", got)
@@ -126,8 +126,8 @@ func TestDaemon_OrderInsideOneMission(t *testing.T) {
 	}
 
 	close(finish)
-	h.wantEnd(first, hostd.StateDone)
-	h.wantEnd(again, hostd.StateDone)
+	h.wantEnd(first, daemon.StateDone)
+	h.wantEnd(again, daemon.StateDone)
 }
 
 // TestHostLink_RestoredHubStillLaunches: the hub's directory came back from a copy,
@@ -143,12 +143,12 @@ func TestHostLink_RestoredHubStillLaunches(t *testing.T) {
 	backup := copyDir(t, h.dir) // holds the launch of m0
 
 	exec := &executor{}
-	m := run(t, dir, hostd.Config{Executor: exec})
+	m := run(t, dir, daemon.Config{Executor: exec})
 
-	h.wantEnd(old, hostd.StateDone)
+	h.wantEnd(old, daemon.StateDone)
 
 	for _, mission := range []string{"m1", "m2"} {
-		h.wantEnd(h.launch(mission), hostd.StateDone)
+		h.wantEnd(h.launch(mission), daemon.StateDone)
 	}
 
 	h.stop()
@@ -156,8 +156,8 @@ func TestHostLink_RestoredHubStillLaunches(t *testing.T) {
 	h.start()
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(old, hostd.StateDone)
-	h.wantEnd(h.launch("m3"), hostd.StateDone)
+	h.wantEnd(old, daemon.StateDone)
+	h.wantEnd(h.launch("m3"), daemon.StateDone)
 
 	if got := exec.list(); !slices.Equal(got, []string{"launch m0", launchM1, "launch m2", "launch m3"}) {
 		t.Fatalf("ran %v", got)
@@ -173,7 +173,7 @@ func TestHostLink_OldProtocolIsIncompatible(t *testing.T) {
 
 	id := h.launch("m1")
 	exec := &executor{}
-	m := run(t, dir, hostd.Config{Executor: exec, Protocol: 99})
+	m := run(t, dir, daemon.Config{Executor: exec, Protocol: 99})
 
 	if st := m.waitLink(api.HostIncompatible); !strings.Contains(st.Problem, "the same version") || st.WaitingItems != 1 {
 		t.Fatalf("status = %+v", st)
@@ -190,8 +190,8 @@ func TestHostLink_OldProtocolIsIncompatible(t *testing.T) {
 	}
 
 	// The same machine after an update.
-	run(t, dir, hostd.Config{Executor: exec}).waitLink(api.HostConnected)
-	h.wantEnd(id, hostd.StateDone)
+	run(t, dir, daemon.Config{Executor: exec}).waitLink(api.HostConnected)
+	h.wantEnd(id, daemon.StateDone)
 	eventually(t, "the item", func() bool { return len(h.got()) == 1 })
 }
 
@@ -201,14 +201,14 @@ func TestHostLink_UnknownTokenStopsNothing(t *testing.T) {
 	h := startHub(t)
 	dir := h.machine()
 	started, finish := make(chan struct{}), make(chan struct{})
-	m := run(t, dir, hostd.Config{Executor: &executor{do: func(ctx context.Context, _ *hostpb.Command) hostd.Outcome {
+	m := run(t, dir, daemon.Config{Executor: &executor{do: func(ctx context.Context, _ *hostpb.Command) daemon.Outcome {
 		close(started)
 
 		select {
 		case <-finish:
-			return hostd.Outcome{State: hostd.StateDone}
+			return daemon.Outcome{State: daemon.StateDone}
 		case <-ctx.Done():
-			return hostd.Outcome{State: hostd.StateUncertain}
+			return daemon.Outcome{State: daemon.StateUncertain}
 		}
 	}}})
 
@@ -234,7 +234,7 @@ func TestHostLink_UnknownTokenStopsNothing(t *testing.T) {
 	h.log = known
 	h.start()
 	m.waitLink(api.HostConnected)
-	h.wantEnd(id, hostd.StateDone)
+	h.wantEnd(id, daemon.StateDone)
 }
 
 func TestHostLink_FailedCallsSetNothingAside(t *testing.T) {
@@ -247,7 +247,7 @@ func TestHostLink_FailedCallsSetNothingAside(t *testing.T) {
 	spooled(t, dir, activity, 1)
 	h.failing.Store(calls)
 
-	m := run(t, dir, hostd.Config{})
+	m := run(t, dir, daemon.Config{})
 	eventually(t, "the item", func() bool { return slices.Equal(h.got(), []string{"1"}) })
 
 	if n := h.failed.Load(); n != calls {
@@ -264,7 +264,7 @@ func TestHostLink_SilentPeerIsNoticed(t *testing.T) {
 	t.Parallel()
 
 	h := startHub(t)
-	m := run(t, h.machine(), hostd.Config{})
+	m := run(t, h.machine(), daemon.Config{})
 	m.waitLink(api.HostConnected)
 	h.cable.hush()
 
@@ -289,7 +289,7 @@ func TestHostLink_PingIntervalIsAllowedByHub(t *testing.T) {
 	t.Parallel()
 
 	h := startHub(t)
-	m := run(t, h.machine(), hostd.Config{})
+	m := run(t, h.machine(), daemon.Config{})
 	m.waitLink(api.HostConnected)
 
 	for began := time.Now(); time.Since(began) < 90*time.Second; time.Sleep(10 * time.Millisecond) {
@@ -306,17 +306,17 @@ func TestDaemon_RevokeEndsIt(t *testing.T) {
 	dir := h.machine()
 	spooled(t, dir, untaken, 1) // the hub refuses it, so it stays here
 
-	m := run(t, dir, hostd.Config{})
+	m := run(t, dir, daemon.Config{})
 	eventually(t, "the refusal", func() bool { return len(m.Status().Refused) == 1 })
 	must(t, h.enroll.Revoke(t.Context(), vps, false))
 
-	if err := <-m.done; !errors.Is(err, hostd.ErrRevoked) {
+	if err := <-m.done; !errors.Is(err, daemon.ErrRevoked) {
 		t.Fatalf("ended with %v", err)
 	}
 
 	m.done <- nil
 
-	id, err := hostd.LoadIdentity(dir)
+	id, err := daemon.LoadIdentity(dir)
 	if err != nil || id.Token != "" || id.InstallID == "" {
 		t.Fatalf("identity = %+v, %v", id, err)
 	}
@@ -325,7 +325,7 @@ func TestDaemon_RevokeEndsIt(t *testing.T) {
 		t.Fatalf("the refused item went too: %v", r)
 	}
 
-	if _, err := hostd.Open(hostd.Config{DataDir: dir}); !errors.Is(err, hostd.ErrNotJoined) {
+	if _, err := daemon.Open(daemon.Config{DataDir: dir}); !errors.Is(err, daemon.ErrNotJoined) {
 		t.Fatalf("a new start: %v", err)
 	}
 }
@@ -335,15 +335,15 @@ func TestDaemon_OnlyOneRuns(t *testing.T) {
 
 	h := startHub(t)
 	dir := h.machine()
-	m := run(t, dir, hostd.Config{})
+	m := run(t, dir, daemon.Config{})
 	m.waitLink(api.HostConnected)
 
-	if _, err := hostd.Open(hostd.Config{DataDir: dir}); !errors.Is(err, hostd.ErrRunning) {
+	if _, err := daemon.Open(daemon.Config{DataDir: dir}); !errors.Is(err, daemon.ErrRunning) {
 		t.Fatalf("a second daemon: %v", err)
 	}
 
 	// One with its own data, on the same socket.
-	other, err := hostd.Open(hostd.Config{DataDir: copyDir(t, dir), Socket: m.socket})
+	other, err := daemon.Open(daemon.Config{DataDir: copyDir(t, dir), Socket: m.socket})
 	must(t, err)
 
 	defer other.Close() //nolint:errcheck // the end of the test
@@ -365,7 +365,7 @@ func TestDaemon_AnswersOnItsSocket(t *testing.T) {
 	t.Parallel()
 
 	h := startHub(t)
-	m := run(t, h.machine(), hostd.Config{Limit: 5})
+	m := run(t, h.machine(), daemon.Config{Limit: 5})
 	m.waitLink(api.HostConnected)
 
 	c := client.New(m.socket)
@@ -394,7 +394,7 @@ func TestDaemon_KnowsItsGrantsWithoutTheHub(t *testing.T) {
 	dir := h.machine()
 	spooled(t, dir, untaken, 1)
 
-	m := run(t, dir, hostd.Config{Limit: 5})
+	m := run(t, dir, daemon.Config{Limit: 5})
 	eventually(t, "the hub knows the refusal", func() bool {
 		v := h.hosts.View(vps)
 		h.link.Fill(&v)
@@ -407,7 +407,7 @@ func TestDaemon_KnowsItsGrantsWithoutTheHub(t *testing.T) {
 	must(t, m.stop())
 	h.stop()
 
-	m = run(t, dir, hostd.Config{})
+	m = run(t, dir, daemon.Config{})
 	eventually(t, "the reason", func() bool { return strings.Contains(m.Status().Problem, "no hub answers") })
 
 	if st := m.Status(); st.Link != api.LinkConnecting || !slices.Contains(st.Projects, "other") || st.LastContact == "" {
@@ -425,7 +425,7 @@ func TestHostLink_RefusalSurvivesALostReply(t *testing.T) {
 	spooled(t, dir, untaken, 1) // this hub takes no such items
 	h.losing.Store(1)
 
-	m := run(t, dir, hostd.Config{})
+	m := run(t, dir, daemon.Config{})
 	eventually(t, "the spool is empty", func() bool { return h.losing.Load() < 0 && m.Status().WaitingItems == 0 })
 
 	if st := m.Status(); len(st.Refused) != 1 || !strings.Contains(st.Refused[0].Reason, "does not take such items") {
@@ -440,7 +440,7 @@ func TestDaemon_TakesUpANewJoin(t *testing.T) {
 
 	h := startHub(t)
 	dir := h.machine()
-	m := run(t, dir, hostd.Config{})
+	m := run(t, dir, daemon.Config{})
 	m.waitLink(api.HostConnected)
 
 	h.stop()
@@ -477,10 +477,10 @@ func TestDaemon_RevokeSparesANewerJoin(t *testing.T) {
 	again := func() { h.join(dir, h.cable.addr) }
 	h.revoked.Store(&again)
 
-	m := run(t, dir, hostd.Config{})
+	m := run(t, dir, daemon.Config{})
 	m.waitLink(api.HostConnected)
 
-	if id, err := hostd.LoadIdentity(dir); err != nil || id.Token == "" || h.revoked.Load() != nil {
+	if id, err := daemon.LoadIdentity(dir); err != nil || id.Token == "" || h.revoked.Load() != nil {
 		t.Fatalf("identity = %+v, %v", id, err)
 	}
 }
@@ -498,7 +498,7 @@ func TestHostLink_FullDiskStillSends(t *testing.T) {
 	h.slow.Store(int64(600 * time.Millisecond)) // longer than the link holds
 
 	exec := &executor{}
-	m := run(t, dir, hostd.Config{Executor: exec, Pause: func(int) time.Duration { return 100 * time.Millisecond }})
+	m := run(t, dir, daemon.Config{Executor: exec, Pause: func(int) time.Duration { return 100 * time.Millisecond }})
 	full(t, dir, true)
 
 	eventually(t, "the item", func() bool { return len(h.got()) == 1 })
@@ -508,7 +508,7 @@ func TestHostLink_FullDiskStillSends(t *testing.T) {
 	}
 
 	full(t, dir, false)
-	h.wantEnd(id, hostd.StateDone)
+	h.wantEnd(id, daemon.StateDone)
 	must(t, m.stop())
 }
 
@@ -554,14 +554,14 @@ func TestDaemon_FailedStartKeepsTheOrder(t *testing.T) {
 
 	var waits atomic.Int64
 
-	exec := &executor{do: func(context.Context, *hostpb.Command) hostd.Outcome {
+	exec := &executor{do: func(context.Context, *hostpb.Command) daemon.Outcome {
 		started <- struct{}{}
 
 		<-finish
 
-		return hostd.Outcome{State: hostd.StateDone}
+		return daemon.Outcome{State: daemon.StateDone}
 	}}
-	m := run(t, dir, hostd.Config{Executor: exec, Logger: slog.New(onMessage{"a command of the hub has to wait", func() {
+	m := run(t, dir, daemon.Config{Executor: exec, Logger: slog.New(onMessage{"a command of the hub has to wait", func() {
 		if waits.Add(1) == 1 {
 			full(t, dir, false)
 		}
@@ -584,7 +584,7 @@ func TestDaemon_FailedStartKeepsTheOrder(t *testing.T) {
 
 	full(t, dir, true)
 	close(finish)
-	h.wantEnd(third, hostd.StateDone)
+	h.wantEnd(third, daemon.StateDone)
 
 	if got := exec.list(); !slices.Equal(got, []string{launchM1, "input 2", "input 3"}) || waits.Load() == 0 {
 		t.Fatalf("ran %v, waited %d times", got, waits.Load())
@@ -599,7 +599,7 @@ func TestHostLink_SilentHubIsLeft(t *testing.T) {
 	h.mute.Store(true)
 
 	// The hub writes to its disk before it answers: on a busy machine half a second.
-	m := run(t, h.machine(), hostd.Config{Hello: 3 * time.Second})
+	m := run(t, h.machine(), daemon.Config{Hello: 3 * time.Second})
 	eventually(t, "the reason", func() bool { return strings.Contains(m.Status().Problem, "did not say hello") })
 
 	h.mute.Store(false)
@@ -624,7 +624,7 @@ func TestHostJoin_ChangesOneByOne(t *testing.T) {
 	joined := make(chan error, 1)
 
 	go func() {
-		_, err := hostd.Join(t.Context(), dir, h.cable.addr, c.Secret, "v1")
+		_, err := daemon.Join(t.Context(), dir, h.cable.addr, c.Secret, "v1")
 		joined <- err
 	}()
 
@@ -645,7 +645,7 @@ func TestHostLink_FullDiskWhileIdle(t *testing.T) {
 
 	h := startHub(t)
 	dir := h.machine()
-	m := run(t, dir, hostd.Config{Executor: &executor{}, Pause: func(int) time.Duration { return 50 * time.Millisecond }})
+	m := run(t, dir, daemon.Config{Executor: &executor{}, Pause: func(int) time.Duration { return 50 * time.Millisecond }})
 	m.waitLink(api.HostConnected)
 	full(t, dir, true)
 
@@ -654,7 +654,7 @@ func TestHostLink_FullDiskWhileIdle(t *testing.T) {
 	eventually(t, "the reason", func() bool { return strings.Contains(m.Status().Problem, "could not be written down") })
 
 	full(t, dir, false)
-	h.wantEnd(id, hostd.StateDone)
+	h.wantEnd(id, daemon.StateDone)
 }
 
 // TestHostLink_HubHearsOfARemovedItem: the owner took the file of a refused item
@@ -666,7 +666,7 @@ func TestHostLink_HubHearsOfARemovedItem(t *testing.T) {
 	dir := h.machine()
 	spooled(t, dir, untaken, 1)
 
-	m := run(t, dir, hostd.Config{})
+	m := run(t, dir, daemon.Config{})
 	listed := func() int {
 		v := h.hosts.View(vps)
 		h.link.Fill(&v)

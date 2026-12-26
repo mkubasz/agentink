@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -184,9 +184,9 @@ func (c *cli) hostJoin(args []string) error {
 	ctx, cancel := c.ctx()
 	defer cancel()
 
-	id, err := hostd.Join(ctx, c.cfg.DataDir, *hub, *code, Version)
+	id, err := daemon.Join(ctx, c.cfg.DataDir, *hub, *code, Version)
 	if err != nil {
-		return err //nolint:wrapcheck // hostd's errors are already named
+		return err //nolint:wrapcheck // the daemon's errors are already named
 	}
 
 	return c.print(map[string]string{"host": id.Host, "hub": id.Hub}, func() string {

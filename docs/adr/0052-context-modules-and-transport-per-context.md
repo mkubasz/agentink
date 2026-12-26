@@ -32,7 +32,7 @@ interfaces and return structs, and a `main` that wires.
    implicitly. A producing package does not export an interface just to be mocked.
 5. **Split by responsibility, not by size.** `agents/domain` becomes `mission`, `runtime`, `review`,
    `worktree`, `activity` and `profiles`, each importing only the platform and the shared value types; the
-   `Runtime` interface stays in `runtime`. `hostd` becomes `link`, `spool`, `ledger`, `missions`,
+   `Runtime` interface stays in `runtime`. `daemon` becomes `link`, `spool`, `ledger`, `missions`,
    `questions`. `platform/api` keeps envelopes, errors and shared value types; each context owns its views.
 6. **No behaviour change.** Every phase of INK-53 up to the event work is a move or a seam, held by a golden
    table of routes and SSE types and by the existing tests.

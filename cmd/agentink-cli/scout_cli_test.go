@@ -11,7 +11,7 @@ import (
 func TestCLI_Scout_NewStepNoteReportEquipment(t *testing.T) {
 	t.Parallel()
 
-	sock, _ := daemon(t)
+	sock, _ := hubDaemon(t)
 	cwd := t.TempDir()
 
 	var equip []api.ScoutEquipmentItem
@@ -69,7 +69,7 @@ func TestCLI_Scout_NewStepNoteReportEquipment(t *testing.T) {
 func TestCLI_Scout_StepNoteFileAndSandbox(t *testing.T) {
 	t.Parallel()
 
-	sock, _ := daemon(t)
+	sock, _ := hubDaemon(t)
 	cwd := t.TempDir()
 
 	var exp api.ScoutExpedition

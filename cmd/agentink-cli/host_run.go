@@ -14,7 +14,7 @@ import (
 	"syscall"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/config"
@@ -51,8 +51,8 @@ var grpcLogger sync.Once
 func (c *cli) hostRun(args []string) error {
 	fs := flag.NewFlagSet("agentink-cli host run", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	limit := fs.Int("limit", hostd.DefaultLimit, "how many missions run at once")
-	spoolMB := fs.Float64("spool-mb", hostd.DefaultSpoolLimit>>20, "how many MB the spool takes before the oldest activity goes")
+	limit := fs.Int("limit", daemon.DefaultLimit, "how many missions run at once")
+	spoolMB := fs.Float64("spool-mb", daemon.DefaultSpoolLimit>>20, "how many MB the spool takes before the oldest activity goes")
 
 	positional, err := parseInterspersed(fs, args)
 	if err != nil || len(positional) != 0 || *limit < 1 || *limit > maxHostLimit || !(*spoolMB >= minSpoolMB && *spoolMB <= maxSpoolMB) {
@@ -89,11 +89,11 @@ func (c *cli) runDaemon(ctx context.Context, limit int, spool int64) error {
 		return err
 	}
 
-	d, err := hostd.Open(hostd.Config{
+	d, err := daemon.Open(daemon.Config{
 		DataDir: c.cfg.DataDir, Socket: c.cfg.SocketPath, Version: Version, Limit: limit, Spool: spool, Launcher: launcher, Logger: logger,
 	})
 	if err != nil {
-		return err //nolint:wrapcheck // hostd's errors are already named
+		return err //nolint:wrapcheck // the daemon's errors are already named
 	}
 
 	err = d.Run(ctx)
@@ -101,36 +101,36 @@ func (c *cli) runDaemon(ctx context.Context, limit int, spool int64) error {
 		err = closeErr
 	}
 
-	if errors.Is(err, hostd.ErrRevoked) {
+	if errors.Is(err, daemon.ErrRevoked) {
 		fmt.Fprintln(c.stdout, "the hub revoked this machine; what it did not send stays in", c.cfg.DataDir)
 
 		return nil
 	}
 
-	return err //nolint:wrapcheck // hostd's errors are already named
+	return err //nolint:wrapcheck // the daemon's errors are already named
 }
 
 // launcher is how missions start here: with this machine's own profiles, skills and
 // Rex, whatever the hub has.
-func (c *cli) launcher() (hostd.Launcher, error) {
+func (c *cli) launcher() (daemon.Launcher, error) {
 	profiles, err := domain.LoadProfiles(c.cfg.ProfilesFile)
 	if err != nil {
-		return hostd.Launcher{}, err //nolint:wrapcheck // the catalog's errors name the file
+		return daemon.Launcher{}, err //nolint:wrapcheck // the catalog's errors name the file
 	}
 
 	skills, err := domain.LoadSkills(c.cfg.SkillsFile, c.cfg.SkillDirs)
 	if err != nil {
-		return hostd.Launcher{}, err //nolint:wrapcheck // the catalog's errors name the file
+		return daemon.Launcher{}, err //nolint:wrapcheck // the catalog's errors name the file
 	}
 
 	ink := c.cfg.InkBin
 	if ink == "" {
 		if ink, err = os.Executable(); err != nil {
-			return hostd.Launcher{}, fmt.Errorf("where this program is: %w", err)
+			return daemon.Launcher{}, fmt.Errorf("where this program is: %w", err)
 		}
 	}
 
-	l := hostd.Launcher{Profiles: profiles, Skills: skills, InkBin: ink}
+	l := daemon.Launcher{Profiles: profiles, Skills: skills, InkBin: ink}
 	if c.cfg.RexBin != "off" {
 		l.Runtime = domain.NewRexRuntime(domain.RexRuntimeOptions{RexBin: c.cfg.RexBin, RexServer: c.cfg.RexServer})
 	}

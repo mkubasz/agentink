@@ -103,7 +103,7 @@ func TestHookMasksHubEnvValues(t *testing.T) {
 
 	const value = "plain-equipment-value-42"
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	id := eventlog.NewID(time.Now())
 	env := hookEnv(socket, id)
 	env[envRedactEnv] = "SEARCH_API,UNSET"

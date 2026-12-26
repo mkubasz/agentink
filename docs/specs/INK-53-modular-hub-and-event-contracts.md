@@ -35,10 +35,10 @@ Measured on `develop` at `c391859` (2026-12-26):
 | Finding | Evidence | Principle |
 |---|---|---|
 | `App` is a god object | `internal/app` is about 6,700 lines of non-test Go, 122 methods on `*App`, a struct with dozens of handlers and stores | SRP, DIP |
-| HTTP lives in the composition root | Routes are registered in 11 `internal/app/*.go` files, plus `web/web.go`, `hostd/socket.go` and `orders/manage/handler.go` | SRP, ISP |
+| HTTP lives in the composition root | Routes are registered in 11 `internal/app/*.go` files, plus `web/web.go`, `daemon/socket.go` and `orders/manage/handler.go` | SRP, ISP |
 | `agents/domain` is a catch-all | About 10,800 lines in 47 files: missions, Rex, worktrees, review, skills, telemetry, profiles | SRP, OCP |
 | One DTO file for every context | `platform/api/types.go` has 1,177 lines | ISP, coupling |
-| `hostd` has no internal structure | About 6,500 lines in one package, a special case in `internal/arch` | SRP |
+| `daemon` has no internal structure | About 6,500 lines in one package, a special case in `internal/arch` | SRP |
 | Events are unversioned and side effects are in memory | `bus.React` workers hold a bounded in-memory queue; the outbox of INK-25 is not built | event-driven design |
 
 The cost is felt by the next features: a sandbox, backup or router change touches `app` and the shared DTO
@@ -59,7 +59,7 @@ without a rewrite.
 6. **Outbox and process managers.** Side effects are recorded as intents in the stream and executed
    idempotently after a restart; multi-step flows (answer to delivery, mission to review to push) are explicit
    state machines driven by events.
-7. **Split `hostd`** into `link`, `spool`, `ledger`, `missions`, `questions` with interfaces towards the hub.
+7. **Split `daemon`** into `link`, `spool`, `ledger`, `missions`, `questions` with interfaces towards the hub.
 8. **Enforced rules** in `internal/arch`: no handler imports `app`; contexts talk only through published
    events or consumer-declared ports; no `context.Background()` in handlers; goroutines only in
    `lifecycleUnit`s.
@@ -130,7 +130,7 @@ A phase is merged only when every earlier test still passes unchanged.
 - [ ] **6. Outbox and process managers.** Intents recorded in the stream; an idempotent executor with the
   event ID as key; the answer delivery and the mission review flows as explicit state machines. A crash test
   between intent and effect. `just race`, `just e2e`. Owner chose all phases in one go (Q1 B), so this phase lands inside INK-53 and carries out the outbox part of INK-25; it is the one phase that changes delivery semantics, so it ships as its own reviewable commits behind the same gate.
-- [ ] **7. Split `hostd`.** `link`, `spool`, `ledger`, `missions`, `questions`; interfaces towards the hub; the
+- [ ] **7. Split `daemon`.** `link`, `spool`, `ledger`, `missions`, `questions`; interfaces towards the hub; the
   special case in `internal/arch` is removed.
 - [ ] **8. Close.** Rules enforced in `internal/arch`; `docs/architecture` and `docs/summary` updated; the spec
   moves to `archive/`.
@@ -151,7 +151,7 @@ A phase is merged only when every earlier test still passes unchanged.
 ## Log
 - 2026-12-26 — opened from the owner's request for a Go best-practice, SOLID and event-driven refactor
   proposal. Measured `develop` at `c391859`: `app` about 6,700 lines and 122 methods, routes in 11 `app` files,
-  `agents/domain` about 10,800 lines, `platform/api/types.go` 1,177 lines, `hostd` about 6,500 lines. Wrote the
+  `agents/domain` about 10,800 lines, `platform/api/types.go` 1,177 lines, `daemon` about 6,500 lines. Wrote the
   spec, ADR 0052 and 0053 and the architecture note before any code.
 - 2026-12-26 — owner answered Q1 B, Q2 A, Q3 A, Q4 A. Scope is all phases 0 to 8 (outbox and process managers included, not deferred to INK-25); trial context `inbox`; event contracts frozen now with `schema_version` and golden files; integration events and consumer-side ports allowed. Phase 6 stays last among the behaviour-changing steps and needs `just race` and `just e2e`.
 - 2026-12-26 — phases 0 to 2 built on `develop`: golden route and SSE tables, `platform/module`, and modules for `inbox`, `orders`, `knowledge`, `steward`, `projects`, `specflow`, `hosts`, `agents`, `scout`, `worlds` and `ink` (four parallel worktrees, merged). `internal/app` went from about 6,700 to 6,470 non-test lines and from 122 to 106 methods; only 13 `Handle` calls remain there. Full `just gate` passed. Known gaps: the route scanner reads literal `Handle` calls only, so four review write routes registered through a table are not pinned (pin them in a separate `-update-routes` step); `pages`, `web` and `sandboxes` keep their own wiring.

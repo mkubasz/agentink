@@ -10,7 +10,7 @@ import (
 func TestCLI_MCPInitializeListCompactToolsAndOverview(t *testing.T) {
 	t.Parallel()
 
-	sock, _ := daemon(t)
+	sock, _ := hubDaemon(t)
 
 	in := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`,

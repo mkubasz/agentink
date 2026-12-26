@@ -20,8 +20,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
-// daemon starts agentinkd's app on a Unix socket under a short temp dir.
-func daemon(t *testing.T) (socket, dataDir string) {
+// hubDaemon starts agentinkd's app on a Unix socket under a short temp dir.
+func hubDaemon(t *testing.T) (socket, dataDir string) {
 	t.Helper()
 
 	dataDir = filepath.Join(t.TempDir(), "data")
@@ -142,7 +142,7 @@ func seedShop(t *testing.T, socket, repo string) string {
 func TestInk_ProjectAskInboxRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	socket, dataDir := daemon(t)
+	socket, dataDir := hubDaemon(t)
 	repo := filepath.Join(filepath.Dir(dataDir), "repos", "shop")
 	_ = os.MkdirAll(filepath.Join(repo, "internal"), 0o750)
 
@@ -205,7 +205,7 @@ func loggedAgents(t *testing.T, dataDir string) []string {
 func TestInk_AnswerPendingThenConfirmed(t *testing.T) {
 	t.Parallel()
 
-	socket, dataDir := daemon(t)
+	socket, dataDir := hubDaemon(t)
 	repo := filepath.Join(filepath.Dir(dataDir), "repos", "shop")
 	_ = os.MkdirAll(repo, 0o750)
 
@@ -318,7 +318,7 @@ func addManta(t *testing.T, socket string) {
 func TestInk_DeviceAddListRevoke(t *testing.T) {
 	t.Parallel()
 
-	socket, dataDir := daemon(t)
+	socket, dataDir := hubDaemon(t)
 	repo := filepath.Join(filepath.Dir(dataDir), "repos", "shop")
 	_ = os.MkdirAll(repo, 0o750)
 
@@ -352,7 +352,7 @@ func TestInk_DeviceAddListRevoke(t *testing.T) {
 func TestInk_AskAndAnswerWait(t *testing.T) {
 	t.Parallel()
 
-	socket, dataDir := daemon(t)
+	socket, dataDir := hubDaemon(t)
 	repo := filepath.Join(filepath.Dir(dataDir), "repos", "shop")
 	_ = os.MkdirAll(repo, 0o750)
 
@@ -395,7 +395,7 @@ func TestInk_AskAndAnswerWait(t *testing.T) {
 func TestInk_SpecCompactCLIAndPlanCommands(t *testing.T) {
 	t.Parallel()
 
-	socket, dataDir := daemon(t)
+	socket, dataDir := hubDaemon(t)
 	repo := filepath.Join(filepath.Dir(dataDir), "repos", "hub")
 	specPath := filepath.Join(repo, "docs", "specs", "INK-9-huge.md")
 	planPath := filepath.Join(repo, "docs", "plans", "roadmap.md")
@@ -472,7 +472,7 @@ func assertPlanCLI(t *testing.T, socket, repo string) {
 func TestInk_WithdrawStaleQuestion(t *testing.T) {
 	t.Parallel()
 
-	socket, dataDir := daemon(t)
+	socket, dataDir := hubDaemon(t)
 	repo := filepath.Join(filepath.Dir(dataDir), "repos", "shop")
 	_ = os.MkdirAll(filepath.Join(repo, "internal"), 0o750)
 

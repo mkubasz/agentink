@@ -1,4 +1,4 @@
-package hostd_test
+package daemon_test
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 	"time"
 
 	agents "github.com/mkubasz/agentink/internal/agents/domain"
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
@@ -269,12 +269,12 @@ func (f *fakeRex) ended() []string {
 	return slices.Clone(f.stopped)
 }
 
-func launcher(rex agents.Runtime) hostd.Launcher {
+func launcher(rex agents.Runtime) daemon.Launcher {
 	return launcherOn(rex, newMachine())
 }
 
-func launcherOn(rex agents.Runtime, machine hostd.Machine) hostd.Launcher {
-	return hostd.Launcher{
+func launcherOn(rex agents.Runtime, machine daemon.Machine) daemon.Launcher {
+	return daemon.Launcher{
 		Runtime: rex, Profiles: agents.DefaultProfilesCatalog(), Skills: agents.EmptySkillsCatalog(nil),
 		InkBin: "/home/ola/bin/agentink-cli", Poll: 20 * time.Millisecond, Machine: machine,
 	}
@@ -285,7 +285,7 @@ func vpsWith(t *testing.T, rex agents.Runtime) (*hub, *machine) {
 	t.Helper()
 
 	h := startHub(t)
-	m := run(t, h.machine(), hostd.Config{Launcher: launcher(rex)})
+	m := run(t, h.machine(), daemon.Config{Launcher: launcher(rex)})
 	m.waitLink(api.HostConnected)
 
 	return h, m
@@ -407,7 +407,7 @@ func (h *hub) wantReason(id, part string) {
 	defer cancel()
 
 	out, err := h.link.Wait(ctx, vps, id)
-	if err != nil || out.State != hostd.StateRefused || !strings.Contains(out.Reason, part) {
+	if err != nil || out.State != daemon.StateRefused || !strings.Contains(out.Reason, part) {
 		h.t.Fatalf("command ended %+v, %v; want refused with %q", out, err, part)
 	}
 }
@@ -418,7 +418,7 @@ func TestHostMission_BriefUsesHostPaths(t *testing.T) {
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	got := h.waitState("m1", agents.MissionStatusRunning)
 	if notes := h.heard("m1"); notes[0].Note != "cloning" || notes[1].Note != "preparing the folder" {
@@ -470,14 +470,14 @@ func TestHostMission_SecondMissionOfSpecReusesItsDir(t *testing.T) {
 	h, _ := vpsWith(t, rex)
 	url := origin(t)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, url)), daemon.StateDone)
 
 	dir := rex.requests()[0].Cwd
 	must(t, os.WriteFile(filepath.Join(dir, noteFile), []byte("half done"), 0o600))
 
 	h.wantReason(h.start1(launchOf("m2", specOne, url)), "has a mission there already")
-	h.wantEnd(h.end("m1"), hostd.StateDone)
-	h.wantEnd(h.start1(launchOf("m3", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m3", specOne, url)), daemon.StateDone)
 
 	if next := rex.requests()[1]; next.Cwd != dir {
 		t.Fatalf("the next mission works in %s, not in %s", next.Cwd, dir)
@@ -488,7 +488,7 @@ func TestHostMission_SecondMissionOfSpecReusesItsDir(t *testing.T) {
 	}
 
 	// A mission without a spec has a directory of its own.
-	h.wantEnd(h.start1(launchOf("m4", "", url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m4", "", url)), daemon.StateDone)
 
 	if free := rex.requests()[2].Cwd; filepath.Base(free) != "m4" {
 		t.Fatalf("a mission without a spec works in %s", free)
@@ -503,14 +503,14 @@ func TestHostMission_RemovedDirIsMadeAgain(t *testing.T) {
 	rex, url := &fakeRex{}, origin(t)
 	h, _ := vpsWith(t, rex)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, url)), daemon.StateDone)
 
 	dir := rex.requests()[0].Cwd
 	gitIn(t, dir, "commit", "--quiet", "--allow-empty", "-m", "by the first mission")
-	h.wantEnd(h.end("m1"), hostd.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
 	must(t, os.RemoveAll(dir))
 
-	h.wantEnd(h.start1(launchOf("m2", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m2", specOne, url)), daemon.StateDone)
 
 	if got := gitIn(t, dir, "log", "-1", "--format=%s"); got != "by the first mission" {
 		t.Fatalf("the second mission starts from %q", got)
@@ -531,7 +531,7 @@ func TestHostMission_BranchFromGitHubIsTakenUp(t *testing.T) {
 	gitIn(t, other, "-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "--quiet", "--allow-empty", "-m", "earlier")
 	gitIn(t, other, "push", "--quiet", "origin", "agentink/INK-1")
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, url)), daemon.StateDone)
 
 	if got := gitIn(t, rex.requests()[0].Cwd, "log", "-1", "--format=%s"); got != "earlier" {
 		t.Fatalf("the mission starts from %q", got)
@@ -552,7 +552,7 @@ func TestHostMission_OwnAuthorStays(t *testing.T) {
 
 	_, err := client.New(m.socket).AddHostProject(t.Context(), api.HostProjectRequest{Slug: project, Dir: have})
 	must(t, err)
-	h.wantEnd(h.start1(launchOf("m1", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, url)), daemon.StateDone)
 
 	dir := rex.requests()[0].Cwd
 	if name, mail := gitIn(t, dir, "config", "user.name"), gitIn(t, dir, "config", "user.email"); name != "Somebody Else" || mail != ownerTo {
@@ -570,7 +570,7 @@ func TestHostMission_SaysWhatItLeftOut(t *testing.T) {
 
 	l := launchOf("m1", specOne, origin(t))
 	l.ModulesBlock = "the map " + strings.Repeat("x", agents.MaxPromptBytes)
-	h.wantEnd(h.start1(l), hostd.StateDone)
+	h.wantEnd(h.start1(l), daemon.StateDone)
 
 	got := h.waitState("m1", agents.MissionStatusRunning)
 	if len(got.Skipped) != 1 || !strings.Contains(got.Skipped[0], "map of modules") {
@@ -606,7 +606,7 @@ func TestDaemon_ClearsHalfAClone(t *testing.T) {
 	half := filepath.Join(dir, "projects", ".clone-agentink-1")
 	must(t, os.MkdirAll(filepath.Join(half, "objects"), 0o700))
 
-	run(t, dir, hostd.Config{Launcher: launcher(&fakeRex{})}).waitLink(api.HostConnected)
+	run(t, dir, daemon.Config{Launcher: launcher(&fakeRex{})}).waitLink(api.HostConnected)
 
 	if _, err := os.Stat(half); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("half a clone stays: %v", err)
@@ -619,7 +619,7 @@ func TestHostMission_CommitsHaveOwnerAsAuthor(t *testing.T) {
 	rex := &fakeRex{}
 	h, _ := vpsWith(t, rex)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	dir := rex.requests()[0].Cwd
 	gitIn(t, dir, "commit", "--quiet", "--allow-empty", "-m", "work")
@@ -653,7 +653,7 @@ func TestHostMission_StopWhileCloning(t *testing.T) {
 	rex := &fakeRex{}
 	h := startHub(t)
 	dir := h.machine()
-	m := run(t, dir, hostd.Config{Launcher: launcher(rex)})
+	m := run(t, dir, daemon.Config{Launcher: launcher(rex)})
 	m.waitLink(api.HostConnected)
 
 	url, came, left := hanging(t)
@@ -664,8 +664,8 @@ func TestHostMission_StopWhileCloning(t *testing.T) {
 	stop := h.end("m1")
 
 	<-left // the programs of the clone are gone too
-	h.wantEnd(stop, hostd.StateDone)
-	h.wantEnd(launch, hostd.StateDone)
+	h.wantEnd(stop, daemon.StateDone)
+	h.wantEnd(launch, daemon.StateDone)
 
 	if last := h.waitState("m1", agents.MissionStatusStopped); last.Reason != "" {
 		t.Fatalf("stopped because %q", last.Reason)
@@ -687,7 +687,7 @@ func TestHostMission_FailedStopEndsNothing(t *testing.T) {
 	rex := &fakeRex{stopErr: errors.New("Rex is away")}
 	h, _ := vpsWith(t, rex)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 	h.wantReason(h.end("m1"), "Rex is away")
 	h.wantReason(h.start1(launchOf("m2", specOne, "")), "has a mission there already")
 
@@ -722,12 +722,12 @@ func TestHostMission_StopWhileFillingTheDir(t *testing.T) {
 
 		return filter != 0
 	})
-	h.wantEnd(h.end("m1"), hostd.StateDone)
-	h.wantEnd(launch, hostd.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
+	h.wantEnd(launch, daemon.StateDone)
 	eventually(t, "nothing of it runs on", func() bool { return errors.Is(syscall.Kill(filter, 0), syscall.ESRCH) })
 
 	gitIn(t, have, "config", "filter.slow.smudge", "cat")
-	h.wantEnd(h.start1(launchOf("m2", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m2", specOne, url)), daemon.StateDone)
 
 	wantWhole(t, have, rex.requests()[0].Cwd)
 }
@@ -743,13 +743,13 @@ func TestHostMission_HalfMadeDirIsMadeAgain(t *testing.T) {
 	all := filepath.Join(have, ".agentink", "worktrees")
 	dir, mark := filepath.Join(all, "INK-1"), filepath.Join(all, ".clone-INK-1")
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, url)), hostd.StateDone)
-	h.wantEnd(h.end("m1"), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, url)), daemon.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
 
 	// Not marked, it is a mission's work.
 	must(t, os.Remove(filepath.Join(dir, "README.md")))
-	h.wantEnd(h.start1(launchOf("m2", specOne, url)), hostd.StateDone)
-	h.wantEnd(h.end("m2"), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m2", specOne, url)), daemon.StateDone)
+	h.wantEnd(h.end("m2"), daemon.StateDone)
 
 	if got := gitIn(t, dir, "status", "--porcelain"); got != "D README.md" {
 		t.Fatalf("what the last mission did is gone: %q", got)
@@ -759,7 +759,7 @@ func TestHostMission_HalfMadeDirIsMadeAgain(t *testing.T) {
 	gitIn(t, have, "worktree", "lock", "--reason", "initializing", dir)
 	must(t, os.WriteFile(filepath.Join(dir, ".git"), nil, 0o600))
 	must(t, os.WriteFile(mark, nil, 0o600))
-	h.wantEnd(h.start1(launchOf("m3", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m3", specOne, url)), daemon.StateDone)
 	wantWhole(t, have, dir)
 
 	if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
@@ -782,15 +782,15 @@ func TestHostMission_FailedHookIsNotWhole(t *testing.T) {
 	h.wantReason(h.start1(launchOf("m2", specOne, url)), "the next launch makes "+filepath.Join(have, ".agentink", "worktrees", "INK-1")+" again")
 
 	must(t, os.Remove(hook))
-	h.wantEnd(h.start1(launchOf("m3", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m3", specOne, url)), daemon.StateDone)
 	wantWhole(t, have, rex.requests()[0].Cwd)
-	h.wantEnd(h.end("m3"), hostd.StateDone)
+	h.wantEnd(h.end("m3"), daemon.StateDone)
 
 	// The owner emptied it by hand, and git still has it in its list.
 	dir := rex.requests()[0].Cwd
 	must(t, os.RemoveAll(dir))
 	must(t, os.Mkdir(dir, 0o700))
-	h.wantEnd(h.start1(launchOf("m4", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m4", specOne, url)), daemon.StateDone)
 	wantWhole(t, have, dir)
 }
 
@@ -814,7 +814,7 @@ func TestHostMission_FailedFilesLeaveNoDir(t *testing.T) {
 	}
 
 	gitIn(t, have, "config", "filter.slow.smudge", "cat")
-	h.wantEnd(h.start1(launchOf("m2", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m2", specOne, url)), daemon.StateDone)
 	wantWhole(t, have, rex.requests()[0].Cwd)
 }
 
@@ -846,7 +846,7 @@ func TestHostMission_OtherWorktreesAreLeftAlone(t *testing.T) {
 	h.wantReason(h.start1(launchOf("m1", specOne, url)), "no git repository")
 
 	must(t, os.Remove(filepath.Join(dir, noteFile))) // also proves that it was kept
-	h.wantEnd(h.start1(launchOf("m2", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m2", specOne, url)), daemon.StateDone)
 
 	if got := gitIn(t, x, "rev-parse", "--path-format=absolute", "--git-common-dir"); !strings.HasSuffix(got, "/first/.git") {
 		t.Fatalf("the owner's directory belongs to %s now", got)
@@ -871,7 +871,7 @@ func TestHostMission_OwnSSHCommandIsUsed(t *testing.T) {
 
 	_, err := client.New(m.socket).AddHostProject(t.Context(), api.HostProjectRequest{Slug: project, Dir: have})
 	must(t, err)
-	h.wantEnd(h.start1(launchOf("m1", specOne, "https://github.com/acme/agentink.git")), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, "https://github.com/acme/agentink.git")), daemon.StateDone)
 }
 
 // TestHostMission_AnotherRepositoryIsRefused: its branch would go to the project's
@@ -900,7 +900,7 @@ func TestHostMission_StopBeforeLaunch(t *testing.T) {
 	rex := &fakeRex{}
 	h, _ := vpsWith(t, rex)
 
-	h.wantEnd(h.end("m1"), hostd.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
 
 	if last := h.waitState("m1", agents.MissionStatusStopped); !strings.Contains(last.Reason, "does not know") {
 		t.Fatalf("reported %+v", last)
@@ -908,7 +908,7 @@ func TestHostMission_StopBeforeLaunch(t *testing.T) {
 
 	before := len(h.heard("m1"))
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 	eventually(t, "the hub hears again how it is", func() bool { return len(h.heard("m1")) > before })
 
 	if last := h.waitState("m1", agents.MissionStatusStopped); len(rex.requests()) != 0 {
@@ -922,7 +922,7 @@ func TestHostMission_UnknownProfileIsRefused(t *testing.T) {
 	rex := &fakeRex{}
 	h := startHub(t)
 	dir := h.machine()
-	run(t, dir, hostd.Config{Launcher: launcher(rex)}).waitLink(api.HostConnected)
+	run(t, dir, daemon.Config{Launcher: launcher(rex)}).waitLink(api.HostConnected)
 
 	l := launchOf("m1", specOne, origin(t))
 	l.Profile = "my-own"
@@ -940,14 +940,14 @@ func TestHostMission_RefusesWhatItCannotHold(t *testing.T) {
 
 	rex := &fakeRex{}
 	h := startHub(t)
-	run(t, h.machine(), hostd.Config{Limit: 1, Launcher: launcher(rex)}).waitLink(api.HostConnected)
+	run(t, h.machine(), daemon.Config{Limit: 1, Launcher: launcher(rex)}).waitLink(api.HostConnected)
 
 	url := origin(t)
 
 	bad := launchOf("m0", "../../etc", url)
 	h.wantReason(h.start1(bad), "not a name")
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, url)), daemon.StateDone)
 	h.wantReason(h.start1(launchOf("m2", "INK-2", url)), "as many missions as it may: 1")
 	h.wantReason(h.start1(launchOf("m1", specOne, url)), "there already: running")
 }
@@ -968,7 +968,7 @@ func TestHostMission_RexRefusesTheLaunch(t *testing.T) {
 	rex.mu.Unlock()
 
 	// Nobody knows if the agent runs, so nothing says that it failed.
-	h.wantEnd(h.start1(launchOf("m2", specOne, url)), hostd.StateUncertain)
+	h.wantEnd(h.start1(launchOf("m2", specOne, url)), daemon.StateUncertain)
 
 	if all := h.heard("m2"); all[len(all)-1].Status != agents.MissionStatusLaunching {
 		t.Fatalf("reported %+v", all)
@@ -990,10 +990,10 @@ func TestHostMission_EndsAsRexSays(t *testing.T) {
 
 	rex, url := &fakeRex{}, origin(t)
 	h := startHub(t)
-	run(t, h.machine(), hostd.Config{Limit: 4, Launcher: launcher(rex)}).waitLink(api.HostConnected)
+	run(t, h.machine(), daemon.Config{Limit: 4, Launcher: launcher(rex)}).waitLink(api.HostConnected)
 
 	for _, id := range []string{"ok", "bad", "gone", "mute"} {
-		h.wantEnd(h.start1(launchOf(id, "", url)), hostd.StateDone)
+		h.wantEnd(h.start1(launchOf(id, "", url)), daemon.StateDone)
 	}
 
 	var mute atomic.Int32
@@ -1038,10 +1038,10 @@ func TestHostMission_Input(t *testing.T) {
 	}
 
 	h.wantReason(input("m1", "hello", ""), "does not run")
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
-	h.wantEnd(input("m1", "hello", ""), hostd.StateDone)
-	h.wantEnd(input("m1", "", "esc"), hostd.StateDone)
-	h.wantEnd(h.end("m1"), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(input("m1", "hello", ""), daemon.StateDone)
+	h.wantEnd(input("m1", "", "esc"), daemon.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
 	h.wantReason(input("m1", "more", ""), "does not run")
 
 	if want := []string{"block:m1 hello", "block:m1 key esc"}; !slices.Equal(rex.typed, want) {
@@ -1061,10 +1061,10 @@ func TestHostMission_DaemonEndsWhilePreparing(t *testing.T) {
 	rex := &fakeRex{}
 	h := startHub(t)
 	dir := h.machine()
-	m := run(t, dir, hostd.Config{Launcher: launcher(rex)})
+	m := run(t, dir, daemon.Config{Launcher: launcher(rex)})
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(h.start1(launchOf("m1", "", origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", "", origin(t))), daemon.StateDone)
 
 	must(t, m.stop())
 
@@ -1072,13 +1072,13 @@ func TestHostMission_DaemonEndsWhilePreparing(t *testing.T) {
 	path := filepath.Join(dir, "host", "missions", "m2.json")
 	must(t, os.WriteFile(path, fmt.Appendf(nil, `{"id":"m2","project":%q,"status":"launching","note":"cloning","told":true}`, project), 0o600))
 
-	run(t, dir, hostd.Config{Launcher: launcher(rex)}).waitLink(api.HostConnected)
+	run(t, dir, daemon.Config{Launcher: launcher(rex)}).waitLink(api.HostConnected)
 
 	if got := h.waitState("m2", agents.MissionStatusFailed); !strings.Contains(got.Reason, "while it prepared") || got.Note != "" {
 		t.Fatalf("reported %+v", got)
 	}
 
-	h.wantEnd(h.end("m1"), hostd.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
 	h.waitState("m1", agents.MissionStatusStopped)
 
 	if !slices.Equal(rex.ended(), []string{"block:m1"}) {
@@ -1119,7 +1119,7 @@ func TestHostMission_ClonesPublicProjectWithoutKey(t *testing.T) {
 	h, _ := vpsWith(t, rex)
 
 	h.wantReason(h.start1(launchOf("m1", specOne, gitHub(t, true))), "could not read Username")
-	h.wantEnd(h.start1(launchOf("m2", specOne, gitHub(t, false))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m2", specOne, gitHub(t, false))), daemon.StateDone)
 
 	if _, err := os.Stat(filepath.Join(rex.requests()[0].Cwd, "README.md")); err != nil {
 		t.Fatal(err)
@@ -1130,7 +1130,7 @@ func TestHostActivity_DropsSessionsItDidNotStart(t *testing.T) {
 	t.Parallel()
 
 	h, m := vpsWith(t, &fakeRex{})
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	c, ctx := client.New(m.socket), t.Context()
 	rec := func(mission string) api.MissionActivity {

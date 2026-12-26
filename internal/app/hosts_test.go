@@ -20,7 +20,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	"github.com/mkubasz/agentink/internal/app"
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/config"
@@ -148,7 +148,7 @@ func TestHost_TokenNeverStoredOrLogged(t *testing.T) {
 
 	machine := t.TempDir()
 
-	id, err := hostd.Join(t.Context(), machine, h.addr, added.Code, "v1")
+	id, err := daemon.Join(t.Context(), machine, h.addr, added.Code, "v1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestHost_TokenNeverStoredOrLogged(t *testing.T) {
 		t.Fatalf("identity = %+v", id)
 	}
 
-	if _, err := hostd.Join(t.Context(), machine, h.addr, added.Code, "v1"); err == nil || !strings.Contains(err.Error(), "agentink-cli host add") {
+	if _, err := daemon.Join(t.Context(), machine, h.addr, added.Code, "v1"); err == nil || !strings.Contains(err.Error(), "agentink-cli host add") {
 		t.Fatalf("the code worked twice, or the refusal says nothing: %v", err)
 	}
 
@@ -391,7 +391,7 @@ func TestHostJoin_RefusesPublicAddress(t *testing.T) {
 
 	for _, addr := range []string{"0.0.0.0:7443", "192.0.2.1:7443", "vps.example:7443", "127.0.0.1"} {
 		dir := t.TempDir()
-		if _, err := hostd.Join(t.Context(), dir, addr, "CODE", "v1"); err == nil {
+		if _, err := daemon.Join(t.Context(), dir, addr, "CODE", "v1"); err == nil {
 			t.Errorf("%s: joined", addr)
 		}
 
@@ -406,7 +406,7 @@ func TestHosts_SurviveRestart(t *testing.T) {
 	t.Parallel()
 
 	h := startHostHub(t)
-	tokens := map[string]hostd.Identity{}
+	tokens := map[string]daemon.Identity{}
 
 	for _, name := range []string{hostName, "vps-2"} {
 		added, err := h.AddHost(t.Context(), api.AddHostRequest{Name: name})
@@ -414,7 +414,7 @@ func TestHosts_SurviveRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if tokens[name], err = hostd.Join(t.Context(), t.TempDir(), h.addr, added.Code, "v1"); err != nil {
+		if tokens[name], err = daemon.Join(t.Context(), t.TempDir(), h.addr, added.Code, "v1"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -495,7 +495,7 @@ func TestHosts_RevokeSurvivesACrash(t *testing.T) {
 	}
 }
 
-func (h *hostHub) join(t *testing.T, name string) hostd.Identity {
+func (h *hostHub) join(t *testing.T, name string) daemon.Identity {
 	t.Helper()
 
 	added, err := h.AddHost(t.Context(), api.AddHostRequest{Name: name})
@@ -503,7 +503,7 @@ func (h *hostHub) join(t *testing.T, name string) hostd.Identity {
 		t.Fatal(err)
 	}
 
-	id, err := hostd.Join(t.Context(), t.TempDir(), h.addr, added.Code, "v1")
+	id, err := daemon.Join(t.Context(), t.TempDir(), h.addr, added.Code, "v1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,13 +511,13 @@ func (h *hostHub) join(t *testing.T, name string) hostd.Identity {
 	return id
 }
 
-func push(t *testing.T, addr string, id hostd.Identity) error {
+func push(t *testing.T, addr string, id daemon.Identity) error {
 	t.Helper()
 
 	return (&hostHub{addr: addr}).pushState(t, id, nil)
 }
 
-func (h *hostHub) pushState(t *testing.T, id hostd.Identity, state *hostpb.HostState) error {
+func (h *hostHub) pushState(t *testing.T, id daemon.Identity, state *hostpb.HostState) error {
 	t.Helper()
 
 	conn, err := grpcapi.Dial(h.addr)
@@ -547,11 +547,11 @@ func TestHostJoin_KeepsInstallWhenHubIsAway(t *testing.T) {
 	_ = ln.Close()
 	dir := t.TempDir()
 
-	if _, err := hostd.Join(t.Context(), dir, addr, "CODE", "v1"); err == nil || !strings.Contains(err.Error(), "tunnel") {
+	if _, err := daemon.Join(t.Context(), dir, addr, "CODE", "v1"); err == nil || !strings.Contains(err.Error(), "tunnel") {
 		t.Fatalf("join with no hub: %v", err)
 	}
 
-	before, err := hostd.LoadIdentity(dir)
+	before, err := daemon.LoadIdentity(dir)
 	if err != nil || before.InstallID == "" || before.Token != "" {
 		t.Fatalf("identity after a failed join = %+v, %v", before, err)
 	}
@@ -563,7 +563,7 @@ func TestHostJoin_KeepsInstallWhenHubIsAway(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	after, err := hostd.Join(t.Context(), dir, h.addr, added.Code, "v1")
+	after, err := daemon.Join(t.Context(), dir, h.addr, added.Code, "v1")
 	if err != nil || after.InstallID != before.InstallID {
 		t.Fatalf("join again = %+v, %v", after, err)
 	}

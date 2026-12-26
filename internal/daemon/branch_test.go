@@ -1,4 +1,4 @@
-package hostd_test
+package daemon_test
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"time"
 
 	agents "github.com/mkubasz/agentink/internal/agents/domain"
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
@@ -105,7 +105,7 @@ func TestBranch_WaitsForSleepingMac(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 	hub := h.cable.target()
@@ -141,7 +141,7 @@ func TestBranch_PushesAtMissionEnd(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 	first := turn(t, c, "m1", dir, "one")
@@ -152,7 +152,7 @@ func TestBranch_PushesAtMissionEnd(t *testing.T) {
 	last := commitIn(t, dir, "two")
 	said(t, c, "m1", api.ActivityToolEnd)
 
-	h.wantEnd(h.end("m1"), hostd.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
 
 	eventually(t, "the item of the end", func() bool { return len(h.branchItems()) == 2 })
 
@@ -161,7 +161,7 @@ func TestBranch_PushesAtMissionEnd(t *testing.T) {
 		t.Fatalf("the hub got %+v", got)
 	}
 
-	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_BranchSettled{BranchSettled: &hostpb.BranchSettled{MissionId: "m1", Commit: last}}}), hostd.StateDone)
+	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_BranchSettled{BranchSettled: &hostpb.BranchSettled{MissionId: "m1", Commit: last}}}), daemon.StateDone)
 
 	if on := refIn(t, cloneOf(dir), "refs/remotes/origin/"+branchOne); on != last {
 		t.Fatalf("the clone has %q of GitHub's branch, want %s", on, last)
@@ -184,7 +184,7 @@ func TestBranch_ConnectSendsWaitingAgain(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 	one := turn(t, c, "m1", dir, "one")
@@ -209,9 +209,9 @@ func TestBranch_StartReportsWhatCameMeanwhile(t *testing.T) {
 	rex := &fakeRex{}
 	h := startHub(t)
 	data := h.machine()
-	m := run(t, data, hostd.Config{Launcher: launcher(rex)})
+	m := run(t, data, daemon.Config{Launcher: launcher(rex)})
 	m.waitLink(api.HostConnected)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 	turn(t, c, "m1", dir, "one")
@@ -221,7 +221,7 @@ func TestBranch_StartReportsWhatCameMeanwhile(t *testing.T) {
 
 	byHand := commitIn(t, dir, "by hand")
 
-	run(t, data, hostd.Config{Launcher: launcher(rex)}).waitLink(api.HostConnected)
+	run(t, data, daemon.Config{Launcher: launcher(rex)}).waitLink(api.HostConnected)
 	eventually(t, "the item of the start", func() bool {
 		got := h.branchItems()
 
@@ -242,7 +242,7 @@ func TestBranch_MissionEndCountsUpToTheLastTool(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 
@@ -252,7 +252,7 @@ func TestBranch_MissionEndCountsUpToTheLastTool(t *testing.T) {
 
 	byHand := commitIn(t, dir, "by hand")
 
-	h.wantEnd(h.end("m1"), hostd.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
 
 	eventually(t, "the item of the end", func() bool { return len(h.branchItems()) == 1 })
 
@@ -269,7 +269,7 @@ func TestBranch_OutsideCommitIsNamed(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 	turn(t, c, "m1", dir, "one")
@@ -308,7 +308,7 @@ func TestBranch_InterruptedTurnStaysTheAgents(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 
@@ -335,7 +335,7 @@ func TestBranch_MissionEndKeepsItsOwnCommit(t *testing.T) {
 
 	rex, url := &fakeRex{}, origin(t)
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, url)), daemon.StateDone)
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 	first := turn(t, c, "m1", dir, "one")
@@ -344,8 +344,8 @@ func TestBranch_MissionEndKeepsItsOwnCommit(t *testing.T) {
 
 	release := m.HoldBranches()
 
-	h.wantEnd(h.end("m1"), hostd.StateDone)
-	h.wantEnd(h.start1(launchOf("m2", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m2", specOne, url)), daemon.StateDone)
 
 	last := turn(t, c, "m2", dir, "two")
 
@@ -370,7 +370,7 @@ func TestBranch_HookDoesNotWaitForGit(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 	hook := func(kind string) {
@@ -412,18 +412,18 @@ func TestWorktree_RemovedWithoutCommits(t *testing.T) {
 	var later atomic.Int64
 
 	rex, url, h := &fakeRex{}, origin(t), startHub(t)
-	m := run(t, h.machine(), hostd.Config{Launcher: launcher(rex), Limit: 3, Now: func() time.Time { return time.Now().Add(time.Duration(later.Load())) }})
+	m := run(t, h.machine(), daemon.Config{Launcher: launcher(rex), Limit: 3, Now: func() time.Time { return time.Now().Add(time.Duration(later.Load())) }})
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(h.start1(launchOf("m1", "", url)), hostd.StateDone)
-	h.wantEnd(h.start1(launchOf("m2", "", url)), hostd.StateDone)
-	h.wantEnd(h.start1(launchOf("m3", specOne, url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", "", url)), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m2", "", url)), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m3", specOne, url)), daemon.StateDone)
 
 	empty, kept, spec := rex.requests()[0].Cwd, rex.requests()[1].Cwd, rex.requests()[2].Cwd
 	commitIn(t, kept, "work")
 
 	for _, id := range []string{"m1", "m2", "m3"} {
-		h.wantEnd(h.end(id), hostd.StateDone)
+		h.wantEnd(h.end(id), daemon.StateDone)
 		h.waitState(id, agents.MissionStatusStopped)
 	}
 
@@ -461,12 +461,12 @@ func TestWorktree_RemovedOnlyWhenPushed(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
 
 	dir, c := rex.requests()[0].Cwd, client.New(m.socket)
 	last := turn(t, c, "m1", dir, "one")
 
-	h.wantEnd(h.end("m1"), hostd.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone)
 	h.waitState("m1", agents.MissionStatusStopped)
 
 	m.Closed(t.Context(), project, specOne)
@@ -476,7 +476,7 @@ func TestWorktree_RemovedOnlyWhenPushed(t *testing.T) {
 	}
 
 	must(t, os.WriteFile(filepath.Join(dir, noteFile), []byte("not committed"), 0o600))
-	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_BranchSettled{BranchSettled: &hostpb.BranchSettled{MissionId: "m1", Commit: last}}}), hostd.StateDone)
+	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_BranchSettled{BranchSettled: &hostpb.BranchSettled{MissionId: "m1", Commit: last}}}), daemon.StateDone)
 
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("a directory with a file not committed is gone: %v", err)
@@ -510,27 +510,27 @@ func TestUninstall_NamesUnpushedBranches(t *testing.T) {
 	rex, url := &fakeRex{}, origin(t)
 	h := startHub(t)
 	data := h.machine()
-	m := run(t, data, hostd.Config{Launcher: launcher(rex)})
+	m := run(t, data, daemon.Config{Launcher: launcher(rex)})
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, url)), hostd.StateDone)
-	h.wantEnd(h.start1(launchOf("m2", "INK-2", url)), hostd.StateDone)
-	h.wantEnd(h.end("m1"), hostd.StateDone) // two run at once
-	h.wantEnd(h.start1(launchOf("m3", "INK-3", url)), hostd.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, url)), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m2", "INK-2", url)), daemon.StateDone)
+	h.wantEnd(h.end("m1"), daemon.StateDone) // two run at once
+	h.wantEnd(h.start1(launchOf("m3", "INK-3", url)), daemon.StateDone)
 
 	c := client.New(m.socket)
 	pushed := turn(t, c, "m1", rex.requests()[0].Cwd, "one")
 	turn(t, c, "m2", rex.requests()[1].Cwd, "two", "three")
 	dropped := turn(t, c, "m3", rex.requests()[2].Cwd, "four")
 
-	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_BranchSettled{BranchSettled: &hostpb.BranchSettled{MissionId: "m1", Commit: pushed}}}), hostd.StateDone)
-	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_BranchSettled{BranchSettled: &hostpb.BranchSettled{MissionId: "m3", Commit: dropped, Dropped: true}}}), hostd.StateDone)
+	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_BranchSettled{BranchSettled: &hostpb.BranchSettled{MissionId: "m1", Commit: pushed}}}), daemon.StateDone)
+	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_BranchSettled{BranchSettled: &hostpb.BranchSettled{MissionId: "m3", Commit: dropped, Dropped: true}}}), daemon.StateDone)
 	must(t, m.stop())
 
-	got, err := hostd.UnpushedBranches(t.Context(), data)
+	got, err := daemon.UnpushedBranches(t.Context(), data)
 	must(t, err)
 
-	if len(got) != 1 || got[0] != (hostd.Unpushed{Project: project, Branch: "agentink/INK-2", Commits: 2}) {
+	if len(got) != 1 || got[0] != (daemon.Unpushed{Project: project, Branch: "agentink/INK-2", Commits: 2}) {
 		t.Fatalf("unpushed = %+v", got)
 	}
 }

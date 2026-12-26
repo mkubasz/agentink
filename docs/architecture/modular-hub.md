@@ -11,10 +11,10 @@ Measured on `develop` at `c391859`.
 | Area | Today | Problem |
 |---|---|---|
 | `internal/app` | About 6,700 lines, 122 methods on `*App`, a struct with dozens of handlers and stores | God object; every feature edits it (SRP, DIP) |
-| Routes | Registered in 11 `internal/app/*.go` files, plus `web/web.go`, `hostd/socket.go`, `orders/manage/handler.go` | Transport is welded to the root (SRP, ISP) |
+| Routes | Registered in 11 `internal/app/*.go` files, plus `web/web.go`, `daemon/socket.go`, `orders/manage/handler.go` | Transport is welded to the root (SRP, ISP) |
 | `agents/domain` | About 10,800 lines, 47 files | Missions, runtime, review, worktrees, skills in one package (SRP, OCP) |
 | `platform/api/types.go` | 1,177 lines | One DTO file for every context (ISP) |
-| `hostd` | About 6,500 lines, one package | No internal structure |
+| `daemon` | About 6,500 lines, one package | No internal structure |
 | Side effects | `bus.React` with an in-memory bounded queue | A restart can lose an intent (INK-25) |
 
 ## Target
@@ -69,7 +69,7 @@ reverse order with `errors.Join`.
 |---|---|
 | Accept interfaces, return structs | Constructors take the interfaces the package declares and return concrete types |
 | Interfaces belong to the consumer | A handler declares the 2 or 3 methods it calls; the slice satisfies them implicitly |
-| Small packages by responsibility | Split `agents/domain`, `hostd`, the DTO file; no package above 3,000 non-test lines without a recorded reason |
+| Small packages by responsibility | Split `agents/domain`, `daemon`, the DTO file; no package above 3,000 non-test lines without a recorded reason |
 | Dependency inversion at the edge | Slices depend on ports (`Runtime`, `StateStore`, `Target`); adapters live in `internal/app` wiring |
 | Open for extension | A new runtime, driver or target is a new adapter and one registration line |
 | No hidden globals | No `init()` registration, no package-level mutable state; explicit constructors, no DI framework |
@@ -146,7 +146,7 @@ Order matters; every step keeps the golden route and SSE tables green.
 | 4 | Split DTOs | low if JSON is byte-identical |
 | 5 | Event versions, contracts, upcasters | medium |
 | 6 | Outbox, process managers | highest: changes delivery semantics; needs `just race` and `just e2e`; in scope of INK-53 (owner Q1 B) and carries out the outbox part of INK-25 |
-| 7 | Split `hostd` | medium |
+| 7 | Split `daemon` | medium |
 | 8 | Close, enforce rules | low |
 
 ## Rules enforced by `internal/arch` at the end

@@ -1,6 +1,8 @@
-// Package hostd is the side of the host link that runs on a registered machine
-// (ADR 0022): what the machine knows about itself, and later its daemon.
-package hostd
+// Package daemon is the side of the host link that runs on a registered machine
+// (ADR 0022): what the machine knows about itself, and its daemon. It is the
+// registered machine's daemon (`agentink-cli host run`), not the hub's
+// `agentinkd`.
+package daemon
 
 import (
 	"context"

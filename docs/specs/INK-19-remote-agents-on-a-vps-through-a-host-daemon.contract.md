@@ -18,7 +18,7 @@ the hub sends. *Settled*: an item the hub answered `accepted`, `duplicate` or
 | Registration | `internal/hosts/enrollhost` | codes, tokens, grants, revoke; the token and protocol interceptors |
 | Link, hub side | `internal/hosts/hostlink` | cursors, the command queue, reach, the attention list |
 | Branch to GitHub | `internal/hosts/relaybranch` | the fetch from the host, the checks, the push, releases; a bounded worker on `bus.React`, off with no host port |
-| Link, host side | `internal/hostd` | spool, command ledger, socket, worktrees, the ready ref; a second composition root |
+| Link, host side | `internal/daemon` | spool, command ledger, socket, worktrees, the ready ref; a second composition root |
 | Launch on a host | `internal/agents/dispatchmission/host.go` | `Handler.Launch` hands over here at its start when the request names a host |
 | Stop, keys, state | `internal/agents/domain/host_runtime.go` | `HostRuntime`, for missions with a `host` |
 

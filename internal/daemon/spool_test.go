@@ -1,4 +1,4 @@
-package hostd_test
+package daemon_test
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/platform/grpcapi"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
@@ -25,10 +25,10 @@ const (
 	accepted = "accepted"
 )
 
-func openSpool(t *testing.T, dir string) *hostd.Spool {
+func openSpool(t *testing.T, dir string) *daemon.Spool {
 	t.Helper()
 
-	s, err := hostd.OpenSpool(dir, nil)
+	s, err := daemon.OpenSpool(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,13 +36,13 @@ func openSpool(t *testing.T, dir string) *hostd.Spool {
 	return s
 }
 
-func add(t *testing.T, s *hostd.Spool, kind, payload string) *hostpb.Seq {
+func add(t *testing.T, s *daemon.Spool, kind, payload string) *hostpb.Seq {
 	t.Helper()
 
 	return addKeyed(t, s, kind, payload, "")
 }
 
-func addKeyed(t *testing.T, s *hostd.Spool, kind, payload, key string) *hostpb.Seq {
+func addKeyed(t *testing.T, s *daemon.Spool, kind, payload, key string) *hostpb.Seq {
 	t.Helper()
 
 	seq, err := s.Add(&hostpb.Item{Kind: kind, Project: "agentink", MissionId: "m1", Payload: []byte(payload)}, key)
@@ -53,7 +53,7 @@ func addKeyed(t *testing.T, s *hostd.Spool, kind, payload, key string) *hostpb.S
 	return seq
 }
 
-func batch(t *testing.T, s *hostd.Spool) []*hostpb.Item {
+func batch(t *testing.T, s *daemon.Spool) []*hostpb.Item {
 	t.Helper()
 
 	items, err := s.Batch()
@@ -74,7 +74,7 @@ func payloads(items []*hostpb.Item) string {
 }
 
 // answer settles a batch as a hub would that gives these states and then fails.
-func answer(t *testing.T, s *hostd.Spool, items []*hostpb.Item, states ...string) {
+func answer(t *testing.T, s *daemon.Spool, items []*hostpb.Item, states ...string) {
 	t.Helper()
 
 	if err := s.Settle(items, results(items, states...)); err != nil {
@@ -145,11 +145,11 @@ func TestSpool_BatchLimits(t *testing.T) {
 		t.Errorf("%d items of 1 MiB and more went together", len(items))
 	}
 
-	if _, err := s.Add(&hostpb.Item{Kind: question, Payload: []byte(big + "x")}, ""); !errors.Is(err, hostd.ErrTooLarge) {
+	if _, err := s.Add(&hostpb.Item{Kind: question, Payload: []byte(big + "x")}, ""); !errors.Is(err, daemon.ErrTooLarge) {
 		t.Errorf("an item over the limit: %v", err)
 	}
 
-	if _, err := s.Add(&hostpb.Item{Kind: strings.Repeat("k", grpcapi.MaxRestBytes)}, ""); !errors.Is(err, hostd.ErrTooLarge) {
+	if _, err := s.Add(&hostpb.Item{Kind: strings.Repeat("k", grpcapi.MaxRestBytes)}, ""); !errors.Is(err, daemon.ErrTooLarge) {
 		t.Errorf("an item with too much around its payload: %v", err)
 	}
 }
@@ -200,7 +200,7 @@ func TestSpool_RefusedGoesAsideAndComesBack(t *testing.T) {
 	}
 
 	for _, id := range []string{list[0].GetId(), "", "..", "../spool/" + list[0].GetId()} {
-		if err := s.Retry(id); !errors.Is(err, hostd.ErrNoRefused) {
+		if err := s.Retry(id); !errors.Is(err, daemon.ErrNoRefused) {
 			t.Errorf("retry of %q: %v", id, err)
 		}
 	}
@@ -384,7 +384,7 @@ func TestSpool_OrderSurvivesAClockSetBack(t *testing.T) {
 	dir, now := t.TempDir(), time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 
 	for _, payload := range []string{"1", "2", "3"} {
-		s, err := hostd.OpenSpool(dir, func() time.Time { return now })
+		s, err := daemon.OpenSpool(dir, func() time.Time { return now })
 		must(t, err)
 		add(t, s, activity, payload)
 
@@ -479,7 +479,7 @@ func TestSpool_RefusedItemTakenAwayByHand(t *testing.T) {
 		must(t, os.Remove(filepath.Join(dir, "host", "refused", r.GetId()+".item")))
 	}
 
-	if err := s.Retry(s.Refused()[0].GetId()); !errors.Is(err, hostd.ErrNoRefused) {
+	if err := s.Retry(s.Refused()[0].GetId()); !errors.Is(err, daemon.ErrNoRefused) {
 		t.Fatal(err)
 	}
 
@@ -489,11 +489,11 @@ func TestSpool_RefusedItemTakenAwayByHand(t *testing.T) {
 }
 
 // gapOf reads the one gap record among items; ok is false when there is none.
-func gapOf(t *testing.T, items []*hostpb.Item) (g hostd.Gap, ok bool) {
+func gapOf(t *testing.T, items []*hostpb.Item) (g daemon.Gap, ok bool) {
 	t.Helper()
 
 	for _, it := range items {
-		if it.GetKind() != hostd.KindGap {
+		if it.GetKind() != daemon.KindGap {
 			continue
 		}
 
@@ -543,7 +543,7 @@ func TestSpool_OverflowLeavesGapAndKeepsQuestions(t *testing.T) {
 		}
 	}
 
-	for _, sp := range []*hostd.Spool{s, openSpool(t, dir)} {
+	for _, sp := range []*daemon.Spool{s, openSpool(t, dir)} {
 		items := batch(t, sp)
 		count := kinds(items)
 
@@ -595,7 +595,7 @@ func TestSpool_FullWithoutActivityStillTakesQuestions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := kinds(batch(t, s)); got[activity] != 1 || got[hostd.KindGap] != 0 {
+	if got := kinds(batch(t, s)); got[activity] != 1 || got[daemon.KindGap] != 0 {
 		t.Fatalf("with room again: %v", got)
 	}
 }

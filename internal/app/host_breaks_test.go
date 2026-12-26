@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -114,7 +114,7 @@ func (h *hostHub) onHost(t *testing.T, id, origin, typ string) {
 }
 
 // connect opens the machine's stream with its list of missions and reads the Hello.
-func (h *hostHub) connect(t *testing.T, id hostd.Identity, list ...*hostpb.HostMission) hostpb.HostLink_CommandsClient {
+func (h *hostHub) connect(t *testing.T, id daemon.Identity, list ...*hostpb.HostMission) hostpb.HostLink_CommandsClient {
 	t.Helper()
 
 	conn, err := grpcapi.Dial(h.addr)
@@ -353,7 +353,7 @@ func TestHostMission_LaunchNeverReceivedEnds(t *testing.T) {
 
 // answerStops plays a machine that does what it is told: each Stop it gets ends
 // with its mission stopped.
-func (h *hostHub) answerStops(t *testing.T, id hostd.Identity, s hostpb.HostLink_CommandsClient) {
+func (h *hostHub) answerStops(t *testing.T, id daemon.Identity, s hostpb.HostLink_CommandsClient) {
 	t.Helper()
 
 	conn, err := grpcapi.Dial(h.addr)

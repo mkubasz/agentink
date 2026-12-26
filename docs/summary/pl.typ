@@ -55,7 +55,7 @@ Wokół rdzenia działają: „wieś" projektu z tablicą zadań, żywe misje, w
   [`projects`], [`registerproject`, `listprojects`, `village`; pole `place` wiąże miasto z miejscem na mapie (ADR 0032)],
   [`specflow`], [`registerspec`, `movespec`, `setlevel`, `logspec`, `manageplan`, `manageworkflow`, `syncskills`, `syncworkspace`, `watchspecs`, `obsidianbackup`],
   [`scout`], [wyprawy, sejf wyposażenia, runner piaskownicy (ADR 0014, 0015)],
-  [`hosts`, `hostd`], [rejestr maszyn zdalnych i demon na wynajętej maszynie, który łączy się z hubem przez gRPC (ADR 0022)],
+  [`hosts`, `daemon`], [rejestr maszyn zdalnych i demon na wynajętej maszynie, który łączy się z hubem przez gRPC (ADR 0022)],
   [`steward`], [czat Zarządcy Włości i niezależni od dostawcy dostawcy AI (ADR 0018)],
   [`knowledge`, `orders`], [graf decyzji (DuckPGQ), wznowienie sesji, raport; biblioteka promptów i plany bazowe (ADR 0019, 0020)],
   [`worlds`], [aktywny świat (forest, edo, rome); należy do serwera, domyślnie `rome` (ADR 0029)],

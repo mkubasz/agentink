@@ -1,4 +1,4 @@
-package hostd_test
+package daemon_test
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
@@ -226,7 +226,7 @@ func (h *hub) join(dir, addr string) {
 	c, err := h.enroll.Add(h.t.Context(), enrollhost.Add{Name: vps, Projects: []string{"agentink"}})
 	must(h.t, err)
 
-	_, err = hostd.Join(h.t.Context(), dir, addr, c.Secret, "v1")
+	_, err = daemon.Join(h.t.Context(), dir, addr, c.Secret, "v1")
 	must(h.t, err)
 }
 
@@ -387,13 +387,13 @@ func (c *cable) cut() {
 
 // executor runs what the test tells it to, and remembers the order.
 type executor struct {
-	do func(ctx context.Context, c *hostpb.Command) hostd.Outcome
+	do func(ctx context.Context, c *hostpb.Command) daemon.Outcome
 
 	mu  sync.Mutex
 	ran []string
 }
 
-func (e *executor) Execute(ctx context.Context, c *hostpb.Command) hostd.Outcome {
+func (e *executor) Execute(ctx context.Context, c *hostpb.Command) daemon.Outcome {
 	what := "launch " + c.GetLaunch().GetMissionId()
 	if s := c.GetStop(); s != nil {
 		what = "stop " + s.GetMissionId()
@@ -411,7 +411,7 @@ func (e *executor) Execute(ctx context.Context, c *hostpb.Command) hostd.Outcome
 		return e.do(ctx, c)
 	}
 
-	return hostd.Outcome{State: hostd.StateDone}
+	return daemon.Outcome{State: daemon.StateDone}
 }
 
 func (e *executor) list() []string {
@@ -422,7 +422,7 @@ func (e *executor) list() []string {
 }
 
 type machine struct {
-	*hostd.Daemon
+	*daemon.Daemon
 
 	t      *testing.T
 	socket string
@@ -443,7 +443,7 @@ func socketPath(t *testing.T) string {
 }
 
 // run starts the daemon on dir; stop ends it, and so does the test's end.
-func run(t *testing.T, dir string, cfg hostd.Config) *machine {
+func run(t *testing.T, dir string, cfg daemon.Config) *machine {
 	t.Helper()
 
 	cfg.DataDir, cfg.Version, cfg.Socket = dir, "v1", socketPath(t)
@@ -453,11 +453,11 @@ func run(t *testing.T, dir string, cfg hostd.Config) *machine {
 
 	// A git that another test forks holds a copy of the lock's descriptor until its exec,
 	// so a daemon opened again at once may find the lock of the one just stopped.
-	d, err := hostd.Open(cfg)
-	for end := time.Now().Add(time.Minute); errors.Is(err, hostd.ErrRunning) && time.Now().Before(end); {
+	d, err := daemon.Open(cfg)
+	for end := time.Now().Add(time.Minute); errors.Is(err, daemon.ErrRunning) && time.Now().Before(end); {
 		time.Sleep(20 * time.Millisecond)
 
-		d, err = hostd.Open(cfg)
+		d, err = daemon.Open(cfg)
 	}
 
 	must(t, err)

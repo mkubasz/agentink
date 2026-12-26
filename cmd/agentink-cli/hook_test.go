@@ -92,7 +92,7 @@ func assertTimeline(t *testing.T, page api.MissionActivityPage, missionID, agent
 func TestHookClaudeProbeFixturesBuildTimeline(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	missionID := eventlog.NewID(time.Now())
 	env := hookEnv(socket, missionID)
 
@@ -147,7 +147,7 @@ func assertClaudeContent(t *testing.T, recs []api.MissionActivity) {
 func TestHookAgyProbeFixturesBuildTimeline(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	missionID := eventlog.NewID(time.Now())
 	env := hookEnv(socket, missionID)
 
@@ -208,7 +208,7 @@ func assertAgyContent(t *testing.T, recs []api.MissionActivity) {
 func TestMissionShowUnknownToMissionsReadsActivity(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	expedition := eventlog.NewID(time.Now())
 
 	if r := ink(socket, nil, "/", "", "mission", "show", expedition); r.code == exitOK {
@@ -365,7 +365,7 @@ func TestHookAgyAskQuestionEntersAwaitingPermissionAndClears(t *testing.T) {
 func requireAgyToolAwaitsPermissionThenClears(t *testing.T, tool, preHook, postHook string) {
 	t.Helper()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	missionID := eventlog.NewID(time.Now())
 	env := hookEnv(socket, missionID)
 
@@ -472,7 +472,7 @@ func TestHookInstallCLI(t *testing.T) {
 func TestHookPiEventsBuildTimelineAndAutoRegister(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	projDir := t.TempDir()
 
 	if r := ink(socket, nil, projDir, "", "project", "add", projDir, "--slug", "pihub", "--json"); r.code != exitOK {
@@ -572,7 +572,7 @@ func assertPiTimeline(t *testing.T, socket, missionID string) {
 func TestHookSubagentAndShellTelemetryLiveInMissionList(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	env := map[string]string{envSocketKey: socket}
 
 	// Register an external Claude session.
@@ -634,7 +634,7 @@ func requireAgySubagentNormalization(t *testing.T) {
 func TestHookDisable_PreventsMissionRegistration(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	env := map[string]string{
 		envSocketKey:            socket,
 		"AGENTINK_HOOK_DISABLE": "1",
