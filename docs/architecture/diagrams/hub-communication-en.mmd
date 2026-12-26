@@ -1,0 +1,14 @@
+flowchart TB
+  web["Web<br/>browser"]
+  desk["Desktop<br/>window with WebView"]
+  cli["agentink-cli<br/>Go client in a terminal"]
+  hub["agentinkd<br/>serves the panel, handles the API, writes events, steers expeditions"]
+  data["Local data<br/>JSONL history and DuckDB index"]
+  os["OpenShell / host<br/>creates and runs the environment"]
+  scout["Scout sandbox<br/>Marimo and a Python notebook;<br/>panel to Marimo over a forwarded local port"]
+  web -->|HTTP + SSE| hub
+  desk -->|HTTP + SSE| hub
+  cli -->|Unix socket| hub
+  hub -->|read and write| data
+  hub -->|start / stop| os
+  os --> scout

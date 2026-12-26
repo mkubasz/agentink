@@ -1,0 +1,31 @@
+sequenceDiagram
+  autonumber
+  participant ST as StateStore
+  participant K as Controller after restart
+  participant D as domain
+  participant DR as Driver
+
+  Note over ST: Case A - the hub stopped after CommitIntent, before EnsureCreated
+  K->>ST: ListPending at start
+  ST-->>K: sandbox with generation 1, observed 0, no binding
+  K->>ST: ClaimWork
+  K->>DR: Observe by allocation key
+  DR-->>K: absent
+  K->>D: NextStep is Create
+  K->>DR: EnsureCreated with the same allocation key
+  DR-->>K: one allocation
+
+  Note over ST: Case B - the hub stopped while the sandbox kept running
+  K->>ST: ListPending at start
+  ST-->>K: sandbox Ready, lease of the old process expired
+  K->>ST: ClaimWork - new Lease
+  K->>DR: Observe by allocation key and ownership proof
+  DR-->>K: present, proof matches
+  K->>D: DecideObservation - adopted, not recreated
+  K->>ST: CommitObservation
+
+  Note over ST: Case C - a create answer was lost and the engine is unsure
+  K->>DR: Observe by allocation key
+  DR-->>K: undecidable, or same name with a foreign proof
+  K->>D: DecideObservation - NeedsReview, operation Reconciling
+  K->>ST: CommitObservation - no second EnsureCreated

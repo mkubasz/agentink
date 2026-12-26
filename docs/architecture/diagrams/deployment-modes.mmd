@@ -1,0 +1,14 @@
+flowchart TB
+  pdesk["Personal: desktop shell<br/>Tauri / Wails / GPUI"]
+  pweb["Enterprise: browser<br/>agentink-web"]
+  phub["agentinkd on the workstation<br/>private data dir, loopback, Unix socket"]
+  khub["agentinkd StatefulSet<br/>k3d / k3s / k8s"]
+  pdata["Profile data dir<br/>(XDG, INK-49)"]
+  kdata["Persistent volume<br/>network policy, ingress"]
+  sbx["Sandboxes via OpenShell<br/>(rootless, planned)"]
+  pdesk --> phub
+  pweb --> khub
+  phub --> pdata
+  khub --> kdata
+  phub -.-> sbx
+  khub -.-> sbx

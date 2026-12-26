@@ -1,0 +1,9 @@
+flowchart LR
+  L[Launch] --> F{Folder free?}
+  F -- yes --> A[Agent works]
+  F -- wait --> Q[Queue] --> A
+  F -- own directory --> W[Worktree and branch] --> A
+  A --> C[Changes: this mission / other]
+  C --> R{Finish review}
+  R -- send back --> A
+  R -- accept --> E[Mission closed, folder free]

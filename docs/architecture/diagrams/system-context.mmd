@@ -1,0 +1,18 @@
+flowchart TB
+  web["Browser panel<br/>(HTTP + SSE)"]
+  desk["Desktop shells<br/>Tauri, Wails, GPUI"]
+  cli["agentink-cli<br/>(Unix socket)"]
+  eink["E-ink readers<br/>(WebDAV, device token)"]
+  hub["agentinkd - the hub<br/>API, event log, projections, supervisors"]
+  data["Local data<br/>events.jsonl, DuckDB index,<br/>activity, attachments"]
+  agents["Coding agents<br/>claude, agy, codex via Rex"]
+  host["Remote host daemon<br/>(gRPC, INK-19)"]
+  sbx["Sandboxes<br/>OpenShell engine"]
+  web --> hub
+  desk --> hub
+  cli --> hub
+  eink --> hub
+  hub -->|read / write| data
+  hub -->|launch, stop| agents
+  hub -->|dial| host
+  hub -.->|control plane| sbx

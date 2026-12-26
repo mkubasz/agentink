@@ -1,0 +1,10 @@
+flowchart TD
+  A["Empty index file"] --> B["Apply buildSchemaSQL: current DDL"]
+  B --> C{"Set fingerprint equals current?"}
+  C -->|yes| D["Import every table: INSERT SELECT from Parquet"]
+  C -->|no| E["Import tables whose columns all exist, by name"]
+  E --> F["Rebuild the other tables from the files"]
+  D --> G["Compare row counts with the manifest"]
+  F --> G
+  G --> H["Recreate the property graph if DuckPGQ is loaded"]
+  H --> I["Index ready, schema equals the code"]

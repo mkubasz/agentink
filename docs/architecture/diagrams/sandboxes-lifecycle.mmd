@@ -1,0 +1,29 @@
+stateDiagram-v2
+  [*] --> Pending: create accepted
+  Pending --> Provisioning: step Create
+  Provisioning --> Ready: observed ready
+  Provisioning --> Failed: create failed
+  Ready --> Provisioning: supervisor session lost
+  Ready --> Stopping: step Stop
+  Stopping --> Stopped: observed stopped
+  Stopped --> Starting: step Start
+  Starting --> Ready: observed ready
+  Ready --> Suspending: step Suspend
+  Suspending --> Suspended: observed suspended
+  Suspended --> Resuming: step Resume
+  Resuming --> Ready: observed ready
+  Resuming --> Failed: memory not restored
+  Ready --> Completed: main process exited 0
+  Ready --> Failed: main process failed
+  Ready --> Unknown: observation lost
+  Unknown --> Ready: observed again
+  Ready --> Deleting: desired Deleted
+  Stopped --> Deleting: desired Deleted
+  Suspended --> Deleting: desired Deleted
+  Completed --> Deleting: desired Deleted
+  Failed --> Deleting: desired Deleted
+  Unknown --> Deleting: desired Deleted
+  Pending --> Deleting: desired Deleted
+  Deleting --> Deleting: still visible, reservation held
+  Deleting --> Deleted: absence confirmed, reservation released
+  Deleted --> [*]

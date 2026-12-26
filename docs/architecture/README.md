@@ -1,0 +1,19 @@
+# Architecture notes
+
+One note per subsystem. The overview is in [`../summary/technical.md`](../summary/technical.md).
+
+| Note | Subject | Status |
+|---|---|---|
+| [`inventory`](inventory.md) | Verdicts and concept map from the clean-room rebuild (ADR 0003) | record |
+| [`security`](security.md) | Threat model and the test behind each control | shipped |
+| [`agent-runtime-and-durable-workflows`](agent-runtime-and-durable-workflows.md) | Decider, `Runtime` seam, observed runtime, outbox direction | shipped, `APIRuntime` planned |
+| [`mission-folders-changes-and-review`](mission-folders-changes-and-review.md) | Folders, worktrees, change evidence, review | shipped |
+| [`spec-flow-practices`](spec-flow-practices.md) | How the spec flow is run here | shipped |
+| [`worlds`](worlds.md), [`campaigns`](campaigns.md), [`empire-map`](empire-map.md), [`worlds-rome-art-brief`](worlds-rome-art-brief.md) | World packs, campaigns, the empire map | in progress |
+| [`sandboxes`](sandboxes.md), [`sandboxes-implementation`](sandboxes-implementation.md) | INK-50 sandbox manager | phases 0 to 3 built |
+| [`encoder-inference`](encoder-inference.md) | CPU encoder service | service exists |
+| [`ai-rules-routers-and-gateways`](ai-rules-routers-and-gateways.md) | INK-42 | designed |
+| [`backup`](backup.md) | INK-52 | designed |
+| [`profiles`](profiles.md) | INK-49 | designed |
+| [`installers`](installers.md), [`desktop-requirements`](desktop-requirements.md) | Packaging, libraries, data paths | shipped |
+| [`diagrams/`](diagrams/README.md) | Every diagram, Mermaid and Excalidraw | |

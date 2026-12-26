@@ -1,0 +1,17 @@
+sequenceDiagram
+  participant U as Owner (CLI or panel)
+  participant H as agentinkd
+  participant S as Snapshotter
+  participant R as SecretResolver
+  participant T as Enabled targets
+  U->>H: backup run
+  H->>S: snapshot (CHECKPOINT, export index, copy files)
+  S-->>H: staged set and manifest
+  loop every enabled target
+    H->>R: resolve references for this target
+    R-->>H: values, used once
+    H->>T: put set (temporary name, then rename)
+    T-->>H: result
+    H->>T: apply retention
+  end
+  H-->>U: per-target results and SSE BackupFinished

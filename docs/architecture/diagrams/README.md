@@ -1,0 +1,34 @@
+# Diagrams
+
+Every diagram has a Mermaid source (`.mmd`, renders in GitLab and GitHub) and an Excalidraw drawing
+(`.excalidraw`, open it at excalidraw.com). A PNG exists only for drawings exported by hand. `-` means
+that form does not exist yet.
+
+Keep the two forms in sync. The `.mmd` files for the sandbox and backup diagrams are copies of the blocks
+inside their architecture notes ([`sandboxes-implementation`](../sandboxes-implementation.md),
+[`backup`](../backup.md), [`mission-folders-changes-and-review`](../mission-folders-changes-and-review.md));
+edit the note and the file together. The Excalidraw twins of the flowcharts are simplified layered layouts:
+open them and move boxes freely.
+
+| Diagram | Mermaid | Excalidraw | PNG |
+|---|---|---|---|
+| Schema of a clean database | [mmd](backup-clean-schema.mmd) | [excalidraw](backup-clean-schema.excalidraw) | - |
+| Backup components (INK-52) | [mmd](backup-components.mmd) | [excalidraw](backup-components.excalidraw) | - |
+| A restore (sequence) | [mmd](backup-restore.mmd) | [excalidraw](backup-restore.excalidraw) | - |
+| A backup run (sequence) | [mmd](backup-run.mmd) | [excalidraw](backup-run.excalidraw) | - |
+| Bounded contexts and the import rule | [mmd](bounded-contexts.mmd) | [excalidraw](bounded-contexts.excalidraw) | - |
+| Personal desktop versus Kubernetes | [mmd](deployment-modes.mmd) | [excalidraw](deployment-modes.excalidraw) | - |
+| Command, decide, append, project | [mmd](event-sourcing.mmd) | [excalidraw](event-sourcing.excalidraw) | - |
+| Hub communication (original Polish drawing, with PNG) | [mmd](hub-communication-en.mmd) (English twin) | [excalidraw](hub-communication.excalidraw) · [English twin](hub-communication-en.excalidraw) | [png](hub-communication.png) |
+| Older copy of the communication drawing (pre-rename names) | - | [excalidraw](hub-communication-legacy.excalidraw) | - |
+| Mission folders, changes and review | [mmd](mission-folders-and-review.mmd) | [excalidraw](mission-folders-and-review.excalidraw) | - |
+| Mission statuses | [mmd](mission-lifecycle.mmd) | [excalidraw](mission-lifecycle.excalidraw) | - |
+| The question and answer loop (sequence) | [mmd](question-answer-loop.mmd) | [excalidraw](question-answer-loop.excalidraw) | - |
+| Open specs by theme | [mmd](roadmap-overview.mmd) | [excalidraw](roadmap-overview.excalidraw) | - |
+| INK-50 phases still to build | [mmd](sandbox-roadmap.mmd) | [excalidraw](sandbox-roadmap.excalidraw) | - |
+| Sandbox control plane | [mmd](sandboxes-control-plane.mmd) | [excalidraw](sandboxes-control-plane.excalidraw) | [png](sandboxes-control-plane.png) |
+| Create a sandbox (sequence) | [mmd](sandboxes-create.mmd) | [excalidraw](sandboxes-create.excalidraw) | [png](sandboxes-create.png) |
+| Sandbox lifecycle states | [mmd](sandboxes-lifecycle.mmd) | [excalidraw](sandboxes-lifecycle.excalidraw) | [png](sandboxes-lifecycle.png) |
+| Restart adoption and crash window (sequence) | [mmd](sandboxes-restart-and-crash.mmd) | [excalidraw](sandboxes-restart-and-crash.excalidraw) | [png](sandboxes-restart-and-crash.png) |
+| The spec flow columns | [mmd](spec-flow-board.mmd) | [excalidraw](spec-flow-board.excalidraw) | - |
+| System context: clients, hub, data, agents, hosts, sandboxes | [mmd](system-context.mmd) | [excalidraw](system-context.excalidraw) | - |

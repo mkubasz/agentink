@@ -1,0 +1,15 @@
+sequenceDiagram
+  participant U as Owner
+  participant H as agentinkd
+  participant T as Chosen target
+  participant D as Data directory
+  U->>H: restore set X (confirmed by name)
+  H->>T: get manifest and parts
+  H->>H: verify every checksum
+  H->>D: safety backup of current state (local target)
+  H->>D: stage under restore-pending
+  H-->>U: staged, restart to apply
+  U->>H: restart
+  H->>D: apply staged files, before the index opens
+  H->>D: import Parquet export or rebuild the index
+  H-->>U: ready

@@ -1,0 +1,17 @@
+flowchart LR
+  CLI["agentink-cli backup"] -->|HTTP /v1/backup| API["agentinkd API"]
+  Web["Panel: Backups view"] -->|HTTP and SSE| API
+  subgraph Hub["agentinkd"]
+    API --> Slices["internal/backups slices"]
+    Slices --> Domain["domain: Decide and Apply, retention, manifest"]
+    Slices --> Snap["Snapshotter: CHECKPOINT, EXPORT DATABASE, file copy"]
+    Slices --> Cfg["backup.yaml store and database mirror"]
+    Slices --> Res["SecretResolver"]
+    Slices --> Port["Target port"]
+    Snap --> Idx["duckindex, single writer"]
+  end
+  Port --> Local["local adapter: directory"]
+  Port --> Sftp["sftp adapter: NAS or disk array"]
+  Port --> S3["s3 adapter: S3-compatible cluster"]
+  Res --> Env["env: and file:"]
+  Res -.->|reserved| Pm["pm: password manager"]

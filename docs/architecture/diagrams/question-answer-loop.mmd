@@ -1,0 +1,14 @@
+sequenceDiagram
+  participant A as Agent
+  participant C as agentink-cli
+  participant H as agentinkd
+  participant P as Panel / e-ink reader
+  participant O as Owner
+  A->>C: agentink-cli ask question.json
+  C->>H: askquestion over the Unix socket
+  H->>P: InboxItem + SSE event
+  P->>O: page or panel card with options
+  O->>P: answer: choice, text or handwriting
+  P->>H: answer (handwriting is data, via OCR)
+  H->>H: confirmanswer, syncspec Clarify section
+  H-->>A: deliveranswer: agentink-cli answer with the question ID only

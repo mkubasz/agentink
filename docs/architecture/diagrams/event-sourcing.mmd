@@ -1,0 +1,18 @@
+flowchart TB
+  cmd["Command<br/>(HTTP, CLI, hook)"]
+  slice["Slice handler<br/>thin I/O adapter"]
+  decide["domain Decide*<br/>pure, returns events + intents"]
+  log["events.jsonl<br/>append-only truth per project"]
+  apply["domain Apply<br/>pure evolve on replay"]
+  bus["bus.React workers<br/>bounded async side-effects"]
+  idx["DuckDB index<br/>derived, rebuilt at start"]
+  sse["SSE /v1/events<br/>panel refreshes"]
+  ext["External side-effects<br/>answer delivery, Obsidian backup"]
+  cmd --> slice
+  slice --> decide
+  decide -->|events| log
+  log -->|replay| apply
+  log --> bus
+  log --> idx
+  apply --> sse
+  bus --> ext

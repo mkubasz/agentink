@@ -1,0 +1,17 @@
+flowchart TB
+  q["queued<br/>waiting for a free folder or slot"]
+  l["launching<br/>Rex pane or worktree"]
+  r["running<br/>hooks stream activity"]
+  w["working / awaiting_permission /<br/>awaiting_prompt (activity state)"]
+  fin["finished"]
+  fail["failed"]
+  stop["stopped"]
+  rev["review: changes of this mission,<br/>send back or accept"]
+  q --> l
+  l --> r
+  r --> w
+  w --> fin
+  w --> fail
+  w --> stop
+  fin --> rev
+  rev -.->|send back| r

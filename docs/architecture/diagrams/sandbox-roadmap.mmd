@@ -1,0 +1,14 @@
+flowchart TB
+  p03["Phases 0 to 3 (done)<br/>contracts, domain, slices,<br/>memory store, fake driver, conformance"]
+  p4["4. Controller<br/>reconcile loop, TTL, adoption"]
+  p5["5. Catalog loader<br/>YAML templates, revisions"]
+  p6["6. State store adapters<br/>SQLite, etcd, outbox relay"]
+  p7["7. OpenShell driver<br/>moved out of Scout"]
+  p8["8. Wiring<br/>HTTP v1, CLI, SSE, Scout facade"]
+  p9["9. Remote runner and more drivers<br/>INK-19 host link, Kubernetes, E2B"]
+  p03 --> p4
+  p4 --> p5
+  p5 --> p6
+  p6 --> p7
+  p7 --> p8
+  p8 -.-> p9

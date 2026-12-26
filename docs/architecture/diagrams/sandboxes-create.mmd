@@ -1,0 +1,33 @@
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant A as Lifecycle API - phase 8
+  participant S as createsandbox slice
+  participant D as domain
+  participant ST as StateStore
+  participant K as Controller - phase 4
+  participant DR as Driver
+  participant R as Outbox relay - phase 6
+  participant E as Event log and SSE
+
+  C->>A: POST /v1/sandboxes with Idempotency-Key
+  A->>S: CreateSandbox command
+  S->>D: DecidePlan, then DecideCreate
+  D-->>S: ResolvedPlan and sandbox.requested
+  S->>ST: CommitIntent - record, operation, key, reservation, outbox
+  ST-->>S: committed, or Replayed for the same key
+  S-->>A: sandbox id and operation id
+  A-->>C: 202 Accepted
+  ST-->>K: ObserveChanges notice
+  K->>ST: ClaimWork
+  ST-->>K: record and Lease
+  K->>D: NextStep is Create, DecideStep
+  K->>ST: CommitObservation - Provisioning, new runtimeEpoch
+  K->>DR: EnsureCreated with the allocation key
+  DR-->>K: handle, or uncertain
+  K->>DR: Observe by allocation key
+  DR-->>K: present and ready
+  K->>D: DecideObservation
+  K->>ST: CommitObservation - Ready, operation Succeeded
+  ST->>R: outbox rows
+  R->>E: sandbox.requested, sandbox.phase.changed, sandbox.ready

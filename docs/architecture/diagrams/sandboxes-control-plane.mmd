@@ -1,0 +1,42 @@
+flowchart TB
+  subgraph clients[Workload clients]
+    scout[Scout expeditions]
+    cli[agentink-cli sandbox]
+    other[INK-47 encoder, agents]
+  end
+
+  subgraph hub[agentinkd process]
+    api[Lifecycle API - HTTP v1, planned phase 8]
+    slices[Use-case slices - plansandbox, createsandbox, actions, deletesandbox, getsandbox, listsandboxes]
+    domain[Domain - pure Decide and Apply, planning, ports]
+    catalog[Versioned catalog - classes, templates, policies, targets]
+    store[(StateStore port - memory now, SQLite or etcd in phase 6)]
+    relay[Outbox relay - planned phase 6]
+    ctrl[Controller - reconcile loop, planned phase 4]
+    eventlog[Hub event log and SSE]
+  end
+
+  subgraph drivers[Driver contract v1 - Describe, Validate, EnsureCreated, Observe, EnsureDeleted]
+    fake[fake driver - tests]
+    openshell[openshell driver - planned phase 7]
+    later[later drivers]
+  end
+
+  gateway[OpenShell Gateway]
+
+  scout --> api
+  cli --> api
+  other --> api
+  api --> slices
+  slices --> domain
+  slices --> catalog
+  slices -->|CommitIntent| store
+  ctrl -->|ClaimWork, CommitObservation, ConfirmRemoval| store
+  store -->|ObserveChanges, ListPending| ctrl
+  ctrl --> domain
+  ctrl --> fake
+  ctrl --> openshell
+  ctrl --> later
+  openshell --> gateway
+  store -->|outbox rows| relay
+  relay --> eventlog

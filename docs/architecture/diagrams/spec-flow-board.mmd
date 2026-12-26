@@ -1,0 +1,14 @@
+flowchart TB
+  b["Backlog<br/>status: todo"]
+  a["Analyst<br/>why"]
+  re["Researcher<br/>what"]
+  ar["Architect<br/>how"]
+  dev["Developer<br/>TDD, slice by slice"]
+  qa["QA<br/>run where the product runs"]
+  done["Done<br/>archive/"]
+  b --> a
+  a --> re
+  re --> ar
+  ar --> dev
+  dev --> qa
+  qa --> done
