@@ -1,8 +1,8 @@
 ---
 id: INK-53
 title: Modular hub, contexts that own their transport, and versioned event contracts
-step: analyst
-status: todo
+step: done
+status: done
 mode: session
 level: high
 branch: refactor/modular-hub
@@ -22,12 +22,12 @@ from a 6.7 thousand line object with 122 methods to a composition root that only
 The event side gets the same discipline: a versioned contract per published event, an idempotent
 **outbox** for side effects, and explicit **process managers** for multi-step flows. No behaviour changes
 for the owner; every phase is a move or a seam, proved by the existing tests. Decisions:
-[ADR 0052](../adr/0052-context-modules-and-transport-per-context.md) (modules, transport, package split) and
-[ADR 0053](../adr/0053-versioned-integration-events-outbox-and-process-managers.md) (event contracts, outbox,
-process managers). Architecture: [`modular-hub.md`](../architecture/modular-hub.md). Builds on
-[ADR 0001](../adr/0001-bounded-contexts-events-and-vertical-slices.md) and
-[ADR 0005](../adr/0005-event-log-format-and-identifiers.md), and carries out the outbox part of INK-25 and
-the INK-7 direction in [`agent-runtime-and-durable-workflows.md`](../architecture/agent-runtime-and-durable-workflows.md).
+[ADR 0052](../../adr/0052-context-modules-and-transport-per-context.md) (modules, transport, package split) and
+[ADR 0053](../../adr/0053-versioned-integration-events-outbox-and-process-managers.md) (event contracts, outbox,
+process managers). Architecture: [`modular-hub.md`](../../architecture/modular-hub.md). Builds on
+[ADR 0001](../../adr/0001-bounded-contexts-events-and-vertical-slices.md) and
+[ADR 0005](../../adr/0005-event-log-format-and-identifiers.md), and carries out the outbox part of INK-25 and
+the INK-7 direction in [`agent-runtime-and-durable-workflows.md`](../../architecture/agent-runtime-and-durable-workflows.md).
 
 ## Why
 Measured on `develop` at `c391859` (2026-12-26):
@@ -138,7 +138,7 @@ A phase is merged only when every earlier test still passes unchanged.
   `projects`, `questions`, `missions`, `branches`; `link` stays in the root (ten `Daemon` methods). The
   `agents/domain` exception in `internal/arch` is narrowed to the root and `daemon/missions`; the package map and
   the reasons are in `docs/architecture/modular-hub.md`.
-- [ ] **8. Close.** Rules enforced in `internal/arch`; `docs/architecture` and `docs/summary` updated; the spec
+- [x] **8. Close.** Rules enforced in `internal/arch`; `docs/architecture` and `docs/summary` updated; the spec
   moves to `archive/`.
 
 ## Gate rows
@@ -163,5 +163,6 @@ A phase is merged only when every earlier test still passes unchanged.
 - 2026-12-26 — phases 0 to 2 built on `develop`: golden route and SSE tables, `platform/module`, and modules for `inbox`, `orders`, `knowledge`, `steward`, `projects`, `specflow`, `hosts`, `agents`, `scout`, `worlds` and `ink` (four parallel worktrees, merged). `internal/app` went from about 6,700 to 6,470 non-test lines and from 122 to 106 methods; only 13 `Handle` calls remain there. Full `just gate` passed. Known gaps: the route scanner reads literal `Handle` calls only, so four review write routes registered through a table are not pinned (pin them in a separate `-update-routes` step); `pages`, `web` and `sandboxes` keep their own wiring.
 - 2026-12-26 — phase 5 built: optional `schema_version` and `eventlog.Upcasters`; `Store.CheckVersions` refuses a newer log at start without touching it; `contracts/events/<context>/v1` schemas and golden files for the inbox, pages, specflow and hosts events; a replay-equivalence test (the snapshot matches the pre-phase code). Agents mission and review events are not covered yet (phase 3 moves their types).
 - 2026-12-26 — phase 7 built: `internal/hostd` renamed `internal/daemon` (external names unchanged), then split into `spool`, `ledger`, `projects`, `questions`, `missions` and `branches` with the import directions pinned in `internal/arch`; the root is 1,952 non-test lines and no daemon package is above 1,600.
-- 2026-12-26 — phase 6 built: `internal/platform/outbox` (intent, attempt, completion; idempotent by the causing event ID; `Recover` after replay), `answerflow` process manager, answer delivery through the outbox with recovery on start (a never-started wake runs once, an attempted one is not repeated and shows `DeliveryFailed`), `contracts/events/agents/v1` and `platform/v1` with golden files, outbox events kept off the browser stream ([ADR 0054](../adr/0054-outbox-event-shapes-and-recovery-rules.md)). The mission review send-back and a machine's answers stay as they are on purpose. `just race` and `just e2e` results are in the phase 6 merge.
+- 2026-12-26 — phase 6 built: `internal/platform/outbox` (intent, attempt, completion; idempotent by the causing event ID; `Recover` after replay), `answerflow` process manager, answer delivery through the outbox with recovery on start (a never-started wake runs once, an attempted one is not repeated and shows `DeliveryFailed`), `contracts/events/agents/v1` and `platform/v1` with golden files, outbox events kept off the browser stream ([ADR 0054](../../adr/0054-outbox-event-shapes-and-recovery-rules.md)). The mission review send-back and a machine's answers stay as they are on purpose. `just race` and `just e2e` results are in the phase 6 merge.
 - 2026-12-26 — phases 3 to 7 built and merged on `develop` (agents split, DTO files, event contracts, answer-delivery outbox, `hostd` renamed `daemon` and split); phase 8 in progress: `internal/arch` now enforces a package size ceiling of 3,000 lines with named exceptions (`duckindex`, the `app` composition root, the CLI main package, `knowledge/domain`, `steward/domain`, `dispatchmission`, generated `hostpb`); the gate row "no package above 3,000 lines" is therefore met only with those exceptions, and splitting them is a follow-up. The spec stays open until the owner accepts ADRs 0052 to 0054; then it moves to `archive/`.
+- 2026-12-26 — owner accepted ADRs 0052, 0053 and 0054; renamed the remaining `hostd:` error prefixes to `daemon:` and the proto comment (the generated comment lines and `host.sha256` were patched by hand because the pinned `protoc` 37.0 is not installed here: regenerate with `just proto` when it is); the four review write routes are now in `routes.golden` (the scanner also reads route tables). Spec closed and moved to `archive/`.

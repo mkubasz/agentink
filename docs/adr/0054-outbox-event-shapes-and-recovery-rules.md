@@ -1,11 +1,11 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-26
 ---
 
 # 0054 — Outbox event shapes and the recovery rule for an attempted effect
 
-- **Spec:** [INK-53](../specs/INK-53-modular-hub-and-event-contracts.md) · **Builds on:** [ADR 0053](0053-versioned-integration-events-outbox-and-process-managers.md), [ADR 0023](0023-deliver-answer.md) · **Carries out:** the outbox part of INK-25
+- **Spec:** [INK-53](../specs/archive/INK-53-modular-hub-and-event-contracts.md) · **Builds on:** [ADR 0053](0053-versioned-integration-events-outbox-and-process-managers.md), [ADR 0023](0023-deliver-answer.md) · **Carries out:** the outbox part of INK-25
 
 ## Context
 ADR 0053 decided that an effect is written down as an intent, run by an idempotent executor and closed with a

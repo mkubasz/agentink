@@ -1,11 +1,11 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-26
 ---
 
 # 0052 — Contexts are modules that own their transport; `internal/app` only composes them
 
-- **Spec:** [INK-53](../specs/INK-53-modular-hub-and-event-contracts.md) · **Builds on:** [ADR 0001](0001-bounded-contexts-events-and-vertical-slices.md), [ADR 0002](0002-monorepo-layout.md)
+- **Spec:** [INK-53](../specs/archive/INK-53-modular-hub-and-event-contracts.md) · **Builds on:** [ADR 0001](0001-bounded-contexts-events-and-vertical-slices.md), [ADR 0002](0002-monorepo-layout.md)
 
 ## Context
 ADR 0001 gives each context a `domain` and vertical slices, and `internal/arch` keeps their imports clean.

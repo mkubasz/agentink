@@ -1,11 +1,11 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-26
 ---
 
 # 0053 — Versioned integration events, an idempotent outbox and process managers
 
-- **Spec:** [INK-53](../specs/INK-53-modular-hub-and-event-contracts.md) · **Builds on:** [ADR 0001](0001-bounded-contexts-events-and-vertical-slices.md), [ADR 0005](0005-event-log-format-and-identifiers.md), [ADR 0008](0008-contracts-validated-not-generated.md) · **Carries out:** the outbox part of INK-25 and the INK-7 direction
+- **Spec:** [INK-53](../specs/archive/INK-53-modular-hub-and-event-contracts.md) · **Builds on:** [ADR 0001](0001-bounded-contexts-events-and-vertical-slices.md), [ADR 0005](0005-event-log-format-and-identifiers.md), [ADR 0008](0008-contracts-validated-not-generated.md) · **Carries out:** the outbox part of INK-25 and the INK-7 direction
 
 ## Context
 Events are the truth (ADR 0001, 0005), but three things are missing for an event-driven hub that can grow.
