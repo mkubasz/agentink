@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/rex"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -96,11 +97,11 @@ func (s *changesStage) launchAt(cwd, start string) string {
 	s.t.Helper()
 
 	id := eventlog.NewID(s.at(stageStart))
-	s.event(id, agentsdomain.EventMissionQueued, stageStart-1, agentsdomain.MissionQueuedData{
-		MissionID: id, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: agentsdomain.RuntimeKindRex,
+	s.event(id, mission.EventMissionQueued, stageStart-1, mission.MissionQueuedData{
+		MissionID: id, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: rex.RuntimeKindRex,
 	})
-	s.looked(id, agentsdomain.EventMissionLaunching, stageStart, agentsdomain.MissionLaunchingData{
-		MissionID: id, RuntimeKind: agentsdomain.RuntimeKindRex, StartCommit: start,
+	s.looked(id, mission.EventMissionLaunching, stageStart, mission.MissionLaunchingData{
+		MissionID: id, RuntimeKind: rex.RuntimeKindRex, StartCommit: start,
 	})
 
 	return id
@@ -109,8 +110,8 @@ func (s *changesStage) launchAt(cwd, start string) string {
 // finish ends the mission with the folder where it is.
 func (s *changesStage) finish(sec float64) {
 	s.t.Helper()
-	s.looked(s.id, agentsdomain.EventMissionFinished, sec, agentsdomain.MissionFinishedData{
-		MissionID: s.id, EndState: agentsdomain.EndState{EndCommit: s.git(s.at(sec), "rev-parse", "HEAD")},
+	s.looked(s.id, mission.EventMissionFinished, sec, mission.MissionFinishedData{
+		MissionID: s.id, EndState: mission.EndState{EndCommit: s.git(s.at(sec), "rev-parse", "HEAD")},
 	})
 }
 
@@ -522,7 +523,7 @@ func TestMissionChanges_ReopenedMission(t *testing.T) {
 	s.finish(100)
 	s.commits(200, "one\nowner\n", "b.go")
 
-	s.event(s.id, agentsdomain.EventMissionReopened, 300, agentsdomain.MissionReopenedData{MissionID: s.id})
+	s.event(s.id, mission.EventMissionReopened, 300, mission.MissionReopenedData{MissionID: s.id})
 	s.does(310, "one\ntwo\n", "c.go")
 	s.want("after the reopen", names,
 		"a.go modified +1 -0 mission(commit,mtime) start..disk",
@@ -539,16 +540,16 @@ func TestMissionChanges_ReopenedAfterAStopInTheQueue(t *testing.T) {
 	s.finish(5)
 
 	s.id = eventlog.NewID(s.at(10))
-	s.event(s.id, agentsdomain.EventMissionQueued, 10, agentsdomain.MissionQueuedData{
-		MissionID: s.id, Project: changesProject, Cwd: s.dir, Profile: testCLIClaude, RuntimeKind: agentsdomain.RuntimeKindRex,
+	s.event(s.id, mission.EventMissionQueued, 10, mission.MissionQueuedData{
+		MissionID: s.id, Project: changesProject, Cwd: s.dir, Profile: testCLIClaude, RuntimeKind: rex.RuntimeKindRex,
 	})
-	s.event(s.id, agentsdomain.EventMissionStopped, 20, agentsdomain.MissionStoppedData{MissionID: s.id})
+	s.event(s.id, mission.EventMissionStopped, 20, mission.MissionStoppedData{MissionID: s.id})
 	s.commits(30, "one\nowner\n", "b.go")
 	s.save("c.go", "one\nowner\n", 40)
 
 	start := s.head()
-	s.looked(s.id, agentsdomain.EventMissionReopened, 100, agentsdomain.MissionReopenedData{
-		MissionID: s.id, StartCommit: start, StartDirty: 1, Reason: agentsdomain.ReopenedByOwner,
+	s.looked(s.id, mission.EventMissionReopened, 100, mission.MissionReopenedData{
+		MissionID: s.id, StartCommit: start, StartDirty: 1, Reason: mission.ReopenedByOwner,
 	})
 
 	s.does(110, "one\ntwo\n", "a.go")

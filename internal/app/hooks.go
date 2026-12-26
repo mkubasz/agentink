@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/observed"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
@@ -170,7 +172,7 @@ func (a *App) publishMissionRuntimeSSE(missionID, project string, now, at time.T
 	a.sse.Publish(api.EventStreamMessage{
 		ID:      eventlog.NewID(now),
 		Type:    eventMissionRuntimeUpdate,
-		Project: agentsdomain.StreamProject(project),
+		Project: mission.StreamProject(project),
 		Subject: "mission/" + missionID,
 		At:      at.UTC(),
 	})
@@ -232,7 +234,7 @@ func (a *App) expeditionEnded(id string) (time.Time, bool) {
 // expeditions report their activity. Without an `agentink-cli` binary to run, or when
 // the hooks file cannot be written, missions launch as before and the log says
 // why.
-func (a *App) observe(rt agentsdomain.Runtime) agentsdomain.Runtime {
+func (a *App) observe(rt runtime.Runtime) runtime.Runtime {
 	ink := a.inkBin()
 	if ink == "" {
 		a.logger.Warn("mission activity off: no agentink-cli binary (set AGENTINK_BIN)")
@@ -240,21 +242,21 @@ func (a *App) observe(rt agentsdomain.Runtime) agentsdomain.Runtime {
 		return rt
 	}
 
-	settings, err := writeHooksFile(filepath.Join(a.cfg.DataDir, "hooks", claudeSettingsFile), agentsdomain.ClaudeHookSettings())
+	settings, err := writeHooksFile(filepath.Join(a.cfg.DataDir, "hooks", claudeSettingsFile), observed.ClaudeHookSettings())
 	if err != nil {
 		a.logger.Warn("mission activity off for claude: hooks file", "err", err)
 
 		settings = ""
 	}
 
-	piExt, err := writeHooksFile(filepath.Join(a.cfg.DataDir, "hooks", piExtensionFile), agentsdomain.PiHookExtension())
+	piExt, err := writeHooksFile(filepath.Join(a.cfg.DataDir, "hooks", piExtensionFile), observed.PiHookExtension())
 	if err != nil {
 		a.logger.Warn("mission activity off for pi: hooks extension", "err", err)
 
 		piExt = ""
 	}
 
-	return agentsdomain.NewObservedRuntime(rt, agentsdomain.HookInjection{
+	return observed.NewObservedRuntime(rt, observed.HookInjection{
 		InkBin:         ink,
 		Socket:         a.cfg.SocketPath,
 		ClaudeSettings: settings,
@@ -346,12 +348,12 @@ func ensureAgyHooks(cwd string) error {
 		return fmt.Errorf("agy hooks: cwd %q is not absolute", cwd)
 	}
 
-	want := agentsdomain.AgyHookFile()
+	want := observed.AgyHookFile()
 	path := filepath.Join(cwd, agyHooksPath)
 
 	switch have, err := os.ReadFile(path); { //nolint:gosec // the launch's own cwd
 	case err == nil && !bytes.Equal(have, want):
-		if !agentsdomain.IsHubManagedAgyHooksFile(have) {
+		if !observed.IsHubManagedAgyHooksFile(have) {
 			return errForeignAgyHooks
 		}
 	case errors.Is(err, fs.ErrNotExist):

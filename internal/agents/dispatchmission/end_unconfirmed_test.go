@@ -10,14 +10,15 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
 var (
 	errRexIsGone  = errors.New("rex: the connection was lost")
 	errRexRefuses = errors.New("rex: no such session")
-	errCut        = &domain.LaunchCutError{Err: errRexIsGone}
+	errCut        = &runtime.LaunchCutError{Err: errRexIsGone}
 )
 
 // says changes what Rex answers from now on.
@@ -69,7 +70,7 @@ func (f *folderHub) lost(t *testing.T) api.MissionView {
 func (f *folderHub) only(t *testing.T, project string) api.MissionView {
 	t.Helper()
 
-	all := f.List(domain.MissionFilter{Project: project})
+	all := f.List(mission.MissionFilter{Project: project})
 	if len(all) != 1 {
 		t.Fatalf("%d missions in %s, want one", len(all), project)
 	}
@@ -92,17 +93,17 @@ func TestEndUnconfirmed_StopThatRexDidNotAnswer(t *testing.T) {
 	f := newFolderHub(t, nil)
 	other := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 	f.stop(t, other.MissionID)
-	assertEnded(t, "a pane that closed", f.view(t, other.MissionID), domain.MissionStatusStopped, false)
+	assertEnded(t, "a pane that closed", f.view(t, other.MissionID), mission.MissionStatusStopped, false)
 
 	lost := f.lost(t)
-	assertEnded(t, "a pane that did not", lost, domain.MissionStatusStopped, true)
+	assertEnded(t, "a pane that did not", lost, mission.MissionStatusStopped, true)
 
 	next := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
-	assertWaits(t, "the next one", next, domain.WaitsForUnsureFolder, lost.MissionID)
+	assertWaits(t, "the next one", next, mission.WaitsForUnsureFolder, lost.MissionID)
 	assertRunning(t, "one that shares the folder", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{ShareFolder: true}))
 
-	if _, err := f.Reopen(t.Context(), lost.MissionID, api.ReopenMissionRequest{ShareFolder: true}); !errors.Is(err, domain.ErrEndUnconfirmed) {
-		t.Errorf("reopening it = %v, want %v", err, domain.ErrEndUnconfirmed)
+	if _, err := f.Reopen(t.Context(), lost.MissionID, api.ReopenMissionRequest{ShareFolder: true}); !errors.Is(err, runtime.ErrEndUnconfirmed) {
+		t.Errorf("reopening it = %v, want %v", err, runtime.ErrEndUnconfirmed)
 	}
 }
 
@@ -115,7 +116,7 @@ func TestEndUnconfirmed_HoldsTheFolderAgainstAReopen(t *testing.T) {
 
 	lost := f.lost(t)
 
-	var held *domain.FolderHeldError
+	var held *mission.FolderHeldError
 	if _, err := f.Reopen(t.Context(), other.MissionID, api.ReopenMissionRequest{}); !errors.As(err, &held) || held.MissionID != lost.MissionID || !held.Unsure {
 		t.Errorf("reopening another one = %v, want the unsure %s to hold the folder", err, lost.MissionID)
 	}
@@ -141,8 +142,8 @@ func TestEndUnconfirmed_RexIsAskedWhileSomebodyWaits(t *testing.T) {
 
 	for name, answer := range map[string]func(*fakeRuntime){
 		"no answer":        func(rt *fakeRuntime) { rt.inspectErr = errRexIsGone },
-		"the agent runs":   func(rt *fakeRuntime) { rt.inspectState = domain.InspectRunning },
-		"it does not know": func(rt *fakeRuntime) { rt.inspectState = domain.InspectUnknown },
+		"the agent runs":   func(rt *fakeRuntime) { rt.inspectState = runtime.InspectRunning },
+		"it does not know": func(rt *fakeRuntime) { rt.inspectState = runtime.InspectUnknown },
 	} {
 		f.rt.says(func(rt *fakeRuntime) { rt.inspectErr = nil; answer(rt) })
 
@@ -153,14 +154,14 @@ func TestEndUnconfirmed_RexIsAskedWhileSomebodyWaits(t *testing.T) {
 		waitForAsks(t, f.rt, 3)
 
 		next, _ := f.missions.FindByIdempotencyKey(testProjectAgentInk, "next")
-		assertWaits(t, name, f.view(t, next.MissionID), domain.WaitsForUnsureFolder, lost.MissionID)
+		assertWaits(t, name, f.view(t, next.MissionID), mission.WaitsForUnsureFolder, lost.MissionID)
 	}
 
-	f.rt.says(func(rt *fakeRuntime) { rt.inspectErr, rt.inspectState = nil, domain.InspectMissing })
+	f.rt.says(func(rt *fakeRuntime) { rt.inspectErr, rt.inspectState = nil, runtime.InspectMissing })
 
 	next, _ := f.missions.FindByIdempotencyKey(testProjectAgentInk, "next")
-	waitForStatus(t, f.missions, next.MissionID, domain.MissionStatusRunning)
-	assertEnded(t, "after Rex's word", f.view(t, lost.MissionID), domain.MissionStatusStopped, false)
+	waitForStatus(t, f.missions, next.MissionID, mission.MissionStatusRunning)
+	assertEnded(t, "after Rex's word", f.view(t, lost.MissionID), mission.MissionStatusStopped, false)
 
 	asked := f.rt.inspected()
 
@@ -199,7 +200,7 @@ func TestEndUnconfirmed_LateAnswerAboutAnOldPane(t *testing.T) {
 
 	t.Cleanup(letGo) // or the hub would wait for the answer when it closes
 
-	f.rt.says(func(rt *fakeRuntime) { rt.inspectState, rt.inspectHeld = domain.InspectMissing, answer })
+	f.rt.says(func(rt *fakeRuntime) { rt.inspectState, rt.inspectHeld = runtime.InspectMissing, answer })
 	f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 	waitUntilAsked(t, f.rt, 1) // from the start: that ask is held, and no other comes
 
@@ -212,7 +213,7 @@ func TestEndUnconfirmed_LateAnswerAboutAnOldPane(t *testing.T) {
 
 	letGo()
 	time.Sleep(40 * time.Millisecond)
-	assertEnded(t, "after the late answer", f.view(t, lost.MissionID), domain.MissionStatusFailed, true)
+	assertEnded(t, "after the late answer", f.view(t, lost.MissionID), mission.MissionStatusFailed, true)
 }
 
 func TestEndUnconfirmed_CloseEndsTheAsking(t *testing.T) {
@@ -239,15 +240,15 @@ func TestEndUnconfirmed_OwnerFreesTheFolder(t *testing.T) {
 	f := newFolderHub(t, nil)
 	lost := f.lost(t)
 	next := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
-	assertWaits(t, "before", next, domain.WaitsForUnsureFolder, lost.MissionID)
+	assertWaits(t, "before", next, mission.WaitsForUnsureFolder, lost.MissionID)
 
 	code, freed := f.release(t, lost.MissionID)
 	if code != http.StatusOK || freed.MissionID != lost.MissionID {
 		t.Fatalf("release = %d %+v", code, freed)
 	}
 
-	assertEnded(t, "freed", freed, domain.MissionStatusStopped, false)
-	waitForStatus(t, f.missions, next.MissionID, domain.MissionStatusRunning)
+	assertEnded(t, "freed", freed, mission.MissionStatusStopped, false)
+	waitForStatus(t, f.missions, next.MissionID, mission.MissionStatusRunning)
 
 	for id, want := range map[string]int{
 		lost.MissionID: http.StatusConflict, // its end is confirmed by now
@@ -290,19 +291,19 @@ func TestEndUnconfirmed_ItsWindowCanBeShown(t *testing.T) {
 		t.Fatalf("release = %d", code)
 	}
 
-	if _, err := f.Focus(t.Context(), lost.MissionID); !errors.Is(err, domain.ErrMissionNotActive) {
-		t.Errorf("focus after its end = %v, want %v", err, domain.ErrMissionNotActive)
+	if _, err := f.Focus(t.Context(), lost.MissionID); !errors.Is(err, runtime.ErrMissionNotActive) {
+		t.Errorf("focus after its end = %v, want %v", err, runtime.ErrMissionNotActive)
 	}
 
-	f.rt.says(func(rt *fakeRuntime) { rt.launchErr = &domain.LaunchCutError{Err: errRexIsGone} })
+	f.rt.says(func(rt *fakeRuntime) { rt.launchErr = &runtime.LaunchCutError{Err: errRexIsGone} })
 
 	_, _, _ = f.Launch(t.Context(), testProjectOther, api.LaunchMissionRequest{Prompt: "go"})
 
 	cut := f.only(t, testProjectOther)
-	assertEnded(t, "a launch that was cut", cut, domain.MissionStatusFailed, true)
+	assertEnded(t, "a launch that was cut", cut, mission.MissionStatusFailed, true)
 
-	if _, err := f.Focus(t.Context(), cut.MissionID); !errors.Is(err, domain.ErrMissionNotActive) {
-		t.Errorf("focus of a window that nobody knows = %v, want %v", err, domain.ErrMissionNotActive)
+	if _, err := f.Focus(t.Context(), cut.MissionID); !errors.Is(err, runtime.ErrMissionNotActive) {
+		t.Errorf("focus of a window that nobody knows = %v, want %v", err, runtime.ErrMissionNotActive)
 	}
 }
 
@@ -338,7 +339,7 @@ func TestEndUnconfirmed_AgentThatStartsBeforeItsReopenIsWritten(t *testing.T) {
 		t.Errorf("reopen = %v", err)
 	}
 
-	if now := f.view(t, m.MissionID); now.Status != domain.MissionStatusRunning || now.AgentSessionID != testClaudeSessionID {
+	if now := f.view(t, m.MissionID); now.Status != mission.MissionStatusRunning || now.AgentSessionID != testClaudeSessionID {
 		t.Errorf("after Rex's answer = %+v, want it running with the agent's session", now)
 	}
 }
@@ -375,7 +376,7 @@ func TestEndUnconfirmed_StoppedDuringItsLaunch(t *testing.T) {
 
 			id := <-f.rt.launchStarted
 			f.stop(t, id)
-			assertEnded(t, "while Rex opens the pane", f.view(t, id), domain.MissionStatusStopped, true)
+			assertEnded(t, "while Rex opens the pane", f.view(t, id), mission.MissionStatusStopped, true)
 
 			if code, _ := f.release(t, id); code != http.StatusConflict {
 				t.Errorf("release before Rex has answered = %d, want 409", code)
@@ -385,7 +386,7 @@ func TestEndUnconfirmed_StoppedDuringItsLaunch(t *testing.T) {
 			<-answered
 
 			m := f.view(t, id)
-			assertEnded(t, "after its answer", m, domain.MissionStatusStopped, tc.unconfirmed)
+			assertEnded(t, "after its answer", m, mission.MissionStatusStopped, tc.unconfirmed)
 
 			if got := len(m.Handle) > 0; got != tc.handle {
 				t.Errorf("its pane is known: %v, want %v", got, tc.handle)
@@ -402,8 +403,8 @@ func TestEndUnconfirmed_StopCrossesTheAnswer(t *testing.T) {
 		written string // the event of the launch that the stop comes just before
 		answer  func(*fakeRuntime)
 	}{
-		"the pane":  {domain.EventMissionRunning, func(*fakeRuntime) {}},
-		"a refusal": {domain.EventMissionFailed, func(rt *fakeRuntime) { rt.launchErr = errRexRefuses }},
+		"the pane":  {mission.EventMissionRunning, func(*fakeRuntime) {}},
+		"a refusal": {mission.EventMissionFailed, func(rt *fakeRuntime) { rt.launchErr = errRexRefuses }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -420,7 +421,7 @@ func TestEndUnconfirmed_StopCrossesTheAnswer(t *testing.T) {
 			})
 
 			_, _, _ = f.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Prompt: "go"})
-			assertEnded(t, name, f.view(t, id), domain.MissionStatusStopped, false)
+			assertEnded(t, name, f.view(t, id), mission.MissionStatusStopped, false)
 		})
 	}
 }
@@ -450,14 +451,14 @@ func TestEndUnconfirmed_AnswerCrossesTheStop(t *testing.T) {
 
 			id := <-f.rt.launchStarted
 
-			f.bus.before(domain.EventMissionStopped, func() {
+			f.bus.before(mission.EventMissionStopped, func() {
 				close(f.rt.releaseLaunch)
 				<-answered
 			})
 			f.stop(t, id)
 
 			m := f.view(t, id)
-			assertEnded(t, name, m, domain.MissionStatusStopped, tc.unconfirmed)
+			assertEnded(t, name, m, mission.MissionStatusStopped, tc.unconfirmed)
 
 			if tc.unconfirmed && len(m.Handle) == 0 {
 				t.Error("nobody can ask Rex about its pane")
@@ -476,12 +477,12 @@ func TestEndUnconfirmed_StoppedInTheQueue(t *testing.T) {
 	waiting := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 	next := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 
-	f.bus.before(domain.EventMissionStopped, func() {
+	f.bus.before(mission.EventMissionStopped, func() {
 		f.stop(t, holder.MissionID)
-		waitForStatus(t, f.missions, next.MissionID, domain.MissionStatusRunning)
+		waitForStatus(t, f.missions, next.MissionID, mission.MissionStatusRunning)
 	})
 	f.stop(t, waiting.MissionID)
-	assertEnded(t, "waiting", f.view(t, waiting.MissionID), domain.MissionStatusStopped, false)
+	assertEnded(t, "waiting", f.view(t, waiting.MissionID), mission.MissionStatusStopped, false)
 }
 
 func TestEndUnconfirmed_LaunchThatWasCut(t *testing.T) {
@@ -502,7 +503,7 @@ func TestEndUnconfirmed_LaunchThatWasCut(t *testing.T) {
 			}
 
 			m := f.only(t, testProjectAgentInk)
-			assertEnded(t, name, m, domain.MissionStatusFailed, tc.unconfirmed)
+			assertEnded(t, name, m, mission.MissionStatusFailed, tc.unconfirmed)
 
 			if m.Reason != tc.err.Error() {
 				t.Errorf("reason = %q, want %q", m.Reason, tc.err)
@@ -529,13 +530,13 @@ func TestEndUnconfirmed_CancelledBeforeRexWasAsked(t *testing.T) {
 	<-f.rt.launchStarted
 
 	ctx, cancel := context.WithCancel(t.Context())
-	f.bus.before(domain.EventMissionLaunching, cancel)
+	f.bus.before(mission.EventMissionLaunching, cancel)
 
 	if _, _, err := f.Launch(ctx, testProjectOther, api.LaunchMissionRequest{Prompt: "go"}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("launch = %v, want it cancelled", err)
 	}
 
-	assertEnded(t, "cancelled", f.only(t, testProjectOther), domain.MissionStatusFailed, false)
+	assertEnded(t, "cancelled", f.only(t, testProjectOther), mission.MissionStatusFailed, false)
 
 	close(f.rt.releaseLaunch)
 	<-answered
@@ -555,7 +556,7 @@ func TestEndUnconfirmed_ReopenThatWasCut(t *testing.T) {
 		t.Fatalf("reopen = %v, want %v", err, errRexRefuses)
 	}
 
-	assertEnded(t, "refused", f.view(t, m.MissionID), domain.MissionStatusStopped, false)
+	assertEnded(t, "refused", f.view(t, m.MissionID), mission.MissionStatusStopped, false)
 
 	f.rt.says(func(rt *fakeRuntime) { rt.launchErr = errCut })
 
@@ -564,13 +565,13 @@ func TestEndUnconfirmed_ReopenThatWasCut(t *testing.T) {
 	}
 
 	cut := f.view(t, m.MissionID)
-	assertEnded(t, "cut", cut, domain.MissionStatusFailed, true)
+	assertEnded(t, "cut", cut, mission.MissionStatusFailed, true)
 
 	if len(cut.Handle) != 0 || cut.Reason != errRexIsGone.Error() {
 		t.Errorf("handle %v, reason %q, want no handle and %q", cut.Handle, cut.Reason, errRexIsGone)
 	}
 
-	assertWaits(t, "the next one", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), domain.WaitsForUnsureFolder, m.MissionID)
+	assertWaits(t, "the next one", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), mission.WaitsForUnsureFolder, m.MissionID)
 }
 
 // Nor is one that could not be written down lost: its pane is closed, or it holds the
@@ -583,8 +584,8 @@ func TestEndUnconfirmed_ReopenThatWasNotWritten(t *testing.T) {
 		status  string
 		unsure  bool
 	}{
-		"its pane closes": {nil, domain.MissionStatusStopped, false},
-		"it stays":        {errRexIsGone, domain.MissionStatusFailed, true},
+		"its pane closes": {nil, mission.MissionStatusStopped, false},
+		"it stays":        {errRexIsGone, mission.MissionStatusFailed, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -594,7 +595,7 @@ func TestEndUnconfirmed_ReopenThatWasNotWritten(t *testing.T) {
 			f.stop(t, m.MissionID)
 
 			f.rt.says(func(rt *fakeRuntime) { rt.stopErr = tc.stopErr })
-			f.bus.refuse(domain.EventMissionReopened, 1)
+			f.bus.refuse(mission.EventMissionReopened, 1)
 
 			if _, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{}); !errors.Is(err, errDiskFull) {
 				t.Fatalf("reopen = %v, want %v", err, errDiskFull)
@@ -640,7 +641,7 @@ func TestEndUnconfirmed_AgentThatStartsAfterTheStop(t *testing.T) {
 	close(f.rt.releaseLaunch)
 	<-answered
 
-	assertEnded(t, "after Rex's answer", f.view(t, id), domain.MissionStatusStopped, false)
+	assertEnded(t, "after Rex's answer", f.view(t, id), mission.MissionStatusStopped, false)
 
 	if f.rt.stopCalls != 1 {
 		t.Errorf("%d panes closed, want one", f.rt.stopCalls)

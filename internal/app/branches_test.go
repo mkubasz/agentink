@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -54,16 +55,16 @@ func TestBranch_SpecClosedFollowsTheWorkflow(t *testing.T) {
 func queueHostMission(t *testing.T, a *app.App) {
 	t.Helper()
 
-	data, err := json.Marshal(agentsdomain.MissionQueuedData{
+	data, err := json.Marshal(mission.MissionQueuedData{
 		MissionID: hostMission, Project: ownRepo, SpecID: "INK-30", Profile: testCLIClaude, Host: hostName,
-		RuntimeKind: agentsdomain.RuntimeKindHost, Origin: agentsdomain.OriginPanel,
+		RuntimeKind: runtime.RuntimeKindHost, Origin: runtime.OriginPanel,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if err := a.Bus().Publish(t.Context(), eventlog.Envelope{
-		ID: eventlog.NewID(time.Now()), Type: agentsdomain.EventMissionQueued, At: time.Now().UTC(), Project: ownRepo,
+		ID: eventlog.NewID(time.Now()), Type: mission.EventMissionQueued, At: time.Now().UTC(), Project: ownRepo,
 		Subject: "mission/" + hostMission, Rev: 1, Data: data,
 	}); err != nil {
 		t.Fatal(err)

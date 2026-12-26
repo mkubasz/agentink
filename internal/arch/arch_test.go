@@ -32,6 +32,11 @@ const (
 // agentsModule is the agents context module (INK-53 phase 2).
 const agentsModule = "internal/agents/module"
 
+// agentsDomain is the agents context's domain root; since INK-53 phase 3 it
+// holds sub-packages only (activity, mission, observed, profiles, review, rex,
+// runtime, telemetry, hookprovider).
+const agentsDomain = "internal/agents/domain"
+
 const sliceRelayBranch = "internal/hosts/relaybranch"
 
 const module = "github.com/mkubasz/agentink/"
@@ -124,8 +129,21 @@ func sharedTarget(target string) bool {
 
 // hostdMayImport: the daemon of a registered machine composes briefs and
 // commands with the hub's own functions (ADR 0022).
+//
+// INK-53 phase 3 split agents/domain into sub-packages; hostd names the ones it
+// uses and nothing else (review, telemetry and the hook providers stay hub-only).
 func hostdMayImport(pkg, target string) bool {
-	return pkg == "hostd" && target == "internal/agents/domain"
+	if pkg != "hostd" {
+		return false
+	}
+
+	switch target {
+	case agentsDomain + "/activity", agentsDomain + "/mission", agentsDomain + "/observed",
+		agentsDomain + "/profiles", agentsDomain + "/rex", agentsDomain + "/runtime":
+		return true
+	}
+
+	return false
 }
 
 // moduleMayImport: a context module imports its own context's packages (slices
@@ -157,23 +175,27 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		pkg, imp string
 		ok       bool
 	}{
-		"slice to own domain":     {sliceAskQuestion, module + "internal/inbox/domain", true},
-		"slice to other domain":   {sliceAskQuestion, module + "internal/projects/domain", false},
-		"slice to other slice":    {sliceAskQuestion, module + "internal/inbox/listinbox", false},
-		"slice to platform":       {sliceAskQuestion, module + "internal/platform/bus", true},
-		"domain to own context":   {"internal/inbox/domain", module + sliceAskQuestion, false},
-		"platform to a context":   {"internal/platform/bus", module + "internal/inbox/domain", false},
-		"platform to contracts":   {"internal/platform/bus", module + "contracts", true},
-		"anything to the std lib": {"internal/inbox/domain", "encoding/json", true},
-		"host daemon to platform": {hostDaemon, module + "internal/platform/hostpb", true},
-		"host daemon to hub":      {hostDaemon, module + "internal/hosts/domain", false},
-		"host daemon to agents":   {hostDaemon, module + "internal/agents/domain", true},
-		"host daemon to a slice":  {hostDaemon, module + "internal/agents/dispatchmission", false},
-		"hub to host daemon":      {"internal/hosts/hostlink", module + hostDaemon, false},
-		"branch to hosts domain":  {sliceRelayBranch, module + "internal/hosts/domain", true},
-		"branch to agents domain": {sliceRelayBranch, module + "internal/agents/domain", false},
-		"branch to dispatch":      {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
-		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
+		"slice to own domain":      {sliceAskQuestion, module + "internal/inbox/domain", true},
+		"slice to other domain":    {sliceAskQuestion, module + "internal/projects/domain", false},
+		"slice to other slice":     {sliceAskQuestion, module + "internal/inbox/listinbox", false},
+		"slice to platform":        {sliceAskQuestion, module + "internal/platform/bus", true},
+		"domain to own context":    {"internal/inbox/domain", module + sliceAskQuestion, false},
+		"platform to a context":    {"internal/platform/bus", module + "internal/inbox/domain", false},
+		"platform to contracts":    {"internal/platform/bus", module + "contracts", true},
+		"anything to the std lib":  {"internal/inbox/domain", "encoding/json", true},
+		"host daemon to platform":  {hostDaemon, module + "internal/platform/hostpb", true},
+		"host daemon to hub":       {hostDaemon, module + "internal/hosts/domain", false},
+		"host daemon to agents":    {hostDaemon, module + agentsDomain + "/mission", true},
+		"host daemon to rex":       {hostDaemon, module + agentsDomain + "/rex", true},
+		"host daemon to review":    {hostDaemon, module + agentsDomain + "/review", false},
+		"host daemon to telemetry": {hostDaemon, module + agentsDomain + "/telemetry", false},
+		"host daemon to old root":  {hostDaemon, module + agentsDomain, false},
+		"host daemon to a slice":   {hostDaemon, module + "internal/agents/dispatchmission", false},
+		"hub to host daemon":       {"internal/hosts/hostlink", module + hostDaemon, false},
+		"branch to hosts domain":   {sliceRelayBranch, module + "internal/hosts/domain", true},
+		"branch to agents domain":  {sliceRelayBranch, module + agentsDomain + "/mission", false},
+		"branch to dispatch":       {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
+		"app to everything":        {"internal/app", module + sliceAskQuestion, true},
 		// INK-53 phase 1: a context's module wires its own slices and nothing else.
 		"module to own slice":           {inboxModule, module + sliceAskQuestion, true},
 		"module to own domain":          {inboxModule, module + "internal/inbox/domain", true},
@@ -183,21 +205,30 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"orders module to own slice":    {"internal/orders/module", module + "internal/orders/manage", true},
 		"orders module to steward":      {"internal/orders/module", module + "internal/steward/domain", false},
 		"knowledge module to own slice": {"internal/knowledge/module", module + "internal/knowledge/manage", true},
-		"knowledge module to agents":    {"internal/knowledge/module", module + "internal/agents/domain", false},
+		"knowledge module to agents":    {"internal/knowledge/module", module + agentsDomain + "/mission", false},
 		"steward module to own slice":   {"internal/steward/module", module + "internal/steward/chat", true},
 		"steward module to orders":      {"internal/steward/module", module + "internal/orders/manage", false},
 		"slice to own module":           {sliceAskQuestion, module + inboxModule, false},
 		"domain to own module":          {"internal/inbox/domain", module + inboxModule, false},
 		"agents module to own slice":    {agentsModule, module + "internal/agents/dispatchmission", true},
-		"agents module to own domain":   {agentsModule, module + "internal/agents/domain", true},
-		"agents module to other ctx":    {agentsModule, module + "internal/hosts/relaybranch", false},
-		"slice to agents module":        {"internal/agents/dispatchmission", module + agentsModule, false},
-		"scout module to its slice":     {scoutModule, module + "internal/scout/manage", true},
-		"scout module to other ctx":     {scoutModule, module + "internal/projects/domain", false},
-		"worlds module to its slice":    {worldsModule, module + "internal/worlds/selectworld", true},
-		"worlds module to other ctx":    {worldsModule, module + "internal/scout/domain", false},
-		"ink module to its slice":       {inkModule, module + "internal/ink/adddevice", true},
-		"ink module to other ctx":       {inkModule, module + "internal/pages/domain", false},
+		"agents module to own domain":   {agentsModule, module + agentsDomain + "/mission", true},
+		// INK-53 phase 3: the domain is a tree of sub-packages; slices and
+		// siblings may import them, a sub-package never imports a slice.
+		"slice to agents sub-package":     {"internal/agents/dispatchmission", module + agentsDomain + "/mission", true},
+		"slice to agents hookprovider":    {"internal/agents/recordactivity", module + agentsDomain + "/hookprovider/claude", true},
+		"sub-package to sibling":          {agentsDomain + "/mission", module + agentsDomain + "/activity", true},
+		"sub-package to its slice":        {agentsDomain + "/mission", module + "internal/agents/dispatchmission", false},
+		"sub-package to other context":    {agentsDomain + "/rex", module + "internal/hosts/domain", false},
+		"other context to agents sub-pkg": {"internal/hosts/relaybranch", module + agentsDomain + "/rex", false},
+		"agents module to review":         {agentsModule, module + agentsDomain + "/review", true},
+		"agents module to other ctx":      {agentsModule, module + "internal/hosts/relaybranch", false},
+		"slice to agents module":          {"internal/agents/dispatchmission", module + agentsModule, false},
+		"scout module to its slice":       {scoutModule, module + "internal/scout/manage", true},
+		"scout module to other ctx":       {scoutModule, module + "internal/projects/domain", false},
+		"worlds module to its slice":      {worldsModule, module + "internal/worlds/selectworld", true},
+		"worlds module to other ctx":      {worldsModule, module + "internal/scout/domain", false},
+		"ink module to its slice":         {inkModule, module + "internal/ink/adddevice", true},
+		"ink module to other ctx":         {inkModule, module + "internal/pages/domain", false},
 		// INK-50: drivers and state stores are adapters of the sandboxes
 		// domain; only the composition root picks one, and conformance runs
 		// on the ports alone.

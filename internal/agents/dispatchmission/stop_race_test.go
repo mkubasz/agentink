@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
@@ -19,14 +20,14 @@ type closingRuntime struct {
 	closing func()
 }
 
-func (r *closingRuntime) Stop(ctx context.Context, handle domain.LaunchHandle) error {
+func (r *closingRuntime) Stop(ctx context.Context, handle runtime.LaunchHandle) error {
 	r.closing()
 
 	return r.fakeRuntime.Stop(ctx, handle)
 }
 
 // launchClosing launches a mission in rt; end writes its end the way the watcher does.
-func launchClosing(t *testing.T, rt *closingRuntime) (h *dispatchmission.Handler, missions *domain.Missions, id string, end func()) {
+func launchClosing(t *testing.T, rt *closingRuntime) (h *dispatchmission.Handler, missions *mission.Missions, id string, end func()) {
 	t.Helper()
 
 	h, _, _ = setupDispatchWith(t, true, 1, func(o *dispatchmission.Options) { o.Runtime, missions = rt, o.Missions })
@@ -39,7 +40,7 @@ func launchClosing(t *testing.T, rt *closingRuntime) (h *dispatchmission.Handler
 	return h, missions, m.MissionID, func() {
 		now := time.Now()
 		if err := missions.Apply(eventlog.Envelope{
-			ID: eventlog.NewID(now), Type: domain.EventMissionFinished, At: now, Subject: "mission/" + m.MissionID, Data: []byte(`{}`),
+			ID: eventlog.NewID(now), Type: mission.EventMissionFinished, At: now, Subject: "mission/" + m.MissionID, Data: []byte(`{}`),
 		}); err != nil {
 			t.Error(err)
 		}
@@ -52,7 +53,7 @@ func TestStop_NobodyElseEndsTheMissionMeanwhile(t *testing.T) {
 	t.Parallel()
 
 	var (
-		missions *domain.Missions
+		missions *mission.Missions
 		id       string
 		taken    bool
 	)
@@ -63,7 +64,7 @@ func TestStop_NobodyElseEndsTheMissionMeanwhile(t *testing.T) {
 
 	h, missions, id, _ = launchClosing(t, rt)
 
-	if m, err := h.Stop(t.Context(), id); err != nil || m.Status != domain.MissionStatusStopped {
+	if m, err := h.Stop(t.Context(), id); err != nil || m.Status != mission.MissionStatusStopped {
 		t.Fatalf("stopped = %+v, %v", m, err)
 	}
 
@@ -101,8 +102,8 @@ func TestStop_WaitsForAnEndUnderWay(t *testing.T) {
 	end()
 	release()
 
-	if err := <-stopped; !errors.Is(err, domain.ErrMissionTerminal) {
-		t.Errorf("stop after the end: %v, want %v", err, domain.ErrMissionTerminal)
+	if err := <-stopped; !errors.Is(err, runtime.ErrMissionTerminal) {
+		t.Errorf("stop after the end: %v, want %v", err, runtime.ErrMissionTerminal)
 	}
 }
 

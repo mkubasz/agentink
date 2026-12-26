@@ -7,7 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/config"
@@ -32,10 +33,10 @@ var EnsureAgyHooks = ensureAgyHooks
 
 // ObservedScoutLauncher is the Scout launcher the hub builds, over rt wrapped
 // as app.New wraps the Rex runtime (G8).
-func ObservedScoutLauncher(cfg config.Config, logger *slog.Logger, rt agentsdomain.Runtime) scoutdomain.Launcher {
+func ObservedScoutLauncher(cfg config.Config, logger *slog.Logger, rt runtime.Runtime) scoutdomain.Launcher {
 	a := &App{cfg: cfg, logger: logger}
 
-	return scoutLauncherAdapter{enabled: true, profiles: agentsdomain.DefaultProfilesCatalog(), runtime: a.observe(rt)}
+	return scoutLauncherAdapter{enabled: true, profiles: profiles.DefaultProfilesCatalog(), runtime: a.observe(rt)}
 }
 
 // SetSupplierClock replaces the clock that ages the cached commits of other

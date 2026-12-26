@@ -17,7 +17,8 @@ import (
 	"testing"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	"github.com/mkubasz/agentink/internal/agents/domain/observed"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
@@ -36,7 +37,7 @@ func TestHookAlwaysExitsZeroWithOldOrMissingBinary(t *testing.T) {
 	}
 
 	for name, bin := range map[string]string{"old binary": old, "missing binary": filepath.Join(t.TempDir(), "none"), "unset": ""} {
-		cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", agentsdomain.HookCommand(agentsdomain.AgentClaude)) //nolint:gosec // the hub's own constant command
+		cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", observed.HookCommand(activity.AgentClaude)) //nolint:gosec // the hub's own constant command
 		cmd.Env = []string{"AGENTINK_BIN=" + bin, "PATH=/usr/bin:/bin"}
 
 		out, err := cmd.Output()
@@ -267,7 +268,7 @@ func TestAgyWorkspaceHooksWrittenAndExcluded(t *testing.T) {
 		}
 	}
 
-	if read(filepath.Join(sub, ".agents", "hooks.json")) != string(agentsdomain.AgyHookFile()) {
+	if read(filepath.Join(sub, ".agents", "hooks.json")) != string(observed.AgyHookFile()) {
 		t.Fatal("hooks file not written")
 	}
 
@@ -315,7 +316,7 @@ func TestPiHookExtensionExecutesAndDeduplicatesInNode(t *testing.T) {
 	// Two copies at two paths: the global hook and the one a managed launch
 	// passes with --extension (INK-15). Uses the real shipped extension limits.
 	for _, name := range []string{"pi-agentink-hook.mjs", "pi-agentink-hook-injected.mjs"} {
-		if err := os.WriteFile(filepath.Join(dir, name), agentsdomain.PiHookExtension(), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), observed.PiHookExtension(), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -579,7 +580,7 @@ func postSubagentActivity(t *testing.T, srv *httptest.Server, missionID, kind st
 	rec := api.MissionActivity{
 		At:           time.Now().UTC(),
 		MissionID:    missionID,
-		Agent:        agentsdomain.AgentClaude,
+		Agent:        activity.AgentClaude,
 		Kind:         kind,
 		SubagentID:   "sub-trail-1",
 		SubagentType: "Explore",

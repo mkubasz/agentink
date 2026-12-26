@@ -15,7 +15,10 @@ import (
 	"testing"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/rex"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
@@ -198,21 +201,21 @@ func TestSessionResumeRexBlock_MatchesHandleRexBlock(t *testing.T) {
 
 	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	mid := eventlog.NewID(at)
-	queuedRaw, _ := json.Marshal(agentsdomain.MissionQueuedData{
-		MissionID: mid, Project: testProject, Profile: agentsdomain.AgentClaude, RuntimeKind: agentsdomain.RuntimeKindRex,
+	queuedRaw, _ := json.Marshal(mission.MissionQueuedData{
+		MissionID: mid, Project: testProject, Profile: activity.AgentClaude, RuntimeKind: rex.RuntimeKindRex,
 	})
-	runningRaw, _ := json.Marshal(agentsdomain.MissionRunningData{
-		MissionID: mid, RuntimeKind: agentsdomain.RuntimeKindRex, Handle: map[string]string{"rex_session": "session:s1", "rex_block": "block:b-rex-42"},
+	runningRaw, _ := json.Marshal(mission.MissionRunningData{
+		MissionID: mid, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{"rex_session": "session:s1", "rex_block": "block:b-rex-42"},
 	})
 
 	if err := a.Bus().Publish(ctx, eventlog.Envelope{
-		ID: eventlog.NewID(at), Type: agentsdomain.EventMissionQueued, At: at, Project: testProject, Subject: "mission/" + mid, Rev: 1, Data: queuedRaw,
+		ID: eventlog.NewID(at), Type: mission.EventMissionQueued, At: at, Project: testProject, Subject: "mission/" + mid, Rev: 1, Data: queuedRaw,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	if err := a.Bus().Publish(ctx, eventlog.Envelope{
-		ID: eventlog.NewID(at.Add(time.Second)), Type: agentsdomain.EventMissionRunning, At: at.Add(time.Second), Project: testProject, Subject: "mission/" + mid, Rev: 1, Data: runningRaw,
+		ID: eventlog.NewID(at.Add(time.Second)), Type: mission.EventMissionRunning, At: at.Add(time.Second), Project: testProject, Subject: "mission/" + mid, Rev: 1, Data: runningRaw,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +292,7 @@ func TestRetryDelivery_HTTPMatrixAndGuards(t *testing.T) {
 
 	confirmRetryTestQuestion(t, a, askRes.QuestionID)
 
-	failedSSE := waitForDeliverySSE(t, sseCh, agentsdomain.EventDeliveryFailed, "question/"+askRes.QuestionID)
+	failedSSE := waitForDeliverySSE(t, sseCh, agentruntime.EventDeliveryFailed, "question/"+askRes.QuestionID)
 	if failedSSE.Reason == "" || strings.Contains(failedSSE.Reason, "sk-1234567890") {
 		t.Fatalf("DeliveryFailed SSE reason = %q, want non-empty redacted reason", failedSSE.Reason)
 	}
@@ -455,7 +458,7 @@ func assertRetryWebGuardsAndSuccess(t *testing.T, a *app.App, dir, failFlag, arg
 		t.Fatalf("WebHandler retry-delivery = %d body=%s, want 202", rec.Code, rec.Body.String())
 	}
 
-	_ = waitForDeliverySSE(t, sseCh, agentsdomain.EventDelivered, "question/"+qid)
+	_ = waitForDeliverySSE(t, sseCh, agentruntime.EventDelivered, "question/"+qid)
 
 	rec := httptest.NewRecorder()
 	a.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://unix/v1/questions/"+qid, nil))

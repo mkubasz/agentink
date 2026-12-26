@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -89,7 +89,7 @@ func TestLaunch_OutsideARepositoryHasNoStart(t *testing.T) {
 	h, _, repo := setupDispatch(t, true, 1)
 
 	m, _, err := h.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Prompt: "go"})
-	if err != nil || m.Status != domain.MissionStatusRunning || m.StartCommit != "" {
+	if err != nil || m.Status != mission.MissionStatusRunning || m.StartCommit != "" {
 		t.Fatalf("launched = %+v, %v, want it running with no start", m, err)
 	}
 
@@ -135,7 +135,7 @@ func TestQueue_StartIsReadWhenTheTurnComes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForStatus(t, missions, second.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, missions, second.MissionID, mission.MissionStatusRunning)
 
 	if got, _ := missions.Get(second.MissionID); got.StartCommit != start {
 		t.Errorf("start = %q, want %q", got.StartCommit, start)

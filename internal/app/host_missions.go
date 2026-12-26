@@ -9,7 +9,9 @@ import (
 	"regexp"
 	"slices"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
@@ -22,21 +24,21 @@ import (
 type hostCommander struct {
 	hosts    *hostsdomain.Hosts
 	link     *hostlink.Handler
-	missions *agentsdomain.Missions
+	missions *mission.Missions
 }
 
-func (c hostCommander) Reach(host string) agentsdomain.HostReach {
+func (c hostCommander) Reach(host string) runtime.HostReach {
 	if _, ok := c.hosts.Get(host); !ok {
-		return agentsdomain.HostReach{}
+		return runtime.HostReach{}
 	}
 
 	v := c.hosts.View(host)
 	c.link.Fill(&v)
 
-	return agentsdomain.HostReach{State: v.Reach, Limit: v.Limit}
+	return runtime.HostReach{State: v.Reach, Limit: v.Limit}
 }
 
-func (c hostCommander) Enqueue(ctx context.Context, host string, cmd agentsdomain.HostCommand) (string, error) {
+func (c hostCommander) Enqueue(ctx context.Context, host string, cmd runtime.HostCommand) (string, error) {
 	out := &hostpb.Command{}
 
 	switch {
@@ -52,13 +54,13 @@ func (c hostCommander) Enqueue(ctx context.Context, host string, cmd agentsdomai
 
 	id, err := c.link.Enqueue(ctx, host, out)
 	if errors.Is(err, hostlink.ErrNoHost) {
-		return "", fmt.Errorf("%w: %s", agentsdomain.ErrUnknownHost, host)
+		return "", fmt.Errorf("%w: %s", runtime.ErrUnknownHost, host)
 	}
 
 	return id, err
 }
 
-func launchMessage(id string, l *agentsdomain.HostLaunch) *hostpb.Launch {
+func launchMessage(id string, l *runtime.HostLaunch) *hostpb.Launch {
 	return &hostpb.Launch{
 		MissionId: id, Project: l.Project, OriginUrl: l.OriginURL, SpecId: l.SpecID, Workflow: l.Workflow, Profile: l.Profile,
 		Model: l.Model, Effort: l.Effort, SkipPermissions: l.SkipPermissions, Prompt: l.Prompt, ModulesBlock: l.ModulesBlock, Tags: l.Tags,
@@ -66,13 +68,13 @@ func launchMessage(id string, l *agentsdomain.HostLaunch) *hostpb.Launch {
 	}
 }
 
-func (c hostCommander) Wait(ctx context.Context, host, id string) (agentsdomain.HostOutcome, error) {
+func (c hostCommander) Wait(ctx context.Context, host, id string) (runtime.HostOutcome, error) {
 	out, err := c.link.Wait(ctx, host, id)
 	if err != nil && ctx.Err() != nil {
-		return agentsdomain.HostOutcome{}, fmt.Errorf("%w: %s", agentsdomain.ErrHostPending, host)
+		return runtime.HostOutcome{}, fmt.Errorf("%w: %s", runtime.ErrHostPending, host)
 	}
 
-	return agentsdomain.HostOutcome{State: out.State, Reason: out.Reason}, err
+	return runtime.HostOutcome{State: out.State, Reason: out.Reason}, err
 }
 
 // hostMissions is what a revoke has to know of the missions.
@@ -86,7 +88,7 @@ func (m hostMissions) End(ctx context.Context, host string) error {
 
 // settleHostCommand hears how a command ended, before anybody who waits for it.
 func (a *App) settleHostCommand(ctx context.Context, _ string, c *hostpb.Command, out hostlink.Outcome) error {
-	end := agentsdomain.HostOutcome{State: out.State, Reason: out.Reason}
+	end := runtime.HostOutcome{State: out.State, Reason: out.Reason}
 
 	if l := c.GetLaunch(); l != nil {
 		return a.dispatch.SettleHostLaunch(ctx, l.GetMissionId(), end)
@@ -105,15 +107,15 @@ func (a *App) settleHostCommand(ctx context.Context, _ string, c *hostpb.Command
 
 // compareHost takes the missions a machine lists when it connects.
 func (a *App) compareHost(ctx context.Context, host string, missions []*hostpb.HostMission, waiting map[string]bool) error {
-	listed := make([]agentsdomain.HostListed, 0, len(missions))
+	listed := make([]mission.HostListed, 0, len(missions))
 
 	for _, m := range missions {
 		project := m.GetProject()
 		_, err := a.registry.Get(project)
 
-		listed = append(listed, agentsdomain.HostListed{
+		listed = append(listed, mission.HostListed{
 			MissionID: m.GetMissionId(), Status: m.GetStatus(), Granted: err == nil && a.hosts.Granted(host, project), RemoteDir: m.GetRemoteDir(),
-			Queued: agentsdomain.MissionQueuedData{
+			Queued: mission.MissionQueuedData{
 				Project: project, SpecID: m.GetSpecId(), Workflow: m.GetWorkflow(), Profile: m.GetProfile(), Model: m.GetModel(),
 				AgentSessionID: m.GetAgentSessionId(), Origin: m.GetOrigin(),
 			},
@@ -148,8 +150,8 @@ var (
 	sessionIDRe = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]{0,127})?$`)
 	remoteDirRe = regexp.MustCompile(`^/[A-Za-z0-9._/-]*$`)
 	hostStates  = []string{
-		agentsdomain.MissionStatusLaunching, agentsdomain.MissionStatusRunning, agentsdomain.MissionStatusFinished,
-		agentsdomain.MissionStatusFailed, agentsdomain.MissionStatusStopped,
+		mission.MissionStatusLaunching, mission.MissionStatusRunning, mission.MissionStatusFinished,
+		mission.MissionStatusFailed, mission.MissionStatusStopped,
 	}
 )
 
@@ -183,7 +185,7 @@ func (a *App) takeHostMission(ctx context.Context, host string, it hostlink.Item
 	}
 
 	err := a.dispatch.ApplyHostReport(ctx, host, it.MissionID, it.At, r)
-	if errors.Is(err, agentsdomain.ErrMissionNotFound) {
+	if errors.Is(err, runtime.ErrMissionNotFound) {
 		return refusedItem(notItsMission)
 	}
 
@@ -224,7 +226,7 @@ func (a *App) takeHostActivity(ctx context.Context, host string, it hostlink.Ite
 	switch {
 	case err == nil:
 		return hostlink.Outcome{State: hostlink.Accepted}, nil
-	case errors.Is(err, agentsdomain.ErrBadActivity), errors.Is(err, recordactivity.ErrMismatch):
+	case errors.Is(err, activity.ErrBadActivity), errors.Is(err, recordactivity.ErrMismatch):
 		return refusedItem(err.Error())
 	default:
 		return hostlink.Outcome{}, err

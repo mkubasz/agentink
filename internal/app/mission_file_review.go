@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/review"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -40,7 +40,7 @@ func placeComments(open *api.MissionReview, name string, file *api.FileContentRe
 		}
 
 		hash, content := file.SHA256, file.Content
-		if c.Side == agentsdomain.ReviewSideOld && file.HasDiff {
+		if c.Side == review.ReviewSideOld && file.HasDiff {
 			hash, content = file.OriginalSHA256, file.Original
 		}
 
@@ -48,7 +48,7 @@ func placeComments(open *api.MissionReview, name string, file *api.FileContentRe
 			file.Comments = map[string]api.ReviewCommentPlace{}
 		}
 
-		file.Comments[c.ID] = agentsdomain.PlaceReviewComment(c, hash, content)
+		file.Comments[c.ID] = review.PlaceReviewComment(c, hash, content)
 	}
 }
 

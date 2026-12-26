@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	knowledgemodule "github.com/mkubasz/agentink/internal/knowledge/module"
@@ -72,7 +72,7 @@ func (a *App) initKnowledge() error {
 		},
 		GetMission: a.missions.Get,
 		ListMissions: func(project string) []api.MissionView {
-			return a.missions.List(agentsdomain.MissionFilter{Project: project})
+			return a.missions.List(mission.MissionFilter{Project: project})
 		},
 		GetMissionActivity: func(missionID string) []api.MissionActivity {
 			if a.activity == nil || strings.TrimSpace(missionID) == "" {
@@ -114,7 +114,7 @@ func (a *App) initKnowledge() error {
 		Handler:    a.knowledgeHandler,
 		Guard:      a.launchGuard,
 		Auto:       a.knowledgeAuto,
-		AutoEvents: []string{agentsdomain.EventMissionFinished, specdomain.EventSpecChanged},
+		AutoEvents: []string{mission.EventMissionFinished, specdomain.EventSpecChanged},
 	})
 
 	return nil
@@ -208,8 +208,8 @@ func (w *knowledgeAutoWorker) Handle(_ context.Context, e eventlog.Envelope) err
 
 func buildAutoEnrichRequest(e eventlog.Envelope, mode string) (api.KnowledgeEnrichRequest, bool) {
 	switch e.Type {
-	case agentsdomain.EventMissionFinished:
-		var d agentsdomain.MissionFinishedData
+	case mission.EventMissionFinished:
+		var d mission.MissionFinishedData
 
 		_ = json.Unmarshal(e.Data, &d)
 
@@ -223,7 +223,7 @@ func buildAutoEnrichRequest(e eventlog.Envelope, mode string) (api.KnowledgeEnri
 		}
 
 		proj := e.Project
-		if proj == agentsdomain.GlobalMissionProject {
+		if proj == mission.GlobalMissionProject {
 			proj = ""
 		}
 

@@ -10,7 +10,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	agentactivity "github.com/mkubasz/agentink/internal/agents/domain/activity"
+	"github.com/mkubasz/agentink/internal/agents/domain/rex"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
@@ -34,7 +36,7 @@ func (d *Daemon) handleActivity(w http.ResponseWriter, r *http.Request) {
 
 	err := httpapi.Decode(r, &rec)
 	if err == nil {
-		err = domain.ValidateAgentActivity(rec)
+		err = agentactivity.ValidateAgentActivity(rec)
 	}
 
 	if err != nil {
@@ -136,8 +138,8 @@ func (d *Daemon) handleMission(w http.ResponseWriter, r *http.Request) {
 func viewOf(r missionRecord) api.MissionView {
 	v := api.MissionView{
 		MissionID: r.ID, Project: r.Project, Cwd: r.Dir, SpecID: r.SpecID, Workflow: r.Workflow, Profile: r.Profile, Model: r.Model,
-		Effort: r.Effort, RuntimeKind: domain.RuntimeKindRex, Status: r.Status, HostNote: r.Note, Reason: r.Reason, ExitCode: r.ExitCode,
-		HostSkipped: r.Skipped, Origin: domain.OriginPanel, CreatedAt: r.Created, UpdatedAt: r.Changed,
+		Effort: r.Effort, RuntimeKind: rex.RuntimeKindRex, Status: r.Status, HostNote: r.Note, Reason: r.Reason, ExitCode: r.ExitCode,
+		HostSkipped: r.Skipped, Origin: runtime.OriginPanel, CreatedAt: r.Created, UpdatedAt: r.Changed,
 	}
 
 	if r.Handle != nil {

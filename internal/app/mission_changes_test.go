@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/rex"
+	"github.com/mkubasz/agentink/internal/agents/domain/telemetry"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
@@ -90,8 +92,8 @@ func startChangesMission(t *testing.T, a *app.App, cwd string, writes ...string)
 	now := time.Now().UTC()
 	missionID := queueChangesMission(t, a, cwd, now)
 
-	running, _ := json.Marshal(agentsdomain.MissionRunningData{MissionID: missionID, RuntimeKind: agentsdomain.RuntimeKindRex})
-	if err := a.ApplyOld(missionEvent(missionID, agentsdomain.EventMissionRunning, now, running)); err != nil {
+	running, _ := json.Marshal(mission.MissionRunningData{MissionID: missionID, RuntimeKind: rex.RuntimeKindRex})
+	if err := a.ApplyOld(missionEvent(missionID, mission.EventMissionRunning, now, running)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -112,11 +114,11 @@ func queueChangesMission(t *testing.T, a *app.App, cwd string, now time.Time) st
 	t.Helper()
 
 	missionID := eventlog.NewID(now)
-	queued, _ := json.Marshal(agentsdomain.MissionQueuedData{
-		MissionID: missionID, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: agentsdomain.RuntimeKindRex,
+	queued, _ := json.Marshal(mission.MissionQueuedData{
+		MissionID: missionID, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: rex.RuntimeKindRex,
 	})
 
-	publishMission(t, a, missionEvent(missionID, agentsdomain.EventMissionQueued, now, queued))
+	publishMission(t, a, missionEvent(missionID, mission.EventMissionQueued, now, queued))
 
 	return missionID
 }
@@ -207,10 +209,10 @@ func TestMissionChanges(t *testing.T) {
 	}
 
 	want := []row{
-		{"internal/runtime.go", agentsdomain.ChangeModified, 2, 0, true},
-		{"internal/telemetry.go", agentsdomain.ChangeAdded, 4, 0, true},
-		{"README.md", agentsdomain.ChangeModified, 2, 0, false},
-		{"old.txt", agentsdomain.ChangeDeleted, 0, 2, false},
+		{"internal/runtime.go", telemetry.ChangeModified, 2, 0, true},
+		{"internal/telemetry.go", telemetry.ChangeAdded, 4, 0, true},
+		{"README.md", telemetry.ChangeModified, 2, 0, false},
+		{"old.txt", telemetry.ChangeDeleted, 0, 2, false},
 	}
 
 	if len(resp.Files) != len(want) {
@@ -387,8 +389,8 @@ func TestMissionChanges_MissionThatHasNotStarted(t *testing.T) {
 			t.Errorf("%s: %q, notes %q, start %q, want nothing but the note", when, changeRows(resp), resp.Notes, resp.StartCommit)
 		}
 
-		stopped, _ := json.Marshal(agentsdomain.MissionStoppedData{MissionID: missionID})
-		publishMission(t, a, missionEvent(missionID, agentsdomain.EventMissionStopped, now, stopped))
+		stopped, _ := json.Marshal(mission.MissionStoppedData{MissionID: missionID})
+		publishMission(t, a, missionEvent(missionID, mission.EventMissionStopped, now, stopped))
 	}
 }
 

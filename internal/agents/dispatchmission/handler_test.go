@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -49,12 +51,12 @@ type fakeRuntime struct {
 	launchErr     error
 	stopErr       error
 	inspectErr    error
-	inspectState  domain.InspectState // running when empty
-	inspectHeld   chan struct{}       // when set, an answer comes only after it closes
+	inspectState  runtime.InspectState // running when empty
+	inspectHeld   chan struct{}        // when set, an answer comes only after it closes
 	lifeCalls     int
 	lifeErr       error // Rex is silent
 	sendErr       error
-	lastReq       domain.LaunchRequest
+	lastReq       runtime.LaunchRequest
 	launched      []string // the missions, as they came
 	lastStopData  map[string]string
 	lastSentText  string
@@ -67,8 +69,8 @@ type fakeRuntime struct {
 
 func (*fakeRuntime) Kind() string { return "rex" }
 
-func (*fakeRuntime) Capabilities() domain.RuntimeCapabilities {
-	return domain.RuntimeCapabilities{
+func (*fakeRuntime) Capabilities() runtime.RuntimeCapabilities {
+	return runtime.RuntimeCapabilities{
 		SupportsFocus:               true,
 		SupportsStop:                true,
 		SupportsSendInput:           true,
@@ -76,7 +78,7 @@ func (*fakeRuntime) Capabilities() domain.RuntimeCapabilities {
 	}
 }
 
-func (f *fakeRuntime) Launch(ctx context.Context, req domain.LaunchRequest) (domain.LaunchHandle, error) {
+func (f *fakeRuntime) Launch(ctx context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {
 	f.mu.Lock()
 	f.launchCalls++
 	f.lastReq = req
@@ -99,15 +101,15 @@ func (f *fakeRuntime) Launch(ctx context.Context, req domain.LaunchRequest) (dom
 		select {
 		case <-release:
 		case <-ctx.Done():
-			return domain.LaunchHandle{}, &domain.LaunchCutError{Err: ctx.Err()}
+			return runtime.LaunchHandle{}, &runtime.LaunchCutError{Err: ctx.Err()}
 		}
 	}
 
 	if launchErr != nil {
-		return domain.LaunchHandle{}, launchErr
+		return runtime.LaunchHandle{}, launchErr
 	}
 
-	return domain.LaunchHandle{
+	return runtime.LaunchHandle{
 		RuntimeKind: "rex",
 		Data: map[string]string{
 			testKeyRexSession: testRexSession,
@@ -117,17 +119,17 @@ func (f *fakeRuntime) Launch(ctx context.Context, req domain.LaunchRequest) (dom
 	}, nil
 }
 
-func (f *fakeRuntime) Inspect(context.Context, domain.LaunchHandle) (domain.InspectResult, error) {
+func (f *fakeRuntime) Inspect(context.Context, runtime.LaunchHandle) (runtime.InspectResult, error) {
 	f.mu.Lock()
 	f.inspectCalls++
-	state, err, held := cmp.Or(f.inspectState, domain.InspectRunning), f.inspectErr, f.inspectHeld
+	state, err, held := cmp.Or(f.inspectState, runtime.InspectRunning), f.inspectErr, f.inspectHeld
 	f.mu.Unlock()
 
 	if held != nil {
 		<-held
 	}
 
-	return domain.InspectResult{State: state}, err
+	return runtime.InspectResult{State: state}, err
 }
 
 func (f *fakeRuntime) Answers(context.Context) error {
@@ -139,15 +141,15 @@ func (f *fakeRuntime) Answers(context.Context) error {
 	return f.lifeErr
 }
 
-func (f *fakeRuntime) Focus(_ context.Context, _ domain.LaunchHandle) (domain.FocusResult, error) {
+func (f *fakeRuntime) Focus(_ context.Context, _ runtime.LaunchHandle) (runtime.FocusResult, error) {
 	f.mu.Lock()
 	f.focusCalls++
 	f.mu.Unlock()
 
-	return domain.FocusResult{Focused: true, AppSwitched: false, Hint: "switch manually"}, nil
+	return runtime.FocusResult{Focused: true, AppSwitched: false, Hint: "switch manually"}, nil
 }
 
-func (f *fakeRuntime) SendInput(_ context.Context, h domain.LaunchHandle, text string) error {
+func (f *fakeRuntime) SendInput(_ context.Context, h runtime.LaunchHandle, text string) error {
 	f.mu.Lock()
 	f.sendCalls++
 	f.lastSentText = text
@@ -158,7 +160,7 @@ func (f *fakeRuntime) SendInput(_ context.Context, h domain.LaunchHandle, text s
 	return err
 }
 
-func (f *fakeRuntime) SendKey(_ context.Context, h domain.LaunchHandle, key string) error {
+func (f *fakeRuntime) SendKey(_ context.Context, h runtime.LaunchHandle, key string) error {
 	f.mu.Lock()
 	f.sendKeyCalls++
 	f.lastSentKey = key
@@ -169,7 +171,7 @@ func (f *fakeRuntime) SendKey(_ context.Context, h domain.LaunchHandle, key stri
 	return err
 }
 
-func (f *fakeRuntime) Stop(_ context.Context, h domain.LaunchHandle) error {
+func (f *fakeRuntime) Stop(_ context.Context, h runtime.LaunchHandle) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -201,11 +203,11 @@ func setupDispatchWith(t *testing.T, enableLaunch bool, maxActive int, with func
 	t.Cleanup(func() { _ = store.Close() })
 
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	missions := domain.NewMissions()
+	missions := mission.NewMissions()
 
 	b.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return missions.Apply(e) })
 
-	skills, err := domain.ParseSkillsJSON([]byte(`{"rules":[{"id":"r1","match":{"project_types":["go"]},"items":[{"kind":"doc","path":"CLAUDE.md","label":"Rules"},{"kind":"doc","path":"missing.md"}]}]}`), nil)
+	skills, err := profiles.ParseSkillsJSON([]byte(`{"rules":[{"id":"r1","match":{"project_types":["go"]},"items":[{"kind":"doc","path":"CLAUDE.md","label":"Rules"},{"kind":"doc","path":"missing.md"}]}]}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +293,7 @@ func TestDispatchMission_LaunchDedupConcurrencyCapFocusStopAndFailure(t *testing
 		t.Fatal(err)
 	}
 
-	if m1.Status != domain.MissionStatusRunning || m1.Handle[testKeyRexSession] != testRexSession {
+	if m1.Status != mission.MissionStatusRunning || m1.Handle[testKeyRexSession] != testRexSession {
 		t.Fatalf("m1 = %+v", m1)
 	}
 
@@ -336,7 +338,7 @@ func assertFocusStopAndRecovery(
 	}
 
 	// Runtime unavailable -> 503 Service Unavailable and slot released.
-	rt.launchErr = domain.ErrRuntimeUnavailable
+	rt.launchErr = runtime.ErrRuntimeUnavailable
 
 	rFail := postJSON("/v1/projects/agentink/missions", `{"prompt":"retry","idempotency_key":"k3"}`)
 	if rFail.Code != http.StatusServiceUnavailable {
@@ -380,14 +382,14 @@ func TestDispatchMission_ConcurrentStopDuringInFlightLaunchClosesSpawnedBlock(t 
 	missionID := <-rt.launchStarted
 
 	stopped, err := h.Stop(context.Background(), missionID)
-	if err != nil || stopped.Status != domain.MissionStatusStopped {
+	if err != nil || stopped.Status != mission.MissionStatusStopped {
 		t.Fatalf("concurrent Stop = (%+v, %v)", stopped, err)
 	}
 
 	close(rt.releaseLaunch)
 	wg.Wait()
 
-	if launchEr != nil || launchMv.Status != domain.MissionStatusStopped {
+	if launchEr != nil || launchMv.Status != mission.MissionStatusStopped {
 		t.Fatalf("Launch after concurrent Stop = (%+v, %v)", launchMv, launchEr)
 	}
 
@@ -448,12 +450,12 @@ func TestDispatchMission_GlobalStandaloneMissionDefaultCwd(t *testing.T) {
 		t.Fatalf("decode m1: %v", err)
 	}
 
-	if m1.Project != "" || filepath.Base(m1.Cwd) != "missions" || m1.Status != domain.MissionStatusRunning {
+	if m1.Project != "" || filepath.Base(m1.Cwd) != "missions" || m1.Status != mission.MissionStatusRunning {
 		t.Fatalf("global m1 = %+v", m1)
 	}
 
-	if rt.lastReq.Project != domain.GlobalMissionProject {
-		t.Fatalf("runtime project = %q, want %q", rt.lastReq.Project, domain.GlobalMissionProject)
+	if rt.lastReq.Project != mission.GlobalMissionProject {
+		t.Fatalf("runtime project = %q, want %q", rt.lastReq.Project, mission.GlobalMissionProject)
 	}
 
 	// Dedup by idempotency key works for global missions too.
@@ -506,7 +508,7 @@ func TestDispatchMission_GlobalStandaloneMissionCustomCwdAndValidation(t *testin
 	}
 
 	listRec := httptest.NewRecorder()
-	mux.ServeHTTP(listRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/missions?project="+domain.GlobalMissionProject, nil))
+	mux.ServeHTTP(listRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/missions?project="+mission.GlobalMissionProject, nil))
 
 	var listed []api.MissionView
 	if err := json.Unmarshal(listRec.Body.Bytes(), &listed); err != nil || len(listed) != 1 || listed[0].MissionID != m2.MissionID {
@@ -629,7 +631,7 @@ func TestDispatchMission_InjectsInboxProtocolOnlyForCodingAgents(t *testing.T) {
 	}
 
 	// Non-coding-agent profile (/bin/sh probe) must NOT receive English preamble.
-	probeProfiles, err := domain.ParseProfilesJSON([]byte(`{"profiles":[{"id":"probe","binary":"/bin/sh","prompt_flag":"-c"}]}`))
+	probeProfiles, err := profiles.ParseProfilesJSON([]byte(`{"profiles":[{"id":"probe","binary":"/bin/sh","prompt_flag":"-c"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -666,12 +668,12 @@ func TestDispatchMission_ModuleContextGivesWayToThePromptLimit(t *testing.T) {
 	repo := t.TempDir()
 	h := dispatchmission.New(dispatchmission.Options{
 		Projects: fakeProjects{bySlug: map[string]api.Project{testProjectAgentInk: {Slug: testProjectAgentInk, Path: repo}}},
-		Modules: func(_ context.Context, project string) domain.ModuleContext {
+		Modules: func(_ context.Context, project string) profiles.ModuleContext {
 			if project != testProjectAgentInk {
 				t.Errorf("modules asked for %q", project)
 			}
 
-			return domain.ModuleContext{Full: fullBlock, Brief: briefBlock, Warnings: []string{"other project is slow"}}
+			return profiles.ModuleContext{Full: fullBlock, Brief: briefBlock, Warnings: []string{"other project is slow"}}
 		},
 	})
 
@@ -692,7 +694,7 @@ func TestDispatchMission_ModuleContextGivesWayToThePromptLimit(t *testing.T) {
 	}
 
 	// The longest goal that fits with the full block, then one byte more.
-	room := domain.MaxPromptBytes - len(short.BriefPreview) + 1
+	room := profiles.MaxPromptBytes - len(short.BriefPreview) + 1
 
 	if got := preview(strings.Repeat("x", room)); !strings.Contains(got.BriefPreview, fullBlock) {
 		t.Fatal("the full block was dropped from a prompt that fits")
@@ -703,7 +705,7 @@ func TestDispatchMission_ModuleContextGivesWayToThePromptLimit(t *testing.T) {
 	}
 
 	room += len(fullBlock) + 1
-	if got := preview(strings.Repeat("x", room)); strings.Contains(got.BriefPreview, briefBlock) || len(got.BriefPreview) != domain.MaxPromptBytes {
+	if got := preview(strings.Repeat("x", room)); strings.Contains(got.BriefPreview, briefBlock) || len(got.BriefPreview) != profiles.MaxPromptBytes {
 		t.Fatalf("the longest prompt has %d bytes and still holds a block", len(got.BriefPreview))
 	}
 }
@@ -721,7 +723,7 @@ func TestDispatchMission_LaunchAndReopenCarryTheModuleContext(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	missions := domain.NewMissions()
+	missions := mission.NewMissions()
 
 	b.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return missions.Apply(e) })
 
@@ -733,8 +735,8 @@ func TestDispatchMission_LaunchAndReopenCarryTheModuleContext(t *testing.T) {
 		Runtime:      rt,
 		EnableLaunch: true,
 		DataDir:      t.TempDir(),
-		Modules: func(context.Context, string) domain.ModuleContext {
-			return domain.ModuleContext{Full: block, Brief: block}
+		Modules: func(context.Context, string) profiles.ModuleContext {
+			return profiles.ModuleContext{Full: block, Brief: block}
 		},
 	})
 

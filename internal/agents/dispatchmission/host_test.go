@@ -18,7 +18,10 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -33,17 +36,17 @@ const (
 // fakeHosts is a machine whose commands end when the test says so.
 type fakeHosts struct {
 	mu       sync.Mutex
-	reach    domain.HostReach
+	reach    runtime.HostReach
 	granted  []string
 	grantErr error
 	stopErr  error
-	sent     []domain.HostCommand
+	sent     []runtime.HostCommand
 	onGrant  func()
-	onSend   func(domain.HostCommand) // before Enqueue returns
-	ended    chan domain.HostOutcome
+	onSend   func(runtime.HostCommand) // before Enqueue returns
+	ended    chan runtime.HostOutcome
 }
 
-func (f *fakeHosts) Enqueue(ctx context.Context, _ string, cmd domain.HostCommand) (string, error) {
+func (f *fakeHosts) Enqueue(ctx context.Context, _ string, cmd runtime.HostCommand) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -64,21 +67,21 @@ func (f *fakeHosts) Enqueue(ctx context.Context, _ string, cmd domain.HostComman
 	return strconv.Itoa(n), nil
 }
 
-func (f *fakeHosts) Wait(ctx context.Context, _, _ string) (domain.HostOutcome, error) {
+func (f *fakeHosts) Wait(ctx context.Context, _, _ string) (runtime.HostOutcome, error) {
 	select {
 	case out := <-f.ended:
 		return out, nil
 	case <-ctx.Done():
-		return domain.HostOutcome{}, domain.ErrHostPending
+		return runtime.HostOutcome{}, runtime.ErrHostPending
 	}
 }
 
-func (f *fakeHosts) Reach(host string) domain.HostReach {
+func (f *fakeHosts) Reach(host string) runtime.HostReach {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if host != testHost {
-		return domain.HostReach{}
+		return runtime.HostReach{}
 	}
 
 	return f.reach
@@ -104,11 +107,11 @@ func (f *fakeHosts) grant(_ context.Context, host, project string) error {
 	return f.grantErr
 }
 
-func (f *fakeHosts) commands() []domain.HostCommand {
+func (f *fakeHosts) commands() []runtime.HostCommand {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	return append([]domain.HostCommand{}, f.sent...)
+	return append([]runtime.HostCommand{}, f.sent...)
 }
 
 func git(t *testing.T, dir string, args ...string) {
@@ -123,11 +126,11 @@ func git(t *testing.T, dir string, args ...string) {
 func setupHost(t *testing.T) (*dispatchmission.Handler, *fakeRuntime, *fakeHosts, string) {
 	t.Helper()
 
-	hosts := &fakeHosts{reach: domain.HostReach{State: api.HostConnected, Limit: 2}, ended: make(chan domain.HostOutcome, 1)}
+	hosts := &fakeHosts{reach: runtime.HostReach{State: api.HostConnected, Limit: 2}, ended: make(chan runtime.HostOutcome, 1)}
 	h, rt, repo := setupDispatchWith(t, true, 1, func(o *dispatchmission.Options) {
 		o.Hosts = &dispatchmission.Hosts{Commander: hosts, Grant: hosts.grant, Wait: 50 * time.Millisecond}
-		o.Modules = func(context.Context, string) domain.ModuleContext {
-			return domain.ModuleContext{Full: "map with `agentink-cli module ls`", Brief: "map with `agentink-cli module ls`", Remote: "map of modules"}
+		o.Modules = func(context.Context, string) profiles.ModuleContext {
+			return profiles.ModuleContext{Full: "map with `agentink-cli module ls`", Brief: "map with `agentink-cli module ls`", Remote: "map of modules"}
 		}
 	})
 
@@ -154,7 +157,7 @@ func report(t *testing.T, h *dispatchmission.Handler, id string, r api.HostMissi
 func get(t *testing.T, h *dispatchmission.Handler, id string) api.MissionView {
 	t.Helper()
 
-	for _, v := range h.List(domain.MissionFilter{}) {
+	for _, v := range h.List(mission.MissionFilter{}) {
 		if v.MissionID == id {
 			return v
 		}
@@ -173,7 +176,7 @@ func TestHostMission_SlowCloneStaysLaunching(t *testing.T) {
 	h, rt, hosts, repo := setupHost(t)
 
 	v, created, err := h.Launch(t.Context(), "", hostLaunchReq("INK-1"))
-	if err != nil || !created || v.Status != domain.MissionStatusLaunching || v.HostNote != "waiting for vps-1" || v.Host != testHost {
+	if err != nil || !created || v.Status != mission.MissionStatusLaunching || v.HostNote != "waiting for vps-1" || v.Host != testHost {
 		t.Fatalf("launch = %+v, %v, %v", v, created, err)
 	}
 
@@ -195,7 +198,7 @@ func TestHostMission_SlowCloneStaysLaunching(t *testing.T) {
 
 // wantPlainLaunch wants one launch command with the project's address and author, and
 // nothing of this machine's folders.
-func wantPlainLaunch(t *testing.T, sent []domain.HostCommand, id, repo string) {
+func wantPlainLaunch(t *testing.T, sent []runtime.HostCommand, id, repo string) {
 	t.Helper()
 
 	if len(sent) != 1 || sent[0].MissionID != id || sent[0].Launch == nil {
@@ -216,7 +219,7 @@ func TestHostMission_LaunchGrantsProject(t *testing.T) {
 	t.Parallel()
 
 	h, _, hosts, _ := setupHost(t)
-	hosts.onSend = func(domain.HostCommand) {
+	hosts.onSend = func(runtime.HostCommand) {
 		hosts.mu.Lock()
 		defer hosts.mu.Unlock()
 
@@ -239,8 +242,8 @@ func TestHostMission_LaunchGrantsProject(t *testing.T) {
 		t.Fatalf("a launch went out for a project the machine may not see: %d", n)
 	}
 
-	for _, v := range h.List(domain.MissionFilter{}) {
-		if v.Status == domain.MissionStatusFailed && strings.Contains(v.Reason, "disk full") {
+	for _, v := range h.List(mission.MissionFilter{}) {
+		if v.Status == mission.MissionStatusFailed && strings.Contains(v.Reason, "disk full") {
 			return
 		}
 	}
@@ -254,8 +257,8 @@ func TestHostMission_OfflineLaunchStartsNothing(t *testing.T) {
 	h, _, hosts, _ := setupHost(t)
 
 	for state, want := range map[string]error{
-		api.HostUnknown: domain.ErrHostOffline, api.HostReconnecting: domain.ErrHostOffline,
-		api.HostIncompatible: domain.ErrHostIncompatible, api.HostRevoked: domain.ErrUnknownHost,
+		api.HostUnknown: runtime.ErrHostOffline, api.HostReconnecting: runtime.ErrHostOffline,
+		api.HostIncompatible: runtime.ErrHostIncompatible, api.HostRevoked: runtime.ErrUnknownHost,
 	} {
 		hosts.setReach(state)
 
@@ -280,7 +283,7 @@ func TestHostMission_OfflineLaunchStartsNothing(t *testing.T) {
 		t.Errorf("a worktree on a machine: %d %s", rec.Code, rec.Body)
 	}
 
-	if len(hosts.commands()) != 0 || len(h.List(domain.MissionFilter{})) != 0 {
+	if len(hosts.commands()) != 0 || len(h.List(mission.MissionFilter{})) != 0 {
 		t.Fatal("a refused launch left a command or a mission")
 	}
 }
@@ -296,7 +299,7 @@ func TestHostMission_OverLimitIsRefusedAndMacStillLaunches(t *testing.T) {
 		}
 	}
 
-	if _, _, err := h.Launch(t.Context(), "", hostLaunchReq("INK-3")); !errors.Is(err, domain.ErrHostLimit) {
+	if _, _, err := h.Launch(t.Context(), "", hostLaunchReq("INK-3")); !errors.Is(err, runtime.ErrHostLimit) {
 		t.Fatalf("a third mission: %v", err)
 	}
 
@@ -328,7 +331,7 @@ func TestHostMission_LaunchesAtOnceKeepTheLimit(t *testing.T) {
 
 	for i := range 12 {
 		wg.Go(func() {
-			if _, _, err := h.Launch(t.Context(), "", hostLaunchReq(fmt.Sprintf("INK-%d", i))); errors.Is(err, domain.ErrHostLimit) {
+			if _, _, err := h.Launch(t.Context(), "", hostLaunchReq(fmt.Sprintf("INK-%d", i))); errors.Is(err, runtime.ErrHostLimit) {
 				full.Add(1)
 			}
 		})
@@ -354,7 +357,7 @@ func TestHostMission_ClosedWindowStillSendsTheLaunch(t *testing.T) {
 		t.Fatalf("launched %+v, %v; sent %d", v, err, len(hosts.commands()))
 	}
 
-	if got := get(t, h, v.MissionID); got.Status != domain.MissionStatusLaunching {
+	if got := get(t, h, v.MissionID); got.Status != mission.MissionStatusLaunching {
 		t.Fatalf("the mission is %s: %s", got.Status, got.Reason)
 	}
 }
@@ -384,8 +387,8 @@ func TestHostMission_RefusedLaunchFails(t *testing.T) {
 	t.Parallel()
 
 	h, _, hosts, _ := setupHost(t)
-	out := domain.HostOutcome{State: domain.HostRefused, Reason: "no profile named opus"}
-	hosts.onSend = func(c domain.HostCommand) {
+	out := runtime.HostOutcome{State: runtime.HostRefused, Reason: "no profile named opus"}
+	hosts.onSend = func(c runtime.HostCommand) {
 		if err := h.SettleHostLaunch(t.Context(), c.MissionID, out); err != nil {
 			t.Error(err)
 		}
@@ -394,11 +397,11 @@ func TestHostMission_RefusedLaunchFails(t *testing.T) {
 	}
 
 	v, _, err := h.Launch(t.Context(), "", hostLaunchReq(""))
-	if !errors.Is(err, domain.ErrHostRefused) || !strings.Contains(err.Error(), "no profile named opus") {
+	if !errors.Is(err, runtime.ErrHostRefused) || !strings.Contains(err.Error(), "no profile named opus") {
 		t.Fatalf("err = %v", err)
 	}
 
-	if v.Status != domain.MissionStatusFailed || !strings.Contains(v.Reason, "no profile named opus") {
+	if v.Status != mission.MissionStatusFailed || !strings.Contains(v.Reason, "no profile named opus") {
 		t.Fatalf("mission = %+v", v)
 	}
 }
@@ -416,10 +419,10 @@ func TestHostMission_StopWhileCloning(t *testing.T) {
 
 	report(t, h, v.MissionID, api.HostMissionItem{Status: "launching", Note: noteCloning})
 
-	hosts.ended <- domain.HostOutcome{State: domain.HostDone}
+	hosts.ended <- runtime.HostOutcome{State: runtime.HostDone}
 
 	v, err = h.Stop(t.Context(), v.MissionID)
-	if err != nil || v.Status != domain.MissionStatusLaunching || v.HostNote != noteStopping {
+	if err != nil || v.Status != mission.MissionStatusLaunching || v.HostNote != noteStopping {
 		t.Fatalf("after Stop: %+v, %v", v, err)
 	}
 
@@ -429,7 +432,7 @@ func TestHostMission_StopWhileCloning(t *testing.T) {
 
 	report(t, h, v.MissionID, api.HostMissionItem{Status: "stopped"})
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusStopped {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusStopped {
 		t.Fatalf("after the machine's word: %+v", v)
 	}
 }
@@ -446,7 +449,7 @@ func TestHostMission_ReportsOfOthersAreRefused(t *testing.T) {
 
 	stopped := api.HostMissionItem{Status: "stopped"}
 
-	if err := h.ApplyHostReport(t.Context(), "vps-2", v.MissionID, time.Now(), stopped); !errors.Is(err, domain.ErrMissionNotFound) {
+	if err := h.ApplyHostReport(t.Context(), "vps-2", v.MissionID, time.Now(), stopped); !errors.Is(err, runtime.ErrMissionNotFound) {
 		t.Fatalf("another machine's report: %v", err)
 	}
 
@@ -454,7 +457,7 @@ func TestHostMission_ReportsOfOthersAreRefused(t *testing.T) {
 		t.Fatalf("a deleted mission's report: %v", err)
 	}
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusLaunching {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusLaunching {
 		t.Fatalf("status = %s", v.Status)
 	}
 }
@@ -541,7 +544,7 @@ func TestHostMission_EndOnHost(t *testing.T) {
 
 	var stops atomic.Int32
 
-	hosts.onSend = func(cmd domain.HostCommand) {
+	hosts.onSend = func(cmd runtime.HostCommand) {
 		if !cmd.Stop {
 			return
 		}
@@ -561,11 +564,11 @@ func TestHostMission_EndOnHost(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if v := get(t, h, ids[0]); v.Status != domain.MissionStatusStopped {
+	if v := get(t, h, ids[0]); v.Status != mission.MissionStatusStopped {
 		t.Errorf("confirmed: %+v", v)
 	}
 
-	if v := get(t, h, ids[1]); v.Status != domain.MissionStatusFailed || v.Reason != "host revoked, state unknown" {
+	if v := get(t, h, ids[1]); v.Status != mission.MissionStatusFailed || v.Reason != "host revoked, state unknown" {
 		t.Errorf("not confirmed: %+v", v)
 	}
 
@@ -592,12 +595,12 @@ func TestHostMission_RefusedStopWaitsForNothing(t *testing.T) {
 		t.Fatalf("after Stop: %+v, %v", v, err)
 	}
 
-	for _, step := range []struct{ state, note string }{{domain.HostDone, noteStopping}, {domain.HostRefused, ""}} {
-		if err := h.SettleHostStop(t.Context(), v.MissionID, domain.HostOutcome{State: step.state}); err != nil {
+	for _, step := range []struct{ state, note string }{{runtime.HostDone, noteStopping}, {runtime.HostRefused, ""}} {
+		if err := h.SettleHostStop(t.Context(), v.MissionID, runtime.HostOutcome{State: step.state}); err != nil {
 			t.Fatal(err)
 		}
 
-		if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusRunning || v.HostNote != step.note {
+		if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusRunning || v.HostNote != step.note {
 			t.Fatalf("after %s: %+v", step.state, v)
 		}
 	}
@@ -621,7 +624,7 @@ func TestHostMission_UnsentStopLeavesNoNote(t *testing.T) {
 		t.Fatalf("Stop: %v", err)
 	}
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusLaunching || v.HostNote != noteCloning || v.Reason != "" {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusLaunching || v.HostNote != noteCloning || v.Reason != "" {
 		t.Fatalf("after it: %s, %q, %q", v.Status, v.HostNote, v.Reason)
 	}
 
@@ -658,7 +661,7 @@ func TestHostMission_OnlyTheMachinesRefusalIsShown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	report(t, h, v.MissionID, api.HostMissionItem{Status: domain.MissionStatusRunning})
+	report(t, h, v.MissionID, api.HostMissionItem{Status: mission.MissionStatusRunning})
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -667,17 +670,17 @@ func TestHostMission_OnlyTheMachinesRefusalIsShown(t *testing.T) {
 		t.Fatal("a Stop nobody waits for was sent")
 	}
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusRunning || v.Reason != "" {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusRunning || v.Reason != "" {
 		t.Fatalf("after the hub's trouble: %s %q", v.Status, v.Reason)
 	}
 
-	hosts.ended <- domain.HostOutcome{State: domain.HostRefused, Reason: why}
+	hosts.ended <- runtime.HostOutcome{State: runtime.HostRefused, Reason: why}
 
-	if _, err := h.Stop(t.Context(), v.MissionID); !errors.Is(err, domain.ErrHostRefused) {
+	if _, err := h.Stop(t.Context(), v.MissionID); !errors.Is(err, runtime.ErrHostRefused) {
 		t.Fatalf("Stop: %v", err)
 	}
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusRunning || v.Reason != why {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusRunning || v.Reason != why {
 		t.Fatalf("after the machine's refusal: %s %q", v.Status, v.Reason)
 	}
 }
@@ -697,11 +700,11 @@ func TestHostMission_RefusedStopOfUncertainStaysUncertain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.SettleHostStop(t.Context(), v.MissionID, domain.HostOutcome{State: domain.HostRefused}); err != nil {
+	if err := h.SettleHostStop(t.Context(), v.MissionID, runtime.HostOutcome{State: runtime.HostRefused}); err != nil {
 		t.Fatal(err)
 	}
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusLaunching || v.HostNote != domain.HostNoteUncertain {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusLaunching || v.HostNote != runtime.HostNoteUncertain {
 		t.Fatalf("after it: %s, %q", v.Status, v.HostNote)
 	}
 }
@@ -718,13 +721,13 @@ func TestHostMission_HookHereDoesNotTakeIt(t *testing.T) {
 	}
 
 	got, err := h.Register(t.Context(), api.RegisterMissionRequest{
-		MissionID: v.MissionID, Agent: domain.AgentClaude, AgentSessionID: "s1", Cwd: repo, Event: api.ActivitySessionStart, RexBlock: "block:1",
+		MissionID: v.MissionID, Agent: activity.AgentClaude, AgentSessionID: "s1", Cwd: repo, Event: api.ActivitySessionStart, RexBlock: "block:1",
 	})
-	if !errors.Is(err, domain.ErrMissionNotFound) {
+	if !errors.Is(err, runtime.ErrMissionNotFound) {
 		t.Fatalf("registered %+v, %v", got, err)
 	}
 
-	if now := get(t, h, v.MissionID); now.RuntimeKind != domain.RuntimeKindHost || now.Status != domain.MissionStatusLaunching || len(now.Handle) != 0 {
+	if now := get(t, h, v.MissionID); now.RuntimeKind != runtime.RuntimeKindHost || now.Status != mission.MissionStatusLaunching || len(now.Handle) != 0 {
 		t.Fatalf("the mission became %+v", now)
 	}
 }
@@ -773,7 +776,7 @@ func TestDispatch_HostPreviewCountsMissingCommits(t *testing.T) {
 func TestHostMission_BranchOnAnotherHostIsRefused(t *testing.T) {
 	t.Parallel()
 
-	hosts := &fakeHosts{reach: domain.HostReach{State: api.HostConnected, Limit: 2}, ended: make(chan domain.HostOutcome, 1)}
+	hosts := &fakeHosts{reach: runtime.HostReach{State: api.HostConnected, Limit: 2}, ended: make(chan runtime.HostOutcome, 1)}
 	h, _, repo := setupDispatchWith(t, true, 1, func(o *dispatchmission.Options) {
 		o.Hosts = &dispatchmission.Hosts{Commander: hosts, Grant: hosts.grant, Wait: 50 * time.Millisecond, Branch: func(project, branch string) string {
 			if project == testProjectAgentInk && branch == "agentink/INK-30" {
@@ -787,7 +790,7 @@ func TestHostMission_BranchOnAnotherHostIsRefused(t *testing.T) {
 	git(t, repo, "init", "-q")
 	git(t, repo, "remote", "add", "origin", "git@github.com:owner/shop.git")
 
-	if _, _, err := h.Launch(t.Context(), "", hostLaunchReq("INK-30")); !errors.Is(err, domain.ErrHostBranch) || !strings.Contains(err.Error(), "vps-2") {
+	if _, _, err := h.Launch(t.Context(), "", hostLaunchReq("INK-30")); !errors.Is(err, runtime.ErrHostBranch) || !strings.Contains(err.Error(), "vps-2") {
 		t.Fatalf("launch: %v", err)
 	}
 
@@ -806,7 +809,7 @@ func TestHostMission_BranchOnAnotherHostIsRefused(t *testing.T) {
 func TestHostMission_ListShowsTheBranch(t *testing.T) {
 	t.Parallel()
 
-	hosts := &fakeHosts{reach: domain.HostReach{State: api.HostConnected, Limit: 2}, ended: make(chan domain.HostOutcome, 1)}
+	hosts := &fakeHosts{reach: runtime.HostReach{State: api.HostConnected, Limit: 2}, ended: make(chan runtime.HostOutcome, 1)}
 	h, _, repo := setupDispatchWith(t, true, 1, func(o *dispatchmission.Options) {
 		o.Hosts = &dispatchmission.Hosts{
 			Commander: hosts, Grant: hosts.grant, Wait: 50 * time.Millisecond,

@@ -53,15 +53,15 @@
     concurrency, channels, or lifecycle code.
   - **Decider & Runtime seam:** keep domain state transitions as pure `evolve`
     (`Apply`) and `decide` (`Decide*`) functions with zero I/O (see
-    `internal/agents/domain/decider.go` and
+    `internal/agents/domain/mission/decider.go` and
     `docs/architecture/agent-runtime-and-durable-workflows.md`); keep mission
-    execution behind `agents/domain.Runtime` (`RexRuntime` for local CLI, future
+    execution behind `agents/domain/runtime.Runtime` (`RexRuntime` for local CLI, future
     `APIRuntime` for API/MCP agents with `RunBudget`, guardrails, and `RunTrace`).
   - **Rex API contract & rehearsal:** verify every `rex api call` schema via
     `rex api describe <method>` (`block.method` uses short names like `"process"`,
     not `"com.superlogical.terminal.process"`), never classify `method_not_found`
     as `InspectMissing` in `isRexNotFound`, and run free `just smoke-rex-rehearsal`
-    before committing changes to `internal/agents/domain/rex_runtime.go` or smoke
+    before committing changes to `internal/agents/domain/rex/rex_runtime.go` or smoke
     recipes. From agentinkd, address a pane with `--session <block id>` beside
     `--block <block id>`: rex looks for `--block` only in the session of the
     caller's own `REX_BLOCK`, so all 17 of INK-17's wakes failed with `block

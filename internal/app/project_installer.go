@@ -15,7 +15,7 @@ import (
 	"time"
 
 	agentink "github.com/mkubasz/agentink"
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/observed"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
@@ -117,7 +117,7 @@ func (a *App) installAgyProjectHooks(proj api.Project) {
 		return
 	}
 
-	if _, err := agentsdomain.InstallAgyProjectHooks(proj.Path, inkBin, false); err != nil {
+	if _, err := observed.InstallAgyProjectHooks(proj.Path, inkBin, false); err != nil {
 		a.logger.Warn("install project: agy hooks failed", "project", proj.Slug, "err", err)
 
 		return

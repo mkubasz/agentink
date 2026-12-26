@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	agents "github.com/mkubasz/agentink/internal/agents/domain"
+	agentactivity "github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/hostd"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
@@ -51,7 +52,7 @@ func said(t *testing.T, c *client.Client, mission, kind string) {
 	t.Helper()
 
 	must(t, c.PostActivity(t.Context(), api.MissionActivity{
-		MissionID: mission, At: time.Now(), Agent: agents.AgentClaude, AgentSessionID: "s1", Kind: kind,
+		MissionID: mission, At: time.Now(), Agent: agentactivity.AgentClaude, AgentSessionID: "s1", Kind: kind,
 	}))
 }
 
@@ -378,7 +379,7 @@ func TestBranch_HookDoesNotWaitForGit(t *testing.T) {
 		defer cancel()
 
 		if err := c.PostActivity(ctx, api.MissionActivity{
-			MissionID: "m1", At: time.Now(), Agent: agents.AgentClaude, AgentSessionID: "s1", Kind: kind,
+			MissionID: "m1", At: time.Now(), Agent: agentactivity.AgentClaude, AgentSessionID: "s1", Kind: kind,
 		}); err != nil {
 			t.Errorf("the hook waited for the branches' git: %v", err)
 		}
@@ -424,7 +425,7 @@ func TestWorktree_RemovedWithoutCommits(t *testing.T) {
 
 	for _, id := range []string{"m1", "m2", "m3"} {
 		h.wantEnd(h.end(id), hostd.StateDone)
-		h.waitState(id, agents.MissionStatusStopped)
+		h.waitState(id, agentmission.MissionStatusStopped)
 	}
 
 	gone := func(dir string) bool { _, err := os.Stat(dir); return os.IsNotExist(err) }
@@ -467,7 +468,7 @@ func TestWorktree_RemovedOnlyWhenPushed(t *testing.T) {
 	last := turn(t, c, "m1", dir, "one")
 
 	h.wantEnd(h.end("m1"), hostd.StateDone)
-	h.waitState("m1", agents.MissionStatusStopped)
+	h.waitState("m1", agentmission.MissionStatusStopped)
 
 	m.Closed(t.Context(), project, specOne)
 

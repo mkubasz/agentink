@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
@@ -137,7 +137,7 @@ func (c branchCommands) BranchSettled(ctx context.Context, host, missionID, comm
 		BranchSettled: &hostpb.BranchSettled{MissionId: missionID, Commit: commit, Dropped: dropped},
 	}})
 	if errors.Is(err, hostlink.ErrNoHost) {
-		return fmt.Errorf("%w: %s", agentsdomain.ErrUnknownHost, host)
+		return fmt.Errorf("%w: %s", runtime.ErrUnknownHost, host)
 	}
 
 	return err

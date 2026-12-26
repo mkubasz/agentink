@@ -13,7 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/telemetry"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -36,7 +37,7 @@ var ErrNoRecord = errors.New("recordchanges: the mission has no recorded start")
 // Options wires the slice.
 type Options struct {
 	Activity *activitylog.Store
-	Missions *domain.Missions
+	Missions *mission.Missions
 	// Workdir is the mission's folder on this machine, and false when the hub may
 	// not read it.
 	Workdir func(api.MissionView) (string, bool)
@@ -47,7 +48,7 @@ type Options struct {
 // Handler looks at the missions' folders.
 type Handler struct {
 	activity *activitylog.Store
-	missions *domain.Missions
+	missions *mission.Missions
 	workdir  func(api.MissionView) (string, bool)
 	logger   *slog.Logger
 	now      func() time.Time
@@ -69,7 +70,7 @@ type Handler struct {
 
 // followed is a mission's trace, read up to a mark in its activity.
 type followed struct {
-	trace *domain.MissionTrace
+	trace *telemetry.MissionTrace
 	mark  activitylog.Mark
 }
 
@@ -108,7 +109,7 @@ func (h *Handler) HandleEvent(_ context.Context, e eventlog.Envelope) error {
 	// Only the event that started the mission shows what was there before it: a
 	// later one finds the mission's own work too.
 	starts := view.StartedAt != nil && view.StartedAt.Equal(e.At)
-	if starts || domain.IsTerminalMissionStatus(view.Status) {
+	if starts || mission.IsTerminalMissionStatus(view.Status) {
 		h.enqueue(id, starts)
 	}
 
@@ -248,7 +249,7 @@ func (h *Handler) record(ctx context.Context, missionID string, starts bool) {
 
 // save keeps the record, unless it was deleted since it was read: then the next
 // look begins a new one.
-func (h *Handler) save(ctx context.Context, missionID string, log domain.ChangeLog, read activitylog.Mark) {
+func (h *Handler) save(ctx context.Context, missionID string, log telemetry.ChangeLog, read activitylog.Mark) {
 	if err := h.activity.SaveBeside(missionID, fileName, log, read); err != nil && !errors.Is(err, activitylog.ErrBegunAgain) {
 		h.logger.WarnContext(ctx, "mission changes: the record was not kept", "mission_id", missionID, "err", err)
 	}
@@ -266,7 +267,7 @@ func (h *Handler) acquire(ctx context.Context) (release func(), err error) {
 // Current is the record of a mission as of now, or as of its end. It is
 // ErrNoRecord for a mission from before the hub kept one. With another error the
 // record holds what the last look found.
-func (h *Handler) Current(ctx context.Context, view api.MissionView) (domain.ChangeLog, error) {
+func (h *Handler) Current(ctx context.Context, view api.MissionView) (telemetry.ChangeLog, error) {
 	release, busy := h.acquire(ctx)
 	if busy == nil {
 		defer release()
@@ -304,7 +305,7 @@ func (h *Handler) Current(ctx context.Context, view api.MissionView) (domain.Cha
 }
 
 // Kept is the record as the last look left it.
-func (h *Handler) Kept(view api.MissionView) (domain.ChangeLog, error) {
+func (h *Handler) Kept(view api.MissionView) (telemetry.ChangeLog, error) {
 	log, _, err := h.load(view)
 	if errors.Is(err, activitylog.ErrNotFound) {
 		return log, ErrNoRecord
@@ -316,17 +317,17 @@ func (h *Handler) Kept(view api.MissionView) (domain.ChangeLog, error) {
 // ended reports whether the record already holds this end of the mission; a
 // reopened one ends again. The event log keeps milliseconds, so the same end is
 // less exact once the hub has started again.
-func ended(log domain.ChangeLog, view api.MissionView) bool {
-	return domain.IsTerminalMissionStatus(view.Status) && log.EndedAt != nil && view.FinishedAt != nil &&
+func ended(log telemetry.ChangeLog, view api.MissionView) bool {
+	return mission.IsTerminalMissionStatus(view.Status) && log.EndedAt != nil && view.FinishedAt != nil &&
 		log.EndedAt.Truncate(time.Millisecond).Equal(view.FinishedAt.Truncate(time.Millisecond))
 }
 
-func (h *Handler) load(view api.MissionView) (domain.ChangeLog, activitylog.Mark, error) {
-	var log domain.ChangeLog
+func (h *Handler) load(view api.MissionView) (telemetry.ChangeLog, activitylog.Mark, error) {
+	var log telemetry.ChangeLog
 
 	read, err := h.activity.LoadBeside(view.MissionID, fileName, &log)
 	if err != nil {
-		return domain.ChangeLog{StartedAt: domain.MissionStart(view)}, read, err
+		return telemetry.ChangeLog{StartedAt: mission.MissionStart(view)}, read, err
 	}
 
 	return log, read, nil
@@ -339,7 +340,7 @@ func Unmade(view api.MissionView) bool {
 	switch {
 	case view.Worktree == nil:
 		return false
-	case view.Status == domain.MissionStatusLaunching:
+	case view.Status == mission.MissionStatusLaunching:
 		return true
 	default:
 		return view.EndUnconfirmed && len(view.Handle) == 0 && !gitworktree.Made(view.Worktree.Dir)
@@ -347,9 +348,9 @@ func Unmade(view api.MissionView) bool {
 }
 
 // look adds one look to the record; the first also keeps what was there before.
-func (h *Handler) look(ctx context.Context, view api.MissionView, log *domain.ChangeLog, starts bool) error {
+func (h *Handler) look(ctx context.Context, view api.MissionView, log *telemetry.ChangeLog, starts bool) error {
 	if starts && view.Worktree != nil && log.Before == nil {
-		log.Start(domain.RepoLook{}) // a directory of its own is made clean
+		log.Start(telemetry.RepoLook{}) // a directory of its own is made clean
 	}
 
 	// git lists the files there only when all of them are written.
@@ -363,7 +364,7 @@ func (h *Handler) look(ctx context.Context, view api.MissionView, log *domain.Ch
 	}
 
 	until, end := h.now, (*time.Time)(nil)
-	if domain.IsTerminalMissionStatus(view.Status) && view.FinishedAt != nil {
+	if mission.IsTerminalMissionStatus(view.Status) && view.FinishedAt != nil {
 		until, end = func() time.Time { return *view.FinishedAt }, view.FinishedAt
 	}
 
@@ -396,7 +397,7 @@ func (h *Handler) look(ctx context.Context, view api.MissionView, log *domain.Ch
 // company is the traces of the missions that worked while this one did: those in
 // the same folder and those that could commit to the same repository, with every
 // spelling of the folder that they use.
-func (h *Handler) company(ctx context.Context, folder Folder, from, until time.Time) (writers, committers []*domain.MissionTrace, roots []string, err error) {
+func (h *Handler) company(ctx context.Context, folder Folder, from, until time.Time) (writers, committers []*telemetry.MissionTrace, roots []string, err error) {
 	needed := map[string]bool{}
 
 	for _, other := range h.missions.Working(from, until) {
@@ -430,28 +431,28 @@ func (h *Handler) company(ctx context.Context, folder Folder, from, until time.T
 
 // follow is the mission's trace, with the records written since the last look. What
 // a deleted activity said is forgotten.
-func (h *Handler) follow(view api.MissionView) (*domain.MissionTrace, error) {
+func (h *Handler) follow(view api.MissionView) (*telemetry.MissionTrace, error) {
 	f, ok := h.traces[view.MissionID]
 	if !ok {
-		f = &followed{trace: domain.NewMissionTrace(view.MissionID, view.Cwd)}
+		f = &followed{trace: telemetry.NewMissionTrace(view.MissionID, view.Cwd)}
 		h.traces[view.MissionID] = f
 	}
 
 	mark, err := h.activity.Follow(view.MissionID, f.mark, f.trace.Add)
 	if errors.Is(err, activitylog.ErrBegunAgain) {
-		f.trace = domain.NewMissionTrace(view.MissionID, view.Cwd)
+		f.trace = telemetry.NewMissionTrace(view.MissionID, view.Cwd)
 		mark, err = h.activity.Follow(view.MissionID, mark, f.trace.Add)
 	}
 
 	switch {
 	case errors.Is(err, activitylog.ErrNotFound): // none yet, or none any more
-		f.trace = domain.NewMissionTrace(view.MissionID, view.Cwd)
+		f.trace = telemetry.NewMissionTrace(view.MissionID, view.Cwd)
 	case err != nil:
 		return nil, fmt.Errorf("recordchanges: %w", err)
 	}
 
 	f.mark = mark
-	if domain.IsTerminalMissionStatus(view.Status) && view.FinishedAt != nil {
+	if mission.IsTerminalMissionStatus(view.Status) && view.FinishedAt != nil {
 		f.trace.End(*view.FinishedAt)
 	}
 
@@ -461,7 +462,7 @@ func (h *Handler) follow(view api.MissionView) (*domain.MissionTrace, error) {
 // forget drops the traces of ended missions that this look did not need.
 func (h *Handler) forget(needed map[string]bool) {
 	for id := range h.traces {
-		if view, ok := h.missions.Get(id); !needed[id] && (!ok || domain.IsTerminalMissionStatus(view.Status)) {
+		if view, ok := h.missions.Get(id); !needed[id] && (!ok || mission.IsTerminalMissionStatus(view.Status)) {
 			delete(h.traces, id)
 		}
 	}

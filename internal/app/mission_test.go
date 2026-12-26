@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
@@ -312,7 +312,7 @@ func TestApp_SecondMissionOfAFolderWaitsForTheOwner(t *testing.T) {
 	}
 
 	first, err := c.LaunchMission(ctx, testProjectDemo, api.LaunchMissionRequest{Prompt: "first"})
-	if err != nil || first.Status != agentsdomain.MissionStatusRunning {
+	if err != nil || first.Status != mission.MissionStatusRunning {
 		t.Fatalf("first = (%+v, %v), want running", first, err)
 	}
 
@@ -322,7 +322,7 @@ func TestApp_SecondMissionOfAFolderWaitsForTheOwner(t *testing.T) {
 	}
 
 	want := api.MissionWait{Reason: "folder", MissionID: first.MissionID}
-	if second.Status != agentsdomain.MissionStatusQueued || second.WaitsFor == nil || *second.WaitsFor != want {
+	if second.Status != mission.MissionStatusQueued || second.WaitsFor == nil || *second.WaitsFor != want {
 		t.Fatalf("second = %+v, want queued behind %s", second, first.MissionID)
 	}
 
@@ -331,7 +331,7 @@ func TestApp_SecondMissionOfAFolderWaitsForTheOwner(t *testing.T) {
 		t.Fatalf("requeue from the panel = %d: %s", rec.Code, rec.Body)
 	}
 
-	waitMissionStatusByAPI(ctx, t, c, testProjectDemo, second.MissionID, agentsdomain.MissionStatusRunning)
+	waitMissionStatusByAPI(ctx, t, c, testProjectDemo, second.MissionID, mission.MissionStatusRunning)
 
 	rec = doTCPRequest(t, a.Handler(), http.MethodPost, "/v1/missions/"+second.MissionID+"/requeue", []byte(`{"share_folder":true}`), testContentJSON)
 	if rec.Code != http.StatusConflict {

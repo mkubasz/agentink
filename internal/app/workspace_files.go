@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
@@ -255,7 +255,7 @@ func (a *App) allowedWorkspaceRoots() []string {
 	}
 
 	if a.missions != nil {
-		for _, m := range a.missions.List(agentsdomain.MissionFilter{}) {
+		for _, m := range a.missions.List(mission.MissionFilter{}) {
 			addRoot(m.Cwd)
 		}
 	}

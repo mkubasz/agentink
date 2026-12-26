@@ -121,8 +121,10 @@ A phase is merged only when every earlier test still passes unchanged.
 - [x] **2. Transport per context.** Repeat for `orders`, `projects`, `specflow`, `scout`, `knowledge`,
   `steward`, `worlds`, `hosts`, `ink`, `agents`, one context per commit. `internal/app` loses its `*_routes`
   files and the matching methods; `web.go` keeps only the static panel and the router.
-- [ ] **3. Split `agents/domain`.** `mission`, `runtime`, `review`, `worktree`, `activity`, `profiles` by
-  move and rename with no logic change; update `internal/arch` for the new package names.
+- [x] **3. Split `agents/domain`.** `mission`, `runtime`, `review`, `worktree`, `activity`, `profiles` by
+  move and rename with no logic change; update `internal/arch` for the new package names. Done as eight
+  sub-packages (`worktree` folded into `mission`, plus `telemetry`, `rex`, `observed`); the package map and
+  the reasons are in `docs/architecture/modular-hub.md`.
 - [ ] **4. Split the DTOs.** Per-context view types next to the transport; `platform/api` keeps envelopes and
   errors. JSON stays byte-identical (golden tables).
 - [ ] **5. Event contracts.** `schema_version`, `contracts/events/<context>/v1`, upcasters, golden-file tests,

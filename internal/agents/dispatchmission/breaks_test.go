@@ -5,7 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -18,33 +19,33 @@ func TestHostMission_LaunchCutAfterSend(t *testing.T) {
 	h, _, hosts, _ := setupHost(t)
 
 	v, created, err := h.Launch(t.Context(), "", hostLaunchReq("INK-1"))
-	if err != nil || !created || v.Status != domain.MissionStatusLaunching {
+	if err != nil || !created || v.Status != mission.MissionStatusLaunching {
 		t.Fatalf("launch = %+v, %v, %v", v, created, err)
 	}
 
 	hosts.setReach(api.HostReconnecting)
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusLaunching || v.HostNote != "waiting for vps-1" {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusLaunching || v.HostNote != "waiting for vps-1" {
 		t.Fatalf("while away: %s %q", v.Status, v.HostNote)
 	}
 
 	hosts.setReach(api.HostConnected)
 
-	if err := h.SettleHostLaunch(t.Context(), v.MissionID, domain.HostOutcome{State: domain.HostUncertain}); err != nil {
+	if err := h.SettleHostLaunch(t.Context(), v.MissionID, runtime.HostOutcome{State: runtime.HostUncertain}); err != nil {
 		t.Fatal(err)
 	}
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusLaunching || v.HostNote != domain.HostNoteUncertain {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusLaunching || v.HostNote != runtime.HostNoteUncertain {
 		t.Fatalf("uncertain: %s %q", v.Status, v.HostNote)
 	}
 
-	if _, _, err := h.Launch(t.Context(), "", hostLaunchReq("INK-1")); !errors.Is(err, domain.ErrHostSpecBusy) {
+	if _, _, err := h.Launch(t.Context(), "", hostLaunchReq("INK-1")); !errors.Is(err, runtime.ErrHostSpecBusy) {
 		t.Fatalf("a second agent for the spec: %v", err)
 	}
 
-	report(t, h, v.MissionID, api.HostMissionItem{Status: domain.MissionStatusRunning})
+	report(t, h, v.MissionID, api.HostMissionItem{Status: mission.MissionStatusRunning})
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusRunning || v.HostNote != "" {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusRunning || v.HostNote != "" {
 		t.Fatalf("after the report: %s %q", v.Status, v.HostNote)
 	}
 
@@ -65,10 +66,10 @@ func TestHostMission_OfflineStopWaitsForConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	report(t, h, v.MissionID, api.HostMissionItem{Status: domain.MissionStatusRunning})
+	report(t, h, v.MissionID, api.HostMissionItem{Status: mission.MissionStatusRunning})
 	hosts.setReach(api.HostReconnecting)
 
-	if v, err = h.Stop(t.Context(), v.MissionID); err != nil || v.Status != domain.MissionStatusRunning || v.HostNote != noteStopping {
+	if v, err = h.Stop(t.Context(), v.MissionID); err != nil || v.Status != mission.MissionStatusRunning || v.HostNote != noteStopping {
 		t.Fatalf("Stop while away: %s %q, %v", v.Status, v.HostNote, err)
 	}
 
@@ -76,14 +77,14 @@ func TestHostMission_OfflineStopWaitsForConfirmation(t *testing.T) {
 		t.Fatalf("commands %+v", cmds)
 	}
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusRunning {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusRunning {
 		t.Fatalf("stopped before the machine said so: %+v", v)
 	}
 
 	hosts.setReach(api.HostConnected)
-	report(t, h, v.MissionID, api.HostMissionItem{Status: domain.MissionStatusStopped})
+	report(t, h, v.MissionID, api.HostMissionItem{Status: mission.MissionStatusStopped})
 
-	if v = get(t, h, v.MissionID); v.Status != domain.MissionStatusStopped {
+	if v = get(t, h, v.MissionID); v.Status != mission.MissionStatusStopped {
 		t.Fatalf("after the machine said so: %+v", v)
 	}
 }
@@ -102,14 +103,14 @@ func TestHostMission_LateStopRefusalIsShown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	report(t, h, running.MissionID, api.HostMissionItem{Status: domain.MissionStatusRunning})
+	report(t, h, running.MissionID, api.HostMissionItem{Status: mission.MissionStatusRunning})
 
 	unsure, _, err := h.Launch(t.Context(), "", hostLaunchReq("INK-2"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := h.SettleHostLaunch(t.Context(), unsure.MissionID, domain.HostOutcome{State: domain.HostUncertain}); err != nil {
+	if err := h.SettleHostLaunch(t.Context(), unsure.MissionID, runtime.HostOutcome{State: runtime.HostUncertain}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -117,7 +118,7 @@ func TestHostMission_LateStopRefusalIsShown(t *testing.T) {
 
 	for _, m := range []api.MissionView{running, unsure} {
 		ctx, cancel := context.WithCancel(t.Context())
-		hosts.onSend = func(domain.HostCommand) { cancel() } // nobody waits for the answer
+		hosts.onSend = func(runtime.HostCommand) { cancel() } // nobody waits for the answer
 
 		_, err := h.Stop(ctx, m.MissionID)
 
@@ -127,12 +128,12 @@ func TestHostMission_LateStopRefusalIsShown(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := h.SettleHostStop(t.Context(), m.MissionID, domain.HostOutcome{State: domain.HostRefused, Reason: why}); err != nil {
+		if err := h.SettleHostStop(t.Context(), m.MissionID, runtime.HostOutcome{State: runtime.HostRefused, Reason: why}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	for m, status := range map[string]string{running.MissionID: domain.MissionStatusRunning, unsure.MissionID: domain.MissionStatusLaunching} {
+	for m, status := range map[string]string{running.MissionID: mission.MissionStatusRunning, unsure.MissionID: mission.MissionStatusLaunching} {
 		if v := get(t, h, m); v.Status != status || v.Reason != why {
 			t.Fatalf("after the late refusal: %s %q", v.Status, v.Reason)
 		}
@@ -140,9 +141,9 @@ func TestHostMission_LateStopRefusalIsShown(t *testing.T) {
 
 	// The agent then ends by itself: the refusal is old news.
 	code := 0
-	report(t, h, running.MissionID, api.HostMissionItem{Status: domain.MissionStatusFinished, ExitCode: &code})
+	report(t, h, running.MissionID, api.HostMissionItem{Status: mission.MissionStatusFinished, ExitCode: &code})
 
-	if v := get(t, h, running.MissionID); v.Status != domain.MissionStatusFinished || v.Reason != "" {
+	if v := get(t, h, running.MissionID); v.Status != mission.MissionStatusFinished || v.Reason != "" {
 		t.Fatalf("after it ended: %s %q", v.Status, v.Reason)
 	}
 }
