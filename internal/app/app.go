@@ -36,6 +36,7 @@ import (
 	"github.com/mkubasz/agentink/internal/ink/revokedevice"
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
+	knowledgemodule "github.com/mkubasz/agentink/internal/knowledge/module"
 	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
 	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
 	ordersmodule "github.com/mkubasz/agentink/internal/orders/module"
@@ -114,6 +115,7 @@ type App struct {
 	knowledgeStore       *knowledgedomain.Store
 	knowledgeHandler     *knowledgemanage.Handler
 	knowledgeAuto        *knowledgeAutoWorker
+	knowledgeModule      *knowledgemodule.Module
 	ordersStore          *ordersdomain.Store
 	ordersHandler        *ordersmanage.Handler
 	ordersModule         *ordersmodule.Module
@@ -270,7 +272,7 @@ func (a *App) wire() error {
 		return err
 	}
 
-	a.bus.React("knowledge.autoenrich", a.knowledgeAuto.Handle, agentsdomain.EventMissionFinished, specdomain.EventSpecChanged)
+	a.knowledgeModule.RegisterReactions(a.bus)
 
 	if err := a.replay(); err != nil {
 		return err
@@ -684,7 +686,7 @@ func (a *App) routes() {
 	a.registerScoutWriteRoutes(a.mux, false)
 	a.registerStewardRoutes(a.mux, false)
 	a.registerDecisionAnalyticsRoutes(a.mux, false)
-	a.registerKnowledgeRoutes(a.mux, false)
+	a.knowledgeModule.RegisterRoutes(a.mux)
 	a.ordersModule.RegisterRoutes(a.mux)
 	a.registerPlanWriteRoutes(a.mux, false)
 
@@ -710,7 +712,7 @@ func (a *App) routes() {
 	a.registerScoutWriteRoutes(a.webMux, true)
 	a.registerStewardRoutes(a.webMux, true)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
-	a.registerKnowledgeRoutes(a.webMux, true)
+	a.knowledgeModule.RegisterGuardedRoutes(a.webMux)
 	a.ordersModule.RegisterGuardedRoutes(a.webMux)
 	a.registerPlanWriteRoutes(a.webMux, true)
 	a.activityRoutes()
@@ -896,6 +898,12 @@ func (a *App) Close() error {
 			}
 		}
 
+		if a.knowledgeModule != nil {
+			if err := a.knowledgeModule.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+
 		if a.stewardHandler != nil {
 			if err := a.stewardHandler.Close(); err != nil {
 				errs = append(errs, err)
@@ -957,10 +965,6 @@ func (a *App) closeWorkers() {
 
 	if a.scoutHandler != nil {
 		a.scoutHandler.Close()
-	}
-
-	if a.knowledgeAuto != nil {
-		a.knowledgeAuto.Close()
 	}
 }
 

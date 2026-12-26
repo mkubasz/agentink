@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +14,7 @@ import (
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
+	knowledgemodule "github.com/mkubasz/agentink/internal/knowledge/module"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -110,6 +110,12 @@ func (a *App) initKnowledge() error {
 	})
 
 	a.knowledgeAuto = newKnowledgeAutoWorker(a.knowledgeHandler, a.stewardVault, a.sse, a.logger, a.knowledgeAutoMode())
+	a.knowledgeModule = knowledgemodule.New(knowledgemodule.Deps{
+		Handler:    a.knowledgeHandler,
+		Guard:      a.launchGuard,
+		Auto:       a.knowledgeAuto,
+		AutoEvents: []string{agentsdomain.EventMissionFinished, specdomain.EventSpecChanged},
+	})
 
 	return nil
 }
@@ -309,22 +315,6 @@ func firstNonEmptyStr(vals ...string) string {
 	}
 
 	return ""
-}
-
-func (a *App) registerKnowledgeRoutes(mux *http.ServeMux, guard bool) {
-	wrap := func(h http.HandlerFunc) http.Handler {
-		if guard {
-			return a.launchGuard(h)
-		}
-
-		return h
-	}
-
-	mux.Handle("GET /v1/knowledge/graph", http.HandlerFunc(a.knowledgeHandler.HandleGetGraph))
-	mux.Handle("GET /v1/knowledge/reports", http.HandlerFunc(a.knowledgeHandler.HandleListReports))
-	mux.Handle("POST /v1/knowledge/enrich", wrap(a.knowledgeHandler.HandleEnrich))
-	mux.Handle("POST /v1/knowledge/report", wrap(a.knowledgeHandler.HandleGenerateReport))
-	mux.Handle("POST /v1/knowledge/duckpgq/install", wrap(a.knowledgeHandler.HandleInstallDuckPGQ))
 }
 
 // stewardCompleterAdapter bridges internal/knowledge/domain.Completer to
