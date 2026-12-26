@@ -1,8 +1,8 @@
 # 0035 — Checks run in the checkout, their results live in the hub, and two moves ask for them
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-26, INK-2 gate rows G1 to G29: the local ones at `da1518d`, G26 with real models on the owner's word)
 - **Date:** 2026-12-24
-- **Spec:** docs/specs/INK-2-evidence-backed-spec-flow.md · **Decision points:** D2–D5, D7, D12, D16–D18, D22
+- **Spec:** [INK-2](../specs/archive/INK-2-evidence-backed-spec-flow.md) · **Decision points:** D2–D5, D7, D12, D16–D18, D22, D26
 - **Supersedes:** [ADR 0010](0010-evidence-backed-workflow-controller.md)
 
 ## Context
@@ -49,6 +49,18 @@ failing check. Another spec's file was written during 6 of 16 QA windows, so a f
 - **The agent hands each review round to the hub.** After the close a report counts, without a model,
   what the review found, how much of it was right and what came out later. It blocks nothing.
 
+```mermaid
+flowchart TD
+  P[Plan in the spec] --> C{Plan complete?}
+  C -- no --> P
+  C -- yes --> D["Developer: ink check run"]
+  D --> H[Hub: result and fingerprint of the code]
+  H --> Q{Results current?}
+  Q -- "no: refused, with what to run" --> D
+  Q -- yes --> Z[QA, then Done]
+  Z --> R[Report: what the review caught and missed]
+```
+
 ## Alternatives
 - **The separate program of ADR 0010.** Works with no hub running. It keeps a second store, sees one
   checkout, and its results are not in the panel.
@@ -71,4 +83,9 @@ failing check. Another spec's file was written during 6 of 16 QA windows, so a f
   settings go in after the binary, and out before it.
 - Specs at Developer or QA on the day of the switch are listed by name and move as before (D5).
 - Six new event types stay readable for as long as the log does.
-- Remote hosts are not covered until INK-19 gives them spec routes.
+- Remote hosts are not covered until INK-19 gives them spec routes. No result can come from a host, so a
+  guarded project would then refuse every move made there: INK-19 has to settle that first.
+- A row in an owner place has one way to a result, the owner's pass in the panel. Changing the code after
+  a paid run makes that result stale like any other.
+- The exact settings, states and exit codes are in
+  [spec evidence and improvement runs](../architecture/spec-evidence-and-improvement.md), section 4.

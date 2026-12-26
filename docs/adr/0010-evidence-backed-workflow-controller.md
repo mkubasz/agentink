@@ -2,7 +2,7 @@
 
 - **Status:** superseded by [0035](0035-checks-run-in-the-checkout-results-live-in-the-hub.md)
 - **Date:** 2026-11-03
-- **Spec:** docs/specs/INK-2-evidence-backed-spec-flow.md · **Decision points:** D2–D9
+- **Spec:** docs/specs/archive/INK-2-evidence-backed-spec-flow.md · **Decision points:** D2–D9
 
 ## Context
 

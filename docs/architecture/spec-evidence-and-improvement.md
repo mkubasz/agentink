@@ -1,11 +1,9 @@
 # Spec evidence and improvement runs
 
 How the hub knows that a spec's checks describe the code as it is now, and how a second agent proposes
-changes to a spec or a prompt. From [INK-2](../specs/INK-2-evidence-backed-spec-flow.md): the checks are
-built, and so are the improvement runs. Decisions and their reasons: [ADR 0035](../adr/0035-checks-run-in-the-checkout-results-live-in-the-hub.md)
-(checks) and [ADR 0036](../adr/0036-improvement-runs-with-a-writer-and-a-judge.md) (improvement). Until the
-close, the exact fields and exit codes are in the
-[contract](../specs/INK-2-evidence-backed-spec-flow.contract.md).
+changes to a spec or a prompt. Built in [INK-2](../specs/archive/INK-2-evidence-backed-spec-flow.md). Decisions and their reasons: [ADR 0035](../adr/0035-checks-run-in-the-checkout-results-live-in-the-hub.md)
+(checks) and [ADR 0036](../adr/0036-improvement-runs-with-a-writer-and-a-judge.md) (improvement).
+Section 4 is the reference: settings, states, moves, exit codes and limits.
 
 ```mermaid
 flowchart LR
@@ -90,3 +88,72 @@ flowchart LR
   stand-ins (`e2e/testdata/improve/bin`), and `just smoke-improve-rehearsal` makes both runs of G26 against them, then
   says what your own hub would send, to whom and in how many calls. Only `just smoke-improve-live` asks real models.
   A new kind of prompt needs an answer in `e2e/testdata/improve/answer.sh`, or the stand-in fails.
+
+## 4. Reference
+
+This guards against mistakes: a forgotten run, a result from other code, a test that matched nothing. It is
+no protection from a hostile program with the owner's account, and no document or panel may claim more.
+
+**The `checks` block of `.agentink/workflow.json`**, read from the folder being checked, or from the
+registered folder when that file has none:
+
+| Key | Meaning |
+|---|---|
+| `gate_command` | the project's own verification, the built-in row `gate`; required with `require_current_checks` |
+| `ignore` | up to 32 repository paths left out of the fingerprint, a folder with a `/` at its end; the specs folder by default |
+| `owner_places` | up to 16 places an agent may not record |
+| `exempt` | up to 64 specs that were at Developer or later when the guards were switched on |
+
+**The plan's table.** *Where* starts with the place: `local`, `browser` or one of `owner_places`. *Command* is one
+command in backticks or starts with `by hand`. A row's identity is its id, Behaviour, Where and Command, so an
+edited Result changes nothing and an edited Command makes the row *not run*. At most 100 tasks and 100 rows.
+
+**When a command passes.** Exit 0, and for a command that names one Go test also `--- PASS: <name>`. 126, 127, a
+signal, 30 minutes or code that changed meanwhile are *not run*.
+
+| State | Way out |
+|---|---|
+| not run | a result, a waiver |
+| confirmed, failed (basis: ran, seen, owner) | code edit → stale; row edited → not run; a newer result |
+| stale | a result on this code, a waiver, the code back as it was |
+| waived | row edited, a newer result; for `gate` also a change of the code |
+
+The newest result on the current fingerprint counts. *Caught* (failed, then confirmed) and *unsteady* (both on one
+fingerprint) are marks and change no state.
+
+**What a move asks.** The first line that fits decides:
+
+| Move | Passes when |
+|---|---|
+| free: back, blocked, the same stage, or closed there already | always; the hub is not asked |
+| any, with `plan` waived; or QA and Done of an exempt spec with no accepted plan | always |
+| Developer | the plan has no gap; it is stored as accepted |
+| QA or Done with no accepted plan | never |
+| QA | every accepted task is there and ticked; `gate` confirmed or waived |
+| Done | every accepted row is there; `gate` and every row confirmed or waived; stored |
+| Done again, to status `done` | the same rows on the code as it is now, read from the acceptance, because the close has cut the table |
+
+**Exit codes of `ink check`:** 0 done or confirmed · 1 refused, failed or not run · 2 wrong usage · 3 no answer
+from the hub, or no hub holds this project · 4 waits for the owner. `status` is 0 whenever it can be read.
+
+**Evidence** for `seen` is a file up to 10 MB inside the checkout that the fingerprint does not count:
+`.data/qa/<ID>/`. Taking a fingerprint keeps objects in `.agentink/checks/objects`; nothing prunes them, and
+deleting the folder is safe.
+
+**A findings file** for `ink check review`: `{"scope": "full"|"delta", "model", "findings": [{"id", "severity":
+"blocks"|"should"|"note", "title", "where", "outcome": "fixed"|"accepted_risk"|"follow_up"|"not_real"|"spec_conflict"|"open"}]}`.
+The same round sent again replaces the earlier one.
+
+| Strategy | Writes | Judges | Text goes to |
+|---|---|---|---|
+| `claude_pair`, the default | `opus` | `sonnet` | Anthropic |
+| `claude_gemini` | `opus` | a `gemini-` model through `pi` | Anthropic and Google |
+| `one_model` | `opus` | `opus` | Anthropic |
+
+**A run** is *running*, then *waiting* for the owner, then *closed*; or *failed*, *stopped*, *interrupted*, and none of
+these three goes on by itself. It sends at most 60 cases and 96 KB, other choices and rejected proposals first. Every
+fifth spec by a hash of its id is held back and serves only to check the judge. A proposal never touches the
+frontmatter, `## Log`, `## Decisions` or `## Clarify`. A closed or archived spec cannot be a target.
+
+**Limits:** a spec 128 KB and its extra file 128 KB, a prompt 64 KB, an answer of a model 256 KB, a call 5 minutes ·
+8 kept proposals · 10 golden tests · the newest 50 finished runs · 8 KB of a command's output in an event.

@@ -157,3 +157,4 @@ Każdy etap kończy się przeglądem (D22). Miejsca: *local* bez kosztu; *orb* u
 - 2026-12-21 14:40 — answered: DQ8 A; task 7 round 4 fixes in progress
 - 2026-12-21 16:08 — task 7 committed d824158 (branch through the Mac, DQ8 A); contract §7 §8 amended
 - 2026-12-21 16:09 — waits for INK-24 (agent in an OpenShell sandbox as a host), owner's Inbox openshell-r1 A; next here: task 8
+- 2026-12-26 — from INK-2: on a host `bump` asks no check and says *not checked: a host has no spec routes*. Once a host moves specs, no result can come from it, so a project with guards (agentink) would refuse each such move; settle that before the route

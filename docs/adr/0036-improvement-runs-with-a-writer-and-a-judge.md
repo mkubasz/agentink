@@ -1,8 +1,8 @@
 # 0036 — Orders improves specs and prompts with a writer, a separate judge and the owner's decisions
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-26, INK-2 gate rows G1 to G29: the local ones at `da1518d`, G26 with real models on the owner's word)
 - **Date:** 2026-12-24
-- **Spec:** docs/specs/INK-2-evidence-backed-spec-flow.md · **Decision points:** D13–D15, D19–D21, D25
+- **Spec:** [INK-2](../specs/archive/INK-2-evidence-backed-spec-flow.md) · **Decision points:** D13–D15, D19–D21, D25
 - **Supersedes:** the `/run` and `/decision` clauses of [ADR 0020](0020-orders-bounded-context-and-writable-base-plans.md), decision 1. The rest of ADR 0020 stands.
 
 ## Context
@@ -45,6 +45,16 @@ at a text that goes against a decision. It cannot decide for the owner.
 - **Runs are background work**, one at a time, started by the owner in the panel, kept in a private file,
   and marked interrupted after a restart. Their routes do not exist on the agents' socket.
 
+```mermaid
+flowchart TD
+  O[The owner's decisions] --> J[Judge scores the text]
+  J --> W[Writer proposes changes, each with a reason]
+  W --> T[Judge scores each change and the whole]
+  T --> V{Owner, one by one}
+  V -- accept --> S[The hub writes the change]
+  V -- reject --> O
+```
+
 ## Alternatives
 - **One model for both** stays as a choice in Settings. It is the cheapest and judges its own text.
 - **Gemini as the judge by default.** A second opinion from another company, which then receives the
@@ -60,6 +70,10 @@ at a text that goes against a decision. It cannot decide for the owner.
 - The old candidates in `orders.json` stay readable and cannot be promoted with a button.
 - Orders cannot score anything offline.
 - The judge may turn out weaker than the plain rule. The panel shows both numbers, and the owner decides.
+  In the first real run (2026-12-26, Opus and Sonnet) it named 49 of 51 held-back choices, the rule 40.
+  With the changes proposed to its own prompt it named 48, so a proposal is not an improvement by itself.
+- Many long rejected changes can crowd the owner's other answers out of a run's 96 KB, because rejected
+  ones go first. The panel says how many were left out.
 - An accepted change to a spec is an uncommitted edit in the folder the run read, which the dialog names.
   An agent that works in another worktree does not see it until it is committed and merged.
 - A prompt's earlier texts are kept in its history, the newest ten, as the way back from an accepted change.
