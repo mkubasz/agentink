@@ -103,6 +103,17 @@ Live external side-effects (answer delivery, Obsidian backup, future rex or OCR 
 with `bus.React` on a bounded async worker drained in `App.Close()`, never with `bus.Subscribe`, which
 replays history at start. They default off on a zero-value `config.Config{}` so tests never touch local tools.
 
+### Modules (INK-53)
+
+Each context has a module (`internal/<context>/module`) that builds its projections and slices, registers its
+read models, its `bus.React` reactions and its HTTP routes, and closes what it owns; `internal/app` only builds
+the modules and wires them (ADR 0052). `agents/domain` is a tree of sub-packages (`activity`, `runtime`,
+`profiles`, `telemetry`, `mission`, `review`, `rex`, `observed`), and the machine daemon is
+`internal/daemon` (`spool`, `ledger`, `projects`, `questions`, `missions`, `branches`). View types live in
+per-topic files of `internal/platform/api`. Events carry an optional `schema_version` (absent is v1), and
+answer delivery runs through an idempotent outbox (ADR 0053, ADR 0054). Details and the package map:
+[`modular-hub`](../architecture/modular-hub.md), [`event-versioning`](../architecture/event-versioning.md).
+
 ## 4. Event sourcing
 
 ```mermaid
