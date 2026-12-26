@@ -86,6 +86,9 @@ var EventNames = []string{
 	"events/agents/v1/review-delivery-failed",
 	"events/agents/v1/answer-delivered",
 	"events/agents/v1/delivery-failed",
+	"events/platform/v1/outbox-intent-recorded",
+	"events/platform/v1/outbox-attempted",
+	"events/platform/v1/outbox-completed",
 }
 
 // sandboxDefs holds the shared definitions the sandbox contracts refer to; it

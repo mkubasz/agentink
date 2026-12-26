@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/platform/v1/outbox-intent-recorded.schema.json",
+  "title": "OutboxIntentRecorded data",
+  "description": "An effect was decided and written down before it ran (ADR 0053). Internal: never sent to the browser. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "kind",
+    "key",
+    "target"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string"
+    },
+    "payload": {}
+  },
+  "x-event-type": "OutboxIntentRecorded"
+}
