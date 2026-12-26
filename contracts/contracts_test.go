@@ -1,6 +1,7 @@
 package contracts_test
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -57,5 +58,29 @@ func TestContracts_UnknownNameAndBadJSON(t *testing.T) {
 
 	if err := contracts.Validate(contracts.Event, []byte(`{not json`)); !errors.Is(err, contracts.ErrInvalid) {
 		t.Fatalf("bad JSON: err = %v", err)
+	}
+}
+
+func TestContracts_EventPayloadsAreStrict(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range contracts.EventNames {
+		raw, err := contracts.Schemas.ReadFile(name + ".schema.json")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		if !bytes.Contains(raw, []byte(`"x-event-type"`)) {
+			t.Errorf("%s: missing x-event-type", name)
+		}
+	}
+
+	// An unknown field is a wire change and must be refused until versioned.
+	if err := contracts.Validate("events/hosts/v1/host-revoked", []byte(`{"name":"vps-1","extra":1}`)); !errors.Is(err, contracts.ErrInvalid) {
+		t.Fatalf("extra field accepted: %v", err)
+	}
+
+	if err := contracts.Validate("events/hosts/v1/host-revoked", []byte(`{"name":"vps-1"}`)); err != nil {
+		t.Fatalf("valid payload refused: %v", err)
 	}
 }

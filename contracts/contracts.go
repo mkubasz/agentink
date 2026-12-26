@@ -63,6 +63,22 @@ var SandboxNames = []string{
 	"sandboxes/events/v1/envelope",
 }
 
+// EventNames lists the integration-event payload contracts (ADR 0053), each
+// backed by <name>.schema.json under events/<context>/v1. They describe the
+// `data` of an envelope other contexts or the panel consume; golden-file tests
+// in the owning context freeze the wire shape.
+var EventNames = []string{
+	"events/inbox/v1/question-asked",
+	"events/inbox/v1/answer-confirmed",
+	"events/inbox/v1/answer-batch-confirmed",
+	"events/pages/v1/page-rendered",
+	"events/specflow/v1/spec-changed",
+	"events/hosts/v1/host-joined",
+	"events/hosts/v1/host-revoked",
+	"events/hosts/v1/host-address-set",
+	"events/hosts/v1/host-projects-set",
+}
+
 // sandboxDefs holds the shared definitions the sandbox contracts refer to; it
 // is a resource, not a document of its own.
 const sandboxDefs = "sandboxes/common/v1/defs"
@@ -72,7 +88,7 @@ var ErrInvalid = errors.New("contracts: document does not match the schema")
 
 // Schemas is the embedded schema set, also served to the Python side by path.
 //
-//go:embed *.schema.json sandboxes
+//go:embed *.schema.json sandboxes events
 var Schemas embed.FS
 
 const baseURL = "https://agentink.local/contracts/"
@@ -85,10 +101,10 @@ var (
 
 func compile() {
 	c := jsonschema.NewCompiler()
-	compiled = make(map[string]*jsonschema.Schema, len(Names)+len(SandboxNames))
+	compiled = make(map[string]*jsonschema.Schema, len(Names)+len(SandboxNames)+len(EventNames))
 
-	all := make([]string, 0, len(Names)+len(SandboxNames))
-	all = append(append(all, Names...), SandboxNames...)
+	all := make([]string, 0, len(Names)+len(SandboxNames)+len(EventNames))
+	all = append(append(append(all, Names...), SandboxNames...), EventNames...)
 
 	for _, name := range append(all, sandboxDefs) {
 		raw, err := Schemas.ReadFile(name + ".schema.json")

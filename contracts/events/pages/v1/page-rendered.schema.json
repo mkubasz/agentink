@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/pages/v1/page-rendered.schema.json",
+  "title": "PageRendered data",
+  "description": "A question's page was rendered for a device. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "question_id",
+    "question_rev",
+    "page_id",
+    "page_dir",
+    "pdf",
+    "zones",
+    "device"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "question_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "question_rev": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "page_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "page_dir": {
+      "type": "string"
+    },
+    "pdf": {
+      "type": "string"
+    },
+    "zones": {
+      "type": "string"
+    },
+    "device": {
+      "type": "string"
+    }
+  },
+  "x-event-type": "PageRendered"
+}
