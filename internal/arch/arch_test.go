@@ -128,13 +128,15 @@ func sharedTarget(target string) bool {
 // may import; the table is a DAG: spool, ledger and projects are leaves, and
 // the root package (internal/daemon) composes all of them.
 var daemonPackages = map[string][]string{
-	"spool":     {},
+	daemonSpool: {},
 	"ledger":    {},
 	"projects":  {},
-	"questions": {"spool"},
-	"missions":  {"ledger", "projects", "spool"},
-	"branches":  {"missions", "projects", "spool"},
+	"questions": {daemonSpool},
+	"missions":  {"ledger", "projects", daemonSpool},
+	"branches":  {"ledger", "missions", "projects", daemonSpool},
 }
+
+const daemonSpool = "spool"
 
 // daemonAgentsDomain are the only daemon packages that may use the hub's
 // agents domain (ADR 0022: they compose launch requests and the wake prompt).

@@ -305,7 +305,7 @@ func (a answering) Execute(ctx context.Context, c *hostpb.Command) ledger.Outcom
 	}
 
 	if s := c.GetBranchSettled(); s != nil {
-		return a.d.branches.settle(ctx, s)
+		return a.d.branches.Settle(ctx, s)
 	}
 
 	return a.Executor.Execute(ctx, c)

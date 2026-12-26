@@ -13,6 +13,7 @@ import (
 
 	agents "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/daemon"
+	"github.com/mkubasz/agentink/internal/daemon/branches"
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
@@ -528,10 +529,10 @@ func TestUninstall_NamesUnpushedBranches(t *testing.T) {
 	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_BranchSettled{BranchSettled: &hostpb.BranchSettled{MissionId: "m3", Commit: dropped, Dropped: true}}}), ledger.StateDone)
 	must(t, m.stop())
 
-	got, err := daemon.UnpushedBranches(t.Context(), data)
+	got, err := branches.UnpushedBranches(t.Context(), data)
 	must(t, err)
 
-	if len(got) != 1 || got[0] != (daemon.Unpushed{Project: project, Branch: "agentink/INK-2", Commits: 2}) {
+	if len(got) != 1 || got[0] != (branches.Unpushed{Project: project, Branch: "agentink/INK-2", Commits: 2}) {
 		t.Fatalf("unpushed = %+v", got)
 	}
 }

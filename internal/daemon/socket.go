@@ -51,7 +51,7 @@ func (d *Daemon) Status() api.HostSelf {
 	out := api.HostSelf{
 		Host: d.id.Host, Hub: d.id.Hub, Link: d.link, Problem: d.problem, Version: d.version, Limit: d.limit,
 		WaitingItems: d.spool.Waiting(), Projects: append([]string{}, d.known.Projects...), Refused: []api.HostRefused{},
-		Kept: d.branches.keptNow(),
+		Kept: d.branches.KeptNow(),
 	}
 
 	if d.dialing != nil {

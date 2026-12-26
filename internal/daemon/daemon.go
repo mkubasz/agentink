@@ -15,6 +15,7 @@ import (
 
 	"google.golang.org/grpc/connectivity"
 
+	"github.com/mkubasz/agentink/internal/daemon/branches"
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/daemon/missions"
 	"github.com/mkubasz/agentink/internal/daemon/projects"
@@ -75,7 +76,7 @@ type Daemon struct {
 	projects  *projects.Registry
 	missions  *missions.Manager
 	questions *questions.Store
-	branches  *branches
+	branches  *branches.Manager
 	// withdrawing keeps two withdrawals of a question from both reaching the spool.
 	withdrawing sync.Mutex
 	lock        *os.File
@@ -187,7 +188,7 @@ func (d *Daemon) load(launcher missions.Launcher, exec Executor) error {
 	}
 
 	// The missions end into the branches, which are opened after them.
-	onEnd := func(r missions.Record) { d.branches.missionEnds(context.Background(), r) }
+	onEnd := func(r missions.Record) { d.branches.MissionEnds(context.Background(), r) }
 
 	d.missions, err = missions.Open(missions.Config{
 		Socket: d.socket, Limit: d.limit, Launcher: launcher, Projects: d.projects, Spool: d.spool, Now: d.now, Logger: d.logger, OnEnd: onEnd,
@@ -196,8 +197,8 @@ func (d *Daemon) load(launcher missions.Launcher, exec Executor) error {
 		return err
 	}
 
-	d.branches, err = openBranches(&branches{
-		projects: d.projects, missions: d.missions, spool: d.spool, now: d.now, logger: d.logger,
+	d.branches, err = branches.Open(branches.Config{
+		Projects: d.projects, Missions: d.missions, Spool: d.spool, Now: d.now, Logger: d.logger,
 	}, d.dataDir)
 	if err != nil {
 		return err
@@ -253,7 +254,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer context.AfterFunc(ctx, func() { time.AfterFunc(stopWait, func() { cut(context.DeadlineExceeded) }) })()
 
 	d.runner.ctx = ctx
-	d.branches.restart(ctx)
+	d.branches.Restart(ctx)
 
 	served := make(chan error, 1)
 
@@ -266,8 +267,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	var watching sync.WaitGroup
 
 	watching.Go(func() { d.missions.Watch(ctx) })
-	watching.Go(func() { d.branches.keep(ctx) })
-	watching.Go(func() { d.branches.follow(ctx, stop) })
+	watching.Go(func() { d.branches.Keep(ctx) })
+	watching.Go(func() { d.branches.Follow(ctx, stop) })
 
 	linkErr := d.keepLinked(ctx)
 

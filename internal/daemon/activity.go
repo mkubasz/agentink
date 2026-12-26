@@ -50,11 +50,11 @@ func (d *Daemon) handleActivity(w http.ResponseWriter, r *http.Request) {
 
 	switch rec.Kind {
 	case api.ActivityPrompt:
-		d.branches.turnBegins(r.Context(), mission)
+		d.branches.TurnBegins(r.Context(), mission)
 	case api.ActivityTurnEnd:
-		d.branches.turnEnds(r.Context(), mission)
+		d.branches.TurnEnds(r.Context(), mission)
 	case api.ActivityToolEnd, api.ActivityToolFailed:
-		d.branches.toolEnds(r.Context(), mission)
+		d.branches.ToolEnds(r.Context(), mission)
 	}
 
 	switch err := d.keepActivity(mission, rec); {
