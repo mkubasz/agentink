@@ -114,19 +114,6 @@ func (a *App) registerOrdersRoutes(mux *http.ServeMux, guard bool) {
 	})
 }
 
-func (a *App) registerPlanWriteRoutes(mux *http.ServeMux, guard bool) {
-	wrap := func(h http.HandlerFunc) http.Handler {
-		if guard {
-			return a.launchGuard(h)
-		}
-
-		return h
-	}
-
-	mux.Handle("POST /v1/projects/{slug}/plans", wrap(a.planHandler.HandleCreate))
-	mux.Handle("PATCH /v1/projects/{slug}/plans/{id}", wrap(a.planHandler.HandleUpdate))
-}
-
 // ordersStewardCompleter bridges internal/orders/domain.Completer to
 // internal/steward/domain.AIProvider inside the composition root (ADR 0001, ADR 0020).
 type ordersStewardCompleter struct {
