@@ -118,7 +118,7 @@ A phase is merged only when every earlier test still passes unchanged.
 - [x] **1. Module seam, trial on one context.** `Module` type in `internal/platform/module`; build it for the
   context chosen in Q2 (default `inbox`): routes and reactions move out of `app`, `app` calls
   `module.New` and `Register`. Golden tables stay green.
-- [ ] **2. Transport per context.** Repeat for `orders`, `projects`, `specflow`, `scout`, `knowledge`,
+- [x] **2. Transport per context.** Repeat for `orders`, `projects`, `specflow`, `scout`, `knowledge`,
   `steward`, `worlds`, `hosts`, `ink`, `agents`, one context per commit. `internal/app` loses its `*_routes`
   files and the matching methods; `web.go` keeps only the static panel and the router.
 - [ ] **3. Split `agents/domain`.** `mission`, `runtime`, `review`, `worktree`, `activity`, `profiles` by
@@ -154,3 +154,4 @@ A phase is merged only when every earlier test still passes unchanged.
   `agents/domain` about 10,800 lines, `platform/api/types.go` 1,177 lines, `hostd` about 6,500 lines. Wrote the
   spec, ADR 0052 and 0053 and the architecture note before any code.
 - 2026-12-26 — owner answered Q1 B, Q2 A, Q3 A, Q4 A. Scope is all phases 0 to 8 (outbox and process managers included, not deferred to INK-25); trial context `inbox`; event contracts frozen now with `schema_version` and golden files; integration events and consumer-side ports allowed. Phase 6 stays last among the behaviour-changing steps and needs `just race` and `just e2e`.
+- 2026-12-26 — phases 0 to 2 built on `develop`: golden route and SSE tables, `platform/module`, and modules for `inbox`, `orders`, `knowledge`, `steward`, `projects`, `specflow`, `hosts`, `agents`, `scout`, `worlds` and `ink` (four parallel worktrees, merged). `internal/app` went from about 6,700 to 6,470 non-test lines and from 122 to 106 methods; only 13 `Handle` calls remain there. Full `just gate` passed. Known gaps: the route scanner reads literal `Handle` calls only, so four review write routes registered through a table are not pinned (pin them in a separate `-update-routes` step); `pages`, `web` and `sandboxes` keep their own wiring.
