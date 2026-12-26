@@ -70,8 +70,7 @@ import (
 	stewardchat "github.com/mkubasz/agentink/internal/steward/chat"
 	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
 	"github.com/mkubasz/agentink/internal/web"
-	worldsdomain "github.com/mkubasz/agentink/internal/worlds/domain"
-	"github.com/mkubasz/agentink/internal/worlds/selectworld"
+	worldsmodule "github.com/mkubasz/agentink/internal/worlds/module"
 )
 
 // App is a running hub without its listener.
@@ -85,8 +84,7 @@ type App struct {
 	modules              *projdomain.ModuleMaps
 	suppliers            *supplierLogs
 	village              *village.Handler
-	worldSel             *worldsdomain.Selection
-	worldHandler         *selectworld.Handler
+	worldsModule         *worldsmodule.Module
 	inbox                *inboxdomain.Inbox
 	questions            *inboxdomain.Questions
 	inboxModule          *inboxmodule.Module
@@ -222,8 +220,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return pw.Definition, true
 	})
 	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
-	a.worldSel = worldsdomain.NewSelection()
-	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
+	a.worldsModule = worldsmodule.New(worldsmodule.Deps{Bus: a.bus, Guard: a.launchGuard})
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
 	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
 	a.workflowHandler = manageworkflow.New(a.registry, a.workflowLib, a.scanner, a.bus, nil)
@@ -299,7 +296,7 @@ func (a *App) wire() error {
 }
 
 func (a *App) subscribeProjections() {
-	a.bus.Subscribe("worlds.selection", a.worldSel.Apply, worldsdomain.EventWorldSelected)
+	a.worldsModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
 	a.bus.Subscribe("projects.modules", func(_ context.Context, e eventlog.Envelope) error { return a.modules.Apply(e) })
 	a.inboxModule.RegisterProjections(a.bus)
@@ -671,7 +668,6 @@ func (a *App) routes() {
 	a.mux.Handle("POST /v1/missions/{id}/input", http.HandlerFunc(a.dispatch.HandleSendInput))
 	a.mux.Handle("POST /v1/missions/{id}/stop", http.HandlerFunc(a.dispatch.HandleStop))
 	a.mux.Handle("POST /v1/missions/{id}/reopen", http.HandlerFunc(a.dispatch.HandleReopen))
-	a.mux.Handle("PUT /v1/world", http.HandlerFunc(a.worldHandler.HandlePut))
 	a.mux.Handle("POST /v1/missions/{id}/requeue", http.HandlerFunc(a.dispatch.HandleRequeue))
 	a.mux.Handle("POST /v1/missions/{id}/release", http.HandlerFunc(a.dispatch.HandleRelease))
 	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
@@ -680,6 +676,7 @@ func (a *App) routes() {
 	a.mux.Handle("POST /v1/questions/{id}/retry-delivery", http.HandlerFunc(a.handleRetryDelivery))
 	a.registerWorkflowWriteRoutes(a.mux, false)
 	a.scoutModule.RegisterRoutes(a.mux)
+	a.worldsModule.RegisterRoutes(a.mux)
 	a.registerStewardRoutes(a.mux, false)
 	a.registerDecisionAnalyticsRoutes(a.mux, false)
 	a.registerKnowledgeRoutes(a.mux, false)
@@ -699,13 +696,13 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/missions/{id}/reopen", a.launchGuard(http.HandlerFunc(a.dispatch.HandleReopen)))
 	a.webMux.Handle("POST /v1/missions/{id}/requeue", a.launchGuard(http.HandlerFunc(a.dispatch.HandleRequeue)))
 	a.webMux.Handle("POST /v1/missions/{id}/release", a.launchGuard(http.HandlerFunc(a.dispatch.HandleRelease)))
-	a.webMux.Handle("PUT /v1/world", a.launchGuard(http.HandlerFunc(a.worldHandler.HandlePut)))
 	a.webMux.Handle("PUT /v1/projects/{slug}/village", a.launchGuard(http.HandlerFunc(a.village.HandlePut)))
 	a.webMux.Handle("DELETE /v1/projects/{slug}/village", a.launchGuard(http.HandlerFunc(a.village.HandleDelete)))
 	a.webMux.Handle("POST /v1/projects/{slug}/village/generate", a.launchGuard(http.HandlerFunc(a.village.HandleGenerate)))
 	a.webMux.Handle("POST /v1/questions/{id}/retry-delivery", a.launchGuard(http.HandlerFunc(a.handleRetryDelivery)))
 	a.registerWorkflowWriteRoutes(a.webMux, true)
 	a.scoutModule.RegisterWebRoutes(a.webMux)
+	a.worldsModule.RegisterWebRoutes(a.webMux)
 	a.registerStewardRoutes(a.webMux, true)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
 	a.registerKnowledgeRoutes(a.webMux, true)
@@ -767,7 +764,6 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/projects", listprojects.New(a.registry))
 	mux.Handle("POST /v1/projects", registerproject.New(a.bus, a.registry, nil))
 	mux.Handle("GET /v1/villages", http.HandlerFunc(a.village.HandleList))
-	mux.Handle("GET /v1/world", http.HandlerFunc(a.worldHandler.HandleGet))
 	mux.Handle("GET /v1/village-styles", http.HandlerFunc(a.village.HandleStyles))
 	mux.Handle("GET /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleGet))
 	a.inboxModule.RegisterRoutes(mux)
@@ -854,6 +850,12 @@ func (a *App) Close() error {
 
 		if err := a.inboxModule.Close(); err != nil {
 			errs = append(errs, err)
+		}
+
+		if a.worldsModule != nil {
+			if err := a.worldsModule.Close(); err != nil {
+				errs = append(errs, err)
+			}
 		}
 
 		if a.scoutModule != nil {
