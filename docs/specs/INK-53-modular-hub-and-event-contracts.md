@@ -125,8 +125,10 @@ A phase is merged only when every earlier test still passes unchanged.
   move and rename with no logic change; update `internal/arch` for the new package names. Done as eight
   sub-packages (`worktree` folded into `mission`, plus `telemetry`, `rex`, `observed`); the package map and
   the reasons are in `docs/architecture/modular-hub.md`.
-- [ ] **4. Split the DTOs.** Per-context view types next to the transport; `platform/api` keeps envelopes and
-  errors. JSON stays byte-identical (golden tables).
+- [x] **4. Split the DTOs.** `platform/api/types.go` (1,177 lines) is now 37 lines of envelopes; the views sit
+  in per-topic files of `platform/api` (the client, the CLI and several contexts share them, so they cannot
+  move into a context). JSON is byte-identical (`TestTypes_Golden`, route and SSE goldens); see
+  `docs/architecture/modular-hub.md`.
 - [x] **5. Event contracts.** `schema_version`, `contracts/events/<context>/v1`, upcasters, golden-file tests,
   a startup check that rejects an unknown newer version. `just race`.
 - [x] **6. Outbox and process managers.** Intents recorded in the stream; an idempotent executor with the

@@ -13,7 +13,7 @@ Measured on `develop` at `c391859`.
 | `internal/app` | About 6,700 lines, 122 methods on `*App`, a struct with dozens of handlers and stores | God object; every feature edits it (SRP, DIP) |
 | Routes | Registered in 11 `internal/app/*.go` files, plus `web/web.go`, `daemon/socket.go`, `orders/manage/handler.go` | Transport is welded to the root (SRP, ISP) |
 | `agents/domain` | About 10,800 lines, 47 files | Missions, runtime, review, worktrees, skills in one package (SRP, OCP) |
-| `platform/api/types.go` | 1,177 lines | One DTO file for every context (ISP) |
+| `platform/api/types.go` | 1,177 lines (now 37, see "DTO split") | One DTO file for every context (ISP) |
 | `daemon` | About 6,500 lines, one package | No internal structure |
 | Side effects | `bus.React` with an in-memory bounded queue | A restart can lose an intent (INK-25) |
 
@@ -235,3 +235,30 @@ Where the plan's names changed, and why:
 - Two small test seams are exported on purpose: `questions.Store.WriteFile` (a test's own writer fails) and `branches.Manager.Hold` (a test stands for a long sweep).
 
 The agents domain exception shrank with the split: only the root (activity handler, wake prompt) and `daemon/missions` may import `agents/domain/{activity,mission,observed,profiles,rex,runtime}`; the other five packages import nothing of the hub. The imports sit in four root and `missions` files, so a later change of the domain paths touches few files.
+
+## DTO split (phase 4)
+
+`platform/api/types.go` held the wire types of every context. It now keeps only the cross-cutting
+envelopes (`Status`, `Error`, `EventStreamMessage`, 37 lines); the rest sits in one file per topic of the
+same package, as `hosts.go`, `knowledge.go` and `orders.go` already did:
+
+| File | Types |
+|---|---|
+| `inbox.go` | ask, inbox rows, questions, answers, batch confirm, retry delivery |
+| `specflow.go` | spec summaries and details, spec requests, plans |
+| `workflow.go` | workflow definitions, presets, skills sync, prompt transform |
+| `village.go` | village layouts and requests |
+| `missions.go` | mission view, launch and preview, worktree reasons, mission requests |
+| `activity.go` | activity kinds, `ClippedText`, `MissionActivity` and its page |
+| `review.go` | changed files, review comments, review requests |
+| `files.go` | attachments, file content and search |
+| `projects.go` | projects, folder picker, install |
+| `devices.go` | devices |
+
+The types did not move into the context packages. `platform/client`, `cmd/agentink-cli`, `platform/duckindex`
+and `platform/httpapi` use most of them, and the platform may not import a context; several others
+(`Project`, `MissionView`, `MissionActivity`, `WorkflowDefinition`) are read by two or more contexts, so
+they must stay in the platform (shared value types). A per-context package would also have broken the
+rule that a DTO package shared by several contexts lives in `platform`. Within one package the split is
+mechanical: no import changed, and `TestTypes_Golden` (`platform/api/testdata/types.golden.json`, every
+type marshaled empty and filled) plus the route and SSE goldens prove the JSON is byte-identical.

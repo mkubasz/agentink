@@ -110,7 +110,7 @@
   a listener.
 - **Browser JS API contracts & mocks (INK-23):** derive every mocked `/v1/*`
   payload and response unpacker in `internal/web/` directly from
-  `internal/platform/api/types.go` (or existing callers like
+  `internal/platform/api/*.go` (the per-context files such as `missions.go` and `inbox.go`, or existing callers like
   `question-dialog.js`) — `GET /v1/questions/{id}` wraps `body`/`options` under
   `question` (not `raw`), `InboxRow` omits `options`/`body`,
   `MissionView.wait_keys` is `[{key, label, tone}]` (not strings), and
