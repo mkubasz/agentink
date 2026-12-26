@@ -132,7 +132,7 @@ var daemonPackages = map[string][]string{
 	"ledger":    {},
 	"projects":  {},
 	"questions": {"spool"},
-	"missions":  {"ledger", "projects"},
+	"missions":  {"ledger", "projects", "spool"},
 	"branches":  {"missions", "projects", "spool"},
 }
 
@@ -223,6 +223,7 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"projects to missions":       {machineDaemon + "/projects", module + machineDaemon + "/missions", false},
 		"questions to spool":         {machineDaemon + "/questions", module + machineDaemon + "/spool", true},
 		"questions to missions":      {machineDaemon + "/questions", module + machineDaemon + "/missions", false},
+		"missions to spool":          {machineDaemon + "/missions", module + machineDaemon + "/spool", true},
 		"missions to ledger":         {machineDaemon + "/missions", module + machineDaemon + "/ledger", true},
 		"missions to questions":      {machineDaemon + "/missions", module + machineDaemon + "/questions", false},
 		"missions to branches":       {machineDaemon + "/missions", module + machineDaemon + "/branches", false},

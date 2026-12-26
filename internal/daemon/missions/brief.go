@@ -1,4 +1,4 @@
-package daemon
+package missions
 
 import (
 	"cmp"
@@ -9,14 +9,14 @@ import (
 )
 
 // command builds the agent's command from this machine's own profile of that name.
-func (s *missions) command(l *hostpb.Launch, prompt string) (domain.ProfileConfig, []string, map[string]string, error) {
+func (s *Manager) command(l *hostpb.Launch, prompt string) (domain.ProfileConfig, []string, map[string]string, error) {
 	return s.launcher.Profiles.BuildCommandWithOptions(l.GetProfile(), l.GetModel(), l.GetEffort(), prompt, //nolint:wrapcheck // the error names the profile
 		domain.CommandOptions{SkipPermissions: l.GetSkipPermissions()})
 }
 
 // compose writes the brief as the hub does, with the directories, documents and
 // skills of this machine. What is not here is left out and named.
-func (s *missions) compose(l *hostpb.Launch, dir string) (domain.LaunchRequest, []string, error) {
+func (s *Manager) compose(l *hostpb.Launch, dir string) (domain.LaunchRequest, []string, error) {
 	prof, err := s.launcher.Profiles.Get(l.GetProfile())
 	if err != nil {
 		return domain.LaunchRequest{}, nil, err //nolint:wrapcheck // the error names the profile

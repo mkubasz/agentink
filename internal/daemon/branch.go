@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/missions"
 	"github.com/mkubasz/agentink/internal/daemon/projects"
 	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -94,7 +95,7 @@ func (r *branchRecord) waits() bool { return r.Ready != "" && r.Ready != r.Settl
 type branches struct {
 	dir      string
 	projects *projects.Registry
-	missions *missions
+	missions *missions.Manager
 	spool    *spool.Spool
 	now      func() time.Time
 	logger   *slog.Logger
@@ -252,7 +253,7 @@ func (b *branches) write(r *branchRecord) error {
 	}
 
 	dir := filepath.Join(b.dir, r.Project)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil { //nolint:gosec // the project passed projects.ValidName when its mission launched
 		return fmt.Errorf("hostd: branch: %w", err)
 	}
 
@@ -265,7 +266,7 @@ func (b *branches) write(r *branchRecord) error {
 
 // of is the branch of a mission with a directory; nil for one without. Callers
 // hold mu.
-func (b *branches) of(m missionRecord) *branchRecord {
+func (b *branches) of(m missions.Record) *branchRecord {
 	name := cmp.Or(m.SpecID, m.ID)
 	repo := b.projects.Dir(m.Project)
 
@@ -289,7 +290,7 @@ func (b *branches) of(m missionRecord) *branchRecord {
 }
 
 // work runs do on the branch of m, with time enough for git, and stores it.
-func (b *branches) work(ctx context.Context, m missionRecord, what string, do func(context.Context, *branchRecord) error) {
+func (b *branches) work(ctx context.Context, m missions.Record, what string, do func(context.Context, *branchRecord) error) {
 	ctx, cancel := context.WithTimeout(ctx, branchWait)
 	defer cancel()
 
@@ -319,7 +320,7 @@ func (b *branches) work(ctx context.Context, m missionRecord, what string, do fu
 // turnBegins remembers where the branch was when the agent was asked: what appears
 // after it, until the turn ends, is the agent's. The hook waits only for that
 // commit; the rest waits for the branches' git without it.
-func (b *branches) turnBegins(ctx context.Context, m missionRecord) {
+func (b *branches) turnBegins(ctx context.Context, m missions.Record) {
 	tip, ok := b.tipNow(ctx, m)
 	if !ok {
 		return
@@ -355,7 +356,7 @@ func (b *branches) turnBegins(ctx context.Context, m missionRecord) {
 
 // toolEnds remembers the branch's commit when a tool of the agent ended in a
 // turn: what was committed up to there is the agent's, even if no Stop comes.
-func (b *branches) toolEnds(ctx context.Context, m missionRecord) {
+func (b *branches) toolEnds(ctx context.Context, m missions.Record) {
 	tip, ok := b.tipNow(ctx, m)
 	if !ok {
 		return
@@ -379,7 +380,7 @@ func (b *branches) toolEnds(ctx context.Context, m missionRecord) {
 }
 
 // turnEnds reports the branch when the turn made a commit.
-func (b *branches) turnEnds(ctx context.Context, m missionRecord) {
+func (b *branches) turnEnds(ctx context.Context, m missions.Record) {
 	tip, ok := b.tipNow(ctx, m)
 	if !ok {
 		return
@@ -392,7 +393,7 @@ func (b *branches) turnEnds(ctx context.Context, m missionRecord) {
 
 // tipNow is the commit of m's branch, read for a hook without the branches'
 // lock; false when m has no branch or git does not say.
-func (b *branches) tipNow(ctx context.Context, m missionRecord) (string, bool) {
+func (b *branches) tipNow(ctx context.Context, m missions.Record) (string, bool) {
 	r := &branchRecord{Name: cmp.Or(m.SpecID, m.ID), Repo: b.projects.Dir(m.Project)}
 	if m.Dir == "" || r.Repo == "" || !projects.ValidName(r.Name) {
 		return "", false
@@ -415,7 +416,7 @@ func (b *branches) tipNow(ctx context.Context, m missionRecord) (string, bool) {
 // open made only what its tools left (D27, as for a lost Stop): what came after
 // its last tool is outside. It comes after what the mission's hooks left, and
 // before what the next mission of the branch does, which it does not see.
-func (b *branches) missionEnds(ctx context.Context, m missionRecord) {
+func (b *branches) missionEnds(ctx context.Context, m missions.Record) {
 	tip, ok := b.tipNow(ctx, m)
 
 	b.later(ctx, func(ctx context.Context) {
@@ -630,7 +631,7 @@ func (b *branches) restart(ctx context.Context) {
 
 func (b *branches) restartOne(ctx context.Context, r *branchRecord) error {
 	for id := range r.Turns {
-		if !b.missions.lives(id) {
+		if !b.missions.Lives(id) {
 			delete(r.Turns, id) // its turn ended with it, unseen: what it made is outside
 			delete(r.Seen, id)
 		}
@@ -677,12 +678,12 @@ func (b *branches) settle(ctx context.Context, c *hostpb.BranchSettled) ledger.O
 
 	commit := c.GetCommit()
 	if _, err := projects.Git(ctx, r.Repo, "rev-parse", "--verify", "--quiet", commit+"^{commit}"); err != nil {
-		return refused(fmt.Errorf("this clone has no commit %q", commit))
+		return ledger.Refused(fmt.Errorf("this clone has no commit %q", commit))
 	}
 
 	if !c.GetDropped() {
 		if _, err := projects.Git(ctx, r.Repo, "update-ref", gitHubPrefix+r.branch(), commit); err != nil {
-			return outcomeOf(err)
+			return ledger.OutcomeOf(err)
 		}
 	}
 
@@ -693,7 +694,7 @@ func (b *branches) settle(ctx context.Context, c *hostpb.BranchSettled) ledger.O
 		err = b.write(r)
 	}
 
-	return outcomeOf(err)
+	return ledger.OutcomeOf(err)
 }
 
 // closed is the hub's word that specs were closed on the Mac.
@@ -736,7 +737,7 @@ func (b *branches) sweep(ctx context.Context, r *branchRecord) error {
 		return nil
 	}
 
-	if b.missions.busy(r.Project, r.Name) {
+	if b.missions.Busy(r.Project, r.Name) {
 		return nil
 	}
 

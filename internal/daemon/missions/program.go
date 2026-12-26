@@ -1,4 +1,4 @@
-package daemon
+package missions
 
 import (
 	"bytes"
@@ -194,17 +194,17 @@ func statStart(raw []byte) string {
 	return fields[19]
 }
 
-func (s *missions) machine() Machine { return cmp.Or[Machine](s.launcher.Machine, OSMachine{}) }
+func (s *Manager) machine() Machine { return cmp.Or[Machine](s.launcher.Machine, OSMachine{}) }
 
 // identify asks Rex for the process the pane started and keeps who it is. Only then
 // is the mission called running. The caller holds m.changing; it is let go between
 // the questions, so a Stop does not wait for them, and what changed meanwhile wins.
-func (s *missions) identify(ctx context.Context, m *mission) ledger.Outcome {
+func (s *Manager) identify(ctx context.Context, m *Mission) ledger.Outcome {
 	m.identifying.Store(true)
 	defer m.identifying.Store(false)
 
 	for try := 1; ; try++ {
-		rec := s.record(m)
+		rec := s.RecordOf(m)
 		if rec.Status != domain.MissionStatusLaunching || rec.Handle == nil {
 			return ledger.Outcome{State: ledger.StateDone} // stopped meanwhile
 		}
@@ -222,14 +222,14 @@ func (s *missions) identify(ctx context.Context, m *mission) ledger.Outcome {
 			if start, err := s.machine().Started(ctx, res.Child.PID); err == nil && start != "" {
 				p := program{Boot: rec.Program.Boot, PID: res.Child.PID, Start: start, Name: res.Child.Name}
 
-				s.change(m, func(r *missionRecord) { r.Status, r.Note, r.Program = domain.MissionStatusRunning, "", &p })
+				s.change(m, func(r *Record) { r.Status, r.Note, r.Program = domain.MissionStatusRunning, "", &p })
 
 				return ledger.Outcome{State: ledger.StateDone}
 			}
 		}
 
 		if try >= identifyTries {
-			s.change(m, func(r *missionRecord) { r.Note = domain.HostNoteUncertain })
+			s.change(m, func(r *Record) { r.Note = domain.HostNoteUncertain })
 
 			return ledger.Outcome{State: ledger.StateUncertain, Reason: reasonNoProgram}
 		}
@@ -240,32 +240,32 @@ func (s *missions) identify(ctx context.Context, m *mission) ledger.Outcome {
 	}
 }
 
-func (s *missions) poll() time.Duration { return cmp.Or(s.launcher.Poll, defaultPoll) }
+func (s *Manager) poll() time.Duration { return cmp.Or(s.launcher.Poll, defaultPoll) }
 
 // adopt takes up a mission whose launch was cut after Rex answered and before the
 // program was known: the pane's process counts only on the same boot and with the
 // name of the profile's program. Anything else leaves it uncertain.
-func (s *missions) adopt(ctx context.Context, m *mission, res domain.InspectResult) {
-	rec := s.record(m)
+func (s *Manager) adopt(ctx context.Context, m *Mission, res domain.InspectResult) {
+	rec := s.RecordOf(m)
 	boot, err := s.machine().Boot(ctx)
 
 	if err == nil && rec.Program != nil && boot == rec.Program.Boot && res.Child != nil && s.isProgramOf(rec.Profile, res.Child) {
 		if start, err := s.machine().Started(ctx, res.Child.PID); err == nil && start != "" {
 			p := program{Boot: boot, PID: res.Child.PID, Start: start, Name: res.Child.Name}
 
-			s.change(m, func(r *missionRecord) { r.Status, r.Note, r.Program = domain.MissionStatusRunning, "", &p })
+			s.change(m, func(r *Record) { r.Status, r.Note, r.Program = domain.MissionStatusRunning, "", &p })
 
 			return
 		}
 	}
 
 	if rec.Note != domain.HostNoteUncertain {
-		s.change(m, func(r *missionRecord) { r.Note = domain.HostNoteUncertain })
+		s.change(m, func(r *Record) { r.Note = domain.HostNoteUncertain })
 	}
 }
 
 // isProgramOf is true when the process is the program the profile runs.
-func (s *missions) isProgramOf(profile string, c *domain.InspectChild) bool {
+func (s *Manager) isProgramOf(profile string, c *domain.InspectChild) bool {
 	if s.launcher.Profiles == nil {
 		return false
 	}
@@ -288,7 +288,7 @@ func (s *missions) isProgramOf(profile string, c *domain.InspectChild) bool {
 
 // verify compares the pane's process with the one launched. It returns why it is
 // another, or "" when it is the same.
-func (s *missions) verify(ctx context.Context, rec missionRecord, child *domain.InspectChild, deep bool) string {
+func (s *Manager) verify(ctx context.Context, rec Record, child *domain.InspectChild, deep bool) string {
 	if !rec.Program.known() {
 		return reasonProgramGone
 	}
@@ -319,7 +319,7 @@ func (s *missions) verify(ctx context.Context, rec missionRecord, child *domain.
 }
 
 // reasonOf is why a mission's pane is gone: the machine restarted, or only Rex.
-func reasonOf(rec missionRecord, boot string) string {
+func reasonOf(rec Record, boot string) string {
 	if rec.Program != nil && boot != "" && rec.Program.Boot != "" && rec.Program.Boot != boot {
 		return reasonRestarted
 	}
@@ -327,19 +327,19 @@ func reasonOf(rec missionRecord, boot string) string {
 	return ""
 }
 
-// listed is what the hub compares with its own list at each connect: the missions
+// Listed is what the hub compares with its own list at each connect: the missions
 // that live or may, and those whose end it has not heard yet.
-func (s *missions) listed(waits func(id string) bool) []*hostpb.HostMission {
+func (s *Manager) Listed(waits func(id string) bool) []*hostpb.HostMission {
 	var out []*hostpb.HostMission
 
-	for _, m := range s.list() {
-		rec := s.record(m)
-		if !rec.live() && !s.spool.Holds(rec.Report) && !waits(rec.ID) {
+	for _, m := range s.List() {
+		rec := s.RecordOf(m)
+		if !rec.Live() && !s.spool.Holds(rec.Report) && !waits(rec.ID) {
 			continue
 		}
 
 		status := rec.Status
-		if rec.live() && rec.Note == domain.HostNoteUncertain {
+		if rec.Live() && rec.Note == domain.HostNoteUncertain {
 			status = domain.HostNoteUncertain
 		}
 
@@ -350,4 +350,14 @@ func (s *missions) listed(waits func(id string) bool) []*hostpb.HostMission {
 	}
 
 	return out
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }

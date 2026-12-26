@@ -39,6 +39,18 @@ type Outcome struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// Refused is the outcome of a command that cannot be done, with the error as its reason.
+func Refused(err error) Outcome { return Outcome{State: StateRefused, Reason: err.Error()} }
+
+// OutcomeOf is done for a nil error, and refused for any other.
+func OutcomeOf(err error) Outcome {
+	if err != nil {
+		return Refused(err)
+	}
+
+	return Outcome{State: StateDone}
+}
+
 // Ledger remembers the hub's commands, so that each runs at most once however
 // often the hub sends it. Every step is on the disk before the next is taken.
 type Ledger struct {

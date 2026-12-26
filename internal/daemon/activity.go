@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/daemon/missions"
 	"github.com/mkubasz/agentink/internal/daemon/projects"
 	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -23,7 +24,7 @@ var errNoMission = errors.New("no such mission on this machine")
 // handleActivity takes what an agent's hook saw, with the hub's own check: a record
 // the hub would refuse is refused here, where the hook runs.
 func (d *Daemon) handleActivity(w http.ResponseWriter, r *http.Request) {
-	m := d.missions.find(r.PathValue("id"))
+	m := d.missions.Find(r.PathValue("id"))
 	if m == nil {
 		httpapi.WriteError(w, http.StatusNotFound, errNoMission)
 
@@ -43,9 +44,9 @@ func (d *Daemon) handleActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d.missions.follow(r.Context(), r.PathValue("id"), peerOf(r.Context()))
+	d.missions.Follow(r.Context(), r.PathValue("id"), peerOf(r.Context()))
 
-	mission := d.missions.record(m)
+	mission := d.missions.RecordOf(m)
 
 	switch rec.Kind {
 	case api.ActivityPrompt:
@@ -66,7 +67,7 @@ func (d *Daemon) handleActivity(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (d *Daemon) keepActivity(m missionRecord, rec api.MissionActivity) error {
+func (d *Daemon) keepActivity(m missions.Record, rec api.MissionActivity) error {
 	rec.MissionID, rec.Project = m.ID, m.Project
 
 	payload, err := json.Marshal(rec)
@@ -92,28 +93,28 @@ func (d *Daemon) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	m := d.missions.find(req.MissionID)
+	m := d.missions.Find(req.MissionID)
 	if m == nil {
 		httpapi.WriteError(w, http.StatusNotFound, errNoMission)
 
 		return
 	}
 
-	d.missions.follow(r.Context(), req.MissionID, peerOf(r.Context()))
+	d.missions.Follow(r.Context(), req.MissionID, peerOf(r.Context()))
 
-	v := viewOf(d.missions.record(m))
+	v := viewOf(d.missions.RecordOf(m))
 	httpapi.WriteJSON(w, http.StatusOK, api.RegisterMissionResponse{MissionID: v.MissionID, Project: v.Project, Mission: v})
 }
 
 func (d *Daemon) handleMissions(w http.ResponseWriter, r *http.Request) {
 	q, out := r.URL.Query(), []api.MissionView{}
 
-	for _, m := range slices.Backward(d.missions.list()) {
-		rec := d.missions.record(m)
+	for _, m := range slices.Backward(d.missions.List()) {
+		rec := d.missions.RecordOf(m)
 		status, project := q.Get("status"), q.Get("project")
 
 		if (project == "" || project == rec.Project) &&
-			(status == "" || status == rec.Status || (status == "active" && rec.live())) {
+			(status == "" || status == rec.Status || (status == "active" && rec.Live())) {
 			out = append(out, viewOf(rec))
 		}
 	}
@@ -122,18 +123,18 @@ func (d *Daemon) handleMissions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) handleMission(w http.ResponseWriter, r *http.Request) {
-	m := d.missions.find(r.PathValue("id"))
+	m := d.missions.Find(r.PathValue("id"))
 	if m == nil {
 		httpapi.WriteError(w, http.StatusNotFound, errNoMission)
 
 		return
 	}
 
-	httpapi.WriteJSON(w, http.StatusOK, viewOf(d.missions.record(m)))
+	httpapi.WriteJSON(w, http.StatusOK, viewOf(d.missions.RecordOf(m)))
 }
 
 // viewOf shows a mission to `agentink-cli` on this machine, where its directory is.
-func viewOf(r missionRecord) api.MissionView {
+func viewOf(r missions.Record) api.MissionView {
 	v := api.MissionView{
 		MissionID: r.ID, Project: r.Project, Cwd: r.Dir, SpecID: r.SpecID, Workflow: r.Workflow, Profile: r.Profile, Model: r.Model,
 		Effort: r.Effort, RuntimeKind: domain.RuntimeKindRex, Status: r.Status, HostNote: r.Note, Reason: r.Reason, ExitCode: r.ExitCode,
@@ -144,7 +145,7 @@ func viewOf(r missionRecord) api.MissionView {
 		v.Handle = maps.Clone(r.Handle.Data)
 	}
 
-	if !r.live() {
+	if !r.Live() {
 		v.FinishedAt = &r.Changed
 	}
 

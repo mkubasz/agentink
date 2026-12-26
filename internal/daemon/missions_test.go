@@ -23,6 +23,7 @@ import (
 	agents "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/missions"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
@@ -270,12 +271,12 @@ func (f *fakeRex) ended() []string {
 	return slices.Clone(f.stopped)
 }
 
-func launcher(rex agents.Runtime) daemon.Launcher {
+func launcher(rex agents.Runtime) missions.Launcher {
 	return launcherOn(rex, newMachine())
 }
 
-func launcherOn(rex agents.Runtime, machine daemon.Machine) daemon.Launcher {
-	return daemon.Launcher{
+func launcherOn(rex agents.Runtime, machine missions.Machine) missions.Launcher {
+	return missions.Launcher{
 		Runtime: rex, Profiles: agents.DefaultProfilesCatalog(), Skills: agents.EmptySkillsCatalog(nil),
 		InkBin: "/home/ola/bin/agentink-cli", Poll: 20 * time.Millisecond, Machine: machine,
 	}

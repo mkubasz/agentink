@@ -16,7 +16,9 @@ import (
 	"google.golang.org/grpc/connectivity"
 
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/missions"
 	"github.com/mkubasz/agentink/internal/daemon/projects"
+	"github.com/mkubasz/agentink/internal/daemon/questions"
 	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
@@ -45,7 +47,7 @@ type Config struct {
 	Version  string
 	Limit    int
 	Spool    int64 // bytes the spool may take before activity goes; 0 is spool.DefaultSpoolLimit
-	Launcher Launcher
+	Launcher missions.Launcher
 	Executor Executor // instead of the missions of Launcher
 	Protocol int      // 0 is this build's
 	Now      func() time.Time
@@ -71,8 +73,8 @@ type Daemon struct {
 	ledger    *ledger.Ledger
 	runner    *runner
 	projects  *projects.Registry
-	missions  *missions
-	questions *questions
+	missions  *missions.Manager
+	questions *questions.Store
 	branches  *branches
 	// withdrawing keeps two withdrawals of a question from both reaching the spool.
 	withdrawing sync.Mutex
@@ -151,7 +153,7 @@ func (d *Daemon) defaults() {
 	}
 }
 
-func (d *Daemon) load(launcher Launcher, exec Executor) error {
+func (d *Daemon) load(launcher missions.Launcher, exec Executor) error {
 	raw, err := os.ReadFile(hubPath(d.dataDir))
 	if err == nil {
 		err = json.Unmarshal(raw, &d.known)
@@ -169,12 +171,12 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 		d.spool.SetLimit(d.spoolCap)
 	}
 
-	if d.questions, err = openQuestions(d.dataDir, d.now, d.logger); err != nil {
+	if d.questions, err = questions.Open(d.dataDir, d.now, d.logger); err != nil {
 		return err
 	}
 
-	d.questions.reconcile(d.spool)
-	d.spool.OnTold(d.questions.told)
+	d.questions.Reconcile(d.spool)
+	d.spool.OnTold(d.questions.Told)
 
 	if d.ledger, err = ledger.OpenLedger(d.dataDir); err != nil {
 		return err
@@ -184,8 +186,11 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 		return err
 	}
 
-	d.missions, err = openMissions(&missions{
-		socket: d.socket, limit: d.limit, launcher: launcher, projects: d.projects, spool: d.spool, now: d.now, logger: d.logger,
+	// The missions end into the branches, which are opened after them.
+	onEnd := func(r missions.Record) { d.branches.missionEnds(context.Background(), r) }
+
+	d.missions, err = missions.Open(missions.Config{
+		Socket: d.socket, Limit: d.limit, Launcher: launcher, Projects: d.projects, Spool: d.spool, Now: d.now, Logger: d.logger, OnEnd: onEnd,
 	}, d.dataDir)
 	if err != nil {
 		return err
@@ -197,8 +202,6 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 	if err != nil {
 		return err
 	}
-
-	d.missions.onEnd = func(r missionRecord) { d.branches.missionEnds(context.Background(), r) }
 
 	switch {
 	case exec != nil:
@@ -262,7 +265,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	var watching sync.WaitGroup
 
-	watching.Go(func() { d.missions.watch(ctx) })
+	watching.Go(func() { d.missions.Watch(ctx) })
 	watching.Go(func() { d.branches.keep(ctx) })
 	watching.Go(func() { d.branches.follow(ctx, stop) })
 

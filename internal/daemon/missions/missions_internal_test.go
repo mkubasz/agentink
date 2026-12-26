@@ -1,4 +1,4 @@
-package daemon
+package missions
 
 import (
 	"errors"
@@ -12,10 +12,10 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
 
-func missionsIn(t *testing.T, dir string) *missions {
+func missionsIn(t *testing.T, dir string) *Manager {
 	t.Helper()
 
-	s, err := openMissions(&missions{limit: 2, now: time.Now, logger: slog.New(slog.DiscardHandler)}, dir)
+	s, err := Open(Config{Limit: 2, Now: time.Now, Logger: slog.New(slog.DiscardHandler)}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,8 +38,8 @@ func TestMissions_StopBeforeCommitStartsNoAgent(t *testing.T) {
 
 	s.askToStop(&hostpb.Stop{MissionId: "m1", Project: "agentink"})
 
-	if err := s.commit(m, "boot-1"); !errors.Is(err, errStopped) || !quit || s.record(m).Asked {
-		t.Fatalf("commit after a stop: %v, cut %v, %+v", err, quit, s.record(m))
+	if err := s.commit(m, "boot-1"); !errors.Is(err, errStopped) || !quit || s.RecordOf(m).Asked {
+		t.Fatalf("commit after a stop: %v, cut %v, %+v", err, quit, s.RecordOf(m))
 	}
 }
 
@@ -57,7 +57,7 @@ func TestMissions_ForgetsTheOldest(t *testing.T) {
 
 	start := time.Now().UTC()
 	add := func(id, status string, after int, told bool) {
-		m := &mission{rec: missionRecord{ID: id, Status: status, Told: told, Changed: start.Add(time.Duration(after) * time.Second)}}
+		m := &Mission{rec: Record{ID: id, Status: status, Told: told, Changed: start.Add(time.Duration(after) * time.Second)}}
 		s.all[id] = m
 
 		if err := s.write(&m.rec); err != nil {
@@ -75,7 +75,7 @@ func TestMissions_ForgetsTheOldest(t *testing.T) {
 	s.trim()
 
 	for id, want := range map[string]bool{"lives": true, "untold": true, "m0": false, "m1": false, "m2": true} {
-		if (s.find(id) != nil) != want {
+		if (s.Find(id) != nil) != want {
 			t.Errorf("%s is known: %v, want %v", id, !want, want)
 		}
 	}
