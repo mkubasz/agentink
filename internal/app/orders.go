@@ -11,6 +11,7 @@ import (
 
 	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
 	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
+	ordersmodule "github.com/mkubasz/agentink/internal/orders/module"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -43,6 +44,7 @@ func (a *App) initOrders() error {
 		DefaultMode: evalMode,
 		OnChanged:   a.notifyOrdersUpdated,
 	})
+	a.ordersModule = ordersmodule.New(ordersmodule.Deps{Handler: a.ordersHandler, Guard: a.launchGuard})
 
 	return nil
 }
@@ -99,18 +101,6 @@ func (a *App) notifySpecsRescanned(project string) {
 		Type:    watchspecs.EventSpecsRescanned,
 		Project: project,
 		At:      now.UTC(),
-	})
-}
-
-func (a *App) registerOrdersRoutes(mux *http.ServeMux, guard bool) {
-	if !guard {
-		a.ordersHandler.RegisterRoutes(mux, nil)
-
-		return
-	}
-
-	a.ordersHandler.RegisterRoutes(mux, func(next http.Handler) http.Handler {
-		return a.launchGuard(next)
 	})
 }
 
