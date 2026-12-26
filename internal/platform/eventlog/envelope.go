@@ -28,6 +28,19 @@ type Envelope struct {
 	Data          json.RawMessage `json:"data,omitempty"`
 	CausationID   string          `json:"causation_id,omitempty"`
 	CorrelationID string          `json:"correlation_id,omitempty"`
+	// SchemaVersion is the payload version (ADR 0053). Zero means the line had
+	// none, which is version 1; versions 0 and 1 are never written, so old
+	// lines and new v1 lines stay byte-identical.
+	SchemaVersion int `json:"schema_version,omitempty"`
+}
+
+// Version is the effective payload version: an absent field is version 1.
+func (e Envelope) Version() int {
+	if e.SchemaVersion < 1 {
+		return 1
+	}
+
+	return e.SchemaVersion
 }
 
 // wire is the on-disk shape: the same fields with At as a string.
@@ -41,6 +54,7 @@ type wire struct {
 	Data          json.RawMessage `json:"data,omitempty"`
 	CausationID   string          `json:"causation_id,omitempty"`
 	CorrelationID string          `json:"correlation_id,omitempty"`
+	SchemaVersion int             `json:"schema_version,omitempty"`
 }
 
 // Validate reports the first missing required field.
@@ -58,6 +72,8 @@ func (e Envelope) Validate() error {
 		return fmt.Errorf("%w: missing subject", ErrInvalidEnvelope)
 	case e.Rev < 0:
 		return fmt.Errorf("%w: negative rev", ErrInvalidEnvelope)
+	case e.SchemaVersion < 0:
+		return fmt.Errorf("%w: negative schema_version", ErrInvalidEnvelope)
 	}
 
 	return nil
@@ -75,6 +91,9 @@ func (e Envelope) MarshalJSON() ([]byte, error) {
 		Data:          e.Data,
 		CausationID:   e.CausationID,
 		CorrelationID: e.CorrelationID,
+	}
+	if e.SchemaVersion > 1 {
+		w.SchemaVersion = e.SchemaVersion
 	}
 
 	b, err := json.Marshal(w)
@@ -107,6 +126,7 @@ func (e *Envelope) UnmarshalJSON(b []byte) error {
 		Data:          w.Data,
 		CausationID:   w.CausationID,
 		CorrelationID: w.CorrelationID,
+		SchemaVersion: w.SchemaVersion,
 	}
 
 	return nil

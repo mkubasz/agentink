@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/hosts/v1/host-projects-set.schema.json",
+  "title": "HostProjectsSet data",
+  "description": "The whole list of projects a machine serves. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "name",
+    "projects"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "x-event-type": "HostProjectsSet"
+}

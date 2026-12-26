@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/inbox/v1/answer-batch-confirmed.schema.json",
+  "title": "AnswerBatchConfirmed data",
+  "description": "Summary after N AnswerConfirmed events of one batch. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "batch_id",
+    "question_ids"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "batch_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "question_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "round_id": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "x-event-type": "AnswerBatchConfirmed"
+}

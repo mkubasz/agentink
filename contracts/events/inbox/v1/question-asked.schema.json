@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/inbox/v1/question-asked.schema.json",
+  "title": "QuestionAsked data",
+  "description": "The question as the agent gave it, and the hash that defines its revision. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "question",
+    "content_hash"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "question": {
+      "$ref": "https://agentink.local/contracts/question.schema.json"
+    },
+    "content_hash": {
+      "type": "string",
+      "minLength": 1
+    },
+    "host": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "x-event-type": "QuestionAsked"
+}

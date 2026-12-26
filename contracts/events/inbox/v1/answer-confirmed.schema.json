@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/inbox/v1/answer-confirmed.schema.json",
+  "title": "AnswerConfirmed data",
+  "description": "The confirmed answer document (contracts/answer.schema.json). Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "x-event-type": "AnswerConfirmed",
+  "$ref": "https://agentink.local/contracts/answer.schema.json"
+}

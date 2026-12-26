@@ -1,0 +1,12 @@
+GET /v1/inbox?status=all
+[{"question_id":"01JBQ4P9V7G3ZK8XW2M5N6C7D8","project":"shop","rev":1,"kind":"decision","title":"Which printer does the label go to?","critical":false,"status":"delivered","asked_at":"2026-11-01T09:00:00.123Z"}]
+
+GET /v1/hosts
+{"hosts":[]}
+
+GET /v1/projects
+[]
+
+GET /v1/missions
+[{"mission_id":"01JBQ4PB2D6G0J3K4M5N6P7Q8S","project":"agentink","profile":"agy","runtime_kind":"rex","status":"queued","created_at":"2026-12-15T19:05:00Z","updated_at":"2026-12-15T19:05:00Z","waits_for":{"reason":"launching_off"},"activity_state":"awaiting_permission","activity_tool":"Bash","activity_since":"2026-12-15T19:05:59.512Z","wait_keys":[{"key":"1","label":"1 · Yes, run","tone":"primary","answers":true},{"key":"2","label":"2 · Always (session)","tone":"quiet","answers":true},{"key":"3","label":"3 · Always (persist)","tone":"quiet","answers":true},{"key":"4","label":"4 · No, cancel","tone":"danger","answers":true},{"key":"escape","label":"Esc","tone":"quiet","answers":true}],"inbox_at":"2026-12-15T19:05:59.512Z"}]
+

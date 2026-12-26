@@ -127,7 +127,7 @@ A phase is merged only when every earlier test still passes unchanged.
   the reasons are in `docs/architecture/modular-hub.md`.
 - [ ] **4. Split the DTOs.** Per-context view types next to the transport; `platform/api` keeps envelopes and
   errors. JSON stays byte-identical (golden tables).
-- [ ] **5. Event contracts.** `schema_version`, `contracts/events/<context>/v1`, upcasters, golden-file tests,
+- [x] **5. Event contracts.** `schema_version`, `contracts/events/<context>/v1`, upcasters, golden-file tests,
   a startup check that rejects an unknown newer version. `just race`.
 - [ ] **6. Outbox and process managers.** Intents recorded in the stream; an idempotent executor with the
   event ID as key; the answer delivery and the mission review flows as explicit state machines. A crash test
@@ -157,3 +157,4 @@ A phase is merged only when every earlier test still passes unchanged.
   spec, ADR 0052 and 0053 and the architecture note before any code.
 - 2026-12-26 — owner answered Q1 B, Q2 A, Q3 A, Q4 A. Scope is all phases 0 to 8 (outbox and process managers included, not deferred to INK-25); trial context `inbox`; event contracts frozen now with `schema_version` and golden files; integration events and consumer-side ports allowed. Phase 6 stays last among the behaviour-changing steps and needs `just race` and `just e2e`.
 - 2026-12-26 — phases 0 to 2 built on `develop`: golden route and SSE tables, `platform/module`, and modules for `inbox`, `orders`, `knowledge`, `steward`, `projects`, `specflow`, `hosts`, `agents`, `scout`, `worlds` and `ink` (four parallel worktrees, merged). `internal/app` went from about 6,700 to 6,470 non-test lines and from 122 to 106 methods; only 13 `Handle` calls remain there. Full `just gate` passed. Known gaps: the route scanner reads literal `Handle` calls only, so four review write routes registered through a table are not pinned (pin them in a separate `-update-routes` step); `pages`, `web` and `sandboxes` keep their own wiring.
+- 2026-12-26 — phase 5 built: optional `schema_version` and `eventlog.Upcasters`; `Store.CheckVersions` refuses a newer log at start without touching it; `contracts/events/<context>/v1` schemas and golden files for the inbox, pages, specflow and hosts events; a replay-equivalence test (the snapshot matches the pre-phase code). Agents mission and review events are not covered yet (phase 3 moves their types).

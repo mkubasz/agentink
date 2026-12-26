@@ -186,3 +186,15 @@ Where the plan's names changed, and why:
 - `profiles` also holds the skills config (it shares `maxConfigBytes`), and `rex` and `observed` are split out of `runtime` because they sit above `mission` and `activity`.
 - Three small helpers moved down so that no package imports one above it: `keyEscape` and `withBoundedTimeout` (from `rex_launch.go`) now live in `runtime` and are exported; four unexported telemetry helpers used by `rex` were exported.
 - Exported names that now stutter with their package (`mission.MissionQueuedData`, `rex.RexRuntime`, ...) kept their names, carry `//nolint:revive`, and are a rename follow-up.
+
+## Event contracts (phase 5)
+
+The rules of ADR 0053 as built. Details of the version mechanism are in [event-versioning.md](event-versioning.md).
+
+- `eventlog.Envelope` has an optional `schema_version`. A line without it is version 1; versions 0 and 1 are never written, so every existing `events.jsonl` and every new v1 line is byte-identical to before.
+- `eventlog.Upcasters` is the registry of pure steps from version n to n+1. `Store.ReplayAll` applies it on read; logs are never rewritten. The registry is empty today because no event has a second version yet.
+- `Store.CheckVersions` reads every log without writing and fails with a typed `*eventlog.VersionError` (`errors.Is(err, ErrUnknownVersion)`) on the first event newer than the registry knows. `openHubStores` calls it before anything else, so `app.New` returns the error and the hub does not start; the file is untouched.
+- `contracts/events/<context>/v1/<event>.schema.json` describes the `data` of the integration events other contexts consume: `QuestionAsked`, `AnswerConfirmed`, `AnswerBatchConfirmed` (inbox), `PageRendered` (pages), `SpecChanged` (specflow), `HostJoined`, `HostRevoked`, `HostAddressSet`, `HostProjectsSet` (hosts). Schemas are validated, not generated (ADR 0008) and use `additionalProperties: false`.
+- Each of those events has a golden test in its owning context (`internal/platform/eventgolden.Check`): it validates the payload against the schema and compares it byte for byte with `testdata/<event>.golden.json`. `UPDATE_EVENT_GOLDEN=1` rewrites a golden file; doing so is only legitimate together with a new schema version and an upcaster.
+- `internal/app/event_replay_test.go` replays a fixture log without `schema_version` and compares the read routes with a golden snapshot; the same snapshot was produced by the code before this phase.
+- Not yet covered: the mission and review events of `agents` (their types are being moved by phase 3) and the events of `projects`; add schemas for them when those packages settle.
