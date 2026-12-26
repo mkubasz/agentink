@@ -18,6 +18,7 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	agentsmodule "github.com/mkubasz/agentink/internal/agents/module"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/agents/reviewchanges"
@@ -86,6 +87,7 @@ type App struct {
 	inbox                *inboxdomain.Inbox
 	questions            *inboxdomain.Questions
 	inboxModule          *inboxmodule.Module
+	agentsModule         *agentsmodule.Module
 	devices              *inkdomain.Devices
 	pages                *inkdomain.Pages
 	agentRefs            *agentsdomain.Refs
@@ -212,6 +214,23 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		},
 	})
 	a.inbox, a.questions = a.inboxModule.Inbox(), a.inboxModule.Questions()
+	a.agentsModule = agentsmodule.New(agentsmodule.Deps{
+		Guard:         a.launchGuard,
+		LaunchEnabled: a.cfg.EnableAgentLaunch,
+		Refs:          a.agentRefs, Missions: a.missions, Reviews: a.reviews,
+		Bus:            a.bus,
+		LastLook:       a.lastLookAtChanges,
+		MissionChanges: http.HandlerFunc(a.handleMissionChanges),
+		Files: agentsmodule.FileHandlers{
+			Upload:         http.HandlerFunc(a.handleUploadAttachment),
+			Attachment:     http.HandlerFunc(a.handleGetAttachment),
+			Content:        http.HandlerFunc(a.handleGetFileContent),
+			Search:         http.HandlerFunc(a.handleSearchFiles),
+			PickFolder:     http.HandlerFunc(a.handlePickFolder),
+			InstallProject: http.HandlerFunc(a.handleInstallProject),
+		},
+		Resume: http.HandlerFunc(a.handleMissionResume),
+	})
 	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
 	a.worldSel = worldsdomain.NewSelection()
 	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
@@ -316,9 +335,7 @@ func (a *App) subscribeProjections() {
 	a.inboxModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
 	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
-	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
-	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
-	a.bus.Subscribe("agents.reviews", func(_ context.Context, e eventlog.Envelope) error { return a.reviews.Apply(e) })
+	a.agentsModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("scout.expeditions", func(_ context.Context, e eventlog.Envelope) error { return a.scoutExps.Apply(e) })
 	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
 		if err := a.duck.ApplyEvent(ctx, e); err != nil {
@@ -518,6 +535,34 @@ func (a *App) obsidianBackup() *obsidianbackup.Options {
 	return &obsidianbackup.Options{Vault: a.cfg.ObsidianVault, Obsidian: a.cfg.ObsidianBin, Logger: a.logger}
 }
 
+// attachAgents hands the slices built so far to the agents module and lets it
+// register their reactions. It runs where those reactions always were, after
+// the dispatcher and the review courier exist, so the order on the bus holds.
+func (a *App) attachAgents() {
+	s := agentsmodule.Slices{
+		Deliver:       a.deliver,
+		ReviewChanges: a.reviewChanges,
+		Dispatch:      a.dispatch,
+		RecordChanges: a.recordChanges,
+
+		RecordActivity: a.recordActivity,
+		DeleteActivity: a.deleteActivity,
+		ActivityLive:   a.activityLive,
+	}
+
+	// A nil *Worker in an interface is not nil, so only set what exists.
+	if a.watchMissions != nil {
+		s.Watch = a.watchMissions
+	}
+
+	if a.branches != nil {
+		s.Branches = a.branches
+	}
+
+	a.agentsModule.Attach(s)
+	a.agentsModule.RegisterReactions(a.bus)
+}
+
 // wireOptionalWorkers starts Obsidian backup and Rex delivery only when
 // explicitly enabled; empty config values stay off for isolated tests.
 func (a *App) wireOptionalWorkers() {
@@ -530,7 +575,6 @@ func (a *App) wireOptionalWorkers() {
 		Hosts:  hostAnswers{a},
 		Logger: a.logger,
 	})
-	a.bus.React("agents.deliveranswer", a.deliver.Handle, agentsdomain.EventConfirmed, agentsdomain.EventBatchConfirmed)
 
 	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
 		if a.cfg.EnableAgentLaunch {
@@ -545,7 +589,6 @@ func (a *App) wireOptionalWorkers() {
 				Logger:             a.logger,
 				OnTelemetryChanged: a.notifyMissionRuntime,
 			})
-			a.bus.React("agents.watchmissions", a.watchMissions.Handle, agentsdomain.EventMissionRunning, agentsdomain.EventMissionReopened)
 		}
 	}
 
@@ -569,16 +612,11 @@ func (a *App) wireOptionalWorkers() {
 			BranchView: a.branchView(),
 		},
 	})
-	if a.cfg.EnableAgentLaunch {
-		a.bus.React("agents.dispatchmission", a.dispatch.HandleEvent, dispatchmission.WakeEvents()...)
-	}
 
 	a.reviewChanges = reviewchanges.New(reviewchanges.Options{
 		Bus: a.bus, Missions: a.missions, Reviews: a.reviews, Agent: a.dispatch, Logger: a.logger,
 	})
-	a.bus.React("agents.reviewchanges", a.reviewChanges.HandleEvent, agentsdomain.EventReviewFinished)
-	a.bus.React("agents.recordchanges", a.recordChanges.HandleEvent, agentsdomain.EventMissionLaunching, agentsdomain.EventMissionRunning,
-		agentsdomain.EventMissionReopened, agentsdomain.EventMissionFinished, agentsdomain.EventMissionFailed, agentsdomain.EventMissionStopped)
+	a.attachAgents()
 
 	var sandboxRunner scoutdomain.SandboxRunner
 	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
@@ -679,18 +717,8 @@ func (a *App) routes() {
 	a.mux.Handle("GET /v1/devices", listdevices.New(a.devices))
 	a.mux.Handle("POST /v1/devices", adddevice.New(a.bus, a.devices, nil, a.ShareURL))
 	a.mux.Handle("DELETE /v1/devices/{name}", revokedevice.New(a.bus, a.devices, nil))
-	a.mux.Handle("POST /v1/missions/preview", http.HandlerFunc(a.dispatch.HandlePreview))
-	a.mux.Handle("POST /v1/missions", http.HandlerFunc(a.dispatch.HandleLaunch))
-	a.mux.Handle("POST /v1/missions/register", http.HandlerFunc(a.dispatch.HandleRegister))
-	a.mux.Handle("POST /v1/projects/{slug}/missions/preview", http.HandlerFunc(a.dispatch.HandlePreview))
-	a.mux.Handle("POST /v1/projects/{slug}/missions", http.HandlerFunc(a.dispatch.HandleLaunch))
-	a.mux.Handle("POST /v1/missions/{id}/focus", http.HandlerFunc(a.dispatch.HandleFocus))
-	a.mux.Handle("POST /v1/missions/{id}/input", http.HandlerFunc(a.dispatch.HandleSendInput))
-	a.mux.Handle("POST /v1/missions/{id}/stop", http.HandlerFunc(a.dispatch.HandleStop))
-	a.mux.Handle("POST /v1/missions/{id}/reopen", http.HandlerFunc(a.dispatch.HandleReopen))
+	a.agentsModule.RegisterSocketRoutes(a.mux)
 	a.mux.Handle("PUT /v1/world", http.HandlerFunc(a.worldHandler.HandlePut))
-	a.mux.Handle("POST /v1/missions/{id}/requeue", http.HandlerFunc(a.dispatch.HandleRequeue))
-	a.mux.Handle("POST /v1/missions/{id}/release", http.HandlerFunc(a.dispatch.HandleRelease))
 	a.projectsModule.RegisterSocketRoutes(a.mux)
 	a.mux.Handle("POST /v1/questions/{id}/retry-delivery", http.HandlerFunc(a.handleRetryDelivery))
 	a.specflowModule.RegisterSocketRoutes(a.mux)
@@ -703,16 +731,7 @@ func (a *App) routes() {
 	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
 	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
 	a.registerSharedRoutes(a.webMux)
-	a.webMux.Handle("POST /v1/missions/preview", a.launchGuard(http.HandlerFunc(a.dispatch.HandlePreview)))
-	a.webMux.Handle("POST /v1/missions", a.launchGuard(http.HandlerFunc(a.dispatch.HandleLaunch)))
-	a.webMux.Handle("POST /v1/projects/{slug}/missions/preview", a.launchGuard(http.HandlerFunc(a.dispatch.HandlePreview)))
-	a.webMux.Handle("POST /v1/projects/{slug}/missions", a.launchGuard(http.HandlerFunc(a.dispatch.HandleLaunch)))
-	a.webMux.Handle("POST /v1/missions/{id}/focus", a.launchGuard(http.HandlerFunc(a.dispatch.HandleFocus)))
-	a.webMux.Handle("POST /v1/missions/{id}/input", a.launchGuard(http.HandlerFunc(a.dispatch.HandleSendInput)))
-	a.webMux.Handle("POST /v1/missions/{id}/stop", a.launchGuard(http.HandlerFunc(a.dispatch.HandleStop)))
-	a.webMux.Handle("POST /v1/missions/{id}/reopen", a.launchGuard(http.HandlerFunc(a.dispatch.HandleReopen)))
-	a.webMux.Handle("POST /v1/missions/{id}/requeue", a.launchGuard(http.HandlerFunc(a.dispatch.HandleRequeue)))
-	a.webMux.Handle("POST /v1/missions/{id}/release", a.launchGuard(http.HandlerFunc(a.dispatch.HandleRelease)))
+	a.agentsModule.RegisterWebRoutes(a.webMux)
 	a.webMux.Handle("PUT /v1/world", a.launchGuard(http.HandlerFunc(a.worldHandler.HandlePut)))
 	a.projectsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
 	a.webMux.Handle("POST /v1/questions/{id}/retry-delivery", a.launchGuard(http.HandlerFunc(a.handleRetryDelivery)))
@@ -722,14 +741,8 @@ func (a *App) routes() {
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
 	a.knowledgeModule.RegisterGuardedRoutes(a.webMux)
 	a.ordersModule.RegisterGuardedRoutes(a.webMux)
-	a.activityRoutes()
-	a.workspaceFileRoutes()
-	a.missionChangesRoutes()
-	a.reviewRoutes()
-	a.worktreeRoutes()
 	a.hostsModule.RegisterSocketRoutes(a.mux)
 	a.hostsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
-	a.branchRoutes()
 
 	if a.cfg.WebDir != "" {
 		a.webMux.Handle("/", web.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))
@@ -774,8 +787,7 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	a.inboxModule.RegisterRoutes(mux)
 	mux.Handle("GET /v1/events", a.sse)
 	a.specflowModule.RegisterRoutes(mux)
-	mux.Handle("GET /v1/missions", http.HandlerFunc(a.dispatch.HandleList))
-	a.registerSessionResumeRoutes(mux)
+	a.agentsModule.RegisterRoutes(mux)
 	mux.Handle("GET /v1/scout/equipment", http.HandlerFunc(a.scoutHandler.HandleListEquipment))
 	mux.Handle("GET /v1/scout/expeditions", http.HandlerFunc(a.scoutHandler.HandleListExpeditions))
 	mux.Handle("GET /v1/scout/expeditions/{id}", http.HandlerFunc(a.scoutHandler.HandleGetExpedition))
@@ -842,9 +854,12 @@ func (a *App) Close() error {
 		a.markHub(api.ActivityHubStopped)
 		a.closeRuntimeNotify()
 		a.sse.Close()
-		a.closeWorkers()
 
 		var errs []error
+
+		if err := a.closeWorkers(); err != nil {
+			errs = append(errs, err)
+		}
 
 		if err := a.inboxModule.Close(); err != nil {
 			errs = append(errs, err)
@@ -898,32 +913,17 @@ func (a *App) Close() error {
 	return a.closeErr
 }
 
-func (a *App) closeWorkers() {
+func (a *App) closeWorkers() error {
 	if a.activityLive != nil {
 		a.activityLive.Close()
 	}
 
-	if a.deliver != nil {
-		a.deliver.Close()
-	}
-
-	// Before the dispatcher: it types into and reopens sessions through it.
-	if a.reviewChanges != nil {
-		a.reviewChanges.Close()
-	}
-
-	if a.watchMissions != nil {
-		a.watchMissions.Close()
-	}
-
-	if a.dispatch != nil {
-		a.dispatch.Close()
-	}
-
-	// After what ends missions: it looks at their folders once more.
-	if a.recordChanges != nil {
-		a.recordChanges.Close()
-	}
+	// The agents module stops its workers in the order the hub needs: answer
+	// delivery, the review courier (it types into sessions through the
+	// dispatcher), the mission watcher, the dispatcher, and last the change
+	// recorder (it looks at the missions' folders once more). The relay branch
+	// worker below goes after them all, as it always did.
+	agentsErr := a.agentsModule.Close()
 
 	if a.branches != nil {
 		a.branches.Close()
@@ -932,6 +932,8 @@ func (a *App) closeWorkers() {
 	if a.scoutHandler != nil {
 		a.scoutHandler.Close()
 	}
+
+	return agentsErr
 }
 
 type specQuestionsAdapter struct {

@@ -40,30 +40,6 @@ var (
 // be compared with beside HEAD.
 var commitHashRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
-func (a *App) workspaceFileRoutes() {
-	upload := http.HandlerFunc(a.handleUploadAttachment)
-	serveAttach := http.HandlerFunc(a.handleGetAttachment)
-	fileContent := http.HandlerFunc(a.handleGetFileContent)
-	fileSearch := http.HandlerFunc(a.handleSearchFiles)
-	pickFolder := http.HandlerFunc(a.handlePickFolder)
-	installProject := http.HandlerFunc(a.handleInstallProject)
-
-	a.mux.Handle("POST /v1/attachments", upload)
-	a.mux.Handle("GET /v1/attachments/{id}/{name}", serveAttach)
-	a.mux.Handle("GET /v1/files/content", fileContent)
-	a.mux.Handle("GET /v1/files/search", fileSearch)
-	a.mux.Handle("POST /v1/system/pick-folder", pickFolder)
-	a.mux.Handle("POST /v1/projects/{slug}/install", installProject)
-
-	guard := func(h http.Handler) http.Handler { return a.launchGuard(h) }
-	a.webMux.Handle("POST /v1/attachments", guard(upload))
-	a.webMux.Handle("GET /v1/attachments/{id}/{name}", guard(serveAttach))
-	a.webMux.Handle("GET /v1/files/content", guard(fileContent))
-	a.webMux.Handle("GET /v1/files/search", guard(fileSearch))
-	a.webMux.Handle("POST /v1/system/pick-folder", guard(pickFolder))
-	a.webMux.Handle("POST /v1/projects/{slug}/install", guard(installProject))
-}
-
 func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
 	if rawPath == "" {

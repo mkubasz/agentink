@@ -17,10 +17,6 @@ import (
 
 var questionULIDRe = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
 
-func (a *App) registerSessionResumeRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /v1/missions/{id}/resume", http.HandlerFunc(a.handleMissionResume))
-}
-
 func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {

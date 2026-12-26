@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -228,40 +226,6 @@ func (a *App) expeditionEnded(id string) (time.Time, bool) {
 	default:
 		return time.Time{}, false
 	}
-}
-
-// activityRoutes: agents post over the Unix socket only; the timeline is
-// read on the socket and, on TCP, only behind LocalLaunchGuard, because it
-// holds full tool inputs and results.
-func (a *App) activityRoutes() {
-	read := http.HandlerFunc(a.recordActivity.ServeRead)
-	stream := http.HandlerFunc(a.serveActivityStream)
-
-	a.mux.Handle("POST /v1/missions/{id}/activity", a.recordActivity)
-	a.mux.Handle("GET /v1/missions/{id}/activity", read)
-	a.mux.Handle("GET /v1/missions/{id}/activity/stream", stream)
-	a.mux.Handle("DELETE /v1/missions/{id}/activity", a.deleteActivity)
-
-	guard := func(h http.Handler) http.Handler { return a.launchGuard(h) }
-	a.webMux.Handle("GET /v1/missions/{id}/activity", guard(read))
-	a.webMux.Handle("GET /v1/missions/{id}/activity/stream", guard(stream))
-	a.webMux.Handle("DELETE /v1/missions/{id}/activity", guard(a.deleteActivity))
-}
-
-// serveActivityStream is GET /v1/missions/{id}/activity/stream: the
-// activity broker, apart from the main stream, narrowed to one run. Each
-// event is a nudge (the record's seq); the timeline reads it through GET.
-func (a *App) serveActivityStream(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !activitylog.ValidID(id) {
-		httpapi.WriteError(w, http.StatusBadRequest, activitylog.ErrBadID)
-
-		return
-	}
-
-	r2 := r.Clone(r.Context())
-	r2.URL.RawQuery = url.Values{"subject": {"mission/" + id}}.Encode()
-	a.activityLive.ServeHTTP(w, r2)
 }
 
 // observe wraps the live runtime so claude, agy, and pi missions and

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"path/filepath"
 
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
@@ -37,21 +36,6 @@ func (a *App) wireBranches() error {
 	a.bus.React("hosts.relaybranch", relay.HandleEvent, hostsdomain.EventHostAddressSet)
 
 	return nil
-}
-
-// branchRoutes are the panel's buttons of a held or failed branch, on the socket
-// and behind the guard on TCP.
-func (a *App) branchRoutes() {
-	if a.branches == nil {
-		return
-	}
-
-	release, drop := http.HandlerFunc(a.branches.HandleRelease), http.HandlerFunc(a.branches.HandleDrop)
-
-	a.mux.Handle("POST /v1/missions/{id}/push/release", release)
-	a.mux.Handle("POST /v1/missions/{id}/push/drop", drop)
-	a.webMux.Handle("POST /v1/missions/{id}/push/release", a.launchGuard(release))
-	a.webMux.Handle("POST /v1/missions/{id}/push/drop", a.launchGuard(drop))
 }
 
 // branchHolder and branchView are what a launch and the list know of branches.

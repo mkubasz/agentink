@@ -7,20 +7,12 @@ import (
 	"os"
 	"sync"
 
-	"github.com/mkubasz/agentink/internal/agents/cleanworktree"
 	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
-
-// worktreeRoutes lets the owner have a mission's own directory removed (ADR 0033).
-// Only the panel does it: an agent on the socket cannot take away another's files.
-func (a *App) worktreeRoutes() {
-	clean := cleanworktree.New(cleanworktree.Options{Bus: a.bus, Missions: a.missions, LastLook: a.lastLookAtChanges})
-	a.webMux.Handle("DELETE /v1/missions/{id}/worktree", a.launchGuard(http.HandlerFunc(clean.HandleRemove)))
-}
 
 // lastLookAtChanges records what a mission changed while its files are still there. The
 // removal goes on when the page is closed, and so does the look before it.

@@ -22,6 +22,9 @@ const hostDaemon = "internal/hostd"
 // inboxModule is the first context module of INK-53 (ADR 0052).
 const inboxModule = "internal/inbox/module"
 
+// agentsModule is the agents context module (INK-53 phase 2).
+const agentsModule = "internal/agents/module"
+
 const sliceRelayBranch = "internal/hosts/relaybranch"
 
 const module = "github.com/mkubasz/agentink/"
@@ -178,6 +181,10 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"steward module to orders":      {"internal/steward/module", module + "internal/orders/manage", false},
 		"slice to own module":           {sliceAskQuestion, module + inboxModule, false},
 		"domain to own module":          {"internal/inbox/domain", module + inboxModule, false},
+		"agents module to own slice":    {agentsModule, module + "internal/agents/dispatchmission", true},
+		"agents module to own domain":   {agentsModule, module + "internal/agents/domain", true},
+		"agents module to other ctx":    {agentsModule, module + "internal/hosts/relaybranch", false},
+		"slice to agents module":        {"internal/agents/dispatchmission", module + agentsModule, false},
 		// INK-50: drivers and state stores are adapters of the sandboxes
 		// domain; only the composition root picks one, and conformance runs
 		// on the ports alone.
