@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,6 +55,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/platform/outbox"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	projectsmodule "github.com/mkubasz/agentink/internal/projects/module"
@@ -123,6 +125,7 @@ type App struct {
 	specflowModule       *specflowmodule.Module
 	scanner              *syncworkspace.Scanner
 	deliver              *deliveranswer.Worker
+	deliverOutbox        *outbox.Executor
 	ingest               *ingestink.Handler
 	share                *webdav.Handler
 	sse                  *httpapi.SSEBroker
@@ -307,6 +310,7 @@ func (a *App) wire() error {
 	}
 
 	a.resendHostAnswers(context.Background())
+	a.recoverDelivery(context.Background())
 
 	if a.branches != nil {
 		a.branches.Start()
@@ -372,6 +376,10 @@ func (a *App) subscribeProjections() {
 func (a *App) wireReactors() {
 	a.inkModule.RegisterReactions(a.bus)
 	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
+		if strings.HasPrefix(e.Type, outbox.TypePrefix) {
+			return nil // the outbox is the hub's own bookkeeping, never the panel's
+		}
+
 		msg := api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At}
 		if e.Type == agentruntime.EventDeliveryFailed {
 			msg.Reason = extractDeliveryFailedReason(e.Data)
@@ -598,13 +606,24 @@ func (a *App) attachAgents() {
 func (a *App) wireOptionalWorkers() {
 	// The answers of a machine's questions go back over the link at any config; a
 	// Rex here is woken only when one is configured.
+	a.deliverOutbox = outbox.New(outbox.Options{Kind: deliveranswer.OutboxKind, Bus: a.bus})
 	a.deliver = deliveranswer.New(deliveranswer.Options{
 		Bus:    a.bus,
 		Refs:   a.agentRefs,
 		RexBin: a.cfg.RexBin,
 		Hosts:  hostAnswers{a},
+		Outbox: a.deliverOutbox,
 		Logger: a.logger,
 	})
+
+	// Projections of the delivery process: they see the whole replay, and the
+	// worker acts on what they found only afterwards (recoverDelivery).
+	a.bus.Subscribe("platform.outbox.answer-delivery", func(_ context.Context, e eventlog.Envelope) error {
+		return a.deliverOutbox.Apply(e)
+	}, outbox.EventIntent, outbox.EventAttempted, outbox.EventCompleted)
+	a.bus.Subscribe("agents.deliveranswer.state", func(_ context.Context, e eventlog.Envelope) error {
+		return a.deliver.Apply(e)
+	}, outbox.EventIntent, agentruntime.EventDelivered, agentruntime.EventDeliveryFailed)
 
 	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
 		if a.cfg.EnableAgentLaunch {

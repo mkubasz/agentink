@@ -41,16 +41,17 @@ type Publisher interface {
 
 // Intent is one effect that was decided: what it is, and how far it got.
 type Intent struct {
-	ID        string
-	Kind      string
-	Key       string // the ID of the event that caused it, or a unique retry key
-	Target    string
-	Project   string
-	Payload   json.RawMessage
-	Attempted bool
-	Completed bool
-	Outcome   Outcome
-	Reason    string
+	ID          string
+	Kind        string
+	Key         string // the ID of the event that caused it, or a unique retry key
+	Target      string
+	Project     string
+	Payload     json.RawMessage
+	CausationID string
+	Attempted   bool
+	Completed   bool
+	Outcome     Outcome
+	Reason      string
 }
 
 // Request asks for an intent to be recorded.
@@ -150,7 +151,7 @@ func (x *Executor) Apply(e eventlog.Envelope) error {
 			return nil
 		}
 
-		x.byID[e.ID] = &Intent{ID: e.ID, Kind: d.Kind, Key: d.Key, Target: d.Target, Project: e.Project, Payload: d.Payload}
+		x.byID[e.ID] = &Intent{ID: e.ID, Kind: d.Kind, Key: d.Key, Target: d.Target, Project: e.Project, Payload: d.Payload, CausationID: e.CausationID}
 		x.byKey[d.Key] = e.ID
 	case EventAttempted:
 		var d attemptData
@@ -196,7 +197,7 @@ func (x *Executor) Record(ctx context.Context, r Request) (Intent, bool, error) 
 
 	now := x.now().UTC()
 	id := x.newID(now)
-	in := &Intent{ID: id, Kind: x.kind, Key: r.Key, Target: r.Target, Project: r.Project, Payload: r.Payload}
+	in := &Intent{ID: id, Kind: x.kind, Key: r.Key, Target: r.Target, Project: r.Project, Payload: r.Payload, CausationID: r.CausationID}
 	// Reserved before the append, so a racing duplicate sees the key.
 	x.byID[id], x.byKey[r.Key] = in, id
 	x.mu.Unlock()

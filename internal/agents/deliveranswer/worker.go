@@ -18,13 +18,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/agents/domain/answerflow"
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/outbox"
 	"github.com/mkubasz/agentink/internal/platform/redact"
 )
 
@@ -35,7 +38,12 @@ const (
 	defaultCmdTimeout  = 10 * time.Second
 	orchestratorRex    = "rex"
 	rexBlockIDPrefix   = "block:"
-	macRexRelPath      = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+	// OutboxKind names the intents this worker writes (ADR 0053).
+	OutboxKind = "answer-delivery"
+
+	unknownOutcomeReason = "the hub stopped while the agent was being woken; send the answer again"
+
+	macRexRelPath = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 )
 
 // Delivery worker sentinel errors.
@@ -89,8 +97,12 @@ type Options struct {
 	Concurrency int
 	Runner      Runner
 	Hosts       Hosts // nil: the answers of a machine's questions stay where they are
-	Logger      *slog.Logger
-	Now         func() time.Time
+	// Outbox records each wake of a Rex agent as an intent before it runs and a
+	// result after (ADR 0053). Nil keeps the in-memory queue alone. A machine's
+	// answers do not use it: the link already resends them on start.
+	Outbox *outbox.Executor
+	Logger *slog.Logger
+	Now    func() time.Time
 }
 
 type job struct {
@@ -100,7 +112,25 @@ type job struct {
 	roundID     string
 	project     string
 	causationID string
+	intentID    string // the outbox intent this wake carries out; empty without an outbox
 	ref         runtime.AgentRef
+}
+
+// intentPayload is what an intent keeps of a wake: the question ids and the
+// round, never the owner's words and never the pane (it is looked up again).
+type intentPayload struct {
+	QuestionIDs []string `json:"question_ids"`
+	BatchID     string   `json:"batch_id,omitempty"`
+	RoundID     string   `json:"round_id,omitempty"`
+}
+
+// outcomeData is the data of AnswerDelivered and DeliveryFailed. The fields
+// are in the order the JSON has always had (contracts/events/agents/v1).
+type outcomeData struct {
+	BatchID      string `json:"batch_id,omitempty"`
+	Orchestrator string `json:"orchestrator"`
+	QuestionID   string `json:"question_id"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 // Worker delivers wake-up notifications asynchronously.
@@ -111,8 +141,13 @@ type Worker struct {
 	runner     Runner
 	rex        bool // a Rex here is to be woken: a binary or a runner was given
 	hosts      Hosts
+	outbox     *outbox.Executor
 	logger     *slog.Logger
 	now        func() time.Time
+
+	stateMu sync.Mutex
+	latest  map[string]string          // question id -> the newest intent that wakes for it
+	settled map[string]map[string]bool // intent id -> question ids whose result is in the log
 
 	mu          sync.Mutex
 	closed      bool
@@ -204,6 +239,9 @@ func New(opts Options) *Worker {
 		runner:     runner,
 		rex:        rex,
 		hosts:      opts.Hosts,
+		outbox:     opts.Outbox,
+		latest:     map[string]string{},
+		settled:    map[string]map[string]bool{},
 		logger:     logger,
 		now:        now,
 		inFlight:   map[string]struct{}{},
@@ -300,12 +338,18 @@ func (w *Worker) handleSingleConfirmed(ctx context.Context, e eventlog.Envelope)
 		return nil
 	}
 
-	w.enqueueJob(ctx, job{
+	j := job{
 		questionID:  qid,
 		project:     e.Project,
 		causationID: e.ID,
 		ref:         ref,
-	})
+	}
+
+	if !w.record(ctx, &j, e.ID) {
+		return nil
+	}
+
+	w.enqueueJob(ctx, j)
 
 	return nil
 }
@@ -321,40 +365,26 @@ func (w *Worker) handleBatchConfirmed(ctx context.Context, e eventlog.Envelope) 
 		return nil //nolint:nilerr // ignore malformed batch envelopes without crashing bus
 	}
 
-	type refGroup struct {
-		ref runtime.AgentRef
-		ids []string
-	}
-
-	groups := make([]*refGroup, 0)
-	byRef := map[runtime.AgentRef]*refGroup{}
-
-	for _, qid := range d.QuestionIDs {
+	groups := answerflow.PlanGroups(d.QuestionIDs, func(qid string) (runtime.AgentRef, bool) {
 		ref, ok := w.refs.Get(qid)
-		if !ok || !w.takes(ref) {
-			// Skip questions nobody here wakes for, unchanged.
-			continue
-		}
 
-		g, exists := byRef[ref]
-		if !exists {
-			g = &refGroup{ref: ref}
-			byRef[ref] = g
-			groups = append(groups, g)
-		}
+		// Skip questions nobody here wakes for, unchanged.
+		return ref, ok && w.takes(ref)
+	})
 
-		g.ids = append(g.ids, qid)
-	}
-
-	for _, g := range groups {
-		w.enqueueJob(ctx, job{
-			questionIDs: g.ids,
+	for i, g := range groups {
+		j := job{
+			questionIDs: g.QuestionIDs,
 			batchID:     d.BatchID,
 			roundID:     d.RoundID,
 			project:     e.Project,
 			causationID: e.ID,
-			ref:         g.ref,
-		})
+			ref:         g.Target,
+		}
+
+		if w.record(ctx, &j, e.ID+"#"+strconv.Itoa(i)) {
+			w.enqueueJob(ctx, j)
+		}
 	}
 
 	return nil
@@ -375,12 +405,13 @@ func (w *Worker) enqueueJob(ctx context.Context, j job) {
 	default:
 		w.mu.Unlock()
 		w.emitJobOutcome(ctx, j, runtime.EventDeliveryFailed, "delivery queue full")
+		w.complete(ctx, j, outbox.Failed, "delivery queue full")
 	}
 }
 
 // RetryQuestion enqueues a manual wake-up retry for one confirmed question onto
 // the existing bounded async delivery queue without blocking HTTP callers (ADR 0023).
-func (w *Worker) RetryQuestion(_ context.Context, project, qid string) error {
+func (w *Worker) RetryQuestion(ctx context.Context, project, qid string) error {
 	if w.refs == nil {
 		return ErrNoRexTarget
 	}
@@ -397,24 +428,47 @@ func (w *Worker) RetryQuestion(_ context.Context, project, qid string) error {
 	}
 
 	w.mu.Lock()
-	defer w.mu.Unlock()
 
 	if w.closed {
+		w.mu.Unlock()
+
 		return ErrWorkerClosed
 	}
 
 	if _, busy := w.inFlight[qid]; busy {
+		w.mu.Unlock()
+
 		return ErrRetryAlreadyInFlight
 	}
 
-	select {
-	case w.jobs <- j:
-		w.inFlight[qid] = struct{}{}
+	w.inFlight[qid] = struct{}{}
+	w.mu.Unlock()
 
-		return nil
-	default:
-		return ErrQueueFull
+	// Each manual retry is its own request: its key is new, not an event's.
+	w.record(ctx, &j, "retry:"+eventlog.NewID(w.now()))
+
+	w.mu.Lock()
+
+	var err error
+
+	if w.closed {
+		err = ErrWorkerClosed
+	} else {
+		select {
+		case w.jobs <- j:
+			w.mu.Unlock()
+
+			return nil
+		default:
+			err = ErrQueueFull
+		}
 	}
+
+	delete(w.inFlight, qid)
+	w.mu.Unlock()
+	w.complete(ctx, j, outbox.Failed, err.Error())
+
+	return err
 }
 
 func (w *Worker) markInFlightLocked(j job) {
@@ -492,6 +546,22 @@ func (w *Worker) deliverSerialized(ctx context.Context, j job) {
 	lock.Lock()
 	defer lock.Unlock()
 
+	// The attempt is written before the effect. An intent that was begun or
+	// completed already (a duplicate, a recovery that raced) is not run again,
+	// and one whose attempt cannot be written waits for the next start.
+	if j.intentID != "" && w.outbox != nil {
+		ok, err := w.outbox.Begin(ctx, j.intentID)
+		if err != nil {
+			w.logger.Warn("deliveranswer: attempt not recorded, wake left for recovery", "intent", j.intentID, "err", err)
+
+			return
+		}
+
+		if !ok {
+			return
+		}
+	}
+
 	w.deliver(ctx, j)
 }
 
@@ -529,7 +599,7 @@ func (w *Worker) deliver(ctx context.Context, j job) {
 	}
 
 	if err != nil {
-		w.emitJobOutcome(ctx, j, runtime.EventDeliveryFailed, err.Error())
+		w.fail(ctx, j, err.Error())
 
 		return
 	}
@@ -537,19 +607,24 @@ func (w *Worker) deliver(ctx context.Context, j job) {
 	cmdCtx, cancel := context.WithTimeout(ctx, w.cmdTimeout)
 	defer cancel()
 
-	if err := w.runner(cmdCtx, sendArgs...); err != nil {
-		w.emitJobOutcome(ctx, j, runtime.EventDeliveryFailed, err.Error())
+	for _, args := range [][]string{sendArgs, keyArgs} {
+		if err := w.runner(cmdCtx, args...); err != nil {
+			w.fail(ctx, j, err.Error())
 
-		return
-	}
-
-	if err := w.runner(cmdCtx, keyArgs...); err != nil {
-		w.emitJobOutcome(ctx, j, runtime.EventDeliveryFailed, err.Error())
-
-		return
+			return
+		}
 	}
 
 	w.emitJobOutcome(ctx, j, runtime.EventDelivered, "")
+	w.clearInFlight(j) // before the bookkeeping: the owner may send it again as soon as the result is out
+	w.complete(ctx, j, outbox.Done, "")
+}
+
+// fail writes DeliveryFailed for every question of the job, then closes its intent.
+func (w *Worker) fail(ctx context.Context, j job, reason string) {
+	w.emitJobOutcome(ctx, j, runtime.EventDeliveryFailed, reason)
+	w.clearInFlight(j) // before the bookkeeping: the owner may retry as soon as the failure is out
+	w.complete(ctx, j, outbox.Failed, SanitizeReason(reason))
 }
 
 // deliverToHost puts the answers on the link. Only the machine knows whether its
@@ -657,16 +732,13 @@ func (w *Worker) emit(ctx context.Context, j job, qid, eventType, reason string)
 		return
 	}
 
-	payload := map[string]string{
-		"orchestrator": cmp.Or(j.ref.Orchestrator, orchestratorRex),
-		"question_id":  qid,
+	payload := outcomeData{
+		BatchID:      j.batchID,
+		Orchestrator: cmp.Or(j.ref.Orchestrator, orchestratorRex),
+		QuestionID:   qid,
 	}
-	if j.batchID != "" {
-		payload["batch_id"] = j.batchID
-	}
-
 	if reason != "" {
-		payload["reason"] = SanitizeReason(reason)
+		payload.Reason = SanitizeReason(reason)
 	}
 
 	data, _ := json.Marshal(payload)
@@ -695,4 +767,186 @@ func questionID(subject string) string {
 	}
 
 	return subject
+}
+
+// record writes the intent of a wake of a Rex agent before it runs, keyed by
+// the event that asked for it. It returns false when that event was seen
+// already: a second delivery of it must not wake the agent again. Without an
+// outbox, for a machine's answers, and when the intent cannot be written, the
+// wake goes on as it always did.
+func (w *Worker) record(ctx context.Context, j *job, key string) bool {
+	if w.outbox == nil || j.ref.Orchestrator == runtime.OrchestratorHost {
+		return true
+	}
+
+	ids := j.questionIDs
+	if len(ids) == 0 {
+		ids = []string{j.questionID}
+	}
+
+	payload, err := json.Marshal(intentPayload{QuestionIDs: ids, BatchID: j.batchID, RoundID: j.roundID})
+	if err != nil {
+		return true
+	}
+
+	in, fresh, err := w.outbox.Record(ctx, outbox.Request{
+		Key: key, Project: j.project, Target: orchestratorRex, Payload: payload, CausationID: j.causationID,
+	})
+	if err != nil {
+		w.logger.Warn("deliveranswer: intent not recorded, waking without it", "key", key, "err", err)
+
+		return true
+	}
+
+	if !fresh {
+		return false
+	}
+
+	j.intentID = in.ID
+
+	return true
+}
+
+// complete closes the job's intent with how the wake went.
+func (w *Worker) complete(ctx context.Context, j job, out outbox.Outcome, reason string) {
+	if j.intentID == "" || w.outbox == nil {
+		return
+	}
+
+	if err := w.outbox.Complete(ctx, j.intentID, out, reason); err != nil {
+		w.logger.Warn("deliveranswer: intent not closed", "intent", j.intentID, "err", err)
+	}
+}
+
+// Apply is the worker's replay-safe view of the log: which question an
+// intent wakes for, and whether the result of that wake is written. Subscribe
+// it to outbox.EventIntent, AnswerDelivered and DeliveryFailed before the replay.
+func (w *Worker) Apply(e eventlog.Envelope) error {
+	switch e.Type {
+	case outbox.EventIntent:
+		var d struct {
+			Kind    string        `json:"kind"`
+			Payload intentPayload `json:"payload"`
+		}
+
+		if err := json.Unmarshal(e.Data, &d); err != nil || d.Kind != OutboxKind {
+			return nil
+		}
+
+		w.stateMu.Lock()
+		defer w.stateMu.Unlock()
+
+		for _, qid := range d.Payload.QuestionIDs {
+			w.latest[qid] = e.ID
+		}
+	case runtime.EventDelivered, runtime.EventDeliveryFailed:
+		qid := questionID(e.Subject)
+
+		w.stateMu.Lock()
+		defer w.stateMu.Unlock()
+
+		if id := w.latest[qid]; id != "" {
+			if w.settled[id] == nil {
+				w.settled[id] = map[string]bool{}
+			}
+
+			w.settled[id][qid] = true
+		}
+	}
+
+	return nil
+}
+
+// answered says whether every question of the intent has its result in the log.
+func (w *Worker) answered(intentID string, ids []string) bool {
+	w.stateMu.Lock()
+	defer w.stateMu.Unlock()
+
+	for _, qid := range ids {
+		if !w.settled[intentID][qid] {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Recover runs after the log was replayed. A wake whose effect never started
+// runs once; a wake that was attempted is not repeated (a prompt cannot be
+// typed twice safely), and its questions get DeliveryFailed so the owner can
+// send them again. It returns how many intents it acted on.
+func (w *Worker) Recover(ctx context.Context) (int, error) {
+	if w.outbox == nil {
+		return 0, nil
+	}
+
+	return w.outbox.Recover(ctx, outbox.Handlers{Redo: w.redo, Unknown: w.settleUnknown})
+}
+
+func (w *Worker) payloadOf(in outbox.Intent) (intentPayload, bool) {
+	var p intentPayload
+	if err := json.Unmarshal(in.Payload, &p); err != nil || len(p.QuestionIDs) == 0 {
+		return p, false
+	}
+
+	return p, true
+}
+
+func (w *Worker) redo(ctx context.Context, in outbox.Intent) {
+	p, ok := w.payloadOf(in)
+	j := job{project: in.Project, causationID: in.CausationID, intentID: in.ID, batchID: p.BatchID, roundID: p.RoundID}
+
+	if !ok {
+		w.complete(ctx, j, outbox.Failed, "the intent has no questions")
+
+		return
+	}
+
+	if answerflow.DecideRecovery(answerflow.Requested, w.answered(in.ID, p.QuestionIDs)) == answerflow.CloseAsDone {
+		w.complete(ctx, j, outbox.Done, "answered before the restart")
+
+		return
+	}
+
+	if len(p.QuestionIDs) == 1 && p.BatchID == "" {
+		j.questionID = p.QuestionIDs[0]
+	} else {
+		j.questionIDs = p.QuestionIDs
+	}
+
+	ref, found := runtime.AgentRef{}, false
+	if w.refs != nil {
+		ref, found = w.refs.Get(p.QuestionIDs[0])
+	}
+
+	if !found || !w.takes(ref) {
+		w.fail(ctx, j, ErrNoRexTarget.Error())
+
+		return
+	}
+
+	j.ref = ref
+	w.enqueueJob(ctx, j)
+}
+
+func (w *Worker) settleUnknown(ctx context.Context, in outbox.Intent) (outbox.Outcome, string) {
+	p, ok := w.payloadOf(in)
+	if !ok {
+		return outbox.Failed, "the intent has no questions"
+	}
+
+	if answerflow.DecideRecovery(answerflow.Attempting, w.answered(in.ID, p.QuestionIDs)) == answerflow.CloseAsDone {
+		return outbox.Done, "answered before the restart"
+	}
+
+	for _, qid := range p.QuestionIDs {
+		if w.answered(in.ID, []string{qid}) {
+			continue
+		}
+
+		j := job{project: in.Project, causationID: in.CausationID, batchID: p.BatchID, ref: runtime.AgentRef{Orchestrator: orchestratorRex}}
+		w.emit(ctx, j, qid, runtime.EventDeliveryFailed, unknownOutcomeReason)
+	}
+
+	return outbox.Unknown, unknownOutcomeReason
 }
