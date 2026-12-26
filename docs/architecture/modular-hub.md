@@ -156,3 +156,7 @@ Order matters; every step keeps the golden route and SSE tables green.
 - Contexts talk only through integration events or consumer-declared ports.
 - No `context.Background()` in a handler; goroutines start only in managed lifecycle units.
 - Every integration event has a schema and a golden file.
+
+## Agents module (phase 2)
+
+`internal/agents/module` owns the agents context's wiring: the three projections (`agents.refs`, `agents.missions`, `agents.reviews`), the `bus.React` reactions of answer delivery, mission watching, dispatch, review delivery and change recording (registered in that order), the order its workers stop in (delivery, review courier, watcher, dispatcher, change recorder), and every agents route. Because the agents slices need hub-wide pieces (runtime, hosts link, module maps), `internal/app` builds them and hands them over once with `Attach`. Handlers that read hub state shared with other contexts (`handleMissionChanges`, `handleMissionResume`, the workspace file handlers) stay methods of `App` and are passed in as `http.Handler` values. The module exposes `RegisterRoutes` (both muxes), `RegisterSocketRoutes` and `RegisterWebRoutes` (the latter wraps launch and file routes in the TCP launch guard from `Deps.Guard`).

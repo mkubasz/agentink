@@ -2,27 +2,12 @@ package app
 
 import (
 	"context"
-	"net/http"
 	"slices"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
-	"github.com/mkubasz/agentink/internal/projects/modulemap"
 )
-
-// moduleRoutes lets both listeners read the map and only the panel's write it
-// (ADR 0021).
-func (a *App) moduleRoutes() {
-	h := modulemap.New(a.bus, a.registry, a.modules, nil)
-
-	for _, mux := range []*http.ServeMux{a.mux, a.webMux} {
-		mux.Handle("GET /v1/projects/{slug}/modules", http.HandlerFunc(h.HandleGet))
-		mux.HandleFunc("GET /v1/projects/{slug}/modules/shipped", a.handleShippedModules)
-	}
-
-	a.webMux.Handle("PUT /v1/projects/{slug}/modules", a.launchGuard(http.HandlerFunc(h.HandlePut)))
-}
 
 // moduleMarks finds the module a file of a mission's repository belongs to.
 type moduleMarks struct {

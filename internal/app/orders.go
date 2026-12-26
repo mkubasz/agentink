@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
 
 	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
 	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
+	ordersmodule "github.com/mkubasz/agentink/internal/orders/module"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -43,6 +43,7 @@ func (a *App) initOrders() error {
 		DefaultMode: evalMode,
 		OnChanged:   a.notifyOrdersUpdated,
 	})
+	a.ordersModule = ordersmodule.New(ordersmodule.Deps{Handler: a.ordersHandler, Guard: a.launchGuard})
 
 	return nil
 }
@@ -100,31 +101,6 @@ func (a *App) notifySpecsRescanned(project string) {
 		Project: project,
 		At:      now.UTC(),
 	})
-}
-
-func (a *App) registerOrdersRoutes(mux *http.ServeMux, guard bool) {
-	if !guard {
-		a.ordersHandler.RegisterRoutes(mux, nil)
-
-		return
-	}
-
-	a.ordersHandler.RegisterRoutes(mux, func(next http.Handler) http.Handler {
-		return a.launchGuard(next)
-	})
-}
-
-func (a *App) registerPlanWriteRoutes(mux *http.ServeMux, guard bool) {
-	wrap := func(h http.HandlerFunc) http.Handler {
-		if guard {
-			return a.launchGuard(h)
-		}
-
-		return h
-	}
-
-	mux.Handle("POST /v1/projects/{slug}/plans", wrap(a.planHandler.HandleCreate))
-	mux.Handle("PATCH /v1/projects/{slug}/plans/{id}", wrap(a.planHandler.HandleUpdate))
 }
 
 // ordersStewardCompleter bridges internal/orders/domain.Completer to

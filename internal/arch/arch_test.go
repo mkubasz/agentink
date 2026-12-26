@@ -29,6 +29,9 @@ const (
 	inkModule    = "internal/ink/module"
 )
 
+// agentsModule is the agents context module (INK-53 phase 2).
+const agentsModule = "internal/agents/module"
+
 const sliceRelayBranch = "internal/hosts/relaybranch"
 
 const module = "github.com/mkubasz/agentink/"
@@ -172,19 +175,29 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"branch to dispatch":      {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
 		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
 		// INK-53 phase 1: a context's module wires its own slices and nothing else.
-		"module to own slice":        {inboxModule, module + sliceAskQuestion, true},
-		"module to own domain":       {inboxModule, module + "internal/inbox/domain", true},
-		"module to other slice":      {inboxModule, module + "internal/projects/registerproject", false},
-		"module to other ctx":        {inboxModule, module + "internal/projects/domain", false},
-		"module to platform":         {inboxModule, module + "internal/platform/module", true},
-		"scout module to its slice":  {scoutModule, module + "internal/scout/manage", true},
-		"scout module to other ctx":  {scoutModule, module + "internal/projects/domain", false},
-		"worlds module to its slice": {worldsModule, module + "internal/worlds/selectworld", true},
-		"worlds module to other ctx": {worldsModule, module + "internal/scout/domain", false},
-		"ink module to its slice":    {inkModule, module + "internal/ink/adddevice", true},
-		"ink module to other ctx":    {inkModule, module + "internal/pages/domain", false},
-		"slice to own module":        {sliceAskQuestion, module + inboxModule, false},
-		"domain to own module":       {"internal/inbox/domain", module + inboxModule, false},
+		"module to own slice":           {inboxModule, module + sliceAskQuestion, true},
+		"module to own domain":          {inboxModule, module + "internal/inbox/domain", true},
+		"module to other slice":         {inboxModule, module + "internal/projects/registerproject", false},
+		"module to other ctx":           {inboxModule, module + "internal/projects/domain", false},
+		"module to platform":            {inboxModule, module + "internal/platform/module", true},
+		"orders module to own slice":    {"internal/orders/module", module + "internal/orders/manage", true},
+		"orders module to steward":      {"internal/orders/module", module + "internal/steward/domain", false},
+		"knowledge module to own slice": {"internal/knowledge/module", module + "internal/knowledge/manage", true},
+		"knowledge module to agents":    {"internal/knowledge/module", module + "internal/agents/domain", false},
+		"steward module to own slice":   {"internal/steward/module", module + "internal/steward/chat", true},
+		"steward module to orders":      {"internal/steward/module", module + "internal/orders/manage", false},
+		"slice to own module":           {sliceAskQuestion, module + inboxModule, false},
+		"domain to own module":          {"internal/inbox/domain", module + inboxModule, false},
+		"agents module to own slice":    {agentsModule, module + "internal/agents/dispatchmission", true},
+		"agents module to own domain":   {agentsModule, module + "internal/agents/domain", true},
+		"agents module to other ctx":    {agentsModule, module + "internal/hosts/relaybranch", false},
+		"slice to agents module":        {"internal/agents/dispatchmission", module + agentsModule, false},
+		"scout module to its slice":     {scoutModule, module + "internal/scout/manage", true},
+		"scout module to other ctx":     {scoutModule, module + "internal/projects/domain", false},
+		"worlds module to its slice":    {worldsModule, module + "internal/worlds/selectworld", true},
+		"worlds module to other ctx":    {worldsModule, module + "internal/scout/domain", false},
+		"ink module to its slice":       {inkModule, module + "internal/ink/adddevice", true},
+		"ink module to other ctx":       {inkModule, module + "internal/pages/domain", false},
 		// INK-50: drivers and state stores are adapters of the sandboxes
 		// domain; only the composition root picks one, and conformance runs
 		// on the ports alone.
