@@ -35,4 +35,3 @@ type EventStreamMessage struct {
 	At      time.Time `json:"at"`
 	Reason  string    `json:"reason,omitempty"`
 }
-
