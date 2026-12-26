@@ -1,0 +1,11 @@
+{
+  "mission_id": "01JX0000000000000000000001",
+  "exit_code": 0,
+  "trace": {
+    "trace_id": "t1",
+    "turns": 3,
+    "duration_ms": 1200
+  },
+  "end_commit": "abc1234",
+  "end_dirty": 1
+}

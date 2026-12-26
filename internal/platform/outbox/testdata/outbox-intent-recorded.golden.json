@@ -1,0 +1,10 @@
+{
+  "key": "01JX0000000000000000000001",
+  "kind": "answer-delivery",
+  "payload": {
+    "question_ids": [
+      "01JX0000000000000000000002"
+    ]
+  },
+  "target": "rex"
+}

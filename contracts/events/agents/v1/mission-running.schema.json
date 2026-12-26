@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/agents/v1/mission-running.schema.json",
+  "title": "MissionRunning data",
+  "description": "A mission's agent is running. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "mission_id",
+    "runtime_kind"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "mission_id": {
+      "type": "string"
+    },
+    "runtime_kind": {
+      "type": "string"
+    },
+    "handle": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "agent_session_id": {
+      "type": "string"
+    },
+    "host_note": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "remote_dir": {
+      "type": "string"
+    },
+    "start_commit": {
+      "type": "string"
+    },
+    "start_dirty": {
+      "type": "integer"
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "x-event-type": "MissionRunning"
+}

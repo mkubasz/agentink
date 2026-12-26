@@ -1,0 +1,7 @@
+{
+  "mission_id": "01JX0000000000000000000001",
+  "exit_code": 2,
+  "reason": "agent exited",
+  "end_unconfirmed": true,
+  "end_commit": "abc1234"
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/agents/v1/mission-stopped.schema.json",
+  "title": "MissionStopped data",
+  "description": "A mission was stopped. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "mission_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "mission_id": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "end_unconfirmed": {
+      "type": "boolean"
+    },
+    "end_commit": {
+      "type": "string"
+    },
+    "end_dirty": {
+      "type": "integer"
+    }
+  },
+  "x-event-type": "MissionStopped"
+}

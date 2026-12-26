@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -275,4 +276,18 @@ func extractDeliveryFailedReason(raw json.RawMessage) string {
 	_ = json.Unmarshal(raw, &d)
 
 	return deliveranswer.SanitizeReason(d.Reason)
+}
+
+// recoverDelivery acts on the wakes the last run left behind (ADR 0053): one
+// whose effect never started runs once now; one that was attempted is not typed
+// again, and the owner sees DeliveryFailed with the retry button instead.
+func (a *App) recoverDelivery(ctx context.Context) {
+	n, err := a.deliver.Recover(ctx)
+	if err != nil {
+		a.logger.Warn("delivery recovery incomplete", "err", err)
+	}
+
+	if n > 0 {
+		a.logger.Info("delivery recovery", "intents", n)
+	}
 }

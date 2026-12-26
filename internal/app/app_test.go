@@ -26,7 +26,10 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
 
-const testProject = "shop"
+const (
+	testProject  = "shop"
+	testRepoPath = "/repos/shop"
+)
 
 func start(t *testing.T, dataDir string) (*client.Client, *app.App) {
 	t.Helper()
@@ -50,7 +53,7 @@ func TestApp_RegisterAskInboxAndRestart(t *testing.T) {
 	c, a := start(t, dir)
 	ctx := context.Background()
 
-	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/shop"}); err != nil {
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProject, Path: testRepoPath}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 
@@ -195,7 +198,7 @@ func TestSessionResumeRexBlock_MatchesHandleRexBlock(t *testing.T) {
 	c, a := start(t, t.TempDir())
 	ctx := context.Background()
 
-	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/shop"}); err != nil {
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProject, Path: testRepoPath}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 
@@ -268,7 +271,7 @@ func TestRetryDelivery_HTTPMatrixAndGuards(t *testing.T) {
 	c := client.NewHTTP(srv.URL, srv.Client())
 	ctx := context.Background()
 
-	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProject, Path: "/repos/shop"}); err != nil {
+	if _, err := c.RegisterProject(ctx, api.RegisterProjectRequest{Slug: testProject, Path: testRepoPath}); err != nil {
 		t.Fatal(err)
 	}
 

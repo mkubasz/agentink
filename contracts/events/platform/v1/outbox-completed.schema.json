@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/platform/v1/outbox-completed.schema.json",
+  "title": "OutboxCompleted data",
+  "description": "The effect of an intent ended: done, failed, or unknown after a restart. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "intent_id",
+    "outcome"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "intent_id": {
+      "type": "string"
+    },
+    "outcome": {
+      "enum": [
+        "done",
+        "failed",
+        "unknown"
+      ]
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "x-event-type": "OutboxCompleted"
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/platform/v1/outbox-attempted.schema.json",
+  "title": "OutboxAttempted data",
+  "description": "The effect of an intent started; its outcome is not known until OutboxCompleted. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "intent_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "intent_id": {
+      "type": "string"
+    }
+  },
+  "x-event-type": "OutboxAttempted"
+}

@@ -1,0 +1,13 @@
+{
+  "mission_id": "01JX0000000000000000000001",
+  "runtime_kind": "rex",
+  "handle": {
+    "block": "block:7"
+  },
+  "agent_session_id": "sess-1",
+  "start_commit": "7198e95",
+  "start_dirty": 2,
+  "skipped": [
+    "skill-x"
+  ]
+}

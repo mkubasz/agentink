@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/agents/v1/answer-delivered.schema.json",
+  "title": "AnswerDelivered data",
+  "description": "The agent was woken for a confirmed answer (the answer's words are never carried). Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "orchestrator",
+    "question_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "orchestrator": {
+      "type": "string"
+    },
+    "question_id": {
+      "type": "string"
+    },
+    "batch_id": {
+      "type": "string"
+    }
+  },
+  "x-event-type": "AnswerDelivered"
+}

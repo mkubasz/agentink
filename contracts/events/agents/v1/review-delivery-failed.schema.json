@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/agents/v1/review-delivery-failed.schema.json",
+  "title": "ReviewDeliveryFailed data",
+  "description": "A review could not be delivered to the mission's agent. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "reason"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "how": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "held_by": {
+      "type": "string"
+    }
+  },
+  "x-event-type": "ReviewDeliveryFailed"
+}
