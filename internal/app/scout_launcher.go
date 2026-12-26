@@ -12,6 +12,40 @@ import (
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
 )
 
+// lazyScoutLauncher resolves the runtime on each call: the scout module is
+// built before the runtime exists (wireOptionalWorkers sets it later).
+type lazyScoutLauncher struct{ app *App }
+
+func (l lazyScoutLauncher) cur() scoutLauncherAdapter {
+	return scoutLauncherAdapter{enabled: l.app.cfg.EnableAgentLaunch, profiles: l.app.profiles, runtime: l.app.runtime}
+}
+
+func (l lazyScoutLauncher) Enabled() bool { return l.cur().Enabled() }
+
+func (l lazyScoutLauncher) PreviewCommand(profile, model, effort, prompt string) (string, error) {
+	return l.cur().PreviewCommand(profile, model, effort, prompt)
+}
+
+func (l lazyScoutLauncher) Launch(ctx context.Context, in scoutdomain.ScoutLaunchInput) (scoutdomain.ScoutLaunchResult, error) {
+	return l.cur().Launch(ctx, in)
+}
+
+func (l lazyScoutLauncher) Focus(ctx context.Context, handle map[string]string) (api.FocusMissionResponse, error) {
+	return l.cur().Focus(ctx, handle)
+}
+
+func (l lazyScoutLauncher) SendInput(ctx context.Context, handle map[string]string, text string) error {
+	return l.cur().SendInput(ctx, handle, text)
+}
+
+func (l lazyScoutLauncher) SendKey(ctx context.Context, handle map[string]string, key string) error {
+	return l.cur().SendKey(ctx, handle, key)
+}
+
+func (l lazyScoutLauncher) Stop(ctx context.Context, handle map[string]string) error {
+	return l.cur().Stop(ctx, handle)
+}
+
 type scoutLauncherAdapter struct {
 	enabled  bool
 	profiles *agentsdomain.ProfilesCatalog

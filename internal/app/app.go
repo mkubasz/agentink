@@ -30,12 +30,10 @@ import (
 	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	inboxmodule "github.com/mkubasz/agentink/internal/inbox/module"
-	"github.com/mkubasz/agentink/internal/ink/adddevice"
 	inkdomain "github.com/mkubasz/agentink/internal/ink/domain"
 	"github.com/mkubasz/agentink/internal/ink/ingestink"
-	"github.com/mkubasz/agentink/internal/ink/listdevices"
+	inkmodule "github.com/mkubasz/agentink/internal/ink/module"
 	"github.com/mkubasz/agentink/internal/ink/publishpage"
-	"github.com/mkubasz/agentink/internal/ink/revokedevice"
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	knowledgemodule "github.com/mkubasz/agentink/internal/knowledge/module"
@@ -57,6 +55,7 @@ import (
 	projectsmodule "github.com/mkubasz/agentink/internal/projects/module"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
+	scoutmodule "github.com/mkubasz/agentink/internal/scout/module"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	specflowmodule "github.com/mkubasz/agentink/internal/specflow/module"
@@ -67,8 +66,7 @@ import (
 	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
 	stewardmodule "github.com/mkubasz/agentink/internal/steward/module"
 	"github.com/mkubasz/agentink/internal/web"
-	worldsdomain "github.com/mkubasz/agentink/internal/worlds/domain"
-	"github.com/mkubasz/agentink/internal/worlds/selectworld"
+	worldsmodule "github.com/mkubasz/agentink/internal/worlds/module"
 )
 
 // App is a running hub without its listener.
@@ -82,14 +80,14 @@ type App struct {
 	modules              *projdomain.ModuleMaps
 	suppliers            *supplierLogs
 	projectsModule       *projectsmodule.Module
-	worldSel             *worldsdomain.Selection
-	worldHandler         *selectworld.Handler
+	worldsModule         *worldsmodule.Module
+	scoutModule          *scoutmodule.Module
+	inkModule            *inkmodule.Module
 	inbox                *inboxdomain.Inbox
 	questions            *inboxdomain.Questions
 	inboxModule          *inboxmodule.Module
 	agentsModule         *agentsmodule.Module
 	devices              *inkdomain.Devices
-	pages                *inkdomain.Pages
 	agentRefs            *agentsdomain.Refs
 	missions             *agentsdomain.Missions
 	reviews              *agentsdomain.Reviews
@@ -106,7 +104,6 @@ type App struct {
 	deleteActivity       *deleteactivity.Handler
 	activityLive         *httpapi.SSEBroker
 	scoutVault           *scoutdomain.EquipmentVault
-	scoutHandler         *scoutmanage.Handler
 	stewardVault         *stewarddomain.Vault
 	stewardHandler       *stewardchat.Handler
 	stewardModule        *stewardmodule.Module
@@ -165,14 +162,12 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 	a := &App{
 		cfg: cfg, version: version, store: st.events, duck: st.duck,
-		suppliers: newSupplierLogs(),
-		devices:   inkdomain.NewDevices(), pages: inkdomain.NewPages(),
+		suppliers:    newSupplierLogs(),
 		agentRefs:    agentsdomain.NewRefs(),
 		missions:     agentsdomain.NewMissions(),
 		reviews:      agentsdomain.NewReviews(),
 		profiles:     st.profiles,
 		skills:       st.skills,
-		scoutExps:    scoutdomain.NewExpeditions(),
 		scoutVault:   st.scoutVault,
 		stewardVault: st.stewardVault,
 		specstore:    specdomain.NewStore(),
@@ -232,9 +227,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		Resume: http.HandlerFunc(a.handleMissionResume),
 	})
 	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
-	a.worldSel = worldsdomain.NewSelection()
-	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
-	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
+	a.newScoutWorldsInk(cfg, logger)
 	a.specflowModule = specflowmodule.New(specflowmodule.Deps{
 		Bus: a.bus, Projects: a.registry, Index: a.duck,
 		Questions:         specQuestionsAdapter{qs: a.questions, store: a.specstore},
@@ -247,18 +240,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		Logger:            logger,
 	})
 	a.scanner, a.workflowLib = a.specflowModule.Scanner(), a.specflowModule.Library()
-	a.hostsModule = hostsmodule.New(hostsmodule.Deps{
-		Bus: a.bus,
-		Known: func(slug string) bool {
-			_, err := a.registry.Get(slug)
-
-			return err == nil
-		},
-		Missions: hostMissions{a},
-		Addr:     func() string { return a.hostAddr },
-		Logger:   logger,
-	})
-	a.hosts, a.enroll = a.hostsModule.Hosts(), a.hostsModule.Enroll()
+	a.newHostsModule(logger)
 
 	if err := a.wire(); err != nil {
 		_ = a.Close()
@@ -329,14 +311,51 @@ func (a *App) wire() error {
 	return nil
 }
 
+// newHostsModule builds the hosts module.
+func (a *App) newHostsModule(logger *slog.Logger) {
+	a.hostsModule = hostsmodule.New(hostsmodule.Deps{
+		Bus: a.bus,
+		Known: func(slug string) bool {
+			_, err := a.registry.Get(slug)
+
+			return err == nil
+		},
+		Missions: hostMissions{a},
+		Addr:     func() string { return a.hostAddr },
+		Logger:   logger,
+	})
+	a.hosts, a.enroll = a.hostsModule.Hosts(), a.hostsModule.Enroll()
+}
+
+// newScoutWorldsInk builds the scout, worlds and ink modules (ADR 0052).
+func (a *App) newScoutWorldsInk(cfg config.Config, logger *slog.Logger) {
+	a.worldsModule = worldsmodule.New(worldsmodule.Deps{Bus: a.bus, Guard: a.launchGuard})
+	a.scoutModule = scoutmodule.New(scoutmodule.Deps{
+		Bus:           a.bus,
+		Projects:      a.registry,
+		Vault:         a.scoutVault,
+		Launcher:      lazyScoutLauncher{app: a},
+		SandboxRunner: a.scoutSandboxRunner(),
+		DataDir:       cfg.DataDir,
+		SocketPath:    cfg.SocketPath,
+		Guard:         a.launchGuard,
+	})
+	a.scoutExps = a.scoutModule.Expeditions()
+	a.inkModule = inkmodule.New(inkmodule.Deps{
+		Bus: a.bus, Logger: logger,
+		Share:    func() publishpage.Share { return a.share },
+		ShareURL: a.ShareURL,
+	})
+	a.devices, a.ingest = a.inkModule.Devices(), a.inkModule.Ingest()
+}
+
 func (a *App) subscribeProjections() {
-	a.bus.Subscribe("worlds.selection", a.worldSel.Apply, worldsdomain.EventWorldSelected)
+	a.worldsModule.RegisterProjections(a.bus)
 	a.projectsModule.RegisterProjections(a.bus)
 	a.inboxModule.RegisterProjections(a.bus)
-	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
-	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
+	a.inkModule.RegisterProjections(a.bus)
 	a.agentsModule.RegisterProjections(a.bus)
-	a.bus.Subscribe("scout.expeditions", func(_ context.Context, e eventlog.Envelope) error { return a.scoutExps.Apply(e) })
+	a.scoutModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
 		if err := a.duck.ApplyEvent(ctx, e); err != nil {
 			a.logger.Warn("duckindex apply failed", "type", e.Type, "id", e.ID, "err", err)
@@ -347,7 +366,7 @@ func (a *App) subscribeProjections() {
 }
 
 func (a *App) wireReactors() {
-	a.bus.React("ink.publishpage", publishpage.New(a.bus, a.share, nil).Handle, publishpage.EventRendered)
+	a.inkModule.RegisterReactions(a.bus)
 	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
 		msg := api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At}
 		if e.Type == agentsdomain.EventDeliveryFailed {
@@ -618,27 +637,6 @@ func (a *App) wireOptionalWorkers() {
 	})
 	a.attachAgents()
 
-	var sandboxRunner scoutdomain.SandboxRunner
-	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
-		sandboxRunner = scoutmanage.NewOpenShellSandboxRunner(scoutmanage.OpenShellSandboxRunnerOptions{})
-	}
-
-	a.scoutHandler = scoutmanage.New(scoutmanage.Options{
-		Bus:         a.bus,
-		Projects:    a.registry,
-		Expeditions: a.scoutExps,
-		Vault:       a.scoutVault,
-		Reports:     scoutdomain.NewReportStore(a.cfg.DataDir),
-		Launcher: scoutLauncherAdapter{
-			enabled:  a.cfg.EnableAgentLaunch,
-			profiles: a.profiles,
-			runtime:  a.runtime,
-		},
-		SandboxRunner: sandboxRunner,
-		DataDir:       a.cfg.DataDir,
-		SocketPath:    a.cfg.SocketPath,
-	})
-
 	a.stewardHandler = stewardchat.New(stewardchat.Options{
 		Vault: a.stewardVault,
 		FactoryOpts: stewarddomain.ProviderFactoryOptions{
@@ -651,6 +649,16 @@ func (a *App) wireOptionalWorkers() {
 		},
 	})
 	a.stewardModule = stewardmodule.New(stewardmodule.Deps{Handler: a.stewardHandler, Guard: a.launchGuard})
+}
+
+// scoutSandboxRunner is the OpenShell runner when agents launch or the web
+// surface is on, otherwise nil.
+func (a *App) scoutSandboxRunner() scoutdomain.SandboxRunner {
+	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
+		return scoutmanage.NewOpenShellSandboxRunner(scoutmanage.OpenShellSandboxRunnerOptions{})
+	}
+
+	return nil
 }
 
 func (a *App) maxActiveMissions() int {
@@ -714,15 +722,13 @@ func (a *App) replay() error {
 
 func (a *App) routes() {
 	a.registerSharedRoutes(a.mux)
-	a.mux.Handle("GET /v1/devices", listdevices.New(a.devices))
-	a.mux.Handle("POST /v1/devices", adddevice.New(a.bus, a.devices, nil, a.ShareURL))
-	a.mux.Handle("DELETE /v1/devices/{name}", revokedevice.New(a.bus, a.devices, nil))
+	a.inkModule.RegisterSocketRoutes(a.mux)
 	a.agentsModule.RegisterSocketRoutes(a.mux)
-	a.mux.Handle("PUT /v1/world", http.HandlerFunc(a.worldHandler.HandlePut))
+	a.worldsModule.RegisterRoutes(a.mux)
 	a.projectsModule.RegisterSocketRoutes(a.mux)
 	a.mux.Handle("POST /v1/questions/{id}/retry-delivery", http.HandlerFunc(a.handleRetryDelivery))
 	a.specflowModule.RegisterSocketRoutes(a.mux)
-	a.registerScoutWriteRoutes(a.mux, false)
+	a.scoutModule.RegisterRoutes(a.mux)
 	a.stewardModule.RegisterRoutes(a.mux)
 	a.registerDecisionAnalyticsRoutes(a.mux, false)
 	a.knowledgeModule.RegisterRoutes(a.mux)
@@ -732,11 +738,12 @@ func (a *App) routes() {
 	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
 	a.registerSharedRoutes(a.webMux)
 	a.agentsModule.RegisterWebRoutes(a.webMux)
-	a.webMux.Handle("PUT /v1/world", a.launchGuard(http.HandlerFunc(a.worldHandler.HandlePut)))
+	a.worldsModule.RegisterWebRoutes(a.webMux)
+	a.inkModule.RegisterRoutes(a.webMux)
 	a.projectsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
 	a.webMux.Handle("POST /v1/questions/{id}/retry-delivery", a.launchGuard(http.HandlerFunc(a.handleRetryDelivery)))
 	a.specflowModule.RegisterWebRoutes(a.webMux, a.launchGuard)
-	a.registerScoutWriteRoutes(a.webMux, true)
+	a.scoutModule.RegisterWebRoutes(a.webMux)
 	a.stewardModule.RegisterGuardedRoutes(a.webMux)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
 	a.knowledgeModule.RegisterGuardedRoutes(a.webMux)
@@ -751,48 +758,15 @@ func (a *App) routes() {
 	}
 }
 
-func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
-	wrap := func(h http.HandlerFunc) http.Handler {
-		if guard {
-			return a.launchGuard(h)
-		}
-
-		return h
-	}
-
-	mux.Handle("PUT /v1/scout/equipment/{id}", wrap(a.scoutHandler.HandleUpsertEquipment))
-	mux.Handle("DELETE /v1/scout/equipment/{id}", wrap(a.scoutHandler.HandleDeleteEquipment))
-	mux.Handle("POST /v1/scout/expeditions", wrap(a.scoutHandler.HandleCreateExpedition))
-	mux.Handle("PUT /v1/scout/expeditions/{id}/plan", wrap(a.scoutHandler.HandleUpdatePlan))
-	mux.Handle("POST /v1/scout/expeditions/{id}/launch", wrap(a.scoutHandler.HandleLaunchExpedition))
-	mux.Handle("POST /v1/scout/expeditions/{id}/waypoints/{wpId}", wrap(a.scoutHandler.HandleUpdateWaypoint))
-	mux.Handle("POST /v1/scout/expeditions/{id}/notes", wrap(a.scoutHandler.HandleAppendNote))
-	mux.Handle("POST /v1/scout/expeditions/{id}/report", wrap(a.scoutHandler.HandleSaveReport))
-	mux.Handle("POST /v1/scout/expeditions/{id}/export", wrap(a.scoutHandler.HandleExportReport))
-	mux.Handle("POST /v1/scout/expeditions/{id}/focus", wrap(a.scoutHandler.HandleFocusExpedition))
-	mux.Handle("POST /v1/scout/expeditions/{id}/input", wrap(a.scoutHandler.HandleSendInputExpedition))
-	mux.Handle("POST /v1/scout/expeditions/{id}/stop", wrap(a.scoutHandler.HandleStopExpedition))
-	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/init", wrap(a.scoutHandler.HandleInitSandbox))
-	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/start", wrap(a.scoutHandler.HandleStartSandbox))
-	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/stop", wrap(a.scoutHandler.HandleStopSandbox))
-	mux.Handle("PUT /v1/scout/expeditions/{id}/sandbox/file", wrap(a.scoutHandler.HandleSaveSandboxFile))
-}
-
 func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /healthz/live", http.HandlerFunc(a.health.HandleLive))
 	mux.Handle("GET /healthz/ready", http.HandlerFunc(a.health.HandleReady))
 	mux.Handle("GET /v1/status", http.HandlerFunc(a.status))
 	a.projectsModule.RegisterRoutes(mux)
-	mux.Handle("GET /v1/world", http.HandlerFunc(a.worldHandler.HandleGet))
 	a.inboxModule.RegisterRoutes(mux)
 	mux.Handle("GET /v1/events", a.sse)
 	a.specflowModule.RegisterRoutes(mux)
 	a.agentsModule.RegisterRoutes(mux)
-	mux.Handle("GET /v1/scout/equipment", http.HandlerFunc(a.scoutHandler.HandleListEquipment))
-	mux.Handle("GET /v1/scout/expeditions", http.HandlerFunc(a.scoutHandler.HandleListExpeditions))
-	mux.Handle("GET /v1/scout/expeditions/{id}", http.HandlerFunc(a.scoutHandler.HandleGetExpedition))
-	mux.Handle("GET /v1/scout/expeditions/{id}/preview", http.HandlerFunc(a.scoutHandler.HandlePreviewExpedition))
-	mux.Handle("GET /v1/scout/expeditions/{id}/sandbox", http.HandlerFunc(a.scoutHandler.HandleGetSandbox))
 }
 
 func (a *App) status(w http.ResponseWriter, _ *http.Request) {
@@ -861,39 +835,7 @@ func (a *App) Close() error {
 			errs = append(errs, err)
 		}
 
-		if err := a.inboxModule.Close(); err != nil {
-			errs = append(errs, err)
-		}
-
-		if err := a.hostsModule.Close(); err != nil {
-			errs = append(errs, err)
-		}
-
-		if err := a.specflowModule.Close(); err != nil {
-			errs = append(errs, err)
-		}
-
-		if err := a.projectsModule.Close(); err != nil {
-			errs = append(errs, err)
-		}
-
-		if a.knowledgeModule != nil {
-			if err := a.knowledgeModule.Close(); err != nil {
-				errs = append(errs, err)
-			}
-		}
-
-		if a.ordersModule != nil {
-			if err := a.ordersModule.Close(); err != nil {
-				errs = append(errs, err)
-			}
-		}
-
-		if a.stewardModule != nil {
-			if err := a.stewardModule.Close(); err != nil {
-				errs = append(errs, err)
-			}
-		}
+		errs = append(errs, a.closeModules()...)
 
 		if a.duck != nil {
 			if err := a.duck.Close(); err != nil {
@@ -913,6 +855,36 @@ func (a *App) Close() error {
 	return a.closeErr
 }
 
+// closeModules closes every context module and returns what failed. The first
+// seven always exist once New passes the stores; the last three are optional.
+func (a *App) closeModules() []error {
+	var errs []error
+
+	closers := []interface{ Close() error }{
+		a.inboxModule, a.scoutModule, a.worldsModule, a.inkModule,
+		a.hostsModule, a.specflowModule, a.projectsModule,
+	}
+	if a.knowledgeModule != nil {
+		closers = append(closers, a.knowledgeModule)
+	}
+
+	if a.ordersModule != nil {
+		closers = append(closers, a.ordersModule)
+	}
+
+	if a.stewardModule != nil {
+		closers = append(closers, a.stewardModule)
+	}
+
+	for _, m := range closers {
+		if err := m.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return errs
+}
+
 func (a *App) closeWorkers() error {
 	if a.activityLive != nil {
 		a.activityLive.Close()
@@ -927,10 +899,6 @@ func (a *App) closeWorkers() error {
 
 	if a.branches != nil {
 		a.branches.Close()
-	}
-
-	if a.scoutHandler != nil {
-		a.scoutHandler.Close()
 	}
 
 	return agentsErr
