@@ -13,7 +13,16 @@ func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 // a guard: the mission launch and control routes, `register` (an agent that
 // started itself) and the branch buttons.
 func (m *Module) RegisterSocketRoutes(mux *http.ServeMux) {
+	m.registerActivitySocket(mux)
+	m.registerDispatchSocket(mux)
+	m.registerBranchesSocket(mux)
+}
+
+func (m *Module) registerDispatchSocket(mux *http.ServeMux) {
 	d := m.slices.Dispatch
+	if d == nil {
+		return
+	}
 
 	mux.Handle("POST /v1/missions/preview", http.HandlerFunc(d.HandlePreview))
 	mux.Handle("POST /v1/missions", http.HandlerFunc(d.HandleLaunch))
@@ -26,8 +35,11 @@ func (m *Module) RegisterSocketRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/missions/{id}/reopen", http.HandlerFunc(d.HandleReopen))
 	mux.Handle("POST /v1/missions/{id}/requeue", http.HandlerFunc(d.HandleRequeue))
 	mux.Handle("POST /v1/missions/{id}/release", http.HandlerFunc(d.HandleRelease))
+}
 
-	// The panel's buttons of a held or failed branch, when the machines' port is on.
+// registerBranchesSocket adds the panel's buttons of a held or failed branch,
+// when the machines' port is on.
+func (m *Module) registerBranchesSocket(mux *http.ServeMux) {
 	if b := m.slices.Branches; b != nil {
 		mux.Handle("POST /v1/missions/{id}/push/release", http.HandlerFunc(b.HandleRelease))
 		mux.Handle("POST /v1/missions/{id}/push/drop", http.HandlerFunc(b.HandleDrop))
@@ -38,7 +50,16 @@ func (m *Module) RegisterSocketRoutes(mux *http.ServeMux) {
 // mux, each behind the launch guard (ADR 0013). `register` is not among them:
 // only an agent on the machine's socket may register itself.
 func (m *Module) RegisterWebRoutes(mux *http.ServeMux) {
+	m.registerActivityWeb(mux)
+	m.registerDispatchWeb(mux)
+	m.registerBranchesWeb(mux)
+}
+
+func (m *Module) registerDispatchWeb(mux *http.ServeMux) {
 	d, g := m.slices.Dispatch, m.guard
+	if d == nil {
+		return
+	}
 
 	mux.Handle("POST /v1/missions/preview", g(http.HandlerFunc(d.HandlePreview)))
 	mux.Handle("POST /v1/missions", g(http.HandlerFunc(d.HandleLaunch)))
@@ -50,6 +71,10 @@ func (m *Module) RegisterWebRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/missions/{id}/reopen", g(http.HandlerFunc(d.HandleReopen)))
 	mux.Handle("POST /v1/missions/{id}/requeue", g(http.HandlerFunc(d.HandleRequeue)))
 	mux.Handle("POST /v1/missions/{id}/release", g(http.HandlerFunc(d.HandleRelease)))
+}
+
+func (m *Module) registerBranchesWeb(mux *http.ServeMux) {
+	g := m.guard
 
 	if b := m.slices.Branches; b != nil {
 		mux.Handle("POST /v1/missions/{id}/push/release", g(http.HandlerFunc(b.HandleRelease)))

@@ -508,6 +508,10 @@ func (a *App) attachAgents() {
 		ReviewChanges: a.reviewChanges,
 		Dispatch:      a.dispatch,
 		RecordChanges: a.recordChanges,
+
+		RecordActivity: a.recordActivity,
+		DeleteActivity: a.deleteActivity,
+		ActivityLive:   a.activityLive,
 	}
 
 	// A nil *Worker in an interface is not nil, so only set what exists.
@@ -715,7 +719,6 @@ func (a *App) routes() {
 	a.registerKnowledgeRoutes(a.webMux, true)
 	a.registerOrdersRoutes(a.webMux, true)
 	a.registerPlanWriteRoutes(a.webMux, true)
-	a.activityRoutes()
 	a.workspaceFileRoutes()
 	a.missionChangesRoutes()
 	a.reviewRoutes()

@@ -241,3 +241,81 @@ func TestModule_RoutesWithoutGuardStillServe(t *testing.T) {
 		t.Errorf("a nil guard must pass the handler through, got %d (%s)", got, strings.Join(c.log, ","))
 	}
 }
+
+type fakeRecord struct{ c *calls }
+
+func (f fakeRecord) ServeHTTP(w http.ResponseWriter, r *http.Request) { f.c.handler("record")(w, r) }
+func (f fakeRecord) ServeRead(w http.ResponseWriter, r *http.Request) { f.c.handler("read")(w, r) }
+
+func withActivity(c *calls) *module.Module {
+	m := module.New(module.Deps{
+		Guard: func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				c.note("guard")
+				next.ServeHTTP(w, r)
+			})
+		},
+	})
+	m.Attach(module.Slices{
+		RecordActivity: fakeRecord{c},
+		DeleteActivity: http.HandlerFunc(c.handler("delete")),
+		ActivityLive:   http.HandlerFunc(c.handler("live")),
+	})
+
+	return m
+}
+
+func TestModule_ActivityIsWrittenOnTheSocketOnly(t *testing.T) {
+	t.Parallel()
+
+	c := &calls{}
+	sock, web := http.NewServeMux(), http.NewServeMux()
+	m := withActivity(c)
+	m.RegisterSocketRoutes(sock)
+	m.RegisterWebRoutes(web)
+
+	if got := serve(sock, http.MethodPost, "/v1/missions/m/activity"); got != http.StatusNoContent {
+		t.Errorf("socket POST activity = %d", got)
+	}
+
+	if got := serve(web, http.MethodPost, "/v1/missions/m/activity"); got == http.StatusNoContent {
+		t.Error("TCP must not accept an agent's activity record")
+	}
+}
+
+func TestModule_ActivityIsReadGuardedOnTCP(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ method, path, want string }{
+		{http.MethodGet, "/v1/missions/m/activity", "read"},
+		{http.MethodDelete, "/v1/missions/m/activity", "delete"},
+	} {
+		c := &calls{}
+		web := http.NewServeMux()
+		withActivity(c).RegisterWebRoutes(web)
+
+		if got := serve(web, tc.method, tc.path); got != http.StatusNoContent {
+			t.Errorf("%s %s = %d", tc.method, tc.path, got)
+		}
+
+		if want := []string{"guard", tc.want}; !slices.Equal(c.log, want) {
+			t.Errorf("%s %s calls = %v, want %v", tc.method, tc.path, c.log, want)
+		}
+	}
+}
+
+func TestModule_ActivityStreamRejectsABadID(t *testing.T) {
+	t.Parallel()
+
+	c := &calls{}
+	sock := http.NewServeMux()
+	withActivity(c).RegisterSocketRoutes(sock)
+
+	if got := serve(sock, http.MethodGet, "/v1/missions/bad/activity/stream"); got == http.StatusNoContent {
+		t.Error("a bad mission id must not reach the broker")
+	}
+
+	if got := serve(sock, http.MethodGet, "/v1/missions/01ARZ3NDEKTSV4RRFFQ69G5FAV/activity/stream"); got != http.StatusNoContent {
+		t.Errorf("a good id reaches the broker, got %d", got)
+	}
+}

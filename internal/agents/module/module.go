@@ -87,6 +87,11 @@ type Slices struct {
 	RecordChanges EventWorker
 	// Branches is nil when the machines' port is off.
 	Branches Branches
+	// RecordActivity, DeleteActivity and ActivityLive serve the per-mission
+	// activity timeline; the broker is closed by the app, not here.
+	RecordActivity RecordActivity
+	DeleteActivity http.Handler
+	ActivityLive   http.Handler
 }
 
 // Module is the agents context.
