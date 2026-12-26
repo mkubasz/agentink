@@ -1,16 +1,16 @@
 ---
 id: INK-2
 title: Evidence-backed spec flow
-step: qa
-status: blocked
+step: done
+status: doing
 mode: session
 level: high
 branch: main
 repo: agentink
 vault: Tickets/INK-2-evidence-backed-spec-flow
 created: 2026-11-03
-updated: 2026-12-25
-tags: [spec/INK-2, step/qa, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/blocked]
+updated: 2026-12-26
+tags: [spec/INK-2, step/done, branch/agentink-01MAKPJQDTSX9FTZZHD7103KF6, status/doing]
 ---
 <!-- spec-card -->
 
@@ -53,12 +53,7 @@ G1–G14, G23–G25 and G27 are part 1's gate. Part 2 runs them again with the r
 
 **Verification:** `just gate` exit 0 at `da1518d` on 2026-12-25, `ink check status INK-2` calls it confirmed at `459e78c` (only `docs/` changed between them). Rows without a date ran at `da1518d` through `ink check run`.
 
-**Left: G26, paid, the owner starts it.** Everything else is ✅.
-
-1. In any terminal: `cd ~/Projects/agentink/.agentink/worktrees/01MAKPJQDTSX9FTZZHD7103KF6 && just smoke-improve-live`. It lists what goes out and asks for `yes`. By the free rehearsal of 2026-12-25 that is this spec with its contract, 59 decisions, and the kept-back questions without their answers; Opus writes and Sonnet judges, both at Anthropic; 8 calls, 16 at most. It accepts nothing and keeps its output in `.data/qa/INK-2/smoke-improve-live-<date>.txt`.
-2. It passes when it ends with proposals, their reasons, the counts before and after, and the judge's hits beside "always the recommended". A judge weaker than that rule does not fail the row.
-3. In the panel, INK-2's checks, G26: "It works" or "It does not", with a sentence. An agent cannot record this row.
-4. In a new session in the same worktree: `/spec INK-2`. qa reads the output, fills G26 and ends; close is the run after it.
+G26 ran on 2026-12-26 and the owner passed it in the panel at 11:27. The hub holds a current result for all 29 rows.
 
 | # | Behaviour | Where | Command | Result |
 |---|---|---|---|---|
@@ -87,7 +82,7 @@ G1–G14, G23–G25 and G27 are part 1's gate. Part 2 runs them again with the r
 | G23 | Everything builds, tests and lints | local | `just gate` | ✅ exit 0: tests, lint, web-check, "provenance: clean", flow-test |
 | G24 | No data race | local | `just race` | ✅ exit 0, every package ok |
 | G25 | The whole product loop still runs, with evidence, and after part 2 with an improvement | local | `just e2e` | ✅ `e2e` ok in 28.0 s |
-| G26 | A real run on INK-2's own spec, and the judge's hits on held-back cases beside "always the recommended" | paid, the owner starts it | `just smoke-improve-live` | — |
+| G26 | A real run on INK-2's own spec, and the judge's hits on held-back cases beside "always the recommended" | paid, the owner starts it | `just smoke-improve-live` | ✅ the owner's word, 2026-12-26: 8 calls, Opus writes, Sonnet judges; INK-2 8 of 8 before, 10 of 10 after, 2 proposals; the judge's prompt 3 of 3 before, 2 of 2 after, 3 proposals; each has its reason; held-back cases: 49 of 51 named, 48 with the changes, "always the recommended" 40 |
 | G27 | A browser or by-hand result needs its evidence, and an agent cannot record a row whose place the owner starts | local | `just test-one ./internal/specflow/recordcheck TestSeen_NeedsEvidence` | ✅ `TestSeen_NeedsEvidence` passes (3.33 s, `recordcheck`) |
 | G28 | The strategy chosen in Settings survives a restart and is what the next run starts with; without a choice it is Opus and Sonnet | local | `just test-one ./internal/orders/improve TestImprove_StrategyFromSettings` | ✅ `TestImprove_StrategyFromSettings` passes (0.07 s, `orders/improve`) |
 | G29 | An accepted change reaches the file only on the text the run read, never the four protected parts, with one log line | local | `just test-one ./internal/specflow/editspec TestEditSpec_OnlyWhatWasAccepted` | ✅ `TestEditSpec_OnlyWhatWasAccepted` passes (0.16 s, `editspec`) |
@@ -566,3 +561,4 @@ Nie używaj tu `just build`: główny katalog stoi na gałęzi `feat/ink-49-50-m
 - 2026-12-25 03:28 — developer done: da1518d test(web): a start refused and then accepted is not said to have failed
 - 2026-12-25 23:01 — gate started
 - 2026-12-25 23:06 — G26 waiting on the user: just smoke-improve-live
+- 2026-12-26 11:27 — qa done: gate green
