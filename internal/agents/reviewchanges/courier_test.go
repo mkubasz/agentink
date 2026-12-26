@@ -9,7 +9,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/review"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -73,10 +73,10 @@ func TestAsOfNow_LeavesASentReview(t *testing.T) {
 	h := &Handler{courier: &courier{inFlight: map[string]struct{}{"R1": {}}}}
 
 	for was, want := range map[string]string{
-		domain.ReviewNotSent: domain.ReviewSending, domain.ReviewSent: domain.ReviewSent, "": "",
+		review.ReviewNotSent: review.ReviewSending, review.ReviewSent: review.ReviewSent, "": "",
 	} {
 		rev := api.MissionReview{ID: "R1", Delivery: was, DeliveryHeldBy: "HOLDER"}
-		if h.asOfNow(&rev); rev.Delivery != want || (want == domain.ReviewSending) != (rev.DeliveryHeldBy == "") {
+		if h.asOfNow(&rev); rev.Delivery != want || (want == review.ReviewSending) != (rev.DeliveryHeldBy == "") {
 			t.Errorf("%q is shown as %q, held by %q, want %q", was, rev.Delivery, rev.DeliveryHeldBy, want)
 		}
 	}

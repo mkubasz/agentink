@@ -14,7 +14,9 @@ import (
 	"sync"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/review"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -69,9 +71,9 @@ type Deps struct {
 	// LaunchEnabled turns on the dispatcher's reaction to wake events.
 	LaunchEnabled bool
 
-	Refs     *domain.Refs
-	Missions *domain.Missions
-	Reviews  *domain.Reviews
+	Refs     *runtime.Refs
+	Missions *mission.Missions
+	Reviews  *review.Reviews
 
 	// Bus is what the slices that emit events publish to.
 	Bus Publisher
@@ -150,19 +152,19 @@ func (m *Module) RegisterProjections(b *bus.Bus) {
 func (m *Module) RegisterReactions(b *bus.Bus) {
 	s := m.slices
 
-	b.React("agents.deliveranswer", s.Deliver.Handle, domain.EventConfirmed, domain.EventBatchConfirmed)
+	b.React("agents.deliveranswer", s.Deliver.Handle, runtime.EventConfirmed, mission.EventBatchConfirmed)
 
 	if s.Watch != nil {
-		b.React("agents.watchmissions", s.Watch.Handle, domain.EventMissionRunning, domain.EventMissionReopened)
+		b.React("agents.watchmissions", s.Watch.Handle, mission.EventMissionRunning, mission.EventMissionReopened)
 	}
 
 	if m.deps.LaunchEnabled {
 		b.React("agents.dispatchmission", s.Dispatch.HandleEvent, dispatchmission.WakeEvents()...)
 	}
 
-	b.React("agents.reviewchanges", s.ReviewChanges.HandleEvent, domain.EventReviewFinished)
-	b.React("agents.recordchanges", s.RecordChanges.HandleEvent, domain.EventMissionLaunching, domain.EventMissionRunning,
-		domain.EventMissionReopened, domain.EventMissionFinished, domain.EventMissionFailed, domain.EventMissionStopped)
+	b.React("agents.reviewchanges", s.ReviewChanges.HandleEvent, review.EventReviewFinished)
+	b.React("agents.recordchanges", s.RecordChanges.HandleEvent, mission.EventMissionLaunching, mission.EventMissionRunning,
+		mission.EventMissionReopened, mission.EventMissionFinished, mission.EventMissionFailed, mission.EventMissionStopped)
 }
 
 // Close stops the workers in the order the hub needs. It is idempotent, and a

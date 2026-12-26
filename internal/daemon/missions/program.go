@@ -14,7 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
@@ -205,7 +206,7 @@ func (s *Manager) identify(ctx context.Context, m *Mission) ledger.Outcome {
 
 	for try := 1; ; try++ {
 		rec := s.RecordOf(m)
-		if rec.Status != domain.MissionStatusLaunching || rec.Handle == nil {
+		if rec.Status != agentmission.MissionStatusLaunching || rec.Handle == nil {
 			return ledger.Outcome{State: ledger.StateDone} // stopped meanwhile
 		}
 
@@ -214,7 +215,7 @@ func (s *Manager) identify(ctx context.Context, m *Mission) ledger.Outcome {
 		switch {
 		case ctx.Err() != nil:
 			return ledger.Outcome{State: ledger.StateUncertain, Reason: "the daemon stopped before Rex named the agent's program"}
-		case err == nil && res.State != domain.InspectRunning:
+		case err == nil && res.State != agentruntime.InspectRunning:
 			s.ended(m, res, reasonOf(rec, rec.Program.Boot))
 
 			return ledger.Outcome{State: ledger.StateDone}
@@ -222,14 +223,14 @@ func (s *Manager) identify(ctx context.Context, m *Mission) ledger.Outcome {
 			if start, err := s.machine().Started(ctx, res.Child.PID); err == nil && start != "" {
 				p := program{Boot: rec.Program.Boot, PID: res.Child.PID, Start: start, Name: res.Child.Name}
 
-				s.change(m, func(r *Record) { r.Status, r.Note, r.Program = domain.MissionStatusRunning, "", &p })
+				s.change(m, func(r *Record) { r.Status, r.Note, r.Program = agentmission.MissionStatusRunning, "", &p })
 
 				return ledger.Outcome{State: ledger.StateDone}
 			}
 		}
 
 		if try >= identifyTries {
-			s.change(m, func(r *Record) { r.Note = domain.HostNoteUncertain })
+			s.change(m, func(r *Record) { r.Note = agentruntime.HostNoteUncertain })
 
 			return ledger.Outcome{State: ledger.StateUncertain, Reason: reasonNoProgram}
 		}
@@ -245,7 +246,7 @@ func (s *Manager) poll() time.Duration { return cmp.Or(s.launcher.Poll, defaultP
 // adopt takes up a mission whose launch was cut after Rex answered and before the
 // program was known: the pane's process counts only on the same boot and with the
 // name of the profile's program. Anything else leaves it uncertain.
-func (s *Manager) adopt(ctx context.Context, m *Mission, res domain.InspectResult) {
+func (s *Manager) adopt(ctx context.Context, m *Mission, res agentruntime.InspectResult) {
 	rec := s.RecordOf(m)
 	boot, err := s.machine().Boot(ctx)
 
@@ -253,19 +254,19 @@ func (s *Manager) adopt(ctx context.Context, m *Mission, res domain.InspectResul
 		if start, err := s.machine().Started(ctx, res.Child.PID); err == nil && start != "" {
 			p := program{Boot: boot, PID: res.Child.PID, Start: start, Name: res.Child.Name}
 
-			s.change(m, func(r *Record) { r.Status, r.Note, r.Program = domain.MissionStatusRunning, "", &p })
+			s.change(m, func(r *Record) { r.Status, r.Note, r.Program = agentmission.MissionStatusRunning, "", &p })
 
 			return
 		}
 	}
 
-	if rec.Note != domain.HostNoteUncertain {
-		s.change(m, func(r *Record) { r.Note = domain.HostNoteUncertain })
+	if rec.Note != agentruntime.HostNoteUncertain {
+		s.change(m, func(r *Record) { r.Note = agentruntime.HostNoteUncertain })
 	}
 }
 
 // isProgramOf is true when the process is the program the profile runs.
-func (s *Manager) isProgramOf(profile string, c *domain.InspectChild) bool {
+func (s *Manager) isProgramOf(profile string, c *agentruntime.InspectChild) bool {
 	if s.launcher.Profiles == nil {
 		return false
 	}
@@ -288,7 +289,7 @@ func (s *Manager) isProgramOf(profile string, c *domain.InspectChild) bool {
 
 // verify compares the pane's process with the one launched. It returns why it is
 // another, or "" when it is the same.
-func (s *Manager) verify(ctx context.Context, rec Record, child *domain.InspectChild, deep bool) string {
+func (s *Manager) verify(ctx context.Context, rec Record, child *agentruntime.InspectChild, deep bool) string {
 	if !rec.Program.known() {
 		return reasonProgramGone
 	}
@@ -339,13 +340,13 @@ func (s *Manager) Listed(waits func(id string) bool) []*hostpb.HostMission {
 		}
 
 		status := rec.Status
-		if rec.Live() && rec.Note == domain.HostNoteUncertain {
-			status = domain.HostNoteUncertain
+		if rec.Live() && rec.Note == agentruntime.HostNoteUncertain {
+			status = agentruntime.HostNoteUncertain
 		}
 
 		out = append(out, &hostpb.HostMission{
 			MissionId: rec.ID, Project: rec.Project, SpecId: rec.SpecID, Workflow: rec.Workflow, Profile: rec.Profile, Model: rec.Model,
-			RemoteDir: rec.Dir, Origin: domain.OriginPanel, Status: status,
+			RemoteDir: rec.Dir, Origin: agentruntime.OriginPanel, Status: status,
 		})
 	}
 

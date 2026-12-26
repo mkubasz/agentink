@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -23,7 +24,7 @@ type concurrencyTrackingRuntime struct {
 	launchDelay time.Duration
 }
 
-func (r *concurrencyTrackingRuntime) Launch(ctx context.Context, req domain.LaunchRequest) (domain.LaunchHandle, error) {
+func (r *concurrencyTrackingRuntime) Launch(ctx context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {
 	cur := r.inFlight.Add(1)
 	for {
 		peak := r.peakFlight.Load()
@@ -41,7 +42,7 @@ func (r *concurrencyTrackingRuntime) Launch(ctx context.Context, req domain.Laun
 	return r.fakeRuntime.Launch(ctx, req)
 }
 
-func setupQueuedDispatch(t *testing.T, maxActive *atomic.Int32, launchConc int, rt domain.Runtime) (*dispatchmission.Handler, *domain.Missions) {
+func setupQueuedDispatch(t *testing.T, maxActive *atomic.Int32, launchConc int, rt runtime.Runtime) (*dispatchmission.Handler, *mission.Missions) {
 	t.Helper()
 
 	repo := t.TempDir()
@@ -54,7 +55,7 @@ func setupQueuedDispatch(t *testing.T, maxActive *atomic.Int32, launchConc int, 
 	t.Cleanup(func() { _ = store.Close() })
 
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	missions := domain.NewMissions()
+	missions := mission.NewMissions()
 
 	b.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return missions.Apply(e) })
 
@@ -71,14 +72,14 @@ func setupQueuedDispatch(t *testing.T, maxActive *atomic.Int32, launchConc int, 
 		DataDir:           t.TempDir(),
 	})
 	b.React("agents.dispatchmission", h.HandleEvent,
-		domain.EventMissionFinished, domain.EventMissionFailed, domain.EventMissionStopped)
+		mission.EventMissionFinished, mission.EventMissionFailed, mission.EventMissionStopped)
 
 	t.Cleanup(h.Close)
 
 	return h, missions
 }
 
-func waitForStatus(t *testing.T, missions *domain.Missions, id, want string) {
+func waitForStatus(t *testing.T, missions *mission.Missions, id, want string) {
 	t.Helper()
 
 	deadline := time.Now().Add(time.Minute) // git is slow on a busy computer
@@ -130,12 +131,12 @@ func TestDispatchMission_QueuedConsumerAutoDispatchesOnSlotFreeAndCapacityIncrea
 	// Launch 5 missions with maxActive=2: first 2 run, next 3 queue in FIFO order.
 	views := launchBatchForQueueTest(t, h, 5)
 
-	if views[0].Status != domain.MissionStatusRunning || views[1].Status != domain.MissionStatusRunning {
+	if views[0].Status != mission.MissionStatusRunning || views[1].Status != mission.MissionStatusRunning {
 		t.Fatalf("first two should run immediately: %q, %q", views[0].Status, views[1].Status)
 	}
 
 	for i := 2; i < 5; i++ {
-		if views[i].Status != domain.MissionStatusQueued {
+		if views[i].Status != mission.MissionStatusQueued {
 			t.Fatalf("mission %d status=%q, want queued", i, views[i].Status)
 		}
 	}
@@ -154,16 +155,16 @@ func TestDispatchMission_QueuedConsumerAutoDispatchesOnSlotFreeAndCapacityIncrea
 		t.Fatalf("Stop running mission: %v", err)
 	}
 
-	waitForStatus(t, missions, views[2].MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, missions, views[2].MissionID, mission.MissionStatusRunning)
 
 	// Raising maxActive live in Profile wakes the consumer and dispatches #4 immediately.
 	maxActive.Store(100)
 	h.NotifyCapacityChanged()
 
-	waitForStatus(t, missions, views[4].MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, missions, views[4].MissionID, mission.MissionStatusRunning)
 
 	// Stopped queued mission #3 stayed stopped and was never launched.
-	if v3, _ := missions.Get(views[3].MissionID); v3.Status != domain.MissionStatusStopped || len(v3.Handle) != 0 {
+	if v3, _ := missions.Get(views[3].MissionID); v3.Status != mission.MissionStatusStopped || len(v3.Handle) != 0 {
 		t.Fatalf("stopped queued mission mutated: %+v", v3)
 	}
 

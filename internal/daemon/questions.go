@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/mkubasz/agentink/contracts"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/daemon/questions"
 	"github.com/mkubasz/agentink/internal/daemon/spool"
@@ -344,7 +344,7 @@ func (d *Daemon) answer(ctx context.Context, c *hostpb.Answers) ledger.Outcome {
 
 	out := ledger.Outcome{State: ledger.StateDone}
 	if c.GetMissionId() != "" {
-		out = d.missions.Wake(ctx, c.GetMissionId(), domain.WakePrompt(c.GetBatchId(), c.GetRoundId(), waiting))
+		out = d.missions.Wake(ctx, c.GetMissionId(), agentruntime.WakePrompt(c.GetBatchId(), c.GetRoundId(), waiting))
 	}
 
 	if out.State == ledger.StateDone {

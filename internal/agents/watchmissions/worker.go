@@ -13,7 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
@@ -36,8 +38,8 @@ type Publisher interface {
 // Options configures the mission watcher worker.
 type Options struct {
 	Bus                Publisher
-	Missions           *domain.Missions
-	Runtime            domain.Runtime
+	Missions           *mission.Missions
+	Runtime            agentruntime.Runtime
 	PollInterval       time.Duration
 	MissThreshold      int
 	Concurrency        int
@@ -49,8 +51,8 @@ type Options struct {
 // Worker polls active missions and reconciles startups.
 type Worker struct {
 	bus                Publisher
-	missions           *domain.Missions
-	runtime            domain.Runtime
+	missions           *mission.Missions
+	runtime            agentruntime.Runtime
 	pollInterval       time.Duration
 	missThreshold      int
 	concurrency        int
@@ -122,7 +124,7 @@ func New(opts Options) *Worker {
 // Handle reacts to live MissionRunning and MissionReopened events (via bus.React)
 // to wake the poller.
 func (w *Worker) Handle(_ context.Context, e eventlog.Envelope) error {
-	if e.Type != domain.EventMissionRunning && e.Type != domain.EventMissionReopened {
+	if e.Type != mission.EventMissionRunning && e.Type != mission.EventMissionReopened {
 		return nil
 	}
 
@@ -157,7 +159,7 @@ func (w *Worker) ReconcileOnce(ctx context.Context) {
 	)
 
 	w.runPool(ctx, toInspect, func(m api.MissionView) {
-		res, err := w.runtime.Inspect(ctx, domain.HandleFromView(m))
+		res, err := w.runtime.Inspect(ctx, mission.HandleFromView(m))
 		if err != nil {
 			w.handlePollError(ctx, m, err)
 		}
@@ -184,8 +186,8 @@ func (w *Worker) settleRestartLeftovers(ctx context.Context, active []api.Missio
 			continue // a restart here ends nothing on another machine, which reports for itself
 		}
 
-		if m.Status == domain.MissionStatusRunning && len(m.Handle) == 0 && m.RuntimeKind == domain.RuntimeKindExternal {
-			if m.ActivityState == domain.ActivityEnded {
+		if m.Status == mission.MissionStatusRunning && len(m.Handle) == 0 && m.RuntimeKind == agentruntime.RuntimeKindExternal {
+			if m.ActivityState == activity.ActivityEnded {
 				w.emitFinished(ctx, m, 0)
 			}
 
@@ -193,11 +195,11 @@ func (w *Worker) settleRestartLeftovers(ctx context.Context, active []api.Missio
 		}
 
 		switch {
-		case m.Status == domain.MissionStatusQueued:
+		case m.Status == mission.MissionStatusQueued:
 			if !w.missions.IsWaiting(m.MissionID) {
 				w.emitFailed(ctx, m, nil, reasonRestart)
 			}
-		case m.Status == domain.MissionStatusLaunching, len(m.Handle) == 0:
+		case m.Status == mission.MissionStatusLaunching, len(m.Handle) == 0:
 			w.emitLost(ctx, m, reasonRestart)
 		case w.runtime == nil:
 			w.emitLost(ctx, m, "agent runtime unavailable on restart")
@@ -298,7 +300,7 @@ func (w *Worker) pollOnce(ctx context.Context) {
 	}
 
 	w.runPool(ctx, targets, func(m api.MissionView) {
-		res, err := w.runtime.Inspect(ctx, domain.HandleFromView(m))
+		res, err := w.runtime.Inspect(ctx, mission.HandleFromView(m))
 		if err != nil {
 			w.handlePollError(ctx, m, err)
 
@@ -384,9 +386,9 @@ func (w *Worker) resetMisses(missionID string) {
 
 // applyInspectResult emits terminal events when a mission exited or vanished
 // and returns true if the mission is still running.
-func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res domain.InspectResult) bool {
+func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res agentruntime.InspectResult) bool {
 	switch res.State {
-	case domain.InspectRunning:
+	case agentruntime.InspectRunning:
 		if w.missions != nil && w.missions.UpdateRuntimeTelemetry(m.MissionID, res) {
 			if w.onTelemetryChanged != nil {
 				w.onTelemetryChanged(m.MissionID, m.Project, w.now().UTC())
@@ -394,11 +396,11 @@ func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res 
 		}
 
 		return true
-	case domain.InspectExited:
+	case agentruntime.InspectExited:
 		w.applyExit(ctx, m, res)
 
 		return false
-	case domain.InspectMissing:
+	case agentruntime.InspectMissing:
 		reason := res.Reason
 		if reason == "" {
 			reason = "mission block closed or missing"
@@ -407,7 +409,7 @@ func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res 
 		w.emitFailed(ctx, m, nil, reason)
 
 		return false
-	case domain.InspectUnknown:
+	case agentruntime.InspectUnknown:
 		return true
 	default:
 		return true
@@ -415,7 +417,7 @@ func (w *Worker) applyInspectResult(ctx context.Context, m api.MissionView, res 
 }
 
 // applyExit emits MissionFinished for a clean exit and MissionFailed otherwise.
-func (w *Worker) applyExit(ctx context.Context, m api.MissionView, res domain.InspectResult) {
+func (w *Worker) applyExit(ctx context.Context, m api.MissionView, res agentruntime.InspectResult) {
 	code := 0
 	if res.ExitCode != nil {
 		code = *res.ExitCode
@@ -447,7 +449,7 @@ func (w *Worker) emitFinished(ctx context.Context, m api.MissionView, exitCode i
 
 	defer release()
 
-	w.publish(ctx, domain.StreamProject(m.Project), m.MissionID, domain.EventMissionFinished, domain.MissionFinishedData{
+	w.publish(ctx, mission.StreamProject(m.Project), m.MissionID, mission.EventMissionFinished, mission.MissionFinishedData{
 		MissionID: m.MissionID,
 		ExitCode:  exitCode,
 		EndState:  endState(ctx, m),
@@ -472,27 +474,27 @@ func (w *Worker) tryEnd(asked api.MissionView) (release func(), ok bool) {
 }
 
 // endState is where the mission's folder stands now that the mission has ended.
-func endState(ctx context.Context, m api.MissionView) domain.EndState {
+func endState(ctx context.Context, m api.MissionView) mission.EndState {
 	if m.Host != "" {
-		return domain.EndState{} // the folder is on that machine
+		return mission.EndState{} // the folder is on that machine
 	}
 
 	end := gitrepo.ReadState(ctx, m.Cwd)
 
-	return domain.EndState{EndCommit: end.Head, EndDirty: end.Dirty}
+	return mission.EndState{EndCommit: end.Head, EndDirty: end.Dirty}
 }
 
 func (w *Worker) emitFailed(ctx context.Context, m api.MissionView, exitCode *int, reason string) {
-	w.fail(ctx, m, domain.MissionFailedData{ExitCode: exitCode, Reason: reason})
+	w.fail(ctx, m, mission.MissionFailedData{ExitCode: exitCode, Reason: reason})
 }
 
 // emitLost fails a mission that the hub knows nothing more about: its agent may still
 // run, so the mission keeps its folder.
 func (w *Worker) emitLost(ctx context.Context, m api.MissionView, reason string) {
-	w.fail(ctx, m, domain.MissionFailedData{Reason: reason, EndUnconfirmed: true})
+	w.fail(ctx, m, mission.MissionFailedData{Reason: reason, EndUnconfirmed: true})
 }
 
-func (w *Worker) fail(ctx context.Context, m api.MissionView, data domain.MissionFailedData) {
+func (w *Worker) fail(ctx context.Context, m api.MissionView, data mission.MissionFailedData) {
 	release, ok := w.tryEnd(m)
 	if !ok {
 		return
@@ -502,7 +504,7 @@ func (w *Worker) fail(ctx context.Context, m api.MissionView, data domain.Missio
 
 	data.MissionID, data.EndState = m.MissionID, endState(ctx, m)
 
-	w.publish(ctx, domain.StreamProject(m.Project), m.MissionID, domain.EventMissionFailed, data)
+	w.publish(ctx, mission.StreamProject(m.Project), m.MissionID, mission.EventMissionFailed, data)
 }
 
 func (w *Worker) publish(ctx context.Context, project, missionID, eventType string, payload any) {

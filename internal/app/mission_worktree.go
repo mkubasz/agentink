@@ -7,7 +7,7 @@ import (
 	"os"
 	"sync"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/telemetry"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitworktree"
@@ -77,7 +77,7 @@ func writeMissionRepoError(w http.ResponseWriter, err error) {
 
 // committedLater compares what the mission left uncommitted with what somebody has
 // committed since, for the files of a directory that is gone.
-func committedLater(ctx context.Context, repo missionRepo, log *agentsdomain.ChangeLog, files []api.MissionChangedFile) {
+func committedLater(ctx context.Context, repo missionRepo, log *telemetry.ChangeLog, files []api.MissionChangedFile) {
 	var wg sync.WaitGroup
 
 	slots := make(chan struct{}, parallelDiffs)

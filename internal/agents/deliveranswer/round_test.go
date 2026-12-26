@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
@@ -25,7 +26,7 @@ func TestDeliverAnswer_RoundGroupsByAgentRefSkipsNonRexAndHidesOwnerWords(t *tes
 	defer func() { _ = store.Close() }()
 
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	refs := domain.NewRefs()
+	refs := runtime.NewRefs()
 
 	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
 
@@ -36,7 +37,7 @@ func TestDeliverAnswer_RoundGroupsByAgentRefSkipsNonRexAndHidesOwnerWords(t *tes
 	)
 
 	b.Subscribe("capture", func(_ context.Context, e eventlog.Envelope) error {
-		if e.Type == domain.EventDelivered {
+		if e.Type == runtime.EventDelivered {
 			mu.Lock()
 
 			delivered = append(delivered, e.Subject)
@@ -57,7 +58,7 @@ func TestDeliverAnswer_RoundGroupsByAgentRefSkipsNonRexAndHidesOwnerWords(t *tes
 
 		raw, _ := json.Marshal(map[string]any{"question": map[string]any{"agent": agent}})
 		_ = refs.Apply(eventlog.Envelope{
-			ID: eventlog.NewID(time.Now()), Type: domain.EventAsked, At: time.Now(),
+			ID: eventlog.NewID(time.Now()), Type: runtime.EventAsked, At: time.Now(),
 			Project: "agentink", Subject: "question/" + qid, Rev: 1, Data: raw,
 		})
 	}
@@ -87,14 +88,14 @@ func TestDeliverAnswer_RoundGroupsByAgentRefSkipsNonRexAndHidesOwnerWords(t *tes
 			return nil
 		},
 	})
-	b.React("agents.deliveranswer", w.Handle, domain.EventConfirmed, domain.EventBatchConfirmed)
+	b.React("agents.deliveranswer", w.Handle, runtime.EventConfirmed, mission.EventBatchConfirmed)
 
 	now := time.Now().UTC()
 
 	// Individual batch-mode AnswerConfirmed events with SECRET_NOTE must NOT trigger wake-ups.
 	for _, qid := range []string{q1, q2, q3, q4} {
 		_ = b.Publish(context.Background(), eventlog.Envelope{
-			ID: eventlog.NewID(now), Type: domain.EventConfirmed, At: now, Project: "agentink",
+			ID: eventlog.NewID(now), Type: runtime.EventConfirmed, At: now, Project: "agentink",
 			Subject: "question/" + qid, Rev: 1,
 			Data: json.RawMessage(`{"words":"SECRET_NOTE","delivery_mode":"batch"}`),
 		})
@@ -108,7 +109,7 @@ func TestDeliverAnswer_RoundGroupsByAgentRefSkipsNonRexAndHidesOwnerWords(t *tes
 		"question_ids": []string{q1, q2, q3, q4},
 	})
 	_ = b.Publish(context.Background(), eventlog.Envelope{
-		ID: eventlog.NewID(now), Type: domain.EventBatchConfirmed, At: now, Project: "agentink",
+		ID: eventlog.NewID(now), Type: mission.EventBatchConfirmed, At: now, Project: "agentink",
 		Subject: "round/01JBQ4PB2D6G0J3K4M5N6P7Q8R", Rev: 1, Data: batchData,
 	})
 

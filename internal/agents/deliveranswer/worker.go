@@ -22,7 +22,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/redact"
 )
@@ -81,7 +82,7 @@ type Runner func(ctx context.Context, args ...string) error
 // Options configures the delivery worker.
 type Options struct {
 	Bus         Publisher
-	Refs        *domain.Refs
+	Refs        *runtime.Refs
 	RexBin      string
 	CmdTimeout  time.Duration
 	QueueSize   int
@@ -99,13 +100,13 @@ type job struct {
 	roundID     string
 	project     string
 	causationID string
-	ref         domain.AgentRef
+	ref         runtime.AgentRef
 }
 
 // Worker delivers wake-up notifications asynchronously.
 type Worker struct {
 	bus        Publisher
-	refs       *domain.Refs
+	refs       *runtime.Refs
 	cmdTimeout time.Duration
 	runner     Runner
 	rex        bool // a Rex here is to be woken: a binary or a runner was given
@@ -226,11 +227,11 @@ func isOff(spec string) bool {
 }
 
 // takes says whether this worker delivers to ref.
-func (w *Worker) takes(ref domain.AgentRef) bool {
+func (w *Worker) takes(ref runtime.AgentRef) bool {
 	switch ref.Orchestrator {
 	case orchestratorRex:
 		return w.rex
-	case domain.OrchestratorHost:
+	case runtime.OrchestratorHost:
 		return w.hosts != nil && ref.Host != ""
 	default:
 		return false
@@ -272,9 +273,9 @@ func (w *Worker) Handle(ctx context.Context, e eventlog.Envelope) error {
 	}
 
 	switch e.Type {
-	case domain.EventConfirmed:
+	case runtime.EventConfirmed:
 		return w.handleSingleConfirmed(ctx, e)
-	case domain.EventBatchConfirmed:
+	case mission.EventBatchConfirmed:
 		return w.handleBatchConfirmed(ctx, e)
 	default:
 		return nil
@@ -321,12 +322,12 @@ func (w *Worker) handleBatchConfirmed(ctx context.Context, e eventlog.Envelope) 
 	}
 
 	type refGroup struct {
-		ref domain.AgentRef
+		ref runtime.AgentRef
 		ids []string
 	}
 
 	groups := make([]*refGroup, 0)
-	byRef := map[domain.AgentRef]*refGroup{}
+	byRef := map[runtime.AgentRef]*refGroup{}
 
 	for _, qid := range d.QuestionIDs {
 		ref, ok := w.refs.Get(qid)
@@ -373,7 +374,7 @@ func (w *Worker) enqueueJob(ctx context.Context, j job) {
 		w.mu.Unlock()
 	default:
 		w.mu.Unlock()
-		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, "delivery queue full")
+		w.emitJobOutcome(ctx, j, runtime.EventDeliveryFailed, "delivery queue full")
 	}
 }
 
@@ -494,7 +495,7 @@ func (w *Worker) deliverSerialized(ctx context.Context, j job) {
 	w.deliver(ctx, j)
 }
 
-func (w *Worker) targetLock(ref domain.AgentRef) *sync.Mutex {
+func (w *Worker) targetLock(ref runtime.AgentRef) *sync.Mutex {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(ref.RexServer))
 	_, _ = h.Write([]byte{0})
@@ -510,7 +511,7 @@ func (w *Worker) targetLock(ref domain.AgentRef) *sync.Mutex {
 }
 
 func (w *Worker) deliver(ctx context.Context, j job) {
-	if j.ref.Orchestrator == domain.OrchestratorHost {
+	if j.ref.Orchestrator == runtime.OrchestratorHost {
 		w.deliverToHost(ctx, j)
 
 		return
@@ -528,7 +529,7 @@ func (w *Worker) deliver(ctx context.Context, j job) {
 	}
 
 	if err != nil {
-		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, err.Error())
+		w.emitJobOutcome(ctx, j, runtime.EventDeliveryFailed, err.Error())
 
 		return
 	}
@@ -537,18 +538,18 @@ func (w *Worker) deliver(ctx context.Context, j job) {
 	defer cancel()
 
 	if err := w.runner(cmdCtx, sendArgs...); err != nil {
-		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, err.Error())
+		w.emitJobOutcome(ctx, j, runtime.EventDeliveryFailed, err.Error())
 
 		return
 	}
 
 	if err := w.runner(cmdCtx, keyArgs...); err != nil {
-		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, err.Error())
+		w.emitJobOutcome(ctx, j, runtime.EventDeliveryFailed, err.Error())
 
 		return
 	}
 
-	w.emitJobOutcome(ctx, j, domain.EventDelivered, "")
+	w.emitJobOutcome(ctx, j, runtime.EventDelivered, "")
 }
 
 // deliverToHost puts the answers on the link. Only the machine knows whether its
@@ -561,7 +562,7 @@ func (w *Worker) deliverToHost(ctx context.Context, j job) {
 
 	a := HostAnswers{MissionID: j.ref.MissionID, RoundID: j.roundID, BatchID: j.batchID, QuestionIDs: ids}
 	if err := w.hosts.SendAnswers(ctx, j.ref.Host, a); err != nil {
-		w.emitJobOutcome(ctx, j, domain.EventDeliveryFailed, err.Error())
+		w.emitJobOutcome(ctx, j, runtime.EventDeliveryFailed, err.Error())
 	}
 }
 
@@ -569,15 +570,15 @@ func (w *Worker) deliverToHost(ctx context.Context, j job) {
 // questions: delivered, or why not. An answer that was not delivered stays with
 // its question, and the owner can send it again.
 func (w *Worker) SettleHost(ctx context.Context, project, qid, batchID, reason string, delivered bool) {
-	j := job{questionID: qid, batchID: batchID, project: project, ref: domain.AgentRef{Orchestrator: domain.OrchestratorHost}}
+	j := job{questionID: qid, batchID: batchID, project: project, ref: runtime.AgentRef{Orchestrator: runtime.OrchestratorHost}}
 
 	if delivered {
-		w.emit(ctx, j, qid, domain.EventDelivered, "")
+		w.emit(ctx, j, qid, runtime.EventDelivered, "")
 
 		return
 	}
 
-	w.emit(ctx, j, qid, domain.EventDeliveryFailed, cmp.Or(reason, "the machine did not wake the agent"))
+	w.emit(ctx, j, qid, runtime.EventDeliveryFailed, cmp.Or(reason, "the machine did not wake the agent"))
 }
 
 func (w *Worker) emitJobOutcome(ctx context.Context, j job, eventType, reason string) {
@@ -592,25 +593,25 @@ func (w *Worker) emitJobOutcome(ctx context.Context, j job, eventType, reason st
 	}
 }
 
-func buildRexBatchArgs(ref domain.AgentRef, batchID, roundID string, qids []string) ([]string, []string, error) {
+func buildRexBatchArgs(ref runtime.AgentRef, batchID, roundID string, qids []string) ([]string, []string, error) {
 	// Answer-as-data guardrail (security.md §3 #13): never include owner answer words or notes.
-	return buildRexPromptArgs(ref, domain.WakePrompt(batchID, roundID, qids))
+	return buildRexPromptArgs(ref, runtime.WakePrompt(batchID, roundID, qids))
 }
 
-func buildRexArgs(ref domain.AgentRef, qid string) ([]string, []string, error) {
+func buildRexArgs(ref runtime.AgentRef, qid string) ([]string, []string, error) {
 	// Answer-as-data guardrail (security.md §3 #13): never include owner answer words.
-	return buildRexPromptArgs(ref, domain.WakePrompt("", "", []string{qid}))
+	return buildRexPromptArgs(ref, runtime.WakePrompt("", "", []string{qid}))
 }
 
-func buildRexPromptArgs(ref domain.AgentRef, prompt string) ([]string, []string, error) {
+func buildRexPromptArgs(ref runtime.AgentRef, prompt string) ([]string, []string, error) {
 	for _, v := range []string{ref.RexBlock, ref.RexSession, ref.RexServer} {
-		if err := domain.ValidateTarget(v); err != nil {
+		if err := runtime.ValidateTarget(v); err != nil {
 			return nil, nil, err
 		}
 	}
 
 	if ref.RexBlock == "" && ref.RexSession == "" {
-		return nil, nil, domain.ErrNoTarget
+		return nil, nil, runtime.ErrNoTarget
 	}
 
 	base := []string{"--autostart=false"}
@@ -643,7 +644,7 @@ func buildRexPromptArgs(ref domain.AgentRef, prompt string) ([]string, []string,
 // agentinkd's own REX_BLOCK is a live pane, rex searches only that pane's session.
 // Rex takes a full block id for the session that holds the block now, which
 // stays right when the pane has moved.
-func rexSession(ref domain.AgentRef) string {
+func rexSession(ref runtime.AgentRef) string {
 	if strings.HasPrefix(ref.RexBlock, rexBlockIDPrefix) {
 		return ref.RexBlock
 	}

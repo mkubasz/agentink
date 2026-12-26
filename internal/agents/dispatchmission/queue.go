@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
@@ -21,7 +21,7 @@ const (
 // queuedMission is what a waiting mission was launched with; its command is made when
 // its turn comes.
 type queuedMission struct {
-	domain.MissionQueuedData
+	mission.MissionQueuedData
 
 	restored bool // it waited already before the hub was restarted
 	stopping bool // its stop is being written: it does not start, and nobody waits for it
@@ -31,7 +31,7 @@ type queuedMission struct {
 // ended, or an ended one went on outside Rex, where it holds nothing.
 func WakeEvents() []string {
 	return []string{
-		domain.EventMissionFinished, domain.EventMissionFailed, domain.EventMissionStopped, domain.EventMissionReopened,
+		mission.EventMissionFinished, mission.EventMissionFailed, mission.EventMissionStopped, mission.EventMissionReopened,
 	}
 }
 
@@ -103,7 +103,7 @@ func (h *Handler) passQueued(missionID string, stopping bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	if cur, _ := h.missions.Get(missionID); domain.IsTerminalMissionStatus(cur.Status) {
+	if cur, _ := h.missions.Get(missionID); mission.IsTerminalMissionStatus(cur.Status) {
 		h.removeQueuedLocked(missionID)
 	}
 
@@ -215,7 +215,7 @@ func (h *Handler) nextLocked(ctx context.Context) (queuedMission, bool) {
 	h.queue = slices.DeleteFunc(h.queue, func(q queuedMission) bool {
 		cur, exists := h.missions.Get(q.MissionID)
 
-		return !exists || domain.IsTerminalMissionStatus(cur.Status)
+		return !exists || mission.IsTerminalMissionStatus(cur.Status)
 	})
 
 	if len(h.queue) == 0 {
@@ -253,10 +253,10 @@ func (h *Handler) takeLaunchable(ctx context.Context, t turn, refusal error) (ok
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	streamProj := domain.StreamProject(item.Project)
+	streamProj := mission.StreamProject(item.Project)
 
 	if refusal != nil {
-		if err := h.publish(pubCtx, streamProj, missionID, domain.EventMissionFailed, domain.MissionFailedData{
+		if err := h.publish(pubCtx, streamProj, missionID, mission.EventMissionFailed, mission.MissionFailedData{
 			MissionID: missionID, Reason: refusal.Error(),
 		}); err != nil {
 			return false, false, err
@@ -273,7 +273,7 @@ func (h *Handler) takeLaunchable(ctx context.Context, t turn, refusal error) (ok
 		return false, false, nil
 	}
 
-	if err := h.publish(pubCtx, streamProj, missionID, domain.EventMissionLaunching, domain.MissionLaunchingData{
+	if err := h.publish(pubCtx, streamProj, missionID, mission.EventMissionLaunching, mission.MissionLaunchingData{
 		MissionID:   missionID,
 		RuntimeKind: h.runtime.Kind(),
 		StartCommit: t.start.Head,

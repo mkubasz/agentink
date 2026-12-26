@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	agentprofiles "github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
@@ -69,12 +71,12 @@ func TestRestoreQueue_GoesOnInItsOrder(t *testing.T) {
 	waitForLife(t, f.rt, 1)
 
 	assertRunning(t, "the one that ran", f.view(t, runs.MissionID))
-	assertWaits(t, "first", f.view(t, first.MissionID), domain.WaitsForSlots, "")
-	assertWaits(t, "second", f.view(t, second.MissionID), domain.WaitsForFolder, runs.MissionID)
-	assertWaits(t, "third", f.view(t, third.MissionID), domain.WaitsForSlots, "")
+	assertWaits(t, "first", f.view(t, first.MissionID), mission.WaitsForSlots, "")
+	assertWaits(t, "second", f.view(t, second.MissionID), mission.WaitsForFolder, runs.MissionID)
+	assertWaits(t, "third", f.view(t, third.MissionID), mission.WaitsForSlots, "")
 
 	for _, m := range []api.MissionView{runs, first, second, third} {
-		waitForStatus(t, f.missions, m.MissionID, domain.MissionStatusRunning)
+		waitForStatus(t, f.missions, m.MissionID, mission.MissionStatusRunning)
 		f.stop(t, m.MissionID)
 	}
 
@@ -89,7 +91,7 @@ func TestRestoreQueue_GoesOnInItsOrder(t *testing.T) {
 func TestRestoreQueue_StartsWhatWasAskedFor(t *testing.T) {
 	t.Parallel()
 
-	skills, err := domain.ParseSkillsJSON([]byte(
+	skills, err := agentprofiles.ParseSkillsJSON([]byte(
 		`{"rules":[{"id":"r1","match":{"tags":["careful"]},"items":[{"kind":"doc","path":"CLAUDE.md","label":"Rules"}]}]}`,
 	), nil)
 	if err != nil {
@@ -123,7 +125,7 @@ func TestRestoreQueue_StartsWhatWasAskedFor(t *testing.T) {
 	}
 
 	f.stop(t, at.MissionID)
-	waitForStatus(t, f.missions, waits.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, waits.MissionID, mission.MissionStatusRunning)
 
 	want.MissionID, want.IdempotencyKey = waits.MissionID, "later"
 	if got := f.rt.lastReq; !reflect.DeepEqual(got, want) {
@@ -148,18 +150,18 @@ func TestRestoreQueue_WaitsForRex(t *testing.T) {
 	f.stop(t, runs.MissionID)
 	waitForLife(t, f.rt, 3)
 
-	assertWaits(t, "Rex is silent", f.view(t, waits.MissionID), domain.WaitsForRuntime, "")
+	assertWaits(t, "Rex is silent", f.view(t, waits.MissionID), mission.WaitsForRuntime, "")
 
 	if code, _ := f.requeue(t, waits.MissionID, shareFolder); code != http.StatusOK {
 		t.Errorf("requeue = %d", code)
 	}
 
-	assertWaits(t, "Rex is silent, the folder is shared", f.view(t, waits.MissionID), domain.WaitsForRuntime, "")
-	assertWaits(t, "a new one of the same folder", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), domain.WaitsForFolder, waits.MissionID)
+	assertWaits(t, "Rex is silent, the folder is shared", f.view(t, waits.MissionID), mission.WaitsForRuntime, "")
+	assertWaits(t, "a new one of the same folder", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), mission.WaitsForFolder, waits.MissionID)
 	assertRunning(t, "a new one of another folder", f.launch(t, testProjectOther, api.LaunchMissionRequest{}))
 
 	f.rt.says(func(rt *fakeRuntime) { rt.lifeErr = nil })
-	waitForStatus(t, f.missions, waits.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, waits.MissionID, mission.MissionStatusRunning)
 
 	asked := f.rt.asked()
 
@@ -208,7 +210,7 @@ func TestRestoreQueue_AsksOnlyForSomebody(t *testing.T) {
 func TestRestoreQueue_CannotStartAnyMore(t *testing.T) {
 	t.Parallel()
 
-	profiles, err := domain.ParseProfilesJSON([]byte(`{"profiles":[{"id":"claude","binary":"claude"},{"id":"mine","binary":"claude"}]}`))
+	profiles, err := agentprofiles.ParseProfilesJSON([]byte(`{"profiles":[{"id":"claude","binary":"claude"},{"id":"mine","binary":"claude"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,22 +236,22 @@ func TestRestoreQueue_CannotStartAnyMore(t *testing.T) {
 	f.restart(t, func(o *dispatchmission.Options) {
 		o.Projects = stubProjects{items: []api.Project{{Slug: testProjectAgentInk, Path: f.here}}}
 	})
-	f.bus.refuse(domain.EventMissionFailed, 1) // the first end is written at the second try
+	f.bus.refuse(mission.EventMissionFailed, 1) // the first end is written at the second try
 	f.stop(t, runs.MissionID)
 
 	for id, why := range map[string]error{
 		noProject.MissionID: dispatchmission.ErrProjectNotFound,
-		noFolder.MissionID:  domain.ErrInvalidCwd,
-		noProfile.MissionID: domain.ErrUnknownProfile,
+		noFolder.MissionID:  runtime.ErrInvalidCwd,
+		noProfile.MissionID: runtime.ErrUnknownProfile,
 	} {
-		waitForStatus(t, f.missions, id, domain.MissionStatusFailed)
+		waitForStatus(t, f.missions, id, mission.MissionStatusFailed)
 
 		if m := f.view(t, id); !strings.Contains(m.Reason, why.Error()) || m.EndUnconfirmed {
 			t.Errorf("%s ended with %q, unconfirmed %v, want %q", id, m.Reason, m.EndUnconfirmed, why)
 		}
 	}
 
-	waitForStatus(t, f.missions, good.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, good.MissionID, mission.MissionStatusRunning)
 
 	if got, want := f.rt.launches(), []string{good.MissionID}; !slices.Equal(got, want) {
 		t.Errorf("launched %v, want %v", got, want)
@@ -268,15 +270,15 @@ func TestRestoreQueue_LaunchingOff(t *testing.T) {
 
 	f.restart(t, func(o *dispatchmission.Options) { o.EnableLaunch, o.QueueEnabled, o.Runtime = false, false, nil })
 
-	assertWaits(t, "launching is off", f.view(t, waits.MissionID), domain.WaitsForLaunching, "")
+	assertWaits(t, "launching is off", f.view(t, waits.MissionID), mission.WaitsForLaunching, "")
 	f.stop(t, stopped.MissionID)
 
-	if m := f.view(t, stopped.MissionID); m.Status != domain.MissionStatusStopped {
+	if m := f.view(t, stopped.MissionID); m.Status != mission.MissionStatusStopped {
 		t.Errorf("stopped: %s", m.Status)
 	}
 
-	if _, err := f.Stop(t.Context(), runs.MissionID); !errors.Is(err, domain.ErrLaunchDisabled) {
-		t.Errorf("stop of one that runs = %v, want %v", err, domain.ErrLaunchDisabled)
+	if _, err := f.Stop(t.Context(), runs.MissionID); !errors.Is(err, runtime.ErrLaunchDisabled) {
+		t.Errorf("stop of one that runs = %v, want %v", err, runtime.ErrLaunchDisabled)
 	}
 
 	if code, _ := f.requeue(t, waits.MissionID, shareFolder); code != http.StatusForbidden {
@@ -285,7 +287,7 @@ func TestRestoreQueue_LaunchingOff(t *testing.T) {
 
 	f.restart(t, nil)
 	f.stop(t, runs.MissionID)
-	waitForStatus(t, f.missions, waits.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, waits.MissionID, mission.MissionStatusRunning)
 
 	if got, want := f.rt.launches(), []string{waits.MissionID}; !slices.Equal(got, want) {
 		t.Errorf("launched %v, want %v", got, want)
@@ -305,7 +307,7 @@ func TestRestoreQueue_OnlyWhatIsWholeAndHere(t *testing.T) {
 	} {
 		now := time.Now().UTC()
 		if err := f.bus.Publish(t.Context(), eventlog.Envelope{
-			ID: eventlog.NewID(now), Type: domain.EventMissionQueued, At: now, Project: testProjectAgentInk,
+			ID: eventlog.NewID(now), Type: mission.EventMissionQueued, At: now, Project: testProjectAgentInk,
 			Subject: "mission/" + id, Rev: 1, Data: []byte(data),
 		}); err != nil {
 			t.Fatal(err)

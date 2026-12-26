@@ -13,7 +13,9 @@ import (
 
 	"google.golang.org/grpc/metadata"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	agentactivity "github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -67,13 +69,13 @@ func TestHostActivity_LateSessionEndDoesNotEndNewerRun(t *testing.T) {
 	h.takeEntry(t, 4, t0.Add(3*time.Minute), api.ActivitySessionEnd, older)
 
 	v := h.hostMissionView(t)
-	if v.AgentSessionID != newer || v.ActivityState == agentsdomain.ActivityEnded || agentsdomain.IsTerminalMissionStatus(v.Status) {
+	if v.AgentSessionID != newer || v.ActivityState == agentactivity.ActivityEnded || agentmission.IsTerminalMissionStatus(v.Status) {
 		t.Fatalf("session %q, state %q, status %q", v.AgentSessionID, v.ActivityState, v.Status)
 	}
 
 	h.takeEntry(t, 5, t0.Add(4*time.Minute), api.ActivitySessionEnd, newer)
 
-	if v := h.hostMissionView(t); v.ActivityState != agentsdomain.ActivityEnded {
+	if v := h.hostMissionView(t); v.ActivityState != agentactivity.ActivityEnded {
 		t.Fatalf("the newer session ended and the state is %q", v.ActivityState)
 	}
 }
@@ -99,17 +101,17 @@ func (h *hostHub) event(t *testing.T, id, typ string, data any) {
 func (h *hostHub) onHost(t *testing.T, id, origin, typ string) {
 	t.Helper()
 
-	h.event(t, id, agentsdomain.EventMissionQueued, agentsdomain.MissionQueuedData{
-		MissionID: id, Project: ownRepo, Profile: testCLIClaude, Host: hostName, RuntimeKind: agentsdomain.RuntimeKindHost, Origin: origin,
+	h.event(t, id, agentmission.EventMissionQueued, agentmission.MissionQueuedData{
+		MissionID: id, Project: ownRepo, Profile: testCLIClaude, Host: hostName, RuntimeKind: agentruntime.RuntimeKindHost, Origin: origin,
 	})
 
 	switch typ {
-	case agentsdomain.EventMissionLaunching:
-		h.event(t, id, typ, agentsdomain.MissionLaunchingData{MissionID: id, RuntimeKind: agentsdomain.RuntimeKindHost})
-	case agentsdomain.EventMissionRunning:
-		h.event(t, id, typ, agentsdomain.MissionRunningData{MissionID: id, RuntimeKind: agentsdomain.RuntimeKindHost})
-	case agentsdomain.EventMissionStopped:
-		h.event(t, id, typ, agentsdomain.MissionStoppedData{MissionID: id})
+	case agentmission.EventMissionLaunching:
+		h.event(t, id, typ, agentmission.MissionLaunchingData{MissionID: id, RuntimeKind: agentruntime.RuntimeKindHost})
+	case agentmission.EventMissionRunning:
+		h.event(t, id, typ, agentmission.MissionRunningData{MissionID: id, RuntimeKind: agentruntime.RuntimeKindHost})
+	case agentmission.EventMissionStopped:
+		h.event(t, id, typ, agentmission.MissionStoppedData{MissionID: id})
 	}
 }
 
@@ -182,32 +184,32 @@ func TestHostLink_MissionListsAreCompared(t *testing.T) {
 	id := h.join(t, hostName)
 	h.allow(t)
 
-	h.onHost(t, gone, agentsdomain.OriginPanel, agentsdomain.EventMissionRunning)
-	h.onHost(t, waiting, agentsdomain.OriginPanel, agentsdomain.EventMissionLaunching)
-	h.onHost(t, unsure, agentsdomain.OriginPanel, agentsdomain.EventMissionLaunching)
-	h.onHost(t, ended, agentsdomain.OriginPanel, agentsdomain.EventMissionStopped)
-	h.onHost(t, same, agentsdomain.OriginPanel, agentsdomain.EventMissionRunning)
-	h.onHost(t, terminal, agentsdomain.OriginTerminal, agentsdomain.EventMissionRunning)
-	h.onHost(t, closedHere, agentsdomain.OriginTerminal, agentsdomain.EventMissionStopped)
+	h.onHost(t, gone, agentruntime.OriginPanel, agentmission.EventMissionRunning)
+	h.onHost(t, waiting, agentruntime.OriginPanel, agentmission.EventMissionLaunching)
+	h.onHost(t, unsure, agentruntime.OriginPanel, agentmission.EventMissionLaunching)
+	h.onHost(t, ended, agentruntime.OriginPanel, agentmission.EventMissionStopped)
+	h.onHost(t, same, agentruntime.OriginPanel, agentmission.EventMissionRunning)
+	h.onHost(t, terminal, agentruntime.OriginTerminal, agentmission.EventMissionRunning)
+	h.onHost(t, closedHere, agentruntime.OriginTerminal, agentmission.EventMissionStopped)
 	h.enqueueLaunch(t, waiting)
 
 	s := h.connect(t, id,
-		&hostpb.HostMission{MissionId: unsure, Project: ownRepo, Status: agentsdomain.HostNoteUncertain},
-		&hostpb.HostMission{MissionId: closedHere, Project: ownRepo, Origin: agentsdomain.OriginTerminal, Status: agentsdomain.MissionStatusRunning},
-		&hostpb.HostMission{MissionId: ended, Project: ownRepo, Status: agentsdomain.MissionStatusRunning},
-		&hostpb.HostMission{MissionId: same, Project: ownRepo, Status: agentsdomain.MissionStatusRunning},
+		&hostpb.HostMission{MissionId: unsure, Project: ownRepo, Status: agentruntime.HostNoteUncertain},
+		&hostpb.HostMission{MissionId: closedHere, Project: ownRepo, Origin: agentruntime.OriginTerminal, Status: agentmission.MissionStatusRunning},
+		&hostpb.HostMission{MissionId: ended, Project: ownRepo, Status: agentmission.MissionStatusRunning},
+		&hostpb.HostMission{MissionId: same, Project: ownRepo, Status: agentmission.MissionStatusRunning},
 		&hostpb.HostMission{
-			MissionId: restored, Project: ownRepo, SpecId: "INK-7", Profile: testCLIClaude, Origin: agentsdomain.OriginPanel,
-			RemoteDir: "/srv/agentink", Status: agentsdomain.MissionStatusRunning,
+			MissionId: restored, Project: ownRepo, SpecId: "INK-7", Profile: testCLIClaude, Origin: agentruntime.OriginPanel,
+			RemoteDir: "/srv/agentink", Status: agentmission.MissionStatusRunning,
 		},
-		&hostpb.HostMission{MissionId: hidden, Project: "elsewhere", Profile: testCLIClaude, Status: agentsdomain.MissionStatusRunning},
+		&hostpb.HostMission{MissionId: hidden, Project: "elsewhere", Profile: testCLIClaude, Status: agentmission.MissionStatusRunning},
 	)
 
 	if got := firstStop(t, s); got != ended {
 		t.Fatalf("stopped %s, want %s", got, ended)
 	}
 
-	if v := h.status(t, restored); v.Status != agentsdomain.MissionStatusRunning || v.Host != hostName || v.SpecID != "INK-7" || v.RemoteDir != "/srv/agentink" {
+	if v := h.status(t, restored); v.Status != agentmission.MissionStatusRunning || v.Host != hostName || v.SpecID != "INK-7" || v.RemoteDir != "/srv/agentink" {
 		t.Errorf("restored: %+v", v)
 	}
 
@@ -216,11 +218,11 @@ func TestHostLink_MissionListsAreCompared(t *testing.T) {
 	}
 
 	for id, want := range map[string]api.MissionView{
-		gone:     {Status: agentsdomain.MissionStatusFailed, Reason: "vps-1 no longer knows this mission"},
-		unsure:   {Status: agentsdomain.MissionStatusLaunching, HostNote: agentsdomain.HostNoteUncertain},
-		waiting:  {Status: agentsdomain.MissionStatusLaunching},
-		same:     {Status: agentsdomain.MissionStatusRunning},
-		terminal: {Status: agentsdomain.MissionStatusRunning},
+		gone:     {Status: agentmission.MissionStatusFailed, Reason: "vps-1 no longer knows this mission"},
+		unsure:   {Status: agentmission.MissionStatusLaunching, HostNote: agentruntime.HostNoteUncertain},
+		waiting:  {Status: agentmission.MissionStatusLaunching},
+		same:     {Status: agentmission.MissionStatusRunning},
+		terminal: {Status: agentmission.MissionStatusRunning},
 	} {
 		if v := h.status(t, id); v.Status != want.Status || v.Reason != want.Reason || (want.HostNote != "" && v.HostNote != want.HostNote) {
 			t.Errorf("%s: %s %q %q, want %+v", id, v.Status, v.Reason, v.HostNote, want)
@@ -318,7 +320,7 @@ func TestHostMission_LaunchNeverReceivedEnds(t *testing.T) {
 	h.addProject(t, ownRepo)
 	id := h.join(t, hostName)
 
-	h.onHost(t, lost, agentsdomain.OriginPanel, agentsdomain.EventMissionLaunching)
+	h.onHost(t, lost, agentruntime.OriginPanel, agentmission.EventMissionLaunching)
 	h.enqueueLaunch(t, lost)
 
 	h.stop()
@@ -327,7 +329,7 @@ func TestHostMission_LaunchNeverReceivedEnds(t *testing.T) {
 	h = startHostHubOn(t, h.dataDir)
 	s := h.connect(t, id)
 
-	if v := h.status(t, lost); v.Status != agentsdomain.MissionStatusFailed || v.Reason != "did not reach vps-1" {
+	if v := h.status(t, lost); v.Status != agentmission.MissionStatusFailed || v.Reason != "did not reach vps-1" {
 		t.Fatalf("the lost launch: %s %q", v.Status, v.Reason)
 	}
 
@@ -409,8 +411,8 @@ func TestHostMission_RevokeStopsAndRefuses(t *testing.T) {
 	id := h.join(t, hostName)
 	h.allow(t)
 
-	h.onHost(t, running, agentsdomain.OriginPanel, agentsdomain.EventMissionRunning)
-	h.answerStops(t, id, h.connect(t, id, &hostpb.HostMission{MissionId: running, Project: ownRepo, Status: agentsdomain.MissionStatusRunning}))
+	h.onHost(t, running, agentruntime.OriginPanel, agentmission.EventMissionRunning)
+	h.answerStops(t, id, h.connect(t, id, &hostpb.HostMission{MissionId: running, Project: ownRepo, Status: agentmission.MissionStatusRunning}))
 
 	if err := h.RevokeHost(t.Context(), hostName, false); err == nil || !strings.Contains(err.Error(), "--stop") {
 		t.Fatalf("revoke with a running mission: %v", err)
@@ -420,7 +422,7 @@ func TestHostMission_RevokeStopsAndRefuses(t *testing.T) {
 		t.Fatalf("revoke --stop: %v", err)
 	}
 
-	if v := h.status(t, running); v.Status != agentsdomain.MissionStatusStopped {
+	if v := h.status(t, running); v.Status != agentmission.MissionStatusStopped {
 		t.Fatalf("after revoke --stop: %s %q", v.Status, v.Reason)
 	}
 

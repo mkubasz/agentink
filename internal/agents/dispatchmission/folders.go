@@ -8,7 +8,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 )
@@ -112,9 +113,9 @@ func folderAround(dir, dataDir string, roots []string) string {
 // heldLocked is who works in which folder. A folder that Rex was asked to open a pane
 // in is held until it answers, whatever happened meanwhile to the mission. After those
 // come the ended missions whose agent may still run.
-func (h *Handler) heldLocked() map[string]domain.Holder {
-	held := map[string]domain.Holder{}
-	add := func(dir string, holder domain.Holder) {
+func (h *Handler) heldLocked() map[string]mission.Holder {
+	held := map[string]mission.Holder{}
+	add := func(dir string, holder mission.Holder) {
 		folder := h.folders.of(dir)
 		if _, taken := held[folder]; folder != "" && !taken {
 			held[folder] = holder
@@ -122,25 +123,25 @@ func (h *Handler) heldLocked() map[string]domain.Holder {
 	}
 
 	for _, m := range h.missions.InFolders() {
-		add(m.Cwd, domain.Holder{MissionID: m.MissionID})
+		add(m.Cwd, mission.Holder{MissionID: m.MissionID})
 	}
 
 	for _, id := range slices.Sorted(maps.Keys(h.opening)) {
-		add(h.opening[id], domain.Holder{MissionID: id})
+		add(h.opening[id], mission.Holder{MissionID: id})
 	}
 
 	for _, m := range h.missions.UnsureInFolders() {
-		add(m.Cwd, domain.Holder{MissionID: m.MissionID, Unsure: true})
+		add(m.Cwd, mission.Holder{MissionID: m.MissionID, Unsure: true})
 	}
 
 	return held
 }
 
 // FolderHolder is the other mission that holds the folder of this one now.
-func (h *Handler) FolderHolder(missionID string) (domain.Holder, bool) {
+func (h *Handler) FolderHolder(missionID string) (mission.Holder, bool) {
 	m, ok := h.missions.Get(missionID)
 	if !ok {
-		return domain.Holder{}, false
+		return mission.Holder{}, false
 	}
 
 	h.mu.Lock()
@@ -148,7 +149,7 @@ func (h *Handler) FolderHolder(missionID string) (domain.Holder, bool) {
 
 	holder, held := h.heldLocked()[h.folders.of(m.Cwd)]
 	if holder.MissionID == missionID {
-		return domain.Holder{}, false
+		return mission.Holder{}, false
 	}
 
 	return holder, held
@@ -156,18 +157,18 @@ func (h *Handler) FolderHolder(missionID string) (domain.Holder, bool) {
 
 // waitsLocked says what the missions of the queue wait for, with more ones at its end.
 func (h *Handler) waitsLocked(more ...queuedMission) map[string]api.MissionWait {
-	waiting := make([]domain.Waiter, 0, len(h.queue)+len(more))
+	waiting := make([]mission.Waiter, 0, len(h.queue)+len(more))
 	for _, q := range slices.Concat(h.queue, more) {
 		if q.stopping {
 			continue
 		}
 
-		waiting = append(waiting, domain.Waiter{
+		waiting = append(waiting, mission.Waiter{
 			MissionID: q.MissionID, Folder: h.folders.of(q.Cwd), Share: q.ShareFolder, Restored: q.restored,
 		})
 	}
 
-	return domain.DecideQueue(domain.QueueInput{
+	return mission.DecideQueue(mission.QueueInput{
 		Waiting: waiting, Held: h.heldLocked(), Silent: !h.answered,
 		InFlight: h.missions.InFlightCount(), MaxActive: h.effectiveMaxActive(),
 	})
@@ -175,7 +176,7 @@ func (h *Handler) waitsLocked(more ...queuedMission) map[string]api.MissionWait 
 
 // showWaits says in the views of queued missions what each of them waits for.
 func (h *Handler) showWaits(views []api.MissionView) {
-	queued := func(m api.MissionView) bool { return m.Status == domain.MissionStatusQueued && m.Host == "" }
+	queued := func(m api.MissionView) bool { return m.Status == mission.MissionStatusQueued && m.Host == "" }
 	if !slices.ContainsFunc(views, queued) {
 		return
 	}
@@ -187,7 +188,7 @@ func (h *Handler) showWaits(views []api.MissionView) {
 	for i, m := range views {
 		wait, ok := waits[m.MissionID]
 		if h.dispatchNotify == nil {
-			wait, ok = api.MissionWait{Reason: domain.WaitsForLaunching}, true
+			wait, ok = api.MissionWait{Reason: mission.WaitsForLaunching}, true
 		}
 
 		if ok && queued(m) {
@@ -213,11 +214,11 @@ func (h *Handler) takeFolder(missionID, dir string, share bool) error {
 	defer h.mu.Unlock()
 
 	if _, busy := h.opening[missionID]; busy {
-		return domain.ErrMissionAlreadyActive // Rex has not answered its last launch
+		return runtime.ErrMissionAlreadyActive // Rex has not answered its last launch
 	}
 
 	if holder, held := h.heldLocked()[h.folders.of(dir)]; held && !share {
-		return &domain.FolderHeldError{Holder: holder}
+		return &mission.FolderHeldError{Holder: holder}
 	}
 
 	h.opening[missionID] = dir

@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
-	agents "github.com/mkubasz/agentink/internal/agents/domain"
+	agentactivity "github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -125,7 +127,7 @@ func TestHostQuestion_AskedOfflineArrivesOnce(t *testing.T) {
 
 	h, m := vpsWith(t, &fakeRex{})
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	hub := h.cable.target()
 	h.cable.plug("127.0.0.1:1")
@@ -166,7 +168,7 @@ func TestHostQuestion_AskedByHandIsAnsweredOnTheMachine(t *testing.T) {
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	hub := h.cable.target()
 	h.cable.plug("127.0.0.1:1")
@@ -214,7 +216,7 @@ func TestHost_SeesOnlyItsOwn(t *testing.T) {
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	c, ctx := client.New(m.socket), t.Context()
 	own := ask(t, c, "m1", "")
@@ -295,7 +297,7 @@ func TestHostAnswers_RoundWakesOnce(t *testing.T) {
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	c := client.New(m.socket)
 	ids := []string{ask(t, c, "m1", "r1"), ask(t, c, "m1", "r1"), ask(t, c, "m1", "r1")}
@@ -353,8 +355,8 @@ func TestHostInput_NeverTypedIntoAnotherProgram(t *testing.T) {
 	url := origin(t)
 	h.wantEnd(h.start1(launchOf("m1", specOne, url)), ledger.StateDone)
 	h.wantEnd(h.start1(launchOf("m2", "INK-2", url)), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
-	h.waitState("m2", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
+	h.waitState("m2", agentmission.MissionStatusRunning)
 
 	c := client.New(m.socket)
 	q1, q2 := ask(t, c, "m1", ""), ask(t, c, "m2", "")
@@ -367,7 +369,7 @@ func TestHostInput_NeverTypedIntoAnotherProgram(t *testing.T) {
 
 	h.wantReason(h.answers("m1", "", q1), programGone)
 
-	if got := h.waitState("m1", agents.MissionStatusFailed); got.Reason != programGone {
+	if got := h.waitState("m1", agentmission.MissionStatusFailed); got.Reason != programGone {
 		t.Fatalf("m1: %+v", got)
 	}
 
@@ -377,7 +379,7 @@ func TestHostInput_NeverTypedIntoAnotherProgram(t *testing.T) {
 	box.restart()
 	h.wantReason(h.answers("m2", "", q2), "")
 
-	if got := h.waitState("m2", agents.MissionStatusFailed); got.Reason != restarted {
+	if got := h.waitState("m2", agentmission.MissionStatusFailed); got.Reason != restarted {
 		t.Fatalf("m2: %+v", got)
 	}
 
@@ -404,20 +406,20 @@ func TestHostInput_ResumedSessionIsTheNewProgram(t *testing.T) {
 	m.waitLink(api.HostConnected)
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	resumed := 2_000_000 + rex.child("m1")
 
 	box.mu.Lock()
 	box.gone[rex.child("m1")] = true
 	box.mu.Unlock()
-	rex.says(func(string) (agents.InspectResult, error) {
-		return agents.InspectResult{State: agents.InspectRunning, Child: &agents.InspectChild{PID: resumed, Name: agentProgram}}, nil
+	rex.says(func(string) (agentruntime.InspectResult, error) {
+		return agentruntime.InspectResult{State: agentruntime.InspectRunning, Child: &agentruntime.InspectChild{PID: resumed, Name: agentProgram}}, nil
 	})
 	settled()
 
 	c, ctx := client.New(m.socket), t.Context()
-	hook := api.MissionActivity{MissionID: "m1", At: time.Now(), Agent: agents.AgentClaude, AgentSessionID: "s2", Kind: api.ActivitySessionStart}
+	hook := api.MissionActivity{MissionID: "m1", At: time.Now(), Agent: agentactivity.AgentClaude, AgentSessionID: "s2", Kind: api.ActivitySessionStart}
 
 	h.wantReason(h.input("m1", "before its hook"), "")
 
@@ -433,7 +435,7 @@ func TestHostInput_ResumedSessionIsTheNewProgram(t *testing.T) {
 		t.Fatalf("typed %v", got)
 	}
 
-	if st := h.waitState("m1", agents.MissionStatusRunning); st.Status != agents.MissionStatusRunning {
+	if st := h.waitState("m1", agentmission.MissionStatusRunning); st.Status != agentmission.MissionStatusRunning {
 		t.Fatalf("m1: %+v", st)
 	}
 }
@@ -449,7 +451,7 @@ func TestHostWithdraw_StaysAskedWhenTheSpoolFails(t *testing.T) {
 	m := run(t, dir, daemon.Config{Launcher: launcher(&fakeRex{})})
 	m.waitLink(api.HostConnected)
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	c, ctx := client.New(m.socket), t.Context()
 	id := ask(t, c, "m1", "")
@@ -484,7 +486,7 @@ func TestHostQuestion_RefusedIsSaidAndGoesAgain(t *testing.T) {
 
 	h, m := vpsWith(t, &fakeRex{})
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 	h.refuses.Store(true)
 
 	c, ctx := client.New(m.socket), t.Context()
@@ -521,8 +523,8 @@ func TestHostQuestion_RefusedIsSaidAndGoesAgain(t *testing.T) {
 
 // paneShows is a pane whose program is the process pid, of the profile's program.
 func paneShows(rex *fakeRex, pid int) {
-	rex.says(func(string) (agents.InspectResult, error) {
-		return agents.InspectResult{State: agents.InspectRunning, Child: &agents.InspectChild{PID: pid, Name: agentProgram}}, nil
+	rex.says(func(string) (agentruntime.InspectResult, error) {
+		return agentruntime.InspectResult{State: agentruntime.InspectRunning, Child: &agentruntime.InspectChild{PID: pid, Name: agentProgram}}, nil
 	})
 }
 
@@ -538,7 +540,7 @@ func TestHostInput_HookThatMeetsABusyMissionIsKept(t *testing.T) {
 	m.waitLink(api.HostConnected)
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	resumed := 2_000_000 + rex.child("m1")
 
@@ -552,18 +554,18 @@ func TestHostInput_HookThatMeetsABusyMissionIsKept(t *testing.T) {
 	looking, release := make(chan struct{}), make(chan struct{})
 
 	armed.Store(true)
-	rex.says(func(string) (agents.InspectResult, error) {
+	rex.says(func(string) (agentruntime.InspectResult, error) {
 		if armed.CompareAndSwap(true, false) {
 			close(looking)
 			<-release // a look holds the mission while Rex is slow
 		}
 
-		return agents.InspectResult{State: agents.InspectRunning, Child: &agents.InspectChild{PID: resumed, Name: agentProgram}}, nil
+		return agentruntime.InspectResult{State: agentruntime.InspectRunning, Child: &agentruntime.InspectChild{PID: resumed, Name: agentProgram}}, nil
 	})
 	<-looking
 
 	c, ctx := client.New(m.socket), t.Context()
-	hook := api.MissionActivity{MissionID: "m1", At: time.Now(), Agent: agents.AgentClaude, AgentSessionID: "s2", Kind: api.ActivitySessionStart}
+	hook := api.MissionActivity{MissionID: "m1", At: time.Now(), Agent: agentactivity.AgentClaude, AgentSessionID: "s2", Kind: api.ActivitySessionStart}
 	must(t, c.PostActivity(ctx, hook))
 	box.hookEnds()
 	close(release)
@@ -588,7 +590,7 @@ func TestHostInput_HookIsKeptOverABriefFailure(t *testing.T) {
 	m.waitLink(api.HostConnected)
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	resumed := 2_000_000 + rex.child("m1")
 
@@ -600,16 +602,16 @@ func TestHostInput_HookIsKeptOverABriefFailure(t *testing.T) {
 	var down atomic.Bool
 
 	down.Store(true)
-	rex.says(func(string) (agents.InspectResult, error) {
+	rex.says(func(string) (agentruntime.InspectResult, error) {
 		if down.Load() {
-			return agents.InspectResult{}, errors.New("rex is busy")
+			return agentruntime.InspectResult{}, errors.New("rex is busy")
 		}
 
-		return agents.InspectResult{State: agents.InspectRunning, Child: &agents.InspectChild{PID: resumed, Name: agentProgram}}, nil
+		return agentruntime.InspectResult{State: agentruntime.InspectRunning, Child: &agentruntime.InspectChild{PID: resumed, Name: agentProgram}}, nil
 	})
 
 	c, ctx := client.New(m.socket), t.Context()
-	hook := api.MissionActivity{MissionID: "m1", At: time.Now(), Agent: agents.AgentClaude, AgentSessionID: "s2", Kind: api.ActivitySessionStart}
+	hook := api.MissionActivity{MissionID: "m1", At: time.Now(), Agent: agentactivity.AgentClaude, AgentSessionID: "s2", Kind: api.ActivitySessionStart}
 	must(t, c.PostActivity(ctx, hook))
 	box.hookEnds()
 	down.Store(false)
@@ -633,7 +635,7 @@ func TestHostInput_PidTakenAfterTheHookIsNotTheSession(t *testing.T) {
 	m.waitLink(api.HostConnected)
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	resumed := 2_000_000 + rex.child("m1")
 
@@ -647,18 +649,18 @@ func TestHostInput_PidTakenAfterTheHookIsNotTheSession(t *testing.T) {
 	looking, release := make(chan struct{}), make(chan struct{})
 
 	armed.Store(true)
-	rex.says(func(string) (agents.InspectResult, error) {
+	rex.says(func(string) (agentruntime.InspectResult, error) {
 		if armed.CompareAndSwap(true, false) {
 			close(looking)
 			<-release // a look holds the mission while the hook comes
 		}
 
-		return agents.InspectResult{State: agents.InspectRunning, Child: &agents.InspectChild{PID: resumed, Name: agentProgram}}, nil
+		return agentruntime.InspectResult{State: agentruntime.InspectRunning, Child: &agentruntime.InspectChild{PID: resumed, Name: agentProgram}}, nil
 	})
 	<-looking
 
 	c, ctx := client.New(m.socket), t.Context()
-	hook := api.MissionActivity{MissionID: "m1", At: time.Now(), Agent: agents.AgentClaude, AgentSessionID: "s2", Kind: api.ActivitySessionStart}
+	hook := api.MissionActivity{MissionID: "m1", At: time.Now(), Agent: agentactivity.AgentClaude, AgentSessionID: "s2", Kind: api.ActivitySessionStart}
 	must(t, c.PostActivity(ctx, hook))
 	box.hookEnds()
 
@@ -686,12 +688,12 @@ func TestHostInput_SameNameIsNotAResume(t *testing.T) {
 	m.waitLink(api.HostConnected)
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	// m1's program still runs; another of its name is in front of it.
 	paneShows(rex, 3_000_000+rex.child("m1"))
 
-	if got := h.waitState("m1", agents.MissionStatusFailed); got.Reason != programGone {
+	if got := h.waitState("m1", agentmission.MissionStatusFailed); got.Reason != programGone {
 		t.Fatalf("m1: %+v", got)
 	}
 }
@@ -710,14 +712,14 @@ func TestHostInput_UnnamedSessionEnds(t *testing.T) {
 	m.waitLink(api.HostConnected)
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	box.mu.Lock()
 	box.gone[rex.child("m1")] = true
 	box.mu.Unlock()
 	paneShows(rex, 3_000_000+rex.child("m1"))
 
-	if got := h.waitState("m1", agents.MissionStatusFailed); got.Reason != programGone {
+	if got := h.waitState("m1", agentmission.MissionStatusFailed); got.Reason != programGone {
 		t.Fatalf("m1: %+v", got)
 	}
 }
@@ -733,10 +735,12 @@ func TestHostInput_RexSilentKeepsTheInput(t *testing.T) {
 	m.waitLink(api.HostConnected)
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	pid := rex.child("m1")
-	rex.says(func(string) (agents.InspectResult, error) { return agents.InspectResult{}, errors.New("rex is busy") })
+	rex.says(func(string) (agentruntime.InspectResult, error) {
+		return agentruntime.InspectResult{}, errors.New("rex is busy")
+	})
 	h.wantReason(h.input("m1", "while Rex is silent"), "rex is busy")
 
 	paneShows(rex, pid)

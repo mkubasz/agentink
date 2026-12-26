@@ -5,7 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
@@ -70,7 +71,7 @@ func (h *Handler) HandleList(w http.ResponseWriter, r *http.Request) {
 		limit = n
 	}
 
-	rows := h.List(domain.MissionFilter{
+	rows := h.List(mission.MissionFilter{
 		Project: q.Get("project"),
 		Status:  q.Get("status"),
 		Limit:   limit,
@@ -168,31 +169,31 @@ func (h *Handler) HandleReopen(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeMissionError(w http.ResponseWriter, err error) {
-	var held *domain.FolderHeldError
+	var held *mission.FolderHeldError
 
 	switch {
 	case errors.As(err, &held):
 		httpapi.WriteJSON(w, http.StatusConflict, api.Error{Error: err.Error(), MissionID: held.MissionID})
-	case errors.Is(err, domain.ErrLaunchDisabled):
+	case errors.Is(err, runtime.ErrLaunchDisabled):
 		httpapi.WriteError(w, http.StatusForbidden, err)
-	case errors.Is(err, ErrProjectNotFound), errors.Is(err, domain.ErrMissionNotFound), errors.Is(err, domain.ErrUnknownHost):
+	case errors.Is(err, ErrProjectNotFound), errors.Is(err, runtime.ErrMissionNotFound), errors.Is(err, runtime.ErrUnknownHost):
 		httpapi.WriteError(w, http.StatusNotFound, err)
-	case errors.Is(err, domain.ErrMaxActiveMissions), errors.Is(err, domain.ErrMissionNotActive),
-		errors.Is(err, domain.ErrMissionAlreadyActive), errors.Is(err, domain.ErrMissionTerminal),
-		errors.Is(err, domain.ErrMissionNotWaiting), errors.Is(err, domain.ErrEndUnconfirmed),
-		errors.Is(err, domain.ErrEndConfirmed), errors.Is(err, domain.ErrLaunchUnanswered),
-		errors.Is(err, domain.ErrWorktreeMissing), hostConflict(err):
+	case errors.Is(err, runtime.ErrMaxActiveMissions), errors.Is(err, runtime.ErrMissionNotActive),
+		errors.Is(err, runtime.ErrMissionAlreadyActive), errors.Is(err, runtime.ErrMissionTerminal),
+		errors.Is(err, runtime.ErrMissionNotWaiting), errors.Is(err, runtime.ErrEndUnconfirmed),
+		errors.Is(err, runtime.ErrEndConfirmed), errors.Is(err, runtime.ErrLaunchUnanswered),
+		errors.Is(err, mission.ErrWorktreeMissing), hostConflict(err):
 		httpapi.WriteError(w, http.StatusConflict, err)
-	case errors.Is(err, domain.ErrWorktreeForSpec), errors.Is(err, domain.ErrWorktreeOnMachine),
+	case errors.Is(err, mission.ErrWorktreeForSpec), errors.Is(err, mission.ErrWorktreeOnMachine),
 		errors.Is(err, gitworktree.ErrNotARepository), errors.Is(err, gitworktree.ErrNoCommit):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, err)
-	case errors.Is(err, domain.ErrRuntimeUnavailable):
+	case errors.Is(err, runtime.ErrRuntimeUnavailable):
 		httpapi.WriteError(w, http.StatusServiceUnavailable, err)
-	case errors.Is(err, domain.ErrEmptyPrompt), errors.Is(err, domain.ErrPromptTooLarge),
-		errors.Is(err, domain.ErrBadIdempotencyKey), errors.Is(err, domain.ErrUnknownProfile),
-		errors.Is(err, domain.ErrForbiddenFlag), errors.Is(err, domain.ErrInvalidCwd),
-		errors.Is(err, domain.ErrBadTarget), errors.Is(err, domain.ErrNoTarget),
-		errors.Is(err, domain.ErrEmptyRequeue):
+	case errors.Is(err, runtime.ErrEmptyPrompt), errors.Is(err, runtime.ErrPromptTooLarge),
+		errors.Is(err, runtime.ErrBadIdempotencyKey), errors.Is(err, runtime.ErrUnknownProfile),
+		errors.Is(err, runtime.ErrForbiddenFlag), errors.Is(err, runtime.ErrInvalidCwd),
+		errors.Is(err, runtime.ErrBadTarget), errors.Is(err, runtime.ErrNoTarget),
+		errors.Is(err, runtime.ErrEmptyRequeue):
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 	default:
 		httpapi.WriteError(w, http.StatusInternalServerError, err)

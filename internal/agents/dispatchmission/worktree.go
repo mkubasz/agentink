@@ -6,7 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 	"github.com/mkubasz/agentink/internal/platform/gitworktree"
@@ -22,23 +23,23 @@ const (
 
 // planWorktree is the directory of its own that a mission is given, or why it can have
 // none. It is made when the mission's turn comes, from the project's commit of then.
-func (h *Handler) planWorktree(ctx context.Context, order domain.MissionQueuedData) (domain.MissionRequeuedData, error) {
-	if err := domain.CheckWorktree(order); err != nil {
-		return domain.MissionRequeuedData{}, err
+func (h *Handler) planWorktree(ctx context.Context, order mission.MissionQueuedData) (mission.MissionRequeuedData, error) {
+	if err := mission.CheckWorktree(order); err != nil {
+		return mission.MissionRequeuedData{}, err
 	}
 
 	from := order.Home()
 
 	base, err := gitworktree.ReadBase(ctx, from)
 	if err != nil {
-		return domain.MissionRequeuedData{}, err
+		return mission.MissionRequeuedData{}, err
 	}
 
 	w := gitworktree.At(h.folders.project(from), order.MissionID)
 
-	return domain.MissionRequeuedData{
+	return mission.MissionRequeuedData{
 		MissionID: order.MissionID,
-		Worktree:  &domain.MissionWorktree{Dir: w.Dir, Branch: w.Branch, From: from},
+		Worktree:  &mission.MissionWorktree{Dir: w.Dir, Branch: w.Branch, From: from},
 		Cwd:       filepath.Join(w.Dir, base.Prefix),
 	}, nil
 }
@@ -46,18 +47,18 @@ func (h *Handler) planWorktree(ctx context.Context, order domain.MissionQueuedDa
 // canWorktree says whether a directory of its own would help a mission that waits for
 // another one.
 func canWorktree(m api.MissionView) bool {
-	return m.Worktree == nil && gitworktree.InRepository(m.Cwd) && domain.CheckWorktree(domain.MissionQueuedData{
+	return m.Worktree == nil && gitworktree.InRepository(m.Cwd) && mission.CheckWorktree(mission.MissionQueuedData{
 		SpecID: m.SpecID, Workflow: m.Workflow, Prompt: m.Prompt,
 	}) == nil
 }
 
 // previewWorktree says whether the mission could have a directory of its own, and with
 // asked how many files that nobody committed it would not have there.
-func (h *Handler) previewWorktree(ctx context.Context, order domain.MissionQueuedData, asked bool) *api.WorktreePreview {
+func (h *Handler) previewWorktree(ctx context.Context, order mission.MissionQueuedData, asked bool) *api.WorktreePreview {
 	_, err := h.planWorktree(ctx, order)
 
 	switch {
-	case errors.Is(err, domain.ErrWorktreeForSpec):
+	case errors.Is(err, mission.ErrWorktreeForSpec):
 		return &api.WorktreePreview{Refused: refusedForSpec}
 	case err != nil:
 		return &api.WorktreePreview{Refused: refusedForNoRepository}
@@ -70,7 +71,7 @@ func (h *Handler) previewWorktree(ctx context.Context, order domain.MissionQueue
 
 // startOf is the commit that the mission starts from, and how much of its folder nobody
 // has committed. A directory of its own starts from the project's commit, clean.
-func startOf(ctx context.Context, order domain.MissionQueuedData) (gitrepo.State, error) {
+func startOf(ctx context.Context, order mission.MissionQueuedData) (gitrepo.State, error) {
 	if order.Worktree == nil {
 		return gitrepo.ReadState(ctx, order.Cwd), nil
 	}
@@ -82,21 +83,21 @@ func startOf(ctx context.Context, order domain.MissionQueuedData) (gitrepo.State
 
 // turn is a mission whose turn to start has come.
 type turn struct {
-	order  domain.MissionQueuedData
-	launch domain.LaunchRequest
+	order  mission.MissionQueuedData
+	launch runtime.LaunchRequest
 	start  gitrepo.State
 }
 
 // open makes the mission its directory, when it has one of its own, and starts its agent.
-func (h *Handler) open(ctx context.Context, t turn) (domain.LaunchHandle, error) {
+func (h *Handler) open(ctx context.Context, t turn) (runtime.LaunchHandle, error) {
 	if w := t.order.Worktree; w != nil {
 		if err := gitworktree.Create(ctx, w.From, gitworktree.Worktree{Dir: w.Dir, Branch: w.Branch}, t.start.Head); err != nil {
-			return domain.LaunchHandle{}, err
+			return runtime.LaunchHandle{}, err
 		}
 
 		// Git may have needed minutes for it.
-		if m, _ := h.missions.Get(t.order.MissionID); domain.IsTerminalMissionStatus(m.Status) {
-			return domain.LaunchHandle{}, errEndedMeanwhile
+		if m, _ := h.missions.Get(t.order.MissionID); mission.IsTerminalMissionStatus(m.Status) {
+			return runtime.LaunchHandle{}, errEndedMeanwhile
 		}
 	}
 
@@ -115,7 +116,7 @@ func (h *Handler) neverMade(ctx context.Context, t turn) {
 		return
 	}
 
-	_ = h.publish(ctx, t.launch.Project, t.order.MissionID, domain.EventMissionWorktreeRemoved, domain.MissionWorktreeRemovedData{
+	_ = h.publish(ctx, t.launch.Project, t.order.MissionID, mission.EventMissionWorktreeRemoved, mission.MissionWorktreeRemovedData{
 		MissionID: t.order.MissionID, Dir: w.Dir, Branch: w.Branch,
 	})
 }

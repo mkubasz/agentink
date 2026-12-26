@@ -9,38 +9,39 @@ import (
 	"strings"
 	"testing"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 )
 
 // spyRuntime records what the hub hands the runtime.
-type spyRuntime struct{ got []agentsdomain.LaunchRequest }
+type spyRuntime struct{ got []runtime.LaunchRequest }
 
 func (s *spyRuntime) Kind() string { return "spy" }
 
-func (s *spyRuntime) Capabilities() agentsdomain.RuntimeCapabilities {
-	return agentsdomain.RuntimeCapabilities{}
+func (s *spyRuntime) Capabilities() runtime.RuntimeCapabilities {
+	return runtime.RuntimeCapabilities{}
 }
 
-func (s *spyRuntime) Launch(_ context.Context, req agentsdomain.LaunchRequest) (agentsdomain.LaunchHandle, error) {
+func (s *spyRuntime) Launch(_ context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {
 	s.got = append(s.got, req)
 
-	return agentsdomain.LaunchHandle{RuntimeKind: "spy", Data: map[string]string{}}, nil
+	return runtime.LaunchHandle{RuntimeKind: "spy", Data: map[string]string{}}, nil
 }
 
-func (s *spyRuntime) Inspect(context.Context, agentsdomain.LaunchHandle) (agentsdomain.InspectResult, error) {
-	return agentsdomain.InspectResult{}, nil
+func (s *spyRuntime) Inspect(context.Context, runtime.LaunchHandle) (runtime.InspectResult, error) {
+	return runtime.InspectResult{}, nil
 }
 
-func (s *spyRuntime) Focus(context.Context, agentsdomain.LaunchHandle) (agentsdomain.FocusResult, error) {
-	return agentsdomain.FocusResult{}, nil
+func (s *spyRuntime) Focus(context.Context, runtime.LaunchHandle) (runtime.FocusResult, error) {
+	return runtime.FocusResult{}, nil
 }
 
-func (s *spyRuntime) SendInput(context.Context, agentsdomain.LaunchHandle, string) error { return nil }
+func (s *spyRuntime) SendInput(context.Context, runtime.LaunchHandle, string) error { return nil }
 
-func (s *spyRuntime) Stop(context.Context, agentsdomain.LaunchHandle) error { return nil }
+func (s *spyRuntime) Stop(context.Context, runtime.LaunchHandle) error { return nil }
 
 // G8 (D0b): an expedition started by the Scout launcher gets the hooks and
 // its own id, for claude (a --settings file) and for agy (the workspace file).
@@ -54,7 +55,7 @@ func TestScoutLaunchGetsActivityHooks(t *testing.T) {
 	launcher := app.ObservedScoutLauncher(cfg, slog.New(slog.DiscardHandler), spy)
 	cwd := t.TempDir()
 
-	for _, profile := range []string{agentsdomain.AgentClaude, agentsdomain.AgentAgy, agentsdomain.AgentPi} {
+	for _, profile := range []string{activity.AgentClaude, activity.AgentAgy, activity.AgentPi} {
 		if _, err := launcher.Launch(t.Context(), scoutdomain.ScoutLaunchInput{ExpeditionID: expedition, Cwd: cwd, Profile: profile, Prompt: "map the coast"}); err != nil {
 			t.Fatalf("%s: %v", profile, err)
 		}
@@ -65,7 +66,7 @@ func TestScoutLaunchGetsActivityHooks(t *testing.T) {
 	assertHookFileContains(t, filepath.Join(cfg.DataDir, "hooks", "pi-agentink-hook.js"), "agentink-managed-pi-hook")
 }
 
-func assertScoutLaunchCommands(t *testing.T, got []agentsdomain.LaunchRequest, cfg config.Config, expedition string) {
+func assertScoutLaunchCommands(t *testing.T, got []runtime.LaunchRequest, cfg config.Config, expedition string) {
 	t.Helper()
 
 	for i, req := range got {

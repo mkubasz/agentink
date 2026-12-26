@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
 )
 
@@ -20,31 +21,31 @@ func TestWatchMissions_LeavesHostMissionsRunningWhenOffline(t *testing.T) {
 	b, m := setupWatch(t)
 
 	host := func(id string) {
-		publishMissionEvent(t, b, id, domain.EventMissionQueued, domain.MissionQueuedData{
-			MissionID: id, Project: testWatchProject, Profile: testWatchProfile, Host: "vps-1", RuntimeKind: domain.RuntimeKindHost,
+		publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.MissionQueuedData{
+			MissionID: id, Project: testWatchProject, Profile: testWatchProfile, Host: "vps-1", RuntimeKind: runtime.RuntimeKindHost,
 		})
 	}
 
 	host("H1")
-	publishMissionEvent(t, b, "H1", domain.EventMissionLaunching, domain.MissionLaunchingData{
-		MissionID: "H1", RuntimeKind: domain.RuntimeKindHost, HostNote: domain.HostNoteUncertain,
+	publishMissionEvent(t, b, "H1", mission.EventMissionLaunching, mission.MissionLaunchingData{
+		MissionID: "H1", RuntimeKind: runtime.RuntimeKindHost, HostNote: runtime.HostNoteUncertain,
 	})
 	host("H2")
-	publishMissionEvent(t, b, "H2", domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: "H2", RuntimeKind: domain.RuntimeKindHost, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b2"},
+	publishMissionEvent(t, b, "H2", mission.EventMissionRunning, mission.MissionRunningData{
+		MissionID: "H2", RuntimeKind: runtime.RuntimeKindHost, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b2"},
 	})
 
 	w := watchmissions.New(watchmissions.Options{Bus: b, Missions: m, Runtime: rt, PollInterval: 5 * time.Millisecond, MissThreshold: 2})
 	defer w.Close()
 
-	b.React("agents.watchmissions", w.Handle, domain.EventMissionRunning)
+	b.React("agents.watchmissions", w.Handle, mission.EventMissionRunning)
 	w.ReconcileOnce(context.Background())
-	publishMissionEvent(t, b, "H2", domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: "H2", RuntimeKind: domain.RuntimeKindHost, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b2"},
+	publishMissionEvent(t, b, "H2", mission.EventMissionRunning, mission.MissionRunningData{
+		MissionID: "H2", RuntimeKind: runtime.RuntimeKindHost, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b2"},
 	})
 	time.Sleep(100 * time.Millisecond)
 
-	for id, want := range map[string]string{"H1": domain.MissionStatusLaunching, "H2": domain.MissionStatusRunning} {
+	for id, want := range map[string]string{"H1": mission.MissionStatusLaunching, "H2": mission.MissionStatusRunning} {
 		if v, _ := m.Get(id); v.Status != want {
 			t.Errorf("%s: %+v", id, v)
 		}

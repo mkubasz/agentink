@@ -1,0 +1,17 @@
+{
+  "spec_id": "INK-53",
+  "title": "Modular hub",
+  "path": "docs/specs/INK-53.md",
+  "vault": "Manager/INK-53",
+  "step": "developer",
+  "status": "doing",
+  "column": "Developer",
+  "workflow_id": "spec-flow",
+  "terminal": true,
+  "branch": "ink-53",
+  "updated": "2026-12-26",
+  "spec_hash": "abc123",
+  "note": "phase 5",
+  "action": "move",
+  "origin": "flow"
+}

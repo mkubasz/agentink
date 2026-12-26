@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	agents "github.com/mkubasz/agentink/internal/agents/domain"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -28,7 +29,7 @@ func TestHostMission_StopOfUnknownMissionEnds(t *testing.T) {
 
 	h.wantEnd(h.end("m0"), ledger.StateDone)
 
-	if got := h.waitState("m0", agents.MissionStatusStopped); !strings.Contains(got.Reason, "does not know") {
+	if got := h.waitState("m0", agentmission.MissionStatusStopped); !strings.Contains(got.Reason, "does not know") {
 		t.Fatalf("stopped %+v", got)
 	}
 
@@ -39,7 +40,7 @@ func TestHostMission_StopOfUnknownMissionEnds(t *testing.T) {
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, url)), ledger.StateUncertain)
 	h.wantEnd(h.end("m1"), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusStopped)
+	h.waitState("m1", agentmission.MissionStatusStopped)
 
 	if !slices.Contains(rex.ended(), "block:m1") {
 		t.Fatalf("the pane Rex made was not closed: %v", rex.ended())
@@ -53,7 +54,7 @@ func TestHostMission_StopOfUnknownMissionEnds(t *testing.T) {
 	h.wantEnd(h.start1(launchOf("m2", "INK-2", url)), ledger.StateUncertain)
 	h.wantEnd(h.end("m2"), ledger.StateDone)
 
-	if got := h.waitState("m2", agents.MissionStatusStopped); !strings.Contains(got.Reason, "no pane") {
+	if got := h.waitState("m2", agentmission.MissionStatusStopped); !strings.Contains(got.Reason, "no pane") {
 		t.Fatalf("stopped %+v", got)
 	}
 
@@ -66,7 +67,7 @@ func TestHostMission_StopOfUnknownMissionEnds(t *testing.T) {
 	h.wantEnd(h.start1(launchOf("m3", "INK-3", url)), ledger.StateUncertain)
 	h.wantReason(h.end("m3"), "cannot say where")
 
-	if last := h.heard("m3"); last[len(last)-1].Status == agents.MissionStatusStopped {
+	if last := h.heard("m3"); last[len(last)-1].Status == agentmission.MissionStatusStopped {
 		t.Fatalf("a mission whose agent may run was stopped: %+v", last)
 	}
 }
@@ -86,11 +87,11 @@ func TestHostMission_StopIsNotHeldByAnotherMissionsPane(t *testing.T) {
 		url := origin(t)
 
 		h.wantEnd(h.start1(launchOf("mA", "", url)), ledger.StateDone)
-		h.waitState("mA", agents.MissionStatusRunning)
+		h.waitState("mA", agentmission.MissionStatusRunning)
 
 		if aEnded { // A's agent stays in its pane after A ended
 			h.wantEnd(h.end("mA"), ledger.StateDone)
-			h.waitState("mA", agents.MissionStatusStopped)
+			h.waitState("mA", agentmission.MissionStatusStopped)
 		}
 
 		rex.mu.Lock()
@@ -100,7 +101,7 @@ func TestHostMission_StopIsNotHeldByAnotherMissionsPane(t *testing.T) {
 		h.wantEnd(h.start1(launchOf("mC", "", url)), ledger.StateUncertain)
 		h.wantEnd(h.start1(launchOf("mB", "", url)), ledger.StateUncertain)
 		h.wantEnd(h.end("mB"), ledger.StateDone)
-		h.waitState("mB", agents.MissionStatusStopped)
+		h.waitState("mB", agentmission.MissionStatusStopped)
 
 		if !aEnded && slices.Contains(rex.ended(), "block:mA") {
 			t.Fatalf("A's pane was closed: %v", rex.ended())
@@ -173,7 +174,7 @@ func TestDaemon_RestartKeepsLiveMissions(t *testing.T) {
 	m.waitLink(api.HostConnected)
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 	must(t, m.stop())
 
 	run(t, dir, daemon.Config{Launcher: launcherOn(rex, box)}).waitLink(api.HostConnected)
@@ -181,7 +182,7 @@ func TestDaemon_RestartKeepsLiveMissions(t *testing.T) {
 
 	h.wantEnd(h.input("m1", "hello"), ledger.StateDone)
 
-	if all := h.heard("m1"); all[len(all)-1].Status != agents.MissionStatusRunning {
+	if all := h.heard("m1"); all[len(all)-1].Status != agentmission.MissionStatusRunning {
 		t.Fatalf("reported %+v", all)
 	}
 
@@ -204,23 +205,23 @@ func TestDaemon_RebootEndsLostMissions(t *testing.T) {
 	url := origin(t)
 	h.wantEnd(h.start1(launchOf("m1", specOne, url)), ledger.StateDone)
 	h.wantEnd(h.start1(launchOf("m2", "INK-2", url)), ledger.StateDone)
-	h.waitState("m2", agents.MissionStatusRunning)
+	h.waitState("m2", agentmission.MissionStatusRunning)
 	must(t, m.stop())
 
 	box.restart()
 	// Rex brought back m1's pane with a shell in it; m2's is gone.
-	rex.says(func(id string) (agents.InspectResult, error) {
+	rex.says(func(id string) (agentruntime.InspectResult, error) {
 		if id == "block:m2" {
-			return agents.InspectResult{State: agents.InspectMissing}, nil
+			return agentruntime.InspectResult{State: agentruntime.InspectMissing}, nil
 		}
 
-		return agents.InspectResult{State: agents.InspectRunning, Child: &agents.InspectChild{PID: 1_000_001, Name: "bash", Argv0: "-bash"}}, nil
+		return agentruntime.InspectResult{State: agentruntime.InspectRunning, Child: &agentruntime.InspectChild{PID: 1_000_001, Name: "bash", Argv0: "-bash"}}, nil
 	})
 
 	run(t, dir, daemon.Config{Launcher: launcherOn(rex, box)}).waitLink(api.HostConnected)
 
 	for _, id := range []string{"m1", "m2"} {
-		if got := h.waitState(id, agents.MissionStatusFailed); got.Reason != "the machine restarted" {
+		if got := h.waitState(id, agentmission.MissionStatusFailed); got.Reason != "the machine restarted" {
 			t.Fatalf("%s: %+v", id, got)
 		}
 	}
@@ -244,17 +245,17 @@ func TestDaemon_RebootEndsMissionsWhileRexIsDown(t *testing.T) {
 	m.waitLink(api.HostConnected)
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 	must(t, m.stop())
 
 	box.restart()
-	rex.says(func(string) (agents.InspectResult, error) {
-		return agents.InspectResult{}, errors.New("rex is not running")
+	rex.says(func(string) (agentruntime.InspectResult, error) {
+		return agentruntime.InspectResult{}, errors.New("rex is not running")
 	})
 
 	run(t, dir, daemon.Config{Launcher: launcherOn(rex, box)}).waitLink(api.HostConnected)
 
-	if got := h.waitState("m1", agents.MissionStatusFailed); got.Reason != "the machine restarted" {
+	if got := h.waitState("m1", agentmission.MissionStatusFailed); got.Reason != "the machine restarted" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -280,7 +281,7 @@ func TestHostMission_StopDuringIdentify(t *testing.T) {
 	h.wantEnd(h.end("m1"), ledger.StateDone)
 	h.wantEnd(launch, ledger.StateDone)
 
-	if got := h.heard("m1"); got[len(got)-1].Status != agents.MissionStatusStopped {
+	if got := h.heard("m1"); got[len(got)-1].Status != agentmission.MissionStatusStopped {
 		t.Fatalf("reported %+v", got[len(got)-1])
 	}
 }
@@ -303,7 +304,7 @@ func TestDaemon_RebootEndsUnansweredLaunch(t *testing.T) {
 	box.restart()
 	run(t, dir, daemon.Config{Launcher: launcherOn(rex, box)}).waitLink(api.HostConnected)
 
-	if got := h.waitState("m1", agents.MissionStatusFailed); got.Reason != "the machine restarted" {
+	if got := h.waitState("m1", agentmission.MissionStatusFailed); got.Reason != "the machine restarted" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -317,24 +318,24 @@ func TestHostMission_SlowProgramIsNotCalledUncertain(t *testing.T) {
 	var asked int
 
 	rex := &fakeRex{}
-	rex.says(func(block string) (agents.InspectResult, error) {
+	rex.says(func(block string) (agentruntime.InspectResult, error) {
 		asked++ // under rex.mu, as children
 
 		if asked < 3 {
-			return agents.InspectResult{State: agents.InspectRunning}, nil
+			return agentruntime.InspectResult{State: agentruntime.InspectRunning}, nil
 		}
 
-		return agents.InspectResult{State: agents.InspectRunning, Child: &agents.InspectChild{PID: rex.children[block], Name: "claude"}}, nil
+		return agentruntime.InspectResult{State: agentruntime.InspectRunning, Child: &agentruntime.InspectChild{PID: rex.children[block], Name: "claude"}}, nil
 	})
 
 	rex.hide = true // only the answer above names the program
 	h, _ := vpsWith(t, rex)
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 
 	for _, it := range h.heard("m1") {
-		if it.Note == agents.HostNoteUncertain {
+		if it.Note == agentruntime.HostNoteUncertain {
 			t.Fatalf("reported %+v", h.heard("m1"))
 		}
 	}
@@ -355,23 +356,23 @@ func TestDaemon_RestoredPaneIsNotTheMission(t *testing.T) {
 	url := origin(t)
 	h.wantEnd(h.start1(launchOf("m1", specOne, url)), ledger.StateDone)
 	h.wantEnd(h.start1(launchOf("m2", "INK-2", url)), ledger.StateDone)
-	h.waitState("m2", agents.MissionStatusRunning)
+	h.waitState("m2", agentmission.MissionStatusRunning)
 
 	// While the daemon runs, m1's agent is gone and a shell holds its pane.
 	box.mu.Lock()
 	box.gone[rex.child("m1")] = true
 	box.mu.Unlock()
-	rex.says(func(id string) (agents.InspectResult, error) {
+	rex.says(func(id string) (agentruntime.InspectResult, error) {
 		if id == "block:m1" {
-			return agents.InspectResult{State: agents.InspectRunning, Child: &agents.InspectChild{PID: 1_000_002, Name: "zsh", Argv0: "-zsh"}}, nil
+			return agentruntime.InspectResult{State: agentruntime.InspectRunning, Child: &agentruntime.InspectChild{PID: 1_000_002, Name: "zsh", Argv0: "-zsh"}}, nil
 		}
 
-		return agents.InspectResult{State: agents.InspectRunning}, nil
+		return agentruntime.InspectResult{State: agentruntime.InspectRunning}, nil
 	})
 
 	h.wantReason(h.input("m1", "hello"), "")
 
-	if got := h.waitState("m1", agents.MissionStatusFailed); got.Reason != "the agent's program is gone" {
+	if got := h.waitState("m1", agentmission.MissionStatusFailed); got.Reason != "the agent's program is gone" {
 		t.Fatalf("m1: %+v", got)
 	}
 
@@ -385,7 +386,7 @@ func TestDaemon_RestoredPaneIsNotTheMission(t *testing.T) {
 	run(t, dir, daemon.Config{Launcher: launcherOn(rex, box)}).waitLink(api.HostConnected)
 	h.wantReason(h.input("m2", "hello"), "")
 
-	if got := h.waitState("m2", agents.MissionStatusFailed); got.Reason != "the agent's program is gone" {
+	if got := h.waitState("m2", agentmission.MissionStatusFailed); got.Reason != "the agent's program is gone" {
 		t.Fatalf("m2: %+v", got)
 	}
 
@@ -411,7 +412,7 @@ func TestDaemon_LaunchCutBeforeIdentityIsChecked(t *testing.T) {
 	h.wantEnd(h.start1(launchOf("m1", specOne, url)), ledger.StateUncertain)
 	h.wantEnd(h.start1(launchOf("m2", "INK-2", url)), ledger.StateUncertain)
 
-	if got := h.heard("m1"); got[len(got)-1].Status != agents.MissionStatusLaunching || got[len(got)-1].Note != agents.HostNoteUncertain {
+	if got := h.heard("m1"); got[len(got)-1].Status != agentmission.MissionStatusLaunching || got[len(got)-1].Note != agentruntime.HostNoteUncertain {
 		t.Fatalf("reported %+v", got)
 	}
 
@@ -422,22 +423,22 @@ func TestDaemon_LaunchCutBeforeIdentityIsChecked(t *testing.T) {
 	rex.mu.Lock()
 	rex.hide = false
 	rex.mu.Unlock()
-	rex.says(func(id string) (agents.InspectResult, error) {
+	rex.says(func(id string) (agentruntime.InspectResult, error) {
 		if id == "block:m2" {
-			return agents.InspectResult{State: agents.InspectRunning, Child: &agents.InspectChild{PID: 1_000_003, Name: "bash", Argv0: "-bash"}}, nil
+			return agentruntime.InspectResult{State: agentruntime.InspectRunning, Child: &agentruntime.InspectChild{PID: 1_000_003, Name: "bash", Argv0: "-bash"}}, nil
 		}
 
-		return agents.InspectResult{State: agents.InspectRunning}, nil
+		return agentruntime.InspectResult{State: agentruntime.InspectRunning}, nil
 	})
 
 	run(t, dir, daemon.Config{Launcher: launcherOn(rex, box)}).waitLink(api.HostConnected)
-	h.waitState("m1", agents.MissionStatusRunning)
+	h.waitState("m1", agentmission.MissionStatusRunning)
 	h.wantEnd(h.input("m1", "hello"), ledger.StateDone)
 
 	settled()
 	h.wantReason(h.input("m2", "hello"), "does not run")
 
-	if got := h.heard("m2"); got[len(got)-1].Status != agents.MissionStatusLaunching || got[len(got)-1].Note != agents.HostNoteUncertain {
+	if got := h.heard("m2"); got[len(got)-1].Status != agentmission.MissionStatusLaunching || got[len(got)-1].Note != agentruntime.HostNoteUncertain {
 		t.Fatalf("m2 reported %+v", got)
 	}
 
@@ -499,7 +500,7 @@ func TestHostMission_UncertainIsListedAtConnect(t *testing.T) {
 		return n > before
 	})
 
-	if want := map[string]string{"m1": agents.MissionStatusRunning, "m2": agents.HostNoteUncertain}; !maps.Equal(got, want) {
+	if want := map[string]string{"m1": agentmission.MissionStatusRunning, "m2": agentruntime.HostNoteUncertain}; !maps.Equal(got, want) {
 		t.Fatalf("listed %v, want %v", got, want)
 	}
 
@@ -523,7 +524,7 @@ func TestHostMission_RexTimeoutIsListedUncertain(t *testing.T) {
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateUncertain)
 
-	if got := h.heard("m1"); got[len(got)-1].Note != agents.HostNoteUncertain {
+	if got := h.heard("m1"); got[len(got)-1].Note != agentruntime.HostNoteUncertain {
 		t.Fatalf("reported %+v", got)
 	}
 
@@ -543,7 +544,7 @@ func TestHostMission_RexTimeoutIsListedUncertain(t *testing.T) {
 		return n > before
 	})
 
-	if got["m1"] != agents.HostNoteUncertain {
+	if got["m1"] != agentruntime.HostNoteUncertain {
 		t.Fatalf("listed %v", got)
 	}
 }

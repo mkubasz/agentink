@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
@@ -134,7 +134,7 @@ func TestActivityStaysOutOfEventLogAndMainSSE(t *testing.T) {
 
 	added := eventTypes(t, dataDir)[before:]
 	for _, typ := range added {
-		if typ != agentsdomain.EventMissionStateChanged {
+		if typ != activity.EventMissionStateChanged {
 			t.Fatalf("an activity record put %s into the event log", typ)
 		}
 	}
@@ -159,16 +159,16 @@ func postThousand(t *testing.T, c *client.Client, missionID string) int {
 
 	base := time.Now().UTC()
 	kinds := []string{api.ActivityPrompt, api.ActivityToolStart, api.ActivityToolEnd, api.ActivityTurnEnd}
-	state := agentsdomain.ActivityState{}
+	state := activity.ActivityState{}
 	changes := 0
 
 	for i := range 1000 {
-		rec := api.MissionActivity{MissionID: missionID, Agent: agentsdomain.AgentClaude, Kind: kinds[i%4], At: base.Add(time.Duration(i) * time.Millisecond), Text: &api.ClippedText{Text: strconv.Itoa(i)}}
+		rec := api.MissionActivity{MissionID: missionID, Agent: activity.AgentClaude, Kind: kinds[i%4], At: base.Add(time.Duration(i) * time.Millisecond), Text: &api.ClippedText{Text: strconv.Itoa(i)}}
 		if rec.Kind == api.ActivityToolStart || rec.Kind == api.ActivityToolEnd {
 			rec.Tool = "Bash"
 		}
 
-		if next, changed := agentsdomain.DecideActivityState(state, rec); changed {
+		if next, changed := activity.DecideActivityState(state, rec); changed {
 			state, changes = next, changes+1
 		}
 
@@ -193,7 +193,7 @@ func assertMainStream(t *testing.T, sse *sseTypes, changes int) {
 		got[typ]++
 	}
 
-	if got["QuestionAsked"] != 1 || got[agentsdomain.EventMissionStateChanged] != changes {
+	if got["QuestionAsked"] != 1 || got[activity.EventMissionStateChanged] != changes {
 		t.Fatalf("main stream: %v, want QuestionAsked once and %d state changes", got, changes)
 	}
 

@@ -230,12 +230,12 @@ go-debug binary *args:
 
 # Debug package tests interactively with Delve; pass test flags after --.
 [positional-arguments]
-go-debug-test package="./internal/agents/domain" *args:
+go-debug-test package="./internal/agents/domain/activity" *args:
     ./.bin/go-tools/dlv test "$@"
 
 # Repeat a benchmark without running unit tests. Override package, regex, count, and duration as needed.
 [positional-arguments]
-go-bench package="./internal/agents/domain" pattern="ActivityState" count="6" duration="1s":
+go-bench package="./internal/agents/domain/activity" pattern="ActivityState" count="6" duration="1s":
     @{{go}} test -run '^$' -bench "$2" -benchmem -count "$3" -benchtime "$4" "$1"
 
 # Compare raw go-bench captures from the same machine and toolchain.
@@ -245,7 +245,7 @@ go-benchstat before after:
 
 # Capture CPU and heap samples for one package in .data/go-quality.
 [positional-arguments]
-go-profile package="./internal/agents/domain" pattern="FoldActivityState" duration="3s":
+go-profile package="./internal/agents/domain/activity" pattern="FoldActivityState" duration="3s":
     umask 077; mkdir -p .data/go-quality; {{go}} test -run '^$' -bench "$2" -benchtime "$3" -outputdir "$PWD/.data/go-quality" -o "$PWD/.data/go-quality/profile.test" -cpuprofile cpu.prof -memprofile heap.prof "$1"
 
 # Read CPU or heap profile without opening a listener.

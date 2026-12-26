@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -30,7 +31,7 @@ func TestRecordActivity_HostEntriesOnceAndInOrder(t *testing.T) {
 		minutes := time.Duration(n%1000) * time.Minute
 
 		rec := api.MissionActivity{
-			At: base.Add(minutes), Agent: domain.AgentClaude, Kind: api.ActivityPrompt,
+			At: base.Add(minutes), Agent: activity.AgentClaude, Kind: api.ActivityPrompt,
 			Text: &api.ClippedText{Text: strconv.FormatUint(n, 10)},
 		}
 		if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: rec, Origin: &api.OriginSeq{Epoch: "e1", N: n}}); err != nil {
@@ -71,12 +72,12 @@ func TestRecordActivity_HubMarkerSkipsHostMissions(t *testing.T) {
 
 	const onHost = "01M9Y214G4DYDY9KYJTMN4E51C"
 
-	missions := domain.NewMissions()
+	missions := agentmission.NewMissions()
 	queued(t, missions)
 
 	raw := []byte(`{"mission_id":"` + onHost + `","project":"` + testProject + `","profile":"claude","host":"vps-1","runtime_kind":"host"}`)
 	if err := missions.Apply(eventlog.Envelope{
-		ID: eventlog.NewID(time.Now()), Type: domain.EventMissionQueued, Project: testProject, Subject: "mission/" + onHost, Data: raw,
+		ID: eventlog.NewID(time.Now()), Type: agentmission.EventMissionQueued, Project: testProject, Subject: "mission/" + onHost, Data: raw,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func TestRecordActivity_HubMarkerSkipsHostMissions(t *testing.T) {
 	base := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 
 	for _, id := range []string{mission, onHost} {
-		rec := api.MissionActivity{At: base, Agent: domain.AgentClaude, Kind: api.ActivityPrompt}
+		rec := api.MissionActivity{At: base, Agent: activity.AgentClaude, Kind: api.ActivityPrompt}
 		if _, err := h.Handle(context.Background(), Record{ID: id, Activity: rec}); err != nil {
 			t.Fatal(err)
 		}

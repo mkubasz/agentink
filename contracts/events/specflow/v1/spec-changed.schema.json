@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/specflow/v1/spec-changed.schema.json",
+  "title": "SpecChanged data",
+  "description": "A spec card moved, got a log line, was created or changed level. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "spec_id",
+    "title",
+    "path",
+    "step",
+    "status",
+    "column",
+    "updated",
+    "spec_hash",
+    "action"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "spec_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "vault": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "column": {
+      "type": "string"
+    },
+    "workflow_id": {
+      "type": "string"
+    },
+    "terminal": {
+      "type": "boolean"
+    },
+    "branch": {
+      "type": "string"
+    },
+    "updated": {
+      "type": "string"
+    },
+    "spec_hash": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "action": {
+      "enum": [
+        "move",
+        "log",
+        "created",
+        "level"
+      ]
+    },
+    "origin": {
+      "const": "flow"
+    }
+  },
+  "x-event-type": "SpecChanged"
+}

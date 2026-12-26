@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/hosts/v1/host-address-set.schema.json",
+  "title": "HostAddressSet data",
+  "description": "Where the Mac reaches the machine over SSH. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "name",
+    "ssh"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ssh": {
+      "type": "string"
+    }
+  },
+  "x-event-type": "HostAddressSet"
+}

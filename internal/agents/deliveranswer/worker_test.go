@@ -15,7 +15,8 @@ import (
 
 	"github.com/mkubasz/agentink/contracts"
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
@@ -62,7 +63,7 @@ func askedEnvelope(t *testing.T, id, agentJSON string, at time.Time) eventlog.En
 	raw := `{"question":{"kind":"stamp","title":"Deploy?","agent":` + agentJSON + `},"content_hash":"h"}`
 
 	return eventlog.Envelope{
-		ID: eventlog.NewID(at), Type: domain.EventAsked, At: at,
+		ID: eventlog.NewID(at), Type: runtime.EventAsked, At: at,
 		Project: testProject, Subject: "question/" + id, Rev: 1, Data: json.RawMessage(raw),
 	}
 }
@@ -71,7 +72,7 @@ func confirmedEnvelope(id string, at time.Time) eventlog.Envelope {
 	raw := `{"question_id":"` + id + `","question_rev":1,"status":"confirmed","source":{"kind":"browser"},"fields":{},"words":"` + secretWords + `","confirmed_at":"2026-12-15T12:01:00.000Z"}`
 
 	return eventlog.Envelope{
-		ID: eventlog.NewID(at), Type: domain.EventConfirmed, At: at,
+		ID: eventlog.NewID(at), Type: runtime.EventConfirmed, At: at,
 		Project: testProject, Subject: "question/" + id, Rev: 1, Data: json.RawMessage(raw),
 	}
 }
@@ -87,7 +88,7 @@ func TestDeliverAnswer_WakesRexWithoutAnswerTextAndIgnoresReplay(t *testing.T) {
 
 	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	refs := domain.NewRefs()
+	refs := runtime.NewRefs()
 	rec := &callRecorder{}
 
 	w := deliveranswer.New(deliveranswer.Options{
@@ -96,7 +97,7 @@ func TestDeliverAnswer_WakesRexWithoutAnswerTextAndIgnoresReplay(t *testing.T) {
 	})
 
 	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
-	b.React("agents.deliveranswer", w.Handle, domain.EventConfirmed)
+	b.React("agents.deliveranswer", w.Handle, runtime.EventConfirmed)
 
 	b.Replay(context.Background(), askedEnvelope(t, qBlock, `{"orchestrator":"rex","rex":{"block":"blk-1","server":"srv-1"}}`, at))
 	b.Replay(context.Background(), confirmedEnvelope(qBlock, at.Add(time.Second)))
@@ -150,7 +151,7 @@ func assertDeliveredEvent(t *testing.T, store *eventlog.Store, causationID strin
 	var delivered []eventlog.Envelope
 
 	_ = store.ReplayAll(func(e eventlog.Envelope) error {
-		if e.Type == domain.EventDelivered {
+		if e.Type == runtime.EventDelivered {
 			delivered = append(delivered, e)
 		}
 
@@ -178,7 +179,7 @@ func TestDeliverAnswer_RejectsFlagLikeOrMissingTargetWithDeliveryFailed(t *testi
 
 	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	refs := domain.NewRefs()
+	refs := runtime.NewRefs()
 	rec := &callRecorder{}
 
 	w := deliveranswer.New(deliveranswer.Options{
@@ -187,7 +188,7 @@ func TestDeliverAnswer_RejectsFlagLikeOrMissingTargetWithDeliveryFailed(t *testi
 	})
 
 	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
-	b.React("agents.deliveranswer", w.Handle, domain.EventConfirmed)
+	b.React("agents.deliveranswer", w.Handle, runtime.EventConfirmed)
 
 	if err := b.Publish(context.Background(), askedEnvelope(t, qBadTarget, `{"orchestrator":"rex","rex":{"session":"--evil"}}`, at)); err != nil {
 		t.Fatal(err)
@@ -206,7 +207,7 @@ func TestDeliverAnswer_RejectsFlagLikeOrMissingTargetWithDeliveryFailed(t *testi
 	failed := 0
 
 	_ = store.ReplayAll(func(e eventlog.Envelope) error {
-		if e.Type == domain.EventDeliveryFailed && e.Subject == "question/"+qBadTarget {
+		if e.Type == runtime.EventDeliveryFailed && e.Subject == "question/"+qBadTarget {
 			failed++
 		}
 
@@ -234,13 +235,13 @@ func TestDeliverAnswer_SessionTargetAndMissingRexEmitExpectedEvents(t *testing.T
 
 	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	refs := domain.NewRefs()
+	refs := runtime.NewRefs()
 	rec := &callRecorder{}
 
 	wSess := deliveranswer.New(deliveranswer.Options{Bus: b, Refs: refs, CmdTimeout: time.Second, Runner: rec.run})
 
 	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
-	b.React("agents.deliver.sess", wSess.Handle, domain.EventConfirmed)
+	b.React("agents.deliver.sess", wSess.Handle, runtime.EventConfirmed)
 
 	if err := b.Publish(context.Background(), askedEnvelope(t, qSess, `{"orchestrator":"rex","rex":{"session":"sess-9"}}`, at)); err != nil {
 		t.Fatal(err)
@@ -273,7 +274,7 @@ func TestDeliverAnswer_SessionTargetAndMissingRexEmitExpectedEvents(t *testing.T
 	failed := 0
 
 	_ = store.ReplayAll(func(e eventlog.Envelope) error {
-		if e.Type == domain.EventDeliveryFailed && e.Subject == "question/"+qMissing {
+		if e.Type == runtime.EventDeliveryFailed && e.Subject == "question/"+qMissing {
 			failed++
 		}
 
@@ -299,16 +300,16 @@ func TestWakePromptCarriesNoActivity(t *testing.T) {
 
 	at := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	refs := domain.NewRefs()
+	refs := runtime.NewRefs()
 	rec := &callRecorder{}
 	w := deliveranswer.New(deliveranswer.Options{Bus: b, Refs: refs, CmdTimeout: 2 * time.Second, Runner: rec.run, Now: func() time.Time { return at }})
 
 	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
-	b.React("agents.deliveranswer", w.Handle, domain.EventConfirmed)
+	b.React("agents.deliveranswer", w.Handle, runtime.EventConfirmed)
 	b.Replay(context.Background(), askedEnvelope(t, qBlock, `{"orchestrator":"rex","rex":{"block":"blk-1","server":"srv-1"}}`, at))
 
-	state, _ := json.Marshal(domain.MissionStateChangedData{MissionID: qBadTarget, State: domain.ActivityWorking, Tool: "Bash_ACTIVITY_TOOL"}) //nolint:errchkjson // static shape
-	if err := b.Publish(context.Background(), eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventMissionStateChanged, At: at, Project: testProject, Subject: "mission/" + qBadTarget, Data: state}); err != nil {
+	state, _ := json.Marshal(activity.MissionStateChangedData{MissionID: qBadTarget, State: activity.ActivityWorking, Tool: "Bash_ACTIVITY_TOOL"}) //nolint:errchkjson // static shape
+	if err := b.Publish(context.Background(), eventlog.Envelope{ID: eventlog.NewID(at), Type: activity.EventMissionStateChanged, At: at, Project: testProject, Subject: "mission/" + qBadTarget, Data: state}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -383,7 +384,7 @@ func TestDeliverAnswer_WorkerPoolRunsDistinctTargetsConcurrently(t *testing.T) {
 
 	at := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	refs := domain.NewRefs()
+	refs := runtime.NewRefs()
 
 	w := deliveranswer.New(deliveranswer.Options{
 		Bus: b, Refs: refs, CmdTimeout: 30 * time.Second, Concurrency: poolSize, QueueSize: 128,
@@ -391,7 +392,7 @@ func TestDeliverAnswer_WorkerPoolRunsDistinctTargetsConcurrently(t *testing.T) {
 	})
 
 	b.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return refs.Apply(e) })
-	b.React("agents.deliveranswer", w.Handle, domain.EventConfirmed)
+	b.React("agents.deliveranswer", w.Handle, runtime.EventConfirmed)
 
 	for i := range questionCount {
 		qid := fmt.Sprintf("01JBQ4P9V7G3ZK8XW2M5N6%04d", i)
@@ -457,7 +458,7 @@ func TestDeliverAnswer_NamesTheSessionOfTheBlock(t *testing.T) {
 			t.Parallel()
 
 			at := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-			refs := domain.NewRefs()
+			refs := runtime.NewRefs()
 			rec := &callRecorder{}
 
 			if err := refs.Apply(askedEnvelope(t, qBlock, `{"orchestrator":"rex","rex":`+tt.rex+`}`, at)); err != nil {
@@ -530,7 +531,7 @@ func TestDeliverAnswer_WorkerPoolSaturatesToPoolSize(t *testing.T) {
 	}
 
 	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	refs := domain.NewRefs()
+	refs := runtime.NewRefs()
 
 	w := deliveranswer.New(deliveranswer.Options{
 		Refs: refs, CmdTimeout: 5 * time.Second, Concurrency: poolSize, QueueSize: 32,
@@ -584,7 +585,7 @@ func TestDeliverAnswer_QueueFullEmitsDeliveryFailed(t *testing.T) {
 
 	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	refs := domain.NewRefs()
+	refs := runtime.NewRefs()
 
 	w := deliveranswer.New(deliveranswer.Options{
 		Bus: b, Refs: refs, CmdTimeout: 5 * time.Second, Concurrency: 1, QueueSize: 1,
@@ -615,7 +616,7 @@ func TestDeliverAnswer_QueueFullEmitsDeliveryFailed(t *testing.T) {
 	var sawQueueFull bool
 
 	_ = store.ReplayAll(func(e eventlog.Envelope) error {
-		if e.Type == domain.EventDeliveryFailed && e.Subject == "question/01JBQ4P9V7G3ZK8XW2M5N80002" && strings.Contains(string(e.Data), "delivery queue full") {
+		if e.Type == runtime.EventDeliveryFailed && e.Subject == "question/01JBQ4P9V7G3ZK8XW2M5N80002" && strings.Contains(string(e.Data), "delivery queue full") {
 			sawQueueFull = true
 		}
 
@@ -638,7 +639,7 @@ func TestDeliverAnswer_RetryDedupQueueFullClosedAndReasonRedaction(t *testing.T)
 
 	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	refs := domain.NewRefs()
+	refs := runtime.NewRefs()
 
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -711,7 +712,7 @@ func assertRedactedDeliveryFailedReasons(t *testing.T, store *eventlog.Store) {
 	var checked int
 
 	_ = store.ReplayAll(func(e eventlog.Envelope) error {
-		if e.Type != domain.EventDeliveryFailed {
+		if e.Type != runtime.EventDeliveryFailed {
 			return nil
 		}
 

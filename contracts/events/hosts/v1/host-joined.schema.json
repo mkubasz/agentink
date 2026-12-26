@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/hosts/v1/host-joined.schema.json",
+  "title": "HostJoined data",
+  "description": "A machine proved its code and joined. The token is never logged. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "name",
+    "install_id",
+    "token_hash",
+    "version"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "install_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "token_hash": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "x-event-type": "HostJoined"
+}

@@ -13,7 +13,7 @@ Design note & architectural blueprint capturing how `AgentInk` combines:
 Every stateful slice in `internal/<context>/domain/` separates:
 
 - **`evolve` (`Apply(eventlog.Envelope)`)**: pure projection from persisted events to in-memory state (zero I/O, idempotent replay via `bus.Subscribe`).
-- **`decide` (`Decide*(input) (decision, error)`)**: pure decision functions returning event payloads and side-effect intents without touching disk, sockets, or subprocesses (first implemented in `internal/agents/domain/decider.go` for `DecideLaunch`, `DecideLaunchOutcome`, and `DecideStop`).
+- **`decide` (`Decide*(input) (decision, error)`)**: pure decision functions returning event payloads and side-effect intents without touching disk, sockets, or subprocesses (first implemented in `internal/agents/domain/mission/decider.go` for `DecideLaunch`, `DecideLaunchOutcome`, and `DecideStop`).
 - **Act (`internal/<context>/<slice>/handler.go`)**: thin I/O adapter that executes runtime calls, publishes decided events to `events.jsonl`, and enforces concurrency/security boundaries.
 
 ### Target Outbox Evolution (`INK-7`)
@@ -27,7 +27,7 @@ Today, async delivery (`deliveranswer`, `obsidianbackup`) uses bounded in-memory
 
 ## 2. Runtime-Neutral Seam: `RexRuntime` (Local CLI) + Future `APIRuntime` (Go + MCP)
 
-`internal/agents/domain/runtime.go` defines one `Runtime` interface shared by all mission backends:
+`internal/agents/domain/runtime/runtime.go` defines one `Runtime` interface shared by all mission backends:
 
 | Capability | `RexRuntime` v1 (`INK-4`, shipped) | `APIRuntime` (`INK-7`, planned) |
 |---|---|---|

@@ -13,7 +13,8 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	agentprofiles "github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	agentrex "github.com/mkubasz/agentink/internal/agents/domain/rex"
 	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/daemon/missions"
 	"github.com/mkubasz/agentink/internal/daemon/spool"
@@ -115,12 +116,12 @@ func (c *cli) runDaemon(ctx context.Context, limit int, spool int64) error {
 // launcher is how missions start here: with this machine's own profiles, skills and
 // Rex, whatever the hub has.
 func (c *cli) launcher() (missions.Launcher, error) {
-	profiles, err := domain.LoadProfiles(c.cfg.ProfilesFile)
+	profiles, err := agentprofiles.LoadProfiles(c.cfg.ProfilesFile)
 	if err != nil {
 		return missions.Launcher{}, err //nolint:wrapcheck // the catalog's errors name the file
 	}
 
-	skills, err := domain.LoadSkills(c.cfg.SkillsFile, c.cfg.SkillDirs)
+	skills, err := agentprofiles.LoadSkills(c.cfg.SkillsFile, c.cfg.SkillDirs)
 	if err != nil {
 		return missions.Launcher{}, err //nolint:wrapcheck // the catalog's errors name the file
 	}
@@ -134,7 +135,7 @@ func (c *cli) launcher() (missions.Launcher, error) {
 
 	l := missions.Launcher{Profiles: profiles, Skills: skills, InkBin: ink}
 	if c.cfg.RexBin != "off" {
-		l.Runtime = domain.NewRexRuntime(domain.RexRuntimeOptions{RexBin: c.cfg.RexBin, RexServer: c.cfg.RexServer})
+		l.Runtime = agentrex.NewRexRuntime(agentrex.RexRuntimeOptions{RexBin: c.cfg.RexBin, RexServer: c.cfg.RexServer})
 	}
 
 	return l, nil

@@ -7,7 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
@@ -28,7 +29,7 @@ func (h *Handler) Release(ctx context.Context, missionID string) (api.MissionVie
 	defer release()
 
 	m, ok := h.missions.Get(missionID)
-	if err := domain.DecideRelease(m, ok, h.enableLaunch); err != nil {
+	if err := mission.DecideRelease(m, ok, h.enableLaunch); err != nil {
 		return api.MissionView{}, err
 	}
 
@@ -37,13 +38,13 @@ func (h *Handler) Release(ctx context.Context, missionID string) (api.MissionVie
 	h.mu.Unlock()
 
 	if opening {
-		return api.MissionView{}, domain.ErrLaunchUnanswered
+		return api.MissionView{}, runtime.ErrLaunchUnanswered
 	}
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	if err := h.confirmEnd(pubCtx, missionID, domain.EndConfirmedByOwner); err != nil {
+	if err := h.confirmEnd(pubCtx, missionID, mission.EndConfirmedByOwner); err != nil {
 		return api.MissionView{}, err
 	}
 
@@ -70,7 +71,7 @@ func (h *Handler) confirmEnd(ctx context.Context, missionID, by string) error {
 		return nil
 	}
 
-	if err := h.publish(ctx, domain.StreamProject(m.Project), missionID, domain.EventMissionEndConfirmed, domain.MissionEndConfirmedData{
+	if err := h.publish(ctx, mission.StreamProject(m.Project), missionID, mission.EventMissionEndConfirmed, mission.MissionEndConfirmedData{
 		MissionID: missionID, By: by,
 	}); err != nil {
 		return err
@@ -83,20 +84,20 @@ func (h *Handler) confirmEnd(ctx context.Context, missionID, by string) error {
 
 // closeLate closes the pane of a mission that ended while Rex opened it. A pane that
 // stays is written down, so that Rex can be asked about it.
-func (h *Handler) closeLate(ctx context.Context, project, missionID string, handle domain.LaunchHandle) {
+func (h *Handler) closeLate(ctx context.Context, project, missionID string, handle runtime.LaunchHandle) {
 	h.lateEnd(ctx, project, missionID, handle, h.runtime.Stop(ctx, handle))
 }
 
 // lateEnd writes down what Rex said when it was asked to close that pane.
-func (h *Handler) lateEnd(ctx context.Context, project, missionID string, handle domain.LaunchHandle, stopErr error) {
+func (h *Handler) lateEnd(ctx context.Context, project, missionID string, handle runtime.LaunchHandle, stopErr error) {
 	if stopErr == nil {
-		_ = h.confirmEnd(ctx, missionID, domain.EndConfirmedByRex)
+		_ = h.confirmEnd(ctx, missionID, mission.EndConfirmedByRex)
 
 		return
 	}
 
 	if m, _ := h.missions.Get(missionID); len(m.Handle) == 0 {
-		_ = h.publish(ctx, project, missionID, domain.EventMissionRunning, domain.MissionRunningData{
+		_ = h.publish(ctx, project, missionID, mission.EventMissionRunning, mission.MissionRunningData{
 			MissionID: missionID, RuntimeKind: handle.RuntimeKind, Handle: handle.Clone().Data,
 		})
 	}
@@ -136,7 +137,7 @@ func (h *Handler) unsureHolders() []string {
 	holders := map[string]struct{}{}
 
 	for _, wait := range h.waitsLocked() {
-		if wait.Reason == domain.WaitsForUnsureFolder {
+		if wait.Reason == mission.WaitsForUnsureFolder {
 			holders[wait.MissionID] = struct{}{}
 		}
 	}
@@ -155,8 +156,8 @@ func (h *Handler) askAbout(ctx context.Context, missionID string) {
 	askCtx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 
-	res, err := h.runtime.Inspect(askCtx, domain.HandleFromView(asked))
-	if err != nil || !domain.InspectSaysOver(res) {
+	res, err := h.runtime.Inspect(askCtx, mission.HandleFromView(asked))
+	if err != nil || !runtime.InspectSaysOver(res) {
 		return
 	}
 
@@ -174,5 +175,5 @@ func (h *Handler) askAbout(ctx context.Context, missionID string) {
 	pubCtx, cancelPub := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancelPub()
 
-	_ = h.confirmEnd(pubCtx, missionID, domain.EndConfirmedByRex)
+	_ = h.confirmEnd(pubCtx, missionID, mission.EndConfirmedByRex)
 }

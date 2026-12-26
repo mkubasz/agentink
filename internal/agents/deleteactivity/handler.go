@@ -9,7 +9,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -24,7 +25,7 @@ type Publisher interface {
 // Options wires the slice; Bus and Missions may be nil (no milestone).
 type Options struct {
 	Bus      Publisher
-	Missions *domain.Missions
+	Missions *agentmission.Missions
 	// Logger hears of a delete that has no project log (an expedition's).
 	// May be nil.
 	Logger *slog.Logger
@@ -35,7 +36,7 @@ type Options struct {
 type Handler struct {
 	store    *activitylog.Store
 	bus      Publisher
-	missions *domain.Missions
+	missions *agentmission.Missions
 	logger   *slog.Logger
 	now      func() time.Time
 }
@@ -79,7 +80,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Delete) error {
 		return nil
 	}
 
-	raw, err := json.Marshal(domain.MissionActivityDeletedData{MissionID: cmd.ID})
+	raw, err := json.Marshal(activity.MissionActivityDeletedData{MissionID: cmd.ID})
 	if err != nil {
 		return fmt.Errorf("deleteactivity: %w", err)
 	}
@@ -87,9 +88,9 @@ func (h *Handler) Handle(ctx context.Context, cmd Delete) error {
 	now := h.now().UTC()
 	if err := h.bus.Publish(ctx, eventlog.Envelope{
 		ID:            eventlog.NewID(now),
-		Type:          domain.EventMissionActivityDeleted,
+		Type:          activity.EventMissionActivityDeleted,
 		At:            now,
-		Project:       domain.StreamProject(view.Project),
+		Project:       agentmission.StreamProject(view.Project),
 		Subject:       "mission/" + cmd.ID,
 		Rev:           1,
 		CorrelationID: cmd.ID,

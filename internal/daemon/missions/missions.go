@@ -18,7 +18,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	agentprofiles "github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/daemon/projects"
 	"github.com/mkubasz/agentink/internal/daemon/spool"
@@ -55,9 +57,9 @@ var (
 // Launcher is what the daemon runs missions with. All of it is this machine's own:
 // nothing in it came from the hub.
 type Launcher struct {
-	Runtime  domain.Runtime // nil refuses every command
-	Profiles *domain.ProfilesCatalog
-	Skills   *domain.SkillsCatalog
+	Runtime  agentruntime.Runtime // nil refuses every command
+	Profiles *agentprofiles.ProfilesCatalog
+	Skills   *agentprofiles.SkillsCatalog
 	InkBin   string        // the `agentink-cli` that the account's hooks run
 	Poll     time.Duration // how often Rex is asked about live missions; 0 is 3 s
 	Adopt    time.Duration // how long a resumed session may wait for a hook to name it; 0 is 2 min
@@ -66,32 +68,32 @@ type Launcher struct {
 
 // Record is what the disk knows of a mission here.
 type Record struct {
-	ID          string               `json:"id"`
-	Project     string               `json:"project,omitempty"`
-	SpecID      string               `json:"spec_id,omitempty"`
-	Workflow    string               `json:"workflow,omitempty"`
-	Profile     string               `json:"profile,omitempty"`
-	Model       string               `json:"model,omitempty"`
-	Effort      string               `json:"effort,omitempty"`
-	Status      string               `json:"status"`
-	Note        string               `json:"note,omitempty"`
-	Reason      string               `json:"reason,omitempty"`
-	ExitCode    *int                 `json:"exit_code,omitempty"`
-	Dir         string               `json:"dir,omitempty"`
-	StartCommit string               `json:"start_commit,omitempty"`
-	Skipped     []string             `json:"skipped,omitempty"`
-	Asked       bool                 `json:"asked,omitempty"` // Rex was asked for the agent, so there may be one
-	Handle      *domain.LaunchHandle `json:"handle,omitempty"`
-	Program     *program             `json:"program,omitempty"` // who the agent is: a pane is not the program
-	Report      *hostpb.Seq          `json:"report,omitempty"`  // the spool's last item about it
-	Created     time.Time            `json:"created"`
-	Changed     time.Time            `json:"changed"`
-	Told        bool                 `json:"told,omitempty"` // the spool has this state
+	ID          string                     `json:"id"`
+	Project     string                     `json:"project,omitempty"`
+	SpecID      string                     `json:"spec_id,omitempty"`
+	Workflow    string                     `json:"workflow,omitempty"`
+	Profile     string                     `json:"profile,omitempty"`
+	Model       string                     `json:"model,omitempty"`
+	Effort      string                     `json:"effort,omitempty"`
+	Status      string                     `json:"status"`
+	Note        string                     `json:"note,omitempty"`
+	Reason      string                     `json:"reason,omitempty"`
+	ExitCode    *int                       `json:"exit_code,omitempty"`
+	Dir         string                     `json:"dir,omitempty"`
+	StartCommit string                     `json:"start_commit,omitempty"`
+	Skipped     []string                   `json:"skipped,omitempty"`
+	Asked       bool                       `json:"asked,omitempty"` // Rex was asked for the agent, so there may be one
+	Handle      *agentruntime.LaunchHandle `json:"handle,omitempty"`
+	Program     *program                   `json:"program,omitempty"` // who the agent is: a pane is not the program
+	Report      *hostpb.Seq                `json:"report,omitempty"`  // the spool's last item about it
+	Created     time.Time                  `json:"created"`
+	Changed     time.Time                  `json:"changed"`
+	Told        bool                       `json:"told,omitempty"` // the spool has this state
 }
 
 // Live is true while the mission launches or runs.
 func (r *Record) Live() bool {
-	return r.Status == domain.MissionStatusLaunching || r.Status == domain.MissionStatusRunning
+	return r.Status == agentmission.MissionStatusLaunching || r.Status == agentmission.MissionStatusRunning
 }
 
 // Mission is a mission in memory: its record and what moves it on.
@@ -163,13 +165,13 @@ func Open(c Config, dataDir string) (*Manager, error) {
 		}
 
 		switch {
-		case rec.Status == domain.MissionStatusLaunching && !rec.Asked:
+		case rec.Status == agentmission.MissionStatusLaunching && !rec.Asked:
 			// Rex was never asked, so no agent runs and none will.
-			rec.Status, rec.Note, rec.Told = domain.MissionStatusFailed, "", false
+			rec.Status, rec.Note, rec.Told = agentmission.MissionStatusFailed, "", false
 			rec.Reason = "the daemon stopped while it prepared the mission"
-		case rec.Status == domain.MissionStatusLaunching && rec.Handle == nil && rec.Note != domain.HostNoteUncertain:
+		case rec.Status == agentmission.MissionStatusLaunching && rec.Handle == nil && rec.Note != agentruntime.HostNoteUncertain:
 			// Rex was asked and never answered: there may be an agent, and nobody can say.
-			rec.Note, rec.Told = domain.HostNoteUncertain, false
+			rec.Note, rec.Told = agentruntime.HostNoteUncertain, false
 		}
 
 		m.all[rec.ID] = &Mission{rec: rec, restored: rec.Live()}
@@ -232,7 +234,7 @@ func (s *Manager) launch(ctx context.Context, l *hostpb.Launch) ledger.Outcome {
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		// Rex may have made the pane: the mission is uncertain until a Stop settles it.
-		s.change(m, func(r *Record) { r.Note = domain.HostNoteUncertain })
+		s.change(m, func(r *Record) { r.Note = agentruntime.HostNoteUncertain })
 
 		return ledger.Outcome{State: ledger.StateUncertain, Reason: "Rex did not answer: " + err.Error()}
 	case err != nil:
@@ -273,7 +275,7 @@ func (s *Manager) reserve(l *hostpb.Launch, quit context.CancelFunc) (*Mission, 
 	defer s.mu.Unlock()
 
 	if m, ok := s.all[l.GetMissionId()]; ok {
-		if m.rec.Status == domain.MissionStatusStopped {
+		if m.rec.Status == agentmission.MissionStatusStopped {
 			return nil, errStopped
 		}
 
@@ -299,7 +301,7 @@ func (s *Manager) reserve(l *hostpb.Launch, quit context.CancelFunc) (*Mission, 
 	now := s.now().UTC()
 	m := &Mission{quit: quit, rec: Record{
 		ID: l.GetMissionId(), Project: l.GetProject(), SpecID: l.GetSpecId(), Workflow: l.GetWorkflow(), Profile: l.GetProfile(),
-		Model: l.GetModel(), Effort: l.GetEffort(), Status: domain.MissionStatusLaunching, Created: now, Changed: now, Told: true,
+		Model: l.GetModel(), Effort: l.GetEffort(), Status: agentmission.MissionStatusLaunching, Created: now, Changed: now, Told: true,
 	}}
 
 	if err := s.write(&m.rec); err != nil {
@@ -317,7 +319,7 @@ func (s *Manager) reserve(l *hostpb.Launch, quit context.CancelFunc) (*Mission, 
 func dirName(l *hostpb.Launch) string { return cmp.Or(l.GetSpecId(), l.GetMissionId()) }
 
 // prepare makes the directory, then composes the brief and the command for it.
-func (s *Manager) prepare(ctx context.Context, m *Mission, l *hostpb.Launch) (domain.LaunchRequest, error) {
+func (s *Manager) prepare(ctx context.Context, m *Mission, l *hostpb.Launch) (agentruntime.LaunchRequest, error) {
 	note := notePreparing
 	if !projects.IsRepo(s.projects.Dir(l.GetProject())) {
 		note = noteCloning
@@ -327,13 +329,13 @@ func (s *Manager) prepare(ctx context.Context, m *Mission, l *hostpb.Launch) (do
 
 	free, err := s.projects.Take(ctx, l.GetProject())
 	if err != nil {
-		return domain.LaunchRequest{}, err
+		return agentruntime.LaunchRequest{}, err
 	}
 	defer free()
 
 	repo, err := s.projects.AddLocked(ctx, l.GetProject(), "", l.GetOriginUrl())
 	if err != nil {
-		return domain.LaunchRequest{}, err
+		return agentruntime.LaunchRequest{}, err
 	}
 
 	if note == noteCloning {
@@ -341,17 +343,17 @@ func (s *Manager) prepare(ctx context.Context, m *Mission, l *hostpb.Launch) (do
 	}
 
 	if err := projects.Author(ctx, repo, l.GetAuthorName(), l.GetAuthorEmail()); err != nil {
-		return domain.LaunchRequest{}, err
+		return agentruntime.LaunchRequest{}, err
 	}
 
 	w, err := s.projects.Worktree(ctx, repo, dirName(l))
 	if err != nil {
-		return domain.LaunchRequest{}, err
+		return agentruntime.LaunchRequest{}, err
 	}
 
 	req, skipped, err := s.compose(l, w.Dir)
 	if err != nil {
-		return domain.LaunchRequest{}, err
+		return agentruntime.LaunchRequest{}, err
 	}
 
 	s.mu.Lock()
@@ -393,7 +395,7 @@ func (s *Manager) giveUp(ctx context.Context, m *Mission, why error) ledger.Outc
 	s.mu.Unlock()
 
 	if stopped {
-		s.End(m, domain.MissionStatusStopped, "", nil)
+		s.End(m, agentmission.MissionStatusStopped, "", nil)
 
 		return ledger.Outcome{State: ledger.StateDone}
 	}
@@ -402,7 +404,7 @@ func (s *Manager) giveUp(ctx context.Context, m *Mission, why error) ledger.Outc
 		why = errors.New("the daemon stopped while it prepared the mission")
 	}
 
-	s.End(m, domain.MissionStatusFailed, why.Error(), nil)
+	s.End(m, agentmission.MissionStatusFailed, why.Error(), nil)
 
 	return ledger.Refused(why)
 }
@@ -428,7 +430,7 @@ func (s *Manager) stopMission(ctx context.Context, c *hostpb.Stop) ledger.Outcom
 	case rec.Handle == nil && rec.Asked:
 		return s.stopLost(ctx, m, rec)
 	case rec.Handle == nil:
-		s.End(m, domain.MissionStatusStopped, "", nil)
+		s.End(m, agentmission.MissionStatusStopped, "", nil)
 	case !rec.Program.known():
 		return s.stopUnknown(ctx, m, rec)
 	default:
@@ -437,7 +439,7 @@ func (s *Manager) stopMission(ctx context.Context, c *hostpb.Stop) ledger.Outcom
 			return ledger.Refused(err)
 		}
 
-		s.End(m, domain.MissionStatusStopped, "", nil)
+		s.End(m, agentmission.MissionStatusStopped, "", nil)
 	}
 
 	return ledger.Outcome{State: ledger.StateDone}
@@ -451,12 +453,12 @@ func (s *Manager) stopLost(ctx context.Context, m *Mission, rec Record) ledger.O
 		return ledger.Outcome{State: ledger.StateDone}
 	}
 
-	finder, ok := s.launcher.Runtime.(domain.PaneFinder)
+	finder, ok := s.launcher.Runtime.(agentruntime.PaneFinder)
 	if !ok {
 		return ledger.Refused(errors.New(reasonNeverHeard))
 	}
 
-	handle, found, err := finder.FindPane(ctx, domain.LaunchRequest{
+	handle, found, err := finder.FindPane(ctx, agentruntime.LaunchRequest{
 		MissionID: rec.ID, Project: rec.Project, Cwd: rec.Dir,
 		Title: windowTitle(&hostpb.Launch{Project: rec.Project, SpecId: rec.SpecID, Profile: rec.Profile}),
 	}, s.others(rec.ID))
@@ -465,7 +467,7 @@ func (s *Manager) stopLost(ctx context.Context, m *Mission, rec Record) ledger.O
 	}
 
 	if !found {
-		s.End(m, domain.MissionStatusStopped, reasonRexForgot, nil)
+		s.End(m, agentmission.MissionStatusStopped, reasonRexForgot, nil)
 
 		return ledger.Outcome{State: ledger.StateDone}
 	}
@@ -474,7 +476,7 @@ func (s *Manager) stopLost(ctx context.Context, m *Mission, rec Record) ledger.O
 		return ledger.Refused(err)
 	}
 
-	s.End(m, domain.MissionStatusStopped, "", nil)
+	s.End(m, agentmission.MissionStatusStopped, "", nil)
 
 	return ledger.Outcome{State: ledger.StateDone}
 }
@@ -484,11 +486,11 @@ func (s *Manager) stopLost(ctx context.Context, m *Mission, rec Record) ledger.O
 // own (Rex never gives a block id twice). A program in the directory of one whose
 // pane is not known is that one's; one whose pane is known may have a neighbour's
 // agent in its directory, so its directory says nothing.
-func (s *Manager) others(id string) domain.OtherPanes {
+func (s *Manager) others(id string) agentruntime.OtherPanes {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var out domain.OtherPanes
+	var out agentruntime.OtherPanes
 
 	for other, m := range s.all {
 		if other == id {
@@ -514,8 +516,8 @@ func (s *Manager) stopUnknown(ctx context.Context, m *Mission, rec Record) ledge
 		return ledger.Refused(err)
 	}
 
-	if res.State == domain.InspectMissing {
-		s.End(m, domain.MissionStatusStopped, reasonRexForgot, nil)
+	if res.State == agentruntime.InspectMissing {
+		s.End(m, agentmission.MissionStatusStopped, reasonRexForgot, nil)
 
 		return ledger.Outcome{State: ledger.StateDone}
 	}
@@ -524,7 +526,7 @@ func (s *Manager) stopUnknown(ctx context.Context, m *Mission, rec Record) ledge
 		return ledger.Refused(err)
 	}
 
-	s.End(m, domain.MissionStatusStopped, "", nil)
+	s.End(m, agentmission.MissionStatusStopped, "", nil)
 
 	return ledger.Outcome{State: ledger.StateDone}
 }
@@ -537,7 +539,7 @@ func (s *Manager) askToStop(c *hostpb.Stop) *Mission {
 	if !ok {
 		now := s.now().UTC()
 		m = &Mission{rec: Record{
-			ID: c.GetMissionId(), Project: c.GetProject(), Status: domain.MissionStatusStopped, Reason: "this machine does not know the mission", Created: now, Changed: now,
+			ID: c.GetMissionId(), Project: c.GetProject(), Status: agentmission.MissionStatusStopped, Reason: "this machine does not know the mission", Created: now, Changed: now,
 		}}
 		s.all[c.GetMissionId()] = m
 	}
@@ -552,17 +554,17 @@ func (s *Manager) askToStop(c *hostpb.Stop) *Mission {
 
 func (s *Manager) input(ctx context.Context, c *hostpb.Input) ledger.Outcome {
 	if c.GetKey() == "" {
-		return s.typeInto(ctx, c.GetMissionId(), func(h domain.LaunchHandle) error {
+		return s.typeInto(ctx, c.GetMissionId(), func(h agentruntime.LaunchHandle) error {
 			return s.launcher.Runtime.SendInput(ctx, h, c.GetText())
 		})
 	}
 
-	keys, ok := s.launcher.Runtime.(domain.KeySender)
+	keys, ok := s.launcher.Runtime.(agentruntime.KeySender)
 	if !ok {
-		return ledger.Refused(domain.ErrUnsupportedOp)
+		return ledger.Refused(agentruntime.ErrUnsupportedOp)
 	}
 
-	return s.typeInto(ctx, c.GetMissionId(), func(h domain.LaunchHandle) error { return keys.SendKey(ctx, h, c.GetKey()) })
+	return s.typeInto(ctx, c.GetMissionId(), func(h agentruntime.LaunchHandle) error { return keys.SendKey(ctx, h, c.GetKey()) })
 }
 
 // Wake types the prompt that tells the mission's agent its answers are there.
@@ -571,13 +573,13 @@ func (s *Manager) Wake(ctx context.Context, mission, prompt string) ledger.Outco
 		return ledger.Refused(errNotRunning)
 	}
 
-	return s.typeInto(ctx, mission, func(h domain.LaunchHandle) error { return s.launcher.Runtime.SendInput(ctx, h, prompt) })
+	return s.typeInto(ctx, mission, func(h agentruntime.LaunchHandle) error { return s.launcher.Runtime.SendInput(ctx, h, prompt) })
 }
 
 // typeInto types into a running mission's pane, once its program is known to be
 // the one launched: a shell would take the text for a command (ADR 0022: a pane is
 // not the program). Another program ends the mission, and nothing is typed.
-func (s *Manager) typeInto(ctx context.Context, mission string, do func(domain.LaunchHandle) error) ledger.Outcome {
+func (s *Manager) typeInto(ctx context.Context, mission string, do func(agentruntime.LaunchHandle) error) ledger.Outcome {
 	m := s.Find(mission)
 	if m == nil {
 		return ledger.Refused(errNotRunning)
@@ -587,7 +589,7 @@ func (s *Manager) typeInto(ctx context.Context, mission string, do func(domain.L
 	defer m.changing.Unlock()
 
 	rec := s.RecordOf(m)
-	if rec.Status != domain.MissionStatusRunning || rec.Handle == nil {
+	if rec.Status != agentmission.MissionStatusRunning || rec.Handle == nil {
 		return ledger.Refused(errNotRunning)
 	}
 
@@ -602,7 +604,7 @@ func (s *Manager) typeInto(ctx context.Context, mission string, do func(domain.L
 		return ledger.Refused(fmt.Errorf("rex did not say what runs in the pane: %w", err))
 	}
 
-	if res.State != domain.InspectRunning {
+	if res.State != agentruntime.InspectRunning {
 		return ledger.Refused(errNotRunning) // watch ends it, with what Rex said
 	}
 
@@ -611,7 +613,7 @@ func (s *Manager) typeInto(ctx context.Context, mission string, do func(domain.L
 	}
 
 	if why := s.verify(ctx, rec, res.Child, true); why != "" {
-		s.End(m, domain.MissionStatusFailed, why, nil)
+		s.End(m, agentmission.MissionStatusFailed, why, nil)
 
 		return ledger.Refused(errors.New(why))
 	}
@@ -623,7 +625,7 @@ func (s *Manager) typeInto(ctx context.Context, mission string, do func(domain.L
 // a process other than the one known, and the one known is gone: the agent's
 // session went on in it. Until a hook from under it names it, nothing is typed
 // into it, and the mission stays.
-func (s *Manager) resumed(ctx context.Context, rec Record, child *domain.InspectChild) bool {
+func (s *Manager) resumed(ctx context.Context, rec Record, child *agentruntime.InspectChild) bool {
 	if child == nil || !rec.Program.known() || child.PID == rec.Program.PID || !s.isProgramOf(rec.Profile, child) {
 		return false
 	}
@@ -659,7 +661,7 @@ func (s *Manager) Follow(ctx context.Context, mission string, peer int) {
 	}
 
 	rec := s.RecordOf(m)
-	if rec.Status != domain.MissionStatusRunning || rec.Handle == nil || !rec.Program.known() {
+	if rec.Status != agentmission.MissionStatusRunning || rec.Handle == nil || !rec.Program.known() {
 		return
 	}
 
@@ -684,7 +686,7 @@ func (s *Manager) Follow(ctx context.Context, mission string, peer int) {
 // m.changing.
 func (s *Manager) takeHeard(ctx context.Context, m *Mission, rec Record) bool {
 	line := m.heard.Swap(nil)
-	if line == nil || rec.Status != domain.MissionStatusRunning || rec.Handle == nil || !rec.Program.known() {
+	if line == nil || rec.Status != agentmission.MissionStatusRunning || rec.Handle == nil || !rec.Program.known() {
 		return false
 	}
 
@@ -739,7 +741,7 @@ func (s *Manager) newProgram(ctx context.Context, rec Record, line lineage) (pro
 		return program{}, notYet
 	}
 
-	if res.State != domain.InspectRunning || !s.resumed(ctx, rec, res.Child) {
+	if res.State != agentruntime.InspectRunning || !s.resumed(ctx, rec, res.Child) {
 		return program{}, notIt
 	}
 
@@ -835,8 +837,8 @@ func (s *Manager) look(ctx context.Context, m *Mission) {
 	}
 
 	// A launch cut after Rex answered and before the program was known.
-	cut := rec.Status == domain.MissionStatusLaunching && !rec.Program.known()
-	if rec.Handle == nil || (rec.Status != domain.MissionStatusRunning && !cut) || (cut && m.identifying.Load()) {
+	cut := rec.Status == agentmission.MissionStatusLaunching && !rec.Program.known()
+	if rec.Handle == nil || (rec.Status != agentmission.MissionStatusRunning && !cut) || (cut && m.identifying.Load()) {
 		return
 	}
 
@@ -854,7 +856,7 @@ func (s *Manager) look(ctx context.Context, m *Mission) {
 func (s *Manager) restarted(ctx context.Context, m *Mission, rec Record) bool {
 	why := reasonOf(rec, s.bootNow(ctx))
 	if why != "" {
-		s.End(m, domain.MissionStatusFailed, why, nil)
+		s.End(m, agentmission.MissionStatusFailed, why, nil)
 	}
 
 	return why != ""
@@ -872,11 +874,11 @@ func (s *Manager) bootNow(ctx context.Context) string {
 
 // judge takes what Rex said of a mission's pane: ended, taken up after a cut launch,
 // or compared with the program that was launched.
-func (s *Manager) judge(ctx context.Context, m *Mission, rec Record, res domain.InspectResult, cut bool) {
+func (s *Manager) judge(ctx context.Context, m *Mission, rec Record, res agentruntime.InspectResult, cut bool) {
 	deep := s.restored(m)
 
 	switch {
-	case res.State != domain.InspectRunning:
+	case res.State != agentruntime.InspectRunning:
 		boot, _ := s.machine().Boot(ctx) // without it the pane is only gone
 		s.ended(m, res, reasonOf(rec, boot))
 	case cut:
@@ -885,13 +887,13 @@ func (s *Manager) judge(ctx context.Context, m *Mission, rec Record, res domain.
 		// The session went on in a new process of the same program: its hook names
 		// it, or, when none does in time, the program is gone.
 		if !s.takeHeard(ctx, m, rec) && s.unnamedTooLong(m) {
-			s.End(m, domain.MissionStatusFailed, reasonProgramGone, nil)
+			s.End(m, agentmission.MissionStatusFailed, reasonProgramGone, nil)
 		}
 	case rec.Program != nil && (deep || res.Child != nil):
 		m.unnamed = time.Time{} // the pane holds no unnamed session now
 
 		if why := s.verify(ctx, rec, res.Child, deep); why != "" {
-			s.End(m, domain.MissionStatusFailed, why, nil)
+			s.End(m, agentmission.MissionStatusFailed, why, nil)
 		}
 	}
 }
@@ -909,9 +911,9 @@ func (s *Manager) restored(m *Mission) bool {
 
 // ended takes what Rex said of a pane that has no program in it any more. why, when
 // set, is said in the place of what Rex said.
-func (s *Manager) ended(m *Mission, res domain.InspectResult, why string) {
-	if res.State == domain.InspectMissing {
-		s.End(m, domain.MissionStatusFailed, cmp.Or(why, res.Reason, "its window is gone"), nil)
+func (s *Manager) ended(m *Mission, res agentruntime.InspectResult, why string) {
+	if res.State == agentruntime.InspectMissing {
+		s.End(m, agentmission.MissionStatusFailed, cmp.Or(why, res.Reason, "its window is gone"), nil)
 
 		return
 	}
@@ -922,9 +924,9 @@ func (s *Manager) ended(m *Mission, res domain.InspectResult, why string) {
 	}
 
 	if code == 0 {
-		s.End(m, domain.MissionStatusFinished, "", &code)
+		s.End(m, agentmission.MissionStatusFinished, "", &code)
 	} else {
-		s.End(m, domain.MissionStatusFailed, cmp.Or(res.Reason, fmt.Sprintf("the agent ended with code %d", code)), &code)
+		s.End(m, agentmission.MissionStatusFailed, cmp.Or(res.Reason, fmt.Sprintf("the agent ended with code %d", code)), &code)
 	}
 }
 

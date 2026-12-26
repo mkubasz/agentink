@@ -6,10 +6,10 @@ without shell activation). It installs pinned Delve, gopls, benchstat, and
 golangci-lint binaries into `.bin/go-tools/` without modifying the application
 module. Point an editor that needs a fixed language server at `.bin/go-tools/gopls`.
 
-- `just go-fmt internal/agents/domain/activity_bench_test.go` formats selected
+- `just go-fmt internal/agents/domain/activity/activity_bench_test.go` formats selected
   files using the repository's gofumpt and goimports rules.
 - `just go-fmt-check` reports formatting differences without rewriting files.
-- `just go-diagnostics internal/agents/domain/activity_bench_test.go` runs
+- `just go-diagnostics internal/agents/domain/activity/activity_bench_test.go` runs
   gopls diagnostics for that file.
 - `just go-quality` runs the Go-only format/lint/test gate; `just gate` remains
   the broader repository gate. Use `just race` for concurrency changes.
@@ -41,7 +41,7 @@ baseline.
 Start with a focused test when it covers the behavior:
 
 ```sh
-just -- go-debug-test ./internal/agents/domain -- -test.run '^TestActivityStateDeciderFollowsTheTable$'
+just -- go-debug-test ./internal/agents/domain/activity -- -test.run '^TestActivityStateDeciderFollowsTheTable$'
 ```
 
 At the Delve prompt, use `break`, `continue`, `locals`, and `quit`. No running

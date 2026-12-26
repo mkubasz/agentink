@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/telemetry"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
@@ -108,7 +108,7 @@ func uncommittedFiles(ctx context.Context, dir, folder string) ([]string, bool, 
 
 	var files []string
 
-	for _, entry := range agentsdomain.ParseGitStatus(status) {
+	for _, entry := range telemetry.ParseGitStatus(status) {
 		if file, inside := place.InFolder(entry.Path); inside {
 			files = append(files, file)
 		}

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/observed"
 )
 
 func (c *cli) hookCmd(args []string) error {
@@ -42,10 +42,10 @@ func (c *cli) hookInstall(args []string) error {
 	want := hookInstallTargets(*onlyClaude, *onlyAgy, *onlyPi, *project != "" || *dir != "")
 
 	inkBin := c.resolveInkBinary()
-	results := make([]agentsdomain.HookInstallResult, 0, 5)
+	results := make([]observed.HookInstallResult, 0, 5)
 
 	if want.claude {
-		res, err := c.installGlobalHook(agentsdomain.InstallClaudeGlobalHooks, inkBin, *dryRun)
+		res, err := c.installGlobalHook(observed.InstallClaudeGlobalHooks, inkBin, *dryRun)
 		if err != nil {
 			return err
 		}
@@ -54,7 +54,7 @@ func (c *cli) hookInstall(args []string) error {
 	}
 
 	if want.pi {
-		res, err := c.installGlobalHook(agentsdomain.InstallPiGlobalHooks, inkBin, *dryRun)
+		res, err := c.installGlobalHook(observed.InstallPiGlobalHooks, inkBin, *dryRun)
 		if err != nil {
 			return err
 		}
@@ -74,7 +74,7 @@ func (c *cli) hookInstall(args []string) error {
 	return c.print(results, func() string { return formatHookResults(results) })
 }
 
-func formatHookResults(results []agentsdomain.HookInstallResult) string {
+func formatHookResults(results []observed.HookInstallResult) string {
 	if len(results) == 0 {
 		return "no hook targets matched\n"
 	}
@@ -108,28 +108,28 @@ func hookInstallTargets(onlyClaude, onlyAgy, onlyPi, scoped bool) hookTargetSet 
 
 // installGlobalHook runs a per-user installer against the home directory.
 func (c *cli) installGlobalHook(
-	install func(homeDir, inkBin string, dryRun bool) (agentsdomain.HookInstallResult, error),
+	install func(homeDir, inkBin string, dryRun bool) (observed.HookInstallResult, error),
 	inkBin string,
 	dryRun bool,
-) (agentsdomain.HookInstallResult, error) {
+) (observed.HookInstallResult, error) {
 	home, err := c.homeDir()
 	if err != nil {
-		return agentsdomain.HookInstallResult{}, err
+		return observed.HookInstallResult{}, err
 	}
 
 	return install(home, inkBin, dryRun)
 }
 
-func (c *cli) installAgyHooks(project, dir, inkBin string, dryRun bool) ([]agentsdomain.HookInstallResult, error) {
+func (c *cli) installAgyHooks(project, dir, inkBin string, dryRun bool) ([]observed.HookInstallResult, error) {
 	dirs, err := c.resolveAgyHookDirs(project, dir)
 	if err != nil {
 		return nil, err
 	}
 
-	results := make([]agentsdomain.HookInstallResult, 0, len(dirs))
+	results := make([]observed.HookInstallResult, 0, len(dirs))
 
 	for _, d := range dirs {
-		res, err := agentsdomain.InstallAgyProjectHooks(d, inkBin, dryRun)
+		res, err := observed.InstallAgyProjectHooks(d, inkBin, dryRun)
 		if err != nil {
 			return nil, err
 		}
