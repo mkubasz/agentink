@@ -45,11 +45,11 @@ func LoadIdentity(dataDir string) (Identity, error) {
 	}
 
 	if err != nil {
-		return id, fmt.Errorf("hostd: identity: %w", err)
+		return id, fmt.Errorf("daemon: identity: %w", err)
 	}
 
 	if err := json.Unmarshal(raw, &id); err != nil {
-		return id, fmt.Errorf("hostd: identity %s: %w", identityPath(dataDir), err)
+		return id, fmt.Errorf("daemon: identity %s: %w", identityPath(dataDir), err)
 	}
 
 	return id, nil
@@ -58,11 +58,11 @@ func LoadIdentity(dataDir string) (Identity, error) {
 func (id Identity) save(dataDir string) error {
 	raw, err := json.MarshalIndent(id, "", "  ")
 	if err != nil {
-		return fmt.Errorf("hostd: identity: %w", err)
+		return fmt.Errorf("daemon: identity: %w", err)
 	}
 
 	if err := atomicfile.Write(identityPath(dataDir), append(raw, '\n')); err != nil {
-		return fmt.Errorf("hostd: identity: %w", err)
+		return fmt.Errorf("daemon: identity: %w", err)
 	}
 
 	return nil
@@ -73,7 +73,7 @@ func (id Identity) save(dataDir string) error {
 func changeIdentity(dataDir string, change func(*Identity)) (Identity, error) {
 	lock, err := filelock.Take(filepath.Join(dataDir, "host", "identity.lock"))
 	if err != nil {
-		return Identity{}, fmt.Errorf("hostd: identity: %w", err)
+		return Identity{}, fmt.Errorf("daemon: identity: %w", err)
 	}
 	defer lock.Close() //nolint:errcheck // only a lock
 
@@ -117,11 +117,11 @@ func Join(ctx context.Context, dataDir, hub, code, version string) (Identity, er
 
 	reply, err := hostpb.NewHostLinkClient(conn).Join(ctx, &hostpb.JoinRequest{Code: code, InstallId: id.InstallID, Version: version})
 	if status.Code(err) == codes.Unavailable {
-		return Identity{}, fmt.Errorf("hostd: no hub answers at %s: is the tunnel up, and does agentinkd run with --host-listen?", hub)
+		return Identity{}, fmt.Errorf("daemon: no hub answers at %s: is the tunnel up, and does agentinkd run with --host-listen?", hub)
 	}
 
 	if err != nil {
-		return Identity{}, fmt.Errorf("hostd: join: %s", status.Convert(err).Message())
+		return Identity{}, fmt.Errorf("daemon: join: %s", status.Convert(err).Message())
 	}
 
 	return changeIdentity(dataDir, func(id *Identity) {

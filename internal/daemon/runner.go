@@ -191,7 +191,7 @@ func (r *runner) answer(id string, out ledger.Outcome) error {
 		ledger.Outcome
 	}{id, out})
 	if err != nil {
-		return fmt.Errorf("hostd: outcome: %w", err)
+		return fmt.Errorf("daemon: outcome: %w", err)
 	}
 
 	_, err = r.spool.Add(&hostpb.Item{Kind: kindOutcome, At: r.now().UTC().Format(api.HostTime), Payload: payload}, kindOutcome+" "+id)
@@ -213,6 +213,6 @@ func (r *runner) wait(ctx context.Context) error {
 	case <-done:
 		return nil
 	case <-ctx.Done():
-		return fmt.Errorf("hostd: commands still running: %w", context.Cause(ctx))
+		return fmt.Errorf("daemon: commands still running: %w", context.Cause(ctx))
 	}
 }

@@ -117,7 +117,7 @@ type Manager struct {
 }
 
 // errUnchanged tells work that there is nothing to store.
-var errUnchanged = errors.New("hostd: branch unchanged")
+var errUnchanged = errors.New("daemon: branch unchanged")
 
 // Missions is what the branches ask of the missions of the machine.
 type Missions interface {
@@ -242,7 +242,7 @@ func branchesDir(dataDir string) string { return filepath.Join(dataDir, "host", 
 func readBranches(dir string) (map[string]*branchRecord, error) {
 	names, err := filepath.Glob(filepath.Join(dir, "*", "*.json"))
 	if err != nil {
-		return nil, fmt.Errorf("hostd: branches: %w", err)
+		return nil, fmt.Errorf("daemon: branches: %w", err)
 	}
 
 	all := map[string]*branchRecord{}
@@ -250,12 +250,12 @@ func readBranches(dir string) (map[string]*branchRecord, error) {
 	for _, name := range names {
 		raw, err := os.ReadFile(name) //nolint:gosec // in the daemon's own data directory
 		if err != nil {
-			return nil, fmt.Errorf("hostd: branches: %w", err)
+			return nil, fmt.Errorf("daemon: branches: %w", err)
 		}
 
 		var r branchRecord
 		if err := json.Unmarshal(raw, &r); err != nil {
-			return nil, fmt.Errorf("hostd: branches: %s: %w", name, err)
+			return nil, fmt.Errorf("daemon: branches: %s: %w", name, err)
 		}
 
 		if r.Name != "" && len(r.Missions) > 0 {
@@ -269,16 +269,16 @@ func readBranches(dir string) (map[string]*branchRecord, error) {
 func (b *Manager) write(r *branchRecord) error {
 	raw, err := json.Marshal(r)
 	if err != nil {
-		return fmt.Errorf("hostd: branch: %w", err)
+		return fmt.Errorf("daemon: branch: %w", err)
 	}
 
 	dir := filepath.Join(b.dir, r.Project)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("hostd: branch: %w", err)
+		return fmt.Errorf("daemon: branch: %w", err)
 	}
 
 	if err := atomicfile.Write(filepath.Join(dir, r.Name+".json"), raw); err != nil {
-		return fmt.Errorf("hostd: branch: %w", err)
+		return fmt.Errorf("daemon: branch: %w", err)
 	}
 
 	return nil
@@ -534,7 +534,7 @@ func (b *Manager) queue(ctx context.Context, r *branchRecord) error {
 
 	payload, err := json.Marshal(api.BranchItem{RepoDir: r.Repo, Commit: r.Ready, Outside: outside, OutsideAll: all})
 	if err != nil {
-		return fmt.Errorf("hostd: branch: %w", err)
+		return fmt.Errorf("daemon: branch: %w", err)
 	}
 
 	_, err = b.spool.Add(&hostpb.Item{Kind: kindBranch, Project: r.Project, MissionId: r.mission(), Payload: payload}, "branch "+r.Project+" "+r.branch())
@@ -954,7 +954,7 @@ func UnpushedBranches(ctx context.Context, dataDir string) ([]Unpushed, error) {
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("hostd: projects: %w", err)
+		return nil, fmt.Errorf("daemon: projects: %w", err)
 	}
 
 	records, err := readBranches(branchesDir(dataDir))

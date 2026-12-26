@@ -58,7 +58,7 @@ func (d *Daemon) serve(ctx context.Context, ln net.Listener) error {
 		defer cancel()
 
 		if err := srv.Shutdown(stop); err != nil {
-			return fmt.Errorf("hostd: socket: %w", err)
+			return fmt.Errorf("daemon: socket: %w", err)
 		}
 
 		return nil
@@ -69,6 +69,6 @@ func (d *Daemon) serve(ctx context.Context, ln net.Listener) error {
 			return nil
 		}
 
-		return fmt.Errorf("hostd: socket: %w", err)
+		return fmt.Errorf("daemon: socket: %w", err)
 	}
 }

@@ -150,18 +150,18 @@ func Open(c Config, dataDir string) (*Manager, error) {
 
 	names, err := filepath.Glob(filepath.Join(m.dir, "*"+missionExt))
 	if err != nil {
-		return nil, fmt.Errorf("hostd: missions: %w", err)
+		return nil, fmt.Errorf("daemon: missions: %w", err)
 	}
 
 	for _, name := range names {
 		raw, err := os.ReadFile(name) //nolint:gosec // in the daemon's own data directory
 		if err != nil {
-			return nil, fmt.Errorf("hostd: missions: %w", err)
+			return nil, fmt.Errorf("daemon: missions: %w", err)
 		}
 
 		var rec Record
 		if err := json.Unmarshal(raw, &rec); err != nil {
-			return nil, fmt.Errorf("hostd: %s: %w", name, err)
+			return nil, fmt.Errorf("daemon: %s: %w", name, err)
 		}
 
 		switch {
@@ -1008,7 +1008,7 @@ func (s *Manager) report(r *Record) (*hostpb.Seq, error) {
 		Status: r.Status, Note: r.Note, Reason: r.Reason, ExitCode: r.ExitCode, RemoteDir: r.Dir, StartCommit: r.StartCommit, Skipped: r.Skipped,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("hostd: mission: %w", err)
+		return nil, fmt.Errorf("daemon: mission: %w", err)
 	}
 
 	return s.spool.Add(&hostpb.Item{
@@ -1019,11 +1019,11 @@ func (s *Manager) report(r *Record) (*hostpb.Seq, error) {
 func (s *Manager) write(r *Record) error {
 	raw, err := json.Marshal(r)
 	if err != nil {
-		return fmt.Errorf("hostd: mission: %w", err)
+		return fmt.Errorf("daemon: mission: %w", err)
 	}
 
 	if err := atomicfile.Write(filepath.Join(s.dir, r.ID+missionExt), raw); err != nil {
-		return fmt.Errorf("hostd: mission: %w", err)
+		return fmt.Errorf("daemon: mission: %w", err)
 	}
 
 	return nil

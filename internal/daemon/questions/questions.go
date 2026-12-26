@@ -88,23 +88,23 @@ func Open(dataDir string, now func() time.Time, logger *slog.Logger) (*Store, er
 	}
 
 	if err := os.MkdirAll(q.dir, 0o700); err != nil {
-		return nil, fmt.Errorf("hostd: questions: %w", err)
+		return nil, fmt.Errorf("daemon: questions: %w", err)
 	}
 
 	names, err := filepath.Glob(filepath.Join(q.dir, "*.json"))
 	if err != nil {
-		return nil, fmt.Errorf("hostd: questions: %w", err)
+		return nil, fmt.Errorf("daemon: questions: %w", err)
 	}
 
 	for _, name := range names {
 		raw, err := os.ReadFile(name) //nolint:gosec // in the daemon's own data directory
 		if err != nil {
-			return nil, fmt.Errorf("hostd: questions: %w", err)
+			return nil, fmt.Errorf("daemon: questions: %w", err)
 		}
 
 		var rec Record
 		if err := json.Unmarshal(raw, &rec); err != nil {
-			return nil, fmt.Errorf("hostd: %s: %w", name, err)
+			return nil, fmt.Errorf("daemon: %s: %w", name, err)
 		}
 
 		q.all[rec.ID] = &rec
@@ -188,11 +188,11 @@ func (q *Store) Forget(id string) {
 func (q *Store) write(rec *Record) error {
 	raw, err := json.Marshal(rec)
 	if err != nil {
-		return fmt.Errorf("hostd: question: %w", err)
+		return fmt.Errorf("daemon: question: %w", err)
 	}
 
 	if err := q.WriteFile(filepath.Join(q.dir, rec.ID+".json"), raw); err != nil {
-		return fmt.Errorf("hostd: question: %w", err)
+		return fmt.Errorf("daemon: question: %w", err)
 	}
 
 	return nil

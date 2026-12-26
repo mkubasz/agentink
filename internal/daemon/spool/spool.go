@@ -70,8 +70,8 @@ const (
 
 // Errors of the spool.
 var (
-	ErrTooLarge  = errors.New("hostd: the item is over its limit")
-	ErrNoRefused = errors.New("hostd: no such refused item")
+	ErrTooLarge  = errors.New("daemon: the item is over its limit")
+	ErrNoRefused = errors.New("daemon: no such refused item")
 )
 
 // Spool keeps what the hub has not confirmed yet, one file an item, in the order
@@ -144,13 +144,13 @@ func OpenSpool(dataDir string, now func() time.Time) (*Spool, error) {
 
 	for _, dir := range []string{s.dir, s.refused} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, fmt.Errorf("hostd: spool: %w", err)
+			return nil, fmt.Errorf("daemon: spool: %w", err)
 		}
 	}
 
 	files, err := os.ReadDir(s.dir) // sorted by name, which is by epoch and number
 	if err != nil {
-		return nil, fmt.Errorf("hostd: spool: %w", err)
+		return nil, fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	aside := map[string]bool{}
@@ -169,7 +169,7 @@ func OpenSpool(dataDir string, now func() time.Time) (*Spool, error) {
 
 		epoch, n, ok := parseName(name)
 		if !ok {
-			return nil, fmt.Errorf("hostd: spool: %s is not an item", f.Name())
+			return nil, fmt.Errorf("daemon: spool: %s is not an item", f.Name())
 		}
 
 		var size int64
@@ -193,7 +193,7 @@ func OpenSpool(dataDir string, now func() time.Time) (*Spool, error) {
 func (s *Spool) loadNotes() error {
 	files, err := filepath.Glob(filepath.Join(s.refused, "*"+noteExt))
 	if err != nil {
-		return fmt.Errorf("hostd: refused: %w", err)
+		return fmt.Errorf("daemon: refused: %w", err)
 	}
 
 	for _, path := range files {
@@ -209,7 +209,7 @@ func (s *Spool) loadNotes() error {
 
 		raw, err := os.ReadFile(path) //nolint:gosec // a file of the daemon's own directory
 		if err != nil {
-			return fmt.Errorf("hostd: refused: %w", err)
+			return fmt.Errorf("daemon: refused: %w", err)
 		}
 
 		var r refusedRecord
@@ -267,7 +267,7 @@ func (s *Spool) add(item *hostpb.Item, key string) (*hostpb.Seq, error) {
 
 	raw, err := proto.Marshal(stored)
 	if err != nil {
-		return nil, fmt.Errorf("hostd: spool: %w", err)
+		return nil, fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	e.size, e.at = int64(len(raw)), stored.GetAt()
@@ -277,7 +277,7 @@ func (s *Spool) add(item *hostpb.Item, key string) (*hostpb.Seq, error) {
 	}
 
 	if err := atomicfile.Write(s.path(e, itemExt), raw); err != nil {
-		return nil, fmt.Errorf("hostd: spool: %w", err)
+		return nil, fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	replaced := s.replace(key)
@@ -430,7 +430,7 @@ func (s *Spool) widenGap(more Gap) error {
 
 	payload, err := json.Marshal(gap)
 	if err != nil {
-		return fmt.Errorf("hostd: spool: %w", err)
+		return fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	_, err = s.add(&hostpb.Item{Kind: KindGap, Payload: payload}, gapKey)
@@ -516,7 +516,7 @@ func (s *Spool) Batch() ([]*hostpb.Item, error) {
 func (s *Spool) load(e *entry) (*hostpb.Item, error) {
 	raw, err := os.ReadFile(s.path(e, itemExt))
 	if err != nil {
-		return nil, fmt.Errorf("hostd: spool: %w", err)
+		return nil, fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	item := &hostpb.Item{}
@@ -530,7 +530,7 @@ func (s *Spool) load(e *entry) (*hostpb.Item, error) {
 
 	payload, err := json.Marshal(map[string]string{"kind": item.GetKind(), "mission_id": item.GetMissionId(), "reason": reasonHub})
 	if err != nil {
-		return nil, fmt.Errorf("hostd: spool: %w", err)
+		return nil, fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	return &hostpb.Item{Seq: item.GetSeq(), Kind: kindSkipped, At: item.GetAt(), Payload: payload}, nil
@@ -554,7 +554,7 @@ func (s *Spool) Settle(batch []*hostpb.Item, results []*hostpb.ItemResult) error
 		}
 
 		if !e.is(results[i].GetSeq()) {
-			return errors.Join(failed, fmt.Errorf("hostd: the hub answered about %v, not %s", results[i].GetSeq(), e.name()))
+			return errors.Join(failed, fmt.Errorf("daemon: the hub answered about %v, not %s", results[i].GetSeq(), e.name()))
 		}
 
 		failed = errors.Join(failed, s.settle(e, results[i]))
@@ -580,7 +580,7 @@ func (s *Spool) settle(e *entry, r *hostpb.ItemResult) error {
 	case stateRefused:
 		return s.refuseStored(e, r.GetReason())
 	default:
-		return fmt.Errorf("hostd: the hub answered %q, which this version does not know", r.GetState())
+		return fmt.Errorf("daemon: the hub answered %q, which this version does not know", r.GetState())
 	}
 }
 
@@ -610,7 +610,7 @@ func (s *Spool) stuck(e *entry) error {
 	}
 
 	if err := atomicfile.Write(s.path(e, asideExt), nil); err != nil {
-		return fmt.Errorf("hostd: spool: %w", err)
+		return fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	s.ended, e.aside = 0, true
@@ -656,12 +656,12 @@ func (s *Spool) Refuse(seq *hostpb.Seq, reason string) error {
 func (s *Spool) refuseStored(e *entry, reason string) error {
 	raw, err := os.ReadFile(s.path(e, itemExt))
 	if err != nil {
-		return fmt.Errorf("hostd: spool: %w", err)
+		return fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	item := &hostpb.Item{}
 	if err := proto.Unmarshal(raw, item); err != nil {
-		return fmt.Errorf("hostd: spool: %w", err)
+		return fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	return s.refuse(e, item, reason)
@@ -674,15 +674,15 @@ func (s *Spool) refuse(e *entry, item *hostpb.Item, reason string) error {
 
 	raw, err := json.Marshal(note)
 	if err != nil {
-		return fmt.Errorf("hostd: spool: %w", err)
+		return fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	if err := atomicfile.Write(filepath.Join(s.refused, e.name()+noteExt), raw); err != nil {
-		return fmt.Errorf("hostd: spool: %w", err)
+		return fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	if err := os.Rename(s.path(e, itemExt), filepath.Join(s.refused, e.name()+itemExt)); err != nil {
-		return fmt.Errorf("hostd: spool: %w", err)
+		return fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	s.notes[e.name()] = note
@@ -718,7 +718,7 @@ func (s *Spool) forget(e *entry) error {
 
 func (s *Spool) drop(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("hostd: spool: %w", err)
+		return fmt.Errorf("daemon: spool: %w", err)
 	}
 
 	return nil
@@ -864,12 +864,12 @@ func (s *Spool) Retry(id string) error {
 	}
 
 	if err != nil {
-		return fmt.Errorf("hostd: refused: %w", err)
+		return fmt.Errorf("daemon: refused: %w", err)
 	}
 
 	item := &hostpb.Item{}
 	if err := proto.Unmarshal(raw, item); err != nil {
-		return fmt.Errorf("hostd: %s cannot be sent again, its file is damaged: %w", id, err)
+		return fmt.Errorf("daemon: %s cannot be sent again, its file is damaged: %w", id, err)
 	}
 
 	if _, err := s.add(item, ""); err != nil {
@@ -922,7 +922,7 @@ func (s *Spool) RetryProject(project string) (int, error) {
 	}
 
 	if failed != nil {
-		return n, fmt.Errorf("hostd: %d sent again, others not: %w", n, failed)
+		return n, fmt.Errorf("daemon: %d sent again, others not: %w", n, failed)
 	}
 
 	return n, nil

@@ -31,11 +31,11 @@ const (
 )
 
 // ErrRevoked means that the hub took this machine off.
-var ErrRevoked = errors.New("hostd: the hub revoked this machine")
+var ErrRevoked = errors.New("daemon: the hub revoked this machine")
 
 var (
-	errRejoined = errors.New("hostd: the machine joined again")
-	errNotTaken = errors.New("hostd: a command could not be written down")
+	errRejoined = errors.New("daemon: the machine joined again")
+	errNotTaken = errors.New("daemon: a command could not be written down")
 )
 
 // pause is the wait before try n, from 0: 1, 2, 4 … 10 s, up to a fifth less.
@@ -201,7 +201,7 @@ func (d *Daemon) session(parent context.Context, client hostpb.HostLinkClient) e
 		return err //nolint:wrapcheck // the caller reads its status
 	}
 
-	silent := time.AfterFunc(d.hello, func() { cancel(errors.New("hostd: the hub did not say hello")) })
+	silent := time.AfterFunc(d.hello, func() { cancel(errors.New("daemon: the hub did not say hello")) })
 	first, err := stream.Recv()
 
 	silent.Stop()
@@ -212,7 +212,7 @@ func (d *Daemon) session(parent context.Context, client hostpb.HostLinkClient) e
 
 	hello := first.GetHello()
 	if hello == nil {
-		return errors.New("hostd: the hub did not say hello first")
+		return errors.New("daemon: the hub did not say hello first")
 	}
 
 	d.met(hello)

@@ -81,12 +81,12 @@ func OpenLedger(dataDir string) (*Ledger, error) {
 
 	raw, err := os.ReadFile(l.path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("hostd: ledger: %w", err)
+		return nil, fmt.Errorf("daemon: ledger: %w", err)
 	}
 
 	if err == nil {
 		if err := json.Unmarshal(raw, &l.stored); err != nil {
-			return nil, fmt.Errorf("hostd: ledger %s: %w", l.path, err)
+			return nil, fmt.Errorf("daemon: ledger %s: %w", l.path, err)
 		}
 	}
 
@@ -230,11 +230,11 @@ func (l *Ledger) trim() {
 func (l *Ledger) save() error {
 	raw, err := json.Marshal(l.stored)
 	if err != nil {
-		return fmt.Errorf("hostd: ledger: %w", err)
+		return fmt.Errorf("daemon: ledger: %w", err)
 	}
 
 	if err := atomicfile.Write(l.path, raw); err != nil {
-		return fmt.Errorf("hostd: ledger: %w", err)
+		return fmt.Errorf("daemon: ledger: %w", err)
 	}
 
 	return nil

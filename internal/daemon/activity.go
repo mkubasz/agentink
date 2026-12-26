@@ -74,7 +74,7 @@ func (d *Daemon) keepActivity(m missions.Record, rec api.MissionActivity) error 
 
 	payload, err := json.Marshal(rec)
 	if err != nil {
-		return fmt.Errorf("hostd: activity: %w", err)
+		return fmt.Errorf("daemon: activity: %w", err)
 	}
 
 	_, err = d.spool.Add(&hostpb.Item{

@@ -22,13 +22,13 @@ import (
 
 // Errors of a project's directory.
 var (
-	ErrBadDir     = errors.New("hostd: the hub cannot fetch from such a path: use an absolute one of letters, digits, '.', '_', '-' and '/'")
-	ErrBadName    = errors.New("hostd: not a name of a project, a spec or a mission")
-	ErrOtherRepo  = errors.New("hostd: the directory holds another repository")
-	ErrOtherDir   = errors.New("hostd: the project has another directory on this machine")
-	ErrNoAddress  = errors.New("hostd: there is no repository in that directory, so name its address with --url")
-	ErrNotARepo   = errors.New("hostd: the directory is there and is no git repository")
-	errNoBranches = errors.New("hostd: the repository has no branch to start from")
+	ErrBadDir     = errors.New("daemon: the hub cannot fetch from such a path: use an absolute one of letters, digits, '.', '_', '-' and '/'")
+	ErrBadName    = errors.New("daemon: not a name of a project, a spec or a mission")
+	ErrOtherRepo  = errors.New("daemon: the directory holds another repository")
+	ErrOtherDir   = errors.New("daemon: the project has another directory on this machine")
+	ErrNoAddress  = errors.New("daemon: there is no repository in that directory, so name its address with --url")
+	ErrNotARepo   = errors.New("daemon: the directory is there and is no git repository")
+	errNoBranches = errors.New("daemon: the repository has no branch to start from")
 )
 
 var (
@@ -70,14 +70,14 @@ func OpenRegistry(dataDir string) (*Registry, error) {
 	}
 
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("hostd: %s: %w", p.path, err)
+		return nil, fmt.Errorf("daemon: %s: %w", p.path, err)
 	}
 
 	// A daemon that was killed left half a clone.
 	left, _ := filepath.Glob(filepath.Join(p.root, partPrefix+"*"))
 	for _, dir := range left {
 		if err := os.RemoveAll(dir); err != nil {
-			return nil, fmt.Errorf("hostd: projects: %w", err)
+			return nil, fmt.Errorf("daemon: projects: %w", err)
 		}
 	}
 
@@ -151,11 +151,11 @@ func (p *Registry) Store(project, dir string) error {
 
 	raw, err := json.Marshal(next)
 	if err != nil {
-		return fmt.Errorf("hostd: projects: %w", err)
+		return fmt.Errorf("daemon: projects: %w", err)
 	}
 
 	if err := atomicfile.Write(p.path, raw); err != nil {
-		return fmt.Errorf("hostd: projects: %w", err)
+		return fmt.Errorf("daemon: projects: %w", err)
 	}
 
 	p.dirs = next
@@ -223,17 +223,17 @@ func (p *Registry) AddLocked(ctx context.Context, project, dir, url string) (str
 // not there.
 func clone(ctx context.Context, url, dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-		return fmt.Errorf("hostd: clone: %w", err)
+		return fmt.Errorf("daemon: clone: %w", err)
 	}
 
 	// Half a clone of a daemon that was killed; it may lie beside the owner's own.
 	part := filepath.Join(filepath.Dir(dir), partPrefix+filepath.Base(dir))
 	if err := os.RemoveAll(part); err != nil {
-		return fmt.Errorf("hostd: clone: %w", err)
+		return fmt.Errorf("daemon: clone: %w", err)
 	}
 
 	if err := os.Mkdir(part, 0o700); err != nil {
-		return fmt.Errorf("hostd: clone: %w", err)
+		return fmt.Errorf("daemon: clone: %w", err)
 	}
 
 	if _, err := Git(ctx, "", "clone", "--quiet", "--", url, part); err != nil {
@@ -242,11 +242,11 @@ func clone(ctx context.Context, url, dir string) error {
 
 	// An empty directory in the way is the owner's, made for this.
 	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return errors.Join(fmt.Errorf("hostd: clone: %w", err), os.RemoveAll(part))
+		return errors.Join(fmt.Errorf("daemon: clone: %w", err), os.RemoveAll(part))
 	}
 
 	if err := os.Rename(part, dir); err != nil {
-		return errors.Join(fmt.Errorf("hostd: clone: %w", err), os.RemoveAll(part))
+		return errors.Join(fmt.Errorf("daemon: clone: %w", err), os.RemoveAll(part))
 	}
 
 	return nil
@@ -354,7 +354,7 @@ func wholeWorktree(ctx context.Context, repo string, w Place) error {
 
 	if _, err := os.Stat(mark); err == nil {
 		if err := os.RemoveAll(w.Dir); err != nil { // nobody worked in it yet
-			return fmt.Errorf("hostd: worktree: %w", err)
+			return fmt.Errorf("daemon: worktree: %w", err)
 		}
 	}
 
@@ -366,11 +366,11 @@ func wholeWorktree(ctx context.Context, repo string, w Place) error {
 	}
 
 	if err := os.MkdirAll(filepath.Dir(mark), 0o700); err != nil {
-		return fmt.Errorf("hostd: worktree: %w", err)
+		return fmt.Errorf("daemon: worktree: %w", err)
 	}
 
 	if err := atomicfile.Write(mark, nil); err != nil {
-		return fmt.Errorf("hostd: worktree: %w", err)
+		return fmt.Errorf("daemon: worktree: %w", err)
 	}
 
 	err := makeWorktree(ctx, repo, w)
@@ -380,7 +380,7 @@ func wholeWorktree(ctx context.Context, repo string, w Place) error {
 
 	// Whole, or nothing there: what the owner may put there later is theirs.
 	if gone := os.Remove(mark); gone != nil {
-		return errors.Join(err, fmt.Errorf("hostd: worktree: %w", gone))
+		return errors.Join(err, fmt.Errorf("daemon: worktree: %w", gone))
 	}
 
 	return err
@@ -452,7 +452,7 @@ func exclude(ctx context.Context, repo string) error {
 
 	have, err := os.ReadFile(path) //nolint:gosec // git named the file
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("hostd: %w", err)
+		return fmt.Errorf("daemon: %w", err)
 	}
 
 	if slices.Contains(strings.Split(string(have), "\n"), line) {
@@ -464,11 +464,11 @@ func exclude(ctx context.Context, repo string) error {
 	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("hostd: %w", err)
+		return fmt.Errorf("daemon: %w", err)
 	}
 
 	if err := atomicfile.Write(path, append(have, line+"\n"...)); err != nil {
-		return fmt.Errorf("hostd: %w", err)
+		return fmt.Errorf("daemon: %w", err)
 	}
 
 	return nil

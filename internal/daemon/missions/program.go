@@ -67,7 +67,7 @@ func (OSMachine) Boot(ctx context.Context) (string, error) {
 	if runtime.GOOS == "linux" {
 		raw, err := os.ReadFile(filepath.Join(procRoot, "sys", "kernel", "random", "boot_id"))
 		if err != nil {
-			return "", fmt.Errorf("hostd: boot id: %w", err)
+			return "", fmt.Errorf("daemon: boot id: %w", err)
 		}
 
 		return strings.TrimSpace(string(raw)), nil
@@ -75,7 +75,7 @@ func (OSMachine) Boot(ctx context.Context) (string, error) {
 
 	out, err := exec.CommandContext(ctx, "sysctl", "-n", "kern.boottime").Output()
 	if err != nil {
-		return "", fmt.Errorf("hostd: boot time: %w", err)
+		return "", fmt.Errorf("daemon: boot time: %w", err)
 	}
 
 	// "{ sec = 1734567890, usec = 1 } Sat Dec ...": the seconds name the start.
@@ -100,7 +100,7 @@ func (OSMachine) Started(ctx context.Context, pid int) (string, error) {
 		}
 
 		if err != nil {
-			return "", fmt.Errorf("hostd: process %d: %w", pid, err)
+			return "", fmt.Errorf("daemon: process %d: %w", pid, err)
 		}
 
 		return statStart(raw), nil
@@ -118,7 +118,7 @@ func (OSMachine) Started(ctx context.Context, pid int) (string, error) {
 	}
 
 	if err != nil {
-		return "", fmt.Errorf("hostd: process %d: %w", pid, err)
+		return "", fmt.Errorf("daemon: process %d: %w", pid, err)
 	}
 
 	return strings.TrimSpace(string(out)), nil
@@ -137,7 +137,7 @@ func (OSMachine) Parent(ctx context.Context, pid int) (int, error) {
 		}
 
 		if err != nil {
-			return 0, fmt.Errorf("hostd: process %d: %w", pid, err)
+			return 0, fmt.Errorf("daemon: process %d: %w", pid, err)
 		}
 
 		return statParent(raw), nil
@@ -151,12 +151,12 @@ func (OSMachine) Parent(ctx context.Context, pid int) (int, error) {
 	}
 
 	if err != nil {
-		return 0, fmt.Errorf("hostd: process %d: %w", pid, err)
+		return 0, fmt.Errorf("daemon: process %d: %w", pid, err)
 	}
 
 	ppid, err := strconv.Atoi(strings.TrimSpace(string(out)))
 	if err != nil {
-		return 0, fmt.Errorf("hostd: process %d: %w", pid, err)
+		return 0, fmt.Errorf("daemon: process %d: %w", pid, err)
 	}
 
 	return ppid, nil

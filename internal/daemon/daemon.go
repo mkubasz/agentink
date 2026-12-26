@@ -37,8 +37,8 @@ const stopWait = 10 * time.Second
 
 // Errors of the start.
 var (
-	ErrNotJoined = errors.New("hostd: this machine belongs to no hub: run `agentink-cli host join` first")
-	ErrRunning   = errors.New("hostd: a daemon already runs on this data directory")
+	ErrNotJoined = errors.New("daemon: this machine belongs to no hub: run `agentink-cli host join` first")
+	ErrRunning   = errors.New("daemon: a daemon already runs on this data directory")
 )
 
 // Config wires the daemon.
@@ -161,7 +161,7 @@ func (d *Daemon) load(launcher missions.Launcher, exec Executor) error {
 	}
 
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("hostd: %s: %w", hubPath(d.dataDir), err)
+		return fmt.Errorf("daemon: %s: %w", hubPath(d.dataDir), err)
 	}
 
 	if d.spool, err = spool.OpenSpool(d.dataDir, d.now); err != nil {
@@ -293,7 +293,7 @@ func (d *Daemon) listen(ctx context.Context) (net.Listener, error) {
 	if conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", d.socket); err == nil {
 		_ = conn.Close()
 
-		return nil, fmt.Errorf("hostd: something already answers on %s: stop it, or give this daemon another --socket", d.socket)
+		return nil, fmt.Errorf("daemon: something already answers on %s: stop it, or give this daemon another --socket", d.socket)
 	}
 
 	return httpapi.ListenUnix(ctx, d.socket) //nolint:wrapcheck // the error names the socket
@@ -394,11 +394,11 @@ func (d *Daemon) saveKnown() error {
 	d.mu.Unlock()
 
 	if err != nil {
-		return fmt.Errorf("hostd: %w", err)
+		return fmt.Errorf("daemon: %w", err)
 	}
 
 	if err := atomicfile.Write(hubPath(d.dataDir), raw); err != nil {
-		return fmt.Errorf("hostd: what the hub said: %w", err)
+		return fmt.Errorf("daemon: what the hub said: %w", err)
 	}
 
 	return nil
