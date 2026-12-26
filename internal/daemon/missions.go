@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
@@ -110,7 +112,7 @@ type missions struct {
 	limit    int
 	launcher Launcher
 	projects *projects
-	spool    *Spool
+	spool    *spool.Spool
 	now      func() time.Time
 	logger   *slog.Logger
 	onEnd    func(missionRecord) // after a mission's end is stored; nil is nothing
@@ -156,7 +158,7 @@ func openMissions(m *missions, dataDir string) (*missions, error) {
 }
 
 // Execute runs one command of the hub.
-func (s *missions) Execute(ctx context.Context, c *hostpb.Command) Outcome {
+func (s *missions) Execute(ctx context.Context, c *hostpb.Command) ledger.Outcome {
 	switch b := c.GetBody().(type) {
 	case *hostpb.Command_Launch:
 		return s.launch(ctx, b.Launch)
@@ -169,9 +171,11 @@ func (s *missions) Execute(ctx context.Context, c *hostpb.Command) Outcome {
 	}
 }
 
-func refused(err error) Outcome { return Outcome{State: StateRefused, Reason: err.Error()} }
+func refused(err error) ledger.Outcome {
+	return ledger.Outcome{State: ledger.StateRefused, Reason: err.Error()}
+}
 
-func (s *missions) launch(ctx context.Context, l *hostpb.Launch) Outcome {
+func (s *missions) launch(ctx context.Context, l *hostpb.Launch) ledger.Outcome {
 	// Before anything is loaded or made: an unknown profile leaves nothing behind.
 	if _, _, _, err := s.command(l, l.GetPrompt()); err != nil {
 		return refused(err)
@@ -213,7 +217,7 @@ func (s *missions) launch(ctx context.Context, l *hostpb.Launch) Outcome {
 		// Rex may have made the pane: the mission is uncertain until a Stop settles it.
 		s.change(m, func(r *missionRecord) { r.Note = domain.HostNoteUncertain })
 
-		return Outcome{State: StateUncertain, Reason: "Rex did not answer: " + err.Error()}
+		return ledger.Outcome{State: ledger.StateUncertain, Reason: "Rex did not answer: " + err.Error()}
 	case err != nil:
 		return s.giveUp(ctx, m, err)
 	}
@@ -227,7 +231,7 @@ func (s *missions) launch(ctx context.Context, l *hostpb.Launch) Outcome {
 
 // stoppedBefore answers a launch that came after its stop. The stop did what the
 // owner wanted, so nothing is refused; the hub hears once more how the mission is.
-func (s *missions) stoppedBefore(id string) Outcome {
+func (s *missions) stoppedBefore(id string) ledger.Outcome {
 	m := s.find(id)
 	if m == nil {
 		return refused(errStopped)
@@ -238,7 +242,7 @@ func (s *missions) stoppedBefore(id string) Outcome {
 
 	s.change(m, func(*missionRecord) {})
 
-	return Outcome{State: StateDone}
+	return ledger.Outcome{State: ledger.StateDone}
 }
 
 // reserve takes a place under the limit and returns the mission with its changing
@@ -366,7 +370,7 @@ func (s *missions) keep(m *mission, do func(*missionRecord)) error {
 }
 
 // giveUp ends a mission that has no agent.
-func (s *missions) giveUp(ctx context.Context, m *mission, why error) Outcome {
+func (s *missions) giveUp(ctx context.Context, m *mission, why error) ledger.Outcome {
 	s.mu.Lock()
 	stopped := m.stop
 	s.mu.Unlock()
@@ -374,7 +378,7 @@ func (s *missions) giveUp(ctx context.Context, m *mission, why error) Outcome {
 	if stopped {
 		s.end(m, domain.MissionStatusStopped, "", nil)
 
-		return Outcome{State: StateDone}
+		return ledger.Outcome{State: ledger.StateDone}
 	}
 
 	if ctx.Err() != nil {
@@ -389,7 +393,7 @@ func (s *missions) giveUp(ctx context.Context, m *mission, why error) Outcome {
 // stopMission ends the agent, or sees to it that none starts. A mission that this
 // machine does not know becomes a stopped one, so that its launch, when it comes
 // late, finds it.
-func (s *missions) stopMission(ctx context.Context, c *hostpb.Stop) Outcome {
+func (s *missions) stopMission(ctx context.Context, c *hostpb.Stop) ledger.Outcome {
 	if !validName(c.GetMissionId()) {
 		return refused(ErrBadName)
 	}
@@ -419,15 +423,15 @@ func (s *missions) stopMission(ctx context.Context, c *hostpb.Stop) Outcome {
 		s.end(m, domain.MissionStatusStopped, "", nil)
 	}
 
-	return Outcome{State: StateDone}
+	return ledger.Outcome{State: ledger.StateDone}
 }
 
 // stopLost ends a mission whose launch Rex never answered: Rex is asked for the
 // pane it may have made all the same, and that pane is closed. Called stopped
 // without asking, the mission would free its directory for a second agent.
-func (s *missions) stopLost(ctx context.Context, m *mission, rec missionRecord) Outcome {
+func (s *missions) stopLost(ctx context.Context, m *mission, rec missionRecord) ledger.Outcome {
 	if s.restarted(ctx, m, rec) {
-		return Outcome{State: StateDone}
+		return ledger.Outcome{State: ledger.StateDone}
 	}
 
 	finder, ok := s.launcher.Runtime.(domain.PaneFinder)
@@ -446,7 +450,7 @@ func (s *missions) stopLost(ctx context.Context, m *mission, rec missionRecord) 
 	if !found {
 		s.end(m, domain.MissionStatusStopped, reasonRexForgot, nil)
 
-		return Outcome{State: StateDone}
+		return ledger.Outcome{State: ledger.StateDone}
 	}
 
 	if err := s.launcher.Runtime.Stop(ctx, handle); err != nil {
@@ -455,7 +459,7 @@ func (s *missions) stopLost(ctx context.Context, m *mission, rec missionRecord) 
 
 	s.end(m, domain.MissionStatusStopped, "", nil)
 
-	return Outcome{State: StateDone}
+	return ledger.Outcome{State: ledger.StateDone}
 }
 
 // others are what is known of the other missions, live or ended: a mission without
@@ -487,7 +491,7 @@ func (s *missions) others(id string) domain.OtherPanes {
 
 // stopUnknown ends a mission whose program was never known: Rex is asked about its
 // pane first, and a pane it does not know is nothing to close.
-func (s *missions) stopUnknown(ctx context.Context, m *mission, rec missionRecord) Outcome {
+func (s *missions) stopUnknown(ctx context.Context, m *mission, rec missionRecord) ledger.Outcome {
 	res, err := s.launcher.Runtime.Inspect(ctx, *rec.Handle)
 	if err != nil {
 		return refused(err)
@@ -496,7 +500,7 @@ func (s *missions) stopUnknown(ctx context.Context, m *mission, rec missionRecor
 	if res.State == domain.InspectMissing {
 		s.end(m, domain.MissionStatusStopped, reasonRexForgot, nil)
 
-		return Outcome{State: StateDone}
+		return ledger.Outcome{State: ledger.StateDone}
 	}
 
 	if err := s.launcher.Runtime.Stop(ctx, *rec.Handle); err != nil {
@@ -505,7 +509,7 @@ func (s *missions) stopUnknown(ctx context.Context, m *mission, rec missionRecor
 
 	s.end(m, domain.MissionStatusStopped, "", nil)
 
-	return Outcome{State: StateDone}
+	return ledger.Outcome{State: ledger.StateDone}
 }
 
 func (s *missions) askToStop(c *hostpb.Stop) *mission {
@@ -529,7 +533,7 @@ func (s *missions) askToStop(c *hostpb.Stop) *mission {
 	return m
 }
 
-func (s *missions) input(ctx context.Context, c *hostpb.Input) Outcome {
+func (s *missions) input(ctx context.Context, c *hostpb.Input) ledger.Outcome {
 	if c.GetKey() == "" {
 		return s.typeInto(ctx, c.GetMissionId(), func(h domain.LaunchHandle) error {
 			return s.launcher.Runtime.SendInput(ctx, h, c.GetText())
@@ -545,7 +549,7 @@ func (s *missions) input(ctx context.Context, c *hostpb.Input) Outcome {
 }
 
 // wake types the prompt that tells the mission's agent its answers are there.
-func (s *missions) wake(ctx context.Context, mission, prompt string) Outcome {
+func (s *missions) wake(ctx context.Context, mission, prompt string) ledger.Outcome {
 	if s.launcher.Runtime == nil {
 		return refused(errNotRunning)
 	}
@@ -556,7 +560,7 @@ func (s *missions) wake(ctx context.Context, mission, prompt string) Outcome {
 // typeInto types into a running mission's pane, once its program is known to be
 // the one launched: a shell would take the text for a command (ADR 0022: a pane is
 // not the program). Another program ends the mission, and nothing is typed.
-func (s *missions) typeInto(ctx context.Context, mission string, do func(domain.LaunchHandle) error) Outcome {
+func (s *missions) typeInto(ctx context.Context, mission string, do func(domain.LaunchHandle) error) ledger.Outcome {
 	m := s.find(mission)
 	if m == nil {
 		return refused(errNotRunning)
@@ -774,12 +778,12 @@ func (l lineage) holds(pid int, start string) bool {
 	return slices.Contains(l, forebear{PID: pid, Start: start})
 }
 
-func outcomeOf(err error) Outcome {
+func outcomeOf(err error) ledger.Outcome {
 	if err != nil {
 		return refused(err)
 	}
 
-	return Outcome{State: StateDone}
+	return ledger.Outcome{State: ledger.StateDone}
 }
 
 // watch follows the live missions until ctx ends.

@@ -1,4 +1,6 @@
-package daemon
+// Package ledger remembers the hub's commands on a registered machine, so that
+// each runs at most once however often the hub sends it (ADR 0022).
+package ledger
 
 import (
 	"encoding/json"
@@ -19,7 +21,7 @@ import (
 // How a command ended.
 const (
 	StateDone      = "done"
-	StateRefused   = stateRefused
+	StateRefused   = "refused"
 	StateUncertain = "uncertain" // it was started and nobody saw the end
 
 	stateReceived = "received"

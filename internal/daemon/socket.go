@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
@@ -90,7 +91,7 @@ func (d *Daemon) handleRetry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
-	case errors.Is(err, ErrNoRefused):
+	case errors.Is(err, spool.ErrNoRefused):
 		httpapi.WriteError(w, http.StatusNotFound, err)
 	case err != nil:
 		httpapi.WriteError(w, http.StatusInternalServerError, err)

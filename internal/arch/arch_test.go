@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -90,8 +91,8 @@ func allowed(pkgDir, imp string) bool {
 		return sharedTarget(target)
 	}
 
-	if daemonMayImport(parts[1], target) {
-		return true
+	if parts[1] == "daemon" && !sharedTarget(target) {
+		return daemonMayImport(pkgDir, target)
 	}
 
 	// A context package: internal/<ctx>/<domain|slice>. The domain and its
@@ -122,10 +123,54 @@ func sharedTarget(target string) bool {
 	return target == "contracts" || strings.HasPrefix(target, "internal/platform/")
 }
 
-// daemonMayImport: the daemon of a registered machine composes briefs and
-// commands with the hub's own functions (ADR 0022).
-func daemonMayImport(pkg, target string) bool {
-	return pkg == "daemon" && target == "internal/agents/domain"
+// daemonPackages is the daemon of a registered machine (ADR 0022) split by
+// responsibility (INK-53 phase 7). Each package lists the sibling packages it
+// may import; the table is a DAG: spool, ledger and projects are leaves, and
+// the root package (internal/daemon) composes all of them.
+var daemonPackages = map[string][]string{
+	"spool":     {},
+	"ledger":    {},
+	"projects":  {},
+	"questions": {"spool"},
+	"missions":  {"ledger", "projects"},
+	"branches":  {"missions", "projects", "spool"},
+}
+
+// daemonAgentsDomain are the only daemon packages that may use the hub's
+// agents domain (ADR 0022: they compose launch requests and the wake prompt).
+var daemonAgentsDomain = map[string]bool{
+	machineDaemon:               true,
+	machineDaemon + "/missions": true,
+}
+
+// daemonMayImport: a daemon package imports the platform and contracts freely,
+// the agents domain only where daemonAgentsDomain names it, and sibling daemon
+// packages only along daemonPackages. Nothing else of the hub.
+func daemonMayImport(pkgDir, target string) bool {
+	if sharedTarget(target) {
+		return true
+	}
+
+	if target == "internal/agents/domain" {
+		return daemonAgentsDomain[pkgDir]
+	}
+
+	sub, ok := strings.CutPrefix(target, machineDaemon+"/")
+	if !ok || strings.Contains(sub, "/") {
+		return false
+	}
+
+	if _, known := daemonPackages[sub]; !known {
+		return false
+	}
+
+	if pkgDir == machineDaemon {
+		return true
+	}
+
+	self, _ := strings.CutPrefix(pkgDir, machineDaemon+"/")
+
+	return slices.Contains(daemonPackages[self], sub)
 }
 
 // moduleMayImport: a context module imports its own context's packages (slices
@@ -169,11 +214,32 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"host daemon to hub":      {machineDaemon, module + "internal/hosts/domain", false},
 		"host daemon to agents":   {machineDaemon, module + "internal/agents/domain", true},
 		"host daemon to a slice":  {machineDaemon, module + "internal/agents/dispatchmission", false},
-		"hub to host daemon":      {"internal/hosts/hostlink", module + machineDaemon, false},
-		"branch to hosts domain":  {sliceRelayBranch, module + "internal/hosts/domain", true},
-		"branch to agents domain": {sliceRelayBranch, module + "internal/agents/domain", false},
-		"branch to dispatch":      {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
-		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
+		// INK-53 phase 7: the machine daemon is split; its packages form a DAG.
+		"daemon root to spool":       {machineDaemon, module + machineDaemon + "/spool", true},
+		"daemon root to missions":    {machineDaemon, module + machineDaemon + "/missions", true},
+		"spool to ledger":            {machineDaemon + "/spool", module + machineDaemon + "/ledger", false},
+		"ledger to missions":         {machineDaemon + "/ledger", module + machineDaemon + "/missions", false},
+		"ledger to root":             {machineDaemon + "/ledger", module + machineDaemon, false},
+		"projects to missions":       {machineDaemon + "/projects", module + machineDaemon + "/missions", false},
+		"questions to spool":         {machineDaemon + "/questions", module + machineDaemon + "/spool", true},
+		"questions to missions":      {machineDaemon + "/questions", module + machineDaemon + "/missions", false},
+		"missions to ledger":         {machineDaemon + "/missions", module + machineDaemon + "/ledger", true},
+		"missions to questions":      {machineDaemon + "/missions", module + machineDaemon + "/questions", false},
+		"missions to branches":       {machineDaemon + "/missions", module + machineDaemon + "/branches", false},
+		"branches to missions":       {machineDaemon + "/branches", module + machineDaemon + "/missions", true},
+		"branches to questions":      {machineDaemon + "/branches", module + machineDaemon + "/questions", false},
+		"unknown daemon package":     {machineDaemon, module + machineDaemon + "/nothing", false},
+		"missions to agents domain":  {machineDaemon + "/missions", module + "internal/agents/domain", true},
+		"spool to agents domain":     {machineDaemon + "/spool", module + "internal/agents/domain", false},
+		"questions to agents domain": {machineDaemon + "/questions", module + "internal/agents/domain", false},
+		"branches to agents domain":  {machineDaemon + "/branches", module + "internal/agents/domain", false},
+		"daemon part to hub":         {machineDaemon + "/missions", module + "internal/hosts/domain", false},
+		"daemon part to platform":    {machineDaemon + "/spool", module + "internal/platform/hostpb", true},
+		"hub to host daemon":         {"internal/hosts/hostlink", module + machineDaemon, false},
+		"branch to hosts domain":     {sliceRelayBranch, module + "internal/hosts/domain", true},
+		"branch to agents domain":    {sliceRelayBranch, module + "internal/agents/domain", false},
+		"branch to dispatch":         {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
+		"app to everything":          {"internal/app", module + sliceAskQuestion, true},
 		// INK-53 phase 1: a context's module wires its own slices and nothing else.
 		"module to own slice":           {inboxModule, module + sliceAskQuestion, true},
 		"module to own domain":          {inboxModule, module + "internal/inbox/domain", true},

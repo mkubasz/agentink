@@ -15,6 +15,7 @@ import (
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/daemon"
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/config"
@@ -52,7 +53,7 @@ func (c *cli) hostRun(args []string) error {
 	fs := flag.NewFlagSet("agentink-cli host run", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	limit := fs.Int("limit", daemon.DefaultLimit, "how many missions run at once")
-	spoolMB := fs.Float64("spool-mb", daemon.DefaultSpoolLimit>>20, "how many MB the spool takes before the oldest activity goes")
+	spoolMB := fs.Float64("spool-mb", spool.DefaultSpoolLimit>>20, "how many MB the spool takes before the oldest activity goes")
 
 	positional, err := parseInterspersed(fs, args)
 	if err != nil || len(positional) != 0 || *limit < 1 || *limit > maxHostLimit || !(*spoolMB >= minSpoolMB && *spoolMB <= maxSpoolMB) {

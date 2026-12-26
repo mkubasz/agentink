@@ -16,6 +16,8 @@ import (
 
 	"github.com/mkubasz/agentink/contracts"
 	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -233,11 +235,11 @@ func (q *questions) trim() {
 // items in the spool: a withdrawal or a refusal that the spool holds counts, and a
 // question that never reached the spool goes, since its `agentink-cli ask` got no number.
 // A question whose item the hub took leaves nothing in the spool: it stays.
-func (q *questions) reconcile(s *Spool) {
+func (q *questions) reconcile(s *spool.Spool) {
 	for _, rec := range q.settle(spoolViewOf(s)) {
 		// The hub's refusal of it goes too: sent again, it would ask the owner a
 		// question nobody waits for. Until it is gone, the question stays.
-		if err := s.dropRefused(kindQuestion, func(item *hostpb.Item) bool { return questionOfItem(item) == rec.ID }); err != nil {
+		if err := s.DropRefused(kindQuestion, func(item *hostpb.Item) bool { return questionOfItem(item) == rec.ID }); err != nil {
 			q.logger.Warn("a refused question nobody got the number of stays", slog.String("question", rec.ID), slog.Any("error", err))
 
 			continue
@@ -288,10 +290,10 @@ type spoolView struct {
 	refused              map[string]string
 }
 
-func spoolViewOf(s *Spool) spoolView {
+func spoolViewOf(s *spool.Spool) spoolView {
 	v := spoolView{pending: map[string]bool{}, withdrawing: map[string]bool{}, refused: map[string]string{}}
 
-	s.each([]string{kindQuestion, kindWithdraw}, func(item *hostpb.Item, refusal string) {
+	s.Each([]string{kindQuestion, kindWithdraw}, func(item *hostpb.Item, refusal string) {
 		id := questionOfItem(item)
 
 		switch {
@@ -468,7 +470,7 @@ func (d *Daemon) handleAsk(w http.ResponseWriter, r *http.Request) {
 	payload, _ := json.Marshal(q)
 
 	switch err := d.ask(&questionRecord{ID: id, Project: project, MissionID: mission, Question: question, Status: questionAsked, AskedAt: now}, payload); {
-	case errors.Is(err, ErrTooLarge):
+	case errors.Is(err, spool.ErrTooLarge):
 		httpapi.WriteError(w, http.StatusRequestEntityTooLarge, err)
 	case err != nil:
 		httpapi.WriteError(w, http.StatusInternalServerError, err)
@@ -523,7 +525,7 @@ func (d *Daemon) takeBack(rec *questionRecord) bool {
 	return takeBack(d.spool, rec, d.now(), d.logger)
 }
 
-func takeBack(s *Spool, rec *questionRecord, now time.Time, logger *slog.Logger) bool {
+func takeBack(s *spool.Spool, rec *questionRecord, now time.Time, logger *slog.Logger) bool {
 	seq, err := s.Add(withdrawal(rec, reasonUnasked, now), "")
 	if seq == nil {
 		logger.Warn("a question nobody got the number of is not taken back yet", slog.String("question", rec.ID), slog.Any("error", err))
@@ -710,7 +712,7 @@ type answering struct {
 	d *Daemon
 }
 
-func (a answering) Execute(ctx context.Context, c *hostpb.Command) Outcome {
+func (a answering) Execute(ctx context.Context, c *hostpb.Command) ledger.Outcome {
 	if ans := c.GetAnswers(); ans != nil {
 		return a.d.answer(ctx, ans)
 	}
@@ -726,14 +728,14 @@ func (a answering) Execute(ctx context.Context, c *hostpb.Command) Outcome {
 // once, with the question ids and `agentink-cli answer` only: the answer is data, never an
 // instruction (ADR 0013). An answer whose agent was not woken stays with its
 // question.
-func (d *Daemon) answer(ctx context.Context, c *hostpb.Answers) Outcome {
+func (d *Daemon) answer(ctx context.Context, c *hostpb.Answers) ledger.Outcome {
 	waiting, err := d.waiting(c)
 	if err != nil {
 		return refused(err)
 	}
 
 	if len(waiting) == 0 {
-		return Outcome{State: StateDone} // woken already: this is the same answer again
+		return ledger.Outcome{State: ledger.StateDone} // woken already: this is the same answer again
 	}
 
 	for _, a := range c.GetAnswers() {
@@ -749,16 +751,16 @@ func (d *Daemon) answer(ctx context.Context, c *hostpb.Answers) Outcome {
 			return eventAnswerConfirmed, ""
 		})
 		if err != nil {
-			return Outcome{State: StateUncertain, Reason: err.Error()}
+			return ledger.Outcome{State: ledger.StateUncertain, Reason: err.Error()}
 		}
 	}
 
-	out := Outcome{State: StateDone}
+	out := ledger.Outcome{State: ledger.StateDone}
 	if c.GetMissionId() != "" {
 		out = d.missions.wake(ctx, c.GetMissionId(), domain.WakePrompt(c.GetBatchId(), c.GetRoundId(), waiting))
 	}
 
-	if out.State == StateDone {
+	if out.State == ledger.StateDone {
 		d.delivered(waiting)
 	}
 

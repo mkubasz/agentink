@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
@@ -17,7 +18,7 @@ import (
 // ownProject is the project of the questions here.
 const ownProject = "agentink"
 
-func questionsIn(t *testing.T, dir string) (*questions, *Spool) {
+func questionsIn(t *testing.T, dir string) (*questions, *spool.Spool) {
 	t.Helper()
 
 	q, err := openQuestions(dir, time.Now, slog.New(slog.DiscardHandler))
@@ -25,7 +26,7 @@ func questionsIn(t *testing.T, dir string) (*questions, *Spool) {
 		t.Fatal(err)
 	}
 
-	s, err := OpenSpool(dir, time.Now)
+	s, err := spool.OpenSpool(dir, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,8 +83,7 @@ func TestQuestions_CrashStatesAreSettledAtStart(t *testing.T) {
 	spool(kindQuestion, "again") // the owner sent it again; the crash came before it heard
 
 	// The hub refused it: the item moved, and the crash came before the question heard.
-	e := s.entries[1]
-	if err := s.refuseStored(e, "the mission is not of this machine"); err != nil {
+	if err := s.Refuse(onlyBatch(t, s)[1].GetSeq(), "the mission is not of this machine"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -112,7 +112,7 @@ func TestQuestions_CrashStatesAreSettledAtStart(t *testing.T) {
 
 // wantOrphanGone: the questions nobody got the number of are forgotten, with their
 // files; the hub, which may have taken them, takes them back.
-func wantOrphanGone(t *testing.T, dir string, q *questions, s *Spool) {
+func wantOrphanGone(t *testing.T, dir string, q *questions, s *spool.Spool) {
 	t.Helper()
 
 	got := withdrawalsIn(s)
@@ -154,7 +154,7 @@ func TestQuestions_RefusedOrphanCannotBeSentAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.refuseStored(s.entries[0], "the mission is not of this machine"); err != nil {
+	if err := s.Refuse(onlyBatch(t, s)[0].GetSeq(), "the mission is not of this machine"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -178,11 +178,23 @@ func TestQuestions_RefusedOrphanCannotBeSentAgain(t *testing.T) {
 	}
 }
 
+// onlyBatch is what the spool holds, in the order it was made.
+func onlyBatch(t *testing.T, s *spool.Spool) []*hostpb.Item {
+	t.Helper()
+
+	batch, err := s.Batch()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return batch
+}
+
 // withdrawalsIn is the questions the spool takes back.
-func withdrawalsIn(s *Spool) map[string]bool {
+func withdrawalsIn(s *spool.Spool) map[string]bool {
 	out := map[string]bool{}
 
-	s.each([]string{kindWithdraw}, func(item *hostpb.Item, _ string) { out[questionOfItem(item)] = true })
+	s.Each([]string{kindWithdraw}, func(item *hostpb.Item, _ string) { out[questionOfItem(item)] = true })
 
 	return out
 }

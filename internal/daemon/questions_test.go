@@ -17,6 +17,7 @@ import (
 
 	agents "github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/daemon"
+	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
@@ -123,7 +124,7 @@ func TestHostQuestion_AskedOfflineArrivesOnce(t *testing.T) {
 	t.Parallel()
 
 	h, m := vpsWith(t, &fakeRex{})
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	hub := h.cable.target()
@@ -164,7 +165,7 @@ func TestHostQuestion_AskedByHandIsAnsweredOnTheMachine(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	hub := h.cable.target()
@@ -190,7 +191,7 @@ func TestHostQuestion_AskedByHandIsAnsweredOnTheMachine(t *testing.T) {
 		t.Fatalf("the hub took the question %d times", n)
 	}
 
-	h.wantEnd(h.answers("", "", id), daemon.StateDone)
+	h.wantEnd(h.answers("", "", id), ledger.StateDone)
 
 	wait, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -212,7 +213,7 @@ func TestHost_SeesOnlyItsOwn(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	c, ctx := client.New(m.socket), t.Context()
@@ -293,7 +294,7 @@ func TestHostAnswers_RoundWakesOnce(t *testing.T) {
 
 	rex := &fakeRex{}
 	h, m := vpsWith(t, rex)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	c := client.New(m.socket)
@@ -309,7 +310,7 @@ func TestHostAnswers_RoundWakesOnce(t *testing.T) {
 		waited <- q
 	}()
 
-	h.wantEnd(h.answers("m1", "r1", ids...), daemon.StateDone)
+	h.wantEnd(h.answers("m1", "r1", ids...), ledger.StateDone)
 
 	typed := rex.typedInto("m1")
 	if len(typed) != 1 {
@@ -331,7 +332,7 @@ func TestHostAnswers_RoundWakesOnce(t *testing.T) {
 	}
 
 	// The same command again, as after a lost reply, wakes nobody.
-	h.wantEnd(h.answers("m1", "r1", ids...), daemon.StateDone)
+	h.wantEnd(h.answers("m1", "r1", ids...), ledger.StateDone)
 
 	if got := rex.typedInto("m1"); len(got) != 1 {
 		t.Fatalf("typed %v", got)
@@ -350,8 +351,8 @@ func TestHostInput_NeverTypedIntoAnotherProgram(t *testing.T) {
 	m.waitLink(api.HostConnected)
 
 	url := origin(t)
-	h.wantEnd(h.start1(launchOf("m1", specOne, url)), daemon.StateDone)
-	h.wantEnd(h.start1(launchOf("m2", "INK-2", url)), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, url)), ledger.StateDone)
+	h.wantEnd(h.start1(launchOf("m2", "INK-2", url)), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 	h.waitState("m2", agents.MissionStatusRunning)
 
@@ -402,7 +403,7 @@ func TestHostInput_ResumedSessionIsTheNewProgram(t *testing.T) {
 	m := run(t, h.machine(), daemon.Config{Launcher: launcherOn(rex, box)})
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	resumed := 2_000_000 + rex.child("m1")
@@ -426,7 +427,7 @@ func TestHostInput_ResumedSessionIsTheNewProgram(t *testing.T) {
 
 	box.under(resumed)
 	must(t, c.PostActivity(ctx, hook))
-	h.wantEnd(h.input("m1", "hello"), daemon.StateDone)
+	h.wantEnd(h.input("m1", "hello"), ledger.StateDone)
 
 	if got := rex.typedInto("m1"); !slices.Equal(got, []string{typedHello}) {
 		t.Fatalf("typed %v", got)
@@ -447,7 +448,7 @@ func TestHostWithdraw_StaysAskedWhenTheSpoolFails(t *testing.T) {
 	dir := h.machine()
 	m := run(t, dir, daemon.Config{Launcher: launcher(&fakeRex{})})
 	m.waitLink(api.HostConnected)
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	c, ctx := client.New(m.socket), t.Context()
@@ -482,7 +483,7 @@ func TestHostQuestion_RefusedIsSaidAndGoesAgain(t *testing.T) {
 	t.Parallel()
 
 	h, m := vpsWith(t, &fakeRex{})
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 	h.refuses.Store(true)
 
@@ -536,7 +537,7 @@ func TestHostInput_HookThatMeetsABusyMissionIsKept(t *testing.T) {
 	m := run(t, h.machine(), daemon.Config{Launcher: launcherOn(rex, box)})
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	resumed := 2_000_000 + rex.child("m1")
@@ -567,7 +568,7 @@ func TestHostInput_HookThatMeetsABusyMissionIsKept(t *testing.T) {
 	box.hookEnds()
 	close(release)
 
-	h.wantEnd(h.input("m1", "hello"), daemon.StateDone)
+	h.wantEnd(h.input("m1", "hello"), ledger.StateDone)
 
 	if got := rex.typedInto("m1"); !slices.Equal(got, []string{typedHello}) {
 		t.Fatalf("typed %v", got)
@@ -586,7 +587,7 @@ func TestHostInput_HookIsKeptOverABriefFailure(t *testing.T) {
 	m := run(t, h.machine(), daemon.Config{Launcher: launcherOn(rex, box)})
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	resumed := 2_000_000 + rex.child("m1")
@@ -613,7 +614,7 @@ func TestHostInput_HookIsKeptOverABriefFailure(t *testing.T) {
 	box.hookEnds()
 	down.Store(false)
 
-	h.wantEnd(h.input("m1", "hello"), daemon.StateDone)
+	h.wantEnd(h.input("m1", "hello"), ledger.StateDone)
 
 	if got := rex.typedInto("m1"); !slices.Equal(got, []string{typedHello}) {
 		t.Fatalf("typed %v", got)
@@ -631,7 +632,7 @@ func TestHostInput_PidTakenAfterTheHookIsNotTheSession(t *testing.T) {
 	m := run(t, h.machine(), daemon.Config{Launcher: launcherOn(rex, box)})
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	resumed := 2_000_000 + rex.child("m1")
@@ -684,7 +685,7 @@ func TestHostInput_SameNameIsNotAResume(t *testing.T) {
 	m := run(t, h.machine(), daemon.Config{Launcher: launcherOn(rex, box)})
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	// m1's program still runs; another of its name is in front of it.
@@ -708,7 +709,7 @@ func TestHostInput_UnnamedSessionEnds(t *testing.T) {
 	m := run(t, h.machine(), daemon.Config{Launcher: l})
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	box.mu.Lock()
@@ -731,7 +732,7 @@ func TestHostInput_RexSilentKeepsTheInput(t *testing.T) {
 	m := run(t, h.machine(), daemon.Config{Launcher: launcherOn(rex, box)})
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), daemon.StateDone)
+	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), ledger.StateDone)
 	h.waitState("m1", agents.MissionStatusRunning)
 
 	pid := rex.child("m1")
@@ -739,7 +740,7 @@ func TestHostInput_RexSilentKeepsTheInput(t *testing.T) {
 	h.wantReason(h.input("m1", "while Rex is silent"), "rex is busy")
 
 	paneShows(rex, pid)
-	h.wantEnd(h.input("m1", "hello"), daemon.StateDone)
+	h.wantEnd(h.input("m1", "hello"), ledger.StateDone)
 
 	if got := rex.typedInto("m1"); !slices.Equal(got, []string{typedHello}) {
 		t.Fatalf("typed %v", got)

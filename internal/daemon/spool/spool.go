@@ -1,4 +1,7 @@
-package daemon
+// Package spool keeps what the hub has not confirmed yet, one file an item, in
+// the order it was made; it survives a crash of the daemon and of the machine
+// (ADR 0022).
+package spool
 
 import (
 	"cmp"
@@ -36,6 +39,9 @@ const (
 
 // setAsideAfter is how many replies in a row may end before one item.
 const setAsideAfter = 6
+
+// KindActivity is the kind of an item the spool lets go first when it is full.
+const KindActivity = "activity"
 
 // KindGap is the record that stands in for activity the full spool let go.
 const KindGap = "gap"
@@ -92,9 +98,9 @@ type Spool struct {
 	told func(item *hostpb.Item, reason string) // of a refused item, and of one sent again ("")
 }
 
-// onTold is told, under the spool's lock, of each item the hub refused and of
+// OnTold is told, under the spool's lock, of each item the hub refused and of
 // each refused item sent again.
-func (s *Spool) onTold(fn func(item *hostpb.Item, reason string)) {
+func (s *Spool) OnTold(fn func(item *hostpb.Item, reason string)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -307,7 +313,7 @@ func (s *Spool) replace(key string) error {
 // makeRoom sweeps old activity for a new activity item over the limit. When no room
 // is left the item is dropped, and only counted in the gap.
 func (s *Spool) makeRoom(e *entry) (dropped bool, err error) {
-	if e.kind != kindActivity || !s.over(e.size) {
+	if e.kind != KindActivity || !s.over(e.size) {
 		return false, nil
 	}
 
@@ -354,7 +360,7 @@ func (s *Spool) sweep(more int64) error {
 			break
 		}
 
-		if s.kindOf(e) != kindActivity || e.aside {
+		if s.kindOf(e) != KindActivity || e.aside {
 			continue
 		}
 
@@ -633,6 +639,20 @@ func (s *Spool) TooLarge(batch []*hostpb.Item) error {
 	return nil
 }
 
+// Refuse moves one stored item to the refused ones with the hub's reason, as the
+// hub's own refusal of it does. An item that is not there is no error.
+func (s *Spool) Refuse(seq *hostpb.Seq, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e := s.find(seq)
+	if e == nil {
+		return nil
+	}
+
+	return s.refuseStored(e, reason)
+}
+
 func (s *Spool) refuseStored(e *entry, reason string) error {
 	raw, err := os.ReadFile(s.path(e, itemExt))
 	if err != nil {
@@ -734,11 +754,11 @@ func (s *Spool) Waiting() int {
 	return len(s.entries)
 }
 
-// each calls fn for every item of the kinds the spool holds, then for every refused
+// Each calls fn for every item of the kinds the spool holds, then for every refused
 // one with the hub's reason. Only those items are read, and a kind once read is
 // kept. An item whose file cannot be read is left out. fn runs under the spool's
 // lock.
-func (s *Spool) each(kinds []string, fn func(item *hostpb.Item, refusal string)) {
+func (s *Spool) Each(kinds []string, fn func(item *hostpb.Item, refusal string)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -770,10 +790,10 @@ func (s *Spool) each(kinds []string, fn func(item *hostpb.Item, refusal string))
 	}
 }
 
-// dropRefused takes away the refused items of a kind that match: none of them can
+// DropRefused takes away the refused items of a kind that match: none of them can
 // be sent again. The item goes first: a note without its item is taken away at
 // the next start.
-func (s *Spool) dropRefused(kind string, match func(item *hostpb.Item) bool) error {
+func (s *Spool) DropRefused(kind string, match func(item *hostpb.Item) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

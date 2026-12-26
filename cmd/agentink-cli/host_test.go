@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/app"
-	"github.com/mkubasz/agentink/internal/daemon"
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/grpcapi"
@@ -240,12 +240,12 @@ func TestHostCLI_StatusAndRetry(t *testing.T) {
 	hub.json(&added, "host", "add", "vps-1")
 	here.ok("host", "join", "--hub", addr, "--code", added.Code)
 
-	spool, err := daemon.OpenSpool(here.env[config.EnvData], time.Now)
+	held, err := spool.OpenSpool(here.env[config.EnvData], time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := spool.Add(&hostpb.Item{Kind: "note", Project: ownProject, Payload: []byte("{}")}, ""); err != nil {
+	if _, err := held.Add(&hostpb.Item{Kind: "note", Project: ownProject, Payload: []byte("{}")}, ""); err != nil {
 		t.Fatal(err)
 	}
 

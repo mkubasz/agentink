@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/daemon"
+	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
@@ -26,14 +27,14 @@ func TestDaemon_CommandRunsAtMostOnce(t *testing.T) {
 	h := startHub(t)
 
 	started, finish := make(chan struct{}, 8), make(chan struct{})
-	exec := &executor{do: func(ctx context.Context, _ *hostpb.Command) daemon.Outcome {
+	exec := &executor{do: func(ctx context.Context, _ *hostpb.Command) ledger.Outcome {
 		started <- struct{}{}
 
 		select {
 		case <-finish:
-			return daemon.Outcome{State: daemon.StateDone}
+			return ledger.Outcome{State: ledger.StateDone}
 		case <-ctx.Done():
-			return daemon.Outcome{State: daemon.StateUncertain}
+			return ledger.Outcome{State: ledger.StateUncertain}
 		}
 	}}
 	first := run(t, h.machine(), daemon.Config{Executor: exec})
@@ -49,10 +50,10 @@ func TestDaemon_CommandRunsAtMostOnce(t *testing.T) {
 	first.waitLink(api.HostConnected)
 
 	close(finish)
-	h.wantEnd(id, daemon.StateDone)
+	h.wantEnd(id, ledger.StateDone)
 
 	// A second run of the first command would come before this one.
-	h.wantEnd(h.launch("m1"), daemon.StateDone)
+	h.wantEnd(h.launch("m1"), ledger.StateDone)
 
 	if got := exec.list(); !slices.Equal(got, []string{launchM1, launchM1}) {
 		t.Fatalf("ran %v", got)
@@ -69,11 +70,11 @@ func TestDaemon_CrashMakesACommandUncertain(t *testing.T) {
 	id := h.launch("m1")
 
 	started := make(chan struct{})
-	m := run(t, dir, daemon.Config{Executor: &executor{do: func(ctx context.Context, _ *hostpb.Command) daemon.Outcome {
+	m := run(t, dir, daemon.Config{Executor: &executor{do: func(ctx context.Context, _ *hostpb.Command) ledger.Outcome {
 		close(started)
 		<-ctx.Done()
 
-		return daemon.Outcome{State: daemon.StateDone}
+		return ledger.Outcome{State: ledger.StateDone}
 	}}})
 
 	<-started
@@ -85,7 +86,7 @@ func TestDaemon_CrashMakesACommandUncertain(t *testing.T) {
 
 	after := &executor{}
 	run(t, died, daemon.Config{Executor: after})
-	h.wantEnd(id, daemon.StateUncertain)
+	h.wantEnd(id, ledger.StateUncertain)
 
 	if got := after.list(); len(got) != 0 {
 		t.Fatalf("ran again: %v", got)
@@ -97,12 +98,12 @@ func TestDaemon_OrderInsideOneMission(t *testing.T) {
 
 	h := startHub(t)
 	finish := make(chan struct{})
-	exec := &executor{do: func(_ context.Context, c *hostpb.Command) daemon.Outcome {
+	exec := &executor{do: func(_ context.Context, c *hostpb.Command) ledger.Outcome {
 		if c.GetLaunch() != nil {
 			<-finish
 		}
 
-		return daemon.Outcome{State: daemon.StateDone}
+		return ledger.Outcome{State: ledger.StateDone}
 	}}
 	m := run(t, h.machine(), daemon.Config{Executor: exec})
 	m.waitLink(api.HostConnected)
@@ -115,7 +116,7 @@ func TestDaemon_OrderInsideOneMission(t *testing.T) {
 	}
 
 	eventually(t, "eight at once", func() bool { return len(exec.list()) == 8 })
-	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_Stop{Stop: &hostpb.Stop{MissionId: "m1"}}}), daemon.StateDone)
+	h.wantEnd(h.send(&hostpb.Command{Body: &hostpb.Command_Stop{Stop: &hostpb.Stop{MissionId: "m1"}}}), ledger.StateDone)
 
 	if got := exec.list(); len(got) != 9 || got[8] != "stop m1" {
 		t.Fatalf("ran %v", got)
@@ -126,8 +127,8 @@ func TestDaemon_OrderInsideOneMission(t *testing.T) {
 	}
 
 	close(finish)
-	h.wantEnd(first, daemon.StateDone)
-	h.wantEnd(again, daemon.StateDone)
+	h.wantEnd(first, ledger.StateDone)
+	h.wantEnd(again, ledger.StateDone)
 }
 
 // TestHostLink_RestoredHubStillLaunches: the hub's directory came back from a copy,
@@ -145,10 +146,10 @@ func TestHostLink_RestoredHubStillLaunches(t *testing.T) {
 	exec := &executor{}
 	m := run(t, dir, daemon.Config{Executor: exec})
 
-	h.wantEnd(old, daemon.StateDone)
+	h.wantEnd(old, ledger.StateDone)
 
 	for _, mission := range []string{"m1", "m2"} {
-		h.wantEnd(h.launch(mission), daemon.StateDone)
+		h.wantEnd(h.launch(mission), ledger.StateDone)
 	}
 
 	h.stop()
@@ -156,8 +157,8 @@ func TestHostLink_RestoredHubStillLaunches(t *testing.T) {
 	h.start()
 	m.waitLink(api.HostConnected)
 
-	h.wantEnd(old, daemon.StateDone)
-	h.wantEnd(h.launch("m3"), daemon.StateDone)
+	h.wantEnd(old, ledger.StateDone)
+	h.wantEnd(h.launch("m3"), ledger.StateDone)
 
 	if got := exec.list(); !slices.Equal(got, []string{"launch m0", launchM1, "launch m2", "launch m3"}) {
 		t.Fatalf("ran %v", got)
@@ -191,7 +192,7 @@ func TestHostLink_OldProtocolIsIncompatible(t *testing.T) {
 
 	// The same machine after an update.
 	run(t, dir, daemon.Config{Executor: exec}).waitLink(api.HostConnected)
-	h.wantEnd(id, daemon.StateDone)
+	h.wantEnd(id, ledger.StateDone)
 	eventually(t, "the item", func() bool { return len(h.got()) == 1 })
 }
 
@@ -201,14 +202,14 @@ func TestHostLink_UnknownTokenStopsNothing(t *testing.T) {
 	h := startHub(t)
 	dir := h.machine()
 	started, finish := make(chan struct{}), make(chan struct{})
-	m := run(t, dir, daemon.Config{Executor: &executor{do: func(ctx context.Context, _ *hostpb.Command) daemon.Outcome {
+	m := run(t, dir, daemon.Config{Executor: &executor{do: func(ctx context.Context, _ *hostpb.Command) ledger.Outcome {
 		close(started)
 
 		select {
 		case <-finish:
-			return daemon.Outcome{State: daemon.StateDone}
+			return ledger.Outcome{State: ledger.StateDone}
 		case <-ctx.Done():
-			return daemon.Outcome{State: daemon.StateUncertain}
+			return ledger.Outcome{State: ledger.StateUncertain}
 		}
 	}}})
 
@@ -234,7 +235,7 @@ func TestHostLink_UnknownTokenStopsNothing(t *testing.T) {
 	h.log = known
 	h.start()
 	m.waitLink(api.HostConnected)
-	h.wantEnd(id, daemon.StateDone)
+	h.wantEnd(id, ledger.StateDone)
 }
 
 func TestHostLink_FailedCallsSetNothingAside(t *testing.T) {
@@ -508,7 +509,7 @@ func TestHostLink_FullDiskStillSends(t *testing.T) {
 	}
 
 	full(t, dir, false)
-	h.wantEnd(id, daemon.StateDone)
+	h.wantEnd(id, ledger.StateDone)
 	must(t, m.stop())
 }
 
@@ -554,12 +555,12 @@ func TestDaemon_FailedStartKeepsTheOrder(t *testing.T) {
 
 	var waits atomic.Int64
 
-	exec := &executor{do: func(context.Context, *hostpb.Command) daemon.Outcome {
+	exec := &executor{do: func(context.Context, *hostpb.Command) ledger.Outcome {
 		started <- struct{}{}
 
 		<-finish
 
-		return daemon.Outcome{State: daemon.StateDone}
+		return ledger.Outcome{State: ledger.StateDone}
 	}}
 	m := run(t, dir, daemon.Config{Executor: exec, Logger: slog.New(onMessage{"a command of the hub has to wait", func() {
 		if waits.Add(1) == 1 {
@@ -584,7 +585,7 @@ func TestDaemon_FailedStartKeepsTheOrder(t *testing.T) {
 
 	full(t, dir, true)
 	close(finish)
-	h.wantEnd(third, daemon.StateDone)
+	h.wantEnd(third, ledger.StateDone)
 
 	if got := exec.list(); !slices.Equal(got, []string{launchM1, "input 2", "input 3"}) || waits.Load() == 0 {
 		t.Fatalf("ran %v, waited %d times", got, waits.Load())
@@ -654,7 +655,7 @@ func TestHostLink_FullDiskWhileIdle(t *testing.T) {
 	eventually(t, "the reason", func() bool { return strings.Contains(m.Status().Problem, "could not be written down") })
 
 	full(t, dir, false)
-	h.wantEnd(id, daemon.StateDone)
+	h.wantEnd(id, ledger.StateDone)
 }
 
 // TestHostLink_HubHearsOfARemovedItem: the owner took the file of a refused item

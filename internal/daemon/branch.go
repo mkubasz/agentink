@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
@@ -92,7 +94,7 @@ type branches struct {
 	dir      string
 	projects *projects
 	missions *missions
-	spool    *Spool
+	spool    *spool.Spool
 	now      func() time.Time
 	logger   *slog.Logger
 
@@ -652,7 +654,7 @@ func (b *branches) restartOne(ctx context.Context, r *branchRecord) error {
 }
 
 // settle is the hub's word: the commit is on GitHub, or the owner gave it up.
-func (b *branches) settle(ctx context.Context, c *hostpb.BranchSettled) Outcome {
+func (b *branches) settle(ctx context.Context, c *hostpb.BranchSettled) ledger.Outcome {
 	ctx, cancel := context.WithTimeout(ctx, branchWait)
 	defer cancel()
 
@@ -669,7 +671,7 @@ func (b *branches) settle(ctx context.Context, c *hostpb.BranchSettled) Outcome 
 	}
 
 	if r == nil {
-		return Outcome{State: StateDone} // no branch of it here: nothing is held
+		return ledger.Outcome{State: ledger.StateDone} // no branch of it here: nothing is held
 	}
 
 	commit := c.GetCommit()

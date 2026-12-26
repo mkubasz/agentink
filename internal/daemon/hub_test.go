@@ -18,6 +18,8 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/mkubasz/agentink/internal/daemon"
+	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
@@ -387,13 +389,13 @@ func (c *cable) cut() {
 
 // executor runs what the test tells it to, and remembers the order.
 type executor struct {
-	do func(ctx context.Context, c *hostpb.Command) daemon.Outcome
+	do func(ctx context.Context, c *hostpb.Command) ledger.Outcome
 
 	mu  sync.Mutex
 	ran []string
 }
 
-func (e *executor) Execute(ctx context.Context, c *hostpb.Command) daemon.Outcome {
+func (e *executor) Execute(ctx context.Context, c *hostpb.Command) ledger.Outcome {
 	what := "launch " + c.GetLaunch().GetMissionId()
 	if s := c.GetStop(); s != nil {
 		what = "stop " + s.GetMissionId()
@@ -411,7 +413,7 @@ func (e *executor) Execute(ctx context.Context, c *hostpb.Command) daemon.Outcom
 		return e.do(ctx, c)
 	}
 
-	return daemon.Outcome{State: daemon.StateDone}
+	return ledger.Outcome{State: ledger.StateDone}
 }
 
 func (e *executor) list() []string {
@@ -513,7 +515,27 @@ func spooled(t *testing.T, dir, kind string, payload any) {
 
 	raw, err := json.Marshal(payload)
 	must(t, err)
-	add(t, openSpool(t, dir), kind, string(raw))
+
+	sp := openSpool(t, dir)
+	_, err = sp.Add(&hostpb.Item{Kind: kind, Project: "agentink", MissionId: "m1", Payload: raw}, "")
+	must(t, err)
+}
+
+const (
+	activity = "activity"
+	branch   = "branch"
+	question = "question"
+	untaken  = "wish" // a kind that no hub takes
+	accepted = "accepted"
+)
+
+func openSpool(t *testing.T, dir string) *spool.Spool {
+	t.Helper()
+
+	s, err := spool.OpenSpool(dir, nil)
+	must(t, err)
+
+	return s
 }
 
 // copyDir copies a directory whose owner may be writing: a temporary file that was listed can be renamed before
@@ -535,5 +557,13 @@ func copyDir(t *testing.T, from string) string {
 		must(t, err)
 
 		return to
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+
+	if err != nil {
+		t.Fatal(err)
 	}
 }

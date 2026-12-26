@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
@@ -25,22 +27,22 @@ const maxRunning = 8
 // launch that the hub sent first. Whoever runs launches has to remember the stop:
 // no agent may start after it.
 type Executor interface {
-	Execute(ctx context.Context, c *hostpb.Command) Outcome
+	Execute(ctx context.Context, c *hostpb.Command) ledger.Outcome
 }
 
 // refuseAll is the executor of a daemon that cannot run anything yet.
 type refuseAll struct{}
 
-func (refuseAll) Execute(context.Context, *hostpb.Command) Outcome {
-	return Outcome{State: StateRefused, Reason: "this version of the daemon cannot do that"}
+func (refuseAll) Execute(context.Context, *hostpb.Command) ledger.Outcome {
+	return ledger.Outcome{State: ledger.StateRefused, Reason: "this version of the daemon cannot do that"}
 }
 
 // runner runs commands: those of one mission in order, missions beside each other.
 type runner struct {
 	ctx    context.Context //nolint:containedctx // of the daemon, not of the stream a command came by
 	exec   Executor
-	ledger *Ledger
-	spool  *Spool
+	ledger *ledger.Ledger
+	spool  *spool.Spool
 	now    func() time.Time
 	logger *slog.Logger
 	failed func(error) // the hub has to send the command again
@@ -169,12 +171,12 @@ func (r *runner) start(c *hostpb.Command) bool {
 	return false
 }
 
-func (r *runner) execute(c *hostpb.Command) (out Outcome) {
+func (r *runner) execute(c *hostpb.Command) (out ledger.Outcome) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			r.logger.Error("a command panicked", slog.String("id", c.GetId()), slog.Any("panic", rec), slog.String("stack", string(debug.Stack())))
 
-			out = Outcome{State: StateUncertain, Reason: "an error in the daemon"}
+			out = ledger.Outcome{State: ledger.StateUncertain, Reason: "an error in the daemon"}
 		}
 	}()
 
@@ -183,10 +185,10 @@ func (r *runner) execute(c *hostpb.Command) (out Outcome) {
 
 // answer tells the hub how a command ended. Told again, it replaces what has not
 // gone out yet.
-func (r *runner) answer(id string, out Outcome) error {
+func (r *runner) answer(id string, out ledger.Outcome) error {
 	payload, err := json.Marshal(struct {
 		CommandID string `json:"command_id"`
-		Outcome
+		ledger.Outcome
 	}{id, out})
 	if err != nil {
 		return fmt.Errorf("hostd: outcome: %w", err)

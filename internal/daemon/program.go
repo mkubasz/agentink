@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
 
@@ -198,39 +199,39 @@ func (s *missions) machine() Machine { return cmp.Or[Machine](s.launcher.Machine
 // identify asks Rex for the process the pane started and keeps who it is. Only then
 // is the mission called running. The caller holds m.changing; it is let go between
 // the questions, so a Stop does not wait for them, and what changed meanwhile wins.
-func (s *missions) identify(ctx context.Context, m *mission) Outcome {
+func (s *missions) identify(ctx context.Context, m *mission) ledger.Outcome {
 	m.identifying.Store(true)
 	defer m.identifying.Store(false)
 
 	for try := 1; ; try++ {
 		rec := s.record(m)
 		if rec.Status != domain.MissionStatusLaunching || rec.Handle == nil {
-			return Outcome{State: StateDone} // stopped meanwhile
+			return ledger.Outcome{State: ledger.StateDone} // stopped meanwhile
 		}
 
 		res, err := s.launcher.Runtime.Inspect(ctx, *rec.Handle)
 
 		switch {
 		case ctx.Err() != nil:
-			return Outcome{State: StateUncertain, Reason: "the daemon stopped before Rex named the agent's program"}
+			return ledger.Outcome{State: ledger.StateUncertain, Reason: "the daemon stopped before Rex named the agent's program"}
 		case err == nil && res.State != domain.InspectRunning:
 			s.ended(m, res, reasonOf(rec, rec.Program.Boot))
 
-			return Outcome{State: StateDone}
+			return ledger.Outcome{State: ledger.StateDone}
 		case err == nil && res.Child != nil:
 			if start, err := s.machine().Started(ctx, res.Child.PID); err == nil && start != "" {
 				p := program{Boot: rec.Program.Boot, PID: res.Child.PID, Start: start, Name: res.Child.Name}
 
 				s.change(m, func(r *missionRecord) { r.Status, r.Note, r.Program = domain.MissionStatusRunning, "", &p })
 
-				return Outcome{State: StateDone}
+				return ledger.Outcome{State: ledger.StateDone}
 			}
 		}
 
 		if try >= identifyTries {
 			s.change(m, func(r *missionRecord) { r.Note = domain.HostNoteUncertain })
 
-			return Outcome{State: StateUncertain, Reason: reasonNoProgram}
+			return ledger.Outcome{State: ledger.StateUncertain, Reason: reasonNoProgram}
 		}
 
 		m.changing.Unlock()

@@ -1,4 +1,4 @@
-package daemon_test
+package ledger_test
 
 import (
 	"fmt"
@@ -8,16 +8,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mkubasz/agentink/internal/daemon"
+	"github.com/mkubasz/agentink/internal/daemon/ledger"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
 
 const epoch = "01MA00000000000000000000AA"
 
-func openLedger(t *testing.T, dir string) *daemon.Ledger {
+func openLedger(t *testing.T, dir string) *ledger.Ledger {
 	t.Helper()
 
-	l, err := daemon.OpenLedger(dir)
+	l, err := ledger.OpenLedger(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func command(n uint64) *hostpb.Command {
 }
 
 // receive checks what the ledger says about a command that came.
-func receive(t *testing.T, l *daemon.Ledger, n uint64, wantRun bool, wantState string) {
+func receive(t *testing.T, l *ledger.Ledger, n uint64, wantRun bool, wantState string) {
 	t.Helper()
 
 	run, out, err := l.Receive(command(n))
@@ -61,16 +61,16 @@ func TestLedger_EachCommandRunsOnce(t *testing.T) {
 	receive(t, l, 1, false, "") // sent again while it waits
 
 	must(t, l.Start("c1"))
-	must(t, l.Finish("c1", daemon.Outcome{State: daemon.StateDone}))
+	must(t, l.Finish("c1", ledger.Outcome{State: ledger.StateDone}))
 	must(t, l.Start("c2"))
 	must(t, l.Start("c3"))
 	l.Release("c4")
 
-	receive(t, l, 1, false, daemon.StateDone)
+	receive(t, l, 1, false, ledger.StateDone)
 	receive(t, l, 2, false, "")
 	receive(t, l, 4, true, "") // given back unstarted
 
-	must(t, l.Finish("c3", daemon.Outcome{State: daemon.StateRefused, Reason: "no"}))
+	must(t, l.Finish("c3", ledger.Outcome{State: ledger.StateRefused, Reason: "no"}))
 
 	l = openLedger(t, dir)
 
@@ -78,9 +78,9 @@ func TestLedger_EachCommandRunsOnce(t *testing.T) {
 		t.Fatalf("received: %v", done)
 	}
 
-	receive(t, l, 1, false, daemon.StateDone)
-	receive(t, l, 2, false, daemon.StateUncertain) // it had started
-	receive(t, l, 3, false, daemon.StateRefused)
+	receive(t, l, 1, false, ledger.StateDone)
+	receive(t, l, 2, false, ledger.StateUncertain) // it had started
+	receive(t, l, 3, false, ledger.StateRefused)
 	receive(t, l, 4, true, "") // it had not
 }
 
@@ -140,12 +140,12 @@ func TestLedger_ForgetsTheOldestEnded(t *testing.T) {
 		fmt.Appendf(nil, `{"done":{%q:1000},"commands":[%s]}`, epoch, strings.Join(entries, ",")), 0o600))
 
 	l := openLedger(t, dir)
-	receive(t, l, 2, false, daemon.StateDone)
+	receive(t, l, 2, false, ledger.StateDone)
 	receive(t, l, 1001, true, "")
 
 	receive(t, l, 1, true, "")
-	receive(t, l, 2, false, daemon.StateUncertain) // forgotten, and still not run again
-	receive(t, l, 3, false, daemon.StateDone)
+	receive(t, l, 2, false, ledger.StateUncertain) // forgotten, and still not run again
+	receive(t, l, 3, false, ledger.StateDone)
 }
 
 func TestLedger_DamagedFileStopsTheStart(t *testing.T) {
@@ -155,7 +155,7 @@ func TestLedger_DamagedFileStopsTheStart(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(dir, "host"), 0o700))
 	must(t, os.WriteFile(filepath.Join(dir, "host", "ledger.json"), []byte("{"), 0o600))
 
-	if _, err := daemon.OpenLedger(dir); err == nil {
+	if _, err := ledger.OpenLedger(dir); err == nil {
 		t.Fatal("a ledger that cannot be read counts as empty")
 	}
 }

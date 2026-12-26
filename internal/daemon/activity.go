@@ -11,12 +11,11 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
-
-const kindActivity = "activity"
 
 var errNoMission = errors.New("no such mission on this machine")
 
@@ -57,7 +56,7 @@ func (d *Daemon) handleActivity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch err := d.keepActivity(mission, rec); {
-	case errors.Is(err, ErrTooLarge):
+	case errors.Is(err, spool.ErrTooLarge):
 		httpapi.WriteError(w, http.StatusRequestEntityTooLarge, err)
 	case err != nil:
 		httpapi.WriteError(w, http.StatusInternalServerError, err)
@@ -75,7 +74,7 @@ func (d *Daemon) keepActivity(m missionRecord, rec api.MissionActivity) error {
 	}
 
 	_, err = d.spool.Add(&hostpb.Item{
-		Kind: kindActivity, Project: m.Project, MissionId: m.ID, At: rec.At.UTC().Format(api.HostTime), Payload: payload,
+		Kind: spool.KindActivity, Project: m.Project, MissionId: m.ID, At: rec.At.UTC().Format(api.HostTime), Payload: payload,
 	}, "")
 
 	return err

@@ -15,6 +15,8 @@ import (
 
 	"google.golang.org/grpc/connectivity"
 
+	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
 	"github.com/mkubasz/agentink/internal/platform/filelock"
@@ -41,7 +43,7 @@ type Config struct {
 	Socket   string // `agentink-cli` on this machine talks to it
 	Version  string
 	Limit    int
-	Spool    int64 // bytes the spool may take before activity goes; 0 is DefaultSpoolLimit
+	Spool    int64 // bytes the spool may take before activity goes; 0 is spool.DefaultSpoolLimit
 	Launcher Launcher
 	Executor Executor // instead of the missions of Launcher
 	Protocol int      // 0 is this build's
@@ -64,8 +66,8 @@ type Daemon struct {
 	hello    time.Duration
 	logger   *slog.Logger
 
-	spool     *Spool
-	ledger    *Ledger
+	spool     *spool.Spool
+	ledger    *ledger.Ledger
 	runner    *runner
 	projects  *projects
 	missions  *missions
@@ -158,7 +160,7 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 		return fmt.Errorf("hostd: %s: %w", hubPath(d.dataDir), err)
 	}
 
-	if d.spool, err = OpenSpool(d.dataDir, d.now); err != nil {
+	if d.spool, err = spool.OpenSpool(d.dataDir, d.now); err != nil {
 		return err
 	}
 
@@ -171,9 +173,9 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 	}
 
 	d.questions.reconcile(d.spool)
-	d.spool.onTold(d.questions.told)
+	d.spool.OnTold(d.questions.told)
 
-	if d.ledger, err = OpenLedger(d.dataDir); err != nil {
+	if d.ledger, err = ledger.OpenLedger(d.dataDir); err != nil {
 		return err
 	}
 
