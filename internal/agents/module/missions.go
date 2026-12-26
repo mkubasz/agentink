@@ -14,6 +14,7 @@ func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 // started itself) and the branch buttons.
 func (m *Module) RegisterSocketRoutes(mux *http.ServeMux) {
 	m.registerActivitySocket(mux)
+	m.registerFilesSocket(mux)
 	m.registerReviewsSocket(mux)
 	m.registerChangesSocket(mux)
 	m.registerDispatchSocket(mux)
@@ -53,6 +54,7 @@ func (m *Module) registerBranchesSocket(mux *http.ServeMux) {
 // only an agent on the machine's socket may register itself.
 func (m *Module) RegisterWebRoutes(mux *http.ServeMux) {
 	m.registerActivityWeb(mux)
+	m.registerFilesWeb(mux)
 	m.registerReviewsWeb(mux)
 	m.registerChangesWeb(mux)
 	m.registerWorktreeWeb(mux)

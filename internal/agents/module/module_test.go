@@ -449,3 +449,53 @@ func TestModule_WorktreeRemovalIsOnTCPOnly(t *testing.T) {
 		t.Errorf("worktree removal must pass the guard first, calls %v", c.log)
 	}
 }
+
+func withFiles(c *calls) *module.Module {
+	h := func(name string) http.Handler { return http.HandlerFunc(c.handler(name)) }
+
+	m := module.New(module.Deps{
+		Guard: func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				c.note(guardCall)
+				next.ServeHTTP(w, r)
+			})
+		},
+		Files: module.FileHandlers{
+			Upload: h("upload"), Attachment: h("attachment"), Content: h("content"),
+			Search: h("search"), PickFolder: h("pick"), InstallProject: h("install"),
+		},
+	})
+
+	return m
+}
+
+func TestModule_WorkspaceFilesAreOnBothMusesGuardedOnTCP(t *testing.T) {
+	t.Parallel()
+
+	routes := []struct{ method, path, name string }{
+		{http.MethodPost, "/v1/attachments", "upload"},
+		{http.MethodGet, "/v1/attachments/i/n.png", "attachment"},
+		{http.MethodGet, "/v1/files/content", "content"},
+		{http.MethodGet, "/v1/files/search", "search"},
+		{http.MethodPost, "/v1/system/pick-folder", "pick"},
+		{http.MethodPost, "/v1/projects/p/install", "install"},
+	}
+
+	for _, tc := range routes {
+		c := &calls{}
+		sock, web := http.NewServeMux(), http.NewServeMux()
+		m := withFiles(c)
+		m.RegisterSocketRoutes(sock)
+		m.RegisterWebRoutes(web)
+
+		if got := serve(sock, tc.method, tc.path); got != http.StatusNoContent || !slices.Equal(c.log, []string{tc.name}) {
+			t.Errorf("socket %s %s = %d, calls %v", tc.method, tc.path, got, c.log)
+		}
+
+		c.log = nil
+
+		if got := serve(web, tc.method, tc.path); got != http.StatusNoContent || !slices.Equal(c.log, []string{guardCall, tc.name}) {
+			t.Errorf("web %s %s = %d, calls %v", tc.method, tc.path, got, c.log)
+		}
+	}
+}

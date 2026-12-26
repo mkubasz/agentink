@@ -81,6 +81,10 @@ type Deps struct {
 	// mission's repository, which stays with the app.
 	MissionChanges http.Handler
 
+	// Files are the workspace file routes (attachments, file content and
+	// search, folder picker, project install).
+	Files FileHandlers
+
 	// Resume serves GET /v1/missions/{id}/resume. It reads the activity log and
 	// the index, which stay with the app.
 	Resume http.Handler

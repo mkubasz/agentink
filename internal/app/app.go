@@ -211,7 +211,15 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		Bus:            a.bus,
 		LastLook:       a.lastLookAtChanges,
 		MissionChanges: http.HandlerFunc(a.handleMissionChanges),
-		Resume:         http.HandlerFunc(a.handleMissionResume),
+		Files: agentsmodule.FileHandlers{
+			Upload:         http.HandlerFunc(a.handleUploadAttachment),
+			Attachment:     http.HandlerFunc(a.handleGetAttachment),
+			Content:        http.HandlerFunc(a.handleGetFileContent),
+			Search:         http.HandlerFunc(a.handleSearchFiles),
+			PickFolder:     http.HandlerFunc(a.handlePickFolder),
+			InstallProject: http.HandlerFunc(a.handleInstallProject),
+		},
+		Resume: http.HandlerFunc(a.handleMissionResume),
 	})
 	a.village = village.NewHandler(a.registry, a.bus, nil).WithWorkflowLookup(func(slug string) (api.WorkflowDefinition, bool) {
 		pw := a.specstore.Workflow(slug)
@@ -722,7 +730,6 @@ func (a *App) routes() {
 	a.registerKnowledgeRoutes(a.webMux, true)
 	a.registerOrdersRoutes(a.webMux, true)
 	a.registerPlanWriteRoutes(a.webMux, true)
-	a.workspaceFileRoutes()
 	a.moduleRoutes()
 	a.hostRoutes()
 
