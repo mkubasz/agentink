@@ -1,0 +1,243 @@
+package module_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/mkubasz/agentink/internal/agents/module"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	platformmodule "github.com/mkubasz/agentink/internal/platform/module"
+)
+
+var _ platformmodule.Module = (*module.Module)(nil)
+
+// calls records which handlers ran and which workers closed, in order.
+type calls struct{ log []string }
+
+func (c *calls) note(s string) { c.log = append(c.log, s) }
+
+func (c *calls) handler(name string) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		c.note(name)
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+type fakeDispatch struct{ c *calls }
+
+func (f fakeDispatch) HandleList(w http.ResponseWriter, r *http.Request) { f.c.handler("list")(w, r) }
+
+func (f fakeDispatch) HandlePreview(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("preview")(w, r)
+}
+
+func (f fakeDispatch) HandleLaunch(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("launch")(w, r)
+}
+
+func (f fakeDispatch) HandleRegister(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("register")(w, r)
+}
+
+func (f fakeDispatch) HandleFocus(w http.ResponseWriter, r *http.Request) { f.c.handler("focus")(w, r) }
+
+func (f fakeDispatch) HandleSendInput(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("input")(w, r)
+}
+
+func (f fakeDispatch) HandleStop(w http.ResponseWriter, r *http.Request) { f.c.handler("stop")(w, r) }
+
+func (f fakeDispatch) HandleReopen(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("reopen")(w, r)
+}
+
+func (f fakeDispatch) HandleRequeue(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("requeue")(w, r)
+}
+
+func (f fakeDispatch) HandleRelease(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("release")(w, r)
+}
+func (f fakeDispatch) HandleEvent(context.Context, eventlog.Envelope) error { return nil }
+func (f fakeDispatch) Close()                                               { f.c.note("close dispatch") }
+
+type fakeWorker struct {
+	c    *calls
+	name string
+}
+
+func (f fakeWorker) Handle(context.Context, eventlog.Envelope) error      { return nil }
+func (f fakeWorker) HandleEvent(context.Context, eventlog.Envelope) error { return nil }
+func (f fakeWorker) Close()                                               { f.c.note("close " + f.name) }
+
+type fakeBranches struct{ c *calls }
+
+func (f fakeBranches) HandleRelease(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("push release")(w, r)
+}
+
+func (f fakeBranches) HandleDrop(w http.ResponseWriter, r *http.Request) {
+	f.c.handler("push drop")(w, r)
+}
+
+func attached(c *calls, withBranches bool) *module.Module {
+	m := module.New(module.Deps{
+		Guard: func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				c.note("guard")
+				next.ServeHTTP(w, r)
+			})
+		},
+		Resume: http.HandlerFunc(c.handler("resume")),
+	})
+
+	s := module.Slices{
+		Deliver:       fakeWorker{c, "deliver"},
+		ReviewChanges: fakeWorker{c, "review"},
+		Watch:         fakeWorker{c, "watch"},
+		Dispatch:      fakeDispatch{c},
+		RecordChanges: fakeWorker{c, "record"},
+	}
+	if withBranches {
+		s.Branches = fakeBranches{c}
+	}
+
+	m.Attach(s)
+
+	return m
+}
+
+func serve(mux *http.ServeMux, method, path string) int {
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), method, path, http.NoBody))
+
+	return rec.Code
+}
+
+func TestModule_SharedRoutesAreUnguarded(t *testing.T) {
+	t.Parallel()
+
+	c := &calls{}
+	mux := http.NewServeMux()
+	attached(c, false).RegisterRoutes(mux)
+
+	for _, tc := range []string{"/v1/missions", "/v1/missions/m1/resume"} {
+		if got := serve(mux, http.MethodGet, tc); got != http.StatusNoContent {
+			t.Errorf("GET %s = %d", tc, got)
+		}
+	}
+
+	if want := []string{"list", "resume"}; !slices.Equal(c.log, want) {
+		t.Errorf("calls = %v, want %v", c.log, want)
+	}
+}
+
+func TestModule_SocketRoutesHaveNoGuardAndRegister(t *testing.T) {
+	t.Parallel()
+
+	c := &calls{}
+	mux := http.NewServeMux()
+	attached(c, true).RegisterSocketRoutes(mux)
+
+	for _, p := range []string{
+		"/v1/missions/preview", "/v1/missions", "/v1/missions/register", "/v1/projects/p/missions/preview",
+		"/v1/projects/p/missions", "/v1/missions/m/focus", "/v1/missions/m/input", "/v1/missions/m/stop",
+		"/v1/missions/m/reopen", "/v1/missions/m/requeue", "/v1/missions/m/release",
+		"/v1/missions/m/push/release", "/v1/missions/m/push/drop",
+	} {
+		if got := serve(mux, http.MethodPost, p); got != http.StatusNoContent {
+			t.Errorf("POST %s = %d", p, got)
+		}
+	}
+
+	if slices.Contains(c.log, "guard") {
+		t.Errorf("the socket must not pass a guard: %v", c.log)
+	}
+}
+
+func TestModule_WebRoutesAreGuardedAndOmitRegister(t *testing.T) {
+	t.Parallel()
+
+	c := &calls{}
+	mux := http.NewServeMux()
+	attached(c, true).RegisterWebRoutes(mux)
+
+	guarded := []string{
+		"/v1/missions/preview", "/v1/missions", "/v1/projects/p/missions/preview", "/v1/projects/p/missions",
+		"/v1/missions/m/focus", "/v1/missions/m/input", "/v1/missions/m/stop", "/v1/missions/m/reopen",
+		"/v1/missions/m/requeue", "/v1/missions/m/release", "/v1/missions/m/push/release", "/v1/missions/m/push/drop",
+	}
+	for _, p := range guarded {
+		c.log = nil
+
+		if got := serve(mux, http.MethodPost, p); got != http.StatusNoContent {
+			t.Errorf("POST %s = %d", p, got)
+		}
+
+		if len(c.log) != 2 || c.log[0] != "guard" {
+			t.Errorf("POST %s: guard must run first, calls = %v", p, c.log)
+		}
+	}
+
+	if got := serve(mux, http.MethodPost, "/v1/missions/register"); got == http.StatusNoContent {
+		t.Error("POST /v1/missions/register must stay on the socket only")
+	}
+}
+
+func TestModule_NoBranchesNoPushRoutes(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	attached(&calls{}, false).RegisterSocketRoutes(mux)
+
+	if got := serve(mux, http.MethodPost, "/v1/missions/m/push/drop"); got != http.StatusNotFound {
+		t.Errorf("push/drop without branches = %d, want 404", got)
+	}
+}
+
+func TestModule_CloseKeepsTheWorkerOrderAndIsIdempotent(t *testing.T) {
+	t.Parallel()
+
+	c := &calls{}
+	m := attached(c, false)
+
+	for range 2 {
+		if err := m.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The review courier types into sessions through the dispatcher, so it goes
+	// first; the change recorder looks at folders once the dispatcher is done.
+	want := []string{"close deliver", "close review", "close watch", "close dispatch", "close record"}
+	if !slices.Equal(c.log, want) {
+		t.Errorf("close order = %v, want %v", c.log, want)
+	}
+}
+
+func TestModule_CloseBeforeAttachIsSafe(t *testing.T) {
+	t.Parallel()
+
+	if err := module.New(module.Deps{}).Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestModule_RoutesWithoutGuardStillServe(t *testing.T) {
+	t.Parallel()
+
+	c := &calls{}
+	m := module.New(module.Deps{})
+	m.Attach(module.Slices{Dispatch: fakeDispatch{c}})
+
+	mux := http.NewServeMux()
+	m.RegisterWebRoutes(mux)
+
+	if got := serve(mux, http.MethodPost, "/v1/missions/m/stop"); got != http.StatusNoContent {
+		t.Errorf("a nil guard must pass the handler through, got %d (%s)", got, strings.Join(c.log, ","))
+	}
+}
