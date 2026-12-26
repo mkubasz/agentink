@@ -32,3 +32,6 @@ open them and move boxes freely.
 | Restart adoption and crash window (sequence) | [mmd](sandboxes-restart-and-crash.mmd) | [excalidraw](sandboxes-restart-and-crash.excalidraw) | [png](sandboxes-restart-and-crash.png) |
 | The spec flow columns | [mmd](spec-flow-board.mmd) | [excalidraw](spec-flow-board.excalidraw) | - |
 | System context: clients, hub, data, agents, hosts, sandboxes | [mmd](system-context.mmd) | [excalidraw](system-context.excalidraw) | - |
+| Target shape: modules composed by a thin root (INK-53) | [mmd](modular-hub-target.mmd) | [excalidraw](modular-hub-target.excalidraw) | - |
+| Outbox and idempotent executor (sequence, INK-53) | [mmd](outbox-and-idempotent-executor.mmd) | [excalidraw](outbox-and-idempotent-executor.excalidraw) | - |
+| Process manager: answer to delivery (INK-53) | [mmd](answer-delivery-process.mmd) | [excalidraw](answer-delivery-process.excalidraw) | - |

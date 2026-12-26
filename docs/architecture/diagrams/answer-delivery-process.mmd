@@ -1,0 +1,13 @@
+flowchart TB
+  a["AnswerConfirmed"]
+  b["SpecClarifyWritten"]
+  c["DeliveryRequested (intent)"]
+  d["AnswerDelivered"]
+  e["DeliveryFailed"]
+  f["retry with backoff<br/>or needs review in the Inbox"]
+  a --> b
+  b --> c
+  c -->|ok| d
+  c -->|error| e
+  e --> f
+  f -.->|retry| c

@@ -1,0 +1,158 @@
+# Modular hub, transport per context and event contracts
+
+Architecture note for INK-53, [ADR 0052](../adr/0052-context-modules-and-transport-per-context.md) and
+[ADR 0053](../adr/0053-versioned-integration-events-outbox-and-process-managers.md). Status: designed,
+nothing here is built yet. It describes the target and how to reach it without changing behaviour.
+
+## Where we are
+
+Measured on `develop` at `c391859`.
+
+| Area | Today | Problem |
+|---|---|---|
+| `internal/app` | About 6,700 lines, 122 methods on `*App`, a struct with dozens of handlers and stores | God object; every feature edits it (SRP, DIP) |
+| Routes | Registered in 11 `internal/app/*.go` files, plus `web/web.go`, `hostd/socket.go`, `orders/manage/handler.go` | Transport is welded to the root (SRP, ISP) |
+| `agents/domain` | About 10,800 lines, 47 files | Missions, runtime, review, worktrees, skills in one package (SRP, OCP) |
+| `platform/api/types.go` | 1,177 lines | One DTO file for every context (ISP) |
+| `hostd` | About 6,500 lines, one package | No internal structure |
+| Side effects | `bus.React` with an in-memory bounded queue | A restart can lose an intent (INK-25) |
+
+## Target
+
+```mermaid
+flowchart TB
+  main["cmd/agentinkd<br/>main: config, lifecycle"]
+  root["internal/app<br/>composition root only:<br/>build, register, drain"]
+  m1["inbox module<br/>routes, reactions, slices"]
+  m2["agents modules<br/>mission, runtime, review,<br/>worktree, activity, profiles"]
+  m3["specflow, projects,<br/>scout, orders ... modules"]
+  m4["sandboxes module<br/>(already this shape)"]
+  t["transport/http per context<br/>decode, call slice, encode"]
+  ev["Integration events<br/>versioned contracts + golden tests"]
+  port["Consumer-declared ports<br/>small interfaces"]
+  plat["internal/platform<br/>eventlog, bus, duckindex, httpapi, module"]
+  main --> root
+  root -->|New + Register| m1
+  root --> m2
+  root --> m3
+  root -.-> m4
+  m1 --> t
+  m2 --> t
+  m3 --> t
+  t --> ev
+  t --> port
+  ev --> plat
+  port --> plat
+```
+
+*Modular hub:* [Excalidraw](diagrams/modular-hub-target.excalidraw) · [Mermaid source](diagrams/modular-hub-target.mmd)
+
+### The module contract
+
+```go
+// internal/platform/module: the shared shape only, no context logic.
+type Module interface {
+    RegisterProjections(b *bus.Bus) // read models, replayed on start (bus.Subscribe)
+    RegisterReactions(b *bus.Bus)   // live side effects (bus.React), never replayed
+    RegisterRoutes(mux *http.ServeMux)
+    Close() error                   // idempotent
+}
+```
+
+Each context has a `New(Deps) (*Module, error)` where `Deps` is a struct of small interfaces the context
+declares for itself. `internal/app` builds modules in dependency order, registers them and closes them in
+reverse order with `errors.Join`.
+
+### Go and SOLID rules this note adopts
+
+| Rule | Meaning here |
+|---|---|
+| Accept interfaces, return structs | Constructors take the interfaces the package declares and return concrete types |
+| Interfaces belong to the consumer | A handler declares the 2 or 3 methods it calls; the slice satisfies them implicitly |
+| Small packages by responsibility | Split `agents/domain`, `hostd`, the DTO file; no package above 3,000 non-test lines without a recorded reason |
+| Dependency inversion at the edge | Slices depend on ports (`Runtime`, `StateStore`, `Target`); adapters live in `internal/app` wiring |
+| Open for extension | A new runtime, driver or target is a new adapter and one registration line |
+| No hidden globals | No `init()` registration, no package-level mutable state; explicit constructors, no DI framework |
+| Errors and lifecycle | Wrapped errors with `%w`, `errors.Join` on close, no unowned goroutines |
+
+## Events
+
+Two kinds: **internal** events are folded by one context's `Apply`; **integration** events are listed in the
+context's `events.go`, described by `contracts/events/<context>/v1` and frozen by golden-file tests.
+Every envelope has `schema_version` (absent means 1). A non-additive change adds a version and a pure
+**upcaster** applied on read; logs are never rewritten, and a version newer than the binary refuses to
+start.
+
+### Outbox
+
+```mermaid
+sequenceDiagram
+  participant D as Domain Decide
+  participant L as events.jsonl
+  participant X as Executor (bus.React)
+  participant E as External effect
+  D->>L: append fact + intent (one append)
+  L->>X: intent event delivered
+  X->>E: perform effect (key = intent event ID)
+  E-->>X: outcome
+  X->>L: append result: Delivered or Failed
+  X->>L: after restart: scan intents without a result
+  L-->>X: pending intents
+  X->>E: run again, the same key makes a repeat a no-op
+```
+
+*Outbox:* [Excalidraw](diagrams/outbox-and-idempotent-executor.excalidraw) · [Mermaid source](diagrams/outbox-and-idempotent-executor.mmd)
+
+The intent is appended in the same write as the fact that caused it. The executor is a `bus.React` worker
+(never `bus.Subscribe`, ADR 0001) and uses the intent's event ID as the idempotency key. After replay at
+start it scans intents without a result and runs them again; the key makes a repeat harmless. Effects that
+cannot be idempotent (typing into a pane) record the attempt first and treat an unknown outcome as `needs
+review`, as the sandbox controller does.
+
+### Process managers
+
+```mermaid
+flowchart TB
+  a["AnswerConfirmed"]
+  b["SpecClarifyWritten"]
+  c["DeliveryRequested (intent)"]
+  d["AnswerDelivered"]
+  e["DeliveryFailed"]
+  f["retry with backoff<br/>or needs review in the Inbox"]
+  a --> b
+  b --> c
+  c -->|ok| d
+  c -->|error| e
+  e --> f
+  f -.->|retry| c
+```
+
+*Answer delivery:* [Excalidraw](diagrams/answer-delivery-process.excalidraw) · [Mermaid source](diagrams/answer-delivery-process.mmd)
+
+A multi-step flow is a pure state machine in the owning domain: `evolve` on its own events, `decide` for the
+next intent. Timers (retry, backoff) belong to a managed lifecycle unit, and a waiting flow holds no
+goroutine. First candidates: answer delivery, mission review and push, sandbox operations.
+
+## How we get there
+
+Order matters; every step keeps the golden route and SSE tables green.
+
+| Phase | Move | Risk |
+|---|---|---|
+| 0 | Documents, golden tables, failing architecture tests | none |
+| 1 | `Module` seam, one context (default `inbox`) | low |
+| 2 | Transport per context, one commit per context | low to medium |
+| 3 | Split `agents/domain` | medium: many imports |
+| 4 | Split DTOs | low if JSON is byte-identical |
+| 5 | Event versions, contracts, upcasters | medium |
+| 6 | Outbox, process managers | highest: changes delivery semantics; needs `just race` and `just e2e`; in scope of INK-53 (owner Q1 B) and carries out the outbox part of INK-25 |
+| 7 | Split `hostd` | medium |
+| 8 | Close, enforce rules | low |
+
+## Rules enforced by `internal/arch` at the end
+
+- No file outside `internal/app` imports `internal/app`.
+- A transport package imports only its context, the platform and the contracts.
+- Contexts talk only through integration events or consumer-declared ports.
+- No `context.Background()` in a handler; goroutines start only in managed lifecycle units.
+- Every integration event has a schema and a golden file.

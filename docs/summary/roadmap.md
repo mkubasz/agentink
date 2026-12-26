@@ -106,6 +106,7 @@ Related specs:
 | INK-28 | Verify skill, lint hook and document checks |
 | INK-29 | Spec flow writes the spec to the main folder from a worktree |
 | INK-15 | Pi agent chat shows thinking, no duplicates (blocked) |
+| INK-53 | Modular hub: modules own their transport, split `agents/domain` and `hostd`, versioned events, outbox and process managers | Designed: ADR 0052 and 0053, [`modular-hub`](../architecture/modular-hub.md). Owner chose the full scope (all phases). Phases 0 to 4 are behaviour-neutral; the outbox phase changes delivery semantics and carries out the outbox part of INK-25 |
 | INK-500 | Migrate every Go module to Go 1.28 (ADR 0500; plan in [`docs/plans/go-1-28-migration.md`](../plans/go-1-28-migration.md)) |
 
 ## 7. Known gaps, not yet specified

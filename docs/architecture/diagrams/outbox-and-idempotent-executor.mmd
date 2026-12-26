@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant D as Domain Decide
+  participant L as events.jsonl
+  participant X as Executor (bus.React)
+  participant E as External effect
+  D->>L: append fact + intent (one append)
+  L->>X: intent event delivered
+  X->>E: perform effect (key = intent event ID)
+  E-->>X: outcome
+  X->>L: append result: Delivered or Failed
+  X->>L: after restart: scan intents without a result
+  L-->>X: pending intents
+  X->>E: run again, the same key makes a repeat a no-op

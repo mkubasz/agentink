@@ -14,6 +14,7 @@ One note per subsystem. The overview is in [`../summary/technical.md`](../summar
 | [`encoder-inference`](encoder-inference.md) | CPU encoder service | service exists |
 | [`ai-rules-routers-and-gateways`](ai-rules-routers-and-gateways.md) | INK-42 | designed |
 | [`backup`](backup.md) | INK-52 | designed |
+| [`modular-hub`](modular-hub.md) | INK-53: modules, transport per context, event contracts, outbox | designed |
 | [`profiles`](profiles.md) | INK-49 | designed |
 | [`installers`](installers.md), [`desktop-requirements`](desktop-requirements.md) | Packaging, libraries, data paths | shipped |
 | [`diagrams/`](diagrams/README.md) | Every diagram, Mermaid and Excalidraw | |

@@ -1,0 +1,23 @@
+flowchart TB
+  main["cmd/agentinkd<br/>main: config, lifecycle"]
+  root["internal/app<br/>composition root only:<br/>build, register, drain"]
+  m1["inbox module<br/>routes, reactions, slices"]
+  m2["agents modules<br/>mission, runtime, review,<br/>worktree, activity, profiles"]
+  m3["specflow, projects,<br/>scout, orders ... modules"]
+  m4["sandboxes module<br/>(already this shape)"]
+  t["transport/http per context<br/>decode, call slice, encode"]
+  ev["Integration events<br/>versioned contracts + golden tests"]
+  port["Consumer-declared ports<br/>small interfaces"]
+  plat["internal/platform<br/>eventlog, bus, duckindex, httpapi, module"]
+  main --> root
+  root -->|New + Register| m1
+  root --> m2
+  root --> m3
+  root -.-> m4
+  m1 --> t
+  m2 --> t
+  m3 --> t
+  t --> ev
+  t --> port
+  ev --> plat
+  port --> plat
