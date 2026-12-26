@@ -240,7 +240,7 @@ no bodies, queries or tokens). Probes: `/healthz/live` and `/healthz/ready`. Rou
 | Hosts and devices | `/v1/hosts`, `/v1/devices` |
 | World | `/v1/world`, `/v1/villages` |
 
-When writing browser code or mocks, derive payloads from `internal/platform/api/types.go` (for example
+When writing browser code or mocks, derive payloads from `internal/platform/api/*.go` (for example
 `GET /v1/questions/{id}` nests `body` and `options` under `question`, and `MissionView.wait_keys` is a list
 of `{key, label, tone}`).
 
