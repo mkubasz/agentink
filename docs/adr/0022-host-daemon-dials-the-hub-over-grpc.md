@@ -36,7 +36,7 @@ What this record changes in them, for host missions and nothing else:
 | Record | Today | With a host |
 |---|---|---|
 | 0001, *Bus* and *Consequences* | no retry queue; what is not in the log is a bug | the link has durable queues, and cursors, notes and rejected texts are files beside the log |
-| 0001, composition | `internal/app` alone | `internal/hostd` on the machine |
+| 0001, composition | `internal/app` alone | `internal/daemon` on the machine |
 | 0005, *Single writer*, D3 C | `agentink-cli ask` exits 3 without `agentinkd`; no spool | on the machine the daemon takes the question and keeps it |
 | 0008 | no protobuf; types by hand | `host.proto` and generated types for the link |
 | 0012, decision 2 | files in the repository are the only source | notes written on a host have their source in the hub's data |
@@ -85,7 +85,7 @@ One wake-up for a round of answers (ADR 0013, decision 4) stays as it is.
   the owner's own terminal session waits for the owner (Q15, Q17, Q27 A).
 - **A pane is not the mission.** Rex brings a pane back with an idle shell in it, so
   the daemon remembers the agent's process and types only into that one.
-- **`internal/hostd` is a second composition root** beside `internal/app`, and
+- **`internal/daemon` is a second composition root** beside `internal/app`, and
   `hosts` is a new context.
 - **A machine sees only what the Mac granted.** One token per machine, held as a
   hash, revocable; projects are granted from the Mac.

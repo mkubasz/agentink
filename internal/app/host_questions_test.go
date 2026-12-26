@@ -12,7 +12,7 @@ import (
 
 	"google.golang.org/grpc/metadata"
 
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -55,7 +55,7 @@ type machineLink struct {
 // says sets how the next commands end.
 func (ml *machineLink) says(state string) { ml.state.Store(&state) }
 
-func (h *hostHub) machineLink(t *testing.T, id hostd.Identity, state string) *machineLink {
+func (h *hostHub) machineLink(t *testing.T, id daemon.Identity, state string) *machineLink {
 	t.Helper()
 
 	s := h.connect(t, id)

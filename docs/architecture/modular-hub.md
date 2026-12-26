@@ -11,10 +11,10 @@ Measured on `develop` at `c391859`.
 | Area | Today | Problem |
 |---|---|---|
 | `internal/app` | About 6,700 lines, 122 methods on `*App`, a struct with dozens of handlers and stores | God object; every feature edits it (SRP, DIP) |
-| Routes | Registered in 11 `internal/app/*.go` files, plus `web/web.go`, `hostd/socket.go`, `orders/manage/handler.go` | Transport is welded to the root (SRP, ISP) |
+| Routes | Registered in 11 `internal/app/*.go` files, plus `web/web.go`, `daemon/socket.go`, `orders/manage/handler.go` | Transport is welded to the root (SRP, ISP) |
 | `agents/domain` | About 10,800 lines, 47 files | Missions, runtime, review, worktrees, skills in one package (SRP, OCP) |
 | `platform/api/types.go` | 1,177 lines | One DTO file for every context (ISP) |
-| `hostd` | About 6,500 lines, one package | No internal structure |
+| `daemon` | About 6,500 lines, one package | No internal structure |
 | Side effects | `bus.React` with an in-memory bounded queue | A restart can lose an intent (INK-25) |
 
 ## Target
@@ -69,7 +69,7 @@ reverse order with `errors.Join`.
 |---|---|
 | Accept interfaces, return structs | Constructors take the interfaces the package declares and return concrete types |
 | Interfaces belong to the consumer | A handler declares the 2 or 3 methods it calls; the slice satisfies them implicitly |
-| Small packages by responsibility | Split `agents/domain`, `hostd`, the DTO file; no package above 3,000 non-test lines without a recorded reason |
+| Small packages by responsibility | Split `agents/domain`, `daemon`, the DTO file; no package above 3,000 non-test lines without a recorded reason |
 | Dependency inversion at the edge | Slices depend on ports (`Runtime`, `StateStore`, `Target`); adapters live in `internal/app` wiring |
 | Open for extension | A new runtime, driver or target is a new adapter and one registration line |
 | No hidden globals | No `init()` registration, no package-level mutable state; explicit constructors, no DI framework |
@@ -146,7 +146,7 @@ Order matters; every step keeps the golden route and SSE tables green.
 | 4 | Split DTOs | low if JSON is byte-identical |
 | 5 | Event versions, contracts, upcasters | medium |
 | 6 | Outbox, process managers | highest: changes delivery semantics; needs `just race` and `just e2e`; in scope of INK-53 (owner Q1 B) and carries out the outbox part of INK-25 |
-| 7 | Split `hostd` | medium |
+| 7 | Split `daemon` | medium |
 | 8 | Close, enforce rules | low |
 
 ## Rules enforced by `internal/arch` at the end
@@ -163,7 +163,7 @@ Order matters; every step keeps the golden route and SSE tables green.
 
 ## Agents domain split (phase 3)
 
-`internal/agents/domain` no longer holds Go files of its own; it is a tree of sub-packages. ADR 0001's import rule still holds: a slice, the agents module and a sibling sub-package may import them, and `internal/arch` lets `hostd` import only the sub-packages it uses (`activity`, `mission`, `observed`, `profiles`, `rex`, `runtime`). The split is a move and rename: no logic changed, and Go has no way to split a cyclic package, so the groups follow the real import graph (measured with `go/types`, not by name).
+`internal/agents/domain` no longer holds Go files of its own; it is a tree of sub-packages. ADR 0001's import rule still holds: a slice, the agents module and a sibling sub-package may import them, and `internal/arch` lets `internal/daemon` (and, for the agents domain, only its `missions` package) import only the sub-packages it uses (`activity`, `mission`, `observed`, `profiles`, `rex`, `runtime`). The split is a move and rename: no logic changed, and Go has no way to split a cyclic package, so the groups follow the real import graph (measured with `go/types`, not by name).
 
 | Package | Non-test lines | Holds | Imports |
 |---|---|---|---|
@@ -198,3 +198,29 @@ The rules of ADR 0053 as built. Details of the version mechanism are in [event-v
 - Each of those events has a golden test in its owning context (`internal/platform/eventgolden.Check`): it validates the payload against the schema and compares it byte for byte with `testdata/<event>.golden.json`. `UPDATE_EVENT_GOLDEN=1` rewrites a golden file; doing so is only legitimate together with a new schema version and an upcaster.
 - `internal/app/event_replay_test.go` replays a fixture log without `schema_version` and compares the read routes with a golden snapshot; the same snapshot was produced by the code before this phase.
 - Not yet covered: the mission and review events of `agents` (their types are being moved by phase 3) and the events of `projects`; add schemas for them when those packages settle.
+
+## Machine daemon split (phase 7)
+
+`internal/hostd` was renamed `internal/daemon` first (owner decision): it is the daemon of a registered machine (`agentink-cli host run`), not the hub's `agentinkd`. Only the Go package and its docs changed; the CLI subcommands, flags, environment variables, sockets, data-directory paths, gRPC service and proto package names are unchanged. Error strings keep their `hostd:` prefix for now (they reach the owner's terminal and logs); renaming them is a separate decision.
+
+The split is a move and rename, measured on the real import graph inside the old package (`internal/arch` pins the directions; a package below may not import one above it):
+
+| Package | Non-test lines | Holds | Imports (inside the daemon) |
+|---|---|---|---|
+| `daemon/spool` | 941 | the durable outbound queue: items, refused notes, gaps, size limit | none |
+| `daemon/ledger` | 241 | the command ledger, `Outcome` and its states | none |
+| `daemon/projects` | 578 | clones and worktrees of a machine, the git helpers | none |
+| `daemon/questions` | 440 | the question store on the disk, reconcile with the spool, withdrawals | `spool` |
+| `daemon/missions` | 1,515 | Rex launches, stops, input, mission records, program checks, the launch brief | `ledger`, `projects`, `spool` |
+| `daemon/branches` | 1,025 | ready commits, commits outside a turn, worktree sweeps | `ledger`, `missions`, `projects`, `spool` |
+| `daemon` (root) | 1,952 | `Daemon`, the gRPC link and session, runner, socket and HTTP handlers (activity, questions), identity | all of the above |
+
+Where the plan's names changed, and why:
+
+- `link` stays in the root. The session loop calls ten `Daemon` methods (identity, link state, session end, hub file, clock skew), so a `link` package would need a port with as many methods and would only move the coupling. The root is the composition root of the machine, as ADR 0022 says, and is 1,952 lines.
+- `questions` is the store, not the handlers. The HTTP handlers (`ask`, `withdraw`, `answer`) use the whole `Daemon` (projects, missions, hub file, spool, branches) and stay in the root.
+- `projects` and `branches` are new packages. `projects` is the leaf that `missions` and `branches` both need; `branches` was 993 lines and the root stood at 2,948 before it left.
+- `branches` reaches the missions through a two-method interface (`Lives`, `Busy`); `missions.Record` is the only type it imports from them.
+- Two small test seams are exported on purpose: `questions.Store.WriteFile` (a test's own writer fails) and `branches.Manager.Hold` (a test stands for a long sweep).
+
+The agents domain exception shrank with the split: only the root (activity handler, wake prompt) and `daemon/missions` may import `agents/domain/{activity,mission,observed,profiles,rex,runtime}`; the other five packages import nothing of the hub. The imports sit in four root and `missions` files, so a later change of the domain paths touches few files.

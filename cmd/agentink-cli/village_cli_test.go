@@ -65,7 +65,7 @@ func clearOfBuildings(x, y int, buildings []api.VillageBuilding) bool {
 func TestCLI_VillageOrchestratorRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	sock, _ := daemon(t)
+	sock, _ := hubDaemon(t)
 	repo := t.TempDir()
 
 	if r := ink(sock, nil, repo, "", "project", "add", repo, "--slug", "demo"); r.code != exitOK {
@@ -227,7 +227,7 @@ func requireLayoutSetAndReset(t *testing.T, sock, repo string, pv *api.ProjectVi
 func TestCLI_ProjectAddNameAndSlugOnly(t *testing.T) {
 	t.Parallel()
 
-	sock, _ := daemon(t)
+	sock, _ := hubDaemon(t)
 	repo := t.TempDir()
 
 	rAdd := ink(sock, nil, repo, "", "project", "add", "--name", "Empty City", "--slug", "empty-city", "--json")

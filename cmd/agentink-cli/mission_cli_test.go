@@ -19,7 +19,7 @@ import (
 func TestCLI_JSONInterspersed_AnswerStatusProjectAndEndOfFlags(t *testing.T) {
 	t.Parallel()
 
-	sock, _ := daemon(t)
+	sock, _ := hubDaemon(t)
 	repo := t.TempDir()
 
 	specFile := filepath.Join(repo, "docs/specs/INK-4-demo.md")

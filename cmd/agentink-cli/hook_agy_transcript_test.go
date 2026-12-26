@@ -39,7 +39,7 @@ const agyStop = "Stop"
 func TestHookAgyPostsRepliesOfBusyTurns(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	missionID := eventlog.NewID(time.Now())
 	env := hookEnv(socket, missionID)
 	env["AGENTINK_DATA"] = t.TempDir()

@@ -55,7 +55,7 @@ Around the core sit a project "village" with a quest board, live missions, resea
   [`projects`], [`registerproject`, `listprojects`, `village`; project `place` links a city to a map location (ADR 0032)],
   [`specflow`], [`registerspec`, `movespec`, `setlevel`, `logspec`, `manageplan`, `manageworkflow`, `syncskills`, `syncworkspace`, `watchspecs`, `obsidianbackup`],
   [`scout`], [expeditions, equipment vault, sandbox runner (ADR 0014, 0015)],
-  [`hosts`, `hostd`], [registry of remote machines and the daemon on a rented machine that dials the hub over gRPC (ADR 0022)],
+  [`hosts`, `daemon`], [registry of remote machines and the daemon on a rented machine that dials the hub over gRPC (ADR 0022)],
   [`steward`], [Estate Steward chat and provider-agnostic AI providers (ADR 0018)],
   [`knowledge`, `orders`], [decision graph (DuckPGQ), session resume, business report; prompt library and base plans (ADR 0019, 0020)],
   [`worlds`], [active world (forest, edo, rome); server-owned, default `rome` (ADR 0029)],

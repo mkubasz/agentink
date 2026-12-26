@@ -1091,7 +1091,7 @@
   },
   {
    "type": "rectangle",
-   "id": "hostd",
+   "id": "daemon",
    "x": 1100.0,
    "y": 520,
    "width": 230,
@@ -1116,7 +1116,7 @@
    "boundElements": [
     {
      "type": "text",
-     "id": "hostd_t"
+     "id": "daemon_t"
     }
    ],
    "updated": 1,
@@ -1125,7 +1125,7 @@
   },
   {
    "type": "text",
-   "id": "hostd_t",
+   "id": "daemon_t",
    "x": 1106.0,
    "y": 526,
    "width": 218,
@@ -1149,13 +1149,13 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "text": "hostd",
-   "originalText": "hostd",
+   "text": "daemon",
+   "originalText": "daemon",
    "fontSize": 15,
    "fontFamily": 2,
    "textAlign": "center",
    "verticalAlign": "middle",
-   "containerId": "hostd",
+   "containerId": "daemon",
    "lineHeight": 1.25,
    "autoResize": false
   },

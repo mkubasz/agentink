@@ -72,7 +72,7 @@ flowchart TB
   ink["ink (readers)"]
   pages["pages"]
   web["web (panel)"]
-  hostd["hostd"]
+  daemon["daemon"]
   plat["internal/platform<br/>eventlog, bus, duckindex, httpapi, gitworktree, config, redact"]
   app -->|wires| agents
   app --> inbox
@@ -95,7 +95,7 @@ flowchart TB
 *Bounded contexts:* [Excalidraw](../architecture/diagrams/bounded-contexts.excalidraw) · [Mermaid source](../architecture/diagrams/bounded-contexts.mmd)
 
 Contexts under `internal/`: `agents`, `inbox`, `specflow`, `projects`, `scout`, `steward`, `knowledge`,
-`orders`, `worlds`, `hosts`, `hostd`, `ink` (readers), `pages`, `sandboxes`, `web`.
+`orders`, `worlds`, `hosts`, `daemon`, `ink` (readers), `pages`, `sandboxes`, `web`.
 
 The import rule (ADR 0001, enforced by `internal/arch`): a slice imports only its own context's `domain`,
 `internal/platform` and the contracts. Contexts never import each other; `internal/app` composes them.

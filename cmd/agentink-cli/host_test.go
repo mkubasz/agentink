@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/app"
-	"github.com/mkubasz/agentink/internal/hostd"
+	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/grpcapi"
@@ -24,7 +24,7 @@ const ownProject = "agentink"
 func TestHostCLI_AddAllowLsRevoke(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	run := func(want int, args ...string) result {
 		t.Helper()
 
@@ -83,7 +83,7 @@ func TestHostCLI_SSHAddress(t *testing.T) {
 
 	const name = "vps-1"
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	env := map[string]string{config.EnvData: t.TempDir()}
 
 	if r := ink(socket, nil, "/", "", "project", "add", t.TempDir(), "--slug", ownProject); r.code != exitOK {
@@ -212,7 +212,7 @@ func machineTerminal(t *testing.T) terminal {
 func TestHostCLI_WrongPlaceOrArguments(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := daemon(t)
+	socket, _ := hubDaemon(t)
 	hub, here := terminal{t, socket, nil}, machineTerminal(t)
 
 	here.fails(exitUnreachable, "agentink-cli host run", "host", "status")
@@ -240,12 +240,12 @@ func TestHostCLI_StatusAndRetry(t *testing.T) {
 	hub.json(&added, "host", "add", "vps-1")
 	here.ok("host", "join", "--hub", addr, "--code", added.Code)
 
-	spool, err := hostd.OpenSpool(here.env[config.EnvData], time.Now)
+	held, err := spool.OpenSpool(here.env[config.EnvData], time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := spool.Add(&hostpb.Item{Kind: "note", Project: ownProject, Payload: []byte("{}")}, ""); err != nil {
+	if _, err := held.Add(&hostpb.Item{Kind: "note", Project: ownProject, Payload: []byte("{}")}, ""); err != nil {
 		t.Fatal(err)
 	}
 

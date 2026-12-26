@@ -11,13 +11,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 const sliceAskQuestion = "internal/inbox/askquestion"
 
-const hostDaemon = "internal/hostd"
+const machineDaemon = "internal/daemon"
 
 // inboxModule is the first context module of INK-53 (ADR 0052).
 const inboxModule = "internal/inbox/module"
@@ -95,8 +96,8 @@ func allowed(pkgDir, imp string) bool {
 		return sharedTarget(target)
 	}
 
-	if hostdMayImport(parts[1], target) {
-		return true
+	if parts[1] == "daemon" && !sharedTarget(target) {
+		return daemonMayImport(pkgDir, target)
 	}
 
 	// A context package: internal/<ctx>/<domain|slice>. The domain and its
@@ -127,23 +128,63 @@ func sharedTarget(target string) bool {
 	return target == "contracts" || strings.HasPrefix(target, "internal/platform/")
 }
 
-// hostdMayImport: the daemon of a registered machine composes briefs and
-// commands with the hub's own functions (ADR 0022).
-//
-// INK-53 phase 3 split agents/domain into sub-packages; hostd names the ones it
-// uses and nothing else (review, telemetry and the hook providers stay hub-only).
-func hostdMayImport(pkg, target string) bool {
-	if pkg != "hostd" {
-		return false
-	}
+// daemonPackages is the daemon of a registered machine (ADR 0022) split by
+// responsibility (INK-53 phase 7). Each package lists the sibling packages it
+// may import; the table is a DAG: spool, ledger and projects are leaves, and
+// the root package (internal/daemon) composes all of them.
+var daemonPackages = map[string][]string{
+	daemonSpool: {},
+	"ledger":    {},
+	"projects":  {},
+	"questions": {daemonSpool},
+	"missions":  {"ledger", "projects", daemonSpool},
+	"branches":  {"ledger", "missions", "projects", daemonSpool},
+}
 
-	switch target {
-	case agentsDomain + "/activity", agentsDomain + "/mission", agentsDomain + "/observed",
-		agentsDomain + "/profiles", agentsDomain + "/rex", agentsDomain + "/runtime":
+const daemonSpool = "spool"
+
+// daemonAgentsDomain are the only daemon packages that may use the hub's
+// agents domain (ADR 0022: they compose launch requests and the wake prompt),
+// and daemonAgentsPackages the only sub-packages of it they may use (INK-53
+// phase 3: review, telemetry and the hook providers stay hub-only).
+var daemonAgentsDomain = map[string]bool{
+	machineDaemon:               true,
+	machineDaemon + "/missions": true,
+}
+
+var daemonAgentsPackages = map[string]bool{
+	agentsDomain + "/activity": true, agentsDomain + "/mission": true, agentsDomain + "/observed": true,
+	agentsDomain + "/profiles": true, agentsDomain + "/rex": true, agentsDomain + "/runtime": true,
+}
+
+// daemonMayImport: a daemon package imports the platform and contracts freely,
+// the agents domain only where daemonAgentsDomain names it, and sibling daemon
+// packages only along daemonPackages. Nothing else of the hub.
+func daemonMayImport(pkgDir, target string) bool {
+	if sharedTarget(target) {
 		return true
 	}
 
-	return false
+	if strings.HasPrefix(target, agentsDomain) {
+		return daemonAgentsDomain[pkgDir] && daemonAgentsPackages[target]
+	}
+
+	sub, ok := strings.CutPrefix(target, machineDaemon+"/")
+	if !ok || strings.Contains(sub, "/") {
+		return false
+	}
+
+	if _, known := daemonPackages[sub]; !known {
+		return false
+	}
+
+	if pkgDir == machineDaemon {
+		return true
+	}
+
+	self, _ := strings.CutPrefix(pkgDir, machineDaemon+"/")
+
+	return slices.Contains(daemonPackages[self], sub)
 }
 
 // moduleMayImport: a context module imports its own context's packages (slices
@@ -183,19 +224,42 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"platform to a context":    {"internal/platform/bus", module + "internal/inbox/domain", false},
 		"platform to contracts":    {"internal/platform/bus", module + "contracts", true},
 		"anything to the std lib":  {"internal/inbox/domain", "encoding/json", true},
-		"host daemon to platform":  {hostDaemon, module + "internal/platform/hostpb", true},
-		"host daemon to hub":       {hostDaemon, module + "internal/hosts/domain", false},
-		"host daemon to agents":    {hostDaemon, module + agentsDomain + "/mission", true},
-		"host daemon to rex":       {hostDaemon, module + agentsDomain + "/rex", true},
-		"host daemon to review":    {hostDaemon, module + agentsDomain + "/review", false},
-		"host daemon to telemetry": {hostDaemon, module + agentsDomain + "/telemetry", false},
-		"host daemon to old root":  {hostDaemon, module + agentsDomain, false},
-		"host daemon to a slice":   {hostDaemon, module + "internal/agents/dispatchmission", false},
-		"hub to host daemon":       {"internal/hosts/hostlink", module + hostDaemon, false},
-		"branch to hosts domain":   {sliceRelayBranch, module + "internal/hosts/domain", true},
-		"branch to agents domain":  {sliceRelayBranch, module + agentsDomain + "/mission", false},
-		"branch to dispatch":       {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
-		"app to everything":        {"internal/app", module + sliceAskQuestion, true},
+		"host daemon to platform":  {machineDaemon, module + "internal/platform/hostpb", true},
+		"host daemon to hub":       {machineDaemon, module + "internal/hosts/domain", false},
+		"host daemon to agents":    {machineDaemon, module + agentsDomain + "/mission", true},
+		"host daemon to rex":       {machineDaemon, module + agentsDomain + "/rex", true},
+		"host daemon to review":    {machineDaemon, module + agentsDomain + "/review", false},
+		"host daemon to telemetry": {machineDaemon, module + agentsDomain + "/telemetry", false},
+		"host daemon to old root":  {machineDaemon, module + agentsDomain, false},
+		"host daemon to a slice":   {machineDaemon, module + "internal/agents/dispatchmission", false},
+		// INK-53 phase 7: the machine daemon is split; its packages form a DAG.
+		"daemon root to spool":       {machineDaemon, module + machineDaemon + "/spool", true},
+		"daemon root to missions":    {machineDaemon, module + machineDaemon + "/missions", true},
+		"spool to ledger":            {machineDaemon + "/spool", module + machineDaemon + "/ledger", false},
+		"ledger to missions":         {machineDaemon + "/ledger", module + machineDaemon + "/missions", false},
+		"ledger to root":             {machineDaemon + "/ledger", module + machineDaemon, false},
+		"projects to missions":       {machineDaemon + "/projects", module + machineDaemon + "/missions", false},
+		"questions to spool":         {machineDaemon + "/questions", module + machineDaemon + "/spool", true},
+		"questions to missions":      {machineDaemon + "/questions", module + machineDaemon + "/missions", false},
+		"missions to spool":          {machineDaemon + "/missions", module + machineDaemon + "/spool", true},
+		"missions to ledger":         {machineDaemon + "/missions", module + machineDaemon + "/ledger", true},
+		"missions to questions":      {machineDaemon + "/missions", module + machineDaemon + "/questions", false},
+		"missions to branches":       {machineDaemon + "/missions", module + machineDaemon + "/branches", false},
+		"branches to missions":       {machineDaemon + "/branches", module + machineDaemon + "/missions", true},
+		"branches to questions":      {machineDaemon + "/branches", module + machineDaemon + "/questions", false},
+		"unknown daemon package":     {machineDaemon, module + machineDaemon + "/nothing", false},
+		"missions to agents runtime": {machineDaemon + "/missions", module + agentsDomain + "/runtime", true},
+		"missions to agents review":  {machineDaemon + "/missions", module + agentsDomain + "/review", false},
+		"spool to agents domain":     {machineDaemon + "/spool", module + agentsDomain + "/runtime", false},
+		"questions to agents domain": {machineDaemon + "/questions", module + agentsDomain + "/runtime", false},
+		"branches to agents domain":  {machineDaemon + "/branches", module + agentsDomain + "/runtime", false},
+		"daemon part to hub":         {machineDaemon + "/missions", module + "internal/hosts/domain", false},
+		"daemon part to platform":    {machineDaemon + "/spool", module + "internal/platform/hostpb", true},
+		"hub to host daemon":         {"internal/hosts/hostlink", module + machineDaemon, false},
+		"branch to hosts domain":     {sliceRelayBranch, module + "internal/hosts/domain", true},
+		"branch to agents domain":    {sliceRelayBranch, module + agentsDomain + "/runtime", false},
+		"branch to dispatch":         {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
+		"app to everything":          {"internal/app", module + sliceAskQuestion, true},
 		// INK-53 phase 1: a context's module wires its own slices and nothing else.
 		"module to own slice":           {inboxModule, module + sliceAskQuestion, true},
 		"module to own domain":          {inboxModule, module + "internal/inbox/domain", true},
@@ -268,7 +332,7 @@ func TestArch_OnlyRelayBranchWritesToGitHub(t *testing.T) {
 			}
 
 			rel, _ := filepath.Rel(root, path)
-			if rel = filepath.ToSlash(rel); strings.HasPrefix(rel, hostDaemon+"/") {
+			if rel = filepath.ToSlash(rel); strings.HasPrefix(rel, machineDaemon+"/") {
 				return nil
 			}
 
