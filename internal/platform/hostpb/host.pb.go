@@ -1,6 +1,6 @@
 // The link between inkd and a registered machine (ADR 0022). The machine dials;
 // the hub answers on a port of its own. Messages only: the rules are in
-// internal/hosts and internal/daemon.
+// internal/hosts and internal/hostd.
 //
 // Fields are only added. A change that an older daemon cannot read raises the
 // protocol number (internal/platform/grpcapi). `just proto` writes the Go code.
