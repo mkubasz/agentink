@@ -70,6 +70,7 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
 	stewardchat "github.com/mkubasz/agentink/internal/steward/chat"
 	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
+	stewardmodule "github.com/mkubasz/agentink/internal/steward/module"
 	"github.com/mkubasz/agentink/internal/web"
 	worldsdomain "github.com/mkubasz/agentink/internal/worlds/domain"
 	"github.com/mkubasz/agentink/internal/worlds/selectworld"
@@ -112,6 +113,7 @@ type App struct {
 	scoutHandler         *scoutmanage.Handler
 	stewardVault         *stewarddomain.Vault
 	stewardHandler       *stewardchat.Handler
+	stewardModule        *stewardmodule.Module
 	knowledgeStore       *knowledgedomain.Store
 	knowledgeHandler     *knowledgemanage.Handler
 	knowledgeAuto        *knowledgeAutoWorker
@@ -600,6 +602,7 @@ func (a *App) wireOptionalWorkers() {
 			}
 		},
 	})
+	a.stewardModule = stewardmodule.New(stewardmodule.Deps{Handler: a.stewardHandler, Guard: a.launchGuard})
 }
 
 func (a *App) maxActiveMissions() int {
@@ -684,7 +687,7 @@ func (a *App) routes() {
 	a.mux.Handle("POST /v1/questions/{id}/retry-delivery", http.HandlerFunc(a.handleRetryDelivery))
 	a.registerWorkflowWriteRoutes(a.mux, false)
 	a.registerScoutWriteRoutes(a.mux, false)
-	a.registerStewardRoutes(a.mux, false)
+	a.stewardModule.RegisterRoutes(a.mux)
 	a.registerDecisionAnalyticsRoutes(a.mux, false)
 	a.knowledgeModule.RegisterRoutes(a.mux)
 	a.ordersModule.RegisterRoutes(a.mux)
@@ -710,7 +713,7 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/questions/{id}/retry-delivery", a.launchGuard(http.HandlerFunc(a.handleRetryDelivery)))
 	a.registerWorkflowWriteRoutes(a.webMux, true)
 	a.registerScoutWriteRoutes(a.webMux, true)
-	a.registerStewardRoutes(a.webMux, true)
+	a.stewardModule.RegisterGuardedRoutes(a.webMux)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
 	a.knowledgeModule.RegisterGuardedRoutes(a.webMux)
 	a.ordersModule.RegisterGuardedRoutes(a.webMux)
@@ -771,24 +774,6 @@ func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
 	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/start", wrap(a.scoutHandler.HandleStartSandbox))
 	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/stop", wrap(a.scoutHandler.HandleStopSandbox))
 	mux.Handle("PUT /v1/scout/expeditions/{id}/sandbox/file", wrap(a.scoutHandler.HandleSaveSandboxFile))
-}
-
-func (a *App) registerStewardRoutes(mux *http.ServeMux, guard bool) {
-	wrap := func(h http.HandlerFunc) http.Handler {
-		if guard {
-			return a.launchGuard(h)
-		}
-
-		return h
-	}
-
-	mux.Handle("GET /v1/steward/config", http.HandlerFunc(a.stewardHandler.HandleGetConfig))
-	mux.Handle("PUT /v1/steward/config", wrap(a.stewardHandler.HandleUpdateConfig))
-	mux.Handle("PUT /v1/steward/providers/{id}", wrap(a.stewardHandler.HandleUpsertProvider))
-	mux.Handle("DELETE /v1/steward/providers/{id}", wrap(a.stewardHandler.HandleDeleteProvider))
-	mux.Handle("POST /v1/steward/test", wrap(a.stewardHandler.HandleTestProvider))
-	mux.Handle("POST /v1/steward/chat", wrap(a.stewardHandler.HandleChat))
-	mux.Handle("POST /v1/steward/sessions/{id}/close", wrap(a.stewardHandler.HandleCloseSession))
 }
 
 func (a *App) registerSharedRoutes(mux *http.ServeMux) {
@@ -892,20 +877,20 @@ func (a *App) Close() error {
 			errs = append(errs, err)
 		}
 
-		if a.ordersModule != nil {
-			if err := a.ordersModule.Close(); err != nil {
-				errs = append(errs, err)
-			}
-		}
-
 		if a.knowledgeModule != nil {
 			if err := a.knowledgeModule.Close(); err != nil {
 				errs = append(errs, err)
 			}
 		}
 
-		if a.stewardHandler != nil {
-			if err := a.stewardHandler.Close(); err != nil {
+		if a.ordersModule != nil {
+			if err := a.ordersModule.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+
+		if a.stewardModule != nil {
+			if err := a.stewardModule.Close(); err != nil {
 				errs = append(errs, err)
 			}
 		}

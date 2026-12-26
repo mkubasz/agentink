@@ -174,6 +174,8 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"orders module to steward":      {"internal/orders/module", module + "internal/steward/domain", false},
 		"knowledge module to own slice": {"internal/knowledge/module", module + "internal/knowledge/manage", true},
 		"knowledge module to agents":    {"internal/knowledge/module", module + "internal/agents/domain", false},
+		"steward module to own slice":   {"internal/steward/module", module + "internal/steward/chat", true},
+		"steward module to orders":      {"internal/steward/module", module + "internal/orders/manage", false},
 		"slice to own module":           {sliceAskQuestion, module + inboxModule, false},
 		"domain to own module":          {"internal/inbox/domain", module + inboxModule, false},
 		// INK-50: drivers and state stores are adapters of the sandboxes
