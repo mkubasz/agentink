@@ -127,7 +127,29 @@ func goldenTypes() []struct {
 }
 
 func fill(v reflect.Value) {
-	switch v.Kind() {
+	if fillScalar(v) {
+		return
+	}
+
+	switch v.Kind() { //nolint:exhaustive // only the kinds the wire types use
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fill(v.Elem())
+	case reflect.Slice:
+		fillSlice(v)
+	case reflect.Map:
+		fillMap(v)
+	case reflect.Struct:
+		fillStruct(v)
+	default:
+		if v.Kind() == reflect.Interface {
+			v.Set(reflect.ValueOf("x"))
+		}
+	}
+}
+
+func fillScalar(v reflect.Value) bool {
+	switch v.Kind() { //nolint:exhaustive // only the kinds the wire types use
 	case reflect.String:
 		v.SetString("x")
 	case reflect.Bool:
@@ -138,66 +160,85 @@ func fill(v reflect.Value) {
 		v.SetUint(1)
 	case reflect.Float32, reflect.Float64:
 		v.SetFloat(1.5)
-	case reflect.Ptr:
-		v.Set(reflect.New(v.Type().Elem()))
-		fill(v.Elem())
-	case reflect.Slice:
-		if v.Type() == reflect.TypeOf(json.RawMessage(nil)) {
-			v.Set(reflect.ValueOf(json.RawMessage(`{"k":1}`)))
-			return
-		}
-		s := reflect.MakeSlice(v.Type(), 1, 1)
-		fill(s.Index(0))
-		v.Set(s)
-	case reflect.Map:
-		m := reflect.MakeMap(v.Type())
-		k := reflect.New(v.Type().Key()).Elem()
-		fill(k)
-		e := reflect.New(v.Type().Elem()).Elem()
-		fill(e)
-		m.SetMapIndex(k, e)
-		v.Set(m)
-	case reflect.Interface:
-		v.Set(reflect.ValueOf("x"))
-	case reflect.Struct:
-		if v.Type() == reflect.TypeOf(time.Time{}) {
-			v.Set(reflect.ValueOf(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)))
-			return
-		}
-		for i := 0; i < v.NumField(); i++ {
-			if v.Type().Field(i).IsExported() {
-				fill(v.Field(i))
-			}
+	default:
+		return false
+	}
+
+	return true
+}
+
+func fillSlice(v reflect.Value) {
+	if v.Type() == reflect.TypeFor[json.RawMessage]() {
+		v.Set(reflect.ValueOf(json.RawMessage(`{"k":1}`)))
+
+		return
+	}
+
+	s := reflect.MakeSlice(v.Type(), 1, 1)
+	fill(s.Index(0))
+	v.Set(s)
+}
+
+func fillMap(v reflect.Value) {
+	m := reflect.MakeMap(v.Type())
+	k := reflect.New(v.Type().Key()).Elem()
+	fill(k)
+
+	e := reflect.New(v.Type().Elem()).Elem()
+	fill(e)
+	m.SetMapIndex(k, e)
+	v.Set(m)
+}
+
+func fillStruct(v reflect.Value) {
+	if v.Type() == reflect.TypeFor[time.Time]() {
+		v.Set(reflect.ValueOf(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)))
+
+		return
+	}
+
+	for i := range v.NumField() {
+		if v.Type().Field(i).IsExported() {
+			fill(v.Field(i))
 		}
 	}
 }
 
 func TestTypes_Golden(t *testing.T) {
+	t.Parallel()
+
 	var out bytes.Buffer
+
 	for _, gt := range goldenTypes() {
 		zero, err := json.Marshal(gt.zero)
 		if err != nil {
 			t.Fatalf("%s zero: %v", gt.name, err)
 		}
+
 		pv := reflect.New(reflect.TypeOf(gt.zero))
 		fill(pv.Elem())
+
 		full, err := json.Marshal(pv.Interface())
 		if err != nil {
 			t.Fatalf("%s filled: %v", gt.name, err)
 		}
+
 		out.WriteString(gt.name + " zero   " + string(zero) + "\n")
 		out.WriteString(gt.name + " filled " + string(full) + "\n")
 	}
+
 	const path = "testdata/types.golden.json"
 	if *updateTypes {
 		if err := os.WriteFile(path, out.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	want, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(want, out.Bytes()) {
 		t.Fatalf("wire JSON of the api types changed; see %s", path)
 	}
