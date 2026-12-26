@@ -8,7 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/observed"
+	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	"github.com/mkubasz/agentink/internal/agents/domain/rex"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -29,10 +33,10 @@ const (
 func (h *Handler) Register(ctx context.Context, req api.RegisterMissionRequest) (api.RegisterMissionResponse, error) {
 	agent := strings.ToLower(strings.TrimSpace(req.Agent))
 	if agent == "" {
-		return api.RegisterMissionResponse{}, fmt.Errorf("%w: agent is required", domain.ErrUnknownProfile)
+		return api.RegisterMissionResponse{}, fmt.Errorf("%w: agent is required", runtime.ErrUnknownProfile)
 	}
 
-	if err := domain.ValidateTarget(agent); err != nil {
+	if err := runtime.ValidateTarget(agent); err != nil {
 		return api.RegisterMissionResponse{}, err
 	}
 
@@ -71,11 +75,11 @@ func (h *Handler) Register(ctx context.Context, req api.RegisterMissionRequest) 
 	// or ad-hoc timeline run that is not a tracked mission), never create a duplicate
 	// external mission for it.
 	if missionID != "" {
-		return api.RegisterMissionResponse{}, domain.ErrMissionNotFound
+		return api.RegisterMissionResponse{}, runtime.ErrMissionNotFound
 	}
 
 	if event == api.ActivitySessionEnd {
-		return api.RegisterMissionResponse{}, domain.ErrMissionNotFound
+		return api.RegisterMissionResponse{}, runtime.ErrMissionNotFound
 	}
 
 	return h.registerNewLocked(ctx, req, missionID, agent, sessionID, rtKind, handleData, start)
@@ -102,7 +106,7 @@ func (h *Handler) lookupRegisteredMission(missionID, agent, sessionID string) (a
 }
 
 func (h *Handler) isUnchangedRunning(existing api.MissionView, sessionID string, req api.RegisterMissionRequest) bool {
-	if existing.Status != domain.MissionStatusRunning {
+	if existing.Status != mission.MissionStatusRunning {
 		return false
 	}
 
@@ -133,16 +137,16 @@ func (h *Handler) registerExistingLocked(
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	streamProj := domain.StreamProject(existing.Project)
+	streamProj := mission.StreamProject(existing.Project)
 
-	if domain.IsTerminalMissionStatus(existing.Status) {
+	if mission.IsTerminalMissionStatus(existing.Status) {
 		// Only reopen a closed/finished/stopped mission on explicit SessionStart
 		// (or an untagged register call), never on a late stale PostToolUse hook.
 		if h.closingLocked(existing) || (event != "" && event != api.ActivitySessionStart) {
 			return asItIs(existing), nil
 		}
 
-		reopenData := domain.MissionReopenedData{
+		reopenData := mission.MissionReopenedData{
 			MissionID:      existing.MissionID,
 			RuntimeKind:    rtKind,
 			Handle:         handleData,
@@ -151,7 +155,7 @@ func (h *Handler) registerExistingLocked(
 			Model:          strings.TrimSpace(req.Model),
 			Reason:         "reconnected via agent hook",
 		}
-		if err := h.publish(pubCtx, streamProj, existing.MissionID, domain.EventMissionReopened, reopenData); err != nil {
+		if err := h.publish(pubCtx, streamProj, existing.MissionID, mission.EventMissionReopened, reopenData); err != nil {
 			return api.RegisterMissionResponse{}, err
 		}
 
@@ -166,7 +170,7 @@ func (h *Handler) registerExistingLocked(
 	needsUpdate := (sessionID != "" && existing.AgentSessionID != sessionID) ||
 		(len(handleData) > 0 && handleData["rex_block"] != existing.Handle["rex_block"])
 	if needsUpdate {
-		runData := domain.MissionRunningData{
+		runData := mission.MissionRunningData{
 			MissionID:      existing.MissionID,
 			RuntimeKind:    rtKind,
 			Handle:         handleData,
@@ -177,7 +181,7 @@ func (h *Handler) registerExistingLocked(
 			runData.Handle = existing.Handle
 		}
 
-		if err := h.publish(pubCtx, streamProj, existing.MissionID, domain.EventMissionRunning, runData); err != nil {
+		if err := h.publish(pubCtx, streamProj, existing.MissionID, mission.EventMissionRunning, runData); err != nil {
 			return api.RegisterMissionResponse{}, err
 		}
 	}
@@ -224,12 +228,12 @@ func (h *Handler) registerNewLocked(
 		projSlug = h.matchProjectByCwd(cwd)
 	}
 
-	streamProj := domain.StreamProject(projSlug)
+	streamProj := mission.StreamProject(projSlug)
 
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	queued := domain.MissionQueuedData{
+	queued := mission.MissionQueuedData{
 		MissionID:      id,
 		Project:        projSlug,
 		Cwd:            cwd,
@@ -240,11 +244,11 @@ func (h *Handler) registerNewLocked(
 		RuntimeKind:    rtKind,
 		AgentSessionID: sessionID,
 	}
-	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionQueued, queued); err != nil {
+	if err := h.publish(pubCtx, streamProj, id, mission.EventMissionQueued, queued); err != nil {
 		return api.RegisterMissionResponse{}, err
 	}
 
-	running := domain.MissionRunningData{
+	running := mission.MissionRunningData{
 		MissionID:      id,
 		RuntimeKind:    rtKind,
 		Handle:         handleData,
@@ -252,7 +256,7 @@ func (h *Handler) registerNewLocked(
 		StartCommit:    start.Head,
 		StartDirty:     start.Dirty,
 	}
-	if err := h.publish(pubCtx, streamProj, id, domain.EventMissionRunning, running); err != nil {
+	if err := h.publish(pubCtx, streamProj, id, mission.EventMissionRunning, running); err != nil {
 		return api.RegisterMissionResponse{}, err
 	}
 
@@ -278,7 +282,7 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 	defer release()
 
 	m, ok := h.missions.Get(missionID)
-	if err := domain.DecideReopen(m, ok, h.enableLaunch, h.runtime != nil); err != nil {
+	if err := mission.DecideReopen(m, ok, h.enableLaunch, h.runtime != nil); err != nil {
 		return api.MissionView{}, err
 	}
 
@@ -294,7 +298,7 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 
 	prompt := h.reopenPrompt(ctx, profCfg, proj, m, cwd, req.Prompt)
 
-	prof, argv, env, err := h.profiles.BuildCommandWithOptions(m.Profile, m.Model, m.Effort, prompt, domain.CommandOptions{
+	prof, argv, env, err := h.profiles.BuildCommandWithOptions(m.Profile, m.Model, m.Effort, prompt, profiles.CommandOptions{
 		SkipPermissions: req.SkipPermissions,
 		ResumeSessionID: m.AgentSessionID,
 	})
@@ -302,7 +306,7 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 		return api.MissionView{}, err
 	}
 
-	streamProj := domain.StreamProject(m.Project)
+	streamProj := mission.StreamProject(m.Project)
 	title := missionWindowTitle(m.Project, m.SpecID, prof.ID)
 
 	if err := h.takeFolder(m.MissionID, cwd, req.ShareFolder); err != nil {
@@ -316,7 +320,7 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 		m.StartCommit, m.StartDirty = start.Head, start.Dirty
 	}
 
-	handle, err := h.runtime.Launch(ctx, domain.LaunchRequest{
+	handle, err := h.runtime.Launch(ctx, runtime.LaunchRequest{
 		MissionID: m.MissionID,
 		Project:   streamProj,
 		Cwd:       cwd,
@@ -332,18 +336,18 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 		return api.MissionView{}, h.reopenFailed(pubCtx, m, cwd, handle, err)
 	}
 
-	reopenData := domain.MissionReopenedData{
+	reopenData := mission.MissionReopenedData{
 		MissionID:      m.MissionID,
 		RuntimeKind:    handle.RuntimeKind,
 		Handle:         handle.Clone().Data,
 		AgentSessionID: m.AgentSessionID,
-		Reason:         domain.ReopenedByOwner,
+		Reason:         mission.ReopenedByOwner,
 		StartCommit:    m.StartCommit,
 		StartDirty:     m.StartDirty,
 	}
-	if err := h.publish(pubCtx, streamProj, m.MissionID, domain.EventMissionReopened, reopenData); err != nil {
+	if err := h.publish(pubCtx, streamProj, m.MissionID, mission.EventMissionReopened, reopenData); err != nil {
 		if stopErr := h.runtime.Stop(pubCtx, handle); stopErr != nil {
-			err = h.reopenFailed(pubCtx, m, cwd, handle, &domain.LaunchCutError{Err: errors.Join(err, stopErr)})
+			err = h.reopenFailed(pubCtx, m, cwd, handle, &runtime.LaunchCutError{Err: errors.Join(err, stopErr)})
 		}
 
 		return api.MissionView{}, err
@@ -365,10 +369,10 @@ func (h *Handler) reopenTarget(m api.MissionView, asked string) (api.Project, st
 
 	switch {
 	case m.Worktree == nil:
-	case errors.Is(err, domain.ErrInvalidCwd), err == nil && !gitworktree.Made(m.Worktree.Dir):
-		err = domain.ErrWorktreeMissing
+	case errors.Is(err, runtime.ErrInvalidCwd), err == nil && !gitworktree.Made(m.Worktree.Dir):
+		err = mission.ErrWorktreeMissing
 	case err == nil:
-		err = domain.CheckWorktree(domain.MissionQueuedData{Prompt: asked})
+		err = mission.CheckWorktree(mission.MissionQueuedData{Prompt: asked})
 	}
 
 	return proj, cwd, err
@@ -376,9 +380,9 @@ func (h *Handler) reopenTarget(m api.MissionView, asked string) (api.Project, st
 
 // reopenPrompt is what the owner adds for the agent, with the rules of its mission; it is
 // empty when they add nothing.
-func (h *Handler) reopenPrompt(ctx context.Context, prof domain.ProfileConfig, proj api.Project, m api.MissionView, cwd, asked string) string {
+func (h *Handler) reopenPrompt(ctx context.Context, prof profiles.ProfileConfig, proj api.Project, m api.MissionView, cwd, asked string) string {
 	prompt := strings.TrimSpace(asked)
-	if prompt == "" || domain.AgentOf([]string{prof.Binary}) == "" {
+	if prompt == "" || observed.AgentOf([]string{prof.Binary}) == "" {
 		return prompt
 	}
 
@@ -387,7 +391,7 @@ func (h *Handler) reopenPrompt(ctx context.Context, prof domain.ProfileConfig, p
 		workflow = m.Workflow
 	}
 
-	_, prompt, _ = h.composePrompt(ctx, prof, "", domain.MissionProtocolContext{
+	_, prompt, _ = h.composePrompt(ctx, prof, "", profiles.MissionProtocolContext{
 		ProjectName: proj.Name,
 		ProjectSlug: proj.Slug,
 		Cwd:         cwd,
@@ -402,27 +406,27 @@ func (h *Handler) reopenPrompt(ctx context.Context, prof domain.ProfileConfig, p
 // reopenFailed writes down a reopen that was cut after Rex was asked for the pane: its
 // agent may run, in a pane that nobody knows when handle is empty. A refused one leaves
 // the mission as it was.
-func (h *Handler) reopenFailed(ctx context.Context, m api.MissionView, cwd string, handle domain.LaunchHandle, launchErr error) error {
-	var cut *domain.LaunchCutError
+func (h *Handler) reopenFailed(ctx context.Context, m api.MissionView, cwd string, handle runtime.LaunchHandle, launchErr error) error {
+	var cut *runtime.LaunchCutError
 	if !errors.As(launchErr, &cut) {
 		return launchErr
 	}
 
-	streamProj := domain.StreamProject(m.Project)
+	streamProj := mission.StreamProject(m.Project)
 
 	// The old pane goes with it: it would answer for the new one.
-	if err := h.publish(ctx, streamProj, m.MissionID, domain.EventMissionReopened, domain.MissionReopenedData{
+	if err := h.publish(ctx, streamProj, m.MissionID, mission.EventMissionReopened, mission.MissionReopenedData{
 		MissionID: m.MissionID, RuntimeKind: h.runtime.Kind(), Handle: handle.Clone().Data, ClearHandle: true,
-		AgentSessionID: m.AgentSessionID, Reason: domain.ReopenedByOwner, StartCommit: m.StartCommit, StartDirty: m.StartDirty,
+		AgentSessionID: m.AgentSessionID, Reason: mission.ReopenedByOwner, StartCommit: m.StartCommit, StartDirty: m.StartDirty,
 	}); err != nil {
 		return errors.Join(launchErr, err)
 	}
 
 	end := gitrepo.ReadState(ctx, cwd)
 
-	if err := h.publish(ctx, streamProj, m.MissionID, domain.EventMissionFailed, domain.MissionFailedData{
+	if err := h.publish(ctx, streamProj, m.MissionID, mission.EventMissionFailed, mission.MissionFailedData{
 		MissionID: m.MissionID, Reason: launchErr.Error(), EndUnconfirmed: true,
-		EndState: domain.EndState{EndCommit: end.Head, EndDirty: end.Dirty},
+		EndState: mission.EndState{EndCommit: end.Head, EndDirty: end.Dirty},
 	}); err != nil {
 		return errors.Join(launchErr, err)
 	}
@@ -437,15 +441,15 @@ func (h *Handler) resolveHookHandle(ctx context.Context, req api.RegisterMission
 	server := strings.TrimSpace(req.RexServer)
 
 	if block == "" {
-		return domain.RuntimeKindExternal, nil
+		return runtime.RuntimeKindExternal, nil
 	}
 
-	if session != "" && domain.ValidateTarget(session) == nil && domain.ValidateTarget(block) == nil {
+	if session != "" && runtime.ValidateTarget(session) == nil && runtime.ValidateTarget(block) == nil {
 		data := map[string]string{
 			"rex_session": session,
 			"rex_block":   block,
 		}
-		if window != "" && domain.ValidateTarget(window) == nil {
+		if window != "" && runtime.ValidateTarget(window) == nil {
 			data["rex_window"] = window
 		}
 
@@ -453,10 +457,10 @@ func (h *Handler) resolveHookHandle(ctx context.Context, req api.RegisterMission
 			data["rex_server"] = server
 		}
 
-		return domain.RuntimeKindRex, data
+		return rex.RuntimeKindRex, data
 	}
 
-	if br, ok := h.runtime.(domain.BlockResolver); ok {
+	if br, ok := h.runtime.(runtime.BlockResolver); ok {
 		rctx, cancel := context.WithTimeout(ctx, resolveBlockTimeout)
 		defer cancel()
 
@@ -465,7 +469,7 @@ func (h *Handler) resolveHookHandle(ctx context.Context, req api.RegisterMission
 		}
 	}
 
-	return domain.RuntimeKindExternal, nil
+	return runtime.RuntimeKindExternal, nil
 }
 
 func (h *Handler) matchProjectByCwd(cwd string) string {

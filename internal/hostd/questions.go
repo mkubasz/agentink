@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/contracts"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -755,7 +755,7 @@ func (d *Daemon) answer(ctx context.Context, c *hostpb.Answers) Outcome {
 
 	out := Outcome{State: StateDone}
 	if c.GetMissionId() != "" {
-		out = d.missions.wake(ctx, c.GetMissionId(), domain.WakePrompt(c.GetBatchId(), c.GetRoundId(), waiting))
+		out = d.missions.wake(ctx, c.GetMissionId(), runtime.WakePrompt(c.GetBatchId(), c.GetRoundId(), waiting))
 	}
 
 	if out.State == StateDone {

@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/telemetry"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -68,7 +68,7 @@ func (a *App) missionChanges(ctx context.Context, repo missionRepo, mission api.
 
 // recordedChanges lists the paths of the record, each compared between its two
 // sides.
-func recordedChanges(ctx context.Context, repo missionRepo, mission api.MissionView, log agentsdomain.ChangeLog, resp *api.MissionChangesResponse) error {
+func recordedChanges(ctx context.Context, repo missionRepo, mission api.MissionView, log telemetry.ChangeLog, resp *api.MissionChangesResponse) error {
 	versions, err := repo.versions(ctx, mission, log)
 	if err != nil {
 		return err
@@ -106,7 +106,7 @@ func recordedChanges(ctx context.Context, repo missionRepo, mission api.MissionV
 			continue // it is again as it was
 		}
 
-		if row.Status == agentsdomain.ChangeAdded {
+		if row.Status == telemetry.ChangeAdded {
 			row.Base = ""
 		}
 
@@ -123,7 +123,7 @@ func recordedChanges(ctx context.Context, repo missionRepo, mission api.MissionV
 // nameLeftFiles says where the files are that the mission left on a branch the
 // folder is not on: the branch, or the commit when no branch has a name for it.
 // Their content is the one of that commit, not the one on disk.
-func nameLeftFiles(ctx context.Context, repo missionRepo, log *agentsdomain.ChangeLog, files []api.MissionChangedFile) error {
+func nameLeftFiles(ctx context.Context, repo missionRepo, log *telemetry.ChangeLog, files []api.MissionChangedFile) error {
 	left := map[string][]string{} // by commit
 
 	for _, f := range files {
@@ -159,7 +159,7 @@ const shortCommit = 7
 
 // recordedRows is what the record alone says about its paths, and the sides to
 // compare each between.
-func recordedRows(repo missionRepo, versions missionVersions, log *agentsdomain.ChangeLog) []api.MissionChangedFile {
+func recordedRows(repo missionRepo, versions missionVersions, log *telemetry.ChangeLog) []api.MissionChangedFile {
 	var rows []api.MissionChangedFile
 
 	budget := int64(maxUntrackedCountBytes)
@@ -180,9 +180,9 @@ func recordedRows(repo missionRepo, versions missionVersions, log *agentsdomain.
 			Evidence: p.Evidence, Shared: p.IsShared(), SHA256: p.SHA256,
 		}
 		row.Group, row.Why = log.Group(path)
-		row.ByAgent = row.Group == agentsdomain.ChangeGroupMission
+		row.ByAgent = row.Group == telemetry.ChangeGroupMission
 
-		if row.Group == agentsdomain.ChangeGroupBefore {
+		if row.Group == telemetry.ChangeGroupBefore {
 			row.Evidence, row.Shared = nil, false // the mission took back what it wrote
 		}
 
@@ -213,7 +213,7 @@ func (a *App) changesWithoutStart(ctx context.Context, repo missionRepo, mission
 		return fmt.Errorf("app: %w", err)
 	}
 
-	touched := agentsdomain.AgentTouchedPaths(records, filepath.Join(repo.Root, filepath.FromSlash(repo.Scope)), repo.Spellings(mission.Cwd)...)
+	touched := telemetry.AgentTouchedPaths(records, filepath.Join(repo.Root, filepath.FromSlash(repo.Scope)), repo.Spellings(mission.Cwd)...)
 
 	uncommitted, err := repo.uncommitted(ctx)
 	if err != nil {
@@ -234,10 +234,10 @@ func (a *App) changesWithoutStart(ctx context.Context, repo missionRepo, mission
 	}
 
 	for path, f := range files {
-		f.Group, f.Why = agentsdomain.ChangeGroupOther, agentsdomain.WhyUnknown
+		f.Group, f.Why = telemetry.ChangeGroupOther, telemetry.WhyUnknown
 
 		if touch := touched[path]; touch.Writes > 0 {
-			f.Group, f.Why, f.Evidence = agentsdomain.ChangeGroupMission, "", []string{agentsdomain.EvidenceHook}
+			f.Group, f.Why, f.Evidence = telemetry.ChangeGroupMission, "", []string{telemetry.EvidenceHook}
 			f.ByAgent, f.Writes, f.LastSeq, f.LastAt = true, touch.Writes, touch.LastSeq, &touch.LastAt
 		}
 
@@ -248,7 +248,7 @@ func (a *App) changesWithoutStart(ctx context.Context, repo missionRepo, mission
 }
 
 // compareUncommitted compares what git status names with HEAD.
-func (r missionRepo) compareUncommitted(ctx context.Context, entries []agentsdomain.GitStatusEntry) (map[string]api.MissionChangedFile, error) {
+func (r missionRepo) compareUncommitted(ctx context.Context, entries []telemetry.GitStatusEntry) (map[string]api.MissionChangedFile, error) {
 	var tracked []string
 
 	files := map[string]api.MissionChangedFile{}
@@ -278,7 +278,7 @@ func (r missionRepo) compareUncommitted(ctx context.Context, entries []agentsdom
 // compareWritten compares the agent's files with the start, whoever committed
 // them since. An untracked one is on disk, though the start had it under git: it
 // stays as git status lists it.
-func (r missionRepo) compareWritten(ctx context.Context, start string, touched map[string]agentsdomain.AgentTouch, files map[string]api.MissionChangedFile) error {
+func (r missionRepo) compareWritten(ctx context.Context, start string, touched map[string]telemetry.AgentTouch, files map[string]api.MissionChangedFile) error {
 	if start == "" || start == r.head {
 		return nil
 	}
@@ -317,7 +317,7 @@ func finishMissionChanges(ctx context.Context, resp *api.MissionChangesResponse,
 
 	slices.SortFunc(resp.Files, func(x, y api.MissionChangedFile) int {
 		return cmp.Or(
-			trueFirst(x.Group != agentsdomain.ChangeGroupBefore, y.Group != agentsdomain.ChangeGroupBefore),
+			trueFirst(x.Group != telemetry.ChangeGroupBefore, y.Group != telemetry.ChangeGroupBefore),
 			trueFirst(x.Critical, y.Critical),
 			trueFirst(len(x.UsedBy) > 0, len(y.UsedBy) > 0),
 			trueFirst(x.ByAgent, y.ByAgent),
@@ -342,7 +342,7 @@ func finishMissionChanges(ctx context.Context, resp *api.MissionChangesResponse,
 			f.Additions, f.Binary = countFileLines(filepath.Join(resp.Root, filepath.FromSlash(f.Path)), &budget)
 		}
 
-		if f.Group == agentsdomain.ChangeGroupBefore {
+		if f.Group == telemetry.ChangeGroupBefore {
 			continue
 		}
 

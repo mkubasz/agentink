@@ -18,7 +18,9 @@ import (
 
 	"github.com/mkubasz/agentink/contracts"
 	"github.com/mkubasz/agentink/internal/agents/cleanworktree"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/observed"
+	"github.com/mkubasz/agentink/internal/agents/domain/rex"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -61,7 +63,7 @@ type fixture struct {
 	t        *testing.T
 	bus      *bus.Bus
 	store    *eventlog.Store
-	missions *domain.Missions
+	missions *agentmission.Missions
 	mux      *http.ServeMux
 	looked   []string // the directories that were there at the last look
 	atLook   func()   // what else happens then
@@ -93,7 +95,7 @@ func newFixture(t *testing.T) *fixture {
 	git(t, repo, "add", "-A")
 	git(t, repo, "commit", "-q", "-m", "base")
 
-	f := &fixture{t: t, bus: bus.New(store, slog.New(slog.DiscardHandler)), store: store, missions: domain.NewMissions(), mux: http.NewServeMux(), repo: repo}
+	f := &fixture{t: t, bus: bus.New(store, slog.New(slog.DiscardHandler)), store: store, missions: agentmission.NewMissions(), mux: http.NewServeMux(), repo: repo}
 	f.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return f.missions.Apply(e) })
 
 	h := cleanworktree.New(cleanworktree.Options{Bus: f.bus, Missions: f.missions, LastLook: func(_ context.Context, m api.MissionView) {
@@ -114,7 +116,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
-	f.start(f.mission, f.own.Dir, &domain.MissionWorktree{Dir: f.own.Dir, Branch: f.own.Branch})
+	f.start(f.mission, f.own.Dir, &agentmission.MissionWorktree{Dir: f.own.Dir, Branch: f.own.Branch})
 
 	return f
 }
@@ -135,21 +137,21 @@ func (f *fixture) publish(id, eventType string, data any) {
 	}
 }
 
-func (f *fixture) start(id, cwd string, own *domain.MissionWorktree) {
+func (f *fixture) start(id, cwd string, own *agentmission.MissionWorktree) {
 	f.t.Helper()
 
-	f.publish(id, domain.EventMissionQueued, domain.MissionQueuedData{
-		MissionID: id, Project: testProject, Cwd: cwd, Profile: "claude", RuntimeKind: domain.RuntimeKindRex, Worktree: own,
+	f.publish(id, agentmission.EventMissionQueued, agentmission.MissionQueuedData{
+		MissionID: id, Project: testProject, Cwd: cwd, Profile: "claude", RuntimeKind: rex.RuntimeKindRex, Worktree: own,
 	})
-	f.publish(id, domain.EventMissionLaunching, domain.MissionLaunchingData{MissionID: id, RuntimeKind: domain.RuntimeKindRex})
-	f.publish(id, domain.EventMissionRunning, domain.MissionRunningData{
-		MissionID: id, RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{"rex_session": "s", "rex_block": "b-" + id},
+	f.publish(id, agentmission.EventMissionLaunching, agentmission.MissionLaunchingData{MissionID: id, RuntimeKind: rex.RuntimeKindRex})
+	f.publish(id, agentmission.EventMissionRunning, agentmission.MissionRunningData{
+		MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{"rex_session": "s", "rex_block": "b-" + id},
 	})
 }
 
 func (f *fixture) stop(id string, unconfirmed bool) {
 	f.t.Helper()
-	f.publish(id, domain.EventMissionStopped, domain.MissionStoppedData{MissionID: id, EndUnconfirmed: unconfirmed})
+	f.publish(id, agentmission.EventMissionStopped, agentmission.MissionStoppedData{MissionID: id, EndUnconfirmed: unconfirmed})
 }
 
 func newEnded(t *testing.T) *fixture {
@@ -204,13 +206,13 @@ func (f *fixture) gone() bool {
 }
 
 // events are the removals in the log; each is valid by the contract.
-func (f *fixture) events() []domain.MissionWorktreeRemovedData {
+func (f *fixture) events() []agentmission.MissionWorktreeRemovedData {
 	f.t.Helper()
 
-	var out []domain.MissionWorktreeRemovedData
+	var out []agentmission.MissionWorktreeRemovedData
 
 	if err := f.store.ReplayAll(func(e eventlog.Envelope) error {
-		if e.Type != domain.EventMissionWorktreeRemoved {
+		if e.Type != agentmission.EventMissionWorktreeRemoved {
 			return nil
 		}
 
@@ -223,7 +225,7 @@ func (f *fixture) events() []domain.MissionWorktreeRemovedData {
 			f.t.Errorf("the event breaks the contract: %v", err)
 		}
 
-		var d domain.MissionWorktreeRemovedData
+		var d agentmission.MissionWorktreeRemovedData
 		if err := json.Unmarshal(e.Data, &d); err != nil {
 			return err
 		}
@@ -243,7 +245,7 @@ func TestRemove_EndedMission(t *testing.T) {
 
 	f := newEnded(t)
 	head := git(t, f.repo, "rev-parse", "HEAD")
-	write(t, filepath.Join(f.own.Dir, ".agents", "hooks.json"), `{"`+domain.AgyHookGroup+`":{}}`) // the hub's own
+	write(t, filepath.Join(f.own.Dir, ".agents", "hooks.json"), `{"`+observed.AgyHookGroup+`":{}}`) // the hub's own
 
 	if err := gitworktree.Exclude(f.own.Dir, ".agents/hooks.json"); err != nil {
 		t.Fatal(err)
@@ -258,8 +260,8 @@ func TestRemove_EndedMission(t *testing.T) {
 		t.Errorf("worktree = %+v, gone %v, want %+v", got.Worktree, f.gone(), want)
 	}
 
-	event := domain.MissionWorktreeRemovedData{MissionID: f.mission, Dir: f.own.Dir, Branch: f.own.Branch, BranchDeleted: true, Commit: head}
-	if events := f.events(); !reflect.DeepEqual(events, []domain.MissionWorktreeRemovedData{event}) {
+	event := agentmission.MissionWorktreeRemovedData{MissionID: f.mission, Dir: f.own.Dir, Branch: f.own.Branch, BranchDeleted: true, Commit: head}
+	if events := f.events(); !reflect.DeepEqual(events, []agentmission.MissionWorktreeRemovedData{event}) {
 		t.Errorf("events = %+v, want %+v", events, event)
 	}
 
@@ -286,7 +288,7 @@ func TestRemove_WorkInIt(t *testing.T) {
 	write(t, filepath.Join(f.own.Dir, ignoredFile), "ignored\n")
 
 	want := []api.WorktreeReason{
-		{Reason: domain.KeptForUncommitted, Count: 1}, {Reason: domain.KeptForUntracked, Count: 1}, {Reason: domain.KeptForUnmerged, Count: 1},
+		{Reason: agentmission.KeptForUncommitted, Count: 1}, {Reason: agentmission.KeptForUntracked, Count: 1}, {Reason: agentmission.KeptForUnmerged, Count: 1},
 	}
 
 	for _, query := range []string{"", "?ignored=ok"} {
@@ -301,22 +303,22 @@ func TestRemove_AgentMayStillRun(t *testing.T) {
 
 	f := newFixture(t)
 
-	if got := f.refused("").Reasons; !reflect.DeepEqual(got, []api.WorktreeReason{{Reason: domain.KeptForLiveMission, MissionID: f.mission}}) {
+	if got := f.refused("").Reasons; !reflect.DeepEqual(got, []api.WorktreeReason{{Reason: agentmission.KeptForLiveMission, MissionID: f.mission}}) {
 		t.Errorf("a live mission: %+v", got)
 	}
 
 	f.stop(f.mission, true)
 
-	if got := f.refused("").Reasons; !reflect.DeepEqual(got, []api.WorktreeReason{{Reason: domain.KeptForUnconfirmedEnd, MissionID: f.mission}}) {
+	if got := f.refused("").Reasons; !reflect.DeepEqual(got, []api.WorktreeReason{{Reason: agentmission.KeptForUnconfirmedEnd, MissionID: f.mission}}) {
 		t.Errorf("an end that nobody confirmed: %+v", got)
 	}
 
-	f.publish(f.mission, domain.EventMissionEndConfirmed, domain.MissionEndConfirmedData{MissionID: f.mission, By: domain.EndConfirmedByOwner})
+	f.publish(f.mission, agentmission.EventMissionEndConfirmed, agentmission.MissionEndConfirmedData{MissionID: f.mission, By: agentmission.EndConfirmedByOwner})
 
 	guest := eventlog.NewID(time.Now())
 	f.start(guest, filepath.Join(f.own.Dir, "sub"), nil)
 
-	if got := f.refused("").Reasons; !reflect.DeepEqual(got, []api.WorktreeReason{{Reason: domain.KeptForLiveMission, MissionID: guest}}) {
+	if got := f.refused("").Reasons; !reflect.DeepEqual(got, []api.WorktreeReason{{Reason: agentmission.KeptForLiveMission, MissionID: guest}}) {
 		t.Errorf("another mission in the directory: %+v", got)
 	}
 
@@ -414,7 +416,7 @@ func TestRemove_HooksOfOthersCount(t *testing.T) {
 	t.Parallel()
 
 	f := newEnded(t)
-	write(t, filepath.Join(f.own.Dir, ".agents", "hooks.json"), `{"`+domain.AgyHookGroup+`":{},"mine":{}}`)
+	write(t, filepath.Join(f.own.Dir, ".agents", "hooks.json"), `{"`+observed.AgyHookGroup+`":{},"mine":{}}`)
 
 	if err := gitworktree.Exclude(f.own.Dir, ".agents/hooks.json"); err != nil {
 		t.Fatal(err)
@@ -432,7 +434,7 @@ func TestRemove_GitRefuses(t *testing.T) {
 	git(t, f.repo, "worktree", "lock", "--reason", "KEPT BY HAND", f.own.Dir)
 
 	got := f.refused("").Reasons
-	if len(got) != 1 || got[0].Reason != domain.KeptByGit || !strings.Contains(got[0].Detail, "KEPT BY HAND") {
+	if len(got) != 1 || got[0].Reason != agentmission.KeptByGit || !strings.Contains(got[0].Detail, "KEPT BY HAND") {
 		t.Errorf("reasons = %+v, want git's own words", got)
 	}
 }

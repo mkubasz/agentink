@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/mkubasz/agentink"
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/observed"
 	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	"github.com/mkubasz/agentink/internal/specflow/syncskills"
 )
@@ -91,11 +91,11 @@ func (c *cli) syncAgentHooks(scope, root string, targets []syncskills.TargetResu
 	for _, t := range targets {
 		switch {
 		case scope == syncskills.ScopeGlobal && t.Agent == "claude":
-			_, _ = agentsdomain.InstallClaudeGlobalHooks(root, inkBin, dryRun)
+			_, _ = observed.InstallClaudeGlobalHooks(root, inkBin, dryRun)
 		case scope == syncskills.ScopeGlobal && t.Agent == "pi":
-			_, _ = agentsdomain.InstallPiGlobalHooks(root, inkBin, dryRun)
+			_, _ = observed.InstallPiGlobalHooks(root, inkBin, dryRun)
 		case scope == syncskills.ScopeProject && (t.Agent == "agents" || t.Agent == "agy"):
-			_, _ = agentsdomain.InstallAgyProjectHooks(root, inkBin, dryRun)
+			_, _ = observed.InstallAgyProjectHooks(root, inkBin, dryRun)
 		}
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 	"github.com/mkubasz/agentink/internal/platform/plaintext"
@@ -61,10 +61,10 @@ type moduleLine struct {
 // moduleContext describes the project's marked modules, and the paths in other
 // projects they depend on, for a mission prompt. It never fails: what cannot be
 // read in time is left out and named in the warnings.
-func (a *App) moduleContext(ctx context.Context, project string) agentsdomain.ModuleContext {
+func (a *App) moduleContext(ctx context.Context, project string) profiles.ModuleContext {
 	modules := markedModules(a.modules.Get(project).Modules)
 	if len(modules) == 0 {
-		return agentsdomain.ModuleContext{}
+		return profiles.ModuleContext{}
 	}
 
 	suppliers, warnings := a.readSuppliers(ctx, modules)
@@ -84,7 +84,7 @@ func (a *App) moduleContext(ctx context.Context, project string) agentsdomain.Mo
 
 	brief, _ := moduleBlock(project, moduleLines(modules, suppliers))
 
-	return agentsdomain.ModuleContext{Full: full, Brief: brief, Remote: remote, Warnings: warnings}
+	return profiles.ModuleContext{Full: full, Brief: brief, Remote: remote, Warnings: warnings}
 }
 
 // markedModules keeps the modules with something to say, the important ones

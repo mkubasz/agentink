@@ -15,7 +15,10 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/contracts"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/review"
+	"github.com/mkubasz/agentink/internal/agents/domain/rex"
 	"github.com/mkubasz/agentink/internal/agents/reviewchanges"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
@@ -43,11 +46,11 @@ type fakeAgent struct {
 }
 
 // FolderHolder is who keeps the agent of an ended mission from starting.
-func (f *fakeAgent) FolderHolder(string) (domain.Holder, bool) {
+func (f *fakeAgent) FolderHolder(string) (agentmission.Holder, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	return domain.Holder{MissionID: f.holder}, f.holder != ""
+	return agentmission.Holder{MissionID: f.holder}, f.holder != ""
 }
 
 func (f *fakeAgent) heldBy(missionID string) {
@@ -83,7 +86,7 @@ func (f *fakeAgent) Reopen(_ context.Context, id string, req api.ReopenMissionRe
 	}
 
 	if f.holder != "" && !req.ShareFolder {
-		return api.MissionView{}, &domain.FolderHeldError{MissionID: f.holder}
+		return api.MissionView{}, &agentmission.FolderHeldError{MissionID: f.holder}
 	}
 
 	f.reopened = append(f.reopened, req.Prompt)
@@ -109,9 +112,9 @@ func (f *fakeAgent) Stop(ctx context.Context, id string) (api.MissionView, error
 
 	f.stopped = append(f.stopped, id)
 
-	status := domain.MissionStatusStopped
+	status := agentmission.MissionStatusStopped
 	if f.pending {
-		status = domain.MissionStatusRunning
+		status = agentmission.MissionStatusRunning
 	}
 
 	return api.MissionView{MissionID: id, Status: status, EndUnconfirmed: f.unsure}, nil
@@ -144,7 +147,7 @@ func (b *slowBus) Publish(ctx context.Context, e eventlog.Envelope) error {
 	before := b.beforeOutcome
 	b.mu.Unlock()
 
-	if before != nil && (e.Type == domain.EventReviewDelivered || e.Type == domain.EventReviewDeliveryFailed) {
+	if before != nil && (e.Type == review.EventReviewDelivered || e.Type == review.EventReviewDeliveryFailed) {
 		before()
 	}
 
@@ -155,8 +158,8 @@ type fixture struct {
 	t        *testing.T
 	dir      string
 	bus      *slowBus
-	missions *domain.Missions
-	reviews  *domain.Reviews
+	missions *agentmission.Missions
+	reviews  *review.Reviews
 	agent    *fakeAgent
 	handler  *reviewchanges.Handler
 	mux      *http.ServeMux
@@ -173,13 +176,13 @@ func newFixture(t *testing.T, dir string, agent *fakeAgent) *fixture {
 	}
 
 	b := &slowBus{Bus: bus.New(store, slog.New(slog.DiscardHandler))}
-	f := &fixture{t: t, dir: dir, bus: b, missions: domain.NewMissions(), reviews: domain.NewReviews(), agent: agent, mux: http.NewServeMux()}
+	f := &fixture{t: t, dir: dir, bus: b, missions: agentmission.NewMissions(), reviews: review.NewReviews(), agent: agent, mux: http.NewServeMux()}
 
 	b.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return f.missions.Apply(e) })
 	b.Subscribe("agents.reviews", func(_ context.Context, e eventlog.Envelope) error { return f.reviews.Apply(e) })
 
 	f.handler = reviewchanges.New(reviewchanges.Options{Bus: b, Missions: f.missions, Reviews: f.reviews, Agent: agent})
-	b.React("agents.reviewchanges", f.handler.HandleEvent, domain.EventReviewFinished)
+	b.React("agents.reviewchanges", f.handler.HandleEvent, review.EventReviewFinished)
 
 	t.Cleanup(func() {
 		f.handler.Close()
@@ -225,8 +228,8 @@ func (f *fixture) running(handle map[string]string) {
 	f.t.Helper()
 
 	f.mission = eventlog.NewID(time.Now())
-	f.publish(domain.EventMissionQueued, domain.MissionQueuedData{MissionID: f.mission, Project: testProject, Profile: "claude", RuntimeKind: domain.RuntimeKindRex})
-	f.publish(domain.EventMissionRunning, domain.MissionRunningData{MissionID: f.mission, RuntimeKind: domain.RuntimeKindRex, Handle: handle})
+	f.publish(agentmission.EventMissionQueued, agentmission.MissionQueuedData{MissionID: f.mission, Project: testProject, Profile: "claude", RuntimeKind: rex.RuntimeKindRex})
+	f.publish(agentmission.EventMissionRunning, agentmission.MissionRunningData{MissionID: f.mission, RuntimeKind: rex.RuntimeKindRex, Handle: handle})
 }
 
 func newRunning(t *testing.T) *fixture {
@@ -350,7 +353,7 @@ func TestReview_ChangesReachTheAgentAsOneLine(t *testing.T) {
 		t.Fatalf("open review = %+v, want the one edited comment", open)
 	}
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "note " + ownerWords})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "note " + ownerWords})
 	got := f.settled(done.Review.ID, "sent")
 
 	typed, reopened, stopped := f.agent.calls()
@@ -373,7 +376,7 @@ func TestReview_TheNextCommentOpensAnother(t *testing.T) {
 	}
 
 	f.put("one")
-	first := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewAccept}).Review
+	first := f.finish(api.FinishReviewRequest{Verdict: review.ReviewAccept}).Review
 
 	if after := f.list(); after.Open != nil || len(after.Finished) != 1 {
 		t.Errorf("after the round: %+v, want one finished review and none open", after)
@@ -395,7 +398,7 @@ func TestReview_StaleRevisionIsRefused(t *testing.T) {
 	f.do(http.MethodPut, f.commentPath(cid), comment(0, "from an old tab"), http.StatusConflict, nil)
 	f.do(http.MethodDelete, f.commentPath(cid)+"?revision=0", nil, http.StatusConflict, nil)
 	f.do(http.MethodDelete, f.commentPath(cid), nil, http.StatusBadRequest, nil)
-	f.do(http.MethodPost, "/v1/missions/"+f.mission+"/review/finish", api.FinishReviewRequest{Verdict: domain.ReviewAccept}, http.StatusConflict, nil)
+	f.do(http.MethodPost, "/v1/missions/"+f.mission+"/review/finish", api.FinishReviewRequest{Verdict: review.ReviewAccept}, http.StatusConflict, nil)
 
 	if open := f.list().Open; open == nil || open.Comments[0].Text != "one" {
 		t.Errorf("open review = %+v, want it unchanged", open)
@@ -437,13 +440,13 @@ func TestReview_RefusesWhatDoesNotFit(t *testing.T) {
 
 	finish := "/v1/missions/" + f.mission + "/review/finish"
 	f.do(http.MethodPost, finish, api.FinishReviewRequest{Revision: 1, Verdict: "maybe"}, http.StatusBadRequest, nil)
-	f.do(http.MethodPost, finish, api.FinishReviewRequest{Revision: 1, Verdict: domain.ReviewChanges, Note: strings.Repeat("ż", 8001)}, http.StatusBadRequest, nil)
-	f.do(http.MethodPost, finish, api.FinishReviewRequest{Revision: 1, Verdict: domain.ReviewChanges, Close: true}, http.StatusBadRequest, nil)
+	f.do(http.MethodPost, finish, api.FinishReviewRequest{Revision: 1, Verdict: review.ReviewChanges, Note: strings.Repeat("ż", 8001)}, http.StatusBadRequest, nil)
+	f.do(http.MethodPost, finish, api.FinishReviewRequest{Revision: 1, Verdict: review.ReviewChanges, Close: true}, http.StatusBadRequest, nil)
 
 	unknown := "/v1/missions/" + eventlog.NewID(time.Now())
 	f.do(http.MethodGet, unknown+"/reviews", nil, http.StatusNotFound, nil)
 	f.do(http.MethodPut, unknown+"/review/comments/"+cid, comment(0, "fine"), http.StatusNotFound, nil)
-	f.do(http.MethodPost, unknown+"/review/finish", api.FinishReviewRequest{Verdict: domain.ReviewAccept}, http.StatusNotFound, nil)
+	f.do(http.MethodPost, unknown+"/review/finish", api.FinishReviewRequest{Verdict: review.ReviewAccept}, http.StatusNotFound, nil)
 	f.do(http.MethodGet, "/v1/reviews/"+eventlog.NewID(time.Now()), nil, http.StatusNotFound, nil)
 }
 
@@ -470,9 +473,9 @@ func TestReview_ChangesNeedWords(t *testing.T) {
 	f := newRunning(t)
 	finish := "/v1/missions/" + f.mission + "/review/finish"
 
-	f.do(http.MethodPost, finish, api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "  "}, http.StatusBadRequest, nil)
+	f.do(http.MethodPost, finish, api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "  "}, http.StatusBadRequest, nil)
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "only a note"})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "only a note"})
 	f.settled(done.Review.ID, "sent")
 }
 
@@ -482,21 +485,21 @@ func TestReview_AcceptSendsNothing(t *testing.T) {
 	f := newRunning(t)
 	f.put("nice")
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewAccept, Note: "thanks"})
-	if done.Closed || done.Review.Delivery != "" || done.Review.Verdict != domain.ReviewAccept || len(done.Review.Comments) != 1 {
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewAccept, Note: "thanks"})
+	if done.Closed || done.Review.Delivery != "" || done.Review.Verdict != review.ReviewAccept || len(done.Review.Comments) != 1 {
 		t.Errorf("accepted = %+v", done)
 	}
 
 	f.do(http.MethodPost, "/v1/reviews/"+done.Review.ID+"/deliver", nil, http.StatusConflict, nil)
 
-	done = f.finish(api.FinishReviewRequest{Verdict: domain.ReviewAccept, Close: true})
+	done = f.finish(api.FinishReviewRequest{Verdict: review.ReviewAccept, Close: true})
 	if !done.Closed || done.CloseError != "" {
 		t.Errorf("accepted with close = %+v, want the mission stopped", done)
 	}
 
-	f.publish(domain.EventMissionStopped, domain.MissionStoppedData{MissionID: f.mission})
+	f.publish(agentmission.EventMissionStopped, agentmission.MissionStoppedData{MissionID: f.mission})
 
-	if done = f.finish(api.FinishReviewRequest{Verdict: domain.ReviewAccept, Close: true}); done.Closed || done.CloseError != "" {
+	if done = f.finish(api.FinishReviewRequest{Verdict: review.ReviewAccept, Close: true}); done.Closed || done.CloseError != "" {
 		t.Errorf("accepted an ended mission = %+v, want nothing to close", done)
 	}
 
@@ -518,7 +521,7 @@ func TestReview_AcceptClosesForAPageThatIsGone(t *testing.T) {
 	defer cancel()
 
 	f.bus.Subscribe("test.leave", func(_ context.Context, e eventlog.Envelope) error {
-		if e.Type == domain.EventReviewFinished {
+		if e.Type == review.EventReviewFinished {
 			cancel()
 		}
 
@@ -526,7 +529,7 @@ func TestReview_AcceptClosesForAPageThatIsGone(t *testing.T) {
 	})
 
 	done, err := f.handler.Finish(ctx, reviewchanges.Finish{
-		MissionID: f.mission, FinishReviewRequest: api.FinishReviewRequest{Verdict: domain.ReviewAccept, Close: true},
+		MissionID: f.mission, FinishReviewRequest: api.FinishReviewRequest{Verdict: review.ReviewAccept, Close: true},
 	})
 	if err != nil || !done.Closed {
 		t.Errorf("accepted = %+v, %v, want the mission stopped", done, err)
@@ -540,7 +543,7 @@ func TestReview_AcceptSaysWhyTheMissionIsStillOpen(t *testing.T) {
 	f := newRunning(t)
 	f.agent.fail(errors.New("rex did not answer"))
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewAccept, Close: true})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewAccept, Close: true})
 	if done.Closed || done.CloseError != "rex did not answer" || done.Review.Status != "finished" {
 		t.Errorf("accepted = %+v", done)
 	}
@@ -553,7 +556,7 @@ func TestReview_AcceptSaysThatTheMachineHasNotAnswered(t *testing.T) {
 	f := newRunning(t)
 	f.agent.pending = true
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewAccept, Close: true})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewAccept, Close: true})
 	if done.Closed || done.CloseError == "" {
 		t.Errorf("accepted = %+v, want it to say that the mission is not closed yet", done)
 	}
@@ -566,7 +569,7 @@ func TestReview_AcceptSaysThatTheAgentMayStillRun(t *testing.T) {
 	f := newRunning(t)
 	f.agent.unsure = true
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewAccept, Close: true})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewAccept, Close: true})
 	if done.Closed || !strings.Contains(done.CloseError, "did not confirm") {
 		t.Errorf("accepted = %+v, want it to say that the agent may still run", done)
 	}
@@ -576,10 +579,10 @@ func TestReview_EndedMissionIsReopened(t *testing.T) {
 	t.Parallel()
 
 	f := newRunning(t)
-	f.publish(domain.EventMissionFinished, domain.MissionFinishedData{MissionID: f.mission})
+	f.publish(agentmission.EventMissionFinished, agentmission.MissionFinishedData{MissionID: f.mission})
 	f.put("one more thing")
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges})
 	got := f.settled(done.Review.ID, "sent")
 
 	typed, reopened, _ := f.agent.calls()
@@ -594,10 +597,10 @@ func TestReview_HeldFolderNamesItsHolder(t *testing.T) {
 	t.Parallel()
 
 	f := newRunning(t)
-	f.publish(domain.EventMissionFinished, domain.MissionFinishedData{MissionID: f.mission})
+	f.publish(agentmission.EventMissionFinished, agentmission.MissionFinishedData{MissionID: f.mission})
 	f.agent.heldBy("HOLDER")
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"})
 	deliver := "/v1/reviews/" + done.Review.ID + "/deliver"
 
 	for _, body := range []any{nil, api.DeliverReviewRequest{}} {
@@ -627,10 +630,10 @@ func TestReview_HolderIsTheOneOfNow(t *testing.T) {
 	t.Parallel()
 
 	f := newRunning(t)
-	f.publish(domain.EventMissionFinished, domain.MissionFinishedData{MissionID: f.mission})
+	f.publish(agentmission.EventMissionFinished, agentmission.MissionFinishedData{MissionID: f.mission})
 	f.agent.heldBy("HOLDER")
 
-	rid := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"}).Review.ID
+	rid := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"}).Review.ID
 	f.settled(rid, "failed")
 
 	for _, holder := range []string{"NEXT", ""} {
@@ -661,7 +664,7 @@ func TestReview_OutcomeIsNotTheOneBefore(t *testing.T) {
 	f := newRunning(t)
 	f.agent.fail(errors.New("first"))
 
-	rid := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"}).Review.ID
+	rid := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"}).Review.ID
 	f.settled(rid, "failed")
 	f.agent.fail(errors.New("second"))
 
@@ -706,7 +709,7 @@ func TestReview_FailedDeliveryWaitsForTheOwner(t *testing.T) {
 	f := newRunning(t)
 	f.agent.fail(errors.New("rex said token=abcdefgh12345678"))
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"})
 	got := f.settled(done.Review.ID, "failed")
 
 	if got.DeliveredBy != "input" || !strings.HasPrefix(got.DeliveryReason, "rex said ") || strings.Contains(got.DeliveryReason, "abcdefgh") {
@@ -734,7 +737,7 @@ func TestReview_OneDeliveryAtATime(t *testing.T) {
 	f := newFixture(t, t.TempDir(), agent)
 	f.running(map[string]string{"rex_session": "s1", "rex_block": "b1"})
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"})
 	if done.Review.Delivery != "sending" {
 		t.Errorf("delivery = %q, want sending", done.Review.Delivery)
 	}
@@ -750,7 +753,7 @@ func TestReview_SessionWithoutPane(t *testing.T) {
 	f := newFixture(t, t.TempDir(), &fakeAgent{})
 	f.running(nil)
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"})
 	got := f.settled(done.Review.ID, "failed")
 
 	if typed, _, _ := f.agent.calls(); len(typed) != 0 || !strings.Contains(got.DeliveryReason, "agentink-cli review show "+got.ID) {
@@ -763,16 +766,16 @@ func TestReview_AgentThatWaitsForAPermission(t *testing.T) {
 	t.Parallel()
 
 	f := newRunning(t)
-	f.publish(domain.EventMissionStateChanged, domain.MissionStateChangedData{MissionID: f.mission, State: domain.ActivityAwaitingPermission, Tool: "Bash", Since: time.Now()})
+	f.publish(activity.EventMissionStateChanged, activity.MissionStateChangedData{MissionID: f.mission, State: activity.ActivityAwaitingPermission, Tool: "Bash", Since: time.Now()})
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"})
 	got := f.settled(done.Review.ID, "failed")
 
 	if typed, _, _ := f.agent.calls(); len(typed) != 0 || !strings.Contains(got.DeliveryReason, "permission") || !strings.Contains(got.DeliveryReason, "agentink-cli review show "+got.ID) {
 		t.Errorf("typed %q, reason %q, want nothing typed over the question and the command to copy", typed, got.DeliveryReason)
 	}
 
-	f.publish(domain.EventMissionStateChanged, domain.MissionStateChangedData{MissionID: f.mission, State: domain.ActivityWorking, Since: time.Now()})
+	f.publish(activity.EventMissionStateChanged, activity.MissionStateChangedData{MissionID: f.mission, State: activity.ActivityWorking, Since: time.Now()})
 	f.do(http.MethodPost, "/v1/reviews/"+got.ID+"/deliver", nil, http.StatusAccepted, nil)
 	f.settled(got.ID, "sent")
 }
@@ -784,14 +787,14 @@ func TestReview_MissionOnAnotherMachine(t *testing.T) {
 	for name, end := range map[string]bool{"running": false, "ended": true} {
 		f := newFixture(t, t.TempDir(), &fakeAgent{})
 		f.mission = eventlog.NewID(time.Now())
-		f.publish(domain.EventMissionQueued, domain.MissionQueuedData{MissionID: f.mission, Project: testProject, Profile: "claude", RuntimeKind: domain.RuntimeKindRex, Host: "mini"})
-		f.publish(domain.EventMissionRunning, domain.MissionRunningData{MissionID: f.mission, RuntimeKind: domain.RuntimeKindRex})
+		f.publish(agentmission.EventMissionQueued, agentmission.MissionQueuedData{MissionID: f.mission, Project: testProject, Profile: "claude", RuntimeKind: rex.RuntimeKindRex, Host: "mini"})
+		f.publish(agentmission.EventMissionRunning, agentmission.MissionRunningData{MissionID: f.mission, RuntimeKind: rex.RuntimeKindRex})
 
 		if end {
-			f.publish(domain.EventMissionFinished, domain.MissionFinishedData{MissionID: f.mission})
+			f.publish(agentmission.EventMissionFinished, agentmission.MissionFinishedData{MissionID: f.mission})
 		}
 
-		done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"})
+		done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"})
 		got := f.settled(done.Review.ID, "failed")
 
 		if typed, reopened, _ := f.agent.calls(); len(typed)+len(reopened) != 0 || !strings.Contains(got.DeliveryReason, "another machine") {
@@ -809,7 +812,7 @@ func TestReview_NothingIsSentAtStartUp(t *testing.T) {
 	f.put("one")
 	f.handler.Close()
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges})
 	if done.Review.Delivery != "not_sent" {
 		t.Fatalf("delivery with the worker closed = %q, want not_sent", done.Review.Delivery)
 	}
@@ -862,7 +865,7 @@ func TestReview_EventsKeepToTheContract(t *testing.T) {
 	f.do(http.MethodDelete, f.commentPath(cid)+"?revision=1", nil, http.StatusOK, nil)
 	f.agent.fail(errors.New("rex did not answer"))
 
-	done := f.finish(api.FinishReviewRequest{Verdict: domain.ReviewChanges, Note: "x"})
+	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"})
 	f.settled(done.Review.ID, "failed")
 	f.agent.fail(nil)
 	f.do(http.MethodPost, "/v1/reviews/"+done.Review.ID+"/deliver", nil, http.StatusAccepted, nil)
@@ -873,8 +876,8 @@ func TestReview_EventsKeepToTheContract(t *testing.T) {
 	defer mu.Unlock()
 
 	for _, want := range []string{
-		domain.EventReviewCommentPut, domain.EventReviewCommentRemoved, domain.EventReviewFinished,
-		domain.EventReviewDelivered, domain.EventReviewDeliveryFailed,
+		review.EventReviewCommentPut, review.EventReviewCommentRemoved, review.EventReviewFinished,
+		review.EventReviewDelivered, review.EventReviewDeliveryFailed,
 	} {
 		if !seen[want] {
 			t.Errorf("no %s among %v", want, seen)

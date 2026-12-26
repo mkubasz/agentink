@@ -17,7 +17,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -45,7 +47,7 @@ func post(t *testing.T, mux http.Handler, id string, body []byte) int {
 const testProject = "agentink"
 
 func valid(kind string) []byte {
-	b, _ := json.Marshal(api.MissionActivity{At: time.Now().UTC(), Agent: domain.AgentClaude, Project: testProject, Kind: kind}) //nolint:errchkjson // static shape
+	b, _ := json.Marshal(api.MissionActivity{At: time.Now().UTC(), Agent: activity.AgentClaude, Project: testProject, Kind: kind}) //nolint:errchkjson // static shape
 
 	return b
 }
@@ -63,7 +65,7 @@ func TestPostValidatesAndGetPages(t *testing.T) {
 	}
 
 	for i := range 3 {
-		body, _ := json.Marshal(api.MissionActivity{At: time.Now().UTC(), Agent: domain.AgentClaude, Project: testProject, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: fmt.Sprint("prompt ", i)}}) //nolint:errchkjson // static shape
+		body, _ := json.Marshal(api.MissionActivity{At: time.Now().UTC(), Agent: activity.AgentClaude, Project: testProject, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: fmt.Sprint("prompt ", i)}}) //nolint:errchkjson // static shape
 		if code := post(t, mux, mission, body); code != http.StatusAccepted {
 			t.Fatalf("post: %d", code)
 		}
@@ -111,7 +113,7 @@ func TestPostValidatesAndGetPages(t *testing.T) {
 
 // fakeBus applies each event to the projection, as the bus does.
 type fakeBus struct {
-	missions *domain.Missions
+	missions *agentmission.Missions
 	events   []eventlog.Envelope
 }
 
@@ -121,11 +123,11 @@ func (b *fakeBus) Publish(_ context.Context, e eventlog.Envelope) error {
 	return b.missions.Apply(e)
 }
 
-func queued(t *testing.T, m *domain.Missions) {
+func queued(t *testing.T, m *agentmission.Missions) {
 	t.Helper()
 
-	raw, _ := json.Marshal(domain.MissionQueuedData{MissionID: mission, Project: testProject, Profile: domain.AgentClaude}) //nolint:errchkjson // static shape
-	if err := m.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: domain.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
+	raw, _ := json.Marshal(agentmission.MissionQueuedData{MissionID: mission, Project: testProject, Profile: activity.AgentClaude}) //nolint:errchkjson // static shape
+	if err := m.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: agentmission.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -147,11 +149,11 @@ func TestSessionEndRecordsWhereTheFolderStood(t *testing.T) {
 		head = bytes.TrimSpace(out)
 	}
 
-	raw, _ := json.Marshal(domain.MissionQueuedData{MissionID: mission, Project: testProject, Cwd: dir, Profile: domain.AgentClaude, RuntimeKind: domain.RuntimeKindExternal}) //nolint:errchkjson // static shape
+	raw, _ := json.Marshal(agentmission.MissionQueuedData{MissionID: mission, Project: testProject, Cwd: dir, Profile: activity.AgentClaude, RuntimeKind: runtime.RuntimeKindExternal}) //nolint:errchkjson // static shape
 
 	synctest.Test(t, func(t *testing.T) {
-		m := domain.NewMissions()
-		if err := m.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: domain.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
+		m := agentmission.NewMissions()
+		if err := m.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: agentmission.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -167,14 +169,14 @@ func TestSessionEndRecordsWhereTheFolderStood(t *testing.T) {
 		var hook sync.WaitGroup
 
 		hook.Go(func() {
-			if _, err := h.Handle(ctx, Record{ID: mission, Activity: api.MissionActivity{Agent: domain.AgentClaude, Kind: api.ActivitySessionEnd, At: time.Now()}}); err != nil {
+			if _, err := h.Handle(ctx, Record{ID: mission, Activity: api.MissionActivity{Agent: activity.AgentClaude, Kind: api.ActivitySessionEnd, At: time.Now()}}); err != nil {
 				t.Error(err)
 			}
 		})
 
 		synctest.Wait() // for the other one
 
-		if got, _ := m.Get(mission); got.Status == domain.MissionStatusFinished {
+		if got, _ := m.Get(mission); got.Status == agentmission.MissionStatusFinished {
 			t.Error("the session was finished while somebody else was ending it")
 		}
 
@@ -187,7 +189,7 @@ func TestSessionEndRecordsWhereTheFolderStood(t *testing.T) {
 		release()
 		hook.Wait()
 
-		if got, _ := m.Get(mission); got.Status != domain.MissionStatusFinished || got.EndCommit != string(head) {
+		if got, _ := m.Get(mission); got.Status != agentmission.MissionStatusFinished || got.EndCommit != string(head) {
 			t.Errorf("session = %s at %q, want it finished at %s", got.Status, got.EndCommit, head)
 		}
 	})
@@ -198,7 +200,7 @@ func TestSessionEndRecordsWhereTheFolderStood(t *testing.T) {
 func TestSessionEndLeavesTheNextAgent(t *testing.T) {
 	t.Parallel()
 
-	for name, reopened := range map[string]domain.MissionReopenedData{
+	for name, reopened := range map[string]agentmission.MissionReopenedData{
 		"another conversation": {MissionID: mission, AgentSessionID: "two"},
 		"another pane":         {MissionID: mission, Handle: map[string]string{"rex_block": "b2"}},
 	} {
@@ -206,12 +208,12 @@ func TestSessionEndLeavesTheNextAgent(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				m := domain.NewMissions()
+				m := agentmission.NewMissions()
 				bus := &fakeBus{missions: m}
 				h := New(activitylog.New(t.TempDir()), Options{Bus: bus, Missions: m})
 
-				h.publishMissionEvent(t.Context(), testProject, mission, domain.EventMissionQueued,
-					domain.MissionQueuedData{MissionID: mission, Project: testProject, Profile: domain.AgentClaude, RuntimeKind: domain.RuntimeKindExternal})
+				h.publishMissionEvent(t.Context(), testProject, mission, agentmission.EventMissionQueued,
+					agentmission.MissionQueuedData{MissionID: mission, Project: testProject, Profile: activity.AgentClaude, RuntimeKind: runtime.RuntimeKindExternal})
 
 				release, _ := m.TryEnd(mission)
 
@@ -219,18 +221,18 @@ func TestSessionEndLeavesTheNextAgent(t *testing.T) {
 
 				hook.Go(func() {
 					if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{
-						Agent: domain.AgentClaude, AgentSessionID: "one", Kind: api.ActivitySessionEnd, At: time.Now(),
+						Agent: activity.AgentClaude, AgentSessionID: "one", Kind: api.ActivitySessionEnd, At: time.Now(),
 					}}); err != nil {
 						t.Error(err)
 					}
 				})
 
 				synctest.Wait()
-				h.publishMissionEvent(t.Context(), testProject, mission, domain.EventMissionReopened, reopened)
+				h.publishMissionEvent(t.Context(), testProject, mission, agentmission.EventMissionReopened, reopened)
 				release()
 				hook.Wait()
 
-				if got, _ := m.Get(mission); got.Status != domain.MissionStatusRunning {
+				if got, _ := m.Get(mission); got.Status != agentmission.MissionStatusRunning {
 					t.Errorf("the reopened session is %s", got.Status)
 				}
 			})
@@ -250,7 +252,7 @@ func TestSessionEndLeavesAnEndedSession(t *testing.T) {
 		synctest.Wait()
 
 		if err := bus.Publish(t.Context(), eventlog.Envelope{
-			ID: eventlog.NewID(time.Now()), Type: domain.EventMissionStopped, Project: testProject, Subject: "mission/" + mission, Data: []byte(`{}`),
+			ID: eventlog.NewID(time.Now()), Type: agentmission.EventMissionStopped, Project: testProject, Subject: "mission/" + mission, Data: []byte(`{}`),
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -258,11 +260,11 @@ func TestSessionEndLeavesAnEndedSession(t *testing.T) {
 		release()
 		done()
 
-		if got, _ := m.Get(mission); got.Status != domain.MissionStatusStopped {
+		if got, _ := m.Get(mission); got.Status != agentmission.MissionStatusStopped {
 			t.Errorf("the stopped session is %s", got.Status)
 		}
 
-		if slices.ContainsFunc(bus.events, func(e eventlog.Envelope) bool { return e.Type == domain.EventMissionFinished }) {
+		if slices.ContainsFunc(bus.events, func(e eventlog.Envelope) bool { return e.Type == agentmission.EventMissionFinished }) {
 			t.Error("the stopped session was finished once more")
 		}
 	})
@@ -275,22 +277,22 @@ func TestSessionEndNamesTheConversation(t *testing.T) {
 	m, _, end := closingSession(t)
 	end("one")()
 
-	if got, _ := m.Get(mission); got.Status != domain.MissionStatusFinished || got.AgentSessionID != "one" {
+	if got, _ := m.Get(mission); got.Status != agentmission.MissionStatusFinished || got.AgentSessionID != "one" {
 		t.Errorf("the closed session %q is %s", got.AgentSessionID, got.Status)
 	}
 }
 
 // closingSession is a session that a person opened; end brings the record that its
 // agent closed it, and what end returns waits until that is dealt with.
-func closingSession(t *testing.T) (m *domain.Missions, b *fakeBus, end func(conversation string) func()) {
+func closingSession(t *testing.T) (m *agentmission.Missions, b *fakeBus, end func(conversation string) func()) {
 	t.Helper()
 
-	m = domain.NewMissions()
+	m = agentmission.NewMissions()
 	b = &fakeBus{missions: m}
 	h := New(activitylog.New(t.TempDir()), Options{Bus: b, Missions: m})
 
-	h.publishMissionEvent(t.Context(), testProject, mission, domain.EventMissionQueued, domain.MissionQueuedData{
-		MissionID: mission, Project: testProject, Profile: domain.AgentClaude, RuntimeKind: domain.RuntimeKindExternal,
+	h.publishMissionEvent(t.Context(), testProject, mission, agentmission.EventMissionQueued, agentmission.MissionQueuedData{
+		MissionID: mission, Project: testProject, Profile: activity.AgentClaude, RuntimeKind: runtime.RuntimeKindExternal,
 	})
 
 	return m, b, func(conversation string) func() {
@@ -298,7 +300,7 @@ func closingSession(t *testing.T) (m *domain.Missions, b *fakeBus, end func(conv
 
 		hook.Go(func() {
 			if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{
-				Agent: domain.AgentClaude, AgentSessionID: conversation, Kind: api.ActivitySessionEnd, At: time.Now(),
+				Agent: activity.AgentClaude, AgentSessionID: conversation, Kind: api.ActivitySessionEnd, At: time.Now(),
 			}}); err != nil {
 				t.Error(err)
 			}
@@ -311,7 +313,7 @@ func closingSession(t *testing.T) (m *domain.Missions, b *fakeBus, end func(conv
 func TestRecordPublishesStateOnlyOnChange(t *testing.T) {
 	t.Parallel()
 
-	m := domain.NewMissions()
+	m := agentmission.NewMissions()
 	queued(t, m)
 
 	bus := &fakeBus{missions: m}
@@ -324,7 +326,7 @@ func TestRecordPublishesStateOnlyOnChange(t *testing.T) {
 			at = base // late: older than the turn_end
 		}
 
-		if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{Agent: domain.AgentClaude, Kind: kind, At: at}}); err != nil {
+		if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{Agent: activity.AgentClaude, Kind: kind, At: at}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -333,11 +335,11 @@ func TestRecordPublishesStateOnlyOnChange(t *testing.T) {
 		t.Fatalf("events: %d, want working and awaiting_prompt", len(bus.events))
 	}
 
-	var last domain.MissionStateChangedData
+	var last activity.MissionStateChangedData
 
 	_ = json.Unmarshal(bus.events[1].Data, &last)
 
-	if bus.events[1].Type != domain.EventMissionStateChanged || bus.events[1].Project != testProject || last.State != domain.ActivityAwaitingPrompt {
+	if bus.events[1].Type != activity.EventMissionStateChanged || bus.events[1].Project != testProject || last.State != activity.ActivityAwaitingPrompt {
 		t.Fatalf("last event: %+v %+v", bus.events[1], last)
 	}
 
@@ -346,7 +348,7 @@ func TestRecordPublishesStateOnlyOnChange(t *testing.T) {
 	}
 
 	page, err := h.HandleRead(t.Context(), Read{ID: mission})
-	if err != nil || page.State != domain.ActivityAwaitingPrompt || page.Since == nil || !page.Since.Equal(base.Add(3*time.Second)) {
+	if err != nil || page.State != activity.ActivityAwaitingPrompt || page.Since == nil || !page.Since.Equal(base.Add(3*time.Second)) {
 		t.Fatalf("page state: %+v %v", page, err)
 	}
 }
@@ -356,19 +358,19 @@ func TestReadFoldsAnExpeditionAndHonoursItsEnd(t *testing.T) {
 
 	end := time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)
 	ended := false
-	h := New(activitylog.New(t.TempDir()), Options{Missions: domain.NewMissions(), Ended: func(string) (time.Time, bool) { return end, ended }})
+	h := New(activitylog.New(t.TempDir()), Options{Missions: agentmission.NewMissions(), Ended: func(string) (time.Time, bool) { return end, ended }})
 
 	if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: api.MissionActivity{Agent: "agy", Kind: api.ActivityPrompt, At: end.Add(-time.Hour)}}); err != nil {
 		t.Fatal(err)
 	}
 
-	if page, _ := h.HandleRead(t.Context(), Read{ID: mission}); page.State != domain.ActivityWorking {
+	if page, _ := h.HandleRead(t.Context(), Read{ID: mission}); page.State != activity.ActivityWorking {
 		t.Fatalf("running expedition: %+v", page)
 	}
 
 	ended = true
 
-	if page, _ := h.HandleRead(t.Context(), Read{ID: mission}); page.State != domain.ActivityEnded || !page.Since.Equal(end) {
+	if page, _ := h.HandleRead(t.Context(), Read{ID: mission}); page.State != activity.ActivityEnded || !page.Since.Equal(end) {
 		t.Fatalf("ended expedition: %+v", page)
 	}
 }
@@ -384,7 +386,7 @@ func TestLiveNudgeCarriesNoContent(t *testing.T) {
 
 	live := &liveSpy{}
 	h := New(activitylog.New(t.TempDir()), Options{Live: live})
-	rec := api.MissionActivity{At: time.Now().UTC(), Agent: domain.AgentClaude, Project: testProject, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: "do the secret thing"}}
+	rec := api.MissionActivity{At: time.Now().UTC(), Agent: activity.AgentClaude, Project: testProject, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: "do the secret thing"}}
 
 	if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: rec}); err != nil {
 		t.Fatal(err)
@@ -408,7 +410,7 @@ func TestTurnEndIsHeard(t *testing.T) {
 	for i, rec := range []api.MissionActivity{
 		{Kind: api.ActivityPrompt}, {Kind: api.ActivityTurnEnd, SubagentID: "sub"}, {Kind: api.ActivityTurnEnd}, {Kind: api.ActivitySessionEnd},
 	} {
-		rec.At, rec.Agent = time.Now().UTC().Add(time.Duration(i)*time.Second), domain.AgentClaude
+		rec.At, rec.Agent = time.Now().UTC().Add(time.Duration(i)*time.Second), activity.AgentClaude
 		if _, err := h.Handle(t.Context(), Record{ID: mission, Activity: rec}); err != nil {
 			t.Fatal(err)
 		}
@@ -431,8 +433,8 @@ func TestTimelineShowsHubDownGap(t *testing.T) {
 	h := New(activitylog.New(dir), Options{})
 
 	for _, r := range []Record{
-		{ID: mission, Activity: api.MissionActivity{At: base, Agent: domain.AgentClaude, Kind: api.ActivityPrompt}},
-		{ID: ended, Activity: api.MissionActivity{At: base, Agent: domain.AgentClaude, Kind: api.ActivitySessionEnd}},
+		{ID: mission, Activity: api.MissionActivity{At: base, Agent: activity.AgentClaude, Kind: api.ActivityPrompt}},
+		{ID: ended, Activity: api.MissionActivity{At: base, Agent: activity.AgentClaude, Kind: api.ActivitySessionEnd}},
 	} {
 		if _, err := h.Handle(t.Context(), r); err != nil {
 			t.Fatal(err)
@@ -458,8 +460,8 @@ func TestTimelineShowsHubDownGap(t *testing.T) {
 		kinds = append(kinds, r.Kind)
 	}
 
-	if strings.Join(kinds, ",") != "prompt,hub_stopped,hub_started" || page.State != domain.ActivityWorking ||
-		!page.Records[2].At.Equal(base.Add(5*time.Minute)) || page.Records[1].Agent != domain.AgentHub {
+	if strings.Join(kinds, ",") != "prompt,hub_stopped,hub_started" || page.State != activity.ActivityWorking ||
+		!page.Records[2].At.Equal(base.Add(5*time.Minute)) || page.Records[1].Agent != activity.AgentHub {
 		t.Fatalf("timeline = %v state %q: %+v", kinds, page.State, page.Records)
 	}
 
@@ -521,7 +523,7 @@ func TestExpeditionTimelineReadable(t *testing.T) {
 	t.Parallel()
 
 	end := time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)
-	mux := serve(New(activitylog.New(t.TempDir()), Options{Missions: domain.NewMissions(), Ended: func(string) (time.Time, bool) { return end, true }}))
+	mux := serve(New(activitylog.New(t.TempDir()), Options{Missions: agentmission.NewMissions(), Ended: func(string) (time.Time, bool) { return end, true }}))
 
 	for _, kind := range []string{api.ActivitySessionStart, api.ActivityPrompt, api.ActivityTurnEnd} {
 		if code := post(t, mux, mission, valid(kind)); code != http.StatusAccepted {
@@ -537,7 +539,7 @@ func TestExpeditionTimelineReadable(t *testing.T) {
 		t.Fatalf("get: %d %v", w.Code, err)
 	}
 
-	if len(page.Records) != 3 || page.State != domain.ActivityEnded || page.Since == nil || !page.Since.Equal(end) {
+	if len(page.Records) != 3 || page.State != activity.ActivityEnded || page.Since == nil || !page.Since.Equal(end) {
 		t.Fatalf("expedition timeline: %+v", page)
 	}
 }
@@ -548,7 +550,7 @@ func TestExpeditionTimelineReadable(t *testing.T) {
 func TestMissionWithoutActivityReadsEmpty(t *testing.T) {
 	t.Parallel()
 
-	m := domain.NewMissions()
+	m := agentmission.NewMissions()
 	queued(t, m)
 
 	mux := serve(New(activitylog.New(t.TempDir()), Options{Missions: m}))
@@ -599,7 +601,7 @@ func TestRecordActivity_ConcurrentMultiMissionShardedLocks(t *testing.T) {
 				_, err := h.Handle(t.Context(), Record{
 					ID: mid,
 					Activity: api.MissionActivity{
-						Agent: domain.AgentClaude,
+						Agent: activity.AgentClaude,
 						Kind:  api.ActivityToolStart,
 						Tool:  fmt.Sprintf("tool-%d-%d", idx, j),
 						At:    base.Add(time.Duration(j) * time.Millisecond),

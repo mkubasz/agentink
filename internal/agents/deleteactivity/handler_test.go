@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -35,7 +36,7 @@ func (b *fakeBus) Publish(_ context.Context, e eventlog.Envelope) error {
 func seed(t *testing.T, store *activitylog.Store, id string) {
 	t.Helper()
 
-	if _, err := store.Append(api.MissionActivity{MissionID: id, At: time.Now().UTC(), Agent: domain.AgentClaude, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: "secret work"}}); err != nil {
+	if _, err := store.Append(api.MissionActivity{MissionID: id, At: time.Now().UTC(), Agent: activity.AgentClaude, Kind: api.ActivityPrompt, Text: &api.ClippedText{Text: "secret work"}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -59,10 +60,10 @@ func TestDeleteRemovesFileAndLogsMilestone(t *testing.T) {
 	t.Parallel()
 
 	store := activitylog.New(t.TempDir())
-	missions := domain.NewMissions()
-	raw, _ := json.Marshal(domain.MissionQueuedData{MissionID: mission, Project: testProject, Profile: domain.AgentClaude}) //nolint:errchkjson // static shape
+	missions := agentmission.NewMissions()
+	raw, _ := json.Marshal(agentmission.MissionQueuedData{MissionID: mission, Project: testProject, Profile: activity.AgentClaude}) //nolint:errchkjson // static shape
 
-	if err := missions.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: domain.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
+	if err := missions.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: agentmission.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -80,7 +81,7 @@ func TestDeleteRemovesFileAndLogsMilestone(t *testing.T) {
 		t.Fatalf("file still there: %v", err)
 	}
 
-	if len(bus.events) != 1 || bus.events[0].Type != domain.EventMissionActivityDeleted || bus.events[0].Project != testProject ||
+	if len(bus.events) != 1 || bus.events[0].Type != activity.EventMissionActivityDeleted || bus.events[0].Project != testProject ||
 		bus.events[0].Subject != "mission/"+mission || string(bus.events[0].Data) != `{"mission_id":"`+mission+`"}` {
 		t.Fatalf("events = %+v", bus.events)
 	}
@@ -108,7 +109,7 @@ func TestDeleteExpeditionLogsWithoutEvent(t *testing.T) {
 
 	var logs bytes.Buffer
 
-	h := New(store, Options{Bus: bus, Missions: domain.NewMissions(), Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	h := New(store, Options{Bus: bus, Missions: agentmission.NewMissions(), Logger: slog.New(slog.NewTextHandler(&logs, nil))})
 
 	seed(t, store, expedition)
 

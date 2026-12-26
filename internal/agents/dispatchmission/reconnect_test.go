@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/rex"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -37,20 +39,20 @@ func (s stubProjects) List() []api.Project {
 }
 
 type reconnectRuntime struct {
-	launches []domain.LaunchRequest
-	resolved map[string]domain.LaunchHandle
+	launches []runtime.LaunchRequest
+	resolved map[string]runtime.LaunchHandle
 }
 
-func (*reconnectRuntime) Kind() string { return domain.RuntimeKindRex }
-func (*reconnectRuntime) Capabilities() domain.RuntimeCapabilities {
-	return domain.RuntimeCapabilities{SupportsFocus: true, SupportsStop: true, SupportsSendInput: true, SupportsResume: true}
+func (*reconnectRuntime) Kind() string { return rex.RuntimeKindRex }
+func (*reconnectRuntime) Capabilities() runtime.RuntimeCapabilities {
+	return runtime.RuntimeCapabilities{SupportsFocus: true, SupportsStop: true, SupportsSendInput: true, SupportsResume: true}
 }
 
-func (r *reconnectRuntime) Launch(_ context.Context, req domain.LaunchRequest) (domain.LaunchHandle, error) {
+func (r *reconnectRuntime) Launch(_ context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {
 	r.launches = append(r.launches, req)
 
-	return domain.LaunchHandle{
-		RuntimeKind: domain.RuntimeKindRex,
+	return runtime.LaunchHandle{
+		RuntimeKind: rex.RuntimeKindRex,
 		Data: map[string]string{
 			testKeyRexSession: "session:reopened",
 			"rex_window":      "window:reopened",
@@ -59,24 +61,24 @@ func (r *reconnectRuntime) Launch(_ context.Context, req domain.LaunchRequest) (
 	}, nil
 }
 
-func (*reconnectRuntime) Inspect(context.Context, domain.LaunchHandle) (domain.InspectResult, error) {
-	return domain.InspectResult{State: domain.InspectRunning}, nil
+func (*reconnectRuntime) Inspect(context.Context, runtime.LaunchHandle) (runtime.InspectResult, error) {
+	return runtime.InspectResult{State: runtime.InspectRunning}, nil
 }
 
-func (*reconnectRuntime) Focus(context.Context, domain.LaunchHandle) (domain.FocusResult, error) {
-	return domain.FocusResult{Focused: true}, nil
+func (*reconnectRuntime) Focus(context.Context, runtime.LaunchHandle) (runtime.FocusResult, error) {
+	return runtime.FocusResult{Focused: true}, nil
 }
 
-func (*reconnectRuntime) SendInput(context.Context, domain.LaunchHandle, string) error { return nil }
+func (*reconnectRuntime) SendInput(context.Context, runtime.LaunchHandle, string) error { return nil }
 
-func (*reconnectRuntime) Stop(context.Context, domain.LaunchHandle) error { return nil }
+func (*reconnectRuntime) Stop(context.Context, runtime.LaunchHandle) error { return nil }
 
-func (r *reconnectRuntime) ResolveBlock(_ context.Context, _, _, blockID string) (domain.LaunchHandle, error) {
+func (r *reconnectRuntime) ResolveBlock(_ context.Context, _, _, blockID string) (runtime.LaunchHandle, error) {
 	if h, ok := r.resolved[blockID]; ok {
 		return h, nil
 	}
 
-	return domain.LaunchHandle{}, domain.ErrNoTarget
+	return runtime.LaunchHandle{}, runtime.ErrNoTarget
 }
 
 // reconnectFixture wires a dispatch handler and an activity recorder over one
@@ -84,7 +86,7 @@ func (r *reconnectRuntime) ResolveBlock(_ context.Context, _, _, blockID string)
 type reconnectFixture struct {
 	h        *dispatchmission.Handler
 	act      *recordactivity.Handler
-	missions *domain.Missions
+	missions *mission.Missions
 	rt       *reconnectRuntime
 	projDir  string
 	now      time.Time
@@ -108,18 +110,18 @@ func newReconnectFixture(t *testing.T) *reconnectFixture {
 	t.Cleanup(func() { _ = store.Close() })
 
 	b := bus.New(store, slog.New(slog.DiscardHandler))
-	missions := domain.NewMissions()
+	missions := mission.NewMissions()
 
 	b.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return missions.Apply(e) })
 
 	rt := &reconnectRuntime{
-		resolved: map[string]domain.LaunchHandle{
+		resolved: map[string]runtime.LaunchHandle{
 			"block:ext-1": {
-				RuntimeKind: domain.RuntimeKindRex,
+				RuntimeKind: rex.RuntimeKindRex,
 				Data:        map[string]string{testKeyRexSession: "session:ext-1", testKeyRexBlock: "block:ext-1"},
 			},
 			testBlockExt2: {
-				RuntimeKind: domain.RuntimeKindRex,
+				RuntimeKind: rex.RuntimeKindRex,
 				Data:        map[string]string{testKeyRexSession: "session:ext-2", testKeyRexBlock: testBlockExt2},
 			},
 		},
@@ -162,7 +164,7 @@ func (f *reconnectFixture) registerExternal(t *testing.T) api.RegisterMissionRes
 		t.Fatalf("Register new external session: %v", err)
 	}
 
-	if !reg.Created || reg.Project != testProjectAgentInk || reg.Mission.Status != domain.MissionStatusRunning || reg.Mission.Handle[testKeyRexSession] != "session:ext-1" {
+	if !reg.Created || reg.Project != testProjectAgentInk || reg.Mission.Status != mission.MissionStatusRunning || reg.Mission.Handle[testKeyRexSession] != "session:ext-1" {
 		t.Fatalf("unexpected register response: %+v", reg)
 	}
 
@@ -205,7 +207,7 @@ func (f *reconnectFixture) reattach(t *testing.T, reg api.RegisterMissionRespons
 		t.Fatalf("Register reattach: %v", err)
 	}
 
-	if !reattached.Reopened || reattached.MissionID != reg.MissionID || reattached.Mission.Status != domain.MissionStatusRunning || reattached.Mission.Handle[testKeyRexBlock] != testBlockExt2 {
+	if !reattached.Reopened || reattached.MissionID != reg.MissionID || reattached.Mission.Status != mission.MissionStatusRunning || reattached.Mission.Handle[testKeyRexBlock] != testBlockExt2 {
 		t.Fatalf("unexpected reattach response: %+v", reattached)
 	}
 }
@@ -224,7 +226,7 @@ func (f *reconnectFixture) stopAndReopen(t *testing.T, reg api.RegisterMissionRe
 		t.Fatalf("Reopen: %v", err)
 	}
 
-	if reopened.Status != domain.MissionStatusRunning || reopened.Handle[testKeyRexBlock] != "block:reopened" {
+	if reopened.Status != mission.MissionStatusRunning || reopened.Handle[testKeyRexBlock] != "block:reopened" {
 		t.Fatalf("reopened view = %+v", reopened)
 	}
 
@@ -241,10 +243,10 @@ func TestDispatchMission_RegisterAdoptReattachAndReopen(t *testing.T) {
 	reg := f.registerExternal(t)
 
 	// 2. `/clear` SessionEnd does NOT finish the external mission.
-	f.endSession(t, reg, "clear", time.Second, "clear", "/clear", domain.MissionStatusRunning)
+	f.endSession(t, reg, "clear", time.Second, "clear", "/clear", mission.MissionStatusRunning)
 
 	// 3. Real SessionEnd finishes the external mission cleanly.
-	f.endSession(t, reg, "real", 2*time.Second, "prompt_input_exit", "exit", domain.MissionStatusFinished)
+	f.endSession(t, reg, "real", 2*time.Second, "prompt_input_exit", "exit", mission.MissionStatusFinished)
 
 	// 4. Stale PostToolUse must NOT resurrect a finished mission.
 	stale, err := f.h.Register(t.Context(), api.RegisterMissionRequest{
@@ -252,7 +254,7 @@ func TestDispatchMission_RegisterAdoptReattachAndReopen(t *testing.T) {
 		AgentSessionID: testClaudeSessionID,
 		Event:          api.ActivityToolEnd,
 	})
-	if err != nil || stale.Reopened || stale.Mission.Status != domain.MissionStatusFinished {
+	if err != nil || stale.Reopened || stale.Mission.Status != mission.MissionStatusFinished {
 		t.Fatalf("stale hook should not reopen: %+v err=%v", stale, err)
 	}
 

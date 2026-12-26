@@ -14,7 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -35,7 +37,7 @@ type Publisher interface {
 // Ended may be nil (no run ends but by session_end).
 type Options struct {
 	Bus      Publisher
-	Missions *domain.Missions
+	Missions *agentmission.Missions
 	// Ended reports when a run that is not a mission (an expedition) ended,
 	// so its timeline shows ended whatever its agent last sent.
 	Ended func(id string) (time.Time, bool)
@@ -69,7 +71,7 @@ const finishTimeout = 5 * time.Second
 type Handler struct {
 	store              *activitylog.Store
 	bus                Publisher
-	missions           *domain.Missions
+	missions           *agentmission.Missions
 	ended              func(string) (time.Time, bool)
 	live               LivePublisher
 	onTelemetryChanged func(missionID, project string, at time.Time)
@@ -138,7 +140,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Record) (api.MissionActivity, 
 		return api.MissionActivity{}, activitylog.ErrBadID
 	}
 
-	if err := domain.ValidateAgentActivity(rec); err != nil {
+	if err := activity.ValidateAgentActivity(rec); err != nil {
 		return api.MissionActivity{}, err
 	}
 
@@ -229,12 +231,12 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) (en
 		return nil
 	}
 
-	cur := domain.ActivityStateOf(view)
-	if domain.IsLateRecord(view.AgentSessionID, cur, rec) {
+	cur := agentmission.ActivityStateOf(view)
+	if activity.IsLateRecord(view.AgentSessionID, cur, rec) {
 		return nil
 	}
 
-	next, changed := domain.DecideActivityState(cur, rec)
+	next, changed := activity.DecideActivityState(cur, rec)
 	sessionID := strings.TrimSpace(rec.AgentSessionID)
 	bindsSession := sessionID != "" && view.AgentSessionID != sessionID
 
@@ -246,7 +248,7 @@ func (h *Handler) publishState(ctx context.Context, rec api.MissionActivity) (en
 			}
 		}
 
-		h.publishMissionEvent(ctx, view.Project, rec.MissionID, domain.EventMissionStateChanged, domain.MissionStateChangedData{
+		h.publishMissionEvent(ctx, view.Project, rec.MissionID, activity.EventMissionStateChanged, activity.MissionStateChangedData{
 			MissionID:      rec.MissionID,
 			State:          next.State,
 			Tool:           next.Tool,
@@ -286,18 +288,18 @@ func (h *Handler) finish(ctx context.Context, view api.MissionView) {
 	defer release()
 
 	now, ok := h.missions.Get(view.MissionID)
-	if !ok || domain.IsTerminalMissionStatus(now.Status) || now.AgentSessionID != view.AgentSessionID || !maps.Equal(now.Handle, view.Handle) {
+	if !ok || agentmission.IsTerminalMissionStatus(now.Status) || now.AgentSessionID != view.AgentSessionID || !maps.Equal(now.Handle, view.Handle) {
 		return
 	}
 
-	fin := domain.MissionFinishedData{MissionID: view.MissionID}
+	fin := agentmission.MissionFinishedData{MissionID: view.MissionID}
 
 	if view.Host == "" {
 		end := gitrepo.ReadState(ctx, view.Cwd)
-		fin.EndState = domain.EndState{EndCommit: end.Head, EndDirty: end.Dirty}
+		fin.EndState = agentmission.EndState{EndCommit: end.Head, EndDirty: end.Dirty}
 	}
 
-	h.publishMissionEvent(ctx, view.Project, view.MissionID, domain.EventMissionFinished, fin)
+	h.publishMissionEvent(ctx, view.Project, view.MissionID, agentmission.EventMissionFinished, fin)
 }
 
 // endsExternalSession reports whether rec closes a manually opened/external
@@ -305,8 +307,8 @@ func (h *Handler) finish(ctx context.Context, view api.MissionView) {
 // finishes the mission cleanly; `/clear` resets and subagent session events do
 // not count.
 func endsExternalSession(rec api.MissionActivity, view api.MissionView) bool {
-	return rec.Kind == api.ActivitySessionEnd && strings.TrimSpace(rec.SubagentID) == "" && !domain.IsTerminalMissionStatus(view.Status) &&
-		(view.RuntimeKind == domain.RuntimeKindExternal || view.Workflow == "External Session") &&
+	return rec.Kind == api.ActivitySessionEnd && strings.TrimSpace(rec.SubagentID) == "" && !agentmission.IsTerminalMissionStatus(view.Status) &&
+		(view.RuntimeKind == runtime.RuntimeKindExternal || view.Workflow == "External Session") &&
 		(rec.Text == nil || !strings.EqualFold(strings.TrimSpace(rec.Text.Text), "clear"))
 }
 
@@ -323,7 +325,7 @@ func (h *Handler) publishMissionEvent(ctx context.Context, project, missionID, e
 		ID:            eventlog.NewID(now),
 		Type:          eventType,
 		At:            now,
-		Project:       domain.StreamProject(project),
+		Project:       agentmission.StreamProject(project),
 		Subject:       "mission/" + missionID,
 		Rev:           1,
 		CorrelationID: missionID,
@@ -348,7 +350,7 @@ func (h *Handler) MarkHub(kind string, at time.Time) error {
 		lock.Lock()
 
 		if h.isLive(id) {
-			if _, err := h.store.Append(domain.HubMarker(id, kind, at)); err != nil {
+			if _, err := h.store.Append(activity.HubMarker(id, kind, at)); err != nil {
 				errs = append(errs, fmt.Errorf("recordactivity: mark %s: %w", id, err))
 			}
 		}
@@ -363,14 +365,14 @@ func (h *Handler) MarkHub(kind string, at time.Time) error {
 // and not terminal by its mission or expedition.
 func (h *Handler) isLive(id string) bool {
 	if h.missions != nil {
-		if view, ok := h.missions.Get(id); ok && (view.Host != "" || domain.IsTerminalMissionStatus(view.Status)) {
+		if view, ok := h.missions.Get(id); ok && (view.Host != "" || agentmission.IsTerminalMissionStatus(view.Status)) {
 			return false // a machine keeps the entries while the hub is down
 		}
 	}
 
 	st, err := h.stateOf(id)
 
-	return err == nil && st.State != domain.ActivityEnded
+	return err == nil && st.State != activity.ActivityEnded
 }
 
 // isMission reports whether the missions projection knows id.
@@ -386,23 +388,23 @@ func (h *Handler) isMission(id string) bool {
 
 // stateOf is the activity state the timeline shows: a mission's from its
 // projection, any other run's folded from its records.
-func (h *Handler) stateOf(id string) (domain.ActivityState, error) {
+func (h *Handler) stateOf(id string) (activity.ActivityState, error) {
 	if h.missions != nil {
 		if view, ok := h.missions.Get(id); ok {
-			return domain.ActivityStateOf(view), nil
+			return agentmission.ActivityStateOf(view), nil
 		}
 	}
 
 	all, err := h.store.All(id)
 	if err != nil {
-		return domain.ActivityState{}, fmt.Errorf("recordactivity: %w", err)
+		return activity.ActivityState{}, fmt.Errorf("recordactivity: %w", err)
 	}
 
-	st := domain.FoldActivityState(all)
+	st := activity.FoldActivityState(all)
 
 	if h.ended != nil {
 		if at, ok := h.ended(id); ok {
-			st = domain.EndedAt(st, at)
+			st = activity.EndedAt(st, at)
 		}
 	}
 
@@ -635,7 +637,7 @@ func parseInt(s string) (int64, error) {
 func statusOf(err error) int {
 	switch {
 	case errors.Is(err, activitylog.ErrBadID), errors.Is(err, activitylog.ErrTooLarge),
-		errors.Is(err, domain.ErrBadActivity), errors.Is(err, ErrMismatch):
+		errors.Is(err, activity.ErrBadActivity), errors.Is(err, ErrMismatch):
 		return http.StatusBadRequest
 	case errors.Is(err, activitylog.ErrNotFound):
 		return http.StatusNotFound

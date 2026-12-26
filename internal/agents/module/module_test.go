@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/agents/module"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	platformmodule "github.com/mkubasz/agentink/internal/platform/module"
@@ -354,7 +354,7 @@ func withReviews(c *calls) *module.Module {
 				next.ServeHTTP(w, r)
 			})
 		},
-		Missions:       domain.NewMissions(),
+		Missions:       mission.NewMissions(),
 		MissionChanges: http.HandlerFunc(c.handler("changes")),
 	})
 	m.Attach(module.Slices{ReviewChanges: fakeReview{c}})

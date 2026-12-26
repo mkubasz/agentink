@@ -10,7 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
@@ -30,7 +32,7 @@ var ErrNoGitHubOrigin = errors.New("dispatchmission: the project has no origin o
 
 // Hosts is what a launch on a registered machine needs (ADR 0022).
 type Hosts struct {
-	Commander domain.HostCommander
+	Commander runtime.HostCommander
 	// Grant lets the machine see the project; a machine that does already is fine.
 	Grant func(ctx context.Context, host, project string) error
 	// Wait is how long a launch waits for the mission to run; 0 is 20 s.
@@ -46,8 +48,8 @@ type Hosts struct {
 // hostConflict is true for what the owner can change and then try again.
 func hostConflict(err error) bool {
 	for _, e := range []error{
-		domain.ErrHostPending, domain.ErrHostOffline, domain.ErrHostLimit, domain.ErrHostSpecBusy, domain.ErrHostBranch,
-		domain.ErrHostIncompatible, domain.ErrHostRefused, domain.ErrHostMission, ErrNoGitHubOrigin,
+		runtime.ErrHostPending, runtime.ErrHostOffline, runtime.ErrHostLimit, runtime.ErrHostSpecBusy, runtime.ErrHostBranch,
+		runtime.ErrHostIncompatible, runtime.ErrHostRefused, runtime.ErrHostMission, ErrNoGitHubOrigin,
 	} {
 		if errors.Is(err, e) {
 			return true
@@ -58,7 +60,7 @@ func hostConflict(err error) bool {
 }
 
 // runtimeOf is what controls this mission: the machine it runs on, or Rex here.
-func (h *Handler) runtimeOf(m api.MissionView) domain.Runtime {
+func (h *Handler) runtimeOf(m api.MissionView) runtime.Runtime {
 	if m.Host == "" {
 		return h.runtime
 	}
@@ -67,11 +69,11 @@ func (h *Handler) runtimeOf(m api.MissionView) domain.Runtime {
 		return nil
 	}
 
-	return domain.NewHostRuntime(h.hosts.Commander)
+	return runtime.NewHostRuntime(h.hosts.Commander)
 }
 
-func (h *Handler) hostInput(proj api.Project, host, specID string) domain.HostLaunchInput {
-	in := domain.HostLaunchInput{
+func (h *Handler) hostInput(proj api.Project, host, specID string) mission.HostLaunchInput {
+	in := mission.HostLaunchInput{
 		EnableLaunch: h.enableLaunch, Host: host, Live: h.missions.OnHost(""), Project: proj.Slug, SpecID: strings.TrimSpace(specID),
 	}
 
@@ -96,14 +98,14 @@ func (h *Handler) previewOnHost(ctx context.Context, slug string, req api.Missio
 
 	in := h.hostInput(proj, req.Host, req.SpecID)
 	if in.Reach.State == "" {
-		return api.MissionPreviewResponse{}, fmt.Errorf("%w: %s", domain.ErrUnknownHost, req.Host)
+		return api.MissionPreviewResponse{}, fmt.Errorf("%w: %s", runtime.ErrUnknownHost, req.Host)
 	}
 
-	_, busy := domain.HostBusy(in)
+	_, busy := mission.HostBusy(in)
 	out := api.MissionPreviewResponse{
 		Items:        []api.SkillPreviewItem{},
-		BriefPreview: domain.InjectPreamble(h.hostModules(ctx, proj.Slug), req.Prompt),
-		HostPreview:  &api.HostPreview{Reach: in.Reach.State, SpecBusy: busy, LimitFull: domain.HostFull(in)},
+		BriefPreview: profiles.InjectPreamble(h.hostModules(ctx, proj.Slug), req.Prompt),
+		HostPreview:  &api.HostPreview{Reach: in.Reach.State, SpecBusy: busy, LimitFull: mission.HostFull(in)},
 	}
 
 	if _, err := gitHubOrigin(ctx, proj.Path); err != nil {
@@ -142,7 +144,7 @@ func (h *Handler) launchOnHost(ctx context.Context, slug string, req api.LaunchM
 		return api.MissionView{}, false, err
 	}
 
-	if err := domain.DecideHostLaunch(h.hostInput(proj, req.Host, req.SpecID)); err != nil && !h.hasKey(proj.Slug, req.IdempotencyKey) {
+	if err := mission.DecideHostLaunch(h.hostInput(proj, req.Host, req.SpecID)); err != nil && !h.hasKey(proj.Slug, req.IdempotencyKey) {
 		return api.MissionView{}, false, err
 	}
 
@@ -151,9 +153,9 @@ func (h *Handler) launchOnHost(ctx context.Context, slug string, req api.LaunchM
 		return api.MissionView{}, false, err
 	}
 
-	launch := &domain.HostLaunch{
+	launch := &runtime.HostLaunch{
 		Project: proj.Slug, OriginURL: origin, SpecID: strings.TrimSpace(req.SpecID), Workflow: strings.TrimSpace(req.Workflow),
-		Profile: firstNonEmpty(req.Profile, domain.DefaultProfileID), Model: req.Model, Effort: req.Effort, SkipPermissions: req.SkipPermissions,
+		Profile: firstNonEmpty(req.Profile, profiles.DefaultProfileID), Model: req.Model, Effort: req.Effort, SkipPermissions: req.SkipPermissions,
 		Prompt: req.Prompt, ModulesBlock: h.hostModules(ctx, proj.Slug), Tags: req.Tags, IdempotencyKey: req.IdempotencyKey,
 		AuthorName: gitConfig(ctx, proj.Path, "user.name"), AuthorEmail: gitConfig(ctx, proj.Path, "user.email"),
 	}
@@ -168,22 +170,22 @@ func (h *Handler) launchOnHost(ctx context.Context, slug string, req api.LaunchM
 
 func validateHostLaunch(req api.LaunchMissionRequest) error {
 	if strings.TrimSpace(req.Prompt) == "" {
-		return domain.ErrEmptyPrompt
+		return runtime.ErrEmptyPrompt
 	}
 
-	if len(req.Prompt) > domain.MaxPromptBytes {
-		return domain.ErrPromptTooLarge
+	if len(req.Prompt) > profiles.MaxPromptBytes {
+		return runtime.ErrPromptTooLarge
 	}
 
 	if strings.TrimSpace(req.Cwd) != "" {
-		return fmt.Errorf("%w: a machine has its own folder for the project", domain.ErrInvalidCwd)
+		return fmt.Errorf("%w: a machine has its own folder for the project", runtime.ErrInvalidCwd)
 	}
 
 	if req.Worktree {
-		return domain.ErrWorktreeOnMachine
+		return mission.ErrWorktreeOnMachine
 	}
 
-	return domain.ValidateIdempotencyKey(req.IdempotencyKey)
+	return mission.ValidateIdempotencyKey(req.IdempotencyKey)
 }
 
 func (h *Handler) hasKey(project, key string) bool {
@@ -198,12 +200,12 @@ func (h *Handler) hasKey(project, key string) bool {
 
 // reserveOnHost writes the mission down. The limit and the spec are looked at again
 // under the lock, so two launches at once do not both take the last place.
-func (h *Handler) reserveOnHost(ctx context.Context, proj api.Project, req api.LaunchMissionRequest, launch *domain.HostLaunch) (api.MissionView, bool, error) {
+func (h *Handler) reserveOnHost(ctx context.Context, proj api.Project, req api.LaunchMissionRequest, launch *runtime.HostLaunch) (api.MissionView, bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	if h.closed {
-		return api.MissionView{}, false, domain.ErrRuntimeUnavailable
+		return api.MissionView{}, false, runtime.ErrRuntimeUnavailable
 	}
 
 	if req.IdempotencyKey != "" {
@@ -212,7 +214,7 @@ func (h *Handler) reserveOnHost(ctx context.Context, proj api.Project, req api.L
 		}
 	}
 
-	if err := domain.DecideHostLaunch(h.hostInput(proj, req.Host, req.SpecID)); err != nil {
+	if err := mission.DecideHostLaunch(h.hostInput(proj, req.Host, req.SpecID)); err != nil {
 		return api.MissionView{}, false, err
 	}
 
@@ -221,16 +223,16 @@ func (h *Handler) reserveOnHost(ctx context.Context, proj api.Project, req api.L
 
 	id := eventlog.NewID(h.now().UTC())
 
-	if err := h.publish(pubCtx, proj.Slug, id, domain.EventMissionQueued, domain.MissionQueuedData{
+	if err := h.publish(pubCtx, proj.Slug, id, mission.EventMissionQueued, mission.MissionQueuedData{
 		MissionID: id, Project: proj.Slug, SpecID: launch.SpecID, Workflow: launch.Workflow, Stage: strings.TrimSpace(req.Stage),
 		Profile: launch.Profile, Model: launch.Model, Effort: launch.Effort, Prompt: req.Prompt,
-		RuntimeKind: domain.RuntimeKindHost, IdempotencyKey: req.IdempotencyKey, Host: req.Host, Origin: domain.OriginPanel,
+		RuntimeKind: runtime.RuntimeKindHost, IdempotencyKey: req.IdempotencyKey, Host: req.Host, Origin: runtime.OriginPanel,
 	}); err != nil {
 		return api.MissionView{}, false, err
 	}
 
-	if err := h.publish(pubCtx, proj.Slug, id, domain.EventMissionLaunching, domain.MissionLaunchingData{
-		MissionID: id, RuntimeKind: domain.RuntimeKindHost, HostNote: domain.WaitingNote(req.Host),
+	if err := h.publish(pubCtx, proj.Slug, id, mission.EventMissionLaunching, mission.MissionLaunchingData{
+		MissionID: id, RuntimeKind: runtime.RuntimeKindHost, HostNote: runtime.WaitingNote(req.Host),
 	}); err != nil {
 		return api.MissionView{}, false, err
 	}
@@ -242,7 +244,7 @@ func (h *Handler) reserveOnHost(ctx context.Context, proj api.Project, req api.L
 
 // sendLaunch hands the launch over and waits for the machine. What the machine
 // reports changes the mission, not what this function returns.
-func (h *Handler) sendLaunch(ctx context.Context, m api.MissionView, launch *domain.HostLaunch) (api.MissionView, bool, error) {
+func (h *Handler) sendLaunch(ctx context.Context, m api.MissionView, launch *runtime.HostLaunch) (api.MissionView, bool, error) {
 	// A window closed in the browser must not leave half a launch behind.
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
@@ -251,14 +253,14 @@ func (h *Handler) sendLaunch(ctx context.Context, m api.MissionView, launch *dom
 
 	var cmd string
 	if err == nil {
-		cmd, err = h.hosts.Commander.Enqueue(sendCtx, m.Host, domain.HostCommand{MissionID: m.MissionID, Launch: launch})
+		cmd, err = h.hosts.Commander.Enqueue(sendCtx, m.Host, runtime.HostCommand{MissionID: m.MissionID, Launch: launch})
 	}
 
 	if err != nil {
 		err = fmt.Errorf("the launch was not sent to %s: %w", m.Host, err)
 
-		return api.MissionView{}, false, errors.Join(err, h.publish(sendCtx, m.Project, m.MissionID, domain.EventMissionFailed,
-			domain.MissionFailedData{MissionID: m.MissionID, Reason: err.Error()}))
+		return api.MissionView{}, false, errors.Join(err, h.publish(sendCtx, m.Project, m.MissionID, mission.EventMissionFailed,
+			mission.MissionFailedData{MissionID: m.MissionID, Reason: err.Error()}))
 	}
 
 	wait := h.hosts.Wait
@@ -273,11 +275,11 @@ func (h *Handler) sendLaunch(ctx context.Context, m api.MissionView, launch *dom
 
 	view, _ := h.missions.Get(m.MissionID)
 
-	if err == nil && out.State == domain.HostRefused {
+	if err == nil && out.State == runtime.HostRefused {
 		return view, false, out.Err(m.Host)
 	}
 
-	if err != nil && !errors.Is(err, domain.ErrHostPending) {
+	if err != nil && !errors.Is(err, runtime.ErrHostPending) {
 		return view, false, err //nolint:wrapcheck // the commander's errors name the machine
 	}
 
@@ -290,16 +292,16 @@ func (h *Handler) stopOnHost(ctx context.Context, m api.MissionView) (api.Missio
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	if err := h.decideOnHost(pubCtx, m.MissionID, domain.DecideHostStopWaiting); err != nil {
+	if err := h.decideOnHost(pubCtx, m.MissionID, mission.DecideHostStopWaiting); err != nil {
 		return api.MissionView{}, err
 	}
 
-	err := h.runtimeOf(m).Stop(ctx, domain.HandleFromView(m))
-	if err != nil && !errors.Is(err, domain.ErrHostPending) {
+	err := h.runtimeOf(m).Stop(ctx, mission.HandleFromView(m))
+	if err != nil && !errors.Is(err, runtime.ErrHostPending) {
 		// Also when the command was never stored, so that nothing seems to be on its way.
 		// Only the machine's refusal is shown beside the mission; the hub's own trouble
 		// is the caller's error.
-		var refusal *domain.HostRefusalError
+		var refusal *runtime.HostRefusalError
 
 		reason := ""
 		if errors.As(err, &refusal) {
@@ -315,8 +317,8 @@ func (h *Handler) stopOnHost(ctx context.Context, m api.MissionView) (api.Missio
 }
 
 func (h *Handler) stopRefused(ctx context.Context, missionID, before, reason string) error {
-	return h.decideOnHost(ctx, missionID, func(cur api.MissionView) domain.HostDecision {
-		return domain.DecideHostStopRefused(cur, before, reason)
+	return h.decideOnHost(ctx, missionID, func(cur api.MissionView) mission.HostDecision {
+		return mission.DecideHostStopRefused(cur, before, reason)
 	})
 }
 
@@ -340,8 +342,8 @@ func (h *Handler) EndOnHost(ctx context.Context, host string) error {
 	var failed error
 
 	for _, m := range h.missions.OnHost(host) {
-		failed = errors.Join(failed, h.decideOnHost(ctx, m.MissionID, func(cur api.MissionView) domain.HostDecision {
-			return domain.DecideHostReport(cur, api.HostMissionItem{Status: domain.MissionStatusFailed, Reason: "host revoked, state unknown"})
+		failed = errors.Join(failed, h.decideOnHost(ctx, m.MissionID, func(cur api.MissionView) mission.HostDecision {
+			return mission.DecideHostReport(cur, api.HostMissionItem{Status: mission.MissionStatusFailed, Reason: "host revoked, state unknown"})
 		}))
 	}
 
@@ -350,31 +352,31 @@ func (h *Handler) EndOnHost(ctx context.Context, host string) error {
 
 // CompareHost takes what a machine lists when it connects. waiting names the
 // missions with a command still on its way there: the machine cannot know of them yet.
-func (h *Handler) CompareHost(ctx context.Context, host string, listed []domain.HostListed, waiting map[string]bool) error {
+func (h *Handler) CompareHost(ctx context.Context, host string, listed []mission.HostListed, waiting map[string]bool) error {
 	if h.hosts == nil {
 		return nil
 	}
 
 	var errs error
 
-	for _, act := range domain.DecideHostList(host, h.missions.OnHost(host), h.missions.Get, listed, waiting) {
+	for _, act := range mission.DecideHostList(host, h.missions.OnHost(host), h.missions.Get, listed, waiting) {
 		if act.Stop {
-			_, err := h.hosts.Commander.Enqueue(ctx, host, domain.HostCommand{MissionID: act.MissionID, Stop: true})
+			_, err := h.hosts.Commander.Enqueue(ctx, host, runtime.HostCommand{MissionID: act.MissionID, Stop: true})
 			errs = errors.Join(errs, err)
 
 			continue
 		}
 
 		if q := act.Register; q != nil {
-			if err := h.publish(ctx, q.Project, q.MissionID, domain.EventMissionQueued, *q); err != nil {
+			if err := h.publish(ctx, q.Project, q.MissionID, mission.EventMissionQueued, *q); err != nil {
 				errs = errors.Join(errs, err)
 
 				continue
 			}
 		}
 
-		errs = errors.Join(errs, h.decideOnHost(ctx, act.MissionID, func(cur api.MissionView) domain.HostDecision {
-			return domain.DecideHostReport(cur, act.Report)
+		errs = errors.Join(errs, h.decideOnHost(ctx, act.MissionID, func(cur api.MissionView) mission.HostDecision {
+			return mission.DecideHostReport(cur, act.Report)
 		}))
 	}
 
@@ -384,12 +386,12 @@ func (h *Handler) CompareHost(ctx context.Context, host string, listed []domain.
 // SettleHostStop takes the end of a stop command, whether or not anybody still waits
 // for it. One that the machine refused leaves the mission going, with the reason
 // beside it.
-func (h *Handler) SettleHostStop(ctx context.Context, missionID string, out domain.HostOutcome) error {
-	if out.State == domain.HostDone {
+func (h *Handler) SettleHostStop(ctx context.Context, missionID string, out runtime.HostOutcome) error {
+	if out.State == runtime.HostDone {
 		return nil
 	}
 
-	return h.stopRefused(ctx, missionID, domain.HostNoteUncertain, out.Reason)
+	return h.stopRefused(ctx, missionID, runtime.HostNoteUncertain, out.Reason)
 }
 
 // ApplyHostReport takes a machine's report about one of its missions. A mission the
@@ -401,22 +403,22 @@ func (h *Handler) ApplyHostReport(ctx context.Context, host, missionID string, a
 	}
 
 	if m.Host != host {
-		return fmt.Errorf("%w: %s", domain.ErrMissionNotFound, missionID)
+		return fmt.Errorf("%w: %s", runtime.ErrMissionNotFound, missionID)
 	}
 
 	h.missions.SeenOnHost(missionID, at)
 
-	return h.decideOnHost(ctx, missionID, func(cur api.MissionView) domain.HostDecision { return domain.DecideHostReport(cur, r) })
+	return h.decideOnHost(ctx, missionID, func(cur api.MissionView) mission.HostDecision { return mission.DecideHostReport(cur, r) })
 }
 
 // SettleHostLaunch takes the end of a launch command that left no report.
-func (h *Handler) SettleHostLaunch(ctx context.Context, missionID string, out domain.HostOutcome) error {
-	return h.decideOnHost(ctx, missionID, func(cur api.MissionView) domain.HostDecision { return domain.DecideHostLaunchOutcome(cur, out) })
+func (h *Handler) SettleHostLaunch(ctx context.Context, missionID string, out runtime.HostOutcome) error {
+	return h.decideOnHost(ctx, missionID, func(cur api.MissionView) mission.HostDecision { return mission.DecideHostLaunchOutcome(cur, out) })
 }
 
 // decideOnHost decides and publishes under one lock: a note written from an older
 // state would otherwise undo a newer one.
-func (h *Handler) decideOnHost(ctx context.Context, missionID string, decide func(api.MissionView) domain.HostDecision) error {
+func (h *Handler) decideOnHost(ctx context.Context, missionID string, decide func(api.MissionView) mission.HostDecision) error {
 	h.hostMu.Lock()
 	defer h.hostMu.Unlock()
 
@@ -430,7 +432,7 @@ func (h *Handler) decideOnHost(ctx context.Context, missionID string, decide fun
 		return nil
 	}
 
-	return h.publish(ctx, domain.StreamProject(cur.Project), missionID, dec.Type, dec.Data)
+	return h.publish(ctx, mission.StreamProject(cur.Project), missionID, dec.Type, dec.Data)
 }
 
 func (h *Handler) hostModules(ctx context.Context, project string) string {

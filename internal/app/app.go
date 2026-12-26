@@ -17,7 +17,11 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	agentprofiles "github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	"github.com/mkubasz/agentink/internal/agents/domain/review"
+	"github.com/mkubasz/agentink/internal/agents/domain/rex"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	agentsmodule "github.com/mkubasz/agentink/internal/agents/module"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
@@ -88,12 +92,12 @@ type App struct {
 	inboxModule          *inboxmodule.Module
 	agentsModule         *agentsmodule.Module
 	devices              *inkdomain.Devices
-	agentRefs            *agentsdomain.Refs
-	missions             *agentsdomain.Missions
-	reviews              *agentsdomain.Reviews
-	profiles             *agentsdomain.ProfilesCatalog
-	skills               *agentsdomain.SkillsCatalog
-	runtime              agentsdomain.Runtime
+	agentRefs            *agentruntime.Refs
+	missions             *mission.Missions
+	reviews              *review.Reviews
+	profiles             *agentprofiles.ProfilesCatalog
+	skills               *agentprofiles.SkillsCatalog
+	runtime              agentruntime.Runtime
 	dispatch             *dispatchmission.Handler
 	watchMissions        *watchmissions.Worker
 	reviewChanges        *reviewchanges.Handler
@@ -163,9 +167,9 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a := &App{
 		cfg: cfg, version: version, store: st.events, duck: st.duck,
 		suppliers:    newSupplierLogs(),
-		agentRefs:    agentsdomain.NewRefs(),
-		missions:     agentsdomain.NewMissions(),
-		reviews:      agentsdomain.NewReviews(),
+		agentRefs:    agentruntime.NewRefs(),
+		missions:     mission.NewMissions(),
+		reviews:      review.NewReviews(),
 		profiles:     st.profiles,
 		skills:       st.skills,
 		scoutVault:   st.scoutVault,
@@ -369,7 +373,7 @@ func (a *App) wireReactors() {
 	a.inkModule.RegisterReactions(a.bus)
 	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
 		msg := api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At}
-		if e.Type == agentsdomain.EventDeliveryFailed {
+		if e.Type == agentruntime.EventDeliveryFailed {
 			msg.Reason = extractDeliveryFailedReason(e.Data)
 		}
 
@@ -384,8 +388,8 @@ func (a *App) wireReactors() {
 type hubStores struct {
 	events       *eventlog.Store
 	duck         *duckindex.Index
-	profiles     *agentsdomain.ProfilesCatalog
-	skills       *agentsdomain.SkillsCatalog
+	profiles     *agentprofiles.ProfilesCatalog
+	skills       *agentprofiles.SkillsCatalog
 	scoutVault   *scoutdomain.EquipmentVault
 	stewardVault *stewarddomain.Vault
 }
@@ -417,11 +421,11 @@ func openHubStores(cfg config.Config, logger *slog.Logger) (*hubStores, error) {
 func (st *hubStores) loadCatalogs(cfg config.Config) error {
 	var err error
 
-	if st.profiles, err = agentsdomain.LoadProfiles(cfg.ProfilesFile); err != nil {
+	if st.profiles, err = agentprofiles.LoadProfiles(cfg.ProfilesFile); err != nil {
 		return err
 	}
 
-	if st.skills, err = agentsdomain.LoadSkills(cfg.SkillsFile, cfg.SkillDirs); err != nil {
+	if st.skills, err = agentprofiles.LoadSkills(cfg.SkillsFile, cfg.SkillDirs); err != nil {
 		return err
 	}
 
@@ -597,7 +601,7 @@ func (a *App) wireOptionalWorkers() {
 
 	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
 		if a.cfg.EnableAgentLaunch {
-			a.runtime = a.observe(agentsdomain.NewRexRuntime(agentsdomain.RexRuntimeOptions{
+			a.runtime = a.observe(rex.NewRexRuntime(rex.RexRuntimeOptions{
 				RexBin:    a.cfg.RexBin,
 				RexServer: a.cfg.RexServer,
 			}))

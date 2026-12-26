@@ -18,7 +18,8 @@ import (
 	"testing"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/app"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -109,7 +110,7 @@ func runWarmStewardWebHandlerScenario(t *testing.T) {
 	upsertBody, _ := json.Marshal(map[string]any{
 		"label":       "Fake Resident Claude",
 		"kind":        api.ProviderKindCLI,
-		"cli_dialect": agentsdomain.AgentClaude,
+		"cli_dialect": activity.AgentClaude,
 		"binary":      fakeBin,
 		"model":       "fake-haiku",
 		"enabled":     true,
@@ -293,7 +294,7 @@ func createAndFailRexDeliveryOverWeb(t *testing.T, srv *httptest.Server, sseCh <
 		t.Fatalf("confirm answer = %d body=%s", ansResp.StatusCode, string(ansResp.Body))
 	}
 
-	ev := waitForRawSSE(t, sseCh, agentsdomain.EventDeliveryFailed, "question/"+asked.QuestionID)
+	ev := waitForRawSSE(t, sseCh, agentruntime.EventDeliveryFailed, "question/"+asked.QuestionID)
 
 	var msg api.EventStreamMessage
 	if err := json.Unmarshal([]byte(ev.Data), &msg); err != nil {
@@ -409,7 +410,7 @@ func assertRetryDeliveryInFlightAndRecovery(
 
 	_ = os.Remove(fx.holdFlag)
 
-	_ = waitForRawSSE(t, sseCh, agentsdomain.EventDelivered, "question/"+qid)
+	_ = waitForRawSSE(t, sseCh, agentruntime.EventDelivered, "question/"+qid)
 
 	assertQuestionDeliveredAndNoAnswerLeak(t, a, fx.argsLog, qid)
 }

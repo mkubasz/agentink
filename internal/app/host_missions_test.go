@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -27,13 +28,13 @@ const (
 func (h *hostHub) missionOn(t *testing.T, host, project string) {
 	t.Helper()
 
-	data, err := json.Marshal(agentsdomain.MissionQueuedData{MissionID: hostMission, Project: project, Profile: testCLIClaude, Host: host, RuntimeKind: agentsdomain.RuntimeKindHost})
+	data, err := json.Marshal(mission.MissionQueuedData{MissionID: hostMission, Project: project, Profile: testCLIClaude, Host: host, RuntimeKind: runtime.RuntimeKindHost})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	e := eventlog.Envelope{
-		ID: eventlog.NewID(time.Now()), Type: agentsdomain.EventMissionQueued, At: time.Now().UTC(), Project: project,
+		ID: eventlog.NewID(time.Now()), Type: mission.EventMissionQueued, At: time.Now().UTC(), Project: project,
 		Subject: "mission/" + hostMission, Rev: 1, Data: data,
 	}
 	if err := h.app.Bus().Publish(t.Context(), e); err != nil {

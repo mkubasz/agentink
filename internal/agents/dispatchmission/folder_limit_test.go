@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -98,7 +99,7 @@ type folderHub struct {
 	*dispatchmission.Handler
 
 	store     *eventlog.Store
-	missions  *domain.Missions
+	missions  *mission.Missions
 	bus       *refusingBus
 	rt        *fakeRuntime
 	maxActive *atomic.Int32
@@ -128,7 +129,7 @@ func newFolderHub(t *testing.T, with func(*dispatchmission.Options)) *folderHub 
 func (f *folderHub) start(t *testing.T, with func(*dispatchmission.Options)) {
 	t.Helper()
 
-	f.missions, f.rt = domain.NewMissions(), &fakeRuntime{}
+	f.missions, f.rt = mission.NewMissions(), &fakeRuntime{}
 	f.bus = &refusingBus{
 		Bus:   bus.New(f.store, slog.New(slog.DiscardHandler)),
 		first: map[string]func(){}, then: map[string]func(){},
@@ -186,7 +187,7 @@ func (f *folderHub) stop(t *testing.T, id string) {
 func (f *folderHub) view(t *testing.T, id string) api.MissionView {
 	t.Helper()
 
-	for _, m := range f.List(domain.MissionFilter{Limit: domain.MaxMissionsLimit}) {
+	for _, m := range f.List(mission.MissionFilter{Limit: mission.MaxMissionsLimit}) {
 		if m.MissionID == id {
 			return m
 		}
@@ -200,7 +201,7 @@ func (f *folderHub) view(t *testing.T, id string) api.MissionView {
 func assertRunning(t *testing.T, when string, m api.MissionView) {
 	t.Helper()
 
-	if m.Status != domain.MissionStatusRunning || m.WaitsFor != nil {
+	if m.Status != mission.MissionStatusRunning || m.WaitsFor != nil {
 		t.Errorf("%s: %s, waits for %+v, want it running", when, m.Status, m.WaitsFor)
 	}
 }
@@ -208,7 +209,7 @@ func assertRunning(t *testing.T, when string, m api.MissionView) {
 func assertWaits(t *testing.T, when string, m api.MissionView, reason, holder string) {
 	t.Helper()
 
-	if m.Status != domain.MissionStatusQueued || m.WaitsFor == nil || m.WaitsFor.Reason != reason || m.WaitsFor.MissionID != holder {
+	if m.Status != mission.MissionStatusQueued || m.WaitsFor == nil || m.WaitsFor.Reason != reason || m.WaitsFor.MissionID != holder {
 		t.Errorf("%s: %s, waits for %+v, want it queued for %s %s", when, m.Status, m.WaitsFor, reason, holder)
 	}
 }
@@ -224,13 +225,13 @@ func TestFolderLimit_TheNextOneWaitsAndAnotherFolderOvertakes(t *testing.T) {
 	assertRunning(t, "first", first)
 
 	second := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
-	assertWaits(t, "second, as launched", second, domain.WaitsForFolder, first.MissionID)
-	assertWaits(t, "second, as listed", f.view(t, second.MissionID), domain.WaitsForFolder, first.MissionID)
+	assertWaits(t, "second, as launched", second, mission.WaitsForFolder, first.MissionID)
+	assertWaits(t, "second, as listed", f.view(t, second.MissionID), mission.WaitsForFolder, first.MissionID)
 
 	assertRunning(t, "another folder", f.launch(t, testProjectOther, api.LaunchMissionRequest{}))
 
 	f.stop(t, first.MissionID)
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
 	assertRunning(t, "second, after the first", f.view(t, second.MissionID))
 }
 
@@ -252,8 +253,8 @@ func TestFolderLimit_ASubfolderAndALinkAreTheSameProject(t *testing.T) {
 
 	first := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{Cwd: sub})
 
-	assertWaits(t, "the project's root", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), domain.WaitsForFolder, first.MissionID)
-	assertWaits(t, "a link, without the project's name", f.launch(t, "", api.LaunchMissionRequest{Cwd: link}), domain.WaitsForFolder, first.MissionID)
+	assertWaits(t, "the project's root", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), mission.WaitsForFolder, first.MissionID)
+	assertWaits(t, "a link, without the project's name", f.launch(t, "", api.LaunchMissionRequest{Cwd: link}), mission.WaitsForFolder, first.MissionID)
 	assertRunning(t, "a folder of no project", f.launch(t, "", api.LaunchMissionRequest{Cwd: filepath.Dir(link)}))
 }
 
@@ -278,7 +279,7 @@ func TestFolderLimit_AProjectInsideAProjectIsItsOwn(t *testing.T) {
 
 	in := f.launch(t, "inner", api.LaunchMissionRequest{})
 	assertRunning(t, "inner", in)
-	assertWaits(t, "inner again", f.launch(t, "", api.LaunchMissionRequest{Cwd: inner}), domain.WaitsForFolder, in.MissionID)
+	assertWaits(t, "inner again", f.launch(t, "", api.LaunchMissionRequest{Cwd: inner}), mission.WaitsForFolder, in.MissionID)
 }
 
 // Whoever asked first gets the folder, also when it waits only for a slot.
@@ -292,13 +293,13 @@ func TestFolderLimit_ALaunchWaitsBehindAnOlderOne(t *testing.T) {
 	older := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 	younger := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 
-	assertWaits(t, "older", f.view(t, older.MissionID), domain.WaitsForSlots, "")
-	assertWaits(t, "younger", younger, domain.WaitsForFolder, older.MissionID)
+	assertWaits(t, "older", f.view(t, older.MissionID), mission.WaitsForSlots, "")
+	assertWaits(t, "younger", younger, mission.WaitsForFolder, older.MissionID)
 
 	f.maxActive.Store(10)
 	f.NotifyCapacityChanged()
-	waitForStatus(t, f.missions, older.MissionID, domain.MissionStatusRunning)
-	assertWaits(t, "younger, with room for all", f.view(t, younger.MissionID), domain.WaitsForFolder, older.MissionID)
+	waitForStatus(t, f.missions, older.MissionID, mission.MissionStatusRunning)
+	assertWaits(t, "younger, with room for all", f.view(t, younger.MissionID), mission.WaitsForFolder, older.MissionID)
 	assertRunning(t, "the other folder", f.view(t, busy.MissionID))
 }
 
@@ -309,7 +310,7 @@ func TestFolderLimit_TheOwnerCanShareTheFolder(t *testing.T) {
 	first := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 
 	assertRunning(t, "shared", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{ShareFolder: true}))
-	assertWaits(t, "the next one", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), domain.WaitsForFolder, first.MissionID)
+	assertWaits(t, "the next one", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), mission.WaitsForFolder, first.MissionID)
 }
 
 // A mission stopped while Rex opens its pane may still get one: its folder is not
@@ -331,7 +332,7 @@ func TestFolderLimit_HeldUntilRexHasAnswered(t *testing.T) {
 	f.stop(t, first)
 
 	second := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
-	assertWaits(t, "while Rex opens the first one's pane", second, domain.WaitsForFolder, first)
+	assertWaits(t, "while Rex opens the first one's pane", second, mission.WaitsForFolder, first)
 
 	close(f.rt.releaseLaunch)
 
@@ -339,7 +340,7 @@ func TestFolderLimit_HeldUntilRexHasAnswered(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
 }
 
 // The same of a mission that the queue started. Nor is it started once more: it could
@@ -357,14 +358,14 @@ func TestFolderLimit_HeldUntilRexHasAnsweredTheQueue(t *testing.T) {
 	f.stop(t, second.MissionID)
 
 	third := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
-	assertWaits(t, "while Rex opens the second one's pane", third, domain.WaitsForFolder, second.MissionID)
+	assertWaits(t, "while Rex opens the second one's pane", third, mission.WaitsForFolder, second.MissionID)
 
-	if _, err := f.Reopen(t.Context(), second.MissionID, api.ReopenMissionRequest{ShareFolder: true}); !errors.Is(err, domain.ErrEndUnconfirmed) {
-		t.Errorf("reopen meanwhile = %v, want %v", err, domain.ErrEndUnconfirmed)
+	if _, err := f.Reopen(t.Context(), second.MissionID, api.ReopenMissionRequest{ShareFolder: true}); !errors.Is(err, runtime.ErrEndUnconfirmed) {
+		t.Errorf("reopen meanwhile = %v, want %v", err, runtime.ErrEndUnconfirmed)
 	}
 
 	close(f.rt.releaseLaunch)
-	waitForStatus(t, f.missions, third.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, third.MissionID, mission.MissionStatusRunning)
 }
 
 // Reopening is a start too: it answers who works in the folder.
@@ -397,7 +398,7 @@ func TestFolderLimit_ReopenOfATakenFolder(t *testing.T) {
 	}
 
 	f.stop(t, holder.MissionID)
-	assertWaits(t, "after the reopened one", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), domain.WaitsForFolder, ended.MissionID)
+	assertWaits(t, "after the reopened one", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), mission.WaitsForFolder, ended.MissionID)
 }
 
 // The folder is taken before Rex is asked, and is free again when Rex refuses.
@@ -409,7 +410,7 @@ func TestFolderLimit_ReopenTakesTheFolderFirst(t *testing.T) {
 	f.stop(t, ended.MissionID)
 
 	f.rt.launchStarted, f.rt.releaseLaunch = make(chan string, 2), make(chan struct{})
-	f.rt.launchErr = domain.ErrRuntimeUnavailable
+	f.rt.launchErr = runtime.ErrRuntimeUnavailable
 
 	reopened := make(chan error, 1)
 
@@ -421,18 +422,18 @@ func TestFolderLimit_ReopenTakesTheFolderFirst(t *testing.T) {
 	<-f.rt.launchStarted
 
 	next := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
-	assertWaits(t, "while Rex opens the reopened one's pane", next, domain.WaitsForFolder, ended.MissionID)
+	assertWaits(t, "while Rex opens the reopened one's pane", next, mission.WaitsForFolder, ended.MissionID)
 
 	f.rt.mu.Lock()
 	f.rt.launchErr = nil
 	f.rt.mu.Unlock()
 	close(f.rt.releaseLaunch)
 
-	if err := <-reopened; !errors.Is(err, domain.ErrRuntimeUnavailable) {
-		t.Fatalf("reopen = %v, want %v", err, domain.ErrRuntimeUnavailable)
+	if err := <-reopened; !errors.Is(err, runtime.ErrRuntimeUnavailable) {
+		t.Fatalf("reopen = %v, want %v", err, runtime.ErrRuntimeUnavailable)
 	}
 
-	waitForStatus(t, f.missions, next.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, next.MissionID, mission.MissionStatusRunning)
 }
 
 // Nobody tells the hub when a session in a plain terminal is over, so it holds nothing.
@@ -471,7 +472,7 @@ func TestFolderLimit_ResumedOutsideRex(t *testing.T) {
 
 	time.Sleep(50 * time.Millisecond) // the queue has nothing to do until it is told
 
-	assertWaits(t, "before", f.view(t, next.MissionID), domain.WaitsForUnsureFolder, lost.MissionID)
+	assertWaits(t, "before", f.view(t, next.MissionID), mission.WaitsForUnsureFolder, lost.MissionID)
 
 	if _, err := f.Register(t.Context(), api.RegisterMissionRequest{
 		Agent: lost.Profile, MissionID: lost.MissionID, Cwd: f.here, Event: api.ActivitySessionStart,
@@ -479,7 +480,7 @@ func TestFolderLimit_ResumedOutsideRex(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForStatus(t, f.missions, next.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, next.MissionID, mission.MissionStatusRunning)
 }
 
 // A stop that could not be written down changes nothing: the mission goes on waiting
@@ -492,16 +493,16 @@ func TestFolderLimit_AnUnwrittenStopKeepsItsPlace(t *testing.T) {
 	second := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 	third := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 
-	f.bus.refuse(domain.EventMissionStopped, 1)
+	f.bus.refuse(mission.EventMissionStopped, 1)
 
 	if _, err := f.Stop(t.Context(), second.MissionID); !errors.Is(err, errDiskFull) {
 		t.Fatalf("stop = %v, want %v", err, errDiskFull)
 	}
 
-	assertWaits(t, "the one that was not stopped", f.view(t, second.MissionID), domain.WaitsForFolder, first.MissionID)
+	assertWaits(t, "the one that was not stopped", f.view(t, second.MissionID), mission.WaitsForFolder, first.MissionID)
 	f.stop(t, first.MissionID)
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
-	assertWaits(t, "the one behind it", f.view(t, third.MissionID), domain.WaitsForFolder, second.MissionID)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
+	assertWaits(t, "the one behind it", f.view(t, third.MissionID), mission.WaitsForFolder, second.MissionID)
 }
 
 // The same when its turn comes while the stop is being written.
@@ -512,17 +513,17 @@ func TestFolderLimit_AnUnwrittenStopMissesNoTurn(t *testing.T) {
 	first := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 	second := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 
-	f.bus.before(domain.EventMissionStopped, func() {
+	f.bus.before(mission.EventMissionStopped, func() {
 		f.stop(t, first.MissionID)
 		time.Sleep(50 * time.Millisecond) // the queue has looked, and passed it by
-		f.bus.refuse(domain.EventMissionStopped, 1)
+		f.bus.refuse(mission.EventMissionStopped, 1)
 	})
 
 	if _, err := f.Stop(t.Context(), second.MissionID); !errors.Is(err, errDiskFull) {
 		t.Fatalf("stop = %v, want %v", err, errDiskFull)
 	}
 
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
 }
 
 // An agent whose start could not be written down has a pane that nobody could close:
@@ -539,7 +540,7 @@ func TestFolderLimit_AnUnwrittenStart(t *testing.T) {
 
 			f := newFolderHub(t, nil)
 			f.rt.stopErr = tc.stopErr
-			f.bus.refuse(domain.EventMissionRunning, 1)
+			f.bus.refuse(mission.EventMissionRunning, 1)
 
 			_, _, err := f.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Prompt: "go"})
 			if !errors.Is(err, errDiskFull) || !errors.Is(err, tc.stopErr) && tc.stopErr != nil {
@@ -547,7 +548,7 @@ func TestFolderLimit_AnUnwrittenStart(t *testing.T) {
 			}
 
 			m := f.only(t, testProjectAgentInk)
-			assertEnded(t, name, m, domain.MissionStatusFailed, tc.unsure)
+			assertEnded(t, name, m, mission.MissionStatusFailed, tc.unsure)
 
 			if (len(m.Handle) > 0) != tc.unsure {
 				t.Errorf("handle = %v, want one that Rex can be asked about when the pane stays", m.Handle)
@@ -567,8 +568,8 @@ func TestFolderLimit_AnUnwrittenStartAndFailure(t *testing.T) {
 
 	f := newFolderHub(t, nil)
 	f.rt.stopErr = errRexIsGone
-	f.bus.refuse(domain.EventMissionRunning, 1)
-	f.bus.before(domain.EventMissionFailed, func() { f.bus.refuse(domain.EventMissionFailed, 1) })
+	f.bus.refuse(mission.EventMissionRunning, 1)
+	f.bus.before(mission.EventMissionFailed, func() { f.bus.refuse(mission.EventMissionFailed, 1) })
 
 	if _, _, err := f.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Prompt: "go"}); !errors.Is(err, errDiskFull) {
 		t.Fatalf("launch = %v, want %v", err, errDiskFull)
@@ -589,16 +590,16 @@ func TestFolderLimit_AnUnwrittenStartOfAStoppedMission(t *testing.T) {
 
 	f := newFolderHub(t, nil)
 
-	f.bus.before(domain.EventMissionRunning, func() {
+	f.bus.before(mission.EventMissionRunning, func() {
 		f.stop(t, f.only(t, testProjectAgentInk).MissionID)
-		f.bus.refuse(domain.EventMissionRunning, 1)
+		f.bus.refuse(mission.EventMissionRunning, 1)
 	})
 
 	if _, _, err := f.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Prompt: "go"}); !errors.Is(err, errDiskFull) {
 		t.Fatalf("launch = %v, want %v", err, errDiskFull)
 	}
 
-	assertEnded(t, "its pane is closed", f.only(t, testProjectAgentInk), domain.MissionStatusStopped, false)
+	assertEnded(t, "its pane is closed", f.only(t, testProjectAgentInk), mission.MissionStatusStopped, false)
 }
 
 // It was stopped just before its start was written, and its pane stays: that start names
@@ -608,18 +609,18 @@ func TestFolderLimit_APaneThatIsKnownIsWrittenOnce(t *testing.T) {
 
 	f := newFolderHub(t, nil)
 	f.rt.stopErr = errRexIsGone
-	f.bus.before(domain.EventMissionRunning, func() { _, _ = f.Stop(t.Context(), f.only(t, testProjectAgentInk).MissionID) })
+	f.bus.before(mission.EventMissionRunning, func() { _, _ = f.Stop(t.Context(), f.only(t, testProjectAgentInk).MissionID) })
 
 	if _, _, err := f.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Prompt: "go"}); err != nil {
 		t.Fatal(err)
 	}
 
-	assertEnded(t, "its pane stays", f.only(t, testProjectAgentInk), domain.MissionStatusStopped, true)
+	assertEnded(t, "its pane stays", f.only(t, testProjectAgentInk), mission.MissionStatusStopped, true)
 
 	starts := 0
 
 	if err := f.store.ReplayAll(func(e eventlog.Envelope) error {
-		if e.Type == domain.EventMissionRunning {
+		if e.Type == mission.EventMissionRunning {
 			starts++
 		}
 
@@ -641,7 +642,7 @@ func TestFolderLimit_AStoppedMissionLeavesTheQueue(t *testing.T) {
 		t.Errorf("in the queue = %d, want none", n)
 	}
 
-	assertWaits(t, "the next one", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), domain.WaitsForFolder, first.MissionID)
+	assertWaits(t, "the next one", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{}), mission.WaitsForFolder, first.MissionID)
 }
 
 // A directory is one place until a project is registered inside it.
@@ -661,11 +662,11 @@ func TestFolderLimit_AProjectRegisteredMeanwhile(t *testing.T) {
 
 	outer := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 	in := f.launch(t, "", api.LaunchMissionRequest{Cwd: inner})
-	assertWaits(t, "a subfolder", in, domain.WaitsForFolder, outer.MissionID)
+	assertWaits(t, "a subfolder", in, mission.WaitsForFolder, outer.MissionID)
 
 	projects.add(api.Project{Slug: "inner", Path: inner})
 	f.NotifyCapacityChanged()
-	waitForStatus(t, f.missions, in.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, in.MissionID, mission.MissionStatusRunning)
 }
 
 // A link is followed each time: it may lead elsewhere by now.
@@ -690,7 +691,7 @@ func TestFolderLimit_ALinkThatWasMoved(t *testing.T) {
 	}
 
 	holder := f.launch(t, testProjectOther, api.LaunchMissionRequest{})
-	assertWaits(t, "through the link", f.launch(t, "", api.LaunchMissionRequest{Cwd: link}), domain.WaitsForFolder, holder.MissionID)
+	assertWaits(t, "through the link", f.launch(t, "", api.LaunchMissionRequest{Cwd: link}), mission.WaitsForFolder, holder.MissionID)
 }
 
 // growingProjects takes new projects while the hub runs.
@@ -731,7 +732,7 @@ func (f *folderHub) assertHolder(t *testing.T, when, missionID, want string, uns
 	t.Helper()
 
 	holder, held := f.FolderHolder(missionID)
-	if held != (want != "") || holder != (domain.Holder{MissionID: want, Unsure: unsure}) {
+	if held != (want != "") || holder != (mission.Holder{MissionID: want, Unsure: unsure}) {
 		t.Errorf("holder %s = %+v, %v, want %q", when, holder, held, want)
 	}
 }
@@ -765,14 +766,14 @@ func TestFolderLimit_ReopenBeforeTheLaunchIsOver(t *testing.T) {
 
 	var err error
 
-	f.bus.after(domain.EventMissionFailed, func() {
+	f.bus.after(mission.EventMissionFailed, func() {
 		_, err = f.Reopen(t.Context(), f.only(t, testProjectAgentInk).MissionID, api.ReopenMissionRequest{ShareFolder: true})
 	})
 
 	_, _, _ = f.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Prompt: "go"})
 
-	if !errors.Is(err, domain.ErrMissionAlreadyActive) {
-		t.Errorf("reopen = %v, want %v", err, domain.ErrMissionAlreadyActive)
+	if !errors.Is(err, runtime.ErrMissionAlreadyActive) {
+		t.Errorf("reopen = %v, want %v", err, runtime.ErrMissionAlreadyActive)
 	}
 }
 
@@ -804,7 +805,7 @@ func TestFolderLimit_CloseWhileRexOpensAPane(t *testing.T) {
 		t.Fatal("the hub waits for Rex")
 	}
 
-	assertEnded(t, "the launch that was cut", f.view(t, second.MissionID), domain.MissionStatusFailed, true)
+	assertEnded(t, "the launch that was cut", f.view(t, second.MissionID), mission.MissionStatusFailed, true)
 
 	if code, _ := f.requeue(t, third.MissionID, shareFolder); code != http.StatusConflict {
 		t.Errorf("requeue in a hub that has stopped = %d, want 409", code)
@@ -816,18 +817,18 @@ func TestFolderLimit_AnUnwrittenLaunchKeepsItsPlace(t *testing.T) {
 	t.Parallel()
 
 	f := newFolderHub(t, nil)
-	f.bus.refuse(domain.EventMissionLaunching, 2)
+	f.bus.refuse(mission.EventMissionLaunching, 2)
 
 	first := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
-	waitForStatus(t, f.missions, first.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, first.MissionID, mission.MissionStatusRunning)
 
 	second := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 	third := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 
-	f.bus.refuse(domain.EventMissionLaunching, 1)
+	f.bus.refuse(mission.EventMissionLaunching, 1)
 	f.stop(t, first.MissionID)
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
-	assertWaits(t, "the one behind it", f.view(t, third.MissionID), domain.WaitsForFolder, second.MissionID)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
+	assertWaits(t, "the one behind it", f.view(t, third.MissionID), mission.WaitsForFolder, second.MissionID)
 }
 
 // Git is read for one mission while the queue moves on: what it said is not written
@@ -847,7 +848,7 @@ func TestFolderLimit_AnotherOneIsNextByNow(t *testing.T) {
 		t.Errorf("take = %v, again %v, %v, want another look", ok, again, err)
 	}
 
-	if got := f.view(t, next.MissionID); got.Status != domain.MissionStatusQueued {
+	if got := f.view(t, next.MissionID); got.Status != mission.MissionStatusQueued {
 		t.Errorf("the next one is %s, want it still queued", got.Status)
 	}
 }
@@ -860,7 +861,7 @@ func TestFolderLimit_WithoutAQueueItIsRefused(t *testing.T) {
 
 	_, _, err := f.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Prompt: "two"})
 
-	var held *domain.FolderHeldError
+	var held *mission.FolderHeldError
 	if !errors.As(err, &held) || held.MissionID != first.MissionID {
 		t.Errorf("second launch = %v, want the folder held by %s", err, first.MissionID)
 	}

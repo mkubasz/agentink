@@ -160,3 +160,29 @@ Order matters; every step keeps the golden route and SSE tables green.
 ## Agents module (phase 2)
 
 `internal/agents/module` owns the agents context's wiring: the three projections (`agents.refs`, `agents.missions`, `agents.reviews`), the `bus.React` reactions of answer delivery, mission watching, dispatch, review delivery and change recording (registered in that order), the order its workers stop in (delivery, review courier, watcher, dispatcher, change recorder), and every agents route. Because the agents slices need hub-wide pieces (runtime, hosts link, module maps), `internal/app` builds them and hands them over once with `Attach`. Handlers that read hub state shared with other contexts (`handleMissionChanges`, `handleMissionResume`, the workspace file handlers) stay methods of `App` and are passed in as `http.Handler` values. The module exposes `RegisterRoutes` (both muxes), `RegisterSocketRoutes` and `RegisterWebRoutes` (the latter wraps launch and file routes in the TCP launch guard from `Deps.Guard`).
+
+## Agents domain split (phase 3)
+
+`internal/agents/domain` no longer holds Go files of its own; it is a tree of sub-packages. ADR 0001's import rule still holds: a slice, the agents module and a sibling sub-package may import them, and `internal/arch` lets `hostd` import only the sub-packages it uses (`activity`, `mission`, `observed`, `profiles`, `rex`, `runtime`). The split is a move and rename: no logic changed, and Go has no way to split a cyclic package, so the groups follow the real import graph (measured with `go/types`, not by name).
+
+| Package | Non-test lines | Holds | Imports |
+|---|---|---|---|
+| `domain/activity` | 388 | agent IDs, the pure activity state decider | none |
+| `domain/runtime` | 626 | the `Runtime` interface and its shared errors, host protocol types and notes, target refs, wake helpers, `WithBoundedTimeout`, `KeyEscape` | none |
+| `domain/profiles` | 1,170 | profile catalog, launch command building, skills config | `activity`, `runtime` |
+| `domain/telemetry` | 2,551 | telemetry state, process tree, authorship, change tracking | `activity`, `runtime` |
+| `domain/mission` | 2,195 | the `Missions` projection, `Decide*` deciders, folder queue, claims, worktree state | `activity`, `profiles`, `runtime`, `telemetry` |
+| `domain/review` | 489 | review events, comments, anchors | `activity`, `mission`, `runtime` |
+| `domain/rex` | 1,447 | `RexRuntime` (rex CLI and API) | `mission`, `profiles`, `runtime`, `telemetry` |
+| `domain/observed` | 720 | hook installation and the observed (terminal) runtime | `activity`, `runtime` |
+| `domain/hookprovider/...` | 186 | per-agent hook adapters (unchanged) | none |
+
+No package is above 3,000 non-test lines. `Decide*` and `Apply` stay pure; `runtime.Runtime` stays an interface.
+
+Where the plan's names changed, and why:
+
+- `worktree` is part of `mission`. `MissionWorktree` is a field of the `Missions` projection and `worktree.go` adds methods to `Missions` (`applyWorktreeRemoved`), so the two cannot sit in different packages.
+- `telemetry` is a package of its own because `mission` embeds `MissionTelemetryState`, while the process tree and authorship files must not import `mission`.
+- `profiles` also holds the skills config (it shares `maxConfigBytes`), and `rex` and `observed` are split out of `runtime` because they sit above `mission` and `activity`.
+- Three small helpers moved down so that no package imports one above it: `keyEscape` and `withBoundedTimeout` (from `rex_launch.go`) now live in `runtime` and are exported; four unexported telemetry helpers used by `rex` were exported.
+- Exported names that now stutter with their package (`mission.MissionQueuedData`, `rex.RexRuntime`, ...) kept their names, carry `//nolint:revive`, and are a rename follow-up.

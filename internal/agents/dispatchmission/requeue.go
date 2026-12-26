@@ -5,7 +5,8 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
@@ -14,31 +15,31 @@ import (
 // key and its place. The queue decides whether it still waits, not a page.
 func (h *Handler) Requeue(ctx context.Context, missionID string, req api.RequeueMissionRequest) (api.MissionView, error) {
 	if !h.enableLaunch {
-		return api.MissionView{}, domain.ErrLaunchDisabled
+		return api.MissionView{}, runtime.ErrLaunchDisabled
 	}
 
 	if req.ShareFolder == req.Worktree {
-		return api.MissionView{}, domain.ErrEmptyRequeue
+		return api.MissionView{}, runtime.ErrEmptyRequeue
 	}
 
 	if _, known := h.missions.Get(missionID); !known {
-		return api.MissionView{}, domain.ErrMissionNotFound
+		return api.MissionView{}, runtime.ErrMissionNotFound
 	}
 
 	// Stop has the mission's claim before the queue passes the mission by.
 	release, ok := h.missions.TryEnd(missionID)
 	if !ok {
-		return api.MissionView{}, domain.ErrMissionNotWaiting
+		return api.MissionView{}, runtime.ErrMissionNotWaiting
 	}
 
 	defer release()
 
-	say := domain.MissionRequeuedData{MissionID: missionID, ShareFolder: req.ShareFolder}
+	say := mission.MissionRequeuedData{MissionID: missionID, ShareFolder: req.ShareFolder}
 
 	if req.Worktree {
 		order, waits := h.waitingOrder(missionID)
 		if !waits {
-			return api.MissionView{}, domain.ErrMissionNotWaiting
+			return api.MissionView{}, runtime.ErrMissionNotWaiting
 		}
 
 		var err error
@@ -56,13 +57,13 @@ func (h *Handler) Requeue(ctx context.Context, missionID string, req api.Requeue
 	return h.shown(missionID), nil
 }
 
-func (h *Handler) waitingOrder(missionID string) (domain.MissionQueuedData, bool) {
+func (h *Handler) waitingOrder(missionID string) (mission.MissionQueuedData, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	i := h.waitingLocked(missionID)
 	if i < 0 {
-		return domain.MissionQueuedData{}, false
+		return mission.MissionQueuedData{}, false
 	}
 
 	return h.queue[i].MissionQueuedData, true
@@ -77,13 +78,13 @@ func (h *Handler) waitingLocked(missionID string) int {
 	return slices.IndexFunc(h.queue, func(q queuedMission) bool { return q.MissionID == missionID })
 }
 
-func (h *Handler) changeWaiting(ctx context.Context, say domain.MissionRequeuedData) error {
+func (h *Handler) changeWaiting(ctx context.Context, say mission.MissionRequeuedData) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	i := h.waitingLocked(say.MissionID)
 	if i < 0 {
-		return domain.ErrMissionNotWaiting
+		return runtime.ErrMissionNotWaiting
 	}
 
 	changed := h.queue[i].Requeued(say)
@@ -94,7 +95,7 @@ func (h *Handler) changeWaiting(ctx context.Context, say domain.MissionRequeuedD
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	if err := h.publish(pubCtx, domain.StreamProject(changed.Project), say.MissionID, domain.EventMissionRequeued, say); err != nil {
+	if err := h.publish(pubCtx, mission.StreamProject(changed.Project), say.MissionID, mission.EventMissionRequeued, say); err != nil {
 		return err
 	}
 

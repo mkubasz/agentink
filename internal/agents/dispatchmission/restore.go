@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 )
 
 // Restore puts the missions that waited when the hub went down back in the queue. The
@@ -42,7 +42,7 @@ func (h *Handler) askForLife(ctx context.Context) {
 		return
 	}
 
-	if rt, ok := h.runtime.(domain.Answerer); ok {
+	if rt, ok := h.runtime.(runtime.Answerer); ok {
 		askCtx, cancel := context.WithTimeout(ctx, askTimeout)
 		defer cancel()
 

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
 )
 
@@ -67,11 +67,11 @@ func TestMissions_ForgetsTheOldest(t *testing.T) {
 		}
 	}
 
-	add("lives", domain.MissionStatusRunning, 0, true)
-	add("untold", domain.MissionStatusStopped, 0, false)
+	add("lives", agentmission.MissionStatusRunning, 0, true)
+	add("untold", agentmission.MissionStatusStopped, 0, false)
 
 	for i := range keepMissions + 2 {
-		add(fmt.Sprintf("m%d", i), domain.MissionStatusFinished, i+1, true)
+		add(fmt.Sprintf("m%d", i), agentmission.MissionStatusFinished, i+1, true)
 	}
 
 	s.trim()

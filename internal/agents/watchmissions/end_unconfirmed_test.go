@@ -5,14 +5,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	agentrex "github.com/mkubasz/agentink/internal/agents/domain/rex"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
 )
 
 var errRexSilent = errors.New("rex: no answer")
 
 // endedAs is what the watcher made of one mission after a restart or its polls.
-func assertEndedAs(t *testing.T, m *domain.Missions, id, status string, unconfirmed bool) {
+func assertEndedAs(t *testing.T, m *mission.Missions, id, status string, unconfirmed bool) {
 	t.Helper()
 
 	view, _ := m.Get(id)
@@ -32,10 +34,10 @@ func TestEndUnconfirmed_WhatThePollSaw(t *testing.T) {
 		status      string
 		unconfirmed bool
 	}{
-		"three misses":      {inspectStep{err: errRexSilent}, domain.MissionStatusFailed, true},
-		"the pane is gone":  {inspectStep{res: domain.InspectResult{State: domain.InspectMissing}}, domain.MissionStatusFailed, false},
-		"the program ended": {inspectStep{res: domain.InspectResult{State: domain.InspectExited, ExitCode: &one}}, domain.MissionStatusFailed, false},
-		"it ended well":     {inspectStep{res: domain.InspectResult{State: domain.InspectExited}}, domain.MissionStatusFinished, false},
+		"three misses":      {inspectStep{err: errRexSilent}, mission.MissionStatusFailed, true},
+		"the pane is gone":  {inspectStep{res: runtime.InspectResult{State: runtime.InspectMissing}}, mission.MissionStatusFailed, false},
+		"the program ended": {inspectStep{res: runtime.InspectResult{State: runtime.InspectExited, ExitCode: &one}}, mission.MissionStatusFailed, false},
+		"it ended well":     {inspectStep{res: runtime.InspectResult{State: runtime.InspectExited}}, mission.MissionStatusFinished, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -47,10 +49,10 @@ func TestEndUnconfirmed_WhatThePollSaw(t *testing.T) {
 			})
 			t.Cleanup(w.Close)
 
-			b.React("agents.watchmissions", w.Handle, domain.EventMissionRunning)
-			publishMissionEvent(t, b, "m1", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "m1", Project: testWatchProject})
-			publishMissionEvent(t, b, "m1", domain.EventMissionRunning, domain.MissionRunningData{
-				MissionID: "m1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexBlock: "b1"},
+			b.React("agents.watchmissions", w.Handle, mission.EventMissionRunning)
+			publishMissionEvent(t, b, "m1", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "m1", Project: testWatchProject})
+			publishMissionEvent(t, b, "m1", mission.EventMissionRunning, mission.MissionRunningData{
+				MissionID: "m1", RuntimeKind: agentrex.RuntimeKindRex, Handle: map[string]string{testKeyRexBlock: "b1"},
 			})
 
 			for deadline := time.Now().Add(time.Minute); m.RunningCount() > 0 && time.Now().Before(deadline); {
@@ -69,15 +71,15 @@ func TestEndUnconfirmed_AfterARestart(t *testing.T) {
 
 	b, m := setupWatch(t)
 	rex := func(id string, handle map[string]string) {
-		publishMissionEvent(t, b, id, domain.EventMissionQueued, domain.MissionQueuedData{MissionID: id, Project: testWatchProject})
-		publishMissionEvent(t, b, id, domain.EventMissionRunning, domain.MissionRunningData{
-			MissionID: id, RuntimeKind: domain.RuntimeKindRex, Handle: handle,
+		publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.MissionQueuedData{MissionID: id, Project: testWatchProject})
+		publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.MissionRunningData{
+			MissionID: id, RuntimeKind: agentrex.RuntimeKindRex, Handle: handle,
 		})
 	}
 
-	publishMissionEvent(t, b, "waited", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "waited", Project: testWatchProject})
-	publishMissionEvent(t, b, "launched", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "launched", Project: testWatchProject})
-	publishMissionEvent(t, b, "launched", domain.EventMissionLaunching, domain.MissionLaunchingData{MissionID: "launched"})
+	publishMissionEvent(t, b, "waited", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "waited", Project: testWatchProject})
+	publishMissionEvent(t, b, "launched", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "launched", Project: testWatchProject})
+	publishMissionEvent(t, b, "launched", mission.EventMissionLaunching, mission.MissionLaunchingData{MissionID: "launched"})
 	rex("ran without a pane", nil)
 	rex("ran", map[string]string{testKeyRexBlock: "b1"})
 
@@ -86,7 +88,7 @@ func TestEndUnconfirmed_AfterARestart(t *testing.T) {
 	w.ReconcileOnce(t.Context())
 
 	for id, unconfirmed := range map[string]bool{"waited": false, "launched": true, "ran without a pane": true, "ran": true} {
-		assertEndedAs(t, m, id, domain.MissionStatusFailed, unconfirmed)
+		assertEndedAs(t, m, id, mission.MissionStatusFailed, unconfirmed)
 	}
 }
 
@@ -99,8 +101,8 @@ func TestReconcile_RexSilentAtTheStart(t *testing.T) {
 		status      string
 		unconfirmed bool
 	}{
-		"it answers later": {inspectStep{res: domain.InspectResult{State: domain.InspectExited}}, domain.MissionStatusFinished, false},
-		"it never answers": {inspectStep{err: errRexSilent}, domain.MissionStatusFailed, true},
+		"it answers later": {inspectStep{res: runtime.InspectResult{State: runtime.InspectExited}}, mission.MissionStatusFinished, false},
+		"it never answers": {inspectStep{err: errRexSilent}, mission.MissionStatusFailed, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -111,12 +113,12 @@ func TestReconcile_RexSilentAtTheStart(t *testing.T) {
 			t.Cleanup(w.Close)
 
 			time.Sleep(20 * time.Millisecond) // the poller has nothing to do, as before the replay
-			publishMissionEvent(t, b, "m1", domain.EventMissionQueued, domain.MissionQueuedData{MissionID: "m1", Project: testWatchProject})
-			publishMissionEvent(t, b, "m1", domain.EventMissionRunning, domain.MissionRunningData{
-				MissionID: "m1", RuntimeKind: domain.RuntimeKindRex, Handle: map[string]string{testKeyRexBlock: "b1"},
+			publishMissionEvent(t, b, "m1", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "m1", Project: testWatchProject})
+			publishMissionEvent(t, b, "m1", mission.EventMissionRunning, mission.MissionRunningData{
+				MissionID: "m1", RuntimeKind: agentrex.RuntimeKindRex, Handle: map[string]string{testKeyRexBlock: "b1"},
 			})
 			w.ReconcileOnce(t.Context())
-			assertEndedAs(t, m, "m1", domain.MissionStatusRunning, false)
+			assertEndedAs(t, m, "m1", mission.MissionStatusRunning, false)
 
 			waitUntil(func() bool { return m.RunningCount() == 0 })
 			assertEndedAs(t, m, "m1", tc.status, tc.unconfirmed)
@@ -134,7 +136,7 @@ func TestReconcile_WaitingMissions(t *testing.T) {
 
 	b, m := setupWatch(t)
 
-	for id, data := range map[string]domain.MissionQueuedData{
+	for id, data := range map[string]mission.MissionQueuedData{
 		"whole":                {Restorable: true},
 		"of an older hub":      {},
 		"on another machine":   {Host: "mini"},
@@ -142,19 +144,19 @@ func TestReconcile_WaitingMissions(t *testing.T) {
 		"stopped as it waited": {Restorable: true},
 	} {
 		data.MissionID, data.Project = id, testWatchProject
-		publishMissionEvent(t, b, id, domain.EventMissionQueued, data)
+		publishMissionEvent(t, b, id, mission.EventMissionQueued, data)
 	}
 
-	publishMissionEvent(t, b, "caught in its launch", domain.EventMissionLaunching, domain.MissionLaunchingData{MissionID: "caught in its launch"})
-	publishMissionEvent(t, b, "stopped as it waited", domain.EventMissionStopped, domain.MissionStoppedData{MissionID: "stopped as it waited"})
+	publishMissionEvent(t, b, "caught in its launch", mission.EventMissionLaunching, mission.MissionLaunchingData{MissionID: "caught in its launch"})
+	publishMissionEvent(t, b, "stopped as it waited", mission.EventMissionStopped, mission.MissionStoppedData{MissionID: "stopped as it waited"})
 
 	w := watchmissions.New(watchmissions.Options{Bus: b, Missions: m, Runtime: &stubRuntime{}, PollInterval: time.Hour})
 	t.Cleanup(w.Close)
 	w.ReconcileOnce(t.Context())
 
-	assertEndedAs(t, m, "whole", domain.MissionStatusQueued, false)
-	assertEndedAs(t, m, "of an older hub", domain.MissionStatusFailed, false)
-	assertEndedAs(t, m, "on another machine", domain.MissionStatusQueued, false)
-	assertEndedAs(t, m, "caught in its launch", domain.MissionStatusFailed, true)
-	assertEndedAs(t, m, "stopped as it waited", domain.MissionStatusStopped, false)
+	assertEndedAs(t, m, "whole", mission.MissionStatusQueued, false)
+	assertEndedAs(t, m, "of an older hub", mission.MissionStatusFailed, false)
+	assertEndedAs(t, m, "on another machine", mission.MissionStatusQueued, false)
+	assertEndedAs(t, m, "caught in its launch", mission.MissionStatusFailed, true)
+	assertEndedAs(t, m, "stopped as it waited", mission.MissionStatusStopped, false)
 }

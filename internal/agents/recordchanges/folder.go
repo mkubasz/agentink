@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/telemetry"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 )
@@ -125,13 +125,13 @@ func (f Folder) Pathspec() []string {
 
 // look reads what is not committed in the folder and what was committed to the
 // repository since the record's start, up to the mission's end if it has one.
-func (f Folder) look(ctx context.Context, startCommit string, log *domain.ChangeLog, end *time.Time) (domain.RepoLook, bool, error) {
+func (f Folder) look(ctx context.Context, startCommit string, log *telemetry.ChangeLog, end *time.Time) (telemetry.RepoLook, bool, error) {
 	git, err := gitrepo.Open(ctx, f.Root)
 	if err != nil {
-		return domain.RepoLook{}, false, fmt.Errorf("recordchanges: %w", err)
+		return telemetry.RepoLook{}, false, fmt.Errorf("recordchanges: %w", err)
 	}
 
-	var found domain.RepoLook
+	var found telemetry.RepoLook
 
 	status, err := git.Output(ctx, slices.Concat([]string{"status", "--porcelain=v1", "-z", noRenames, "--untracked-files=all"}, f.Pathspec())...)
 	if err != nil {
@@ -142,16 +142,16 @@ func (f Folder) look(ctx context.Context, startCommit string, log *domain.Change
 		return found, false, err
 	}
 
-	files := map[string]domain.FileLook{}
+	files := map[string]telemetry.FileLook{}
 
 	for _, c := range slices.Backward(found.Commits) {
 		for path, change := range c.Files {
-			files[path] = domain.FileLook{Path: path, Status: change}
+			files[path] = telemetry.FileLook{Path: path, Status: change}
 		}
 	}
 
-	for _, e := range domain.ParseGitStatus(status) {
-		files[e.Path] = domain.FileLook{Path: e.Path, Status: e.Status, Untracked: e.Untracked, Uncommitted: true}
+	for _, e := range telemetry.ParseGitStatus(status) {
+		files[e.Path] = telemetry.FileLook{Path: e.Path, Status: e.Status, Untracked: e.Untracked, Uncommitted: true}
 	}
 
 	truncated := false
@@ -174,7 +174,7 @@ func (f Folder) look(ctx context.Context, startCommit string, log *domain.Change
 
 // inOrder sorts the paths so that a limit drops first what matters least: new
 // files that nobody committed, which a build may write by the thousand.
-func inOrder(files map[string]domain.FileLook, log *domain.ChangeLog) []string {
+func inOrder(files map[string]telemetry.FileLook, log *telemetry.ChangeLog) []string {
 	rank := func(path string) int {
 		switch {
 		case len(log.Paths[path].Evidence) > 0:
@@ -204,7 +204,7 @@ func inOrder(files map[string]domain.FileLook, log *domain.ChangeLog) []string {
 
 // read adds the file's content and time as they are on disk. It is false when the
 // file was not read whole for the limit.
-func (f Folder) read(file domain.FileLook, before domain.ChangedPath, budget *int64) (domain.FileLook, bool) {
+func (f Folder) read(file telemetry.FileLook, before telemetry.ChangedPath, budget *int64) (telemetry.FileLook, bool) {
 	abs := filepath.Join(f.Root, filepath.FromSlash(file.Path))
 
 	info, err := os.Lstat(abs)
@@ -268,15 +268,15 @@ func fingerprint(abs string, info fs.FileInfo, budget *int64) (sum string, whole
 // Sum is what the path holds now, in the form of ChangedPath.SHA256: it differs
 // from the record's when the file changed after the last look. budget is the bytes
 // that the caller still lets it read.
-func (f Folder) Sum(path string, p domain.ChangedPath, budget *int64) string {
-	now, _ := f.read(domain.FileLook{Path: path}, p, budget)
+func (f Folder) Sum(path string, p telemetry.ChangedPath, budget *int64) string {
+	now, _ := f.read(telemetry.FileLook{Path: path}, p, budget)
 
 	return now.SHA256
 }
 
 // commits are those made in the repository since from, up to end if there is one,
 // the newest first, on any branch; a stash is not one.
-func (f Folder) commits(ctx context.Context, git *gitrepo.Reader, startCommit string, from time.Time, end *time.Time) ([]domain.CommitLook, error) {
+func (f Folder) commits(ctx context.Context, git *gitrepo.Reader, startCommit string, from time.Time, end *time.Time) ([]telemetry.CommitLook, error) {
 	window := []string{"--max-age=" + strconv.FormatInt(from.Unix(), 10)}
 	if end != nil {
 		window = append(window, "--min-age="+strconv.FormatInt(end.Unix(), 10))
@@ -325,9 +325,9 @@ func (f Folder) commits(ctx context.Context, git *gitrepo.Reader, startCommit st
 
 // parseLog reads NUL-separated tokens: "\x01<id> <time>" starts a commit, and
 // pairs of a status and a path follow. A merge has one letter for each parent.
-func parseLog(out []byte) []domain.CommitLook {
+func parseLog(out []byte) []telemetry.CommitLook {
 	var (
-		commits []domain.CommitLook
+		commits []telemetry.CommitLook
 		status  string
 	)
 
@@ -340,7 +340,7 @@ func parseLog(out []byte) []domain.CommitLook {
 		if head, ok := strings.CutPrefix(text, "\x01"); ok && status == "" {
 			id, at, _ := strings.Cut(head, " ")
 			sec, _ := strconv.ParseInt(at, 10, 64) // git wrote it
-			commits = append(commits, domain.CommitLook{ID: id, At: time.Unix(sec, 0).UTC(), Files: map[string]string{}})
+			commits = append(commits, telemetry.CommitLook{ID: id, At: time.Unix(sec, 0).UTC(), Files: map[string]string{}})
 
 			continue
 		}
@@ -350,7 +350,7 @@ func parseLog(out []byte) []domain.CommitLook {
 		case status == "":
 			status = text
 		default:
-			commits[len(commits)-1].Files[text] = domain.ChangeOf(status)
+			commits[len(commits)-1].Files[text] = telemetry.ChangeOf(status)
 			status = ""
 		}
 	}

@@ -10,7 +10,8 @@ import (
 	"sync"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/telemetry"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
@@ -119,13 +120,13 @@ func (r missionRepo) commitBefore(ctx context.Context, at time.Time) (string, er
 }
 
 // uncommitted lists what differs from HEAD in the mission's folder.
-func (r missionRepo) uncommitted(ctx context.Context) ([]agentsdomain.GitStatusEntry, error) {
+func (r missionRepo) uncommitted(ctx context.Context) ([]telemetry.GitStatusEntry, error) {
 	out, err := r.git.Output(ctx, slices.Concat([]string{"status", "--porcelain=v1", "-z", gitNoRenames, "--untracked-files=all"}, r.Pathspec())...)
 	if err != nil {
 		return nil, fmt.Errorf("app: %w", err)
 	}
 
-	return agentsdomain.ParseGitStatus(out), nil
+	return telemetry.ParseGitStatus(out), nil
 }
 
 // sides are two versions of a file. An empty base holds nothing, and an empty at
@@ -135,7 +136,7 @@ type sides struct{ base, at string }
 // fileDiff is how a file differs between its sides.
 type fileDiff struct {
 	status string
-	lines  agentsdomain.Numstat
+	lines  telemetry.Numstat
 }
 
 func (d fileDiff) fill(f *api.MissionChangedFile) {
@@ -178,8 +179,8 @@ func (r missionRepo) diff(ctx context.Context, between sides, paths []string) (m
 		}
 
 		// Only the counts leave out a file whose time alone changed.
-		lines := agentsdomain.ParseNumstat(counts)
-		for path, status := range agentsdomain.ParseNameStatus(names) {
+		lines := telemetry.ParseNumstat(counts)
+		for path, status := range telemetry.ParseNameStatus(names) {
 			if n, ok := lines[path]; ok {
 				files[path] = fileDiff{status: status, lines: n}
 			}
@@ -239,8 +240,8 @@ type missionVersions struct {
 	parent  map[string]string
 }
 
-func (r missionRepo) versions(ctx context.Context, mission api.MissionView, log agentsdomain.ChangeLog) (missionVersions, error) {
-	v := missionVersions{start: mission.StartCommit, head: r.head, ended: agentsdomain.IsTerminalMissionStatus(mission.Status), dirGone: r.dirGone}
+func (r missionRepo) versions(ctx context.Context, mission api.MissionView, log telemetry.ChangeLog) (missionVersions, error) {
+	v := missionVersions{start: mission.StartCommit, head: r.head, ended: agentmission.IsTerminalMissionStatus(mission.Status), dirGone: r.dirGone}
 	if r.dirGone {
 		v.last = r.head
 	}
@@ -261,7 +262,7 @@ func (r missionRepo) versions(ctx context.Context, mission api.MissionView, log 
 }
 
 // commitsOf are the commits that the changes of the list came with.
-func commitsOf(log agentsdomain.ChangeLog) []string {
+func commitsOf(log telemetry.ChangeLog) []string {
 	var commits []string
 
 	for _, path := range log.Listed() {
@@ -310,7 +311,7 @@ func (r missionRepo) descent(ctx context.Context, start, head string, commits []
 // of picks the sides of a path. The old one is the start, unless the path was
 // committed on a branch that does not have it: then it is what the first commit
 // was made on. A path that nobody committed is compared with where the folder is.
-func (v missionVersions) of(p agentsdomain.ChangedPath) sides {
+func (v missionVersions) of(p telemetry.ChangedPath) sides {
 	first := cmp.Or(p.First, p.Oldest) // the mission's, or anybody's when it has none
 	before, there := v.parent[first]
 
@@ -329,7 +330,7 @@ func (v missionVersions) of(p agentsdomain.ChangedPath) sides {
 
 // newSide is the commit that holds the mission's work on a path, empty when that
 // is the disk.
-func (v missionVersions) newSide(p agentsdomain.ChangedPath) string {
+func (v missionVersions) newSide(p telemetry.ChangedPath) string {
 	if v.gone {
 		return ""
 	}

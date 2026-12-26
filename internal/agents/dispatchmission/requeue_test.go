@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -43,7 +43,7 @@ func TestRequeue_StartsBesideTheHolder(t *testing.T) {
 		t.Fatalf("requeue = %d %+v, want the same mission", code, m)
 	}
 
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
 	assertRunning(t, "the holder", f.view(t, first.MissionID))
 
 	if again, created, err := f.Launch(t.Context(), testProjectAgentInk, api.LaunchMissionRequest{Prompt: "go", IdempotencyKey: "k"}); err != nil || created || again.MissionID != second.MissionID {
@@ -67,15 +67,15 @@ func TestRequeue_StillWaitsForASlotInItsPlace(t *testing.T) {
 		t.Fatalf("requeue = %d", code)
 	}
 
-	assertWaits(t, "requeued", m, domain.WaitsForSlots, "")
+	assertWaits(t, "requeued", m, mission.WaitsForSlots, "")
 
 	if code, _ := f.requeue(t, second.MissionID, shareFolder); code != http.StatusOK {
 		t.Errorf("a second press = %d, want 200", code)
 	}
 
 	f.stop(t, first.MissionID)
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
-	assertWaits(t, "the one behind it", f.view(t, third.MissionID), domain.WaitsForSlots, "")
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
+	assertWaits(t, "the one behind it", f.view(t, third.MissionID), mission.WaitsForSlots, "")
 }
 
 func TestRequeue_Refusals(t *testing.T) {
@@ -110,7 +110,7 @@ func TestRequeue_Refusals(t *testing.T) {
 		}
 	}
 
-	assertWaits(t, "after them all", f.view(t, waiting.MissionID), domain.WaitsForFolder, running.MissionID)
+	assertWaits(t, "after them all", f.view(t, waiting.MissionID), mission.WaitsForFolder, running.MissionID)
 
 	off := newFolderHub(t, func(o *dispatchmission.Options) { o.EnableLaunch = false })
 	if code, _ := off.requeue(t, waiting.MissionID, shareFolder); code != http.StatusForbidden {
@@ -135,7 +135,7 @@ func TestRequeue_OfAMissionThatStarts(t *testing.T) {
 	}
 
 	close(f.rt.releaseLaunch)
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
 }
 
 func TestRequeue_UnwrittenChangesNothing(t *testing.T) {
@@ -145,11 +145,11 @@ func TestRequeue_UnwrittenChangesNothing(t *testing.T) {
 	first := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 	second := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
 
-	f.bus.refuse(domain.EventMissionRequeued, 1)
+	f.bus.refuse(mission.EventMissionRequeued, 1)
 
 	if code, _ := f.requeue(t, second.MissionID, shareFolder); code != http.StatusInternalServerError {
 		t.Errorf("requeue = %d, want 500", code)
 	}
 
-	assertWaits(t, "after it", f.view(t, second.MissionID), domain.WaitsForFolder, first.MissionID)
+	assertWaits(t, "after it", f.view(t, second.MissionID), mission.WaitsForFolder, first.MissionID)
 }

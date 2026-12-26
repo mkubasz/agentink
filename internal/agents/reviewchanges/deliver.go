@@ -8,7 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	agentreview "github.com/mkubasz/agentink/internal/agents/domain/review"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/redact"
@@ -38,7 +39,7 @@ func (h *Handler) HandleEvent(_ context.Context, e eventlog.Envelope) error {
 	id := strings.TrimPrefix(e.Subject, "review/")
 
 	rev, ok := h.reviews.Get(id)
-	if !ok || rev.Delivery != domain.ReviewNotSent {
+	if !ok || rev.Delivery != agentreview.ReviewNotSent {
 		return nil // an accepted one: the agent hears nothing
 	}
 
@@ -51,7 +52,7 @@ func (h *Handler) Deliver(reviewID string, req api.DeliverReviewRequest) (api.Mi
 	defer h.writes.Unlock()
 
 	rev, ok := h.reviews.Get(reviewID)
-	if err := domain.DecideReviewDelivery(rev, ok); err != nil {
+	if err := agentreview.DecideReviewDelivery(rev, ok); err != nil {
 		return api.MissionReview{}, err
 	}
 
@@ -65,7 +66,7 @@ func (h *Handler) Deliver(reviewID string, req api.DeliverReviewRequest) (api.Mi
 // deliver is one attempt, with its outcome in the log.
 func (h *Handler) deliver(ctx context.Context, d delivery) {
 	rev, ok := h.reviews.Get(d.review)
-	if domain.DecideReviewDelivery(rev, ok) != nil {
+	if agentreview.DecideReviewDelivery(rev, ok) != nil {
 		h.courier.done(d.review)
 
 		return
@@ -79,16 +80,16 @@ func (h *Handler) deliver(ctx context.Context, d delivery) {
 	pubCtx, cancelPub := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
 	defer cancelPub()
 
-	eventType, data := domain.EventReviewDelivered, any(domain.ReviewDeliveredData{How: how})
+	eventType, data := agentreview.EventReviewDelivered, any(agentreview.ReviewDeliveredData{How: how})
 	if err != nil {
-		failed := domain.ReviewDeliveryFailedData{How: how, Reason: redact.Reason(err.Error())}
+		failed := agentreview.ReviewDeliveryFailedData{How: how, Reason: redact.Reason(err.Error())}
 
-		var held *domain.FolderHeldError
+		var held *mission.FolderHeldError
 		if errors.As(err, &held) {
 			failed.HeldBy = held.MissionID
 		}
 
-		eventType, data = domain.EventReviewDeliveryFailed, failed
+		eventType, data = agentreview.EventReviewDeliveryFailed, failed
 	}
 
 	// The review stops being sent and gets its outcome in one step: a page that
@@ -106,19 +107,19 @@ func (h *Handler) deliver(ctx context.Context, d delivery) {
 func (h *Handler) tell(ctx context.Context, rev api.MissionReview, shareFolder bool) (string, error) {
 	m, ok := h.missions.Get(rev.MissionID)
 
-	how, err := domain.DecideReviewRoute(m, ok)
+	how, err := agentreview.DecideReviewRoute(m, ok)
 
 	switch {
-	case errors.Is(err, domain.ErrNoPane):
-		return how, fmt.Errorf("%w; give its agent this command: %s", err, domain.ReviewCommand(rev.ID))
-	case errors.Is(err, domain.ErrPaneAsks):
-		return how, fmt.Errorf("%w; or give its agent this command: %s", err, domain.ReviewCommand(rev.ID))
+	case errors.Is(err, agentreview.ErrNoPane):
+		return how, fmt.Errorf("%w; give its agent this command: %s", err, agentreview.ReviewCommand(rev.ID))
+	case errors.Is(err, agentreview.ErrPaneAsks):
+		return how, fmt.Errorf("%w; or give its agent this command: %s", err, agentreview.ReviewCommand(rev.ID))
 	case err != nil:
 		return how, err
 	}
 
-	line := domain.ReviewPrompt(rev.ID, rev.MissionID)
-	if how == domain.ReviewByReopen {
+	line := agentreview.ReviewPrompt(rev.ID, rev.MissionID)
+	if how == agentreview.ReviewByReopen {
 		_, err = h.agent.Reopen(ctx, rev.MissionID, api.ReopenMissionRequest{Prompt: line, ShareFolder: shareFolder})
 	} else {
 		_, err = h.agent.SendInput(ctx, rev.MissionID, api.SendMissionInputRequest{Text: line})

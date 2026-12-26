@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 )
@@ -55,7 +56,7 @@ func TestWorktree_StartsBesideTheHolder(t *testing.T) {
 	second := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{Worktree: true})
 	dir := f.ownDir(second.MissionID)
 
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
 	assertRunning(t, "the holder", f.view(t, first.MissionID))
 
 	m := f.view(t, second.MissionID)
@@ -78,11 +79,11 @@ func TestWorktree_StartsBesideTheHolder(t *testing.T) {
 
 	// It holds its own directory alone.
 	third := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
-	assertWaits(t, "in the project's folder", third, domain.WaitsForFolder, first.MissionID)
-	assertWaits(t, "in that directory", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{Cwd: dir}), domain.WaitsForFolder, second.MissionID)
+	assertWaits(t, "in the project's folder", third, mission.WaitsForFolder, first.MissionID)
+	assertWaits(t, "in that directory", f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{Cwd: dir}), mission.WaitsForFolder, second.MissionID)
 
 	f.stop(t, first.MissionID)
-	waitForStatus(t, f.missions, third.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, third.MissionID, mission.MissionStatusRunning)
 }
 
 // It starts from the project as it is when its turn comes, and its skills are the
@@ -90,7 +91,7 @@ func TestWorktree_StartsBesideTheHolder(t *testing.T) {
 func TestWorktree_WaitsForASlot(t *testing.T) {
 	t.Parallel()
 
-	skills, err := domain.ParseSkillsJSON([]byte(`{"rules":[{"id":"r1","match":{},"items":[{"kind":"doc","path":"CLAUDE.md","label":"Rules"}]}]}`), nil)
+	skills, err := profiles.ParseSkillsJSON([]byte(`{"rules":[{"id":"r1","match":{},"items":[{"kind":"doc","path":"CLAUDE.md","label":"Rules"}]}]}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func TestWorktree_WaitsForASlot(t *testing.T) {
 
 	first := f.launch(t, testProjectOther, api.LaunchMissionRequest{})
 	second := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{Worktree: true})
-	assertWaits(t, "second", f.view(t, second.MissionID), domain.WaitsForSlots, "")
+	assertWaits(t, "second", f.view(t, second.MissionID), mission.WaitsForSlots, "")
 
 	if _, err := os.Stat(f.ownDir(second.MissionID)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the directory of a waiting mission: %v, want none", err)
@@ -109,7 +110,7 @@ func TestWorktree_WaitsForASlot(t *testing.T) {
 	head := commit(t, f.here, "later.md")
 
 	f.stop(t, first.MissionID)
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
 
 	if m := f.view(t, second.MissionID); m.StartCommit != head || len(m.SkillItems) != 1 {
 		t.Errorf("starts at %s with skills %v, want %s and the project's", m.StartCommit, m.SkillItems, head)
@@ -138,7 +139,7 @@ func TestWorktree_ProjectInsideARepository(t *testing.T) {
 		o.Projects = stubProjects{items: []api.Project{{Slug: testProjectAgentInk, Path: app}}}
 	})
 	m := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{Worktree: true})
-	waitForStatus(t, f.missions, m.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, m.MissionID, mission.MissionStatusRunning)
 
 	if want := filepath.Join(app, ".agentink", "worktrees", m.MissionID, "app"); f.rt.lastReq.Cwd != want {
 		t.Errorf("launched in %s, want %s", f.rt.lastReq.Cwd, want)
@@ -163,7 +164,7 @@ func TestWorktree_Refusals(t *testing.T) {
 		}
 	}
 
-	if all := f.List(domain.MissionFilter{}); len(all) != 0 {
+	if all := f.List(mission.MissionFilter{}); len(all) != 0 {
 		t.Errorf("a refused launch left %+v", all)
 	}
 }
@@ -180,8 +181,8 @@ func TestWorktree_StoppedInTheQueueCannotBeReopened(t *testing.T) {
 	m := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{Worktree: true})
 	f.stop(t, m.MissionID)
 
-	if _, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{}); !errors.Is(err, domain.ErrWorktreeMissing) {
-		t.Errorf("reopen = %v, want %v", err, domain.ErrWorktreeMissing)
+	if _, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{}); !errors.Is(err, mission.ErrWorktreeMissing) {
+		t.Errorf("reopen = %v, want %v", err, mission.ErrWorktreeMissing)
 	}
 }
 
@@ -193,7 +194,7 @@ func TestWorktree_CannotBeMade(t *testing.T) {
 	writeFile(t, f.here, ".agentink") // a file where the folder should be
 
 	m := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{Worktree: true})
-	waitForStatus(t, f.missions, m.MissionID, domain.MissionStatusFailed)
+	waitForStatus(t, f.missions, m.MissionID, mission.MissionStatusFailed)
 
 	if v := f.view(t, m.MissionID); v.EndUnconfirmed || !strings.Contains(v.Reason, "worktree") {
 		t.Errorf("unconfirmed %v, reason %q, want a sure end and git's reason", v.EndUnconfirmed, v.Reason)
@@ -203,8 +204,8 @@ func TestWorktree_CannotBeMade(t *testing.T) {
 		t.Errorf("%d agents were started", n)
 	}
 
-	if _, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{}); !errors.Is(err, domain.ErrWorktreeMissing) {
-		t.Errorf("reopen = %v, want %v", err, domain.ErrWorktreeMissing)
+	if _, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{}); !errors.Is(err, mission.ErrWorktreeMissing) {
+		t.Errorf("reopen = %v, want %v", err, mission.ErrWorktreeMissing)
 	}
 
 	// Nothing was left of it, so the panel offers neither to reopen nor to remove it.
@@ -227,12 +228,12 @@ func TestReopen_DirectoryWithoutItsCheckout(t *testing.T) {
 
 	f, _ := newRepoHub(t, nil)
 	m := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{Worktree: true})
-	waitForStatus(t, f.missions, m.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, m.MissionID, mission.MissionStatusRunning)
 	f.stop(t, m.MissionID)
 
 	refused := func(state string) {
-		if _, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{}); !errors.Is(err, domain.ErrWorktreeMissing) {
-			t.Errorf("%s: reopen = %v, want %v", state, err, domain.ErrWorktreeMissing)
+		if _, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{}); !errors.Is(err, mission.ErrWorktreeMissing) {
+			t.Errorf("%s: reopen = %v, want %v", state, err, mission.ErrWorktreeMissing)
 		}
 	}
 
@@ -256,14 +257,14 @@ func TestReopen_SpecFromAWorktree(t *testing.T) {
 
 	f, _ := newRepoHub(t, nil)
 	m := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{Worktree: true})
-	waitForStatus(t, f.missions, m.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, m.MissionID, mission.MissionStatusRunning)
 	f.stop(t, m.MissionID)
 
-	if _, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{Prompt: "/spec INK-30"}); !errors.Is(err, domain.ErrWorktreeForSpec) {
-		t.Errorf("reopen = %v, want %v", err, domain.ErrWorktreeForSpec)
+	if _, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{Prompt: "/spec INK-30"}); !errors.Is(err, mission.ErrWorktreeForSpec) {
+		t.Errorf("reopen = %v, want %v", err, mission.ErrWorktreeForSpec)
 	}
 
-	if v, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{Prompt: "read docs/specs/INK-30.md"}); err != nil || v.Status != domain.MissionStatusRunning {
+	if v, err := f.Reopen(t.Context(), m.MissionID, api.ReopenMissionRequest{Prompt: "read docs/specs/INK-30.md"}); err != nil || v.Status != mission.MissionStatusRunning {
 		t.Errorf("reopen = %s, %v, want it running", v.Status, err)
 	}
 }
@@ -300,7 +301,7 @@ func TestWorktree_StoppedWhileGitMakesIt(t *testing.T) {
 	f.Close() // all of the launch is written
 
 	v := f.view(t, m.MissionID)
-	if n := len(f.rt.launches()); v.Status != domain.MissionStatusStopped || n != 0 {
+	if n := len(f.rt.launches()); v.Status != mission.MissionStatusStopped || n != 0 {
 		t.Errorf("%s with %d agents started, want it stopped and none", v.Status, n)
 	}
 
@@ -335,19 +336,19 @@ func TestRequeue_IntoItsOwnDirectory(t *testing.T) {
 		t.Errorf("both at once: %d, want 400", code)
 	}
 
-	assertWaits(t, "after the refusals", f.view(t, second.MissionID), domain.WaitsForFolder, first.MissionID)
+	assertWaits(t, "after the refusals", f.view(t, second.MissionID), mission.WaitsForFolder, first.MissionID)
 
 	if code, m := f.requeue(t, second.MissionID, ownWorktree); code != http.StatusOK || m.MissionID != second.MissionID || m.Cwd != f.ownDir(second.MissionID) {
 		t.Fatalf("requeue = %d %+v, want the same mission in its own directory", code, m)
 	}
 
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
 
 	if req := f.rt.lastReq; req.Cwd != f.ownDir(second.MissionID) || !strings.Contains(strings.Join(req.Command, " "), req.Cwd) {
 		t.Errorf("launched in %s with %v, want its own directory in both", req.Cwd, req.Command)
 	}
 
-	assertWaits(t, "the one behind it", f.view(t, spec.MissionID), domain.WaitsForFolder, first.MissionID)
+	assertWaits(t, "the one behind it", f.view(t, spec.MissionID), mission.WaitsForFolder, first.MissionID)
 }
 
 // The owner's word can come while the queue already makes the command for the old
@@ -362,7 +363,7 @@ func TestRequeue_WhileItsTurnComes(t *testing.T) {
 	)
 
 	f, _ = newRepoHub(t, func(o *dispatchmission.Options) {
-		o.Modules = func(ctx context.Context, _ string) domain.ModuleContext {
+		o.Modules = func(ctx context.Context, _ string) profiles.ModuleContext {
 			if armed {
 				armed = false
 
@@ -371,7 +372,7 @@ func TestRequeue_WhileItsTurnComes(t *testing.T) {
 				}
 			}
 
-			return domain.ModuleContext{}
+			return profiles.ModuleContext{}
 		}
 	})
 	first := f.launch(t, testProjectAgentInk, api.LaunchMissionRequest{})
@@ -379,7 +380,7 @@ func TestRequeue_WhileItsTurnComes(t *testing.T) {
 	order, armed = second.MissionID, true
 
 	f.stop(t, first.MissionID)
-	waitForStatus(t, f.missions, second.MissionID, domain.MissionStatusRunning)
+	waitForStatus(t, f.missions, second.MissionID, mission.MissionStatusRunning)
 
 	if req := f.rt.lastReq; req.Cwd != f.ownDir(second.MissionID) || len(f.rt.launches()) != 2 {
 		t.Errorf("launched %v, the last in %s, want one start in its own directory", f.rt.launches(), req.Cwd)
@@ -407,7 +408,7 @@ func TestRestoreQueue_WithItsOwnDirectory(t *testing.T) {
 	f.NotifyCapacityChanged()
 
 	for _, id := range []string{asked.MissionID, runs.MissionID, told.MissionID} {
-		waitForStatus(t, f.missions, id, domain.MissionStatusRunning)
+		waitForStatus(t, f.missions, id, mission.MissionStatusRunning)
 	}
 
 	for id, want := range map[string]string{

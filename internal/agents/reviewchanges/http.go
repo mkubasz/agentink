@@ -6,7 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/review"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
@@ -40,7 +41,7 @@ func (h *Handler) HandlePutComment(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) HandleRemoveComment(w http.ResponseWriter, r *http.Request) {
 	revision, err := strconv.Atoi(r.URL.Query().Get("revision"))
 	if err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("%w: revision must be a number", domain.ErrBadReview))
+		httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("%w: revision must be a number", review.ErrBadReview))
 
 		return
 	}
@@ -89,11 +90,11 @@ func answer(w http.ResponseWriter, status int, body any, err error) {
 
 func statusOf(err error) int {
 	switch {
-	case errors.Is(err, domain.ErrBadReview):
+	case errors.Is(err, review.ErrBadReview):
 		return http.StatusBadRequest
-	case errors.Is(err, domain.ErrMissionNotFound), errors.Is(err, domain.ErrReviewNotFound), errors.Is(err, domain.ErrCommentNotFound):
+	case errors.Is(err, runtime.ErrMissionNotFound), errors.Is(err, review.ErrReviewNotFound), errors.Is(err, review.ErrCommentNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, domain.ErrReviewStale), errors.Is(err, domain.ErrReviewDelivery), errors.Is(err, ErrDeliveryInFlight):
+	case errors.Is(err, review.ErrReviewStale), errors.Is(err, review.ErrReviewDelivery), errors.Is(err, ErrDeliveryInFlight):
 		return http.StatusConflict
 	case errors.Is(err, ErrDeliveryBusy):
 		return http.StatusServiceUnavailable

@@ -20,7 +20,11 @@ import (
 	"testing"
 	"time"
 
-	agents "github.com/mkubasz/agentink/internal/agents/domain"
+	agentactivity "github.com/mkubasz/agentink/internal/agents/domain/activity"
+	agentmission "github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	agentrex "github.com/mkubasz/agentink/internal/agents/domain/rex"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/hostd"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/client"
@@ -57,12 +61,12 @@ type fakeRex struct {
 	unsure             string // a live pane with the label that Rex names no directory for
 
 	mu       sync.Mutex
-	launched []agents.LaunchRequest
+	launched []runtime.LaunchRequest
 	stopped  []string
 	typed    []string
-	answer   func(id string) (agents.InspectResult, error)
-	children map[string]int      // pid of each block's program
-	others   []agents.OtherPanes // what each FindPane was told of the other missions
+	answer   func(id string) (runtime.InspectResult, error)
+	children map[string]int       // pid of each block's program
+	others   []runtime.OtherPanes // what each FindPane was told of the other missions
 }
 
 // childPIDs makes the pids of the programs; each test's fakes have their own.
@@ -140,15 +144,15 @@ func (f *fakeMachine) restart() {
 	}
 }
 
-func (f *fakeRex) Kind() string                             { return agents.RuntimeKindRex }
-func (f *fakeRex) Capabilities() agents.RuntimeCapabilities { return agents.RuntimeCapabilities{} }
+func (f *fakeRex) Kind() string                              { return agentrex.RuntimeKindRex }
+func (f *fakeRex) Capabilities() runtime.RuntimeCapabilities { return runtime.RuntimeCapabilities{} }
 
-func (f *fakeRex) Launch(_ context.Context, req agents.LaunchRequest) (agents.LaunchHandle, error) {
+func (f *fakeRex) Launch(_ context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if f.launchErr != nil {
-		return agents.LaunchHandle{}, f.launchErr
+		return runtime.LaunchHandle{}, f.launchErr
 	}
 
 	f.launched = append(f.launched, req)
@@ -160,17 +164,17 @@ func (f *fakeRex) Launch(_ context.Context, req agents.LaunchRequest) (agents.La
 	f.children["block:"+req.MissionID] = int(childPIDs.Add(1))
 
 	if f.cut {
-		return agents.LaunchHandle{}, context.DeadlineExceeded
+		return runtime.LaunchHandle{}, context.DeadlineExceeded
 	}
 
-	return agents.LaunchHandle{RuntimeKind: agents.RuntimeKindRex, Data: map[string]string{"rex_block": "block:" + req.MissionID}}, nil
+	return runtime.LaunchHandle{RuntimeKind: agentrex.RuntimeKindRex, Data: map[string]string{"rex_block": "block:" + req.MissionID}}, nil
 }
 
-func (f *fakeRex) Inspect(_ context.Context, h agents.LaunchHandle) (agents.InspectResult, error) {
+func (f *fakeRex) Inspect(_ context.Context, h runtime.LaunchHandle) (runtime.InspectResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	res := agents.InspectResult{State: agents.InspectRunning}
+	res := runtime.InspectResult{State: runtime.InspectRunning}
 
 	if f.answer != nil {
 		var err error
@@ -179,31 +183,31 @@ func (f *fakeRex) Inspect(_ context.Context, h agents.LaunchHandle) (agents.Insp
 		}
 	}
 
-	if pid, ok := f.children[h.Data["rex_block"]]; ok && !f.hide && res.State == agents.InspectRunning && res.Child == nil {
-		res.Child = &agents.InspectChild{PID: pid, Name: "claude"}
+	if pid, ok := f.children[h.Data["rex_block"]]; ok && !f.hide && res.State == runtime.InspectRunning && res.Child == nil {
+		res.Child = &runtime.InspectChild{PID: pid, Name: "claude"}
 	}
 
 	return res, nil
 }
 
 // FindPane finds the pane of a launch whose answer was lost, while it is open.
-func (f *fakeRex) FindPane(_ context.Context, req agents.LaunchRequest, others agents.OtherPanes) (agents.LaunchHandle, bool, error) {
+func (f *fakeRex) FindPane(_ context.Context, req runtime.LaunchRequest, others runtime.OtherPanes) (runtime.LaunchHandle, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.others = append(f.others, others)
 
-	other := slices.ContainsFunc(others.Handles, func(h agents.LaunchHandle) bool { return h.Data["rex_block"] == f.unsure })
+	other := slices.ContainsFunc(others.Handles, func(h runtime.LaunchHandle) bool { return h.Data["rex_block"] == f.unsure })
 	if f.unsure != "" && !other {
-		return agents.LaunchHandle{}, false, agents.ErrPaneUnsure
+		return runtime.LaunchHandle{}, false, runtime.ErrPaneUnsure
 	}
 
 	block := "block:" + req.MissionID
 	if _, ok := f.children[block]; !ok || slices.Contains(f.stopped, block) {
-		return agents.LaunchHandle{}, false, nil
+		return runtime.LaunchHandle{}, false, nil
 	}
 
-	return agents.LaunchHandle{RuntimeKind: agents.RuntimeKindRex, Data: map[string]string{"rex_block": block}}, true, nil
+	return runtime.LaunchHandle{RuntimeKind: agentrex.RuntimeKindRex, Data: map[string]string{"rex_block": block}}, true, nil
 }
 
 // child is the pid of a mission's program.
@@ -214,19 +218,19 @@ func (f *fakeRex) child(mission string) int {
 	return f.children["block:"+mission]
 }
 
-func (f *fakeRex) Focus(context.Context, agents.LaunchHandle) (agents.FocusResult, error) {
-	return agents.FocusResult{}, agents.ErrUnsupportedOp
+func (f *fakeRex) Focus(context.Context, runtime.LaunchHandle) (runtime.FocusResult, error) {
+	return runtime.FocusResult{}, runtime.ErrUnsupportedOp
 }
 
-func (f *fakeRex) SendInput(_ context.Context, h agents.LaunchHandle, text string) error {
+func (f *fakeRex) SendInput(_ context.Context, h runtime.LaunchHandle, text string) error {
 	return f.typedIn(h, text)
 }
 
-func (f *fakeRex) SendKey(_ context.Context, h agents.LaunchHandle, key string) error {
+func (f *fakeRex) SendKey(_ context.Context, h runtime.LaunchHandle, key string) error {
 	return f.typedIn(h, "key "+key)
 }
 
-func (f *fakeRex) typedIn(h agents.LaunchHandle, what string) error {
+func (f *fakeRex) typedIn(h runtime.LaunchHandle, what string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -235,7 +239,7 @@ func (f *fakeRex) typedIn(h agents.LaunchHandle, what string) error {
 	return nil
 }
 
-func (f *fakeRex) Stop(_ context.Context, h agents.LaunchHandle) error {
+func (f *fakeRex) Stop(_ context.Context, h runtime.LaunchHandle) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -248,14 +252,14 @@ func (f *fakeRex) Stop(_ context.Context, h agents.LaunchHandle) error {
 	return nil
 }
 
-func (f *fakeRex) says(answer func(id string) (agents.InspectResult, error)) {
+func (f *fakeRex) says(answer func(id string) (runtime.InspectResult, error)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.answer = answer
 }
 
-func (f *fakeRex) requests() []agents.LaunchRequest {
+func (f *fakeRex) requests() []runtime.LaunchRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -269,19 +273,19 @@ func (f *fakeRex) ended() []string {
 	return slices.Clone(f.stopped)
 }
 
-func launcher(rex agents.Runtime) hostd.Launcher {
+func launcher(rex runtime.Runtime) hostd.Launcher {
 	return launcherOn(rex, newMachine())
 }
 
-func launcherOn(rex agents.Runtime, machine hostd.Machine) hostd.Launcher {
+func launcherOn(rex runtime.Runtime, machine hostd.Machine) hostd.Launcher {
 	return hostd.Launcher{
-		Runtime: rex, Profiles: agents.DefaultProfilesCatalog(), Skills: agents.EmptySkillsCatalog(nil),
+		Runtime: rex, Profiles: profiles.DefaultProfilesCatalog(), Skills: profiles.EmptySkillsCatalog(nil),
 		InkBin: "/home/ola/bin/agentink-cli", Poll: 20 * time.Millisecond, Machine: machine,
 	}
 }
 
 // vpsWith is a machine that is connected and runs missions with rex.
-func vpsWith(t *testing.T, rex agents.Runtime) (*hub, *machine) {
+func vpsWith(t *testing.T, rex runtime.Runtime) (*hub, *machine) {
 	t.Helper()
 
 	h := startHub(t)
@@ -420,7 +424,7 @@ func TestHostMission_BriefUsesHostPaths(t *testing.T) {
 
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
 
-	got := h.waitState("m1", agents.MissionStatusRunning)
+	got := h.waitState("m1", agentmission.MissionStatusRunning)
 	if notes := h.heard("m1"); notes[0].Note != "cloning" || notes[1].Note != "preparing the folder" {
 		t.Fatalf("reported %+v", notes)
 	}
@@ -446,7 +450,7 @@ func TestHostMission_BriefUsesHostPaths(t *testing.T) {
 }
 
 // wantBrief wants the goal and this machine's paths, and the mission's variables once.
-func wantBrief(t *testing.T, req agents.LaunchRequest, socket string) {
+func wantBrief(t *testing.T, req runtime.LaunchRequest, socket string) {
 	t.Helper()
 
 	brief := strings.Join(req.Command, "\n")
@@ -569,10 +573,10 @@ func TestHostMission_SaysWhatItLeftOut(t *testing.T) {
 	h, _ := vpsWith(t, rex)
 
 	l := launchOf("m1", specOne, origin(t))
-	l.ModulesBlock = "the map " + strings.Repeat("x", agents.MaxPromptBytes)
+	l.ModulesBlock = "the map " + strings.Repeat("x", profiles.MaxPromptBytes)
 	h.wantEnd(h.start1(l), hostd.StateDone)
 
-	got := h.waitState("m1", agents.MissionStatusRunning)
+	got := h.waitState("m1", agentmission.MissionStatusRunning)
 	if len(got.Skipped) != 1 || !strings.Contains(got.Skipped[0], "map of modules") {
 		t.Fatalf("left out: %q", got.Skipped)
 	}
@@ -592,7 +596,7 @@ func TestHostMission_ReasonsHaveNoSecrets(t *testing.T) {
 	h, _ := vpsWith(t, &fakeRex{})
 	h.wantReason(h.start1(launchOf("m1", specOne, filepath.Join(t.TempDir(), secret))), "git clone")
 
-	if got := h.waitState("m1", agents.MissionStatusFailed); got.Reason == "" || strings.Contains(got.Reason, secret) {
+	if got := h.waitState("m1", agentmission.MissionStatusFailed); got.Reason == "" || strings.Contains(got.Reason, secret) {
 		t.Fatalf("failed because %q", got.Reason)
 	}
 }
@@ -667,7 +671,7 @@ func TestHostMission_StopWhileCloning(t *testing.T) {
 	h.wantEnd(stop, hostd.StateDone)
 	h.wantEnd(launch, hostd.StateDone)
 
-	if last := h.waitState("m1", agents.MissionStatusStopped); last.Reason != "" {
+	if last := h.waitState("m1", agentmission.MissionStatusStopped); last.Reason != "" {
 		t.Fatalf("stopped because %q", last.Reason)
 	}
 
@@ -691,7 +695,7 @@ func TestHostMission_FailedStopEndsNothing(t *testing.T) {
 	h.wantReason(h.end("m1"), "Rex is away")
 	h.wantReason(h.start1(launchOf("m2", specOne, "")), "has a mission there already")
 
-	if all := h.heard("m1"); all[len(all)-1].Status != agents.MissionStatusRunning {
+	if all := h.heard("m1"); all[len(all)-1].Status != agentmission.MissionStatusRunning {
 		t.Fatalf("reported %+v", all)
 	}
 }
@@ -902,7 +906,7 @@ func TestHostMission_StopBeforeLaunch(t *testing.T) {
 
 	h.wantEnd(h.end("m1"), hostd.StateDone)
 
-	if last := h.waitState("m1", agents.MissionStatusStopped); !strings.Contains(last.Reason, "does not know") {
+	if last := h.waitState("m1", agentmission.MissionStatusStopped); !strings.Contains(last.Reason, "does not know") {
 		t.Fatalf("reported %+v", last)
 	}
 
@@ -911,7 +915,7 @@ func TestHostMission_StopBeforeLaunch(t *testing.T) {
 	h.wantEnd(h.start1(launchOf("m1", specOne, origin(t))), hostd.StateDone)
 	eventually(t, "the hub hears again how it is", func() bool { return len(h.heard("m1")) > before })
 
-	if last := h.waitState("m1", agents.MissionStatusStopped); len(rex.requests()) != 0 {
+	if last := h.waitState("m1", agentmission.MissionStatusStopped); len(rex.requests()) != 0 {
 		t.Fatalf("an agent started after the stop: %+v", last)
 	}
 }
@@ -961,7 +965,7 @@ func TestHostMission_RexRefusesTheLaunch(t *testing.T) {
 	url := origin(t)
 
 	h.wantReason(h.start1(launchOf("m1", specOne, url)), "no Rex server")
-	h.waitState("m1", agents.MissionStatusFailed)
+	h.waitState("m1", agentmission.MissionStatusFailed)
 
 	rex.mu.Lock()
 	rex.launchErr = context.DeadlineExceeded
@@ -970,7 +974,7 @@ func TestHostMission_RexRefusesTheLaunch(t *testing.T) {
 	// Nobody knows if the agent runs, so nothing says that it failed.
 	h.wantEnd(h.start1(launchOf("m2", specOne, url)), hostd.StateUncertain)
 
-	if all := h.heard("m2"); all[len(all)-1].Status != agents.MissionStatusLaunching {
+	if all := h.heard("m2"); all[len(all)-1].Status != agentmission.MissionStatusLaunching {
 		t.Fatalf("reported %+v", all)
 	}
 
@@ -982,10 +986,10 @@ func TestHostMission_EndsAsRexSays(t *testing.T) {
 	t.Parallel()
 
 	code := func(n int) *int { return &n }
-	says := map[string]agents.InspectResult{
-		"block:ok":   {State: agents.InspectExited, ExitCode: code(0)},
-		"block:bad":  {State: agents.InspectExited, ExitCode: code(3)},
-		"block:gone": {State: agents.InspectMissing},
+	says := map[string]runtime.InspectResult{
+		"block:ok":   {State: runtime.InspectExited, ExitCode: code(0)},
+		"block:bad":  {State: runtime.InspectExited, ExitCode: code(3)},
+		"block:gone": {State: runtime.InspectMissing},
 	}
 
 	rex, url := &fakeRex{}, origin(t)
@@ -998,31 +1002,31 @@ func TestHostMission_EndsAsRexSays(t *testing.T) {
 
 	var mute atomic.Int32
 
-	rex.says(func(id string) (agents.InspectResult, error) {
+	rex.says(func(id string) (runtime.InspectResult, error) {
 		if res, ok := says[id]; ok {
 			return res, nil
 		}
 
 		mute.Add(1)
 
-		return agents.InspectResult{}, errors.New("no answer")
+		return runtime.InspectResult{}, errors.New("no answer")
 	})
 
-	if got := h.waitState("ok", agents.MissionStatusFinished); got.ExitCode == nil || *got.ExitCode != 0 || got.Reason != "" {
+	if got := h.waitState("ok", agentmission.MissionStatusFinished); got.ExitCode == nil || *got.ExitCode != 0 || got.Reason != "" {
 		t.Errorf("ok: %+v", got)
 	}
 
-	if got := h.waitState("bad", agents.MissionStatusFailed); got.ExitCode == nil || *got.ExitCode != 3 {
+	if got := h.waitState("bad", agentmission.MissionStatusFailed); got.ExitCode == nil || *got.ExitCode != 3 {
 		t.Errorf("bad: %+v", got)
 	}
 
-	if got := h.waitState("gone", agents.MissionStatusFailed); got.ExitCode != nil || got.Reason == "" {
+	if got := h.waitState("gone", agentmission.MissionStatusFailed); got.ExitCode != nil || got.Reason == "" {
 		t.Errorf("gone: %+v", got)
 	}
 
 	eventually(t, "three questions without an answer", func() bool { return mute.Load() > 3 })
 
-	if got := h.heard("mute"); got[len(got)-1].Status != agents.MissionStatusRunning {
+	if got := h.heard("mute"); got[len(got)-1].Status != agentmission.MissionStatusRunning {
 		t.Errorf("a Rex that does not answer ended a mission: %+v", got)
 	}
 }
@@ -1074,12 +1078,12 @@ func TestHostMission_DaemonEndsWhilePreparing(t *testing.T) {
 
 	run(t, dir, hostd.Config{Launcher: launcher(rex)}).waitLink(api.HostConnected)
 
-	if got := h.waitState("m2", agents.MissionStatusFailed); !strings.Contains(got.Reason, "while it prepared") || got.Note != "" {
+	if got := h.waitState("m2", agentmission.MissionStatusFailed); !strings.Contains(got.Reason, "while it prepared") || got.Note != "" {
 		t.Fatalf("reported %+v", got)
 	}
 
 	h.wantEnd(h.end("m1"), hostd.StateDone)
-	h.waitState("m1", agents.MissionStatusStopped)
+	h.waitState("m1", agentmission.MissionStatusStopped)
 
 	if !slices.Equal(rex.ended(), []string{"block:m1"}) {
 		t.Fatalf("stopped %v", rex.ended())
@@ -1135,7 +1139,7 @@ func TestHostActivity_DropsSessionsItDidNotStart(t *testing.T) {
 	c, ctx := client.New(m.socket), t.Context()
 	rec := func(mission string) api.MissionActivity {
 		return api.MissionActivity{
-			MissionID: mission, Project: "of-another", At: time.Now(), Agent: agents.AgentClaude, AgentSessionID: "s1", Kind: api.ActivitySessionStart,
+			MissionID: mission, Project: "of-another", At: time.Now(), Agent: agentactivity.AgentClaude, AgentSessionID: "s1", Kind: api.ActivitySessionStart,
 		}
 	}
 

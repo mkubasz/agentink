@@ -12,7 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/agents/domain/observed"
+	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/gitworktree"
@@ -29,7 +31,7 @@ type Publisher interface {
 // Options wires the slice.
 type Options struct {
 	Bus      Publisher
-	Missions *domain.Missions
+	Missions *mission.Missions
 	// LastLook keeps the record of what the mission changed, while its files are there.
 	LastLook func(context.Context, api.MissionView)
 	Now      func() time.Time
@@ -38,7 +40,7 @@ type Options struct {
 // Handler removes the directories.
 type Handler struct {
 	bus      Publisher
-	missions *domain.Missions
+	missions *mission.Missions
 	lastLook func(context.Context, api.MissionView)
 	now      func() time.Time
 
@@ -71,9 +73,9 @@ func (h *Handler) Remove(ctx context.Context, cmd Remove) (api.MissionView, erro
 
 	switch {
 	case !ok:
-		return api.MissionView{}, domain.ErrMissionNotFound
+		return api.MissionView{}, runtime.ErrMissionNotFound
 	case m.Worktree == nil:
-		return api.MissionView{}, domain.ErrNoWorktree
+		return api.MissionView{}, mission.ErrNoWorktree
 	case m.Worktree.Removed:
 		return m, nil // a second press
 	}
@@ -93,7 +95,7 @@ func (h *Handler) Remove(ctx context.Context, cmd Remove) (api.MissionView, erro
 		return api.MissionView{}, keptByGit(err)
 	}
 
-	if err := h.publish(ctx, m, domain.MissionWorktreeRemovedData{
+	if err := h.publish(ctx, m, mission.MissionWorktreeRemovedData{
 		MissionID: m.MissionID, Dir: w.Dir, Branch: w.Branch, BranchDeleted: removed.BranchDeleted, Commit: removed.Commit,
 		Leftovers: removed.Leftovers,
 	}); err != nil {
@@ -106,9 +108,9 @@ func (h *Handler) Remove(ctx context.Context, cmd Remove) (api.MissionView, erro
 }
 
 func keptByGit(err error) error {
-	return &domain.WorktreeKeptError{WorktreeRefusal: api.WorktreeRefusal{
+	return &mission.WorktreeKeptError{WorktreeRefusal: api.WorktreeRefusal{
 		Error:   err.Error(),
-		Reasons: []api.WorktreeReason{{Reason: domain.KeptByGit, Detail: err.Error()}},
+		Reasons: []api.WorktreeReason{{Reason: mission.KeptByGit, Detail: err.Error()}},
 	}}
 }
 
@@ -119,7 +121,7 @@ func (h *Handler) check(ctx context.Context, m api.MissionView, w gitworktree.Wo
 		return keptByGit(err)
 	}
 
-	has := domain.WorktreeContents{
+	has := mission.WorktreeContents{
 		Working: h.working(w), Uncommitted: left.Uncommitted, Untracked: left.Untracked, Unmerged: left.Unmerged,
 		Ignored: slices.DeleteFunc(left.Ignored, func(name string) bool { return isHubsOwn(w.Dir, name) }),
 	}
@@ -132,8 +134,8 @@ func (h *Handler) check(ctx context.Context, m api.MissionView, w gitworktree.Wo
 		h.mu.Unlock()
 	}
 
-	err = domain.DecideWorktreeRemoval(has, confirmed)
-	if kept, ok := errors.AsType[*domain.WorktreeKeptError](err); ok {
+	err = mission.DecideWorktreeRemoval(has, confirmed)
+	if kept, ok := errors.AsType[*mission.WorktreeKeptError](err); ok {
 		h.showed(m.MissionID, kept.Ignored)
 	}
 
@@ -176,10 +178,10 @@ func isHubsOwn(dir, name string) bool {
 
 	have, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))) //nolint:gosec // a file that git listed in the mission's own directory
 
-	return err == nil && domain.IsHubManagedAgyHooksFile(have)
+	return err == nil && observed.IsHubManagedAgyHooksFile(have)
 }
 
-func (h *Handler) publish(ctx context.Context, m api.MissionView, data domain.MissionWorktreeRemovedData) error {
+func (h *Handler) publish(ctx context.Context, m api.MissionView, data mission.MissionWorktreeRemovedData) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return fmt.Errorf("cleanworktree: %w", err)
@@ -191,8 +193,8 @@ func (h *Handler) publish(ctx context.Context, m api.MissionView, data domain.Mi
 	now := h.now().UTC()
 
 	if err := h.bus.Publish(ctx, eventlog.Envelope{
-		ID: eventlog.NewID(now), Type: domain.EventMissionWorktreeRemoved, At: now,
-		Project: domain.StreamProject(m.Project), Subject: "mission/" + m.MissionID, Rev: 1, CorrelationID: m.MissionID, Data: raw,
+		ID: eventlog.NewID(now), Type: mission.EventMissionWorktreeRemoved, At: now,
+		Project: mission.StreamProject(m.Project), Subject: "mission/" + m.MissionID, Rev: 1, CorrelationID: m.MissionID, Data: raw,
 	}); err != nil {
 		return fmt.Errorf("cleanworktree: %w", err)
 	}

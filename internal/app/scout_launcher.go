@@ -6,7 +6,9 @@ import (
 	"maps"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/observed"
+	agentprofiles "github.com/mkubasz/agentink/internal/agents/domain/profiles"
+	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
@@ -48,8 +50,8 @@ func (l lazyScoutLauncher) Stop(ctx context.Context, handle map[string]string) e
 
 type scoutLauncherAdapter struct {
 	enabled  bool
-	profiles *agentsdomain.ProfilesCatalog
-	runtime  agentsdomain.Runtime
+	profiles *agentprofiles.ProfilesCatalog
+	runtime  agentruntime.Runtime
 }
 
 func (a scoutLauncherAdapter) Enabled() bool {
@@ -58,7 +60,7 @@ func (a scoutLauncherAdapter) Enabled() bool {
 
 func (a scoutLauncherAdapter) PreviewCommand(profile, model, effort, prompt string) (string, error) {
 	if a.profiles == nil {
-		return "", agentsdomain.ErrUnknownProfile
+		return "", agentruntime.ErrUnknownProfile
 	}
 
 	_, argv, _, err := a.profiles.BuildCommand(profile, model, effort, prompt)
@@ -66,7 +68,7 @@ func (a scoutLauncherAdapter) PreviewCommand(profile, model, effort, prompt stri
 		return "", err
 	}
 
-	return agentsdomain.FormatCommandPreview(agentsdomain.ObservedArgv(a.runtime, argv)), nil
+	return agentprofiles.FormatCommandPreview(observed.ObservedArgv(a.runtime, argv)), nil
 }
 
 func (a scoutLauncherAdapter) Launch(ctx context.Context, in scoutdomain.ScoutLaunchInput) (scoutdomain.ScoutLaunchResult, error) {
@@ -87,9 +89,9 @@ func (a scoutLauncherAdapter) Launch(ctx context.Context, in scoutdomain.ScoutLa
 	maps.Copy(mergedEnv, profEnv)
 	maps.Copy(mergedEnv, in.Env)
 
-	var budget *agentsdomain.RunBudget
+	var budget *agentruntime.RunBudget
 	if in.Budget != nil {
-		budget = &agentsdomain.RunBudget{
+		budget = &agentruntime.RunBudget{
 			MaxTurns: in.Budget.MaxTurns,
 			Timeout:  time.Duration(in.Budget.TimeoutMinutes) * time.Minute,
 		}
@@ -100,7 +102,7 @@ func (a scoutLauncherAdapter) Launch(ctx context.Context, in scoutdomain.ScoutLa
 		proj = "scout"
 	}
 
-	handle, err := a.runtime.Launch(ctx, agentsdomain.LaunchRequest{
+	handle, err := a.runtime.Launch(ctx, agentruntime.LaunchRequest{
 		MissionID:      in.ExpeditionID,
 		Project:        proj,
 		Cwd:            in.Cwd,
@@ -125,7 +127,7 @@ func (a scoutLauncherAdapter) Focus(ctx context.Context, handle map[string]strin
 		return api.FocusMissionResponse{}, scoutmanage.ErrRuntimeUnavailable
 	}
 
-	res, err := a.runtime.Focus(ctx, agentsdomain.LaunchHandle{
+	res, err := a.runtime.Focus(ctx, agentruntime.LaunchHandle{
 		RuntimeKind: a.runtime.Kind(),
 		Data:        handle,
 	})
@@ -145,7 +147,7 @@ func (a scoutLauncherAdapter) SendInput(ctx context.Context, handle map[string]s
 		return scoutmanage.ErrRuntimeUnavailable
 	}
 
-	err := a.runtime.SendInput(ctx, agentsdomain.LaunchHandle{
+	err := a.runtime.SendInput(ctx, agentruntime.LaunchHandle{
 		RuntimeKind: a.runtime.Kind(),
 		Data:        handle,
 	}, text)
@@ -154,11 +156,11 @@ func (a scoutLauncherAdapter) SendInput(ctx context.Context, handle map[string]s
 	}
 
 	switch {
-	case errors.Is(err, agentsdomain.ErrEmptyPrompt):
+	case errors.Is(err, agentruntime.ErrEmptyPrompt):
 		return scoutdomain.ErrEmptyMessage
-	case errors.Is(err, agentsdomain.ErrMissionNotActive):
+	case errors.Is(err, agentruntime.ErrMissionNotActive):
 		return scoutdomain.ErrExpeditionNotRunning
-	case errors.Is(err, agentsdomain.ErrRuntimeUnavailable):
+	case errors.Is(err, agentruntime.ErrRuntimeUnavailable):
 		return scoutmanage.ErrRuntimeUnavailable
 	default:
 		return err
@@ -170,12 +172,12 @@ func (a scoutLauncherAdapter) SendKey(ctx context.Context, handle map[string]str
 		return scoutmanage.ErrRuntimeUnavailable
 	}
 
-	ks, ok := a.runtime.(agentsdomain.KeySender)
+	ks, ok := a.runtime.(agentruntime.KeySender)
 	if !ok {
 		return scoutmanage.ErrRuntimeUnavailable
 	}
 
-	err := ks.SendKey(ctx, agentsdomain.LaunchHandle{
+	err := ks.SendKey(ctx, agentruntime.LaunchHandle{
 		RuntimeKind: a.runtime.Kind(),
 		Data:        handle,
 	}, key)
@@ -184,11 +186,11 @@ func (a scoutLauncherAdapter) SendKey(ctx context.Context, handle map[string]str
 	}
 
 	switch {
-	case errors.Is(err, agentsdomain.ErrEmptyPrompt), errors.Is(err, agentsdomain.ErrForbiddenFlag):
+	case errors.Is(err, agentruntime.ErrEmptyPrompt), errors.Is(err, agentruntime.ErrForbiddenFlag):
 		return scoutdomain.ErrEmptyMessage
-	case errors.Is(err, agentsdomain.ErrMissionNotActive):
+	case errors.Is(err, agentruntime.ErrMissionNotActive):
 		return scoutdomain.ErrExpeditionNotRunning
-	case errors.Is(err, agentsdomain.ErrRuntimeUnavailable):
+	case errors.Is(err, agentruntime.ErrRuntimeUnavailable):
 		return scoutmanage.ErrRuntimeUnavailable
 	default:
 		return err
@@ -200,7 +202,7 @@ func (a scoutLauncherAdapter) Stop(ctx context.Context, handle map[string]string
 		return scoutmanage.ErrRuntimeUnavailable
 	}
 
-	return a.runtime.Stop(ctx, agentsdomain.LaunchHandle{
+	return a.runtime.Stop(ctx, agentruntime.LaunchHandle{
 		RuntimeKind: a.runtime.Kind(),
 		Data:        handle,
 	})

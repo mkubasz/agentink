@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
@@ -54,7 +54,7 @@ func seedRexMissionWithTurn(t *testing.T, a *app.App, h http.Handler) string {
 
 	now := time.Now().UTC()
 	missionID := eventlog.NewID(now)
-	queuedData, _ := json.Marshal(agentsdomain.MissionQueuedData{
+	queuedData, _ := json.Marshal(mission.MissionQueuedData{
 		MissionID:   missionID,
 		Project:     testProjectAgentInk,
 		Profile:     testProfileAgy,
@@ -62,13 +62,13 @@ func seedRexMissionWithTurn(t *testing.T, a *app.App, h http.Handler) string {
 		RuntimeKind: "rex",
 	})
 
-	runningData, _ := json.Marshal(agentsdomain.MissionRunningData{
+	runningData, _ := json.Marshal(mission.MissionRunningData{
 		MissionID: missionID,
 		Handle:    map[string]string{"block": "block:test-resume-1"},
 	})
 	for _, env := range []eventlog.Envelope{
-		{ID: eventlog.NewID(now), Type: agentsdomain.EventMissionQueued, At: now, Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: queuedData},
-		{ID: eventlog.NewID(now.Add(time.Second)), Type: agentsdomain.EventMissionRunning, At: now.Add(time.Second), Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: runningData},
+		{ID: eventlog.NewID(now), Type: mission.EventMissionQueued, At: now, Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: queuedData},
+		{ID: eventlog.NewID(now.Add(time.Second)), Type: mission.EventMissionRunning, At: now.Add(time.Second), Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: runningData},
 	} {
 		if err := a.Bus().Publish(context.Background(), env); err != nil {
 			t.Fatalf("publish %s: %v", env.Type, err)
@@ -244,7 +244,7 @@ func seedScopedEntities(t *testing.T, a *app.App, h http.Handler, repoDir string
 	now := time.Now().UTC()
 	missionID = eventlog.NewID(now)
 
-	queuedData, _ := json.Marshal(agentsdomain.MissionQueuedData{
+	queuedData, _ := json.Marshal(mission.MissionQueuedData{
 		MissionID:   missionID,
 		Project:     testProjectAgentInk,
 		SpecID:      "INK-99",
@@ -253,7 +253,7 @@ func seedScopedEntities(t *testing.T, a *app.App, h http.Handler, repoDir string
 		RuntimeKind: "rex",
 	})
 	if err := a.Bus().Publish(ctx, eventlog.Envelope{
-		ID: eventlog.NewID(now), Type: agentsdomain.EventMissionQueued, At: now,
+		ID: eventlog.NewID(now), Type: mission.EventMissionQueued, At: now,
 		Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: queuedData,
 	}); err != nil {
 		t.Fatalf("publish MissionQueued: %v", err)
@@ -394,9 +394,9 @@ func TestApp_KnowledgeAutoEnrichOptInOnMissionFinished(t *testing.T) {
 	// Publish MissionFinished -> background worker enriches mission scope automatically.
 	now := time.Now().UTC()
 
-	finData, _ := json.Marshal(agentsdomain.MissionFinishedData{MissionID: missionID, ExitCode: 0})
+	finData, _ := json.Marshal(mission.MissionFinishedData{MissionID: missionID, ExitCode: 0})
 	if err := a.Bus().Publish(t.Context(), eventlog.Envelope{
-		ID: eventlog.NewID(now), Type: agentsdomain.EventMissionFinished, At: now,
+		ID: eventlog.NewID(now), Type: mission.EventMissionFinished, At: now,
 		Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: finData,
 	}); err != nil {
 		t.Fatalf("publish MissionFinished: %v", err)

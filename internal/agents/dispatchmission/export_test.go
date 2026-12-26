@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/platform/gitrepo"
 )
 
@@ -16,5 +16,5 @@ func init() {
 // TakeLaunchable is the dispatcher's second look at the queue, for a mission that was
 // next at its first one.
 func (h *Handler) TakeLaunchable(ctx context.Context, missionID string) (ok, again bool, err error) {
-	return h.takeLaunchable(ctx, turn{order: domain.MissionQueuedData{MissionID: missionID}}, nil)
+	return h.takeLaunchable(ctx, turn{order: mission.MissionQueuedData{MissionID: missionID}}, nil)
 }

@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	agentsdomain "github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/agents/domain/review"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
@@ -26,7 +26,7 @@ const (
 )
 
 // comment puts one into the open review of a mission.
-func (s *changesStage) comment(mission string, c agentsdomain.ReviewCommentPutData) {
+func (s *changesStage) comment(mission string, c review.ReviewCommentPutData) {
 	s.t.Helper()
 
 	c.MissionID, c.Text = mission, "why?"
@@ -37,7 +37,7 @@ func (s *changesStage) comment(mission string, c agentsdomain.ReviewCommentPutDa
 	}
 
 	if err := s.a.Bus().Publish(context.Background(), eventlog.Envelope{
-		ID: eventlog.NewID(s.at(500)), Type: agentsdomain.EventReviewCommentPut, At: s.at(500), Project: changesProject,
+		ID: eventlog.NewID(s.at(500)), Type: review.EventReviewCommentPut, At: s.at(500), Project: changesProject,
 		Subject: "review/of-" + mission, Rev: 1, Data: raw,
 	}); err != nil {
 		s.t.Fatal(err)
@@ -71,17 +71,17 @@ func TestMissionFile_PlacesReviewComments(t *testing.T) {
 		t.Errorf("sides are named %q and %q, want the hash of each", read.OriginalSHA256, read.SHA256)
 	}
 
-	s.comment(s.id, agentsdomain.ReviewCommentPutData{
-		CommentID: onNewSide, Path: reviewedFile, Side: agentsdomain.ReviewSideNew, StartLine: 3, EndLine: 3, SHA256: read.SHA256, Quote: "two",
+	s.comment(s.id, review.ReviewCommentPutData{
+		CommentID: onNewSide, Path: reviewedFile, Side: review.ReviewSideNew, StartLine: 3, EndLine: 3, SHA256: read.SHA256, Quote: "two",
 	})
-	s.comment(s.id, agentsdomain.ReviewCommentPutData{
-		CommentID: onOldSide, Path: reviewedFile, Side: agentsdomain.ReviewSideOld, StartLine: 1, EndLine: 1, SHA256: read.OriginalSHA256, Quote: "one",
+	s.comment(s.id, review.ReviewCommentPutData{
+		CommentID: onOldSide, Path: reviewedFile, Side: review.ReviewSideOld, StartLine: 1, EndLine: 1, SHA256: read.OriginalSHA256, Quote: "one",
 	})
-	s.comment(s.id, agentsdomain.ReviewCommentPutData{
-		CommentID: "other", Path: "b.go", Side: agentsdomain.ReviewSideNew, StartLine: 1, EndLine: 1, SHA256: read.SHA256, Quote: "one",
+	s.comment(s.id, review.ReviewCommentPutData{
+		CommentID: "other", Path: "b.go", Side: review.ReviewSideNew, StartLine: 1, EndLine: 1, SHA256: read.SHA256, Quote: "one",
 	})
-	s.comment("another-mission", agentsdomain.ReviewCommentPutData{
-		CommentID: "foreign", Path: reviewedFile, Side: agentsdomain.ReviewSideNew, StartLine: 1, EndLine: 1, SHA256: read.SHA256, Quote: "zero",
+	s.comment("another-mission", review.ReviewCommentPutData{
+		CommentID: "foreign", Path: reviewedFile, Side: review.ReviewSideNew, StartLine: 1, EndLine: 1, SHA256: read.SHA256, Quote: "zero",
 	})
 
 	oldSide := api.ReviewCommentPlace{StartLine: 1, EndLine: 1}
@@ -114,8 +114,8 @@ func TestMissionFile_CommentsNeedTheMission(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.comment(s.id, agentsdomain.ReviewCommentPutData{
-		CommentID: onNewSide, Path: reviewedFile, Side: agentsdomain.ReviewSideNew, StartLine: 1, EndLine: 1, SHA256: hashOfText("one\n"), Quote: "one",
+	s.comment(s.id, review.ReviewCommentPutData{
+		CommentID: onNewSide, Path: reviewedFile, Side: review.ReviewSideNew, StartLine: 1, EndLine: 1, SHA256: hashOfText("one\n"), Quote: "one",
 	})
 
 	place := map[string]api.ReviewCommentPlace{onNewSide: {StartLine: 1, EndLine: 1}}
