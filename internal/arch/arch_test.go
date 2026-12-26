@@ -22,6 +22,13 @@ const hostDaemon = "internal/hostd"
 // inboxModule is the first context module of INK-53 (ADR 0052).
 const inboxModule = "internal/inbox/module"
 
+// Phase 2 transport modules (ADR 0052).
+const (
+	scoutModule  = "internal/scout/module"
+	worldsModule = "internal/worlds/module"
+	inkModule    = "internal/ink/module"
+)
+
 const sliceRelayBranch = "internal/hosts/relaybranch"
 
 const module = "github.com/mkubasz/agentink/"
@@ -165,13 +172,19 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"branch to dispatch":      {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
 		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
 		// INK-53 phase 1: a context's module wires its own slices and nothing else.
-		"module to own slice":   {inboxModule, module + sliceAskQuestion, true},
-		"module to own domain":  {inboxModule, module + "internal/inbox/domain", true},
-		"module to other slice": {inboxModule, module + "internal/projects/registerproject", false},
-		"module to other ctx":   {inboxModule, module + "internal/projects/domain", false},
-		"module to platform":    {inboxModule, module + "internal/platform/module", true},
-		"slice to own module":   {sliceAskQuestion, module + inboxModule, false},
-		"domain to own module":  {"internal/inbox/domain", module + inboxModule, false},
+		"module to own slice":        {inboxModule, module + sliceAskQuestion, true},
+		"module to own domain":       {inboxModule, module + "internal/inbox/domain", true},
+		"module to other slice":      {inboxModule, module + "internal/projects/registerproject", false},
+		"module to other ctx":        {inboxModule, module + "internal/projects/domain", false},
+		"module to platform":         {inboxModule, module + "internal/platform/module", true},
+		"scout module to its slice":  {scoutModule, module + "internal/scout/manage", true},
+		"scout module to other ctx":  {scoutModule, module + "internal/projects/domain", false},
+		"worlds module to its slice": {worldsModule, module + "internal/worlds/selectworld", true},
+		"worlds module to other ctx": {worldsModule, module + "internal/scout/domain", false},
+		"ink module to its slice":    {inkModule, module + "internal/ink/adddevice", true},
+		"ink module to other ctx":    {inkModule, module + "internal/pages/domain", false},
+		"slice to own module":        {sliceAskQuestion, module + inboxModule, false},
+		"domain to own module":       {"internal/inbox/domain", module + inboxModule, false},
 		// INK-50: drivers and state stores are adapters of the sandboxes
 		// domain; only the composition root picks one, and conformance runs
 		// on the ports alone.

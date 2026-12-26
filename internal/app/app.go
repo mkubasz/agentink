@@ -55,6 +55,7 @@ import (
 	"github.com/mkubasz/agentink/internal/projects/village"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
+	scoutmodule "github.com/mkubasz/agentink/internal/scout/module"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	"github.com/mkubasz/agentink/internal/specflow/logspec"
@@ -107,7 +108,7 @@ type App struct {
 	deleteActivity       *deleteactivity.Handler
 	activityLive         *httpapi.SSEBroker
 	scoutVault           *scoutdomain.EquipmentVault
-	scoutHandler         *scoutmanage.Handler
+	scoutModule          *scoutmodule.Module
 	stewardVault         *stewarddomain.Vault
 	stewardHandler       *stewardchat.Handler
 	knowledgeStore       *knowledgedomain.Store
@@ -172,7 +173,6 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		reviews:      agentsdomain.NewReviews(),
 		profiles:     st.profiles,
 		skills:       st.skills,
-		scoutExps:    scoutdomain.NewExpeditions(),
 		scoutVault:   st.scoutVault,
 		stewardVault: st.stewardVault,
 		specstore:    specdomain.NewStore(),
@@ -202,6 +202,17 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		},
 	})
 	a.inbox, a.questions = a.inboxModule.Inbox(), a.inboxModule.Questions()
+	a.scoutModule = scoutmodule.New(scoutmodule.Deps{
+		Bus:           a.bus,
+		Projects:      a.registry,
+		Vault:         a.scoutVault,
+		Launcher:      lazyScoutLauncher{app: a},
+		SandboxRunner: a.scoutSandboxRunner(),
+		DataDir:       cfg.DataDir,
+		SocketPath:    cfg.SocketPath,
+		Guard:         a.launchGuard,
+	})
+	a.scoutExps = a.scoutModule.Expeditions()
 	a.village = village.NewHandler(a.registry, a.bus, nil).WithWorkflowLookup(func(slug string) (api.WorkflowDefinition, bool) {
 		pw := a.specstore.Workflow(slug)
 		if len(pw.Definition.Stages) == 0 {
@@ -297,7 +308,7 @@ func (a *App) subscribeProjections() {
 	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
 	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
 	a.bus.Subscribe("agents.reviews", func(_ context.Context, e eventlog.Envelope) error { return a.reviews.Apply(e) })
-	a.bus.Subscribe("scout.expeditions", func(_ context.Context, e eventlog.Envelope) error { return a.scoutExps.Apply(e) })
+	a.scoutModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
 		if err := a.duck.ApplyEvent(ctx, e); err != nil {
 			a.logger.Warn("duckindex apply failed", "type", e.Type, "id", e.ID, "err", err)
@@ -564,27 +575,6 @@ func (a *App) wireOptionalWorkers() {
 	a.bus.React("agents.recordchanges", a.recordChanges.HandleEvent, agentsdomain.EventMissionLaunching, agentsdomain.EventMissionRunning,
 		agentsdomain.EventMissionReopened, agentsdomain.EventMissionFinished, agentsdomain.EventMissionFailed, agentsdomain.EventMissionStopped)
 
-	var sandboxRunner scoutdomain.SandboxRunner
-	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
-		sandboxRunner = scoutmanage.NewOpenShellSandboxRunner(scoutmanage.OpenShellSandboxRunnerOptions{})
-	}
-
-	a.scoutHandler = scoutmanage.New(scoutmanage.Options{
-		Bus:         a.bus,
-		Projects:    a.registry,
-		Expeditions: a.scoutExps,
-		Vault:       a.scoutVault,
-		Reports:     scoutdomain.NewReportStore(a.cfg.DataDir),
-		Launcher: scoutLauncherAdapter{
-			enabled:  a.cfg.EnableAgentLaunch,
-			profiles: a.profiles,
-			runtime:  a.runtime,
-		},
-		SandboxRunner: sandboxRunner,
-		DataDir:       a.cfg.DataDir,
-		SocketPath:    a.cfg.SocketPath,
-	})
-
 	a.stewardHandler = stewardchat.New(stewardchat.Options{
 		Vault: a.stewardVault,
 		FactoryOpts: stewarddomain.ProviderFactoryOptions{
@@ -596,6 +586,16 @@ func (a *App) wireOptionalWorkers() {
 			}
 		},
 	})
+}
+
+// scoutSandboxRunner is the OpenShell runner when agents launch or the web
+// surface is on, otherwise nil.
+func (a *App) scoutSandboxRunner() scoutdomain.SandboxRunner {
+	if a.cfg.EnableAgentLaunch || (a.cfg.HTTPListen != "" && a.cfg.HTTPListen != config.HTTPOff) {
+		return scoutmanage.NewOpenShellSandboxRunner(scoutmanage.OpenShellSandboxRunnerOptions{})
+	}
+
+	return nil
 }
 
 func (a *App) maxActiveMissions() int {
@@ -679,7 +679,7 @@ func (a *App) routes() {
 	a.mux.Handle("POST /v1/projects/{slug}/village/generate", http.HandlerFunc(a.village.HandleGenerate))
 	a.mux.Handle("POST /v1/questions/{id}/retry-delivery", http.HandlerFunc(a.handleRetryDelivery))
 	a.registerWorkflowWriteRoutes(a.mux, false)
-	a.registerScoutWriteRoutes(a.mux, false)
+	a.scoutModule.RegisterRoutes(a.mux)
 	a.registerStewardRoutes(a.mux, false)
 	a.registerDecisionAnalyticsRoutes(a.mux, false)
 	a.registerKnowledgeRoutes(a.mux, false)
@@ -705,7 +705,7 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/projects/{slug}/village/generate", a.launchGuard(http.HandlerFunc(a.village.HandleGenerate)))
 	a.webMux.Handle("POST /v1/questions/{id}/retry-delivery", a.launchGuard(http.HandlerFunc(a.handleRetryDelivery)))
 	a.registerWorkflowWriteRoutes(a.webMux, true)
-	a.registerScoutWriteRoutes(a.webMux, true)
+	a.scoutModule.RegisterWebRoutes(a.webMux)
 	a.registerStewardRoutes(a.webMux, true)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
 	a.registerKnowledgeRoutes(a.webMux, true)
@@ -740,33 +740,6 @@ func (a *App) registerWorkflowWriteRoutes(mux *http.ServeMux, guard bool) {
 	mux.Handle("DELETE /v1/workflow-presets/{id}", wrap(a.workflowHandler.HandleDeletePreset))
 	mux.Handle("PUT /v1/projects/{slug}/workflow", wrap(a.workflowHandler.HandleSaveProjectWorkflow))
 	mux.Handle("POST /v1/projects/{slug}/workflow/sync-skills", wrap(a.handleSyncProjectWorkflowSkills))
-}
-
-func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
-	wrap := func(h http.HandlerFunc) http.Handler {
-		if guard {
-			return a.launchGuard(h)
-		}
-
-		return h
-	}
-
-	mux.Handle("PUT /v1/scout/equipment/{id}", wrap(a.scoutHandler.HandleUpsertEquipment))
-	mux.Handle("DELETE /v1/scout/equipment/{id}", wrap(a.scoutHandler.HandleDeleteEquipment))
-	mux.Handle("POST /v1/scout/expeditions", wrap(a.scoutHandler.HandleCreateExpedition))
-	mux.Handle("PUT /v1/scout/expeditions/{id}/plan", wrap(a.scoutHandler.HandleUpdatePlan))
-	mux.Handle("POST /v1/scout/expeditions/{id}/launch", wrap(a.scoutHandler.HandleLaunchExpedition))
-	mux.Handle("POST /v1/scout/expeditions/{id}/waypoints/{wpId}", wrap(a.scoutHandler.HandleUpdateWaypoint))
-	mux.Handle("POST /v1/scout/expeditions/{id}/notes", wrap(a.scoutHandler.HandleAppendNote))
-	mux.Handle("POST /v1/scout/expeditions/{id}/report", wrap(a.scoutHandler.HandleSaveReport))
-	mux.Handle("POST /v1/scout/expeditions/{id}/export", wrap(a.scoutHandler.HandleExportReport))
-	mux.Handle("POST /v1/scout/expeditions/{id}/focus", wrap(a.scoutHandler.HandleFocusExpedition))
-	mux.Handle("POST /v1/scout/expeditions/{id}/input", wrap(a.scoutHandler.HandleSendInputExpedition))
-	mux.Handle("POST /v1/scout/expeditions/{id}/stop", wrap(a.scoutHandler.HandleStopExpedition))
-	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/init", wrap(a.scoutHandler.HandleInitSandbox))
-	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/start", wrap(a.scoutHandler.HandleStartSandbox))
-	mux.Handle("POST /v1/scout/expeditions/{id}/sandbox/stop", wrap(a.scoutHandler.HandleStopSandbox))
-	mux.Handle("PUT /v1/scout/expeditions/{id}/sandbox/file", wrap(a.scoutHandler.HandleSaveSandboxFile))
 }
 
 func (a *App) registerStewardRoutes(mux *http.ServeMux, guard bool) {
@@ -814,11 +787,6 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/workspace/refresh", http.HandlerFunc(a.scanner.HandleRefresh))
 	mux.Handle("GET /v1/missions", http.HandlerFunc(a.dispatch.HandleList))
 	a.registerSessionResumeRoutes(mux)
-	mux.Handle("GET /v1/scout/equipment", http.HandlerFunc(a.scoutHandler.HandleListEquipment))
-	mux.Handle("GET /v1/scout/expeditions", http.HandlerFunc(a.scoutHandler.HandleListExpeditions))
-	mux.Handle("GET /v1/scout/expeditions/{id}", http.HandlerFunc(a.scoutHandler.HandleGetExpedition))
-	mux.Handle("GET /v1/scout/expeditions/{id}/preview", http.HandlerFunc(a.scoutHandler.HandlePreviewExpedition))
-	mux.Handle("GET /v1/scout/expeditions/{id}/sandbox", http.HandlerFunc(a.scoutHandler.HandleGetSandbox))
 }
 
 func (a *App) status(w http.ResponseWriter, _ *http.Request) {
@@ -888,6 +856,12 @@ func (a *App) Close() error {
 			errs = append(errs, err)
 		}
 
+		if a.scoutModule != nil {
+			if err := a.scoutModule.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+
 		if a.stewardHandler != nil {
 			if err := a.stewardHandler.Close(); err != nil {
 				errs = append(errs, err)
@@ -945,10 +919,6 @@ func (a *App) closeWorkers() {
 
 	if a.branches != nil {
 		a.branches.Close()
-	}
-
-	if a.scoutHandler != nil {
-		a.scoutHandler.Close()
 	}
 
 	if a.knowledgeAuto != nil {
