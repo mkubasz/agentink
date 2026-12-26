@@ -28,12 +28,10 @@ import (
 	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	inboxmodule "github.com/mkubasz/agentink/internal/inbox/module"
-	"github.com/mkubasz/agentink/internal/ink/adddevice"
 	inkdomain "github.com/mkubasz/agentink/internal/ink/domain"
 	"github.com/mkubasz/agentink/internal/ink/ingestink"
-	"github.com/mkubasz/agentink/internal/ink/listdevices"
+	inkmodule "github.com/mkubasz/agentink/internal/ink/module"
 	"github.com/mkubasz/agentink/internal/ink/publishpage"
-	"github.com/mkubasz/agentink/internal/ink/revokedevice"
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
@@ -89,7 +87,7 @@ type App struct {
 	questions            *inboxdomain.Questions
 	inboxModule          *inboxmodule.Module
 	devices              *inkdomain.Devices
-	pages                *inkdomain.Pages
+	inkModule            *inkmodule.Module
 	agentRefs            *agentsdomain.Refs
 	missions             *agentsdomain.Missions
 	reviews              *agentsdomain.Reviews
@@ -164,7 +162,6 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a := &App{
 		cfg: cfg, version: version, store: st.events, duck: st.duck,
 		registry: projdomain.NewRegistry(), modules: projdomain.NewModuleMaps(), suppliers: newSupplierLogs(),
-		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
 		hosts:        hostsdomain.NewHosts(),
 		agentRefs:    agentsdomain.NewRefs(),
 		missions:     agentsdomain.NewMissions(),
@@ -221,7 +218,12 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	})
 	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
 	a.worldsModule = worldsmodule.New(worldsmodule.Deps{Bus: a.bus, Guard: a.launchGuard})
-	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
+	a.inkModule = inkmodule.New(inkmodule.Deps{
+		Bus: a.bus, Logger: logger,
+		Share:    func() publishpage.Share { return a.share },
+		ShareURL: a.ShareURL,
+	})
+	a.devices, a.ingest = a.inkModule.Devices(), a.inkModule.Ingest()
 	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
 	a.workflowHandler = manageworkflow.New(a.registry, a.workflowLib, a.scanner, a.bus, nil)
 	a.planHandler = manageplan.New(a.registry, a.specstore, a.duck, manageplan.WithOnChanged(a.notifySpecsRescanned))
@@ -300,8 +302,7 @@ func (a *App) subscribeProjections() {
 	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
 	a.bus.Subscribe("projects.modules", func(_ context.Context, e eventlog.Envelope) error { return a.modules.Apply(e) })
 	a.inboxModule.RegisterProjections(a.bus)
-	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
-	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
+	a.inkModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
 	a.bus.Subscribe("agents.missions", func(_ context.Context, e eventlog.Envelope) error { return a.missions.Apply(e) })
 	a.bus.Subscribe("agents.reviews", func(_ context.Context, e eventlog.Envelope) error { return a.reviews.Apply(e) })
@@ -316,7 +317,7 @@ func (a *App) subscribeProjections() {
 }
 
 func (a *App) wireReactors() {
-	a.bus.React("ink.publishpage", publishpage.New(a.bus, a.share, nil).Handle, publishpage.EventRendered)
+	a.inkModule.RegisterReactions(a.bus)
 	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
 		msg := api.EventStreamMessage{ID: e.ID, Type: e.Type, Project: e.Project, Subject: e.Subject, At: e.At}
 		if e.Type == agentsdomain.EventDeliveryFailed {
@@ -656,9 +657,7 @@ func (a *App) replay() error {
 
 func (a *App) routes() {
 	a.registerSharedRoutes(a.mux)
-	a.mux.Handle("GET /v1/devices", listdevices.New(a.devices))
-	a.mux.Handle("POST /v1/devices", adddevice.New(a.bus, a.devices, nil, a.ShareURL))
-	a.mux.Handle("DELETE /v1/devices/{name}", revokedevice.New(a.bus, a.devices, nil))
+	a.inkModule.RegisterSocketRoutes(a.mux)
 	a.mux.Handle("POST /v1/missions/preview", http.HandlerFunc(a.dispatch.HandlePreview))
 	a.mux.Handle("POST /v1/missions", http.HandlerFunc(a.dispatch.HandleLaunch))
 	a.mux.Handle("POST /v1/missions/register", http.HandlerFunc(a.dispatch.HandleRegister))
@@ -703,6 +702,7 @@ func (a *App) routes() {
 	a.registerWorkflowWriteRoutes(a.webMux, true)
 	a.scoutModule.RegisterWebRoutes(a.webMux)
 	a.worldsModule.RegisterWebRoutes(a.webMux)
+	a.inkModule.RegisterRoutes(a.webMux)
 	a.registerStewardRoutes(a.webMux, true)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
 	a.registerKnowledgeRoutes(a.webMux, true)
@@ -848,18 +848,9 @@ func (a *App) Close() error {
 
 		var errs []error
 
-		if err := a.inboxModule.Close(); err != nil {
-			errs = append(errs, err)
-		}
-
-		if a.worldsModule != nil {
-			if err := a.worldsModule.Close(); err != nil {
-				errs = append(errs, err)
-			}
-		}
-
-		if a.scoutModule != nil {
-			if err := a.scoutModule.Close(); err != nil {
+		// Every module exists once New passes the stores; none is nil here.
+		for _, m := range []interface{ Close() error }{a.inboxModule, a.scoutModule, a.worldsModule, a.inkModule} {
+			if err := m.Close(); err != nil {
 				errs = append(errs, err)
 			}
 		}
