@@ -4,6 +4,7 @@ DELETE /v1/devices/{name}	404	415
 DELETE /v1/hosts/{name}	404	415
 DELETE /v1/hosts/{name}/attention/{id}	404	415
 DELETE /v1/missions/{id}/activity	400	415
+DELETE /v1/missions/{id}/review/comments/{cid}	404	415
 DELETE /v1/missions/{id}/worktree	404	415
 DELETE /v1/orders/{id}	400	415
 DELETE /v1/projects/{slug}/village	404	415
@@ -76,6 +77,7 @@ POST /v1/missions/{id}/push/release	404	415
 POST /v1/missions/{id}/release	403	415
 POST /v1/missions/{id}/reopen	403	415
 POST /v1/missions/{id}/requeue	400	415
+POST /v1/missions/{id}/review/finish	404	415
 POST /v1/missions/{id}/stop	403	415
 POST /v1/orders	400	415
 POST /v1/orders/import	400	415
@@ -97,6 +99,7 @@ POST /v1/questions/confirm-batch	400	415
 POST /v1/questions/{id}/answer	400	415
 POST /v1/questions/{id}/retry-delivery	400	415
 POST /v1/questions/{id}/withdraw	400	415
+POST /v1/reviews/{rid}/deliver	404	415
 POST /v1/scout/expeditions	400	415
 POST /v1/scout/expeditions/{id}/export	400	415
 POST /v1/scout/expeditions/{id}/focus	404	415
@@ -115,6 +118,7 @@ POST /v1/steward/test	400	415
 POST /v1/system/pick-folder	500	415
 POST /v1/workflows/transform-prompt	400	415
 POST /v1/workspace/refresh	200	415
+PUT /v1/missions/{id}/review/comments/{cid}	404	415
 PUT /v1/orders/{id}	400	415
 PUT /v1/projects/{slug}/modules	405	415
 PUT /v1/projects/{slug}/village	404	415

@@ -26,6 +26,8 @@ const skipped = "stream"
 
 var (
 	routePattern = regexp.MustCompile(`^((GET|POST|PUT|PATCH|DELETE|HEAD) )?/\S*$`)
+	// tablePattern is the stricter shape accepted as a map key: a method and a /v1 path.
+	tablePattern = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) /v1/\S*$`)
 	wildcard     = regexp.MustCompile(`\{[^}]*\}`)
 )
 
@@ -35,8 +37,19 @@ func isStream(pattern string) bool {
 }
 
 // registeredPattern returns the literal route pattern of a Handle or
-// HandleFunc call, or "" when the node is something else.
+// HandleFunc call, or a "METHOD /v1/..." key of a route table, or "" when the node is something else.
 func registeredPattern(n ast.Node) string {
+	if kv, ok := n.(*ast.KeyValueExpr); ok {
+		// A route table: map[string]http.HandlerFunc{"GET /v1/x": h, ...}.
+		if lit, ok := kv.Key.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			if s, err := strconv.Unquote(lit.Value); err == nil && tablePattern.MatchString(s) {
+				return s
+			}
+		}
+
+		return ""
+	}
+
 	call, ok := n.(*ast.CallExpr)
 	if !ok || len(call.Args) == 0 {
 		return ""
