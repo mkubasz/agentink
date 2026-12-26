@@ -84,4 +84,5 @@ is green (see `docs/specs/README.md`).
 | [0051](0051-backup-settings-in-yaml-and-secret-references.md) | Backup settings live in a YAML file, mirrored in the database, and hold secret references only | proposed |
 | [0052](0052-context-modules-and-transport-per-context.md) | Contexts are modules that own their transport; `internal/app` only composes them | proposed |
 | [0053](0053-versioned-integration-events-outbox-and-process-managers.md) | Versioned integration events, an idempotent outbox and process managers | proposed |
+| [0054](0054-outbox-event-shapes-and-recovery-rules.md) | Outbox event shapes and the recovery rule for an attempted effect | proposed |
 | [0500](0500-go-1-28-toolchain-migration.md) | Move every Go module to Go 1.28 in one step, after 1.28.0 and a compatible golangci-lint | proposed |

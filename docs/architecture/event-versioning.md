@@ -1,6 +1,6 @@
 # Event versioning
 
-Status: built in INK-53 phase 5. Decision: [ADR 0053](../adr/0053-versioned-integration-events-outbox-and-process-managers.md). Format of the log: [ADR 0005](../adr/0005-event-log-format-and-identifiers.md).
+Status: built in INK-53 phase 5; phase 6 added the `agents` and `platform` (outbox) contracts. Decision: [ADR 0053](../adr/0053-versioned-integration-events-outbox-and-process-managers.md). Format of the log: [ADR 0005](../adr/0005-event-log-format-and-identifiers.md).
 
 ## The rule
 

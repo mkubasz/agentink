@@ -2,7 +2,7 @@
 
 Architecture note for INK-53, [ADR 0052](../adr/0052-context-modules-and-transport-per-context.md) and
 [ADR 0053](../adr/0053-versioned-integration-events-outbox-and-process-managers.md). Status: designed,
-nothing here is built yet. It describes the target and how to reach it without changing behaviour.
+phases 0 to 3, 5, 6 and 7 are built. It describes the target and how to reach it without changing behaviour.
 
 ## Where we are
 
@@ -197,7 +197,18 @@ The rules of ADR 0053 as built. Details of the version mechanism are in [event-v
 - `contracts/events/<context>/v1/<event>.schema.json` describes the `data` of the integration events other contexts consume: `QuestionAsked`, `AnswerConfirmed`, `AnswerBatchConfirmed` (inbox), `PageRendered` (pages), `SpecChanged` (specflow), `HostJoined`, `HostRevoked`, `HostAddressSet`, `HostProjectsSet` (hosts). Schemas are validated, not generated (ADR 0008) and use `additionalProperties: false`.
 - Each of those events has a golden test in its owning context (`internal/platform/eventgolden.Check`): it validates the payload against the schema and compares it byte for byte with `testdata/<event>.golden.json`. `UPDATE_EVENT_GOLDEN=1` rewrites a golden file; doing so is only legitimate together with a new schema version and an upcaster.
 - `internal/app/event_replay_test.go` replays a fixture log without `schema_version` and compares the read routes with a golden snapshot; the same snapshot was produced by the code before this phase.
-- Not yet covered: the mission and review events of `agents` (their types are being moved by phase 3) and the events of `projects`; add schemas for them when those packages settle.
+- Phase 6 added `contracts/events/agents/v1` for `MissionRunning`, `MissionFinished`, `MissionFailed`, `MissionStopped`, `ReviewFinished`, `ReviewDelivered`, `ReviewDeliveryFailed`, `AnswerDelivered` and `DeliveryFailed`, each with a golden file. Not yet covered: the other mission events and the events of `projects`.
+
+## Outbox and answer delivery (phase 6)
+
+Decision: [ADR 0053](../adr/0053-versioned-integration-events-outbox-and-process-managers.md), details in [ADR 0054](../adr/0054-outbox-event-shapes-and-recovery-rules.md).
+
+- `internal/platform/outbox` is the generic executor. It writes `OutboxIntentRecorded` before an effect, `OutboxAttempted` before it starts and `OutboxCompleted` after it (`done`, `failed`, `unknown`). `Record` is keyed by the causing event's ID, so a second delivery of that event records nothing; `Begin` lets exactly one caller run the effect; `Recover` runs after the replay.
+- `internal/agents/domain/answerflow` is the pure process manager: `Evolve` is the step table (`requested`, `attempting`, `delivered`, `failed`, `needs-review`), `DecideRecovery` says what a restart does with each, and `PlanGroups` groups a batch by target in a stable order.
+- `deliveranswer.Worker` takes an `Outbox` option. For a Rex target, `AnswerConfirmed` and `AnswerBatchConfirmed` record an intent before the job is queued (one for each target group), `deliverSerialized` begins it, and the result events the panel already knew (`AnswerDelivered`, `DeliveryFailed`) are followed by the completion. A manual retry records its own intent. A queue-full job closes its intent as `failed`.
+- `app.New` subscribes the executor and the worker's `Apply` before the replay and calls `recoverDelivery` after it: an intent that never started runs once; an attempted one is not typed again and its questions get `DeliveryFailed` for the owner's existing retry button.
+- What the owner sees is unchanged: the API, the golden route table, the SSE type lists and the payload of `AnswerDelivered` and `DeliveryFailed` (now frozen by `contracts/events/agents/v1`). `httpapi.sse` drops every `Outbox*` event, so none reaches the browser. A zero `config.Config{}` has no Rex target, so no intent is recorded and tests never touch a local tool.
+- Not on the outbox, on purpose: a machine's answers (resent on start by `resendHostAnswers`) and the mission review send-back (a `not_sent` review waits for the owner, `TestReview_NothingIsSentAtStartUp`). Known gap: a crash between the `AnswerConfirmed` append and its intent still loses that one wake, as before; the intent is the second event of the same handler, not part of one append.
 
 ## Machine daemon split (phase 7)
 
