@@ -26,12 +26,8 @@ import (
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
-	"github.com/mkubasz/agentink/internal/inbox/askquestion"
-	"github.com/mkubasz/agentink/internal/inbox/confirmanswer"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
-	"github.com/mkubasz/agentink/internal/inbox/getquestion"
-	"github.com/mkubasz/agentink/internal/inbox/listinbox"
-	"github.com/mkubasz/agentink/internal/inbox/withdrawquestion"
+	inboxmodule "github.com/mkubasz/agentink/internal/inbox/module"
 	"github.com/mkubasz/agentink/internal/ink/adddevice"
 	inkdomain "github.com/mkubasz/agentink/internal/ink/domain"
 	"github.com/mkubasz/agentink/internal/ink/ingestink"
@@ -92,9 +88,7 @@ type App struct {
 	worldHandler         *selectworld.Handler
 	inbox                *inboxdomain.Inbox
 	questions            *inboxdomain.Questions
-	confirm              *confirmanswer.Handler
-	ask                  *askquestion.Handler
-	withdraw             *withdrawquestion.Handler
+	inboxModule          *inboxmodule.Module
 	devices              *inkdomain.Devices
 	pages                *inkdomain.Pages
 	agentRefs            *agentsdomain.Refs
@@ -170,7 +164,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 	a := &App{
 		cfg: cfg, version: version, store: st.events, duck: st.duck,
-		registry: projdomain.NewRegistry(), modules: projdomain.NewModuleMaps(), suppliers: newSupplierLogs(), inbox: inboxdomain.NewInbox(), questions: inboxdomain.NewQuestions(),
+		registry: projdomain.NewRegistry(), modules: projdomain.NewModuleMaps(), suppliers: newSupplierLogs(),
 		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
 		hosts:        hostsdomain.NewHosts(),
 		agentRefs:    agentsdomain.NewRefs(),
@@ -191,6 +185,23 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.missions.UseProfiles(st.profiles)
 	a.bus = bus.New(st.events, logger)
 	a.logger = logger
+	a.inboxModule = inboxmodule.New(inboxmodule.Deps{
+		Bus: a.bus, Projects: a.registry,
+		PlanLookup: a.specstore.PlanIDForSpec,
+		CanRetry:   a.canRetryDelivery,
+		Query: func(ctx context.Context, f inboxdomain.InboxFilter) ([]api.InboxRow, error) {
+			rows, err := a.duck.QueryInbox(ctx, duckindex.InboxQuery{
+				Project: f.Project, Status: f.Status, SpecID: f.SpecID, MissionID: f.MissionID, RoundID: f.RoundID,
+				PlanID: f.PlanID, Area: f.Area, Tag: f.Tag,
+			})
+			if err != nil {
+				a.logger.Warn("duckindex inbox query failed, falling back to memory", "err", err)
+			}
+
+			return rows, err
+		},
+	})
+	a.inbox, a.questions = a.inboxModule.Inbox(), a.inboxModule.Questions()
 	a.village = village.NewHandler(a.registry, a.bus, nil).WithWorkflowLookup(func(slug string) (api.WorkflowDefinition, bool) {
 		pw := a.specstore.Workflow(slug)
 		if len(pw.Definition.Stages) == 0 {
@@ -200,9 +211,6 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return pw.Definition, true
 	})
 	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
-	a.confirm = confirmanswer.New(a.bus, a.questions, nil)
-	a.ask = askquestion.New(a.bus, a.registry, nil)
-	a.withdraw = withdrawquestion.New(a.bus, a.questions, nil)
 	a.worldSel = worldsdomain.NewSelection()
 	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
@@ -283,8 +291,7 @@ func (a *App) subscribeProjections() {
 	a.bus.Subscribe("worlds.selection", a.worldSel.Apply, worldsdomain.EventWorldSelected)
 	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
 	a.bus.Subscribe("projects.modules", func(_ context.Context, e eventlog.Envelope) error { return a.modules.Apply(e) })
-	a.bus.Subscribe("inbox.projection", func(_ context.Context, e eventlog.Envelope) error { return a.inbox.Apply(e) })
-	a.bus.Subscribe("inbox.questions", func(_ context.Context, e eventlog.Envelope) error { return a.questions.Apply(e) })
+	a.inboxModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
 	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
 	a.bus.Subscribe("agents.refs", func(_ context.Context, e eventlog.Envelope) error { return a.agentRefs.Apply(e) })
@@ -781,23 +788,6 @@ func (a *App) registerStewardRoutes(mux *http.ServeMux, guard bool) {
 }
 
 func (a *App) registerSharedRoutes(mux *http.ServeMux) {
-	inboxHandler := listinbox.New(a.inbox,
-		listinbox.WithQuestions(a.questions),
-		listinbox.WithPlanLookup(a.specstore.PlanIDForSpec),
-		listinbox.WithRetryCheck(a.canRetryDelivery),
-		listinbox.WithQuery(func(ctx context.Context, f inboxdomain.InboxFilter) ([]api.InboxRow, error) {
-			rows, err := a.duck.QueryInbox(ctx, duckindex.InboxQuery{
-				Project: f.Project, Status: f.Status, SpecID: f.SpecID, MissionID: f.MissionID, RoundID: f.RoundID,
-				PlanID: f.PlanID, Area: f.Area, Tag: f.Tag,
-			})
-			if err != nil {
-				a.logger.Warn("duckindex inbox query failed, falling back to memory", "err", err)
-			}
-
-			return rows, err
-		}),
-	)
-
 	mux.Handle("GET /healthz/live", http.HandlerFunc(a.health.HandleLive))
 	mux.Handle("GET /healthz/ready", http.HandlerFunc(a.health.HandleReady))
 	mux.Handle("GET /v1/status", http.HandlerFunc(a.status))
@@ -807,12 +797,7 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/world", http.HandlerFunc(a.worldHandler.HandleGet))
 	mux.Handle("GET /v1/village-styles", http.HandlerFunc(a.village.HandleStyles))
 	mux.Handle("GET /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleGet))
-	mux.Handle("POST /v1/questions", a.ask)
-	mux.Handle("GET /v1/inbox", inboxHandler)
-	mux.Handle("GET /v1/questions/{id}", getquestion.New(a.questions, getquestion.WithPlanLookup(a.specstore.PlanIDForSpec), getquestion.WithRetryCheck(a.canRetryDelivery)))
-	mux.Handle("POST /v1/questions/{id}/answer", a.confirm)
-	mux.Handle("POST /v1/questions/confirm-batch", http.HandlerFunc(a.confirm.HandleBatch))
-	mux.Handle("POST /v1/questions/{id}/withdraw", a.withdraw)
+	a.inboxModule.RegisterRoutes(mux)
 	mux.Handle("GET /v1/events", a.sse)
 	qAdapter := specQuestionsAdapter{qs: a.questions, store: a.specstore}
 	mux.Handle("GET /v1/workflows", http.HandlerFunc(a.scanner.HandleListWorkflows))
@@ -898,6 +883,10 @@ func (a *App) Close() error {
 		a.closeWorkers()
 
 		var errs []error
+
+		if err := a.inboxModule.Close(); err != nil {
+			errs = append(errs, err)
+		}
 
 		if a.stewardHandler != nil {
 			if err := a.stewardHandler.Close(); err != nil {

@@ -19,6 +19,9 @@ const sliceAskQuestion = "internal/inbox/askquestion"
 
 const hostDaemon = "internal/hostd"
 
+// inboxModule is the first context module of INK-53 (ADR 0052).
+const inboxModule = "internal/inbox/module"
+
 const sliceRelayBranch = "internal/hosts/relaybranch"
 
 const module = "github.com/mkubasz/agentink/"
@@ -74,12 +77,10 @@ func allowed(pkgDir, imp string) bool {
 	case "app", "arch":
 		return true // the composition root wires everything
 	case "platform":
-		return target == "contracts" || strings.HasPrefix(target, "internal/platform/")
+		return sharedTarget(target)
 	}
 
-	// The daemon of a registered machine composes briefs and commands there with the
-	// hub's own functions (ADR 0022).
-	if parts[1] == "hostd" && target == "internal/agents/domain" {
+	if hostdMayImport(parts[1], target) {
 		return true
 	}
 
@@ -89,8 +90,14 @@ func allowed(pkgDir, imp string) bool {
 	ctx := parts[1]
 	domain := "internal/" + ctx + "/domain"
 
-	if target == "contracts" || strings.HasPrefix(target, "internal/platform/") {
+	if sharedTarget(target) {
 		return true
+	}
+
+	// The context's module (ADR 0052) is its wiring: it may import the
+	// context's own slices and domain, never another context.
+	if len(parts) > 2 && parts[2] == "module" {
+		return moduleMayImport(ctx, target)
 	}
 
 	if target == domain || strings.HasPrefix(target, domain+"/") {
@@ -98,6 +105,23 @@ func allowed(pkgDir, imp string) bool {
 	}
 
 	return false
+}
+
+// sharedTarget: the contracts and the platform are open to every package.
+func sharedTarget(target string) bool {
+	return target == "contracts" || strings.HasPrefix(target, "internal/platform/")
+}
+
+// hostdMayImport: the daemon of a registered machine composes briefs and
+// commands with the hub's own functions (ADR 0022).
+func hostdMayImport(pkg, target string) bool {
+	return pkg == "hostd" && target == "internal/agents/domain"
+}
+
+// moduleMayImport: a context module imports its own context's packages (slices
+// and domain), never another context and never itself.
+func moduleMayImport(ctx, target string) bool {
+	return strings.HasPrefix(target, "internal/"+ctx+"/") && target != "internal/"+ctx+"/module"
 }
 
 func imports(t *testing.T, path string) []string {
@@ -140,6 +164,14 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"branch to agents domain": {sliceRelayBranch, module + "internal/agents/domain", false},
 		"branch to dispatch":      {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
 		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
+		// INK-53 phase 1: a context's module wires its own slices and nothing else.
+		"module to own slice":   {inboxModule, module + sliceAskQuestion, true},
+		"module to own domain":  {inboxModule, module + "internal/inbox/domain", true},
+		"module to other slice": {inboxModule, module + "internal/projects/registerproject", false},
+		"module to other ctx":   {inboxModule, module + "internal/projects/domain", false},
+		"module to platform":    {inboxModule, module + "internal/platform/module", true},
+		"slice to own module":   {sliceAskQuestion, module + inboxModule, false},
+		"domain to own module":  {"internal/inbox/domain", module + inboxModule, false},
 		// INK-50: drivers and state stores are adapters of the sandboxes
 		// domain; only the composition root picks one, and conformance runs
 		// on the ports alone.

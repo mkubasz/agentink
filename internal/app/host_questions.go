@@ -166,7 +166,7 @@ func (a *App) takeHostQuestion(ctx context.Context, host string, it hostlink.Ite
 		return refusedItem("not a question")
 	}
 
-	_, err = a.ask.HandleHost(ctx, askquestion.HostAsk{ID: id, Host: host, Project: it.Project, Question: raw})
+	_, err = a.inboxModule.Ask().HandleHost(ctx, askquestion.HostAsk{ID: id, Host: host, Project: it.Project, Question: raw})
 
 	switch {
 	case err == nil:
@@ -204,7 +204,7 @@ func (a *App) takeHostWithdraw(ctx context.Context, host string, it hostlink.Ite
 		return hostlink.Outcome{State: hostlink.Duplicate}, nil
 	}
 
-	_, err := a.withdraw.Handle(ctx, w.QuestionID, api.WithdrawQuestionRequest{Reason: w.Reason, Actor: "agent on " + host})
+	_, err := a.inboxModule.Withdraw().Handle(ctx, w.QuestionID, api.WithdrawQuestionRequest{Reason: w.Reason, Actor: "agent on " + host})
 
 	switch {
 	case err == nil:
