@@ -12,7 +12,7 @@ the conformance suite prove the behaviour. The remaining phases are planned in
 Every diagram exists twice: as Mermaid in this file, and as an Excalidraw drawing with a rendered PNG under
 [`diagrams/`](diagrams/). The four drawings cover the whole design: the control plane, the lifecycle, the
 create sequence, and restart adoption with the crash window. When a diagram changes, change the Mermaid,
-the `.excalidraw` file and its PNG together (the same rule as `docs/technical/agentink-komunikacja.excalidraw`).
+the `.excalidraw` file and its PNG together (the same rule as `docs/architecture/diagrams/hub-communication.excalidraw`).
 
 ## Status
 

@@ -42,7 +42,7 @@ waits for the right moment.
    `MaxBytesReader` error by text.
 3. **The bump (waits for 1.28.0).** `go 1.28.0` in the three `go.mod` files; `mise.toml`; `gitlab-ci.yaml`
    image `golang:1.28.0-bookworm`; `deploy/container/Dockerfile` `ARG GO_VERSION=1.28.0`; `README.md` and
-   `docs/technical/desktop-requirements.md`. No `toolchain` line.
+   `docs/architecture/desktop-requirements.md`. No `toolchain` line.
 4. **Tooling.** `justfile` `go-tools`: golangci-lint to the first release built with go1.28 whose
    `golang.org/x/tools` is v0.54.0 or later; rebuild gopls, dlv and benchstat with go1.28 and move their pins
    if their release notes require it.
@@ -90,7 +90,7 @@ One round, recommended answer first. Not answered yet; the plan proceeds with th
    unchanged code.
 3. **The bump, one commit.** `go 1.28.0` in `go.mod`, `desktop/wails/go.mod`, `e2e/hostprobe/go.mod`;
    `go mod tidy` in each (expect no diff); `mise.toml`; `gitlab-ci.yaml` image; `deploy/container/Dockerfile`
-   `GO_VERSION`; `README.md:25` and `docs/technical/desktop-requirements.md:46`; mention the change in
+   `GO_VERSION`; `README.md:25` and `docs/architecture/desktop-requirements.md:46`; mention the change in
    `docs/research/agentink_stos_i_zaleznosci.md`. The Wails `scannererr` fix is already on the Wails 3.2 branch.
 4. **Verification.** `just gate`, `just race`, `just audit` (`go vet` with the new analyzers), `just e2e`;
    `go build`, `go vet`, `go test` in `desktop/wails` and `e2e/hostprobe`; `docker build -f

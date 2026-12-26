@@ -32,7 +32,7 @@ the other two modules all pass, also with the language version raised to 1.28. T
   reproducible (the research note lists the commands) and can be rerun on each new RC.
 - **One commit moves every pin together**: the three `go` lines to `go 1.28.0`, `mise.toml`, the CI image tag,
   the Dockerfile `GO_VERSION`, and the docs that name the version (`README.md`,
-  `docs/technical/desktop-requirements.md`). The `go` line never runs ahead of the CI image, because a newer
+  `docs/architecture/desktop-requirements.md`). The `go` line never runs ahead of the CI image, because a newer
   `go` line makes a `GOTOOLCHAIN=local` build fail and an `auto` build download a toolchain at build time.
 - **No `toolchain` line** in any `go.mod`; the version comes from mise locally and from the image in CI, as
   today.

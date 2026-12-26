@@ -25,7 +25,7 @@ connect to the hub over gRPC. No separate database or frontend build is needed.
 Run commands from the repository root. Source builds need Git, Bash, Go 1.27.5,
 `just` 1.59.0 and a C/C++ toolchain for CGO. Desktop builds also need stable
 Rust and Cargo. Python and uv are for the worker and Scout Lab, not the window.
-See [desktop dependencies and data paths](docs/technical/desktop-requirements.md).
+See [desktop dependencies and data paths](docs/architecture/desktop-requirements.md).
 
 - **Linux x86-64:** On Ubuntu install `build-essential pkg-config libgtk-3-dev
   libwebkit2gtk-4.1-dev libssl-dev librsvg2-dev` with APT. For a temporary

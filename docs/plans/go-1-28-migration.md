@@ -138,7 +138,7 @@ package is imported.
 | `gitlab-ci.yaml` (included by `.gitlab-ci.yml`) | `image: golang:1.27.5-bookworm` |
 | `deploy/container/Dockerfile` | `ARG GO_VERSION=1.27.5` |
 | `justfile` `go-tools` | golangci-lint v2.16.0, gopls v0.25.0, dlv v1.28.0, benchstat (all must be rebuilt with the new toolchain) |
-| `README.md:25`, `docs/technical/desktop-requirements.md:46` | name Go 1.27.5 |
+| `README.md:25`, `docs/architecture/desktop-requirements.md:46` | name Go 1.27.5 |
 
 No module has a `toolchain` line. `sandboxes/scout-lab/Dockerfile` and
 `deploy/encoder-inference/server/Dockerfile` do not build Go.
