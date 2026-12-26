@@ -28,8 +28,9 @@ says what the review caught and missed. Out of scope: a model of the owner's pre
   `fdd664f` `bump` asks first · `7cb6be3`, `97de220` panel, review report · `7049a31`..`5a63fb4` seven review rounds ·
   `623d58c` switched on in agentink
 - Improvement: `521003a` cases · `3a2c03a`, `192e334`, `19cfe6f` runs, golden tests, accept and reject · `2dac7e6` panel ·
-  `db2dff2` e2e and the live recipe · `0a12dde`..`da1518d` review fixes
-- Live in the owner's `inkd` since 2026-12-26 and in the local `main`, not pushed. How it works:
+  `db2dff2` e2e and the live recipe · `0a12dde`..`da1518d` review fixes ·
+  `2e28d7f`, `96de9e2`, `bacc883` tests that a busy computer broke
+- Live in the owner's `inkd`, the evidence since 2026-12-24 and all of it since 2026-12-25, and in the local `main`, not pushed. How it works:
   [spec evidence and improvement runs](../../architecture/spec-evidence-and-improvement.md)
 - CI: none, local gate only
 
