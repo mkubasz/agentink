@@ -165,13 +165,15 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"branch to dispatch":      {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
 		"app to everything":       {"internal/app", module + sliceAskQuestion, true},
 		// INK-53 phase 1: a context's module wires its own slices and nothing else.
-		"module to own slice":   {inboxModule, module + sliceAskQuestion, true},
-		"module to own domain":  {inboxModule, module + "internal/inbox/domain", true},
-		"module to other slice": {inboxModule, module + "internal/projects/registerproject", false},
-		"module to other ctx":   {inboxModule, module + "internal/projects/domain", false},
-		"module to platform":    {inboxModule, module + "internal/platform/module", true},
-		"slice to own module":   {sliceAskQuestion, module + inboxModule, false},
-		"domain to own module":  {"internal/inbox/domain", module + inboxModule, false},
+		"module to own slice":        {inboxModule, module + sliceAskQuestion, true},
+		"module to own domain":       {inboxModule, module + "internal/inbox/domain", true},
+		"module to other slice":      {inboxModule, module + "internal/projects/registerproject", false},
+		"module to other ctx":        {inboxModule, module + "internal/projects/domain", false},
+		"module to platform":         {inboxModule, module + "internal/platform/module", true},
+		"orders module to own slice": {"internal/orders/module", module + "internal/orders/manage", true},
+		"orders module to steward":   {"internal/orders/module", module + "internal/steward/domain", false},
+		"slice to own module":        {sliceAskQuestion, module + inboxModule, false},
+		"domain to own module":       {"internal/inbox/domain", module + inboxModule, false},
 		// INK-50: drivers and state stores are adapters of the sandboxes
 		// domain; only the composition root picks one, and conformance runs
 		// on the ports alone.

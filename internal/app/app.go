@@ -38,6 +38,7 @@ import (
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
 	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
+	ordersmodule "github.com/mkubasz/agentink/internal/orders/module"
 	pagesdomain "github.com/mkubasz/agentink/internal/pages/domain"
 	pagesfonts "github.com/mkubasz/agentink/internal/pages/domain/fonts"
 	"github.com/mkubasz/agentink/internal/pages/renderpage"
@@ -115,6 +116,7 @@ type App struct {
 	knowledgeAuto        *knowledgeAutoWorker
 	ordersStore          *ordersdomain.Store
 	ordersHandler        *ordersmanage.Handler
+	ordersModule         *ordersmodule.Module
 	specstore            *specdomain.Store
 	workflowLib          *workflowkit.WorkflowLibrary
 	workflowHandler      *manageworkflow.Handler
@@ -683,7 +685,7 @@ func (a *App) routes() {
 	a.registerStewardRoutes(a.mux, false)
 	a.registerDecisionAnalyticsRoutes(a.mux, false)
 	a.registerKnowledgeRoutes(a.mux, false)
-	a.registerOrdersRoutes(a.mux, false)
+	a.ordersModule.RegisterRoutes(a.mux)
 	a.registerPlanWriteRoutes(a.mux, false)
 
 	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
@@ -709,7 +711,7 @@ func (a *App) routes() {
 	a.registerStewardRoutes(a.webMux, true)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
 	a.registerKnowledgeRoutes(a.webMux, true)
-	a.registerOrdersRoutes(a.webMux, true)
+	a.ordersModule.RegisterGuardedRoutes(a.webMux)
 	a.registerPlanWriteRoutes(a.webMux, true)
 	a.activityRoutes()
 	a.workspaceFileRoutes()
@@ -886,6 +888,12 @@ func (a *App) Close() error {
 
 		if err := a.inboxModule.Close(); err != nil {
 			errs = append(errs, err)
+		}
+
+		if a.ordersModule != nil {
+			if err := a.ordersModule.Close(); err != nil {
+				errs = append(errs, err)
+			}
 		}
 
 		if a.stewardHandler != nil {
