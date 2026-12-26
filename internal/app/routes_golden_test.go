@@ -37,19 +37,31 @@ func isStream(pattern string) bool {
 }
 
 // registeredPattern returns the literal route pattern of a Handle or
-// HandleFunc call, or a "METHOD /v1/..." key of a route table, or "" when the node is something else.
+// HandleFunc call, or a "METHOD /v1/..." key of a route table, or "".
 func registeredPattern(n ast.Node) string {
 	if kv, ok := n.(*ast.KeyValueExpr); ok {
-		// A route table: map[string]http.HandlerFunc{"GET /v1/x": h, ...}.
-		if lit, ok := kv.Key.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-			if s, err := strconv.Unquote(lit.Value); err == nil && tablePattern.MatchString(s) {
-				return s
-			}
-		}
+		return tableKeyPattern(kv)
+	}
 
+	return handleCallPattern(n)
+}
+
+// tableKeyPattern reads a key of map[string]http.HandlerFunc{"GET /v1/x": h}.
+func tableKeyPattern(kv *ast.KeyValueExpr) string {
+	lit, ok := kv.Key.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
 		return ""
 	}
 
+	if s, err := strconv.Unquote(lit.Value); err == nil && tablePattern.MatchString(s) {
+		return s
+	}
+
+	return ""
+}
+
+// handleCallPattern reads the first argument of mux.Handle and mux.HandleFunc.
+func handleCallPattern(n ast.Node) string {
 	call, ok := n.(*ast.CallExpr)
 	if !ok || len(call.Args) == 0 {
 		return ""
