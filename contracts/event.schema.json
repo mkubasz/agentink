@@ -31,6 +31,7 @@
     "project": { "$ref": "#/$defs/slug" },
     "subject": { "type": "string", "pattern": "^(project|question|page|device|host|delivery|spec|round|mission|review)/[A-Za-z0-9._/-]{1,200}$" },
     "rev": { "type": "integer", "minimum": 0 },
+    "schema_version": { "type": "integer", "minimum": 1, "description": "Payload version (ADR 0053). Absent means 1; the hub writes it only from 2." },
     "data": { "type": "object" },
     "causation_id": { "$ref": "#/$defs/ulid" },
     "correlation_id": { "$ref": "#/$defs/ulid" }
