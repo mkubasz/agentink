@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/agents/v1/mission-finished.schema.json",
+  "title": "MissionFinished data",
+  "description": "A mission's agent ended with an exit code. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "mission_id",
+    "exit_code"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "mission_id": {
+      "type": "string"
+    },
+    "exit_code": {
+      "type": "integer"
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "trace_id": {
+          "type": "string"
+        },
+        "turns": {
+          "type": "integer"
+        },
+        "tool_calls": {
+          "type": "integer"
+        },
+        "tokens_in": {
+          "type": "integer"
+        },
+        "tokens_out": {
+          "type": "integer"
+        },
+        "handoffs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "duration_ms": {
+          "type": "integer"
+        }
+      }
+    },
+    "end_commit": {
+      "type": "string"
+    },
+    "end_dirty": {
+      "type": "integer"
+    }
+  },
+  "x-event-type": "MissionFinished"
+}

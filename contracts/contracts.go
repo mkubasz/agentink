@@ -77,6 +77,15 @@ var EventNames = []string{
 	"events/hosts/v1/host-revoked",
 	"events/hosts/v1/host-address-set",
 	"events/hosts/v1/host-projects-set",
+	"events/agents/v1/mission-running",
+	"events/agents/v1/mission-finished",
+	"events/agents/v1/mission-failed",
+	"events/agents/v1/mission-stopped",
+	"events/agents/v1/review-finished",
+	"events/agents/v1/review-delivered",
+	"events/agents/v1/review-delivery-failed",
+	"events/agents/v1/answer-delivered",
+	"events/agents/v1/delivery-failed",
 }
 
 // sandboxDefs holds the shared definitions the sandbox contracts refer to; it

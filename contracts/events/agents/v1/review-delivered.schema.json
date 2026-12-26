@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/events/agents/v1/review-delivered.schema.json",
+  "title": "ReviewDelivered data",
+  "description": "A review that asks for changes reached the mission's agent. Frozen at v1 (ADR 0053): a change that is not purely additive needs schema_version 2 and an upcaster.",
+  "type": "object",
+  "required": [
+    "how"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "how": {
+      "type": "string"
+    }
+  },
+  "x-event-type": "ReviewDelivered"
+}
