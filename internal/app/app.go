@@ -396,6 +396,13 @@ func openHubStores(cfg config.Config, logger *slog.Logger) (*hubStores, error) {
 		return nil, err
 	}
 
+	// Refuse a log written by a newer binary before anything else touches it.
+	if err := events.CheckVersions(); err != nil {
+		_ = events.Close()
+
+		return nil, fmt.Errorf("app: event log: %w", err)
+	}
+
 	duck, err := duckindex.Open(context.Background(), filepath.Join(cfg.DataDir, "hub.duckdb"), logger)
 	if err != nil {
 		_ = events.Close()

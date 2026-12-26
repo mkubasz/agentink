@@ -22,6 +22,44 @@ type Store struct {
 	dir  string
 	mu   sync.Mutex
 	logs map[string]*Log
+
+	upcasters Upcasters
+}
+
+// Upcasters is the registry replay uses to bring old envelopes to their
+// current version. Register steps before CheckVersions and ReplayAll.
+func (s *Store) Upcasters() *Upcasters { return &s.upcasters }
+
+// CheckVersions reads every log and fails with a *VersionError on the first
+// envelope newer than the registry knows. It only reads: nothing is written,
+// so a refused log stays exactly as it was (ADR 0053).
+func (s *Store) CheckVersions() error {
+	projects, err := s.Projects()
+	if err != nil {
+		return err
+	}
+
+	for _, p := range projects {
+		path := s.LogPath(p)
+
+		_, err := Read(path, func(e Envelope) error {
+			if verr := s.upcasters.Check(e); verr != nil {
+				var ve *VersionError
+				if errors.As(verr, &ve) {
+					ve.Path = path
+				}
+
+				return verr
+			}
+
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // OpenStore opens the store rooted at dir, creating it when missing.
@@ -110,7 +148,14 @@ func (s *Store) ReplayAll(fn func(Envelope) error) error {
 	}
 
 	for _, p := range projects {
-		if _, err := Read(s.LogPath(p), fn); err != nil {
+		if _, err := Read(s.LogPath(p), func(e Envelope) error {
+			up, err := s.upcasters.Upcast(e)
+			if err != nil {
+				return err
+			}
+
+			return fn(up)
+		}); err != nil {
 			return err
 		}
 	}
