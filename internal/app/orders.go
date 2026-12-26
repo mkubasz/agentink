@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
@@ -102,19 +101,6 @@ func (a *App) notifySpecsRescanned(project string) {
 		Project: project,
 		At:      now.UTC(),
 	})
-}
-
-func (a *App) registerPlanWriteRoutes(mux *http.ServeMux, guard bool) {
-	wrap := func(h http.HandlerFunc) http.Handler {
-		if guard {
-			return a.launchGuard(h)
-		}
-
-		return h
-	}
-
-	mux.Handle("POST /v1/projects/{slug}/plans", wrap(a.planHandler.HandleCreate))
-	mux.Handle("PATCH /v1/projects/{slug}/plans/{id}", wrap(a.planHandler.HandleUpdate))
 }
 
 // ordersStewardCompleter bridges internal/orders/domain.Completer to

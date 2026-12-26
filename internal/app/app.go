@@ -25,6 +25,7 @@ import (
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
+	hostsmodule "github.com/mkubasz/agentink/internal/hosts/module"
 	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	inboxmodule "github.com/mkubasz/agentink/internal/inbox/module"
@@ -52,20 +53,13 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
-	"github.com/mkubasz/agentink/internal/projects/listprojects"
-	"github.com/mkubasz/agentink/internal/projects/registerproject"
-	"github.com/mkubasz/agentink/internal/projects/village"
+	projectsmodule "github.com/mkubasz/agentink/internal/projects/module"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
-	"github.com/mkubasz/agentink/internal/specflow/logspec"
-	"github.com/mkubasz/agentink/internal/specflow/manageplan"
-	"github.com/mkubasz/agentink/internal/specflow/manageworkflow"
-	"github.com/mkubasz/agentink/internal/specflow/movespec"
+	specflowmodule "github.com/mkubasz/agentink/internal/specflow/module"
 	"github.com/mkubasz/agentink/internal/specflow/obsidianbackup"
-	"github.com/mkubasz/agentink/internal/specflow/registerspec"
-	"github.com/mkubasz/agentink/internal/specflow/setlevel"
 	"github.com/mkubasz/agentink/internal/specflow/syncworkspace"
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
 	stewardchat "github.com/mkubasz/agentink/internal/steward/chat"
@@ -86,7 +80,7 @@ type App struct {
 	registry             *projdomain.Registry
 	modules              *projdomain.ModuleMaps
 	suppliers            *supplierLogs
-	village              *village.Handler
+	projectsModule       *projectsmodule.Module
 	worldSel             *worldsdomain.Selection
 	worldHandler         *selectworld.Handler
 	inbox                *inboxdomain.Inbox
@@ -123,10 +117,8 @@ type App struct {
 	ordersModule         *ordersmodule.Module
 	specstore            *specdomain.Store
 	workflowLib          *workflowkit.WorkflowLibrary
-	workflowHandler      *manageworkflow.Handler
-	planHandler          *manageplan.Handler
+	specflowModule       *specflowmodule.Module
 	scanner              *syncworkspace.Scanner
-	obsBackup            *obsidianbackup.Worker
 	deliver              *deliveranswer.Worker
 	ingest               *ingestink.Handler
 	share                *webdav.Handler
@@ -139,6 +131,7 @@ type App struct {
 	webdavURL            string // what readers use, or why the share is off
 	httpURL              string // local browser panel URL, or "off"
 	hosts                *hostsdomain.Hosts
+	hostsModule          *hostsmodule.Module
 	enroll               *enrollhost.Handler
 	hostLink             *hostlink.Handler
 	branches             *relaybranch.Handler // nil when the machines' port is off
@@ -170,9 +163,8 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 	a := &App{
 		cfg: cfg, version: version, store: st.events, duck: st.duck,
-		registry: projdomain.NewRegistry(), modules: projdomain.NewModuleMaps(), suppliers: newSupplierLogs(),
-		devices: inkdomain.NewDevices(), pages: inkdomain.NewPages(),
-		hosts:        hostsdomain.NewHosts(),
+		suppliers: newSupplierLogs(),
+		devices:   inkdomain.NewDevices(), pages: inkdomain.NewPages(),
 		agentRefs:    agentsdomain.NewRefs(),
 		missions:     agentsdomain.NewMissions(),
 		reviews:      agentsdomain.NewReviews(),
@@ -182,7 +174,6 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		scoutVault:   st.scoutVault,
 		stewardVault: st.stewardVault,
 		specstore:    specdomain.NewStore(),
-		workflowLib:  workflowkit.NewWorkflowLibrary(filepath.Join(cfg.DataDir, "workflows")),
 		sse:          httpapi.NewSSEBroker(),
 		mux:          http.NewServeMux(),
 		webMux:       http.NewServeMux(),
@@ -191,6 +182,19 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a.missions.UseProfiles(st.profiles)
 	a.bus = bus.New(st.events, logger)
 	a.logger = logger
+	a.projectsModule = projectsmodule.New(projectsmodule.Deps{
+		Bus: a.bus,
+		WorkflowLookup: func(slug string) (api.WorkflowDefinition, bool) {
+			pw := a.specstore.Workflow(slug)
+			if len(pw.Definition.Stages) == 0 {
+				return api.WorkflowDefinition{}, false
+			}
+
+			return pw.Definition, true
+		},
+		Shipped: a.handleShippedModules,
+	})
+	a.registry, a.modules = a.projectsModule.Registry(), a.projectsModule.Modules()
 	a.inboxModule = inboxmodule.New(inboxmodule.Deps{
 		Bus: a.bus, Projects: a.registry,
 		PlanLookup: a.specstore.PlanIDForSpec,
@@ -208,21 +212,34 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		},
 	})
 	a.inbox, a.questions = a.inboxModule.Inbox(), a.inboxModule.Questions()
-	a.village = village.NewHandler(a.registry, a.bus, nil).WithWorkflowLookup(func(slug string) (api.WorkflowDefinition, bool) {
-		pw := a.specstore.Workflow(slug)
-		if len(pw.Definition.Stages) == 0 {
-			return api.WorkflowDefinition{}, false
-		}
-
-		return pw.Definition, true
-	})
 	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
 	a.worldSel = worldsdomain.NewSelection()
 	a.worldHandler = selectworld.New(a.bus, a.worldSel, nil)
 	a.ingest = ingestink.New(a.bus, a.pages, logger, nil)
-	a.scanner = syncworkspace.New(a.registry, a.specstore, a.duck, specQuestionsAdapter{qs: a.questions, store: a.specstore}).WithLogger(logger)
-	a.workflowHandler = manageworkflow.New(a.registry, a.workflowLib, a.scanner, a.bus, nil)
-	a.planHandler = manageplan.New(a.registry, a.specstore, a.duck, manageplan.WithOnChanged(a.notifySpecsRescanned))
+	a.specflowModule = specflowmodule.New(specflowmodule.Deps{
+		Bus: a.bus, Projects: a.registry, Index: a.duck,
+		Questions:         specQuestionsAdapter{qs: a.questions, store: a.specstore},
+		Store:             a.specstore,
+		WorkflowDir:       filepath.Join(cfg.DataDir, "workflows"),
+		OnChanged:         a.notifySpecsRescanned,
+		SyncSkills:        a.handleSyncProjectWorkflowSkills,
+		ProjectRegistered: projdomain.EventRegistered,
+		Backup:            a.obsidianBackup(),
+		Logger:            logger,
+	})
+	a.scanner, a.workflowLib = a.specflowModule.Scanner(), a.specflowModule.Library()
+	a.hostsModule = hostsmodule.New(hostsmodule.Deps{
+		Bus: a.bus,
+		Known: func(slug string) bool {
+			_, err := a.registry.Get(slug)
+
+			return err == nil
+		},
+		Missions: hostMissions{a},
+		Addr:     func() string { return a.hostAddr },
+		Logger:   logger,
+	})
+	a.hosts, a.enroll = a.hostsModule.Hosts(), a.hostsModule.Enroll()
 
 	if err := a.wire(); err != nil {
 		_ = a.Close()
@@ -295,8 +312,7 @@ func (a *App) wire() error {
 
 func (a *App) subscribeProjections() {
 	a.bus.Subscribe("worlds.selection", a.worldSel.Apply, worldsdomain.EventWorldSelected)
-	a.bus.Subscribe("projects.registry", func(_ context.Context, e eventlog.Envelope) error { return a.registry.Apply(e) })
-	a.bus.Subscribe("projects.modules", func(_ context.Context, e eventlog.Envelope) error { return a.modules.Apply(e) })
+	a.projectsModule.RegisterProjections(a.bus)
 	a.inboxModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("ink.devices", func(_ context.Context, e eventlog.Envelope) error { return a.devices.Apply(e) })
 	a.bus.Subscribe("ink.pages", func(_ context.Context, e eventlog.Envelope) error { return a.pages.Apply(e) })
@@ -325,13 +341,7 @@ func (a *App) wireReactors() {
 
 		return nil
 	})
-	a.bus.React("specflow.syncworkspace", func(ctx context.Context, e eventlog.Envelope) error {
-		if proj, err := a.registry.Get(e.Project); err == nil {
-			_ = a.scanner.ScanProject(ctx, proj)
-		}
-
-		return nil
-	}, projdomain.EventRegistered)
+	a.specflowModule.RegisterReactions(a.bus)
 }
 
 // hubStores is everything New reads from disk before it wires the hub.
@@ -499,18 +509,18 @@ func (a *App) SetShareURL(url string) { a.webdavURL = url }
 // SetHTTPURL records the browser panel URL (after binding, or "off").
 func (a *App) SetHTTPURL(url string) { a.httpURL = url }
 
+// obsidianBackup is the specflow backup's setup, or nil while it is off.
+func (a *App) obsidianBackup() *obsidianbackup.Options {
+	if a.cfg.ObsidianBackup != "on" {
+		return nil
+	}
+
+	return &obsidianbackup.Options{Vault: a.cfg.ObsidianVault, Obsidian: a.cfg.ObsidianBin, Logger: a.logger}
+}
+
 // wireOptionalWorkers starts Obsidian backup and Rex delivery only when
 // explicitly enabled; empty config values stay off for isolated tests.
 func (a *App) wireOptionalWorkers() {
-	if a.cfg.ObsidianBackup == "on" {
-		a.obsBackup = obsidianbackup.New(obsidianbackup.Options{
-			Vault:    a.cfg.ObsidianVault,
-			Obsidian: a.cfg.ObsidianBin,
-			Logger:   a.logger,
-		})
-		a.bus.React("specflow.obsidianbackup", a.obsBackup.Handle, specdomain.EventSpecChanged)
-	}
-
 	// The answers of a machine's questions go back over the link at any config; a
 	// Rex here is woken only when one is configured.
 	a.deliver = deliveranswer.New(deliveranswer.Options{
@@ -681,17 +691,14 @@ func (a *App) routes() {
 	a.mux.Handle("PUT /v1/world", http.HandlerFunc(a.worldHandler.HandlePut))
 	a.mux.Handle("POST /v1/missions/{id}/requeue", http.HandlerFunc(a.dispatch.HandleRequeue))
 	a.mux.Handle("POST /v1/missions/{id}/release", http.HandlerFunc(a.dispatch.HandleRelease))
-	a.mux.Handle("PUT /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandlePut))
-	a.mux.Handle("DELETE /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleDelete))
-	a.mux.Handle("POST /v1/projects/{slug}/village/generate", http.HandlerFunc(a.village.HandleGenerate))
+	a.projectsModule.RegisterSocketRoutes(a.mux)
 	a.mux.Handle("POST /v1/questions/{id}/retry-delivery", http.HandlerFunc(a.handleRetryDelivery))
-	a.registerWorkflowWriteRoutes(a.mux, false)
+	a.specflowModule.RegisterSocketRoutes(a.mux)
 	a.registerScoutWriteRoutes(a.mux, false)
 	a.stewardModule.RegisterRoutes(a.mux)
 	a.registerDecisionAnalyticsRoutes(a.mux, false)
 	a.knowledgeModule.RegisterRoutes(a.mux)
 	a.ordersModule.RegisterRoutes(a.mux)
-	a.registerPlanWriteRoutes(a.mux, false)
 
 	// TCP web handler deliberately omits /v1/devices* (Unix socket only; security.md #20)
 	// and wraps mission launch/control endpoints in LocalLaunchGuard (ADR 0013).
@@ -707,24 +714,21 @@ func (a *App) routes() {
 	a.webMux.Handle("POST /v1/missions/{id}/requeue", a.launchGuard(http.HandlerFunc(a.dispatch.HandleRequeue)))
 	a.webMux.Handle("POST /v1/missions/{id}/release", a.launchGuard(http.HandlerFunc(a.dispatch.HandleRelease)))
 	a.webMux.Handle("PUT /v1/world", a.launchGuard(http.HandlerFunc(a.worldHandler.HandlePut)))
-	a.webMux.Handle("PUT /v1/projects/{slug}/village", a.launchGuard(http.HandlerFunc(a.village.HandlePut)))
-	a.webMux.Handle("DELETE /v1/projects/{slug}/village", a.launchGuard(http.HandlerFunc(a.village.HandleDelete)))
-	a.webMux.Handle("POST /v1/projects/{slug}/village/generate", a.launchGuard(http.HandlerFunc(a.village.HandleGenerate)))
+	a.projectsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
 	a.webMux.Handle("POST /v1/questions/{id}/retry-delivery", a.launchGuard(http.HandlerFunc(a.handleRetryDelivery)))
-	a.registerWorkflowWriteRoutes(a.webMux, true)
+	a.specflowModule.RegisterWebRoutes(a.webMux, a.launchGuard)
 	a.registerScoutWriteRoutes(a.webMux, true)
 	a.stewardModule.RegisterGuardedRoutes(a.webMux)
 	a.registerDecisionAnalyticsRoutes(a.webMux, true)
 	a.knowledgeModule.RegisterGuardedRoutes(a.webMux)
 	a.ordersModule.RegisterGuardedRoutes(a.webMux)
-	a.registerPlanWriteRoutes(a.webMux, true)
 	a.activityRoutes()
 	a.workspaceFileRoutes()
 	a.missionChangesRoutes()
 	a.reviewRoutes()
 	a.worktreeRoutes()
-	a.moduleRoutes()
-	a.hostRoutes()
+	a.hostsModule.RegisterSocketRoutes(a.mux)
+	a.hostsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
 	a.branchRoutes()
 
 	if a.cfg.WebDir != "" {
@@ -732,21 +736,6 @@ func (a *App) routes() {
 	} else {
 		a.webMux.Handle("/", web.New(pagesfonts.FS))
 	}
-}
-
-func (a *App) registerWorkflowWriteRoutes(mux *http.ServeMux, guard bool) {
-	wrap := func(h http.HandlerFunc) http.Handler {
-		if guard {
-			return a.launchGuard(h)
-		}
-
-		return h
-	}
-
-	mux.Handle("PUT /v1/workflow-presets/{id}", wrap(a.workflowHandler.HandleSavePreset))
-	mux.Handle("DELETE /v1/workflow-presets/{id}", wrap(a.workflowHandler.HandleDeletePreset))
-	mux.Handle("PUT /v1/projects/{slug}/workflow", wrap(a.workflowHandler.HandleSaveProjectWorkflow))
-	mux.Handle("POST /v1/projects/{slug}/workflow/sync-skills", wrap(a.handleSyncProjectWorkflowSkills))
 }
 
 func (a *App) registerScoutWriteRoutes(mux *http.ServeMux, guard bool) {
@@ -780,27 +769,11 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /healthz/live", http.HandlerFunc(a.health.HandleLive))
 	mux.Handle("GET /healthz/ready", http.HandlerFunc(a.health.HandleReady))
 	mux.Handle("GET /v1/status", http.HandlerFunc(a.status))
-	mux.Handle("GET /v1/projects", listprojects.New(a.registry))
-	mux.Handle("POST /v1/projects", registerproject.New(a.bus, a.registry, nil))
-	mux.Handle("GET /v1/villages", http.HandlerFunc(a.village.HandleList))
+	a.projectsModule.RegisterRoutes(mux)
 	mux.Handle("GET /v1/world", http.HandlerFunc(a.worldHandler.HandleGet))
-	mux.Handle("GET /v1/village-styles", http.HandlerFunc(a.village.HandleStyles))
-	mux.Handle("GET /v1/projects/{slug}/village", http.HandlerFunc(a.village.HandleGet))
 	a.inboxModule.RegisterRoutes(mux)
 	mux.Handle("GET /v1/events", a.sse)
-	qAdapter := specQuestionsAdapter{qs: a.questions, store: a.specstore}
-	mux.Handle("GET /v1/workflows", http.HandlerFunc(a.scanner.HandleListWorkflows))
-	mux.Handle("GET /v1/workflow-presets", http.HandlerFunc(a.workflowHandler.HandleListPresets))
-	mux.Handle("GET /v1/projects/{slug}/workflow", http.HandlerFunc(a.workflowHandler.HandleGetProjectWorkflow))
-	mux.Handle("POST /v1/workflows/transform-prompt", http.HandlerFunc(a.workflowHandler.HandleTransformPrompt))
-	mux.Handle("GET /v1/specs", http.HandlerFunc(a.scanner.HandleListSpecs))
-	mux.Handle("GET /v1/projects/{slug}/specs/{id}", http.HandlerFunc(a.scanner.HandleGetSpec))
-	mux.Handle("POST /v1/projects/{slug}/specs/{id}/move", movespec.New(a.bus, a.registry, a.specstore, a.duck, nil, movespec.WithCriticalQuestions(qAdapter)))
-	mux.Handle("POST /v1/projects/{slug}/specs/{id}/log", logspec.New(a.bus, a.registry, a.specstore, a.duck, nil))
-	mux.Handle("POST /v1/projects/{slug}/specs/{id}/level", setlevel.New(a.bus, a.registry, a.specstore, a.duck, nil))
-	mux.Handle("POST /v1/projects/{slug}/specs", registerspec.New(a.bus, a.registry, a.scanner, nil))
-	mux.Handle("GET /v1/plans", http.HandlerFunc(a.scanner.HandleListPlans))
-	mux.Handle("POST /v1/workspace/refresh", http.HandlerFunc(a.scanner.HandleRefresh))
+	a.specflowModule.RegisterRoutes(mux)
 	mux.Handle("GET /v1/missions", http.HandlerFunc(a.dispatch.HandleList))
 	a.registerSessionResumeRoutes(mux)
 	mux.Handle("GET /v1/scout/equipment", http.HandlerFunc(a.scoutHandler.HandleListEquipment))
@@ -877,6 +850,18 @@ func (a *App) Close() error {
 			errs = append(errs, err)
 		}
 
+		if err := a.hostsModule.Close(); err != nil {
+			errs = append(errs, err)
+		}
+
+		if err := a.specflowModule.Close(); err != nil {
+			errs = append(errs, err)
+		}
+
+		if err := a.projectsModule.Close(); err != nil {
+			errs = append(errs, err)
+		}
+
 		if a.knowledgeModule != nil {
 			if err := a.knowledgeModule.Close(); err != nil {
 				errs = append(errs, err)
@@ -916,10 +901,6 @@ func (a *App) Close() error {
 func (a *App) closeWorkers() {
 	if a.activityLive != nil {
 		a.activityLive.Close()
-	}
-
-	if a.obsBackup != nil {
-		a.obsBackup.Close()
 	}
 
 	if a.deliver != nil {
