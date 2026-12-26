@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/projects"
 	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
@@ -80,7 +81,7 @@ type branchRecord struct {
 	Ended    time.Time         `json:"ended,omitzero"`   // of its last mission
 }
 
-func (r *branchRecord) branch() string  { return branchPrefix + r.Name }
+func (r *branchRecord) branch() string  { return projects.BranchPrefix + r.Name }
 func (r *branchRecord) key() string     { return r.Project + "/" + r.Name }
 func (r *branchRecord) mission() string { return r.Missions[len(r.Missions)-1] }
 
@@ -92,7 +93,7 @@ func (r *branchRecord) waits() bool { return r.Ready != "" && r.Ready != r.Settl
 // of a turn that goes on stays here until the turn ends.
 type branches struct {
 	dir      string
-	projects *projects
+	projects *projects.Registry
 	missions *missions
 	spool    *spool.Spool
 	now      func() time.Time
@@ -266,9 +267,9 @@ func (b *branches) write(r *branchRecord) error {
 // hold mu.
 func (b *branches) of(m missionRecord) *branchRecord {
 	name := cmp.Or(m.SpecID, m.ID)
-	repo := b.projects.dir(m.Project)
+	repo := b.projects.Dir(m.Project)
 
-	if m.Dir == "" || repo == "" || !validName(name) {
+	if m.Dir == "" || repo == "" || !projects.ValidName(name) {
 		return nil
 	}
 
@@ -392,8 +393,8 @@ func (b *branches) turnEnds(ctx context.Context, m missionRecord) {
 // tipNow is the commit of m's branch, read for a hook without the branches'
 // lock; false when m has no branch or git does not say.
 func (b *branches) tipNow(ctx context.Context, m missionRecord) (string, bool) {
-	r := &branchRecord{Name: cmp.Or(m.SpecID, m.ID), Repo: b.projects.dir(m.Project)}
-	if m.Dir == "" || r.Repo == "" || !validName(r.Name) {
+	r := &branchRecord{Name: cmp.Or(m.SpecID, m.ID), Repo: b.projects.Dir(m.Project)}
+	if m.Dir == "" || r.Repo == "" || !projects.ValidName(r.Name) {
 		return "", false
 	}
 
@@ -460,7 +461,7 @@ func (b *branches) endTurn(ctx context.Context, r *branchRecord, mission, tip st
 // inside marks the commits that appeared in a turn, but not those whose patch was
 // made outside one: a rebase does not make them the agent's.
 func (b *branches) inside(ctx context.Context, r *branchRecord, start, tip string) error {
-	out, err := git(ctx, r.Repo, "rev-list", start+".."+tip, "--")
+	out, err := projects.Git(ctx, r.Repo, "rev-list", start+".."+tip, "--")
 	if err != nil {
 		return err
 	}
@@ -493,7 +494,7 @@ func (b *branches) ready(ctx context.Context, r *branchRecord, tip string) error
 		return err
 	}
 
-	if _, err := git(ctx, r.Repo, "update-ref", readyPrefix+r.branch(), tip); err != nil {
+	if _, err := projects.Git(ctx, r.Repo, "update-ref", readyPrefix+r.branch(), tip); err != nil {
 		return err
 	}
 
@@ -635,7 +636,7 @@ func (b *branches) restartOne(ctx context.Context, r *branchRecord) error {
 		}
 	}
 
-	if !isRepo(r.Dir) {
+	if !projects.IsRepo(r.Dir) {
 		return nil
 	}
 
@@ -675,12 +676,12 @@ func (b *branches) settle(ctx context.Context, c *hostpb.BranchSettled) ledger.O
 	}
 
 	commit := c.GetCommit()
-	if _, err := git(ctx, r.Repo, "rev-parse", "--verify", "--quiet", commit+"^{commit}"); err != nil {
+	if _, err := projects.Git(ctx, r.Repo, "rev-parse", "--verify", "--quiet", commit+"^{commit}"); err != nil {
 		return refused(fmt.Errorf("this clone has no commit %q", commit))
 	}
 
 	if !c.GetDropped() {
-		if _, err := git(ctx, r.Repo, "update-ref", gitHubPrefix+r.branch(), commit); err != nil {
+		if _, err := projects.Git(ctx, r.Repo, "update-ref", gitHubPrefix+r.branch(), commit); err != nil {
 			return outcomeOf(err)
 		}
 	}
@@ -729,7 +730,7 @@ func (b *branches) closed(ctx context.Context, project string, ids []string) {
 // that committed nothing leaves none; otherwise it stays.
 func (b *branches) sweep(ctx context.Context, r *branchRecord) error {
 	due := (r.Spec && r.Closed) || (!r.Spec && !r.Ended.IsZero() && b.now().Sub(r.Ended) >= keepFree)
-	if !due || !isRepo(r.Dir) {
+	if !due || !projects.IsRepo(r.Dir) {
 		r.Stays = ""
 
 		return nil
@@ -740,7 +741,7 @@ func (b *branches) sweep(ctx context.Context, r *branchRecord) error {
 	}
 
 	// A launch that makes the directory waits for nothing here: the next look removes it.
-	free, ok := b.projects.tryTake(r.Project)
+	free, ok := b.projects.TryTake(r.Project)
 	if !ok {
 		return nil
 	}
@@ -751,11 +752,11 @@ func (b *branches) sweep(ctx context.Context, r *branchRecord) error {
 		return err
 	}
 
-	if _, err := git(ctx, r.Repo, "worktree", "remove", "--", r.Dir); err != nil {
+	if _, err := projects.Git(ctx, r.Repo, "worktree", "remove", "--", r.Dir); err != nil {
 		return err
 	}
 
-	if _, err := git(ctx, r.Repo, "update-ref", "-d", readyPrefix+r.branch()); err != nil {
+	if _, err := projects.Git(ctx, r.Repo, "update-ref", "-d", readyPrefix+r.branch()); err != nil {
 		return err
 	}
 
@@ -766,7 +767,7 @@ func (b *branches) sweep(ctx context.Context, r *branchRecord) error {
 
 // stays says why a directory that is due stays; empty when it may go.
 func (b *branches) stays(ctx context.Context, r *branchRecord) (string, error) {
-	changed, err := git(ctx, r.Dir, "status", "--porcelain", "--untracked-files=all")
+	changed, err := projects.Git(ctx, r.Dir, "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
 		return "", err
 	}
@@ -776,7 +777,7 @@ func (b *branches) stays(ctx context.Context, r *branchRecord) (string, error) {
 	}
 
 	for _, at := range []string{"HEAD", "refs/heads/" + r.branch()} {
-		c, err := git(ctx, r.Dir, "rev-parse", "--verify", "--quiet", at)
+		c, err := projects.Git(ctx, r.Dir, "rev-parse", "--verify", "--quiet", at)
 		if err != nil || c == r.Settled {
 			continue // no branch: the directory holds HEAD only
 		}
@@ -821,7 +822,7 @@ func (b *branches) keptNow() []api.HostKept {
 
 // tipOf is the last commit of the branch.
 func tipOf(ctx context.Context, r *branchRecord) (string, error) {
-	return git(ctx, r.Repo, "rev-parse", "--verify", "refs/heads/"+r.branch())
+	return projects.Git(ctx, r.Repo, "rev-parse", "--verify", "refs/heads/"+r.branch())
 }
 
 // unpushedOf lists the commits up to tip that are on no branch of GitHub, nor
@@ -832,7 +833,7 @@ func unpushedOf(ctx context.Context, repo, tip, settled string) ([]string, error
 		args = append(args, settled)
 	}
 
-	out, err := git(ctx, repo, append(args, "--")...)
+	out, err := projects.Git(ctx, repo, append(args, "--")...)
 	if err != nil {
 		return nil, err
 	}
@@ -847,14 +848,14 @@ func patchesOf(ctx context.Context, repo string, commits []string) (map[string]s
 		return out, nil
 	}
 
-	diffs, err := gitFed(ctx, repo, strings.Join(commits, "\n")+"\n",
+	diffs, err := projects.GitFed(ctx, repo, strings.Join(commits, "\n")+"\n",
 		"-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "log", "--stdin", "--no-walk=unsorted", "--no-merges",
 		"--patch", "--no-color", "--no-ext-diff", "--no-textconv", "--format=commit %H")
 	if err != nil || strings.TrimSpace(diffs) == "" {
 		return out, err
 	}
 
-	ids, err := gitFed(ctx, repo, diffs+"\n", "patch-id", "--stable")
+	ids, err := projects.GitFed(ctx, repo, diffs+"\n", "patch-id", "--stable")
 	if err != nil {
 		return nil, err
 	}
@@ -875,7 +876,7 @@ func subjectsOf(ctx context.Context, repo string, commits []string) (map[string]
 		return out, nil
 	}
 
-	said, err := gitFed(ctx, repo, strings.Join(commits, "\n")+"\n", "log", "--stdin", "--no-walk=unsorted", "--format=%H %s")
+	said, err := projects.GitFed(ctx, repo, strings.Join(commits, "\n")+"\n", "log", "--stdin", "--no-walk=unsorted", "--format=%H %s")
 	if err != nil {
 		return nil, err
 	}
@@ -955,11 +956,11 @@ func UnpushedBranches(ctx context.Context, dataDir string) ([]Unpushed, error) {
 }
 
 func unpushedIn(ctx context.Context, project, repo string, records map[string]*branchRecord) ([]Unpushed, error) {
-	if !isRepo(repo) {
+	if !projects.IsRepo(repo) {
 		return nil, nil
 	}
 
-	refs, err := git(ctx, repo, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/"+branchPrefix)
+	refs, err := projects.Git(ctx, repo, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/"+projects.BranchPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -968,7 +969,7 @@ func unpushedIn(ctx context.Context, project, repo string, records map[string]*b
 
 	for _, branch := range strings.Fields(refs) {
 		settled := ""
-		if r, ok := records[project+"/"+strings.TrimPrefix(branch, branchPrefix)]; ok {
+		if r, ok := records[project+"/"+strings.TrimPrefix(branch, projects.BranchPrefix)]; ok {
 			settled = r.Settled
 		}
 

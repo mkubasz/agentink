@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/connectivity"
 
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/projects"
 	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
@@ -69,7 +70,7 @@ type Daemon struct {
 	spool     *spool.Spool
 	ledger    *ledger.Ledger
 	runner    *runner
-	projects  *projects
+	projects  *projects.Registry
 	missions  *missions
 	questions *questions
 	branches  *branches
@@ -179,7 +180,7 @@ func (d *Daemon) load(launcher Launcher, exec Executor) error {
 		return err
 	}
 
-	if d.projects, err = openProjects(d.dataDir); err != nil {
+	if d.projects, err = projects.OpenRegistry(d.dataDir); err != nil {
 		return err
 	}
 

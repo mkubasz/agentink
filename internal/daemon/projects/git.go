@@ -1,4 +1,4 @@
-package daemon
+package projects
 
 import (
 	"bytes"
@@ -17,15 +17,15 @@ import (
 // maxReason caps what a program said when it goes into an error for the owner.
 const maxReason = 300
 
-// git runs git in dir, or beside any repository when dir is empty. Nobody sits at
+// Git runs git in dir, or beside any repository when dir is empty. Nobody sits at
 // this machine, so git asks for nothing: it fails where it would ask. The ssh command
 // stays the owner's own: a session without a terminal is what keeps ssh from asking.
-func git(ctx context.Context, dir string, args ...string) (string, error) {
-	return gitFed(ctx, dir, "", args...)
+func Git(ctx context.Context, dir string, args ...string) (string, error) {
+	return GitFed(ctx, dir, "", args...)
 }
 
-// gitFed is git with in on its standard input.
-func gitFed(ctx context.Context, dir, in string, args ...string) (string, error) {
+// GitFed is git with in on its standard input.
+func GitFed(ctx context.Context, dir, in string, args ...string) (string, error) {
 	name := args[0]
 
 	if dir != "" {

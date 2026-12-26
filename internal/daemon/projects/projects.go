@@ -1,4 +1,7 @@
-package daemon
+// Package projects holds the repositories of a registered machine: one clone for
+// a project, a worktree in it for a spec, and the git commands that run there
+// (ADR 0022).
+package projects
 
 import (
 	"context"
@@ -38,13 +41,14 @@ var (
 const worktreesDir = ".agentink/worktrees"
 
 const (
-	branchPrefix = "agentink/"
+	// BranchPrefix starts the name of every branch the daemon makes for a spec.
+	BranchPrefix = "agentink/"
 	partPrefix   = ".clone-" // no project and no spec has such a name
 )
 
-// projects are the repositories of this machine: one clone for a project, and in it
+// Registry holds the repositories of this machine: one clone for a project, and in it
 // one worktree for a spec.
-type projects struct {
+type Registry struct {
 	path string // of the list
 	root string // where new clones go
 
@@ -53,8 +57,9 @@ type projects struct {
 	busy map[string]chan struct{}
 }
 
-func openProjects(dataDir string) (*projects, error) {
-	p := &projects{
+// OpenRegistry reads the list of projects under dataDir.
+func OpenRegistry(dataDir string) (*Registry, error) {
+	p := &Registry{
 		path: filepath.Join(dataDir, "host", "projects.json"), root: filepath.Join(dataDir, "projects"),
 		dirs: map[string]string{}, busy: map[string]chan struct{}{},
 	}
@@ -79,63 +84,65 @@ func openProjects(dataDir string) (*projects, error) {
 	return p, nil
 }
 
-// all returns the projects with a clone here.
-func (p *projects) all() map[string]string {
+// All returns the projects with a clone here.
+func (p *Registry) All() map[string]string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	return maps.Clone(p.dirs)
 }
 
-func (p *projects) dir(project string) string {
+// Dir is the project's clone here, or "" when it has none.
+func (p *Registry) Dir(project string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	return p.dirs[project]
 }
 
-// take waits until no other command works on the project's repository.
-func (p *projects) take(ctx context.Context, project string) (free func(), err error) {
+// Take waits until no other command works on the project's repository.
+func (p *Registry) Take(ctx context.Context, project string) (free func(), err error) {
 	p.mu.Lock()
 
-	place, ok := p.busy[project]
+	Place, ok := p.busy[project]
 	if !ok {
-		place = make(chan struct{}, 1)
-		p.busy[project] = place
+		Place = make(chan struct{}, 1)
+		p.busy[project] = Place
 	}
 
 	p.mu.Unlock()
 
 	select {
-	case place <- struct{}{}:
-		return func() { <-place }, nil
+	case Place <- struct{}{}:
+		return func() { <-Place }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err() //nolint:wrapcheck // the caller names what it waited for
 	}
 }
 
-// tryTake is take for one that does not wait: ok is false while another works on
+// TryTake is Take for one that does not wait: ok is false while another works on
 // the repository.
-func (p *projects) tryTake(project string) (free func(), ok bool) {
+func (p *Registry) TryTake(project string) (free func(), ok bool) {
 	p.mu.Lock()
 
-	place, ok := p.busy[project]
+	Place, ok := p.busy[project]
 	if !ok {
-		place = make(chan struct{}, 1)
-		p.busy[project] = place
+		Place = make(chan struct{}, 1)
+		p.busy[project] = Place
 	}
 
 	p.mu.Unlock()
 
 	select {
-	case place <- struct{}{}:
-		return func() { <-place }, true
+	case Place <- struct{}{}:
+		return func() { <-Place }, true
 	default:
 		return nil, false
 	}
 }
 
-func (p *projects) store(project, dir string) error {
+// Store keeps dir as the project's clone, on the disk first.
+func (p *Registry) Store(project, dir string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -156,24 +163,25 @@ func (p *projects) store(project, dir string) error {
 	return nil
 }
 
-// add makes dir the project's repository here, cloned from url when nothing is
+// Add makes dir the project's repository here, cloned from url when nothing is
 // there yet. Without dir the project gets one of the daemon's own.
-func (p *projects) add(ctx context.Context, project, dir, url string) (string, error) {
-	if !validName(project) {
+func (p *Registry) Add(ctx context.Context, project, dir, url string) (string, error) {
+	if !ValidName(project) {
 		return "", fmt.Errorf("%w: %q", ErrBadName, project)
 	}
 
-	free, err := p.take(ctx, project)
+	free, err := p.Take(ctx, project)
 	if err != nil {
 		return "", err
 	}
 	defer free()
 
-	return p.addLocked(ctx, project, dir, url)
+	return p.AddLocked(ctx, project, dir, url)
 }
 
-func (p *projects) addLocked(ctx context.Context, project, dir, url string) (string, error) {
-	have := p.dir(project)
+// AddLocked is Add for a caller that holds the project already (see Take).
+func (p *Registry) AddLocked(ctx context.Context, project, dir, url string) (string, error) {
+	have := p.Dir(project)
 
 	if dir == "" {
 		dir = have
@@ -188,9 +196,9 @@ func (p *projects) addLocked(ctx context.Context, project, dir, url string) (str
 	switch {
 	case !dirPattern.MatchString(dir):
 		return "", fmt.Errorf("%w: %s", ErrBadDir, dir)
-	case have != "" && have != dir && isRepo(have):
+	case have != "" && have != dir && IsRepo(have):
 		return "", fmt.Errorf("%w: %s", ErrOtherDir, have)
-	case isRepo(dir):
+	case IsRepo(dir):
 		if err := holds(ctx, dir, url); err != nil {
 			return "", err
 		}
@@ -208,7 +216,7 @@ func (p *projects) addLocked(ctx context.Context, project, dir, url string) (str
 		return dir, nil
 	}
 
-	return dir, p.store(project, dir)
+	return dir, p.Store(project, dir)
 }
 
 // clone loads into a directory beside dir, so that dir is a whole repository or is
@@ -228,7 +236,7 @@ func clone(ctx context.Context, url, dir string) error {
 		return fmt.Errorf("hostd: clone: %w", err)
 	}
 
-	if _, err := git(ctx, "", "clone", "--quiet", "--", url, part); err != nil {
+	if _, err := Git(ctx, "", "clone", "--quiet", "--", url, part); err != nil {
 		return errors.Join(err, os.RemoveAll(part))
 	}
 
@@ -252,7 +260,7 @@ func holds(ctx context.Context, dir, url string) error {
 	}
 
 	// Not "remote get-url", which answers with what insteadOf makes of the address.
-	have, err := git(ctx, dir, "config", "--get", "remote.origin.url")
+	have, err := Git(ctx, dir, "config", "--get", "remote.origin.url")
 	if err != nil {
 		return fmt.Errorf("%w: git names no origin for %s", ErrOtherRepo, dir)
 	}
@@ -292,18 +300,18 @@ func address(url string) (host, name string) {
 	return strings.ToLower(host), strings.Join(parts[max(0, len(parts)-2):], "/")
 }
 
-// author names who commits in the clone. What the owner set on this machine stays.
-func author(ctx context.Context, repo, name, email string) error {
+// Author names who commits in the clone. What the owner set on this machine stays.
+func Author(ctx context.Context, repo, name, email string) error {
 	for key, value := range map[string]string{"user.name": name, "user.email": email} {
 		if value == "" {
 			continue
 		}
 
-		if have, err := git(ctx, repo, "config", "--get", key); err == nil && have != "" {
+		if have, err := Git(ctx, repo, "config", "--get", key); err == nil && have != "" {
 			continue
 		}
 
-		if _, err := git(ctx, repo, "config", "--local", key, value); err != nil {
+		if _, err := Git(ctx, repo, "config", "--local", key, value); err != nil {
 			return err
 		}
 	}
@@ -311,25 +319,25 @@ func author(ctx context.Context, repo, name, email string) error {
 	return nil
 }
 
-// place is where a mission works.
-type place struct{ Dir, Branch, Start string }
+// Place is where a mission works.
+type Place struct{ Dir, Branch, Start string }
 
-// worktree is the directory of a spec, or of a mission without one. It is made once:
+// Worktree is the directory of a spec, or of a mission without one. It is made once:
 // the next mission of the spec finds there what the last one did not commit.
-func (p *projects) worktree(ctx context.Context, repo, name string) (place, error) {
-	if !validName(name) {
-		return place{}, fmt.Errorf("%w: %q", ErrBadName, name)
+func (p *Registry) Worktree(ctx context.Context, repo, name string) (Place, error) {
+	if !ValidName(name) {
+		return Place{}, fmt.Errorf("%w: %q", ErrBadName, name)
 	}
 
-	w := place{Dir: filepath.Join(repo, worktreesDir, name), Branch: branchPrefix + name}
+	w := Place{Dir: filepath.Join(repo, worktreesDir, name), Branch: BranchPrefix + name}
 
 	if err := wholeWorktree(ctx, repo, w); err != nil {
-		return place{}, err
+		return Place{}, err
 	}
 
-	start, err := git(ctx, w.Dir, "rev-parse", "--verify", "HEAD")
+	start, err := Git(ctx, w.Dir, "rev-parse", "--verify", "HEAD")
 	if err != nil {
-		return place{}, err
+		return Place{}, err
 	}
 
 	w.Start = start
@@ -341,7 +349,7 @@ func (p *projects) worktree(ctx context.Context, repo, name string) (place, erro
 // made a mark lies beside it: a stop or a crash would leave files missing, which the
 // next mission takes for deleted ones. Git's own lock does not do, since git takes it
 // away before its hooks run.
-func wholeWorktree(ctx context.Context, repo string, w place) error {
+func wholeWorktree(ctx context.Context, repo string, w Place) error {
 	mark := filepath.Join(filepath.Dir(w.Dir), partPrefix+filepath.Base(w.Dir))
 
 	if _, err := os.Stat(mark); err == nil {
@@ -351,7 +359,7 @@ func wholeWorktree(ctx context.Context, repo string, w place) error {
 	}
 
 	switch {
-	case isRepo(w.Dir):
+	case IsRepo(w.Dir):
 		return nil
 	case !isEmpty(w.Dir):
 		return fmt.Errorf("%w: %s", ErrNotARepo, w.Dir)
@@ -378,7 +386,7 @@ func wholeWorktree(ctx context.Context, repo string, w place) error {
 	return err
 }
 
-func makeWorktree(ctx context.Context, repo string, w place) error {
+func makeWorktree(ctx context.Context, repo string, w Place) error {
 	if err := exclude(ctx, repo); err != nil {
 		return err
 	}
@@ -389,9 +397,9 @@ func makeWorktree(ctx context.Context, repo string, w place) error {
 		_ = os.Remove(w.Dir) // an empty one, which "worktree remove" would not take for its own
 	}
 
-	_, _ = git(ctx, repo, "worktree", "remove", "--force", "--force", w.Dir)
+	_, _ = Git(ctx, repo, "worktree", "remove", "--force", "--force", w.Dir)
 
-	if _, err := git(ctx, repo, "fetch", "--quiet", "--prune", "origin"); err != nil {
+	if _, err := Git(ctx, repo, "fetch", "--quiet", "--prune", "origin"); err != nil {
 		return err
 	}
 
@@ -409,14 +417,14 @@ func makeWorktree(ctx context.Context, repo string, w place) error {
 		args = []string{"worktree", "add", "--quiet", "--no-track", "-b", w.Branch, w.Dir, from}
 	}
 
-	_, err := git(ctx, repo, args...)
+	_, err := Git(ctx, repo, args...)
 
 	return err
 }
 
 // mainBranch is the branch that GitHub names first.
 func mainBranch(ctx context.Context, repo string) (string, error) {
-	if head, err := git(ctx, repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil && hasRef(ctx, repo, head) {
+	if head, err := Git(ctx, repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil && hasRef(ctx, repo, head) {
 		return head, nil
 	}
 
@@ -428,14 +436,14 @@ func mainBranch(ctx context.Context, repo string) (string, error) {
 }
 
 func hasRef(ctx context.Context, repo, ref string) bool {
-	_, err := git(ctx, repo, "show-ref", "--verify", "--quiet", ref)
+	_, err := Git(ctx, repo, "show-ref", "--verify", "--quiet", ref)
 
 	return err == nil
 }
 
 // exclude keeps the worktrees out of `git status` in the clone.
 func exclude(ctx context.Context, repo string) error {
-	path, err := git(ctx, repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	path, err := Git(ctx, repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
 	if err != nil {
 		return err
 	}
@@ -466,13 +474,14 @@ func exclude(ctx context.Context, repo string) error {
 	return nil
 }
 
-func validName(name string) bool {
+// ValidName is true for a name that is safe as a project, a spec or a mission.
+func ValidName(name string) bool {
 	return namePattern.MatchString(name) && !strings.Contains(name, "..") &&
 		!strings.HasSuffix(name, ".") && !strings.HasSuffix(name, ".lock")
 }
 
-// isRepo is true for the top of a clone or of a worktree, not for a directory in one.
-func isRepo(dir string) bool {
+// IsRepo is true for the top of a clone or of a worktree, not for a directory in one.
+func IsRepo(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, ".git"))
 
 	return err == nil

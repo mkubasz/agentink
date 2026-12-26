@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
+	"github.com/mkubasz/agentink/internal/daemon/projects"
 	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/hostpb"
@@ -151,7 +152,7 @@ func viewOf(r missionRecord) api.MissionView {
 }
 
 func (d *Daemon) handleProjects(w http.ResponseWriter, _ *http.Request) {
-	dirs, out := d.projects.all(), []api.Project{}
+	dirs, out := d.projects.All(), []api.Project{}
 	for _, slug := range slices.Sorted(maps.Keys(dirs)) {
 		out = append(out, api.Project{Slug: slug, Name: slug, Path: dirs[slug], SpecsDir: "docs/specs"})
 	}
@@ -176,10 +177,10 @@ func (d *Daemon) handleAddProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dir, err := d.projects.add(r.Context(), req.Slug, req.Dir, req.URL)
+	dir, err := d.projects.Add(r.Context(), req.Slug, req.Dir, req.URL)
 
 	switch {
-	case errors.Is(err, ErrOtherDir), errors.Is(err, ErrOtherRepo):
+	case errors.Is(err, projects.ErrOtherDir), errors.Is(err, projects.ErrOtherRepo):
 		httpapi.WriteError(w, http.StatusConflict, err)
 	case errors.Is(err, context.Canceled): // nobody listens any more
 	case err != nil:

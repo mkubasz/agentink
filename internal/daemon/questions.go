@@ -566,7 +566,7 @@ func (d *Daemon) projectOf(req api.AskRequest, mission string) (string, error) {
 	}
 
 	if req.Project != "" {
-		if _, ok := d.projects.all()[req.Project]; ok || d.mayUse(req.Project) {
+		if _, ok := d.projects.All()[req.Project]; ok || d.mayUse(req.Project) {
 			return req.Project, nil
 		}
 
@@ -586,7 +586,7 @@ func (d *Daemon) projectAt(cwd string) (string, error) {
 		}
 	}
 
-	for slug, dir := range d.projects.all() {
+	for slug, dir := range d.projects.All() {
 		consider(slug, dir)
 	}
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/mkubasz/agentink/internal/agents/domain"
 	"github.com/mkubasz/agentink/internal/daemon/ledger"
+	"github.com/mkubasz/agentink/internal/daemon/projects"
 	"github.com/mkubasz/agentink/internal/daemon/spool"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/atomicfile"
@@ -111,7 +112,7 @@ type missions struct {
 	socket   string
 	limit    int
 	launcher Launcher
-	projects *projects
+	projects *projects.Registry
 	spool    *spool.Spool
 	now      func() time.Time
 	logger   *slog.Logger
@@ -248,8 +249,8 @@ func (s *missions) stoppedBefore(id string) ledger.Outcome {
 // reserve takes a place under the limit and returns the mission with its changing
 // lock held. The hub counts too, but by what it heard last.
 func (s *missions) reserve(l *hostpb.Launch, quit context.CancelFunc) (*mission, error) {
-	if !validName(l.GetMissionId()) || !validName(l.GetProject()) || !validName(dirName(l)) {
-		return nil, ErrBadName
+	if !projects.ValidName(l.GetMissionId()) || !projects.ValidName(l.GetProject()) || !projects.ValidName(dirName(l)) {
+		return nil, projects.ErrBadName
 	}
 
 	s.mu.Lock()
@@ -302,19 +303,19 @@ func dirName(l *hostpb.Launch) string { return cmp.Or(l.GetSpecId(), l.GetMissio
 // prepare makes the directory, then composes the brief and the command for it.
 func (s *missions) prepare(ctx context.Context, m *mission, l *hostpb.Launch) (domain.LaunchRequest, error) {
 	note := notePreparing
-	if !isRepo(s.projects.dir(l.GetProject())) {
+	if !projects.IsRepo(s.projects.Dir(l.GetProject())) {
 		note = noteCloning
 	}
 
 	s.change(m, func(r *missionRecord) { r.Note = note })
 
-	free, err := s.projects.take(ctx, l.GetProject())
+	free, err := s.projects.Take(ctx, l.GetProject())
 	if err != nil {
 		return domain.LaunchRequest{}, err
 	}
 	defer free()
 
-	repo, err := s.projects.addLocked(ctx, l.GetProject(), "", l.GetOriginUrl())
+	repo, err := s.projects.AddLocked(ctx, l.GetProject(), "", l.GetOriginUrl())
 	if err != nil {
 		return domain.LaunchRequest{}, err
 	}
@@ -323,11 +324,11 @@ func (s *missions) prepare(ctx context.Context, m *mission, l *hostpb.Launch) (d
 		s.change(m, func(r *missionRecord) { r.Note = notePreparing })
 	}
 
-	if err := author(ctx, repo, l.GetAuthorName(), l.GetAuthorEmail()); err != nil {
+	if err := projects.Author(ctx, repo, l.GetAuthorName(), l.GetAuthorEmail()); err != nil {
 		return domain.LaunchRequest{}, err
 	}
 
-	w, err := s.projects.worktree(ctx, repo, dirName(l))
+	w, err := s.projects.Worktree(ctx, repo, dirName(l))
 	if err != nil {
 		return domain.LaunchRequest{}, err
 	}
@@ -394,8 +395,8 @@ func (s *missions) giveUp(ctx context.Context, m *mission, why error) ledger.Out
 // machine does not know becomes a stopped one, so that its launch, when it comes
 // late, finds it.
 func (s *missions) stopMission(ctx context.Context, c *hostpb.Stop) ledger.Outcome {
-	if !validName(c.GetMissionId()) {
-		return refused(ErrBadName)
+	if !projects.ValidName(c.GetMissionId()) {
+		return refused(projects.ErrBadName)
 	}
 
 	m := s.askToStop(c)
