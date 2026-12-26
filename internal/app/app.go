@@ -25,6 +25,7 @@ import (
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
+	hostsmodule "github.com/mkubasz/agentink/internal/hosts/module"
 	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	inboxmodule "github.com/mkubasz/agentink/internal/inbox/module"
@@ -124,6 +125,7 @@ type App struct {
 	webdavURL            string // what readers use, or why the share is off
 	httpURL              string // local browser panel URL, or "off"
 	hosts                *hostsdomain.Hosts
+	hostsModule          *hostsmodule.Module
 	enroll               *enrollhost.Handler
 	hostLink             *hostlink.Handler
 	branches             *relaybranch.Handler // nil when the machines' port is off
@@ -157,7 +159,6 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		cfg: cfg, version: version, store: st.events, duck: st.duck,
 		suppliers: newSupplierLogs(),
 		devices:   inkdomain.NewDevices(), pages: inkdomain.NewPages(),
-		hosts:        hostsdomain.NewHosts(),
 		agentRefs:    agentsdomain.NewRefs(),
 		missions:     agentsdomain.NewMissions(),
 		reviews:      agentsdomain.NewReviews(),
@@ -221,6 +222,18 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		Logger:            logger,
 	})
 	a.scanner, a.workflowLib = a.specflowModule.Scanner(), a.specflowModule.Library()
+	a.hostsModule = hostsmodule.New(hostsmodule.Deps{
+		Bus: a.bus,
+		Known: func(slug string) bool {
+			_, err := a.registry.Get(slug)
+
+			return err == nil
+		},
+		Missions: hostMissions{a},
+		Addr:     func() string { return a.hostAddr },
+		Logger:   logger,
+	})
+	a.hosts, a.enroll = a.hostsModule.Hosts(), a.hostsModule.Enroll()
 
 	if err := a.wire(); err != nil {
 		_ = a.Close()
@@ -707,7 +720,8 @@ func (a *App) routes() {
 	a.missionChangesRoutes()
 	a.reviewRoutes()
 	a.worktreeRoutes()
-	a.hostRoutes()
+	a.hostsModule.RegisterSocketRoutes(a.mux)
+	a.hostsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
 	a.branchRoutes()
 
 	if a.cfg.WebDir != "" {
@@ -844,6 +858,10 @@ func (a *App) Close() error {
 		var errs []error
 
 		if err := a.inboxModule.Close(); err != nil {
+			errs = append(errs, err)
+		}
+
+		if err := a.hostsModule.Close(); err != nil {
 			errs = append(errs, err)
 		}
 
