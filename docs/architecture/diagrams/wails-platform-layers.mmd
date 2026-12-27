@@ -1,0 +1,8 @@
+flowchart TB
+  main["desktop/wails main: window, menus"] --> core["desktop/shell core: no Wails, no cgo, no GOOS"]
+  main --> iface["Platform interface"]
+  iface --> lx["platform_linux.go: Pdeathsig, GTK 4, WebKitGTK"]
+  iface --> mac["platform_darwin.go: WKWebView, process group"]
+  iface --> win["platform_windows.go: WebView2, job object"]
+  iface --> stub["stub for tests"]
+  check["just shell-crosscheck: GOOS=darwin and windows build + vet"] -.-> core

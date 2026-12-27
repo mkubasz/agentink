@@ -1,0 +1,9 @@
+flowchart TB
+  ui["desktop/ui: the one web UI + 00-tokens.css"] --> app["desktop/wails: windows and main"]
+  app --> shell["desktop/shell (Go, no Wails, no cgo)"]
+  app --> plat["platform_linux / darwin / windows"]
+  core["mobile/core (Kotlin): HubClient, contract"] --> expect["expect/actual: HTTP engine, secure storage"]
+  android["mobile/android: wrapper, BOOX"] --> core
+  ios["mobile/ios: wrapper, privacy"] --> core
+  contracts["contracts/: schemas, fixtures, navigation.json"] --> shell
+  contracts --> core

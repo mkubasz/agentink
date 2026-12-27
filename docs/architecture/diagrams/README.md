@@ -23,6 +23,9 @@ open them and move boxes freely.
 | Personal desktop versus Kubernetes | [mmd](deployment-modes.mmd) | [excalidraw](deployment-modes.excalidraw) | - |
 | Command, decide, append, project | [mmd](event-sourcing.mmd) | [excalidraw](event-sourcing.excalidraw) | - |
 | Hub communication (original Polish drawing, with PNG) | [mmd](hub-communication-en.mmd) (English twin) | [excalidraw](hub-communication.excalidraw) · [English twin](hub-communication-en.excalidraw) | [png](hub-communication.png) |
+| Client code layers (INK-64) | [mmd](client-code-layers.mmd) | [excalidraw](client-code-layers.excalidraw) | - |
+| One hub readiness contract (INK-64) | [mmd](hub-readiness-contract.mmd) | [excalidraw](hub-readiness-contract.excalidraw) | - |
+| Wails platform layers (INK-64) | [mmd](wails-platform-layers.mmd) | [excalidraw](wails-platform-layers.excalidraw) | - |
 | Desktop shell and hub, local mode (INK-54) | [mmd](desktop-shell-local-mode.mmd) | [excalidraw](desktop-shell-local-mode.excalidraw) | - |
 | Tablet and remote mode (INK-55) | [mmd](tablet-remote-mode.mmd) | [excalidraw](tablet-remote-mode.excalidraw) | - |
 | Android tablet development cycle (INK-56) | [mmd](android-tablet-cycle.mmd) | [excalidraw](android-tablet-cycle.excalidraw) | - |
