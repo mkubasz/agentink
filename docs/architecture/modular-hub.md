@@ -262,3 +262,33 @@ they must stay in the platform (shared value types). A per-context package would
 rule that a DTO package shared by several contexts lives in `platform`. Within one package the split is
 mechanical: no import changed, and `TestTypes_Golden` (`platform/api/testdata/types.golden.json`, every
 type marshaled empty and filled) plus the route and SSE goldens prove the JSON is byte-identical.
+
+## CLI split (INK-53 follow-up)
+
+`cmd/agentink-cli` was a `package main` of 6,093 non-test lines (ceiling 3,000, exception 6,200). `main` packages live only in `cmd/` (ADR 0002), so the commands moved into non-main packages under `internal/cli` and `cmd/agentink-cli/main.go` is now a 19-line shim: it keeps `Version` (the justfile's `-X main.Version=` ldflag is unchanged) and calls `cli.Run`. Commands, flags, help text, exit codes and messages are byte-identical; the existing CLI tests ran unchanged against `cli.Run`.
+
+The split follows the command groups, not the files. A package below may not import one above it (`internal/arch` pins the directions in `cliPackages`, and the hub packages each may use in `cliHubImports`):
+
+| Package | Non-test lines | Holds | Imports (inside the CLI) |
+|---|---|---|---|
+| `cli/clikit` | 408 | `Env` (streams, config, client), exit codes, `UsageError`/`MachineError`, help text, `ParseInterspersed`, `Linef`, project-from-cwd, repeatable flags | none |
+| `cli/questions` | 546 | `ask`, `answer`, `inbox`, `withdraw` | `clikit` |
+| `cli/hook` | 588 | the hook adapter and `hook install` | `clikit` |
+| `cli/host` | 483 | `host ...` and the machine daemon launcher | `clikit` |
+| `cli/mcp` | 767 | the MCP stdio server | `clikit` |
+| `cli/mission` | 623 | `mission ...`, `review show` | `clikit` |
+| `cli/workspace` | 904 | `project`, `village`, `device`, `graph`, `report` | `clikit` |
+| `cli/scout` | 615 | `scout ...` | `clikit`, `questions` |
+| `cli/spec` | 1,061 | `spec ...`, `plan`, `module`, spec sync | `clikit`, `questions` |
+| `cli` (root) | 324 | `Run`: global flags, config, dispatch table, `status` | all of the above |
+
+Each command package keeps its methods on a private `type cli struct{ *clikit.Env }`, so the bodies moved with only their field names (`c.stdout` to `c.Stdout`) and shared helpers (`usageError`, `exitOK`, `writeLinef`) changed. `hook` and `host` are the only packages besides `spec` and `questions` that import the hub's domain (`cliHubImports`); the rest talk to agentinkd through `platform/client` only.
+
+Exported on purpose, and why:
+
+- `clikit`: everything the command packages share (`Env`, `Usage`, `Machine`, `Linef`, `ParseInterspersed`, `EmptyDash`, `ProjectFor`, `ProjectFromCwd`, `InkBinary`, `StringSliceFlag`, `MultiFlag`, the exit codes and the `Sub*`/`Key*` flag names). `Usage` and `Machine` are constructors because go vet rejects unkeyed literals of another package's struct.
+- `questions.FormatQuestion`, `questions.WithAgent` (used by `scout ask`) and `questions.Answered` (used by `spec show`).
+- `hook.RunAdapter` (the root dispatches `hook <agent>` before it resolves the config, so a hook never fails on config) and `hook.Command`.
+- Test seams: `hook.Deadline` (the adapter's 800 ms limit; the root tests lengthen it), `host.GRPCLogger` (gRPC takes a logger only before first use), `spec.ModuleListing` and `spec.MaxCompactSpecLines` (read by the root tests that run the CLI against a real hub).
+
+White-box tests of unexported functions moved next to them (`hook`, `mission`, `questions`); tests that run the whole CLI against a hub stay in `internal/cli` and call `Run` through a small `run` helper. The `sizeExceptions` entry for `cmd/agentink-cli` is gone: every package is under 1,100 lines.
