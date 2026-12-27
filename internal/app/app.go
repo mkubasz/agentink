@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/mkubasz/agentink/desktop/ui"
 	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
@@ -76,7 +77,6 @@ import (
 	stewardprovider "github.com/mkubasz/agentink/internal/steward/domain/provider"
 	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
 	stewardmodule "github.com/mkubasz/agentink/internal/steward/module"
-	"github.com/mkubasz/agentink/internal/web"
 	worldsmodule "github.com/mkubasz/agentink/internal/worlds/module"
 )
 
@@ -788,9 +788,9 @@ func (a *App) routes() {
 	a.hostsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
 
 	if a.cfg.WebDir != "" {
-		a.webMux.Handle("/", web.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))
+		a.webMux.Handle("/", ui.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))
 	} else {
-		a.webMux.Handle("/", web.New(pagesfonts.FS))
+		a.webMux.Handle("/", ui.New(pagesfonts.FS))
 	}
 }
 

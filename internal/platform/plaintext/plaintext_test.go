@@ -13,7 +13,7 @@ import (
 
 type textCase struct{ Name, In, Clean, Line string }
 
-// The panel cleans by the same table: internal/web/tests/plain-text.test.mjs.
+// The panel cleans by the same table: desktop/ui/tests/plain-text.test.mjs.
 func textCases(tb testing.TB) []textCase {
 	tb.Helper()
 

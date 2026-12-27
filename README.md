@@ -94,15 +94,15 @@ Step inside any city on the map to inspect its **pixel-art island village**. Eac
 
 | Sprite | Building | Role in the Campaign |
 | :---: | :--- | :--- |
-| <img src="internal/web/assets/sprites/forge.png" width="44" alt="Blacksmith Forge" /> | **Blacksmith Forge** | Developer workbench — active implementation, task proofs, reviews, and commits |
-| <img src="internal/web/assets/sprites/windmill.png" width="44" alt="Architect Study" /> | **Architect Study** | ADRs, implementation plans, gates, and system design |
-| <img src="internal/web/assets/sprites/library.png" width="44" alt="Herbarium Study" /> | **Herbarium Study** | Researcher archives — cited facts, code surveys, and prior art |
-| <img src="internal/web/assets/sprites/garrison.png" width="44" alt="Garrison" /> | **Garrison** | Dispatch live coding agent missions (`agy` / `claude`) into Rex |
-| <img src="internal/web/assets/sprites/posthouse.png" width="44" alt="Post House" /> | **Post House** | Owner Inbox — incoming questions, wax-sealed critical approvals, and e-ink replies |
-| <img src="internal/web/assets/sprites/guildboard.png" width="44" alt="Guild Board" /> | **Guild Board** | Queued backlog and upcoming contracts |
-| <img src="internal/web/assets/sprites/watchtower.png" width="44" alt="Watchtower" /> | **Watchtower** | Analyst lookout — problem framing, scope, and observable success |
-| <img src="internal/web/assets/sprites/gate.png" width="44" alt="Stone Gate" /> | **Stone Gate** | QA gate — verification runs before any quest is sealed |
-| <img src="internal/web/assets/sprites/oak.png" width="44" alt="Oak Archive" /> | **Oak Archive** | Completed & archived quests preserved for posterity |
+| <img src="desktop/ui/assets/sprites/forge.png" width="44" alt="Blacksmith Forge" /> | **Blacksmith Forge** | Developer workbench — active implementation, task proofs, reviews, and commits |
+| <img src="desktop/ui/assets/sprites/windmill.png" width="44" alt="Architect Study" /> | **Architect Study** | ADRs, implementation plans, gates, and system design |
+| <img src="desktop/ui/assets/sprites/library.png" width="44" alt="Herbarium Study" /> | **Herbarium Study** | Researcher archives — cited facts, code surveys, and prior art |
+| <img src="desktop/ui/assets/sprites/garrison.png" width="44" alt="Garrison" /> | **Garrison** | Dispatch live coding agent missions (`agy` / `claude`) into Rex |
+| <img src="desktop/ui/assets/sprites/posthouse.png" width="44" alt="Post House" /> | **Post House** | Owner Inbox — incoming questions, wax-sealed critical approvals, and e-ink replies |
+| <img src="desktop/ui/assets/sprites/guildboard.png" width="44" alt="Guild Board" /> | **Guild Board** | Queued backlog and upcoming contracts |
+| <img src="desktop/ui/assets/sprites/watchtower.png" width="44" alt="Watchtower" /> | **Watchtower** | Analyst lookout — problem framing, scope, and observable success |
+| <img src="desktop/ui/assets/sprites/gate.png" width="44" alt="Stone Gate" /> | **Stone Gate** | QA gate — verification runs before any quest is sealed |
+| <img src="desktop/ui/assets/sprites/oak.png" width="44" alt="Oak Archive" /> | **Oak Archive** | Completed & archived quests preserved for posterity |
 
 </details>
 

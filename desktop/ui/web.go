@@ -1,6 +1,6 @@
 // Package web serves the embedded zero-build "Leśny zielnik" browser panel
 // for AgentInk (ADR 0011, ADR 0012, DESIGN.md).
-package web
+package ui
 
 import (
 	"bytes"

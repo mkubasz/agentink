@@ -76,7 +76,7 @@ func special(r rune) bool {
 func control(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }
 
 // invisible has no shape of its own. The panel's rule is the same:
-// internal/web/assets/core/plain-text.js.
+// desktop/ui/assets/core/plain-text.js.
 func invisible(r rune) bool {
 	return r > unicode.MaxASCII &&
 		unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)

@@ -69,7 +69,7 @@ func buildArchitectureMermaid(stageTitle string, modules, added, modified []stri
 func writeArchitectureFlows(sb *strings.Builder, allSet map[string]struct{}) {
 	flows := [][3]string{
 		{"cmd/agentink-cli", appModule, "Unix API"},
-		{"internal/web", appModule, "HTTP + SSE"},
+		{"desktop/ui", appModule, "HTTP + SSE"},
 		{appModule, "internal/inbox", "questions"},
 		{appModule, "internal/agents", "missions"},
 		{appModule, "internal/specflow", "specs"},
@@ -205,7 +205,7 @@ func buildDecisionGraphMermaid(decisions []api.ReportDecisionItem) string {
 func partitionArchitectureLayers(modules []string) (surfaces, contexts, platform []string) {
 	for _, m := range modules {
 		switch {
-		case strings.HasPrefix(m, "cmd/") || m == "internal/web" || m == "worker" || m == kdomain.ComponentSandboxes:
+		case strings.HasPrefix(m, "cmd/") || m == "desktop/ui" || m == "worker" || m == kdomain.ComponentSandboxes:
 			surfaces = append(surfaces, m)
 		case strings.HasPrefix(m, "platform/") || m == kdomain.ComponentContracts:
 			platform = append(platform, m)

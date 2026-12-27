@@ -140,12 +140,12 @@
   external MCP servers do not load behind `--tools ""`.
 - **Browser SSE event registration (INK-20):** every new hub SSE event type
   consumed by the browser must be registered in both
-  `internal/web/assets/core/sse-worker.js` (`EVENT_TYPES`) and
-  `internal/web/assets/core/realtime.js` (`DEFAULT_HUB_EVENTS`), because the
+  `desktop/ui/assets/core/sse-worker.js` (`EVENT_TYPES`) and
+  `desktop/ui/assets/core/realtime.js` (`DEFAULT_HUB_EVENTS`), because the
   SharedWorker silently drops unlisted event types even when `app.js` attaches
   a listener.
 - **Browser JS API contracts & mocks (INK-23):** derive every mocked `/v1/*`
-  payload and response unpacker in `internal/web/` directly from
+  payload and response unpacker in `desktop/ui/` directly from
   `internal/platform/api/*.go` (the per-context files such as `missions.go` and `inbox.go`, or existing callers like
   `question-dialog.js`) — `GET /v1/questions/{id}` wraps `body`/`options` under
   `question` (not `raw`), `InboxRow` omits `options`/`body`,

@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 PY="${PYTHON:-python3}"
-A="$(cd ../../.. && pwd)/internal/web/assets/worlds/rome"
+A="$(cd ../../.. && pwd)/desktop/ui/assets/worlds/rome"
 mkdir -p "$A"/{sprites,tiles,icons,img,characters,landmarks}
 $PY palette.py
 $PY buildings.py "$A/sprites"

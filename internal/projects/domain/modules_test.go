@@ -16,7 +16,7 @@ import (
 const (
 	modEventlog = "internal/platform/eventlog"
 	modApp      = "internal/app"
-	modAssets   = "internal/web/assets"
+	modAssets   = "desktop/ui/assets"
 	modProject  = "shop"
 )
 

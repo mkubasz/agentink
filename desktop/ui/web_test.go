@@ -1,4 +1,4 @@
-package web_test
+package ui_test
 
 import (
 	"bytes"
@@ -18,7 +18,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/mkubasz/agentink/internal/web"
+	"github.com/mkubasz/agentink/desktop/ui"
 )
 
 const (
@@ -38,7 +38,7 @@ func TestWebHandler_ServesPanelAssetsAndInjectedFonts(t *testing.T) {
 		"Vollkorn-Variable.ttf": {Data: []byte("fake-vollkorn-bytes")},
 		"Nunito-Variable.ttf":   {Data: []byte("fake-nunito-bytes")},
 	}
-	h := web.New(fakeFonts)
+	h := ui.New(fakeFonts)
 
 	// Index HTML
 	rec := httptest.NewRecorder()
@@ -200,7 +200,7 @@ func assertSpritePNG(t *testing.T, h http.Handler, assetPath string) int {
 func TestWebHandler_ServesEmbeddedArtworkAndBudget(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	scenes := []string{
 		"/assets/img/world-map.jpg",
@@ -241,7 +241,7 @@ func TestWebHandler_ServesEmbeddedArtworkAndBudget(t *testing.T) {
 func TestWebHandler_RejectsTraversalAndUnknownAssets(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	badPaths := []string{
 		"/assets/index.html",
@@ -279,15 +279,15 @@ func TestWebPackage_NotImportedByCLIBinary(t *testing.T) {
 	}
 
 	deps := strings.Fields(string(out))
-	if slices.Contains(deps, "github.com/mkubasz/agentink/internal/web") {
-		t.Fatalf("cmd/agentink-cli must not import internal/web (embedded artwork belongs only in agentinkd)")
+	if slices.Contains(deps, "github.com/mkubasz/agentink/desktop/ui") {
+		t.Fatalf("cmd/agentink-cli must not import desktop/ui (embedded artwork belongs only in agentinkd)")
 	}
 }
 
 func TestWebHandler_IndexHTMLInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
 
@@ -373,7 +373,7 @@ func TestWebHandler_IndexHTMLInvariants(t *testing.T) {
 func TestWebHandler_StylesCSPSafeAndTokens(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/styles.css", nil))
 
@@ -489,7 +489,7 @@ func loadAppBundleJS(t *testing.T, h http.Handler) string {
 func TestWebHandler_AppJSSafetyInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	js := loadAppBundleJS(t, h)
 
 	forbidden := append(forbiddenDOMSinks(), ".cssText")
@@ -549,7 +549,7 @@ func TestWebHandler_AppJSSafetyInvariants(t *testing.T) {
 func TestWebHandler_INK4UIInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	getBody := func(p string) string {
 		t.Helper()
@@ -611,7 +611,7 @@ func TestDesignDoc_SplitsEinkAndBrowserPanelRules(t *testing.T) {
 	doc := string(raw)
 
 	for _, want := range []string{
-		"## Browser Panel Rules (`internal/web/`)",
+		"## Browser Panel Rules (`desktop/ui/`)",
 		"## Typst Page Implementation (`internal/pages/domain/templates/`)",
 		"internal/pages/",
 		"World Map",
@@ -631,7 +631,7 @@ func TestDesignDoc_SplitsEinkAndBrowserPanelRules(t *testing.T) {
 func TestWebHandler_ScoutAndPixiJSInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	getBody := func(p string) string {
 		t.Helper()
@@ -700,7 +700,7 @@ func TestWebHandler_ScoutAndPixiJSInvariants(t *testing.T) {
 func TestWebHandler_ScoutDisclosuresAndMarkdownTables(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	getBody := func(p string) string {
 		t.Helper()
@@ -740,7 +740,7 @@ func panelJS(t *testing.T) string {
 	t.Helper()
 
 	rec := httptest.NewRecorder()
-	web.New(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, appJSPath, nil))
+	ui.New(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, appJSPath, nil))
 
 	return rec.Body.String()
 }
@@ -772,7 +772,7 @@ func jsFunc(t *testing.T, js, name string) string {
 func TestWaitingInboxRow(t *testing.T) {
 	t.Parallel()
 
-	js := loadAppBundleJS(t, web.New(fstest.MapFS{}))
+	js := loadAppBundleJS(t, ui.New(fstest.MapFS{}))
 
 	row := jsFunc(t, js, "renderWaitingMissions")
 	if strings.Contains(strings.ToLower(row), "withdraw") || !strings.Contains(row, "focusMission") {
@@ -813,7 +813,7 @@ func TestActivityDoesNotTriggerRefreshAll(t *testing.T) {
 func TestMissionTimelineWired(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	get := func(p string) string {
 		rec := httptest.NewRecorder()
@@ -849,7 +849,7 @@ func TestMissionTimelineWired(t *testing.T) {
 func TestScoutPanelLoadsMissionTimeline(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/scout.js", nil))
 	scout := rec.Body.String()
@@ -870,7 +870,7 @@ func TestBoardRefreshesOnSpecsRescanned(t *testing.T) {
 	t.Parallel()
 
 	rec := httptest.NewRecorder()
-	web.New(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, appJSPath, nil))
+	ui.New(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, appJSPath, nil))
 
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "'SpecsRescanned',") {
 		t.Fatalf("app.js does not refresh on SpecsRescanned (%d)", rec.Code)
@@ -880,7 +880,7 @@ func TestBoardRefreshesOnSpecsRescanned(t *testing.T) {
 func TestWebHandler_MissionsViewAndGlobalDispatchInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	getBody := func(p string) string {
 		t.Helper()
@@ -945,7 +945,7 @@ func TestWebHandler_MissionsViewAndGlobalDispatchInvariants(t *testing.T) {
 func TestWebHandler_ChatComposersInMissionsInboxAndTimelineModal(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	getBody := func(p string) string {
 		t.Helper()
@@ -1008,7 +1008,7 @@ func TestWebHandler_ChatComposersInMissionsInboxAndTimelineModal(t *testing.T) {
 func TestWebHandler_WorldMapAddCityDialogAndCLIGenerator(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	getBody := func(p string) string {
 		t.Helper()
@@ -1062,7 +1062,7 @@ func TestWebHandler_WorldMapAddCityDialogAndCLIGenerator(t *testing.T) {
 func TestWebHandler_RichMarkdownJSONViewerCodeMirrorAndAttachments(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	getBody := func(p string) string {
 		t.Helper()
@@ -1164,7 +1164,7 @@ func assertContainsEvery(t *testing.T, label, haystack string, wants []string) {
 func TestWebHandler_ScoutMarimoWorkbenchCodeMirrorAndLoopbackIframe(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	indexRec := httptest.NewRecorder()
 	h.ServeHTTP(indexRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
@@ -1238,7 +1238,7 @@ func TestWebHandler_ScoutMarimoWorkbenchCodeMirrorAndLoopbackIframe(t *testing.T
 func TestWebHandler_StewardAndProfileInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	indexRec := httptest.NewRecorder()
 	h.ServeHTTP(indexRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
 
@@ -1368,7 +1368,7 @@ func assertStewardModuleContents(t *testing.T, h http.Handler) {
 func TestWebHandler_INK10KnowledgeAndMissionResumeInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	get := func(p string) string {
 		t.Helper()
 
@@ -1438,7 +1438,7 @@ func TestWebHandler_INK10KnowledgeAndMissionResumeInvariants(t *testing.T) {
 func TestWebHandler_AgyPermissionApprovalInInboxInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	get := func(p string) string {
 		t.Helper()
 
@@ -1471,7 +1471,7 @@ func TestWebHandler_ServesCoreModulesAndDiskOverride(t *testing.T) {
 	t.Parallel()
 
 	// Embedded handler serves nested /assets/core/*.js with strict CSP and zero forbidden DOM sinks.
-	embedded := web.New(fstest.MapFS{})
+	embedded := ui.New(fstest.MapFS{})
 
 	for _, asset := range []string{"/assets/core/dom.js", "/assets/core/store.js", "/assets/core/http.js", "/assets/core/hub-errors.js", "/assets/core/format.js", "/assets/core/plain-text.js", "/assets/core/realtime.js"} {
 		assertCoreModuleServed(t, embedded, asset)
@@ -1533,7 +1533,7 @@ func assertDiskOverrideServesLiveAssets(t *testing.T) {
 		"index.html":   {Data: []byte("<!doctype html><title>Live Dev</title>")},
 		"core/live.js": {Data: []byte("export const live = true;\n")},
 	}
-	diskHandler := web.NewWithAssets(customFS, fstest.MapFS{})
+	diskHandler := ui.NewWithAssets(customFS, fstest.MapFS{})
 
 	idxRec := httptest.NewRecorder()
 	diskHandler.ServeHTTP(idxRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
@@ -1553,7 +1553,7 @@ func assertDiskOverrideServesLiveAssets(t *testing.T) {
 func TestWebHandler_UXSimplificationQuickGuideAndStewardEffortInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	get := func(p string) string {
 		t.Helper()
 
@@ -1606,7 +1606,7 @@ func TestWebHandler_UXSimplificationQuickGuideAndStewardEffortInvariants(t *test
 func TestWebHandler_PanelRedesignClarifyModeAndLiveResumeInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	get := func(p string) string {
 		t.Helper()
 
@@ -1922,7 +1922,7 @@ func TestWebHandler_INK11StrictCSPWalkAndAreaViewsInvariants(t *testing.T) {
 		return inspectWalkedAsset(t, assetsFS, rel, &out)
 	})
 	if walkErr != nil {
-		t.Fatalf("walk internal/web/assets: %v", walkErr)
+		t.Fatalf("walk desktop/ui/assets: %v", walkErr)
 	}
 
 	if out.checkedHTML != 1 {
@@ -1939,7 +1939,7 @@ func TestWebHandler_INK11StrictCSPWalkAndAreaViewsInvariants(t *testing.T) {
 func TestWebHandler_MissionsSubagentAndShellTelemetryInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	getBody := func(p string) string {
 		t.Helper()
@@ -1999,7 +1999,7 @@ func TestWebHandler_MissionsSubagentAndShellTelemetryInvariants(t *testing.T) {
 func TestINK12_PanelParityAndGuardrails(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	get := func(p string) string {
 		t.Helper()
 
@@ -2111,7 +2111,7 @@ func TestINK12_PanelParityAndGuardrails(t *testing.T) {
 func TestWebHandler_INK14VillageProceduralAndEdoInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	fetchText := func(p string) string {
 		t.Helper()
@@ -2254,7 +2254,7 @@ func assertVillageWebPAssetsServed(t *testing.T, h http.Handler) {
 func TestWebHandler_INK23ZenModeInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 
 	get := func(p string) string {
 		t.Helper()
@@ -2358,7 +2358,7 @@ func TestWebHandler_INK23ZenModeInvariants(t *testing.T) {
 func TestWebHandler_INK17SettingsViewInvariants(t *testing.T) {
 	t.Parallel()
 
-	h := web.New(fstest.MapFS{})
+	h := ui.New(fstest.MapFS{})
 	get := func(path string) string {
 		t.Helper()
 

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { clean, line, pieces, SPECIAL_CHARS, unpackJSON } from '../assets/core/plain-text.js';
 
 // The hub and `ink` clean by the same table.
-const cases = JSON.parse(readFileSync(new URL('../../platform/plaintext/testdata/cases.json', import.meta.url), 'utf8'));
+const cases = JSON.parse(readFileSync(new URL('../../../internal/platform/plaintext/testdata/cases.json', import.meta.url), 'utf8'));
 
 test('core/plain-text: the panel cleans as the hub does', () => {
   assert.ok(cases.length > 40);

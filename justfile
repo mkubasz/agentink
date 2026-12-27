@@ -164,9 +164,9 @@ test:
     {{uv}} run --project {{scout_lab}} pytest -q {{scout_lab}}/tests
     just web-test
 
-# Native Node ESM unit tests for internal/web/assets/core (zero node_modules).
+# Native Node ESM unit tests for desktop/ui/assets/core (zero node_modules).
 web-test:
-    @if command -v node >/dev/null 2>&1; then node --test internal/web/tests/*.test.mjs; else echo "node not installed; skipping web-test"; fi
+    @if command -v node >/dev/null 2>&1; then node --test desktop/ui/tests/*.test.mjs; else echo "node not installed; skipping web-test"; fi
 
 # Syntax check all embedded browser JS modules (and run biome check when installed).
 web-check:
@@ -175,13 +175,13 @@ web-check:
     if command -v node >/dev/null 2>&1; then
       while IFS= read -r -d '' f; do
         node --check "$f"
-      done < <(find internal/web/assets -name '*.js' -not -path 'internal/web/assets/vendor/*' -print0)
+      done < <(find desktop/ui/assets -name '*.js' -not -path 'desktop/ui/assets/vendor/*' -print0)
       echo "web-check: node --check passed"
     else
       echo "node not installed; skipping node --check"
     fi
     if command -v biome >/dev/null 2>&1; then
-      biome check internal/web/assets --files-ignore-unknown=true
+      biome check desktop/ui/assets --files-ignore-unknown=true
     fi
 
 # Go race detector across all packages.
