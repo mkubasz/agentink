@@ -292,11 +292,12 @@ lint: go-lint
 
 # Allowed to name the upstream: this justfile, CLAUDE.md, ACKNOWLEDGMENTS.md, docs/.
 # No upstream name outside the allowed files (ADR 0003, rule 4).
+# `kompendium` is the generator's work dir (.bin/kompendium): a translated copy of docs/, which is exempt too.
 provenance:
     #!/usr/bin/env bash
     set -euo pipefail
     if grep -rIn -E 'michal-franc|issue-viewer|issue-cli|ai-workflow-engine|dark-factory' \
-        --exclude-dir=.git --exclude-dir=.venv --exclude-dir=.mypy_cache --exclude-dir=.data --exclude-dir=docs \
+        --exclude-dir=.git --exclude-dir=.venv --exclude-dir=.mypy_cache --exclude-dir=.data --exclude-dir=docs --exclude-dir=kompendium \
         --exclude=justfile --exclude=CLAUDE.md --exclude=ACKNOWLEDGMENTS.md .; then
       echo "provenance: upstream name found outside the allowed files"
       exit 1
