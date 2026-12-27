@@ -35,7 +35,7 @@ func (h *Handler) planWorktree(ctx context.Context, order mission.QueuedData) (m
 		return mission.RequeuedData{}, err
 	}
 
-	w := gitworktree.At(h.folders.project(from), order.MissionID)
+	w := gitworktree.At(h.folders.Project(from), order.MissionID)
 
 	return mission.RequeuedData{
 		MissionID: order.MissionID,

@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
-	"path"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/agents/domain/githost"
+	"github.com/mkubasz/agentink/internal/agents/domain/hostlaunch"
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
 	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
@@ -20,15 +20,10 @@ import (
 
 const (
 	defaultHostWait = 20 * time.Second
-	gitHubHost      = "github.com"
 )
 
-// gitReadTimeout bounds one question to a repository's settings. Only tests change it,
-// before they start: a busy machine must not fail them.
-var gitReadTimeout = 5 * time.Second
-
 // ErrNoGitHubOrigin means that a machine would have nowhere to clone from.
-var ErrNoGitHubOrigin = errors.New("dispatchmission: the project has no origin on GitHub, so a machine cannot clone it")
+var ErrNoGitHubOrigin = githost.ErrNoGitHubOrigin
 
 // Hosts is what a launch on a registered machine needs (ADR 0022).
 type Hosts struct {
@@ -43,20 +38,6 @@ type Hosts struct {
 	// BranchView is the branch of a mission on a machine, as the list shows it;
 	// optional.
 	BranchView func(project, specID, missionID string) api.MissionBranch
-}
-
-// hostConflict is true for what the owner can change and then try again.
-func hostConflict(err error) bool {
-	for _, e := range []error{
-		runtime.ErrHostPending, runtime.ErrHostOffline, runtime.ErrHostLimit, runtime.ErrHostSpecBusy, runtime.ErrHostBranch,
-		runtime.ErrHostIncompatible, runtime.ErrHostRefused, runtime.ErrHostMission, ErrNoGitHubOrigin,
-	} {
-		if errors.Is(err, e) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // runtimeOf is what controls this mission: the machine it runs on, or Rex here.
@@ -108,7 +89,7 @@ func (h *Handler) previewOnHost(ctx context.Context, slug string, req api.Missio
 		HostPreview:  &api.HostPreview{Reach: in.Reach.State, SpecBusy: busy, LimitFull: mission.HostFull(in)},
 	}
 
-	if _, err := gitHubOrigin(ctx, proj.Path); err != nil {
+	if _, err := githost.Origin(ctx, proj.Path); err != nil {
 		out.Warnings = append(out.Warnings, err.Error())
 	}
 
@@ -135,7 +116,7 @@ func (h *Handler) previewOnHost(ctx context.Context, slug string, req api.Missio
 // Nothing here opens a directory, finds a skill or builds a command: the machine
 // does, with its own paths and profiles.
 func (h *Handler) launchOnHost(ctx context.Context, slug string, req api.LaunchMissionRequest) (api.MissionView, bool, error) {
-	if err := validateHostLaunch(req); err != nil {
+	if err := hostlaunch.Validate(req); err != nil {
 		return api.MissionView{}, false, err
 	}
 
@@ -148,7 +129,7 @@ func (h *Handler) launchOnHost(ctx context.Context, slug string, req api.LaunchM
 		return api.MissionView{}, false, err
 	}
 
-	origin, err := gitHubOrigin(ctx, proj.Path)
+	origin, err := githost.Origin(ctx, proj.Path)
 	if err != nil {
 		return api.MissionView{}, false, err
 	}
@@ -157,7 +138,7 @@ func (h *Handler) launchOnHost(ctx context.Context, slug string, req api.LaunchM
 		Project: proj.Slug, OriginURL: origin, SpecID: strings.TrimSpace(req.SpecID), Workflow: strings.TrimSpace(req.Workflow),
 		Profile: firstNonEmpty(req.Profile, profiles.DefaultProfileID), Model: req.Model, Effort: req.Effort, SkipPermissions: req.SkipPermissions,
 		Prompt: req.Prompt, ModulesBlock: h.hostModules(ctx, proj.Slug), Tags: req.Tags, IdempotencyKey: req.IdempotencyKey,
-		AuthorName: gitConfig(ctx, proj.Path, "user.name"), AuthorEmail: gitConfig(ctx, proj.Path, "user.email"),
+		AuthorName: githost.Config(ctx, proj.Path, "user.name"), AuthorEmail: githost.Config(ctx, proj.Path, "user.email"),
 	}
 
 	view, created, err := h.reserveOnHost(ctx, proj, req, launch)
@@ -166,26 +147,6 @@ func (h *Handler) launchOnHost(ctx context.Context, slug string, req api.LaunchM
 	}
 
 	return h.sendLaunch(ctx, view, launch)
-}
-
-func validateHostLaunch(req api.LaunchMissionRequest) error {
-	if strings.TrimSpace(req.Prompt) == "" {
-		return runtime.ErrEmptyPrompt
-	}
-
-	if len(req.Prompt) > profiles.MaxPromptBytes {
-		return runtime.ErrPromptTooLarge
-	}
-
-	if strings.TrimSpace(req.Cwd) != "" {
-		return fmt.Errorf("%w: a machine has its own folder for the project", runtime.ErrInvalidCwd)
-	}
-
-	if req.Worktree {
-		return mission.ErrWorktreeOnMachine
-	}
-
-	return mission.ValidateIdempotencyKey(req.IdempotencyKey)
 }
 
 func (h *Handler) hasKey(project, key string) bool {
@@ -441,54 +402,4 @@ func (h *Handler) hostModules(ctx context.Context, project string) string {
 	}
 
 	return h.modules(ctx, project).Remote
-}
-
-func gitConfig(ctx context.Context, dir, key string) string {
-	ctx, cancel := context.WithTimeout(ctx, gitReadTimeout)
-	defer cancel()
-
-	out, err := gitrepo.Output(ctx, dir, "config", "--get", key)
-	if err != nil {
-		return "" // not set: the machine's git then asks for it itself
-	}
-
-	return strings.TrimSpace(string(out))
-}
-
-// gitHubOrigin is the https address of the project's origin, whatever form it has
-// here: an SSH address needs a key even for a public repository.
-func gitHubOrigin(ctx context.Context, dir string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, gitReadTimeout)
-	defer cancel()
-
-	out, err := gitrepo.Output(ctx, dir, "remote", "get-url", "origin")
-	if err != nil {
-		return "", fmt.Errorf("%w (%s)", ErrNoGitHubOrigin, dir)
-	}
-
-	repo, ok := gitHubRepo(strings.TrimSpace(string(out)))
-	if !ok {
-		return "", fmt.Errorf("%w (%s)", ErrNoGitHubOrigin, dir)
-	}
-
-	return "https://" + gitHubHost + "/" + repo + ".git", nil
-}
-
-// gitHubRepo takes owner/repo out of git@github.com:o/r.git, ssh://git@github.com/o/r
-// or https://github.com/o/r.
-func gitHubRepo(origin string) (string, bool) {
-	rest, scp := strings.CutPrefix(origin, "git@"+gitHubHost+":")
-	if !scp {
-		u, err := url.Parse(origin)
-		if err != nil || !strings.EqualFold(u.Hostname(), gitHubHost) {
-			return "", false
-		}
-
-		rest = u.Path
-	}
-
-	repo := strings.TrimSuffix(strings.Trim(rest, "/"), ".git")
-	owner, name := path.Split(repo)
-
-	return repo, owner != "" && name != "" && strings.Count(repo, "/") == 1
 }

@@ -26,10 +26,6 @@ var sizeExceptions = map[string]struct {
 	"cmd/agentink-cli":            {6200, "the CLI main package: one file per command; a split into sub-commands is a follow-up"},
 	"internal/knowledge/domain":   {4800, "knowledge domain; split into topics is a follow-up"},
 	"internal/steward/domain":     {4700, "steward domain; split into topics is a follow-up"},
-	"internal/agents/dispatchmission": {
-		3300,
-		"mission dispatch slice; the launch, restore and queue parts can become their own slices",
-	},
 }
 
 func TestArch_PackageSizeCeiling(t *testing.T) {
