@@ -12,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/mkubasz/agentink/desktop/shell/mcpdev"
 	"github.com/mkubasz/agentink/desktop/shell/uiserver"
 	pagesfonts "github.com/mkubasz/agentink/internal/pages/domain/fonts"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -23,7 +24,7 @@ func main() {
 	fluid := flag.Bool("fluidui", false, "also open the experimental native FluidUI inbox window (or set WAILS_EXP_FLUIDUI=1)")
 	mcp := flag.Bool("mcp", false, "run the Wails MCP server on loopback with a token; needs `just wails-mcp-build` (or set WAILS_MCP=1)")
 	flag.Parse()
-	info, err := prepareMCP(mcpWanted(*mcp, os.Getenv), mcpBuilt, os.Getenv, func(k, v string) { _ = os.Setenv(k, v) }, systemRandom)
+	info, err := mcpdev.Prepare(mcpdev.Wanted(*mcp, os.Getenv), mcpBuilt, os.Getenv, func(k, v string) { _ = os.Setenv(k, v) }, mcpdev.SystemRandom)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -36,7 +37,7 @@ func main() {
 	}
 }
 
-func run(preview, fluid bool, mcp mcpInfo) error {
+func run(preview, fluid bool, mcp mcpdev.Info) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -65,7 +66,7 @@ func run(preview, fluid bool, mcp mcpInfo) error {
 	}
 	h, err := startHub(filepath.Join(filepath.Dir(exe), "agentinkd"), home)
 	panel := ""
-	var proxy *panelProxy
+	var proxy *mcpdev.PanelProxy
 	var web *uiserver.Server
 	if err == nil {
 		// The shell, not the hub, serves the UI and proxies /v1 to the hub's web socket (INK-54).
@@ -83,7 +84,7 @@ func run(preview, fluid bool, mcp mcpInfo) error {
 		panel = h.url
 		if mcp.Enabled {
 			// The MCP DOM tools need the page to reach the MCP port (see mcpproxy.go).
-			if proxy, err = newPanelProxy(h.url, mcp.Origin); err == nil {
+			if proxy, err = mcpdev.NewPanelProxy(h.url, mcp.Origin); err == nil {
 				panel = proxy.URL()
 			}
 		}
