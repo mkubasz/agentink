@@ -15,7 +15,7 @@ flowchart TB
   now --> ux["Shells and UI: INK-51 Wails 3.2 + MCP, INK-49 profiles"]
   sb -.-> ai["AI layer: INK-42 rules, routers, gateways; INK-9 decision memory; INK-5 handwriting"]
   data -.-> flow["Spec flow tooling: INK-2, 26, 28, 29"]
-  ux -.-> plat["Platform: INK-500 Go 1.28, INK-40 distribution"]
+  ux -.-> plat["Platform: INK-40 distribution"]
 ```
 
 Files: [Excalidraw](../architecture/diagrams/roadmap-overview.excalidraw) ·
@@ -107,7 +107,6 @@ Related specs:
 | INK-29 | Spec flow writes the spec to the main folder from a worktree |
 | INK-15 | Pi agent chat shows thinking, no duplicates (blocked) |
 | INK-53 | Modular hub: modules own their transport, split `agents/domain` and `daemon`, versioned events, outbox and process managers | Built on `develop`, phases 0 to 7: golden route, SSE and DTO tables; modules for 11 contexts; `agents/domain` split into sub-packages; `internal/hostd` renamed `internal/daemon` and split; `schema_version` and v1 contracts; an outbox behind answer delivery (ADR 0054). Open: ADRs 0052 to 0054 await acceptance; the review send-back and the large `knowledge`, `steward` and `dispatchmission` packages stay as follow-ups; see [`modular-hub`](../architecture/modular-hub.md) |
-| INK-500 | Migrate every Go module to Go 1.28 (ADR 0500; plan in [`docs/plans/go-1-28-migration.md`](../plans/go-1-28-migration.md)) |
 
 ## 7. Known gaps, not yet specified
 
