@@ -93,3 +93,4 @@ is green (see `docs/specs/README.md`).
 | [0055](0055-wails-is-the-default-desktop-application.md) | Wails is the default desktop application (`agentink`); `.bin/` is grouped by program; GPUI and Tauri build on request only | accepted |
 | [0056](0056-linux-release-packages-ship-the-wails-application.md) | Linux release packages ship the Wails application as `agentink` (GTK 4, WebKitGTK 6.0); macOS and Windows stay on Tauri | accepted |
 | [0062](0062-one-client-core-per-technology-with-thin-platform-layers.md) | One client core per technology, thin platform layers, one design source | proposed |
+| [0063](0063-a-three-tier-emulation-ladder-for-the-tablet-apps.md) | A three-tier emulation ladder for the tablet apps | proposed |
