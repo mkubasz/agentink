@@ -4,6 +4,8 @@ Every diagram has a Mermaid source (`.mmd`, renders in GitLab and GitHub) and an
 (`.excalidraw`, open it at excalidraw.com). A PNG exists only for drawings exported by hand. `-` means
 that form does not exist yet.
 
+`all-diagrams.excalidraw` merges every drawing below into one grid, each under its file name; regenerate it after changing a drawing (it is a copy, not a source).
+
 Keep the two forms in sync. The `.mmd` files for the sandbox and backup diagrams are copies of the blocks
 inside their architecture notes ([`sandboxes-implementation`](../sandboxes-implementation.md),
 [`backup`](../backup.md), [`mission-folders-changes-and-review`](../mission-folders-changes-and-review.md));
@@ -12,6 +14,7 @@ open them and move boxes freely.
 
 | Diagram | Mermaid | Excalidraw | PNG |
 |---|---|---|---|
+| **All diagrams in one canvas** (generated; do not edit by hand) | - | [excalidraw](all-diagrams.excalidraw) | - |
 | Schema of a clean database | [mmd](backup-clean-schema.mmd) | [excalidraw](backup-clean-schema.excalidraw) | - |
 | Backup components (INK-52) | [mmd](backup-components.mmd) | [excalidraw](backup-components.excalidraw) | - |
 | A restore (sequence) | [mmd](backup-restore.mmd) | [excalidraw](backup-restore.excalidraw) | - |
