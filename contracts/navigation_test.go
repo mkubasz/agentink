@@ -19,10 +19,8 @@ type navigation struct {
 	} `json:"destinations"`
 }
 
-// TestNavigation_MatchesTheWebUI keeps the tablet navigation model and the web UI's top-level views in step
-// (INK-64): every destination must be a real data-view of the UI, ids and shortcuts unique, one pinned footer.
-func TestNavigation_MatchesTheWebUI(t *testing.T) {
-	t.Parallel()
+func loadNavigation(t *testing.T) navigation {
+	t.Helper()
 
 	raw, err := os.ReadFile("navigation.json")
 	if err != nil {
@@ -34,6 +32,12 @@ func TestNavigation_MatchesTheWebUI(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	return nav
+}
+
+func webViews(t *testing.T) map[string]bool {
+	t.Helper()
+
 	html, err := os.ReadFile("../desktop/ui/assets/index.html")
 	if err != nil {
 		t.Fatal(err)
@@ -44,26 +48,32 @@ func TestNavigation_MatchesTheWebUI(t *testing.T) {
 		views[m[1]] = true
 	}
 
+	return views
+}
+
+// TestNavigation_MatchesTheWebUI keeps the tablet navigation model and the web UI's top-level views in step
+// (INK-64): every destination must be a real data-view of the UI, ids and shortcuts unique, one pinned footer.
+func TestNavigation_MatchesTheWebUI(t *testing.T) {
+	t.Parallel()
+
+	nav, views := loadNavigation(t), webViews(t)
+
 	groups := map[string]bool{}
 	for _, g := range nav.Groups {
 		groups[g.ID] = true
 	}
 
-	ids, keys, pinned := map[string]bool{}, map[string]bool{}, 0
+	seen, pinned := map[string]bool{}, 0
 
 	for _, d := range nav.Destinations {
-		if ids[d.ID] || keys[d.Shortcut] {
+		if seen["id:"+d.ID] || seen["key:"+d.Shortcut] {
 			t.Errorf("duplicate id or shortcut: %+v", d)
 		}
 
-		ids[d.ID], keys[d.Shortcut] = true, true
+		seen["id:"+d.ID], seen["key:"+d.Shortcut] = true, true
 
-		if !views[d.View] {
-			t.Errorf("destination %q: view %q is not a data-view in index.html", d.ID, d.View)
-		}
-
-		if !groups[d.Group] {
-			t.Errorf("destination %q: unknown group %q", d.ID, d.Group)
+		if !views[d.View] || !groups[d.Group] {
+			t.Errorf("destination %q: view %q or group %q is unknown", d.ID, d.View, d.Group)
 		}
 
 		if d.PinnedFooter {
@@ -75,7 +85,7 @@ func TestNavigation_MatchesTheWebUI(t *testing.T) {
 		t.Errorf("want exactly one pinned footer destination, got %d", pinned)
 	}
 
-	if nav.Classes["medium"] != 600 || nav.Classes["expanded"] != 840 || nav.Classes["large"] != 1200 {
-		t.Errorf("window classes = %v", nav.Classes)
+	if c := nav.Classes; c["medium"] != 600 || c["expanded"] != 840 || c["large"] != 1200 {
+		t.Errorf("window classes = %v", c)
 	}
 }
