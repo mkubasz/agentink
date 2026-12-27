@@ -123,7 +123,7 @@ rehearse() {
   for _ in $(seq 1 50); do [ -S "$TMP/h.sock" ] && break; sleep 0.1; done
   go build -o "$TMP/agentink-cli" ./cmd/agentink-cli # not `just build`: the agentink-cli in the owner's PATH is bin/agentink-cli
   REX_BLOCK=block:rehearsal AGENTINK_SOCKET="$TMP/h.sock" "$TMP/agentink-cli" hook claude \
-    <cmd/agentink-cli/testdata/hooks/claude/"$(ls cmd/agentink-cli/testdata/hooks/claude | head -1)" >/dev/null
+    <internal/cli/testdata/hooks/claude/"$(ls internal/cli/testdata/hooks/claude | head -1)" >/dev/null
   grep -q 'block:rehearsal' "$TMP/h.jsonl"
   echo "hook: an event and its block reach the stand-in hub"
   orb create --help | grep -q -- --isolated

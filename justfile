@@ -505,7 +505,7 @@ smoke-rex-agy: build
     } | tee -a .data/qa/INK-4/g10-live-rex.txt
 
 # Mission activity timeline (INK-8, G1-G3). `fake` is free: a fake agent replays the
-# recorded Claude Code and agy hook payloads (cmd/agentink-cli/testdata/hooks) through the real
+# recorded Claude Code and agy hook payloads (internal/cli/testdata/hooks) through the real
 # `agentink-cli hook` into a temporary agentinkd. `claude` and `agy` launch a live mission through Rex
 # and spend model quota: run `just smoke-mission-activity fake` and smoke-rex-rehearsal first.
 smoke-mission-activity agent="fake": build
@@ -548,7 +548,7 @@ smoke-mission-activity agent="fake": build
     if [ "{{agent}}" = fake ]; then
       for a in claude agy; do
         MID=$(ulid)
-        for f in cmd/agentink-cli/testdata/hooks/$a/*.json; do
+        for f in internal/cli/testdata/hooks/$a/*.json; do
           out=$(AGENTINK_MISSION_ID="$MID" AGENTINK_PROJECT=agentink AGENTINK_SOCKET="$SOCK" ./.bin/agentink-cli hook "$a" <"$f")
           [ "$out" = "{}" ] || { echo "smoke-mission-activity: agentink-cli hook $a answered '$out' for $f" >&2; exit 1; }
         done

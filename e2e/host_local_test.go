@@ -534,7 +534,7 @@ func (r *hostRig) hook(env map[string]string, event string) {
 	r.t.Helper()
 
 	cmd := inkCmd(binary(r.t, "agentink-cli"), "hook", agentClaude)
-	cmd.Stdin = bytes.NewReader(mustRead(r.t, filepath.Join("..", "cmd", "agentink-cli", "testdata", "hooks", agentClaude, event)))
+	cmd.Stdin = bytes.NewReader(mustRead(r.t, filepath.Join("..", "internal", "cli", "testdata", "hooks", agentClaude, event)))
 
 	all := slices.Clone(r.vps.env)
 	for k, v := range env {
