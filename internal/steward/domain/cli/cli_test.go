@@ -44,9 +44,7 @@ func TestCLIProvider_StreamsClaudeNDJSONAndExtractsStewardTools(t *testing.T) {
 		"{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Sprawdzam włości.\\n```steward-tool\\n{\\\"tool_calls\\\":[{\\\"id\\\":\\\"c1\\\",\\\"name\\\":\\\"list_projects\\\",\\\"arguments\\\":{}}]}\\n```\"}}}\n" +
 		"{\"type\":\"result\",\"is_error\":false,\"result\":\"done\"}\n" +
 		"JSON\n"
-	if err := os.WriteFile(fakeBin, []byte(script), 0o700); err != nil { //nolint:gosec // test fixture executable
-		t.Fatalf("write fake cli: %v", err)
-	}
+	writeExecutable(t, fakeBin, script)
 
 	prov := cli.NewCLIProvider(provider.Config{
 		ID:         testClaudeCLIID,
@@ -131,9 +129,7 @@ func TestCLIProvider_StreamsPiNDJSONAndSetsAgentDir(t *testing.T) {
 		"{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"contentIndex\":1,\"delta\":\"Sprawdzam przez Pi.\\n```steward-tool\\n{\\\"tool_calls\\\":[{\\\"id\\\":\\\"p1\\\",\\\"name\\\":\\\"list_projects\\\",\\\"arguments\\\":{}}]}\\n```\"}}\n" +
 		"{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"fallback\"}],\"stopReason\":\"stop\"}}\n" +
 		"JSON\n"
-	if err := os.WriteFile(fakeBin, []byte(script), 0o700); err != nil { //nolint:gosec // test fixture executable
-		t.Fatalf("write fake pi cli: %v", err)
-	}
+	writeExecutable(t, fakeBin, script)
 
 	agentDir := filepath.Join(dir, ".pi", "agent")
 	prov := cli.NewCLIProvider(provider.Config{
@@ -247,9 +243,7 @@ func TestCLIProvider_DefaultClaudeConfigDirLeavesEnvUnset(t *testing.T) {
 		fakeBin := filepath.Join(t.TempDir(), "claude")
 		script := "#!/bin/sh\nprintf '%s\\n' \"${CLAUDE_CONFIG_DIR-unset}\"\n"
 
-		if err := os.WriteFile(fakeBin, []byte(script), 0o700); err != nil { //nolint:gosec // test fixture executable
-			t.Fatalf("write fake cli: %v", err)
-		}
+		writeExecutable(t, fakeBin, script)
 
 		prov := cli.NewCLIProvider(provider.Config{
 			ID:        testClaudeCLIID,
@@ -283,9 +277,7 @@ func writeFakeResidentCLI(t *testing.T, dir, name, script string) string {
 	t.Helper()
 
 	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte(script), 0o700); err != nil { //nolint:gosec // test fixture executable
-		t.Fatalf("write fake resident %s: %v", name, err)
-	}
+	writeExecutable(t, p, script)
 
 	return p
 }
@@ -792,5 +784,20 @@ func TestSessionManager_CancelMidStreamCloseDoesNotDeadlock(t *testing.T) {
 		}
 	case <-time.After(time.Minute):
 		t.Fatal("SessionManager.Close deadlocked after mid-stream turn cancellation")
+	}
+}
+
+// writeExecutable writes a fake CLI script. It holds syscall.ForkLock while the
+// file is open for writing: a process forked in that window would inherit the
+// write descriptor until it execs, and executing the script meanwhile fails with
+// "text file busy" (ETXTBSY).
+func writeExecutable(t *testing.T, path, script string) {
+	t.Helper()
+
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil { //nolint:gosec // test fixture executable
+		t.Fatalf("write fake cli %s: %v", path, err)
 	}
 }
