@@ -1,0 +1,15 @@
+flowchart LR
+  subgraph shell["Desktop shell (Wails)"]
+    win["Window (WebView)"]
+    srv["Web server 127.0.0.1:random<br/>UI assets + CSP + Host guard"]
+    proxy["Proxy /v1, /healthz"]
+    sup["Hub supervisor"]
+    win --> srv --> proxy
+  end
+  subgraph hub["agentinkd (private, per profile)"]
+    web["web.sock 0600<br/>restricted route set"]
+    full["hub.sock 0600<br/>full API (CLI only)"]
+  end
+  proxy -->|Unix socket| web
+  sup -->|start, probe, stop| hub
+  cli["agentink-cli"] --> full
