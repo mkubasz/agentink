@@ -1,4 +1,4 @@
-package app
+package workspace
 
 import (
 	"errors"
@@ -29,7 +29,8 @@ var (
 	safeFilenameRE = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 )
 
-func (a *App) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
+// HandleUploadAttachment serves POST /v1/attachments.
+func (svc *Service) HandleUploadAttachment(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentUploadBytes+64<<10)
 
 	if err := r.ParseMultipartForm(4 << 20); err != nil { //nolint:gosec // MaxBytesReader above caps the body
@@ -76,7 +77,7 @@ func (a *App) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
 	safeName := sanitizeAttachmentName(hdr.Filename, detectedType)
 	id := eventlog.NewID(time.Now())
 
-	dir := filepath.Join(a.cfg.DataDir, "attachments", id)
+	dir := filepath.Join(svc.dataDir, "attachments", id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		httpapi.WriteError(w, http.StatusInternalServerError, fmt.Errorf("create attachment dir: %w", err))
 
@@ -106,7 +107,8 @@ func (a *App) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *App) handleGetAttachment(w http.ResponseWriter, r *http.Request) {
+// HandleGetAttachment serves GET /v1/attachments/{id}/{name}.
+func (svc *Service) HandleGetAttachment(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	name := r.PathValue("name")
 
@@ -116,7 +118,7 @@ func (a *App) handleGetAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	root := filepath.Join(a.cfg.DataDir, "attachments")
+	root := filepath.Join(svc.dataDir, "attachments")
 	target := filepath.Join(root, id, name)
 
 	realRoot, err := filepath.EvalSymlinks(root)

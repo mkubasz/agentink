@@ -1,4 +1,4 @@
-package app
+package workspace
 
 import (
 	"bytes"
@@ -40,7 +40,8 @@ var (
 // be compared with beside HEAD.
 var commitHashRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
-func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
+// HandleGetFileContent serves GET /v1/files/content.
+func (svc *Service) HandleGetFileContent(w http.ResponseWriter, r *http.Request) {
 	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
 	if rawPath == "" {
 		httpapi.WriteError(w, http.StatusBadRequest, errPathRequired)
@@ -59,19 +60,19 @@ func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if at := strings.TrimSpace(r.URL.Query().Get("at")); at != "" {
-		a.handleGetFileAtCommit(w, r, at, base)
+		svc.handleGetFileAtCommit(w, r, at, base)
 
 		return
 	}
 
-	candidate, err := a.resolveCandidatePath(rawPath, projectSlug)
+	candidate, err := svc.resolveCandidatePath(rawPath, projectSlug)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 
 		return
 	}
 
-	realPath, matchedRoot, ok := a.verifyAllowedFilePath(candidate)
+	realPath, matchedRoot, ok := svc.verifyAllowedFilePath(candidate)
 	if !ok {
 		httpapi.WriteError(w, http.StatusForbidden, errPathOutsideWorkspace)
 
@@ -113,7 +114,7 @@ func (a *App) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	nameSides(&resp)
-	a.placeCommentsOnDisk(r.Context(), strings.TrimSpace(r.URL.Query().Get("mission")), candidate, &resp)
+	svc.placeCommentsOnDisk(r.Context(), strings.TrimSpace(r.URL.Query().Get("mission")), candidate, &resp)
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -166,7 +167,8 @@ func readViewableFile(realPath string) (data []byte, size int64, status int, err
 	return data, info.Size(), http.StatusOK, nil
 }
 
-func (a *App) handleSearchFiles(w http.ResponseWriter, r *http.Request) {
+// HandleSearchFiles serves GET /v1/files/search.
+func (svc *Service) HandleSearchFiles(w http.ResponseWriter, r *http.Request) {
 	projectSlug := strings.TrimSpace(r.URL.Query().Get("project"))
 	cwdParam := strings.TrimSpace(r.URL.Query().Get("cwd"))
 	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
@@ -179,7 +181,7 @@ func (a *App) handleSearchFiles(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	root, ok := a.resolveSearchRoot(projectSlug, cwdParam)
+	root, ok := svc.resolveSearchRoot(projectSlug, cwdParam)
 	if !ok {
 		httpapi.WriteError(w, http.StatusNotFound, errProjectNotFound)
 
@@ -194,7 +196,7 @@ func (a *App) handleSearchFiles(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *App) resolveCandidatePath(rawPath, projectSlug string) (string, error) {
+func (svc *Service) resolveCandidatePath(rawPath, projectSlug string) (string, error) {
 	if strings.HasPrefix(rawPath, "file://") {
 		parsed, err := url.Parse(rawPath)
 		if err != nil {
@@ -209,12 +211,12 @@ func (a *App) resolveCandidatePath(rawPath, projectSlug string) (string, error) 
 	}
 
 	if projectSlug != "" {
-		if proj, err := a.registry.Get(projectSlug); err == nil && proj.Path != "" {
+		if proj, err := svc.registry.Get(projectSlug); err == nil && proj.Path != "" {
 			return filepath.Join(proj.Path, rawPath), nil
 		}
 	}
 
-	for _, proj := range a.registry.List() {
+	for _, proj := range svc.registry.List() {
 		if proj.Path == "" {
 			continue
 		}
@@ -228,7 +230,7 @@ func (a *App) resolveCandidatePath(rawPath, projectSlug string) (string, error) 
 	return "", errPathOutsideWorkspace
 }
 
-func (a *App) allowedWorkspaceRoots() []string {
+func (svc *Service) allowedWorkspaceRoots() []string {
 	var roots []string
 
 	addRoot := func(dir string) {
@@ -250,32 +252,32 @@ func (a *App) allowedWorkspaceRoots() []string {
 		}
 	}
 
-	for _, proj := range a.registry.List() {
+	for _, proj := range svc.registry.List() {
 		addRoot(proj.Path)
 	}
 
-	if a.missions != nil {
-		for _, m := range a.missions.List(mission.Filter{}) {
+	if svc.missions != nil {
+		for _, m := range svc.missions.List(mission.Filter{}) {
 			addRoot(m.Cwd)
 		}
 	}
 
-	if a.cfg.DataDir != "" {
-		addRoot(filepath.Join(a.cfg.DataDir, "attachments"))
-		addRoot(filepath.Join(a.cfg.DataDir, "scouts"))
-		addRoot(filepath.Join(a.cfg.DataDir, "missions"))
+	if svc.dataDir != "" {
+		addRoot(filepath.Join(svc.dataDir, "attachments"))
+		addRoot(filepath.Join(svc.dataDir, "scouts"))
+		addRoot(filepath.Join(svc.dataDir, "missions"))
 	}
 
 	return roots
 }
 
-func (a *App) verifyAllowedFilePath(candidate string) (string, string, bool) {
+func (svc *Service) verifyAllowedFilePath(candidate string) (string, string, bool) {
 	realPath, err := filepath.EvalSymlinks(candidate)
 	if err != nil {
 		return "", "", false
 	}
 
-	for _, root := range a.allowedWorkspaceRoots() {
+	for _, root := range svc.allowedWorkspaceRoots() {
 		if pathWithinRoot(realPath, root) {
 			return realPath, root, true
 		}
@@ -284,9 +286,9 @@ func (a *App) verifyAllowedFilePath(candidate string) (string, string, bool) {
 	return "", "", false
 }
 
-func (a *App) resolveSearchRoot(projectSlug, cwdParam string) (string, bool) {
+func (svc *Service) resolveSearchRoot(projectSlug, cwdParam string) (string, bool) {
 	if projectSlug != "" {
-		if proj, err := a.registry.Get(projectSlug); err == nil && proj.Path != "" {
+		if proj, err := svc.registry.Get(projectSlug); err == nil && proj.Path != "" {
 			if realRoot, err := filepath.EvalSymlinks(proj.Path); err == nil {
 				return realRoot, true
 			}
@@ -294,14 +296,14 @@ func (a *App) resolveSearchRoot(projectSlug, cwdParam string) (string, bool) {
 	}
 
 	if cwdParam != "" {
-		if realCwd, _, ok := a.verifyAllowedFilePath(cwdParam); ok {
+		if realCwd, _, ok := svc.verifyAllowedFilePath(cwdParam); ok {
 			if info, err := os.Stat(realCwd); err == nil && info.IsDir() { //nolint:gosec // realCwd verified within allowed workspace roots
 				return realCwd, true
 			}
 		}
 	}
 
-	projects := a.registry.List()
+	projects := svc.registry.List()
 	if len(projects) == 1 && projects[0].Path != "" {
 		if realRoot, err := filepath.EvalSymlinks(projects[0].Path); err == nil {
 			return realRoot, true

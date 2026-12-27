@@ -1,4 +1,4 @@
-package app
+package workspace
 
 import (
 	"context"
@@ -14,22 +14,22 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 )
 
-// lastLookAtChanges records what a mission changed while its files are still there. The
+// LastLookAtChanges records what a mission changed while its files are still there. The
 // removal goes on when the page is closed, and so does the look before it.
-func (a *App) lastLookAtChanges(ctx context.Context, mission api.MissionView) {
+func (svc *Service) LastLookAtChanges(ctx context.Context, mission api.MissionView) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), missionChangesTimeout)
 	defer cancel()
 
-	if _, err := a.recordChanges.Current(ctx, mission); err != nil && !errors.Is(err, recordchanges.ErrNoRecord) {
-		a.logger.WarnContext(ctx, "mission changes: the last look before the removal failed", "mission_id", mission.MissionID, "err", err)
+	if _, err := svc.recordChanges.Current(ctx, mission); err != nil && !errors.Is(err, recordchanges.ErrNoRecord) {
+		svc.logger.WarnContext(ctx, "mission changes: the last look before the removal failed", "mission_id", mission.MissionID, "err", err)
 	}
 }
 
 // missionRepo opens the repository that the mission works in. When the mission's own
 // directory is gone its commits are read from the project's repository, and no file on
 // disk is.
-func (a *App) missionRepo(ctx context.Context, mission api.MissionView) (missionRepo, error) {
-	if workdir, ok := a.missionWorkdir(mission); ok {
+func (svc *Service) missionRepo(ctx context.Context, mission api.MissionView) (missionRepo, error) {
+	if workdir, ok := svc.MissionWorkdir(mission); ok {
 		return openMissionRepo(ctx, workdir)
 	}
 
@@ -38,7 +38,7 @@ func (a *App) missionRepo(ctx context.Context, mission api.MissionView) (mission
 		return missionRepo{}, errMissionNoWorkdir
 	}
 
-	project, ok := a.missionWorkdir(api.MissionView{Project: mission.Project})
+	project, ok := svc.MissionWorkdir(api.MissionView{Project: mission.Project})
 	if !ok {
 		return missionRepo{}, errMissionNoWorkdir
 	}

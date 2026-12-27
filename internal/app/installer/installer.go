@@ -1,4 +1,7 @@
-package app
+// Package installer serves the project install routes: the folder picker, the
+// install of the agent hooks and skills, and the workflow-skill sync. It was
+// split out of internal/app (INK-53).
+package installer
 
 import (
 	"bytes"
@@ -6,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -19,13 +24,48 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	"github.com/mkubasz/agentink/internal/specflow/syncskills"
+	"github.com/mkubasz/agentink/internal/specflow/syncworkspace"
 )
 
 const folderPickerTimeout = 2 * time.Minute
 
-func (a *App) handlePickFolder(w http.ResponseWriter, r *http.Request) {
+var (
+	errProjectNotFound = errors.New("project or working directory not found")
+	safeFilenameRE     = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+)
+
+// Deps are what the Installer reads; internal/app owns them.
+type Deps struct {
+	Registry *projdomain.Registry
+	Scanner  *syncworkspace.Scanner
+	Library  *workflowkit.WorkflowLibrary
+	InkBin   func() string // the agentink-cli to put in a hook, or empty
+	Logger   *slog.Logger
+}
+
+// Installer answers the project install routes.
+type Installer struct {
+	registry    *projdomain.Registry
+	scanner     *syncworkspace.Scanner
+	workflowLib *workflowkit.WorkflowLibrary
+	inkBin      func() string
+	logger      *slog.Logger
+}
+
+// New builds an empty Installer so its handlers can be mounted before the
+// registry and the scanner exist; Attach fills it in.
+func New() *Installer { return &Installer{} }
+
+// Attach gives the Installer what it reads, before the first request.
+func (in *Installer) Attach(d Deps) {
+	in.registry, in.scanner, in.workflowLib, in.inkBin, in.logger = d.Registry, d.Scanner, d.Library, d.InkBin, d.Logger
+}
+
+// HandlePickFolder serves POST /v1/system/pick-folder: the native folder picker.
+func (in *Installer) HandlePickFolder(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), folderPickerTimeout)
 	defer cancel()
 
@@ -45,7 +85,8 @@ func (a *App) handlePickFolder(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, inspectProjectFolder(picked))
 }
 
-func (a *App) handleInstallProject(w http.ResponseWriter, r *http.Request) {
+// HandleInstallProject installs the agent hooks and skills into a registered project.
+func (in *Installer) HandleInstallProject(w http.ResponseWriter, r *http.Request) {
 	slug := strings.TrimSpace(r.PathValue("slug"))
 	if slug == "" {
 		httpapi.WriteError(w, http.StatusBadRequest, errors.New("project slug is required"))
@@ -53,7 +94,7 @@ func (a *App) handleInstallProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proj, err := a.registry.Get(slug)
+	proj, err := in.registry.Get(slug)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusNotFound, errProjectNotFound)
 
@@ -101,29 +142,29 @@ func (a *App) handleInstallProject(w http.ResponseWriter, r *http.Request) {
 		resp.SkillsChanged = changed
 		resp.Targets = targets
 
-		a.installAgyProjectHooks(proj)
+		in.installAgyProjectHooks(proj)
 	}
 
-	_ = a.scanner.ScanProject(r.Context(), proj)
+	_ = in.scanner.ScanProject(r.Context(), proj)
 
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
 // installAgyProjectHooks is best effort: without the hooks the project still
 // works and only misses agy's activity timeline.
-func (a *App) installAgyProjectHooks(proj api.Project) {
-	inkBin := a.inkBin()
+func (in *Installer) installAgyProjectHooks(proj api.Project) {
+	inkBin := in.inkBin()
 	if inkBin == "" {
 		return
 	}
 
 	if _, err := observed.InstallAgyProjectHooks(proj.Path, inkBin, false); err != nil {
-		a.logger.Warn("install project: agy hooks failed", "project", proj.Slug, "err", err)
+		in.logger.Warn("install project: agy hooks failed", "project", proj.Slug, "err", err)
 
 		return
 	}
 
-	_ = gitworktree.Exclude(proj.Path, agyHooksPath)
+	_ = gitworktree.Exclude(proj.Path, observed.AgyHooksPath)
 }
 
 func decodeInstallProjectRequest(r *http.Request) (api.InstallProjectRequest, error) {
@@ -160,7 +201,8 @@ func ensureProjectSpecsDir(proj api.Project) (bool, error) {
 	return true, nil
 }
 
-func (a *App) handleSyncProjectWorkflowSkills(w http.ResponseWriter, r *http.Request) {
+// HandleSyncProjectWorkflowSkills writes the workflow skills of a preset or the embedded set into a project.
+func (in *Installer) HandleSyncProjectWorkflowSkills(w http.ResponseWriter, r *http.Request) {
 	slug := strings.TrimSpace(r.PathValue("slug"))
 	if slug == "" {
 		httpapi.WriteError(w, http.StatusBadRequest, errors.New("project slug is required"))
@@ -168,7 +210,7 @@ func (a *App) handleSyncProjectWorkflowSkills(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	proj, err := a.registry.Get(slug)
+	proj, err := in.registry.Get(slug)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusNotFound, errProjectNotFound)
 
@@ -190,7 +232,7 @@ func (a *App) handleSyncProjectWorkflowSkills(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	srcFS, sourceLabel, workflowID, statusCode, resolveErr := a.resolveProjectSkillSyncSource(proj.Path, req)
+	srcFS, sourceLabel, workflowID, statusCode, resolveErr := in.resolveProjectSkillSyncSource(proj.Path, req)
 	if resolveErr != nil {
 		httpapi.WriteError(w, statusCode, resolveErr)
 
@@ -220,7 +262,7 @@ func (a *App) handleSyncProjectWorkflowSkills(w http.ResponseWriter, r *http.Req
 		targets = append(targets, t.Agent)
 	}
 
-	_ = a.scanner.ScanProject(r.Context(), proj)
+	_ = in.scanner.ScanProject(r.Context(), proj)
 
 	httpapi.WriteJSON(w, http.StatusOK, api.SyncWorkflowSkillsResponse{
 		Project:     proj.Slug,
@@ -231,7 +273,7 @@ func (a *App) handleSyncProjectWorkflowSkills(w http.ResponseWriter, r *http.Req
 	})
 }
 
-func (a *App) resolveProjectSkillSyncSource(projectPath string, req api.SyncWorkflowSkillsRequest) (fs.FS, string, string, int, error) {
+func (in *Installer) resolveProjectSkillSyncSource(projectPath string, req api.SyncWorkflowSkillsRequest) (fs.FS, string, string, int, error) {
 	baseFS, err := agentink.EmbeddedSkillsFS()
 	if err != nil {
 		return nil, "", "", http.StatusInternalServerError, err
@@ -242,7 +284,7 @@ func (a *App) resolveProjectSkillSyncSource(projectPath string, req api.SyncWork
 	}
 
 	if pid := strings.TrimSpace(req.PresetID); pid != "" {
-		preset, pErr := a.workflowLib.Get(pid)
+		preset, pErr := in.workflowLib.Get(pid)
 		if pErr != nil {
 			return nil, "", "", http.StatusNotFound, pErr
 		}

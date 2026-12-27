@@ -1,4 +1,4 @@
-package app
+package workspace
 
 import (
 	"cmp"
@@ -58,16 +58,16 @@ type moduleLine struct {
 	under int
 }
 
-// moduleContext describes the project's marked modules, and the paths in other
+// ModuleContext describes the project's marked modules, and the paths in other
 // projects they depend on, for a mission prompt. It never fails: what cannot be
 // read in time is left out and named in the warnings.
-func (a *App) moduleContext(ctx context.Context, project string) profiles.ModuleContext {
-	modules := markedModules(a.modules.Get(project).Modules)
+func (svc *Service) ModuleContext(ctx context.Context, project string) profiles.ModuleContext {
+	modules := markedModules(svc.modules.Get(project).Modules)
 	if len(modules) == 0 {
 		return profiles.ModuleContext{}
 	}
 
-	suppliers, warnings := a.readSuppliers(ctx, modules)
+	suppliers, warnings := svc.readSuppliers(ctx, modules)
 	full, cut := moduleBlock(project, moduleLines(modules, suppliers))
 
 	// A machine has no map to print, and the folders of other projects are here.
@@ -256,7 +256,7 @@ type supplierView struct {
 
 // readSuppliers looks for the paths the modules depend on, and reads what goes
 // on in the first maxSuppliersRead of them.
-func (a *App) readSuppliers(ctx context.Context, modules []api.ProjectModule) (map[supplierKey]supplierView, []string) {
+func (svc *Service) readSuppliers(ctx context.Context, modules []api.ProjectModule) (map[supplierKey]supplierView, []string) {
 	views := map[supplierKey]supplierView{}
 
 	var (
@@ -271,7 +271,7 @@ func (a *App) readSuppliers(ctx context.Context, modules []api.ProjectModule) (m
 				continue
 			}
 
-			proj, err := a.registry.Get(d.Project)
+			proj, err := svc.registry.Get(d.Project)
 			if err != nil {
 				views[key] = supplierView{}
 				warnings = appendNew(warnings, fmt.Sprintf("module map: project %s is not registered", d.Project))
@@ -284,7 +284,7 @@ func (a *App) readSuppliers(ctx context.Context, modules []api.ProjectModule) (m
 		}
 	}
 
-	for source, log := range a.suppliers.read(ctx, sources) {
+	for source, log := range svc.suppliers.read(ctx, sources) {
 		view := supplierView{missing: log.missing}
 
 		// Only a path that was found inside the project is one to read.
@@ -297,7 +297,7 @@ func (a *App) readSuppliers(ctx context.Context, modules []api.ProjectModule) (m
 		}
 
 		if source.closely {
-			if specs := a.openSpecsNaming(source.supplierKey); specs != "" {
+			if specs := svc.openSpecsNaming(source.supplierKey); specs != "" {
 				view.details = append(view.details, "Open specs there that name it: "+specs)
 			}
 		}
@@ -324,13 +324,13 @@ func appendNew(list []string, s string) []string {
 
 // openSpecsNaming lists the specs of the project that are in progress or
 // blocked and whose text names the path.
-func (a *App) openSpecsNaming(key supplierKey) string {
-	open := slices.DeleteFunc(a.specstore.ListSpecs(specdomain.SpecFilter{Project: key.project}), func(s api.SpecSummary) bool {
+func (svc *Service) openSpecsNaming(key supplierKey) string {
+	open := slices.DeleteFunc(svc.specstore.ListSpecs(specdomain.SpecFilter{Project: key.project}), func(s api.SpecSummary) bool {
 		if s.Status != "doing" && s.Status != "blocked" {
 			return true
 		}
 
-		spec, ok := a.specstore.GetSpec(key.project, s.ID)
+		spec, ok := svc.specstore.GetSpec(key.project, s.ID)
 
 		return !ok || !namesPath(spec.AgentContext.RawMarkdown, key.path)
 	})

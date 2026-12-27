@@ -1,4 +1,4 @@
-package app
+package workspace
 
 import (
 	"bufio"
@@ -21,9 +21,9 @@ const (
 	maxShippedTitle   = 200
 )
 
-// handleShippedModules serves GET /v1/projects/{slug}/modules/shipped.
-func (a *App) handleShippedModules(w http.ResponseWriter, r *http.Request) {
-	proj, err := a.registry.Get(r.PathValue("slug"))
+// HandleShippedModules serves GET /v1/projects/{slug}/modules/shipped.
+func (svc *Service) HandleShippedModules(w http.ResponseWriter, r *http.Request) {
+	proj, err := svc.registry.Get(r.PathValue("slug"))
 	if errors.Is(err, projdomain.ErrNotFound) {
 		httpapi.WriteError(w, http.StatusNotFound, err)
 
@@ -39,7 +39,7 @@ func (a *App) handleShippedModules(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), shippedTimeout)
 	defer cancel()
 
-	httpapi.WriteJSON(w, http.StatusOK, shippedModules(ctx, proj.Path, a.modules.Get(proj.Slug)))
+	httpapi.WriteJSON(w, http.StatusOK, shippedModules(ctx, proj.Path, svc.modules.Get(proj.Slug)))
 }
 
 // shippedModules reads the critical commits of the production ref from the

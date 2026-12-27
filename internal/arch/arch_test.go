@@ -89,11 +89,11 @@ func allowed(pkgDir, imp string) bool {
 	target := strings.TrimPrefix(imp, module)
 	parts := strings.Split(pkgDir, "/")
 
-	switch parts[1] {
-	case "app", "arch":
-		return true // the composition root wires everything
-	case "platform":
-		return sharedTarget(target)
+	// An internal/app/<topic> package (INK-53) is a leaf under the composition
+	// root: it never imports internal/app or a sibling topic, so no cycle can
+	// grow back into the root.
+	if ok, decided := treeMayImport(parts, target); decided {
+		return ok
 	}
 
 	if parts[1] == "daemon" && !sharedTarget(target) {
@@ -121,6 +121,30 @@ func allowed(pkgDir, imp string) bool {
 	}
 
 	return false
+}
+
+// appRoot is the composition root; its topic packages are leaves beneath it.
+const appRoot = "internal/app"
+
+// appTopicMayImport: a topic package imports neither the root nor a sibling.
+func appTopicMayImport(target string) bool {
+	return target != appRoot && !strings.HasPrefix(target, appRoot+"/")
+}
+
+// treeMayImport decides for the trees that are no context: the composition root
+// (which wires everything, its topic packages being leaves), the arch tests and
+// the platform. decided is false for a context's package.
+func treeMayImport(parts []string, target string) (ok, decided bool) {
+	switch parts[1] {
+	case "app":
+		return len(parts) == 2 || appTopicMayImport(target), true
+	case "arch":
+		return true, true
+	case "platform":
+		return sharedTarget(target), true
+	}
+
+	return false, false
 }
 
 // sharedTarget: the contracts and the platform are open to every package.
@@ -259,7 +283,11 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"branch to hosts domain":     {sliceRelayBranch, module + "internal/hosts/domain", true},
 		"branch to agents domain":    {sliceRelayBranch, module + agentsDomain + "/runtime", false},
 		"branch to dispatch":         {sliceRelayBranch, module + "internal/agents/dispatchmission", false},
-		"app to everything":          {"internal/app", module + sliceAskQuestion, true},
+		"app to everything":          {appRoot, module + sliceAskQuestion, true},
+		"app to its topic package":   {appRoot, module + "internal/app/workspace", true},
+		"topic to a context":         {"internal/app/workspace", module + "internal/projects/domain", true},
+		"topic to the root":          {appRoot + "/workspace", module + appRoot, false},
+		"topic to a sibling topic":   {"internal/app/workspace", module + "internal/app/resume", false},
 		// INK-53 phase 1: a context's module wires its own slices and nothing else.
 		"module to own slice":           {inboxModule, module + sliceAskQuestion, true},
 		"module to own domain":          {inboxModule, module + "internal/inbox/domain", true},

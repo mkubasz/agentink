@@ -1,4 +1,4 @@
-package app
+package workspace
 
 import (
 	"context"
@@ -54,13 +54,13 @@ func placeComments(open *api.MissionReview, name string, file *api.FileContentRe
 
 // placeCommentsOnDisk is placeComments for a file on disk at path. One that is
 // not in the mission's repository has no comments.
-func (a *App) placeCommentsOnDisk(ctx context.Context, missionID, path string, file *api.FileContentResponse) {
-	mission, ok := a.missions.Get(missionID)
+func (svc *Service) placeCommentsOnDisk(ctx context.Context, missionID, path string, file *api.FileContentResponse) {
+	mission, ok := svc.missions.Get(missionID)
 	if !ok {
 		return
 	}
 
-	open := a.reviews.Of(missionID).Open
+	open := svc.reviews.Of(missionID).Open
 	if open == nil {
 		return
 	}
@@ -68,7 +68,7 @@ func (a *App) placeCommentsOnDisk(ctx context.Context, missionID, path string, f
 	ctx, cancel := context.WithTimeout(ctx, gitDiffTimeout)
 	defer cancel()
 
-	if repo, err := a.missionRepo(ctx, mission); err == nil {
+	if repo, err := svc.missionRepo(ctx, mission); err == nil {
 		placeComments(open, repo.relative(path, mission.Cwd), file)
 	}
 }

@@ -1,4 +1,4 @@
-package app
+package workspace
 
 import (
 	"context"
@@ -23,10 +23,10 @@ var (
 // handleGetFileAtCommit serves GET /v1/files/content?at=: the new side of a
 // mission's file that is not the one on disk. Only what the list of the mission's
 // changes names is read, so it opens no other part of the repository's history.
-func (a *App) handleGetFileAtCommit(w http.ResponseWriter, r *http.Request, at, base string) {
+func (svc *Service) handleGetFileAtCommit(w http.ResponseWriter, r *http.Request, at, base string) {
 	query := r.URL.Query()
 
-	mission, ok := a.missions.Get(strings.TrimSpace(query.Get("mission")))
+	mission, ok := svc.missions.Get(strings.TrimSpace(query.Get("mission")))
 	if !ok || mission.Host != "" || !commitHashRe.MatchString(at) {
 		httpapi.WriteError(w, http.StatusBadRequest, errBadFileCommit)
 
@@ -36,7 +36,7 @@ func (a *App) handleGetFileAtCommit(w http.ResponseWriter, r *http.Request, at, 
 	ctx, cancel := context.WithTimeout(r.Context(), gitDiffTimeout)
 	defer cancel()
 
-	repo, file, err := a.namedFile(ctx, mission, strings.TrimSpace(query.Get("path")), at)
+	repo, file, err := svc.namedFile(ctx, mission, strings.TrimSpace(query.Get("path")), at)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 
@@ -76,23 +76,23 @@ func (a *App) handleGetFileAtCommit(w http.ResponseWriter, r *http.Request, at, 
 	}
 
 	nameSides(&resp)
-	placeComments(a.reviews.Of(mission.MissionID).Open, file, &resp)
+	placeComments(svc.reviews.Of(mission.MissionID).Open, file, &resp)
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
 // namedFile is the file's path in the mission's repository, when the list of its
 // changes names the commit for it.
-func (a *App) namedFile(ctx context.Context, mission api.MissionView, name, at string) (missionRepo, string, error) {
-	repo, err := a.missionRepo(ctx, mission)
+func (svc *Service) namedFile(ctx context.Context, mission api.MissionView, name, at string) (missionRepo, string, error) {
+	repo, err := svc.missionRepo(ctx, mission)
 	if err != nil {
 		return missionRepo{}, "", err
 	}
 
 	// With its record deleted the list comes from the repository alone, and so
 	// does what it names.
-	log, err := a.recordChanges.Kept(mission)
+	log, err := svc.recordChanges.Kept(mission)
 	if errors.Is(err, recordchanges.ErrNoRecord) {
-		log, err = a.recordChanges.Current(ctx, mission)
+		log, err = svc.recordChanges.Current(ctx, mission)
 	}
 
 	switch {

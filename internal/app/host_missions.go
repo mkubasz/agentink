@@ -147,9 +147,10 @@ func refusedItem(reason string) (hostlink.Outcome, error) {
 // What a machine says of a mission's directory goes into commands later, so only the
 // characters that a machine itself allows are let in.
 var (
-	sessionIDRe = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]{0,127})?$`)
-	remoteDirRe = regexp.MustCompile(`^/[A-Za-z0-9._/-]*$`)
-	hostStates  = []string{
+	sessionIDRe  = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]{0,127})?$`)
+	remoteDirRe  = regexp.MustCompile(`^/[A-Za-z0-9._/-]*$`)
+	hostCommitRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+	hostStates   = []string{
 		mission.MissionStatusLaunching, mission.MissionStatusRunning, mission.MissionStatusFinished,
 		mission.MissionStatusFailed, mission.MissionStatusStopped,
 	}
@@ -173,7 +174,7 @@ func (a *App) takeHostMission(ctx context.Context, host string, it hostlink.Item
 		return refusedItem("not a state of a mission: " + hostlink.OneLine(r.Status, maxHostNote))
 	case len(r.RemoteDir) > maxRemoteDir, r.RemoteDir != "" && (!remoteDirRe.MatchString(r.RemoteDir) || path.Clean(r.RemoteDir) != r.RemoteDir):
 		return refusedItem("not a directory the hub can use")
-	case r.StartCommit != "" && !commitHashRe.MatchString(r.StartCommit):
+	case r.StartCommit != "" && !hostCommitRe.MatchString(r.StartCommit):
 		return refusedItem("not a commit")
 	}
 

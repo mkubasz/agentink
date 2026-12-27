@@ -262,3 +262,39 @@ they must stay in the platform (shared value types). A per-context package would
 rule that a DTO package shared by several contexts lives in `platform`. Within one package the split is
 mechanical: no import changed, and `TestTypes_Golden` (`platform/api/testdata/types.golden.json`, every
 type marshaled empty and filled) plus the route and SSE goldens prove the JSON is byte-identical.
+
+## App root split (INK-53 follow-up)
+
+`internal/app` was 6,525 non-test lines against a ceiling of 3,000. The non-wiring logic moved into leaf
+packages under `internal/app/`, with no change in behaviour: `TestRoutes_Golden`, the SSE type golden and
+the app's own black-box tests run unchanged, because those tests drive the hub through `app.New`. `internal/app`
+is now 2,695 lines and its size exception is removed.
+
+| Package | Non-test lines | What moved |
+|---|---|---|
+| `internal/app` | 2,695 | `New`, `wire`, routes, lifecycle, host and orders/knowledge wiring, delivery routes |
+| `internal/app/workspace` | 2,911 | file viewer and search, attachments, mission changes and git views, module marks, shipped modules, module context |
+| `internal/app/installer` | 454 | project folder picker, install, workflow-skill sync |
+| `internal/app/resume` | 232 | the mission resume page |
+| `internal/app/scoutlauncher` | 220 | the Scout launcher adapter over the agent runtime |
+| `internal/app/runtimenotify` | 175 | the throttled `MissionRuntimeUpdated` SSE nudge |
+| `internal/agents/domain/observed` | `agy_hooks.go` | `EnsureAgyHooks`, `AgyHooksPath` (moved from `app`: one writer for agy's hooks file) |
+
+Rules: a topic package is a leaf. It imports the contexts and the platform, never `internal/app` and never a
+sibling topic (`TestArch_RejectsACrossContextImport` has the cases). `app` builds each one and mounts its
+handlers.
+
+Why the exported names exist:
+
+- `workspace.New()` plus `Attach(Deps)` and `UseRecordChanges`, and the same `New()` plus `Attach` in `installer`
+  and `resume`: the routes are mounted while `App` is being built, before the registry, the scanner, the
+  activity store and the delivery worker exist. A method value of an empty service is bound first and the
+  stores are attached when they exist. `UseRecordChanges` exists because `recordchanges` is built from
+  `workspace.MissionWorkdir`, which in turn is needed by it.
+- `workspace.Handle*`, `MissionWorkdir`, `LastLookAtChanges`, `ModuleContext`: the handlers and callbacks `app`
+  hands to the agents, projects and dispatch modules.
+- `workspace.SetTimeouts`, `SetSupplierClock`, `SetSupplierLimit`: the git timeouts were package variables that
+  `export_test.go` changed; they are now set through these test-only entry points.
+- `scoutlauncher.Lazy` resolves the runtime on each call (the scout module is built before the runtime);
+  `scoutlauncher.New` is the fixed form that tests use.
+- `runtimenotify.Notifier` (`Notify`, `Close`): the throttle state left `App`, so `App` keeps no mutex.

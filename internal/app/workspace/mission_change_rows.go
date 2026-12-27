@@ -1,4 +1,4 @@
-package app
+package workspace
 
 import (
 	"cmp"
@@ -27,7 +27,7 @@ const (
 
 // missionChanges is the list as the record of the mission's folder has it. A
 // mission from before the hub kept one gets the comparison of that time.
-func (a *App) missionChanges(ctx context.Context, repo missionRepo, mission api.MissionView) (api.MissionChangesResponse, error) {
+func (svc *Service) missionChanges(ctx context.Context, repo missionRepo, mission api.MissionView) (api.MissionChangesResponse, error) {
 	resp := api.MissionChangesResponse{Root: repo.Root, Base: missionChangesBase, BaseCommit: repo.head}
 
 	if mission.StartedAt == nil || recordchanges.Unmade(mission) {
@@ -40,12 +40,12 @@ func (a *App) missionChanges(ctx context.Context, repo missionRepo, mission api.
 	looking, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
 
-	log, err := a.recordChanges.Current(looking, mission)
+	log, err := svc.recordChanges.Current(looking, mission)
 	if errors.Is(err, recordchanges.ErrNoRecord) {
-		err = a.changesWithoutStart(ctx, repo, mission, &resp)
+		err = svc.changesWithoutStart(ctx, repo, mission, &resp)
 	} else {
 		if err != nil {
-			a.logger.WarnContext(ctx, "mission changes: the last look failed", "mission_id", mission.MissionID, "err", err)
+			svc.logger.WarnContext(ctx, "mission changes: the last look failed", "mission_id", mission.MissionID, "err", err)
 
 			log.Incomplete = true
 		}
@@ -61,7 +61,7 @@ func (a *App) missionChanges(ctx context.Context, repo missionRepo, mission api.
 		resp.Notes = append(resp.Notes, noteDirGone)
 	}
 
-	finishMissionChanges(ctx, &resp, a.moduleMarks(ctx, repo, mission.Project))
+	finishMissionChanges(ctx, &resp, svc.moduleMarks(ctx, repo, mission.Project))
 
 	return resp, nil
 }
@@ -201,14 +201,14 @@ func recordedRows(repo missionRepo, versions missionVersions, log *telemetry.Cha
 // branch had when the mission was created, with the files that differ from HEAD
 // (INK-17, D12). Only a file tool names its file, so what a shell command wrote is
 // among the rest.
-func (a *App) changesWithoutStart(ctx context.Context, repo missionRepo, mission api.MissionView, resp *api.MissionChangesResponse) error {
+func (svc *Service) changesWithoutStart(ctx context.Context, repo missionRepo, mission api.MissionView, resp *api.MissionChangesResponse) error {
 	resp.Notes = append(resp.Notes, noteNoStart)
 
 	if repo.dirGone {
 		return nil // what the project's folder holds is not the mission's
 	}
 
-	records, err := a.activity.All(mission.MissionID)
+	records, err := svc.activity.All(mission.MissionID)
 	if err != nil && !errors.Is(err, activitylog.ErrNotFound) {
 		return fmt.Errorf("app: %w", err)
 	}
