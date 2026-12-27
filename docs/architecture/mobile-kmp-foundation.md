@@ -55,6 +55,18 @@ mobile/
 └── xcode-stand-in.sh                # Command-Line-Tools-only macOS stand-in for KMP macOS tests
 ```
 
+### Layering and generated inputs (INK-64, ADR 0062)
+- `:core` has no UI or Android dependency and `commonMain` imports no platform API (`android.*`, `androidx.*`, `platform.*`,
+  `java.*`); platform code lives in `androidMain` / `appleMain` / `linuxMain` behind `expect/actual`. The Gradle task
+  `:core:checkCoreLayering` enforces both and runs before every test task. `SwiftFacade.kt` lives in `appleMain`.
+- Colour tokens are generated: `AgentInkTokens.kt` / `AgentInkTokens.swift` come from `desktop/ui/assets/styles/00-tokens.css`
+  (`just tokens` in the main repository) and are never edited by hand; `just mobile-tokens-check` compares them with
+  `contracts/tokens/`.
+- The navigation model is `contracts/navigation.json`; `NavigationContractTest` fails when the Compose catalog drifts from it.
+  The hub status fixture `contracts/examples/hub-status/status.json` is decoded by `HubContractFixtureTest`.
+- The native draft screens stay frozen until the tablet wrapper (INK-62) is decided; no new native screen for something the
+  web UI already shows (ADR 0061).
+
 ### Dependency Rules
 - `:core` depends on **no** Android UI or provider module; it owns multiplatform networking, contracts, and domain
   logic (`commonMain`). Both `android/` and `ios/` depend on `core/`, never the other way round, and `android/`

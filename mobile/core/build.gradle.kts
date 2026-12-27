@@ -56,7 +56,7 @@ skie {
 }
 
 val checkSwiftErrors = tasks.register("checkSwiftErrors") {
-    val swiftEntry = layout.projectDirectory.file("src/commonMain/kotlin/dev/agentink/shared/SwiftFacade.kt")
+    val swiftEntry = layout.projectDirectory.file("src/appleMain/kotlin/dev/agentink/shared/SwiftFacade.kt")
     inputs.file(swiftEntry)
     doLast {
         val lines = swiftEntry.asFile.readLines().map(String::trim)
@@ -78,6 +78,35 @@ val checkSwiftErrors = tasks.register("checkSwiftErrors") {
 
 tasks.withType<KotlinNativeCompile>().configureEach {
     dependsOn(checkSwiftErrors)
+}
+
+// Layering of the shared core (INK-64, ADR 0062): no UI or Android framework in `core`, and no
+// platform API in `commonMain`. Platform code belongs in androidMain / appleMain / linuxMain.
+val checkCoreLayering = tasks.register("checkCoreLayering") {
+    val common = layout.projectDirectory.dir("src/commonMain")
+    val buildScript = layout.projectDirectory.file("build.gradle.kts")
+    inputs.dir(common)
+    inputs.file(buildScript)
+    doLast {
+        val forbiddenImports = Regex("""^import (android\.|androidx\.|platform\.|java\.|javax\.|kotlinx\.cinterop|swiftui|UIKit)""")
+        val offenders = common.asFile.walkTopDown().filter { it.isFile && it.extension == "kt" }.flatMap { file ->
+            file.readLines().filter { forbiddenImports.containsMatchIn(it.trim()) }.map { "${file.name}: ${it.trim()}" }
+        }.toList()
+        check(offenders.isEmpty()) { "commonMain must not import platform APIs; use expect/actual: $offenders" }
+
+        val uiDependencies = buildScript.asFile.readLines().map(String::trim)
+            .filter { line -> listOf("api(", "implementation(", "compileOnly(", "runtimeOnly(").any(line::startsWith) }
+            .filter { it.contains("libs.androidx.compose") || it.contains("material3") || it.contains("project(\":android") }
+        check(uiDependencies.isEmpty()) { ":core must stay free of UI and Android modules: $uiDependencies" }
+    }
+}
+
+tasks.named("check") {
+    dependsOn(checkCoreLayering)
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(checkCoreLayering)
 }
 
 val xcframeworkSlices = mapOf(

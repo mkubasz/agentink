@@ -117,3 +117,10 @@ only on macOS. The evidence is in the build log: on Linux Gradle disables the Ap
   hardware, so it is not a supported route for this project.
 - **With the shared web UI (ADR 0061)** the iPad app is a thin wrapper, so the Mac-only part shrinks to building
   and signing that wrapper; the UI itself is developed and tested on Linux in a browser engine.
+
+## Layering and generated files (INK-64)
+
+`just mobile-check` also runs `:core:checkCoreLayering` (no platform imports in `commonMain`, no UI dependency in `:core`) and
+`just mobile-tokens-check` (the generated `AgentInkTokens.kt/.swift` must equal `contracts/tokens/`). To change a colour, edit
+`desktop/ui/assets/styles/00-tokens.css` and run `just tokens` in the main repository; do not edit the generated files.
+Apple-only code (`appleMain`, `appleTest`, `SwiftFacade`) cannot be compiled on Linux: it is checked on macOS only.
