@@ -212,7 +212,7 @@ fun AgentInkTabletApp(
                         title = "Mapa świata",
                         subtitle = "Wszystkie zarejestrowane osady projektów",
                         highlights = listOf(
-                            "agentink" to "1 aktywna misja · $openInboxCount otwarte decyzje · INK-49 & INK-50",
+                            "agentink" to "1 aktywna misja · $openInboxCount otwarte decyzje · INK-56 & INK-57",
                             "unbrainrot-app" to "Referencja wzorca tabletowego i e-ink (bez sprzężenia budowania)",
                             "aiwatcher" to "Aktywne specy badawcze i weryfikacyjne",
                         ),
@@ -230,7 +230,7 @@ fun AgentInkTabletApp(
                         title = "Graf wiedzy i pamięć decyzji",
                         subtitle = "Powiązane ADR-y, specy i utrwalone wzorce",
                         highlights = listOf(
-                            "ADR 0043 & ADR 0044" to "Fundament KMP/Android/iOS oraz tablet-only shell (≥7\" / sw600dp+).",
+                            "ADR 0059 & ADR 0060" to "Fundament KMP/Android/iOS oraz tablet-only shell (≥7\" / sw600dp+).",
                             "Leśny zielnik (DESIGN.md)" to "Spójna paleta, kroje Vollkorn + Nunito i reguły płaskiego e-ink.",
                         ),
                     )
@@ -239,7 +239,7 @@ fun AgentInkTabletApp(
                         title = "Plany bazowe",
                         subtitle = "Kolejki speców w docs/plans/",
                         highlights = listOf(
-                            "Mobile Tablet Client" to "INK-49 (fundament KMP) → INK-50 (draft menu ≥7\") → live sync z inkd",
+                            "Mobile Tablet Client" to "INK-56 (fundament KMP) → INK-57 (draft menu ≥7\") → live sync z inkd",
                         ),
                     )
                     AgentInkDestinationId.Settings.id -> SettingsDraftView(

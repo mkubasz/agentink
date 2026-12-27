@@ -25,7 +25,7 @@ object AgentInkNavGroups {
 }
 
 /**
- * Tablet-work-first destination catalog (INK-50 Q2 = A):
+ * Tablet-work-first destination catalog (INK-57 Q2 = A):
  * Work (Inbox, Board, Missions, Orders) · Realm (Village, World Map) ·
  * Resources (Scout, Knowledge, Plans) · Pinned Footer (Settings).
  */

@@ -204,7 +204,7 @@ fun TabletTopContextBar(
 }
 
 /**
- * Full adaptive tablet shell (`>= 7"`, `sw600dp+`) implementing ADR 0044:
+ * Full adaptive tablet shell (`>= 7"`, `sw600dp+`) implementing ADR 0060:
  * - Medium (`600–839dp`): compact vertical navigation rail + single-pane workspace
  * - Expanded (`840–1199dp`): compact vertical navigation rail + 2-pane workspace
  * - Large (`>= 1200dp`): permanent expanded navigation drawer + 2-pane workspace

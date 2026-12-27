@@ -6,7 +6,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Canonical Material 3 Large-Screen width classes for tablets 7 inches and larger (`>= 600dp`).
- * Phone form factors (`< 600dp`) are explicitly out of scope per ADR 0044.
+ * Phone form factors (`< 600dp`) are explicitly out of scope per ADR 0060.
  */
 enum class TabletWindowClass(
     val supportsTwoPane: Boolean,

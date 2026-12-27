@@ -92,7 +92,7 @@ data class DraftMission(
 fun sampleDraftDecisions(): List<DraftDecision> = listOf(
     DraftDecision(
         id = "q-ink50-1",
-        specId = "INK-50",
+        specId = "INK-57",
         project = "agentink",
         title = "Sposób przełączania między wąskim railem a szerokim panelem",
         summary = "Na tabletach 12\"–13,3\" (≥1200dp) menu otwiera się jako stały panel boczny z nagłówkami grup, a przycisk w nagłówku pozwala je zwinąć do wąskiego raila.",
@@ -112,7 +112,7 @@ fun sampleDraftDecisions(): List<DraftDecision> = listOf(
     ),
     DraftDecision(
         id = "q-ink49-2",
-        specId = "INK-49",
+        specId = "INK-56",
         project = "agentink",
         title = "Adres domyślny huba przy pierwszym uruchomieniu na tablecie",
         summary = "Klient KMP łączy się z inkd wyłącznie po HTTP (/v1/status, /healthz/live). W sieci domowej lub Tailscale adres bywa inny niż 127.0.0.1.",
@@ -155,22 +155,22 @@ fun sampleDraftDecisions(): List<DraftDecision> = listOf(
 
 fun sampleDraftSpecs(): List<DraftSpecCard> = listOf(
     DraftSpecCard(
-        id = "INK-50",
+        id = "INK-57",
         stage = "Developer",
         status = "doing",
         progress = "4/6",
         title = "Tablet navigation menu and adaptive shell draft (>= 7\")",
         summary = "Material 3 Adaptive rail + expandable drawer, Zen edge grip, Light/Night/E-Ink Monochrome themes, and 1/2-pane workspace drafts.",
-        adr = "ADR 0044",
+        adr = "ADR 0060",
     ),
     DraftSpecCard(
-        id = "INK-49",
+        id = "INK-56",
         stage = "QA",
         status = "doing",
         progress = "6/6",
         title = "Kotlin Multiplatform, Android, and iOS client foundation",
         summary = "Unified Gradle 9.9.2 workspace, KMP :shared Ktor client, Android :providers:* seam, and modular iPad SwiftPM package.",
-        adr = "ADR 0043",
+        adr = "ADR 0059",
     ),
     DraftSpecCard(
         id = "INK-48",
@@ -196,7 +196,7 @@ fun sampleDraftMissions(): List<DraftMission> = listOf(
     DraftMission(
         id = "01MAM1QQ",
         project = "agentink",
-        specId = "INK-50",
+        specId = "INK-57",
         title = "Draft menu tabletowego (≥7\") w stylu Leśnego zielnika",
         status = "running",
         workflow = "spec-flow-lean",
@@ -205,7 +205,7 @@ fun sampleDraftMissions(): List<DraftMission> = listOf(
     DraftMission(
         id = "01MAL9K4",
         project = "agentink",
-        specId = "INK-49",
+        specId = "INK-56",
         title = "Fundament KMP + Android + iOS z unbrainrot-app",
         status = "verified",
         workflow = "spec-flow-lean",

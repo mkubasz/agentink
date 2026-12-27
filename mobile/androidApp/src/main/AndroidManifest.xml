@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Tablet-only target: 7 inches and larger (smallestWidth >= 600dp, ADR 0044) -->
+    <!-- Tablet-only target: 7 inches and larger (smallestWidth >= 600dp, ADR 0060) -->
     <supports-screens
         android:smallScreens="false"
         android:normalScreens="false"
