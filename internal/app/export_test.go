@@ -7,9 +7,12 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/agents/domain/observed"
 	"github.com/mkubasz/agentink/internal/agents/domain/profiles"
 	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
+	"github.com/mkubasz/agentink/internal/app/scoutlauncher"
+	"github.com/mkubasz/agentink/internal/app/workspace"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -20,32 +23,31 @@ import (
 
 // The limits of git are for a person who waits. A test waits for the answer.
 func init() {
-	for _, limit := range []*time.Duration{
-		&missionChangesTimeout, &recordTimeout, &gitDiffTimeout, &shippedTimeout, &supplierReadTimeout,
-		&gitrepo.StateTimeout, &recordchanges.LookTimeout,
-	} {
+	workspace.SetTimeouts(time.Minute)
+
+	for _, limit := range []*time.Duration{&gitrepo.StateTimeout, &recordchanges.LookTimeout} {
 		*limit = time.Minute
 	}
 }
 
 // EnsureAgyHooks exposes the agy workspace writer to the external tests.
-var EnsureAgyHooks = ensureAgyHooks
+var EnsureAgyHooks = observed.EnsureAgyHooks
 
 // ObservedScoutLauncher is the Scout launcher the hub builds, over rt wrapped
 // as app.New wraps the Rex runtime (G8).
 func ObservedScoutLauncher(cfg config.Config, logger *slog.Logger, rt runtime.Runtime) scoutdomain.Launcher {
 	a := &App{cfg: cfg, logger: logger}
 
-	return scoutLauncherAdapter{enabled: true, profiles: profiles.DefaultProfilesCatalog(), runtime: a.observe(rt)}
+	return scoutlauncher.New(true, profiles.DefaultProfilesCatalog(), a.observe(rt))
 }
 
 // SetSupplierClock replaces the clock that ages the cached commits of other
 // projects; call it before the first preview.
-func SetSupplierClock(a *App, now func() time.Time) { a.suppliers.now = now }
+func SetSupplierClock(a *App, now func() time.Time) { a.workspace.SetSupplierClock(now) }
 
 // SetSupplierLimit replaces the time that a reading of other projects' commits may
 // take; call it before the first preview.
-func SetSupplierLimit(a *App, d time.Duration) { a.suppliers.limit = d }
+func SetSupplierLimit(a *App, d time.Duration) { a.workspace.SetSupplierLimit(d) }
 
 // BranchesOn says whether the hub runs the worker that takes machines' branches
 // to GitHub.
@@ -70,7 +72,7 @@ func (a *App) LookAgain(ctx context.Context, e eventlog.Envelope) error {
 // LastLook is the look before a mission's directory is removed.
 func (a *App) LastLook(ctx context.Context, missionID string) {
 	view, _ := a.missions.Get(missionID)
-	a.lastLookAtChanges(ctx, view)
+	a.workspace.LastLookAtChanges(ctx, view)
 }
 
 // HostLink lets a test queue a command as a launch does.

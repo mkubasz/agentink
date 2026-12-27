@@ -91,11 +91,11 @@ func allowed(pkgDir, imp string) bool {
 	target := strings.TrimPrefix(imp, module)
 	parts := strings.Split(pkgDir, "/")
 
-	switch parts[1] {
-	case "app", "arch":
-		return true // the composition root wires everything
-	case "platform":
-		return sharedTarget(target)
+	// An internal/app/<topic> package (INK-53) is a leaf under the composition
+	// root: it never imports internal/app or a sibling topic, so no cycle can
+	// grow back into the root.
+	if ok, decided := treeMayImport(parts, target); decided {
+		return ok
 	}
 
 	if ok, restricted := restrictedMayImport(parts[1], pkgDir, target); restricted {
@@ -123,6 +123,30 @@ func allowed(pkgDir, imp string) bool {
 	}
 
 	return false
+}
+
+// appRoot is the composition root; its topic packages are leaves beneath it.
+const appRoot = "internal/app"
+
+// appTopicMayImport: a topic package imports neither the root nor a sibling.
+func appTopicMayImport(target string) bool {
+	return target != appRoot && !strings.HasPrefix(target, appRoot+"/")
+}
+
+// treeMayImport decides for the trees that are no context: the composition root
+// (which wires everything, its topic packages being leaves), the arch tests and
+// the platform. decided is false for a context's package.
+func treeMayImport(parts []string, target string) (ok, decided bool) {
+	switch parts[1] {
+	case "app":
+		return len(parts) == 2 || appTopicMayImport(target), true
+	case "arch":
+		return true, true
+	case "platform":
+		return sharedTarget(target), true
+	}
+
+	return false, false
 }
 
 // sharedTarget: the contracts and the platform are open to every package.
@@ -300,12 +324,14 @@ var knowledgeDomainLayers = map[string][]string{
 	knowledgeDomain + "/report": {knowledgeDomain, knowledgeDomain + "/scope", knowledgeDomain + "/enrich"},
 }
 
-func TestArch_KnowledgeDomainLayers(t *testing.T) {
-	t.Parallel()
+// checkDomainLayers fails when a package of a layered domain imports a sibling
+// it may not (layers lists, for each package, the siblings it may import).
+func checkDomainLayers(t *testing.T, domain string, layers map[string][]string, label string) {
+	t.Helper()
 
 	root := filepath.Join("..", "..")
 
-	for pkg, may := range knowledgeDomainLayers {
+	for pkg, may := range layers {
 		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(pkg)))
 		if err != nil {
 			t.Fatal(err)
@@ -318,14 +344,20 @@ func TestArch_KnowledgeDomainLayers(t *testing.T) {
 
 			for _, imp := range imports(t, filepath.Join(root, filepath.FromSlash(pkg), e.Name())) {
 				target := strings.TrimPrefix(imp, module)
-				if !strings.HasPrefix(target, knowledgeDomain) || target == pkg || slices.Contains(may, target) {
+				if !strings.HasPrefix(target, domain) || target == pkg || slices.Contains(may, target) {
 					continue
 				}
 
-				t.Errorf("%s/%s imports %s: breaks the knowledge domain layering", pkg, e.Name(), target)
+				t.Errorf("%s/%s imports %s: breaks the %s domain layering", pkg, e.Name(), target, label)
 			}
 		}
 	}
+}
+
+func TestArch_KnowledgeDomainLayers(t *testing.T) {
+	t.Parallel()
+
+	checkDomainLayers(t, knowledgeDomain, knowledgeDomainLayers, "knowledge")
 }
 
 // stewardDomain is the steward context's domain root; its sub-packages are
@@ -343,27 +375,55 @@ var stewardDomainLayers = map[string][]string{
 func TestArch_StewardDomainLayers(t *testing.T) {
 	t.Parallel()
 
-	root := filepath.Join("..", "..")
+	checkDomainLayers(t, stewardDomain, stewardDomainLayers, "steward")
+}
 
-	for pkg, may := range stewardDomainLayers {
-		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(pkg)))
-		if err != nil {
-			t.Fatal(err)
+func TestArch_AppTopicPackages(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		pkg, imp string
+		ok       bool
+	}{
+		"app to everything":        {appRoot, module + sliceAskQuestion, true},
+		"app to its topic package": {appRoot, module + "internal/app/workspace", true},
+		"topic to a context":       {"internal/app/workspace", module + "internal/projects/domain", true},
+		"topic to the root":        {appRoot + "/workspace", module + appRoot, false},
+		"topic to a sibling topic": {"internal/app/workspace", module + "internal/app/resume", false},
+	}
+
+	for name, tc := range cases {
+		if got := allowed(tc.pkg, tc.imp); got != tc.ok {
+			t.Errorf("%s: allowed(%s, %s) = %v, want %v", name, tc.pkg, tc.imp, got, tc.ok)
 		}
+	}
+}
 
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
-				continue
-			}
+func TestArch_SandboxesImports(t *testing.T) {
+	t.Parallel()
 
-			for _, imp := range imports(t, filepath.Join(root, filepath.FromSlash(pkg), e.Name())) {
-				target := strings.TrimPrefix(imp, module)
-				if !strings.HasPrefix(target, stewardDomain) || target == pkg || slices.Contains(may, target) {
-					continue
-				}
+	cases := map[string]struct {
+		pkg, imp string
+		ok       bool
+	}{
+		// INK-50: drivers and state stores are adapters of the sandboxes
+		// domain; only the composition root picks one, and conformance runs
+		// on the ports alone.
+		"sandbox slice to domain":    {sliceCreateSandbox, module + sandboxesDomain, true},
+		"sandbox slice to a driver":  {sliceCreateSandbox, module + "internal/sandboxes/driver/fake", false},
+		"sandbox slice to a store":   {sliceCreateSandbox, module + "internal/sandboxes/statestore/memory", false},
+		"driver to sandboxes domain": {"internal/sandboxes/driver/fake", module + sandboxesDomain, true},
+		"driver to scout domain":     {"internal/sandboxes/driver/fake", module + "internal/scout/domain", false},
+		"store to a slice":           {"internal/sandboxes/statestore/memory", module + sliceCreateSandbox, false},
+		"conformance to a driver":    {"internal/sandboxes/conformance", module + "internal/sandboxes/driver/fake", false},
+		"conformance to contracts":   {"internal/sandboxes/conformance", module + "contracts", true},
+		"scout to sandboxes domain":  {"internal/scout/domain", module + sandboxesDomain, false},
+		"app to a sandbox driver":    {"internal/app", module + "internal/sandboxes/driver/fake", true},
+	}
 
-				t.Errorf("%s/%s imports %s: breaks the steward domain layering", pkg, e.Name(), target)
-			}
+	for name, tc := range cases {
+		if got := allowed(tc.pkg, tc.imp); got != tc.ok {
+			t.Errorf("%s: allowed(%s, %s) = %v, want %v", name, tc.pkg, tc.imp, got, tc.ok)
 		}
 	}
 }
@@ -437,7 +497,6 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"branch to hosts domain":     {sliceRelayBranch, module + "internal/hosts/domain", true},
 		"branch to agents domain":    {sliceRelayBranch, module + agentsDomain + "/runtime", false},
 		"branch to dispatch":         {sliceRelayBranch, module + sliceDispatch, false},
-		"app to everything":          {"internal/app", module + sliceAskQuestion, true},
 		// INK-53 phase 1: a context's module wires its own slices and nothing else.
 		"module to own slice":           {inboxModule, module + sliceAskQuestion, true},
 		"module to own domain":          {inboxModule, module + "internal/inbox/domain", true},
@@ -481,19 +540,6 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"worlds module to other ctx": {worldsModule, module + "internal/scout/domain", false},
 		"ink module to its slice":    {inkModule, module + "internal/ink/adddevice", true},
 		"ink module to other ctx":    {inkModule, module + "internal/pages/domain", false},
-		// INK-50: drivers and state stores are adapters of the sandboxes
-		// domain; only the composition root picks one, and conformance runs
-		// on the ports alone.
-		"sandbox slice to domain":    {sliceCreateSandbox, module + sandboxesDomain, true},
-		"sandbox slice to a driver":  {sliceCreateSandbox, module + "internal/sandboxes/driver/fake", false},
-		"sandbox slice to a store":   {sliceCreateSandbox, module + "internal/sandboxes/statestore/memory", false},
-		"driver to sandboxes domain": {"internal/sandboxes/driver/fake", module + sandboxesDomain, true},
-		"driver to scout domain":     {"internal/sandboxes/driver/fake", module + "internal/scout/domain", false},
-		"store to a slice":           {"internal/sandboxes/statestore/memory", module + sliceCreateSandbox, false},
-		"conformance to a driver":    {"internal/sandboxes/conformance", module + "internal/sandboxes/driver/fake", false},
-		"conformance to contracts":   {"internal/sandboxes/conformance", module + "contracts", true},
-		"scout to sandboxes domain":  {"internal/scout/domain", module + sandboxesDomain, false},
-		"app to a sandbox driver":    {"internal/app", module + "internal/sandboxes/driver/fake", true},
 	}
 
 	for name, tc := range cases {

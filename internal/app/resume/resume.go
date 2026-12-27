@@ -1,24 +1,56 @@
-package app
+// Package resume builds the mission resume page: what a mission did, what it
+// asked, and what it waits for. It was split out of internal/app (INK-53).
+package resume
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
-	"regexp"
 	"strings"
 
-	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/duckindex"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
 )
 
-var questionULIDRe = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
+// Deps are what the Service reads; internal/app owns them.
+type Deps struct {
+	Missions *mission.Missions
+	Activity *activitylog.Store
+	Duck     *duckindex.Index
+	Specs    *specdomain.Store
+	Logger   *slog.Logger
+	// CanRetry says whether a question's failed delivery has a target to wake.
+	CanRetry func(questionID string) bool
+}
 
-func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
+// Service answers GET /v1/missions/{id}/resume.
+type Service struct {
+	missions  *mission.Missions
+	activity  *activitylog.Store
+	duck      *duckindex.Index
+	specstore *specdomain.Store
+	logger    *slog.Logger
+	canRetry  func(questionID string) bool
+}
+
+// New builds an empty Service so the route can be mounted before the activity
+// store exists; Attach fills it in.
+func New() *Service { return &Service{} }
+
+// Attach gives the Service what it reads, before the first request.
+func (svc *Service) Attach(d Deps) {
+	svc.missions, svc.activity, svc.duck, svc.specstore, svc.logger = d.Missions, d.Activity, d.Duck, d.Specs, d.Logger
+	svc.canRetry = d.CanRetry
+}
+
+// HandleMissionResume serves GET /v1/missions/{id}/resume.
+func (svc *Service) HandleMissionResume(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		httpapi.WriteError(w, http.StatusBadRequest, errors.New("app: missing mission id"))
@@ -26,7 +58,7 @@ func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mission, ok := a.missions.Get(id)
+	mission, ok := svc.missions.Get(id)
 	if !ok {
 		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("app: unknown mission %q", id))
 
@@ -41,16 +73,16 @@ func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	allRecords, err := a.activity.All(id)
+	allRecords, err := svc.activity.All(id)
 	if err != nil && !errors.Is(err, activitylog.ErrNotFound) {
-		a.logger.Warn("session resume: read activity failed", "mission_id", id, "err", err)
+		svc.logger.Warn("session resume: read activity failed", "mission_id", id, "err", err)
 	}
 
 	whereLeftOff := summarizeMissionActivity(mission, allRecords)
 
-	linkedQs, err := a.duck.QueryMissionQuestions(r.Context(), mission.Project, mission.MissionID, rexBlock, mission.SpecID)
+	linkedQs, err := svc.duck.QueryMissionQuestions(r.Context(), mission.Project, mission.MissionID, rexBlock, mission.SpecID)
 	if err != nil {
-		a.logger.Warn("session resume: query mission questions failed", "mission_id", id, "err", err)
+		svc.logger.Warn("session resume: query mission questions failed", "mission_id", id, "err", err)
 
 		linkedQs = nil
 	}
@@ -58,7 +90,7 @@ func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
 	pending, answered := splitByPending(linkedQs)
 	for i := range answered {
 		if answered[i].Status == inboxdomain.StatusConfirmed && answered[i].DeliveryError != "" {
-			answered[i].CanRetryDelivery = a.canRetryDelivery(answered[i].QuestionID)
+			answered[i].CanRetryDelivery = svc.canRetry(answered[i].QuestionID)
 		}
 	}
 
@@ -69,19 +101,19 @@ func (a *App) handleMissionResume(w http.ResponseWriter, r *http.Request) {
 
 	httpapi.WriteJSON(w, http.StatusOK, api.MissionResume{
 		Mission:           mission,
-		Spec:              a.missionSpecSummary(mission),
+		Spec:              svc.missionSpecSummary(mission),
 		WhereLeftOff:      whereLeftOff,
 		PendingQuestions:  pending,
 		AnsweredQuestions: answered,
 	})
 }
 
-func (a *App) missionSpecSummary(m api.MissionView) *api.SpecSummary {
+func (svc *Service) missionSpecSummary(m api.MissionView) *api.SpecSummary {
 	if m.Project == "" || m.SpecID == "" {
 		return nil
 	}
 
-	card, found := a.specstore.GetSpec(m.Project, m.SpecID)
+	card, found := svc.specstore.GetSpec(m.Project, m.SpecID)
 	if !found {
 		return nil
 	}
@@ -198,96 +230,4 @@ func clipResumeText(raw string, maxLen int) string {
 	}
 
 	return strings.TrimSpace(s[:maxLen-1]) + "…"
-}
-
-// canRetryDelivery reports whether questionID has a target that the delivery
-// worker wakes: a rex pane while Rex delivery is on (ADR 0023), or a registered
-// machine (ADR 0022).
-func (a *App) canRetryDelivery(questionID string) bool {
-	return a.deliver.CanRetry(questionID)
-}
-
-// handleRetryDelivery handles POST /v1/questions/{id}/retry-delivery by
-// enqueuing one async rex wake onto deliveranswer.Worker (ADR 0023).
-func (a *App) handleRetryDelivery(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimSpace(r.PathValue("id"))
-	if !questionULIDRe.MatchString(id) {
-		httpapi.WriteError(w, http.StatusBadRequest, errors.New("deliveranswer: question id must be a 26-character ULID"))
-
-		return
-	}
-
-	q, ok := a.questions.Get(id)
-	if !ok {
-		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("deliveranswer: unknown question %q", id))
-
-		return
-	}
-
-	if q.Status != inboxdomain.StatusConfirmed {
-		httpapi.WriteError(w, http.StatusConflict, fmt.Errorf("deliveranswer: question %s is in status %q, want confirmed", id, q.Status))
-
-		return
-	}
-
-	if strings.TrimSpace(q.DeliveryError) == "" {
-		httpapi.WriteError(w, http.StatusConflict, fmt.Errorf("deliveranswer: question %s has no delivery failure to retry", id))
-
-		return
-	}
-
-	if !a.canRetryDelivery(id) {
-		httpapi.WriteError(w, http.StatusConflict, deliveranswer.ErrNoRexTarget)
-
-		return
-	}
-
-	if err := a.deliver.RetryQuestion(r.Context(), q.Project, id); err != nil {
-		httpapi.WriteError(w, mapRetryDeliveryErr(err), err)
-
-		return
-	}
-
-	httpapi.WriteJSON(w, http.StatusAccepted, api.RetryDeliveryResponse{
-		Queued:     true,
-		QuestionID: id,
-	})
-}
-
-func mapRetryDeliveryErr(err error) int {
-	switch {
-	case errors.Is(err, deliveranswer.ErrRetryAlreadyInFlight),
-		errors.Is(err, deliveranswer.ErrNoRexTarget):
-		return http.StatusConflict
-	case errors.Is(err, deliveranswer.ErrQueueFull):
-		return http.StatusTooManyRequests
-	case errors.Is(err, deliveranswer.ErrWorkerClosed):
-		return http.StatusServiceUnavailable
-	default:
-		return http.StatusInternalServerError
-	}
-}
-
-func extractDeliveryFailedReason(raw json.RawMessage) string {
-	var d struct {
-		Reason string `json:"reason"`
-	}
-
-	_ = json.Unmarshal(raw, &d)
-
-	return deliveranswer.SanitizeReason(d.Reason)
-}
-
-// recoverDelivery acts on the wakes the last run left behind (ADR 0053): one
-// whose effect never started runs once now; one that was attempted is not typed
-// again, and the owner sees DeliveryFailed with the retry button instead.
-func (a *App) recoverDelivery(ctx context.Context) {
-	n, err := a.deliver.Recover(ctx)
-	if err != nil {
-		a.logger.Warn("delivery recovery incomplete", "err", err)
-	}
-
-	if n > 0 {
-		a.logger.Info("delivery recovery", "intents", n)
-	}
 }

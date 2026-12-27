@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
@@ -28,6 +27,11 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/agents/reviewchanges"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
+	"github.com/mkubasz/agentink/internal/app/installer"
+	"github.com/mkubasz/agentink/internal/app/resume"
+	"github.com/mkubasz/agentink/internal/app/runtimenotify"
+	"github.com/mkubasz/agentink/internal/app/scoutlauncher"
+	"github.com/mkubasz/agentink/internal/app/workspace"
 	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
@@ -78,78 +82,76 @@ import (
 
 // App is a running hub without its listener.
 type App struct {
-	cfg                  config.Config
-	version              string
-	store                *eventlog.Store
-	duck                 *duckindex.Index
-	bus                  *bus.Bus
-	registry             *projdomain.Registry
-	modules              *projdomain.ModuleMaps
-	suppliers            *supplierLogs
-	projectsModule       *projectsmodule.Module
-	worldsModule         *worldsmodule.Module
-	scoutModule          *scoutmodule.Module
-	inkModule            *inkmodule.Module
-	inbox                *inboxdomain.Inbox
-	questions            *inboxdomain.Questions
-	inboxModule          *inboxmodule.Module
-	agentsModule         *agentsmodule.Module
-	devices              *inkdomain.Devices
-	agentRefs            *agentruntime.Refs
-	missions             *mission.Missions
-	reviews              *review.Reviews
-	profiles             *agentprofiles.Catalog
-	skills               *agentprofiles.SkillsCatalog
-	runtime              agentruntime.Runtime
-	dispatch             *dispatchmission.Handler
-	watchMissions        *watchmissions.Worker
-	reviewChanges        *reviewchanges.Handler
-	scoutExps            *scoutdomain.Expeditions
-	activity             *activitylog.Store
-	recordActivity       *recordactivity.Handler
-	recordChanges        *recordchanges.Handler
-	deleteActivity       *deleteactivity.Handler
-	activityLive         *httpapi.SSEBroker
-	scoutVault           *scoutdomain.EquipmentVault
-	stewardVault         *stewardvault.Vault
-	stewardHandler       *stewardchat.Handler
-	stewardModule        *stewardmodule.Module
-	knowledgeStore       *knowledgedomain.Store
-	knowledgeHandler     *knowledgemanage.Handler
-	knowledgeAuto        *knowledgeAutoWorker
-	knowledgeModule      *knowledgemodule.Module
-	ordersStore          *ordersdomain.Store
-	ordersHandler        *ordersmanage.Handler
-	ordersModule         *ordersmodule.Module
-	specstore            *specdomain.Store
-	workflowLib          *workflowkit.WorkflowLibrary
-	specflowModule       *specflowmodule.Module
-	scanner              *syncworkspace.Scanner
-	deliver              *deliveranswer.Worker
-	deliverOutbox        *outbox.Executor
-	ingest               *ingestink.Handler
-	share                *webdav.Handler
-	sse                  *httpapi.SSEBroker
-	health               *httpapi.HealthHandler
-	mux                  *http.ServeMux
-	webMux               *http.ServeMux
-	logger               *slog.Logger
-	render               string // "on", or why rendering is off
-	webdavURL            string // what readers use, or why the share is off
-	httpURL              string // local browser panel URL, or "off"
-	hosts                *hostsdomain.Hosts
-	hostsModule          *hostsmodule.Module
-	enroll               *enrollhost.Handler
-	hostLink             *hostlink.Handler
-	branches             *relaybranch.Handler // nil when the machines' port is off
-	hostAddr             string               // the machines' port, empty when it is off
-	runtimeNotifyMu      sync.Mutex
-	runtimeNotified      map[string]time.Time
-	runtimeNotifyTimers  map[string]*time.Timer
-	runtimeNotifyPending map[string]runtimeNotifyPending
-	runtimeNotifyClosed  bool
-	closeOnce            sync.Once
-	closeErr             error
+	cfg              config.Config
+	version          string
+	store            *eventlog.Store
+	duck             *duckindex.Index
+	bus              *bus.Bus
+	registry         *projdomain.Registry
+	modules          *projdomain.ModuleMaps
+	workspace        *workspace.Service
+	installer        *installer.Installer
+	resume           *resume.Service
+	projectsModule   *projectsmodule.Module
+	worldsModule     *worldsmodule.Module
+	scoutModule      *scoutmodule.Module
+	inkModule        *inkmodule.Module
+	inbox            *inboxdomain.Inbox
+	questions        *inboxdomain.Questions
+	inboxModule      *inboxmodule.Module
+	agentsModule     *agentsmodule.Module
+	devices          *inkdomain.Devices
+	agentRefs        *agentruntime.Refs
+	missions         *mission.Missions
+	reviews          *review.Reviews
+	profiles         *agentprofiles.Catalog
+	skills           *agentprofiles.SkillsCatalog
+	runtime          agentruntime.Runtime
+	dispatch         *dispatchmission.Handler
+	watchMissions    *watchmissions.Worker
+	reviewChanges    *reviewchanges.Handler
+	scoutExps        *scoutdomain.Expeditions
+	activity         *activitylog.Store
+	recordActivity   *recordactivity.Handler
+	recordChanges    *recordchanges.Handler
+	deleteActivity   *deleteactivity.Handler
+	activityLive     *httpapi.SSEBroker
+	scoutVault       *scoutdomain.EquipmentVault
+	stewardVault     *stewardvault.Vault
+	stewardHandler   *stewardchat.Handler
+	stewardModule    *stewardmodule.Module
+	knowledgeStore   *knowledgedomain.Store
+	knowledgeHandler *knowledgemanage.Handler
+	knowledgeAuto    *knowledgeAutoWorker
+	knowledgeModule  *knowledgemodule.Module
+	ordersStore      *ordersdomain.Store
+	ordersHandler    *ordersmanage.Handler
+	ordersModule     *ordersmodule.Module
+	specstore        *specdomain.Store
+	workflowLib      *workflowkit.WorkflowLibrary
+	specflowModule   *specflowmodule.Module
+	scanner          *syncworkspace.Scanner
+	deliver          *deliveranswer.Worker
+	deliverOutbox    *outbox.Executor
+	ingest           *ingestink.Handler
+	share            *webdav.Handler
+	sse              *httpapi.SSEBroker
+	health           *httpapi.HealthHandler
+	mux              *http.ServeMux
+	webMux           *http.ServeMux
+	logger           *slog.Logger
+	render           string // "on", or why rendering is off
+	webdavURL        string // what readers use, or why the share is off
+	httpURL          string // local browser panel URL, or "off"
+	hosts            *hostsdomain.Hosts
+	hostsModule      *hostsmodule.Module
+	enroll           *enrollhost.Handler
+	hostLink         *hostlink.Handler
+	branches         *relaybranch.Handler // nil when the machines' port is off
+	hostAddr         string               // the machines' port, empty when it is off
+	runtimeNotify    *runtimenotify.Notifier
+	closeOnce        sync.Once
+	closeErr         error
 }
 
 // New opens the store, replays every project's log into the projections and
@@ -170,7 +172,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 	a := &App{
 		cfg: cfg, version: version, store: st.events, duck: st.duck,
-		suppliers:    newSupplierLogs(),
+		workspace: workspace.New(), installer: installer.New(), resume: resume.New(), logger: logger,
 		agentRefs:    agentruntime.NewRefs(),
 		missions:     mission.NewMissions(),
 		reviews:      review.NewReviews(),
@@ -186,7 +188,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 	a.missions.UseProfiles(st.profiles)
 	a.bus = bus.New(st.events, logger)
-	a.logger = logger
+	a.runtimeNotify = runtimenotify.New(a.sse)
 	a.projectsModule = projectsmodule.New(projectsmodule.Deps{
 		Bus: a.bus,
 		WorkflowLookup: func(slug string) (api.WorkflowDefinition, bool) {
@@ -197,7 +199,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 
 			return pw.Definition, true
 		},
-		Shipped: a.handleShippedModules,
+		Shipped: a.workspace.HandleShippedModules,
 	})
 	a.registry, a.modules = a.projectsModule.Registry(), a.projectsModule.Modules()
 	a.inboxModule = inboxmodule.New(inboxmodule.Deps{
@@ -222,17 +224,17 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		LaunchEnabled: a.cfg.EnableAgentLaunch,
 		Refs:          a.agentRefs, Missions: a.missions, Reviews: a.reviews,
 		Bus:            a.bus,
-		LastLook:       a.lastLookAtChanges,
-		MissionChanges: http.HandlerFunc(a.handleMissionChanges),
+		LastLook:       a.workspace.LastLookAtChanges,
+		MissionChanges: http.HandlerFunc(a.workspace.HandleMissionChanges),
 		Files: agentsmodule.FileHandlers{
-			Upload:         http.HandlerFunc(a.handleUploadAttachment),
-			Attachment:     http.HandlerFunc(a.handleGetAttachment),
-			Content:        http.HandlerFunc(a.handleGetFileContent),
-			Search:         http.HandlerFunc(a.handleSearchFiles),
-			PickFolder:     http.HandlerFunc(a.handlePickFolder),
-			InstallProject: http.HandlerFunc(a.handleInstallProject),
+			Upload:         http.HandlerFunc(a.workspace.HandleUploadAttachment),
+			Attachment:     http.HandlerFunc(a.workspace.HandleGetAttachment),
+			Content:        http.HandlerFunc(a.workspace.HandleGetFileContent),
+			Search:         http.HandlerFunc(a.workspace.HandleSearchFiles),
+			PickFolder:     http.HandlerFunc(a.installer.HandlePickFolder),
+			InstallProject: http.HandlerFunc(a.installer.HandleInstallProject),
 		},
-		Resume: http.HandlerFunc(a.handleMissionResume),
+		Resume: http.HandlerFunc(a.resume.HandleMissionResume),
 	})
 	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
 	a.newScoutWorldsInk(cfg, logger)
@@ -242,12 +244,15 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		Store:             a.specstore,
 		WorkflowDir:       filepath.Join(cfg.DataDir, "workflows"),
 		OnChanged:         a.notifySpecsRescanned,
-		SyncSkills:        a.handleSyncProjectWorkflowSkills,
+		SyncSkills:        a.installer.HandleSyncProjectWorkflowSkills,
 		ProjectRegistered: projdomain.EventRegistered,
 		Backup:            a.obsidianBackup(),
 		Logger:            logger,
 	})
 	a.scanner, a.workflowLib = a.specflowModule.Scanner(), a.specflowModule.Library()
+	a.installer.Attach(installer.Deps{
+		Registry: a.registry, Scanner: a.scanner, Library: a.workflowLib, InkBin: a.inkBin, Logger: a.logger,
+	})
 	a.newHostsModule(logger)
 
 	if err := a.wire(); err != nil {
@@ -343,7 +348,7 @@ func (a *App) newScoutWorldsInk(cfg config.Config, logger *slog.Logger) {
 		Bus:           a.bus,
 		Projects:      a.registry,
 		Vault:         a.scoutVault,
-		Launcher:      lazyScoutLauncher{app: a},
+		Launcher:      scoutlauncher.Lazy{On: cfg.EnableAgentLaunch, Profiles: a.profiles, Runtime: func() agentruntime.Runtime { return a.runtime }},
 		SandboxRunner: a.scoutSandboxRunner(),
 		DataDir:       cfg.DataDir,
 		SocketPath:    cfg.SocketPath,
@@ -637,7 +642,7 @@ func (a *App) wireOptionalWorkers() {
 				Missions:           a.missions,
 				Runtime:            a.runtime,
 				Logger:             a.logger,
-				OnTelemetryChanged: a.notifyMissionRuntime,
+				OnTelemetryChanged: a.runtimeNotify.Notify,
 			})
 		}
 	}
@@ -654,7 +659,7 @@ func (a *App) wireOptionalWorkers() {
 		MaxActiveFn:  a.maxActiveMissions,
 		QueueEnabled: a.cfg.EnableAgentLaunch,
 		DataDir:      a.cfg.DataDir,
-		Modules:      a.moduleContext,
+		Modules:      a.workspace.ModuleContext,
 		Hosts: &dispatchmission.Hosts{
 			Commander:  hostCommander{hosts: a.hosts, link: a.hostLink, missions: a.missions},
 			Grant:      a.enroll.Allow,
@@ -857,7 +862,7 @@ func (a *App) DataDir() string { return a.cfg.DataDir }
 func (a *App) Close() error {
 	a.closeOnce.Do(func() {
 		a.markHub(api.ActivityHubStopped)
-		a.closeRuntimeNotify()
+		a.runtimeNotify.Close()
 		a.sse.Close()
 
 		var errs []error

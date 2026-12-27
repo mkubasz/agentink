@@ -1,4 +1,4 @@
-package app
+package workspace
 
 import (
 	"bytes"
@@ -37,10 +37,11 @@ var (
 	errMissionNotGit    = errors.New("mission working directory is not a git repository")
 )
 
-func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
+// HandleMissionChanges serves GET /v1/missions/{id}/changes.
+func (svc *Service) HandleMissionChanges(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 
-	mission, ok := a.missions.Get(id)
+	mission, ok := svc.missions.Get(id)
 	if !ok {
 		httpapi.WriteError(w, http.StatusNotFound, fmt.Errorf("app: unknown mission %q", id))
 
@@ -57,14 +58,14 @@ func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), missionChangesTimeout)
 	defer cancel()
 
-	repo, err := a.missionRepo(ctx, mission)
+	repo, err := svc.missionRepo(ctx, mission)
 	if err != nil {
 		writeMissionRepoError(w, err)
 
 		return
 	}
 
-	resp, err := a.missionChanges(ctx, repo, mission)
+	resp, err := svc.missionChanges(ctx, repo, mission)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusInternalServerError, err)
 
@@ -77,10 +78,10 @@ func (a *App) handleMissionChanges(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
-// missionWorkdir is the mission's cwd, resolved and inside the roots the file
+// MissionWorkdir is the mission's cwd, resolved and inside the roots the file
 // routes already allow. Its project's folder stands in only for a cwd that nobody
 // recorded, never for one that is gone: what lies there is not the mission's.
-func (a *App) missionWorkdir(mission api.MissionView) (string, bool) {
+func (svc *Service) MissionWorkdir(mission api.MissionView) (string, bool) {
 	if mission.Worktree != nil && !gitworktree.IsCheckout(mission.Worktree.Dir) {
 		return "", false
 	}
@@ -88,7 +89,7 @@ func (a *App) missionWorkdir(mission api.MissionView) (string, bool) {
 	dir := strings.TrimSpace(mission.Cwd)
 
 	if dir == "" && mission.Project != "" {
-		if proj, err := a.registry.Get(mission.Project); err == nil {
+		if proj, err := svc.registry.Get(mission.Project); err == nil {
 			dir = proj.Path
 		}
 	}
@@ -97,7 +98,7 @@ func (a *App) missionWorkdir(mission api.MissionView) (string, bool) {
 		return "", false
 	}
 
-	resolved, _, ok := a.verifyAllowedFilePath(dir)
+	resolved, _, ok := svc.verifyAllowedFilePath(dir)
 	if !ok {
 		return "", false
 	}

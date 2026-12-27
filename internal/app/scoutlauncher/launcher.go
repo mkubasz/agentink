@@ -1,4 +1,6 @@
-package app
+// Package scoutlauncher adapts the agent runtime to the Scout module's Launcher
+// port. It was split out of internal/app (INK-53).
+package scoutlauncher
 
 import (
 	"context"
@@ -14,51 +16,67 @@ import (
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
 )
 
-// lazyScoutLauncher resolves the runtime on each call: the scout module is
-// built before the runtime exists (wireOptionalWorkers sets it later).
-type lazyScoutLauncher struct{ app *App }
-
-func (l lazyScoutLauncher) cur() scoutLauncherAdapter {
-	return scoutLauncherAdapter{enabled: l.app.cfg.EnableAgentLaunch, profiles: l.app.profiles, runtime: l.app.runtime}
+// Lazy resolves the runtime on each call: the scout module is built before the
+// runtime exists (wireOptionalWorkers sets it later).
+type Lazy struct {
+	On       bool // the hub may launch agents
+	Profiles *agentprofiles.Catalog
+	Runtime  func() agentruntime.Runtime
 }
 
-func (l lazyScoutLauncher) Enabled() bool { return l.cur().Enabled() }
+func (l Lazy) cur() adapter {
+	return adapter{enabled: l.On, profiles: l.Profiles, runtime: l.Runtime()}
+}
 
-func (l lazyScoutLauncher) PreviewCommand(profile, model, effort, prompt string) (string, error) {
+// New is the launcher over rt, which must not change.
+func New(on bool, profiles *agentprofiles.Catalog, rt agentruntime.Runtime) scoutdomain.Launcher {
+	return adapter{enabled: on, profiles: profiles, runtime: rt}
+}
+
+// Enabled is the Launcher method of the same name, over the current runtime.
+func (l Lazy) Enabled() bool { return l.cur().Enabled() }
+
+// PreviewCommand is the Launcher method of the same name, over the current runtime.
+func (l Lazy) PreviewCommand(profile, model, effort, prompt string) (string, error) {
 	return l.cur().PreviewCommand(profile, model, effort, prompt)
 }
 
-func (l lazyScoutLauncher) Launch(ctx context.Context, in scoutdomain.ScoutLaunchInput) (scoutdomain.ScoutLaunchResult, error) {
+// Launch is the Launcher method of the same name, over the current runtime.
+func (l Lazy) Launch(ctx context.Context, in scoutdomain.ScoutLaunchInput) (scoutdomain.ScoutLaunchResult, error) {
 	return l.cur().Launch(ctx, in)
 }
 
-func (l lazyScoutLauncher) Focus(ctx context.Context, handle map[string]string) (api.FocusMissionResponse, error) {
+// Focus is the Launcher method of the same name, over the current runtime.
+func (l Lazy) Focus(ctx context.Context, handle map[string]string) (api.FocusMissionResponse, error) {
 	return l.cur().Focus(ctx, handle)
 }
 
-func (l lazyScoutLauncher) SendInput(ctx context.Context, handle map[string]string, text string) error {
+// SendInput is the Launcher method of the same name, over the current runtime.
+func (l Lazy) SendInput(ctx context.Context, handle map[string]string, text string) error {
 	return l.cur().SendInput(ctx, handle, text)
 }
 
-func (l lazyScoutLauncher) SendKey(ctx context.Context, handle map[string]string, key string) error {
+// SendKey is the Launcher method of the same name, over the current runtime.
+func (l Lazy) SendKey(ctx context.Context, handle map[string]string, key string) error {
 	return l.cur().SendKey(ctx, handle, key)
 }
 
-func (l lazyScoutLauncher) Stop(ctx context.Context, handle map[string]string) error {
+// Stop is the Launcher method of the same name, over the current runtime.
+func (l Lazy) Stop(ctx context.Context, handle map[string]string) error {
 	return l.cur().Stop(ctx, handle)
 }
 
-type scoutLauncherAdapter struct {
+type adapter struct {
 	enabled  bool
 	profiles *agentprofiles.Catalog
 	runtime  agentruntime.Runtime
 }
 
-func (a scoutLauncherAdapter) Enabled() bool {
+func (a adapter) Enabled() bool {
 	return a.enabled && a.runtime != nil
 }
 
-func (a scoutLauncherAdapter) PreviewCommand(profile, model, effort, prompt string) (string, error) {
+func (a adapter) PreviewCommand(profile, model, effort, prompt string) (string, error) {
 	if a.profiles == nil {
 		return "", agentruntime.ErrUnknownProfile
 	}
@@ -71,7 +89,7 @@ func (a scoutLauncherAdapter) PreviewCommand(profile, model, effort, prompt stri
 	return agentprofiles.FormatCommandPreview(observed.Argv(a.runtime, argv)), nil
 }
 
-func (a scoutLauncherAdapter) Launch(ctx context.Context, in scoutdomain.ScoutLaunchInput) (scoutdomain.ScoutLaunchResult, error) {
+func (a adapter) Launch(ctx context.Context, in scoutdomain.ScoutLaunchInput) (scoutdomain.ScoutLaunchResult, error) {
 	if !a.enabled {
 		return scoutdomain.ScoutLaunchResult{}, scoutmanage.ErrLaunchDisabled
 	}
@@ -122,7 +140,7 @@ func (a scoutLauncherAdapter) Launch(ctx context.Context, in scoutdomain.ScoutLa
 	}, nil
 }
 
-func (a scoutLauncherAdapter) Focus(ctx context.Context, handle map[string]string) (api.FocusMissionResponse, error) {
+func (a adapter) Focus(ctx context.Context, handle map[string]string) (api.FocusMissionResponse, error) {
 	if a.runtime == nil {
 		return api.FocusMissionResponse{}, scoutmanage.ErrRuntimeUnavailable
 	}
@@ -142,7 +160,7 @@ func (a scoutLauncherAdapter) Focus(ctx context.Context, handle map[string]strin
 	}, nil
 }
 
-func (a scoutLauncherAdapter) SendInput(ctx context.Context, handle map[string]string, text string) error {
+func (a adapter) SendInput(ctx context.Context, handle map[string]string, text string) error {
 	if a.runtime == nil {
 		return scoutmanage.ErrRuntimeUnavailable
 	}
@@ -167,7 +185,7 @@ func (a scoutLauncherAdapter) SendInput(ctx context.Context, handle map[string]s
 	}
 }
 
-func (a scoutLauncherAdapter) SendKey(ctx context.Context, handle map[string]string, key string) error {
+func (a adapter) SendKey(ctx context.Context, handle map[string]string, key string) error {
 	if a.runtime == nil {
 		return scoutmanage.ErrRuntimeUnavailable
 	}
@@ -197,7 +215,7 @@ func (a scoutLauncherAdapter) SendKey(ctx context.Context, handle map[string]str
 	}
 }
 
-func (a scoutLauncherAdapter) Stop(ctx context.Context, handle map[string]string) error {
+func (a adapter) Stop(ctx context.Context, handle map[string]string) error {
 	if a.runtime == nil {
 		return scoutmanage.ErrRuntimeUnavailable
 	}

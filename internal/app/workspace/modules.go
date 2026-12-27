@@ -1,4 +1,4 @@
-package app
+package workspace
 
 import (
 	"context"
@@ -19,13 +19,13 @@ type moduleMarks struct {
 // moduleMarks reads the map of project for a mission that works in repo: the
 // project's own repository, a worktree of it, or a repository inside the
 // project folder. A project with nothing to mark costs no git command.
-func (a *App) moduleMarks(ctx context.Context, repo missionRepo, project string) moduleMarks {
-	marks := moduleMarks{modules: a.modules.Get(project).Modules, consumers: a.modules.Consumers(project)}
+func (svc *Service) moduleMarks(ctx context.Context, repo missionRepo, project string) moduleMarks {
+	marks := moduleMarks{modules: svc.modules.Get(project).Modules, consumers: svc.modules.Consumers(project)}
 	if !slices.ContainsFunc(marks.modules, projdomain.IsCritical) && len(marks.consumers) == 0 {
 		return moduleMarks{}
 	}
 
-	proj, err := a.registry.Get(project)
+	proj, err := svc.registry.Get(project)
 	if err != nil {
 		return moduleMarks{}
 	}

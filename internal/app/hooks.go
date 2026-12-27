@@ -9,187 +9,46 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
-	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/agents/domain/observed"
 	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/agents/recordactivity"
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
+	"github.com/mkubasz/agentink/internal/app/resume"
+	"github.com/mkubasz/agentink/internal/app/workspace"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
-	"github.com/mkubasz/agentink/internal/platform/api"
-	"github.com/mkubasz/agentink/internal/platform/eventlog"
-	"github.com/mkubasz/agentink/internal/platform/gitworktree"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 )
 
 const (
-	claudeSettingsFile        = "claude-settings.json"
-	piExtensionFile           = "pi-agentink-hook.js"
-	runtimeNotifyMinInterval  = 400 * time.Millisecond
-	eventMissionRuntimeUpdate = "MissionRuntimeUpdated"
+	claudeSettingsFile = "claude-settings.json"
+	piExtensionFile    = "pi-agentink-hook.js"
 )
 
 // wireActivity builds the per-mission activity store and its slice (ADR 0016).
 func (a *App) wireActivity() {
 	a.activity = activitylog.New(a.cfg.DataDir)
+	a.workspace.Attach(workspace.Deps{
+		DataDir: a.cfg.DataDir, Registry: a.registry, Modules: a.modules, Missions: a.missions, Reviews: a.reviews,
+		Activity: a.activity, Specs: a.specstore, Logger: a.logger,
+	})
 	a.activityLive = httpapi.NewSSEBroker()
-	a.recordChanges = recordchanges.New(recordchanges.Options{Activity: a.activity, Missions: a.missions, Workdir: a.missionWorkdir, Logger: a.logger})
+	a.resume.Attach(resume.Deps{Missions: a.missions, Activity: a.activity, Duck: a.duck, Specs: a.specstore, Logger: a.logger, CanRetry: a.canRetryDelivery})
+	a.recordChanges = recordchanges.New(recordchanges.Options{Activity: a.activity, Missions: a.missions, Workdir: a.workspace.MissionWorkdir, Logger: a.logger})
+	a.workspace.UseRecordChanges(a.recordChanges)
 	a.recordActivity = recordactivity.New(a.activity, recordactivity.Options{
 		Bus:                a.bus,
 		Missions:           a.missions,
 		Ended:              a.expeditionEnded,
 		Live:               a.activityLive,
-		OnTelemetryChanged: a.notifyMissionRuntime,
+		OnTelemetryChanged: a.runtimeNotify.Notify,
 		OnTurnEnd:          a.recordChanges.TurnEnded,
 		Logger:             a.logger,
 	})
 	a.deleteActivity = deleteactivity.New(a.activity, deleteactivity.Options{Bus: a.bus, Missions: a.missions, Logger: a.logger})
-}
-
-type runtimeNotifyPending struct {
-	project string
-	at      time.Time
-}
-
-// notifyMissionRuntime publishes a throttled, SSE-only MissionRuntimeUpdated
-// nudge when a running mission's active subagent or shell telemetry changes
-// (never persisted to events.jsonl and bounded so bursts never flood SSE).
-// Any update suppressed inside the 400ms window schedules a single trailing
-// flush timer so final state transitions are never dropped (ADR 0023).
-func (a *App) notifyMissionRuntime(missionID, project string, at time.Time) {
-	if a.sse == nil || strings.TrimSpace(missionID) == "" {
-		return
-	}
-
-	now := time.Now().UTC()
-	if at.IsZero() {
-		at = now
-	}
-
-	if !a.tryAcquireRuntimeNotify(missionID, project, now, at) {
-		return
-	}
-
-	a.publishMissionRuntimeSSE(missionID, project, now, at)
-}
-
-func (a *App) tryAcquireRuntimeNotify(missionID, project string, now, at time.Time) bool {
-	a.runtimeNotifyMu.Lock()
-	defer a.runtimeNotifyMu.Unlock()
-
-	if a.runtimeNotifyClosed {
-		return false
-	}
-
-	if a.runtimeNotified == nil {
-		a.runtimeNotified = map[string]time.Time{}
-	}
-
-	if last, ok := a.runtimeNotified[missionID]; ok && now.Sub(last) < runtimeNotifyMinInterval {
-		a.scheduleMissionRuntimeFlushLocked(missionID, project, now, at, last)
-
-		return false
-	}
-
-	if t, ok := a.runtimeNotifyTimers[missionID]; ok {
-		t.Stop()
-		delete(a.runtimeNotifyTimers, missionID)
-	}
-
-	delete(a.runtimeNotifyPending, missionID)
-	a.runtimeNotified[missionID] = now
-	a.pruneRuntimeNotifiedLocked(now)
-
-	return true
-}
-
-func (a *App) scheduleMissionRuntimeFlushLocked(missionID, project string, now, at, last time.Time) {
-	if a.runtimeNotifyPending == nil {
-		a.runtimeNotifyPending = map[string]runtimeNotifyPending{}
-	}
-
-	if a.runtimeNotifyTimers == nil {
-		a.runtimeNotifyTimers = map[string]*time.Timer{}
-	}
-
-	a.runtimeNotifyPending[missionID] = runtimeNotifyPending{project: project, at: at.UTC()}
-
-	if _, scheduled := a.runtimeNotifyTimers[missionID]; !scheduled {
-		wait := max(runtimeNotifyMinInterval-now.Sub(last), time.Millisecond)
-		a.runtimeNotifyTimers[missionID] = time.AfterFunc(wait, func() {
-			a.flushMissionRuntime(missionID)
-		})
-	}
-}
-
-func (a *App) pruneRuntimeNotifiedLocked(now time.Time) {
-	if len(a.runtimeNotified) <= 256 {
-		return
-	}
-
-	for id, ts := range a.runtimeNotified {
-		if now.Sub(ts) > time.Minute {
-			delete(a.runtimeNotified, id)
-		}
-	}
-}
-
-func (a *App) flushMissionRuntime(missionID string) {
-	a.runtimeNotifyMu.Lock()
-	if a.runtimeNotifyClosed {
-		a.runtimeNotifyMu.Unlock()
-
-		return
-	}
-
-	delete(a.runtimeNotifyTimers, missionID)
-
-	pending, ok := a.runtimeNotifyPending[missionID]
-	delete(a.runtimeNotifyPending, missionID)
-
-	if !ok {
-		a.runtimeNotifyMu.Unlock()
-
-		return
-	}
-
-	now := time.Now().UTC()
-	a.runtimeNotified[missionID] = now
-	a.runtimeNotifyMu.Unlock()
-
-	a.publishMissionRuntimeSSE(missionID, pending.project, now, pending.at)
-}
-
-func (a *App) publishMissionRuntimeSSE(missionID, project string, now, at time.Time) {
-	if a.sse == nil {
-		return
-	}
-
-	a.sse.Publish(api.EventStreamMessage{
-		ID:      eventlog.NewID(now),
-		Type:    eventMissionRuntimeUpdate,
-		Project: mission.StreamProject(project),
-		Subject: "mission/" + missionID,
-		At:      at.UTC(),
-	})
-}
-
-func (a *App) closeRuntimeNotify() {
-	a.runtimeNotifyMu.Lock()
-	defer a.runtimeNotifyMu.Unlock()
-
-	a.runtimeNotifyClosed = true
-
-	for id, t := range a.runtimeNotifyTimers {
-		t.Stop()
-		delete(a.runtimeNotifyTimers, id)
-	}
-
-	clear(a.runtimeNotifyPending)
 }
 
 // hydrateRunningMissionTelemetry replays saved activity logs for currently
@@ -325,64 +184,9 @@ func (a *App) markHub(kind string) {
 	}
 }
 
-// agyHooksPath is agy's workspace hooks file, relative to the launch's cwd.
-var agyHooksPath = filepath.Join(".agents", "hooks.json")
-
-// errForeignAgyHooks: the workspace already has a hooks.json the hub did not
-// write; it is left alone and the mission runs without a timeline.
-var errForeignAgyHooks = errors.New("agy hooks: .agents/hooks.json exists and is not the hub's; left as it is")
-
 // prepareAgy is HookInjection.PrepareAgy: write the file, log a failure.
 func (a *App) prepareAgy(cwd string) {
-	if err := ensureAgyHooks(cwd); err != nil {
+	if err := observed.EnsureAgyHooks(cwd); err != nil {
 		a.logger.Warn("mission activity off for this agy run", slog.Any("err", err))
 	}
-}
-
-// ensureAgyHooks writes `<cwd>/.agents/hooks.json` for agy (DP3 A) unless it
-// is there already, never over a file the hub did not write, and lists it in
-// the repository's info/exclude so it stays out of git status. A folder in
-// no repository gets the file alone.
-func ensureAgyHooks(cwd string) error {
-	if cwd == "" || !filepath.IsAbs(cwd) {
-		return fmt.Errorf("agy hooks: cwd %q is not absolute", cwd)
-	}
-
-	want := observed.AgyHookFile()
-	path := filepath.Join(cwd, agyHooksPath)
-
-	switch have, err := os.ReadFile(path); { //nolint:gosec // the launch's own cwd
-	case err == nil && !bytes.Equal(have, want):
-		if !observed.IsHubManagedAgyHooksFile(have) {
-			return errForeignAgyHooks
-		}
-	case errors.Is(err, fs.ErrNotExist):
-		if err := writeNewFile(path, want); err != nil {
-			return err
-		}
-	case err != nil:
-		return fmt.Errorf("agy hooks: %w", err)
-	}
-
-	return gitworktree.Exclude(cwd, agyHooksPath)
-}
-
-// writeNewFile creates path with b; an existing file is never replaced.
-func writeNewFile(path string, b []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // a project folder, read by agy
-		return fmt.Errorf("agy hooks: %w", err)
-	}
-
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // project config agy reads, no secret in it
-	if err != nil {
-		return fmt.Errorf("agy hooks: %w", err)
-	}
-
-	_, werr := f.Write(b)
-
-	if err := errors.Join(werr, f.Close()); err != nil {
-		return fmt.Errorf("agy hooks: %w", err)
-	}
-
-	return nil
 }
