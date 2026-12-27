@@ -58,6 +58,26 @@ prevents drift and lets the owner prioritize or split them cleanly into implemen
 ## Plan
 *(To be prioritized and split by the owner before moving to `architect`.)*
 
+## Direction (2026-12-27)
+
+[ADR 0061](../adr/0061-tablets-host-the-shared-web-ui-and-mobile-keeps-contracts-and-device-bridges.md) makes the
+web UI the tablet UI, so this backlog is re-sorted rather than discarded:
+
+- **Moves to the web UI (`desktop/ui`, [INK-54](INK-54-desktop-shell-owns-the-ui.md)):** the three navigation
+  groups (Work, Realm, Resources) with Settings pinned at the bottom, the 600, 840 and 1200 dp width classes, a
+  draggable two-pane divider, per-orientation drawer memory, Zen mode, the e-ink theme, the automated WCAG AA
+  contrast test on every theme's tokens, `EN | PL` strings, motion discipline, visual regression at 7, 10 and
+  13 inches.
+- **Stays native (`mobile/`):** the BOOX refresh and stylus bridge (`:providers:onyx`) behind an allow-listed
+  JavaScript bridge, the pairing and connection check with `HubClient`, the network security config scoped to
+  loopback, local network and Tailscale instead of global cleartext, the adaptive launcher icon and splash, the
+  Android lint and Gradle 10 readiness items, and WebView privacy (no persistent cache, cookies or credentials
+  on Apple).
+- **Dropped as product work:** wiring the Compose views to live data and the iPad SwiftUI parity port. The native
+  views remain a reference draft.
+- **Blocked by:** the authenticated remote listener and SSE resume (INK-59, INK-60); the hub accepts no bearer
+  token today.
+
 ## Log
 - 2026-12-24 — spec opened in Backlog to track Android tablet improvements and `unbrainrot-app` port follow-ups after INK-56 and INK-57
 - 2026-12-27 — imported from `upstream/feat/ink-49-50-mobile-tablet-shell` and renumbered from INK-51 (the number was already used here); ADR 0043 and 0044 became 0059 and 0060.

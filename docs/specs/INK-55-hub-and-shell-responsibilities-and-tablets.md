@@ -107,11 +107,17 @@ a compromised page cannot leak it. The UI is unchanged, which is the reason INK-
 | Option | For | Against |
 |---|---|---|
 | Wails 3 mobile (iOS and Android) | Same Go code and frontend as the default desktop shell; no second toolchain | Documented as experimental and outside the stable contract (checked 2026-12-27) |
+| Native wrapper in `mobile/` hosting the UI in a WebView | Reuses the foundation that already builds and passes its gates: typed `HubClient`, Apple privacy guards, the BOOX bridge; a native layer can reach Onyx refresh modes | A native HTTP proxy to write in Kotlin and Swift (a third implementation of the proxy); the token must still be kept out of JavaScript |
 | Tauri 2 mobile | Mobile targets are part of Tauri 2; the Tauri shell is already in the tree | Rust and Cargo toolchain; the shell then needs its own proxy in Rust or a Go sidecar (impossible on iOS), so the proxy would be written twice |
 | Native apps (SwiftUI, Compose) | Best platform feel | Two more UIs, against the owner's intent of one UI |
 
+The `mobile/` workspace (ADR 0059, 0060, imported from the upstream branch as INK-56 and INK-57) is a native
+client. [ADR 0061](../adr/0061-tablets-host-the-shared-web-ui-and-mobile-keeps-contracts-and-device-bridges.md)
+keeps it for the client contract and the device bridges (BOOX, privacy) and makes the web UI the tablet UI.
+
 Recommendation: spike Wails mobile first, because the proxy and the web server are Go and are shared with
-desktop, and fall back to Tauri only if the spike fails its exit criteria: the UI renders, SSE stays up for 30
+desktop, compare it with the native wrapper in `mobile/` on the same criteria, and fall back to Tauri only if
+both fail them: the UI renders, SSE stays up for 30
 minutes with screen on, resume after suspend refreshes state, the token is in the platform keystore, an answer
 round-trips to a real hub.
 
@@ -142,7 +148,10 @@ One round. The recommended answer is first.
 ### Q2. Which shell do we spike for tablets first?
 - **A. Wails 3 mobile (recommended).** One Go codebase for the proxy, the server and the OS bridge; the cost is
   that the framework marks mobile as experimental.
-- B. Tauri 2 mobile. Supported mobile targets, but the shell code path is Rust and duplicates the proxy.
+- B. The native wrapper in `mobile/` hosting the UI in a WebView. Reuses the working foundation and the BOOX
+  bridge, but needs a native proxy (a third one). Compared with A in the same spike, not chosen up front.
+- Tauri 2 mobile is the fallback if both fail. Supported mobile targets, but the shell code path is Rust and
+  duplicates the proxy.
 - C. Defer tablets; only prepare the hub side now. Cheapest, no risk learned early.
 
 ### Q3. How does a remote shell authenticate?
@@ -156,7 +165,7 @@ One round. The recommended answer is first.
   correct after any network gap, and the Kubernetes web deployment gains it too.
 - B. The shell refetches all projections on resume. No hub change, more traffic and visible flicker.
 
-### Q5. Is the Android tablet a Boox e-ink reader that today uses WebDAV?
+### Q5. Is the Android tablet a Boox e-ink reader that today uses WebDAV? (partly answered: the owner's imported specs target BOOX and iPad, tablets of 7 inches and more only)
 - **A. Treat e-ink readers as a separate client class: WebDAV stays as it is, the tablet application comes
   first for colour Android tablets and iPad (recommended).** E-ink needs the "Leśny zielnik" e-ink rules
   (DESIGN.md) and a different input model (handwriting).
@@ -164,7 +173,7 @@ One round. The recommended answer is first.
 
 ## Plan
 
-Phase 0 is design (this spec, ADR 0058, the architecture note). Follow-up specs, each opened after the owner's
+Phase 0 is design (this spec, ADR 0058 and 0061, the architecture note). Follow-up specs, each opened after the owner's
 answers, each small enough to build alone:
 
 1. **INK-59 Remote connection** (hub): authenticated TCP listener, `client` device kind, route set, TLS notes,
@@ -174,7 +183,8 @@ answers, each small enough to build alone:
 3. **INK-61 Connections in the shell**: connection profiles, keychain storage, a proxy that targets either
    `web.sock` or a remote URL, a "which hub" indicator in the UI. Works on desktop first (remote workstation).
    *Gate:* desktop run against a remote hub over Tailscale.
-4. **INK-62 Tablet spike**: Wails mobile on one iPad and one Android tablet with the exit criteria in section 4.
+4. **INK-62 Tablet spike**: Wails mobile and the native wrapper in `mobile/` on one iPad and one Android tablet,
+   with the exit criteria in section 4, plus the WebView privacy test and the allow-listed BOOX bridge.
    *Gate (devices):* started by the owner on real devices, never green from a simulator alone.
 5. **INK-63 Offline answers** (only after INK-62): outbox in the shell, idempotency keys end to end.
 

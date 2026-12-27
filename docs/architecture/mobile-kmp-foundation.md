@@ -3,6 +3,10 @@
 - **Decision records:** [ADR 0059](../adr/0059-kmp-android-ios-client-foundation.md) (amends [ADR 0002](../adr/0002-monorepo-layout.md), clarifies [ADR 0011](../adr/0011-standalone-hub-with-unbrainrot-integration-boundaries.md)), [ADR 0060](../adr/0060-tablet-only-adaptive-navigation-shell.md) (tablet-only `>= 7"` Android adaptive navigation shell)
 - **Specs:** [INK-56](../specs/INK-56-kmp-android-ios-client-foundation.md), [INK-57](../specs/archive/INK-57-tablet-navigation-menu-and-shell-draft.md)
 
+> **Direction (2026-12-27, [ADR 0061](../adr/0061-tablets-host-the-shared-web-ui-and-mobile-keeps-contracts-and-device-bridges.md)):**
+> tablets show the shared web UI in a WebView. The Compose and SwiftUI views below are a reference draft; this
+> workspace keeps the hub client contract, the device bridges (BOOX) and the privacy guards.
+
 ## Overview
 
 `mobile/` is a single unified Gradle workspace (`9.9.2`, JDK 25 daemon via Foojay) containing:

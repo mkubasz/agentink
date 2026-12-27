@@ -96,6 +96,24 @@ Should we keep `unbrainrot-app`'s native-per-platform UI architecture (Compose +
 | G4 | Full AgentInk repo gate (Go tests, lint, provenance) remains green | local | `TMPDIR=/private/tmp just gate` | **PASS** (Go tests PASS, 347/347 Node web tests PASS, `golangci-lint` 0 issues, `ruff` + `mypy` PASS, `provenance: clean`, 2026-12-24) |
 | G5 | iPad XcodeGen + Simulator build (requires full `Xcode.app` + `xcodegen`, absent on this CLT-only Mac) | Xcode host | `just mobile-ios-build` | **PENDING (owner/Xcode host)** — `Xcode.app` and `xcodegen` not installed on this CLT-only Mac |
 
+## Direction (2026-12-27)
+
+Per [ADR 0061](../adr/0061-tablets-host-the-shared-web-ui-and-mobile-keeps-contracts-and-device-bridges.md) the
+tablet applications show the shared web UI in a WebView (one UI, [INK-54](INK-54-desktop-shell-owns-the-ui.md),
+[INK-55](INK-55-hub-and-shell-responsibilities-and-tablets.md)). This foundation stays, with a new purpose:
+
+- **Kept as the product base:** `:shared` (`HubClient`, `HubConfig`, status types) as the native side's typed
+  contract; the Apple privacy invariants (no URL cache, cookies or credential storage), now also required of the
+  WebView's data store; `:providers:*` (BOOX/Onyx and generic tablet) as the device-bridge layer; the build,
+  signing and `just mobile-*` workflow; the tablet-only (`>= 7"`) rule.
+- **Kept as a reference draft, not extended:** the Compose shell and its draft views (`:androidApp`,
+  `:ui:components`) and the SwiftUI skeleton. Their breakpoint tests stay as the specification of the three
+  width classes the web UI must reproduce.
+- **Gate impact:** G1 to G4 are unchanged. New gates (privacy of the WebView store, the bridge allow-list) are
+  added by the tablet-spike spec ([INK-62](INK-55-hub-and-shell-responsibilities-and-tablets.md), section Plan).
+- **Prerequisite for any variant:** the hub validates no bearer token yet; the remote listener and SSE resume
+  (INK-59, INK-60) come before a tablet can talk to a hub over a network.
+
 ## Log
 - 2026-12-24 — spec opened on `main` (workflow: `spec-flow-lean`, level: `high` — new build toolchain, dependencies, and monorepo layout amending ADR 0002 & clarifying ADR 0011)
 - 2026-12-24 13:56 — discovery complete; 4 architectural decisions sent to Inbox (ink49-r1)

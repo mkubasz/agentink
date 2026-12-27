@@ -31,8 +31,8 @@ executables, and an Android tablet is a poor home for such a daemon. The hub has
    relies on Tailscale or the ingress for TLS. Existing device-token rules apply (sha256 at rest, revocation).
 6. **Events resume.** SSE frames get ids and the hub keeps a bounded replay window; clients reconnect with
    `Last-Event-ID`. (If the owner prefers refetch on resume, this item is dropped and the cost is recorded.)
-7. **The tablet shell is chosen by a spike.** Wails mobile first; Tauri mobile is the fallback; native UIs are
-   rejected as a third and fourth UI. The result of the spike is a new ADR; until then this ADR commits to the
+7. **The tablet shell is chosen by a spike.** Wails mobile and the native wrapper in `mobile/` are compared first;
+   Tauri mobile is the fallback; native UIs are rejected as a third and fourth UI (ADR 0061). The result of the spike is a new ADR; until then this ADR commits to the
    architecture, not to a framework.
 
 Alternatives considered:

@@ -46,6 +46,7 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0058](0058-hub-stays-the-single-writer-shells-are-clients-local-or-remote.md) | The hub stays the single writer; shells are local or remote clients | proposed |
 | [0059](0059-kmp-android-ios-client-foundation.md) | Kotlin Multiplatform, Android and iOS client foundation under `mobile/` | proposed |
 | [0060](0060-tablet-only-adaptive-navigation-shell.md) | Tablet-only (`>= 7"`) adaptive navigation shell for Android | accepted |
+| [0061](0061-tablets-host-the-shared-web-ui-and-mobile-keeps-contracts-and-device-bridges.md) | Tablets host the shared web UI; `mobile/` keeps the client contract and device bridges | proposed |
 
 ## Template
 

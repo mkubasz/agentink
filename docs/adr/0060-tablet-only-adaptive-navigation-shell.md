@@ -1,6 +1,6 @@
 # 0044 — Tablet-only (`>= 7"`) adaptive navigation shell for Android
 
-- **Status:** accepted
+- **Status:** accepted; the native shell is a reference draft since [ADR 0061](0061-tablets-host-the-shared-web-ui-and-mobile-keeps-contracts-and-device-bridges.md)
 - **Date:** 2026-12-24
 - **Spec:** [docs/specs/archive/INK-57-tablet-navigation-menu-and-shell-draft.md](../specs/archive/INK-57-tablet-navigation-menu-and-shell-draft.md) · **Decision points:** Q1, Q2, Q3
 
