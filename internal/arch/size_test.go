@@ -23,7 +23,6 @@ var sizeExceptions = map[string]struct {
 	"internal/platform/duckindex": {4300, "the DuckDB index; a separate decision (spec INK-53, out of scope)"},
 	"internal/platform/hostpb":    {2800, "generated protobuf code; under the ceiling, listed so a regeneration is noticed"},
 	"internal/app":                {6600, "the composition root: wires every module (ADR 0052); shrinks as wiring moves into modules"},
-	"cmd/agentink-cli":            {6200, "the CLI main package: one file per command; a split into sub-commands is a follow-up"},
 	"internal/knowledge/domain":   {4800, "knowledge domain; split into topics is a follow-up"},
 	"internal/steward/domain":     {4700, "steward domain; split into topics is a follow-up"},
 }

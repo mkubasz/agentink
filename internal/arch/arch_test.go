@@ -98,8 +98,8 @@ func allowed(pkgDir, imp string) bool {
 		return sharedTarget(target)
 	}
 
-	if parts[1] == "daemon" && !sharedTarget(target) {
-		return daemonMayImport(pkgDir, target)
+	if ok, restricted := restrictedMayImport(parts[1], pkgDir, target); restricted {
+		return ok
 	}
 
 	// A context package: internal/<ctx>/<domain|slice>. The domain and its
@@ -189,6 +189,83 @@ func daemonMayImport(pkgDir, target string) bool {
 	return slices.Contains(daemonPackages[self], sub)
 }
 
+// restrictedMayImport answers for the packages with their own import table (the
+// machine daemon and agentink-cli); restricted is false for every other package.
+func restrictedMayImport(name, pkgDir, target string) (ok, restricted bool) {
+	if sharedTarget(target) {
+		return false, false
+	}
+
+	switch name {
+	case "daemon":
+		return daemonMayImport(pkgDir, target), true
+	case "cli":
+		return cliMayImport(pkgDir, target), true
+	}
+
+	return false, false
+}
+
+const (
+	cliRoot      = "internal/cli"
+	cliQuestions = "questions"
+	cliKit       = "clikit"
+	inboxDomain  = "internal/inbox/domain"
+)
+
+// cliPackages is agentink-cli (internal/cli, INK-53 follow-up) split by command
+// group. Each package lists the sibling packages it may import; the table is a
+// DAG: clikit is the leaf every package builds on, and the root package
+// (internal/cli) composes all of them.
+var cliPackages = map[string][]string{
+	cliKit:       {},
+	cliQuestions: {cliKit},
+	"hook":       {cliKit},
+	"host":       {cliKit},
+	"mcp":        {cliKit},
+	"mission":    {cliKit},
+	"workspace":  {cliKit},
+	"scout":      {cliKit, cliQuestions},
+	"spec":       {cliKit, cliQuestions},
+}
+
+// cliHubImports are the only hub packages a CLI package may use besides the
+// platform and the contracts (the CLI is a thin client of agentinkd, ADR 0007).
+// The roots of these packages are listed with their sub-packages as prefixes.
+var cliHubImports = map[string][]string{
+	"internal/cli/hook":          {agentsDomain + "/hookprovider", agentsDomain + "/observed"},
+	"internal/cli/host":          {agentsDomain + "/profiles", agentsDomain + "/rex", machineDaemon},
+	"internal/cli/spec":          {agentsDomain + "/observed", agentsDomain + "/telemetry", "internal/specflow/domain/workflowkit", "internal/specflow/syncskills", "internal/projects/domain"},
+	cliRoot + "/" + cliQuestions: {inboxDomain},
+}
+
+// cliMayImport: a CLI package imports the platform and contracts freely,
+// sibling CLI packages only along cliPackages, and the hub packages named in
+// cliHubImports. Nothing else of the hub.
+func cliMayImport(pkgDir, target string) bool {
+	if sub, ok := strings.CutPrefix(target, cliRoot+"/"); ok {
+		if _, known := cliPackages[sub]; !known || strings.Contains(sub, "/") {
+			return false
+		}
+
+		if pkgDir == cliRoot {
+			return true
+		}
+
+		self, _ := strings.CutPrefix(pkgDir, cliRoot+"/")
+
+		return slices.Contains(cliPackages[self], sub)
+	}
+
+	for _, prefix := range cliHubImports[pkgDir] {
+		if target == prefix || strings.HasPrefix(target, prefix+"/") {
+			return true
+		}
+	}
+
+	return false
+}
+
 // moduleMayImport: a context module imports its own context's packages (slices
 // and domain), never another context and never itself.
 func moduleMayImport(ctx, target string) bool {
@@ -257,6 +334,25 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"branches to agents domain":  {machineDaemon + "/branches", module + agentsDomain + "/runtime", false},
 		"daemon part to hub":         {machineDaemon + "/missions", module + "internal/hosts/domain", false},
 		"daemon part to platform":    {machineDaemon + "/spool", module + "internal/platform/hostpb", true},
+		"cli root to clikit":         {cliRoot, module + "internal/cli/clikit", true},
+		"cli root to spec":           {cliRoot, module + "internal/cli/spec", true},
+		"cli root to unknown":        {cliRoot, module + "internal/cli/nothing", false},
+		"clikit to platform":         {cliRoot + "/clikit", module + "internal/platform/api", true},
+		"clikit to questions":        {cliRoot + "/clikit", module + "internal/cli/questions", false},
+		"questions to clikit":        {"internal/cli/questions", module + "internal/cli/clikit", true},
+		"questions to inbox domain":  {"internal/cli/questions", module + "internal/inbox/domain", true},
+		"questions to scout":         {"internal/cli/questions", module + "internal/cli/scout", false},
+		"scout to questions":         {"internal/cli/scout", module + "internal/cli/questions", true},
+		"scout to spec":              {"internal/cli/scout", module + "internal/cli/spec", false},
+		"mission to questions":       {"internal/cli/mission", module + "internal/cli/questions", false},
+		"mission to inbox domain":    {"internal/cli/mission", module + "internal/inbox/domain", false},
+		"hook to hookprovider":       {"internal/cli/hook", module + agentsDomain + "/hookprovider/claude", true},
+		"hook to rex":                {"internal/cli/hook", module + agentsDomain + "/rex", false},
+		"host to daemon spool":       {"internal/cli/host", module + machineDaemon + "/spool", true},
+		"host to agents review":      {"internal/cli/host", module + agentsDomain + "/review", false},
+		"spec to workflowkit":        {"internal/cli/spec", module + "internal/specflow/domain/workflowkit", true},
+		"spec to the app":            {"internal/cli/spec", module + "internal/app", false},
+		"hub to cli":                 {"internal/inbox/askquestion", module + "internal/cli/clikit", false},
 		"hub to host daemon":         {"internal/hosts/hostlink", module + machineDaemon, false},
 		"branch to hosts domain":     {sliceRelayBranch, module + "internal/hosts/domain", true},
 		"branch to agents domain":    {sliceRelayBranch, module + agentsDomain + "/runtime", false},
@@ -394,6 +490,7 @@ func TestArch_CLIDoesNotImportDuckIndex(t *testing.T) {
 	root := filepath.Join("..", "..")
 	isolatedDirs := []string{
 		"cmd/agentink-cli",
+		"internal/cli",
 		"internal/platform/api",
 		"internal/platform/client",
 		"internal/platform/config",

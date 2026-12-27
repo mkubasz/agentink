@@ -98,7 +98,7 @@
   code (INK-8's log ran an hour off from 02:04 to 10:40).
 - **Internal CLI subprocess isolation (INK-20):** internal `agentinkd` CLI
   subprocesses (Steward, Orders, Knowledge) must set `AGENTINK_HOOK_DISABLE=1`
-  — stripping `AGENTINK_MISSION_ID` alone still triggers `cmd/agentink-cli/hook.go`
+  — stripping `AGENTINK_MISSION_ID` alone still triggers `internal/cli/hook/hook.go`
   `registerHookMission` whenever `session_id` is set — and pass
   `--strict-mcp-config --mcp-config '{"mcpServers":{}}'` on `claude` so user
   external MCP servers do not load behind `--tools ""`.
