@@ -14,7 +14,7 @@
 
 ## System architecture
 
-The Go hub (`agentinkd`) owns local state. The browser and Tauri WebView
+The Go hub (`agentinkd`) owns local state. The browser and the desktop WebView
 use HTTP and server-sent events; `agentink-cli` uses a Unix socket. The hub
 replays JSONL event logs to restore mission queues and uses embedded DuckDB
 for indexing. Git worktrees isolate parallel missions. Optional remote hosts
@@ -23,16 +23,16 @@ connect to the hub over gRPC. No separate database or frontend build is needed.
 ## Installation by platform
 
 Run commands from the repository root. Source builds need Git, Bash, Go 1.27.5,
-`just` 1.59.0 and a C/C++ toolchain for CGO. Desktop builds also need stable
+`just` 1.60.0 and a C/C++ toolchain for CGO. The Tauri and GPUI builds (on request) also need stable
 Rust and Cargo. Python and uv are for the worker and Scout Lab, not the window.
 See [desktop dependencies and data paths](docs/architecture/desktop-requirements.md).
 
-- **Linux x86-64:** On Ubuntu install `build-essential pkg-config libgtk-3-dev
-  libwebkit2gtk-4.1-dev libssl-dev librsvg2-dev` with APT. For a temporary
-  session run `just tauri-preview`. For persistent use, follow the Linux
+- **Linux x86-64:** On Ubuntu 24.04 install `build-essential pkg-config libgtk-4-dev
+  libwebkitgtk-6.0-dev libssl-dev` with APT. For a temporary
+  session run `just wails-preview`. For persistent use, follow the Linux
   package instructions below or download the GitLab build described here.
 - **macOS:** Install Xcode Command Line Tools (`xcode-select --install`) and
-  the tools above. Run `just release-mac`, then `just install-release` and
+  the tools above. Run `just release-mac` (it builds the Tauri shell, the Wails shell is Linux-only), then `just install-release` and
   `~/.local/bin/agentink-tauri`. The shell uses system WKWebView. There is
   no signed DMG installer.
 - **Windows:** Native installation is not supported yet: hub IPC is missing.
@@ -45,8 +45,8 @@ See [desktop dependencies and data paths](docs/architecture/desktop-requirements
 [GitLab CI](gitlab-ci.yaml) needs a Linux amd64 Docker runner with network access.
 Download and unpack the job artifacts, then run `sha256sum -c SHA256SUMS`
 and `mkdir -p agentink && tar -xzf agentink-linux-amd64.tar.gz -C agentink`.
-Keep all three executables together and run `./agentink/agentink-tauri`.
-The archive requires GTK 3 and WebKitGTK 4.1 at runtime. It is not a DEB or
+Keep all three executables together and run `./agentink/agentink`.
+The archive requires GTK 4 and WebKitGTK 6.0 at runtime. It is not a DEB or
 AppImage. The desktop starts its own private hub; use the standalone Web
 quickstart below for agent launching and WebDAV.
 
@@ -303,7 +303,7 @@ See [ADR 0045](docs/adr/0045-agentinkd-and-named-ui-binaries.md).
 
 ### Linux amd64 installers
 
-Run `just packages` with the Go and Tauri build dependencies, `curl`, `dpkg-dev`,
+Run `just packages` with the Go and Wails build dependencies (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`), `curl`, `dpkg-dev`,
 `desktop-file-utils`, `binutils` and `squashfs-tools`. `installer/linux/build.sh`
 downloads a digest-pinned AppImage runtime or accepts `APPIMAGE_RUNTIME`.
 Distribute `.artifacts/packages/linux/ubuntu/install.sh` beside the `.tar.gz` file. Use a trusted
@@ -312,20 +312,22 @@ HTTPS base URL or test locally with the following **alternative** methods:
 ```sh
 packages=.artifacts/packages/linux/ubuntu
 # Choose one method; use a directory containing a single release.
-sh "$packages/install.sh" tauri "file://$PWD/$packages"
-sudo apt install ./"$packages"/agentink-tauri_*_amd64.deb
-./"$packages"/agentink-tauri-*-linux-amd64.AppImage
+sh "$packages/install.sh" agentink "file://$PWD/$packages"
+sudo apt install ./"$packages"/agentink_*_amd64.deb
+./"$packages"/agentink-*-linux-amd64.AppImage
 ```
 
 See [data directories and backups](deploy/README.md#data-directories-and-backups)
 for the full map of profiles, sockets and backup scope.
 
-- Tauri runs `agentink-tauri` or the AppImage directly, without systemd.
-  Its private sidecar uses an ephemeral port and persists under
-  `$XDG_DATA_HOME/com.aispiritlabs.agentink/hub/data` (default data root:
-  `~/.local/share`). These installations do not migrate older profiles.
-  AppImage and curl need compatible host libraries (GTK 3 and WebKitGTK 4.1
-  for Tauri only); use `--appimage-extract-and-run` without FUSE.
+- The application runs `agentink` or the AppImage directly, without systemd.
+  Its private hub uses an ephemeral port and persists under
+  `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub/data` (default data root:
+  `~/.local/share`). These installations do not migrate the older Tauri profile
+  (`com.aispiritlabs.agentink`).
+  AppImage and curl need compatible host libraries (GTK 4 and WebKitGTK 6.0);
+  use `--appimage-extract-and-run` without FUSE. The DEB and Arch packages replace
+  `agentink-tauri` and `agentink-desktop` ([ADR 0056](docs/adr/0056-linux-release-packages-ship-the-wails-application.md)).
 
 ### Optional GPUI Kit desktop (Linux development build, on request)
 
@@ -355,14 +357,14 @@ Inbox beside the web window (decisions can be answered there) ([ADR 0049](docs/a
 compares FluidUI with GPUI); `--mcp` (or `WAILS_MCP=1`) runs the Wails MCP server on loopback with a token, only in
 the binary from `just wails-mcp-build` (`just wails-mcp`; [ADR 0047](docs/adr/0047-wails-mcp-automation-is-a-development-build.md)),
 so an agent can inspect and drive the window (copy `.mcp.json.example` to `.mcp.json` and export
-`WAILS_MCP_TOKEN` with the token it prints). Neither is part of `just packages`.
+`WAILS_MCP_TOKEN` with the token it prints). Neither is part of the packages.
 The regular profile is `$XDG_DATA_HOME/com.aispiritlabs.agentink.wails/hub`
 (`data/` inside the profile, default base `~/.local/share`). It does not open
 the Web or Tauri database.
 The window runs offline with WebDAV, backup, rendering and agent launch disabled.
 This development build does not change `just packages`.
 
-### Tauri 2 preview
+### Tauri 2 preview (on request)
 
 From the repository root, run `just tauri-build` to build the native shell
 or `just tauri-preview` to open it. This requires Rust/Cargo, the normal Go

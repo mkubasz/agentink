@@ -1,21 +1,21 @@
 # Repackages the Linux release archive built by `just packages`; run via `just package-arch`.
-pkgname=agentink-tauri
+pkgname=agentink
 pkgver=${AGENTINK_VERSION:-0.1.0}
 pkgrel=1
-pkgdesc='AgentInk desktop edition with embedded local hub'
+pkgdesc='AgentInk desktop application (Wails) with embedded local hub'
 arch=(x86_64)
 license=(custom)
-depends=(webkit2gtk-4.1 gtk3)
-conflicts=(agentink-desktop)
-replaces=(agentink-desktop)
-source=("agentink-tauri-${pkgver}-linux-amd64.tar.gz")
+depends=(webkitgtk-6.0 gtk4)
+conflicts=(agentink-desktop agentink-tauri)
+replaces=(agentink-desktop agentink-tauri)
+source=("agentink-${pkgver}-linux-amd64.tar.gz")
 sha256sums=(SKIP)
 noextract=("${source[0]}")
 
 package() {
     install -d "$pkgdir/usr/lib/$pkgname" "$pkgdir/usr/bin"
     tar -xzf "$srcdir/${source[0]}" -C "$pkgdir/usr/lib/$pkgname"
-    ln -s "../lib/$pkgname/agentink-tauri" "$pkgdir/usr/bin/agentink-tauri"
+    ln -s "../lib/$pkgname/agentink" "$pkgdir/usr/bin/agentink"
     install -Dm644 "$pkgdir/usr/lib/$pkgname/$pkgname.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"
     install -Dm644 "$pkgdir/usr/lib/$pkgname/icon.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/$pkgname.png"
     install -Dm644 "$pkgdir/usr/lib/$pkgname/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

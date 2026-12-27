@@ -16,13 +16,13 @@ installer/
 
 - `linux/build.sh` builds archives, DEBs and AppImages for `amd64` into
   `.artifacts/packages/linux/ubuntu`; `linux/archlinux/build.sh` repackages the
-  Tauri archive with `makepkg`.
+  archive with `makepkg`.
 - `just` is the only entry point (`packages`, `package-arch`, `release-*`,
   `install-release`, `openshell-*`); no script path is documented elsewhere.
 - Behaviour and package contents are unchanged by the move (ADR 0023).
 
 ## Editions
 
-Only the Tauri edition is packaged (ADR 0046). `agentink-web` is the Kubernetes application and is not
+Only the desktop application is packaged (ADR 0046): the Wails shell `agentink` on Linux (ADR 0056), and the Tauri shell on macOS and Windows, where there is no Wails shell. `agentink-web` is the Kubernetes application and is not
 built here; installs of the former local `agentink-web` package are removed with the package manager, and
-the DEB and Arch packages of `agentink-tauri` replace `agentink-desktop`.
+the DEB and Arch packages `agentink` replace `agentink-tauri` and `agentink-desktop`.

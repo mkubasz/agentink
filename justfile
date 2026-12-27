@@ -23,7 +23,7 @@ build:
 build-linux:
     for a in arm64 amd64; do GOOS=linux GOARCH=$a CGO_ENABLED=0 {{go}} build -ldflags "{{ldflags}}" -o .bin/cli/agentink-cli-linux-$a ./cmd/agentink-cli; done
 
-# Build both Linux editions as curl archives, DEBs and AppImages.
+# Build the Linux release of the Wails application (ADR 0056): curl archive, DEB, AppImage and install.sh, with Go only.
 packages:
     bash installer/linux/build.sh
 
@@ -93,7 +93,7 @@ release-linux: packages
 package-arch:
     bash installer/linux/archlinux/build.sh
 
-# Native macOS release: run on a Mac (duckdb needs CGO and the Tauri shell needs the macOS toolchain).
+# Native macOS release, by name only (ADR 0056): run on a Mac; it builds the Tauri shell because the Wails shell is Linux-only (duckdb needs CGO).
 [macos]
 release-mac:
     mkdir -p .artifacts/release/mac .artifacts/install/mac
@@ -103,7 +103,7 @@ release-mac:
     install -m755 desktop/tauri/target/release/agentink-tauri .artifacts/release/mac/
     install -m755 installer/common/install-release.sh .artifacts/install/mac/
 
-# Native Windows release: run from Git Bash on Windows (needs MinGW-w64 for duckdb CGO).
+# Native Windows release, by name only (ADR 0056): run from Git Bash on Windows; it builds the Tauri shell because the Wails shell is Linux-only (needs MinGW-w64 for duckdb CGO).
 [windows]
 release-windows:
     mkdir -p .artifacts/release/windows .artifacts/install/windows

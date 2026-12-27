@@ -5,8 +5,8 @@ one target uses live in `common/`.
 
 | Path | Purpose | Status |
 |------|---------|--------|
-| `common/` | `install-release.sh` (copies `agentink-cli`, `agentinkd`, `agentink-tauri` into `~/.local/bin`), `openshell-upgrade.sh` | used by every target |
-| `linux/` | `build.sh` (curl archives, DEBs, AppImages, `install.sh`), `install-user.sh` | shared by the Linux distributions |
+| `common/` | `install-release.sh` (copies `agentink-cli`, `agentinkd` and `agentink` (`agentink-tauri` on macOS and Windows) into `~/.local/bin`), `openshell-upgrade.sh` | used by every target |
+| `linux/` | `build.sh` (curl archive, DEB, AppImage and `install.sh` of the Wails application, ADR 0056), `install-user.sh`, `icon.png` | shared by the Linux distributions |
 | `linux/debian/` | `build-deb.sh` | built by `just packages` |
 | `linux/archlinux/` | `PKGBUILD`, `build.sh` | built by `just package-arch` |
 | `linux/appimage/` | `AppRun`, runtime licence | built by `just packages` |

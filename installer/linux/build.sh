@@ -8,13 +8,17 @@ src=$PWD/installer/linux
 mkdir -p "$out" "$art/install/linux/ubuntu" "$art/release/linux/ubuntu"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-version=${VERSION:-$(awk -F'"' '/^version = / {print $2;exit}' desktop/tauri/Cargo.toml)}
+version=${VERSION:-$(tr -d '[:space:]' < VERSION)}
 [[ $version =~ ^[0-9]+(\.[0-9]+){2}$ ]] || { printf 'Expected VERSION=x.y.z\n' >&2; exit 1; }
 AGENTINK_BUILD_VERSION="$version+$(git describe --always --dirty 2>/dev/null || printf local)"
 export AGENTINK_BUILD_VERSION
-export CARGO_TARGET_DIR="$PWD/desktop/tauri/target"
-cargo build --locked --release --features custom-protocol --manifest-path desktop/tauri/Cargo.toml
-release=$CARGO_TARGET_DIR/release
+# Go only (ADR 0056): the hub, the CLI and the Wails shell. CGO is on for DuckDB and GTK.
+release=$tmp/release
+mkdir "$release"
+ldflags="-X main.Version=$AGENTINK_BUILD_VERSION"
+CGO_ENABLED=1 go build -trimpath -ldflags "$ldflags" -o "$release/agentinkd" ./cmd/agentinkd
+CGO_ENABLED=1 go build -trimpath -ldflags "$ldflags" -o "$release/agentink-cli" ./cmd/agentink-cli
+CGO_ENABLED=1 go -C desktop/wails build -trimpath -tags production -ldflags "$ldflags" -o "$release/agentink" ./cmd/agentink
 
 # Pin the Type 2 runtime by asset ID and digest, never trust a moving tag.
 digest=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
@@ -30,19 +34,19 @@ source "$src/debian/build-deb.sh"
 
 mkdir "$tmp/debian"
 printf 'Source: agentink\n' > "$tmp/debian/control"
-name=agentink-tauri
+name=agentink
 base=$name-$version-linux-amd64
 app=$tmp/$name.AppDir
 mkdir "$app"
-install -m 755 "$release/agentink-cli" "$release/agentinkd" "$release/agentink-tauri" "$app/"
+install -m 755 "$release/agentink-cli" "$release/agentinkd" "$release/agentink" "$app/"
 install -m 644 LICENSE ACKNOWLEDGMENTS.md "$app/"
 install -m 755 "$src/install-user.sh" "$app/"
-install -m 644 desktop/tauri/icons/icon.png "$app/icon.png"
+install -m 644 "$src/icon.png" "$app/icon.png"
 cat > "$app/$name.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=AgentInk
-Exec=agentink-tauri
+Exec=agentink
 Icon=$name
 Terminal=false
 Categories=Development;
@@ -60,12 +64,12 @@ cat "$tmp/runtime" "$tmp/$name.sqfs" > "$out/$base.AppImage"
 chmod 755 "$out/$base.AppImage"
 
 cd "$out"
-tauri=agentink-tauri-$version-linux-amd64.tar.gz
-sed -e "s/@TAURI_FILE@/$tauri/g" -e "s/@TAURI_SHA@/$(sha256sum "$tauri" | cut -d' ' -f1)/g" \
+archive=$base.tar.gz
+sed -e "s/@FILE@/$archive/g" -e "s/@SHA@/$(sha256sum "$archive" | cut -d' ' -f1)/g" \
     "$src/install.sh" > install.sh
 chmod 755 install.sh
-sha256sum install.sh "$tauri" "${tauri%.tar.gz}.AppImage" "${name}_${version}_amd64.deb" > SHA256SUMS
+sha256sum install.sh "$archive" "$base.AppImage" "${name}_${version}_amd64.deb" > SHA256SUMS
 
 # Mirror the pieces into the per-purpose layout: installer script and plain binaries.
 install -m 755 install.sh "$art/install/linux/ubuntu/install.sh"
-install -m 755 "$release/agentink-cli" "$release/agentinkd" "$release/agentink-tauri" "$art/release/linux/ubuntu/"
+install -m 755 "$release/agentink-cli" "$release/agentinkd" "$release/agentink" "$art/release/linux/ubuntu/"

@@ -86,3 +86,4 @@ is green (see `docs/specs/README.md`).
 | [0053](0053-versioned-integration-events-outbox-and-process-managers.md) | Versioned integration events, an idempotent outbox and process managers | accepted |
 | [0054](0054-outbox-event-shapes-and-recovery-rules.md) | Outbox event shapes and the recovery rule for an attempted effect | accepted |
 | [0055](0055-wails-is-the-default-desktop-application.md) | Wails is the default desktop application (`agentink`); `.bin/` is grouped by program; GPUI and Tauri build on request only | accepted |
+| [0056](0056-linux-release-packages-ship-the-wails-application.md) | Linux release packages ship the Wails application as `agentink` (GTK 4, WebKitGTK 6.0); macOS and Windows stay on Tauri | accepted |

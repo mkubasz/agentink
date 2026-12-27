@@ -2,9 +2,9 @@
 # Release builder substitutes the filenames and checksums below.
 install_agentink() (
     set -eu
-    case "${1:-tauri}" in
-        tauri) file=@TAURI_FILE@; digest=@TAURI_SHA@ ;;
-        *) printf 'Usage: sh -s -- tauri BASE_URL\n' >&2; exit 2 ;;
+    case "${1:-agentink}" in
+        agentink) file=@FILE@; digest=@SHA@ ;;
+        *) printf 'Usage: sh -s -- agentink BASE_URL\n' >&2; exit 2 ;;
     esac
     base=${2:?Supply the HTTPS release directory or an absolute file:// URL}
     case "$base" in https://*|file:///*|http://127.0.0.1:*|http://localhost:*) ;; *) exit 2 ;; esac
@@ -15,6 +15,6 @@ install_agentink() (
     cd "$work"
     printf '%s  package.tar.gz\n' "$digest" | sha256sum -c -
     tar -xzf package.tar.gz
-    sh ./install-user.sh tauri
+    sh ./install-user.sh agentink
 )
 install_agentink "$@"
