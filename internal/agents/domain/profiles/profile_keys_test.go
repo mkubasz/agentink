@@ -39,14 +39,14 @@ func TestProfileWaitKeys(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		p    ProfileConfig
-		st   activity.ActivityState
+		st   activity.State
 		want []string
 	}{
-		{"agy subagent", agy, activity.ActivityState{State: activity.ActivityAwaitingPermission, Tool: "run_command", SubagentID: "s1"}, []string{"ctrl+k", "alt+j"}},
-		{"agy command", agy, activity.ActivityState{State: activity.ActivityAwaitingPermission, Tool: "run_command"}, []string{"1", "2", "3", "4", "escape"}},
-		{"agy question", agy, activity.ActivityState{State: activity.ActivityAwaitingPermission, Tool: "ask_question"}, []string{"1", "2", "3", "4", "escape"}},
-		{"pi none", pi, activity.ActivityState{State: activity.ActivityAwaitingPermission, Tool: "bash"}, []string{}},
-		{"agy idle", agy, activity.ActivityState{State: activity.ActivityAwaitingPrompt}, []string{}},
+		{"agy subagent", agy, activity.State{State: activity.ActivityAwaitingPermission, Tool: "run_command", SubagentID: "s1"}, []string{"ctrl+k", "alt+j"}},
+		{"agy command", agy, activity.State{State: activity.ActivityAwaitingPermission, Tool: "run_command"}, []string{"1", "2", "3", "4", "escape"}},
+		{"agy question", agy, activity.State{State: activity.ActivityAwaitingPermission, Tool: "ask_question"}, []string{"1", "2", "3", "4", "escape"}},
+		{"pi none", pi, activity.State{State: activity.ActivityAwaitingPermission, Tool: "bash"}, []string{}},
+		{"agy idle", agy, activity.State{State: activity.ActivityAwaitingPrompt}, []string{}},
 	} {
 		if got := keysOf(tc.p.WaitKeys(tc.st)); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: WaitKeys = %v, want %v", tc.name, got, tc.want)

@@ -28,7 +28,7 @@ const (
 func (h *hostHub) missionOn(t *testing.T, host, project string) {
 	t.Helper()
 
-	data, err := json.Marshal(mission.MissionQueuedData{MissionID: hostMission, Project: project, Profile: testCLIClaude, Host: host, RuntimeKind: runtime.RuntimeKindHost})
+	data, err := json.Marshal(mission.QueuedData{MissionID: hostMission, Project: project, Profile: testCLIClaude, Host: host, RuntimeKind: runtime.RuntimeKindHost})
 	if err != nil {
 		t.Fatal(err)
 	}

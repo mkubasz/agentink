@@ -10,11 +10,11 @@ import (
 func TestGolden_ReviewEvents(t *testing.T) {
 	t.Parallel()
 
-	eventgolden.Check(t, "events/agents/v1/review-finished", "review-finished", review.ReviewFinishedData{
+	eventgolden.Check(t, "events/agents/v1/review-finished", "review-finished", review.FinishedData{
 		MissionID: "01JX0000000000000000000001", Verdict: "changes_requested", Note: "tighten the tests", Comments: 2,
 	})
-	eventgolden.Check(t, "events/agents/v1/review-delivered", "review-delivered", review.ReviewDeliveredData{How: "typed"})
-	eventgolden.Check(t, "events/agents/v1/review-delivery-failed", "review-delivery-failed", review.ReviewDeliveryFailedData{
+	eventgolden.Check(t, "events/agents/v1/review-delivered", "review-delivered", review.DeliveredData{How: "typed"})
+	eventgolden.Check(t, "events/agents/v1/review-delivery-failed", "review-delivery-failed", review.DeliveryFailedData{
 		How: "typed", Reason: "the agent waits for an answer", HeldBy: "01JX0000000000000000000002",
 	})
 }

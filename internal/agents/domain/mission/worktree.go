@@ -30,15 +30,15 @@ const specWorkflow = "spec-flow"
 // specCommand is /spec or /spec-<actor> as a command; docs/specs/ is none.
 var specCommand = regexp.MustCompile(`(^|\s)/spec(-|\s|$)`)
 
-// MissionWorktree is a mission's own directory and branch; From is the folder of the
+// Worktree is a mission's own directory and branch; From is the folder of the
 // project that it is made from, and where its skills are.
-type MissionWorktree struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+type Worktree struct {
 	Dir    string `json:"dir"`
 	Branch string `json:"branch"`
 	From   string `json:"from"`
 }
 
-func (w *MissionWorktree) view() *api.MissionWorktree {
+func (w *Worktree) view() *api.MissionWorktree {
 	if w == nil {
 		return nil
 	}
@@ -48,7 +48,7 @@ func (w *MissionWorktree) view() *api.MissionWorktree {
 
 // CheckWorktree says whether a mission may have a directory of its own. One that leads
 // a spec may not: the panel reads specs from the project's folder (ADR 0033).
-func CheckWorktree(order MissionQueuedData) error {
+func CheckWorktree(order QueuedData) error {
 	if strings.TrimSpace(order.SpecID) != "" || order.Workflow == specWorkflow || specCommand.MatchString(order.Prompt) {
 		return ErrWorktreeForSpec
 	}
@@ -57,7 +57,7 @@ func CheckWorktree(order MissionQueuedData) error {
 }
 
 // Requeued is the order of a waiting mission with what the owner said about it since.
-func (d MissionQueuedData) Requeued(r MissionRequeuedData) MissionQueuedData {
+func (d QueuedData) Requeued(r RequeuedData) QueuedData {
 	d.ShareFolder = d.ShareFolder || r.ShareFolder
 
 	if r.Worktree != nil {
@@ -69,7 +69,7 @@ func (d MissionQueuedData) Requeued(r MissionRequeuedData) MissionQueuedData {
 
 // Home is the folder of the project that the mission belongs to, also when it works in
 // a directory of its own.
-func (d MissionQueuedData) Home() string {
+func (d QueuedData) Home() string {
 	if d.Worktree != nil {
 		return d.Worktree.From
 	}
@@ -77,8 +77,8 @@ func (d MissionQueuedData) Home() string {
 	return d.Cwd
 }
 
-// MissionWorktreeRemovedData is the payload of MissionWorktreeRemoved.
-type MissionWorktreeRemovedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// WorktreeRemovedData is the payload of MissionWorktreeRemoved.
+type WorktreeRemovedData struct {
 	MissionID string `json:"mission_id"`
 	Dir       string `json:"dir"`
 	Branch    string `json:"branch"`
@@ -92,7 +92,7 @@ type MissionWorktreeRemovedData struct { //nolint:revive // name kept stable thr
 }
 
 func (m *Missions) applyWorktreeRemoved(e eventlog.Envelope) error {
-	var d MissionWorktreeRemovedData
+	var d WorktreeRemovedData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
 	}

@@ -169,15 +169,15 @@ func (s *stage) launch(id, cwd string, sec float64) {
 	s.t.Helper()
 
 	head := s.git(cwd, sec, "rev-parse", "HEAD")
-	s.event(id, mission.EventMissionQueued, sec-1, mission.MissionQueuedData{MissionID: id, Project: "p", Cwd: cwd, Profile: "claude"})
-	s.event(id, mission.EventMissionLaunching, sec, mission.MissionLaunchingData{MissionID: id, StartCommit: head})
-	s.event(id, mission.EventMissionRunning, sec+0.1, mission.MissionRunningData{MissionID: id})
+	s.event(id, mission.EventMissionQueued, sec-1, mission.QueuedData{MissionID: id, Project: "p", Cwd: cwd, Profile: "claude"})
+	s.event(id, mission.EventMissionLaunching, sec, mission.LaunchingData{MissionID: id, StartCommit: head})
+	s.event(id, mission.EventMissionRunning, sec+0.1, mission.RunningData{MissionID: id})
 	s.settle()
 }
 
 func (s *stage) finish(id string, sec float64) {
 	s.t.Helper()
-	s.event(id, mission.EventMissionFinished, sec, mission.MissionFinishedData{MissionID: id})
+	s.event(id, mission.EventMissionFinished, sec, mission.FinishedData{MissionID: id})
 	s.settle()
 }
 
@@ -326,7 +326,7 @@ func TestRecord_FromTheStartToTheEnd(t *testing.T) {
 	}
 
 	// A reopened mission goes on from its old start.
-	s.event(mine, mission.EventMissionReopened, 100, mission.MissionReopenedData{MissionID: mine})
+	s.event(mine, mission.EventMissionReopened, 100, mission.ReopenedData{MissionID: mine})
 	s.shell(mine, "touch again.go", 110, func(sec float64) { s.write("again.go", "x\n", sec) })
 	s.want("reopened", mine, "a.go: "+group, "again.go: "+group, "b.go: "+group, "before.txt: other commit_outside",
 		"last.go: "+other, "later.go: "+other, "owner.txt: "+other)
@@ -364,10 +364,10 @@ func TestRecord_MissionInAnotherWorktree(t *testing.T) {
 // launchOwn starts a mission in a directory of its own, which nobody has made yet.
 func (s *stage) launchOwn(id, tree, head string) {
 	s.t.Helper()
-	s.event(id, mission.EventMissionQueued, -1, mission.MissionQueuedData{
-		MissionID: id, Project: "p", Cwd: tree, Profile: "claude", Worktree: &mission.MissionWorktree{Dir: tree, Branch: "own"},
+	s.event(id, mission.EventMissionQueued, -1, mission.QueuedData{
+		MissionID: id, Project: "p", Cwd: tree, Profile: "claude", Worktree: &mission.Worktree{Dir: tree, Branch: "own"},
 	})
-	s.event(id, mission.EventMissionLaunching, 0, mission.MissionLaunchingData{MissionID: id, StartCommit: head})
+	s.event(id, mission.EventMissionLaunching, 0, mission.LaunchingData{MissionID: id, StartCommit: head})
 }
 
 // The hub makes a mission's own directory after the event that starts it: there is
@@ -387,7 +387,7 @@ func TestRecord_OwnDirectoryIsMadeAfterTheStart(t *testing.T) {
 	s.want("while it is made", mine)
 	s.git(tree, 2, "reset", "-q", "--hard")
 
-	s.event(mine, mission.EventMissionRunning, 3, mission.MissionRunningData{MissionID: mine})
+	s.event(mine, mission.EventMissionRunning, 3, mission.RunningData{MissionID: mine})
 	s.want("made", mine)
 	s.shell(mine, "gen b.go", 10, func(sec float64) { s.writeIn(tree, "b.go", "b\n", sec) })
 	s.writeIn(tree, "c.go", "c\n", 15) // while no command runs
@@ -409,7 +409,7 @@ func TestRecord_StoppedWhileItsDirectoryIsMade(t *testing.T) {
 	head := s.git(s.repo, -50, "rev-parse", "HEAD")
 
 	s.launchOwn(mine, tree, head)
-	s.event(mine, mission.EventMissionStopped, 1, mission.MissionStoppedData{MissionID: mine, EndUnconfirmed: true})
+	s.event(mine, mission.EventMissionStopped, 1, mission.StoppedData{MissionID: mine, EndUnconfirmed: true})
 	s.settle()
 	s.want("before git began", mine)
 
@@ -418,7 +418,7 @@ func TestRecord_StoppedWhileItsDirectoryIsMade(t *testing.T) {
 
 	s.git(tree, 2, "reset", "-q", "--hard")
 	s.git(s.repo, 2, "worktree", "unlock", tree)
-	s.event(mine, mission.EventMissionEndConfirmed, 3, mission.MissionEndConfirmedData{MissionID: mine, By: mission.EndConfirmedByRex})
+	s.event(mine, mission.EventMissionEndConfirmed, 3, mission.EndConfirmedData{MissionID: mine, By: mission.EndConfirmedByRex})
 	s.want("made", mine)
 
 	if log := s.current(mine); log.Incomplete {
@@ -577,7 +577,7 @@ func TestRecord_MissionWithoutARecord(t *testing.T) {
 	s := newStage(t)
 
 	// One that an older hub launched has no recorded start, also when it ends now.
-	s.event(mine, mission.EventMissionQueued, -1, mission.MissionQueuedData{MissionID: mine, Project: "p", Cwd: s.repo, Profile: "claude"})
+	s.event(mine, mission.EventMissionQueued, -1, mission.QueuedData{MissionID: mine, Project: "p", Cwd: s.repo, Profile: "claude"})
 	s.write("a.go", "z\n", 10)
 	s.tick(20)
 	s.h.TurnEnded(mine)
@@ -631,7 +631,7 @@ func TestRecord_CommandOfAStoppedMission(t *testing.T) {
 	s.launch(mine, s.repo, 0)
 	s.launch(theirs, s.repo, 1)
 	s.record(theirs, api.ActivityToolStart, bash, 10, command("make"))
-	s.event(theirs, mission.EventMissionStopped, 12, mission.MissionStoppedData{MissionID: theirs})
+	s.event(theirs, mission.EventMissionStopped, 12, mission.StoppedData{MissionID: theirs})
 	s.settle()
 	s.shell(mine, "make", 20, func(sec float64) { s.write("a.go", "x\n", sec) })
 	s.want("after the stop", mine, "a.go: "+group)
@@ -655,7 +655,7 @@ func TestRecord_PermissionOfAStoppedMission(t *testing.T) {
 	s.tick(26)
 	s.want("while it waits", mine, "a.go: "+other, "theirs.go: other mission:"+theirs)
 
-	s.event(theirs, mission.EventMissionStopped, 30, mission.MissionStoppedData{MissionID: theirs})
+	s.event(theirs, mission.EventMissionStopped, 30, mission.StoppedData{MissionID: theirs})
 	s.settle()
 	s.want("after the stop", mine, "a.go: "+group, "theirs.go: other mission:"+theirs)
 
@@ -675,10 +675,10 @@ func TestRecord_CommandCutOffBeforeAReopen(t *testing.T) {
 		s.launch(mine, s.repo, 0)
 		s.record(mine, api.ActivityToolStart, bash, 10, command("make"))
 		s.write("cut.go", "x\n", 10)
-		s.event(mine, mission.EventMissionStopped, 12, mission.MissionStoppedData{MissionID: mine})
+		s.event(mine, mission.EventMissionStopped, 12, mission.StoppedData{MissionID: mine})
 		s.want("after the stop", mine, "cut.go: "+group)
 		s.write("owner.go", "x\n", 20)
-		s.event(mine, mission.EventMissionReopened, 30, mission.MissionReopenedData{MissionID: mine})
+		s.event(mine, mission.EventMissionReopened, 30, mission.ReopenedData{MissionID: mine})
 
 		if restarted {
 			s.settle()
@@ -870,7 +870,7 @@ func TestRecord_LookAfterTheEnd(t *testing.T) {
 	s.launch(mine, s.repo, 0)
 	s.shell(mine, "touch b.go", 10, func(sec float64) { s.write("b.go", "b\n", sec) })
 	s.h.Close()
-	s.event(mine, mission.EventMissionFinished, 60, mission.MissionFinishedData{MissionID: mine})
+	s.event(mine, mission.EventMissionFinished, 60, mission.FinishedData{MissionID: mine})
 
 	s.write("later.go", "x\n", 70)
 	s.commitAs(s.repo, "later", 70)

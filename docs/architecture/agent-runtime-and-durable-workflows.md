@@ -25,11 +25,11 @@ Today, async delivery (`deliveranswer`, `obsidianbackup`) uses bounded in-memory
 
 ---
 
-## 2. Runtime-Neutral Seam: `RexRuntime` (Local CLI) + Future `APIRuntime` (Go + MCP)
+## 2. Runtime-Neutral Seam: `rex.Runtime` (Local CLI) + Future `APIRuntime` (Go + MCP)
 
 `internal/agents/domain/runtime/runtime.go` defines one `Runtime` interface shared by all mission backends:
 
-| Capability | `RexRuntime` v1 (`INK-4`, shipped) | `APIRuntime` (`INK-7`, planned) |
+| Capability | `rex.Runtime` v1 (`INK-4`, shipped) | `APIRuntime` (`INK-7`, planned) |
 |---|---|---|
 | Execution model | Local interactive CLI (`agy`, `claude`, `codex`) in Rex Server blocks via `rex api call` | Native Go `Runner` loop calling `ModelProvider` APIs + MCP tool servers |
 | Best use cases | Coding, repo edits, interactive terminal sessions | Scouting, research, triage, structured analysis, MCP-backed automation |
@@ -38,12 +38,12 @@ Today, async delivery (`deliveranswer`, `obsidianbackup`) uses bounded in-memory
 | Observability | Agent hooks → `agentink-cli hook` → per-mission `activity.jsonl` + SSE (`INK-8`, ADR 0016); 3 s `watchmissions` poll + exit code as fallback | `RunHooks` writing the same `MissionActivity` records + `RunTrace` summary |
 
 ### Already Prepared Seams in `internal/agents/domain/`
-- `RuntimeCapabilities`: includes `SupportsResume` and `SupportsStreaming` alongside `SupportsFocus`, `SupportsStop`, and `SupportsInteractiveTerminal`.
+- `runtime.Capabilities`: includes `SupportsResume` and `SupportsStreaming` alongside `SupportsFocus`, `SupportsStop`, and `SupportsInteractiveTerminal`.
 - `LaunchRequest.Budget`: optional `*RunBudget` (`MaxTurns`, `MaxTokens`, `Timeout`).
 - `InspectResult.Trace`, `MissionFinishedData.Trace`, `MissionFailedData.Trace`: optional `*RunTrace` (`TraceID`, `Turns`, `ToolCalls`, `TokensIn`, `TokensOut`, `Handoffs`, `DurationMS`).
 
 ### Observed runtime: activity from hooks (`INK-8`, ADR 0016)
-- `ObservedRuntime` wraps any `Runtime`: before `Launch` it hands the agent `AGENTINK_MISSION_ID`, `AGENTINK_PROJECT`, `AGENTINK_SOCKET`, `AGENTINK_BIN` and `AGENTINK_REDACT_ENV`, and wires the agent's hooks to `"$AGENTINK_BIN" hook <claude|agy>` — for Claude a per-session `--settings` file, for agy `<cwd>/.agents/hooks.json` (written only when absent, kept out of git through `info/exclude`). Missions and Scout expeditions share it.
+- `observed.Runtime` wraps any `Runtime`: before `Launch` it hands the agent `AGENTINK_MISSION_ID`, `AGENTINK_PROJECT`, `AGENTINK_SOCKET`, `AGENTINK_BIN` and `AGENTINK_REDACT_ENV`, and wires the agent's hooks to `"$AGENTINK_BIN" hook <claude|agy>` — for Claude a per-session `--settings` file, for agy `<cwd>/.agents/hooks.json` (written only when absent, kept out of git through `info/exclude`). Missions and Scout expeditions share it.
 - `agentink-cli hook` normalizes each payload to a `MissionActivity` (`session_start`, `prompt`, `tool_start`/`tool_end`/`tool_failed`, `notification`, `permission_request`, `turn_end`, `session_end`), masks secrets, clips at 256 KB, and posts it on the Unix socket; it always answers `{}` with exit 0 within 1 s.
 - Records go to `<data>/activity/<mission-id>/activity.jsonl`, never to `events.jsonl`; the pure decider (`activity_decider.go`) turns them into `working` / `awaiting_permission` / `awaiting_prompt` / `ended`, and only that state change (`MissionStateChanged`) and the deletion (`MissionActivityDeleted`) enter the event log. `hub_stopped` / `hub_started` markers show where the timeline may have a gap.
 - A future `APIRuntime` writes the same records from `RunHooks`, so the panel's timeline and `agentink-cli mission show` need no second path.

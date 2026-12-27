@@ -204,10 +204,10 @@ func TestSessionResumeRexBlock_MatchesHandleRexBlock(t *testing.T) {
 
 	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	mid := eventlog.NewID(at)
-	queuedRaw, _ := json.Marshal(mission.MissionQueuedData{
+	queuedRaw, _ := json.Marshal(mission.QueuedData{
 		MissionID: mid, Project: testProject, Profile: activity.AgentClaude, RuntimeKind: rex.RuntimeKindRex,
 	})
-	runningRaw, _ := json.Marshal(mission.MissionRunningData{
+	runningRaw, _ := json.Marshal(mission.RunningData{
 		MissionID: mid, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{"rex_session": "session:s1", "rex_block": "block:b-rex-42"},
 	})
 

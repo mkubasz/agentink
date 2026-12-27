@@ -46,14 +46,14 @@ func TestDecideLaunch_Table(t *testing.T) {
 			name: "fresh mission emits queued and launching",
 			in: mission.LaunchDecisionInput{
 				EnableLaunch: true, HasRuntime: true, ActiveCount: 1, MaxActive: 4,
-				Order: mission.MissionQueuedData{MissionID: "M1", Project: testProject, Profile: testProfileAgy, RuntimeKind: rex.RuntimeKindRex},
+				Order: mission.QueuedData{MissionID: "M1", Project: testProject, Profile: testProfileAgy, RuntimeKind: rex.RuntimeKindRex},
 			},
 		},
 		{
 			name: "one that has to wait emits queued only",
 			in: mission.LaunchDecisionInput{
 				EnableLaunch: true, HasRuntime: true, WaitsFor: &slots, MaxActive: 4, QueueOnLimit: true, MaxQueueSize: 100,
-				Order: mission.MissionQueuedData{MissionID: "M2", Project: testProject, Profile: testProfileAgy, RuntimeKind: rex.RuntimeKindRex},
+				Order: mission.QueuedData{MissionID: "M2", Project: testProject, Profile: testProfileAgy, RuntimeKind: rex.RuntimeKindRex},
 			},
 		},
 		{

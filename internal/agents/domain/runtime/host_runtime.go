@@ -114,8 +114,8 @@ func (*HostRuntime) Kind() string { return RuntimeKindHost }
 
 // Capabilities are those that work through the link: the window itself is on the
 // other machine.
-func (*HostRuntime) Capabilities() RuntimeCapabilities {
-	return RuntimeCapabilities{SupportsStop: true, SupportsSendInput: true, SupportsInteractiveTerminal: true}
+func (*HostRuntime) Capabilities() Capabilities {
+	return Capabilities{SupportsStop: true, SupportsSendInput: true, SupportsInteractiveTerminal: true}
 }
 
 // Launch always fails: a LaunchRequest holds a directory and argv of this machine.

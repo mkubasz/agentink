@@ -55,7 +55,7 @@ func TestBranch_SpecClosedFollowsTheWorkflow(t *testing.T) {
 func queueHostMission(t *testing.T, a *app.App) {
 	t.Helper()
 
-	data, err := json.Marshal(mission.MissionQueuedData{
+	data, err := json.Marshal(mission.QueuedData{
 		MissionID: hostMission, Project: ownRepo, SpecID: "INK-30", Profile: testCLIClaude, Host: hostName,
 		RuntimeKind: runtime.RuntimeKindHost, Origin: runtime.OriginPanel,
 	})

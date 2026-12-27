@@ -50,7 +50,7 @@ func (l lazyScoutLauncher) Stop(ctx context.Context, handle map[string]string) e
 
 type scoutLauncherAdapter struct {
 	enabled  bool
-	profiles *agentprofiles.ProfilesCatalog
+	profiles *agentprofiles.Catalog
 	runtime  agentruntime.Runtime
 }
 
@@ -68,7 +68,7 @@ func (a scoutLauncherAdapter) PreviewCommand(profile, model, effort, prompt stri
 		return "", err
 	}
 
-	return agentprofiles.FormatCommandPreview(observed.ObservedArgv(a.runtime, argv)), nil
+	return agentprofiles.FormatCommandPreview(observed.Argv(a.runtime, argv)), nil
 }
 
 func (a scoutLauncherAdapter) Launch(ctx context.Context, in scoutdomain.ScoutLaunchInput) (scoutdomain.ScoutLaunchResult, error) {

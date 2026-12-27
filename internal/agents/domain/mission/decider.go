@@ -24,7 +24,7 @@ type LaunchDecisionInput struct {
 	MaxQueueSize  int
 	HasDuplicate  bool
 	Duplicate     api.MissionView
-	Order         MissionQueuedData // what was asked for
+	Order         QueuedData // what was asked for
 	StartCommit   string
 	StartDirty    int
 }
@@ -34,8 +34,8 @@ type LaunchDecision struct {
 	Deduplicated bool
 	QueuedOnly   bool
 	Existing     api.MissionView
-	Queued       MissionQueuedData
-	Launching    MissionLaunchingData
+	Queued       QueuedData
+	Launching    LaunchingData
 }
 
 // DecideLaunch validates mission launch invariants and returns either an
@@ -74,7 +74,7 @@ func DecideLaunch(in LaunchDecisionInput) (LaunchDecision, error) {
 
 	return LaunchDecision{
 		Queued: queued,
-		Launching: MissionLaunchingData{
+		Launching: LaunchingData{
 			MissionID:   queued.MissionID,
 			RuntimeKind: queued.RuntimeKind,
 			StartCommit: in.StartCommit,
@@ -87,9 +87,9 @@ func DecideLaunch(in LaunchDecisionInput) (LaunchDecision, error) {
 // Runtime.Launch attempt against the mission's current state.
 type LaunchOutcomeDecision struct {
 	EmitFailed        bool
-	Failed            MissionFailedData
+	Failed            FailedData
 	EmitRunning       bool
-	Running           MissionRunningData
+	Running           RunningData
 	CloseOrphanHandle bool
 	ConfirmEnd        bool // no agent was started, also when it ended meanwhile
 }
@@ -110,7 +110,7 @@ func DecideLaunchOutcome(missionID string, current api.MissionView, hasCurrent b
 		return LaunchOutcomeDecision{
 			EmitFailed: true,
 			ConfirmEnd: !unsure,
-			Failed: MissionFailedData{
+			Failed: FailedData{
 				MissionID:      missionID,
 				Reason:         launchErr.Error(),
 				EndUnconfirmed: unsure,
@@ -121,7 +121,7 @@ func DecideLaunchOutcome(missionID string, current api.MissionView, hasCurrent b
 	return LaunchOutcomeDecision{
 		CloseOrphanHandle: ended,
 		EmitRunning:       !ended,
-		Running: MissionRunningData{
+		Running: RunningData{
 			MissionID:   missionID,
 			RuntimeKind: handle.RuntimeKind,
 			Handle:      handle.Clone().Data,
@@ -132,7 +132,7 @@ func DecideLaunchOutcome(missionID string, current api.MissionView, hasCurrent b
 // StopDecision is the pure result of DecideStop.
 type StopDecision struct {
 	CallRuntimeStop bool
-	Stopped         MissionStoppedData
+	Stopped         StoppedData
 }
 
 // DecideStop validates stop invariants against the current mission snapshot
@@ -164,7 +164,7 @@ func DecideStop(cur api.MissionView, found, enableLaunch, hasRuntime bool, reaso
 
 	return StopDecision{
 		CallRuntimeStop: needsRuntime,
-		Stopped: MissionStoppedData{
+		Stopped: StoppedData{
 			MissionID: cur.MissionID,
 			Reason:    reason,
 		},
@@ -331,13 +331,13 @@ func DecideHostReport(cur api.MissionView, r api.HostMissionItem) HostDecision {
 			return HostDecision{}
 		}
 
-		return HostDecision{EventMissionLaunching, MissionLaunchingData{MissionID: id, RuntimeKind: runtime.RuntimeKindHost, HostNote: note}}
+		return HostDecision{EventMissionLaunching, LaunchingData{MissionID: id, RuntimeKind: runtime.RuntimeKindHost, HostNote: note}}
 	case MissionStatusRunning:
 		if saysNothingNew(cur, note, r) {
 			return HostDecision{}
 		}
 
-		return HostDecision{EventMissionRunning, MissionRunningData{
+		return HostDecision{EventMissionRunning, RunningData{
 			MissionID: id, RuntimeKind: runtime.RuntimeKindHost, HostNote: note, RemoteDir: r.RemoteDir, StartCommit: r.StartCommit, Skipped: r.Skipped,
 		}}
 	case MissionStatusFinished:
@@ -346,11 +346,11 @@ func DecideHostReport(cur api.MissionView, r api.HostMissionItem) HostDecision {
 			code = *r.ExitCode
 		}
 
-		return HostDecision{EventMissionFinished, MissionFinishedData{MissionID: id, ExitCode: code}}
+		return HostDecision{EventMissionFinished, FinishedData{MissionID: id, ExitCode: code}}
 	case MissionStatusFailed:
-		return HostDecision{EventMissionFailed, MissionFailedData{MissionID: id, ExitCode: r.ExitCode, Reason: r.Reason}}
+		return HostDecision{EventMissionFailed, FailedData{MissionID: id, ExitCode: r.ExitCode, Reason: r.Reason}}
 	case MissionStatusStopped:
-		return HostDecision{EventMissionStopped, MissionStoppedData{MissionID: id, Reason: r.Reason}}
+		return HostDecision{EventMissionStopped, StoppedData{MissionID: id, Reason: r.Reason}}
 	default:
 		return HostDecision{}
 	}
@@ -384,10 +384,10 @@ func DecideHostStopRefused(cur api.MissionView, before, reason string) HostDecis
 	}
 
 	if cur.Status == MissionStatusRunning {
-		return HostDecision{EventMissionRunning, MissionRunningData{MissionID: cur.MissionID, RuntimeKind: runtime.RuntimeKindHost, Reason: reason}}
+		return HostDecision{EventMissionRunning, RunningData{MissionID: cur.MissionID, RuntimeKind: runtime.RuntimeKindHost, Reason: reason}}
 	}
 
-	return HostDecision{EventMissionLaunching, MissionLaunchingData{MissionID: cur.MissionID, RuntimeKind: runtime.RuntimeKindHost, HostNote: before, Reason: reason}}
+	return HostDecision{EventMissionLaunching, LaunchingData{MissionID: cur.MissionID, RuntimeKind: runtime.RuntimeKindHost, HostNote: before, Reason: reason}}
 }
 
 // DecideHostStopWaiting writes down that the owner asked for the end.
@@ -398,10 +398,10 @@ func DecideHostStopWaiting(cur api.MissionView) HostDecision {
 	}
 
 	if cur.Status == MissionStatusRunning {
-		return HostDecision{EventMissionRunning, MissionRunningData{MissionID: cur.MissionID, RuntimeKind: runtime.RuntimeKindHost, HostNote: note}}
+		return HostDecision{EventMissionRunning, RunningData{MissionID: cur.MissionID, RuntimeKind: runtime.RuntimeKindHost, HostNote: note}}
 	}
 
-	return HostDecision{EventMissionLaunching, MissionLaunchingData{MissionID: cur.MissionID, RuntimeKind: runtime.RuntimeKindHost, HostNote: note}}
+	return HostDecision{EventMissionLaunching, LaunchingData{MissionID: cur.MissionID, RuntimeKind: runtime.RuntimeKindHost, HostNote: note}}
 }
 
 // HostListed is a mission as a machine lists it when it connects: live, uncertain,
@@ -410,7 +410,7 @@ type HostListed struct {
 	MissionID string
 	Status    string // launching, running, uncertain, finished, failed or stopped
 	Granted   bool   // the machine may see the mission's project
-	Queued    MissionQueuedData
+	Queued    QueuedData
 	RemoteDir string
 }
 
@@ -419,7 +419,7 @@ type HostListed struct {
 type HostListAction struct {
 	MissionID string
 	Stop      bool                // send a Stop: the hub ended it and the machine still runs it
-	Register  *MissionQueuedData  // the hub lost it (restored from a copy): it is written down again first
+	Register  *QueuedData         // the hub lost it (restored from a copy): it is written down again first
 	Report    api.HostMissionItem // what the hub writes down, as if the machine said it
 }
 

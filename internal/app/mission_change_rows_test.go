@@ -97,10 +97,10 @@ func (s *changesStage) launchAt(cwd, start string) string {
 	s.t.Helper()
 
 	id := eventlog.NewID(s.at(stageStart))
-	s.event(id, mission.EventMissionQueued, stageStart-1, mission.MissionQueuedData{
+	s.event(id, mission.EventMissionQueued, stageStart-1, mission.QueuedData{
 		MissionID: id, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: rex.RuntimeKindRex,
 	})
-	s.looked(id, mission.EventMissionLaunching, stageStart, mission.MissionLaunchingData{
+	s.looked(id, mission.EventMissionLaunching, stageStart, mission.LaunchingData{
 		MissionID: id, RuntimeKind: rex.RuntimeKindRex, StartCommit: start,
 	})
 
@@ -110,7 +110,7 @@ func (s *changesStage) launchAt(cwd, start string) string {
 // finish ends the mission with the folder where it is.
 func (s *changesStage) finish(sec float64) {
 	s.t.Helper()
-	s.looked(s.id, mission.EventMissionFinished, sec, mission.MissionFinishedData{
+	s.looked(s.id, mission.EventMissionFinished, sec, mission.FinishedData{
 		MissionID: s.id, EndState: mission.EndState{EndCommit: s.git(s.at(sec), "rev-parse", "HEAD")},
 	})
 }
@@ -523,7 +523,7 @@ func TestMissionChanges_ReopenedMission(t *testing.T) {
 	s.finish(100)
 	s.commits(200, "one\nowner\n", "b.go")
 
-	s.event(s.id, mission.EventMissionReopened, 300, mission.MissionReopenedData{MissionID: s.id})
+	s.event(s.id, mission.EventMissionReopened, 300, mission.ReopenedData{MissionID: s.id})
 	s.does(310, "one\ntwo\n", "c.go")
 	s.want("after the reopen", names,
 		"a.go modified +1 -0 mission(commit,mtime) start..disk",
@@ -540,15 +540,15 @@ func TestMissionChanges_ReopenedAfterAStopInTheQueue(t *testing.T) {
 	s.finish(5)
 
 	s.id = eventlog.NewID(s.at(10))
-	s.event(s.id, mission.EventMissionQueued, 10, mission.MissionQueuedData{
+	s.event(s.id, mission.EventMissionQueued, 10, mission.QueuedData{
 		MissionID: s.id, Project: changesProject, Cwd: s.dir, Profile: testCLIClaude, RuntimeKind: rex.RuntimeKindRex,
 	})
-	s.event(s.id, mission.EventMissionStopped, 20, mission.MissionStoppedData{MissionID: s.id})
+	s.event(s.id, mission.EventMissionStopped, 20, mission.StoppedData{MissionID: s.id})
 	s.commits(30, "one\nowner\n", "b.go")
 	s.save("c.go", "one\nowner\n", 40)
 
 	start := s.head()
-	s.looked(s.id, mission.EventMissionReopened, 100, mission.MissionReopenedData{
+	s.looked(s.id, mission.EventMissionReopened, 100, mission.ReopenedData{
 		MissionID: s.id, StartCommit: start, StartDirty: 1, Reason: mission.ReopenedByOwner,
 	})
 

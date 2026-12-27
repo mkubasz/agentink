@@ -50,7 +50,7 @@ type Options struct {
 	Bus               Publisher
 	Projects          Projects
 	Missions          *mission.Missions
-	Profiles          *agentprofiles.ProfilesCatalog
+	Profiles          *agentprofiles.Catalog
 	Skills            *agentprofiles.SkillsCatalog
 	Runtime           agentruntime.Runtime
 	EnableLaunch      bool
@@ -76,7 +76,7 @@ type Handler struct {
 	bus          Publisher
 	projects     Projects
 	missions     *mission.Missions
-	profiles     *agentprofiles.ProfilesCatalog
+	profiles     *agentprofiles.Catalog
 	skills       *agentprofiles.SkillsCatalog
 	runtime      agentruntime.Runtime
 	enableLaunch bool
@@ -189,7 +189,7 @@ func (h *Handler) Preview(ctx context.Context, projectSlug string, req api.Missi
 		return api.MissionPreviewResponse{}, err
 	}
 
-	order := mission.MissionQueuedData{
+	order := mission.QueuedData{
 		Cwd: cwd, SpecID: req.SpecID, Workflow: req.Workflow, Tags: req.Tags, Prompt: req.Prompt,
 		Profile: req.Profile, Model: req.Model, Effort: req.Effort, SkipPermissions: req.SkipPermissions,
 	}
@@ -203,7 +203,7 @@ func (h *Handler) Preview(ctx context.Context, projectSlug string, req api.Missi
 		Preamble:       c.preamble,
 		Items:          c.items,
 		Warnings:       c.warnings,
-		CommandPreview: agentprofiles.FormatCommandPreview(observed.ObservedArgv(h.runtime, c.launch.Command)),
+		CommandPreview: agentprofiles.FormatCommandPreview(observed.Argv(h.runtime, c.launch.Command)),
 		BriefPreview:   c.prompt,
 		Cwd:            cwd,
 		Worktree:       h.previewWorktree(ctx, order, req.Worktree),
@@ -241,7 +241,7 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 		return api.MissionView{}, false, err
 	}
 
-	order := mission.MissionQueuedData{
+	order := mission.QueuedData{
 		MissionID:       eventlog.NewID(h.now().UTC()),
 		Project:         proj.Slug,
 		Cwd:             cwd,
@@ -262,7 +262,7 @@ func (h *Handler) Launch(ctx context.Context, projectSlug string, req api.Launch
 }
 
 // launchHere launches what was asked for on this machine, or lets it wait.
-func (h *Handler) launchHere(ctx context.Context, proj api.Project, order mission.MissionQueuedData, worktree bool) (api.MissionView, bool, error) {
+func (h *Handler) launchHere(ctx context.Context, proj api.Project, order mission.QueuedData, worktree bool) (api.MissionView, bool, error) {
 	if worktree {
 		planned, err := h.planWorktree(ctx, order)
 		if err != nil {
@@ -314,7 +314,7 @@ type composed struct {
 
 // compose makes the launch that was asked for out of the profile, the skills and the
 // module map as they are now.
-func (h *Handler) compose(ctx context.Context, proj api.Project, order mission.MissionQueuedData) (composed, error) {
+func (h *Handler) compose(ctx context.Context, proj api.Project, order mission.QueuedData) (composed, error) {
 	prof, err := h.profiles.Get(order.Profile)
 	if err != nil {
 		return composed{}, err
@@ -485,7 +485,7 @@ func (h *Handler) finalizeLaunch(
 func (h *Handler) undoLaunch(ctx context.Context, project, missionID string, handle agentruntime.LaunchHandle, writeErr error) error {
 	stopErr := h.runtime.Stop(ctx, handle)
 
-	failErr := h.publish(ctx, project, missionID, mission.EventMissionFailed, mission.MissionFailedData{
+	failErr := h.publish(ctx, project, missionID, mission.EventMissionFailed, mission.FailedData{
 		MissionID: missionID, Reason: writeErr.Error(), EndUnconfirmed: stopErr != nil,
 	})
 	h.lateEnd(ctx, project, missionID, handle, stopErr)
@@ -494,7 +494,7 @@ func (h *Handler) undoLaunch(ctx context.Context, project, missionID string, han
 }
 
 // List returns tracked missions matching f (default limit 50, max 200).
-func (h *Handler) List(f mission.MissionFilter) []api.MissionView {
+func (h *Handler) List(f mission.Filter) []api.MissionView {
 	if h.missions == nil {
 		return []api.MissionView{}
 	}
@@ -722,7 +722,7 @@ func (h *Handler) stopHere(ctx context.Context, missionID string) (api.MissionVi
 
 func (h *Handler) reserveSlot(
 	ctx context.Context,
-	order mission.MissionQueuedData,
+	order mission.QueuedData,
 	start gitrepo.State,
 ) (existing api.MissionView, dedup, queuedOnly bool, err error) {
 	h.mu.Lock()
@@ -745,7 +745,7 @@ func (h *Handler) reserveSlot(
 	maxActive := h.effectiveMaxActive()
 
 	var waitsFor *api.MissionWait
-	if wait, waits := h.waitsLocked(queuedMission{MissionQueuedData: order})[id]; waits {
+	if wait, waits := h.waitsLocked(queuedMission{QueuedData: order})[id]; waits {
 		waitsFor = &wait
 	}
 
@@ -797,7 +797,7 @@ func (h *Handler) reserveSlot(
 	}
 
 	if !launching {
-		h.queue = append(h.queue, queuedMission{MissionQueuedData: dec.Queued})
+		h.queue = append(h.queue, queuedMission{QueuedData: dec.Queued})
 		h.signalDispatch()
 
 		view, _ := h.missions.Get(id)
@@ -812,7 +812,7 @@ func (h *Handler) reserveSlot(
 
 // leftToQueue is true for a mission that the queue starts also when it waits for
 // nothing: the files of its own directory take git longer than a page waits.
-func (h *Handler) leftToQueue(order mission.MissionQueuedData) bool {
+func (h *Handler) leftToQueue(order mission.QueuedData) bool {
 	return order.Worktree != nil && h.dispatchNotify != nil
 }
 

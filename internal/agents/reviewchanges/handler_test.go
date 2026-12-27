@@ -228,8 +228,8 @@ func (f *fixture) running(handle map[string]string) {
 	f.t.Helper()
 
 	f.mission = eventlog.NewID(time.Now())
-	f.publish(agentmission.EventMissionQueued, agentmission.MissionQueuedData{MissionID: f.mission, Project: testProject, Profile: "claude", RuntimeKind: rex.RuntimeKindRex})
-	f.publish(agentmission.EventMissionRunning, agentmission.MissionRunningData{MissionID: f.mission, RuntimeKind: rex.RuntimeKindRex, Handle: handle})
+	f.publish(agentmission.EventMissionQueued, agentmission.QueuedData{MissionID: f.mission, Project: testProject, Profile: "claude", RuntimeKind: rex.RuntimeKindRex})
+	f.publish(agentmission.EventMissionRunning, agentmission.RunningData{MissionID: f.mission, RuntimeKind: rex.RuntimeKindRex, Handle: handle})
 }
 
 func newRunning(t *testing.T) *fixture {
@@ -497,7 +497,7 @@ func TestReview_AcceptSendsNothing(t *testing.T) {
 		t.Errorf("accepted with close = %+v, want the mission stopped", done)
 	}
 
-	f.publish(agentmission.EventMissionStopped, agentmission.MissionStoppedData{MissionID: f.mission})
+	f.publish(agentmission.EventMissionStopped, agentmission.StoppedData{MissionID: f.mission})
 
 	if done = f.finish(api.FinishReviewRequest{Verdict: review.ReviewAccept, Close: true}); done.Closed || done.CloseError != "" {
 		t.Errorf("accepted an ended mission = %+v, want nothing to close", done)
@@ -579,7 +579,7 @@ func TestReview_EndedMissionIsReopened(t *testing.T) {
 	t.Parallel()
 
 	f := newRunning(t)
-	f.publish(agentmission.EventMissionFinished, agentmission.MissionFinishedData{MissionID: f.mission})
+	f.publish(agentmission.EventMissionFinished, agentmission.FinishedData{MissionID: f.mission})
 	f.put("one more thing")
 
 	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges})
@@ -597,7 +597,7 @@ func TestReview_HeldFolderNamesItsHolder(t *testing.T) {
 	t.Parallel()
 
 	f := newRunning(t)
-	f.publish(agentmission.EventMissionFinished, agentmission.MissionFinishedData{MissionID: f.mission})
+	f.publish(agentmission.EventMissionFinished, agentmission.FinishedData{MissionID: f.mission})
 	f.agent.heldBy("HOLDER")
 
 	done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"})
@@ -630,7 +630,7 @@ func TestReview_HolderIsTheOneOfNow(t *testing.T) {
 	t.Parallel()
 
 	f := newRunning(t)
-	f.publish(agentmission.EventMissionFinished, agentmission.MissionFinishedData{MissionID: f.mission})
+	f.publish(agentmission.EventMissionFinished, agentmission.FinishedData{MissionID: f.mission})
 	f.agent.heldBy("HOLDER")
 
 	rid := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"}).Review.ID
@@ -787,11 +787,11 @@ func TestReview_MissionOnAnotherMachine(t *testing.T) {
 	for name, end := range map[string]bool{"running": false, "ended": true} {
 		f := newFixture(t, t.TempDir(), &fakeAgent{})
 		f.mission = eventlog.NewID(time.Now())
-		f.publish(agentmission.EventMissionQueued, agentmission.MissionQueuedData{MissionID: f.mission, Project: testProject, Profile: "claude", RuntimeKind: rex.RuntimeKindRex, Host: "mini"})
-		f.publish(agentmission.EventMissionRunning, agentmission.MissionRunningData{MissionID: f.mission, RuntimeKind: rex.RuntimeKindRex})
+		f.publish(agentmission.EventMissionQueued, agentmission.QueuedData{MissionID: f.mission, Project: testProject, Profile: "claude", RuntimeKind: rex.RuntimeKindRex, Host: "mini"})
+		f.publish(agentmission.EventMissionRunning, agentmission.RunningData{MissionID: f.mission, RuntimeKind: rex.RuntimeKindRex})
 
 		if end {
-			f.publish(agentmission.EventMissionFinished, agentmission.MissionFinishedData{MissionID: f.mission})
+			f.publish(agentmission.EventMissionFinished, agentmission.FinishedData{MissionID: f.mission})
 		}
 
 		done := f.finish(api.FinishReviewRequest{Verdict: review.ReviewChanges, Note: "x"})

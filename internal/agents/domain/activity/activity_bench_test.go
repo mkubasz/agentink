@@ -7,7 +7,7 @@ import (
 )
 
 func BenchmarkDecideActivityState(b *testing.B) {
-	current := ActivityState{State: ActivityWorking, Since: t0}
+	current := State{State: ActivityWorking, Since: t0}
 	record := at(api.ActivityTurnEnd, 1)
 
 	b.ReportAllocs()

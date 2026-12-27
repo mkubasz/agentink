@@ -72,7 +72,7 @@ func (a *App) initKnowledge() error {
 		},
 		GetMission: a.missions.Get,
 		ListMissions: func(project string) []api.MissionView {
-			return a.missions.List(mission.MissionFilter{Project: project})
+			return a.missions.List(mission.Filter{Project: project})
 		},
 		GetMissionActivity: func(missionID string) []api.MissionActivity {
 			if a.activity == nil || strings.TrimSpace(missionID) == "" {
@@ -209,7 +209,7 @@ func (w *knowledgeAutoWorker) Handle(_ context.Context, e eventlog.Envelope) err
 func buildAutoEnrichRequest(e eventlog.Envelope, mode string) (api.KnowledgeEnrichRequest, bool) {
 	switch e.Type {
 	case mission.EventMissionFinished:
-		var d mission.MissionFinishedData
+		var d mission.FinishedData
 
 		_ = json.Unmarshal(e.Data, &d)
 

@@ -147,8 +147,8 @@ func (f *fakeMachine) restart() {
 }
 
 func (f *fakeRex) Kind() string { return agentrex.RuntimeKindRex }
-func (f *fakeRex) Capabilities() agentruntime.RuntimeCapabilities {
-	return agentruntime.RuntimeCapabilities{}
+func (f *fakeRex) Capabilities() agentruntime.Capabilities {
+	return agentruntime.Capabilities{}
 }
 
 func (f *fakeRex) Launch(_ context.Context, req agentruntime.LaunchRequest) (agentruntime.LaunchHandle, error) {

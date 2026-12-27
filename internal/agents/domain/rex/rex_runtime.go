@@ -30,30 +30,30 @@ const (
 	rexHandleBlock          = "rex_block"
 )
 
-// RexRunner executes one rex CLI invocation with optional stdin JSON and returns stdout.
-type RexRunner func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// Runner executes one rex CLI invocation with optional stdin JSON and returns stdout.
+type Runner func(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
 
-// RexRuntimeOptions configures RexRuntime v1.
-type RexRuntimeOptions struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// RuntimeOptions configures RexRuntime v1.
+type RuntimeOptions struct {
 	RexBin           string
 	RexServer        string
 	LaunchTimeout    time.Duration
 	OpTimeout        time.Duration
-	Runner           RexRunner
+	Runner           Runner
 	ProcessInspector telemetry.ProcessInspector
 }
 
-// RexRuntime implements Runtime over `rex api call` (`--autostart=false`, JSON-in/out).
-type RexRuntime struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// Runtime implements Runtime over `rex api call` (`--autostart=false`, JSON-in/out).
+type Runtime struct {
 	server           string
 	launchTimeout    time.Duration
 	opTimeout        time.Duration
-	runner           RexRunner
+	runner           Runner
 	processInspector telemetry.ProcessInspector
 }
 
 // NewRexRuntime creates a RexRuntime v1 adapter.
-func NewRexRuntime(opts RexRuntimeOptions) *RexRuntime {
+func NewRexRuntime(opts RuntimeOptions) *Runtime {
 	lt := opts.LaunchTimeout
 	if lt <= 0 {
 		lt = defaultRexLaunchTimeout
@@ -82,7 +82,7 @@ func NewRexRuntime(opts RexRuntimeOptions) *RexRuntime {
 		}
 	}
 
-	return &RexRuntime{
+	return &Runtime{
 		server:           strings.TrimSpace(opts.RexServer),
 		launchTimeout:    lt,
 		opTimeout:        ot,
@@ -92,11 +92,11 @@ func NewRexRuntime(opts RexRuntimeOptions) *RexRuntime {
 }
 
 // Kind returns "rex".
-func (*RexRuntime) Kind() string { return RuntimeKindRex }
+func (*Runtime) Kind() string { return RuntimeKindRex }
 
 // Capabilities returns RexRuntime's supported capabilities.
-func (*RexRuntime) Capabilities() runtime.RuntimeCapabilities {
-	return runtime.RuntimeCapabilities{
+func (*Runtime) Capabilities() runtime.Capabilities {
+	return runtime.Capabilities{
 		SupportsFocus:               true,
 		SupportsStop:                true,
 		SupportsSendInput:           true,
@@ -106,7 +106,7 @@ func (*RexRuntime) Capabilities() runtime.RuntimeCapabilities {
 
 // Launch verifies req.Cwd on disk and spawns a terminal.shell mission window
 // inside session "agentink-<project>" using `rex --autostart=false api call`.
-func (r *RexRuntime) Launch(ctx context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {
+func (r *Runtime) Launch(ctx context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {
 	if err := verifyLaunchDir(req.Cwd); err != nil {
 		return runtime.LaunchHandle{}, err
 	}
@@ -178,7 +178,7 @@ func rexLabels(req runtime.LaunchRequest) (session, pane string) {
 // FindPane looks for the pane a launch made when Rex's answer to it was lost: a
 // pane with the launch's label whose program runs in the launch's directory. A pane
 // whose program ended holds no agent, so it is not found.
-func (r *RexRuntime) FindPane(ctx context.Context, req runtime.LaunchRequest, others runtime.OtherPanes) (runtime.LaunchHandle, bool, error) {
+func (r *Runtime) FindPane(ctx context.Context, req runtime.LaunchRequest, others runtime.OtherPanes) (runtime.LaunchHandle, bool, error) {
 	callCtx, cancel := runtime.WithBoundedTimeout(ctx, r.opTimeout)
 	defer cancel()
 
@@ -216,7 +216,7 @@ type rexBlockList struct {
 // of another mission, live or ended, or whose program runs in another mission's
 // directory, is not it. Any other live pane with the label may be the agent, and
 // so may either of two in dir: ErrPaneUnsure, with the pane.
-func (r *RexRuntime) findAgent(ctx context.Context, sessionID string, list rexBlockList, label, dir string, others runtime.OtherPanes) (runtime.LaunchHandle, bool, error) {
+func (r *Runtime) findAgent(ctx context.Context, sessionID string, list rexBlockList, label, dir string, others runtime.OtherPanes) (runtime.LaunchHandle, bool, error) {
 	var t paneTally
 
 	mine, theirs := physical(dir), physicalAll(others.Dirs)
@@ -368,7 +368,7 @@ func physical(p string) string {
 }
 
 // process asks Rex what runs in a pane; nil when the pane is gone.
-func (r *RexRuntime) process(ctx context.Context, handle runtime.LaunchHandle, sessionID, blockID string) (*rexProcessResponse, error) {
+func (r *Runtime) process(ctx context.Context, handle runtime.LaunchHandle, sessionID, blockID string) (*rexProcessResponse, error) {
 	out, err := r.apiCallServer(ctx, r.serverFor(handle), sessionID, "block.method", map[string]any{
 		rexKeySessionID: sessionID,
 		rexKeyBlockID:   blockID,
@@ -392,7 +392,7 @@ func (r *RexRuntime) process(ctx context.Context, handle runtime.LaunchHandle, s
 
 // Inspect queries `block.method` with short method name `"process"` for the mission
 // block, and names the program that runs in it.
-func (r *RexRuntime) Inspect(ctx context.Context, handle runtime.LaunchHandle) (runtime.InspectResult, error) {
+func (r *Runtime) Inspect(ctx context.Context, handle runtime.LaunchHandle) (runtime.InspectResult, error) {
 	sessionID, blockID, err := extractRexTarget(handle)
 	if err != nil {
 		return runtime.InspectResult{State: runtime.InspectMissing, Reason: err.Error()}, nil
@@ -455,7 +455,7 @@ type rexProcessResponse struct {
 	} `json:"child"`
 }
 
-func (r *RexRuntime) buildRunningInspectResult(ctx context.Context, resp rexProcessResponse) runtime.InspectResult {
+func (r *Runtime) buildRunningInspectResult(ctx context.Context, resp rexProcessResponse) runtime.InspectResult {
 	fg, fgPID, fgCmd := extractRexForeground(resp.Foreground)
 
 	rootPID := resp.PID
@@ -606,7 +606,7 @@ func mergeInspectedDescendants(
 
 // Focus activates the mission's block inside Rex and attempts a best-effort
 // Rex.app session switch (gracefully returning a hint when Remote Control is off).
-func (r *RexRuntime) Focus(ctx context.Context, handle runtime.LaunchHandle) (runtime.FocusResult, error) {
+func (r *Runtime) Focus(ctx context.Context, handle runtime.LaunchHandle) (runtime.FocusResult, error) {
 	sessionID, blockID, err := extractRexTarget(handle)
 	if err != nil {
 		return runtime.FocusResult{}, err
@@ -637,7 +637,7 @@ func (r *RexRuntime) Focus(ctx context.Context, handle runtime.LaunchHandle) (ru
 
 // SendInput pastes text into the mission's Rex terminal block via `block.event`
 // (preserving multi-line input cleanly for bracketed-paste TUIs) and presses Enter.
-func (r *RexRuntime) SendInput(ctx context.Context, handle runtime.LaunchHandle, text string) error {
+func (r *Runtime) SendInput(ctx context.Context, handle runtime.LaunchHandle, text string) error {
 	normalized, err := NormalizeMissionInput(text)
 	if err != nil {
 		return err
@@ -686,7 +686,7 @@ func (r *RexRuntime) SendInput(ctx context.Context, handle runtime.LaunchHandle,
 // SendKey sends a single allowlisted key press directly via `rex send-key`
 // without bracketed paste or a trailing Enter (for TUI selectors such as
 // Claude Code's 1/2/3/Esc permission prompt).
-func (r *RexRuntime) SendKey(ctx context.Context, handle runtime.LaunchHandle, key string) error {
+func (r *Runtime) SendKey(ctx context.Context, handle runtime.LaunchHandle, key string) error {
 	normalized, err := NormalizeMissionKey(key)
 	if err != nil {
 		return err
@@ -716,7 +716,7 @@ func (r *RexRuntime) SendKey(ctx context.Context, handle runtime.LaunchHandle, k
 
 // Stop interrupts the mission's process with best-effort Ctrl+C and closes ONLY
 // the mission's recorded block_id via `block.close` (never `session.kill`).
-func (r *RexRuntime) Stop(ctx context.Context, handle runtime.LaunchHandle) error {
+func (r *Runtime) Stop(ctx context.Context, handle runtime.LaunchHandle) error {
 	sessionID, blockID, err := extractRexTarget(handle)
 	if err != nil {
 		return err
@@ -744,7 +744,7 @@ func (r *RexRuntime) Stop(ctx context.Context, handle runtime.LaunchHandle) erro
 
 // ResolveBlock finds the Rex session and window that own blockID so a manually
 // opened coding agent inside Rex gets a full LaunchHandle (Focus/SendInput/Stop).
-func (r *RexRuntime) ResolveBlock(ctx context.Context, server, sessionID, blockID string) (runtime.LaunchHandle, error) {
+func (r *Runtime) ResolveBlock(ctx context.Context, server, sessionID, blockID string) (runtime.LaunchHandle, error) {
 	blockID = strings.TrimSpace(blockID)
 	sessionID = strings.TrimSpace(sessionID)
 	server = strings.TrimSpace(server)
@@ -781,7 +781,7 @@ func (r *RexRuntime) ResolveBlock(ctx context.Context, server, sessionID, blockI
 }
 
 // handleForKnownSession builds the handle for a block whose session is already known.
-func (r *RexRuntime) handleForKnownSession(server, sessionID, blockID string) (runtime.LaunchHandle, error) {
+func (r *Runtime) handleForKnownSession(server, sessionID, blockID string) (runtime.LaunchHandle, error) {
 	if err := runtime.ValidateTarget(sessionID); err != nil {
 		return runtime.LaunchHandle{}, err
 	}
@@ -798,7 +798,7 @@ func (r *RexRuntime) handleForKnownSession(server, sessionID, blockID string) (r
 }
 
 // Answers asks Rex for its sessions: the first thing that a launch asks for too.
-func (r *RexRuntime) Answers(ctx context.Context) error {
+func (r *Runtime) Answers(ctx context.Context) error {
 	callCtx, cancel := runtime.WithBoundedTimeout(ctx, r.opTimeout)
 	defer cancel()
 
@@ -808,7 +808,7 @@ func (r *RexRuntime) Answers(ctx context.Context) error {
 }
 
 // listRexSessionIDs returns the ids of the non-empty sessions `session.list` reports.
-func (r *RexRuntime) listRexSessionIDs(ctx context.Context, srv string) ([]string, error) {
+func (r *Runtime) listRexSessionIDs(ctx context.Context, srv string) ([]string, error) {
 	out, err := r.apiCallServer(ctx, srv, "", "session.list", nil)
 	if err != nil {
 		return nil, classifyRexError(err)
@@ -836,7 +836,7 @@ func (r *RexRuntime) listRexSessionIDs(ctx context.Context, srv string) ([]strin
 
 // findBlockInSession looks for blockID among the blocks of one session; a session
 // that cannot be listed or decoded is treated as not holding the block.
-func (r *RexRuntime) findBlockInSession(ctx context.Context, srv, sessionID, blockID string) (runtime.LaunchHandle, bool) {
+func (r *Runtime) findBlockInSession(ctx context.Context, srv, sessionID, blockID string) (runtime.LaunchHandle, bool) {
 	blkOut, err := r.apiCallServer(ctx, srv, sessionID, "session.list_blocks", map[string]any{
 		rexKeySessionID: sessionID,
 	})

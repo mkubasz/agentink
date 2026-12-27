@@ -40,7 +40,7 @@ func TestActivityStateDeciderFollowsTheTable(t *testing.T) {
 		{at(api.ActivitySessionStart, 90), ActivityWorking, true}, // N7: a restarted expedition
 	}
 
-	var cur ActivityState
+	var cur State
 
 	for i, s := range steps {
 		next, changed := DecideActivityState(cur, s.rec)
@@ -64,7 +64,7 @@ func TestActivityStateDeciderFollowsTheTable(t *testing.T) {
 func TestActivityStateDeciderIgnoresLateRecords(t *testing.T) {
 	t.Parallel()
 
-	cur := ActivityState{State: ActivityAwaitingPrompt, Since: t0.Add(10 * time.Second)}
+	cur := State{State: ActivityAwaitingPrompt, Since: t0.Add(10 * time.Second)}
 
 	if next, changed := DecideActivityState(cur, at(api.ActivityToolEnd, 9)); changed || next != cur {
 		t.Fatalf("late record moved the state: %+v", next)
@@ -91,7 +91,7 @@ func TestDecideActivityState_AgyBypassSandboxCommandPermission(t *testing.T) {
 	t.Parallel()
 
 	// Sandboxed run_command stays working.
-	cur := ActivityState{State: ActivityWorking, Since: t0}
+	cur := State{State: ActivityWorking, Since: t0}
 	sandboxed := api.MissionActivity{
 		At:    t0.Add(time.Second),
 		Agent: AgentAgy,
@@ -138,7 +138,7 @@ func TestDecideActivityState_AgyBypassSandboxCommandPermission(t *testing.T) {
 func TestDecideActivityState_AgySubagentPermissionNamesTheSubagent(t *testing.T) {
 	t.Parallel()
 
-	cur := ActivityState{State: ActivityWorking, Since: t0}
+	cur := State{State: ActivityWorking, Since: t0}
 	sub := api.MissionActivity{
 		At:         t0.Add(time.Second),
 		Agent:      AgentAgy,
@@ -177,7 +177,7 @@ func TestDecideActivityState_AgyClippedBypassCommandIsAPermission(t *testing.T) 
 		Input: &api.ClippedText{Text: clipped, Clipped: true, OriginalBytes: 533},
 	}
 
-	next, changed := DecideActivityState(ActivityState{State: ActivityWorking, Since: t0}, rec)
+	next, changed := DecideActivityState(State{State: ActivityWorking, Since: t0}, rec)
 	if !changed || next.State != ActivityAwaitingPermission || !strings.HasPrefix(next.Detail, "FLOW=flow.sh resolve_spec INK-23") {
 		t.Fatalf("clipped bypass command = (%+v, %v), want awaiting_permission with its command", next, changed)
 	}
@@ -189,7 +189,7 @@ func TestDecideActivityState_AgyClippedBypassCommandIsAPermission(t *testing.T) 
 func TestDecideActivityState_PermissionHoldsUntilItsOwnCallEnds(t *testing.T) {
 	t.Parallel()
 
-	wait := ActivityState{State: ActivityAwaitingPermission, Tool: toolRunCommand, ToolCallID: "c1", SubagentID: "s1", Since: t0}
+	wait := State{State: ActivityAwaitingPermission, Tool: toolRunCommand, ToolCallID: "c1", SubagentID: "s1", Since: t0}
 	rec := func(kind, call, sub string) api.MissionActivity {
 		return api.MissionActivity{At: t0.Add(time.Second), Agent: AgentAgy, Kind: kind, Tool: "read_file", ToolCallID: call, SubagentID: sub}
 	}

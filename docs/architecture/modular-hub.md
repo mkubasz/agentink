@@ -173,7 +173,7 @@ Order matters; every step keeps the golden route and SSE tables green.
 | `domain/telemetry` | 2,551 | telemetry state, process tree, authorship, change tracking | `activity`, `runtime` |
 | `domain/mission` | 2,195 | the `Missions` projection, `Decide*` deciders, folder queue, claims, worktree state | `activity`, `profiles`, `runtime`, `telemetry` |
 | `domain/review` | 489 | review events, comments, anchors | `activity`, `mission`, `runtime` |
-| `domain/rex` | 1,447 | `RexRuntime` (rex CLI and API) | `mission`, `profiles`, `runtime`, `telemetry` |
+| `domain/rex` | 1,447 | `Runtime` (rex CLI and API) | `mission`, `profiles`, `runtime`, `telemetry` |
 | `domain/observed` | 720 | hook installation and the observed (terminal) runtime | `activity`, `runtime` |
 | `domain/hookprovider/...` | 186 | per-agent hook adapters (unchanged) | none |
 
@@ -181,11 +181,11 @@ No package is above 3,000 non-test lines. `Decide*` and `Apply` stay pure; `runt
 
 Where the plan's names changed, and why:
 
-- `worktree` is part of `mission`. `MissionWorktree` is a field of the `Missions` projection and `worktree.go` adds methods to `Missions` (`applyWorktreeRemoved`), so the two cannot sit in different packages.
-- `telemetry` is a package of its own because `mission` embeds `MissionTelemetryState`, while the process tree and authorship files must not import `mission`.
+- `worktree` is part of `mission`. `Worktree` is a field of the `Missions` projection and `worktree.go` adds methods to `Missions` (`applyWorktreeRemoved`), so the two cannot sit in different packages.
+- `telemetry` is a package of its own because `mission` embeds `telemetry.MissionTelemetryState`, while the process tree and authorship files must not import `mission`.
 - `profiles` also holds the skills config (it shares `maxConfigBytes`), and `rex` and `observed` are split out of `runtime` because they sit above `mission` and `activity`.
 - Three small helpers moved down so that no package imports one above it: `keyEscape` and `withBoundedTimeout` (from `rex_launch.go`) now live in `runtime` and are exported; four unexported telemetry helpers used by `rex` were exported.
-- Exported names that now stutter with their package (`mission.MissionQueuedData`, `rex.RexRuntime`, ...) kept their names, carry `//nolint:revive`, and are a rename follow-up.
+- The 29 exported names that stuttered with their package after the move (`mission.MissionQueuedData`, `rex.RexRuntime`, ...) were renamed (`mission.QueuedData`, `rex.Runtime`, ...) with `gopls rename`; the `//nolint:revive` markers are gone.
 
 ## Event contracts (phase 5)
 

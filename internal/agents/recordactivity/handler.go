@@ -292,7 +292,7 @@ func (h *Handler) finish(ctx context.Context, view api.MissionView) {
 		return
 	}
 
-	fin := agentmission.MissionFinishedData{MissionID: view.MissionID}
+	fin := agentmission.FinishedData{MissionID: view.MissionID}
 
 	if view.Host == "" {
 		end := gitrepo.ReadState(ctx, view.Cwd)
@@ -388,7 +388,7 @@ func (h *Handler) isMission(id string) bool {
 
 // stateOf is the activity state the timeline shows: a mission's from its
 // projection, any other run's folded from its records.
-func (h *Handler) stateOf(id string) (activity.ActivityState, error) {
+func (h *Handler) stateOf(id string) (activity.State, error) {
 	if h.missions != nil {
 		if view, ok := h.missions.Get(id); ok {
 			return agentmission.ActivityStateOf(view), nil
@@ -397,7 +397,7 @@ func (h *Handler) stateOf(id string) (activity.ActivityState, error) {
 
 	all, err := h.store.All(id)
 	if err != nil {
-		return activity.ActivityState{}, fmt.Errorf("recordactivity: %w", err)
+		return activity.State{}, fmt.Errorf("recordactivity: %w", err)
 	}
 
 	st := activity.FoldActivityState(all)

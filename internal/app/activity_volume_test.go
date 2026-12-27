@@ -159,7 +159,7 @@ func postThousand(t *testing.T, c *client.Client, missionID string) int {
 
 	base := time.Now().UTC()
 	kinds := []string{api.ActivityPrompt, api.ActivityToolStart, api.ActivityToolEnd, api.ActivityTurnEnd}
-	state := activity.ActivityState{}
+	state := activity.State{}
 	changes := 0
 
 	for i := range 1000 {

@@ -35,9 +35,9 @@ const (
 	shellReconcileGrace          = 5 * time.Second
 )
 
-// TelemetrySnapshot is the merged, sorted live subagent & shell telemetry view
+// Snapshot is the merged, sorted live subagent & shell telemetry view
 // attached to active api.MissionView records.
-type TelemetrySnapshot struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+type Snapshot struct {
 	HasSubagents          bool
 	SubagentCount         int
 	Subagents             []api.MissionSubagentView
@@ -52,7 +52,7 @@ type TelemetrySnapshot struct { //nolint:revive // name kept stable through the 
 
 // Equal reports whether two snapshots contain the same visible telemetry
 // (ignoring volatile timestamps on runtime-polled processes).
-func (a TelemetrySnapshot) Equal(b TelemetrySnapshot) bool {
+func (a Snapshot) Equal(b Snapshot) bool {
 	if a.HasSubagents != b.HasSubagents || a.SubagentCount != b.SubagentCount ||
 		a.HasShells != b.HasShells || a.ShellCount != b.ShellCount ||
 		a.FinishedSubagentCount != b.FinishedSubagentCount ||
@@ -111,7 +111,7 @@ type MissionTelemetryState struct {
 	finishedSubagentCount int
 	finishedShells        []api.MissionShellView
 	finishedShellCount    int
-	lastSnapshot          TelemetrySnapshot
+	lastSnapshot          Snapshot
 }
 
 // NewMissionTelemetryState constructs an empty telemetry state.
@@ -185,7 +185,7 @@ func (s *MissionTelemetryState) ApplyRuntimeInspect(res runtime.InspectResult) b
 }
 
 // Snapshot returns a deep copy of the current merged telemetry view.
-func (s *MissionTelemetryState) Snapshot() TelemetrySnapshot {
+func (s *MissionTelemetryState) Snapshot() Snapshot {
 	snap := s.computeSnapshot()
 	snap.Subagents = cloneSubagentViews(snap.Subagents)
 	snap.Shells = cloneShellViews(snap.Shells)
@@ -885,11 +885,11 @@ func firstSubmatch(re *regexp.Regexp, s string) string {
 	return ""
 }
 
-func (s *MissionTelemetryState) computeSnapshot() TelemetrySnapshot {
+func (s *MissionTelemetryState) computeSnapshot() Snapshot {
 	subagents := s.mergeSubagents()
 	shells := s.mergeShells()
 
-	return TelemetrySnapshot{
+	return Snapshot{
 		HasSubagents:          len(subagents) > 0,
 		SubagentCount:         len(subagents),
 		Subagents:             subagents,

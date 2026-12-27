@@ -101,17 +101,17 @@ func (h *hostHub) event(t *testing.T, id, typ string, data any) {
 func (h *hostHub) onHost(t *testing.T, id, origin, typ string) {
 	t.Helper()
 
-	h.event(t, id, agentmission.EventMissionQueued, agentmission.MissionQueuedData{
+	h.event(t, id, agentmission.EventMissionQueued, agentmission.QueuedData{
 		MissionID: id, Project: ownRepo, Profile: testCLIClaude, Host: hostName, RuntimeKind: agentruntime.RuntimeKindHost, Origin: origin,
 	})
 
 	switch typ {
 	case agentmission.EventMissionLaunching:
-		h.event(t, id, typ, agentmission.MissionLaunchingData{MissionID: id, RuntimeKind: agentruntime.RuntimeKindHost})
+		h.event(t, id, typ, agentmission.LaunchingData{MissionID: id, RuntimeKind: agentruntime.RuntimeKindHost})
 	case agentmission.EventMissionRunning:
-		h.event(t, id, typ, agentmission.MissionRunningData{MissionID: id, RuntimeKind: agentruntime.RuntimeKindHost})
+		h.event(t, id, typ, agentmission.RunningData{MissionID: id, RuntimeKind: agentruntime.RuntimeKindHost})
 	case agentmission.EventMissionStopped:
-		h.event(t, id, typ, agentmission.MissionStoppedData{MissionID: id})
+		h.event(t, id, typ, agentmission.StoppedData{MissionID: id})
 	}
 }
 

@@ -223,7 +223,7 @@ func (h *Handler) reserveOnHost(ctx context.Context, proj api.Project, req api.L
 
 	id := eventlog.NewID(h.now().UTC())
 
-	if err := h.publish(pubCtx, proj.Slug, id, mission.EventMissionQueued, mission.MissionQueuedData{
+	if err := h.publish(pubCtx, proj.Slug, id, mission.EventMissionQueued, mission.QueuedData{
 		MissionID: id, Project: proj.Slug, SpecID: launch.SpecID, Workflow: launch.Workflow, Stage: strings.TrimSpace(req.Stage),
 		Profile: launch.Profile, Model: launch.Model, Effort: launch.Effort, Prompt: req.Prompt,
 		RuntimeKind: runtime.RuntimeKindHost, IdempotencyKey: req.IdempotencyKey, Host: req.Host, Origin: runtime.OriginPanel,
@@ -231,7 +231,7 @@ func (h *Handler) reserveOnHost(ctx context.Context, proj api.Project, req api.L
 		return api.MissionView{}, false, err
 	}
 
-	if err := h.publish(pubCtx, proj.Slug, id, mission.EventMissionLaunching, mission.MissionLaunchingData{
+	if err := h.publish(pubCtx, proj.Slug, id, mission.EventMissionLaunching, mission.LaunchingData{
 		MissionID: id, RuntimeKind: runtime.RuntimeKindHost, HostNote: runtime.WaitingNote(req.Host),
 	}); err != nil {
 		return api.MissionView{}, false, err
@@ -260,7 +260,7 @@ func (h *Handler) sendLaunch(ctx context.Context, m api.MissionView, launch *run
 		err = fmt.Errorf("the launch was not sent to %s: %w", m.Host, err)
 
 		return api.MissionView{}, false, errors.Join(err, h.publish(sendCtx, m.Project, m.MissionID, mission.EventMissionFailed,
-			mission.MissionFailedData{MissionID: m.MissionID, Reason: err.Error()}))
+			mission.FailedData{MissionID: m.MissionID, Reason: err.Error()}))
 	}
 
 	wait := h.hosts.Wait

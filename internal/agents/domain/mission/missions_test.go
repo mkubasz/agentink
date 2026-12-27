@@ -46,11 +46,11 @@ func TestMissions_LifecycleStickyTerminalAndIdempotency(t *testing.T) {
 	m := mission.NewMissions()
 	t0 := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
 
-	mustApplyMission(t, m, mission.EventMissionQueued, "M1", t0, mission.MissionQueuedData{
+	mustApplyMission(t, m, mission.EventMissionQueued, "M1", t0, mission.QueuedData{
 		MissionID: "M1", Project: testProject, Profile: testProfileAgy, RuntimeKind: rex.RuntimeKindRex, IdempotencyKey: "k1",
 	})
-	mustApplyMission(t, m, mission.EventMissionLaunching, "M1", t0.Add(time.Second), mission.MissionLaunchingData{MissionID: "M1", RuntimeKind: rex.RuntimeKindRex})
-	mustApplyMission(t, m, mission.EventMissionRunning, "M1", t0.Add(2*time.Second), mission.MissionRunningData{
+	mustApplyMission(t, m, mission.EventMissionLaunching, "M1", t0.Add(time.Second), mission.LaunchingData{MissionID: "M1", RuntimeKind: rex.RuntimeKindRex})
+	mustApplyMission(t, m, mission.EventMissionRunning, "M1", t0.Add(2*time.Second), mission.RunningData{
 		MissionID: "M1", RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "session:1", testKeyRexBlock: "block:1"},
 	})
 
@@ -63,11 +63,11 @@ func TestMissions_LifecycleStickyTerminalAndIdempotency(t *testing.T) {
 	}
 
 	// Stop transitions M1 to sticky terminal state.
-	mustApplyMission(t, m, mission.EventMissionStopped, "M1", t0.Add(3*time.Second), mission.MissionStoppedData{MissionID: "M1", Reason: "owner stop"})
+	mustApplyMission(t, m, mission.EventMissionStopped, "M1", t0.Add(3*time.Second), mission.StoppedData{MissionID: "M1", Reason: "owner stop"})
 
 	// Late MissionFinished / MissionRunning must NOT overwrite sticky stopped state.
-	mustApplyMission(t, m, mission.EventMissionFinished, "M1", t0.Add(4*time.Second), mission.MissionFinishedData{MissionID: "M1", ExitCode: 0})
-	mustApplyMission(t, m, mission.EventMissionRunning, "M1", t0.Add(5*time.Second), mission.MissionRunningData{MissionID: "M1", RuntimeKind: rex.RuntimeKindRex})
+	mustApplyMission(t, m, mission.EventMissionFinished, "M1", t0.Add(4*time.Second), mission.FinishedData{MissionID: "M1", ExitCode: 0})
+	mustApplyMission(t, m, mission.EventMissionRunning, "M1", t0.Add(5*time.Second), mission.RunningData{MissionID: "M1", RuntimeKind: rex.RuntimeKindRex})
 
 	got, ok := m.Get("M1")
 	if !ok || got.Status != mission.MissionStatusStopped || got.ExitCode != nil || got.FinishedAt == nil {
@@ -85,16 +85,16 @@ func assertFailedMissionAndOrder(t *testing.T, m *mission.Missions, t0 time.Time
 	t.Helper()
 
 	// Failed mission is excluded from FindByIdempotencyKey so retries can proceed.
-	mustApplyMission(t, m, mission.EventMissionQueued, "M2", t0.Add(10*time.Second), mission.MissionQueuedData{
+	mustApplyMission(t, m, mission.EventMissionQueued, "M2", t0.Add(10*time.Second), mission.QueuedData{
 		MissionID: "M2", Project: testProject, Profile: testProfileAgy, RuntimeKind: rex.RuntimeKindRex, IdempotencyKey: "k2",
 	})
-	mustApplyMission(t, m, mission.EventMissionFailed, "M2", t0.Add(11*time.Second), mission.MissionFailedData{MissionID: "M2", Reason: "rex offline"})
+	mustApplyMission(t, m, mission.EventMissionFailed, "M2", t0.Add(11*time.Second), mission.FailedData{MissionID: "M2", Reason: "rex offline"})
 
 	if _, ok := m.FindByIdempotencyKey(testProject, "k2"); ok {
 		t.Fatal("failed mission should not satisfy FindByIdempotencyKey")
 	}
 
-	list := m.List(mission.MissionFilter{Project: testProject})
+	list := m.List(mission.Filter{Project: testProject})
 	if len(list) != 2 || list[0].MissionID != "M2" || list[1].MissionID != "M1" {
 		t.Fatalf("List order = %+v", list)
 	}
@@ -143,7 +143,7 @@ func assertInboxAt(t *testing.T, m *mission.Missions, id, label string, want *ti
 		t.Fatalf("%s: inbox_at %v, want %v", label, v.InboxAt, want)
 	}
 
-	if listed := m.List(mission.MissionFilter{}); len(listed) != 1 || (listed[0].InboxAt == nil) != (want == nil) {
+	if listed := m.List(mission.Filter{}); len(listed) != 1 || (listed[0].InboxAt == nil) != (want == nil) {
 		t.Fatalf("%s: list disagrees with get: %+v", label, listed)
 	}
 }
@@ -180,16 +180,16 @@ func TestMissions_ReopenTransitionsTerminalBackToRunningAndIndexesSession(t *tes
 	m := mission.NewMissions()
 	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 
-	mustApplyMission(t, m, mission.EventMissionQueued, "M1", t0, mission.MissionQueuedData{
+	mustApplyMission(t, m, mission.EventMissionQueued, "M1", t0, mission.QueuedData{
 		MissionID: "M1", Project: testProject, Profile: activity.AgentClaude, RuntimeKind: rex.RuntimeKindRex,
 	})
-	mustApplyMission(t, m, mission.EventMissionRunning, "M1", t0.Add(time.Second), mission.MissionRunningData{
+	mustApplyMission(t, m, mission.EventMissionRunning, "M1", t0.Add(time.Second), mission.RunningData{
 		MissionID: "M1", RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "session:1", testKeyRexBlock: "block:1"},
 	})
 	mustApplyMission(t, m, activity.EventMissionStateChanged, "M1", t0.Add(2*time.Second), activity.MissionStateChangedData{
 		MissionID: "M1", State: activity.ActivityWorking, AgentSessionID: "claude-sess-42", Since: t0.Add(2 * time.Second),
 	})
-	mustApplyMission(t, m, mission.EventMissionFinished, "M1", t0.Add(3*time.Second), mission.MissionFinishedData{
+	mustApplyMission(t, m, mission.EventMissionFinished, "M1", t0.Add(3*time.Second), mission.FinishedData{
 		MissionID: "M1", ExitCode: 0,
 	})
 
@@ -202,7 +202,7 @@ func TestMissions_ReopenTransitionsTerminalBackToRunningAndIndexesSession(t *tes
 		t.Fatalf("FindByAgentSession = (%+v, %v), want finished M1", found, ok)
 	}
 
-	mustApplyMission(t, m, mission.EventMissionReopened, "M1", t0.Add(4*time.Second), mission.MissionReopenedData{
+	mustApplyMission(t, m, mission.EventMissionReopened, "M1", t0.Add(4*time.Second), mission.ReopenedData{
 		MissionID:      "M1",
 		RuntimeKind:    rex.RuntimeKindRex,
 		Handle:         map[string]string{testKeyRexSession: "session:2", testKeyRexBlock: "block:2"},
@@ -222,13 +222,13 @@ func TestMissions_FirstReopenOfOneThatNeverStarted(t *testing.T) {
 	m := mission.NewMissions()
 	t0 := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 	reopened := func(sec int, commit string, dirty int) {
-		mustApplyMission(t, m, mission.EventMissionReopened, "M1", t0.Add(time.Duration(sec)*time.Second), mission.MissionReopenedData{
+		mustApplyMission(t, m, mission.EventMissionReopened, "M1", t0.Add(time.Duration(sec)*time.Second), mission.ReopenedData{
 			MissionID: "M1", StartCommit: commit, StartDirty: dirty,
 		})
 	}
 
-	mustApplyMission(t, m, mission.EventMissionQueued, "M1", t0, mission.MissionQueuedData{MissionID: "M1", Project: testProject})
-	mustApplyMission(t, m, mission.EventMissionStopped, "M1", t0.Add(time.Second), mission.MissionStoppedData{MissionID: "M1"})
+	mustApplyMission(t, m, mission.EventMissionQueued, "M1", t0, mission.QueuedData{MissionID: "M1", Project: testProject})
+	mustApplyMission(t, m, mission.EventMissionStopped, "M1", t0.Add(time.Second), mission.StoppedData{MissionID: "M1"})
 	reopened(10, "", 0)
 	reopened(11, "one", 2)
 	reopened(20, "two", 0)
@@ -262,8 +262,8 @@ func TestMissions_RemembersTheHubsLaunches(t *testing.T) {
 	m := mission.NewMissions()
 	t0 := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
 
-	queued := func(id, host, spec string, _ time.Time) mission.MissionQueuedData {
-		return mission.MissionQueuedData{MissionID: id, Project: testProject, SpecID: spec, Host: host, Origin: "panel", RuntimeKind: runtime.RuntimeKindHost}
+	queued := func(id, host, spec string, _ time.Time) mission.QueuedData {
+		return mission.QueuedData{MissionID: id, Project: testProject, SpecID: spec, Host: host, Origin: "panel", RuntimeKind: runtime.RuntimeKindHost}
 	}
 
 	mustApplyMission(t, m, mission.EventMissionQueued, "M1", t0, queued("M1", "vps-1", "INK-30", t0))

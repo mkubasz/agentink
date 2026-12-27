@@ -21,7 +21,7 @@ const (
 // queuedMission is what a waiting mission was launched with; its command is made when
 // its turn comes.
 type queuedMission struct {
-	mission.MissionQueuedData
+	mission.QueuedData
 
 	restored bool // it waited already before the hub was restarted
 	stopping bool // its stop is being written: it does not start, and nobody waits for it
@@ -172,7 +172,7 @@ func (h *Handler) popNextLaunchable(ctx context.Context) (turn, bool, error) {
 // composeQueued makes the launch of a waiting mission. Much may have changed since it
 // was asked for: its project, its folder and its profile may be gone.
 func (h *Handler) composeQueued(ctx context.Context, q queuedMission) (turn, error) {
-	t := turn{order: q.MissionQueuedData}
+	t := turn{order: q.QueuedData}
 
 	var proj api.Project
 
@@ -188,11 +188,11 @@ func (h *Handler) composeQueued(ctx context.Context, q queuedMission) (turn, err
 	}
 
 	var err error
-	if t.start, err = startOf(ctx, q.MissionQueuedData); err != nil {
+	if t.start, err = startOf(ctx, q.QueuedData); err != nil {
 		return t, err
 	}
 
-	c, err := h.compose(ctx, proj, q.MissionQueuedData)
+	c, err := h.compose(ctx, proj, q.QueuedData)
 	t.launch = c.launch
 
 	return t, err
@@ -256,7 +256,7 @@ func (h *Handler) takeLaunchable(ctx context.Context, t turn, refusal error) (ok
 	streamProj := mission.StreamProject(item.Project)
 
 	if refusal != nil {
-		if err := h.publish(pubCtx, streamProj, missionID, mission.EventMissionFailed, mission.MissionFailedData{
+		if err := h.publish(pubCtx, streamProj, missionID, mission.EventMissionFailed, mission.FailedData{
 			MissionID: missionID, Reason: refusal.Error(),
 		}); err != nil {
 			return false, false, err
@@ -273,7 +273,7 @@ func (h *Handler) takeLaunchable(ctx context.Context, t turn, refusal error) (ok
 		return false, false, nil
 	}
 
-	if err := h.publish(pubCtx, streamProj, missionID, mission.EventMissionLaunching, mission.MissionLaunchingData{
+	if err := h.publish(pubCtx, streamProj, missionID, mission.EventMissionLaunching, mission.LaunchingData{
 		MissionID:   missionID,
 		RuntimeKind: h.runtime.Kind(),
 		StartCommit: t.start.Head,

@@ -327,7 +327,7 @@ func (h *Handler) load(view api.MissionView) (telemetry.ChangeLog, activitylog.M
 
 	read, err := h.activity.LoadBeside(view.MissionID, fileName, &log)
 	if err != nil {
-		return telemetry.ChangeLog{StartedAt: mission.MissionStart(view)}, read, err
+		return telemetry.ChangeLog{StartedAt: mission.Start(view)}, read, err
 	}
 
 	return log, read, nil

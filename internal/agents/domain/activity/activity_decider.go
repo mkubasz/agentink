@@ -45,8 +45,8 @@ type MissionActivityDeletedData struct {
 	MissionID string `json:"mission_id"`
 }
 
-// ActivityState is a mission's activity state and the time it began.
-type ActivityState struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// State is a mission's activity state and the time it began.
+type State struct {
 	State      string
 	Tool       string
 	Detail     string
@@ -183,13 +183,13 @@ func clipDetail(raw string) string {
 // DecideActivityState is the pure decide step: the state after rec, and
 // whether it changed. A record older than the current state's start changes
 // nothing (hooks run async and may land out of order).
-func DecideActivityState(cur ActivityState, rec api.MissionActivity) (ActivityState, bool) {
+func DecideActivityState(cur State, rec api.MissionActivity) (State, bool) {
 	state, ok := recordState(rec)
 	if !ok || (!cur.Since.IsZero() && rec.At.Before(cur.Since)) || holdsPermission(cur, rec, state) {
 		return cur, false
 	}
 
-	next := ActivityState{State: state, Since: rec.At}
+	next := State{State: state, Since: rec.At}
 	if state == ActivityAwaitingPermission {
 		next.Tool = rec.Tool
 		next.Detail = extractPermissionDetail(rec)
@@ -225,7 +225,7 @@ func recordState(rec api.MissionActivity) (string, bool) {
 // is about something else: a parallel call, another subagent, a subagent's
 // turn. Its own call ending, the root turn ending, an owner prompt or a new
 // permission end the wait.
-func holdsPermission(cur ActivityState, rec api.MissionActivity, next string) bool {
+func holdsPermission(cur State, rec api.MissionActivity, next string) bool {
 	if cur.State != ActivityAwaitingPermission || cur.ToolCallID == "" || next == ActivityAwaitingPermission {
 		return false
 	}
@@ -244,8 +244,8 @@ func holdsPermission(cur ActivityState, rec api.MissionActivity, next string) bo
 
 // FoldActivityState replays records into their state (the evolve step), for
 // timelines that have no projection, such as an expedition's.
-func FoldActivityState(recs []api.MissionActivity) ActivityState {
-	var cur ActivityState
+func FoldActivityState(recs []api.MissionActivity) State {
+	var cur State
 
 	for _, r := range recs {
 		cur, _ = DecideActivityState(cur, r)
@@ -256,19 +256,19 @@ func FoldActivityState(recs []api.MissionActivity) ActivityState {
 
 // EndedAt overrides a state to ended when the run is over by other means (a
 // terminal expedition, whose agent may never send session_end).
-func EndedAt(cur ActivityState, at time.Time) ActivityState {
+func EndedAt(cur State, at time.Time) State {
 	if cur.State == ActivityEnded {
 		return cur
 	}
 
-	return ActivityState{State: ActivityEnded, Since: at}
+	return State{State: ActivityEnded, Since: at}
 }
 
 // IsLateRecord is true for a record of a session that is not the run's own and
 // cannot be the start of a newer one: the end of an earlier session, or any of its
 // records older than the state. Entries kept on a machine get to the hub late (ADR
 // 0022); such a record ends nothing and binds nothing.
-func IsLateRecord(bound string, cur ActivityState, rec api.MissionActivity) bool {
+func IsLateRecord(bound string, cur State, rec api.MissionActivity) bool {
 	session := strings.TrimSpace(rec.AgentSessionID)
 	if session == "" || bound == "" || session == bound {
 		return false
@@ -281,7 +281,7 @@ func IsLateRecord(bound string, cur ActivityState, rec api.MissionActivity) bool
 // the mission waits on, so the hub may show it working before the next hook.
 // When the profile offers keys for the wait, only a key it marks as answering
 // does: other keys and text land elsewhere (agy's prompt box) and it still waits.
-func InputAnswersWait(st ActivityState, keys []api.KeyAction, val string, isKey bool) bool {
+func InputAnswersWait(st State, keys []api.KeyAction, val string, isKey bool) bool {
 	switch st.State {
 	case ActivityAwaitingPrompt:
 		return true

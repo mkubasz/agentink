@@ -115,7 +115,7 @@ func (a *App) compareHost(ctx context.Context, host string, missions []*hostpb.H
 
 		listed = append(listed, mission.HostListed{
 			MissionID: m.GetMissionId(), Status: m.GetStatus(), Granted: err == nil && a.hosts.Granted(host, project), RemoteDir: m.GetRemoteDir(),
-			Queued: mission.MissionQueuedData{
+			Queued: mission.QueuedData{
 				Project: project, SpecID: m.GetSpecId(), Workflow: m.GetWorkflow(), Profile: m.GetProfile(), Model: m.GetModel(),
 				AgentSessionID: m.GetAgentSessionId(), Origin: m.GetOrigin(),
 			},

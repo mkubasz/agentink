@@ -70,7 +70,7 @@ func (f *folderHub) lost(t *testing.T) api.MissionView {
 func (f *folderHub) only(t *testing.T, project string) api.MissionView {
 	t.Helper()
 
-	all := f.List(mission.MissionFilter{Project: project})
+	all := f.List(mission.Filter{Project: project})
 	if len(all) != 1 {
 		t.Fatalf("%d missions in %s, want one", len(all), project)
 	}

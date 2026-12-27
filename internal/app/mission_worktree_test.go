@@ -45,11 +45,11 @@ func (s *changesStage) inWorktree() *changesStage {
 
 	w := gitworktree.At(root, id)
 
-	s.event(id, mission.EventMissionQueued, stageStart-1, mission.MissionQueuedData{
+	s.event(id, mission.EventMissionQueued, stageStart-1, mission.QueuedData{
 		MissionID: id, Project: changesProject, Cwd: w.Dir, Profile: testCLIClaude, RuntimeKind: rex.RuntimeKindRex,
-		Worktree: &mission.MissionWorktree{Dir: w.Dir, Branch: w.Branch},
+		Worktree: &mission.Worktree{Dir: w.Dir, Branch: w.Branch},
 	})
-	s.looked(id, mission.EventMissionLaunching, stageStart, mission.MissionLaunchingData{
+	s.looked(id, mission.EventMissionLaunching, stageStart, mission.LaunchingData{
 		MissionID: id, RuntimeKind: rex.RuntimeKindRex, StartCommit: start,
 	})
 
@@ -58,7 +58,7 @@ func (s *changesStage) inWorktree() *changesStage {
 		s.t.Fatal(err)
 	}
 
-	s.looked(id, mission.EventMissionRunning, stageStart, mission.MissionRunningData{MissionID: id})
+	s.looked(id, mission.EventMissionRunning, stageStart, mission.RunningData{MissionID: id})
 
 	own := *s
 	own.dir, own.id = w.Dir, id
@@ -144,7 +144,7 @@ func TestMissionWorktree_ChangesAfterRemoval(t *testing.T) {
 	}
 
 	// A comment on a line of it still finds its place.
-	s.comment(s.id, review.ReviewCommentPutData{
+	s.comment(s.id, review.CommentPutData{
 		CommentID: onNewSide, Path: reviewedFile, Side: review.ReviewSideNew, StartLine: 2, EndLine: 2, SHA256: hashOfText(textAfter), Quote: "two",
 	})
 	s.wantPlaces("after the removal", s.read(resp.Files[0], http.StatusOK), map[string]api.ReviewCommentPlace{onNewSide: {StartLine: 2, EndLine: 2}})
@@ -176,7 +176,7 @@ func TestMissionWorktree_RemovedByHand(t *testing.T) {
 
 	committed := "a.go modified +1 -0 mission(commit,mtime) start..end"
 	s.wantNotes(s.want("while it runs", names, committed), "incomplete", noteDirGone)
-	s.event(s.id, mission.EventMissionFinished, stageEnd, mission.MissionFinishedData{MissionID: s.id})
+	s.event(s.id, mission.EventMissionFinished, stageEnd, mission.FinishedData{MissionID: s.id})
 	s.wantNotes(s.want("after its end", names, committed), "incomplete", noteDirGone)
 
 	project.git(s.at(1100), "worktree", "prune")
@@ -252,13 +252,13 @@ func TestMissionWorktree_WithoutARecord(t *testing.T) {
 		kind string
 		data any
 	}{
-		{mission.EventMissionQueued, mission.MissionQueuedData{
+		{mission.EventMissionQueued, mission.QueuedData{
 			MissionID: id, Project: changesProject, Cwd: w.Dir, Profile: testCLIClaude, RuntimeKind: rex.RuntimeKindRex,
-			Worktree: &mission.MissionWorktree{Dir: w.Dir, Branch: w.Branch},
+			Worktree: &mission.Worktree{Dir: w.Dir, Branch: w.Branch},
 		}},
-		{mission.EventMissionLaunching, mission.MissionLaunchingData{MissionID: id, RuntimeKind: rex.RuntimeKindRex}},
-		{mission.EventMissionRunning, mission.MissionRunningData{MissionID: id}},
-		{mission.EventMissionFinished, mission.MissionFinishedData{MissionID: id}},
+		{mission.EventMissionLaunching, mission.LaunchingData{MissionID: id, RuntimeKind: rex.RuntimeKindRex}},
+		{mission.EventMissionRunning, mission.RunningData{MissionID: id}},
+		{mission.EventMissionFinished, mission.FinishedData{MissionID: id}},
 	} {
 		raw, err := json.Marshal(e.data)
 		if err != nil {
@@ -285,17 +285,17 @@ func TestMissionWorktree_NeverMade(t *testing.T) {
 
 	id := eventlog.NewID(s.at(stageStart))
 	dir := filepath.Join(s.dir, ".agentink", "worktrees", id)
-	s.event(id, mission.EventMissionQueued, 20, mission.MissionQueuedData{
+	s.event(id, mission.EventMissionQueued, 20, mission.QueuedData{
 		MissionID: id, Project: changesProject, Cwd: dir, Profile: testCLIClaude, RuntimeKind: rex.RuntimeKindRex,
-		Worktree: &mission.MissionWorktree{Dir: dir, Branch: "agentink/" + id},
+		Worktree: &mission.Worktree{Dir: dir, Branch: "agentink/" + id},
 	})
 
 	own := *s
 	own.id, own.dir = id, dir
 	own.wantNotes(own.want("a mission that waits", nil), "not_started")
-	s.event(id, mission.EventMissionLaunching, 21, mission.MissionLaunchingData{MissionID: id, RuntimeKind: rex.RuntimeKindRex})
+	s.event(id, mission.EventMissionLaunching, 21, mission.LaunchingData{MissionID: id, RuntimeKind: rex.RuntimeKindRex})
 	own.wantNotes(own.want("while git makes its directory", nil), "not_started")
-	s.event(id, mission.EventMissionFailed, 22, mission.MissionFailedData{MissionID: id, Reason: "the directory cannot be made"})
+	s.event(id, mission.EventMissionFailed, 22, mission.FailedData{MissionID: id, Reason: "the directory cannot be made"})
 	own.wantNotes(own.want("a mission without a directory", nil), "incomplete", noteDirGone)
 	s.commits(30, "one\nthe owner's\n", reviewedFile)
 	own.wantNotes(own.want("after a commit of the owner", nil), "incomplete", noteDirGone)
@@ -328,11 +328,11 @@ func TestMissionWorktree_ProjectInsideARepository(t *testing.T) {
 	}
 
 	s := &changesStage{sinceRepo: sinceRepo{t: t, dir: w.Dir}, a: a, data: data, id: id, began: time.Now().Add(-time.Minute).UTC().Truncate(time.Second)}
-	s.event(id, mission.EventMissionQueued, stageStart-1, mission.MissionQueuedData{
+	s.event(id, mission.EventMissionQueued, stageStart-1, mission.QueuedData{
 		MissionID: id, Project: changesProject, Cwd: filepath.Join(w.Dir, "backend"), Profile: testCLIClaude, RuntimeKind: rex.RuntimeKindRex,
-		Worktree: &mission.MissionWorktree{Dir: w.Dir, Branch: w.Branch},
+		Worktree: &mission.Worktree{Dir: w.Dir, Branch: w.Branch},
 	})
-	s.looked(id, mission.EventMissionLaunching, stageStart, mission.MissionLaunchingData{
+	s.looked(id, mission.EventMissionLaunching, stageStart, mission.LaunchingData{
 		MissionID: id, RuntimeKind: rex.RuntimeKindRex, StartCommit: start,
 	})
 	s.commits(10, "package core\n", "backend/core/new.go")

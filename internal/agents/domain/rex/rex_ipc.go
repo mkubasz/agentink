@@ -46,7 +46,7 @@ func ResolveRexBinary(spec string) string {
 	}
 }
 
-func execRexRunner(bin string) RexRunner {
+func execRexRunner(bin string) Runner {
 	return func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // operator-configured rex binary
 
@@ -77,7 +77,7 @@ func execRexRunner(bin string) RexRunner {
 	}
 }
 
-func (r *RexRuntime) findSessionByLabel(ctx context.Context, label string) (string, error) {
+func (r *Runtime) findSessionByLabel(ctx context.Context, label string) (string, error) {
 	out, err := r.apiCall(ctx, "", "session.list", nil)
 	if err != nil {
 		return "", classifyRexError(err)
@@ -103,7 +103,7 @@ func (r *RexRuntime) findSessionByLabel(ctx context.Context, label string) (stri
 	return "", nil
 }
 
-func (r *RexRuntime) createSessionWithWindow(ctx context.Context, label, windowLabel, idempKey string, layout map[string]any) (string, string, string, error) {
+func (r *Runtime) createSessionWithWindow(ctx context.Context, label, windowLabel, idempKey string, layout map[string]any) (string, string, string, error) {
 	body := map[string]any{
 		"label": label,
 		"initial_windows": []map[string]any{
@@ -141,7 +141,7 @@ func (r *RexRuntime) createSessionWithWindow(ctx context.Context, label, windowL
 	return resp.SessionID, resp.InitialWindows[0].WindowID, resp.InitialWindows[0].BlockIDs[0], nil
 }
 
-func (r *RexRuntime) createWindow(ctx context.Context, sessionID, windowLabel, idempKey string, layout map[string]any) (string, string, error) {
+func (r *Runtime) createWindow(ctx context.Context, sessionID, windowLabel, idempKey string, layout map[string]any) (string, string, error) {
 	body := map[string]any{
 		rexKeySessionID: sessionID,
 		"window_label":  windowLabel,
@@ -173,7 +173,7 @@ func (r *RexRuntime) createWindow(ctx context.Context, sessionID, windowLabel, i
 	return resp.WindowID, resp.BlockIDs[0], nil
 }
 
-func (r *RexRuntime) trySelectSessionInApp(ctx context.Context, server, sessionID string) bool {
+func (r *Runtime) trySelectSessionInApp(ctx context.Context, server, sessionID string) bool {
 	out, err := r.apiCallServer(ctx, server, "", "client.list", map[string]any{"kinds": []string{"app"}})
 	if err != nil {
 		return false
@@ -210,7 +210,7 @@ func (r *RexRuntime) trySelectSessionInApp(ctx context.Context, server, sessionI
 	return false
 }
 
-func (r *RexRuntime) serverFor(handle runtime.LaunchHandle) string {
+func (r *Runtime) serverFor(handle runtime.LaunchHandle) string {
 	if s := strings.TrimSpace(handle.Data["rex_server"]); s != "" {
 		return s
 	}
@@ -218,11 +218,11 @@ func (r *RexRuntime) serverFor(handle runtime.LaunchHandle) string {
 	return r.server
 }
 
-func (r *RexRuntime) apiCall(ctx context.Context, sessionID, method string, payload map[string]any) ([]byte, error) {
+func (r *Runtime) apiCall(ctx context.Context, sessionID, method string, payload map[string]any) ([]byte, error) {
 	return r.apiCallServer(ctx, r.server, sessionID, method, payload)
 }
 
-func (r *RexRuntime) apiCallServer(ctx context.Context, server, sessionID, method string, payload map[string]any) ([]byte, error) {
+func (r *Runtime) apiCallServer(ctx context.Context, server, sessionID, method string, payload map[string]any) ([]byte, error) {
 	args := baseArgsForServer(server, "api", "call")
 	if sessionID != "" {
 		args = append(args, "--session", sessionID)

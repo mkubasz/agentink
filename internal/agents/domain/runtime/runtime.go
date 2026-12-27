@@ -34,8 +34,8 @@ var (
 	ErrLaunchDisabled       = errors.New("agents: live agent launch is disabled (start agentinkd with --enable-agent-launch)")
 )
 
-// RuntimeCapabilities reports which optional lifecycle operations a Runtime supports.
-type RuntimeCapabilities struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// Capabilities reports which optional lifecycle operations a Runtime supports.
+type Capabilities struct {
 	SupportsFocus               bool
 	SupportsStop                bool
 	SupportsSendInput           bool
@@ -159,7 +159,7 @@ type FocusResult struct {
 // implement the same interface without altering mission events or UI.
 type Runtime interface {
 	Kind() string
-	Capabilities() RuntimeCapabilities
+	Capabilities() Capabilities
 	// Launch answers with a LaunchCutError when the agent may run all the same. Any
 	// other error says that none was started.
 	Launch(ctx context.Context, req LaunchRequest) (LaunchHandle, error)

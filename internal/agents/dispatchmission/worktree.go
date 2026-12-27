@@ -23,23 +23,23 @@ const (
 
 // planWorktree is the directory of its own that a mission is given, or why it can have
 // none. It is made when the mission's turn comes, from the project's commit of then.
-func (h *Handler) planWorktree(ctx context.Context, order mission.MissionQueuedData) (mission.MissionRequeuedData, error) {
+func (h *Handler) planWorktree(ctx context.Context, order mission.QueuedData) (mission.RequeuedData, error) {
 	if err := mission.CheckWorktree(order); err != nil {
-		return mission.MissionRequeuedData{}, err
+		return mission.RequeuedData{}, err
 	}
 
 	from := order.Home()
 
 	base, err := gitworktree.ReadBase(ctx, from)
 	if err != nil {
-		return mission.MissionRequeuedData{}, err
+		return mission.RequeuedData{}, err
 	}
 
 	w := gitworktree.At(h.folders.project(from), order.MissionID)
 
-	return mission.MissionRequeuedData{
+	return mission.RequeuedData{
 		MissionID: order.MissionID,
-		Worktree:  &mission.MissionWorktree{Dir: w.Dir, Branch: w.Branch, From: from},
+		Worktree:  &mission.Worktree{Dir: w.Dir, Branch: w.Branch, From: from},
 		Cwd:       filepath.Join(w.Dir, base.Prefix),
 	}, nil
 }
@@ -47,14 +47,14 @@ func (h *Handler) planWorktree(ctx context.Context, order mission.MissionQueuedD
 // canWorktree says whether a directory of its own would help a mission that waits for
 // another one.
 func canWorktree(m api.MissionView) bool {
-	return m.Worktree == nil && gitworktree.InRepository(m.Cwd) && mission.CheckWorktree(mission.MissionQueuedData{
+	return m.Worktree == nil && gitworktree.InRepository(m.Cwd) && mission.CheckWorktree(mission.QueuedData{
 		SpecID: m.SpecID, Workflow: m.Workflow, Prompt: m.Prompt,
 	}) == nil
 }
 
 // previewWorktree says whether the mission could have a directory of its own, and with
 // asked how many files that nobody committed it would not have there.
-func (h *Handler) previewWorktree(ctx context.Context, order mission.MissionQueuedData, asked bool) *api.WorktreePreview {
+func (h *Handler) previewWorktree(ctx context.Context, order mission.QueuedData, asked bool) *api.WorktreePreview {
 	_, err := h.planWorktree(ctx, order)
 
 	switch {
@@ -71,7 +71,7 @@ func (h *Handler) previewWorktree(ctx context.Context, order mission.MissionQueu
 
 // startOf is the commit that the mission starts from, and how much of its folder nobody
 // has committed. A directory of its own starts from the project's commit, clean.
-func startOf(ctx context.Context, order mission.MissionQueuedData) (gitrepo.State, error) {
+func startOf(ctx context.Context, order mission.QueuedData) (gitrepo.State, error) {
 	if order.Worktree == nil {
 		return gitrepo.ReadState(ctx, order.Cwd), nil
 	}
@@ -83,7 +83,7 @@ func startOf(ctx context.Context, order mission.MissionQueuedData) (gitrepo.Stat
 
 // turn is a mission whose turn to start has come.
 type turn struct {
-	order  mission.MissionQueuedData
+	order  mission.QueuedData
 	launch runtime.LaunchRequest
 	start  gitrepo.State
 }
@@ -116,7 +116,7 @@ func (h *Handler) neverMade(ctx context.Context, t turn) {
 		return
 	}
 
-	_ = h.publish(ctx, t.launch.Project, t.order.MissionID, mission.EventMissionWorktreeRemoved, mission.MissionWorktreeRemovedData{
+	_ = h.publish(ctx, t.launch.Project, t.order.MissionID, mission.EventMissionWorktreeRemoved, mission.WorktreeRemovedData{
 		MissionID: t.order.MissionID, Dir: w.Dir, Branch: w.Branch,
 	})
 }

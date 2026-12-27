@@ -72,9 +72,9 @@ var (
 	ErrReviewElsewhere = errors.New("agents: the mission is on another machine, where its agent cannot read the review")
 )
 
-// ReviewCommentPutData is the payload of ReviewCommentPut: a new comment, or new
+// CommentPutData is the payload of ReviewCommentPut: a new comment, or new
 // words for the one with the same id.
-type ReviewCommentPutData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+type CommentPutData struct {
 	CommentID string `json:"comment_id"`
 	MissionID string `json:"mission_id"`
 	Path      string `json:"path"`
@@ -86,41 +86,41 @@ type ReviewCommentPutData struct { //nolint:revive // name kept stable through t
 	Text      string `json:"text"`
 }
 
-// ReviewCommentRemovedData is the payload of ReviewCommentRemoved.
-type ReviewCommentRemovedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// CommentRemovedData is the payload of ReviewCommentRemoved.
+type CommentRemovedData struct {
 	CommentID string `json:"comment_id"`
 }
 
-// ReviewFinishedData is the payload of ReviewFinished. It names the mission,
+// FinishedData is the payload of ReviewFinished. It names the mission,
 // because a review without comments begins with this event.
-type ReviewFinishedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+type FinishedData struct {
 	MissionID string `json:"mission_id"`
 	Verdict   string `json:"verdict"`
 	Note      string `json:"note,omitempty"`
 	Comments  int    `json:"comments"`
 }
 
-// ReviewDeliveredData is the payload of ReviewDelivered.
-type ReviewDeliveredData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// DeliveredData is the payload of ReviewDelivered.
+type DeliveredData struct {
 	How string `json:"how"`
 }
 
-// ReviewDeliveryFailedData is the payload of ReviewDeliveryFailed.
-type ReviewDeliveryFailedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// DeliveryFailedData is the payload of ReviewDeliveryFailed.
+type DeliveryFailedData struct {
 	How    string `json:"how,omitempty"`
 	Reason string `json:"reason"`
 	// HeldBy is the mission that works in the folder of the ended one.
 	HeldBy string `json:"held_by,omitempty"`
 }
 
-// ReviewPrompt is what an agent is told of a review that asks for changes: ids
+// Prompt is what an agent is told of a review that asks for changes: ids
 // and the command only, never a path or the owner's words.
-func ReviewPrompt(reviewID, missionID string) string { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
-	return fmt.Sprintf("AgentInk review %s of mission %s: changes requested. Read it with: %s", reviewID, missionID, ReviewCommand(reviewID))
+func Prompt(reviewID, missionID string) string {
+	return fmt.Sprintf("AgentInk review %s of mission %s: changes requested. Read it with: %s", reviewID, missionID, Command(reviewID))
 }
 
-// ReviewCommand prints the review for the agent.
-func ReviewCommand(reviewID string) string { return "agentink-cli review show " + reviewID } //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// Command prints the review for the agent.
+func Command(reviewID string) string { return "agentink-cli review show " + reviewID }
 
 // Reviews is the replay-rebuilt projection of every review.
 type Reviews struct {
@@ -143,17 +143,17 @@ func (r *Reviews) Apply(e eventlog.Envelope) error {
 
 	switch e.Type {
 	case EventReviewCommentPut:
-		return applyReview(r, e, func(d ReviewCommentPutData) { r.putLocked(id, e, d) })
+		return applyReview(r, e, func(d CommentPutData) { r.putLocked(id, e, d) })
 	case EventReviewCommentRemoved:
-		return applyReview(r, e, func(d ReviewCommentRemovedData) { r.removeLocked(id, d) })
+		return applyReview(r, e, func(d CommentRemovedData) { r.removeLocked(id, d) })
 	case EventReviewFinished:
-		return applyReview(r, e, func(d ReviewFinishedData) { r.finishLocked(id, e, d) })
+		return applyReview(r, e, func(d FinishedData) { r.finishLocked(id, e, d) })
 	case EventReviewDelivered:
-		return applyReview(r, e, func(d ReviewDeliveredData) {
-			r.deliveredLocked(id, e, ReviewSent, ReviewDeliveryFailedData{How: d.How})
+		return applyReview(r, e, func(d DeliveredData) {
+			r.deliveredLocked(id, e, ReviewSent, DeliveryFailedData{How: d.How})
 		})
 	case EventReviewDeliveryFailed:
-		return applyReview(r, e, func(d ReviewDeliveryFailedData) { r.deliveredLocked(id, e, ReviewFailed, d) })
+		return applyReview(r, e, func(d DeliveryFailedData) { r.deliveredLocked(id, e, ReviewFailed, d) })
 	default:
 		return nil
 	}
@@ -190,7 +190,7 @@ func (r *Reviews) openLocked(id string, e eventlog.Envelope, mission string) *ap
 	return rev
 }
 
-func (r *Reviews) putLocked(id string, e eventlog.Envelope, d ReviewCommentPutData) {
+func (r *Reviews) putLocked(id string, e eventlog.Envelope, d CommentPutData) {
 	rev := r.openLocked(id, e, d.MissionID)
 	if rev == nil {
 		return
@@ -211,7 +211,7 @@ func (r *Reviews) putLocked(id string, e eventlog.Envelope, d ReviewCommentPutDa
 	r.revisions[rev.MissionID]++
 }
 
-func (r *Reviews) removeLocked(id string, d ReviewCommentRemovedData) {
+func (r *Reviews) removeLocked(id string, d CommentRemovedData) {
 	rev, ok := r.byID[id]
 	if !ok || rev.Status != ReviewOpen {
 		return
@@ -223,7 +223,7 @@ func (r *Reviews) removeLocked(id string, d ReviewCommentRemovedData) {
 	}
 }
 
-func (r *Reviews) finishLocked(id string, e eventlog.Envelope, d ReviewFinishedData) {
+func (r *Reviews) finishLocked(id string, e eventlog.Envelope, d FinishedData) {
 	rev := r.openLocked(id, e, d.MissionID)
 	if rev == nil {
 		return
@@ -239,7 +239,7 @@ func (r *Reviews) finishLocked(id string, e eventlog.Envelope, d ReviewFinishedD
 	r.revisions[rev.MissionID]++
 }
 
-func (r *Reviews) deliveredLocked(id string, e eventlog.Envelope, state string, d ReviewDeliveryFailedData) {
+func (r *Reviews) deliveredLocked(id string, e eventlog.Envelope, state string, d DeliveryFailedData) {
 	rev, ok := r.byID[id]
 	if !ok || rev.Delivery == "" || rev.Delivery == ReviewSent {
 		return
@@ -301,7 +301,7 @@ var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // DecideReviewComment says why a comment cannot be put into the mission's open
 // review as it stands.
-func DecideReviewComment(cur api.MissionReviewsResponse, revision int, c ReviewCommentPutData) error {
+func DecideReviewComment(cur api.MissionReviewsResponse, revision int, c CommentPutData) error {
 	if err := cmp.Or(checkReviewLines(c), checkReviewText(c)); err != nil {
 		return err
 	}
@@ -317,7 +317,7 @@ func DecideReviewComment(cur api.MissionReviewsResponse, revision int, c ReviewC
 	return nil
 }
 
-func checkReviewLines(c ReviewCommentPutData) error {
+func checkReviewLines(c CommentPutData) error {
 	switch {
 	case c.Path == "" || c.Path == "." || len(c.Path) > maxReviewPathBytes || path.Clean(c.Path) != c.Path || !filepath.IsLocal(c.Path):
 		return fmt.Errorf("%w: path must lie in the mission's repository", ErrBadReview)
@@ -332,7 +332,7 @@ func checkReviewLines(c ReviewCommentPutData) error {
 	}
 }
 
-func checkReviewText(c ReviewCommentPutData) error {
+func checkReviewText(c CommentPutData) error {
 	switch {
 	case utf8.RuneCountInString(c.Quote) > MaxReviewQuoteChars:
 		return fmt.Errorf("%w: a quote has at most %d characters", ErrBadReview, MaxReviewQuoteChars)
@@ -360,8 +360,8 @@ func DecideReviewRemoval(cur api.MissionReviewsResponse, revision int, commentID
 
 // DecideReviewFinish is the ReviewFinished payload, or why the review cannot be
 // finished so.
-func DecideReviewFinish(cur api.MissionReviewsResponse, req api.FinishReviewRequest) (ReviewFinishedData, error) {
-	d := ReviewFinishedData{MissionID: cur.MissionID, Verdict: req.Verdict, Note: strings.TrimSpace(req.Note)}
+func DecideReviewFinish(cur api.MissionReviewsResponse, req api.FinishReviewRequest) (FinishedData, error) {
+	d := FinishedData{MissionID: cur.MissionID, Verdict: req.Verdict, Note: strings.TrimSpace(req.Note)}
 	if cur.Open != nil {
 		d.Comments = len(cur.Open.Comments)
 	}

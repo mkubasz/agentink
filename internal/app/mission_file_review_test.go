@@ -26,7 +26,7 @@ const (
 )
 
 // comment puts one into the open review of a mission.
-func (s *changesStage) comment(mission string, c review.ReviewCommentPutData) {
+func (s *changesStage) comment(mission string, c review.CommentPutData) {
 	s.t.Helper()
 
 	c.MissionID, c.Text = mission, "why?"
@@ -71,16 +71,16 @@ func TestMissionFile_PlacesReviewComments(t *testing.T) {
 		t.Errorf("sides are named %q and %q, want the hash of each", read.OriginalSHA256, read.SHA256)
 	}
 
-	s.comment(s.id, review.ReviewCommentPutData{
+	s.comment(s.id, review.CommentPutData{
 		CommentID: onNewSide, Path: reviewedFile, Side: review.ReviewSideNew, StartLine: 3, EndLine: 3, SHA256: read.SHA256, Quote: "two",
 	})
-	s.comment(s.id, review.ReviewCommentPutData{
+	s.comment(s.id, review.CommentPutData{
 		CommentID: onOldSide, Path: reviewedFile, Side: review.ReviewSideOld, StartLine: 1, EndLine: 1, SHA256: read.OriginalSHA256, Quote: "one",
 	})
-	s.comment(s.id, review.ReviewCommentPutData{
+	s.comment(s.id, review.CommentPutData{
 		CommentID: "other", Path: "b.go", Side: review.ReviewSideNew, StartLine: 1, EndLine: 1, SHA256: read.SHA256, Quote: "one",
 	})
-	s.comment("another-mission", review.ReviewCommentPutData{
+	s.comment("another-mission", review.CommentPutData{
 		CommentID: "foreign", Path: reviewedFile, Side: review.ReviewSideNew, StartLine: 1, EndLine: 1, SHA256: read.SHA256, Quote: "zero",
 	})
 
@@ -114,7 +114,7 @@ func TestMissionFile_CommentsNeedTheMission(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s.comment(s.id, review.ReviewCommentPutData{
+	s.comment(s.id, review.CommentPutData{
 		CommentID: onNewSide, Path: reviewedFile, Side: review.ReviewSideNew, StartLine: 1, EndLine: 1, SHA256: hashOfText("one\n"), Quote: "one",
 	})
 

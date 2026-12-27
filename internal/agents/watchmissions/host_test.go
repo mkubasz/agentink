@@ -21,17 +21,17 @@ func TestWatchMissions_LeavesHostMissionsRunningWhenOffline(t *testing.T) {
 	b, m := setupWatch(t)
 
 	host := func(id string) {
-		publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.MissionQueuedData{
+		publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.QueuedData{
 			MissionID: id, Project: testWatchProject, Profile: testWatchProfile, Host: "vps-1", RuntimeKind: runtime.RuntimeKindHost,
 		})
 	}
 
 	host("H1")
-	publishMissionEvent(t, b, "H1", mission.EventMissionLaunching, mission.MissionLaunchingData{
+	publishMissionEvent(t, b, "H1", mission.EventMissionLaunching, mission.LaunchingData{
 		MissionID: "H1", RuntimeKind: runtime.RuntimeKindHost, HostNote: runtime.HostNoteUncertain,
 	})
 	host("H2")
-	publishMissionEvent(t, b, "H2", mission.EventMissionRunning, mission.MissionRunningData{
+	publishMissionEvent(t, b, "H2", mission.EventMissionRunning, mission.RunningData{
 		MissionID: "H2", RuntimeKind: runtime.RuntimeKindHost, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b2"},
 	})
 
@@ -40,7 +40,7 @@ func TestWatchMissions_LeavesHostMissionsRunningWhenOffline(t *testing.T) {
 
 	b.React("agents.watchmissions", w.Handle, mission.EventMissionRunning)
 	w.ReconcileOnce(context.Background())
-	publishMissionEvent(t, b, "H2", mission.EventMissionRunning, mission.MissionRunningData{
+	publishMissionEvent(t, b, "H2", mission.EventMissionRunning, mission.RunningData{
 		MissionID: "H2", RuntimeKind: runtime.RuntimeKindHost, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b2"},
 	})
 	time.Sleep(100 * time.Millisecond)

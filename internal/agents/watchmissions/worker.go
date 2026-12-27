@@ -449,7 +449,7 @@ func (w *Worker) emitFinished(ctx context.Context, m api.MissionView, exitCode i
 
 	defer release()
 
-	w.publish(ctx, mission.StreamProject(m.Project), m.MissionID, mission.EventMissionFinished, mission.MissionFinishedData{
+	w.publish(ctx, mission.StreamProject(m.Project), m.MissionID, mission.EventMissionFinished, mission.FinishedData{
 		MissionID: m.MissionID,
 		ExitCode:  exitCode,
 		EndState:  endState(ctx, m),
@@ -485,16 +485,16 @@ func endState(ctx context.Context, m api.MissionView) mission.EndState {
 }
 
 func (w *Worker) emitFailed(ctx context.Context, m api.MissionView, exitCode *int, reason string) {
-	w.fail(ctx, m, mission.MissionFailedData{ExitCode: exitCode, Reason: reason})
+	w.fail(ctx, m, mission.FailedData{ExitCode: exitCode, Reason: reason})
 }
 
 // emitLost fails a mission that the hub knows nothing more about: its agent may still
 // run, so the mission keeps its folder.
 func (w *Worker) emitLost(ctx context.Context, m api.MissionView, reason string) {
-	w.fail(ctx, m, mission.MissionFailedData{Reason: reason, EndUnconfirmed: true})
+	w.fail(ctx, m, mission.FailedData{Reason: reason, EndUnconfirmed: true})
 }
 
-func (w *Worker) fail(ctx context.Context, m api.MissionView, data mission.MissionFailedData) {
+func (w *Worker) fail(ctx context.Context, m api.MissionView, data mission.FailedData) {
 	release, ok := w.tryEnd(m)
 	if !ok {
 		return

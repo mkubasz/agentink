@@ -80,9 +80,9 @@ func (h *Handler) deliver(ctx context.Context, d delivery) {
 	pubCtx, cancelPub := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
 	defer cancelPub()
 
-	eventType, data := agentreview.EventReviewDelivered, any(agentreview.ReviewDeliveredData{How: how})
+	eventType, data := agentreview.EventReviewDelivered, any(agentreview.DeliveredData{How: how})
 	if err != nil {
-		failed := agentreview.ReviewDeliveryFailedData{How: how, Reason: redact.Reason(err.Error())}
+		failed := agentreview.DeliveryFailedData{How: how, Reason: redact.Reason(err.Error())}
 
 		var held *mission.FolderHeldError
 		if errors.As(err, &held) {
@@ -111,14 +111,14 @@ func (h *Handler) tell(ctx context.Context, rev api.MissionReview, shareFolder b
 
 	switch {
 	case errors.Is(err, agentreview.ErrNoPane):
-		return how, fmt.Errorf("%w; give its agent this command: %s", err, agentreview.ReviewCommand(rev.ID))
+		return how, fmt.Errorf("%w; give its agent this command: %s", err, agentreview.Command(rev.ID))
 	case errors.Is(err, agentreview.ErrPaneAsks):
-		return how, fmt.Errorf("%w; or give its agent this command: %s", err, agentreview.ReviewCommand(rev.ID))
+		return how, fmt.Errorf("%w; or give its agent this command: %s", err, agentreview.Command(rev.ID))
 	case err != nil:
 		return how, err
 	}
 
-	line := agentreview.ReviewPrompt(rev.ID, rev.MissionID)
+	line := agentreview.Prompt(rev.ID, rev.MissionID)
 	if how == agentreview.ReviewByReopen {
 		_, err = h.agent.Reopen(ctx, rev.MissionID, api.ReopenMissionRequest{Prompt: line, ShareFolder: shareFolder})
 	} else {

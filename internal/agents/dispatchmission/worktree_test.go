@@ -164,7 +164,7 @@ func TestWorktree_Refusals(t *testing.T) {
 		}
 	}
 
-	if all := f.List(mission.MissionFilter{}); len(all) != 0 {
+	if all := f.List(mission.Filter{}); len(all) != 0 {
 		t.Errorf("a refused launch left %+v", all)
 	}
 }

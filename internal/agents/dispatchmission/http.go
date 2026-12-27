@@ -71,7 +71,7 @@ func (h *Handler) HandleList(w http.ResponseWriter, r *http.Request) {
 		limit = n
 	}
 
-	rows := h.List(mission.MissionFilter{
+	rows := h.List(mission.Filter{
 		Project: q.Get("project"),
 		Status:  q.Get("status"),
 		Limit:   limit,

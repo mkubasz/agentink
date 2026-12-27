@@ -39,7 +39,7 @@ func (h *hostMissions) apply(id, typ string, data any) {
 }
 
 func (h *hostMissions) queue(id, host string) api.MissionView {
-	h.apply(id, mission.EventMissionQueued, mission.MissionQueuedData{MissionID: id, Project: testProject, SpecID: "INK-" + id, Host: host, Origin: runtime.OriginPanel})
+	h.apply(id, mission.EventMissionQueued, mission.QueuedData{MissionID: id, Project: testProject, SpecID: "INK-" + id, Host: host, Origin: runtime.OriginPanel})
 
 	v, _ := h.m.Get(id)
 
@@ -67,7 +67,7 @@ func TestMissions_HostMissionsTakeNoPlaceHere(t *testing.T) {
 	h.queue("2", "")
 
 	for _, id := range []string{"1", "2"} {
-		h.apply(id, mission.EventMissionRunning, mission.MissionRunningData{MissionID: id})
+		h.apply(id, mission.EventMissionRunning, mission.RunningData{MissionID: id})
 	}
 
 	if a, f, r := h.m.ActiveCount(), h.m.InFlightCount(), h.m.RunningCount(); a != 1 || f != 1 || r != 1 {

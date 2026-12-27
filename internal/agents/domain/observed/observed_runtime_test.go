@@ -137,7 +137,7 @@ func TestPreviewArgvIsTheLaunchedArgv(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if got := ObservedArgv(rt, argv); !slices.Equal(got, spy.got.Command) {
+		if got := Argv(rt, argv); !slices.Equal(got, spy.got.Command) {
 			t.Fatalf("preview %q, launched %q", got, spy.got.Command)
 		}
 
@@ -146,7 +146,7 @@ func TestPreviewArgvIsTheLaunchedArgv(t *testing.T) {
 		}
 	}
 
-	if got := ObservedArgv(spy, []string{activity.AgentClaude, "--", "p"}); len(got) != 3 {
+	if got := Argv(spy, []string{activity.AgentClaude, "--", "p"}); len(got) != 3 {
 		t.Fatalf("unobserved runtime changed the preview: %q", got)
 	}
 }
@@ -174,7 +174,7 @@ func TestObservedRuntimePreparesAgyWorkspace(t *testing.T) {
 		}
 	}
 
-	if !slices.Equal(prepared, []string{"/w/agy"}) || !slices.Equal(ObservedArgv(rt, argv), argv) {
+	if !slices.Equal(prepared, []string{"/w/agy"}) || !slices.Equal(Argv(rt, argv), argv) {
 		t.Fatalf("prepared %v", prepared)
 	}
 }

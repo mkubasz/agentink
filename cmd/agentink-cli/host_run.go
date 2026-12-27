@@ -135,7 +135,7 @@ func (c *cli) launcher() (missions.Launcher, error) {
 
 	l := missions.Launcher{Profiles: profiles, Skills: skills, InkBin: ink}
 	if c.cfg.RexBin != "off" {
-		l.Runtime = agentrex.NewRexRuntime(agentrex.RexRuntimeOptions{RexBin: c.cfg.RexBin, RexServer: c.cfg.RexServer})
+		l.Runtime = agentrex.NewRexRuntime(agentrex.RuntimeOptions{RexBin: c.cfg.RexBin, RexServer: c.cfg.RexServer})
 	}
 
 	return l, nil

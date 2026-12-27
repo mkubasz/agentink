@@ -36,12 +36,12 @@ func TestEndUnconfirmed_LaunchOutcome(t *testing.T) {
 		{
 			name: "it failed before Rex was asked", status: mission.MissionStatusLaunching, err: errRefused,
 			want: mission.LaunchOutcomeDecision{
-				EmitFailed: true, ConfirmEnd: true, Failed: mission.MissionFailedData{MissionID: id, Reason: errRefused.Error()},
+				EmitFailed: true, ConfirmEnd: true, Failed: mission.FailedData{MissionID: id, Reason: errRefused.Error()},
 			},
 		},
 		{
 			name: "its answer was lost", status: mission.MissionStatusLaunching, err: cut,
-			want: mission.LaunchOutcomeDecision{EmitFailed: true, Failed: mission.MissionFailedData{
+			want: mission.LaunchOutcomeDecision{EmitFailed: true, Failed: mission.FailedData{
 				MissionID: id, Reason: context.DeadlineExceeded.Error(), EndUnconfirmed: true,
 			}},
 		},
@@ -111,11 +111,11 @@ func launched(t *testing.T, id string, handle map[string]string) *mission.Missio
 	m := mission.NewMissions()
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 
-	mustApplyMission(t, m, mission.EventMissionQueued, id, now, mission.MissionQueuedData{MissionID: id, Project: "p", Cwd: "/here"})
-	mustApplyMission(t, m, mission.EventMissionLaunching, id, now, mission.MissionLaunchingData{MissionID: id})
+	mustApplyMission(t, m, mission.EventMissionQueued, id, now, mission.QueuedData{MissionID: id, Project: "p", Cwd: "/here"})
+	mustApplyMission(t, m, mission.EventMissionLaunching, id, now, mission.LaunchingData{MissionID: id})
 
 	if handle != nil {
-		mustApplyMission(t, m, mission.EventMissionRunning, id, now, mission.MissionRunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: handle})
+		mustApplyMission(t, m, mission.EventMissionRunning, id, now, mission.RunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: handle})
 	}
 
 	return m
@@ -144,8 +144,8 @@ func TestEndUnconfirmed_UntilSomebodyConfirms(t *testing.T) {
 		event         string
 		unsure, plain any
 	}{
-		{mission.EventMissionFailed, mission.MissionFailedData{MissionID: id, EndUnconfirmed: true}, mission.MissionFailedData{MissionID: id}},
-		{mission.EventMissionStopped, mission.MissionStoppedData{MissionID: id, EndUnconfirmed: true}, mission.MissionStoppedData{MissionID: id}},
+		{mission.EventMissionFailed, mission.FailedData{MissionID: id, EndUnconfirmed: true}, mission.FailedData{MissionID: id}},
+		{mission.EventMissionStopped, mission.StoppedData{MissionID: id, EndUnconfirmed: true}, mission.StoppedData{MissionID: id}},
 	}
 
 	for _, end := range ends {
@@ -157,12 +157,12 @@ func TestEndUnconfirmed_UntilSomebodyConfirms(t *testing.T) {
 		mustApplyMission(t, m, end.event, id, at, end.unsure)
 		assertUnsure(t, end.event, m, id, true)
 
-		mustApplyMission(t, m, mission.EventMissionEndConfirmed, id, at, mission.MissionEndConfirmedData{MissionID: id, By: mission.EndConfirmedByRex})
+		mustApplyMission(t, m, mission.EventMissionEndConfirmed, id, at, mission.EndConfirmedData{MissionID: id, By: mission.EndConfirmedByRex})
 		assertUnsure(t, end.event+" confirmed", m, id, false)
 
 		m = launched(t, id, handle)
 		mustApplyMission(t, m, end.event, id, at, end.unsure)
-		mustApplyMission(t, m, mission.EventMissionReopened, id, at, mission.MissionReopenedData{MissionID: id})
+		mustApplyMission(t, m, mission.EventMissionReopened, id, at, mission.ReopenedData{MissionID: id})
 		assertUnsure(t, "its agent is back", m, id, false)
 	}
 }
@@ -177,9 +177,9 @@ func TestEndUnconfirmed_OfAPersonsSessionHoldsNothing(t *testing.T) {
 	m := mission.NewMissions()
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 
-	mustApplyMission(t, m, mission.EventMissionQueued, id, now, mission.MissionQueuedData{MissionID: id, Project: "p", Cwd: "/here"})
-	mustApplyMission(t, m, mission.EventMissionRunning, id, now, mission.MissionRunningData{MissionID: id, Handle: map[string]string{testKeyRexBlock: testLateBlock}})
-	mustApplyMission(t, m, mission.EventMissionFailed, id, now, mission.MissionFailedData{MissionID: id, EndUnconfirmed: true})
+	mustApplyMission(t, m, mission.EventMissionQueued, id, now, mission.QueuedData{MissionID: id, Project: "p", Cwd: "/here"})
+	mustApplyMission(t, m, mission.EventMissionRunning, id, now, mission.RunningData{MissionID: id, Handle: map[string]string{testKeyRexBlock: testLateBlock}})
+	mustApplyMission(t, m, mission.EventMissionFailed, id, now, mission.FailedData{MissionID: id, EndUnconfirmed: true})
 
 	if view, _ := m.Get(id); !view.EndUnconfirmed || len(m.UnsureInFolders()) != 0 {
 		t.Errorf("end unconfirmed = %v, %d hold a folder; want true and none", view.EndUnconfirmed, len(m.UnsureInFolders()))
@@ -194,7 +194,7 @@ func TestEndUnconfirmed_TakesTheHandleOfALatePane(t *testing.T) {
 	const id = "m1"
 
 	at := time.Date(2026, 12, 22, 12, 1, 0, 0, time.UTC)
-	late := mission.MissionRunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexBlock: "block:late"}}
+	late := mission.RunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexBlock: "block:late"}}
 
 	tests := []struct {
 		name   string
@@ -209,7 +209,7 @@ func TestEndUnconfirmed_TakesTheHandleOfALatePane(t *testing.T) {
 
 	for _, tt := range tests {
 		m := launched(t, id, tt.before)
-		mustApplyMission(t, m, mission.EventMissionStopped, id, at, mission.MissionStoppedData{MissionID: id, EndUnconfirmed: tt.unsure})
+		mustApplyMission(t, m, mission.EventMissionStopped, id, at, mission.StoppedData{MissionID: id, EndUnconfirmed: tt.unsure})
 		mustApplyMission(t, m, mission.EventMissionRunning, id, at, late)
 
 		if view, _ := m.Get(id); view.Status != mission.MissionStatusStopped || view.Handle[testKeyRexBlock] != tt.want {
@@ -266,7 +266,7 @@ func TestEndUnconfirmed_WhenRexWasAskedForThePane(t *testing.T) {
 			t.Parallel()
 
 			stub := &stubRexState{t: t, sessionCreated: tt.method == window}
-			rt := rex.NewRexRuntime(rex.RexRuntimeOptions{Runner: func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+			rt := rex.NewRexRuntime(rex.RuntimeOptions{Runner: func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 				if extractRexMethod(args) == tt.method {
 					return []byte(tt.out), tt.err
 				}

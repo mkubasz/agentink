@@ -71,7 +71,7 @@ func (h *Handler) confirmEnd(ctx context.Context, missionID, by string) error {
 		return nil
 	}
 
-	if err := h.publish(ctx, mission.StreamProject(m.Project), missionID, mission.EventMissionEndConfirmed, mission.MissionEndConfirmedData{
+	if err := h.publish(ctx, mission.StreamProject(m.Project), missionID, mission.EventMissionEndConfirmed, mission.EndConfirmedData{
 		MissionID: missionID, By: by,
 	}); err != nil {
 		return err
@@ -97,7 +97,7 @@ func (h *Handler) lateEnd(ctx context.Context, project, missionID string, handle
 	}
 
 	if m, _ := h.missions.Get(missionID); len(m.Handle) == 0 {
-		_ = h.publish(ctx, project, missionID, mission.EventMissionRunning, mission.MissionRunningData{
+		_ = h.publish(ctx, project, missionID, mission.EventMissionRunning, mission.RunningData{
 			MissionID: missionID, RuntimeKind: handle.RuntimeKind, Handle: handle.Clone().Data,
 		})
 	}

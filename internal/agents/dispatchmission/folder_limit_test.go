@@ -187,7 +187,7 @@ func (f *folderHub) stop(t *testing.T, id string) {
 func (f *folderHub) view(t *testing.T, id string) api.MissionView {
 	t.Helper()
 
-	for _, m := range f.List(mission.MissionFilter{Limit: mission.MaxMissionsLimit}) {
+	for _, m := range f.List(mission.Filter{Limit: mission.MaxMissionsLimit}) {
 		if m.MissionID == id {
 			return m
 		}

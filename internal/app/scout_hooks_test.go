@@ -21,8 +21,8 @@ type spyRuntime struct{ got []runtime.LaunchRequest }
 
 func (s *spyRuntime) Kind() string { return "spy" }
 
-func (s *spyRuntime) Capabilities() runtime.RuntimeCapabilities {
-	return runtime.RuntimeCapabilities{}
+func (s *spyRuntime) Capabilities() runtime.Capabilities {
+	return runtime.Capabilities{}
 }
 
 func (s *spyRuntime) Launch(_ context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {

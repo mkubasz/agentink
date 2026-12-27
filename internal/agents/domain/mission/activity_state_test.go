@@ -20,7 +20,7 @@ func TestActivityStateDecider_OwnerQuestionToolsEnterWaitingImmediately(t *testi
 		ask := api.MissionActivity{Kind: api.ActivityToolStart, Tool: tool, At: activityT0.Add(2 * time.Second)}
 		done := api.MissionActivity{Kind: api.ActivityToolEnd, Tool: tool, At: activityT0.Add(5 * time.Second)}
 
-		cur, changed := activity.DecideActivityState(activity.ActivityState{}, start)
+		cur, changed := activity.DecideActivityState(activity.State{}, start)
 		if !changed || cur.State != activity.ActivityWorking {
 			t.Fatalf("%s start: %+v changed=%v", tool, cur, changed)
 		}
@@ -56,14 +56,14 @@ func TestInputAnswersWait(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sub := activity.ActivityState{State: activity.ActivityAwaitingPermission, Tool: "run_command", SubagentID: "s1"}
-	root := activity.ActivityState{State: activity.ActivityAwaitingPermission, Tool: "run_command"}
-	idle := activity.ActivityState{State: activity.ActivityAwaitingPrompt}
+	sub := activity.State{State: activity.ActivityAwaitingPermission, Tool: "run_command", SubagentID: "s1"}
+	root := activity.State{State: activity.ActivityAwaitingPermission, Tool: "run_command"}
+	idle := activity.State{State: activity.ActivityAwaitingPrompt}
 
 	for _, tc := range []struct {
 		name  string
 		keys  []api.KeyAction
-		st    activity.ActivityState
+		st    activity.State
 		val   string
 		isKey bool
 		want  bool
@@ -77,7 +77,7 @@ func TestInputAnswersWait(t *testing.T) {
 		{"root text", agy.WaitKeys(root), root, "y", false, false},
 		{"no keys text", nil, root, "y", false, true},
 		{"idle text", nil, idle, testPromptGoOn, false, true},
-		{"working", nil, activity.ActivityState{State: activity.ActivityWorking}, "1", true, false},
+		{"working", nil, activity.State{State: activity.ActivityWorking}, "1", true, false},
 	} {
 		if got := activity.InputAnswersWait(tc.st, tc.keys, tc.val, tc.isKey); got != tc.want {
 			t.Errorf("%s: activity.InputAnswersWait = %v, want %v", tc.name, got, tc.want)

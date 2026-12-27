@@ -157,7 +157,7 @@ func report(t *testing.T, h *dispatchmission.Handler, id string, r api.HostMissi
 func get(t *testing.T, h *dispatchmission.Handler, id string) api.MissionView {
 	t.Helper()
 
-	for _, v := range h.List(mission.MissionFilter{}) {
+	for _, v := range h.List(mission.Filter{}) {
 		if v.MissionID == id {
 			return v
 		}
@@ -242,7 +242,7 @@ func TestHostMission_LaunchGrantsProject(t *testing.T) {
 		t.Fatalf("a launch went out for a project the machine may not see: %d", n)
 	}
 
-	for _, v := range h.List(mission.MissionFilter{}) {
+	for _, v := range h.List(mission.Filter{}) {
 		if v.Status == mission.MissionStatusFailed && strings.Contains(v.Reason, "disk full") {
 			return
 		}
@@ -283,7 +283,7 @@ func TestHostMission_OfflineLaunchStartsNothing(t *testing.T) {
 		t.Errorf("a worktree on a machine: %d %s", rec.Code, rec.Body)
 	}
 
-	if len(hosts.commands()) != 0 || len(h.List(mission.MissionFilter{})) != 0 {
+	if len(hosts.commands()) != 0 || len(h.List(mission.Filter{})) != 0 {
 		t.Fatal("a refused launch left a command or a mission")
 	}
 }

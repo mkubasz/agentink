@@ -54,7 +54,7 @@ func seedRexMissionWithTurn(t *testing.T, a *app.App, h http.Handler) string {
 
 	now := time.Now().UTC()
 	missionID := eventlog.NewID(now)
-	queuedData, _ := json.Marshal(mission.MissionQueuedData{
+	queuedData, _ := json.Marshal(mission.QueuedData{
 		MissionID:   missionID,
 		Project:     testProjectAgentInk,
 		Profile:     testProfileAgy,
@@ -62,7 +62,7 @@ func seedRexMissionWithTurn(t *testing.T, a *app.App, h http.Handler) string {
 		RuntimeKind: "rex",
 	})
 
-	runningData, _ := json.Marshal(mission.MissionRunningData{
+	runningData, _ := json.Marshal(mission.RunningData{
 		MissionID: missionID,
 		Handle:    map[string]string{"block": "block:test-resume-1"},
 	})
@@ -244,7 +244,7 @@ func seedScopedEntities(t *testing.T, a *app.App, h http.Handler, repoDir string
 	now := time.Now().UTC()
 	missionID = eventlog.NewID(now)
 
-	queuedData, _ := json.Marshal(mission.MissionQueuedData{
+	queuedData, _ := json.Marshal(mission.QueuedData{
 		MissionID:   missionID,
 		Project:     testProjectAgentInk,
 		SpecID:      "INK-99",
@@ -394,7 +394,7 @@ func TestApp_KnowledgeAutoEnrichOptInOnMissionFinished(t *testing.T) {
 	// Publish MissionFinished -> background worker enriches mission scope automatically.
 	now := time.Now().UTC()
 
-	finData, _ := json.Marshal(mission.MissionFinishedData{MissionID: missionID, ExitCode: 0})
+	finData, _ := json.Marshal(mission.FinishedData{MissionID: missionID, ExitCode: 0})
 	if err := a.Bus().Publish(t.Context(), eventlog.Envelope{
 		ID: eventlog.NewID(now), Type: mission.EventMissionFinished, At: now,
 		Project: testProjectAgentInk, Subject: "mission/" + missionID, Rev: 1, Data: finData,

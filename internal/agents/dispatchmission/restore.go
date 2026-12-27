@@ -20,7 +20,7 @@ func (h *Handler) Restore() {
 
 	h.queue = nil
 	for _, order := range h.missions.Waiting() {
-		h.queue = append(h.queue, queuedMission{MissionQueuedData: order, restored: true})
+		h.queue = append(h.queue, queuedMission{QueuedData: order, restored: true})
 	}
 
 	h.mu.Unlock()

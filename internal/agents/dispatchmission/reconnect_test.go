@@ -44,8 +44,8 @@ type reconnectRuntime struct {
 }
 
 func (*reconnectRuntime) Kind() string { return rex.RuntimeKindRex }
-func (*reconnectRuntime) Capabilities() runtime.RuntimeCapabilities {
-	return runtime.RuntimeCapabilities{SupportsFocus: true, SupportsStop: true, SupportsSendInput: true, SupportsResume: true}
+func (*reconnectRuntime) Capabilities() runtime.Capabilities {
+	return runtime.Capabilities{SupportsFocus: true, SupportsStop: true, SupportsSendInput: true, SupportsResume: true}
 }
 
 func (r *reconnectRuntime) Launch(_ context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {

@@ -146,7 +146,7 @@ func (h *Handler) registerExistingLocked(
 			return asItIs(existing), nil
 		}
 
-		reopenData := mission.MissionReopenedData{
+		reopenData := mission.ReopenedData{
 			MissionID:      existing.MissionID,
 			RuntimeKind:    rtKind,
 			Handle:         handleData,
@@ -170,7 +170,7 @@ func (h *Handler) registerExistingLocked(
 	needsUpdate := (sessionID != "" && existing.AgentSessionID != sessionID) ||
 		(len(handleData) > 0 && handleData["rex_block"] != existing.Handle["rex_block"])
 	if needsUpdate {
-		runData := mission.MissionRunningData{
+		runData := mission.RunningData{
 			MissionID:      existing.MissionID,
 			RuntimeKind:    rtKind,
 			Handle:         handleData,
@@ -233,7 +233,7 @@ func (h *Handler) registerNewLocked(
 	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postLaunchTimeout)
 	defer cancel()
 
-	queued := mission.MissionQueuedData{
+	queued := mission.QueuedData{
 		MissionID:      id,
 		Project:        projSlug,
 		Cwd:            cwd,
@@ -248,7 +248,7 @@ func (h *Handler) registerNewLocked(
 		return api.RegisterMissionResponse{}, err
 	}
 
-	running := mission.MissionRunningData{
+	running := mission.RunningData{
 		MissionID:      id,
 		RuntimeKind:    rtKind,
 		Handle:         handleData,
@@ -336,7 +336,7 @@ func (h *Handler) Reopen(ctx context.Context, missionID string, req api.ReopenMi
 		return api.MissionView{}, h.reopenFailed(pubCtx, m, cwd, handle, err)
 	}
 
-	reopenData := mission.MissionReopenedData{
+	reopenData := mission.ReopenedData{
 		MissionID:      m.MissionID,
 		RuntimeKind:    handle.RuntimeKind,
 		Handle:         handle.Clone().Data,
@@ -372,7 +372,7 @@ func (h *Handler) reopenTarget(m api.MissionView, asked string) (api.Project, st
 	case errors.Is(err, runtime.ErrInvalidCwd), err == nil && !gitworktree.Made(m.Worktree.Dir):
 		err = mission.ErrWorktreeMissing
 	case err == nil:
-		err = mission.CheckWorktree(mission.MissionQueuedData{Prompt: asked})
+		err = mission.CheckWorktree(mission.QueuedData{Prompt: asked})
 	}
 
 	return proj, cwd, err
@@ -415,7 +415,7 @@ func (h *Handler) reopenFailed(ctx context.Context, m api.MissionView, cwd strin
 	streamProj := mission.StreamProject(m.Project)
 
 	// The old pane goes with it: it would answer for the new one.
-	if err := h.publish(ctx, streamProj, m.MissionID, mission.EventMissionReopened, mission.MissionReopenedData{
+	if err := h.publish(ctx, streamProj, m.MissionID, mission.EventMissionReopened, mission.ReopenedData{
 		MissionID: m.MissionID, RuntimeKind: h.runtime.Kind(), Handle: handle.Clone().Data, ClearHandle: true,
 		AgentSessionID: m.AgentSessionID, Reason: mission.ReopenedByOwner, StartCommit: m.StartCommit, StartDirty: m.StartDirty,
 	}); err != nil {
@@ -424,7 +424,7 @@ func (h *Handler) reopenFailed(ctx context.Context, m api.MissionView, cwd strin
 
 	end := gitrepo.ReadState(ctx, cwd)
 
-	if err := h.publish(ctx, streamProj, m.MissionID, mission.EventMissionFailed, mission.MissionFailedData{
+	if err := h.publish(ctx, streamProj, m.MissionID, mission.EventMissionFailed, mission.FailedData{
 		MissionID: m.MissionID, Reason: launchErr.Error(), EndUnconfirmed: true,
 		EndState: mission.EndState{EndCommit: end.Head, EndDirty: end.Dirty},
 	}); err != nil {

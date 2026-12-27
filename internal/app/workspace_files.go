@@ -255,7 +255,7 @@ func (a *App) allowedWorkspaceRoots() []string {
 	}
 
 	if a.missions != nil {
-		for _, m := range a.missions.List(mission.MissionFilter{}) {
+		for _, m := range a.missions.List(mission.Filter{}) {
 			addRoot(m.Cwd)
 		}
 	}

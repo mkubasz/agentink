@@ -126,7 +126,7 @@ func (b *fakeBus) Publish(_ context.Context, e eventlog.Envelope) error {
 func queued(t *testing.T, m *agentmission.Missions) {
 	t.Helper()
 
-	raw, _ := json.Marshal(agentmission.MissionQueuedData{MissionID: mission, Project: testProject, Profile: activity.AgentClaude}) //nolint:errchkjson // static shape
+	raw, _ := json.Marshal(agentmission.QueuedData{MissionID: mission, Project: testProject, Profile: activity.AgentClaude}) //nolint:errchkjson // static shape
 	if err := m.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: agentmission.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestSessionEndRecordsWhereTheFolderStood(t *testing.T) {
 		head = bytes.TrimSpace(out)
 	}
 
-	raw, _ := json.Marshal(agentmission.MissionQueuedData{MissionID: mission, Project: testProject, Cwd: dir, Profile: activity.AgentClaude, RuntimeKind: runtime.RuntimeKindExternal}) //nolint:errchkjson // static shape
+	raw, _ := json.Marshal(agentmission.QueuedData{MissionID: mission, Project: testProject, Cwd: dir, Profile: activity.AgentClaude, RuntimeKind: runtime.RuntimeKindExternal}) //nolint:errchkjson // static shape
 
 	synctest.Test(t, func(t *testing.T) {
 		m := agentmission.NewMissions()
@@ -200,7 +200,7 @@ func TestSessionEndRecordsWhereTheFolderStood(t *testing.T) {
 func TestSessionEndLeavesTheNextAgent(t *testing.T) {
 	t.Parallel()
 
-	for name, reopened := range map[string]agentmission.MissionReopenedData{
+	for name, reopened := range map[string]agentmission.ReopenedData{
 		"another conversation": {MissionID: mission, AgentSessionID: "two"},
 		"another pane":         {MissionID: mission, Handle: map[string]string{"rex_block": "b2"}},
 	} {
@@ -213,7 +213,7 @@ func TestSessionEndLeavesTheNextAgent(t *testing.T) {
 				h := New(activitylog.New(t.TempDir()), Options{Bus: bus, Missions: m})
 
 				h.publishMissionEvent(t.Context(), testProject, mission, agentmission.EventMissionQueued,
-					agentmission.MissionQueuedData{MissionID: mission, Project: testProject, Profile: activity.AgentClaude, RuntimeKind: runtime.RuntimeKindExternal})
+					agentmission.QueuedData{MissionID: mission, Project: testProject, Profile: activity.AgentClaude, RuntimeKind: runtime.RuntimeKindExternal})
 
 				release, _ := m.TryEnd(mission)
 
@@ -291,7 +291,7 @@ func closingSession(t *testing.T) (m *agentmission.Missions, b *fakeBus, end fun
 	b = &fakeBus{missions: m}
 	h := New(activitylog.New(t.TempDir()), Options{Bus: b, Missions: m})
 
-	h.publishMissionEvent(t.Context(), testProject, mission, agentmission.EventMissionQueued, agentmission.MissionQueuedData{
+	h.publishMissionEvent(t.Context(), testProject, mission, agentmission.EventMissionQueued, agentmission.QueuedData{
 		MissionID: mission, Project: testProject, Profile: activity.AgentClaude, RuntimeKind: runtime.RuntimeKindExternal,
 	})
 

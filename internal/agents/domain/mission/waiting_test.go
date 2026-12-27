@@ -62,7 +62,7 @@ func TestMissions_Waiting(t *testing.T) {
 		t.Errorf("waiting = %v, want %v", got, want)
 	}
 
-	for _, mission := range m.List(agentmission.MissionFilter{}) {
+	for _, mission := range m.List(agentmission.Filter{}) {
 		if id := mission.MissionID; m.IsWaiting(id) != slices.Contains(got, id) {
 			t.Errorf("IsWaiting(%s) = %v", id, m.IsWaiting(id))
 		}
@@ -75,7 +75,7 @@ func TestRuntime_Answers(t *testing.T) {
 
 	var silent error
 
-	rex := agentrex.NewRexRuntime(agentrex.RexRuntimeOptions{Runner: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+	rex := agentrex.NewRexRuntime(agentrex.RuntimeOptions{Runner: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
 		if !slices.Contains(args, "session.list") {
 			t.Errorf("asked %v, want session.list", args)
 		}

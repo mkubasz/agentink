@@ -92,7 +92,7 @@ func startChangesMission(t *testing.T, a *app.App, cwd string, writes ...string)
 	now := time.Now().UTC()
 	missionID := queueChangesMission(t, a, cwd, now)
 
-	running, _ := json.Marshal(mission.MissionRunningData{MissionID: missionID, RuntimeKind: rex.RuntimeKindRex})
+	running, _ := json.Marshal(mission.RunningData{MissionID: missionID, RuntimeKind: rex.RuntimeKindRex})
 	if err := a.ApplyOld(missionEvent(missionID, mission.EventMissionRunning, now, running)); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func queueChangesMission(t *testing.T, a *app.App, cwd string, now time.Time) st
 	t.Helper()
 
 	missionID := eventlog.NewID(now)
-	queued, _ := json.Marshal(mission.MissionQueuedData{
+	queued, _ := json.Marshal(mission.QueuedData{
 		MissionID: missionID, Project: changesProject, Cwd: cwd, Profile: testCLIClaude, RuntimeKind: rex.RuntimeKindRex,
 	})
 
@@ -389,7 +389,7 @@ func TestMissionChanges_MissionThatHasNotStarted(t *testing.T) {
 			t.Errorf("%s: %q, notes %q, start %q, want nothing but the note", when, changeRows(resp), resp.Notes, resp.StartCommit)
 		}
 
-		stopped, _ := json.Marshal(mission.MissionStoppedData{MissionID: missionID})
+		stopped, _ := json.Marshal(mission.StoppedData{MissionID: missionID})
 		publishMission(t, a, missionEvent(missionID, mission.EventMissionStopped, now, stopped))
 	}
 }

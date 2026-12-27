@@ -95,7 +95,7 @@ func (h *Handler) Remove(ctx context.Context, cmd Remove) (api.MissionView, erro
 		return api.MissionView{}, keptByGit(err)
 	}
 
-	if err := h.publish(ctx, m, mission.MissionWorktreeRemovedData{
+	if err := h.publish(ctx, m, mission.WorktreeRemovedData{
 		MissionID: m.MissionID, Dir: w.Dir, Branch: w.Branch, BranchDeleted: removed.BranchDeleted, Commit: removed.Commit,
 		Leftovers: removed.Leftovers,
 	}); err != nil {
@@ -181,7 +181,7 @@ func isHubsOwn(dir, name string) bool {
 	return err == nil && observed.IsHubManagedAgyHooksFile(have)
 }
 
-func (h *Handler) publish(ctx context.Context, m api.MissionView, data mission.MissionWorktreeRemovedData) error {
+func (h *Handler) publish(ctx context.Context, m api.MissionView, data mission.WorktreeRemovedData) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return fmt.Errorf("cleanworktree: %w", err)

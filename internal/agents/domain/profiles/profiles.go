@@ -57,7 +57,7 @@ type ProfileConfig struct {
 }
 
 // WaitKeys returns the keys the profile offers for a mission in state st.
-func (p ProfileConfig) WaitKeys(st activity.ActivityState) []api.KeyAction {
+func (p ProfileConfig) WaitKeys(st activity.State) []api.KeyAction {
 	if st.State != activity.ActivityAwaitingPermission {
 		return nil
 	}
@@ -108,8 +108,8 @@ func withTone(keys []api.KeyAction, key, tone string) []api.KeyAction {
 	return keys
 }
 
-// ProfilesCatalog holds the operator-allowlisted CLI profiles in deterministic order.
-type ProfilesCatalog struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// Catalog holds the operator-allowlisted CLI profiles in deterministic order.
+type Catalog struct {
 	order []ProfileConfig
 	byID  map[string]ProfileConfig
 }
@@ -119,7 +119,7 @@ type ProfilesCatalog struct { //nolint:revive // name kept stable through the IN
 // model ids are what `agy models` lists; Pi runs Gemini and multi-provider
 // models via --model / --thinking; Claude Code takes its own model aliases
 // and full model ids, which pin a version.
-func DefaultProfilesCatalog() *ProfilesCatalog {
+func DefaultProfilesCatalog() *Catalog {
 	agy := ProfileConfig{
 		ID:               DefaultProfileID,
 		Label:            "Antigravity CLI",
@@ -179,7 +179,7 @@ func DefaultProfilesCatalog() *ProfilesCatalog {
 		QuestionKeys:   numberedKeys("1", "2", "3", "4"),
 	}
 
-	return &ProfilesCatalog{
+	return &Catalog{
 		order: []ProfileConfig{agy, pi, claude},
 		byID:  map[string]ProfileConfig{agy.ID: agy, pi.ID: pi, claude.ID: claude},
 	}
@@ -187,7 +187,7 @@ func DefaultProfilesCatalog() *ProfilesCatalog {
 
 // LoadProfiles loads operator profiles from path validated by contracts/profiles.schema.json.
 // When path is empty or does not exist on disk, DefaultProfilesCatalog() is returned.
-func LoadProfiles(path string) (*ProfilesCatalog, error) {
+func LoadProfiles(path string) (*Catalog, error) {
 	if strings.TrimSpace(path) == "" {
 		return DefaultProfilesCatalog(), nil
 	}
@@ -214,7 +214,7 @@ func LoadProfiles(path string) (*ProfilesCatalog, error) {
 }
 
 // ParseProfilesJSON validates and builds a ProfilesCatalog from raw JSON bytes.
-func ParseProfilesJSON(raw []byte) (*ProfilesCatalog, error) {
+func ParseProfilesJSON(raw []byte) (*Catalog, error) {
 	if err := contracts.Validate(contracts.Profiles, raw); err != nil {
 		return nil, fmt.Errorf("%w: %w", runtime.ErrInvalidProfileCfg, err)
 	}
@@ -227,7 +227,7 @@ func ParseProfilesJSON(raw []byte) (*ProfilesCatalog, error) {
 		return nil, fmt.Errorf("%w: %w", runtime.ErrInvalidProfileCfg, err)
 	}
 
-	cat := &ProfilesCatalog{
+	cat := &Catalog{
 		order: make([]ProfileConfig, 0, len(doc.Profiles)),
 		byID:  make(map[string]ProfileConfig, len(doc.Profiles)),
 	}
@@ -298,7 +298,7 @@ func checkNoForbiddenFlag(val string) error {
 }
 
 // Get returns a profile by ID (defaulting to the first profile when id is empty).
-func (c *ProfilesCatalog) Get(id string) (ProfileConfig, error) {
+func (c *Catalog) Get(id string) (ProfileConfig, error) {
 	if c == nil || len(c.order) == 0 {
 		return ProfileConfig{}, runtime.ErrUnknownProfile
 	}
@@ -316,7 +316,7 @@ func (c *ProfilesCatalog) Get(id string) (ProfileConfig, error) {
 }
 
 // Summaries returns UI/CLI profile summaries in declaration order.
-func (c *ProfilesCatalog) Summaries() []api.ProfileSummary {
+func (c *Catalog) Summaries() []api.ProfileSummary {
 	if c == nil {
 		return nil
 	}
@@ -345,14 +345,14 @@ type CommandOptions struct {
 
 // BuildCommand validates inputs against the allowlisted profile and constructs
 // the shell-free argv slice and environment map.
-func (c *ProfilesCatalog) BuildCommand(profileID, model, effort, prompt string) (ProfileConfig, []string, map[string]string, error) {
+func (c *Catalog) BuildCommand(profileID, model, effort, prompt string) (ProfileConfig, []string, map[string]string, error) {
 	return c.BuildCommandWithOptions(profileID, model, effort, prompt, CommandOptions{})
 }
 
 // BuildCommandWithOptions validates inputs against the allowlisted profile and
 // constructs the shell-free argv slice and environment map, optionally appending
 // the profile's auto-approve permissions flag when explicitly requested.
-func (c *ProfilesCatalog) BuildCommandWithOptions(
+func (c *Catalog) BuildCommandWithOptions(
 	profileID, model, effort, prompt string,
 	opts CommandOptions,
 ) (ProfileConfig, []string, map[string]string, error) {

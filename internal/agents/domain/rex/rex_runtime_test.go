@@ -108,7 +108,7 @@ func TestRexRuntime_LaunchInspectFocusStopAndMissingCwd(t *testing.T) {
 	t.Parallel()
 
 	stub := &stubRexState{t: t}
-	rt := rex.NewRexRuntime(rex.RexRuntimeOptions{Runner: stub.run})
+	rt := rex.NewRexRuntime(rex.RuntimeOptions{Runner: stub.run})
 	repo := t.TempDir()
 
 	// Missing cwd refused before calling rex.
@@ -143,7 +143,7 @@ func TestRexRuntime_LaunchInspectFocusStopAndMissingCwd(t *testing.T) {
 	assertRexInspectFocusStop(t, rt, h1, stub)
 }
 
-func assertRexInspectFocusStop(t *testing.T, rt *rex.RexRuntime, h1 runtime.LaunchHandle, stub *stubRexState) {
+func assertRexInspectFocusStop(t *testing.T, rt *rex.Runtime, h1 runtime.LaunchHandle, stub *stubRexState) {
 	t.Helper()
 
 	assertRexInspectWithServer(t, rt, stub)
@@ -167,7 +167,7 @@ func assertRexInspectFocusStop(t *testing.T, rt *rex.RexRuntime, h1 runtime.Laun
 	}
 }
 
-func assertRexInspectWithServer(t *testing.T, rt *rex.RexRuntime, stub *stubRexState) {
+func assertRexInspectWithServer(t *testing.T, rt *rex.Runtime, stub *stubRexState) {
 	t.Helper()
 
 	// Inspect honors persisted handle.Data["rex_server"] when different from daemon default.
@@ -247,7 +247,7 @@ func TestRexRuntime_InspectErrorClassification(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			rt := rex.NewRexRuntime(rex.RexRuntimeOptions{
+			rt := rex.NewRexRuntime(rex.RuntimeOptions{
 				Runner: func(context.Context, []byte, ...string) ([]byte, error) {
 					return nil, errors.New(tc.runnerErr)
 				},
@@ -307,7 +307,7 @@ func TestRexRuntime_StopErrorClassification(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			rt := rex.NewRexRuntime(rex.RexRuntimeOptions{
+			rt := rex.NewRexRuntime(rex.RuntimeOptions{
 				Runner: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
 					if slices.Contains(args, "send-key") {
 						return nil, nil
@@ -333,7 +333,7 @@ func TestRexRuntime_SendInputPasteAndEnter(t *testing.T) {
 	t.Parallel()
 
 	stub := &stubRexState{t: t}
-	rt := rex.NewRexRuntime(rex.RexRuntimeOptions{Runner: stub.run})
+	rt := rex.NewRexRuntime(rex.RuntimeOptions{Runner: stub.run})
 	handle := runtime.LaunchHandle{
 		RuntimeKind: rex.RuntimeKindRex,
 		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
@@ -371,7 +371,7 @@ func TestRexRuntime_SendInputPasteAndEnter(t *testing.T) {
 	}
 
 	// Closed block maps to ErrMissionNotActive.
-	missingRT := rex.NewRexRuntime(rex.RexRuntimeOptions{
+	missingRT := rex.NewRexRuntime(rex.RuntimeOptions{
 		Runner: func(context.Context, []byte, ...string) ([]byte, error) {
 			return nil, errors.New(`rex: exit status 3 (Error: block not found: block:b1 (status=404 code=not_found))`)
 		},
@@ -392,7 +392,7 @@ func TestRexRuntime_LaunchResolvesBinaryAndPATH(t *testing.T) {
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	stub := &stubRexState{t: t}
-	rt := rex.NewRexRuntime(rex.RexRuntimeOptions{Runner: stub.run})
+	rt := rex.NewRexRuntime(rex.RuntimeOptions{Runner: stub.run})
 	repo := t.TempDir()
 
 	if _, err := rt.Launch(context.Background(), runtime.LaunchRequest{
@@ -433,7 +433,7 @@ func TestRexRuntime_SendKeyValidatesAllowlistAndSendsRawKeyOnly(t *testing.T) {
 	t.Parallel()
 
 	stub := &stubRexState{t: t}
-	rt := rex.NewRexRuntime(rex.RexRuntimeOptions{Runner: stub.run})
+	rt := rex.NewRexRuntime(rex.RuntimeOptions{Runner: stub.run})
 	handle := runtime.LaunchHandle{
 		RuntimeKind: rex.RuntimeKindRex,
 		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
@@ -478,7 +478,7 @@ func TestRexRuntime_InspectDetectsForegroundShellAndProcessTree(t *testing.T) {
 		Data:        map[string]string{testKeyRexSession: testRexSessionS1, testKeyRexBlock: testRexBlockB1},
 	}
 
-	rt := rex.NewRexRuntime(rex.RexRuntimeOptions{
+	rt := rex.NewRexRuntime(rex.RuntimeOptions{
 		Runner: func(context.Context, []byte, ...string) ([]byte, error) {
 			return []byte(`{"pid":4200,"last_exit":null,"foreground":{"pid":4201,"name":"-zsh","command":"/bin/zsh -i"}}`), nil
 		},
@@ -524,7 +524,7 @@ func TestRexRuntime_InspectSetsProcessInspectedFlag(t *testing.T) {
 	}
 
 	// Successful OS process inspection sets ProcessInspected=true and non-zero At.
-	rtOK := rex.NewRexRuntime(rex.RexRuntimeOptions{
+	rtOK := rex.NewRexRuntime(rex.RuntimeOptions{
 		Runner: func(context.Context, []byte, ...string) ([]byte, error) {
 			return []byte(`{"pid":4200,"last_exit":null}`), nil
 		},
@@ -539,7 +539,7 @@ func TestRexRuntime_InspectSetsProcessInspectedFlag(t *testing.T) {
 	}
 
 	// Failed/timed-out OS process inspection sets ProcessInspected=false.
-	rtFail := rex.NewRexRuntime(rex.RexRuntimeOptions{
+	rtFail := rex.NewRexRuntime(rex.RuntimeOptions{
 		Runner: func(context.Context, []byte, ...string) ([]byte, error) {
 			return []byte(`{"pid":4200,"last_exit":null}`), nil
 		},
@@ -571,7 +571,7 @@ func TestRexRuntime_InspectNamesTheProgram(t *testing.T) {
 		`{"last_exit":null,"child":{"pid":12,"user_id":501,"name":"node","script":"/opt/claude/cli.js"}}`:                {PID: 12, Name: "node", Script: "/opt/claude/cli.js"},
 		`{"last_exit":null}`: nil,
 	} {
-		rt := rex.NewRexRuntime(rex.RexRuntimeOptions{
+		rt := rex.NewRexRuntime(rex.RuntimeOptions{
 			Runner: func(context.Context, []byte, ...string) ([]byte, error) { return []byte(answer), nil },
 		})
 
@@ -747,7 +747,7 @@ func TestRexRuntime_PanesInDeletedDirectories(t *testing.T) {
 }
 
 // rexWithPanes is a Rex with one session whose panes, in this order, carry the label.
-func rexWithPanes(processes map[string]string, panes []string, label string) *rex.RexRuntime {
+func rexWithPanes(processes map[string]string, panes []string, label string) *rex.Runtime {
 	var blocks []string
 	for _, p := range panes {
 		blocks = append(blocks, fmt.Sprintf(`{"block_id":%q,"label":%q,"placement":"placed","window_id":"window:w"}`, p, label))
@@ -756,7 +756,7 @@ func rexWithPanes(processes map[string]string, panes []string, label string) *re
 	blocks = append(blocks, `{"block_id":"block:shell","label":"shell","placement":"placed"}`)
 	list := `{"blocks":[` + strings.Join(blocks, ",") + `]}`
 
-	return rex.NewRexRuntime(rex.RexRuntimeOptions{
+	return rex.NewRexRuntime(rex.RuntimeOptions{
 		Runner: func(_ context.Context, stdin []byte, args ...string) ([]byte, error) {
 			switch {
 			case slices.Contains(args, "session.list"):

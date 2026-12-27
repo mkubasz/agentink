@@ -58,7 +58,7 @@ var (
 // nothing in it came from the hub.
 type Launcher struct {
 	Runtime  agentruntime.Runtime // nil refuses every command
-	Profiles *agentprofiles.ProfilesCatalog
+	Profiles *agentprofiles.Catalog
 	Skills   *agentprofiles.SkillsCatalog
 	InkBin   string        // the `agentink-cli` that the account's hooks run
 	Poll     time.Duration // how often Rex is asked about live missions; 0 is 3 s

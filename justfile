@@ -235,7 +235,7 @@ go-debug-test package="./internal/agents/domain/activity" *args:
 
 # Repeat a benchmark without running unit tests. Override package, regex, count, and duration as needed.
 [positional-arguments]
-go-bench package="./internal/agents/domain/activity" pattern="ActivityState" count="6" duration="1s":
+go-bench package="./internal/agents/domain/activity" pattern="State" count="6" duration="1s":
     @{{go}} test -run '^$' -bench "$2" -benchmem -count "$3" -benchtime "$4" "$1"
 
 # Compare raw go-bench captures from the same machine and toolchain.

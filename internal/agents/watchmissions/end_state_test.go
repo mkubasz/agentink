@@ -45,8 +45,8 @@ func TestWatchMissions_EndRecordsWhereTheFolderStood(t *testing.T) {
 		id := eventlog.NewID(time.Now())
 
 		b.React("agents.watchmissions", w.Handle, mission.EventMissionRunning)
-		publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.MissionQueuedData{MissionID: id, Project: testWatchProject, Cwd: dir, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
-		publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.MissionRunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s", testKeyRexBlock: "b"}})
+		publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.QueuedData{MissionID: id, Project: testWatchProject, Cwd: dir, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
+		publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.RunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s", testKeyRexBlock: "b"}})
 
 		deadline := time.Now().Add(time.Minute)
 		for time.Now().Before(deadline) {
@@ -74,8 +74,8 @@ func TestWatchMissions_LeavesAnEndUnderWayAlone(t *testing.T) {
 	t.Cleanup(w.Close)
 
 	id := eventlog.NewID(time.Now())
-	publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.MissionQueuedData{MissionID: id, Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
-	publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.MissionRunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s", testKeyRexBlock: "b"}})
+	publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.QueuedData{MissionID: id, Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
+	publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.RunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s", testKeyRexBlock: "b"}})
 
 	release, ok := m.TryEnd(id)
 	if !ok {
@@ -83,7 +83,7 @@ func TestWatchMissions_LeavesAnEndUnderWayAlone(t *testing.T) {
 	}
 
 	b.React("agents.watchmissions", w.Handle, mission.EventMissionRunning)
-	publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.MissionRunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s", testKeyRexBlock: "b"}})
+	publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.RunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s", testKeyRexBlock: "b"}})
 
 	waitUntil(func() bool { return rt.calls.Load() >= 3 })
 
@@ -145,8 +145,8 @@ func watchThroughAReopen(t *testing.T, answer runtime.InspectState) {
 	b, m := setupWatch(t)
 	id := eventlog.NewID(time.Now())
 	rt := &reopenedRuntime{answer: answer, reopen: func() {
-		publishMissionEvent(t, b, id, mission.EventMissionStopped, mission.MissionStoppedData{MissionID: id})
-		publishMissionEvent(t, b, id, mission.EventMissionReopened, mission.MissionReopenedData{
+		publishMissionEvent(t, b, id, mission.EventMissionStopped, mission.StoppedData{MissionID: id})
+		publishMissionEvent(t, b, id, mission.EventMissionReopened, mission.ReopenedData{
 			MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s", testKeyRexBlock: "new"},
 		})
 	}}
@@ -154,8 +154,8 @@ func watchThroughAReopen(t *testing.T, answer runtime.InspectState) {
 	t.Cleanup(w.Close)
 
 	b.React("agents.watchmissions", w.Handle, mission.EventMissionRunning)
-	publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.MissionQueuedData{MissionID: id, Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
-	publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.MissionRunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s", testKeyRexBlock: "old"}})
+	publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.QueuedData{MissionID: id, Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
+	publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.RunningData{MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s", testKeyRexBlock: "old"}})
 
 	waitUntil(func() bool { return rt.calls.Load() >= 3 })
 

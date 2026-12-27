@@ -153,7 +153,7 @@ func (h *Handler) Put(ctx context.Context, cmd PutComment) (api.MissionReviewsRe
 		return api.MissionReviewsResponse{}, fmt.Errorf("%w: comment id %q", review.ErrBadReview, cmd.CommentID)
 	}
 
-	data := review.ReviewCommentPutData{
+	data := review.CommentPutData{
 		CommentID: cmd.CommentID, MissionID: cmd.MissionID, Path: cmd.Path, Side: cmd.Side,
 		StartLine: cmd.StartLine, EndLine: cmd.EndLine, SHA256: cmd.SHA256, Quote: cmd.Quote, Text: cmd.Text,
 	}
@@ -166,7 +166,7 @@ func (h *Handler) Put(ctx context.Context, cmd PutComment) (api.MissionReviewsRe
 // Remove takes a comment out of the mission's open review.
 func (h *Handler) Remove(ctx context.Context, cmd RemoveComment) (api.MissionReviewsResponse, error) {
 	return h.write(ctx, cmd.MissionID, review.EventReviewCommentRemoved, func(cur api.MissionReviewsResponse) (any, error) {
-		return review.ReviewCommentRemovedData{CommentID: cmd.CommentID}, review.DecideReviewRemoval(cur, cmd.Revision, cmd.CommentID)
+		return review.CommentRemovedData{CommentID: cmd.CommentID}, review.DecideReviewRemoval(cur, cmd.Revision, cmd.CommentID)
 	})
 }
 

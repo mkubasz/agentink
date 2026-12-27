@@ -55,7 +55,7 @@
     (`Apply`) and `decide` (`Decide*`) functions with zero I/O (see
     `internal/agents/domain/mission/decider.go` and
     `docs/architecture/agent-runtime-and-durable-workflows.md`); keep mission
-    execution behind `agents/domain/runtime.Runtime` (`RexRuntime` for local CLI, future
+    execution behind `agents/domain/runtime.Runtime` (`rex.Runtime` for local CLI, future
     `APIRuntime` for API/MCP agents with `RunBudget`, guardrails, and `RunTrace`).
   - **Rex API contract & rehearsal:** verify every `rex api call` schema via
     `rex api describe <method>` (`block.method` uses short names like `"process"`,

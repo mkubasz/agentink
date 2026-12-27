@@ -69,8 +69,8 @@ type fakeRuntime struct {
 
 func (*fakeRuntime) Kind() string { return "rex" }
 
-func (*fakeRuntime) Capabilities() runtime.RuntimeCapabilities {
-	return runtime.RuntimeCapabilities{
+func (*fakeRuntime) Capabilities() runtime.Capabilities {
+	return runtime.Capabilities{
 		SupportsFocus:               true,
 		SupportsStop:                true,
 		SupportsSendInput:           true,

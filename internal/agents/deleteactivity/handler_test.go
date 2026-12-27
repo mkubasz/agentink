@@ -61,7 +61,7 @@ func TestDeleteRemovesFileAndLogsMilestone(t *testing.T) {
 
 	store := activitylog.New(t.TempDir())
 	missions := agentmission.NewMissions()
-	raw, _ := json.Marshal(agentmission.MissionQueuedData{MissionID: mission, Project: testProject, Profile: activity.AgentClaude}) //nolint:errchkjson // static shape
+	raw, _ := json.Marshal(agentmission.QueuedData{MissionID: mission, Project: testProject, Profile: activity.AgentClaude}) //nolint:errchkjson // static shape
 
 	if err := missions.Apply(eventlog.Envelope{ID: eventlog.NewID(time.Now()), Type: agentmission.EventMissionQueued, Project: testProject, Subject: "mission/" + mission, Data: raw}); err != nil {
 		t.Fatal(err)

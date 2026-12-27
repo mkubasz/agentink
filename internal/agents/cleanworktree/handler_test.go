@@ -116,7 +116,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
-	f.start(f.mission, f.own.Dir, &agentmission.MissionWorktree{Dir: f.own.Dir, Branch: f.own.Branch})
+	f.start(f.mission, f.own.Dir, &agentmission.Worktree{Dir: f.own.Dir, Branch: f.own.Branch})
 
 	return f
 }
@@ -137,21 +137,21 @@ func (f *fixture) publish(id, eventType string, data any) {
 	}
 }
 
-func (f *fixture) start(id, cwd string, own *agentmission.MissionWorktree) {
+func (f *fixture) start(id, cwd string, own *agentmission.Worktree) {
 	f.t.Helper()
 
-	f.publish(id, agentmission.EventMissionQueued, agentmission.MissionQueuedData{
+	f.publish(id, agentmission.EventMissionQueued, agentmission.QueuedData{
 		MissionID: id, Project: testProject, Cwd: cwd, Profile: "claude", RuntimeKind: rex.RuntimeKindRex, Worktree: own,
 	})
-	f.publish(id, agentmission.EventMissionLaunching, agentmission.MissionLaunchingData{MissionID: id, RuntimeKind: rex.RuntimeKindRex})
-	f.publish(id, agentmission.EventMissionRunning, agentmission.MissionRunningData{
+	f.publish(id, agentmission.EventMissionLaunching, agentmission.LaunchingData{MissionID: id, RuntimeKind: rex.RuntimeKindRex})
+	f.publish(id, agentmission.EventMissionRunning, agentmission.RunningData{
 		MissionID: id, RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{"rex_session": "s", "rex_block": "b-" + id},
 	})
 }
 
 func (f *fixture) stop(id string, unconfirmed bool) {
 	f.t.Helper()
-	f.publish(id, agentmission.EventMissionStopped, agentmission.MissionStoppedData{MissionID: id, EndUnconfirmed: unconfirmed})
+	f.publish(id, agentmission.EventMissionStopped, agentmission.StoppedData{MissionID: id, EndUnconfirmed: unconfirmed})
 }
 
 func newEnded(t *testing.T) *fixture {
@@ -206,10 +206,10 @@ func (f *fixture) gone() bool {
 }
 
 // events are the removals in the log; each is valid by the contract.
-func (f *fixture) events() []agentmission.MissionWorktreeRemovedData {
+func (f *fixture) events() []agentmission.WorktreeRemovedData {
 	f.t.Helper()
 
-	var out []agentmission.MissionWorktreeRemovedData
+	var out []agentmission.WorktreeRemovedData
 
 	if err := f.store.ReplayAll(func(e eventlog.Envelope) error {
 		if e.Type != agentmission.EventMissionWorktreeRemoved {
@@ -225,7 +225,7 @@ func (f *fixture) events() []agentmission.MissionWorktreeRemovedData {
 			f.t.Errorf("the event breaks the contract: %v", err)
 		}
 
-		var d agentmission.MissionWorktreeRemovedData
+		var d agentmission.WorktreeRemovedData
 		if err := json.Unmarshal(e.Data, &d); err != nil {
 			return err
 		}
@@ -260,8 +260,8 @@ func TestRemove_EndedMission(t *testing.T) {
 		t.Errorf("worktree = %+v, gone %v, want %+v", got.Worktree, f.gone(), want)
 	}
 
-	event := agentmission.MissionWorktreeRemovedData{MissionID: f.mission, Dir: f.own.Dir, Branch: f.own.Branch, BranchDeleted: true, Commit: head}
-	if events := f.events(); !reflect.DeepEqual(events, []agentmission.MissionWorktreeRemovedData{event}) {
+	event := agentmission.WorktreeRemovedData{MissionID: f.mission, Dir: f.own.Dir, Branch: f.own.Branch, BranchDeleted: true, Commit: head}
+	if events := f.events(); !reflect.DeepEqual(events, []agentmission.WorktreeRemovedData{event}) {
 		t.Errorf("events = %+v, want %+v", events, event)
 	}
 
@@ -313,7 +313,7 @@ func TestRemove_AgentMayStillRun(t *testing.T) {
 		t.Errorf("an end that nobody confirmed: %+v", got)
 	}
 
-	f.publish(f.mission, agentmission.EventMissionEndConfirmed, agentmission.MissionEndConfirmedData{MissionID: f.mission, By: agentmission.EndConfirmedByOwner})
+	f.publish(f.mission, agentmission.EventMissionEndConfirmed, agentmission.EndConfirmedData{MissionID: f.mission, By: agentmission.EndConfirmedByOwner})
 
 	guest := eventlog.NewID(time.Now())
 	f.start(guest, filepath.Join(f.own.Dir, "sub"), nil)

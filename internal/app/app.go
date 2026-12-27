@@ -97,7 +97,7 @@ type App struct {
 	agentRefs            *agentruntime.Refs
 	missions             *mission.Missions
 	reviews              *review.Reviews
-	profiles             *agentprofiles.ProfilesCatalog
+	profiles             *agentprofiles.Catalog
 	skills               *agentprofiles.SkillsCatalog
 	runtime              agentruntime.Runtime
 	dispatch             *dispatchmission.Handler
@@ -396,7 +396,7 @@ func (a *App) wireReactors() {
 type hubStores struct {
 	events       *eventlog.Store
 	duck         *duckindex.Index
-	profiles     *agentprofiles.ProfilesCatalog
+	profiles     *agentprofiles.Catalog
 	skills       *agentprofiles.SkillsCatalog
 	scoutVault   *scoutdomain.EquipmentVault
 	stewardVault *stewarddomain.Vault
@@ -627,7 +627,7 @@ func (a *App) wireOptionalWorkers() {
 
 	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
 		if a.cfg.EnableAgentLaunch {
-			a.runtime = a.observe(rex.NewRexRuntime(rex.RexRuntimeOptions{
+			a.runtime = a.observe(rex.NewRexRuntime(rex.RuntimeOptions{
 				RexBin:    a.cfg.RexBin,
 				RexServer: a.cfg.RexServer,
 			}))

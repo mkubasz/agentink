@@ -152,9 +152,9 @@ flowchart TB
 
 ## 5. Agents and missions
 
-`agents/domain.Runtime` is the seam behind which a mission runs. `RexRuntime` launches an interactive CLI
+`agents/domain.Runtime` is the seam behind which a mission runs. `rex.Runtime` launches an interactive CLI
 agent (`claude`, `agy`, `codex`) in a Rex pane through `rex api call`; a future `APIRuntime` will call model
-APIs directly with a `RunBudget` and guardrails. `ObservedRuntime` wraps either one and wires the agent's
+APIs directly with a `RunBudget` and guardrails. `observed.Runtime` wraps either one and wires the agent's
 hooks to `agentink-cli hook`, which normalizes tool and prompt events into a per-mission
 `activity.jsonl` (secrets masked, 256 KB clip, always answers `{}` within one second, ADR 0016).
 

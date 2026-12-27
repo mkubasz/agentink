@@ -42,7 +42,7 @@ const (
 
 func (*stubRuntime) Kind() string { return rex.RuntimeKindRex }
 
-func (*stubRuntime) Capabilities() runtime.RuntimeCapabilities { return runtime.RuntimeCapabilities{} }
+func (*stubRuntime) Capabilities() runtime.Capabilities { return runtime.Capabilities{} }
 
 func (*stubRuntime) Launch(context.Context, runtime.LaunchRequest) (runtime.LaunchHandle, error) {
 	return runtime.LaunchHandle{}, nil
@@ -144,8 +144,8 @@ func TestWatchMissions_ZeroIdlePollsAndTransientMissThreshold(t *testing.T) {
 	}
 	rt.mu.Unlock()
 
-	publishMissionEvent(t, b, "M1", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
-	publishMissionEvent(t, b, "M1", mission.EventMissionRunning, mission.MissionRunningData{
+	publishMissionEvent(t, b, "M1", mission.EventMissionQueued, mission.QueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
+	publishMissionEvent(t, b, "M1", mission.EventMissionRunning, mission.RunningData{
 		MissionID: "M1", RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 
@@ -171,10 +171,10 @@ func TestWatchMissions_ReconcileOrphansAfterReplay(t *testing.T) {
 	b, m := setupWatch(t)
 
 	// Simulate replayed active missions: M1 stuck in launching, M2 running whose Rex block vanished.
-	publishMissionEvent(t, b, "M1", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
-	publishMissionEvent(t, b, "M1", mission.EventMissionLaunching, mission.MissionLaunchingData{MissionID: "M1", RuntimeKind: rex.RuntimeKindRex})
-	publishMissionEvent(t, b, "M2", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "M2", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
-	publishMissionEvent(t, b, "M2", mission.EventMissionRunning, mission.MissionRunningData{
+	publishMissionEvent(t, b, "M1", mission.EventMissionQueued, mission.QueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
+	publishMissionEvent(t, b, "M1", mission.EventMissionLaunching, mission.LaunchingData{MissionID: "M1", RuntimeKind: rex.RuntimeKindRex})
+	publishMissionEvent(t, b, "M2", mission.EventMissionQueued, mission.QueuedData{MissionID: "M2", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
+	publishMissionEvent(t, b, "M2", mission.EventMissionRunning, mission.RunningData{
 		MissionID: "M2", RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b2"},
 	})
 
@@ -214,8 +214,8 @@ func TestWatchMissions_UnknownAfterRestartIsWatched(t *testing.T) {
 
 	time.Sleep(50 * time.Millisecond) // the poller found nothing to do, as before the replay
 
-	publishMissionEvent(t, b, "M1", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
-	publishMissionEvent(t, b, "M1", mission.EventMissionRunning, mission.MissionRunningData{
+	publishMissionEvent(t, b, "M1", mission.EventMissionQueued, mission.QueuedData{MissionID: "M1", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
+	publishMissionEvent(t, b, "M1", mission.EventMissionRunning, mission.RunningData{
 		MissionID: "M1", RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 
@@ -258,8 +258,8 @@ func TestWatchMissions_ThreeConsecutiveMissesMarksFailed(t *testing.T) {
 
 	b.React("agents.watchmissions", w.Handle, mission.EventMissionRunning)
 
-	publishMissionEvent(t, b, "M3", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "M3", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
-	publishMissionEvent(t, b, "M3", mission.EventMissionRunning, mission.MissionRunningData{
+	publishMissionEvent(t, b, "M3", mission.EventMissionQueued, mission.QueuedData{MissionID: "M3", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex})
+	publishMissionEvent(t, b, "M3", mission.EventMissionRunning, mission.RunningData{
 		MissionID: "M3", RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b3"},
 	})
 
@@ -322,10 +322,10 @@ func TestWatchMissions_BoundedWorkerPoolHandlesManyMissionsConcurrently(t *testi
 
 	for i := range missionCount {
 		id := fmt.Sprintf("MP-%03d", i)
-		publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.MissionQueuedData{
+		publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.QueuedData{
 			MissionID: id, Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex,
 		})
-		publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.MissionRunningData{
+		publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.RunningData{
 			MissionID: id, RuntimeKind: rex.RuntimeKindRex,
 			Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b-" + id},
 		})
@@ -392,10 +392,10 @@ func TestWatchMissions_UpdatesLiveShellAndSubagentTelemetry(t *testing.T) {
 
 	b.React("agents.watchmissions", w.Handle, mission.EventMissionRunning)
 
-	publishMissionEvent(t, b, "M-TEL", mission.EventMissionQueued, mission.MissionQueuedData{
+	publishMissionEvent(t, b, "M-TEL", mission.EventMissionQueued, mission.QueuedData{
 		MissionID: "M-TEL", Project: testWatchProject, Profile: testWatchProfile, RuntimeKind: rex.RuntimeKindRex,
 	})
-	publishMissionEvent(t, b, "M-TEL", mission.EventMissionRunning, mission.MissionRunningData{
+	publishMissionEvent(t, b, "M-TEL", mission.EventMissionRunning, mission.RunningData{
 		MissionID: "M-TEL", RuntimeKind: rex.RuntimeKindRex, Handle: map[string]string{testKeyRexSession: "s1", testKeyRexBlock: "b1"},
 	})
 

@@ -83,8 +83,8 @@ func IsActiveMissionStatus(status string) bool {
 	return status == MissionStatusQueued || status == MissionStatusLaunching || status == MissionStatusRunning
 }
 
-// MissionQueuedData is the payload of MissionQueued.
-type MissionQueuedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// QueuedData is the payload of MissionQueued.
+type QueuedData struct {
 	MissionID      string                 `json:"mission_id"`
 	Project        string                 `json:"project"`
 	Cwd            string                 `json:"cwd,omitempty"`
@@ -107,25 +107,25 @@ type MissionQueuedData struct { //nolint:revive // name kept stable through the 
 	// ShareFolder: it does not wait for another mission of its folder.
 	ShareFolder bool `json:"share_folder,omitempty"`
 	// Worktree is set when it has a directory of its own; Cwd then lies in it.
-	Worktree        *MissionWorktree `json:"worktree,omitempty"`
-	Tags            []string         `json:"tags,omitempty"`
-	SkipPermissions bool             `json:"skip_permissions,omitempty"`
+	Worktree        *Worktree `json:"worktree,omitempty"`
+	Tags            []string  `json:"tags,omitempty"`
+	SkipPermissions bool      `json:"skip_permissions,omitempty"`
 	// Restorable: everything that its launch needs is here, so a hub that was
 	// restarted can go on with it.
 	Restorable bool `json:"restorable,omitempty"`
 }
 
-// MissionRequeuedData is the payload of MissionRequeued: what the owner said about
+// RequeuedData is the payload of MissionRequeued: what the owner said about
 // a mission that waits. It keeps its place in the queue.
-type MissionRequeuedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
-	MissionID   string           `json:"mission_id"`
-	ShareFolder bool             `json:"share_folder,omitempty"`
-	Worktree    *MissionWorktree `json:"worktree,omitempty"`
-	Cwd         string           `json:"cwd,omitempty"` // in the worktree
+type RequeuedData struct {
+	MissionID   string    `json:"mission_id"`
+	ShareFolder bool      `json:"share_folder,omitempty"`
+	Worktree    *Worktree `json:"worktree,omitempty"`
+	Cwd         string    `json:"cwd,omitempty"` // in the worktree
 }
 
-// MissionLaunchingData is the payload of MissionLaunching.
-type MissionLaunchingData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// LaunchingData is the payload of MissionLaunching.
+type LaunchingData struct {
 	MissionID   string `json:"mission_id"`
 	RuntimeKind string `json:"runtime_kind"`
 	HostNote    string `json:"host_note,omitempty"` // what the machine is doing, or what it waits for
@@ -142,8 +142,8 @@ type EndState struct {
 	EndDirty  int    `json:"end_dirty,omitempty"`
 }
 
-// MissionRunningData is the payload of MissionRunning.
-type MissionRunningData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// RunningData is the payload of MissionRunning.
+type RunningData struct {
 	MissionID      string            `json:"mission_id"`
 	RuntimeKind    string            `json:"runtime_kind"`
 	Handle         map[string]string `json:"handle,omitempty"`
@@ -159,9 +159,9 @@ type MissionRunningData struct { //nolint:revive // name kept stable through the
 // ReopenedByOwner is the Reason of a MissionReopened whose agent the hub started.
 const ReopenedByOwner = "reopened by owner"
 
-// MissionReopenedData is the payload of MissionReopened: transitions a terminal
+// ReopenedData is the payload of MissionReopened: transitions a terminal
 // mission back to running when the owner reopens or resumes the agent session.
-type MissionReopenedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+type ReopenedData struct {
 	MissionID      string            `json:"mission_id"`
 	RuntimeKind    string            `json:"runtime_kind,omitempty"`
 	Handle         map[string]string `json:"handle,omitempty"`
@@ -175,16 +175,16 @@ type MissionReopenedData struct { //nolint:revive // name kept stable through th
 	StartDirty  int    `json:"start_dirty,omitempty"`
 }
 
-// MissionFinishedData is the payload of MissionFinished.
-type MissionFinishedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// FinishedData is the payload of MissionFinished.
+type FinishedData struct {
 	MissionID string            `json:"mission_id"`
 	ExitCode  int               `json:"exit_code"`
 	Trace     *runtime.RunTrace `json:"trace,omitempty"`
 	EndState
 }
 
-// MissionFailedData is the payload of MissionFailed.
-type MissionFailedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// FailedData is the payload of MissionFailed.
+type FailedData struct {
 	MissionID string            `json:"mission_id"`
 	ExitCode  *int              `json:"exit_code,omitempty"`
 	Reason    string            `json:"reason"`
@@ -194,8 +194,8 @@ type MissionFailedData struct { //nolint:revive // name kept stable through the 
 	EndState
 }
 
-// MissionStoppedData is the payload of MissionStopped.
-type MissionStoppedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// StoppedData is the payload of MissionStopped.
+type StoppedData struct {
 	MissionID string `json:"mission_id"`
 	Reason    string `json:"reason,omitempty"`
 	// EndUnconfirmed: the agent may still run in the mission's folder.
@@ -203,14 +203,14 @@ type MissionStoppedData struct { //nolint:revive // name kept stable through the
 	EndState
 }
 
-// MissionEndConfirmedData is the payload of MissionEndConfirmed.
-type MissionEndConfirmedData struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// EndConfirmedData is the payload of MissionEndConfirmed.
+type EndConfirmedData struct {
 	MissionID string `json:"mission_id"`
 	By        string `json:"by"` // EndConfirmedByRex or EndConfirmedByOwner
 }
 
-// MissionFilter narrows listed missions.
-type MissionFilter struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+// Filter narrows listed missions.
+type Filter struct {
 	Project string
 	Status  string
 	Limit   int
@@ -229,17 +229,17 @@ type Missions struct {
 	runningIDs  map[string]struct{}
 	onHostIDs   map[string]struct{} // active on another machine: never counted or inspected here
 	telemetry   map[string]*telemetry.MissionTelemetryState
-	profiles    *profiles.ProfilesCatalog    // names each view's WaitKeys
-	launches    map[string]string            // project\x00branch -> the machine of the hub's last launch on it
-	listedIDs   map[string]struct{}          // written down from a machine's list, never launched here
-	hubLaunched map[string]struct{}          // the hub started its agent, at least once
-	unsureIDs   map[string]struct{}          // ended, and their agents may still run
-	waiting     map[string]MissionQueuedData // queued here, with all that their launch needs
+	profiles    *profiles.Catalog     // names each view's WaitKeys
+	launches    map[string]string     // project\x00branch -> the machine of the hub's last launch on it
+	listedIDs   map[string]struct{}   // written down from a machine's list, never launched here
+	hubLaunched map[string]struct{}   // the hub started its agent, at least once
+	unsureIDs   map[string]struct{}   // ended, and their agents may still run
+	waiting     map[string]QueuedData // queued here, with all that their launch needs
 	claims      claims
 }
 
 // UseProfiles sets the catalog whose keys a waiting mission's view offers.
-func (m *Missions) UseProfiles(c *profiles.ProfilesCatalog) {
+func (m *Missions) UseProfiles(c *profiles.Catalog) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -261,7 +261,7 @@ func NewMissions() *Missions {
 		listedIDs:   map[string]struct{}{},
 		hubLaunched: map[string]struct{}{},
 		unsureIDs:   map[string]struct{}{},
-		waiting:     map[string]MissionQueuedData{},
+		waiting:     map[string]QueuedData{},
 	}
 }
 
@@ -341,7 +341,7 @@ func (m *Missions) Apply(e eventlog.Envelope) error {
 }
 
 func (m *Missions) applyQueued(e eventlog.Envelope) error {
-	var d MissionQueuedData
+	var d QueuedData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
 	}
@@ -427,7 +427,7 @@ func (m *Missions) LaunchedHere(id string) bool {
 }
 
 func (m *Missions) applyLaunching(e eventlog.Envelope) error {
-	var d MissionLaunchingData
+	var d LaunchingData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
 	}
@@ -463,7 +463,7 @@ func (m *Missions) applyLaunching(e eventlog.Envelope) error {
 }
 
 func (m *Missions) applyRequeued(e eventlog.Envelope) error {
-	var d MissionRequeuedData
+	var d RequeuedData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
 	}
@@ -491,12 +491,12 @@ func (m *Missions) applyRequeued(e eventlog.Envelope) error {
 
 // Waiting returns what the queued missions of this machine were launched with, the
 // oldest first. One that an older hub queued without saying all of it is left out.
-func (m *Missions) Waiting() []MissionQueuedData {
+func (m *Missions) Waiting() []QueuedData {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	// The log is read project by project, so its order is not the queue's.
-	return slices.SortedFunc(maps.Values(m.waiting), func(a, b MissionQueuedData) int {
+	return slices.SortedFunc(maps.Values(m.waiting), func(a, b QueuedData) int {
 		return cmp.Or(
 			m.byID[a.MissionID].CreatedAt.Compare(m.byID[b.MissionID].CreatedAt),
 			strings.Compare(a.MissionID, b.MissionID),
@@ -538,7 +538,7 @@ func (m *Missions) keepLatePaneLocked(view api.MissionView, handle map[string]st
 }
 
 func (m *Missions) applyRunning(e eventlog.Envelope) error {
-	var d MissionRunningData
+	var d RunningData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
 	}
@@ -606,7 +606,7 @@ func (m *Missions) applyRunning(e eventlog.Envelope) error {
 }
 
 func (m *Missions) applyReopened(e eventlog.Envelope) error {
-	var d MissionReopenedData
+	var d ReopenedData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
 	}
@@ -669,7 +669,7 @@ func (m *Missions) applyReopened(e eventlog.Envelope) error {
 }
 
 func (m *Missions) applyFinished(e eventlog.Envelope) error {
-	var d MissionFinishedData
+	var d FinishedData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
 	}
@@ -704,7 +704,7 @@ func (m *Missions) applyFinished(e eventlog.Envelope) error {
 }
 
 func (m *Missions) applyFailed(e eventlog.Envelope) error {
-	var d MissionFailedData
+	var d FailedData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
 	}
@@ -744,7 +744,7 @@ func (m *Missions) applyFailed(e eventlog.Envelope) error {
 }
 
 func (m *Missions) applyStopped(e eventlog.Envelope) error {
-	var d MissionStoppedData
+	var d StoppedData
 	if err := json.Unmarshal(e.Data, &d); err != nil {
 		return fmt.Errorf("agents: bad %s data in %s: %w", e.Type, e.ID, err)
 	}
@@ -817,8 +817,8 @@ func (m *Missions) applyStateChanged(e eventlog.Envelope) error {
 }
 
 // ActivityStateOf returns a mission's current activity state.
-func ActivityStateOf(v api.MissionView) activity.ActivityState {
-	st := activity.ActivityState{State: v.ActivityState, Tool: v.ActivityTool, Detail: v.ActivityDetail, SubagentID: v.ActivitySubagentID, ToolCallID: v.ActivityToolCallID}
+func ActivityStateOf(v api.MissionView) activity.State {
+	st := activity.State{State: v.ActivityState, Tool: v.ActivityTool, Detail: v.ActivityDetail, SubagentID: v.ActivitySubagentID, ToolCallID: v.ActivityToolCallID}
 	if v.ActivitySince != nil {
 		st.Since = *v.ActivitySince
 	}
@@ -1103,7 +1103,7 @@ func (m *Missions) Working(from, until time.Time) []api.MissionView {
 	var out []api.MissionView
 
 	for _, v := range m.byID {
-		if v.Host != "" || v.Status == MissionStatusQueued || MissionStart(v).After(until) || (v.FinishedAt != nil && v.FinishedAt.Before(from)) {
+		if v.Host != "" || v.Status == MissionStatusQueued || Start(v).After(until) || (v.FinishedAt != nil && v.FinishedAt.Before(from)) {
 			continue
 		}
 
@@ -1113,9 +1113,9 @@ func (m *Missions) Working(from, until time.Time) []api.MissionView {
 	return out
 }
 
-// MissionStart is when a mission left the queue; one that an older hub ended
+// Start is when a mission left the queue; one that an older hub ended
 // there has only the time it was asked for.
-func MissionStart(v api.MissionView) time.Time { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+func Start(v api.MissionView) time.Time {
 	if v.StartedAt != nil {
 		return *v.StartedAt
 	}
@@ -1125,7 +1125,7 @@ func MissionStart(v api.MissionView) time.Time { //nolint:revive // name kept st
 
 // List returns missions matching f sorted newest first, bounded by Limit
 // (default 50, max 200).
-func (m *Missions) List(f MissionFilter) []api.MissionView {
+func (m *Missions) List(f Filter) []api.MissionView {
 	limit := f.Limit
 	if limit <= 0 {
 		limit = DefaultMissionsLimit

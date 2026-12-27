@@ -34,7 +34,7 @@ func (h *Handler) Requeue(ctx context.Context, missionID string, req api.Requeue
 
 	defer release()
 
-	say := mission.MissionRequeuedData{MissionID: missionID, ShareFolder: req.ShareFolder}
+	say := mission.RequeuedData{MissionID: missionID, ShareFolder: req.ShareFolder}
 
 	if req.Worktree {
 		order, waits := h.waitingOrder(missionID)
@@ -57,16 +57,16 @@ func (h *Handler) Requeue(ctx context.Context, missionID string, req api.Requeue
 	return h.shown(missionID), nil
 }
 
-func (h *Handler) waitingOrder(missionID string) (mission.MissionQueuedData, bool) {
+func (h *Handler) waitingOrder(missionID string) (mission.QueuedData, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	i := h.waitingLocked(missionID)
 	if i < 0 {
-		return mission.MissionQueuedData{}, false
+		return mission.QueuedData{}, false
 	}
 
-	return h.queue[i].MissionQueuedData, true
+	return h.queue[i].QueuedData, true
 }
 
 // waitingLocked is the mission's place in the queue; -1 when it does not wait.
@@ -78,7 +78,7 @@ func (h *Handler) waitingLocked(missionID string) int {
 	return slices.IndexFunc(h.queue, func(q queuedMission) bool { return q.MissionID == missionID })
 }
 
-func (h *Handler) changeWaiting(ctx context.Context, say mission.MissionRequeuedData) error {
+func (h *Handler) changeWaiting(ctx context.Context, say mission.RequeuedData) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -99,7 +99,7 @@ func (h *Handler) changeWaiting(ctx context.Context, say mission.MissionRequeued
 		return err
 	}
 
-	h.queue[i].MissionQueuedData = changed
+	h.queue[i].QueuedData = changed
 
 	return nil
 }

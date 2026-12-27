@@ -277,26 +277,26 @@ func ObserveLaunch(req runtime.LaunchRequest, h HookInjection) runtime.LaunchReq
 	return out
 }
 
-// ObservedRuntime decorates a Runtime so claude and agy missions report their
+// Runtime decorates a Runtime so claude and agy missions report their
 // activity through hooks (ADR 0016); everything else passes through.
-type ObservedRuntime struct { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
+type Runtime struct {
 	inner runtime.Runtime
 	hooks HookInjection
 }
 
 // NewObservedRuntime wraps inner.
-func NewObservedRuntime(inner runtime.Runtime, hooks HookInjection) *ObservedRuntime {
-	return &ObservedRuntime{inner: inner, hooks: hooks}
+func NewObservedRuntime(inner runtime.Runtime, hooks HookInjection) *Runtime {
+	return &Runtime{inner: inner, hooks: hooks}
 }
 
 // Kind is the inner runtime's kind.
-func (o *ObservedRuntime) Kind() string { return o.inner.Kind() }
+func (o *Runtime) Kind() string { return o.inner.Kind() }
 
 // Capabilities are the inner runtime's.
-func (o *ObservedRuntime) Capabilities() runtime.RuntimeCapabilities { return o.inner.Capabilities() }
+func (o *Runtime) Capabilities() runtime.Capabilities { return o.inner.Capabilities() }
 
 // Launch adds the hooks, then launches.
-func (o *ObservedRuntime) Launch(ctx context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {
+func (o *Runtime) Launch(ctx context.Context, req runtime.LaunchRequest) (runtime.LaunchHandle, error) {
 	if o.hooks.InkBin != "" && o.hooks.PrepareAgy != nil && AgentOf(req.Command) == activity.AgentAgy {
 		o.hooks.PrepareAgy(req.Cwd)
 	}
@@ -305,22 +305,22 @@ func (o *ObservedRuntime) Launch(ctx context.Context, req runtime.LaunchRequest)
 }
 
 // Inspect delegates.
-func (o *ObservedRuntime) Inspect(ctx context.Context, h runtime.LaunchHandle) (runtime.InspectResult, error) {
+func (o *Runtime) Inspect(ctx context.Context, h runtime.LaunchHandle) (runtime.InspectResult, error) {
 	return o.inner.Inspect(ctx, h) //nolint:wrapcheck // a transparent decorator
 }
 
 // Focus delegates.
-func (o *ObservedRuntime) Focus(ctx context.Context, h runtime.LaunchHandle) (runtime.FocusResult, error) {
+func (o *Runtime) Focus(ctx context.Context, h runtime.LaunchHandle) (runtime.FocusResult, error) {
 	return o.inner.Focus(ctx, h) //nolint:wrapcheck // a transparent decorator
 }
 
 // SendInput delegates.
-func (o *ObservedRuntime) SendInput(ctx context.Context, h runtime.LaunchHandle, text string) error {
+func (o *Runtime) SendInput(ctx context.Context, h runtime.LaunchHandle, text string) error {
 	return o.inner.SendInput(ctx, h, text) //nolint:wrapcheck // a transparent decorator
 }
 
 // SendKey delegates when the inner runtime supports raw terminal key presses.
-func (o *ObservedRuntime) SendKey(ctx context.Context, h runtime.LaunchHandle, key string) error {
+func (o *Runtime) SendKey(ctx context.Context, h runtime.LaunchHandle, key string) error {
 	if ks, ok := o.inner.(runtime.KeySender); ok {
 		return ks.SendKey(ctx, h, key) //nolint:wrapcheck // a transparent decorator
 	}
@@ -329,12 +329,12 @@ func (o *ObservedRuntime) SendKey(ctx context.Context, h runtime.LaunchHandle, k
 }
 
 // Stop delegates.
-func (o *ObservedRuntime) Stop(ctx context.Context, h runtime.LaunchHandle) error {
+func (o *Runtime) Stop(ctx context.Context, h runtime.LaunchHandle) error {
 	return o.inner.Stop(ctx, h) //nolint:wrapcheck // a transparent decorator
 }
 
 // Answers delegates when the inner runtime can be asked.
-func (o *ObservedRuntime) Answers(ctx context.Context) error {
+func (o *Runtime) Answers(ctx context.Context) error {
 	if a, ok := o.inner.(runtime.Answerer); ok {
 		return a.Answers(ctx) //nolint:wrapcheck // a transparent decorator
 	}
@@ -343,7 +343,7 @@ func (o *ObservedRuntime) Answers(ctx context.Context) error {
 }
 
 // ResolveBlock delegates when the inner runtime can resolve Rex block handles.
-func (o *ObservedRuntime) ResolveBlock(ctx context.Context, server, sessionID, blockID string) (runtime.LaunchHandle, error) {
+func (o *Runtime) ResolveBlock(ctx context.Context, server, sessionID, blockID string) (runtime.LaunchHandle, error) {
 	if br, ok := o.inner.(runtime.BlockResolver); ok {
 		return br.ResolveBlock(ctx, server, sessionID, blockID) //nolint:wrapcheck // a transparent decorator
 	}
@@ -352,12 +352,12 @@ func (o *ObservedRuntime) ResolveBlock(ctx context.Context, server, sessionID, b
 }
 
 // Hooks is the injection this runtime applies (for previews).
-func (o *ObservedRuntime) Hooks() HookInjection { return o.hooks }
+func (o *Runtime) Hooks() HookInjection { return o.hooks }
 
-// ObservedArgv is the argv rt would launch for argv: the preview calls it,
+// Argv is the argv rt would launch for argv: the preview calls it,
 // so what the owner reads is what runs (C14).
-func ObservedArgv(rt runtime.Runtime, argv []string) []string { //nolint:revive // name kept stable through the INK-53 phase 3 package move; rename is a follow-up
-	if o, ok := rt.(*ObservedRuntime); ok {
+func Argv(rt runtime.Runtime, argv []string) []string {
+	if o, ok := rt.(*Runtime); ok {
 		return InjectHookFlags(argv, o.hooks)
 	}
 

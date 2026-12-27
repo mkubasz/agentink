@@ -50,8 +50,8 @@ func TestEndUnconfirmed_WhatThePollSaw(t *testing.T) {
 			t.Cleanup(w.Close)
 
 			b.React("agents.watchmissions", w.Handle, mission.EventMissionRunning)
-			publishMissionEvent(t, b, "m1", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "m1", Project: testWatchProject})
-			publishMissionEvent(t, b, "m1", mission.EventMissionRunning, mission.MissionRunningData{
+			publishMissionEvent(t, b, "m1", mission.EventMissionQueued, mission.QueuedData{MissionID: "m1", Project: testWatchProject})
+			publishMissionEvent(t, b, "m1", mission.EventMissionRunning, mission.RunningData{
 				MissionID: "m1", RuntimeKind: agentrex.RuntimeKindRex, Handle: map[string]string{testKeyRexBlock: "b1"},
 			})
 
@@ -71,15 +71,15 @@ func TestEndUnconfirmed_AfterARestart(t *testing.T) {
 
 	b, m := setupWatch(t)
 	rex := func(id string, handle map[string]string) {
-		publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.MissionQueuedData{MissionID: id, Project: testWatchProject})
-		publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.MissionRunningData{
+		publishMissionEvent(t, b, id, mission.EventMissionQueued, mission.QueuedData{MissionID: id, Project: testWatchProject})
+		publishMissionEvent(t, b, id, mission.EventMissionRunning, mission.RunningData{
 			MissionID: id, RuntimeKind: agentrex.RuntimeKindRex, Handle: handle,
 		})
 	}
 
-	publishMissionEvent(t, b, "waited", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "waited", Project: testWatchProject})
-	publishMissionEvent(t, b, "launched", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "launched", Project: testWatchProject})
-	publishMissionEvent(t, b, "launched", mission.EventMissionLaunching, mission.MissionLaunchingData{MissionID: "launched"})
+	publishMissionEvent(t, b, "waited", mission.EventMissionQueued, mission.QueuedData{MissionID: "waited", Project: testWatchProject})
+	publishMissionEvent(t, b, "launched", mission.EventMissionQueued, mission.QueuedData{MissionID: "launched", Project: testWatchProject})
+	publishMissionEvent(t, b, "launched", mission.EventMissionLaunching, mission.LaunchingData{MissionID: "launched"})
 	rex("ran without a pane", nil)
 	rex("ran", map[string]string{testKeyRexBlock: "b1"})
 
@@ -113,8 +113,8 @@ func TestReconcile_RexSilentAtTheStart(t *testing.T) {
 			t.Cleanup(w.Close)
 
 			time.Sleep(20 * time.Millisecond) // the poller has nothing to do, as before the replay
-			publishMissionEvent(t, b, "m1", mission.EventMissionQueued, mission.MissionQueuedData{MissionID: "m1", Project: testWatchProject})
-			publishMissionEvent(t, b, "m1", mission.EventMissionRunning, mission.MissionRunningData{
+			publishMissionEvent(t, b, "m1", mission.EventMissionQueued, mission.QueuedData{MissionID: "m1", Project: testWatchProject})
+			publishMissionEvent(t, b, "m1", mission.EventMissionRunning, mission.RunningData{
 				MissionID: "m1", RuntimeKind: agentrex.RuntimeKindRex, Handle: map[string]string{testKeyRexBlock: "b1"},
 			})
 			w.ReconcileOnce(t.Context())
@@ -136,7 +136,7 @@ func TestReconcile_WaitingMissions(t *testing.T) {
 
 	b, m := setupWatch(t)
 
-	for id, data := range map[string]mission.MissionQueuedData{
+	for id, data := range map[string]mission.QueuedData{
 		"whole":                {Restorable: true},
 		"of an older hub":      {},
 		"on another machine":   {Host: "mini"},
@@ -147,8 +147,8 @@ func TestReconcile_WaitingMissions(t *testing.T) {
 		publishMissionEvent(t, b, id, mission.EventMissionQueued, data)
 	}
 
-	publishMissionEvent(t, b, "caught in its launch", mission.EventMissionLaunching, mission.MissionLaunchingData{MissionID: "caught in its launch"})
-	publishMissionEvent(t, b, "stopped as it waited", mission.EventMissionStopped, mission.MissionStoppedData{MissionID: "stopped as it waited"})
+	publishMissionEvent(t, b, "caught in its launch", mission.EventMissionLaunching, mission.LaunchingData{MissionID: "caught in its launch"})
+	publishMissionEvent(t, b, "stopped as it waited", mission.EventMissionStopped, mission.StoppedData{MissionID: "stopped as it waited"})
 
 	w := watchmissions.New(watchmissions.Options{Bus: b, Missions: m, Runtime: &stubRuntime{}, PollInterval: time.Hour})
 	t.Cleanup(w.Close)
