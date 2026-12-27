@@ -21,7 +21,7 @@ import (
 func fakeHub(t *testing.T, h http.Handler) string {
 	t.Helper()
 
-	dir, err := os.MkdirTemp("", "uis")
+	dir, err := os.MkdirTemp("", "uis") //nolint:usetesting // unix socket paths are limited to ~104 bytes; t.TempDir embeds the test name
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,12 @@ func newShell(t *testing.T, sock string) *httptest.Server {
 	return srv
 }
 
-func get(t *testing.T, url string, hdr map[string]string) (*http.Response, string) {
+type reply struct {
+	StatusCode int
+	Header     http.Header
+}
+
+func get(t *testing.T, url string, hdr map[string]string) (reply, string) {
 	t.Helper()
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
@@ -86,7 +91,7 @@ func get(t *testing.T, url string, hdr map[string]string) (*http.Response, strin
 		sb.WriteString(sc.Text() + "\n")
 	}
 
-	return res, sb.String()
+	return reply{StatusCode: res.StatusCode, Header: res.Header}, sb.String()
 }
 
 func TestHandler_ServesTheUIWithItsCSP(t *testing.T) {
@@ -119,6 +124,7 @@ func TestHandler_ProxiesTheAPIToTheHubSocketKeepingTheHost(t *testing.T) {
 
 	sock := fakeHub(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotHost, gotPath = r.Host, r.URL.RequestURI()
+
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"version":"test"}`))
 	}))
@@ -148,9 +154,10 @@ func TestHandler_StreamsServerSentEventsWithoutBuffering(t *testing.T) {
 	sock := fakeHub(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 
-		fl := w.(http.Flusher)
+		fl, _ := w.(http.Flusher)
 		for i := range 3 {
 			_, _ = w.Write([]byte("event: tick\ndata: " + string(rune('1'+i)) + "\n\n"))
+
 			fl.Flush()
 		}
 

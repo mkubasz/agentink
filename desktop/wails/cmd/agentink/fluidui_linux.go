@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/mkubasz/agentink/desktop/shell/hubclient"
 	"net/http"
 	"os"
 	"sync"
@@ -14,7 +15,6 @@ import (
 
 const (
 	fluidUIEnv      = "WAILS_EXP_FLUIDUI"
-	inboxRefresh    = 5 * time.Second
 	inboxFetchLimit = 4 * time.Second
 )
 
@@ -53,11 +53,11 @@ func newPaneState() *paneState {
 }
 
 // show fills the pane from d; a question that cannot be answered here shows no buttons.
-func (p *paneState) show(d questionDetail) {
+func (p *paneState) show(d hubclient.QuestionDetail) {
 	p.title.Set(d.Title)
 	p.body.Set(d.Body)
 	switch {
-	case d.answerable():
+	case d.Answerable():
 		p.status.Set("Pick an option to answer")
 	case d.Critical:
 		p.status.Set("Critical: answer it from a stamp zone in the panel")
@@ -65,7 +65,7 @@ func (p *paneState) show(d questionDetail) {
 		p.status.Set("Answer this kind of question in the panel")
 	}
 	for i := range optionSlots {
-		if d.answerable() && i < len(d.Options) {
+		if d.Answerable() && i < len(d.Options) {
 			o := d.Options[i]
 			label := o.Key + " — " + o.Label
 			if o.Recommended {
@@ -88,7 +88,7 @@ func (p *paneState) busy(on bool) {
 
 // inboxView builds the native inbox: a header line, the list of open questions (each
 // row a button) and the detail pane of the selected one.
-func inboxView(rows *fluidui.Property[[]inboxRow], summary *fluidui.Property[string], pane *paneState,
+func inboxView(rows *fluidui.Property[[]hubclient.InboxRow], summary *fluidui.Property[string], pane *paneState,
 	open func(id string), answer func(slot int)) func() fluidui.Element {
 	return func() fluidui.Element {
 		buttons := make([]fluidui.Element, 0, optionSlots)
@@ -99,12 +99,12 @@ func inboxView(rows *fluidui.Property[[]inboxRow], summary *fluidui.Property[str
 		return fluidui.FlexColumn(
 			fluidui.Text("").BindText(summary).FontSize(18).Weight(600),
 			fluidui.ScrollArea(
-				fluidui.List(rows, func(r inboxRow) fluidui.Element {
+				fluidui.List(rows, func(r hubclient.InboxRow) fluidui.Element {
 					return fluidui.FlexColumn(
-						fluidui.Button(r.line()).OnClick(func() { open(r.QuestionID) }),
+						fluidui.Button(r.Line()).OnClick(func() { open(r.QuestionID) }),
 						fluidui.Text(r.Kind+" · "+r.QuestionID).Muted(),
 					).Gap(2).Padding(4)
-				}).Key(func(r inboxRow) string { return r.QuestionID }).Element,
+				}).Key(func(r hubclient.InboxRow) string { return r.QuestionID }).Element,
 			).Grow(1),
 			fluidui.Text("").BindText(pane.title).FontSize(16).Weight(600),
 			fluidui.ScrollArea(fluidui.Text("").BindText(pane.body)).Grow(1),
@@ -119,13 +119,13 @@ func inboxView(rows *fluidui.Property[[]inboxRow], summary *fluidui.Property[str
 // decision when one of its option buttons is pressed. Anything else is answered in the
 // panel.
 func openInboxWindow(ctx context.Context, app *application.App, hubURL string) {
-	rows := fluidui.NewProperty([]inboxRow(nil))
+	rows := fluidui.NewProperty([]hubclient.InboxRow(nil))
 	summary := fluidui.NewProperty("Loading the inbox…")
 	pane := newPaneState()
 	var (
 		mu       sync.Mutex
 		view     *window.View
-		selected questionDetail
+		selected hubclient.QuestionDetail
 	)
 	post := func(fn func()) {
 		mu.Lock()
@@ -140,7 +140,7 @@ func openInboxWindow(ctx context.Context, app *application.App, hubURL string) {
 		go func() {
 			c, cancel := context.WithTimeout(ctx, inboxFetchLimit)
 			defer cancel()
-			d, err := fetchQuestion(c, client, hubURL, id)
+			d, err := hubclient.FetchQuestion(c, client, hubURL, id)
 			post(func() {
 				if err != nil {
 					pane.status.Set("Could not read the question: " + err.Error())
@@ -165,7 +165,7 @@ func openInboxWindow(ctx context.Context, app *application.App, hubURL string) {
 		go func() {
 			c, cancel := context.WithTimeout(ctx, inboxFetchLimit)
 			defer cancel()
-			err := postAnswer(c, client, hubURL, d, key)
+			err := hubclient.PostAnswer(c, client, hubURL, d, key)
 			post(func() {
 				pane.busy(false)
 				if err != nil {
@@ -190,48 +190,27 @@ func openInboxWindow(ctx context.Context, app *application.App, hubURL string) {
 			mu.Unlock()
 		})),
 	})
-	go pollInbox(ctx, client, hubURL, func(r []inboxRow, err error) {
+	go hubclient.PollInbox(ctx, client, hubURL, func(r []hubclient.InboxRow, err error) {
 		post(func() {
 			if err == nil {
 				rows.Set(r)
 			}
-			summary.Set(inboxSummary(r, err))
+			summary.Set(hubclient.InboxSummary(r, err))
 		})
 	})
 }
 
 // refreshNow reads the inbox once, outside the poll cycle, so an answered question
 // leaves the list at once.
-func refreshNow(ctx context.Context, client *http.Client, base string, rows *fluidui.Property[[]inboxRow],
+func refreshNow(ctx context.Context, client *http.Client, base string, rows *fluidui.Property[[]hubclient.InboxRow],
 	summary *fluidui.Property[string], post func(func())) {
 	c, cancel := context.WithTimeout(ctx, inboxFetchLimit)
 	defer cancel()
-	r, err := fetchInbox(c, client, base)
+	r, err := hubclient.FetchInbox(c, client, base)
 	post(func() {
 		if err == nil {
 			rows.Set(r)
 		}
-		summary.Set(inboxSummary(r, err))
+		summary.Set(hubclient.InboxSummary(r, err))
 	})
-}
-
-// pollInbox fetches the inbox now and then every inboxRefresh, handing each result to
-// publish, until ctx ends.
-func pollInbox(ctx context.Context, client *http.Client, base string, publish func([]inboxRow, error)) {
-	tick := time.NewTicker(inboxRefresh)
-	defer tick.Stop()
-	for {
-		fetchCtx, cancel := context.WithTimeout(ctx, inboxFetchLimit)
-		r, err := fetchInbox(fetchCtx, client, base)
-		cancel()
-		if ctx.Err() != nil {
-			return
-		}
-		publish(r, err)
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
 }
