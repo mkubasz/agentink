@@ -61,7 +61,7 @@ func TestConfig_ValidateAndLoggingOptions(t *testing.T) {
 		LogFormat:         "xml",
 		ObsidianBackup:    "maybe",
 		MaxActiveMissions: -1,
-		WebDir:            t.TempDir() + "/does-not-exist",
+		WebSocketPath:     "relative/web.sock",
 		Watch:             []config.WatchFolder{{Device: "", Path: "/tmp/x"}},
 	}
 
@@ -71,14 +71,14 @@ func TestConfig_ValidateAndLoggingOptions(t *testing.T) {
 	}
 
 	msg := verr.Error()
-	for _, want := range []string{"log format", "obsidian-backup", "max-active-missions", "web-dir", "watch[0]"} {
+	for _, want := range []string{"log format", "obsidian-backup", "max-active-missions", "web-socket", "watch[0]"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("Validate() error %q missing %q", msg, want)
 		}
 	}
 
-	if err := (config.Config{WebDir: t.TempDir()}).Validate(); err != nil {
-		t.Fatalf("existing WebDir should be valid, got %v", err)
+	if err := (config.Config{WebSocketPath: t.TempDir() + "/web.sock"}).Validate(); err != nil {
+		t.Fatalf("an absolute web-socket should be valid, got %v", err)
 	}
 }
 

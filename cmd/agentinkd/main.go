@@ -48,7 +48,7 @@ type daemonFlags struct {
 	hostListen        string
 	httpAllowedHosts  string
 	httpTrustProxy    bool
-	webDir            string
+	webSocket         string
 	render            string
 	obsidianBackup    string
 	obsidianVault     string
@@ -83,7 +83,7 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.hostListen, "host-listen", "", "loopback host:port for registered machines, reached through an SSH tunnel (default $"+config.EnvHostListen+" or off)")
 	fs.StringVar(&f.httpAllowedHosts, "http-allowed-hosts", "", "comma-separated extra Host names the panel accepts behind a reverse proxy (default $"+config.EnvHTTPAllowedHosts+")")
 	fs.BoolVar(&f.httpTrustProxy, "http-trust-proxy", false, "an authenticating reverse proxy fronts the panel: lift the mission/file endpoint refusal of --http-allow-any (default $"+config.EnvHTTPTrustProxy+" or false; needs --http-allowed-hosts and --http-allow-any)")
-	fs.StringVar(&f.webDir, "web-dir", "", "serve browser panel assets from disk instead of embed.FS for live dev reload (default $"+config.EnvWebDir+")")
+	fs.StringVar(&f.webSocket, "web-socket", "", "absolute path of the private Unix socket that serves the restricted API to the desktop shell (default $"+config.EnvWebSocket+"; empty = none)")
 	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
 	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
 	fs.StringVar(&f.obsidianVault, "obsidian-vault", "", "Obsidian vault name for backups (default $"+config.EnvObsidianVault+" or Manager)")
@@ -130,8 +130,8 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 func applyFlags(cfg *config.Config, f daemonFlags) {
 	applyListenFlags(cfg, f)
 
-	if f.webDir != "" {
-		cfg.WebDir = strings.TrimSpace(f.webDir)
+	if f.webSocket != "" {
+		cfg.WebSocketPath = strings.TrimSpace(f.webSocket)
 	}
 
 	if f.render != "" {
@@ -328,7 +328,7 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 
 	if strings.EqualFold(strings.TrimSpace(cfg.HTTPListen), config.HTTPOff) {
 		a.SetHTTPURL(config.HTTPOff)
-		logger.Info("http panel off")
+		logger.Info("http listener off")
 	} else {
 		httpLn, err := httpapi.ListenLoopback(ctx, cfg.HTTPListen, cfg.HTTPAllowAny)
 		if err != nil {
@@ -339,9 +339,22 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 
 		url := "http://" + httpLn.Addr().String()
 		a.SetHTTPURL(url)
-		out = append(out, boundListener{name: "http-panel", ln: httpLn, handler: a.WebHandler()})
+		out = append(out, boundListener{name: "http-api", ln: httpLn, handler: a.WebHandler()})
 
-		fmt.Fprintf(stdout, "browser panel at %s\n", url)
+		fmt.Fprintf(stdout, "web api at %s\n", url)
+	}
+
+	if cfg.WebSocketPath != "" {
+		webLn, err := httpapi.ListenUnix(ctx, cfg.WebSocketPath)
+		if err != nil {
+			closeAll()
+
+			return nil, err
+		}
+
+		out = append(out, boundListener{name: "web-socket", ln: webLn, handler: a.ShellHandler()})
+
+		fmt.Fprintf(stdout, "shell api at unix://%s\n", cfg.WebSocketPath)
 	}
 
 	if cfg.WebDAVListen == config.WebDAVOff {

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -59,7 +59,7 @@ func (c Config) Validate() error {
 	errs = append(errs, c.validateTrustProxy()...)
 	errs = append(errs, c.validateWatches()...)
 
-	if err := c.validateWebDir(); err != nil {
+	if err := c.validateWebSocket(); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -103,20 +103,19 @@ func (c Config) validateWatches() []error {
 	return errs
 }
 
-// validateWebDir checks that a configured web-dir exists and is a directory.
-func (c Config) validateWebDir() error {
-	wd := strings.TrimSpace(c.WebDir)
-	if wd == "" {
+// validateWebSocket checks that a configured web-socket is an absolute path that is not the CLI socket.
+func (c Config) validateWebSocket() error {
+	p := strings.TrimSpace(c.WebSocketPath)
+	if p == "" {
 		return nil
 	}
 
-	info, err := os.Stat(wd)
-	if err != nil {
-		return fmt.Errorf("config: web-dir %q: %w", wd, err)
+	if !filepath.IsAbs(p) {
+		return fmt.Errorf("config: web-socket %q must be an absolute path", p)
 	}
 
-	if !info.IsDir() {
-		return fmt.Errorf("config: web-dir %q is not a directory", wd)
+	if p == c.SocketPath {
+		return fmt.Errorf("config: web-socket must differ from socket (%q): the CLI socket serves routes the shell must not reach", p)
 	}
 
 	return nil

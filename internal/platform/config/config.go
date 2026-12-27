@@ -38,7 +38,7 @@ const (
 	EnvLogLevel          = "AGENTINK_LOG_LEVEL"
 	EnvLogFormat         = "AGENTINK_LOG_FORMAT"
 	EnvInkBin            = "AGENTINK_BIN"
-	EnvWebDir            = "AGENTINK_WEB_DIR"
+	EnvWebSocket         = "AGENTINK_WEB_SOCKET"
 	EnvStewardOffline    = "AGENTINK_STEWARD_OFFLINE"
 )
 
@@ -79,9 +79,9 @@ type Config struct {
 	// HostListen is the port for registered machines (ADR 0022), on loopback only;
 	// empty or "off" means no port.
 	HostListen string
-	// WebDir optionally serves browser panel assets directly from disk instead of
-	// the embedded FS (development live-reload without rebuilding agentinkd).
-	WebDir string
+	// WebSocketPath is the private Unix socket (mode 0600) on which agentinkd serves the
+	// restricted API to its desktop shell (INK-54, ADR 0057); empty means no such socket.
+	WebSocketPath string
 	// ObsidianBackup controls best-effort Obsidian CLI backup ("on" or "off";
 	// empty inside app.New means off so zero-value test configs stay isolated).
 	ObsidianBackup string
@@ -177,7 +177,7 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		HTTPAllowedHosts:  ParseHosts(getenv(EnvHTTPAllowedHosts)),
 		HTTPTrustProxy:    parseBoolToggle(getenv(EnvHTTPTrustProxy)),
 		HostListen:        strings.TrimSpace(getenv(EnvHostListen)),
-		WebDir:            strings.TrimSpace(getenv(EnvWebDir)),
+		WebSocketPath:     strings.TrimSpace(getenv(EnvWebSocket)),
 		ObsidianBackup:    first(getenv(EnvObsidianBackup), "on"),
 		ObsidianVault:     first(getenv(EnvObsidianVault), "Manager"),
 		ObsidianBin:       getenv(EnvObsidianBin),

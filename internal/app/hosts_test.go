@@ -220,7 +220,7 @@ func fileWith(t *testing.T, root, text string) string {
 func TestHostsAPI_MatchesPanelFixtures(t *testing.T) {
 	t.Parallel()
 
-	files, err := filepath.Glob(filepath.Join("..", "web", "tests", "fixtures", "hosts", "*.json"))
+	files, err := filepath.Glob(filepath.Join("..", "..", "desktop", "ui", "tests", "fixtures", "hosts", "*.json"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("fixtures: %v, %v", files, err)
 	}
@@ -319,7 +319,7 @@ func TestHostRoutes_PanelOnlyReads(t *testing.T) {
 		want         int
 	}{
 		{http.MethodGet, "/v1/hosts", http.StatusOK},
-		{http.MethodPost, "/v1/hosts", http.StatusNotFound},
+		{http.MethodPost, "/v1/hosts", http.StatusMethodNotAllowed}, // the path exists for GET; with no "/" panel handler the mux says 405, not 404
 		{http.MethodPost, "/v1/hosts/vps-1/projects/agentink", http.StatusNotFound},
 		{http.MethodDelete, "/v1/hosts/vps-1", http.StatusNotFound},
 		{http.MethodDelete, "/v1/hosts/vps-1/attention/01A", http.StatusNoContent},

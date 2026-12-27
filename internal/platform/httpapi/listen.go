@@ -71,11 +71,35 @@ func HostGuard(allowedHosts []string, next http.Handler) http.Handler {
 	})
 }
 
+type localSocketKey struct{}
+
+// MarkLocalSocket marks every request the wrapped handler serves as arriving on a private Unix
+// socket (mode 0600). Only the listener of such a socket may wrap its handler with it: LocalLaunchGuard
+// then lets those requests through, because a Unix peer has no IP address to check and nobody off
+// the machine can reach the socket (INK-54, ADR 0057).
+func MarkLocalSocket(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), localSocketKey{}, true)))
+	})
+}
+
+func isLocalSocket(r *http.Request) bool {
+	v, _ := r.Context().Value(localSocketKey{}).(bool)
+
+	return v
+}
+
 // LocalLaunchGuard protects TCP mission dispatch endpoints by hard-refusing
 // requests whenever --http-allow-any is enabled OR the peer IP is not loopback
 // (ADR 0013, security.md #20).
 func LocalLaunchGuard(httpAllowAny bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isLocalSocket(r) {
+			next.ServeHTTP(w, r)
+
+			return
+		}
+
 		if httpAllowAny {
 			WriteError(w, http.StatusForbidden, errors.New("httpapi: mission dispatch is refused when --http-allow-any is enabled"))
 

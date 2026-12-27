@@ -483,8 +483,8 @@ func runSSECrossSliceScenario(t *testing.T) {
 
 	// 3. Cross-check that frontend SSE registries subscribe to both exact event names.
 	for _, rel := range []string{
-		filepath.Join("..", "web", "assets", "core", "sse-worker.js"),
-		filepath.Join("..", "web", "assets", "core", "realtime.js"),
+		filepath.Join("..", "..", "desktop", "ui", "assets", "core", "sse-worker.js"),
+		filepath.Join("..", "..", "desktop", "ui", "assets", "core", "realtime.js"),
 	} {
 		raw, err := os.ReadFile(rel) //nolint:gosec // static repo asset verification
 		if err != nil {

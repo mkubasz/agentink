@@ -187,3 +187,33 @@ func TestHostGuard_AllowsConfiguredHostsOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalLaunchGuard_AcceptsOnlyMarkedUnixSocketPeers(t *testing.T) {
+	t.Parallel()
+
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+
+	do := func(h http.Handler, remote string) int {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/missions", nil)
+		req.RemoteAddr = remote
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		return rec.Code
+	}
+
+	// A Unix socket peer has no host:port address; only the marked listener may pass.
+	if got := do(httpapi.LocalLaunchGuard(false, ok), "@"); got != http.StatusForbidden {
+		t.Fatalf("unmarked unix peer = %d, want 403", got)
+	}
+
+	marked := httpapi.MarkLocalSocket(httpapi.LocalLaunchGuard(false, ok))
+	if got := do(marked, "@"); got != http.StatusNoContent {
+		t.Fatalf("marked unix peer = %d, want 204", got)
+	}
+
+	// The mark is the listener's, not the request's: --http-allow-any still refuses TCP peers.
+	if got := do(httpapi.LocalLaunchGuard(true, ok), "127.0.0.1:5555"); got != http.StatusForbidden {
+		t.Fatalf("tcp peer with allow-any = %d, want 403", got)
+	}
+}

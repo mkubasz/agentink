@@ -493,3 +493,69 @@ func assertRetryWebGuardsAndSuccess(t *testing.T, a *app.App, dir, failFlag, arg
 		t.Fatalf("HTTPAllowAny WebHandler retry-delivery = %d, want 403", rec.Code)
 	}
 }
+
+func TestApp_ShellHandlerServesTheRestrictedAPIOnlyAndNoPanel(t *testing.T) {
+	t.Parallel()
+
+	a, err := app.New(config.Config{DataDir: t.TempDir(), RenderOff: true}, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	defer func() { _ = a.Close() }()
+
+	do := func(h http.Handler, method, path, remote string) int {
+		req := httptest.NewRequestWithContext(context.Background(), method, "http://unix"+path, nil)
+		req.RemoteAddr = remote
+		req.Header.Set("Content-Type", "application/json")
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		return rec.Code
+	}
+
+	shell := a.ShellHandler()
+
+	for _, tc := range []struct {
+		name, method, path string
+		want               int
+	}{
+		{"status is served", "GET", "/v1/status", 200},
+		{"liveness is served", "GET", "/healthz/live", 200},
+		{"devices stay socket-only", "GET", "/v1/devices", 404},
+		{"no panel at /", "GET", "/", 404},
+		{"no assets", "GET", "/assets/app.js", 404},
+	} {
+		if got := do(shell, tc.method, tc.path, "@"); got != tc.want {
+			t.Errorf("shell %s: %s %s = %d, want %d", tc.name, tc.method, tc.path, got, tc.want)
+		}
+	}
+
+	// The TCP handler no longer serves a panel either.
+	web := a.WebHandler()
+	req := httptest.NewRequestWithContext(context.Background(), "GET", "http://127.0.0.1:8090/", nil)
+	req.Host = "127.0.0.1:8090"
+	rec := httptest.NewRecorder()
+	web.ServeHTTP(rec, req)
+
+	if rec.Code != 404 {
+		t.Errorf("web GET / = %d, want 404", rec.Code)
+	}
+
+	// A guarded launch route: refused for an unmarked Unix peer on TCP, open for the marked shell socket.
+	const guarded = "/v1/questions/none/retry-delivery"
+	if got := do(shell, "POST", guarded, "@"); got == 403 {
+		t.Errorf("shell guarded route = 403, want it to pass the local guard")
+	}
+
+	treq := httptest.NewRequestWithContext(context.Background(), "POST", "http://127.0.0.1:8090"+guarded, nil)
+	treq.Host, treq.RemoteAddr = "127.0.0.1:8090", "@"
+	treq.Header.Set("Content-Type", "application/json")
+
+	trec := httptest.NewRecorder()
+	web.ServeHTTP(trec, treq)
+
+	if trec.Code != 403 {
+		t.Errorf("web guarded route from a unix-style peer = %d, want 403", trec.Code)
+	}
+}

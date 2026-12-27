@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/mkubasz/agentink/desktop/ui"
 	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
@@ -51,7 +50,6 @@ import (
 	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
 	ordersmodule "github.com/mkubasz/agentink/internal/orders/module"
 	pagesdomain "github.com/mkubasz/agentink/internal/pages/domain"
-	pagesfonts "github.com/mkubasz/agentink/internal/pages/domain/fonts"
 	"github.com/mkubasz/agentink/internal/pages/renderpage"
 	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -787,11 +785,7 @@ func (a *App) routes() {
 	a.hostsModule.RegisterSocketRoutes(a.mux)
 	a.hostsModule.RegisterWebRoutes(a.webMux, a.launchGuard)
 
-	if a.cfg.WebDir != "" {
-		a.webMux.Handle("/", ui.NewWithAssets(os.DirFS(a.cfg.WebDir), pagesfonts.FS))
-	} else {
-		a.webMux.Handle("/", ui.New(pagesfonts.FS))
-	}
+	// No "/" handler: the hub serves the API only. The UI belongs to the desktop shell (INK-54, ADR 0057).
 }
 
 func (a *App) registerSharedRoutes(mux *http.ServeMux) {
@@ -831,10 +825,18 @@ func (a *App) Handler() http.Handler {
 	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.mux))
 }
 
-// WebHandler is the hardened loopback TCP handler (browser panel + shared API,
-// excluding /v1/devices* and guarded against DNS rebinding and CSRF).
+// WebHandler is the hardened loopback TCP handler (the shared API, excluding
+// /v1/devices* and guarded against DNS rebinding and CSRF). It serves no UI.
 func (a *App) WebHandler() http.Handler {
 	return httpapi.HostGuard(a.cfg.HTTPAllowedHosts, httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webRoutes())))
+}
+
+// ShellHandler is the restricted API for the desktop shell on its private Unix socket
+// (web.sock, mode 0600): the same routes as WebHandler, so /v1/devices* stays socket-only
+// to the CLI. There is no Host check (a Unix peer sends none that matters) and the
+// launch guard accepts the socket as local (INK-54, ADR 0057).
+func (a *App) ShellHandler() http.Handler {
+	return httpapi.MarkLocalSocket(httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webRoutes())))
 }
 
 // launchGuard protects the TCP endpoints that start missions or read host files
