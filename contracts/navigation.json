@@ -1,0 +1,23 @@
+{
+  "description": "Navigation model of the tablet shell (ADR 0060, 0061, INK-64): groups, destinations, shortcuts and window classes. The web UI and every native chrome follow it; contracts/navigation_test.go and the Android NavigationContractTest check them against it.",
+  "version": 1,
+  "windowClassesDp": {"medium": 600, "expanded": 840, "large": 1200},
+  "groups": [
+    {"id": "work", "title": {"pl": "Praca", "en": "Work"}},
+    {"id": "realm", "title": {"pl": "Świat", "en": "Realm"}},
+    {"id": "resources", "title": {"pl": "Zasoby", "en": "Resources"}},
+    {"id": "system", "title": {"pl": "System", "en": "System"}}
+  ],
+  "destinations": [
+    {"id": "inbox", "view": "inbox", "group": "work", "shortcut": "1", "label": {"pl": "Inbox", "en": "Inbox"}, "badge": "openInbox"},
+    {"id": "board", "view": "kanban", "group": "work", "shortcut": "2", "label": {"pl": "Tablica speców", "en": "Spec board"}},
+    {"id": "missions", "view": "missions", "group": "work", "shortcut": "3", "label": {"pl": "Misje", "en": "Missions"}, "badge": "activeMissions"},
+    {"id": "orders", "view": "orders", "group": "work", "shortcut": "4", "label": {"pl": "Rozkazy", "en": "Orders"}, "badge": "pendingOrders"},
+    {"id": "village", "view": "village", "group": "realm", "shortcut": "5", "label": {"pl": "Wioska projektu", "en": "Project village"}},
+    {"id": "world", "view": "world", "group": "realm", "shortcut": "6", "label": {"pl": "Mapa świata", "en": "World map"}},
+    {"id": "scout", "view": "scout", "group": "resources", "shortcut": "7", "label": {"pl": "Zwiad", "en": "Scout"}, "badge": "activeScout"},
+    {"id": "knowledge", "view": "knowledge", "group": "resources", "shortcut": "8", "label": {"pl": "Wiedza", "en": "Knowledge"}},
+    {"id": "plans", "view": "plans", "group": "resources", "shortcut": "9", "label": {"pl": "Plany bazowe", "en": "Base plans"}},
+    {"id": "settings", "view": "settings", "group": "system", "shortcut": ",", "label": {"pl": "Ustawienia", "en": "Settings"}, "pinnedFooter": true}
+  ]
+}

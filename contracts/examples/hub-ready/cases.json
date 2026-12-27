@@ -1,0 +1,17 @@
+{
+  "description": "Hub readiness lines on stdout (INK-64). socket is the expected shell socket path; empty means the line must be rejected.",
+  "cases": [
+    {"name": "json ready line", "line": "{\"event\":\"ready\",\"shell_socket\":\"/home/u/hub/web.sock\"}", "socket": "/home/u/hub/web.sock"},
+    {"name": "legacy text line", "line": "shell api at unix:///home/u/hub/web.sock", "socket": "/home/u/hub/web.sock"},
+    {"name": "json with extra fields", "line": "{\"event\":\"ready\",\"shell_socket\":\"/x/web.sock\",\"version\":\"1\"}", "socket": "/x/web.sock"},
+    {"name": "relative json path", "line": "{\"event\":\"ready\",\"shell_socket\":\"web.sock\"}", "socket": ""},
+    {"name": "other event", "line": "{\"event\":\"starting\",\"shell_socket\":\"/x/web.sock\"}", "socket": ""},
+    {"name": "empty socket", "line": "{\"event\":\"ready\",\"shell_socket\":\"\"}", "socket": ""},
+    {"name": "relative legacy path", "line": "shell api at unix://relative/web.sock", "socket": ""},
+    {"name": "legacy prefix only", "line": "shell api at unix://", "socket": ""},
+    {"name": "old panel line", "line": "browser panel at http://127.0.0.1:80", "socket": ""},
+    {"name": "log noise before the line", "line": "log shell api at unix:///x", "socket": ""},
+    {"name": "carriage return in path", "line": "shell api at unix:///x\r", "socket": ""},
+    {"name": "not json", "line": "{\"event\":", "socket": ""}
+  ]
+}
