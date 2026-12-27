@@ -2,11 +2,9 @@
 antigravity-cli = "latest"
 # Keep in sync with the go directive in go.mod.
 go = "1.27.5"
-just = "1.59.0"
-oh-my-pi = "latest"
+just = "1.60.0"
 pi = "latest"
-# Scout Lab targets Python 3.14; it also satisfies worker's >=3.12.
-python = "3.14.11"
-terraform-lsp = "latest"
+# Scout Lab needs Python >=3.14 (its pyproject); it also satisfies worker's >=3.12.
+python = "3.15.3"
 # Keep within the required-version range in sandboxes/templates/analytics/scout-lab/pyproject.toml.
 uv = "0.14.0"

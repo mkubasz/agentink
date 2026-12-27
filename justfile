@@ -33,6 +33,7 @@ gpui-build:
     cargo build --locked --manifest-path desktop/gpui/Cargo.toml --target-dir desktop/gpui/target
     install -m755 desktop/gpui/target/debug/agentink-gpui .bin/gpui/agentink-gpui
 
+# Open the GPUI window on a disposable profile, never the live one.
 gpui-preview: gpui-build
     ./.bin/gpui/agentink-gpui --preview
 
@@ -44,6 +45,7 @@ wails-build:
     {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/agentinkd ./cmd/agentinkd
     {{go}} -C desktop/wails build -tags production -o ../../.bin/wails/agentink-wails ./cmd/agentink
 
+# Open the Wails window on a disposable profile, never the live one.
 wails-preview: wails-build
     ./.bin/wails/agentink-wails --preview
 
@@ -60,6 +62,7 @@ wails-mcp: wails-mcp-build
 wails-fluidui: wails-build
     ./.bin/wails/agentink-wails --preview --fluidui
 
+# Race-tested Go tests of the Wails module (it has its own go.mod).
 wails-test:
     {{go}} -C desktop/wails test -race -count=1 ./...
 
@@ -320,7 +323,7 @@ test-one package name:
 
 # The whole loop with the real slices so far and stand-ins for the rest (spec 1.7).
 e2e: build
-    {{go}} test ./e2e/ -count=1 -tags e2e -v -run TestE2E 2>&1 | tail -20
+    {{go}} test ./e2e/ -count=1 -tags e2e -run TestE2E
 
 # Sync the worker's Python environment.
 worker:
@@ -355,9 +358,9 @@ decision-pack yaml out="" device="a4":
       internal/pages/domain/templates/decision-pack.typ "$out"
     echo "rendered $out ({{device}}, ${w}x${h} mm)"
 
-# Remove build output.
+# Remove build output and local quality reports; .bin/go-tools (the pinned tools) stays.
 clean:
-    rm -rf bin cover.out
+    rm -rf .bin/agentinkd .bin/agentink-cli .bin/agentink-cli-linux-* .bin/debug .bin/gpui .bin/wails .data/go-quality
 
 # Free macOS Rex Server rehearsal (spends zero model quota; writes .data/qa/INK-4/g10-live-rex.txt).
 smoke-rex-rehearsal: build
