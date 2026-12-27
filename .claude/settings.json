@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push public*)",
+      "Bash(git push upstream*)",
+      "Bash(git push * public *)",
+      "Bash(git push * upstream *)",
+      "Bash(git push * public)",
+      "Bash(git push * upstream)",
+      "Bash(git push --mirror*)",
+      "Bash(git push * --mirror*)",
+      "Bash(git remote add*)",
+      "Bash(git remote set-url*)",
+      "Bash(git remote rename*)",
+      "Bash(git remote remove*)",
+      "Bash(git remote rm*)",
+      "Bash(git remote set-head*)",
+      "Bash(git config * remote.*)",
+      "Bash(git config remote.*)",
+      "Bash(git branch -dr*)",
+      "Bash(git branch -d -r*)",
+      "Bash(git branch -D -r*)",
+      "Bash(git branch --delete --remotes*)",
+      "Bash(git update-ref -d refs/remotes/*)",
+      "Bash(glab api*public*)",
+      "Bash(gh api*mkubasz*)"
+    ]
+  }
+}
