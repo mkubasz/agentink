@@ -14,7 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/mkubasz/agentink/desktop/wails/internal/uiserver"
+	"github.com/mkubasz/agentink/desktop/shell/uiserver"
 )
 
 // fakeHub serves h on a private Unix socket, the way agentinkd serves web.sock.
