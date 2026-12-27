@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain/activity"
+	"github.com/mkubasz/agentink/internal/agents/domain/folders"
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/agents/domain/observed"
 	agentprofiles "github.com/mkubasz/agentink/internal/agents/domain/profiles"
@@ -89,7 +90,7 @@ type Handler struct {
 	now          func() time.Time
 	modules      func(ctx context.Context, project string) agentprofiles.ModuleContext
 	hosts        *Hosts
-	folders      folders
+	folders      folders.Folders
 	askEvery     time.Duration
 
 	hostMu         sync.Mutex // one decision about a mission on a machine at a time
@@ -154,7 +155,7 @@ func New(opts Options) *Handler {
 		now:          now,
 		modules:      opts.Modules,
 		hosts:        opts.Hosts,
-		folders:      folders{projects: opts.Projects, dataDir: opts.DataDir},
+		folders:      folders.Folders{Projects: opts.Projects, DataDir: opts.DataDir},
 		opening:      map[string]string{},
 		askEvery:     cmp.Or(opts.AskEvery, defaultAskEvery),
 	}

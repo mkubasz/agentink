@@ -262,3 +262,25 @@ they must stay in the platform (shared value types). A per-context package would
 rule that a DTO package shared by several contexts lives in `platform`. Within one package the split is
 mechanical: no import changed, and `TestTypes_Golden` (`platform/api/testdata/types.golden.json`, every
 type marshaled empty and filled) plus the route and SSE goldens prove the JSON is byte-identical.
+
+## Splitting `agents/dispatchmission` (INK-53 follow-up)
+
+The mission dispatch slice was 3172 non-test lines, over the 3000 ceiling (exception 3300). Its
+`Handler` methods share one lock and one queue, so the split moves the code that needs no handler state
+down into three sub-packages of the agents domain (ADR 0052 approach: a slice may import its context's
+domain tree; a domain package imports no slice). No behaviour, event type, route or JSON field changed.
+
+| Package | Lines | Holds |
+|---|---|---|
+| `agents/dispatchmission` | 2984 | the handler, queue, launch, restore, reopen and host orchestration |
+| `agents/domain/folders` | 111 | `Folders`: which folder a mission writes in (registered projects, data folder, symlinks) |
+| `agents/domain/githost` | 76 | the GitHub origin and author settings read from a project for a machine launch |
+| `agents/domain/hostlaunch` | 50 | `Conflict` (refusals the owner can fix) and `Validate` (requests that never go out) |
+
+Exports and why: `folders.Folders{Projects, DataDir}` with `Of` and `Project` are what the handler's
+`heldLocked`, `waitsLocked` and `planWorktree` call, and `Projects` is the one-method `List()` interface
+so the package needs no slice type. `githost.Origin`, `Config` and `ErrNoGitHubOrigin` are used by the
+preview and launch on a host; `githost.ReadTimeout` stays a variable only tests change, and
+`dispatchmission.ErrNoGitHubOrigin` remains as an alias so callers do not change. `hostlaunch.Conflict`
+is used by the HTTP error mapping and `hostlaunch.Validate` by the host launch. The size exception for
+the slice is removed; `internal/arch` pins the new packages against importing a slice or another context.

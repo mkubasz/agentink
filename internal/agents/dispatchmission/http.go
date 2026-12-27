@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/mkubasz/agentink/internal/agents/domain/hostlaunch"
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -182,7 +183,7 @@ func writeMissionError(w http.ResponseWriter, err error) {
 		errors.Is(err, runtime.ErrMissionAlreadyActive), errors.Is(err, runtime.ErrMissionTerminal),
 		errors.Is(err, runtime.ErrMissionNotWaiting), errors.Is(err, runtime.ErrEndUnconfirmed),
 		errors.Is(err, runtime.ErrEndConfirmed), errors.Is(err, runtime.ErrLaunchUnanswered),
-		errors.Is(err, mission.ErrWorktreeMissing), hostConflict(err):
+		errors.Is(err, mission.ErrWorktreeMissing), hostlaunch.Conflict(err):
 		httpapi.WriteError(w, http.StatusConflict, err)
 	case errors.Is(err, mission.ErrWorktreeForSpec), errors.Is(err, mission.ErrWorktreeOnMachine),
 		errors.Is(err, gitworktree.ErrNotARepository), errors.Is(err, gitworktree.ErrNoCommit):
