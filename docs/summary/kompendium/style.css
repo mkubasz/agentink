@@ -1,0 +1,42 @@
+@page { size: A4; margin: 20mm 17mm 18mm 17mm;
+  @top-left { content: "AGENTINK  /  KOMPENDIUM TECHNICZNE"; font: 600 8pt "Fira Sans"; color: #076960; letter-spacing: .6pt; }
+  @top-right { content: "@DATE@ / PL"; font: 8pt "Fira Sans"; color: #5b6b7a; }
+  @bottom-left { content: "AGENTINK • @COMMIT@"; font: 8pt "Fira Sans"; color: #5b6b7a; }
+  @bottom-right { content: counter(page) " / " counter(pages); font: 8pt "Fira Sans"; color: #5b6b7a; } }
+@page :first { margin: 0; @top-left { content: none } @top-right { content: none } @bottom-left { content: none } @bottom-right { content: none } }
+:root { --navy: #152945; --jade: #076960; --mist: #eaf4f1; --sand: #fff3df; }
+html { font: 9.6pt/1.45 "Fira Sans", sans-serif; color: var(--navy); }
+body { margin: 0; }
+.cover { height: 297mm; background: var(--navy); color: #fff; padding: 22mm 20mm; box-sizing: border-box; break-after: page; }
+.cover .band { font-size: 9pt; letter-spacing: 1.5pt; opacity: .9; }
+.cover .mark { font: 700 56pt "Fira Sans"; margin-top: 62mm; }
+.cover h1.ct { font-size: 26pt; margin: 6mm 0 2mm; color: #fff; border: 0; }
+.cover .sub { font-size: 14pt; opacity: .85; margin: 0; }
+.cover .stats { margin-top: 24mm; font-size: 13pt; } .cover .stats span { margin-right: 14mm; } .cover .stats b { font-size: 24pt; color: #7fd4c4; margin-right: 3mm; }
+.cover .edition { position: absolute; bottom: 22mm; font-size: 9pt; letter-spacing: 1.2pt; opacity: .8; }
+.front { break-after: page; } .front h1 { font-size: 24pt; margin: 2mm 0 6mm; }
+.kicker { font-size: 8.5pt; font-weight: 700; letter-spacing: 1.4pt; color: var(--jade); margin-bottom: 2mm; }
+table.toc { width: 100%; border-collapse: collapse; font-size: 11pt; } table.toc td { padding: 3.2pt 0; border-bottom: .4pt solid #d6e2df; }
+table.toc td.n { width: 11mm; color: var(--jade); font-weight: 700; } table.toc td.p { text-align: right; width: 14mm; }
+.note { background: var(--sand); padding: 3mm 4mm; border-radius: 2mm; font-size: 9pt; margin-top: 5mm; }
+.chapter { break-before: page; }
+.chapter > h1 { font-size: 24pt; margin: 0 0 4mm; padding-bottom: 2mm; border-bottom: 1.6pt solid var(--jade); }
+.doc { margin-top: 7mm; } .doc:first-of-type { margin-top: 3mm; }
+.dia { break-inside: avoid; }
+.dia pre.mermaid { background: #fff; border: 0;  text-align: center; padding: 2mm; font: 9pt "Fira Sans"; }
+.dia svg { max-width: 100%; height: auto; max-height: 215mm; }
+.src { font: 7.6pt "Fira Mono", monospace; color: #5b6b7a; margin-bottom: 1.5mm; }
+.doc > h2:first-of-type, .doc h2 { font-size: 15pt; margin: 4mm 0 2mm; color: var(--navy); break-after: avoid; }
+.doc h3 { font-size: 11.5pt; color: var(--jade); margin: 4mm 0 1.5mm; break-after: avoid; }
+.doc h4, .doc h5 { font-size: 10pt; margin: 3mm 0 1mm; break-after: avoid; }
+p { margin: 1.6mm 0; orphans: 3; widows: 3; } li { margin: .6mm 0; } ul, ol { padding-left: 5mm; margin: 1.4mm 0; }
+a { color: var(--jade); text-decoration: none; }
+code { font: 8.4pt "Fira Mono", monospace; background: #f1f4f6; padding: 0 1pt; border-radius: 1pt; overflow-wrap: anywhere; }
+pre { font: 7.6pt/1.35 "Fira Mono", monospace; background: #f4f7f8; border-left: 1.4pt solid var(--jade); padding: 2mm 3mm; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid-page; }
+pre code { background: none; padding: 0; font-size: inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 8.6pt; margin: 2mm 0; table-layout: auto; }
+th { background: var(--mist); text-align: left; } th, td { border: .4pt solid #c9d8d4; padding: 1.4mm 2mm; vertical-align: top; overflow-wrap: anywhere; }
+tr { break-inside: avoid; }
+table.card { background: var(--mist); font-size: 8pt; } table.card td { border: 0; padding: 1mm 2mm; }
+blockquote { margin: 2mm 0; padding: 1mm 3mm; border-left: 1.8pt solid var(--jade); background: #f6faf9; }
+hr { border: 0; border-top: .4pt solid #c9d8d4; margin: 4mm 0; }

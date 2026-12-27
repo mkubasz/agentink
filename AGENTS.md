@@ -23,3 +23,5 @@ report what was measured. Do not use live missions, production data, or paid
 model calls for local diagnostics. Never commit debug artifacts or tokens.
 
 Push only to the `origin` remote, never to `public` or `upstream`. Never create, change or delete a branch on any other remote, and never add or change a remote; `.claude/settings.json` denies these commands (see `CLAUDE.md`, "Git remotes").
+
+Translating documents: `haiku` subagents are allowed for repository documentation when the owner asks for a translation (see `CLAUDE.md`, "Translating documents", and `docs/summary/kompendium/README.md`).

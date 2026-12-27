@@ -6,6 +6,7 @@ The project's current documentation, in English. It replaces the older Polish an
 |---|---|
 | [`functional.md`](functional.md) | What AgentInk does: concepts, views, user journeys, CLI, worlds, shells |
 | [`technical.md`](technical.md) | How it is built: contexts, event sourcing, missions, API, data, deployment, quality, sandboxes |
+| [`AgentInk-Kompendium-PL.pdf`](AgentInk-Kompendium-PL.pdf) | Everything under `docs/` in one Polish PDF (machine translated): guide, architecture, roadmap, diagram atlas, notes, ADRs, specs. Built by [`kompendium/`](kompendium/README.md) |
 | [`roadmap.md`](roadmap.md) | What is next: open specs by theme, the sandbox phases 4 to 9, known gaps |
 | [`../architecture/`](../architecture/README.md) | Deep notes per subsystem and every diagram (Mermaid and Excalidraw) |
 | [`../adr/`](../adr/README.md) | One decision record per choice that is expensive to reverse |

@@ -81,6 +81,13 @@
   (plain binaries) and `release/<platform>` (packages, `install.sh`, `SHA256SUMS`), with `<platform>` one of
   `linux/ubuntu`, `linux/archlinux`, `mac`, `windows`. Never write a hand-spelled `.artifacts` path; use the
   `art_bin`/`art_release` just variables or source `layout.sh`. `just artifacts-clean` removes files, not folders.
+- **Translating documents (Haiku is allowed):** when the owner asks for a document in another language
+  (the Polish compendium, `docs/summary/kompendium/`), the cheapest way is `haiku` subagents
+  (`Agent` with `model: "haiku"`): `build.py export` splits the text into batches, one subagent per batch reads
+  `docs/summary/kompendium/RULES.md` and writes `out-NN.json`, `build.py ingest` accepts only batches whose `[n]`
+  masks match. Try one batch first, then run the rest in waves. The text goes to the Anthropic API, so do it only for
+  repository documentation, never for secrets, tokens or personal data, and only when the owner asked for the
+  translation. Argos Translate (local) is the fallback; see `docs/summary/kompendium/README.md`.
 - **Work:** TDD, one slice at a time, Conventional Commits, an ADR and a
   licence entry in `ACKNOWLEDGMENTS.md` for every new dependency, and an ADR
   for every decision that is expensive to reverse.
