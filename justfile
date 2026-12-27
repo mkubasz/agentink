@@ -83,7 +83,20 @@ desktop-build: wails-build
 # Open the desktop application (Wails only, ADR 0055) on a disposable profile.
 desktop-preview: wails-preview
 
-# ---- Release layout: .artifacts/bin (plain binaries) and .artifacts/release (packages, installers), each in {linux/{ubuntu,archlinux},mac,windows} ----
+# ---- Release layout (ADR 0056), defined once in installer/common/layout.sh ----
+# .artifacts/bin/<platform> holds plain binaries, .artifacts/release/<platform> what is distributed;
+# <platform> is linux/ubuntu, linux/archlinux, mac or windows. Folders are always present, only files come and go.
+art_dir := shell('. installer/common/layout.sh && printf %s "$ART_DIR"')
+art_bin := art_dir + "/bin"
+art_release := art_dir + "/release"
+
+# Create every folder of the release layout (idempotent).
+artifacts-dirs:
+    bash -c '. installer/common/layout.sh && art_dirs'
+
+# Delete the files under .artifacts and keep its folders.
+artifacts-clean:
+    bash -c '. installer/common/layout.sh && art_clean'
 
 # Rebuild every Linux artifact (Ubuntu packages, installer script, binaries) and the Arch package when makepkg exists.
 release-linux: packages
@@ -96,33 +109,33 @@ package-arch:
 # Native macOS release, by name only (ADR 0056): run on a Mac; it builds the Tauri shell because the Wails shell is Linux-only (duckdb needs CGO).
 [macos]
 release-mac:
-    mkdir -p .artifacts/bin/mac .artifacts/release/mac
-    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/bin/mac/agentinkd ./cmd/agentinkd
-    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/bin/mac/agentink-cli ./cmd/agentink-cli
+    just artifacts-dirs
+    {{go}} build -ldflags "{{ldflags}}" -o {{art_bin}}/mac/agentinkd ./cmd/agentinkd
+    {{go}} build -ldflags "{{ldflags}}" -o {{art_bin}}/mac/agentink-cli ./cmd/agentink-cli
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path desktop/tauri/Cargo.toml
-    install -m755 desktop/tauri/target/release/agentink-tauri .artifacts/bin/mac/
-    install -m755 installer/common/install-release.sh .artifacts/release/mac/
+    install -m755 desktop/tauri/target/release/agentink-tauri {{art_bin}}/mac/
+    install -m755 installer/common/install-release.sh {{art_release}}/mac/
 
 # Native Windows release, by name only (ADR 0056): run from Git Bash on Windows; it builds the Tauri shell because the Wails shell is Linux-only (needs MinGW-w64 for duckdb CGO).
 [windows]
 release-windows:
-    mkdir -p .artifacts/bin/windows .artifacts/release/windows
-    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/bin/windows/agentinkd.exe ./cmd/agentinkd
-    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/bin/windows/agentink-cli.exe ./cmd/agentink-cli
+    just artifacts-dirs
+    {{go}} build -ldflags "{{ldflags}}" -o {{art_bin}}/windows/agentinkd.exe ./cmd/agentinkd
+    {{go}} build -ldflags "{{ldflags}}" -o {{art_bin}}/windows/agentink-cli.exe ./cmd/agentink-cli
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path desktop/tauri/Cargo.toml
-    install -m755 desktop/tauri/target/release/agentink-tauri.exe .artifacts/bin/windows/
-    install -m755 installer/common/install-release.sh .artifacts/release/windows/
+    install -m755 desktop/tauri/target/release/agentink-tauri.exe {{art_bin}}/windows/
+    install -m755 installer/common/install-release.sh {{art_release}}/windows/
 
 # Install the release binaries for this machine's platform into ~/.local/bin.
 [linux]
 install-release:
-    bash installer/common/install-release.sh .artifacts/bin/linux/ubuntu
+    bash installer/common/install-release.sh {{art_bin}}/linux/ubuntu
 [macos]
 install-release:
-    bash installer/common/install-release.sh .artifacts/bin/mac
+    bash installer/common/install-release.sh {{art_bin}}/mac
 [windows]
 install-release:
-    bash installer/common/install-release.sh .artifacts/bin/windows
+    bash installer/common/install-release.sh {{art_bin}}/windows
 
 # Upgrade the OpenShell CLI to the latest stable release (checksum-verified, never a prerelease).
 openshell-upgrade:

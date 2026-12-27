@@ -31,7 +31,8 @@ application the owner runs. The Tauri build also pulls a Rust toolchain into the
 6. **`.artifacts/` has two folders:** `.artifacts/bin/<os>/<distro>` holds the plain binaries (`agentink`,
    `agentinkd`, `agentink-cli`; `.exe` and `agentink-tauri` on Windows and macOS) and `.artifacts/release/<os>/<distro>`
    holds what is distributed: packages, `install.sh` or `install-release.sh`, and `SHA256SUMS`. The former
-   `packages/` and `install/` folders are gone.
+   `packages/` and `install/` folders are gone. The folder set is defined once in `installer/common/layout.sh`
+   and read by the `justfile` and every build script; `just artifacts-clean` deletes files and keeps folders.
 7. **macOS and Windows are not moved.** The Wails shell exists for Linux only (`main_linux.go`), so
    `release-mac` and `release-windows` keep building the Tauri shell. They are run by name on those systems and
    are not part of any aggregate or automatic build (ADR 0055). A Wails shell for them is a separate decision.

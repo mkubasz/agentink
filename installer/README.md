@@ -14,5 +14,21 @@ one target uses live in `common/`.
 | `windows/` | native packaging notes | release binaries only, see `windows/README.md` |
 
 Target architecture is `amd64` today (`linux/build.sh` refuses other hosts).
-Distribution output lands in `.artifacts/<kind>/<os>/<distro>`: `bin/` holds the plain binaries, `release/` the packages and installer scripts (ADR 0056).
+Distribution output lands in `.artifacts/`, with this fixed set of folders (ADR 0056):
+
+```text
+.artifacts/
+├── bin/                  plain binaries: agentink, agentinkd, agentink-cli (.exe on Windows)
+│   ├── linux/ubuntu/
+│   ├── linux/archlinux/
+│   ├── mac/
+│   └── windows/
+└── release/              what is distributed: packages, install.sh, SHA256SUMS
+    ├── linux/ubuntu/
+    ├── linux/archlinux/
+    ├── mac/
+    └── windows/
+```
+
+The layout is defined once in `common/layout.sh` (`ART_DIR`, `ART_BIN`, `ART_RELEASE`, `ART_PLATFORMS`, `art_dirs`, `art_clean`). `linux/build.sh`, `linux/archlinux/build.sh` and the `justfile` all read it, so never spell an `.artifacts` path by hand. `just artifacts-dirs` creates the folders; `just artifacts-clean` deletes the files and keeps the folders.
 See `docs/architecture/installers.md` and ADR 0023.

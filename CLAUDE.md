@@ -76,6 +76,11 @@
   built on request only: never call `gpui-build` or `tauri-build` from an aggregate
   recipe, a dependency or an automatic rebuild, and never rebuild them after a change
   unless the owner names them.
+- **Release artifacts (ADR 0056):** `.artifacts/` has a fixed set of folders, defined once in
+  `installer/common/layout.sh` and read by the `justfile` and the installer scripts: `bin/<platform>`
+  (plain binaries) and `release/<platform>` (packages, `install.sh`, `SHA256SUMS`), with `<platform>` one of
+  `linux/ubuntu`, `linux/archlinux`, `mac`, `windows`. Never write a hand-spelled `.artifacts` path; use the
+  `art_bin`/`art_release` just variables or source `layout.sh`. `just artifacts-clean` removes files, not folders.
 - **Work:** TDD, one slice at a time, Conventional Commits, an ADR and a
   licence entry in `ACKNOWLEDGMENTS.md` for every new dependency, and an ADR
   for every decision that is expensive to reverse.

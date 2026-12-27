@@ -2,11 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ $(uname -sm) == "Linux x86_64" ]] || { printf 'Requires Linux amd64\n' >&2; exit 1; }
-art=$PWD/.artifacts
-out=$art/release/linux/ubuntu
-bin=$art/bin/linux/ubuntu
+source installer/common/layout.sh
+out=$PWD/$ART_RELEASE/linux/ubuntu
+bin=$PWD/$ART_BIN/linux/ubuntu
 src=$PWD/installer/linux
-mkdir -p "$out" "$bin"
+art_dirs
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 version=${VERSION:-$(tr -d '[:space:]' < VERSION)}
@@ -71,5 +71,5 @@ sed -e "s/@FILE@/$archive/g" -e "s/@SHA@/$(sha256sum "$archive" | cut -d' ' -f1)
 chmod 755 install.sh
 sha256sum install.sh "$archive" "$base.AppImage" "${name}_${version}_amd64.deb" > SHA256SUMS
 
-# The plain binaries go to .artifacts/bin; packages and the installer script stay in .artifacts/release.
+# The plain binaries go to $ART_BIN; packages and the installer script stay in $ART_RELEASE.
 install -m 755 "$release/agentink-cli" "$release/agentinkd" "$release/agentink" "$bin/"
