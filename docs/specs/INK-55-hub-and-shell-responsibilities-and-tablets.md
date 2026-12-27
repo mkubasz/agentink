@@ -167,18 +167,18 @@ One round. The recommended answer is first.
 Phase 0 is design (this spec, ADR 0058, the architecture note). Follow-up specs, each opened after the owner's
 answers, each small enough to build alone:
 
-1. **INK-56 Remote connection** (hub): authenticated TCP listener, `client` device kind, route set, TLS notes,
+1. **INK-59 Remote connection** (hub): authenticated TCP listener, `client` device kind, route set, TLS notes,
    tests for 401 without token, 404 for socket-only routes, revocation. *Gate:* `go test`, `just gate`.
-2. **INK-57 SSE resume** (hub): ids on frames, replay window, `Last-Event-ID`, a UI test that survives a
+2. **INK-60 SSE resume** (hub): ids on frames, replay window, `Last-Event-ID`, a UI test that survives a
    dropped stream. *Gate:* `just race`.
-3. **INK-58 Connections in the shell**: connection profiles, keychain storage, a proxy that targets either
+3. **INK-61 Connections in the shell**: connection profiles, keychain storage, a proxy that targets either
    `web.sock` or a remote URL, a "which hub" indicator in the UI. Works on desktop first (remote workstation).
    *Gate:* desktop run against a remote hub over Tailscale.
-4. **INK-59 Tablet spike**: Wails mobile on one iPad and one Android tablet with the exit criteria in section 4.
+4. **INK-62 Tablet spike**: Wails mobile on one iPad and one Android tablet with the exit criteria in section 4.
    *Gate (devices):* started by the owner on real devices, never green from a simulator alone.
-5. **INK-60 Offline answers** (only after INK-59): outbox in the shell, idempotency keys end to end.
+5. **INK-63 Offline answers** (only after INK-62): outbox in the shell, idempotency keys end to end.
 
-Order: INK-54, then INK-56 and INK-57 in parallel, then INK-58, INK-59, INK-60.
+Order: INK-54, then INK-59 and INK-60 in parallel, then INK-61, INK-62, INK-63.
 
 ## Gate rows
 

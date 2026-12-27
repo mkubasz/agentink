@@ -39,7 +39,7 @@ Alternatives considered:
 - *Embed the hub in the shell process.* Rejected: no crash isolation, a mission dies with the window,
   impossible on iOS, DuckDB and Typst would ship in every client.
 - *A local replica or projections on the tablet.* Rejected: two writers or a replication protocol, for an
-  offline use case nobody asked for. An answer outbox (INK-60) covers the real need.
+  offline use case nobody asked for. An answer outbox (INK-63) covers the real need.
 - *A thin hub with client-side rules.* Rejected: rules must be identical for every client, and handwriting is
   untrusted data that is checked in one place.
 - *mTLS or OIDC for remote auth.* Kept as options (INK-55 Q3); device tokens reuse what exists.

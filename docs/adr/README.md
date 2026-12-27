@@ -42,6 +42,10 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0040](0040-local-go-quality-tools.md) | Repository-local Go quality tools | proposed |
 | [0041](0041-tauri-sidecar.md) | Tauri 2 shell and bundled Go hub | proposed |
 | [0042](0042-linux-installers.md) | Linux packages and service ownership | proposed |
+| [0057](0057-desktop-shell-hosts-the-ui-and-proxies-the-hub-api.md) | The desktop shell hosts the UI and proxies the hub API | proposed |
+| [0058](0058-hub-stays-the-single-writer-shells-are-clients-local-or-remote.md) | The hub stays the single writer; shells are local or remote clients | proposed |
+| [0059](0059-kmp-android-ios-client-foundation.md) | Kotlin Multiplatform, Android and iOS client foundation under `mobile/` | proposed |
+| [0060](0060-tablet-only-adaptive-navigation-shell.md) | Tablet-only (`>= 7"`) adaptive navigation shell for Android | accepted |
 
 ## Template
 

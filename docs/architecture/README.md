@@ -19,4 +19,5 @@ One note per subsystem. The overview is in [`../summary/technical.md`](../summar
 | [`profiles`](profiles.md) | INK-49 | designed |
 | [`installers`](installers.md), [`desktop-requirements`](desktop-requirements.md) | Packaging, libraries, data paths | shipped |
 | [`desktop-shell-and-hub`](desktop-shell-and-hub.md) | The shell hosts the UI and proxies the API; the hub is the single writer; local and remote modes, tablets | proposed (INK-54, INK-55) |
+| [`mobile-kmp-foundation`](mobile-kmp-foundation.md) | The `mobile/` workspace: KMP core, Android tablet shell, iPad skeleton | foundation shipped, UI is a draft |
 | [`diagrams/`](diagrams/README.md) | Every diagram, Mermaid and Excalidraw | |
