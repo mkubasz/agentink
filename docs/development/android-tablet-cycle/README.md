@@ -31,9 +31,9 @@ The iPad half (SwiftPM, XcodeGen, Xcode) needs macOS and is not covered here.
 | Develop in the IDE | `studio mobile/` | Opens the Gradle workspace; Run and *Apply Changes* work as usual |
 | Develop from the CLI | `just mobile-android-watch` | Gradle continuous build: reinstalls the debug app on every source change |
 | Tablet emulator | `just mobile-avd-create`, then `just mobile-emulator` | `pixel_tablet`, API 35, x86_64, GPU auto, boots in the background |
-| Build, install, launch | `just mobile-android-run` | `:androidApp:installDebug` then starts `dev.agentink.mobile/.MainActivity` |
+| Build, install, launch | `just mobile-android-run` | `:android:app:installDebug` then starts `dev.agentink.mobile/.MainActivity` |
 | Unit tests | `just mobile-android-test` | All modules' JVM and Robolectric tests (7, 10 and 13 inch breakpoints) and `assembleDebug` |
-| KMP core tests | `just mobile-shared-test` | `:shared` tests on the host JVM; plus macOS native tests when run on a Mac |
+| KMP core tests | `just mobile-shared-test` | `:core` tests on the host JVM; plus macOS native tests when run on a Mac |
 | Instrumented tests | `just mobile-android-instrumented` | `connectedDebugAndroidTest` on the attached tablet or the emulator |
 | Logs | `just mobile-android-logcat` | `adb logcat` filtered to the app's process |
 | Look at it | `just mobile-android-screenshot` | Writes a PNG to `.bin/mobile/` and prints the path |

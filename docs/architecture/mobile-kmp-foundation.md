@@ -10,42 +10,35 @@
 ## Overview
 
 `mobile/` is a single unified Gradle workspace (`9.9.2`, JDK 25 daemon via Foojay) containing:
-1. A Kotlin Multiplatform (`:shared`) core compiled for Android (`com.android.kotlin.multiplatform.library`), Apple (`iosArm64`, `iosSimulatorArm64`, `macosArm64`), and Linux (`linuxArm64`).
-2. Modular Android Jetpack Compose + BOOX/tablet provider modules (`:androidApp`, `:providers:*`, `:ui:components`).
-3. A modular iPad SwiftUI app built with XcodeGen (`mobile/iosApp/project.yml`) and a local Swift Package (`mobile/iosApp/Packages/AgentInk/Package.swift`) that consumes `Shared.xcframework` generated via SKIE.
+1. A Kotlin Multiplatform (`:core`) core compiled for Android (`com.android.kotlin.multiplatform.library`), Apple (`iosArm64`, `iosSimulatorArm64`, `macosArm64`), and Linux (`linuxArm64`).
+2. Modular Android Jetpack Compose + BOOX/tablet provider modules (`:android:app`, `:providers:*`, `:ui:components`).
+3. A modular iPad SwiftUI app built with XcodeGen (`mobile/ios/project.yml`) and a local Swift Package (`mobile/ios/Packages/AgentInk/Package.swift`) that consumes `Shared.xcframework` generated via SKIE.
 
 All mobile clients communicate with `inkd` strictly over its documented HTTP API (`/v1/*`, `/healthz/live`) — never through direct event-log or filesystem access.
 
 ## Module & Dependency Graph
 
+Layout (2026-12-27): three top-level groups, `core/` (the part shared by every client), `android/` and `ios/`,
+with the build tooling beside them. Gradle project paths equal the directories.
+
 ```
 mobile/
-├── build-logic/                     # Composite build: reusable Gradle convention plugins
-│   └── convention/
-│       ├── agentink.kmp.library
-│       ├── agentink.android.application
-│       ├── agentink.android.library
-│       └── agentink.android.compose
-├── gradle/
-│   ├── libs.versions.toml           # Single source of truth for all KMP + Android versions
-│   ├── gradle-daemon-jvm.properties # Pinned JDK 25 daemon via Foojay
-│   └── wrapper/                     # SHA-256 verified Gradle 9.9.2 wrapper
-├── shared/                          # KMP library (dev.agentink.shared)
+├── core/                            # :core  KMP library (dev.agentink.shared), the shared part
 │   └── src/
-│       ├── commonMain/              # HubStatus DTO, HubClient, HubConfig, AgentInkApiFacade
+│       ├── commonMain/              # HubStatus DTO, HubClient, HubConfig, AgentInkApiFacade, SwiftFacade
 │       ├── commonTest/              # Serialization & client unit tests
 │       ├── androidMain/             # OkHttp Ktor engine
 │       ├── appleMain/               # Darwin Ktor engine (no URLCache/cookies/credentials)
 │       ├── appleTest/               # PrivateRequestsTest (verifies NSURLCache stays empty)
 │       └── linuxMain/               # CIO Ktor engine
-├── providers/
-│   ├── core/                        # DeviceProfile, capability contracts (dev.agentink.mobile.providers.core)
-│   ├── tablet/                      # Generic Android tablet provider bundle
-│   └── onyx/                        # BOOX Onyx e-ink provider seam (scoped repo.boox.com ready)
-├── ui/
-│   └── components/                  # Shared Jetpack Compose primitives ("Leśny zielnik" palette)
-├── androidApp/                      # Thin Android Compose shell (dev.agentink.mobile)
-├── iosApp/                          # iPad SwiftUI shell (dev.agentink.ios)
+├── android/
+│   ├── app/                         # :android:app  thin Compose shell (dev.agentink.mobile)
+│   ├── providers/
+│   │   ├── core/                    # :android:providers:core  DeviceProfile, capability contracts
+│   │   ├── tablet/                  # :android:providers:tablet  generic Android tablet provider
+│   │   └── onyx/                    # :android:providers:onyx  BOOX Onyx e-ink seam (scoped repo.boox.com)
+│   └── ui/components/               # :android:ui:components  Compose primitives ("Leśny zielnik" palette)
+├── ios/                             # iPad SwiftUI shell (dev.agentink.ios), built on macOS only
 │   ├── project.yml                  # Declarative XcodeGen manifest (no .xcodeproj in git)
 │   ├── build-shared-framework.sh    # Clean-env (env -i) Gradle bridge invoked by Xcode / just
 │   ├── App/                         # Thin SwiftUI @main entry + Info.plist
@@ -55,19 +48,28 @@ mobile/
 │       ├── Frameworks/Shared.xcframework/Info.plist   # Tracked manifest; slices gitignored
 │       ├── Sources/{ProvidersCore,ProvidersTablet,UIComponents,HubConnection}/
 │       └── Tests/{ProvidersCoreTests,ProvidersTabletTests,UIComponentsTests,HubConnectionTests}/
+├── build-logic/                     # Composite build: reusable Gradle convention plugins
+│   └── convention/                  # agentink.kmp.library, .android.application, .android.library, .android.compose
+├── gradle/                          # libs.versions.toml (single source of versions), daemon JVM, wrapper 9.9.2
+├── scripts/android-dev.sh           # Android develop/build/test/run cycle (Linux and macOS)
 └── xcode-stand-in.sh                # Command-Line-Tools-only macOS stand-in for KMP macOS tests
 ```
 
 ### Dependency Rules
-- `:shared` depends on **no** Android UI or provider modules; it owns pure multiplatform networking, contracts, and domain logic (`commonMain`).
-- `:providers:tablet` and `:providers:onyx` depend only on `:providers:core`.
-- `:ui:components` depends only on Compose/Material3 (no `:providers:onyx` or `:shared` network coupling).
-- `:androidApp` wires `:shared`, `:providers:*`, and `:ui:components`.
-- In SwiftPM (`Packages/AgentInk/Package.swift`), only modules that talk to the KMP core (e.g., `HubConnection`) declare `"Shared"` as a dependency, automatically receiving `-Xlinker -dead_strip`.
+- `:core` depends on **no** Android UI or provider module; it owns multiplatform networking, contracts, and domain
+  logic (`commonMain`). Both `android/` and `ios/` depend on `core/`, never the other way round, and `android/`
+  and `ios/` never depend on each other.
+- `:android:providers:tablet` and `:android:providers:onyx` depend only on `:android:providers:core`.
+- `:android:ui:components` depends only on Compose/Material3 (no providers and no `:core` network coupling).
+- `:android:app` wires `:core`, `:android:providers:*` and `:android:ui:components`.
+- In SwiftPM (`ios/Packages/AgentInk/Package.swift`), only modules that talk to the KMP core (e.g.,
+  `HubConnection`) declare `"Shared"` as a dependency, automatically receiving `-Xlinker -dead_strip`.
+- The Swift framework keeps the name `Shared` and the Kotlin package stays `dev.agentink.shared`, so the Swift
+  sources did not change when the directory became `core/`.
 
 ## Android Tablet Navigation & Adaptive Shell (`>= 7"`, `sw600dp+`)
 
-Per [ADR 0060](../adr/0060-tablet-only-adaptive-navigation-shell.md) and [INK-57](../specs/archive/INK-57-tablet-navigation-menu-and-shell-draft.md), `:androidApp` targets tablets **7 inches and larger only** (`requiresSmallestWidthDp="600"` in `AndroidManifest.xml`, no phone bottom navigation bar).
+Per [ADR 0060](../adr/0060-tablet-only-adaptive-navigation-shell.md) and [INK-57](../specs/archive/INK-57-tablet-navigation-menu-and-shell-draft.md), `:android:app` targets tablets **7 inches and larger only** (`requiresSmallestWidthDp="600"` in `AndroidManifest.xml`, no phone bottom navigation bar).
 
 - **Adaptive width classes (`TabletWindowClass` in `:ui:components`):**
   - **Medium (`600dp – 839dp`, 7"–8" tablets):** compact vertical `TabletNavigationRail` (`92dp`, font-scale aware) + single-pane workspace.
@@ -84,11 +86,11 @@ Per [ADR 0060](../adr/0060-tablet-only-adaptive-navigation-shell.md) and [INK-57
 ## Safety & Privacy Invariants
 
 1. **No unhandled Kotlin exceptions across the Swift boundary (`checkSwiftErrors`).**
-   Every `KotlinNativeCompile` task depends on `:shared:checkSwiftErrors`, which inspects the public Swift facade (`SwiftFacade.kt`) and fails the build if any public function or constructor omits `@Throws(Throwable::class)`.
+   Every `KotlinNativeCompile` task depends on `:core:checkSwiftErrors`, which inspects the public Swift facade (`SwiftFacade.kt`) and fails the build if any public function or constructor omits `@Throws(Throwable::class)`.
 2. **No Apple HTTP disk cache / cookie / credential persistence (`HttpEngine.apple.kt`).**
    The Darwin Ktor engine configures `NSURLSessionConfiguration` with `urlCache = null`, `NSURLRequestReloadIgnoringLocalAndRemoteCacheData`, `httpCookieStorage = null`, `httpShouldSetCookies = false`, and `urlCredentialStorage = null`. `PrivateRequestsTest` verifies against a real local loopback HTTP server that an ordinary `NSURLSession.sharedSession` request populates `NSURLCache`, while `HubClient` leaves `NSURLCache` clean.
 3. **SKIE telemetry disabled.**
-   `skie { analytics { enabled = false; disableUpload = true } }` is enforced in `:shared/build.gradle.kts`.
+   `skie { analytics { enabled = false; disableUpload = true } }` is enforced in `:core/build.gradle.kts`.
 4. **Scoped external Maven repositories.**
    `settings.gradle.kts` enforces `RepositoriesMode.FAIL_ON_PROJECT_REPOS` and restricts `repo.boox.com` (`com.onyx.android.sdk`, `com.tencent:mmkv`, `pub.devrel:easypermissions`) and `maven.ghostscript.com` (`com.artifex.mupdf`) via `content { ... }` filters.
 
@@ -98,10 +100,10 @@ Per [ADR 0060](../adr/0060-tablet-only-adaptive-navigation-shell.md) and [INK-57
 
 | Recipe | Purpose | Host Requirements |
 |---|---|---|
-| `just mobile-shared-test` | Runs KMP `:shared` unit tests (Android host JVM + macOS native with Darwin `PrivateRequestsTest`) | JDK 25 (Android Studio JBR) + macOS CLT (`xcode-stand-in.sh` auto-used when Xcode.app is absent) |
-| `just mobile-android-test` | Runs all Android unit tests (`:providers:*`, `:ui:components`, `:androidApp`) and compiles debug APK | JDK 25 + Android SDK (`android-37.2`) |
+| `just mobile-shared-test` | Runs KMP `:core` unit tests (Android host JVM + macOS native with Darwin `PrivateRequestsTest`) | JDK 25 (Android Studio JBR) + macOS CLT (`xcode-stand-in.sh` auto-used when Xcode.app is absent) |
+| `just mobile-android-test` | Runs all Android unit tests (`:providers:*`, `:ui:components`, `:android:app`) and compiles debug APK | JDK 25 + Android SDK (`android-37.2`) |
 | `just mobile-shared-framework [platform] [config]` | Builds & installs `Shared.xcframework` slice (`macosx`, `iphonesimulator`, or `iphoneos`) | JDK 25 + macOS CLT (for `macosx`) or Xcode (for iOS slices) |
 | `just mobile-ios-test` | Builds macOS `Shared.xcframework` slice and runs `swift test` across all SwiftPM modules | JDK 25 + macOS CLT (`swift`) |
-| `just mobile-ios-generate` | Generates `mobile/iosApp/AgentInk.xcodeproj` from `project.yml` | `xcodegen` |
+| `just mobile-ios-generate` | Generates `mobile/ios/AgentInk.xcodeproj` from `project.yml` | `xcodegen` |
 | `just mobile-ios-build` | Generates project and builds iPad Simulator scheme | Full `Xcode.app` + `xcodegen` |
 | `just mobile-check` | Runs `mobile-shared-test`, `mobile-android-test`, and `mobile-ios-test` end-to-end | JDK 25 + Android SDK + macOS CLT |

@@ -186,7 +186,7 @@ cmd_emulator_stop() {
   rm -f "$out/emulator.pid"
 }
 
-cmd_install() { setup_env; gradle :androidApp:installDebug; }
+cmd_install() { setup_env; gradle :android:app:installDebug; }
 
 cmd_run() {
   setup_env
@@ -196,7 +196,7 @@ cmd_run() {
   echo "started $activity"
 }
 
-cmd_watch() { setup_env; gradle -t :androidApp:installDebug; }
+cmd_watch() { setup_env; gradle -t :android:app:installDebug; }
 
 cmd_logcat() {
   setup_env
@@ -220,20 +220,20 @@ cmd_reverse() { # let the tablet reach a hub listening on the workstation's loop
 
 cmd_test() {
   setup_env
-  gradle :providers:core:testDebugUnitTest :providers:tablet:testDebugUnitTest :providers:onyx:testDebugUnitTest \
-    :ui:components:testDebugUnitTest :androidApp:testDebugUnitTest :androidApp:assembleDebug
+  gradle :android:providers:core:testDebugUnitTest :android:providers:tablet:testDebugUnitTest :android:providers:onyx:testDebugUnitTest \
+    :android:ui:components:testDebugUnitTest :android:app:testDebugUnitTest :android:app:assembleDebug
 }
 
 cmd_shared_test() {
   setup_env
   if [ "$(uname -s)" = "Darwin" ]; then
-    gradle :shared:checkSwiftErrors :shared:testAndroidHostTest :shared:macosArm64Test
+    gradle :core:checkSwiftErrors :core:testAndroidHostTest :core:macosArm64Test
   else
-    gradle :shared:checkSwiftErrors :shared:testAndroidHostTest
+    gradle :core:checkSwiftErrors :core:testAndroidHostTest
   fi
 }
 
-cmd_instrumented() { setup_env; adb get-state >/dev/null 2>&1 || die "no device or emulator"; gradle :androidApp:connectedDebugAndroidTest; }
+cmd_instrumented() { setup_env; adb get-state >/dev/null 2>&1 || die "no device or emulator"; gradle :android:app:connectedDebugAndroidTest; }
 
 sub="${1:-help}"; shift || true
 case "$sub" in

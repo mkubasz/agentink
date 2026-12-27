@@ -105,7 +105,7 @@ for (configuration in listOf("debug", "release")) {
             from(layout.buildDirectory.dir("bin/$target/${configuration}Framework")) {
                 include("Shared.framework/**")
             }
-            into(rootDir.resolve("iosApp/Packages/AgentInk/Frameworks/Shared.xcframework/$slice"))
+            into(rootDir.resolve("ios/Packages/AgentInk/Frameworks/Shared.xcframework/$slice"))
         }
     }
 }

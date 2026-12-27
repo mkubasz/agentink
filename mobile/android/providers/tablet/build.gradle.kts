@@ -7,7 +7,7 @@ android {
 }
 
 dependencies {
-    implementation(projects.providers.core)
+    implementation(projects.android.providers.core)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.core)
 

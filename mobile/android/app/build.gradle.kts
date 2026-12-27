@@ -14,11 +14,11 @@ android {
 }
 
 dependencies {
-    implementation(projects.shared)
-    implementation(projects.providers.core)
-    implementation(projects.providers.tablet)
-    implementation(projects.providers.onyx)
-    implementation(projects.ui.components)
+    implementation(projects.core)
+    implementation(projects.android.providers.core)
+    implementation(projects.android.providers.tablet)
+    implementation(projects.android.providers.onyx)
+    implementation(projects.android.ui.components)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

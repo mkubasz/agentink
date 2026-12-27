@@ -41,9 +41,9 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 rootProject.name = "AgentInkMobile"
 
-include(":shared")
-include(":providers:core")
-include(":providers:tablet")
-include(":providers:onyx")
-include(":ui:components")
-include(":androidApp")
+include(":core")
+include(":android:app")
+include(":android:providers:core")
+include(":android:providers:tablet")
+include(":android:providers:onyx")
+include(":android:ui:components")

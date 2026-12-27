@@ -828,7 +828,7 @@ mobile-android-screenshot:
 mobile-android-reverse port:
     mobile/scripts/android-dev.sh reverse {{port}}
 
-# Run KMP :shared unit tests (Android host JVM; macOS native too when run on a Mac).
+# Run KMP :core unit tests (Android host JVM; macOS native too when run on a Mac).
 mobile-shared-test:
     mobile/scripts/android-dev.sh shared-test
 
@@ -853,19 +853,19 @@ mobile-shared-framework platform="macosx" configuration="Debug":
         standin="$(mktemp -d /private/tmp/agentink-xcode.XXXXXX)"
         export DEVELOPER_DIR="$(mobile/xcode-stand-in.sh "$standin")"
     fi
-    mobile/iosApp/build-shared-framework.sh "{{configuration}}" "{{platform}}"
+    mobile/ios/build-shared-framework.sh "{{configuration}}" "{{platform}}"
 
 # Run all SwiftPM module tests (macOS only).
 mobile-ios-test *args: (mobile-shared-framework "macosx" "Debug")
-    swift test --package-path mobile/iosApp/Packages/AgentInk {{args}}
+    swift test --package-path mobile/ios/Packages/AgentInk {{args}}
 
-# Generate mobile/iosApp/AgentInk.xcodeproj from project.yml (macOS, needs xcodegen).
+# Generate mobile/ios/AgentInk.xcodeproj from project.yml (macOS, needs xcodegen).
 mobile-ios-generate:
-    cd mobile/iosApp && xcodegen generate
+    cd mobile/ios && xcodegen generate
 
 # Generate the Xcode project and build the iPad Simulator app (macOS, needs Xcode.app and xcodegen).
 mobile-ios-build: mobile-ios-generate
-    cd mobile/iosApp && xcodebuild -project AgentInk.xcodeproj -scheme AgentInk -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/DerivedData ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
+    cd mobile/ios && xcodebuild -project AgentInk.xcodeproj -scheme AgentInk -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/DerivedData ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
 
 # Everything that can run on this host: KMP shared and Android always, SwiftPM only on macOS.
 mobile-check: mobile-shared-test mobile-android-test

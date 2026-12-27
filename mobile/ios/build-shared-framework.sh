@@ -37,4 +37,4 @@ if [ -n "${ANDROID_SDK_ROOT:-}" ]; then
   clean_env+=("ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT")
 fi
 
-env -i "${clean_env[@]}" "$gradle_root/gradlew" -p "$gradle_root" ":shared:install${variant}Framework$target" --console=plain --quiet
+env -i "${clean_env[@]}" "$gradle_root/gradlew" -p "$gradle_root" ":core:install${variant}Framework$target" --console=plain --quiet

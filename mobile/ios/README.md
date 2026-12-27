@@ -1,4 +1,4 @@
-# AgentInk iPad App (`mobile/iosApp`)
+# AgentInk iPad App (`mobile/ios`)
 
 Native SwiftUI iPad client backed by the shared Kotlin Multiplatform core (`mobile/shared`) via
 SKIE and `Shared.xcframework`.
@@ -24,7 +24,7 @@ SKIE and `Shared.xcframework`.
 
 | Command | Description |
 |---|---|
-| `just mobile-shared-test` | Run KMP `:shared` tests (Android host JVM + macOS native + Darwin `PrivateRequestsTest`) |
+| `just mobile-shared-test` | Run KMP `:core` tests (Android host JVM + macOS native + Darwin `PrivateRequestsTest`) |
 | `just mobile-shared-framework [platform] [config]` | Build and install `Shared.xcframework` slice (`macosx`, `iphonesimulator`, `iphoneos`) |
 | `just mobile-ios-test` | Build `macosx` slice of `Shared.xcframework` and run `swift test` across all SwiftPM modules |
 | `just mobile-ios-generate` | Generate `AgentInk.xcodeproj` via `xcodegen` |

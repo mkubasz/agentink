@@ -95,3 +95,9 @@ the legacy split and shims.
 - AgentInk remains completely independent of `unbrainrot-app` (ADR 0011): zero shared build
   artifacts or code imports; mobile clients speak exclusively to `inkd`'s documented HTTP API.
 - Third-party Gradle/Android/KMP dependencies are recorded in `ACKNOWLEDGMENTS.md`.
+
+## Layout update (2026-12-27)
+After the import the directories were regrouped as `mobile/core` (was `shared`), `mobile/android/{app,providers,ui}`
+(was `androidApp`, `providers`, `ui`) and `mobile/ios` (was `iosApp`); Gradle paths now equal the directories
+(`:core`, `:android:app`, `:android:providers:*`, `:android:ui:components`). The decisions above are unchanged;
+the module names in the text are the old ones. See `docs/architecture/mobile-kmp-foundation.md` for the current tree.
