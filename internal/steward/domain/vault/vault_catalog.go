@@ -1,9 +1,10 @@
-package domain
+package vault
 
 import (
 	"maps"
 	"strings"
-	"time"
+
+	"github.com/mkubasz/agentink/internal/steward/domain/provider"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
@@ -12,17 +13,17 @@ import (
 // cheap local CLI providers (Claude Haiku, Antigravity Carbon Low, Pi, Codex)
 // and lightweight HTTP API providers (OpenRouter, Cloudflare Workers AI,
 // Gemini OpenAI-compat, OpenAI Nano, local LM Studio).
-func DefaultProviders() []ProviderConfig {
+func DefaultProviders() []provider.Config {
 	return append(defaultCLIProviders(), defaultOpenAIProviders()...)
 }
 
-func defaultCLIProviders() []ProviderConfig {
-	return []ProviderConfig{
+func defaultCLIProviders() []provider.Config {
+	return []provider.Config{
 		{
 			ID:          "claude-cli",
 			Label:       "Claude Code CLI (Haiku)",
 			Kind:        api.ProviderKindCLI,
-			CLIDialect:  DialectClaude,
+			CLIDialect:  provider.DialectClaude,
 			Description: "Local Claude CLI with cheap Haiku model and isolated ~/.claude settings folder.",
 			Binary:      "claude",
 			ConfigDir:   "~/.claude",
@@ -36,7 +37,7 @@ func defaultCLIProviders() []ProviderConfig {
 			ID:          "agy-cli",
 			Label:       "Antigravity / Google CLI",
 			Kind:        api.ProviderKindCLI,
-			CLIDialect:  DialectAgy,
+			CLIDialect:  provider.DialectAgy,
 			Description: "Local Antigravity CLI with cheapest Google Gemini model and isolated settings.",
 			Binary:      "agy",
 			ConfigDir:   "~/.gemini/antigravity-cli",
@@ -56,7 +57,7 @@ func defaultCLIProviders() []ProviderConfig {
 			ID:          "pi-cli",
 			Label:       "Pi Coding Agent CLI",
 			Kind:        api.ProviderKindCLI,
-			CLIDialect:  DialectPi,
+			CLIDialect:  provider.DialectPi,
 			Description: "Local Pi CLI as an alternative Gemini/multi-provider runner with ~/.pi/agent config folder.",
 			Binary:      "pi",
 			ConfigDir:   "~/.pi/agent",
@@ -75,7 +76,7 @@ func defaultCLIProviders() []ProviderConfig {
 			ID:          "codex-cli",
 			Label:       "Codex CLI",
 			Kind:        api.ProviderKindCLI,
-			CLIDialect:  DialectCodex,
+			CLIDialect:  provider.DialectCodex,
 			Description: "Local OpenAI Codex CLI with its own ~/.codex config folder.",
 			Binary:      "codex",
 			ConfigDir:   "~/.codex",
@@ -87,8 +88,8 @@ func defaultCLIProviders() []ProviderConfig {
 	}
 }
 
-func defaultOpenAIProviders() []ProviderConfig {
-	return []ProviderConfig{
+func defaultOpenAIProviders() []provider.Config {
+	return []provider.Config{
 		{
 			ID:          "openrouter",
 			Label:       "OpenRouter (Ultra-Cheap API)",
@@ -159,8 +160,8 @@ func defaultOpenAIProviders() []ProviderConfig {
 	}
 }
 
-func mergeBuiltinProvider(def, saved ProviderConfig) ProviderConfig {
-	out := cloneProvider(def)
+func mergeBuiltinProvider(def, saved provider.Config) provider.Config {
+	out := provider.CloneProvider(def)
 
 	if lbl := strings.TrimSpace(saved.Label); lbl != "" {
 		out.Label = lbl
@@ -211,37 +212,7 @@ func mergeBuiltinProvider(def, saved ProviderConfig) ProviderConfig {
 	}
 
 	out.Enabled = saved.Enabled
-	out.UpdatedAt = cloneTime(saved.UpdatedAt)
+	out.UpdatedAt = provider.CloneTime(saved.UpdatedAt)
 
 	return out
-}
-
-func cloneProvider(in ProviderConfig) ProviderConfig {
-	out := in
-	if len(in.ExtraArgs) > 0 {
-		out.ExtraArgs = append([]string(nil), in.ExtraArgs...)
-	}
-
-	if len(in.Models) > 0 {
-		out.Models = append([]string(nil), in.Models...)
-	}
-
-	if len(in.Env) > 0 {
-		out.Env = make(map[string]string, len(in.Env))
-		maps.Copy(out.Env, in.Env)
-	}
-
-	out.UpdatedAt = cloneTime(in.UpdatedAt)
-
-	return out
-}
-
-func cloneTime(t *time.Time) *time.Time {
-	if t == nil {
-		return nil
-	}
-
-	c := *t
-
-	return &c
 }

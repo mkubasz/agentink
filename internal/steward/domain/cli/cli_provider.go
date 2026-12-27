@@ -1,4 +1,4 @@
-package domain
+package cli
 
 import (
 	"bytes"
@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/steward/domain/provider"
+
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -20,24 +22,24 @@ const (
 	cliStderrCap          = 1024
 )
 
-// CLIProvider executes inference through a local AI CLI binary (Claude Code,
+// Provider executes inference through a local AI CLI binary (Claude Code,
 // Antigravity CLI, Pi CLI, Codex CLI, or generic CLI) using its own
 // isolated settings directory and cheap model flags while speaking the exact
 // same StewardStreamChunk protocol as HTTP API providers.
-type CLIProvider struct {
-	cfg      ProviderConfig
+type Provider struct {
+	cfg      provider.Config
 	lookPath func(string) (string, error)
 	workDir  string
 }
 
 // NewCLIProvider builds a local CLI streaming provider adapter.
-func NewCLIProvider(cfg ProviderConfig, opts ProviderFactoryOptions) *CLIProvider {
+func NewCLIProvider(cfg provider.Config, opts provider.FactoryOptions) *Provider {
 	lp := opts.LookPath
 	if lp == nil {
-		lp = defaultLookPath
+		lp = provider.DefaultLookPath
 	}
 
-	return &CLIProvider{
+	return &Provider{
 		cfg:      cfg,
 		lookPath: lp,
 		workDir:  opts.WorkDir,
@@ -45,21 +47,21 @@ func NewCLIProvider(cfg ProviderConfig, opts ProviderFactoryOptions) *CLIProvide
 }
 
 // ID returns the provider's registry id.
-func (p *CLIProvider) ID() string { return p.cfg.ID }
+func (p *Provider) ID() string { return p.cfg.ID }
 
 // Kind returns "cli".
-func (p *CLIProvider) Kind() string { return api.ProviderKindCLI }
+func (p *Provider) Kind() string { return api.ProviderKindCLI }
 
 // StreamChat spawns the configured local CLI in non-interactive streaming mode,
 // pipes live prose deltas, and parses fenced steward-tool JSON blocks into
 // normalized tool_use_start / tool_use_end events.
-func (p *CLIProvider) StreamChat(
+func (p *Provider) StreamChat(
 	ctx context.Context,
-	req ChatRequest,
+	req provider.ChatRequest,
 	emit func(api.StewardStreamChunk) error,
 ) error {
 	if len(req.Messages) == 0 {
-		return ErrEmptyMessages
+		return provider.ErrEmptyMessages
 	}
 
 	binPath, err := p.resolveBinary()
@@ -70,7 +72,7 @@ func (p *CLIProvider) StreamChat(
 	prompt := BuildCLIPromptEnvelope(req)
 	args := p.buildArgs(req, prompt)
 
-	runCtx, cancel := context.WithTimeout(ctx, defaultRequestTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, provider.DefaultRequestTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(context.Background(), binPath, args...) //nolint:gosec // operator-configured local CLI binary; lifecycle managed via -pgid teardown
@@ -97,7 +99,7 @@ func (p *CLIProvider) StreamChat(
 		_ = stdoutR.Close()
 		_ = stdoutW.Close()
 
-		return fmt.Errorf("%w: start %s: %w", ErrUpstreamFailed, p.cfg.Binary, err)
+		return fmt.Errorf("%w: start %s: %w", provider.ErrUpstreamFailed, p.cfg.Binary, err)
 	}
 
 	_ = stdoutW.Close()
@@ -157,14 +159,14 @@ func (p *CLIProvider) StreamChat(
 			errText = waitErr.Error()
 		}
 
-		return fmt.Errorf("%w: %s exited: %s", ErrUpstreamFailed, p.cfg.Binary, errText)
+		return fmt.Errorf("%w: %s exited: %s", provider.ErrUpstreamFailed, p.cfg.Binary, errText)
 	}
 
-	return emit(api.StewardStreamChunk{Type: chunkDone, SessionMode: SessionModeOneshot})
+	return emit(api.StewardStreamChunk{Type: provider.ChunkDone, SessionMode: provider.SessionModeOneshot})
 }
 
 // TestConnection verifies the CLI binary (and optional live ping).
-func (p *CLIProvider) TestConnection(ctx context.Context, model string, ping bool) TestResult {
+func (p *Provider) TestConnection(ctx context.Context, model string, ping bool) provider.TestResult {
 	start := time.Now()
 
 	effModel := strings.TrimSpace(model)
@@ -174,13 +176,13 @@ func (p *CLIProvider) TestConnection(ctx context.Context, model string, ping boo
 
 	binPath, err := p.resolveBinary()
 	if err != nil {
-		return TestResult{OK: false, Model: effModel, LatencyMS: time.Since(start).Milliseconds(), Message: err.Error()}
+		return provider.TestResult{OK: false, Model: effModel, LatencyMS: time.Since(start).Milliseconds(), Message: err.Error()}
 	}
 
 	if !ping {
 		cfgHint := describeConfigDir(p.cfg.ConfigDir)
 
-		return TestResult{
+		return provider.TestResult{
 			OK:        true,
 			Model:     effModel,
 			LatencyMS: time.Since(start).Milliseconds(),
@@ -204,26 +206,26 @@ func describeConfigDir(raw string) string {
 	return " · config dir not created yet (" + raw + ")"
 }
 
-func (p *CLIProvider) pingCLI(ctx context.Context, model string, start time.Time) TestResult {
+func (p *Provider) pingCLI(ctx context.Context, model string, start time.Time) provider.TestResult {
 	tctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
 	var got strings.Builder
 
-	err := p.StreamChat(tctx, ChatRequest{
+	err := p.StreamChat(tctx, provider.ChatRequest{
 		Model:        model,
 		Effort:       p.cfg.Effort,
 		SystemPrompt: "Reply with only: OK",
-		Messages:     []api.StewardMessage{{Role: roleUser, Content: "Reply with OK"}},
+		Messages:     []api.StewardMessage{{Role: provider.RoleUser, Content: "Reply with OK"}},
 	}, func(ch api.StewardStreamChunk) error {
-		if ch.Type == chunkTextDelta {
+		if ch.Type == provider.ChunkTextDelta {
 			got.WriteString(ch.Text)
 		}
 
 		return nil
 	})
 	if err != nil {
-		return TestResult{OK: false, Model: model, LatencyMS: time.Since(start).Milliseconds(), Message: err.Error()}
+		return provider.TestResult{OK: false, Model: model, LatencyMS: time.Since(start).Milliseconds(), Message: err.Error()}
 	}
 
 	preview := strings.TrimSpace(got.String())
@@ -231,7 +233,7 @@ func (p *CLIProvider) pingCLI(ctx context.Context, model string, start time.Time
 		preview = preview[:80] + "…"
 	}
 
-	return TestResult{
+	return provider.TestResult{
 		OK:        true,
 		Model:     model,
 		LatencyMS: time.Since(start).Milliseconds(),
@@ -239,15 +241,15 @@ func (p *CLIProvider) pingCLI(ctx context.Context, model string, start time.Time
 	}
 }
 
-func (p *CLIProvider) resolveBinary() (string, error) {
+func (p *Provider) resolveBinary() (string, error) {
 	bin := strings.TrimSpace(p.cfg.Binary)
 	if bin == "" {
-		return "", fmt.Errorf("%w: %s", ErrMissingBinary, p.cfg.ID)
+		return "", fmt.Errorf("%w: %s", provider.ErrMissingBinary, p.cfg.ID)
 	}
 
 	resolved, err := p.lookPath(bin)
 	if err != nil {
-		return "", fmt.Errorf("%w: %q not found on PATH", ErrMissingBinary, bin)
+		return "", fmt.Errorf("%w: %q not found on PATH", provider.ErrMissingBinary, bin)
 	}
 
 	return resolved, nil

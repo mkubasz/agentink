@@ -16,14 +16,16 @@ import (
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/steward/chat"
-	"github.com/mkubasz/agentink/internal/steward/domain"
+	stewardcli "github.com/mkubasz/agentink/internal/steward/domain/cli"
+	stewardprovider "github.com/mkubasz/agentink/internal/steward/domain/provider"
+	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
 )
 
 func newTestStewardMux(t *testing.T, upstream *httptest.Server) *http.ServeMux {
 	t.Helper()
 
-	vault, err := domain.OpenVault(filepath.Join(t.TempDir(), "steward.json"), func(string) (string, error) {
-		return "", domain.ErrMissingBinary
+	vault, err := stewardvault.OpenVault(filepath.Join(t.TempDir(), "steward.json"), func(string) (string, error) {
+		return "", stewardprovider.ErrMissingBinary
 	})
 	if err != nil {
 		t.Fatalf("OpenVault: %v", err)
@@ -31,7 +33,7 @@ func newTestStewardMux(t *testing.T, upstream *httptest.Server) *http.ServeMux {
 
 	h := chat.New(chat.Options{
 		Vault: vault,
-		FactoryOpts: domain.ProviderFactoryOptions{
+		FactoryOpts: stewardprovider.FactoryOptions{
 			HTTPClient: upstream.Client(),
 		},
 	})
@@ -152,7 +154,7 @@ func TestHandlerWarmSession_LifecyclePreHeader409429TestAndSelectiveInvalidation
 	assertPreHeaderBusyAndCapErrors(t, mux, mgr, holdFile)
 }
 
-func setupWarmStewardTestMux(t *testing.T) (*http.ServeMux, *domain.SessionManager, string, string) {
+func setupWarmStewardTestMux(t *testing.T) (*http.ServeMux, *stewardcli.SessionManager, string, string) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -180,23 +182,23 @@ func setupWarmStewardTestMux(t *testing.T) (*http.ServeMux, *domain.SessionManag
 			return fakeClaude, nil
 		}
 
-		return "", domain.ErrMissingBinary
+		return "", stewardprovider.ErrMissingBinary
 	}
 
-	vault, err := domain.OpenVault(filepath.Join(dir, "steward.json"), lookPath)
+	vault, err := stewardvault.OpenVault(filepath.Join(dir, "steward.json"), lookPath)
 	if err != nil {
 		t.Fatalf("OpenVault: %v", err)
 	}
 
-	mgr := domain.NewSessionManager(domain.SessionManagerOptions{
-		FactoryOpts:   domain.ProviderFactoryOptions{HTTPClient: upstream.Client(), LookPath: lookPath},
+	mgr := stewardcli.NewSessionManager(stewardcli.SessionManagerOptions{
+		FactoryOpts:   stewardprovider.FactoryOptions{HTTPClient: upstream.Client(), LookPath: lookPath},
 		MaxSessions:   4,
 		TeardownGrace: 100 * time.Millisecond,
 	})
 
 	h := chat.New(chat.Options{
 		Vault:          vault,
-		FactoryOpts:    domain.ProviderFactoryOptions{HTTPClient: upstream.Client(), LookPath: lookPath},
+		FactoryOpts:    stewardprovider.FactoryOptions{HTTPClient: upstream.Client(), LookPath: lookPath},
 		SessionManager: mgr,
 	})
 
@@ -240,7 +242,7 @@ func assertWarmPIDPreservedAcrossTestAndConfig(t *testing.T, mux *http.ServeMux)
 	}
 }
 
-func assertWarmCloseAndSwitchToHTTP(t *testing.T, mux *http.ServeMux, mgr *domain.SessionManager, upstreamURL string) {
+func assertWarmCloseAndSwitchToHTTP(t *testing.T, mux *http.ServeMux, mgr *stewardcli.SessionManager, upstreamURL string) {
 	t.Helper()
 
 	if rec := doStewardReq(t, mux, http.MethodPost, "/v1/steward/sessions/bad!/close", `{}`); rec.Code != http.StatusBadRequest {
@@ -274,7 +276,7 @@ func assertWarmCloseAndSwitchToHTTP(t *testing.T, mux *http.ServeMux, mgr *domai
 	}
 }
 
-func assertPreHeaderBusyAndCapErrors(t *testing.T, mux *http.ServeMux, mgr *domain.SessionManager, holdFile string) {
+func assertPreHeaderBusyAndCapErrors(t *testing.T, mux *http.ServeMux, mgr *stewardcli.SessionManager, holdFile string) {
 	t.Helper()
 
 	if err := os.WriteFile(holdFile, []byte("1"), 0o600); err != nil {

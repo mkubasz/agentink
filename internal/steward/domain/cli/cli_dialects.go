@@ -1,4 +1,7 @@
-package domain
+// Package cli is the CLI provider adapter of the Steward: per-dialect command
+// lines and NDJSON stream parsing, process-group handling and the warm
+// resident-session manager.
+package cli
 
 import (
 	"encoding/json"
@@ -7,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mkubasz/agentink/internal/steward/domain/provider"
+
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -14,20 +19,20 @@ const emptyMCPConfigJSON = `{"mcpServers":{}}`
 
 // SupportsResidentDialect reports whether cfg uses a CLI dialect with a
 // verified long-lived stdio protocol (ADR 0023).
-func SupportsResidentDialect(cfg ProviderConfig) bool {
+func SupportsResidentDialect(cfg provider.Config) bool {
 	if !strings.EqualFold(strings.TrimSpace(cfg.Kind), api.ProviderKindCLI) {
 		return false
 	}
 
 	switch resolveProviderDialect(cfg) {
-	case DialectClaude, DialectAgy, DialectPi:
+	case provider.DialectClaude, provider.DialectAgy, provider.DialectPi:
 		return true
 	default:
 		return false
 	}
 }
 
-func resolveProviderDialect(cfg ProviderConfig) string {
+func resolveProviderDialect(cfg provider.Config) string {
 	d := strings.ToLower(strings.TrimSpace(cfg.CLIDialect))
 	if d != "" {
 		return d
@@ -36,22 +41,22 @@ func resolveProviderDialect(cfg ProviderConfig) string {
 	return inferDialect(cfg.Binary)
 }
 
-func (p *CLIProvider) resolveDialect() string {
+func (p *Provider) resolveDialect() string {
 	return resolveProviderDialect(p.cfg)
 }
 
-func (p *CLIProvider) buildArgs(req ChatRequest, prompt string) []string {
+func (p *Provider) buildArgs(req provider.ChatRequest, prompt string) []string {
 	model := firstNonEmpty(req.Model, p.cfg.Model)
 	effort := firstNonEmpty(req.Effort, p.cfg.Effort)
 
 	switch p.resolveDialect() {
-	case DialectClaude:
+	case provider.DialectClaude:
 		return p.buildClaudeArgs(model, effort, prompt)
-	case DialectAgy:
+	case provider.DialectAgy:
 		return p.buildAgyArgs(model, effort, prompt)
-	case DialectPi:
+	case provider.DialectPi:
 		return p.buildPiArgs(model, effort, prompt)
-	case DialectCodex:
+	case provider.DialectCodex:
 		base := []string{"exec", "--json"}
 		if eff := normalizeCodexEffort(effort); eff != "" {
 			base = append(base, "-c", "model_reasoning_effort="+eff)
@@ -63,13 +68,13 @@ func (p *CLIProvider) buildArgs(req ChatRequest, prompt string) []string {
 	}
 }
 
-func (p *CLIProvider) buildClaudeArgs(model, effort, prompt string) []string {
+func (p *Provider) buildClaudeArgs(model, effort, prompt string) []string {
 	args := p.buildClaudeBaseArgs(false, model, effort)
 
 	return append(args, prompt)
 }
 
-func (p *CLIProvider) buildClaudeBaseArgs(resident bool, model, effort string) []string {
+func (p *Provider) buildClaudeBaseArgs(resident bool, model, effort string) []string {
 	args := []string{"-p"}
 	if resident {
 		args = append(args, "--input-format", "stream-json")
@@ -89,7 +94,7 @@ func (p *CLIProvider) buildClaudeBaseArgs(resident bool, model, effort string) [
 	}
 
 	args = appendOptionalFlag(args, "--model", model)
-	if eff := strings.TrimSpace(effort); eff != "" && !strings.EqualFold(eff, effortNone) {
+	if eff := strings.TrimSpace(effort); eff != "" && !strings.EqualFold(eff, provider.EffortNone) {
 		args = appendOptionalFlag(args, "--effort", eff)
 	}
 
@@ -111,13 +116,13 @@ func hasExtraArgFlag(extraArgs []string, flag string) bool {
 	return false
 }
 
-func (p *CLIProvider) buildAgyArgs(model, effort, prompt string) []string {
+func (p *Provider) buildAgyArgs(model, effort, prompt string) []string {
 	args := p.buildAgyBaseArgs(false, model, effort)
 
 	return append(args, "--print="+prompt)
 }
 
-func (p *CLIProvider) buildAgyBaseArgs(resident bool, model, effort string) []string {
+func (p *Provider) buildAgyBaseArgs(resident bool, model, effort string) []string {
 	args := make([]string, 0, 12)
 	if resident {
 		args = append(args, "--input-format", "stream-json")
@@ -126,7 +131,7 @@ func (p *CLIProvider) buildAgyBaseArgs(resident bool, model, effort string) []st
 	args = append(args, "--output-format", "stream-json", "--disable-slash-commands")
 
 	args = appendOptionalFlag(args, "--model", model)
-	if eff := strings.TrimSpace(effort); eff != "" && !strings.EqualFold(eff, effortNone) {
+	if eff := strings.TrimSpace(effort); eff != "" && !strings.EqualFold(eff, provider.EffortNone) {
 		args = appendOptionalFlag(args, "--effort", eff)
 	}
 
@@ -135,13 +140,13 @@ func (p *CLIProvider) buildAgyBaseArgs(resident bool, model, effort string) []st
 	return append(args, p.cfg.ExtraArgs...)
 }
 
-func (p *CLIProvider) buildPiArgs(model, effort, prompt string) []string {
+func (p *Provider) buildPiArgs(model, effort, prompt string) []string {
 	args := p.buildPiBaseArgs(false, model, effort)
 
 	return append(args, "--", prompt)
 }
 
-func (p *CLIProvider) buildPiBaseArgs(resident bool, model, effort string) []string {
+func (p *Provider) buildPiBaseArgs(resident bool, model, effort string) []string {
 	var args []string
 	if resident {
 		args = []string{"--mode", "rpc"}
@@ -167,20 +172,20 @@ func (p *CLIProvider) buildPiBaseArgs(resident bool, model, effort string) []str
 	return append(args, p.cfg.ExtraArgs...)
 }
 
-func (p *CLIProvider) buildResidentArgs(model, effort string) []string {
+func (p *Provider) buildResidentArgs(model, effort string) []string {
 	switch p.resolveDialect() {
-	case DialectClaude:
+	case provider.DialectClaude:
 		return p.buildClaudeBaseArgs(true, model, effort)
-	case DialectAgy:
+	case provider.DialectAgy:
 		return p.buildAgyBaseArgs(true, model, effort)
-	case DialectPi:
+	case provider.DialectPi:
 		return p.buildPiBaseArgs(true, model, effort)
 	default:
 		return nil
 	}
 }
 
-func (p *CLIProvider) buildSimpleCLIArgs(base []string, model, prompt string) []string {
+func (p *Provider) buildSimpleCLIArgs(base []string, model, prompt string) []string {
 	args := append([]string(nil), base...)
 	args = appendOptionalFlag(args, "--model", model)
 	args = append(args, p.cfg.ExtraArgs...)
@@ -188,18 +193,18 @@ func (p *CLIProvider) buildSimpleCLIArgs(base []string, model, prompt string) []
 	return append(args, prompt)
 }
 
-func (p *CLIProvider) buildEnv() []string {
+func (p *Provider) buildEnv() []string {
 	env := stripStewardChildEnv(os.Environ())
 
 	if dir := expandHomeDir(p.cfg.ConfigDir); dir != "" {
 		switch p.resolveDialect() {
-		case DialectClaude:
+		case provider.DialectClaude:
 			env = setClaudeConfigDir(env, dir)
-		case DialectCodex:
+		case provider.DialectCodex:
 			env = setEnvVar(env, "CODEX_HOME", dir)
-		case DialectAgy:
+		case provider.DialectAgy:
 			env = setEnvVar(env, "ANTIGRAVITY_CONFIG_DIR", dir)
-		case DialectPi:
+		case provider.DialectPi:
 			env = setEnvVar(env, "PI_CODING_AGENT_DIR", dir)
 		}
 	}
@@ -248,9 +253,9 @@ func BuildCLIDeltaPrompt(delta, full []api.StewardMessage) string {
 
 	for _, m := range msgs {
 		switch m.Role {
-		case roleAssistant:
+		case provider.RoleAssistant:
 			writeAssistantTurn(&b, m)
-		case roleTool:
+		case provider.RoleTool:
 			b.WriteString("[Tool Result id=")
 			b.WriteString(m.ToolCallID)
 			b.WriteString("]\n")
@@ -278,7 +283,7 @@ func trailingTurnMessages(messages []api.StewardMessage) []api.StewardMessage {
 	cut := 0
 
 	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == roleAssistant {
+		if messages[i].Role == provider.RoleAssistant {
 			cut = i + 1
 
 			break
@@ -309,7 +314,7 @@ func setClaudeConfigDir(env []string, dir string) []string {
 // BuildCLIPromptEnvelope formats the system instructions, available AgentInk
 // API tools, and conversation transcript into a single turn prompt for a local
 // CLI model so it can call Steward tools without touching shell/filesystem.
-func BuildCLIPromptEnvelope(req ChatRequest) string {
+func BuildCLIPromptEnvelope(req provider.ChatRequest) string {
 	var b strings.Builder
 
 	if sp := strings.TrimSpace(req.SystemPrompt); sp != "" {
@@ -366,9 +371,9 @@ func writeCLIConversation(b *strings.Builder, messages []api.StewardMessage) {
 
 	for _, m := range messages {
 		switch m.Role {
-		case roleAssistant:
+		case provider.RoleAssistant:
 			writeAssistantTurn(b, m)
-		case roleTool:
+		case provider.RoleTool:
 			b.WriteString("[Tool Result id=")
 			b.WriteString(m.ToolCallID)
 			b.WriteString("]\n")
@@ -410,15 +415,15 @@ func inferDialect(binary string) string {
 	base := strings.ToLower(filepath.Base(strings.TrimSpace(binary)))
 	switch {
 	case strings.Contains(base, "claude"):
-		return DialectClaude
+		return provider.DialectClaude
 	case strings.Contains(base, "agy"):
-		return DialectAgy
+		return provider.DialectAgy
 	case base == "pi" || base == "pi.exe":
-		return DialectPi
+		return provider.DialectPi
 	case strings.Contains(base, "codex"):
-		return DialectCodex
+		return provider.DialectCodex
 	default:
-		return DialectGeneric
+		return provider.DialectGeneric
 	}
 }
 
@@ -432,7 +437,7 @@ func appendOptionalFlag(args []string, flag, val string) []string {
 
 func normalizeCodexEffort(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", effortNone:
+	case "", provider.EffortNone:
 		return ""
 	case "max":
 		return "xhigh"
@@ -445,7 +450,7 @@ func normalizePiThinking(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "":
 		return ""
-	case effortNone:
+	case provider.EffortNone:
 		return "off"
 	default:
 		return strings.ToLower(strings.TrimSpace(raw))

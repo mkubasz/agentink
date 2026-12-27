@@ -1,4 +1,4 @@
-package domain
+package cli
 
 import (
 	"bufio"
@@ -18,6 +18,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mkubasz/agentink/internal/steward/domain/provider"
+	"github.com/mkubasz/agentink/internal/steward/domain/vault"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
@@ -94,9 +97,9 @@ func (f SessionFingerprint) Equal(other SessionFingerprint) bool {
 // ComputeSessionFingerprint builds the canonical 13-field fingerprint for a
 // resident CLI session.
 func ComputeSessionFingerprint(
-	cfg ProviderConfig,
+	cfg provider.Config,
 	resolvedBinary string,
-	req ChatRequest,
+	req provider.ChatRequest,
 	defaultTemp float64,
 ) SessionFingerprint {
 	return computeFingerprintWithToolsHash(
@@ -112,7 +115,7 @@ func ComputeSessionFingerprint(
 }
 
 func computeFingerprintWithToolsHash(
-	cfg ProviderConfig,
+	cfg provider.Config,
 	resolvedBinary string,
 	reqModel, reqEffort, mergedSystemPrompt string,
 	reqTemp *float64,
@@ -189,7 +192,7 @@ func hashTools(tools []api.StewardToolSchema) string {
 
 // SessionManagerOptions configures resident Steward CLI session management.
 type SessionManagerOptions struct {
-	FactoryOpts   ProviderFactoryOptions
+	FactoryOpts   provider.FactoryOptions
 	MaxSessions   int
 	IdleTTL       time.Duration
 	ReapInterval  time.Duration
@@ -201,7 +204,7 @@ type SessionManagerOptions struct {
 // session_id with LRU idle eviction, idle TTL reaping, selective fingerprint
 // invalidation, and clean process-group shutdown (ADR 0023).
 type SessionManager struct {
-	factoryOpts   ProviderFactoryOptions
+	factoryOpts   provider.FactoryOptions
 	maxSessions   int
 	idleTTL       time.Duration
 	reapInterval  time.Duration
@@ -221,7 +224,7 @@ type SessionLease struct {
 	sessionID string
 	sess      *warmSession
 	warm      bool
-	cfg       ProviderConfig
+	cfg       provider.Config
 	binPath   string
 }
 
@@ -420,14 +423,14 @@ func (m *SessionManager) ReapIdle() {
 // streaming headers are written, enforcing busy (409) and cap (429) limits.
 func (m *SessionManager) Acquire(
 	sessionID string,
-	cfg ProviderConfig,
-	req ChatRequest,
+	cfg provider.Config,
+	req provider.ChatRequest,
 	defaultTemp float64,
 	requestedProviderID string,
 	requestedSystemPrompt string,
 ) (*SessionLease, error) {
 	if !ValidSessionID(sessionID) {
-		return nil, fmt.Errorf("%w: %q", ErrBadSessionID, sessionID)
+		return nil, fmt.Errorf("%w: %q", provider.ErrBadSessionID, sessionID)
 	}
 
 	binPath, err := NewCLIProvider(cfg, m.factoryOpts).resolveBinary()
@@ -448,10 +451,10 @@ func (m *SessionManager) Acquire(
 
 func (m *SessionManager) acquireLocked(
 	sessionID string,
-	cfg ProviderConfig,
+	cfg provider.Config,
 	binPath string,
 	fp SessionFingerprint,
-	req ChatRequest,
+	req provider.ChatRequest,
 	requestedProviderID string,
 	requestedSystemPrompt string,
 ) (*SessionLease, []*warmSession, error) {
@@ -459,14 +462,14 @@ func (m *SessionManager) acquireLocked(
 	defer m.mu.Unlock()
 
 	if m.closed {
-		return nil, nil, ErrSessionManagerClosed
+		return nil, nil, provider.ErrSessionManagerClosed
 	}
 
 	var toKill []*warmSession
 
 	if existing, ok := m.sessions[sessionID]; ok {
 		if existing.streaming {
-			return nil, nil, ErrSessionBusy
+			return nil, nil, provider.ErrSessionBusy
 		}
 
 		if !existing.isDead() && existing.fp.Equal(fp) {
@@ -477,7 +480,7 @@ func (m *SessionManager) acquireLocked(
 				sessionID: sessionID,
 				sess:      existing,
 				warm:      true,
-				cfg:       cloneProvider(cfg),
+				cfg:       provider.CloneProvider(cfg),
 				binPath:   binPath,
 			}, nil, nil
 		}
@@ -490,7 +493,7 @@ func (m *SessionManager) acquireLocked(
 	if len(m.sessions) >= m.maxSessions {
 		victim := m.findLRUIdleLocked()
 		if victim == nil {
-			return nil, toKill, ErrSessionLimitReached
+			return nil, toKill, provider.ErrSessionLimitReached
 		}
 
 		delete(m.sessions, victim.id)
@@ -519,7 +522,7 @@ func (m *SessionManager) acquireLocked(
 		sessionID: sessionID,
 		sess:      sess,
 		warm:      false,
-		cfg:       cloneProvider(cfg),
+		cfg:       provider.CloneProvider(cfg),
 		binPath:   binPath,
 	}, toKill, nil
 }
@@ -546,11 +549,11 @@ func (m *SessionManager) findLRUIdleLocked() *warmSession {
 func (m *SessionManager) RunTurn(
 	ctx context.Context,
 	lease *SessionLease,
-	req ChatRequest,
+	req provider.ChatRequest,
 	emit func(api.StewardStreamChunk) error,
 ) error {
 	if lease == nil || lease.sess == nil {
-		return ErrSessionManagerClosed
+		return provider.ErrSessionManagerClosed
 	}
 
 	sess := lease.sess
@@ -577,13 +580,13 @@ func (m *SessionManager) RunTurn(
 	if _, err := proc.stdin.Write(frame); err != nil {
 		m.dropAndKill(sess)
 
-		return fmt.Errorf("%w: write resident stdin: %w", ErrUpstreamFailed, err)
+		return fmt.Errorf("%w: write resident stdin: %w", provider.ErrUpstreamFailed, err)
 	}
 
 	return m.streamResidentTurn(ctx, sess, proc, emit)
 }
 
-func (m *SessionManager) ensureTurnProcess(lease *SessionLease, req ChatRequest) (*residentProc, string, error) {
+func (m *SessionManager) ensureTurnProcess(lease *SessionLease, req provider.ChatRequest) (*residentProc, string, error) {
 	sess := lease.sess
 
 	sess.mu.Lock()
@@ -623,7 +626,7 @@ func (m *SessionManager) ensureTurnProcess(lease *SessionLease, req ChatRequest)
 	return fresh, BuildCLIPromptEnvelope(req), nil
 }
 
-func (m *SessionManager) spawnProcess(cfg ProviderConfig, binPath string, fp SessionFingerprint) (*residentProc, error) {
+func (m *SessionManager) spawnProcess(cfg provider.Config, binPath string, fp SessionFingerprint) (*residentProc, error) {
 	cli := NewCLIProvider(cfg, m.factoryOpts)
 	args := cli.buildResidentArgs(fp.EffectiveModel, fp.EffectiveEffort)
 
@@ -659,7 +662,7 @@ func (m *SessionManager) spawnProcess(cfg ProviderConfig, binPath string, fp Ses
 		_ = stdoutR.Close()
 		_ = stdoutW.Close()
 
-		return nil, fmt.Errorf("%w: start resident %s: %w", ErrUpstreamFailed, cfg.Binary, err)
+		return nil, fmt.Errorf("%w: start resident %s: %w", provider.ErrUpstreamFailed, cfg.Binary, err)
 	}
 
 	_ = stdoutW.Close()
@@ -688,7 +691,7 @@ func (m *SessionManager) spawnProcess(cfg ProviderConfig, binPath string, fp Ses
 
 		proc.terminate(m.teardownGrace)
 
-		return nil, ErrSessionManagerClosed
+		return nil, provider.ErrSessionManagerClosed
 	}
 
 	m.wg.Add(2)
@@ -749,7 +752,7 @@ func (m *SessionManager) streamResidentTurn(
 	proc *residentProc,
 	emit func(api.StewardStreamChunk) error,
 ) error {
-	turnTimer := time.NewTimer(defaultRequestTimeout)
+	turnTimer := time.NewTimer(provider.DefaultRequestTimeout)
 	defer turnTimer.Stop()
 
 	st := &cliStreamState{emit: emit}
@@ -803,7 +806,7 @@ func (m *SessionManager) handleResidentLine(
 ) (bool, error) {
 	turnEnd, err := st.handleLine(text)
 	if err != nil {
-		if sess.dialect == DialectPi && !turnEnd && m.drainPiTurnEnd(ctx, sess, proc) {
+		if sess.dialect == provider.DialectPi && !turnEnd && m.drainPiTurnEnd(ctx, sess, proc) {
 			m.releaseIdle(sess)
 
 			return true, err
@@ -824,7 +827,7 @@ func (m *SessionManager) handleResidentLine(
 		return true, err
 	}
 
-	if err := emit(api.StewardStreamChunk{Type: chunkDone, SessionMode: SessionModeWarm}); err != nil {
+	if err := emit(api.StewardStreamChunk{Type: provider.ChunkDone, SessionMode: provider.SessionModeWarm}); err != nil {
 		m.dropAndKill(sess)
 
 		return true, err
@@ -865,7 +868,7 @@ func (m *SessionManager) unexpectedEOFError(proc *residentProc) error {
 		errText = "resident CLI exited unexpectedly"
 	}
 
-	return fmt.Errorf("%w: %s", ErrUpstreamFailed, errText)
+	return fmt.Errorf("%w: %s", provider.ErrUpstreamFailed, errText)
 }
 
 func (m *SessionManager) releaseIdle(sess *warmSession) {
@@ -909,7 +912,7 @@ func (m *SessionManager) CloseSession(sessionID string) bool {
 // InvalidateVault selectively terminates ONLY warm sessions whose effective
 // 13-field SessionFingerprint changed or whose provider/Steward became
 // disabled or deleted (ADR 0023).
-func (m *SessionManager) InvalidateVault(vault *Vault) {
+func (m *SessionManager) InvalidateVault(vault *vault.Vault) {
 	if vault == nil {
 		return
 	}
@@ -956,7 +959,7 @@ func (m *SessionManager) InvalidateVault(vault *Vault) {
 
 func (m *SessionManager) sessionAffectedByVault(
 	sess *warmSession,
-	vault *Vault,
+	vault *vault.Vault,
 	ownerPrompt string,
 	defaultTemp float64,
 ) bool {
@@ -1023,30 +1026,30 @@ func encodeResidentTurnFrame(dialect string, turnSeq int64, prompt string) ([]by
 	var payload any
 
 	switch dialect {
-	case DialectClaude:
+	case provider.DialectClaude:
 		payload = map[string]any{
-			jsonKeyType: roleUser,
-			jsonKeyMessage: map[string]any{
-				"role":    roleUser,
+			provider.JSONKeyType: provider.RoleUser,
+			provider.JSONKeyMessage: map[string]any{
+				"role":    provider.RoleUser,
 				"content": prompt,
 			},
 		}
-	case DialectAgy:
+	case provider.DialectAgy:
 		payload = map[string]any{
-			"event": roleUser,
-			jsonKeyMessage: map[string]any{
-				"role":    roleUser,
+			"event": provider.RoleUser,
+			provider.JSONKeyMessage: map[string]any{
+				"role":    provider.RoleUser,
 				"content": prompt,
 			},
 		}
-	case DialectPi:
+	case provider.DialectPi:
 		payload = map[string]any{
-			"id":           fmt.Sprintf("req-%d", turnSeq),
-			jsonKeyType:    "prompt",
-			jsonKeyMessage: prompt,
+			"id":                    fmt.Sprintf("req-%d", turnSeq),
+			provider.JSONKeyType:    "prompt",
+			provider.JSONKeyMessage: prompt,
 		}
 	default:
-		return nil, fmt.Errorf("%w: unsupported resident dialect %q", ErrUnsupportedKind, dialect)
+		return nil, fmt.Errorf("%w: unsupported resident dialect %q", provider.ErrUnsupportedKind, dialect)
 	}
 
 	var buf bytes.Buffer

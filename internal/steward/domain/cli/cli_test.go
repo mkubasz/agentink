@@ -1,12 +1,9 @@
-package domain_test
+package cli_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,7 +16,8 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
-	"github.com/mkubasz/agentink/internal/steward/domain"
+	"github.com/mkubasz/agentink/internal/steward/domain/cli"
+	"github.com/mkubasz/agentink/internal/steward/domain/provider"
 )
 
 const (
@@ -29,153 +27,6 @@ const (
 	testToolListProjects = "list_projects"
 	testOSWindows        = "windows"
 )
-
-func fakeClaudeLookPath(bin string) (string, error) {
-	if bin == "claude" {
-		return "/usr/local/bin/claude", nil
-	}
-
-	return "", errors.New("not found")
-}
-
-func TestVault_PersistenceMaskingAndCustomProviders(t *testing.T) {
-	t.Parallel()
-
-	vaultPath := filepath.Join(t.TempDir(), "steward.json")
-
-	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
-	if err != nil {
-		t.Fatalf("OpenVault: %v", err)
-	}
-
-	if pub := v.Public(); pub.ActiveProvider != testClaudeCLIID {
-		t.Fatalf("initial active_provider = %q, want claude-cli", pub.ActiveProvider)
-	}
-
-	testKey := "test-token-value-9876"
-	model := "openai/gpt-4.1-nano"
-
-	updated, err := v.UpsertProvider("openrouter", api.UpsertStewardProviderRequest{
-		APIKey: &testKey,
-		Model:  &model,
-	}, time.Now())
-	if err != nil || !updated.HasAPIKey || updated.APIKeyHint != "••••9876" || !updated.Available {
-		t.Fatalf("UpsertProvider openrouter: item=%+v err=%v", updated, err)
-	}
-
-	info, err := os.Stat(vaultPath)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("vault stat perm=%v err=%v, want 0600", info, err)
-	}
-
-	assertVaultCustomLifecycle(t, vaultPath, testKey, model)
-}
-
-func assertVaultCustomLifecycle(t *testing.T, vaultPath, wantKey, wantModel string) {
-	t.Helper()
-
-	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
-	if err != nil {
-		t.Fatalf("reopen OpenVault: %v", err)
-	}
-
-	customURL := "http://127.0.0.1:1234/v1"
-	customModel := "local-tiny"
-
-	if _, err := v.UpsertProvider("my-lmstudio", api.UpsertStewardProviderRequest{
-		Label:   "LM Studio Local",
-		Kind:    api.ProviderKindOpenAI,
-		BaseURL: &customURL,
-		Model:   &customModel,
-	}, time.Now()); err != nil {
-		t.Fatalf("UpsertProvider custom: %v", err)
-	}
-
-	if err := v.DeleteProvider(testClaudeCLIID); !errors.Is(err, domain.ErrBuiltinProtected) {
-		t.Fatalf("DeleteProvider(builtin) = %v, want ErrBuiltinProtected", err)
-	}
-
-	rawOR, _, err := v.ResolveProvider("openrouter")
-	if err != nil || rawOR.APIKey != wantKey || rawOR.Model != wantModel {
-		t.Fatalf("reloaded openrouter mismatch: cfg=%+v err=%v", rawOR, err)
-	}
-
-	if err := v.DeleteProvider("my-lmstudio"); err != nil {
-		t.Fatalf("DeleteProvider(custom): %v", err)
-	}
-}
-
-func TestOpenAICompatProvider_StreamChatAndToolSalvage(t *testing.T) {
-	t.Parallel()
-
-	var gotAuth, gotPath string
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
-		gotPath = r.URL.Path
-
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"reasoning\":\"checking inbox\"}}]}\n\n"))
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Sprawdzam \"}}]}\n\n"))
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tc_1\",\"function\":{\"name\":\"list_inbox\",\"arguments\":\"{\\\"status\\\":\\\"pen\"}}]}}]}\n\n"))
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"ding\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	defer srv.Close()
-
-	prov := domain.NewOpenAICompatProvider(domain.ProviderConfig{
-		ID:        "cloudflare",
-		Kind:      api.ProviderKindOpenAI,
-		BaseURL:   srv.URL + "/accounts/{account_id}/ai/v1",
-		AccountID: "acct-42",
-		APIKey:    "cf-token-1234",
-		Model:     "@cf/google/gemma-4-26b-a4b-it",
-	}, srv.Client())
-
-	var chunks []api.StewardStreamChunk
-
-	err := prov.StreamChat(context.Background(), domain.ChatRequest{
-		SystemPrompt: "Be brief.",
-		Messages:     []api.StewardMessage{{Role: testRoleUser, Content: "Co w inboxie?"}},
-		Tools: []api.StewardToolSchema{{
-			Name:        "list_inbox",
-			Description: "List inbox",
-			Parameters:  json.RawMessage(`{"type":"object","properties":{"status":{"type":"string"}}}`),
-		}},
-	}, func(ch api.StewardStreamChunk) error {
-		chunks = append(chunks, ch)
-
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("StreamChat: %v", err)
-	}
-
-	if gotAuth != "Bearer cf-token-1234" || gotPath != "/accounts/acct-42/ai/v1/chat/completions" {
-		t.Fatalf("unexpected request: auth=%q path=%q", gotAuth, gotPath)
-	}
-
-	assertOpenAIStreamChunks(t, chunks)
-}
-
-func assertOpenAIStreamChunks(t *testing.T, chunks []api.StewardStreamChunk) {
-	t.Helper()
-
-	seen := map[string]bool{}
-	for _, ch := range chunks {
-		seen[ch.Type] = true
-		if ch.Type == "tool_use_end" && ch.ToolCall != nil &&
-			ch.ToolCall.Name == "list_inbox" && string(ch.ToolCall.Arguments) == `{"status":"pending"}` {
-			seen["tool_ok"] = true
-		}
-	}
-
-	for _, key := range []string{"thinking_delta", testChunkTextDelta, "tool_ok", "done"} {
-		if !seen[key] {
-			t.Fatalf("missing expected stream chunk %q in %+v", key, chunks)
-		}
-	}
-}
 
 func TestCLIProvider_StreamsClaudeNDJSONAndExtractsStewardTools(t *testing.T) {
 	t.Parallel()
@@ -197,14 +48,14 @@ func TestCLIProvider_StreamsClaudeNDJSONAndExtractsStewardTools(t *testing.T) {
 		t.Fatalf("write fake cli: %v", err)
 	}
 
-	prov := domain.NewCLIProvider(domain.ProviderConfig{
+	prov := cli.NewCLIProvider(provider.Config{
 		ID:         testClaudeCLIID,
 		Kind:       api.ProviderKindCLI,
-		CLIDialect: domain.DialectClaude,
+		CLIDialect: provider.DialectClaude,
 		Binary:     fakeBin,
 		ConfigDir:  filepath.Join(dir, ".claude"),
 		Model:      "haiku",
-	}, domain.ProviderFactoryOptions{
+	}, provider.FactoryOptions{
 		LookPath: func(s string) (string, error) { return s, nil },
 	})
 
@@ -214,7 +65,7 @@ func TestCLIProvider_StreamsClaudeNDJSONAndExtractsStewardTools(t *testing.T) {
 		toolEnds []api.StewardToolCall
 	)
 
-	err := prov.StreamChat(context.Background(), domain.ChatRequest{
+	err := prov.StreamChat(context.Background(), provider.ChatRequest{
 		Messages: []api.StewardMessage{{Role: testRoleUser, Content: "Lista projektów"}},
 		Tools:    []api.StewardToolSchema{{Name: testToolListProjects, Description: "List projects"}},
 	}, func(ch api.StewardStreamChunk) error {
@@ -253,171 +104,9 @@ func TestExtractStewardToolCalls_HandlesNoisyOutput(t *testing.T) {
 
 	raw := "Sure!\n```steward-tool\n{\"tool_calls\":[{\"id\":\"t1\",\"name\":\"get_spec\",\"arguments\":{\"project\":\"agentink\",\"spec_id\":\"INK-8\"}}]} trailing\n```"
 
-	calls := domain.ExtractStewardToolCalls(raw)
+	calls := cli.ExtractStewardToolCalls(raw)
 	if len(calls) != 1 || calls[0].Name != "get_spec" || calls[0].ID != "t1" {
 		t.Fatalf("unexpected extracted calls: %+v", calls)
-	}
-}
-
-func TestVault_DefaultsAndLanguagePersistence(t *testing.T) {
-	t.Parallel()
-
-	vaultPath := filepath.Join(t.TempDir(), "steward.json")
-
-	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
-	if err != nil {
-		t.Fatalf("OpenVault: %v", err)
-	}
-
-	if pub := v.Public(); pub.Name != "Estate Steward" || pub.Language != domain.LanguageEnglish {
-		t.Fatalf("defaults = (%q, %q), want (Estate Steward, en)", pub.Name, pub.Language)
-	}
-
-	badLang := "de"
-	if _, err := v.UpdateConfig(api.UpdateStewardConfigRequest{Language: &badLang}, time.Now()); !errors.Is(err, domain.ErrInvalidLanguage) {
-		t.Fatalf("UpdateConfig invalid language = %v, want ErrInvalidLanguage", err)
-	}
-
-	plLang := domain.LanguagePolish
-	customName := "Forest Steward"
-
-	updated, err := v.UpdateConfig(api.UpdateStewardConfigRequest{
-		Language: &plLang,
-		Name:     &customName,
-	}, time.Now())
-	if err != nil || updated.Language != domain.LanguagePolish || updated.Name != customName {
-		t.Fatalf("UpdateConfig pl: got=(%q,%q) err=%v", updated.Name, updated.Language, err)
-	}
-
-	reopened, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
-	if err != nil {
-		t.Fatalf("reopen OpenVault: %v", err)
-	}
-
-	if reopened.Language() != domain.LanguagePolish || reopened.Public().Name != customName {
-		t.Fatalf("reopened mismatch: lang=%q name=%q", reopened.Language(), reopened.Public().Name)
-	}
-}
-
-func TestVault_LegacyPolishNameMigratesToEnglishDefault(t *testing.T) {
-	t.Parallel()
-
-	legacyPath := filepath.Join(t.TempDir(), "legacy-steward.json")
-	legacyDoc := `{"version":1,"enabled":true,"name":"Zarządca Włości","active_provider":"claude-cli","permission_mode":"ask","max_iterations":15,"temperature":0.2}`
-
-	if err := os.WriteFile(legacyPath, []byte(legacyDoc), 0o600); err != nil {
-		t.Fatalf("write legacy vault: %v", err)
-	}
-
-	migrated, err := domain.OpenVault(legacyPath, fakeClaudeLookPath)
-	if err != nil {
-		t.Fatalf("OpenVault legacy: %v", err)
-	}
-
-	if got := migrated.Public(); got.Name != "Estate Steward" || got.Language != domain.LanguageEnglish {
-		t.Fatalf("legacy migration = (%q, %q), want (Estate Steward, en)", got.Name, got.Language)
-	}
-}
-
-func TestVault_MaxActiveMissionsValidationAndPersistence(t *testing.T) {
-	t.Parallel()
-
-	vaultPath := filepath.Join(t.TempDir(), "steward.json")
-
-	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
-	if err != nil {
-		t.Fatalf("OpenVault: %v", err)
-	}
-
-	if got := v.MaxActiveMissions(); got != 0 {
-		t.Fatalf("initial MaxActiveMissions = %d, want 0", got)
-	}
-
-	for _, bad := range []int{0, -5, domain.MaxMaxActiveMissions + 1} {
-		n := bad
-		if _, err := v.UpdateConfig(api.UpdateStewardConfigRequest{MaxActiveMissions: &n}, time.Now()); !errors.Is(err, domain.ErrInvalidMaxActiveMissions) {
-			t.Fatalf("UpdateConfig(%d) = %v, want ErrInvalidMaxActiveMissions", bad, err)
-		}
-	}
-
-	want := 100
-
-	updated, err := v.UpdateConfig(api.UpdateStewardConfigRequest{MaxActiveMissions: &want}, time.Now())
-	if err != nil || updated.MaxActiveMissions != want || v.MaxActiveMissions() != want {
-		t.Fatalf("UpdateConfig(100) = (%+v, %d, %v)", updated, v.MaxActiveMissions(), err)
-	}
-
-	reopened, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
-	if err != nil {
-		t.Fatalf("reopen OpenVault: %v", err)
-	}
-
-	if reopened.MaxActiveMissions() != want || reopened.Public().MaxActiveMissions != want {
-		t.Fatalf("reopened MaxActiveMissions = (%d, %d), want %d", reopened.MaxActiveMissions(), reopened.Public().MaxActiveMissions, want)
-	}
-}
-
-func TestOpenAICompatProvider_ReasoningEffortNormalizesAndRetriesOn400(t *testing.T) {
-	t.Parallel()
-
-	var attempts []map[string]any
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-
-			return
-		}
-
-		attempts = append(attempts, body)
-
-		if _, hasEffort := body["reasoning_effort"]; hasEffort {
-			http.Error(w, `{"error":{"message":"Unsupported parameter: reasoning_effort"}}`, http.StatusBadRequest)
-
-			return
-		}
-
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
-	}))
-	defer srv.Close()
-
-	prov := domain.NewOpenAICompatProvider(domain.ProviderConfig{
-		ID:      "openai",
-		Kind:    api.ProviderKindOpenAI,
-		BaseURL: srv.URL,
-		APIKey:  "sk-test-1234",
-		Model:   "gpt-4.1-nano",
-	}, srv.Client())
-
-	var got strings.Builder
-
-	err := prov.StreamChat(context.Background(), domain.ChatRequest{
-		Effort:   "max",
-		Messages: []api.StewardMessage{{Role: testRoleUser, Content: "hi"}},
-	}, func(ch api.StewardStreamChunk) error {
-		if ch.Type == testChunkTextDelta {
-			got.WriteString(ch.Text)
-		}
-
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("StreamChat retry failed: %v", err)
-	}
-
-	if len(attempts) != 2 || attempts[0]["reasoning_effort"] != "high" {
-		t.Fatalf("attempts = %+v, want 2 attempts with first reasoning_effort=high", attempts)
-	}
-
-	if _, stillHas := attempts[1]["reasoning_effort"]; stillHas {
-		t.Fatalf("second attempt should omit reasoning_effort: %+v", attempts[1])
-	}
-
-	if got.String() != "OK" {
-		t.Fatalf("got = %q, want OK", got.String())
 	}
 }
 
@@ -447,14 +136,14 @@ func TestCLIProvider_StreamsPiNDJSONAndSetsAgentDir(t *testing.T) {
 	}
 
 	agentDir := filepath.Join(dir, ".pi", "agent")
-	prov := domain.NewCLIProvider(domain.ProviderConfig{
+	prov := cli.NewCLIProvider(provider.Config{
 		ID:        "pi-cli",
 		Kind:      api.ProviderKindCLI,
 		Binary:    fakeBin,
 		ConfigDir: agentDir,
 		Model:     "gemini-3.5-flash-lite",
 		Effort:    "none",
-	}, domain.ProviderFactoryOptions{
+	}, provider.FactoryOptions{
 		LookPath: func(s string) (string, error) { return s, nil },
 	})
 
@@ -464,7 +153,7 @@ func TestCLIProvider_StreamsPiNDJSONAndSetsAgentDir(t *testing.T) {
 		toolEnds []api.StewardToolCall
 	)
 
-	err := prov.StreamChat(context.Background(), domain.ChatRequest{
+	err := prov.StreamChat(context.Background(), provider.ChatRequest{
 		Messages: []api.StewardMessage{{Role: testRoleUser, Content: "Lista projektów"}},
 		Tools:    []api.StewardToolSchema{{Name: testToolListProjects, Description: "List projects"}},
 	}, func(ch api.StewardStreamChunk) error {
@@ -562,18 +251,18 @@ func TestCLIProvider_DefaultClaudeConfigDirLeavesEnvUnset(t *testing.T) {
 			t.Fatalf("write fake cli: %v", err)
 		}
 
-		prov := domain.NewCLIProvider(domain.ProviderConfig{
+		prov := cli.NewCLIProvider(provider.Config{
 			ID:        testClaudeCLIID,
 			Kind:      api.ProviderKindCLI,
 			Binary:    fakeBin,
 			ConfigDir: tc.configDir,
-		}, domain.ProviderFactoryOptions{
+		}, provider.FactoryOptions{
 			LookPath: func(s string) (string, error) { return s, nil },
 		})
 
 		var got strings.Builder
 
-		err := prov.StreamChat(context.Background(), domain.ChatRequest{
+		err := prov.StreamChat(context.Background(), provider.ChatRequest{
 			Messages: []api.StewardMessage{{Role: testRoleUser, Content: "hi"}},
 		}, func(ch api.StewardStreamChunk) error {
 			got.WriteString(ch.Text)
@@ -587,170 +276,6 @@ func TestCLIProvider_DefaultClaudeConfigDirLeavesEnvUnset(t *testing.T) {
 		if strings.TrimSpace(got.String()) != tc.want {
 			t.Errorf("config dir %q: CLAUDE_CONFIG_DIR = %q, want %q", tc.configDir, got.String(), tc.want)
 		}
-	}
-}
-
-func TestVault_RetiredBuiltinsAreDroppedOnLoad(t *testing.T) {
-	t.Parallel()
-
-	vaultPath := filepath.Join(t.TempDir(), "steward.json")
-	doc := `{"version":1,"enabled":true,"active_provider":"ollama","providers":[
-		{"id":"gemini-cli","kind":"cli","binary":"gemini","builtin":true},
-		{"id":"ollama","kind":"openai","builtin":true},
-		{"id":"mine","kind":"openai","builtin":false}]}`
-
-	if err := os.WriteFile(vaultPath, []byte(doc), 0o600); err != nil {
-		t.Fatalf("write vault: %v", err)
-	}
-
-	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
-	if err != nil {
-		t.Fatalf("OpenVault: %v", err)
-	}
-
-	pub := v.Public()
-	got := make(map[string]string, len(pub.Providers))
-
-	for _, p := range pub.Providers {
-		got[p.ID] = p.BaseURL
-	}
-
-	for _, id := range []string{"gemini-cli", "ollama"} {
-		if _, ok := got[id]; ok {
-			t.Errorf("retired provider %q still listed", id)
-		}
-	}
-
-	if _, ok := got["mine"]; !ok {
-		t.Error("custom provider was dropped")
-	}
-
-	if got["lmstudio"] != "http://127.0.0.1:1234/v1" {
-		t.Errorf("lmstudio base_url = %q", got["lmstudio"])
-	}
-
-	if pub.ActiveProvider != testClaudeCLIID {
-		t.Errorf("active provider = %q, want claude-cli", pub.ActiveProvider)
-	}
-}
-
-func TestVaultAtomicity_ValidationAndPersistFailureRollback(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	vaultPath := filepath.Join(dir, "steward.json")
-
-	v, err := domain.OpenVault(vaultPath, fakeClaudeLookPath)
-	if err != nil {
-		t.Fatalf("OpenVault: %v", err)
-	}
-
-	// Seed initial valid on-disk file and custom provider.
-	enLang := domain.LanguageEnglish
-	askMode := domain.PermissionAsk
-
-	if _, err := v.UpdateConfig(api.UpdateStewardConfigRequest{
-		PermissionMode: &askMode,
-		Language:       &enLang,
-	}, time.Now()); err != nil {
-		t.Fatalf("seed UpdateConfig: %v", err)
-	}
-
-	customURL := "http://127.0.0.1:4321/v1"
-	customModel := "tiny-v1"
-
-	if _, err := v.UpsertProvider("custom-atomic", api.UpsertStewardProviderRequest{
-		Label:   "Custom Atomic",
-		Kind:    api.ProviderKindOpenAI,
-		BaseURL: &customURL,
-		Model:   &customModel,
-	}, time.Now()); err != nil {
-		t.Fatalf("seed UpsertProvider: %v", err)
-	}
-
-	// 1. Validation failure midway through UpdateConfig must NOT mutate permission_mode in memory.
-	autoMode := domain.PermissionAutonomous
-	badLang := "zz"
-
-	if _, err := v.UpdateConfig(api.UpdateStewardConfigRequest{
-		PermissionMode: &autoMode,
-		Language:       &badLang,
-	}, time.Now()); !errors.Is(err, domain.ErrInvalidLanguage) {
-		t.Fatalf("UpdateConfig invalid language = %v, want ErrInvalidLanguage", err)
-	}
-
-	if got := v.Public(); got.PermissionMode != domain.PermissionAsk || got.Language != domain.LanguageEnglish {
-		t.Fatalf("partial in-memory mutation after validation failure: perm=%q lang=%q", got.PermissionMode, got.Language)
-	}
-
-	// 2. Persist failure (read-only directory) must NOT mutate in-memory state on UpdateConfig, UpsertProvider, or DeleteProvider.
-	assertVaultReadOnlyRollback(t, customURL, customModel, autoMode)
-}
-
-func assertVaultReadOnlyRollback(t *testing.T, customURL, customModel, autoMode string) {
-	t.Helper()
-
-	roDir := filepath.Join(t.TempDir(), "ro")
-	if err := os.MkdirAll(roDir, 0o700); err != nil {
-		t.Fatalf("mkdir ro: %v", err)
-	}
-
-	vRO, err := domain.OpenVault(filepath.Join(roDir, "steward.json"), fakeClaudeLookPath)
-	if err != nil {
-		t.Fatalf("OpenVault ro: %v", err)
-	}
-
-	if _, err := vRO.UpsertProvider("custom-ro", api.UpsertStewardProviderRequest{
-		Label: "Custom RO", Kind: api.ProviderKindOpenAI, BaseURL: &customURL, Model: &customModel,
-	}, time.Now()); err != nil {
-		t.Fatalf("seed ro custom provider: %v", err)
-	}
-
-	if err := os.Chmod(roDir, 0o500); err != nil { //nolint:gosec // test read-only dir for persist rollback proof
-		t.Fatalf("chmod roDir 0500: %v", err)
-	}
-
-	defer func() { _ = os.Chmod(roDir, 0o700) }() //nolint:gosec // restore dir perms for t.TempDir cleanup
-
-	if _, err := vRO.UpdateConfig(api.UpdateStewardConfigRequest{PermissionMode: &autoMode}, time.Now()); err == nil {
-		t.Fatal("UpdateConfig in read-only dir succeeded, want error")
-	}
-
-	if got := vRO.Public().PermissionMode; got != domain.PermissionAsk {
-		t.Fatalf("UpdateConfig mutated in-memory permission_mode to %q despite persist error", got)
-	}
-
-	assertVaultProviderRollback(t, vRO, customURL, customModel)
-}
-
-func assertVaultProviderRollback(t *testing.T, vRO *domain.Vault, customURL, customModel string) {
-	t.Helper()
-
-	newModel := "tiny-v2"
-	if _, err := vRO.UpsertProvider("custom-ro", api.UpsertStewardProviderRequest{Model: &newModel}, time.Now()); err == nil {
-		t.Fatal("UpsertProvider in read-only dir succeeded, want error")
-	}
-
-	if cfg, _, err := vRO.ResolveProvider("custom-ro"); err != nil || cfg.Model != customModel {
-		t.Fatalf("UpsertProvider mutated in-memory model to %q (err=%v) despite persist error", cfg.Model, err)
-	}
-
-	if _, err := vRO.UpsertProvider("custom-new-fail", api.UpsertStewardProviderRequest{
-		Label: "Should Not Exist", Kind: api.ProviderKindOpenAI, BaseURL: &customURL, Model: &newModel,
-	}, time.Now()); err == nil {
-		t.Fatal("UpsertProvider new in read-only dir succeeded, want error")
-	}
-
-	if _, _, err := vRO.ResolveProvider("custom-new-fail"); !errors.Is(err, domain.ErrProviderUnknown) {
-		t.Fatalf("UpsertProvider left new provider in memory after persist error: err=%v", err)
-	}
-
-	if err := vRO.DeleteProvider("custom-ro"); err == nil {
-		t.Fatal("DeleteProvider in read-only dir succeeded, want error")
-	}
-
-	if _, _, err := vRO.ResolveProvider("custom-ro"); err != nil {
-		t.Fatalf("DeleteProvider removed provider from memory despite persist error: err=%v", err)
 	}
 }
 
@@ -781,20 +306,20 @@ func TestSessionManager_WarmReuseAndDeltaClaudeAgyPi(t *testing.T) {
 	}{
 		{
 			name:      "claude",
-			dialect:   domain.DialectClaude,
+			dialect:   provider.DialectClaude,
 			wantFlags: []string{"--input-format", "stream-json", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`},
 			replyLine: `printf '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"pid=%s"}}}\n{"type":"result","is_error":false,"result":"ok"}\n' "$$"`,
 		},
 		{
 			name:      "agy",
-			dialect:   domain.DialectAgy,
+			dialect:   provider.DialectAgy,
 			wantFlags: []string{"--input-format", "stream-json", "--output-format"},
 			forbid:    []string{"-p", "--print"},
 			replyLine: `printf '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"pid=%s"}}\n{"event":"result","result":{"status":"SUCCESS","response":"ok"}}\n' "$$"`,
 		},
 		{
 			name:      "pi",
-			dialect:   domain.DialectPi,
+			dialect:   provider.DialectPi,
 			wantFlags: []string{"--mode", "rpc", "--no-session", "--no-tools"},
 			forbid:    []string{"-p"},
 			replyLine: `printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"pid=%s"}}\n{"type":"agent_settled"}\n' "$$"`,
@@ -817,19 +342,19 @@ func TestSessionManager_WarmReuseAndDeltaClaudeAgyPi(t *testing.T) {
 				"done\n"
 			bin := writeFakeResidentCLI(t, dir, tc.name, script)
 
-			mgr := domain.NewSessionManager(domain.SessionManagerOptions{
-				FactoryOpts:   domain.ProviderFactoryOptions{LookPath: func(s string) (string, error) { return s, nil }},
+			mgr := cli.NewSessionManager(cli.SessionManagerOptions{
+				FactoryOpts:   provider.FactoryOptions{LookPath: func(s string) (string, error) { return s, nil }},
 				TeardownGrace: 200 * time.Millisecond,
 			})
 			defer func() { _ = mgr.Close() }()
 
-			cfg := domain.ProviderConfig{ID: tc.name + "-cli", Kind: api.ProviderKindCLI, CLIDialect: tc.dialect, Binary: bin, Model: "fast", Enabled: true}
-			req1 := domain.ChatRequest{
+			cfg := provider.Config{ID: tc.name + "-cli", Kind: api.ProviderKindCLI, CLIDialect: tc.dialect, Binary: bin, Model: "fast", Enabled: true}
+			req1 := provider.ChatRequest{
 				SystemPrompt: "You are Steward.",
 				Messages:     []api.StewardMessage{{Role: testRoleUser, Content: "First hello"}},
 				Tools:        []api.StewardToolSchema{{Name: testToolListProjects, Description: "List"}},
 			}
-			req2 := domain.ChatRequest{
+			req2 := provider.ChatRequest{
 				SystemPrompt:  "You are Steward.",
 				Messages:      []api.StewardMessage{{Role: testRoleUser, Content: "First hello"}, {Role: "assistant", Content: "hi"}, {Role: "tool", ToolCallID: "c1", Content: `{"ok":true}`}},
 				DeltaMessages: []api.StewardMessage{{Role: "tool", ToolCallID: "c1", Content: `{"ok":true}`}},
@@ -903,7 +428,7 @@ func assertResidentStdinFrames(t *testing.T, stdinLog string) {
 	}
 }
 
-func runWarmTurnText(t *testing.T, mgr *domain.SessionManager, sid string, cfg domain.ProviderConfig, req domain.ChatRequest) string {
+func runWarmTurnText(t *testing.T, mgr *cli.SessionManager, sid string, cfg provider.Config, req provider.ChatRequest) string {
 	t.Helper()
 
 	lease, err := mgr.Acquire(sid, cfg, req, 0.2, cfg.ID, req.SystemPrompt)
@@ -929,7 +454,7 @@ func runWarmTurnText(t *testing.T, mgr *domain.SessionManager, sid string, cfg d
 		t.Fatalf("RunTurn(%s): %v", sid, err)
 	}
 
-	if gotMode != domain.SessionModeWarm {
+	if gotMode != provider.SessionModeWarm {
 		t.Fatalf("done chunk session_mode = %q, want warm", gotMode)
 	}
 
@@ -959,14 +484,14 @@ func TestSessionManager_PiErrorRecovery(t *testing.T) {
 		"done\n"
 	bin := writeFakeResidentCLI(t, dir, "pi", script)
 
-	mgr := domain.NewSessionManager(domain.SessionManagerOptions{
-		FactoryOpts:   domain.ProviderFactoryOptions{LookPath: func(s string) (string, error) { return s, nil }},
+	mgr := cli.NewSessionManager(cli.SessionManagerOptions{
+		FactoryOpts:   provider.FactoryOptions{LookPath: func(s string) (string, error) { return s, nil }},
 		TeardownGrace: 200 * time.Millisecond,
 	})
 	defer func() { _ = mgr.Close() }()
 
-	cfg := domain.ProviderConfig{ID: "pi-cli", Kind: api.ProviderKindCLI, CLIDialect: domain.DialectPi, Binary: bin, Enabled: true}
-	req := domain.ChatRequest{Messages: []api.StewardMessage{{Role: testRoleUser, Content: "hi"}}}
+	cfg := provider.Config{ID: "pi-cli", Kind: api.ProviderKindCLI, CLIDialect: provider.DialectPi, Binary: bin, Enabled: true}
+	req := provider.ChatRequest{Messages: []api.StewardMessage{{Role: testRoleUser, Content: "hi"}}}
 
 	lease1, err := mgr.Acquire("pi-session-001", cfg, req, 0.2, cfg.ID, "")
 	if err != nil {
@@ -1019,8 +544,8 @@ func TestSessionManager_LRUEvictionBusyLimitIdleTTLAndProcessGroupKill(t *testin
 		clockMu.Unlock()
 	}
 
-	mgr := domain.NewSessionManager(domain.SessionManagerOptions{
-		FactoryOpts:   domain.ProviderFactoryOptions{LookPath: func(s string) (string, error) { return s, nil }},
+	mgr := cli.NewSessionManager(cli.SessionManagerOptions{
+		FactoryOpts:   provider.FactoryOptions{LookPath: func(s string) (string, error) { return s, nil }},
 		MaxSessions:   4,
 		IdleTTL:       15 * time.Minute,
 		ReapInterval:  time.Hour,
@@ -1034,8 +559,8 @@ func TestSessionManager_LRUEvictionBusyLimitIdleTTLAndProcessGroupKill(t *testin
 	})
 	defer func() { _ = mgr.Close() }()
 
-	cfg := domain.ProviderConfig{ID: "claude-cli", Kind: api.ProviderKindCLI, CLIDialect: domain.DialectClaude, Binary: bin, Enabled: true}
-	req := domain.ChatRequest{Messages: []api.StewardMessage{{Role: testRoleUser, Content: "ping"}}}
+	cfg := provider.Config{ID: "claude-cli", Kind: api.ProviderKindCLI, CLIDialect: provider.DialectClaude, Binary: bin, Enabled: true}
+	req := provider.ChatRequest{Messages: []api.StewardMessage{{Role: testRoleUser, Content: "ping"}}}
 
 	assertLRUEvictionAndIdleTTL(t, mgr, cfg, req, advance)
 	assertBusyLimitAndProcessGroupKill(t, mgr, cfg, req, filepath.Join(gateDir, "hold"), childPIDFile)
@@ -1043,9 +568,9 @@ func TestSessionManager_LRUEvictionBusyLimitIdleTTLAndProcessGroupKill(t *testin
 
 func assertLRUEvictionAndIdleTTL(
 	t *testing.T,
-	mgr *domain.SessionManager,
-	cfg domain.ProviderConfig,
-	req domain.ChatRequest,
+	mgr *cli.SessionManager,
+	cfg provider.Config,
+	req provider.ChatRequest,
 	advance func(time.Duration),
 ) {
 	t.Helper()
@@ -1080,9 +605,9 @@ func assertLRUEvictionAndIdleTTL(
 
 func assertBusyLimitAndProcessGroupKill(
 	t *testing.T,
-	mgr *domain.SessionManager,
-	cfg domain.ProviderConfig,
-	req domain.ChatRequest,
+	mgr *cli.SessionManager,
+	cfg provider.Config,
+	req provider.ChatRequest,
 	holdPath, childPIDFile string,
 ) {
 	t.Helper()
@@ -1109,7 +634,7 @@ func assertBusyLimitAndProcessGroupKill(
 
 		wg.Add(1)
 
-		go func(l *domain.SessionLease) {
+		go func(l *cli.SessionLease) {
 			defer wg.Done()
 
 			started <- struct{}{}
@@ -1122,11 +647,11 @@ func assertBusyLimitAndProcessGroupKill(
 		<-started
 	}
 
-	if _, err := mgr.Acquire("busy-tab-1", cfg, req, 0.2, cfg.ID, ""); !errors.Is(err, domain.ErrSessionBusy) {
+	if _, err := mgr.Acquire("busy-tab-1", cfg, req, 0.2, cfg.ID, ""); !errors.Is(err, provider.ErrSessionBusy) {
 		t.Fatalf("duplicate Acquire = %v, want ErrSessionBusy", err)
 	}
 
-	if _, err := mgr.Acquire("busy-tab-5", cfg, req, 0.2, cfg.ID, ""); !errors.Is(err, domain.ErrSessionLimitReached) {
+	if _, err := mgr.Acquire("busy-tab-5", cfg, req, 0.2, cfg.ID, ""); !errors.Is(err, provider.ErrSessionLimitReached) {
 		t.Fatalf("5th Acquire = %v, want ErrSessionLimitReached", err)
 	}
 
@@ -1221,13 +746,13 @@ func TestSessionManager_CancelMidStreamCloseDoesNotDeadlock(t *testing.T) {
 		"done\n"
 	bin := writeFakeResidentCLI(t, dir, "claude", script)
 
-	mgr := domain.NewSessionManager(domain.SessionManagerOptions{
-		FactoryOpts:   domain.ProviderFactoryOptions{LookPath: func(s string) (string, error) { return s, nil }},
+	mgr := cli.NewSessionManager(cli.SessionManagerOptions{
+		FactoryOpts:   provider.FactoryOptions{LookPath: func(s string) (string, error) { return s, nil }},
 		TeardownGrace: 100 * time.Millisecond,
 	})
 
-	cfg := domain.ProviderConfig{ID: "claude-cli", Kind: api.ProviderKindCLI, CLIDialect: domain.DialectClaude, Binary: bin, Enabled: true}
-	req := domain.ChatRequest{Messages: []api.StewardMessage{{Role: testRoleUser, Content: "flood"}}}
+	cfg := provider.Config{ID: "claude-cli", Kind: api.ProviderKindCLI, CLIDialect: provider.DialectClaude, Binary: bin, Enabled: true}
+	req := provider.ChatRequest{Messages: []api.StewardMessage{{Role: testRoleUser, Content: "flood"}}}
 
 	lease, err := mgr.Acquire("flood-session-01", cfg, req, 0.2, cfg.ID, "")
 	if err != nil {

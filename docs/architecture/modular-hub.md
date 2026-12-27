@@ -333,3 +333,33 @@ Helpers exported so that no package imports one above it:
 - Root, used by `scope`, `enrich` and `report`: `SourceKind*`, `CandidateKindDecision`, `StatusConfirmed`, `Completer` (from `batch.go`), `ClipStr`, `FirstNonEmpty`, `ShortScopeToken` (taxonomy needs it for cluster prefixes, so it cannot stay in `scope`), the taxonomy constants (`EnrichMode*`, `Domain*`, `Impact*`, `Kind*`, `Relation*`, `MaxTopicTags`, `Component*`).
 - `enrich`, used by `report` to turn a spec decision into a report item with the same heuristics: `InferDomain`, `InferImpact`, `InferDecisionKind`, `DefaultBusinessSummary`, `ResolveRequestScopeID`.
 - Three exported names that would stutter with their new package were renamed with `gopls rename`: `scope.ScopeContext` is `scope.Context`, `report.ReportInputs` is `report.Inputs`, `report.ReportStore` is `report.Store`.
+
+## Steward domain split
+
+`internal/steward/domain` (4,600 non-test lines, exception 4,700) held the AI provider abstraction, the
+profile/provider vault, the OpenAI-compatible and CLI adapters, and the warm CLI session manager. It is now a
+tree of sub-packages; the root directory holds no code. Behaviour, event types, JSON and routes are unchanged
+(pure move; the tests moved with the code into external `_test` packages).
+
+| Package | Non-test lines | Holds |
+|---|---|---|
+| `provider` | 945 | `Config`, `ChatRequest`, `AIProvider`, `FactoryOptions`, the shared sentinel errors and constants, the OpenAI-compatible adapter, path/URL helpers |
+| `vault` | 1,225 | the 0600 `Vault` (config, providers, atomic persist), the built-in catalog, patch validation, availability probe |
+| `cli` | 2,455 | CLI adapter (dialects, NDJSON stream parsing), process-group handling, the warm `SessionManager` |
+| `factory` | 25 | `BuildProvider`, the one place that knows both adapters |
+
+Layering (enforced by `TestArch_StewardDomainLayers`): `provider` imports no sibling; `vault` imports
+`provider`; `cli` imports `provider` and `vault` (the session manager invalidates sessions when a vault
+changes); `factory` imports `provider` and `cli`. `BuildProvider` moved out of `provider` because it needs
+`cli`, which needs `provider`'s types; callers (`app`, `steward/chat`) now import `factory`.
+
+Exported only because the move forced it:
+
+- `provider.DefaultLookPath`, `ValidateBaseURL`, `IsLocalEndpoint`: used by the vault (availability and patch
+  validation) and by the adapters, so they moved down into `provider`.
+- `provider.CloneProvider`, `CloneTime`: the vault deep-copies configs and the session manager clones a
+  config before a warm spawn.
+- `provider.RoleUser/RoleAssistant/RoleTool`, `JSONKeyType/JSONKeyMessage`,
+  `ChunkTextDelta/ChunkThinkDelta/ChunkToolStart/ChunkToolEnd/ChunkDone`, `DefaultRequestTimeout`,
+  `EffortNone`, `SalvageFirstJSONObject`: protocol vocabulary shared by the OpenAI adapter (in `provider`) and
+  the CLI adapter and session manager (in `cli`); they were unexported constants and one helper.

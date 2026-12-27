@@ -23,7 +23,9 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
-	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
+	stewardfactory "github.com/mkubasz/agentink/internal/steward/domain/factory"
+	stewardprovider "github.com/mkubasz/agentink/internal/steward/domain/provider"
+	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
 )
 
 func (a *App) initKnowledge() error {
@@ -143,7 +145,7 @@ const (
 // enrichment when missions finish or specs move to Done.
 type knowledgeAutoWorker struct {
 	handler *knowledgemanage.Handler
-	vault   *stewarddomain.Vault
+	vault   *stewardvault.Vault
 	sse     *httpapi.SSEBroker
 	logger  *slog.Logger
 	mode    string
@@ -158,7 +160,7 @@ type knowledgeAutoWorker struct {
 
 func newKnowledgeAutoWorker(
 	handler *knowledgemanage.Handler,
-	vault *stewarddomain.Vault,
+	vault *stewardvault.Vault,
 	sse *httpapi.SSEBroker,
 	logger *slog.Logger,
 	mode string,
@@ -322,7 +324,7 @@ func firstNonEmptyStr(vals ...string) string {
 // stewardCompleterAdapter bridges internal/knowledge/domain.Completer to
 // internal/steward/domain.AIProvider inside the composition root (ADR 0001).
 type stewardCompleterAdapter struct {
-	vault   *stewarddomain.Vault
+	vault   *stewardvault.Vault
 	workDir string
 }
 
@@ -353,7 +355,7 @@ func (s stewardCompleterAdapter) Complete(
 		effort = "low"
 	}
 
-	provider, err := stewarddomain.BuildProvider(cfg, stewarddomain.ProviderFactoryOptions{
+	provider, err := stewardfactory.BuildProvider(cfg, stewardprovider.FactoryOptions{
 		WorkDir: s.workDir,
 	})
 	if err != nil {
@@ -364,7 +366,7 @@ func (s stewardCompleterAdapter) Complete(
 
 	var sb strings.Builder
 
-	err = provider.StreamChat(ctx, stewarddomain.ChatRequest{
+	err = provider.StreamChat(ctx, stewardprovider.ChatRequest{
 		Model:        chosenModel,
 		Effort:       effort,
 		SystemPrompt: systemPrompt,
@@ -389,7 +391,7 @@ func (s stewardCompleterAdapter) Complete(
 // resolveCheapestProvider picks the explicit providerID when requested, or
 // automatically selects the cheapest ready provider from Steward's vault
 // (preferring cheap configured HTTP APIs or cheap local CLIs over unavailable ones).
-func (s stewardCompleterAdapter) resolveCheapestProvider(providerID string) (stewarddomain.ProviderConfig, error) {
+func (s stewardCompleterAdapter) resolveCheapestProvider(providerID string) (stewardprovider.Config, error) {
 	if strings.TrimSpace(providerID) != "" {
 		cfg, _, err := s.vault.ResolveProvider(providerID)
 
@@ -441,7 +443,7 @@ func (s stewardCompleterAdapter) resolveCheapestProvider(providerID string) (ste
 	return cfg, err
 }
 
-func cheapestModelForProvider(cfg stewarddomain.ProviderConfig) string {
+func cheapestModelForProvider(cfg stewardprovider.Config) string {
 	switch strings.ToLower(strings.TrimSpace(cfg.ID)) {
 	case "claude-cli":
 		return "haiku"

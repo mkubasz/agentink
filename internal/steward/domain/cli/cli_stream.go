@@ -1,4 +1,4 @@
-package domain
+package cli
 
 import (
 	"bufio"
@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/mkubasz/agentink/internal/steward/domain/provider"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
@@ -37,7 +39,7 @@ func (s *cliStreamState) pushText(delta string) error {
 
 	if idx := strings.Index(buf, stewardToolFenceStart); idx >= 0 {
 		if before := buf[:idx]; before != "" {
-			if err := s.emit(api.StewardStreamChunk{Type: chunkTextDelta, Text: before}); err != nil {
+			if err := s.emit(api.StewardStreamChunk{Type: provider.ChunkTextDelta, Text: before}); err != nil {
 				return err
 			}
 		}
@@ -57,7 +59,7 @@ func (s *cliStreamState) pushText(delta string) error {
 		s.pending.Reset()
 		s.pending.WriteString(rest)
 
-		return s.emit(api.StewardStreamChunk{Type: chunkTextDelta, Text: flushable})
+		return s.emit(api.StewardStreamChunk{Type: provider.ChunkTextDelta, Text: flushable})
 	}
 
 	return nil
@@ -66,11 +68,11 @@ func (s *cliStreamState) pushText(delta string) error {
 func (s *cliStreamState) handleLine(line string) (bool, error) {
 	parsed := parseCLINDJSONLine(line)
 	if parsed.errMsg != "" {
-		return parsed.turnEnd, fmt.Errorf("%w: %s", ErrUpstreamFailed, parsed.errMsg)
+		return parsed.turnEnd, fmt.Errorf("%w: %s", provider.ErrUpstreamFailed, parsed.errMsg)
 	}
 
 	if parsed.thinkingDelta != "" {
-		if err := s.emit(api.StewardStreamChunk{Type: chunkThinkDelta, Text: parsed.thinkingDelta}); err != nil {
+		if err := s.emit(api.StewardStreamChunk{Type: provider.ChunkThinkDelta, Text: parsed.thinkingDelta}); err != nil {
 			return false, err
 		}
 	}
@@ -106,7 +108,7 @@ func (s *cliStreamState) finish() error {
 	}
 
 	if !s.inToolFence && s.pending.Len() > 0 {
-		if err := s.emit(api.StewardStreamChunk{Type: chunkTextDelta, Text: s.pending.String()}); err != nil {
+		if err := s.emit(api.StewardStreamChunk{Type: provider.ChunkTextDelta, Text: s.pending.String()}); err != nil {
 			return err
 		}
 	}
@@ -121,14 +123,14 @@ func emitExtractedCLITools(calls []api.StewardToolCall, emit func(api.StewardStr
 		}
 
 		if err := emit(api.StewardStreamChunk{
-			Type:     chunkToolStart,
+			Type:     provider.ChunkToolStart,
 			ToolCall: &api.StewardToolCall{ID: tc.ID, Name: tc.Name},
 		}); err != nil {
 			return err
 		}
 
 		if err := emit(api.StewardStreamChunk{
-			Type:     chunkToolEnd,
+			Type:     provider.ChunkToolEnd,
 			ToolCall: &tc,
 		}); err != nil {
 			return err
@@ -138,7 +140,7 @@ func emitExtractedCLITools(calls []api.StewardToolCall, emit func(api.StewardStr
 	return nil
 }
 
-func (p *CLIProvider) consumeCLIStream(r io.Reader, emit func(api.StewardStreamChunk) error) error {
+func (p *Provider) consumeCLIStream(r io.Reader, emit func(api.StewardStreamChunk) error) error {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), cliMaxScannerBytes)
 
@@ -212,7 +214,7 @@ func parseTypedCLILine(typ string, obj map[string]any) parsedCLILine {
 		return parsePiMessageEnd(obj)
 	case "auto_retry_end":
 		return parsePiAutoRetryEnd(obj)
-	case "item.completed", jsonKeyMessage:
+	case "item.completed", provider.JSONKeyMessage:
 		return parseItemMessageEvent(obj)
 	case "error":
 		msg, _ := obj["message"].(string)
@@ -234,11 +236,11 @@ func parsePiMessageUpdate(obj map[string]any) parsedCLILine {
 
 	dt, _ := ev["type"].(string)
 	switch dt {
-	case chunkTextDelta:
+	case provider.ChunkTextDelta:
 		delta, _ := ev["delta"].(string)
 
 		return parsedCLILine{textDelta: delta, isJSON: true}
-	case chunkThinkDelta:
+	case provider.ChunkThinkDelta:
 		delta, _ := ev["delta"].(string)
 
 		return parsedCLILine{thinkingDelta: delta, isJSON: true}
@@ -269,7 +271,7 @@ func parsePiMessageEnd(obj map[string]any) parsedCLILine {
 	}
 
 	role, _ := msg["role"].(string)
-	if role != roleAssistant {
+	if role != provider.RoleAssistant {
 		return parsedCLILine{isJSON: true}
 	}
 
@@ -345,11 +347,11 @@ func parseClaudeStreamEvent(obj map[string]any) parsedCLILine {
 
 	dt, _ := delta["type"].(string)
 	switch dt {
-	case chunkTextDelta:
+	case provider.ChunkTextDelta:
 		t, _ := delta["text"].(string)
 
 		return parsedCLILine{textDelta: t, isJSON: true}
-	case chunkThinkDelta:
+	case provider.ChunkThinkDelta:
 		th, _ := delta["thinking"].(string)
 
 		return parsedCLILine{thinkingDelta: th, isJSON: true}
@@ -489,7 +491,7 @@ func parseStewardToolBlock(block string) []api.StewardToolCall {
 
 	candidate := block
 	if !json.Valid([]byte(candidate)) {
-		if salvaged := salvageFirstJSONObject(candidate); salvaged != "" {
+		if salvaged := provider.SalvageFirstJSONObject(candidate); salvaged != "" {
 			candidate = salvaged
 		}
 	}
