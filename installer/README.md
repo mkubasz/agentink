@@ -14,5 +14,5 @@ one target uses live in `common/`.
 | `windows/` | native packaging notes | release binaries only, see `windows/README.md` |
 
 Target architecture is `amd64` today (`linux/build.sh` refuses other hosts).
-Distribution output lands in `.artifacts/{packages,install,release}/<os>/<distro>`.
+Distribution output lands in `.artifacts/<kind>/<os>/<distro>`: `bin/` holds the plain binaries, `release/` the packages and installer scripts (ADR 0056).
 See `docs/architecture/installers.md` and ADR 0023.

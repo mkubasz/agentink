@@ -15,7 +15,7 @@ installer/
 ```
 
 - `linux/build.sh` builds archives, DEBs and AppImages for `amd64` into
-  `.artifacts/packages/linux/ubuntu`; `linux/archlinux/build.sh` repackages the
+  `.artifacts/release/linux/ubuntu` (the plain binaries go to `.artifacts/bin/linux/ubuntu`); `linux/archlinux/build.sh` repackages the
   archive with `makepkg`.
 - `just` is the only entry point (`packages`, `package-arch`, `release-*`,
   `install-release`, `openshell-*`); no script path is documented elsewhere.

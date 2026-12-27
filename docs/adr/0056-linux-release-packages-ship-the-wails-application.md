@@ -28,7 +28,11 @@ application the owner runs. The Tauri build also pulls a Rust toolchain into the
    an edition that is built on request. The icon moves to `installer/linux/icon.png`.
 5. **CI builds the Linux archive with Go only.** The job installs `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on a
    Debian 13 image (WebKitGTK 6.0 is not in Debian 12) and no longer installs Rust.
-6. **macOS and Windows are not moved.** The Wails shell exists for Linux only (`main_linux.go`), so
+6. **`.artifacts/` has two folders:** `.artifacts/bin/<os>/<distro>` holds the plain binaries (`agentink`,
+   `agentinkd`, `agentink-cli`; `.exe` and `agentink-tauri` on Windows and macOS) and `.artifacts/release/<os>/<distro>`
+   holds what is distributed: packages, `install.sh` or `install-release.sh`, and `SHA256SUMS`. The former
+   `packages/` and `install/` folders are gone.
+7. **macOS and Windows are not moved.** The Wails shell exists for Linux only (`main_linux.go`), so
    `release-mac` and `release-windows` keep building the Tauri shell. They are run by name on those systems and
    are not part of any aggregate or automatic build (ADR 0055). A Wails shell for them is a separate decision.
 

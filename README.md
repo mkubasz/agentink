@@ -38,7 +38,7 @@ See [desktop dependencies and data paths](docs/architecture/desktop-requirements
 - **Windows:** Native installation is not supported yet: hub IPC is missing.
   For experimental builds use Git Bash, MinGW-w64 for CGO, Visual Studio C++
   Build Tools with Windows SDK, Rust MSVC and WebView2. Run `just release-windows`
-  and inspect `.artifacts/release/windows/`. This is not an MSI installer.
+  and inspect `.artifacts/bin/windows/`. This is not an MSI installer.
 
 ### GitLab build
 
@@ -306,11 +306,11 @@ See [ADR 0045](docs/adr/0045-agentinkd-and-named-ui-binaries.md).
 Run `just packages` with the Go and Wails build dependencies (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`), `curl`, `dpkg-dev`,
 `desktop-file-utils`, `binutils` and `squashfs-tools`. `installer/linux/build.sh`
 downloads a digest-pinned AppImage runtime or accepts `APPIMAGE_RUNTIME`.
-Distribute `.artifacts/packages/linux/ubuntu/install.sh` beside the `.tar.gz` file. Use a trusted
+Distribute `.artifacts/release/linux/ubuntu/install.sh` beside the `.tar.gz` file. Use a trusted
 HTTPS base URL or test locally with the following **alternative** methods:
 
 ```sh
-packages=.artifacts/packages/linux/ubuntu
+packages=.artifacts/release/linux/ubuntu
 # Choose one method; use a directory containing a single release.
 sh "$packages/install.sh" agentink "file://$PWD/$packages"
 sudo apt install ./"$packages"/agentink_*_amd64.deb

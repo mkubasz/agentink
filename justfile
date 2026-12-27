@@ -83,7 +83,7 @@ desktop-build: wails-build
 # Open the desktop application (Wails only, ADR 0055) on a disposable profile.
 desktop-preview: wails-preview
 
-# ---- Release layout: .artifacts/{packages,install,release}/{linux/{ubuntu,archlinux},mac,windows} ----
+# ---- Release layout: .artifacts/bin (plain binaries) and .artifacts/release (packages, installers), each in {linux/{ubuntu,archlinux},mac,windows} ----
 
 # Rebuild every Linux artifact (Ubuntu packages, installer script, binaries) and the Arch package when makepkg exists.
 release-linux: packages
@@ -96,33 +96,33 @@ package-arch:
 # Native macOS release, by name only (ADR 0056): run on a Mac; it builds the Tauri shell because the Wails shell is Linux-only (duckdb needs CGO).
 [macos]
 release-mac:
-    mkdir -p .artifacts/release/mac .artifacts/install/mac
-    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/agentinkd ./cmd/agentinkd
-    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/mac/agentink-cli ./cmd/agentink-cli
+    mkdir -p .artifacts/bin/mac .artifacts/release/mac
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/bin/mac/agentinkd ./cmd/agentinkd
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/bin/mac/agentink-cli ./cmd/agentink-cli
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path desktop/tauri/Cargo.toml
-    install -m755 desktop/tauri/target/release/agentink-tauri .artifacts/release/mac/
-    install -m755 installer/common/install-release.sh .artifacts/install/mac/
+    install -m755 desktop/tauri/target/release/agentink-tauri .artifacts/bin/mac/
+    install -m755 installer/common/install-release.sh .artifacts/release/mac/
 
 # Native Windows release, by name only (ADR 0056): run from Git Bash on Windows; it builds the Tauri shell because the Wails shell is Linux-only (needs MinGW-w64 for duckdb CGO).
 [windows]
 release-windows:
-    mkdir -p .artifacts/release/windows .artifacts/install/windows
-    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/agentinkd.exe ./cmd/agentinkd
-    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/release/windows/agentink-cli.exe ./cmd/agentink-cli
+    mkdir -p .artifacts/bin/windows .artifacts/release/windows
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/bin/windows/agentinkd.exe ./cmd/agentinkd
+    {{go}} build -ldflags "{{ldflags}}" -o .artifacts/bin/windows/agentink-cli.exe ./cmd/agentink-cli
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --release --features custom-protocol --manifest-path desktop/tauri/Cargo.toml
-    install -m755 desktop/tauri/target/release/agentink-tauri.exe .artifacts/release/windows/
-    install -m755 installer/common/install-release.sh .artifacts/install/windows/
+    install -m755 desktop/tauri/target/release/agentink-tauri.exe .artifacts/bin/windows/
+    install -m755 installer/common/install-release.sh .artifacts/release/windows/
 
 # Install the release binaries for this machine's platform into ~/.local/bin.
 [linux]
 install-release:
-    bash installer/common/install-release.sh .artifacts/release/linux/ubuntu
+    bash installer/common/install-release.sh .artifacts/bin/linux/ubuntu
 [macos]
 install-release:
-    bash installer/common/install-release.sh .artifacts/release/mac
+    bash installer/common/install-release.sh .artifacts/bin/mac
 [windows]
 install-release:
-    bash installer/common/install-release.sh .artifacts/release/windows
+    bash installer/common/install-release.sh .artifacts/bin/windows
 
 # Upgrade the OpenShell CLI to the latest stable release (checksum-verified, never a prerelease).
 openshell-upgrade:
