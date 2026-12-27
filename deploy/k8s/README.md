@@ -5,7 +5,7 @@ Decision and limits: [ADR 0027](../../docs/adr/0027-kubernetes-deployment.md).
 ## What runs
 
 One `StatefulSet` replica (`agentinkd` is a single writer over `events.jsonl` and
-`hub.duckdb`) with a 2 Gi volume at `/data`, a `ClusterIP` Service (panel 8090,
+`hub.duckdb`) with a 2 Gi volume at `/data`, a `ClusterIP` Service (HTTP API 8090,
 readers' WebDAV 8080), two Traefik `Ingress` objects, a basic-auth `Middleware`
 and a `NetworkPolicy` (ingress from Traefik only; egress open for model
 providers and git). Pod: non-root uid 10001, read-only root filesystem, no
@@ -14,7 +14,7 @@ capabilities, `RuntimeDefault` seccomp. The image holds `agentinkd`, `agentink-c
 
 | Host | Behind | Purpose |
 |---|---|---|
-| `agentink.localhost` | Traefik basic auth | panel and API, including missions, Orders, village, knowledge and project files |
+| `agentink.localhost` | Traefik basic auth | the API only, including missions, Orders, village, knowledge and project files |
 | `dav.agentink.localhost` | per-device token (`agentink-cli device add`) | readers' WebDAV share |
 
 ## Local k3d
@@ -37,7 +37,7 @@ Pair a reader: `kubectl -n agentink exec agentink-0 -- agentink-cli device add N
 1. Push an image: `docker build -f deploy/container/Dockerfile -t REGISTRY/agentink:TAG .`
 2. Edit `overlays/cluster/kustomization.yaml`: image, the two hosts,
    `AGENTINK_HTTP_ALLOWED_HOSTS` (add `:port` if not 80/443) and `AGENTINK_WEBDAV_URL`.
-3. Create the login (the panel stays closed until this exists):
+3. Create the login (the API stays closed until this exists; the hub serves no browser UI, ADR 0057, clients are the desktop and tablet applications):
    ```sh
    kubectl create namespace agentink
    kubectl -n agentink create secret generic agentink-basic-auth \

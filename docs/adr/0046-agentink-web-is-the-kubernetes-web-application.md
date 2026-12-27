@@ -5,6 +5,10 @@ date: 2026-12-24
 
 # 0046 — `agentink-web` is the Kubernetes-only web application; the local web package goes
 
+> **Amended by [ADR 0057](0057-desktop-shell-hosts-the-ui-and-proxies-the-hub-api.md) (2026-12-27):** there is no
+> browser edition any more. The Kubernetes hub serves the API only; its clients are the desktop and tablet
+> applications, and the WebGPU gate below is moot.
+
 ## Context
 ADR 0045 named four UI editions. The name `agentink-web` was already taken by a local Linux package
 (DEB, AppImage, curl archive) that ran `agentinkd` as a systemd service on one machine, so the name

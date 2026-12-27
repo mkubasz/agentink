@@ -127,7 +127,7 @@ func TestBranch_ReleaseSpecFileOverHTTP(t *testing.T) {
 func TestBranch_MatchesPanelFixtures(t *testing.T) {
 	t.Parallel()
 
-	files, err := filepath.Glob(filepath.Join("..", "..", "web", "tests", "fixtures", "hosts", "branch", "*.json"))
+	files, err := filepath.Glob(filepath.Join("..", "..", "..", "desktop", "ui", "tests", "fixtures", "hosts", "branch", "*.json"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("fixtures: %v, %v", files, err)
 	}

@@ -92,7 +92,7 @@ The installer refuses to enable the system instance while port `11975` is
 occupied. No script stops another service or migrates data automatically.
 The unit uses a non-root systemd identity, listens on `127.0.0.1:11975`, and
 stores its own data in `/var/lib/agentink`.
-The browser panel is available to users on the local machine. The socket at
+The hub serves no browser UI (ADR 0057): the desktop application hosts it and talks to the hub through a private socket. The socket at
 `/run/agentink/agentinkd.sock` is owner-only. For an administrative status check:
 
 ```sh
