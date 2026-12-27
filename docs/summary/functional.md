@@ -127,8 +127,8 @@ steward, expeditions) are world-agnostic; a world only re-skins and renames them
 | Shell | Technology | Status |
 |---|---|---|
 | `agentink-tauri` | Tauri, system WebView, private hub as a sidecar | shipped (packages and CI), built on request |
-| `agentink-wails` | Wails, system WebView | Linux, built on request |
-| `agentink` (GPUI shell) | GPUI Kit, native | the default desktop application (ADR 0055) |
+| `agentink` (Wails) | Wails, system WebView | Linux, the default desktop application (ADR 0055) |
+| `agentink-gpui` | GPUI Kit, native | optional, built on request |
 | `agentink-web` | Browser against a Kubernetes deployment | shipped as manifests |
 
 Linux installs come as a user archive, DEB, AppImage or Arch package; macOS ships release binaries only;

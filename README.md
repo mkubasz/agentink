@@ -258,13 +258,13 @@ just install
 Start the local daemon (browser tabletop defaults to `http://127.0.0.1:11975`):
 
 ```bash
-.bin/agentinkd --webdav-listen :8080 --watch boox=/srv/sync/boox
+.bin/daemon/agentinkd --webdav-listen :8080 --watch boox=/srv/sync/boox
 ```
 
 For local-only development without WebDAV or e-ink sync:
 
 ```bash
-.bin/agentinkd --webdav-listen off
+.bin/daemon/agentinkd --webdav-listen off
 ```
 
 > `agentinkd` serves the CLI API over a local Unix socket, the interactive tabletop panel on loopback (`--http-listen 127.0.0.1:11975`), and the e-ink readers' WebDAV share on Tailscale only (use `--webdav-allow-any` for local dev).
@@ -296,8 +296,8 @@ lint and LSP checks, benchmarks, profiling, Delve, and optional SonarQube.
 | `agentink-cli` | the command-line client and agent hooks |
 | `agentink-web` | the web application for Kubernetes only (`deploy/k8s`): `agentinkd` serves the panel to a browser with WebGPU; no local package ([ADR 0046](docs/adr/0046-agentink-web-is-the-kubernetes-web-application.md)) |
 | `agentink-tauri` | desktop shell on Tauri (`desktop/tauri`) |
-| `agentink-wails` | desktop shell on Wails (`desktop/wails`) |
-| `agentink` | the default desktop application, on GPUI (`desktop/gpui`; [ADR 0055](docs/adr/0055-gpui-is-the-default-desktop-application.md)) |
+| `agentink` | the default desktop application, on Wails (`desktop/wails`); built to `.bin/desktop/agentink` ([ADR 0055](docs/adr/0055-wails-is-the-default-desktop-application.md)) |
+| `agentink-gpui` | desktop shell on GPUI (`desktop/gpui`), built on request to `.bin/desktop/agentink-gpui` |
 
 See [ADR 0045](docs/adr/0045-agentinkd-and-named-ui-binaries.md).
 
@@ -327,10 +327,10 @@ for the full map of profiles, sockets and backup scope.
   AppImage and curl need compatible host libraries (GTK 3 and WebKitGTK 4.1
   for Tauri only); use `--appimage-extract-and-run` without FUSE.
 
-### GPUI Kit desktop, the default application (Linux development build)
+### Optional GPUI Kit desktop (Linux development build, on request)
 
 Run `just gpui-preview` for an isolated temporary session, `just gpui-test`
-for Rust tests, or `just gpui-build` and `./.bin/gpui/agentink` for
+for Rust tests, or `just gpui-build` and `./.bin/desktop/agentink-gpui` for
 persistent data in `$XDG_DATA_HOME/com.aispiritlabs.agentink.gpui/hub`
 (`data/` inside the profile, default base `~/.local/share`). Keep `agentinkd` beside
 the executable.
@@ -343,11 +343,11 @@ the window; WebKitGTK draws the same panel as Tauri and Wails. The private
 hub disables WebDAV, backups, rendering and agent launch and runs Steward
 offline. This option is independent of `just packages`.
 
-### Optional Wails 3.2 desktop (Linux)
+### Wails 3.2 desktop, the default application (Linux)
 
 Install `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on Ubuntu 24.04 or
 Pop!_OS 24.04, alongside Go and a C compiler. Run `just wails-build` and
-launch `./.bin/wails/agentink-wails` with `agentinkd` next to it. `just wails-preview`
+launch `./.bin/desktop/agentink` with `agentinkd` next to it. `just wails-preview`
 uses a temporary hub; `just wails-test` runs the separate module's race tests.
 Two opt-in flags (both off by default):
 `--fluidui` (or `WAILS_EXP_FLUIDUI=1`, `just wails-fluidui`) opens an experimental native FluidUI window with the

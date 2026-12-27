@@ -48,7 +48,7 @@ Rozrzut był mały (np. PSS Tauri 233,7–234,7 MB), więc różnice powyżej ki
 ```
 DISPLAY=:197 RUNS=5 IDLE=8 python3 bench.py \
   tauri=desktop/tauri/target/release/agentink-tauri \
-  wails=bin/wails/agentink-wails \
-  gpui=<ścieżka>/agentink        # obok każdego binarium musi leżeć agentinkd
+  wails=.bin/desktop/agentink \
+  gpui=<ścieżka>/agentink-gpui  # obok każdego binarium musi leżeć agentinkd
 ```
 Najpierw uruchom własny serwer: `Xvfb :197 -screen 0 1920x1080x24 -nolisten tcp &`.

@@ -146,7 +146,7 @@ fn early_exit_is_not_a_timeout() {
 #[test]
 #[ignore = "requires the adjacent agentinkd built by just gpui-test"]
 fn preview_lifecycle() {
-    let binary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.bin/gpui/agentinkd");
+    let binary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.bin/desktop/agentinkd");
     let (mut hub, url) = Hub::launch(&binary, true).unwrap();
     let path = hub._preview.as_ref().unwrap().path().to_owned();
     assert!(hub.running());

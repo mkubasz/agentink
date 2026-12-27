@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # INK-19 task 1: what the plan assumes about Linux, measured on an OrbStack machine.
 # `rehearse` is free: it starts programs on the Mac's own loopback only and writes
-# nothing in the repository but .bin/agentink-cli-linux-*. The other steps create the machine or
+# nothing in the repository but .bin/cli/agentink-cli-linux-*. The other steps create the machine or
 # need the owner's Claude login, so the owner starts them: create, login, run, delete.
 set -Eeuo pipefail
 trap 'echo "qa-host-probe: line $LINENO failed: $BASH_COMMAND" >&2' ERR
@@ -141,7 +141,7 @@ create() {
   wait_ssh || { echo "no ssh to $TARGET:2222" >&2; exit 1; }
   build
   vm 'mkdir -p ~/.local/bin'
-  ssh "${SSH_OPTS[@]}" "$TARGET" 'cat >~/.local/bin/agentink-cli && chmod +x ~/.local/bin/agentink-cli' <.bin/agentink-cli-linux-arm64
+  ssh "${SSH_OPTS[@]}" "$TARGET" 'cat >~/.local/bin/agentink-cli && chmod +x ~/.local/bin/agentink-cli' <.bin/cli/agentink-cli-linux-arm64
   ssh "${SSH_OPTS[@]}" "$TARGET" 'cat >~/.local/bin/hostprobe && chmod +x ~/.local/bin/hostprobe' <"$TMP/hostprobe-linux"
   copy e2e/hostprobe/vm-tools.sh /tmp; copy e2e/hostprobe/vm-gate.sh /tmp; copy e2e/hostprobe/fakehub.py /tmp
   vm 'bash /tmp/vm-tools.sh' | tail -3 | tee -a "$OUT"

@@ -49,7 +49,7 @@ hub is required.
 
 For CLI or daemon behavior, build the executables with optimizations and
 inlining disabled (`-gcflags "all=-N -l"`). They retain debug symbols in
-`.bin/debug/` without replacing `.bin/agentink-cli` or `.bin/agentinkd`. Rebuild after editing
+`.bin/debug/` without replacing `.bin/cli/agentink-cli` or `.bin/daemon/agentinkd`. Rebuild after editing
 source before launching another session.
 
 ```sh

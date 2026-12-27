@@ -223,10 +223,26 @@ func serve(t *testing.T, a *app.App, socket string) {
 }
 
 // binary finds bin/<name> built by `just build`.
+// binDir is the .bin folder a built program is in (just build): the hub in daemon/, the CLI in cli/.
+func binDir(t *testing.T, name string) string {
+	t.Helper()
+
+	switch name {
+	case "agentinkd":
+		return "daemon"
+	case "agentink-cli":
+		return "cli"
+	default:
+		t.Fatalf("no .bin folder for %s", name)
+
+		return ""
+	}
+}
+
 func binary(t *testing.T, name string) string {
 	t.Helper()
 
-	path, err := filepath.Abs(filepath.Join("..", ".bin", name))
+	path, err := filepath.Abs(filepath.Join("..", ".bin", binDir(t, name), name))
 	if err != nil {
 		t.Fatal(err)
 	}

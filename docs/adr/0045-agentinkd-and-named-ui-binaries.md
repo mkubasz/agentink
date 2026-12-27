@@ -5,7 +5,7 @@ date: 2026-12-23
 
 # 0045 — Name the hub `agentinkd` and the UI editions `agentink-tauri`, `agentink-wails`, `agentink-gpui`, `agentink-web`
 
-> **Amended by [ADR 0055](0055-gpui-is-the-default-desktop-application.md):** the GPUI executable is named `agentink`, and GPUI is the default desktop application.
+> **Amended by [ADR 0055](0055-wails-is-the-default-desktop-application.md):** the Wails build is the default desktop application and its file is named `agentink`; the build folders are `.bin/daemon`, `.bin/cli` and `.bin/desktop`.
 
 ## Context
 ADR 0044 named the hub daemon `agentink-service` and the client `agentink-cli`. The hub is already

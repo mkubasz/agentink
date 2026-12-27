@@ -329,7 +329,7 @@ commit; `just e2e` runs the whole loop with fakes at the end of each phase; `jus
 
 | Recipe | Purpose |
 |---|---|
-| `build`, `build-linux` | `.bin/agentinkd` and `.bin/agentink-cli` |
+| `build`, `build-linux` | `.bin/daemon/agentinkd` and `.bin/cli/agentink-cli` |
 | `tauri-build`, `wails-build`, `gpui-build` | Desktop shells |
 | `test`, `web-test`, `worker` | Go, panel and Python tests |
 | `lint`, `go-lint`, `go-quality` | golangci-lint v2, ruff, mypy |

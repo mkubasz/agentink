@@ -14,71 +14,74 @@ ldflags := "-X main.Version=" + version
 default:
     @just --list
 
-# Build .bin/agentinkd and .bin/agentink-cli.
+# Build .bin/daemon/agentinkd and .bin/cli/agentink-cli.
 build:
-    {{go}} build -ldflags "{{ldflags}}" -o .bin/agentinkd ./cmd/agentinkd
-    {{go}} build -ldflags "{{ldflags}}" -o .bin/agentink-cli ./cmd/agentink-cli
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/daemon/agentinkd ./cmd/agentinkd
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/cli/agentink-cli ./cmd/agentink-cli
 
-# Build .bin/agentink-cli-linux-arm64 and .bin/agentink-cli-linux-amd64, for a VPS (no cgo, one file).
+# Build .bin/cli/agentink-cli-linux-arm64 and .bin/cli/agentink-cli-linux-amd64, for a VPS (no cgo, one file).
 build-linux:
-    for a in arm64 amd64; do GOOS=linux GOARCH=$a CGO_ENABLED=0 {{go}} build -ldflags "{{ldflags}}" -o .bin/agentink-cli-linux-$a ./cmd/agentink-cli; done
+    for a in arm64 amd64; do GOOS=linux GOARCH=$a CGO_ENABLED=0 {{go}} build -ldflags "{{ldflags}}" -o .bin/cli/agentink-cli-linux-$a ./cmd/agentink-cli; done
 
 # Build both Linux editions as curl archives, DEBs and AppImages.
 packages:
     bash installer/linux/build.sh
 
-# Build the default desktop application (GPUI Kit, ADR 0055): .bin/gpui/agentink beside its private hub .bin/gpui/agentinkd.
+# On request only (ADR 0055), never from an aggregate or an automatic rebuild: the GPUI Kit window as .bin/desktop/agentink-gpui beside the hub .bin/desktop/agentinkd.
 gpui-build:
-    {{go}} build -ldflags "{{ldflags}}" -o .bin/gpui/agentinkd ./cmd/agentinkd
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/desktop/agentinkd ./cmd/agentinkd
     cargo build --locked --manifest-path desktop/gpui/Cargo.toml --target-dir desktop/gpui/target
-    install -m755 desktop/gpui/target/debug/agentink .bin/gpui/agentink
+    install -m755 desktop/gpui/target/debug/agentink-gpui .bin/desktop/agentink-gpui
 
-# Open the default desktop application on a disposable profile, never the live one.
+# On request only (ADR 0055): the GPUI window on a disposable profile, never the live one.
 gpui-preview: gpui-build
-    ./.bin/gpui/agentink --preview
+    ./.bin/desktop/agentink-gpui --preview
 
 gpui-test: gpui-build
     cargo test --locked --manifest-path desktop/gpui/Cargo.toml --target-dir desktop/gpui/target -- --include-ignored
 
-# On request only (ADR 0055), never from an aggregate or an automatic rebuild: the Wails window and its private copy of the hub.
+# Build the default desktop application (Wails, ADR 0055): .bin/desktop/agentink beside its private hub .bin/desktop/agentinkd.
 wails-build:
-    {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/agentinkd ./cmd/agentinkd
-    {{go}} -C desktop/wails build -tags production -o ../../.bin/wails/agentink-wails ./cmd/agentink
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/desktop/agentinkd ./cmd/agentinkd
+    {{go}} -C desktop/wails build -tags production -o ../../.bin/desktop/agentink ./cmd/agentink
 
-# Open the Wails window on a disposable profile, never the live one.
+# Open the default desktop application on a disposable profile, never the live one.
 wails-preview: wails-build
-    ./.bin/wails/agentink-wails --preview
+    ./.bin/desktop/agentink --preview
 
-# On request only (ADR 0055): development build of the Wails window with its MCP automation server (ADR 0047); start it with --mcp. Never packaged.
+# Development build of the default desktop application with its MCP automation server (ADR 0047) as .bin/desktop/agentink-mcp; start it with --mcp. Never packaged.
 wails-mcp-build:
-    {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/agentinkd ./cmd/agentinkd
-    {{go}} -C desktop/wails build -tags "production mcp" -o ../../.bin/wails/agentink-wails-mcp ./cmd/agentink
+    {{go}} build -ldflags "{{ldflags}}" -o .bin/desktop/agentinkd ./cmd/agentinkd
+    {{go}} -C desktop/wails build -tags "production mcp" -o ../../.bin/desktop/agentink-mcp ./cmd/agentink
 
 # Start the MCP build on a disposable profile; --mcp binds loopback and prints the endpoint and a one-run token to this terminal.
 wails-mcp: wails-mcp-build
-    ./.bin/wails/agentink-wails-mcp --preview --mcp
+    ./.bin/desktop/agentink-mcp --preview --mcp
 
 # Wails preview with the experimental native FluidUI inbox window beside the web window (--fluidui, or WAILS_EXP_FLUIDUI=1).
 wails-fluidui: wails-build
-    ./.bin/wails/agentink-wails --preview --fluidui
+    ./.bin/desktop/agentink --preview --fluidui
 
 # Race-tested Go tests of the Wails module (it has its own go.mod).
 wails-test:
     {{go}} -C desktop/wails test -race -count=1 ./...
 
-# On request only (ADR 0055), never from an aggregate or an automatic rebuild: the Tauri shell, with matching Go binaries staged without replacing .bin/agentinkd.
+# On request only (ADR 0055), never from an aggregate or an automatic rebuild: the Tauri shell as .bin/desktop/agentink-tauri, with the Go binaries it starts beside it.
 tauri-build:
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --manifest-path desktop/tauri/Cargo.toml
+    mkdir -p .bin/desktop
+    install -m755 desktop/tauri/target/debug/agentink-tauri .bin/desktop/agentink-tauri
+    for f in agentinkd agentink-cli; do install -m755 "desktop/tauri/target/debug/$f" ".bin/desktop/$f"; done
 
 # On request only (ADR 0055): an isolated, disposable Tauri preview, never the live profile.
 tauri-preview: tauri-build
     AGENTINK_BUILD_VERSION="{{version}}" cargo run --locked --manifest-path desktop/tauri/Cargo.toml -- --preview
 
-# Build the desktop application: GPUI only (ADR 0055). Tauri and Wails are built by naming them.
-desktop-build: gpui-build
+# Build the desktop application: Wails only (ADR 0055). GPUI and Tauri are built by naming them.
+desktop-build: wails-build
 
-# Open the desktop application (GPUI only, ADR 0055) on a disposable profile.
-desktop-preview: gpui-preview
+# Open the desktop application (Wails only, ADR 0055) on a disposable profile.
+desktop-preview: wails-preview
 
 # ---- Release layout: .artifacts/{packages,install,release}/{linux/{ubuntu,archlinux},mac,windows} ----
 
@@ -134,11 +137,11 @@ build-debug:
     {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o .bin/debug/agentinkd ./cmd/agentinkd
     {{go}} build -gcflags "all=-N -l" -ldflags "{{ldflags}}" -o .bin/debug/agentink-cli ./cmd/agentink-cli
 
-# Build and symlink .bin/agentink-cli and .bin/agentinkd into ~/.local/bin so `agentink-cli` is always on PATH.
+# Build and symlink .bin/cli/agentink-cli and .bin/daemon/agentinkd into ~/.local/bin so `agentink-cli` is always on PATH.
 install: build
     mkdir -p "$HOME/.local/bin"
-    ln -sf "$PWD/.bin/agentink-cli" "$HOME/.local/bin/agentink-cli"
-    ln -sf "$PWD/.bin/agentinkd" "$HOME/.local/bin/agentinkd"
+    ln -sf "$PWD/.bin/cli/agentink-cli" "$HOME/.local/bin/agentink-cli"
+    ln -sf "$PWD/.bin/daemon/agentinkd" "$HOME/.local/bin/agentinkd"
     @echo "installed $HOME/.local/bin/agentink-cli and $HOME/.local/bin/agentinkd"
 
 # Go tests, Python test suites (worker + the Scout lab template), and native Node ESM web tests.
@@ -352,7 +355,7 @@ decision-pack yaml out="" device="a4":
 
 # Remove build output and local quality reports; .bin/go-tools (the pinned tools) stays.
 clean:
-    rm -rf .bin/agentinkd .bin/agentink-cli .bin/agentink-cli-linux-* .bin/debug .bin/gpui .bin/wails .data/go-quality
+    rm -rf .bin/daemon .bin/cli .bin/desktop .bin/debug .data/go-quality
 
 # Free macOS Rex Server rehearsal (spends zero model quota; writes .data/qa/INK-4/g10-live-rex.txt).
 smoke-rex-rehearsal: build
@@ -395,22 +398,22 @@ smoke-rex-rehearsal: build
       ]
     }
     EOF
-    ./.bin/agentinkd --data "$TMP/data" --socket "$TMP/agentinkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch --profiles-file "$TMP/profiles.json" >"$TMP/agentinkd.log" 2>&1 &
+    ./.bin/daemon/agentinkd --data "$TMP/data" --socket "$TMP/agentinkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch --profiles-file "$TMP/profiles.json" >"$TMP/agentinkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do
       [ -S "$TMP/agentinkd.sock" ] && break
       sleep 0.1
     done
-    ./.bin/agentink-cli --socket "$TMP/agentinkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
-    LAUNCH=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-$(date +%s)" "echo agentink-rex-rehearsal-ok && sleep 5" --json)
+    ./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
+    LAUNCH=$(./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-$(date +%s)" "echo agentink-rex-rehearsal-ok && sleep 5" --json)
     MID=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
     FIRST_SESS=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_session",""))')
     FIRST_BLOCK=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_block",""))')
-    FOCUS=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission focus "$MID" --json)
-    STOP=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission stop "$MID" --json)
+    FOCUS=$(./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" mission focus "$MID" --json)
+    STOP=$(./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" mission stop "$MID" --json)
     FIRST_SESS=""
     FIRST_BLOCK=""
-    LAUNCH_EXIT=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-exit0-$(date +%s)" "echo agentink-rex-exit0-ok" --json)
+    LAUNCH_EXIT=$(./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" mission launch --project agentink --profile probe --idempotency-key "rehearsal-exit0-$(date +%s)" "echo agentink-rex-exit0-ok" --json)
     MID_EXIT=$(printf '%s' "$LAUNCH_EXIT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
     EXIT_SESS=$(printf '%s' "$LAUNCH_EXIT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_session",""))')
     EXIT_BLOCK=$(printf '%s' "$LAUNCH_EXIT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("handle",{}).get("rex_block",""))')
@@ -420,7 +423,7 @@ smoke-rex-rehearsal: build
     fi
     EXIT_ROW=""
     for _ in $(seq 1 24); do
-      LS_JSON=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission ls --project agentink --json)
+      LS_JSON=$(./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" mission ls --project agentink --json)
       EXIT_ROW=$(printf '%s' "$LS_JSON" | python3 -c 'import json,sys; mid=sys.argv[1]; data=json.load(sys.stdin); items=data if isinstance(data, list) else data.get("missions", []); rows=[m for m in items if m.get("mission_id")==mid]; print(json.dumps(rows[0]) if rows else "")' "$MID_EXIT")
       EXIT_STATUS=$(printf '%s' "$EXIT_ROW" | python3 -c 'import json,sys; s=sys.stdin.read().strip(); print(json.loads(s).get("status","") if s else "")')
       if [ "$EXIT_STATUS" = "finished" ] || [ "$EXIT_STATUS" = "failed" ] || [ "$EXIT_STATUS" = "stopped" ]; then
@@ -478,19 +481,19 @@ smoke-rex-agy: build
     mkdir -p .data/qa/INK-4
     TMP=$(mktemp -d /private/tmp/ink-rex-agy.XXXXXX)
     trap 'if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi; rm -rf "$TMP"' EXIT
-    ./.bin/agentinkd --data "$TMP/data" --socket "$TMP/agentinkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/agentinkd.log" 2>&1 &
+    ./.bin/daemon/agentinkd --data "$TMP/data" --socket "$TMP/agentinkd.sock" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/agentinkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do
       [ -S "$TMP/agentinkd.sock" ] && break
       sleep 0.1
     done
-    ./.bin/agentink-cli --socket "$TMP/agentinkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
-    LAUNCH=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission launch --project agentink --profile agy --idempotency-key "agy-smoke-$(date +%s)" "Reply with AGENTINK_REX_AGY_OK and nothing else." --json)
+    ./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" project add "$PWD" --slug agentink --orchestrator rex --type go --json >"$TMP/proj.json"
+    LAUNCH=$(./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" mission launch --project agentink --profile agy --idempotency-key "agy-smoke-$(date +%s)" "Reply with AGENTINK_REX_AGY_OK and nothing else." --json)
     MID=$(printf '%s' "$LAUNCH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["mission_id"])')
-    FOCUS=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission focus "$MID" --json)
+    FOCUS=$(./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" mission focus "$MID" --json)
     sleep 5
-    STATUS=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission ls --project agentink --json)
-    STOP=$(./.bin/agentink-cli --socket "$TMP/agentinkd.sock" mission stop "$MID" --json 2>&1 || true)
+    STATUS=$(./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" mission ls --project agentink --json)
+    STOP=$(./.bin/cli/agentink-cli --socket "$TMP/agentinkd.sock" mission stop "$MID" --json 2>&1 || true)
     {
       echo "=== smoke-rex-agy ($(date -u +%Y-%m-%dT%H:%M:%SZ)) ==="
       echo "launch: $LAUNCH"
@@ -513,10 +516,10 @@ smoke-mission-activity agent="fake": build
     SOCK="$TMP/agentinkd.sock"
     LIVE=""; [ "{{agent}}" = fake ] || LIVE="--rex-bin auto --enable-agent-launch"
     # shellcheck disable=SC2086 # LIVE is two flags or none
-    ./.bin/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off $LIVE >"$TMP/agentinkd.log" 2>&1 &
+    ./.bin/daemon/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off $LIVE >"$TMP/agentinkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
-    ink() { ./.bin/agentink-cli --socket "$SOCK" "$@"; }
+    ink() { ./.bin/cli/agentink-cli --socket "$SOCK" "$@"; }
     agentink-cli project add "$PWD" --slug agentink --orchestrator rex --type go --json >/dev/null
     # check <agent> <mission id> <kinds…>: every kind is on the timeline, a tool has its
     # input and output, and no activity record entered the event log.
@@ -544,7 +547,7 @@ smoke-mission-activity agent="fake": build
       for a in claude agy; do
         MID=$(ulid)
         for f in internal/cli/testdata/hooks/$a/*.json; do
-          out=$(AGENTINK_MISSION_ID="$MID" AGENTINK_PROJECT=agentink AGENTINK_SOCKET="$SOCK" ./.bin/agentink-cli hook "$a" <"$f")
+          out=$(AGENTINK_MISSION_ID="$MID" AGENTINK_PROJECT=agentink AGENTINK_SOCKET="$SOCK" ./.bin/cli/agentink-cli hook "$a" <"$f")
           [ "$out" = "{}" ] || { echo "smoke-mission-activity: agentink-cli hook $a answered '$out' for $f" >&2; exit 1; }
         done
         if [ "$a" = claude ]; then K="session_start prompt tool_start tool_end turn_end session_end"; else K="session_start prompt tool_start tool_end turn_end"; fi
@@ -603,15 +606,15 @@ flow-ink-e2e: build
     printf -- '---\nid: ZZ-1\ntitle: E2e\nstep: developer\nstatus: doing\nmode: session\nlevel: light\nbranch: main\nrepo: repo\nvault: Tickets/ZZ-1-e2e\ncreated: 2026-01-01\nupdated: 2026-01-01\ntags: [spec/ZZ-1, step/developer, branch/main, status/doing]\n---\n<!-- spec-card -->\n\n# ZZ-1 — E2e\n\n## Plan\n\n## Log\n- 2026-01-01 00:00 — spec opened\n' >"$REPO/docs/specs/ZZ-1-e2e.md"
     printf -- '---\nid: ZZ-1\nstep: developer\nstatus: doing\nupdated: 2026-01-01\ntags: []\n---\n\n## Log\n' >"$VAULT/Tickets/ZZ-1-e2e/_index.md"
     mkdir -p "$VAULT/Boards"; printf -- '---\nkanban-plugin: basic\n---\n\n## Backlog\n\n## Developer\n\n## QA\n\n## Done\n' >"$VAULT/Boards/Pipeline.md"
-    AGENTINK_OBSIDIAN_BIN="$TMP/agentinkd-obsidian" ./.bin/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup on >"$TMP/agentinkd.log" 2>&1 &
+    AGENTINK_OBSIDIAN_BIN="$TMP/agentinkd-obsidian" ./.bin/daemon/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup on >"$TMP/agentinkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
-    ink() { ./.bin/agentink-cli --socket "$SOCK" "$@"; }
+    ink() { ./.bin/cli/agentink-cli --socket "$SOCK" "$@"; }
     agentink-cli project add "$REPO" --slug zz --json >/dev/null
     sleep 1; touch "$TMP/copier.log"; BEFORE=$(wc -l <"$TMP/copier.log")
     FLOW="$PWD/.agents/skills/spec-flow/scripts/flow.sh"
     ROOT=$PWD
-    (cd "$REPO" && PATH="$TMP/bin:$PATH" AGENTINK_BIN="$ROOT/.bin/agentink-cli" AGENTINK_SOCKET="$SOCK" SPEC_VAULT_DIR="$VAULT" \
+    (cd "$REPO" && PATH="$TMP/bin:$PATH" AGENTINK_BIN="$ROOT/.bin/cli/agentink-cli" AGENTINK_SOCKET="$SOCK" SPEC_VAULT_DIR="$VAULT" \
       bash -c '. "$1" >/dev/null 2>&1; resolve_spec ZZ-1 >/dev/null || exit 1; bump qa doing "developer done: e2e"' _ "$FLOW")
     agentink-cli spec ls --project zz --json | python3 -c '
     import json, sys
@@ -633,7 +636,7 @@ smoke-orders-live url="http://127.0.0.1:11975" order_id="ord-spec-architect":
     if ! curl -fsS --max-time 3 "{{url}}/healthz/live" >/dev/null 2>&1; then
       echo "smoke-orders-live: no running agentinkd reachable at {{url}}" >&2
       echo "Start agentinkd first, for example:" >&2
-      echo "  ./.bin/agentinkd --http-listen 127.0.0.1:11975" >&2
+      echo "  ./.bin/daemon/agentinkd --http-listen 127.0.0.1:11975" >&2
       echo "Ensure starter orders exist (open Orders in the panel or POST {{url}}/v1/orders/import with {\"orders\":[],\"seed_defaults\":true}), then re-run:" >&2
       echo "  just smoke-orders-live" >&2
       exit 1
@@ -647,7 +650,7 @@ smoke-orders-live url="http://127.0.0.1:11975" order_id="ord-spec-architect":
 # Start an isolated offline agentinkd for deterministic browser QA (no host CLI probing, no WebDAV/Obsidian/Rex/Typst).
 qa-agentinkd-offline port="18092" data="/private/tmp/agentink-qa-offline": build
     mkdir -p "{{data}}"
-    ./.bin/agentinkd \
+    ./.bin/daemon/agentinkd \
       --data "{{data}}" \
       --socket "{{data}}/agentinkd.sock" \
       --http-listen "127.0.0.1:{{port}}" \
@@ -727,7 +730,7 @@ smoke-worktree-claude: build
     mkdir -p .data/qa/INK-27
     TMP=$(mktemp -d /private/tmp/ink-worktree.XXXXXX)
     SOCK="$TMP/agentinkd.sock"; REPO="$TMP/shop"; MID=""
-    agentink-cli() { ./.bin/agentink-cli --socket "$SOCK" "$@"; }
+    agentink-cli() { ./.bin/cli/agentink-cli --socket "$SOCK" "$@"; }
     cleanup() {
       [ -z "$MID" ] || agentink-cli mission stop "$MID" --json >/dev/null 2>&1 || true
       if [ -n "${INKD_PID:-}" ]; then kill "$INKD_PID" 2>/dev/null || true; wait "$INKD_PID" 2>/dev/null || true; fi
@@ -740,7 +743,7 @@ smoke-worktree-claude: build
     echo "smoke-worktree-claude: first answer Claude's question about trust for $REPO, then leave it with /exit"
     (cd "$REPO" && AGENTINK_HOOK_DISABLE=1 claude) || true
     BEFORE=$(git -C "$REPO" status --porcelain) # that session's MCP servers may write here, as Serena does with .serena/
-    ./.bin/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/agentinkd.log" 2>&1 &
+    ./.bin/daemon/agentinkd --data "$TMP/data" --socket "$SOCK" --http-listen off --webdav-listen off --render off --obsidian-backup off --rex-bin auto --enable-agent-launch >"$TMP/agentinkd.log" 2>&1 &
     INKD_PID=$!
     for _ in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
     agentink-cli project add "$REPO" --slug shop --orchestrator rex --json >/dev/null
