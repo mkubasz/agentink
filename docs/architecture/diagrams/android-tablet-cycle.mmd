@@ -1,0 +1,7 @@
+flowchart LR
+  doctor["just mobile-doctor"] --> avd["just mobile-avd-create"] --> emu["just mobile-emulator"] --> run["just mobile-android-run"] --> watch["just mobile-android-watch"]
+  check["just mobile-check (21 unit tests)"]
+  rev["just mobile-android-reverse: hub on host"]
+  mac["iPad build: macOS + Xcode only"]
+  run --- rev
+  run --- check

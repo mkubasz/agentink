@@ -1,0 +1,5 @@
+flowchart LR
+  ui["desktop/ui in a WebView + BOOX bridge"] --> tab["Tablet shell (Wails mobile or native wrapper)"]
+  tab -->|"/v1 same origin"| px["Shell proxy (Go): adds Bearer, token never reaches JS"]
+  px -->|"HTTPS + Bearer"| hub["Remote hub: client token kind, SSE Last-Event-ID resume"]
+  pre["INK-59 and INK-60: authenticated TCP listener, client tokens, SSE resume"] -.->|"needed by"| hub

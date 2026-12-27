@@ -1,6 +1,6 @@
 # 0027 — Kubernetes deployment (k3d, k3s, k8s) behind Traefik
 
-- **Status:** proposed
+- **Status:** proposed; the browser edition is dropped by [ADR 0057](0057-desktop-shell-hosts-the-ui-and-proxies-the-hub-api.md)
 - **Date:** 2026-12-18
 
 ## Context

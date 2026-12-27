@@ -4,6 +4,8 @@ Every diagram has a Mermaid source (`.mmd`, renders in GitLab and GitHub) and an
 (`.excalidraw`, open it at excalidraw.com). A PNG exists only for drawings exported by hand. `-` means
 that form does not exist yet.
 
+`all-diagrams.excalidraw` merges every drawing below into one grid, each under its file name; regenerate it after changing a drawing (it is a copy, not a source).
+
 Keep the two forms in sync. The `.mmd` files for the sandbox and backup diagrams are copies of the blocks
 inside their architecture notes ([`sandboxes-implementation`](../sandboxes-implementation.md),
 [`backup`](../backup.md), [`mission-folders-changes-and-review`](../mission-folders-changes-and-review.md));
@@ -12,6 +14,7 @@ open them and move boxes freely.
 
 | Diagram | Mermaid | Excalidraw | PNG |
 |---|---|---|---|
+| **All diagrams in one canvas** (generated; do not edit by hand) | - | [excalidraw](all-diagrams.excalidraw) | - |
 | Schema of a clean database | [mmd](backup-clean-schema.mmd) | [excalidraw](backup-clean-schema.excalidraw) | - |
 | Backup components (INK-52) | [mmd](backup-components.mmd) | [excalidraw](backup-components.excalidraw) | - |
 | A restore (sequence) | [mmd](backup-restore.mmd) | [excalidraw](backup-restore.excalidraw) | - |
@@ -20,6 +23,12 @@ open them and move boxes freely.
 | Personal desktop versus Kubernetes | [mmd](deployment-modes.mmd) | [excalidraw](deployment-modes.excalidraw) | - |
 | Command, decide, append, project | [mmd](event-sourcing.mmd) | [excalidraw](event-sourcing.excalidraw) | - |
 | Hub communication (original Polish drawing, with PNG) | [mmd](hub-communication-en.mmd) (English twin) | [excalidraw](hub-communication.excalidraw) · [English twin](hub-communication-en.excalidraw) | [png](hub-communication.png) |
+| Client code layers (INK-64) | [mmd](client-code-layers.mmd) | [excalidraw](client-code-layers.excalidraw) | - |
+| One hub readiness contract (INK-64) | [mmd](hub-readiness-contract.mmd) | [excalidraw](hub-readiness-contract.excalidraw) | - |
+| Wails platform layers (INK-64) | [mmd](wails-platform-layers.mmd) | [excalidraw](wails-platform-layers.excalidraw) | - |
+| Desktop shell and hub, local mode (INK-54) | [mmd](desktop-shell-local-mode.mmd) | [excalidraw](desktop-shell-local-mode.excalidraw) | - |
+| Tablet and remote mode (INK-55) | [mmd](tablet-remote-mode.mmd) | [excalidraw](tablet-remote-mode.excalidraw) | - |
+| Android tablet development cycle (INK-56) | [mmd](android-tablet-cycle.mmd) | [excalidraw](android-tablet-cycle.excalidraw) | - |
 | Mission folders, changes and review | [mmd](mission-folders-and-review.mmd) | [excalidraw](mission-folders-and-review.excalidraw) | - |
 | Mission statuses | [mmd](mission-lifecycle.mmd) | [excalidraw](mission-lifecycle.excalidraw) | - |
 | The question and answer loop (sequence) | [mmd](question-answer-loop.mmd) | [excalidraw](question-answer-loop.excalidraw) | - |

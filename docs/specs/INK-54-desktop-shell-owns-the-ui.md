@@ -157,3 +157,19 @@ Phase 0 is design, done before code: ADR 0057, the architecture note
   Assumption: the owner reads "web server (generating the web application, scenes)" as the process that
   hosts the UI assets, including the Scout map scenes, which are static assets plus `/v1` data, not
   server-rendered pages.
+- 2026-12-27 — implemented on `feat/ink-54-ui-in-shell` (owner gave no Clarify answers; the recommended
+  answers A/A/A/A were used). Deviation from Q1: the UI is a plain package `desktop/ui` in the main module,
+  not a nested module, because its production code is stdlib-only and a nested module would only add a
+  `replace`. Done: `internal/web` moved to `desktop/ui` (package `ui`); hub serves no `/`, `--web-dir`
+  and `AGENTINK_WEB_DIR` are gone; new `--web-socket`/`AGENTINK_WEB_SOCKET` serves the restricted route set
+  (`App.ShellHandler`) on a 0600 Unix socket, `LocalLaunchGuard` accepts only requests marked by that
+  listener (`httpapi.MarkLocalSocket`); the route golden lost exactly the four panel routes; the hub
+  announces `shell api at unix://<path>`. The Wails shell (`desktop/wails/internal/uiserver`) serves the UI
+  on a random loopback port with the CSP and Host/Origin guards and proxies `/v1` and `/healthz` to
+  `web.sock` with SSE flushed, never forwarding `/v1/devices*`; `AGENTINK_UI_DIR` serves the UI from disk.
+  Verified: built `.bin/desktop/agentink`, ran it with `--preview`, curl on the shell port gave `/` 200
+  with CSP, `/v1/status` 200, `/v1/devices` 404, foreign Host 403, `/v1/events` connected; `just gate`
+  tests, lint (0 issues), provenance clean; race tests on the new code. Not done: a screenshot of the
+  window (no capture tool on this host), the Tauri and GPUI shells still parse the old
+  `browser panel at` line and so have no UI until they are ported (built on request only, ADR 0055), and
+  the `desktop/wails` module is not part of `just go-lint` (its test files carry pre-existing lint hits).

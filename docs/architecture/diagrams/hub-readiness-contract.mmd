@@ -1,0 +1,6 @@
+flowchart LR
+  old["Today: Go, Tauri and GPUI each parse the line"] -->|"replaced by"| hub["agentinkd writes one JSON ready line"]
+  hub --> hs["desktop/shell/hubstart: the only parser"]
+  hs --> wails["Wails desktop and tablet shell"]
+  hs -.-> rust["Tauri and GPUI: consume it or are retired"]
+  fx["contracts/examples: shared fixtures, Go and Kotlin tests"] -.-> hub
