@@ -1,0 +1,16 @@
+flowchart LR
+  subgraph tablet["Tablet shell (iPad, Android)"]
+    twin["WebView"]
+    tsrv["Web server in the app"]
+    tproxy["Proxy adds Authorization"]
+    key[("Keychain / Keystore<br/>device token")]
+    twin --> tsrv --> tproxy
+    key --> tproxy
+  end
+  ts["Tailscale serve or ingress<br/>TLS"]
+  subgraph hub["agentinkd (workstation or Kubernetes)"]
+    rem["Authenticated TCP listener<br/>client token, restricted routes"]
+    core["Event log, DuckDB, missions, agents"]
+    rem --> core
+  end
+  tproxy -->|HTTPS + bearer| ts --> rem

@@ -1,0 +1,10 @@
+flowchart TB
+  app[":android:app"] --> ui[":android:ui:components"]
+  app --> pc[":android:providers:core"]
+  app --> core[":core (KMP)"]
+  pt[":android:providers:tablet"] --> pc
+  po[":android:providers:onyx"] --> pc
+  core --> eng["androidMain OkHttp / appleMain Darwin / linuxMain CIO"]
+  sw["ios/App (SwiftUI)"] --> pk["ios/Packages/AgentInk (SwiftPM)"]
+  pk -->|"HubConnection only"| fw["Shared.xcframework"]
+  fw -. "built from" .-> core

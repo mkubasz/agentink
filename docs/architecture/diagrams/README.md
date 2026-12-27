@@ -23,6 +23,9 @@ open them and move boxes freely.
 | Personal desktop versus Kubernetes | [mmd](deployment-modes.mmd) | [excalidraw](deployment-modes.excalidraw) | - |
 | Command, decide, append, project | [mmd](event-sourcing.mmd) | [excalidraw](event-sourcing.excalidraw) | - |
 | Hub communication (original Polish drawing, with PNG) | [mmd](hub-communication-en.mmd) (English twin) | [excalidraw](hub-communication.excalidraw) · [English twin](hub-communication-en.excalidraw) | [png](hub-communication.png) |
+| Shell internals and hub sockets (INK-54) | [mmd](shell-internals-and-hub-sockets.mmd) | [excalidraw](shell-internals-and-hub-sockets.excalidraw) | - |
+| Tablet shell with a device token (INK-55) | [mmd](tablet-shell-device-token.mmd) | [excalidraw](tablet-shell-device-token.excalidraw) | - |
+| mobile/ module and dependency graph (ADR 0059) | [mmd](mobile-module-graph.mmd) | [excalidraw](mobile-module-graph.excalidraw) | - |
 | Client code layers (INK-64) | [mmd](client-code-layers.mmd) | [excalidraw](client-code-layers.excalidraw) | - |
 | One hub readiness contract (INK-64) | [mmd](hub-readiness-contract.mmd) | [excalidraw](hub-readiness-contract.excalidraw) | - |
 | Wails platform layers (INK-64) | [mmd](wails-platform-layers.mmd) | [excalidraw](wails-platform-layers.excalidraw) | - |
