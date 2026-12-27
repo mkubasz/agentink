@@ -3,6 +3,12 @@ name = "agentink-gpui"
 version = "0.1.0"
 edition = "2024"
 publish = false
+autobins = false
+
+# The executable is `agentink` (ADR 0055); the package keeps its name.
+[[bin]]
+name = "agentink"
+path = "src/main.rs"
 
 [dependencies]
 gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "x11"] }

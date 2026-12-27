@@ -297,7 +297,7 @@ lint and LSP checks, benchmarks, profiling, Delve, and optional SonarQube.
 | `agentink-web` | the web application for Kubernetes only (`deploy/k8s`): `agentinkd` serves the panel to a browser with WebGPU; no local package ([ADR 0046](docs/adr/0046-agentink-web-is-the-kubernetes-web-application.md)) |
 | `agentink-tauri` | desktop shell on Tauri (`desktop/tauri`) |
 | `agentink-wails` | desktop shell on Wails (`desktop/wails`) |
-| `agentink-gpui` | desktop shell on GPUI (`desktop/gpui`) |
+| `agentink` | the default desktop application, on GPUI (`desktop/gpui`; [ADR 0055](docs/adr/0055-gpui-is-the-default-desktop-application.md)) |
 
 See [ADR 0045](docs/adr/0045-agentinkd-and-named-ui-binaries.md).
 
@@ -327,10 +327,10 @@ for the full map of profiles, sockets and backup scope.
   AppImage and curl need compatible host libraries (GTK 3 and WebKitGTK 4.1
   for Tauri only); use `--appimage-extract-and-run` without FUSE.
 
-### Optional GPUI Kit desktop (Linux development build)
+### GPUI Kit desktop, the default application (Linux development build)
 
 Run `just gpui-preview` for an isolated temporary session, `just gpui-test`
-for Rust tests, or `just gpui-build` and `./.bin/gpui/agentink-gpui` for
+for Rust tests, or `just gpui-build` and `./.bin/gpui/agentink` for
 persistent data in `$XDG_DATA_HOME/com.aispiritlabs.agentink.gpui/hub`
 (`data/` inside the profile, default base `~/.local/share`). Keep `agentinkd` beside
 the executable.

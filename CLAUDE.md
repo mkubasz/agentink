@@ -66,6 +66,13 @@
     `--block <block id>`: rex looks for `--block` only in the session of the
     caller's own `REX_BLOCK`, so all 17 of INK-17's wakes failed with `block
     target … not found` on a live pane.
+- **Desktop application (ADR 0055):** "the desktop application" means the GPUI shell
+  (`desktop/gpui`), and its built executable is named `agentink`
+  (`just gpui-build` writes `.bin/gpui/agentink` beside `agentinkd`). The Tauri
+  (`desktop/tauri`) and Wails (`desktop/wails`) shells stay in the tree with their
+  `just` recipes, but are built on request only: never call `tauri-build` or
+  `wails-build` from an aggregate recipe, a dependency or an automatic rebuild, and
+  never rebuild them after a change unless the owner names them.
 - **Work:** TDD, one slice at a time, Conventional Commits, an ADR and a
   licence entry in `ACKNOWLEDGMENTS.md` for every new dependency, and an ADR
   for every decision that is expensive to reverse.

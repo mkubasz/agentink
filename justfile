@@ -27,20 +27,20 @@ build-linux:
 packages:
     bash installer/linux/build.sh
 
-# Build the optional GPUI Kit window and its private copy of the hub.
+# Build the default desktop application (GPUI Kit, ADR 0055): .bin/gpui/agentink beside its private hub .bin/gpui/agentinkd.
 gpui-build:
     {{go}} build -ldflags "{{ldflags}}" -o .bin/gpui/agentinkd ./cmd/agentinkd
     cargo build --locked --manifest-path desktop/gpui/Cargo.toml --target-dir desktop/gpui/target
-    install -m755 desktop/gpui/target/debug/agentink-gpui .bin/gpui/agentink-gpui
+    install -m755 desktop/gpui/target/debug/agentink .bin/gpui/agentink
 
-# Open the GPUI window on a disposable profile, never the live one.
+# Open the default desktop application on a disposable profile, never the live one.
 gpui-preview: gpui-build
-    ./.bin/gpui/agentink-gpui --preview
+    ./.bin/gpui/agentink --preview
 
 gpui-test: gpui-build
     cargo test --locked --manifest-path desktop/gpui/Cargo.toml --target-dir desktop/gpui/target -- --include-ignored
 
-# Build the optional Linux Wails window and its private copy of the hub.
+# On request only (ADR 0055), never from an aggregate or an automatic rebuild: the Wails window and its private copy of the hub.
 wails-build:
     {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/agentinkd ./cmd/agentinkd
     {{go}} -C desktop/wails build -tags production -o ../../.bin/wails/agentink-wails ./cmd/agentink
@@ -49,7 +49,7 @@ wails-build:
 wails-preview: wails-build
     ./.bin/wails/agentink-wails --preview
 
-# Development build of the Wails window with its MCP automation server (ADR 0047); start it with --mcp. Never packaged.
+# On request only (ADR 0055): development build of the Wails window with its MCP automation server (ADR 0047); start it with --mcp. Never packaged.
 wails-mcp-build:
     {{go}} build -ldflags "{{ldflags}}" -o .bin/wails/agentinkd ./cmd/agentinkd
     {{go}} -C desktop/wails build -tags "production mcp" -o ../../.bin/wails/agentink-wails-mcp ./cmd/agentink
@@ -66,27 +66,19 @@ wails-fluidui: wails-build
 wails-test:
     {{go}} -C desktop/wails test -race -count=1 ./...
 
-# Build the Tauri shell and stage matching Go binaries without replacing .bin/agentinkd.
+# On request only (ADR 0055), never from an aggregate or an automatic rebuild: the Tauri shell, with matching Go binaries staged without replacing .bin/agentinkd.
 tauri-build:
     AGENTINK_BUILD_VERSION="{{version}}" cargo build --locked --manifest-path desktop/tauri/Cargo.toml
 
-# Open an isolated, disposable AgentInk preview, never the live profile.
+# On request only (ADR 0055): an isolated, disposable Tauri preview, never the live profile.
 tauri-preview: tauri-build
     AGENTINK_BUILD_VERSION="{{version}}" cargo run --locked --manifest-path desktop/tauri/Cargo.toml -- --preview
 
-# Build all three desktop shells: Tauri, GPUI and Wails.
-desktop-build: tauri-build gpui-build wails-build
+# Build the desktop application: GPUI only (ADR 0055). Tauri and Wails are built by naming them.
+desktop-build: gpui-build
 
-# Build and open Tauri, GPUI and Wails previews side by side; Ctrl-C closes all three.
-desktop-preview: desktop-build
-    #!/usr/bin/env bash
-    set -u
-    pids=()
-    trap 'kill "${pids[@]}" 2>/dev/null; wait; exit 0' INT TERM
-    AGENTINK_BUILD_VERSION="{{version}}" ./desktop/tauri/target/debug/agentink-tauri --preview & pids+=($!)
-    ./.bin/gpui/agentink-gpui --preview & pids+=($!)
-    ./.bin/wails/agentink-wails --preview & pids+=($!)
-    wait
+# Open the desktop application (GPUI only, ADR 0055) on a disposable profile.
+desktop-preview: gpui-preview
 
 # ---- Release layout: .artifacts/{packages,install,release}/{linux/{ubuntu,archlinux},mac,windows} ----
 

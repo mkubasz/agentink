@@ -25,7 +25,7 @@ impl Hub {
 
     fn launch(binary: &Path, preview: bool) -> io::Result<(Self, Url)> {
         let temporary = preview
-            .then(|| tempfile::Builder::new().prefix("agentink-gpui-").tempdir())
+            .then(|| tempfile::Builder::new().prefix("agentink-").tempdir())
             .transpose()?;
         let home = match &temporary {
             Some(dir) => dir.path().to_owned(),

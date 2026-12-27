@@ -5,6 +5,8 @@ date: 2026-12-23
 
 # 0045 — Name the hub `agentinkd` and the UI editions `agentink-tauri`, `agentink-wails`, `agentink-gpui`, `agentink-web`
 
+> **Amended by [ADR 0055](0055-gpui-is-the-default-desktop-application.md):** the GPUI executable is named `agentink`, and GPUI is the default desktop application.
+
 ## Context
 ADR 0044 named the hub daemon `agentink-service` and the client `agentink-cli`. The hub is already
 registered with systemd as `agentinkd.service` (units, installers), so one process has two names. The three
