@@ -1,10 +1,13 @@
 package contracts_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"regexp"
 	"testing"
+
+	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
 type navigation struct {
@@ -87,5 +90,28 @@ func TestNavigation_MatchesTheWebUI(t *testing.T) {
 
 	if c := nav.Classes; c["medium"] != 600 || c["expanded"] != 840 || c["large"] != 1200 {
 		t.Errorf("window classes = %v", c)
+	}
+}
+
+// TestHubStatusFixture_DecodesStrictlyIntoTheAPIType pins contracts/examples/hub-status/status.json to the Go
+// api.Status type; the Kotlin HubClientTest decodes the same file into HubStatus (INK-64, G5).
+func TestHubStatusFixture_DecodesStrictlyIntoTheAPIType(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("examples/hub-status/status.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+
+	var st api.Status
+	if err := dec.Decode(&st); err != nil {
+		t.Fatal(err)
+	}
+
+	if st.Version != "f107349" || st.Projects != 3 || len(st.AgentProfiles) != 1 || !st.AgentLaunchEnabled {
+		t.Fatalf("decoded %+v", st)
 	}
 }

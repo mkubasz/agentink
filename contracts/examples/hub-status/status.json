@@ -1,0 +1,14 @@
+{
+  "version": "f107349",
+  "data_dir": "/home/u/.local/share/agentink",
+  "render": "on",
+  "webdav": "off",
+  "http": "127.0.0.1:11975",
+  "projects": 3,
+  "open_questions": 2,
+  "agent_launch_enabled": true,
+  "max_active_missions": 4,
+  "agent_profiles": [
+    {"id": "agy", "label": "Agy", "default_model": "claude-sonnet-5-5", "default_effort": "medium"}
+  ]
+}
