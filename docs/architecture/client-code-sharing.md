@@ -50,6 +50,6 @@ flowchart TB
 |---|---|---|
 | Wails shell | **Done (INK-64 steps 1–3):** `desktop/shell/{hubstart,supervisor,uiserver,hubclient,mcpdev,platform}` (no Wails, no cgo); `desktop/wails` keeps `main`, the window glue (`panel_linux.go` / `panel_other.go`) and the Linux-only GTK and FluidUI files | same |
 | Hub readiness | **Done:** one JSON line plus the legacy line, one Go parser (`hubstart`), shared fixtures; Tauri and GPUI unsupported | same |
-| Theme | CSS, Compose and Swift by hand | CSS, generated Kotlin and Swift |
+| Theme | **Done:** CSS is the source; `just tokens` generates Kotlin and Swift constants; the Compose and SwiftUI palettes use them | same |
 | UI | web UI plus native drafts | web UI everywhere; drafts removed after INK-62 |
-| Contract tests | Go only | Go and Kotlin on the same fixtures |
+| Contract tests | **Done for status and navigation:** `contracts/examples/hub-status` and `contracts/navigation.json` are read by Go and Kotlin tests | same |

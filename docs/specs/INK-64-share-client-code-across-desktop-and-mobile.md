@@ -120,13 +120,13 @@ One round, recommended answer first. Unanswered questions are read as the recomm
 3. ✅ **Platform layer (F2).** Define `Platform`, port Linux behind it unchanged, add darwin and windows files
    (process group or job object, graceful stop, data directory), cross-compile checks in a `just
    shell-crosscheck` recipe. No behaviour change on Linux.
-4. **Design tokens (F4).** Generator, generated `AgentInkTokens.kt`/`.swift`, freshness test, `just tokens`
+4. ✅ **Design tokens (F4).** Generator, generated `AgentInkTokens.kt`/`.swift`, freshness test, `just tokens`
    in `just gate` and `just mobile-check`.
-5. **Navigation as data (F6).** `contracts/navigation.json`, loaded by the web UI; Kotlin and Swift read the same file
+5. ◐ **Navigation as data (F6).** (contract and conformance tests done; the web UI is checked against it, not yet generated from it) `contracts/navigation.json`, loaded by the web UI; Kotlin and Swift read the same file
    until the native chrome is gone.
-6. **KMP layering (F8).** `SwiftFacade` moves to `appleMain`; a Gradle check forbids UI dependencies in `core`
+6. ✅ **KMP layering (F8).** `SwiftFacade` moves to `appleMain`; a Gradle check forbids UI dependencies in `core`
    and platform imports in `commonMain`; layering note in the runbook.
-7. **Retire the drafts (F5)** after INK-62, per Q5.
+7. ⏸ **Retire the drafts (F5)** (frozen; waits for INK-62) after INK-62, per Q5.
 8. **Docs and ADR status.** `client-code-sharing` note, `docs/development/` runbook, `desktop/README`.
 
 ## Gate rows
@@ -157,3 +157,15 @@ One round, recommended answer first. Unanswered questions are read as the recomm
   for darwin and windows (amd64, arm64) and the Wails app for windows; macOS Wails needs cgo and was not built here. The Windows
   job object and CTRL_BREAK stop use `golang.org/x/sys/windows` (already in `go.mod`, now direct) and are unverified on a real
   Windows machine. The moved code is now linted by the main module (it was not before) and is clean.
+- 2026-12-27 — steps 4–6 done. `internal/platform/designtokens` + `cmd/tokensgen` + `just tokens` generate
+  `contracts/tokens/AgentInkTokens.{kt,swift}` and the mobile copies from `00-tokens.css` (hex `-l`/`-d` tokens only); a Go
+  freshness test fails when they are stale. Switching the Compose palette to the tokens exposed one drifted colour
+  (`GameStrong` was `#9A6708`, the CSS says `--gold-deep` `#8B5A08`); the CSS wins. `Accent` and `ReaderDesk` have no CSS token and
+  stay by hand. `contracts/navigation.json` holds groups, destinations, shortcuts and window classes; `contracts/navigation_test.go`
+  ties every destination to a real `data-view` of the web UI, and the Android `NavigationContractTest` ties the Compose catalog to the
+  same file. Deviation: the web UI does not yet *load* the file at runtime (its navigation is static HTML with different shortcut
+  numbers: Village is 1 on the desktop, Inbox is 1 on tablets); it is checked, not generated. The shared fixtures
+  `contracts/examples/hub-ready` and `hub-status` are read by Go tests; Kotlin decodes `hub-status` in `HubContractFixtureTest`
+  (there is no Kotlin consumer of the readiness line, so `hub-ready` is Go only). `SwiftFacade.kt` moved to `appleMain`; the Gradle task
+  `:core:checkCoreLayering` fails the build on platform imports in `commonMain` or UI/Android dependencies in `core`, and runs before
+  every test task. The Apple side could not be compiled on this Linux host (SwiftPM, `appleMain` and the xcframework need macOS).

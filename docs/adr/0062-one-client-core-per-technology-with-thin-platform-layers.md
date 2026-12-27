@@ -44,6 +44,7 @@ but nothing says where logic may live.
 - The tablet wrapper reuses the shell core whichever way INK-62 goes (Wails mobile or a native wrapper).
 - Generated token files appear in the tree and need `just tokens` when the CSS changes.
 - Tauri and GPUI either follow the shared readiness contract or are marked unsupported; they stay build-on-request (ADR 0055).
+- The Windows platform file uses `golang.org/x/sys/windows` for the kill-on-close job object; the module was already in `go.mod` (indirect, BSD-3-Clause, listed in `ACKNOWLEDGMENTS.md`) and is now a direct dependency.
 - One-time cost: moving about 1,400 lines and adding the cross-compile recipe.
 
 ## Alternatives considered
