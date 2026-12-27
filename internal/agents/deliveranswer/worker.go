@@ -41,6 +41,7 @@ const (
 	// OutboxKind names the intents this worker writes (ADR 0053).
 	OutboxKind = "answer-delivery"
 
+	lostIntentReason     = "the hub stopped before the agent was woken; send the answer again"
 	unknownOutcomeReason = "the hub stopped while the agent was being woken; send the answer again"
 
 	macRexRelPath = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
@@ -148,6 +149,8 @@ type Worker struct {
 	stateMu sync.Mutex
 	latest  map[string]string          // question id -> the newest intent that wakes for it
 	settled map[string]map[string]bool // intent id -> question ids whose result is in the log
+	inUse   map[string]bool            // project -> the log holds an intent, so the outbox was on
+	lost    map[string]lostAnswer      // question id -> a confirmed answer with no intent and no result yet
 
 	mu          sync.Mutex
 	closed      bool
@@ -242,6 +245,8 @@ func New(opts Options) *Worker {
 		outbox:     opts.Outbox,
 		latest:     map[string]string{},
 		settled:    map[string]map[string]bool{},
+		inUse:      map[string]bool{},
+		lost:       map[string]lostAnswer{},
 		logger:     logger,
 		now:        now,
 		inFlight:   map[string]struct{}{},
@@ -836,14 +841,21 @@ func (w *Worker) Apply(e eventlog.Envelope) error {
 		w.stateMu.Lock()
 		defer w.stateMu.Unlock()
 
+		w.inUse[e.Project] = true
+
 		for _, qid := range d.Payload.QuestionIDs {
 			w.latest[qid] = e.ID
+			delete(w.lost, qid)
 		}
+	case runtime.EventConfirmed, mission.EventBatchConfirmed:
+		w.noteConfirmed(e)
 	case runtime.EventDelivered, runtime.EventDeliveryFailed:
 		qid := questionID(e.Subject)
 
 		w.stateMu.Lock()
 		defer w.stateMu.Unlock()
+
+		delete(w.lost, qid)
 
 		if id := w.latest[qid]; id != "" {
 			if w.settled[id] == nil {
@@ -855,6 +867,52 @@ func (w *Worker) Apply(e eventlog.Envelope) error {
 	}
 
 	return nil
+}
+
+// lostAnswer is a confirmed answer the log shows no intent and no result for.
+type lostAnswer struct {
+	project string
+	batchID string
+}
+
+// noteConfirmed remembers an answer that was confirmed after the project began
+// using the outbox. An intent or a result for the question forgets it again, so
+// what is left after the replay is an answer whose process died between
+// AnswerConfirmed and its intent. Earlier answers belong to a log that
+// predates the outbox and are never reported.
+func (w *Worker) noteConfirmed(e eventlog.Envelope) {
+	w.stateMu.Lock()
+	defer w.stateMu.Unlock()
+
+	if !w.inUse[e.Project] {
+		return
+	}
+
+	if e.Type == runtime.EventConfirmed {
+		var meta struct {
+			DeliveryMode string `json:"delivery_mode"`
+		}
+
+		_ = json.Unmarshal(e.Data, &meta)
+		if meta.DeliveryMode != "batch" { // a batch answer is woken by its AnswerBatchConfirmed
+			w.lost[questionID(e.Subject)] = lostAnswer{project: e.Project}
+		}
+
+		return
+	}
+
+	var d struct {
+		BatchID     string   `json:"batch_id"`
+		QuestionIDs []string `json:"question_ids"`
+	}
+
+	if json.Unmarshal(e.Data, &d) != nil {
+		return
+	}
+
+	for _, qid := range d.QuestionIDs {
+		w.lost[qid] = lostAnswer{project: e.Project, batchID: d.BatchID}
+	}
 }
 
 // answered says whether every question of the intent has its result in the log.
@@ -880,7 +938,39 @@ func (w *Worker) Recover(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 
-	return w.outbox.Recover(ctx, outbox.Handlers{Redo: w.redo, Unknown: w.settleUnknown})
+	n, err := w.outbox.Recover(ctx, outbox.Handlers{Redo: w.redo, Unknown: w.settleUnknown})
+
+	return n + w.settleLost(ctx), err
+}
+
+// settleLost tells the owner about the answers that have no intent: the hub
+// stopped after writing the answer and before the wake was decided. The wake is
+// not run now: the agent may have been woken by an older binary, and a prompt
+// cannot be typed twice safely. A question nobody here wakes for is left alone.
+func (w *Worker) settleLost(ctx context.Context) int {
+	w.stateMu.Lock()
+	lost := w.lost
+	w.lost = map[string]lostAnswer{}
+	w.stateMu.Unlock()
+
+	n := 0
+
+	for qid, l := range lost {
+		if w.refs == nil {
+			break
+		}
+
+		if ref, ok := w.refs.Get(qid); !ok || !w.takes(ref) {
+			continue
+		}
+
+		j := job{project: l.project, batchID: l.batchID, ref: runtime.AgentRef{Orchestrator: orchestratorRex}}
+		w.emit(ctx, j, qid, runtime.EventDeliveryFailed, lostIntentReason)
+
+		n++
+	}
+
+	return n
 }
 
 func (w *Worker) payloadOf(in outbox.Intent) (intentPayload, bool) {

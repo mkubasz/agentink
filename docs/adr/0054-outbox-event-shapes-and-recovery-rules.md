@@ -41,8 +41,9 @@ a crash, and which flows do not use the outbox.
   has since changed. Rejected.
 - **Write the intent in the same append as the fact.** The log appends one event at a time and the bus
   delivers it synchronously; a batch append would change `eventlog` for one flow. Rejected for now: the intent
-  is the second event of the same handler. A crash between the two still loses the wake, as it did before; the
-  gap is smaller than the old one (the whole queue) and is recorded in the architecture note.
+  is the second event of the same handler. A crash between the two used to lose the wake silently; recovery now scans
+  the replay for answers confirmed after the outbox was first used that have no intent and no result, and gives
+  them `DeliveryFailed` for the owner's retry button (see the architecture note).
 - **Route machine answers and reviews through the outbox too.** Changes behaviour the owner sees. Rejected.
 
 ## Consequences

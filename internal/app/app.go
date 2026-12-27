@@ -623,7 +623,7 @@ func (a *App) wireOptionalWorkers() {
 	}, outbox.EventIntent, outbox.EventAttempted, outbox.EventCompleted)
 	a.bus.Subscribe("agents.deliveranswer.state", func(_ context.Context, e eventlog.Envelope) error {
 		return a.deliver.Apply(e)
-	}, outbox.EventIntent, agentruntime.EventDelivered, agentruntime.EventDeliveryFailed)
+	}, outbox.EventIntent, agentruntime.EventConfirmed, mission.EventBatchConfirmed, agentruntime.EventDelivered, agentruntime.EventDeliveryFailed)
 
 	if a.cfg.RexBin != "" && a.cfg.RexBin != "off" {
 		if a.cfg.EnableAgentLaunch {

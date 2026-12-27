@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
+	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	"github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
@@ -78,7 +79,7 @@ func start(t *testing.T, dir string, drop ...string) *harness {
 	b.Subscribe("outbox", func(_ context.Context, e eventlog.Envelope) error { return x.Apply(e) },
 		outbox.EventIntent, outbox.EventAttempted, outbox.EventCompleted)
 	b.Subscribe("agents.deliveranswer.state", func(_ context.Context, e eventlog.Envelope) error { return w.Apply(e) },
-		outbox.EventIntent, runtime.EventDelivered, runtime.EventDeliveryFailed)
+		outbox.EventIntent, runtime.EventConfirmed, mission.EventBatchConfirmed, runtime.EventDelivered, runtime.EventDeliveryFailed)
 	b.React("agents.deliveranswer", w.Handle, runtime.EventConfirmed)
 
 	if err := store.ReplayAll(func(e eventlog.Envelope) error { b.Replay(t.Context(), e); return nil }); err != nil {
@@ -484,4 +485,63 @@ func allIntents(x *outbox.Executor, store *eventlog.Store) []outbox.Intent {
 	})
 
 	return out
+}
+
+// Crash between AnswerConfirmed and its intent: no intent exists, so the wake
+// is not found by the outbox. Once the project has used the outbox, such an
+// answer is reported to the owner, not woken (the same at-most-once rule as an
+// attempt that has no result), and only once.
+func TestOutbox_ConfirmedAnswerWithoutIntentAsksTheOwner(t *testing.T) {
+	t.Parallel()
+
+	const qLost = "01JBQ4P9V7G3ZK8XW2M5N6C7D9"
+
+	dir := t.TempDir()
+	first := start(t, dir)
+	first.ask(t, qBlock)
+
+	if err := first.bus.Publish(t.Context(), confirmedEnvelope(qBlock, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+
+	first.stop(t) // the outbox is in use now: the log holds an intent
+
+	second := start(t, dir)
+	second.ask(t, qLost)
+
+	// The process died right after the answer was written, before its intent.
+	if err := second.store.Append(confirmedEnvelope(qLost, time.Now().Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+
+	second.stop(t)
+
+	after := start(t, dir)
+
+	n, err := after.w.Recover(t.Context())
+	if err != nil || n != 1 {
+		t.Fatalf("Recover = %d, %v, want 1", n, err)
+	}
+
+	after.w.Close()
+
+	if len(after.rec.snapshot()) != 0 {
+		t.Fatalf("an answer without an intent was woken: %v", after.rec.snapshot())
+	}
+
+	reasons := after.failedReasons()
+	if len(reasons) != 1 || !strings.Contains(reasons[0], "before the agent was woken") {
+		t.Fatalf("DeliveryFailed events = %v", reasons)
+	}
+
+	_ = after.store.Close()
+
+	again := start(t, dir)
+	defer func() { _ = again.store.Close() }()
+
+	if n, err := again.w.Recover(t.Context()); err != nil || n != 0 {
+		t.Fatalf("second restart Recover = %d, %v, want 0", n, err)
+	}
+
+	again.w.Close()
 }
