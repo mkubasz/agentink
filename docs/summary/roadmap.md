@@ -86,6 +86,8 @@ Related specs:
 |---|---|---|
 | INK-49 | Named profiles for one OS user, shared by every client | ADR 0043; one writer, a lock, a socket and a dynamic loopback port per profile |
 | INK-51 | Wails 3.2 with the built-in MCP server | ADR 0047: MCP automation is a development build. A native FluidUI shell was tried in a separate branch (INK-90) and discarded on 2026-12-26; the Wails shell keeps hosting the web panel |
+| INK-54 | The desktop shell owns the UI and its web server; the hub serves only the API | Designed: ADR 0057, [`desktop-shell-and-hub`](../architecture/desktop-shell-and-hub.md); awaiting Clarify |
+| INK-55 | What else moves from the hub to the shell; iPad and Android tablets as remote clients | Designed: ADR 0058; the verdict is that little more moves; follow-ups INK-56 to INK-60 are proposals, not opened |
 | INK-40 | AgentInk desktop (Tauri 2) and containerized hub for k3d, K3s and Kubernetes | A requirements draft: DuckDB stays embedded in `agentinkd`, one live writer per data directory |
 | Windows | A working desktop release | The hub lacks Windows IPC; today only a build target |
 
