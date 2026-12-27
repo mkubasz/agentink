@@ -113,11 +113,11 @@ One round, recommended answer first. Unanswered questions are read as the recomm
 
 ## Plan
 
-1. **Contract first (F1, F7).** Hub writes `{"event":"ready",…}`; `desktop/shell/hubstart` parses both forms;
+1. ✅ **Contract first (F1, F7).** Hub writes `{"event":"ready",…}`; `desktop/shell/hubstart` parses both forms;
    shared fixtures in `contracts/examples/`; Go and Kotlin tests read them. Tauri/GPUI per Q3.
-2. **Extract the library (F3).** Move `answer`, `inbox`, `mcp`, `mcpproxy`, supervision and `uiserver` to
+2. ✅ **Extract the library (F3).** Move `answer`, `inbox`, `mcp`, `mcpproxy`, supervision and `uiserver` to
    `desktop/shell/…` with their tests, one package at a time, keeping `cmd/agentink` building after each move.
-3. **Platform layer (F2).** Define `Platform`, port Linux behind it unchanged, add darwin and windows files
+3. ✅ **Platform layer (F2).** Define `Platform`, port Linux behind it unchanged, add darwin and windows files
    (process group or job object, graceful stop, data directory), cross-compile checks in a `just
    shell-crosscheck` recipe. No behaviour change on Linux.
 4. **Design tokens (F4).** Generator, generated `AgentInkTokens.kt`/`.swift`, freshness test, `just tokens`
@@ -145,3 +145,15 @@ One round, recommended answer first. Unanswered questions are read as the recomm
 
 - 2026-12-27 — opened at the analyst step with ADR 0062 and the architecture note (docs only, no code). The
   audit numbers come from `wc -l`, `grep` and the directory listings of the INK-54 and mobile worktrees.
+- 2026-12-27 — implementation started on `feat/ink-64-client-code-sharing` (from `feat/ink-54-ui-in-shell`). The owner gave no
+  Clarify answers; the recommended answers were used: Q1-A (`desktop/shell/` in the main module), Q2-A (tokens generated from
+  `00-tokens.css`), Q3-A (Tauri and GPUI frozen and marked unsupported in `desktop/README.md`, not built), Q4-A (macOS and
+  Windows are cross-compiled only; the owner runs them), Q5-A (native draft screens frozen, not deleted).
+- 2026-12-27 — steps 1–3 done. The hub writes `{"event":"ready","shell_socket":...}` plus the legacy line; `hubstart` is the only
+  parser, tested on `contracts/examples/hub-ready/cases.json`. Moved out of `desktop/wails` into `desktop/shell/`: `uiserver`,
+  `hubclient` (answer, inbox, `PollInbox`), `mcpdev` (MCP decision and CSP proxy), `supervisor` (hub start/stop) and `platform`
+  (`Platform` interface with Linux, macOS, Windows, generic and Stub implementations). `desktop/wails` now has one neutral
+  `main.go`, `panel_linux.go` (GTK) and `panel_other.go`. `just shell-crosscheck` (in `just gate`) builds and vets the library
+  for darwin and windows (amd64, arm64) and the Wails app for windows; macOS Wails needs cgo and was not built here. The Windows
+  job object and CTRL_BREAK stop use `golang.org/x/sys/windows` (already in `go.mod`, now direct) and are unverified on a real
+  Windows machine. The moved code is now linted by the main module (it was not before) and is clean.

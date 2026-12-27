@@ -305,7 +305,25 @@ provenance:
     echo "provenance: clean"
 
 # Before every commit: test, lint, provenance.
-gate: test lint provenance
+# Cross-compile the Wails-free shell library (and the Windows Wails app) for the OSes this host cannot run
+# (INK-64, ADR 0062). macOS needs cgo for Wails, so only the library is checked for darwin.
+shell-crosscheck:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for os in darwin windows; do
+      for arch in amd64 arm64; do
+        GOOS=$os GOARCH=$arch {{go}} build ./desktop/shell/...
+        GOOS=$os GOARCH=$arch {{go}} vet ./desktop/shell/...
+      done
+    done
+    (cd desktop/wails && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 {{go}} vet ./cmd/agentink/)
+    if {{go}} list -deps ./desktop/shell/... | grep -E 'wailsapp|gtk|webkit'; then
+      echo "desktop/shell must not import Wails, GTK or WebKit" >&2
+      exit 1
+    fi
+    echo "shell-crosscheck: ok (darwin, windows)"
+
+gate: test lint provenance shell-crosscheck
 
 # Generate internal/platform/hostpb from contracts/host.proto (ADR 0022). The plugins
 # are pinned by `tool` in go.mod; protoc is not, so any other version is refused.

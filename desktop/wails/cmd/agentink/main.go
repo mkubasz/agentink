@@ -10,9 +10,10 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sync"
-	"syscall"
 
 	"github.com/mkubasz/agentink/desktop/shell/mcpdev"
+	"github.com/mkubasz/agentink/desktop/shell/platform"
+	"github.com/mkubasz/agentink/desktop/shell/supervisor"
 	"github.com/mkubasz/agentink/desktop/shell/uiserver"
 	pagesfonts "github.com/mkubasz/agentink/internal/pages/domain/fonts"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -38,6 +39,7 @@ func main() {
 }
 
 func run(preview, fluid bool, mcp mcpdev.Info) error {
+	plat := platform.Current()
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -51,20 +53,16 @@ func run(preview, fluid bool, mcp mcpdev.Info) error {
 			return err
 		}
 	} else {
-		base := os.Getenv("XDG_DATA_HOME")
-		if !filepath.IsAbs(base) {
-			user, err := os.UserHomeDir()
-			if err != nil {
-				return err
-			}
-			base = filepath.Join(user, ".local", "share")
+		dir, err := plat.DataDir("com.aispiritlabs.agentink.wails")
+		if err != nil {
+			return err
 		}
-		home = filepath.Join(base, "com.aispiritlabs.agentink.wails", "hub")
+		home = filepath.Join(dir, "hub")
 		if err := os.MkdirAll(home, 0o700); err != nil {
 			return err
 		}
 	}
-	h, err := startHub(filepath.Join(filepath.Dir(exe), "agentinkd"), home)
+	h, err := supervisor.Start(plat, filepath.Join(filepath.Dir(exe), "agentinkd"+plat.ExeSuffix()), home)
 	panel := ""
 	var proxy *mcpdev.PanelProxy
 	var web *uiserver.Server
@@ -74,17 +72,16 @@ func run(preview, fluid bool, mcp mcpdev.Info) error {
 		if dir := os.Getenv("AGENTINK_UI_DIR"); dir != "" {
 			uiFiles = os.DirFS(dir)
 		}
-		if web, err = uiserver.Start(context.Background(), uiserver.Options{HubSocket: h.socket, UI: uiFiles, Fonts: pagesfonts.FS}); err != nil {
-			h.close()
+		if web, err = uiserver.Start(context.Background(), uiserver.Options{HubSocket: h.Socket(), UI: uiFiles, Fonts: pagesfonts.FS}); err != nil {
+			h.Close()
 			h = nil
 		}
 	}
 	if err == nil {
-		h.url = web.URL()
-		panel = h.url
+		panel = web.URL()
 		if mcp.Enabled {
 			// The MCP DOM tools need the page to reach the MCP port (see mcpproxy.go).
-			if proxy, err = mcpdev.NewPanelProxy(h.url, mcp.Origin); err == nil {
+			if proxy, err = mcpdev.NewPanelProxy(panel, mcp.Origin); err == nil {
 				panel = proxy.URL()
 			}
 		}
@@ -103,7 +100,7 @@ func run(preview, fluid bool, mcp mcpdev.Info) error {
 			}
 		}
 		if h != nil {
-			h.close()
+			h.Close()
 		}
 		if preview {
 			if removeErr := os.RemoveAll(home); removeErr != nil {
@@ -116,7 +113,7 @@ func run(preview, fluid bool, mcp mcpdev.Info) error {
 		return err
 	}
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(signals, plat.QuitSignals()...)
 	defer signal.Stop(signals)
 	app := application.New(application.Options{
 		Name: "AgentInk", Linux: application.LinuxOptions{ApplicationID: "com.aispiritlabs.agentink.wails"},
@@ -131,35 +128,19 @@ func run(preview, fluid bool, mcp mcpdev.Info) error {
 		ctx, stop := context.WithCancel(context.Background())
 		defer stop()
 		app.OnShutdown(stop)
-		openInboxWindow(ctx, app, h.url)
+		openInboxWindow(ctx, app, panel)
 	}
-	var once sync.Once
-	window.OnWindowEvent(events.Linux.WindowLoadFinished, func(_ *application.WindowEvent) {
-		once.Do(func() {
-			application.InvokeSync(func() {
-				if !loadPanel(window.NativeWindow(), panel) {
-					log.Print("could not configure the Wails WebView")
-					app.Quit()
-				}
-			})
-			if mcp.Enabled {
-				// The panel is a remote page without the Wails runtime, which would announce itself
-				// with wails:runtime:ready; until then ExecJS queues scripts and every MCP DOM tool
-				// times out. Announce it here, after the page is configured (mcpproxy.go).
-				window.HandleMessage("wails:runtime:ready")
-			}
-		})
-	})
+	bindPanel(window, app, panel, mcp.Enabled)
 	failure := make(chan error, 1)
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 		go func() {
 			select {
-			case <-h.done:
+			case <-h.Done():
 				select {
 				case <-finished:
 					return
 				default:
-					failure <- errors.Join(errors.New("agentinkd exited unexpectedly"), h.err)
+					failure <- errors.Join(errors.New("agentinkd exited unexpectedly"), h.Err())
 				}
 			case <-signals:
 			case <-finished:
