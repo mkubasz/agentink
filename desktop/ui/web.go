@@ -1,4 +1,4 @@
-// Package web serves the embedded zero-build "Leśny zielnik" browser panel
+// Package ui serves the embedded zero-build "Leśny zielnik" browser panel
 // for AgentInk (ADR 0011, ADR 0012, DESIGN.md).
 package ui
 

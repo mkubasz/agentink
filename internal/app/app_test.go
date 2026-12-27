@@ -520,11 +520,11 @@ func TestApp_ShellHandlerServesTheRestrictedAPIOnlyAndNoPanel(t *testing.T) {
 		name, method, path string
 		want               int
 	}{
-		{"status is served", "GET", "/v1/status", 200},
-		{"liveness is served", "GET", "/healthz/live", 200},
-		{"devices stay socket-only", "GET", "/v1/devices", 404},
-		{"no panel at /", "GET", "/", 404},
-		{"no assets", "GET", "/assets/app.js", 404},
+		{"status is served", http.MethodGet, "/v1/status", 200},
+		{"liveness is served", http.MethodGet, "/healthz/live", 200},
+		{"devices stay socket-only", http.MethodGet, "/v1/devices", 404},
+		{"no panel at /", http.MethodGet, "/", 404},
+		{"no assets", http.MethodGet, "/assets/app.js", 404},
 	} {
 		if got := do(shell, tc.method, tc.path, "@"); got != tc.want {
 			t.Errorf("shell %s: %s %s = %d, want %d", tc.name, tc.method, tc.path, got, tc.want)
@@ -533,8 +533,8 @@ func TestApp_ShellHandlerServesTheRestrictedAPIOnlyAndNoPanel(t *testing.T) {
 
 	// The TCP handler no longer serves a panel either.
 	web := a.WebHandler()
-	req := httptest.NewRequestWithContext(context.Background(), "GET", "http://127.0.0.1:8090/", nil)
-	req.Host = "127.0.0.1:8090"
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+testLoopbackHost+"/", nil)
+	req.Host = testLoopbackHost
 	rec := httptest.NewRecorder()
 	web.ServeHTTP(rec, req)
 
@@ -548,8 +548,8 @@ func TestApp_ShellHandlerServesTheRestrictedAPIOnlyAndNoPanel(t *testing.T) {
 		t.Errorf("shell guarded route = 403, want it to pass the local guard")
 	}
 
-	treq := httptest.NewRequestWithContext(context.Background(), "POST", "http://127.0.0.1:8090"+guarded, nil)
-	treq.Host, treq.RemoteAddr = "127.0.0.1:8090", "@"
+	treq := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "http://"+testLoopbackHost+guarded, nil)
+	treq.Host, treq.RemoteAddr = testLoopbackHost, "@"
 	treq.Header.Set("Content-Type", "application/json")
 
 	trec := httptest.NewRecorder()
