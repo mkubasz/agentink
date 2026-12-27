@@ -2,7 +2,10 @@ module github.com/mkubasz/agentink/desktop/wails
 
 go 1.27.5
 
-require github.com/wailsapp/wails/v3 v3.2.0
+require (
+	github.com/mkubasz/agentink v0.0.0-00010101000000-000000000000
+	github.com/wailsapp/wails/v3 v3.2.0
+)
 
 require (
 	github.com/charmbracelet/x/ansi v0.11.4 // indirect
@@ -25,8 +28,10 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/image v0.45.0 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
-	golang.org/x/sync v0.23.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
-	golang.org/x/text v0.42.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
+
+replace github.com/mkubasz/agentink => ../..

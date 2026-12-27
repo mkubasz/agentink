@@ -4,32 +4,33 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
-func panelURL(line string) string {
-	port, ok := strings.CutPrefix(line, "browser panel at http://127.0.0.1:")
-	n, err := strconv.ParseUint(port, 10, 16)
-	if !ok || err != nil || n == 0 {
+// shellSocket returns the path of the hub's shell socket from its startup line
+// "shell api at unix://<absolute path>", or "" for any other line.
+func shellSocket(line string) string {
+	path, ok := strings.CutPrefix(line, "shell api at unix://")
+	if !ok || !filepath.IsAbs(path) || strings.ContainsAny(path, "\x00\r\n") {
 		return ""
 	}
-	return fmt.Sprintf("http://127.0.0.1:%d/", n)
+	return path
 }
 
 type hub struct {
-	url  string
-	stop context.CancelFunc
-	done chan struct{}
-	err  error
+	// socket is the hub's web socket; url is the shell web server in front of it (set by main).
+	socket string
+	url    string
+	stop   context.CancelFunc
+	done   chan struct{}
+	err    error
 }
 
 func (h *hub) close() {
@@ -40,7 +41,7 @@ func (h *hub) close() {
 func startHub(binary, home string) (*hub, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, binary, "--data", filepath.Join(home, "data"),
-		"--socket", filepath.Join(home, "hub.sock"), "--http-listen", "127.0.0.1:0",
+		"--socket", filepath.Join(home, "hub.sock"), "--http-listen", "off", "--web-socket", filepath.Join(home, "web.sock"),
 		"--webdav-listen", "off", "--obsidian-backup", "off", "--rex-bin", "off",
 		"--render", "off", "--enable-agent-launch=false", "--steward-offline")
 	cmd.Dir = home
@@ -66,8 +67,8 @@ func startHub(binary, home string) (*hub, error) {
 		defer reader.Close()
 		scanner := bufio.NewScanner(reader)
 		for scanner.Scan() {
-			if url := panelURL(scanner.Text()); url != "" {
-				ready <- url
+			if sock := shellSocket(scanner.Text()); sock != "" {
+				ready <- sock
 				break
 			}
 		}
@@ -78,11 +79,11 @@ func startHub(binary, home string) (*hub, error) {
 		_, _ = io.Copy(io.Discard, reader)
 	}()
 	select {
-	case h.url = <-ready:
+	case h.socket = <-ready:
 		return h, nil
 	case <-h.done:
 		cancel()
-		return nil, errors.Join(errors.New("agentinkd exited before announcing the panel"), h.err)
+		return nil, errors.Join(errors.New("agentinkd exited before announcing its shell socket"), h.err)
 	case <-time.After(15 * time.Second):
 		h.close()
 		return nil, errors.New("agentinkd startup timed out")

@@ -17,7 +17,7 @@ func TestHubLifecycle(t *testing.T) {
 		t.Fatal("accepted failed startup")
 	}
 	const script = `#!/bin/sh
-printf 'browser panel at http://127.0.0.1:12345\n'
+printf 'shell api at unix://%s/web.sock\n' "$PWD"
 head -c 200000 /dev/zero
 exec sleep 60
 `
@@ -29,8 +29,8 @@ exec sleep 60
 		t.Fatal(err)
 	}
 	defer h.close()
-	if h.url != "http://127.0.0.1:12345/" {
-		t.Fatal(h.url)
+	if want := filepath.Join(dir, "web.sock"); h.socket != want {
+		t.Fatalf("socket %q, want %q", h.socket, want)
 	}
 	h.stop()
 	select {
@@ -40,16 +40,16 @@ exec sleep 60
 	}
 }
 
-func TestPanelURL(t *testing.T) {
-	const prefix = "browser panel at http://127.0.0.1:"
-	if got := panelURL(prefix + "32101"); got != "http://127.0.0.1:32101/" {
-		t.Fatalf("unexpected URL %q", got)
+func TestShellSocket(t *testing.T) {
+	const prefix = "shell api at unix://"
+	if got := shellSocket(prefix + "/home/u/hub/web.sock"); got != "/home/u/hub/web.sock" {
+		t.Fatalf("unexpected path %q", got)
 	}
 	for _, line := range []string{
-		"browser panel at http://localhost:80", prefix + "0",
-		prefix + "65536", prefix + "80@other.test", prefix + "80/path", "log " + prefix + "80",
+		prefix + "relative/web.sock", prefix, "web api at http://127.0.0.1:80",
+		"browser panel at http://127.0.0.1:80", "log " + prefix + "/x", prefix + "/x\r",
 	} {
-		if panelURL(line) != "" {
+		if shellSocket(line) != "" {
 			t.Errorf("accepted %q", line)
 		}
 	}

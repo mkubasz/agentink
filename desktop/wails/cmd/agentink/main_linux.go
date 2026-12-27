@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io/fs"
 	"log"
 	"os"
 	"os/signal"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/mkubasz/agentink/desktop/wails/internal/uiserver"
+	pagesfonts "github.com/mkubasz/agentink/internal/pages/domain/fonts"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -63,7 +66,20 @@ func run(preview, fluid bool, mcp mcpInfo) error {
 	h, err := startHub(filepath.Join(filepath.Dir(exe), "agentinkd"), home)
 	panel := ""
 	var proxy *panelProxy
+	var web *uiserver.Server
 	if err == nil {
+		// The shell, not the hub, serves the UI and proxies /v1 to the hub's web socket (INK-54).
+		var uiFiles fs.FS
+		if dir := os.Getenv("AGENTINK_UI_DIR"); dir != "" {
+			uiFiles = os.DirFS(dir)
+		}
+		if web, err = uiserver.Start(context.Background(), uiserver.Options{HubSocket: h.socket, UI: uiFiles, Fonts: pagesfonts.FS}); err != nil {
+			h.close()
+			h = nil
+		}
+	}
+	if err == nil {
+		h.url = web.URL()
 		panel = h.url
 		if mcp.Enabled {
 			// The MCP DOM tools need the page to reach the MCP port (see mcpproxy.go).
@@ -77,6 +93,11 @@ func run(preview, fluid bool, mcp mcpInfo) error {
 		close(finished)
 		if proxy != nil {
 			if closeErr := proxy.Close(); closeErr != nil {
+				log.Print(closeErr)
+			}
+		}
+		if web != nil {
+			if closeErr := web.Close(); closeErr != nil {
 				log.Print(closeErr)
 			}
 		}
