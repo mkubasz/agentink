@@ -39,18 +39,3 @@ exec sleep 60
 		t.Fatal("hub did not exit")
 	}
 }
-
-func TestShellSocket(t *testing.T) {
-	const prefix = "shell api at unix://"
-	if got := shellSocket(prefix + "/home/u/hub/web.sock"); got != "/home/u/hub/web.sock" {
-		t.Fatalf("unexpected path %q", got)
-	}
-	for _, line := range []string{
-		prefix + "relative/web.sock", prefix, "web api at http://127.0.0.1:80",
-		"browser panel at http://127.0.0.1:80", "log " + prefix + "/x", prefix + "/x\r",
-	} {
-		if shellSocket(line) != "" {
-			t.Errorf("accepted %q", line)
-		}
-	}
-}

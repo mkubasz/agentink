@@ -9,20 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
-)
 
-// shellSocket returns the path of the hub's shell socket from its startup line
-// "shell api at unix://<absolute path>", or "" for any other line.
-func shellSocket(line string) string {
-	path, ok := strings.CutPrefix(line, "shell api at unix://")
-	if !ok || !filepath.IsAbs(path) || strings.ContainsAny(path, "\x00\r\n") {
-		return ""
-	}
-	return path
-}
+	"github.com/mkubasz/agentink/desktop/shell/hubstart"
+)
 
 type hub struct {
 	// socket is the hub's web socket; url is the shell web server in front of it (set by main).
@@ -67,7 +58,7 @@ func startHub(binary, home string) (*hub, error) {
 		defer reader.Close()
 		scanner := bufio.NewScanner(reader)
 		for scanner.Scan() {
-			if sock := shellSocket(scanner.Text()); sock != "" {
+			if sock, ok := hubstart.Parse(scanner.Text()); ok {
 				ready <- sock
 				break
 			}

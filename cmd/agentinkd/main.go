@@ -18,6 +18,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/mkubasz/agentink/desktop/shell/hubstart"
 	"github.com/mkubasz/agentink/internal/app"
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/filelock"
@@ -354,7 +355,9 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 
 		out = append(out, boundListener{name: "web-socket", ln: webLn, handler: a.ShellHandler()})
 
-		fmt.Fprintf(stdout, "shell api at unix://%s\n", cfg.WebSocketPath)
+		// One JSON readiness line, then the legacy text line for one release (INK-64).
+		fmt.Fprintln(stdout, hubstart.ReadyLine(cfg.WebSocketPath))
+		fmt.Fprintln(stdout, hubstart.LegacyLine(cfg.WebSocketPath))
 	}
 
 	if cfg.WebDAVListen == config.WebDAVOff {
