@@ -1,14 +1,12 @@
-// Package domain holds the provider-agnostic AI provider abstraction, local
-// 0600 Steward profile/provider vault, and OpenAI-compatible + CLI streaming
-// adapters for AgentInk's Estate Steward.
-package domain
+// Package provider holds the provider-agnostic AI provider abstraction (config,
+// chat request, sentinel errors), the OpenAI-compatible adapter and the helpers
+// the vault and the CLI adapter share, for AgentInk's Estate Steward.
+package provider
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -70,25 +68,31 @@ const (
 	SessionModeWarm = "warm"
 	// SessionModeOneshot indicates a turn served by a stateless one-shot call.
 	SessionModeOneshot = "oneshot"
+)
 
-	roleUser        = "user"
-	roleAssistant   = "assistant"
-	roleTool        = "tool"
-	jsonKeyType     = "type"
-	jsonKeyMessage  = "message"
-	chunkTextDelta  = "text_delta"
-	chunkThinkDelta = "thinking_delta"
-	chunkToolStart  = "tool_use_start"
-	chunkToolEnd    = "tool_use_end"
-	chunkDone       = "done"
+// Message roles, JSON keys and stream chunk types shared by the adapters.
+const (
+	RoleUser        = "user"
+	RoleAssistant   = "assistant"
+	RoleTool        = "tool"
+	JSONKeyType     = "type"
+	JSONKeyMessage  = "message"
+	ChunkTextDelta  = "text_delta"
+	ChunkThinkDelta = "thinking_delta"
+	ChunkToolStart  = "tool_use_start"
+	ChunkToolEnd    = "tool_use_end"
+	ChunkDone       = "done"
+)
 
-	defaultRequestTimeout = 2 * time.Minute
+const (
+	// DefaultRequestTimeout bounds one upstream inference request.
+	DefaultRequestTimeout = 2 * time.Minute
 	defaultTestTimeout    = 20 * time.Second
 )
 
-// ProviderConfig is the full stored configuration for one agnostic AI provider,
+// Config is the full stored configuration for one agnostic AI provider,
 // including sensitive fields that never leave the server unmasked.
-type ProviderConfig struct {
+type Config struct {
 	ID           string            `json:"id"`
 	Label        string            `json:"label"`
 	Kind         string            `json:"kind"`
@@ -139,21 +143,9 @@ type AIProvider interface {
 	TestConnection(ctx context.Context, model string, ping bool) TestResult
 }
 
-// ProviderFactoryOptions injects HTTP client and CLI lookup overrides for tests.
-type ProviderFactoryOptions struct {
+// FactoryOptions injects HTTP client and CLI lookup overrides for tests.
+type FactoryOptions struct {
 	HTTPClient *http.Client
 	LookPath   func(file string) (string, error)
 	WorkDir    string
-}
-
-// BuildProvider instantiates the matching AIProvider for cfg.
-func BuildProvider(cfg ProviderConfig, opts ProviderFactoryOptions) (AIProvider, error) {
-	switch strings.ToLower(strings.TrimSpace(cfg.Kind)) {
-	case api.ProviderKindCLI:
-		return NewCLIProvider(cfg, opts), nil
-	case api.ProviderKindOpenAI:
-		return NewOpenAICompatProvider(cfg, opts.HTTPClient), nil
-	default:
-		return nil, fmt.Errorf("%w: %q", ErrUnsupportedKind, cfg.Kind)
-	}
 }

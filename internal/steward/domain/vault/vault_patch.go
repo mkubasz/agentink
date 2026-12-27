@@ -1,15 +1,16 @@
-package domain
+package vault
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
+
+	"github.com/mkubasz/agentink/internal/steward/domain/provider"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
-func applyProviderPatch(cur *ProviderConfig, req api.UpsertStewardProviderRequest, now time.Time) error {
+func applyProviderPatch(cur *provider.Config, req api.UpsertStewardProviderRequest, now time.Time) error {
 	if err := patchProviderIdentity(cur, req); err != nil {
 		return err
 	}
@@ -34,7 +35,7 @@ func applyProviderPatch(cur *ProviderConfig, req api.UpsertStewardProviderReques
 	return nil
 }
 
-func patchProviderIdentity(cur *ProviderConfig, req api.UpsertStewardProviderRequest) error {
+func patchProviderIdentity(cur *provider.Config, req api.UpsertStewardProviderRequest) error {
 	if lbl := strings.TrimSpace(req.Label); lbl != "" {
 		cur.Label = lbl
 	}
@@ -46,7 +47,7 @@ func patchProviderIdentity(cur *ProviderConfig, req api.UpsertStewardProviderReq
 	if !cur.Builtin && strings.TrimSpace(req.Kind) != "" {
 		k := strings.TrimSpace(strings.ToLower(req.Kind))
 		if k != api.ProviderKindCLI && k != api.ProviderKindOpenAI {
-			return fmt.Errorf("%w: %q", ErrInvalidKind, k)
+			return fmt.Errorf("%w: %q", provider.ErrInvalidKind, k)
 		}
 
 		cur.Kind = k
@@ -59,7 +60,7 @@ func patchProviderIdentity(cur *ProviderConfig, req api.UpsertStewardProviderReq
 	return nil
 }
 
-func patchProviderCLI(cur *ProviderConfig, req api.UpsertStewardProviderRequest) error {
+func patchProviderCLI(cur *provider.Config, req api.UpsertStewardProviderRequest) error {
 	if bin := strings.TrimSpace(req.Binary); bin != "" {
 		if err := validateSafeArg(bin); err != nil {
 			return err
@@ -107,11 +108,11 @@ func patchProviderCLI(cur *ProviderConfig, req api.UpsertStewardProviderRequest)
 	return nil
 }
 
-func patchProviderHTTPAndModel(cur *ProviderConfig, req api.UpsertStewardProviderRequest) error {
+func patchProviderHTTPAndModel(cur *provider.Config, req api.UpsertStewardProviderRequest) error {
 	if req.BaseURL != nil {
 		bu := strings.TrimSpace(*req.BaseURL)
 		if bu != "" {
-			if err := validateBaseURL(bu); err != nil {
+			if err := provider.ValidateBaseURL(bu); err != nil {
 				return err
 			}
 		}
@@ -148,7 +149,7 @@ func patchProviderHTTPAndModel(cur *ProviderConfig, req api.UpsertStewardProvide
 	return nil
 }
 
-func patchProviderCollections(cur *ProviderConfig, req api.UpsertStewardProviderRequest) {
+func patchProviderCollections(cur *provider.Config, req api.UpsertStewardProviderRequest) {
 	if req.Models != nil {
 		cleanModels := make([]string, 0, len(req.Models))
 		for _, m := range req.Models {
@@ -176,27 +177,15 @@ func patchProviderCollections(cur *ProviderConfig, req api.UpsertStewardProvider
 	}
 }
 
-func validateBaseURL(raw string) error {
-	// Allow {account_id} placeholder for Cloudflare Workers AI template URLs.
-	candidate := strings.ReplaceAll(raw, "{account_id}", "account-placeholder")
-
-	u, err := url.Parse(candidate)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("%w: %q", ErrBadBaseURL, raw)
-	}
-
-	return nil
-}
-
 func validateSafeArg(val string) error {
 	for _, r := range val {
 		if r < 0x20 || r == 0x7f {
-			return fmt.Errorf("%w: control character", ErrBadArg)
+			return fmt.Errorf("%w: control character", provider.ErrBadArg)
 		}
 	}
 
 	if strings.Contains(strings.ToLower(val), "--dangerously-skip-permissions") {
-		return fmt.Errorf("%w: --dangerously-skip-permissions not allowed for steward", ErrBadArg)
+		return fmt.Errorf("%w: --dangerously-skip-permissions not allowed for steward", provider.ErrBadArg)
 	}
 
 	return nil

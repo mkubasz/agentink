@@ -1,16 +1,20 @@
-package domain
+// Package vault is the local 0600 Steward profile and provider vault: the
+// built-in provider catalog, owner patches, availability probes and atomic
+// persistence.
+package vault
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mkubasz/agentink/internal/steward/domain/provider"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
@@ -46,7 +50,7 @@ type storedStewardConfig struct {
 	ProfileWorkflows    map[string]string `json:"profile_workflows,omitempty"`
 	Temperature         float64           `json:"temperature"`
 	SystemPrompt        string            `json:"system_prompt,omitempty"`
-	Providers           []ProviderConfig  `json:"providers"`
+	Providers           []provider.Config `json:"providers"`
 	UpdatedAt           *time.Time        `json:"updated_at,omitempty"`
 }
 
@@ -69,14 +73,14 @@ type Vault struct {
 	systemPrompt        string
 	updatedAt           *time.Time
 	order               []string
-	providers           map[string]ProviderConfig
+	providers           map[string]provider.Config
 }
 
 // OpenVault loads an existing 0600 Steward vault from path or initializes
 // defaults in memory until the first save.
 func OpenVault(path string, lookPath func(string) (string, error)) (*Vault, error) {
 	if lookPath == nil {
-		lookPath = defaultLookPath
+		lookPath = provider.DefaultLookPath
 	}
 
 	v := &Vault{
@@ -84,17 +88,17 @@ func OpenVault(path string, lookPath func(string) (string, error)) (*Vault, erro
 		lookPath:         lookPath,
 		enabled:          true,
 		name:             defaultStewardName,
-		language:         LanguageEnglish,
-		permissionMode:   PermissionAsk,
+		language:         provider.LanguageEnglish,
+		permissionMode:   provider.PermissionAsk,
 		maxIterations:    defaultMaxIterations,
 		profileWorkflows: make(map[string]string),
 		temperature:      defaultTemperature,
-		providers:        make(map[string]ProviderConfig),
+		providers:        make(map[string]provider.Config),
 	}
 
 	for _, def := range DefaultProviders() {
 		v.order = append(v.order, def.ID)
-		v.providers[def.ID] = cloneProvider(def)
+		v.providers[def.ID] = provider.CloneProvider(def)
 	}
 
 	v.activeProvider = v.pickInitialProvider()
@@ -114,7 +118,7 @@ func OpenVault(path string, lookPath func(string) (string, error)) (*Vault, erro
 
 	var doc storedStewardConfig
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrBadConfigDocument, err)
+		return nil, fmt.Errorf("%w: %w", provider.ErrBadConfigDocument, err)
 	}
 
 	v.applyStoredDocument(doc)
@@ -131,7 +135,7 @@ func (v *Vault) applyStoredDocument(doc storedStewardConfig) {
 
 func (v *Vault) applyStoredIdentity(doc storedStewardConfig) {
 	lang := strings.TrimSpace(strings.ToLower(doc.Language))
-	if lang == LanguageEnglish || lang == LanguagePolish {
+	if lang == provider.LanguageEnglish || lang == provider.LanguagePolish {
 		v.language = lang
 	}
 
@@ -146,7 +150,7 @@ func (v *Vault) applyStoredIdentity(doc storedStewardConfig) {
 }
 
 func (v *Vault) applyStoredTuning(doc storedStewardConfig) {
-	if doc.PermissionMode == PermissionAsk || doc.PermissionMode == PermissionAutonomous {
+	if doc.PermissionMode == provider.PermissionAsk || doc.PermissionMode == provider.PermissionAutonomous {
 		v.permissionMode = doc.PermissionMode
 	}
 
@@ -154,7 +158,7 @@ func (v *Vault) applyStoredTuning(doc storedStewardConfig) {
 		v.maxIterations = doc.MaxIterations
 	}
 
-	if doc.MaxActiveMissions >= MinMaxActiveMissions && doc.MaxActiveMissions <= MaxMaxActiveMissions {
+	if doc.MaxActiveMissions >= provider.MinMaxActiveMissions && doc.MaxActiveMissions <= provider.MaxMaxActiveMissions {
 		v.maxActiveMissions = doc.MaxActiveMissions
 	}
 
@@ -169,10 +173,10 @@ func (v *Vault) applyStoredTuning(doc storedStewardConfig) {
 	}
 
 	v.systemPrompt = strings.TrimSpace(doc.SystemPrompt)
-	v.updatedAt = cloneTime(doc.UpdatedAt)
+	v.updatedAt = provider.CloneTime(doc.UpdatedAt)
 }
 
-func (v *Vault) applyStoredProviders(savedProviders []ProviderConfig, activeProvider string) {
+func (v *Vault) applyStoredProviders(savedProviders []provider.Config, activeProvider string) {
 	for _, saved := range savedProviders {
 		id := strings.TrimSpace(strings.ToLower(saved.ID))
 		if !providerIDRe.MatchString(id) {
@@ -189,7 +193,7 @@ func (v *Vault) applyStoredProviders(savedProviders []ProviderConfig, activeProv
 			}
 
 			v.order = append(v.order, id)
-			v.providers[id] = cloneProvider(saved)
+			v.providers[id] = provider.CloneProvider(saved)
 		}
 	}
 
@@ -212,38 +216,6 @@ func (v *Vault) pickInitialProvider() string {
 	return "openrouter"
 }
 
-func defaultLookPath(bin string) (string, error) {
-	if resolved, err := exec.LookPath(bin); err == nil {
-		return resolved, nil
-	}
-
-	if strings.ContainsRune(bin, os.PathSeparator) {
-		return "", exec.ErrNotFound
-	}
-
-	var candidates []string
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		candidates = append(candidates,
-			filepath.Join(home, ".pi", "agent", "bin", bin),
-			filepath.Join(home, ".local", "bin", bin),
-			filepath.Join(home, ".claude", "local", bin),
-		)
-	}
-
-	candidates = append(candidates,
-		filepath.Join("/opt/homebrew/bin", bin),
-		filepath.Join("/usr/local/bin", bin),
-	)
-
-	for _, c := range candidates {
-		if st, err := os.Stat(c); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			return c, nil
-		}
-	}
-
-	return "", exec.ErrNotFound
-}
-
 // Public returns the masked public profile configuration and provider catalog.
 func (v *Vault) Public() api.StewardConfigPublic {
 	v.mu.RLock()
@@ -254,7 +226,7 @@ func (v *Vault) Public() api.StewardConfigPublic {
 
 // ResolveProvider returns the raw ProviderConfig (including secret APIKey) for
 // inference execution. Empty id resolves the active provider.
-func (v *Vault) ResolveProvider(id string) (ProviderConfig, bool, error) {
+func (v *Vault) ResolveProvider(id string) (provider.Config, bool, error) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 
@@ -265,10 +237,10 @@ func (v *Vault) ResolveProvider(id string) (ProviderConfig, bool, error) {
 
 	p, ok := v.providers[target]
 	if !ok {
-		return ProviderConfig{}, v.enabled, fmt.Errorf("%w: %q", ErrProviderUnknown, target)
+		return provider.Config{}, v.enabled, fmt.Errorf("%w: %q", provider.ErrProviderUnknown, target)
 	}
 
-	return cloneProvider(p), v.enabled, nil
+	return provider.CloneProvider(p), v.enabled, nil
 }
 
 // SystemPrompt returns the configured owner persona instructions.
@@ -348,8 +320,8 @@ func (v *Vault) UpdateConfig(req api.UpdateStewardConfigRequest, now time.Time) 
 func (v *Vault) applyConfigValidatedLocked(req api.UpdateStewardConfigRequest) error {
 	if req.PermissionMode != nil {
 		mode := strings.TrimSpace(strings.ToLower(*req.PermissionMode))
-		if mode != PermissionAsk && mode != PermissionAutonomous {
-			return fmt.Errorf("%w: %q", ErrInvalidPermMode, mode)
+		if mode != provider.PermissionAsk && mode != provider.PermissionAutonomous {
+			return fmt.Errorf("%w: %q", provider.ErrInvalidPermMode, mode)
 		}
 
 		v.permissionMode = mode
@@ -357,8 +329,8 @@ func (v *Vault) applyConfigValidatedLocked(req api.UpdateStewardConfigRequest) e
 
 	if req.Language != nil {
 		lang := strings.TrimSpace(strings.ToLower(*req.Language))
-		if lang != LanguageEnglish && lang != LanguagePolish {
-			return fmt.Errorf("%w: %q", ErrInvalidLanguage, lang)
+		if lang != provider.LanguageEnglish && lang != provider.LanguagePolish {
+			return fmt.Errorf("%w: %q", provider.ErrInvalidLanguage, lang)
 		}
 
 		v.language = lang
@@ -367,7 +339,7 @@ func (v *Vault) applyConfigValidatedLocked(req api.UpdateStewardConfigRequest) e
 	if req.ActiveProvider != nil {
 		id := strings.TrimSpace(strings.ToLower(*req.ActiveProvider))
 		if _, ok := v.providers[id]; !ok {
-			return fmt.Errorf("%w: %q", ErrProviderUnknown, id)
+			return fmt.Errorf("%w: %q", provider.ErrProviderUnknown, id)
 		}
 
 		v.activeProvider = id
@@ -375,8 +347,8 @@ func (v *Vault) applyConfigValidatedLocked(req api.UpdateStewardConfigRequest) e
 
 	if req.MaxActiveMissions != nil {
 		n := *req.MaxActiveMissions
-		if n < MinMaxActiveMissions || n > MaxMaxActiveMissions {
-			return fmt.Errorf("%w (got %d)", ErrInvalidMaxActiveMissions, n)
+		if n < provider.MinMaxActiveMissions || n > provider.MaxMaxActiveMissions {
+			return fmt.Errorf("%w (got %d)", provider.ErrInvalidMaxActiveMissions, n)
 		}
 
 		v.maxActiveMissions = n
@@ -455,7 +427,7 @@ func (v *Vault) mergeProfileWorkflowsLocked(bindings map[string]string) {
 func (v *Vault) UpsertProvider(id string, req api.UpsertStewardProviderRequest, now time.Time) (api.StewardProviderPublic, error) {
 	id = strings.TrimSpace(strings.ToLower(id))
 	if !providerIDRe.MatchString(id) {
-		return api.StewardProviderPublic{}, fmt.Errorf("%w: %q", ErrBadProviderID, id)
+		return api.StewardProviderPublic{}, fmt.Errorf("%w: %q", provider.ErrBadProviderID, id)
 	}
 
 	v.mu.Lock()
@@ -465,7 +437,7 @@ func (v *Vault) UpsertProvider(id string, req api.UpsertStewardProviderRequest, 
 
 	cur, exists := v.providers[id]
 	if exists {
-		cur = cloneProvider(cur)
+		cur = provider.CloneProvider(cur)
 	} else {
 		kind := strings.TrimSpace(strings.ToLower(req.Kind))
 		if kind == "" {
@@ -473,10 +445,10 @@ func (v *Vault) UpsertProvider(id string, req api.UpsertStewardProviderRequest, 
 		}
 
 		if kind != api.ProviderKindCLI && kind != api.ProviderKindOpenAI {
-			return api.StewardProviderPublic{}, fmt.Errorf("%w: %q", ErrInvalidKind, kind)
+			return api.StewardProviderPublic{}, fmt.Errorf("%w: %q", provider.ErrInvalidKind, kind)
 		}
 
-		cur = ProviderConfig{
+		cur = provider.Config{
 			ID:      id,
 			Label:   id,
 			Kind:    kind,
@@ -513,11 +485,11 @@ func (v *Vault) DeleteProvider(id string) error {
 
 	cur, ok := v.providers[id]
 	if !ok {
-		return fmt.Errorf("%w: %q", ErrProviderUnknown, id)
+		return fmt.Errorf("%w: %q", provider.ErrProviderUnknown, id)
 	}
 
 	if cur.Builtin {
-		return fmt.Errorf("%w: %q", ErrBuiltinProtected, id)
+		return fmt.Errorf("%w: %q", provider.ErrBuiltinProtected, id)
 	}
 
 	snap := v.snapshotLocked()
@@ -560,13 +532,13 @@ type vaultSnapshot struct {
 	systemPrompt        string
 	updatedAt           *time.Time
 	order               []string
-	providers           map[string]ProviderConfig
+	providers           map[string]provider.Config
 }
 
 func (v *Vault) snapshotLocked() vaultSnapshot {
-	providers := make(map[string]ProviderConfig, len(v.providers))
+	providers := make(map[string]provider.Config, len(v.providers))
 	for id, p := range v.providers {
-		providers[id] = cloneProvider(p)
+		providers[id] = provider.CloneProvider(p)
 	}
 
 	workflows := cloneStringMap(v.profileWorkflows)
@@ -586,7 +558,7 @@ func (v *Vault) snapshotLocked() vaultSnapshot {
 		profileWorkflows:    workflows,
 		temperature:         v.temperature,
 		systemPrompt:        v.systemPrompt,
-		updatedAt:           cloneTime(v.updatedAt),
+		updatedAt:           provider.CloneTime(v.updatedAt),
 		order:               append([]string(nil), v.order...),
 		providers:           providers,
 	}
@@ -630,7 +602,7 @@ func (v *Vault) publicLocked() api.StewardConfigPublic {
 		Temperature:         v.temperature,
 		SystemPrompt:        v.systemPrompt,
 		Providers:           providers,
-		UpdatedAt:           cloneTime(v.updatedAt),
+		UpdatedAt:           provider.CloneTime(v.updatedAt),
 	}
 }
 
@@ -656,13 +628,13 @@ func (v *Vault) persistLocked() error {
 		ProfileWorkflows:    cloneStringMap(v.profileWorkflows),
 		Temperature:         v.temperature,
 		SystemPrompt:        v.systemPrompt,
-		Providers:           make([]ProviderConfig, 0, len(v.order)),
-		UpdatedAt:           cloneTime(v.updatedAt),
+		Providers:           make([]provider.Config, 0, len(v.order)),
+		UpdatedAt:           provider.CloneTime(v.updatedAt),
 	}
 
 	for _, id := range v.order {
 		if p, ok := v.providers[id]; ok {
-			doc.Providers = append(doc.Providers, cloneProvider(p))
+			doc.Providers = append(doc.Providers, provider.CloneProvider(p))
 		}
 	}
 

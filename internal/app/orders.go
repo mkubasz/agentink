@@ -15,7 +15,8 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/config"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
-	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
+	stewardprovider "github.com/mkubasz/agentink/internal/steward/domain/provider"
+	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
 )
 
 const eventOrdersUpdated = "OrdersUpdated"
@@ -106,7 +107,7 @@ func (a *App) notifySpecsRescanned(project string) {
 // ordersStewardCompleter bridges internal/orders/domain.Completer to
 // internal/steward/domain.AIProvider inside the composition root (ADR 0001, ADR 0020).
 type ordersStewardCompleter struct {
-	vault   *stewarddomain.Vault
+	vault   *stewardvault.Vault
 	workDir string
 }
 
@@ -151,17 +152,17 @@ func classifyOrdersProviderError(providerID string, err error) error {
 }
 
 func isStewardUnconfiguredError(err error) bool {
-	return errors.Is(err, stewarddomain.ErrMissingAPIKey) ||
-		errors.Is(err, stewarddomain.ErrMissingBinary) ||
+	return errors.Is(err, stewardprovider.ErrMissingAPIKey) ||
+		errors.Is(err, stewardprovider.ErrMissingBinary) ||
 		strings.Contains(err.Error(), "is disabled")
 }
 
 func isStewardConfigError(err error) bool {
-	if errors.Is(err, stewarddomain.ErrProviderUnknown) ||
-		errors.Is(err, stewarddomain.ErrProviderDisabled) ||
-		errors.Is(err, stewarddomain.ErrBadBaseURL) ||
-		errors.Is(err, stewarddomain.ErrUnsupportedKind) ||
-		errors.Is(err, stewarddomain.ErrBadArg) {
+	if errors.Is(err, stewardprovider.ErrProviderUnknown) ||
+		errors.Is(err, stewardprovider.ErrProviderDisabled) ||
+		errors.Is(err, stewardprovider.ErrBadBaseURL) ||
+		errors.Is(err, stewardprovider.ErrUnsupportedKind) ||
+		errors.Is(err, stewardprovider.ErrBadArg) {
 		return true
 	}
 

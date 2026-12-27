@@ -13,23 +13,26 @@ import (
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
-	"github.com/mkubasz/agentink/internal/steward/domain"
+	stewardcli "github.com/mkubasz/agentink/internal/steward/domain/cli"
+	stewardfactory "github.com/mkubasz/agentink/internal/steward/domain/factory"
+	stewardprovider "github.com/mkubasz/agentink/internal/steward/domain/provider"
+	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
 )
 
 // Options configures the Steward HTTP handler slice.
 type Options struct {
-	Vault           *domain.Vault
-	FactoryOpts     domain.ProviderFactoryOptions
-	SessionManager  *domain.SessionManager
+	Vault           *stewardvault.Vault
+	FactoryOpts     stewardprovider.FactoryOptions
+	SessionManager  *stewardcli.SessionManager
 	OnConfigUpdated func(api.StewardConfigPublic)
 	Now             func() time.Time
 }
 
 // Handler serves /v1/steward/* routes.
 type Handler struct {
-	vault           *domain.Vault
-	factoryOpts     domain.ProviderFactoryOptions
-	sessions        *domain.SessionManager
+	vault           *stewardvault.Vault
+	factoryOpts     stewardprovider.FactoryOptions
+	sessions        *stewardcli.SessionManager
 	onConfigUpdated func(api.StewardConfigPublic)
 	now             func() time.Time
 }
@@ -43,7 +46,7 @@ func New(opts Options) *Handler {
 
 	sessions := opts.SessionManager
 	if sessions == nil {
-		sessions = domain.NewSessionManager(domain.SessionManagerOptions{
+		sessions = stewardcli.NewSessionManager(stewardcli.SessionManagerOptions{
 			FactoryOpts: opts.FactoryOpts,
 			Now:         now,
 		})
@@ -137,8 +140,8 @@ func (h *Handler) HandleDeleteProvider(w http.ResponseWriter, r *http.Request) {
 // HandleCloseSession handles POST /v1/steward/sessions/{id}/close.
 func (h *Handler) HandleCloseSession(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
-	if !domain.ValidSessionID(id) {
-		httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("%w: %q", domain.ErrBadSessionID, id))
+	if !stewardcli.ValidSessionID(id) {
+		httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("%w: %q", stewardprovider.ErrBadSessionID, id))
 
 		return
 	}
@@ -166,7 +169,7 @@ func (h *Handler) HandleTestProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	provider, err := domain.BuildProvider(cfg, h.factoryOpts)
+	provider, err := stewardfactory.BuildProvider(cfg, h.factoryOpts)
 	if err != nil {
 		httpapi.WriteError(w, mapStewardErr(err), err)
 
@@ -195,14 +198,14 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.Messages) == 0 {
-		httpapi.WriteError(w, http.StatusBadRequest, domain.ErrEmptyMessages)
+		httpapi.WriteError(w, http.StatusBadRequest, stewardprovider.ErrEmptyMessages)
 
 		return
 	}
 
 	sessionID := strings.TrimSpace(req.SessionID)
-	if sessionID != "" && !domain.ValidSessionID(sessionID) {
-		httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("%w: %q", domain.ErrBadSessionID, sessionID))
+	if sessionID != "" && !stewardcli.ValidSessionID(sessionID) {
+		httpapi.WriteError(w, http.StatusBadRequest, fmt.Errorf("%w: %q", stewardprovider.ErrBadSessionID, sessionID))
 
 		return
 	}
@@ -215,28 +218,28 @@ func (h *Handler) HandleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !enabled {
-		httpapi.WriteError(w, http.StatusConflict, domain.ErrStewardDisabled)
+		httpapi.WriteError(w, http.StatusConflict, stewardprovider.ErrStewardDisabled)
 
 		return
 	}
 
 	if !cfg.Enabled {
-		httpapi.WriteError(w, http.StatusConflict, fmt.Errorf("%w: %s", domain.ErrProviderDisabled, cfg.ID))
+		httpapi.WriteError(w, http.StatusConflict, fmt.Errorf("%w: %s", stewardprovider.ErrProviderDisabled, cfg.ID))
 
 		return
 	}
 
-	chatReq := domain.ChatRequest{
+	chatReq := stewardprovider.ChatRequest{
 		Model:         strings.TrimSpace(req.Model),
 		Effort:        strings.TrimSpace(req.Effort),
-		SystemPrompt:  domain.MergeSystemPrompt(req.SystemPrompt, h.vault.SystemPrompt()),
+		SystemPrompt:  stewardcli.MergeSystemPrompt(req.SystemPrompt, h.vault.SystemPrompt()),
 		Temperature:   req.Temperature,
 		Messages:      req.Messages,
 		DeltaMessages: req.DeltaMessages,
 		Tools:         req.Tools,
 	}
 
-	if sessionID != "" && domain.SupportsResidentDialect(cfg) {
+	if sessionID != "" && stewardcli.SupportsResidentDialect(cfg) {
 		h.handleResidentChat(w, r, sessionID, cfg, req, chatReq)
 
 		return
@@ -254,9 +257,9 @@ func (h *Handler) handleResidentChat(
 	w http.ResponseWriter,
 	r *http.Request,
 	sessionID string,
-	cfg domain.ProviderConfig,
+	cfg stewardprovider.Config,
 	req api.StewardChatRequest,
-	chatReq domain.ChatRequest,
+	chatReq stewardprovider.ChatRequest,
 ) {
 	// Acquire the warm-session slot BEFORE writing SSE headers so 409/429
 	// rejections return clean JSON HTTP errors rather than truncated streams (ADR 0023).
@@ -282,17 +285,17 @@ func (h *Handler) handleResidentChat(
 		}
 
 		_ = writeChunk(api.StewardStreamChunk{Type: "error", Error: err.Error()})
-		_ = writeChunk(api.StewardStreamChunk{Type: "done", SessionMode: domain.SessionModeWarm})
+		_ = writeChunk(api.StewardStreamChunk{Type: "done", SessionMode: stewardprovider.SessionModeWarm})
 	}
 }
 
 func (h *Handler) handleOneshotChat(
 	w http.ResponseWriter,
 	r *http.Request,
-	cfg domain.ProviderConfig,
-	chatReq domain.ChatRequest,
+	cfg stewardprovider.Config,
+	chatReq stewardprovider.ChatRequest,
 ) {
-	provider, err := domain.BuildProvider(cfg, h.factoryOpts)
+	provider, err := stewardfactory.BuildProvider(cfg, h.factoryOpts)
 	if err != nil {
 		httpapi.WriteError(w, mapStewardErr(err), err)
 
@@ -302,7 +305,7 @@ func (h *Handler) handleOneshotChat(
 	writeChunk := startStewardSSE(w)
 	emit := func(ch api.StewardStreamChunk) error {
 		if ch.Type == "done" && ch.SessionMode == "" {
-			ch.SessionMode = domain.SessionModeOneshot
+			ch.SessionMode = stewardprovider.SessionModeOneshot
 		}
 
 		return writeChunk(ch)
@@ -314,7 +317,7 @@ func (h *Handler) handleOneshotChat(
 		}
 
 		_ = emit(api.StewardStreamChunk{Type: "error", Error: err.Error()})
-		_ = emit(api.StewardStreamChunk{Type: "done", SessionMode: domain.SessionModeOneshot})
+		_ = emit(api.StewardStreamChunk{Type: "done", SessionMode: stewardprovider.SessionModeOneshot})
 	}
 }
 
@@ -349,27 +352,27 @@ func startStewardSSE(w http.ResponseWriter) func(api.StewardStreamChunk) error {
 
 func mapStewardErr(err error) int {
 	switch {
-	case errors.Is(err, domain.ErrProviderUnknown):
+	case errors.Is(err, stewardprovider.ErrProviderUnknown):
 		return http.StatusNotFound
-	case errors.Is(err, domain.ErrSessionLimitReached):
+	case errors.Is(err, stewardprovider.ErrSessionLimitReached):
 		return http.StatusTooManyRequests
-	case errors.Is(err, domain.ErrSessionManagerClosed):
+	case errors.Is(err, stewardprovider.ErrSessionManagerClosed):
 		return http.StatusServiceUnavailable
-	case errors.Is(err, domain.ErrBuiltinProtected),
-		errors.Is(err, domain.ErrStewardDisabled),
-		errors.Is(err, domain.ErrProviderDisabled),
-		errors.Is(err, domain.ErrSessionBusy):
+	case errors.Is(err, stewardprovider.ErrBuiltinProtected),
+		errors.Is(err, stewardprovider.ErrStewardDisabled),
+		errors.Is(err, stewardprovider.ErrProviderDisabled),
+		errors.Is(err, stewardprovider.ErrSessionBusy):
 		return http.StatusConflict
-	case errors.Is(err, domain.ErrBadProviderID),
-		errors.Is(err, domain.ErrBadSessionID),
-		errors.Is(err, domain.ErrInvalidKind),
-		errors.Is(err, domain.ErrInvalidPermMode),
-		errors.Is(err, domain.ErrInvalidLanguage),
-		errors.Is(err, domain.ErrInvalidMaxActiveMissions),
-		errors.Is(err, domain.ErrBadBaseURL),
-		errors.Is(err, domain.ErrBadArg),
-		errors.Is(err, domain.ErrEmptyMessages),
-		errors.Is(err, domain.ErrUnsupportedKind):
+	case errors.Is(err, stewardprovider.ErrBadProviderID),
+		errors.Is(err, stewardprovider.ErrBadSessionID),
+		errors.Is(err, stewardprovider.ErrInvalidKind),
+		errors.Is(err, stewardprovider.ErrInvalidPermMode),
+		errors.Is(err, stewardprovider.ErrInvalidLanguage),
+		errors.Is(err, stewardprovider.ErrInvalidMaxActiveMissions),
+		errors.Is(err, stewardprovider.ErrBadBaseURL),
+		errors.Is(err, stewardprovider.ErrBadArg),
+		errors.Is(err, stewardprovider.ErrEmptyMessages),
+		errors.Is(err, stewardprovider.ErrUnsupportedKind):
 		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError

@@ -69,7 +69,8 @@ import (
 	"github.com/mkubasz/agentink/internal/specflow/syncworkspace"
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
 	stewardchat "github.com/mkubasz/agentink/internal/steward/chat"
-	stewarddomain "github.com/mkubasz/agentink/internal/steward/domain"
+	stewardprovider "github.com/mkubasz/agentink/internal/steward/domain/provider"
+	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
 	stewardmodule "github.com/mkubasz/agentink/internal/steward/module"
 	"github.com/mkubasz/agentink/internal/web"
 	worldsmodule "github.com/mkubasz/agentink/internal/worlds/module"
@@ -110,7 +111,7 @@ type App struct {
 	deleteActivity       *deleteactivity.Handler
 	activityLive         *httpapi.SSEBroker
 	scoutVault           *scoutdomain.EquipmentVault
-	stewardVault         *stewarddomain.Vault
+	stewardVault         *stewardvault.Vault
 	stewardHandler       *stewardchat.Handler
 	stewardModule        *stewardmodule.Module
 	knowledgeStore       *knowledgedomain.Store
@@ -399,7 +400,7 @@ type hubStores struct {
 	profiles     *agentprofiles.Catalog
 	skills       *agentprofiles.SkillsCatalog
 	scoutVault   *scoutdomain.EquipmentVault
-	stewardVault *stewarddomain.Vault
+	stewardVault *stewardvault.Vault
 }
 
 func openHubStores(cfg config.Config, logger *slog.Logger) (*hubStores, error) {
@@ -449,7 +450,7 @@ func (st *hubStores) loadCatalogs(cfg config.Config) error {
 	return err
 }
 
-func openAuxiliaryVaults(dataDir string, stewardOffline bool) (*scoutdomain.EquipmentVault, *stewarddomain.Vault, error) {
+func openAuxiliaryVaults(dataDir string, stewardOffline bool) (*scoutdomain.EquipmentVault, *stewardvault.Vault, error) {
 	scoutVault, err := scoutdomain.OpenEquipmentVault(filepath.Join(dataDir, "scout-equipment.json"))
 	if err != nil {
 		return nil, nil, err
@@ -460,7 +461,7 @@ func openAuxiliaryVaults(dataDir string, stewardOffline bool) (*scoutdomain.Equi
 		lookPath = func(string) (string, error) { return "", os.ErrNotExist }
 	}
 
-	stewardVault, err := stewarddomain.OpenVault(filepath.Join(dataDir, "steward.json"), lookPath)
+	stewardVault, err := stewardvault.OpenVault(filepath.Join(dataDir, "steward.json"), lookPath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -669,7 +670,7 @@ func (a *App) wireOptionalWorkers() {
 
 	a.stewardHandler = stewardchat.New(stewardchat.Options{
 		Vault: a.stewardVault,
-		FactoryOpts: stewarddomain.ProviderFactoryOptions{
+		FactoryOpts: stewardprovider.FactoryOptions{
 			WorkDir: a.cfg.DataDir,
 		},
 		OnConfigUpdated: func(api.StewardConfigPublic) {

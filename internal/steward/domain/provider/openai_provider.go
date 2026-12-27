@@ -1,4 +1,4 @@
-package domain
+package provider
 
 import (
 	"bufio"
@@ -23,24 +23,25 @@ const (
 	openAITypeFunction    = "function"
 	openAIFieldContent    = "content"
 	openAIFieldRole       = "role"
-	effortNone            = "none"
-	effortLow             = "low"
-	effortMedium          = "medium"
-	effortHigh            = "high"
+	// EffortNone is the reasoning-effort value that disables reasoning.
+	EffortNone   = "none"
+	effortLow    = "low"
+	effortMedium = "medium"
+	effortHigh   = "high"
 )
 
 // OpenAICompatProvider talks to any OpenAI-compatible /chat/completions
 // endpoint (OpenRouter, Cloudflare Workers AI, Google Gemini OpenAI-compat,
 // OpenAI, local LM Studio, or custom workers).
 type OpenAICompatProvider struct {
-	cfg    ProviderConfig
+	cfg    Config
 	client *http.Client
 }
 
 // NewOpenAICompatProvider builds an OpenAI-compatible HTTP streaming adapter.
-func NewOpenAICompatProvider(cfg ProviderConfig, client *http.Client) *OpenAICompatProvider {
+func NewOpenAICompatProvider(cfg Config, client *http.Client) *OpenAICompatProvider {
 	if client == nil {
-		client = &http.Client{Timeout: defaultRequestTimeout}
+		client = &http.Client{Timeout: DefaultRequestTimeout}
 	}
 
 	return &OpenAICompatProvider{cfg: cfg, client: client}
@@ -69,7 +70,7 @@ func (p *OpenAICompatProvider) ResolvedBaseURL() (string, error) {
 		raw = strings.ReplaceAll(raw, "{account_id}", acct)
 	}
 
-	if err := validateBaseURL(raw); err != nil {
+	if err := ValidateBaseURL(raw); err != nil {
 		return "", err
 	}
 
@@ -92,7 +93,7 @@ func (p *OpenAICompatProvider) StreamChat(
 		return err
 	}
 
-	if !isLocalEndpoint(baseURL) && strings.TrimSpace(p.cfg.APIKey) == "" {
+	if !IsLocalEndpoint(baseURL) && strings.TrimSpace(p.cfg.APIKey) == "" {
 		return fmt.Errorf("%w: %s", ErrMissingAPIKey, p.cfg.ID)
 	}
 
@@ -169,7 +170,7 @@ func (p *OpenAICompatProvider) TestConnection(ctx context.Context, model string,
 		return TestResult{OK: false, Model: effModel, LatencyMS: time.Since(start).Milliseconds(), Message: err.Error()}
 	}
 
-	if !isLocalEndpoint(baseURL) && strings.TrimSpace(p.cfg.APIKey) == "" {
+	if !IsLocalEndpoint(baseURL) && strings.TrimSpace(p.cfg.APIKey) == "" {
 		return TestResult{OK: false, Model: effModel, LatencyMS: time.Since(start).Milliseconds(), Message: "API key is missing"}
 	}
 
@@ -189,9 +190,9 @@ func (p *OpenAICompatProvider) pingModel(ctx context.Context, model string, star
 	err := p.StreamChat(ctx, ChatRequest{
 		Model:        model,
 		SystemPrompt: "Reply with OK.",
-		Messages:     []api.StewardMessage{{Role: roleUser, Content: "ping"}},
+		Messages:     []api.StewardMessage{{Role: RoleUser, Content: "ping"}},
 	}, func(ch api.StewardStreamChunk) error {
-		if ch.Type == chunkTextDelta {
+		if ch.Type == ChunkTextDelta {
 			got.WriteString(ch.Text)
 		}
 
@@ -305,7 +306,7 @@ func buildOpenAIPayload(model string, req ChatRequest) map[string]any {
 
 func normalizeOpenAIReasoningEffort(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", effortNone:
+	case "", EffortNone:
 		return ""
 	case effortLow:
 		return effortLow
@@ -341,19 +342,19 @@ func convertOpenAIMessage(m api.StewardMessage, knownIDs map[string]bool, seq *i
 			return map[string]any{openAIFieldRole: "tool", "tool_call_id": id, openAIFieldContent: m.Content}
 		}
 
-		return map[string]any{openAIFieldRole: roleUser, openAIFieldContent: "Tool result: " + m.Content}
+		return map[string]any{openAIFieldRole: RoleUser, openAIFieldContent: "Tool result: " + m.Content}
 	}
 
-	if m.Role == roleAssistant && len(m.ToolCalls) > 0 {
+	if m.Role == RoleAssistant && len(m.ToolCalls) > 0 {
 		tcs := encodeAssistantToolCalls(m.ToolCalls, knownIDs, seq)
 		if len(tcs) > 0 {
-			return map[string]any{openAIFieldRole: roleAssistant, openAIFieldContent: m.Content, "tool_calls": tcs}
+			return map[string]any{openAIFieldRole: RoleAssistant, openAIFieldContent: m.Content, "tool_calls": tcs}
 		}
 	}
 
 	role := m.Role
-	if role != roleUser && role != roleAssistant {
-		role = roleUser
+	if role != RoleUser && role != RoleAssistant {
+		role = RoleUser
 	}
 
 	return map[string]any{openAIFieldRole: role, openAIFieldContent: m.Content}
@@ -448,7 +449,7 @@ func consumeOpenAISSE(body io.Reader, emit func(api.StewardStreamChunk) error) e
 		return err
 	}
 
-	return emit(api.StewardStreamChunk{Type: chunkDone})
+	return emit(api.StewardStreamChunk{Type: ChunkDone})
 }
 
 func handleOpenAISSELine(rawLine string, activeTools map[int]*toolAccumulator, emit func(api.StewardStreamChunk) error) error {
@@ -480,13 +481,13 @@ func handleOpenAISSELine(rawLine string, activeTools map[int]*toolAccumulator, e
 
 func emitOpenAIChoice(choice openAIStreamChoice, activeTools map[int]*toolAccumulator, emit func(api.StewardStreamChunk) error) error {
 	if thinking := choice.Delta.Reasoning + choice.Delta.ReasoningContent; thinking != "" {
-		if err := emit(api.StewardStreamChunk{Type: chunkThinkDelta, Text: thinking}); err != nil {
+		if err := emit(api.StewardStreamChunk{Type: ChunkThinkDelta, Text: thinking}); err != nil {
 			return err
 		}
 	}
 
 	if choice.Delta.Content != "" {
-		if err := emit(api.StewardStreamChunk{Type: chunkTextDelta, Text: choice.Delta.Content}); err != nil {
+		if err := emit(api.StewardStreamChunk{Type: ChunkTextDelta, Text: choice.Delta.Content}); err != nil {
 			return err
 		}
 	}
@@ -541,7 +542,7 @@ func emitAccumulatedTool(idx int, acc *toolAccumulator, emit func(api.StewardStr
 		acc.started = true
 
 		if err := emit(api.StewardStreamChunk{
-			Type:     chunkToolStart,
+			Type:     ChunkToolStart,
 			ToolCall: &api.StewardToolCall{ID: acc.id, Name: acc.name},
 		}); err != nil {
 			return err
@@ -551,7 +552,7 @@ func emitAccumulatedTool(idx int, acc *toolAccumulator, emit func(api.StewardStr
 	args := normalizeToolArgs(acc.args.String())
 
 	return emit(api.StewardStreamChunk{
-		Type:     chunkToolEnd,
+		Type:     ChunkToolEnd,
 		ToolCall: &api.StewardToolCall{ID: acc.id, Name: acc.name, Arguments: args},
 	})
 }
@@ -571,7 +572,7 @@ func accumulateToolDelta(
 		acc.started = true
 
 		if err := emit(api.StewardStreamChunk{
-			Type:     chunkToolStart,
+			Type:     ChunkToolStart,
 			ToolCall: &api.StewardToolCall{ID: acc.id, Name: acc.name},
 		}); err != nil {
 			return err
@@ -630,14 +631,16 @@ func normalizeToolArgs(raw string) json.RawMessage {
 		return json.RawMessage(trimmed)
 	}
 
-	if salvaged := salvageFirstJSONObject(trimmed); salvaged != "" {
+	if salvaged := SalvageFirstJSONObject(trimmed); salvaged != "" {
 		return json.RawMessage(salvaged)
 	}
 
 	return json.RawMessage(`{}`)
 }
 
-func salvageFirstJSONObject(raw string) string {
+// SalvageFirstJSONObject extracts the first balanced JSON object from noisy
+// output (shared by the OpenAI and CLI tool-call parsers).
+func SalvageFirstJSONObject(raw string) string {
 	start := strings.IndexByte(raw, '{')
 	if start < 0 {
 		return ""

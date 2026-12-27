@@ -1,15 +1,16 @@
-package domain
+package vault
 
 import (
 	"maps"
-	"net/url"
 	"path/filepath"
 	"strings"
+
+	"github.com/mkubasz/agentink/internal/steward/domain/provider"
 
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
-func (v *Vault) toPublicProvider(p ProviderConfig) api.StewardProviderPublic {
+func (v *Vault) toPublicProvider(p provider.Config) api.StewardProviderPublic {
 	avail, hint := v.probeAvailability(p)
 
 	var envCopy map[string]string
@@ -40,11 +41,11 @@ func (v *Vault) toPublicProvider(p ProviderConfig) api.StewardProviderPublic {
 		Builtin:      p.Builtin,
 		Available:    avail,
 		StatusHint:   hint,
-		UpdatedAt:    cloneTime(p.UpdatedAt),
+		UpdatedAt:    provider.CloneTime(p.UpdatedAt),
 	}
 }
 
-func (v *Vault) probeAvailability(p ProviderConfig) (bool, string) {
+func (v *Vault) probeAvailability(p provider.Config) (bool, string) {
 	if !p.Enabled {
 		return false, "disabled"
 	}
@@ -70,7 +71,7 @@ func (v *Vault) probeAvailability(p ProviderConfig) (bool, string) {
 		return false, "Cloudflare Account ID required"
 	}
 
-	if isLocalEndpoint(bu) {
+	if provider.IsLocalEndpoint(bu) {
 		return true, "Local endpoint ready"
 	}
 
@@ -79,17 +80,6 @@ func (v *Vault) probeAvailability(p ProviderConfig) (bool, string) {
 	}
 
 	return true, "API key configured"
-}
-
-func isLocalEndpoint(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-
-	h := strings.ToLower(u.Hostname())
-
-	return h == "127.0.0.1" || h == "localhost" || h == "::1"
 }
 
 // MaskSecret returns a non-reversible hint for a stored API key.

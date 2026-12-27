@@ -209,6 +209,46 @@ func imports(t *testing.T, path string) []string {
 	return out
 }
 
+// stewardDomain is the steward context's domain root; its sub-packages are
+// layered (docs/architecture/modular-hub.md): provider is the base, vault and
+// cli sit on it (cli also on vault), factory on top. The root holds no code.
+const stewardDomain = "internal/steward/domain"
+
+var stewardDomainLayers = map[string][]string{
+	stewardDomain + "/provider": {},
+	stewardDomain + "/vault":    {stewardDomain + "/provider"},
+	stewardDomain + "/cli":      {stewardDomain + "/provider", stewardDomain + "/vault"},
+	stewardDomain + "/factory":  {stewardDomain + "/provider", stewardDomain + "/cli"},
+}
+
+func TestArch_StewardDomainLayers(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join("..", "..")
+
+	for pkg, may := range stewardDomainLayers {
+		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(pkg)))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+				continue
+			}
+
+			for _, imp := range imports(t, filepath.Join(root, filepath.FromSlash(pkg), e.Name())) {
+				target := strings.TrimPrefix(imp, module)
+				if !strings.HasPrefix(target, stewardDomain) || target == pkg || slices.Contains(may, target) {
+					continue
+				}
+
+				t.Errorf("%s/%s imports %s: breaks the steward domain layering", pkg, e.Name(), target)
+			}
+		}
+	}
+}
+
 func TestArch_RejectsACrossContextImport(t *testing.T) {
 	t.Parallel()
 
@@ -267,7 +307,7 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"module to other ctx":           {inboxModule, module + "internal/projects/domain", false},
 		"module to platform":            {inboxModule, module + "internal/platform/module", true},
 		"orders module to own slice":    {"internal/orders/module", module + "internal/orders/manage", true},
-		"orders module to steward":      {"internal/orders/module", module + "internal/steward/domain", false},
+		"orders module to steward":      {"internal/orders/module", module + stewardDomain + "/provider", false},
 		"knowledge module to own slice": {"internal/knowledge/module", module + "internal/knowledge/manage", true},
 		"knowledge module to agents":    {"internal/knowledge/module", module + agentsDomain + "/mission", false},
 		"steward module to own slice":   {"internal/steward/module", module + "internal/steward/chat", true},
