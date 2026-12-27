@@ -262,3 +262,22 @@ they must stay in the platform (shared value types). A per-context package would
 rule that a DTO package shared by several contexts lives in `platform`. Within one package the split is
 mechanical: no import changed, and `TestTypes_Golden` (`platform/api/testdata/types.golden.json`, every
 type marshaled empty and filled) plus the route and SSE goldens prove the JSON is byte-identical.
+
+## Knowledge domain split (INK-53 follow-up)
+
+`internal/knowledge/domain` was 5,513 non-test lines (ceiling exception 4,800). It is now a root package plus three sub-packages, split along the real import graph. A move and rename only: no logic, event type, JSON field or route changed, and the size exception is gone.
+
+| Package | Non-test lines | Holds | Imports |
+|---|---|---|---|
+| `domain` (root) | 693 | taxonomy (axes, normalisation, repo component discovery), the enrichment `Store`, shared kinds, `Completer`, small text helpers | none |
+| `domain/scope` | 1,068 | `ScopeContext` and `SpecContext`, extractors for project, plan, spec, mission and scout scopes, candidate merging | `domain` |
+| `domain/enrich` | 1,201 | `BatchTagger`: batch classification, heuristic and LLM enrichment, prompts | `domain`, `scope` |
+| `domain/report` | 1,769 | business report: build, git changes, markdown, Mermaid, `ReportStore` | `domain`, `scope`, `enrich` |
+
+`internal/arch` enforces the layering (`TestArch_KnowledgeDomainLayers`): the root imports no sub-package, `scope` only the root, `enrich` the root and `scope`, `report` the other three. Every package is under the 3,000-line ceiling.
+
+Helpers exported so that no package imports one above it:
+
+- Root, used by `scope`, `enrich` and `report`: `SourceKind*`, `CandidateKindDecision`, `StatusConfirmed`, `Completer` (from `batch.go`), `ClipStr`, `FirstNonEmpty`, `ShortScopeToken` (taxonomy needs it for cluster prefixes, so it cannot stay in `scope`), the taxonomy constants (`EnrichMode*`, `Domain*`, `Impact*`, `Kind*`, `Relation*`, `MaxTopicTags`, `Component*`).
+- `enrich`, used by `report` to turn a spec decision into a report item with the same heuristics: `InferDomain`, `InferImpact`, `InferDecisionKind`, `DefaultBusinessSummary`, `ResolveRequestScopeID`.
+- Three exported names that would stutter with their new package were renamed with `gopls rename`: `scope.ScopeContext` is `scope.Context`, `report.ReportInputs` is `report.Inputs`, `report.ReportStore` is `report.Store`.

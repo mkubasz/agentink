@@ -16,48 +16,49 @@ import (
 
 // Canonical domain, impact and relation values that the code branches on.
 const (
-	domainArchitecture = "architecture"
-	domainUX           = "ux"
-	domainData         = "data"
-	domainSecurity     = "security"
-	domainOps          = "ops"
-	domainWorkflow     = "workflow"
-	domainBusiness     = "business"
+	DomainArchitecture = "architecture"
+	DomainUX           = "ux"
+	DomainData         = "data"
+	DomainSecurity     = "security"
+	DomainOps          = "ops"
+	DomainWorkflow     = "workflow"
+	DomainBusiness     = "business"
 
-	impactStrategic = "strategic"
-	impactTactical  = "tactical"
-	impactLocal     = "local"
+	ImpactStrategic = "strategic"
+	ImpactTactical  = "tactical"
+	ImpactLocal     = "local"
 
-	kindTradeoff = "tradeoff"
-	kindUXFlow   = "ux-flow"
+	KindTradeoff = "tradeoff"
+	KindUXFlow   = "ux-flow"
 
-	relationDependsOn = "depends_on"
-	relationRelatesTo = "relates_to"
+	RelationDependsOn = "depends_on"
+	RelationRelatesTo = "relates_to"
 )
 
 // Enrichment modes recorded on a run and accepted in a request.
 const (
-	enrichModeAuto      = "auto"
-	enrichModeHeuristic = "heuristic"
-	enrichModeLLM       = "llm"
+	EnrichModeAuto      = "auto"
+	EnrichModeHeuristic = "heuristic"
+	EnrichModeLLM       = "llm"
 )
 
-// componentContracts is the top-level contracts module of the repository.
-const componentContracts = "contracts"
+// ComponentContracts is the top-level contracts module of the repository.
+const ComponentContracts = "contracts"
 
-// componentSandboxes is the sandbox catalog and its templates (INK-50), where
+// ComponentSandboxes is the sandbox catalog and its templates (INK-50), where
 // the Scout lab now lives.
-const componentSandboxes = "sandboxes"
+const ComponentSandboxes = "sandboxes"
 
 // Canonical 4-axis group tag taxonomy (owner decision Q2 in decision-graph-r1).
 var (
-	CanonicalDomains   = []string{domainArchitecture, domainUX, domainData, domainSecurity, domainOps, domainWorkflow, domainBusiness}
-	CanonicalImpacts   = []string{impactStrategic, impactTactical, impactLocal}
-	CanonicalKinds     = []string{kindTradeoff, "scope", "invariant", kindUXFlow, "cost"}
-	CanonicalRelations = []string{"supersedes", relationDependsOn, relationRelatesTo, "conflicts_with"}
+	CanonicalDomains   = []string{DomainArchitecture, DomainUX, DomainData, DomainSecurity, DomainOps, DomainWorkflow, DomainBusiness}
+	CanonicalImpacts   = []string{ImpactStrategic, ImpactTactical, ImpactLocal}
+	CanonicalKinds     = []string{KindTradeoff, "scope", "invariant", KindUXFlow, "cost"}
+	CanonicalRelations = []string{"supersedes", RelationDependsOn, RelationRelatesTo, "conflicts_with"}
 )
 
-const maxTopicTags = 2
+// MaxTopicTags caps the topic tags kept per decision.
+const MaxTopicTags = 2
 
 var slugBadCharsRe = regexp.MustCompile(`[^a-z0-9-]+`)
 
@@ -88,7 +89,7 @@ func DefaultTaxonomy(components []string) api.TaxonomyDefinition {
 		Impacts:    append([]string(nil), CanonicalImpacts...),
 		Kinds:      append([]string(nil), CanonicalKinds...),
 		Relations:  append([]string(nil), CanonicalRelations...),
-		MaxTopics:  maxTopicTags,
+		MaxTopics:  MaxTopicTags,
 		Components: comps,
 	}
 }
@@ -118,9 +119,9 @@ func NormalizeSlug(raw string) string {
 // NormalizeEnrichment coerces any model or heuristic enrichment into the
 // canonical 4-axis taxonomy and generates canonical GroupTags.
 func NormalizeEnrichment(e api.DecisionEnrichment, knownComponents []string) api.DecisionEnrichment {
-	e.Domain = normalizeEnum(e.Domain, CanonicalDomains, domainArchitecture)
-	e.Impact = normalizeEnum(e.Impact, CanonicalImpacts, impactTactical)
-	e.DecisionKind = normalizeEnum(e.DecisionKind, CanonicalKinds, kindTradeoff)
+	e.Domain = normalizeEnum(e.Domain, CanonicalDomains, DomainArchitecture)
+	e.Impact = normalizeEnum(e.Impact, CanonicalImpacts, ImpactTactical)
+	e.DecisionKind = normalizeEnum(e.DecisionKind, CanonicalKinds, KindTradeoff)
 
 	knownSet := make(map[string]struct{}, len(knownComponents))
 	for _, c := range knownComponents {
@@ -146,14 +147,14 @@ func NormalizeEnrichment(e api.DecisionEnrichment, knownComponents []string) api
 }
 
 func resolveEnrichmentClusterPrefix(e api.DecisionEnrichment) string {
-	if e.SourceKind == sourceKindScoutDoc || e.ScoutID != "" {
-		if tok := shortScopeToken(e.ScoutID); tok != "" {
+	if e.SourceKind == SourceKindScoutDoc || e.ScoutID != "" {
+		if tok := ShortScopeToken(e.ScoutID); tok != "" {
 			return "s-" + tok
 		}
 	}
 
-	if e.SourceKind == sourceKindMissionLog || (e.SpecID == "" && e.MissionID != "") {
-		if tok := shortScopeToken(e.MissionID); tok != "" {
+	if e.SourceKind == SourceKindMissionLog || (e.SpecID == "" && e.MissionID != "") {
+		if tok := ShortScopeToken(e.MissionID); tok != "" {
 			return "m-" + tok
 		}
 	}
@@ -211,17 +212,17 @@ func normalizeCluster(scopePrefix, rawID, rawLabel, rawSummary, domain string) (
 // enumAliases maps loose model vocabulary to the canonical value it stands for.
 // An alias only applies when its canonical value is in the allowed set.
 var enumAliases = map[string]string{
-	"ui": domainUX, "frontend": domainUX, "design": domainUX, "interface": domainUX,
-	"db": domainData, "duckdb": domainData, "graph": domainData, "storage": domainData, "analytics": domainData, "reporting": domainData,
-	"auth": domainSecurity, "privacy": domainSecurity, "csp": domainSecurity, "sandbox": domainSecurity,
-	"ci": domainOps, "deploy": domainOps, "infra": domainOps, "cli": domainOps, "build": domainOps,
-	"product": domainBusiness, "strategy": domainBusiness, "pricing": domainBusiness, "report": domainBusiness,
-	"process": domainWorkflow, "spec": domainWorkflow, "kanban": domainWorkflow, "session": domainWorkflow,
-	"high": impactStrategic, "critical": impactStrategic, "major": impactStrategic,
-	"medium": impactTactical, "normal": impactTactical,
-	"low": impactLocal, "minor": impactLocal, "cosmetic": impactLocal,
-	"decision": kindTradeoff, "architecture": kindTradeoff,
-	domainUX: kindUXFlow, "flow": kindUXFlow,
+	"ui": DomainUX, "frontend": DomainUX, "design": DomainUX, "interface": DomainUX,
+	"db": DomainData, "duckdb": DomainData, "graph": DomainData, "storage": DomainData, "analytics": DomainData, "reporting": DomainData,
+	"auth": DomainSecurity, "privacy": DomainSecurity, "csp": DomainSecurity, "sandbox": DomainSecurity,
+	"ci": DomainOps, "deploy": DomainOps, "infra": DomainOps, "cli": DomainOps, "build": DomainOps,
+	"product": DomainBusiness, "strategy": DomainBusiness, "pricing": DomainBusiness, "report": DomainBusiness,
+	"process": DomainWorkflow, "spec": DomainWorkflow, "kanban": DomainWorkflow, "session": DomainWorkflow,
+	"high": ImpactStrategic, "critical": ImpactStrategic, "major": ImpactStrategic,
+	"medium": ImpactTactical, "normal": ImpactTactical,
+	"low": ImpactLocal, "minor": ImpactLocal, "cosmetic": ImpactLocal,
+	"decision": KindTradeoff, "architecture": KindTradeoff,
+	DomainUX: KindUXFlow, "flow": KindUXFlow,
 }
 
 func normalizeEnum(raw string, allowed []string, fallback string) string {
@@ -280,7 +281,7 @@ func sanitizeComponents(raw []string, known map[string]struct{}) []string {
 }
 
 func sanitizeTopics(raw []string, domain string, components []string) []string {
-	out := make([]string, 0, maxTopicTags)
+	out := make([]string, 0, MaxTopicTags)
 	seen := map[string]struct{}{domain: {}}
 
 	for _, c := range components {
@@ -302,7 +303,7 @@ func sanitizeTopics(raw []string, domain string, components []string) []string {
 		seen[s] = struct{}{}
 		out = append(out, s)
 
-		if len(out) >= maxTopicTags {
+		if len(out) >= MaxTopicTags {
 			break
 		}
 	}
@@ -339,7 +340,7 @@ func sanitizeEdges(selfID string, edges []api.DecisionEdgeInput) []api.DecisionE
 			continue
 		}
 
-		rel := normalizeEnum(e.Relation, CanonicalRelations, relationRelatesTo)
+		rel := normalizeEnum(e.Relation, CanonicalRelations, RelationRelatesTo)
 
 		key := rel + ":" + dst
 		if _, dup := seen[key]; dup {
@@ -393,7 +394,7 @@ func DiscoverRepoComponents(repoPath string) []string {
 	}
 
 	// Selected top-level modules
-	for _, top := range []string{componentContracts, "worker", componentSandboxes, "e2e", "docs"} {
+	for _, top := range []string{ComponentContracts, "worker", ComponentSandboxes, "e2e", "docs"} {
 		if info, err := os.Stat(filepath.Join(repoPath, top)); err == nil && info.IsDir() {
 			add(top)
 		}

@@ -1,4 +1,4 @@
-package domain
+package report
 
 import (
 	"context"
@@ -8,19 +8,22 @@ import (
 	"strings"
 	"time"
 
+	kdomain "github.com/mkubasz/agentink/internal/knowledge/domain"
+	"github.com/mkubasz/agentink/internal/knowledge/domain/enrich"
+	"github.com/mkubasz/agentink/internal/knowledge/domain/scope"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 )
 
-// ReportInputs supplies repository, spec, mission, plan, scout, and decision
+// Inputs supplies repository, spec, mission, plan, scout, and decision
 // graph data to BuildBusinessReport without coupling domain to other contexts.
-type ReportInputs struct {
+type Inputs struct {
 	ProjectSlug   string
 	ProjectName   string
 	RepoPath      string
 	Engine        string
-	ScopeContext  *ScopeContext
-	SpecContext   *SpecContext
+	ScopeContext  *scope.Context
+	SpecContext   *scope.SpecContext
 	Clusters      []api.KnowledgeCluster
 	Specs         []api.SpecSummary
 	Mission       *api.MissionView
@@ -35,8 +38,8 @@ type ReportInputs struct {
 func BuildBusinessReport(
 	ctx context.Context,
 	req api.BusinessReportRequest,
-	in ReportInputs,
-	completer Completer,
+	in Inputs,
+	completer kdomain.Completer,
 ) (api.BusinessReport, error) {
 	nowFn := in.Now
 	if nowFn == nil {
@@ -55,9 +58,9 @@ func BuildBusinessReport(
 		return api.BusinessReport{}, err
 	}
 
-	scopeKind := NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
-	scopeID := resolveRequestScopeID(scopeKind, in.ProjectSlug, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
-	sourceFilter := NormalizeSourceFilter(req.SourceFilter)
+	scopeKind := scope.NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
+	scopeID := enrich.ResolveRequestScopeID(scopeKind, in.ProjectSlug, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
+	sourceFilter := scope.NormalizeSourceFilter(req.SourceFilter)
 
 	scopedSpecs := filterSpecsForReportScope(in.Specs, scopeKind, strings.TrimSpace(req.PlanID), strings.TrimSpace(req.SpecID), sourceFilter)
 	decisions := mergeReportScopeDecisions(in.Decisions, in.SpecContext, in.ScopeContext, scopeKind, sourceFilter)
@@ -91,7 +94,7 @@ func BuildBusinessReport(
 		ScopeLabel:       scopeLabel,
 		GeneratedAt:      now,
 		Language:         lang,
-		Engine:           firstNonEmpty(in.Engine, "duckdb-sql-cte"),
+		Engine:           kdomain.FirstNonEmpty(in.Engine, "duckdb-sql-cte"),
 		AuthorMode:       author.mode,
 		AuthorProvider:   author.provider,
 		AuthorModel:      author.model,
@@ -133,11 +136,11 @@ type reportAuthorship struct {
 
 func resolveReportAuthorship(
 	ctx context.Context,
-	completer Completer,
+	completer kdomain.Completer,
 	req api.BusinessReportRequest,
 	title, baseSummary string,
-	specCtx *SpecContext,
-	scopeCtx *ScopeContext,
+	specCtx *scope.SpecContext,
+	scopeCtx *scope.Context,
 	ch api.ReportChangeSummary,
 	clusters []api.KnowledgeCluster,
 	groups []api.ReportDecisionGroup,
@@ -165,7 +168,7 @@ func resolveReportAuthorship(
 	if llmErr == nil && strings.TrimSpace(enhanced) != "" {
 		out.summary = strings.TrimSpace(enhanced)
 		out.highlights = highlights
-		out.mode = enrichModeLLM
+		out.mode = kdomain.EnrichModeLLM
 		out.provider = usedProv
 		out.model = usedMod
 	} else if llmErr != nil {
@@ -176,18 +179,18 @@ func resolveReportAuthorship(
 }
 
 func buildReportID(project, scopeKind, scopeID, sourceFilter string, now time.Time) string {
-	p := firstNonEmpty(NormalizeSlug(project), "workspace")
+	p := kdomain.FirstNonEmpty(kdomain.NormalizeSlug(project), "workspace")
 	parts := []string{p}
 
-	if scopeKind != "" && scopeKind != ScopeProject {
-		parts = append(parts, NormalizeSlug(scopeKind))
+	if scopeKind != "" && scopeKind != scope.ScopeProject {
+		parts = append(parts, kdomain.NormalizeSlug(scopeKind))
 	}
 
-	if s := NormalizeSlug(scopeID); s != "" && s != p {
+	if s := kdomain.NormalizeSlug(scopeID); s != "" && s != p {
 		parts = append(parts, s)
 	}
 
-	if sf := NormalizeSlug(sourceFilter); sf != "" {
+	if sf := kdomain.NormalizeSlug(sourceFilter); sf != "" {
 		parts = append(parts, sf)
 	}
 
@@ -198,7 +201,7 @@ func buildReportID(project, scopeKind, scopeID, sourceFilter string, now time.Ti
 
 func filterSpecsForReportScope(specs []api.SpecSummary, scopeKind, planID, specID, sourceFilter string) []api.SpecSummary {
 	// Mission-only and Scout-only reports stay isolated from unrelated spec cards.
-	if scopeKind == ScopeMission || scopeKind == ScopeScout || sourceFilter == SourceMissions || sourceFilter == SourceScout {
+	if scopeKind == scope.ScopeMission || scopeKind == scope.ScopeScout || sourceFilter == scope.SourceMissions || sourceFilter == scope.SourceScout {
 		return nil
 	}
 
@@ -243,8 +246,8 @@ func filterSpecsForReport(specs []api.SpecSummary, specID string) []api.SpecSumm
 
 func mergeReportScopeDecisions(
 	existing []api.ReportDecisionItem,
-	specCtx *SpecContext,
-	scopeCtx *ScopeContext,
+	specCtx *scope.SpecContext,
+	scopeCtx *scope.Context,
 	scopeKind, sourceFilter string,
 ) []api.ReportDecisionItem {
 	extra := selectExtraReportCandidates(specCtx, scopeCtx, scopeKind, sourceFilter)
@@ -258,7 +261,7 @@ func mergeReportScopeDecisions(
 
 	for _, d := range existing {
 		seenID[d.QuestionID] = struct{}{}
-		seenTitle[NormalizeSlug(d.Title)] = struct{}{}
+		seenTitle[kdomain.NormalizeSlug(d.Title)] = struct{}{}
 	}
 
 	for _, sd := range extra {
@@ -272,12 +275,12 @@ func mergeReportScopeDecisions(
 	return out
 }
 
-func selectExtraReportCandidates(specCtx *SpecContext, scopeCtx *ScopeContext, scopeKind, sourceFilter string) []duckindex.EnrichmentCandidate {
+func selectExtraReportCandidates(specCtx *scope.SpecContext, scopeCtx *scope.Context, scopeKind, sourceFilter string) []duckindex.EnrichmentCandidate {
 	if scopeCtx != nil && len(scopeCtx.ExtraCands) > 0 {
 		return scopeCtx.ExtraCands
 	}
 
-	if specCtx == nil || scopeKind == ScopeMission || scopeKind == ScopeScout || sourceFilter == SourceMissions || sourceFilter == SourceQuestions {
+	if specCtx == nil || scopeKind == scope.ScopeMission || scopeKind == scope.ScopeScout || sourceFilter == scope.SourceMissions || sourceFilter == scope.SourceQuestions {
 		return nil
 	}
 
@@ -295,7 +298,7 @@ func isDuplicateReportCandidate(sd duckindex.EnrichmentCandidate, seenID, seenTi
 		}
 	}
 
-	if slug := NormalizeSlug(sd.Title); slug != "" {
+	if slug := kdomain.NormalizeSlug(sd.Title); slug != "" {
 		if _, ok := seenTitle[slug]; ok {
 			return true
 		}
@@ -314,14 +317,14 @@ func reportDecisionFromCandidate(sd duckindex.EnrichmentCandidate) api.ReportDec
 	return api.ReportDecisionItem{
 		QuestionID:      sd.QuestionID,
 		Title:           sd.Title,
-		Domain:          inferDomain(hay, sd.Area),
-		Impact:          inferImpact(hay, sd),
-		DecisionKind:    inferDecisionKind(hay, sd.Kind),
-		SourceKind:      firstNonEmpty(sd.SourceKind, sourceKindSpecDoc),
+		Domain:          enrich.InferDomain(hay, sd.Area),
+		Impact:          enrich.InferImpact(hay, sd),
+		DecisionKind:    enrich.InferDecisionKind(hay, sd.Kind),
+		SourceKind:      kdomain.FirstNonEmpty(sd.SourceKind, kdomain.SourceKindSpecDoc),
 		Choice:          sd.AnswerChoice,
 		ChoiceLabel:     sd.AnswerLabel,
 		OwnerNote:       sd.AnswerWords,
-		BusinessSummary: defaultBusinessSummary(sd),
+		BusinessSummary: enrich.DefaultBusinessSummary(sd),
 		PlanID:          sd.PlanID,
 		SpecID:          sd.SpecID,
 		MissionID:       sd.MissionID,
@@ -345,8 +348,8 @@ func resolveReportClusters(provided []api.KnowledgeCluster, decisions []api.Repo
 		if !ok {
 			cl = &api.KnowledgeCluster{
 				ID:     d.ClusterID,
-				Label:  firstNonEmpty(d.ClusterLabel, d.ClusterID),
-				SpecID: firstNonEmpty(d.SpecID, specID),
+				Label:  kdomain.FirstNonEmpty(d.ClusterLabel, d.ClusterID),
+				SpecID: kdomain.FirstNonEmpty(d.SpecID, specID),
 			}
 			byID[d.ClusterID] = cl
 		}
@@ -379,11 +382,11 @@ func groupDecisionsByDomain(decisions []api.ReportDecisionItem) []api.ReportDeci
 	byDom := make(map[string][]api.ReportDecisionItem)
 
 	for _, d := range decisions {
-		dom := firstNonEmpty(d.Domain, "general")
+		dom := kdomain.FirstNonEmpty(d.Domain, "general")
 		byDom[dom] = append(byDom[dom], d)
 	}
 
-	order := []string{domainBusiness, domainArchitecture, domainWorkflow, domainData, domainUX, domainSecurity, domainOps, "general"}
+	order := []string{kdomain.DomainBusiness, kdomain.DomainArchitecture, kdomain.DomainWorkflow, kdomain.DomainData, kdomain.DomainUX, kdomain.DomainSecurity, kdomain.DomainOps, "general"}
 	groups := make([]api.ReportDecisionGroup, 0, len(byDom))
 
 	seen := make(map[string]struct{})
@@ -413,9 +416,9 @@ func groupDecisionsByDomain(decisions []api.ReportDecisionItem) []api.ReportDeci
 	return groups
 }
 
-func buildScopeLabel(in ReportInputs, req api.BusinessReportRequest, ch api.ReportChangeSummary, lang string) string {
+func buildScopeLabel(in Inputs, req api.BusinessReportRequest, ch api.ReportChangeSummary, lang string) string {
 	parts := make([]string, 0, 6)
-	if proj := firstNonEmpty(in.ProjectName, in.ProjectSlug); proj != "" {
+	if proj := kdomain.FirstNonEmpty(in.ProjectName, in.ProjectSlug); proj != "" {
 		parts = append(parts, proj)
 	}
 
@@ -435,7 +438,7 @@ func buildScopeLabel(in ReportInputs, req api.BusinessReportRequest, ch api.Repo
 		parts = append(parts, "spec "+req.SpecID)
 	}
 
-	if sf := NormalizeSourceFilter(req.SourceFilter); sf != "" {
+	if sf := scope.NormalizeSourceFilter(req.SourceFilter); sf != "" {
 		parts = append(parts, "source:"+sf)
 	}
 
@@ -450,8 +453,8 @@ func buildScopeLabel(in ReportInputs, req api.BusinessReportRequest, ch api.Repo
 	return strings.Join(parts, " · ")
 }
 
-func buildReportTitle(in ReportInputs, scopeLabel, lang string) string {
-	proj := firstNonEmpty(in.ProjectName, in.ProjectSlug, "AgentInk")
+func buildReportTitle(in Inputs, scopeLabel, lang string) string {
+	proj := kdomain.FirstNonEmpty(in.ProjectName, in.ProjectSlug, "AgentInk")
 	if lang == "en" {
 		return fmt.Sprintf("Business & Architecture Report — %s (%s)", proj, scopeLabel)
 	}
@@ -462,8 +465,8 @@ func buildReportTitle(in ReportInputs, scopeLabel, lang string) string {
 func buildDeterministicSummary(
 	decisions []api.ReportDecisionItem,
 	openQs []api.MissionResumeQuestion,
-	specCtx *SpecContext,
-	scopeCtx *ScopeContext,
+	specCtx *scope.SpecContext,
+	scopeCtx *scope.Context,
 	ch api.ReportChangeSummary,
 	groups []api.ReportDecisionGroup,
 	clusters []api.KnowledgeCluster,
@@ -493,7 +496,7 @@ func countStrategicDecisions(decisions []api.ReportDecisionItem) int {
 	strategic := 0
 
 	for _, d := range decisions {
-		if d.Impact == impactStrategic {
+		if d.Impact == kdomain.ImpactStrategic {
 			strategic++
 		}
 	}
@@ -503,7 +506,7 @@ func countStrategicDecisions(decisions []api.ReportDecisionItem) int {
 
 // buildScopeLead names the spec, mission, scout expedition or plan a report
 // covers; a spec takes precedence over the scope context.
-func buildScopeLead(specCtx *SpecContext, scopeCtx *ScopeContext, lang string) string {
+func buildScopeLead(specCtx *scope.SpecContext, scopeCtx *scope.Context, lang string) string {
 	if specCtx != nil && specCtx.SpecID != "" {
 		if lang == "en" {
 			return fmt.Sprintf("Spec %s (%s, %d/%d tasks): ", specCtx.SpecID, specCtx.Title, specCtx.TasksDone, specCtx.TasksTotal)
@@ -519,13 +522,13 @@ func buildScopeLead(specCtx *SpecContext, scopeCtx *ScopeContext, lang string) s
 	isPL := lang != "en"
 
 	switch {
-	case scopeCtx.Kind == ScopeMission && scopeCtx.MissionID != "":
-		return fmt.Sprintf("%s %s (%s): ", pickLang(isPL, "Misja", "Mission"), shortScopeToken(scopeCtx.MissionID), clipStr(scopeCtx.Title, 80))
-	case scopeCtx.Kind == ScopeScout && scopeCtx.ScoutID != "":
-		return fmt.Sprintf("%s %s (%s): ", pickLang(isPL, "Wyprawa Scout", "Scout expedition"), shortScopeToken(scopeCtx.ScoutID), clipStr(scopeCtx.Title, 80))
-	case scopeCtx.Kind == ScopePlan && scopeCtx.PlanID != "":
+	case scopeCtx.Kind == scope.ScopeMission && scopeCtx.MissionID != "":
+		return fmt.Sprintf("%s %s (%s): ", pickLang(isPL, "Misja", "Mission"), kdomain.ShortScopeToken(scopeCtx.MissionID), kdomain.ClipStr(scopeCtx.Title, 80))
+	case scopeCtx.Kind == scope.ScopeScout && scopeCtx.ScoutID != "":
+		return fmt.Sprintf("%s %s (%s): ", pickLang(isPL, "Wyprawa Scout", "Scout expedition"), kdomain.ShortScopeToken(scopeCtx.ScoutID), kdomain.ClipStr(scopeCtx.Title, 80))
+	case scopeCtx.Kind == scope.ScopePlan && scopeCtx.PlanID != "":
 		// "Plan" reads the same in Polish and English.
-		return fmt.Sprintf("Plan %s (%s): ", scopeCtx.PlanID, clipStr(scopeCtx.Title, 80))
+		return fmt.Sprintf("Plan %s (%s): ", scopeCtx.PlanID, kdomain.ClipStr(scopeCtx.Title, 80))
 	}
 
 	return ""
@@ -533,11 +536,11 @@ func buildScopeLead(specCtx *SpecContext, scopeCtx *ScopeContext, lang string) s
 
 func authorReportWithLLM(
 	ctx context.Context,
-	completer Completer,
+	completer kdomain.Completer,
 	req api.BusinessReportRequest,
 	title, baseSummary string,
-	specCtx *SpecContext,
-	scopeCtx *ScopeContext,
+	specCtx *scope.SpecContext,
+	scopeCtx *scope.Context,
 	ch api.ReportChangeSummary,
 	clusters []api.KnowledgeCluster,
 	groups []api.ReportDecisionGroup,
@@ -567,8 +570,8 @@ Return ONLY valid JSON:
 
 func buildLLMReportPrompt(
 	title, baseSummary string,
-	specCtx *SpecContext,
-	scopeCtx *ScopeContext,
+	specCtx *scope.SpecContext,
+	scopeCtx *scope.Context,
 	ch api.ReportChangeSummary,
 	clusters []api.KnowledgeCluster,
 	groups []api.ReportDecisionGroup,
@@ -635,7 +638,7 @@ func writePromptDecisions(sb *strings.Builder, groups []api.ReportDecisionGroup)
 	for _, g := range groups {
 		for i := range min(len(g.Decisions), 5) {
 			d := g.Decisions[i]
-			fmt.Fprintf(sb, "- [%s/%s] %s → %s\n", g.Domain, d.Impact, d.Title, firstNonEmpty(d.BusinessSummary, d.ChoiceLabel, d.OwnerNote))
+			fmt.Fprintf(sb, "- [%s/%s] %s → %s\n", g.Domain, d.Impact, d.Title, kdomain.FirstNonEmpty(d.BusinessSummary, d.ChoiceLabel, d.OwnerNote))
 		}
 	}
 }

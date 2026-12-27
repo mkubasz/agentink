@@ -13,6 +13,8 @@ import (
 
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
+	knowledgereport "github.com/mkubasz/agentink/internal/knowledge/domain/report"
+	knowledgescope "github.com/mkubasz/agentink/internal/knowledge/domain/scope"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	knowledgemodule "github.com/mkubasz/agentink/internal/knowledge/module"
 	"github.com/mkubasz/agentink/internal/platform/api"
@@ -30,7 +32,7 @@ func (a *App) initKnowledge() error {
 		return err
 	}
 
-	reportStore, err := knowledgedomain.OpenReportStore(filepath.Join(a.cfg.DataDir, "business-reports.jsonl"))
+	reportStore, err := knowledgereport.OpenReportStore(filepath.Join(a.cfg.DataDir, "business-reports.jsonl"))
 	if err != nil {
 		return err
 	}
@@ -229,7 +231,7 @@ func buildAutoEnrichRequest(e eventlog.Envelope, mode string) (api.KnowledgeEnri
 
 		return api.KnowledgeEnrichRequest{
 			Project:   proj,
-			ScopeKind: knowledgedomain.ScopeMission,
+			ScopeKind: knowledgescope.ScopeMission,
 			MissionID: mid,
 			Mode:      mode,
 			Limit:     40,
@@ -247,7 +249,7 @@ func buildAutoEnrichRequest(e eventlog.Envelope, mode string) (api.KnowledgeEnri
 
 		return api.KnowledgeEnrichRequest{
 			Project:   e.Project,
-			ScopeKind: knowledgedomain.ScopeSpec,
+			ScopeKind: knowledgescope.ScopeSpec,
 			SpecID:    strings.TrimSpace(d.SpecID),
 			Mode:      mode,
 			Limit:     40,

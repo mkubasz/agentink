@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"github.com/mkubasz/agentink/internal/knowledge/domain"
+	knowledgeenrich "github.com/mkubasz/agentink/internal/knowledge/domain/enrich"
+	knowledgereport "github.com/mkubasz/agentink/internal/knowledge/domain/report"
+	knowledgescope "github.com/mkubasz/agentink/internal/knowledge/domain/scope"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 )
@@ -101,7 +104,7 @@ func TestStoreAndBatchTagger_LLMAndHeuristicFallback(t *testing.T) {
 
 	fixedNow := func() time.Time { return time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC) }
 	cands := batchTaggerCandidates()
-	tagger := domain.NewBatchTagger(store, &fakeCompleter{reply: batchTaggerLLMReply}, fixedNow)
+	tagger := knowledgeenrich.NewBatchTagger(store, &fakeCompleter{reply: batchTaggerLLMReply}, fixedNow)
 
 	assertLLMEnrichment(t, tagger, cands)
 	assertSecondRunSkipsUnchanged(t, tagger, cands)
@@ -158,7 +161,7 @@ const batchTaggerLLMReply = "```json\n" + `[
 			}
 		]` + "\n```"
 
-func assertLLMEnrichment(t *testing.T, tagger *domain.BatchTagger, cands []duckindex.EnrichmentCandidate) {
+func assertLLMEnrichment(t *testing.T, tagger *knowledgeenrich.BatchTagger, cands []duckindex.EnrichmentCandidate) {
 	t.Helper()
 
 	res, items, err := tagger.Enrich(context.Background(), cands, []string{compDuckindex, compKnowledge, "steward"}, api.KnowledgeEnrichRequest{
@@ -179,7 +182,7 @@ func assertLLMEnrichment(t *testing.T, tagger *domain.BatchTagger, cands []ducki
 }
 
 // assertSecondRunSkipsUnchanged checks that a run without Force skips unchanged items.
-func assertSecondRunSkipsUnchanged(t *testing.T, tagger *domain.BatchTagger, cands []duckindex.EnrichmentCandidate) {
+func assertSecondRunSkipsUnchanged(t *testing.T, tagger *knowledgeenrich.BatchTagger, cands []duckindex.EnrichmentCandidate) {
 	t.Helper()
 
 	res2, _, err := tagger.Enrich(context.Background(), cands, []string{compDuckindex, compKnowledge}, api.KnowledgeEnrichRequest{
@@ -218,7 +221,7 @@ func assertStorePersisted(t *testing.T, storePath string) {
 	}
 }
 
-func assertHeuristicEnrichment(t *testing.T, tagger *domain.BatchTagger, cands []duckindex.EnrichmentCandidate) {
+func assertHeuristicEnrichment(t *testing.T, tagger *knowledgeenrich.BatchTagger, cands []duckindex.EnrichmentCandidate) {
 	t.Helper()
 
 	resH, _, err := tagger.Enrich(context.Background(), cands, []string{compDuckindex, compKnowledge}, api.KnowledgeEnrichRequest{
@@ -245,11 +248,11 @@ func TestBuildBusinessReport_GeneratesMermaidAndSavesToDocs(t *testing.T) {
 		}
 	}
 
-	report, err := domain.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
+	report, err := knowledgereport.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
 		Project:    testProject,
 		Language:   "pl",
 		SaveToDocs: true,
-	}, domain.ReportInputs{
+	}, knowledgereport.Inputs{
 		ProjectSlug: testProject,
 		ProjectName: "AgentInk",
 		RepoPath:    repoDir,
@@ -394,7 +397,7 @@ func TestExtractSpecContext_IgnoresSpecOutsideTheRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if sc := domain.ExtractSpecContext(repoDir, api.SpecSummary{Path: "inside.md"}); sc.Summary != "private text" {
+	if sc := knowledgescope.ExtractSpecContext(repoDir, api.SpecSummary{Path: "inside.md"}); sc.Summary != "private text" {
 		t.Fatalf("a spec inside the repository was not read: %+v", sc)
 	}
 
@@ -404,7 +407,7 @@ func TestExtractSpecContext_IgnoresSpecOutsideTheRepository(t *testing.T) {
 	}
 
 	for _, path := range []string{"linked.md", filepath.ToSlash(escape)} {
-		if sc := domain.ExtractSpecContext(repoDir, api.SpecSummary{Path: path}); sc.Summary != "" || sc.PlanExcerpt != "" {
+		if sc := knowledgescope.ExtractSpecContext(repoDir, api.SpecSummary{Path: path}); sc.Summary != "" || sc.PlanExcerpt != "" {
 			t.Errorf("path %q read a file outside the repository: %+v", path, sc)
 		}
 	}
@@ -423,7 +426,7 @@ func TestExtractSpecContextAndPerSpecClustering(t *testing.T) {
 	assertReportStorePersists(t, report)
 }
 
-func extractFoundationSpecContext(t *testing.T, repoDir string) domain.SpecContext {
+func extractFoundationSpecContext(t *testing.T, repoDir string) knowledgescope.SpecContext {
 	t.Helper()
 
 	specDir := filepath.Join(repoDir, "docs", "specs")
@@ -435,7 +438,7 @@ func extractFoundationSpecContext(t *testing.T, repoDir string) domain.SpecConte
 		t.Fatal(err)
 	}
 
-	sc := domain.ExtractSpecContext(repoDir, api.SpecSummary{
+	sc := knowledgescope.ExtractSpecContext(repoDir, api.SpecSummary{
 		ID:         testSpecID,
 		Project:    testProject,
 		Title:      "AgentInk foundation",
@@ -457,7 +460,7 @@ func extractFoundationSpecContext(t *testing.T, repoDir string) domain.SpecConte
 	return sc
 }
 
-func assertPerSpecClustering(t *testing.T, sc *domain.SpecContext) {
+func assertPerSpecClustering(t *testing.T, sc *knowledgescope.SpecContext) {
 	t.Helper()
 
 	store, err := domain.OpenStore(filepath.Join(t.TempDir(), "decision-graph.jsonl"))
@@ -466,8 +469,8 @@ func assertPerSpecClustering(t *testing.T, sc *domain.SpecContext) {
 	}
 
 	fc := &fakeCompleter{reply: foundationClusterReply}
-	tagger := domain.NewBatchTagger(store, fc, nil)
-	cands := domain.MergeSpecCandidates(nil, sc)
+	tagger := knowledgeenrich.NewBatchTagger(store, fc, nil)
+	cands := knowledgescope.MergeSpecCandidates(nil, sc)
 
 	res, items, err := tagger.EnrichWithSpec(context.Background(), cands, []string{"worker", compDuckindex}, api.KnowledgeEnrichRequest{
 		Project: testProject,
@@ -492,17 +495,17 @@ func assertPerSpecClustering(t *testing.T, sc *domain.SpecContext) {
 }
 
 // buildFoundationLLMReport verifies cheapest LLM report authoring.
-func buildFoundationLLMReport(t *testing.T, repoDir string, sc *domain.SpecContext) api.BusinessReport {
+func buildFoundationLLMReport(t *testing.T, repoDir string, sc *knowledgescope.SpecContext) api.BusinessReport {
 	t.Helper()
 
 	repFC := &fakeCompleter{reply: foundationReportReply}
 
-	report, err := domain.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
+	report, err := knowledgereport.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
 		Project:  testProject,
 		SpecID:   testSpecID,
 		Language: "pl",
 		UseLLM:   true,
-	}, domain.ReportInputs{
+	}, knowledgereport.Inputs{
 		ProjectSlug: testProject,
 		ProjectName: "AgentInk",
 		RepoPath:    repoDir,
@@ -529,7 +532,7 @@ func buildFoundationLLMReport(t *testing.T, repoDir string, sc *domain.SpecConte
 func assertReportStorePersists(t *testing.T, report api.BusinessReport) {
 	t.Helper()
 
-	rstore, err := domain.OpenReportStore(filepath.Join(t.TempDir(), "business-reports.jsonl"))
+	rstore, err := knowledgereport.OpenReportStore(filepath.Join(t.TempDir(), "business-reports.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,17 +559,17 @@ func TestScopeContextExtractors_MissionScoutPlanProject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tagger := domain.NewBatchTagger(store, nil, func() time.Time { return now })
+	tagger := knowledgeenrich.NewBatchTagger(store, nil, func() time.Time { return now })
 
 	assertScopedEnrichment(t, tagger, &mCtx, api.KnowledgeEnrichRequest{
-		Project: testProject, ScopeKind: domain.ScopeMission, MissionID: mCtx.MissionID, Mode: modeHeuristic,
+		Project: testProject, ScopeKind: knowledgescope.ScopeMission, MissionID: mCtx.MissionID, Mode: modeHeuristic,
 	}, 1, "m-")
 	assertScopedEnrichment(t, tagger, &sCtx, api.KnowledgeEnrichRequest{
-		Project: testProject, ScopeKind: domain.ScopeScout, ScoutID: sCtx.ScoutID, Mode: modeHeuristic,
+		Project: testProject, ScopeKind: knowledgescope.ScopeScout, ScoutID: sCtx.ScoutID, Mode: modeHeuristic,
 	}, 3, "s-")
 }
 
-func buildTestMissionScopeContext(t *testing.T, now time.Time) domain.ScopeContext {
+func buildTestMissionScopeContext(t *testing.T, now time.Time) knowledgescope.Context {
 	t.Helper()
 
 	mission := api.MissionView{
@@ -583,8 +586,8 @@ func buildTestMissionScopeContext(t *testing.T, now time.Time) domain.ScopeConte
 		{At: now.Add(2 * time.Second), MissionID: mission.MissionID, Kind: api.ActivityTurnEnd, Text: &api.ClippedText{Text: "Implemented mission_log extractor and strict SQL isolation from spec_doc rows."}},
 	}
 
-	mCtx := domain.ExtractMissionContext(mission, acts, "")
-	if mCtx.Kind != domain.ScopeMission || len(mCtx.ExtraCands) != 1 {
+	mCtx := knowledgescope.ExtractMissionContext(mission, acts, "")
+	if mCtx.Kind != knowledgescope.ScopeMission || len(mCtx.ExtraCands) != 1 {
 		t.Fatalf("ExtractMissionContext = kind=%q cands=%d, want mission / 1", mCtx.Kind, len(mCtx.ExtraCands))
 	}
 
@@ -595,7 +598,7 @@ func buildTestMissionScopeContext(t *testing.T, now time.Time) domain.ScopeConte
 	return mCtx
 }
 
-func buildTestScoutScopeContext(t *testing.T) domain.ScopeContext {
+func buildTestScoutScopeContext(t *testing.T) knowledgescope.Context {
 	t.Helper()
 
 	exp := api.ScoutExpedition{
@@ -610,8 +613,8 @@ func buildTestScoutScopeContext(t *testing.T) domain.ScopeContext {
 	}
 	reportMD := "## Findings\nDuckPGQ handles multi-hop traversals cleanly with zero external server.\n\n## Recommendation\nKeep CTE fallback for offline hosts.\n"
 
-	sCtx := domain.ExtractScoutContext(exp, reportMD)
-	if sCtx.Kind != domain.ScopeScout || len(sCtx.ExtraCands) != 3 {
+	sCtx := knowledgescope.ExtractScoutContext(exp, reportMD)
+	if sCtx.Kind != knowledgescope.ScopeScout || len(sCtx.ExtraCands) != 3 {
 		t.Fatalf("ExtractScoutContext = kind=%q cands=%d, want scout / 3", sCtx.Kind, len(sCtx.ExtraCands))
 	}
 
@@ -626,8 +629,8 @@ func buildTestScoutScopeContext(t *testing.T) domain.ScopeContext {
 
 func assertScopedEnrichment(
 	t *testing.T,
-	tagger *domain.BatchTagger,
-	sc *domain.ScopeContext,
+	tagger *knowledgeenrich.BatchTagger,
+	sc *knowledgescope.Context,
 	req api.KnowledgeEnrichRequest,
 	wantCount int,
 	wantClusterPrefix string,
@@ -667,10 +670,10 @@ func TestReportCluster_DeterministicTieBreakByID(t *testing.T) {
 	wantOrder := []string{"cl-a", "cl-b", "cl-c", "cl-d", "cl-e"}
 
 	for iter := range 30 {
-		rep, err := domain.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
+		rep, err := knowledgereport.BuildBusinessReport(context.Background(), api.BusinessReportRequest{
 			Project:  testProject,
 			Language: "en",
-		}, domain.ReportInputs{
+		}, knowledgereport.Inputs{
 			ProjectSlug: testProject,
 			Decisions:   decisions,
 			Now:         func() time.Time { return time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC) },
@@ -715,7 +718,7 @@ func TestExtractSpecContext_AllowsIntraRepoAbsoluteSymlinkAndRejectsEscape(t *te
 		t.Fatal(err)
 	}
 
-	sc := domain.ExtractSpecContext(repo, api.SpecSummary{
+	sc := knowledgescope.ExtractSpecContext(repo, api.SpecSummary{
 		ID:      "INK-99",
 		Project: testProject,
 		Path:    "docs/specs/INK-99-link.md",
@@ -735,7 +738,7 @@ func TestExtractSpecContext_AllowsIntraRepoAbsoluteSymlinkAndRejectsEscape(t *te
 		t.Fatal(err)
 	}
 
-	scEsc := domain.ExtractSpecContext(repo, api.SpecSummary{
+	scEsc := knowledgescope.ExtractSpecContext(repo, api.SpecSummary{
 		ID:      "INK-99",
 		Project: testProject,
 		Path:    "docs/specs/INK-99-escape.md",

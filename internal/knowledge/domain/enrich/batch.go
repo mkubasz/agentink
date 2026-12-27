@@ -1,4 +1,6 @@
-package domain
+// Package enrich classifies knowledge decisions in batches (heuristic or LLM)
+// into the four-axis taxonomy; it builds on domain and scope.
+package enrich
 
 import (
 	"context"
@@ -9,27 +11,23 @@ import (
 	"strings"
 	"time"
 
+	kdomain "github.com/mkubasz/agentink/internal/knowledge/domain"
+	"github.com/mkubasz/agentink/internal/knowledge/domain/scope"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 )
-
-// Completer abstracts cheap LLM text completion (wired from internal/steward in
-// internal/app so internal/knowledge remains decoupled per ADR 0001).
-type Completer interface {
-	Complete(ctx context.Context, providerID, model, systemPrompt, userPrompt string) (output, usedProvider, usedModel string, err error)
-}
 
 // BatchTagger classifies decisions in batches into the 4-axis group tag taxonomy
 // and semantic edges using either the cheapest configured AI provider or a
 // deterministic zero-LLM heuristic fallback.
 type BatchTagger struct {
-	store     *Store
-	completer Completer
+	store     *kdomain.Store
+	completer kdomain.Completer
 	now       func() time.Time
 }
 
 // NewBatchTagger creates a BatchTagger backed by store and optional completer.
-func NewBatchTagger(store *Store, completer Completer, now func() time.Time) *BatchTagger {
+func NewBatchTagger(store *kdomain.Store, completer kdomain.Completer, now func() time.Time) *BatchTagger {
 	if now == nil {
 		now = time.Now
 	}
@@ -67,9 +65,9 @@ func (b *BatchTagger) EnrichWithSpec(
 	candidates []duckindex.EnrichmentCandidate,
 	knownComponents []string,
 	req api.KnowledgeEnrichRequest,
-	specCtx *SpecContext,
+	specCtx *scope.SpecContext,
 ) (api.KnowledgeEnrichResponse, []api.DecisionEnrichment, error) {
-	return b.EnrichWithScope(ctx, candidates, knownComponents, req, NewSpecScopeContext(specCtx))
+	return b.EnrichWithScope(ctx, candidates, knownComponents, req, scope.NewSpecScopeContext(specCtx))
 }
 
 // EnrichWithScope classifies and clusters candidates for any Knowledge Base
@@ -80,10 +78,10 @@ func (b *BatchTagger) EnrichWithScope(
 	candidates []duckindex.EnrichmentCandidate,
 	knownComponents []string,
 	req api.KnowledgeEnrichRequest,
-	scopeCtx *ScopeContext,
+	scopeCtx *scope.Context,
 ) (api.KnowledgeEnrichResponse, []api.DecisionEnrichment, error) {
 	mode := normalizeEnrichMode(req.Mode)
-	focusedScope := scopeCtx != nil && scopeCtx.Kind != "" && scopeCtx.Kind != ScopeProject
+	focusedScope := scopeCtx != nil && scopeCtx.Kind != "" && scopeCtx.Kind != scope.ScopeProject
 	batchSize := resolveBatchSize(req.BatchSize, focusedScope)
 	limit := resolveEnrichLimit(req.Limit)
 
@@ -92,7 +90,7 @@ func (b *BatchTagger) EnrichWithScope(
 		return buildEmptyEnrichResponse(req, mode, skipped), nil, nil
 	}
 
-	if mode == enrichModeLLM && b.completer == nil {
+	if mode == kdomain.EnrichModeLLM && b.completer == nil {
 		return api.KnowledgeEnrichResponse{}, nil, errors.New("knowledge: no AI provider configured for LLM batch tagging")
 	}
 
@@ -123,22 +121,22 @@ func (b *BatchTagger) classifyBatch(
 	allCandidates []duckindex.EnrichmentCandidate,
 	knownComponents []string,
 	req api.KnowledgeEnrichRequest,
-	scopeCtx *ScopeContext,
+	scopeCtx *scope.Context,
 	batchSize int,
 ) ([]api.DecisionEnrichment, enrichRunMeta, error) {
-	meta := enrichRunMeta{mode: enrichModeHeuristic}
+	meta := enrichRunMeta{mode: kdomain.EnrichModeHeuristic}
 
-	if (mode == enrichModeLLM || mode == enrichModeAuto) && b.completer != nil {
+	if (mode == kdomain.EnrichModeLLM || mode == kdomain.EnrichModeAuto) && b.completer != nil {
 		llmItems, prov, mod, err := b.enrichWithLLM(ctx, toProcess, allCandidates, knownComponents, req, scopeCtx, batchSize)
 		if err == nil && len(llmItems) > 0 {
-			meta.mode = enrichModeLLM
+			meta.mode = kdomain.EnrichModeLLM
 			meta.providerID = prov
 			meta.model = mod
 
 			return llmItems, meta, nil
 		}
 
-		if mode == enrichModeLLM {
+		if mode == kdomain.EnrichModeLLM {
 			return nil, enrichRunMeta{}, fmt.Errorf("knowledge: llm batch tagging failed: %w", err)
 		}
 
@@ -188,17 +186,17 @@ func (b *BatchTagger) isCandidateUpToDate(questionID, hash string, requireCluste
 }
 
 func buildEmptyEnrichResponse(req api.KnowledgeEnrichRequest, mode string, skipped int) api.KnowledgeEnrichResponse {
-	kind := NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
+	kind := scope.NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
 
 	return api.KnowledgeEnrichResponse{
 		Mode:         mode,
 		ScopeKind:    kind,
-		ScopeID:      resolveRequestScopeID(kind, req.Project, req.PlanID, req.SpecID, req.MissionID, req.ScoutID),
+		ScopeID:      ResolveRequestScopeID(kind, req.Project, req.PlanID, req.SpecID, req.MissionID, req.ScoutID),
 		PlanID:       strings.TrimSpace(req.PlanID),
 		SpecID:       strings.TrimSpace(req.SpecID),
 		MissionID:    strings.TrimSpace(req.MissionID),
 		ScoutID:      strings.TrimSpace(req.ScoutID),
-		SourceFilter: NormalizeSourceFilter(req.SourceFilter),
+		SourceFilter: scope.NormalizeSourceFilter(req.SourceFilter),
 		Skipped:      skipped,
 	}
 }
@@ -217,17 +215,17 @@ func buildEnrichResponse(req api.KnowledgeEnrichRequest, skipped int, meta enric
 		ids = append(ids, it.QuestionID)
 	}
 
-	kind := NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
+	kind := scope.NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
 
 	return api.KnowledgeEnrichResponse{
 		Mode:            meta.mode,
 		ScopeKind:       kind,
-		ScopeID:         resolveRequestScopeID(kind, req.Project, req.PlanID, req.SpecID, req.MissionID, req.ScoutID),
+		ScopeID:         ResolveRequestScopeID(kind, req.Project, req.PlanID, req.SpecID, req.MissionID, req.ScoutID),
 		PlanID:          strings.TrimSpace(req.PlanID),
 		SpecID:          strings.TrimSpace(req.SpecID),
 		MissionID:       strings.TrimSpace(req.MissionID),
 		ScoutID:         strings.TrimSpace(req.ScoutID),
-		SourceFilter:    NormalizeSourceFilter(req.SourceFilter),
+		SourceFilter:    scope.NormalizeSourceFilter(req.SourceFilter),
 		ProviderID:      meta.providerID,
 		Model:           meta.model,
 		Processed:       len(produced),
@@ -240,15 +238,16 @@ func buildEnrichResponse(req api.KnowledgeEnrichRequest, skipped int, meta enric
 	}
 }
 
-func resolveRequestScopeID(kind, project, planID, specID, missionID, scoutID string) string {
+// ResolveRequestScopeID picks the scope ID that matches kind from the request fields.
+func ResolveRequestScopeID(kind, project, planID, specID, missionID, scoutID string) string {
 	switch kind {
-	case ScopePlan:
+	case scope.ScopePlan:
 		return strings.TrimSpace(planID)
-	case ScopeSpec:
+	case scope.ScopeSpec:
 		return strings.TrimSpace(specID)
-	case ScopeMission:
+	case scope.ScopeMission:
 		return strings.TrimSpace(missionID)
-	case ScopeScout:
+	case scope.ScopeScout:
 		return strings.TrimSpace(scoutID)
 	default:
 		return strings.TrimSpace(project)
@@ -258,7 +257,7 @@ func resolveRequestScopeID(kind, project, planID, specID, missionID, scoutID str
 func normalizeEnrichMode(raw string) string {
 	mode := strings.ToLower(strings.TrimSpace(raw))
 	if mode == "" {
-		return enrichModeAuto
+		return kdomain.EnrichModeAuto
 	}
 
 	return mode
@@ -286,38 +285,20 @@ func resolveEnrichLimit(requested int) int {
 	return 60
 }
 
-func defaultBusinessSummary(c duckindex.EnrichmentCandidate) string {
+// DefaultBusinessSummary builds a one-line summary for a candidate without an LLM.
+func DefaultBusinessSummary(c duckindex.EnrichmentCandidate) string {
 	choice := strings.TrimSpace(c.AnswerLabel)
 	if choice == "" {
 		choice = strings.TrimSpace(c.AnswerWords)
 	}
 
 	if choice == "" {
-		return clipStr(c.Title, 200)
+		return kdomain.ClipStr(c.Title, 200)
 	}
 
 	if c.AnswerChoice != "" && !strings.HasPrefix(choice, c.AnswerChoice) {
-		return fmt.Sprintf("%s → [%s] %s", clipStr(c.Title, 140), c.AnswerChoice, clipStr(choice, 180))
+		return fmt.Sprintf("%s → [%s] %s", kdomain.ClipStr(c.Title, 140), c.AnswerChoice, kdomain.ClipStr(choice, 180))
 	}
 
-	return fmt.Sprintf("%s → %s", clipStr(c.Title, 140), clipStr(choice, 200))
-}
-
-func clipStr(s string, maxLen int) string {
-	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
-	if len(s) <= maxLen {
-		return s
-	}
-
-	return strings.TrimSpace(s[:maxLen-1]) + "…"
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if t := strings.TrimSpace(v); t != "" {
-			return t
-		}
-	}
-
-	return ""
+	return fmt.Sprintf("%s → %s", kdomain.ClipStr(c.Title, 140), kdomain.ClipStr(choice, 200))
 }

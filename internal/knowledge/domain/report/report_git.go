@@ -1,4 +1,4 @@
-package domain
+package report
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	kdomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -54,7 +55,7 @@ func collectProjectChanges(
 	}
 
 	if _, err := os.Stat(filepath.Join(repoPath, ".git")); err != nil {
-		cur := DiscoverRepoComponents(repoPath)
+		cur := kdomain.DiscoverRepoComponents(repoPath)
 
 		return summary, cur, cur
 	}
@@ -194,7 +195,7 @@ func resolveBeforeAfterModules(ctx context.Context, repoPath, fromRef, toRef str
 	afterMods := listGitModulesAtRef(ctx, repoPath, toRef)
 
 	if len(afterMods) == 0 {
-		afterMods = DiscoverRepoComponents(repoPath)
+		afterMods = kdomain.DiscoverRepoComponents(repoPath)
 	}
 
 	if len(beforeMods) == 0 {
@@ -311,7 +312,7 @@ func moduleOfPath(p string) string {
 		return "internal/" + parts[1]
 	case "cmd":
 		return "cmd/" + parts[1]
-	case "worker", componentSandboxes, componentContracts:
+	case "worker", kdomain.ComponentSandboxes, kdomain.ComponentContracts:
 		return parts[0]
 	case "packages", "apps", "services":
 		return parts[0] + "/" + parts[1]

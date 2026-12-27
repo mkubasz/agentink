@@ -1,4 +1,4 @@
-package domain
+package enrich
 
 import (
 	"fmt"
@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	kdomain "github.com/mkubasz/agentink/internal/knowledge/domain"
+	"github.com/mkubasz/agentink/internal/knowledge/domain/scope"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 )
@@ -19,7 +21,7 @@ func (b *BatchTagger) enrichHeuristic(
 	toProcess []duckindex.EnrichmentCandidate,
 	all []duckindex.EnrichmentCandidate,
 	knownComponents []string,
-	scopeCtx *ScopeContext,
+	scopeCtx *scope.Context,
 ) []api.DecisionEnrichment {
 	now := b.now().UTC()
 	out := make([]api.DecisionEnrichment, 0, len(toProcess))
@@ -35,16 +37,16 @@ func (b *BatchTagger) classifyOneHeuristic(
 	c duckindex.EnrichmentCandidate,
 	all []duckindex.EnrichmentCandidate,
 	knownComponents []string,
-	scopeCtx *ScopeContext,
+	scopeCtx *scope.Context,
 	now time.Time,
 ) api.DecisionEnrichment {
 	hay := strings.ToLower(strings.Join([]string{
 		c.Title, c.Body, c.Area, strings.Join(c.Tags, " "), c.AnswerLabel, c.AnswerWords,
 	}, " "))
 
-	domain := inferDomain(hay, c.Area)
-	impact := inferImpact(hay, c)
-	kind := inferDecisionKind(hay, c.Kind)
+	domain := InferDomain(hay, c.Area)
+	impact := InferImpact(hay, c)
+	kind := InferDecisionKind(hay, c.Kind)
 	comps := inferComponents(hay, knownComponents)
 	topics := inferTopics(c, domain, comps)
 	edges := inferEdges(c, all, comps)
@@ -60,15 +62,15 @@ func (b *BatchTagger) classifyOneHeuristic(
 			planID = scopeCtx.PlanID
 		}
 
-		if specID == "" && scopeCtx.Kind == ScopeSpec {
+		if specID == "" && scopeCtx.Kind == scope.ScopeSpec {
 			specID = scopeCtx.SpecID
 		}
 
-		if missionID == "" && scopeCtx.Kind == ScopeMission {
+		if missionID == "" && scopeCtx.Kind == scope.ScopeMission {
 			missionID = scopeCtx.MissionID
 		}
 
-		if scoutID == "" && scopeCtx.Kind == ScopeScout {
+		if scoutID == "" && scopeCtx.Kind == scope.ScopeScout {
 			scoutID = scopeCtx.ScoutID
 		}
 	}
@@ -78,7 +80,7 @@ func (b *BatchTagger) classifyOneHeuristic(
 		srcKind = "question"
 	}
 
-	return NormalizeEnrichment(api.DecisionEnrichment{
+	return kdomain.NormalizeEnrichment(api.DecisionEnrichment{
 		QuestionID:      c.QuestionID,
 		Project:         c.Project,
 		PlanID:          planID,
@@ -100,47 +102,47 @@ func (b *BatchTagger) classifyOneHeuristic(
 		ClusterSummary:  clSummary,
 		Components:      comps,
 		TopicTags:       topics,
-		BusinessSummary: defaultBusinessSummary(c),
+		BusinessSummary: DefaultBusinessSummary(c),
 		Edges:           edges,
-		Mode:            enrichModeHeuristic,
+		Mode:            kdomain.EnrichModeHeuristic,
 		Model:           "deterministic-v1",
 		EnrichedAt:      now,
 	}, knownComponents)
 }
 
-func inferHeuristicCluster(c duckindex.EnrichmentCandidate, domain string, comps []string, scopeCtx *ScopeContext) (id, label, summary string) {
+func inferHeuristicCluster(c duckindex.EnrichmentCandidate, domain string, comps []string, scopeCtx *scope.Context) (id, label, summary string) {
 	domainTitles := map[string]struct{ slug, title, summary string }{
-		domainArchitecture: {"core-architecture", "Architecture & Boundaries", "Core structural, module, and contract decisions."},
-		domainData:         {"data-and-storage", "Data, Index & Graph", "Storage, event log, DuckDB/DuckPGQ, and indexing choices."},
-		domainUX:           {"ux-and-interface", "UX & Interface Flow", "User-facing panel, visualization, and interaction choices."},
-		domainSecurity:     {"security-and-trust", "Security & Trust Model", "Authentication, sandboxing, licensing, and safety guardrails."},
-		domainWorkflow:     {"workflow-and-specs", "Spec & Agent Workflow", "Spec lifecycle, clarify loops, and mission orchestration."},
-		domainOps:          {"ops-and-tooling", "CLI, Build & Runtime", "Daemon operations, CLI ergonomics, testing, and delivery gates."},
-		domainBusiness:     {"business-and-scope", "Business Scope & Reporting", "Product scope, priorities, cost, and reporting decisions."},
+		kdomain.DomainArchitecture: {"core-architecture", "Architecture & Boundaries", "Core structural, module, and contract decisions."},
+		kdomain.DomainData:         {"data-and-storage", "Data, Index & Graph", "Storage, event log, DuckDB/DuckPGQ, and indexing choices."},
+		kdomain.DomainUX:           {"ux-and-interface", "UX & Interface Flow", "User-facing panel, visualization, and interaction choices."},
+		kdomain.DomainSecurity:     {"security-and-trust", "Security & Trust Model", "Authentication, sandboxing, licensing, and safety guardrails."},
+		kdomain.DomainWorkflow:     {"workflow-and-specs", "Spec & Agent Workflow", "Spec lifecycle, clarify loops, and mission orchestration."},
+		kdomain.DomainOps:          {"ops-and-tooling", "CLI, Build & Runtime", "Daemon operations, CLI ergonomics, testing, and delivery gates."},
+		kdomain.DomainBusiness:     {"business-and-scope", "Business Scope & Reporting", "Product scope, priorities, cost, and reporting decisions."},
 	}
 
 	meta, ok := domainTitles[domain]
 	if !ok {
-		meta = domainTitles[domainArchitecture]
+		meta = domainTitles[kdomain.DomainArchitecture]
 	}
 
 	_ = comps
 
 	if scopeCtx != nil {
 		switch scopeCtx.Kind {
-		case ScopeMission:
+		case scope.ScopeMission:
 			return meta.slug, "Mission: " + meta.title, meta.summary
-		case ScopeScout:
+		case scope.ScopeScout:
 			return meta.slug, "Scout: " + meta.title, meta.summary
-		case ScopePlan:
+		case scope.ScopePlan:
 			if scopeCtx.PlanID != "" {
 				return meta.slug, fmt.Sprintf("Plan %s: %s", scopeCtx.PlanID, meta.title), meta.summary
 			}
 		}
 	}
 
-	specPrefix := firstNonEmpty(c.SpecID)
-	if specPrefix == "" && scopeCtx != nil && scopeCtx.Kind == ScopeSpec {
+	specPrefix := kdomain.FirstNonEmpty(c.SpecID)
+	if specPrefix == "" && scopeCtx != nil && scopeCtx.Kind == scope.ScopeSpec {
 		specPrefix = scopeCtx.SpecID
 	}
 
@@ -151,38 +153,39 @@ func inferHeuristicCluster(c duckindex.EnrichmentCandidate, domain string, comps
 	return meta.slug, meta.title, meta.summary
 }
 
-func inferDomain(hay, area string) string {
-	switch NormalizeSlug(area) {
-	case domainSecurity:
-		return domainSecurity
-	case domainUX, "ui", "design", "frontend":
-		return domainUX
-	case domainData, "db", "duckdb", "analytics":
-		return domainData
-	case domainOps, "infra", "cli":
-		return domainOps
-	case domainWorkflow, "spec", "kanban":
-		return domainWorkflow
-	case domainBusiness, "reporting", "product":
-		return domainBusiness
-	case domainArchitecture:
-		return domainArchitecture
+// InferDomain guesses the taxonomy domain from text and a spec area.
+func InferDomain(hay, area string) string {
+	switch kdomain.NormalizeSlug(area) {
+	case kdomain.DomainSecurity:
+		return kdomain.DomainSecurity
+	case kdomain.DomainUX, "ui", "design", "frontend":
+		return kdomain.DomainUX
+	case kdomain.DomainData, "db", "duckdb", "analytics":
+		return kdomain.DomainData
+	case kdomain.DomainOps, "infra", "cli":
+		return kdomain.DomainOps
+	case kdomain.DomainWorkflow, "spec", "kanban":
+		return kdomain.DomainWorkflow
+	case kdomain.DomainBusiness, "reporting", "product":
+		return kdomain.DomainBusiness
+	case kdomain.DomainArchitecture:
+		return kdomain.DomainArchitecture
 	}
 
 	scores := map[string]int{
-		domainSecurity:     countHits(hay, "security", "csp", "auth", "token", "sandbox", "permission", "secret", "redact", "loopback"),
-		domainData:         countHits(hay, "duckdb", "duckpgq", "graph", "sql", "schema", "index", "jsonl", "eventlog", "analytics", "query", "graf", "baza"),
-		domainUX:           countHits(hay, "ui", "ux", "panel", "dialog", "button", "tab", "theme", "css", "widok", "ekran", "klik", "szukania", "markdown", "mermaid"),
-		domainBusiness:     countHits(hay, "raport", "report", "biznes", "business", "cost", "koszt", "scope", "zakres", "priorytet", "roadmap", "kpi", "executive"),
-		domainWorkflow:     countHits(hay, "spec", "kanban", "mission", "misje", "sesji", "session", "round", "clarify", "inbox", "workflow", "qa", "gate"),
-		domainOps:          countHits(hay, "cli", "build", "deploy", "docker", "just", "lint", "test", "ci", "daemon", "agentinkd", "rex"),
-		domainArchitecture: countHits(hay, "architecture", "architekt", "module", "modul", "context", "adr", "slice", "interface", "provider", "api", "bounded"),
+		kdomain.DomainSecurity:     countHits(hay, "security", "csp", "auth", "token", "sandbox", "permission", "secret", "redact", "loopback"),
+		kdomain.DomainData:         countHits(hay, "duckdb", "duckpgq", "graph", "sql", "schema", "index", "jsonl", "eventlog", "analytics", "query", "graf", "baza"),
+		kdomain.DomainUX:           countHits(hay, "ui", "ux", "panel", "dialog", "button", "tab", "theme", "css", "widok", "ekran", "klik", "szukania", "markdown", "mermaid"),
+		kdomain.DomainBusiness:     countHits(hay, "raport", "report", "biznes", "business", "cost", "koszt", "scope", "zakres", "priorytet", "roadmap", "kpi", "executive"),
+		kdomain.DomainWorkflow:     countHits(hay, "spec", "kanban", "mission", "misje", "sesji", "session", "round", "clarify", "inbox", "workflow", "qa", "gate"),
+		kdomain.DomainOps:          countHits(hay, "cli", "build", "deploy", "docker", "just", "lint", "test", "ci", "daemon", "agentinkd", "rex"),
+		kdomain.DomainArchitecture: countHits(hay, "architecture", "architekt", "module", "modul", "context", "adr", "slice", "interface", "provider", "api", "bounded"),
 	}
 
-	best := domainArchitecture
+	best := kdomain.DomainArchitecture
 	bestScore := 0
 
-	for _, d := range CanonicalDomains {
+	for _, d := range kdomain.CanonicalDomains {
 		if scores[d] > bestScore {
 			bestScore = scores[d]
 			best = d
@@ -192,19 +195,21 @@ func inferDomain(hay, area string) string {
 	return best
 }
 
-func inferImpact(hay string, c duckindex.EnrichmentCandidate) string {
+// InferImpact guesses the decision impact from text and the candidate.
+func InferImpact(hay string, c duckindex.EnrichmentCandidate) string {
 	if c.Critical || countHits(hay, "adr", "architecture", "architekt", "modul", "module", "taxonomy", "taksonomia", "duckpgq", "raport biznesowy", "schema", "contract", "security") >= 2 {
-		return impactStrategic
+		return kdomain.ImpactStrategic
 	}
 
 	if countHits(hay, "cosmetic", "typo", "color", "label", "spacing", "padding") >= 2 {
-		return impactLocal
+		return kdomain.ImpactLocal
 	}
 
-	return impactTactical
+	return kdomain.ImpactTactical
 }
 
-func inferDecisionKind(hay, rawKind string) string {
+// InferDecisionKind guesses the decision kind from text and a raw kind.
+func InferDecisionKind(hay, rawKind string) string {
 	if countHits(hay, "cost", "koszt", "tani", "cheap", "budget", "token", "haiku", "flash-lite") >= 1 {
 		return "cost"
 	}
@@ -218,21 +223,21 @@ func inferDecisionKind(hay, rawKind string) string {
 	}
 
 	if countHits(hay, "widok", "ekran", "dialog", "ui", "ux", "wchodze", "klik", "szukania", "panel") >= 2 {
-		return kindUXFlow
+		return kdomain.KindUXFlow
 	}
 
 	if rawKind == "stamp" {
 		return "invariant"
 	}
 
-	return kindTradeoff
+	return kdomain.KindTradeoff
 }
 
 func inferComponents(hay string, known []string) []string {
 	found := make([]string, 0, 4)
 
 	for _, comp := range known {
-		slug := NormalizeSlug(comp)
+		slug := kdomain.NormalizeSlug(comp)
 		if len(slug) < 2 {
 			continue
 		}
@@ -271,7 +276,7 @@ func inferComponents(hay string, known []string) []string {
 
 func containsSlug(list []string, target string) bool {
 	for _, s := range list {
-		if NormalizeSlug(s) == target {
+		if kdomain.NormalizeSlug(s) == target {
 			return true
 		}
 	}
@@ -280,16 +285,16 @@ func containsSlug(list []string, target string) bool {
 }
 
 func inferTopics(c duckindex.EnrichmentCandidate, domain string, comps []string) []string {
-	out := make([]string, 0, maxTopicTags)
+	out := make([]string, 0, kdomain.MaxTopicTags)
 
 	for _, t := range c.Tags {
-		s := NormalizeSlug(t)
+		s := kdomain.NormalizeSlug(t)
 		if s == "" || s == domain || containsSlug(comps, s) {
 			continue
 		}
 
 		out = append(out, s)
-		if len(out) >= maxTopicTags {
+		if len(out) >= kdomain.MaxTopicTags {
 			break
 		}
 	}
@@ -320,10 +325,10 @@ func directScopeEdge(c, other duckindex.EnrichmentCandidate) (scoredEdge, bool) 
 	}
 
 	links := [...]scopeLink{
-		{c.RoundID, other.RoundID, relationRelatesTo, 0.9, "same clarify round ", false},
-		{c.ScoutID, other.ScoutID, relationRelatesTo, 0.88, "same scout expedition ", true},
-		{c.MissionID, other.MissionID, relationDependsOn, 0.86, "same mission ", true},
-		{c.SpecID, other.SpecID, relationDependsOn, 0.85, "same spec ", false},
+		{c.RoundID, other.RoundID, kdomain.RelationRelatesTo, 0.9, "same clarify round ", false},
+		{c.ScoutID, other.ScoutID, kdomain.RelationRelatesTo, 0.88, "same scout expedition ", true},
+		{c.MissionID, other.MissionID, kdomain.RelationDependsOn, 0.86, "same mission ", true},
+		{c.SpecID, other.SpecID, kdomain.RelationDependsOn, 0.85, "same spec ", false},
 	}
 
 	for _, l := range links {
@@ -333,7 +338,7 @@ func directScopeEdge(c, other duckindex.EnrichmentCandidate) (scoredEdge, bool) 
 
 		reasonID := l.selfID
 		if l.shortenInReason {
-			reasonID = shortScopeToken(reasonID)
+			reasonID = kdomain.ShortScopeToken(reasonID)
 		}
 
 		return scoredEdge{
@@ -363,7 +368,7 @@ func scoreCandidateEdge(c, other duckindex.EnrichmentCandidate, selfToks map[str
 	if sim >= 0.25 {
 		return scoredEdge{
 			id:     other.QuestionID,
-			rel:    relationRelatesTo,
+			rel:    kdomain.RelationRelatesTo,
 			weight: sim,
 			reason: fmt.Sprintf("lexical overlap %.0f%%", sim*100),
 		}, true
