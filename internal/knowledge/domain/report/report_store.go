@@ -1,4 +1,6 @@
-package domain
+// Package report builds, renders and stores business reports from knowledge
+// decisions; it builds on domain, scope and enrich.
+package report
 
 import (
 	"bufio"
@@ -16,18 +18,18 @@ import (
 
 const maxStoredReports = 40
 
-// ReportStore persists generated Business Reports durably in
+// Store persists generated Business Reports durably in
 // <data>/business-reports.jsonl (0600) so generated per-spec reports remain
 // immediately visible in the UI across reloads and spec switches.
-type ReportStore struct {
+type Store struct {
 	mu      sync.RWMutex
 	path    string
 	reports []api.BusinessReport
 }
 
 // OpenReportStore loads persisted Business Reports from path.
-func OpenReportStore(path string) (*ReportStore, error) {
-	rs := &ReportStore{
+func OpenReportStore(path string) (*Store, error) {
+	rs := &Store{
 		path:    path,
 		reports: make([]api.BusinessReport, 0),
 	}
@@ -39,7 +41,7 @@ func OpenReportStore(path string) (*ReportStore, error) {
 	return rs, nil
 }
 
-func (s *ReportStore) load() error {
+func (s *Store) load() error {
 	f, err := os.Open(s.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -78,7 +80,7 @@ func (s *ReportStore) load() error {
 
 // Save stores a newly generated report, replacing any older report for the same
 // (project, spec_id, language) scope so the list stays tidy and up to date.
-func (s *ReportStore) Save(report api.BusinessReport) error {
+func (s *Store) Save(report api.BusinessReport) error {
 	if s == nil {
 		return nil
 	}
@@ -120,7 +122,7 @@ func sameReportScope(a, b api.BusinessReport) bool {
 
 // List returns saved reports matching optional project and specID filters,
 // newest first.
-func (s *ReportStore) List(project, specID string) []api.BusinessReport {
+func (s *Store) List(project, specID string) []api.BusinessReport {
 	if s == nil {
 		return []api.BusinessReport{}
 	}
@@ -150,7 +152,7 @@ func sortReportsDesc(list []api.BusinessReport) {
 	})
 }
 
-func (s *ReportStore) persistLocked() error {
+func (s *Store) persistLocked() error {
 	dir := filepath.Dir(s.path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("knowledge: mkdir report store: %w", err)

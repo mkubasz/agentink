@@ -1,4 +1,4 @@
-package domain
+package scope
 
 import (
 	"fmt"
@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	kdomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 )
@@ -71,11 +72,11 @@ func ExtractSpecContext(repoPath string, spec api.SpecSummary) SpecContext {
 
 	text := string(raw)
 	if sc.Summary == "" {
-		sc.Summary = clipStr(extractMarkdownSection(text, "Summary"), 600)
+		sc.Summary = kdomain.ClipStr(extractMarkdownSection(text, "Summary"), 600)
 	}
 
 	planBody := extractMarkdownSection(text, "Plan")
-	sc.PlanExcerpt = clipStr(compactPlanExcerpt(planBody), 900)
+	sc.PlanExcerpt = kdomain.ClipStr(compactPlanExcerpt(planBody), 900)
 	sc.ADRs = extractADRRefs(text)
 	sc.SpecDecisions = extractSpecMarkdownDecisions(spec.Project, spec.ID, spec.Area, spec.Tags, text)
 
@@ -145,7 +146,7 @@ func MergeSpecCandidates(inbox []duckindex.EnrichmentCandidate, specCtx *SpecCon
 
 		out = append(out, c)
 		seenID[c.QuestionID] = struct{}{}
-		seenTitle[NormalizeSlug(c.Title)] = struct{}{}
+		seenTitle[kdomain.NormalizeSlug(c.Title)] = struct{}{}
 	}
 
 	for _, sd := range specCtx.SpecDecisions {
@@ -160,7 +161,7 @@ func MergeSpecCandidates(inbox []duckindex.EnrichmentCandidate, specCtx *SpecCon
 			}
 		}
 
-		if slug := NormalizeSlug(sd.Title); slug != "" {
+		if slug := kdomain.NormalizeSlug(sd.Title); slug != "" {
 			if _, ok := seenTitle[slug]; ok {
 				continue
 			}
@@ -185,8 +186,8 @@ func (sc *SpecContext) FormatPromptContext() string {
 
 	fmt.Fprintf(&sb, "Spec: %s — %s\n", sc.SpecID, sc.Title)
 	fmt.Fprintf(&sb, "Stage: column=%s step=%s status=%s tasks=%d/%d\n",
-		firstNonEmpty(sc.Column, "unknown"), firstNonEmpty(sc.Step, "unknown"),
-		firstNonEmpty(sc.Status, "unknown"), sc.TasksDone, sc.TasksTotal)
+		kdomain.FirstNonEmpty(sc.Column, "unknown"), kdomain.FirstNonEmpty(sc.Step, "unknown"),
+		kdomain.FirstNonEmpty(sc.Status, "unknown"), sc.TasksDone, sc.TasksTotal)
 
 	if sc.Area != "" {
 		sb.WriteString("Area: " + sc.Area + "\n")
@@ -197,11 +198,11 @@ func (sc *SpecContext) FormatPromptContext() string {
 	}
 
 	if sc.Summary != "" {
-		sb.WriteString("Summary: " + clipStr(sc.Summary, 550) + "\n")
+		sb.WriteString("Summary: " + kdomain.ClipStr(sc.Summary, 550) + "\n")
 	}
 
 	if sc.PlanExcerpt != "" {
-		sb.WriteString("Plan highlights: " + clipStr(sc.PlanExcerpt, 700) + "\n")
+		sb.WriteString("Plan highlights: " + kdomain.ClipStr(sc.PlanExcerpt, 700) + "\n")
 	}
 
 	return strings.TrimSpace(sb.String())
@@ -254,7 +255,7 @@ func compactPlanExcerpt(plan string) string {
 			continue
 		}
 
-		kept = append(kept, clipStr(line, 180))
+		kept = append(kept, kdomain.ClipStr(line, 180))
 		if len(kept) >= 10 {
 			break
 		}
@@ -399,7 +400,7 @@ func splitDecisionTitleAnswer(code, rest string) (string, string) {
 		return code, right
 	}
 
-	return fmt.Sprintf("%s: %s", code, clipStr(rest, 120)), rest
+	return fmt.Sprintf("%s: %s", code, kdomain.ClipStr(rest, 120)), rest
 }
 
 func splitChoiceAndLabel(answer string) (string, string) {

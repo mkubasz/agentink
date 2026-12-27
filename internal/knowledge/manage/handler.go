@@ -10,6 +10,9 @@ import (
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/knowledge/domain"
+	knowledgeenrich "github.com/mkubasz/agentink/internal/knowledge/domain/enrich"
+	knowledgereport "github.com/mkubasz/agentink/internal/knowledge/domain/report"
+	knowledgescope "github.com/mkubasz/agentink/internal/knowledge/domain/scope"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
@@ -26,7 +29,7 @@ type ProjectInfo struct {
 // Options wires the Knowledge Base HTTP slice.
 type Options struct {
 	Store              *domain.Store
-	ReportStore        *domain.ReportStore
+	ReportStore        *knowledgereport.Store
 	Duck               *duckindex.Index
 	Completer          domain.Completer
 	GetProject         func(slug string) (ProjectInfo, bool)
@@ -43,9 +46,9 @@ type Options struct {
 // Handler serves /v1/knowledge/*.
 type Handler struct {
 	store              *domain.Store
-	reportStore        *domain.ReportStore
+	reportStore        *knowledgereport.Store
 	duck               *duckindex.Index
-	tagger             *domain.BatchTagger
+	tagger             *knowledgeenrich.BatchTagger
 	completer          domain.Completer
 	getProject         func(string) (ProjectInfo, bool)
 	listProject        func() []ProjectInfo
@@ -65,7 +68,7 @@ func New(opts Options) *Handler {
 		store:              opts.Store,
 		reportStore:        opts.ReportStore,
 		duck:               opts.Duck,
-		tagger:             domain.NewBatchTagger(opts.Store, opts.Completer, nil),
+		tagger:             knowledgeenrich.NewBatchTagger(opts.Store, opts.Completer, nil),
 		completer:          opts.Completer,
 		getProject:         opts.GetProject,
 		listProject:        opts.ListProject,
@@ -98,8 +101,8 @@ func (h *Handler) HandleGetGraph(w http.ResponseWriter, r *http.Request) {
 	specID := strings.TrimSpace(q.Get("spec_id"))
 	missionID := strings.TrimSpace(q.Get("mission_id"))
 	scoutID := strings.TrimSpace(q.Get("scout_id"))
-	scopeKind := domain.NormalizeScopeKind(q.Get("scope_kind"), planID, specID, missionID, scoutID)
-	sourceFilter := domain.NormalizeSourceFilter(q.Get("source_filter"))
+	scopeKind := knowledgescope.NormalizeScopeKind(q.Get("scope_kind"), planID, specID, missionID, scoutID)
+	sourceFilter := knowledgescope.NormalizeSourceFilter(q.Get("source_filter"))
 
 	rexBlock, projSlug, _ := h.resolveActorContext(projSlug, missionID, scoutID)
 
@@ -170,18 +173,18 @@ func (h *Handler) enrichWithStatus(ctx context.Context, req api.KnowledgeEnrichR
 	specID := strings.TrimSpace(req.SpecID)
 	missionID := strings.TrimSpace(req.MissionID)
 	scoutID := strings.TrimSpace(req.ScoutID)
-	scopeKind := domain.NormalizeScopeKind(req.ScopeKind, planID, specID, missionID, scoutID)
-	sourceFilter := domain.NormalizeSourceFilter(req.SourceFilter)
+	scopeKind := knowledgescope.NormalizeScopeKind(req.ScopeKind, planID, specID, missionID, scoutID)
+	sourceFilter := knowledgescope.NormalizeSourceFilter(req.SourceFilter)
 
 	req.ScopeKind = scopeKind
 	req.SourceFilter = sourceFilter
 
 	// Enforce scope isolation: mission and scout scopes never pull spec_id filters or spec docs.
 	switch scopeKind {
-	case domain.ScopeMission:
+	case knowledgescope.ScopeMission:
 		specID, planID, scoutID = "", "", ""
 		req.SpecID, req.PlanID, req.ScoutID = "", "", ""
-	case domain.ScopeScout:
+	case knowledgescope.ScopeScout:
 		specID, planID, missionID = "", "", ""
 		req.SpecID, req.PlanID, req.MissionID = "", "", ""
 	}
@@ -211,7 +214,7 @@ func (h *Handler) enrichWithStatus(ctx context.Context, req api.KnowledgeEnrichR
 
 	scopeCtx := h.buildScopeContext(scopeKind, projInfo, planID, specID, missionID, scoutID, sourceFilter)
 	if scopeCtx != nil && len(scopeCtx.ExtraCands) > 0 {
-		candidates = domain.MergeScopeCandidates(candidates, scopeCtx.ExtraCands)
+		candidates = knowledgescope.MergeScopeCandidates(candidates, scopeCtx.ExtraCands)
 	}
 
 	knownComps := h.discoverComponents(projSlug)
@@ -257,8 +260,8 @@ func (h *Handler) HandleGenerateReport(w http.ResponseWriter, r *http.Request) {
 	specID := strings.TrimSpace(req.SpecID)
 	missionID := strings.TrimSpace(req.MissionID)
 	scoutID := strings.TrimSpace(req.ScoutID)
-	scopeKind := domain.NormalizeScopeKind(req.ScopeKind, planID, specID, missionID, scoutID)
-	sourceFilter := domain.NormalizeSourceFilter(req.SourceFilter)
+	scopeKind := knowledgescope.NormalizeScopeKind(req.ScopeKind, planID, specID, missionID, scoutID)
+	sourceFilter := knowledgescope.NormalizeSourceFilter(req.SourceFilter)
 
 	req.ScopeKind = scopeKind
 	req.SourceFilter = sourceFilter
@@ -296,7 +299,7 @@ func (h *Handler) HandleGenerateReport(w http.ResponseWriter, r *http.Request) {
 
 	scopeCtx := h.buildScopeContext(scopeKind, projInfo, planID, specID, missionID, scoutID, sourceFilter)
 
-	var specCtx *domain.SpecContext
+	var specCtx *knowledgescope.SpecContext
 	if scopeCtx != nil && scopeCtx.SpecCtx != nil {
 		specCtx = scopeCtx.SpecCtx
 	}
@@ -313,7 +316,7 @@ func (h *Handler) HandleGenerateReport(w http.ResponseWriter, r *http.Request) {
 		engine = "duckpgq"
 	}
 
-	report, err := domain.BuildBusinessReport(r.Context(), req, domain.ReportInputs{
+	report, err := knowledgereport.BuildBusinessReport(r.Context(), req, knowledgereport.Inputs{
 		ProjectSlug:   projSlug,
 		ProjectName:   projInfo.Name,
 		RepoPath:      projInfo.Path,
@@ -431,21 +434,21 @@ func (h *Handler) buildScopeContext(
 	scopeKind string,
 	projInfo ProjectInfo,
 	planID, specID, missionID, scoutID, sourceFilter string,
-) *domain.ScopeContext {
-	sf := domain.NormalizeSourceFilter(sourceFilter)
+) *knowledgescope.Context {
+	sf := knowledgescope.NormalizeSourceFilter(sourceFilter)
 
 	switch scopeKind {
-	case domain.ScopeMission:
+	case knowledgescope.ScopeMission:
 		return h.buildMissionScopeContext(projInfo, missionID)
-	case domain.ScopeScout:
+	case knowledgescope.ScopeScout:
 		return h.buildScoutScopeContext(projInfo, scoutID)
-	case domain.ScopeSpec:
+	case knowledgescope.ScopeSpec:
 		return h.buildSpecScopeContext(projInfo, specID, sf)
-	case domain.ScopePlan:
+	case knowledgescope.ScopePlan:
 		return h.buildPlanScopeContext(projInfo, planID, sf)
 	default:
-		if sf == domain.SourceMissions {
-			sc := domain.ExtractProjectContext(projInfo.Slug, projInfo.Name, h.projectMissions(projInfo.Slug), h.getMissionActivity, sf)
+		if sf == knowledgescope.SourceMissions {
+			sc := knowledgescope.ExtractProjectContext(projInfo.Slug, projInfo.Name, h.projectMissions(projInfo.Slug), h.getMissionActivity, sf)
 
 			return &sc
 		}
@@ -454,7 +457,7 @@ func (h *Handler) buildScopeContext(
 	}
 }
 
-func (h *Handler) buildMissionScopeContext(projInfo ProjectInfo, missionID string) *domain.ScopeContext {
+func (h *Handler) buildMissionScopeContext(projInfo ProjectInfo, missionID string) *knowledgescope.Context {
 	if missionID != "" {
 		mv, ok := h.lookupMission(missionID)
 		if !ok {
@@ -466,26 +469,26 @@ func (h *Handler) buildMissionScopeContext(projInfo ProjectInfo, missionID strin
 			acts = h.getMissionActivity(missionID)
 		}
 
-		sc := domain.ExtractMissionContext(mv, acts, "")
+		sc := knowledgescope.ExtractMissionContext(mv, acts, "")
 
 		return &sc
 	}
 
 	// "All missions" across the project: strictly missions only, never spec_doc.
-	sc := domain.ExtractProjectContext(projInfo.Slug, projInfo.Name, h.projectMissions(projInfo.Slug), h.getMissionActivity, domain.SourceMissions)
-	sc.Kind = domain.ScopeMission
+	sc := knowledgescope.ExtractProjectContext(projInfo.Slug, projInfo.Name, h.projectMissions(projInfo.Slug), h.getMissionActivity, knowledgescope.SourceMissions)
+	sc.Kind = knowledgescope.ScopeMission
 
 	return &sc
 }
 
-func (h *Handler) buildScoutScopeContext(projInfo ProjectInfo, scoutID string) *domain.ScopeContext {
+func (h *Handler) buildScoutScopeContext(projInfo ProjectInfo, scoutID string) *knowledgescope.Context {
 	if scoutID != "" {
 		exp, repMD, ok := h.lookupScout(scoutID)
 		if !ok {
 			return nil
 		}
 
-		sc := domain.ExtractScoutContext(exp, repMD)
+		sc := knowledgescope.ExtractScoutContext(exp, repMD)
 
 		return &sc
 	}
@@ -499,7 +502,7 @@ func (h *Handler) buildScoutScopeContext(projInfo ProjectInfo, scoutID string) *
 
 	for _, exp := range scouts {
 		_, repMD, _ := h.lookupScout(exp.ID)
-		sub := domain.ExtractScoutContext(exp, repMD)
+		sub := knowledgescope.ExtractScoutContext(exp, repMD)
 		extra = append(extra, sub.ExtraCands...)
 
 		if len(extra) >= 24 {
@@ -509,8 +512,8 @@ func (h *Handler) buildScoutScopeContext(projInfo ProjectInfo, scoutID string) *
 		}
 	}
 
-	return &domain.ScopeContext{
-		Kind:       domain.ScopeScout,
+	return &knowledgescope.Context{
+		Kind:       knowledgescope.ScopeScout,
 		Project:    projInfo.Slug,
 		Title:      "All Scout expeditions",
 		Summary:    "Combined findings from Scout expeditions",
@@ -519,7 +522,7 @@ func (h *Handler) buildScoutScopeContext(projInfo ProjectInfo, scoutID string) *
 	}
 }
 
-func (h *Handler) buildSpecScopeContext(projInfo ProjectInfo, specID, sourceFilter string) *domain.ScopeContext {
+func (h *Handler) buildSpecScopeContext(projInfo ProjectInfo, specID, sourceFilter string) *knowledgescope.Context {
 	if specID == "" {
 		return nil
 	}
@@ -529,15 +532,15 @@ func (h *Handler) buildSpecScopeContext(projInfo ProjectInfo, specID, sourceFilt
 		return nil
 	}
 
-	sc := domain.ExtractSpecContext(projInfo.Path, specSummary)
-	if sourceFilter == domain.SourceMissions || sourceFilter == domain.SourceQuestions {
+	sc := knowledgescope.ExtractSpecContext(projInfo.Path, specSummary)
+	if sourceFilter == knowledgescope.SourceMissions || sourceFilter == knowledgescope.SourceQuestions {
 		sc.SpecDecisions = nil
 	}
 
-	return domain.NewSpecScopeContext(&sc)
+	return knowledgescope.NewSpecScopeContext(&sc)
 }
 
-func (h *Handler) buildPlanScopeContext(projInfo ProjectInfo, planID, sourceFilter string) *domain.ScopeContext {
+func (h *Handler) buildPlanScopeContext(projInfo ProjectInfo, planID, sourceFilter string) *knowledgescope.Context {
 	if planID == "" {
 		return nil
 	}
@@ -552,20 +555,20 @@ func (h *Handler) buildPlanScopeContext(projInfo ProjectInfo, planID, sourceFilt
 		specs = h.listSpecs(projInfo.Slug)
 	}
 
-	sc := domain.ExtractPlanContext(pl, projInfo.Path, specs, h.projectMissions(projInfo.Slug), h.getMissionActivity, sourceFilter)
+	sc := knowledgescope.ExtractPlanContext(pl, projInfo.Path, specs, h.projectMissions(projInfo.Slug), h.getMissionActivity, sourceFilter)
 
 	return &sc
 }
 
 func (h *Handler) describeScopeLabel(scopeKind, project, planID, specID, missionID, scoutID string) string {
 	switch scopeKind {
-	case domain.ScopePlan:
+	case knowledgescope.ScopePlan:
 		return h.describePlanLabel(project, planID)
-	case domain.ScopeSpec:
+	case knowledgescope.ScopeSpec:
 		return h.describeSpecLabel(project, specID)
-	case domain.ScopeMission:
+	case knowledgescope.ScopeMission:
 		return h.describeMissionLabel(missionID)
-	case domain.ScopeScout:
+	case knowledgescope.ScopeScout:
 		return h.describeScoutLabel(scoutID)
 	default:
 		p := h.resolveProject(project)

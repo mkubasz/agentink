@@ -119,7 +119,7 @@ func allowed(pkgDir, imp string) bool {
 	}
 
 	if target == domain || strings.HasPrefix(target, domain+"/") {
-		return len(parts) < 3 || parts[2] != "domain" || target != domain
+		return pkgDir != domain || target != domain
 	}
 
 	return false
@@ -288,6 +288,46 @@ func imports(t *testing.T, path string) []string {
 	return out
 }
 
+// knowledgeDomain is the knowledge context's domain root; sub-packages are
+// layered (docs/architecture/modular-hub.md): the root imports none of them,
+// scope imports only the root, enrich also scope, report also enrich.
+const knowledgeDomain = "internal/knowledge/domain"
+
+var knowledgeDomainLayers = map[string][]string{
+	knowledgeDomain:             {},
+	knowledgeDomain + "/scope":  {knowledgeDomain},
+	knowledgeDomain + "/enrich": {knowledgeDomain, knowledgeDomain + "/scope"},
+	knowledgeDomain + "/report": {knowledgeDomain, knowledgeDomain + "/scope", knowledgeDomain + "/enrich"},
+}
+
+func TestArch_KnowledgeDomainLayers(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join("..", "..")
+
+	for pkg, may := range knowledgeDomainLayers {
+		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(pkg)))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+				continue
+			}
+
+			for _, imp := range imports(t, filepath.Join(root, filepath.FromSlash(pkg), e.Name())) {
+				target := strings.TrimPrefix(imp, module)
+				if !strings.HasPrefix(target, knowledgeDomain) || target == pkg || slices.Contains(may, target) {
+					continue
+				}
+
+				t.Errorf("%s/%s imports %s: breaks the knowledge domain layering", pkg, e.Name(), target)
+			}
+		}
+	}
+}
+
 func TestArch_RejectsACrossContextImport(t *testing.T) {
 	t.Parallel()
 
@@ -368,6 +408,8 @@ func TestArch_RejectsACrossContextImport(t *testing.T) {
 		"orders module to steward":      {"internal/orders/module", module + "internal/steward/domain", false},
 		"knowledge module to own slice": {"internal/knowledge/module", module + "internal/knowledge/manage", true},
 		"knowledge module to agents":    {"internal/knowledge/module", module + agentsDomain + "/mission", false},
+		"knowledge report to scope":     {knowledgeDomain + "/report", module + knowledgeDomain + "/scope", true},
+		"knowledge enrich to other ctx": {knowledgeDomain + "/enrich", module + "internal/agents/domain/mission", false},
 		"steward module to own slice":   {"internal/steward/module", module + "internal/steward/chat", true},
 		"steward module to orders":      {"internal/steward/module", module + "internal/orders/manage", false},
 		"slice to own module":           {sliceAskQuestion, module + inboxModule, false},

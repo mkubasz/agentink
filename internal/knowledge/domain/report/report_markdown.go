@@ -1,4 +1,4 @@
-package domain
+package report
 
 import (
 	"errors"
@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	kdomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -36,7 +37,7 @@ func renderBusinessReportMarkdown(r api.BusinessReport) string {
 func writeReportSummarySection(sb *strings.Builder, r api.BusinessReport, isPL bool) {
 	sb.WriteString("# " + r.Title + "\n\n")
 
-	authorTag := firstNonEmpty(r.AuthorMode, "deterministic")
+	authorTag := kdomain.FirstNonEmpty(r.AuthorMode, "deterministic")
 	if r.AuthorProvider != "" || r.AuthorModel != "" {
 		authorTag = strings.TrimSpace(r.AuthorProvider + " / " + r.AuthorModel)
 	}
@@ -75,7 +76,7 @@ func writeReportSummarySection(sb *strings.Builder, r api.BusinessReport, isPL b
 func writeReportChangesSection(sb *strings.Builder, ch api.ReportChangeSummary, isPL bool) {
 	sb.WriteString(pickLang(isPL, "## 2. Zmiany projektowe\n\n", "## 2. Project Changes\n\n"))
 	fmt.Fprintf(sb, "- **Git range:** `%s..%s` (%d commits, +%d / ~%d / -%d files)\n",
-		firstNonEmpty(ch.FromRef, "init"), firstNonEmpty(ch.ToRef, "HEAD"),
+		kdomain.FirstNonEmpty(ch.FromRef, "init"), kdomain.FirstNonEmpty(ch.ToRef, "HEAD"),
 		ch.CommitCount, ch.FilesAdded, ch.FilesModified, ch.FilesDeleted)
 
 	if len(ch.AddedModules) > 0 {
@@ -146,7 +147,7 @@ func writeReportDecisionsSection(sb *strings.Builder, r api.BusinessReport, isPL
 		fmt.Fprintf(sb, "### `domain:%s` (%d)\n\n", g.Domain, g.Count)
 
 		for _, d := range g.Decisions {
-			choiceStr := firstNonEmpty(d.ChoiceLabel, d.OwnerNote, d.Choice)
+			choiceStr := kdomain.FirstNonEmpty(d.ChoiceLabel, d.OwnerNote, d.Choice)
 			fmt.Fprintf(sb, "- **%s** (`impact:%s`, `kind:%s`)\n", d.Title, d.Impact, d.DecisionKind)
 
 			if choiceStr != "" {
@@ -209,8 +210,8 @@ func saveReportToDocs(repoPath string, report api.BusinessReport) (string, error
 		return "", fmt.Errorf("knowledge: mkdir docs/reports: %w", err)
 	}
 
-	slug := firstNonEmpty(NormalizeSlug(firstNonEmpty(report.Project, "workspace")), "workspace")
-	specSlug := NormalizeSlug(report.SpecID)
+	slug := kdomain.FirstNonEmpty(kdomain.NormalizeSlug(kdomain.FirstNonEmpty(report.Project, "workspace")), "workspace")
+	specSlug := kdomain.NormalizeSlug(report.SpecID)
 
 	filename := fmt.Sprintf("%s-%s-business-report.md", report.GeneratedAt.Format("2006-01-02"), slug)
 	if specSlug != "" {

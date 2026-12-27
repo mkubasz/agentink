@@ -1,4 +1,4 @@
-package domain
+package enrich
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	kdomain "github.com/mkubasz/agentink/internal/knowledge/domain"
+	"github.com/mkubasz/agentink/internal/knowledge/domain/scope"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 )
@@ -38,10 +40,10 @@ func (b *BatchTagger) enrichWithLLM(
 	allCandidates []duckindex.EnrichmentCandidate,
 	knownComponents []string,
 	req api.KnowledgeEnrichRequest,
-	scopeCtx *ScopeContext,
+	scopeCtx *scope.Context,
 	batchSize int,
 ) ([]api.DecisionEnrichment, string, string, error) {
-	scopeKind := NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
+	scopeKind := scope.NormalizeScopeKind(req.ScopeKind, req.PlanID, req.SpecID, req.MissionID, req.ScoutID)
 	if scopeCtx != nil && scopeCtx.Kind != "" {
 		scopeKind = scopeCtx.Kind
 	}
@@ -91,7 +93,7 @@ func (b *BatchTagger) enrichWithLLM(
 			}
 
 			enr := buildLLMEnrichmentRecord(cand, item, clusterByID, req, scopeCtx, usedProvider, usedModel, now)
-			out = append(out, NormalizeEnrichment(enr, knownComponents))
+			out = append(out, kdomain.NormalizeEnrichment(enr, knownComponents))
 		}
 	}
 
@@ -101,9 +103,9 @@ func (b *BatchTagger) enrichWithLLM(
 func indexLLMClusters(clusters []llmClusterItem) map[string]llmClusterItem {
 	byID := make(map[string]llmClusterItem, len(clusters))
 	for _, cl := range clusters {
-		key := NormalizeSlug(cl.ID)
+		key := kdomain.NormalizeSlug(cl.ID)
 		if key == "" {
-			key = NormalizeSlug(cl.Label)
+			key = kdomain.NormalizeSlug(cl.Label)
 		}
 
 		if key != "" {
@@ -128,29 +130,29 @@ func buildLLMEnrichmentRecord(
 	item llmEnrichItem,
 	clusterByID map[string]llmClusterItem,
 	req api.KnowledgeEnrichRequest,
-	scopeCtx *ScopeContext,
+	scopeCtx *scope.Context,
 	usedProvider, usedModel string,
 	now time.Time,
 ) api.DecisionEnrichment {
-	planID := firstNonEmpty(cand.PlanID, req.PlanID)
-	specID := firstNonEmpty(cand.SpecID, req.SpecID)
-	missionID := firstNonEmpty(cand.MissionID, req.MissionID)
-	scoutID := firstNonEmpty(cand.ScoutID, req.ScoutID)
+	planID := kdomain.FirstNonEmpty(cand.PlanID, req.PlanID)
+	specID := kdomain.FirstNonEmpty(cand.SpecID, req.SpecID)
+	missionID := kdomain.FirstNonEmpty(cand.MissionID, req.MissionID)
+	scoutID := kdomain.FirstNonEmpty(cand.ScoutID, req.ScoutID)
 
 	if scopeCtx != nil {
 		if planID == "" {
 			planID = scopeCtx.PlanID
 		}
 
-		if specID == "" && scopeCtx.Kind == ScopeSpec {
+		if specID == "" && scopeCtx.Kind == scope.ScopeSpec {
 			specID = scopeCtx.SpecID
 		}
 
-		if missionID == "" && scopeCtx.Kind == ScopeMission {
+		if missionID == "" && scopeCtx.Kind == scope.ScopeMission {
 			missionID = scopeCtx.MissionID
 		}
 
-		if scoutID == "" && scopeCtx.Kind == ScopeScout {
+		if scoutID == "" && scopeCtx.Kind == scope.ScopeScout {
 			scoutID = scopeCtx.ScoutID
 		}
 	}
@@ -164,7 +166,7 @@ func buildLLMEnrichmentRecord(
 
 	summary := item.BusinessSummary
 	if summary == "" {
-		summary = defaultBusinessSummary(cand)
+		summary = DefaultBusinessSummary(cand)
 	}
 
 	return api.DecisionEnrichment{
@@ -191,7 +193,7 @@ func buildLLMEnrichmentRecord(
 		TopicTags:       item.TopicTags,
 		BusinessSummary: summary,
 		Edges:           item.Edges,
-		Mode:            enrichModeLLM,
+		Mode:            kdomain.EnrichModeLLM,
 		ProviderID:      usedProvider,
 		Model:           usedModel,
 		EnrichedAt:      now,
@@ -202,13 +204,13 @@ func resolveLLMCluster(
 	cand duckindex.EnrichmentCandidate,
 	item llmEnrichItem,
 	clusterByID map[string]llmClusterItem,
-	scopeCtx *ScopeContext,
+	scopeCtx *scope.Context,
 ) (id, label, summary string) {
 	id = strings.TrimSpace(item.ClusterID)
 	label = strings.TrimSpace(item.ClusterLabel)
 	summary = strings.TrimSpace(item.ClusterSummary)
 
-	if meta, found := clusterByID[NormalizeSlug(id)]; found {
+	if meta, found := clusterByID[kdomain.NormalizeSlug(id)]; found {
 		if label == "" {
 			label = meta.Label
 		}
@@ -234,13 +236,13 @@ func buildBatchTagSystemPrompt(components []string, scopeKind string) string {
 	var scopeLine string
 
 	switch scopeKind {
-	case ScopeSpec:
+	case scope.ScopeSpec:
 		scopeLine = "You build a per-spec Decision Knowledge Graph in DuckPGQ: using both the spec description/plan and its decisions, group related decisions into 2-6 coherent thematic clusters, classify each decision on 4 axes, and link causal/semantic edges between decisions."
-	case ScopeMission:
+	case scope.ScopeMission:
 		scopeLine = "You build a mission-only Decision Knowledge Graph in DuckPGQ: using ONLY this agent mission's own decisions and activity timeline (ignoring external specs), group related decisions into 2-6 coherent thematic clusters, classify each item on 4 axes, and link causal/semantic edges."
-	case ScopeScout:
+	case scope.ScopeScout:
 		scopeLine = "You build a Scout Research Knowledge Graph in DuckPGQ: using this Scout expedition's waypoints, findings, report, and owner decisions, group insights into 2-6 coherent thematic clusters, classify each finding on 4 axes, and link semantic edges."
-	case ScopePlan:
+	case scope.ScopePlan:
 		scopeLine = "You build a base-plan Decision Knowledge Graph in DuckPGQ: using this plan's queue and decisions across its member items, group related decisions into 2-6 coherent thematic clusters, classify each decision on 4 axes, and link causal/semantic edges."
 	default:
 		scopeLine = "You cluster and classify engineering & product decisions for a DuckPGQ Decision Knowledge Graph and executive Business Report."
@@ -267,9 +269,9 @@ Return ONLY valid JSON (no markdown prose outside JSON) with this structure:
   ]
 }`,
 		scopeLine,
-		strings.Join(CanonicalDomains, ", "),
-		strings.Join(CanonicalImpacts, ", "),
-		strings.Join(CanonicalKinds, ", "),
+		strings.Join(kdomain.CanonicalDomains, ", "),
+		strings.Join(kdomain.CanonicalImpacts, ", "),
+		strings.Join(kdomain.CanonicalKinds, ", "),
 		compHint,
 	)
 }
@@ -281,7 +283,7 @@ func buildReferenceContext(all []duckindex.EnrichmentCandidate, maxItems int) st
 	for i := range limit {
 		c := all[i]
 		lines = append(lines, fmt.Sprintf("- %s | spec=%s | title=%s | answer=%s",
-			c.QuestionID, c.SpecID, clipStr(c.Title, 90), clipStr(firstNonEmpty(c.AnswerLabel, c.AnswerWords, c.Status), 70)))
+			c.QuestionID, c.SpecID, kdomain.ClipStr(c.Title, 90), kdomain.ClipStr(kdomain.FirstNonEmpty(c.AnswerLabel, c.AnswerWords, c.Status), 70)))
 	}
 
 	return strings.Join(lines, "\n")
@@ -320,12 +322,12 @@ func buildBatchTagUserPrompt(chunk []duckindex.EnrichmentCandidate, referenceCon
 			Area:        c.Area,
 			Tags:        c.Tags,
 			Critical:    c.Critical,
-			Title:       clipStr(c.Title, 180),
-			Body:        clipStr(c.Body, 420),
+			Title:       kdomain.ClipStr(c.Title, 180),
+			Body:        kdomain.ClipStr(c.Body, 420),
 			Status:      c.Status,
 			Choice:      c.AnswerChoice,
-			ChoiceLabel: clipStr(c.AnswerLabel, 180),
-			OwnerNote:   clipStr(c.AnswerWords, 240),
+			ChoiceLabel: kdomain.ClipStr(c.AnswerLabel, 180),
+			OwnerNote:   kdomain.ClipStr(c.AnswerWords, 240),
 		})
 	}
 
@@ -337,13 +339,13 @@ func buildBatchTagUserPrompt(chunk []duckindex.EnrichmentCandidate, referenceCon
 		header := "Scope context"
 
 		switch scopeKind {
-		case ScopeSpec:
+		case scope.ScopeSpec:
 			header = "Spec context"
-		case ScopeMission:
+		case scope.ScopeMission:
 			header = "Mission context"
-		case ScopeScout:
+		case scope.ScopeScout:
 			header = "Scout expedition context"
-		case ScopePlan:
+		case scope.ScopePlan:
 			header = "Plan context"
 		}
 

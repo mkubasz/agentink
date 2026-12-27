@@ -1,4 +1,4 @@
-package domain
+package report
 
 import (
 	"fmt"
@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	kdomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 )
 
@@ -150,13 +151,13 @@ func buildDecisionGraphMermaid(decisions []api.ReportDecisionItem) string {
 		d := decisions[i]
 		did := "d_" + mermaidNodeID(d.QuestionID)
 
-		label := clipStr(d.Title, 42)
+		label := kdomain.ClipStr(d.Title, 42)
 		if d.Choice != "" {
 			label = "[" + d.Choice + "] " + label
 		}
 
 		cls := ":::decision"
-		if d.Impact == impactStrategic {
+		if d.Impact == kdomain.ImpactStrategic {
 			cls = ":::strategic"
 		}
 
@@ -166,13 +167,13 @@ func buildDecisionGraphMermaid(decisions []api.ReportDecisionItem) string {
 			clID := "cl_" + mermaidNodeID(d.ClusterID)
 			if _, ok := seenCluster[d.ClusterID]; !ok {
 				seenCluster[d.ClusterID] = struct{}{}
-				clLabel := firstNonEmpty(d.ClusterLabel, d.ClusterID)
-				fmt.Fprintf(&sb, "  %s([\"%s\"]):::tag\n", clID, escapeMermaidLabel(clipStr(clLabel, 32)))
+				clLabel := kdomain.FirstNonEmpty(d.ClusterLabel, d.ClusterID)
+				fmt.Fprintf(&sb, "  %s([\"%s\"]):::tag\n", clID, escapeMermaidLabel(kdomain.ClipStr(clLabel, 32)))
 			}
 
 			fmt.Fprintf(&sb, "  %s -->|IN_CLUSTER| %s\n", did, clID)
 		} else {
-			dom := firstNonEmpty(d.Domain, "general")
+			dom := kdomain.FirstNonEmpty(d.Domain, "general")
 			domID := "dom_" + mermaidNodeID(dom)
 
 			if _, ok := seenDom[dom]; !ok {
@@ -204,9 +205,9 @@ func buildDecisionGraphMermaid(decisions []api.ReportDecisionItem) string {
 func partitionArchitectureLayers(modules []string) (surfaces, contexts, platform []string) {
 	for _, m := range modules {
 		switch {
-		case strings.HasPrefix(m, "cmd/") || m == "internal/web" || m == "worker" || m == componentSandboxes:
+		case strings.HasPrefix(m, "cmd/") || m == "internal/web" || m == "worker" || m == kdomain.ComponentSandboxes:
 			surfaces = append(surfaces, m)
-		case strings.HasPrefix(m, "platform/") || m == componentContracts:
+		case strings.HasPrefix(m, "platform/") || m == kdomain.ComponentContracts:
 			platform = append(platform, m)
 		default:
 			contexts = append(contexts, m)
@@ -215,7 +216,7 @@ func partitionArchitectureLayers(modules []string) (surfaces, contexts, platform
 
 	// Keep diagrams crisp: show most relevant platform nodes if very many.
 	if len(platform) > 8 {
-		preferred := []string{"platform/duckindex", "platform/eventlog", "platform/activitylog", "platform/api", "platform/bus", "platform/httpapi", componentContracts}
+		preferred := []string{"platform/duckindex", "platform/eventlog", "platform/activitylog", "platform/api", "platform/bus", "platform/httpapi", kdomain.ComponentContracts}
 		trimmed := make([]string, 0, 8)
 
 		for _, p := range preferred {

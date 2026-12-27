@@ -1,10 +1,13 @@
-package domain
+// Package scope extracts structured context and decision candidates for the
+// five Knowledge Base scopes (project, plan, spec, mission, scout).
+package scope
 
 import (
 	"fmt"
 	"strconv"
 	"strings"
 
+	kdomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 )
@@ -27,20 +30,11 @@ const (
 	SourceScout     = "scout"
 )
 
-const (
-	sourceKindQuestion    = "question"
-	sourceKindSpecDoc     = "spec_doc"
-	sourceKindMissionLog  = "mission_log"
-	sourceKindScoutDoc    = "scout_doc"
-	candidateKindDecision = "decision"
-	statusConfirmed       = "confirmed"
-)
-
-// ScopeContext carries compact structured metadata and optional extracted
+// Context carries compact structured metadata and optional extracted
 // candidates for any of the 5 Knowledge Base scopes (project, plan, spec,
 // mission, scout) while guaranteeing strict isolation when building mission-
 // or scout-only graphs.
-type ScopeContext struct {
+type Context struct {
 	Kind       string // project | plan | spec | mission | scout
 	ID         string
 	Title      string
@@ -94,12 +88,12 @@ func NormalizeSourceFilter(raw string) string {
 }
 
 // NewSpecScopeContext wraps an existing SpecContext as a ScopeContext.
-func NewSpecScopeContext(sc *SpecContext) *ScopeContext {
+func NewSpecScopeContext(sc *SpecContext) *Context {
 	if sc == nil {
 		return nil
 	}
 
-	return &ScopeContext{
+	return &Context{
 		Kind:       ScopeSpec,
 		ID:         sc.SpecID,
 		Title:      sc.Title,
@@ -115,19 +109,19 @@ func NewSpecScopeContext(sc *SpecContext) *ScopeContext {
 // ExtractMissionContext builds an isolated Mission scope context using ONLY the
 // mission's own metadata and activity timeline (prompts and agent replies),
 // never reading spec markdown files.
-func ExtractMissionContext(mission api.MissionView, activities []api.MissionActivity, planID string) ScopeContext {
+func ExtractMissionContext(mission api.MissionView, activities []api.MissionActivity, planID string) Context {
 	var sb strings.Builder
 
 	fmt.Fprintf(&sb, "Mission: %s (project=%s, profile=%s, status=%s)\n",
-		mission.MissionID, firstNonEmpty(mission.Project, "workspace"),
-		firstNonEmpty(mission.Profile, "agent"), firstNonEmpty(mission.Status, "unknown"))
+		mission.MissionID, kdomain.FirstNonEmpty(mission.Project, "workspace"),
+		kdomain.FirstNonEmpty(mission.Profile, "agent"), kdomain.FirstNonEmpty(mission.Status, "unknown"))
 
 	if mission.Workflow != "" || mission.Stage != "" {
-		fmt.Fprintf(&sb, "Workflow: %s / stage=%s\n", firstNonEmpty(mission.Workflow, "-"), firstNonEmpty(mission.Stage, "-"))
+		fmt.Fprintf(&sb, "Workflow: %s / stage=%s\n", kdomain.FirstNonEmpty(mission.Workflow, "-"), kdomain.FirstNonEmpty(mission.Stage, "-"))
 	}
 
 	if strings.TrimSpace(mission.Prompt) != "" {
-		sb.WriteString("Mission prompt: " + clipStr(mission.Prompt, 500) + "\n")
+		sb.WriteString("Mission prompt: " + kdomain.ClipStr(mission.Prompt, 500) + "\n")
 	}
 
 	cands := extractMissionActivityCandidates(mission, activities, planID)
@@ -148,16 +142,16 @@ func ExtractMissionContext(mission api.MissionView, activities []api.MissionActi
 		fmt.Fprintf(&sb, "Activity: %d turns, %d tool calls, %d extracted timeline entries\n", turnCount, toolCount, len(cands))
 	}
 
-	title := clipStr(firstNonEmpty(mission.Prompt, mission.MissionID), 120)
+	title := kdomain.ClipStr(kdomain.FirstNonEmpty(mission.Prompt, mission.MissionID), 120)
 
-	return ScopeContext{
+	return Context{
 		Kind:       ScopeMission,
 		ID:         mission.MissionID,
 		Title:      title,
 		Project:    mission.Project,
 		PlanID:     planID,
 		MissionID:  mission.MissionID,
-		Summary:    clipStr(mission.Prompt, 360),
+		Summary:    kdomain.ClipStr(mission.Prompt, 360),
 		Details:    strings.TrimSpace(sb.String()),
 		ExtraCands: cands,
 	}
@@ -166,18 +160,18 @@ func ExtractMissionContext(mission api.MissionView, activities []api.MissionActi
 // ExtractScoutContext builds an isolated Scout expedition scope context using
 // ONLY the expedition's topic, objective, waypoints, journal, and Markdown
 // research report, never reading spec markdown files.
-func ExtractScoutContext(exp api.ScoutExpedition, reportMarkdown string) ScopeContext {
+func ExtractScoutContext(exp api.ScoutExpedition, reportMarkdown string) Context {
 	var sb strings.Builder
 
 	fmt.Fprintf(&sb, "Scout Expedition: %s — %s (status=%s)\n",
-		exp.ID, firstNonEmpty(exp.Topic, exp.ID), firstNonEmpty(exp.Status, "planned"))
+		exp.ID, kdomain.FirstNonEmpty(exp.Topic, exp.ID), kdomain.FirstNonEmpty(exp.Status, "planned"))
 
 	if exp.Objective != "" {
-		sb.WriteString("Objective: " + clipStr(exp.Objective, 450) + "\n")
+		sb.WriteString("Objective: " + kdomain.ClipStr(exp.Objective, 450) + "\n")
 	}
 
 	if exp.ScholarNote != "" {
-		sb.WriteString("Scholar note: " + clipStr(exp.ScholarNote, 360) + "\n")
+		sb.WriteString("Scholar note: " + kdomain.ClipStr(exp.ScholarNote, 360) + "\n")
 	}
 
 	if len(exp.Waypoints) > 0 {
@@ -185,20 +179,20 @@ func ExtractScoutContext(exp api.ScoutExpedition, reportMarkdown string) ScopeCo
 
 		for i := range min(len(exp.Waypoints), 10) {
 			wp := exp.Waypoints[i]
-			fmt.Fprintf(&sb, "- [%s] %s: %s\n", wp.Status, wp.Title, clipStr(firstNonEmpty(wp.Note, wp.Goal), 160))
+			fmt.Fprintf(&sb, "- [%s] %s: %s\n", wp.Status, wp.Title, kdomain.ClipStr(kdomain.FirstNonEmpty(wp.Note, wp.Goal), 160))
 		}
 	}
 
 	cands := extractScoutCandidates(exp, reportMarkdown)
 
-	return ScopeContext{
+	return Context{
 		Kind:       ScopeScout,
 		ID:         exp.ID,
-		Title:      firstNonEmpty(exp.Topic, exp.ID),
+		Title:      kdomain.FirstNonEmpty(exp.Topic, exp.ID),
 		Project:    exp.Project,
 		ScoutID:    exp.ID,
 		MissionID:  exp.MissionID,
-		Summary:    clipStr(firstNonEmpty(exp.Objective, exp.ScholarNote, exp.Topic), 360),
+		Summary:    kdomain.ClipStr(kdomain.FirstNonEmpty(exp.Objective, exp.ScholarNote, exp.Topic), 360),
 		Details:    strings.TrimSpace(sb.String()),
 		ExtraCands: cands,
 	}
@@ -214,11 +208,11 @@ func ExtractPlanContext(
 	missions []api.MissionView,
 	activitiesFn func(string) []api.MissionActivity,
 	sourceFilter string,
-) ScopeContext {
+) Context {
 	var sb strings.Builder
 
 	fmt.Fprintf(&sb, "Plan: %s — %s (%d/%d done)\n",
-		plan.ID, firstNonEmpty(plan.Title, plan.ID), plan.DoneCount, plan.TotalCount)
+		plan.ID, kdomain.FirstNonEmpty(plan.Title, plan.ID), plan.DoneCount, plan.TotalCount)
 
 	specIDSet := make(map[string]struct{}, len(plan.Items))
 	if len(plan.Items) > 0 {
@@ -230,7 +224,7 @@ func ExtractPlanContext(
 				specIDSet[strings.ToUpper(it.SpecID)] = struct{}{}
 			}
 
-			fmt.Fprintf(&sb, "- %s (%s): %s\n", firstNonEmpty(it.SpecID, fmt.Sprintf("#%d", it.Ord)), it.Status, clipStr(it.Title, 120))
+			fmt.Fprintf(&sb, "- %s (%s): %s\n", kdomain.FirstNonEmpty(it.SpecID, fmt.Sprintf("#%d", it.Ord)), it.Status, kdomain.ClipStr(it.Title, 120))
 		}
 	}
 
@@ -256,13 +250,13 @@ func ExtractPlanContext(
 		extra = append(extra, collectMissionsLogCandidates(missions, specIDSet, plan.ID, activitiesFn, 8)...)
 	}
 
-	return ScopeContext{
+	return Context{
 		Kind:       ScopePlan,
 		ID:         plan.ID,
-		Title:      firstNonEmpty(plan.Title, plan.ID),
+		Title:      kdomain.FirstNonEmpty(plan.Title, plan.ID),
 		Project:    plan.Project,
 		PlanID:     plan.ID,
-		Summary:    fmt.Sprintf("Base plan %s (%d/%d items done)", firstNonEmpty(plan.Title, plan.ID), plan.DoneCount, plan.TotalCount),
+		Summary:    fmt.Sprintf("Base plan %s (%d/%d items done)", kdomain.FirstNonEmpty(plan.Title, plan.ID), plan.DoneCount, plan.TotalCount),
 		Details:    strings.TrimSpace(sb.String()),
 		ExtraCands: extra,
 	}
@@ -276,7 +270,7 @@ func ExtractProjectContext(
 	missions []api.MissionView,
 	activitiesFn func(string) []api.MissionActivity,
 	sourceFilter string,
-) ScopeContext {
+) Context {
 	sf := NormalizeSourceFilter(sourceFilter)
 
 	var extra []duckindex.EnrichmentCandidate
@@ -284,14 +278,14 @@ func ExtractProjectContext(
 		extra = collectMissionsLogCandidates(missions, nil, "", activitiesFn, 10)
 	}
 
-	label := firstNonEmpty(projectName, projectSlug, "Workspace")
-	details := fmt.Sprintf("Project: %s (%s)", label, firstNonEmpty(projectSlug, "all"))
+	label := kdomain.FirstNonEmpty(projectName, projectSlug, "Workspace")
+	details := fmt.Sprintf("Project: %s (%s)", label, kdomain.FirstNonEmpty(projectSlug, "all"))
 
 	if sf == SourceMissions {
 		details += "\nSource filter: missions only (strictly excludes spec markdown documents)"
 	}
 
-	return ScopeContext{
+	return Context{
 		Kind:       ScopeProject,
 		ID:         projectSlug,
 		Title:      label,
@@ -303,7 +297,7 @@ func ExtractProjectContext(
 }
 
 // FormatPromptContext renders compact scope metadata for cheap-LLM prompts.
-func (sc *ScopeContext) FormatPromptContext() string {
+func (sc *Context) FormatPromptContext() string {
 	if sc == nil {
 		return ""
 	}
@@ -321,24 +315,24 @@ func (sc *ScopeContext) FormatPromptContext() string {
 
 // ClusterPrefix returns a stable short prefix so cluster IDs stay namespaced
 // per scope without colliding between specs, missions, scouts, and plans.
-func (sc *ScopeContext) ClusterPrefix() string {
+func (sc *Context) ClusterPrefix() string {
 	if sc == nil {
 		return ""
 	}
 
 	switch sc.Kind {
 	case ScopeSpec:
-		return NormalizeSlug(sc.SpecID)
+		return kdomain.NormalizeSlug(sc.SpecID)
 	case ScopeMission:
-		if id := shortScopeToken(sc.MissionID); id != "" {
+		if id := kdomain.ShortScopeToken(sc.MissionID); id != "" {
 			return "m-" + id
 		}
 	case ScopeScout:
-		if id := shortScopeToken(sc.ScoutID); id != "" {
+		if id := kdomain.ShortScopeToken(sc.ScoutID); id != "" {
 			return "s-" + id
 		}
 	case ScopePlan:
-		if id := NormalizeSlug(sc.PlanID); id != "" {
+		if id := kdomain.NormalizeSlug(sc.PlanID); id != "" {
 			return "p-" + id
 		}
 	}
@@ -360,12 +354,12 @@ func MergeScopeCandidates(inbox, extra []duckindex.EnrichmentCandidate) []duckin
 
 	for _, c := range inbox {
 		if c.SourceKind == "" {
-			c.SourceKind = sourceKindQuestion
+			c.SourceKind = kdomain.SourceKindQuestion
 		}
 
 		out = append(out, c)
 		seenID[c.QuestionID] = struct{}{}
-		seenTitle[NormalizeSlug(c.Title)] = struct{}{}
+		seenTitle[kdomain.NormalizeSlug(c.Title)] = struct{}{}
 	}
 
 	for _, ec := range extra {
@@ -379,7 +373,7 @@ func MergeScopeCandidates(inbox, extra []duckindex.EnrichmentCandidate) []duckin
 			}
 		}
 
-		if slug := NormalizeSlug(ec.Title); slug != "" {
+		if slug := kdomain.NormalizeSlug(ec.Title); slug != "" {
 			if _, ok := seenTitle[slug]; ok {
 				continue
 			}
@@ -464,23 +458,23 @@ func extractMissionActivityCandidates(mission api.MissionView, activities []api.
 
 			turnIdx++
 
-			promptTitle := firstNonEmpty(pendingPrompt, missionPrompt, fmt.Sprintf("Mission %s turn %d", shortScopeToken(mission.MissionID), turnIdx))
+			promptTitle := kdomain.FirstNonEmpty(pendingPrompt, missionPrompt, fmt.Sprintf("Mission %s turn %d", kdomain.ShortScopeToken(mission.MissionID), turnIdx))
 			pendingPrompt = ""
 
 			out = append(out, duckindex.EnrichmentCandidate{
 				QuestionID:  fmt.Sprintf("mission:%s:turn-%d", mission.MissionID, turnIdx),
 				Project:     mission.Project,
-				SourceKind:  sourceKindMissionLog,
-				Kind:        candidateKindDecision,
-				Title:       fmt.Sprintf("T%d: %s", turnIdx, clipStr(promptTitle, 110)),
-				Body:        clipStr(text, 480),
-				Area:        firstNonEmpty(mission.Workflow, "workflow"),
+				SourceKind:  kdomain.SourceKindMissionLog,
+				Kind:        kdomain.CandidateKindDecision,
+				Title:       fmt.Sprintf("T%d: %s", turnIdx, kdomain.ClipStr(promptTitle, 110)),
+				Body:        kdomain.ClipStr(text, 480),
+				Area:        kdomain.FirstNonEmpty(mission.Workflow, "workflow"),
 				PlanID:      planID,
 				SpecID:      mission.SpecID,
 				MissionID:   mission.MissionID,
-				Status:      statusConfirmed,
-				AnswerLabel: clipStr(text, 220),
-				AnswerWords: clipStr(text, 320),
+				Status:      kdomain.StatusConfirmed,
+				AnswerLabel: kdomain.ClipStr(text, 220),
+				AnswerWords: kdomain.ClipStr(text, 320),
 				AskedAt:     rec.At.UTC().Format("2006-01-02T15:04:05Z"),
 				AnsweredAt:  rec.At.UTC().Format("2006-01-02T15:04:05Z"),
 			})
@@ -497,17 +491,17 @@ func extractMissionActivityCandidates(mission api.MissionView, activities []api.
 		out = append(out, duckindex.EnrichmentCandidate{
 			QuestionID:  fmt.Sprintf("mission:%s:brief", mission.MissionID),
 			Project:     mission.Project,
-			SourceKind:  sourceKindMissionLog,
-			Kind:        candidateKindDecision,
-			Title:       clipStr(missionPrompt, 120),
-			Body:        clipStr(missionPrompt, 480),
-			Area:        firstNonEmpty(mission.Workflow, "workflow"),
+			SourceKind:  kdomain.SourceKindMissionLog,
+			Kind:        kdomain.CandidateKindDecision,
+			Title:       kdomain.ClipStr(missionPrompt, 120),
+			Body:        kdomain.ClipStr(missionPrompt, 480),
+			Area:        kdomain.FirstNonEmpty(mission.Workflow, "workflow"),
 			PlanID:      planID,
 			SpecID:      mission.SpecID,
 			MissionID:   mission.MissionID,
-			Status:      statusConfirmed,
-			AnswerLabel: clipStr(firstNonEmpty(mission.Reason, mission.Status), 180),
-			AnswerWords: clipStr(missionPrompt, 260),
+			Status:      kdomain.StatusConfirmed,
+			AnswerLabel: kdomain.ClipStr(kdomain.FirstNonEmpty(mission.Reason, mission.Status), 180),
+			AnswerWords: kdomain.ClipStr(missionPrompt, 260),
 			AskedAt:     mission.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			AnsweredAt:  mission.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		})
@@ -518,29 +512,29 @@ func extractMissionActivityCandidates(mission api.MissionView, activities []api.
 
 func extractScoutCandidates(exp api.ScoutExpedition, reportMarkdown string) []duckindex.EnrichmentCandidate {
 	out := make([]duckindex.EnrichmentCandidate, 0, 16)
-	proj := firstNonEmpty(exp.Project, "scout")
+	proj := kdomain.FirstNonEmpty(exp.Project, "scout")
 
 	// 1. Waypoints with substantive notes or goals.
 	for i, wp := range exp.Waypoints {
-		detail := strings.TrimSpace(firstNonEmpty(wp.Note, wp.Goal))
+		detail := strings.TrimSpace(kdomain.FirstNonEmpty(wp.Note, wp.Goal))
 		if wp.Title == "" && detail == "" {
 			continue
 		}
 
-		wpID := firstNonEmpty(NormalizeSlug(wp.ID), strconv.Itoa(i+1))
+		wpID := kdomain.FirstNonEmpty(kdomain.NormalizeSlug(wp.ID), strconv.Itoa(i+1))
 		out = append(out, duckindex.EnrichmentCandidate{
 			QuestionID:  fmt.Sprintf("scout:%s:wp-%s", exp.ID, wpID),
 			Project:     proj,
-			SourceKind:  sourceKindScoutDoc,
-			Kind:        candidateKindDecision,
-			Title:       "WP: " + clipStr(firstNonEmpty(wp.Title, wpID), 110),
-			Body:        clipStr(detail, 480),
-			Area:        firstNonEmpty(wp.Kind, "research"),
+			SourceKind:  kdomain.SourceKindScoutDoc,
+			Kind:        kdomain.CandidateKindDecision,
+			Title:       "WP: " + kdomain.ClipStr(kdomain.FirstNonEmpty(wp.Title, wpID), 110),
+			Body:        kdomain.ClipStr(detail, 480),
+			Area:        kdomain.FirstNonEmpty(wp.Kind, "research"),
 			MissionID:   exp.MissionID,
 			ScoutID:     exp.ID,
-			Status:      statusConfirmed,
-			AnswerLabel: clipStr(detail, 220),
-			AnswerWords: clipStr(detail, 320),
+			Status:      kdomain.StatusConfirmed,
+			AnswerLabel: kdomain.ClipStr(detail, 220),
+			AnswerWords: kdomain.ClipStr(detail, 320),
 		})
 
 		if len(out) >= 12 {
@@ -555,16 +549,16 @@ func extractScoutCandidates(exp api.ScoutExpedition, reportMarkdown string) []du
 			out = append(out, duckindex.EnrichmentCandidate{
 				QuestionID:  fmt.Sprintf("scout:%s:sec-%d", exp.ID, i+1),
 				Project:     proj,
-				SourceKind:  sourceKindScoutDoc,
-				Kind:        candidateKindDecision,
-				Title:       clipStr(sec.heading, 120),
-				Body:        clipStr(sec.body, 480),
+				SourceKind:  kdomain.SourceKindScoutDoc,
+				Kind:        kdomain.CandidateKindDecision,
+				Title:       kdomain.ClipStr(sec.heading, 120),
+				Body:        kdomain.ClipStr(sec.body, 480),
 				Area:        "research",
 				MissionID:   exp.MissionID,
 				ScoutID:     exp.ID,
-				Status:      statusConfirmed,
-				AnswerLabel: clipStr(sec.body, 220),
-				AnswerWords: clipStr(sec.body, 320),
+				Status:      kdomain.StatusConfirmed,
+				AnswerLabel: kdomain.ClipStr(sec.body, 220),
+				AnswerWords: kdomain.ClipStr(sec.body, 320),
 			})
 
 			if len(out) >= 20 {
@@ -584,16 +578,16 @@ func extractScoutCandidates(exp api.ScoutExpedition, reportMarkdown string) []du
 			out = append(out, duckindex.EnrichmentCandidate{
 				QuestionID:  fmt.Sprintf("scout:%s:log-%d", exp.ID, i+1),
 				Project:     proj,
-				SourceKind:  sourceKindScoutDoc,
-				Kind:        candidateKindDecision,
-				Title:       fmt.Sprintf("%s: %s", firstNonEmpty(j.Actor, "scout"), clipStr(msg, 100)),
-				Body:        clipStr(msg, 420),
+				SourceKind:  kdomain.SourceKindScoutDoc,
+				Kind:        kdomain.CandidateKindDecision,
+				Title:       fmt.Sprintf("%s: %s", kdomain.FirstNonEmpty(j.Actor, "scout"), kdomain.ClipStr(msg, 100)),
+				Body:        kdomain.ClipStr(msg, 420),
 				Area:        "research",
 				MissionID:   exp.MissionID,
 				ScoutID:     exp.ID,
-				Status:      statusConfirmed,
-				AnswerLabel: clipStr(msg, 200),
-				AnswerWords: clipStr(msg, 280),
+				Status:      kdomain.StatusConfirmed,
+				AnswerLabel: kdomain.ClipStr(msg, 200),
+				AnswerWords: kdomain.ClipStr(msg, 280),
 			})
 
 			if len(out) >= 8 {
@@ -653,13 +647,4 @@ func extractMarkdownSections(md string, maxSections int) []mdSection {
 	flush()
 
 	return out
-}
-
-func shortScopeToken(id string) string {
-	s := NormalizeSlug(id)
-	if len(s) > 10 {
-		return s[:10]
-	}
-
-	return s
 }
