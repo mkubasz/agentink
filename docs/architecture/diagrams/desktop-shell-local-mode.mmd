@@ -1,0 +1,5 @@
+flowchart LR
+  win["Wails window (WebView, desktop/ui)"] -->|"HTTP + SSE"| ui["uiserver (shell): loopback port, CSP, Host guard"]
+  ui -->|"/v1, /healthz via web.sock (0600)"| hub["agentinkd (hub): single writer, API, state"]
+  cli["agentink-cli / hooks"] -->|"hub.sock, full routes"| hub
+  shell["shell supervises the hub"] -.->|"spawns, reads 'shell api at unix://'"| hub

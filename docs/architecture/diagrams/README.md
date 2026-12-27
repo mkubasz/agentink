@@ -20,6 +20,9 @@ open them and move boxes freely.
 | Personal desktop versus Kubernetes | [mmd](deployment-modes.mmd) | [excalidraw](deployment-modes.excalidraw) | - |
 | Command, decide, append, project | [mmd](event-sourcing.mmd) | [excalidraw](event-sourcing.excalidraw) | - |
 | Hub communication (original Polish drawing, with PNG) | [mmd](hub-communication-en.mmd) (English twin) | [excalidraw](hub-communication.excalidraw) · [English twin](hub-communication-en.excalidraw) | [png](hub-communication.png) |
+| Desktop shell and hub, local mode (INK-54) | [mmd](desktop-shell-local-mode.mmd) | [excalidraw](desktop-shell-local-mode.excalidraw) | - |
+| Tablet and remote mode (INK-55) | [mmd](tablet-remote-mode.mmd) | [excalidraw](tablet-remote-mode.excalidraw) | - |
+| Android tablet development cycle (INK-56) | [mmd](android-tablet-cycle.mmd) | [excalidraw](android-tablet-cycle.excalidraw) | - |
 | Mission folders, changes and review | [mmd](mission-folders-and-review.mmd) | [excalidraw](mission-folders-and-review.excalidraw) | - |
 | Mission statuses | [mmd](mission-lifecycle.mmd) | [excalidraw](mission-lifecycle.excalidraw) | - |
 | The question and answer loop (sequence) | [mmd](question-answer-loop.mmd) | [excalidraw](question-answer-loop.excalidraw) | - |
