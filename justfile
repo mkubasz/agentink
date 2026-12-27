@@ -305,6 +305,19 @@ provenance:
     echo "provenance: clean"
 
 # Before every commit: test, lint, provenance.
+# Regenerate AgentInkTokens.kt/.swift from desktop/ui/assets/styles/00-tokens.css (INK-64): the canonical copies in
+# contracts/tokens and, when the mobile tree is present, the copies the native clients compile.
+tokens:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    kt=(-kotlin contracts/tokens/AgentInkTokens.kt)
+    sw=(-swift contracts/tokens/AgentInkTokens.swift)
+    if [ -d mobile ]; then
+      kt+=(-kotlin mobile/android/ui/components/src/main/kotlin/dev/agentink/mobile/ui/components/AgentInkTokens.kt)
+      sw+=(-swift mobile/ios/Packages/AgentInk/Sources/UIComponents/AgentInkTokens.swift)
+    fi
+    {{go}} run ./cmd/tokensgen "${kt[@]}" "${sw[@]}"
+
 # Cross-compile the Wails-free shell library (and the Windows Wails app) for the OSes this host cannot run
 # (INK-64, ADR 0062). macOS needs cgo for Wails, so only the library is checked for darwin.
 shell-crosscheck:
