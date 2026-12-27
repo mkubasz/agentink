@@ -364,6 +364,12 @@ the Web or Tauri database.
 The window runs offline with WebDAV, backup, rendering and agent launch disabled.
 This development build does not change `just packages`.
 
+If WebKitGTK prints a `gst-plugin-scanner`
+`_dma_fmt_to_dma_drm_fmts` CRITICAL on start-up, it is a harmless whitespace typo
+in GStreamer's Intel `msdk` plugin; see the
+[msdk caps-string runbook](docs/development/gstreamer-msdk-caps-typo/README.md)
+for the cause, local package patch and verification steps.
+
 ### Tauri 2 preview (on request)
 
 From the repository root, run `just tauri-build` to build the native shell

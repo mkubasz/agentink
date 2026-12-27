@@ -22,6 +22,13 @@ For Go benchmarking, profiling, and debugging, use
 report what was measured. Do not use live missions, production data, or paid
 model calls for local diagnostics. Never commit debug artifacts or tokens.
 
+For GStreamer setup on Linux development hosts — installing or configuring
+`gst-plugin-scanner` (`GST_PLUGIN_SCANNER`/`GST_REGISTRY`, plugin paths) or
+resolving the WebKitGTK/Wails startup `msdk` `_dma_fmt_to_dma_drm_fmts`
+CRITICAL — use `.agents/skills/gst-plugin-scanner/SKILL.md`. The local package
+rebuild and verification runbook is
+`docs/development/gstreamer-msdk-caps-typo/README.md`.
+
 Push only to the `origin` remote, never to `public` or `upstream`. Never create, change or delete a branch on any other remote, and never add or change a remote; `.claude/settings.json` denies these commands (see `CLAUDE.md`, "Git remotes").
 
 Translating documents: `haiku` subagents are allowed for repository documentation when the owner asks for a translation (see `CLAUDE.md`, "Translating documents", and `docs/summary/kompendium/README.md`).

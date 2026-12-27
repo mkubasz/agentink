@@ -32,6 +32,11 @@
 - **Go tooling:** use `.agents/skills/go-quality/SKILL.md` for format, lint,
   diagnostics, and optional SonarQube. Use `.agents/skills/go-performance/SKILL.md`
   for benchmarks, profiles, and Delve on isolated test data.
+- **GStreamer plugin scanner (Linux dev hosts):** for installing or configuring
+  `gst-plugin-scanner` (`GST_PLUGIN_SCANNER`/`GST_REGISTRY`, plugin paths) or
+  fixing the WebKitGTK/Wails startup `msdk` `_dma_fmt_to_dma_drm_fmts` CRITICAL,
+  use `.agents/skills/gst-plugin-scanner/SKILL.md`; the local package rebuild and
+  verification runbook is `docs/development/gstreamer-msdk-caps-typo/README.md`.
 - **Go config, logging, channels & reliability:**
   - **Config:** keep env/flag resolution in `internal/platform/config/` with an
     explicit boot-time `cfg.Validate()` (loud startup errors, never `panic`),
