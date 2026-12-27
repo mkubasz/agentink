@@ -868,7 +868,17 @@ mobile-ios-build: mobile-ios-generate
     cd mobile/ios && xcodebuild -project AgentInk.xcodeproj -scheme AgentInk -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/DerivedData ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
 
 # Everything that can run on this host: KMP shared and Android always, SwiftPM only on macOS.
+# The native colour tokens must equal the canonical generated copies (INK-64: `just tokens` writes both).
+mobile-tokens-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ ! -d contracts/tokens ]; then echo "mobile-tokens-check: contracts/tokens not in this tree yet, skipped"; exit 0; fi
+    cmp contracts/tokens/AgentInkTokens.kt mobile/android/ui/components/src/main/kotlin/dev/agentink/mobile/ui/components/AgentInkTokens.kt
+    cmp contracts/tokens/AgentInkTokens.swift mobile/ios/Packages/AgentInk/Sources/UIComponents/AgentInkTokens.swift
+    echo "mobile-tokens-check: ok"
+
 mobile-check: mobile-shared-test mobile-android-test
     #!/usr/bin/env bash
     set -euo pipefail
+    just mobile-tokens-check
     if [ "$(uname -s)" = "Darwin" ]; then just mobile-ios-test; else echo "mobile-check: SwiftPM tests skipped (not macOS)"; fi

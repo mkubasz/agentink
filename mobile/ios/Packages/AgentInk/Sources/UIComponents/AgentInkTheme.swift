@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// Color tokens aligned with `DESIGN.md` ("Leśny zielnik").
+/// Color tokens of `DESIGN.md` ("Leśny zielnik"), generated into `AgentInkTokens` from `00-tokens.css` (INK-64).
 public enum AgentInkPalette {
-    public static let primaryHex: UInt32 = 0x3D5C2B
-    public static let primaryForegroundHex: UInt32 = 0xFBF7EA
-    public static let secondaryHex: UInt32 = 0xB3C888
-    public static let backgroundHex: UInt32 = 0xF8F3E6
-    public static let foregroundHex: UInt32 = 0x2C2A1D
-    public static let cardHex: UInt32 = 0xECDFBD
-    public static let borderHex: UInt32 = 0xC4AE7C
-    public static let destructiveHex: UInt32 = 0x96311F
+    public static let primaryHex: UInt32 = AgentInkTokens.Light.primary
+    public static let primaryForegroundHex: UInt32 = AgentInkTokens.Light.primaryFg
+    public static let secondaryHex: UInt32 = AgentInkTokens.Light.secondary
+    public static let backgroundHex: UInt32 = AgentInkTokens.Light.bg
+    public static let foregroundHex: UInt32 = AgentInkTokens.Light.fg
+    public static let cardHex: UInt32 = AgentInkTokens.Light.card
+    public static let borderHex: UInt32 = AgentInkTokens.Light.border
+    public static let destructiveHex: UInt32 = AgentInkTokens.Light.destructive
 
     public static let primary = Color(hex: primaryHex)
     public static let primaryForeground = Color(hex: primaryForegroundHex)
