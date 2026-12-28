@@ -285,3 +285,25 @@ func TestJournalRoundTripAndBadFile(t *testing.T) {
 		t.Fatalf("got %v, want ErrBadJournal", err)
 	}
 }
+
+func TestLayoutVersionReadsLayoutJSON(t *testing.T) {
+	t.Parallel()
+
+	data := t.TempDir()
+
+	if v, err := migrate.LayoutVersion(data); err != nil || v != 0 {
+		t.Fatalf("absent: %d %v", v, err)
+	}
+
+	writeTree(t, data, map[string]string{fLayout: `{"version":2}`})
+
+	if v, err := migrate.LayoutVersion(data); err != nil || v != 2 {
+		t.Fatalf("v2: %d %v", v, err)
+	}
+
+	writeTree(t, data, map[string]string{fLayout: `nope`})
+
+	if _, err := migrate.LayoutVersion(data); !errors.Is(err, migrate.ErrBadLayoutFile) {
+		t.Fatalf("bad: %v", err)
+	}
+}

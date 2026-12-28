@@ -34,7 +34,7 @@ var (
 	// ErrNoJournal says there is nothing to roll back.
 	ErrNoJournal = errors.New("migrate: no migration journal, nothing to roll back")
 	// ErrRollbackAfterDone says the migration finished, so a rollback would drop what was written since.
-	ErrRollbackAfterDone = errors.New("migrate: the migration is done; a rollback drops everything written since (pass force to do it)")
+	ErrRollbackAfterDone = errors.New("migrate: the migration is done; a rollback drops everything written since (run with --force to do it)")
 )
 
 // Options say what to migrate and how. The zero value of every field but DataDir is usable.
@@ -45,7 +45,10 @@ type Options struct {
 	// World tells DeriveWorld how to read the old hub log; FallbackWorld is used without an event.
 	World         WorldRules
 	FallbackWorld string
-	// Target stores the backup; nil means a directory beside the data directory.
+	// BackupDir is the directory that holds the backups, one subdirectory per stamp; empty means
+	// "<data>.backup" beside the data directory (Q20 = C). It may never be, or lie inside, the data directory.
+	BackupDir string
+	// Target stores the backup; nil means a DirTarget in BackupDir/<stamp> (a test seam and the port of ADR 0050).
 	Target Target
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
@@ -77,7 +80,21 @@ func (o Options) target() Target {
 		return o.Target
 	}
 
-	return DirTarget{Dir: DefaultBackupDir(o.DataDir)}
+	parent := o.BackupDir
+	if parent == "" {
+		parent = BackupParent(o.DataDir)
+	}
+
+	return DirTarget{Dir: filepath.Join(parent, backupStamp(o.now()))}
+}
+
+// checkBackup refuses a backup location that is the data directory or lies inside it.
+func (o Options) checkBackup() error {
+	if loc := o.target().Where(backupFile); loc != "" && inside(o.DataDir, loc) {
+		return fmt.Errorf("%w: %s", ErrBackupInsideData, loc)
+	}
+
+	return nil
 }
 
 func (o Options) mark(name string) error {
@@ -88,17 +105,18 @@ func (o Options) mark(name string) error {
 	return o.step(name)
 }
 
-// DefaultBackupDir is the directory beside dataDir that holds its pre-migration backups; it is
-// never inside the data directory.
-func DefaultBackupDir(dataDir string) string {
-	clean := filepath.Clean(dataDir)
+// BackupParent is the default directory of the backups of dataDir: "<data>.backup" beside it,
+// never inside it.
+func BackupParent(dataDir string) string { return filepath.Clean(dataDir) + ".backup" }
 
-	return filepath.Join(filepath.Dir(clean), filepath.Base(clean)+"-premigration")
-}
+// BackupDir is where the backup taken at stamp goes by default: "<data>.backup/<stamp>". The stamp
+// must be one safe path element (letters, digits and dashes).
+func BackupDir(dataDir, stamp string) string { return filepath.Join(BackupParent(dataDir), stamp) }
 
-func backupName(now time.Time) string {
-	return "agentink-premigration-" + now.UTC().Format("20060102T150405Z") + ".tar.gz"
-}
+// backupFile is the archive's name inside its stamp directory.
+const backupFile = "premigration.tar.gz"
+
+func backupStamp(now time.Time) string { return now.UTC().Format("20060102T150405Z") }
 
 // Result is what a run did.
 type Result struct {
@@ -117,6 +135,10 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	scope := o.scope()
 	if err := scope.Validate(); err != nil {
 		return Result{}, fmt.Errorf("migrate: %w", err)
+	}
+
+	if err := o.checkBackup(); err != nil {
+		return Result{}, err
 	}
 
 	pre, err := PlanFor(o.DataDir, scope)
@@ -239,7 +261,7 @@ func (r *runner) backup(ctx context.Context) error {
 		return fmt.Errorf("%w: need %d bytes, %s free (the backup holds the whole data directory)", ErrNoSpace, r.plan.DataBytes, freeText(free))
 	}
 
-	info, err := WriteBackup(ctx, r.o.DataDir, t, backupName(r.o.now()))
+	info, err := WriteBackup(ctx, r.o.DataDir, t, backupFile)
 	if err != nil {
 		return err
 	}
@@ -476,13 +498,17 @@ type Overview struct {
 
 // Preview plans the migration and checks the backup target. It writes nothing, not even a lock.
 func Preview(o Options) (Overview, error) {
+	if err := o.checkBackup(); err != nil {
+		return Overview{BackupFree: -1}, err
+	}
+
 	plan, err := PlanFor(o.DataDir, o.scope())
 	p := Overview{Plan: plan, BackupFree: -1}
 
 	t := o.target()
 	p.BackupFree = t.FreeBytes()
 	p.EnoughSpace = p.BackupFree >= 0 && p.BackupFree >= plan.DataBytes
-	p.BackupPath = t.Where(backupName(o.now()))
+	p.BackupPath = t.Where(backupFile)
 
 	if j, ok, jerr := ReadJournal(o.DataDir); jerr != nil {
 		err = errors.Join(err, jerr)

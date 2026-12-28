@@ -61,7 +61,7 @@ func tree(t *testing.T, root string, skip ...string) map[string]string {
 	return out
 }
 
-var migrationFiles = []string{fInkdLck, "instance/migrate.lock", fJournal, "instance/layout.json"}
+var migrationFiles = []string{fInkdLck, "instance/migrate.lock", fJournal, fLayout}
 
 func opts(t *testing.T, data string) migrate.Options {
 	t.Helper()
@@ -110,7 +110,7 @@ func TestRunMigratesTheOldLayout(t *testing.T) {
 	got := tree(t, data)
 	for _, want := range []string{
 		"instance/projects/hub/events.jsonl", "instance/scout-equipment.json", "instance/steward.json", "instance/hooks/claude-settings.json",
-		"instance/layout.json", "users/owner/profiles/default/profile.json",
+		fLayout, "users/owner/profiles/default/profile.json",
 		"users/owner/profiles/default/projects/alpha/events.jsonl", "users/owner/profiles/default/projects/beta/events.jsonl",
 		"users/owner/profiles/default/orders.json", "users/owner/profiles/default/workflows/custom/workflow.json",
 		"users/owner/profiles/default/activity/m1/activity.jsonl", fHubDB, "render/cache.bin",
@@ -120,7 +120,7 @@ func TestRunMigratesTheOldLayout(t *testing.T) {
 		}
 	}
 
-	for _, gone := range []string{"projects", "orders.json", "workflows", "steward.json"} {
+	for _, gone := range []string{"projects", fOrders, "workflows", "steward.json"} {
 		if _, ok := got[gone]; ok {
 			t.Errorf("%s should have moved", gone)
 		}
@@ -211,7 +211,7 @@ func TestRunKillAtEveryStep(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := tree(t, ref, "instance/migrate.lock", fJournal, "instance/layout.json", "users/owner/profiles/default/profile.json")
+	want := tree(t, ref, "instance/migrate.lock", fJournal, fLayout, "users/owner/profiles/default/profile.json")
 	wantProfile := profileWithout(t, ref)
 
 	for _, name := range []string{"planned", "backup_written", "backup_done", "renamed:orders.json", "moved:orders.json", "renamed:projects/hub", "cleanup_done", "profile_written", "layout_written", "done"} {
@@ -254,7 +254,7 @@ func TestRunKillAtEveryStep(t *testing.T) {
 				t.Fatalf("journal state %s", res.Journal.State)
 			}
 
-			got := tree(t, data, "instance/migrate.lock", fJournal, "instance/layout.json", "users/owner/profiles/default/profile.json")
+			got := tree(t, data, "instance/migrate.lock", fJournal, fLayout, "users/owner/profiles/default/profile.json")
 			if d := diffTrees(want, got); d != "" {
 				t.Errorf("resume differs from a straight run: %s", d)
 			}
@@ -350,11 +350,11 @@ func TestRunMovesALinkAsALinkAndNeverFollowsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.Remove(filepath.Join(data, "orders.json")); err != nil {
+	if err := os.Remove(filepath.Join(data, fOrders)); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := os.Symlink(outside, filepath.Join(data, "orders.json")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(data, fOrders)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -362,7 +362,7 @@ func TestRunMovesALinkAsALinkAndNeverFollowsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	l := filepath.Join(profileDir(data), "orders.json")
+	l := filepath.Join(profileDir(data), fOrders)
 	if target, err := os.Readlink(l); err != nil || target != outside {
 		t.Fatalf("moved link: %q %v", target, err)
 	}
@@ -589,4 +589,61 @@ func TestPreviewWritesNothing(t *testing.T) {
 	}
 
 	_ = io.Discard
+}
+
+func TestBackupDirFormatIsPinned(t *testing.T) {
+	t.Parallel()
+
+	// The layout package computes the same path; the two are reconciled at merge (INK-69 Q20 = C).
+	if got, want := migrate.BackupDir("/home/u/.local/share/agentink/", "20261229T100000Z"), "/home/u/.local/share/agentink.backup/20261229T100000Z"; got != want {
+		t.Fatalf("BackupDir = %s, want %s", got, want)
+	}
+}
+
+func TestRunWritesTheBackupToTheDefaultAndToTheChosenDirectory(t *testing.T) {
+	t.Parallel()
+
+	for _, chosen := range []bool{false, true} {
+		data := filepath.Join(t.TempDir(), "data")
+		writeTree(t, data, map[string]string{"projects/hub/events.jsonl": "", fOrders: "{}"})
+
+		parent := migrate.BackupParent(data)
+		o := migrate.Options{DataDir: data, World: rules, FallbackWorld: worldRome, Now: fixedNow}
+
+		if chosen {
+			parent = filepath.Join(t.TempDir(), "elsewhere")
+			o.BackupDir = parent
+		}
+
+		if _, err := migrate.Run(context.Background(), o); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := os.Stat(filepath.Join(parent, "20261229T100000Z", "premigration.tar.gz")); err != nil {
+			t.Errorf("chosen=%v: %v", chosen, err)
+		}
+	}
+}
+
+func TestBackupDirInsideOrEqualToTheDataDirectoryIsRefused(t *testing.T) {
+	t.Parallel()
+
+	data := oldData(t)
+	before := tree(t, data)
+
+	for _, dir := range []string{data, filepath.Join(data, "backups")} {
+		o := migrate.Options{DataDir: data, BackupDir: dir, World: rules, Now: fixedNow}
+
+		if _, err := migrate.Run(context.Background(), o); !errors.Is(err, migrate.ErrBackupInsideData) {
+			t.Errorf("Run with %s: %v", dir, err)
+		}
+
+		if _, err := migrate.Preview(o); !errors.Is(err, migrate.ErrBackupInsideData) {
+			t.Errorf("Preview with %s: %v", dir, err)
+		}
+	}
+
+	if d := diffTrees(before, tree(t, data)); d != "" {
+		t.Errorf("a refused backup location changed the disk: %s", d)
+	}
 }

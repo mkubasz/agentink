@@ -61,6 +61,8 @@ func TestConfig_ValidateAndLoggingOptions(t *testing.T) {
 		LogFormat:         "xml",
 		ObsidianBackup:    "maybe",
 		SessionBridge:     "sometimes",
+		MigrateOnStart:    "maybe",
+		AutoMigrate:       "perhaps",
 		MaxActiveMissions: -1,
 		WebSocketPath:     "relative/web.sock",
 		Watch:             []config.WatchFolder{{Device: "", Path: "/tmp/x"}},
@@ -72,7 +74,7 @@ func TestConfig_ValidateAndLoggingOptions(t *testing.T) {
 	}
 
 	msg := verr.Error()
-	for _, want := range []string{"log format", "obsidian-backup", "session-bridge", "max-active-missions", "web-socket", "watch[0]"} {
+	for _, want := range []string{"log format", "obsidian-backup", "session-bridge", "migrate-on-start", "auto-migrate", "max-active-missions", "web-socket", "watch[0]"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("Validate() error %q missing %q", msg, want)
 		}
@@ -115,5 +117,16 @@ func TestConfig_TrustedProxyNeedsHostsAndAllowAny(t *testing.T) {
 				t.Fatalf("HTTPAllowedHosts = %v, want %v", cfg.HTTPAllowedHosts, tc.hosts)
 			}
 		})
+	}
+}
+
+func TestValidateRefusesABackupDirInsideTheDataDirectory(t *testing.T) {
+	t.Parallel()
+
+	for dir, bad := range map[string]bool{"/d": true, "/d/backups": true, "/d.backup": false, "/other": false, "": false} {
+		err := config.Config{DataDir: "/d", MigrateBackupDir: dir}.Validate()
+		if (err != nil) != bad {
+			t.Errorf("backup dir %q: err = %v, want error %v", dir, err, bad)
+		}
 	}
 }

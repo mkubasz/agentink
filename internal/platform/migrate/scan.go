@@ -173,3 +173,20 @@ func sameDevice(src, dst string) bool {
 
 	return !ok1 || !ok2 || sa.Dev == sb.Dev
 }
+
+// LayoutVersion is the version in dataDir's instance/layout.json: 0 when there is no such file
+// (the old layout or an empty directory), CurrentLayoutVersion once a migration finished. It is
+// the seam for readers outside the hub, such as `agentink-cli spec sync`, that must follow the
+// move of the profile files until the path resolver of INK-69 H1 is wired in.
+func LayoutVersion(dataDir string) (int, error) {
+	raw, err := os.ReadFile(filepath.Join(tenancy.InstanceDir(dataDir), LayoutFileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+
+	if err != nil {
+		return 0, fmt.Errorf("migrate: read %s: %w", LayoutFileName, err)
+	}
+
+	return layoutVersion(Snapshot{LayoutFile: raw, HasLayoutFile: true})
+}
