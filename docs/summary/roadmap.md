@@ -92,7 +92,7 @@ Related specs:
 | INK-65 | Emulate the iPad and Android tablet apps on the dev host, within the limits of Linux | Designed: ADR 0063; a three-tier ladder (Android preview, WebKit iPad profile, native wrapper); four questions open, no code yet |
 | INK-66 | Users, profiles with their own world and domain, and an offline local core for mobile and desktop | Designed: ADR 0064 and 0065; eight questions open; relates to INK-49 (its "profile" becomes "instance"), no code yet |
 | INK-67 | Speech input and output built into the client, system engines first | Designed: ADR 0066; three questions open; Wails mobile has TTS but no STT, so bridges are ours; no code yet |
-| INK-68 | Client-server transport and whether virtual actors on Proto.Actor fit | Designed: ADR 0067; keep HTTP and SSE, no cluster now, revisit triggers; Kotlin library dead since 2020; three questions open, no code yet |
+| INK-68 | Client-server transport and whether virtual actors on Proto.Actor fit | Designed: ADR 0067; a WebSocket session channel with own activations for several devices per profile, no cluster now, revisit triggers; Kotlin library dead since 2020; three questions open, no code yet |
 | INK-40 | AgentInk desktop (Tauri 2) and containerized hub for k3d, K3s and Kubernetes | A requirements draft: DuckDB stays embedded in `agentinkd`, one live writer per data directory |
 | Windows | A working desktop release | The hub lacks Windows IPC; today only a build target |
 

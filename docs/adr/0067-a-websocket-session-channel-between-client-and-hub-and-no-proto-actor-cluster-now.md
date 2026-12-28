@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-28
 ---
 
-# 0067 — Keep HTTP and SSE between client and hub, and do not adopt a Proto.Actor cluster now
+# 0067 — A WebSocket session channel between client and hub, and no Proto.Actor cluster now
 
 - **Spec:** [INK-68](../specs/INK-68-client-server-transport-and-virtual-actors-with-proto-actor.md) · **Builds on:** [ADR 0058](0058-hub-stays-the-single-writer-shells-are-clients-local-or-remote.md), [ADR 0061](0061-tablets-host-the-shared-web-ui-and-mobile-keeps-contracts-and-device-bridges.md), [ADR 0062](0062-one-client-core-per-technology-with-thin-platform-layers.md), [ADR 0064](0064-users-and-profiles-are-the-tenancy-boundary-and-a-profile-owns-a-world.md), [ADR 0065](0065-the-local-core-runs-in-the-app-and-a-profile-has-one-home.md), [ADR 0008](0008-contracts-validated-not-generated.md)
 
@@ -15,8 +15,21 @@ holds the whole cluster's authority through one shared secret, and our state (ev
 is pinned to one machine, while ADR 0065 already gives each profile one explicit home.
 
 ## Decision
-1. **Between client and hub the transport stays HTTP/JSON with SSE**, hardened as INK-55 plans: per-device tokens, TLS,
-   SSE event ids and a replay window. The shell proxies it for the web UI.
+1. **Between client core and hub there is a WebSocket session channel** (`/v1/session`, subprotocol `agentink.v1`, JSON messages), as
+   Codex and Orca use WebSocket for live traffic (owner decision, 2026-12-28). It carries `hello` (client kind, device, profile,
+   resume cursor), `command` (with the expected version), `event` (with an id), `ack`, `ping` and close codes. **The existing
+   `/v1` REST routes stay HTTP request and response** and move to the channel only when a route needs ordering or a stream.
+   The web UI keeps its loopback HTTP and SSE to the shell for now (no change to `sse-worker.js`, `realtime.js` or the CSP);
+   the shell core holds the channel to the hub and feeds the UI. Moving the UI itself to WebSocket is a later step.
+   - **Auth:** a per-device token (kind `client`, ADR 0058) in the `Authorization` header or the subprotocol, never in the URL or a
+     log. Off loopback the hub refuses to listen without TLS and tokens, as Codex refuses an unauthenticated non-loopback socket.
+     The `Origin` is checked (cross-site WebSocket hijacking), the Host guard stays, revoking a device closes its sockets.
+   - **Resume:** `hello` carries the last event id; the hub replays from `events.jsonl` within the replay window, otherwise it tells the
+     client to refetch projections. This answers INK-55 Q4 over the channel (SSE `Last-Event-ID` stays for the browser path).
+   - **Limits:** message size limit, heartbeat ping, bounded send queue; a slow device is dropped and resumes from its cursor.
+   - **Library:** `github.com/coder/websocket` (context support, `OriginPatterns`, subprotocols, custom `HTTPClient` for dialling a
+     Unix socket, read limit, ping) is the candidate; its licence is checked and an `ACKNOWLEDGMENTS.md` entry added when it is
+     first used. This ADR is the decision record for that dependency.
 2. **No Proto.Actor cluster, no virtual actors, no Kotlin actor library now.**
 3. **We build the actor idea ourselves, small, because the need is several devices on one profile at once** (PC and tablet). Inside the
    hub each profile and each mission is an identity-addressed *activation* with one mailbox, on the per-profile runtime registry
@@ -35,14 +48,16 @@ is pinned to one machine, while ADR 0065 already gives each profile one explicit
 - **Claude Code:** source not public; the changelog shows `claude remote-control` serving a session to mobile apps and to several devices.
 
 ## Consequences
-- No new dependency and no second description language; the web UI path is unchanged.
+- One new dependency (a WebSocket library) and no second description language; JSON Schema contracts stay (ADR 0008) and gain a `session` message schema with examples. The web UI path is unchanged at first.
 - We write and test the activation layer ourselves (mailbox, expected version, fan-out, replay). Two devices editing offline and merging later is not solved here and needs its own spec.
-- A WebSocket transport, as Codex and Orca use, stays an option if SSE with POST proves too thin for live terminals; not decided here.
+- The channel replaces the plan of SSE ids for devices only; browsers keep SSE with `Last-Event-ID`, so the hub serves both from one event source.
+- Two transports (SSE for the browser, WebSocket for the client core) mean two places to test resume; a shared replay function keeps them equal.
 - We give up location transparency and automatic failover, which ADR 0065 already declined for profiles.
-- Real-time features that gRPC streaming would ease must be met by SSE with replay; if that fails in tablet trials, Option B is the next step, not C.
+- Real-time features that gRPC streaming would ease are met by the WebSocket channel with replay; if that fails in tablet trials, Option B is the next step, not C.
 - The two Proto.Actor clones stay outside the repository as read-only references.
 
 ## Alternatives considered
+- **HTTP and SSE only (the earlier form of this ADR):** no new dependency, but a one-way stream plus POST makes ordered commands, acknowledgements and resume awkward for several devices; replaced by the channel above.
 - **Proto.Actor cluster with gRPC (proposal):** deferred, see Context and the revisit triggers.
 - **gRPC streams without actors:** typed, but a second description language, 234 routes to translate and gRPC-web for the UI.
 - **GoAkt or Hollywood instead of our own layer:** possible behind the same port; not chosen now because the need is one mailbox and a fan-out over our event log, and neither was built or measured here.

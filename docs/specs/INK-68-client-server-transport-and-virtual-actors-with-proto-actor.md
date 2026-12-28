@@ -23,7 +23,7 @@ their remote mode (no cloud mode planned), using a **virtual actor** model and a
 0061, 0062, 0064, 0065, INK-55) from the code of both libraries cloned beside the repository (2026-12-28) and a
 measured build probe. Result: **do not adopt the Proto.Actor cluster now**; keep HTTP/JSON with SSE and finish INK-55;
 take the *ideas* that fit (identity-addressed activations per profile) inside the hub; keep the revisit triggers in
-[ADR 0067](../adr/0067-keep-http-and-sse-between-client-and-hub-and-do-not-adopt-a-proto-actor-cluster-now.md).
+[ADR 0067](../adr/0067-a-websocket-session-channel-between-client-and-hub-and-no-proto-actor-cluster-now.md).
 
 ## Findings
 
@@ -43,20 +43,22 @@ take the *ideas* that fit (identity-addressed activations per profile) inside th
 | F12 | **Orca is one runtime, many views.** `OrcaRuntimeService` owns projects, terminals and agents; it runs inside Electron or as the headless `orcad`. The desktop, the web client and the CLI call it over WebSocket, and the web client is the same UI with `window.api` reimplemented over the runtime connection, as our shell proxies `/v1`. The recommended remote path is a private network (Tailscale or LAN); a relay with end-to-end encryption (`mobile-relay-e2ee`) pairs a phone with a host through outbound sockets. | `orca/docs/ARCHITECTURE.md`, `remote-servers.mdx`, `src/main/runtime/mobile-cloud-relay` |
 | F13 | **Neither product uses a distributed actor framework.** Both keep one authoritative process per machine, address work by id (thread, session), order commands through that process, and give each client a replay of what it missed. This is the actor idea without the framework. | F11, F12 |
 | F14 | **Other Go frameworks (documentation only, nothing built).** GoAkt: actors with protobuf messages, cluster mode, TLS between nodes with a shared CA, pub/sub topics, supervision; whether it has virtual actors was not confirmed. Hollywood: a fast in-process engine for game servers, with an event stream and supervision; remoting and cluster were not confirmed. | Context7 docs of both |
+| F16 | **No WebSocket exists in our repository yet.** `go.mod` has no WebSocket library and the hub has no upgrade handler; the UI uses `EventSource` through a SharedWorker (`sse-worker.js`, `realtime.js`). The candidate library `github.com/coder/websocket` offers `Accept` with `OriginPatterns` and subprotocols, `Dial` with a custom `HTTPClient`, `SetReadLimit` (default 32768 bytes), `Ping`; its licence is not checked yet. | `go.mod`, grep of `internal`, `cmd`, `desktop`; Context7 docs of the library |
 | F15 | **The need is several devices on one profile at once** (owner, 2026-12-28). With one home per profile (ADR 0065) this means several clients attached to one authoritative activation, not several writers. Two devices editing offline and merging later is a different, harder problem (merge of two event logs) and is not covered here. | owner message; ADR 0065 |
 
 ## Options
 
 | Option | What it is | Fit |
 |---|---|---|
-| A. HTTP/JSON + SSE (today) | Per-device tokens, TLS, SSE event ids and a replay window (INK-55 Q3, Q4) | Fits the web UI, ADR 0008, 0058 and 0065; no new dependency; work is already planned |
+| A. HTTP/JSON + SSE (today) | Per-device tokens, TLS, SSE event ids and a replay window (INK-55 Q3, Q4) | Fits the web UI and ADR 0008; no new dependency; one-way stream makes ordered commands and acknowledgements awkward for several devices |
+| E. WebSocket session channel + HTTP for REST (chosen) | `/v1/session`, subprotocol `agentink.v1`, hello with resume cursor, commands with expected version, events with ids; token on upgrade, Origin check, TLS off loopback | What Codex and Orca do for live traffic; fits activations (D); one new dependency; the UI keeps SSE through the shell at first |
 | B. gRPC streams, typed protobuf | One bidirectional stream between client core and hub, no actor framework | Better typing and resume, but a second description language, 234 routes to translate and gRPC-web for the UI; benefit small while the shell proxies HTTP anyway |
 | D. Own minimal activations (recommended) | Per-profile and per-mission activation in the hub: one mailbox, ordered commands with an expected version, fan-out to N devices with per-device replay from `events.jsonl` | Fits the single writer, the decider and the event log; no dependency; same shape as Codex and Orca; swappable for a framework later |
 | C. Proto.Actor cluster, virtual actors | Profiles, missions and sessions as grains; clients join as cluster clients | Strong server-side idea, weak fit: shared secret gives full authority (F3), state is pinned (F6), no Kotlin cluster (F1), conflicts with ADR 0065 (F7) |
 
 ## What
 
-1. Record the decision of ADR 0067: **A now**, with revisit triggers for B and C.
+1. Record the decision of ADR 0067: **E (WebSocket session channel) with D (own activations)**, REST stays HTTP, with revisit triggers for B and C.
 2. Build the useful part ourselves, small: identity-addressed **activations** with one mailbox per profile and per mission on the
    per-profile runtime registry (ADR 0064); commands carry an expected version and go through the pure `decide` function;
    events fan out to every attached device with a per-device cursor, and a reconnecting device replays from `events.jsonl`
@@ -97,8 +99,11 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
 1. Write ADR 0067 and the architecture note `client-server-transport.md`; add the two diagrams to the canvas.
 2. INK-55 carries the real work for Option A (tokens, TLS, SSE ids and replay).
 3. In the INK-66 plan step for the per-profile runtime registry, state the activation and mailbox rule from What 2.
-4. Design the activation layer (port, mailbox, expected version, fan-out, replay) in its own plan step; test with two simulated devices and a reconnect.
-5. If the owner chooses Q3-B, add a spike spec with its own gate; otherwise close this spec as a decision record.
+4. Write the session protocol: message envelope, `hello` and resume cursor, `command` with expected version, `event`, `ack`, `ping`, close codes, error model; add `contracts/session.schema.json` with valid and invalid examples (ADR 0008).
+5. Hub endpoint `/v1/session` on `web.sock` and the remote listener; token on upgrade, Origin check, TLS off loopback, size limit, heartbeat, bounded queue; tests with `httptest`.
+6. Client core: a channel client with reconnect, backoff and resume; the shell feeds the UI over the existing SSE path.
+7. Design the activation layer (port, mailbox, expected version, fan-out, replay) in its own plan step; test with two simulated devices and a reconnect.
+8. If the owner chooses Q3-B, add a spike spec with its own gate; otherwise close this spec as a decision record.
 
 ## Gate rows
 
@@ -108,6 +113,7 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
 | G2 | The footprint probe is reproducible from the Log (module, commands, numbers) |
 | G3 | ADR 0067 states the decision, the alternatives and the revisit triggers |
 | G4 | The three diagrams exist as `.mmd` and `.excalidraw` and are merged into `docs/summary/Agentink-Diagrams.excalidraw` |
+| G6 | The channel refuses an upgrade without a token off loopback, with a wrong Origin, and closes when the device is revoked; no token appears in a URL or a log |
 | G5 | A test with two simulated devices on one profile shows ordered commands, a conflict on a stale expected version, and replay after reconnect |
 
 ## Log
@@ -121,3 +127,4 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
   implementation or another framework are both acceptable. Cloned read-only beside the repository: `../codex` (openai/codex, Apache-2.0),
   `../orca` (stablyai/orca, MIT), `../claude-code` (anthropics/claude-code, no licence, no CLI source: read for its changelog only,
   nothing copied). Findings F10 to F15 added; Option D (own minimal activations) is the recommendation.
+- 2026-12-28 — the owner decided to use WebSocket from the start ("od razu użyj WebSocket"). ADR 0067 was renamed to "A WebSocket session channel between client and hub, and no Proto.Actor cluster now"; Option E added; REST stays HTTP; the UI keeps SSE through the shell at first. INK-55 Q4 (resume) is now answered over the channel as well.

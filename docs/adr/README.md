@@ -97,4 +97,4 @@ is green (see `docs/specs/README.md`).
 | [0064](0064-users-and-profiles-are-the-tenancy-boundary-and-a-profile-owns-a-world.md) | Users and profiles are the tenancy boundary; a profile owns a world | proposed |
 | [0065](0065-the-local-core-runs-in-the-app-and-a-profile-has-one-home.md) | The local core runs in the app; a profile has one home | proposed |
 | [0066](0066-speech-is-a-client-capability-behind-a-port-with-system-engines-first.md) | Speech is a client capability behind a port, with system engines first | proposed |
-| [0067](0067-keep-http-and-sse-between-client-and-hub-and-do-not-adopt-a-proto-actor-cluster-now.md) | Keep HTTP and SSE between client and hub; no Proto.Actor cluster now | proposed |
+| [0067](0067-a-websocket-session-channel-between-client-and-hub-and-no-proto-actor-cluster-now.md) | A WebSocket session channel between client and hub; no Proto.Actor cluster now | proposed |

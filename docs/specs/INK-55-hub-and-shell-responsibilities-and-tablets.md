@@ -211,3 +211,4 @@ Order: INK-54, then INK-59 and INK-60 in parallel, then INK-61, INK-62, INK-63.
   documents iOS and Android as experimental; Tauri 2 documents iOS (macOS host only) and Android targets; the
   hub's `GET /v1/events` has no `Last-Event-ID` handling in the current tree.
 - 2026-12-28 — the owner answered Q1–Q5 in chat; Q1 differs from the recommendation because INK-66 adds an offline local core (see ADR 0065).
+- 2026-12-28 — INK-68 / ADR 0067: the owner chose a WebSocket session channel between client core and hub. Q4 (catch-up after suspend) is answered over that channel with a resume cursor in `hello`; SSE `Last-Event-ID` stays for the browser path. Q3 (device tokens) applies to the upgrade.
