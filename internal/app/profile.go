@@ -113,7 +113,6 @@ type ProfileRuntime struct {
 	specflowModule *specflowmodule.Module
 	scanner        *syncworkspace.Scanner
 
-
 	once sync.Once
 	err  error
 }
