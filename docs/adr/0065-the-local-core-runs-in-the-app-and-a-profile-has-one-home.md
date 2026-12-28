@@ -22,8 +22,10 @@ slices are files plus rules.
    engine and queries as the hub, behind the index port. It needs cgo and our own static `libduckdb` for `android_arm64` (NDK; DuckDB calls
    Android support experimental) and `ios_arm64` (Xcode); the Go bindings ship no mobile libraries. The graph extension `duckpgq` is not
    available there, so slices that use it degrade. The index is disposable (ADR 0012), so the cost is build and size, not data risk. A
-   `go list -deps` gate keeps process-spawning packages out. **If the DuckDB spike fails**, SQLite behind the same port is the documented
-   fallback and would be recorded as a new decision.
+   `go list -deps` gate keeps process-spawning packages out. **This choice is experimental** (the owner, 2026-12-28: "w razie błędów zmienimy na SQLite"). If the DuckDB spike or later
+   device runs show build failures, crashes, an unacceptable start time or binary size, or a missing feature we need, the local core
+   switches to SQLite behind the same index port. The switch is **pre-approved**: it needs only a dated Log line in INK-66 and a
+   status note here, not a new ADR.
 3. **Capabilities, not forks.** `GET /v1/status` reports `capabilities` (`missions`, `sandboxes`, `hosts`, `render`); the local core
    reports `false` for what it cannot do and the UI hides it. Missions on a device wait for a future API runtime.
 4. **A profile has one home** (`profile.json: home`): an instance or a device. Only the home writes. The desktop's private hub and
@@ -49,5 +51,5 @@ slices are files plus rules.
 - **Multi-writer merge by event id:** attractive for sync, but needs conflict rules for each event type and subject revision, and breaks the single-writer guarantees that missions rely on.
 - **Reimplement the domain in Kotlin:** duplicates logic against ADR 0062 and doubles every future change.
 - **A local daemon on Android:** impossible on iOS, and fragile under background limits on Android.
-- **SQLite instead of DuckDB on devices (the recommended option of INK-66 Q6, not chosen):** no cgo build of a big engine and a smaller binary, but a second SQL dialect and index code to maintain; kept as the fallback if the DuckDB spike fails.
+- **SQLite instead of DuckDB on devices (the recommended option of INK-66 Q6, not chosen):** no cgo build of a big engine and a smaller binary, but a second SQL dialect and index code to maintain; the pre-approved fallback while the DuckDB choice stays experimental.
 - **Local-only offline profiles with no way back:** simplest, but loses the tablet user's work when they move to a hub.

@@ -68,7 +68,7 @@ flowchart LR
 |---|---|
 | A profile has exactly one home; only the home writes | keeps ADR 0058's single writer, per profile |
 | Scope is the directory plus a `Scope` value, never a global path | isolation by construction, tested from slice one |
-| The local core imports no subprocess package; its index is DuckDB built for Android and iOS (spike first, SQLite is the fallback) | it must build for Android and iOS and stay disposable (ADR 0012) |
+| The local core imports no subprocess package; its index is DuckDB built for Android and iOS (experimental; SQLite is the pre-approved fallback) | it must build for Android and iOS and stay disposable (ADR 0012) |
 | `capabilities` in `/v1/status` decide what the UI shows | one UI for hub and device (ADR 0061) |
 | No profile header means the user's default profile | old clients keep working |
 | "Workspace" means a project's working files, not a level; the name is reserved for "several workspaces per profile" later | the owner's reservation; `Scope` can grow a field |

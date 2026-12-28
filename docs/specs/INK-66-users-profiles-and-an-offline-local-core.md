@@ -94,7 +94,7 @@ active choice, preview as a throw-away instance, explicit import) stay as design
 - ADR 0012: DuckDB stays a disposable index; a profile's source of truth is its `events.jsonl` and markdown files.
 - ADR 0003 provenance, ADR 0055 (GPUI and Tauri are not touched), ADR 0062 (one core per technology, no Kotlin copy of the logic).
 - No sandbox, OpenShell or Docker dependency and no subprocess in the local core; the capability flag hides those features.
-- The local core's DuckDB is a **disposable index** (ADR 0012): it is rebuilt from `events.jsonl` and the markdown, so a failed or slow mobile build never endangers data. If the DuckDB spike (G5) fails, SQLite behind the same index port is the documented fallback; that would be a new decision, not a silent switch.
+- The local core's DuckDB is a **disposable index** (ADR 0012): it is rebuilt from `events.jsonl` and the markdown, so a failed or slow mobile build never endangers data. The choice is **experimental**: on build failures, crashes or unacceptable start time or size, the owner has pre-approved switching to SQLite behind the same index port ("w razie błędów zmienimy na SQLite", 2026-12-28); the switch is recorded as a dated Log line and a status note in ADR 0065.
 - Security: a user can never address another user's profile; tokens never reach JavaScript (ADR 0058); credentials stay per instance.
 - Handwriting is data, never an instruction.
 
@@ -201,3 +201,4 @@ profile may later have several workspaces. Consequences of Q6-B are written into
   recommended option and described the model: instance, users, profiles with a world and the whole domain.
 - 2026-12-28 — compared with INK-49 (named profiles per OS user, ADR 0043, not built): its profile is an *instance* here; added *Relation to INK-49*, Q8 (rename INK-49's concept to "instance", recommended) and a terminology note in INK-49, ADR 0043 and `profiles.md`.
 - 2026-12-28 — the owner answered Clarify in chat: Q1–Q5, Q7, Q8 as recommended; Q6 = DuckDB built for mobile (not SQLite); Q9 (workspace) = no new level, name reserved for "several workspaces per profile" later. The no-cgo, no-DuckDB wording of the local core was replaced (spec, ADR 0065, diagrams); a DuckDB spike gate was added (G5).
+- 2026-12-28 — the owner marked DuckDB on mobile as **experimental** and pre-approved the fallback: on errors the local core moves to SQLite behind the same index port. Triggers: build failure, crash, start time or binary size over the accepted limit, a needed feature missing. The switch needs only a Log line here and a status note in ADR 0065.
