@@ -258,9 +258,11 @@ func TestEventLog_ConcurrentAppendsStayWhole(t *testing.T) {
 	}
 }
 
+// Not parallel on purpose: NewID shares one monotonic generator, and a parallel test
+// that calls it with another timestamp between a and b would reset its entropy.
+//
+//nolint:paralleltest // see above
 func TestNewID_IsSortableUppercaseULID(t *testing.T) {
-	t.Parallel()
-
 	now := time.Now()
 	a := eventlog.NewID(now)
 	b := eventlog.NewID(now)
