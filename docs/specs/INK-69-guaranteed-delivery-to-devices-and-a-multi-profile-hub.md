@@ -170,9 +170,48 @@ profile's world from its last selection (Clarify Q13).
 7. **Limits**: the moves are renames, so they need one filesystem (a split mount stops with a message; no copy fallback). A newer layout than the
    binary understands is refused, as `CheckVersions` does for events.
 
-Path inventory to classify in slice M1 (found by grepping `DataDir`; the slice completes it): `projects/` (profile), `hub.duckdb` (left in place,
-disposable, never read again), `decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, scout reports, activity logs, `render/`, pages
-and attachments (profile), `workflows/` (profile, Q12 = B), `scout-equipment.json`, `steward.json`, `hosts/`, `hooks/` (instance), `dav/` (instance until step d).
+#### Path inventory (slice M1, `internal/platform/migrate.Inventory`)
+
+Found by grepping every use of `DataDir` (and `cfg.DataDir` passed on as `dataDir`) across the repository at HEAD `917f821`. Paths are relative to the
+data directory. "Profile" paths move to `users/<user>/profiles/<profile>/<path>`, "instance" paths to `instance/<path>`; the rest stay.
+
+| Path | Writer | Class | Destination or rule |
+|---|---|---|---|
+| `projects/<slug>/` (`events.jsonl`, `pages/`, markdown) | `eventlog.Store`, `renderpage` | profile | `profiles/default/projects/<slug>`, one rename per project; a child whose name is not a slug, or a file, is left in place and reported |
+| `projects/hub/` | `eventlog.Store` (devices, hosts, world selections) | instance | `instance/projects/hub`, whole (Q8 = A; splitting the log in two stays a later option, Q8 = B) |
+| `projects/` itself | | cleanup | removed once empty, before `layout.json` is written |
+| `decision-graph.jsonl`, `business-reports.jsonl` | `app/knowledge.go` | profile | `profiles/default/` |
+| `orders.json` | `app/orders.go` | profile | `profiles/default/` |
+| `scouts/` (reports, sandbox labs) | `scout/domain`, `scout/manage` | profile | `profiles/default/scouts` |
+| `missions/` (default mission workspaces) | `agents/dispatchmission` | profile | `profiles/default/missions` |
+| `attachments/` | `app/workspace` | profile | `profiles/default/attachments` |
+| `activity/<mission>/` | `platform/activitylog` | profile | `profiles/default/activity` |
+| `workflows/` | `app/app.go` `WorkflowDir`, `cli/spec` sync | profile (Q12 = B) | `profiles/default/workflows`; `agentink-cli spec sync` reads `<data>/workflows` today and must follow (slice H) |
+| `scout-equipment.json`, `steward.json` | `openAuxiliaryVaults` | instance (Q11 = A) | `instance/` |
+| `hosts/` (`links/<host>/link.json`, relay branches) | `app/hosts.go`, `app/branches.go` | instance, **unsure** | `instance/hosts`; the registry is the instance's, per-profile link state is not split in this step |
+| `hooks/` (`claude-settings.json`, pi extension, hook transcript state) | `app/hooks.go`, `hookprovider` | instance | `instance/hooks`; the files hold absolute paths that the hub rewrites at every start |
+| `dav/` | `app/app.go` WebDAV share | instance (until step d) | `instance/dav` |
+| `profiles.json`, `skills.json` | `config` defaults for `ProfilesFile`, `SkillsFile` | instance | `instance/` (agent-profile catalogs, not tenancy profiles); an explicit `--profiles-file` path elsewhere is not touched |
+| `hub.duckdb`, `hub.duckdb.wal` | `duckindex` | disposable | left in place, never read again (ADR 0012); the profile builds `index.duckdb` |
+| `render/` | Typst render directory | disposable | left in place (cache) |
+| `inkd.lock`, `agentink.sock` | `lockData`, `config` socket fallback | runtime | left in place; the socket sits in the data directory only when `XDG_RUNTIME_DIR` is unset |
+| `host/` | `internal/daemon` (identity, spool, ledger, missions, questions) | foreign, **unsure** | never moved: state of the remote-host daemon, which runs with a data directory of its own |
+| `instance/`, `users/` | `tenancy` | new layout | already in place (the session log is written under `users/` today) |
+| anything else | | **unknown** | left in place, reported as a warning, covered by the whole-directory backup |
+
+Unknowns found while grepping, for the owner: (1) `hosts/` mixes the host registry (instance) with relay state that is about a profile's projects; (2) `host/` and
+the daemon's own `projects/` root would be mistaken for the hub's old layout if a remote-host daemon shared a data directory with a hub (it should not; Q16);
+(3) `workflows/` is read by the CLI from `<data>/workflows`, so the CLI needs the profile path (a `--profile` flag) after the move; (4) the `workDir: cfg.DataDir`
+of the steward, orders and knowledge CLI subprocesses is a working directory, not a store, and is not moved; (5) paths given by flags
+(`--profiles-file`, `--skills-file`, `--socket`) may point outside the data directory and are never touched.
+
+The detector (`migrate.Build`): `projects/` present and `instance/layout.json` absent or `{"version":1}` is **old**; version 2 and no `projects/` is **new**; neither
+`projects/` nor a layout file is **fresh** (nothing to do); version 2 with `projects/` still there is **mixed** and stops (`ErrMixedLayout`), a version above 2 is refused
+(`ErrNewerLayout`), a destination that already exists beside its source is a **conflict** and stops (`ErrConflict`), a move across filesystems stops
+(`ErrCrossDevice`), `projects/` as a link is refused. Symbolic links are never followed: a linked project or file is sized as the link, moved as a link and warned about.
+Per item the state is `pending` (source present, destination absent), `done` (the reverse, so a rerun skips it) or `conflict`. The plan also reports the size of the
+whole data directory and the free space for the backup (Q7 = B). `migrate.DeriveWorld` takes the default profile's world from the last `WorldSelected` event of the old
+`hub` log, by the same rule as `worlds.Selection` (latest `at` wins, a tie goes to the later line, an invalid event is skipped), else the configured default (Q13).
 
 ## Constraints
 
@@ -273,6 +312,18 @@ Każde zdarzenie kanału to osobny zapis z fsync, więc zaległość 10 000 zdar
 - **A (zalecane):** tak, dopiero gdy pomiar na prawdziwym sprzęcie pokaże problem; `Emit` przyjmie paczkę zdarzeń, jeden `Append` na paczkę (nowa operacja w `eventlog.Log`: wiele linii, jeden fsync).
 - B: zostawić jeden zapis na zdarzenie (proste, wolne przy dużej zaległości).
 
+### Q16. Czy demon zdalnego hosta może dzielić katalog danych z hubem? *(do decyzji; pytanie z M1)*
+- **A (zalecane):** nie: `host/` i jego `projects/` należą do demona, który ma własny katalog danych; detektor traktuje `host/` jako obcy i nigdy go nie rusza.
+- B: tak, na jednej maszynie; wtedy detektor musi rozpoznać `projects/` demona (po `host/identity.json`) i go nie migrować.
+
+### Q17. `workflows/`: przenieść czy skopiować przy migracji? *(do decyzji; pytanie z M1)*
+- **A (zalecane):** przenieść (zmiana nazwy), bo migracja nie ma zapasowej ścieżki kopiowania, a nowy profil i tak startuje z domyślnymi; `agentink-cli spec sync` dostaje ścieżkę profilu.
+- B: skopiować, stary katalog zostaje (więcej miejsca, dwa źródła prawdy).
+
+### Q18. Co z `hosts/` (rejestr maszyn i stan przekaźnika gałęzi)? *(do decyzji; pytanie z M1)*
+- **A (zalecane):** całość do `instance/hosts` w tym kroku; podział stanu przekaźnika per profil dopiero przy kroku (d).
+- B: rozdzielić teraz: `hosts/links` do instancji, stan gałęzi do profilu.
+
 ## Plan
 
 Three tracks that can run in parallel; each slice is TDD-sized (test first, one commit, `just gate`; `just race` for D4 to D6 and H3 to H8).
@@ -309,7 +360,7 @@ does not mean order inside a track beyond the stated prerequisites.
 
 | # | Slice | Depends on | Proof |
 |---|---|---|---|
-| M1 | Layout version, detector and planner (pure): path inventory, plan, `agentink-cli instance migrate --dry-run` | none | plans for a fixture of the old layout and of a new one; unknown newer version refused |
+| M1 | Layout version, detector and planner (pure): path inventory, plan, world derivation; `agentink-cli instance migrate --dry-run` wires the plan to the CLI in M3 | none | **Built** in `internal/platform/migrate` (plans for the old layout, the new one, an empty one, conflicts, symlinks; newer version refused); the CLI flag follows with M3 |
 | M2 | Lock, journal and backup: `filelock.Try` on `migrate.lock`, `migration.json`, the pre-migration backup of the whole data directory (Q7 = B), free-space check for it | M1 | two processes: one wins, one exits at once; backup checksum verified |
 | M3 | Execute: idempotent renames with the journal, `profile.json`, `layout.json` last, `--rollback` | M2, H1 | kill after each journal state and rerun: same result; conflict stops; rollback restores byte for byte |
 | M4 | Automatic at hub start (`AGENTINK_AUTO_MIGRATE`, default on; off refuses); e2e on a copy of a real data directory | M3, H2a | G11 and G12 |
@@ -352,3 +403,4 @@ H2 and H3); INK-66 keeps steps 6 to 9. INK-68's idle sweeper and per-user token 
 - 2026-12-28 — the owner answered Clarify Q5 to Q13 in chat: Q5, Q9, Q10, Q11, Q13 as recommended; Q6 A (15 minutes; the owner asked why SSE is counted and not WebSockets: the web UI stays on SSE to the shell per ADR 0067, the WebSocket channel is the client core's, and the idle rule counts every live consumer); **Q7 = B** (backup of the whole data directory); Q8 A, with the note to keep B (split the `hub` log in two) as a later option; **Q12 = B** (workflow library per profile from the start, copied at migration). Classification of `workflowLib` and slice M2 updated; ADR 0070 and the architecture note follow.
 - 2026-12-28 — **D1 done** (branch `feat/ink-69-delivery`, tests first). `eventlog.Store.ReadAfter(project, anchorID, hint, fn)` streams the envelopes after an anchor in file order with the byte offset after each line (the hint to save with the new anchor); it never loads the file whole and never compares ids (a test returns out-of-order ids after the anchor). The hint is used only when the line that ends at it holds the anchor, else the read scans from the start; a log without the anchor returns `ErrAnchorNotFound` and calls `fn` for nothing. A last line without a newline is skipped and reported (`Truncated`), even if it happens to parse, because `Open` would cut it later. `ReadAllAfter(cursors, fn)` visits the projects in slug order and rescans a project whose anchor is missing (`Rescanned`). Measured on a 100k-event log (i5-10310U, `BenchmarkReadAfter_100kLog`): **0.27 ms** with a valid hint, **88 ms** scanning to the anchor without one (the lines before the anchor are matched by their leading id, not parsed). Note for the plan: the spec's D3 to D6 are built together as "replace the bridge" (see the next Log lines), so the numbering below follows what shipped.
 - 2026-12-28 — **D2 to D6 done together** (the code is one mechanism; commits split below). D2: `session/cursor.json` (`{version, channel_head, projects{slug:{id,offset}}}`, `atomicfile.Write`, anchor id and not an id threshold); missing, corrupt, wrong version, invalid slug or negative offset all mean "rescan every project", and so does a `channel_head` the channel log does not hold. D3: `session.Project(kind, envelope)` / `FeedTypes()` allow-list (deny by default; the projection reads the envelope's `subject` and `rev`, never `data`), the audience stored on each channel event (envelope subject `session/client`; `activation.Event.Audience`, `SubscribeAs(kind)` filtering live events and the replay), `question_asked` added with a contract example; an exhaustive test in `internal/app` reads the inbox domain's `Event*` constants from source and fails when one is neither mapped nor in the deny list. D4: keys (`<name>/<question>/<rev>`) kept by the channel log and checked inside the mailbox, registered only when a line is appended, so a command and the feed for the same answer make one event, and a rejected command cannot hide a later confirmation. D5: the pump (one pass: read after the anchors, append to the channel, then save the cursor; retry with backoff on `ErrMailboxFull`; catch-up on runtime open before the first subscriber; a failed pass is retried after `RetryAfter`). D6: `internal/app/session_bridge.go` deleted (the 256-slot queue, its worker, the drain and the `channel:` actor skip are gone); the bus reaction `session.feed.doorbell` calls `Hub.Wake`, a capacity-one coalescing doorbell owned by the hub, and the app rings it once at start; `AGENTINK_SESSION_BRIDGE` keeps its meaning (off: no feed goroutine, no cursor file). Tests: crash between the channel append and the cursor save (cursor file restored to the old one), cursor missing or corrupt or wrong schema or pointing nowhere, rotated project log, torn tail delivered once when complete, full mailbox with a stalled command (300 events, none lost), concurrent rings and publishes, duplicate fact twice, command then feed, close saves a checkpoint and is idempotent, a wake of a profile without a feed opens nothing. G2 was run with 300 events, not 10,000: every channel append is fsynced and takes about 15 ms on the test host under `-race` (an all-in fsync cost of 150 s for 10,000); the logic does not depend on the count. Still open: the per-profile feed (H7), D7 (the device-side test of `question_asked` end to end), the `question_asked` row in the contract (the schema is generic: only the example was added).
+- 2026-12-28 — slice M1 built on `feat/ink-69-migration-m1` (`internal/platform/migrate`, no wiring): path inventory from a grep of every `DataDir` use (table in section D), a pure `Build(Snapshot, Scope)` planner and a thin `Scan`, layout detection (old, new, fresh; mixed, newer, conflict, cross-device and linked `projects/` stop), size and free space for the whole-directory backup, and `DeriveWorld` / `WorldFromLog` for Q13. Nothing moves yet (M3). Open points added as Q16 to Q18 (numbered Q14 to Q16 on the branch, renumbered at the merge).
