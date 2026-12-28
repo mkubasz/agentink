@@ -36,9 +36,13 @@ type pump struct {
 	log    *fileLog
 	logger *slog.Logger
 
-	mu    sync.Mutex // one pass at a time; guards st and dirty
+	mu    sync.Mutex // one pass at a time; guards st, dirty and baseline
 	st    cursorState
 	dirty bool
+	// baseline is true on the very first start of the feed (no cursor.json and an empty channel
+	// log, Clarify Q14): the first pass moves every anchor to the end of its log and announces
+	// nothing, because a device gets the history through `refetch`.
+	baseline bool
 }
 
 func newPump(src FeedSource, cursorPath string, act *activation.Activation, dec *decider, log *fileLog, logger *slog.Logger) (*pump, error) {
@@ -57,6 +61,13 @@ func newPump(src FeedSource, cursorPath string, act *activation.Activation, dec 
 		if !held {
 			how = loadRescan
 		}
+	}
+
+	// The first start of the feed: nothing was ever announced and nothing remembered. A missing
+	// file next to a channel log that holds events is not a first start (the cursor was lost):
+	// that rescans, and the keys make it safe.
+	if how == loadMissing && log.lastID() == "" {
+		p.baseline = true
 	}
 
 	if how == loadRescan {
@@ -78,7 +89,7 @@ func (p *pump) pass(ctx context.Context) error {
 	defer p.mu.Unlock()
 
 	_, err := p.src.ReadAllAfter(p.st.Projects, func(e eventlog.Envelope, end int64) error {
-		if proj, ok := projectAll(e); ok {
+		if proj, ok := projectAll(e); ok && !p.baseline {
 			if err := p.announce(ctx, proj); err != nil {
 				return err
 			}
@@ -92,6 +103,14 @@ func (p *pump) pass(ctx context.Context) error {
 
 		return nil
 	})
+
+	// The baseline ends with a pass that read everything; the cursor is saved even when no
+	// project exists yet, so a restart is not a first start again and skips nothing that comes
+	// later.
+	if p.baseline && err == nil {
+		p.baseline = false
+		p.dirty = true
+	}
 
 	return errors.Join(err, p.saveLocked())
 }

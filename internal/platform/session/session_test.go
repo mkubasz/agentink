@@ -577,3 +577,54 @@ func TestSession_StampReachesTheSliceOnlyWhenTrue(t *testing.T) {
 		t.Fatalf("slice calls = %+v, want the stamp set on the third only", r.ans.calls)
 	}
 }
+
+// INK-68 client Q9: the welcome names the head of the log, so a device that starts from nothing
+// (or refetches) can adopt it and does not refetch again at every reconnect.
+func TestSession_WelcomeCarriesTheHeadOfTheLog(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, nil, nil)
+	c, w := r.open(tokIpad, "ipad", "")
+
+	if _, has := w["head"]; has {
+		t.Fatalf("an empty log has no head: %v", w)
+	}
+
+	c.send(answer("c1", "q1", nil))
+	_ = c.next(typeAck)
+	last := c.next("event").str("id")
+
+	_, w = r.open(tokPC, "pc", "")
+	if w.str("replay") != "none" || w.str("head") != last {
+		t.Fatalf("welcome = %v, want replay none and head %s", w, last)
+	}
+
+	_, w = r.open(tokPC, "pc", "01ARZ3NDEKTSV4RRFFQ69G5FAV")
+	if w.str("replay") != "refetch" || w.str("head") != last {
+		t.Fatalf("welcome = %v, want replay refetch and head %s", w, last)
+	}
+}
+
+// INK-68 client Q8/Q9: a command resent with the same id (after a lost ack, on a new connection of
+// the same device) returns the first ack and has no second effect.
+func TestSession_AResentCommandIdReturnsTheFirstAckAndRunsOnce(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, nil, nil)
+	c, _ := r.open(tokIpad, "ipad", "")
+
+	c.send(answer("c1", "q1", nil))
+	first := c.next(typeAck)
+
+	c2, _ := r.open(tokIpad, "ipad", "")
+	c2.send(answer("c1", "q1", nil))
+
+	again := c2.next(typeAck)
+	if again.str("status") != accepted || again.str("id") != "c1" || again["version"] != first["version"] {
+		t.Fatalf("first %v, again %v", first, again)
+	}
+
+	if n := r.ans.callCount(); n != 1 {
+		t.Fatalf("the inbox slice ran %d times, want 1", n)
+	}
+}

@@ -171,7 +171,7 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
-func TestApp_AnAnswerGivenWhileTheBridgeWasOffIsAnnouncedAtTheNextStart(t *testing.T) {
+func TestApp_AnAnswerGivenWhileTheBridgeWasOffIsHistoryAndOnlyNewFactsAreAnnounced(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -188,8 +188,8 @@ func TestApp_AnAnswerGivenWhileTheBridgeWasOffIsAnnouncedAtTheNextStart(t *testi
 		t.Fatal(err)
 	}
 
-	// With the bridge on, the catch-up at start reads the log after the (absent) cursor: nothing is
-	// lost by having been down, which the old at-most-once reaction could not do.
+	// The first start of the feed (no cursor, an empty channel log, INK-69 Q14 = A) passes over that
+	// history: a device gets it through refetch. A fact made after the start is announced.
 	after, err := app.New(config.Config{DataDir: dir, RenderOff: true, SessionBridge: "on"}, "test", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -197,10 +197,25 @@ func TestApp_AnAnswerGivenWhileTheBridgeWasOffIsAnnouncedAtTheNextStart(t *testi
 
 	t.Cleanup(func() { _ = after.Close() })
 
-	deadline := time.Now().Add(20 * time.Second)
+	var asked api.AskResponse
+
+	doJSONRequest(t, after.Handler(), http.MethodPost, "/v1/questions",
+		`{"project":"demo","question":{"kind":"decision","title":"Ship it too?","options":[{"key":"A","label":"yes"},{"key":"B","label":"no"}]}}`,
+		http.StatusCreated, &asked)
+
+	answerOverREST(t, after, asked, "words")
+
+	deadline := time.Now().Add(time.Minute)
 
 	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(sessionLog(after)); err == nil && strings.Count(string(b), "answer_recorded") == 1 && strings.Count(string(b), "question_asked") == 1 {
+		if b, err := os.ReadFile(sessionLog(after)); err == nil && strings.Count(string(b), "answer_recorded") >= 1 && strings.Count(string(b), "question_asked") >= 1 {
+			time.Sleep(300 * time.Millisecond) // the history would land here
+
+			b, _ = os.ReadFile(sessionLog(after))
+			if strings.Count(string(b), "answer_recorded") != 1 || strings.Count(string(b), "question_asked") != 1 {
+				t.Fatalf("the history was announced or an event doubled:\n%s", b)
+			}
+
 			if strings.Contains(string(b), "words") {
 				t.Fatal("the channel log carries the owner's words")
 			}
@@ -211,5 +226,5 @@ func TestApp_AnAnswerGivenWhileTheBridgeWasOffIsAnnouncedAtTheNextStart(t *testi
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	t.Fatal("the answer given while the bridge was off was not announced at start")
+	t.Fatal("the answer given after the start was not announced")
 }

@@ -33,6 +33,7 @@ var (
 const (
 	defaultMailbox    = 256
 	defaultSubscriber = 64
+	defaultDedupe     = 1024
 )
 
 // Event is one event of the identity's log. ID is a ULID and the replay cursor.
@@ -146,6 +147,14 @@ func WithSubscriberBuffer(n int) Option {
 	return func(a *Activation) { a.subBuffer = max(n, 1) }
 }
 
+// WithDedupWindow sets how many accepted commands the activation remembers, for all its devices
+// together (the oldest is forgotten first). A command whose device and id were accepted inside the
+// window is not run again: its first ack is returned. The default is 1024. The memory is kept in
+// process; after a restart the window is empty.
+func WithDedupWindow(n int) Option {
+	return func(a *Activation) { a.dedupeSize = max(n, 1) }
+}
+
 // WithEffect sets the [Effect] of accepted commands.
 func WithEffect(fn Effect) Option {
 	return func(a *Activation) { a.effect = fn }
@@ -160,6 +169,7 @@ type Activation struct {
 
 	mailboxSize int
 	subBuffer   int
+	dedupeSize  int
 	mailbox     chan request
 
 	ctx       context.Context //nolint:containedctx // the activation's own lifetime, cancelled by Close
@@ -168,8 +178,13 @@ type Activation struct {
 	done      chan struct{}
 	closeOnce sync.Once
 
-	// version belongs to the run goroutine.
+	// version, last and the dedupe memory belong to the run goroutine. last is the id of the
+	// newest event of the log.
 	version uint64
+	last    string
+	seen    map[dedupeKey]seenCommand
+	seenQ   []dedupeKey // oldest first, a ring of dedupeSize entries
+	seenAt  int
 
 	mu   sync.Mutex
 	subs map[*Subscription]struct{}
@@ -181,6 +196,14 @@ type request struct {
 	cmd   *Command
 	reply chan outcome
 	sub   *subscribeRequest
+}
+
+// dedupeKey names a command by the device that sent it and its id.
+type dedupeKey struct{ device, id string }
+
+type seenCommand struct {
+	name string
+	ack  Ack
 }
 
 type outcome struct {
@@ -205,6 +228,8 @@ func New(ctx context.Context, id string, log Log, decide Decide, opts ...Option)
 		decide:      decide,
 		mailboxSize: defaultMailbox,
 		subBuffer:   defaultSubscriber,
+		dedupeSize:  defaultDedupe,
+		seen:        map[dedupeKey]seenCommand{},
 		stop:        make(chan struct{}),
 		done:        make(chan struct{}),
 		subs:        map[*Subscription]struct{}{},
@@ -220,6 +245,11 @@ func New(ctx context.Context, id string, log Log, decide Decide, opts ...Option)
 	}
 
 	a.version = uint64(len(existing))
+
+	if len(existing) > 0 {
+		a.last = existing[len(existing)-1].ID
+	}
+
 	a.mailbox = make(chan request, a.mailboxSize)
 	a.ctx, a.cancel = context.WithCancel(context.WithoutCancel(ctx))
 
@@ -350,12 +380,17 @@ func (a *Activation) appendEmitted(events []Event) error {
 	}
 
 	a.version += uint64(len(events))
+	a.last = events[len(events)-1].ID
 	a.fanOut(events)
 
 	return nil
 }
 
 func (a *Activation) apply(cmd Command) (Ack, error) {
+	if first, ok := a.replayed(cmd); ok {
+		return first, nil
+	}
+
 	ack := Ack{ID: cmd.ID, Version: a.version}
 
 	if cmd.ExpectedVersion != nil && *cmd.ExpectedVersion != a.version {
@@ -400,13 +435,58 @@ func (a *Activation) apply(cmd Command) (Ack, error) {
 		}
 
 		a.version += uint64(len(events))
+		a.last = events[len(events)-1].ID
 		a.fanOut(events)
 	}
 
 	ack.Status = StatusAccepted
 	ack.Version = a.version
+	a.remember(cmd, ack)
 
 	return ack, nil
+}
+
+// replayed returns the first ack of a command the activation already accepted (same device, same
+// id): a resend after a lost ack runs nothing a second time. An id reused for a different command
+// name is refused rather than answered with the other command's ack.
+func (a *Activation) replayed(cmd Command) (Ack, bool) {
+	if cmd.ID == "" || cmd.Device == "" {
+		return Ack{}, false
+	}
+
+	s, ok := a.seen[dedupeKey{cmd.Device, cmd.ID}]
+	if !ok {
+		return Ack{}, false
+	}
+
+	if s.name != cmd.Name {
+		reused := &ErrorInfo{Code: "command_id_reused", Message: "this command id was used for another command; use a new id"}
+
+		return Ack{ID: cmd.ID, Status: StatusRejected, Version: a.version, Error: reused}, true
+	}
+
+	return s.ack, true
+}
+
+// remember keeps an accepted command's ack for [Activation.replayed]; the oldest entry goes when
+// the window is full. Rejections and conflicts are not kept: they changed nothing, so running the
+// command again is harmless and may now succeed.
+func (a *Activation) remember(cmd Command, ack Ack) {
+	if cmd.ID == "" || cmd.Device == "" {
+		return
+	}
+
+	k := dedupeKey{cmd.Device, cmd.ID}
+
+	if len(a.seenQ) < a.dedupeSize {
+		a.seenQ = append(a.seenQ, k)
+	} else {
+		delete(a.seen, a.seenQ[a.seenAt])
+		a.seenQ[a.seenAt] = k
+		a.seenAt = (a.seenAt + 1) % a.dedupeSize
+	}
+
+	a.seen[k] = seenCommand{name: cmd.Name, ack: ack}
 }
 
 func (a *Activation) attach(req subscribeRequest) (*Subscription, Replay, error) {
@@ -432,6 +512,7 @@ func (a *Activation) attach(req subscribeRequest) (*Subscription, Replay, error)
 		device: req.device,
 		kind:   req.kind,
 		owner:  a,
+		head:   a.last,
 		ch:     make(chan Event, len(missed)+a.subBuffer),
 	}
 
@@ -496,12 +577,18 @@ type Subscription struct {
 	device string
 	kind   string
 	owner  *Activation
+	head   string
 	ch     chan Event
 
 	// closed and err are guarded by owner.mu.
 	closed bool
 	err    error
 }
+
+// Head is the id of the newest event of the log at the moment the device attached, or "" for an
+// empty log. Every event after it reaches the device live, so a device that starts from nothing or
+// refetches can adopt it as its cursor.
+func (s *Subscription) Head() string { return s.head }
 
 // Device is the id the device gave when it subscribed.
 func (s *Subscription) Device() string { return s.device }

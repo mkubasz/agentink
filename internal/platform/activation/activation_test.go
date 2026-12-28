@@ -503,3 +503,120 @@ func TestActivation_EmitAppendsInOrderWithTheCommandsAndFansOut(t *testing.T) {
 		t.Fatalf("ack = %+v", ack)
 	}
 }
+
+func sendAs(t *testing.T, a *activation.Activation, device, id, name string, expected *uint64) activation.Ack {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+
+	ack, err := a.Send(ctx, activation.Command{Device: device, ID: id, Name: name, ExpectedVersion: expected})
+	if err != nil {
+		t.Fatalf("Send(%s): %v", id, err)
+	}
+
+	return ack
+}
+
+func TestDedupe_ARepeatedCommandIdReturnsTheFirstAckAndRunsNothingAgain(t *testing.T) {
+	t.Parallel()
+
+	a, c, log := start(t)
+
+	first := sendAs(t, a, "ipad", "c1", "do", nil)
+	again := sendAs(t, a, "ipad", "c1", "do", nil)
+
+	if first.Status != activation.StatusAccepted || again != first {
+		t.Fatalf("first %+v, again %+v", first, again)
+	}
+
+	if n := c.next.Load(); n != 1 {
+		t.Fatalf("decide ran %d times, want 1", n)
+	}
+
+	if evs, _ := log.ReadAfter(context.Background(), ""); len(evs) != 1 {
+		t.Fatalf("log holds %d events, want 1", len(evs))
+	}
+}
+
+func TestDedupe_IsPerDeviceAndRefusesAnIdReusedForAnotherCommand(t *testing.T) {
+	t.Parallel()
+
+	a, c, _ := start(t)
+
+	sendAs(t, a, "ipad", "c1", "do", nil)
+
+	if ack := sendAs(t, a, "pc", "c1", "do", nil); ack.Status != activation.StatusAccepted || c.next.Load() != 2 {
+		t.Fatalf("another device with the same id must run its own command: %+v", ack)
+	}
+
+	ack := sendAs(t, a, "ipad", "c1", "other", nil)
+	if ack.Status != activation.StatusRejected || ack.Error == nil || ack.Error.Code != "command_id_reused" || c.next.Load() != 2 {
+		t.Fatalf("ack = %+v", ack)
+	}
+}
+
+func TestDedupe_ConflictsAreNotRemembered(t *testing.T) {
+	t.Parallel()
+
+	a, _, _ := start(t)
+
+	stale := uint64(7)
+	if ack := sendAs(t, a, "ipad", "c1", "do", &stale); ack.Status != activation.StatusConflict {
+		t.Fatalf("ack = %+v", ack)
+	}
+
+	// The same id, now with the right expectation, runs.
+	if ack := sendAs(t, a, "ipad", "c1", "do", nil); ack.Status != activation.StatusAccepted {
+		t.Fatalf("ack = %+v", ack)
+	}
+}
+
+func TestDedupe_TheWindowIsBounded(t *testing.T) {
+	t.Parallel()
+
+	a, c, _ := start(t, activation.WithDedupWindow(2))
+
+	for _, id := range []string{"c1", "c2", "c3"} {
+		sendAs(t, a, "ipad", id, "do", nil)
+	}
+
+	sendAs(t, a, "ipad", "c3", "do", nil) // inside the window: no second run
+
+	if c.next.Load() != 3 {
+		t.Fatalf("decide ran %d times, want 3", c.next.Load())
+	}
+
+	sendAs(t, a, "ipad", "c1", "do", nil) // fell out of the window: it runs again
+
+	if c.next.Load() != 4 {
+		t.Fatalf("decide ran %d times, want 4", c.next.Load())
+	}
+}
+
+func TestSubscription_HeadIsTheLastEventOfTheLogAtSubscribeTime(t *testing.T) {
+	t.Parallel()
+
+	a, _, _ := start(t)
+
+	empty, _, err := a.Subscribe(context.Background(), "d0", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if empty.Head() != "" {
+		t.Fatalf("head of an empty log = %q", empty.Head())
+	}
+
+	send(t, a, "one", nil)
+	send(t, a, "two", nil)
+
+	sub, _, err := a.Subscribe(context.Background(), "d1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := fmt.Sprintf("%026d", 2); sub.Head() != want {
+		t.Fatalf("head = %q, want %q", sub.Head(), want)
+	}
+}

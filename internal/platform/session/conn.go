@@ -153,7 +153,7 @@ func (c *conn) run(scope tenancy.Scope) {
 	c.lastSeen.Store(c.hub.cfg.Now().UnixNano())
 	c.writing.Store(true)
 
-	if !c.write(marshal(welcomeOut{Type: typeWelcome, Version: protocolVersion, SessionID: newSessionID(c.hub.cfg.Now()), Profile: scope.Profile, Replay: string(replay)})) {
+	if !c.write(marshal(welcomeOut{Type: typeWelcome, Version: protocolVersion, SessionID: newSessionID(c.hub.cfg.Now()), Profile: scope.Profile, Replay: string(replay), Head: sub.Head()})) {
 		return
 	}
 
