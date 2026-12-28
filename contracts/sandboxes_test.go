@@ -1,10 +1,8 @@
 package contracts_test
 
 import (
-	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -26,24 +24,7 @@ func TestSandboxContracts_Examples(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			valid, _ := filepath.Glob(filepath.Join("examples", filepath.FromSlash(name), "*.json"))
-			invalid, _ := filepath.Glob(filepath.Join("examples", filepath.FromSlash(name), "invalid", "*.json"))
-
-			if len(valid) == 0 || len(invalid) == 0 {
-				t.Fatalf("%s: want at least one valid and one invalid example, got %d/%d", name, len(valid), len(invalid))
-			}
-
-			for _, path := range valid {
-				if err := contracts.Validate(name, readExample(t, path)); err != nil {
-					t.Errorf("%s should be valid: %v", path, err)
-				}
-			}
-
-			for _, path := range invalid {
-				if err := contracts.Validate(name, readExample(t, path)); !errors.Is(err, contracts.ErrInvalid) {
-					t.Errorf("%s should be invalid, got %v", path, err)
-				}
-			}
+			checkExamples(t, name, 1, 1)
 		})
 	}
 }

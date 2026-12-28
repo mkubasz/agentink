@@ -21,25 +21,33 @@ func TestSessionContracts_Examples(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			valid, _ := filepath.Glob(filepath.Join("examples", filepath.FromSlash(name), "*.json"))
-			invalid, _ := filepath.Glob(filepath.Join("examples", filepath.FromSlash(name), "invalid", "*.json"))
-
-			if len(valid) < 7 || len(invalid) < 5 {
-				t.Fatalf("%s: want one valid example per message type (7) and at least 5 invalid, got %d/%d", name, len(valid), len(invalid))
-			}
-
-			for _, path := range valid {
-				if err := contracts.Validate(name, readExample(t, path)); err != nil {
-					t.Errorf("%s should be valid: %v", path, err)
-				}
-			}
-
-			for _, path := range invalid {
-				if err := contracts.Validate(name, readExample(t, path)); !errors.Is(err, contracts.ErrInvalid) {
-					t.Errorf("%s should be invalid, got %v", path, err)
-				}
-			}
+			checkExamples(t, name, 8, 5)
 		})
+	}
+}
+
+// checkExamples validates the valid and invalid examples of one contract under
+// examples/<name>/, requiring at least the given number of each.
+func checkExamples(t *testing.T, name string, minValid, minInvalid int) {
+	t.Helper()
+
+	valid, _ := filepath.Glob(filepath.Join("examples", filepath.FromSlash(name), "*.json"))
+	invalid, _ := filepath.Glob(filepath.Join("examples", filepath.FromSlash(name), "invalid", "*.json"))
+
+	if len(valid) < minValid || len(invalid) < minInvalid {
+		t.Fatalf("%s: want at least %d valid and %d invalid examples, got %d/%d", name, minValid, minInvalid, len(valid), len(invalid))
+	}
+
+	for _, path := range valid {
+		if err := contracts.Validate(name, readExample(t, path)); err != nil {
+			t.Errorf("%s should be valid: %v", path, err)
+		}
+	}
+
+	for _, path := range invalid {
+		if err := contracts.Validate(name, readExample(t, path)); !errors.Is(err, contracts.ErrInvalid) {
+			t.Errorf("%s should be invalid, got %v", path, err)
+		}
 	}
 }
 
