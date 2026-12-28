@@ -94,20 +94,20 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
 - **A (recommended):** no; the single writer and per-profile registry cover our need.
 - B: yes, 2 days: one profile as a grain on `automanaged` with two local nodes, to measure the cost.
 
-### Q4. Where do the session channel's events live? (security-relevant: what replays to a device)
+### Q4. Where do the session channel's events live? (security-relevant: what replays to a device) *(owner: A, 2026-12-28)*
 - **A (recommended, followed):** a log of its own per profile, `<data>/users/<user>/profiles/<profile>/session/events.jsonl`, written with the `eventlog` package (same envelope, ULID ids). Nothing new enters the project logs, the bus replay or `event.schema.json`.
 - B: the project logs. Then every channel event type needs an entry in `event.schema.json` and replays into the bus at start.
 - C: bridge the domain events (missions, inbox) to the channel now. That needs a per-event authorisation rule (what a `client` device may see) and is the next work item.
 
-### Q5. Which command is wired first? (the spec named none)
+### Q5. Which command is wired first? (the spec named none) *(owner: **domain command now**, not `note.add`, 2026-12-28; which one is open)*
 - **A (recommended, followed):** `note.add` with payload `{"text": 1..2000 characters}` and the event `note_added`. It is real (decided by the pure `decide`, ordered, versioned, appended and replayed) but touches no mission, no host file and no launch route, so a `client` token gains nothing it was refused by ADR 0068.
 - B: a mission command. Refused for now: ADR 0068 gives `client` tokens 403 on missions and host files.
 
-### Q6. On which route sets is `/v1/session` served?
+### Q6. On which route sets is `/v1/session` served? *(owner: A, 2026-12-28)*
 - **A (recommended, followed):** the remote listener (bearer required) and `web.sock` (private Unix socket, mode 0600, the shell's own channel). Never on the loopback TCP `web` listener, which has no per-device token.
 - B: remote listener only.
 
-### Q7. How is an oversize frame answered?
+### Q7. How is an oversize frame answered? *(owner: A, 2026-12-28)*
 - **A (recommended, followed):** the application limit is 64 KiB: a larger frame gets `bye too_large`. The library limit is 256 KiB; a frame beyond it cannot be read, so the library closes with WebSocket status 1009 (reason `too_large`) and no `bye` frame.
 - B: only the library limit and close 1009 for all sizes (no `bye`).
 
@@ -170,4 +170,4 @@ Q4 to Q7 (2026-12-28, agent, endpoint work): the recommended option was followed
   heartbeat; the token never appears in the log. Not done: the client core (plan step 6), a bridge from domain events (missions,
   inbox) to the channel (Clarify Q4 C), an idle sweeper for activations (`Registry.CloseIdle` is not called yet), a per-user token
   (ADR 0064 says later), and mounting on the loopback `web` listener (refused on purpose, Clarify Q6).
-
+- 2026-12-28 — the owner answered Clarify Q4 to Q7 in chat: Q4, Q6, Q7 as recommended; **Q5 differs**: the first wired command is a real domain command, not `note.add` (the owner's example was answering an inbox question). That needs a rule for what a `client` token may do over the channel (ADR 0068 Q7: no mission launch or control, no host files) and a decision on the command itself; `note.add` stays as the test command until then.
