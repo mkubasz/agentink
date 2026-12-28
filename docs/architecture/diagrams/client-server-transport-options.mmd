@@ -1,0 +1,8 @@
+flowchart LR
+  ui["Web UI in the WebView"] -->|"HTTP, SSE via shell"| core["Client core: Go in the Wails shell"]
+  core --> A["A. HTTP/JSON + SSE: tokens, TLS, event ids (recommended now)"]
+  core -.-> B["B. gRPC streams, typed protobuf (not now)"]
+  core -.-> C["C. Proto.Actor cluster, virtual actors (not now)"]
+  A --> hub["Hub agentinkd: single writer"]
+  B -.-> hub
+  C -.-> hub
