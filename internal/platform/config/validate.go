@@ -128,7 +128,11 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("config: invalid log format %q: want %q or %q", c.LogFormat, LogFormatText, LogFormatJSON))
 	}
 
-	errs = append(errs, onOffErrors(map[string]string{"obsidian-backup": c.ObsidianBackup, "session-bridge": c.SessionBridge})...)
+	errs = append(errs, onOffErrors(map[string]string{"obsidian-backup": c.ObsidianBackup, "session-bridge": c.SessionBridge, "migrate-on-start": c.MigrateOnStart, "auto-migrate": c.AutoMigrate})...)
+
+	if c.MigrateBackupDir != "" && c.DataDir != "" && pathInside(c.DataDir, c.MigrateBackupDir) {
+		errs = append(errs, fmt.Errorf("config: migrate-backup-dir %q is the data directory or inside it", c.MigrateBackupDir))
+	}
 
 	if c.MaxActiveMissions < 0 {
 		errs = append(errs, fmt.Errorf("config: max-active-missions must be non-negative (got %d)", c.MaxActiveMissions))
@@ -218,4 +222,11 @@ func onOffErrors(settings map[string]string) []error {
 	}
 
 	return errs
+}
+
+// pathInside reports whether path is dir or lies inside it.
+func pathInside(dir, path string) bool {
+	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(path))
+
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

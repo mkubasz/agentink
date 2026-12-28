@@ -130,6 +130,21 @@ Detection by `instance/layout.json`. Automatic at hub start by default (`AGENTIN
 | Finish | `profile.json` (with `schema_version`), then `instance/layout.json` last |
 | Repeat | each step is safe to repeat; a conflict stops; recovery resumes forward; rollback restores the backup, only on explicit command |
 
+#### Executor, CLI and hub hook (INK-69 slices M2 to M4)
+
+`migrate.Run` and `migrate.Rollback` execute the table above; `migrate.Preview` backs `--dry-run`.
+
+| Piece | Where | Rule |
+|---|---|---|
+| Lock | `migrate.Lock` | `instance/migrate.lock`, `filelock.Try`, `ErrBusy` at once; the CLI also takes `inkd.lock`, so a live hub blocks it |
+| Journal | `instance/migration.json` | state (`planned`, `backup_done`, `profile_written`, `done`), moved items, profile ULID, derived world, backup name, location and SHA-256; the disk, not the journal, decides what is left to move |
+| Backup | `WriteBackup`, `Target`, `DirTarget` | whole data directory, gzip tar, `<data>.backup/<stamp>/premigration.tar.gz` by default or `--backup-dir` / `AGENTINK_MIGRATE_BACKUP_DIR` (parent of the stamp directory); never inside the data directory; checksum verified by reading it back; free space checked at the target (unknown counts as no) |
+| Resume | `Run` | re-plans from the disk under the lock; crash tests stop after every durable step and compare with an uninterrupted run |
+| Rollback | `Rollback`, `--rollback` | verifies the checksum, removes the archive's top-level paths plus `users/` and `instance/`, unpacks; after `done` it needs `--force` (it drops what was written since) |
+| CLI | `agentink-cli instance migrate [--dry-run] [--rollback [--force]] [--backup-dir D]` | offline; `--dry-run` writes nothing; a conflict exits 1 with the reason |
+| Hub hook | `cmd/agentinkd` `migrateLayout` | before `app.New`, under the data lock; `AGENTINK_MIGRATE_ON_START` (**default off until H3 and H4**); `AGENTINK_AUTO_MIGRATE=off` refuses and names the command |
+| Readers | `agentink-cli spec sync --preset` | follows `instance/layout.json` to the default profile's `workflows/` until the layout resolver (H1) replaces the seam |
+
 #### Path inventory and the planner (INK-69 slice M1)
 
 `internal/platform/migrate` classifies every path the hub writes under `DataDir` (`Inventory()`), detects the layout and plans the moves without touching the disk

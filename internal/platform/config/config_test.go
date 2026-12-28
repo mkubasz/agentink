@@ -142,3 +142,27 @@ func TestConfig_AgentLaunchDefaultsAndEnv(t *testing.T) {
 		t.Fatalf("env resolved = %+v", cfg2)
 	}
 }
+
+func TestResolve_MigrationSwitchesDefaultToOffAndOn(t *testing.T) {
+	t.Parallel()
+
+	get := func(env map[string]string) config.Config {
+		cfg, err := config.Resolve(t.TempDir(), "", func(k string) string { return env[k] })
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return cfg
+	}
+
+	if cfg := get(nil); cfg.MigrateOnStart != defaultOff || cfg.AutoMigrate != "on" {
+		t.Fatalf("defaults: migrate-on-start=%q auto-migrate=%q", cfg.MigrateOnStart, cfg.AutoMigrate)
+	}
+
+	cfg := get(map[string]string{config.EnvMigrateOnStart: " ON ", config.EnvAutoMigrate: "Off"})
+	if cfg.MigrateOnStart != "on" || cfg.AutoMigrate != defaultOff {
+		t.Fatalf("from the environment: %q %q", cfg.MigrateOnStart, cfg.AutoMigrate)
+	}
+}
+
+const defaultOff = "off"

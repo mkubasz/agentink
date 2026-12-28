@@ -27,6 +27,9 @@ const (
 	EnvRender            = "AGENTINK_RENDER"
 	EnvObsidianBackup    = "AGENTINK_OBSIDIAN_BACKUP"
 	EnvSessionBridge     = "AGENTINK_SESSION_BRIDGE"
+	EnvMigrateOnStart    = "AGENTINK_MIGRATE_ON_START"
+	EnvAutoMigrate       = "AGENTINK_AUTO_MIGRATE"
+	EnvMigrateBackupDir  = "AGENTINK_MIGRATE_BACKUP_DIR"
 	EnvObsidianVault     = "AGENTINK_OBSIDIAN_VAULT"
 	EnvObsidianBin       = "AGENTINK_OBSIDIAN_BIN"
 	EnvRex               = "AGENTINK_REX"
@@ -102,6 +105,17 @@ type Config struct {
 	// session channel as answer_recorded ("on" or "off"; empty inside app.New means off so
 	// zero-value test configs never start the worker; the environment default is "on").
 	SessionBridge string
+	// MigrateOnStart makes the hub check the layout of its data directory at start ("on" or "off";
+	// the default is "off" until the hub reads the instance and profile layout, INK-69 H3 and H4).
+	// With it off the hub starts on the old layout as before and never migrates.
+	MigrateOnStart string
+	// AutoMigrate says what the hub does on the old layout when MigrateOnStart is on: "on" migrates
+	// it (backup first), "off" refuses to start and names `agentink-cli instance migrate`
+	// (INK-69, section D, point 3; the default is "on").
+	AutoMigrate string
+	// MigrateBackupDir is the directory that holds the pre-migration backups (one subdirectory
+	// per run); empty means "<data>.backup" beside the data directory. It may not be inside DataDir.
+	MigrateBackupDir string
 	// ObsidianBackup controls best-effort Obsidian CLI backup ("on" or "off";
 	// empty inside app.New means off so zero-value test configs stay isolated).
 	ObsidianBackup string
@@ -203,6 +217,9 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		RemoteTLSKey:      strings.TrimSpace(getenv(EnvRemoteTLSKey)),
 		RemoteTLSProxy:    parseBoolToggle(getenv(EnvRemoteTLSProxy)),
 		SessionBridge:     first(getenv(EnvSessionBridge), "on"),
+		MigrateOnStart:    strings.ToLower(first(strings.TrimSpace(getenv(EnvMigrateOnStart)), "off")),
+		MigrateBackupDir:  strings.TrimSpace(getenv(EnvMigrateBackupDir)),
+		AutoMigrate:       strings.ToLower(first(strings.TrimSpace(getenv(EnvAutoMigrate)), "on")),
 		ObsidianBackup:    first(getenv(EnvObsidianBackup), "on"),
 		ObsidianVault:     first(getenv(EnvObsidianVault), "Manager"),
 		ObsidianBin:       getenv(EnvObsidianBin),

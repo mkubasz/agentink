@@ -329,10 +329,23 @@ Każde zdarzenie kanału to osobny zapis z fsync, więc zaległość 10 000 zdar
 - B: od razu wydzielić też maszyny (wymaga interfejsu na każde pole `App`, które czytają).
 - C: zostawić jedną paczkę i podnieść próg wyjątku.
 
-### Q20. Gdzie ma leżeć kopia zapasowa całego katalogu danych (Q7 = B)? *(pytanie dewelopera H1, 2026-12-29; bez odpowiedzi, czytane jako zalecane)*
+### Q20. Gdzie ma leżeć kopia zapasowa całego katalogu danych (Q7 = B)? *(odpowiedź właściciela: **C**, 2026-12-29: flaga `--backup-dir`, domyślnie A = `<data>.backup/<stamp>`)*
 - **A (zalecane):** obok katalogu danych, `<data>.backup/<znacznik czasu>`: kopia nigdy nie leży wewnątrz tego, co kopiuje, więc nie rośnie rekurencyjnie, a przeniesienie w obrębie jednego systemu plików pozostaje tanie.
 - **B:** wewnątrz katalogu danych (`<data>/instance/backups/<znacznik>`): jedno miejsce do archiwizacji, ale kopia zawiera samą siebie przy następnej kopii i zawyża rozmiar.
 - **C:** ścieżka z flagi `--backup-dir`, domyślnie A.
+
+### Q21. Co zrobić z plikami w `projects/`, które nie są projektami (np. `NOTES.txt`)? *(pytanie dewelopera M3, 2026-12-29; bez odpowiedzi)*
+- **A (zalecane):** migracja zatrzymuje się po przeniesieniu projektów z komunikatem (`ErrProjectsNotEmpty`) i prosi o ręczne przeniesienie lub usunięcie plików; ponowne uruchomienie kończy pracę. Tak jest zbudowane: `layout.json` nie powstaje, dopóki `projects/` nie jest pusty, bo to byłby układ „mieszany".
+- B: przenieść takie pliki do `instance/projects-leftover/` i ostrzec (migracja zawsze się kończy, ale pliki lądują tam, gdzie nikt ich nie czyta).
+- C: zostawić `projects/` i zapisać `layout.json` mimo to (wymaga zmiany detektora).
+
+### Q22. Czy `--rollback` po zakończonej migracji wymaga dodatkowego `--force`? *(pytanie dewelopera M3, 2026-12-29; bez odpowiedzi)*
+- **A (zalecane):** tak. Cofnięcie przywraca stan z chwili kopii, więc gubi wszystko, co hub zapisał od migracji; po stanie `done` trzeba jawnie `--force`. Przed `done` wystarcza `--rollback`. Tak jest zbudowane.
+- B: `--rollback` zawsze wystarcza (łatwo stracić dane przez pomyłkę).
+
+### Q23. Kiedy włączyć `AGENTINK_MIGRATE_ON_START` domyślnie? *(pytanie dewelopera M4, 2026-12-29; bez odpowiedzi)*
+- **A (zalecane):** w tym samym commicie, w którym H3 i H4 uczą `internal/app` czytać nowy układ, razem z testem e2e G11 i G12 na kopii prawdziwego katalogu.
+- B: wcześniej, tylko dla instalacji testowych (ryzyko: hub czyta stary układ i widzi pusty katalog).
 
 ## Plan
 
@@ -371,9 +384,9 @@ does not mean order inside a track beyond the stated prerequisites.
 | # | Slice | Depends on | Proof |
 |---|---|---|---|
 | M1 | Layout version, detector and planner (pure): path inventory, plan, world derivation; `agentink-cli instance migrate --dry-run` wires the plan to the CLI in M3 | none | **Built** in `internal/platform/migrate` (plans for the old layout, the new one, an empty one, conflicts, symlinks; newer version refused); the CLI flag follows with M3 |
-| M2 | Lock, journal and backup: `filelock.Try` on `migrate.lock`, `migration.json`, the pre-migration backup of the whole data directory (Q7 = B), free-space check for it | M1 | two processes: one wins, one exits at once; backup checksum verified |
-| M3 | Execute: idempotent renames with the journal, `profile.json`, `layout.json` last, `--rollback` | M2, H1 | kill after each journal state and rerun: same result; conflict stops; rollback restores byte for byte |
-| M4 | Automatic at hub start (`AGENTINK_AUTO_MIGRATE`, default on; off refuses); e2e on a copy of a real data directory | M3, H2a | G11 and G12 |
+| M2 | Lock, journal and backup: `filelock.Try` on `migrate.lock`, `migration.json`, the pre-migration backup of the whole data directory (Q7 = B), free-space check for it | M1 | **Built** (`migrate.Lock`, `Journal`, `WriteBackup` behind the `Target` port, `DirTarget`): two processes, one wins and the other exits at once; the backup checksum is verified by reading the archive back |
+| M3 | Execute: idempotent renames with the journal, `profile.json`, `layout.json` last, `--rollback` | M2, H1 | **Built** (`migrate.Run`, `Rollback`, `Preview`); paths come from `tenancy`, so H1 is not needed in this form: the run is killed after every durable step and rerun to the same disk; a conflict stops before anything moves; rollback restores byte for byte |
+| M4 | Automatic at hub start (`AGENTINK_AUTO_MIGRATE`, default on; off refuses); e2e on a copy of a real data directory | M3, H2a | G11 and G12. **Built, not enabled**: `agentink-cli instance migrate [--dry-run] [--rollback [--force]] [--backup-dir D]` and the hub hook `migrateLayout` behind `AGENTINK_MIGRATE_ON_START` (`--migrate-on-start`), default **off** because `internal/app` still reads the old layout until H3 and H4, which flip the default (Q23). The e2e on a copy of a real data directory waits for H3 and H4 |
 
 Docs for each slice ride with it: this spec's table, `client-server-transport.md`, `users-profiles-and-local-core.md`, and the two diagrams.
 Slice H2a to H2c replaces INK-66 plan steps 3 to 5 (layout and migration are M1 to M4 and H1; the scoped API is H4 and H5; the per-profile runtime is
@@ -440,3 +453,27 @@ H2 and H3); INK-66 keeps steps 6 to 9. INK-68's idle sweeper and per-user token 
   has no extra entry; file names and `CurrentVersion` are asserted equal to `migrate`'s. `migrate` is untouched (M2 to M4 are in flight elsewhere), so the two share constants by test, not by import;
   M3 may switch to the resolver once it lands. The lint-style proof "no `internal/app` file joins `DataDir` by hand" is deferred to H3, where the call sites move; adding it now would fail on every
   current site. Open point: Q20 (backup location).
+- 2026-12-29 — slices M2, M3 and M4 built on `feat/ink-69-migration-m2m4` (`internal/platform/migrate`, `internal/cli/instance`, `cmd/agentinkd/migrate.go`). **M2**: `Lock` (`filelock.Try` on
+  `instance/migrate.lock`, `ErrBusy` at once; a two-process test re-executes the test binary), `Journal` (`instance/migration.json`: state `planned`, `backup_done`, `profile_written`, `done`, the moved items, the
+  profile ULID, the derived world, the backup with its SHA-256), `WriteBackup` (the **whole** data directory as one gzip tar behind the `Target` port of ADR 0050; no INK-52 backup code exists, so `DirTarget` is the
+  minimal local writer: write `.partial`, sync, rename; reads the archive back and checks the SHA-256; the lock, the journal, `inkd.lock` and the socket are left out, and so is an `instance/` directory that holds
+  only those, so a rollback can remove what the migration created). **M3**: `Run` takes the lock only when there is work, plans under it, reads the world from the old hub log before anything moves, checks the free
+  space at the backup target (unknown counts as no), backs up, renames item by item (source and destination are checked again right before each rename; links move as links; a destination behind a link is
+  refused), removes the emptied `projects/` (it stops with `ErrProjectsNotEmpty` if foreign files remain, Q21), writes `profile.json` (`id` ULID, `slug`, `user`, `world`, `home: instance`, `schema_version: 1`) and
+  `instance/layout.json` last, then marks the journal `done`. The disk is the truth: a rerun re-plans from it, so a crash between a rename and its journal line costs nothing. Kill-point proof:
+  `TestRunKillAtEveryStep` stops the run after every durable step (planned, backup written, backup done, each rename and its journal line, cleanup, profile, layout, done), reruns, compares the whole tree and
+  `profile.json` with an uninterrupted run, then runs a third time to see a no-op; `TestRollbackRestoresByteForByte` does the same for rollback at five points. `Rollback` verifies the checksum first (a tampered
+  backup leaves the data alone), removes the top-level paths the archive holds plus `users/` and `instance/`, unpacks, and runs only on `--rollback`; after `done` it needs `--force` (Q22). **M4**:
+  `agentink-cli instance migrate [--dry-run] [--rollback [--force]] [--backup-dir D]` works offline: it also takes the hub's `inkd.lock`, so a live hub makes it exit 1 ("stop it"); `--dry-run` prints layout, items
+  with sizes and states, warnings, the resolved backup path and the free space, writes nothing (not even the backup directory) and exits 1 with "blocked:" on a conflict. The hub hook `migrateLayout` runs under the
+  data lock before `app.New`: **built and tested, but `AGENTINK_MIGRATE_ON_START` defaults to `off`**, because `internal/app` still reads the old layout and a migrated directory would look empty to it; H3 and H4
+  flip the default (Q23). With it `on` the old layout is migrated (backup first); with `AGENTINK_AUTO_MIGRATE=off` (`--auto-migrate off`) the hub exits 1 naming `agentink-cli instance migrate`; a newer layout,
+  a conflict or a failed run also exit 1 and the hub never rolls back. `agentink-cli spec sync --preset` read `<data>/workflows`: it now reads `instance/layout.json` itself (`migrate.LayoutVersion`) and on layout 2
+  uses the default profile's `workflows/`; the resolver of H1 replaces this seam and a `--profile` flag follows with the H track.
+- 2026-12-29 — owner decision on the backup location (Q20 on the layout branch `feat/ink-69-layout`, not merged here, so its text is not in this file yet): **C**, a `--backup-dir` flag and matching config
+  (`AGENTINK_MIGRATE_BACKUP_DIR`, hub flag `--migrate-backup-dir`) whose default is A, beside the data directory: `<data>.backup/<stamp>` (`migrate.BackupDir(dataDir, stamp)`, `BackupParent`; the stamp is
+  `20060102T150405Z` UTC, one safe path element; the archive is `premigration.tar.gz` inside it). The flag names the parent, and the backup goes to `<dir>/<stamp>`. A backup dir equal to or inside the data directory
+  is refused loudly (`ErrBackupInsideData`) by `Run`, `Preview` (so `--dry-run` too) and `Config.Validate`. `TestBackupDirFormatIsPinned` pins the path format so it can be reconciled with the layout package's
+  `BackupDir` at merge (this branch does not import it). The parent should mark Q20 answered C when the layout branch merges. No diagram changes; the caption "default on" in `hostruntime-and-profileruntimes`
+  holds only after H3 and H4.
+- 2026-12-29 — the owner answered Clarify Q20: **C** (backup location: `--backup-dir` / `AGENTINK_MIGRATE_BACKUP_DIR`, default beside the data directory as `<data>.backup/<stamp>`); built in M2 (`TestBackupDirFormatIsPinned` pins the format shared with `layout.BackupDir`; the two packages are reconciled by that test, not by import). Branches `feat/ink-69-layout` (H1) and `feat/ink-69-migration-m2m4` (M2 to M4) merged; Q21 to Q23 are open.

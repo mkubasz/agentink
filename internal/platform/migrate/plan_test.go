@@ -35,9 +35,9 @@ func oldLayout(t *testing.T) string {
 		"projects/alpha/events.jsonl":       "aaaa\n",
 		"projects/alpha/pages/p1/page.json": "{}",
 		"projects/beta/events.jsonl":        "bb\n",
-		"hub.duckdb":                        "index",
+		fHubDB:                              "index",
 		"decision-graph.jsonl":              "g",
-		"orders.json":                       "o",
+		fOrders:                             "o",
 		"scouts/s1/report.md":               "r",
 		"activity/m1/activity.jsonl":        "a",
 		"workflows/custom/workflow.json":    "{}",
@@ -45,7 +45,7 @@ func oldLayout(t *testing.T) string {
 		"steward.json":                      "{}",
 		"hooks/claude-settings.json":        "{}",
 		"render/cache.bin":                  "x",
-		"inkd.lock":                         "",
+		fInkdLck:                            "",
 	} {
 		put(t, d, rel, body)
 	}
@@ -86,7 +86,7 @@ func TestOldLayoutPlan(t *testing.T) {
 		"projects/alpha":       filepath.Join(prof, "projects", "alpha"),
 		"projects/beta":        filepath.Join(prof, "projects", "beta"),
 		"decision-graph.jsonl": filepath.Join(prof, "decision-graph.jsonl"),
-		"orders.json":          filepath.Join(prof, "orders.json"),
+		fOrders:                filepath.Join(prof, "orders.json"),
 		"scouts":               filepath.Join(prof, "scouts"),
 		"activity":             filepath.Join(prof, "activity"),
 		"workflows":            filepath.Join(prof, "workflows"),
@@ -96,7 +96,7 @@ func TestOldLayoutPlan(t *testing.T) {
 	}
 
 	assertMoves(t, plan, want)
-	assertLeft(t, plan, "hub.duckdb", "render", "inkd.lock")
+	assertLeft(t, plan, fHubDB, "render", fInkdLck)
 	assertSizes(t, plan)
 
 	if last := plan.Items[len(plan.Items)-1]; last.Op != migrate.OpCleanup || last.Name != "projects" {
@@ -233,18 +233,18 @@ func TestResumeSkipsWhatIsAlreadyMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.Rename(filepath.Join(d, "orders.json"), filepath.Join(d, "users", "owner", "profiles", "default", "orders.json")); err != nil {
+	if err := os.Rename(filepath.Join(d, fOrders), filepath.Join(d, "users", "owner", "profiles", "default", "orders.json")); err != nil {
 		t.Fatal(err)
 	}
 
-	put(t, d, "instance/migration.json", `{}`)
+	put(t, d, fJournal, `{}`)
 
 	plan, err := migrate.PlanFor(d, tenancy.DefaultScope())
 	if err != nil || !plan.Resuming {
 		t.Fatalf("err %v resuming %v", err, plan.Resuming)
 	}
 
-	if it, _ := byName(plan, "orders.json"); it.State != migrate.StateDone {
+	if it, _ := byName(plan, fOrders); it.State != migrate.StateDone {
 		t.Errorf("orders.json state = %q, want done", it.State)
 	}
 }

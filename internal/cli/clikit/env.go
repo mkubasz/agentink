@@ -112,6 +112,7 @@ Commands:
            [--spool-mb MB]                what waits for the hub may take MB before the oldest activity goes (default 256)
   host status                             on the machine: the link, what waits for the hub and what it refused
   host retry <id> | --project SLUG        on the machine: send refused items again
+  instance migrate [--dry-run] [--rollback [--force]] [--backup-dir D]  move an old data directory to the instance and profile layout (offline)
   hook <claude|agy|pi>                    agent hook adapter: payload on stdin, always prints {} and exits 0
   hook install [--claude] [--agy] [--pi] [--project P|--dir D] [--dry-run]  install/update auto-register hooks for Claude, agy & Pi
   mcp [config]                            run AgentInk MCP stdio server (or print Claude/Antigravity MCP config)
