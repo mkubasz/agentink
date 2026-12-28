@@ -1,0 +1,70 @@
+# Users, profiles and the local core
+
+The tenancy model (instance, users, profiles with a world) and the offline local core. Decisions:
+[ADR 0064](../adr/0064-users-and-profiles-are-the-tenancy-boundary-and-a-profile-owns-a-world.md),
+[ADR 0065](../adr/0065-the-local-core-runs-in-the-app-and-a-profile-has-one-home.md); work:
+[INK-66](../specs/INK-66-users-profiles-and-an-offline-local-core.md).
+
+## Domain model
+
+```mermaid
+flowchart TB
+  inst["Instance: one data directory, one writer process"]
+  u1["User: owner (admin)"]
+  u2["User: anna (member)"]
+  p1["Profile rome-campaign: world rome"]
+  p2["Profile herbarium: world forest"]
+  p3["Profile edo-notes: world edo"]
+  dom["Business domain of a profile: projects, missions, specs, inbox, knowledge, orders, expeditions, campaigns, characters, skills, settings"]
+  inst --> u1
+  inst --> u2
+  u1 --> p1
+  u1 --> p2
+  u2 --> p3
+  p1 --> dom
+```
+
+A profile is the tenancy boundary: everything in "business domain" belongs to one profile and is invisible to every other.
+
+## Data layout
+
+```
+<data>/
+├── instance/                     users, tokens, instance settings, events.jsonl (accounts)
+└── users/<user>/profiles/<profile>/
+    ├── profile.json              id (ULID), slug, world, home, schema_version
+    ├── projects/<project>/events.jsonl      source of truth (ADR 0005)
+    ├── markdown, attachments
+    └── index.duckdb              disposable, rebuilt at start (ADR 0012)
+```
+
+## Where a profile lives
+
+```mermaid
+flowchart LR
+  ui["Shared web UI (desktop/ui)"]
+  proxy["Shell proxy: connection = instance or local core, user, profile"]
+  hub["Hub instance (desktop private hub or server): full domain, DuckDB, missions"]
+  local["Local core in the app: portable slices, SQLite or memory, no subprocess"]
+  bundle["Profile bundle: export, import, handoff"]
+  ui --> proxy
+  proxy -->|"credential + X-AgentInk-Profile"| hub
+  proxy -->|"in-process /v1 subset"| local
+  local -. "handoff" .-> bundle
+  bundle -. "handoff" .-> hub
+```
+
+## Rules
+
+| Rule | Why |
+|---|---|
+| A profile has exactly one home; only the home writes | keeps ADR 0058's single writer, per profile |
+| Scope is the directory plus a `Scope` value, never a global path | isolation by construction, tested from slice one |
+| The local core imports no subprocess, cgo or DuckDB package | it must build for Android and iOS |
+| `capabilities` in `/v1/status` decide what the UI shows | one UI for hub and device (ADR 0061) |
+| No profile header means the user's default profile | old clients keep working |
+
+## Open points (from the spec's Clarify)
+
+User-to-profile cardinality, how the profile is named in the API, world reassignment, the offline write model, where the local core
+lives, which index the device uses and the term "connection" are all decided by the recommended answers until the owner replies.

@@ -1,0 +1,9 @@
+flowchart TB
+  inst["Instance: one data directory, one writer"] --> u1["User owner (admin)"]
+  inst --> u2["User anna (member)"]
+  u1 --> p1["Profile rome-campaign: world rome"]
+  u1 --> p2["Profile herbarium: world forest"]
+  u2 --> p3["Profile edo-notes: world edo"]
+  p1 --> dom["Business domain, isolated per profile"]
+  p2 --> dom
+  p3 --> dom

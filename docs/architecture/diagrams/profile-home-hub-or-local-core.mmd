@@ -1,0 +1,6 @@
+flowchart LR
+  ui["Shared web UI"] --> proxy["Shell proxy: connection = instance or local core, user, profile"]
+  proxy -->|"credential + X-AgentInk-Profile"| hub["Hub instance: full domain, DuckDB, missions"]
+  proxy -->|"in-process /v1 subset"| local["Local core in the app: no subprocess, no cgo, no DuckDB"]
+  local -. "handoff" .-> bundle["Profile bundle: export, import"]
+  bundle -. "handoff" .-> hub
