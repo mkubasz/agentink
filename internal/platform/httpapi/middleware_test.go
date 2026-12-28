@@ -137,3 +137,29 @@ func TestMiddleware_LogAccessClassifiesSSEAsDebugAccessStream(t *testing.T) {
 		t.Fatalf("SSE log should use stream_duration_ms instead of duration_ms: %+v", respMap)
 	}
 }
+
+func TestMiddleware_WrappersKeepTheHijackerForAnUpgrade(t *testing.T) {
+	t.Parallel()
+
+	var hijackable bool
+
+	h := httpapi.RecoverPanic(nil, httpapi.LogAccess(nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, hijackable = w.(http.Hijacker)
+	})))
+
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = resp.Body.Close()
+
+	if !hijackable {
+		t.Fatal("the wrapped ResponseWriter is not an http.Hijacker, so a WebSocket upgrade cannot pass through")
+	}
+}

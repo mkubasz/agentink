@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bufio"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -52,6 +54,22 @@ func (rc *responseCapture) Flush() {
 	if fl, ok := rc.ResponseWriter.(http.Flusher); ok {
 		fl.Flush()
 	}
+}
+
+// Hijack lets a handler take over the connection, as the WebSocket session channel does. The
+// status is recorded as 101 Switching Protocols, which is what the upgrade answers.
+func (rc *responseCapture) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hj, ok := rc.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("httpapi: the ResponseWriter does not support hijacking")
+	}
+
+	conn, rw, err := hj.Hijack()
+	if err == nil && !rc.wroteHeader {
+		rc.status, rc.wroteHeader, rc.firstByteAt = http.StatusSwitchingProtocols, true, time.Now()
+	}
+
+	return conn, rw, err //nolint:wrapcheck // the standard library's own error
 }
 
 // Unwrap lets http.ResponseController reach the underlying ResponseWriter.
