@@ -76,6 +76,10 @@ spec, once the system engine's Polish quality is measured), cloud recognisers.
 - **A (recommended):** the same port with system synthesis, recognition only if the OS offers it offline; otherwise hidden.
 - B: mobile only in this spec.
 
+### Answers (owner, in chat, 2026-12-28)
+
+Q1 A (Polish and English, switchable per profile), Q2 A (text into the focused field, editable, never auto-sent), Q3 A (same port on desktop; STT only where the OS offers it offline, otherwise hidden).
+
 ## Plan
 
 1. **Spike (needs devices):** on an Android tablet and an iPad, check `SpeechRecognizer` / `SFSpeechRecognizer` for
@@ -101,3 +105,4 @@ spec, once the system engine's Polish quality is measured), cloud recognisers.
 - 2026-12-28 — opened at the analyst step with ADR 0066 (docs only). The owner first asked whether Wails supports STT and
   TTS; the lookup found TTS only (F1, F2). The owner then asked for local-model STT, then for speech built into the
   client without a tool like Whisper, and chose "system first, own model later". Nothing was built or run.
+- 2026-12-28 — the owner answered Q1–Q3 in chat, all as recommended.

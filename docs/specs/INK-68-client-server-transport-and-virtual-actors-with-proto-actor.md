@@ -94,6 +94,10 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
 - **A (recommended):** no; the single writer and per-profile registry cover our need.
 - B: yes, 2 days: one profile as a grain on `automanaged` with two local nodes, to measure the cost.
 
+### Answers (owner, in chat, 2026-12-28)
+
+Q1: several devices on one profile at once (A). Q2 A: revisit the cluster when a second hub node for one instance is wanted or when per-profile concurrency on one hub is a measured bottleneck. Q3 A: no Proto.Actor spike in the hub; the own activation layer and the WebSocket channel are enough for now.
+
 ## Plan
 
 1. Write ADR 0067 and the architecture note `client-server-transport.md`; add the two diagrams to the canvas.
@@ -103,7 +107,7 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
 5. Hub endpoint `/v1/session` on `web.sock` and the remote listener; token on upgrade, Origin check, TLS off loopback, size limit, heartbeat, bounded queue; tests with `httptest`.
 6. Client core: a channel client with reconnect, backoff and resume; the shell feeds the UI over the existing SSE path.
 7. Design the activation layer (port, mailbox, expected version, fan-out, replay) in its own plan step; test with two simulated devices and a reconnect.
-8. If the owner chooses Q3-B, add a spike spec with its own gate; otherwise close this spec as a decision record.
+8. Q3 is answered A (no spike), so this spec closes as a decision record once steps 4 to 7 are specified as their own work items.
 
 ## Gate rows
 
@@ -128,3 +132,4 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
   `../orca` (stablyai/orca, MIT), `../claude-code` (anthropics/claude-code, no licence, no CLI source: read for its changelog only,
   nothing copied). Findings F10 to F15 added; Option D (own minimal activations) is the recommendation.
 - 2026-12-28 — the owner decided to use WebSocket from the start ("od razu użyj WebSocket"). ADR 0067 was renamed to "A WebSocket session channel between client and hub, and no Proto.Actor cluster now"; Option E added; REST stays HTTP; the UI keeps SSE through the shell at first. INK-55 Q4 (resume) is now answered over the channel as well.
+- 2026-12-28 — the owner answered Q2 and Q3 in chat as recommended (revisit triggers as in ADR 0067; no Proto.Actor spike). All three Clarify questions are answered.
