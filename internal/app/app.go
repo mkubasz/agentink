@@ -42,6 +42,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/duckindex"
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/platform/layout"
 	"github.com/mkubasz/agentink/internal/platform/outbox"
 	"github.com/mkubasz/agentink/internal/platform/session"
 	"github.com/mkubasz/agentink/internal/platform/tenancy"
@@ -93,7 +94,13 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		webMux:    http.NewServeMux(),
 	}
 
+	if err := host.openInstance(); err != nil {
+		return nil, err
+	}
+
 	if err := host.loadCatalogs(cfg); err != nil {
+		_ = host.instance.Close()
+
 		return nil, err
 	}
 
@@ -104,6 +111,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	prof, release, err := runtimes.Acquire(context.Background(), tenancy.DefaultScope())
 	if err != nil {
 		_ = runtimes.Close()
+		_ = host.instance.Close()
 
 		return nil, err
 	}
@@ -250,7 +258,7 @@ func (a *App) wire() error {
 // newHostsModule builds the hosts module.
 func (a *App) newHostsModule(logger *slog.Logger) {
 	a.hostsModule = hostsmodule.New(hostsmodule.Deps{
-		Bus: a.bus,
+		Bus: a.hostBus,
 		Known: func(slug string) bool {
 			_, err := a.registry.Get(slug)
 
@@ -278,7 +286,7 @@ func (a *App) newScoutWorldsInk(cfg config.Config, logger *slog.Logger) {
 	})
 	a.scoutExps = a.scoutModule.Expeditions()
 	a.inkModule = inkmodule.New(inkmodule.Deps{
-		Bus: a.bus, Logger: logger,
+		Bus: a.bus, DeviceBus: a.hostBus, Logger: logger,
 		Share:    func() publishpage.Share { return a.share },
 		ShareURL: a.ShareURL,
 	})
@@ -289,7 +297,8 @@ func (a *App) subscribeProjections() {
 	a.worldsModule.RegisterProjections(a.bus)
 	a.projectsModule.RegisterProjections(a.bus)
 	a.inboxModule.RegisterProjections(a.bus)
-	a.inkModule.RegisterProjections(a.bus)
+	a.inkModule.RegisterPageProjection(a.bus)
+	a.inkModule.RegisterDeviceProjection(a.hostBus)
 	a.agentsModule.RegisterProjections(a.bus)
 	a.scoutModule.RegisterProjections(a.bus)
 	a.bus.Subscribe("platform.duckindex", func(ctx context.Context, e eventlog.Envelope) error {
@@ -317,7 +326,7 @@ func (a *App) wireReactors() {
 		hub.Wake(tenancy.DefaultScope()) // catch up at start
 	}
 
-	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
+	publishSSE := func(_ context.Context, e eventlog.Envelope) error {
 		if strings.HasPrefix(e.Type, outbox.TypePrefix) {
 			return nil // the outbox is the hub's own bookkeeping, never the panel's
 		}
@@ -330,8 +339,32 @@ func (a *App) wireReactors() {
 		a.sse.Publish(msg)
 
 		return nil
-	})
+	}
+
+	a.bus.React("httpapi.sse", publishSSE)
+	// The instance's events (devices, machines) reach the panel as they did when they shared
+	// the profile's log; the default profile's stream carries them until profiles have their own.
+	a.hostBus.React("httpapi.sse", publishSSE)
 	a.specflowModule.RegisterReactions(a.bus)
+}
+
+// openInstance opens the instance's event log and its bus (INK-69 H2c). The log
+// holds only the hub project: devices and machines.
+func (h *HostRuntime) openInstance() error {
+	store, err := eventlog.OpenStore(layout.NewInstance(h.cfg.DataDir).Dir())
+	if err != nil {
+		return err
+	}
+
+	if err := store.CheckVersions(); err != nil {
+		_ = store.Close()
+
+		return fmt.Errorf("app: instance event log: %w", err)
+	}
+
+	h.instance, h.hostBus = store, bus.New(store, h.logger)
+
+	return nil
 }
 
 // loadCatalogs reads the host's catalogs (agent profiles and skills, files of the
@@ -641,6 +674,14 @@ func (a *App) wireRender() {
 
 func (a *App) replay() error {
 	ctx := context.Background()
+
+	if err := a.instance.ReplayAll(func(e eventlog.Envelope) error {
+		a.hostBus.Replay(ctx, e)
+
+		return nil
+	}); err != nil {
+		return fmt.Errorf("app: replay instance: %w", err)
+	}
 
 	if err := a.store.ReplayAll(func(e eventlog.Envelope) error {
 		a.bus.Replay(ctx, e)

@@ -14,7 +14,9 @@ import (
 	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
 	hostsmodule "github.com/mkubasz/agentink/internal/hosts/module"
 	inkdomain "github.com/mkubasz/agentink/internal/ink/domain"
+	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/config"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/session"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
@@ -35,6 +37,12 @@ type HostRuntime struct {
 	closeOnce sync.Once
 	closeErr  error
 
+	// instance is the log of the instance (INK-69 H2c): the hub project's devices and
+	// machines, shared by every profile, and hostBus is its small bus. The projections of
+	// devices and hosts are subscribed to hostBus; a profile's bus never carries them.
+	instance *eventlog.Store
+	hostBus  *bus.Bus
+
 	mux       *http.ServeMux
 	webMux    *http.ServeMux
 	health    *httpapi.HealthHandler
@@ -47,7 +55,7 @@ type HostRuntime struct {
 	bearer     *httpapi.Bearer
 	sessionsMu sync.Mutex
 	sessions   *session.Hub
-	devices    *inkdomain.Devices // projected by the profile's ink module until the instance store (slice H2c)
+	devices    *inkdomain.Devices // projected from the instance's bus
 
 	runtime       agentruntime.Runtime
 	agentRefs     *agentruntime.Refs
@@ -59,7 +67,7 @@ type HostRuntime struct {
 	scoutVault    *scoutdomain.EquipmentVault
 	stewardVault  *stewardvault.Vault
 
-	hosts       *hostsdomain.Hosts // projected by the profile's hosts module until slice H2c
+	hosts       *hostsdomain.Hosts // projected from the instance's bus
 	hostsModule *hostsmodule.Module
 	enroll      *enrollhost.Handler
 	hostAddr    string // the machines' port, empty when it is off

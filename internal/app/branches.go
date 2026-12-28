@@ -33,7 +33,7 @@ func (a *App) wireBranches() error {
 
 	a.branches = relay
 	a.enroll.SetBranches(relay)
-	a.bus.React("hosts.relaybranch", relay.HandleEvent, hostsdomain.EventHostAddressSet)
+	a.hostBus.React("hosts.relaybranch", relay.HandleEvent, hostsdomain.EventHostAddressSet)
 
 	return nil
 }
