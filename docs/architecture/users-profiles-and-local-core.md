@@ -73,6 +73,22 @@ flowchart LR
 | No profile header means the user's default profile | old clients keep working |
 | "Workspace" means a project's working files, not a level; the name is reserved for "several workspaces per profile" later | the owner's reservation; `Scope` can grow a field |
 
+## Request scope and the runtime registry
+
+Both live in `internal/platform/tenancy` (INK-66 plan steps 4 and 5, first parts):
+
+- `tenancy.Middleware` puts a `Scope` in the request context. The user is the one an earlier authenticator
+  stored there (the credential names the user), else the default user. The header `X-AgentInk-Profile` only picks a
+  profile **of that user**; it can never reach another user. No header (or an empty one) means the default profile, so old
+  clients keep working. A name that is not a slug is answered with 400 and never reaches the handler.
+- `tenancy.Registry[T]` opens a profile's runtime (event log, bus, index, workers) on first use through an `Opener`,
+  shares it between concurrent callers (one open per scope), and closes idle ones with `CloseIdle(maxIdle)`. `Acquire`
+  returns a release function; a runtime that is acquired and not released is never closed as idle. A failed open is not
+  cached. The open does not inherit the cancellation of the request that triggered it. `Close` is idempotent and joins
+  the close errors; after it `Acquire` returns `ErrRegistryClosed`.
+- Not wired yet: nothing in the hub reads the scope until the layout migration (plan step 3) moves the stores under
+  `users/<user>/profiles/<profile>`. Wiring the middleware before that would change no behaviour.
+
 ## Open points (from the spec's Clarify)
 
 The owner answered the Clarify questions in chat on 2026-12-28: all as recommended except the device index (DuckDB built for mobile instead of SQLite).
