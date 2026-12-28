@@ -92,6 +92,10 @@ One round, recommended answer first. Unanswered questions are read as the recomm
 - B: runner macOS w CI (do ustalenia).
 - C: odłożone do czasu decyzji o publikacji na iPadzie.
 
+### Answers (owner, in chat, 2026-12-28)
+
+Q1 A (Playwright WebKit iPad profile), Q2 A (NDK and cmdline-tools only at the INK-62 spike), Q3 A (`justfile` and `android-dev.sh`), Q4 A (the owner's Mac).
+
 ## Plan
 
 1. Runbook: add a "Tablet emulation ladder" section to `docs/development/android-tablet-cycle/README.md` with the status table (what each tier proves and does not).
@@ -115,3 +119,4 @@ One round, recommended answer first. Unanswered questions are read as the recomm
 - 2026-12-28 — opened at the analyst step with ADR 0063 (docs only, no code). The survey ran read-only:
   directory listings of the Android SDK and AVDs, `which` for browsers and `wails3`, a Wails mobile documentation
   lookup, and a grep of the UI's media queries. Nothing was installed or started.
+- 2026-12-28 — the owner answered Q1–Q4 in chat, all as recommended.

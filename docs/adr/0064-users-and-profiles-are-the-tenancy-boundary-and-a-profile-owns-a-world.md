@@ -32,7 +32,8 @@ a person who plays Rome and keeps a forest herbarium needs two worlds at once.
 7. **Migration** moves `<data>/projects` into `users/owner/profiles/default` with the world selected today (default `rome`),
    after a backup (INK-52), keeping every event untouched; restore of the backup is the rollback.
 8. **An instance is what INK-49 and ADR 0043 call a profile** (named roots per OS user, one hub, one lock); it sits one level above users and profiles. Their mechanics stay; the word changes to `instance` when INK-49 is built.
-9. **Terminology:** the shell's endpoint-and-credential setting is a **connection**; "profile" is reserved for the domain.
+9. **Workspace is not a level.** It stays the working files of a project (`workspace_files.go`, `/v1/workspace`). The name is reserved for a possible later level "several workspaces per profile" (owner, 2026-12-28); `tenancy.Scope` is a struct so a `Workspace` field can be added later, and `profiles/<profile>/` can then double as the default workspace root, without breaking paths or signatures.
+10. **Terminology:** the shell's endpoint-and-credential setting is a **connection**; "profile" is reserved for the domain.
 
 ## Consequences
 - Isolation is a property of the layout and of the scope type, and is tested by a cross-profile suite from the first slice.

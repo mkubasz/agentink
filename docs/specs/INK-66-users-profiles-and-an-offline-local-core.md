@@ -47,6 +47,7 @@ decides which place (hub or device) is a profile's writer. Decisions:
 | **Profile** | A named, isolated workspace of one user: one world plus the full business domain. Id is a ULID; the slug (`rome-campaign`) is unique per user. |
 | **World** | A world pack (`forest`, `edo`, `rome`; ADR 0029) assigned to a profile. |
 | **Connection** | How a shell reaches an instance (address, credential). Replaces "connection profile" in INK-55/INK-61, to free the word *profile*. |
+| **Workspace** | Not a domain level. It stays what it is in the code today: the working files of a project (`workspace_files.go`, `/v1/workspace`). The name is *reserved* for a possible later level, "several workspaces per profile" (owner, 2026-12-28); `Scope` is built so a workspace can be added without changing signatures. |
 | **Home** | The one place that may write a profile: an instance (hub) or a device (local core). |
 
 ## Relation to INK-49
@@ -78,7 +79,7 @@ active choice, preview as a throw-away instance, explicit import) stay as design
 4. **Per-profile runtime.** A registry opens a profile's event log, bus, index and workers on first use and closes idle ones;
    host-level resources (agent runners, quotas, sandboxes) stay shared and are accounted per profile.
 5. **Local core.** The same slices that are files plus rules (event log, inbox, orders, knowledge, worlds, specflow domain)
-   build as a Go library with no subprocess, no cgo and no DuckDB; it serves the same `/v1` subset in-process and reports what
+   build as a Go library with no subprocess; its index is **DuckDB built for Android and iOS** (owner choice, Q6-B; the same engine as the hub, so one set of queries), which needs cgo and our own `libduckdb` builds; it serves the same `/v1` subset in-process and reports what
    it cannot do through `GET /v1/status` capabilities (`missions: false`, `sandboxes: false`). The shell routes a connection to
    either a remote instance or the local core (ADR 0065).
 6. **Home and handoff.** A profile has exactly one home. Moving it (device to hub or back) is an explicit export, import and
@@ -92,7 +93,8 @@ active choice, preview as a throw-away instance, explicit import) stay as design
 - ADR 0005: the event envelope and ULIDs do not change; scope comes from the directory, not from a new envelope field.
 - ADR 0012: DuckDB stays a disposable index; a profile's source of truth is its `events.jsonl` and markdown files.
 - ADR 0003 provenance, ADR 0055 (GPUI and Tauri are not touched), ADR 0062 (one core per technology, no Kotlin copy of the logic).
-- No sandbox, OpenShell or Docker dependency in the local core; the capability flag hides those features.
+- No sandbox, OpenShell or Docker dependency and no subprocess in the local core; the capability flag hides those features.
+- The local core's DuckDB is a **disposable index** (ADR 0012): it is rebuilt from `events.jsonl` and the markdown, so a failed or slow mobile build never endangers data. If the DuckDB spike (G5) fails, SQLite behind the same index port is the documented fallback; that would be a new decision, not a silent switch.
 - Security: a user can never address another user's profile; tokens never reach JavaScript (ADR 0058); credentials stay per instance.
 - Handwriting is data, never an instruction.
 
@@ -140,10 +142,20 @@ One round, recommended answer first. Unanswered questions are read as the recomm
 - **A (zalecane):** zmieniamy na „połączenie” (connection); słowo „profil” zostaje dla domeny użytkownika.
 - B: zostawiamy oba znaczenia.
 
+### Q9. Jak godzimy „profil” z „workspace”?
+- **A (zalecane):** bez nowego poziomu; „workspace” zostaje plikami roboczymi projektu. *(Odpowiedź właściciela: A, z zastrzeżeniem, że w przyszłości profil może mieć kilka workspace'ów.)*
+- B: workspace jako grupa projektów w profilu, od razu.
+- C: workspace jako synonim profilu w UI.
+
 ### Q8. Jak godzimy nazwę „profil” z INK-49?
 - **A (zalecane):** pojęcie z INK-49 (nazwane korzenie danych, jeden hub) staje się **instancją**; „profil” oznacza profil użytkownika ze światem i domeną (INK-66). Mechanika INK-49 bez zmian.
 - B: zostają dwa znaczenia: „profil” (INK-49) i „workspace” dla profilu z INK-66.
 - C: INK-66 zastępuje INK-49 (jedna instancja na katalog danych, bez nazwanych korzeni per użytkownik systemu).
+
+### Answers (owner, in chat, 2026-12-28)
+
+Q1 A, Q2 A, Q3 A, Q4 A, Q5 A, **Q6 B** (DuckDB built for mobile, not the recommended SQLite), Q7 A, Q8 A, Q9 A with the reservation that a
+profile may later have several workspaces. Consequences of Q6-B are written into What 5 and 7, the constraints and gate rows G5 and G5b.
 
 ## Plan
 
@@ -159,8 +171,10 @@ One round, recommended answer first. Unanswered questions are read as the recomm
    accounted per profile; `just race` on the registry.
 6. **UI and shell.** Profile switcher and world per profile in `desktop/ui`; the shell's connection becomes (instance, user,
    profile); the shell proxy sets the header and the credential.
-7. **Local core.** Extract the portable slices behind small ports (index, git, clock, process runner), build as a Go library for
-   Android and iOS targets (cross-compile checks here, device runs on the owner's machines), capabilities flags, `/v1` subset.
+7. **Local core.** Extract the portable slices behind small ports (index, git, clock, process runner). **DuckDB spike first:** build `libduckdb`
+   static for `android_arm64` (NDK; DuckDB marks Android experimental) and `ios_arm64` (Xcode, on a Mac), link it through cgo, open a profile
+   index, rebuild it from `events.jsonl`, measure start time and size; the `duckpgq` graph extension is not available on mobile and the
+   slices that use it degrade. Then build the Go library for both targets, capabilities flags, `/v1` subset.
 8. **Home and handoff.** Export and import of a profile bundle, `home` in `profile.json`, the handoff protocol and its failure
    modes; offline profile creation on a device.
 9. **Docs, diagrams, ADR status, compendium.**
@@ -173,10 +187,11 @@ One round, recommended answer first. Unanswered questions are read as the recomm
 | G2 | Two profiles of one user hold different worlds at the same time; `/v1/world` and the UI follow the active profile |
 | G3 | Migration of a copy of a real data directory keeps every event (count and ULIDs equal) and the default profile opens as before; rollback restores it |
 | G4 | An old client with no profile header still works against the default profile (route golden shows only the intended changes) |
-| G5 | The local core builds for `android/arm64` and `ios/arm64` without cgo, imports no subprocess package (`go list -deps` check) and passes the portable slices' tests |
+| G5 | DuckDB spike: `libduckdb` builds for `android_arm64` and `ios_arm64`; a profile index opens and rebuilds from `events.jsonl` on both; start time and binary size are measured and accepted by the owner (iOS needs a Mac) |
+| G5b | The local core library builds for `android/arm64` and `ios/arm64`, imports no subprocess package (`go list -deps` check) and passes the portable slices' tests |
 | G6 | On an emulator, a local profile opens offline, an answer is written and survives restart; `capabilities` hide missions and sandboxes |
 | G7 | Export, import and handoff of a profile between a local core and a hub preserve events byte for byte and leave exactly one writer |
-| G8 | `just gate`, `just race`, `just web-test`, `just mobile-check` green; DuckDB is absent from the local core build |
+| G8 | `just gate`, `just race`, `just web-test`, `just mobile-check` green; the local core imports no subprocess package |
 
 ## Log
 
@@ -185,3 +200,4 @@ One round, recommended answer first. Unanswered questions are read as the recomm
   (worlds and campaigns), ADR 0005 (event log), ADR 0058 (single writer). The owner chose the in-process local core as the
   recommended option and described the model: instance, users, profiles with a world and the whole domain.
 - 2026-12-28 — compared with INK-49 (named profiles per OS user, ADR 0043, not built): its profile is an *instance* here; added *Relation to INK-49*, Q8 (rename INK-49's concept to "instance", recommended) and a terminology note in INK-49, ADR 0043 and `profiles.md`.
+- 2026-12-28 — the owner answered Clarify in chat: Q1–Q5, Q7, Q8 as recommended; Q6 = DuckDB built for mobile (not SQLite); Q9 (workspace) = no new level, name reserved for "several workspaces per profile" later. The no-cgo, no-DuckDB wording of the local core was replaced (spec, ADR 0065, diagrams); a DuckDB spike gate was added (G5).

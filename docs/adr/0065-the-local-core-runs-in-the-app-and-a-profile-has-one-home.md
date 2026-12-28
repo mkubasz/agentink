@@ -18,8 +18,12 @@ slices are files plus rules.
    questions and answers, orders, knowledge, worlds, the specflow domain, accounts and tenancy) behind small ports (index, git,
    clock, process runner). It serves the same `/v1` subset through an in-process handler; the web UI and the shell proxy do not know
    the difference.
-2. **No daemon, no subprocess, no cgo, no DuckDB in the local core.** The index is SQLite or in-memory projections behind the index
-   port (DuckDB stays in the hub and the desktop). A `go list -deps` gate keeps process-spawning packages out.
+2. **No daemon and no subprocess in the local core; the index is DuckDB built for mobile** (owner decision, 2026-12-28). It is the same
+   engine and queries as the hub, behind the index port. It needs cgo and our own static `libduckdb` for `android_arm64` (NDK; DuckDB calls
+   Android support experimental) and `ios_arm64` (Xcode); the Go bindings ship no mobile libraries. The graph extension `duckpgq` is not
+   available there, so slices that use it degrade. The index is disposable (ADR 0012), so the cost is build and size, not data risk. A
+   `go list -deps` gate keeps process-spawning packages out. **If the DuckDB spike fails**, SQLite behind the same port is the documented
+   fallback and would be recorded as a new decision.
 3. **Capabilities, not forks.** `GET /v1/status` reports `capabilities` (`missions`, `sandboxes`, `hosts`, `render`); the local core
    reports `false` for what it cannot do and the UI hides it. Missions on a device wait for a future API runtime.
 4. **A profile has one home** (`profile.json: home`): an instance or a device. Only the home writes. The desktop's private hub and
@@ -35,7 +39,8 @@ slices are files plus rules.
 
 ## Consequences
 - The same domain code and tests cover hub and device; fewer Kotlin lines, more Go build targets (Android, iOS) to maintain.
-- Portable slices must stop using `git` and DuckDB directly; each needs a port and a fake in tests (a real refactor, scheduled in the spec).
+- Portable slices must stop using `git` directly; each needs a port and a fake in tests (a real refactor, scheduled in the spec). DuckDB stays, so the index port is thin.
+- The local core library needs cgo: Android builds need the NDK and iOS builds need a Mac; neither can be built from this Linux host alone. Binary size and start time on devices are measured in the spike.
 - Offline editing needs no conflict resolution because the device is the only writer until a handoff.
 - A user cannot edit the same profile on a tablet and on the hub at once; the UI shows the home and offers the handoff.
 - Go on iOS and Android needs the gomobile or Wails mobile toolchain (NDK on this host, a Mac for iOS); INK-62 and INK-65 own that spike and the emulation ladder.
@@ -44,5 +49,5 @@ slices are files plus rules.
 - **Multi-writer merge by event id:** attractive for sync, but needs conflict rules for each event type and subject revision, and breaks the single-writer guarantees that missions rely on.
 - **Reimplement the domain in Kotlin:** duplicates logic against ADR 0062 and doubles every future change.
 - **A local daemon on Android:** impossible on iOS, and fragile under background limits on Android.
-- **Port DuckDB to mobile:** Android support is experimental and the Go bindings ship no mobile libraries; the index is disposable, so the cost buys nothing.
+- **SQLite instead of DuckDB on devices (the recommended option of INK-66 Q6, not chosen):** no cgo build of a big engine and a smaller binary, but a second SQL dialect and index code to maintain; kept as the fallback if the DuckDB spike fails.
 - **Local-only offline profiles with no way back:** simplest, but loses the tablet user's work when they move to a hub.

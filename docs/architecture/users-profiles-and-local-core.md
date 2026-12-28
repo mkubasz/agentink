@@ -53,7 +53,7 @@ flowchart LR
   ui["Shared web UI (desktop/ui)"]
   proxy["Shell proxy: connection = instance or local core, user, profile"]
   hub["Hub instance (desktop private hub or server): full domain, DuckDB, missions"]
-  local["Local core in the app: portable slices, SQLite or memory, no subprocess"]
+  local["Local core in the app: portable slices, DuckDB built for mobile, no subprocess"]
   bundle["Profile bundle: export, import, handoff"]
   ui --> proxy
   proxy -->|"credential + X-AgentInk-Profile"| hub
@@ -68,11 +68,11 @@ flowchart LR
 |---|---|
 | A profile has exactly one home; only the home writes | keeps ADR 0058's single writer, per profile |
 | Scope is the directory plus a `Scope` value, never a global path | isolation by construction, tested from slice one |
-| The local core imports no subprocess, cgo or DuckDB package | it must build for Android and iOS |
+| The local core imports no subprocess package; its index is DuckDB built for Android and iOS (spike first, SQLite is the fallback) | it must build for Android and iOS and stay disposable (ADR 0012) |
 | `capabilities` in `/v1/status` decide what the UI shows | one UI for hub and device (ADR 0061) |
 | No profile header means the user's default profile | old clients keep working |
+| "Workspace" means a project's working files, not a level; the name is reserved for "several workspaces per profile" later | the owner's reservation; `Scope` can grow a field |
 
 ## Open points (from the spec's Clarify)
 
-User-to-profile cardinality, how the profile is named in the API, world reassignment, the offline write model, where the local core
-lives, which index the device uses and the term "connection" are all decided by the recommended answers until the owner replies.
+The owner answered the Clarify questions in chat on 2026-12-28: all as recommended except the device index (DuckDB built for mobile instead of SQLite).

@@ -171,6 +171,10 @@ One round. The recommended answer is first.
   (DESIGN.md) and a different input model (handwriting).
 - B. One application for both, e-ink included, from the start. Bigger spike, more UI rules to prove.
 
+### Answers (owner, in chat, 2026-12-28)
+
+Q1 **changed**: a tablet is a remote client **or** runs a local core inside the app (INK-66, ADR 0065) for its own offline profile; it never runs a hub daemon. Q2 A (Wails 3 mobile first), Q3 A (device tokens, kind `client`, bearer, TLS), Q4 A (SSE event ids and a replay window), Q5 A (e-ink readers are a separate client class, WebDAV stays).
+
 ## Plan
 
 Phase 0 is design (this spec, ADR 0058 and 0061, the architecture note). Follow-up specs, each opened after the owner's
@@ -206,3 +210,4 @@ Order: INK-54, then INK-59 and INK-60 in parallel, then INK-61, INK-62, INK-63.
   iPad; "Android tablet" is a colour tablet first (Q5 asks about e-ink readers). Facts checked: Wails v3
   documents iOS and Android as experimental; Tauri 2 documents iOS (macOS host only) and Android targets; the
   hub's `GET /v1/events` has no `Last-Event-ID` handling in the current tree.
+- 2026-12-28 — the owner answered Q1–Q5 in chat; Q1 differs from the recommendation because INK-66 adds an offline local core (see ADR 0065).
