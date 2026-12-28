@@ -99,3 +99,5 @@ is green (see `docs/specs/README.md`).
 | [0066](0066-speech-is-a-client-capability-behind-a-port-with-system-engines-first.md) | Speech is a client capability behind a port, with system engines first | proposed |
 | [0067](0067-a-websocket-session-channel-between-client-and-hub-and-no-proto-actor-cluster-now.md) | A WebSocket session channel between client and hub; no Proto.Actor cluster now | proposed |
 | [0068](0068-remote-listener-bearer-client-tokens-and-a-tls-gate.md) | The remote listener: bearer client tokens, a TLS gate and a narrow route set | proposed |
+| [0069](0069-guaranteed-delivery-by-a-durable-consumer-cursor-in-the-profile-activation.md) | Guaranteed delivery by a durable consumer cursor in the profile activation | proposed |
+| [0070](0070-one-hub-process-with-a-hostruntime-and-per-profile-profileruntimes.md) | One hub process with a HostRuntime and per-profile ProfileRuntimes, and the migration policy | proposed |

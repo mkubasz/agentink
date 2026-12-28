@@ -45,4 +45,49 @@ middleware and `tenancy.Middleware`) and on `web.sock`; never on the loopback TC
 
 ### First domain bridge
 
-`AnswerConfirmed` (a question confirmed by the browser panel, the CLI, the e-ink reader or a batch) is announced on the channel as `answer_recorded` (`question_id`, `question_rev`, `seq`). The bridge is a `bus.React` reaction (not replayed at start) on a bounded queue and one worker drained by `App.Close`; it is off for a zero-value config and on by default (`AGENTINK_SESSION_BRIDGE`). Answers made through the channel are skipped (actor `channel:<device>`), so one confirmation is one event. A `client` token sees ids and revisions only, never the words. Delivery is at most once; a device refetches the inbox on reconnect. No other domain event is bridged yet.
+`AnswerConfirmed` (a question confirmed by the browser panel, the CLI, the e-ink reader or a batch) is announced on the channel as `answer_recorded` (`question_id`, `question_rev`, `seq`). The bridge is a `bus.React` reaction (not replayed at start) on a bounded queue and one worker drained by `App.Close`; it is off for a zero-value config and on by default (`AGENTINK_SESSION_BRIDGE`). Answers made through the channel are skipped (actor `channel:<device>`), so one confirmation is one event. A `client` token sees ids and revisions only, never the words. No other domain event is bridged yet. **This at-most-once bridge is replaced by the guaranteed chain below (INK-69, ADR 0069); the text above describes what is built at HEAD.**
+
+## Delivery chain of domain events (INK-69, [ADR 0069](../adr/0069-guaranteed-delivery-by-a-durable-consumer-cursor-in-the-profile-activation.md))
+
+Diagram: `domain-event-delivery-chain`. The activation of a profile is the single consumer of the profile's domain events; the bus only rings a doorbell.
+
+```
+project events.jsonl --(anchor cursor, catch-up)--> activation --(idempotent append, key)--> channel log --(device cursor)--> device
+```
+
+| Rule | Why |
+|---|---|
+| The activation keeps a durable cursor per project (`<profile>/session/cursor.json`, an anchor id, written atomically) and catches up on every open and wake | a crash, a full mailbox or a closed hub loses nothing: the source log is the queue |
+| The bus reaction is a coalescing doorbell (capacity one); a doorbell for a closed activation is ignored | it cannot fill and cannot drop; the next open catches up |
+| Channel events have a key from their data (question id and revision); a known key is not appended again | a crash between the channel append and the cursor save re-derives the same event: effectively exactly-once in the channel log |
+| Per-project cursors, no cross-project order | ULIDs are monotonic only inside a process; allowed types are keyed by one question |
+| Devices keep their own cursor, dedupe by event id, and `refetch` outside the replay window | at-least-once to devices stays correct |
+| No outbox | the channel append is idempotent and observable (ADR 0053 is for effects that are neither) |
+
+| Crash point | State after the crash | Recovery |
+|---|---|---|
+| C1 domain event appended, hub dies before the doorbell | cursor behind the log | next open or wake reads it |
+| C2 channel event appended, cursor not saved | event in the channel log, cursor old | catch-up re-derives it, the key drops it |
+| C3 cursor temp file written, not renamed | old cursor intact (atomic rename) | as C2 |
+| C4 channel line torn mid-write | the log repairs its tail on open | event re-derived, cursor never passed it |
+| C5 fan-out lost (slow consumer, network) | event in the log | device resumes from its cursor; `refetch` outside the window |
+| C6 device processed it, died before saving its cursor | device cursor old | replay again, device dedupes by id |
+| C7 mailbox full | cursor unchanged | pump retries with backoff |
+| C8 anchor missing (log restored, truncated) | cursor points nowhere | rescan of that project, idempotent |
+
+### The feed and its allow-list
+
+`Project(kind, envelope)` maps a domain event to a channel event for a token kind; a type with no row is never sent. Data is ids and revisions only, never words or bodies.
+The log stores each event's audience and fan-out and replay filter by the subscriber's token kind.
+
+| Domain event | Channel event | Data | `client` | Key |
+|---|---|---|---|---|
+| `QuestionAsked` | `question_asked` | `question_id`, `question_rev`, `seq` | yes | question id + revision |
+| `AnswerConfirmed` | `answer_recorded` | `question_id`, `question_rev`, `seq` | yes | question id + revision |
+| anything else | none | none | no | none |
+
+Adding a type: owner decision (INK-69 Clarify), ids-only data, one registry row with its key, a schema entry and example, a visibility and duplicate test, a row here.
+
+### One consumer per profile in a multi-profile hub
+
+With ADR 0070 each `ProfileRuntime` owns its activation and feed; the session hub (host-level) asks the runtime of the request's scope. See `users-profiles-and-local-core`.
