@@ -324,6 +324,11 @@ Każde zdarzenie kanału to osobny zapis z fsync, więc zaległość 10 000 zdar
 - **A (zalecane):** całość do `instance/hosts` w tym kroku; podział stanu przekaźnika per profil dopiero przy kroku (d).
 - B: rozdzielić teraz: `hosts/links` do instancji, stan gałęzi do profilu.
 
+### Q19. Czy po tej wydzielonej paczce dalej dzielić `internal/app` w H3 i H4? *(do decyzji; pytanie z podziału `internal/app`)*
+- **A (zalecane):** tak, ale tylko gdy paczka znów zbliży się do 2800 linii; kolejny kandydat to obsługa maszyn (`hosts.go`, `branches.go`, `host_missions.go`, `host_questions.go`) po tym, jak H3 zamieni pola `App` na `ProfileRuntime`.
+- B: od razu wydzielić też maszyny (wymaga interfejsu na każde pole `App`, które czytają).
+- C: zostawić jedną paczkę i podnieść próg wyjątku.
+
 ## Plan
 
 Three tracks that can run in parallel; each slice is TDD-sized (test first, one commit, `just gate`; `just race` for D4 to D6 and H3 to H8).
@@ -418,3 +423,4 @@ H2 and H3); INK-66 keeps steps 6 to 9. INK-68's idle sweeper and per-user token 
   variables; what exists is read-only tables and process-wide seams (`Now` in `ink/domain`, `inbox/domain`, `agents/domain/mission`; `LookTimeout` in `recordchanges`;
   `ReadTimeout` in `githost`; `AgyHooksPath`), none of which holds a profile's data. Nothing fixed, nothing needed. The two internal test helpers in `export_test.go` build
   `App` through the embedded runtimes; no other test changed.
+- 2026-12-28 — `internal/app` split, instead of the size exception H1 had added (owner: "extract a subpackage now", chat). The non-test size of `internal/app` was 2999 lines at `8e9603f` (3093 before the `sessionBridge` field went), so the 3150 entry in `sizeExceptions` was removed and the package needed headroom for H3 and H4, which add wiring. Dependency analysis of the candidates: the host and profile runtime types (`host.go`, `profile.go`, 267 lines) are reached by every `App` method, so moving them would need a large exported API or an import cycle; `hosts.go`, `branches.go`, `host_missions.go` and `host_questions.go` are methods on `*App` that read `a.hosts`, `a.dispatch`, `a.missions`, `a.specstore`, so they would need an interface per field and H3 still rewrites them; `knowledge.go` holds two pieces that read nothing from `App`: the auto-enrichment worker (bounded queue, one goroutine, `Close`) and the Steward completer (provider choice, cheapest model). Those moved to `internal/app/knowledgebridge` (`auto.go` 211 lines, `completer.go` 167, tests added first), with a small exported surface: `AutoWorker` (`NewAutoWorker`, `Handle`, `Close`) and `StewardCompleter{Vault, WorkDir}` (also used by the orders completer in `orders.go`). `internal/app` is 2651 non-test lines after the move (from 2999); `knowledge.go` keeps `initKnowledge` and `knowledgeAutoMode`. The `internal/app` entry is gone from `internal/arch/size_test.go`; the new package is far under the ceiling, so it has none. Behaviour unchanged: routes and types goldens untouched, no on-disk change. `profile.go` and `orders.go` changed by one import and one identifier each.
