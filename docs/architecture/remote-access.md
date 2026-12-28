@@ -1,6 +1,6 @@
 # Remote access: client tokens and the remote listener
 
-Status: proposed (INK-55 plan item 1, [ADR 0068](../adr/0068-remote-listener-bearer-client-tokens-and-a-tls-gate.md)); builds on
+Status: built (INK-55 plan item 1; `/v1/session` is the next task, [ADR 0068](../adr/0068-remote-listener-bearer-client-tokens-and-a-tls-gate.md)); builds on
 [desktop-shell-and-hub](desktop-shell-and-hub.md) and [client-server-transport](client-server-transport.md).
 
 A tablet shell, or a desktop shell that uses another hub, reaches `agentinkd` through one extra listener. It is off by default.

@@ -149,6 +149,8 @@ type App struct {
 	hostAddr         string               // the machines' port, empty when it is off
 	runtimeNotify    *runtimenotify.Notifier
 	closeOnce        sync.Once
+	bearerMu         sync.Mutex
+	bearer           *httpapi.Bearer
 	closeErr         error
 }
 
@@ -839,13 +841,37 @@ func (a *App) ShellHandler() http.Handler {
 	return httpapi.MarkLocalSocket(httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webRoutes())))
 }
 
+// RemoteHandler is the authenticated remote listener's handler (INK-55, ADR 0068): the route
+// set of web.sock behind `Authorization: Bearer <client token>`, which every request needs,
+// loopback peers included. Its requests are marked remote, so the launch guard refuses them.
+func (a *App) RemoteHandler() http.Handler {
+	a.bearerMu.Lock()
+	if a.bearer == nil {
+		a.bearer = httpapi.NewBearer(a.devices)
+	}
+
+	bearer := a.bearer
+	a.bearerMu.Unlock()
+
+	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, bearer.Wrap(a.webRoutes())))
+}
+
+// ActiveClientTokens counts the client devices that can still sign in to the remote listener.
+func (a *App) ActiveClientTokens() int { return a.devices.ActiveClients() }
+
+// OnDeviceRevoked calls fn with the device name each time a device is revoked, after the
+// projection changed. The session channel uses it to close a revoked device's sockets. fn must
+// not block; the returned function removes the hook.
+func (a *App) OnDeviceRevoked(fn func(name string)) (cancel func()) { return a.devices.OnRevoked(fn) }
+
 // launchGuard protects the TCP endpoints that start missions or read host files
 // (ADR 0013). With HTTPTrustProxy the operator vouches for an authenticating
 // reverse proxy in front of the listener (ADR 0027), so the loopback-only
 // refusals are lifted; Host and Origin checks in WebHandler stay in force.
 func (a *App) launchGuard(next http.Handler) http.Handler {
 	if a.cfg.HTTPTrustProxy {
-		return next
+		// The operator vouches for the proxy in front of the panel, not for remote clients.
+		return httpapi.RefuseRemote(next)
 	}
 
 	return httpapi.LocalLaunchGuard(a.cfg.HTTPAllowAny, next)
@@ -866,6 +892,12 @@ func (a *App) Close() error {
 		a.markHub(api.ActivityHubStopped)
 		a.runtimeNotify.Close()
 		a.sse.Close()
+
+		a.bearerMu.Lock()
+		if a.bearer != nil {
+			a.bearer.Close()
+		}
+		a.bearerMu.Unlock()
 
 		var errs []error
 

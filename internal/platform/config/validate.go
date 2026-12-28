@@ -5,9 +5,93 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"path/filepath"
 	"strings"
 )
+
+// Errors of the remote listener's settings (ADR 0068).
+var (
+	ErrRemoteAddr      = errors.New("config: remote-listen wants host:port")
+	ErrRemoteNeedsTLS  = errors.New("config: remote-listen off loopback needs TLS: set remote-tls-cert and remote-tls-key, or remote-tls-proxy when an ingress or `tailscale serve` terminates it")
+	ErrRemoteTLSPair   = errors.New("config: remote-tls-cert and remote-tls-key must both be given, as absolute paths")
+	ErrRemoteTLSBoth   = errors.New("config: remote-tls-proxy and a certificate exclude each other")
+	ErrRemoteTLSUnused = errors.New("config: remote TLS settings given without remote-listen")
+)
+
+// RemoteOn says whether the authenticated remote listener is switched on.
+func (c Config) RemoteOn() bool {
+	r := strings.TrimSpace(c.RemoteListen)
+
+	return r != "" && !strings.EqualFold(r, HTTPOff)
+}
+
+// RemoteLoopback says whether the remote listener binds loopback only. An empty host or a
+// wildcard is not loopback. A listener that is off, or has an address that does not parse,
+// answers false.
+func (c Config) RemoteLoopback() bool {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(c.RemoteListen))
+	if err != nil {
+		return false
+	}
+
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+
+	ip := net.ParseIP(host)
+
+	return ip != nil && ip.IsLoopback()
+}
+
+// RemoteOwnTLS says whether the hub serves TLS on the remote listener itself.
+func (c Config) RemoteOwnTLS() bool { return c.RemoteTLSCert != "" || c.RemoteTLSKey != "" }
+
+// validateRemoteFiles checks the certificate and the key the hub would serve TLS with.
+func (c Config) validateRemoteFiles() []error {
+	if !c.RemoteOwnTLS() {
+		return nil
+	}
+
+	var errs []error
+
+	if c.RemoteTLSCert == "" || c.RemoteTLSKey == "" || !filepath.IsAbs(c.RemoteTLSCert) || !filepath.IsAbs(c.RemoteTLSKey) {
+		errs = append(errs, ErrRemoteTLSPair)
+	}
+
+	if c.RemoteTLSProxy {
+		errs = append(errs, ErrRemoteTLSBoth)
+	}
+
+	return errs
+}
+
+// validateRemote refuses a remote listener off loopback that has no TLS (cert and key, or the
+// declaration that a proxy terminates it). Tokens are not optional on any address; the
+// start-time check that at least one client token exists is the daemon's (it needs the log).
+func (c Config) validateRemote() []error {
+	if !c.RemoteOn() {
+		if c.RemoteOwnTLS() || c.RemoteTLSProxy {
+			return []error{ErrRemoteTLSUnused}
+		}
+
+		return nil
+	}
+
+	var errs []error
+
+	if _, port, err := net.SplitHostPort(strings.TrimSpace(c.RemoteListen)); err != nil || port == "" {
+		errs = append(errs, fmt.Errorf("%w: got %q", ErrRemoteAddr, c.RemoteListen))
+	}
+
+	errs = append(errs, c.validateRemoteFiles()...)
+
+	if !c.RemoteLoopback() && !c.RemoteOwnTLS() && !c.RemoteTLSProxy && len(errs) == 0 {
+		errs = append(errs, ErrRemoteNeedsTLS)
+	}
+
+	return errs
+}
 
 // ParseLogLevel parses a slog level name ("debug", "info", "warn", "error").
 func ParseLogLevel(raw string) (slog.Level, error) {
@@ -62,6 +146,8 @@ func (c Config) Validate() error {
 	if err := c.validateWebSocket(); err != nil {
 		errs = append(errs, err)
 	}
+
+	errs = append(errs, c.validateRemote()...)
 
 	return errors.Join(errs...)
 }

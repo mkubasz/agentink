@@ -50,6 +50,10 @@ type daemonFlags struct {
 	httpAllowedHosts  string
 	httpTrustProxy    bool
 	webSocket         string
+	remoteListen      string
+	remoteTLSCert     string
+	remoteTLSKey      string
+	remoteTLSProxy    bool
 	render            string
 	obsidianBackup    string
 	obsidianVault     string
@@ -85,6 +89,10 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.httpAllowedHosts, "http-allowed-hosts", "", "comma-separated extra Host names the panel accepts behind a reverse proxy (default $"+config.EnvHTTPAllowedHosts+")")
 	fs.BoolVar(&f.httpTrustProxy, "http-trust-proxy", false, "an authenticating reverse proxy fronts the panel: lift the mission/file endpoint refusal of --http-allow-any (default $"+config.EnvHTTPTrustProxy+" or false; needs --http-allowed-hosts and --http-allow-any)")
 	fs.StringVar(&f.webSocket, "web-socket", "", "absolute path of the private Unix socket that serves the restricted API to the desktop shell (default $"+config.EnvWebSocket+"; empty = none)")
+	fs.StringVar(&f.remoteListen, "remote-listen", "", "host:port of the authenticated remote listener for tablets and shells; every request needs a client device token; off loopback it also needs TLS and a client token (default $"+config.EnvRemoteListen+" or off)")
+	fs.StringVar(&f.remoteTLSCert, "remote-tls-cert", "", "absolute path of the PEM certificate with which the hub serves TLS on the remote listener (default $"+config.EnvRemoteTLSCert+")")
+	fs.StringVar(&f.remoteTLSKey, "remote-tls-key", "", "absolute path of the PEM key of --remote-tls-cert (default $"+config.EnvRemoteTLSKey+")")
+	fs.BoolVar(&f.remoteTLSProxy, "remote-tls-proxy", false, "an ingress or `tailscale serve` terminates TLS in front of the remote listener (default $"+config.EnvRemoteTLSProxy+" or false)")
 	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
 	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
 	fs.StringVar(&f.obsidianVault, "obsidian-vault", "", "Obsidian vault name for backups (default $"+config.EnvObsidianVault+" or Manager)")
@@ -177,6 +185,22 @@ func applyListenFlags(cfg *config.Config, f daemonFlags) {
 
 	if f.hostListen != "" {
 		cfg.HostListen = strings.TrimSpace(f.hostListen)
+	}
+
+	if f.remoteListen != "" {
+		cfg.RemoteListen = strings.TrimSpace(f.remoteListen)
+	}
+
+	if f.remoteTLSCert != "" {
+		cfg.RemoteTLSCert = strings.TrimSpace(f.remoteTLSCert)
+	}
+
+	if f.remoteTLSKey != "" {
+		cfg.RemoteTLSKey = strings.TrimSpace(f.remoteTLSKey)
+	}
+
+	if f.set["remote-tls-proxy"] {
+		cfg.RemoteTLSProxy = f.remoteTLSProxy
 	}
 
 	if f.httpAllowedHosts != "" {
@@ -360,6 +384,15 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 		fmt.Fprintln(stdout, hubstart.LegacyLine(cfg.WebSocketPath))
 	}
 
+	remote, err := bindRemoteLine(ctx, cfg, a, stdout, logger)
+	if err != nil {
+		closeAll()
+
+		return nil, err
+	}
+
+	out = append(out, remote...)
+
 	if cfg.WebDAVListen == config.WebDAVOff {
 		logger.Info("webdav share off")
 	} else {
@@ -393,6 +426,48 @@ func bindListeners(ctx context.Context, cfg config.Config, a *app.App, stdout io
 	}
 
 	return out, nil
+}
+
+// errNoClientToken is why the remote listener does not start off loopback: nobody could sign in.
+var errNoClientToken = errors.New("agentinkd: remote-listen off loopback needs at least one client token: run `agentink-cli device add <name> --kind client`, then start again")
+
+// bindRemote opens the authenticated remote listener (INK-55, ADR 0068) when it is asked for.
+// config.Validate already refused an address off loopback without TLS; here the hub also refuses
+// to bind off loopback while no client token exists. Authentication is never optional: even on
+// loopback every request needs a token, so a proxy on the same host is not a way round it.
+func bindRemote(ctx context.Context, cfg config.Config, a *app.App, logger *slog.Logger) (boundListener, bool, error) {
+	if !cfg.RemoteOn() {
+		return boundListener{}, false, nil
+	}
+
+	if a.ActiveClientTokens() == 0 {
+		if !cfg.RemoteLoopback() {
+			return boundListener{}, false, errNoClientToken
+		}
+
+		if logger != nil {
+			logger.Warn("remote listener has no client token yet: every request gets 401")
+		}
+	}
+
+	ln, err := httpapi.ListenRemote(ctx, cfg.RemoteListen, cfg.RemoteTLSCert, cfg.RemoteTLSKey)
+	if err != nil {
+		return boundListener{}, false, err //nolint:wrapcheck // the error names the listener
+	}
+
+	return boundListener{name: "remote-api", ln: ln, handler: a.RemoteHandler()}, true, nil
+}
+
+// bindRemoteLine is bindRemote plus the readiness line, as the slice bindListeners appends.
+func bindRemoteLine(ctx context.Context, cfg config.Config, a *app.App, stdout io.Writer, logger *slog.Logger) ([]boundListener, error) {
+	bl, ok, err := bindRemote(ctx, cfg, a, logger)
+	if err != nil || !ok {
+		return nil, err
+	}
+
+	fmt.Fprintf(stdout, "remote api at %s (bearer token of a client device on every request)\n", bl.ln.Addr())
+
+	return []boundListener{bl}, nil
 }
 
 func serveAll(ctx context.Context, listeners []boundListener, a *app.App, logger *slog.Logger, stderr io.Writer) int {
