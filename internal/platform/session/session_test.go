@@ -182,6 +182,8 @@ func TestSession_OnlyInboxAnswerIsAllowedAndNothingElseReachesASlice(t *testing.
 		"no revision":     {keyQuestion: qid("a"), keyWords: "w"},
 		"empty words":     {keyQuestion: qid("a"), keyRev: 1, keyWords: "   "},
 		"too many words":  {keyQuestion: qid("a"), keyRev: 1, keyWords: strings.Repeat("x", 4001)},
+		"stamp a string":  {keyQuestion: qid("a"), keyRev: 1, keyWords: "w", "stamp": "yes"},
+		"stamp a number":  {keyQuestion: qid("a"), keyRev: 1, keyWords: "w", "stamp": 1},
 		"an extra field":  {keyQuestion: qid("a"), keyRev: 1, keyWords: "w", "mission": "m1"},
 	} {
 		c.send(map[string]any{typeKey: "command", "id": "b", "name": "inbox.answer", "payload": payload})
@@ -538,5 +540,40 @@ func TestSession_TheProfileLogSurvivesARestart(t *testing.T) {
 
 	if ack := back.next("ack"); ack.str("status") != accepted || ack.num("version") != 3 {
 		t.Fatalf("ack = %v", ack)
+	}
+}
+
+// The stamp is the owner's act: it reaches the slice only when the command says true, and is
+// never taken from the token or defaulted.
+func TestSession_StampReachesTheSliceOnlyWhenTrue(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, nil, nil)
+	c, _ := r.open(tokIpad, "ipad", "")
+
+	for _, tc := range []struct {
+		label string
+		stamp any // nil: the field is absent
+		want  bool
+	}{{"none", nil, false}, {"false", false, false}, {"true", true, true}} {
+		cmd := answer("s-"+tc.label, tc.label, nil)
+		if tc.stamp != nil {
+			if payload, ok := cmd["payload"].(map[string]any); ok {
+				payload["stamp"] = tc.stamp
+			}
+		}
+
+		c.send(cmd)
+
+		if ack := c.next(typeAck); ack.str("status") != accepted {
+			t.Fatalf("%s: ack = %v", tc.label, ack)
+		}
+	}
+
+	r.ans.mu.Lock()
+	defer r.ans.mu.Unlock()
+
+	if len(r.ans.calls) != 3 || r.ans.calls[0].Stamp || r.ans.calls[1].Stamp || !r.ans.calls[2].Stamp {
+		t.Fatalf("slice calls = %+v, want the stamp set on the third only", r.ans.calls)
 	}
 }

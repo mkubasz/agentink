@@ -60,6 +60,7 @@ func TestConfig_ValidateAndLoggingOptions(t *testing.T) {
 	bad := config.Config{
 		LogFormat:         "xml",
 		ObsidianBackup:    "maybe",
+		SessionBridge:     "sometimes",
 		MaxActiveMissions: -1,
 		WebSocketPath:     "relative/web.sock",
 		Watch:             []config.WatchFolder{{Device: "", Path: "/tmp/x"}},
@@ -71,7 +72,7 @@ func TestConfig_ValidateAndLoggingOptions(t *testing.T) {
 	}
 
 	msg := verr.Error()
-	for _, want := range []string{"log format", "obsidian-backup", "max-active-missions", "web-socket", "watch[0]"} {
+	for _, want := range []string{"log format", "obsidian-backup", "session-bridge", "max-active-missions", "web-socket", "watch[0]"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("Validate() error %q missing %q", msg, want)
 		}

@@ -79,6 +79,11 @@ func exchange(t *testing.T, c *websocket.Conn, msg string) map[string]any {
 	return f
 }
 
+const (
+	statusRejected = "rejected"
+	statusAccepted = "accepted"
+)
+
 const helloMsg = `{"type":"hello","version":1,"profile":"default","client":{"kind":"client","name":"iPad","device_id":"ipad-1"}}`
 
 func TestApp_SessionChannelOnTheRemoteListener(t *testing.T) {
@@ -112,7 +117,7 @@ func TestApp_SessionChannelOnTheRemoteListener(t *testing.T) {
 	}
 
 	data, _ := ev["data"].(map[string]any)
-	if ack["status"] != "accepted" || ev["name"] != "answer_recorded" || data["question_id"] != q.QuestionID || strings.Contains(fmt.Sprint(ev), "go ahead") {
+	if ack["status"] != statusAccepted || ev["name"] != "answer_recorded" || data["question_id"] != q.QuestionID || strings.Contains(fmt.Sprint(ev), "go ahead") {
 		t.Fatalf("ack = %v, event = %v", ack, ev)
 	}
 
@@ -213,18 +218,18 @@ func slicesRefuse(t *testing.T, c *websocket.Conn, cmd string) {
 
 	// Answering it again, and an unknown question, are rejected by the slice's own rules.
 	again := exchange(t, c, strings.Replace(strings.Replace(cmd, `"id":"c1"`, `"id":"c2"`, 1), `"expected_version":0,`, "", 1))
-	if again["status"] != "rejected" || codeOf(again) != "already_answered" {
+	if again["status"] != statusRejected || codeOf(again) != "already_answered" {
 		t.Fatalf("second answer = %v", again)
 	}
 
 	ghost := exchange(t, c, `{"type":"command","id":"c3","name":"inbox.answer","payload":{"question_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","question_rev":1,"words":"x"}}`)
-	if ghost["status"] != "rejected" || codeOf(ghost) != "unknown_question" {
+	if ghost["status"] != statusRejected || codeOf(ghost) != "unknown_question" {
 		t.Fatalf("unknown question = %v", ghost)
 	}
 
 	// A mission command never gets as far as a slice.
 	mission := exchange(t, c, `{"type":"command","id":"c4","name":"mission.launch","payload":{}}`)
-	if mission["status"] != "rejected" || codeOf(mission) != "command_not_allowed" {
+	if mission["status"] != statusRejected || codeOf(mission) != "command_not_allowed" {
 		t.Fatalf("mission.launch = %v", mission)
 	}
 }
@@ -240,4 +245,66 @@ func questionIsConfirmed(t *testing.T, a *app.App, id string) {
 	if rec2.Code != http.StatusOK || !strings.Contains(rec2.Body.String(), "yes, go ahead") || !strings.Contains(rec2.Body.String(), "confirmed") {
 		t.Fatalf("question after the channel answer = %d %s", rec2.Code, rec2.Body.String())
 	}
+}
+
+// critical questions: the slice's own rule, with the stamp carried by the command and by nothing else.
+func TestApp_SessionChannelAnswersACriticalQuestionOnlyWithAStamp(t *testing.T) {
+	t.Parallel()
+
+	a, token := remoteHub(t, config.Config{})
+	srv := httptest.NewServer(a.RemoteHandler())
+	t.Cleanup(srv.Close)
+
+	reg, _ := json.Marshal(api.RegisterProjectRequest{Slug: "demo", Name: "Demo", Path: t.TempDir()})
+	doJSONRequest(t, a.Handler(), http.MethodPost, "/v1/projects", string(reg), http.StatusCreated, nil)
+
+	c, _, err := sessionClient(t, srv, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = exchange(t, c, helloMsg)
+
+	ask := func(critical bool) api.AskResponse {
+		var asked api.AskResponse
+
+		doJSONRequest(t, a.Handler(), http.MethodPost, "/v1/questions",
+			fmt.Sprintf(`{"project":"demo","question":{"kind":"stamp","title":"Deploy?","critical":%t}}`, critical), http.StatusCreated, &asked)
+
+		return asked
+	}
+
+	cmd := func(id string, q api.AskResponse, extra string) string {
+		return fmt.Sprintf(`{"type":"command","id":%q,"name":"inbox.answer","payload":{"question_id":%q,"question_rev":%d,"words":"approved"%s}}`, id, q.QuestionID, q.Rev, extra)
+	}
+
+	crit := ask(true)
+
+	for name, extra := range map[string]string{"no stamp": "", "stamp false": `,"stamp":false`} {
+		if got := exchange(t, c, cmd("n-"+strings.ReplaceAll(name, " ", "-"), crit, extra)); got["status"] != statusRejected || codeOf(got) != "stamp_required" {
+			t.Fatalf("%s: %v, want rejected stamp_required", name, got)
+		}
+	}
+
+	if ack, _ := acceptedPair(t, c, cmd("ok", crit, `,"stamp":true`)); ack["status"] != statusAccepted {
+		t.Fatalf("critical with stamp true: %v", ack)
+	}
+
+	// A stamp on a question that needs none is harmless.
+	plain := ask(false)
+	if ack, _ := acceptedPair(t, c, cmd("plain", plain, `,"stamp":true`)); ack["status"] != statusAccepted {
+		t.Fatalf("non-critical with stamp true: %v", ack)
+	}
+}
+
+// acceptedPair sends cmd and returns the ack and the event, which arrive in either order.
+func acceptedPair(t *testing.T, c *websocket.Conn, cmd string) (ack, ev map[string]any) {
+	t.Helper()
+
+	first := exchange(t, c, cmd)
+	if first["type"] == "ack" {
+		return first, exchange(t, c, "")
+	}
+
+	return exchange(t, c, ""), first
 }

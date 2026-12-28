@@ -155,6 +155,7 @@ type App struct {
 	bearer           *httpapi.Bearer
 	sessionsMu       sync.Mutex
 	sessions         *session.Hub
+	sessionBridge    *sessionBridge // nil unless cfg.SessionBridge is "on"
 	closeErr         error
 }
 
@@ -385,6 +386,12 @@ func (a *App) subscribeProjections() {
 
 func (a *App) wireReactors() {
 	a.inkModule.RegisterReactions(a.bus)
+
+	if a.cfg.SessionBridge == "on" { // off for a zero-value config, so tests never start the worker
+		a.sessionBridge = newSessionBridge(a.SessionHub(), a.logger)
+		a.bus.React("session.bridge.answer", a.sessionBridge.Handle, inboxdomain.EventConfirmed)
+	}
+
 	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
 		if strings.HasPrefix(e.Type, outbox.TypePrefix) {
 			return nil // the outbox is the hub's own bookkeeping, never the panel's
@@ -945,6 +952,10 @@ func (a *App) Close() error {
 		a.bearerMu.Unlock()
 
 		var errs []error
+
+		if a.sessionBridge != nil { // before the hub: the drain still announces through it
+			a.sessionBridge.Close()
+		}
 
 		a.sessionsMu.Lock()
 		hub := a.sessions

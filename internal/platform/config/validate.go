@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -126,9 +128,7 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("config: invalid log format %q: want %q or %q", c.LogFormat, LogFormatText, LogFormatJSON))
 	}
 
-	if ob := strings.ToLower(strings.TrimSpace(c.ObsidianBackup)); ob != "" && ob != "on" && ob != "off" {
-		errs = append(errs, fmt.Errorf("config: invalid obsidian-backup %q: want on or off", c.ObsidianBackup))
-	}
+	errs = append(errs, onOffErrors(map[string]string{"obsidian-backup": c.ObsidianBackup, "session-bridge": c.SessionBridge})...)
 
 	if c.MaxActiveMissions < 0 {
 		errs = append(errs, fmt.Errorf("config: max-active-missions must be non-negative (got %d)", c.MaxActiveMissions))
@@ -205,4 +205,17 @@ func (c Config) validateWebSocket() error {
 	}
 
 	return nil
+}
+
+// onOffErrors reports each named setting that is neither empty, "on" nor "off", in name order.
+func onOffErrors(settings map[string]string) []error {
+	var errs []error
+
+	for _, name := range slices.Sorted(maps.Keys(settings)) {
+		if v := strings.ToLower(strings.TrimSpace(settings[name])); v != "" && v != "on" && v != "off" {
+			errs = append(errs, fmt.Errorf("config: invalid %s %q: want on or off", name, settings[name]))
+		}
+	}
+
+	return errs
 }

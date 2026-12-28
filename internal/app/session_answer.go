@@ -16,9 +16,14 @@ import (
 type channelAnswerer struct{ confirm *confirmanswer.Handler }
 
 func (c channelAnswerer) Answer(ctx context.Context, a session.Answer) error {
-	_, err := c.confirm.Handle(ctx, a.QuestionID, api.ConfirmAnswerRequest{
-		QuestionRev: a.QuestionRev, Words: a.Words, Actor: "channel:" + a.Actor,
-	})
+	req := api.ConfirmAnswerRequest{QuestionRev: a.QuestionRev, Words: a.Words, Actor: "channel:" + a.Actor}
+
+	// The stamp is exactly the field the REST panel sends, and only when the command carried it.
+	if a.Stamp {
+		req.Fields = map[string]api.AnswerField{"stamp": {Kind: "stamp", Value: true, Confidence: 1, Confirmed: true}}
+	}
+
+	_, err := c.confirm.Handle(ctx, a.QuestionID, req)
 
 	switch {
 	case err == nil:
@@ -30,7 +35,7 @@ func (c channelAnswerer) Answer(ctx context.Context, a session.Answer) error {
 	case errors.Is(err, confirmanswer.ErrStaleRevision):
 		return &session.RefusalError{Code: "stale_question", Message: "the question changed; reload it and answer again"}
 	case errors.Is(err, confirmanswer.ErrCriticalStampRequired):
-		return &session.RefusalError{Code: "stamp_required", Message: "a critical question needs a stamp, answer it on the owner's own screen"}
+		return &session.RefusalError{Code: "stamp_required", Message: "a critical question needs the owner's stamp: send stamp true"}
 	case errors.Is(err, confirmanswer.ErrBadRevision), errors.Is(err, confirmanswer.ErrEmptyWords), errors.Is(err, contracts.ErrInvalid):
 		return &session.RefusalError{Code: "bad_answer", Message: "the answer does not match the question"}
 	default:

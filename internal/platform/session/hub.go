@@ -72,6 +72,7 @@ func orDefault[T int | time.Duration](v, def T) T {
 // runtime is the open state of one profile: its activation and the log behind it.
 type runtime struct {
 	act *activation.Activation
+	dec *decider
 	log *fileLog
 }
 
@@ -137,7 +138,7 @@ func (h *Hub) open(ctx context.Context, scope tenancy.Scope) (*runtime, error) {
 		return nil, err //nolint:wrapcheck // names the scope
 	}
 
-	return &runtime{act: act, log: log}, nil
+	return &runtime{act: act, dec: d, log: log}, nil
 }
 
 // Handler serves `GET /v1/session`. It must be mounted behind the bearer middleware of the
