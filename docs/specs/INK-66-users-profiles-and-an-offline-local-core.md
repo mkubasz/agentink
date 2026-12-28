@@ -42,12 +42,27 @@ decides which place (hub or device) is a profile's writer. Decisions:
 
 | Term | Meaning |
 |---|---|
-| **Instance** | One data directory with one writer process: a hub, a desktop shell's private hub, or a device's local core. |
+| **Instance** | One data directory with one writer process: a hub, a desktop shell's private hub, or a device's local core. This is what [INK-49](INK-49-named-profiles-per-os-user.md) calls a "profile" (named roots, one hub, shares nothing); see *Relation to INK-49*. |
 | **User** | A person with credentials on an instance. Owns profiles. Roles: `admin` (manages users) and `member`. |
 | **Profile** | A named, isolated workspace of one user: one world plus the full business domain. Id is a ULID; the slug (`rome-campaign`) is unique per user. |
 | **World** | A world pack (`forest`, `edo`, `rome`; ADR 0029) assigned to a profile. |
 | **Connection** | How a shell reaches an instance (address, credential). Replaces "connection profile" in INK-55/INK-61, to free the word *profile*. |
 | **Home** | The one place that may write a profile: an instance (hub) or a device (local core). |
+
+## Relation to INK-49
+
+[INK-49](INK-49-named-profiles-per-os-user.md) (ADR 0043, not built yet) defines a **named profile per OS user**: its own data,
+config, state, cache and runtime roots, one hub, one socket, nothing shared, several side by side. That is exactly an
+**instance** in this spec, one level *above* the profile defined here. The two stack:
+
+```
+OS user ─ instance (INK-49's "profile": roots, one hub, one lock) ─ user ─ profile (INK-66: world + domain)
+```
+
+INK-49's "Out of scope: multiple users on one hub" is what INK-66 adds, **inside** an instance. The user-facing word *profile*
+is the owner's (`rome-campaign`), so INK-49's concept is renamed to **instance** (Q8): `--instance`, `AGENTINK_INSTANCE`,
+`…/agentink/instances/<name>/`, `agentink-cli instance …`, with a `default` instance. INK-49's mechanics (XDG roots, lock,
+active choice, preview as a throw-away instance, explicit import) stay as designed. A device's local core is also an instance.
 
 ## What
 
@@ -125,6 +140,11 @@ One round, recommended answer first. Unanswered questions are read as the recomm
 - **A (zalecane):** zmieniamy na „połączenie” (connection); słowo „profil” zostaje dla domeny użytkownika.
 - B: zostawiamy oba znaczenia.
 
+### Q8. Jak godzimy nazwę „profil” z INK-49?
+- **A (zalecane):** pojęcie z INK-49 (nazwane korzenie danych, jeden hub) staje się **instancją**; „profil” oznacza profil użytkownika ze światem i domeną (INK-66). Mechanika INK-49 bez zmian.
+- B: zostają dwa znaczenia: „profil” (INK-49) i „workspace” dla profilu z INK-66.
+- C: INK-66 zastępuje INK-49 (jedna instancja na katalog danych, bez nazwanych korzeni per użytkownik systemu).
+
 ## Plan
 
 1. **Contracts and docs first.** JSON schemas `user`, `profile`; events `UserCreated`, `ProfileCreated`, `ProfileWorldAssigned`,
@@ -164,3 +184,4 @@ One round, recommended answer first. Unanswered questions are read as the recomm
   the 2026-12-28 survey (hub subprocesses and DuckDB bindings, DuckDB as a disposable index per ADR 0012), ADR 0029 and 0030
   (worlds and campaigns), ADR 0005 (event log), ADR 0058 (single writer). The owner chose the in-process local core as the
   recommended option and described the model: instance, users, profiles with a world and the whole domain.
+- 2026-12-28 — compared with INK-49 (named profiles per OS user, ADR 0043, not built): its profile is an *instance* here; added *Relation to INK-49*, Q8 (rename INK-49's concept to "instance", recommended) and a terminology note in INK-49, ADR 0043 and `profiles.md`.

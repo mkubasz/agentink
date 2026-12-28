@@ -5,6 +5,10 @@ date: 2026-12-21
 
 # 0043 — Named profiles per OS user
 
+> **Terminology note (2026-12-28):** [ADR 0064](0064-users-and-profiles-are-the-tenancy-boundary-and-a-profile-owns-a-world.md) uses
+> *profile* for a user's workspace (world plus domain) inside an instance. What this ADR calls a *profile* is that ADR's **instance**
+> (named roots, one hub, one lock). The decision stands; only the word changes, to `instance`, when INK-49 is built.
+
 ## Context
 Each way of launching AgentInk keeps its own data directory (bare `agentinkd`, Tauri, Wails, GPUI, the Web
 service), so the same user sees different projects depending on the shell. The owner also wants several

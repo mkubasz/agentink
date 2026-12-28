@@ -2,6 +2,10 @@
 
 Architecture note for INK-49 and [ADR 0043](../adr/0043-named-profiles-per-os-user.md).
 
+> **Terminology note (2026-12-28):** "profile" here is an **instance** in the model of
+> [`users-profiles-and-local-core`](users-profiles-and-local-core.md): OS user, instance (this note), user, profile (world plus
+> domain). The word changes to `instance` when INK-49 is built.
+
 ```
 flag --profile > env AGENTINK_PROFILE > <config>/active-profile > "default"      (--data = custom unnamed profile)
                          |

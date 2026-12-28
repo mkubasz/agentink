@@ -5,7 +5,7 @@ date: 2026-12-28
 
 # 0064 — Users and profiles are the tenancy boundary, and a profile owns a world
 
-- **Spec:** [INK-66](../specs/INK-66-users-profiles-and-an-offline-local-core.md) · **Amends:** [ADR 0029](0029-world-packs-and-core-capabilities.md) (decision 6: the active world is per profile, not per hub) · **Builds on:** [ADR 0001](0001-bounded-contexts-events-and-vertical-slices.md), [ADR 0005](0005-event-log-format-and-identifiers.md), [ADR 0012](0012-browser-hub-domain-duckdb-index-and-direct-answers.md), [ADR 0058](0058-hub-stays-the-single-writer-shells-are-clients-local-or-remote.md)
+- **Spec:** [INK-66](../specs/INK-66-users-profiles-and-an-offline-local-core.md) · **Amends:** [ADR 0043](0043-named-profiles-per-os-user.md) (terminology only), [ADR 0029](0029-world-packs-and-core-capabilities.md) (decision 6: the active world is per profile, not per hub) · **Builds on:** [ADR 0001](0001-bounded-contexts-events-and-vertical-slices.md), [ADR 0005](0005-event-log-format-and-identifiers.md), [ADR 0012](0012-browser-hub-domain-duckdb-index-and-direct-answers.md), [ADR 0058](0058-hub-stays-the-single-writer-shells-are-clients-local-or-remote.md)
 
 ## Context
 An instance is a single owner today: one `<data>/projects` tree, one active world (`WorldSelected` on the pseudo project `hub`),
@@ -31,7 +31,8 @@ a person who plays Rome and keeps a forest herbarium needs two worlds at once.
    resources (agent runners, sandboxes, quotas) are shared and accounted per profile.
 7. **Migration** moves `<data>/projects` into `users/owner/profiles/default` with the world selected today (default `rome`),
    after a backup (INK-52), keeping every event untouched; restore of the backup is the rollback.
-8. **Terminology:** the shell's endpoint-and-credential setting is a **connection**; "profile" is reserved for the domain.
+8. **An instance is what INK-49 and ADR 0043 call a profile** (named roots per OS user, one hub, one lock); it sits one level above users and profiles. Their mechanics stay; the word changes to `instance` when INK-49 is built.
+9. **Terminology:** the shell's endpoint-and-credential setting is a **connection**; "profile" is reserved for the domain.
 
 ## Consequences
 - Isolation is a property of the layout and of the scope type, and is tested by a cross-profile suite from the first slice.

@@ -5,6 +5,14 @@ The tenancy model (instance, users, profiles with a world) and the offline local
 [ADR 0065](../adr/0065-the-local-core-runs-in-the-app-and-a-profile-has-one-home.md); work:
 [INK-66](../specs/INK-66-users-profiles-and-an-offline-local-core.md).
 
+## Levels
+
+```
+OS user ─ instance (INK-49: named roots, one hub, one lock) ─ user ─ profile (INK-66: world + domain)
+```
+
+INK-49's "profile" is called an **instance** here; see the terminology notes in INK-49, ADR 0043 and `profiles.md`.
+
 ## Domain model
 
 ```mermaid

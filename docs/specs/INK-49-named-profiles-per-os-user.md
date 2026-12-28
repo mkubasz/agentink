@@ -15,6 +15,12 @@ tags: [spec/INK-49, area/platform, area/desktop, area/cli]
 
 # INK-49 — Named profiles for one OS user
 
+> **Terminology update (2026-12-28, [INK-66](INK-66-users-profiles-and-an-offline-local-core.md)).** In this spec "profile" means
+> what INK-66 calls an **instance**: named roots, one hub, nothing shared. INK-66 reserves *profile* for a user's workspace with a
+> world and the whole domain, inside an instance, and lifts the "multiple users on one hub" exclusion below. Unless the owner
+> answers INK-66 Q8 otherwise, read "profile" as "instance" here (`--instance`, `AGENTINK_INSTANCE`, `instances/<name>/`,
+> `agentink-cli instance …`); the mechanics are unchanged.
+
 ## Summary
 One operating-system user can own several AgentInk **profiles** (for example `default`, `work`,
 `client-x`). A profile is a self-contained set of data, configuration, state, cache and private IPC.
@@ -50,7 +56,7 @@ without creating system users.
 8. The Server variant is unchanged: one profile per service instance, explicit selection, no implicit accounts.
 
 ## Out of scope
-Multiple users on one hub, authentication and permissions between profiles, syncing profiles across
+Multiple users on one hub, authentication and permissions between profiles (INK-66 designs users and profiles inside an instance), syncing profiles across
 machines, moving the DuckDB index to the cache directory (tracked in the personal-profiles plan),
 packaging changes, secret migration, macOS and Windows paths (validated separately).
 
