@@ -13,6 +13,8 @@ type Answer struct {
 	QuestionID  string
 	QuestionRev int
 	Words       string
+	// Stamp is true only when the command said so; the slice needs it for a critical question.
+	Stamp bool
 	// Actor is the device that sent the command.
 	Actor string
 }
@@ -45,7 +47,7 @@ func (h *Hub) effect(ctx context.Context, cmd activation.Command, _ []activation
 		return rej
 	}
 
-	err := h.cfg.Answerer.Answer(ctx, Answer{QuestionID: p.QuestionID, QuestionRev: p.QuestionRev, Words: p.Words, Actor: cmd.Device})
+	err := h.cfg.Answerer.Answer(ctx, Answer{QuestionID: p.QuestionID, QuestionRev: p.QuestionRev, Words: p.Words, Stamp: p.Stamp, Actor: cmd.Device})
 
 	var refusal *RefusalError
 	if errors.As(err, &refusal) {

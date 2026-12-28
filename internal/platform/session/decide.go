@@ -38,6 +38,9 @@ type answerPayload struct {
 	QuestionID  string `json:"question_id"`
 	QuestionRev int    `json:"question_rev"`
 	Words       string `json:"words"`
+	// Stamp is the owner's stamp on a critical question. Absent is false; it is never defaulted
+	// and never taken from the token (a token is not a stamp).
+	Stamp bool `json:"stamp"`
 }
 
 // parseAnswer checks the payload shape.
@@ -52,7 +55,7 @@ func parseAnswer(raw json.RawMessage) (answerPayload, *activation.RejectionError
 	}
 
 	if err := dec.Decode(&p); err != nil {
-		return bad(`inbox.answer needs {"question_id", "question_rev", "words"} and nothing else`)
+		return bad(`inbox.answer needs {"question_id", "question_rev", "words"} and an optional boolean "stamp", nothing else`)
 	}
 
 	switch {
