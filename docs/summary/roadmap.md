@@ -89,6 +89,7 @@ Related specs:
 | INK-54 | The desktop shell owns the UI and its web server; the hub serves only the API | Designed: ADR 0057, [`desktop-shell-and-hub`](../architecture/desktop-shell-and-hub.md); awaiting Clarify |
 | INK-55 | What else moves from the hub to the shell; iPad and Android tablets as remote clients | Designed: ADR 0058; the verdict is that little more moves; follow-ups INK-59 to INK-63 are proposals, not opened |
 | INK-64 | Share client code across the desktop and tablet shells; one design source; Wails on Linux, macOS and Windows | Designed: ADR 0062 and `client-code-sharing`; five questions open, no code yet |
+| INK-65 | Emulate the iPad and Android tablet apps on the dev host, within the limits of Linux | Designed: ADR 0063; a three-tier ladder (Android preview, WebKit iPad profile, native wrapper); four questions open, no code yet |
 | INK-40 | AgentInk desktop (Tauri 2) and containerized hub for k3d, K3s and Kubernetes | A requirements draft: DuckDB stays embedded in `agentinkd`, one live writer per data directory |
 | Windows | A working desktop release | The hub lacks Windows IPC; today only a build target |
 

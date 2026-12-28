@@ -293,6 +293,10 @@ lint: go-lint
 # Allowed to name the upstream: this justfile, CLAUDE.md, ACKNOWLEDGMENTS.md, docs/.
 # No upstream name outside the allowed files (ADR 0003, rule 4).
 # `kompendium` is the generator's work dir (.bin/kompendium): a translated copy of docs/, which is exempt too.
+# Rebuild the merged Excalidraw canvas docs/summary/Agentink-Diagrams.excalidraw from every drawing in docs/architecture/diagrams/.
+diagrams-merge:
+    python3 scripts/diagrams-merge.py
+
 provenance:
     #!/usr/bin/env bash
     set -euo pipefail

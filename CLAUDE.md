@@ -4,6 +4,10 @@
   (contexts, events, slices and the import rule), `docs/adr/0003`
   (provenance), `DESIGN.md` (the "Leśny zielnik" visual theme and e-ink/OCR rules),
   the open spec under `docs/specs/`.
+- **Diagrams (one canvas):** every diagram has a Mermaid `.mmd` and an Excalidraw `.excalidraw` in
+  `docs/architecture/diagrams/` (listed in its `README.md`). After you add, change or remove one, run
+  `just diagrams-merge` and commit the regenerated `docs/summary/Agentink-Diagrams.excalidraw` (all drawings
+  in one canvas, never edited by hand) together with the change.
 - **Design documents, always in English:** every non-trivial change needs a
   spec (`docs/specs/`), a plan (its `## Plan`, or `docs/plans/`), an ADR for
   each decision that is expensive to reverse, and an updated architecture note
