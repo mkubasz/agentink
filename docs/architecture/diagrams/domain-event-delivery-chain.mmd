@@ -1,0 +1,11 @@
+flowchart LR
+  src["Project events.jsonl: QuestionAsked, AnswerConfirmed"] -->|"read after anchor (catch-up)"| act["Profile activation: single consumer, allow-list, key dedupe"]
+  src -.->|"doorbell: coalescing signal"| act
+  act -->|"1 append with key"| chan["Channel log: session/events.jsonl"]
+  act -->|"2 save after append"| cur["cursor.json: per-project anchors, atomic"]
+  chan -->|"fan-out, replay from device cursor"| dev["Device: own cursor, dedupes by id"]
+  dev -.->|"outside replay window"| ref["refetch inbox"]
+  c1["C1 before doorbell: next open reads it"] -.- src
+  c2["C2 between append and cursor save: key drops the duplicate"] -.- act
+  c4["C4 torn channel line: tail repaired, re-derived"] -.- chan
+  c5["C5/C6 lost fan-out or device crash: cursor replay, dedupe by id"] -.- dev

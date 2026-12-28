@@ -86,8 +86,41 @@ Both live in `internal/platform/tenancy` (INK-66 plan steps 4 and 5, first parts
   returns a release function; a runtime that is acquired and not released is never closed as idle. A failed open is not
   cached. The open does not inherit the cancellation of the request that triggered it. `Close` is idempotent and joins
   the close errors; after it `Acquire` returns `ErrRegistryClosed`.
-- Not wired yet: nothing in the hub reads the scope until the layout migration (plan step 3) moves the stores under
-  `users/<user>/profiles/<profile>`. Wiring the middleware before that would change no behaviour.
+- Not wired yet: nothing in the hub reads the scope until the layout migration moves the stores under
+  `users/<user>/profiles/<profile>`. Wiring the middleware before that would change no behaviour. INK-69 takes over this work
+  (see "Host runtime and profile runtimes" below).
+
+## Host runtime and profile runtimes (INK-69, [ADR 0070](../adr/0070-one-hub-process-with-a-hostruntime-and-per-profile-profileruntimes.md))
+
+Diagram: `hostruntime-and-profileruntimes`. One hub process; today's `App` is split in two.
+
+| Runtime | Holds | Lifetime |
+|---|---|---|
+| `HostRuntime` | agent runners (`rex` runtime, `agentRefs`), sandboxes, quotas, listeners and route tables, device registry and tokens, instance settings, credential vaults (`scoutVault`, `stewardVault`), the shared workflow library, the remote-host registry, the session hub, the instance event store (`hub` project: devices, hosts) and its small bus | the process |
+| `ProfileRuntime` | event store, bus, `index.duckdb`, projections, workers, activity log, SSE broker, inbox, missions, specs, knowledge, orders, scout expeditions, the session activation and its feed | opened on first use per `tenancy.Scope`, closed after the idle TTL (`CloseIdle` on a ticker owned by a lifecycle unit) |
+
+```
+request --Bearer--> credential names user --X-AgentInk-Profile--> tenancy.Middleware --> Scope --> Registry.Acquire --> ProfileRuntime --> handler
+```
+
+Rules: a profile that does not exist is `404` (only `POST /v1/profiles` creates one); a runtime with an open request, SSE stream, channel socket or running mission is not idle; the header never reaches
+another user; `client` tokens are bound to user and profile in rollout step (d); every route is classified host, profile, instance or public in the `routes_scope` golden.
+The field-by-field table (with the ambiguous ones, such as `inkmodule`, `hostLink`, `share`, `agentRefs`) is in INK-69.
+
+Rollout: (a) layout with the default profile only; (b) scope per request; (c) second profile and isolation suite; (d) tokens bound to user and profile; (e) a feed and channel per profile.
+
+### Migration of the old layout
+
+Detection by `instance/layout.json`. Automatic at hub start by default (`AGENTINK_AUTO_MIGRATE`, `off` makes the hub refuse the old layout) and `agentink-cli instance migrate [--dry-run] [--rollback]`.
+
+| Step | Rule |
+|---|---|
+| Lock | `filelock.Try` on `instance/migrate.lock`; a second hub or CLI exits at once |
+| Backup | durable files in the ADR 0050 set format, not the index or render cache |
+| Journal | `instance/migration.json`: planned, backup done, each item moved, profile written, done |
+| Moves | `projects/` and profile files to `users/owner/profiles/default`; host files and the `hub` project log to `instance/`; renames within one filesystem, no copy fallback |
+| Finish | `profile.json` (with `schema_version`), then `instance/layout.json` last |
+| Repeat | each step is safe to repeat; a conflict stops; recovery resumes forward; rollback restores the backup, only on explicit command |
 
 ## Open points (from the spec's Clarify)
 

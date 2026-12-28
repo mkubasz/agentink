@@ -1,0 +1,10 @@
+flowchart TB
+  req["Request: Bearer names the user, X-AgentInk-Profile picks the profile"] --> mw["tenancy.Middleware: Scope(user, profile), no header = default"]
+  mw --> reg["tenancy.Registry: Acquire(scope), CloseIdle on a ticker"]
+  reg -->|"open once"| pa["ProfileRuntime owner/default: store, bus, index.duckdb, workers, SSE, activation + feed"]
+  reg -.->|"lazy, closed when idle"| pb["ProfileRuntime anna/herbarium"]
+  host["HostRuntime: runners, sandboxes, quotas, listeners, device tokens, vaults, session hub"] --- reg
+  host --> inst["instance/: layout.json, hub log, vaults"]
+  pa --> dpa["users/owner/profiles/default"]
+  pb --> dpb["users/anna/profiles/herbarium"]
+  mig["Migration at start (lock, backup, journal, renames) or agentink-cli instance migrate"] -.->|"moves projects/"| dpa
