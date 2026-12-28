@@ -1,0 +1,406 @@
+package session_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/mkubasz/agentink/contracts"
+	"github.com/mkubasz/agentink/internal/platform/api"
+	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/platform/session"
+)
+
+// fakeAuth is the device registry: tokens of client devices, and the revocation hooks.
+type fakeAuth struct {
+	mu     sync.Mutex
+	tokens map[string]string // token -> device name
+	hooks  map[int]func(string)
+	next   int
+}
+
+func newFakeAuth() *fakeAuth {
+	return &fakeAuth{tokens: map[string]string{}, hooks: map[int]func(string){}}
+}
+
+func (f *fakeAuth) add(token, name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.tokens[token] = name
+}
+
+func (f *fakeAuth) AuthenticateBearer(token string) (api.Device, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	name, ok := f.tokens[token]
+	if !ok {
+		return api.Device{}, false
+	}
+
+	return api.Device{Name: name, Kind: "client"}, true
+}
+
+func (f *fakeAuth) OnRevoked(fn func(string)) func() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.next++
+	id := f.next
+	f.hooks[id] = fn
+
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+
+		delete(f.hooks, id)
+	}
+}
+
+// revoke removes the device's tokens and fires the hooks, as Devices does.
+func (f *fakeAuth) revoke(name string) {
+	f.mu.Lock()
+
+	for tok, n := range f.tokens {
+		if n == name {
+			delete(f.tokens, tok)
+		}
+	}
+
+	fns := make([]func(string), 0, len(f.hooks))
+	for _, fn := range f.hooks {
+		fns = append(fns, fn)
+	}
+	f.mu.Unlock()
+
+	for _, fn := range fns {
+		fn(name)
+	}
+}
+
+const (
+	tokIpad  = "tok-ipad"
+	tokPC    = "tok-pc"
+	typeBye  = "bye"
+	typeAck  = "ack"
+	typeKey  = "type"
+	accepted = "accepted"
+)
+
+type rig struct {
+	t    *testing.T
+	hub  *session.Hub
+	auth *fakeAuth
+	srv  *httptest.Server
+	logs *syncBuffer
+	url  string
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.b.String()
+}
+
+// newRig starts a hub behind the bearer middleware, as the remote listener does.
+func newRig(t *testing.T, mutate func(*session.Config), listen func(net.Listener) net.Listener) *rig {
+	t.Helper()
+
+	r := &rig{t: t, auth: newFakeAuth(), logs: &syncBuffer{}}
+	r.auth.add(tokIpad, "ipad")
+	r.auth.add(tokPC, "pc")
+
+	logger := slog.New(slog.NewJSONHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	cfg := session.Config{DataDir: t.TempDir(), Logger: logger, OnRevoked: r.auth.OnRevoked, PingInterval: time.Hour}
+	if mutate != nil {
+		mutate(&cfg)
+	}
+
+	r.hub = session.New(cfg)
+
+	t.Cleanup(func() { _ = r.hub.Close(context.Background()) })
+
+	bearer := httpapi.NewBearer(r.auth)
+	t.Cleanup(bearer.Close)
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /v1/session", r.hub.Handler())
+
+	r.srv = httptest.NewUnstartedServer(httpapi.RecoverPanic(logger, httpapi.LogAccess(logger, bearer.Wrap(mux))))
+	if listen != nil {
+		r.srv.Listener = listen(r.srv.Listener)
+	}
+
+	r.srv.Start()
+	t.Cleanup(r.srv.Close)
+
+	r.url = "ws" + strings.TrimPrefix(r.srv.URL, "http") + "/v1/session"
+
+	return r
+}
+
+type dialOpts struct {
+	token, origin, subprotocol, query string
+	client                            *http.Client
+}
+
+// dial returns the connection, the HTTP status of the upgrade answer (0 if none) and the error.
+func (r *rig) dial(o dialOpts) (*websocket.Conn, int, error) {
+	r.t.Helper()
+
+	hdr := http.Header{}
+	if o.token != "" {
+		hdr.Set("Authorization", "Bearer "+o.token)
+	}
+
+	if o.origin != "" {
+		hdr.Set("Origin", o.origin)
+	}
+
+	protos := []string{session.Subprotocol}
+	if o.subprotocol != "" {
+		protos = []string{o.subprotocol}
+	}
+
+	ctx, cancel := context.WithTimeout(r.t.Context(), 5*time.Second)
+	defer cancel()
+
+	c, resp, err := websocket.Dial(ctx, r.url+o.query, &websocket.DialOptions{HTTPHeader: hdr, Subprotocols: protos, HTTPClient: o.client})
+
+	status := 0
+
+	if resp != nil {
+		status = resp.StatusCode
+
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+	}
+
+	if c != nil {
+		c.SetReadLimit(1 << 20)
+		r.t.Cleanup(func() { _ = c.CloseNow() })
+	}
+
+	return c, status, err
+}
+
+// frame is a decoded server frame.
+type frame map[string]any
+
+func (f frame) str(k string) string { s, _ := f[k].(string); return s }
+
+// dataText is data.<k> as a string, errCode is error.code.
+func (f frame) dataText(k string) string {
+	d, _ := f["data"].(map[string]any)
+	s, _ := d[k].(string)
+
+	return s
+}
+
+func (f frame) dataSeq() uint64 {
+	d, _ := f["data"].(map[string]any)
+	n, _ := d["seq"].(float64)
+
+	return uint64(n)
+}
+
+func (f frame) errCode() string {
+	e, _ := f["error"].(map[string]any)
+	s, _ := e["code"].(string)
+
+	return s
+}
+
+func (f frame) num(k string) uint64 { n, _ := f[k].(float64); return uint64(n) }
+
+// readFrame reads one frame, checks it against the contract and decodes it.
+func readFrame(t *testing.T, c *websocket.Conn) frame {
+	t.Helper()
+
+	f, err := tryRead(t, c, 5*time.Second)
+	if err != nil {
+		t.Fatalf("read frame: %v", err)
+	}
+
+	return f
+}
+
+func tryRead(t *testing.T, c *websocket.Conn, d time.Duration) (frame, error) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), d)
+	defer cancel()
+
+	_, data, err := c.Read(ctx)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the caller inspects the close status
+	}
+
+	if err := contracts.Validate(session.Contract, data); err != nil {
+		t.Fatalf("hub sent a frame that breaks the contract: %v\n%s", err, data)
+	}
+
+	var f frame
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+
+	return f, nil
+}
+
+func send(t *testing.T, c *websocket.Conn, v any) {
+	t.Helper()
+
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sendRaw(t, c, b)
+}
+
+func sendRaw(t *testing.T, c *websocket.Conn, b []byte) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	if err := c.Write(ctx, websocket.MessageText, b); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+}
+
+func hello(device, profile, cursor string) map[string]any {
+	h := map[string]any{
+		typeKey: "hello", "version": 1, "profile": profile,
+		"client": map[string]any{"kind": "client", "name": device, "device_id": device},
+	}
+	if cursor != "" {
+		h["cursor"] = cursor
+	}
+
+	return h
+}
+
+// open dials, says hello and returns the connection with the welcome.
+func (r *rig) open(token, device, cursor string) (*peer, frame) {
+	r.t.Helper()
+
+	c, status, err := r.dial(dialOpts{token: token})
+	if err != nil {
+		r.t.Fatalf("dial %s: %v (status %d)", device, err, status)
+	}
+
+	send(r.t, c, hello(device, "default", cursor))
+
+	w := readFrame(r.t, c)
+	if w.str("type") != "welcome" {
+		r.t.Fatalf("want welcome, got %v", w)
+	}
+
+	return &peer{t: r.t, c: c}, w
+}
+
+// peer is a connected device. Acks and events interleave on the wire in no fixed order, so it
+// keeps what it read and hands out frames by type.
+type peer struct {
+	t       *testing.T
+	c       *websocket.Conn
+	pending []frame
+}
+
+func (p *peer) next(typ string) frame {
+	p.t.Helper()
+
+	for range 200 {
+		for i, f := range p.pending {
+			if f.str("type") == typ {
+				p.pending = append(p.pending[:i], p.pending[i+1:]...)
+
+				return f
+			}
+		}
+
+		p.pending = append(p.pending, readFrame(p.t, p.c))
+	}
+
+	p.t.Fatalf("no %s frame arrived", typ)
+
+	return nil
+}
+
+func (p *peer) send(v any) { p.t.Helper(); send(p.t, p.c, v) }
+
+func note(id, text string, expected *uint64) map[string]any {
+	m := map[string]any{typeKey: "command", "id": id, "name": "note.add", "payload": map[string]any{"text": text}}
+	if expected != nil {
+		m["expected_version"] = *expected
+	}
+
+	return m
+}
+
+func ver(n uint64) *uint64 { return &n }
+
+// tinyBuffers makes sockets hold almost nothing, so a client that does not read blocks the writer.
+func tinyBuffers(ln net.Listener) net.Listener { return tinyListener{ln} }
+
+type tinyListener struct{ net.Listener }
+
+func (l tinyListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err == nil {
+		shrink(c)
+	}
+
+	return c, err
+}
+
+func shrink(c net.Conn) {
+	tc, ok := c.(*net.TCPConn)
+	if !ok {
+		return
+	}
+
+	raw, err := tc.SyscallConn()
+	if err != nil {
+		return
+	}
+
+	_ = raw.Control(func(fd uintptr) {
+		_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_SNDBUF, 2048)
+		_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF, 2048)
+	})
+}
+
+type sessionConfig = session.Config
+
+func itoa(n int) string { return strconv.Itoa(n) }
