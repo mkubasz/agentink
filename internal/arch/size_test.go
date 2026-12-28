@@ -22,7 +22,6 @@ var sizeExceptions = map[string]struct {
 }{
 	"internal/platform/duckindex": {4300, "the DuckDB index; a separate decision (spec INK-53, out of scope)"},
 	"internal/platform/hostpb":    {2800, "generated protobuf code; under the ceiling, listed so a regeneration is noticed"},
-	"internal/app":                {3150, "INK-69 H2a/H2b: host.go and profile.go declare the two runtimes; the composition root splits further in H3 and H4, which lowers or removes this entry"},
 }
 
 func TestArch_PackageSizeCeiling(t *testing.T) {

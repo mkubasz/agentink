@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mkubasz/agentink/internal/app/knowledgebridge"
 	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
 	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
 	ordersmodule "github.com/mkubasz/agentink/internal/orders/module"
@@ -119,7 +120,7 @@ func (s ordersStewardCompleter) Complete(
 		return "", "", "", fmt.Errorf("%w: steward provider vault unavailable", ordersdomain.ErrProviderUnconfigured)
 	}
 
-	adapter := stewardCompleterAdapter(s)
+	adapter := knowledgebridge.StewardCompleter{Vault: s.vault, WorkDir: s.workDir}
 
 	output, usedProvider, usedModel, err = adapter.Complete(ctx, providerID, model, systemPrompt, userPrompt)
 	if err != nil {

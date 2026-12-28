@@ -18,6 +18,7 @@ import (
 	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/agents/reviewchanges"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
+	"github.com/mkubasz/agentink/internal/app/knowledgebridge"
 	"github.com/mkubasz/agentink/internal/app/runtimenotify"
 	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
@@ -102,7 +103,7 @@ type ProfileRuntime struct {
 	stewardModule    *stewardmodule.Module
 	knowledgeStore   *knowledgedomain.Store
 	knowledgeHandler *knowledgemanage.Handler
-	knowledgeAuto    *knowledgeAutoWorker
+	knowledgeAuto    *knowledgebridge.AutoWorker
 	knowledgeModule  *knowledgemodule.Module
 	ordersStore      *ordersdomain.Store
 	ordersHandler    *ordersmanage.Handler
