@@ -151,6 +151,19 @@ the free space, so `--dry-run` can say whether the backup of Q7 = B fits. `Deriv
 `hub` log with the rule `worlds.Selection` uses, else the configured default (Q13). The package imports no context: the caller passes the event type and the normalizer.
 Open points: Q16 to Q18 in INK-69 (`hosts/`, `host/`, `workflows/` move or copy).
 
+#### The path resolver (INK-69 slice H1)
+
+`internal/platform/layout` is the only place that spells a path under the data directory. `layout.NewInstance(dataDir)` returns the instance paths (`instance/layout.json`, `migration.json`,
+`migrate.lock`, `hosts/`, `hooks/`, `dav/`, `scout-equipment.json`, `steward.json`, `profiles.json`, `skills.json`, `projects/hub`); `layout.NewProfile(dataDir, scope)` validates the scope and
+returns the profile paths (`profile.json`, `projects/<slug>`, `decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, `scouts/`, `missions/`, `attachments/`, `activity/`, `workflows/`,
+`session/events.jsonl`, `index.duckdb`). Project names must be slugs, so no argument can leave its directory. `layout.ReadFile` and `WriteFile` model `instance/layout.json`
+(`{"version":2}`; absent means version 1, the old layout; a higher version is `ErrNewer`; the write is atomic). `layout.BackupDir` places the whole-directory backup beside the data directory.
+A test asserts that every destination in `migrate.Inventory()` is produced by the resolver, so the two cannot drift.
+
+How it is wired (H3 and H4, not done): `app.New` builds one `layout.Instance` and, per `ProfileRuntime`, one `layout.Profile`, and passes the paths to the stores in place of
+`filepath.Join(cfg.DataDir, ...)` (`knowledge.go`, `orders.go`, `workspace.go`, the activity log, `hosts.go`, `hooks.go`, `openAuxiliaryVaults`, the workflow directory). The CLI's `spec sync` takes
+`Profile.Workflows()` for its `--profile`. Until then the hub keeps reading the old layout; after M3 moves the files, the call sites must already use the resolver, so H3 lands before M3 is enabled by default.
+
 ## Open points (from the spec's Clarify)
 
 The owner answered the Clarify questions in chat on 2026-12-28: all as recommended except the device index (DuckDB built for mobile instead of SQLite).
