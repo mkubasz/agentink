@@ -170,9 +170,48 @@ profile's world from its last selection (Clarify Q13).
 7. **Limits**: the moves are renames, so they need one filesystem (a split mount stops with a message; no copy fallback). A newer layout than the
    binary understands is refused, as `CheckVersions` does for events.
 
-Path inventory to classify in slice M1 (found by grepping `DataDir`; the slice completes it): `projects/` (profile), `hub.duckdb` (left in place,
-disposable, never read again), `decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, scout reports, activity logs, `render/`, pages
-and attachments (profile), `workflows/` (profile, Q12 = B), `scout-equipment.json`, `steward.json`, `hosts/`, `hooks/` (instance), `dav/` (instance until step d).
+#### Path inventory (slice M1, `internal/platform/migrate.Inventory`)
+
+Found by grepping every use of `DataDir` (and `cfg.DataDir` passed on as `dataDir`) across the repository at HEAD `917f821`. Paths are relative to the
+data directory. "Profile" paths move to `users/<user>/profiles/<profile>/<path>`, "instance" paths to `instance/<path>`; the rest stay.
+
+| Path | Writer | Class | Destination or rule |
+|---|---|---|---|
+| `projects/<slug>/` (`events.jsonl`, `pages/`, markdown) | `eventlog.Store`, `renderpage` | profile | `profiles/default/projects/<slug>`, one rename per project; a child whose name is not a slug, or a file, is left in place and reported |
+| `projects/hub/` | `eventlog.Store` (devices, hosts, world selections) | instance | `instance/projects/hub`, whole (Q8 = A; splitting the log in two stays a later option, Q8 = B) |
+| `projects/` itself | | cleanup | removed once empty, before `layout.json` is written |
+| `decision-graph.jsonl`, `business-reports.jsonl` | `app/knowledge.go` | profile | `profiles/default/` |
+| `orders.json` | `app/orders.go` | profile | `profiles/default/` |
+| `scouts/` (reports, sandbox labs) | `scout/domain`, `scout/manage` | profile | `profiles/default/scouts` |
+| `missions/` (default mission workspaces) | `agents/dispatchmission` | profile | `profiles/default/missions` |
+| `attachments/` | `app/workspace` | profile | `profiles/default/attachments` |
+| `activity/<mission>/` | `platform/activitylog` | profile | `profiles/default/activity` |
+| `workflows/` | `app/app.go` `WorkflowDir`, `cli/spec` sync | profile (Q12 = B) | `profiles/default/workflows`; `agentink-cli spec sync` reads `<data>/workflows` today and must follow (slice H) |
+| `scout-equipment.json`, `steward.json` | `openAuxiliaryVaults` | instance (Q11 = A) | `instance/` |
+| `hosts/` (`links/<host>/link.json`, relay branches) | `app/hosts.go`, `app/branches.go` | instance, **unsure** | `instance/hosts`; the registry is the instance's, per-profile link state is not split in this step |
+| `hooks/` (`claude-settings.json`, pi extension, hook transcript state) | `app/hooks.go`, `hookprovider` | instance | `instance/hooks`; the files hold absolute paths that the hub rewrites at every start |
+| `dav/` | `app/app.go` WebDAV share | instance (until step d) | `instance/dav` |
+| `profiles.json`, `skills.json` | `config` defaults for `ProfilesFile`, `SkillsFile` | instance | `instance/` (agent-profile catalogs, not tenancy profiles); an explicit `--profiles-file` path elsewhere is not touched |
+| `hub.duckdb`, `hub.duckdb.wal` | `duckindex` | disposable | left in place, never read again (ADR 0012); the profile builds `index.duckdb` |
+| `render/` | Typst render directory | disposable | left in place (cache) |
+| `inkd.lock`, `agentink.sock` | `lockData`, `config` socket fallback | runtime | left in place; the socket sits in the data directory only when `XDG_RUNTIME_DIR` is unset |
+| `host/` | `internal/daemon` (identity, spool, ledger, missions, questions) | foreign, **unsure** | never moved: state of the remote-host daemon, which runs with a data directory of its own |
+| `instance/`, `users/` | `tenancy` | new layout | already in place (the session log is written under `users/` today) |
+| anything else | | **unknown** | left in place, reported as a warning, covered by the whole-directory backup |
+
+Unknowns found while grepping, for the owner: (1) `hosts/` mixes the host registry (instance) with relay state that is about a profile's projects; (2) `host/` and
+the daemon's own `projects/` root would be mistaken for the hub's old layout if a remote-host daemon shared a data directory with a hub (it should not; Q14);
+(3) `workflows/` is read by the CLI from `<data>/workflows`, so the CLI needs the profile path (a `--profile` flag) after the move; (4) the `workDir: cfg.DataDir`
+of the steward, orders and knowledge CLI subprocesses is a working directory, not a store, and is not moved; (5) paths given by flags
+(`--profiles-file`, `--skills-file`, `--socket`) may point outside the data directory and are never touched.
+
+The detector (`migrate.Build`): `projects/` present and `instance/layout.json` absent or `{"version":1}` is **old**; version 2 and no `projects/` is **new**; neither
+`projects/` nor a layout file is **fresh** (nothing to do); version 2 with `projects/` still there is **mixed** and stops (`ErrMixedLayout`), a version above 2 is refused
+(`ErrNewerLayout`), a destination that already exists beside its source is a **conflict** and stops (`ErrConflict`), a move across filesystems stops
+(`ErrCrossDevice`), `projects/` as a link is refused. Symbolic links are never followed: a linked project or file is sized as the link, moved as a link and warned about.
+Per item the state is `pending` (source present, destination absent), `done` (the reverse, so a rerun skips it) or `conflict`. The plan also reports the size of the
+whole data directory and the free space for the backup (Q7 = B). `migrate.DeriveWorld` takes the default profile's world from the last `WorldSelected` event of the old
+`hub` log, by the same rule as `worlds.Selection` (latest `at` wins, a tie goes to the later line, an invalid event is skipped), else the configured default (Q13).
 
 ## Constraints
 
@@ -262,6 +301,18 @@ the single-profile hub is a limit to lift, with a multi-profile hub as one proce
 - **A (zalecane):** z ostatniego zdarzenia wyboru świata w starym dzienniku `hub`; brak zdarzenia = świat domyślny z konfiguracji.
 - B: pytanie do właściciela przy pierwszym starcie.
 
+### Q14. Czy demon zdalnego hosta może dzielić katalog danych z hubem? *(do decyzji; pytanie z M1)*
+- **A (zalecane):** nie: `host/` i jego `projects/` należą do demona, który ma własny katalog danych; detektor traktuje `host/` jako obcy i nigdy go nie rusza.
+- B: tak, na jednej maszynie; wtedy detektor musi rozpoznać `projects/` demona (po `host/identity.json`) i go nie migrować.
+
+### Q15. `workflows/`: przenieść czy skopiować przy migracji? *(do decyzji; pytanie z M1)*
+- **A (zalecane):** przenieść (zmiana nazwy), bo migracja nie ma zapasowej ścieżki kopiowania, a nowy profil i tak startuje z domyślnymi; `agentink-cli spec sync` dostaje ścieżkę profilu.
+- B: skopiować, stary katalog zostaje (więcej miejsca, dwa źródła prawdy).
+
+### Q16. Co z `hosts/` (rejestr maszyn i stan przekaźnika gałęzi)? *(do decyzji; pytanie z M1)*
+- **A (zalecane):** całość do `instance/hosts` w tym kroku; podział stanu przekaźnika per profil dopiero przy kroku (d).
+- B: rozdzielić teraz: `hosts/links` do instancji, stan gałęzi do profilu.
+
 ## Plan
 
 Three tracks that can run in parallel; each slice is TDD-sized (test first, one commit, `just gate`; `just race` for D4 to D6 and H3 to H8).
@@ -298,7 +349,7 @@ does not mean order inside a track beyond the stated prerequisites.
 
 | # | Slice | Depends on | Proof |
 |---|---|---|---|
-| M1 | Layout version, detector and planner (pure): path inventory, plan, `agentink-cli instance migrate --dry-run` | none | plans for a fixture of the old layout and of a new one; unknown newer version refused |
+| M1 | Layout version, detector and planner (pure): path inventory, plan, world derivation; `agentink-cli instance migrate --dry-run` wires the plan to the CLI in M3 | none | **Built** in `internal/platform/migrate` (plans for the old layout, the new one, an empty one, conflicts, symlinks; newer version refused); the CLI flag follows with M3 |
 | M2 | Lock, journal and backup: `filelock.Try` on `migrate.lock`, `migration.json`, the pre-migration backup of the whole data directory (Q7 = B), free-space check for it | M1 | two processes: one wins, one exits at once; backup checksum verified |
 | M3 | Execute: idempotent renames with the journal, `profile.json`, `layout.json` last, `--rollback` | M2, H1 | kill after each journal state and rerun: same result; conflict stops; rollback restores byte for byte |
 | M4 | Automatic at hub start (`AGENTINK_AUTO_MIGRATE`, default on; off refuses); e2e on a copy of a real data directory | M3, H2a | G11 and G12 |
@@ -339,3 +390,4 @@ H2 and H3); INK-66 keeps steps 6 to 9. INK-68's idle sweeper and per-user token 
   per-kind allow-list starting with `QuestionAsked` and `AnswerConfirmed`, a multi-profile hub in one process (`HostRuntime` and `ProfileRuntime` through `Registry`),
   migration automatic at start and by CLI. ADR 0069 and ADR 0070 written (proposed), two diagrams added, INK-66 plan steps 3 to 5 marked as taken over, a pointer added to INK-68.
 - 2026-12-28 — the owner answered Clarify Q5 to Q13 in chat: Q5, Q9, Q10, Q11, Q13 as recommended; Q6 A (15 minutes; the owner asked why SSE is counted and not WebSockets: the web UI stays on SSE to the shell per ADR 0067, the WebSocket channel is the client core's, and the idle rule counts every live consumer); **Q7 = B** (backup of the whole data directory); Q8 A, with the note to keep B (split the `hub` log in two) as a later option; **Q12 = B** (workflow library per profile from the start, copied at migration). Classification of `workflowLib` and slice M2 updated; ADR 0070 and the architecture note follow.
+- 2026-12-28 — slice M1 built on `feat/ink-69-migration-m1` (`internal/platform/migrate`, no wiring): path inventory from a grep of every `DataDir` use (table in section D), a pure `Build(Snapshot, Scope)` planner and a thin `Scan`, layout detection (old, new, fresh; mixed, newer, conflict, cross-device and linked `projects/` stop), size and free space for the whole-directory backup, and `DeriveWorld` / `WorldFromLog` for Q13. Nothing moves yet (M3). Open points added as Q14 to Q16.

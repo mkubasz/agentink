@@ -122,6 +122,27 @@ Detection by `instance/layout.json`. Automatic at hub start by default (`AGENTIN
 | Finish | `profile.json` (with `schema_version`), then `instance/layout.json` last |
 | Repeat | each step is safe to repeat; a conflict stops; recovery resumes forward; rollback restores the backup, only on explicit command |
 
+#### Path inventory and the planner (INK-69 slice M1)
+
+`internal/platform/migrate` classifies every path the hub writes under `DataDir` (`Inventory()`), detects the layout and plans the moves without touching the disk
+(`Scan` reads, `Build` is pure, `PlanFor` joins them; `--dry-run` will print a `Plan`).
+
+| Class | Paths | Destination |
+|---|---|---|
+| profile | `projects/<slug>`, `decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, `scouts/`, `missions/`, `attachments/`, `activity/`, `workflows/` | `users/<user>/profiles/<profile>/<path>` |
+| instance | `projects/hub` (whole, Q8 = A), `scout-equipment.json`, `steward.json`, `hosts/`, `hooks/`, `dav/`, `profiles.json`, `skills.json` | `instance/<path>` |
+| disposable | `hub.duckdb` (+ `.wal`), `render/` | left in place; the profile builds its own `index.duckdb` |
+| runtime | `inkd.lock`, `agentink.sock` | left in place |
+| foreign | `host/` (remote-host daemon state) | never moved |
+| unknown | anything else | left in place, warned, backed up with the whole directory |
+
+Layouts: **old** (`projects/` present, `instance/layout.json` absent or version 1), **new** (version 2, no `projects/`), **fresh** (neither). Stops with a clear error:
+version 2 with `projects/` present (mixed), a version above 2, a source and destination that both exist, a move across filesystems, `projects/` as a symbolic link.
+Item states follow the rule of section D: `pending`, `done` (rerun skips it), `conflict`. Links are never followed. The plan carries the size of the whole data directory and
+the free space, so `--dry-run` can say whether the backup of Q7 = B fits. `DeriveWorld` takes the default profile's world from the last `WorldSelected` event of the old
+`hub` log with the rule `worlds.Selection` uses, else the configured default (Q13). The package imports no context: the caller passes the event type and the normalizer.
+Open points: Q14 to Q16 in INK-69 (`hosts/`, `host/`, `workflows/` move or copy).
+
 ## Open points (from the spec's Clarify)
 
 The owner answered the Clarify questions in chat on 2026-12-28: all as recommended except the device index (DuckDB built for mobile instead of SQLite).
