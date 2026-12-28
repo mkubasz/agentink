@@ -12,47 +12,30 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
 	"github.com/mkubasz/agentink/internal/agents/dispatchmission"
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
 	agentprofiles "github.com/mkubasz/agentink/internal/agents/domain/profiles"
-	"github.com/mkubasz/agentink/internal/agents/domain/review"
 	"github.com/mkubasz/agentink/internal/agents/domain/rex"
 	agentruntime "github.com/mkubasz/agentink/internal/agents/domain/runtime"
 	agentsmodule "github.com/mkubasz/agentink/internal/agents/module"
-	"github.com/mkubasz/agentink/internal/agents/recordactivity"
-	"github.com/mkubasz/agentink/internal/agents/recordchanges"
 	"github.com/mkubasz/agentink/internal/agents/reviewchanges"
 	"github.com/mkubasz/agentink/internal/agents/watchmissions"
 	"github.com/mkubasz/agentink/internal/app/installer"
 	"github.com/mkubasz/agentink/internal/app/resume"
-	"github.com/mkubasz/agentink/internal/app/runtimenotify"
 	"github.com/mkubasz/agentink/internal/app/scoutlauncher"
 	"github.com/mkubasz/agentink/internal/app/workspace"
-	hostsdomain "github.com/mkubasz/agentink/internal/hosts/domain"
-	"github.com/mkubasz/agentink/internal/hosts/enrollhost"
-	"github.com/mkubasz/agentink/internal/hosts/hostlink"
 	hostsmodule "github.com/mkubasz/agentink/internal/hosts/module"
-	"github.com/mkubasz/agentink/internal/hosts/relaybranch"
 	inboxdomain "github.com/mkubasz/agentink/internal/inbox/domain"
 	inboxmodule "github.com/mkubasz/agentink/internal/inbox/module"
 	inkdomain "github.com/mkubasz/agentink/internal/ink/domain"
 	"github.com/mkubasz/agentink/internal/ink/ingestink"
 	inkmodule "github.com/mkubasz/agentink/internal/ink/module"
 	"github.com/mkubasz/agentink/internal/ink/publishpage"
-	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
-	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
-	knowledgemodule "github.com/mkubasz/agentink/internal/knowledge/module"
-	ordersdomain "github.com/mkubasz/agentink/internal/orders/domain"
-	ordersmanage "github.com/mkubasz/agentink/internal/orders/manage"
-	ordersmodule "github.com/mkubasz/agentink/internal/orders/module"
 	pagesdomain "github.com/mkubasz/agentink/internal/pages/domain"
 	"github.com/mkubasz/agentink/internal/pages/renderpage"
-	"github.com/mkubasz/agentink/internal/platform/activitylog"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/bus"
 	"github.com/mkubasz/agentink/internal/platform/config"
@@ -61,6 +44,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/outbox"
 	"github.com/mkubasz/agentink/internal/platform/session"
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	projectsmodule "github.com/mkubasz/agentink/internal/projects/module"
@@ -68,10 +52,8 @@ import (
 	scoutmanage "github.com/mkubasz/agentink/internal/scout/manage"
 	scoutmodule "github.com/mkubasz/agentink/internal/scout/module"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
-	"github.com/mkubasz/agentink/internal/specflow/domain/workflowkit"
 	specflowmodule "github.com/mkubasz/agentink/internal/specflow/module"
 	"github.com/mkubasz/agentink/internal/specflow/obsidianbackup"
-	"github.com/mkubasz/agentink/internal/specflow/syncworkspace"
 	"github.com/mkubasz/agentink/internal/specflow/watchspecs"
 	stewardchat "github.com/mkubasz/agentink/internal/steward/chat"
 	stewardprovider "github.com/mkubasz/agentink/internal/steward/domain/provider"
@@ -80,83 +62,16 @@ import (
 	worldsmodule "github.com/mkubasz/agentink/internal/worlds/module"
 )
 
-// App is a running hub without its listener.
+// App is a running hub without its listener. It is the host (what all profiles
+// share) plus the one profile this hub serves today, opened through the runtime
+// registry (INK-69, ADR 0070). The embedded runtimes keep every field reachable
+// as a.<field>, so slices of the composition root read as before.
 type App struct {
-	cfg              config.Config
-	version          string
-	store            *eventlog.Store
-	duck             *duckindex.Index
-	bus              *bus.Bus
-	registry         *projdomain.Registry
-	modules          *projdomain.ModuleMaps
-	workspace        *workspace.Service
-	installer        *installer.Installer
-	resume           *resume.Service
-	projectsModule   *projectsmodule.Module
-	worldsModule     *worldsmodule.Module
-	scoutModule      *scoutmodule.Module
-	inkModule        *inkmodule.Module
-	inbox            *inboxdomain.Inbox
-	questions        *inboxdomain.Questions
-	inboxModule      *inboxmodule.Module
-	agentsModule     *agentsmodule.Module
-	devices          *inkdomain.Devices
-	agentRefs        *agentruntime.Refs
-	missions         *mission.Missions
-	reviews          *review.Reviews
-	agentProfiles    *agentprofiles.Catalog
-	skills           *agentprofiles.SkillsCatalog
-	runtime          agentruntime.Runtime
-	dispatch         *dispatchmission.Handler
-	watchMissions    *watchmissions.Worker
-	reviewChanges    *reviewchanges.Handler
-	scoutExps        *scoutdomain.Expeditions
-	activity         *activitylog.Store
-	recordActivity   *recordactivity.Handler
-	recordChanges    *recordchanges.Handler
-	deleteActivity   *deleteactivity.Handler
-	activityLive     *httpapi.SSEBroker
-	scoutVault       *scoutdomain.EquipmentVault
-	stewardVault     *stewardvault.Vault
-	stewardHandler   *stewardchat.Handler
-	stewardModule    *stewardmodule.Module
-	knowledgeStore   *knowledgedomain.Store
-	knowledgeHandler *knowledgemanage.Handler
-	knowledgeAuto    *knowledgeAutoWorker
-	knowledgeModule  *knowledgemodule.Module
-	ordersStore      *ordersdomain.Store
-	ordersHandler    *ordersmanage.Handler
-	ordersModule     *ordersmodule.Module
-	specstore        *specdomain.Store
-	workflowLib      *workflowkit.WorkflowLibrary
-	specflowModule   *specflowmodule.Module
-	scanner          *syncworkspace.Scanner
-	deliver          *deliveranswer.Worker
-	deliverOutbox    *outbox.Executor
-	ingest           *ingestink.Handler
-	share            *webdav.Handler
-	sse              *httpapi.SSEBroker
-	health           *httpapi.HealthHandler
-	mux              *http.ServeMux
-	webMux           *http.ServeMux
-	logger           *slog.Logger
-	render           string // "on", or why rendering is off
-	webdavURL        string // what readers use, or why the share is off
-	httpURL          string // local browser panel URL, or "off"
-	hosts            *hostsdomain.Hosts
-	hostsModule      *hostsmodule.Module
-	enroll           *enrollhost.Handler
-	hostLink         *hostlink.Handler
-	branches         *relaybranch.Handler // nil when the machines' port is off
-	hostAddr         string               // the machines' port, empty when it is off
-	runtimeNotify    *runtimenotify.Notifier
-	closeOnce        sync.Once
-	bearerMu         sync.Mutex
-	bearer           *httpapi.Bearer
-	sessionsMu       sync.Mutex
-	sessions         *session.Hub
-	sessionBridge    *sessionBridge // nil unless cfg.SessionBridge is "on"
-	closeErr         error
+	*HostRuntime
+	*ProfileRuntime
+
+	runtimes       *tenancy.Registry[*ProfileRuntime]
+	releaseDefault func() // gives back the default profile's use; Close calls it first
 }
 
 // New opens the store, replays every project's log into the projections and
@@ -170,30 +85,32 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	st, err := openHubStores(cfg, logger)
-	if err != nil {
+	host := &HostRuntime{
+		cfg: cfg, version: version, logger: logger,
+		workspace: workspace.New(), installer: installer.New(), resume: resume.New(),
+		agentRefs: agentruntime.NewRefs(),
+		mux:       http.NewServeMux(),
+		webMux:    http.NewServeMux(),
+	}
+
+	if err := host.loadCatalogs(cfg); err != nil {
 		return nil, err
 	}
 
-	a := &App{
-		cfg: cfg, version: version, store: st.events, duck: st.duck,
-		workspace: workspace.New(), installer: installer.New(), resume: resume.New(), logger: logger,
-		agentRefs:     agentruntime.NewRefs(),
-		missions:      mission.NewMissions(),
-		reviews:       review.NewReviews(),
-		agentProfiles: st.profiles,
-		skills:        st.skills,
-		scoutVault:    st.scoutVault,
-		stewardVault:  st.stewardVault,
-		specstore:     specdomain.NewStore(),
-		sse:           httpapi.NewSSEBroker(),
-		mux:           http.NewServeMux(),
-		webMux:        http.NewServeMux(),
+	// The profile is opened through the registry like any other will be (slice H3);
+	// the hub holds its use for its whole life, so it is never closed as idle.
+	runtimes := tenancy.NewRegistry(profileOpener(cfg, logger))
+
+	prof, release, err := runtimes.Acquire(context.Background(), tenancy.DefaultScope())
+	if err != nil {
+		_ = runtimes.Close()
+
+		return nil, err
 	}
 
-	a.missions.UseProfiles(st.profiles)
-	a.bus = bus.New(st.events, logger)
-	a.runtimeNotify = runtimenotify.New(a.sse)
+	a := &App{HostRuntime: host, ProfileRuntime: prof, runtimes: runtimes, releaseDefault: release}
+
+	a.missions.UseProfiles(a.agentProfiles)
 	a.projectsModule = projectsmodule.New(projectsmodule.Deps{
 		Bus: a.bus,
 		WorkflowLookup: func(slug string) (api.WorkflowDefinition, bool) {
@@ -241,7 +158,7 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 		},
 		Resume: http.HandlerFunc(a.resume.HandleMissionResume),
 	})
-	a.health = newHealthHandler(cfg.DataDir, st.duck, logger)
+	a.health = newHealthHandler(cfg.DataDir, a.duck, logger)
 	a.newScoutWorldsInk(cfg, logger)
 	a.specflowModule = specflowmodule.New(specflowmodule.Deps{
 		Bus: a.bus, Projects: a.registry, Index: a.duck,
@@ -409,59 +326,20 @@ func (a *App) wireReactors() {
 	a.specflowModule.RegisterReactions(a.bus)
 }
 
-// hubStores is everything New reads from disk before it wires the hub.
-type hubStores struct {
-	events       *eventlog.Store
-	duck         *duckindex.Index
-	profiles     *agentprofiles.Catalog
-	skills       *agentprofiles.SkillsCatalog
-	scoutVault   *scoutdomain.EquipmentVault
-	stewardVault *stewardvault.Vault
-}
-
-func openHubStores(cfg config.Config, logger *slog.Logger) (*hubStores, error) {
-	events, err := eventlog.OpenStore(cfg.DataDir)
-	if err != nil {
-		return nil, err
-	}
-
-	// Refuse a log written by a newer binary before anything else touches it.
-	if err := events.CheckVersions(); err != nil {
-		_ = events.Close()
-
-		return nil, fmt.Errorf("app: event log: %w", err)
-	}
-
-	duck, err := duckindex.Open(context.Background(), filepath.Join(cfg.DataDir, "hub.duckdb"), logger)
-	if err != nil {
-		_ = events.Close()
-
-		return nil, err
-	}
-
-	st := &hubStores{events: events, duck: duck}
-	if err := st.loadCatalogs(cfg); err != nil {
-		_ = duck.Close()
-		_ = events.Close()
-
-		return nil, err
-	}
-
-	return st, nil
-}
-
-func (st *hubStores) loadCatalogs(cfg config.Config) error {
+// loadCatalogs reads the host's catalogs (agent profiles and skills, files of the
+// instance, not tenancy profiles) and opens its credential vaults.
+func (h *HostRuntime) loadCatalogs(cfg config.Config) error {
 	var err error
 
-	if st.profiles, err = agentprofiles.LoadProfiles(cfg.ProfilesFile); err != nil {
+	if h.agentProfiles, err = agentprofiles.LoadProfiles(cfg.ProfilesFile); err != nil {
 		return err
 	}
 
-	if st.skills, err = agentprofiles.LoadSkills(cfg.SkillsFile, cfg.SkillDirs); err != nil {
+	if h.skills, err = agentprofiles.LoadSkills(cfg.SkillsFile, cfg.SkillDirs); err != nil {
 		return err
 	}
 
-	st.scoutVault, st.stewardVault, err = openAuxiliaryVaults(cfg.DataDir, cfg.StewardOffline)
+	h.scoutVault, h.stewardVault, err = openAuxiliaryVaults(cfg.DataDir, cfg.StewardOffline)
 
 	return err
 }
@@ -942,8 +820,7 @@ const sessionCloseTimeout = 10 * time.Second
 func (a *App) Close() error {
 	a.closeOnce.Do(func() {
 		a.markHub(api.ActivityHubStopped)
-		a.runtimeNotify.Close()
-		a.sse.Close()
+		a.quiesce()
 
 		a.bearerMu.Lock()
 		if a.bearer != nil {
@@ -974,17 +851,8 @@ func (a *App) Close() error {
 
 		errs = append(errs, a.closeModules()...)
 
-		if a.duck != nil {
-			if err := a.duck.Close(); err != nil {
-				errs = append(errs, err)
-			}
-		}
-
-		if a.store != nil {
-			if err := a.store.Close(); err != nil {
-				errs = append(errs, err)
-			}
-		}
+		a.releaseDefault()
+		errs = append(errs, a.runtimes.Close()) // closes the profile: index, then store
 
 		a.closeErr = errors.Join(errs...)
 	})

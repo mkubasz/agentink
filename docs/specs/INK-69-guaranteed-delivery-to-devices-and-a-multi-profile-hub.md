@@ -285,8 +285,8 @@ does not mean order inside a track beyond the stated prerequisites.
 | # | Slice | Step | Depends on | Proof |
 |---|---|---|---|---|
 | H1 | `internal/platform/layout`: one resolver from `Scope` and the instance to every path (profile dir, instance dir, per-store files); replaces scattered `filepath.Join(cfg.DataDir, ...)` | (a) | none | table test of every path; a lint-style test that no `internal/app` file joins `DataDir` by hand |
-| H2a | `ProfileRuntime` extracted from `App`: store, bus, index, modules and workers of the profile table above, constructed eagerly for the default profile; `agentProfiles` rename; no package-level mutable state audit | (a) | H1 | all existing tests unchanged; route and type goldens unchanged |
-| H2b | `HostRuntime` extracted: devices, hosts, runtime, vaults, listeners, session hub; `inkmodule`, `scoutmodule`, `hostsmodule` `Deps` split | (a) | H2a | same; `just gate` and `just race` |
+| H2a (done in part, 2026-12-28: see Log) | `ProfileRuntime` extracted from `App`: store, bus, index, modules and workers of the profile table above, constructed eagerly for the default profile; `agentProfiles` rename; no package-level mutable state audit | (a) | H1 | all existing tests unchanged; route and type goldens unchanged |
+| H2b (done in part, 2026-12-28: see Log) | `HostRuntime` extracted: devices, hosts, runtime, vaults, listeners, session hub; `inkmodule`, `scoutmodule`, `hostsmodule` `Deps` split | (a) | H2a | same; `just gate` and `just race` |
 | H2c | Instance store for the `hub` project events and a small host bus; world selection as a profile event | (a) | H2b, M3 | device add and revoke survive restart; world of the default profile unchanged |
 | H3 | `tenancy.Registry[*ProfileRuntime]` with the real opener; `CloseIdle` on a ticker owned by a `lifecycleUnit` in `cmd/agentinkd`; per-instance DuckDB `memory_limit` and threads | (b) | H2b | race test: acquire during idle close; a profile with an open stream is never closed; close order test; goroutine-leak test |
 | H4 | Per-request scope: handlers take stores from the `ProfileRuntime` of the request; one `SSEBroker` per runtime; `/v1/events` per profile; `routes_scope` golden (each route is host, profile, instance or public) | (b) | H3 | route golden unchanged; a new route fails until it is classified |
@@ -339,3 +339,17 @@ H2 and H3); INK-66 keeps steps 6 to 9. INK-68's idle sweeper and per-user token 
   per-kind allow-list starting with `QuestionAsked` and `AnswerConfirmed`, a multi-profile hub in one process (`HostRuntime` and `ProfileRuntime` through `Registry`),
   migration automatic at start and by CLI. ADR 0069 and ADR 0070 written (proposed), two diagrams added, INK-66 plan steps 3 to 5 marked as taken over, a pointer added to INK-68.
 - 2026-12-28 — the owner answered Clarify Q5 to Q13 in chat: Q5, Q9, Q10, Q11, Q13 as recommended; Q6 A (15 minutes; the owner asked why SSE is counted and not WebSockets: the web UI stays on SSE to the shell per ADR 0067, the WebSocket channel is the client core's, and the idle rule counts every live consumer); **Q7 = B** (backup of the whole data directory); Q8 A, with the note to keep B (split the `hub` log in two) as a later option; **Q12 = B** (workflow library per profile from the start, copied at migration). Classification of `workflowLib` and slice M2 updated; ADR 0070 and the architecture note follow.
+- 2026-12-28 — H2a and H2b landed together on `feat/ink-69-runtimes`, behaviour unchanged, without H1 (the layout resolver; the on-disk layout does not change in this step). `App`
+  now embeds `*HostRuntime` (`host.go`) and `*ProfileRuntime` (`profile.go`), so every field stays reachable as `a.<field>` and no slice file changed. The profile is opened
+  through `tenancy.Registry[*ProfileRuntime]` with `profileOpener`; the hub holds the default scope's use for its whole life (never closed as idle) and `App.Close` releases it
+  and closes the registry. `profileOpener` refuses any other scope (`errScopeNotServed`) until H3. The agent-profile catalog field `profiles` is now `agentProfiles`.
+  Host fields: cfg, version, logger, close state, mux, webMux, health, render, webdavURL, httpURL, share, bearer, sessions, devices, runtime, agentRefs, installer, workspace,
+  resume, agentProfiles, skills, scoutVault, stewardVault, hosts, hostsModule, enroll, hostAddr. Profile fields: store, duck, bus, sse, every module, handler and worker
+  built on the bus, specstore, workflowLib, scanner, activity, knowledge, orders, steward handler, the outbox, `hostLink`, `branches`, `runtimeNotify`, `sessionBridge`.
+  Known gaps, left on purpose: (1) `devices`, `hosts` and `hostsModule` are host fields but are still projected by modules built on the profile bus (they move with the
+  instance store, H2c); (2) the `inkModule`, `scoutModule` and `hostsModule` `Deps` are not split yet (same reason); (3) `ProfileRuntime.Close` releases index and store only,
+  workers and modules are still stopped by `App.Close` because they reach host parts (moves in H3 with idle close); (4) `Registry.CloseIdle` is not wired (H3, `AGENTINK_PROFILE_IDLE`);
+  (5) `workflowLib` still reads `<data>/workflows` (per profile once the layout moves, M3). Package-level mutable state audit: no profile data or cache lives in package
+  variables; what exists is read-only tables and process-wide seams (`Now` in `ink/domain`, `inbox/domain`, `agents/domain/mission`; `LookTimeout` in `recordchanges`;
+  `ReadTimeout` in `githost`; `AgyHooksPath`), none of which holds a profile's data. Nothing fixed, nothing needed. The two internal test helpers in `export_test.go` build
+  `App` through the embedded runtimes; no other test changed.
