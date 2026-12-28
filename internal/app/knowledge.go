@@ -1,31 +1,19 @@
 package app
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"log/slog"
 	"path/filepath"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/domain/mission"
+	"github.com/mkubasz/agentink/internal/app/knowledgebridge"
 	knowledgedomain "github.com/mkubasz/agentink/internal/knowledge/domain"
 	knowledgereport "github.com/mkubasz/agentink/internal/knowledge/domain/report"
-	knowledgescope "github.com/mkubasz/agentink/internal/knowledge/domain/scope"
 	knowledgemanage "github.com/mkubasz/agentink/internal/knowledge/manage"
 	knowledgemodule "github.com/mkubasz/agentink/internal/knowledge/module"
 	"github.com/mkubasz/agentink/internal/platform/api"
 	"github.com/mkubasz/agentink/internal/platform/config"
-	"github.com/mkubasz/agentink/internal/platform/eventlog"
-	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	scoutdomain "github.com/mkubasz/agentink/internal/scout/domain"
 	specdomain "github.com/mkubasz/agentink/internal/specflow/domain"
-	stewardfactory "github.com/mkubasz/agentink/internal/steward/domain/factory"
-	stewardprovider "github.com/mkubasz/agentink/internal/steward/domain/provider"
-	stewardvault "github.com/mkubasz/agentink/internal/steward/domain/vault"
 )
 
 func (a *App) initKnowledge() error {
@@ -46,9 +34,9 @@ func (a *App) initKnowledge() error {
 		Store:       store,
 		ReportStore: reportStore,
 		Duck:        a.duck,
-		Completer: stewardCompleterAdapter{
-			vault:   a.stewardVault,
-			workDir: a.cfg.DataDir,
+		Completer: knowledgebridge.StewardCompleter{
+			Vault:   a.stewardVault,
+			WorkDir: a.cfg.DataDir,
 		},
 		GetProject: func(slug string) (knowledgemanage.ProjectInfo, bool) {
 			p, err := a.registry.Get(slug)
@@ -113,7 +101,7 @@ func (a *App) initKnowledge() error {
 		},
 	})
 
-	a.knowledgeAuto = newKnowledgeAutoWorker(a.knowledgeHandler, a.stewardVault, a.sse, a.logger, a.knowledgeAutoMode())
+	a.knowledgeAuto = knowledgebridge.NewAutoWorker(a.knowledgeHandler, a.stewardVault, a.sse, a.logger, a.knowledgeAutoMode())
 	a.knowledgeModule = knowledgemodule.New(knowledgemodule.Deps{
 		Handler:    a.knowledgeHandler,
 		Guard:      a.launchGuard,
@@ -134,342 +122,4 @@ func (a *App) knowledgeAutoMode() string {
 	}
 
 	return "auto"
-}
-
-const (
-	knowledgeAutoQueueSize  = 16
-	knowledgeAutoJobTimeout = 45 * time.Second
-)
-
-// knowledgeAutoWorker runs bounded, opt-in background Knowledge Graph
-// enrichment when missions finish or specs move to Done.
-type knowledgeAutoWorker struct {
-	handler *knowledgemanage.Handler
-	vault   *stewardvault.Vault
-	sse     *httpapi.SSEBroker
-	logger  *slog.Logger
-	mode    string
-
-	mu        sync.Mutex
-	closed    bool
-	jobs      chan api.KnowledgeEnrichRequest
-	cancel    context.CancelFunc
-	closeOnce sync.Once
-	wg        sync.WaitGroup
-}
-
-func newKnowledgeAutoWorker(
-	handler *knowledgemanage.Handler,
-	vault *stewardvault.Vault,
-	sse *httpapi.SSEBroker,
-	logger *slog.Logger,
-	mode string,
-) *knowledgeAutoWorker {
-	ctx, cancel := context.WithCancel(context.Background())
-	w := &knowledgeAutoWorker{
-		handler: handler,
-		vault:   vault,
-		sse:     sse,
-		logger:  logger,
-		mode:    mode,
-		jobs:    make(chan api.KnowledgeEnrichRequest, knowledgeAutoQueueSize),
-		cancel:  cancel,
-	}
-	w.wg.Add(1)
-
-	go w.loop(ctx)
-
-	return w
-}
-
-func (w *knowledgeAutoWorker) Handle(_ context.Context, e eventlog.Envelope) error {
-	if w == nil || w.vault == nil || !w.vault.KnowledgeAutoEnrich() {
-		return nil
-	}
-
-	req, ok := buildAutoEnrichRequest(e, w.mode)
-	if !ok {
-		return nil
-	}
-
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	if w.closed {
-		return nil
-	}
-
-	select {
-	case w.jobs <- req:
-	default:
-		if w.logger != nil {
-			w.logger.Warn("knowledge auto-enrich queue full, dropping event", "type", e.Type, "subject", e.Subject)
-		}
-	}
-
-	return nil
-}
-
-func buildAutoEnrichRequest(e eventlog.Envelope, mode string) (api.KnowledgeEnrichRequest, bool) {
-	switch e.Type {
-	case mission.EventMissionFinished:
-		var d mission.FinishedData
-
-		_ = json.Unmarshal(e.Data, &d)
-
-		mid := strings.TrimSpace(d.MissionID)
-		if mid == "" {
-			mid = strings.TrimPrefix(e.Subject, "mission/")
-		}
-
-		if mid == "" {
-			return api.KnowledgeEnrichRequest{}, false
-		}
-
-		proj := e.Project
-		if proj == mission.GlobalMissionProject {
-			proj = ""
-		}
-
-		return api.KnowledgeEnrichRequest{
-			Project:   proj,
-			ScopeKind: knowledgescope.ScopeMission,
-			MissionID: mid,
-			Mode:      mode,
-			Limit:     40,
-		}, true
-
-	case specdomain.EventSpecChanged:
-		var d specdomain.SpecChangedData
-		if err := json.Unmarshal(e.Data, &d); err != nil || strings.TrimSpace(d.SpecID) == "" {
-			return api.KnowledgeEnrichRequest{}, false
-		}
-
-		if !d.Terminal && !strings.EqualFold(d.Status, specdomain.StatusDone) && !strings.EqualFold(d.Column, specdomain.ColDone) {
-			return api.KnowledgeEnrichRequest{}, false
-		}
-
-		return api.KnowledgeEnrichRequest{
-			Project:   e.Project,
-			ScopeKind: knowledgescope.ScopeSpec,
-			SpecID:    strings.TrimSpace(d.SpecID),
-			Mode:      mode,
-			Limit:     40,
-		}, true
-
-	default:
-		return api.KnowledgeEnrichRequest{}, false
-	}
-}
-
-func (w *knowledgeAutoWorker) loop(ctx context.Context) {
-	defer w.wg.Done()
-
-	for req := range w.jobs {
-		if ctx.Err() != nil {
-			return
-		}
-
-		jobCtx, cancel := context.WithTimeout(ctx, knowledgeAutoJobTimeout)
-		res, err := w.handler.Enrich(jobCtx, req)
-
-		cancel()
-
-		if err != nil {
-			if w.logger != nil && ctx.Err() == nil {
-				w.logger.Warn("knowledge auto-enrich failed", "scope", req.ScopeKind, "project", req.Project, "err", err)
-			}
-
-			continue
-		}
-
-		if res.Processed > 0 && w.sse != nil {
-			now := time.Now().UTC()
-			w.sse.Publish(api.EventStreamMessage{
-				ID:      eventlog.NewID(now),
-				Type:    "KnowledgeUpdated",
-				Project: req.Project,
-				Subject: req.ScopeKind + "/" + firstNonEmptyStr(req.MissionID, req.SpecID, req.Project),
-				At:      now,
-			})
-		}
-	}
-}
-
-func (w *knowledgeAutoWorker) Close() {
-	if w == nil {
-		return
-	}
-
-	w.closeOnce.Do(func() {
-		w.mu.Lock()
-		w.closed = true
-		close(w.jobs)
-		w.mu.Unlock()
-		w.cancel()
-		w.wg.Wait()
-	})
-}
-
-func firstNonEmptyStr(vals ...string) string {
-	for _, v := range vals {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-
-	return ""
-}
-
-// stewardCompleterAdapter bridges internal/knowledge/domain.Completer to
-// internal/steward/domain.AIProvider inside the composition root (ADR 0001).
-type stewardCompleterAdapter struct {
-	vault   *stewardvault.Vault
-	workDir string
-}
-
-func (s stewardCompleterAdapter) Complete(
-	ctx context.Context,
-	providerID, model, systemPrompt, userPrompt string,
-) (output, usedProvider, usedModel string, err error) {
-	if s.vault == nil {
-		return "", "", "", errors.New("steward provider vault unavailable")
-	}
-
-	cfg, err := s.resolveCheapestProvider(providerID)
-	if err != nil {
-		return "", "", "", err
-	}
-
-	if !cfg.Enabled {
-		return "", "", "", fmt.Errorf("provider %q is disabled", cfg.ID)
-	}
-
-	chosenModel := strings.TrimSpace(model)
-	if chosenModel == "" {
-		chosenModel = cheapestModelForProvider(cfg)
-	}
-
-	effort := cfg.Effort
-	if strings.TrimSpace(model) == "" && cfg.Kind == api.ProviderKindCLI {
-		effort = "low"
-	}
-
-	provider, err := stewardfactory.BuildProvider(cfg, stewardprovider.FactoryOptions{
-		WorkDir: s.workDir,
-	})
-	if err != nil {
-		return "", "", "", err
-	}
-
-	temp := 0.1
-
-	var sb strings.Builder
-
-	err = provider.StreamChat(ctx, stewardprovider.ChatRequest{
-		Model:        chosenModel,
-		Effort:       effort,
-		SystemPrompt: systemPrompt,
-		Temperature:  &temp,
-		Messages: []api.StewardMessage{
-			{Role: "user", Content: userPrompt},
-		},
-	}, func(chunk api.StewardStreamChunk) error {
-		if chunk.Type == "text_delta" {
-			sb.WriteString(chunk.Text)
-		}
-
-		return nil
-	})
-	if err != nil {
-		return "", cfg.ID, chosenModel, err
-	}
-
-	return sb.String(), cfg.ID, chosenModel, nil
-}
-
-// resolveCheapestProvider picks the explicit providerID when requested, or
-// automatically selects the cheapest ready provider from Steward's vault
-// (preferring cheap configured HTTP APIs or cheap local CLIs over unavailable ones).
-func (s stewardCompleterAdapter) resolveCheapestProvider(providerID string) (stewardprovider.Config, error) {
-	if strings.TrimSpace(providerID) != "" {
-		cfg, _, err := s.vault.ResolveProvider(providerID)
-
-		return cfg, err
-	}
-
-	pub := s.vault.Public()
-
-	avail := make(map[string]api.StewardProviderPublic, len(pub.Providers))
-	for _, p := range pub.Providers {
-		if p.Enabled && p.Available {
-			avail[p.ID] = p
-		}
-	}
-
-	// Prefer cheapest ready providers in cost-first order; fall back to active_provider.
-	cheapestOrder := []string{
-		"gemini-api",
-		"openrouter",
-		"cloudflare",
-		"openai",
-		"pi-cli",
-		"agy-cli",
-		"claude-cli",
-		"codex-cli",
-	}
-
-	// If the owner explicitly configured an API-key HTTP provider or active cheap CLI, pick the cheapest ready one.
-	for _, id := range cheapestOrder {
-		p, ok := avail[id]
-		if !ok {
-			continue
-		}
-
-		// Only pick HTTP API providers automatically when they have an API key configured.
-		if p.Kind == api.ProviderKindOpenAI && !p.HasAPIKey {
-			continue
-		}
-
-		cfg, _, err := s.vault.ResolveProvider(id)
-		if err == nil {
-			return cfg, nil
-		}
-	}
-
-	// Fall back to the active provider (including local LM Studio if active).
-	cfg, _, err := s.vault.ResolveProvider("")
-
-	return cfg, err
-}
-
-func cheapestModelForProvider(cfg stewardprovider.Config) string {
-	switch strings.ToLower(strings.TrimSpace(cfg.ID)) {
-	case "claude-cli":
-		return "haiku"
-	case "agy-cli":
-		return "gemini-4-carbon-low"
-	case "pi-cli":
-		if strings.TrimSpace(cfg.Model) != "" {
-			return cfg.Model
-		}
-
-		return "gemini-3.5-flash-lite"
-	case "codex-cli":
-		if strings.TrimSpace(cfg.Model) != "" {
-			return cfg.Model
-		}
-
-		return "gpt-4.1-mini"
-	default:
-		if strings.TrimSpace(cfg.Model) != "" {
-			return cfg.Model
-		}
-
-		if len(cfg.Models) > 0 {
-			return cfg.Models[0]
-		}
-
-		return ""
-	}
 }
