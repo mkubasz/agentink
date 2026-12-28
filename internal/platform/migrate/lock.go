@@ -32,3 +32,10 @@ func Lock(dataDir string) (*os.File, error) {
 
 	return f, nil
 }
+
+// instanceName is the directory of the instance, and its name in the inventory.
+const instanceName = "instance"
+
+// HubLockName is the lock a running hub holds on the data directory (cmd/agentinkd); the CLI
+// takes it too, so a migration never runs under a live hub.
+const HubLockName = "inkd.lock"

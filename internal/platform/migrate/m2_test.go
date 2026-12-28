@@ -136,11 +136,11 @@ func TestBackupHoldsTheWholeDirectoryAndChecksOut(t *testing.T) {
 	data := filepath.Join(t.TempDir(), "data")
 	writeTree(t, data, map[string]string{
 		aLog:                       "one\n",
-		"hub.duckdb":               "index",
+		fHubDB:                     "index",
 		"render/cache/x":           "cache",
 		"empty/":                   "",
-		"inkd.lock":                "",
-		"instance/migration.json":  "{}",
+		fInkdLck:                   "",
+		fJournal:                   "{}",
 		"instance/migrate.lock":    "",
 		"users/owner/profiles/d/s": "session",
 	})
@@ -162,13 +162,13 @@ func TestBackupHoldsTheWholeDirectoryAndChecksOut(t *testing.T) {
 
 	got := tarNames(t, target, "b.tar.gz")
 
-	for _, want := range []string{aLog, "hub.duckdb", "render/cache/x", "empty/", "link", "users/owner/profiles/d/s"} {
+	for _, want := range []string{aLog, fHubDB, "render/cache/x", "empty/", "link", "users/owner/profiles/d/s"} {
 		if !got[want] {
 			t.Errorf("backup lacks %q (has %v)", want, got)
 		}
 	}
 
-	for _, no := range []string{"inkd.lock", "instance/migration.json", "instance/migrate.lock"} {
+	for _, no := range []string{fInkdLck, fJournal, "instance/migrate.lock"} {
 		if got[no] {
 			t.Errorf("backup must not hold %q", no)
 		}
@@ -279,7 +279,7 @@ func TestJournalRoundTripAndBadFile(t *testing.T) {
 		t.Fatalf("no journal: %v %v", ok, err)
 	}
 
-	writeTree(t, data, map[string]string{"instance/migration.json": "{not json"})
+	writeTree(t, data, map[string]string{fJournal: "{not json"})
 
 	if _, _, err := migrate.ReadJournal(data); !errors.Is(err, migrate.ErrBadJournal) {
 		t.Fatalf("got %v, want ErrBadJournal", err)

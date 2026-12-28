@@ -92,11 +92,11 @@ func (t DirTarget) FreeBytes() int64 { return freeBytes(t.Dir) }
 
 // excludedFromBackup are the files that belong to a running process or to the migration itself.
 var excludedFromBackup = map[string]bool{
-	"inkd.lock":                                true,
-	"agentink.sock":                            true,
-	"instance/" + LockFileName:                 true,
-	"instance/" + JournalFileName:              true,
-	"instance/" + JournalFileName + ".partial": true,
+	"inkd.lock":                                       true,
+	"agentink.sock":                                   true,
+	instanceName + "/" + LockFileName:                 true,
+	instanceName + "/" + JournalFileName:              true,
+	instanceName + "/" + JournalFileName + ".partial": true,
 }
 
 // inside reports whether path lies within dir (both made absolute, links not resolved).
@@ -170,7 +170,7 @@ func tarTree(ctx context.Context, dataDir string, tw *tar.Writer, info *BackupIn
 		}
 
 		rel = filepath.ToSlash(rel)
-		if excludedFromBackup[rel] {
+		if excludedFromBackup[rel] || (rel == instanceName && holdsOnlyMigrationFiles(path)) {
 			return nil
 		}
 
@@ -255,4 +255,21 @@ func VerifyBackup(t Target, info BackupInfo) error {
 	}
 
 	return nil
+}
+
+// holdsOnlyMigrationFiles reports whether dir holds nothing but the lock and the journal, which
+// means the migration itself created it: it is not data, and a rollback removes it again.
+func holdsOnlyMigrationFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+
+	for _, e := range entries {
+		if !excludedFromBackup["instance/"+e.Name()] {
+			return false
+		}
+	}
+
+	return true
 }

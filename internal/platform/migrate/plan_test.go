@@ -35,7 +35,7 @@ func oldLayout(t *testing.T) string {
 		"projects/alpha/events.jsonl":       "aaaa\n",
 		"projects/alpha/pages/p1/page.json": "{}",
 		"projects/beta/events.jsonl":        "bb\n",
-		"hub.duckdb":                        "index",
+		fHubDB:                              "index",
 		"decision-graph.jsonl":              "g",
 		"orders.json":                       "o",
 		"scouts/s1/report.md":               "r",
@@ -45,7 +45,7 @@ func oldLayout(t *testing.T) string {
 		"steward.json":                      "{}",
 		"hooks/claude-settings.json":        "{}",
 		"render/cache.bin":                  "x",
-		"inkd.lock":                         "",
+		fInkdLck:                            "",
 	} {
 		put(t, d, rel, body)
 	}
@@ -96,7 +96,7 @@ func TestOldLayoutPlan(t *testing.T) {
 	}
 
 	assertMoves(t, plan, want)
-	assertLeft(t, plan, "hub.duckdb", "render", "inkd.lock")
+	assertLeft(t, plan, fHubDB, "render", fInkdLck)
 	assertSizes(t, plan)
 
 	if last := plan.Items[len(plan.Items)-1]; last.Op != migrate.OpCleanup || last.Name != "projects" {
@@ -237,7 +237,7 @@ func TestResumeSkipsWhatIsAlreadyMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	put(t, d, "instance/migration.json", `{}`)
+	put(t, d, fJournal, `{}`)
 
 	plan, err := migrate.PlanFor(d, tenancy.DefaultScope())
 	if err != nil || !plan.Resuming {

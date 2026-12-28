@@ -7,3 +7,11 @@ func (j *Journal) Write(dataDir string, now time.Time) error { return j.write(da
 
 // MarkMoved records a renamed item.
 func (j *Journal) MarkMoved(name string) { j.markMoved(name) }
+
+// WithStep sets the crash seam: f is called after each durable action and an error it returns
+// stands for a crash at that point.
+func WithStep(o Options, f func(name string) error) Options {
+	o.step = f
+
+	return o
+}

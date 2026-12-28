@@ -22,7 +22,7 @@ func destFor(kind Kind, name, profileDir, instDir string) string {
 
 // addEntry plans one top-level inventory path (never projects/).
 func (p *Plan) addEntry(s Snapshot, e Entry, top map[string]Node, exists func(string) bool, profileDir, instDir string) {
-	if e.Name == "instance" || e.Name == "users" {
+	if e.Name == instanceName || e.Name == "users" {
 		return // the new layout's own directories are not part of the old one
 	}
 
