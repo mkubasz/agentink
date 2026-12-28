@@ -53,7 +53,7 @@ func (f *fakeAuth) AuthenticateBearer(token string) (api.Device, bool) {
 		return api.Device{}, false
 	}
 
-	return api.Device{Name: name, Kind: "client"}, true
+	return api.Device{Name: name, Kind: kindClient}, true
 }
 
 func (f *fakeAuth) OnRevoked(fn func(string)) func() {
@@ -94,6 +94,7 @@ func (f *fakeAuth) revoke(name string) {
 }
 
 const (
+	kindClient  = "client"
 	keyName     = "name"
 	keyQuestion = "question_id"
 	keyRev      = "question_rev"
@@ -399,9 +400,15 @@ type fakeAnswerer struct {
 	calls   []session.Answer
 	done    map[string]bool
 	unknown map[string]bool
+	// gate, when set, holds every Answer until it is closed: a stalled inbox slice.
+	gate chan struct{}
 }
 
 func (f *fakeAnswerer) Answer(_ context.Context, a session.Answer) error {
+	if f.gate != nil {
+		<-f.gate
+	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 

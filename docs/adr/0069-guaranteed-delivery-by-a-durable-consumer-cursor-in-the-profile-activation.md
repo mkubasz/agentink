@@ -58,6 +58,12 @@ by refetching. Only the default profile has a bridge. The owner decided (2026-12
 - Wake-time catch-up reads a tail only when the offset hint is valid; otherwise it reads a whole project log (as `Read` does today), a cost recorded and bounded by the log size.
 - Per-profile feeds make the multi-profile hub of [ADR 0070](0070-one-hub-process-with-a-hostruntime-and-per-profile-profileruntimes.md) the place where this runs for every profile.
 
+## Implementation notes (slices D1 to D6)
+- The pump is part of the session runtime of a profile (`internal/platform/session`), not of the generic `activation` package: it needs the project store and the channel log, and the activation stays a mailbox. The decision above (the profile's activation side is the single consumer, the bus is a doorbell) holds; only the package differs.
+- The dedupe set holds the keys of the whole channel log, rebuilt at open (one pass), not only the tail after the checkpoint: simpler and always correct; the cost is one read of the channel log per open, which `lastID` already paid.
+- The cursor is saved once per pass and at close, not per event; a crash re-derives at most one pass, which the keys drop. `channel_head` guards against a channel log that was restored or deleted behind a newer cursor.
+- The audience of a channel event is stored in the envelope subject (`session/client`), so neither the project log schema nor the envelope changes.
+
 ## Alternatives considered
 - **An outbox for the channel (ADR 0053):** durable, but a second copy of every event, in the wrong log, with a recovery rule that is not needed for an observable effect.
 - **Keep the bounded queue and add retries:** a crash still loses the queue; a full queue still has to choose between blocking the publisher and dropping.

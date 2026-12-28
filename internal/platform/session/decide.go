@@ -24,6 +24,10 @@ const (
 	maxAnswerRunes      = 4000 // contracts/answer.schema.json: words
 )
 
+// KindClient is the token kind of a client device (ink domain KindClient); the channel is its
+// transport, so it is the kind of every subscriber until a second kind may open it.
+const KindClient = "client"
+
 // Rejection codes of a command.
 const (
 	codeNotAllowed = "command_not_allowed"
@@ -98,11 +102,16 @@ func (d *decider) decide(_ context.Context, version uint64, cmd activation.Comma
 	return []activation.Event{ev}, nil
 }
 
-// answerRecorded makes the event of an answered question. It names the question, never the
-// answer: other devices refetch the inbox, and the words stay in the project's own log and the
-// owner's inbox. Both the command and the bridge of confirmations from other sources use it,
-// always on the mailbox goroutine.
+// answerRecorded makes the event of an answered question made by a command of a client.
 func (d *decider) answerRecorded(version uint64, questionID string, rev int) (activation.Event, error) {
+	return d.event(version, EventAnswerRecorded, questionID, rev, []string{KindClient})
+}
+
+// event makes a channel event about a question: its id, its revision and the position in the log,
+// never the words. It names the question, not the answer: other devices refetch the inbox, and the
+// words stay in the project's own log and the owner's inbox. Both a command and the feed use it,
+// always on the mailbox goroutine.
+func (d *decider) event(version uint64, name, questionID string, rev int, audience []string) (activation.Event, error) {
 	data, err := json.Marshal(struct {
 		QuestionID  string `json:"question_id"`
 		QuestionRev int    `json:"question_rev"`
@@ -114,7 +123,7 @@ func (d *decider) answerRecorded(version uint64, questionID string, rev int) (ac
 
 	d.last = eventlog.NewIDAfter(d.last, d.now())
 
-	return activation.Event{ID: d.last, Name: EventAnswerRecorded, Data: data}, nil
+	return activation.Event{ID: d.last, Name: name, Data: data, Audience: audience}, nil
 }
 
 // timeOf is the time a ULID carries; the envelope's `at` is the moment the id was made.

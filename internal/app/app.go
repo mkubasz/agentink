@@ -61,6 +61,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/outbox"
 	"github.com/mkubasz/agentink/internal/platform/session"
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	projectsmodule "github.com/mkubasz/agentink/internal/projects/module"
@@ -155,7 +156,6 @@ type App struct {
 	bearer           *httpapi.Bearer
 	sessionsMu       sync.Mutex
 	sessions         *session.Hub
-	sessionBridge    *sessionBridge // nil unless cfg.SessionBridge is "on"
 	closeErr         error
 }
 
@@ -387,9 +387,17 @@ func (a *App) subscribeProjections() {
 func (a *App) wireReactors() {
 	a.inkModule.RegisterReactions(a.bus)
 
-	if a.cfg.SessionBridge == "on" { // off for a zero-value config, so tests never start the worker
-		a.sessionBridge = newSessionBridge(a.SessionHub(), a.logger)
-		a.bus.React("session.bridge.answer", a.sessionBridge.Handle, inboxdomain.EventConfirmed)
+	if a.cfg.SessionBridge == "on" { // off for a zero-value config, so tests never start the feed
+		// The bus only rings the doorbell (ADR 0069): the profile's feed reads the project logs
+		// after its durable cursor, so a full queue, a crash or a closed hub loses nothing.
+		hub := a.SessionHub()
+		a.bus.React("session.feed.doorbell", func(context.Context, eventlog.Envelope) error {
+			hub.Wake(tenancy.DefaultScope())
+
+			return nil
+		}, session.FeedTypes()...)
+
+		hub.Wake(tenancy.DefaultScope()) // catch up at start
 	}
 
 	a.bus.React("httpapi.sse", func(_ context.Context, e eventlog.Envelope) error {
@@ -877,13 +885,30 @@ func (a *App) SessionHub() *session.Hub {
 	defer a.sessionsMu.Unlock()
 
 	if a.sessions == nil {
-		a.sessions = session.New(session.Config{
+		cfg := session.Config{
 			DataDir: a.cfg.DataDir, OriginPatterns: a.cfg.HTTPAllowedHosts, Logger: a.logger, OnRevoked: a.OnDeviceRevoked,
 			Answerer: channelAnswerer{confirm: a.inboxModule.Confirm()},
-		})
+		}
+
+		if a.cfg.SessionBridge == "on" { // off for a zero-value config: no feed goroutine, no cursor file
+			cfg.Feed = a.sessionFeed
+		}
+
+		a.sessions = session.New(cfg)
 	}
 
 	return a.sessions
+}
+
+// sessionFeed is the domain event source of a profile for the session channel: the default
+// profile's event store, nothing for any other profile (INK-69 slice H7
+// gives each profile its own).
+func (a *App) sessionFeed(scope tenancy.Scope) session.FeedSource {
+	if scope != tenancy.DefaultScope() {
+		return nil
+	}
+
+	return a.store
 }
 
 func (a *App) withSession(next http.Handler) http.Handler {
@@ -952,10 +977,6 @@ func (a *App) Close() error {
 		a.bearerMu.Unlock()
 
 		var errs []error
-
-		if a.sessionBridge != nil { // before the hub: the drain still announces through it
-			a.sessionBridge.Close()
-		}
 
 		a.sessionsMu.Lock()
 		hub := a.sessions

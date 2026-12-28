@@ -38,6 +38,25 @@ func nothingMore(t *testing.T, c *websocket.Conn, d time.Duration) {
 	}
 }
 
+// waitAnnounced waits until the feed has put the event name on the channel log: the question asked
+// is announced too (QuestionAsked is on the allow-list), asynchronously, so a test that wants a quiet
+// channel waits for it before a device connects.
+func waitAnnounced(t *testing.T, a *app.App, name string) {
+	t.Helper()
+
+	deadline := time.Now().Add(20 * time.Second)
+
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(sessionLog(a)); err == nil && strings.Contains(string(b), name) {
+			return
+		}
+
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	t.Fatalf("%s was not announced on the channel log", name)
+}
+
 func sessionLog(a *app.App) string {
 	return filepath.Join(a.DataDir(), "users", "owner", "profiles", "default", "session", "events.jsonl")
 }
@@ -50,6 +69,7 @@ func TestApp_ConfirmationFromAnotherSourceReachesAConnectedDevice(t *testing.T) 
 	t.Cleanup(srv.Close)
 
 	q := askQuestion(t, a)
+	waitAnnounced(t, a, "question_asked")
 
 	c, _, err := sessionClient(t, srv, token)
 	if err != nil {
@@ -78,6 +98,7 @@ func TestApp_AnAnswerThroughTheChannelMakesExactlyOneEvent(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	q := askQuestion(t, a)
+	waitAnnounced(t, a, "question_asked")
 
 	c, _, err := sessionClient(t, srv, token)
 	if err != nil {
@@ -148,4 +169,47 @@ func readFile(t *testing.T, path string) string {
 	}
 
 	return string(b)
+}
+
+func TestApp_AnAnswerGivenWhileTheBridgeWasOffIsAnnouncedAtTheNextStart(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	// The hub ran without the bridge: the question and its answer are in the project log only.
+	before, err := app.New(config.Config{DataDir: dir, RenderOff: true}, "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	answerOverREST(t, before, askQuestion(t, before), "words")
+
+	if err := before.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// With the bridge on, the catch-up at start reads the log after the (absent) cursor: nothing is
+	// lost by having been down, which the old at-most-once reaction could not do.
+	after, err := app.New(config.Config{DataDir: dir, RenderOff: true, SessionBridge: "on"}, "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = after.Close() })
+
+	deadline := time.Now().Add(20 * time.Second)
+
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(sessionLog(after)); err == nil && strings.Count(string(b), "answer_recorded") == 1 && strings.Count(string(b), "question_asked") == 1 {
+			if strings.Contains(string(b), "words") {
+				t.Fatal("the channel log carries the owner's words")
+			}
+
+			return
+		}
+
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	t.Fatal("the answer given while the bridge was off was not announced at start")
 }
