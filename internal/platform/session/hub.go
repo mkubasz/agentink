@@ -26,6 +26,8 @@ type Config struct {
 	// always let through; one with an unlisted Origin is refused.
 	OriginPatterns []string
 	Logger         *slog.Logger
+	// Answerer records `inbox.answer` through the inbox slice.
+	Answerer Answerer
 	// OnRevoked registers fn to be called with a device name when that device is revoked,
 	// and returns the function that removes it (App.OnDeviceRevoked).
 	OnRevoked func(fn func(name string)) (cancel func())
@@ -128,7 +130,7 @@ func (h *Hub) open(ctx context.Context, scope tenancy.Scope) (*runtime, error) {
 
 	d := &decider{now: h.cfg.Now, last: last}
 
-	act, err := activation.New(ctx, scope.User+"/"+scope.Profile, log, d.decide, activation.WithSubscriberBuffer(orDefault(h.cfg.SubscriberBuffer, 64)))
+	act, err := activation.New(ctx, scope.User+"/"+scope.Profile, log, d.decide, activation.WithSubscriberBuffer(orDefault(h.cfg.SubscriberBuffer, 64)), activation.WithEffect(h.effect))
 	if err != nil {
 		_ = log.Close()
 

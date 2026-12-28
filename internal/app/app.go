@@ -872,6 +872,7 @@ func (a *App) SessionHub() *session.Hub {
 	if a.sessions == nil {
 		a.sessions = session.New(session.Config{
 			DataDir: a.cfg.DataDir, OriginPatterns: a.cfg.HTTPAllowedHosts, Logger: a.logger, OnRevoked: a.OnDeviceRevoked,
+			Answerer: channelAnswerer{confirm: a.inboxModule.Confirm()},
 		})
 	}
 

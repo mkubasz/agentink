@@ -1,0 +1,1 @@
+{"type":"ack","id":"c-2","status":"rejected","version":3,"error":{"code":"command_not_allowed","message":"this command is not available over the session channel"}}

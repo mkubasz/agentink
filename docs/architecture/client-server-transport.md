@@ -37,7 +37,8 @@ middleware and `tenancy.Middleware`) and on `web.sock`; never on the loopback TC
 | First frame | `hello` within 10 s, validated against `contracts/session/v1/message.schema.json`; its `profile` must equal the profile of the request scope (header `X-AgentInk-Profile`, default profile today) |
 | Scope | one activation per `tenancy.Scope` from `tenancy.Registry`; its log is `<data>/users/<user>/profiles/<profile>/session/events.jsonl` |
 | Replay | `none` (no cursor), `from_cursor` (cursor inside the replay window), `refetch` (cursor unknown or older than the window) |
-| Commands | `note.add` is the first real command; ordered by the mailbox, `expected_version` mismatch is a `conflict` ack |
+| Commands | `inbox.answer` is the only command (ADR 0068 Q7: no missions, no host files; anything else is `rejected` `command_not_allowed`); ordered by the mailbox, an `expected_version` mismatch is a `conflict` ack; after the pure decider accepts, an activation effect records the answer through the inbox's own `confirmanswer` slice, whose refusals become a `rejected` ack and append nothing |
+| Events | `answer_recorded` carries the question id, revision and sequence, never the answer text; other devices refetch the inbox |
 | Limits | frame limit 64 KiB (`bye too_large`), library hard limit 256 KiB (close 1009); heartbeat `ping` every 15 s, a silent peer is closed after 45 s; bounded outbound queue, a slow device gets `bye slow_consumer` and resumes from its cursor |
 | Revocation | `App.OnDeviceRevoked` closes the device's sockets with `bye revoked`; the request context of `Bearer` is cancelled as well |
 | Shutdown | the hub is a managed lifecycle unit: stop sends `bye shutdown` to every socket, waits for them and closes the activations and their logs (`Close` is idempotent) |

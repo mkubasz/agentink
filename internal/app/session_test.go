@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -98,18 +99,26 @@ func TestApp_SessionChannelOnTheRemoteListener(t *testing.T) {
 		t.Fatalf("welcome = %v", w)
 	}
 
-	// The first real command goes through the decider into the profile's event log.
+	// The first real command answers an inbox question through the inbox's own slice.
+	q := askQuestion(t, a)
+	cmd := fmt.Sprintf(`{"type":"command","id":"c1","name":"inbox.answer","expected_version":0,"payload":{"question_id":%q,"question_rev":%d,"words":"yes, go ahead"}}`, q.QuestionID, q.Rev)
+
 	var ack, ev map[string]any
 
-	if first := exchange(t, c, `{"type":"command","id":"c1","name":"note.add","expected_version":0,"payload":{"text":"hello hub"}}`); first["type"] == "ack" {
+	if first := exchange(t, c, cmd); first["type"] == "ack" {
 		ack, ev = first, exchange(t, c, "")
 	} else {
 		ev, ack = first, exchange(t, c, "")
 	}
 
-	if ack["status"] != "accepted" || ev["name"] != "note_added" {
+	data, _ := ev["data"].(map[string]any)
+	if ack["status"] != "accepted" || ev["name"] != "answer_recorded" || data["question_id"] != q.QuestionID || strings.Contains(fmt.Sprint(ev), "go ahead") {
 		t.Fatalf("ack = %v, event = %v", ack, ev)
 	}
+
+	questionIsConfirmed(t, a, q.QuestionID)
+
+	slicesRefuse(t, c, cmd)
 
 	// Revoking the device from the CLI socket closes the open channel with bye revoked.
 	del := httptest.NewRecorder()
@@ -170,5 +179,65 @@ func refusedWithoutAClientToken(t *testing.T, a *app.App, srv *httptest.Server) 
 		if _, status, err := sessionClient(t, srv, tok); err == nil || status != http.StatusUnauthorized {
 			t.Fatalf("%s: status %d, err %v, want 401", name, status, err)
 		}
+	}
+}
+
+// askQuestion registers a project and asks one decision question, as an agent would.
+func askQuestion(t *testing.T, a *app.App) api.AskResponse {
+	t.Helper()
+
+	reg, _ := json.Marshal(api.RegisterProjectRequest{Slug: "demo", Name: "Demo", Path: t.TempDir()})
+	doJSONRequest(t, a.Handler(), http.MethodPost, "/v1/projects", string(reg), http.StatusCreated, nil)
+
+	var asked api.AskResponse
+
+	doJSONRequest(t, a.Handler(), http.MethodPost, "/v1/questions",
+		`{"project":"demo","question":{"kind":"decision","title":"Ship it?","options":[{"key":"A","label":"yes"},{"key":"B","label":"no"}]}}`,
+		http.StatusCreated, &asked)
+
+	return asked
+}
+
+// codeOf is error.code of an ack.
+func codeOf(f map[string]any) string {
+	e, _ := f["error"].(map[string]any)
+	c, _ := e["code"].(string)
+
+	return c
+}
+
+// slicesRefuse checks the slice's own rules over the channel, and that a mission command never
+// gets as far as a slice.
+func slicesRefuse(t *testing.T, c *websocket.Conn, cmd string) {
+	t.Helper()
+
+	// Answering it again, and an unknown question, are rejected by the slice's own rules.
+	again := exchange(t, c, strings.Replace(strings.Replace(cmd, `"id":"c1"`, `"id":"c2"`, 1), `"expected_version":0,`, "", 1))
+	if again["status"] != "rejected" || codeOf(again) != "already_answered" {
+		t.Fatalf("second answer = %v", again)
+	}
+
+	ghost := exchange(t, c, `{"type":"command","id":"c3","name":"inbox.answer","payload":{"question_id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","question_rev":1,"words":"x"}}`)
+	if ghost["status"] != "rejected" || codeOf(ghost) != "unknown_question" {
+		t.Fatalf("unknown question = %v", ghost)
+	}
+
+	// A mission command never gets as far as a slice.
+	mission := exchange(t, c, `{"type":"command","id":"c4","name":"mission.launch","payload":{}}`)
+	if mission["status"] != "rejected" || codeOf(mission) != "command_not_allowed" {
+		t.Fatalf("mission.launch = %v", mission)
+	}
+}
+
+// questionIsConfirmed checks that the inbox slice recorded the answer the channel carried.
+func questionIsConfirmed(t *testing.T, a *app.App, id string) {
+	t.Helper()
+
+	// The slice recorded it: the question is confirmed, with the channel device as actor.
+	rec2 := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec2, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://unix/v1/questions/"+id, http.NoBody))
+
+	if rec2.Code != http.StatusOK || !strings.Contains(rec2.Body.String(), "yes, go ahead") || !strings.Contains(rec2.Body.String(), "confirmed") {
+		t.Fatalf("question after the channel answer = %d %s", rec2.Code, rec2.Body.String())
 	}
 }

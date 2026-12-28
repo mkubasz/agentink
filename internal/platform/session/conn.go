@@ -46,7 +46,8 @@ type conn struct {
 	cancel  context.CancelFunc
 	writing atomic.Bool // the writer goroutine owns the shutdown path from here on
 
-	act *activation.Activation
+	actor string // who the slice sees: the bearer device, or the hello device id on the local socket
+	act   *activation.Activation
 }
 
 func (h *Hub) serve(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +130,11 @@ func (c *conn) run(scope tenancy.Scope) {
 	defer release()
 
 	c.act = rt.act
+	c.actor = c.device
+
+	if c.actor == "" {
+		c.actor = hello.Client.DeviceID
+	}
 
 	sub, replay, err := rt.act.Subscribe(rctx, hello.Client.DeviceID, hello.Cursor)
 	if err != nil {
@@ -282,7 +288,7 @@ func (c *conn) handleCommand(ctx context.Context, data []byte) bool {
 		return false
 	}
 
-	ack, err := c.act.Send(ctx, activation.Command{ID: f.ID, Name: f.Name, ExpectedVersion: f.ExpectedVersion, Payload: f.Payload})
+	ack, err := c.act.Send(ctx, activation.Command{Device: c.actor, ID: f.ID, Name: f.Name, ExpectedVersion: f.ExpectedVersion, Payload: f.Payload})
 
 	switch {
 	case errors.Is(err, activation.ErrClosed):

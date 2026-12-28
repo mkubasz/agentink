@@ -2,6 +2,7 @@ package session_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func TestSession_FirstFrameMustBeAValidHello(t *testing.T) {
 	r := newRig(t, nil, nil)
 
 	for name, first := range map[string]map[string]any{
-		"a command first":   note("c1", "x", nil),
+		"a command first":   answer("c1", "x", nil),
 		"wrong profile":     hello("ipad", "other", ""),
 		"not in the schema": {typeKey: "hello", "version": 1},
 	} {
@@ -60,20 +61,20 @@ func TestSession_TwoDevicesOnOneProfile(t *testing.T) {
 	lastID := commandsAreOrdered(t, ipad, pc)
 
 	// The pc still thinks the profile is at version 0: its command conflicts.
-	pc.send(note("p1", "stale", ver(0)))
+	pc.send(answer("p1", "stale", ver(0)))
 
 	if ack := pc.next(typeAck); ack.str("status") != "conflict" || ack.errCode() != "version_conflict" || ack.num("version") != 3 {
 		t.Fatalf("stale ack = %v", ack)
 	}
 
 	// With the right version it is accepted, and the ipad sees the event.
-	pc.send(note("p2", "fresh", ver(3)))
+	pc.send(answer("p2", "fresh", ver(3)))
 
 	if ack := pc.next(typeAck); ack.str("status") != accepted || ack.num("version") != 4 {
 		t.Fatalf("fresh ack = %v", ack)
 	}
 
-	if ev := ipad.next("event"); ev.dataText("text") != "fresh" {
+	if ev := ipad.next("event"); ev.dataText(keyQuestion) != qid("fresh") {
 		t.Fatalf("ipad event = %v", ev)
 	}
 
@@ -81,7 +82,7 @@ func TestSession_TwoDevicesOnOneProfile(t *testing.T) {
 	_ = ipad.c.Close(websocket.StatusNormalClosure, "")
 
 	for _, id := range []string{"p3", "p4"} {
-		pc.send(note(id, "while away "+id, nil))
+		pc.send(answer(id, "while away "+id, nil))
 		_ = pc.next(typeAck)
 	}
 
@@ -91,8 +92,8 @@ func TestSession_TwoDevicesOnOneProfile(t *testing.T) {
 		t.Fatalf("welcome = %v", w)
 	}
 
-	for _, want := range []string{"fresh", "while away p3", "while away p4"} {
-		if ev := back.next("event"); ev.dataText("text") != want {
+	for _, want := range []string{qid("fresh"), qid("while away p3"), qid("while away p4")} {
+		if ev := back.next("event"); ev.dataText(keyQuestion) != want {
 			t.Fatalf("replayed %v, want %q", ev, want)
 		}
 	}
@@ -104,7 +105,7 @@ func commandsAreOrdered(t *testing.T, a, b *peer) string {
 	t.Helper()
 
 	for i, id := range []string{"c1", "c2", "c3"} {
-		a.send(note(id, "note "+id, nil))
+		a.send(answer(id, "note "+id, nil))
 
 		if ack := a.next(typeAck); ack.str("status") != accepted || ack.num("version") != uint64(i+1) {
 			t.Fatalf("ack %d = %v", i, ack)
@@ -116,7 +117,7 @@ func commandsAreOrdered(t *testing.T, a, b *peer) string {
 	for _, p := range []*peer{a, b} {
 		for want := 1; want <= 3; want++ {
 			ev := p.next("event")
-			if ev.str("name") != "note_added" || ev.dataSeq() != uint64(want) {
+			if ev.str("name") != "answer_recorded" || ev.dataSeq() != uint64(want) {
 				t.Fatalf("event %d = %v", want, ev)
 			}
 
@@ -136,7 +137,7 @@ func TestSession_ACursorBeyondTheWindowOrUnknownIsRefetch(t *testing.T) {
 	var first string
 
 	for i, id := range []string{"c1", "c2", "c3", "c4", "c5"} {
-		c.send(note(id, "n", nil))
+		c.send(answer(id, id, nil))
 		_ = c.next("ack")
 
 		ev := c.next("event")
@@ -157,34 +158,96 @@ func TestSession_ACursorBeyondTheWindowOrUnknownIsRefetch(t *testing.T) {
 	}
 }
 
-func TestSession_BadCommandsAreRejectedNotFatal(t *testing.T) {
+func TestSession_OnlyInboxAnswerIsAllowedAndNothingElseReachesASlice(t *testing.T) {
 	t.Parallel()
 
 	r := newRig(t, nil, nil)
 	c, _ := r.open(tokIpad, "ipad", "")
 
-	c.send(map[string]any{typeKey: "command", "id": "u1", "name": "mission.launch", "payload": map[string]any{}})
+	for _, name := range []string{"mission.launch", "mission.stop", "host.read_file", "file.read", "orders.create", "note.add", "foo.bar"} {
+		c.send(map[string]any{typeKey: "command", "id": "x-" + name, keyName: name, "payload": map[string]any{keyQuestion: qid("a")}})
 
-	if ack := c.next("ack"); ack.str("status") != "rejected" || ack.errCode() != "unknown_command" {
-		t.Fatalf("unknown = %v", ack)
+		if ack := c.next(typeAck); ack.str("status") != rejected || ack.errCode() != "command_not_allowed" {
+			t.Fatalf("%s: ack = %v, want rejected command_not_allowed", name, ack)
+		}
 	}
 
-	c.send(note("b1", "   ", nil))
-
-	if ack := c.next("ack"); ack.str("status") != "rejected" || ack.errCode() != "bad_payload" {
-		t.Fatalf("empty = %v", ack)
+	if n := r.ans.callCount(); n != 0 {
+		t.Fatalf("a disallowed command reached the inbox slice %d times", n)
 	}
 
-	c.send(note("b2", strings.Repeat("x", 2001), nil))
+	for label, payload := range map[string]map[string]any{
+		"no question id":  {keyRev: 1, keyWords: "w"},
+		"bad question id": {keyQuestion: "nope", keyRev: 1, keyWords: "w"},
+		"no revision":     {keyQuestion: qid("a"), keyWords: "w"},
+		"empty words":     {keyQuestion: qid("a"), keyRev: 1, keyWords: "   "},
+		"too many words":  {keyQuestion: qid("a"), keyRev: 1, keyWords: strings.Repeat("x", 4001)},
+		"an extra field":  {keyQuestion: qid("a"), keyRev: 1, keyWords: "w", "mission": "m1"},
+	} {
+		c.send(map[string]any{typeKey: "command", "id": "b", "name": "inbox.answer", "payload": payload})
 
-	if ack := c.next("ack"); ack.errCode() != "note_too_long" {
-		t.Fatalf("long = %v", ack)
+		if ack := c.next(typeAck); ack.str("status") != rejected || ack.errCode() != "bad_payload" {
+			t.Fatalf("%s: ack = %v", label, ack)
+		}
+	}
+
+	if n := r.ans.callCount(); n != 0 {
+		t.Fatalf("a bad payload reached the inbox slice %d times", n)
 	}
 
 	c.send(map[string]any{typeKey: "ping", "seq": 7})
 
-	if p := c.next("pong"); p.str("type") != "pong" || p.num("seq") != 7 {
+	if p := c.next("pong"); p.num("seq") != 7 {
 		t.Fatalf("pong = %v", p)
+	}
+}
+
+// The slice's refusal is the command's rejection: nothing is appended, the version stays.
+func TestSession_TheSlicesRefusalRejectsTheCommandAndAppendsNothing(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, nil, nil)
+	c, _ := r.open(tokIpad, "ipad", "")
+
+	c.send(answer("a1", "ghost", nil))
+
+	if ack := c.next(typeAck); ack.str("status") != rejected || ack.errCode() != "unknown_question" || ack.num("version") != 0 {
+		t.Fatalf("unknown question: ack = %v", ack)
+	}
+
+	c.send(answer("a2", "q1", nil))
+
+	if ack := c.next(typeAck); ack.str("status") != accepted || ack.num("version") != 1 {
+		t.Fatalf("first answer: ack = %v", ack)
+	}
+
+	c.send(answer("a3", "q1", ver(1)))
+
+	if ack := c.next(typeAck); ack.str("status") != rejected || ack.errCode() != "already_answered" || ack.num("version") != 1 {
+		t.Fatalf("second answer: ack = %v", ack)
+	}
+
+	// The slice saw the device, the question and the words as data, nothing else.
+	r.ans.mu.Lock()
+	defer r.ans.mu.Unlock()
+
+	if got := r.ans.calls[1]; got.Actor != "ipad" || got.QuestionID != qid("q1") || got.QuestionRev != 1 || got.Words != "words for q1" {
+		t.Fatalf("slice call = %+v", got)
+	}
+}
+
+// What other devices receive names the question, never the owner's words.
+func TestSession_TheEventCarriesTheQuestionNotTheWords(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, nil, nil)
+	c, _ := r.open(tokIpad, "ipad", "")
+
+	c.send(answer("a1", "q1", nil))
+
+	ev := c.next("event")
+	if ev.str("name") != "answer_recorded" || ev.dataText(keyQuestion) != qid("q1") || strings.Contains(fmt.Sprint(ev), "words for") {
+		t.Fatalf("event = %v", ev)
 	}
 }
 
@@ -208,7 +271,7 @@ func TestSession_OversizeFrameIsClosedWithTooLarge(t *testing.T) {
 	c, _ := r.open(tokIpad, "ipad", "")
 
 	// Over the application limit (64 KiB) but under the library's hard limit.
-	sendRaw(t, c.c, []byte(`{"type":"command","id":"big","name":"note.add","payload":{"text":"`+strings.Repeat("x", 100<<10)+`"}}`))
+	sendRaw(t, c.c, []byte(`{"type":"command","id":"big","name":"inbox.answer","payload":{keyQuestion:"`+qid("a")+`",keyRev:1,keyWords:"`+strings.Repeat("x", 100<<10)+`"}}`))
 
 	if bye := c.next("bye"); bye.str("type") != typeBye || bye.str("code") != "too_large" {
 		t.Fatalf("got %v, want bye too_large", bye)
@@ -236,10 +299,8 @@ func TestSession_SlowDeviceGetsByeSlowConsumer(t *testing.T) {
 	slow, _ := r.openWith(dialOpts{token: tokIpad, client: tinyClient()}, "ipad", "")
 	fast, _ := r.open(tokPC, "pc", "")
 
-	long := strings.Repeat("a", 1900)
-
-	for i := range 60 {
-		fast.send(note("f"+itoa(i), long, nil))
+	for i := range 600 {
+		fast.send(answer("f"+itoa(i), "f"+itoa(i), nil))
 		_ = fast.next("ack")
 		_ = fast.next("event") // keep up, so only the slow device falls behind
 	}
@@ -378,7 +439,7 @@ func TestSession_RevokingTheDeviceClosesItsOpenSocket(t *testing.T) {
 	}
 
 	// The other device is untouched.
-	pc.send(note("c1", "still here", nil))
+	pc.send(answer("c1", "still here", nil))
 
 	if ack := pc.next("ack"); ack.str("status") != accepted {
 		t.Fatalf("pc ack = %v", ack)
@@ -395,7 +456,7 @@ func TestSession_TheTokenIsNeverLogged(t *testing.T) {
 
 	r := newRig(t, nil, nil)
 	c, _ := r.open(tokIpad, "ipad", "")
-	c.send(note("c1", "hello", nil))
+	c.send(answer("c1", "hello", nil))
 	_ = c.next("ack")
 
 	_, _, _ = r.dial(dialOpts{query: "?token=tok-ipad"})
@@ -455,7 +516,7 @@ func TestSession_TheProfileLogSurvivesARestart(t *testing.T) {
 	var cursor string
 
 	for _, id := range []string{"c1", "c2"} {
-		c.send(note(id, "kept "+id, nil))
+		c.send(answer(id, "kept "+id, nil))
 		_ = c.next("ack")
 		cursor = c.next("event").str("id")
 	}
@@ -473,7 +534,7 @@ func TestSession_TheProfileLogSurvivesARestart(t *testing.T) {
 		t.Fatalf("welcome = %v", w)
 	}
 
-	back.send(note("c3", "after restart", ver(2)))
+	back.send(answer("c3", "after restart", ver(2)))
 
 	if ack := back.next("ack"); ack.str("status") != accepted || ack.num("version") != 3 {
 		t.Fatalf("ack = %v", ack)

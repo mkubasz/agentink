@@ -411,3 +411,50 @@ func TestSend_FullMailboxPushesBack(t *testing.T) {
 		t.Fatal("no sender was told the mailbox is full")
 	}
 }
+
+func TestActivation_EffectRunsAfterDecideAndBeforeAppend(t *testing.T) {
+	t.Parallel()
+
+	var seen []string
+
+	log := activation.NewMemoryLog()
+	c := &counter{}
+
+	a, err := activation.New(context.Background(), "p", log, c.decide, activation.WithEffect(func(_ context.Context, cmd activation.Command, events []activation.Event) error {
+		seen = append(seen, fmt.Sprintf("%s/%s/%d/%d", cmd.Name, cmd.Device, len(events), log.Len()))
+
+		if cmd.Name == "veto" {
+			return &activation.RejectionError{Code: "vetoed", Message: "the slice said no"}
+		}
+
+		return nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = a.Close() })
+
+	ok, err := a.Send(context.Background(), activation.Command{ID: "1", Name: "go", Device: "ipad"})
+	if err != nil || ok.Status != activation.StatusAccepted {
+		t.Fatalf("ack = %+v, %v", ok, err)
+	}
+
+	veto, err := a.Send(context.Background(), activation.Command{ID: "2", Name: "veto"})
+	if err != nil || veto.Status != activation.StatusRejected || veto.Error.Code != "vetoed" || veto.Version != 1 {
+		t.Fatalf("veto ack = %+v, %v", veto, err)
+	}
+
+	// A command the decider refuses, or a stale one, never reaches the effect.
+	_, _ = a.Send(context.Background(), activation.Command{ID: "3", Name: "refuse"})
+	stale := uint64(0)
+	_, _ = a.Send(context.Background(), activation.Command{ID: "4", Name: "go", ExpectedVersion: &stale})
+
+	if want := []string{"go/ipad/1/0", "veto//1/1"}; fmt.Sprint(seen) != fmt.Sprint(want) {
+		t.Fatalf("effect saw %v, want %v", seen, want)
+	}
+
+	if log.Len() != 1 {
+		t.Fatalf("log holds %d events, want 1 (a vetoed command appends nothing)", log.Len())
+	}
+}

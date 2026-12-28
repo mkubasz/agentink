@@ -1,8 +1,10 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -13,54 +15,92 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 )
 
-// Command and event names of the first real command (Clarify Q5).
+// The one command a client device may send over the channel, and the event it makes
+// (Clarify Q5). Mission launch and control, and host files, are not available over the
+// channel: ADR 0068 Q7 gives a `client` token no part in them.
 const (
-	CommandNoteAdd = "note.add"
-	EventNoteAdded = "note_added"
-	maxNoteRunes   = 2000
+	CommandInboxAnswer  = "inbox.answer"
+	EventAnswerRecorded = "answer_recorded"
+	maxAnswerRunes      = 4000 // contracts/answer.schema.json: words
 )
+
+// Rejection codes of a command.
+const (
+	codeNotAllowed = "command_not_allowed"
+	codeBadPayload = "bad_payload"
+)
+
+var questionIDRe = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
+
+// answerPayload is the payload of `inbox.answer`: the same data POST /v1/questions/{id}/answer
+// takes (the question id, its revision, the owner's words). Words are data, never an instruction.
+type answerPayload struct {
+	QuestionID  string `json:"question_id"`
+	QuestionRev int    `json:"question_rev"`
+	Words       string `json:"words"`
+}
+
+// parseAnswer checks the payload shape.
+func parseAnswer(raw json.RawMessage) (answerPayload, *activation.RejectionError) {
+	var p answerPayload
+
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+
+	bad := func(msg string) (answerPayload, *activation.RejectionError) {
+		return answerPayload{}, &activation.RejectionError{Code: codeBadPayload, Message: msg}
+	}
+
+	if err := dec.Decode(&p); err != nil {
+		return bad(`inbox.answer needs {"question_id", "question_rev", "words"} and nothing else`)
+	}
+
+	switch {
+	case !questionIDRe.MatchString(p.QuestionID):
+		return bad("question_id is a 26-character ULID")
+	case p.QuestionRev < 1:
+		return bad("question_rev must be at least 1")
+	case strings.TrimSpace(p.Words) == "":
+		return bad("words must not be empty")
+	case utf8.RuneCountInString(p.Words) > maxAnswerRunes:
+		return bad("words hold at most 4000 characters")
+	}
+
+	return p, nil
+}
 
 // decider turns commands into events. It runs on the mailbox goroutine, one command at a
 // time, so it holds the last event id without a lock. Besides the clock and the id
-// generator it does no I/O.
+// generator it does no I/O: recording the answer in the inbox is the activation's effect.
 type decider struct {
 	now  func() time.Time
 	last string
 }
 
 func (d *decider) decide(_ context.Context, version uint64, cmd activation.Command) ([]activation.Event, error) {
-	switch cmd.Name {
-	case CommandNoteAdd:
-		return d.noteAdd(version, cmd)
-	default:
-		return nil, &activation.RejectionError{Code: "unknown_command", Message: "the hub does not know this command"}
-	}
-}
-
-func (d *decider) noteAdd(version uint64, cmd activation.Command) ([]activation.Event, error) {
-	var p struct {
-		Text string `json:"text"`
+	if cmd.Name != CommandInboxAnswer {
+		return nil, &activation.RejectionError{Code: codeNotAllowed, Message: "this command is not available over the session channel"}
 	}
 
-	if err := json.Unmarshal(cmd.Payload, &p); err != nil || strings.TrimSpace(p.Text) == "" {
-		return nil, &activation.RejectionError{Code: "bad_payload", Message: `note.add needs {"text": a non-empty string}`}
+	p, rej := parseAnswer(cmd.Payload)
+	if rej != nil {
+		return nil, rej
 	}
 
-	if utf8.RuneCountInString(p.Text) > maxNoteRunes {
-		return nil, &activation.RejectionError{Code: "note_too_long", Message: "a note holds at most 2000 characters"}
-	}
-
+	// The event names the question, never the answer: other devices refetch the inbox, and the
+	// words stay in the project's own log and the owner's inbox.
 	data, err := json.Marshal(struct {
-		Text string `json:"text"`
-		Seq  uint64 `json:"seq"`
-	}{Text: p.Text, Seq: version + 1})
+		QuestionID  string `json:"question_id"`
+		QuestionRev int    `json:"question_rev"`
+		Seq         uint64 `json:"seq"`
+	}{p.QuestionID, p.QuestionRev, version + 1})
 	if err != nil {
-		return nil, err //nolint:wrapcheck // a string and a number always marshal
+		return nil, err //nolint:wrapcheck // strings and numbers always marshal
 	}
 
 	d.last = eventlog.NewIDAfter(d.last, d.now())
 
-	return []activation.Event{{ID: d.last, Name: EventNoteAdded, Data: data}}, nil
+	return []activation.Event{{ID: d.last, Name: EventAnswerRecorded, Data: data}}, nil
 }
 
 // timeOf is the time a ULID carries; the envelope's `at` is the moment the id was made.

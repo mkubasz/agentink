@@ -3,6 +3,8 @@ package session_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base32"
 	"encoding/json"
 	"log/slog"
 	"net"
@@ -92,17 +94,23 @@ func (f *fakeAuth) revoke(name string) {
 }
 
 const (
-	tokIpad  = "tok-ipad"
-	tokPC    = "tok-pc"
-	typeBye  = "bye"
-	typeAck  = "ack"
-	typeKey  = "type"
-	accepted = "accepted"
+	keyName     = "name"
+	keyQuestion = "question_id"
+	keyRev      = "question_rev"
+	keyWords    = "words"
+	rejected    = "rejected"
+	tokIpad     = "tok-ipad"
+	tokPC       = "tok-pc"
+	typeBye     = "bye"
+	typeAck     = "ack"
+	typeKey     = "type"
+	accepted    = "accepted"
 )
 
 type rig struct {
 	t    *testing.T
 	hub  *session.Hub
+	ans  *fakeAnswerer
 	auth *fakeAuth
 	srv  *httptest.Server
 	logs *syncBuffer
@@ -132,13 +140,13 @@ func (s *syncBuffer) String() string {
 func newRig(t *testing.T, mutate func(*session.Config), listen func(net.Listener) net.Listener) *rig {
 	t.Helper()
 
-	r := &rig{t: t, auth: newFakeAuth(), logs: &syncBuffer{}}
+	r := &rig{t: t, auth: newFakeAuth(), logs: &syncBuffer{}, ans: &fakeAnswerer{unknown: map[string]bool{qid("ghost"): true}}}
 	r.auth.add(tokIpad, "ipad")
 	r.auth.add(tokPC, "pc")
 
 	logger := slog.New(slog.NewJSONHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	cfg := session.Config{DataDir: t.TempDir(), Logger: logger, OnRevoked: r.auth.OnRevoked, PingInterval: time.Hour}
+	cfg := session.Config{DataDir: t.TempDir(), Logger: logger, OnRevoked: r.auth.OnRevoked, Answerer: r.ans, PingInterval: time.Hour}
 	if mutate != nil {
 		mutate(&cfg)
 	}
@@ -365,13 +373,61 @@ func (p *peer) next(typ string) frame {
 
 func (p *peer) send(v any) { p.t.Helper(); send(p.t, p.c, v) }
 
-func note(id, text string, expected *uint64) map[string]any {
-	m := map[string]any{typeKey: "command", "id": id, "name": "note.add", "payload": map[string]any{"text": text}}
+// qid is a question id (a ULID-shaped string) made from a label, the same each time.
+func qid(label string) string {
+	sum := sha256.Sum256([]byte(label))
+
+	return base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ").WithPadding(base32.NoPadding).EncodeToString(sum[:])[:26]
+}
+
+// answer is an inbox.answer command about the question named by label.
+func answer(id, label string, expected *uint64) map[string]any {
+	m := map[string]any{typeKey: "command", "id": id, keyName: "inbox.answer", "payload": map[string]any{
+		keyQuestion: qid(label), keyRev: 1, keyWords: "words for " + label,
+	}}
 	if expected != nil {
 		m["expected_version"] = *expected
 	}
 
 	return m
+}
+
+// fakeAnswerer stands in for the inbox slice: a question can be answered once, and the
+// ones in unknown do not exist. It records every call.
+type fakeAnswerer struct {
+	mu      sync.Mutex
+	calls   []session.Answer
+	done    map[string]bool
+	unknown map[string]bool
+}
+
+func (f *fakeAnswerer) Answer(_ context.Context, a session.Answer) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.calls = append(f.calls, a)
+
+	switch {
+	case f.unknown[a.QuestionID]:
+		return &session.RefusalError{Code: "unknown_question", Message: "no such question"}
+	case f.done[a.QuestionID]:
+		return &session.RefusalError{Code: "already_answered", Message: "the question is answered"}
+	}
+
+	if f.done == nil {
+		f.done = map[string]bool{}
+	}
+
+	f.done[a.QuestionID] = true
+
+	return nil
+}
+
+func (f *fakeAnswerer) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return len(f.calls)
 }
 
 func ver(n uint64) *uint64 { return &n }
