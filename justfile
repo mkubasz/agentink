@@ -818,3 +818,102 @@ smoke-worktree-claude: build
     [ -z "$SCREEN" ] || { echo "smoke-worktree-claude: the agent did not start by itself; see its screen above" >&2; exit 1; }
     AFTER=$(git -C "$REPO" status --porcelain)
     [ "$AFTER" = "$BEFORE" ] || { echo "smoke-worktree-claude: the project folder was changed: was [$BEFORE], is [$AFTER]" >&2; exit 1; }
+
+# --- Mobile: KMP core, Android tablet app, iPad skeleton (mobile/, ADR 0059, 0061) ---
+# The Android cycle on Linux and macOS is mobile/scripts/android-dev.sh; the runbook is
+# docs/development/android-tablet-cycle/README.md. None of these recipes is part of `just gate` (ADR 0059).
+
+# Check JDK, Android SDK, KVM, adb, AVDs and attached devices, and say what is missing.
+mobile-doctor:
+    mobile/scripts/android-dev.sh doctor
+
+# Install the Android SDK packages the build and the tablet emulator need (you accept the licences).
+mobile-sdk-install:
+    mobile/scripts/android-dev.sh sdk-install
+
+# Create the tablet AVD (pixel_tablet, API 35, x86_64).
+mobile-avd-create:
+    mobile/scripts/android-dev.sh avd-create
+
+# Start the tablet emulator and wait for it to boot.
+mobile-emulator:
+    mobile/scripts/android-dev.sh emulator
+
+# Stop the running emulator.
+mobile-emulator-stop:
+    mobile/scripts/android-dev.sh emulator-stop
+
+# Build, install and launch the debug app on the attached tablet or the emulator.
+mobile-android-run:
+    mobile/scripts/android-dev.sh run
+
+# Rebuild and reinstall on every source change (Gradle continuous build). Stop with Ctrl-C.
+mobile-android-watch:
+    mobile/scripts/android-dev.sh watch
+
+# Follow the app's log (arguments go to `adb logcat`).
+mobile-android-logcat *args:
+    mobile/scripts/android-dev.sh logcat {{args}}
+
+# Save a screenshot of the tablet to .bin/mobile/ and print its path.
+mobile-android-screenshot:
+    mobile/scripts/android-dev.sh screenshot
+
+# Let the tablet reach a hub on the workstation's loopback port (adb reverse).
+mobile-android-reverse port:
+    mobile/scripts/android-dev.sh reverse {{port}}
+
+# Run KMP :core unit tests (Android host JVM; macOS native too when run on a Mac).
+mobile-shared-test:
+    mobile/scripts/android-dev.sh shared-test
+
+# Run Android unit tests across all modules and assemble the debug APK.
+mobile-android-test:
+    mobile/scripts/android-dev.sh test
+
+# Run the instrumented tests on the attached tablet or the emulator.
+mobile-android-instrumented:
+    mobile/scripts/android-dev.sh instrumented
+
+# Build and install a Shared.xcframework slice (macosx, iphonesimulator or iphoneos). macOS only.
+mobile-shared-framework platform="macosx" configuration="Debug":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ "$(uname -s)" = "Darwin" ] || { echo "mobile-shared-framework needs macOS with Xcode or the Command Line Tools"; exit 1; }
+    eval "$(mobile/scripts/android-dev.sh env)"
+    standin=""
+    cleanup() { [ -n "$standin" ] && rm -rf "$standin"; }
+    trap cleanup EXIT
+    if [ "{{platform}}" = "macosx" ] && ! xcodebuild -version >/dev/null 2>&1; then
+        standin="$(mktemp -d /private/tmp/agentink-xcode.XXXXXX)"
+        export DEVELOPER_DIR="$(mobile/xcode-stand-in.sh "$standin")"
+    fi
+    mobile/ios/build-shared-framework.sh "{{configuration}}" "{{platform}}"
+
+# Run all SwiftPM module tests (macOS only).
+mobile-ios-test *args: (mobile-shared-framework "macosx" "Debug")
+    swift test --package-path mobile/ios/Packages/AgentInk {{args}}
+
+# Generate mobile/ios/AgentInk.xcodeproj from project.yml (macOS, needs xcodegen).
+mobile-ios-generate:
+    cd mobile/ios && xcodegen generate
+
+# Generate the Xcode project and build the iPad Simulator app (macOS, needs Xcode.app and xcodegen).
+mobile-ios-build: mobile-ios-generate
+    cd mobile/ios && xcodebuild -project AgentInk.xcodeproj -scheme AgentInk -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/DerivedData ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
+
+# Everything that can run on this host: KMP shared and Android always, SwiftPM only on macOS.
+# The native colour tokens must equal the canonical generated copies (INK-64: `just tokens` writes both).
+mobile-tokens-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ ! -d contracts/tokens ]; then echo "mobile-tokens-check: contracts/tokens not in this tree yet, skipped"; exit 0; fi
+    cmp contracts/tokens/AgentInkTokens.kt mobile/android/ui/components/src/main/kotlin/dev/agentink/mobile/ui/components/AgentInkTokens.kt
+    cmp contracts/tokens/AgentInkTokens.swift mobile/ios/Packages/AgentInk/Sources/UIComponents/AgentInkTokens.swift
+    echo "mobile-tokens-check: ok"
+
+mobile-check: mobile-shared-test mobile-android-test
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just mobile-tokens-check
+    if [ "$(uname -s)" = "Darwin" ]; then just mobile-ios-test; else echo "mobile-check: SwiftPM tests skipped (not macOS)"; fi

@@ -1,0 +1,7 @@
+*.xcodeproj/
+.build/
+.output/
+DerivedData/
+.swiftpm/
+Packages/AgentInk/Frameworks/Shared.xcframework/*
+!Packages/AgentInk/Frameworks/Shared.xcframework/Info.plist
