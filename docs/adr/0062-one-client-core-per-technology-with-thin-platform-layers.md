@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-27
+status: accepted
+date: 2026-12-28
 ---
 
 # 0062 — One client core per technology, thin platform layers, one design source
@@ -37,6 +37,11 @@ but nothing says where logic may live.
    app modules only compose.
 8. **Wails shells target Linux, macOS and Windows with the same core**; platform parity is checked by
    cross-compilation on the Linux host and by the owner on real machines.
+
+## Status
+Accepted 2026-12-28 on the INK-64 gate rows G1–G7 (see the spec). Built as decided, with two parts partial:
+`contracts/navigation.json` is checked against the web UI and the Compose catalog but the web UI does not load it, and
+the Windows and macOS platform files are cross-compiled only. Tauri and GPUI were marked unsupported, not ported.
 
 ## Consequences
 - A change to supervision, answer delivery or the proxy is made once and tested without a display.
