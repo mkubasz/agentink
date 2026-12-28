@@ -1,0 +1,413 @@
+package activation_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/activation"
+)
+
+const wait = 5 * time.Second
+
+// counter is a Decide function that turns every command into one event whose id
+// sorts like a ULID, and refuses the command named "refuse".
+type counter struct {
+	next    atomic.Int64
+	running atomic.Int32
+	overlap atomic.Bool
+}
+
+func (c *counter) decide(_ context.Context, _ uint64, cmd activation.Command) ([]activation.Event, error) {
+	if c.running.Add(1) > 1 {
+		c.overlap.Store(true)
+	}
+
+	defer c.running.Add(-1)
+
+	if cmd.Name == "refuse" {
+		return nil, &activation.RejectionError{Code: "refused", Message: "no"}
+	}
+
+	id := fmt.Sprintf("%026d", c.next.Add(1))
+
+	return []activation.Event{{ID: id, Name: cmd.Name, Data: json.RawMessage(`{}`)}}, nil
+}
+
+func start(t *testing.T, opts ...activation.Option) (*activation.Activation, *counter, *activation.MemoryLog) {
+	t.Helper()
+
+	log := activation.NewMemoryLog()
+	c := &counter{}
+
+	a, err := activation.New(context.Background(), "profile/rome", log, c.decide, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = a.Close() })
+
+	return a, c, log
+}
+
+func send(t *testing.T, a *activation.Activation, name string, expected *uint64) activation.Ack {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+
+	ack, err := a.Send(ctx, activation.Command{ID: name, Name: name, ExpectedVersion: expected})
+	if err != nil {
+		t.Fatalf("Send(%s): %v", name, err)
+	}
+
+	return ack
+}
+
+func recv(t *testing.T, sub *activation.Subscription) activation.Event {
+	t.Helper()
+
+	select {
+	case ev, ok := <-sub.Events():
+		if !ok {
+			t.Fatalf("subscription closed: %v", sub.Err())
+		}
+
+		return ev
+	case <-time.After(wait):
+		t.Fatal("no event received")
+	}
+
+	return activation.Event{}
+}
+
+func TestSend_AcceptsInOrderAndCountsVersions(t *testing.T) {
+	t.Parallel()
+
+	a, _, _ := start(t)
+
+	for want := uint64(1); want <= 3; want++ {
+		ack := send(t, a, "do", nil)
+		if ack.Status != activation.StatusAccepted || ack.Version != want {
+			t.Fatalf("ack = %+v, want accepted at version %d", ack, want)
+		}
+	}
+}
+
+func TestSend_StaleExpectedVersionIsAConflict(t *testing.T) {
+	t.Parallel()
+
+	a, _, log := start(t)
+	send(t, a, "do", nil)
+
+	stale := uint64(0)
+
+	ack := send(t, a, "do", &stale)
+	if ack.Status != activation.StatusConflict || ack.Error == nil || ack.Version != 1 {
+		t.Fatalf("ack = %+v, want a conflict at version 1 with an error", ack)
+	}
+
+	if got := log.Len(); got != 1 {
+		t.Fatalf("log has %d events, want 1: a conflict must not append", got)
+	}
+
+	current := uint64(1)
+	if ack := send(t, a, "do", &current); ack.Status != activation.StatusAccepted {
+		t.Fatalf("a current expected version was refused: %+v", ack)
+	}
+}
+
+func TestSend_RejectionCarriesTheCode(t *testing.T) {
+	t.Parallel()
+
+	a, _, log := start(t)
+
+	ack := send(t, a, "refuse", nil)
+	if ack.Status != activation.StatusRejected || ack.Error == nil || ack.Error.Code != "refused" {
+		t.Fatalf("ack = %+v, want rejected with code refused", ack)
+	}
+
+	if log.Len() != 0 {
+		t.Fatal("a rejected command appended an event")
+	}
+}
+
+func TestSend_NeverRunsTwoCommandsAtOnce(t *testing.T) {
+	t.Parallel()
+
+	a, c, _ := start(t)
+
+	var wg sync.WaitGroup
+
+	for range 50 {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			send(t, a, "do", nil)
+		}()
+	}
+
+	wg.Wait()
+
+	if c.overlap.Load() {
+		t.Fatal("two commands ran at the same time")
+	}
+}
+
+func TestSubscribe_EveryDeviceSeesTheSameOrder(t *testing.T) {
+	t.Parallel()
+
+	a, _, _ := start(t)
+
+	ctx := context.Background()
+
+	pc, replay, err := a.Subscribe(ctx, "pc", "")
+	if err != nil || replay != activation.ReplayNone {
+		t.Fatalf("Subscribe pc = %v, %v", replay, err)
+	}
+
+	tab, _, err := a.Subscribe(ctx, "tablet", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 3 {
+		send(t, a, "do", nil)
+	}
+
+	for range 3 {
+		x, y := recv(t, pc), recv(t, tab)
+		if x.ID != y.ID {
+			t.Fatalf("devices disagree: %s vs %s", x.ID, y.ID)
+		}
+	}
+}
+
+func TestSubscribe_CursorReplaysWhatWasMissed(t *testing.T) {
+	t.Parallel()
+
+	a, _, log := start(t)
+
+	for range 4 {
+		send(t, a, "do", nil)
+	}
+
+	events := log.All()
+	cursor := events[1].ID
+
+	sub, replay, err := a.Subscribe(context.Background(), "tablet", cursor)
+	if err != nil || replay != activation.ReplayFromCursor {
+		t.Fatalf("Subscribe = %v, %v", replay, err)
+	}
+
+	if got := recv(t, sub).ID; got != events[2].ID {
+		t.Fatalf("first replayed = %s, want %s", got, events[2].ID)
+	}
+
+	if got := recv(t, sub).ID; got != events[3].ID {
+		t.Fatalf("second replayed = %s, want %s", got, events[3].ID)
+	}
+
+	send(t, a, "do", nil)
+
+	if got := recv(t, sub).ID; got != log.All()[4].ID {
+		t.Fatalf("live event after replay = %s", got)
+	}
+}
+
+func TestSubscribe_ReplayAndLiveHaveNoGapAndNoDuplicate(t *testing.T) {
+	t.Parallel()
+
+	a, _, log := start(t)
+
+	for range 5 {
+		send(t, a, "do", nil)
+	}
+
+	cursor := log.All()[1].ID
+
+	var wg sync.WaitGroup
+
+	for range 40 {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			send(t, a, "do", nil)
+		}()
+	}
+
+	sub, _, err := a.Subscribe(context.Background(), "tablet", cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wg.Wait()
+
+	all := log.All()
+	for i := 2; i < len(all); i++ {
+		if got := recv(t, sub).ID; got != all[i].ID {
+			t.Fatalf("event %d = %s, want %s", i, got, all[i].ID)
+		}
+	}
+}
+
+func TestSubscribe_UnknownCursorMeansRefetch(t *testing.T) {
+	t.Parallel()
+
+	a, _, _ := start(t)
+	send(t, a, "do", nil)
+
+	_, replay, err := a.Subscribe(context.Background(), "tablet", "99999999999999999999999999")
+	if err != nil || replay != activation.ReplayRefetch {
+		t.Fatalf("Subscribe = %v, %v; want refetch", replay, err)
+	}
+}
+
+func TestSubscribe_SlowDeviceIsDroppedAndOthersContinue(t *testing.T) {
+	t.Parallel()
+
+	a, _, _ := start(t, activation.WithSubscriberBuffer(2))
+
+	slow, _, err := a.Subscribe(context.Background(), "slow", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fast, _, err := a.Subscribe(context.Background(), "fast", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 6 {
+		send(t, a, "do", nil)
+		recv(t, fast)
+	}
+
+	deadline := time.After(wait)
+
+	for open := true; open; {
+		select {
+		case _, open = <-slow.Events():
+		case <-deadline:
+			t.Fatal("the slow subscription was never closed")
+		}
+	}
+
+	if !errors.Is(slow.Err(), activation.ErrSlowConsumer) {
+		t.Fatalf("slow.Err = %v, want ErrSlowConsumer", slow.Err())
+	}
+}
+
+func TestStartingAgainRestoresTheVersion(t *testing.T) {
+	t.Parallel()
+
+	log := activation.NewMemoryLog()
+	c := &counter{}
+
+	first, err := activation.New(context.Background(), "profile/rome", log, c.decide)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	send(t, first, "do", nil)
+	send(t, first, "do", nil)
+
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := activation.New(context.Background(), "profile/rome", log, c.decide)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = second.Close() })
+
+	if ack := send(t, second, "do", nil); ack.Version != 3 {
+		t.Fatalf("version after restart = %d, want 3", ack.Version)
+	}
+}
+
+func TestClose_IsIdempotentAndStopsSend(t *testing.T) {
+	t.Parallel()
+
+	a, _, _ := start(t)
+
+	sub, _, err := a.Subscribe(context.Background(), "pc", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.Close(); err != nil {
+		t.Fatalf("second Close = %v", err)
+	}
+
+	if _, err := a.Send(context.Background(), activation.Command{ID: "x", Name: "do"}); !errors.Is(err, activation.ErrClosed) {
+		t.Fatalf("Send after Close = %v, want ErrClosed", err)
+	}
+
+	if _, ok := <-sub.Events(); ok {
+		t.Fatal("subscription still open after Close")
+	}
+}
+
+func TestSend_FullMailboxPushesBack(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+	log := activation.NewMemoryLog()
+
+	block := func(ctx context.Context, _ uint64, _ activation.Command) ([]activation.Event, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+
+		return nil, nil
+	}
+
+	a, err := activation.New(context.Background(), "profile/rome", log, block, activation.WithMailbox(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { close(release); _ = a.Close() })
+
+	var full atomic.Bool
+
+	var wg sync.WaitGroup
+
+	for range 8 {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			defer cancel()
+
+			if _, err := a.Send(ctx, activation.Command{ID: "x", Name: "do"}); errors.Is(err, activation.ErrMailboxFull) {
+				full.Store(true)
+			}
+		}()
+	}
+
+	wg.Wait()
+
+	if !full.Load() {
+		t.Fatal("no sender was told the mailbox is full")
+	}
+}
