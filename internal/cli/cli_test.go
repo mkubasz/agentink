@@ -330,6 +330,40 @@ func TestInk_DeviceAddListRevoke(t *testing.T) {
 	}
 }
 
+func TestInk_DeviceAddClientKind(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := hubDaemon(t)
+
+	r := ink(socket, nil, "/", "", "--json", "device", "add", "ipad", "--kind", "client")
+	if r.code != clikit.ExitOK {
+		t.Fatalf("device add client: %+v", r)
+	}
+
+	var added struct {
+		Token  string `json:"token"`
+		Device struct {
+			Kind string `json:"kind"`
+		} `json:"device"`
+	}
+
+	if err := json.Unmarshal([]byte(r.stdout), &added); err != nil || len(added.Token) < 30 || added.Device.Kind != "client" {
+		t.Fatalf("json: %q %v", r.stdout, err)
+	}
+
+	if r := ink(socket, nil, "/", "", "device", "add", "ipad2", "--kind", "client"); !strings.Contains(r.stdout, "Authorization: Bearer") || strings.Contains(r.stdout, "WebDAV") {
+		t.Fatalf("human text of a client: %+v", r)
+	}
+
+	if r := ink(socket, nil, "/", "", "device", "list"); !strings.Contains(r.stdout, "client") {
+		t.Fatalf("list: %+v", r)
+	}
+
+	if r := ink(socket, nil, "/", "", "device", "add", "odd", "--kind", "root", "--project", "p"); r.code != clikit.ExitError {
+		t.Fatalf("bad kind: %+v", r)
+	}
+}
+
 func TestInk_AskAndAnswerWait(t *testing.T) {
 	t.Parallel()
 
