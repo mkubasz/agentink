@@ -70,6 +70,21 @@ func (r *feedRig) start() {
 		},
 	})
 	r.t.Cleanup(func() { _ = r.hub.Close(context.Background()) })
+
+	// Open the default profile now, so that what a test publishes after start() is news and not
+	// the history the first start of the feed passes over (Q14). Without a cursor the open saves
+	// one; it is waited for, a little.
+	if _, err := os.Stat(r.cursorPath()); err != nil {
+		r.hub.Wake(tenancy.DefaultScope())
+
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if _, err := os.Stat(r.cursorPath()); err == nil {
+				time.Sleep(60 * time.Millisecond) // the wake's own pass runs after the open's
+
+				break
+			}
+		}
+	}
 }
 
 // restart closes the hub (the last checkpoint is saved) and starts a new one on the same data.
@@ -186,18 +201,28 @@ func (r *feedRig) channelEvents() []string {
 	return out
 }
 
+// wakeAndWait rings the doorbell and waits until the channel log holds at least want events. It
+// gives up only after the log stopped growing for a long while (a pass is one fsync per event, so
+// a loaded machine is slow, not stuck).
 func (r *feedRig) wakeAndWait(want int) []string {
 	r.t.Helper()
 
 	r.hub.Wake(tenancy.DefaultScope())
 
-	deadline := time.Now().Add(30 * time.Second)
+	const stall = 60 * time.Second
 
-	for time.Now().Before(deadline) {
-		if got := r.channelEvents(); len(got) >= want {
+	last, since := -1, time.Now()
+
+	for time.Since(since) < stall {
+		got := r.channelEvents()
+		if len(got) >= want {
 			time.Sleep(60 * time.Millisecond) // a duplicate would land here
 
 			return r.channelEvents()
+		}
+
+		if len(got) != last {
+			last, since = len(got), time.Now()
 		}
 
 		time.Sleep(10 * time.Millisecond)
@@ -207,6 +232,51 @@ func (r *feedRig) wakeAndWait(want int) []string {
 	r.t.Fatalf("the channel log holds %d events (first %v), want %d", len(got), got[:min(len(got), 3)], want)
 
 	return nil
+}
+
+// settled waits until the saved cursor names the last event of the channel log: the pass that
+// announced the events has finished and checkpointed. The cursor is saved at the end of a pass,
+// after the append, so seeing the event does not mean seeing the cursor.
+func (r *feedRig) settled() {
+	r.t.Helper()
+
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		b, err := os.ReadFile(r.cursorPath())
+		if err != nil {
+			continue
+		}
+
+		var st struct {
+			Head string `json:"channel_head"`
+		}
+
+		if json.Unmarshal(b, &st) != nil || st.Head == "" {
+			continue
+		}
+
+		if last := r.lastChannelID(); last != "" && st.Head == last {
+			return
+		}
+	}
+
+	r.t.Fatal("the cursor never caught up with the channel log")
+}
+
+func (r *feedRig) lastChannelID() string {
+	b, err := os.ReadFile(r.channelPath())
+	if err != nil {
+		return ""
+	}
+
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+
+	var env struct {
+		ID string `json:"id"`
+	}
+
+	_ = json.Unmarshal([]byte(lines[len(lines)-1]), &env)
+
+	return env.ID
 }
 
 func ev(name, label string, rev int) string { return fmt.Sprintf("%s/%s/%d", name, qid(label), rev) }
@@ -292,6 +362,7 @@ func TestFeed_CrashBetweenAppendAndCursorSaveLosesNothingAndDuplicatesNothing(t 
 
 	r.publish(projShop, domAsked, "q1", 1)
 	r.wakeAndWait(1)
+	r.settled()
 
 	before, err := os.ReadFile(r.cursorPath())
 	if err != nil {
@@ -366,6 +437,96 @@ func TestFeed_CursorMissingCorruptOrPointingNowhereRescansWithoutDuplicates(t *t
 				t.Fatalf("channel = %v", got)
 			}
 		})
+	}
+}
+
+func TestFeed_FirstStartWithNoCursorAndAnEmptyChannelLogAnnouncesNoHistory(t *testing.T) {
+	t.Parallel()
+
+	r := newFeedRig(t)
+
+	// History that exists before the bridge is ever switched on.
+	r.publish(projShop, domAsked, "q1", 1)
+	r.publish(projShop, domConfirmed, "q1", 1)
+	r.publish(projAtlas, domAsked, "q2", 1)
+
+	r.start()
+	r.hub.Wake(tenancy.DefaultScope())
+	time.Sleep(150 * time.Millisecond)
+
+	if got := r.channelEvents(); len(got) != 0 {
+		t.Fatalf("the first start announced history: %v", got)
+	}
+
+	if _, err := os.Stat(r.cursorPath()); err != nil {
+		t.Fatalf("the baseline cursor was not saved: %v", err)
+	}
+
+	// A new fact after the baseline is announced; the history still is not.
+	r.publish(projShop, domAsked, "q3", 1)
+
+	if got := r.wakeAndWait(1); !slices.Equal(got, []string{ev("question_asked", "q3", 1)}) {
+		t.Fatalf("channel = %v, want only q3", got)
+	}
+
+	// A restart keeps the baseline: still no history.
+	r.restart()
+	r.hub.Wake(tenancy.DefaultScope())
+	time.Sleep(150 * time.Millisecond)
+
+	if got := r.channelEvents(); len(got) != 1 {
+		t.Fatalf("after a restart the channel holds %v", got)
+	}
+}
+
+func TestFeed_ABaselineWithNoProjectsStillSavesACursorSoTheFirstEventAfterItIsNotSkipped(t *testing.T) {
+	t.Parallel()
+
+	r := newFeedRig(t)
+	r.start()
+	r.hub.Wake(tenancy.DefaultScope())
+	time.Sleep(100 * time.Millisecond)
+
+	if _, err := os.Stat(r.cursorPath()); err != nil {
+		t.Fatalf("no cursor after a baseline on an empty store: %v", err)
+	}
+
+	// An event written, then the hub dies before any pass: the next start must announce it.
+	if err := r.hub.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	r.publish(projShop, domAsked, "q1", 1)
+	r.start()
+
+	if got := r.wakeAndWait(1); !slices.Equal(got, []string{ev("question_asked", "q1", 1)}) {
+		t.Fatalf("channel = %v", got)
+	}
+}
+
+func TestFeed_ACorruptCursorOnANonEmptyChannelLogRescansEvenAfterABaseline(t *testing.T) {
+	t.Parallel()
+
+	r := newFeedRig(t)
+	r.publish(projShop, domAsked, "old", 1)
+	r.start()
+	r.hub.Wake(tenancy.DefaultScope())
+	time.Sleep(100 * time.Millisecond)
+
+	r.publish(projShop, domAsked, "q1", 1)
+	r.wakeAndWait(1)
+
+	if err := r.hub.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile(t, r.cursorPath(), "{not json")
+	r.start()
+
+	// The channel log is not empty, so this is a rescan, not a baseline: the history is announced.
+	got := r.wakeAndWait(2)
+	if !slices.Contains(got, ev("question_asked", "old", 1)) {
+		t.Fatalf("channel = %v, want the rescan to announce the old question too", got)
 	}
 }
 
@@ -467,6 +628,7 @@ func TestFeed_AFullMailboxNeverDropsAnEvent(t *testing.T) {
 
 	gate := make(chan struct{})
 	r.ans.gate = gate
+	r.ans.entered = make(chan struct{}, 1)
 	r.start()
 
 	rg := newRigOn(t, r.hub)
@@ -474,9 +636,16 @@ func TestFeed_AFullMailboxNeverDropsAnEvent(t *testing.T) {
 
 	// A command stalls inside the mailbox goroutine (the answerer waits), and a second one fills the one slot.
 	p.send(answer("c1", "stall1", nil))
+
+	select {
+	case <-r.ans.entered: // the mailbox goroutine is now inside the stalled answerer
+	case <-time.After(time.Minute):
+		t.Fatal("the first command never reached the answerer")
+	}
+
 	p.send(answer("c2", "stall2", nil))
 
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond) // c2 takes the one slot; if it did not, the pump would, and the stall holds anyway
 
 	r.publishBulk(projShop, domAsked, "many", events)
 
@@ -508,6 +677,13 @@ func TestFeed_CatchUpOnOpenRunsBeforeTheFirstDeviceAndAWakeOfAnotherProfileIsIgn
 	t.Parallel()
 
 	r := newFeedRig(t)
+
+	// A first run saves the baseline cursor, then the hub stops.
+	r.start()
+
+	if err := r.hub.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 
 	// Events written while no hub ran.
 	r.publish(projShop, domAsked, "q1", 1)

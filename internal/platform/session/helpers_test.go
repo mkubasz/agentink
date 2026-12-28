@@ -402,9 +402,18 @@ type fakeAnswerer struct {
 	unknown map[string]bool
 	// gate, when set, holds every Answer until it is closed: a stalled inbox slice.
 	gate chan struct{}
+	// entered, when set, receives a value each time an Answer starts (before it waits on the gate).
+	entered chan struct{}
 }
 
 func (f *fakeAnswerer) Answer(_ context.Context, a session.Answer) error {
+	if f.entered != nil {
+		select {
+		case f.entered <- struct{}{}:
+		default:
+		}
+	}
+
 	if f.gate != nil {
 		<-f.gate
 	}

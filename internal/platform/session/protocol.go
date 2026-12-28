@@ -75,6 +75,7 @@ type welcomeOut struct {
 	SessionID string `json:"session_id"`
 	Profile   string `json:"profile"`
 	Replay    string `json:"replay"`
+	Head      string `json:"head,omitempty"`
 }
 
 type ackOut struct {

@@ -301,7 +301,7 @@ the single-profile hub is a limit to lift, with a multi-profile hub as one proce
 - **A (zalecane):** z ostatniego zdarzenia wyboru świata w starym dzienniku `hub`; brak zdarzenia = świat domyślny z konfiguracji.
 - B: pytanie do właściciela przy pierwszym starcie.
 
-### Q14. Co ma zrobić kanał przy pierwszym włączeniu mostka (brak `cursor.json` i pusty dziennik kanału)? *(pytanie dewelopera D1-D6, 2026-12-28; czeka na odpowiedź)*
+### Q14. Co ma zrobić kanał przy pierwszym włączeniu mostka (brak `cursor.json` i pusty dziennik kanału)? *(pytanie dewelopera D1-D6, 2026-12-28; odpowiedź właściciela: A, 2026-12-28)*
 Dziś, bez kursora, pompa czyta dzienniki projektów od początku, więc pierwszy start z `AGENTINK_SESSION_BRIDGE=on` ogłasza całą historię (`question_asked` i `answer_recorded` każdego dawnego pytania). Jedno ogłoszenie to jeden zapis z fsync (około 15 ms), a urządzenie i tak pobiera skrzynkę przy pierwszym połączeniu.
 - **A (zalecane):** pierwszy start bez kursora i z pustym dziennikiem kanału ustawia kotwice na koniec każdego dziennika projektu i niczego nie ogłasza (historię urządzenie pobiera przez `refetch`); uszkodzony lub zgubiony kursor przy niepustym dzienniku kanału nadal robi pełny rescan (bezpieczny dzięki kluczom).
 - B: zawsze pełny rescan (obecne zachowanie): kanał zawiera całą historię, rośnie o jeden zapis na dawne zdarzenie.
@@ -418,3 +418,4 @@ H2 and H3); INK-66 keeps steps 6 to 9. INK-68's idle sweeper and per-user token 
   variables; what exists is read-only tables and process-wide seams (`Now` in `ink/domain`, `inbox/domain`, `agents/domain/mission`; `LookTimeout` in `recordchanges`;
   `ReadTimeout` in `githost`; `AgyHooksPath`), none of which holds a profile's data. Nothing fixed, nothing needed. The two internal test helpers in `export_test.go` build
   `App` through the embedded runtimes; no other test changed.
+- 2026-12-28 — Clarify Q14 answered A by the owner and built on `feat/ink-69-followups`: the first start of the feed (no `cursor.json` and an empty channel log) moves every project anchor to the end of its log and announces nothing; devices get the history through `refetch`. The baseline pass saves the cursor even when no project exists yet, so a restart is never a first start again and skips nothing that comes later. A missing file next to a non-empty channel log, a corrupt or wrong-version file and an unknown `channel_head` still rescan (the keys make it safe). Q15 (batch fsync) stays A, later and only if measured; nothing built. The feed tests were made deterministic (progress-based waits, a `settled` wait on the cursor naming the channel head, an `entered` signal on the stalled answerer) after the parent session saw them fail under load with `-race`.
