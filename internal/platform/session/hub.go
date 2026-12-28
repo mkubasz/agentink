@@ -32,6 +32,13 @@ type Config struct {
 	// and returns the function that removes it (App.OnDeviceRevoked).
 	OnRevoked func(fn func(name string)) (cancel func())
 	Now       func() time.Time
+	// Feed returns the domain event source of a profile scope, or nil when that profile has none
+	// (no feed runs for it). When nil, the hub bridges no domain event at all (the zero value).
+	Feed func(scope tenancy.Scope) FeedSource
+	// Mailbox is how many commands may wait in a profile's activation; zero takes the default.
+	Mailbox int
+	// RetryAfter is the pause before a failed feed pass is tried again; default 2 s.
+	RetryAfter time.Duration
 
 	MaxFrame         int           // largest accepted frame, default 64 KiB
 	PingInterval     time.Duration // default 15 s; a peer silent for three intervals is closed
@@ -71,12 +78,22 @@ func orDefault[T int | time.Duration](v, def T) T {
 
 // runtime is the open state of one profile: its activation and the log behind it.
 type runtime struct {
-	act *activation.Activation
-	dec *decider
-	log *fileLog
+	act  *activation.Activation
+	dec  *decider
+	log  *fileLog
+	pump *pump // nil when the profile has no feed
 }
 
-func (r *runtime) Close() error { return errors.Join(r.act.Close(), r.log.Close()) }
+// Close saves the feed's last checkpoint, stops the activation and closes the log.
+func (r *runtime) Close() error {
+	var errs []error
+
+	if r.pump != nil {
+		errs = append(errs, r.pump.close())
+	}
+
+	return errors.Join(append(errs, r.act.Close(), r.log.Close())...)
+}
 
 // Hub serves the session channel. One activation per profile scope is opened on first use
 // through a [tenancy.Registry]. It is a managed lifecycle unit: [Hub.Wait] returns once
@@ -94,14 +111,30 @@ type Hub struct {
 	stopped   chan struct{}
 	closeOnce sync.Once
 	closeErr  error
+
+	ctx      context.Context //nolint:containedctx // the hub's own lifetime, cancelled by Close; feed passes run under it
+	cancel   context.CancelFunc
+	bell     chan struct{} // capacity one: a ring while one is pending is the same ring
+	pending  map[tenancy.Scope]struct{}
+	loopDone chan struct{}
 }
 
 // New builds a hub. Nothing is opened until a device connects.
 func New(cfg Config) *Hub {
 	cfg = cfg.withDefaults()
 
-	h := &Hub{cfg: cfg, conns: map[*conn]struct{}{}, drained: make(chan struct{}), stopped: make(chan struct{}), unhook: func() {}}
+	h := &Hub{
+		cfg: cfg, conns: map[*conn]struct{}{}, drained: make(chan struct{}), stopped: make(chan struct{}), unhook: func() {},
+		bell: make(chan struct{}, 1), pending: map[tenancy.Scope]struct{}{}, loopDone: make(chan struct{}),
+	}
+	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.registry = tenancy.NewRegistry(h.open)
+
+	if cfg.Feed != nil {
+		go h.ringLoop()
+	} else {
+		close(h.loopDone)
+	}
 
 	if cfg.OnRevoked != nil {
 		h.unhook = cfg.OnRevoked(h.revoke)
@@ -122,23 +155,56 @@ func (h *Hub) open(ctx context.Context, scope tenancy.Scope) (*runtime, error) {
 		return nil, err
 	}
 
-	last, err := log.lastID()
-	if err != nil {
-		_ = log.Close()
+	d := &decider{now: h.cfg.Now, last: log.lastID()}
 
-		return nil, err
+	opts := []activation.Option{activation.WithSubscriberBuffer(orDefault(h.cfg.SubscriberBuffer, 64)), activation.WithEffect(h.effect)}
+	if h.cfg.Mailbox > 0 {
+		opts = append(opts, activation.WithMailbox(h.cfg.Mailbox))
 	}
 
-	d := &decider{now: h.cfg.Now, last: last}
-
-	act, err := activation.New(ctx, scope.User+"/"+scope.Profile, log, d.decide, activation.WithSubscriberBuffer(orDefault(h.cfg.SubscriberBuffer, 64)), activation.WithEffect(h.effect))
+	act, err := activation.New(ctx, scope.User+"/"+scope.Profile, log, d.decide, opts...)
 	if err != nil {
 		_ = log.Close()
 
 		return nil, err //nolint:wrapcheck // names the scope
 	}
 
-	return &runtime{act: act, dec: d, log: log}, nil
+	rt := &runtime{act: act, dec: d, log: log}
+
+	if err := h.openFeed(scope, dir, rt); err != nil {
+		_ = rt.Close()
+
+		return nil, err
+	}
+
+	return rt, nil
+}
+
+// openFeed gives the runtime its pump when the profile has a feed, and catches up before the
+// first device can subscribe. A catch-up that fails is logged, not fatal: the cursor stays where
+// it was and the next wake tries again.
+func (h *Hub) openFeed(scope tenancy.Scope, dir string, rt *runtime) error {
+	if h.cfg.Feed == nil {
+		return nil
+	}
+
+	src := h.cfg.Feed(scope)
+	if src == nil {
+		return nil
+	}
+
+	p, err := newPump(src, filepath.Join(dir, "session", "cursor.json"), rt.act, rt.dec, rt.log, h.cfg.Logger)
+	if err != nil {
+		return err
+	}
+
+	rt.pump = p
+
+	if err := p.pass(h.ctx); err != nil {
+		h.cfg.Logger.Warn("session feed: catch-up on open failed, it will be retried", "profile", scope.Profile, "err", err)
+	}
+
+	return nil
 }
 
 // Handler serves `GET /v1/session`. It must be mounted behind the bearer middleware of the
@@ -222,6 +288,11 @@ func (h *Hub) Close(ctx context.Context) error {
 		h.mu.Unlock()
 
 		close(h.stopped)
+
+		// Stop the feed before the sockets and the activations go: a pass in flight ends at its
+		// next step, and what it announced is saved by the runtime's last checkpoint.
+		h.cancel()
+		<-h.loopDone
 
 		for _, c := range victims {
 			c.finish(ByeShutdown, "the hub is stopping")

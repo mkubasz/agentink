@@ -29,6 +29,7 @@ type conn struct {
 	hub    *Hub
 	ws     *websocket.Conn
 	device string          // the bearer device's name, "" on the local socket
+	kind   string          // the token kind that decides which channel events the device sees
 	reqCtx context.Context //nolint:containedctx // cancelled by the bearer middleware when the device is revoked
 	log    *slog.Logger
 
@@ -51,10 +52,14 @@ type conn struct {
 }
 
 func (h *Hub) serve(w http.ResponseWriter, r *http.Request) {
-	device := ""
+	device, kind := "", KindClient // the channel is the client's transport; the local socket is the owner's own client
 
 	if d, ok := httpapi.RemoteDevice(r); ok {
 		device = d.Name
+
+		if d.Kind != "" {
+			kind = d.Kind
+		}
 	} else if !httpapi.IsLocalSocket(r) {
 		h.unauthorized(w)
 
@@ -80,7 +85,7 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	c := &conn{
-		hub: h, ws: ws, device: device, reqCtx: r.Context(),
+		hub: h, ws: ws, device: device, kind: kind, reqCtx: r.Context(),
 		log: h.cfg.Logger.With(slog.String("device", device), slog.String("profile", scope.Profile)),
 		out: make(chan []byte, h.cfg.OutboundQueue), quit: make(chan struct{}), revoked: make(chan struct{}), writerDone: make(chan struct{}),
 	}
@@ -136,7 +141,7 @@ func (c *conn) run(scope tenancy.Scope) {
 		c.actor = hello.Client.DeviceID
 	}
 
-	sub, replay, err := rt.act.Subscribe(rctx, hello.Client.DeviceID, hello.Cursor)
+	sub, replay, err := rt.act.SubscribeAs(rctx, hello.Client.DeviceID, c.kind, hello.Cursor)
 	if err != nil {
 		c.log.Error("session: subscribe", slog.Any("error", err))
 		_ = c.ws.Close(websocket.StatusInternalError, "internal error")

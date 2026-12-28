@@ -75,6 +75,16 @@ project events.jsonl --(anchor cursor, catch-up)--> activation --(idempotent app
 | C7 mailbox full | cursor unchanged | pump retries with backoff |
 | C8 anchor missing (log restored, truncated) | cursor points nowhere | rescan of that project, idempotent |
 
+#### As built (slices D1 to D6)
+
+- **Reader.** `eventlog.Store.ReadAfter(project, anchorID, hint, fn)` streams the envelopes after an anchor (file order, upcast, the torn last line skipped and reported, `ErrAnchorNotFound` when the anchor is not in the file) with the byte offset after each line; `ReadAllAfter` visits the projects in slug order and rescans a project whose anchor is missing. The offset is used only when the line that ends at it holds the anchor. 100k-event log: 0.27 ms with a valid hint, 88 ms without.
+- **Cursor.** `session/cursor.json` is `{version, channel_head, projects: {slug: {id, offset}}}`, written with `atomicfile.Write`. A missing, corrupt, wrong-version or invalid file means "rescan every project"; so does a `channel_head` that the channel log does not hold (the log was restored or deleted). The cursor is saved once per pass and at close, after the channel appends of that pass.
+- **Where it lives.** The pump is a part of the session runtime of a profile (`internal/platform/session`), not of the generic `activation` package: it needs the project store and the channel log, and the activation stays a mailbox. `Hub.Wake(scope)` is the doorbell: it records the scope in a set and signals a capacity-one channel; one loop owned by the hub opens the runtime (the open itself catches up before the first subscriber) and runs one pass. A failed pass is retried after `RetryAfter`. `Hub.Close` stops the loop first, then closes the runtimes, which save the last checkpoint.
+- **Keys.** The channel log keeps the keys of every event it holds (rebuilt from the file at open). The pump's emit closure runs on the mailbox goroutine and returns nothing when the key is known, so a command and the feed for the same answer are ordered and make one event. The key is registered only when the line is appended, so a rejected command cannot hide a later confirmation.
+- **Audience.** The channel envelope has no spare field and the project log schema must not change, so the audience rides in the envelope subject: `session/client` (comma-separated kinds). A bare `session` is an INK-68 line and is visible to every kind. `activation.Event.Audience` carries it; `SubscribeAs(kind)` filters live events and the replay. The remote device's kind is its token kind, the local socket is `client`.
+- **Projection reads the envelope's `subject` and `rev` only** (`question/<id>`, revision), never `data`, so no word of an answer can reach the channel.
+- **Not yet built:** the per-profile feed (slice H7: only the default profile has a feed), `question_asked` end to end for devices (D7: the feed already announces it, the contract example and the device tests come with D7).
+
 ### The feed and its allow-list
 
 `Project(kind, envelope)` maps a domain event to a channel event for a token kind; a type with no row is never sent. Data is ids and revisions only, never words or bodies.
