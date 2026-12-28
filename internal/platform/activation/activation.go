@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 )
 
@@ -39,6 +40,15 @@ type Event struct {
 	ID   string          `json:"id"`
 	Name string          `json:"name"`
 	Data json.RawMessage `json:"data"`
+	// Audience lists the token kinds that may see the event; the log keeps it, fan-out and replay
+	// filter by the subscriber's kind. Empty means every kind (no restriction). It is never part of
+	// what a device receives.
+	Audience []string `json:"-"`
+}
+
+// visibleTo says whether a subscriber of the given kind may see the event.
+func (e Event) visibleTo(kind string) bool {
+	return len(e.Audience) == 0 || slices.Contains(e.Audience, kind)
 }
 
 // Command is what a device sends. ExpectedVersion, when set, must equal the
@@ -182,6 +192,7 @@ type outcome struct {
 
 type subscribeRequest struct {
 	device string
+	kind   string
 	cursor string
 }
 
@@ -236,7 +247,14 @@ func (a *Activation) Send(ctx context.Context, cmd Command) (Ack, error) {
 // it; without one it starts live. The call is ordered with the commands, so no
 // event falls between the replay and the live stream.
 func (a *Activation) Subscribe(ctx context.Context, device, cursor string) (*Subscription, Replay, error) {
-	out, err := a.enqueue(ctx, request{sub: &subscribeRequest{device: device, cursor: cursor}})
+	return a.SubscribeAs(ctx, device, "", cursor)
+}
+
+// SubscribeAs is Subscribe for a device of the given token kind: it sees only the events whose
+// [Event.Audience] is empty or names the kind, live and in the replay. A subscriber without a kind
+// sees only the events that have no audience restriction.
+func (a *Activation) SubscribeAs(ctx context.Context, device, kind, cursor string) (*Subscription, Replay, error) {
+	out, err := a.enqueue(ctx, request{sub: &subscribeRequest{device: device, kind: kind, cursor: cursor}})
 	if err != nil {
 		return nil, "", err
 	}
@@ -406,12 +424,13 @@ func (a *Activation) attach(req subscribeRequest) (*Subscription, Replay, error)
 			return nil, "", err
 		default:
 			replay = ReplayFromCursor
-			missed = events
+			missed = slices.DeleteFunc(events, func(ev Event) bool { return !ev.visibleTo(req.kind) })
 		}
 	}
 
 	sub := &Subscription{
 		device: req.device,
+		kind:   req.kind,
 		owner:  a,
 		ch:     make(chan Event, len(missed)+a.subBuffer),
 	}
@@ -433,6 +452,10 @@ func (a *Activation) fanOut(events []Event) {
 
 	for sub := range a.subs {
 		for _, ev := range events {
+			if !ev.visibleTo(sub.kind) {
+				continue
+			}
+
 			select {
 			case sub.ch <- ev:
 			default:
@@ -471,6 +494,7 @@ func (a *Activation) dropLocked(sub *Subscription, err error) {
 // Subscription is one device's stream of events.
 type Subscription struct {
 	device string
+	kind   string
 	owner  *Activation
 	ch     chan Event
 
