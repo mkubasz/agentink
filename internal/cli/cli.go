@@ -10,6 +10,7 @@ import (
 	"github.com/mkubasz/agentink/internal/cli/clikit"
 	"github.com/mkubasz/agentink/internal/cli/hook"
 	"github.com/mkubasz/agentink/internal/cli/host"
+	"github.com/mkubasz/agentink/internal/cli/instance"
 	"github.com/mkubasz/agentink/internal/cli/mcp"
 	"github.com/mkubasz/agentink/internal/cli/mission"
 	"github.com/mkubasz/agentink/internal/cli/questions"
@@ -85,6 +86,7 @@ func dispatch(c *clikit.Env, cmd string, args []string) int {
 		"village":  workspace.Village,
 		"device":   workspace.Device,
 		"host":     host.Host,
+		"instance": instance.Instance,
 		"hook":     hook.Command,
 		"mcp":      mcp.MCP,
 	}

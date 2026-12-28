@@ -53,6 +53,7 @@ var valueTakingFlags = map[string]bool{
 	"ssh":             true,
 	"hub":             true,
 	"code":            true,
+	"backup-dir":      true,
 }
 
 // extractGlobalFlags pulls --json and --socket from anywhere before `--`,

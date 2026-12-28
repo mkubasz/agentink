@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/mkubasz/agentink/internal/cli/clikit"
+	"github.com/mkubasz/agentink/internal/platform/migrate"
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
 
 	"github.com/mkubasz/agentink"
 	"github.com/mkubasz/agentink/internal/agents/domain/observed"
@@ -216,9 +218,28 @@ func resolveProjectSyncSource(base fs.FS, root string) (fs.FS, string, error) {
 	return overlay, "project:" + wf.ID, nil
 }
 
+// workflowLibraryDir is the workflow library `spec sync --preset` reads: <data>/workflows on the
+// old layout, and the default profile's library once the data directory is migrated (Q12 = B).
+// Until the layout resolver of INK-69 H1 is wired in, the migrated layout is recognised by
+// instance/layout.json, and only the default profile is read.
 func (c *cli) workflowLibraryDir() string {
+	data := c.dataDir()
+	if data == "" {
+		return ""
+	}
+
+	if v, err := migrate.LayoutVersion(data); err == nil && v >= migrate.CurrentLayoutVersion {
+		if dir, err := tenancy.DefaultScope().Dir(data); err == nil {
+			return filepath.Join(dir, "workflows")
+		}
+	}
+
+	return filepath.Join(data, "workflows")
+}
+
+func (c *cli) dataDir() string {
 	if dataDir := strings.TrimSpace(c.Getenv("AGENTINK_DATA_DIR")); dataDir != "" {
-		return filepath.Join(dataDir, "workflows")
+		return dataDir
 	}
 
 	home := strings.TrimSpace(c.Getenv("HOME"))
@@ -230,7 +251,7 @@ func (c *cli) workflowLibraryDir() string {
 		return ""
 	}
 
-	return filepath.Join(home, ".local", "share", "agentink", "workflows")
+	return filepath.Join(home, ".local", "share", "agentink")
 }
 
 func formatSpecSyncResult(res syncskills.Result) string {
