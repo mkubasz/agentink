@@ -104,7 +104,7 @@ type App struct {
 	agentRefs        *agentruntime.Refs
 	missions         *mission.Missions
 	reviews          *review.Reviews
-	profiles         *agentprofiles.Catalog
+	agentProfiles    *agentprofiles.Catalog
 	skills           *agentprofiles.SkillsCatalog
 	runtime          agentruntime.Runtime
 	dispatch         *dispatchmission.Handler
@@ -178,17 +178,17 @@ func New(cfg config.Config, version string, logger *slog.Logger) (*App, error) {
 	a := &App{
 		cfg: cfg, version: version, store: st.events, duck: st.duck,
 		workspace: workspace.New(), installer: installer.New(), resume: resume.New(), logger: logger,
-		agentRefs:    agentruntime.NewRefs(),
-		missions:     mission.NewMissions(),
-		reviews:      review.NewReviews(),
-		profiles:     st.profiles,
-		skills:       st.skills,
-		scoutVault:   st.scoutVault,
-		stewardVault: st.stewardVault,
-		specstore:    specdomain.NewStore(),
-		sse:          httpapi.NewSSEBroker(),
-		mux:          http.NewServeMux(),
-		webMux:       http.NewServeMux(),
+		agentRefs:     agentruntime.NewRefs(),
+		missions:      mission.NewMissions(),
+		reviews:       review.NewReviews(),
+		agentProfiles: st.profiles,
+		skills:        st.skills,
+		scoutVault:    st.scoutVault,
+		stewardVault:  st.stewardVault,
+		specstore:     specdomain.NewStore(),
+		sse:           httpapi.NewSSEBroker(),
+		mux:           http.NewServeMux(),
+		webMux:        http.NewServeMux(),
 	}
 
 	a.missions.UseProfiles(st.profiles)
@@ -353,7 +353,7 @@ func (a *App) newScoutWorldsInk(cfg config.Config, logger *slog.Logger) {
 		Bus:           a.bus,
 		Projects:      a.registry,
 		Vault:         a.scoutVault,
-		Launcher:      scoutlauncher.Lazy{On: cfg.EnableAgentLaunch, Profiles: a.profiles, Runtime: func() agentruntime.Runtime { return a.runtime }},
+		Launcher:      scoutlauncher.Lazy{On: cfg.EnableAgentLaunch, Profiles: a.agentProfiles, Runtime: func() agentruntime.Runtime { return a.runtime }},
 		SandboxRunner: a.scoutSandboxRunner(),
 		DataDir:       cfg.DataDir,
 		SocketPath:    cfg.SocketPath,
@@ -662,7 +662,7 @@ func (a *App) wireOptionalWorkers() {
 		Bus:          a.bus,
 		Projects:     a.registry,
 		Missions:     a.missions,
-		Profiles:     a.profiles,
+		Profiles:     a.agentProfiles,
 		Skills:       a.skills,
 		Runtime:      a.runtime,
 		EnableLaunch: a.cfg.EnableAgentLaunch,
@@ -813,7 +813,7 @@ func (a *App) registerSharedRoutes(mux *http.ServeMux) {
 }
 
 func (a *App) status(w http.ResponseWriter, _ *http.Request) {
-	summaries := a.profiles.Summaries()
+	summaries := a.agentProfiles.Summaries()
 	if a.stewardVault != nil {
 		if overrides := a.stewardVault.ProfileWorkflows(); len(overrides) > 0 {
 			for i := range summaries {
