@@ -246,6 +246,7 @@ var cliPackages = map[string][]string{
 	cliQuestions: {cliKit},
 	"hook":       {cliKit},
 	"host":       {cliKit},
+	"instance":   {cliKit},
 	"mcp":        {cliKit},
 	"mission":    {cliKit},
 	"workspace":  {cliKit},
@@ -259,6 +260,7 @@ var cliPackages = map[string][]string{
 var cliHubImports = map[string][]string{
 	"internal/cli/hook":          {agentsDomain + "/hookprovider", agentsDomain + "/observed"},
 	"internal/cli/host":          {agentsDomain + "/profiles", agentsDomain + "/rex", machineDaemon},
+	"internal/cli/instance":      {"internal/worlds/domain"},
 	"internal/cli/spec":          {agentsDomain + "/observed", agentsDomain + "/telemetry", "internal/specflow/domain/workflowkit", "internal/specflow/syncskills", "internal/projects/domain"},
 	cliRoot + "/" + cliQuestions: {inboxDomain},
 }
