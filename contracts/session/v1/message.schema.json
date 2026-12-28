@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentink.local/contracts/session/v1/message.schema.json",
+  "title": "Session channel message",
+  "description": "One JSON text frame on the WebSocket session channel between a client core and the hub (INK-68, ADR 0067). The device token travels in the upgrade request, never in a message. Every message has a `type`.",
+  "oneOf": [
+    { "$ref": "#/$defs/hello" },
+    { "$ref": "#/$defs/welcome" },
+    { "$ref": "#/$defs/command" },
+    { "$ref": "#/$defs/ack" },
+    { "$ref": "#/$defs/event" },
+    { "$ref": "#/$defs/ping" },
+    { "$ref": "#/$defs/pong" },
+    { "$ref": "#/$defs/bye" }
+  ],
+  "$defs": {
+    "ulid": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
+    "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,63}$" },
+    "commandId": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+    "hello": {
+      "description": "Client to hub, first frame. `cursor` is the id of the last event the client holds.",
+      "type": "object",
+      "required": ["type", "version", "client", "profile"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "hello" },
+        "version": { "const": 1 },
+        "client": {
+          "type": "object",
+          "required": ["kind", "name", "device_id"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "enum": ["client"] },
+            "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "device_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
+          }
+        },
+        "profile": { "$ref": "#/$defs/slug" },
+        "cursor": { "$ref": "#/$defs/ulid" }
+      }
+    },
+    "welcome": {
+      "description": "Hub to client, answer to hello. `replay` says how the client catches up.",
+      "type": "object",
+      "required": ["type", "version", "session_id", "profile", "replay"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "welcome" },
+        "version": { "const": 1 },
+        "session_id": { "$ref": "#/$defs/ulid" },
+        "profile": { "$ref": "#/$defs/slug" },
+        "replay": { "enum": ["none", "from_cursor", "refetch"] },
+        "head": { "$ref": "#/$defs/ulid" }
+      }
+    },
+    "command": {
+      "description": "Client to hub. `expected_version` makes a stale command a conflict instead of a silent overwrite.",
+      "type": "object",
+      "required": ["type", "id", "name", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "command" },
+        "id": { "$ref": "#/$defs/commandId" },
+        "name": { "$ref": "#/$defs/name" },
+        "expected_version": { "type": "integer", "minimum": 0 },
+        "payload": { "type": "object" }
+      }
+    },
+    "ack": {
+      "description": "Hub to client, one per command. A rejected or conflicting command carries an error.",
+      "type": "object",
+      "required": ["type", "id", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "ack" },
+        "id": { "$ref": "#/$defs/commandId" },
+        "status": { "enum": ["accepted", "rejected", "conflict"] },
+        "version": { "type": "integer", "minimum": 0 },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {
+            "code": { "$ref": "#/$defs/name" },
+            "message": { "type": "string", "maxLength": 400 }
+          }
+        }
+      },
+      "if": { "properties": { "status": { "enum": ["rejected", "conflict"] } }, "required": ["status"] },
+      "then": { "required": ["error"] }
+    },
+    "event": {
+      "description": "Hub to client. `id` is the ULID of the event in the profile's log and the replay cursor.",
+      "type": "object",
+      "required": ["type", "id", "name", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "event" },
+        "id": { "$ref": "#/$defs/ulid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "data": { "type": "object" }
+      }
+    },
+    "ping": {
+      "type": "object",
+      "required": ["type", "seq"],
+      "additionalProperties": false,
+      "properties": { "type": { "const": "ping" }, "seq": { "type": "integer", "minimum": 0 } }
+    },
+    "pong": {
+      "type": "object",
+      "required": ["type", "seq"],
+      "additionalProperties": false,
+      "properties": { "type": { "const": "pong" }, "seq": { "type": "integer", "minimum": 0 } }
+    },
+    "bye": {
+      "description": "Either side, last frame before the socket closes.",
+      "type": "object",
+      "required": ["type", "code"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "bye" },
+        "code": { "enum": ["revoked", "unauthorized", "slow_consumer", "shutdown", "protocol_error", "too_large"] },
+        "reason": { "type": "string", "maxLength": 200 }
+      }
+    }
+  }
+}

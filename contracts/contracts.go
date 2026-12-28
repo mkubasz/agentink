@@ -91,6 +91,13 @@ var EventNames = []string{
 	"events/platform/v1/outbox-completed",
 }
 
+// SessionNames lists the messages of the WebSocket session channel (INK-68,
+// ADR 0067), backed by <name>.schema.json under session/v1. They are Go-only for
+// now: the Python worker does not read them.
+var SessionNames = []string{
+	"session/v1/message",
+}
+
 // sandboxDefs holds the shared definitions the sandbox contracts refer to; it
 // is a resource, not a document of its own.
 const sandboxDefs = "sandboxes/common/v1/defs"
@@ -100,7 +107,7 @@ var ErrInvalid = errors.New("contracts: document does not match the schema")
 
 // Schemas is the embedded schema set, also served to the Python side by path.
 //
-//go:embed *.schema.json sandboxes events
+//go:embed *.schema.json sandboxes events session
 var Schemas embed.FS
 
 const baseURL = "https://agentink.local/contracts/"
@@ -113,10 +120,10 @@ var (
 
 func compile() {
 	c := jsonschema.NewCompiler()
-	compiled = make(map[string]*jsonschema.Schema, len(Names)+len(SandboxNames)+len(EventNames))
+	compiled = make(map[string]*jsonschema.Schema, len(Names)+len(SandboxNames)+len(EventNames)+len(SessionNames))
 
-	all := make([]string, 0, len(Names)+len(SandboxNames)+len(EventNames))
-	all = append(append(append(all, Names...), SandboxNames...), EventNames...)
+	all := make([]string, 0, len(Names)+len(SandboxNames)+len(EventNames)+len(SessionNames))
+	all = append(append(append(append(all, Names...), SandboxNames...), EventNames...), SessionNames...)
 
 	for _, name := range append(all, sandboxDefs) {
 		raw, err := Schemas.ReadFile(name + ".schema.json")
