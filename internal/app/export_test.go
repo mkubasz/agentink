@@ -36,7 +36,7 @@ var EnsureAgyHooks = observed.EnsureAgyHooks
 // ObservedScoutLauncher is the Scout launcher the hub builds, over rt wrapped
 // as app.New wraps the Rex runtime (G8).
 func ObservedScoutLauncher(cfg config.Config, logger *slog.Logger, rt runtime.Runtime) scoutdomain.Launcher {
-	a := &App{cfg: cfg, logger: logger}
+	a := &App{HostRuntime: &HostRuntime{cfg: cfg, logger: logger}}
 
 	return scoutlauncher.New(true, profiles.DefaultProfilesCatalog(), a.observe(rt))
 }
@@ -55,7 +55,7 @@ func BranchesOn(a *App) bool { return a.branches != nil }
 
 // SpecClosedIn is what the branch worker hears of a spec of store: closed or not.
 func SpecClosedIn(store *specdomain.Store, slug, spec string) bool {
-	return branchProjects{&App{specstore: store}}.SpecClosed(slug, spec)
+	return branchProjects{&App{ProfileRuntime: &ProfileRuntime{specstore: store}}}.SpecClosed(slug, spec)
 }
 
 // ApplyOld takes an event of a mission from before this hub was started, or from

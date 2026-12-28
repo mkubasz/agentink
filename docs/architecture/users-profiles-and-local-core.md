@@ -103,6 +103,10 @@ Diagram: `hostruntime-and-profileruntimes`. One hub process; today's `App` is sp
 request --Bearer--> credential names user --X-AgentInk-Profile--> tenancy.Middleware --> Scope --> Registry.Acquire --> ProfileRuntime --> handler
 ```
 
+Status (2026-12-28, INK-69 H2a and H2b): `internal/app` has `HostRuntime` (`host.go`) and `ProfileRuntime` (`profile.go`); `App` embeds both and the default
+profile is opened through `tenancy.Registry` and held for the life of the hub. Only the default scope opens, and the on-disk layout is unchanged. Devices, hosts and
+their modules are still built on the profile bus until the instance store (H2c).
+
 Rules: a profile that does not exist is `404` (only `POST /v1/profiles` creates one); a runtime with an open request, SSE stream, channel socket or running mission is not idle; the header never reaches
 another user; `client` tokens are bound to user and profile in rollout step (d); every route is classified host, profile, instance or public in the `routes_scope` golden.
 The field-by-field table (with the ambiguous ones, such as `inkmodule`, `hostLink`, `share`, `agentRefs`) is in INK-69.
