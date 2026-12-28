@@ -1,0 +1,168 @@
+package tenancy_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
+)
+
+type fakeRuntime struct {
+	scope  tenancy.Scope
+	closed atomic.Int32
+}
+
+func (f *fakeRuntime) Close() error { f.closed.Add(1); return nil }
+
+func newRegistry(opens *atomic.Int32, now func() time.Time) *tenancy.Registry[*fakeRuntime] {
+	return tenancy.NewRegistry(func(_ context.Context, s tenancy.Scope) (*fakeRuntime, error) {
+		opens.Add(1)
+
+		return &fakeRuntime{scope: s}, nil
+	}, tenancy.WithClock(now))
+}
+
+func TestRegistry_OpensOncePerScopeUnderConcurrency(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	reg := newRegistry(&opens, time.Now)
+	scope := tenancy.DefaultScope()
+
+	var wg sync.WaitGroup
+
+	for range 32 {
+		wg.Go(func() {
+			rt, release, err := reg.Acquire(t.Context(), scope)
+			if err != nil || rt.scope != scope {
+				t.Errorf("acquire: %v %+v", err, rt)
+			}
+
+			release()
+		})
+	}
+
+	wg.Wait()
+
+	if opens.Load() != 1 {
+		t.Fatalf("opened %d times, want 1", opens.Load())
+	}
+}
+
+func TestRegistry_ScopesAreIsolated(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	reg := newRegistry(&opens, time.Now)
+	a, ra, _ := reg.Acquire(t.Context(), tenancy.Scope{User: "u", Profile: "a"})
+	b, rb, _ := reg.Acquire(t.Context(), tenancy.Scope{User: "u", Profile: "b"})
+
+	defer ra()
+	defer rb()
+
+	if a == b || opens.Load() != 2 {
+		t.Fatalf("profiles share a runtime or opened %d", opens.Load())
+	}
+}
+
+func TestRegistry_InvalidScopeIsNotOpened(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	reg := newRegistry(&opens, time.Now)
+
+	_, _, err := reg.Acquire(t.Context(), tenancy.Scope{User: "u", Profile: ".."})
+	if !errors.Is(err, tenancy.ErrInvalidScope) || opens.Load() != 0 {
+		t.Fatalf("err %v opens %d", err, opens.Load())
+	}
+}
+
+func TestRegistry_FailedOpenIsRetried(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int32
+
+	reg := tenancy.NewRegistry(func(_ context.Context, s tenancy.Scope) (*fakeRuntime, error) {
+		if calls.Add(1) == 1 {
+			return nil, errors.New("disk")
+		}
+
+		return &fakeRuntime{scope: s}, nil
+	})
+
+	if _, _, err := reg.Acquire(t.Context(), tenancy.DefaultScope()); err == nil {
+		t.Fatal("want first open to fail")
+	}
+
+	rt, release, err := reg.Acquire(t.Context(), tenancy.DefaultScope())
+	if err != nil || rt == nil {
+		t.Fatalf("second acquire: %v", err)
+	}
+
+	release()
+}
+
+func TestRegistry_CloseIdleSkipsRuntimesInUse(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	clock := time.Unix(0, 0)
+	reg := newRegistry(&opens, func() time.Time { return clock })
+
+	busy, releaseBusy, _ := reg.Acquire(t.Context(), tenancy.Scope{User: "u", Profile: "busy"})
+	idle, releaseIdle, _ := reg.Acquire(t.Context(), tenancy.Scope{User: "u", Profile: "idle"})
+
+	releaseIdle()
+
+	clock = clock.Add(time.Hour)
+
+	if n, err := reg.CloseIdle(time.Minute); n != 1 || err != nil {
+		t.Fatalf("closed %d err %v, want 1", n, err)
+	}
+
+	if idle.closed.Load() != 1 || busy.closed.Load() != 0 {
+		t.Fatalf("idle closed %d busy closed %d", idle.closed.Load(), busy.closed.Load())
+	}
+
+	releaseBusy()
+
+	// An idle one reopens on next use.
+	if _, rel, _ := reg.Acquire(t.Context(), tenancy.Scope{User: "u", Profile: "idle"}); rel != nil {
+		rel()
+	}
+
+	if opens.Load() != 3 {
+		t.Fatalf("opens %d, want 3", opens.Load())
+	}
+}
+
+func TestRegistry_CloseClosesAllAndRefusesNewWork(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	reg := newRegistry(&opens, time.Now)
+	rt, release, _ := reg.Acquire(t.Context(), tenancy.DefaultScope())
+
+	release()
+
+	if err := reg.Close(); err != nil || rt.closed.Load() != 1 {
+		t.Fatalf("close: %v closed %d", err, rt.closed.Load())
+	}
+
+	if err := reg.Close(); err != nil || rt.closed.Load() != 1 {
+		t.Fatalf("second close must be a no-op: %v closed %d", err, rt.closed.Load())
+	}
+
+	if _, _, err := reg.Acquire(t.Context(), tenancy.DefaultScope()); !errors.Is(err, tenancy.ErrRegistryClosed) {
+		t.Fatalf("err %v, want ErrRegistryClosed", err)
+	}
+}

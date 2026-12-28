@@ -10,7 +10,11 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/tenancy"
 )
 
-const ownerName = "owner"
+const (
+	ownerName    = "owner"
+	romeCampaign = "rome-campaign"
+	annaName     = "anna"
+)
 
 func TestScope_Validate(t *testing.T) {
 	t.Parallel()
@@ -20,7 +24,7 @@ func TestScope_Validate(t *testing.T) {
 		scope tenancy.Scope
 		ok    bool
 	}{
-		{"valid", tenancy.Scope{User: ownerName, Profile: "rome-campaign"}, true},
+		{"valid", tenancy.Scope{User: ownerName, Profile: romeCampaign}, true},
 		{"digits first", tenancy.Scope{User: "1st", Profile: "p1"}, true},
 		{"empty user", tenancy.Scope{Profile: "p"}, false},
 		{"empty profile", tenancy.Scope{User: "u"}, false},
@@ -52,14 +56,14 @@ func TestScope_DirLayout(t *testing.T) {
 	t.Parallel()
 
 	data := filepath.Join(t.TempDir(), "data")
-	scope := tenancy.Scope{User: ownerName, Profile: "rome-campaign"}
+	scope := tenancy.Scope{User: ownerName, Profile: romeCampaign}
 
 	dir, err := scope.Dir(data)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if want := filepath.Join(data, "users", ownerName, "profiles", "rome-campaign"); dir != want {
+	if want := filepath.Join(data, "users", ownerName, "profiles", romeCampaign); dir != want {
 		t.Fatalf("Dir = %q, want %q", dir, want)
 	}
 
@@ -81,8 +85,8 @@ func TestScope_Isolation(t *testing.T) {
 	data := t.TempDir()
 	scopes := []tenancy.Scope{
 		{User: ownerName, Profile: "rome"},
-		{User: ownerName, Profile: "rome-campaign"},
-		{User: "anna", Profile: "rome"},
+		{User: ownerName, Profile: romeCampaign},
+		{User: annaName, Profile: "rome"},
 	}
 
 	var dirs []string
