@@ -94,9 +94,28 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
 - **A (recommended):** no; the single writer and per-profile registry cover our need.
 - B: yes, 2 days: one profile as a grain on `automanaged` with two local nodes, to measure the cost.
 
+### Q4. Where do the session channel's events live? (security-relevant: what replays to a device)
+- **A (recommended, followed):** a log of its own per profile, `<data>/users/<user>/profiles/<profile>/session/events.jsonl`, written with the `eventlog` package (same envelope, ULID ids). Nothing new enters the project logs, the bus replay or `event.schema.json`.
+- B: the project logs. Then every channel event type needs an entry in `event.schema.json` and replays into the bus at start.
+- C: bridge the domain events (missions, inbox) to the channel now. That needs a per-event authorisation rule (what a `client` device may see) and is the next work item.
+
+### Q5. Which command is wired first? (the spec named none)
+- **A (recommended, followed):** `note.add` with payload `{"text": 1..2000 characters}` and the event `note_added`. It is real (decided by the pure `decide`, ordered, versioned, appended and replayed) but touches no mission, no host file and no launch route, so a `client` token gains nothing it was refused by ADR 0068.
+- B: a mission command. Refused for now: ADR 0068 gives `client` tokens 403 on missions and host files.
+
+### Q6. On which route sets is `/v1/session` served?
+- **A (recommended, followed):** the remote listener (bearer required) and `web.sock` (private Unix socket, mode 0600, the shell's own channel). Never on the loopback TCP `web` listener, which has no per-device token.
+- B: remote listener only.
+
+### Q7. How is an oversize frame answered?
+- **A (recommended, followed):** the application limit is 64 KiB: a larger frame gets `bye too_large`. The library limit is 256 KiB; a frame beyond it cannot be read, so the library closes with WebSocket status 1009 (reason `too_large`) and no `bye` frame.
+- B: only the library limit and close 1009 for all sizes (no `bye`).
+
 ### Answers (owner, in chat, 2026-12-28)
 
 Q1: several devices on one profile at once (A). Q2 A: revisit the cluster when a second hub node for one instance is wanted or when per-profile concurrency on one hub is a measured bottleneck. Q3 A: no Proto.Actor spike in the hub; the own activation layer and the WebSocket channel are enough for now.
+
+Q4 to Q7 (2026-12-28, agent, endpoint work): the recommended option was followed in each case and awaits the owner's confirmation.
 
 ## Plan
 
@@ -134,3 +153,10 @@ Q1: several devices on one profile at once (A). Q2 A: revisit the cluster when a
 - 2026-12-28 — the owner decided to use WebSocket from the start ("od razu użyj WebSocket"). ADR 0067 was renamed to "A WebSocket session channel between client and hub, and no Proto.Actor cluster now"; Option E added; REST stays HTTP; the UI keeps SSE through the shell at first. INK-55 Q4 (resume) is now answered over the channel as well.
 - 2026-12-28 — the owner answered Q2 and Q3 in chat as recommended (revisit triggers as in ADR 0067; no Proto.Actor spike). All three Clarify questions are answered.
 - 2026-12-28 — implementation started on branch `feat/ink-68-session-channel` (worktree `agentink-ink68`). Plan step 4 done: `contracts/session/v1/message.schema.json` with 8 valid and 6 invalid examples (`378da77`, `e0b16c6`). Plan step 7 core done: `internal/platform/activation` (mailbox, expected version, fan-out, replay, slow-consumer drop) with tests under `-race`. Still open: hub endpoint `/v1/session` (needs INK-55 device tokens), client channel, wiring the decider and the event log to the activation.
+- 2026-12-28 — endpoint work started on branch `feat/ink-68-session-endpoint` (worktree `agentink-ink68-endpoint`). Plan: new package
+  `internal/platform/session` holds the hub side of the channel: `Hub` (registry of one activation per scope through
+  `tenancy.Registry`, an `eventlog`-backed `activation.Log` with a replay window, the pure `note.add` decider, the WebSocket
+  handler, shutdown), mounted by `App` on `RemoteHandler` (behind `Bearer` and `tenancy.Middleware`) and on `ShellHandler`, and run as
+  a managed `lifecycleUnit` in `cmd/agentinkd`. Dependency `github.com/coder/websocket` v1.8.14 (ISC licence, already named in ADR 0067).
+  Clarify Q4 to Q7 recorded. `httpapi`'s response wrapper gains `Hijack` so an upgrade can pass through `LogAccess` and `RecoverPanic`.
+

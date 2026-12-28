@@ -23,3 +23,21 @@ See also the diagram `profile-activation-with-several-devices` (INK-68): PC, tab
 | Codex | one app-server, JSON-RPC over stdio, WebSocket and Unix socket; auth required off loopback; replay after resume; pairing and revoke |
 | Orca | one runtime, many views; private network first; an end-to-end encrypted relay for phones |
 | Claude Code | `claude remote-control` serves a session to mobile apps and other devices (changelog only; source not public) |
+
+## Hub endpoint (INK-68, hub side)
+
+`GET /v1/session` is served by `internal/platform/session` and mounted by `App` on the remote listener (behind the `Bearer`
+middleware and `tenancy.Middleware`) and on `web.sock`; never on the loopback TCP `web` listener.
+
+| Topic | Rule |
+|---|---|
+| Auth | the bearer token of a `client` device from the `Authorization` header only; a token in the URL is ignored (401); readers, revoked and unknown tokens get 401 before the upgrade |
+| Origin | a browser `Origin` must equal the Host or match `HTTPAllowedHosts`; native clients send none |
+| Subprotocol | `agentink.v1` is required, otherwise the hub closes with a protocol error |
+| First frame | `hello` within 10 s, validated against `contracts/session/v1/message.schema.json`; its `profile` must equal the profile of the request scope (header `X-AgentInk-Profile`, default profile today) |
+| Scope | one activation per `tenancy.Scope` from `tenancy.Registry`; its log is `<data>/users/<user>/profiles/<profile>/session/events.jsonl` |
+| Replay | `none` (no cursor), `from_cursor` (cursor inside the replay window), `refetch` (cursor unknown or older than the window) |
+| Commands | `note.add` is the first real command; ordered by the mailbox, `expected_version` mismatch is a `conflict` ack |
+| Limits | frame limit 64 KiB (`bye too_large`), library hard limit 256 KiB (close 1009); heartbeat `ping` every 15 s, a silent peer is closed after 45 s; bounded outbound queue, a slow device gets `bye slow_consumer` and resumes from its cursor |
+| Revocation | `App.OnDeviceRevoked` closes the device's sockets with `bye revoked`; the request context of `Bearer` is cancelled as well |
+| Shutdown | the hub is a managed lifecycle unit: stop sends `bye shutdown` to every socket, waits for them and closes the activations and their logs (`Close` is idempotent) |
