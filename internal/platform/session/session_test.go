@@ -233,7 +233,7 @@ func TestSession_SlowDeviceGetsByeSlowConsumer(t *testing.T) {
 
 	r := newRig(t, func(c *sessionConfig) { c.SubscriberBuffer = 2; c.WriteTimeout = time.Minute }, tinyBuffers)
 
-	slow, _ := r.open(tokIpad, "ipad", "")
+	slow, _ := r.openWith(dialOpts{token: tokIpad, client: tinyClient()}, "ipad", "")
 	fast, _ := r.open(tokPC, "pc", "")
 
 	long := strings.Repeat("a", 1900)

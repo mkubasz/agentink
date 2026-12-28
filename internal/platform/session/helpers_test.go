@@ -314,7 +314,13 @@ func hello(device, profile, cursor string) map[string]any {
 func (r *rig) open(token, device, cursor string) (*peer, frame) {
 	r.t.Helper()
 
-	c, status, err := r.dial(dialOpts{token: token})
+	return r.openWith(dialOpts{token: token}, device, cursor)
+}
+
+func (r *rig) openWith(o dialOpts, device, cursor string) (*peer, frame) {
+	r.t.Helper()
+
+	c, status, err := r.dial(o)
 	if err != nil {
 		r.t.Fatalf("dial %s: %v (status %d)", device, err, status)
 	}
@@ -384,6 +390,17 @@ func (l tinyListener) Accept() (net.Conn, error) {
 	return c, err
 }
 
+// tinyClient is an HTTP client whose sockets hold almost nothing, set before the connect.
+func tinyClient() *http.Client {
+	d := &net.Dialer{Control: func(_, _ string, rc syscall.RawConn) error {
+		return rc.Control(func(fd uintptr) {
+			_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF, 2048)
+		})
+	}}
+
+	return &http.Client{Transport: &http.Transport{DialContext: d.DialContext}}
+}
+
 func shrink(c net.Conn) {
 	tc, ok := c.(*net.TCPConn)
 	if !ok {
@@ -397,7 +414,6 @@ func shrink(c net.Conn) {
 
 	_ = raw.Control(func(fd uintptr) {
 		_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_SNDBUF, 2048)
-		_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF, 2048)
 	})
 }
 

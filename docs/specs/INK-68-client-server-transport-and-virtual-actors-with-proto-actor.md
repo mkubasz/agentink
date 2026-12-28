@@ -159,4 +159,15 @@ Q4 to Q7 (2026-12-28, agent, endpoint work): the recommended option was followed
   handler, shutdown), mounted by `App` on `RemoteHandler` (behind `Bearer` and `tenancy.Middleware`) and on `ShellHandler`, and run as
   a managed `lifecycleUnit` in `cmd/agentinkd`. Dependency `github.com/coder/websocket` v1.8.14 (ISC licence, already named in ADR 0067).
   Clarify Q4 to Q7 recorded. `httpapi`'s response wrapper gains `Hijack` so an upgrade can pass through `LogAccess` and `RecoverPanic`.
+- 2026-12-28 — hub endpoint done (plan steps 5 and 7 on the hub side; gate rows G5 and G6 hub side). Commits on `feat/ink-68-session-endpoint`:
+  `fix(tenancy)` (a data race in `Registry.Acquire` found by the first `-race` run of the channel: a caller that gave up read the opener's
+  error), `feat(httpapi)` (the response wrappers now pass `Hijack`; `IsLocalSocket`), `feat(session)` (the package), and the wiring in
+  `App` (`RemoteHandler` and `ShellHandler` serve `GET /v1/session`, `App.SessionHub`, hub closed in `App.Close`) and `cmd/agentinkd`
+  (`sessionHubUnit`, a managed lifecycle unit). Tests: two devices on one profile (ordered commands, conflict on a stale version, replay
+  after reconnect, refetch for a cursor outside the window or unknown), upgrade refused without a token, with a wrong, revoked or reader
+  token, with the token only in the URL, and with an unlisted Origin; an open socket gets `bye revoked` when its device is revoked
+  (also through the real device registry in `internal/app`); `bye too_large`, close 1009, `bye slow_consumer`, `bye shutdown`,
+  heartbeat; the token never appears in the log. Not done: the client core (plan step 6), a bridge from domain events (missions,
+  inbox) to the channel (Clarify Q4 C), an idle sweeper for activations (`Registry.CloseIdle` is not called yet), a per-user token
+  (ADR 0064 says later), and mounting on the loopback `web` listener (refused on purpose, Clarify Q6).
 

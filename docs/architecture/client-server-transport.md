@@ -1,6 +1,6 @@
 # Client-server transport
 
-Status: proposed (INK-68, [ADR 0067](../adr/0067-a-websocket-session-channel-between-client-and-hub-and-no-proto-actor-cluster-now.md)).
+Status: hub endpoint implemented, client core open (INK-68, [ADR 0067](../adr/0067-a-websocket-session-channel-between-client-and-hub-and-no-proto-actor-cluster-now.md)).
 
 Between the client core (Go in the Wails shell; Kotlin only for device bridges) and the hub there is a **WebSocket session channel** (`/v1/session`); the REST routes stay HTTP, and the web UI keeps loopback HTTP and SSE to the shell at first.
 The two diagrams in `diagrams/` show the options (`client-server-transport-options`) and how virtual actors would map onto AgentInk

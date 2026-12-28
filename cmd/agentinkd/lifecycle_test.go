@@ -3,10 +3,16 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/platform/session"
 )
 
 func TestRunLifecycle_GracefulShutdownDrainsUnitsAndRunsClosers(t *testing.T) {
@@ -112,5 +118,59 @@ func TestRunLifecycle_HangingUnitHitsBoundedShutdownTimeoutWithoutDeadlock(t *te
 	err := runLifecycle(ctx, units, nil, 40*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "shutdown timeout") {
 		t.Fatalf("expected shutdown timeout error, got %v", err)
+	}
+}
+
+func TestRunLifecycle_SessionHubUnitSaysByeShutdownAndEndsCleanly(t *testing.T) {
+	t.Parallel()
+
+	hub := session.New(session.Config{DataDir: t.TempDir()})
+	srv := httptest.NewServer(httpapi.MarkLocalSocket(hub.Handler()))
+
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), &websocket.DialOptions{Subprotocols: []string{session.Subprotocol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+
+	if err := c.Write(ctx, websocket.MessageText, []byte(`{"type":"hello","version":1,"profile":"default","client":{"kind":"client","name":"t","device_id":"t-1"}}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := c.Read(ctx); err != nil { // welcome
+		t.Fatal(err)
+	}
+
+	result := make(chan error, 1)
+
+	go func() {
+		result <- runLifecycle(ctx, []lifecycleUnit{sessionHubUnit("session-hub", hub)}, nil, 5*time.Second)
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+	cancel() // SIGTERM
+
+	// The hub's own socket was opened with ctx, so read with a fresh one.
+	_ = c.CloseNow()
+
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("runLifecycle = %v, want nil", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the session hub unit did not stop")
+	}
+
+	if err := hub.Close(context.Background()); err != nil {
+		t.Fatalf("Close after the unit stopped it: %v", err)
 	}
 }

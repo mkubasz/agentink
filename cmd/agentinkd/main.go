@@ -471,7 +471,7 @@ func bindRemoteLine(ctx context.Context, cfg config.Config, a *app.App, stdout i
 }
 
 func serveAll(ctx context.Context, listeners []boundListener, a *app.App, logger *slog.Logger, stderr io.Writer) int {
-	units := make([]lifecycleUnit, 0, len(listeners)+2)
+	units := make([]lifecycleUnit, 0, len(listeners)+3)
 	for _, bl := range listeners {
 		if bl.host != nil {
 			units = append(units, hostLinkUnit(bl.name, bl.ln, bl.host))
@@ -481,6 +481,8 @@ func serveAll(ctx context.Context, listeners []boundListener, a *app.App, logger
 
 		units = append(units, httpServerUnit(ctx, bl.name, bl.ln, bl.handler, logger))
 	}
+
+	units = append(units, sessionHubUnit("session-hub", a.SessionHub()))
 
 	if a.HasWatchers() {
 		units = append(units, watchWorkerUnit(ctx, "sync-watch", a.Watch))
