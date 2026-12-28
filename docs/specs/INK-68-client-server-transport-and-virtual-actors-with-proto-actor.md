@@ -38,7 +38,12 @@ take the *ideas* that fit (identity-addressed activations per profile) inside th
 | F7 | **We already decided the opposite of placement transparency.** ADR 0065 gives a profile one explicit *home* and moves it only by export and import. A cluster's value is to hide where an actor lives. | ADR 0065 |
 | F8 | **Protobuf and gRPC were declined for contracts** (ADR 0008, JSON Schema, hand-written types); gRPC is proposed only between host daemon and hub (ADR 0022, INK-19). The web UI speaks HTTP and SSE (234 routes) and a WebView cannot speak native gRPC (needs gRPC-web). | ADR 0008, 0022; `internal/platform/api` |
 | F9 | **Wire compatibility Kotlin 2020 to Go today was not checked** (the proto comparison failed on a path glob). It is irrelevant given F1 and F5, but it is not established either way. | not checked |
-| F10 | **How Claude Desktop and Claude Code behave in remote mode** is general knowledge here (a thin client; the session runs on the remote machine; an authenticated, resumable stream), not read from their sources in this session. | not verified |
+| F10 | **Claude Code's source is not public.** `anthropics/claude-code` holds plugins, examples and a changelog, no CLI source. The changelog shows a `claude remote-control` mode: a terminal session served to the Claude mobile apps, prompts that reach "your other devices", sessions that survive or fail after the computer sleeps, replies streamed as written. That is evidence of the behaviour, not of the design. | `claude-code/CHANGELOG.md` |
+| F11 | **Codex is one authoritative runtime with typed JSON-RPC over three transports.** `codex-app-server` speaks stdio, WebSocket and a Unix socket; the CLI, TUI and exec share one in-process client. A non-loopback WebSocket listener **refuses to start without auth** (`--ws-auth capability-token` or `signed-bearer-token`, token stored as a SHA-256). A "remote control" module makes the host enrol itself and dial out to a service, with pairing, a list of paired clients and revoke. After `thread/resume` the server replays the unfinished items of the turn (best effort, latest 20,000 characters of command output); pending approvals are replayed to a reconnecting client. | `codex-rs/app-server*`, `app-server-transport`, `websocket-auth`, `README.md` of app-server |
+| F12 | **Orca is one runtime, many views.** `OrcaRuntimeService` owns projects, terminals and agents; it runs inside Electron or as the headless `orcad`. The desktop, the web client and the CLI call it over WebSocket, and the web client is the same UI with `window.api` reimplemented over the runtime connection, as our shell proxies `/v1`. The recommended remote path is a private network (Tailscale or LAN); a relay with end-to-end encryption (`mobile-relay-e2ee`) pairs a phone with a host through outbound sockets. | `orca/docs/ARCHITECTURE.md`, `remote-servers.mdx`, `src/main/runtime/mobile-cloud-relay` |
+| F13 | **Neither product uses a distributed actor framework.** Both keep one authoritative process per machine, address work by id (thread, session), order commands through that process, and give each client a replay of what it missed. This is the actor idea without the framework. | F11, F12 |
+| F14 | **Other Go frameworks (documentation only, nothing built).** GoAkt: actors with protobuf messages, cluster mode, TLS between nodes with a shared CA, pub/sub topics, supervision; whether it has virtual actors was not confirmed. Hollywood: a fast in-process engine for game servers, with an event stream and supervision; remoting and cluster were not confirmed. | Context7 docs of both |
+| F15 | **The need is several devices on one profile at once** (owner, 2026-12-28). With one home per profile (ADR 0065) this means several clients attached to one authoritative activation, not several writers. Two devices editing offline and merging later is a different, harder problem (merge of two event logs) and is not covered here. | owner message; ADR 0065 |
 
 ## Options
 
@@ -46,13 +51,16 @@ take the *ideas* that fit (identity-addressed activations per profile) inside th
 |---|---|---|
 | A. HTTP/JSON + SSE (today) | Per-device tokens, TLS, SSE event ids and a replay window (INK-55 Q3, Q4) | Fits the web UI, ADR 0008, 0058 and 0065; no new dependency; work is already planned |
 | B. gRPC streams, typed protobuf | One bidirectional stream between client core and hub, no actor framework | Better typing and resume, but a second description language, 234 routes to translate and gRPC-web for the UI; benefit small while the shell proxies HTTP anyway |
+| D. Own minimal activations (recommended) | Per-profile and per-mission activation in the hub: one mailbox, ordered commands with an expected version, fan-out to N devices with per-device replay from `events.jsonl` | Fits the single writer, the decider and the event log; no dependency; same shape as Codex and Orca; swappable for a framework later |
 | C. Proto.Actor cluster, virtual actors | Profiles, missions and sessions as grains; clients join as cluster clients | Strong server-side idea, weak fit: shared secret gives full authority (F3), state is pinned (F6), no Kotlin cluster (F1), conflicts with ADR 0065 (F7) |
 
 ## What
 
 1. Record the decision of ADR 0067: **A now**, with revisit triggers for B and C.
-2. Take the useful part of the proposal into the hub without a framework: identity-addressed **activations** with one mailbox per
-   profile and per mission, on the per-profile runtime registry (ADR 0064); order guaranteed by the single writer.
+2. Build the useful part ourselves, small: identity-addressed **activations** with one mailbox per profile and per mission on the
+   per-profile runtime registry (ADR 0064); commands carry an expected version and go through the pure `decide` function;
+   events fan out to every attached device with a per-device cursor, and a reconnecting device replays from `events.jsonl`
+   (ids as cursors). The code sits behind a port so that GoAkt, Hollywood or Proto.Actor can replace it if the triggers fire.
 3. Write down what a later Proto.Actor adoption would need: authentication per user and profile on top of the cluster
    secret, TLS or mTLS on every link, state that can move, and a Kotlin or Swift story for tablets (or a Go core there).
 4. Keep both libraries' clones as read-only references beside the repository; nothing from them enters this repository.
@@ -71,7 +79,7 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
 ## Clarify
 
 ### Q1. What is the problem the proposal should solve first?
-- **A (recommended):** a reliable remote mode for tablets and desktop: reconnect, replay, several devices on one profile (this is A, INK-55).
+- **A (recommended, chosen by the owner 2026-12-28):** a reliable remote mode with the same profile live on several devices at once (PC and tablet): reconnect, replay, ordered commands.
 - B: a typed wire contract between client and hub (B).
 - C: several hub nodes with automatic placement (C); only with a multi-node plan, which is not on the roadmap.
 
@@ -89,16 +97,18 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
 1. Write ADR 0067 and the architecture note `client-server-transport.md`; add the two diagrams to the canvas.
 2. INK-55 carries the real work for Option A (tokens, TLS, SSE ids and replay).
 3. In the INK-66 plan step for the per-profile runtime registry, state the activation and mailbox rule from What 2.
-4. If the owner chooses Q3-B, add a spike spec with its own gate; otherwise close this spec as a decision record.
+4. Design the activation layer (port, mailbox, expected version, fan-out, replay) in its own plan step; test with two simulated devices and a reconnect.
+5. If the owner chooses Q3-B, add a spike spec with its own gate; otherwise close this spec as a decision record.
 
 ## Gate rows
 
 | Row | Check |
 |---|---|
-| G1 | Findings cite the clones or the probe; F9 and F10 stay marked as not checked |
+| G1 | Findings cite the clones or the probe; F9 stays marked as not checked |
 | G2 | The footprint probe is reproducible from the Log (module, commands, numbers) |
 | G3 | ADR 0067 states the decision, the alternatives and the revisit triggers |
-| G4 | Both diagrams exist as `.mmd` and `.excalidraw` and are merged into `docs/summary/Agentink-Diagrams.excalidraw` |
+| G4 | The three diagrams exist as `.mmd` and `.excalidraw` and are merged into `docs/summary/Agentink-Diagrams.excalidraw` |
+| G5 | A test with two simulated devices on one profile shows ordered commands, a conflict on a stale expected version, and replay after reconnect |
 
 ## Log
 
@@ -107,3 +117,7 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
   `cluster`, `cluster/identitylookup/disthash` and `remote` with a `replace` to the clone; `go list -deps` gave 283 packages, none
   from Consul, etcd, Kubernetes, Couchbase or ZooKeeper; `GOOS=linux GOARCH=arm64`, `GOOS=android GOARCH=arm64` built with `CGO_ENABLED=0`
   (linux/arm64 about 19.9 MB, empty program); `GOOS=ios` needs cgo. No code of the clones was copied or run.
+- 2026-12-28 — the owner added: a profile may run in parallel on a PC and a tablet, so an actor model (as in games) is wanted; an own
+  implementation or another framework are both acceptable. Cloned read-only beside the repository: `../codex` (openai/codex, Apache-2.0),
+  `../orca` (stablyai/orca, MIT), `../claude-code` (anthropics/claude-code, no licence, no CLI source: read for its changelog only,
+  nothing copied). Findings F10 to F15 added; Option D (own minimal activations) is the recommendation.

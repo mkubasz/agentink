@@ -1,0 +1,9 @@
+flowchart LR
+  pc["PC shell"] -->|command| act["Profile activation: one mailbox, ordered commands"]
+  tab["Tablet shell"] -->|command| act
+  other["Another device"] -->|command| act
+  act -->|append| log["events.jsonl: durable, ids as cursors"]
+  act -->|events| fan["Fan-out: per-device cursor, replay window"]
+  fan -.-> pc
+  fan -.-> tab
+  fan -.-> other

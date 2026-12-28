@@ -30,6 +30,7 @@ open them and move boxes freely.
 | Where a profile lives: hub or local core (INK-66) | [mmd](profile-home-hub-or-local-core.mmd) | [excalidraw](profile-home-hub-or-local-core.excalidraw) | - |
 | Client-server transport options (INK-68) | [mmd](client-server-transport-options.mmd) | [excalidraw](client-server-transport-options.excalidraw) | - |
 | Virtual actors mapped onto AgentInk (INK-68) | [mmd](virtual-actors-mapped-onto-agentink.mmd) | [excalidraw](virtual-actors-mapped-onto-agentink.excalidraw) | - |
+| One profile on several devices (INK-68) | [mmd](profile-activation-with-several-devices.mmd) | [excalidraw](profile-activation-with-several-devices.excalidraw) | - |
 | Client code layers (INK-64) | [mmd](client-code-layers.mmd) | [excalidraw](client-code-layers.excalidraw) | - |
 | One hub readiness contract (INK-64) | [mmd](hub-readiness-contract.mmd) | [excalidraw](hub-readiness-contract.excalidraw) | - |
 | Wails platform layers (INK-64) | [mmd](wails-platform-layers.mmd) | [excalidraw](wails-platform-layers.excalidraw) | - |
