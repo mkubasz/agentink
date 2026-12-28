@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mkubasz/agentink/internal/agents/deleteactivity"
 	"github.com/mkubasz/agentink/internal/agents/deliveranswer"
@@ -59,6 +60,7 @@ import (
 	"github.com/mkubasz/agentink/internal/platform/eventlog"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
 	"github.com/mkubasz/agentink/internal/platform/outbox"
+	"github.com/mkubasz/agentink/internal/platform/session"
 	"github.com/mkubasz/agentink/internal/platform/webdav"
 	projdomain "github.com/mkubasz/agentink/internal/projects/domain"
 	projectsmodule "github.com/mkubasz/agentink/internal/projects/module"
@@ -151,6 +153,8 @@ type App struct {
 	closeOnce        sync.Once
 	bearerMu         sync.Mutex
 	bearer           *httpapi.Bearer
+	sessionsMu       sync.Mutex
+	sessions         *session.Hub
 	closeErr         error
 }
 
@@ -838,13 +842,15 @@ func (a *App) WebHandler() http.Handler {
 // to the CLI. There is no Host check (a Unix peer sends none that matters) and the
 // launch guard accepts the socket as local (INK-54, ADR 0057).
 func (a *App) ShellHandler() http.Handler {
-	return httpapi.MarkLocalSocket(httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.webRoutes())))
+	return httpapi.MarkLocalSocket(httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, a.withSession(a.webRoutes()))))
 }
 
 // RemoteHandler is the authenticated remote listener's handler (INK-55, ADR 0068): the route
 // set of web.sock behind `Authorization: Bearer <client token>`, which every request needs,
 // loopback peers included. Its requests are marked remote, so the launch guard refuses them.
 func (a *App) RemoteHandler() http.Handler {
+	sessions := a.SessionHub() // before the bearer: its revocation hook is registered first
+
 	a.bearerMu.Lock()
 	if a.bearer == nil {
 		a.bearer = httpapi.NewBearer(a.devices)
@@ -853,7 +859,44 @@ func (a *App) RemoteHandler() http.Handler {
 	bearer := a.bearer
 	a.bearerMu.Unlock()
 
-	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, bearer.Wrap(a.webRoutes())))
+	return httpapi.RecoverPanic(a.logger, httpapi.LogAccess(a.logger, bearer.Wrap(withSessionRoute(sessions, a.webRoutes()))))
+}
+
+// SessionHub is the hub of the WebSocket session channel (INK-68, ADR 0067), created on first
+// use. It is served on the remote listener and on web.sock, never on the loopback web listener,
+// and runs as a managed lifecycle unit of agentinkd.
+func (a *App) SessionHub() *session.Hub {
+	a.sessionsMu.Lock()
+	defer a.sessionsMu.Unlock()
+
+	if a.sessions == nil {
+		a.sessions = session.New(session.Config{
+			DataDir: a.cfg.DataDir, OriginPatterns: a.cfg.HTTPAllowedHosts, Logger: a.logger, OnRevoked: a.OnDeviceRevoked,
+			Answerer: channelAnswerer{confirm: a.inboxModule.Confirm()},
+		})
+	}
+
+	return a.sessions
+}
+
+func (a *App) withSession(next http.Handler) http.Handler {
+	return withSessionRoute(a.SessionHub(), next)
+}
+
+// withSessionRoute serves GET /v1/session from the hub and everything else from next. The
+// route is not in the shared mux, so no listener gets it by accident.
+func withSessionRoute(hub *session.Hub, next http.Handler) http.Handler {
+	sessionHandler := hub.Handler()
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/session" {
+			sessionHandler.ServeHTTP(w, r)
+
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 // ActiveClientTokens counts the client devices that can still sign in to the remote listener.
@@ -885,6 +928,8 @@ func (a *App) Bus() *bus.Bus { return a.bus }
 // DataDir is where the daemon keeps its logs and pages.
 func (a *App) DataDir() string { return a.cfg.DataDir }
 
+const sessionCloseTimeout = 10 * time.Second
+
 // Close drains background workers, stops live event streams, and releases DuckDB
 // and the store. Close is idempotent via sync.Once and returns all errors joined.
 func (a *App) Close() error {
@@ -900,6 +945,17 @@ func (a *App) Close() error {
 		a.bearerMu.Unlock()
 
 		var errs []error
+
+		a.sessionsMu.Lock()
+		hub := a.sessions
+		a.sessionsMu.Unlock()
+
+		if hub != nil { // idempotent: agentinkd already stopped it as a lifecycle unit
+			ctx, cancel := context.WithTimeout(context.Background(), sessionCloseTimeout)
+			errs = append(errs, hub.Close(ctx))
+
+			cancel()
+		}
 
 		if err := a.closeWorkers(); err != nil {
 			errs = append(errs, err)

@@ -166,3 +166,62 @@ func TestRegistry_CloseClosesAllAndRefusesNewWork(t *testing.T) {
 		t.Fatalf("err %v, want ErrRegistryClosed", err)
 	}
 }
+
+// A caller that stops waiting while another goroutine still opens the runtime must not
+// race with the opener, and a failed open must not stay cached.
+func TestRegistry_ACallerThatGivesUpWhileTheRuntimeOpensDoesNotRace(t *testing.T) {
+	t.Parallel()
+
+	gate := make(chan struct{})
+	started := make(chan struct{})
+
+	var opens atomic.Int32
+
+	reg := tenancy.NewRegistry(func(context.Context, tenancy.Scope) (*fakeRuntime, error) {
+		if opens.Add(1) == 1 {
+			close(started)
+			<-gate
+
+			return nil, errors.New("disk full")
+		}
+
+		return &fakeRuntime{}, nil
+	})
+
+	scope := tenancy.DefaultScope()
+	opener := make(chan error, 1)
+
+	go func() {
+		_, _, err := reg.Acquire(t.Context(), scope)
+		opener <- err
+	}()
+
+	<-started
+
+	ctx, cancel := context.WithCancel(t.Context())
+	waiter := make(chan error, 1)
+
+	go func() {
+		_, _, err := reg.Acquire(ctx, scope)
+		waiter <- err
+	}()
+
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	close(gate) // the waiter's drop and the opener's write now run side by side
+
+	if err := <-waiter; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiter: %v", err)
+	}
+
+	if err := <-opener; err == nil {
+		t.Fatal("the opener should see the failed open")
+	}
+
+	rt, release, err := reg.Acquire(t.Context(), scope)
+	if err != nil || rt == nil {
+		t.Fatalf("a failed open was cached: %v", err)
+	}
+
+	release()
+}

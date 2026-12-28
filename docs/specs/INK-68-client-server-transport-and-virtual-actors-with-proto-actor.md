@@ -94,9 +94,29 @@ Cloud mode, multi-hub clusters, moving a profile between nodes automatically, a 
 - **A (recommended):** no; the single writer and per-profile registry cover our need.
 - B: yes, 2 days: one profile as a grain on `automanaged` with two local nodes, to measure the cost.
 
+### Q4. Where do the session channel's events live? (security-relevant: what replays to a device) *(owner: A, 2026-12-28)*
+- **A (recommended, followed):** a log of its own per profile, `<data>/users/<user>/profiles/<profile>/session/events.jsonl`, written with the `eventlog` package (same envelope, ULID ids). Nothing new enters the project logs, the bus replay or `event.schema.json`.
+- B: the project logs. Then every channel event type needs an entry in `event.schema.json` and replays into the bus at start.
+- C: bridge the domain events (missions, inbox) to the channel now. That needs a per-event authorisation rule (what a `client` device may see) and is the next work item.
+
+### Q5. Which command is wired first? (the spec named none) *(owner, 2026-12-28: a real domain command, answering an inbox question)*
+- **Followed (owner):** `inbox.answer` with payload `{"question_id", "question_rev", "words"}` (the data of `POST /v1/questions/{id}/answer`). The pure decider checks the shape and makes the event `answer_recorded` (`question_id`, `question_rev`, `seq`; **not the words**, which stay in the project's own log and the inbox, so a replay to a device never carries the answer text). After the decider accepts, and after the expected-version check, an activation *effect* calls the inbox's own `confirmanswer` slice through a port (`session.Answerer`, adapter in `internal/app`); the slice's refusals (unknown, already answered, stale revision, critical question that needs a stamp) become a `rejected` ack and append nothing. The answer text travels as data only (brief section 7).
+- **Permissions (ADR 0068 Q7):** only `inbox.answer` exists over the channel; every other name (mission launch or control, host files, anything unknown) is `rejected` with `command_not_allowed` and never reaches a slice. A critical question needs the owner's stamp and is refused with `stamp_required`.
+- `note.add` is removed: nothing needs it any more; the tests use `inbox.answer` with a fake answerer, and `internal/app` tests use the real slice.
+
+### Q6. On which route sets is `/v1/session` served? *(owner: A, 2026-12-28)*
+- **A (recommended, followed):** the remote listener (bearer required) and `web.sock` (private Unix socket, mode 0600, the shell's own channel). Never on the loopback TCP `web` listener, which has no per-device token.
+- B: remote listener only.
+
+### Q7. How is an oversize frame answered? *(owner: A, 2026-12-28)*
+- **A (recommended, followed):** the application limit is 64 KiB: a larger frame gets `bye too_large`. The library limit is 256 KiB; a frame beyond it cannot be read, so the library closes with WebSocket status 1009 (reason `too_large`) and no `bye` frame.
+- B: only the library limit and close 1009 for all sizes (no `bye`).
+
 ### Answers (owner, in chat, 2026-12-28)
 
 Q1: several devices on one profile at once (A). Q2 A: revisit the cluster when a second hub node for one instance is wanted or when per-profile concurrency on one hub is a measured bottleneck. Q3 A: no Proto.Actor spike in the hub; the own activation layer and the WebSocket channel are enough for now.
+
+Q4 to Q7 (2026-12-28, agent, endpoint work): the recommended option was followed in each case and awaits the owner's confirmation.
 
 ## Plan
 
@@ -134,3 +154,23 @@ Q1: several devices on one profile at once (A). Q2 A: revisit the cluster when a
 - 2026-12-28 — the owner decided to use WebSocket from the start ("od razu użyj WebSocket"). ADR 0067 was renamed to "A WebSocket session channel between client and hub, and no Proto.Actor cluster now"; Option E added; REST stays HTTP; the UI keeps SSE through the shell at first. INK-55 Q4 (resume) is now answered over the channel as well.
 - 2026-12-28 — the owner answered Q2 and Q3 in chat as recommended (revisit triggers as in ADR 0067; no Proto.Actor spike). All three Clarify questions are answered.
 - 2026-12-28 — implementation started on branch `feat/ink-68-session-channel` (worktree `agentink-ink68`). Plan step 4 done: `contracts/session/v1/message.schema.json` with 8 valid and 6 invalid examples (`378da77`, `e0b16c6`). Plan step 7 core done: `internal/platform/activation` (mailbox, expected version, fan-out, replay, slow-consumer drop) with tests under `-race`. Still open: hub endpoint `/v1/session` (needs INK-55 device tokens), client channel, wiring the decider and the event log to the activation.
+- 2026-12-28 — endpoint work started on branch `feat/ink-68-session-endpoint` (worktree `agentink-ink68-endpoint`). Plan: new package
+  `internal/platform/session` holds the hub side of the channel: `Hub` (registry of one activation per scope through
+  `tenancy.Registry`, an `eventlog`-backed `activation.Log` with a replay window, the pure `note.add` decider, the WebSocket
+  handler, shutdown), mounted by `App` on `RemoteHandler` (behind `Bearer` and `tenancy.Middleware`) and on `ShellHandler`, and run as
+  a managed `lifecycleUnit` in `cmd/agentinkd`. Dependency `github.com/coder/websocket` v1.8.14 (ISC licence, already named in ADR 0067).
+  Clarify Q4 to Q7 recorded. `httpapi`'s response wrapper gains `Hijack` so an upgrade can pass through `LogAccess` and `RecoverPanic`.
+- 2026-12-28 — hub endpoint done (plan steps 5 and 7 on the hub side; gate rows G5 and G6 hub side). Commits on `feat/ink-68-session-endpoint`:
+  `fix(tenancy)` (a data race in `Registry.Acquire` found by the first `-race` run of the channel: a caller that gave up read the opener's
+  error), `feat(httpapi)` (the response wrappers now pass `Hijack`; `IsLocalSocket`), `feat(session)` (the package), and the wiring in
+  `App` (`RemoteHandler` and `ShellHandler` serve `GET /v1/session`, `App.SessionHub`, hub closed in `App.Close`) and `cmd/agentinkd`
+  (`sessionHubUnit`, a managed lifecycle unit). Tests: two devices on one profile (ordered commands, conflict on a stale version, replay
+  after reconnect, refetch for a cursor outside the window or unknown), upgrade refused without a token, with a wrong, revoked or reader
+  token, with the token only in the URL, and with an unlisted Origin; an open socket gets `bye revoked` when its device is revoked
+  (also through the real device registry in `internal/app`); `bye too_large`, close 1009, `bye slow_consumer`, `bye shutdown`,
+  heartbeat; the token never appears in the log. Not done: the client core (plan step 6), a bridge from domain events (missions,
+  inbox) to the channel (Clarify Q4 C), an idle sweeper for activations (`Registry.CloseIdle` is not called yet), a per-user token
+  (ADR 0064 says later), and mounting on the loopback `web` listener (refused on purpose, Clarify Q6).
+- 2026-12-28 — the owner answered Clarify Q4 to Q7 in chat: Q4, Q6, Q7 as recommended; **Q5 differs**: the first wired command is a real domain command, not `note.add` (the owner's example was answering an inbox question). That needs a rule for what a `client` token may do over the channel (ADR 0068 Q7: no mission launch or control, no host files) and a decision on the command itself; 
+- 2026-12-28 — Q5 built: `inbox.answer` replaces `note.add`. New `activation.WithEffect` (side effect after the decider accepts and before the append; a refusal appends nothing); `session.Answerer` port and `Refusal`; `confirmanswer` reached from `internal/app` (`channelAnswerer`, actor `channel:<device>`); `Module.Confirm()`. Tests: two devices, one answers, the other gets `answer_recorded` and the replay after a reconnect holds it; a stale version is a conflict that never calls the slice; unknown or already answered question is `rejected` with the slice's code and the version stays; `mission.launch`, `host.read_file` and other names are `command_not_allowed` and never reach the slice; the event never contains the words; in `internal/app` the real slice confirms the question.
+

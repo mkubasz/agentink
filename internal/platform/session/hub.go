@@ -1,0 +1,251 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/mkubasz/agentink/internal/platform/activation"
+	"github.com/mkubasz/agentink/internal/platform/eventlog"
+	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/platform/tenancy"
+)
+
+// Config tunes a [Hub]. Zero values take the defaults.
+type Config struct {
+	// DataDir is the instance's data directory; a profile's session log lives under it
+	// (tenancy.Scope.Dir).
+	DataDir string
+	// OriginPatterns lists the browser origins (host patterns) that may open the channel
+	// besides the hub's own host. A client without an Origin header (a native one) is
+	// always let through; one with an unlisted Origin is refused.
+	OriginPatterns []string
+	Logger         *slog.Logger
+	// Answerer records `inbox.answer` through the inbox slice.
+	Answerer Answerer
+	// OnRevoked registers fn to be called with a device name when that device is revoked,
+	// and returns the function that removes it (App.OnDeviceRevoked).
+	OnRevoked func(fn func(name string)) (cancel func())
+	Now       func() time.Time
+
+	MaxFrame         int           // largest accepted frame, default 64 KiB
+	PingInterval     time.Duration // default 15 s; a peer silent for three intervals is closed
+	HelloTimeout     time.Duration // default 10 s
+	WriteTimeout     time.Duration // default 10 s
+	OutboundQueue    int           // frames waiting for a slow reader, default 64
+	SubscriberBuffer int           // live events a device may lag, default 64
+	ReplayWindow     int           // events behind the head a cursor may be, default 10000
+}
+
+func (c Config) withDefaults() Config {
+	if c.Logger == nil {
+		c.Logger = slog.New(slog.DiscardHandler)
+	}
+
+	if c.Now == nil {
+		c.Now = time.Now
+	}
+
+	c.MaxFrame = orDefault(c.MaxFrame, defaultMaxFrame)
+	c.OutboundQueue = orDefault(c.OutboundQueue, defaultOutboundQueue)
+	c.ReplayWindow = orDefault(c.ReplayWindow, defaultReplayWindow)
+	c.PingInterval = orDefault(c.PingInterval, defaultPingInterval)
+	c.HelloTimeout = orDefault(c.HelloTimeout, defaultHelloTimeout)
+	c.WriteTimeout = orDefault(c.WriteTimeout, defaultWriteTimeout)
+
+	return c
+}
+
+func orDefault[T int | time.Duration](v, def T) T {
+	if v <= 0 {
+		return def
+	}
+
+	return v
+}
+
+// runtime is the open state of one profile: its activation and the log behind it.
+type runtime struct {
+	act *activation.Activation
+	log *fileLog
+}
+
+func (r *runtime) Close() error { return errors.Join(r.act.Close(), r.log.Close()) }
+
+// Hub serves the session channel. One activation per profile scope is opened on first use
+// through a [tenancy.Registry]. It is a managed lifecycle unit: [Hub.Wait] returns once
+// [Hub.Close] began, and Close ends every socket with `bye shutdown`.
+type Hub struct {
+	cfg      Config
+	registry *tenancy.Registry[*runtime]
+	unhook   func()
+
+	mu      sync.Mutex
+	conns   map[*conn]struct{}
+	closed  bool
+	drained chan struct{}
+
+	stopped   chan struct{}
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// New builds a hub. Nothing is opened until a device connects.
+func New(cfg Config) *Hub {
+	cfg = cfg.withDefaults()
+
+	h := &Hub{cfg: cfg, conns: map[*conn]struct{}{}, drained: make(chan struct{}), stopped: make(chan struct{}), unhook: func() {}}
+	h.registry = tenancy.NewRegistry(h.open)
+
+	if cfg.OnRevoked != nil {
+		h.unhook = cfg.OnRevoked(h.revoke)
+	}
+
+	return h
+}
+
+// open builds the runtime of one profile.
+func (h *Hub) open(ctx context.Context, scope tenancy.Scope) (*runtime, error) {
+	dir, err := scope.Dir(h.cfg.DataDir)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // names the scope
+	}
+
+	log, err := openFileLog(filepath.Join(dir, "session", "events.jsonl"), scope.Profile, h.cfg.ReplayWindow)
+	if err != nil {
+		return nil, err
+	}
+
+	last, err := log.lastID()
+	if err != nil {
+		_ = log.Close()
+
+		return nil, err
+	}
+
+	d := &decider{now: h.cfg.Now, last: last}
+
+	act, err := activation.New(ctx, scope.User+"/"+scope.Profile, log, d.decide, activation.WithSubscriberBuffer(orDefault(h.cfg.SubscriberBuffer, 64)), activation.WithEffect(h.effect))
+	if err != nil {
+		_ = log.Close()
+
+		return nil, err //nolint:wrapcheck // names the scope
+	}
+
+	return &runtime{act: act, log: log}, nil
+}
+
+// Handler serves `GET /v1/session`. It must be mounted behind the bearer middleware of the
+// remote listener or on the private Unix socket; anything else is answered 401.
+func (h *Hub) Handler() http.Handler {
+	return tenancy.Middleware(http.HandlerFunc(h.serve))
+}
+
+// Wait blocks until the hub is asked to close.
+func (h *Hub) Wait() { <-h.stopped }
+
+func (h *Hub) isClosed() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return h.closed
+}
+
+func (h *Hub) add(c *conn) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if h.closed {
+		return false
+	}
+
+	h.conns[c] = struct{}{}
+
+	return true
+}
+
+func (h *Hub) remove(c *conn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	delete(h.conns, c)
+
+	if h.closed && len(h.conns) == 0 {
+		select {
+		case <-h.drained:
+		default:
+			close(h.drained)
+		}
+	}
+}
+
+// revoke closes the sockets of a revoked device. It must not block: it only signals.
+func (h *Hub) revoke(name string) {
+	h.mu.Lock()
+	victims := make([]*conn, 0, 2)
+
+	for c := range h.conns {
+		if c.device == name {
+			victims = append(victims, c)
+		}
+	}
+	h.mu.Unlock()
+
+	for _, c := range victims {
+		c.markRevoked()
+	}
+}
+
+// Close ends every socket with `bye shutdown`, waits for them until ctx ends, and closes
+// the activations and their logs. It is idempotent: later calls return the first result.
+func (h *Hub) Close(ctx context.Context) error {
+	h.closeOnce.Do(func() {
+		h.unhook()
+
+		h.mu.Lock()
+		h.closed = true
+		victims := make([]*conn, 0, len(h.conns))
+
+		for c := range h.conns {
+			victims = append(victims, c)
+		}
+
+		if len(victims) == 0 {
+			close(h.drained)
+		}
+		h.mu.Unlock()
+
+		close(h.stopped)
+
+		for _, c := range victims {
+			c.finish(ByeShutdown, "the hub is stopping")
+		}
+
+		var errs []error
+
+		select {
+		case <-h.drained:
+		case <-ctx.Done():
+			errs = append(errs, ctx.Err())
+		}
+
+		errs = append(errs, h.registry.Close())
+		h.closeErr = errors.Join(errs...)
+	})
+
+	return h.closeErr
+}
+
+func newSessionID(now time.Time) string { return eventlog.NewID(now) }
+
+func (h *Hub) unauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	httpapi.WriteError(w, http.StatusUnauthorized, errors.New("session: a bearer token of a client device is required"))
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }

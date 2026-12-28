@@ -12,6 +12,7 @@ import (
 
 	"github.com/mkubasz/agentink/internal/platform/grpcapi"
 	"github.com/mkubasz/agentink/internal/platform/httpapi"
+	"github.com/mkubasz/agentink/internal/platform/session"
 )
 
 const defaultShutdownTimeout = 15 * time.Second
@@ -58,6 +59,31 @@ func hostLinkUnit(name string, ln net.Listener, srv *grpcapi.Server) lifecycleUn
 				return fmt.Errorf("%s listener: %w", name, err)
 			case !shutdownRequested:
 				return fmt.Errorf("%s listener stopped unexpectedly", name)
+			default:
+				return nil
+			}
+		},
+	}
+}
+
+// sessionHubUnit runs the WebSocket session channel's hub as a managed unit: it ends when the
+// hub is asked to close, and stopping it ends every socket with `bye shutdown` and closes the
+// activations and their logs (INK-68).
+func sessionHubUnit(name string, hub *session.Hub) lifecycleUnit {
+	return lifecycleUnit{
+		name: name,
+		start: func() error {
+			hub.Wait()
+
+			return nil
+		},
+		stop: hub.Close,
+		classify: func(err error, shutdownRequested bool) error {
+			switch {
+			case err != nil:
+				return fmt.Errorf("%s: %w", name, err)
+			case !shutdownRequested:
+				return fmt.Errorf("%s stopped unexpectedly", name)
 			default:
 				return nil
 			}

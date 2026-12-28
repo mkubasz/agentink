@@ -84,6 +84,10 @@ func MarkLocalSocket(next http.Handler) http.Handler {
 	})
 }
 
+// IsLocalSocket reports whether the request arrived on a private Unix socket marked with
+// [MarkLocalSocket].
+func IsLocalSocket(r *http.Request) bool { return isLocalSocket(r) }
+
 func isLocalSocket(r *http.Request) bool {
 	v, _ := r.Context().Value(localSocketKey{}).(bool)
 

@@ -44,6 +44,8 @@ type Event struct {
 // Command is what a device sends. ExpectedVersion, when set, must equal the
 // number of events the identity holds, or the command is a conflict.
 type Command struct {
+	// Device names the device that sent the command (the bearer device's name).
+	Device          string
 	ID              string
 	Name            string
 	ExpectedVersion *uint64
@@ -89,6 +91,14 @@ func (r *RejectionError) Error() string { return "activation: rejected: " + r.Co
 // never twice at once.
 type Decide func(ctx context.Context, version uint64, cmd Command) ([]Event, error)
 
+// Effect is the side effect of an accepted command: it runs on the mailbox goroutine after
+// [Decide] accepted the command and before the events are appended, so a refusal
+// ([RejectionError]) leaves the log and the version untouched. It is how a command reaches
+// a slice of a context (ADR 0001) while the decision itself stays pure. Another error fails
+// the command. If the append fails after the effect ran, the effect has happened: an effect
+// must be safe to see again (the slices refuse a second answer to one question).
+type Effect func(ctx context.Context, cmd Command, events []Event) error
+
 // Log is the durable source of truth of one identity.
 type Log interface {
 	// Append adds events at the end. The activation calls it from one goroutine.
@@ -126,11 +136,17 @@ func WithSubscriberBuffer(n int) Option {
 	return func(a *Activation) { a.subBuffer = max(n, 1) }
 }
 
+// WithEffect sets the [Effect] of accepted commands.
+func WithEffect(fn Effect) Option {
+	return func(a *Activation) { a.effect = fn }
+}
+
 // Activation is the mailbox of one identity.
 type Activation struct {
 	id     string
 	log    Log
 	decide Decide
+	effect Effect
 
 	mailboxSize int
 	subBuffer   int
@@ -312,6 +328,21 @@ func (a *Activation) apply(cmd Command) (Ack, error) {
 
 	if err != nil {
 		return Ack{}, err
+	}
+
+	if a.effect != nil {
+		err := a.effect(a.ctx, cmd, events)
+
+		if errors.As(err, &rejection) {
+			ack.Status = StatusRejected
+			ack.Error = &ErrorInfo{Code: rejection.Code, Message: rejection.Message}
+
+			return ack, nil
+		}
+
+		if err != nil {
+			return Ack{}, err
+		}
 	}
 
 	if len(events) > 0 {

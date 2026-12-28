@@ -86,6 +86,9 @@ func (m *Module) Questions() *domain.Questions { return m.questions }
 // Ask is the slice the host link also calls for a question from a registered machine.
 func (m *Module) Ask() *askquestion.Handler { return m.ask }
 
+// Confirm is the slice behind POST /v1/questions/{id}/answer, which the session channel also calls.
+func (m *Module) Confirm() *confirmanswer.Handler { return m.confirm }
+
 // Withdraw is the slice the host link also calls to withdraw a question.
 func (m *Module) Withdraw() *withdrawquestion.Handler { return m.withdraw }
 

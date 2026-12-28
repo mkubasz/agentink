@@ -106,7 +106,9 @@ func (r *Registry[T]) Acquire(ctx context.Context, scope Scope) (T, func(), erro
 	return e.runtime, release, nil
 }
 
-// drop gives back one use; a failed entry is forgotten when its last user leaves.
+// drop gives back one use; a failed entry is forgotten when its last user leaves. It reads
+// e.err only once the entry is ready: before that the opener is still writing it, and the
+// opener's own drop, after it, forgets a failed entry.
 func (r *Registry[T]) drop(scope Scope, e *entry[T]) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -114,8 +116,12 @@ func (r *Registry[T]) drop(scope Scope, e *entry[T]) {
 	e.users--
 	e.lastUsed = r.now()
 
-	if e.err != nil && e.users == 0 && r.entries[scope] == e {
-		delete(r.entries, scope)
+	select {
+	case <-e.ready:
+		if e.err != nil && e.users == 0 && r.entries[scope] == e {
+			delete(r.entries, scope)
+		}
+	default:
 	}
 }
 
