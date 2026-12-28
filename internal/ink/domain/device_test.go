@@ -15,7 +15,7 @@ const testDevice = "manta"
 func added(t *testing.T, name, hash string, at time.Time) eventlog.Envelope {
 	t.Helper()
 
-	data, _ := json.Marshal(domain.Added{Name: name, Profile: "supernote-manta", TokenHash: hash, Projects: []string{"shop"}})
+	data, _ := json.Marshal(domain.Added{Name: name, Profile: "supernote-manta", TokenHash: hash, Projects: []string{testProject}})
 
 	return eventlog.Envelope{ID: eventlog.NewID(at), Type: domain.EventDeviceAdded, At: at, Project: domain.HubProject, Subject: "device/" + name, Rev: 1, Data: data}
 }

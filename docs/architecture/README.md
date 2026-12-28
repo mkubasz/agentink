@@ -23,6 +23,7 @@ One note per subsystem. The overview is in [`../summary/technical.md`](../summar
 | [`users-profiles-and-local-core`](users-profiles-and-local-core.md) | Instance, users, profiles with a world and the whole domain; the offline local core and a profile's single home | proposed (INK-66) |
 | [`speech-in-the-client`](speech-in-the-client.md) | A `Speech` port in the client core, system engines first, an own model later; dictation is data | proposed (INK-67) |
 | [`client-server-transport`](client-server-transport.md) | WebSocket session channel, REST stays HTTP; own activations for several devices per profile; Proto.Actor cluster revisit triggers | proposed (INK-68) |
+| [`remote-access`](remote-access.md) | Client device tokens, the authenticated remote listener, the TLS gate, revocation hook | proposed (INK-55) |
 | [`tablet-emulation`](tablet-emulation.md) | The three-tier ladder for checking tablet apps on the dev host, and what each tier proves | proposed (INK-65) |
 | [`mobile-kmp-foundation`](mobile-kmp-foundation.md) | The `mobile/` workspace: KMP core, Android tablet shell, iPad skeleton | foundation shipped, UI is a draft |
 | [`diagrams/`](diagrams/README.md) | Every diagram, Mermaid and Excalidraw | |

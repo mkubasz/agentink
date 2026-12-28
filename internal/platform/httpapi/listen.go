@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"mime"
@@ -94,6 +95,12 @@ func isLocalSocket(r *http.Request) bool {
 // (ADR 0013, security.md #20).
 func LocalLaunchGuard(httpAllowAny bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if IsRemote(r) {
+			WriteError(w, http.StatusForbidden, errRemoteRefused)
+
+			return
+		}
+
 		if isLocalSocket(r) {
 			next.ServeHTTP(w, r)
 
@@ -238,4 +245,32 @@ func checkJSONContentType(r *http.Request) error {
 	}
 
 	return errors.New("httpapi: Content-Type must be application/json")
+}
+
+// ListenRemote binds the remote listener of ADR 0068 on addr (any interface allowed: the
+// config refused an unsafe address before this runs). With a certificate and a key it serves
+// TLS 1.2 or later itself; with neither it is plain TCP, for loopback behind a proxy or for
+// a proxy-terminated TLS the operator declared.
+func ListenRemote(ctx context.Context, addr, certFile, keyFile string) (net.Listener, error) {
+	var tlsCfg *tls.Config
+
+	if certFile != "" || keyFile != "" {
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("httpapi: remote TLS certificate: %w", err)
+		}
+
+		tlsCfg = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}
+	}
+
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("httpapi: listen %s: %w", addr, err)
+	}
+
+	if tlsCfg == nil {
+		return ln, nil
+	}
+
+	return tls.NewListener(ln, tlsCfg), nil
 }

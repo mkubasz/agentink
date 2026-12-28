@@ -92,7 +92,7 @@ a compromised page cannot leak it. The UI is unchanged, which is the reason INK-
    request and serves the same restricted route set as `web.sock`, never the socket-only routes. Tokens are the
    existing device tokens (24 random bytes, sha256 at rest, revocable by `DeviceRevoked`), with a scope that
    says *client* rather than *reader*. Pairing is `agentink-cli device add --kind client`, shown once.
-2. **TLS** from `tailscale serve` or the ingress; the hub does not terminate TLS itself.
+2. **TLS** from `tailscale serve` or the ingress (declared with `--remote-tls-proxy`) as the main path; the hub can also terminate TLS itself with `--remote-tls-cert` and `--remote-tls-key` (Round 2 Q8, standard library only).
 3. **SSE resume.** `GET /v1/events` has no `Last-Event-ID` support today. A tablet's app is suspended and its
    connection dropped by the OS; on resume it must receive what it missed. The hub needs event ids on SSE
    frames and a bounded replay window; otherwise the shell refetches projections on resume (works, but
@@ -175,6 +175,37 @@ One round. The recommended answer is first.
 
 Q1 **changed**: a tablet is a remote client **or** runs a local core inside the app (INK-66, ADR 0065) for its own offline profile; it never runs a hub daemon. Q2 A (Wails 3 mobile first), Q3 A (device tokens, kind `client`, bearer, TLS), Q4 A (SSE event ids and a replay window), Q5 A (e-ink readers are a separate client class, WebDAV stays).
 
+### Round 2 (implementation of the remote listener, 2026-12-28)
+
+Questions that came up while building plan item 1 (INK-59, [ADR 0068](../adr/0068-remote-listener-bearer-client-tokens-and-a-tls-gate.md)).
+The recommended answer is first and is what the code does until the owner answers.
+
+#### Q6. May the remote listener start with no client token yet? *(owner: A, 2026-12-28)*
+- **A. Not off loopback (recommended, implemented).** A non-loopback bind needs TLS and at least one active `client` token, or the hub
+  refuses to start; loopback is exempt (it is how `tailscale serve` is used). Authentication itself is never optional.
+- B. Always start and answer `401` until a token exists. Easier first start, but a listener nobody can use is easy to leave open.
+
+#### Q7. What may a `client` token do? *(owner: A, 2026-12-28)*
+- **A. The whole restricted route set of `web.sock`, minus mission launch and control and the host-file routes, which are `403`
+  remotely (recommended, implemented).** Read, answer, spec flow and inbox work from a tablet; starting agents stays on the hub's machine.
+- B. Also launch and control missions from a tablet (the launch guard would accept an authenticated remote client).
+- C. Per-token scopes (read-only, per project). More code and a scope model to design first.
+
+#### Q8. Who terminates TLS? *(owner: A, 2026-12-28)*
+- **A. Either: an ingress or `tailscale serve` (declared with `--remote-tls-proxy`) or the hub itself with `--remote-tls-cert` and
+  `--remote-tls-key` (recommended, implemented; standard library only).** The spec said the hub does not terminate TLS; this keeps that
+  as the main path and adds a small fallback.
+- B. Only a declared proxy; no certificate handling in the hub.
+
+#### Q9. Do client tokens expire? *(owner: A, 2026-12-28)*
+- **A. No, revoke only, as for readers (recommended, implemented).**
+- B. A maximum age (for example 90 days) with renewal by `agentink-cli device add`.
+
+#### Q10. Is a client token bound to a user and profile (ADR 0064)? *(owner: A, 2026-12-28)*
+- **A. Not yet (recommended).** The hub serves one default scope today; the binding is added with the per-profile registry (INK-66),
+  and the token record gains the scope then (events are additive).
+- B. Add `user` and `profile` to `DeviceAdded` now and reject a token for another scope.
+
 ## Plan
 
 Phase 0 is design (this spec, ADR 0058 and 0061, the architecture note). Follow-up specs, each opened after the owner's
@@ -194,6 +225,20 @@ answers, each small enough to build alone:
 
 Order: INK-54, then INK-59 and INK-60 in parallel, then INK-61, INK-62, INK-63.
 
+### Implementation plan of item 1 (remote connection), built under INK-55
+
+Order of slices, each test first, each its own commit; `just gate` before every commit, `just race` for the listener and the hook.
+
+1. **Device kind** (`internal/ink/domain`, `adddevice`, `api`, `agentink-cli device add --kind`): `reader` default, `client` needs no
+   project; `Authenticate` (WebDAV) rejects clients; `AuthenticateBearer` rejects readers; `OnRevoked` hook.
+2. **Bearer middleware** (`internal/platform/httpapi`): `401` for missing, unknown, revoked and reader tokens; request context cancelled on
+   revocation; remote mark; the launch guard refuses remote-marked requests; no token in logs.
+3. **Config and listener** (`internal/platform/config`, `cmd/agentinkd`, `app.RemoteHandler`): flags and env, `Validate` rules, TLS
+   listener from certificate and key, the start-time check for a client token, lifecycle unit.
+4. **Docs and tests of the whole**: a hub test that the socket-only routes are `404` and a revoked token stops a stream; security row 34.
+
+Not in this plan (next task): `/v1/session`; SSE `Last-Event-ID` (INK-60); the shell's connection profiles (INK-61).
+
 ## Gate rows
 
 | Row | Proof | Place |
@@ -212,3 +257,6 @@ Order: INK-54, then INK-59 and INK-60 in parallel, then INK-61, INK-62, INK-63.
   hub's `GET /v1/events` has no `Last-Event-ID` handling in the current tree.
 - 2026-12-28 — the owner answered Q1–Q5 in chat; Q1 differs from the recommendation because INK-66 adds an offline local core (see ADR 0065).
 - 2026-12-28 — INK-68 / ADR 0067: the owner chose a WebSocket session channel between client core and hub. Q4 (catch-up after suspend) is answered over that channel with a resume cursor in `hello`; SSE `Last-Event-ID` stays for the browser path. Q3 (device tokens) applies to the upgrade.
+- 2026-12-28 — implementation of plan item 1 started on branch `feat/ink-55-device-tokens` (worktree `agentink-ink55`). Design: ADR 0068 and `docs/architecture/remote-access.md`. Clarify round 2 (Q6 to Q10) records the security choices made with the recommended defaults; none is answered by the owner yet.
+- 2026-12-28 — built plan item 1 (slices 1 to 4): device kinds and the revocation hook (`internal/ink/domain`, `agentink-cli device add --kind client`); `httpapi.Bearer`, `RefuseRemote`, `ListenRemote`; `config` remote settings; `App.RemoteHandler`, `ActiveClientTokens`, `OnDeviceRevoked`; `agentinkd --remote-listen`. Security row 34. Not built: `/v1/session` (INK-68 next), SSE ids (INK-60), shell connection profiles (INK-61). The remote listener is not yet started by the desktop shell or any installer. Q6 to Q10 are answered by the code as the recommended answers and wait for the owner.
+- 2026-12-28 — the owner answered Round 2 in chat: Q6 to Q10 all A, as implemented (refuse off loopback without TLS and a client token; remote `client` tokens get `403` on mission launch/control and host files; TLS by declared proxy or the hub's own certificate; no token expiry; no user/profile in the token until INK-66's registry). Item 2 above updated to match Q8.

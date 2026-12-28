@@ -98,3 +98,4 @@ is green (see `docs/specs/README.md`).
 | [0065](0065-the-local-core-runs-in-the-app-and-a-profile-has-one-home.md) | The local core runs in the app; a profile has one home | proposed |
 | [0066](0066-speech-is-a-client-capability-behind-a-port-with-system-engines-first.md) | Speech is a client capability behind a port, with system engines first | proposed |
 | [0067](0067-a-websocket-session-channel-between-client-and-hub-and-no-proto-actor-cluster-now.md) | A WebSocket session channel between client and hub; no Proto.Actor cluster now | proposed |
+| [0068](0068-remote-listener-bearer-client-tokens-and-a-tls-gate.md) | The remote listener: bearer client tokens, a TLS gate and a narrow route set | proposed |

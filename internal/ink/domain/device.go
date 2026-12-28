@@ -26,6 +26,17 @@ const (
 	EventDeviceRevoked = "DeviceRevoked"
 )
 
+// Device kinds. A reader (an e-ink tablet) signs in to the WebDAV share with its name and
+// token; a client (a shell or a tablet application) presents its token as a bearer on the
+// remote listener. Each authenticator accepts one kind only (ADR 0068).
+const (
+	KindReader = "reader"
+	KindClient = "client"
+)
+
+// DefaultClientProfile is the profile a client device gets when none is given.
+const DefaultClientProfile = "shell"
+
 // HubProject is the project slug under which hub-wide events (devices) are
 // logged: they belong to no repository.
 const HubProject = "hub"
@@ -38,12 +49,15 @@ var (
 	ErrNotFound  = errors.New("agentink-cli: no such device")
 	ErrExists    = errors.New("agentink-cli: a device with that name exists")
 	ErrNoProject = errors.New("agentink-cli: a device needs at least one project")
+	ErrBadKind   = errors.New("agentink-cli: device kind must be reader or client")
 )
 
 // Added is the payload of DeviceAdded. The token itself is never logged:
 // only its hash.
 type Added struct {
-	Name      string   `json:"name"`
+	Name string `json:"name"`
+	// Kind is reader or client; an event written before kinds existed has none and is a reader.
+	Kind      string   `json:"kind,omitempty"`
 	Profile   string   `json:"profile"`
 	TokenHash string   `json:"token_hash"`
 	Projects  []string `json:"projects"`
@@ -55,12 +69,23 @@ func (a *Added) Validate() error {
 		return fmt.Errorf("%w: %q", ErrBadName, a.Name)
 	}
 
-	if len(a.Projects) == 0 {
-		return ErrNoProject
-	}
+	switch a.Kind {
+	case "", KindReader:
+		a.Kind = KindReader
 
-	if a.Profile == "" {
-		a.Profile = "supernote-manta"
+		if len(a.Projects) == 0 {
+			return ErrNoProject
+		}
+
+		if a.Profile == "" {
+			a.Profile = "supernote-manta"
+		}
+	case KindClient:
+		if a.Profile == "" {
+			a.Profile = DefaultClientProfile
+		}
+	default:
+		return fmt.Errorf("%w: %q", ErrBadKind, a.Kind)
 	}
 
 	sort.Strings(a.Projects)
@@ -94,13 +119,32 @@ type Devices struct {
 	mu   sync.RWMutex
 	byID map[string]api.Device
 	hash map[string]string // name -> token hash
+
+	hookMu sync.Mutex
+	hooks  map[uint64]func(name string)
+	nextID uint64
 }
 
 // NewDevices returns an empty projection.
 func NewDevices() *Devices { return &Devices{byID: map[string]api.Device{}, hash: map[string]string{}} }
 
-// Apply folds DeviceAdded and DeviceRevoked.
+// Apply folds DeviceAdded and DeviceRevoked. The revocation hooks run after the projection
+// changed and its lock is released.
 func (ds *Devices) Apply(e eventlog.Envelope) error {
+	revoked, err := ds.fold(e)
+	if err != nil {
+		return err
+	}
+
+	if revoked != "" {
+		ds.fireRevoked(revoked)
+	}
+
+	return nil
+}
+
+// fold applies one event and returns the name of a device this event just revoked.
+func (ds *Devices) fold(e eventlog.Envelope) (string, error) {
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
 
@@ -108,10 +152,14 @@ func (ds *Devices) Apply(e eventlog.Envelope) error {
 	case EventDeviceAdded:
 		var a Added
 		if err := json.Unmarshal(e.Data, &a); err != nil {
-			return fmt.Errorf("agentink-cli: bad %s in %s: %w", e.Type, e.ID, err)
+			return "", fmt.Errorf("agentink-cli: bad %s in %s: %w", e.Type, e.ID, err)
 		}
 
-		ds.byID[a.Name] = api.Device{Name: a.Name, Profile: a.Profile, Projects: a.Projects, AddedAt: e.At}
+		if a.Kind == "" {
+			a.Kind = KindReader
+		}
+
+		ds.byID[a.Name] = api.Device{Name: a.Name, Kind: a.Kind, Profile: a.Profile, Projects: a.Projects, AddedAt: e.At}
 		ds.hash[a.Name] = a.TokenHash
 	case EventDeviceRevoked:
 		var r struct {
@@ -119,18 +167,59 @@ func (ds *Devices) Apply(e eventlog.Envelope) error {
 		}
 
 		if err := json.Unmarshal(e.Data, &r); err != nil {
-			return fmt.Errorf("agentink-cli: bad %s in %s: %w", e.Type, e.ID, err)
+			return "", fmt.Errorf("agentink-cli: bad %s in %s: %w", e.Type, e.ID, err)
 		}
 
-		if d, ok := ds.byID[r.Name]; ok {
+		if d, ok := ds.byID[r.Name]; ok && d.RevokedAt == nil {
 			at := e.At
 			d.RevokedAt = &at
 			ds.byID[r.Name] = d
 			delete(ds.hash, r.Name)
+
+			return r.Name, nil
 		}
 	}
 
-	return nil
+	return "", nil
+}
+
+// OnRevoked registers fn to be called with the device name each time a device is revoked.
+// fn runs on the goroutine that applied the event, after the projection changed and with no
+// lock held, so it may read the projection; it must not block. The returned function removes
+// the hook and is safe to call more than once. The session channel and the remote listener
+// use it to end what a revoked device still holds open (ADR 0068).
+func (ds *Devices) OnRevoked(fn func(name string)) (cancel func()) {
+	ds.hookMu.Lock()
+	defer ds.hookMu.Unlock()
+
+	if ds.hooks == nil {
+		ds.hooks = map[uint64]func(string){}
+	}
+
+	ds.nextID++
+	id := ds.nextID
+	ds.hooks[id] = fn
+
+	return func() {
+		ds.hookMu.Lock()
+		defer ds.hookMu.Unlock()
+
+		delete(ds.hooks, id)
+	}
+}
+
+func (ds *Devices) fireRevoked(name string) {
+	ds.hookMu.Lock()
+	fns := make([]func(string), 0, len(ds.hooks))
+
+	for _, fn := range ds.hooks {
+		fns = append(fns, fn)
+	}
+	ds.hookMu.Unlock()
+
+	for _, fn := range fns {
+		fn(name)
+	}
 }
 
 // Get returns one device.
@@ -175,11 +264,64 @@ func (ds *Devices) Authenticate(name, token string) (api.Device, bool) {
 	}
 
 	d := ds.byID[name]
-	if d.RevokedAt != nil {
+	if d.RevokedAt != nil || d.Kind != KindReader {
 		return api.Device{}, false
 	}
 
 	return d, true
+}
+
+// AuthenticateBearer checks a remote client's token and returns its device. Only a
+// non-revoked device of kind client matches. Every stored hash is compared in constant
+// time, so the answer does not depend on which device the token is near.
+func (ds *Devices) AuthenticateBearer(token string) (api.Device, bool) {
+	if token == "" {
+		return api.Device{}, false
+	}
+
+	got := []byte(HashToken(token))
+
+	ds.mu.RLock()
+	defer ds.mu.RUnlock()
+
+	var (
+		found string
+		match bool
+	)
+
+	for name, want := range ds.hash {
+		if subtle.ConstantTimeCompare([]byte(want), got) == 1 {
+			found, match = name, true
+		}
+	}
+
+	if !match {
+		return api.Device{}, false
+	}
+
+	d := ds.byID[found]
+	if d.RevokedAt != nil || d.Kind != KindClient {
+		return api.Device{}, false
+	}
+
+	return d, true
+}
+
+// ActiveClients counts the non-revoked client devices: what the remote listener needs at
+// least one of before it binds off loopback.
+func (ds *Devices) ActiveClients() int {
+	ds.mu.RLock()
+	defer ds.mu.RUnlock()
+
+	n := 0
+
+	for _, d := range ds.byID {
+		if d.Kind == KindClient && d.RevokedAt == nil {
+			n++
+		}
+	}
+
+	return n
 }
 
 // Allowed says whether the device may see a project's folder.

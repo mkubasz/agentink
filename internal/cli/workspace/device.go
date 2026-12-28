@@ -33,7 +33,8 @@ func (c *cli) device(args []string) error {
 func (c *cli) deviceAdd(args []string) error {
 	fs := flag.NewFlagSet("agentink-cli device add", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	profile := fs.String("profile", "", "device profile (default supernote-manta)")
+	profile := fs.String("profile", "", "device profile (default supernote-manta for a reader, shell for a client)")
+	kind := fs.String("kind", "", "reader (WebDAV, the default) or client (bearer token for the remote listener)")
 
 	var projects clikit.MultiFlag
 
@@ -47,13 +48,22 @@ func (c *cli) deviceAdd(args []string) error {
 	ctx, cancel := c.Ctx()
 	defer cancel()
 
-	res, err := c.Client.AddDevice(ctx, api.AddDeviceRequest{Name: positional[0], Profile: *profile, Projects: projects})
+	res, err := c.Client.AddDevice(ctx, api.AddDeviceRequest{Name: positional[0], Kind: *kind, Profile: *profile, Projects: projects})
 	if err != nil {
 		return err //nolint:wrapcheck // the client's errors are already named
 	}
 
 	return c.Print(res, func() string {
 		var b strings.Builder
+
+		if res.Device.Kind == "client" {
+			clikit.WriteLinef(&b, "client device %s added\n", res.Device.Name)
+			clikit.WriteLinef(&b, "token:  %s\n", res.Token)
+			b.WriteString("Send it as Authorization: Bearer <token> to the remote listener, never in a URL.\n")
+			b.WriteString("The token is shown once; the hub keeps only its hash. Store it in the shell's keychain now.\n")
+
+			return b.String()
+		}
 
 		clikit.WriteLinef(&b, "device %s added (profile %s, projects %s)\n", res.Device.Name, res.Device.Profile, strings.Join(res.Device.Projects, ", "))
 		clikit.WriteLinef(&b, "WebDAV: %s\nuser:   %s\ntoken:  %s\n", res.WebDAV, res.Device.Name, res.Token)
@@ -104,7 +114,12 @@ func (c *cli) deviceList() error {
 				state = "revoked"
 			}
 
-			clikit.WriteLinef(&b, "%-16s %-16s %-8s %s\n", d.Name, d.Profile, state, strings.Join(d.Projects, ","))
+			kind := d.Kind
+			if kind == "" {
+				kind = "reader"
+			}
+
+			clikit.WriteLinef(&b, "%-16s %-8s %-16s %-8s %s\n", d.Name, kind, d.Profile, state, strings.Join(d.Projects, ","))
 		}
 
 		return b.String()

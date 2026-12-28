@@ -40,6 +40,10 @@ const (
 	EnvInkBin            = "AGENTINK_BIN"
 	EnvWebSocket         = "AGENTINK_WEB_SOCKET"
 	EnvStewardOffline    = "AGENTINK_STEWARD_OFFLINE"
+	EnvRemoteListen      = "AGENTINK_REMOTE_LISTEN"
+	EnvRemoteTLSCert     = "AGENTINK_REMOTE_TLS_CERT"
+	EnvRemoteTLSKey      = "AGENTINK_REMOTE_TLS_KEY"
+	EnvRemoteTLSProxy    = "AGENTINK_REMOTE_TLS_PROXY"
 )
 
 // Feature toggles and defaults.
@@ -79,6 +83,17 @@ type Config struct {
 	// HostListen is the port for registered machines (ADR 0022), on loopback only;
 	// empty or "off" means no port.
 	HostListen string
+	// RemoteListen is host:port of the authenticated remote listener for tablets and other
+	// shells (INK-55, ADR 0068); empty or "off" means none. It serves only the restricted route
+	// set and needs a bearer token of a client device on every request, loopback included.
+	RemoteListen string
+	// RemoteTLSCert and RemoteTLSKey are absolute paths of the PEM files with which the hub
+	// itself serves TLS on the remote listener.
+	RemoteTLSCert string
+	RemoteTLSKey  string
+	// RemoteTLSProxy declares that an ingress or `tailscale serve` terminates TLS in front of
+	// the remote listener. Off loopback, the hub starts only with this or a certificate.
+	RemoteTLSProxy bool
 	// WebSocketPath is the private Unix socket (mode 0600) on which agentinkd serves the
 	// restricted API to its desktop shell (INK-54, ADR 0057); empty means no such socket.
 	WebSocketPath string
@@ -178,6 +193,10 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		HTTPTrustProxy:    parseBoolToggle(getenv(EnvHTTPTrustProxy)),
 		HostListen:        strings.TrimSpace(getenv(EnvHostListen)),
 		WebSocketPath:     strings.TrimSpace(getenv(EnvWebSocket)),
+		RemoteListen:      strings.TrimSpace(getenv(EnvRemoteListen)),
+		RemoteTLSCert:     strings.TrimSpace(getenv(EnvRemoteTLSCert)),
+		RemoteTLSKey:      strings.TrimSpace(getenv(EnvRemoteTLSKey)),
+		RemoteTLSProxy:    parseBoolToggle(getenv(EnvRemoteTLSProxy)),
 		ObsidianBackup:    first(getenv(EnvObsidianBackup), "on"),
 		ObsidianVault:     first(getenv(EnvObsidianVault), "Manager"),
 		ObsidianBin:       getenv(EnvObsidianBin),

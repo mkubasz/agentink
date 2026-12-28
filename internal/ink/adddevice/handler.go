@@ -41,7 +41,7 @@ func New(bus Publisher, devices *domain.Devices, now func() time.Time, webdav fu
 
 // Handle adds a device and returns its token, once.
 func (h *Handler) Handle(ctx context.Context, req api.AddDeviceRequest) (api.AddDeviceResponse, error) {
-	a := domain.Added{Name: req.Name, Profile: req.Profile, Projects: req.Projects}
+	a := domain.Added{Name: req.Name, Kind: req.Kind, Profile: req.Profile, Projects: req.Projects}
 	if err := a.Validate(); err != nil {
 		return api.AddDeviceResponse{}, err
 	}
