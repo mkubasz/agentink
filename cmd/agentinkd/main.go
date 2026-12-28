@@ -56,6 +56,9 @@ type daemonFlags struct {
 	remoteTLSProxy    bool
 	render            string
 	obsidianBackup    string
+	migrateOnStart    string
+	autoMigrate       string
+	migrateBackupDir  string
 	obsidianVault     string
 	obsidianBin       string
 	rexBin            string
@@ -94,6 +97,9 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.remoteTLSKey, "remote-tls-key", "", "absolute path of the PEM key of --remote-tls-cert (default $"+config.EnvRemoteTLSKey+")")
 	fs.BoolVar(&f.remoteTLSProxy, "remote-tls-proxy", false, "an ingress or `tailscale serve` terminates TLS in front of the remote listener (default $"+config.EnvRemoteTLSProxy+" or false)")
 	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
+	fs.StringVar(&f.migrateOnStart, "migrate-on-start", "", "check the data directory layout at start: on or off (default $"+config.EnvMigrateOnStart+" or off until the hub reads the new layout, INK-69 H3 and H4)")
+	fs.StringVar(&f.autoMigrate, "auto-migrate", "", "with --migrate-on-start on: migrate the old layout (on) or refuse to start and name agentink-cli instance migrate (off) (default $"+config.EnvAutoMigrate+" or on)")
+	fs.StringVar(&f.migrateBackupDir, "migrate-backup-dir", "", "directory for the pre-migration backups (default $"+config.EnvMigrateBackupDir+" or <data>.backup beside the data directory; never inside it)")
 	fs.StringVar(&f.obsidianBackup, "obsidian-backup", "", "best-effort Obsidian CLI backup: on or off (default $"+config.EnvObsidianBackup+" or on)")
 	fs.StringVar(&f.obsidianVault, "obsidian-vault", "", "Obsidian vault name for backups (default $"+config.EnvObsidianVault+" or Manager)")
 	fs.StringVar(&f.obsidianBin, "obsidian-bin", "", "override obsidian CLI binary path (default $"+config.EnvObsidianBin+")")
@@ -145,6 +151,18 @@ func applyFlags(cfg *config.Config, f daemonFlags) {
 
 	if f.render != "" {
 		cfg.RenderOff = strings.EqualFold(strings.TrimSpace(f.render), config.RenderOff)
+	}
+
+	if f.migrateOnStart != "" {
+		cfg.MigrateOnStart = strings.ToLower(strings.TrimSpace(f.migrateOnStart))
+	}
+
+	if f.migrateBackupDir != "" {
+		cfg.MigrateBackupDir = strings.TrimSpace(f.migrateBackupDir)
+	}
+
+	if f.autoMigrate != "" {
+		cfg.AutoMigrate = strings.ToLower(strings.TrimSpace(f.autoMigrate))
 	}
 
 	if f.obsidianBackup != "" {
@@ -295,6 +313,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	defer lock.Close() //nolint:errcheck // only a lock
 
 	logger := config.NewLogger(stderr, cfg.LogLevel, cfg.LogFormat)
+
+	if err := migrateLayout(ctx, cfg, logger); err != nil {
+		fmt.Fprintln(stderr, err)
+
+		return 1
+	}
 
 	a, err := app.New(cfg, Version, logger)
 	if err != nil {
