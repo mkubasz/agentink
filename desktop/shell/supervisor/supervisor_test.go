@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,13 +27,36 @@ func writeScript(t *testing.T, dir, body string) string {
 	return bin
 }
 
+// startFake starts the fake hub. A script that was just written can still be held
+// open for writing by a child another parallel test forked, and exec then fails
+// with "text file busy"; the helper retries that, and only that.
+func startFake(t *testing.T, dir, bin string) (*supervisor.Hub, error) {
+	t.Helper()
+
+	var (
+		h   *supervisor.Hub
+		err error
+	)
+
+	for range 50 {
+		h, err = supervisor.Start(platform.Stub{Root: dir}, bin, dir)
+		if err == nil || !strings.Contains(err.Error(), "text file busy") {
+			return h, err
+		}
+
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	return h, err
+}
+
 func TestStart_FailsWhenTheHubExitsBeforeReady(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	bin := writeScript(t, dir, "#!/bin/sh\nexit 1\n")
 
-	if _, err := supervisor.Start(platform.Stub{Root: dir}, bin, dir); err == nil {
+	if _, err := startFake(t, dir, bin); err == nil {
 		t.Fatal("accepted a failed startup")
 	}
 }
@@ -50,7 +74,7 @@ func TestStart_ReadsTheReadyLineInBothFormsAndStopsTheHub(t *testing.T) {
 			dir := t.TempDir()
 			bin := writeScript(t, dir, "#!/bin/sh\n"+line+"\nhead -c 200000 /dev/zero\nexec sleep 60\n")
 
-			h, err := supervisor.Start(platform.Stub{Root: dir}, bin, dir)
+			h, err := startFake(t, dir, bin)
 			if err != nil {
 				t.Fatal(err)
 			}
