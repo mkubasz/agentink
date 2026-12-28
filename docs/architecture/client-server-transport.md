@@ -91,3 +91,28 @@ Adding a type: owner decision (INK-69 Clarify), ids-only data, one registry row 
 ### One consumer per profile in a multi-profile hub
 
 With ADR 0070 each `ProfileRuntime` owns its activation and feed; the session hub (host-level) asks the runtime of the request's scope. See `users-profiles-and-local-core`.
+
+## The client side of the channel (INK-68 plan step 6)
+
+Package `desktop/shell/sessionclient` (the shell's Go core, ADR 0061 and 0062; Kotlin stays for device bridges only). It is a client of the contract `session/v1/message` and shares no struct with the hub: the schema is the interface. Placement: it is shell code (like `hubclient`), not `internal/platform`, because only the shell dials a hub; the hub-side package stays `internal/platform/session`.
+
+```
+Start -> connecting --welcome--> ready --connection lost / bye shutdown, slow_consumer--> backoff --> connecting
+              |                     |
+              +-- 401/403 on upgrade, bye revoked|unauthorized --> revoked (final, no retry)
+              +-- protocol error, Close ------------------------> closed  (final)
+```
+
+| Concern | Rule |
+|---|---|
+| Token | only in the `Authorization: Bearer` header; the config refuses a URL with a query, fragment or user info and `ws` off loopback; never logged (logs carry the state, the profile and error text, not the header) |
+| Hello | first frame, with `profile` and the stored `cursor` (only if it is a ULID) |
+| Welcome | `from_cursor`: the replayed events arrive as ordinary events. `none` and `refetch`: the cursor is cleared (the hub's `head` is adopted when it sends one), `Refetch` is called so the UI loads REST |
+| Events | delivered in arrival order to each `Subscribe` channel (bounded; a subscriber that lags is ended with `ErrLagged` and refetches); an event at or before the cursor is dropped as a duplicate; the cursor is saved after delivery (at-least-once, so C6 above stays correct) |
+| Cursor store | `CursorStore`; `FileStore` writes a temp file and renames it (mode 0600) |
+| Commands | `Send` returns the ack (`accepted`, `rejected`, `conflict` with the current version); it fails fast when not ready or when the bounded queue is full; a timeout is `ErrTimeout`; a connection that ends first is `ErrDisconnected` (the command may have run: resend with the same id, see INK-68 Clarify Q8, Q9) |
+| Liveness | a ping every interval, a pong for each hub ping; a hub silent for three intervals is dropped and the client reconnects |
+| Backoff | `base * 2^attempt` capped, then half fixed and half random; restarts after a welcome; the sleep and the jitter are injectable for tests |
+| Shutdown | one owned loop goroutine; the writer and heartbeat goroutines are joined before a connection ends; `Close` is idempotent, cancels, waits and returns the cursor-save errors it saw |
+
+The web UI is not changed: it keeps SSE through the shell (ADR 0067). A later step feeds the shell's SSE stream from `Subscribe` and calls the UI's refetch from `Refetch`.
