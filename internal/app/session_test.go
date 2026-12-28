@@ -79,7 +79,10 @@ func exchange(t *testing.T, c *websocket.Conn, msg string) map[string]any {
 	return f
 }
 
-const statusRejected = "rejected"
+const (
+	statusRejected = "rejected"
+	statusAccepted = "accepted"
+)
 
 const helloMsg = `{"type":"hello","version":1,"profile":"default","client":{"kind":"client","name":"iPad","device_id":"ipad-1"}}`
 
@@ -114,7 +117,7 @@ func TestApp_SessionChannelOnTheRemoteListener(t *testing.T) {
 	}
 
 	data, _ := ev["data"].(map[string]any)
-	if ack["status"] != "accepted" || ev["name"] != "answer_recorded" || data["question_id"] != q.QuestionID || strings.Contains(fmt.Sprint(ev), "go ahead") {
+	if ack["status"] != statusAccepted || ev["name"] != "answer_recorded" || data["question_id"] != q.QuestionID || strings.Contains(fmt.Sprint(ev), "go ahead") {
 		t.Fatalf("ack = %v, event = %v", ack, ev)
 	}
 
@@ -283,13 +286,13 @@ func TestApp_SessionChannelAnswersACriticalQuestionOnlyWithAStamp(t *testing.T) 
 		}
 	}
 
-	if ack, _ := acceptedPair(t, c, cmd("ok", crit, `,"stamp":true`)); ack["status"] != "accepted" {
+	if ack, _ := acceptedPair(t, c, cmd("ok", crit, `,"stamp":true`)); ack["status"] != statusAccepted {
 		t.Fatalf("critical with stamp true: %v", ack)
 	}
 
 	// A stamp on a question that needs none is harmless.
 	plain := ask(false)
-	if ack, _ := acceptedPair(t, c, cmd("plain", plain, `,"stamp":true`)); ack["status"] != "accepted" {
+	if ack, _ := acceptedPair(t, c, cmd("plain", plain, `,"stamp":true`)); ack["status"] != statusAccepted {
 		t.Fatalf("non-critical with stamp true: %v", ack)
 	}
 }

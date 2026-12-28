@@ -90,20 +90,31 @@ func (d *decider) decide(_ context.Context, version uint64, cmd activation.Comma
 		return nil, rej
 	}
 
-	// The event names the question, never the answer: other devices refetch the inbox, and the
-	// words stay in the project's own log and the owner's inbox.
+	ev, err := d.answerRecorded(version, p.QuestionID, p.QuestionRev)
+	if err != nil {
+		return nil, err
+	}
+
+	return []activation.Event{ev}, nil
+}
+
+// answerRecorded makes the event of an answered question. It names the question, never the
+// answer: other devices refetch the inbox, and the words stay in the project's own log and the
+// owner's inbox. Both the command and the bridge of confirmations from other sources use it,
+// always on the mailbox goroutine.
+func (d *decider) answerRecorded(version uint64, questionID string, rev int) (activation.Event, error) {
 	data, err := json.Marshal(struct {
 		QuestionID  string `json:"question_id"`
 		QuestionRev int    `json:"question_rev"`
 		Seq         uint64 `json:"seq"`
-	}{p.QuestionID, p.QuestionRev, version + 1})
+	}{questionID, rev, version + 1})
 	if err != nil {
-		return nil, err //nolint:wrapcheck // strings and numbers always marshal
+		return activation.Event{}, err //nolint:wrapcheck // strings and numbers always marshal
 	}
 
 	d.last = eventlog.NewIDAfter(d.last, d.now())
 
-	return []activation.Event{{ID: d.last, Name: EventAnswerRecorded, Data: data}}, nil
+	return activation.Event{ID: d.last, Name: EventAnswerRecorded, Data: data}, nil
 }
 
 // timeOf is the time a ULID carries; the envelope's `at` is the moment the id was made.

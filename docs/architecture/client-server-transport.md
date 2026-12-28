@@ -42,3 +42,7 @@ middleware and `tenancy.Middleware`) and on `web.sock`; never on the loopback TC
 | Limits | frame limit 64 KiB (`bye too_large`), library hard limit 256 KiB (close 1009); heartbeat `ping` every 15 s, a silent peer is closed after 45 s; bounded outbound queue, a slow device gets `bye slow_consumer` and resumes from its cursor |
 | Revocation | `App.OnDeviceRevoked` closes the device's sockets with `bye revoked`; the request context of `Bearer` is cancelled as well |
 | Shutdown | the hub is a managed lifecycle unit: stop sends `bye shutdown` to every socket, waits for them and closes the activations and their logs (`Close` is idempotent) |
+
+### First domain bridge
+
+`AnswerConfirmed` (a question confirmed by the browser panel, the CLI, the e-ink reader or a batch) is announced on the channel as `answer_recorded` (`question_id`, `question_rev`, `seq`). The bridge is a `bus.React` reaction (not replayed at start) on a bounded queue and one worker drained by `App.Close`; it is off for a zero-value config and on by default (`AGENTINK_SESSION_BRIDGE`). Answers made through the channel are skipped (actor `channel:<device>`), so one confirmation is one event. A `client` token sees ids and revisions only, never the words. Delivery is at most once; a device refetches the inbox on reconnect. No other domain event is bridged yet.

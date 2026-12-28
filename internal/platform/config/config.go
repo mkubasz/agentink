@@ -26,6 +26,7 @@ const (
 	EnvHostListen        = "AGENTINK_HOST_LISTEN"
 	EnvRender            = "AGENTINK_RENDER"
 	EnvObsidianBackup    = "AGENTINK_OBSIDIAN_BACKUP"
+	EnvSessionBridge     = "AGENTINK_SESSION_BRIDGE"
 	EnvObsidianVault     = "AGENTINK_OBSIDIAN_VAULT"
 	EnvObsidianBin       = "AGENTINK_OBSIDIAN_BIN"
 	EnvRex               = "AGENTINK_REX"
@@ -97,6 +98,10 @@ type Config struct {
 	// WebSocketPath is the private Unix socket (mode 0600) on which agentinkd serves the
 	// restricted API to its desktop shell (INK-54, ADR 0057); empty means no such socket.
 	WebSocketPath string
+	// SessionBridge controls whether a question confirmed by any source is announced on the
+	// session channel as answer_recorded ("on" or "off"; empty inside app.New means off so
+	// zero-value test configs never start the worker; the environment default is "on").
+	SessionBridge string
 	// ObsidianBackup controls best-effort Obsidian CLI backup ("on" or "off";
 	// empty inside app.New means off so zero-value test configs stay isolated).
 	ObsidianBackup string
@@ -197,6 +202,7 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		RemoteTLSCert:     strings.TrimSpace(getenv(EnvRemoteTLSCert)),
 		RemoteTLSKey:      strings.TrimSpace(getenv(EnvRemoteTLSKey)),
 		RemoteTLSProxy:    parseBoolToggle(getenv(EnvRemoteTLSProxy)),
+		SessionBridge:     first(getenv(EnvSessionBridge), "on"),
 		ObsidianBackup:    first(getenv(EnvObsidianBackup), "on"),
 		ObsidianVault:     first(getenv(EnvObsidianVault), "Manager"),
 		ObsidianBin:       getenv(EnvObsidianBin),

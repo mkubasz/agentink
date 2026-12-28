@@ -167,6 +167,7 @@ type Activation struct {
 
 // request is one item of the mailbox: a command or a subscription.
 type request struct {
+	emit  func(version uint64) []Event
 	cmd   *Command
 	reply chan outcome
 	sub   *subscribeRequest
@@ -243,6 +244,19 @@ func (a *Activation) Subscribe(ctx context.Context, device, cursor string) (*Sub
 	return out.sub, out.replay, out.err
 }
 
+// Emit appends events the hub itself makes (a domain event bridged onto the channel), in order
+// with the commands: build runs on the mailbox goroutine with the current version and returns
+// the events, which are appended and fanned out like a command's. It returns ErrMailboxFull at
+// once when there is no room, and ErrClosed once the activation stopped.
+func (a *Activation) Emit(ctx context.Context, build func(version uint64) []Event) error {
+	out, err := a.enqueue(ctx, request{emit: build})
+	if err != nil {
+		return err
+	}
+
+	return out.err
+}
+
 func (a *Activation) enqueue(ctx context.Context, req request) (outcome, error) {
 	select {
 	case <-a.stop:
@@ -297,6 +311,8 @@ func (a *Activation) run() {
 
 func (a *Activation) handle(req request) {
 	switch {
+	case req.emit != nil:
+		req.reply <- outcome{err: a.appendEmitted(req.emit(a.version))}
 	case req.cmd != nil:
 		ack, err := a.apply(*req.cmd)
 		req.reply <- outcome{ack: ack, err: err}
@@ -304,6 +320,21 @@ func (a *Activation) handle(req request) {
 		sub, replay, err := a.attach(*req.sub)
 		req.reply <- outcome{sub: sub, replay: replay, err: err}
 	}
+}
+
+func (a *Activation) appendEmitted(events []Event) error {
+	if len(events) == 0 {
+		return nil
+	}
+
+	if err := a.log.Append(a.ctx, events); err != nil {
+		return err
+	}
+
+	a.version += uint64(len(events))
+	a.fanOut(events)
+
+	return nil
 }
 
 func (a *Activation) apply(cmd Command) (Ack, error) {

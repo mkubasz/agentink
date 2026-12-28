@@ -458,3 +458,48 @@ func TestActivation_EffectRunsAfterDecideAndBeforeAppend(t *testing.T) {
 		t.Fatalf("log holds %d events, want 1 (a vetoed command appends nothing)", log.Len())
 	}
 }
+
+func TestActivation_EmitAppendsInOrderWithTheCommandsAndFansOut(t *testing.T) {
+	t.Parallel()
+
+	a, _, log := start(t)
+
+	sub, _, err := a.Subscribe(context.Background(), "ipad", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var versions []uint64
+
+	for _, id := range []string{"00000000000000000000000001", "00000000000000000000000002"} {
+		if err := a.Emit(context.Background(), func(v uint64) []activation.Event {
+			versions = append(versions, v)
+
+			return []activation.Event{{ID: id, Name: "bridged", Data: json.RawMessage(`{}`)}}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if fmt.Sprint(versions) != "[0 1]" || log.Len() != 2 {
+		t.Fatalf("versions %v, log %d", versions, log.Len())
+	}
+
+	for _, want := range []string{"00000000000000000000000001", "00000000000000000000000002"} {
+		select {
+		case ev := <-sub.Events():
+			if ev.ID != want {
+				t.Fatalf("got %s, want %s", ev.ID, want)
+			}
+		case <-time.After(wait):
+			t.Fatal("no event")
+		}
+	}
+
+	// A command after an emit sees the new version.
+	two := uint64(2)
+
+	if ack := send(t, a, "go", &two); ack.Status != activation.StatusAccepted {
+		t.Fatalf("ack = %+v", ack)
+	}
+}
