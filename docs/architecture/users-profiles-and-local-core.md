@@ -107,6 +107,13 @@ Status (2026-12-28, INK-69 H2a and H2b): `internal/app` has `HostRuntime` (`host
 profile is opened through `tenancy.Registry` and held for the life of the hub. Only the default scope opens, and the on-disk layout is unchanged. Devices, hosts and
 their modules are still built on the profile bus until the instance store (H2c).
 
+Status (2026-12-29, INK-69 H2c): the instance has its own event log, `instance/projects/hub/events.jsonl` (`eventlog.Store` opened by `HostRuntime.openInstance`), and a small bus, `hostBus`.
+Device and machine events (`DeviceAdded`, `DeviceRevoked`, the `Host*` events) are published on it; the `ink` devices projection, the `hosts` module and the relay-branch reaction
+subscribe to it, so `devices`, `hosts` and `hostsModule` no longer depend on any profile's bus. The pages projection, ingest and the publish-page reaction stay on the profile bus
+(`inkmodule.Deps.DeviceBus` and `RegisterDeviceProjection` / `RegisterPageProjection` are the split). A restart replays the instance log before the profile log. World selection is a profile
+event: `WorldSelected` is published on the profile's bus and stays in the profile's log (the spec's `ProfileWorldAssigned` is this event's meaning, not a second type: a rename would change the
+event contract for no behaviour; Clarify Q24). Panel streams still show instance events: `hostBus` also feeds the default profile's SSE broker until profiles have streams of their own (H4).
+
 Size note (2026-12-28): `internal/app` stays under the 3000-line package ceiling without an exception. The knowledge auto-enrichment worker and the Steward completer, which read nothing
 from `App`, moved to `internal/app/knowledgebridge` (`AutoWorker`, `StewardCompleter`); the composition root builds them and orders reuses the completer. The runtime types stay in
 `internal/app` because every `App` method reaches them. No diagram changes: both pieces were already boxes inside the composition root.
