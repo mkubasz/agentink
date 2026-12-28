@@ -96,3 +96,4 @@ is green (see `docs/specs/README.md`).
 | [0063](0063-a-three-tier-emulation-ladder-for-the-tablet-apps.md) | A three-tier emulation ladder for the tablet apps | proposed |
 | [0064](0064-users-and-profiles-are-the-tenancy-boundary-and-a-profile-owns-a-world.md) | Users and profiles are the tenancy boundary; a profile owns a world | proposed |
 | [0065](0065-the-local-core-runs-in-the-app-and-a-profile-has-one-home.md) | The local core runs in the app; a profile has one home | proposed |
+| [0066](0066-speech-is-a-client-capability-behind-a-port-with-system-engines-first.md) | Speech is a client capability behind a port, with system engines first | proposed |

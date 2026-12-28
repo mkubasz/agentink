@@ -21,6 +21,7 @@ One note per subsystem. The overview is in [`../summary/technical.md`](../summar
 | [`desktop-shell-and-hub`](desktop-shell-and-hub.md) | The shell hosts the UI and proxies the API; the hub is the single writer; local and remote modes, tablets | proposed (INK-54, INK-55) |
 | [`client-code-sharing`](client-code-sharing.md) | Where client logic lives: one core per technology, platform layers, one design source | proposed (INK-64) |
 | [`users-profiles-and-local-core`](users-profiles-and-local-core.md) | Instance, users, profiles with a world and the whole domain; the offline local core and a profile's single home | proposed (INK-66) |
+| [`speech-in-the-client`](speech-in-the-client.md) | A `Speech` port in the client core, system engines first, an own model later; dictation is data | proposed (INK-67) |
 | [`tablet-emulation`](tablet-emulation.md) | The three-tier ladder for checking tablet apps on the dev host, and what each tier proves | proposed (INK-65) |
 | [`mobile-kmp-foundation`](mobile-kmp-foundation.md) | The `mobile/` workspace: KMP core, Android tablet shell, iPad skeleton | foundation shipped, UI is a draft |
 | [`diagrams/`](diagrams/README.md) | Every diagram, Mermaid and Excalidraw | |
