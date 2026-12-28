@@ -1,0 +1,340 @@
+---
+id: INK-69
+title: Guaranteed delivery of domain events to devices, and one hub process for many profiles
+step: analyst
+status: todo
+mode: session
+level: high
+branch: develop
+repo: agentink
+created: 2026-12-28
+updated: 2026-12-28
+tags: [spec/INK-69, area/hub, area/transport, area/tenancy]
+---
+<!-- spec-card -->
+
+# INK-69 — Guaranteed delivery of domain events to devices, and one hub process for many profiles
+
+## Summary
+
+INK-68 shipped the WebSocket session channel and a first domain bridge (a confirmed inbox answer becomes `answer_recorded` on
+the channel). The owner named two limits of what was built and decided how to lift them (chat, 2026-12-28):
+
+1. **Delivery is at most once.** The bridge is a `bus.React` reaction with a bounded queue (256) and one worker. A crash, a
+   full queue or an already closed hub loses the event, and the device only learns about it by refetching.
+   Decision: go back to the **actor model**. The profile's activation is the single consumer of the domain event stream and keeps a
+   **durable cursor**; the bus becomes a doorbell. The chain becomes at-least-once into the channel log, effectively exactly-once in
+   it (idempotent writes), at-least-once to devices. Decision record: [ADR 0069](../adr/0069-guaranteed-delivery-by-a-durable-consumer-cursor-in-the-profile-activation.md).
+2. **The hub serves one profile.** `App` owns one event store, one `hub.duckdb`, one bus and one set of workers, so the default
+   profile is the only one that has a bridge, and a second profile (INK-66) cannot exist. Decision: **one process**, with a
+   `HostRuntime` (shared) and a `ProfileRuntime` per `tenancy.Scope`, opened lazily through `tenancy.Registry` and closed when idle;
+   migration of the old layout runs automatically at start and by CLI. Decision record:
+   [ADR 0070](../adr/0070-one-hub-process-with-a-hostruntime-and-per-profile-profileruntimes.md).
+
+The spec also fixes the scope of the channel feed: a general mechanism with an explicit allow-list per token kind. It takes over
+the unbuilt steps 3 to 5 of [INK-66](INK-66-users-profiles-and-an-offline-local-core.md) (layout and migration, scoped API,
+per-profile runtime) and the open work of [INK-68](INK-68-client-server-transport-and-virtual-actors-with-proto-actor.md)
+(Clarify Q4 C, the idle sweeper, per-profile tokens). The pictures: `domain-event-delivery-chain` and `hostruntime-and-profileruntimes`
+in [`diagrams/`](../architecture/diagrams/README.md); the notes: [`client-server-transport`](../architecture/client-server-transport.md)
+and [`users-profiles-and-local-core`](../architecture/users-profiles-and-local-core.md).
+
+## Why
+
+- **A lost event is a silent bug.** A tablet that shows an unanswered question the owner already answered on the PC invites a second,
+  conflicting answer. Today the only repair is a refetch the device does not know it needs.
+- **The pieces for a better design already exist**: the domain logs are append-only and ULID-keyed (ADR 0005), the activation owns
+  an ordered mailbox and a durable log (INK-68), the channel log is idempotent to extend, a device resumes from its own cursor. What is
+  missing is a durable cursor on the *producer* side.
+- **A second profile is impossible while `App` is one profile.** Everything INK-66 designed (users, profiles, bound tokens, per-profile
+  channel) waits for this split; doing it once, in steps, with the delivery fix riding on it, is cheaper than twice.
+
+## What
+
+### A. Guaranteed delivery
+
+1. **The profile activation is the single consumer** of the domain event stream of its profile. It keeps a durable cursor and reads
+   the projects' `events.jsonl` after it, on every open (start, first device, wake) and on every wake. The bus only rings a doorbell.
+2. **Cursor**: per project, the id of the last consumed domain event, stored next to the channel log
+   (`<profile>/session/cursor.json`, written atomically, versioned). It is an **anchor, not a threshold**: catch-up finds the anchor
+   line and reads what follows it in file order; it never compares ULIDs, so an out-of-order id cannot be skipped.
+3. **Idempotent channel writes.** Every allowed channel event has a key derived from its data (`answer_recorded`: question id + revision;
+   `question_asked`: question id + revision). The activation refuses a second event with a key it already holds. A crash between the channel
+   append and the cursor save therefore re-derives the same event and drops it; nothing is duplicated and nothing is lost.
+4. **Ordering across projects**: per-project cursors, projects visited in slug order, file order inside a project. There is no
+   cross-project order; an allowed type must be meaningful without one (it is keyed by question, which lives in one project).
+5. **A full queue never drops.** The doorbell is a capacity-one coalescing signal; the mailbox may refuse (`ErrMailboxFull`), then the
+   pump retries with backoff and does not advance the cursor. The log is the queue.
+6. **Not an outbox** (ADR 0053 and 0054): the outbox records an *attempt* before an effect that is not idempotent and cannot be observed
+   (an agent was told, a file was delivered), and needs the recovery rule of ADR 0054. Appending to the channel log is idempotent by key and
+   observable by reading the log, and the project log already is the durable intent. An outbox would copy every domain event into
+   `outbox.*` events in the project logs, which INK-68 Q4 forbids for channel concerns.
+7. **Startup cost, truncation, shutdown**: see ADR 0069. In short: catch-up costs one pass over each project log after the anchor
+   (an optional byte-offset hint, validated against the anchor, makes a wake a tail read); a missing anchor (log restored, rotated,
+   truncated) causes a rescan from the start of that project, which is safe because writes are idempotent; shutdown stops the pump, saves
+   a last checkpoint and drains nothing.
+
+### B. The feed: a general mechanism with an allow-list
+
+A pure function maps a domain event envelope to a channel event for a **token kind**: `Project(kind, envelope) (name, data, key, ok)`.
+Deny by default: an event type that has no row is never sent. The mapped data holds **ids and revisions only, never words or bodies**
+(brief section 7: handwriting and answers are data, and a replay must not carry them). The first rows:
+
+| Domain event (inbox) | Channel event | Data | `client` token | Key |
+|---|---|---|---|---|
+| `QuestionAsked` | `question_asked` | `question_id`, `question_rev`, `seq` | yes | question id + revision |
+| `AnswerConfirmed` | `answer_recorded` | `question_id`, `question_rev`, `seq` | yes | question id + revision |
+| every other type (missions, spec flow, knowledge, orders, hosts, `AnswerBatchConfirmed`, ...) | none | none | no | none |
+
+The log stores each event with its audience (the token kinds that may see it); fan-out and replay filter by the subscriber's kind, so a
+later second kind cannot read what only another kind may. Today the audience is `client`. **Adding a type** is one decision per type:
+
+| Step | What | Proof |
+|---|---|---|
+| 1 | Owner decision recorded in this spec's Clarify (who may see it, what it carries) | Clarify answer |
+| 2 | Data minimisation: ids and revisions, never text; document the fields | schema example valid and invalid |
+| 3 | One row in the registry (`Project`) with its key function | table test |
+| 4 | Channel schema entry in `contracts/session/v1/message.schema.json` and an example | contract test |
+| 5 | A visibility test for every token kind and a duplicate-delivery test for the key | gate row G8 |
+| 6 | One row in the table above and in `client-server-transport.md` | docs check |
+
+### C. A multi-profile hub in one process
+
+1. **Two runtimes.** `HostRuntime` holds what is shared by all profiles; `ProfileRuntime` holds the event store, bus, index, workers,
+   vaults of the profile, the session activation and its feed. `tenancy.Registry[*ProfileRuntime]` opens one per scope on first use and
+   closes idle ones (`CloseIdle` on a ticker owned by a `lifecycleUnit`). A runtime that has an open request, SSE stream or
+   channel socket is never idle.
+2. **Rollout in steps**, each shippable alone:
+   (a) layout `<data>/instance/` + `<data>/users/<user>/profiles/<profile>/` with the default profile only, behaviour unchanged;
+   (b) scope resolved per request (`tenancy.Middleware` exists) and handlers take their stores from the `ProfileRuntime`;
+   (c) a second profile can be created (`/v1/profiles`, `internal/accounts`), with isolation tests;
+   (d) `client` tokens bound to user and profile (INK-55 Q10 and ADR 0068 were answered "later, after the profile registry": this is that
+   step), so a token can only open its own profile's channel;
+   (e) a bridge and channel per profile.
+3. **Host-level or profile-level**: the table below walks `internal/app/app.go` field by field (HEAD `79ecdeb`).
+4. **Index**: one `index.duckdb` per profile (the file is disposable, rebuilt from `events.jsonl` at every open, ADR 0012), so profiles share
+   no SQL state. Memory is the risk: each open DuckDB instance defaults to a large share of RAM, so the host sets a `memory_limit` and
+   thread count per instance (slice H3).
+5. **SSE `/v1/events` per profile**: one `SSEBroker` per `ProfileRuntime`; the request scope picks it; a stream holds its runtime open.
+6. **Migration**, automatic by default and by CLI (section D below).
+
+#### App fields: host or profile
+
+Walked from `internal/app/app.go` at HEAD `79ecdeb`. "Host" fields move to `HostRuntime`, "profile" fields to `ProfileRuntime`.
+**AMBIGUOUS** rows are decisions this spec makes with a stated reason and lists as risks; the owner may overrule them in Clarify (Q10 to Q13).
+
+| Field(s) | Level | Reason |
+|---|---|---|
+| `cfg`, `version`, `logger`, `closeOnce`, `closeErr` | host | process configuration and lifecycle |
+| `mux`, `webMux`, `render`, `webdavURL`, `httpURL`, `health` | host | routes and listeners are shared; handlers resolve the profile per request; readiness checks the host and the default profile |
+| `bearer`, `bearerMu`, `devices` (device registry, tokens) | host (instance) | tokens belong to the instance (ADR 0064); bound to user and profile in step (d) |
+| `sessions` (`session.Hub`), `sessionsMu` | host | the hub already keeps one activation per scope through `tenancy.Registry`; it stays the host's front door and asks the `ProfileRuntime` for the feed |
+| `runtime` (agent `rex` runtime), `agentRefs`, `installer`, `launchGuard` | host | agent runners, sandboxes and quotas are shared and accounted per profile (INK-66 What 4). **AMBIGUOUS: `agentRefs`** holds running agent handles keyed by mission; it is shared, but its keys must carry the scope or two profiles could collide |
+| `profiles`, `skills` (`agentprofiles` catalogs from `ProfilesFile`, `SkillsFile`) | host | files of agent profiles and skills, not tenancy profiles. **Naming risk:** `profiles` here is the agent-profile catalog; rename it `agentProfiles` in slice H2 so it is not confused with a tenancy profile |
+| `scoutVault`, `stewardVault` | host | they hold tool and API tokens and provider configuration; credentials stay per instance (INK-66 Constraints). **AMBIGUOUS**: a profile may later want its own (Clarify Q11) |
+| `hosts`, `hostsModule`, `enroll`, `hostAddr` | host | the registry of enrolled remote machines belongs to the instance. **AMBIGUOUS: `hostLink`, `branches`, `resendHostAnswers`** run missions on remote hosts and reach projects of a profile; the registry is host-level, the link handlers become profile-level through a scope argument |
+| `workspace` (`workspace.Service`), `resume` | host handlers | stateless handlers over files and missions. **AMBIGUOUS:** they read project paths, so they must take the path from the `ProfileRuntime` registry per call, never from a field |
+| `share` (WebDAV handler, `dav/` dir), `ingest`, `deliver`/`deliverOutbox` | `share`: host listener; `ingest`, `deliver`, `deliverOutbox`: profile | the WebDAV port is one listener, its files and ingest belong to a profile once a device is bound to one (step d); the outbox lives in the profile's logs. **AMBIGUOUS: `share`** until step (d) the reader device has no profile, so it serves the default profile |
+| `store` (`eventlog.Store`), `bus`, `duck` (`hub.duckdb`) | profile | the core of the world of a profile; `duck` becomes `index.duckdb` |
+| `registry`, `modules`, `projectsModule`, `worldsModule` | profile | projects and the world are part of the profile (ADR 0064; ADR 0029's global world setting is replaced by `ProfileWorldAssigned`) |
+| `inbox`, `questions`, `inboxModule`, `missions`, `reviews`, `agentsModule`, `dispatch`, `watchMissions`, `reviewChanges` | profile | the domain |
+| `specstore`, `specflowModule`, `scanner` | profile | specs and plans of the profile's projects |
+| `workflowLib` (reads `<data>/workflows`) | host | **AMBIGUOUS**: the built-in and shared workflow library stays global and read-only for every profile; a per-profile override directory comes later (Clarify Q12) |
+| `knowledgeStore`, `knowledgeHandler`, `knowledgeAuto`, `knowledgeModule`, `ordersStore`, `ordersHandler`, `ordersModule`, `scoutExps`, `scoutModule` (expeditions, reports) | profile | their files (`decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, scout reports) are domain data of the profile (ADR 0050 lists them as durable). **AMBIGUOUS: `scoutModule`** also carries the host vault and runner; split its `Deps` |
+| `stewardHandler`, `stewardModule` | profile (handler), host (vault) | chat history and plans are domain data; the provider vault is host-level (see above) |
+| `inkModule` | split | **AMBIGUOUS**: it mixes the device registry (host) and `ingest`, rendering and publishing (profile); split `Deps` in slice H2 |
+| `activity`, `recordActivity`, `recordChanges`, `deleteActivity`, `activityLive` | profile | activity log per profile; `markHub(...)` hub start and stop entries go to a host activity log |
+| `sse`, `runtimeNotify` | profile | the panel stream is per profile |
+| `sessionBridge` | profile (per feed) | replaced by the feed of ADR 0069, one per `ProfileRuntime` |
+
+**Events of the `hub` project.** `domain.HubProject = "hub"` is used by `ink` (devices), `hosts` and `worlds`, so today devices, hosts and
+the selected world share `projects/hub/events.jsonl` with nothing marking them as instance-level. HostRuntime gets a store of its own at
+`<data>/instance/` (log `instance/projects/hub/events.jsonl`) and its own small bus for device and host events; the world selection becomes a profile
+event (`ProfileWorldAssigned`, INK-66 plan step 1). Migration moves the old `hub` log whole into the instance store and derives the default
+profile's world from its last selection (Clarify Q13).
+
+### D. Migration
+
+1. **Automatic at hub start by default.** The hub detects the old layout (`<data>/projects` exists and `<data>/instance/layout.json` does not,
+   or says version 1), takes a **backup first** (INK-52 / ADR 0050 backup set of the durable files; the index and render caches are
+   not backed up), moves `<data>/projects` and the profile-level files to `users/owner/profiles/default`, the host-level files to `instance/`,
+   writes `profile.json` (id, slug, world, home, `schema_version`) and `instance/layout.json` last, then starts normally.
+2. **CLI**: `agentink-cli instance migrate [--dry-run] [--rollback]` works offline against `--data`, never against a running hub.
+   `--dry-run` prints the plan (items, sizes, backup path, free space) and writes nothing.
+3. **Switch**: `AGENTINK_AUTO_MIGRATE=off` (flag `--auto-migrate=off`): on the old layout the hub refuses to start and says to run the command.
+4. **Idempotent and resumable**: a journal `instance/migration.json` records the state (`planned`, `backup_done`, each item `moved`,
+   `profile_written`, `done`); every step is "source present and destination absent: rename; source absent and destination present: skip; both
+   present: conflict, stop". Re-running after a crash resumes; a conflict stops and asks for `--rollback`.
+5. **One migrator at a time**: an exclusive `filelock.Try` on `instance/migrate.lock` (the same lock the hub takes before it opens any store);
+   the second hub or CLI exits at once with a clear message instead of waiting.
+6. **Rollback** restores the files from the backup set and removes the new directories, only on `--rollback`; the hub never rolls back on its own.
+7. **Limits**: the moves are renames, so they need one filesystem (a split mount stops with a message; no copy fallback). A newer layout than the
+   binary understands is refused, as `CheckVersions` does for events.
+
+Path inventory to classify in slice M1 (found by grepping `DataDir`; the slice completes it): `projects/` (profile), `hub.duckdb` (left in place,
+disposable, never read again), `decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, scout reports, activity logs, `render/`, pages
+and attachments (profile), `workflows/`, `scout-equipment.json`, `steward.json`, `hosts/`, `hooks/` (instance), `dav/` (instance until step d).
+
+## Constraints
+
+- ADR 0058: the hub stays the single writer; neither the feed nor a second profile creates a second writer of a log.
+- ADR 0005 and 0012: logs and ids do not change; the cursor and the idempotency key live beside the channel log, not in `event.schema.json` or the project logs.
+- ADR 0064 and 0065: a profile is the tenancy boundary and has one home; the header can never reach another user; unknown profile is `404`, never created by a request.
+- ADR 0003: no dark-factory source; no new dependency is needed (the pieces are `eventlog`, `atomicfile`, `filelock`, `tenancy`).
+- Live side effects register through `bus.React` and default off for a zero-value `config.Config{}` (CLAUDE.md); the doorbell follows that rule.
+- Goroutines are owned by the activation or a `lifecycleUnit`, with `sync.Once` close and `errors.Join` (CLAUDE.md); `just race` is part of the gate.
+- Old clients keep working: no profile header means the default profile; the route golden shows only intended changes.
+- Handwriting and answer text never enter the channel.
+
+## Out of scope
+
+- Domain event types beyond `QuestionAsked` and `AnswerConfirmed` (missions, spec flow, knowledge): each needs its own owner decision.
+- A hub cluster, moving a profile between hubs automatically, merge of two writers (ADR 0065, ADR 0067 triggers).
+- Compaction of the channel log (a log older than the replay window answers `refetch`; compaction is a later item).
+- The local core on a device (INK-66 plan steps 7 and 8) and the shell's profile switcher (INK-66 step 6).
+- A user and role model beyond what `internal/accounts` needs to create a profile (INK-66).
+
+## Clarify
+
+### Q1. Guaranteed delivery: how does the activation consume domain events? *(owner: A, 2026-12-28)*
+- **A (recommended, chosen):** a durable cursor and catch-up. The activation reads the projects' `events.jsonl` after its cursor on start and on every wake; the bus is a doorbell.
+- B: an outbox for the channel (ADR 0053): every domain event is copied into outbox events first.
+- C: keep the bounded queue and add retries.
+
+### Q2. Which domain events flow over the channel in this step? *(owner: A, 2026-12-28)*
+- **A (recommended, chosen):** a general mechanism with an explicit allow-list per token kind; for `client` tokens exactly two types, question asked and answer confirmed, ids and revision only. Missions, spec flow and others later, one decision per type.
+- B: also missions now.
+- C: only the answer, as today.
+
+### Q3. How is the multi-profile hub built? *(owner: A, 2026-12-28)*
+- **A (recommended, chosen):** one process; `HostRuntime` plus `ProfileRuntime` through `tenancy.Registry`, opened lazily, closed when idle; rolled out in steps (a) to (e).
+- B: one hub process per profile behind a supervisor.
+- C: keep one profile per hub.
+
+### Q4. Who runs the migration to `users/<user>/profiles/<profile>`? *(owner: A, 2026-12-28)*
+- **A (recommended, chosen):** both: automatic at hub start by default (backup first, rollback by restoring it), and `agentink-cli instance migrate` with `--dry-run` stays available; a config flag turns the automatic one off, and then the hub refuses to start on the old layout.
+- B: only the CLI.
+- C: only automatic.
+
+### Answers (owner, in chat, 2026-12-28)
+
+Q1 A, Q2 A, Q3 A, Q4 A (both automatic and CLI). The owner's reasons: delivery must be guaranteed, so the actor model comes back where the hub consumes events;
+the single-profile hub is a limit to lift, with a multi-profile hub as one process.
+
+### Open questions (recommended answer first; unanswered ones are read as recommended)
+
+### Q5. Gdzie trzymać widoczność zdarzeń per rodzaj tokena?
+- **A (zalecane):** jeden dziennik kanału na profil; każde zdarzenie zapisane z `audience` (rodzaje tokenów, które je widzą); fan-out i powtórka filtrują po rodzaju subskrybenta.
+- B: osobny dziennik kanału na rodzaj tokena.
+- C: na razie bez `audience`, dopóki istnieje tylko `client` (dodać przy drugim rodzaju; wymaga migracji dziennika).
+
+### Q6. Po jakim czasie bezczynności zamykamy `ProfileRuntime`?
+- **A (zalecane):** 15 minut bez żądania, strumienia SSE, gniazda kanału i bez działającej misji; zmienna `AGENTINK_PROFILE_IDLE`.
+- B: 5 minut.
+- C: nigdy w trybie desktopowym, tylko na serwerze Kubernetes.
+
+### Q7. Co ma trafić do kopii zapasowej przed migracją?
+- **A (zalecane):** trwałe pliki (dzienniki zdarzeń, `decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, `steward.json`, skarbiec Scouta, strony), bez `hub.duckdb` i cache renderu, w formacie zestawu z ADR 0050; jeśli kod INK-52 jeszcze nie istnieje, najmniejszy lokalny zapis za tym samym portem `Target`.
+- B: cały katalog danych.
+- C: czekać na kod INK-52 i dopiero potem włączyć automatyczną migrację.
+
+### Q8. Gdzie lądują zdarzenia projektu `hub` (urządzenia, hosty, świat)?
+- **A (zalecane):** cały stary dziennik `projects/hub` do magazynu instancji (`instance/projects/hub`); świat domyślnego profilu wyliczony z ostatniego wyboru i zapisany w `profile.json`.
+- B: rozdzielić dziennik na dwa (przepisanie pliku, ryzykowne).
+- C: zostawić w profilu domyślnym (łamie izolację profili).
+
+### Q9. Co robi żądanie z nagłówkiem nieistniejącego profilu?
+- **A (zalecane):** `404` bez tworzenia katalogu; profil powstaje tylko przez `POST /v1/profiles`.
+- B: tworzy profil przy pierwszym użyciu.
+
+### Q10. Czy `agentRefs`, `workspace` i `resume` zostają współdzielone przez host?
+- **A (zalecane):** tak, ale każde wywołanie niesie `Scope`, a klucze zawierają użytkownika i profil.
+- B: osobne egzemplarze w każdym `ProfileRuntime` (prostsze, ale kwoty i procesy agentów liczone osobno).
+
+### Q11. Skarbce `scoutVault` i `stewardVault`: host czy profil?
+- **A (zalecane):** host (instancja): zawierają tokeny i konfigurację dostawców, a poświadczenia zostają per instancja; wybór per profil później.
+- B: per profil od razu.
+
+### Q12. Biblioteka workflow (`<data>/workflows`)?
+- **A (zalecane):** globalna, tylko do odczytu dla profili; katalog nadpisań per profil później.
+- B: per profil od razu (kopiowanie przy migracji).
+
+### Q13. Skąd profil domyślny bierze świat po migracji?
+- **A (zalecane):** z ostatniego zdarzenia wyboru świata w starym dzienniku `hub`; brak zdarzenia = świat domyślny z konfiguracji.
+- B: pytanie do właściciela przy pierwszym starcie.
+
+## Plan
+
+Three tracks that can run in parallel; each slice is TDD-sized (test first, one commit, `just gate`; `just race` for D4 to D6 and H3 to H8).
+**Independent from the start (no dependency on any other slice):** D1, D2, D3, H1, M1. Dependent slices list their prerequisites. The numbering
+does not mean order inside a track beyond the stated prerequisites.
+
+### Track D: guaranteed delivery (rollout steps: independent of (a) to (e), wired per profile at (e))
+
+| # | Slice | Depends on | Proof |
+|---|---|---|---|
+| D1 | `eventlog` read after an anchor: `Store.ReadAfter(project, anchorID, hint)` and `Store.ReadAllAfter(cursors)` (upcasters applied, file order, torn last line skipped, missing anchor returns `ErrAnchorNotFound`); a benchmark on a 100k-event log | none | table tests: anchor in the middle, at the end, missing, torn tail, out-of-order ULIDs after the anchor are returned |
+| D2 | Cursor store `session/cursor.json` (per project anchors, `channel_head`, schema version) via `atomicfile.Write`; corrupt or missing means "rescan" | none | crash simulations: leftover temp file, truncated file, wrong version |
+| D3 | Feed registry `Project(kind, envelope)` with keys and audience; schema `question_asked` plus valid and invalid examples; exhaustive test over the inbox event constants (every constant is mapped or in an explicit deny list) | none | golden table; the test fails when a new inbox event type is neither mapped nor denied |
+| D4 | Idempotent emit in the activation: key dedupe set built from the channel-log tail after the checkpoint; `Emit` skips a known key | D2, D3 | duplicate emit makes one event; version does not move; `-race` |
+| D5 | The pump inside the activation: catch-up on open before the first `Subscribe`, coalescing doorbell, retry on `ErrMailboxFull`, checkpoint per pass and at close; removes the actor-prefix skip | D1, D2, D3, D4 | kill and restart at each crash point C1 to C8 (diagram); full-queue test with 10,000 events and a stalled consumer: none lost |
+| D6 | Wire in `internal/app`: the bus reaction only rings the doorbell; the `sessionBridge` queue and worker are deleted; `AGENTINK_SESSION_BRIDGE` keeps its meaning | D5 | the INK-68 bridge tests still pass; a restart on the same data holds one event not two; a close with a full backlog loses nothing |
+| D7 | `QuestionAsked` live end to end for `client` tokens; docs table row | D5 | two simulated devices: asked then answered, both seen, no text in any event |
+
+### Track H: the multi-profile hub (rollout steps (a) to (e))
+
+| # | Slice | Step | Depends on | Proof |
+|---|---|---|---|---|
+| H1 | `internal/platform/layout`: one resolver from `Scope` and the instance to every path (profile dir, instance dir, per-store files); replaces scattered `filepath.Join(cfg.DataDir, ...)` | (a) | none | table test of every path; a lint-style test that no `internal/app` file joins `DataDir` by hand |
+| H2a | `ProfileRuntime` extracted from `App`: store, bus, index, modules and workers of the profile table above, constructed eagerly for the default profile; `agentProfiles` rename; no package-level mutable state audit | (a) | H1 | all existing tests unchanged; route and type goldens unchanged |
+| H2b | `HostRuntime` extracted: devices, hosts, runtime, vaults, listeners, session hub; `inkmodule`, `scoutmodule`, `hostsmodule` `Deps` split | (a) | H2a | same; `just gate` and `just race` |
+| H2c | Instance store for the `hub` project events and a small host bus; world selection as a profile event | (a) | H2b, M3 | device add and revoke survive restart; world of the default profile unchanged |
+| H3 | `tenancy.Registry[*ProfileRuntime]` with the real opener; `CloseIdle` on a ticker owned by a `lifecycleUnit` in `cmd/agentinkd`; per-instance DuckDB `memory_limit` and threads | (b) | H2b | race test: acquire during idle close; a profile with an open stream is never closed; close order test; goroutine-leak test |
+| H4 | Per-request scope: handlers take stores from the `ProfileRuntime` of the request; one `SSEBroker` per runtime; `/v1/events` per profile; `routes_scope` golden (each route is host, profile, instance or public) | (b) | H3 | route golden unchanged; a new route fails until it is classified |
+| H5 | `internal/accounts` (users, profiles, `profile.json`), `GET/POST /v1/profiles`; `404` for an unknown profile; isolation suite across two profiles | (c) | H4, M3 | suite G9; route golden shows only `/v1/profiles` |
+| H6 | `client` tokens bound to user and profile: device record, `agentink-cli device add --profile`, `Bearer` stores the scope before `tenancy.Middleware`, the header can never widen it, the session `hello.profile` must match | (d) | H5 | a token of A cannot open B's channel or routes, revoke closes sockets |
+| H7 | Per-profile feed and channel: the session hub asks the `ProfileRuntime` for its activation and feed; revocation stays host-level | (e) | H6, D5 | two profiles, two devices each: events never cross; both survive a restart |
+
+### Track M: migration (rollout step (a))
+
+| # | Slice | Depends on | Proof |
+|---|---|---|---|
+| M1 | Layout version, detector and planner (pure): path inventory, plan, `agentink-cli instance migrate --dry-run` | none | plans for a fixture of the old layout and of a new one; unknown newer version refused |
+| M2 | Lock, journal and backup: `filelock.Try` on `migrate.lock`, `migration.json`, the pre-migration backup set, free-space check | M1 | two processes: one wins, one exits at once; backup checksum verified |
+| M3 | Execute: idempotent renames with the journal, `profile.json`, `layout.json` last, `--rollback` | M2, H1 | kill after each journal state and rerun: same result; conflict stops; rollback restores byte for byte |
+| M4 | Automatic at hub start (`AGENTINK_AUTO_MIGRATE`, default on; off refuses); e2e on a copy of a real data directory | M3, H2a | G11 and G12 |
+
+Docs for each slice ride with it: this spec's table, `client-server-transport.md`, `users-profiles-and-local-core.md`, and the two diagrams.
+Slice H2a to H2c replaces INK-66 plan steps 3 to 5 (layout and migration are M1 to M4 and H1; the scoped API is H4 and H5; the per-profile runtime is
+H2 and H3); INK-66 keeps steps 6 to 9. INK-68's idle sweeper and per-user token are H3 and H6.
+
+## Gate rows
+
+| Row | Check |
+|---|---|
+| G1 | Kill and restart at each crash point C1 to C8 of the delivery chain: after recovery the channel log holds exactly one event per key and every device that reconnects sees it |
+| G2 | A confirmation published while the mailbox is full or the hub is closing is delivered after the next open; no event is dropped (10,000 events, a stalled consumer, `-race`) |
+| G3 | The same domain event fed twice, and a channel command followed by the bridge for the same answer, make one channel event |
+| G4 | Cursor file missing, corrupt, or pointing at a line that no longer exists: the pump rescans that project and the result is unchanged |
+| G5 | A truncated last line of a project log is skipped, and the event is delivered once the line is complete; a cursor anchor inside a repaired tail is found or rescanned |
+| G6 | Startup catch-up on a 100k-event log is measured and recorded in the Log; a wake reads only the tail when the hint is valid |
+| G7 | Shutdown: `Close` saves a checkpoint, stops the pump and loses nothing; a second close is a no-op |
+| G8 | Visibility: every inbox event type is mapped or denied; `client` events carry ids and revisions only (no words, no body) in channel log, replay and wire; a type not in the registry never reaches a device |
+| G9 | Isolation across two profiles of one user and of two users, generated from the route golden: no route, SSE stream, channel socket, file path or search returns the other profile's data; a header with `../x` or another user's name is `400` or `404` |
+| G10 | `client` token of profile A gets `403` on B's routes and `bye` on `hello.profile` B; revoke closes its sockets |
+| G11 | Migration of a copy of a real data directory keeps every event (count and ULIDs equal), the default profile opens as before, a second run is a no-op, and `--rollback` restores byte for byte |
+| G12 | Two hubs started on the old layout at once: one migrates, the other exits with a message; with `AGENTINK_AUTO_MIGRATE=off` the hub refuses and names the command |
+| G13 | `routes_golden` and `types_golden` change only as intended in each slice; the `routes_scope` golden classifies every route |
+| G14 | Idle close: a profile with no request, stream or socket closes after the TTL and reopens with its state; with an open stream it stays; open DuckDB instances stay within the memory budget |
+| G15 | `just gate`, `just race`, `just e2e`, `just provenance` green; `just diagrams-merge` output committed |
+
+## Log
+
+- 2026-12-28 — opened at the analyst step, docs only (no code). Grounding: INK-68 (the bridge is `bus.React`, queue 256, one worker, default profile only, at-most-once;
+  `session_bridge.go` at HEAD `79ecdeb`), `internal/platform/activation` and `session` (one activation per scope through `tenancy.Registry`; its log is
+  `users/<user>/profiles/<profile>/session/events.jsonl`, already in the new layout while the project logs are not), `internal/platform/eventlog`
+  (per-project `events.jsonl`, fsynced append, `repairTail`, `Read` loads a whole file), `internal/platform/tenancy` (`Middleware`, `Registry` with `CloseIdle` not wired),
+  `internal/app/app.go` (one store, one `hub.duckdb`, one bus, vaults and workers in one struct), ADR 0053 and 0054 (outbox), ADR 0064, 0065, 0067, 0068.
+  `domain.HubProject = "hub"` is shared by devices, hosts and worlds (found while walking `App`).
+- 2026-12-28 — the owner decided in chat (Q1 to Q4 above): guaranteed delivery with the actor model (durable cursor in the activation, bus as doorbell), a general feed with a
+  per-kind allow-list starting with `QuestionAsked` and `AnswerConfirmed`, a multi-profile hub in one process (`HostRuntime` and `ProfileRuntime` through `Registry`),
+  migration automatic at start and by CLI. ADR 0069 and ADR 0070 written (proposed), two diagrams added, INK-66 plan steps 3 to 5 marked as taken over, a pointer added to INK-68.

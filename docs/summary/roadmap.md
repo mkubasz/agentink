@@ -93,6 +93,7 @@ Related specs:
 | INK-66 | Users, profiles with their own world and domain, and an offline local core for mobile and desktop | Designed: ADR 0064 and 0065; eight questions open; relates to INK-49 (its "profile" becomes "instance"), no code yet |
 | INK-67 | Speech input and output built into the client, system engines first | Designed: ADR 0066; three questions open; Wails mobile has TTS but no STT, so bridges are ours; no code yet |
 | INK-68 | Client-server transport and whether virtual actors on Proto.Actor fit | Designed: ADR 0067; a WebSocket session channel with own activations for several devices per profile, no cluster now, revisit triggers; Kotlin library dead since 2020; three questions open, no code yet |
+| INK-69 | Guaranteed delivery of domain events to devices, and one hub process for many profiles | Designed: ADR 0069 and 0070; a durable cursor in the profile activation replaces the at-most-once bridge, a feed with an allow-list per token kind, `HostRuntime` and per-profile `ProfileRuntime` through the registry, automatic and CLI migration; takes over INK-66 steps 3 to 5; open questions Q5 to Q13; no code yet |
 | INK-40 | AgentInk desktop (Tauri 2) and containerized hub for k3d, K3s and Kubernetes | A requirements draft: DuckDB stays embedded in `agentinkd`, one live writer per data directory |
 | Windows | A working desktop release | The hub lacks Windows IPC; today only a build target |
 

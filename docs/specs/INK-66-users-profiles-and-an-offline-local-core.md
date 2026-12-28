@@ -163,11 +163,11 @@ profile may later have several workspaces. Consequences of Q6-B are written into
    `ProfileArchived` (instance scope); `capabilities` in `/v1/status`; terminology change in INK-55 and `desktop-shell-and-hub`.
 2. **Tenancy platform.** `internal/platform/tenancy` (`Scope`, path resolver, context keys) and `internal/accounts` (users,
    profiles, tokens bound to a user), TDD, with the isolation test suite from the first slice.
-3. **Layout and migration.** New directory layout, one-time migration of `<data>/projects` with a backup first (INK-52), schema
+3. **Layout and migration.** *(Taken over by [INK-69](INK-69-guaranteed-delivery-to-devices-and-a-multi-profile-hub.md), slices H1, M1 to M4; keep one source of truth there.)* New directory layout, one-time migration of `<data>/projects` with a backup first (INK-52), schema
    version in `profile.json`, rollback by restoring the backup.
-4. **Scoped API.** Header resolution, default profile fallback, `/v1/users`, `/v1/profiles`, profile-scoped `/v1/world` and SSE
+4. **Scoped API.** *(Taken over by INK-69, slices H4 and H5.)* Header resolution, default profile fallback, `/v1/users`, `/v1/profiles`, profile-scoped `/v1/world` and SSE
    `/v1/events`; the route golden test records the change.
-5. **Per-profile runtime.** Registry with lazy open and idle close; per-profile bus, index and workers; shared runner pool
+5. **Per-profile runtime.** *(Taken over by INK-69, slices H2a to H3 and H7; ADR 0070.)* Registry with lazy open and idle close; per-profile bus, index and workers; shared runner pool
    accounted per profile; `just race` on the registry.
 6. **UI and shell.** Profile switcher and world per profile in `desktop/ui`; the shell's connection becomes (instance, user,
    profile); the shell proxy sets the header and the credential.
@@ -204,3 +204,4 @@ profile may later have several workspaces. Consequences of Q6-B are written into
 - 2026-12-28 — the owner marked DuckDB on mobile as **experimental** and pre-approved the fallback: on errors the local core moves to SQLite behind the same index port. Triggers: build failure, crash, start time or binary size over the accepted limit, a needed feature missing. The switch needs only a Log line here and a status note in ADR 0065.
 - 2026-12-28 — implementation started on branch `feat/ink-66-tenancy-scope` (worktree `agentink-ink66`). Plan step 2 first part done: `internal/platform/tenancy` (`Scope`, `Dir`, `InstanceDir`, context keys, default scope, isolation test), `25dda19`. Still open: `internal/accounts`, layout migration, scoped API, per-profile runtime.
 - 2026-12-28 — plan steps 4 and 5, first parts, on `feat/ink-66-tenancy-scope`: `tenancy.Middleware` (header `X-AgentInk-Profile`, default profile when absent or empty, user never taken from the header, 400 on a bad slug) and the generic `tenancy.Registry[T]` (lazy open, one open per scope, release counting, `CloseIdle`, idempotent `Close`). Race tests pass. Not wired into the hub yet: that waits for the layout migration (step 3) and `internal/accounts`.
+- 2026-12-28 — plan steps 3 to 5 (layout and migration, scoped API, per-profile runtime) are taken over by [INK-69](INK-69-guaranteed-delivery-to-devices-and-a-multi-profile-hub.md) and ADR 0070 (the owner decided one process with a `HostRuntime` and `ProfileRuntime`s, automatic and CLI migration). Their text above stays as the original intent; INK-69's slices are the plan. Steps 1, 2 and 6 to 9 stay here.
