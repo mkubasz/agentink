@@ -15,7 +15,7 @@ and on migrating existing data automatically at start with the CLI kept.
 
 ## Decision
 1. **One hub process, two runtimes.** `HostRuntime` holds what is shared: agent runners (`rex` runtime, `agentRefs`), sandboxes and quotas, listeners and their route tables, the device registry and tokens,
-   instance settings, the vaults of credentials, the shared workflow library, the remote-host registry, the session hub as front door. `ProfileRuntime` holds the profile's event store, bus, DuckDB index, projections, workers, activity log,
+   instance settings, the vaults of credentials, the remote-host registry, the session hub as front door. `ProfileRuntime` holds the profile's event store, bus, DuckDB index, projections, workers, activity log, workflow library (owner's choice, INK-69 Q12 = B; migration copies it),
    SSE broker, inbox, missions, specs, knowledge, orders, scout expeditions, the session activation and its feed. INK-69 tabulates every `App` field.
 2. **Opened lazily through `tenancy.Registry[*ProfileRuntime]`** per `tenancy.Scope`, shared between concurrent callers, closed by `CloseIdle` on a ticker owned by a `lifecycleUnit` of `cmd/agentinkd`
    (idle TTL configurable; default 15 minutes). A runtime with an open request, SSE stream, channel socket or running mission is not idle. A request for a profile that does not exist is `404`; only `POST /v1/profiles` creates one.

@@ -96,8 +96,8 @@ Diagram: `hostruntime-and-profileruntimes`. One hub process; today's `App` is sp
 
 | Runtime | Holds | Lifetime |
 |---|---|---|
-| `HostRuntime` | agent runners (`rex` runtime, `agentRefs`), sandboxes, quotas, listeners and route tables, device registry and tokens, instance settings, credential vaults (`scoutVault`, `stewardVault`), the shared workflow library, the remote-host registry, the session hub, the instance event store (`hub` project: devices, hosts) and its small bus | the process |
-| `ProfileRuntime` | event store, bus, `index.duckdb`, projections, workers, activity log, SSE broker, inbox, missions, specs, knowledge, orders, scout expeditions, the session activation and its feed | opened on first use per `tenancy.Scope`, closed after the idle TTL (`CloseIdle` on a ticker owned by a lifecycle unit) |
+| `HostRuntime` | agent runners (`rex` runtime, `agentRefs`), sandboxes, quotas, listeners and route tables, device registry and tokens, instance settings, credential vaults (`scoutVault`, `stewardVault`), the remote-host registry, the session hub, the instance event store (`hub` project: devices, hosts) and its small bus | the process |
+| `ProfileRuntime` | event store, bus, `index.duckdb`, projections, workers, activity log, SSE broker, inbox, missions, specs, knowledge, orders, scout expeditions, the workflow library (Q12 = B), the session activation and its feed | opened on first use per `tenancy.Scope`, closed after the idle TTL (`CloseIdle` on a ticker owned by a lifecycle unit) |
 
 ```
 request --Bearer--> credential names user --X-AgentInk-Profile--> tenancy.Middleware --> Scope --> Registry.Acquire --> ProfileRuntime --> handler
@@ -116,7 +116,7 @@ Detection by `instance/layout.json`. Automatic at hub start by default (`AGENTIN
 | Step | Rule |
 |---|---|
 | Lock | `filelock.Try` on `instance/migrate.lock`; a second hub or CLI exits at once |
-| Backup | durable files in the ADR 0050 set format, not the index or render cache |
+| Backup | the whole data directory, index and caches included (owner's choice, INK-69 Q7 = B); ADR 0050 set format if INK-52 exists, else a minimal local writer |
 | Journal | `instance/migration.json`: planned, backup done, each item moved, profile written, done |
 | Moves | `projects/` and profile files to `users/owner/profiles/default`; host files and the `hub` project log to `instance/`; renames within one filesystem, no copy fallback |
 | Finish | `profile.json` (with `schema_version`), then `instance/layout.json` last |

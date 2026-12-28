@@ -138,7 +138,7 @@ Walked from `internal/app/app.go` at HEAD `79ecdeb`. "Host" fields move to `Host
 | `registry`, `modules`, `projectsModule`, `worldsModule` | profile | projects and the world are part of the profile (ADR 0064; ADR 0029's global world setting is replaced by `ProfileWorldAssigned`) |
 | `inbox`, `questions`, `inboxModule`, `missions`, `reviews`, `agentsModule`, `dispatch`, `watchMissions`, `reviewChanges` | profile | the domain |
 | `specstore`, `specflowModule`, `scanner` | profile | specs and plans of the profile's projects |
-| `workflowLib` (reads `<data>/workflows`) | host | **AMBIGUOUS**: the built-in and shared workflow library stays global and read-only for every profile; a per-profile override directory comes later (Clarify Q12) |
+| `workflowLib` (reads `<data>/workflows`) | **profile** | **Decided (Clarify Q12 = B, owner)**: each profile has its own workflow library under `users/<user>/profiles/<profile>/workflows/`; migration copies `<data>/workflows` into the default profile, and a new profile starts from the built-in defaults |
 | `knowledgeStore`, `knowledgeHandler`, `knowledgeAuto`, `knowledgeModule`, `ordersStore`, `ordersHandler`, `ordersModule`, `scoutExps`, `scoutModule` (expeditions, reports) | profile | their files (`decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, scout reports) are domain data of the profile (ADR 0050 lists them as durable). **AMBIGUOUS: `scoutModule`** also carries the host vault and runner; split its `Deps` |
 | `stewardHandler`, `stewardModule` | profile (handler), host (vault) | chat history and plans are domain data; the provider vault is host-level (see above) |
 | `inkModule` | split | **AMBIGUOUS**: it mixes the device registry (host) and `ingest`, rendering and publishing (profile); split `Deps` in slice H2 |
@@ -155,8 +155,8 @@ profile's world from its last selection (Clarify Q13).
 ### D. Migration
 
 1. **Automatic at hub start by default.** The hub detects the old layout (`<data>/projects` exists and `<data>/instance/layout.json` does not,
-   or says version 1), takes a **backup first** (INK-52 / ADR 0050 backup set of the durable files; the index and render caches are
-   not backed up), moves `<data>/projects` and the profile-level files to `users/owner/profiles/default`, the host-level files to `instance/`,
+   or says version 1), takes a **backup first** (Clarify Q7 = B, owner: the **whole data directory**, index and caches included, so the backup is the simplest and
+   safest; INK-52 / ADR 0050 set format if that code exists, else the minimal local writer behind the same `Target` port), moves `<data>/projects` and the profile-level files to `users/owner/profiles/default`, the host-level files to `instance/`,
    writes `profile.json` (id, slug, world, home, `schema_version`) and `instance/layout.json` last, then starts normally.
 2. **CLI**: `agentink-cli instance migrate [--dry-run] [--rollback]` works offline against `--data`, never against a running hub.
    `--dry-run` prints the plan (items, sizes, backup path, free space) and writes nothing.
@@ -172,7 +172,7 @@ profile's world from its last selection (Clarify Q13).
 
 Path inventory to classify in slice M1 (found by grepping `DataDir`; the slice completes it): `projects/` (profile), `hub.duckdb` (left in place,
 disposable, never read again), `decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, scout reports, activity logs, `render/`, pages
-and attachments (profile), `workflows/`, `scout-equipment.json`, `steward.json`, `hosts/`, `hooks/` (instance), `dav/` (instance until step d).
+and attachments (profile), `workflows/` (profile, Q12 = B), `scout-equipment.json`, `steward.json`, `hosts/`, `hooks/` (instance), `dav/` (instance until step d).
 
 ## Constraints
 
@@ -222,43 +222,43 @@ the single-profile hub is a limit to lift, with a multi-profile hub as one proce
 
 ### Open questions (recommended answer first; unanswered ones are read as recommended)
 
-### Q5. Gdzie trzymać widoczność zdarzeń per rodzaj tokena?
+### Q5. Gdzie trzymać widoczność zdarzeń per rodzaj tokena? *(odpowiedź właściciela: A, 2026-12-28)*
 - **A (zalecane):** jeden dziennik kanału na profil; każde zdarzenie zapisane z `audience` (rodzaje tokenów, które je widzą); fan-out i powtórka filtrują po rodzaju subskrybenta.
 - B: osobny dziennik kanału na rodzaj tokena.
 - C: na razie bez `audience`, dopóki istnieje tylko `client` (dodać przy drugim rodzaju; wymaga migracji dziennika).
 
-### Q6. Po jakim czasie bezczynności zamykamy `ProfileRuntime`?
+### Q6. Po jakim czasie bezczynności zamykamy `ProfileRuntime`? *(odpowiedź właściciela: A, 2026-12-28; wyjaśnione: SSE jest liczone, bo interfejs webowy zostaje przy SSE do powłoki, ADR 0067; kanał WebSocket służy rdzeniowi klienta)*
 - **A (zalecane):** 15 minut bez żądania, strumienia SSE, gniazda kanału i bez działającej misji; zmienna `AGENTINK_PROFILE_IDLE`.
 - B: 5 minut.
 - C: nigdy w trybie desktopowym, tylko na serwerze Kubernetes.
 
-### Q7. Co ma trafić do kopii zapasowej przed migracją?
+### Q7. Co ma trafić do kopii zapasowej przed migracją? *(odpowiedź właściciela: **B, cały katalog danych**, 2026-12-28; zmiana względem zalecenia)*
 - **A (zalecane):** trwałe pliki (dzienniki zdarzeń, `decision-graph.jsonl`, `business-reports.jsonl`, `orders.json`, `steward.json`, skarbiec Scouta, strony), bez `hub.duckdb` i cache renderu, w formacie zestawu z ADR 0050; jeśli kod INK-52 jeszcze nie istnieje, najmniejszy lokalny zapis za tym samym portem `Target`.
 - B: cały katalog danych.
 - C: czekać na kod INK-52 i dopiero potem włączyć automatyczną migrację.
 
-### Q8. Gdzie lądują zdarzenia projektu `hub` (urządzenia, hosty, świat)?
+### Q8. Gdzie lądują zdarzenia projektu `hub` (urządzenia, hosty, świat)? *(odpowiedź właściciela: A, z adnotacją, by wariant B, rozdzielenie dziennika na dwa, zostawić jako opcję na później; 2026-12-28)*
 - **A (zalecane):** cały stary dziennik `projects/hub` do magazynu instancji (`instance/projects/hub`); świat domyślnego profilu wyliczony z ostatniego wyboru i zapisany w `profile.json`.
 - B: rozdzielić dziennik na dwa (przepisanie pliku, ryzykowne).
 - C: zostawić w profilu domyślnym (łamie izolację profili).
 
-### Q9. Co robi żądanie z nagłówkiem nieistniejącego profilu?
+### Q9. Co robi żądanie z nagłówkiem nieistniejącego profilu? *(odpowiedź właściciela: A, 2026-12-28)*
 - **A (zalecane):** `404` bez tworzenia katalogu; profil powstaje tylko przez `POST /v1/profiles`.
 - B: tworzy profil przy pierwszym użyciu.
 
-### Q10. Czy `agentRefs`, `workspace` i `resume` zostają współdzielone przez host?
+### Q10. Czy `agentRefs`, `workspace` i `resume` zostają współdzielone przez host? *(odpowiedź właściciela: A, 2026-12-28)*
 - **A (zalecane):** tak, ale każde wywołanie niesie `Scope`, a klucze zawierają użytkownika i profil.
 - B: osobne egzemplarze w każdym `ProfileRuntime` (prostsze, ale kwoty i procesy agentów liczone osobno).
 
-### Q11. Skarbce `scoutVault` i `stewardVault`: host czy profil?
+### Q11. Skarbce `scoutVault` i `stewardVault`: host czy profil? *(odpowiedź właściciela: A, 2026-12-28)*
 - **A (zalecane):** host (instancja): zawierają tokeny i konfigurację dostawców, a poświadczenia zostają per instancja; wybór per profil później.
 - B: per profil od razu.
 
-### Q12. Biblioteka workflow (`<data>/workflows`)?
+### Q12. Biblioteka workflow (`<data>/workflows`)? *(odpowiedź właściciela: **B, per profil od razu**, 2026-12-28; zmiana względem zalecenia)*
 - **A (zalecane):** globalna, tylko do odczytu dla profili; katalog nadpisań per profil później.
 - B: per profil od razu (kopiowanie przy migracji).
 
-### Q13. Skąd profil domyślny bierze świat po migracji?
+### Q13. Skąd profil domyślny bierze świat po migracji? *(odpowiedź właściciela: A, 2026-12-28)*
 - **A (zalecane):** z ostatniego zdarzenia wyboru świata w starym dzienniku `hub`; brak zdarzenia = świat domyślny z konfiguracji.
 - B: pytanie do właściciela przy pierwszym starcie.
 
@@ -299,7 +299,7 @@ does not mean order inside a track beyond the stated prerequisites.
 | # | Slice | Depends on | Proof |
 |---|---|---|---|
 | M1 | Layout version, detector and planner (pure): path inventory, plan, `agentink-cli instance migrate --dry-run` | none | plans for a fixture of the old layout and of a new one; unknown newer version refused |
-| M2 | Lock, journal and backup: `filelock.Try` on `migrate.lock`, `migration.json`, the pre-migration backup set, free-space check | M1 | two processes: one wins, one exits at once; backup checksum verified |
+| M2 | Lock, journal and backup: `filelock.Try` on `migrate.lock`, `migration.json`, the pre-migration backup of the whole data directory (Q7 = B), free-space check for it | M1 | two processes: one wins, one exits at once; backup checksum verified |
 | M3 | Execute: idempotent renames with the journal, `profile.json`, `layout.json` last, `--rollback` | M2, H1 | kill after each journal state and rerun: same result; conflict stops; rollback restores byte for byte |
 | M4 | Automatic at hub start (`AGENTINK_AUTO_MIGRATE`, default on; off refuses); e2e on a copy of a real data directory | M3, H2a | G11 and G12 |
 
@@ -338,3 +338,4 @@ H2 and H3); INK-66 keeps steps 6 to 9. INK-68's idle sweeper and per-user token 
 - 2026-12-28 — the owner decided in chat (Q1 to Q4 above): guaranteed delivery with the actor model (durable cursor in the activation, bus as doorbell), a general feed with a
   per-kind allow-list starting with `QuestionAsked` and `AnswerConfirmed`, a multi-profile hub in one process (`HostRuntime` and `ProfileRuntime` through `Registry`),
   migration automatic at start and by CLI. ADR 0069 and ADR 0070 written (proposed), two diagrams added, INK-66 plan steps 3 to 5 marked as taken over, a pointer added to INK-68.
+- 2026-12-28 — the owner answered Clarify Q5 to Q13 in chat: Q5, Q9, Q10, Q11, Q13 as recommended; Q6 A (15 minutes; the owner asked why SSE is counted and not WebSockets: the web UI stays on SSE to the shell per ADR 0067, the WebSocket channel is the client core's, and the idle rule counts every live consumer); **Q7 = B** (backup of the whole data directory); Q8 A, with the note to keep B (split the `hub` log in two) as a later option; **Q12 = B** (workflow library per profile from the start, copied at migration). Classification of `workflowLib` and slice M2 updated; ADR 0070 and the architecture note follow.
