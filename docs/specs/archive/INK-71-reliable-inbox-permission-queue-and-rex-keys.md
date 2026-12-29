@@ -16,7 +16,7 @@ tags: [spec/INK-71, step/done, status/done]
 # INK-71 — Reliable Inbox permission queue and Rex key delivery
 
 ## Summary
-Keep `agy` (and other hook-observed agents') interactive terminal permission prompts clickable in Inbox even when multiple `BypassSandbox` commands fire in parallel, when an Inbox key click lands before `agy`'s auto-mode classifier displays the menu, or when a subagent awaits approval via `ctrl+k` / `alt+j`. Originally authored on branch `feat/ink-53-inbox-permissions` (`4a435e6`) and renumbered to `INK-71` (to avoid colliding with `develop`'s `INK-53`) when adapted and closed via [INK-70](../INK-70-align-main-to-develop-architecture.md) with audit fixes (`A19`).
+Keep `agy` (and other hook-observed agents') interactive terminal permission prompts clickable in Inbox even when multiple `BypassSandbox` commands fire in parallel, when an Inbox key click lands before `agy`'s auto-mode classifier displays the menu, or when a subagent awaits approval via `ctrl+k` / `alt+j`. Originally authored on branch `feat/ink-53-inbox-permissions` (`4a435e6`) and renumbered to `INK-71` (to avoid colliding with `develop`'s `INK-53`) when adapted and closed via [INK-70](INK-70-align-main-to-develop-architecture.md) with audit fixes (`A19`).
 
 ## Shipped
 - Original commit: `4a435e6` feat(inbox): keep every open permission prompt clickable (originally `INK-53`)

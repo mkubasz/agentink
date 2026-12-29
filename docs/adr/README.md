@@ -78,7 +78,7 @@ Files are `NNNN-<slug>.md`, written in English, and never rewritten once
 | [0073](0073-sse-for-one-way-streams-and-websocket-only-for-the-device-command-channel.md) | SSE for one-way streams, WebSocket only for the device command channel | proposed |
 | [0074](0074-checks-run-in-the-checkout-results-live-in-the-hub.md) | Checks run in the checkout, their results live in the hub, and two moves ask for them | accepted |
 | [0075](0075-improvement-runs-with-a-writer-and-a-judge.md) | Orders improves specs and prompts with a writer, a separate judge and the owner's decisions | accepted |
-| [0076](0076-align-evidence-and-improvement-to-multi-profile-hub.md) | Align INK-2 evidence, improvement runs, and remote/desktop boundaries to the multi-profile hub | proposed |
+| [0076](0076-align-evidence-and-improvement-to-multi-profile-hub.md) | Align INK-2 evidence, improvement runs, and remote/desktop boundaries to the multi-profile hub | accepted |
 
 ## Template
 

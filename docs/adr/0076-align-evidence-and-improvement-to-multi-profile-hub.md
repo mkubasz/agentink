@@ -1,8 +1,8 @@
 # 0076 — Align INK-2 evidence, improvement runs, and remote/desktop boundaries to the multi-profile hub
 
-- **Status:** proposed
+- **Status:** accepted (2026-12-29, verified by INK-70 gate G1–G17 on `1a324c4`)
 - **Date:** 2026-12-29
-- **Spec:** [INK-70](../specs/INK-70-align-main-to-develop-architecture.md) · **Decision points:** Q4, Q5, Q6
+- **Spec:** [INK-70](../specs/archive/INK-70-align-main-to-develop-architecture.md) · **Decision points:** Q4, Q5, Q6
 - **Builds on:** [ADR 0052](0052-context-modules-and-transport-per-context.md), [ADR 0053](0053-versioned-integration-events-outbox-and-process-managers.md), [ADR 0055](0055-wails-is-the-default-desktop-application.md), [ADR 0057](0057-desktop-shell-hosts-the-ui-and-proxies-the-hub-api.md), [ADR 0068](0068-remote-listener-bearer-client-tokens-and-a-tls-gate.md), [ADR 0070](0070-one-hub-process-with-a-hostruntime-and-per-profile-profileruntimes.md), [ADR 0074](0074-checks-run-in-the-checkout-results-live-in-the-hub.md), [ADR 0075](0075-improvement-runs-with-a-writer-and-a-judge.md)
 
 ## Context
