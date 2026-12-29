@@ -115,8 +115,8 @@ type Config struct {
 	// zero-value test configs never start the worker; the environment default is "on").
 	SessionBridge string
 	// MigrateOnStart makes the hub check the layout of its data directory at start ("on" or "off";
-	// the default is "off" until the hub reads the instance and profile layout, INK-69 H3 and H4).
-	// With it off the hub starts on the old layout as before and never migrates.
+	// the default is "on" since INK-69 H4; an empty value, as in a zero-value test config, is off).
+	// With it off the hub never looks at the layout and never migrates.
 	MigrateOnStart string
 	// AutoMigrate says what the hub does on the old layout when MigrateOnStart is on: "on" migrates
 	// it (backup first), "off" refuses to start and names `agentink-cli instance migrate`
@@ -233,7 +233,7 @@ func Resolve(dataDir, socketPath string, getenv func(string) string) (Config, er
 		RemoteTLSKey:      strings.TrimSpace(getenv(EnvRemoteTLSKey)),
 		RemoteTLSProxy:    parseBoolToggle(getenv(EnvRemoteTLSProxy)),
 		SessionBridge:     first(getenv(EnvSessionBridge), "on"),
-		MigrateOnStart:    strings.ToLower(first(strings.TrimSpace(getenv(EnvMigrateOnStart)), "off")),
+		MigrateOnStart:    strings.ToLower(first(strings.TrimSpace(getenv(EnvMigrateOnStart)), "on")),
 		MigrateBackupDir:  strings.TrimSpace(getenv(EnvMigrateBackupDir)),
 		ProfileIdle:       DefaultProfileIdle,
 		DuckMemoryLimit:   first(strings.TrimSpace(getenv(EnvDuckMemoryLimit)), DefaultDuckMemoryLimit),

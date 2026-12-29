@@ -14,8 +14,8 @@ import (
 const toggleOn = "on"
 
 // migrateLayout is the hub's layout check at start (INK-69, slice M4). It runs under the data
-// lock, before any store is opened. With MigrateOnStart off, which is the default until the hub
-// reads the instance and profile layout (H3 and H4), it does nothing. With it on, the old layout
+// lock, before any store is opened. With MigrateOnStart off (a zero-value config, or
+// AGENTINK_MIGRATE_ON_START=off) it does nothing. With it on, which is the default since H4, the old layout
 // is migrated (backup first), or, when AutoMigrate is off, the hub refuses to start and names the
 // command. A newer layout, a conflict or a failed migration also stop the hub with a message; the
 // hub never rolls back on its own.

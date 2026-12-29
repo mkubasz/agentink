@@ -54,7 +54,7 @@ func present(path string) bool {
 
 var quiet = slog.New(slog.DiscardHandler)
 
-func TestMigrateLayout_OffByDefaultLeavesTheOldLayoutAlone(t *testing.T) {
+func TestMigrateLayout_OffLeavesTheOldLayoutAlone(t *testing.T) {
 	t.Parallel()
 
 	data := oldDataDir(t)

@@ -100,7 +100,7 @@ func parseFlags(args []string, stderr io.Writer) (daemonFlags, error) {
 	fs.StringVar(&f.remoteTLSKey, "remote-tls-key", "", "absolute path of the PEM key of --remote-tls-cert (default $"+config.EnvRemoteTLSKey+")")
 	fs.BoolVar(&f.remoteTLSProxy, "remote-tls-proxy", false, "an ingress or `tailscale serve` terminates TLS in front of the remote listener (default $"+config.EnvRemoteTLSProxy+" or false)")
 	fs.StringVar(&f.render, "render", "", "Typst PDF rendering: on or off (default $"+config.EnvRender+" or on)")
-	fs.StringVar(&f.migrateOnStart, "migrate-on-start", "", "check the data directory layout at start: on or off (default $"+config.EnvMigrateOnStart+" or off until the hub reads the new layout, INK-69 H3 and H4)")
+	fs.StringVar(&f.migrateOnStart, "migrate-on-start", "", "check the data directory layout at start: on or off (default $"+config.EnvMigrateOnStart+" or on, INK-69 H4)")
 	fs.StringVar(&f.autoMigrate, "auto-migrate", "", "with --migrate-on-start on: migrate the old layout (on) or refuse to start and name agentink-cli instance migrate (off) (default $"+config.EnvAutoMigrate+" or on)")
 	fs.StringVar(&f.migrateBackupDir, "migrate-backup-dir", "", "directory for the pre-migration backups (default $"+config.EnvMigrateBackupDir+" or <data>.backup beside the data directory; never inside it)")
 	fs.Func("profile-idle", "close a profile runtime nothing has used for this long, e.g. 15m; 0 or off never (default $"+config.EnvProfileIdle+" or 15m)", func(raw string) error {

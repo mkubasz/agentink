@@ -156,12 +156,12 @@ func TestResolve_MigrationSwitchesDefaultToOffAndOn(t *testing.T) {
 		return cfg
 	}
 
-	if cfg := get(nil); cfg.MigrateOnStart != defaultOff || cfg.AutoMigrate != "on" {
+	if cfg := get(nil); cfg.MigrateOnStart != "on" || cfg.AutoMigrate != "on" {
 		t.Fatalf("defaults: migrate-on-start=%q auto-migrate=%q", cfg.MigrateOnStart, cfg.AutoMigrate)
 	}
 
-	cfg := get(map[string]string{config.EnvMigrateOnStart: " ON ", config.EnvAutoMigrate: "Off"})
-	if cfg.MigrateOnStart != "on" || cfg.AutoMigrate != defaultOff {
+	cfg := get(map[string]string{config.EnvMigrateOnStart: " OFF ", config.EnvAutoMigrate: "Off"})
+	if cfg.MigrateOnStart != defaultOff || cfg.AutoMigrate != defaultOff {
 		t.Fatalf("from the environment: %q %q", cfg.MigrateOnStart, cfg.AutoMigrate)
 	}
 }

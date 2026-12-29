@@ -114,6 +114,7 @@ func TestRunMigratesTheOldLayout(t *testing.T) {
 		"users/owner/profiles/default/projects/alpha/events.jsonl", "users/owner/profiles/default/projects/beta/events.jsonl",
 		"users/owner/profiles/default/orders.json", "users/owner/profiles/default/workflows/custom/workflow.json",
 		"users/owner/profiles/default/activity/m1/activity.jsonl", fHubDB, "render/cache.bin",
+		"users/owner/profiles/default/projects/hub/events.jsonl", // H2c: the world selection is read from the profile
 	} {
 		if _, ok := got[want]; !ok {
 			t.Errorf("missing %s", want)
@@ -645,5 +646,31 @@ func TestBackupDirInsideOrEqualToTheDataDirectoryIsRefused(t *testing.T) {
 
 	if d := diffTrees(before, tree(t, data)); d != "" {
 		t.Errorf("a refused backup location changed the disk: %s", d)
+	}
+}
+
+// H2c: the hub log moves to the instance and the profile keeps a copy of it, so the world selection
+// (a profile event) is replayed from the profile and the devices from the instance.
+func TestRunSeedsTheProfileHubLogFromTheInstanceOne(t *testing.T) {
+	t.Parallel()
+
+	data := oldData(t)
+
+	if _, err := migrate.Run(context.Background(), opts(t, data)); err != nil {
+		t.Fatal(err)
+	}
+
+	fromInstance, err := os.ReadFile(filepath.Join(data, "instance", "projects", "hub", "events.jsonl")) //nolint:gosec // a temp dir
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fromProfile, err := os.ReadFile(filepath.Join(profileDir(data), "projects", "hub", "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(fromInstance) != lineForest+"\n"+lineEdo+"\n" || string(fromProfile) != string(fromInstance) {
+		t.Fatalf("instance hub log %q, profile hub log %q", fromInstance, fromProfile)
 	}
 }
