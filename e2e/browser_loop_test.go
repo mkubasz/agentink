@@ -222,19 +222,16 @@ func serveUnixAndWeb(t *testing.T, a *app.App, socket string) (string, func()) {
 func assertWebPanelAndSecurity(t *testing.T, webURL string) {
 	t.Helper()
 
-	resp := doHTTP(t, http.MethodGet, webURL+"/", nil, nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET / = %d", resp.StatusCode)
+	// The hub serves the API only: the UI and its fonts belong to the desktop shell (INK-54, ADR 0057).
+	// The UI's own routes are asserted against the shell's server in assertOrdersPlansWebAssets.
+	for _, p := range []string{"/", "/fonts/Vollkorn-Variable.ttf", "/assets/styles.css"} {
+		resp := doHTTP(t, http.MethodGet, webURL+p, nil, nil)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("hub GET %s = %d, want 404 (API only)", p, resp.StatusCode)
+		}
+
+		_ = resp.Body.Close()
 	}
-
-	_ = resp.Body.Close()
-
-	fontResp := doHTTP(t, http.MethodGet, webURL+"/fonts/Vollkorn-Variable.ttf", nil, nil)
-	if fontResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET font = %d", fontResp.StatusCode)
-	}
-
-	_ = fontResp.Body.Close()
 
 	// /v1/devices must be hidden over TCP (404).
 	devResp := doHTTP(t, http.MethodGet, webURL+"/v1/devices", nil, nil)

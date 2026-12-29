@@ -97,7 +97,7 @@ func newPlace(t *testing.T, root, name, profiles string, env ...string) *place {
 
 	p := &place{t: t, home: filepath.Join(root, name)}
 	p.write("rex.sh", hostRex, 0o700)
-	p.write("data/profiles.json", profiles, 0o600)
+	p.write(instanceRel(p, "profiles.json"), profiles, 0o600)
 
 	p.env = append([]string{
 		"HOME=" + p.home, "PATH=" + p.path("bin") + string(os.PathListSeparator) + os.Getenv("PATH"), "TMPDIR=" + os.Getenv("TMPDIR"),
@@ -625,7 +625,7 @@ func TestE2E_HostMissionLaunchToStop(t *testing.T) {
 
 	waitFor(t, 20*time.Second, func() bool { return len(r.timeline(m.MissionID)) >= 2 })
 
-	if len(grep(t, r.hub.path("data/projects"), "PreToolUse")) != 0 {
+	if len(grep(t, profileProjectsDir(r.hub.path("data")), "PreToolUse")) != 0 {
 		t.Error("an agent's entry is in the event log")
 	}
 
@@ -931,7 +931,7 @@ func qaNoSecrets(t *testing.T) {
 		t.Errorf("the hub's variables are on the machine: %v", found)
 	}
 
-	if found := grep(t, instancePath(filepath.Join(r.hub.home, "data"), "hosts"), macSecret); len(found) != 0 {
+	if found := grep(t, instancePath(r.hub.path("data"), "hosts"), macSecret); len(found) != 0 {
 		t.Errorf("the hub's variables are in its queue: %v", found)
 	}
 
@@ -1407,7 +1407,7 @@ func qaPushHeld(t *testing.T) {
 		t.Fatalf("the panel's missions: %s", body)
 	}
 
-	for _, dir := range []string{r.hub.path("data/projects"), r.hub.path("data/hosts/branches")} {
+	for _, dir := range []string{profileProjectsDir(r.hub.path("data")), instancePath(r.hub.path("data"), "hosts", "branches")} {
 		if found := grep(t, dir, key); len(found) != 0 {
 			t.Fatalf("the key is in %v", found)
 		}
@@ -1568,4 +1568,14 @@ func (p *place) inkdArgs(args ...string) []string {
 	return append([]string{
 		"--http-listen", freeAddr(p.t), "--webdav-listen", e2eModeOff, "--render", e2eModeOff, "--obsidian-backup", e2eModeOff, "--steward-offline",
 	}, args...)
+}
+
+// instanceRel is a path inside the place's instance directory, relative to the place's home (for place.write).
+func instanceRel(p *place, elem ...string) string {
+	rel, err := filepath.Rel(p.home, instancePath(p.path("data"), elem...))
+	if err != nil {
+		panic(err) // both paths are under the place's home
+	}
+
+	return rel
 }
