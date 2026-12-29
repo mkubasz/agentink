@@ -365,6 +365,15 @@ Dziś strumień panelu profilu domyślnego niesie też zdarzenia instancji (jak 
 - **A (zalecane):** pełny zestaw modułów profilu, bez łącza maszyn, relay branches, udziału WebDAV, obserwatora folderów synchronizacji i kopii Obsidian (zostają przy profilu domyślnym do osobnej decyzji).
 - B: także łącze maszyn i WebDAV per profil (wymaga osobnych portów lub routingu po tokenie, krok (d)).
 
+### Q28. Flaga `agentink-cli device add --profile` jest już zajęta: jak nazwać profil tenancy? *(pytanie dewelopera H6, 2026-12-29; bez odpowiedzi, czytane jako zalecane)*
+W planie H6 stoi `device add --profile <p>`, ale `--profile` oznacza dziś profil *urządzenia* (etykieta, np. `shell`, `supernote-manta`; to samo pole `profile` w `api.Device` i w zdarzeniu `DeviceAdded`). Zmiana jej znaczenia zepsułaby skrypty.
+- **A (zalecane):** zostawić `--profile` jak jest; profil tenancy to `--tenant-profile <p>` (i `--user <u>`); w API pole `scope: {user, profile}`.
+- B: `--profile` zmienia znaczenie na profil tenancy, a etykieta urządzenia dostaje nową nazwę (zmiana łamiąca).
+
+### Q29. Do czego przywiązać stary token bez zakresu? *(pytanie dewelopera H6, 2026-12-29; bez odpowiedzi, czytane jako zalecane)*
+- **A (zalecane):** do profilu domyślnego (`owner/default`), z tą samą regułą co każdy: nagłówek nie może go poszerzyć. Stare tokeny działają dokładnie tak, jak działały (jedyny profil to domyślny).
+- B: token bez zakresu może wybierać dowolny profil użytkownika `owner` nagłówkiem (wygodne, ale to właśnie „poszerzanie", któremu H6 ma zapobiec).
+
 ## Plan
 
 Three tracks that can run in parallel; each slice is TDD-sized (test first, one commit, `just gate`; `just race` for D4 to D6 and H3 to H8).
@@ -394,7 +403,7 @@ does not mean order inside a track beyond the stated prerequisites.
 | H3 (**built**, 2026-12-29: see Log) | `tenancy.Registry[*ProfileRuntime]` with the real opener; `CloseIdle` on a ticker owned by a `lifecycleUnit` in `cmd/agentinkd`; per-instance DuckDB `memory_limit` and threads | (b) | H2b | race test: acquire during idle close; a profile with an open stream is never closed; close order test; goroutine-leak test |
 | H4 (**built**, 2026-12-29: see Log) | Per-request scope: handlers take stores from the `ProfileRuntime` of the request; one `SSEBroker` per runtime; `/v1/events` per profile; `routes_scope` golden (each route is host, profile, instance or public) | (b) | H3 | route golden unchanged; a new route fails until it is classified |
 | H5 (**built**, 2026-12-29: see Log) | `internal/accounts` (users, profiles, `profile.json`), `GET/POST /v1/profiles`; `404` for an unknown profile; isolation suite across two profiles | (c) | H4, M3 | suite G9; route golden shows only `/v1/profiles` |
-| H6 | `client` tokens bound to user and profile: device record, `agentink-cli device add --profile`, `Bearer` stores the scope before `tenancy.Middleware`, the header can never widen it, the session `hello.profile` must match | (d) | H5 | a token of A cannot open B's channel or routes, revoke closes sockets |
+| H6 (in progress, 2026-12-29) | `client` tokens bound to user and profile: device record, `agentink-cli device add --profile`, `Bearer` stores the scope before `tenancy.Middleware`, the header can never widen it, the session `hello.profile` must match | (d) | H5 | a token of A cannot open B's channel or routes, revoke closes sockets |
 | H7 | Per-profile feed and channel: the session hub asks the `ProfileRuntime` for its activation and feed; revocation stays host-level | (e) | H6, D5 | two profiles, two devices each: events never cross; both survive a restart |
 
 ### Track M: migration (rollout step (a))
