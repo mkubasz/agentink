@@ -173,6 +173,10 @@ Status (H5 built, 2026-12-29): as designed above. `internal/accounts` and `GET/P
 the H4 limit is gone. Tests: the isolation suite (`profiles_isolation_test.go`, gate G9) and the composer tests (`compose_test.go`). `internal/app` stays under its ceiling by moving the decision analytics routes (`decisionsapi`), the Orders completer
 (`knowledgebridge`), the spec-flow question adapter (`specbridge`), the hook-file helpers (`hookfiles`) and the layout check (`layout.Ensure`) out.
 
+Design (2026-12-29, INK-69 H7): the session hub's front door stays host-level (`HostRuntime.SessionHub`, built from the host, never from a profile's shell); each profile contributes its feed and its inbox through the registry. Details in
+[`client-server-transport.md`](client-server-transport.md) ("Per profile"): `Hold` per scope, a feed table filled at open and cleared at close, one doorbell reaction per profile bus, `Hub.CloseIdle` before the profile sweep, and the
+rule that a profile with an open channel socket is never idle-closed.
+
 Rules: a profile that does not exist is `404` (only `POST /v1/profiles` creates one); a runtime with an open request, SSE stream, channel socket or running mission is not idle; the header never reaches
 another user; `client` tokens are bound to user and profile in rollout step (d); every route is classified host, profile, instance or public in the `routes_scope` golden.
 The field-by-field table (with the ambiguous ones, such as `inkmodule`, `hostLink`, `share`, `agentRefs`) is in INK-69.

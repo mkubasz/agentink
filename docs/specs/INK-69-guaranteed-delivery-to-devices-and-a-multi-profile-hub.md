@@ -404,7 +404,7 @@ does not mean order inside a track beyond the stated prerequisites.
 | H4 (**built**, 2026-12-29: see Log) | Per-request scope: handlers take stores from the `ProfileRuntime` of the request; one `SSEBroker` per runtime; `/v1/events` per profile; `routes_scope` golden (each route is host, profile, instance or public) | (b) | H3 | route golden unchanged; a new route fails until it is classified |
 | H5 (**built**, 2026-12-29: see Log) | `internal/accounts` (users, profiles, `profile.json`), `GET/POST /v1/profiles`; `404` for an unknown profile; isolation suite across two profiles | (c) | H4, M3 | suite G9; route golden shows only `/v1/profiles` |
 | H6 (**built**, 2026-12-29: see Log) | `client` tokens bound to user and profile: device record, `agentink-cli device add --profile`, `Bearer` stores the scope before `tenancy.Middleware`, the header can never widen it, the session `hello.profile` must match | (d) | H5 | a token of A cannot open B's channel or routes, revoke closes sockets |
-| H7 | Per-profile feed and channel: the session hub asks the `ProfileRuntime` for its activation and feed; revocation stays host-level | (e) | H6, D5 | two profiles, two devices each: events never cross; both survive a restart |
+| H7 (in progress, 2026-12-29) | Per-profile feed and channel: the session hub asks the `ProfileRuntime` for its activation and feed; revocation stays host-level | (e) | H6, D5 | two profiles, two devices each: events never cross; both survive a restart |
 
 ### Track M: migration (rollout step (a))
 
